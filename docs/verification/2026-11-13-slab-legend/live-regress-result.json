@@ -1,7 +1,7 @@
 {
- "generated_at_utc": "2026-11-13T18:01:21.641530+00:00",
+ "generated_at_utc": "2026-11-13T23:28:32.716111+00:00",
  "watch": {
-  "commit": "88b05d0de7e782a1745a21773da586b9f1484763",
+  "commit": "4d459263b828781cc3aaf26e4e0b0649737f6234",
   "projects": 14,
   "with_drawings": 8,
   "errors": 0,
@@ -13,8 +13,8 @@
   "slab_legend": 0,
   "slab_legend_pages": 0,
   "slab_legend_by_project": {},
-  "started_at_utc": "2026-11-13T18:00:57.648539+00:00",
-  "finished_at_utc": "2026-11-13T18:01:21.641530+00:00"
+  "started_at_utc": "2026-11-13T23:28:08.349430+00:00",
+  "finished_at_utc": "2026-11-13T23:28:32.716111+00:00"
  },
  "cleanup": {
   "containers_left": [],
@@ -23,11 +23,11 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-13T18:01:26.596715+00:00"
+  "finished_at_utc": "2026-11-13T23:28:40.042090+00:00"
  },
  "regression": {
   "old_commit": "03fdae5b393d6f15d517f22711bc51d998e7aa86",
-  "new_commit": "88b05d0de7e782a1745a21773da586b9f1484763",
+  "new_commit": "4d459263b828781cc3aaf26e4e0b0649737f6234",
   "projects": 12,
   "members": 3399,
   "changed_members": 0,
@@ -51,15 +51,15 @@
   "seconds": {
    "05cb8240": [
     30.2,
-    32.3
+    28.2
    ],
    "1b833a18": [
     131.1,
-    126.9
+    114.6
    ],
    "3e5a24a9": [
     48.3,
-    48.3
+    46.2
    ],
    "3fdb2949": [
     10.1,
@@ -67,15 +67,15 @@
    ],
    "45e3180f": [
     52.4,
-    50.3
+    52.5
    ],
    "462a2e57": [
     72.5,
-    74.6
+    76.6
    ],
    "675d1261": [
     366.5,
-    366.5
+    376.7
    ],
    "a356218a": [
     10.1,
@@ -87,20 +87,20 @@
    ],
    "bb491873": [
     217.5,
-    209.3
+    230.0
    ],
    "c615783c": [
     125.0,
-    122.8
+    129.0
    ],
    "cd781ad8": [
     223.9,
-    201.0
+    199.2
    ]
   },
   "dump_sha256_by_commit": {
    "03fdae5": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
-   "88b05d0": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+   "4d45926": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
   }
  },
  "dump_sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"

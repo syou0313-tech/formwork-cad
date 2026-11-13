@@ -80,6 +80,60 @@ def segments(pdf, page):
     return found, (view[2], view[3])
 
 
+def filled_bands(pdf, page, min_pt, max_pt, min_len):
+    """塗りつぶした細長い形（壁の切り口を灰色や黒で塗る描き方）を、帯と同じ形で出す（edges="fill"）。
+
+    岐阜の 2 階伏図（2026-11-14）: 全高の壁は灰色の塗り（切り口）、腰壁は白抜きの 2 本線（見え掛かり）で描き分ける。
+    柱の塗り（四角に近い）は長い辺が短い辺の 2.2 倍未満なので数えない。字の形（<defs> の中）は読まない。
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        out = folder + "/p.svg"
+        subprocess.run(["pdftocairo", "-svg", "-f", str(page), "-l", str(page), pdf, out], check=True, timeout=600)
+        root = ET.parse(out).getroot()
+    found = []
+
+    def walk(node, m):
+        tag = node.tag.rsplit("}", 1)[-1]
+        if tag == "defs":
+            return
+        if "transform" in node.attrib:
+            m = _mul(m, _matrix(node.attrib["transform"]))
+        fill = node.attrib.get("fill", "")
+        if tag == "path" and fill not in ("", "none") and "100%, 100%, 100%" not in fill:
+            tokens = re.findall(r"[MLCZ]|" + NUM, node.attrib.get("d", ""))
+            points, i = [], 0
+            while i < len(tokens):
+                t = tokens[i]
+                if t in ("M", "L"):
+                    points.append(_apply(m, float(tokens[i + 1]), float(tokens[i + 2])))
+                    i += 3
+                elif t == "C":
+                    points.append(_apply(m, float(tokens[i + 5]), float(tokens[i + 6])))
+                    i += 7
+                else:
+                    i += 1
+            if points:
+                xs, ys = [p[0] for p in points], [p[1] for p in points]
+                w, h = max(xs) - min(xs), max(ys) - min(ys)
+                short, long_ = min(w, h), max(w, h)
+                if min_pt <= short <= max_pt and long_ >= max(min_len, 2.2 * short):
+                    horizontal = w >= h
+                    a, b = (min(ys), max(ys)) if horizontal else (min(xs), max(xs))
+                    lo, hi = (min(xs), max(xs)) if horizontal else (min(ys), max(ys))
+                    found.append(dict(orient="h" if horizontal else "v", at=round((a + b) / 2, 2), width_pt=round(short, 3),
+                                      lo=round(lo, 2), hi=round(hi, 2), length_pt=round(long_, 2), edges="fill",
+                                      stroke=[0.0, 0.0], a=round(a, 2), b=round(b, 2), fill=fill))
+        for child in node:
+            walk(child, m)
+
+    walk(root, (1, 0, 0, 1, 0, 0))
+    # 同じ形を 2 回描く図面がある（岐阜は灰色の塗りがすべて 2 回）。位置と大きさが同じ物は 1 つにする
+    unique = {}
+    for band in found:
+        unique.setdefault((band["orient"], round(band["at"], 1), round(band["lo"], 1), round(band["hi"], 1)), band)
+    return list(unique.values())
+
+
 def _lines(segs, horizontal):
     """軸に平行な線分を、位置（0.1pt）・線の種類・太さ（0.05pt）ごとに、長さの向きの区間へまとめる（0.5pt のすき間はつなぐ）"""
     groups = defaultdict(list)
@@ -110,41 +164,87 @@ def _lines(segs, horizontal):
     return lines
 
 
+def _subtract(span, taken):
+    """区間 span から、取られた区間 taken の分を除いた残りの区間"""
+    pieces = [span]
+    for t_lo, t_hi in taken:
+        rest = []
+        for lo, hi in pieces:
+            if t_hi <= lo or t_lo >= hi:
+                rest.append((lo, hi))
+                continue
+            if lo < t_lo:
+                rest.append((lo, t_lo))
+            if t_hi < hi:
+                rest.append((t_hi, hi))
+        pieces = rest
+    return pieces
+
+
 def bands(segs, min_pt, max_pt, min_len, horizontal):
-    """2 本の平行な線（間が min_pt〜max_pt）の重なる区間が min_len 以上の帯。間に別の線がある組は取らない（一番近い組だけ）"""
+    """2 本の平行な線（間が min_pt〜max_pt）の重なる区間が min_len 以上の帯。
+
+    線 a の長さの向きの各所で、組む相手はその所を覆う同じ太さの一番近い線（近い線から順に、自分が覆う所を取る）。
+    - 壁の 2 本の線は同じ太さで描かれる（排水処理棟: 外 0.6・芯 0.12・内 0.6）。太さの違う線（芯の線など）とは組まず、間にあっても数えない。
+    - 内の線が開口や交差で切れていても、外の 1 本の線とそれぞれ組む（2026-11-14）。
+    - 柱の縁のような短い線が一番近くにあっても、それが覆う所だけを取り、ほかの所は先の線と組む（岐阜 2 階のある通りの腰壁: 0.48pt の 2 本・
+      間 1.3pt。柱の縁 0.48pt が間に 1.05pt の所にあり、前の「一番近い位置の線とだけ組む」では 5 区間を落とした・2026-11-14）。
+    """
     lines = sorted(_lines(segs, horizontal), key=lambda l: l[0])
     found = []
     for i, a in enumerate(lines):
         if a[2] - a[1] < min_len:
             continue
-        best = None
+        candidates = []
         for b in lines[i + 1:]:
             gap = b[0] - a[0]
             if gap > max_pt:
                 break
-            if gap < min_pt or b[2] - b[1] < min_len:
-                continue
-            # 壁の 2 本の線は同じ太さで描かれる（排水処理棟: 外 0.6・芯 0.12・内 0.6）。太さの違う線とは組まない
-            if abs(a[4] - b[4]) > 0.05:
+            if gap < min_pt or b[2] - b[1] < min_len or abs(a[4] - b[4]) > 0.05:
                 continue
             lo, hi = max(a[1], b[1]), min(a[2], b[2])
-            if hi - lo < min_len:
-                continue
-            # 間に同じ太さで同じ範囲を覆う線があれば、外側の組ではない（芯の線など太さの違う線は数えない）
-            between = [c for c in lines if a[0] < c[0] < b[0] and abs(c[4] - a[4]) <= 0.05
-                       and min(c[2], hi) - max(c[1], lo) >= 0.5 * (hi - lo)]
-            if between:
-                continue
-            best = (b, lo, hi)
-            break
-        if best is None:
-            continue
-        b, lo, hi = best
-        found.append(dict(orient="h" if horizontal else "v", at=round((a[0] + b[0]) / 2, 2), width_pt=round(b[0] - a[0], 3),
-                          lo=round(lo, 2), hi=round(hi, 2), length_pt=round(hi - lo, 2),
-                          edges=("dashed" if a[3] else "solid") + "/" + ("dashed" if b[3] else "solid"),
-                          stroke=[a[4], b[4]], a=a[0], b=b[0]))
+            if hi > lo:
+                candidates.append((gap, b, lo, hi))
+        taken = []
+        for _gap, b, lo, hi in sorted(candidates, key=lambda c: c[0]):
+            free = _subtract((lo, hi), taken)
+            taken.append((lo, hi))
+            for f_lo, f_hi in free:
+                if f_hi - f_lo < min_len:
+                    continue
+                found.append(dict(orient="h" if horizontal else "v", at=round((a[0] + b[0]) / 2, 2), width_pt=round(b[0] - a[0], 3),
+                                  lo=round(f_lo, 2), hi=round(f_hi, 2), length_pt=round(f_hi - f_lo, 2),
+                                  edges=("dashed" if a[3] else "solid") + "/" + ("dashed" if b[3] else "solid"),
+                                  stroke=[a[4], b[4]], a=a[0], b=b[0]))
     return found
+
+
+def line_weights(segs, major_share=0.05, minority_share=0.50):
+    """頁の線の太さの分布と、躯体の線の太さ（相対の物差し・2026-11-14）。
+
+    躯体の線＝長さの 5% 以上を占める群のうち一番太い群。ただしその群が全体の 5 割を超える頁は、ほとんどの線が同じ太さで
+    躯体を太さで見分けられないので None（帯を作らずに量つきで聞く側）。5 割は、見分けられる頁の最大 40%（公開環境の写し）と
+    見分けられない頁の最小 68% の間の真ん中。外れた時: 見分けられない頁を見分けられると読むと候補の帯が増える（作らずに聞くので
+    人の確かめで止まる）。見分けられる頁を見分けられないと読むと帯を作らず量つきで聞く。どちらも「作らずに聞く」側へ倒れる。
+    確かめた頁: 岐阜 2 階 0.48pt（10%）・排水ピット 0.6pt（12%）・排水棟 1 階 0.6pt（8%・0.96pt は 1%）。
+    公開環境の写しの伏図 18 枚のうち 14 枚が 4 割以下、4 枚は 1 つの太さが 68〜85%。
+    """
+    lengths = defaultdict(float)
+    for x0, y0, x1, y1, w, _d in segs:
+        lengths[round(w, 2)] += math.hypot(x1 - x0, y1 - y0)
+    total = sum(lengths.values())
+    if not total:
+        return dict(classes=[], wall_stroke=None, reason="線の無い頁（画像）")
+    classes = [(w, length / total) for w, length in sorted(lengths.items()) if length / total >= 0.005]
+    listed = [[w, round(s * 100, 1)] for w, s in classes]
+    major = [(w, share) for w, share in classes if share >= major_share]
+    if not major:
+        return dict(classes=listed, wall_stroke=None, reason="長さの 5% 以上を占める線の群が無い")
+    wall, share = max(major)
+    if share > minority_share:
+        return dict(classes=listed, wall_stroke=None,
+                    reason=f"一番太い群 {wall}pt が全体の {round(share * 100)}%（線の太さで躯体を見分けられない）")
+    return dict(classes=listed, wall_stroke=wall, share=round(share * 100, 1))
 
 
 def hatch_inside(band, segs):
@@ -177,6 +277,7 @@ def main():
     args = parser.parse_args()
     segs, size = segments(args.pdf, args.page)
     found = bands(segs, args.min_pt, args.max_pt, args.min_len, True) + bands(segs, args.min_pt, args.max_pt, args.min_len, False)
+    found += filled_bands(args.pdf, args.page, args.min_pt, args.max_pt, args.min_len)
     for band in found:
         band["hatch"] = hatch_inside(band, segs)
     widths = defaultdict(lambda: [0, 0.0])
@@ -185,7 +286,7 @@ def main():
         widths[key][0] += 1
         widths[key][1] += band["length_pt"]
     summary = sorted(([k[0], k[1], k[2], n, round(length, 1)] for k, (n, length) in widths.items()), key=lambda r: -r[4])
-    out = dict(page=args.page, size=size, segments=len(segs), bands=len(found),
+    out = dict(page=args.page, size=size, segments=len(segs), bands=len(found), weights=line_weights(segs),
                by_width=[dict(width_pt=w, edges=e, hatched=h, count=n, length_pt=length) for w, e, h, n, length in summary])
     if args.out:
         with open(args.out, "w", encoding="utf-8") as handle:
