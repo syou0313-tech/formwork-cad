@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="10" skipped="0" tests="18" time="91.670" timestamp="2026-11-14T02:36:08.059111+00:00" hostname="5eb10b4005e9"><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[1 \u58c1\u306e T 0.6\u33a1\uff08\u53d6\u308a\u4ed8\u304f\u5074\u304c\u5148\uff09]" time="1.400"><failure message="AssertionError: 1 壁の T 0.6㎡（取り付く側が先）&#10;assert {'W1': 36.6, 'W2': 24.6} == {'W1': 37.2, 'W2': 24.0}&#10;  &#10;  Differing items:&#10;  {'W2': 24.6} != {'W2': 24.0}&#10;  {'W1': 36.6} != {'W1': 37.2}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 1 壁の T 0.6㎡（取り付く側が先）
+E   assert {'W1': 36.6, 'W2': 24.6} == {'W1': 37.2, 'W2': 24.0}
+E     
+E     Differing items:
+E     {'W2': 24.6} != {'W2': 24.0}
+E     {'W1': 36.6} != {'W1': 37.2}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[1 \u540c\u3058\u5f62\u30fb\u901a\u308b\u5074\u304c\u5148\uff08\u4eca\u3068\u540c\u3058\uff09]" time="0.920" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[2 \u53d6\u308a\u5408\u3044 1.2\u33a1\uff08\u53d6\u308a\u4ed8\u304f\u5074\u304c\u5148\uff09]" time="1.108"><failure message="AssertionError: 2 取り合い 1.2㎡（取り付く側が先）&#10;assert {'W1': 36.0, 'W2': 25.2} == {'W1': 36.0, 'W2': 24.6}&#10;  &#10;  Omitting 1 identical items, use -vv to show&#10;  Differing items:&#10;  {'W2': 25.2} != {'W2': 24.6}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 2 取り合い 1.2㎡（取り付く側が先）
+E   assert {'W1': 36.0, 'W2': 25.2} == {'W1': 36.0, 'W2': 24.6}
+E     
+E     Omitting 1 identical items, use -vv to show
+E     Differing items:
+E     {'W2': 25.2} != {'W2': 24.6}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[2 \u53d6\u308a\u5408\u3044 1.2\u33a1\uff08\u901a\u308b\u5074\u304c\u5148\u30fb\u4eca\u3068\u540c\u3058\uff09]" time="0.997" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[3 \u3061\u3087\u3046\u3069 1.0\u33a1]" time="1.401"><failure message="AssertionError: 3 ちょうど 1.0㎡&#10;assert {'W1': 48.6, 'W2': 33.0} == {'W1': 49.6, 'W2': 32.2}&#10;  &#10;  Differing items:&#10;  {'W2': 33.0} != {'W2': 32.2}&#10;  {'W1': 48.6} != {'W1': 49.6}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 3 ちょうど 1.0㎡
+E   assert {'W1': 48.6, 'W2': 33.0} == {'W1': 49.6, 'W2': 32.2}
+E     
+E     Differing items:
+E     {'W2': 33.0} != {'W2': 32.2}
+E     {'W1': 48.6} != {'W1': 49.6}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[4 \u539a\u3055\u304c\u9055\u3046]" time="1.654"><failure message="AssertionError: 4 厚さが違う&#10;assert {'W1': 37.35, 'W2': 24.45} == {'W1': 37.8, 'W2': 23.55}&#10;  &#10;  Differing items:&#10;  {'W2': 24.45} != {'W2': 23.55}&#10;  {'W1': 37.35} != {'W1': 37.8}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 4 厚さが違う
+E   assert {'W1': 37.35, 'W2': 24.45} == {'W1': 37.8, 'W2': 23.55}
+E     
+E     Differing items:
+E     {'W2': 24.45} != {'W2': 23.55}
+E     {'W1': 37.35} != {'W1': 37.8}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[5 \u6881\u3069\u3046\u3057\u30fb\u53d6\u308a\u4ed8\u304f\u5074\u304c\u6d45\u3044]" time="2.091"><failure message="AssertionError: 5 梁どうし・取り付く側が浅い&#10;assert {'G1': 16.46, 'G2': 7.68} == {'G1': 16.64, 'G2': 7.38}&#10;  &#10;  Differing items:&#10;  {'G1': 16.46} != {'G1': 16.64}&#10;  {'G2': 7.68} != {'G2': 7.38}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 5 梁どうし・取り付く側が浅い
+E   assert {'G1': 16.46, 'G2': 7.68} == {'G1': 16.64, 'G2': 7.38}
+E     
+E     Differing items:
+E     {'G1': 16.46} != {'G1': 16.64}
+E     {'G2': 7.68} != {'G2': 7.38}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[6 \u6881\u3069\u3046\u3057\u30fb\u53d6\u308a\u4ed8\u304f\u5074\u304c\u6df1\u3044]" time="2.678"><failure message="AssertionError: 6 梁どうし・取り付く側が深い&#10;assert {'G1': 16.34, 'G2': 11.86} == {'G1': 16.64, 'G2': 11.54}&#10;  &#10;  Differing items:&#10;  {'G1': 16.34} != {'G1': 16.64}&#10;  {'G2': 11.86} != {'G2': 11.54}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 6 梁どうし・取り付く側が深い
+E   assert {'G1': 16.34, 'G2': 11.86} == {'G1': 16.64, 'G2': 11.54}
+E     
+E     Differing items:
+E     {'G1': 16.34} != {'G1': 16.64}
+E     {'G2': 11.86} != {'G2': 11.54}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[7 \u7a81\u304d\u629c\u3051\u308b\u5341\u5b57\uff080.1m \u51fa\u308b\uff09]" time="2.454" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[8 \u53cd\u5bfe\u306e\u9762\u304b\u3089 1.5mm \u51fa\u308b\uff08\u5dee\u3057\u8fbc\u307f\uff09]" time="2.882"><failure message="AssertionError: 8 反対の面から 1.5mm 出る（差し込み）&#10;assert {'G1': 16.28, 'G2': 8.16} == {'G1': 16.64, 'G2': 7.38}&#10;  &#10;  Differing items:&#10;  {'G1': 16.28} != {'G1': 16.64}&#10;  {'G2': 8.16} != {'G2': 7.38}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 8 反対の面から 1.5mm 出る（差し込み）
+E   assert {'G1': 16.28, 'G2': 8.16} == {'G1': 16.64, 'G2': 7.38}
+E     
+E     Differing items:
+E     {'G1': 16.28} != {'G1': 16.64}
+E     {'G2': 8.16} != {'G2': 7.38}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[8 \u53cd\u5bfe\u306e\u9762\u304b\u3089 2.0mm \u51fa\u308b\uff08\u5dee\u3057\u8fbc\u307f\u30fb\u5883\u76ee\u3061\u3087\u3046\u3069\uff09]" time="2.357"><failure message="AssertionError: 8 反対の面から 2.0mm 出る（差し込み・境目ちょうど）&#10;assert {'G1': 16.28, 'G2': 8.16} == {'G1': 16.64, 'G2': 7.38}&#10;  &#10;  Differing items:&#10;  {'G1': 16.28} != {'G1': 16.64}&#10;  {'G2': 8.16} != {'G2': 7.38}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 8 反対の面から 2.0mm 出る（差し込み・境目ちょうど）
+E   assert {'G1': 16.28, 'G2': 8.16} == {'G1': 16.64, 'G2': 7.38}
+E     
+E     Differing items:
+E     {'G1': 16.28} != {'G1': 16.64}
+E     {'G2': 8.16} != {'G2': 7.38}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[8 \u53cd\u5bfe\u306e\u9762\u304b\u3089 2.5mm \u51fa\u308b\uff08\u4eca\u306e\u307e\u307e\uff09]" time="2.748" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[9 \u57fa\u790e\u6881\u304c\u5c0f\u6881\u306e\u4e2d\u3067\u7d42\u308f\u308b\uff08\u7a2e\u985e\u306e\u9055\u3046\u7d44\uff09]" time="1.901"><failure message="AssertionError: 9 基礎梁が小梁の中で終わる（種類の違う組）&#10;assert {'G1': 14.05, 'G2': 12.85} == {'G1': 14.49, 'G2': 12.61}&#10;  &#10;  Differing items:&#10;  {'G1': 14.05} != {'G1': 14.49}&#10;  {'G2': 12.85} != {'G2': 12.61}&#10;  Use -v to get more diff">tests/test_v18_insertion.py:101: in test_insertion_shapes
+    assert await _areas(async_db_session, project, members) == expected, name
+E   AssertionError: 9 基礎梁が小梁の中で終わる（種類の違う組）
+E   assert {'G1': 14.05, 'G2': 12.85} == {'G1': 14.49, 'G2': 12.61}
+E     
+E     Differing items:
+E     {'G1': 14.05} != {'G1': 14.49}
+E     {'G2': 12.85} != {'G2': 12.61}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[10 \u5341\u5b57]" time="3.179" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[11 L \u5b57]" time="2.514" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[12 \u67f1\u3068\u6881\uff08\u6881\u304c\u67f1\u306e\u9762\u3067\u6b62\u307e\u308b\uff09]" time="2.963" /><testcase classname="tests.test_v18_insertion" name="test_insertion_shapes[13 \u6881\u3068\u5e8a\u677f\uff08\u5e8a\u677f\u306e\u7e01\u304c\u6881\u306e\u4e2d\u3067\u7d42\u308f\u308b\uff09]" time="2.861" /><testcase classname="tests.test_v18_insertion" name="test_upstand_where_an_earlier_member_occupies_the_gap_band" time="54.754"><failure message="assert 0.38 == 0.39">tests/test_v18_insertion.py:142: in test_upstand_where_an_earlier_member_occupies_the_gap_band
+    assert areas[target.name] == 0.39
+E   assert 0.38 == 0.39</failure></testcase></testsuite></testsuites>
