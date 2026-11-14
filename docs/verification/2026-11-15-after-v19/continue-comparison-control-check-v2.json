@@ -1,0 +1,29 @@
+{
+  "checked_at_utc": "2026-11-14T21:52:57.273345+00:00",
+  "exit_code": 0,
+  "script_sha256": "54be8ba19d5eba85c2561260137aed815005013a74699cb79dc17ca839897f51",
+  "checks_passed": 19,
+  "cases": [
+    "fixed_old_evidence_valid",
+    "warning_declared_success",
+    "cleared_stale",
+    "wrong_ineligible_count",
+    "geometry_failure",
+    "geometry_failure_list",
+    "estimation_exception",
+    "fallback_mode",
+    "duplicate_row",
+    "not_forced",
+    "failed_task",
+    "task_error",
+    "warning_without_terminal_detail",
+    "member_skip_reasons_compared",
+    "reason_change_detected",
+    "reason_input_change_detected",
+    "reason_output_change_detected",
+    "only_run_time_excluded",
+    "other_project_new_error_detected"
+  ],
+  "candidate_run_started": false,
+  "publication_gate_passed": false
+}

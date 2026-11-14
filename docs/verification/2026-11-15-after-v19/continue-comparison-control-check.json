@@ -1,0 +1,22 @@
+{
+  "checked_at_utc": "2026-11-14T21:48:41.603192+00:00",
+  "script_sha256": "5ff04b69e46af15f9046c224b29b5f5ff7540c9a280dedf2e6543c90987b1022",
+  "real_old_evidence_validated": true,
+  "negative_cases": [
+    "warning_declared_success",
+    "cleared_stale",
+    "wrong_ineligible",
+    "geometry_failure",
+    "geometry_failure_list",
+    "estimation_error",
+    "fallback_mode",
+    "duplicate_row",
+    "not_forced",
+    "failed_task",
+    "task_error",
+    "warning_without_terminal_detail"
+  ],
+  "checks_passed": 13,
+  "exit_code": 0,
+  "candidate_run_started": false
+}
