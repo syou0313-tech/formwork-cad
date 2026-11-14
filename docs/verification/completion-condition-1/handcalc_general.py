@@ -387,6 +387,78 @@ def measure(m, members, keyf, structure, tees=({}, {})):
     return total, steps
 
 
+# 最下階の柱と基礎柱（2026-11-14・基準 第4編第1章第2節(2)）。案件の設定と同じ値: standard（基準どおり・既定）／
+# beam_top（基礎柱は数えない）／floor（階の床から）／off（前の読み＝floor と同じ）。決め方は製品のコードを使わない
+# 手計算の部品（docs/verification/2026-11-14-lowest-column/lowest_column_handcalc.py・壁打ちが 46 行を検算）
+LOWEST_COLUMN = "standard"
+_BASE_MARKERS = ("FS", "耐圧", "底盤", "基礎スラブ")
+
+
+def _lowest_column_module():
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    name = "lowest_column_handcalc_for_general"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().parents[1] / "2026-11-14-lowest-column" / "lowest_column_handcalc.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def apply_lowest_columns(mems, setting=None):
+    """柱の箱の下端を、最下階の柱（基礎梁上面から）と基礎柱の決めで下げる（上げる時は「短くする」の答えだけ）。
+    → {柱の id: (元の下端, 決めの下端)}。底盤の候補は製品の画面の決め（底面が未回答で、最も低い床板かつ下端 0.001 以下・名前に
+    FS／耐圧／底盤／基礎スラブ・取込で地盤上）と同じ条件を、仕様の文から書いた"""
+    import unicodedata
+
+    setting = setting or LOWEST_COLUMN
+    if setting == "off":
+        return {}
+    lc = _lowest_column_module()
+    slabs = [m for m in mems if m.valid and m.type in ("SLB", "SLA")]
+    lowest = min((m.lo[2] for m in slabs), default=None)
+    boxes = []
+    for m in mems:
+        if not m.valid:
+            continue
+        props = m.row.get("properties") or {}
+        if isinstance(props, str):
+            props = json.loads(props) if props.strip() else {}
+        props = props if isinstance(props, dict) else {}
+        name = unicodedata.normalize("NFKC", m.name or "").upper()
+        candidate = (m.type in ("SLB", "SLA") and m.policy is None and (
+            (lowest is not None and m.lo[2] == lowest and m.lo[2] <= D("0.001"))
+            or any(marker in name for marker in _BASE_MARKERS) or props.get("on_ground") is True))
+        fill = props.get("watch_fill") if isinstance(props.get("watch_fill"), dict) else {}
+        extra = {"floor": m.floor, "floor_elev": float(dim(m.row.get("elevation") or 0)), "policy": m.policy,
+                 "candidate": candidate, "upstand": fill.get("part") == "upstand", "mem": m}
+        boxes.append(lc.Box("FTG" if m.type == "FND" else m.type, m.name or m.id, float(m.lo[0]), float(m.hi[0]),
+                            float(m.lo[1]), float(m.hi[1]), float(m.lo[2]), float(m.hi[2]), extra))
+    columns = [b for b in boxes if b.kind == "COL"]
+    if not columns:
+        return {}
+    others = [b for b in boxes if b.kind != "COL"]
+    floors = lc.lowest_column_floors(columns)
+    changed = {}
+    for column in columns:
+        placed = lc.place(column, columns, others, "highest", floors, setting)
+        kiso = placed.get("kiso")
+        bottom = kiso["bottom"] if kiso else placed["bottom"]
+        if abs(bottom - column.z0) <= 1e-9:
+            continue
+        m = column.extra["mem"]
+        new_lo = (D(str(bottom)) / D("0.0005")).quantize(D("1")) * D("0.0005")
+        changed[m.id] = (m.lo[2], new_lo)
+        m.lo = (m.lo[0], m.lo[1], new_lo)
+        m.h = m.hi[2] - new_lo
+    return changed
+
+
 def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_floor_only=False):
     by_project = {}
     for r in rows:
@@ -394,6 +466,7 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
     out = []
     for pid, prow in by_project.items():
         mems = [Mem(r) for r in prow if not r.get("is_deleted")]
+        lowered = apply_lowest_columns(mems)
         valid = [m for m in mems if m.valid]
         keyf = lambda o: order_key(o, structure, same_type_order)  # noqa: E731
         tees = insertions(valid, keyf)
@@ -403,6 +476,8 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
             rec = {"project_id": pid, "id": m.id, "type": m.type, "name": m.name, "floor": m.floor,
                    "box": {"x": [f(m.lo[0]), f(m.hi[0])], "y": [f(m.lo[1]), f(m.hi[1])], "z": [f(m.lo[2]), f(m.hi[2])]},
                    "base_slab": m.base}
+            if m.id in lowered:
+                rec["lowest_column"] = {"from_z": f(lowered[m.id][0]), "to_z": f(lowered[m.id][1])}
             if not m.valid:
                 rec["status"] = "寸法 0 のため手計算の対象外"
                 out.append(rec)
@@ -426,8 +501,11 @@ def main():
     ap.add_argument("--fgb-column", default="column_through", choices=("column_through", "beam_through"))
     ap.add_argument("--gap-mm", default="2", help="接しているとみなすすき間（mm）。0 で前の読み")
     ap.add_argument("--tjunction", default="on", choices=("on", "off"), help="差し込み（T の取り合い）を基準の内法で数える")
+    ap.add_argument("--lowest-column", default="standard", choices=("standard", "beam_top", "floor", "off"),
+                    help="最下階の柱（基礎梁上面から）と基礎柱（2026-11-14）")
     a = ap.parse_args()
-    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION
+    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION, LOWEST_COLUMN
+    LOWEST_COLUMN = a.lowest_column
     PRECISION = a.precision
     COLUMN_THROUGH = a.fgb_column == "column_through"
     GAP = D(a.gap_mm) / 1000
@@ -437,7 +515,8 @@ def main():
     res = run(rows, a.structure, a.order, types, a.samefloor)
     with open(a.out, "w") as fh:
         json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
-                   "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "tjunction": a.tjunction, "members": res}, fh,
+                   "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "tjunction": a.tjunction,
+                   "lowest_column": a.lowest_column, "members": res}, fh,
                   ensure_ascii=False, indent=1)
     print(a.out, len(res))
 

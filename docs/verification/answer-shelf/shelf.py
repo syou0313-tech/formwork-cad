@@ -79,7 +79,7 @@ CLASS_ORDER = list(CLASS_NAMES)
 HAND_ROWS_SQL = """
 select coalesce(json_agg(row_to_json(t) order by t.type, t.name, t.id), '[]'::json) from (
   select m.id::text as id, m.type, m.name, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z,
-         coalesce(m.is_deleted,false) as is_deleted, m.bottom_face_policy,
+         coalesce(m.is_deleted,false) as is_deleted, m.bottom_face_policy, m.properties,
          f.name as floor_name, f.elevation, f.project_id::text as project_id
   from members m join floors f on f.id = m.floor_id
   where f.project_id = '{pid}') t
