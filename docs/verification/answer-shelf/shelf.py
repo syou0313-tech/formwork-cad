@@ -84,6 +84,17 @@ select coalesce(json_agg(row_to_json(t) order by t.type, t.name, t.id), '[]'::js
   from members m join floors f on f.id = m.floor_id
   where f.project_id = '{pid}') t
 """
+# 部材の中身の鍵（階・種類・符号・位置・寸法を 1mm に丸めた物）。見張りの答えで作る床板・増打ちは流すたびに番号が変わるので、
+# 前回との比べはこの鍵で当てる（2026-11-14・番号だけで比べると、岐阜で毎回 780 部材が「変化」に数えられていた）
+MEMBER_KEYS_SQL = """
+select coalesce(json_object_agg(t.id, t.key), '{{}}'::json) from (
+  select m.id::text as id,
+         concat_ws('|', f.name, m.type, m.name, round(m.pos_x::numeric, 3), round(m.pos_y::numeric, 3),
+                   round(m.pos_z::numeric, 3), round(m.width::numeric, 3), round(m.depth::numeric, 3),
+                   round(m.height::numeric, 3)) as key
+  from members m join floors f on f.id = m.floor_id
+  where f.project_id = '{pid}' and not coalesce(m.is_deleted,false)) t
+"""
 # 全部の再計算の確かめ: 計算を頼む前の根拠の最新の時刻と、人が固定していない部材のうち、それより後の根拠が
 # 1 件も無い部材の数（0 なら全部の部材が計算し直された）
 REASONS_MAX_SQL = "select coalesce(max(created_at)::text, '-infinity') from calculation_reasons where project_id = '{pid}'"
@@ -1155,17 +1166,43 @@ def previous_run(case, stamp, commit, digest):
     return None, None, None
 
 
-def compare_previous(case, stamp, commit, digest, adopted, members, answer):
+def match_renumbered(before, after, before_keys, after_keys):
+    """番号が片方にだけある部材（見張りの答えで作り直した床板・増打ち）を組にする → ({前の番号: 今の番号}, 当て方)。
+    両方の記録に中身の鍵があれば鍵で当てる（値が変わっていれば変化に数える）。前の記録に鍵が無ければ、同じ値どうしを組にする
+    （値の違う物は組にしない＝消えた部材と増えた部材として変化に数える）"""
+    gone, new = sorted(set(before) - set(after)), sorted(set(after) - set(before))
+    if not gone or not new:
+        return {}, None
+    use_keys = bool(before_keys) and bool(after_keys)
+    buckets = collections.defaultdict(list)
+    for i in new:
+        buckets[after_keys.get(i) if use_keys else after.get(i)].append(i)
+    pairs = {}
+    for i in gone:
+        token = before_keys.get(i) if use_keys else before.get(i)
+        if token is not None and buckets.get(token):
+            pairs[i] = buckets[token].pop(0)
+    return pairs, ("鍵" if use_keys else "値の並び")
+
+
+def compare_previous(case, stamp, commit, digest, adopted, members, answer, keys=None):
     label, before, data = previous_run(case, stamp, commit, digest)
     if label is None:
         return dict(against=None), []
-    changed = sorted(i for i in set(before) | set(adopted) if before.get(i) != adopted.get(i))
-    out = dict(against=label, changed_members=len(changed))
+    pairs, how = match_renumbered(before, adopted, (data or {}).get("member_keys") or {}, keys or {})
+    paired_new = set(pairs.values())
+    rest = (set(before) | set(adopted)) - set(pairs) - paired_new
+    changed = sorted(i for i in rest if before.get(i) != adopted.get(i))
+    moved = sorted((old, new) for old, new in pairs.items() if before.get(old) != adopted.get(new))
+    out = dict(against=label, changed_members=len(changed) + len(moved))
+    if pairs:
+        out.update(renumbered=len(pairs), renumbered_by=how)
     if data:
         out["match_delta"] = members["match"] - data["summary"]["members"]["match"]
         if answer and data["summary"].get("answer"):
             out["ratio_delta"] = round(answer["ratio"] - data["summary"]["answer"]["ratio"], 4)
-    return out, [dict(id=i, before=before.get(i), after=adopted.get(i)) for i in changed]
+    return out, ([dict(id=i, before=before.get(i), after=adopted.get(i)) for i in changed]
+                 + [dict(id=new, before_id=old, before=before.get(old), after=adopted.get(new)) for old, new in moved])
 
 
 def run_case(meta, case, fast, commit, stamp, note):
@@ -1228,7 +1265,9 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["class_location"] = class_location_check(pid, record.get("readiness"))
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
-        previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
+        keys = json.loads(E.psql(MEMBER_KEYS_SQL.format(pid=pid)) or "{}")
+        record["member_keys"] = keys
+        previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer, keys)
         record["summary"] = dict(answer=answer, self_flagged=flagged, members=members, previous=previous)
         record["adopted"] = adopted
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
@@ -1346,6 +1385,8 @@ def print_table(records):
         if marks:
             match += f"（判定できない接続 {marks['undetermined']}・すき間を接続とみなした {marks['gap']}）"
         prev = (f"前回（{previous['against']}）から変化 {previous['changed_members']} 部材"
+                + (f"（作り直して番号の変わった {previous['renumbered']} 部材は{previous['renumbered_by']}で当てた）"
+                   if previous.get("renumbered") else "")
                 if previous.get("against") else "前回なし")
         print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")
         if r.get("watch_fixes"):
@@ -1377,7 +1418,7 @@ def print_table(records):
             below = cl.get("below_lowest_floor") or {}
             parts = [f"{t} {v['members']} 個・{v['adopted_m2']:,.1f}㎡" for t, v in (below.get("by_type") or {}).items()]
             print(f"    区分と部位の見比べ: 答えていない底盤の候補 {cl['base_unanswered']} 枚・底面 {cl['base_bottom_m2']:,.1f}㎡"
-                  f"（答える前は型枠に数えている）／ 区分の決まりの外の床板の底面 {cl['outside_rules_m2']:,.1f}㎡ ／ "
+                  f"（答える前は型枠に数えている）／ 区分の決まりの外の床板の底面 {sum(x['bottom_m2'] for x in cl.get('outside_rules') or []):,.1f}㎡ ／ "
                   f"柱の最も低い階の床より下で部位が地上部の部材: " + ("・".join(parts) or "0"))
         if answer:
             parts = []
