@@ -391,14 +391,16 @@ export function OvercountSummary({ overcount }: { overcount?: WatchOvercount }) 
     if (!overcount || overcount.items.length === 0) return null;
     const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
     const { totals } = overcount;
+    // 量の分かる項目が無い時に「:・量の分からない…」と区切りから始めない（2026-11-14 写しの 2 案件で見えた）
+    const parts = [
+        totals.over_high_m2 ? `約 ${format(totals.over_low_m2 ?? 0)}〜${format(totals.over_high_m2)}㎡` : null,
+        totals.unknown ? `量の分からない底盤の候補 ${totals.unknown} 枚` : null,
+        totals.concrete_under_m3 ? `同じ答えでコンクリート 約 ${format(totals.concrete_under_m3)}m³ 足りない恐れ` : null,
+    ].filter((part): part is string => Boolean(part));
     return (
         <div className="mt-1 border-t border-gray-700 pt-1 text-sky-200" data-testid="watch-overcount">
             <p>
-                数えすぎの恐れの側（未回答）:
-                {totals.over_high_m2 ? ` 約 ${format(totals.over_low_m2 ?? 0)}〜${format(totals.over_high_m2)}㎡` : ''}
-                {totals.unknown ? `・量の分からない底盤の候補 ${totals.unknown} 枚` : ''}
-                {totals.concrete_under_m3 ? `・同じ答えでコンクリート 約 ${format(totals.concrete_under_m3)}m³ 足りない恐れ` : ''}
-                （不足の見込みとは足し引きしません）
+                数えすぎの恐れの側（未回答）: {parts.join('・')}（不足の見込みとは足し引きしません）
             </p>
             <ul className="mt-0.5 list-disc space-y-0.5 pl-4 leading-snug text-gray-200">
                 {overcount.items.map(item => <li key={item.key ?? item.kind}>{item.detail}</li>)}

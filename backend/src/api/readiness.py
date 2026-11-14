@@ -175,7 +175,8 @@ async def get_readiness(
             "overcount_ja": ((f"答えるまで、底面 約{sum(known):,.0f}㎡ を型枠に数えています（底盤なら型枠ではありません）"
                               + (f"。ほか {len(candidates) - len(known)} 枚は量が分かりません" if len(known) < len(candidates) else ""))
                              if known else
-                             f"答えるまで床板として底面も型枠に数えますが、{len(candidates)} 枚とも底面の量が分かりません"
+                             f"答えるまで床板として底面も型枠に数えますが、"
+                             f"{f'{len(candidates)} 枚とも' if len(candidates) > 1 else ''}底面の量が分かりません"
                              "（未計算など。底盤なら型枠ではありません）"),
         })
 
