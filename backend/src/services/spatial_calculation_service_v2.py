@@ -1713,7 +1713,10 @@ class SpatialCalculationServiceV2:
                               AND COALESCE(m.is_locked_by_approval, false) = false
                         """), row)
                     except Exception:
-                        pass  # ログ書込み失敗は計算結果に影響させない
+                        # 注意（2026-11-15 壁打ちの b3）: 保存点が無いので、根拠の行の書込みが DB で失敗すると取引ごと止まり、
+                        # 次の文で段全体が失敗して別の経路（照合つき）でやり直す。ここで握りつぶしても計算は続けられない
+                        # （保存点で包む形は第 2 版の一覧）
+                        pass
 
             # 1b. 完全消滅部材（減算で体積ゼロ＝空ジオメトリ）の型枠を 0 に確定する。
             await db.execute(text(f"""
