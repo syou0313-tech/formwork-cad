@@ -805,3 +805,15 @@ def test_reading_basis_changes_with_the_import_and_the_wall_list(tmp_path, monke
     monkeypatch.setattr(DW, "document_words", lambda content, page_count: {1: page_words() + _title("2階伏図"), 2: []})
     record = DW.read_drawing(_two_page_pdf(tmp_path), 2, SCHEDULE)
     assert record["wall_basis"] == empty
+
+
+def test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_same_kind():
+    """本物の通り芯が頭の文字の無い記号（X が数字・Y が英字）の図でも、寸法の数字（75・90…）・部屋の番号（101…）・
+    注記の字の詰まった並び（イ ロ ハ ニ ホ／1 2 3 4 5）を通り芯にしない（数では本物より多い）"""
+    noise = [word(text, 220.0 + i * 40.0, 690.0) for i, text in enumerate(["75", "90", "105", "120", "135"])]
+    noise += [word(text, 220.0 + i * 40.0, 660.0) for i, text in enumerate(["101", "102", "103", "104", "105"])]
+    noise += [word(text, 300.0 + i * 9.0, 640.0, 4.0) for i, text in enumerate(["1", "2", "3", "4", "5"])]
+    words = noise + labelled_words(["1", "2", "3", "4"], ["A", "B", "C"])
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and result["grid"]["x"].keys() == {"1", "2", "3", "4"}
+    assert [band["line"] for band in result["bands"]] == ["B"]

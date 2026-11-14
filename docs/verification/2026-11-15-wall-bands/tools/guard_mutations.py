@@ -22,7 +22,7 @@ MUTATIONS = [
     (WB, "通り芯の記号は番号が順に並ぶ物", "if len(row) < 2 or len(set(numbers)) < 2 or not monotonic:", "if len(row) < 2 or len(set(numbers)) < 2:", T_WB, "test_grid_labels_are_not_taken_from_a_column_of_beam_symbols"),
     (WB, "通り芯の記号は互いに図の外", "             if x[1] != y[1] and outside(x[3], y[2]) and outside(y[3], x[2])]", "             if x[1] != y[1]]", T_WB, "test_label_rows_inside_the_figure_are_not_grid_labels"),
     (WB, "同じ数なら両端に記号がある並び", "                found.append(((len(row), repeats(items, row, row_across, across, along)), prefix,", "                found.append(((len(row), 0), prefix,", T_WB, "test_a_row_written_at_both_ends_wins_over_a_row_of_member_symbols_of_the_same_count"),
-    (WB, "頭の文字の無い記号は字の幅より離れる", "LABEL_GAP_SIZES = 2.5", "LABEL_GAP_SIZES = 0.0", T_WB, "test_plain_labels_closer_than_their_size_are_not_grid_labels"),
+    (WB, "頭の文字の無い記号は字の幅より離れる", "LABEL_GAP_SIZES = 2.5", "LABEL_GAP_SIZES = 0.0", T_WB, "test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_same_kind"),
     (WB, "細い群の帯は候補にせず数える", "        if band.get(\"thin\"):\n            if not any(_same_place(band, other, weight) for other in kept):", "        if False:\n            if not any(_same_place(band, other, weight) for other in kept):", T_WB, "test_bands_of_the_second_weight_are_counted_but_not_candidates"),
     (WB, "躯体の帯の中の細い線は数えない", "            if not any(_same_place(band, other, weight) for other in kept):", "            if True:", T_WB, "test_bands_of_the_second_weight_are_counted_but_not_candidates"),
     (WB, "壁リストの無い頁は作らない", 'return {**base, "status": "no_thickness",', 'windows = [{"thickness_mm": 180.0, "symbols": ["W18"], "low_mm": 100.0, "high_mm": 260.0}]\n        base["measures"]["windows"] = windows\n    if False:\n        return {**base, "status": "no_thickness",', T_WB, "test_no_wall_list_means_no_bands"),
@@ -47,8 +47,8 @@ MUTATIONS = [
     (PF, "外した部材は頁の部材の数に入れない", "        if not deleted:\n            group[\"members\"] += 1", "        group[\"members\"] += 1", T_PF, "test_live_columns_are_used_and_removed_columns_only_when_the_page_has_no_live_column"),
     (PF, "狭い当てはめは縮尺に使わない", "    if max(xs) - min(xs) < MIN_SPAN:\n        return None", "    pass", T_PF, "test_a_narrow_fit_is_not_used_for_a_scale"),
     # 直し 2・5（通り芯の記号の書き方・斜めの線）と図枠の用紙の名前
-    (WB, "数字・英字・いろはは 1 ずつ進む並びだけ", "    if not kind.startswith(\"#\"):\n        return True\n    if kind == \"#数字\"", "    return True\n    if kind == \"#数字\"", T_WB, "test_rotated_figure_takes_the_direction_from_the_arrangement_not_from_dimension_numbers"),
-    (WB, "数字だけの記号の番号の上限", "DIGIT_LABEL_MAX = 60", "DIGIT_LABEL_MAX = 999", T_WB, "test_rotated_figure_takes_the_direction_from_the_arrangement_not_from_dimension_numbers"),
+    (WB, "数字・英字・いろはは 1 ずつ進む並びだけ", "    if not kind.startswith(\"#\"):\n        return True\n    if kind == \"#数字\"", "    return True\n    if kind == \"#数字\"", T_WB, "test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_same_kind"),
+    (WB, "数字だけの記号の番号の上限", "DIGIT_LABEL_MAX = 60", "DIGIT_LABEL_MAX = 999", T_WB, "test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_same_kind"),
     (WB, "英字・いろはの記号を読む", "    match = _LETTER.match(text)\n    if match:", "    match = None\n    if match:", T_WB, "test_digit_and_letter_and_iroha_labels_make_a_grid"),
     (WB, "縦横が同じ書き方なら読まない（理由つき）", "    if x_labels and y_labels and x_prefix == y_prefix:", "    if False:", T_WB, "test_same_label_kind_on_both_axes_gives_the_reason"),
     (WB, "「A1=」も用紙の名前", "(?:(A[0-4])\\s*[:：=]\\s*)?", "(?:(A[0-4])\\s*[:：]\\s*)?", T_WB, "test_paper_named_with_an_equals_sign_is_not_the_scale_of_another_paper"),
@@ -63,9 +63,9 @@ MUTATIONS = [
     (DW, "記録に読んだ時の材料の鍵", "\"wall_basis\": wall_basis(frames, wall_schedule)}", "}", T_WB, "test_reading_basis_changes_with_the_import_and_the_wall_list"),
     # 直し 3（読む頁）
     (DW, "取込の部材のある頁だけを読む", "    if imported:\n        for page in plans:", "    if False:\n        for page in plans:", T_WB, "test_pages_to_read_follow_the_import_and_otherwise_the_page_class_and_title"),
-    (DW, "図名で読まない頁（根伐・鉄骨など）", 'NOT_WALL_PLAN_TITLE = re.compile(r"根伐|根切|杭伏|杭配置|詳細|鉄骨")', 'NOT_WALL_PLAN_TITLE = re.compile(r"(?!x)x")', T_WB, "test_pages_to_read_follow_the_import_and_otherwise_the_page_class_and_title"),
+    (DW, "図名で読まない頁（根伐・鉄骨など）", 'NOT_WALL_PLAN_TITLE = re.compile(r"根伐|根切|杭伏|杭配置|詳細図|鉄骨(?!鉄筋)")', 'NOT_WALL_PLAN_TITLE = re.compile(r"(?!x)x")', T_WB, "test_pages_to_read_follow_the_import_and_otherwise_the_page_class_and_title"),
     (DW, "判定できなかった頁の仕分けは使わない", "if isinstance(entry, dict) and entry.get(\"ok\") and isinstance(entry.get(\"page\"), int)}", "if isinstance(entry, dict) and isinstance(entry.get(\"page\"), int)}", T_WB, "test_pages_to_read_follow_the_import_and_otherwise_the_page_class_and_title"),
-    (DW, "読む頁の取込の対応を渡す", "            frame = (frames or {}).get(page)", "            frame = None", T_WB, "test_read_drawing_reads_only_imported_pages_and_passes_their_frames"),
+    (DW, "読む頁の取込の対応を渡す", "frame=(frames or {}).get(page))", "frame=None)", T_WB, "test_read_drawing_reads_only_imported_pages_and_passes_their_frames"),
 ]
 rows = []
 originals = {}
@@ -81,7 +81,8 @@ for path, name, old, new, tests, test in MUTATIONS:
                          capture_output=True, text=True, cwd="/work")
     rows.append((name, test, "落ちた" if run.returncode != 0 else "通ってしまった"))
     src.write_text(orig, encoding="utf-8")
-base = subprocess.run([sys.executable, "-m", "pytest", "tests/test_wall_bands.py", "tests/test_page_frames.py", "-q", "-p", "no:cacheprovider"],
+base = subprocess.run([sys.executable, "-m", "pytest", "tests/test_wall_bands.py", "tests/test_page_frames.py", "-q", "-p", "no:cacheprovider",
+                       "-k", "not loaded_from_the_members"],      # DB を使う 1 件は DB の要る確かめで流す
                       capture_output=True, text=True, cwd="/work")
 for name, test, outcome in rows:
     print(f"{outcome}\t{name}\t{test}")
