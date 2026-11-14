@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="9" time="4.341" timestamp="2026-11-14T11:26:01.248901+00:00" hostname="ce9000832682"><testcase classname="tests.test_lowest_column" name="test_10b_lowest_floor_girder_below_with_gap_asks_with_extension_amount" time="0.022"><failure message="AssertionError: assert ('beam_gap', 0.0) == ('beam_lowest', 0.0)&#10;  &#10;  At index 0 diff: 'beam_gap' != 'beam_lowest'&#10;  Use -v to get more diff">tests/test_lowest_column.py:152: in test_10b_lowest_floor_girder_below_with_gap_asks_with_extension_amount
+    assert (d.kind, d.bottom) == ("beam_lowest", 0.0)   # 梁の上と梁が下に離れてあるは 1 つの決め方（2026-11-14 壁打ち）
+E   AssertionError: assert ('beam_gap', 0.0) == ('beam_lowest', 0.0)
+E     
+E     At index 0 diff: 'beam_gap' != 'beam_lowest'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_14a_upper_column_on_receiving_beam_at_fl_minus_10_is_not_asked" time="0.001"><failure message="AssertionError: assert ('nothing', '...のどれも接していません'}) == ('on_upper', ...t', 4.0, None)&#10;  &#10;  At index 0 diff: 'nothing' != 'on_upper'&#10;  Use -v to get more diff">tests/test_lowest_column.py:164: in test_14a_upper_column_on_receiving_beam_at_fl_minus_10_is_not_asked
+    assert (d.kind, d.state, d.bottom, d.question) == ("on_upper", "not_lowest", 4.0, None)
+E   AssertionError: assert ('nothing', '...のどれも接していません'}) == ('on_upper', ...t', 4.0, None)
+E     
+E     At index 0 diff: 'nothing' != 'on_upper'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_14b_upper_column_on_slab_only_at_fl_minus_10_is_asked" time="0.001"><failure message="AssertionError: assert ('nothing', 'none', 4.0) == ('on_upper_slab', 'none', 4.0)&#10;  &#10;  At index 0 diff: 'nothing' != 'on_upper_slab'&#10;  Use -v to get more diff">tests/test_lowest_column.py:172: in test_14b_upper_column_on_slab_only_at_fl_minus_10_is_asked
+    assert (d.kind, d.state, d.bottom) == ("on_upper_slab", "none", 4.0)
+E   AssertionError: assert ('nothing', 'none', 4.0) == ('on_upper_slab', 'none', 4.0)
+E     
+E     At index 0 diff: 'nothing' != 'on_upper_slab'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_14c_beam_one_story_below_is_not_a_receiving_beam" time="0.000" /><testcase classname="tests.test_lowest_column" name="test_14d_lowest_floor_asks_about_the_beam_below_the_slab_first" time="0.001"><failure message="AssertionError: assert ('slab_lowest', 'none', 0.0) == ('beam_lowest...m_below', 0.0)&#10;  &#10;  At index 0 diff: 'slab_lowest' != 'beam_lowest'&#10;  Use -v to get more diff">tests/test_lowest_column.py:192: in test_14d_lowest_floor_asks_about_the_beam_below_the_slab_first
+    assert (d.kind, d.state, d.bottom) == ("beam_lowest", "beam_below", 0.0)
+E   AssertionError: assert ('slab_lowest', 'none', 0.0) == ('beam_lowest...m_below', 0.0)
+E     
+E     At index 0 diff: 'slab_lowest' != 'beam_lowest'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_measuring_both_agrees_for_generated_shapes[column_through_beams]" time="1.305"><failure message="RuntimeError: coroutine raised StopIteration">tests/test_lowest_column_geometry.py:526: in test_measuring_both_agrees_for_generated_shapes
+    line = next(r.getMessage() for r in caplog.records if "体積の照合（両方で測る）" in r.getMessage())
+E   StopIteration
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:457: in runtest
+    super().runtest()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:929: in inner
+    _loop.run_until_complete(task)
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+E   RuntimeError: coroutine raised StopIteration</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_measuring_both_agrees_for_generated_shapes[beam_tee]" time="0.836"><failure message="RuntimeError: coroutine raised StopIteration">tests/test_lowest_column_geometry.py:526: in test_measuring_both_agrees_for_generated_shapes
+    line = next(r.getMessage() for r in caplog.records if "体積の照合（両方で測る）" in r.getMessage())
+E   StopIteration
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:457: in runtest
+    super().runtest()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:929: in inner
+    _loop.run_until_complete(task)
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+E   RuntimeError: coroutine raised StopIteration</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_measuring_both_agrees_for_generated_shapes[slab_on_beams]" time="0.886"><failure message="RuntimeError: coroutine raised StopIteration">tests/test_lowest_column_geometry.py:526: in test_measuring_both_agrees_for_generated_shapes
+    line = next(r.getMessage() for r in caplog.records if "体積の照合（両方で測る）" in r.getMessage())
+E   StopIteration
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:457: in runtest
+    super().runtest()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:929: in inner
+    _loop.run_until_complete(task)
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+E   RuntimeError: coroutine raised StopIteration</failure></testcase><testcase classname="tests.test_axis_box_difference" name="test_measuring_both_catches_a_memo_that_disagrees_with_st_volume" time="0.630"><failure message="assert not True&#10; +  where True = VerificationResult(is_valid=True, total_solid_volume=3.0, total_net_volume=2.01, volume_difference=0.9900000000000002, invalid_geometry_count=0, messages=[]).is_valid">tests/test_axis_box_difference.py:193: in test_measuring_both_catches_a_memo_that_disagrees_with_st_volume
+    assert not disagreeing.is_valid
+E   assert not True
+E    +  where True = VerificationResult(is_valid=True, total_solid_volume=3.0, total_net_volume=2.01, volume_difference=0.9900000000000002, invalid_geometry_count=0, messages=[]).is_valid</failure></testcase></testsuite></testsuites>

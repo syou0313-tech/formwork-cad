@@ -209,30 +209,37 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
                     length=round(c.z0 - nearest.z1, 3), **_amount(c, c.z0 - nearest.z1))
 
     lowest_floor = c.extra.get("floor") in lowest_floors
-    on_beam = [m for m in members if m.kind in UPPER_BEAMS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
-    on_slab = [m for m in members if m.kind in STAND_SLABS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
-    if on_beam or on_slab:
-        if not lowest_floor:
-            if on_beam:
-                return dict(kind="on_upper", bottom=c.z0, state="not_lowest",
-                            why="上の階の梁の上に立つ（受け梁・最下階でない・聞かない）", ask=None)
-            if far:
-                return dict(kind="far", bottom=c.z0, state="far_foundation", why="下に離れた基礎（延ばさない・聞く）",
-                            ask=far_ask())
+    # 足元の部材（数でなく階で決める・2026-11-14 壁打ち）: 天端が柱の下端と同じか下で、柱のある下の階の高さより上（同じ階の
+    # 中）の梁・床板・土間。上の階は平面が重なる梁と床板、一番低い階の梁は接する物。FL−10 の受け梁・床板も足元。
+    # 下の階の高さの梁（1 階分下）は足元にしない
+    story_floor = max((e for e, _n in column_floors if e < c.z0 - REACH), default=None)
+
+    def in_story(m):
+        return m.z1 <= c.z0 + REACH and (story_floor is None or m.z1 > story_floor + REACH)
+
+    feet_beams = [m for m in members if m.kind in UPPER_BEAMS and in_story(m)
+                  and (_plan_touch(c, m) if lowest_floor else _plan_overlap(c, m))]
+    feet_slabs = [m for m in members if m.kind in STAND_SLABS and in_story(m) and _plan_overlap(c, m)]
+    if not lowest_floor:
+        if feet_beams:
+            return dict(kind="on_upper", bottom=c.z0, state="not_lowest",
+                        why="上の階の梁の上に立つ（受け梁・最下階でない・聞かない）", ask=None)
+        if feet_slabs and not far:
             return dict(kind="on_upper_slab", bottom=c.z0, state="none", why="上の階で床板だけの上に立つ（延ばさない・聞く）",
                         ask=dict(kind="peers", text="上の階で床板だけの上に立ち、下に柱・梁・基礎がありません"))
-        if on_beam:
-            return dict(kind="beam_lowest", bottom=c.z0, state="beam_below", why="一番低い階で梁の上に立つ（延ばさない）",
-                        ask=dict(kind="beam_below", beam=[m.name for m in on_beam], text="この柱の下の梁は基礎梁ですか",
-                                 area=0.0, volume=0.0, note="柱の量は変わらない"))
+    elif feet_beams:
+        top = max(m.z1 for m in feet_beams)
+        gap = c.z0 - top
+        if gap > REACH:
+            return dict(kind="beam_lowest", bottom=c.z0, state="beam_below", why="一番低い階で梁が下に離れてある（延ばさない）",
+                        ask=dict(kind="beam_below", beam=[m.name for m in feet_beams], side="shortfall",
+                                 text="この柱の下の梁は基礎梁ですか（基礎梁と答えると延びる）", **_amount(c, gap)))
+        return dict(kind="beam_lowest", bottom=c.z0, state="beam_below", why="一番低い階で梁の上に立つ（延ばさない）",
+                    ask=dict(kind="beam_below", beam=[m.name for m in feet_beams], text="この柱の下の梁は基礎梁ですか",
+                             area=0.0, volume=0.0, note="柱の量は変わらない"))
+    elif feet_slabs:
         return dict(kind="slab_lowest", bottom=c.z0, state="none", why="一番低い階で床板・土間だけの上に立つ（延ばさない）",
                     ask=dict(kind="peers", text="下は床板・土間だけで、基礎梁・基礎が接していません"))
-    beams_below = [m for m in members if m.kind in UPPER_BEAMS and _plan_touch(c, m) and m.z1 < c.z0 - REACH]
-    if beams_below and lowest_floor:
-        top = max(m.z1 for m in beams_below)
-        return dict(kind="beam_gap", bottom=c.z0, state="beam_below", why="一番低い階で梁が下に離れてある（延ばさない）",
-                    ask=dict(kind="beam_below", beam=[m.name for m in beams_below], side="shortfall",
-                             text="この柱の下の梁は基礎梁ですか（基礎梁と答えると延びる）", **_amount(c, c.z0 - top)))
     if far:
         return dict(kind="far", bottom=c.z0, state="far_foundation", why="下に離れた基礎（延ばさない・聞く）", ask=far_ask())
     return dict(kind="nothing", bottom=c.z0, state="none", why="下に何も接しない（今のまま・聞く）",
@@ -347,7 +354,7 @@ def fgb_quantities(m, column, z0):
     return round(area + 1e-9, 2), round(volume + 1e-9, 3)
 
 
-FLOOR_ELEV = {"基礎": -0.4, "1F": 0.0, "PH": 16.0}
+FLOOR_ELEV = {"基礎": -0.4, "1F": 0.0, "2F": 4.0, "3F": 8.0, "PH": 16.0}
 
 
 def foundation_beams(top, width=0.5, depth=1.5, length=3.0, tops=None, cx=0.0, prefix="FG", half=0.5):
@@ -472,6 +479,22 @@ def all_cases():
     out += case("13 10c の塔屋の柱 CP の平面の下に、基礎梁（天端 1FL-400）も接する（間に柱のある階 1F が挟まる）",
                 [column(), column("CP", x=20.0, size=0.6, z0=16.0, z1=19.0, floor="PH")],
                 foundation_beams(-0.4) + [roof_girder] + under_cp)
+    # ---- 足元の部材（2026-11-14 壁打ち 20:4x・数でなく階で決める。延ばす・延ばさないは変えない）----
+    c2 = column("C2", x=20.0, size=0.6, z0=4.0, z1=8.0, floor="2F")
+    g2 = Box("GIR", "G2", 18.0, 22.0, -0.3, 0.3, 3.29, 3.99)      # 天端 2FL-10
+    out += case("14a 2F の柱 C2 が天端 2FL-10 の受け梁 G2 の上に立つ（上の階・聞かない）", [column(), c2],
+                foundation_beams(-0.4) + [g2], targets=[c2])
+    s2 = Box("SLB", "S2", 18.0, 22.0, -2.0, 2.0, 3.84, 3.99)        # 天端 2FL-10
+    out += case("14b 14a で受け梁が無く、天端 2FL-10 の床板 S2 だけの上（上の階・床板だけ・聞く）", [column(), c2],
+                foundation_beams(-0.4) + [s2], targets=[c2])
+    c2b = column("C2", x=10.0, size=0.6, z0=4.0, z1=8.0, floor="2F")
+    c3 = column("C3", x=20.0, size=0.6, z0=8.0, z1=12.0, floor="3F")
+    g2low = Box("GIR", "G2", 18.0, 22.0, -0.3, 0.3, 3.3, 4.0)        # 2F の梁（天端 2FL・C3 の 1 階分下）
+    out += case("14c 3F の柱 C3 の下に 1 階分下の 2F の梁 G2（天端 2FL）だけ（受け梁と取り違えない・聞く）",
+                [column(), c2b, c3], foundation_beams(-0.4) + [g2low], targets=[c3])
+    s1 = Box("SLB", "S1", -4.0, 4.0, -4.0, 4.0, -0.15, 0.0)
+    out += case("14d 一番低い階で柱の下が床板 S1（天端＝柱の下端）、その下に大梁 G1（天端 1FL-400）（梁を先に聞く）",
+                [column()], [s1, girder_low])
     # ---- 基礎柱（壁打ち 16:0x の決め・案件の設定は既定の standard）----
     std = dict(setting="standard", fgb_rows=True)
     cross = [Box("FGB", "FG-E", 0.0, 3.5, -0.25, 0.25, -1.9, -0.4), Box("FGB", "FG-W", -3.5, 0.0, -0.25, 0.25, -1.9, -0.4),

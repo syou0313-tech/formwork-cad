@@ -16,6 +16,7 @@ Spatial Calculation Service v2.0 - Sho Theory Implementation
 
 import json
 import logging
+import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -780,6 +781,11 @@ class SpatialCalculationServiceV2:
 
         3D閉殻と閉殻集合の検証はST_Volumeが行う。2DのST_IsValidへ
         渡すと、正しい複数立体もUnknown geometry typeになる。
+
+        環境の印 CALC_VERIFY_VOLUME_BOTH=1（答えの棚の全部の再計算・2026-11-14 壁打ち）: 箱の差の結果の覚えた体積で測った
+        正味の立体を、ST_Volume でも測って部材ごとに比べ、差が 0.001m³ を超える部材があれば照合を不合格にする。
+        覚えた体積を使うと、箱の差の計算そのものの誤りはこの照合で見えなくなるので、独立の測り直しを棚で毎回残す。
+        利用者の再計算は印なし（速い道）のまま。
         """
         # 別pool connectionでは証跡が存在しない。空表を用意し従来評価へ戻す。
         await db.execute(sq.CREATE_WALL_PRISM_CACHE)
@@ -820,7 +826,31 @@ class SpatialCalculationServiceV2:
         invalid = int(res[2] or 0)
         logger.info(f"体積の照合: 正味の立体 {int(res[4] or 0)} 個のうち、箱の差の結果で測った {int(res[3] or 0)} 個"
                     f"（残りは ST_Volume）・立体 {v_s:.3f}m³・正味 {v_n:.3f}m³")
-        return VerificationResult(diff >= -0.001 and v_n >= 0 and invalid == 0, v_s, v_n, diff, invalid, [])
+        messages: list[str] = []
+        if os.environ.get("CALC_VERIFY_VOLUME_BOTH") == "1":
+            both = (await db.execute(text("""
+                WITH boxes AS MATERIALIZED (
+                    SELECT DISTINCT ON (h) h, wkb, remaining_raw
+                    FROM (SELECT md5(ST_AsEWKB(geom)::text) AS h, ST_AsEWKB(geom) AS wkb, remaining_raw
+                          FROM pg_temp.axis_box_results) cached
+                    ORDER BY h
+                ), measured AS (
+                    SELECT abs(ST_Volume(m.net_geometry) - box.remaining_raw::double precision) AS gap
+                    FROM members m JOIN floors f ON m.floor_id = f.id
+                    JOIN boxes box ON box.h = md5(ST_AsEWKB(m.net_geometry)::text)
+                                  AND box.wkb = ST_AsEWKB(m.net_geometry)
+                    WHERE f.project_id = :project_id AND COALESCE(m.is_deleted, false) = false
+                )
+                SELECT COUNT(*), COUNT(*) FILTER (WHERE gap > 0.001), COALESCE(MAX(gap), 0) FROM measured
+            """), {"project_id": str(project_id)})).first()
+            checked, over, largest = int(both[0] or 0), int(both[1] or 0), float(both[2] or 0)
+            logger.info(f"体積の照合（両方で測る）: 箱の差の結果で測った {checked} 個を ST_Volume でも測った・"
+                        f"差が 0.001m³ を超えた部材 {over} 個・最大の差 {largest:.6f}m³")
+            if over:
+                messages.append(f"箱の差の結果の体積と ST_Volume の差が 0.001m³ を超えた部材が {over} 個"
+                                f"（最大 {largest:.6f}m³）")
+        return VerificationResult(diff >= -0.001 and v_n >= 0 and invalid == 0 and not messages,
+                                  v_s, v_n, diff, invalid, messages)
 
     @staticmethod
     async def _column_zones(db: AsyncSession, project_id: UUID) -> dict:

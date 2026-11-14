@@ -497,3 +497,33 @@ async def test_oblique_foundation_beam_is_read_from_its_outline(async_db_session
     await Spatial.generate_solids(db, project.id)
     decision = await _decision(db, column.id)
     assert (decision["state"], decision["bottom"]) == ("extend", -0.4)
+
+
+@pytest.mark.parametrize("shape", ["column_through_beams", "beam_tee", "slab_on_beams"])
+async def test_measuring_both_agrees_for_generated_shapes(async_db_session, test_organization, test_user, monkeypatch,
+                                                          caplog, shape):
+    """製品の計算の道（立体を作る → 差をとる）で作った合成の形は、箱の差の結果の覚えた体積と ST_Volume が部材ごとに
+    0.001m³ 以内でそろう（両方で測る照合・CALC_VERIFY_VOLUME_BOTH=1・2026-11-14 壁打ち）。柱が基礎梁を貫く形（最下階の
+    柱と基礎柱）・梁の T の取り合い・梁の上の床板"""
+    import logging
+
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    if shape == "column_through_beams":
+        members = [_column(floor)] + _cross(floor)
+    elif shape == "beam_tee":
+        members = [_box(floor, "GIR", "G1", 0.0, 6.0, -0.2, 0.2, 3.3, 4.0),
+                   _box(floor, "GIR", "G2", 2.8, 3.2, 0.2, 4.0, 3.4, 4.0)]
+    else:
+        members = [_box(floor, "GIR", "G1", 0.0, 6.0, -0.2, 0.2, 3.3, 4.0),
+                   _box(floor, "GIR", "G2", 0.0, 6.0, 3.8, 4.2, 3.3, 4.0),
+                   _box(floor, "SLB", "S1", 0.0, 6.0, -0.2, 4.2, 3.85, 4.0)]
+    await _geometry(db, project, members)
+    monkeypatch.setenv("CALC_VERIFY_VOLUME_BOTH", "1")
+    caplog.set_level(logging.INFO, logger="src.services.spatial_calculation_service_v2")
+    result = await Spatial.verify_calculation(db, project.id)
+    assert result.is_valid and result.messages == [], result.messages
+    line = next(r.getMessage() for r in caplog.records if "体積の照合（両方で測る）" in r.getMessage())
+    checked = int(line.split("箱の差の結果で測った ")[1].split(" 個")[0])
+    assert checked >= 1 and "差が 0.001m³ を超えた部材 0 個" in line
+

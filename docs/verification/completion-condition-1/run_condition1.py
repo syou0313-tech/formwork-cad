@@ -183,6 +183,10 @@ def base(cpus):
                  "LOCAL_TRIAL_LIVE_ENABLED=false", "LOCAL_TRIAL_ENV_ORGANIZATION_ID=",
                  "PYTHONDONTWRITEBYTECODE=1", "HOME=/tmp"]:
         args += ["-e", item]
+    # 体積の照合を、覚えた箱の差の体積と ST_Volume の両方で測る（答えの棚が FWC1_VERIFY_BOTH=1 で頼む・2026-11-14 壁打ち。
+    # 利用者の再計算と同じ速い道を既定にし、棚の全部の再計算だけ独立の測り直しを残す）
+    if os.environ.get("FWC1_VERIFY_BOTH") == "1":
+        args += ["-e", "CALC_VERIFY_VOLUME_BOTH=1"]
     return args
 
 

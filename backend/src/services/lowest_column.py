@@ -18,9 +18,12 @@
    a. 天端が柱の下端と同じ → もう基礎の上に立つ。b. 下 → 一番高い天端まで延ばす（天端が 2 通り以上なら聞く）。
    c. どの組の天端も柱の下端より上 → 短くしない・聞く。
 3. 基礎の部材が無く、未回答の底盤の候補が柱の下にある → 延ばさずに聞く（底盤と答えると延びる量）。
-4. 大梁・小梁の上に立つ → 柱のある階のうち一番低い階でなければ最下階でない（受け梁・聞かない）。床板・土間だけの上に立つ
-   上の階の柱は聞く（下の柱の読み落とし・基礎の入力漏れの恐れ。下に離れた基礎があれば 2 の問い）。一番低い階なら聞く。
-5. 一番低い階で、梁が下に離れてある → 延ばさずに聞く（基礎梁と答えると延びる量）。
+4. 足元の部材（数でなく階で決める・2026-11-14 壁打ち）: 天端が柱の下端と同じか下で、柱のある下の階の高さより上（同じ階の
+   中）の梁・床板・土間。上の階の梁と床板は平面が重なる物、一番低い階の梁は接する物。天端が FL−10 で少し離れていても足元。
+   - 上の階: 梁があれば受け梁（最下階でない・聞かない）。床板・土間だけなら聞く（下の柱の読み落とし・基礎の入力漏れの恐れ。
+     下に離れた基礎があれば 2 の問い）。
+5. 一番低い階: 梁があれば延ばさずに聞く「この柱の下の梁は基礎梁ですか」（梁の上に立つのと梁が下に離れてあるのを 1 つの決め方に
+   まとめた。量は離れ × 周長・離れが接する幅の中なら 0）。床板・土間だけなら聞く。
 6. どれにも当たらない → 今のまま・聞く（下に離れた基礎があれば 2 の問い。無ければ、同じ階の名前のほかの柱の延びた高さの幅
    × 周長。それも無ければ量の分からない疑い）。
 基礎柱（基礎梁で決まった柱だけ・案件の設定が基準どおりの時）:
@@ -124,7 +127,7 @@ class FoundationColumn:
 @dataclass(frozen=True)
 class ColumnDecision:
     member_id: str
-    kind: str             # column_below・lowest・candidate・on_upper・on_upper_slab・beam_lowest・slab_lowest・beam_gap・far・
+    kind: str             # column_below・lowest・candidate・on_upper・on_upper_slab・beam_lowest・slab_lowest・far・
                           # nothing・other
     state: str            # not_lowest・same・extend・mixed・above・short・floor・candidate・beam_below・far_foundation・none
     original_bottom: float
@@ -320,33 +323,43 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
                               "text": "底盤と答えると延びます（今は少なく数えている恐れ）", **amount})
     lowest_floor = c.floor_name in lowest_floors
     far_question = _far_question(c, far, between) if far else None
-    on_beam = [m for m in others if m.type in _UPPER_BEAMS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
-    on_slab = [m for m in others if m.type in _STAND_SLABS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
-    if on_beam or on_slab:
-        if not lowest_floor:
-            if on_beam:
-                # 受け梁の上の柱（塔屋・セットバック）は最下階でない。聞かない
-                return done("on_upper", "not_lowest", "上の階の梁の上に立つ（受け梁・最下階でない）")
-            # 床板だけの上に立つ上の階の柱は、下の柱の読み落としか、間の階で外した基礎の恐れ。黙って通さない（壁打ち）
-            if far_question:
-                return done("far", "far_foundation", "下に離れた基礎がある（間に柱のある階が挟まるので延ばさない）",
-                            question=far_question)
+    # 4・5. 足元の部材（数でなく階で決める・2026-11-14 壁打ち）: 天端が柱の下端と同じか下で、柱のある下の階の高さより上
+    #    （同じ階の中）の梁・床板・土間。上の階の梁と床板は平面が重なる物、一番低い階の梁は接する物（基礎梁と同じ）。
+    #    天端が FL−10 のように柱の下端から少し離れていても、同じ階の中なら足元とみなす（接する幅 2.25mm の数で決めると、
+    #    受け梁の上の柱まで聞いてしまう）。下の階の高さの梁（1 階分下の梁）は足元にしない（受け梁と取り違えて黙らない）
+    story_floor = max((e for e, _name in column_floors if e < c.z0 - REACH), default=None)
+
+    def in_story(m):
+        return m.z1 <= c.z0 + REACH and (story_floor is None or m.z1 > story_floor + REACH)
+
+    feet_beams = [m for m in others if m.type in _UPPER_BEAMS and in_story(m)
+                  and (_plan_touch(c, m) if lowest_floor else _plan_overlap(c, m))]
+    feet_slabs = [m for m in others if m.type in _STAND_SLABS and in_story(m) and _plan_overlap(c, m)]
+    if not lowest_floor:
+        if feet_beams:
+            # 受け梁の上の柱（塔屋・セットバック）は最下階でない。聞かない（梁の上に床板があっても受け梁がある）
+            return done("on_upper", "not_lowest", "上の階の梁の上に立つ（受け梁・最下階でない）")
+        if feet_slabs and not far_question:
+            # 床板だけの上に立つ上の階の柱は、下の柱の読み落としか、間の階で外した基礎の恐れ。黙って通さない（壁打ち）。
+            # 下に離れた基礎があれば、下の「離れた基礎」の問いで聞く
             return done("on_upper_slab", "none", "上の階で床板だけの上に立つ（延ばさない）",
                         question={"kind": "peers", "text": "上の階で床板だけの上に立ち、下に柱・梁・基礎がありません"
                                                            "（下の階の柱の読み落とし・基礎の入力漏れの恐れ）"})
-        if on_beam:
-            return done("beam_lowest", "beam_below", "一番低い階で梁の上に立つ（延ばさない）",
-                        question={"kind": "beam_below", "beams": sorted({m.name for m in on_beam}),
-                                  "text": "この柱の下の梁は基礎梁ですか", "area_m2": 0.0, "volume_m3": 0.0,
-                                  "note": "柱の量は変わらない"})
+    elif feet_beams:
+        # 一番低い階で、梁の上に立つか梁が下に離れてある（1 つの決め方・量は離れ × 周長。離れが接する幅の中なら 0）
+        top = max(m.z1 for m in feet_beams)
+        gap = c.z0 - top
+        beams = sorted({m.name for m in feet_beams})
+        if gap > REACH:
+            return done("beam_lowest", "beam_below", "一番低い階で梁が下に離れてある（延ばさない）",
+                        question={"kind": "beam_below", "side": "shortfall", "beams": beams,
+                                  "text": "この柱の下の梁は基礎梁ですか（基礎梁と答えると延びる）", **_amount(c, gap)})
+        return done("beam_lowest", "beam_below", "一番低い階で梁の上に立つ（延ばさない）",
+                    question={"kind": "beam_below", "beams": beams, "text": "この柱の下の梁は基礎梁ですか",
+                              "area_m2": 0.0, "volume_m3": 0.0, "note": "柱の量は変わらない"})
+    elif feet_slabs:
         return done("slab_lowest", "none", "一番低い階で床板・土間だけの上に立つ（延ばさない）",
                     question={"kind": "peers", "text": "下は床板・土間だけで、基礎梁・基礎が接していません"})
-    beams_below = [m for m in others if m.type in _UPPER_BEAMS and _plan_touch(c, m) and m.z1 < c.z0 - REACH]
-    if beams_below and lowest_floor:
-        top = max(m.z1 for m in beams_below)
-        return done("beam_gap", "beam_below", "一番低い階で梁が下に離れてある（延ばさない）",
-                    question={"kind": "beam_below", "side": "shortfall", "beams": sorted({m.name for m in beams_below}),
-                              "text": "この柱の下の梁は基礎梁ですか（基礎梁と答えると延びる）", **_amount(c, c.z0 - top)})
     if far_question:
         return done("far", "far_foundation", "下に離れた基礎がある（間に柱のある階が挟まるので延ばさない）",
                     question=far_question)

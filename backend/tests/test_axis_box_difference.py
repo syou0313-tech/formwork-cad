@@ -168,3 +168,30 @@ async def test_verification_uses_the_exact_box_volume_and_keeps_the_total(box_db
     assert result.is_valid and direct == pytest.approx(2.0, abs=1e-12)
     assert result.total_net_volume == pytest.approx(direct, abs=1e-12)
     assert '箱の差の結果で測った 1 個' in caplog.text
+
+
+async def test_measuring_both_catches_a_memo_that_disagrees_with_st_volume(box_db, test_organization, test_user,
+                                                                          monkeypatch):
+    """両方で測る照合（CALC_VERIFY_VOLUME_BOTH=1・答えの棚の全部の再計算）は、覚えた箱の差の体積が正味の立体の ST_Volume と
+    0.001m³ を超えて違えば不合格にする。速い道（印なし）は覚えた体積を使うので、同じ食い違いを黙って通す
+    （独立の測り直しが要る理由・2026-11-14 壁打ち）"""
+    db = box_db
+    project = Project(id=uuid4(), name='verify both', organization_id=test_organization.id, created_by=test_user.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name='1F', elevation=0)
+    beam = Member(id=uuid4(), floor_id=floor.id, name='FG1', type='FGB', width=3, depth=1, height=1,
+                  pos_x=1.5, pos_y=.5, pos_z=.5)
+    db.add_all([project, floor, beam])
+    await db.flush()
+    await db.execute(text(f"""UPDATE members SET solid_geometry=ST_MakeSolid({box(0,0,0,3,1,1)}),
+        net_geometry=(SELECT result_geometry FROM pg_temp.axis_box_difference({box(0,0,0,3,1,1)},ARRAY[{box(1,-1,-1,2,2,2)}]))
+        WHERE id=:id"""), {'id': beam.id})
+    monkeypatch.setenv("CALC_VERIFY_VOLUME_BOTH", "1")
+    agreeing = await Spatial.verify_calculation(db, project.id)
+    assert agreeing.is_valid and agreeing.messages == []
+    await db.execute(text("UPDATE pg_temp.axis_box_results SET remaining_raw = remaining_raw + 0.01"))
+    disagreeing = await Spatial.verify_calculation(db, project.id)
+    assert not disagreeing.is_valid
+    assert "0.001m³ を超えた部材が 1 個" in disagreeing.messages[0]
+    monkeypatch.delenv("CALC_VERIFY_VOLUME_BOTH")
+    fast = await Spatial.verify_calculation(db, project.id)
+    assert fast.is_valid and fast.total_net_volume == pytest.approx(2.01, abs=1e-9)   # 速い道は覚えた体積をそのまま使う

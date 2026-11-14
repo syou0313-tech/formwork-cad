@@ -688,6 +688,41 @@ def lowest_column_summary(pid):
                 else v) for k, v in data.items()}
 
 
+VOLUME_CHECK_LINE = re.compile(r"体積の照合: 正味の立体 (\d+) 個のうち、箱の差の結果で測った (\d+) 個")
+VOLUME_BOTH_LINE = re.compile(r"体積の照合（両方で測る）: 箱の差の結果で測った (\d+) 個を ST_Volume でも測った・"
+                              r"差が 0\.001m³ を超えた部材 (\d+) 個・最大の差 ([0-9.]+)m³")
+
+
+def volume_check():
+    """全部の再計算の体積の照合の数（処理担当の記録の最後の行・2026-11-14 壁打ち）: 正味の立体の数・箱の差の結果で測った数・
+    両方で測った数と、差が 0.001m³ を超えた部材の数・最大の差。覚えた体積で測る直しの独立の測り直しを毎回残す"""
+    text_ = subprocess.run(["docker", "logs", E.N["worker"]], capture_output=True, text=True)
+    text_ = text_.stdout + text_.stderr
+    counts = VOLUME_CHECK_LINE.findall(text_)
+    both = VOLUME_BOTH_LINE.findall(text_)
+    out = dict(net=int(counts[-1][0]), box=int(counts[-1][1])) if counts else dict(net=None, box=None)
+    if both:
+        out.update(both_checked=int(both[-1][0]), both_over=int(both[-1][1]), both_max_m3=float(both[-1][2]))
+    else:
+        out.update(both_checked=None, both_over=None, both_max_m3=None)
+    return out
+
+
+def previous_volume_check(case_id):
+    """記録（history.jsonl）の、この案件の一番新しい照合の数（無ければ None）"""
+    if not HISTORY.exists():
+        return None
+    last = None
+    for line in HISTORY.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("case") == case_id and isinstance(row.get("volume_check"), dict) and row["volume_check"].get("net"):
+            last = dict(row["volume_check"], commit=row.get("commit"), stamp=row.get("stamp"))
+    return last
+
+
 def previous_ab_gap(case_id):
     """記録（history.jsonl）の、この案件の一番新しい A と B の差（無ければ None）"""
     if not HISTORY.exists():
@@ -1306,6 +1341,8 @@ def compare_previous(case, stamp, commit, digest, adopted, members, answer, keys
 
 def run_case(meta, case, fast, commit, stamp, note):
     pid = case["project"]
+    # 全部の再計算の体積の照合を、覚えた箱の差の体積と ST_Volume の両方で測る（隔離の処理担当に印を渡す・2026-11-14 壁打ち）
+    os.environ["FWC1_VERIFY_BOTH"] = "1"
     scratch = SCRATCH_ROOT / case["id"]
     if (scratch / "state.json").exists():
         raise SystemExit(f"{case['id']}: 前の作業場所が残っている（{scratch}）。down を流してから")
@@ -1343,6 +1380,8 @@ def run_case(meta, case, fast, commit, stamp, note):
             if not record["recalc"]["full_recalc_confirmed"]:
                 raise RuntimeError(f"全部の再計算を確かめられない（根拠が書き直されていない部材 "
                                    f"{record['recalc']['not_rewritten_members']} 件）。写しは残さない")
+            record["volume_check"] = volume_check()
+            record["volume_check"]["previous"] = previous_volume_check(case["id"])
             record["snapshot"] = save_snapshot(case, commit, state, stamp, record["dump_sha256"], digest)
         rows = product_rows(pid, auth)
         marks = E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|")
@@ -1421,6 +1460,8 @@ def public_summary(record):
     if record.get("recalc"):
         out["recalc"] = {k: record["recalc"][k] for k in ("status", "seconds", "unlocked_members",
                                                           "not_rewritten_members", "full_recalc_confirmed")}
+    if record.get("volume_check"):
+        out["volume_check"] = {k: v for k, v in record["volume_check"].items() if k != "previous"}
     if record.get("handcalc"):
         out["handcalc_cached"] = record["handcalc"]["cached"]
     if record.get("contact_marks"):
@@ -1536,6 +1577,19 @@ def print_table(records):
             for item in gap.get("increase") or []:
                 print(f"    ⚠ A と B の差が前回から増えた: {item['type']} 部材 {item['differ'][0]}→{item['differ'][1]}・"
                       f"差の絶対値の和 {item['abs_m2'][0]:,.2f}→{item['abs_m2'][1]:,.2f}㎡（理由を --accept-ab-gap に書いて通す）")
+        vc = r.get("volume_check") or {}
+        if vc.get("net"):
+            share = vc["box"] / vc["net"]
+            print(f"    体積の照合: 正味の立体 {vc['net']} 個のうち箱の差の結果で測った {vc['box']} 個（{share * 100:.1f}%）"
+                  + (f" ／ 両方で測った {vc['both_checked']} 個・差 0.001m³ 超 {vc['both_over']} 個・最大の差 "
+                     f"{vc['both_max_m3']:.6f}m³" if vc.get("both_checked") is not None
+                     else " ／ ⚠ 両方で測った行が無い（CALC_VERIFY_VOLUME_BOTH の印が処理担当に渡っていない）"))
+            prev = vc.get("previous")
+            if prev and prev.get("net"):
+                prev_share = prev["box"] / prev["net"]
+                if abs(share - prev_share) > 0.05 or abs(vc["net"] - prev["net"]) > 0.1 * prev["net"]:
+                    print(f"    ⚠ 体積の照合の数が前回（{prev.get('commit')}）から大きく動いた: 正味の立体 {prev['net']}→{vc['net']}・"
+                          f"箱の差の結果で測った割合 {prev_share * 100:.1f}→{share * 100:.1f}%")
         lc = r.get("lowest_column") or {}
         if lc.get("extended") or lc.get("foundation_columns"):
             print(f"    最下階の柱・基礎柱: 延ばした柱 {lc['extended']} 本（型枠 {lc['extension_m2']:,.2f}㎡・体積 "

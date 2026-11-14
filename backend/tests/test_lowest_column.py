@@ -23,7 +23,7 @@ from src.services.lowest_column import (
     resolve_lowest_column_setting,
 )
 
-FLOORS = {"B1": -4.0, "1F": 0.0, "2F": 4.0, "PH": 16.0}
+FLOORS = {"B1": -4.0, "1F": 0.0, "2F": 4.0, "3F": 8.0, "PH": 16.0}
 
 
 def box(kind, name, x0, x1, y0, y1, z0, z1, floor="1F", **extra):
@@ -149,7 +149,48 @@ def test_10a_lowest_floor_column_on_girder_only_asks_if_it_is_a_foundation_beam(
 
 def test_10b_lowest_floor_girder_below_with_gap_asks_with_extension_amount():
     d = decide([column(), box("GIR", "G1", -4.0, 4.0, -0.25, 0.25, -1.1, -0.4)])["C1"]
-    assert (d.kind, d.bottom) == ("beam_gap", 0.0)
+    assert (d.kind, d.bottom) == ("beam_lowest", 0.0)   # 梁の上と梁が下に離れてあるは 1 つの決め方（2026-11-14 壁打ち）
+    assert (d.question["area_m2"], d.question["volume_m3"], d.question["side"]) == (1.6, 0.4, "shortfall")
+
+
+# ---- 足元の部材（2026-11-14 壁打ち 20:4x・数でなく階で決める。延ばす・延ばさないは変えない・手計算 14a〜14d）----
+
+def test_14a_upper_column_on_receiving_beam_at_fl_minus_10_is_not_asked():
+    """上の階の柱の足元の梁の天端が 2FL-10（凡例の白）でも受け梁で、聞かない。接する幅 2.25mm の数で決めると
+    「何も接しない」になり、受け梁の上の柱（塔屋・セットバック）まで聞いていた"""
+    c2 = column("C2", x=20.0, size=0.6, z0=4.0, z1=8.0, floor="2F")
+    g2 = box("GIR", "G2", 18.0, 22.0, -0.3, 0.3, 3.29, 3.99, floor="2F")
+    d = decide([column(), c2] + ring(-0.4) + [g2])["C2"]
+    assert (d.kind, d.state, d.bottom, d.question) == ("on_upper", "not_lowest", 4.0, None)
+
+
+def test_14b_upper_column_on_slab_only_at_fl_minus_10_is_asked():
+    """天端 2FL-10 の床板だけの上の上の階の柱は、床板だけの上として聞く（下の柱の読み落とし・基礎の入力漏れの恐れ）"""
+    c2 = column("C2", x=20.0, size=0.6, z0=4.0, z1=8.0, floor="2F")
+    s2 = box("SLB", "S2", 18.0, 22.0, -2.0, 2.0, 3.84, 3.99, floor="2F")
+    d = decide([column(), c2] + ring(-0.4) + [s2])["C2"]
+    assert (d.kind, d.state, d.bottom) == ("on_upper_slab", "none", 4.0)
+    assert d.question["kind"] == "peers" and "量の分からない疑い" in d.question["note"]
+
+
+def test_14c_beam_one_story_below_is_not_a_receiving_beam():
+    """1 階分下の梁（天端が下の柱のある階の高さ）は足元にしない。受け梁と取り違えると、下の柱の読み落としを黙って通す"""
+    c2 = column("C2", x=10.0, size=0.6, z0=4.0, z1=8.0, floor="2F")
+    c3 = column("C3", x=20.0, size=0.6, z0=8.0, z1=12.0, floor="3F")
+    g2 = box("GIR", "G2", 18.0, 22.0, -0.3, 0.3, 3.3, 4.0, floor="2F")
+    d = decide([column(), c2, c3] + ring(-0.4) + [g2])["C3"]
+    assert (d.kind, d.state, d.bottom) == ("nothing", "none", 8.0)
+    assert d.question["kind"] == "peers"
+
+
+def test_14d_lowest_floor_asks_about_the_beam_below_the_slab_first():
+    """一番低い階で柱の下が床板で、その下に梁がある → 梁を先に聞く（基礎梁と答えると延びる量つき・梁の上と梁が下に離れて
+    あるを 1 つの決め方にした）。前は床板だけの上として量の分からない問いになっていた"""
+    s1 = box("SLB", "S1", -4.0, 4.0, -4.0, 4.0, -0.15, 0.0)
+    g1 = box("GIR", "G1", -4.0, 4.0, -0.25, 0.25, -1.1, -0.4)
+    d = decide([column(), s1, g1])["C1"]
+    assert (d.kind, d.state, d.bottom) == ("beam_lowest", "beam_below", 0.0)
+    assert d.question["beams"] == ["G1"]
     assert (d.question["area_m2"], d.question["volume_m3"], d.question["side"]) == (1.6, 0.4, "shortfall")
 
 
