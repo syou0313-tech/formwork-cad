@@ -178,6 +178,9 @@ class BatchImportService:
                 raise
             except Exception as e:
                 logger.exception(f"符号表頁 {page_no} の処理に失敗")
+                # 失敗した頁の途中まで足した行を捨てる（2026-11-15・処理担当の洗い出し 3 の b2）。捨てないと、
+                # 次の頁の確定で「失敗」と表示した頁の行の一部が保存され、部材の断面に使われる
+                await db.rollback()
                 entry.update(status="failed",
                              errors=[{"code": "E_INTERNAL", "message": str(e)}])
             page_results.append(entry)
