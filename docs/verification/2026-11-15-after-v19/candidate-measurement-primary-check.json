@@ -1,0 +1,237 @@
+{
+  "checked_at_utc": "2026-11-14T22:16:47.045689+00:00",
+  "exit_code": 0,
+  "old_commit": "3a81209e7cc6aafee11d86d758220666b1d8fa8a",
+  "new_commit": "011354c6f0dfdedfb931668062c5aaa59c89cf15",
+  "by_commit": {
+    "3a81209": {
+      "total_projects": 15,
+      "compared_projects": 12,
+      "excluded_no_members": 2,
+      "excluded_no_organization_with_members": 1,
+      "members": 3399,
+      "source_files": 712,
+      "source_matches_commit": true,
+      "all_calculations_forced": true,
+      "successful_projects": 10,
+      "known_input_warning_projects": 2,
+      "worker_raised": 0,
+      "worker_tracebacks": 0,
+      "state_sha256": "965550eb436664aba31185132f09ac1a014401aefe7a8d4343dbff3756868841",
+      "product_sha256": "6c834b5a830dfc963a89910855374fc80972cd9900636e93b45338c4c6c09dd9",
+      "inventory_sha256": "4166f28a392228a35ebaf1d07a2df1c9eba3a54d88c3af9a90e313e1b9f9a6b1"
+    },
+    "011354c": {
+      "total_projects": 15,
+      "compared_projects": 12,
+      "excluded_no_members": 2,
+      "excluded_no_organization_with_members": 1,
+      "members": 3399,
+      "source_files": 718,
+      "source_matches_commit": true,
+      "all_calculations_forced": true,
+      "successful_projects": 10,
+      "known_input_warning_projects": 2,
+      "worker_raised": 0,
+      "worker_tracebacks": 0,
+      "state_sha256": "39c1e81636e1c1f8d0321b2738835433ab5f5b3e8f7a7c837f152a8016580aa5",
+      "product_sha256": "af71a45a52ca9f18bdbc3232cf846b1904bc6fe7430cd5a14cba6cbe8175a999",
+      "inventory_sha256": "4166f28a392228a35ebaf1d07a2df1c9eba3a54d88c3af9a90e313e1b9f9a6b1"
+    }
+  },
+  "compared_fields": [
+    "adopted",
+    "formwork_area",
+    "formwork_area_sfcgal",
+    "concrete_volume",
+    "is_locked",
+    "bottom_face_policy"
+  ],
+  "changed_members": 0,
+  "missing_members": 0,
+  "duplicate_members": 0,
+  "same_inventory": true,
+  "same_dump_sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
+  "same_image_ids": {
+    "formwork-cad-backend:constraints-check-20261110": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+    "postgis/postgis:17-3.5": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+    "redis:7-alpine": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+  },
+  "public_containers_unchanged": true,
+  "public_main_unchanged_and_clean": true,
+  "tested_product_and_inputs_unchanged": true,
+  "owned_containers_left": 0,
+  "owned_networks_left": 0,
+  "all_result_success": false,
+  "known_input_warnings_unchanged": true,
+  "incomplete_dimension_members": 53,
+  "original_comparison_exit_code_preserved": 1,
+  "publication_gate_passed": false,
+  "non_regression_verified": true,
+  "known_member_error_records": 92,
+  "dimension_skip_members": 53,
+  "unresolved_input_evidence_members": 39,
+  "new_or_changed_member_error_records": 0,
+  "actual_stale_state_verified": true,
+  "evidence_files": {
+    "state:3a81209": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/state-3a81209.json",
+      "sha256": "965550eb436664aba31185132f09ac1a014401aefe7a8d4343dbff3756868841"
+    },
+    "product:3a81209": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/records/product-regression-3a81209.json",
+      "sha256": "6c834b5a830dfc963a89910855374fc80972cd9900636e93b45338c4c6c09dd9"
+    },
+    "inventory:3a81209": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/inventory-3a81209.json",
+      "sha256": "4166f28a392228a35ebaf1d07a2df1c9eba3a54d88c3af9a90e313e1b9f9a6b1"
+    },
+    "state:011354c": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/state-011354c.json",
+      "sha256": "39c1e81636e1c1f8d0321b2738835433ab5f5b3e8f7a7c837f152a8016580aa5"
+    },
+    "product:011354c": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/records/product-regression-011354c.json",
+      "sha256": "af71a45a52ca9f18bdbc3232cf846b1904bc6fe7430cd5a14cba6cbe8175a999"
+    },
+    "inventory:011354c": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/inventory-011354c.json",
+      "sha256": "4166f28a392228a35ebaf1d07a2df1c9eba3a54d88c3af9a90e313e1b9f9a6b1"
+    },
+    "candidate-task:fe6a2317-17c2-4c25-8432-7770703d65a0": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-fe6a2317-17c2-4c25-8432-7770703d65a0.json",
+      "sha256": "a175bdbc51260cf2ec873b870efcbf3ae4f3cb0679c52244292ede7f217beedb"
+    },
+    "candidate-task:1c152cd0-cdca-4243-b248-83f8b6944d2c": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-1c152cd0-cdca-4243-b248-83f8b6944d2c.json",
+      "sha256": "2fc152905bab1deb10397b7f10a0d50b0c7021841063edbe595f5f7ecc533571"
+    },
+    "candidate-task:0b6a986f-9f8e-4b71-ada3-9f300c519059": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-0b6a986f-9f8e-4b71-ada3-9f300c519059.json",
+      "sha256": "3c5751489f39252a05062419657c39665e6fd496ead6de3bb54ea6c661d175b2"
+    },
+    "candidate-task:5d2afc8f-4966-4369-90e5-c21940e8a54e": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-5d2afc8f-4966-4369-90e5-c21940e8a54e.json",
+      "sha256": "b1731fbf5fbdd1b5dfd4dc0c18810aaa806608abb551c38d41d705a8f05ee356"
+    },
+    "candidate-task:9e04b6b4-90ce-4cd7-85cb-31a880603f77": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-9e04b6b4-90ce-4cd7-85cb-31a880603f77.json",
+      "sha256": "50954de780201c40b6c60d148b1855f1ec25d4f74a4e85f88e24ca99c68e8500"
+    },
+    "candidate-task:74e1b5c1-4ff6-46dc-aa13-502a3e514685": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-74e1b5c1-4ff6-46dc-aa13-502a3e514685.json",
+      "sha256": "a613ccbe148345447f494ccd2934d5b27439b7c336fff1b04b8d8edb651d75c4"
+    },
+    "candidate-task:4cfd89f0-89ad-4a90-a976-758d05eddb6f": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-4cfd89f0-89ad-4a90-a976-758d05eddb6f.json",
+      "sha256": "16a900f0d2e9a2bccc057b73ba996309afb9c639cc4e152e81ceed8250b92a22"
+    },
+    "candidate-task:c6426e1d-c7b5-4071-9e83-ced599bddc0f": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-c6426e1d-c7b5-4071-9e83-ced599bddc0f.json",
+      "sha256": "4a122d9908ad670f4f87609b5e275537dce8dbe846eb0c8642b5b6f97bbf9f23"
+    },
+    "candidate-task:0c95f184-eae0-4eca-9a49-fa4bfd1aca43": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-0c95f184-eae0-4eca-9a49-fa4bfd1aca43.json",
+      "sha256": "0bb60abfde32d0f31bdf8c1961657ccb79397dc712e98ce0191261cd696f1689"
+    },
+    "candidate-task:4216a584-d685-4573-a6f1-44a6a200ad0b": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-4216a584-d685-4573-a6f1-44a6a200ad0b.json",
+      "sha256": "921ccf23490e0d8074bf394008051b1fc2429e2cf303970eb65ca47f7da675ad"
+    },
+    "candidate-task:3c23cfcb-6ac9-42ad-9e9a-e263e55e4015": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-3c23cfcb-6ac9-42ad-9e9a-e263e55e4015.json",
+      "sha256": "a3385fda4b0406e265fbb616c5b8d7b56528eedcb6dbf8bea3ba23f14a5b843d"
+    },
+    "candidate-task:dc60c058-81b2-44b5-9694-8bfa1c97e18a": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/task-dc60c058-81b2-44b5-9694-8bfa1c97e18a.json",
+      "sha256": "51dae8bc62be653c995883531c1e2790524c925a2f1ce4ba3ad37556618451b8"
+    },
+    "ineligible-after": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/ineligible-after.json",
+      "sha256": "8a6726a3b0500897ec8689815f23c11d419e48bfb2ff180d62c315592fb7880d"
+    },
+    "project-after": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/project-after.json",
+      "sha256": "8e84f798c77b69e19514e523f5c7b281fa99f5ac0c3c323da0b98dbcd988e287"
+    },
+    "reasons-after": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/reasons-after.json",
+      "sha256": "f88e85a9332f91e513d51b76dc8298ef9ff4e6007f7be93fff7b25e057bb5f0b"
+    },
+    "member-error-comparison": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/member-error-comparison.json",
+      "sha256": "527ecca2afb48e8d5b24e9653bba6f23edd269732aa6fa33522727e3838132d9"
+    },
+    "original-start": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-start.json",
+      "sha256": "252cebfa3017832e6ff7b7b3e41a674f8f221aff9711d33fb892ae64d00b85f1"
+    },
+    "resume-start": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-resume-start.json",
+      "sha256": "0e6731c64997f5b2c0bbc4b29ad9f130383d424186c30eb76d358167f009ac9b"
+    },
+    "original-state": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-20e56a24/state.json",
+      "sha256": "965550eb436664aba31185132f09ac1a014401aefe7a8d4343dbff3756868841"
+    },
+    "original-product": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression/product-regression-3a81209.json",
+      "sha256": "6c834b5a830dfc963a89910855374fc80972cd9900636e93b45338c4c6c09dd9"
+    },
+    "diagnostic-state": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/stack/state.json",
+      "sha256": "d260e93d637c70c9980b6b31ebfce6462b4c68911892ba15628dbe327c07dffd"
+    },
+    "diagnostic-product": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/product-warning-diagnosis.json",
+      "sha256": "ccf00d8cc2c0139f2bef5589df5b365de2a46342e7959fa3c2107e76bfd90ca8"
+    },
+    "diagnostic-reasons": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/reasons-after.json",
+      "sha256": "69d62428195d34912272db7b0e98cc34e6e35fa8973a524c85f109b4c07f07c4"
+    },
+    "diagnostic-project": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/project-after.json",
+      "sha256": "dec4a7580fb3d1b4d06b22b1a7e2be5026c684ca114756309dfd857992af365d"
+    },
+    "diagnostic-exit": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/exit.json",
+      "sha256": "7eb630ff875a7f30f83072c678c180129ba2f181ef986b407a2fa408062d7004"
+    },
+    "original-exit": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-notice/final-jobs/comparison-exit.json",
+      "sha256": "e20d06c517239363ee9938a307c62208f581f860534087da3c965884e131677e"
+    },
+    "candidate-exit": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-notice/final-jobs/candidate-comparison-exit.json",
+      "sha256": "da8b8970c214adf3c92d501fb398d5a90ddbfd5638e93f7e0a33e9e5916345c9"
+    },
+    "candidate-launch": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-notice/final-jobs/candidate-comparison-launch.json",
+      "sha256": "b3693f2787628c0787d6b8895df154827d10ee5a8fedee9507782d57ed89379e"
+    },
+    "detail": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/records/regression-detail.json",
+      "sha256": "210a67c3e3a73a0737f03f1ea45d48c85af5ea10b529e3224f13e6b5bae333cf"
+    },
+    "dump": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/pre-deploy-20261114T202203Z.sql.gz",
+      "sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+    },
+    "diagnostic-task:54d32f92-1e5d-4428-a6ff-810c20db3e96": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/task-54d32f92-1e5d-4428-a6ff-810c20db3e96.json",
+      "sha256": "bc09179b5dd14d495b702cc98e3a737dd711edf600be62e7c00398127a093c16"
+    },
+    "diagnostic-task:37ffbdc0-3a64-4875-92f7-d3795f540009": {
+      "file": "/home/syou/backups/formwork-cad/after-v19-deploy/warning-diagnosis-old/task-37ffbdc0-3a64-4875-92f7-d3795f540009.json",
+      "sha256": "43d831721b6a991322c394faff6bb0dd15c04f64422d83cf018efb069717042a"
+    }
+  },
+  "measurement_source_sha256": "54be8ba19d5eba85c2561260137aed815005013a74699cb79dc17ca839897f51",
+  "primary_verifier_sha256": "0fab9f821f410623cc954ad943ddc9be237ca05e26187cdbfdb51c59b9df55e6",
+  "source_removed": true,
+  "result_sha256": "d2e2e3b1aa09fda56b3608014ffa5c8670bde7b755cac12695c700275f996b4e",
+  "private_detail_sha256": "210a67c3e3a73a0737f03f1ea45d48c85af5ea10b529e3224f13e6b5bae333cf",
+  "start_record_sha256": "0e6731c64997f5b2c0bbc4b29ad9f130383d424186c30eb76d358167f009ac9b",
+  "launch_exit_sha256": "da8b8970c214adf3c92d501fb398d5a90ddbfd5638e93f7e0a33e9e5916345c9"
+}

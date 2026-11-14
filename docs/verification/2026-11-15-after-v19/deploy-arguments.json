@@ -6,7 +6,7 @@
   "--private",
   "/home/syou/backups/formwork-cad/after-v19-deploy",
   "--regression",
-  "live-regress-result.json",
+  "candidate-measurement-result.json",
   "--regression-dump",
   "/home/syou/backups/formwork-cad/after-v19-deploy/pre-deploy-20261114T202203Z.sql.gz",
   "--expect-changed",
