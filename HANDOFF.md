@@ -5,7 +5,8 @@
   - 新しく聞く物: 図面に有る階（PHRF）・部材にならない符号（基礎の FS65・RF の庇 CS15 と塔屋の壁・4F の片持ちの梁）。FS65・庇・塔屋は本当の読み落とし。
   - v18 を反映すると岐阜は 183 部材が変わり、差し引き −5.28㎡（棚 `20261114T040707Z`・`8bdb94b`。84.9% のまま）。
 - branch: main `a90a6a4`＋この記録の commit（公開中・GitHub へ送った）。
-  - 手元の作業の枝は `feat/v18-tjunction` だけ（未送信・反映 2 回目）。統合した 3 本（`feat/integrate-1114`・`feat/drawing-floors-watch`・`feat/overcount-side`）と作業ツリーは片付けた。
+  - 手元の作業中の枝は `feat/v18-tjunction` だけ（未送信・反映 2 回目）。統合した 3 本（`feat/integrate-1114`・`feat/drawing-floors-watch`・`feat/overcount-side`）と作業ツリーは片付けた。
+  - 前からの手元の枝 3 本（`feat/learning-foundation`・`feat/watch-stage1`・`feat/watch-stage2`。どれも main に入っている）と作業ツリー 2 つ（`base-slab-order`・`watch-stage2`・未記録 0）は、計画の範囲外なので残した。
 - 進め方: 壁打ち syou-0f [a8e276]。
   - WSL の再起動（12GB → 20GB・11:05）の後の再開の計画は翔さんが 11:1x に承認。
   - 反映 1 回目の計画は 14:0x に承認（壁打ちの照合 13:2x）。計画の写しは `docs/verification/2026-11-14-integrate/plan.md`。
