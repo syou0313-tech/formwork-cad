@@ -1,0 +1,26 @@
+{
+  "checked_at_utc": "2026-11-14T21:11:15.430281+00:00",
+  "source_sha256": "e61846159601824963c8a004240b2154177c2e4f56cf7d1ae4e3a2fb0b4681a7",
+  "checks": {
+    "same_dump": true,
+    "row_order_is_ignored": true,
+    "public_value_change_detected": true,
+    "extension_value_change_detected": true,
+    "column_order_change_detected": true,
+    "missing_major_rejected": true,
+    "empty_major_rejected": true,
+    "missing_dump_end_rejected": true,
+    "duplicate_copy_rejected": true,
+    "missing_copy_end_rejected": true,
+    "end_marker_in_data_rejected": true,
+    "truncated_gzip_rejected": true,
+    "wrong_before_hash_rejected": true,
+    "difference_saved_with_exit_2": true,
+    "prior_result_not_overwritten": true
+  },
+  "passed": 15,
+  "total": 15,
+  "synthetic_fixture_directory": "/tmp/cad-deploy-data-check-va0nfp6r",
+  "database_or_network_access": false,
+  "previous_report": "/home/syou/backups/formwork-cad/after-v19-notice/final-jobs/deploy-data-control-check-v1.json"
+}
