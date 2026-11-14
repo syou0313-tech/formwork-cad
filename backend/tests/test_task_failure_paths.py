@@ -87,7 +87,7 @@ async def test_b4_verification_failure_on_both_paths_keeps_the_mark_and_fails(
     assert "検証" in (task.error or "")
     assert project.calculation_stale_at is not None   # 要再計算のまま
     assert all(values == (None, None, None) for values in quantities.values()), quantities
-    assert errors == len(member_ids) * 2              # 2 回の失敗の根拠（旧数量を採用しない印）
+    assert errors == len(member_ids)                  # 失敗の根拠（旧数量を採用しない印）は部材ごとに 1 行（2 重にしない）
 
 
 async def test_b4_fallback_verifies_before_it_writes_quantities(

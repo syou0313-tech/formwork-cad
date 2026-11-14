@@ -323,10 +323,10 @@ async def real_client(async_db_engine) -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest_asyncio.fixture(scope="function")
-async def read_back(async_db_engine):
-    """別の取引で読み直す（要求が確定した物だけが見える）。`async with read_back() as db:` で使う"""
-    factory = async_sessionmaker(async_db_engine, class_=AsyncSession, expire_on_commit=False)
-    return factory
+async def read_back(async_session_factory):
+    """別の取引で読み直す（要求が確定した物だけが見える）。`async with read_back() as db:` で使う。
+    セッション工場は async_session_factory と同じ物（名前で読み直しの用途を示す・2026-11-15 レビュー）"""
+    return async_session_factory
 
 
 # ============================================================

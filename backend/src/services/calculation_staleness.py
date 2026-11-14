@@ -223,6 +223,26 @@ async def mark_stale(db: AsyncSession, project_id: UUID | str, reason: str) -> d
     return now
 
 
+async def refresh_stale_time(db: AsyncSession, project_id: UUID | str, reason: str) -> datetime:
+    """印の時刻だけを今に進める（commit はしない）。理由は、印が立っていれば今のまま・無ければ reason。
+
+    途中で部材を何度も変える処理（取込の座標の解決・位置合わせ・下の階への移動）が、最後に変えた時刻を印に残すため
+    （その間に始まった再計算が、動く前の部材を読んで印を下ろさないように）。理由まで上書きすると、その間に利用者が
+    変えた設定の理由が画面から消える（2026-11-15 レビュー）。
+    """
+    now = datetime.utcnow()
+    await db.execute(
+        text("""
+            UPDATE projects
+               SET calculation_stale_at = :now,
+                   calculation_stale_reason = COALESCE(calculation_stale_reason, :reason)
+             WHERE id = :pid
+        """),
+        {"pid": str(project_id), "now": now, "reason": reason[:200]},
+    )
+    return now
+
+
 async def mark_stale_if_clear(
     db: AsyncSession,
     project_id: UUID | str,

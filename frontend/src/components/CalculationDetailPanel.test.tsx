@@ -69,5 +69,19 @@ describe('計算詳細の最下階の柱の根拠', () => {
         expect(group.querySelectorAll('[data-testid="calculation-reason"]')).toHaveLength(3);
         expect(screen.getAllByTestId('calculation-reason')).toHaveLength(5);
         expect(screen.queryByText('formwork_b')).toBeNull();
+        expect((group as HTMLDetailsElement).open).toBe(false);   // 毎回の計算の明細は閉じて件数だけ
+    });
+
+    it('計算の誤りの行のまとまりは最初から開いて、文が読める（2026-11-15 レビュー）', async () => {
+        const failure = { ...FORMWORK, calculation_type: 'formwork_b_error', type_label: '計算の誤り（形の計算）',
+            reasoning: '立体差分を計算できません。旧数量は採用しない' };
+        const rows = [{ ...failure, id: 'e1', member_id: 'm1' }, { ...failure, id: 'e2', member_id: 'm2' }];
+        expect(groupConsecutiveReasons(rows).map(g => [g.label, g.open])).toEqual([['計算の誤り（形の計算）', true]]);
+        mocks.reasons.mockResolvedValue({ reasons: rows, total: 2, truncated: false });
+        useProjectStore.setState({ currentProject: { id: 'p1', name: '案件1', floors: [], settings: {} } } as never);
+        render(<CalculationDetailPanel onClose={() => undefined} />);
+        const group = await screen.findByTestId('calculation-reason-group');
+        expect((group as HTMLDetailsElement).open).toBe(true);
+        expect(group.querySelector('summary')?.textContent).toBe('計算の誤り（形の計算） 2 件');
     });
 });

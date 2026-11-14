@@ -676,6 +676,11 @@ class SpatialCalculationServiceV2:
               AND COALESCE(m.is_deleted,false)=false
               AND COALESCE(m.is_locked,false)=false
               AND COALESCE(m.is_locked_by_approval,false)=false
+              -- 同じ部材に同じ失敗の根拠が既にあれば足さない（同じ処理で最適化の経路と別の経路の両方が照合で落ちた時に、
+              -- 根拠の一覧を 2 重の行で埋めない・2026-11-15 レビュー）。部材ごとの別の失敗の根拠は消さない
+              AND NOT EXISTS (SELECT 1 FROM calculation_reasons r
+                              WHERE r.member_id=m.id AND r.calculation_type='formwork_b_error'
+                                AND r.rule_applied='立体差分失敗・旧数量は採用しない')
         """),params)
         await db.execute(text("""
             UPDATE members m SET geometry_hash=NULL FROM floors f
@@ -851,6 +856,22 @@ class SpatialCalculationServiceV2:
                                 f"（最大 {largest:.6f}m³）")
         return VerificationResult(diff >= -0.001 and v_n >= 0 and invalid == 0 and not messages,
                                   v_s, v_n, diff, invalid, messages)
+
+    @staticmethod
+    async def verify_or_record_failure(db: AsyncSession, project_id: UUID) -> VerificationResult:
+        """体積の照合。照合が例外・不合格なら、失敗の根拠を残して投げる（取込・再計算の最適化の経路・別の経路で同じ扱い。
+        2026-11-15: 別の経路にも照合を入れた時に 3 か所目の写しになったのを 1 つにした）"""
+        try:
+            result = await SpatialCalculationServiceV2.verify_calculation(db, project_id)
+        except Exception as error:
+            logger.error(f"Geometry verification failed: {error}")
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
+            raise
+        if not result.is_valid:
+            error = ValueError("立体差分の検証に失敗しました。数量は確定されていません。")
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
+            raise error
+        return result
 
     @staticmethod
     async def _column_zones(db: AsyncSession, project_id: UUID) -> dict:
@@ -1939,15 +1960,7 @@ class SpatialCalculationServiceV2:
         if on_progress:
             await on_progress(70, "計算結果を検証中...")
 
-        try:
-            v_res = await SpatialCalculationServiceV2.verify_calculation(db, project_id)
-        except Exception as error:
-            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
-            raise
-        if not v_res.is_valid:
-            error = ValueError("立体差分の検証に失敗しました。数量は確定されていません。")
-            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
-            raise error
+        v_res = await SpatialCalculationServiceV2.verify_or_record_failure(db, project_id)
 
         if on_progress:
             await on_progress(90, "型枠面積を計算中（ルール9.1）...")
@@ -2553,16 +2566,7 @@ class SpatialCalculationServiceV2:
                 task_id, percent=80, message="計算結果を検証中...", phase="VERIFY"
             )
 
-        try:
-            v_res = await SpatialCalculationServiceV2.verify_calculation(db, project_id)
-        except Exception as verify_err:
-            logger.error(f"Geometry verification failed: {verify_err}")
-            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, verify_err)
-            raise
-        if not v_res.is_valid:
-            error = ValueError("立体差分の検証に失敗しました。数量は確定されていません。")
-            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
-            raise error
+        v_res = await SpatialCalculationServiceV2.verify_or_record_failure(db, project_id)
 
         # === Step 3: 型枠面積計算 ===
         if task_id:

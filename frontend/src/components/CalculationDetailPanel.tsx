@@ -52,7 +52,12 @@ export interface ReasonGroup {
     key: string;
     label: string;
     rows: CalculationReason[];
+    /** 最初から開いておくか（計算の誤り・開口の控除など、読まれないと困る行は閉じない・2026-11-15 レビュー） */
+    open: boolean;
 }
+
+/** 件数が多く、閉じて件数だけ見せてよい種類（毎回の計算の明細）。ほかの種類（計算の誤り・開口の控除など）は開いて出す */
+const ROUTINE_REASON_TYPES = new Set(['formwork', 'formwork_b', 'geometry_volume_before_openings', 'lowest_column']);
 
 export function groupConsecutiveReasons(reasons: CalculationReason[]): ReasonGroup[] {
     const groups: ReasonGroup[] = [];
@@ -61,7 +66,8 @@ export function groupConsecutiveReasons(reasons: CalculationReason[]): ReasonGro
         if (last && last.rows[0].calculation_type === reason.calculation_type) {
             last.rows.push(reason);
         } else {
-            groups.push({ key: reason.id, label: reasonTypeLabel(reason), rows: [reason] });
+            groups.push({ key: reason.id, label: reasonTypeLabel(reason), rows: [reason],
+                open: !ROUTINE_REASON_TYPES.has(reason.calculation_type) });
         }
     }
     return groups;
@@ -122,6 +128,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
     const [reasonTruncated, setReasonTruncated] = useState(false);
     const [openingResults, setOpeningResults] = useState<OpeningResult[]>([]);
     const formworkRows = useMemo(() => formworkByMember(reasons), [reasons]);
+    const reasonGroups = useMemo(() => groupConsecutiveReasons(reasons), [reasons]);
 
     // 計算根拠を取得
     const fetchReasons = useCallback(async () => {
@@ -222,7 +229,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                 積算を実行してください。
                             </div>
                         ) : (
-                            groupConsecutiveReasons(reasons).map((group) => {
+                            reasonGroups.map((group) => {
                                 const cards = group.rows.map((reason) => {
                                 const zones = zoneFormworkLine(reason, formworkRows, reasonTruncated);
                                 return (
@@ -258,7 +265,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                 if (cards.length === 1) return cards[0];
                                 return (
                                     <details key={group.key} className="rounded border border-gray-700 bg-gray-900/40"
-                                        data-testid="calculation-reason-group">
+                                        open={group.open} data-testid="calculation-reason-group">
                                         <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-gray-200">
                                             {group.label} {group.rows.length} 件
                                         </summary>
