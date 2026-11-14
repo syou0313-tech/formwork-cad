@@ -211,15 +211,21 @@ async def attach_watch(db: AsyncSession, project_id: UUID, report: dict) -> dict
     from src.services.watches.service import run_watches
 
     try:
-        settings = (await db.execute(text("SELECT settings FROM projects WHERE id = :pid"), {"pid": project_id})).scalar()
-        watch = await run_watches(db, SimpleNamespace(id=project_id, settings=settings or {}))
+        project_row = (await db.execute(text("SELECT settings, calculation_stale_at FROM projects WHERE id = :pid"),
+                                        {"pid": project_id})).first()
+        settings = project_row.settings if project_row else None
+        # 要再計算の印も渡す（数えすぎの恐れの側の量に「最後の計算の値」を添えるため・2026-11-14 決め 2）
+        watch = await run_watches(db, SimpleNamespace(id=project_id, settings=settings or {},
+                                                      calculation_stale_at=project_row.calculation_stale_at
+                                                      if project_row else None))
     except Exception as exc:  # noqa: BLE001 — 見張りが読めなくても帳票は出す。読めなかったことは帳票に刷る
         logger.exception("帳票に見張りを足せませんでした: project=%s", project_id)
         watch = {"error": type(exc).__name__, "suspicions": [], "conditions": [], "totals": {},
                  "checks": [{"watch": "watch", "label": "見張り", "target": "案件全体", "result": "skipped",
                              "detail": f"見張りを流せませんでした（{type(exc).__name__}）"}]}
     report["watch"] = watch
-    report["calculation_rule_notes"] = with_watch_conditions(report.get("calculation_rule_notes"), watch)
+    report["calculation_rule_notes"] = with_watch_conditions(report.get("calculation_rule_notes"), watch,
+                                                             approved=report.get("report_status") == "approved")
     return report
 
 

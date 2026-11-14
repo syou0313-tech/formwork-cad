@@ -237,6 +237,8 @@ export interface BaseSlabCandidate {
     floor_name: string;
     name: string;
     reasons: string[];
+    /** 答えるまで型枠に数えている底面（最後の計算の値・㎡）。null は分からない（未計算・手で固定）。2026-11-14 決め 2 */
+    bottom_m2?: number | null;
 }
 /** 高さ（elevation）が同じ階。互いに階をまたぐ判定の相手にしない */
 export interface SharedElevationFloor {
@@ -256,6 +258,10 @@ export interface ReadinessItem {
     settings?: CalculationSettingsReport;
     /** base_slab_candidates の項目だけが持つ */
     members?: BaseSlabCandidate[];
+    /** base_slab_candidates の項目だけが持つ: 答えるまで型枠に数えている底面の合計（㎡）・量の分からない枚数・文（数えすぎの恐れの側） */
+    bottom_m2?: number;
+    bottom_unknown_count?: number;
+    overcount_ja?: string;
     /** floors_share_elevation の項目だけが持つ */
     floors?: SharedElevationFloor[];
     /** watch_suspicions の項目だけが持つ（見落としの疑いの合計） */
@@ -279,6 +285,12 @@ export interface WatchSuspicion {
     /** 不足の見込み（㎡）。null は不明 */
     low_m2: number | null;
     high_m2: number | null;
+    /** 数えすぎの恐れの側（㎡・2026-11-14 決め 2）。答えるまでの数え方で多く数えている恐れ。不足の見込みと足し引きしない */
+    over_low_m2?: number | null;
+    over_high_m2?: number | null;
+    over_note?: string | null;
+    /** 同じ答えで、コンクリートが足りない恐れの量（m³） */
+    concrete_under_m3?: number | null;
     handling: 'ask' | 'notify';
     question: string | null;
     options: WatchOption[];
@@ -349,8 +361,30 @@ export interface WatchWords {
     failed: number;
     unreadable_pages: number;
 }
+/** 数えすぎの恐れの側の項目（底盤の可能性がある床板・基礎梁と床板の間など）。2026-11-14 決め 2 */
+export interface WatchOvercountItem {
+    kind: string;
+    key?: string;
+    title: string;
+    count: number;
+    over_low_m2: number | null;
+    over_high_m2: number | null;
+    unknown_count: number;
+    over_note: string | null;
+    concrete_under_m3: number | null;
+    detail: string;
+}
+export interface WatchOvercount {
+    items: WatchOvercountItem[];
+    /** 要再計算の時: 量は最後の計算の値 */
+    stale: boolean;
+    stale_note: string | null;
+    totals: { count: number; over_low_m2: number | null; over_high_m2: number | null; unknown: number; concrete_under_m3: number | null };
+}
 export interface WatchResult {
     version: string;
+    /** 数えすぎの恐れの側（不足の見込みと別の欄）。古いサーバーの応答には無い */
+    overcount?: WatchOvercount;
     suspicions: WatchSuspicion[];
     checks: WatchCheck[];
     thresholds: Record<string, number>;
