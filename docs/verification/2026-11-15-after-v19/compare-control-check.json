@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "name": "実際の通信処理のexcept Exceptionを中断が通り抜ける",
+      "passed": true
+    },
+    {
+      "name": "同時の2本目を拒否",
+      "passed": true
+    },
+    {
+      "name": "deadlineで後始末と停止を確認",
+      "passed": true
+    },
+    {
+      "name": "deadline後の開始記録を上書きせず再起動を拒否",
+      "passed": true
+    },
+    {
+      "name": "terminationで後始末と停止を確認",
+      "passed": true
+    },
+    {
+      "name": "termination後の開始記録を上書きせず再起動を拒否",
+      "passed": true
+    },
+    {
+      "name": "during_cleanupで後始末と停止を確認",
+      "passed": true
+    },
+    {
+      "name": "during_cleanup後の開始記録を上書きせず再起動を拒否",
+      "passed": true
+    },
+    {
+      "name": "differenceで後始末と停止を確認",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "source_sha256": "67cc22da0e1189d7b34111ece512c32dac0c52151aa58add3b87cf09279b8d65",
+  "synthetic_only": true,
+  "docker_calls": 0,
+  "network_calls": 0,
+  "customer_data_used": false,
+  "private_fixture": "/tmp/cad-compare-controls-bbga8nwf"
+}
