@@ -1,0 +1,1012 @@
+"""伏図の線から、符号の無い壁の候補の帯を読む（2026-11-15・W1 の読みの部品・完成の条件 1）。AI を使わない（費用 0）。
+
+岐阜の地上の壁は、符号の無い壁（腰壁・垂壁・全高の壁）が部材になっていない（1,460〜1,810㎡）。符号の文字が無いので、
+符号の一覧を使う読取では拾えない。伏図の PDF の線から「壁の候補の帯」を読み、図面の文字を読む処理の記録に残す。
+部材は作らない（候補を見張りの問いにし、人が高さなどを答えてから作る段は、読みの率を壁打ちが見てから）。
+
+帯 = 同じ太さの 2 本の平行な線（白抜き）か、塗りの細長い形。幅が壁の厚さの窓に入る物だけ。
+決めない事: 壁の種類（腰壁・全高・垂壁）と高さ。表し方（白抜き・塗り・網掛け）は残すが、それで種類を決めない
+（描き方は図面ごとに違う。見上げの伏図・切る高さの違う伏図では逆や別の表し方になる。壁打ちの足す 5 点の 1）。
+
+物差しと出どころ（外れた時は「帯を作らない」か「外した数を残す」側へ倒れる。黙って捨てない）:
+| 物差し | 出どころ | 外れた時 |
+|---|---|---|
+| 縮尺（mm/pt） | 通り芯の寸法の文字と、頁の上の通り芯の記号の間隔（label_anchored と同じ決め方）。図枠の縮尺の文字（「A3：1/400」・この頁の用紙の物）があれば、4% の中で合う時だけ採る | 決まらない・合わない頁は帯を作らない（両方の値を理由に残す） |
+| 図の範囲 | 通り芯の記号の位置（記号が片側だけの時は反対側へ同じ距離）と、通り芯の線の端の、両方の内側 | 範囲の外の帯は外し、数と長さを残す |
+| 躯体の線の太さ | 図の範囲の中の線の相対（長さの 5% 以上を占める群のうち一番太い群）※。図枠・表題欄・表の線を入れない | 見分けられない頁は帯を作らない（理由と割合を残す） |
+| 幅の窓 | 壁リストの厚さ（無ければ、注記の既定の符号の厚さ）± 躯体の線 1 本分の太さ（線の芯を面に置くか、縁を置くかの差） | 厚さの無い頁は帯を作らない |
+| 帯の長さの下限 | 幅の窓の上の端（四角＝柱や壁の端の形と見分けられない物を帯にしない） | 外した数を残す |
+| 通りからの距離 | 注記「腰壁面は、柱芯より N」（無ければ通りの上だけ: 厚さの半分＋線 1 本分）| 通りから離れた帯は「通りの外の候補」（外さない） |
+| 階段の段・網掛け | 同じ太さの線が、幅の窓の中の等しい間隔で 3 本以上並ぶ所（壁の面の線は片側にしか壁が無い） | 外した数を残す |
+| 梁・符号つきの壁 | 帯の脇の符号（符号表の種類）で、その部材の幅（壁は厚さ）と帯の幅が合う時 | 外した数と符号を残す（脇にあるだけでは外さない） |
+| 鉄骨・筋かい | 躯体の線の太さ（鉄骨・筋かい・設備は細い線）。鉄骨が一番太い図では、符号表の鉄骨の符号が帯に接する時。筋かいは斜めの線で帯にならない | 帯にならない・外した数と符号を残す |
+※ 2 現場（岐阜・排水処理棟）と公開環境の写しの伏図 18 枚から置いた数。3 現場目で見直す（REVIEW_AT_THIRD_SITE）。
+
+製品の答えの棚の道具（docs/verification/answer-shelf/wall_band_check.py）とは別に書いた（棚の道具を import しない）。
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+import statistics
+import subprocess
+import tempfile
+import unicodedata
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+from xml.etree import ElementTree as ET
+
+READER_VERSION = 1
+PDFTOCAIRO_TIMEOUT_SECONDS = 60          # 頁ごとの時間の上限（床板の凡例の読みと同じ）
+MAX_SVG_BYTES = 50 * 1024 * 1024         # 頁ごとの SVG の大きさの上限
+MAX_SEGMENTS = 300_000                   # 頁ごとに数える線分の上限（超えたら帯を作らない）
+MAX_BANDS = 300                          # 頁ごとに記録に残す帯の数の上限（超えた数は bands_omitted に残す）
+MAX_EXCLUDED_SAMPLES = 12                # 外した帯の例を、理由ごとに残す数（数と長さは全部）
+AXIS_SLOPE = 0.02                        # 軸に平行とみなす傾き（線分の向きの判定。2% ＝ 約 1.1°）
+WEIGHT_STEP = 0.01                       # 線の太さの群の刻み（pt）
+
+# --- 2 現場から置いた数（3 現場目で見直す。外れた時は「帯を作らない」側へ倒れる。試験で確かめる）---
+REVIEW_AT_THIRD_SITE = (
+    "MAJOR_SHARE", "INDISTINCT_SHARE", "SERIES_MIN_LINES", "SERIES_OVERLAP",
+)
+# 躯体の線の太さ: 長さの 5% 以上を占める群のうち一番太い群（岐阜 2 階 0.48pt 10%・排水ピット 0.6pt 12%・
+# 排水棟 1 階 0.6pt 8%。5% 未満の太い線は図枠・切断の印など）
+MAJOR_SHARE = 0.05
+# その群が全体の 5 割を超える頁は、ほとんどの線が同じ太さで、躯体を線の太さで見分けられない（公開環境の写しの
+# 伏図 18 枚: 見分けられる頁の最大 40%・見分けられない頁の最小 68% の間）
+INDISTINCT_SHARE = 0.50
+# 階段の段・網掛け: 等間隔の線の並びとみなす本数（2 本は壁の 2 本の線と見分けられない）
+SERIES_MIN_LINES = 3
+# 並びとみなす重なり: 隣り合う帯が、長い方の帯の半分以上で重なる（階段の段・網掛けは同じ長さで並ぶ）。
+# 岐阜 2 階: 腰壁 17.9m の面の線に、全高の壁の小片 1.2m の縁が付く所を並びにして、腰壁を外していた（2026-11-15）
+SERIES_OVERLAP = 0.5
+
+_NUMBER = r"-?\d+(?:\.\d+)?(?:e-?\d+)?"
+WALL_FACE_NOTE = re.compile(r"腰壁面は、?(?:柱芯|通り芯|芯)より(\d[\d,]*)")
+_FAMILY = {"GIR": "beam", "BEM": "beam", "FGB": "beam", "CAN": "beam", "WAL": "wall", "STL": "steel",
+           "COL": "column", "FND": "foundation", "SLB": "slab"}
+
+
+class WallBandError(Exception):
+    """頁の線を読めない理由（帯を作らない。記録の reason に出す文）"""
+
+
+# ---------------------------------------------------------------------------------------------
+# 入力の形
+# ---------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Segment:
+    """頁の上の線分（pt・左上が原点）。dashed は破線の指定のある線"""
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    width: float
+    dashed: bool = False
+
+
+@dataclass
+class PageLines:
+    """1 頁の線（頁の大きさ・軸に平行な線分・斜めの線の中点・塗りの外接の箱・線の太さごとの長さ）"""
+    size: tuple[float, float]
+    axis: list[Segment] = field(default_factory=list)
+    diagonals: list[tuple[float, float]] = field(default_factory=list)   # 30〜60° の線の中点（網掛けの数）
+    fills: list[tuple[float, float, float, float]] = field(default_factory=list)
+    lengths: dict[float, float] = field(default_factory=dict)              # 線の太さ（0.01pt 刻み）→ 長さの合計
+    weighted: list[tuple[float, float, float, float]] = field(default_factory=list)  # 全部の線分の (中点 x, 中点 y, 太さの群, 長さ)
+    segments: int = 0
+
+    def lengths_in(self, box: list[float]) -> dict[float, float]:
+        """図の範囲の中（線分の中点が中）の、線の太さごとの長さの合計"""
+        x0, y0, x1, y1 = box
+        out: dict[float, float] = defaultdict(float)
+        for mx, my, weight, length in self.weighted:
+            if x0 <= mx <= x1 and y0 <= my <= y1:
+                out[weight] += length
+        return dict(out)
+
+
+@dataclass(frozen=True)
+class WallSchedule:
+    """壁の厚さの出どころと、帯の脇の符号を見分ける符号表（正規化した符号 → 種類・幅）"""
+    thicknesses: dict[str, float]                  # 壁の符号 → 厚さ（mm）。壁リストから
+    types: dict[str, set[str]] = field(default_factory=dict)   # 符号 → 種類（GIR・WAL・STL…）
+    widths: dict[str, float] = field(default_factory=dict)     # 符号 → 幅 b（mm）。梁の幅の見分けに使う
+
+
+# ---------------------------------------------------------------------------------------------
+# 線の読み（SVG の流し読み）
+# ---------------------------------------------------------------------------------------------
+def _matrix(text: str | None) -> tuple[float, ...]:
+    match = re.match(r"\s*matrix\(([^)]*)\)", text or "")
+    if not match:
+        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    values = [float(v) for v in re.split(r"[ ,]+", match.group(1).strip()) if v]
+    return tuple(values) if len(values) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _compose(outer: tuple[float, ...], inner: tuple[float, ...]) -> tuple[float, ...]:
+    a, b, c, d, e, f = outer
+    A, B, C, D, E, F = inner
+    return (a * A + c * B, b * A + d * B, a * C + c * D, b * C + d * D, a * E + c * F + e, b * E + d * F + f)
+
+
+def _apply(m: tuple[float, ...], x: float, y: float) -> tuple[float, float]:
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+def _is_white(color: str) -> bool:
+    text = color.strip().lower()
+    if text in ("white", "#fff", "#ffffff"):
+        return True
+    parts = re.findall(r"([\d.]+)%", text)
+    return len(parts) == 3 and all(float(v) >= 95.0 for v in parts)
+
+
+def _points(tokens: list[str], m: tuple[float, ...]) -> list[tuple[str, tuple[float, float]]]:
+    """path の d を (命令, 点) の並びにする（曲線は端点だけ。Z は始点に戻る印）"""
+    out: list[tuple[str, tuple[float, float]]] = []
+    i, start = 0, None
+    while i < len(tokens):
+        token = tokens[i]
+        if token in ("M", "L") and i + 2 < len(tokens):
+            point = _apply(m, float(tokens[i + 1]), float(tokens[i + 2]))
+            if token == "M":
+                start = point
+            out.append((token, point))
+            i += 3
+        elif token == "C" and i + 6 < len(tokens):
+            out.append(("C", _apply(m, float(tokens[i + 5]), float(tokens[i + 6]))))
+            i += 7
+        elif token == "Z":
+            if start is not None:
+                out.append(("Z", start))
+            i += 1
+        else:
+            i += 1
+    return out
+
+
+def scan_svg(svg_path: Path) -> PageLines:
+    """pdftocairo の SVG を流し読みし、線を集める。文字の形の定め（defs）の中は読まない。線分が上限を超えたら WallBandError"""
+    stack: list[tuple[float, ...]] = [(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)]
+    dash_stack: list[str | None] = [None]
+    page = PageLines(size=(0.0, 0.0))
+    lengths: dict[float, float] = defaultdict(float)
+    in_defs = 0
+    for event, element in ET.iterparse(str(svg_path), events=("start", "end")):
+        tag = element.tag.rsplit("}", 1)[-1]
+        if event == "start":
+            stack.append(_compose(stack[-1], _matrix(element.attrib.get("transform"))))
+            dash_stack.append(element.attrib.get("stroke-dasharray", dash_stack[-1]))
+            if tag == "defs":
+                in_defs += 1
+            elif tag == "svg" and page.size == (0.0, 0.0):
+                view = [float(v) for v in re.split(r"[ ,]+", element.attrib.get("viewBox", "0 0 0 0").strip()) if v]
+                if len(view) == 4:
+                    page.size = (view[2], view[3])
+            elif tag == "path" and not in_defs:
+                m = stack[-1]
+                tokens = re.findall(r"[MLCZ]|" + _NUMBER, element.attrib.get("d", ""))
+                fill = element.attrib.get("fill", "none")
+                stroked = element.attrib.get("stroke", "none") != "none"
+                points = _points(tokens, m)
+                if fill not in ("none", "") and not _is_white(fill) and len(points) >= 3:
+                    xs, ys = [p[0] for _c, p in points], [p[1] for _c, p in points]
+                    page.fills.append((min(xs), min(ys), max(xs), max(ys)))
+                if stroked:
+                    scale = math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
+                    width = round(float(element.attrib.get("stroke-width") or 1.0) * scale, 3)
+                    dash = dash_stack[-1]
+                    dashed = bool(dash) and dash != "none"
+                    previous = None
+                    for command, point in points:
+                        if command != "M" and previous is not None:
+                            _add_segment(page, lengths, previous, point, width, dashed)
+                        previous = point
+                    if page.segments > MAX_SEGMENTS:
+                        raise WallBandError(f"頁の線が多すぎる（{MAX_SEGMENTS:,} 本を超える）")
+        else:
+            if tag == "defs":
+                in_defs -= 1
+            stack.pop()
+            dash_stack.pop()
+            element.clear()      # 読んだ要素は捨てる（大きな頁でも手元に溜めない）
+    page.lengths = dict(lengths)
+    return page
+
+
+def _add_segment(page: PageLines, lengths: dict[float, float], a: tuple[float, float], b: tuple[float, float],
+                 width: float, dashed: bool) -> None:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length <= 0:
+        return
+    page.segments += 1
+    weight = _weight_class(width)
+    lengths[weight] += length
+    page.weighted.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, weight, length))
+    if abs(dy) <= AXIS_SLOPE * abs(dx) or abs(dx) <= AXIS_SLOPE * abs(dy):
+        page.axis.append(Segment(a[0], a[1], b[0], b[1], width, dashed))
+        return
+    angle = math.degrees(math.atan2(abs(dy), abs(dx)))
+    if 30.0 <= angle <= 60.0:
+        page.diagonals.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+
+
+def _weight_class(width: float) -> float:
+    """線の太さの群（0.01pt 刻み）。躯体の線の太さの判定と、線を組む時の「同じ太さ」に同じ刻みを使う"""
+    return round(round(width / WEIGHT_STEP) * WEIGHT_STEP, 3)
+
+
+def lines_from_segments(size: tuple[float, float], segments: Iterable[Segment],
+                        fills: Iterable[tuple[float, float, float, float]] = ()) -> PageLines:
+    """線分の一覧から PageLines を作る（試験と、SVG を使わない呼び出し用）"""
+    page = PageLines(size=size)
+    lengths: dict[float, float] = defaultdict(float)
+    for s in segments:
+        _add_segment(page, lengths, (s.x0, s.y0), (s.x1, s.y1), s.width, s.dashed)
+    page.fills = list(fills)
+    page.lengths = dict(lengths)
+    return page
+
+
+# ---------------------------------------------------------------------------------------------
+# 物差し
+# ---------------------------------------------------------------------------------------------
+def structural_weight(lengths: dict[float, float]) -> dict[str, Any]:
+    """躯体の線の太さ（頁の中の相対）。{"weight": pt | None, "share": %, "classes": [[pt, %]], "reason": 文}"""
+    total = sum(lengths.values())
+    if total <= 0:
+        return {"weight": None, "classes": [], "reason": "線の無い頁（画像の図面など）"}
+    classes = sorted((weight, length / total) for weight, length in lengths.items())
+    listed = [[weight, round(share * 100, 1)] for weight, share in classes if share >= 0.005]
+    major = [(weight, share) for weight, share in classes if share >= MAJOR_SHARE]
+    if not major:
+        return {"weight": None, "classes": listed, "reason": f"長さの {round(MAJOR_SHARE * 100)}% 以上を占める線の群が無い"}
+    weight, share = max(major)
+    if share > INDISTINCT_SHARE:
+        return {"weight": None, "classes": listed, "share": round(share * 100, 1),
+                "reason": f"一番太い群 {weight}pt が線の長さの {round(share * 100)}%（線の太さで躯体を見分けられない）"}
+    return {"weight": weight, "classes": listed, "share": round(share * 100, 1)}
+
+
+_LABEL = re.compile(r"^([A-Za-z]{0,3})(\d{1,3})([a-z]?)$")
+
+
+def grid_label_lines(tokens: list[tuple[str, float, float, float, float]],
+                     exclude: set[str]) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+    """通り芯の記号の並び（X の記号の横一列・Y の記号の縦一列）。[(記号, 位置の割合)] を位置の順で返す。
+
+    通り芯の記号は、同じ頭の文字（X・XA・Y・YA…）で、並びの順に番号が増える（減る）。梁・床の符号（b1・cb150b・S1）も
+    縦や横に並ぶことがあるので、頭の文字ごとに並びを探し、番号が順に並ぶ物だけを採る（2026-11-15: 基準の 157 部材の
+    図で、梁の符号の縦の並びを Y の通り芯と取り違えた）。符号表の符号（exclude）は候補から外す。
+    横一列と縦一列で同じ頭の文字は使わない（X が数字だけ・Y も数字だけの図は読まない）"""
+    from src.services.member_schedule_service import normalize_symbol
+
+    groups: dict[str, list[tuple[str, int, float, float]]] = defaultdict(list)
+    for text, cx, cy, _w, _h in tokens:
+        match = _LABEL.match(text)
+        if not match or normalize_symbol(text) in exclude:
+            continue
+        groups[match.group(1).upper()].append((text, int(match.group(2)), cx, cy))
+
+    def best(across: int, along: int) -> tuple[str, list[tuple[str, float]]]:
+        """頭の文字ごとに、across の向きにそろう（頁の 0.8% の中）並びのうち、記号の種類が一番多く、番号が順に並ぶ物"""
+        chosen: tuple[str, list[tuple[str, float]]] = ("", [])
+        for prefix, items in groups.items():
+            ordered = sorted(items, key=lambda item: item[across])
+            start = 0
+            for end in range(len(ordered)):
+                while ordered[end][across] - ordered[start][across] > 0.008:
+                    start += 1
+                line: dict[str, tuple[int, float]] = {}
+                for text, number, *position in ordered[start:end + 1]:
+                    line.setdefault(text, (number, position[along - 2]))
+                row = sorted(line.items(), key=lambda kv: kv[1][1])
+                numbers = [n for _t, (n, _p) in row]
+                steps = [b - a for a, b in zip(numbers, numbers[1:])]
+                monotonic = all(step >= 0 for step in steps) or all(step <= 0 for step in steps)
+                if len(row) > len(chosen[1]) and len(set(numbers)) >= 2 and monotonic:
+                    chosen = (prefix, [(text, position) for text, (_n, position) in row])
+        return chosen
+
+    x_prefix, x_labels = best(3, 2)        # 横一列（同じ高さ cy）に並ぶ記号 → 縦の通り芯の位置は cx
+    y_prefix, y_labels = best(2, 3)        # 縦一列（同じ横位置 cx）に並ぶ記号 → 横の通り芯の位置は cy
+    if x_prefix == y_prefix:
+        return [], []
+    return x_labels, y_labels
+
+
+def page_grid(words: list[dict[str, Any]], size: tuple[float, float],
+              column_symbols: set[str] | None = None) -> dict[str, Any] | None:
+    """頁の上の通り芯（記号の文字の位置・pt）と、図の範囲（通り芯の記号の位置の内側）。見つからなければ None。
+
+    X の記号（横一列）は縦の通り芯の位置、Y の記号（縦一列）は横の通り芯の位置。図の範囲は、記号の並びの
+    両端の列（上下の X の記号の行・左右の Y の記号の列）の内側。記号が片側だけの時は、反対側へ同じ距離をとる。
+    """
+    from src.services.drawing_text_reading import _tokens
+
+    tokens = _tokens(words)
+    x_labels, y_labels = grid_label_lines(tokens, column_symbols or set())
+    if len(x_labels) < 2 or len(y_labels) < 2:
+        return None
+    width, height = size
+    xs = {label: ratio * width for label, ratio in x_labels}
+    ys = {label: ratio * height for label, ratio in y_labels}
+    # 記号の行（X の記号が書かれた高さ）と列（Y の記号が書かれた横位置）を、同じ文字の全部の出どころから集める
+    rows = _label_rows([(text, cy * height) for text, cx, cy, _w, _h in tokens if text in xs], len(xs), 0.008 * height)
+    columns = _label_rows([(text, cx * width) for text, cx, cy, _w, _h in tokens if text in ys], len(ys), 0.008 * width)
+    line_x0, line_x1 = min(xs.values()), max(xs.values())
+    line_y0, line_y1 = min(ys.values()), max(ys.values())
+
+    def extent(marks: list[float], low: float, high: float) -> tuple[float, float] | None:
+        """記号の列の位置から、図の範囲の両端。列が通り芯の外の片側だけなら、反対側へ同じ距離"""
+        before = [m for m in marks if m < low]
+        after = [m for m in marks if m > high]
+        if before and after:
+            return max(before), min(after)
+        if before:
+            return max(before), high + (low - max(before))
+        if after:
+            return low - (min(after) - high), min(after)
+        return None
+
+    box_x = extent(columns, line_x0, line_x1)
+    box_y = extent(rows, line_y0, line_y1)
+    if box_x is None or box_y is None:
+        return None
+    return {"x": xs, "y": ys, "box": [round(box_x[0], 2), round(box_y[0], 2), round(box_x[1], 2), round(box_y[1], 2)]}
+
+
+def _label_rows(marks: list[tuple[str, float]], names: int, band: float) -> list[float]:
+    """記号の行（横の行なら高さ・縦の列なら横位置）。記号の名前の半分以上（2 つ以上）が幅 band の中に並ぶ所だけ。
+    注記や詳細図の題の中の同じ文字（「XA4+1490 軸組」など）を行にしない"""
+    ordered = sorted(marks, key=lambda item: item[1])
+    rows: list[float] = []
+    start = 0
+    need = max(2, math.ceil(names * 0.5))
+    while start < len(ordered):
+        end = start
+        while end + 1 < len(ordered) and ordered[end + 1][1] - ordered[start][1] <= band:
+            end += 1
+        group = ordered[start:end + 1]
+        if len({text for text, _ in group}) >= need:
+            rows.append(statistics.median(position for _text, position in group))
+        start = end + 1
+    return rows
+
+
+def grid_line_extent(page: PageLines, grid: dict[str, Any], near_pt: float = 0.3) -> list[float] | None:
+    """通り芯の線（記号の位置にある線）の端から決めた図の範囲 [x0, y0, x1, y1]（pt）。
+
+    縦の通り芯（X の記号）の位置にある縦の線分の上下の端と、横の通り芯（Y の記号）の位置にある横の線分の左右の端。
+    通り芯は図の外まで伸び、端に記号の丸が付く。記号が片側だけの頁でも、線の反対側の端で図の範囲が決まる。
+    線が見つからない向きがあれば None（記号の位置の範囲のまま）。near_pt: 記号の中心と線の位置の差の許し"""
+    xs, ys = list(grid["x"].values()), list(grid["y"].values())
+    tops, bottoms, lefts, rights = [], [], [], []
+    for s in page.axis:
+        if abs(s.x1 - s.x0) <= abs(s.y1 - s.y0):          # 縦の線分
+            x = (s.x0 + s.x1) / 2
+            if any(abs(x - gx) <= near_pt for gx in xs):
+                tops.append(min(s.y0, s.y1))
+                bottoms.append(max(s.y0, s.y1))
+        else:
+            y = (s.y0 + s.y1) / 2
+            if any(abs(y - gy) <= near_pt for gy in ys):
+                lefts.append(min(s.x0, s.x1))
+                rights.append(max(s.x0, s.x1))
+    if not (tops and lefts):
+        return None
+    return [round(min(lefts), 2), round(min(tops), 2), round(max(rights), 2), round(max(bottoms), 2)]
+
+
+def page_scale(grid: dict[str, Any], words: list[dict[str, Any]], size: tuple[float, float]) -> dict[str, Any] | None:
+    """縮尺（mm/pt）を、通り芯の間の寸法の文字から決める（読取の通り芯の決め方と同じ部品）。決まらなければ None"""
+    from src.services.label_anchored_extraction_service import LabelAnchoredExtractionService
+
+    x_pixels = sorted(grid["x"].items(), key=lambda kv: kv[1])
+    y_pixels = sorted(grid["y"].items(), key=lambda kv: kv[1])
+    found = LabelAnchoredExtractionService.grid_lines(x_pixels, y_pixels, words, size)
+    if found is None:
+        return None
+    _x, _y, info = found
+    return {"mm_per_pt": info["mm_per_pixel"], "supporting_spans": info["supporting_spans"], "spans": info["spans"]}
+
+
+SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：]\s*)?(?:S\s*=\s*)?1\s*[/:：]\s*(\d{2,4})(?!\d)")
+MM_PER_PT_ON_PAPER = 25.4 / 72.0                  # 紙の上の 1pt（mm）
+PAPER_LONG_SIDE_PT = {"A4": 842.0, "A3": 1191.0, "A2": 1684.0, "A1": 2384.0, "A0": 3370.0}
+SCALE_AGREEMENT = 0.04                           # 寸法の文字の縮尺と図枠の縮尺が合うとみなす差（通り芯の寸法の読みと同じ 4%）
+
+
+def paper_size(size: tuple[float, float]) -> str | None:
+    """頁の大きさ（pt）から用紙の名前（長い辺が 2% の中で合う物）"""
+    long_side = max(size)
+    return next((name for name, side in PAPER_LONG_SIDE_PT.items() if abs(long_side - side) <= 0.02 * side), None)
+
+
+def title_scales(words: list[dict[str, Any]], size: tuple[float, float]) -> list[dict[str, Any]]:
+    """図枠・図の題の縮尺の文字（「A3：1/400」「1/100」「S=1:50」）から、この頁の大きさでの mm/pt。
+    用紙の名前つきの文字は、この頁の用紙と同じ物だけを採る（「A1：1/200」は A3 の頁では使わない）"""
+    paper = paper_size(size)
+    found: dict[float, str] = {}
+    for line in _lines_of(words):
+        text = unicodedata.normalize("NFKC", line).replace(" ", "")
+        for match in SCALE_TEXT.finditer(text):
+            if match.group(1) and match.group(1) != paper:
+                continue
+            denominator = int(match.group(2))
+            found.setdefault(round(denominator * MM_PER_PT_ON_PAPER, 4), match.group(0))
+    return [{"mm_per_pt": value, "text": text} for value, text in sorted(found.items())]
+
+
+def _lines_of(words: list[dict[str, Any]]) -> list[str]:
+    from src.services.drawing_text_reading import _lines, _tokens
+
+    return _lines(_tokens(words))
+
+
+def thickness_windows(schedule: WallSchedule, weight_mm: float) -> list[dict[str, Any]]:
+    """壁の厚さの窓（mm）。壁リストの厚さ ± 躯体の線 1 本分（線の芯を面に置くか、縁を置くかの差）。
+    壁リストが無い時は窓が無い（符号の数字「W18」から厚さを決めない）"""
+    windows: dict[float, list[str]] = defaultdict(list)
+    for symbol, thickness in sorted(schedule.thicknesses.items()):
+        if thickness and thickness > 0:
+            windows[round(float(thickness), 1)].append(symbol)
+    return [{"thickness_mm": t, "symbols": symbols, "low_mm": round(t - weight_mm, 1), "high_mm": round(t + weight_mm, 1)}
+            for t, symbols in sorted(windows.items())]
+
+
+def wall_face_offset(words: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """注記「腰壁面は、柱芯より 730 とする」の距離（mm）と文。2 通りに書かれていたら None（決められない）"""
+    from src.services.drawing_text_reading import _lines, _note_text, _tokens
+
+    found: dict[float, str] = {}
+    for line in _lines(_tokens(words)):
+        text = _note_text(unicodedata.normalize("NFKC", line))
+        for match in WALL_FACE_NOTE.finditer(text):
+            found.setdefault(float(match.group(1).replace(",", "")), match.group(0))
+    if len(found) != 1:
+        return None
+    value, source = next(iter(found.items()))
+    return {"mm": value, "source_text": source[:40]}
+
+
+# ---------------------------------------------------------------------------------------------
+# 帯
+# ---------------------------------------------------------------------------------------------
+@dataclass
+class Line:
+    """軸に平行な線（同じ位置・同じ太さ・同じ線の種類の線分を、長さの向きにつないだ物）"""
+    orient: str        # "h"（横）・"v"（縦）
+    at: float          # 横の線なら y、縦の線なら x（pt）
+    lo: float
+    hi: float
+    width: float
+    dashed: bool
+
+
+def _join(page: PageLines, weight: float) -> list[Line]:
+    """躯体の太さ（以上）の軸に平行な線分を、位置（0.05pt）・太さ・線の種類ごとに長さの向きへつなぐ（すき間は線の太さまで）"""
+    groups: dict[tuple[str, float, float, bool], list[tuple[float, float]]] = defaultdict(list)
+    positions: dict[tuple[str, float, float, bool], list[float]] = defaultdict(list)
+    for s in page.axis:
+        width = _weight_class(s.width)
+        if width + 1e-9 < weight:
+            continue
+        # 束ねる鍵は 0.05pt 刻みの位置。線の位置は実際の位置の平均（丸めた位置で帯の幅を測ると 1/400 で最大 7mm ずれる）
+        if abs(s.y1 - s.y0) <= abs(s.x1 - s.x0):
+            at = (s.y0 + s.y1) / 2
+            key = ("h", round(at / 0.05) * 0.05, width, s.dashed)
+            groups[key].append((min(s.x0, s.x1), max(s.x0, s.x1)))
+        else:
+            at = (s.x0 + s.x1) / 2
+            key = ("v", round(at / 0.05) * 0.05, width, s.dashed)
+            groups[key].append((min(s.y0, s.y1), max(s.y0, s.y1)))
+        positions[key].append(at)
+    lines: list[Line] = []
+    for key, spans in groups.items():
+        orient, _rounded, width, dashed = key
+        at = sum(positions[key]) / len(positions[key])
+        spans.sort()
+        cur = list(spans[0])
+        for lo, hi in spans[1:]:
+            if lo <= cur[1] + width:
+                cur[1] = max(cur[1], hi)
+            else:
+                lines.append(Line(orient, at, cur[0], cur[1], width, dashed))
+                cur = [lo, hi]
+        lines.append(Line(orient, at, cur[0], cur[1], width, dashed))
+    return lines
+
+
+def _subtract(span: tuple[float, float], taken: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    pieces = [span]
+    for t_lo, t_hi in taken:
+        rest = []
+        for lo, hi in pieces:
+            if t_hi <= lo or t_lo >= hi:
+                rest.append((lo, hi))
+                continue
+            if lo < t_lo:
+                rest.append((lo, t_lo))
+            if t_hi < hi:
+                rest.append((t_hi, hi))
+        pieces = rest
+    return pieces
+
+
+def _pair(lines: list[Line], low_pt: float, high_pt: float) -> list[dict[str, Any]]:
+    """2 本の平行な同じ太さの線（間が low_pt〜high_pt）の重なる区間。各所で、組む相手はその所を覆う一番近い線。
+
+    柱の縁のような短い線が一番近くにあっても、それが覆う所だけを取り、ほかの所は先の線と組む（棚の試しの直し 1）。
+    太さの違う線（芯の線など）とは組まず、間にあっても数えない。"""
+    found: list[dict[str, Any]] = []
+    for orient in ("h", "v"):
+        ordered = sorted((line for line in lines if line.orient == orient), key=lambda line: line.at)
+        for i, a in enumerate(ordered):
+            candidates = []
+            for b in ordered[i + 1:]:
+                gap = b.at - a.at
+                if gap > high_pt:
+                    break
+                if gap < low_pt or abs(a.width - b.width) > WEIGHT_STEP / 2:
+                    continue
+                lo, hi = max(a.lo, b.lo), min(a.hi, b.hi)
+                if hi > lo:
+                    candidates.append((gap, b, lo, hi))
+            taken: list[tuple[float, float]] = []
+            for _gap, b, lo, hi in sorted(candidates, key=lambda c: c[0]):
+                for f_lo, f_hi in _subtract((lo, hi), taken):
+                    if f_hi > f_lo:
+                        found.append({"orient": orient, "a": a, "b": b, "lo": f_lo, "hi": f_hi, "kind": "outline"})
+                taken.append((lo, hi))
+    return found
+
+
+def _fill_bands(page: PageLines, low_pt: float, high_pt: float) -> list[dict[str, Any]]:
+    """塗りの細長い形（壁の切り口を塗る描き方）。短い辺が幅の窓に入り、長い辺が短い辺より長い物。同じ形は 1 つ"""
+    unique: dict[tuple, dict[str, Any]] = {}
+    for x0, y0, x1, y1 in page.fills:
+        w, h = x1 - x0, y1 - y0
+        short, long_ = min(w, h), max(w, h)
+        if not (low_pt <= short <= high_pt) or long_ <= short:
+            continue
+        horizontal = w >= h
+        a, b = (y0, y1) if horizontal else (x0, x1)
+        lo, hi = (x0, x1) if horizontal else (y0, y1)
+        key = ("h" if horizontal else "v", round(a, 1), round(b, 1), round(lo, 1), round(hi, 1))
+        unique.setdefault(key, {"orient": key[0], "a_at": a, "b_at": b, "lo": lo, "hi": hi, "kind": "fill"})
+    return list(unique.values())
+
+
+def _hatch_count(band: dict[str, Any], diagonals: list[tuple[float, float]]) -> int:
+    lo, hi, a, b = band["lo"], band["hi"], band["a_at"], band["b_at"]
+    if band["orient"] == "h":
+        return sum(1 for x, y in diagonals if lo <= x <= hi and a <= y <= b)
+    return sum(1 for x, y in diagonals if lo <= y <= hi and a <= x <= b)
+
+
+def _series(bands: list[dict[str, Any]], tolerance_pt: float) -> set[int]:
+    """等間隔の線の並び（階段の段・網掛け）に入る帯の番号。
+
+    壁の面の線は、片側にしか壁が無い。同じ線が両側の帯（同じ幅・重なる区間）の縁になっている所をつなぎ、
+    つながった帯の線が SERIES_MIN_LINES 本以上の物（2 つの帯なら 3 本）を並びとする。同じ幅とみなすのは、
+    幅の差が躯体の線の半分まで（見て分からない差）。"""
+    parent = list(range(len(bands)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    by_line: dict[int, dict[str, list[int]]] = defaultdict(lambda: {"a": [], "b": []})
+    for index, band in enumerate(bands):
+        if band["kind"] != "outline":
+            continue
+        by_line[id(band["a"])]["a"].append(index)    # この線から始まる帯（線の先の側）
+        by_line[id(band["b"])]["b"].append(index)    # この線で終わる帯（線の手前の側）
+    for sides in by_line.values():
+        for i in sides["b"]:
+            for j in sides["a"]:
+                first, second = bands[i], bands[j]
+                overlap = min(first["hi"], second["hi"]) - max(first["lo"], second["lo"])
+                longer = max(first["hi"] - first["lo"], second["hi"] - second["lo"])
+                if overlap >= SERIES_OVERLAP * longer and abs(first["width_pt"] - second["width_pt"]) <= tolerance_pt:
+                    parent[find(i)] = find(j)
+    members: dict[int, list[int]] = defaultdict(list)
+    for index, band in enumerate(bands):
+        if band["kind"] == "outline":
+            members[find(index)].append(index)
+    return {i for group in members.values() if len(group) + 1 >= SERIES_MIN_LINES and len(group) >= 2 for i in group}
+
+
+# ---------------------------------------------------------------------------------------------
+# 帯の脇の符号
+# ---------------------------------------------------------------------------------------------
+def _labels_near(band: dict[str, Any], tokens: list[tuple[str, float, float, float, float]],
+                 size: tuple[float, float], schedule: WallSchedule, touching: bool = False) -> list[tuple[str, str]]:
+    """帯の脇（帯の縁から文字の高さ 1 つ分まで・帯の長さの中）にある、符号表の符号（符号, 種類の家族）。
+    符号は部材の線のすぐ脇に書かれる。通りから離れた腰壁の帯に、通りの上の梁の符号を拾わない"""
+    from src.services.member_schedule_service import normalize_symbol
+
+    out = []
+    width, height = size
+    for text, cx, cy, w, h in tokens:
+        symbol = normalize_symbol(text.strip("[]<>【】()〔〕〈〉≪≫《》"))
+        types = schedule.types.get(symbol)
+        if not types:
+            continue
+        x, y = cx * width, cy * height
+        text_height = min(w * width, h * height)
+        # touching: 帯の中か縁のすぐ脇（文字の高さの半分まで）。部材の 2 本線の間や縁に書いた符号
+        reach = (band["b_at"] - band["a_at"]) / 2 + (0.5 if touching else 1.0) * text_height
+        along, across = (x, y) if band["orient"] == "h" else (y, x)
+        center = (band["a_at"] + band["b_at"]) / 2
+        if band["lo"] <= along <= band["hi"] and abs(across - center) <= reach:
+            families = {_FAMILY.get(t, "other") for t in types}
+            out.extend((symbol, family) for family in sorted(families))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# 1 頁の読み（純な関数）
+# ---------------------------------------------------------------------------------------------
+def _nearest(lines: dict[str, float], value: float) -> tuple[str, float]:
+    name, at = min(lines.items(), key=lambda kv: abs(kv[1] - value))
+    return name, value - at
+
+
+def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, schedule: WallSchedule,
+                          grid_hint: dict[str, Any] | None = None) -> dict[str, Any]:
+    """1 頁の線と文字から、壁の候補の帯を読む（純な関数・入出力なし）。
+
+    戻り値: {"status": "ok" | 理由の鍵, "reason": 文（ok でない時）, "measures": 物差しと出どころ,
+             "bands": [帯], "excluded": {理由: {"count", "length_mm", "samples"}}, "bands_omitted": 数}
+    帯 = {"orient", "line", "offset_mm", "from", "to", "length_mm", "width_mm", "thickness_mm", "symbols",
+          "kind"（outline・fill）, "hatch", "edges"（solid・dashed）, "weight_pt", "place", "box"（頁に対する割合）}
+    """
+    words = words or []
+    base: dict[str, Any] = {"version": READER_VERSION, "bands": [], "excluded": {}, "measures": {}}
+    if page.size[0] <= 0 or page.size[1] <= 0:
+        return {**base, "status": "no_size", "reason": "頁の大きさが分からない"}
+    if not page.lengths:
+        return {**base, "status": "no_lines", "reason": "線の無い頁（画像の図面など）"}
+    # 通り芯の記号の並びを探す時、符号表の符号（G1・B1・C1…）は記号の候補から外す
+    grid = page_grid(words, page.size, set(schedule.types)) if words else None
+    scale = page_scale(grid, words, page.size) if grid is not None else None
+    if (grid is None or scale is None) and grid_hint:
+        # 頁の文字から決まらない時だけ、別の出どころの通り芯と縮尺を使う（出どころを物差しの表に残す）
+        grid = {"x": dict(grid_hint["x"]), "y": dict(grid_hint["y"]), "box": list(grid_hint["box"])}
+        scale = {"mm_per_pt": float(grid_hint["mm_per_pt"]), "source": grid_hint.get("source", "given")}
+        base["measures"]["grid_source"] = grid_hint.get("source", "given")
+    if grid is None and not words:
+        return {**base, "status": "no_text",
+                "reason": "頁に文字の層が無い（文字が線で描かれている）ので、通り芯の記号と寸法の文字を読めない"}
+    if grid is None:
+        return {**base, "status": "no_grid", "reason": "通り芯の記号の並び（縦・横それぞれ 2 本以上）が見つからない"}
+    # 図の範囲は、記号の位置から決めた範囲と、通り芯の線の端から決めた範囲の両方の内側（2026-11-15 岐阜）。
+    # 記号が片側だけの頁は、記号の範囲を反対側へ写すので広すぎることがあり、線の端は表題欄・詳細図の線が通り芯と
+    # 同じ位置に来ると伸びる。両方の内側なら、どちらかの外れを、もう片方が抑える（通り芯そのものは必ず内側）
+    extent = grid_line_extent(page, grid) if not base["measures"].get("grid_source") else None
+    if extent is not None:
+        label_box = grid["box"]
+        merged = [max(label_box[0], extent[0]), max(label_box[1], extent[1]),
+                  min(label_box[2], extent[2]), min(label_box[3], extent[3])]
+        xs, ys = list(grid["x"].values()), list(grid["y"].values())
+        if merged[0] <= min(xs) and merged[2] >= max(xs) and merged[1] <= min(ys) and merged[3] >= max(ys):
+            grid["box"] = merged
+    box_source = base["measures"].get("grid_source") or ("labels_and_grid_lines" if extent is not None else "labels")
+    base["measures"]["grid"] = {"x": len(grid["x"]), "y": len(grid["y"]), "box_pt": grid["box"], "box_source": box_source}
+    if scale is None:
+        return {**base, "status": "no_scale", "reason": "通り芯の間の寸法の文字から縮尺が決まらない"}
+    if not base["measures"].get("grid_source"):
+        # 寸法の文字の縮尺を、図枠の縮尺の文字と照らす（2026-11-15: 排水処理棟の文字のある版で、寸法の文字の多数決が
+        # 4 倍外れた）。図枠の縮尺の文字があって、どれとも合わない時は帯を作らずに聞く（どちらが正しいか決めない）
+        titles = title_scales(words, page.size)
+        scale["paper"] = paper_size(page.size)
+        scale["title_scales"] = [t["text"] for t in titles]
+        if titles and not any(abs(scale["mm_per_pt"] - t["mm_per_pt"]) <= SCALE_AGREEMENT * t["mm_per_pt"] for t in titles):
+            base["measures"]["scale"] = scale
+            shown = "・".join(f"{t['text']}（{t['mm_per_pt']:.1f}mm/pt）" for t in titles)
+            return {**base, "status": "scale_conflict",
+                    "reason": f"寸法の文字から決めた縮尺 {scale['mm_per_pt']:.1f}mm/pt が、図枠の縮尺 {shown} と合わない"}
+        scale["agrees_with_title"] = bool(titles)
+    mm_per_pt = scale["mm_per_pt"]
+    base["measures"]["scale"] = scale
+    # 躯体の線の太さは、図の範囲の中の線で決める（2026-11-15: 文字の少ない頁で、図枠・表の太い線を躯体の線と取り違えた）
+    weights = structural_weight(page.lengths_in(grid["box"]))
+    base["measures"]["weight"] = weights
+    if weights["weight"] is None:
+        return {**base, "status": "weights_indistinct" if weights.get("classes") else "no_lines", "reason": weights["reason"]}
+    weight = weights["weight"]
+    weight_mm = weight * mm_per_pt
+    windows = thickness_windows(schedule, weight_mm)
+    base["measures"]["windows"] = windows
+    base["measures"]["default_wall"] = _default_wall(words, schedule)
+    if not windows:
+        return {**base, "status": "no_thickness",
+                "reason": "壁の厚さの出どころ（壁リストの厚さ）が無い。符号の数字から厚さを決めない"}
+    face = wall_face_offset(words)
+    base["measures"]["wall_face"] = face
+    low_pt = min(w["low_mm"] for w in windows) / mm_per_pt
+    high_pt = max(w["high_mm"] for w in windows) / mm_per_pt
+
+    raw = _pair(_join(page, weight), max(low_pt, 0.0), high_pt)
+    for band in raw:
+        band["a_at"], band["b_at"] = band["a"].at, band["b"].at
+        band["width_pt"] = band["b_at"] - band["a_at"]
+        band["weight_pt"] = band["a"].width
+        band["edges"] = "dashed" if (band["a"].dashed or band["b"].dashed) else "solid"
+    fills = _fill_bands(page, max(low_pt, 0.0), high_pt)
+    for band in fills:
+        band["width_pt"] = band["b_at"] - band["a_at"]
+        band["weight_pt"] = None
+        band["edges"] = "fill"
+    candidates = raw + fills
+    series = _series(candidates, weight / 2)
+    tokens = _tokens_of(words)
+    box = grid["box"]
+    kept: list[dict[str, Any]] = []
+    excluded: dict[str, dict[str, Any]] = {}
+
+    def drop(reason: str, band: dict[str, Any], note: str | None = None) -> None:
+        entry = excluded.setdefault(reason, {"count": 0, "length_mm": 0.0, "samples": []})
+        entry["count"] += 1
+        entry["length_mm"] += (band["hi"] - band["lo"]) * mm_per_pt
+        if len(entry["samples"]) < MAX_EXCLUDED_SAMPLES:
+            entry["samples"].append(_public(band, grid, mm_per_pt, page.size, note=note))
+
+    for index, band in enumerate(candidates):
+        width_mm = band["width_pt"] * mm_per_pt
+        window = next((w for w in windows if w["low_mm"] <= width_mm <= w["high_mm"]), None)
+        if window is None:
+            continue                     # 幅が壁の厚さの窓の外（壁の帯ではない・数えない）
+        band["window"] = window
+        length_mm = (band["hi"] - band["lo"]) * mm_per_pt
+        mid_along = (band["lo"] + band["hi"]) / 2
+        mid_across = (band["a_at"] + band["b_at"]) / 2
+        x, y = (mid_along, mid_across) if band["orient"] == "h" else (mid_across, mid_along)
+        if not (box[0] <= x <= box[2] and box[1] <= y <= box[3]):
+            drop("out_of_figure", band)
+            continue
+        if band["edges"] == "dashed":
+            drop("dashed", band)         # 破線の帯は見え隠れの線（床の下の梁など）。壁の切り口・見え掛かりではない
+            continue
+        if length_mm <= window["high_mm"]:
+            drop("short", band)          # 四角（柱・壁の端の形）と見分けられない長さ
+            continue
+        if index in series:
+            drop("series", band)         # 等間隔の線の並び（階段の段・網掛けなど）
+            continue
+        # 帯の脇の符号（符号表の種類）。その符号の部材の幅と帯の幅が合う時だけ、その部材の線とみなして外す。
+        # 脇にあるだけでは外さない（岐阜: 腰壁の脇に鉄骨梁 SB35・別の壁 W46 の符号があり、腰壁を外していた）
+        near = _labels_near(band, tokens, page.size, schedule)
+        same_width = [(s, f) for s, f in near
+                      if (w := (schedule.thicknesses.get(s) if f == "wall" else schedule.widths.get(s))) is not None
+                      and abs(w - width_mm) <= weight_mm]
+        beams = sorted({s for s, f in same_width if f == "beam"})
+        walls = sorted({s for s, f in same_width if f == "wall"})
+        # 鉄骨: 符号表の鉄骨の符号が帯に接する時（鉄骨の部材の 2 本線の間や縁に書いた符号）。符号表の鉄骨の幅は空が多いので
+        # 幅では見ない。帯から離れた鉄骨の符号では外さない（岐阜: 腰壁から約 0.6m 離れた鉄骨梁 SB35 の符号）
+        steel = sorted({s for s, f in _labels_near(band, tokens, page.size, schedule, touching=True) if f == "steel"})
+        if steel:
+            drop("steel", band, note="・".join(steel))
+            continue
+        if beams:
+            drop("beam", band, note="・".join(beams))
+            continue
+        if walls:
+            drop("coded_wall", band, note="・".join(walls))
+            continue
+        band["hatch"] = _hatch_count(band, page.diagonals)
+        band["labels_near"] = sorted({s for s, _f in near})[:6]
+        kept.append(band)
+
+    for entry in excluded.values():
+        entry["length_mm"] = round(entry["length_mm"])
+    kept = _unique(kept, weight / 2)
+    kept.sort(key=lambda band: -(band["hi"] - band["lo"]))
+    public = [_public(band, grid, mm_per_pt, page.size, face=face, weight_mm=weight_mm) for band in kept]
+    result = {**base, "status": "ok", "bands": public[:MAX_BANDS], "excluded": excluded,
+              "grid": {"x": {k: round(v, 2) for k, v in grid["x"].items()},
+                       "y": {k: round(v, 2) for k, v in grid["y"].items()}},
+              "size_pt": [round(page.size[0], 2), round(page.size[1], 2)]}
+    if len(public) > MAX_BANDS:
+        result["bands_omitted"] = len(public) - MAX_BANDS     # 黙って捨てない（見張りが聞く側に回す）
+    result["total_length_mm"] = round(sum(b["length_mm"] for b in public))
+    return result
+
+
+def _default_wall(words: list[dict[str, Any]], schedule: WallSchedule) -> dict[str, Any] | None:
+    """注記の既定の壁の符号（「壁は、W18とする」）と、壁リストのその厚さ（無ければ None）"""
+    from src.services.drawing_text_reading import plan_notes
+    from src.services.member_schedule_service import normalize_symbol
+
+    default = plan_notes(words).get("default_wall")
+    if not default:
+        return None
+    symbol = normalize_symbol(default["symbol"])
+    return {"symbol": symbol, "thickness_mm": schedule.thicknesses.get(symbol),
+            "source_text": unicodedata.normalize("NFKC", default["source_text"])[:40]}
+
+
+def _unique(bands: list[dict[str, Any]], tolerance_pt: float) -> list[dict[str, Any]]:
+    """ほぼ同じ帯（向きが同じで、両側の位置の差が躯体の線の半分まで・長さの 9 割以上が重なる）は 1 つにする。
+    同じ線を 2 回描く図面（岐阜は灰色の塗りがすべて 2 回）と、塗りの縁を同じ太さの線で描く図面（塗りと白抜きが重なる）で、
+    同じ壁を 2 本に数えない。塗りと白抜きが重なる時は塗りを残し、白抜きの縁もあった事を edges_also に残す"""
+    out: list[dict[str, Any]] = []
+    for band in sorted(bands, key=lambda b: (-(b["hi"] - b["lo"]), b["kind"] != "fill")):
+        same = next((other for other in out
+                     if other["orient"] == band["orient"]
+                     and abs(other["a_at"] - band["a_at"]) <= tolerance_pt and abs(other["b_at"] - band["b_at"]) <= tolerance_pt
+                     and min(other["hi"], band["hi"]) - max(other["lo"], band["lo"]) >= 0.9 * (band["hi"] - band["lo"])), None)
+        if same is None:
+            out.append(band)
+        elif same["kind"] != band["kind"]:
+            same["edges_also"] = band["edges"]
+    return out
+
+
+def _tokens_of(words: list[dict[str, Any]]):
+    from src.services.drawing_text_reading import _tokens
+
+    return _tokens(words)
+
+
+def _public(band: dict[str, Any], grid: dict[str, Any], mm_per_pt: float, size: tuple[float, float],
+            face: dict[str, Any] | None = None, weight_mm: float | None = None, note: str | None = None) -> dict[str, Any]:
+    """記録に残す帯の形（通り芯からの位置・mm・頁に対する割合の箱）"""
+    across = grid["y"] if band["orient"] == "h" else grid["x"]
+    along = grid["x"] if band["orient"] == "h" else grid["y"]
+    center = (band["a_at"] + band["b_at"]) / 2
+    line, offset = _nearest(across, center)
+    start, start_offset = _nearest(along, band["lo"])
+    end, end_offset = _nearest(along, band["hi"])
+    width_mm = band["width_pt"] * mm_per_pt
+    window = band.get("window") or {}
+    out: dict[str, Any] = {
+        "orient": band["orient"], "line": line, "offset_mm": round(offset * mm_per_pt),
+        "from": [start, round(start_offset * mm_per_pt)], "to": [end, round(end_offset * mm_per_pt)],
+        "length_mm": round((band["hi"] - band["lo"]) * mm_per_pt), "width_mm": round(width_mm),
+        "thickness_mm": window.get("thickness_mm"), "symbols": window.get("symbols"),
+        "kind": band["kind"], "edges": band["edges"], "weight_pt": band.get("weight_pt"),
+    }
+    if "hatch" in band:
+        out["hatch"] = band["hatch"]
+    if band.get("labels_near"):
+        out["labels_near"] = band["labels_near"]
+    if band.get("edges_also"):
+        out["edges_also"] = band["edges_also"]
+    if band["orient"] == "h":
+        x0, x1, y0, y1 = band["lo"], band["hi"], band["a_at"], band["b_at"]
+    else:
+        x0, x1, y0, y1 = band["a_at"], band["b_at"], band["lo"], band["hi"]
+    out["box"] = [round(x0 / size[0], 5), round(y0 / size[1], 5), round(x1 / size[0], 5), round(y1 / size[1], 5)]
+    if weight_mm is not None and window.get("thickness_mm"):
+        half = window["thickness_mm"] / 2 + weight_mm
+        distance = abs(offset * mm_per_pt)
+        if distance <= half:
+            out["place"] = "on_line"            # 通りの上の壁
+        elif face and distance <= face["mm"] + half:
+            out["place"] = "wall_face"          # 注記の腰壁面までの壁（外周の腰壁など）
+        else:
+            out["place"] = "off_line"           # 通りから離れた壁の候補（区間の名前を付けずに聞く）
+    if note:
+        out["note"] = note
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# 頁を読む（入出力つき）
+# ---------------------------------------------------------------------------------------------
+def read_page_wall_bands(pdf_path: Path, page: int, words: list[dict[str, Any]] | None,
+                         schedule: WallSchedule, grid_hint: dict[str, Any] | None = None) -> dict[str, Any]:
+    """伏図の 1 頁の線を pdftocairo で読み、壁の候補の帯を返す。失敗は status と reason に残す（ほかの頁は読み続ける）"""
+    with tempfile.TemporaryDirectory(prefix="cad-walls-") as directory:
+        target = Path(directory) / "page.svg"
+        try:
+            subprocess.run(["pdftocairo", "-svg", "-f", str(page), "-l", str(page), str(pdf_path), str(target)],
+                           check=True, timeout=PDFTOCAIRO_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return _failed("timeout", f"頁の線を {PDFTOCAIRO_TIMEOUT_SECONDS} 秒で読み終えられない")
+        except (OSError, subprocess.SubprocessError) as exc:
+            return _failed("error", f"頁の線を読めない（{type(exc).__name__}）")
+        try:
+            if not target.exists():
+                raise WallBandError("頁の線を書き出せない")
+            if os.path.getsize(target) > MAX_SVG_BYTES:
+                raise WallBandError(f"頁の線が大きすぎる（{MAX_SVG_BYTES // (1024 * 1024)}MB を超える）")
+            lines = scan_svg(target)
+        except WallBandError as exc:
+            return _failed("too_large", str(exc))
+        except ET.ParseError:
+            return _failed("error", "頁の線を読めない（SVG の形が壊れている）")
+    result = wall_bands_from_lines(lines, words, schedule, grid_hint)
+    result["segments"] = lines.segments
+    return result
+
+
+def _failed(status: str, reason: str) -> dict[str, Any]:
+    return {"version": READER_VERSION, "status": status, "reason": reason, "bands": [], "excluded": {}, "measures": {}}
+
+
+BAND_COLUMNS = ("orient", "line", "offset_mm", "from", "to", "length_mm", "width_mm", "thickness_mm", "kind", "place",
+                "hatch", "box", "labels_near", "edges_also")
+
+
+def compact_record(result: dict[str, Any]) -> dict[str, Any]:
+    """案件の設定（図面の文字の記録）に残す形。帯は列の名前と行の並び（小さく保つ）。外した帯は理由ごとの数と長さだけ"""
+    measures = result.get("measures") or {}
+    scale = measures.get("scale") or {}
+    weight = measures.get("weight") or {}
+    out: dict[str, Any] = {"version": result.get("version", READER_VERSION), "status": result.get("status")}
+    if result.get("reason"):
+        out["reason"] = result["reason"]
+    kept = {
+        "scale": {k: scale.get(k) for k in ("mm_per_pt", "supporting_spans", "spans", "paper", "title_scales",
+                                            "agrees_with_title", "source") if scale.get(k) is not None} or None,
+        "weight": {k: weight.get(k) for k in ("weight", "share", "classes") if weight.get(k) is not None} or None,
+        "windows": [[w["thickness_mm"], w["low_mm"], w["high_mm"], w["symbols"]] for w in measures.get("windows") or []] or None,
+        "wall_face": measures.get("wall_face"),
+        "default_wall": measures.get("default_wall"),
+        "grid_box": (measures.get("grid") or {}).get("box_pt"),
+        "grid_source": measures.get("grid_source"),
+    }
+    out["measures"] = {k: v for k, v in kept.items() if v is not None}
+    if result.get("grid"):
+        out["grid"] = result["grid"]
+    if result.get("size_pt"):
+        out["size_pt"] = result["size_pt"]
+    bands = result.get("bands") or []
+    if bands:
+        out["band_columns"] = list(BAND_COLUMNS)
+        out["bands"] = [[band.get(column) for column in BAND_COLUMNS] for band in bands]
+        out["total_length_mm"] = result.get("total_length_mm")
+    if result.get("bands_omitted"):
+        out["bands_omitted"] = result["bands_omitted"]
+    excluded = {reason: [entry["count"], entry["length_mm"]] for reason, entry in (result.get("excluded") or {}).items()}
+    if excluded:
+        out["excluded"] = excluded
+    if result.get("segments") is not None:
+        out["segments"] = result["segments"]
+    return out
+
+
+def schedule_from_rows(rows: Iterable[Any]) -> WallSchedule:
+    """符号表の行（member_schedules）から WallSchedule を作る。幅・厚さは m で保存されているので mm にする"""
+    from src.services.member_schedule_service import normalize_symbol
+
+    thicknesses: dict[str, float] = {}
+    types: dict[str, set[str]] = defaultdict(set)
+    widths: dict[str, float] = {}
+    for row in rows:
+        get = row.get if isinstance(row, dict) else (lambda key, r=row: getattr(r, key, None))
+        symbol = normalize_symbol(str(get("symbol") or ""))
+        member_type = str(get("member_type") or "").upper()
+        if not symbol or not member_type:
+            continue
+        types[symbol].add(member_type)
+        width = get("width")
+        if isinstance(width, (int, float)) and math.isfinite(width) and width > 0:
+            if member_type == "WAL":
+                # 階ごとに違う厚さが書かれた時は、全部の厚さを窓にする（読み違いを狭めない）
+                thicknesses.setdefault(symbol, round(width * 1000.0, 1))
+            else:
+                widths.setdefault(symbol, round(width * 1000.0, 1))
+    return WallSchedule(thicknesses=thicknesses, types=dict(types), widths=widths)
+
+
+__all__ = [
+    "BAND_COLUMNS", "PageLines", "Segment", "WallSchedule", "WallBandError", "compact_record", "lines_from_segments",
+    "page_grid", "page_scale", "title_scales", "grid_label_lines",
+    "read_page_wall_bands", "scan_svg", "schedule_from_rows", "structural_weight", "thickness_windows",
+    "wall_bands_from_lines", "wall_face_offset", "REVIEW_AT_THIRD_SITE", "MAJOR_SHARE", "INDISTINCT_SHARE",
+    "SERIES_MIN_LINES",
+]

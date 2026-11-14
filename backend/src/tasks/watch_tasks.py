@@ -54,13 +54,20 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                         rows = [{"id": str(d.id), "content_sha256": d.content_sha256} for d in drawings]
                         current, _unread, _failed = current_records(rows, settings)
                         drawings = [d for d in drawings if str(d.id) not in current]
+                    # 壁の候補の帯の幅の窓に使う壁リストの厚さ（案件の符号表・2026-11-15・W1 の読み）
+                    from src.db.models import MemberSchedule
+                    from src.services.wall_bands import schedule_from_rows
+
+                    schedule_rows = (await db.execute(select(MemberSchedule).where(
+                        MemberSchedule.project_id == UUID(project_id)))).scalars().all()
+                    wall_schedule = schedule_from_rows(schedule_rows)
                     done, failed, pages = 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),
                                               f"{index}/{len(drawings)} 件目の図面の文字を読んでいます")
                         try:
                             content, page_count = await DrawingService.validated_content(db, drawing)
-                            record = await asyncio.to_thread(read_drawing, content, page_count)
+                            record = await asyncio.to_thread(read_drawing, content, page_count, wall_schedule)
                             pages += page_count
                             done += 1
                         except (OSError, ValueError) as exc:

@@ -246,15 +246,18 @@ def document_words(content: bytes, page_count: int) -> dict[int, list[dict[str, 
     return pages
 
 
-def read_drawing(content: bytes, page_count: int) -> dict[str, Any]:
+def read_drawing(content: bytes, page_count: int, wall_schedule=None) -> dict[str, Any]:
     """図面の全頁を読み、記録を作る（同期・処理担当の中で呼ぶ）。文字の層の無い頁は「読めない頁」。
-    注記「スラブ天端は、下記による」のある頁だけ、網掛けの凡例と升目も読む（slab_legend。読めない頁は error に理由）"""
+    注記「スラブ天端は、下記による」のある頁だけ、網掛けの凡例と升目も読む（slab_legend。読めない頁は error に理由）。
+    伏図の頁（plan_extras）は、壁の候補の帯も読む（wall_bands・2026-11-15・W1 の読み。AI を使わない）。
+    wall_schedule（WallSchedule）は案件の符号表から。壁リストの厚さが無ければ線を読まずに理由だけ残す"""
     from src.services.slab_legend import legend_rows
 
     words_by_page = document_words(content, page_count)
     pages: dict[str, Any] = {}
     unreadable: list[int] = []
     legends: dict[int, dict] = {}
+    plans: dict[int, list[dict[str, Any]]] = {}
     for page in range(1, int(page_count) + 1):
         words = words_by_page.get(page)
         record = page_record(words)
@@ -266,10 +269,44 @@ def read_drawing(content: bytes, page_count: int) -> dict[str, Any]:
         legend = legend_rows(words)
         if legend is not None:
             legends[page] = legend
+        if record.get("plan_extras"):
+            plans[page] = words
     if legends:
         for page, hatch in read_hatches(content, legends).items():
             pages.setdefault(str(page), {})["slab_legend"] = hatch
+    if plans:
+        for page, bands in read_wall_bands(content, plans, wall_schedule).items():
+            pages.setdefault(str(page), {})["wall_bands"] = bands
     return {"pages": pages, "unreadable": unreadable}
+
+
+def read_wall_bands(content: bytes, plans: dict[int, list[dict[str, Any]]], wall_schedule=None) -> dict[int, dict]:
+    """伏図の頁の壁の候補の帯を 1 頁ずつ読む（図面は一時の場所に 1 回だけ書き出し、終われば片付ける）。
+    頁ごとの失敗は、その頁の status と reason にして、ほかの頁は読み続ける。頁ごとの秒を残す（処理の延びを測る）"""
+    import tempfile
+    import time
+    from pathlib import Path
+
+    from src.services.wall_bands import compact_record, read_page_wall_bands
+
+    if wall_schedule is None or not getattr(wall_schedule, "thicknesses", None):
+        reason = "壁の厚さの出どころ（符号表の壁リストの厚さ）が無い。符号の数字から厚さを決めない"
+        return {page: {"status": "no_thickness", "reason": reason} for page in plans}
+    out: dict[int, dict] = {}
+    with tempfile.TemporaryDirectory(prefix="cad-walls-src-") as directory:
+        source = Path(directory) / "source.pdf"
+        source.write_bytes(content)
+        for page, words in sorted(plans.items()):
+            started = time.monotonic()
+            try:
+                result = read_page_wall_bands(source, page, words, wall_schedule)
+            except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（理由を残す）
+                result = {"status": "error", "reason": f"壁の帯を読めない（{type(exc).__name__}）", "bands": [],
+                          "excluded": {}, "measures": {}}
+            record = compact_record(result)
+            record["seconds"] = round(time.monotonic() - started, 2)
+            out[page] = record
+    return out
 
 
 def read_hatches(content: bytes, legends: dict[int, dict]) -> dict[int, dict]:

@@ -1,0 +1,409 @@
+"""伏図の線から壁の候補の帯を読む部品（wall_bands.py・2026-11-15・W1 の読み）の合成の試験。顧客の図面は使わない。
+
+守りたいこと（壁打ちの指示 2026-11-14 の 6）:
+- 白抜きの 2 本線・塗りの細長い形を帯にする。種類（腰壁・全高・垂壁）と高さは決めない（表し方だけ残す）
+- 物差しの出どころ: 縮尺は通り芯の寸法の文字（図枠の縮尺の文字と合う時だけ）・幅の窓は壁リストの厚さ ± 躯体の線 1 本分・
+  通りからの距離は注記の数・躯体の線は図の範囲の中の相対
+- 作らずに聞く側へ倒れる: 線の太さが 1 種類の頁・文字の層の無い頁・壁リストの無い頁・縮尺の食い違う頁は帯を作らず理由
+- 見分け: 図の外の詳細・同じ幅の梁の符号の脇・鉄骨の符号が接する帯・階段の段（等間隔の並び）・短い四角を外して数える。
+  通りからずれた線の帯は外さない（通りの外の候補）。床の穴の縁の梁（梁の符号と同じ幅）は外す
+- 回転した頁（/Rotate 90）でも同じに読む。斜めの図（通り芯の記号が一列に並ばない）は帯を作らない
+各試験は、守りを外す（決まりを消す）と落ちる形にしてある。
+"""
+from __future__ import annotations
+
+import io
+
+import pytest
+
+from src.services import wall_bands as WB
+from src.services.wall_bands import Segment, WallSchedule, lines_from_segments, wall_bands_from_lines
+
+W, H = 1191.0, 842.0                       # A3 横（pt）
+MM_PER_PT = 400 * 25.4 / 72                # A3 で 1/400
+STRUCT, THIN, HAIR = 0.48, 0.24, 0.12      # 躯体・見え掛かり・通り芯の線の太さ
+
+
+def pt(mm: float) -> float:
+    return mm / MM_PER_PT
+
+
+X0, Y0 = 200.0, 150.0
+XS = {f"X{i + 1}": X0 + pt(8400) * i for i in range(4)}
+YS = {f"Y{i + 1}": Y0 + pt(8400) * i for i in range(3)}
+
+
+def word(text: str, x: float, y: float, w: float = 6.0, h: float = 3.0) -> dict:
+    return {"text": text, "bbox_2d": [(x - w) / W, (y - h) / H, (x + w) / W, (y + h) / H]}
+
+
+def page_words(scale_text: str | None = "A3：1/400", note: str | None = None, extra: tuple = ()) -> list[dict]:
+    words = [word(name, x, 720.0) for name, x in XS.items()]                 # X の記号（下の行）
+    words += [word(name, 120.0, y) for name, y in YS.items()]                # Y の記号（左の列）
+    xs, ys = list(XS.values()), list(YS.values())
+    words += [word("8,400", (a + b) / 2, 700.0, 9.0) for a, b in zip(xs, xs[1:])]
+    words += [word("8,400", 140.0, (a + b) / 2, 9.0) for a, b in zip(ys, ys[1:])]
+    if scale_text:
+        words.append(word(scale_text, 1000.0, 800.0, 20.0))
+    words.append(word("壁は、W18とする。", 1000.0, 760.0, 30.0))
+    if note:
+        words.append(word(note, 1000.0, 740.0, 40.0))
+    return words + list(extra)
+
+
+def grid_lines() -> list[Segment]:
+    """通り芯（一点鎖線の切れ端・細い線）。図の範囲は線の端と記号の位置の両方の内側"""
+    out = []
+    for x in XS.values():
+        y = 130.0
+        while y < 712.0:
+            out.append(Segment(x, y, x, min(y + 20.0, 712.0), HAIR))
+            y += 25.0
+    for y in YS.values():
+        x = 128.0
+        while x < 455.0:
+            out.append(Segment(x, y, min(x + 20.0, 455.0), y, HAIR))
+            x += 25.0
+    return out
+
+
+def columns() -> list[Segment]:
+    """通り芯の交点の柱（800 角・躯体の線）。躯体の線を図の中で少数（5〜50%）にする"""
+    out = []
+    half = pt(400)
+    for x in XS.values():
+        for y in YS.values():
+            out += [Segment(x - half, y - half, x + half, y - half, STRUCT), Segment(x - half, y + half, x + half, y + half, STRUCT),
+                    Segment(x - half, y - half, x - half, y + half, STRUCT), Segment(x + half, y - half, x + half, y + half, STRUCT)]
+    return out
+
+
+def filler(total_pt: float = 600.0) -> list[Segment]:
+    """見え掛かりの細い線（躯体の線を少数にする）。帯にならない太さ"""
+    out, y, length = [], 400.0, 0.0
+    while length < total_pt:
+        out.append(Segment(210.0, y, 410.0, y, THIN))
+        length += 200.0
+        y += 3.0
+    return out
+
+
+def h_band(y: float, x0: float, x1: float, width_mm: float = 180.0, weight: float = STRUCT) -> list[Segment]:
+    half = pt(width_mm) / 2
+    return [Segment(x0, y - half, x1, y - half, weight), Segment(x0, y + half, x1, y + half, weight)]
+
+
+def v_band(x: float, y0: float, y1: float, width_mm: float = 180.0, weight: float = STRUCT) -> list[Segment]:
+    half = pt(width_mm) / 2
+    return [Segment(x - half, y0, x - half, y1, weight), Segment(x + half, y0, x + half, y1, weight)]
+
+
+SCHEDULE = WallSchedule(thicknesses={"W18": 180.0}, types={"W18": {"WAL"}, "G1": {"GIR"}, "G2": {"GIR"}, "SB1": {"STL"}},
+                        widths={"G1": 200.0, "G2": 450.0})
+
+
+def read(segments, words=None, fills=(), schedule=SCHEDULE, hint=None):
+    page = lines_from_segments((W, H), list(segments) + grid_lines() + columns() + filler(), fills)
+    return wall_bands_from_lines(page, page_words() if words is None else words, schedule, hint)
+
+
+# ---------------------------------------------------------------------------------------------
+# 帯と物差し
+# ---------------------------------------------------------------------------------------------
+def test_outline_band_is_read_with_its_position_width_and_sources():
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]))
+    assert result["status"] == "ok", result.get("reason")
+    (band,) = result["bands"]
+    assert band["orient"] == "h" and band["line"] == "Y2" and abs(band["offset_mm"]) <= 1
+    assert band["from"][0] == "X1" and band["to"][0] == "X2"
+    assert abs(band["length_mm"] - 8400) <= 2 and abs(band["width_mm"] - 180) <= 1
+    assert band["kind"] == "outline" and band["edges"] == "solid" and band["place"] == "on_line"
+    assert band["thickness_mm"] == 180.0 and band["symbols"] == ["W18"]
+    measures = result["measures"]
+    assert measures["scale"]["agrees_with_title"] is True and abs(measures["scale"]["mm_per_pt"] - MM_PER_PT) < 0.5
+    assert measures["weight"]["weight"] == STRUCT
+    (window,) = measures["windows"]
+    assert window["low_mm"] == pytest.approx(180 - STRUCT * MM_PER_PT, abs=0.2)     # ± 躯体の線 1 本分
+    assert measures["default_wall"]["symbol"] == "W18" and measures["default_wall"]["thickness_mm"] == 180.0
+
+
+def test_filled_band_is_a_candidate_too_and_its_kind_is_only_the_drawing_style():
+    """塗り（切り口）も白抜き（見え掛かり）も「壁の候補」。全高・腰壁・高さは決めない（描き方は図面ごとに違う）"""
+    y = YS["Y2"]
+    fill = (XS["X2"], y - pt(90), XS["X3"], y + pt(90))
+    result = read(h_band(y, XS["X1"], XS["X2"]), fills=[fill])
+    kinds = sorted(band["kind"] for band in result["bands"])
+    assert kinds == ["fill", "outline"]
+    for band in result["bands"]:
+        assert not {"wall_kind", "height_mm", "type"} & set(band)
+
+
+def test_the_same_wall_drawn_as_fill_and_outline_is_one_band():
+    y = YS["Y2"]
+    fill = (XS["X1"], y - pt(90), XS["X2"], y + pt(90))
+    result = read(h_band(y, XS["X1"], XS["X2"]), fills=[fill, fill])
+    (band,) = result["bands"]
+    assert band["kind"] == "fill" and band["edges_also"] == "solid"
+
+
+def test_wall_face_note_names_the_perimeter_bands_and_off_grid_bands_are_kept():
+    """注記「腰壁面は、柱芯より730」の距離の帯は wall_face、通りから離れた帯は off_line（外さない・区間の名前を付けずに聞く）"""
+    face = YS["Y1"] - pt(730 - 90)
+    middle = YS["Y2"] + pt(3000)
+    segments = h_band(face, XS["X1"], XS["X2"]) + h_band(middle, XS["X2"], XS["X3"])
+    with_note = read(segments, page_words(note="9.腰壁面は、柱芯より730とする。"))
+    places = {band["line"]: band["place"] for band in with_note["bands"]}
+    assert places == {"Y1": "wall_face", "Y2": "off_line"}
+    assert with_note["measures"]["wall_face"]["mm"] == 730.0
+    without = read(segments)
+    assert {band["line"]: band["place"] for band in without["bands"]} == {"Y1": "off_line", "Y2": "off_line"}
+
+
+# ---------------------------------------------------------------------------------------------
+# 作らずに聞く側へ倒れる
+# ---------------------------------------------------------------------------------------------
+def test_page_with_one_line_weight_makes_no_bands():
+    """線の太さが 1 種類（どの線も躯体の太さ）の頁は、線の太さで躯体を見分けられないので帯を作らない（INDISTINCT_SHARE）"""
+    segments = h_band(YS["Y2"], XS["X1"], XS["X2"]) + [Segment(210.0, 400.0 + i * 3, 410.0, 400.0 + i * 3, STRUCT)
+                                                       for i in range(12)]
+    page = lines_from_segments((W, H), segments + [Segment(s.x0, s.y0, s.x1, s.y1, STRUCT) for s in grid_lines()])
+    result = wall_bands_from_lines(page, page_words(), SCHEDULE)
+    assert result["status"] == "weights_indistinct" and result["bands"] == []
+    assert "見分けられない" in result["reason"]
+
+
+def test_constants_from_two_sites_are_marked_and_exist():
+    assert set(WB.REVIEW_AT_THIRD_SITE) == {"MAJOR_SHARE", "INDISTINCT_SHARE", "SERIES_MIN_LINES", "SERIES_OVERLAP"}
+    assert all(hasattr(WB, name) for name in WB.REVIEW_AT_THIRD_SITE)
+
+
+def test_page_without_text_layer_says_so():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, None, SCHEDULE)
+    assert result["status"] == "no_text" and "文字の層が無い" in result["reason"] and result["bands"] == []
+
+
+def test_a_grid_from_another_source_is_used_only_when_the_page_has_no_text():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    hint = {"x": dict(XS), "y": dict(YS), "box": [125.0, 130.0, 455.0, 715.0], "mm_per_pt": MM_PER_PT, "source": "試験"}
+    result = wall_bands_from_lines(page, None, SCHEDULE, hint)
+    assert result["status"] == "ok" and len(result["bands"]) == 1
+    assert result["measures"]["grid_source"] == "試験"
+
+
+def test_no_wall_list_means_no_bands():
+    """壁リストの厚さが無い時は帯を作らない（符号の数字「W18」から厚さを決めない）"""
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), schedule=WallSchedule(thicknesses={}))
+    assert result["status"] == "no_thickness" and result["bands"] == []
+
+
+def test_dimension_scale_that_disagrees_with_the_title_scale_makes_no_bands():
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=page_words(scale_text="A3：1/100"))
+    assert result["status"] == "scale_conflict" and result["bands"] == []
+    assert "1/100" in result["reason"]
+
+
+def test_title_scale_for_another_paper_size_is_not_used():
+    """「A1：1/200」は A3 の頁では使わない（岐阜の図枠は A1 と A3 の縮尺を並べて書く）"""
+    words = page_words(scale_text="A1：1/200") + [word("A3：1/400", 1000.0, 820.0, 20.0)]
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and result["measures"]["scale"]["title_scales"] == ["A3:1/400"]
+
+
+def test_angled_figure_without_aligned_grid_labels_makes_no_bands():
+    """斜めの図（通り芯の記号が一列に並ばない）は通り芯を決めないので帯を作らない"""
+    tilted = [word(name, x, 720.0 - i * 40.0) for i, (name, x) in enumerate(XS.items())]
+    tilted += [word(name, 120.0 + i * 40.0, y) for i, (name, y) in enumerate(YS.items())]
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=tilted)
+    assert result["status"] == "no_grid" and result["bands"] == []
+
+
+# ---------------------------------------------------------------------------------------------
+# 見分け（外した数を残す）
+# ---------------------------------------------------------------------------------------------
+def test_detail_outside_the_figure_is_excluded_and_counted():
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]) + h_band(600.0, 700.0, 800.0))
+    assert len(result["bands"]) == 1
+    assert result["excluded"]["out_of_figure"]["count"] == 1
+    assert result["excluded"]["out_of_figure"]["length_mm"] == pytest.approx(100 * MM_PER_PT, rel=0.01)
+
+
+def test_band_with_the_width_of_the_beam_labelled_beside_it_is_a_beam():
+    """床の穴の縁の梁のように実線で描かれた梁: 脇の符号 G1 の幅（符号表 200）と帯の幅が合えば梁として外す。
+    同じ幅でも、脇に梁の符号が無い帯は壁の候補のまま"""
+    y = YS["Y2"]
+    labelled = h_band(y, XS["X1"], XS["X2"], width_mm=200.0)
+    plain = h_band(YS["Y3"], XS["X1"], XS["X2"], width_mm=200.0)
+    label = word("G1", (XS["X1"] + XS["X2"]) / 2, y - pt(100) - 2.0, 4.0, 1.5)
+    result = read(labelled + plain, words=page_words(extra=(label,)))
+    assert [band["line"] for band in result["bands"]] == ["Y3"]
+    assert result["excluded"]["beam"]["count"] == 1 and result["excluded"]["beam"]["samples"][0]["note"] == "G1"
+
+
+def test_wall_beside_a_beam_label_of_another_width_is_kept():
+    """梁の幅（G2 450）と壁の帯の幅（180）の差が躯体の線 1 本分（1/400 で 68mm）を超えれば、梁の符号が脇にあっても壁の候補。
+    差が線 1 本分より小さい梁（G1 200 と壁 180）は、線の幅では見分けられないので梁として外す側（外した数と符号は残る）"""
+    label = word("G2", (XS["X1"] + XS["X2"]) / 2, YS["Y2"] - pt(90) - 2.0, 4.0, 1.5)
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"], width_mm=180.0), words=page_words(extra=(label,)))
+    assert len(result["bands"]) == 1 and "beam" not in result["excluded"]
+    assert result["bands"][0]["labels_near"] == ["G2"]
+
+
+def test_steel_member_with_its_label_between_the_lines_is_excluded_but_a_far_steel_label_is_not():
+    y2, y3 = YS["Y2"], YS["Y3"]
+    touching = word("SB1", (XS["X1"] + XS["X2"]) / 2, y2, 4.0, 0.5)              # 2 本線の間に書いた鉄骨の符号
+    far = word("SB1", (XS["X1"] + XS["X2"]) / 2, y3 - pt(640), 4.0, 1.5)        # 帯から 0.64m 離れた鉄骨の符号（岐阜の SB35）
+    # 帯の縁から文字の高さの 0.75 つ分の所に書いた鉄骨の符号（接してはいない・脇を通る鉄骨梁の符号）。接する時だけ外す
+    beside = word("SB1", (XS["X2"] + XS["X3"]) / 2, y3 + pt(90) + 0.75 * 3.0, 4.0, 1.5)
+    result = read(h_band(y2, XS["X1"], XS["X2"]) + h_band(y3, XS["X1"], XS["X3"]),
+                  words=page_words(extra=(touching, far, beside)))
+    assert [band["line"] for band in result["bands"]] == ["Y3"]
+    assert result["excluded"]["steel"]["count"] == 1
+
+
+def test_stair_steps_are_a_series_and_not_walls():
+    """等間隔に並ぶ同じ長さの線（階段の段）は並びとして外す。同じ間隔でも 2 本だけなら壁の候補"""
+    x0, x1 = XS["X2"] + 5.0, XS["X2"] + 15.0
+    steps = [Segment(x0, YS["Y2"] + 2.0 + i * pt(180), x1, YS["Y2"] + 2.0 + i * pt(180), STRUCT) for i in range(6)]
+    wall = h_band(YS["Y3"], XS["X1"], XS["X2"])
+    result = read(steps + wall)
+    assert [band["line"] for band in result["bands"]] == ["Y3"]
+    assert result["excluded"]["series"]["count"] == 5
+
+
+def test_a_short_piece_beside_a_long_wall_does_not_make_the_wall_a_series():
+    """腰壁の面の線に、全高の壁の小片の縁が付く所（岐阜 2 階 XA11+3,880）は並びにしない（SERIES_OVERLAP）"""
+    y = YS["Y2"]
+    long_wall = h_band(y, XS["X1"], XS["X3"])
+    piece = [Segment(XS["X2"], y + pt(90) + pt(180), XS["X2"] + pt(1200), y + pt(90) + pt(180), STRUCT)]
+    result = read(long_wall + piece)
+    lengths = sorted(round(band["length_mm"]) for band in result["bands"])
+    assert lengths[-1] == pytest.approx(16800, abs=3)
+    assert "series" not in result["excluded"]
+
+
+def test_short_square_is_not_a_band():
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X1"] + pt(200)))
+    assert result["bands"] == [] and result["excluded"]["short"]["count"] == 1
+
+
+def test_dashed_hidden_lines_are_not_wall_faces():
+    """破線の帯（床の下の梁・見え隠れ）は、その階の壁の候補にしない（外した数を残す）"""
+    segments = [Segment(s.x0, s.y0, s.x1, s.y1, s.width, dashed=True) for s in h_band(YS["Y2"], XS["X1"], XS["X2"])]
+    result = read(segments)
+    assert result["bands"] == [] and result["excluded"]["dashed"]["count"] == 1
+
+
+def test_grid_labels_are_not_taken_from_a_column_of_beam_symbols():
+    """梁の符号（b1・b7・b3 …）が縦に並んでも、番号が順に並ばないので Y の通り芯にしない（基準の 157 部材の図・2026-11-15）"""
+    beams = [word(text, 160.0, y) for text, y in (("b1", 160.0), ("b7", 180.0), ("b3", 200.0), ("b9", 220.0), ("b2", 240.0))]
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=page_words(extra=tuple(beams)))
+    assert result["status"] == "ok" and set(result["grid"]["y"]) == set(YS)
+
+
+# ---------------------------------------------------------------------------------------------
+# 頁の向き（実際の PDF を作り、pdftocairo と pdftotext の両方を通す）
+# ---------------------------------------------------------------------------------------------
+def _pdf(rotate: int) -> bytes:
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=(W, H))
+    if rotate:
+        c.setPageRotation(rotate)
+    for segment in h_band(YS["Y2"], XS["X1"], XS["X2"]) + v_band(XS["X3"], YS["Y1"], YS["Y2"]) + grid_lines() + columns() + filler():
+        c.setLineWidth(segment.width)
+        c.line(segment.x0, H - segment.y0, segment.x1, H - segment.y1)
+    c.setFont("Helvetica", 5)
+    for item in page_words(scale_text="A3:1/400"):
+        x0, y0, x1, y1 = item["bbox_2d"]
+        if all(ord(ch) < 128 for ch in item["text"]):
+            c.drawCentredString((x0 + x1) / 2 * W, H - (y0 + y1) / 2 * H - 1.5, item["text"])
+    c.showPage()
+    c.save()
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("rotate", [0, 90])
+def test_rotated_page_reads_the_same_walls(tmp_path, rotate):
+    """/Rotate 90 の頁でも、文字（pdftotext）と線（pdftocairo）の向きがそろい、同じ壁を読む（回転した図）"""
+    from src.services.watches.drawing_words import document_words
+
+    content = _pdf(rotate)
+    path = tmp_path / "plan.pdf"
+    path.write_bytes(content)
+    words = document_words(content, 1)[1]
+    result = WB.read_page_wall_bands(path, 1, words, SCHEDULE)
+    assert result["status"] == "ok", result.get("reason")
+    lengths = sorted(round(band["length_mm"], -2) for band in result["bands"])
+    assert lengths == [8400.0, 8400.0]
+    assert {(band["line"]) for band in result["bands"]} == {"Y2", "X3"}
+
+
+# ---------------------------------------------------------------------------------------------
+# 図面の文字を読む処理（read_drawing）の中で動く
+# ---------------------------------------------------------------------------------------------
+def _title(text: str) -> list[dict]:
+    """図枠の図名の欄（「図名」の右の文字。頁の右下の帯）"""
+    return [word("図名", 950.0, 822.0, 10.0, 3.0), word(text, 1010.0, 822.0, 30.0, 3.0)]
+
+
+def _two_page_pdf(tmp_path) -> bytes:
+    from reportlab.pdfgen import canvas
+
+    path = tmp_path / "set.pdf"
+    c = canvas.Canvas(str(path), pagesize=(W, H))
+    for _page in range(2):
+        for segment in h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler():
+            c.setLineWidth(segment.width)
+            c.line(segment.x0, H - segment.y0, segment.x1, H - segment.y1)
+        c.showPage()
+    c.save()
+    return path.read_bytes()
+
+
+def test_read_drawing_reads_wall_bands_on_plan_pages_only(tmp_path, monkeypatch):
+    from src.services.watches import drawing_words as DW
+
+    content = _two_page_pdf(tmp_path)
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {
+        1: page_words() + _title("2階伏図"), 2: page_words() + _title("柱リスト")})
+    record = DW.read_drawing(content, 2, SCHEDULE)
+    walls = record["pages"]["1"]["wall_bands"]
+    assert walls["status"] == "ok" and walls["seconds"] >= 0
+    rows = [dict(zip(walls["band_columns"], row)) for row in walls["bands"]]
+    assert [(row["line"], row["kind"]) for row in rows] == [("Y2", "outline")]
+    assert walls["measures"]["scale"]["agrees_with_title"] is True
+    assert "wall_bands" not in record["pages"].get("2", {})           # 伏図でない頁は読まない
+
+
+def test_read_drawing_without_a_wall_list_does_not_read_the_lines(tmp_path, monkeypatch):
+    from src.services.watches import drawing_words as DW
+
+    def must_not_run(*_args, **_kwargs):
+        raise AssertionError("壁リストが無いのに線を読んだ")
+
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {1: page_words() + _title("2階伏図"), 2: []})
+    monkeypatch.setattr(WB, "read_page_wall_bands", must_not_run)
+    record = DW.read_drawing(_two_page_pdf(tmp_path), 2, WallSchedule(thicknesses={}))
+    assert record["pages"]["1"]["wall_bands"]["status"] == "no_thickness"
+    assert record["unreadable"] == [2]
+
+
+def test_one_page_failure_keeps_the_other_plan_pages(tmp_path, monkeypatch):
+    from src.services.watches import drawing_words as DW
+
+    original = WB.read_page_wall_bands
+
+    def fail_on_first(pdf_path, page, words, schedule, grid_hint=None):
+        if page == 1:
+            raise RuntimeError("試験: 1 頁目で失敗")
+        return original(pdf_path, page, words, schedule, grid_hint)
+
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {
+        1: page_words() + _title("2階伏図"), 2: page_words() + _title("3階伏図")})
+    monkeypatch.setattr(WB, "read_page_wall_bands", fail_on_first)
+    record = DW.read_drawing(_two_page_pdf(tmp_path), 2, SCHEDULE)
+    first, second = record["pages"]["1"]["wall_bands"], record["pages"]["2"]["wall_bands"]
+    assert first["status"] == "error" and "RuntimeError" in first["reason"]
+    assert second["status"] == "ok" and len(second["bands"]) == 1
