@@ -20,7 +20,8 @@ from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .floor_fill import floor_fill
-from .import_discards import discard_findings, saved_entries
+from .import_discards import FORMWORK_TYPES, discard_findings, page_symbol_candidates, saved_entries, schedule_symbol
+from .overcount import summarize_overcount
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
 from .slab_tops import slab_tops
@@ -92,6 +93,8 @@ _DRAWINGS = text("""
     FROM drawings WHERE project_id = :pid ORDER BY created_at, id
 """)
 _SCHEDULES = text("SELECT count(*) FROM member_schedules WHERE project_id = :pid")
+# 符号の表の符号と種類（伏図に書かれて部材が 0 本の符号を、型枠の部材の種類だけで聞く・2026-11-14）
+_SCHEDULE_TYPES = text("SELECT symbol, member_type FROM member_schedules WHERE project_id = :pid")
 # 床板の符号の厚さ（床の候補の見張りが、伏図の注記の既定の符号から厚さを引く）
 _SLAB_SCHEDULES = text("""
     SELECT symbol, member_type, width, height, depth, floor_scope
@@ -127,13 +130,20 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         schedules = int((await db.execute(_SCHEDULES, {"pid": project.id})).scalar() or 0)
 
         discards = saved_entries(settings)
-        found, discard_checks, explained, notes = discard_findings(discards, floors, members, saved_dismissed(settings))
+        records, unread, failed = current_records(drawings, settings)
+        schedule_types: dict[str, str] = {}
+        for row in (await db.execute(_SCHEDULE_TYPES, {"pid": project.id})).fetchall():
+            key = schedule_symbol(row.symbol)
+            if key and (key not in schedule_types or row.member_type in FORMWORK_TYPES):
+                schedule_types[key] = str(row.member_type or "")
+        page_symbols = page_symbol_candidates(drawings, records, floors, schedule_types)
+        found, discard_checks, explained, notes = discard_findings(discards, floors, members, saved_dismissed(settings),
+                                                                   page_symbols)
         boxes, measured = measure_levels(members, floors, thresholds, explained)
         coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes, (boxes, measured))
-        records, unread, failed = current_records(drawings, settings)
         words_state = _words_state(drawings, records, unread, failed)
         set_found, set_checks = drawing_set(drawings, floors, members, records, unread, schedules, boxes,
-                                            thresholds["slab_level_tolerance_m"])
+                                            thresholds["slab_level_tolerance_m"], discards)
         # 図面の文字で比べる物は、図面を 1 件でも読んでいれば、読んだ分で比べる（全部未読なら比べない）
         cues = cue_pages(records, drawings) if records else None
         expected, expected_checks = expected_items(boxes, measured, members, thresholds, cues, discards, settings)
@@ -171,6 +181,13 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         result = summarize(others + fill_found + slab_found, all_checks, settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
         result["fixes"] = fix_summaries(settings)
+        # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）と、片付いていない疑いの
+        # 数えすぎの側を、不足の見込みと別の欄に並べる。量は最後の計算の値（要再計算の時はその旨を添える）
+        from src.services.base_slab_candidates import base_slab_candidates_with_bottoms
+
+        candidates = await base_slab_candidates_with_bottoms(db, project.id)
+        result["overcount"] = summarize_overcount(result["suspicions"], candidates,
+                                                  stale=getattr(project, "calculation_stale_at", None) is not None)
         return result
     except Exception as exc:  # noqa: BLE001 — 見張りの不具合で業務の画面と帳票を止めない
         logger.exception("見張りを流せませんでした: project=%s", project.id)
@@ -179,6 +196,7 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                            settings, thresholds)
         result["error"] = type(exc).__name__
         result["fixes"] = fix_summaries(settings)
+        result["overcount"] = summarize_overcount([], [])
         return result
 
 

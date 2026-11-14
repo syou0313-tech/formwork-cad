@@ -41,6 +41,11 @@ FLOOR_CUES: tuple[tuple[str, str, re.Pattern], ...] = (
 FLOOR_CUE_LABELS = {key: label for key, label, _pattern in FLOOR_CUES}
 TASK_NAME_PREFIX = "watch-words-"
 MAX_TITLE = 40
+MAX_TITLE_FLOORS = 8
+MAX_SUB_PLANS = 6
+MAX_LEVEL_OFFSETS = 6
+MAX_PAGE_SYMBOLS = 400   # 伏図の頁ごとに残す符号の種類の数の上限（超えた数は symbols_omitted に残す）
+MAX_CALLOUTS = 20
 MAX_LEVELS = 30
 MAX_BRACKET_LABELS = 400  # 頁ごとに残す括弧つきの符号の数の上限（設定を小さく保つ。超えた数は brackets_omitted に残す）
 # 処理担当の仕事の時間の上限（1 時間）を超えて「実行中」の行は、止まった行（その間に進みの報告が無くても待つ）
@@ -120,7 +125,55 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         record["floor_cues"] = marks[:MAX_FLOOR_CUES]
         if len(marks) > MAX_FLOOR_CUES:
             record["floor_cues_omitted"] = len(marks) - MAX_FLOOR_CUES   # 黙って捨てない（見張りが聞く側に回す）
+    record.update(plan_page_extras(words, title))
     return record
+
+
+def plan_page_extras(words: list[dict[str, Any]], title: str | None) -> dict[str, Any]:
+    """伏図の頁の階の手がかりと符号（2026-11-14・頁の 2 つ目の階を黙って落とさない）。
+
+    - title_floors: 図名に階が 2 つ以上ある時の全部の階（「R階伏図・PHR階伏図」→ RF・PHRF。取込は最初の階だけ）
+    - sub_plans: 図枠の図名に無い、頁の中の伏図の題（「PHR階伏図」）とその階
+    - level_offsets: 基準の階からの差で書いた床の高さの注記（「スラブ天端レベルは、RFL+4,000」）
+    - symbols / callouts: 伏図の頁に書かれた部材の符号の語の数と、1 か所の注記で多数を示す書き方（「片持梁:cb50A」）。
+      見張りが、符号の表にあって頁に書かれているのに部材が 0 本の符号を聞く
+    - plan_extras: この版の手がかりを読んだ印（無い記録は、図面の文字を読み直すと手がかりが入る）
+    """
+    from src.services.drawing_text_reading import (
+        level_offset_notes, page_symbols, plan_titles_in_page, title_floors,
+    )
+
+    extras: dict[str, Any] = {}
+    plain_title = _norm(title or "").replace(" ", "")
+    floors_in_title = title_floors(plain_title) if plain_title else []
+    if len(floors_in_title) > 1:
+        extras["title_floors"] = floors_in_title[:MAX_TITLE_FLOORS]
+    sub_plans = []
+    for sub in plan_titles_in_page(words):
+        if sub == plain_title:
+            continue   # 図枠の図名と同じ題（図名の行そのもの）は、図名の階で数える。図名の一部の文字と同じだけの題
+                       # （「PHR階伏図」の中の「R階伏図」・「12階伏図」の中の「2階伏図」）は飛ばさない。図名の階は次の行で除く
+        floors = [f for f in title_floors(sub) if f not in floors_in_title]
+        if floors:
+            sub_plans.append({"title": sub[:MAX_TITLE], "floors": floors[:MAX_TITLE_FLOORS]})
+    if sub_plans:
+        extras["sub_plans"] = sub_plans[:MAX_SUB_PLANS]
+    is_plan = "伏図" in plain_title or bool(sub_plans)
+    if not is_plan:
+        return extras
+    offsets = level_offset_notes(words)
+    if offsets:
+        extras["level_offsets"] = offsets[:MAX_LEVEL_OFFSETS]
+    counts, callouts = page_symbols(words)
+    if counts:
+        ordered = sorted(counts.items())
+        extras["symbols"] = dict(ordered[:MAX_PAGE_SYMBOLS])
+        if len(ordered) > MAX_PAGE_SYMBOLS:
+            extras["symbols_omitted"] = len(ordered) - MAX_PAGE_SYMBOLS   # 黙って捨てない
+    if callouts:
+        extras["callouts"] = callouts[:MAX_CALLOUTS]
+    extras["plan_extras"] = 1
+    return extras
 
 
 def floor_cue_marks(words: list[dict[str, Any]]) -> list[list[Any]]:

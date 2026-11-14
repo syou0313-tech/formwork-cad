@@ -344,7 +344,8 @@ async def export_calculation(
         from src.services.export_notice import with_watch_conditions
         from src.services.watches.service import run_watches
         result["watch"] = await run_watches(db, project)
-        result["calculation_rule_notes"] = with_watch_conditions(report_rule_notes(project), result["watch"])
+        result["calculation_rule_notes"] = with_watch_conditions(report_rule_notes(project), result["watch"],
+                                                                 approved=result["report_status"] == "approved")
     except AppError:
         raise
     except Exception:

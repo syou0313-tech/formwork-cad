@@ -195,3 +195,124 @@ def test_a_failed_text_read_is_a_drawing_error_not_unreadable_pages(monkeypatch)
     with pytest.raises(ValueError, match="図面の文字を読めませんでした"):
         drawing_words.document_words(b"%PDF-1.4 fake", 3)
     assert drawing_words.document_words(b"not a pdf", 3) == {}
+
+
+# ---------------------------------------------------------------------------- 図面に有る階が案件に無い（2026-11-14）
+# 岐阜: 「R階伏図・PHR階伏図」の頁の塔屋（PHR）は、取込が図名の最初の階（RF）だけを取り込み、黙って落ちた。わざと抜く:
+# 図名に階が 2 つ・頁の中の小さな図の題だけ・取込の記録の飛ばした階の 3 つの書き方で、案件に無い階を聞く
+from src.services.watches.drawing_set import drawing_floors, floor_key  # noqa: E402
+
+PH_PAGE = {"title": "R階伏図・PHR階伏図", "plan_extras": 1,
+           "level_offsets": [{"datum": "RF", "offset_m": 4.0, "text": "スラブ天端レベルは、RFL+4,000"}]}
+
+
+def _records(**pages):
+    return {"d1": {"version": WORDS_VERSION, "sha256": "aaa", "pages": pages}}
+
+
+def test_a_second_floor_in_the_plan_title_that_the_project_lacks_is_asked_with_its_level_note():
+    suspicions, checks = run(records=_records(**{"3": PH_PAGE}), schedules=1)
+    found = [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
+    assert [s.key for s in found] == ["drawing_set:drawing_floor:PH"]
+    assert found[0].handling == "ask" and found[0].low_m2 is None and found[0].high_m2 is None   # 量は不明
+    assert "R階伏図・PHR階伏図" in found[0].evidence and "RFL+4,000" in found[0].evidence and "+4.00m" in found[0].evidence
+    assert [o.value for o in found[0].options] == ["add", "none", "separate"] and found[0].recommended == "add"
+    # 注記の階（1b）と二重に聞かない
+    records = _records(**{"3": dict(PH_PAGE, levels={"PHR": "PHRFL=RFL+4,000"})})
+    suspicions, _ = run(records=records, schedules=1)
+    assert [s.key for s in suspicions if "PH" in s.key] == ["drawing_set:drawing_floor:PH"]
+
+
+def test_a_small_plan_title_inside_the_page_alone_is_enough_and_the_project_floor_settles_it():
+    page = {"title": "R階伏図", "plan_extras": 1, "sub_plans": [{"title": "PHR階伏図", "floors": ["PHRF"]}]}
+    suspicions, _ = run(records=_records(**{"3": page}), schedules=1)
+    assert "drawing_set:drawing_floor:PH" in [s.key for s in suspicions]
+    # 案件に塔屋の階があれば聞かない（PHRF・PHR・PH・塔屋 は同じ階）
+    for name in ("PH", "PHR", "PHRF", "塔屋"):
+        floors = FLOORS + [{"id": "PH", "name": name, "elevation": 12.0}]
+        suspicions, _ = run(floors=floors, records=_records(**{"3": page}), schedules=1)
+        assert "drawing_set:drawing_floor:PH" not in [s.key for s in suspicions], name
+    assert {floor_key(v) for v in ("PHRF", "PHR", "PH", "PHF", "塔屋", "PHR階")} == {"PH"}
+
+
+def test_floor_names_in_kanji_match_the_spelling_in_the_plan_titles():
+    """案件の階の名前「基礎階」「ピット階」「地下1階」「塔屋1階」を、図名の「基礎」「ピット」「B1階」「PH1階」と同じ階にする
+    （2026-11-14 レビュー。そろえないと、案件に有る階を「図面に有る階が案件に無い」と聞く）。番号の違う階は分ける"""
+    from src.services.drawing_text_reading import title_floors
+
+    pairs = (("基礎階", "基礎伏図"), ("ピット階", "ピット階伏図"), ("地下1階", "B1階伏図"), ("B1", "B1階伏図"),
+             ("塔屋1階", "PH1階伏図"), ("PH1F", "PH1階伏図"), ("基礎", "基礎伏図"), ("1F", "1階伏図"))
+    for name, title in pairs:
+        assert floor_key(name) == floor_key(title_floors(title)[0]), (name, title)
+    assert len({floor_key(v) for v in ("B1F", "B2F", "PH1", "PH2", "PH", "1F")}) == 6
+    floors = FLOORS + [{"id": "FD", "name": "基礎階", "elevation": -1.0}]
+    page = {"title": "基礎伏図", "plan_extras": 1}
+    suspicions, _ = run(floors=floors, records=_records(**{"3": page}), schedules=1)
+    assert not [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
+
+
+def test_a_small_plan_title_that_is_part_of_the_page_title_text_is_still_its_own_floor():
+    """図名「PHR階伏図」の頁の中の「R階伏図」・図名「12階伏図」の頁の中の「2階伏図」は、図名の文字の一部と同じでも別の階の
+    小さな図（2026-11-14 レビュー。前は図名に含まれる文字だと飛ばしていた）。図名と同じ題・図名の階の題は数えない"""
+    record = page_record(words("R階伏図", title="PHR階伏図"))
+    assert record["sub_plans"] == [{"title": "R階伏図", "floors": ["RF"]}]
+    record = page_record(words("2階伏図", title="12階伏図"))
+    assert record["sub_plans"] == [{"title": "2階伏図", "floors": ["2F"]}]
+    for title in ("R階伏図・PHR階伏図", "PHR階伏図"):
+        assert "sub_plans" not in page_record(words("PHR階伏図", title=title)), title
+
+
+def test_an_import_record_that_skipped_the_second_floor_is_asked_even_without_words():
+    discards = [{"floor_id": "RF", "drawing_id": "d1", "page": 3, "skipped_floors": ["PHRF"]}]
+    suspicions, _ = drawing_set(STRUCTURAL, FLOORS, MEMBERS, {}, [], 1, None, 0.5, discards)
+    found = [s for s in suspicions if s.key == "drawing_set:drawing_floor:PH"]
+    assert found and "取込の記録" in found[0].evidence and "3 頁" in found[0].evidence
+
+
+def test_members_reaching_the_noted_height_settle_the_drawing_floor():
+    # RF（8.0m）から +4.0m の高さ 12.0m に、ほかの階の部材（RF に入れた塔屋の壁）が届けば聞かない
+    wall = dict(id="w", floor_id="RF", type="WAL", width=3.0, depth=0.2, height=4.0, pos_x=0, pos_y=0, pos_z=2.0)
+    boxes, _ = measure_levels(MEMBERS + [wall], FLOORS, thresholds_from({}))
+    suspicions, checks = run(records=_records(**{"3": PH_PAGE}), schedules=1, boxes=boxes)
+    assert "drawing_set:drawing_floor:PH" not in [s.key for s in suspicions]
+    assert any(c["target"] == "図面の PHRF" and c["result"] == "ok" for c in checks)
+
+
+def test_several_drawing_floors_the_project_lacks_are_asked_as_one_question_before_any_import():
+    """取込の前の案件（部材 0・公開環境の写しで 1 案件に 12 件並んだ・2026-11-14）。図面に有る階が案件に 2 つ以上無い時は、
+    1 つの問いにまとめる。階ごとの確かめた項目は残す。部材のある案件は階ごとに聞く（下）。階が 1 つの時の鍵・題は前と同じ"""
+    pages = {str(n): {"title": f"{n}階伏図", "plan_extras": 1} for n in range(4, 12)}
+    pages["12"] = {"title": "R階伏図・PHR階伏図", "plan_extras": 1}
+    per_floor, _ = run(records=_records(**pages), schedules=1)   # 部材のある案件は階ごと（答えが外れない）
+    assert len([s for s in per_floor if s.key.startswith("drawing_set:drawing_floor:")]) == 9
+    suspicions, checks = run(records=_records(**pages), schedules=1, members=[])
+    found = [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
+    assert len(found) == 1
+    question = found[0]
+    labels = ["4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F", "PHRF"]   # 建物の下から上の順
+    assert question.location["floors"] == labels
+    assert question.title == "図面に有る 9 の階（4F・5F・6F・7F・8F・9F ほか 3）が案件にありません"
+    assert question.key == "drawing_set:drawing_floor:" + "+".join(["4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F", "PH"])
+    assert [o.value for o in question.options] == ["add", "none", "separate"] and question.recommended == "add"
+    assert "・".join(labels) + "は型枠の対象外" == question.options[1].condition
+    assert sum(1 for c in checks if c["target"].startswith("図面の ") and c["result"] == "suspect") == 9
+
+
+def test_floors_in_titles_that_the_project_has_are_not_asked_and_old_records_are_reported():
+    pages = {"1": {"title": "1階伏図", "plan_extras": 1}, "2": {"title": "2階伏図"},   # 2 頁は前の版の記録
+             "3": {"title": "R階伏図", "plan_extras": 1}}
+    suspicions, checks = run(records=_records(**pages), schedules=1)
+    assert not [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
+    assert any(c["target"] == "頁の中の小さな図の題" and c["result"] == "skipped" for c in checks)
+    assert set(drawing_floors(STRUCTURAL, _records(**pages), None)) == {"1F", "2F", "RF"}
+
+
+def test_the_page_record_keeps_title_floors_level_offsets_symbols_and_callouts():
+    page = words("1.スラブ天端レベルは、RFL+4,000とする。", "W18", "W18", "片持梁:cb50A", title="R階伏図・PHR階伏図")
+    record = page_record(page)
+    assert record["title_floors"] == ["RF", "PHRF"] and record["plan_extras"] == 1
+    assert record["level_offsets"][0]["datum"] == "RF" and record["level_offsets"][0]["offset_m"] == 4.0
+    assert record["symbols"] == {"W18": 2} and record["callouts"] == [{"symbol": "cb50A", "text": "片持梁:cb50A"}]
+    # 伏図でない頁は符号を残さない
+    other = page_record(words("W18", title="大梁リスト"))
+    assert "symbols" not in other and "plan_extras" not in other

@@ -22,19 +22,27 @@ import { BASE_SLAB_ACTION_LABEL, GROUND_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, us
 
 const APPROVED_TITLE = '承認（確定）済みの案件は変更できません';
 
-export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCandidate[] }) {
+export function BaseSlabCandidateList({ candidates, overcount }: { candidates: BaseSlabCandidate[]; overcount?: string }) {
     const { markAsBaseSlab, markAsSlab, markAsGroundSlab, busy, approved } = useBaseSlabActions();
     if (candidates.length === 0) return null;
     const disabled = busy || approved;
     const title = approved ? APPROVED_TITLE : undefined;
     return (
         <div className="mt-1.5 space-y-1.5" data-testid="base-slab-candidates">
+            {/* 数えすぎの恐れの側（2026-11-14 決め 2）: 答えるまで型枠に数えている底面の量（サーバーの文） */}
+            {overcount && <p className="leading-snug text-sky-200" data-testid="base-slab-overcount">{overcount}</p>}
             <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                 {candidates.map(candidate => (
                     <li key={candidate.id} className="rounded border border-amber-800/50 bg-black/20 p-1.5">
                         <div className="flex flex-wrap items-baseline gap-x-2">
                             <span className="text-gray-400">{candidate.floor_name}</span>
                             <span className="font-bold text-gray-100">{candidate.name}</span>
+                            {candidate.bottom_m2 !== undefined && (
+                                <span className="text-sky-200">
+                                    {candidate.bottom_m2 === null ? '底面の量は分かりません'
+                                        : `底面 約 ${Math.round(candidate.bottom_m2).toLocaleString('ja-JP')}㎡ を型枠に数えています`}
+                                </span>
+                            )}
                         </div>
                         {/* 理由はサーバーの文（「名前に「FS」を含みます」など）。1 つずつ行を分ける */}
                         {candidate.reasons.map(reason => (
@@ -203,7 +211,7 @@ export function ReadinessItemDetails({ item, onOpenSettings, onClose }: {
         case 'watch_suspicions':
             return <WatchSuspicionsSummary item={item} onClose={onClose} />;
         case 'base_slab_candidates':
-            return <BaseSlabCandidateList candidates={item.members ?? []} />;
+            return <BaseSlabCandidateList candidates={item.members ?? []} overcount={item.overcount_ja} />;
         case 'floors_share_elevation':
             return <SharedElevationFloorList floors={item.floors ?? []} />;
         case 'calculation_settings':

@@ -304,3 +304,34 @@ class TestReadColumnKey:
         assert column_mark(marks, "x3A", "Y2") == "C2"
         assert column_mark(marks, "XA2", "YA7") is None
         assert column_mark(None, "XA1", "YA7") is None and column_mark({}, "XA1", "YA7") is None
+
+
+# ---------------------------------------------------------------------------- 頁の中の階の手がかり（2026-11-14）
+# 1 枚の頁に 2 つ目の伏図が小さく描かれる（岐阜の「R階伏図・PHR階伏図」）。取込は図名の最初の階だけを取り込むので、
+# 頁の中の図の題・基準の階からの高さの注記・頁に書かれた符号を拾い、見張りが「図面に有る階が案件に無い」と聞けるようにする
+from src.services.drawing_text_reading import level_offset_notes, page_symbols, plan_titles_in_page  # noqa: E402
+
+
+def test_plan_titles_in_the_page_are_short_lines_with_a_floor_and_notes_are_not_titles():
+    words = [word("PHR階伏図", 0.80, 0.42, w=0.05), word("R階伏図", 0.40, 0.80, w=0.04),
+             word("床版・梁天端伏図", 0.20, 0.30, w=0.08),                 # 階の無い詳細の題は拾わない
+             word("※詳細は3階伏図による。", 0.60, 0.20, w=0.10),          # 注記の文の中の題は拾わない
+             word("メカニカルバルコニー伏図", 0.85, 0.60, w=0.10)]          # 階の無い題は拾わない
+    assert plan_titles_in_page(words) == ["PHR階伏図", "R階伏図"]   # 上から順
+    assert plan_titles_in_page([]) == [] and plan_titles_in_page(None) == []
+
+
+def test_level_notes_from_a_datum_floor_keep_story_scale_offsets_only():
+    words = [word("1.スラブ天端レベルは、RFL+4,000とする。", 0.80, 0.50, w=0.15),
+             word("2.スラブ天端は、FL-10とする。", 0.80, 0.52, w=0.12),        # 基準の階の無い段差（拾わない）
+             word("3.天端は、4FL－150とする。", 0.80, 0.54, w=0.12)]          # 1m より小さい差は床の段差
+    assert level_offset_notes(words) == [{"datum": "RF", "offset_m": 4.0, "text": "スラブ天端レベルは、RFL+4,000"}]
+
+
+def test_page_symbols_count_label_words_and_keep_callouts_for_many_members():
+    words = [word("W18", 0.1, 0.1), word("W18", 0.2, 0.1), word("【B4】", 0.3, 0.1), word("(G1)", 0.4, 0.1),
+             word("片持梁:cb50A", 0.5, 0.1, w=0.05), word("スラブ:CS15", 0.6, 0.1, w=0.05),
+             word("8.壁は、W18とする。", 0.7, 0.1, w=0.1)]                     # 注記の文の中の符号は数えない
+    counts, callouts = page_symbols(words)
+    assert counts == {"W18": 2, "B4": 1, "G1": 1}
+    assert callouts == [{"symbol": "cb50A", "text": "片持梁:cb50A"}, {"symbol": "CS15", "text": "スラブ:CS15"}]

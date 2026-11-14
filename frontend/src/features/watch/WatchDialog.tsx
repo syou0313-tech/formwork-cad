@@ -21,7 +21,8 @@ import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import {
-    spatialCalcApi, watchApi, type WatchCheck, type WatchFixRecord, type WatchResult, type WatchSuspicion,
+    spatialCalcApi, watchApi, type WatchCheck, type WatchFixRecord, type WatchOvercount, type WatchResult,
+    type WatchSuspicion,
 } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 
@@ -60,6 +61,15 @@ function amountText(row: { low_m2: number | null; high_m2: number | null }): str
     if (row.high_m2 === null) return '量は不明';
     const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
     return `見込み 約 ${format(row.low_m2 ?? 0)}〜${format(row.high_m2)}㎡`;
+}
+
+/** 数えすぎの恐れの側（2026-11-14 決め 2）。不足の見込みと別の句で出す（1 つの数に足し引きしない）。無ければ null */
+export function overcountText(row: { over_low_m2?: number | null; over_high_m2?: number | null; over_note?: string | null;
+    concrete_under_m3?: number | null }): string | null {
+    if (row.over_high_m2 === null || row.over_high_m2 === undefined || row.over_high_m2 <= 0) return null;
+    const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
+    const concrete = row.concrete_under_m3 ? `・同じ答えでコンクリート 約 ${format(row.concrete_under_m3)}m³ 足りない恐れ` : '';
+    return `答えるまで多く数えている恐れ 約 ${format(row.over_low_m2 ?? 0)}〜${format(row.over_high_m2)}㎡（${row.over_note ?? '型枠'}）${concrete}`;
 }
 
 /** サーバーの時刻（世界標準時の ISO 文字列）を、画面の時刻（日本の時刻）で出す */
@@ -290,8 +300,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                 <p className={totals.unresolved ? 'text-amber-200' : 'text-emerald-300'}>
                                     片付いていない分: {totals.unresolved} 件
                                     {totals.unresolved ? `・約 ${Math.round(totals.unresolved_low_m2).toLocaleString('ja-JP')}〜${Math.round(totals.unresolved_high_m2).toLocaleString('ja-JP')}㎡` : ''}
-                                    （帳票は {totals.unresolved ? '未確定' : '見張りの分は確定'}）
+                                    （帳票は {totals.unresolved || (data?.overcount?.items.length ?? 0) > 0 ? '未確定' : '見張りの分は確定'}）
                                 </p>
+                                <OvercountSummary overcount={data?.overcount} />
                             </div>
                         )}
                         {data?.words && data.words.drawings > 0 && (
@@ -375,6 +386,28 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
 
 type FixExtra = { skip?: string[]; thicknessM?: number };
 
+/** 数えすぎの恐れの側の欄（2026-11-14 決め 2）。不足の見込みの下に、別の欄として出す。項目が無ければ何も出さない */
+export function OvercountSummary({ overcount }: { overcount?: WatchOvercount }) {
+    if (!overcount || overcount.items.length === 0) return null;
+    const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
+    const { totals } = overcount;
+    return (
+        <div className="mt-1 border-t border-gray-700 pt-1 text-sky-200" data-testid="watch-overcount">
+            <p>
+                数えすぎの恐れの側（未回答）:
+                {totals.over_high_m2 ? ` 約 ${format(totals.over_low_m2 ?? 0)}〜${format(totals.over_high_m2)}㎡` : ''}
+                {totals.unknown ? `・量の分からない底盤の候補 ${totals.unknown} 枚` : ''}
+                {totals.concrete_under_m3 ? `・同じ答えでコンクリート 約 ${format(totals.concrete_under_m3)}m³ 足りない恐れ` : ''}
+                （不足の見込みとは足し引きしません）
+            </p>
+            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 leading-snug text-gray-200">
+                {overcount.items.map(item => <li key={item.key ?? item.kind}>{item.detail}</li>)}
+            </ul>
+            {overcount.stale && overcount.stale_note && <p className="mt-0.5 text-gray-400">{overcount.stale_note}</p>}
+        </div>
+    );
+}
+
 function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix }: {
     row: WatchSuspicion; reason: string; readOnly: boolean; busy: boolean;
     onReason: (text: string) => void; onAnswer: (value: string | null) => void;
@@ -411,6 +444,9 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                 {row.convention !== null && <span className="text-gray-400">描き方 {row.convention}</span>}
             </div>
             <p className="mt-1 leading-snug text-gray-300">{row.evidence}</p>
+            {!row.resolved && overcountText(row) && (
+                <p className="mt-1 leading-snug text-sky-200" data-testid="watch-overcount-line">{overcountText(row)}</p>
+            )}
             {(row.details ?? []).length > 0 && (
                 <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-gray-200" data-testid="watch-details">
                     {(row.details ?? []).map(line => <li key={line}>{line}</li>)}

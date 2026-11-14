@@ -92,6 +92,12 @@ class Suspicion:
     details: tuple[str, ...] = ()  # 根拠の内訳（括弧の種類ごとの「どの符号を何本、どの高さからどの高さへ」など）
     # 見張りの「直す」で部材をどう直すか（watches/fixes.py が読む）。直せる疑いだけが持つ。{"count": 本数, "members": [...]}
     fix: dict[str, Any] | None = None
+    # 数えすぎの恐れの側（2026-11-14・壁打ちの決め 2）。答えるまでの数え方で、型枠に多く数えている恐れのある量。
+    # 不足の側（low_m2・high_m2）とは別に持ち、1 つの数に足し引きしない。None は「この疑いは数えすぎの側を持たない」
+    over_low_m2: float | None = None
+    over_high_m2: float | None = None
+    over_note: str | None = None          # 何を多く数えている恐れか（例: 床板の底）
+    concrete_under_m3: float | None = None  # 同じ答えで、コンクリートが足りない恐れの量（型枠と別に示す）
 
 
 def fingerprint_of(data: Any) -> str:
@@ -160,6 +166,8 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
             "options": [{"value": o.value, "label": o.label, "resolves": o.resolves} for o in item.options],
             "recommended": item.recommended, "convention": item.convention, "fingerprint": item.fingerprint,
             "details": list(item.details), "fix": item.fix,
+            "over_low_m2": _round(item.over_low_m2), "over_high_m2": _round(item.over_high_m2),
+            "over_note": item.over_note, "concrete_under_m3": _round(item.concrete_under_m3),
             "state": state, "answer": answer, "chosen": chosen,
             "resolved": bool(option and option.resolves),
             "condition": option.condition if option and option.resolves else None,
