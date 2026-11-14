@@ -194,6 +194,73 @@ def floor_elevations(notes: dict[str, tuple[str, float, str]], base: str = "1F")
     return elevations
 
 
+# ---------------------------------------------------------------------------- 頁の中の階の手がかり（2026-11-14）
+# 1 枚の頁に 2 つ目の伏図が小さく描かれることがある（岐阜: 「R階伏図・PHR階伏図」の頁の右に塔屋の「PHR階伏図」）。
+# 取込は図名の最初の階だけを取り込むので、2 つ目の階は黙って落ちる（反省: 塔屋の壁・床が製品に無かった）。
+# 図枠の図名とは別に、頁の中の伏図の題・基準の階からの高さの注記・頁に書かれた部材の符号を拾い、見張りが聞けるようにする
+_PLAN_TITLE_IN_PAGE = re.compile(
+    r"((?:基礎|ピット階|PHR?階|PH\d階|M\d{1,2}階|R階|屋上階|B\d{1,2}階|\d{1,2}(?:[~〜\-・,、]\d{1,2})?階)"
+    r"(?:床|梁|床版|小梁)?伏図)")
+MAX_PLAN_TITLE_LINE = 24     # 注記の文の中の「…階伏図による」を拾わない（題は短い行）
+_NOT_A_TITLE = re.compile(r"による|示す|とする|参照|準ずる|同じ")
+# 「スラブ天端レベルは、RFL+4,000とする」（その頁の小さな図の床の高さを、基準の階からの差で書く）
+_LEVEL_FROM_DATUM = re.compile(r"(スラブ天端|床天端|床版天端|天端)(?:レベル)?(?:は|=)、?([0-9A-Z]{1,3})FL([+\-])(\d[\d,]*)")
+MIN_LEVEL_OFFSET_M = 1.0     # 1m より小さい差は床の段差（FL-10 など）で、別の階ではない
+# 頁に書かれた部材の符号の語（括弧つきも）と、1 か所の注記で多数を示す書き方（「片持梁:cb50A」）
+_SYMBOL_WORD = re.compile(r"^[<≪【\[(〔〈《]*([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[>≫】\])〕〉》,、]*$")
+_CALLOUT_WORD = re.compile(r"^([一-龥ぁ-んァ-ヶー]{1,8})[:：]\s*([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})$")
+
+
+def plan_titles_in_page(words: list[dict[str, Any]] | None) -> list[str]:
+    """頁の中の伏図の題（行に戻した文字のうち、短い行の「…階伏図」）。図枠の図名の行も入る（呼び出し側で分ける）。
+    注記の文（「…による」「…を示す」）と長い行は拾わない。階の無い題（「床版・梁天端伏図」）は拾わない"""
+    found: list[str] = []
+    for line in _lines(_tokens(words or [])):
+        text = unicodedata.normalize("NFKC", line).replace(" ", "")
+        if len(text) > MAX_PLAN_TITLE_LINE or _NOT_A_TITLE.search(text):
+            continue
+        for match in _PLAN_TITLE_IN_PAGE.finditer(text):
+            if match.group(1) not in found:
+                found.append(match.group(1))
+    return found
+
+
+def level_offset_notes(words: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """基準の階からの差で書いた床の高さの注記（「スラブ天端レベルは、RFL+4,000とする」→ RF から +4.0m）。
+    1m より小さい差（床の段差）は入れない"""
+    found: list[dict[str, Any]] = []
+    for line in _lines(_tokens(words or [])):
+        text = unicodedata.normalize("NFKC", line).replace(" ", "").translate(_DASHES)
+        for match in _LEVEL_FROM_DATUM.finditer(text):
+            _subject, datum, sign, digits = match.groups()
+            offset = float(digits.replace(",", "")) / 1000.0 * (1 if sign == "+" else -1)
+            if abs(offset) < MIN_LEVEL_OFFSET_M:
+                continue
+            item = {"datum": floor_label(f"{datum}階"), "offset_m": round(offset, 3), "text": match.group(0)[:40]}
+            if item not in found:
+                found.append(item)
+    return found
+
+
+def page_symbols(words: list[dict[str, Any]] | None) -> tuple[dict[str, int], list[dict[str, str]]]:
+    """頁に書かれた部材の符号の語の数（括弧を外した符号ごと）と、1 か所の注記で多数を示す書き方（「片持梁:cb50A」）。
+    通り芯の名前・注記の文の中の符号も入るので、使う側で符号の表にある符号だけを見る"""
+    counts: dict[str, int] = {}
+    callouts: list[dict[str, str]] = []
+    for word in words or []:
+        text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
+        match = _SYMBOL_WORD.match(text)
+        if match:
+            counts[match.group(1)] = counts.get(match.group(1), 0) + 1
+            continue
+        callout = _CALLOUT_WORD.match(text)
+        if callout:
+            item = {"symbol": callout.group(2), "text": text[:20]}
+            if item not in callouts:
+                callouts.append(item)
+    return counts, callouts
+
+
 # ---------------------------------------------------------------------------- 伏図の注記の既定
 _SYMBOL_IN_NOTE = r"([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})"
 _DEFAULT_SLAB = re.compile(r"(?<![A-Za-z一-龥ぁ-んァ-ヶ])スラブは、?" + _SYMBOL_IN_NOTE + r"とする")
