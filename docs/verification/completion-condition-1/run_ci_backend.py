@@ -32,6 +32,9 @@ DB_IMAGE = "postgis/postgis:17-3.5"
 REDIS_IMAGE = "redis:7-alpine"
 LABEL = sys.argv[1] if len(sys.argv) > 1 else "ci"
 assert LABEL.replace("-", "").isalnum()
+# 本番構成を読む16件もCIと同じく実行する。実際の.envや顧客データは複製しない。
+REPO_INPUTS = ("docker-compose.prod.yml", ".env.prod.example",
+               "docs/production-deploy.md", "scripts/db_backup.sh")
 CREATE_FIXTURE_DB = """
 import psycopg2
 connection = psycopg2.connect(host="{db}", user="postgres", password="postgres", dbname="formwork_ci")
@@ -69,16 +72,23 @@ def main():
     conventions = workspace / "docs" / "DRAWING_CONVENTIONS.md"
     conventions.parent.mkdir()
     shutil.copy2(ROOT / "docs" / "DRAWING_CONVENTIONS.md", conventions)
+    repo_input_hashes = {}
+    for name in REPO_INPUTS:
+        destination = workspace / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, destination)
+        repo_input_hashes[name] = hashlib.sha256(destination.read_bytes()).hexdigest()
     prefix = "fwc1-ci-" + LABEL + "-" + uuid.uuid4().hex[:6]
     network, db, redis, test = prefix + "-net", prefix + "-db", prefix + "-redis", prefix + "-test"
     report: dict = dict(started_at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), label=LABEL,
                   git_head=run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
                   git_branch=run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"]),
                   git_dirty=[line for line in run(["git", "-C", str(ROOT), "status", "--porcelain", "backend",
-                                                   "docs/DRAWING_CONVENTIONS.md"]).splitlines() if line],
+                                                   "docs/DRAWING_CONVENTIONS.md", *REPO_INPUTS]).splitlines() if line],
                   image_id=run(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"]),
                   source_tree_sha256=tree_hash(source),
-                  conventions_doc_sha256=hashlib.sha256(conventions.read_bytes()).hexdigest(), steps=[])
+                  conventions_doc_sha256=hashlib.sha256(conventions.read_bytes()).hexdigest(),
+                  repo_input_sha256=repo_input_hashes, steps=[])
     log_path = OUT / f"ci-{LABEL}.log"
     try:
         run(["docker", "network", "create", "--internal", network])
@@ -104,6 +114,7 @@ def main():
                "--mount", f"type=bind,source={OUT},target=/proof",
                # CI はリポジトリ全体を取り出す。試験が読む文書（描き方の知識の写し・凍結した写し）だけを同じ相対の位置に見せる
                "--mount", f"type=bind,source={conventions},target=/docs/DRAWING_CONVENTIONS.md,readonly",
+               "--mount", f"type=bind,source={workspace},target=/repo,readonly",
                "--workdir", "/app"]
         for value in env:
             cmd += ["-e", value]
@@ -124,6 +135,11 @@ def main():
             report["test_suites"] = [dict(s.attrib) for s in ET.parse(junit).getroot().iter("testsuite")]
         report["source_unchanged_in_worktree"] = tree_hash(ROOT / "backend") == report["source_tree_sha256"] \
             if not report["git_dirty"] else None
+        report["repo_inputs_unchanged"] = all(
+            hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == value
+            and hashlib.sha256((workspace / name).read_bytes()).hexdigest() == value
+            for name, value in repo_input_hashes.items())
+        assert report["repo_inputs_unchanged"], "本番構成の試験入力が変わった"
     except Exception as error:  # noqa: BLE001
         report["error"] = f"{type(error).__name__}: {error}"
     finally:

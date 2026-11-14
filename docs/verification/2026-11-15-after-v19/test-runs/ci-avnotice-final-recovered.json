@@ -1,0 +1,44 @@
+{
+  "recovered_at_utc": "2026-11-14T20:37:18.013885+00:00",
+  "label": "avnotice-final",
+  "runner_exit_code": 143,
+  "runner_result_missing": true,
+  "test_container_exit_code": 0,
+  "test_suites": [
+    {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "18",
+      "tests": "5827",
+      "time": "2245.781",
+      "timestamp": "2026-11-14T19:58:18.994510+00:00",
+      "hostname": "ec17844e760f"
+    }
+  ],
+  "alembic_ran": true,
+  "summary_line": "========== 5809 passed, 18 skipped, 2 warnings in 2245.89s (0:37:25) ===========",
+  "frozen_manifest_files": 719,
+  "frozen_files_match_watch_capture": true,
+  "watch_capture_tree_sha256": "f86903a887b10dac86e8fe96283992db673674345211cadd842f7b4be4009a1f",
+  "candidate_at_watch_capture": "cc5461989b722a145db87473d8839fe701b85924",
+  "current_candidate": "16e76106edf96c2e19bc4923b5201a1e4e8ec627",
+  "source_archive": "/home/syou/backups/formwork-cad/after-v19-notice/ci-recovery/frozen-source.tar.gz",
+  "source_archive_sha256": "7c109295d4287b096b25ea5d1f6cc801fcaa6328f1567c7d115700fc7326df20",
+  "junit_sha256": "9d314ba7899f59b885bb3e685e5a81aecdf308b2fe185ba2473793b417ee4388",
+  "full_container_log": "/home/syou/backups/formwork-cad/after-v19-notice/ci-recovery/docker.log",
+  "log_sha256": "02e1c93921cfd0c9e703d847109db9a914d48cd17606a0d990ef6395f8634509",
+  "cleanup": [
+    {
+      "name": "fwc1-ci-avnotice-final-bf576f-db",
+      "exit_code": 0
+    },
+    {
+      "name": "fwc1-ci-avnotice-final-bf576f-redis",
+      "exit_code": 0
+    }
+  ],
+  "containers_left": [],
+  "networks_left": [],
+  "note": "親プロセス終了143の原因は未特定。試験コンテナは継続して終了0。原結果を復元・改名せず、未保存候補の補助記録として保持。公開判定には保存済み候補の別の全体試験を使う。"
+}

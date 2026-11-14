@@ -466,6 +466,7 @@ def run(variant):
             time.sleep(2)
         item.update(task_id=accepted.get("task_id"), seconds=round(time.monotonic() - started, 1),
                     final_status=str(task.get("status")), has_error=bool(task.get("error")),
+                    result_status=(task.get("result") or {}).get("status"),
                     error=str(task.get("error"))[:400] if task.get("error") else None)
         print(variant, "recalc", short, item["members"], item["final_status"], item["seconds"], flush=True)
 
