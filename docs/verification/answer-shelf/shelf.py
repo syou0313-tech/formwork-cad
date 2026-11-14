@@ -38,6 +38,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -1339,6 +1340,23 @@ def compare_previous(case, stamp, commit, digest, adopted, members, answer, keys
                  + [dict(id=new, before_id=old, before=before.get(old), after=adopted.get(new)) for old, new in moved])
 
 
+def _amount_number(value) -> str:
+    """量の数の書き方（製品の watches/core.py の amount_number と同じ決まり）"""
+    number = float(value or 0)
+    if abs(number) < 0.05:
+        return "0"
+    if abs(number) < 10:
+        return f"{number:.1f}"
+    return f"{math.floor(number + 0.5):,d}"
+
+
+def _amount_range(low, high):
+    if high is None or abs(float(high)) < 0.05:
+        return None
+    low_text, high_text = _amount_number(low or 0), _amount_number(high)
+    return high_text if low_text == high_text else f"{low_text}〜{high_text}"
+
+
 def run_case(meta, case, fast, commit, stamp, note):
     pid = case["project"]
     # 全部の再計算の体積の照合を、覚えた箱の差の体積と ST_Volume の両方で測る（隔離の処理担当に印を渡す・2026-11-14 壁打ち）
@@ -1527,8 +1545,10 @@ def print_table(records):
             mine = f"自分で指摘 0㎡（{flagged['note']}）" if flagged["note"] == "見張り無し" else "見落としの疑い 0 件"
         else:
             unknown = f"・量の分からない疑い {flagged['unknown']} 件" if flagged["unknown"] else ""
-            mine = (f"自分で指摘 約 {flagged['flagged_low_m2']:,.0f}〜{flagged['flagged_high_m2']:,.0f}㎡"
-                    f"（{flagged['watches']} 件{unknown}"
+            # 量の書き方は製品と同じ（watches/core.py の amount_range・2026-11-14 壁打ち: 「約 0〜0㎡」と書かない）
+            numbers = _amount_range(flagged["flagged_low_m2"], flagged["flagged_high_m2"])
+            mine = ((f"自分で指摘 約 {numbers}㎡" if numbers else "自分で指摘 量の分かる不足は無し")
+                    + f"（{flagged['watches']} 件{unknown}"
                     + (f"・不足の {flagged['share_low'] * 100:.0f}〜{flagged['share_high'] * 100:.0f}%"
                        f"・幅が不足を{'含む' if flagged['contains_shortfall'] else '含まない'}" if answer else "")
                     + "）")

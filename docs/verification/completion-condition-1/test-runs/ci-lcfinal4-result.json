@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-14T13:11:10.003573+00:00",
+ "label": "lcfinal4",
+ "git_head": "eb8163870d05b40053b89f13813a7588282afdd4",
+ "git_branch": "feat/lowest-column",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "9adbdbb0d2fc501334d7d46c70d5248bb293ebb6cba85994134a8544bcdade3b",
+ "conventions_doc_sha256": "990b3777f8b98c5fc661761108079f01c2e924e2443550f7f23e10a03687dcb5",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1771.3,
+ "alembic_ran": true,
+ "summary_line": "========== 5772 passed, 18 skipped, 2 warnings in 1795.66s (0:29:55) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5790",
+   "time": "1795.599",
+   "timestamp": "2026-11-14T13:11:25.505113+00:00",
+   "hostname": "f017501c23f3"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-14T13:41:29.509587+00:00"
+}
