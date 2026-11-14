@@ -34,6 +34,19 @@ describe('数えすぎの恐れの側', () => {
         expect(box.textContent).not.toContain('最後の計算の値');
     });
 
+    it('量の分かる項目が無い時は、区切りから始めずに量の分からない枚数だけを出す', () => {
+        const unknownOnly: WatchOvercount = {
+            ...base,
+            items: [{ ...base.items[0], over_low_m2: null, over_high_m2: null, unknown_count: 2 }],
+            totals: { count: 1, over_low_m2: 0, over_high_m2: 0, unknown: 2, concrete_under_m3: 0 },
+        };
+        render(<OvercountSummary overcount={unknownOnly} />);
+        const text = screen.getByTestId('watch-overcount').textContent ?? '';
+        expect(text).toContain('数えすぎの恐れの側（未回答）: 量の分からない底盤の候補 2 枚（不足の見込みとは足し引きしません）');
+        expect(text).not.toContain(':・');
+        expect(text).not.toContain('約 0〜0㎡');
+    });
+
     it('項目が無い時・古いサーバーの応答（欄が無い）では何も出さない', () => {
         const { container, rerender } = render(<OvercountSummary overcount={{ ...base, items: [] }} />);
         expect(container.innerHTML).toBe('');

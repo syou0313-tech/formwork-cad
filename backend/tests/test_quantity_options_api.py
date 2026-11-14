@@ -232,6 +232,9 @@ async def test_readiness_lists_base_slab_candidates_with_reasons(
     members = {m["name"]: m for m in item["members"]}
     assert set(members) == {"S0", "ｆｓ１", "耐圧盤A", "S3"}
     assert item["count"] == 4
+    # 未計算で量の分かる床板が無い時は、底面を 0㎡ と出さず「分からない」のまま（2026-11-14 レビュー）
+    assert item["bottom_m2"] is None and item["bottom_unknown_count"] == 4
+    assert "4 枚とも底面の量が分かりません" in item["overcount_ja"] and "約0㎡" not in item["overcount_ja"]
     assert members["S0"]["reasons"] == ["案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります"
                                         "（下端 -0.300m）", "上に壁が立っています（W0）"]
     assert members["ｆｓ１"]["reasons"] == ["名前に「FS」を含みます"]
@@ -258,6 +261,10 @@ async def test_readiness_lists_base_slab_candidates_with_reasons(
     for member, policy in ((lowest, "exclude"), (named, "exclude"), (pressure, "include")):
         await db.refresh(member)
         assert member.bottom_face_policy == policy
+    # 残った 1 枚では「1 枚とも」と言わない
+    item = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
+    assert [m["name"] for m in item["members"]] == ["S3"] and item["bottom_m2"] is None
+    assert "底面の量が分かりません" in item["overcount_ja"] and "枚とも" not in item["overcount_ja"]
     remaining = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
     # S0 を外しても「最も低い」は人が決めた床板を含めて比べる（S0 が最も低いまま）
     assert {m["name"] for m in remaining["members"]} == {"S3"}
