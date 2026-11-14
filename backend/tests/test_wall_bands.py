@@ -745,3 +745,4 @@ def test_plain_labels_closer_than_their_size_are_not_grid_labels():
     words = note + labelled_words(["X1", "X2", "X3"], ["Y1", "Y2", "Y3", "Y4"], x_row=False)
     result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
     assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["X2"]
+    assert result["grid"]["x"].keys() == {"Y1", "Y2", "Y3", "Y4"}

@@ -128,7 +128,9 @@ async def test_frames_are_loaded_from_the_members_of_the_project(async_db_sessio
     mine = project_with_columns("取込の対応", 0.0)
     other = project_with_columns("ほかの案件", 3.0)
     for project, floor, drawing, members in (mine, other):
-        async_db_session.add_all([project, floor, drawing])
+        async_db_session.add(project)
+        await async_db_session.commit()
+        async_db_session.add_all([floor, drawing])
         await async_db_session.commit()
         async_db_session.add_all(members)
         await async_db_session.commit()
