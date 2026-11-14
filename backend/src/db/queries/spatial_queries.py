@@ -51,6 +51,7 @@ from src.services.calculation_constants import (
     BASE_SLAB_TYPES,
     BOTTOM_FACE_EXCLUDED_POLICIES,
     COLUMN_THROUGH_ORDER,
+    CONTACT_GAP_M,
     CONTACT_PROBE_M,
     CONTACT_REACH_M,
     NO_SUBTRACTION_PAIRS,
@@ -2184,6 +2185,7 @@ box_flags AS MATERIALIZED (
     FROM scope_members sm
     JOIN members m ON m.id = sm.id
 ),
+{insertion_pairs_ctes},
 member_face_sources AS MATERIALIZED (
     -- 面を集計するのは own の部材だけ（最後の WHERE sf.is_own）。別の階の梁・床板の面は、
     -- 梁と床板の先側の規則（mlit_side_regions〜mlit_shared_contacts）で相手の側の面を見るために作る。
@@ -2439,18 +2441,21 @@ mlit_verified_contacts AS MATERIALIZED (
     -- 外形の帯からは、床板を切る先の部材（減算の鎖と同じ先後 precedes_sql・案件の設定に従う）が梁の面のすぐ外
     -- （面を CONTACT_PROBE_M 押し出した所）を占める範囲を除く。床板が直交する梁などに切られて梁の面に届いていない
     -- 所は、梁と床板の接続ではない（読み 2・2026-11-12 計画の追記 7 の確認 I・岐阜薬科大学の照合）。
-    -- 床の側に面がある時（通常の経路）は変えない。
+    -- 床の側に面がある時（通常の経路）も、同じ先の部材が占める範囲を除く（v18・2026-11-14。それまでは通常の経路は
+    -- そのままで、岐阜の増打ち 1 本が 0.38㎡ になっていた。手計算 0.388・試験 14）。
     -- 梁の面に開口がある時や不整形の時（supported=false）だけ判定不能にする。
     SELECT c.beam_id,c.slab_id,c.axis,c.plane,c.direction,c.beam_solid,c.supported,c.beam_region,c.slab_region,
         c.slab_supported,
-        COALESCE(c.shared_region,outline.region) AS shared_region,
-        COALESCE(c.supported AND ST_Area(COALESCE(c.shared_region,outline.region))>0,false) AS verified,
+        outline.region AS shared_region,
+        COALESCE(c.supported AND ST_Area(outline.region)>0,false) AS verified,
         -- 床の外形の帯で測ったか（代わりの経路の印・見張りの段 3・2026-11-12）。数量には使わない。根拠に残すだけ
         (c.shared_region IS NULL) AS outline_band
     FROM mlit_shared_contacts c
     LEFT JOIN LATERAL (
-        SELECT CASE WHEN cut.geom IS NULL THEN c.beam_region
-                    ELSE ST_CollectionExtract(ST_Difference(c.beam_region,cut.geom),3) END AS region
+        SELECT CASE WHEN cut.geom IS NULL THEN COALESCE(c.shared_region,c.beam_region)
+                    ELSE ST_CollectionExtract(ST_Difference(COALESCE(c.shared_region,c.beam_region),cut.geom),3)
+               END AS region,
+               cut.geom AS cut
         FROM (
             SELECT ST_UnaryUnion(ST_Collect(
                 CASE WHEN c.axis='x' THEN ST_MakeEnvelope(ST_YMin(e.solid_geometry),ST_ZMin(e.solid_geometry),
@@ -2467,25 +2472,74 @@ mlit_verified_contacts AS MATERIALIZED (
             -- 箱の形の部材だけ（外接の箱で除くので、L 字・斜めの部材で除き過ぎない。箱でない部材は今までどおり除かない）
             JOIN box_flags eb ON eb.id=e.id AND eb.is_box
             JOIN floors fe ON fe.id=e.floor_id
-            WHERE c.shared_region IS NULL
-              AND s.id=c.slab_id
+            WHERE s.id=c.slab_id
               AND {slab_cutter_floor}
               AND {slab_cutter_precedes}
               -- 梁の面の外側 0.25mm〜2.25mm を占める部材（接しているかの判定 contact_reach_sql・2026-11-13）
               AND CASE WHEN c.axis='x' THEN {cutter_reach_x} ELSE {cutter_reach_y} END
         ) cut
     ) outline ON true
-    -- 床板が梁の面に届いていない組（外形の帯が先の部材で全部除かれた組）は梁と床板の接続ではないので外す。
+    -- 床板が梁の面に届いていない組（接続の範囲が先の部材で全部除かれた組）は梁と床板の接続ではないので外す。
     -- 残すと verified が偽になって「判定不能」に落ちる。外せば、その床板は 1.0㎡ の判定の接続として扱う。
     -- 梁の面に開口がある・不整形の組（supported が偽）は、帯を信用できないので今までどおり残す（判定不能の知らせ）。
     -- 浮動小数点の極小の残り（1e-9㎡ 以下）は 0 とみる
-    WHERE c.shared_region IS NOT NULL OR NOT c.supported OR ST_Area(outline.region) > 1e-9
+    -- 床の側に面がある組で、先の部材に何も除かれなかった組は今までどおり残す（面積が 0 の組は判定不能の知らせのまま）
+    WHERE NOT c.supported OR ST_Area(outline.region) > 1e-9 OR (c.shared_region IS NOT NULL AND outline.cut IS NULL)
+),
+insertion_inside AS MATERIALIZED (
+    -- 差し込み（T の取り合い・v18・2026-11-14）: 差し込む側（先の部材 a）の面のうち、後の部材 b の元の外形の中にある範囲
+    -- （面の平面の 2 次元座標・接触の矩形と同じ軸）。面の内側の点（a の中へ少し入った点）が、b の箱（a の端の側だけ 2mm
+    -- 広げた箱）の中にある面だけを見る（手計算 handcalc_general.py の inside_through と同じ）。補正層がこの範囲を
+    -- 面積によらず数えない（相手との接続の中・基準の内法）。三角形の面は多角形に直してから測る
+    SELECT r.id, r.face_idx,
+           json_agg(json_build_object('b_id', r.b_id, 'b_name', r.b_name, 'b_type', r.b_type,
+                                      'geom', ST_AsGeoJSON(r.region, 15)::json, 'area', ST_Area(r.region))
+                    ORDER BY r.b_id) AS regions
+    FROM (
+        SELECT sf.id, sf.face_idx, ip.b_id, ip.b_name, ip.b_type,
+               ST_CollectionExtract(ST_Intersection(flat.geom, flat.box), 3) AS region
+        FROM side_faces sf
+        JOIN insertion_pairs ip ON ip.a_id = sf.id
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN GeometryType(sf.face_geom) = 'TRIANGLE'
+                        THEN ST_MakePolygon(ST_MakeLine(ARRAY(
+                            SELECT d.geom FROM ST_DumpPoints(sf.face_geom) d ORDER BY d.path)))
+                        ELSE sf.face_geom END AS face
+        ) poly
+        CROSS JOIN LATERAL (
+            SELECT CASE
+                WHEN ABS(ST_X(sf.outward_normal)) > 0.999999 AND (
+                    (ST_X(sf.outward_normal) > 0 AND ST_XMin(poly.face) > ip.ex0 + 1e-9 AND ST_XMin(poly.face) <= ip.ex1 + 1e-9)
+                    OR (ST_X(sf.outward_normal) < 0 AND ST_XMin(poly.face) >= ip.ex0 - 1e-9 AND ST_XMin(poly.face) < ip.ex1 - 1e-9))
+                    THEN ST_Force2D(ST_Affine(poly.face,0,1,0,0,0,1,1,0,0,0,0,0))
+                WHEN ABS(ST_Y(sf.outward_normal)) > 0.999999 AND (
+                    (ST_Y(sf.outward_normal) > 0 AND ST_YMin(poly.face) > ip.ey0 + 1e-9 AND ST_YMin(poly.face) <= ip.ey1 + 1e-9)
+                    OR (ST_Y(sf.outward_normal) < 0 AND ST_YMin(poly.face) >= ip.ey0 - 1e-9 AND ST_YMin(poly.face) < ip.ey1 - 1e-9))
+                    THEN ST_Force2D(ST_Affine(poly.face,1,0,0,0,0,1,0,-1,0,0,0,0))
+                WHEN ABS(ST_Z(sf.outward_normal)) > 0.999999 AND (
+                    (ST_Z(sf.outward_normal) > 0 AND ST_ZMin(poly.face) > ip.ez0 + 1e-9 AND ST_ZMin(poly.face) <= ip.ez1 + 1e-9)
+                    OR (ST_Z(sf.outward_normal) < 0 AND ST_ZMin(poly.face) >= ip.ez0 - 1e-9 AND ST_ZMin(poly.face) < ip.ez1 - 1e-9))
+                    THEN ST_Force2D(poly.face)
+            END AS geom,
+            CASE WHEN ABS(ST_X(sf.outward_normal)) > 0.999999
+                     THEN ST_MakeEnvelope(ip.ey0, ip.ez0, ip.ey1, ip.ez1, ST_SRID(sf.solid))
+                 WHEN ABS(ST_Y(sf.outward_normal)) > 0.999999
+                     THEN ST_MakeEnvelope(ip.ex0, ip.ez0, ip.ex1, ip.ez1, ST_SRID(sf.solid))
+                 ELSE ST_MakeEnvelope(ip.ex0, ip.ey0, ip.ex1, ip.ey1, ST_SRID(sf.solid))
+            END AS box
+        ) flat
+        WHERE sf.is_own AND flat.geom IS NOT NULL
+    ) r
+    WHERE ST_Area(r.region) > 1e-9
+    GROUP BY r.id, r.face_idx
 )
 SELECT
     sf.id AS member_id,
     sf.type AS member_type,
     sf.face_idx,
     sf.face_kind,
+    -- 差し込む側の面のうち相手の元の外形の中の範囲（v18。無ければ NULL）
+    ins.regions AS insertion_inside,
     sf.is_edge_face,
     sf.is_excluded_bottom,
     sf.face_area,
@@ -2754,13 +2808,155 @@ LEFT JOIN LATERAL (
         END
     END AS geom
 ) wall_contact ON true
+LEFT JOIN insertion_inside ins ON ins.id = sf.id AND ins.face_idx = sf.face_idx
 -- 集計に出すのは own の部材の面だけ（別の階の梁・床板の面は上の規則の材料）
 WHERE sf.is_own
 """
 
 
+# 差し込み（T の取り合い・v18・2026-11-14）で見分けに使う幅（m）。手計算 handcalc_general.py の GAP と同じ 2mm
+# （読取の誤差のすき間 CONTACT_GAP_M と同じ値）
+INSERTION_GAP_M = CONTACT_GAP_M
+INSERTION_TYPES = ('GIR', 'BEM', 'FGB', 'WAL')
+
+
+def _insertion_pairs_ctes() -> str:
+    """差し込みの組の CTE（insertion_boxes・insertion_pairs）。box_flags（id・floor_id・floor_elevation・is_own・is_box）が要る。
+
+    先の部材 a の長さの向きの端の 1 つが後の部材 b の元の外形の中（2mm の幅を含む）にあり、もう 1 つは 2mm を超えて外。
+    b は a の両側へ 2mm を超えて続く。長さの向き（平面の長い方・X の幅が Y の幅以上なら X）が直交し、高さの向きに重なる。
+    十字・L・平行・斜め（箱でない）は差し込みでない（手計算 handcalc_general.py の is_insertion と同じ見分け）。
+    組は大梁・小梁・基礎梁・壁（種類の違う組も・見張りで作った増打ちの基礎梁も）。先後は減算の鎖と同じ（precedes_sql）。
+    ex0〜ez1 は b の元の外形を、a の端のある側（b の反対の面）だけ 2mm 広げた箱。
+    """
+    gap = INSERTION_GAP_M
+    types = ", ".join(f"'{kind}'" for kind in INSERTION_TYPES)
+    pair = floor_pair_sql("b.floor_id", "b.floor_elevation", "a.floor_id", "a.floor_elevation")
+    return f"""insertion_boxes AS MATERIALIZED (
+    SELECT m.id, m.type, m.name, m.bottom_face_policy, m.solid_geometry, bf.floor_id, bf.floor_elevation, bf.is_own,
+           ST_XMin(m.solid_geometry) AS x0, ST_XMax(m.solid_geometry) AS x1,
+           ST_YMin(m.solid_geometry) AS y0, ST_YMax(m.solid_geometry) AS y1,
+           ST_ZMin(m.solid_geometry) AS z0, ST_ZMax(m.solid_geometry) AS z1,
+           (ST_XMax(m.solid_geometry) - ST_XMin(m.solid_geometry)
+            >= ST_YMax(m.solid_geometry) - ST_YMin(m.solid_geometry)) AS along_x
+    FROM box_flags bf
+    JOIN members m ON m.id = bf.id
+    WHERE :include_mlit_contacts AND bf.is_box AND m.type IN ({types})
+),
+insertion_pairs AS MATERIALIZED (
+    SELECT a.id AS a_id, b.id AS b_id, b.name AS b_name, b.type AS b_type,
+           CASE WHEN a.along_x AND e.in_lo THEN b.x0 - {gap} ELSE b.x0 END AS ex0,
+           CASE WHEN a.along_x AND NOT e.in_lo THEN b.x1 + {gap} ELSE b.x1 END AS ex1,
+           CASE WHEN NOT a.along_x AND e.in_lo THEN b.y0 - {gap} ELSE b.y0 END AS ey0,
+           CASE WHEN NOT a.along_x AND NOT e.in_lo THEN b.y1 + {gap} ELSE b.y1 END AS ey1,
+           b.z0 AS ez0, b.z1 AS ez1
+    FROM insertion_boxes a
+    JOIN insertion_boxes b ON b.id <> a.id AND b.along_x <> a.along_x
+         AND b.solid_geometry &&& {reach_box_sql("a.solid_geometry")}
+         AND a.z0 < b.z1 AND a.z1 > b.z0
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN a.along_x THEN a.x0 ELSE a.y0 END AS al0, CASE WHEN a.along_x THEN a.x1 ELSE a.y1 END AS al1,
+               CASE WHEN a.along_x THEN b.x0 ELSE b.y0 END AS bl0, CASE WHEN a.along_x THEN b.x1 ELSE b.y1 END AS bl1,
+               CASE WHEN a.along_x THEN a.y0 ELSE a.x0 END AS aw0, CASE WHEN a.along_x THEN a.y1 ELSE a.x1 END AS aw1,
+               CASE WHEN a.along_x THEN b.y0 ELSE b.x0 END AS bw0, CASE WHEN a.along_x THEN b.y1 ELSE b.x1 END AS bw1
+    ) k
+    -- 2mm ちょうどは中（手計算と同じ「以下」）。座標は 0.5mm 格子の 2 進の値なので 1e-9 の幅で比べる
+    CROSS JOIN LATERAL (
+        SELECT k.bl0 - {gap} - 1e-9 <= k.al0 AND k.al0 <= k.bl1 + {gap} + 1e-9 AS in_lo,
+               k.bl0 - {gap} - 1e-9 <= k.al1 AND k.al1 <= k.bl1 + {gap} + 1e-9 AS in_hi
+    ) e
+    WHERE e.in_lo <> e.in_hi
+      AND (NOT e.in_lo OR k.al1 > k.bl1 + {gap} + 1e-9)
+      AND (NOT e.in_hi OR k.al0 < k.bl0 - {gap} - 1e-9)
+      AND k.bw0 < k.aw0 - {gap} - 1e-9 AND k.bw1 > k.aw1 + {gap} + 1e-9
+      AND {pair}
+      AND {precedes_sql("a", "b")}
+)"""
+
+
+# 差し込まれる側（後の部材 b）の切り欠き（v18・2026-11-14）。b の測る面のうち、差し込む部材 a が面のすぐ内側を占める所。
+# 面ごと・相手ごとの面積を返し、補正層が「1.0㎡ 以下なら足し戻す・超えれば引いたまま」を当てる（通則(2)2) の後段。
+# 手計算の notch と同じ）。a より先の部材（柱など）が占める所は、その部材に切られた所なので切り欠きに入れない。
+# 面は b の長い側面（a の長さの向きに垂直な 2 面）と、底面（大梁・小梁と、底面を「計上する」の基礎梁だけ。壁は底面を数えない）。
+# 2 次元の矩形の軸は接触の矩形と同じ（X の面は (Y, Z)・Y の面は (X, Z)・Z の面は (X, Y)）。
+INSERTION_NOTCHES = text(f"""
+WITH box_flags AS MATERIALIZED (
+    SELECT m.id, m.floor_id, {floor_elevation_sql("f")} AS floor_elevation, TRUE AS is_own,
+           pg_temp.is_axis_aligned_box(m.solid_geometry) AS is_box
+    FROM members m
+    JOIN floors f ON f.id = m.floor_id
+    WHERE f.project_id = :project_id
+      AND COALESCE(m.is_deleted, false) = false
+      AND m.solid_geometry IS NOT NULL
+      AND {solid_dimensions_valid_sql()}
+),
+{_insertion_pairs_ctes()},
+notch_faces AS (
+    SELECT p.a_id, p.b_id, a.name AS a_name, a.type AS a_type, f.plane_key, f.normal_axis, f.inside_at,
+           ST_MakeEnvelope(f.u0, f.v0, f.u1, f.v1, ST_SRID(b.solid_geometry)) AS rect
+    FROM insertion_pairs p
+    JOIN insertion_boxes a ON a.id = p.a_id
+    JOIN insertion_boxes b ON b.id = p.b_id
+    CROSS JOIN LATERAL (VALUES
+        -- 長い側面の lo の面（外向きは -）。内側の点は面の少し内（+ の向き）
+        (CASE WHEN a.along_x THEN 'x:min' ELSE 'y:min' END, CASE WHEN a.along_x THEN 'x' ELSE 'y' END,
+         CASE WHEN a.along_x THEN b.x0 + 1e-6 ELSE b.y0 + 1e-6 END,
+         CASE WHEN a.along_x THEN GREATEST(a.y0, b.y0) ELSE GREATEST(a.x0, b.x0) END, GREATEST(a.z0, b.z0),
+         CASE WHEN a.along_x THEN LEAST(a.y1, b.y1) ELSE LEAST(a.x1, b.x1) END, LEAST(a.z1, b.z1),
+         CASE WHEN a.along_x THEN a.x0 < b.x0 + 1e-6 AND a.x1 > b.x0 + 1e-6
+              ELSE a.y0 < b.y0 + 1e-6 AND a.y1 > b.y0 + 1e-6 END),
+        -- 長い側面の hi の面（外向きは +）。内側の点は面の少し内（- の向き）
+        (CASE WHEN a.along_x THEN 'x:max' ELSE 'y:max' END, CASE WHEN a.along_x THEN 'x' ELSE 'y' END,
+         CASE WHEN a.along_x THEN b.x1 - 1e-6 ELSE b.y1 - 1e-6 END,
+         CASE WHEN a.along_x THEN GREATEST(a.y0, b.y0) ELSE GREATEST(a.x0, b.x0) END, GREATEST(a.z0, b.z0),
+         CASE WHEN a.along_x THEN LEAST(a.y1, b.y1) ELSE LEAST(a.x1, b.x1) END, LEAST(a.z1, b.z1),
+         CASE WHEN a.along_x THEN a.x0 < b.x1 - 1e-6 AND a.x1 > b.x1 - 1e-6
+              ELSE a.y0 < b.y1 - 1e-6 AND a.y1 > b.y1 - 1e-6 END),
+        -- 底面（外向きは -Z）。測るのは大梁・小梁（底面を拾わない指定を除く）と、底面を「計上する」の基礎梁だけ
+        ('z:min', 'z', b.z0 + 1e-6,
+         GREATEST(a.x0, b.x0), GREATEST(a.y0, b.y0), LEAST(a.x1, b.x1), LEAST(a.y1, b.y1),
+         a.z0 < b.z0 + 1e-6 AND a.z1 > b.z0 + 1e-6
+         AND ((b.type IN ('GIR', 'BEM') AND b.bottom_face_policy IS DISTINCT FROM 'exclude')
+              OR (b.type = 'FGB' AND b.bottom_face_policy = 'include')))
+    ) f(plane_key, normal_axis, inside_at, u0, v0, u1, v1, crosses)
+    WHERE f.crosses AND f.u1 - f.u0 > 1e-9 AND f.v1 - f.v0 > 1e-9
+)
+SELECT n.b_id, n.a_id, n.a_name, n.a_type, n.plane_key,
+       ST_Area(CASE WHEN cut.geom IS NULL THEN n.rect
+                    ELSE ST_CollectionExtract(ST_Difference(n.rect, cut.geom), 3) END) AS area
+FROM notch_faces n
+LEFT JOIN LATERAL (
+    -- a より先の部材（箱の形）が面のすぐ内側を占める所は、その部材に切られた所（手計算の owner_in が a でない所）
+    SELECT ST_UnaryUnion(ST_Collect(ST_Intersection(n.rect,
+        CASE n.normal_axis
+            WHEN 'x' THEN ST_MakeEnvelope(ST_YMin(e.solid_geometry), ST_ZMin(e.solid_geometry),
+                                          ST_YMax(e.solid_geometry), ST_ZMax(e.solid_geometry), ST_SRID(e.solid_geometry))
+            WHEN 'y' THEN ST_MakeEnvelope(ST_XMin(e.solid_geometry), ST_ZMin(e.solid_geometry),
+                                          ST_XMax(e.solid_geometry), ST_ZMax(e.solid_geometry), ST_SRID(e.solid_geometry))
+            ELSE ST_MakeEnvelope(ST_XMin(e.solid_geometry), ST_YMin(e.solid_geometry),
+                                 ST_XMax(e.solid_geometry), ST_YMax(e.solid_geometry), ST_SRID(e.solid_geometry))
+        END))) AS geom
+    FROM insertion_boxes a
+    JOIN insertion_boxes b ON b.id = n.b_id
+    JOIN box_flags eb ON eb.is_box
+    JOIN members e ON e.id = eb.id
+    WHERE a.id = n.a_id
+      AND e.id NOT IN (n.a_id, n.b_id)
+      AND e.solid_geometry &&& {reach_box_sql("b.solid_geometry")}
+      AND {floor_pair_sql("eb.floor_id", "eb.floor_elevation", "b.floor_id", "b.floor_elevation")}
+      AND {precedes_sql("e", "a")}
+      AND CASE n.normal_axis
+              WHEN 'x' THEN ST_XMin(e.solid_geometry) < n.inside_at AND ST_XMax(e.solid_geometry) > n.inside_at
+              WHEN 'y' THEN ST_YMin(e.solid_geometry) < n.inside_at AND ST_YMax(e.solid_geometry) > n.inside_at
+              ELSE ST_ZMin(e.solid_geometry) < n.inside_at AND ST_ZMax(e.solid_geometry) > n.inside_at
+          END
+) cut ON true
+""")
+
+
 def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
     return _CALC_FACE_CONTACTS_TEMPLATE.format(
+        insertion_pairs_ctes=_insertion_pairs_ctes(),
         own_filter=own_filter, own_filter_o=own_filter_o,
         cross_floor=CROSS_FLOOR_SQL,
         floor_elevation_f=floor_elevation_sql("f"),
