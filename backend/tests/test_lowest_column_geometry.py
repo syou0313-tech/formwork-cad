@@ -74,6 +74,15 @@ async def _decision(db, member_id) -> dict:
     """), {"id": member_id, "t": LOWEST_COLUMN_REASON_TYPE})).scalar_one()
 
 
+async def _stale_after_request(db, project_id) -> str | None:
+    """API の要求の終わりと同じく、確定（commit）していない変更を巻き戻してから、要再計算の理由を読む。
+    本物の get_db は commit せずに閉じる（確定は log_operations などが持つ）。試験の client は同じ取引を開いたまま
+    渡すので、巻き戻さないと、確定されずに消える印も見えてしまう（2026-11-14 実画面で見つけた）"""
+    await db.rollback()
+    return (await db.execute(text("SELECT calculation_stale_reason FROM projects WHERE id = :id"),
+                             {"id": project_id})).scalar_one()
+
+
 def _a(results, member) -> tuple[float, float]:
     """積算式 A の型枠（net_area）と、採用値のコンクリート"""
     r = next(item for item in results["results"] if str(item["member_id"]) == str(member.id))
@@ -261,24 +270,59 @@ async def test_answer_lowest_top_marks_stale_and_the_next_calculation_uses_it(
     assert area_map[column.id] == pytest.approx(17.60)
     watch = (await client.get(f"/api/projects/{project.id}/watch", cookies=auth_cookies)).json()
     row = next(r for r in watch["suspicions"] if r["key"] == "lowest_column:mixed_tops:1F")
-    response = await client.put(f"/api/projects/{project.id}/watch/answers", cookies=auth_cookies, json={
+    project_id, column_id = project.id, column.id
+    response = await client.put(f"/api/projects/{project_id}/watch/answers", cookies=auth_cookies, json={
         "answers": [{"key": row["key"], "answer": "lowest", "fingerprint": row["fingerprint"]}]})
     assert response.status_code == 200, response.text
-    stale = (await db.execute(text("SELECT calculation_stale_reason FROM projects WHERE id = :id"),
-                              {"id": project.id})).scalar_one()
-    assert stale == "最下階の柱の答え"
-    await Spatial.generate_solids(db, project.id)
-    await Spatial.calculate_net_geometries_batch(db, project.id)
-    area_map, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
-    assert area_map[column.id] == pytest.approx(18.60)   # 北・南・西の基礎梁の端 0.125㎡ ずつは引かない
-    assert (await _decision(db, column.id))["choice"] == ["lowest"]
-    response = await client.put(f"/api/projects/{project.id}/watch/answers", cookies=auth_cookies, json={
+    assert await _stale_after_request(db, project_id) == "最下階の柱の答え"
+    await Spatial.generate_solids(db, project_id)
+    await Spatial.calculate_net_geometries_batch(db, project_id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project_id, CalculationMode.STANDARD)
+    assert area_map[column_id] == pytest.approx(18.60)   # 北・南・西の基礎梁の端 0.125㎡ ずつは引かない
+    assert (await _decision(db, column_id))["choice"] == ["lowest"]
+    response = await client.put(f"/api/projects/{project_id}/watch/answers", cookies=auth_cookies, json={
         "answers": [{"key": row["key"], "answer": None}]})
     assert response.status_code == 200, response.text
-    await Spatial.generate_solids(db, project.id)
-    await Spatial.calculate_net_geometries_batch(db, project.id)
-    area_map, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
-    assert area_map[column.id] == pytest.approx(17.60)
+    assert await _stale_after_request(db, project_id) == "最下階の柱の答え"
+    await Spatial.generate_solids(db, project_id)
+    await Spatial.calculate_net_geometries_batch(db, project_id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project_id, CalculationMode.STANDARD)
+    assert area_map[column_id] == pytest.approx(17.60)
+
+
+async def test_answer_no_foundation_column_marks_stale_and_the_next_calculation_uses_it(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """基礎が入力に無い柱の問いに「基礎柱は数えない」と答えると、要再計算の印が立ち、次の計算で柱は基礎梁上面 -0.400 まで
+    （基準どおりの設定で 24.60 → 17.60㎡）。答えを外すと 24.60㎡ に戻る。画面の確かめ（check-lowest-column-ui.cjs）と
+    同じ形（東だけ天端 -0.650・ほか -0.400）で、天端が 2 通りの問いと基礎が入力に無い問いの両方が同じ柱に出る"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    beams = _ring(floor)
+    east = next(b for b in beams if b.name == "FG-E")
+    east.pos_z, east.height = (-0.65 - 1.5 / 2), 1.5
+    area_map, _ = await _geometry(db, project, [column] + beams)
+    assert area_map[column.id] == pytest.approx(24.60)
+    watch = (await client.get(f"/api/projects/{project.id}/watch", cookies=auth_cookies)).json()
+    row = next(r for r in watch["suspicions"] if r["key"] == "lowest_column:no_foundation:1F")
+    project_id, column_id = project.id, column.id
+    response = await client.put(f"/api/projects/{project_id}/watch/answers", cookies=auth_cookies, json={
+        "answers": [{"key": row["key"], "answer": "no_foundation_column", "fingerprint": row["fingerprint"]}]})
+    assert response.status_code == 200, response.text
+    assert await _stale_after_request(db, project_id) == "最下階の柱の答え"
+    await Spatial.generate_solids(db, project_id)
+    await Spatial.calculate_net_geometries_batch(db, project_id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project_id, CalculationMode.STANDARD)
+    assert area_map[column_id] == pytest.approx(17.60)
+    assert "no_foundation_column" in (await _decision(db, column_id))["choice"]
+    response = await client.put(f"/api/projects/{project_id}/watch/answers", cookies=auth_cookies, json={
+        "answers": [{"key": row["key"], "answer": None}]})
+    assert response.status_code == 200, response.text
+    assert await _stale_after_request(db, project_id) == "最下階の柱の答え"
+    await Spatial.generate_solids(db, project_id)
+    await Spatial.calculate_net_geometries_batch(db, project_id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project_id, CalculationMode.STANDARD)
+    assert area_map[column_id] == pytest.approx(24.60)
 
 
 # ---- 2026-11-14 レビューの直し（守りを外すと落ちる試験）----

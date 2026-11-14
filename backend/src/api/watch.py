@@ -189,14 +189,10 @@ async def put_watch_answers(
             settings.pop(SETTING_ANSWERS, None)
         project.settings = settings
         flag_modified(project, "settings")
-        await db.flush()
-        # 記録と答えを同じ取引で確定する（記録に失敗したら答えごと巻き戻る）
-        await log_operations(db, [build_entry(
-            user_id=current_user.id, project_id=project_id, action_type="SETTINGS_UPDATE",
-            target_table="projects", target_id=project_id, target_name=project.name,
-            old_value={SETTING_ANSWERS: {key: before.get(key) for key in sorted(changed)}},
-            new_value={SETTING_ANSWERS: {key: saved.get(key) for key in sorted(changed)}},
-        )])
+        # 数量を変える答え（最下階の柱）は要再計算の印を立てる。印は記録（log_operations が commit する）より前に立て、
+        # 答え・記録と同じ取引で確定する。記録の後に立てると、その後に commit が無く（get_db は commit せずに閉じる）
+        # 要求の終わりで巻き戻り、次の計算がキャッシュで省かれて答えが数量に効かない（2026-11-14 実画面で見つけた。
+        # 試験の client は同じ取引を開いたまま渡すので、巻き戻らない印が見えて通っていた）
         quantity_keys = sorted(key for key in changed if _changes_column_quantities(key))
         if quantity_keys:
             from src.services.calculation_staleness import mark_stale
@@ -206,6 +202,14 @@ async def put_watch_answers(
             stale_reason = "最下階の柱の答え"
             project.calculation_stale_at = await mark_stale(db, project_id, stale_reason)
             project.calculation_stale_reason = stale_reason
+        await db.flush()
+        # 記録と答え（と要再計算の印）を同じ取引で確定する（記録に失敗したら答えごと巻き戻る）
+        await log_operations(db, [build_entry(
+            user_id=current_user.id, project_id=project_id, action_type="SETTINGS_UPDATE",
+            target_table="projects", target_id=project_id, target_name=project.name,
+            old_value={SETTING_ANSWERS: {key: before.get(key) for key in sorted(changed)}},
+            new_value={SETTING_ANSWERS: {key: saved.get(key) for key in sorted(changed)}},
+        )])
     return await run_watches(db, project)
 
 
