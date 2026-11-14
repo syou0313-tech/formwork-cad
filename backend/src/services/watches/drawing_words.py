@@ -273,8 +273,8 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
             legends[page] = legend
         if record.get("plan_extras"):
             plans[page] = words
-    record: dict[str, Any] = {"pages": pages, "unreadable": unreadable}
-    wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable)
+    record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule)}
+    wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
         # 読まなかった伏図の頁と理由（黙って捨てない・見張りの段で、読まなかった頁の壁を聞く材料）
         record["wall_pages_skipped"] = {str(page): reason for page, reason in sorted(skipped.items())}
@@ -302,11 +302,12 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
 # 取込の部材の無い図面で、壁の帯を読まない伏図の図名（2026-11-15 壁打ちの直し 3）。根伐図・杭伏図は躯体の壁の
 # 切り口ではなく掘削・杭の線、詳細図は図の中の拡大、鉄骨の伏図は鉄骨の部材の線（排水処理棟の文字のある版の根伐図で
 # 25 本 107m を壁の候補と読んだ）。取込の部材がある図面は、部材のある頁だけを読むので、この決まりは使わない
-NOT_WALL_PLAN_TITLE = re.compile(r"根伐|根切|杭伏|杭配置|詳細|鉄骨")
+NOT_WALL_PLAN_TITLE = re.compile(r"根伐|根切|杭伏|杭配置|詳細図|鉄骨(?!鉄筋)")
 
 
 def wall_band_pages(plans: dict[int, Any], records: dict[str, dict], frames: dict[int, dict] | None,
-                    page_roles: list | None, unreadable: Iterable[int] = ()) -> tuple[dict[int, dict | None], dict[int, str]]:
+                    page_roles: list | None, unreadable: Iterable[int] = (),
+                    page_count: int | None = None) -> tuple[dict[int, dict | None], dict[int, str]]:
     """壁の帯を読む頁（頁 → 取込の対応・無ければ None）と、読まない伏図の頁の理由（純な関数）。
 
     1. 図面から部材を取り込んでいれば、取り込んだ部材（外していない物）のある頁だけを読む。取込が使った頁が、
@@ -316,6 +317,10 @@ def wall_band_pages(plans: dict[int, Any], records: dict[str, dict], frames: dic
        文字の層の無い頁（unreadable）でも、頁の仕分けが伏図なら読む（帯は作れないが、読めない理由を頁ごとに残す）"""
     imported = {page: frame for page, frame in (frames or {}).items() if (frame or {}).get("members")}
     skipped: dict[int, str] = {}
+    if page_count is not None:
+        for page in [page for page in imported if not 1 <= page <= page_count]:
+            imported.pop(page)
+            skipped[page] = "取り込んだ部材の頁が、今の図面の頁数を超えている（図面の中身が変わった恐れ）"
     if imported:
         for page in plans:
             if page not in imported:
@@ -327,11 +332,11 @@ def wall_band_pages(plans: dict[int, Any], records: dict[str, dict], frames: dic
     candidates = sorted(set(plans) | {page for page in unreadable if (roles.get(page) or {}).get("role") == "FLOOR_PLAN"})
     for page in candidates:
         role = roles.get(page)
-        # 図名は、図面の文字の図名・頁の中の伏図の題・頁の仕分けの図名（AI が読んだ図名）のどれか。図枠の図名を文字から
-        # 決められない頁がある（排水処理棟の文字のある版の根伐図は、文字の図名が無く、頁の中に「1階床伏図」の題がある）
+        # 図名は、図面の文字の図名か頁の仕分けの図名（AI が読んだ図名）。図枠の図名を文字から決められない頁がある（排水
+        # 処理棟の文字のある版の根伐図は、文字の図名が無く、頁の中に「1階床伏図」の題だけがある）。頁の中の伏図の題
+        # （sub_plans）は「…階伏図」の形だけなので照らさない（照らすと小さな図の題で頁ごと外しかねない・2026-11-15 レビュー）
         entry = records.get(str(page)) or {}
-        titles = [str(entry.get("title") or ""), *(str(sub.get("title") or "") for sub in entry.get("sub_plans") or []),
-                  str((role or {}).get("title") or "")]
+        titles = [str(entry.get("title") or ""), str((role or {}).get("title") or "")]
         found = next((m for m in (NOT_WALL_PLAN_TITLE.search(title) for title in titles) if m), None)
         if role is not None and role.get("role") != "FLOOR_PLAN":
             skipped[page] = f"頁の仕分けが伏図でない（{role.get('role')}）"
@@ -340,6 +345,30 @@ def wall_band_pages(plans: dict[int, Any], records: dict[str, dict], frames: dic
         else:
             chosen[page] = None
     return chosen, skipped
+
+
+def wall_basis(frames: dict[int, dict] | None, wall_schedule=None) -> dict[str, Any]:
+    """壁の帯を読んだ時の材料の鍵（読みの版・壁リスト・取り込んだ部材のある頁ごとの取込の対応）。
+
+    図面の文字は図面を上げた直後に読むので、その時は取込の部材が無い。取込の後や壁リストが変わった後に、この鍵が
+    今の部材から作った鍵と違えば読み直す（読む処理が全部の図面を見る時・2026-11-15 レビュー）"""
+    import hashlib
+    import json
+
+    from src.services.wall_bands import READER_VERSION
+
+    def key(frame: dict) -> str:
+        kept = {k: frame.get(k) for k in ("source", "points", "members", "from_deleted", "x", "y")}
+        for axis in ("fit_x", "fit_y"):
+            fit = frame.get(axis) or {}
+            kept[axis] = [round(float(fit.get("slope") or 0.0), 4), round(float(fit.get("intercept") or 0.0), 3)]
+        text = json.dumps(kept, sort_keys=True, ensure_ascii=False, default=lambda v: round(v, 4))
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+    return {"reader": READER_VERSION,
+            "wall_list": wall_schedule.key() if wall_schedule is not None else [],
+            "frames": {str(page): key(frame) for page, frame in sorted((frames or {}).items())
+                       if (frame or {}).get("members")}}
 
 
 # 1 つの図面の伏図の壁の帯を読む時間の上限（秒）。処理担当の仕事の時間の上限（soft 3500 秒）の 4 分の 1。
@@ -375,9 +404,7 @@ def read_wall_bands(content: bytes, plans: dict[int, list[dict[str, Any]] | None
             continue
         started = time.monotonic()
         try:
-            frame = (frames or {}).get(page)
-            result = (read_page_wall_bands(source, page, words, wall_schedule, frame=frame) if frame
-                      else read_page_wall_bands(source, page, words, wall_schedule))
+            result = read_page_wall_bands(source, page, words, wall_schedule, frame=(frames or {}).get(page))
         except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（理由を残す）
             result = {"status": "error", "reason": f"壁の帯を読めない（{type(exc).__name__}）", "bands": [],
                       "excluded": {}, "measures": {}}

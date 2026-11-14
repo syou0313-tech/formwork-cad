@@ -47,24 +47,28 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                     if drawing_ids:
                         query = query.where(Drawing.id.in_([UUID(d) for d in drawing_ids]))
                     drawings = (await db.execute(query)).scalars().all()
-                    if not drawing_ids:
-                        # 全部を読む仕事は、今の記録が無い図面（未読・中身が変わった・読めなかった）だけを読む
-                        settings = (await db.execute(select(Project.settings).where(
-                            Project.id == UUID(project_id)))).scalar_one_or_none()
-                        rows = [{"id": str(d.id), "content_sha256": d.content_sha256} for d in drawings]
-                        current, _unread, _failed = current_records(rows, settings)
-                        drawings = [d for d in drawings if str(d.id) not in current]
                     # 壁の候補の帯の幅の窓に使う壁リストの厚さ（案件の符号表・2026-11-15・W1 の読み）
                     from src.db.models import MemberSchedule
+                    from src.services.page_frames import load_page_frames
                     from src.services.wall_bands import schedule_from_rows
+                    from src.services.watches.drawing_words import wall_basis
 
                     schedule_rows = (await db.execute(select(MemberSchedule).where(
                         MemberSchedule.project_id == UUID(project_id)))).scalars().all()
                     wall_schedule = schedule_from_rows(schedule_rows)
                     # 取込の頁と図の対応（取り込んだ部材から取り戻す・2026-11-15 直し 1）と、読む頁（直し 3）の材料
-                    from src.services.page_frames import load_page_frames
-
                     frames_by_drawing = await load_page_frames(db, UUID(project_id))
+                    if not drawing_ids:
+                        # 全部を読む仕事は、今の記録が無い図面（未読・中身が変わった・読めなかった）と、壁の帯を読んだ時の
+                        # 材料（取込の対応・壁リスト・読みの版）が今と違う図面を読む（図面を上げた直後に読んだ記録には取込の
+                        # 部材が無い・2026-11-15 レビュー）
+                        settings = (await db.execute(select(Project.settings).where(
+                            Project.id == UUID(project_id)))).scalar_one_or_none()
+                        rows = [{"id": str(d.id), "content_sha256": d.content_sha256} for d in drawings]
+                        current, _unread, _failed = current_records(rows, settings)
+                        drawings = [d for d in drawings if str(d.id) not in current
+                                    or current[str(d.id)].get("wall_basis")
+                                    != wall_basis(frames_by_drawing.get(str(d.id)), wall_schedule)]
                     done, failed, pages = 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),

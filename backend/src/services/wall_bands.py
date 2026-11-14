@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Iterable
 from xml.etree import ElementTree as ET
 
-READER_VERSION = 1
+READER_VERSION = 2   # 版 2（2026-11-15）: 取込の対応・読む頁・通り芯の記号の書き方・斜めの線・細い群の帯
 PDFTOCAIRO_TIMEOUT_SECONDS = 60          # 頁ごとの時間の上限（床板の凡例の読みと同じ）
 MAX_SVG_BYTES = 50 * 1024 * 1024         # 頁ごとの SVG の大きさの上限
 MAX_SEGMENTS = 300_000                   # 頁ごとに数える線分の上限（超えたら帯を作らない）
@@ -354,11 +354,6 @@ def grid_label_lines(tokens: list[tuple[str, float, float, float, float]],
     return x_labels, y_labels
 
 
-def grid_label_reason(tokens: list[tuple[str, float, float, float, float]], exclude: set[str]) -> str | None:
-    """通り芯の記号の並びが決まらない理由（決まれば None）"""
-    return _grid_label_lines(tokens, exclude)[2]
-
-
 def _grid_label_lines(tokens, exclude):
     """通り芯の記号は、同じ書き方（頭の文字 X・XA・Y・YA…／数字だけ／英字／いろは）で、並びの順に番号が増える（減る）。
     梁・床の符号（b1・cb150b・S1）も縦や横に並ぶことがあるので、書き方ごとに並びを探し、番号が順に並ぶ物だけを採る
@@ -382,6 +377,7 @@ def _grid_label_lines(tokens, exclude):
     def candidates(across: int, along: int) -> list[tuple[tuple[int, int], str, list[tuple[str, float]], float]]:
         """書き方ごとに、across の向きにそろう（頁の 0.8% の中）並びで、番号が順に並ぶ物の候補（順位・書き方・記号・行の位置）"""
         found = []
+        seen: set[tuple[str, tuple]] = set()
         for prefix, items in groups.items():
             ordered = sorted(items, key=lambda item: item[across])
             start = 0
@@ -400,9 +396,12 @@ def _grid_label_lines(tokens, exclude):
                     continue
                 if not _plain_kind_ok(prefix, numbers, [p for _t, (_n, p, _s) in row], [s for _t, (_n, _p, s) in row]):
                     continue
+                labels = tuple((text, position) for text, (_n, position, _s) in row)
+                if (prefix, labels) in seen:
+                    continue             # ずらした窓で同じ並び（同じ記号の組）は 1 つにまとめる
+                seen.add((prefix, labels))
                 row_across = statistics.median(item[across] for item in ordered[start:end + 1])
-                found.append(((len(row), repeats(items, row, row_across, across, along)), prefix,
-                              [(text, position) for text, (_n, position, _s) in row], row_across))
+                found.append(((len(row), repeats(items, row, row_across, across, along)), prefix, list(labels), row_across))
         found.sort(key=lambda c: c[0], reverse=True)
         return found
 
@@ -419,7 +418,11 @@ def _grid_label_lines(tokens, exclude):
     pairs = [(x[0], y[0], x, y) for x in rows for y in columns
              if x[1] != y[1] and outside(x[3], y[2]) and outside(y[3], x[2])]
     if pairs:
-        _xr, _yr, x_best, y_best = max(pairs, key=lambda item: (item[0][0] + item[1][0], item[0], item[1]))
+        # 頭の文字つきの書き方の向きの数（通り芯と分かる書き方）→ 記号の数の合計 → 両端の記号の順。注記の番号の
+        # 縦の並び（1〜10）が Y1〜Y5 に数で勝たないようにする（2026-11-15 レビュー）
+        _xr, _yr, x_best, y_best = max(pairs, key=lambda item: (
+            (not item[2][1].startswith("#")) + (not item[3][1].startswith("#")),
+            item[0][0] + item[1][0], item[0], item[1]))
         x_prefix, x_labels, y_prefix, y_labels = x_best[1], x_best[2], y_best[1], y_best[2]
     else:
         x_prefix, x_labels = (rows[0][1], rows[0][2]) if rows else ("", [])
@@ -435,7 +438,8 @@ def _grid_label_lines(tokens, exclude):
 
 
 def page_grid(words: list[dict[str, Any]], size: tuple[float, float],
-              column_symbols: set[str] | None = None) -> dict[str, Any] | None:
+              column_symbols: set[str] | None = None,
+              labels: tuple[list, list, str | None] | None = None) -> dict[str, Any] | None:
     """頁の上の通り芯（記号の文字の位置・pt）と、図の範囲（通り芯の記号の位置の内側）。見つからなければ None。
 
     X の記号（横一列）は縦の通り芯の位置、Y の記号（縦一列）は横の通り芯の位置。図の範囲は、記号の並びの
@@ -444,7 +448,7 @@ def page_grid(words: list[dict[str, Any]], size: tuple[float, float],
     from src.services.drawing_text_reading import _tokens
 
     tokens = _tokens(words)
-    x_labels, y_labels = grid_label_lines(tokens, column_symbols or set())
+    x_labels, y_labels, _reason = labels if labels is not None else _grid_label_lines(tokens, column_symbols or set())
     if len(x_labels) < 2 or len(y_labels) < 2:
         return None
     width, height = size
@@ -610,7 +614,8 @@ def choose_scale(imported: dict[str, Any] | None, text_scale: dict[str, Any] | N
     """縮尺を、取込の対応・寸法の文字・図枠の縮尺の文字を照らして 1 つ決める（純な関数）。
 
     戻り値 (scale, 理由)。理由が None でなければ決めない（scale_conflict か no_scale・scale に全部の値を残す）。
-      1. 取込の対応が線の上（外れが躯体の線の中）: ほかの出どころが無いか、1 つでも合えば取込の値
+      1. 取込の対応が線の上（外れが躯体の線の中）: ほかの出どころが無いか、1 つでも合えば取込の値。取込だけが外れ、
+         寸法の文字と図枠が合う時は文字の値（import_disagrees の印。取込の部材の位置の誤りの疑いの材料）
       2. そうでなければ寸法の文字: 図枠の縮尺が無いか合えば文字の値。合わない時は、大まかな取込が文字か図枠の
          どちらかと合えば、合った 2 つの側（文字の値・図枠の値）。どれも合わなければ決めない
       3. 寸法の文字も無い: 大まかな取込と図枠の縮尺が合えば図枠の値。ほかは決めない"""
@@ -640,6 +645,10 @@ def choose_scale(imported: dict[str, Any] | None, text_scale: dict[str, Any] | N
         others = ([text] if text is not None else []) + [t["mm_per_pt"] for t in titles]
         if not others or any(_agree(exact, other) for other in others):
             return chosen(exact, "import")
+        if text is not None and any(_agree(text, t["mm_per_pt"]) for t in titles):
+            # 寸法の文字と図枠が合い、取込だけ外れる（取込の縮尺・位置の誤りの恐れ）。合った 2 つで読み、食い違いを残す
+            scale, _none = chosen(text, "text")
+            return {**scale, "import_disagrees": True}, None
     elif text is not None:
         if not titles and (approx is None or _agree(text, approx)):
             return chosen(text, "text")
@@ -767,13 +776,14 @@ class Line:
     dashed: bool
 
 
-def _join(page: PageLines, weight: float) -> list[Line]:
-    """躯体の太さ（以上）の軸に平行な線分を、位置（0.05pt）・太さ・線の種類ごとに長さの向きへつなぐ（すき間は線の太さまで）"""
+def _join(page: PageLines, weight: float, only: bool = False) -> list[Line]:
+    """躯体の太さ（以上。only なら その太さだけ）の軸に平行な線分を、位置（0.05pt）・太さ・線の種類ごとに長さの向きへ
+    つなぐ（すき間は線の太さまで）"""
     groups: dict[tuple[str, float, float, bool], list[tuple[float, float]]] = defaultdict(list)
     positions: dict[tuple[str, float, float, bool], list[float]] = defaultdict(list)
     for s in page.axis:
         width = _weight_class(s.width)
-        if width + 1e-9 < weight:
+        if width + 1e-9 < weight or (only and width > weight + 1e-9):
             continue
         # 束ねる鍵は 0.05pt 刻みの位置。線の位置は実際の位置の平均（丸めた位置で帯の幅を測ると 1/400 で最大 7mm ずれる）
         if abs(s.y1 - s.y0) <= abs(s.x1 - s.x0):
@@ -962,8 +972,9 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         return {**base, "status": "no_size", "reason": "頁の大きさが分からない"}
     if not page.lengths:
         return {**base, "status": "no_lines", "reason": "線の無い頁（画像の図面など）"}
-    # 通り芯の記号の並びを探す時、符号表の符号（G1・B1・C1…）は記号の候補から外す
-    text_grid = page_grid(words, page.size, set(schedule.types)) if words else None
+    # 通り芯の記号の並びを探す時、符号表の符号（G1・B1・C1…）は記号の候補から外す。並びは 1 回だけ探す（理由も同じ結果から）
+    labels = _grid_label_lines(_tokens_of(words), set(schedule.types)) if words else None
+    text_grid = page_grid(words, page.size, set(schedule.types), labels) if words else None
     text_scale = page_scale(text_grid, words, page.size) if text_grid is not None else None
     # 取込の対応（部材から取り戻した頁と図の対応・page_frames）。通り芯と縮尺の主な出どころ（2026-11-15 直し 1）
     imported = frame_measures(frame, page.size) if frame else None
@@ -1001,9 +1012,7 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         if not words:
             return {**base, "status": "no_text",
                     "reason": f"{known}。頁に文字の層が無い（文字が線で描かれている）ので、通り芯の記号と寸法の文字も読めない"}
-        from src.services.drawing_text_reading import _tokens
-
-        why = grid_label_reason(_tokens(words), set(schedule.types)) or "通り芯の記号の並び（縦・横それぞれ 2 本以上）が見つからない"
+        why = (labels[2] if labels else None) or "通り芯の記号の並び（縦・横それぞれ 2 本以上）・図の範囲が見つからない"
         return {**base, "status": "no_grid", "reason": f"{known}。頁の文字からも決まらない: {why}"}
     # 図の範囲は、記号の位置から決めた範囲と、通り芯の線の端から決めた範囲の両方の内側（2026-11-15 岐阜）。
     # 記号が片側だけの頁は、記号の範囲を反対側へ写すので広すぎることがあり、線の端は表題欄・詳細図の線が通り芯と
@@ -1077,7 +1086,7 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         band["weight_pt"] = None
         band["edges"] = "fill"
     second = weights.get("second")
-    thin = _pair(_join(page, second), max(low_pt, 0.0), high_pt) if second else []
+    thin = _pair(_join(page, second, only=True), max(low_pt, 0.0), high_pt) if second else []
     for band in thin:
         band["a_at"], band["b_at"] = band["a"].at, band["b"].at
         band["width_pt"] = band["b_at"] - band["a_at"]
@@ -1094,11 +1103,13 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
 
     def drop(reason: str, band: dict[str, Any], note: str | None = None) -> None:
         if band.get("thin") and reason != "thinner_lines":
-            return           # 細い群の帯は、躯体の太さなら残る物だけを thinner_lines に数える（ほかの理由の数を変えない）
+            # 細い群の帯は、躯体の太さなら残る物を thinner_lines に、ほかの理由で外れる物は thinner_lines_other に
+            # 数と長さだけ残す（ほかの理由の数は躯体の太さの帯のまま・黙って捨てない）
+            reason, note = "thinner_lines_other", reason
         entry = excluded.setdefault(reason, {"count": 0, "length_mm": 0.0, "samples": []})
         entry["count"] += 1
         entry["length_mm"] += (band["hi"] - band["lo"]) * mm_per_pt
-        if len(entry["samples"]) < MAX_EXCLUDED_SAMPLES:
+        if len(entry["samples"]) < MAX_EXCLUDED_SAMPLES and reason != "thinner_lines_other":
             entry["samples"].append(_public(band, grid, mm_per_pt, page.size, note=note))
 
     for index, band in enumerate(candidates):
@@ -1309,7 +1320,7 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
     frame = measures.get("frame") or {}
     kept = {
         "scale": {k: scale.get(k) for k in ("mm_per_pt", "supporting_spans", "spans", "paper", "title_scales",
-                                            "agrees_with_title", "source", "checks", "agrees", "conflict")
+                                            "agrees_with_title", "source", "checks", "agrees", "conflict", "import_disagrees")
                   if scale.get(k) is not None} or None,
         "frame": {k: frame.get(k) for k in ("source", "points", "members", "from_deleted", "mm_per_pt", "mm_per_pt_axes",
                                             "residual_mm", "usable", "reason") if frame.get(k) is not None} or None,

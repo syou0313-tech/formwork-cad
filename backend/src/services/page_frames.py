@@ -15,27 +15,16 @@
 """
 from __future__ import annotations
 
-import math
 import statistics
 from typing import Any, Iterable, Mapping
 
+from src.services.grid_positions import ALIGNED_TOLERANCE_M as MODEL_SPREAD_M  # 同じ通り芯の図の座標の許し（1cm）
+from src.services.grid_positions import _finite, _get
+
 POINT_TYPES = ("COL", "FND")          # 頁の箱の中心が位置になる部材（線の部材は箱と位置の向きが合わない取込がある）
 LABEL_SPREAD = 0.002                 # 同じ通り芯の名前の柱の箱の中心の散らばりの許し（頁に対する割合。A1 で約 1.7mm）
-MODEL_SPREAD_M = 0.01                # 同じ通り芯の名前の柱の図の座標の散らばりの許し（grid_positions と同じ 1cm）
 MIN_POINTS = 3                       # 名前の無い当てはめに要る柱・基礎の数
 MIN_SPAN = 0.05                      # 当てはめに使う頁の位置の広がりの下限（頁に対する割合）。狭いと縮尺が決まらない
-
-
-def _get(row: Any, key: str, default=None):
-    if isinstance(row, Mapping):
-        return row.get(key, default)
-    return getattr(row, key, default)
-
-
-def _finite(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def _box(value) -> tuple[float, float, float, float] | None:

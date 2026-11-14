@@ -746,3 +746,62 @@ def test_plain_labels_closer_than_their_size_are_not_grid_labels():
     result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
     assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["X2"]
     assert result["grid"]["x"].keys() == {"Y1", "Y2", "Y3", "Y4"}
+
+
+# ---------------------------------------------------------------------------------------------
+# code-review の直し（2026-11-15 直し 1〜6 の後）
+# ---------------------------------------------------------------------------------------------
+def test_letter_prefixed_labels_win_over_a_longer_column_of_plain_numbers():
+    """頭の文字つきの記号（Y1〜）は、図の外に縦に並ぶ注記の番号（1〜10）より先にする（数で負けても通り芯と分かる書き方）"""
+    notes = [word(str(i), 1100.0, 120.0 + i * 60.0) for i in range(1, 11)]          # 右の余白の注記の番号
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=page_words() + notes)
+    assert result["status"] == "ok" and result["grid"]["y"].keys() == set(YS)
+
+
+def test_text_and_title_that_agree_win_over_an_import_that_disagrees():
+    """取込の対応が線の上でも、寸法の文字と図枠の縮尺の 2 つが合い取込だけが外れる時は、2 つの値で読み、食い違いの印を残す"""
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, page_words(), SCHEDULE, frame=import_frame(spacing_mm=4200.0))
+    scale = result["measures"]["scale"]
+    assert result["status"] == "ok" and scale["source"] == "text" and scale["import_disagrees"] is True
+    assert scale["mm_per_pt"] == pytest.approx(MM_PER_PT, rel=0.01)
+
+
+def test_thin_bands_dropped_for_other_reasons_are_counted_without_samples():
+    mid = 0.36
+    filler_mid = [Segment(210.0, 500.0 + i * 3, 330.0, 500.0 + i * 3, mid) for i in range(8)]
+    outside = h_band(600.0, 700.0, 800.0, weight=mid)                                  # 図の外の細い帯
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]) + filler_mid + outside)
+    other = result["excluded"]["thinner_lines_other"]
+    assert other["count"] >= 1 and other["samples"] == []
+    assert "out_of_figure" not in result["excluded"]           # ほかの理由の数は躯体の太さの帯のまま
+
+
+def test_lines_of_only_one_weight_are_joined_for_the_thinner_group():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + h_band(500.0, 210.0, 300.0, weight=0.36))
+    assert {line.width for line in WB._join(page, 0.36, only=True)} == {0.36}
+    assert {line.width for line in WB._join(page, 0.36)} == {0.36, STRUCT}
+
+
+def test_pages_beyond_the_page_count_and_src_titles():
+    from src.services.watches.drawing_words import wall_band_pages
+
+    read, skipped = wall_band_pages({1: []}, {}, {1: {"members": 3}, 9: {"members": 2}}, None, page_count=5)
+    assert set(read) == {1} and "頁数を超えている" in skipped[9]
+    read, skipped = wall_band_pages({1: [], 2: []}, {"1": {"title": "鉄骨鉄筋コンクリート造 2階伏図"},
+                                                     "2": {"title": "鉄骨梁伏図"}}, {}, None)
+    assert set(read) == {1} and "鉄骨" in skipped[2]
+
+
+def test_reading_basis_changes_with_the_import_and_the_wall_list(tmp_path, monkeypatch):
+    """記録に壁の帯を読んだ時の材料の鍵（読みの版・壁リスト・取込の対応）を残し、取込の後に違えば読み直す材料にする"""
+    from src.services.watches import drawing_words as DW
+
+    empty = DW.wall_basis({}, SCHEDULE)
+    imported = DW.wall_basis({2: import_frame()}, SCHEDULE)
+    assert empty["frames"] == {} and list(imported["frames"]) == ["2"] and empty != imported
+    assert DW.wall_basis({2: import_frame()}, SCHEDULE) == imported                     # 同じ材料なら同じ鍵
+    assert DW.wall_basis({2: import_frame()}, WallSchedule(thicknesses={"W20": 200.0})) != imported
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {1: page_words() + _title("2階伏図"), 2: []})
+    record = DW.read_drawing(_two_page_pdf(tmp_path), 2, SCHEDULE)
+    assert record["wall_basis"] == empty
