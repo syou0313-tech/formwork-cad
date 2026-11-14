@@ -1,7 +1,7 @@
 {
- "generated_at_utc": "2026-11-14T10:14:34.664278+00:00",
+ "generated_at_utc": "2026-11-14T12:31:44.002882+00:00",
  "watch": {
-  "commit": "4201810d017b3131f3b39e19ad352285712bdb54",
+  "commit": "75ae2adf33858eccb4ab87056e40076f97582b3b",
   "projects": 14,
   "with_drawings": 8,
   "errors": 0,
@@ -28,8 +28,8 @@
   "overcount_projects": 4,
   "overcount_items": 4,
   "approved_projects": 0,
-  "started_at_utc": "2026-11-14T10:14:05.219319+00:00",
-  "finished_at_utc": "2026-11-14T10:14:34.664278+00:00"
+  "started_at_utc": "2026-11-14T12:31:15.807384+00:00",
+  "finished_at_utc": "2026-11-14T12:31:44.002882+00:00"
  },
  "cleanup": {
   "containers_left": [],
@@ -38,11 +38,11 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-14T10:14:41.516813+00:00"
+  "finished_at_utc": "2026-11-14T12:31:51.310808+00:00"
  },
  "regression": {
   "old_commit": "8bdb94b0f1684689abbbb9a698338752bc6a9fdc",
-  "new_commit": "4201810d017b3131f3b39e19ad352285712bdb54",
+  "new_commit": "75ae2adf33858eccb4ab87056e40076f97582b3b",
   "projects": 12,
   "members": 3399,
   "changed_members": 5,
@@ -64,12 +64,12 @@
     "volume_checks": [
      {
       "project": "05cb8240",
-      "seconds": 2.8,
+      "seconds": 2.3,
       "text": ": 正味の立体 157 個のうち、箱の差の結果で測った 157 個（残りは ST_Volume）・立体 586.288m³・正味 528.871m³"
      },
      {
       "project": "1b833a18",
-      "seconds": 7.5,
+      "seconds": 7.0,
       "text": ": 正味の立体 471 個のうち、箱の差の結果で測った 471 個（残りは ST_Volume）・立体 1758.865m³・正味 1586.614m³"
      },
      {
@@ -79,12 +79,12 @@
      },
      {
       "project": "3fdb2949",
-      "seconds": 0.3,
+      "seconds": 0.2,
       "text": ": 正味の立体 16 個のうち、箱の差の結果で測った 16 個（残りは ST_Volume）・立体 48.992m³・正味 46.511m³"
      },
      {
       "project": "45e3180f",
-      "seconds": 2.5,
+      "seconds": 2.4,
       "text": ": 正味の立体 157 個のうち、箱の差の結果で測った 157 個（残りは ST_Volume）・立体 586.288m³・正味 528.871m³"
      },
      {
@@ -94,7 +94,7 @@
      },
      {
       "project": "675d1261",
-      "seconds": 6.1,
+      "seconds": 5.8,
       "text": ": 正味の立体 364 個のうち、箱の差の結果で測った 363 個（残りは ST_Volume）・立体 5968.176m³・正味 5223.823m³"
      },
      {
@@ -104,22 +104,22 @@
      },
      {
       "project": "b4491018",
-      "seconds": 1.4,
+      "seconds": 0.7,
       "text": ": 正味の立体 43 個のうち、箱の差の結果で測った 43 個（残りは ST_Volume）・立体 379.187m³・正味 294.232m³"
      },
      {
       "project": "bb491873",
-      "seconds": 12.1,
+      "seconds": 12.5,
       "text": ": 正味の立体 785 個のうち、箱の差の結果で測った 785 個（残りは ST_Volume）・立体 2931.442m³・正味 2644.204m³"
      },
      {
       "project": "c615783c",
-      "seconds": 7.3,
+      "seconds": 7.9,
       "text": ": 正味の立体 471 個のうち、箱の差の結果で測った 471 個（残りは ST_Volume）・立体 1758.865m³・正味 1586.614m³"
      },
      {
       "project": "cd781ad8",
-      "seconds": 12.1,
+      "seconds": 11.6,
       "text": ": 正味の立体 785 個のうち、箱の差の結果で測った 785 個（残りは ST_Volume）・立体 2931.442m³・正味 2644.357m³"
      }
     ]
@@ -128,56 +128,56 @@
   "seconds": {
    "05cb8240": [
     30.2,
-    30.3
+    28.2
    ],
    "1b833a18": [
     139.2,
-    135.3
+    124.7
    ],
    "3e5a24a9": [
     52.5,
-    40.3
+    36.2
    ],
    "3fdb2949": [
     14.1,
-    16.1
+    14.1
    ],
    "45e3180f": [
     66.5,
-    66.5
+    62.3
    ],
    "462a2e57": [
     90.8,
-    78.7
+    74.4
    ],
    "675d1261": [
     371.1,
-    241.9
+    227.3
    ],
    "a356218a": [
     14.1,
-    16.2
+    16.1
    ],
    "b4491018": [
     50.3,
-    38.3
+    36.2
    ],
    "bb491873": [
     235.9,
-    228.0
+    209.1
    ],
    "c615783c": [
     134.9,
-    133.2
+    124.7
    ],
    "cd781ad8": [
     217.1,
-    217.9
+    207.3
    ]
   },
   "dump_sha256_by_commit": {
    "8bdb94b": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
-   "4201810": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+   "75ae2ad": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
   }
  },
  "dump_sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
