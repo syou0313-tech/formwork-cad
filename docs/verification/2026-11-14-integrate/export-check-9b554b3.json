@@ -1,0 +1,56 @@
+{
+ "commit": "9b554b306ae8fcaacdf13e0953ec2071faf5a511",
+ "approved_projects": 0,
+ "passed": true,
+ "started_at_utc": "2026-11-14T03:14:41.669975+00:00",
+ "finished_at_utc": "2026-11-14T03:14:53.969363+00:00",
+ "rechecked_at_utc": "2026-11-14T03:16:17.481994+00:00",
+ "projects": {
+  "462a2e57": {
+   "passed": true,
+   "overcount_items": 1,
+   "unknown_only": 1,
+   "approved": false,
+   "checks": {
+    "excel_overcount_row": true,
+    "excel_notice_has_overcount": true,
+    "excel_premise_note": true,
+    "excel_unknown_is_not_zero": true,
+    "pdf_overcount_row": true,
+    "pdf_notice_has_overcount": true,
+    "pdf_premise_note": true,
+    "pdf_unknown_is_not_zero": true
+   }
+  },
+  "a356218a": {
+   "passed": true,
+   "overcount_items": 1,
+   "unknown_only": 1,
+   "approved": false,
+   "checks": {
+    "excel_overcount_row": true,
+    "excel_notice_has_overcount": true,
+    "excel_premise_note": true,
+    "excel_unknown_is_not_zero": true,
+    "pdf_overcount_row": true,
+    "pdf_notice_has_overcount": true,
+    "pdf_premise_note": true,
+    "pdf_unknown_is_not_zero": true
+   }
+  },
+  "b4491018": {
+   "passed": true,
+   "overcount_items": 1,
+   "unknown_only": 0,
+   "approved": false,
+   "checks": {
+    "excel_overcount_row": true,
+    "excel_notice_has_overcount": true,
+    "excel_premise_note": true,
+    "pdf_overcount_row": true,
+    "pdf_notice_has_overcount": true,
+    "pdf_premise_note": true
+   }
+  }
+ }
+}
