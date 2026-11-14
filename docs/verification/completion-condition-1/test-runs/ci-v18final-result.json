@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-14T05:23:18.327034+00:00",
+ "label": "v18final",
+ "git_head": "90dcfa20e0011d2b580adda707e6254e893c676a",
+ "git_branch": "feat/v18-tjunction",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "70b46143f0454010cca11533ac8eeb2c3e0e4f3ba4a1a7d08dbba44230560e4a",
+ "conventions_doc_sha256": "75f2560d052d81ae653964b0df6af81568329c4e401c8139d7368b26ffc4233a",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1746.6,
+ "alembic_ran": true,
+ "summary_line": "========== 5679 passed, 18 skipped, 2 warnings in 1768.38s (0:29:28) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5697",
+   "time": "1768.313",
+   "timestamp": "2026-11-14T05:23:33.137929+00:00",
+   "hostname": "cc26c2945589"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-14T05:53:11.579551+00:00"
+}
