@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-14T15:53:09.981102+00:00",
+ "label": "avci2",
+ "git_head": "f4607690be3b4e69d394b27d0c9b5f04483baf81",
+ "git_branch": "fix/after-v19",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "da073bc17566c5c211e0b478b0773ff86909d3e8528818590baaa9adbb83dd57",
+ "conventions_doc_sha256": "990b3777f8b98c5fc661761108079f01c2e924e2443550f7f23e10a03687dcb5",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 2248.9,
+ "alembic_ran": true,
+ "summary_line": "========== 5800 passed, 18 skipped, 2 warnings in 2280.24s (0:38:00) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5818",
+   "time": "2280.125",
+   "timestamp": "2026-11-14T15:53:28.024842+00:00",
+   "hostname": "f3f649b52a4f"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-14T16:31:42.525214+00:00"
+}
