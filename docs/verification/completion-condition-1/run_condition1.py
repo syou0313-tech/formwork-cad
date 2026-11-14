@@ -640,6 +640,15 @@ def watch():
                                     count=(row.get("fix") or {}).get("count")) for row in legends]
         item["slab_legend_checks"] = [dict(result=c["result"], detail=c["detail"]) for c in data["checks"]
                                       if c["watch"] == "slab_legend"]
+        # 反映 1 回目の表（2026-11-14・壁打ちの決め）: (a) 数えすぎの恐れの側の欄（底盤の候補など・帳票の未確定の文に足す量）、
+        # (b) 図面に有る階・部材にならない符号の疑い（題は顧客の符号を含むので非公開の側だけ）、(c) 承認済みの案件か
+        # （承認済みの帳票には未確定の文も未回答の前提も出さない＝export_notice の作り）
+        over = data.get("overcount") or {}
+        item["overcount"] = dict(items=len(over.get("items") or []), totals=over.get("totals"), stale=over.get("stale"))
+        item["drawing_set_titles"] = [row["title"] for row in data["suspicions"] if row["kind"] == "drawing_set"]
+        item["import_discards_titles"] = [row["title"] for row in data["suspicions"] if row["kind"] == "import_discards"]
+        item["approved"] = psql(f"select coalesce(settings->>'status', '') = 'approved' from projects "
+                                f"where id = '{pid}'") == "t"
         print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), len(legends), flush=True)
     record["finished_at_utc"] = now()
     write_private(PRIVATE / f"watch-{state['commit'][:7]}.json", record)
@@ -656,7 +665,13 @@ def watch():
                    slab_legend=sum(len(i.get("slab_legend") or []) for i in record["projects"].values()),
                    slab_legend_pages=sum(len(i.get("slab_legend_checks") or []) for i in record["projects"].values()),
                    slab_legend_by_project={k: [s["key"] for s in i["slab_legend"]] for k, i in record["projects"].items()
-                                           if i.get("slab_legend")})
+                                           if i.get("slab_legend")},
+                   # 反映 1 回目の表の数（案件ごとの中身は非公開の側）
+                   by_kind={kind: sum((i.get("by_kind") or {}).get(kind, 0) for i in record["projects"].values())
+                            for kind in sorted({k for i in record["projects"].values() for k in (i.get("by_kind") or {})})},
+                   overcount_projects=sum(1 for i in record["projects"].values() if (i.get("overcount") or {}).get("items")),
+                   overcount_items=sum((i.get("overcount") or {}).get("items") or 0 for i in record["projects"].values()),
+                   approved_projects=sum(1 for i in record["projects"].values() if i.get("approved")))
     # 流した時刻を流すたびに書く（前の流しの記録の時刻のまま、別の版の結果を書かない・2026-11-13 壁打ちの指摘）
     summary.update(started_at_utc=record["started_at_utc"], finished_at_utc=record["finished_at_utc"])
     result = json.loads(RESULT.read_text()) if RESULT.exists() else {}
