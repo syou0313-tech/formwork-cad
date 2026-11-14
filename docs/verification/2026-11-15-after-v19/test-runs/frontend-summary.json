@@ -1,0 +1,101 @@
+{
+  "commit": "011354c6f0dfdedfb931668062c5aaa59c89cf15",
+  "image": "sha256:569aafa6d5ec5d3484a9342a8e756c7b7e7cf9a2d2d5d9d1b5c3f62140a74211",
+  "checks": [
+    {
+      "name": "install",
+      "command": [
+        "npm",
+        "ci"
+      ],
+      "exit_code": 0,
+      "seconds": 52.51
+    },
+    {
+      "name": "typegen",
+      "command": [
+        "npx",
+        "next",
+        "typegen"
+      ],
+      "exit_code": 0,
+      "seconds": 1.06
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "npx",
+        "tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "exit_code": 0,
+      "seconds": 13.37
+    },
+    {
+      "name": "audit",
+      "command": [
+        "npm",
+        "audit",
+        "--omit=dev",
+        "--audit-level=moderate"
+      ],
+      "exit_code": 0,
+      "seconds": 0.65
+    },
+    {
+      "name": "lint",
+      "command": [
+        "npm",
+        "run",
+        "lint"
+      ],
+      "exit_code": 0,
+      "seconds": 10.5
+    },
+    {
+      "name": "tests",
+      "command": [
+        "npm",
+        "test",
+        "--",
+        "--run"
+      ],
+      "exit_code": 0,
+      "seconds": 73.14
+    },
+    {
+      "name": "build",
+      "command": [
+        "docker",
+        "build",
+        "--pull=false",
+        "--progress=plain",
+        "--tag",
+        "formwork-cad-frontend:after-v19-011354c",
+        "--iidfile",
+        "/tmp/cad-after-v19-build-0rgr7v_r/image-id",
+        "/tmp/cad-after-v19-build-0rgr7v_r/frontend"
+      ],
+      "exit_code": 0,
+      "seconds": 97.86
+    }
+  ],
+  "test_files_passed": 89,
+  "test_files_skipped": 1,
+  "tests_passed": 1337,
+  "tests_skipped": 5,
+  "production_audit_vulnerabilities": 0,
+  "raw_result_sha256": "241ce383b8ae83ffd271690d6943a69f1c95e09f76b4710601418391812ece15",
+  "log_sha256": {
+    "install": "11a664677efb5165c5d725e16d2fc6ad456b61bb3cd266972a6490f45963030b",
+    "typegen": "419b028e87767bcd84e7c3e47e3a86e47c0d698369d0a14a7bc5622ff2f3bb3c",
+    "typecheck": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "audit": "6d8c5c8f3d7684adb070417bd608d01ae90aa3dc26a65af03ffda4955f38d9a3",
+    "lint": "3e278dc348cb869008cd3aa694bcdfa879cae73600323b425591e281d4012657",
+    "tests": "7868faa17073b1dac27def6dc896fe77f507c40cf174552a9d1b78d0506e40ac",
+    "build": "f7e3fb2298203b7310ce69d5265004d88dfcf847db90a9933565a2ff0f7de3e8"
+  },
+  "note": "原結果を変更せず件数とログ指紋を別に記録。依存導入の全依存監査表示12件（開発用を含む）と、本番用依存監査0件は区別する。"
+}

@@ -1,0 +1,165 @@
+{
+  "started_at": "2026-11-14T20:43:30.409Z",
+  "checks": [
+    {
+      "name": "初回の計算がHTTPから処理担当を通って完了",
+      "passed": true,
+      "detail": "success"
+    },
+    {
+      "name": "形の計算後の実際の失敗が完了・注意になる",
+      "passed": true,
+      "detail": "B系統の幾何計算は完了しましたが、A式の積算に失敗しました。要再計算です"
+    },
+    {
+      "name": "新しい形の面積と以前の体積が実際に保存されている",
+      "passed": true,
+      "detail": {
+        "before": [
+          7.2,
+          7.2,
+          1.08
+        ],
+        "mixed": [
+          7.2,
+          9.6,
+          1.08
+        ]
+      }
+    },
+    {
+      "name": "1366: 要再計算の説明が途中更新を伝える",
+      "passed": true,
+      "detail": "部材の更新（2026/11/14 20:43:32）。現在の入力・設定での計算が完了していません。保存済みの数量には、途中まで更新された値が含まれる場合があります。提出前に再計算してください。"
+    },
+    {
+      "name": "1366: 面積列の見出しは要再計算",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1366: 底受けも途中更新を説明する",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1366: 未選択の入力確認は実行できない",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1366: 取込画面を送信せず開閉できる",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 要再計算の説明が途中更新を伝える",
+      "passed": true,
+      "detail": "部材の更新（2026/11/14 20:43:32）。現在の入力・設定での計算が完了していません。保存済みの数量には、途中まで更新された値が含まれる場合があります。提出前に再計算してください。"
+    },
+    {
+      "name": "1920: 面積列の見出しは要再計算",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 底受けも途中更新を説明する",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 未選択の入力確認は実行できない",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 取込画面を送信せず開閉できる",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "internal-breakdown: 実失敗後の帳票は未確定・再計算待ち・途中更新の可能性",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "excel: 実失敗後の帳票は未確定・再計算待ち・途中更新の可能性",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "pdf: 実失敗後の帳票は未確定・再計算待ち・途中更新の可能性",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "案件一覧も途中更新を説明する",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "失敗注入を解除して画面から再計算すると完了する",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1366: 成功後は要再計算の印が消える",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 成功後は要再計算の印が消える",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "再計算後は面積と体積の両方が新しい値",
+      "passed": true,
+      "detail": [
+        9.6,
+        9.6,
+        1.44
+      ]
+    },
+    {
+      "name": "1366: 管理画面を表示できる",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 管理画面を表示できる",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ページの実行エラー0",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "意図しない書込要求0",
+      "passed": true,
+      "detail": []
+    }
+  ],
+  "page_errors": [],
+  "unexpected_writes": [],
+  "dev_diagnostics": [],
+  "screenshots": [
+    "notice-failed-1366.png",
+    "notice-bottom-1366.png",
+    "notice-import-1366.png",
+    "notice-failed-1920.png",
+    "notice-bottom-1920.png",
+    "notice-import-1920.png",
+    "notice-success-1366.png",
+    "notice-success-1920.png",
+    "notice-admin-1366.png",
+    "notice-admin-1920.png"
+  ],
+  "frontend_image": "sha256:569aafa6d5ec5d3484a9342a8e756c7b7e7cf9a2d2d5d9d1b5c3f62140a74211",
+  "source_commit": "011354c6f0dfdedfb931668062c5aaa59c89cf15",
+  "backend_frozen_sha256": "7c985704cad745e547458357e4b50f8de862fd296164be2661da5395ea3c1d7e",
+  "passed": true,
+  "finished_at": "2026-11-14T20:43:47.936Z"
+}
