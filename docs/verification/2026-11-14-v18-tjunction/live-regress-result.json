@@ -1,0 +1,121 @@
+{
+ "generated_at_utc": "2026-11-14T04:44:50.215921+00:00",
+ "watch": {
+  "commit": "8bdb94b0f1684689abbbb9a698338752bc6a9fdc",
+  "projects": 14,
+  "with_drawings": 8,
+  "errors": 0,
+  "suspicions": 38,
+  "beam_tops": 0,
+  "beam_tops_by_project": {},
+  "slab_tops": 0,
+  "slab_tops_by_project": {},
+  "slab_legend": 0,
+  "slab_legend_pages": 0,
+  "slab_legend_by_project": {},
+  "by_kind": {
+   "connectivity": 3,
+   "drawing_set": 15,
+   "expected_elevator": 3,
+   "expected_kind": 5,
+   "expected_parapet": 4,
+   "expected_stairs": 4,
+   "fallback_formula": 1,
+   "fallback_level": 1,
+   "position_drift": 2
+  },
+  "overcount_projects": 3,
+  "overcount_items": 3,
+  "approved_projects": 0,
+  "started_at_utc": "2026-11-14T04:44:21.487635+00:00",
+  "finished_at_utc": "2026-11-14T04:44:50.215921+00:00"
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-14T04:44:55.904278+00:00"
+ },
+ "regression": {
+  "old_commit": "f242fd43d1358ff1feedea8748f2fa4ec908017f",
+  "new_commit": "8bdb94b0f1684689abbbb9a698338752bc6a9fdc",
+  "projects": 12,
+  "members": 3399,
+  "changed_members": 15,
+  "all_completed": true,
+  "base_slab_marked_members": 0,
+  "ground_slab_marked_members": 3,
+  "worker_log": {
+   "old": {
+    "received": 12,
+    "succeeded": 12,
+    "raised": 0,
+    "tracebacks": 0
+   },
+   "new": {
+    "received": 12,
+    "succeeded": 12,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "seconds": {
+   "05cb8240": [
+    30.2,
+    30.2
+   ],
+   "1b833a18": [
+    118.7,
+    139.2
+   ],
+   "3e5a24a9": [
+    46.3,
+    52.5
+   ],
+   "3fdb2949": [
+    10.1,
+    14.1
+   ],
+   "45e3180f": [
+    50.3,
+    66.5
+   ],
+   "462a2e57": [
+    66.4,
+    90.8
+   ],
+   "675d1261": [
+    358.4,
+    371.1
+   ],
+   "a356218a": [
+    10.1,
+    14.1
+   ],
+   "b4491018": [
+    46.4,
+    50.3
+   ],
+   "bb491873": [
+    211.8,
+    235.9
+   ],
+   "c615783c": [
+    118.7,
+    134.9
+   ],
+   "cd781ad8": [
+    195.0,
+    217.1
+   ]
+  },
+  "dump_sha256_by_commit": {
+   "f242fd4": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
+   "8bdb94b": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+  }
+ },
+ "dump_sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+}
