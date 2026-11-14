@@ -252,7 +252,7 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
             options=(Option("add", "階を足して伏図を取り込む", resolves=False),
                      Option("none", "型枠は無い（鉄骨など）", resolves=True, condition=f"{label}は型枠の対象外"),
                      Option("separate", "別途（この見積に含めない）", resolves=True, condition=f"{label}の型枠は別途")),
-            recommended="add", fingerprint=fingerprint_of([KIND, "drawing_floor", key])))
+            recommended="add", convention=22, fingerprint=fingerprint_of([KIND, "drawing_floor", key])))
         checks.append(dict(watch=KIND, label=LABEL, target=f"図面の {label}", result="suspect",
                            detail="・".join(item["evidence"][:2]) + level_text))
     old_records = sum(1 for record in records.values() for entry in (record.get("pages") or {}).values()

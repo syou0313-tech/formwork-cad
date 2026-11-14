@@ -100,6 +100,15 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     DrawingConvention(21, "小梁の天端は床板の下端で書かれる（「小梁天端 = スラブ下端とする」）", True,
                       ("watches.beam_tops._slab_level", "drawing_text_reading.beam_top_notes"),
                       ("test_watch_beam_tops.py",), found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(22, "1 枚の頁に 2 つの伏図が描かれる（図名「R階伏図・PHR階伏図」・頁の中の小さな図の題「PHR階伏図」）。2 つ目の階の床の高さは基準の階からの差で書かれる（「スラブ天端レベルは、RFL+4,000」）", True,
+                      ("drawing_text_reading.plan_titles_in_page", "drawing_text_reading.level_offset_notes",
+                       "watches.drawing_set.drawing_floors", "watches.import_discards.skipped_floors_of_page"),
+                      ("test_watch_drawing_set.py", "test_drawing_text_reading.py", "test_watch_import_discards.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(23, "片持ちの梁・床板は 1 本ずつ符号を書かず、1 か所の注記で示す（「片持梁:cb50A」「スラブ:CS15」と破線の対）", True,
+                      ("drawing_text_reading.page_symbols", "watches.import_discards.page_symbol_candidates"),
+                      ("test_watch_import_discards.py", "test_drawing_text_reading.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
