@@ -22,7 +22,8 @@ from src.services.internal_breakdown_export_service import SUMMARY_ROW
 from src.services.quantity_read_service import QuantityReadService
 
 NON_DEFAULT = {"structure_type": "wall", "same_type_order": "ns_first",
-               "foundation_beam_column": "beam_through", "cross_floor_contacts": False}
+               "foundation_beam_column": "beam_through", "cross_floor_contacts": False,
+               "lowest_column_bottom": "floor"}
 
 
 async def _project(db, organization, user, settings=None, name="積算の扱い"):
@@ -39,6 +40,7 @@ def test_rule_notes_state_each_option_and_whether_it_is_the_default():
         "同じ種類の部材が交わる所: 東西方向の部材を先に計る（既定・基準どおり）",
         "基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）（既定・基準どおり）",
         "別の階に登録した部材との重なり・接続: 判定する（既定・基準どおり）",
+        "最下階の柱と基礎柱: 最下階の柱は基礎梁上面から・基礎柱も数える（既定・基準どおり）",
         EDGE_FACE_RULE_NOTE,
     ]
     notes = calculation_rule_notes(NON_DEFAULT)
@@ -47,7 +49,9 @@ def test_rule_notes_state_each_option_and_whether_it_is_the_default():
     assert notes[2] == ("基礎梁と柱の取り合い: 基礎梁を通す（柱を基礎梁で切る）"
                         "（案件の設定。既定は柱を通す（基礎梁は柱の面から面まで））")
     assert notes[3] == "別の階に登録した部材との重なり・接続: 判定しない（階ごとに独立）（案件の設定。既定は判定する）"
-    assert notes[4] == EDGE_FACE_RULE_NOTE
+    assert notes[4] == ("最下階の柱と基礎柱: 柱は階の床から（基礎梁上面から延ばさない）"
+                        "（案件の設定。既定は最下階の柱は基礎梁上面から・基礎柱も数える）")
+    assert notes[5] == EDGE_FACE_RULE_NOTE
 
 
 def test_generic_export_without_notes_prints_the_defaults():

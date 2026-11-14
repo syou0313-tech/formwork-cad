@@ -65,7 +65,9 @@ def test_conditions_lines_and_sheet():
 
 async def _project(db, organization, user):
     """1 階の床板が無い 2 階建て（保存された数量つき＝帳票が出せる）"""
-    project = Project(id=uuid4(), name="見張りの帳票", organization_id=organization.id, created_by=user.id)
+    # 基礎を入れていない建物。柱の置かれ方の問いは test_watch_lowest_columns.py で見る（柱は階の床から・2026-11-14）
+    project = Project(id=uuid4(), name="見張りの帳票", organization_id=organization.id, created_by=user.id,
+                      settings={"lowest_column_bottom": "floor"})
     floors = {name: Floor(id=uuid4(), project_id=project.id, name=name, elevation=z) for name, z in LEVELS}
     db.add_all([project, *floors.values()])
     await db.commit()

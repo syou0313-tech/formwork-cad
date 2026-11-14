@@ -20,10 +20,15 @@ SPAN = 6.0
 LEVELS = (("1F", 0.0), ("2F", 4.0), ("RF", 8.0))
 
 
+# この試験の建物は基礎を入れていない（床の見張りの試験）。柱の置かれ方の問い（最下階の柱・基礎柱）は
+# test_watch_lowest_columns.py で見るので、ここでは「柱は階の床から」の設定で出さない（2026-11-14）
+NO_COLUMN_QUESTIONS = {"lowest_column_bottom": "floor"}
+
+
 async def _project(db, organization, user, *, first_floor_slabs=False, settings=None):
     """3×2 の柱の格子の 2 階建て。1 階の床板は既定で無い（見張りが気づく形）"""
     project = Project(id=uuid4(), name="見張り", organization_id=organization.id, created_by=user.id,
-                      settings=settings)
+                      settings={**NO_COLUMN_QUESTIONS, **(settings or {})})
     floors = {name: Floor(id=uuid4(), project_id=project.id, name=name, elevation=z) for name, z in LEVELS}
     db.add_all([project, *floors.values()])
     await db.commit()

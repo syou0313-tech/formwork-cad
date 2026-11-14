@@ -137,7 +137,11 @@ async def put_watch_answers(
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
 ):
-    """疑いへの答えと、区切りの値の上書きを保存する（面積は変えない・要再計算の印は付けない）"""
+    """疑いへの答えと、区切りの値の上書きを保存する（面積は変えない）。
+
+    要再計算の印は付けない。ただし最下階の柱の答えのうち数量を変える種類（天端が 2 通り・基礎の天端が上・基礎が入力に無い）
+    を変えた時は、計算がその答えで柱の下端を決めるので要再計算の印を立てる（2026-11-14）。
+    """
     if not has_permission(current_user.role, Role.MEMBER):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="見落としの疑いに答える権限がありません")
     await _project(db, project_id, org_id)
@@ -193,7 +197,21 @@ async def put_watch_answers(
             old_value={SETTING_ANSWERS: {key: before.get(key) for key in sorted(changed)}},
             new_value={SETTING_ANSWERS: {key: saved.get(key) for key in sorted(changed)}},
         )])
+        quantity_keys = sorted(key for key in changed if _changes_column_quantities(key))
+        if quantity_keys:
+            from src.services.calculation_staleness import mark_stale
+
+            await mark_stale(db, project_id, "最下階の柱の答え")
     return await run_watches(db, project)
+
+
+def _changes_column_quantities(key: str) -> bool:
+    """答えが柱の下端（数量）を変える最下階の柱の問いか（鍵は lowest_column:<種類>:<階>）"""
+    from src.services.watches.lowest_columns import KEY_PREFIX, QUANTITY_KINDS
+
+    if not key.startswith(KEY_PREFIX):
+        return False
+    return key[len(KEY_PREFIX):].split(":", 1)[0] in QUANTITY_KINDS
 
 
 VALUE_LIMIT_M = 10.0   # 「その他の値」の天端の範囲（階の床から ±10m）

@@ -245,3 +245,37 @@ async def test_decisions_are_rewritten_on_every_calculation(async_db_session, te
     rows = (await db.execute(text("SELECT count(*) FROM calculation_reasons WHERE member_id=:id AND calculation_type=:t"),
                              {"id": column.id, "t": LOWEST_COLUMN_REASON_TYPE})).scalar_one()
     assert rows == 1
+
+
+async def test_answer_lowest_top_marks_stale_and_the_next_calculation_uses_it(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """天端が 2 通り（東の基礎梁 1FL-650・ほか 1FL-400）の柱の問いに「一番低い天端」と答えると、要再計算の印が立ち、
+    次の計算で柱は 1FL-650 まで延びる（基礎柱は数えない設定で見る: 16.00 → 18.60㎡）。答えを外すと既定に戻る"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, BEAM_TOP)
+    column = _column(floor)
+    beams = _ring(floor)
+    east = next(b for b in beams if b.name == "FG-E")
+    east.pos_z, east.height = (-0.65 - 1.5 / 2), 1.5
+    area_map, _ = await _geometry(db, project, [column] + beams)
+    assert area_map[column.id] == pytest.approx(17.60)
+    watch = (await client.get(f"/api/projects/{project.id}/watch", cookies=auth_cookies)).json()
+    row = next(r for r in watch["suspicions"] if r["key"] == "lowest_column:mixed_tops:1F")
+    response = await client.put(f"/api/projects/{project.id}/watch/answers", cookies=auth_cookies, json={
+        "answers": [{"key": row["key"], "answer": "lowest", "fingerprint": row["fingerprint"]}]})
+    assert response.status_code == 200, response.text
+    stale = (await db.execute(text("SELECT calculation_stale_reason FROM projects WHERE id = :id"),
+                              {"id": project.id})).scalar_one()
+    assert stale == "最下階の柱の答え"
+    await Spatial.generate_solids(db, project.id)
+    await Spatial.calculate_net_geometries_batch(db, project.id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    assert area_map[column.id] == pytest.approx(18.60)   # 北・南・西の基礎梁の端 0.125㎡ ずつは引かない
+    assert (await _decision(db, column.id))["choice"] == ["lowest"]
+    response = await client.put(f"/api/projects/{project.id}/watch/answers", cookies=auth_cookies, json={
+        "answers": [{"key": row["key"], "answer": None}]})
+    assert response.status_code == 200, response.text
+    await Spatial.generate_solids(db, project.id)
+    await Spatial.calculate_net_geometries_batch(db, project.id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    assert area_map[column.id] == pytest.approx(17.60)

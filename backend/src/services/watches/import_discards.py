@@ -148,7 +148,7 @@ async def skipped_floors_of_page(db, settings: dict, floor_id, drawing_id, page:
 
 
 # 型枠の部材の種類（符号の表の鉄骨 STL などは数えない）。SLA は床板の旧表記（2026-11-14 レビューで足した）
-FORMWORK_TYPES = frozenset({"COL", "GIR", "BEM", "SLB", "SLA", "WAL", "FGB"})
+FORMWORK_TYPES = frozenset({"COL", "GIR", "BEM", "SLB", "SLA", "WAL", "FGB", "FND"})
 # 幾つかの階に共通の伏図の図名（「2~4階伏図」「2-4階伏図」「2・3階伏図」: 階の字が最後の数にだけ付く）。
 # drawing_text_reading.title_floors が階ごとに開く書き方と同じ（図名は NFKC で「～」「－」を半角にしてから当てる）
 _SHARED_FLOORS_TITLE = re.compile(r"(?<![0-9A-Za-z])\d{1,2}[~〜\-・,、]\d{1,2}階")

@@ -245,6 +245,20 @@ def resolve_foundation_beam_column(settings) -> str:
             else FOUNDATION_BEAM_COLUMN_THROUGH)
 
 
+# 最下階の柱と基礎柱（2026-11-14・翔さんの承認・基準 第4編第1章第2節(2)）。Project.settings.lowest_column_bottom。
+# 決め方は services/lowest_column.py。既定は基準どおり（最下階の柱は基礎梁上面から＋基礎柱を数える）
+LOWEST_COLUMN_STANDARD = "standard"
+LOWEST_COLUMN_BEAM_TOP = "beam_top"
+LOWEST_COLUMN_FLOOR = "floor"
+LOWEST_COLUMN_CHOICES = (LOWEST_COLUMN_STANDARD, LOWEST_COLUMN_BEAM_TOP, LOWEST_COLUMN_FLOOR)
+
+
+def resolve_lowest_column_bottom(settings) -> str:
+    """最下階の柱と基礎柱の数え方（未設定・不正値は基準どおり）"""
+    raw = (settings or {}).get("lowest_column_bottom")
+    return raw if isinstance(raw, str) and raw in LOWEST_COLUMN_CHOICES else LOWEST_COLUMN_STANDARD
+
+
 def geometry_option_params(settings) -> dict:
     """幾何計算の SQL に渡す案件設定（バインド変数 ns_first・cross_floor・wall_structure・column_through）"""
     return {
@@ -317,18 +331,21 @@ QUANTITY_OPTION_DEFAULTS = {
     "same_type_order": SAME_TYPE_ORDER_EAST_WEST_FIRST,
     "foundation_beam_column": FOUNDATION_BEAM_COLUMN_THROUGH,
     "cross_floor_contacts": True,
+    "lowest_column_bottom": LOWEST_COLUMN_STANDARD,
 }
 QUANTITY_OPTION_CHOICES = {
     "structure_type": STRUCTURE_TYPES,
     "same_type_order": SAME_TYPE_ORDERS,
     "foundation_beam_column": FOUNDATION_BEAM_COLUMN_CHOICES,
     "cross_floor_contacts": (True, False),
+    "lowest_column_bottom": LOWEST_COLUMN_CHOICES,
 }
 QUANTITY_OPTION_TITLES = {
     "structure_type": "構造の種類",
     "same_type_order": "同じ種類の部材が交わる所",
     "foundation_beam_column": "基礎梁と柱の取り合い",
     "cross_floor_contacts": "別の階に登録した部材との重なり・接続",
+    "lowest_column_bottom": "最下階の柱と基礎柱",
 }
 QUANTITY_OPTION_LABELS = {
     "structure_type": {STRUCTURE_TYPE_RAHMEN: "ラーメン構造", STRUCTURE_TYPE_WALL: "壁式構造"},
@@ -337,6 +354,11 @@ QUANTITY_OPTION_LABELS = {
     "foundation_beam_column": {FOUNDATION_BEAM_COLUMN_THROUGH: "柱を通す（基礎梁は柱の面から面まで）",
                                FOUNDATION_BEAM_BEAM_THROUGH: "基礎梁を通す（柱を基礎梁で切る）"},
     "cross_floor_contacts": {True: "判定する", False: "判定しない（階ごとに独立）"},
+    "lowest_column_bottom": {
+        LOWEST_COLUMN_STANDARD: "最下階の柱は基礎梁上面から・基礎柱も数える",
+        LOWEST_COLUMN_BEAM_TOP: "最下階の柱は基礎梁上面から・基礎柱は数えない",
+        LOWEST_COLUMN_FLOOR: "柱は階の床から（基礎梁上面から延ばさない）",
+    },
 }
 # 不正値の 422 の文言（PUT /api/projects/{id}）
 QUANTITY_OPTION_ERRORS = {
@@ -344,16 +366,19 @@ QUANTITY_OPTION_ERRORS = {
     "same_type_order": "同じ種類の部材が交わる所の順序は ew_first（東西方向が先）か ns_first（南北方向が先）を指定してください",
     "foundation_beam_column": "基礎梁と柱の取り合いは column_through（柱を通す）か beam_through（基礎梁を通す）を指定してください",
     "cross_floor_contacts": "別の階の部材との重なりの判定は true か false を指定してください",
+    "lowest_column_bottom": ("最下階の柱と基礎柱は standard（基準どおり）・beam_top（基礎柱は数えない）・"
+                             "floor（階の床から）のどれかを指定してください"),
 }
 
 
 def resolve_calculation_options(settings) -> dict:
-    """4 つの積算の設定の、計算に使う値（未設定・不正値は既定）"""
+    """5 つの積算の設定の、計算に使う値（未設定・不正値は既定）"""
     return {
         "structure_type": resolve_structure_type(settings),
         "same_type_order": resolve_same_type_order(settings),
         "foundation_beam_column": resolve_foundation_beam_column(settings),
         "cross_floor_contacts": resolve_cross_floor(settings),
+        "lowest_column_bottom": resolve_lowest_column_bottom(settings),
     }
 
 

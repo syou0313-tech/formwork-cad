@@ -93,9 +93,12 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   測る呼び出しの 2 か所）。
 #   _calc_column ほか部材の式・しきい値・丸めは変えていない（git diff の追加行だけ）。この照合は隣の無い孤立した直方体を
 #   測るので、決めは「何も接しない（今のまま）」で結果は変わらない。記録: docs/verification/2026-11-14-lowest-column/README.md
+#   calculation_constants.py は、積算の設定に「最下階の柱と基礎柱」（lowest_column_bottom・既定 standard）を 1 つ足しただけ
+#   （LOWEST_COLUMN_*・resolve_lowest_column_bottom・選択肢／表題／文言／不正値の文／既定の表へ 1 行ずつ。ほかの値・関数は
+#   変えていない）。A のしきい値・丸めは変わらない。
 _CODE = {
     "services/estimation_service.py": "0a274eee31587710f618db93b5f1a8f3b3cb291aaee7e596d15363bd657a76e4",
-    "services/calculation_constants.py": "32963f2e8a2414ad400d70cc9e24edc1c06b16d596e976bda380a349646cc1d0",
+    "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",

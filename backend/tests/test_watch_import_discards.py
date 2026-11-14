@@ -278,3 +278,16 @@ async def test_the_skipped_floor_counts_the_page_floors_not_the_floor_the_user_c
     assert entry is not None and entry["skipped_floors"] == ["PHRF"]
     entry = await record_page(db, project.id, other.id, drawing, 43, "append", {}, [])
     assert entry is not None and entry["skipped_floors"] == ["PHRF"]
+
+
+def test_footing_symbols_with_no_members_are_asked():
+    """独立基礎（FND）も型枠の部材の種類（2026-11-14・壁打ちの決め）。伏図と符号の表に独立基礎の符号があって部材が 0 本なら
+    聞く。数えないと、最下階の柱の下の基礎柱（独立基礎の上面まで）が黙って「基礎梁の下端まで」になる"""
+    floors = [{"id": "fb", "name": "基礎", "elevation": -0.4}, {"id": "f1", "name": "1F", "elevation": 0.0}]
+    records = {"d1": {"pages": {"37": {"title": "基礎伏図", "plan_extras": 1, "symbols": {"F1": 4, "FG1": 6}}}}}
+    schedule = {schedule_symbol("F1"): "FND", schedule_symbol("FG1"): "FGB"}
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, records, floors, schedule)
+    assert symbols["fb"]["F1"]["type"] == "FND" and symbols["fb"]["F1"]["count"] == 4
+    members = [{"id": "g", "floor_id": "fb", "name": "FG1", "type": "FGB"}]
+    found, _c, _e, _n = discard_findings([], floors, members, [], symbols)
+    assert len(found) == 1 and "F1 ×4" in found[0].evidence and "FG1" not in found[0].evidence

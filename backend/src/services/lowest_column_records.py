@@ -16,8 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import FOUNDATION_BEAM_COLUMN_THROUGH, resolve_foundation_beam_column
 from src.services.lowest_column import (
-    COLUMN_CHOICE_KEY,
-    COLUMN_CHOICES,
     ColumnDecision,
     PlacementMember,
     decide_columns,
@@ -63,17 +61,15 @@ def _properties(raw) -> dict:
     return {}
 
 
-async def load_placement(db: AsyncSession, project_id: UUID, frozen: set | None = None
-                         ) -> tuple[list[PlacementMember], dict[str, str]]:
-    """案件の部材の箱と、柱ごとの答え（部材の properties.lowest_column_choice）。
-
-    frozen を渡すと、人が数量を固定した部材（ロック・承認）の id を入れる（その柱の決めの行は書き直さない）。
+async def load_placement(db: AsyncSession, project_id: UUID, frozen: set | None = None) -> list[PlacementMember]:
+    """案件の部材の箱。frozen を渡すと、人が数量を固定した部材（ロック・承認）の id を入れる（その柱の決めの行は書き直さない）。
+    柱ごとの答えは見張りの答え（watches/lowest_columns.answered_choices）から作る（decide_with_answers）。
     """
     from src.services.base_slab_candidates import base_slab_candidates
 
     candidate_ids = {c["id"] for c in await base_slab_candidates(db, project_id)}
     rows = (await db.execute(_PLACEMENT_ROWS, {"pid": str(project_id), "types": list(_PLACEMENT_TYPES)})).mappings().all()
-    members, choices = [], {}
+    members = []
     for row in rows:
         props = _properties(row["properties"])
         member_id = str(row["id"])
@@ -90,12 +86,22 @@ async def load_placement(db: AsyncSession, project_id: UUID, frozen: set | None 
             bottom_face_policy=row["bottom_face_policy"],
             is_upstand=watch_fill.get("part") == "upstand",
             is_base_candidate=member_id in candidate_ids))
-        choice = props.get(COLUMN_CHOICE_KEY)
-        if row["type"] == "COL" and choice in COLUMN_CHOICES:
-            choices[member_id] = choice
         if frozen is not None and row["is_frozen"]:
             frozen.add(member_id)
-    return members, choices
+    return members
+
+
+def decide_with_answers(members: list[PlacementMember], setting: str, settings: dict | None):
+    """見張りの答えを当てた柱ごとの決め。→ (答えを当てる前の決め, 問いのまとまり, 当てた後の決め, 柱ごとの答え)
+
+    問いの鍵と指紋は答えを当てる前の決めから作るので、答えで問いが動かない（watches/lowest_columns.py）。
+    """
+    from src.services.watches.lowest_columns import answered_choices, group_columns
+
+    base = decide_columns(members, setting, {})
+    groups = group_columns(base, members)
+    choices = answered_choices(groups, settings)
+    return base, groups, (decide_columns(members, setting, choices) if choices else base), choices
 
 
 async def _settings(db: AsyncSession, project_id: UUID) -> dict | None:
@@ -105,22 +111,23 @@ async def _settings(db: AsyncSession, project_id: UUID) -> dict | None:
 
 async def project_decisions(db: AsyncSession, project_id: UUID, settings: dict | None = None
                             ) -> tuple[dict[str, ColumnDecision], str, dict[str, str]]:
-    """案件の柱ごとの決め・案件の設定の値・柱ごとの答え（DB に書かない）"""
+    """案件の柱ごとの決め（見張りの答えを当てた後）・案件の設定の値・柱ごとの答え（DB に書かない）"""
     if settings is None:
         settings = await _settings(db, project_id)
     setting = resolve_lowest_column_setting(settings)
-    members, choices = await load_placement(db, project_id)
-    return decide_columns(members, setting, choices), setting, choices
+    members = await load_placement(db, project_id)
+    _base, _groups, decisions, choices = decide_with_answers(members, setting, settings)
+    return decisions, setting, choices
 
 
-def decision_values(decision: ColumnDecision, setting: str, choice: str | None, volumes: dict | None = None) -> dict:
+def decision_values(decision: ColumnDecision, setting: str, choice, volumes: dict | None = None) -> dict:
     """根拠の行の input_values（版つき）"""
     foundation = decision.foundation_column
     volumes = volumes or {}
     return {
         "version": LOWEST_COLUMN_REASON_VERSION,
         "setting": setting,
-        "choice": choice,
+        "choice": sorted(choice) if isinstance(choice, (set, frozenset, list, tuple)) else choice,
         "kind": decision.kind,
         "state": decision.state,
         "original_bottom": round(decision.original_bottom, 4),
@@ -162,8 +169,8 @@ async def record_column_decisions(db: AsyncSession, project_id: UUID) -> dict[st
     setting = resolve_lowest_column_setting(settings)
     column_through = resolve_foundation_beam_column(settings) == FOUNDATION_BEAM_COLUMN_THROUGH
     frozen: set = set()
-    members, choices = await load_placement(db, project_id, frozen)
-    decisions = decide_columns(members, setting, choices)
+    members = await load_placement(db, project_id, frozen)
+    _base, _groups, decisions, choices = decide_with_answers(members, setting, settings)
     by_id = {m.id: m for m in members}
     await db.execute(_DELETE_REASONS, {"pid": str(project_id), "ctype": LOWEST_COLUMN_REASON_TYPE})
     rows = []
@@ -186,3 +193,11 @@ async def record_column_decisions(db: AsyncSession, project_id: UUID) -> dict[st
     if rows:
         await db.execute(_INSERT_REASON, rows)
     return decisions
+
+
+async def watch_groups(db: AsyncSession, project_id: UUID, settings: dict | None) -> dict:
+    """見張りの問いのまとまり（答えを当てる前の決めから作る）"""
+    setting = resolve_lowest_column_setting(settings)
+    members = await load_placement(db, project_id)
+    _base, groups, _decisions, _choices = decide_with_answers(members, setting, settings)
+    return groups

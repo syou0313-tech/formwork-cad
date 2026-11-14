@@ -102,6 +102,8 @@ QUANTITY_SETTING_KEYS: dict[str, str] = {
     # calculation_constants.resolve_structure_type / resolve_foundation_beam_column
     "structure_type": "構造の種類",
     "foundation_beam_column": "基礎梁と柱の取り合い",
+    # 2026-11-14: 最下階の柱と基礎柱（幾何 B・積算式 A・見張りが読む）。services/lowest_column.py
+    "lowest_column_bottom": "最下階の柱と基礎柱",
 }
 
 # 記録に残る action_type のうち、**データを書き換えない**もの。これだけを除外し、

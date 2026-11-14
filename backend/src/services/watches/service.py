@@ -21,6 +21,7 @@ from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .floor_fill import floor_fill
 from .import_discards import FORMWORK_TYPES, discard_findings, page_symbol_candidates, saved_entries, schedule_symbol
+from .lowest_columns import lowest_column_check, lowest_column_suspicions
 from .overcount import summarize_overcount
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
@@ -172,10 +173,16 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す。凡例が答えを持つ
         # 床板と、床の候補で作った床板（基礎梁と床板の間の質問にまとめる）は外す
         slab_found, slab_checks = slab_tops(boxes, members, floors, legend_slabs | filled_slabs)
-        others = coverage + found + set_found + expected + drift + fallback + links + tops + legend_found
+        # 最下階の柱・基礎柱（2026-11-14）: 置かれ方が決まらない柱と、答えで数量が変わる柱を「階 × 種類」で聞く
+        from src.services.lowest_column_records import watch_groups
+
+        column_groups = await watch_groups(db, project.id, settings)
+        column_found = lowest_column_suspicions(column_groups)
+        column_checks = [lowest_column_check(column_groups, sum(1 for m in members if m.get("type") == "COL"))]
+        others = coverage + found + set_found + expected + drift + fallback + links + tops + legend_found + column_found
         all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
                       + fallback_checks + link_checks + top_checks + legend_checks + fill_checks + slab_checks
-                      + words_state["checks"])
+                      + column_checks + words_state["checks"])
         # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さでも、床の候補は隠さない（推奨を付けずに残す。岐阜で、
         # 床の候補を作った後の残りの手がかりの近くの 4 区画のうち 3 つが普通の床だった・2026-11-14）
         result = summarize(others + fill_found + slab_found, all_checks, settings, thresholds)

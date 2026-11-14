@@ -109,6 +109,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("drawing_text_reading.page_symbols", "watches.import_discards.page_symbol_candidates"),
                       ("test_watch_import_discards.py", "test_drawing_text_reading.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(24, "1 階の柱は伏図で階の床から立つ形に読まれ、基礎梁が柱の芯でなく縁に沿って通る（柱の平面の一部しか基礎梁が覆わない）", True,
+                      ("lowest_column.decide_columns", "watches.lowest_columns.lowest_column_suspicions"),
+                      ("test_lowest_column.py", "test_lowest_column_geometry.py", "test_watch_lowest_columns.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

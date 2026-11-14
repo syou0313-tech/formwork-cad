@@ -32,16 +32,22 @@ from typing import Iterable, Mapping
 from shapely.geometry import box as _rect
 from shapely.ops import unary_union
 
-from src.services.calculation_constants import BASE_SLAB_POLICY, CONTACT_REACH_M
+from src.services.calculation_constants import (  # noqa: F401 （設定の値はここから使う）
+    BASE_SLAB_POLICY,
+    CONTACT_REACH_M,
+    LOWEST_COLUMN_BEAM_TOP,
+    LOWEST_COLUMN_CHOICES,
+    LOWEST_COLUMN_FLOOR,
+    LOWEST_COLUMN_STANDARD,
+    resolve_lowest_column_bottom,
+)
 
 REACH = CONTACT_REACH_M
 
-# 案件の設定（Project.settings.lowest_column_bottom・1 つの選択）
+# 案件の設定（Project.settings.lowest_column_bottom・1 つの選択。値の定義は calculation_constants）
+#   standard＝基準どおり: 最下階の柱は基礎梁上面から＋基礎柱を数える（既定）・beam_top＝基礎柱は数えない・
+#   floor＝階の床から（2026-11-14 までの数え方）
 LOWEST_COLUMN_SETTING_KEY = "lowest_column_bottom"
-LOWEST_COLUMN_STANDARD = "standard"   # 基準どおり: 最下階の柱は基礎梁上面から＋基礎柱を数える（既定）
-LOWEST_COLUMN_BEAM_TOP = "beam_top"   # 最下階の柱は基礎梁上面から・基礎柱は数えない
-LOWEST_COLUMN_FLOOR = "floor"         # 階の床から（2026-11-14 までの数え方）
-LOWEST_COLUMN_CHOICES = (LOWEST_COLUMN_STANDARD, LOWEST_COLUMN_BEAM_TOP, LOWEST_COLUMN_FLOOR)
 
 # 柱ごとの答え（部材の properties.lowest_column_choice・見張りの「直す」の道で残す）
 COLUMN_CHOICE_KEY = "lowest_column_choice"
@@ -58,9 +64,8 @@ _BASE_SLAB_TYPES = ("SLB", "SLA")
 
 
 def resolve_lowest_column_setting(settings) -> str:
-    """案件の設定（未設定・不正値は基準どおり）"""
-    raw = (settings or {}).get(LOWEST_COLUMN_SETTING_KEY)
-    return raw if isinstance(raw, str) and raw in LOWEST_COLUMN_CHOICES else LOWEST_COLUMN_STANDARD
+    """案件の設定（未設定・不正値は基準どおり・calculation_constants.resolve_lowest_column_bottom と同じ）"""
+    return resolve_lowest_column_bottom(settings)
 
 
 @dataclass(frozen=True)
@@ -157,9 +162,20 @@ def _foundation_column(column: PlacementMember, top: float, fgb: list, ftg: list
     return FoundationColumn(top, low, "no_foundation", "基礎が入力に無い（柱に接する基礎梁の一番低い下端まで）", question)
 
 
+def _chosen(choice) -> set[str]:
+    """柱ごとの答え（1 つの文字列か、組み合わせ）を集合にする（天端の選び方と基礎柱を数えないかは別の問いの答え）"""
+    if choice is None:
+        return set()
+    if isinstance(choice, str):
+        return {choice}
+    return {item for item in choice if isinstance(item, str)}
+
+
 def _decide_one(column, columns, others, setting, choice, lowest_floors, column_floor_elevations) -> ColumnDecision:
     c = column
-    option = choice if choice in (CHOICE_LOWEST, CHOICE_FLOOR, CHOICE_SHORTEN) else CHOICE_HIGHEST
+    chosen = _chosen(choice)
+    option = (CHOICE_FLOOR if CHOICE_FLOOR in chosen else CHOICE_SHORTEN if CHOICE_SHORTEN in chosen
+              else CHOICE_LOWEST if CHOICE_LOWEST in chosen else CHOICE_HIGHEST)
     if setting == LOWEST_COLUMN_FLOOR:
         option = CHOICE_FLOOR
 
@@ -187,7 +203,7 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
             target = tops[0] if option == CHOICE_LOWEST else tops[-1]
             foundation = None
             if (group is fgb and setting == LOWEST_COLUMN_STANDARD and option in (CHOICE_HIGHEST, CHOICE_LOWEST)
-                    and choice != CHOICE_NO_FOUNDATION_COLUMN):
+                    and CHOICE_NO_FOUNDATION_COLUMN not in chosen):
                 foundation = _foundation_column(c, min(target, c.z0), fgb, ftg, base)
             if target >= c.z0 - REACH:
                 return done("lowest", "same", f"もう基礎の上に立つ（{source}が下端と同じ）", foundation=foundation)
@@ -239,10 +255,10 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
 
 
 def decide_columns(members: Iterable[PlacementMember], setting: str | None = None,
-                   choices: Mapping[str, str] | None = None) -> dict[str, ColumnDecision]:
+                   choices: Mapping[str, str | Iterable[str]] | None = None) -> dict[str, ColumnDecision]:
     """案件の部材から、柱ごとの決めを返す（柱でない部材は返さない）。
 
-    setting: 案件の設定（resolve_lowest_column_setting の値）。choices: 柱の id → 柱ごとの答え。
+    setting: 案件の設定（resolve_lowest_column_setting の値）。choices: 柱の id → 柱ごとの答え（1 つか組み合わせ）。
     """
     members = list(members)
     setting = setting if setting in LOWEST_COLUMN_CHOICES else LOWEST_COLUMN_STANDARD

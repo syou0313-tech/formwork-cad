@@ -80,6 +80,18 @@ export const CALCULATION_SETTINGS: CalculationSettingDefinition[] = [
         ],
         fallbackDefault: true,
     },
+    {
+        key: 'lowest_column_bottom',
+        title: '最下階の柱と基礎柱',
+        explanation: '1 階の柱を基礎梁の上面から数え、その下の柱（基礎柱）も独立基礎の上面か基礎梁の下端まで数えます',
+        reference: '基準 第4編第1章第2節(2)',
+        choices: [
+            { value: 'standard', label: '基準どおり（最下階の柱は基礎梁上面から・基礎柱も数える）', short: '基準どおり' },
+            { value: 'beam_top', label: '最下階の柱は基礎梁上面から・基礎柱は数えない', short: '基礎柱は数えない' },
+            { value: 'floor', label: '柱は階の床から（基礎梁上面から延ばさない）', short: '階の床から' },
+        ],
+        fallbackDefault: 'standard',
+    },
 ];
 
 export interface CalculationSettingState {

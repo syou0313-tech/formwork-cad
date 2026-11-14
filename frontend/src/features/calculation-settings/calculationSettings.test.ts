@@ -10,14 +10,16 @@ const DEFAULTS = {
     same_type_order: 'ew_first',
     foundation_beam_column: 'column_through',
     cross_floor_contacts: true,
+    lowest_column_bottom: 'standard',
 };
 
 describe('積算の設定の定義', () => {
-    it('4 つの設定を、基準どおりの既定と説明・基準の箇所つきで持つ', () => {
+    it('5 つの設定を、基準どおりの既定と説明・基準の箇所つきで持つ', () => {
         expect(CALCULATION_SETTINGS.map(d => d.key)).toEqual(Object.keys(DEFAULTS));
         for (const definition of CALCULATION_SETTINGS) {
             expect(definition.fallbackDefault).toBe(DEFAULTS[definition.key]);
-            expect(definition.choices).toHaveLength(2);
+            // 最下階の柱と基礎柱だけ 3 択（基準どおり・基礎柱は数えない・階の床から）
+            expect(definition.choices).toHaveLength(definition.key === 'lowest_column_bottom' ? 3 : 2);
             expect(definition.explanation.length).toBeGreaterThan(0);
             expect(definition.reference.length).toBeGreaterThan(0);
         }

@@ -395,7 +395,7 @@ async def test_wall_structure_slab_resting_on_a_wall(
 
 
 async def test_settings_are_recorded_in_the_geometry_evidence(async_db_session, test_organization, test_user):
-    """根拠（formwork_b の input_values）に、この計算で使った 4 つの設定を残す"""
+    """根拠（formwork_b の input_values）に、この計算で使った 5 つの設定を残す（最下階の柱と基礎柱は 2026-11-14 に足した）"""
     db = async_db_session
     settings = {"structure_type": "wall", "foundation_beam_column": "beam_through"}
     project, floor = await _project(db, test_organization, test_user, settings)
@@ -409,7 +409,8 @@ async def test_settings_are_recorded_in_the_geometry_evidence(async_db_session, 
     assert len(rows) == 4
     for options, rule_applied in rows:
         assert options == {"structure_type": "wall", "same_type_order": "ew_first",
-                           "foundation_beam_column": "beam_through", "cross_floor_contacts": True}
+                           "foundation_beam_column": "beam_through", "cross_floor_contacts": True,
+                           "lowest_column_bottom": "standard"}
         assert "壁式構造の壁と床板は先側控除" in rule_applied
 
 
