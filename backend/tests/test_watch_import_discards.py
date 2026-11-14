@@ -184,3 +184,23 @@ async def test_the_import_records_the_second_floor_of_the_page_title_it_did_not_
     assert await record_page(db, project.id, roof.id, drawing, 41, "append", {}, []) is None
     await db.refresh(project)
     assert [e["page"] for e in project.settings[SETTING_DISCARDS]] == [42]
+
+
+async def test_the_skipped_floor_counts_the_page_floors_not_the_floor_the_user_chose(
+        async_db_session, test_organization, test_user):
+    """頁の手がかりの階が 2 つ以上の時だけ残す: 図名は 1 つでも頁の中の図の題で 2 つ目の階があれば残す。取り込んだ階が手がかりに
+    無い時（利用者が別の名前の階へ入れた）は、図名の最初の階を取り込んだ階とみなし、2 つ目以降だけを残す"""
+    db = async_db_session
+    project = Project(id=uuid4(), name="頁の階", organization_id=test_organization.id, created_by=test_user.id)
+    roof = Floor(id=uuid4(), project_id=project.id, name="RF", elevation=16.0)
+    other = Floor(id=uuid4(), project_id=project.id, name="5F", elevation=20.0)
+    drawing = uuid4()
+    project.settings = {"drawing_words": {str(drawing): {"pages": {
+        "42": {"title": "R階伏図", "sub_plans": [{"title": "PHR階伏図", "floors": ["PHRF"]}]},
+        "43": {"title": "R階伏図・PHR階伏図"}}}}}
+    db.add_all([project, roof, other])
+    await db.commit()
+    entry = await record_page(db, project.id, roof.id, drawing, 42, "append", {}, [])
+    assert entry is not None and entry["skipped_floors"] == ["PHRF"]
+    entry = await record_page(db, project.id, other.id, drawing, 43, "append", {}, [])
+    assert entry is not None and entry["skipped_floors"] == ["PHRF"]

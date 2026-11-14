@@ -108,7 +108,10 @@ async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, rea
 
 
 async def skipped_floors_of_page(db, settings: dict, floor_id, drawing_id, page: int) -> list[str]:
-    """この頁の図名・頁の中の伏図の題・頁の種類の判定が持つ階のうち、取り込んだ階でない物（取込は 1 頁を 1 つの階に入れる）"""
+    """この頁の図名・頁の中の伏図の題・頁の種類の判定が持つ階のうち、取り込まなかった 2 つ目以降の階（取込は 1 頁を 1 つの階に入れる）。
+
+    手がかりの階が 1 つの頁は残さない（その頁を案件のどの階へ入れるかは利用者が決める・図面に有る階の見張りは図名から別に聞く）。
+    2 つ以上の時は、取り込んだ階（手がかりに無ければ図名の最初の階＝取込と同じ）以外を残す"""
     from src.db.models import Drawing, Floor
     from src.services.drawing_text_reading import title_floors
 
@@ -128,11 +131,15 @@ async def skipped_floors_of_page(db, settings: dict, floor_id, drawing_id, page:
         for role in getattr(drawing, "page_roles", None) or []:
             if isinstance(role, dict) and _int(role.get("page")) == page:
                 floors += [str(f) for f in role.get("floor_labels") or []]
-    out: list[str] = []
+    names: dict[str, str] = {}   # 階の鍵 → 最初に見た書き方（手がかりの順＝図名・頁の中の図の題・頁の種類の判定）
     for name in floors:
-        if floor_key(name) != imported and name not in out:
-            out.append(name)
-    return out
+        key = floor_key(name)
+        if key and key not in names:
+            names[key] = name
+    if len(names) < 2:
+        return []
+    main = imported if imported in names else next(iter(names))
+    return [name for key, name in names.items() if key != main]
 
 
 # 型枠の部材の種類（符号の表の鉄骨 STL などは数えない）
