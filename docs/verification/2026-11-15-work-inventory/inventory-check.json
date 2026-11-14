@@ -1,0 +1,75 @@
+{
+  "checked_at_jst": "2026-11-15T03:47:40+09:00",
+  "source_heads": {
+    "public": {
+      "head": "86c0d4cfd1cac79ac6a11fa28d558b88f237dc99",
+      "clean": true
+    },
+    "after-v19": {
+      "head": "cc5461989b722a145db87473d8839fe701b85924",
+      "clean": true
+    },
+    "wall-bands": {
+      "head": "6459d9f99b28aa5fa51c64f2be55e1af0e78f6a4",
+      "clean": true
+    }
+  },
+  "remaining_items": 25,
+  "second_version_lists": {
+    "main": {
+      "entries": 63,
+      "source_sha256": "9a1558c80b1b161bb5c970453699c0ed318644230ba7e54d08178b650cdaa712"
+    },
+    "after-v19": {
+      "entries": 70,
+      "source_sha256": "7b745f63bc577245059173b3cc67f7b5ad8e01de9c41fa8833a584b7b532a810"
+    },
+    "wall-bands": {
+      "entries": 70,
+      "source_sha256": "81662e34ca87224cb6ddaad5160530b5e1c489fbd46ff829e306f9a9011a94bd"
+    }
+  },
+  "saved_test_results": {
+    "after-v19": {
+      "saved_result": "/home/syou/worktrees/formwork-cad/after-v19/docs/verification/2026-11-15-after-v19/test-runs/ci-avci2-result.json",
+      "git_head": "f4607690be3b4e69d394b27d0c9b5f04483baf81",
+      "exit_code": 0,
+      "tests": 5818,
+      "skipped": 18,
+      "failures": 0,
+      "errors": 0,
+      "passed": 5800
+    },
+    "wall-bands": {
+      "saved_result": "/home/syou/worktrees/formwork-cad/wall-bands/docs/verification/completion-condition-1/test-runs/backend-wbtarget4-result.json",
+      "git_head": "80b236685d2f90b15ab98affd76e75179e257c88",
+      "exit_code": 0,
+      "tests": 173,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0,
+      "passed": 173
+    }
+  },
+  "wall_source_files_checked": 710,
+  "wall_source_differences": [
+    "tests/test_wall_bands.py"
+  ],
+  "saved_ui_checks": {
+    "passed": 13,
+    "total": 13,
+    "source": "/home/syou/backups/formwork-cad/after-v19-ui/stuck/result.json",
+    "sha256": "3e3fd98a8ac3f6b91ff4971dca732192a597e04bb5c17b624c809a1f33e9c7b5",
+    "scope": "中止・やり直しと印を立てた模擬状態の帳票。実際の途中失敗の帳票ではない"
+  },
+  "supplemental_files": {
+    "count": 9,
+    "all_hashes_match": true
+  },
+  "current_plan_blocks": 1,
+  "launcher_bash_syntax_exit_code": 0,
+  "git_diff_check_exit_code": 0,
+  "product_tests_executed": false,
+  "exit_code": 0,
+  "local_links_checked": 11
+}
