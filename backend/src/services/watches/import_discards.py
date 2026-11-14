@@ -145,6 +145,7 @@ async def skipped_floors_of_page(db, settings: dict, floor_id, drawing_id, page:
 # 型枠の部材の種類（符号の表の鉄骨 STL などは数えない）
 FORMWORK_TYPES = frozenset({"COL", "GIR", "BEM", "SLB", "WAL", "FGB"})
 VERTICAL_TYPES = frozenset({"COL", "WAL"})   # 伏図の柱・壁を下の階へ移す設定があるので、1 つ下の階の部材でも足りる
+SLAB_TYPES = frozenset({"SLB", "SLA"})   # 一番下の階の頁の床板は、1 つ上の階の部材でも足りる（上の discard_findings）
 
 
 def page_symbol_candidates(drawings: list[dict], records: dict[str, dict], floors: list[dict],
@@ -217,6 +218,11 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
     # 伏図の柱・壁を 1 つ下の階へ移す設定があるので、柱・壁の符号は 1 つ上の階の頁の符号としても在ると数える
     ordered = sorted(floors, key=lambda f: float(f.get("elevation") or 0.0))
     below = {str(upper["id"]): str(lower["id"]) for lower, upper in zip(ordered, ordered[1:])}
+    # 一番下の階（基礎）の伏図に書かれた床板の符号は、1 つ上の階（1 階）の床板の符号としても在ると数える。基礎伏図は 1 階の
+    # 床（土間・ピットの上の床）を断面図や引出しで示し、製品は 1 階の床板を 1F に置く（岐阜の 37 頁の A-A 断面図の S30・
+    # 2026-11-14）。ほかの階は同じ符号が上の階に有っても数えない（各階の床板の抜けを隠さない）
+    lowest = str(ordered[0]["id"]) if ordered else None
+    above_lowest = str(ordered[1]["id"]) if len(ordered) > 1 else None
     vertical_present: dict[str, set[str]] = {}
     for member in members:
         if member.get("name") and str(member.get("type") or "") in VERTICAL_TYPES:
@@ -238,6 +244,9 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
             if key in present.get(floor_id, set()) or key in dismissed_keys.get(floor_id, set()):
                 continue
             if item.get("type") in VERTICAL_TYPES and key in vertical_present.get(below.get(floor_id, ""), set()):
+                continue
+            if (item.get("type") in SLAB_TYPES and floor_id == lowest and above_lowest
+                    and key in present.get(above_lowest, set())):
                 continue
             words_missing.setdefault(floor_id, {})[symbol] = item
         if words_missing.get(floor_id):

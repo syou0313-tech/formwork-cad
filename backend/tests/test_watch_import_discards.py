@@ -158,6 +158,24 @@ def test_page_symbols_with_no_members_on_the_floor_are_asked_without_an_amount()
     assert "rf" not in {s.location["floor_id"] for s in found}
 
 
+def test_slab_symbols_on_the_lowest_floor_page_count_the_floor_above_only_there():
+    """一番下の階（基礎）の頁の床板の符号は、1 つ上の階（1 階）の床板でも在ると数える（基礎伏図の断面図に 1 階の床板 S30 が
+    書かれる・岐阜の 37 頁・2026-11-14）。耐圧スラブ FS65 のように 1 階にも無い符号は聞く。ほかの階では、同じ符号が上の階に
+    有っても数えない（2 階の床板の抜けを 3 階の床板で隠さない）"""
+    floors = [{"id": "fd", "name": "基礎", "elevation": -0.4}, {"id": "f1", "name": "1F", "elevation": 0.0},
+              {"id": "f2", "name": "2F", "elevation": 4.0}, {"id": "f3", "name": "3F", "elevation": 8.0}]
+    members = [{"id": "s1", "floor_id": "f1", "name": "S30", "type": "SLB"},
+               {"id": "s3", "floor_id": "f3", "name": "S15", "type": "SLB"}]
+    symbols = {"fd": {"S30": {"count": 1, "pages": ["37 頁"], "callout": None, "type": "SLB"},
+                      "FS65": {"count": 1, "pages": ["37 頁"], "callout": None, "type": "SLB"}},
+               "f2": {"S15": {"count": 3, "pages": ["39 頁"], "callout": None, "type": "SLB"}}}
+    found, _c, _e, _n = discard_findings([], floors, members, [], symbols)
+    by_floor = {s.location["floor_id"]: s for s in found}
+    assert set(by_floor) == {"fd", "f2"}
+    assert "FS65" in by_floor["fd"].evidence and "S30" not in by_floor["fd"].evidence
+    assert "S15" in by_floor["f2"].evidence      # 2 階の頁の S15 は、3 階に S15 が有っても数えない
+
+
 def test_the_fingerprint_does_not_change_when_there_are_no_page_symbols():
     """図面の文字の符号が無い時は、前と同じ指紋（答えた疑いを出し直さない）"""
     from src.services.watches.core import fingerprint_of
