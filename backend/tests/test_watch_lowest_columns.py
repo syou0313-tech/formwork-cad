@@ -222,3 +222,29 @@ def test_reason_text_that_would_pass_the_column_limit_is_cut_between_lines():
     assert len(fitted) <= 500 and fitted.split("\n")[:2] == lines[:2]
     assert fitted.endswith("（以下は根拠の行の input_values）")
     assert _fit("短い\n2 行") == "短い\n2 行"
+
+
+def test_columns_with_zero_height_are_not_said_to_be_counted_now():
+    """高さ 0 の柱（未計算の候補）は立体を作らないので、今はどこにも数えていない。問いは出すが、「今は…数えています」の量と
+    選択肢の量に入れず、そう書く（2026-11-14: 写しの 3e5a24a9 で、数えていない柱を「基礎柱 計 11.1㎡ 数えています」と書いていた）"""
+    from src.services.watches.lowest_columns import IDLE_NOTE
+
+    zero = box("COL", "CZ", 49.5, 50.5, -0.5, 0.5, 0.0, 0.0)   # 高さ 0（load_placement は上端を下端にそろえる）
+    members = [zero, column("C2", x=10.0)] + ring(-0.4, cx=50.0, tops={"E": -0.65}, prefix="FZ") + ring(-0.4, cx=10.0)
+    found = {s.key: s for s in lowest_column_suspicions(group_columns(decide_columns(members, LOWEST_COLUMN_STANDARD),
+                                                                         members))}
+    # 天端が 2 通りは CZ だけ（全部が高さ 0）: 量は 0、見出しは文、2 行目は「今はどこにも数えていません」、選択肢に量を付けない
+    mixed = found["lowest_column:mixed_tops:1F"]
+    assert mixed.high_m2 == 0.0 and mixed.amount_note == IDLE_NOTE
+    second = mixed.evidence.split("\n")[1]
+    assert second == "柱の高さが 0（未計算の候補）なので、今はどこにも数えていません。高さを入れると、一番高い天端まで延ばして数えます（既定）。"
+    assert {o.value: o.label for o in mixed.options} == {
+        "highest": "一番高い天端まで（既定・基準の文に一番近い）", "lowest": "一番低い天端まで延ばす", "floor": "延ばさない・階の床から"}
+    assert "柱 −" not in mixed.evidence and mixed.details[0].endswith("（高さ 0・未計算の候補）")
+    # 基礎が入力に無い柱は C2（高さあり 1.5m × 4.0）と CZ（高さ 0）: 量は C2 の分だけで、CZ は数えていないと書く
+    no_foundation = found["lowest_column:no_foundation:1F"]
+    assert "（基礎柱 計 6.0㎡・1.50m³）" in no_foundation.evidence
+    assert "うち高さが 0 の柱 1 本（未計算の候補）は、今はどこにも数えていません" in no_foundation.evidence
+    assert {o.value: o.label for o in no_foundation.options}["no_foundation_column"] == "基礎柱は数えない（柱 −6.0㎡・−1.50m³）"
+    assert (no_foundation.over_high_m2, no_foundation.amount_note) == (6.0, None)
+    assert len(no_foundation.evidence.split("\n")) == 3
