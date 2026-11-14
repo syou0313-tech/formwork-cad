@@ -12,16 +12,21 @@
 - 3 の b2: 一括取込の符号表の頁の失敗で、途中まで足した行が次の頁の確定で保存された
 """
 import asyncio
+from contextlib import ExitStack
 from datetime import datetime
+from io import BytesIO
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
+from openpyxl import load_workbook
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.config import settings
 from src.db.models import BackgroundTask, Member, Project, TaskStatus
 from src.services.calculation_constants import VerificationResult
+from src.services.calculation_staleness import STALE_EXPORT_MESSAGE, mark_stale
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 from src.tasks.calculation_tasks import calculate_project_geometries
 from tests.test_lowest_column_geometry import _column, _project, _ring
@@ -132,21 +137,132 @@ async def test_b1_failure_before_the_first_commit_keeps_the_previous_result(
     assert errors == 0
 
 
-async def test_b5_estimation_failure_after_the_geometry_keeps_the_mark_and_warns(
-        async_db_session, async_db_engine, test_organization, test_user):
-    """形の計算（B）は確定し、積算式（A）が失敗 → 完了・注意（処理の文に A の失敗）。印は立ったまま。
-    印の理由は B が立てた「再計算開始」のまま（印は空の時だけ立て直すので、A の失敗の理由で上書きしない）。
-    B の面積は新しく、A の数量（帳票の数量）は前のまま（帳票の文「表示数量は変更前の保存値です」は帳票には正しい）"""
-    project_id, member_ids, task_id = await _seed(async_db_session, test_organization, test_user)
-    with patch("src.services.estimation_service.EstimationService.calculate_project",
-               AsyncMock(side_effect=RuntimeError("A 式で失敗"))):
+@pytest.mark.parametrize("fallback", [False, True], ids=["normal", "fallback"])
+@pytest.mark.parametrize("previous", [False, True], ids=["no-previous", "previous"])
+@pytest.mark.parametrize("stage", ["estimation", "summary"])
+async def test_b5_failure_notice_matches_saved_values_and_success_clears_it(
+        client, auth_cookies, async_db_session, async_db_engine, test_organization, test_user,
+        fallback, previous, stage):
+    """印だけでは新旧を断定しない。保存前の失敗なら新しい面積と旧体積、集計だけの失敗なら新しい数量が残る。
+    旧値なしの保存前失敗は体積未保存なので内訳書は409。通常・代替経路を実計算し、実際のExcel/PDFも読む。
+    """
+    from tests.test_report_preview_rendering import pdf_text
+
+    db = async_db_session
+    organization_id = test_organization.id
+    project_id, member_ids, task_id = await _seed(db, test_organization, test_user)
+    input_at = None
+    if previous:
+        await _run(project_id, task_id, _url(async_db_engine))
+        _, before, _, _ = await _state(db, project_id, member_ids, task_id)
+        await db.execute(update(Member).where(Member.id == member_ids[0]).values(height=6.0))
+        input_at = await mark_stale(db, project_id, "柱の高さの変更")
+        task_id = await _new_row(db, organization_id, project_id)
+    else:
+        before = {"C1": (None, None, None)}
+
+    failure_target = ("src.services.estimation_service.EstimationService.calculate_project"
+                      if stage == "estimation" else "src.services.estimation_service.build_summary")
+    with ExitStack() as stack:
+        failure = stack.enter_context(patch(failure_target, AsyncMock(side_effect=RuntimeError("試験: 途中失敗"))))
+        if fallback:
+            stack.enter_context(patch.object(SpatialCalculationServiceV2, "run_optimized_pipeline",
+                                             AsyncMock(side_effect=RuntimeError("試験: 代替経路へ"))))
         outcome = await _run(project_id, task_id, _url(async_db_engine))
-    project, quantities, task, _errors = await _state(async_db_session, project_id, member_ids, task_id)
+    project, quantities, task, _errors = await _state(db, project_id, member_ids, task_id)
+    assert failure.await_count == 1
     assert outcome["status"] == "warning"
     assert task.status == TaskStatus.COMPLETED and task.result["stale_cleared"] is False
-    assert "A式" in task.result["message"] and "要再計算" in task.result["message"]
+    assert "要再計算" in task.result["message"]
     assert project.calculation_stale_at is not None
-    assert all(a is None and b is not None for a, b, _v in quantities.values()), quantities
+    if previous:
+        assert project.calculation_stale_at == input_at
+        assert project.calculation_stale_reason == "柱の高さの変更"
+    a, b, volume = quantities["C1"]
+    assert b is not None and b > 0
+    if stage == "estimation":
+        assert (a, volume) == (before["C1"][0], before["C1"][2])
+    else:
+        assert a is not None and volume is not None
+        assert (a, volume) != (before["C1"][0], before["C1"][2])
+    if previous:
+        assert b != before["C1"][1]
+
+    readiness = await client.get(f"/api/projects/{project_id}/readiness", cookies=auth_cookies)
+    assert readiness.status_code == 200, readiness.text
+    warning = next(row for row in readiness.json()["items"] if row["key"] == "calculation_stale")
+    assert STALE_EXPORT_MESSAGE in warning["hint_ja"]
+    assert "現在の入力・設定での計算が完了していません" in warning["hint_ja"]
+    assert "途中まで更新された値が含まれる場合があります" in warning["hint_ja"]
+    assert "変更前" not in warning["hint_ja"]
+
+    # 出力は保存値を読み、失敗状態を変えない（印を手で立てただけの模擬状態ではない）。
+    for kind in ("excel", "pdf", "internal-breakdown"):
+        response = await client.get(f"/api/projects/{project_id}/export/{kind}", cookies=auth_cookies)
+        if kind == "internal-breakdown" and not previous and stage == "estimation":
+            assert response.status_code == 409 and "PROJECT_NOT_CALCULATED" in response.text
+            continue
+        assert response.status_code == 200, response.text[:200]
+        if kind == "pdf":
+            printed = pdf_text(response.content)
+        else:
+            book = load_workbook(BytesIO(response.content), data_only=True)
+            printed = "\n".join(str(v) for sheet in book for row in sheet.values for v in row if v is not None)
+            if kind == "excel":
+                rows = list(book["Details"].values)
+                column = next(dict(zip(rows[0], row)) for row in rows[1:]
+                              if row[rows[0].index("name")] == "C1")
+                assert column["formwork_area"] == (b if volume is not None else None)
+                assert column["concrete_volume"] == volume
+        compact = "".join(printed.split())
+        assert "未確定" in compact and "再計算待ち" in compact
+        assert "更新途中の数量を含む場合があります" in compact
+        assert "変更前の保存値" not in compact and "数量は前回の積算の値" not in compact
+    after_project, after_values, _, _ = await _state(db, project_id, member_ids, task_id)
+    assert after_values == quantities and after_project.calculation_stale_at is not None
+
+    again = await _new_row(db, organization_id, project_id)
+    await _run(project_id, again, _url(async_db_engine))
+    project, values, task, _ = await _state(db, project_id, member_ids, again)
+    assert project.calculation_stale_at is None and task.result["stale_cleared"] is True
+    assert all(a is not None and b is not None and v is not None for a, b, v in values.values())
+    if stage == "summary":
+        assert values == quantities  # 失敗したのは集計だけ。保存数量は既に新しい。
+    response = await client.get(f"/api/projects/{project_id}/export/excel", cookies=auth_cookies)
+    assert response.status_code == 200
+    book = load_workbook(BytesIO(response.content), data_only=True)
+    assert "再計算待ち" not in str(list(book["Summary"].values))
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["normal", "fallback"])
+async def test_b5_failure_preserves_a_concurrent_input_change(
+        async_db_session, async_db_engine, test_organization, test_user, fallback):
+    """形の計算が保存された後、別の取引で入力を変える。失敗時の印は新しい理由・時刻を上書きしない。"""
+    db = async_db_session
+    organization_id = test_organization.id
+    project_id, member_ids, task_id = await _seed(db, test_organization, test_user)
+    changed_at = []
+
+    async def change_then_fail(task_db, pid):
+        async with async_sessionmaker(task_db.bind, expire_on_commit=False)() as other:
+            await other.execute(update(Member).where(Member.id == member_ids[0]).values(height=6.0))
+            changed_at.append(await mark_stale(other, pid, "計算中の柱の高さの変更"))
+            await other.commit()
+        raise RuntimeError("試験: 入力変更後に失敗")
+
+    with ExitStack() as stack:
+        stack.enter_context(patch("src.services.estimation_service.EstimationService.calculate_project", change_then_fail))
+        if fallback:
+            stack.enter_context(patch.object(SpatialCalculationServiceV2, "run_optimized_pipeline",
+                                             AsyncMock(side_effect=RuntimeError("試験: 代替経路へ"))))
+        await _run(project_id, task_id, _url(async_db_engine))
+    project, _, _, _ = await _state(db, project_id, member_ids, task_id)
+    assert changed_at and project.calculation_stale_at == changed_at[0]
+    assert project.calculation_stale_reason == "計算中の柱の高さの変更"
+    again = await _new_row(db, organization_id, project_id)
+    await _run(project_id, again, _url(async_db_engine))
+    project, _, _, _ = await _state(db, project_id, member_ids, again)
+    assert project.calculation_stale_at is None
 
 
 async def test_b7_clearing_the_mark_fails_once_then_the_fallback_finishes_clean(

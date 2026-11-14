@@ -134,7 +134,7 @@ export default function ProjectsPage() {
                 return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">未確定・一部計算</span>;
             case 'outdated':
                 return <span
-                    title={`${reason ?? '入力の変更'}${since ? `（${new Date(since).toLocaleString('ja-JP')}）` : ''}の後、まだ再計算していません`}
+                    title={`${reason ?? '計算の未完了'}${since ? `（${new Date(since).toLocaleString('ja-JP')}）` : ''}。${TERMS.staleDescription}`}
                     className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ {TERMS.stale}</span>;
             default:
                 return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>;

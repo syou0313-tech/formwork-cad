@@ -75,7 +75,7 @@ def watch_condition_notes(watch: dict | None) -> list[str]:
 
 
 def append_before_stale(notes: list[str] | None, extra: list[str]) -> list[str]:
-    """積算の扱いの注記に文を足す。「前回の積算の後に設定が変わった」の注記は、上の扱い全部にかかるので最後に置く"""
+    """積算の扱いの注記に文を足す。要再計算の注記は上の扱い全部にかかるので最後に置く"""
     from src.services.calculation_staleness import STALE_RULE_NOTE
 
     notes = list(notes or [])
@@ -198,7 +198,7 @@ def report_notice(data: dict) -> dict:
                    f"・対象外確認 {coverage.get('excluded_page_count', 0)}頁")
         notice += "".join("／" + str(reason) for reason in coverage.get("issues", []))
     if stale:
-        notice += "／再計算待ち（表示数量は変更前の保存値です）"
+        notice += "／再計算待ち（保存値には更新途中の数量を含む場合があります）"
     if watch_text:
         notice += "／" + watch_text
     return {

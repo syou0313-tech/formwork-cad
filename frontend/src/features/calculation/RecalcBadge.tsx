@@ -2,8 +2,9 @@
  * 「⚠ 要再計算」バッジ（2026-08-03 段階4-6）
  *
  * 何を出すのか:
- *   保存されている数量が、現在の入力（部材・開口・通り芯・案件設定）より
- *   **古い**とサーバが判定している状態を、常時見える形で出す。
+ *   現在の入力（部材・開口・通り芯・案件設定）での計算が完了していないと
+ *   サーバが判定している状態を、常時見える形で出す。
+ *   途中失敗でも印は残るので、保存値がすべて古いとは限らない。
  *
  * なぜ要るのか:
  *   段階4-2 で帳票が出力時に再計算しなくなった。つまり古い保存値は
@@ -36,10 +37,9 @@ export const RecalcBadge: React.FC<{ onRecalculate?: () => void }> = ({ onRecalc
     const staleAt = currentProject?.calculation_stale_at;
     if (!currentProject || !staleAt) return null;
 
-    const reason = currentProject.calculation_stale_reason ?? '入力の変更';
+    const reason = currentProject.calculation_stale_reason ?? '計算の未完了';
     const since = new Date(staleAt).toLocaleString('ja-JP');
-    const title = `${reason}（${since}）の後、まだ再計算していません。`
-        + 'このまま出力すると変更前の数量が出ます';
+    const title = `${reason}（${since}）。${TERMS.staleDescription}`;
 
     const body = (
         <>
@@ -65,7 +65,7 @@ export const RecalcBadge: React.FC<{ onRecalculate?: () => void }> = ({ onRecalc
             type="button"
             onClick={onRecalculate}
             data-testid="recalc-badge"
-            title={`${title}。押すと再計算を開始します`}
+            title={`${title}押すと再計算を開始します`}
             className={`${BASE_CLASS} hover:bg-amber-600/30 transition-colors`}
         >
             {body}

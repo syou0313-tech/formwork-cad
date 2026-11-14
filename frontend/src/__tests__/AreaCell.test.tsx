@@ -3,7 +3,7 @@
  *
  * 固定する仕様:
  *   - 値が無いものを 0 や「-」にせず「未計算」と出す（計算スキップで 0 が保存される経路を含む）
- *   - 要再計算の間は、保存値が変更前の値であることを分かるようにする
+ *   - 要再計算の間は、途中まで更新された値も含み得る保存値だと説明する
  *   - 人の確定値（ロック）は状態に左右されない
  *   - 表示の整形だけで、値そのものは変えない
  */
@@ -51,10 +51,13 @@ describe('areaCellDisplay', () => {
         expect(areaCellDisplay({ ...base, value: 3, needsReview: true, reviewReason: '要確認' }).text).toBe('3.00');
     });
 
-    it('要再計算の間は薄く出して変更前の値だと説明する', () => {
+    it('要再計算の間は薄く出し、保存値が途中まで更新されている可能性を説明する', () => {
         expect(areaCellDisplay({ ...base, value: 11.2, projectStale: true }))
             .toEqual({ text: '11.20', tone: 'stale', title: STALE_AREA_TITLE });
-        expect(STALE_AREA_TITLE).toBe('変更前の保存値です。積算を実行すると更新されます');
+        expect(STALE_AREA_TITLE).toContain('現在の入力・設定での計算が完了していません');
+        expect(STALE_AREA_TITLE).toContain('保存済みの数量には、途中まで更新された値が含まれる場合があります');
+        expect(STALE_AREA_TITLE).toContain('提出前に再計算してください');
+        expect(STALE_AREA_TITLE).not.toContain('変更前の保存値です');
     });
 
     it('要再計算でも値が無ければ「未計算」', () => {
@@ -75,7 +78,7 @@ describe('areaCellDisplay', () => {
 
 describe('状態を購読する表示', () => {
     afterEach(() => {
-        useProjectStore.setState({ currentProject: null } as never);
+        act(() => useProjectStore.setState({ currentProject: null } as never));
     });
 
     const setStale = (stale: string | null) => {
@@ -95,12 +98,15 @@ describe('状態を購読する表示', () => {
         expect(el.getAttribute('data-area-tone')).toBe('stale');
     });
 
-    it('見出しは要再計算の間だけ「変更前の値」を添える', () => {
+    it('見出しは要再計算の間だけ「要再計算」を添える', () => {
         setStale(null);
         render(<AreaHeader />);
         expect(screen.getByText('型枠面積 (m²)')).toBeInTheDocument();
-        expect(screen.queryByText('変更前の値')).toBeNull();
+        expect(screen.queryByText('要再計算')).toBeNull();
         act(() => setStale('2026-11-06T00:00:00Z'));
-        expect(screen.getByText('変更前の値')).toBeInTheDocument();
+        expect(screen.getByText('要再計算')).toHaveAttribute('title', STALE_AREA_TITLE);
+        expect(screen.queryByText('変更前の値')).toBeNull();
+        act(() => setStale(null));
+        expect(screen.queryByText('要再計算')).toBeNull();
     });
 });
