@@ -656,6 +656,38 @@ def ab_gap(pid):
             "abs_m2": round(sum(v["abs_m2"] for v in by.values()), 2)}
 
 
+LOWEST_COLUMN_SQL = """
+with lc as (
+  select distinct on (r.member_id) r.member_id, r.input_values as v
+  from calculation_reasons r
+  where r.project_id = '{pid}' and r.calculation_type = 'lowest_column'
+  order by r.member_id, r.created_at desc
+), fw as (
+  select distinct on (r.member_id) r.member_id, r.input_values->'column_zones' as z
+  from calculation_reasons r
+  where r.project_id = '{pid}' and r.calculation_type = 'formwork_b' and r.input_values->'column_zones' is not null
+  order by r.member_id, r.created_at desc
+)
+select json_build_object(
+  'columns', (select count(*) from lc),
+  'extended', (select count(*) from lc where coalesce((v->>'extension_volume_m3')::numeric, 0) > 0),
+  'foundation_columns', (select count(*) from lc where coalesce((v->'foundation_column'->>'volume_m3')::numeric, 0) > 0),
+  'extension_m2', (select round(coalesce(sum((z->'lowest_column_extension'->>'area_m2')::numeric), 0), 2) from fw),
+  'extension_m3', (select round(coalesce(sum((v->>'extension_volume_m3')::numeric), 0), 3) from lc),
+  'foundation_column_m2', (select round(coalesce(sum((z->'foundation_column'->>'area_m2')::numeric), 0), 2) from fw),
+  'foundation_column_m3', (select round(coalesce(sum((v->'foundation_column'->>'volume_m3')::numeric), 0), 3) from lc),
+  'base_slab_overlap_m3', (select round(coalesce(sum((v->>'base_slab_overlap_m3')::numeric), 0), 3) from lc))
+"""
+
+
+def lowest_column_summary(pid):
+    """最下階の柱の延びた分と基礎柱の分（型枠・体積）、底盤と柱の両方に入る体積（基準 4)①）を、計算の根拠から足す
+    （2026-11-14・計画「棚に別の数で出す」）。元請の基礎柱の量や体積と比べる時に、同じ前提かを見分ける材料"""
+    data = json.loads(E.psql(LOWEST_COLUMN_SQL.format(pid=pid)) or "{}")
+    return {k: (float(v) if isinstance(v, (int, float, str)) and k not in ("columns", "extended", "foundation_columns")
+                else v) for k, v in data.items()}
+
+
 def previous_ab_gap(case_id):
     """記録（history.jsonl）の、この案件の一番新しい A と B の差（無ければ None）"""
     if not HISTORY.exists():
@@ -1333,6 +1365,7 @@ def run_case(meta, case, fast, commit, stamp, note):
             record["floor_bays"] = floor_bays_compare(case, pid)
         record["inner_faces"] = inner_faces(pid)
         record["ab_gap"] = ab_gap(pid)
+        record["lowest_column"] = lowest_column_summary(pid)
         previous_gap = previous_ab_gap(case["id"])
         record["ab_gap"]["previous"] = {k: previous_gap[k] for k in ("commit", "stamp", "differ", "abs_m2")} if previous_gap else None
         record["ab_gap"]["increase"] = ab_gap_increase(record["ab_gap"], previous_gap)
@@ -1406,6 +1439,8 @@ def public_summary(record):
         out["inner_faces"] = {k: v for k, v in record["inner_faces"].items() if k != "detail"}
     if record.get("ab_gap"):
         out["ab_gap"] = record["ab_gap"]
+    if record.get("lowest_column"):
+        out["lowest_column"] = record["lowest_column"]
     if record.get("class_location"):
         cl = record["class_location"]
         out["class_location"] = dict(base_unanswered=cl["base_unanswered"], base_bottom_m2=cl["base_bottom_m2"],
@@ -1501,6 +1536,12 @@ def print_table(records):
             for item in gap.get("increase") or []:
                 print(f"    ⚠ A と B の差が前回から増えた: {item['type']} 部材 {item['differ'][0]}→{item['differ'][1]}・"
                       f"差の絶対値の和 {item['abs_m2'][0]:,.2f}→{item['abs_m2'][1]:,.2f}㎡（理由を --accept-ab-gap に書いて通す）")
+        lc = r.get("lowest_column") or {}
+        if lc.get("extended") or lc.get("foundation_columns"):
+            print(f"    最下階の柱・基礎柱: 延ばした柱 {lc['extended']} 本（型枠 {lc['extension_m2']:,.2f}㎡・体積 "
+                  f"{lc['extension_m3']:,.3f}m³）／ 基礎柱 {lc['foundation_columns']} 本（型枠 {lc['foundation_column_m2']:,.2f}㎡・"
+                  f"体積 {lc['foundation_column_m3']:,.3f}m³）／ 底盤と柱の両方に入る体積 {lc['base_slab_overlap_m3']:,.3f}m³"
+                  "（基準 4)①・元請と比べる時は同じ前提かを見る）")
         if r.get("inner_faces"):
             inner = r["inner_faces"]
             parts = [f"{k} {v['faces']}・{v['m2']:,.2f}㎡" for k, v in list(inner["side_side"].items())[:6]]

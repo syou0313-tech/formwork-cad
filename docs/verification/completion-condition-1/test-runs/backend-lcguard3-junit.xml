@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="17" skipped="0" tests="17" time="5.089" timestamp="2026-11-14T09:21:06.280652+00:00" hostname="e2b045943ba1"><testcase classname="tests.test_lowest_column" name="test_6_penthouse_column_on_roof_slab_only_is_asked_not_extended" time="0.023"><failure message="AssertionError: assert ('on_upper', ...lowest', 16.0) == ('on_upper_sl... 'none', 16.0)&#10;  &#10;  At index 0 diff: 'on_upper' != 'on_upper_slab'&#10;  Use -v to get more diff">tests/test_lowest_column.py:109: in test_6_penthouse_column_on_roof_slab_only_is_asked_not_extended
+    assert (d["CP"].kind, d["CP"].state, d["CP"].bottom) == ("on_upper_slab", "none", 16.0)
+E   AssertionError: assert ('on_upper', ...lowest', 16.0) == ('on_upper_sl... 'none', 16.0)
+E     
+E     At index 0 diff: 'on_upper' != 'on_upper_slab'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_13b_far_foundation_without_a_girder_is_asked_with_floors_length_and_amount" time="0.001"><failure message="AssertionError: assert ('nothing', 'none', 16.0) == ('far', 'far_...dation', 16.0)&#10;  &#10;  At index 0 diff: 'nothing' != 'far'&#10;  Use -v to get more diff">tests/test_lowest_column.py:208: in test_13b_far_foundation_without_a_girder_is_asked_with_floors_length_and_amount
+    assert (d.kind, d.state, d.bottom) == ("far", "far_foundation", 16.0)
+E   AssertionError: assert ('nothing', 'none', 16.0) == ('far', 'far_...dation', 16.0)
+E     
+E     At index 0 diff: 'nothing' != 'far'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_13c_partial_basement_column_asks_for_the_deep_beam" time="0.001"><failure message="KeyError: 'floors'">tests/test_lowest_column.py:222: in test_13c_partial_basement_column_asks_for_the_deep_beam
+    assert (d.kind, d.state, d.question["kind"], d.question["floors"]) == ("far", "far_foundation", "far_foundation", ["B1"])
+E   KeyError: 'floors'</failure></testcase><testcase classname="tests.test_lowest_column" name="test_tops_within_the_contact_reach_are_one_top" time="0.001"><failure message="AssertionError: assert ('mixed', -0...., -0.4], ...}) == ('extend', -0.4, None)&#10;  &#10;  At index 0 diff: 'mixed' != 'extend'&#10;  Use -v to get more diff">tests/test_lowest_column.py:340: in test_tops_within_the_contact_reach_are_one_top
+    assert (one.state, one.bottom, one.question) == ("extend", -0.4, None)
+E   AssertionError: assert ('mixed', -0...., -0.4], ...}) == ('extend', -0.4, None)
+E     
+E     At index 0 diff: 'mixed' != 'extend'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_mixed_tops_question_carries_what_the_answers_change" time="0.001"><failure message="KeyError: 'lowest_extra_m2'">tests/test_lowest_column.py:353: in test_mixed_tops_question_carries_what_the_answers_change
+    assert (q["lowest_extra_m2"], q["lowest_extra_m3"], q["floor_less_m2"]) == (1.0, 0.25, 1.6)
+E   KeyError: 'lowest_extra_m2'</failure></testcase><testcase classname="tests.test_lowest_column" name="test_overlapping_upper_and_lower_columns_do_not_extend" time="0.001"><failure message="AssertionError: assert ('nothing', '...のどれも接していません'}) == ('column_belo...t', 4.0, None)&#10;  &#10;  At index 0 diff: 'nothing' != 'column_below'&#10;  Use -v to get more diff">tests/test_lowest_column.py:364: in test_overlapping_upper_and_lower_columns_do_not_extend
+    assert (d["C2"].kind, d["C2"].state, d["C2"].bottom, d["C2"].question) == ("column_below", "not_lowest", 4.0, None)
+E   AssertionError: assert ('nothing', '...のどれも接していません'}) == ('column_belo...t', 4.0, None)
+E     
+E     At index 0 diff: 'nothing' != 'column_below'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_oblique_foundation_beam_touching_the_column_is_its_foundation" time="0.001"><failure message="TypeError: PlacementMember.__init__() got an unexpected keyword argument 'footprint'">tests/test_lowest_column.py:385: in test_oblique_foundation_beam_touching_the_column_is_its_foundation
+    beam = PlacementMember(id="FG-D", type="FGB", name="FG-D", floor_name="1F", floor_elevation=0.0,
+E   TypeError: PlacementMember.__init__() got an unexpected keyword argument 'footprint'</failure></testcase><testcase classname="tests.test_lowest_column" name="test_oblique_foundation_beam_near_the_corner_is_not_mistaken_for_touching" time="0.001"><failure message="TypeError: PlacementMember.__init__() got an unexpected keyword argument 'footprint'">tests/test_lowest_column.py:394: in test_oblique_foundation_beam_near_the_corner_is_not_mistaken_for_touching
+    beam = _rotated_beam("FG-D", 1.6, 1.6, 4.0, 0.4, -45, -0.4)
+tests/test_lowest_column.py:374: in _rotated_beam
+    return PlacementMember(id=name, type="FGB", name=name, floor_name="1F", floor_elevation=0.0, x0=x0, x1=x1, y0=y0, y1=y1,
+E   TypeError: PlacementMember.__init__() got an unexpected keyword argument 'footprint'</failure></testcase><testcase classname="tests.test_lowest_column" name="test_rotated_column_uses_its_outline_for_amounts" time="0.001"><failure message="TypeError: PlacementMember.__init__() got an unexpected keyword argument 'footprint'">tests/test_lowest_column.py:408: in test_rotated_column_uses_its_outline_for_amounts
+    rotated = PlacementMember(id="C1", type="COL", name="C1", floor_name="1F", floor_elevation=0.0,
+E   TypeError: PlacementMember.__init__() got an unexpected keyword argument 'footprint'</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_formula_a_sees_foundation_beams_on_another_floor[k2_same_width]" time="1.046"><failure message="assert 23.6 == 20.6 ± 2.1e-05&#10;  &#10;  comparison failed&#10;  Obtained: 23.6&#10;  Expected: 20.6 ± 2.1e-05">tests/test_lowest_column_geometry.py:393: in test_formula_a_sees_foundation_beams_on_another_floor
+    assert _a(a, column)[0] == pytest.approx(expected)
+E   assert 23.6 == 20.6 ± 2.1e-05
+E     
+E     comparison failed
+E     Obtained: 23.6
+E     Expected: 20.6 ± 2.1e-05</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_formula_a_sees_foundation_beams_on_another_floor[k6_wide_ends]" time="1.073"><failure message="assert 23.6 == 18.8 ± 1.9e-05&#10;  &#10;  comparison failed&#10;  Obtained: 23.6&#10;  Expected: 18.8 ± 1.9e-05">tests/test_lowest_column_geometry.py:393: in test_formula_a_sees_foundation_beams_on_another_floor
+    assert _a(a, column)[0] == pytest.approx(expected)
+E   assert 23.6 == 18.8 ± 1.9e-05
+E     
+E     comparison failed
+E     Obtained: 23.6
+E     Expected: 18.8 ± 1.9e-05</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_locked_column_keeps_its_recorded_bottom_in_formula_a" time="0.928"><failure message="assert 9.75 == 10.5 ± 1.0e-05&#10;  &#10;  comparison failed&#10;  Obtained: 9.75&#10;  Expected: 10.5 ± 1.0e-05">tests/test_lowest_column_geometry.py:416: in test_locked_column_keeps_its_recorded_bottom_in_formula_a
+    assert _a(a, beam)[0] == pytest.approx(10.50)
+E   assert 9.75 == 10.5 ± 1.0e-05
+E     
+E     comparison failed
+E     Obtained: 9.75
+E     Expected: 10.5 ± 1.0e-05</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_oblique_foundation_beam_is_read_from_its_outline" time="0.694"><failure message="AssertionError: assert ('none', 0.0) == ('extend', -0.4)&#10;  &#10;  At index 0 diff: 'none' != 'extend'&#10;  Use -v to get more diff">tests/test_lowest_column_geometry.py:455: in test_oblique_foundation_beam_is_read_from_its_outline
+    assert (decision["state"], decision["bottom"]) == ("extend", -0.4)
+E   AssertionError: assert ('none', 0.0) == ('extend', -0.4)
+E     
+E     At index 0 diff: 'none' != 'extend'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_watch_lowest_columns" name="test_mixed_tops_question_shows_what_answering_changes" time="0.001"><failure message="assert (0.0, None) == (0.0, 0.0)&#10;  &#10;  At index 1 diff: None != 0.0&#10;  Use -v to get more diff">tests/test_watch_lowest_columns.py:92: in test_mixed_tops_question_shows_what_answering_changes
+    assert (mixed.low_m2, mixed.high_m2) == (0.0, 0.0)
+E   assert (0.0, None) == (0.0, 0.0)
+E     
+E     At index 1 diff: None != 0.0
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_watch_lowest_columns" name="test_far_foundation_question_names_floors_and_has_no_recommendation" time="0.001"><failure message="KeyError: 'lowest_column:far_foundation:1F'">tests/test_watch_lowest_columns.py:108: in test_far_foundation_question_names_floors_and_has_no_recommendation
+    far = found["lowest_column:far_foundation:1F"]
+E   KeyError: 'lowest_column:far_foundation:1F'</failure></testcase><testcase classname="tests.test_axis_box_difference" name="test_axis_box_cache_ddl_matches_the_function" time="0.001"><failure message="AttributeError: module 'src.db.queries.spatial_queries' has no attribute 'AXIS_BOX_CACHE_DDL'">tests/test_axis_box_difference.py:145: in test_axis_box_cache_ddl_matches_the_function
+    assert norm(body[start:end]) == norm(sq.AXIS_BOX_CACHE_DDL)
+E   AttributeError: module 'src.db.queries.spatial_queries' has no attribute 'AXIS_BOX_CACHE_DDL'</failure></testcase><testcase classname="tests.test_axis_box_difference" name="test_verification_uses_the_exact_box_volume_and_keeps_the_total" time="0.665"><failure message="AssertionError: assert '箱の差の結果で測った 1 個' in ''&#10; +  where '' = &lt;_pytest.logging.LogCaptureFixture object at 0x70dda495a590&gt;.text">tests/test_axis_box_difference.py:170: in test_verification_uses_the_exact_box_volume_and_keeps_the_total
+    assert '箱の差の結果で測った 1 個' in caplog.text
+E   AssertionError: assert '箱の差の結果で測った 1 個' in ''
+E    +  where '' = &lt;_pytest.logging.LogCaptureFixture object at 0x70dda495a590&gt;.text</failure></testcase></testsuite></testsuites>

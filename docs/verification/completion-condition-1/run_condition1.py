@@ -369,6 +369,27 @@ def base_slab_ids():
     return list(BASE_SLABS)
 
 
+def volume_checks(text):
+    """処理担当の記録から、案件ごとの体積の照合の行と、その段にかかった秒（差分の計算の終わり → 照合の行）を拾う。
+    2026-11-14: 柱が基礎梁を貫くと ST_Volume が重くなり、岐阜で照合が約 5 分から 18.5 分に延びた。直した後の速さを写しでも見る"""
+    out, current, done_at = [], None, None
+    for line in text.splitlines():
+        if not line.startswith("[") or ": " not in line:
+            continue
+        try:
+            stamp = datetime.datetime.strptime(line[1:24], "%Y-%m-%d %H:%M:%S,%f").timestamp()
+        except ValueError:
+            continue
+        if "Starting optimized pipeline for " in line:
+            current, done_at = line.rsplit("for ", 1)[1].strip()[:8], None
+        elif "Batch net geometry calculation completed" in line:
+            done_at = stamp
+        elif "体積の照合" in line:
+            out.append(dict(project=current, seconds=round(stamp - done_at, 1) if done_at else None,
+                            text=line.split("体積の照合", 1)[1][:200]))
+    return out
+
+
 def run(variant):
     assert variant in VARIANTS, variant
     state = load_state()
@@ -456,7 +477,8 @@ def run(variant):
     logs = subprocess.run(["docker", "logs", N["worker"]], capture_output=True, text=True)
     text = logs.stdout + logs.stderr
     record["worker_log"] = dict(received=text.count("] received"), succeeded=text.count("] succeeded in"),
-                                raised=text.count("] raised"), tracebacks=text.count("Traceback"))
+                                raised=text.count("] raised"), tracebacks=text.count("Traceback"),
+                                volume_checks=volume_checks(text))
     record["finished_at_utc"] = now()
     if variant == "regression":
         # 版ごとに残す（根拠は量が多いので取らない）
@@ -647,6 +669,12 @@ def watch():
         item["overcount"] = dict(items=len(over.get("items") or []), totals=over.get("totals"), stale=over.get("stale"))
         item["drawing_set_titles"] = [row["title"] for row in data["suspicions"] if row["kind"] == "drawing_set"]
         item["import_discards_titles"] = [row["title"] for row in data["suspicions"] if row["kind"] == "import_discards"]
+        # 最下階の柱・基礎柱の問い（2026-11-14・反映の計画に案件ごとの問いの文の実物と量を載せる。題と詳しい文は柱の符号を
+        # 含み得るので非公開の側だけ・公開の要約は数だけ）
+        item["lowest_columns"] = [dict(key=row["key"], title=row["title"], low_m2=row.get("low_m2"),
+                                       high_m2=row.get("high_m2"), state=row.get("state"),
+                                       details=(row.get("details") or [])[:4])
+                                  for row in data["suspicions"] if row["kind"] == "lowest_columns"]
         item["approved"] = psql(f"select coalesce(settings->>'status', '') = 'approved' from projects "
                                 f"where id = '{pid}'") == "t"
         print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), len(legends), flush=True)

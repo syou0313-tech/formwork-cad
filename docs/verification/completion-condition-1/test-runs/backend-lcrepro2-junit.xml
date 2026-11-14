@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="2.352" timestamp="2026-11-14T10:34:06.722801+00:00" hostname="4266ce05d8f0"><testcase classname="tests.test_lowest_column_geometry" name="test_answer_no_foundation_column_marks_stale_and_the_next_calculation_uses_it" time="1.200"><failure message="AssertionError: assert None == '最下階の柱の答え'">tests/test_lowest_column_geometry.py:312: in test_answer_no_foundation_column_marks_stale_and_the_next_calculation_uses_it
+    assert await _stale_after_request(db, project_id) == "最下階の柱の答え"
+E   AssertionError: assert None == '最下階の柱の答え'</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_answer_lowest_top_marks_stale_and_the_next_calculation_uses_it" time="0.936"><failure message="AssertionError: assert None == '最下階の柱の答え'">tests/test_lowest_column_geometry.py:277: in test_answer_lowest_top_marks_stale_and_the_next_calculation_uses_it
+    assert await _stale_after_request(db, project_id) == "最下階の柱の答え"
+E   AssertionError: assert None == '最下階の柱の答え'</failure></testcase></testsuite></testsuites>

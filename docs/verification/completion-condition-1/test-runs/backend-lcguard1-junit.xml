@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="6" skipped="0" tests="6" time="8.265" timestamp="2026-11-14T08:11:03.817699+00:00" hostname="7bd72ce9a014"><testcase classname="tests.test_lowest_column" name="test_zero_height_column_at_the_same_level_is_not_a_column_below" time="0.026"><failure message="AssertionError: assert ('column_belo..._lowest', 0.0) == ('lowest', 'extend', -0.4)&#10;  &#10;  At index 0 diff: 'column_below' != 'lowest'&#10;  Use -v to get more diff">tests/test_lowest_column.py:292: in test_zero_height_column_at_the_same_level_is_not_a_column_below
+    assert (d.kind, d.state, d.bottom) == ("lowest", "extend", -0.4)
+E   AssertionError: assert ('column_belo..._lowest', 0.0) == ('lowest', 'extend', -0.4)
+E     
+E     At index 0 diff: 'column_below' != 'lowest'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column" name="test_tops_above_the_column_bottom_do_not_make_a_mixed_question" time="0.001"><failure message="AssertionError: assert ('mixed', -0....4, 0.2], ...}) == ('extend', -0.4, None)&#10;  &#10;  At index 0 diff: 'mixed' != 'extend'&#10;  Use -v to get more diff">tests/test_lowest_column.py:301: in test_tops_above_the_column_bottom_do_not_make_a_mixed_question
+    assert (d.state, d.bottom, d.question) == ("extend", -0.4, None)
+E   AssertionError: assert ('mixed', -0....4, 0.2], ...}) == ('extend', -0.4, None)
+E     
+E     At index 0 diff: 'mixed' != 'extend'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_formula_a_beam_end_sees_the_extended_column" time="1.370"><failure message="assert 10.5 == 9.75 ± 9.7e-06&#10;  &#10;  comparison failed&#10;  Obtained: 10.5&#10;  Expected: 9.75 ± 9.7e-06">tests/test_lowest_column_geometry.py:298: in test_formula_a_beam_end_sees_the_extended_column
+    assert _a(a, beam)[0] == pytest.approx(9.75)
+E   assert 10.5 == 9.75 ± 9.7e-06
+E     
+E     comparison failed
+E     Obtained: 10.5
+E     Expected: 9.75 ± 9.7e-06</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_column_off_the_half_millimetre_grid_keeps_its_height_in_formula_a" time="1.955"><failure message="assert not True&#10; +  where True = any(&lt;generator object test_column_off_the_half_millimetre_grid_keeps_its_height_in_formula_a.&lt;locals&gt;.&lt;genexpr&gt; at 0x7f30aa546810&gt;)">tests/test_lowest_column_geometry.py:319: in test_column_off_the_half_millimetre_grid_keeps_its_height_in_formula_a
+    assert not any("柱の高さ" in reason for reason in reasons)
+E   assert not True
+E    +  where True = any(&lt;generator object test_column_off_the_half_millimetre_grid_keeps_its_height_in_formula_a.&lt;locals&gt;.&lt;genexpr&gt; at 0x7f30aa546810&gt;)</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_column_zones_are_split_only_in_the_standard_mode" time="1.612"><failure message="AssertionError: assert 'column_zones' not in {'bottom_formwork': {'basis': 'physical_before_safety_factor', 'calculation_run': '2026-11-14T08:11:09.063636+00:00', ...lowest_column_bottom': 'standard', 'same_type_order': 'ew_first', ...}, 'clamped_amount': 0.0, 'clamped_faces': 0, ...}">tests/test_lowest_column_geometry.py:333: in test_column_zones_are_split_only_in_the_standard_mode
+    assert "column_zones" not in net[str(column.id)]
+E   AssertionError: assert 'column_zones' not in {'bottom_formwork': {'basis': 'physical_before_safety_factor', 'calculation_run': '2026-11-14T08:11:09.063636+00:00', ...lowest_column_bottom': 'standard', 'same_type_order': 'ew_first', ...}, 'clamped_amount': 0.0, 'clamped_faces': 0, ...}</failure></testcase><testcase classname="tests.test_lowest_column_geometry" name="test_quantity_answer_response_carries_the_stale_note" time="2.860"><failure message="assert False is True">tests/test_lowest_column_geometry.py:354: in test_quantity_answer_response_carries_the_stale_note
+    assert response.json()["overcount"]["stale"] is True
+E   assert False is True</failure></testcase></testsuite></testsuites>
