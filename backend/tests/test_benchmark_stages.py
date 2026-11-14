@@ -31,6 +31,9 @@ def test_計測対象は本番タスクが通る経路に含まれる():
     （compute_formwork_breakdown は calculate_formwork_areas 経由で呼ばれる）"""
     src = inspect.getsource(SpatialCalculationServiceV2.run_optimized_pipeline)
     nested = inspect.getsource(SpatialCalculationServiceV2.calculate_formwork_areas)
+    # 体積の照合は、照合と失敗の記録をまとめた部品の中で呼ぶ（2026-11-15・取込・別の経路と同じ部品）
+    assert "verify_or_record_failure" in src
+    nested += inspect.getsource(SpatialCalculationServiceV2.verify_or_record_failure)
     for name, label in STAGES:
         assert name in src or name in nested, (
             f"{name}（{label}）が run_optimized_pipeline / calculate_formwork_areas から"
