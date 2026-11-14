@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-14T03:47:17.564245+00:00",
+ "label": "integ1114",
+ "git_head": "71de483297053281fa1e0688b6bbc76e12e19c2f",
+ "git_branch": "feat/integrate-1114",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "7d1c040e693d03c0ffd14d10bbedc0db4a052d130e88d5ad05287b3b9749f5b6",
+ "conventions_doc_sha256": "020f0de1d0fee677aed4bd911d8ead01625c74823ef02fb7599838b34f5fe56b",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1687.5,
+ "alembic_ran": true,
+ "summary_line": "========== 5660 passed, 18 skipped, 2 warnings in 1705.47s (0:28:25) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5678",
+   "time": "1705.401",
+   "timestamp": "2026-11-14T03:47:33.319889+00:00",
+   "hostname": "3987461ed826"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-14T04:16:09.478057+00:00"
+}
