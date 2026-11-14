@@ -73,7 +73,9 @@ def test_relation_question_states_the_concrete_on_the_other_side():
     (item,) = result["items"]
     assert item["over_low_m2"] == 50.0 and item["over_high_m2"] == 652.3 and item["concrete_under_m3"] == 190.5
     assert item["detail"] == ("基礎梁の上の床板の底 約50〜652㎡ を、答えるまで型枠に数えています"
-                              "（同じ答えでコンクリートが 約190m³ 足りない恐れ）")
+                              # 190.5 は画面（Math.round）と同じく 191（.5 を偶数に丸める書式で 190 と出し、画面と食い違っていた・
+                              # 2026-11-14 レビュー）
+                              "（同じ答えでコンクリートが 約191m³ 足りない恐れ）")
 
 
 def test_stale_projects_show_the_last_calculation_with_a_note():

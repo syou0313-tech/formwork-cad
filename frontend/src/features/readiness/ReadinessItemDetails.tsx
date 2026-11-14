@@ -15,6 +15,7 @@
 import React from 'react';
 import type { BaseSlabCandidate, ReadinessItem, SharedElevationFloor } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { amountNumber, flaggedText } from '@/features/watch/amounts';
 import {
     CALCULATION_SETTINGS, choiceText, resolveCalculationSettings,
 } from '@/features/calculation-settings/calculationSettings';
@@ -40,7 +41,7 @@ export function BaseSlabCandidateList({ candidates, overcount }: { candidates: B
                             {candidate.bottom_m2 !== undefined && (
                                 <span className="text-sky-200">
                                     {candidate.bottom_m2 === null ? '底面の量は分かりません'
-                                        : `底面 約 ${Math.round(candidate.bottom_m2).toLocaleString('ja-JP')}㎡ を型枠に数えています`}
+                                        : `底面 約 ${amountNumber(candidate.bottom_m2)}㎡ を型枠に数えています`}
                                 </span>
                             )}
                         </div>
@@ -184,10 +185,8 @@ export function WatchSuspicionsSummary({ item, onClose }: { item: ReadinessItem;
     if (!totals || totals.count === 0) return null;
     return (
         <div className="mt-1.5" data-testid="watch-suspicions-summary">
-            <p className="text-gray-300">
-                ソフトが自分で見つけた不足の見込み 約 {Math.round(totals.flagged_low_m2).toLocaleString('ja-JP')}〜
-                {Math.round(totals.flagged_high_m2).toLocaleString('ja-JP')}㎡（{totals.count} 件）
-            </p>
+            {/* 見込みが 0 の時に「約 0〜0㎡」と出さない（見張りの画面と同じ書き方・2026-11-14） */}
+            <p className="text-gray-300">{flaggedText(totals)}</p>
             <button
                 type="button"
                 onClick={() => { onClose?.(); setWatchOpen(true); }}

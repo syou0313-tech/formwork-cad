@@ -98,6 +98,43 @@ class Suspicion:
     over_high_m2: float | None = None
     over_note: str | None = None          # 何を多く数えている恐れか（例: 床板の底）
     concrete_under_m3: float | None = None  # 同じ答えで、コンクリートが足りない恐れの量（型枠と別に示す）
+    # 見込みの欄に「約 a〜b㎡」の代わりに出す文（2026-11-14 壁打ち: 見込みが 0 の問いに「約 0〜0㎡」と出さない。
+    # 例: 天端が 2 通りで、どの天端でも合計が変わらない問い）。None は見込みの数（または「量は不明」）を出す
+    amount_note: str | None = None
+    # 答えると数量が変わる問い（答えると要再計算の印が立つ・最下階の柱の 4 種類）。画面が答えた後の知らせを変える
+    changes_quantities: bool = False
+
+
+def amount_number(value: float) -> str:
+    """量の数の書き方（画面・帳票・積算準備で同じ・2026-11-14 壁打ち）。0 は「0」、10 未満は小数 1 桁（0.3㎡ を 0 に
+    丸めて「約 0〜0㎡」と出さない。1.6㎡ を 2 に丸めない）、10 以上は整数（3 桁区切り・今までの書き方のまま）"""
+    number = float(value)
+    if abs(number) < 0.05:
+        return "0"
+    if abs(number) < 10:
+        return f"{number:.1f}"
+    # 整数は画面（JavaScript の Math.round）と同じ四捨五入（Python の書式は .5 を偶数に丸め、12.5 を画面 13・帳票 12 に
+    # 分けてしまう・2026-11-14 レビュー）
+    return f"{math.floor(number + 0.5):,d}"
+
+
+def amount_range(low: float | None, high: float | None) -> str | None:
+    """「a〜b」（単位は呼ぶ側）。下限と上限が同じ書き方なら 1 つの数。上限が分からない（None）か 0 なら None。
+    呼ぶ側が「量は不明」「量の分かる不足はありません」などの文にする（「約 0〜0㎡」を出さない）"""
+    if high is None or abs(float(high)) < 0.05:
+        return None
+    low_text, high_text = amount_number(low or 0), amount_number(high)
+    return high_text if low_text == high_text else f"{low_text}〜{high_text}"
+
+
+def suspicion_amount(row: dict) -> str:
+    """疑いの見込みの欄の文（画面の見出しの横・帳票の別紙と別頁で同じ）"""
+    if row.get("amount_note"):
+        return str(row["amount_note"])
+    if row.get("high_m2") is None:
+        return "量は不明"
+    numbers = amount_range(row.get("low_m2"), row["high_m2"])
+    return f"見込み 約{numbers}㎡" if numbers else "量の分かる不足は無し"
 
 
 def fingerprint_of(data: Any) -> str:
@@ -168,6 +205,7 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
             "details": list(item.details), "fix": item.fix,
             "over_low_m2": _round(item.over_low_m2), "over_high_m2": _round(item.over_high_m2),
             "over_note": item.over_note, "concrete_under_m3": _round(item.concrete_under_m3),
+            "amount_note": item.amount_note, "changes_quantities": item.changes_quantities,
             "state": state, "answer": answer, "chosen": chosen,
             "resolved": bool(option and option.resolves),
             "condition": option.condition if option and option.resolves else None,

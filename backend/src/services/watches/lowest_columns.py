@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Iterable, Mapping
 
 from src.services.lowest_column import (
@@ -41,8 +42,30 @@ _ANSWER_CHOICES = {
     "far_foundation": {"keep": None, "extend": CHOICE_FAR},
 }
 QUANTITY_KINDS = frozenset(_ANSWER_CHOICES)
-# 答えで数量が変わる問いの文の終わり（見落としの疑いの欄の冒頭の「答えは面積を変えません」の例外を問いの中で言う）
-_RECALC = "この問いの答えは数量を変えます（答えると要再計算になり、答えを外すと元に戻ります）"
+# 問いの本文は 3 行（何が起きているか／今どう数えているか・量／答えると何が起きるか）で、最後に基準の条文を添える。
+# 言葉の説明（「最下階の柱（一番下の階の柱）」「基礎柱（基礎梁の高さの中の柱）」）は 1 つの問いの中で 1 回だけ
+# （2026-11-14 壁打ち: 画面の文の直し）。行の区切りは改行の文字。画面は行を分けて出し、帳票の 1 行の文は続けて書く
+_CITE = "（基準 第4編第1章第2節(2)）"
+_RECALC = "答えると要再計算になり、答えを外すと元に戻ります"
+# 選択肢の量は柱の分。その高さの基礎梁は、柱に当たる面と柱の位置の体積が逆に増減する（答えで基礎柱を外すと、基礎梁の
+# 柱に当たる小口が戻るなど）ので、合計の変わりは柱の量より小さいか同じ（合成の案件: 「基礎柱は数えない」で柱 −7.0㎡・
+# 基礎梁の小口 +3.0㎡）。量を合計の変わりと読まれないように、問いの中で 1 回言う
+_COLUMN_ONLY = "選択肢の量は柱の分で、その高さの基礎梁は柱に当たる面が逆に増減するので、合計の変わりはこれ以下です。"
+
+
+def _area(value: float) -> str:
+    """本文と選択肢の面積（小数 1 桁。見出しの「約」の範囲より細かく書く）。0 でない小さな量を「0.0」にしない"""
+    return f"{value:,.2f}" if 0 < abs(value) < 0.05 else f"{value:,.1f}"
+
+
+def _volume(value: float) -> str:
+    return f"{value:,.3f}" if 0 < abs(value) < 0.005 else f"{value:,.2f}"
+
+
+def answer_changes_quantities(key: str) -> bool:
+    """答えが柱の下端（数量）を変える問いか（鍵は lowest_column:<種類>:<階>）。答えの入口（要再計算の印）と画面の知らせが
+    同じ決まりを使う（2026-11-14 レビュー: 2 か所に書くとずれる）"""
+    return key.startswith(KEY_PREFIX) and key[len(KEY_PREFIX):].split(":", 1)[0] in QUANTITY_KINDS
 
 
 def _source_of(question: dict) -> str | None:
@@ -124,52 +147,80 @@ def lowest_column_suspicions(groups: Mapping[str, dict[str, Any]]) -> list[Suspi
             extra = _sum(items, "lowest_extra_m2")
             extra_m3 = round(sum(float(q.get("lowest_extra_m3") or 0) for _c, _d, q in items), 3)
             less = _sum(items, "floor_less_m2")
-            change = (f"「一番低い天端まで」と答えると +{extra}㎡・+{extra_m3}m³" if extra > 0 else
-                      "「一番低い天端まで」と答えても型枠の合計は変わりません（基礎柱が基礎梁の下端まであるので、"
-                      "最下階の柱と基礎柱の分け方だけが変わる）")
+            # 基準どおりの設定では、基礎柱が基礎まで続くので、どの天端を選んでも柱の立体が同じ（分け方だけ変わる）
+            same = extra < 0.005
             details = _lines(items, lambda c, d, q: f"{c.name}: 基礎梁の天端 " + "・".join(_level(t) for t in q["tops"])
                              + f"（既定 {_level(q['tops'][-1])} まで延ばす・一番低い天端なら "
                              + (f"+{q.get('lowest_extra_m2')}㎡）" if float(q.get("lowest_extra_m2") or 0) > 0
                                 else "合計は同じ）"))
+            evidence = "\n".join((
+                "最下階の柱（一番下の階の柱）は基礎梁の上面から数えますが、この柱のまわりの基礎梁は天端が 2 通り以上あります。",
+                f"今は一番高い天端まで延ばしています（延ばした分 柱 計 {_area(high)}㎡）。"
+                + ("その下の基礎柱（基礎梁の高さの中の柱）が基礎まで続くので、どの天端を選んでも柱の立体は同じで、"
+                   "型枠の合計は変わりません。" if same else
+                   f"一番低い天端まで延ばすと、柱が +{_area(extra)}㎡・+{_volume(extra_m3)}m³ 増えます。"),
+                f"答えはこの階の、天端が 2 通り以上の柱すべてに当てます。{_RECALC}。「階の床から」は柱 −{_area(less)}㎡ です。"
+                f"{_COLUMN_ONLY}{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"柱のまわりの基礎梁の天端が 2 通り以上の柱 {count} 本（{floor}）",
-                location=location,
-                evidence=(f"最下階の柱（一番下の階の柱）は基礎梁上面から数えます（基準 第4編第1章第2節(2)）。柱のまわりの"
-                          f"基礎梁の天端が違うので、既定は一番高い天端まで延ばしています（延ばした分 計 {high}㎡）。"
-                          f"{change}。「延ばさない」と答えると −{less}㎡。{_RECALC}"),
+                location=location, evidence=evidence,
                 low_m2=0.0, high_m2=extra, handling="ask",
                 question="どの天端まで柱を数えますか（この階の、天端が 2 通り以上の柱すべてに当てます）",
                 options=(Option("highest", "一番高い天端まで（既定・基準の文に一番近い）", resolves=True),
-                         Option("lowest", "一番低い天端まで延ばす", resolves=True),
-                         Option("floor", "延ばさない（階の床から）", resolves=True)),
-                recommended="highest", details=details, fingerprint=group["fingerprint"]))
+                         Option("lowest", "一番低い天端まで延ばす（合計は同じ）" if same else
+                                f"一番低い天端まで延ばす（柱 +{_area(extra)}㎡）", resolves=True),
+                         Option("floor", f"延ばさない・階の床から（柱 −{_area(less)}㎡）", resolves=True)),
+                recommended="highest", details=details, fingerprint=group["fingerprint"],
+                # 見込みの欄: 合計が同じなら文。見込みの範囲が 0 と書かれる小さな増え（0.05㎡ 未満）も、「不足は無し」と
+                # 本文の「+0.03㎡」が食い違わないように文にする（2026-11-14 レビュー）
+                amount_note=(f"どの天端を選んでも型枠の合計は変わりません（階の床からにすると柱 −{_area(less)}㎡）"
+                             if same else
+                             f"一番低い天端まで延ばすと柱 +{_area(extra)}㎡（階の床からにすると柱 −{_area(less)}㎡）"
+                             if extra < 0.05 else None)))
         elif source == "foundation_above":
-            details = _lines(items, lambda c, d, q: f"{c.name}: 柱の下端 {_level(d.original_bottom)}")
+            shorten = _sum(items, "shorten_m2")
+            shorten_m3 = round(sum(float(q.get("shorten_m3") or 0) for _c, _d, q in items), 3)
+            details = _lines(items, lambda c, d, q: f"{c.name}: 柱の下端 {_level(d.original_bottom)}"
+                             + (f"・基礎の天端 {_level(q['shorten_to'])}（短くすると 柱 −{q.get('shorten_m2')}㎡）"
+                                if q.get("shorten_to") is not None else ""))
+            evidence = "\n".join((
+                "最下階の柱（一番下の階の柱）は基礎梁の上面から数えますが、この柱は下端が基礎梁・独立基礎の天端より下にあり、"
+                "基礎の高さに入り込んでいます。",
+                f"今は柱を短くしないで、今の高さで数えています（短くすると外れる分 柱 計 {_area(shorten)}㎡・"
+                f"{_volume(shorten_m3)}m³）。",
+                f"答えはこの階の、この種類の柱すべてに当てます。{_RECALC}。{_COLUMN_ONLY}{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"基礎の天端が柱の下端より上の柱 {count} 本（{floor}）",
-                location=location,
-                evidence=f"基礎梁・独立基礎の天端が柱の下端より上にあります。柱は短くしないで、今の高さで数えています。{_RECALC}",
+                location=location, evidence=evidence,
                 low_m2=None, high_m2=None, handling="ask",
                 question="基礎梁の上面まで柱を短くしますか",
-                options=(Option("keep", "短くしない（今の高さで数える）", resolves=True),
-                         Option("shorten", "基礎梁の上面まで短くする", resolves=True)),
+                options=(Option("keep", "短くしない（今のまま・今の高さで数える）", resolves=True),
+                         Option("shorten", f"基礎梁の上面まで短くする（柱 −{_area(shorten)}㎡）", resolves=True)),
                 recommended="keep", details=details, fingerprint=group["fingerprint"],
-                over_low_m2=0.0, over_high_m2=None, over_note="柱が基礎の高さに入り込んでいる分"))
+                # 数えすぎの側（決め 2）: 短くすると外れる柱の側面（基礎梁は柱の位置の分が戻るので、合計の減りはこれ以下）
+                over_low_m2=0.0, over_high_m2=shorten or None,
+                over_note="柱が基礎の高さに入り込んでいる分（短くすると外れる柱の側面）"))
         elif source == "no_foundation":
             area, volume = _sum(items, "area_m2"), round(sum(float(q.get("volume_m3") or 0) for _c, _d, q in items), 3)
             details = _lines(items, lambda c, d, q: f"{c.name}: 基礎柱 {_level(d.foundation_column.bottom)}〜"
                                                      f"{_level(d.foundation_column.top)}（側面 {q.get('area_m2')}㎡）")
+            evidence = "\n".join((
+                "基礎柱（基礎梁の高さの中の柱）は、基準では独立基礎の上面から基礎梁の上面までですが、この柱の下の基礎"
+                "（独立基礎・杭の頭の基礎）が入力にありません。",
+                f"今は柱に接する基礎梁の一番低い下端まで数えています（基礎柱 計 {_area(area)}㎡・{_volume(volume)}m³）。"
+                "基礎があれば、基礎柱は基礎の上面までになり、この量は減ります。",
+                f"答えはこの階の、基礎が入力に無い柱すべてに当てます。{_RECALC}（数量が変わるのは「基礎柱は数えない」だけ）。"
+                f"{_COLUMN_ONLY}{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"基礎（独立基礎・杭の頭の基礎）が入力に無い柱 {count} 本（{floor}）",
-                location=location,
-                evidence=(f"基礎柱（基準「独立基礎上面から基礎梁上面まで」）を、基礎の部材が無いので柱に接する基礎梁の"
-                          f"一番低い下端まで数えています（側面の総量 計 {area}㎡・{volume}m³）。基礎があれば、"
-                          f"基礎柱の下端は基礎の上面になります（量は基礎の高さで変わる）。{_RECALC}"),
+                location=location, evidence=evidence,
                 low_m2=None, high_m2=None, handling="ask",
                 question="この柱の下に基礎（独立基礎・杭の頭の基礎）はありますか",
-                options=(Option("keep", "基礎は無い（基礎梁の下端まで数える）", resolves=True),
-                         Option("add_footing", "基礎がある（独立基礎の部材を足す）", resolves=False),
-                         Option("no_foundation_column", "基礎柱は数えない", resolves=True)),
+                options=(Option("keep", "基礎は無い（今のまま・基礎梁の下端まで数える）", resolves=True),
+                         Option("add_footing", "基礎がある（独立基礎の部材を足す → 基礎柱は基礎の上面までになります）",
+                                resolves=False),
+                         Option("no_foundation_column", f"基礎柱は数えない（柱 −{_area(area)}㎡・−{_volume(volume)}m³）",
+                                resolves=True)),
                 recommended="keep", details=details, fingerprint=group["fingerprint"],
                 over_low_m2=0.0, over_high_m2=area, over_note="基礎柱の側面（基礎の上面が高ければ減る）"))
         elif source == "far_foundation":
@@ -183,19 +234,21 @@ def lowest_column_suspicions(groups: Mapping[str, dict[str, Any]]) -> list[Suspi
                 f"挟まる階 {'・'.join(q.get('floors') or []) or '—'}・延ばす長さ {q.get('length_m')}m"
                 + (f"（柱の高さ {q['story_m']}m）" if q.get("story_m") else "")
                 + f"・延ばすと +{q.get('area_m2')}㎡・+{q.get('volume_m3')}m³"))
+            evidence = "\n".join((
+                f"柱の下に基礎（基礎梁・独立基礎・底盤）がありますが、間に柱のある階（{'・'.join(floors_between)}）が"
+                "挟まるので延ばしていません。",
+                "今は延ばさずに数えています。間の階に柱が無い所（一部だけの地下など）なら、基礎まで延ばすのが基準どおりです"
+                f"（延ばすと 柱 計 +{_area(area)}㎡・+{_volume(volume)}m³）。"
+                + (f"延ばす長さが柱の高さ（ほぼ階高）を超える柱があります（{'・'.join(longer[:4])}）。" if longer else ""),
+                "推奨は付けません（答えた時だけ延ばします）。答えはこの階の、下に離れた基礎がある柱すべてに当てます。"
+                f"{_RECALC}。{_COLUMN_ONLY}{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"下に離れた基礎がある柱 {count} 本（{floor}）",
-                location=location,
-                evidence=(f"柱の下に基礎（基礎梁・独立基礎・底盤）がありますが、間に柱のある階（{'・'.join(floors_between)}）が"
-                          f"挟まるので延ばしていません。間の階に柱が無い所（一部だけの地下など）なら、基礎まで延ばすのが基準"
-                          f"どおりです（延ばすと 計 +{area}㎡・+{volume}m³）。"
-                          + (f"延ばす長さが柱の高さ（ほぼ階高）を超える柱があります（{'・'.join(longer[:4])}）。"
-                             if longer else "")
-                          + f"推奨は付けません（答えた時だけ延ばします）。{_RECALC}"),
+                location=location, evidence=evidence,
                 low_m2=0.0, high_m2=area or None, handling="ask",
                 question="下の基礎まで柱を延ばしますか（この階の、下に離れた基礎がある柱すべてに当てます）",
                 options=(Option("keep", "延ばさない（今のまま・間の階に支える柱や梁がある）", resolves=True),
-                         Option("extend", "下の基礎まで延ばす（間の階に柱が無い所）", resolves=True),
+                         Option("extend", f"下の基礎まで延ばす（間の階に柱が無い所・柱 +{_area(area)}㎡）", resolves=True),
                          Option("add_members", "下の階の柱・梁を足す（読み落とし）", resolves=False)),
                 recommended=None, details=details, fingerprint=group["fingerprint"],
                 concrete_under_m3=volume or None))
@@ -205,17 +258,24 @@ def lowest_column_suspicions(groups: Mapping[str, dict[str, Any]]) -> list[Suspi
             slabs = sorted({name for _c, _d, q in items for name in q.get("slabs") or []})
             details = _lines(items, lambda c, d, q: f"{c.name}: 下の底盤の候補 {'・'.join(q.get('slabs') or [])}"
                                                      f"（底盤と答えると +{q.get('area_m2')}㎡）")
+            evidence = "\n".join((
+                f"柱の下に、底盤（基礎の床・耐圧スラブ）かどうか答えていない床板（{'・'.join(slabs[:4])}）があります。",
+                "今は柱を延ばしていません（底盤でなければ、このままで合っています）。",
+                "積算準備の「底盤の可能性がある床板」で底盤と答えると、柱は底盤の天端から数えます"
+                + (f"（柱 +{_area(area)}㎡・+{_volume(volume)}m³）。" if area > 0 else
+                   "（柱の下端が床板の天端と同じなので、柱の量は変わりません）。")
+                + f"この問いへの答えは数量を変えません。{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"未回答の底盤の候補の上の柱 {count} 本（{floor}）",
-                location=location,
-                evidence=(f"柱の下に、底盤かどうか答えていない床板（{'・'.join(slabs[:4])}）があります。柱は延ばしていません。"
-                          f"底盤と答えると、柱は底盤の天端から数えます"),
+                location=location, evidence=evidence,
                 low_m2=0.0, high_m2=area, handling="ask",
                 question="柱の下の床板は底盤ですか（積算準備の「底盤の可能性がある床板」で答えます）",
-                options=(Option("answer_slab", "底盤の候補に答える（積算準備）", resolves=False),
-                         Option("keep", "底盤ではない（柱はこのまま）", resolves=True)),
+                options=(Option("answer_slab", "底盤の候補に答える（積算準備" + (f"・底盤なら柱 +{_area(area)}㎡）"
+                                                                         if area > 0 else "）"), resolves=False),
+                         Option("keep", "底盤ではない（今のまま・柱はこのまま）", resolves=True)),
                 recommended="answer_slab", details=details, fingerprint=group["fingerprint"],
-                concrete_under_m3=volume))
+                concrete_under_m3=volume,
+                amount_note=None if area > 0 else "底盤と答えても柱の量は変わりません（柱の下端が床板の天端と同じ）"))
         elif source == "beam_below":
             area = _sum(items, "area_m2")
             volume = round(sum(float(q.get("volume_m3") or 0) for _c, _d, q in items), 3)
@@ -223,15 +283,22 @@ def lowest_column_suspicions(groups: Mapping[str, dict[str, Any]]) -> list[Suspi
             details = _lines(items, lambda c, d, q: f"{c.name}: 下の梁 {'・'.join(q.get('beams') or [])}"
                                                      + (f"（基礎梁なら +{q.get('area_m2')}㎡）" if q.get("area_m2") else
                                                         "（柱の量は変わらない）"))
+            evidence = "\n".join((
+                f"一番低い階の柱の下に、基礎梁ではない梁（{'・'.join(beams[:4])}）だけがあります。基礎梁が大梁・小梁として"
+                "読まれている恐れがあります。",
+                "今は柱を延ばしていません。",
+                "梁の種類を基礎梁に直すと、最下階の柱（一番下の階の柱）として基礎梁の上面から数え、その下の基礎柱"
+                "（基礎梁の高さの中の柱）も数えます"
+                + (f"（延びる分 柱 +{_area(area)}㎡。基礎柱の量は直した後の計算で決まります）。" if area > 0 else
+                   "（基礎柱の量は直した後の計算で決まります）。")
+                + f"この問いへの答えは数量を変えません。{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"一番低い階で、下が大梁・小梁の柱 {count} 本（{floor}）",
-                location=location,
-                evidence=(f"一番低い階の柱の下に、基礎梁ではない梁（{'・'.join(beams[:4])}）だけがあります。"
-                          f"基礎梁が大梁・小梁として読まれている恐れがあります。柱は延ばしていません"),
+                location=location, evidence=evidence,
                 low_m2=0.0, high_m2=area or None, handling="ask",
                 question="この柱の下の梁は基礎梁ですか（基礎梁なら、部材の種類を基礎梁に直します）",
-                options=(Option("fix_type", "基礎梁に直す（部材の種類を直す）", resolves=False),
-                         Option("keep", "基礎梁ではない（このまま）", resolves=True)),
+                options=(Option("fix_type", "基礎梁に直す（部材の種類を直す → 基礎柱も数えます）", resolves=False),
+                         Option("keep", "基礎梁ではない（今のまま）", resolves=True)),
                 recommended="keep" if not area else "fix_type", details=details, fingerprint=group["fingerprint"],
                 concrete_under_m3=volume or None))
         else:   # peers（何も接しない・床板だけの上）
@@ -239,19 +306,22 @@ def lowest_column_suspicions(groups: Mapping[str, dict[str, Any]]) -> list[Suspi
             low = round(sum(q["area_low_m2"] for q in known), 2) if known else None
             high = round(sum(q["area_high_m2"] for q in known), 2) if known else None
             details = _lines(items, lambda c, d, q: f"{c.name}: {q.get('text')}")
+            evidence = "\n".join((
+                "柱の下に、柱・基礎梁・独立基礎・底盤・梁のどれも接していません（床板だけの上の柱を含む）。",
+                "今は柱を延ばさずに、階の床から数えています。"
+                + ("量は、同じ階のほかの柱の延びた高さの幅から見込んでいます。" if known else
+                   "同じ階に延ばした柱が無いので、量は分かりません。"),
+                f"基礎梁・基礎の部材を足すと、柱はその上面まで延びます。この問いへの答えは数量を変えません。{_CITE}"))
             found.append(Suspicion(
                 key=key, kind=KIND, title=f"下に基礎梁・基礎が接していない柱 {count} 本（{floor}）",
-                location=location,
-                evidence=("柱の下に、柱・基礎梁・独立基礎・底盤・梁のどれも接していません（床板だけの上の柱を含む）。"
-                          "柱は延ばしていません。"
-                          + ("量は同じ階のほかの柱の延びた高さの幅から見込んでいます" if known else
-                             "同じ階に延ばした柱が無いので、量は分かりません")),
+                location=location, evidence=evidence,
                 low_m2=low, high_m2=high, handling="ask",
                 question="この柱の下の基礎・基礎梁は入力にありますか",
-                options=(Option("add_members", "基礎梁・基礎の部材を足す", resolves=False),
-                         Option("keep", "このまま（柱は階の床から）", resolves=True)),
+                options=(Option("add_members", "基礎梁・基礎の部材を足す（柱が延びます）", resolves=False),
+                         Option("keep", "このまま（今のまま・柱は階の床から）", resolves=True)),
                 recommended="add_members", details=details, fingerprint=group["fingerprint"]))
-    return found
+    # 答えると数量が変わる問いの印は、答えの入口と同じ決まり（answer_changes_quantities）から付ける
+    return [replace(item, changes_quantities=answer_changes_quantities(item.key)) for item in found]
 
 
 def lowest_column_check(groups: Mapping[str, dict[str, Any]], column_count: int) -> dict:

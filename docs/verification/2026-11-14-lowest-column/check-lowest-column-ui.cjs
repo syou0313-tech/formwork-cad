@@ -13,8 +13,12 @@
  *   4. 画面: 積算の設定の「最下階の柱と基礎柱」（選択肢 3 つ・既定の基準どおり・「最下階の柱」「基礎柱」の 1 行の説明）
  *   5. 画面: 見張りの欄に 3 の 2 つの問いと選択肢・答えると何㎡ 変わるか・答えると要再計算になる事・1 画面に収まる
  *      （基準どおりの設定では、天端が 2 通りの答えは合計を変えないので「推奨で進めたもの」の欄に出る）
- *   6. 画面: 計算詳細の計算根拠に「最下階の柱・基礎柱」の行（延ばした高さと基礎柱の区間の数つき）
- *   7. 操作（1920 だけ・壁打ち 2026-11-14）: 「基礎柱は数えない」と答える → 要再計算 → 再計算で 17.60㎡ → 「答えを外す」→
+ *   6. 画面: 計算詳細の計算根拠に「最下階の柱・基礎柱」の行（区分ごとの行: 最下階の柱・基礎柱の高さとコンクリート、
+ *      同じ柱の形の計算の根拠から区分ごとの型枠 1.60㎡・7.00㎡）
+ *   6b. 画面の文（壁打ち 2026-11-14 の 4 点）: 「約 0〜0㎡」がどこにも無い・見込みが 0 の問いは文・選択肢に効き目（柱の量）・
+ *      問いの本文は 3 行で最後に基準の条文・言葉の説明は 1 回
+ *   7. 操作（1920 だけ・壁打ち 2026-11-14）: 「基礎柱は数えない」と答える（知らせは「要再計算です」・「面積は変わりません」と
+ *      言わない）→ 要再計算 → 再計算で 17.60㎡（案件の型枠の合計の減りは柱の 7.00㎡ 以下＝基礎梁の小口が戻る）→ 「答えを外す」→
  *      要再計算 → 24.60㎡ に戻る。積算の設定を「柱は階の床から」で保存 → 要再計算 → 16.00㎡ → 「既定に戻す」→ 24.60㎡
  *   8. page error 0・意図しない書込 0（表示の確かめはログイン・更新だけ。7 の操作の間だけ答えと設定の保存を許す）
  * 画面写真は合成の案件だけ。結果 JSON と同じ場所へ出す。
@@ -109,6 +113,17 @@ async function columnArea(projectId) {
     return (calc?.details || []).find(row => row.type === 'COL' && row.name === 'C1')?.formwork_area ?? null;
 }
 
+// 案件の型枠とコンクリートの合計（部材ごとの採用値の和）と、種類ごとの型枠（選択肢の量が「柱の分」で、合計の変わりは
+// それ以下であることを確かめる）
+async function projectTotals(projectId) {
+    const calc = (await call('GET', `/api/projects/${projectId}/calculation`)).json;
+    const rows = calc?.details || [];
+    const sum = (list, field) => Math.round(list.reduce((total, row) => total + (Number(row[field]) || 0), 0) * 1000) / 1000;
+    return { formwork: sum(rows, 'formwork_area'), concrete: sum(rows, 'concrete_volume'),
+             column: sum(rows.filter(row => row.type === 'COL'), 'formwork_area'),
+             beams: sum(rows.filter(row => row.type === 'FGB'), 'formwork_area') };
+}
+
 async function staleReason(projectId) {
     return (await call('GET', `/api/projects/${projectId}`)).json?.calculation_stale_reason ?? null;
 }
@@ -152,10 +167,14 @@ async function interact(page, projectId) {
     interactive = true;
     try {
         // a. 「基礎柱は数えない」と答える → 要再計算 → 再計算で 17.60（延ばすのは基礎梁上面 -0.4 まで）
+        const totalsBefore = await projectTotals(projectId);
         let dialog = await openWatch(page);
         let card = dialog.locator(`[data-testid="watch-suspicion"][data-key="${NO_FOUNDATION_KEY}"]`).first();
         const answerHttp = await clickAndWait(page, card.getByRole('button', { name: /基礎柱は数えない/ }), isAnswer);
         const sentAnswer = lastWrite?.body ?? null;
+        const toastText = (await page.locator('[data-sonner-toast]').allTextContents().catch(() => [])).join(' / ');
+        record('操作: 答えると知らせは「要再計算です」（数量が変わる問いで「面積は変わりません」と言わない）',
+            toastText.includes('要再計算です') && !toastText.includes('面積は変わりません'), toastText.slice(0, 200));
         const afterAnswer = (await call('GET', `/api/projects/${projectId}`)).json;
         const savedAnswers = Object.fromEntries(Object.entries(afterAnswer?.settings?.watch_answers || {})
             .map(([key, value]) => [key, value?.answer ?? null]));
@@ -168,6 +187,15 @@ async function interact(page, projectId) {
             { answerHttp, sentAnswer, savedAnswers, staleAt: afterAnswer?.calculation_stale_at ?? null, staleAfterAnswer,
               answeredStatus, answeredArea, choice: answeredReason?.input_values?.choice ?? null,
               state: answeredReason?.input_values?.state ?? null });
+        // 選択肢の「柱 −7.0㎡・−1.75m³」は柱の分。基礎梁は柱に当たる小口が戻るので、案件の型枠の合計の減りは 7.0㎡ 以下
+        const totalsAfter = await projectTotals(projectId);
+        const formworkDrop = Math.round((totalsBefore.formwork - totalsAfter.formwork) * 1000) / 1000;
+        const columnDrop = Math.round((totalsBefore.column - totalsAfter.column) * 1000) / 1000;
+        record('操作: 「基礎柱は数えない」で柱は 7.00㎡ 減り、案件の型枠の合計の減りはそれ以下（基礎梁の小口が戻る）',
+            Math.abs(columnDrop - 7.0) < 0.005 && formworkDrop > 0 && formworkDrop <= 7.0 + 0.005
+            && totalsAfter.beams > totalsBefore.beams,
+            { totalsBefore, totalsAfter, formworkDrop, columnDrop,
+              concreteDrop: Math.round((totalsBefore.concrete - totalsAfter.concrete) * 1000) / 1000 });
         // b. 「答えを外す」→ 要再計算 → 24.60 に戻る
         dialog = await openWatch(page);
         card = dialog.locator(`[data-testid="watch-suspicion"][data-key="${NO_FOUNDATION_KEY}"]`).first();
@@ -259,10 +287,11 @@ async function main() {
         column ? { formwork_area: column.formwork_area, concrete_volume: column.concrete_volume } : null);
     const reasons = (await call('GET', `/api/projects/${projectId}/calculation-reasons?calculation_type=lowest_column`)).json;
     const reasonRow = (reasons?.reasons || [])[0];
-    record('API: 計算の根拠に lowest_column の行（基礎梁上面から・延ばした高さ・基礎柱の区間・基礎が入力に無い）',
-        reasonRow && reasonRow.reasoning.includes('基礎梁上面から')
-        && reasonRow.reasoning.includes('最下階の柱の下端 +0.000m → -0.400m（0.400m 延ばした）')
-        && reasonRow.reasoning.includes('基礎柱 -0.400m → -2.150m（1.750m・基礎が入力に無い')
+    const reasonLines = reasonRow ? reasonRow.reasoning.split('\n') : [];
+    record('API: 計算の根拠に lowest_column の行（理由・最下階の柱・基礎柱の 3 行・高さとコンクリート・基礎が入力に無いので）',
+        reasonRow && reasonLines.length === 3 && reasonLines[0].startsWith('基礎梁上面から')
+        && reasonLines[1] === '最下階の柱: 下端 +0.000m → -0.400m（0.400m 延ばした・コンクリート 0.400m³）'
+        && reasonLines[2] === '基礎柱: -0.400m → -2.150m（1.750m・基礎が入力に無いので、柱に接する基礎梁の一番低い下端まで・コンクリート 1.750m³）'
         && reasonRow.input_values.solid_bottom === -2.15 && reasonRow.input_values.bottom === -0.4,
         reasonRow ? { reasoning: reasonRow.reasoning, bottom: reasonRow.input_values.bottom,
                       solid_bottom: reasonRow.input_values.solid_bottom } : reasons);
@@ -313,20 +342,34 @@ async function main() {
             const lead = (await dialog.locator('header').textContent()) ?? '';
             record(`画面: 見張りの欄の冒頭の文が「答えの多くは面積を変えません」（答えで数量が変わる問いがある）（${width}）`,
                 lead.includes('答えの多くは面積を変えません') && !lead.includes('答えは面積を変えません'), lead.slice(0, 200));
-            for (const [key, title, question, option, amount] of [
-                [MIXED_KEY, '柱のまわりの基礎梁の天端が 2 通り以上の柱 1 本（1F）', 'どの天端まで柱を数えますか', '一番低い天端まで延ばす',
-                 '型枠の合計は変わりません'],
-                [NO_FOUNDATION_KEY, '基礎（独立基礎・杭の頭の基礎）が入力に無い柱 1 本（1F）', 'この柱の下に基礎（独立基礎・杭の頭の基礎）はありますか', '基礎柱は数えない',
-                 '側面の総量 計 7.0㎡'],
+            for (const [key, title, question, options, amount] of [
+                [MIXED_KEY, '柱のまわりの基礎梁の天端が 2 通り以上の柱 1 本（1F）', 'どの天端まで柱を数えますか',
+                 ['一番低い天端まで延ばす（合計は同じ）', '延ばさない・階の床から（柱 −8.6㎡）'],
+                 'どの天端を選んでも型枠の合計は変わりません（階の床からにすると柱 −8.6㎡）'],
+                [NO_FOUNDATION_KEY, '基礎（独立基礎・杭の頭の基礎）が入力に無い柱 1 本（1F）', 'この柱の下に基礎（独立基礎・杭の頭の基礎）はありますか',
+                 ['基礎は無い（今のまま・基礎梁の下端まで数える）', '基礎がある（独立基礎の部材を足す → 基礎柱は基礎の上面までになります）',
+                  '基礎柱は数えない（柱 −7.0㎡・−1.75m³）'],
+                 '（基礎柱 計 7.0㎡・1.75m³）'],
             ]) {
                 const card = dialog.locator(`[data-testid="watch-suspicion"][data-key="${key}"]`).first();
                 await card.waitFor({ state: 'visible', timeout: 30000 });
                 await card.scrollIntoViewIfNeeded();
                 const text = (await card.textContent()) ?? '';
-                record(`画面: 見張りの問い「${title}」と問いの文・選択肢・量・答えると要再計算（${width}）`,
-                    text.includes(title) && text.includes(question) && text.includes(option) && text.includes(amount)
-                    && text.includes('要再計算'), text.slice(0, 500));
+                const evidence = (await card.getByTestId('watch-evidence').innerText()) ?? '';
+                const lines = evidence.split('\n').filter(line => line.trim());
+                record(`画面: 見張りの問い「${title}」と問いの文・選択肢の効き目・量・答えると要再計算（${width}）`,
+                    text.includes(title) && text.includes(question) && options.every(option => text.includes(option))
+                    && text.includes(amount) && text.includes('要再計算'), text.slice(0, 600));
+                record(`画面: 問いの本文は 3 行で最後に基準の条文・言葉の説明は 1 回（${title}・${width}）`,
+                    lines.length === 3 && lines[2].endsWith('（基準 第4編第1章第2節(2)）')
+                    && ['最下階の柱（一番下の階の柱）', '基礎柱（基礎梁の高さの中の柱）'].every(term => evidence.split(term).length <= 2),
+                    lines);
             }
+            const dialogText = (await dialog.textContent()) ?? '';
+            record(`画面: 見張りの欄に「0〜0」が無く、合計は「量の分かる不足はありません」の文（${width}）`,
+                !dialogText.includes('0〜0') && dialogText.includes('量の分かる不足はありません'),
+                { flagged: await dialog.getByTestId('watch-flagged').textContent(),
+                  unresolved: await dialog.getByTestId('watch-unresolved').textContent() });
             record(`画面: 見張りの欄が 1 画面に収まる（${width}）`, await fits(page, dialog, width), null);
             await shot(page, `watch-lowest-column-${width}.png`);
             await page.keyboard.press('Escape');
@@ -335,15 +378,19 @@ async function main() {
 
             // 計算詳細の計算根拠
             await page.getByLabel('計算詳細を開く').first().click();
-            const reasonText = page.getByText(/最下階の柱の下端 \+0\.000m → -0\.400m/).first();
+            const reasonText = page.getByTestId('calculation-reason-text').filter({ hasText: '最下階の柱: 下端 +0.000m → -0.400m' }).first();
             await reasonText.waitFor({ state: 'visible', timeout: 60000 });
             await reasonText.scrollIntoViewIfNeeded();
-            const shown = (await reasonText.textContent()) ?? '';
-            record(`画面: 計算詳細の計算根拠に「最下階の柱・基礎柱」の行（延ばした高さと基礎柱の区間の数）（${width}）`,
-                shown.includes('基礎梁上面から') && shown.includes('基礎柱 -0.400m → -2.150m') && shown.includes('基礎が入力に無い')
+            const shown = (await reasonText.innerText()) ?? '';
+            const zones = (await page.getByTestId('calculation-reason-zones').first().textContent().catch(() => '')) ?? '';
+            record(`画面: 計算詳細の計算根拠に「最下階の柱・基礎柱」の行（区分ごとの行・高さとコンクリート・区分の型枠）（${width}）`,
+                shown.split('\n').filter(line => line.trim()).length === 3 && shown.includes('基礎梁上面から')
+                && shown.includes('最下階の柱: 下端 +0.000m → -0.400m（0.400m 延ばした・コンクリート 0.400m³）')
+                && shown.includes('基礎柱: -0.400m → -2.150m（1.750m・基礎が入力に無いので、柱に接する基礎梁の一番低い下端まで・コンクリート 1.750m³）')
+                && zones === '型枠（柱の側面・控除の後・形の計算）: 最下階の柱の延びた分 1.60㎡・基礎柱 7.00㎡'
                 && (await page.getByText('最下階の柱・基礎柱', { exact: true }).count()) >= 1
                 && (await page.getByText('lowest_column', { exact: true }).count()) === 0,
-                { text: shown.slice(0, 300) });
+                { text: shown.slice(0, 400), zones });
             await shot(page, `calculation-detail-lowest-column-${width}.png`);
             if (width === 1920) await interact(page, projectId);
             await context.close();

@@ -92,10 +92,62 @@ def test_mixed_tops_question_shows_what_answering_changes():
     assert (mixed.low_m2, mixed.high_m2) == (0.0, 0.0)
     assert "型枠の合計は変わりません" in mixed.evidence and "−8.6㎡" in mixed.evidence
     assert "最下階の柱（一番下の階の柱）" in mixed.evidence and "要再計算" in mixed.evidence
+    # 見込みが 0 の問いは「約 0〜0㎡」でなく文（2026-11-14 壁打ち）。選択肢に効き目（量は柱の分）
+    assert mixed.amount_note == "どの天端を選んでも型枠の合計は変わりません（階の床からにすると柱 −8.6㎡）"
+    labels = {o.value: o.label for o in mixed.options}
+    assert labels["lowest"] == "一番低い天端まで延ばす（合計は同じ）"
+    assert labels["floor"] == "延ばさない・階の床から（柱 −8.6㎡）"
+    assert mixed.changes_quantities
     beam_top = {s.key: s for s in lowest_column_suspicions(group_columns(decide_columns(members, "beam_top"), members))}
     mixed = beam_top["lowest_column:mixed_tops:1F"]
     assert (mixed.low_m2, mixed.high_m2) == (0.0, 1.0)
     assert "+1.0㎡" in mixed.evidence and "−1.6㎡" in mixed.evidence
+    # 見込みがある時は文でなく数（約 0〜1㎡）。一番低い天端の選択肢に柱の増える分
+    assert mixed.amount_note is None
+    assert {o.value: o.label for o in mixed.options}["lowest"] == "一番低い天端まで延ばす（柱 +1.0㎡）"
+
+
+def test_question_body_is_three_lines_with_terms_explained_once_and_the_standard_at_the_end():
+    """問いの本文は 3 行（何が起きているか／今どう数えているか・量／答えると何が起きるか）で、最後に基準の条文。
+    言葉の説明（「最下階の柱（一番下の階の柱）」「基礎柱（基礎梁の高さの中の柱）」）は 1 つの問いの中で 1 回だけ。
+    選択肢の量は柱の分なので、合計の変わりはこれ以下と問いの中で言う（基礎梁の柱に当たる面が逆に増減する）"""
+    basement = box("COL", "CB", 29.5, 30.5, -0.5, 0.5, -4.0, 0.0, floor="B1", elevation=-4.0)
+    above = column("CA", x=40.0, z0=-0.6)   # 基礎梁の天端 -0.4 より下から立つ柱（基礎の天端が柱の下端より上）
+    members = (_members() + [column("CF", x=60.0), basement, above] + ring(-4.4, cx=60.0, prefix="FF")
+               + ring(-0.4, cx=40.0, prefix="FA"))
+    found = {s.key: s for s in lowest_column_suspicions(group_columns(decide_columns(members, LOWEST_COLUMN_STANDARD),
+                                                                         members))}
+    assert {"lowest_column:mixed_tops:1F", "lowest_column:no_foundation:1F", "lowest_column:foundation_above:1F",
+            "lowest_column:far_foundation:1F", "lowest_column:peers:1F"} <= set(found)
+    for suspicion in found.values():
+        lines = suspicion.evidence.split("\n")
+        assert len(lines) == 3, suspicion.key
+        assert lines[-1].endswith("（基準 第4編第1章第2節(2)）"), suspicion.key
+        for term in ("最下階の柱（一番下の階の柱）", "基礎柱（基礎梁の高さの中の柱）"):
+            assert suspicion.evidence.count(term) <= 1, (suspicion.key, term)
+        assert "0〜0" not in suspicion.evidence
+    for key in ("mixed_tops", "foundation_above", "no_foundation", "far_foundation"):
+        suspicion = found[f"lowest_column:{key}:1F"]
+        assert suspicion.changes_quantities and "要再計算" in suspicion.evidence
+        assert "合計の変わりはこれ以下" in suspicion.evidence, key
+    assert not found["lowest_column:peers:1F"].changes_quantities
+    assert "この問いへの答えは数量を変えません" in found["lowest_column:peers:1F"].evidence
+    no_foundation = found["lowest_column:no_foundation:1F"]
+    # 基礎柱の量: C1 1.75m・C2 1.5m × 周長 4.0 = 13.0㎡・3.25m³（基礎の天端が上の CA は基礎柱を作らない）
+    labels = {o.value: o.label for o in no_foundation.options}
+    assert labels == {"keep": "基礎は無い（今のまま・基礎梁の下端まで数える）",
+                      "add_footing": "基礎がある（独立基礎の部材を足す → 基礎柱は基礎の上面までになります）",
+                      "no_foundation_column": "基礎柱は数えない（柱 −13.0㎡・−3.25m³）"}
+    assert "基礎柱（基礎梁の高さの中の柱）は、基準では独立基礎の上面から基礎梁の上面まで" in no_foundation.evidence
+    assert "（基礎柱 計 13.0㎡・3.25m³）" in no_foundation.evidence
+    above_q = found["lowest_column:foundation_above:1F"]
+    # 短くすると、柱の下端 -0.6 から基礎梁の天端 -0.4 までの 0.2m × 周長 4.0 = 0.8㎡ が柱から外れる（数えすぎの側の量）
+    assert {o.value: o.label for o in above_q.options}["shorten"] == "基礎梁の上面まで短くする（柱 −0.8㎡）"
+    assert (above_q.over_low_m2, above_q.over_high_m2) == (0.0, 0.8)
+    assert "短くすると外れる分 柱 計 0.8㎡・0.20m³" in above_q.evidence
+    assert "・基礎の天端 -0.400m（短くすると 柱 −0.8㎡）" in above_q.details[0]
+    far = found["lowest_column:far_foundation:1F"]
+    assert {o.value: o.label for o in far.options}["extend"] == "下の基礎まで延ばす（間の階に柱が無い所・柱 +17.6㎡）"
 
 
 def test_far_foundation_question_names_floors_and_has_no_recommendation():
@@ -115,3 +167,58 @@ def test_far_foundation_question_names_floors_and_has_no_recommendation():
     choices = answered_choices(groups, settings)
     assert choices == {"C1": {CHOICE_FAR}}
     assert decide_columns(members, LOWEST_COLUMN_STANDARD, choices)["C1"].bottom == -4.4
+
+
+def test_reason_text_has_one_line_per_zone_with_its_concrete():
+    """計算詳細の根拠の文: 1 行目は決めの理由、その下に区分（最下階の柱の延びた分・基礎柱）ごとの行を高さとコンクリートつきで
+    （2026-11-14 壁打ち: 区分ごとの行に分ける）。基礎柱の行は「〜なので、〜まで」と理由と行き先を 1 文で言う"""
+    from src.services.lowest_column import ColumnDecision, FoundationColumn
+    from src.services.lowest_column_records import reason_text
+
+    foundation = FoundationColumn(-0.4, -2.15, "no_foundation", "基礎が入力に無い（柱に接する基礎梁の一番低い下端まで）", None)
+    decision = ColumnDecision("C1", "lowest", "mixed", 0.0, -0.4, "基礎梁上面から（基準 第4編第1章第2節(2)）", None, foundation)
+    assert reason_text(decision, {"lowest_column_extension": 0.4, "foundation_column": 1.75}).split("\n") == [
+        "基礎梁上面から（基準 第4編第1章第2節(2)）",
+        "最下階の柱: 下端 +0.000m → -0.400m（0.400m 延ばした・コンクリート 0.400m³）",
+        "基礎柱: -0.400m → -2.150m（1.750m・基礎が入力に無いので、柱に接する基礎梁の一番低い下端まで・コンクリート 1.750m³）",
+    ]
+    footing = FoundationColumn(-0.4, -1.2, "footing", "独立基礎の上面から基礎梁上面まで（基準の基礎柱）", None)
+    on_beam = ColumnDecision("C2", "lowest", "same", -0.4, -0.4, "もう基礎の上に立つ（基礎梁上面が下端と同じ）", None, footing)
+    # 延ばしていない柱は最下階の柱の行を出さない。体積が分からなければコンクリートを書かない（0 と書かない）
+    assert reason_text(on_beam).split("\n") == [
+        "もう基礎の上に立つ（基礎梁上面が下端と同じ）",
+        "基礎柱: -0.400m → -1.200m（0.800m・独立基礎があるので、独立基礎の上面まで）",
+    ]
+
+
+def test_a_tiny_lowest_top_increase_is_a_sentence_not_zero_and_the_quantity_flag_follows_the_answer_rule():
+    """天端の差がわずか（3mm）で基礎柱を数えない設定: 一番低い天端までの増えは 0.01㎡。見出しは「不足は無し」でなく文、
+    本文と選択肢も「+0.0㎡」にしない（2026-11-14 レビュー）。答えると数量が変わる印は答えの入口と同じ決まりから付く"""
+    from src.api.watch import _changes_column_quantities
+    from src.services.watches.lowest_columns import answer_changes_quantities
+
+    members = [column("C1")] + ring(-0.4, tops={"E": -0.403})
+    found = {s.key: s for s in lowest_column_suspicions(group_columns(decide_columns(members, "beam_top"), members))}
+    mixed = found["lowest_column:mixed_tops:1F"]
+    assert mixed.high_m2 == 0.01
+    assert mixed.amount_note == "一番低い天端まで延ばすと柱 +0.01㎡（階の床からにすると柱 −1.6㎡）"
+    assert {o.value: o.label for o in mixed.options}["lowest"] == "一番低い天端まで延ばす（柱 +0.01㎡）"
+    assert "+0.0㎡" not in mixed.evidence and "+0.01㎡" in mixed.evidence
+    for key in ("lowest_column:mixed_tops:1F", "lowest_column:foundation_above:2F", "lowest_column:no_foundation:B1",
+                "lowest_column:far_foundation:1F", "lowest_column:peers:1F", "lowest_column:base_candidate:1F",
+                "lowest_column:beam_below:1F", "floor_coverage:0.000"):
+        assert answer_changes_quantities(key) == _changes_column_quantities(key)
+        assert answer_changes_quantities(key) == (key.split(":")[1] in QUANTITY_KINDS if key.startswith("lowest_column:")
+                                                  else False)
+    assert mixed.changes_quantities
+
+
+def test_reason_text_that_would_pass_the_column_limit_is_cut_between_lines():
+    """根拠の文の列は 500 字。超える時は行の途中で切らず、入る行までにして省いた事を書く（2026-11-14 レビュー）"""
+    from src.services.lowest_column_records import _fit
+
+    lines = ["理由の行" * 10, "最下階の柱: " + "あ" * 200, "基礎柱: " + "い" * 300]
+    fitted = _fit("\n".join(lines))
+    assert len(fitted) <= 500 and fitted.split("\n")[:2] == lines[:2]
+    assert fitted.endswith("（以下は根拠の行の input_values）")
+    assert _fit("短い\n2 行") == "短い\n2 行"

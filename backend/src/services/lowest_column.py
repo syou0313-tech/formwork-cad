@@ -308,8 +308,14 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
         if option == CHOICE_SHORTEN:
             target = max(m.z1 for m in (fgb or found))
             return done("lowest", "short", "基礎梁上面まで短くした（柱の答え）", bottom=target)
+        # 「短くする」と答えた時に柱から外れる分（問いの選択肢に効き目を出す・2026-11-14 壁打ち）。指紋に入る "top" の
+        # 名前は使わない（問いの鍵と指紋は今のまま）
+        shorten_to = max(m.z1 for m in (fgb or found))
+        shorten = _amount(c, max(0.0, min(shorten_to, c.z1) - c.z0))
         return done("lowest", "above", "基礎の天端がどれも柱の下端より上（短くしない）",
-                    question={"kind": "foundation_above", "text": "基礎の天端が柱の下端より上にあります（短くしていません）"})
+                    question={"kind": "foundation_above", "text": "基礎の天端が柱の下端より上にあります（短くしていません）",
+                              "shorten_to": round(shorten_to, 4), "shorten_m2": shorten["area_m2"],
+                              "shorten_m3": shorten["volume_m3"]})
     if option == CHOICE_FLOOR:
         return done("other", "floor", "階の床から（案件の設定か柱の答え）")
     candidates = [m for m in others if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy is None and m.is_base_candidate

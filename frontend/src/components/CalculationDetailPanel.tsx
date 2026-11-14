@@ -5,7 +5,7 @@
 'use client';
 
 import { notifyApiError } from '@/constants/errorMessages';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
 import { calculationDetailApi } from '@/services/api';
@@ -22,6 +22,8 @@ interface CalculationReason {
     rule_applied: string;
     output_value: number;
     reasoning: string;
+    /** 計算の入力（種類ごとに形が違う）。最下階の柱の区分の型枠は formwork_b の column_zones から読む */
+    input_values?: Record<string, unknown> | null;
     created_at: string;
 }
 
@@ -43,6 +45,44 @@ const REASON_TYPE_LABELS: Record<string, string> = {
     lowest_column: '最下階の柱・基礎柱',
 };
 
+/** 区分の名前（formwork_b の column_zones の鍵 → 基準の区分の名前） */
+const ZONE_LABELS: Record<string, string> = {
+    lowest_column_extension: '最下階の柱の延びた分',
+    foundation_column: '基礎柱',
+};
+
+/** 柱の id → その柱の formwork_b の根拠（読み込んだ根拠の中の新しい物）。行ごとに全部を探し直さない */
+export function formworkByMember(reasons: CalculationReason[]): Map<string, CalculationReason> {
+    const map = new Map<string, CalculationReason>();
+    for (const reason of reasons) {
+        if (reason.calculation_type === 'formwork_b' && reason.member_id && !map.has(reason.member_id)) {
+            map.set(reason.member_id, reason);
+        }
+    }
+    return map;
+}
+
+/** 打ち切りで形の計算の行を読めていない時の文（区分の型枠が黙って消えないように・2026-11-14 レビュー） */
+export const ZONES_NOT_LOADED = '区分ごとの型枠は、同じ柱の形の計算の根拠がこの一覧に入っていないので出していません（新しい根拠だけを表示しています）';
+
+/**
+ * 最下階の柱の決めの行に添える、区分ごとの型枠（2026-11-14 壁打ち: 根拠を区分ごとの行と量で）。区分の型枠は形の計算の
+ * 後に決まるので、同じ柱の formwork_b の根拠（column_zones・控除の後の柱の側面）から読む。
+ * 形の計算の行が読み込んだ一覧に無い時は、打ち切りなら ZONES_NOT_LOADED、全部読んでいれば null（区分が無い）
+ */
+export function zoneFormworkLine(reason: CalculationReason, formwork: Map<string, CalculationReason>,
+                                 truncated = false): string | null {
+    if (reason.calculation_type !== 'lowest_column' || !reason.member_id) return null;
+    const row = formwork.get(reason.member_id);
+    if (!row) return truncated ? ZONES_NOT_LOADED : null;
+    const zones = row.input_values?.column_zones as Record<string, { area_m2?: number }> | undefined;
+    if (!zones) return null;
+    const parts = Object.entries(ZONE_LABELS)
+        .filter(([key]) => typeof zones[key]?.area_m2 === 'number')
+        .map(([key, label]) => `${label} ${(zones[key].area_m2 as number).toFixed(2)}㎡`);
+    return parts.length > 0 ? `型枠（柱の側面・控除の後・形の計算）: ${parts.join('・')}` : null;
+}
+
 export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ onClose }) => {
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
@@ -59,6 +99,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
     const [reasonTotal, setReasonTotal] = useState(0);
     const [reasonTruncated, setReasonTruncated] = useState(false);
     const [openingResults, setOpeningResults] = useState<OpeningResult[]>([]);
+    const formworkRows = useMemo(() => formworkByMember(reasons), [reasons]);
 
     // 計算根拠を取得
     const fetchReasons = useCallback(async () => {
@@ -159,7 +200,9 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                 積算を実行してください。
                             </div>
                         ) : (
-                            reasons.map((reason) => (
+                            reasons.map((reason) => {
+                                const zones = zoneFormworkLine(reason, formworkRows, reasonTruncated);
+                                return (
                                 <div key={reason.id} className="p-3 bg-gray-800 rounded border border-gray-600">
                                     <div className="flex justify-between items-start mb-2">
                                         <span className={`px-2 py-0.5 rounded text-xs font-bold ${reason.calculation_type === 'formwork' ? 'bg-teal-600' :
@@ -172,14 +215,21 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                             {new Date(reason.created_at).toLocaleString('ja-JP')}
                                         </span>
                                     </div>
-                                    <div className="text-sm text-gray-300 mb-1">
+                                    {/* 根拠の文は行に分かれることがある（最下階の柱の決め: 理由・最下階の柱・基礎柱の行） */}
+                                    <div className="text-sm text-gray-300 mb-1 whitespace-pre-line" data-testid="calculation-reason-text">
                                         {reason.reasoning}
                                     </div>
+                                    {zones && (
+                                        <div className="text-sm text-gray-300 mb-1" data-testid="calculation-reason-zones">
+                                            {zones}
+                                        </div>
+                                    )}
                                     <div className="text-xs text-gray-500">
                                         適用ルール: {reason.rule_applied}
                                     </div>
                                 </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 )}

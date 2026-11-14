@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .core import amount_number, amount_range
+
 BASE_SLAB_KIND = "base_slab_candidates"
 STALE_NOTE = "最後の計算の値（その後に部材や設定が変わったので、再計算すると変わり得る）"
 
@@ -39,7 +41,7 @@ def summarize_overcount(rows: list[dict[str, Any]], candidates: list[dict[str, A
     base_area = sum(float(c["bottom_m2"]) for c in known)
     if base_area > 0.05 or unknown:
         # 量の分かる床板が 1 枚も無い時は、量を 0 にせず「分からない」のまま出す（未確認を 0 に置き換えない）
-        counted = (f"底盤の可能性がある床板 {len(candidates)} 枚の底面 約{base_area:,.0f}㎡ を型枠に数えています"
+        counted = (f"底盤の可能性がある床板 {len(candidates)} 枚の底面 約{amount_number(base_area)}㎡ を型枠に数えています"
                    + (f"（ほか {len(unknown)} 枚は量が分かりません）" if unknown else "")) if known else (
                    f"底盤の可能性がある床板 {len(candidates)} 枚を、答えるまで床板として底面も型枠に数えますが、"
                    "底面の量が分かりません（未計算・手で固定した部材など）")
@@ -61,9 +63,9 @@ def summarize_overcount(rows: list[dict[str, Any]], candidates: list[dict[str, A
             "kind": row.get("kind"), "key": row.get("key"), "title": row.get("title"), "count": 1,
             "over_low_m2": _round(row.get("over_low_m2") or 0.0), "over_high_m2": _round(row["over_high_m2"]),
             "unknown_count": 0, "over_note": row.get("over_note"), "concrete_under_m3": _round(concrete),
-            "detail": (f"{row.get('over_note') or '型枠'} 約{float(row.get('over_low_m2') or 0):,.0f}〜"
-                       f"{float(row['over_high_m2']):,.0f}㎡ を、答えるまで型枠に数えています"
-                       + (f"（同じ答えでコンクリートが 約{float(concrete):,.0f}m³ 足りない恐れ）" if concrete else "")),
+            "detail": (f"{row.get('over_note') or '型枠'} 約{amount_range(row.get('over_low_m2'), row['over_high_m2'])}㎡ を、"
+                       "答えるまで型枠に数えています"
+                       + (f"（同じ答えでコンクリートが 約{amount_number(concrete)}m³ 足りない恐れ）" if concrete else "")),
         })
     numbered = [item for item in items if item["over_high_m2"] is not None]
     return {
@@ -88,8 +90,9 @@ def overcount_sentence(overcount: dict[str, Any] | None) -> str | None:
         return None
     totals = overcount.get("totals") or {}
     parts = []
-    if totals.get("over_high_m2"):
-        parts.append(f"数えすぎの恐れ 約{totals['over_low_m2'] or 0:,.0f}〜{totals['over_high_m2']:,.0f}㎡")
+    numbers = amount_range(totals.get("over_low_m2"), totals.get("over_high_m2"))
+    if numbers:
+        parts.append(f"数えすぎの恐れ 約{numbers}㎡")
     if totals.get("unknown"):
         parts.append(f"量の分からない底盤の候補 {totals['unknown']}枚")
     if not parts:

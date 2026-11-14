@@ -214,12 +214,10 @@ async def put_watch_answers(
 
 
 def _changes_column_quantities(key: str) -> bool:
-    """答えが柱の下端（数量）を変える最下階の柱の問いか（鍵は lowest_column:<種類>:<階>）"""
-    from src.services.watches.lowest_columns import KEY_PREFIX, QUANTITY_KINDS
+    """答えが柱の下端（数量）を変える最下階の柱の問いか（鍵は lowest_column:<種類>:<階>）。画面の知らせと同じ決まり"""
+    from src.services.watches.lowest_columns import answer_changes_quantities
 
-    if not key.startswith(KEY_PREFIX):
-        return False
-    return key[len(KEY_PREFIX):].split(":", 1)[0] in QUANTITY_KINDS
+    return answer_changes_quantities(key)
 
 
 VALUE_LIMIT_M = 10.0   # 「その他の値」の天端の範囲（階の床から ±10m）

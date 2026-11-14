@@ -191,17 +191,45 @@ def _level(value: float) -> str:
     return f"{value:+.3f}m"
 
 
-def reason_text(decision: ColumnDecision) -> str:
-    """根拠の行の文（計算詳細に出る）。決めの理由に、延ばした高さと基礎柱の区間の数を添える"""
-    parts = [decision.reason]
+# 基礎柱の下端の決まり方（区分の行の文・2026-11-14 壁打ち: 「〜なので、〜まで」と理由と行き先を 1 文で）
+_FOUNDATION_WORDS = {
+    "footing": "独立基礎があるので、独立基礎の上面まで",
+    "mat": "べた基礎（答えた底盤）なので、柱に接する基礎梁の一番低い下端まで",
+    "no_foundation": "基礎が入力に無いので、柱に接する基礎梁の一番低い下端まで",
+}
+
+
+def reason_text(decision: ColumnDecision, volumes: dict | None = None) -> str:
+    """根拠の行の文（計算詳細に出る）。1 行目は決めの理由、その下に区分（最下階の柱の延びた分・基礎柱）ごとの行を
+    高さとコンクリートつきで並べる（2026-11-14 壁打ち: 区分ごとの行に分ける）。区分の型枠は形の計算の後に決まるので、
+    計算詳細の画面が同じ柱の formwork_b の根拠（column_zones）から添える。行の区切りは改行の文字"""
+    volumes = volumes or {}
+    lines = [decision.reason]
     if decision.extension > 1e-9:
-        parts.append(f"最下階の柱の下端 {_level(decision.original_bottom)} → {_level(decision.bottom)}"
-                     f"（{decision.extension:.3f}m 延ばした）")
+        volume = volumes.get("lowest_column_extension")
+        lines.append(f"最下階の柱: 下端 {_level(decision.original_bottom)} → {_level(decision.bottom)}"
+                     f"（{decision.extension:.3f}m 延ばした"
+                     + (f"・コンクリート {float(volume):.3f}m³" if volume is not None else "") + "）")
     foundation = decision.foundation_column
     if foundation is not None:
-        parts.append(f"基礎柱 {_level(foundation.top)} → {_level(foundation.bottom)}"
-                     f"（{foundation.top - foundation.bottom:.3f}m・{foundation.reason}）")
-    return "・".join(parts)
+        volume = volumes.get("foundation_column")
+        lines.append(f"基礎柱: {_level(foundation.top)} → {_level(foundation.bottom)}"
+                     f"（{foundation.top - foundation.bottom:.3f}m・{_FOUNDATION_WORDS.get(foundation.state, foundation.reason)}"
+                     + (f"・コンクリート {float(volume):.3f}m³" if volume is not None else "") + "）")
+    return "\n".join(lines)
+
+
+def _fit(text_value: str, limit: int = 500) -> str:
+    """根拠の文の列（500 字）に収める。超える時は行の途中で切らず、入る行までにして省いた事を書く（2026-11-14 レビュー）"""
+    if len(text_value) <= limit:
+        return text_value
+    mark = "\n（以下は根拠の行の input_values）"
+    lines, kept = text_value.split("\n"), []
+    for line in lines:
+        if len("\n".join(kept + [line])) + len(mark) > limit:
+            break
+        kept.append(line)
+    return ("\n".join(kept) + mark) if kept else text_value[:limit]
 
 
 def decision_values(decision: ColumnDecision, setting: str, choice, volumes: dict | None = None) -> dict:
@@ -268,7 +296,7 @@ async def record_column_decisions(db: AsyncSession, project_id: UUID) -> dict[st
             "ctype": LOWEST_COLUMN_REASON_TYPE, "rule": LOWEST_COLUMN_RULE,
             "values": json.dumps(values, ensure_ascii=False),
             "output": round(decision.original_bottom - decision.solid_bottom, 4),
-            "reasoning": reason_text(decision)[:500],
+            "reasoning": _fit(reason_text(decision, volumes)),
         })
     if rows:
         await db.execute(_INSERT_REASON, rows)

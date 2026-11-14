@@ -675,10 +675,24 @@ def watch():
         item["import_discards_titles"] = [row["title"] for row in data["suspicions"] if row["kind"] == "import_discards"]
         # 最下階の柱・基礎柱の問い（2026-11-14・反映の計画に案件ごとの問いの文の実物と量を載せる。題と詳しい文は柱の符号を
         # 含み得るので非公開の側だけ・公開の要約は数だけ）
+        # 2026-11-14 壁打ちの画面の文の直し: 本文（3 行）・見込みの文（amount_note）・選択肢の効き目も残し、反映の計画に
+        # 実物の文を載せる。合計（「量の分かる不足はありません」の文の材料）も残す
         item["lowest_columns"] = [dict(key=row["key"], title=row["title"], low_m2=row.get("low_m2"),
                                        high_m2=row.get("high_m2"), state=row.get("state"),
+                                       amount_note=row.get("amount_note"), evidence=row.get("evidence"),
+                                       options=[o.get("label") for o in row.get("options") or []],
+                                       recommended=row.get("recommended"),
                                        details=(row.get("details") or [])[:4])
                                   for row in data["suspicions"] if row["kind"] == "lowest_columns"]
+        item["watch_totals"] = data.get("totals")
+        # 前の版の書き方（整数に丸める）なら「約 0〜0㎡」と出た所の数（疑いの見出しの横・合計の 2 行・数えすぎの側の項目）
+        totals = data.get("totals") or {}
+        item["zero_to_zero_before"] = dict(
+            cards=sum(1 for row in data["suspicions"] if row.get("high_m2") is not None and row["high_m2"] < 0.5),
+            flagged_line=int(bool(totals.get("count")) and (totals.get("flagged_high_m2") or 0) < 0.5),
+            unresolved_line=int(bool(totals.get("unresolved")) and (totals.get("unresolved_high_m2") or 0) < 0.5),
+            overcount_items=sum(1 for row in over.get("items") or []
+                                if row.get("over_high_m2") is not None and row["over_high_m2"] < 0.5))
         item["approved"] = psql(f"select coalesce(settings->>'status', '') = 'approved' from projects "
                                 f"where id = '{pid}'") == "t"
         print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), len(legends), flush=True)

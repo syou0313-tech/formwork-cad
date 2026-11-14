@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .core import Option, Suspicion, fingerprint_of
+from .core import Option, Suspicion, amount_range, fingerprint_of
 from .drawing_words import CUE_LABELS, pages_text
 
 LABEL = "有るはずの物"
@@ -210,7 +210,9 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
                          Option("not_rc", "鉄筋コンクリートでない（ALC・カーテンウォールなど）", resolves=True,
                                 condition="外周の壁は鉄筋コンクリートでないものとして型枠に含めない"),
                          Option("separate", "別途（この見積に含めない）", resolves=True,
-                                condition=f"地上の壁（約 {low:,.0f}〜{high:,.0f}㎡）は別途")),
+                                # 見込みが 0 の時に「約 0〜0㎡」と刷らない（2026-11-14 壁打ち・同じ量の書き方）
+                                condition=(f"地上の壁（約 {amount_range(low, high)}㎡）は別途" if amount_range(low, high)
+                                           else "地上の壁は別途"))),
                 recommended="add", convention=14,
                 fingerprint=fingerprint_of(["expected_walls", len(stories), round(total_perimeter, 0), round(wall_length, 0)])))
             checks.append(dict(watch="expected_walls", label=LABEL, target="地上の壁", result="suspect", detail=detail))

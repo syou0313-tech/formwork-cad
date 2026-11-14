@@ -1,0 +1,50 @@
+/**
+ * 計算詳細の計算根拠（2026-11-14 壁打ち: 最下階の柱の根拠を区分ごとの行と量で）
+ *   - 根拠の文は行に分かれる（理由・最下階の柱・基礎柱の行）。画面は行を分けたまま出す
+ *   - 最下階の柱の決めの行に、同じ柱の formwork_b の根拠（column_zones）から区分ごとの型枠を添える
+ */
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ reasons: vi.fn() }));
+vi.mock('@/services/api', () => ({ calculationDetailApi: { reasons: mocks.reasons, processOpenings: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { useProjectStore } from '@/store/useProjectStore';
+import { CalculationDetailPanel, ZONES_NOT_LOADED, formworkByMember, zoneFormworkLine } from './CalculationDetailPanel';
+
+const LOWEST = {
+    id: 'r1', member_id: 'c1', calculation_type: 'lowest_column', rule_applied: '基準 第4編第1章第2節(2)', output_value: 2.15,
+    reasoning: '基礎梁上面から（基準 第4編第1章第2節(2)）\n最下階の柱: 下端 +0.000m → -0.400m（0.400m 延ばした・コンクリート 0.400m³）\n'
+        + '基礎柱: -0.400m → -2.150m（1.750m・基礎が入力に無いので、柱に接する基礎梁の一番低い下端まで・コンクリート 1.750m³）',
+    created_at: '2026-11-14T12:00:00+00:00',
+};
+const FORMWORK = {
+    id: 'r2', member_id: 'c1', calculation_type: 'formwork_b', rule_applied: '3D幾何接触', output_value: 24.6,
+    reasoning: '型枠面積 24.6 m²', created_at: '2026-11-14T12:00:01+00:00',
+    input_values: { column_zones: { lowest_column_extension: { area_m2: 1.6 }, foundation_column: { area_m2: 7 } } },
+};
+
+describe('計算詳細の最下階の柱の根拠', () => {
+    it('同じ柱の formwork_b の column_zones から区分ごとの型枠を添える（無ければ添えない・打ち切りなら黙らない）', () => {
+        const both = formworkByMember([LOWEST, FORMWORK]);
+        expect(zoneFormworkLine(LOWEST, both))
+            .toBe('型枠（柱の側面・控除の後・形の計算）: 最下階の柱の延びた分 1.60㎡・基礎柱 7.00㎡');
+        expect(zoneFormworkLine(LOWEST, formworkByMember([LOWEST]))).toBeNull();
+        expect(zoneFormworkLine(LOWEST, formworkByMember([LOWEST]), true)).toBe(ZONES_NOT_LOADED);
+        expect(zoneFormworkLine(FORMWORK, both)).toBeNull();
+    });
+
+    it('根拠の文の行を分けたまま出し、区分の型枠の行を添える', async () => {
+        mocks.reasons.mockResolvedValue({ reasons: [FORMWORK, LOWEST], total: 2, truncated: false });
+        useProjectStore.setState({ currentProject: { id: 'p1', name: '案件1', floors: [], settings: {} } } as never);
+        render(<CalculationDetailPanel onClose={() => undefined} />);
+        expect(await screen.findByText('最下階の柱・基礎柱')).toBeTruthy();
+        const texts = screen.getAllByTestId('calculation-reason-text');
+        const lowest = texts.find(node => node.textContent?.startsWith('基礎梁上面から'))!;
+        expect(lowest.className).toContain('whitespace-pre-line');
+        expect(lowest.textContent?.split('\n')).toHaveLength(3);
+        expect(screen.getByTestId('calculation-reason-zones').textContent)
+            .toBe('型枠（柱の側面・控除の後・形の計算）: 最下階の柱の延びた分 1.60㎡・基礎柱 7.00㎡');
+    });
+});

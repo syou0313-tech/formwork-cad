@@ -293,6 +293,10 @@ export interface WatchSuspicion {
     over_note?: string | null;
     /** 同じ答えで、コンクリートが足りない恐れの量（m³） */
     concrete_under_m3?: number | null;
+    /** 見込みの欄に「約 a〜b㎡」の代わりに出す文（2026-11-14・見込みが 0 の問いに「約 0〜0㎡」と出さない） */
+    amount_note?: string | null;
+    /** 答えると数量が変わり要再計算になる問い（最下階の柱の 4 種類）。答えた後の知らせを変える */
+    changes_quantities?: boolean;
     handling: 'ask' | 'notify';
     question: string | null;
     options: WatchOption[];

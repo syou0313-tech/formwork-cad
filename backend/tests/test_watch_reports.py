@@ -63,6 +63,35 @@ def test_conditions_lines_and_sheet():
     assert rows[2][4] == "150〜173"
 
 
+def test_zero_and_small_amounts_are_sentences_not_zero_to_zero():
+    """見込みが 0 の問いは「約 0〜0㎡」でなく文、10㎡ 未満は小数 1 桁（2026-11-14 壁打ち: 0〜0 を出さない）。
+    根拠の文の行の区切り（画面は行を分けて出す）は、紙の 1 行の文では続けて書く（PDF の描画は改行の文字を描けない）"""
+    from src.services.export_notice import watch_amount
+
+    zero = {"low_m2": 0.0, "high_m2": 0.0}
+    assert watch_amount(zero) == "量の分かる不足は無し"
+    assert watch_amount({**zero, "amount_note": "どの天端を選んでも型枠の合計は変わりません"}) == \
+        "どの天端を選んでも型枠の合計は変わりません"
+    assert watch_amount({"low_m2": 0.0, "high_m2": 0.3}) == "見込み 約0〜0.3㎡"
+    assert watch_amount({"low_m2": 1.6, "high_m2": 1.6}) == "見込み 約1.6㎡"           # 10 未満は小数 1 桁・同じなら 1 つ
+    assert watch_amount({"low_m2": 150.0, "high_m2": 172.8}) == "見込み 約150〜173㎡"   # 10 以上は今までどおり
+    assert watch_amount({"low_m2": 0.0, "high_m2": 12.5}) == "見込み 約0〜13㎡"          # 画面と同じ四捨五入（.5 は上へ）
+    assert watch_amount({"low_m2": None, "high_m2": None}) == "量は不明"
+    small = _watch()
+    small["totals"].update(unresolved_low_m2=0.0, unresolved_high_m2=0.3)
+    data = {"completion": {"status": "complete"}, "report_status": "draft", "watch": small}
+    assert "不足の見込み 約0〜0.3㎡" in report_notice(data)["notice"]
+    lined = _watch()
+    lined["suspicions"][0].update(low_m2=0.0, high_m2=0.0, evidence="1 行目です。\n2 行目です。\n3 行目（基準）")
+    lines = watch_report_lines({"watch": lined})
+    assert "1 行目です。2 行目です。3 行目（基準）" in lines[2] and "\n" not in lines[2]
+    assert "（量の分かる不足は無し）" in lines[2] and "0〜0" not in "".join(lines)
+    book = Workbook()
+    append_watch_sheet(book, {"watch": lined})
+    rows = list(book["見張り"].values)
+    assert rows[2][4] == "0" and rows[2][5] == "1 行目です。\n2 行目です。\n3 行目（基準）"   # 別紙は行を分けたまま
+
+
 async def _project(db, organization, user):
     """1 階の床板が無い 2 階建て（保存された数量つき＝帳票が出せる）"""
     # 基礎を入れていない建物。柱の置かれ方の問いは test_watch_lowest_columns.py で見る（柱は階の床から・2026-11-14）

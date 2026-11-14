@@ -25,8 +25,14 @@ import {
     type WatchSuspicion,
 } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { amountNumber, amountRange, amountText, flaggedText, unresolvedText } from './amounts';
 
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
+/** 答えると数量が変わる問い（最下階の柱）の知らせ。「面積は変わりません」と言わない（2026-11-14） */
+// 「数量が変わります」とは言わない（天端が 2 通りの問いは、どの天端でも合計が同じで分け方だけ変わる・2026-11-14 レビュー）
+export const ANSWER_SAVED_STALE = '答えを保存しました。要再計算です（答えは再計算の後に数量へ効きます）';
+export const ANSWER_REMOVED = '答えを外しました';
+export const ANSWER_REMOVED_STALE = '答えを外しました。要再計算です（再計算すると答える前の数え方に戻ります）';
 export const FIXED = (count: number, unit = '本') =>
     `${count} ${unit}を直しました。要再計算です。直した部材は読取確認で確かめ直してください`;
 export const UNDONE = (count: number, unit = '本') => `直した ${count} ${unit}を元に戻しました。要再計算です`;
@@ -57,19 +63,13 @@ const STATE_LABELS: Record<WatchSuspicion['state'], string> = {
 };
 const RESULT_LABELS: Record<WatchCheck['result'], string> = { ok: '問題なし', suspect: '疑い', skipped: '対象外' };
 
-function amountText(row: { low_m2: number | null; high_m2: number | null }): string {
-    if (row.high_m2 === null) return '量は不明';
-    const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
-    return `見込み 約 ${format(row.low_m2 ?? 0)}〜${format(row.high_m2)}㎡`;
-}
-
 /** 数えすぎの恐れの側（2026-11-14 決め 2）。不足の見込みと別の句で出す（1 つの数に足し引きしない）。無ければ null */
 export function overcountText(row: { over_low_m2?: number | null; over_high_m2?: number | null; over_note?: string | null;
     concrete_under_m3?: number | null }): string | null {
-    if (row.over_high_m2 === null || row.over_high_m2 === undefined || row.over_high_m2 <= 0) return null;
-    const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
-    const concrete = row.concrete_under_m3 ? `・同じ答えでコンクリート 約 ${format(row.concrete_under_m3)}m³ 足りない恐れ` : '';
-    return `答えるまで多く数えている恐れ 約 ${format(row.over_low_m2 ?? 0)}〜${format(row.over_high_m2)}㎡（${row.over_note ?? '型枠'}）${concrete}`;
+    const range = amountRange(row.over_low_m2, row.over_high_m2);
+    if (!range) return null;
+    const concrete = row.concrete_under_m3 ? `・同じ答えでコンクリート 約 ${amountNumber(row.concrete_under_m3)}m³ 足りない恐れ` : '';
+    return `答えるまで多く数えている恐れ 約 ${range}㎡（${row.over_note ?? '型枠'}）${concrete}`;
 }
 
 /** サーバーの時刻（世界標準時の ISO 文字列）を、画面の時刻（日本の時刻）で出す */
@@ -176,7 +176,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             if (!mounted.current) return;
             setData(result);
             bumpReadiness();
-            toast.success(value === null ? '答えを外しました' : ANSWER_SAVED);
+            // 答えると数量が変わる問い（最下階の柱）は要再計算になる。「面積は変わりません」と言わない
+            toast.success(value === null ? (row.changes_quantities ? ANSWER_REMOVED_STALE : ANSWER_REMOVED)
+                : (row.changes_quantities ? ANSWER_SAVED_STALE : ANSWER_SAVED));
         } catch (e) {
             if (!mounted.current) return;
             const message = formatApiError(e, '答えを保存できませんでした');
@@ -295,12 +297,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                     <section aria-label="確かめた項目" className="min-h-0 overflow-y-auto px-5 py-3" data-testid="watch-checks">
                         {totals && (
                             <div className="mb-3 rounded border border-gray-700 bg-black/20 p-2 text-xs leading-relaxed">
-                                <p>ソフトが自分で見つけた不足の見込み: 約 {Math.round(totals.flagged_low_m2).toLocaleString('ja-JP')}〜
-                                    {Math.round(totals.flagged_high_m2).toLocaleString('ja-JP')}㎡（{totals.count} 件
-                                    {totals.unknown ? `・量の分からない疑い ${totals.unknown} 件` : ''}）</p>
-                                <p className={totals.unresolved ? 'text-amber-200' : 'text-emerald-300'}>
-                                    片付いていない分: {totals.unresolved} 件
-                                    {totals.unresolved ? `・約 ${Math.round(totals.unresolved_low_m2).toLocaleString('ja-JP')}〜${Math.round(totals.unresolved_high_m2).toLocaleString('ja-JP')}㎡` : ''}
+                                <p data-testid="watch-flagged">{flaggedText(totals)}</p>
+                                <p className={totals.unresolved ? 'text-amber-200' : 'text-emerald-300'} data-testid="watch-unresolved">
+                                    {unresolvedText(totals)}
                                     （帳票は {totals.unresolved || (data?.overcount?.items.length ?? 0) > 0 ? '未確定' : '見張りの分は確定'}）
                                 </p>
                                 <OvercountSummary overcount={data?.overcount} />
@@ -390,13 +389,13 @@ type FixExtra = { skip?: string[]; thicknessM?: number };
 /** 数えすぎの恐れの側の欄（2026-11-14 決め 2）。不足の見込みの下に、別の欄として出す。項目が無ければ何も出さない */
 export function OvercountSummary({ overcount }: { overcount?: WatchOvercount }) {
     if (!overcount || overcount.items.length === 0) return null;
-    const format = (value: number) => Math.round(value).toLocaleString('ja-JP');
     const { totals } = overcount;
+    const range = amountRange(totals.over_low_m2, totals.over_high_m2);
     // 量の分かる項目が無い時に「:・量の分からない…」と区切りから始めない（2026-11-14 写しの 2 案件で見えた）
     const parts = [
-        totals.over_high_m2 ? `約 ${format(totals.over_low_m2 ?? 0)}〜${format(totals.over_high_m2)}㎡` : null,
+        range ? `約 ${range}㎡` : null,
         totals.unknown ? `量の分からない底盤の候補 ${totals.unknown} 枚` : null,
-        totals.concrete_under_m3 ? `同じ答えでコンクリート 約 ${format(totals.concrete_under_m3)}m³ 足りない恐れ` : null,
+        totals.concrete_under_m3 ? `同じ答えでコンクリート 約 ${amountNumber(totals.concrete_under_m3)}m³ 足りない恐れ` : null,
     ].filter((part): part is string => Boolean(part));
     return (
         <div className="mt-1 border-t border-gray-700 pt-1 text-sky-200" data-testid="watch-overcount">
@@ -446,7 +445,8 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                 <span className="text-gray-300">{STATE_LABELS[row.state]}</span>
                 {row.convention !== null && <span className="text-gray-400">描き方 {row.convention}</span>}
             </div>
-            <p className="mt-1 leading-snug text-gray-300">{row.evidence}</p>
+            {/* 根拠の文は行に分かれる（何が起きているか／今どう数えているか／答えると何が起きるか・2026-11-14） */}
+            <p className="mt-1 whitespace-pre-line leading-snug text-gray-300" data-testid="watch-evidence">{row.evidence}</p>
             {!row.resolved && overcountText(row) && (
                 <p className="mt-1 leading-snug text-sky-200" data-testid="watch-overcount-line">{overcountText(row)}</p>
             )}

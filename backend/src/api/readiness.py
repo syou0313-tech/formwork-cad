@@ -23,6 +23,7 @@ from src.services.calculation_constants import (
 from src.services.calculation_staleness import staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
 from src.services.calculation_scope_review import project_calculation_scope
+from src.services.watches.core import amount_number, amount_range
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -172,7 +173,7 @@ async def get_readiness(
             # 量の分かる床板が無い時は 0 にせず None（未確認を 0 に置き換えない・2026-11-14 レビュー）
             "bottom_m2": round(sum(known), 1) if known else None,
             "bottom_unknown_count": len(candidates) - len(known),
-            "overcount_ja": ((f"答えるまで、底面 約{sum(known):,.0f}㎡ を型枠に数えています（底盤なら型枠ではありません）"
+            "overcount_ja": ((f"答えるまで、底面 約{amount_number(sum(known))}㎡ を型枠に数えています（底盤なら型枠ではありません）"
                               + (f"。ほか {len(candidates) - len(known)} 枚は量が分かりません" if len(known) < len(candidates) else ""))
                              if known else
                              f"答えるまで床板として底面も型枠に数えますが、"
@@ -388,10 +389,14 @@ async def get_readiness(
         })
     elif totals.get("unresolved"):
         parts = []
-        if totals.get("unresolved_high_m2"):
-            parts.append(f"不足の見込み 約 {totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡")
+        numbers = amount_range(totals.get("unresolved_low_m2"), totals.get("unresolved_high_m2"))
+        if numbers:
+            parts.append(f"不足の見込み 約 {numbers}㎡")
         if totals.get("unresolved_unknown"):
             parts.append(f"量の分からない疑い {totals['unresolved_unknown']} 件")
+        if not parts:
+            # 量の分かる不足も量の分からない疑いも無い（見込み 0 の問いだけ）。区切りの「。」から始めない（2026-11-14）
+            parts.append("量の分かる不足はありません")
         items.append({
             "key": "watch_suspicions", "level": "warning", "label_ja": f"見落としの疑い {totals['unresolved']} 件",
             "count": totals["unresolved"],

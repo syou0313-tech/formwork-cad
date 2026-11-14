@@ -35,7 +35,10 @@ vi.mock('@/services/api', () => ({
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, CREATED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog, localTime, unitOf } from './WatchDialog';
+import {
+    ANSWER_REMOVED_STALE, ANSWER_SAVED, ANSWER_SAVED_STALE, CREATED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ,
+    WORDS_STILL_READING, WatchDialog, localTime, unitOf,
+} from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -376,6 +379,57 @@ describe('見落としの疑いの画面', () => {
         expect(unitOf('floor_fill:relation:0.000')).toBe('本');
         expect(unitOf('beam_tops:fix:d1:37')).toBe('本');
         expect(unitOf(null)).toBe('本');
+    });
+
+    it('見込みが 0 の問いは「約 0〜0㎡」でなく文で出し、根拠の文は行を分ける（2026-11-14 壁打ち）', async () => {
+        const mixed = suspicion('lowest_column:mixed_tops:1F', {
+            kind: 'lowest_columns', title: '柱のまわりの基礎梁の天端が 2 通り以上の柱 1 本（1F）', low_m2: 0, high_m2: 0,
+            amount_note: 'どの天端を選んでも型枠の合計は変わりません（階の床からにすると柱 −8.6㎡）',
+            evidence: '1 行目です。\n2 行目です。\n3 行目（基準 第4編第1章第2節(2)）', state: 'auto', chosen: 'highest',
+            resolved: true, changes_quantities: true,
+            options: [{ value: 'highest', label: '一番高い天端まで（既定・基準の文に一番近い）', resolves: true },
+                      { value: 'floor', label: '延ばさない・階の床から（柱 −8.6㎡）', resolves: true }],
+            recommended: 'highest',
+        });
+        const unknown = suspicion('lowest_column:no_foundation:1F', { kind: 'lowest_columns', low_m2: null, high_m2: null });
+        mocks.get.mockResolvedValue({
+            ...result([mixed, unknown]),
+            totals: { count: 2, unresolved: 1, unknown: 1, flagged_low_m2: 0, flagged_high_m2: 0,
+                      unresolved_low_m2: 0, unresolved_high_m2: 0, unresolved_unknown: 1 },
+        });
+        openFor();
+        render(<WatchDialog />);
+        const list = await screen.findByTestId('watch-suspicions');
+        const card = within(list).getAllByTestId('watch-suspicion').find(c => c.getAttribute('data-key') === mixed.key)!;
+        expect(within(card).getByText('どの天端を選んでも型枠の合計は変わりません（階の床からにすると柱 −8.6㎡）')).toBeTruthy();
+        const evidence = within(card).getByTestId('watch-evidence');
+        expect(evidence.textContent).toBe('1 行目です。\n2 行目です。\n3 行目（基準 第4編第1章第2節(2)）');
+        expect(evidence.className).toContain('whitespace-pre-line');
+        expect(screen.getByTestId('watch-flagged').textContent)
+            .toBe('ソフトが自分で見つけた疑い 2 件: 量の分かる不足はありません（量の分からない疑い 1 件）');
+        expect(screen.getByTestId('watch-unresolved').textContent)
+            .toContain('片付いていない分: 1 件（量の分かる不足は無し・量の分からない疑い 1 件）');
+        expect(screen.getByTestId('watch-dialog').textContent).not.toContain('0〜0');
+    });
+
+    it('答えると数量が変わる問い（最下階の柱）は、保存した・外した時に「要再計算」と知らせる（面積は変わりませんと言わない）', async () => {
+        const row = suspicion('lowest_column:no_foundation:1F', {
+            kind: 'lowest_columns', low_m2: null, high_m2: null, changes_quantities: true,
+            options: [{ value: 'keep', label: '基礎は無い（今のまま・基礎梁の下端まで数える）', resolves: true },
+                      { value: 'no_foundation_column', label: '基礎柱は数えない（柱 −7.0㎡・−1.75m³）', resolves: true }],
+            recommended: 'keep',
+        });
+        mocks.get.mockResolvedValue(result([row]));
+        mocks.answer.mockResolvedValueOnce(result([{ ...row, state: 'answered', chosen: 'no_foundation_column', resolved: true }]))
+            .mockResolvedValueOnce(result([row]));
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        fireEvent.click(within(card).getByRole('button', { name: /基礎柱は数えない/ }));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(ANSWER_SAVED_STALE));
+        fireEvent.click(await screen.findByRole('button', { name: '答えを外す' }));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(ANSWER_REMOVED_STALE));
+        expect(mocks.toastSuccess).not.toHaveBeenCalledWith(ANSWER_SAVED);
     });
 
     it('直した記録の時刻は日本の時刻で出す（サーバーは世界標準時で残す）', () => {
