@@ -1,0 +1,38 @@
+{
+ "passed": true,
+ "projects": {
+  "b4491018": {
+   "notice": "未確定：見落としの疑い 1件・量の分からない疑い 1件・数えすぎの恐れ 約0〜97㎡（最後の計算の値）（別紙「見張り」）",
+   "overcount_rows": [
+    "底盤の可能性がある床板（底面の扱いが未回答）（約0〜97㎡・最後の計算の値）"
+   ],
+   "premises": [
+    "未回答の前提（数えすぎの恐れの側）：底盤の可能性がある床板 3 枚の底面 約97㎡ を型枠に数えています。底盤なら底面は型枠ではありません（基準 第4編第2章第2節 2(1)4)②）。最後の計算の値（その後に部材や設定が変わったので、再計算すると変わり得る）"
+   ],
+   "checks": {
+    "notice_has_overcount": true,
+    "no_leading_separator": true,
+    "no_zero_range": true,
+    "overcount_row": true,
+    "premise_note": true
+   }
+  },
+  "462a2e57": {
+   "notice": "未確定：見落としの疑い 1件・量の分からない疑い 1件・量の分からない底盤の候補 5枚（最後の計算の値）（別紙「見張り」）",
+   "overcount_rows": [
+    "底盤の可能性がある床板（底面の扱いが未回答）（量は不明・最後の計算の値）"
+   ],
+   "premises": [
+    "未回答の前提（数えすぎの恐れの側）：底盤の可能性がある床板 5 枚を、答えるまで床板として底面も型枠に数えますが、底面の量が分かりません（未計算・手で固定した部材など）。底盤なら底面は型枠ではありません（基準 第4編第2章第2節 2(1)4)②）"
+   ],
+   "checks": {
+    "notice_has_overcount": true,
+    "no_leading_separator": true,
+    "no_zero_range": true,
+    "overcount_row": true,
+    "premise_note": true
+   }
+  }
+ },
+ "at": "2026-11-14 14:18 JST（反映の直後・公開中の formwork-backend-dev・読むだけ・rollback）"
+}
