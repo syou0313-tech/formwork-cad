@@ -42,8 +42,17 @@ _PENTHOUSE = re.compile(r"PHR?F?|塔屋F?")
 
 
 def floor_key(text: Any) -> str:
-    """階の鍵: normalize_floor に、塔屋の書き方の違い（PHRF・PHR・PHF・PH・塔屋）をそろえる物を足す"""
+    """階の鍵: normalize_floor に、塔屋の書き方の違い（PHRF・PHR・PHF・PH・塔屋）をそろえる物を足す。
+    階の名前の「基礎階」「ピット階」は図名の「基礎」「ピット」と、「地下1階」「B1」は「B1F」と、「塔屋1階」「PH1F」は「PH1」と
+    同じ階にする（2026-11-14 レビュー。そろえないと、有る階を「図面に有る階が案件に無い」と聞く）"""
     value = normalize_floor(text)
+    value = re.sub(r"^(基礎|ピット)F$", r"\1", value)
+    basement = re.fullmatch(r"(?:地下|B)(\d+)F?", value)
+    if basement:
+        value = f"B{basement.group(1)}F"
+    numbered_penthouse = re.fullmatch(r"(?:PH|塔屋)(\d+)F?", value)
+    if numbered_penthouse:
+        value = f"PH{numbered_penthouse.group(1)}"
     return "PH" if _PENTHOUSE.fullmatch(value) else value
 
 
@@ -280,8 +289,8 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
                            detail=f"「{note}」（{name} の {page} 頁）"))
 
     # 1c. 図面に有る階が案件に無い（2026-11-14・頁の 2 つ目の階を黙って落とさない）。量は外形が読めないので「不明」。
-    # 階が 2 つ以上の時は 1 つの問いにまとめる（取込の前の案件で、図面の全部の階が 1 階ずつ並ばないように・公開環境の写しで
-    # 1 案件に 12 件並んだ・2026-11-14）。階が 1 つの時の題・鍵・指紋は前と同じ
+    # 取込の前の案件（部材が 0）だけ、階が 2 つ以上の時に 1 つの問いにまとめる（公開環境の写しで 1 案件に 12 件並んだ）。
+    # 部材のある案件は階ごとに聞く（階ごとに答えられ、階の組が変わっても答えが外れない・2026-11-14 レビュー）
     asked: list[tuple[str, dict, str]] = []
     for key, item in sorted(missing.items(), key=lambda kv: _floor_order(kv[0])):
         label = item["label"]
@@ -302,8 +311,8 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
         asked.append((key, item, level_text))
         checks.append(dict(watch=KIND, label=LABEL, target=f"図面の {label}", result="suspect",
                            detail="・".join(item["evidence"][:2]) + level_text))
-    if asked:
-        suspicions.append(_drawing_floor_question(asked))
+    for group in ([asked] if asked and not members else [[one] for one in asked]):
+        suspicions.append(_drawing_floor_question(group))
     old_records = sum(1 for record in records.values() for entry in (record.get("pages") or {}).values()
                       if "伏図" in str(entry.get("title") or "") and not entry.get("plan_extras"))
     if old_records:

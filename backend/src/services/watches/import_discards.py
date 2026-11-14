@@ -122,6 +122,11 @@ async def skipped_floors_of_page(db, settings: dict, floor_id, drawing_id, page:
     floors: list[str] = []
     entry = ((((settings or {}).get("drawing_words") or {}).get(str(drawing_id)) or {}).get("pages") or {}).get(str(page)) or {}
     title = unicodedata.normalize("NFKC", str(entry.get("title") or "")).replace(" ", "")
+    if _SHARED_FLOORS_TITLE.search(title):
+        # 幾つかの階に共通の伏図（「2~4階伏図」）は、同じ頁をそれぞれの階へ取り込む書き方なので、ほかの階を「取り込まなかった
+        # 階」にしない（2026-11-14 レビュー。3F へ取り込むたびに 2F・4F を取り込まなかったと根拠の文に残していた）。
+        # 案件に無い階は、図面のそろいの見張りが図名の全部の階（title_floors）から聞く
+        return []
     if "伏図" in title:
         floors += title_floors(title)
     for sub in entry.get("sub_plans") or []:
@@ -142,8 +147,11 @@ async def skipped_floors_of_page(db, settings: dict, floor_id, drawing_id, page:
     return [name for key, name in names.items() if key != main]
 
 
-# 型枠の部材の種類（符号の表の鉄骨 STL などは数えない）
-FORMWORK_TYPES = frozenset({"COL", "GIR", "BEM", "SLB", "WAL", "FGB"})
+# 型枠の部材の種類（符号の表の鉄骨 STL などは数えない）。SLA は床板の旧表記（2026-11-14 レビューで足した）
+FORMWORK_TYPES = frozenset({"COL", "GIR", "BEM", "SLB", "SLA", "WAL", "FGB"})
+# 幾つかの階に共通の伏図の図名（「2~4階伏図」「2-4階伏図」「2・3階伏図」: 階の字が最後の数にだけ付く）。
+# drawing_text_reading.title_floors が階ごとに開く書き方と同じ（図名は NFKC で「～」「－」を半角にしてから当てる）
+_SHARED_FLOORS_TITLE = re.compile(r"(?<![0-9A-Za-z])\d{1,2}[~〜\-・,、]\d{1,2}階")
 VERTICAL_TYPES = frozenset({"COL", "WAL"})   # 伏図の柱・壁を下の階へ移す設定があるので、1 つ下の階の部材でも足りる
 SLAB_TYPES = frozenset({"SLB", "SLA"})   # 一番下の階の頁の床板は、1 つ上の階の部材でも足りる（上の discard_findings）
 
@@ -169,6 +177,12 @@ def page_symbol_candidates(drawings: list[dict], records: dict[str, dict], floor
             floor_id = by_key.get(floor_key(in_title[0])) if in_title else None
             if floor_id is None:
                 continue
+            # 1 枚の頁に 2 つ目の伏図（図名の 2 つ目の階・頁の中の小さな図の題）がある時、符号はどちらの図の物か、位置が無いと
+            # 決まらない。頁のほかの階に部材があれば在ると数え、無ければ文に「この頁には ◯ の伏図もある」と添える（2026-11-14
+            # レビュー・岐阜の「R階伏図・PHR階伏図」の塔屋の符号を RF の符号として聞かない）
+            others = list(dict.fromkeys([*in_title[1:], *(f for sub in entry.get("sub_plans") or []
+                                                           for f in (sub.get("floors") or []))]))
+            other_ids = [by_key[floor_key(f)] for f in others if floor_key(f) in by_key and by_key[floor_key(f)] != floor_id]
             found = [(symbol, _int(count), None) for symbol, count in (entry.get("symbols") or {}).items()]
             found += [(c.get("symbol"), 0, c.get("text")) for c in entry.get("callouts") or [] if isinstance(c, dict)]
             for symbol, count, callout in found:
@@ -178,6 +192,10 @@ def page_symbol_candidates(drawings: list[dict], records: dict[str, dict], floor
                 item = out.setdefault(floor_id, {}).setdefault(str(symbol), {"count": 0, "pages": [], "callout": None,
                                                                              "type": kind})
                 item["count"] += count
+                if others:
+                    item.setdefault("page_floors", [])
+                    item["page_floors"] = list(dict.fromkeys([*item["page_floors"], *others]))
+                    item["also_floor_ids"] = list(dict.fromkeys([*(item.get("also_floor_ids") or []), *other_ids]))
                 if callout:
                     item["callout"] = callout
                 where = f"{name} の {page} 頁" if name else f"{page} 頁"
@@ -223,6 +241,12 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
     # 2026-11-14）。ほかの階は同じ符号が上の階に有っても数えない（各階の床板の抜けを隠さない）
     lowest = str(ordered[0]["id"]) if ordered else None
     above_lowest = str(ordered[1]["id"]) if len(ordered) > 1 else None
+    # 符号の表の引き当ては大文字と小文字を区別しない（CB50A と cb50A は表の同じ行）。頁にもう一方の書き方が無い時は、
+    # 表の書き方で作った部材（CB50A）も在ると数える（2026-11-14 レビュー）。両方の書き方がある頁（大梁 B1 と小梁 b1）は区別する
+    present_by_schedule: dict[str, set[str]] = {}
+    for member in members:
+        if member.get("name"):
+            present_by_schedule.setdefault(str(member.get("floor_id")), set()).add(schedule_symbol(str(member["name"])))
     vertical_present: dict[str, set[str]] = {}
     for member in members:
         if member.get("name") and str(member.get("type") or "") in VERTICAL_TYPES:
@@ -245,6 +269,11 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 continue
             if item.get("type") in VERTICAL_TYPES and key in vertical_present.get(below.get(floor_id, ""), set()):
                 continue
+            if any(key in present.get(other, set()) for other in item.get("also_floor_ids") or []):
+                continue   # 同じ頁のほかの伏図の階に部材がある
+            same_row = {_key(other) for other in symbols if schedule_symbol(other) == schedule_symbol(symbol)}
+            if len(same_row) == 1 and schedule_symbol(symbol) in present_by_schedule.get(floor_id, set()):
+                continue   # 頁にもう一方の書き方が無く、表の書き方の部材がある
             if (item.get("type") in SLAB_TYPES and floor_id == lowest and above_lowest
                     and key in present.get(above_lowest, set())):
                 continue
@@ -293,6 +322,9 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 pages = sorted({p for i in from_words.values() for p in i.get("pages") or []})
                 said.append(f"伏図（{'・'.join(pages[:3])}）に書かれ、符号の表にあるのに、この階に部材が 0 本の符号: "
                             f"{words_text}{' ほか' if len(from_words) > 10 else ''}")
+                shared = sorted({f for i in from_words.values() for f in i.get("page_floors") or []})
+                if shared:
+                    said.append(f"この頁には {'・'.join(shared)} の伏図もあり、符号の一部はその階の物かもしれません")
             suspicions.append(Suspicion(
                 key=f"discard_symbols:{floor_id}", kind="discard_symbols", title=f"{name}の部材にならない符号",
                 location={"floors": [name], "floor_id": floor_id},

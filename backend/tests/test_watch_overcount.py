@@ -34,6 +34,21 @@ def test_base_slab_candidates_are_counted_on_the_overcount_side_with_unknowns():
     assert overcount_sentence(result) == "数えすぎの恐れ 約0〜1,346㎡・量の分からない底盤の候補 1枚"
 
 
+def test_unknown_bottoms_are_not_shown_as_zero():
+    """量の分かる床板が 1 枚も無い（未計算・手で固定した部材）時は、量を 0 にせず「分からない」のまま出す（2026-11-14 レビュー・
+    未確認を 0 に置き換えない）"""
+    from src.services.export_notice import overcount_rows
+
+    result = summarize_overcount([], [{"id": "a", "name": "FS1", "bottom_m2": None},
+                                      {"id": "b", "name": "FS2", "bottom_m2": None}])
+    (item,) = result["items"]
+    assert item["over_high_m2"] is None and item["over_low_m2"] is None and item["unknown_count"] == 2
+    assert "約0" not in item["detail"] and "底面の量が分かりません" in item["detail"]
+    assert result["totals"]["over_high_m2"] == 0.0 and result["totals"]["unknown"] == 2   # 合計は量の分かる項目だけ
+    assert overcount_sentence(result) == "量の分からない底盤の候補 2枚"
+    assert overcount_rows({"overcount": result})[0]["amount"] == "量は不明"
+
+
 def test_zero_amounts_and_answered_questions_leave_no_sentence():
     """量が 0 の時は文を出さない。答えた質問（片付いた）は量が消える"""
     zero = summarize_overcount([_relation_row(resolved=True)], [{"id": "a", "name": "FS1", "bottom_m2": 0.0}])

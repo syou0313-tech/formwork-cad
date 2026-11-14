@@ -235,6 +235,33 @@ def test_a_small_plan_title_inside_the_page_alone_is_enough_and_the_project_floo
     assert {floor_key(v) for v in ("PHRF", "PHR", "PH", "PHF", "塔屋", "PHR階")} == {"PH"}
 
 
+def test_floor_names_in_kanji_match_the_spelling_in_the_plan_titles():
+    """案件の階の名前「基礎階」「ピット階」「地下1階」「塔屋1階」を、図名の「基礎」「ピット」「B1階」「PH1階」と同じ階にする
+    （2026-11-14 レビュー。そろえないと、案件に有る階を「図面に有る階が案件に無い」と聞く）。番号の違う階は分ける"""
+    from src.services.drawing_text_reading import title_floors
+
+    pairs = (("基礎階", "基礎伏図"), ("ピット階", "ピット階伏図"), ("地下1階", "B1階伏図"), ("B1", "B1階伏図"),
+             ("塔屋1階", "PH1階伏図"), ("PH1F", "PH1階伏図"), ("基礎", "基礎伏図"), ("1F", "1階伏図"))
+    for name, title in pairs:
+        assert floor_key(name) == floor_key(title_floors(title)[0]), (name, title)
+    assert len({floor_key(v) for v in ("B1F", "B2F", "PH1", "PH2", "PH", "1F")}) == 6
+    floors = FLOORS + [{"id": "FD", "name": "基礎階", "elevation": -1.0}]
+    page = {"title": "基礎伏図", "plan_extras": 1}
+    suspicions, _ = run(floors=floors, records=_records(**{"3": page}), schedules=1)
+    assert not [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
+
+
+def test_a_small_plan_title_that_is_part_of_the_page_title_text_is_still_its_own_floor():
+    """図名「PHR階伏図」の頁の中の「R階伏図」・図名「12階伏図」の頁の中の「2階伏図」は、図名の文字の一部と同じでも別の階の
+    小さな図（2026-11-14 レビュー。前は図名に含まれる文字だと飛ばしていた）。図名と同じ題・図名の階の題は数えない"""
+    record = page_record(words("R階伏図", title="PHR階伏図"))
+    assert record["sub_plans"] == [{"title": "R階伏図", "floors": ["RF"]}]
+    record = page_record(words("2階伏図", title="12階伏図"))
+    assert record["sub_plans"] == [{"title": "2階伏図", "floors": ["2F"]}]
+    for title in ("R階伏図・PHR階伏図", "PHR階伏図"):
+        assert "sub_plans" not in page_record(words("PHR階伏図", title=title)), title
+
+
 def test_an_import_record_that_skipped_the_second_floor_is_asked_even_without_words():
     discards = [{"floor_id": "RF", "drawing_id": "d1", "page": 3, "skipped_floors": ["PHRF"]}]
     suspicions, _ = drawing_set(STRUCTURAL, FLOORS, MEMBERS, {}, [], 1, None, 0.5, discards)
@@ -251,12 +278,14 @@ def test_members_reaching_the_noted_height_settle_the_drawing_floor():
     assert any(c["target"] == "図面の PHRF" and c["result"] == "ok" for c in checks)
 
 
-def test_several_drawing_floors_the_project_lacks_are_asked_as_one_question():
-    """取込の前の案件（公開環境の写しで 1 案件に 12 件並んだ・2026-11-14）。図面に有る階が案件に 2 つ以上無い時は、
-    1 つの問いにまとめる。階ごとの確かめた項目は残す。階が 1 つの時の鍵・題は前と同じ（上の試験）"""
+def test_several_drawing_floors_the_project_lacks_are_asked_as_one_question_before_any_import():
+    """取込の前の案件（部材 0・公開環境の写しで 1 案件に 12 件並んだ・2026-11-14）。図面に有る階が案件に 2 つ以上無い時は、
+    1 つの問いにまとめる。階ごとの確かめた項目は残す。部材のある案件は階ごとに聞く（下）。階が 1 つの時の鍵・題は前と同じ"""
     pages = {str(n): {"title": f"{n}階伏図", "plan_extras": 1} for n in range(4, 12)}
     pages["12"] = {"title": "R階伏図・PHR階伏図", "plan_extras": 1}
-    suspicions, checks = run(records=_records(**pages), schedules=1)
+    per_floor, _ = run(records=_records(**pages), schedules=1)   # 部材のある案件は階ごと（答えが外れない）
+    assert len([s for s in per_floor if s.key.startswith("drawing_set:drawing_floor:")]) == 9
+    suspicions, checks = run(records=_records(**pages), schedules=1, members=[])
     found = [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
     assert len(found) == 1
     question = found[0]

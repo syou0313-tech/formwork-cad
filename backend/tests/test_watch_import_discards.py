@@ -158,6 +158,62 @@ def test_page_symbols_with_no_members_on_the_floor_are_asked_without_an_amount()
     assert "rf" not in {s.location["floor_id"] for s in found}
 
 
+def test_symbols_on_a_page_with_two_plans_count_members_on_the_other_plan_floor():
+    """「R階伏図・PHR階伏図」の頁の符号は、どちらの図の物か位置が無いと決まらない（2026-11-14 レビュー）。頁のほかの伏図の階
+    （塔屋）に部材があれば在ると数え、無い符号の文には「この頁には PHRF の伏図もある」と添える"""
+    floors = _plan_floors() + [{"id": "ph", "name": "PHRF", "elevation": 20.0}]
+    members = [{"id": "w", "floor_id": "ph", "name": "W15", "type": "WAL"}]
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, PLAN_RECORDS, floors, SCHEDULE)
+    assert symbols["rf"]["W15"]["page_floors"] == ["PHRF"] and symbols["rf"]["W15"]["also_floor_ids"] == ["ph"]
+    found, _c, _e, _n = discard_findings([], floors, members, [], symbols)
+    rf = next(s for s in found if s.location["floor_id"] == "rf")
+    assert "W15" not in rf.evidence and "W18 ×2" in rf.evidence
+    assert "この頁には PHRF の伏図もあり" in rf.evidence
+    assert "f4" not in {s.location["floor_id"] for s in found if "PHRF の伏図" in s.evidence}   # 4 階の頁には添えない
+
+
+def test_a_symbol_in_another_case_counts_the_member_of_the_schedule_spelling_unless_the_page_has_both():
+    """符号の表は大文字と小文字を区別しない（片持梁の cb50A と表の CB50A は同じ行・2026-11-14 レビュー）。頁にもう一方の
+    書き方が無ければ、表の書き方で作った部材 CB50A で在ると数える。頁に両方の書き方がある時（大梁 B1 と小梁 b1）は、
+    書き方ごとに数える（B1 の部材で b1 を在るとしない）"""
+    floors = _plan_floors()
+    members = [{"id": "c", "floor_id": "rf", "name": "CB50A", "type": "BEM"},
+               {"id": "g", "floor_id": "f4", "name": "B1", "type": "GIR"}]
+    symbols = {"rf": {"cb50A": {"count": 0, "pages": ["42 頁"], "callout": "片持梁:cb50A", "type": "BEM"}},
+               "f4": {"B1": {"count": 5, "pages": ["41 頁"], "callout": None, "type": "GIR"},
+                      "b1": {"count": 2, "pages": ["41 頁"], "callout": None, "type": "GIR"}}}
+    found, _c, _e, _n = discard_findings([], floors, members, [], symbols)
+    by_floor = {s.location["floor_id"]: s for s in found}
+    assert set(by_floor) == {"f4"}
+    assert "b1 ×2" in by_floor["f4"].evidence and "B1 ×5" not in by_floor["f4"].evidence
+
+
+def test_the_old_slab_spelling_sla_in_the_schedule_is_a_formwork_type():
+    """符号の表の床板の旧表記 SLA（「スラブ（旧表記）」）も型枠の部材の種類として数える（2026-11-14 レビュー）"""
+    records = {"d1": {"pages": {"41": {"title": "4階伏図", "plan_extras": 1, "symbols": {"S1": 3}}}}}
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, records, _plan_floors(), {schedule_symbol("S1"): "SLA"})
+    assert symbols["f4"]["S1"]["type"] == "SLA" and symbols["f4"]["S1"]["count"] == 3
+
+
+async def test_a_page_shared_by_several_floors_records_no_floor_that_was_not_imported():
+    """「2~4階伏図」「2・3階伏図」は同じ頁をそれぞれの階へ取り込む書き方なので、3F へ取り込んでも 2F・4F を「取り込まなかった
+    階」にしない（2026-11-14 レビュー）。2 つの伏図が 1 枚の「R階伏図・PHR階伏図」は今までどおり PHRF を残す"""
+    from types import SimpleNamespace
+
+    from src.services.watches.import_discards import skipped_floors_of_page
+
+    class FakeDb:   # 階の名前だけを返す（図面の頁の種類の判定は無い）
+        async def get(self, model, key):
+            names = {"f3": "3F", "rf": "RF"}
+            return SimpleNamespace(name=names[key]) if model.__name__ == "Floor" and key in names else None
+
+    settings = {"drawing_words": {"d1": {"pages": {"40": {"title": "2~4階伏図"}, "41": {"title": "2・3階伏図"},
+                                                    "44": {"title": "2－4階伏図"}, "42": {"title": "R階伏図・PHR階伏図"}}}}}
+    for page in (40, 41, 44):
+        assert await skipped_floors_of_page(FakeDb(), settings, "f3", "d1", page) == [], page
+    assert await skipped_floors_of_page(FakeDb(), settings, "rf", "d1", 42) == ["PHRF"]
+
+
 def test_slab_symbols_on_the_lowest_floor_page_count_the_floor_above_only_there():
     """一番下の階（基礎）の頁の床板の符号は、1 つ上の階（1 階）の床板でも在ると数える（基礎伏図の断面図に 1 階の床板 S30 が
     書かれる・岐阜の 37 頁・2026-11-14）。耐圧スラブ FS65 のように 1 階にも無い符号は聞く。ほかの階では、同じ符号が上の階に

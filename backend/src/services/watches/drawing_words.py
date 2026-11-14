@@ -150,8 +150,9 @@ def plan_page_extras(words: list[dict[str, Any]], title: str | None) -> dict[str
         extras["title_floors"] = floors_in_title[:MAX_TITLE_FLOORS]
     sub_plans = []
     for sub in plan_titles_in_page(words):
-        if sub in plain_title:
-            continue   # 図枠の図名と同じ題（図名の行そのもの・主の図の題）は、図名の階で数える
+        if sub == plain_title:
+            continue   # 図枠の図名と同じ題（図名の行そのもの）は、図名の階で数える。図名の一部の文字と同じだけの題
+                       # （「PHR階伏図」の中の「R階伏図」・「12階伏図」の中の「2階伏図」）は飛ばさない。図名の階は次の行で除く
         floors = [f for f in title_floors(sub) if f not in floors_in_title]
         if floors:
             sub_plans.append({"title": sub[:MAX_TITLE], "floors": floors[:MAX_TITLE_FLOORS]})

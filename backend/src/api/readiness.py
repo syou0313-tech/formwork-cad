@@ -169,10 +169,14 @@ async def get_readiness(
             "hint_ja": ("地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、"
                         "この一覧から外れます（基準 第4編第2章第2節 (1)4)②）"),
             "members": candidates,
-            "bottom_m2": round(sum(known), 1),
+            # 量の分かる床板が無い時は 0 にせず None（未確認を 0 に置き換えない・2026-11-14 レビュー）
+            "bottom_m2": round(sum(known), 1) if known else None,
             "bottom_unknown_count": len(candidates) - len(known),
-            "overcount_ja": (f"答えるまで、底面 約{sum(known):,.0f}㎡ を型枠に数えています（底盤なら型枠ではありません）"
-                             + (f"。ほか {len(candidates) - len(known)} 枚は量が分かりません" if len(known) < len(candidates) else "")),
+            "overcount_ja": ((f"答えるまで、底面 約{sum(known):,.0f}㎡ を型枠に数えています（底盤なら型枠ではありません）"
+                              + (f"。ほか {len(candidates) - len(known)} 枚は量が分かりません" if len(known) < len(candidates) else ""))
+                             if known else
+                             f"答えるまで床板として底面も型枠に数えますが、{len(candidates)} 枚とも底面の量が分かりません"
+                             "（未計算など。底盤なら型枠ではありません）"),
         })
 
     # --- 通り芯ラベルの重複 ---

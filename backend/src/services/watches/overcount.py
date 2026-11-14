@@ -38,14 +38,18 @@ def summarize_overcount(rows: list[dict[str, Any]], candidates: list[dict[str, A
     unknown = [c for c in candidates if c.get("bottom_m2") is None]
     base_area = sum(float(c["bottom_m2"]) for c in known)
     if base_area > 0.05 or unknown:
+        # 量の分かる床板が 1 枚も無い時は、量を 0 にせず「分からない」のまま出す（未確認を 0 に置き換えない）
+        counted = (f"底盤の可能性がある床板 {len(candidates)} 枚の底面 約{base_area:,.0f}㎡ を型枠に数えています"
+                   + (f"（ほか {len(unknown)} 枚は量が分かりません）" if unknown else "")) if known else (
+                   f"底盤の可能性がある床板 {len(candidates)} 枚を、答えるまで床板として底面も型枠に数えますが、"
+                   "底面の量が分かりません（未計算・手で固定した部材など）")
         items.append({
             "kind": BASE_SLAB_KIND, "title": "底盤の可能性がある床板（底面の扱いが未回答）",
-            "count": len(candidates), "over_low_m2": 0.0, "over_high_m2": _round(base_area),
+            "count": len(candidates), "over_low_m2": 0.0 if known else None,
+            "over_high_m2": _round(base_area) if known else None,
             "unknown_count": len(unknown), "over_note": "床板の底",
             "concrete_under_m3": None,
-            "detail": (f"底盤の可能性がある床板 {len(candidates)} 枚の底面 約{base_area:,.0f}㎡ を型枠に数えています"
-                       + (f"（ほか {len(unknown)} 枚は量が分かりません）" if unknown else "")
-                       + "。底盤なら底面は型枠ではありません（基準 第4編第2章第2節 2(1)4)②）"),
+            "detail": counted + "。底盤なら底面は型枠ではありません（基準 第4編第2章第2節 2(1)4)②）",
             "members": [{"id": c.get("id"), "name": c.get("name"), "floor_name": c.get("floor_name"),
                          "bottom_m2": _round(c.get("bottom_m2"))} for c in candidates],
         })

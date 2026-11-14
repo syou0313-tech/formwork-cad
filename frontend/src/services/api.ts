@@ -259,7 +259,7 @@ export interface ReadinessItem {
     /** base_slab_candidates の項目だけが持つ */
     members?: BaseSlabCandidate[];
     /** base_slab_candidates の項目だけが持つ: 答えるまで型枠に数えている底面の合計（㎡）・量の分からない枚数・文（数えすぎの恐れの側） */
-    bottom_m2?: number;
+    bottom_m2?: number | null;
     bottom_unknown_count?: number;
     overcount_ja?: string;
     /** floors_share_elevation の項目だけが持つ */
