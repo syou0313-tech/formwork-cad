@@ -106,3 +106,81 @@ async def test_project_settings_update_cannot_write_or_drop_the_record(
         assert response.status_code == 200, response.text
         await async_db_session.refresh(project)
         assert project.settings[SETTING_DISCARDS] == saved, sent
+
+
+# ---------------------------------------------------------------------------- 飛ばした階と図面の文字の符号（2026-11-14）
+# 岐阜: 屋上の伏図の W15・W18・W18A と注記「片持梁:cb50A」は部材にならず、取込の記録の無い古い取込なので誰も聞かなかった
+from src.services.watches.import_discards import page_symbol_candidates, schedule_symbol  # noqa: E402
+
+
+def test_entry_keeps_skipped_floors_even_without_other_discards():
+    entry = entry_from("f1", "d1", 42, {}, [], "now", ["PHRF"])
+    assert entry is not None and entry["skipped_floors"] == ["PHRF"]
+    assert entry_from("f1", "d1", 42, {}, [], "now", []) is None
+
+
+PLAN_RECORDS = {"d1": {"pages": {
+    "41": {"title": "4階伏図", "plan_extras": 1, "symbols": {"CB1": 2, "B1": 5, "XA1": 1, "EB100": 1, "W18": 1}},
+    "42": {"title": "R階伏図・PHR階伏図", "plan_extras": 1, "symbols": {"W15": 2, "W18": 2},
+           "callouts": [{"symbol": "cb50A", "text": "片持梁:cb50A"}]},
+    "43": {"title": "4階伏図", "symbols": {"G9": 3}},                         # 前の版の記録（印が無い）は使わない
+    "50": {"title": "大梁リスト", "plan_extras": 1, "symbols": {"G9": 3}}}}}   # 伏図でない頁は使わない
+PLAN_DRAWINGS = [{"id": "d1", "filename": "構造図.pdf"}]
+SCHEDULE = {schedule_symbol(s): t for s, t in (("CB1", "BEM"), ("B1", "GIR"), ("EB100", "STL"), ("W18", "WAL"),
+                                                 ("W15", "WAL"), ("CB50A", "BEM"), ("G9", "GIR"))}
+
+
+def _plan_floors():
+    return [{"id": "f3", "name": "3F", "elevation": 8.0}, {"id": "f4", "name": "4F", "elevation": 12.0},
+            {"id": "rf", "name": "RF", "elevation": 16.0}]
+
+
+def test_page_symbols_with_no_members_on_the_floor_are_asked_without_an_amount():
+    floors = _plan_floors()
+    members = [{"id": "g", "floor_id": "f4", "name": "B1", "type": "GIR"},
+               {"id": "w", "floor_id": "f3", "name": "W18", "type": "WAL"}]     # 4F の伏図の W18 は下の階の壁で足りる
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, PLAN_RECORDS, floors, SCHEDULE)
+    assert set(symbols["f4"]) == {"CB1", "B1", "W18"}      # 通り芯の名前・鉄骨・符号の表に無い物は入らない
+    assert set(symbols["rf"]) == {"W15", "W18", "cb50A"}   # 表は大文字（CB50A）、図面は小文字（cb50A）でも引ける
+    assert symbols["rf"]["cb50A"]["callout"] == "片持梁:cb50A"
+    found, checks, _e, _n = discard_findings([], floors, members, [], symbols)
+    by_floor = {s.location["floor_id"]: s for s in found}
+    assert set(by_floor) == {"f4", "rf"}
+    assert "CB1 ×2" in by_floor["f4"].evidence and "B1" not in by_floor["f4"].evidence.replace("CB1", "")
+    assert "W18" not in by_floor["f4"].evidence
+    rf = by_floor["rf"]
+    assert rf.handling == "ask" and rf.low_m2 is None and rf.high_m2 is None
+    assert "cb50A（注記「片持梁:cb50A」・本数は分からない）" in rf.evidence and "W15 ×2" in rf.evidence and "W18 ×2" in rf.evidence
+    assert {c["target"] for c in checks} == {"4F（図面の文字の符号）", "RF（図面の文字の符号）"}
+    # 読取確認で対象外にした符号は出さない
+    dismissed = [{"floor_id": "rf", "symbol": s} for s in ("W15", "W18", "cb50A")]
+    found, _c, _e, _n = discard_findings([], floors, members, dismissed, symbols)
+    assert "rf" not in {s.location["floor_id"] for s in found}
+
+
+def test_the_fingerprint_does_not_change_when_there_are_no_page_symbols():
+    """図面の文字の符号が無い時は、前と同じ指紋（答えた疑いを出し直さない）"""
+    from src.services.watches.core import fingerprint_of
+
+    found, *_ = discard_findings([entry_from("f1", "d1", 3, READING, [], "now")], _floors(), [], [])
+    symbols = [s for s in found if s.kind == "discard_symbols"]
+    assert symbols and symbols[0].fingerprint == fingerprint_of(["discard_symbols", "f1", ["B3", "G2"]])
+
+
+async def test_the_import_records_the_second_floor_of_the_page_title_it_did_not_import(
+        async_db_session, test_organization, test_user):
+    """取込は 1 頁を 1 つの階に入れる。図名「R階伏図・PHR階伏図」の頁を RF に取り込んだら、PHRF を飛ばした階として残す
+    （図面のそろいの見張りが聞く）。図名に階が 1 つの頁・取り込んだ階そのものは残さない"""
+    db = async_db_session
+    project = Project(id=uuid4(), name="飛ばした階", organization_id=test_organization.id, created_by=test_user.id)
+    roof = Floor(id=uuid4(), project_id=project.id, name="RF", elevation=16.0)
+    drawing = uuid4()
+    project.settings = {"drawing_words": {str(drawing): {"pages": {
+        "42": {"title": "R階伏図・PHR階伏図"}, "41": {"title": "4階伏図"}}}}}
+    db.add_all([project, roof])
+    await db.commit()
+    entry = await record_page(db, project.id, roof.id, drawing, 42, "append", {}, [])
+    assert entry is not None and entry["skipped_floors"] == ["PHRF"]
+    assert await record_page(db, project.id, roof.id, drawing, 41, "append", {}, []) is None
+    await db.refresh(project)
+    assert [e["page"] for e in project.settings[SETTING_DISCARDS]] == [42]

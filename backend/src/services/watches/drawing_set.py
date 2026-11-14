@@ -200,8 +200,8 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
                                   int(entry.get("page") or 0)))
     reach = _noted_elevations(noted, floors)
     for label, (note, name, page) in sorted(noted.items()):
-        if label in floor_names or label in plan_floors:
-            continue
+        if label in floor_names or label in plan_floors or floor_key(label) in floor_keys or floor_key(label) in missing:
+            continue   # 案件に有る階（塔屋の書き方の違いもそろえる）・伏図が有る階・1c で聞く階
         level = reach.get(label)
         reaching = [b for b in boxes or [] if level is not None
                     and (abs(b.z0 - level) <= tolerance or abs(b.z1 - level) <= tolerance)]
