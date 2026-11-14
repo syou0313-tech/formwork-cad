@@ -2483,8 +2483,11 @@ mlit_verified_contacts AS MATERIALIZED (
     -- 残すと verified が偽になって「判定不能」に落ちる。外せば、その床板は 1.0㎡ の判定の接続として扱う。
     -- 梁の面に開口がある・不整形の組（supported が偽）は、帯を信用できないので今までどおり残す（判定不能の知らせ）。
     -- 浮動小数点の極小の残り（1e-9㎡ 以下）は 0 とみる
-    -- 床の側に面がある組で、先の部材に何も除かれなかった組は今までどおり残す（面積が 0 の組は判定不能の知らせのまま）
-    WHERE NOT c.supported OR ST_Area(outline.region) > 1e-9 OR (c.shared_region IS NOT NULL AND outline.cut IS NULL)
+    -- 床の側に面がある組で、先の部材に何も除かれなかった組は今までどおり残す（面積が 0 の組は判定不能の知らせのまま）。
+    -- 床の側の取り合いの面が初めから空（面積 0）の組も、近くに先の部材があるかによらず残す（判定不能の知らせ。v18 の前と
+    -- 同じ。無関係な部材の有無で知らせが消えないように・2026-11-14 レビュー）
+    WHERE NOT c.supported OR ST_Area(outline.region) > 1e-9
+       OR (c.shared_region IS NOT NULL AND (outline.cut IS NULL OR ST_Area(c.shared_region) <= 1e-9))
 ),
 insertion_inside AS MATERIALIZED (
     -- 差し込み（T の取り合い・v18・2026-11-14）: 差し込む側（先の部材 a）の面のうち、後の部材 b の元の外形の中にある範囲

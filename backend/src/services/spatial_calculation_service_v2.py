@@ -1215,7 +1215,10 @@ class SpatialCalculationServiceV2:
                 bottom_acc = bottom_raw.setdefault(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
                 bottom_acc["gross"] += f["face_area"]
                 bottom_acc["contact"] += min(face_ded, f["face_area"])
-                bottom_acc["unknown"] |= any(c["contact_area"] < 0 for c in f["contacts"])
+                # 差し込みの相手との接触は、面積が解けなくても相手の中の範囲（SQL の箱）で引くので判定不能にしない
+                # （側面の acc["unknown"] と同じ・2026-11-14 レビュー）
+                bottom_acc["unknown"] |= any(c["contact_area"] < 0 and c.get("other_id") not in insertion_partners
+                                             for c in f["contacts"])
 
         # 差し込み（v18・2026-11-14）: 差し込まれる側（後の部材）の面の切り欠き。立体は差し込む部材に切られて面が欠けて
         # いるので、元の面として面合計に戻し、取り合い（相手ごと・面ごとの切り欠きの面積）が 1.0㎡ を超える時だけ

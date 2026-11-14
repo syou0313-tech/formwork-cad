@@ -93,9 +93,9 @@ CASES = [
 ]
 
 
-# changes は v18 で値が変わる形（守りを外すと落ちる側）の印。値が変わらない形は今の数え方を守る
-@pytest.mark.parametrize("name,settings,build,expected,changes", [pytest.param(*c, id=c[0]) for c in CASES])
-async def test_insertion_shapes(async_db_session, test_organization, test_user, name, settings, build, expected, changes):
+# CASES の 5 番目（v18 で変わるか）は記録だけ（守りを外した版で落ちる試験を数えた時の印・2026-11-14）。試験には使わない
+@pytest.mark.parametrize("name,settings,build,expected", [pytest.param(*c[:4], id=c[0]) for c in CASES])
+async def test_insertion_shapes(async_db_session, test_organization, test_user, name, settings, build, expected):
     project, floors = await _project(async_db_session, test_organization, test_user, settings)
     members = build(floors["1F"])
     assert await _areas(async_db_session, project, members) == expected, name
@@ -140,3 +140,17 @@ async def test_upstand_where_an_earlier_member_occupies_the_gap_band(async_db_se
     target = next(m for m in members if m.type == "FGB" and m.width == 8.4 and m.depth == 0.3 and m.height == 0.04)
     areas = await _areas(async_db_session, project, members)
     assert areas[target.name] == 0.39
+
+
+def test_an_insertion_partner_contact_without_an_area_is_not_shown_as_undetermined():
+    """差し込みの相手との接触は、接触の面積が解けなくても（SFCGAL の判定不能）相手の中の範囲で数えない。
+    監査の画面は「判定不能」と出さず、規則の文を出す（2026-11-14 レビュー）。ほかの面積の無い接触は今までどおり判定不能"""
+    from src.services.audit_service import _contact_rows
+    rows = _contact_rows({"contacts": [
+        {"other_name": "G1", "contact_area": None, "deducted": False, "undetermined": False,
+         "deduction_rule": "mlit_insertion_covered"},
+        {"other_name": "S1", "contact_area": None, "deducted": False, "undetermined": True},
+    ]}, 1.0)
+    assert rows[0]["undetermined"] is False
+    assert rows[0]["judgement"] == "控除しない（差し込み: 相手の外形の中の範囲に含めて数えない分に入れた）"
+    assert rows[1]["undetermined"] is True and "判定不能" in rows[1]["judgement"]

@@ -131,8 +131,10 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
         name = c.get("other_name")
         area = c.get("contact_area")
         deducted = bool(c.get("deducted"))
-        # 旧い根拠には undetermined キーが無い。面積が無い＝判定不能として扱う
-        undetermined = bool(c.get("undetermined")) or area is None
+        # 旧い根拠には undetermined キーが無い。面積が無い＝判定不能として扱う。ただし差し込みの相手との接触
+        # （mlit_insertion_covered）は、面積が解けなくても相手の中の範囲で数えないので判定不能ではない（2026-11-14 レビュー）
+        undetermined = ((bool(c.get("undetermined")) or area is None)
+                        and c.get("deduction_rule") != "mlit_insertion_covered")
         if undetermined:
             judgement = "判定不能（面積を求められず控除していません＝多めの側。図面で確認）"
         elif deducted:
