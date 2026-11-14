@@ -8,7 +8,9 @@ handcalc_general.py・--tjunction on）と一致する（handcalc_shapes.py）�
   (ii) B の面の切り欠きは、面ごとの取り合いの面積が 1.0㎡ 以下なら足し戻し、超えれば引いたまま。
 - 先後の順と体積の持ち主は変えない。十字・L・柱・床板の組は今のまま。
 
-値が変わる試験は、v18 を作るまで今の製品では落ちる（xfail strict・作ったら印を外す・反省の台帳 17）。変わらない側は今通る。
+値が変わる試験は v18 を作るまで今の製品で落ちる印（xfail strict）を付けて先に書き、v18 を作って印を外した（2026-11-14・
+反省の台帳 17）。試験 8 の境界は、製品が部材の輪郭を 0.5mm の格子にそろえる（1.9mm と 2.1mm はどちらも 2.0mm 出る形になる）ので、
+格子に載る 1.5mm（中）・2.0mm（中・境目ちょうど）・2.5mm（外）で見る（手計算も同じ形・mm の細かさ）。
 """
 from uuid import uuid4
 
@@ -17,7 +19,6 @@ import pytest
 from src.db.models import Floor, Member, Project
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
 
-V18 = pytest.mark.xfail(strict=True, reason="v18（差し込み・すき間を先の部材が占める所）で直す。作ったら印を外す（反省の台帳 17）")
 
 
 async def _project(db, organization, user, settings=None, floors=(("1F", 0.0),)):
@@ -71,10 +72,12 @@ CASES = [
      {"G1": 16.64, "G2": 11.54}, True),
     ("7 突き抜ける十字（0.1m 出る）", {"same_type_order": "ns_first"}, lambda f: _beams(f, g2_depth=5.3, g2_y=2.35),
      {"G1": 16.28, "G2": 8.31}, False),
-    ("8 反対の面から 1.9mm 出る（差し込み）", {"same_type_order": "ns_first"},
-     lambda f: _beams(f, g2_depth=5.2019, g2_y=(5 - 0.2019) / 2), {"G1": 16.64, "G2": 7.38}, True),
-    ("8 反対の面から 2.1mm 出る（今のまま）", {"same_type_order": "ns_first"},
-     lambda f: _beams(f, g2_depth=5.2021, g2_y=(5 - 0.2021) / 2), {"G1": 16.28, "G2": 8.16}, False),
+    ("8 反対の面から 1.5mm 出る（差し込み）", {"same_type_order": "ns_first"},
+     lambda f: _beams(f, g2_depth=5.2015, g2_y=(5 - 0.2015) / 2), {"G1": 16.64, "G2": 7.38}, True),
+    ("8 反対の面から 2.0mm 出る（差し込み・境目ちょうど）", {"same_type_order": "ns_first"},
+     lambda f: _beams(f, g2_depth=5.202, g2_y=(5 - 0.202) / 2), {"G1": 16.64, "G2": 7.38}, True),
+    ("8 反対の面から 2.5mm 出る（今のまま）", {"same_type_order": "ns_first"},
+     lambda f: _beams(f, g2_depth=5.2025, g2_y=(5 - 0.2025) / 2), {"G1": 16.28, "G2": 8.16}, False),
     ("9 基礎梁が小梁の中で終わる（種類の違う組）", {},
      lambda f: _beams(f, kind1="BEM", kind2="FGB", g1=(8, 0.35, 0.7), g2_width=0.5, g2_height=1.2),
      {"G1": 14.49, "G2": 12.61}, True),
@@ -90,8 +93,8 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("name,settings,build,expected,changes",
-                         [pytest.param(*c, id=c[0], marks=[V18] if c[4] else []) for c in CASES])
+# changes は v18 で値が変わる形（守りを外すと落ちる側）の印。値が変わらない形は今の数え方を守る
+@pytest.mark.parametrize("name,settings,build,expected,changes", [pytest.param(*c, id=c[0]) for c in CASES])
 async def test_insertion_shapes(async_db_session, test_organization, test_user, name, settings, build, expected, changes):
     project, floors = await _project(async_db_session, test_organization, test_user, settings)
     members = build(floors["1F"])
@@ -128,7 +131,6 @@ T14_BOXES = [
 ]
 
 
-@V18
 async def test_upstand_where_an_earlier_member_occupies_the_gap_band(async_db_session, test_organization, test_user):
     """手計算（独立）は 0.39㎡（生の値 0.388）。今の製品は、床板の面で測る通常の道で、床板を切る先の部材が梁の面の外側
     0.25〜2.25mm を占める範囲も梁と床板の接続に数えて 0.38㎡。v18 の 2 つ目の直しで 0.39㎡ になる"""

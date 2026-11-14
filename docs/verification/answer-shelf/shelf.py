@@ -95,10 +95,20 @@ NOT_REWRITTEN_SQL = ("select count(*) from members m join floors f on f.id = m.f
                        "and r.created_at > '{since}')")
 # 計算の根拠の接続の印の数（部材ごとの最新の幾何の根拠・2026-11-13 計画の追記 10 で棚に足した）: 判定できない接続
 # （確定前の確認の「確かめる項目」になる）・2mm 以下のすき間を接続とみなした接続・床の外形の帯で測った接続。計算の決まりを
-# 変えた時に、判定できない接続が増えていないかを毎回同じ形で見る（増えたら、帳票の前に人が確かめる項目が増える）
+# 変えた時に、判定できない接続が増えていないかを毎回同じ形で見る（増えたら、帳票の前に人が確かめる項目が増える）。
+# 差し込み（T の取り合い・v18・反省の台帳 17 の守り 3）: 数えなかった相手の中の面・面に戻した切り欠き（1.0㎡ 以下）・
+# 1.0㎡ を超えて引いた切り欠きの数と㎡。前の版との差の出どころを毎回示す
 CONTACT_MARKS_SQL = """
 select count(*) filter (where c->>'undetermined' = 'true'), count(*) filter (where c ? 'gap_mm'),
-       count(*) filter (where c->>'outline_band' = 'true')
+       count(*) filter (where c->>'outline_band' = 'true'),
+       count(*) filter (where c->>'deduction_rule' = 'mlit_insertion_inside'),
+       coalesce(sum((c->>'contact_area')::numeric) filter (where c->>'deduction_rule' = 'mlit_insertion_inside'), 0),
+       count(*) filter (where c->>'deduction_rule' = 'mlit_insertion_notch' and c->>'deducted' = 'false'),
+       coalesce(sum((c->>'contact_area')::numeric)
+                filter (where c->>'deduction_rule' = 'mlit_insertion_notch' and c->>'deducted' = 'false'), 0),
+       count(*) filter (where c->>'deduction_rule' = 'mlit_insertion_notch' and c->>'deducted' = 'true'),
+       coalesce(sum((c->>'contact_area')::numeric)
+                filter (where c->>'deduction_rule' = 'mlit_insertion_notch' and c->>'deducted' = 'true'), 0)
   from (select distinct on (r.member_id) r.input_values
           from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
          where f.project_id = '{pid}' and not coalesce(m.is_deleted, false) and r.calculation_type = 'formwork_b'
@@ -1186,8 +1196,13 @@ def run_case(meta, case, fast, commit, stamp, note):
                                    f"{record['recalc']['not_rewritten_members']} 件）。写しは残さない")
             record["snapshot"] = save_snapshot(case, commit, state, stamp, record["dump_sha256"], digest)
         rows = product_rows(pid, auth)
-        undetermined, gaps, bands = (int(v or 0) for v in E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|"))
-        record["contact_marks"] = dict(undetermined=undetermined, gap=gaps, outline_band=bands)
+        marks = E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|")
+        undetermined, gaps, bands, inside_n = (int(v or 0) for v in marks[:4])
+        record["contact_marks"] = dict(
+            undetermined=undetermined, gap=gaps, outline_band=bands,
+            insertion=dict(inside=inside_n, inside_m2=round(float(marks[4] or 0), 2),
+                           notch_restored=int(marks[5] or 0), notch_restored_m2=round(float(marks[6] or 0), 2),
+                           notch_deducted=int(marks[7] or 0), notch_deducted_m2=round(float(marks[8] or 0), 2)))
         hand, cached = handcalc(case, pid)
         record["handcalc"] = dict(cached=cached, seconds=hand.get("seconds"), sha256=HC_SHA256)
         members, detail["members"] = compare_members(rows, hand)
@@ -1320,6 +1335,11 @@ def print_table(records):
         marks = r.get("contact_marks")
         if marks:
             match += f"（判定できない接続 {marks['undetermined']}・すき間を接続とみなした {marks['gap']}）"
+            ins = marks.get("insertion")
+            if ins and (ins["inside"] or ins["notch_restored"] or ins["notch_deducted"]):
+                match += (f"（差し込み: 相手の中の面 {ins['inside']} か所 {ins['inside_m2']}㎡ を数えない・切り欠き "
+                          f"{ins['notch_restored']} か所 {ins['notch_restored_m2']}㎡ を面に戻した・1.0㎡ 超で引いた "
+                          f"{ins['notch_deducted']} か所 {ins['notch_deducted_m2']}㎡）")
         prev = (f"前回（{previous['against']}）から変化 {previous['changed_members']} 部材"
                 if previous.get("against") else "前回なし")
         print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")

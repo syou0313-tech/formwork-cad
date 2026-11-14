@@ -176,9 +176,11 @@ async def test_wall_corner_over_the_edge_of_a_base_slab(async_db_session, test_o
 
     壁 A（東西）: x 0〜3.7・y 2.425〜2.675・z −2.1〜−0.1。壁 B（南北）: x 3.575〜3.825・y 0〜9.8 で A の東の端と交わる。
     底盤 C: x 3.683〜7.583・y 0.02〜9.82・z −0.3〜0.1。A と x 3.683〜3.7・z −0.3〜−0.1 で重なる。
-    底盤は壁より先なので、A の両側面から 0.017×0.2 = 0.0034 ずつ切られる:
-      側面 (3.7×2.0 − 0.0034)×2 = 14.7932。端: 西 0.25×2.0 = 0.50 は空いている、東は B と C に接する（拾わない）。
-      A = 15.2932 → 15.29。直す前は、壁が底盤より先で 0.0034×2 を壁の型枠に数えて 15.30 だった。
+    底盤は壁より先なので、A の両側面から 0.017×0.2 = 0.0034 ずつ切られる（体積の持ち主は底盤）。
+    A は東西なので B より先で、B の芯（x 3.7）まで入る差し込み（v18・2026-11-14）。A の側面は B の面（x 3.575）までの内法で
+    数え、B の中の x 3.575〜3.7（底盤に切られた所を含む）は数えない:
+      側面 3.575×2.0×2 = 14.30。端: 西 0.25×2.0 = 0.50 は空いている、東は B の中（拾わない）。A = 14.80。
+      v17 までは B の中の側面も数えて 15.2932 → 15.29（その前は、壁が底盤より先で 0.0034×2 を数えて 15.30）。
     """
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, WALL)
@@ -186,7 +188,7 @@ async def test_wall_corner_over_the_edge_of_a_base_slab(async_db_session, test_o
     b = _member(floor, "WAL", .25, 9.8, 2.0, 3.7, 4.9, -1.1, "B")
     c = _member(floor, "SLB", 3.9, 9.8, .4, 5.633, 4.92, -.1, "C", "base")
     areas, _ = await _calculate(db, project, [a, b, c])
-    assert areas[a.id] == pytest.approx(15.2932, abs=0.005)
+    assert areas[a.id] == pytest.approx(14.80, abs=0.005)
     # A の体積は C との重なり 0.017×0.25×0.2 を除く: 3.7×0.25×2.0 − 0.00085 = 1.84915
     assert await _volume(db, a.id) == pytest.approx(1.84915, abs=1e-6)
 

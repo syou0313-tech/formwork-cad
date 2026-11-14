@@ -30,7 +30,9 @@ cases = {
  "12 柱と梁": ([m(1, "COL", "C1", 0.6, 0.6, 3, 0, 0, 1.5), m(2, "GIR", "G1", 4, 0.4, 0.8, 2.3, 0, 2.6)], "ew_first", None),
  "13 梁と床板": ([m(1, "GIR", "G1", 8, 0.4, 0.8, 0, 0, -0.4), m(2, "SLB", "S1", 8, 4, 0.15, 0, 2.0, -0.075)], "ew_first", None),
 }
-exact = {"8 境界 1.9mm": 0.0019, "8 境界 2.1mm": 0.0021}
+# 試験 8 の境界（2026-11-14 11:3x に置き換え）: 製品は部材の輪郭を 0.5mm の格子にそろえるので、1.9mm と 2.1mm はどちらも
+# 2.0mm 出る形になって見分けられない。格子に載る 1.5mm（中）・2.0mm（中・境目ちょうど）・2.5mm（外）で、製品と同じ mm の細かさで測る
+exact = {"8 境界 1.5mm": 0.0015, "8 境界 2.0mm": 0.002, "8 境界 2.5mm": 0.0025}
 results = {}
 def run(rows, order, tj, precision="mm"):
     path = T + 'rows.json'; out = T + 'out.json'
@@ -48,8 +50,9 @@ for name, (rows, order, expected) in cases.items():
     print(f'{name:14s} 前 {old} → v18 {new}  {verdict}')
 for name, out in exact.items():
     g2_lo = -0.2 - out; d = 5 - g2_lo; rows = [m(1, "GIR", "G1", 8, 0.4, 0.8, 0, 0, -0.4), m(2, "GIR", "G2", 0.3, d, 0.6, 0, (g2_lo + 5) / 2, -0.3)]
-    old = run(rows, 'ns_first', 'off', 'exact'); new = run(rows, 'ns_first', 'on', 'exact')
-    expected = {"8 境界 1.9mm": {"G1": "16.64", "G2": "7.38"}, "8 境界 2.1mm": old}[name]
+    old = run(rows, 'ns_first', 'off', 'mm'); new = run(rows, 'ns_first', 'on', 'mm')
+    inside = {"G1": "16.64", "G2": "7.38"}
+    expected = {"8 境界 1.5mm": inside, "8 境界 2.0mm": inside, "8 境界 2.5mm": old}[name]
     verdict = "一致" if new == expected else f"不一致 期待 {expected}"
     ok &= verdict == "一致"
     print(f'{name:14s} 前 {old} → v18 {new}  {"差し込み" if new != old else "今のまま"}・{verdict}')

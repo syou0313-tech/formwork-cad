@@ -126,21 +126,21 @@ async def test_t_junction_overlap_belongs_to_the_east_west_wall(
 async def test_t_junction_north_south_first_moves_the_overlap(
     async_db_session, test_organization, test_user,
 ):
-    """同じ T 字で same_type_order='ns_first'。重なりは南北の W2 が持ち、W1 に切り欠きができる。
+    """同じ T 字で same_type_order='ns_first'。重なり（体積）は南北の W2 が持ち、W1 に切り欠きができる。
 
-    W1 = 南 18 + 北（切り欠きの両側）2×2.9×3=17.4 + 両端 1.2
-         + 切り欠きの奥（y=0）0.2×3 と両脇 0.1×3×2（W2 に切られた面）0 = 36.6
-    W2 = 西 4×3 + 東 4×3（W1 に 0.1×3=0.3 接するが 1.0㎡ 以下）+ 北端 0.6
-         + 南端（W1 の中・端の接続部）0 = 24.6
-    合計は既定の向きと同じ 61.2（重なりはどちらか一方でだけ数える）。体積 W1 = 3.6−0.06 = 3.54、W2 = 2.4
+    型枠は v18（差し込み・2026-11-14）で既定の向きと同じ値になる。W2 は W1 の元の外形の中で終わる差し込みなので:
+    W1 = 南 18 + 北 18（切り欠き 0.2×3=0.6 は取り合い 1.0㎡ 以下なので面に戻す）+ 両端 1.2
+         + 切り欠きの奥と両脇（W2 に切られた面）0 = 37.2（v17 までは切り欠きを引いて 36.6）
+    W2 = 西 3.9×3 + 東 3.9×3（W1 の外形の中の 0.1×3×2 は数えない）+ 北端 0.6 + 南端（W1 の中）0 = 24.0（v17 までは 24.6）
+    合計は既定の向きと同じ 61.2。体積は変わらない: W1 = 3.6−0.06 = 3.54、W2 = 2.4
     """
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, {"same_type_order": "ns_first"})
     w1 = _member(floor, "WAL", 6, .2, 3, 0, 0, 1.5, "W1")
     w2 = _member(floor, "WAL", .2, 4, 3, 0, 2, 1.5, "W2")
     areas, _ = await _calculate(db, project, [w1, w2])
-    assert areas[w1.id] == pytest.approx(36.6)
-    assert areas[w2.id] == pytest.approx(24.6)
+    assert areas[w1.id] == pytest.approx(37.2)
+    assert areas[w2.id] == pytest.approx(24.0)
     assert areas[w1.id] + areas[w2.id] == pytest.approx(37.2 + 24.0)
     assert await _net_volume(db, w1.id) == pytest.approx(3.54)
     assert await _net_volume(db, w2.id) == pytest.approx(2.4)

@@ -145,6 +145,9 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
                 else "控除（壁式構造の床板は壁の内法・1㎡免除の対象外）" if rule == "mlit_wall_slab_inner"
                 # 床板の底に梁・基礎の天端が接する所（梁と床板・通則(2)2)・2026-11-14）
                 else "控除（梁・基礎の天端に載る床板の底・1㎡免除の対象外）" if rule == "mlit_slab_on_beam_top"
+                # 差し込み（T の取り合い・v18・2026-11-14）
+                else "数えない（差し込み: 相手の外形の中の面・基準の内法）" if rule == "mlit_insertion_inside"
+                else "控除（差し込みの取り合い〈切り欠き〉が 1.0㎡ を超える）" if rule == "mlit_insertion_notch"
                 else "端の接続部は拾わない" if rule == "mlit_edge_contact"
                 else "控除")
         elif c.get("deduction_rule") == "mlit_stair_wall":
@@ -153,6 +156,10 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
             judgement = f"控除しない（接触 {area} m² ≤ 閾値 {threshold} m²。床の底面に含める）"
         elif c.get("deduction_rule") == "mlit_later_part":
             judgement = "控除しない（接続面は先側部材で控除）"
+        elif c.get("deduction_rule") == "mlit_insertion_notch":
+            judgement = f"控除しない（差し込みの取り合い〈切り欠き〉{area} m² ≤ 閾値 {threshold} m²・面に戻した）"
+        elif c.get("deduction_rule") == "mlit_insertion_covered":
+            judgement = "控除しない（差し込み: 相手の外形の中の範囲に含めて数えない分に入れた）"
         else:
             judgement = f"控除しない（接触 {area} m² ≤ 閾値 {threshold} m²）"
         face_idx = c.get("face_idx")

@@ -75,6 +75,25 @@ REASON_MARKS_VERSION = 2
 logger = logging.getLogger(__name__)
 
 
+def _insertion_regions(value) -> list[dict]:
+    """面の insertion_inside（SQL の json_agg）を、相手ごとの {b_id, b_name, b_type, area, shape} に直す（v18・2026-11-14）。
+
+    範囲は面の平面の 2 次元座標（接触の矩形と同じ軸）。面積は SQL が測った値を使い、形は控除の和集合に入れる。
+    """
+    if not value:
+        return []
+    items = json.loads(value) if isinstance(value, str) else value
+    regions = []
+    for item in items:
+        area = float(item.get("area") or 0.0)
+        geom = item.get("geom")
+        if area <= 1e-9 or not geom:
+            continue
+        regions.append({"b_id": str(item["b_id"]), "b_name": item.get("b_name"), "b_type": item.get("b_type"),
+                        "area": area, "shape": shape(geom)})
+    return regions
+
+
 class SpatialCalculationServiceV2:
     """
     翔理論に基づく空間計算サービス v2.0
@@ -942,6 +961,9 @@ class SpatialCalculationServiceV2:
                 "face_kind": r.face_kind,
                 "face_area": float(r.face_area),
                 "is_planar_wall_face": bool(getattr(r, "is_planar_wall_face", False)),
+                # 差し込み（T の取り合い・v18・2026-11-14）: 差し込む側（先の部材）の面のうち、後の部材の元の外形の中の
+                # 範囲（相手ごと・面の平面の 2 次元座標）。補正層が面積によらず数えない
+                "insertion": (_insertion_regions(getattr(r, "insertion_inside", None)) if standard else []),
                 # STANDARD の端の面（梁・基礎梁・壁）。接している部分はしきい値なしで除く
                 "is_edge_face": standard and bool(getattr(r, "is_edge_face", False)),
                 "contact_plane": (getattr(r, "contact_plane", None)
@@ -1048,8 +1070,25 @@ class SpatialCalculationServiceV2:
             deduction_rectangles = []
             deduction_polygons = []
             effective_connections = wall_slab_connections(f)
+            insertion_partners = {item["b_id"] for item in f["insertion"]}
             for contact_index, c in enumerate(f["contacts"]):
                 ca = c["contact_area"]
+                if c.get("other_id") in insertion_partners:
+                    # 差し込む側の面と、差し込まれる相手の接触は、相手の外形の中の範囲（下で面積によらず引く）に入る。
+                    # ここでは引かずに、どの範囲に含めたかを根拠に残す（2026-11-14 v18）
+                    acc["contacts"].append({
+                        "other_type": c["other_type"],
+                        "other_id": c.get("other_id"),
+                        "other_name": c.get("other_name"),
+                        "face_idx": _idx,
+                        "contact_area": jis_round(ca, 3) if ca >= 0 else None,
+                        "deducted": False,
+                        "undetermined": False,
+                        "method": c.get("method"),
+                        "deduction_rule": "mlit_insertion_covered",
+                        "contact_plane": f["contact_plane"],
+                    })
+                    continue
                 if ca < 0:
                     # SFCGAL判定不能 → 控除しない（数量は多め＝施工者安全側）。
                     # **相手の符号ごと捨てない**（2026-08-03 段階3 是正）。
@@ -1137,6 +1176,24 @@ class SpatialCalculationServiceV2:
                         deduction_polygons.append(shape(json.loads(polygon) if isinstance(polygon, str) else polygon))
                     elif c.get("rectangle") is not None:
                         deduction_rectangles.append(c["rectangle"])
+            # 差し込み（v18）: 差し込む側の面のうち相手の元の外形の中の範囲は数えない（基準の内法・相手との接続の中）。
+            # 面積によらず引き、範囲は下の和集合に入れてほかの控除との重なりを 1 回にする
+            for item in f["insertion"]:
+                face_ded += item["area"]
+                deduction_polygons.append(item["shape"])
+                acc["insertion_inside"] = acc.get("insertion_inside", 0.0) + item["area"]
+                acc["contacts"].append({
+                    "other_type": item["b_type"],
+                    "other_id": item["b_id"],
+                    "other_name": item["b_name"],
+                    "face_idx": _idx,
+                    "contact_area": jis_round(item["area"], 3),
+                    "deducted": True,
+                    "undetermined": False,
+                    "method": "insertion",
+                    "deduction_rule": "mlit_insertion_inside",
+                    "contact_plane": f["contact_plane"],
+                })
             # 床の帯（多角形）と他の部材（長方形）が同じ面で重なる時も、重なりは 1 回だけ引く。
             # どちらも面の平面の同じ 2 次元座標で持っている
             if deduction_polygons or (mode == CalculationMode.STANDARD and deduction_rectangles):
@@ -1159,6 +1216,50 @@ class SpatialCalculationServiceV2:
                 bottom_acc["gross"] += f["face_area"]
                 bottom_acc["contact"] += min(face_ded, f["face_area"])
                 bottom_acc["unknown"] |= any(c["contact_area"] < 0 for c in f["contacts"])
+
+        # 差し込み（v18・2026-11-14）: 差し込まれる側（後の部材）の面の切り欠き。立体は差し込む部材に切られて面が欠けて
+        # いるので、元の面として面合計に戻し、取り合い（相手ごと・面ごとの切り欠きの面積）が 1.0㎡ を超える時だけ
+        # 接続として引く（通則(2)2) の後段「1.0㎡ 以下の箇所の型枠の欠除はない」・手計算の notch と同じ）。
+        # 切り欠きの奥の面（切られてできた面）は今までどおり接続部として拾わない
+        if standard:
+            notch_rows = (await db.execute(sq.INSERTION_NOTCHES, {
+                "project_id": str(project_id),
+                "include_mlit_contacts": True,
+                "cross_floor": options["cross_floor"],
+                "wall_structure": options["wall_structure"],
+                "column_through": options["column_through"],
+                "ns_first": options["ns_first"],
+            })).all()
+            for row in notch_rows:
+                notch = float(row.area or 0.0)
+                if notch <= 1e-9:
+                    continue
+                notch_deducted = jis_round(notch, 2) > contact_threshold
+                acc = raw.setdefault(row.b_id, {
+                    "gross": 0.0, "deduction": 0.0, "faces": 0,
+                    "contacts": [], "unknown": 0,
+                })
+                acc["gross"] += notch
+                acc["insertion_notch"] = acc.get("insertion_notch", 0.0) + notch
+                if notch_deducted:
+                    acc["deduction"] += notch
+                acc["contacts"].append({
+                    "other_type": row.a_type,
+                    "other_id": str(row.a_id),
+                    "other_name": row.a_name,
+                    "face_idx": None,
+                    "contact_area": jis_round(notch, 3),
+                    "deducted": notch_deducted,
+                    "undetermined": False,
+                    "method": "insertion",
+                    "deduction_rule": "mlit_insertion_notch",
+                    "contact_plane": row.plane_key,
+                })
+                if row.plane_key == "z:min":
+                    bottom_acc = bottom_raw.setdefault(row.b_id, {"gross": 0.0, "contact": 0.0, "unknown": False})
+                    bottom_acc["gross"] += notch
+                    if notch_deducted:
+                        bottom_acc["contact"] += notch
 
         # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
         opn_map = {}
@@ -1277,6 +1378,9 @@ class SpatialCalculationServiceV2:
                     "clamped_faces": acc.get("clamped_faces", 0),
                     "clamped_amount": jis_round(acc.get("clamped_amount", 0.0), 3),
                     "overlap_removed_amount": jis_round(acc.get("overlap_removed_amount", 0.0), 3),
+                    # 差し込み（v18）: 相手の外形の中で数えなかった面と、面合計に戻した切り欠き（1.0㎡ 超は控除に入る）
+                    "insertion_inside_not_counted": jis_round(acc.get("insertion_inside", 0.0), 3),
+                    "insertion_notch_restored": jis_round(acc.get("insertion_notch", 0.0), 3),
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                     # この計算で使った積算の設定（構造の種類・同じ種類の順序・基礎梁と柱・別の階）。
@@ -1400,6 +1504,13 @@ class SpatialCalculationServiceV2:
                         mark = "先側で控除(1㎡免除の対象外)"
                     elif rule == 'mlit_slab_on_beam_top':
                         mark = "梁・基礎の天端に載る床板の底(面積によらず控除・1㎡免除の対象外)"
+                    elif rule == 'mlit_insertion_inside':
+                        mark = "差し込み: 相手の外形の中の面は数えない(基準の内法・面積によらず)"
+                    elif rule == 'mlit_insertion_covered':
+                        mark = "差し込み: 相手の外形の中の範囲に含めた(二重に引かない)"
+                    elif rule == 'mlit_insertion_notch':
+                        mark = ("差し込みの取り合い(切り欠き) 1.0㎡ 超→控除" if c["deducted"]
+                                else "差し込みの取り合い(切り欠き) 1.0㎡ 以下→面に戻した(欠除なし)")
                     elif rule == 'mlit_wall_slab_first':
                         mark = "壁式構造の壁と床板・先側で控除(1㎡免除の対象外)"
                     elif rule == 'mlit_wall_slab_inner':
