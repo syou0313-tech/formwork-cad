@@ -136,7 +136,8 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
     if setting == "floor":
         option = "floor"
     lowest_floors = lowest_floors if lowest_floors is not None else lowest_column_floors(columns)
-    below = [o for o in columns if o is not c and o.z1 <= c.z0 + REACH and _plan_overlap(c, o)]
+    # 下の柱は、この柱の下端より下から始まる柱だけ（高さ 0 の柱が同じ高さで重なっても各階柱にしない・2026-11-14 レビュー）
+    below = [o for o in columns if o is not c and o.z1 <= c.z0 + REACH and o.z0 < c.z0 - REACH and _plan_overlap(c, o)]
     if below:
         return dict(kind="column_below", bottom=c.z0, state="not_lowest", why="下に柱がある（各階柱）", ask=None)
     # 間に柱のある階が挟まる基礎・候補は、この柱の基礎でない（上の階の柱。岐阜の 4 階の柱 6 本が 14.4m 下の基礎梁に当たった）
@@ -165,10 +166,10 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
             if target >= c.z0 - REACH:
                 return dict(kind="lowest", bottom=c.z0, state="same", why=f"もう基礎の上に立つ（{source}が下端と同じ）",
                             ask=None, kiso=kiso)
-            all_tops = sorted({round(m.z1, 6) for m in group})
-            mixed = len(all_tops) > 1
+            # 聞くのは選べる天端（柱の下端と同じか下）が 2 通り以上の時だけ（下端より上の天端は選べない・2026-11-14 レビュー）
+            mixed = len(tops) > 1
             return dict(kind="lowest", bottom=target, state="mixed" if mixed else "extend", why=source,
-                        ask=dict(kind="mixed_tops", tops=all_tops) if mixed else None, kiso=kiso)
+                        ask=dict(kind="mixed_tops", tops=tops) if mixed else None, kiso=kiso)
         if option == "short":
             target = max(m.z1 for m in fgb) if fgb else max(m.z1 for m in found)
             return dict(kind="lowest", bottom=target, state="short", why="選んだ形（基礎梁上面まで短くする）", ask=None)

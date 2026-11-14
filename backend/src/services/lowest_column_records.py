@@ -196,8 +196,8 @@ async def record_column_decisions(db: AsyncSession, project_id: UUID) -> dict[st
 
 
 async def watch_groups(db: AsyncSession, project_id: UUID, settings: dict | None) -> dict:
-    """見張りの問いのまとまり（答えを当てる前の決めから作る）"""
-    setting = resolve_lowest_column_setting(settings)
+    """見張りの問いのまとまり（答えを当てる前の決めから作る・決めは 1 回だけ。答えを当てた決めは見張りに要らない）"""
+    from src.services.watches.lowest_columns import group_columns
+
     members = await load_placement(db, project_id)
-    _base, groups, _decisions, _choices = decide_with_answers(members, setting, settings)
-    return groups
+    return group_columns(decide_columns(members, resolve_lowest_column_setting(settings), {}), members)

@@ -729,16 +729,22 @@ class _ColumnView:
 
 
 def _column_with_decided_bottom(m, h: float, decision):
-    """決めの下端（絶対の高さ）で柱を延ばした写しと高さ。変わらなければ元の行と高さを返す"""
+    """決めの下端で柱を延ばした写しと高さ。変わらなければ元の行と高さを返す。
+
+    決めは 0.5mm 格子・1mm に丸めた箱（lowest_column_records の読み）で作るので、丸めていない部材の値とは比べない。
+    決めの中の「元の下端 − 決めた下端」（下へ延ばす長さ・短くする答えは負）だけを部材の下端に当てる。延ばさない柱は
+    差が 0 で元の行のまま（pos_z が格子に乗らない柱に、意味の無い写しを作らない・2026-11-14 レビュー）
+    """
     if decision is None or h <= 0 or m.pos_z is None:
         return m, h
-    elevation = float(m.elevation or 0.0)
-    top = float(m.pos_z) + h / 2
-    bottom = float(decision.solid_bottom) - elevation
-    if abs((float(m.pos_z) - h / 2) - bottom) <= 1e-6 or top - bottom <= 0.001:
+    shift = float(decision.original_bottom) - float(decision.solid_bottom)
+    if abs(shift) <= 1e-6:
         return m, h
-    new_h = top - bottom
-    return _ColumnView(m, (top + bottom) / 2, new_h), new_h
+    new_h = h + shift
+    if new_h <= 0.001:
+        return m, h
+    top = float(m.pos_z) + h / 2
+    return _ColumnView(m, top - new_h / 2, new_h), new_h
 
 
 def _column_decision_note(decision, h: float, new_h: float) -> str:
@@ -877,19 +883,27 @@ class EstimationService:
             for item in inputs
         }
         evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
+
+        # 最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで（2026-11-14・基準 第4編第1章第2節(2)）。
+        # 形の計算（B）と同じ部品で柱の下端を決め、計算の時だけ高さを差し替えた写しで測る（部材の値は書き換えない）。
+        # 隣の部材（基礎梁の端・側面の接続）も延ばした写しを見る（形の計算の柱の立体と同じ・2026-11-14 レビュー）
+        from src.services.lowest_column_records import project_decisions
+        column_decisions, _setting, _choices = await project_decisions(
+            db, project_id, settings_row.settings if settings_row else None)
+        column_views = {}
+        for m in members:
+            if m.type == 'COL':
+                view, view_h = _column_with_decided_bottom(m, m.height or 0, column_decisions.get(str(m.id)))
+                if view is not m:
+                    column_views[str(m.id)] = (view, view_h)
+
         # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
         floor_members = {}
         for m in members:
             if (str(m.id) in evidence_errors or
                     missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
                 continue
-            floor_members.setdefault(str(m.floor_id), []).append(m)
-
-        # 最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで（2026-11-14・基準 第4編第1章第2節(2)）。
-        # 形の計算（B）と同じ部品で柱の下端を決め、計算の時だけ高さを差し替えた写しで測る（部材の値は書き換えない）
-        from src.services.lowest_column_records import project_decisions
-        column_decisions, _setting, _choices = await project_decisions(
-            db, project_id, settings_row.settings if settings_row else None)
+            floor_members.setdefault(str(m.floor_id), []).append(column_views.get(str(m.id), (m, None))[0])
 
         for m in members:
             mid = str(m.id)
@@ -933,11 +947,10 @@ class EstimationService:
             adjacent = floor_members.get(fid, [])
 
             if m.type == 'COL':
-                decision = column_decisions.get(mid)
-                column_view, column_h = _column_with_decided_bottom(m, h, decision)
+                column_view, column_h = column_views.get(mid, (m, h))
                 r = EstimationService._calc_column(column_view, w, column_h, d, adjacent, column_through=column_through)
                 if column_view is not m:
-                    r.reasons.insert(0, _column_decision_note(decision, h, column_h))
+                    r.reasons.insert(0, _column_decision_note(column_decisions[mid], h, column_h))
             elif m.type in ('GIR', 'BEM'):
                 r = EstimationService._calc_beam(m, w, h, d, adjacent)
             elif m.type == 'WAL':
@@ -1028,8 +1041,7 @@ class EstimationService:
                                  'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
                 )
             # 柱は、最下階の柱の決めで高さを差し替えた写しで体積も測る（形の計算の根拠が無い時の平面 × 高さ）
-            measured = (_column_with_decided_bottom(m, h, column_decisions.get(mid))[0]
-                        if m.type == 'COL' else m)
+            measured = column_views.get(mid, (m, h))[0] if m.type == 'COL' else m
             volume_evidence_by_member[mid] = _apply_concrete_geometry(measured, r)
             if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
                 r.has_error = True

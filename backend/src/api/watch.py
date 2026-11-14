@@ -201,7 +201,11 @@ async def put_watch_answers(
         if quantity_keys:
             from src.services.calculation_staleness import mark_stale
 
-            await mark_stale(db, project_id, "最下階の柱の答え")
+            # セッションは expire_on_commit=False。ORM の project も揃えないと、応答の見張り（run_watches）が
+            # 要再計算の印の無い古い値で動き、数量が最新に見える（mark_stale の docstring・2026-11-14 レビュー）
+            stale_reason = "最下階の柱の答え"
+            project.calculation_stale_at = await mark_stale(db, project_id, stale_reason)
+            project.calculation_stale_reason = stale_reason
     return await run_watches(db, project)
 
 

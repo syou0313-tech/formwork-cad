@@ -96,8 +96,13 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   calculation_constants.py は、積算の設定に「最下階の柱と基礎柱」（lowest_column_bottom・既定 standard）を 1 つ足しただけ
 #   （LOWEST_COLUMN_*・resolve_lowest_column_bottom・選択肢／表題／文言／不正値の文／既定の表へ 1 行ずつ。ほかの値・関数は
 #   変えていない）。A のしきい値・丸めは変わらない。
+# 2026-11-14（最下階の柱・code-review の直し）estimation_service.py を見直して更新:
+#   柱の写しを、隣の部材の計算に渡す同じ階の部材の一覧にも入れた（基礎梁の端・側面の接続が延ばした柱を見る）。
+#   写しを作るかの判定を、決めの「元の下端 − 決めた下端」の差にした（丸めていない部材の値と丸めた決めを比べない）。
+#   _calc_column ほか部材の式・しきい値・丸めは変えていない（calculate_project の前処理の並べ替えと
+#   _column_with_decided_bottom の中だけ）。この照合は隣の無い孤立した直方体を測るので結果は変わらない。
 _CODE = {
-    "services/estimation_service.py": "0a274eee31587710f618db93b5f1a8f3b3cb291aaee7e596d15363bd657a76e4",
+    "services/estimation_service.py": "d1f06d4066e5011a2660b2d7f9f840e21465b6387df985a30c481d69d33e6e11",
     "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

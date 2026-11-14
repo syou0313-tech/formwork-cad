@@ -966,8 +966,10 @@ class SpatialCalculationServiceV2:
             logger.info(f"接触面積: 全 {fast_pairs} 件を区間演算で算出（SFCGAL 3D交差 0 件）")
 
         # 最下階の柱の延びた分・基礎柱の分の高さの区間（根拠の行 lowest_column・2026-11-14）。
-        # 柱の側面の型枠を高さで分けて、根拠に別の行で残す（数量の合計は変えない・棚と帳票の集計用）
-        column_zones = await SpatialCalculationServiceV2._column_zones(db, project_id)
+        # 柱の側面の型枠を高さで分けて、根拠に別の行で残す（数量の合計は変えない・棚と帳票の集計用）。
+        # 基準どおりの方式だけで分ける（ほかの方式は矩形の控除を区間に割り付けないので、内数が合計を超え得る・2026-11-14 レビュー）
+        column_zones = (await SpatialCalculationServiceV2._column_zones(db, project_id)
+                        if mode == CalculationMode.STANDARD else {})
 
         # 面ごとに接触を集約（同一面に複数の部材が接触し得る）
         standard = mode == CalculationMode.STANDARD
@@ -1263,8 +1265,7 @@ class SpatialCalculationServiceV2:
                 acc["overlap_removed_amount"] = acc.get("overlap_removed_amount", 0.0) + overlap
             if mid in column_zones and f["face_kind"] == "side":
                 SpatialCalculationServiceV2._split_column_face(
-                    acc, column_zones[mid], f, deduction_polygons,
-                    deduction_rectangles if mode == CalculationMode.STANDARD else [])
+                    acc, column_zones[mid], f, deduction_polygons, deduction_rectangles)
             # 同一面で複数控除が重なっても面の面積を超えて控除しない。
             # クランプが効くと「画面の控除行を足した値 > 接続部控除」になるため、
             # 起きた事実を根拠に残す（audit_service が内訳の整合チェックに使う）

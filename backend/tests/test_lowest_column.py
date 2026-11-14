@@ -280,3 +280,25 @@ def test_settings_resolver_defaults_to_standard():
     assert resolve_lowest_column_setting(None) == LOWEST_COLUMN_STANDARD
     assert resolve_lowest_column_setting({"lowest_column_bottom": "bogus"}) == LOWEST_COLUMN_STANDARD
     assert resolve_lowest_column_setting({"lowest_column_bottom": "floor"}) == LOWEST_COLUMN_FLOOR
+
+
+# ---- 2026-11-14 レビューの直し（守りを外すと落ちる試験）----
+
+def test_zero_height_column_at_the_same_level_is_not_a_column_below():
+    """高さ 0 の柱（未計算の候補・下端だけ読む）が同じ位置・同じ高さにあっても、本物の柱を各階柱にしない。
+    「下の柱は下端より下から始まる」の条件を外すと、C1 が column_below になり延びず、疑いも出ない"""
+    zero = column("C0", z0=0.0, z1=0.0)
+    d = decide([column(), zero] + ring(-0.4))["C1"]
+    assert (d.kind, d.state, d.bottom) == ("lowest", "extend", -0.4)
+    real_below = decide([column(), column("C0", z0=-4.0, z1=0.0)] + ring(-0.4))["C1"]
+    assert (real_below.kind, real_below.state) == ("column_below", "not_lowest")
+
+
+def test_tops_above_the_column_bottom_do_not_make_a_mixed_question():
+    """天端の 2 通りは、選べる天端（柱の下端と同じか下）で数える。東の基礎梁の天端 +0.2 は柱の下端より上で選べないので、
+    西・南・北の −0.4 の 1 通りだけ: 延ばして聞かない（「一番低い天端」と答えても数量が変わらない問いを出さない）"""
+    d = decide([column()] + ring(-0.4, tops={"E": 0.2}))["C1"]
+    assert (d.state, d.bottom, d.question) == ("extend", -0.4, None)
+    two = decide([column()] + ring(-0.4, tops={"E": 0.2, "W": -0.65}))["C1"]
+    assert (two.state, two.bottom) == ("mixed", -0.4)
+    assert two.question["tops"] == [-0.65, -0.4]

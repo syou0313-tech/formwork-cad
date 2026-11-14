@@ -279,3 +279,77 @@ async def test_answer_lowest_top_marks_stale_and_the_next_calculation_uses_it(
     await Spatial.calculate_net_geometries_batch(db, project.id)
     area_map, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
     assert area_map[column.id] == pytest.approx(17.60)
+
+
+# ---- 2026-11-14 レビューの直し（守りを外すと落ちる試験）----
+
+async def test_formula_a_beam_end_sees_the_extended_column(async_db_session, test_organization, test_user):
+    """積算式 A の隣の部材も延ばした柱を見る: 柱の面で終わる基礎梁の柱の側の端は接続で数えない（形の計算と同じ 9.75㎡＝
+    側面 1.5×3.0×2＋先の端 0.75）。隣に元の柱（1FL から上）を渡すと、柱の側の端 0.75 も空いた端として 10.50 になる"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    beams = _ring(floor)
+    area_map, _ = await _geometry(db, project, [column] + beams)
+    await Spatial.calculate_formwork_areas(db, project.id)
+    a = await EstimationService.calculate_project(db, project.id)
+    for beam in beams:
+        assert area_map[beam.id] == pytest.approx(9.75)
+        assert _a(a, beam)[0] == pytest.approx(9.75)
+
+
+async def test_column_off_the_half_millimetre_grid_keeps_its_height_in_formula_a(
+        async_db_session, test_organization, test_user):
+    """2 階の柱の pos_z が 0.5mm の格子に乗らない（AI の読み）時も、下に柱がある柱は積算式 A で高さを差し替えない
+    （決めの「元の下端 − 決めた下端」は 0）。丸めていない部材の値と丸めた決めを比べると約 0.2mm の差で写しが作られ、
+    根拠の先頭に意味の無い「柱の高さ 4.0m → 4.0m」の行が入っていた"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    upper = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=4.0)
+    db.add(upper)
+    await db.flush()
+    lower = _column(floor)
+    top = _box(upper, "COL", "C2", -0.5, 0.5, -0.5, 0.5, 0.0, 4.0)
+    top.pos_z = 1.9997
+    await _geometry(db, project, [lower, top] + _ring(floor))
+    await Spatial.calculate_formwork_areas(db, project.id)
+    a = await EstimationService.calculate_project(db, project.id)
+    assert (await _decision(db, top.id))["state"] == "not_lowest"
+    reasons = next(item for item in a["results"] if str(item["member_id"]) == str(top.id))["reasons"]
+    assert not any("柱の高さ" in reason for reason in reasons)
+    lower_reasons = next(item for item in a["results"] if str(item["member_id"]) == str(lower.id))["reasons"]
+    assert lower_reasons[0].startswith("柱の高さ 4.0m → 5.9m")
+
+
+async def test_column_zones_are_split_only_in_the_standard_mode(async_db_session, test_organization, test_user):
+    """区間（延びた分・基礎柱）の型枠は基準どおりの方式だけで分ける。ほかの方式は矩形の控除を区間に割り付けないので、
+    区間の内数が合計を超え得る（区間を出さない）"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    _, breakdown = await _geometry(db, project, [column] + _cross(floor))
+    assert set(breakdown[str(column.id)]["column_zones"]) == {"lowest_column_extension", "foundation_column"}
+    _, net = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.NET)
+    assert "column_zones" not in net[str(column.id)]
+
+
+async def test_quantity_answer_response_carries_the_stale_note(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """数量を変える答えの応答の見張りは、要再計算の印を見る（数えすぎの側の量に「最後の計算の値」の注記が付く）。
+    印を DB にだけ書いて応答の案件の値を揃えないと、注記が付かず、古い数量を最新として見せる"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, BEAM_TOP)
+    column = _column(floor)
+    beams = _ring(floor)
+    east = next(b for b in beams if b.name == "FG-E")
+    east.pos_z, east.height = (-0.65 - 1.5 / 2), 1.5
+    candidate = _box(floor, "SLB", "FS1", 10.0, 14.0, 10.0, 14.0, -0.6, -0.4)   # 離れた底盤の候補（底面が未回答）
+    await _geometry(db, project, [column, candidate] + beams)
+    watch = (await client.get(f"/api/projects/{project.id}/watch", cookies=auth_cookies)).json()
+    assert watch["overcount"]["items"] and watch["overcount"]["stale"] is False
+    row = next(r for r in watch["suspicions"] if r["key"] == "lowest_column:mixed_tops:1F")
+    response = await client.put(f"/api/projects/{project.id}/watch/answers", cookies=auth_cookies, json={
+        "answers": [{"key": row["key"], "answer": "lowest", "fingerprint": row["fingerprint"]}]})
+    assert response.status_code == 200, response.text
+    assert response.json()["overcount"]["stale"] is True
+    assert response.json()["overcount"]["stale_note"]

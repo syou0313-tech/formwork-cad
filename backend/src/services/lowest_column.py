@@ -182,7 +182,9 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
     def done(kind, state, reason, bottom=None, question=None, foundation=None):
         return ColumnDecision(c.id, kind, state, c.z0, c.z0 if bottom is None else bottom, reason, question, foundation)
 
-    if any(o.id != c.id and o.z1 <= c.z0 + REACH and _plan_overlap(c, o) for o in columns):
+    # 下の柱は、この柱の下端より下から始まる柱だけ。高さ 0 の柱（未計算の候補・下端だけ読む）が同じ高さで平面に重なっても
+    # 各階柱にしない（2026-11-14 レビュー）
+    if any(o.id != c.id and o.z1 <= c.z0 + REACH and o.z0 < c.z0 - REACH and _plan_overlap(c, o) for o in columns):
         return done("column_below", "not_lowest", "下に柱がある（各階柱）")
 
     def reachable(m):
@@ -207,11 +209,12 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
                 foundation = _foundation_column(c, min(target, c.z0), fgb, ftg, base)
             if target >= c.z0 - REACH:
                 return done("lowest", "same", f"もう基礎の上に立つ（{source}が下端と同じ）", foundation=foundation)
-            all_tops = sorted({round(m.z1, 6) for m in group})
+            # 聞くのは、選べる天端（柱の下端と同じか下）が 2 通り以上の時だけ。柱の下端より上の天端は選べないので数えない
+            # （答えても数量が変わらない問いと、要らない再計算を出さない・2026-11-14 レビュー）
             question = None
-            if len(all_tops) > 1:
-                question = {"kind": "mixed_tops", "tops": all_tops,
-                            "text": f"柱のまわりの{source}が {len(all_tops)} 通りあります（既定は一番高い天端）",
+            if len(tops) > 1:
+                question = {"kind": "mixed_tops", "tops": tops,
+                            "text": f"柱のまわりの{source}が {len(tops)} 通りあります（既定は一番高い天端）",
                             **_amount(c, c.z0 - target)}
             return done("lowest", "mixed" if question else "extend", f"{source}から（基準 第4編第1章第2節(2)）",
                         bottom=target, question=question, foundation=foundation)
