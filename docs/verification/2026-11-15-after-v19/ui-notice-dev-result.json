@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-11-14T20:08:32.427Z",
+  "started_at": "2026-11-14T20:21:42.300Z",
   "checks": [
     {
       "name": "初回の計算がHTTPから処理担当を通って完了",
@@ -30,7 +30,7 @@
     {
       "name": "1366: 要再計算の説明が途中更新を伝える",
       "passed": true,
-      "detail": "部材の更新（2026/11/14 20:08:35）。現在の入力・設定での計算が完了していません。保存済みの数量には、途中まで更新された値が含まれる場合があります。提出前に再計算してください。"
+      "detail": "部材の更新（2026/11/14 20:21:46）。現在の入力・設定での計算が完了していません。保存済みの数量には、途中まで更新された値が含まれる場合があります。提出前に再計算してください。"
     },
     {
       "name": "1366: 面積列の見出しは要再計算",
@@ -38,12 +38,42 @@
       "detail": null
     },
     {
+      "name": "1366: 底受けも途中更新を説明する",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1366: 未選択の入力確認は実行できない",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1366: 取込画面を送信せず開閉できる",
+      "passed": true,
+      "detail": null
+    },
+    {
       "name": "1920: 要再計算の説明が途中更新を伝える",
       "passed": true,
-      "detail": "部材の更新（2026/11/14 20:08:35）。現在の入力・設定での計算が完了していません。保存済みの数量には、途中まで更新された値が含まれる場合があります。提出前に再計算してください。"
+      "detail": "部材の更新（2026/11/14 20:21:46）。現在の入力・設定での計算が完了していません。保存済みの数量には、途中まで更新された値が含まれる場合があります。提出前に再計算してください。"
     },
     {
       "name": "1920: 面積列の見出しは要再計算",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 底受けも途中更新を説明する",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 未選択の入力確認は実行できない",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 取込画面を送信せず開閉できる",
       "passed": true,
       "detail": null
     },
@@ -92,6 +122,16 @@
       ]
     },
     {
+      "name": "1366: 管理画面を表示できる",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "1920: 管理画面を表示できる",
+      "passed": true,
+      "detail": null
+    },
+    {
       "name": "ページの実行エラー0",
       "passed": true,
       "detail": []
@@ -107,12 +147,16 @@
   "dev_diagnostics": [],
   "screenshots": [
     "notice-failed-1366.png",
+    "notice-bottom-1366.png",
+    "notice-import-1366.png",
     "notice-failed-1920.png",
+    "notice-bottom-1920.png",
+    "notice-import-1920.png",
     "notice-success-1366.png",
     "notice-success-1920.png",
     "notice-admin-1366.png",
     "notice-admin-1920.png"
   ],
   "passed": true,
-  "finished_at": "2026-11-14T20:09:08.409Z"
+  "finished_at": "2026-11-14T20:22:31.423Z"
 }

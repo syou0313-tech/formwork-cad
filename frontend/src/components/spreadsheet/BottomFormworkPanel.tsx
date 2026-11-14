@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { bottomFormworkApi, BottomFormworkResponse } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 import { formatApiError } from '@/constants/errorMessages';
+import { TERMS } from '@/constants/terms';
 
 const TYPE_LABELS: Record<string, string> = {
     COL: '柱', GIR: '大梁', BEM: '小梁', WAL: '壁', SLB: 'スラブ', SLA: 'スラブ',
@@ -86,7 +87,7 @@ export const BottomFormworkPanel: React.FC = () => {
         {error && <p role="alert" className="text-red-300">{error}</p>}
         {data && <>
             {stale && <p role="alert" className="text-amber-300 mb-2">
-                入力変更後の再計算が必要です。表示値は旧計算の参考値です。
+                {TERMS.staleDescription}
                 {data.stale_warning?.reason_ja}
             </p>}
             {coverageIncomplete && data.drawing_coverage && <div role="alert" className="mb-2 space-y-1 text-amber-300" aria-label="底受けの図面照合未完了">
@@ -138,7 +139,7 @@ export const BottomFormworkPanel: React.FC = () => {
                             }}>{row.member_name}</button></td>
                             <td className="text-right tabular-nums">{bottom.net_area_m2 === null ? '—' : area(bottom.net_area_m2)}</td>
                             <td className="p-2">
-                                <span>{bottom.status === 'unavailable' ? '要確認・未計算' : stale ? '旧計算' : bottom.status === 'excluded' ? '計算済み・対象外' : '計算済み'}</span>
+                                <span>{bottom.status === 'unavailable' ? '要確認・未計算' : stale ? '要再計算' : bottom.status === 'excluded' ? '計算済み・対象外' : '計算済み'}</span>
                                 {bottom.reason_codes.map(code => <p key={code} className="text-amber-200">{REASONS[code] ?? '計算根拠を確認してください'}</p>)}
                                 <details><summary className="cursor-pointer text-zinc-400">面積の内訳</summary>
                                     {bottom.status === 'unavailable' && !bottom.calculation_run ? <p>下面の計算根拠が未保存です。</p> : <>

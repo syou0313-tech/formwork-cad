@@ -18,6 +18,14 @@ assert.match(state.names.db, /^fwqo-stack-/);
 const out = path.join(privateDir, process.argv[2] || 'ui-dev');
 fs.mkdirSync(out, { recursive: true, mode: 0o700 });
 const result = { started_at: new Date().toISOString(), checks: [], page_errors: [], unexpected_writes: [], dev_diagnostics: [], screenshots: [] };
+const setup = JSON.parse(fs.readFileSync(path.join(privateDir, 'notice-ui-setup.json')));
+result.frontend_image = execFileSync('docker', ['inspect', '--format', '{{.Image}}', setup.ui_name], { encoding: 'utf8' }).trim();
+result.source_commit = execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+result.backend_frozen_sha256 = state.frozen_sha256;
+if (!(process.argv[2] || 'ui-dev').startsWith('ui-dev')) {
+    assert.match(process.argv[3] || '', /^sha256:[a-f0-9]{64}$/, '公開用の確認には第3引数で期待するイメージIDを渡す');
+    assert.equal(result.frontend_image, process.argv[3], '実行中の画面が検証対象のイメージと違う');
+}
 const record = (name, value, detail = null) => {
     result.checks.push({ name, passed: !!value, detail });
     assert(value, name);
@@ -58,8 +66,17 @@ function workbookText(file) {
         .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
 }
 async function screenshot(page, name) {
+    await page.getByText('型枠工事の数量を拾うソフト', { exact: true }).waitFor({ state: 'hidden', timeout: 30000 });
     await page.screenshot({ path: path.join(out, name) });
     result.screenshots.push(name);
+}
+
+async function waitForCad(page) {
+    await page.waitForSelector('.spreadsheet-body', { timeout: 120000 });
+    await page.getByText('型枠工事の数量を拾うソフト', { exact: true }).waitFor({ state: 'hidden', timeout: 30000 });
+    await page.getByRole('region', { name: '部材一覧スプレッドシート' })
+        .getByText('合成柱1', { exact: true }).waitFor({ state: 'visible', timeout: 60000 });
+    await page.getByRole('button', { name: /^厳密積算を(再)?実行$/ }).first().click({ trial: true });
 }
 
 async function main() {
@@ -100,12 +117,12 @@ async function main() {
         page.on('dialog', d => d.accept());
         await page.goto(`${ui}/login?redirect=${encodeURIComponent(`/projects/${pid}`)}`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => Object.keys(document.querySelector('#email') || {})
-            .some(key => key.startsWith('__reactProps')), { timeout: 60000 });
+            .some(key => key.startsWith('__reactProps')), null, { timeout: 60000 });
         await page.locator('#email').fill(cred.email);
         await page.locator('#password').fill(cred.password);
         await page.getByRole('button', { name: 'ログイン', exact: true }).click();
         await page.waitForURL(`${ui}/projects/${pid}`, { timeout: 120000 });
-        await page.waitForSelector('.spreadsheet-body', { timeout: 120000 });
+        await waitForCad(page);
         const failed = await clickRecalc(page);
         record('形の計算後の実際の失敗が完了・注意になる', failed.status === 'COMPLETED' && failed.result?.status === 'warning', failed.result?.message);
         const mixed = values(member.id);
@@ -113,13 +130,27 @@ async function main() {
         for (const width of [1366, 1920]) {
             await page.setViewportSize({ width, height: 900 });
             await page.reload({ waitUntil: 'domcontentloaded' });
-            await page.waitForSelector('.spreadsheet-body', { timeout: 120000 });
+            await waitForCad(page);
             const badge = page.getByTestId('recalc-badge').first();
             await badge.waitFor({ timeout: 30000 });
             const title = await badge.getAttribute('title');
             record(`${width}: 要再計算の説明が途中更新を伝える`, title.includes('途中まで更新された値が含まれる場合') && !title.includes('変更前の数量'), title);
             record(`${width}: 面積列の見出しは要再計算`, await page.getByText('要再計算', { exact: true }).count() > 0);
             await screenshot(page, `notice-failed-${width}.png`);
+            await page.getByRole('tab', { name: '底受け', exact: true }).click();
+            const bottom = page.getByLabel('底受け面積');
+            await bottom.getByText(/途中まで更新された値が含まれる場合があります/).waitFor({ timeout: 30000 });
+            record(`${width}: 底受けも途中更新を説明する`, !(await bottom.innerText()).includes('旧計算'));
+            await screenshot(page, `notice-bottom-${width}.png`);
+            await page.getByRole('tab', { name: /部材一覧/ }).click();
+            record(`${width}: 未選択の入力確認は実行できない`, await page.getByRole('button', { name: '選択中の0件の入力を確認', exact: true }).isDisabled());
+            await page.getByRole('button', { name: '図面ファイル取込を開く（JWW・PDF・画像・DXF）', exact: true }).click();
+            const importing = page.getByRole('heading', { name: '📚 図面一括取込' });
+            await importing.waitFor();
+            await screenshot(page, `notice-import-${width}.png`);
+            await page.keyboard.press('Escape');
+            await importing.waitFor({ state: 'hidden' });
+            record(`${width}: 取込画面を送信せず開閉できる`, true);
         }
         for (const kind of ['internal-breakdown', 'excel', 'pdf']) {
             const downloaded = await context.request.get(`${ui}/api/projects/${pid}/export/${kind}`);
@@ -138,14 +169,14 @@ async function main() {
         const listBadge = card.getByText('⚠ 再計算が必要です', { exact: true });
         record('案件一覧も途中更新を説明する', (await listBadge.getAttribute('title')).includes('途中まで更新された値'));
         await page.goto(`${ui}/projects/${pid}`, { waitUntil: 'domcontentloaded' });
-        await page.waitForSelector('.spreadsheet-body', { timeout: 60000 });
+        await waitForCad(page);
         setFailure(pid, false);
         const success = await clickRecalc(page);
         record('失敗注入を解除して画面から再計算すると完了する', success.status === 'COMPLETED' && success.result?.status === 'success');
         for (const width of [1366, 1920]) {
             await page.setViewportSize({ width, height: 900 });
             await page.reload({ waitUntil: 'domcontentloaded' });
-            await page.waitForSelector('.spreadsheet-body', { timeout: 60000 });
+            await waitForCad(page);
             record(`${width}: 成功後は要再計算の印が消える`, await page.getByTestId('recalc-badge').count() === 0);
             await screenshot(page, `notice-success-${width}.png`);
         }
@@ -154,7 +185,8 @@ async function main() {
         for (const width of [1366, 1920]) {
             await page.setViewportSize({ width, height: 900 });
             await page.goto(`${ui}/admin`, { waitUntil: 'domcontentloaded' });
-            await page.getByText(/管理|アクセス権限/).first().waitFor({ timeout: 60000 });
+            await page.getByRole('heading', { name: '管理者ダッシュボード' }).waitFor({ timeout: 60000 });
+            record(`${width}: 管理画面を表示できる`, true);
             await screenshot(page, `notice-admin-${width}.png`);
         }
         await context.close();
