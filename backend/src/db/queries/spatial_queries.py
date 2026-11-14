@@ -223,6 +223,15 @@ CREATE TEMP TABLE IF NOT EXISTS wall_prism_results (
 ) ON COMMIT PRESERVE ROWS
 """
 CREATE_WALL_PRISM_CACHE = text(WALL_PRISM_CACHE_DDL)
+
+# 軸に平行な箱どうしの差（pg_temp.axis_box_difference）が接続ごとに覚える結果の表。関数の中の CREATE と同じ定義
+# （試験 test_axis_box_cache_ddl_matches_the_function が守る）。体積の照合（verify_calculation）は、正味の立体がこの表の
+# 結果と同じ形の部材だけ、覚えた 10 進の体積を使い、重い ST_Volume を飛ばす（別の接続では表が空で、今までどおり測る）
+AXIS_BOX_CACHE_DDL = """CREATE TEMP TABLE IF NOT EXISTS axis_box_results (
+        key text PRIMARY KEY, target_wkb bytea NOT NULL, cuts_wkb bytea[] NOT NULL,
+        geom geometry NOT NULL, gross_raw numeric NOT NULL, remaining_raw numeric NOT NULL,
+        gross_grid numeric NOT NULL, remaining_grid numeric NOT NULL)"""
+CREATE_AXIS_BOX_CACHE = text(AXIS_BOX_CACHE_DDL)
 RESET_WALL_PRISM_CACHE = text("TRUNCATE pg_temp.wall_prism_results")
 
 CREATE_SOLID_COMPONENTS_FUNC = text("""

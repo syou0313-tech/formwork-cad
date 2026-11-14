@@ -4,6 +4,7 @@
 柱ごとの答えになる。古い答え（指紋が違う）は当てない。数は試験 test_lowest_column.py の形と同じ。
 """
 from src.services.lowest_column import (
+    CHOICE_FAR,
     CHOICE_LOWEST,
     CHOICE_NO_FOUNDATION_COLUMN,
     LOWEST_COLUMN_STANDARD,
@@ -58,7 +59,7 @@ def test_groups_by_floor_and_kind_with_stable_keys():
     assert (peers.low_m2, peers.high_m2) == (1.6, 1.6)   # 同じ階の C2 の延びた 0.4m × 周長 4.0
     check = lowest_column_check(groups, 3)
     assert check["result"] == "suspect" and "3 本のうち 4 本を 3 件の問いで聞く" in check["detail"]
-    assert set(QUANTITY_KINDS) == {"mixed_tops", "foundation_above", "no_foundation"}
+    assert set(QUANTITY_KINDS) == {"mixed_tops", "foundation_above", "no_foundation", "far_foundation"}
 
 
 def test_answers_become_column_choices_only_when_the_fingerprint_matches():
@@ -78,3 +79,39 @@ def test_answers_become_column_choices_only_when_the_fingerprint_matches():
     assert (decided["C2"].bottom, decided["C2"].foundation_column) == (-0.4, None)
     stale = {"watch_answers": {"lowest_column:mixed_tops:1F": {"answer": "lowest", "fingerprint": "old"}}}
     assert answered_choices(groups, stale) == {}
+
+
+def test_mixed_tops_question_shows_what_answering_changes():
+    """天端が 2 通りの問いは、答えると何㎡ 変わるかを出す。基準どおりの設定（基礎柱が基礎梁の下端 -2.15 まで）では
+    一番低い天端と答えても合計は変わらず（見込み 0㎡）、延ばさないと −2.15m × 周長 4.0。基礎柱を数えない設定では
+    一番低い天端まで +0.25m × 4.0。どちらも、答えると数量が変わり要再計算になることを問いの中で言う"""
+    members = _members()
+    found = {s.key: s for s in lowest_column_suspicions(group_columns(decide_columns(members, LOWEST_COLUMN_STANDARD),
+                                                                         members))}
+    mixed = found["lowest_column:mixed_tops:1F"]
+    assert (mixed.low_m2, mixed.high_m2) == (0.0, 0.0)
+    assert "型枠の合計は変わりません" in mixed.evidence and "−8.6㎡" in mixed.evidence
+    assert "最下階の柱（一番下の階の柱）" in mixed.evidence and "要再計算" in mixed.evidence
+    beam_top = {s.key: s for s in lowest_column_suspicions(group_columns(decide_columns(members, "beam_top"), members))}
+    mixed = beam_top["lowest_column:mixed_tops:1F"]
+    assert (mixed.low_m2, mixed.high_m2) == (0.0, 1.0)
+    assert "+1.0㎡" in mixed.evidence and "−1.6㎡" in mixed.evidence
+
+
+def test_far_foundation_question_names_floors_and_has_no_recommendation():
+    """一部だけの地下: 間に柱のある階（B1）が挟まる基礎梁は「下に離れた基礎」の問い。挟まる階・延ばす長さ・量を出し、
+    推奨は付けない（「推奨で進めた」で延びたように見せない）。答え extend は柱ごとの答え far_foundation になり、延ばす"""
+    basement = box("COL", "CB", 29.5, 30.5, -0.5, 0.5, -4.0, 0.0, floor="B1", elevation=-4.0)
+    members = [column("C1"), basement] + ring(-4.4)
+    groups = group_columns(decide_columns(members, LOWEST_COLUMN_STANDARD), members)
+    found = {s.key: s for s in lowest_column_suspicions(groups)}
+    far = found["lowest_column:far_foundation:1F"]
+    assert far.recommended is None and "（B1）" in far.evidence and "推奨は付けません" in far.evidence
+    assert "挟まる階 B1・延ばす長さ 4.4m（柱の高さ 4.0m）・延ばすと +17.6㎡・+4.4m³" in far.details[0]
+    assert (far.low_m2, far.high_m2) == (0.0, 17.6)
+    assert {o.value for o in far.options} == {"keep", "extend", "add_members"}
+    settings = {"watch_answers": {"lowest_column:far_foundation:1F": {
+        "answer": "extend", "fingerprint": groups["lowest_column:far_foundation:1F"]["fingerprint"]}}}
+    choices = answered_choices(groups, settings)
+    assert choices == {"C1": {CHOICE_FAR}}
+    assert decide_columns(members, LOWEST_COLUMN_STANDARD, choices)["C1"].bottom == -4.4

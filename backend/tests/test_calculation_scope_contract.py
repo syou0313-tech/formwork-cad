@@ -22,6 +22,13 @@ async def seed(db, org, user, member_type="OTH", **overrides):
     return project, member
 
 
+async def floor_columns(db, project):
+    """柱 1 本だけの合成の案件で、最下階の柱の見張り（下に基礎梁・基礎が接していない柱を聞く・2026-11-14）の問いを
+    出さない（柱は階の床から数える設定）。承認の確かめの項目を、この試験の主題だけにする"""
+    project.settings = {**(project.settings or {}), "lowest_column_bottom": "floor"}
+    await db.commit()
+
+
 async def scope(client, pid, cookies):
     response = await client.get(f"/api/projects/{pid}/calculation-scope", cookies=cookies)
     assert response.status_code == 200, response.text
@@ -159,6 +166,7 @@ async def test_saved_b_without_geometry_requires_explicit_review_before_approval
     client, async_db_session, test_organization, test_user, auth_cookies,
 ):
     project, _ = await seed(async_db_session, test_organization, test_user, "COL", formwork_area_sfcgal=8)
+    await floor_columns(async_db_session, project)
     report = await scope(client, project.id, auth_cookies)
     assert {i["code"] for i in report["issues"]} == {"UNVERSIONED_GEOMETRY"}
     assert report["summary"] == dict(blockers=0, reviews=1, can_approve=True, requires_scope_review=True)
@@ -291,6 +299,7 @@ async def test_confirmed_human_note_is_not_mistaken_for_a_calculation_error(
     project, _ = await seed(async_db_session, test_organization, test_user, "COL",
         formwork_area_sfcgal=8, needs_review=True, review_source="human", is_confirmed=True,
         review_reason="図面を照合し、計算エラーがないことを確認")
+    await floor_columns(async_db_session, project)
     report = await scope(client, project.id, auth_cookies)
     assert {i["code"] for i in report["issues"]} == {"UNVERSIONED_GEOMETRY"}
 

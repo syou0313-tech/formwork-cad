@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import FOUNDATION_BEAM_COLUMN_THROUGH, resolve_foundation_beam_column
 from src.services.lowest_column import (
     ColumnDecision,
+    FoundationColumn,
     PlacementMember,
     decide_columns,
     resolve_lowest_column_setting,
@@ -29,7 +30,9 @@ LOWEST_COLUMN_RULE = "公共建築数量積算基準 第4編第1章第2節(2) �
 _PLACEMENT_TYPES = ("COL", "FGB", "FND", "SLB", "SLA", "DOM", "GIR", "BEM")
 
 # 立体を作る式と同じ丸めで箱の上下端を作る（pos_z は 0.5mm 格子・階の高さと高さは 1mm）。
-# 高さ 0 の柱（未計算の候補）も下端は読む（立体は作られないが、見張りの問いには使う）
+# 高さ 0 の柱（未計算の候補）も下端は読む（立体は作られないが、見張りの問いには使う）。
+# 輪郭は立体を作る式と同じ 0.5mm 格子の輪郭（spatial_queries.snapped_footprint_sql）。軸に平行な長方形でない部材（回転・
+# 多角形）だけ、置かれ方を輪郭で見る（2026-11-14 壁打ち。箱で見ると斜めの基礎梁で接する・重なるが黙って外れる）
 _PLACEMENT_ROWS = text("""
     SELECT m.id, m.type, m.name, f.name AS floor_name,
            ROUND(COALESCE(f.elevation, 0)::numeric, 3)::float AS elevation,
@@ -39,14 +42,29 @@ _PLACEMENT_ROWS = text("""
            (ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005 + ROUND(COALESCE(f.elevation, 0)::numeric, 3)
             + GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001) / 2.0)::float AS z1,
            m.bottom_face_policy, m.properties,
-           (COALESCE(m.is_locked, false) OR COALESCE(m.is_locked_by_approval, false)) AS is_frozen
+           (COALESCE(m.is_locked, false) OR COALESCE(m.is_locked_by_approval, false)) AS is_frozen,
+           ST_AsBinary(g.footprint) AS footprint_wkb,
+           COALESCE(ST_Equals(g.footprint, ST_Envelope(g.footprint)), true) AS is_axis_box,
+           ST_XMin(g.footprint) AS fx0, ST_XMax(g.footprint) AS fx1, ST_YMin(g.footprint) AS fy0, ST_YMax(g.footprint) AS fy1
     FROM members m JOIN floors f ON f.id = m.floor_id
+    CROSS JOIN LATERAL (SELECT CASE WHEN m.geometry IS NULL OR ST_IsEmpty(m.geometry) THEN NULL
+                                    ELSE ST_Force2D(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.0005))) END AS footprint) g
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
       AND m.type = ANY(:types)
       AND m.pos_x IS NOT NULL AND m.pos_y IS NOT NULL AND m.pos_z IS NOT NULL
       AND m.width > 0 AND m.depth > 0 AND m.height >= 0
     ORDER BY m.id
 """)
+
+
+def _oblique_footprint(row):
+    """軸に平行な長方形でない輪郭（回転・多角形）なら shapely の輪郭、そうでなければ None（箱で見る）"""
+    if row["is_axis_box"] or row["footprint_wkb"] is None:
+        return None
+    from shapely import wkb
+
+    shape = wkb.loads(bytes(row["footprint_wkb"]))
+    return None if shape.is_empty or shape.area <= 1e-9 else shape
 
 
 def _properties(raw) -> dict:
@@ -78,14 +96,22 @@ async def load_placement(db: AsyncSession, project_id: UUID, frozen: set | None 
         if row["type"] == "COL" and z1 - z0 <= 0.0015:
             z1 = z0   # 高さ 0 の柱は下端だけ（立体を作る式の 1mm の下駄を足さない）
         watch_fill = props.get("watch_fill") if isinstance(props.get("watch_fill"), dict) else {}
+        x0, x1 = float(row["pos_x"]) - half_w, float(row["pos_x"]) + half_w
+        y0, y1 = float(row["pos_y"]) - half_d, float(row["pos_y"]) + half_d
+        footprint = _oblique_footprint(row)
+        if footprint is not None:
+            x0, y0, x1, y1 = footprint.bounds
+        elif row["fx0"] is not None and max(abs(float(row["fx0"]) - x0), abs(float(row["fx1"]) - x1),
+                                            abs(float(row["fy0"]) - y0), abs(float(row["fy1"]) - y1)) > 0.001:
+            # 輪郭は軸に平行な長方形だが、位置と幅・奥行きの箱と 1mm を超えて違う（90 度回した部材など）。形の計算の
+            # 立体と同じ輪郭の箱で見る（ふつうの部材は 0.5mm の格子の差だけなので、今までどおり位置と寸法の箱）
+            x0, x1, y0, y1 = float(row["fx0"]), float(row["fx1"]), float(row["fy0"]), float(row["fy1"])
         members.append(PlacementMember(
             id=member_id, type=row["type"], name=row["name"] or "", floor_name=row["floor_name"] or "",
-            floor_elevation=float(row["elevation"]),
-            x0=float(row["pos_x"]) - half_w, x1=float(row["pos_x"]) + half_w,
-            y0=float(row["pos_y"]) - half_d, y1=float(row["pos_y"]) + half_d, z0=z0, z1=z1,
+            floor_elevation=float(row["elevation"]), x0=x0, x1=x1, y0=y0, y1=y1, z0=z0, z1=z1,
             bottom_face_policy=row["bottom_face_policy"],
             is_upstand=watch_fill.get("part") == "upstand",
-            is_base_candidate=member_id in candidate_ids))
+            is_base_candidate=member_id in candidate_ids, footprint=footprint))
         if frozen is not None and row["is_frozen"]:
             frozen.add(member_id)
     return members
@@ -109,15 +135,73 @@ async def _settings(db: AsyncSession, project_id: UUID) -> dict | None:
     return row.settings if row else None
 
 
-async def project_decisions(db: AsyncSession, project_id: UUID, settings: dict | None = None
+_STORED_DECISIONS = text("""
+    SELECT DISTINCT ON (r.member_id) r.member_id, r.input_values
+    FROM calculation_reasons r
+    WHERE r.project_id = :pid AND r.calculation_type = :ctype AND r.member_id = ANY(:ids)
+    ORDER BY r.member_id, r.created_at DESC, r.id DESC
+""")
+
+
+def stored_decision(member_id: str, values) -> ColumnDecision | None:
+    """根拠の行（lowest_column）に記録した決めを読み戻す（読めない行は None）"""
+    values = _properties(values)
+    try:
+        foundation = values.get("foundation_column")
+        column = None
+        if isinstance(foundation, dict) and foundation.get("top") is not None and foundation.get("bottom") is not None:
+            column = FoundationColumn(float(foundation["top"]), float(foundation["bottom"]),
+                                      str(foundation.get("state") or ""), str(foundation.get("reason") or ""), None)
+        return ColumnDecision(member_id, str(values.get("kind") or ""), str(values.get("state") or ""),
+                              float(values["original_bottom"]), float(values["bottom"]), str(values.get("reason") or ""),
+                              None, column)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+async def project_decisions(db: AsyncSession, project_id: UUID, settings: dict | None = None, *,
+                            frozen_as_recorded: bool = False
                             ) -> tuple[dict[str, ColumnDecision], str, dict[str, str]]:
-    """案件の柱ごとの決め（見張りの答えを当てた後）・案件の設定の値・柱ごとの答え（DB に書かない）"""
+    """案件の柱ごとの決め（見張りの答えを当てた後）・案件の設定の値・柱ごとの答え（DB に書かない）。
+
+    frozen_as_recorded（積算式 A）: 人が数量を固定した柱（ロック・承認）は、形の計算と同じく記録した決めの行を使う
+    （行が無ければ延ばさない）。形の計算は固定した柱の行を書き直さず、その行（無ければ元の下端）で立体を作るので、
+    A が今の部材から決め直すと、固定した柱の隣の基礎梁で A と B が食い違う（2026-11-14 壁打ち）
+    """
     if settings is None:
         settings = await _settings(db, project_id)
     setting = resolve_lowest_column_setting(settings)
-    members = await load_placement(db, project_id)
+    frozen: set = set()
+    members = await load_placement(db, project_id, frozen)
     _base, _groups, decisions, choices = decide_with_answers(members, setting, settings)
+    held = sorted(member_id for member_id in decisions if member_id in frozen) if frozen_as_recorded else []
+    if held:
+        rows = (await db.execute(_STORED_DECISIONS, {"pid": str(project_id), "ctype": LOWEST_COLUMN_REASON_TYPE,
+                                                     "ids": held})).all()
+        stored = {str(row.member_id): stored_decision(str(row.member_id), row.input_values) for row in rows}
+        for member_id in held:
+            if stored.get(member_id) is not None:
+                decisions[member_id] = stored[member_id]
+            else:
+                decisions.pop(member_id, None)
     return decisions, setting, choices
+
+
+def _level(value: float) -> str:
+    return f"{value:+.3f}m"
+
+
+def reason_text(decision: ColumnDecision) -> str:
+    """根拠の行の文（計算詳細に出る）。決めの理由に、延ばした高さと基礎柱の区間の数を添える"""
+    parts = [decision.reason]
+    if decision.extension > 1e-9:
+        parts.append(f"最下階の柱の下端 {_level(decision.original_bottom)} → {_level(decision.bottom)}"
+                     f"（{decision.extension:.3f}m 延ばした）")
+    foundation = decision.foundation_column
+    if foundation is not None:
+        parts.append(f"基礎柱 {_level(foundation.top)} → {_level(foundation.bottom)}"
+                     f"（{foundation.top - foundation.bottom:.3f}m・{foundation.reason}）")
+    return "・".join(parts)
 
 
 def decision_values(decision: ColumnDecision, setting: str, choice, volumes: dict | None = None) -> dict:
@@ -179,16 +263,12 @@ async def record_column_decisions(db: AsyncSession, project_id: UUID) -> dict[st
             continue
         volumes = zone_volumes(decision, by_id[member_id], members, column_through)
         values = decision_values(decision, setting, choices.get(member_id), volumes)
-        foundation = decision.foundation_column
-        text_parts = [decision.reason]
-        if foundation is not None:
-            text_parts.append(f"基礎柱: {foundation.reason}")
         rows.append({
             "id": str(uuid.uuid4()), "pid": str(project_id), "mid": member_id,
             "ctype": LOWEST_COLUMN_REASON_TYPE, "rule": LOWEST_COLUMN_RULE,
             "values": json.dumps(values, ensure_ascii=False),
             "output": round(decision.original_bottom - decision.solid_bottom, 4),
-            "reasoning": "・".join(text_parts)[:500],
+            "reasoning": reason_text(decision)[:500],
         })
     if rows:
         await db.execute(_INSERT_REASON, rows)

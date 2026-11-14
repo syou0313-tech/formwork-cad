@@ -128,27 +128,44 @@ def _kiso(c, top, fgb, ftg, base):
                          "基礎柱の下端は基礎の上面になります（量は基礎の高さで変わる）"))
 
 
+def _levels(values):
+    """天端をまとめる（2.25mm の中は同じ天端・代表は高い方）。低い順"""
+    out = []
+    for v in sorted(values, reverse=True):
+        if out and out[-1] - v <= REACH:
+            continue
+        out.append(v)
+    return sorted(out)
+
+
 def place(c, columns, members, option="highest", lowest_floors=None, setting="standard"):
     """柱 1 本の置かれ方 → dict(kind, bottom, state, why, ask, kiso)。ask は聞く時だけ（量は peers の前の形）。
 
     setting（案件の設定）: standard＝基準どおり（最下階の柱は基礎梁上面から＋基礎柱）・beam_top＝基礎柱は数えない・floor＝階の床。
+    option: highest（既定）・lowest・floor・short・far（間に柱のある階が挟まる基礎まで延ばす答え）。
+    2026-11-14 壁打ちの 7 点: 下の柱は上端を問わない／天端は 2.25mm の中をまとめる／間の階で外した基礎は黙らず聞く／
+    上の階で床板だけの上に立つ柱は聞く。
     """
     if setting == "floor":
         option = "floor"
     lowest_floors = lowest_floors if lowest_floors is not None else lowest_column_floors(columns)
-    # 下の柱は、この柱の下端より下から始まる柱だけ（高さ 0 の柱が同じ高さで重なっても各階柱にしない・2026-11-14 レビュー）
-    below = [o for o in columns if o is not c and o.z1 <= c.z0 + REACH and o.z0 < c.z0 - REACH and _plan_overlap(c, o)]
+    # 下の柱: 平面が重なり、この柱の下端より下から始まる柱（上端は問わない・高さ 0 の柱が同じ高さで重なっても各階柱にしない）
+    below = [o for o in columns if o is not c and o.z0 < c.z0 - REACH and _plan_overlap(c, o)]
     if below:
         return dict(kind="column_below", bottom=c.z0, state="not_lowest", why="下に柱がある（各階柱）", ask=None)
-    # 間に柱のある階が挟まる基礎・候補は、この柱の基礎でない（上の階の柱。岐阜の 4 階の柱 6 本が 14.4m 下の基礎梁に当たった）
-    column_floor_elevs = {o.extra.get("floor_elev", 0.0) for o in columns}
+    # 間に柱のある階が挟まる基礎・候補は、この柱の基礎でない（上の階の柱。岐阜の 4 階の柱 6 本が 14.4m 下の基礎梁に当たった）。
+    # ただし黙らない: 延ばさなかった柱は「下に離れた基礎」として聞く。答え far なら延ばす
+    column_floors = {(o.extra.get("floor_elev", 0.0), o.extra.get("floor")) for o in columns}
 
-    def reachable(m):
-        return not any(m.z1 + REACH < e < c.z0 - REACH for e in column_floor_elevs)
+    def between(m):
+        return sorted((e, name) for e, name in column_floors if m.z1 + REACH < e < c.z0 - REACH)
 
-    fgb = [m for m in members if m.kind == "FGB" and not m.extra.get("upstand") and _plan_touch(c, m) and reachable(m)]
-    ftg = [m for m in members if m.kind == "FTG" and _plan_touch(c, m) and reachable(m)]
-    base = [m for m in members if is_base(m) and _plan_overlap(c, m) and reachable(m)]
+    fgb_all = [m for m in members if m.kind == "FGB" and not m.extra.get("upstand") and _plan_touch(c, m)]
+    ftg_all = [m for m in members if m.kind == "FTG" and _plan_touch(c, m)]
+    base_all = [m for m in members if is_base(m) and _plan_overlap(c, m)]
+    use = (lambda m: True) if option == "far" else (lambda m: not between(m))
+    fgb, ftg, base = [m for m in fgb_all if use(m)], [m for m in ftg_all if use(m)], [m for m in base_all if use(m)]
+    far = [m for m in fgb_all + ftg_all + base_all if between(m) and m.z1 <= c.z0 + REACH]
     found = fgb + ftg + base
     if found and option == "floor":
         return dict(kind="lowest", bottom=c.z0, state="floor", why="案件の設定「階の床」", ask=None)
@@ -156,12 +173,12 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
         # 基礎梁 → 独立基礎 → 答えた底盤 の順（壁打ち 15:5x）。前の組に、柱の下端と同じか下の天端があれば、後の組は見ない。
         # 2a（もう基礎の上に立つ）も同じ順で見る: 答えた底盤の天端が下端と同じでも、下に独立基礎が接していれば独立基礎まで延ばす。
         for group, source in ((fgb, "基礎梁上面"), (ftg, "独立基礎の上面"), (base, "答えた底盤の天端")):
-            tops = sorted({round(m.z1, 6) for m in group if m.z1 <= c.z0 + REACH})
+            tops = _levels({round(m.z1, 6) for m in group if m.z1 <= c.z0 + REACH})
             if not tops:
                 continue
             target = tops[0] if option == "lowest" else tops[-1]
             kiso = None
-            if group is fgb and setting == "standard" and option in ("highest", "lowest"):
+            if group is fgb and setting == "standard" and option in ("highest", "lowest", "far"):
                 kiso = _kiso(c, min(target, c.z0), fgb, ftg, base)
             if target >= c.z0 - REACH:
                 return dict(kind="lowest", bottom=c.z0, state="same", why=f"もう基礎の上に立つ（{source}が下端と同じ）",
@@ -177,7 +194,7 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
                     ask=dict(kind="foundation_above"))
     if option == "floor":
         return dict(kind="other", bottom=c.z0, state="floor", why="案件の設定「階の床」", ask=None)
-    cand = [m for m in members if is_candidate(m) and _plan_overlap(c, m) and m.z1 <= c.z0 + REACH and reachable(m)]
+    cand = [m for m in members if is_candidate(m) and _plan_overlap(c, m) and m.z1 <= c.z0 + REACH and not between(m)]
     if cand:
         top = max(m.z1 for m in cand)
         gap = c.z0 - top
@@ -185,13 +202,25 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
         return dict(kind="candidate", bottom=c.z0, state="candidate", why="未回答の底盤の候補の上（延ばさない）",
                     ask=dict(kind="base_candidate", side="shortfall", slab=[m.name for m in cand],
                              text="底盤と答えると延びる（今は少なく数えている恐れ）", **amount))
+
+    def far_ask():
+        nearest = max(far, key=lambda m: m.z1)
+        return dict(kind="far_foundation", floors=[n for _e, n in between(nearest)], top=round(nearest.z1, 4),
+                    length=round(c.z0 - nearest.z1, 3), **_amount(c, c.z0 - nearest.z1))
+
     lowest_floor = c.extra.get("floor") in lowest_floors
     on_beam = [m for m in members if m.kind in UPPER_BEAMS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
     on_slab = [m for m in members if m.kind in STAND_SLABS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
     if on_beam or on_slab:
         if not lowest_floor:
-            return dict(kind="on_upper", bottom=c.z0, state="not_lowest",
-                        why="上の階の梁・床板の上に立つ（最下階でない・聞かない）", ask=None)
+            if on_beam:
+                return dict(kind="on_upper", bottom=c.z0, state="not_lowest",
+                            why="上の階の梁の上に立つ（受け梁・最下階でない・聞かない）", ask=None)
+            if far:
+                return dict(kind="far", bottom=c.z0, state="far_foundation", why="下に離れた基礎（延ばさない・聞く）",
+                            ask=far_ask())
+            return dict(kind="on_upper_slab", bottom=c.z0, state="none", why="上の階で床板だけの上に立つ（延ばさない・聞く）",
+                        ask=dict(kind="peers", text="上の階で床板だけの上に立ち、下に柱・梁・基礎がありません"))
         if on_beam:
             return dict(kind="beam_lowest", bottom=c.z0, state="beam_below", why="一番低い階で梁の上に立つ（延ばさない）",
                         ask=dict(kind="beam_below", beam=[m.name for m in on_beam], text="この柱の下の梁は基礎梁ですか",
@@ -204,6 +233,8 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
         return dict(kind="beam_gap", bottom=c.z0, state="beam_below", why="一番低い階で梁が下に離れてある（延ばさない）",
                     ask=dict(kind="beam_below", beam=[m.name for m in beams_below], side="shortfall",
                              text="この柱の下の梁は基礎梁ですか（基礎梁と答えると延びる）", **_amount(c, c.z0 - top)))
+    if far:
+        return dict(kind="far", bottom=c.z0, state="far_foundation", why="下に離れた基礎（延ばさない・聞く）", ask=far_ask())
     return dict(kind="nothing", bottom=c.z0, state="none", why="下に何も接しない（今のまま・聞く）",
                 ask=dict(kind="peers", text="基礎梁・基礎・梁・床板のどれも接していません"))
 

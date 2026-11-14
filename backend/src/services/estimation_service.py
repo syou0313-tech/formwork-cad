@@ -747,6 +747,47 @@ def _column_with_decided_bottom(m, h: float, decision):
     return _ColumnView(m, top - new_h / 2, new_h), new_h
 
 
+def _absolute_box(m, h: float | None = None) -> tuple[float, float, float, float, float, float]:
+    """部材の絶対座標の箱（階の高さを足す）。h を渡すとその高さで（延ばした柱の写し）"""
+    x0, x1, y0, y1, z0, z1 = _member_box(m, h=h)
+    elevation = float(getattr(m, "elevation", 0) or 0)
+    return x0, x1, y0, y1, z0 + elevation, z1 + elevation
+
+
+def _cross_floor_neighbors(rows, column_views: dict) -> dict[str, list]:
+    """延ばした柱 ⇔ 延ばした高さの範囲にある別の階の部材を、互いの隣（相手の階の高さに直した写し）として返す。
+
+    延ばす前の柱の高さの範囲は今までどおり同じ階の部材だけを見る（延ばした区間だけを足す）。相手の写しは pos_z を
+    相手の階から自分の階の高さへ直したもので、部材の値は書き換えない。
+    """
+    out: dict[str, list] = {}
+    if not column_views:
+        return out
+    by_id = {str(m.id): m for m in rows}
+    for column_id, (view, view_h) in column_views.items():
+        column = by_id.get(column_id)
+        if column is None:
+            continue
+        cx0, cx1, cy0, cy1, cz0, _cz1 = _absolute_box(view, view_h)
+        original_bottom = _absolute_box(column)[4]
+        if original_bottom - cz0 <= _EPS:
+            continue   # 短くした柱（延びた区間が無い）
+        column_elevation = float(getattr(column, "elevation", 0) or 0)
+        for other in rows:
+            if str(other.id) == column_id or str(other.floor_id) == str(column.floor_id):
+                continue
+            ox0, ox1, oy0, oy1, oz0, oz1 = _absolute_box(other)
+            if (min(cx1, ox1) - max(cx0, ox0) < -2 * _CONTACT_NUDGE or min(cy1, oy1) - max(cy0, oy0) < -2 * _CONTACT_NUDGE
+                    or min(original_bottom, oz1) - max(cz0, oz0) <= _EPS):
+                continue
+            other_elevation = float(getattr(other, "elevation", 0) or 0)
+            shift = other_elevation - column_elevation
+            out.setdefault(column_id, []).append(
+                _ColumnView(other, float(other.pos_z or 0) + shift, float(other.height or 0)))
+            out.setdefault(str(other.id), []).append(_ColumnView(view, float(view.pos_z) - shift, view_h))
+    return out
+
+
 def _column_decision_note(decision, h: float, new_h: float) -> str:
     foundation = decision.foundation_column
     parts = [f"柱の高さ {jis_round(h, 3)}m → {jis_round(new_h, 3)}m（{decision.reason}"]
@@ -886,24 +927,33 @@ class EstimationService:
 
         # 最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで（2026-11-14・基準 第4編第1章第2節(2)）。
         # 形の計算（B）と同じ部品で柱の下端を決め、計算の時だけ高さを差し替えた写しで測る（部材の値は書き換えない）。
-        # 隣の部材（基礎梁の端・側面の接続）も延ばした写しを見る（形の計算の柱の立体と同じ・2026-11-14 レビュー）
-        from src.services.lowest_column_records import project_decisions
-        column_decisions, _setting, _choices = await project_decisions(
-            db, project_id, settings_row.settings if settings_row else None)
+        # 隣の部材（基礎梁の端・側面の接続）も延ばした写しを見る（形の計算の柱の立体と同じ・2026-11-14 レビュー）。
+        # 人が数量を固定した柱は、形の計算と同じく記録した決めを使う（壁打ち 2026-11-14）。柱が無ければ読まない
         column_views = {}
-        for m in members:
-            if m.type == 'COL':
-                view, view_h = _column_with_decided_bottom(m, m.height or 0, column_decisions.get(str(m.id)))
-                if view is not m:
-                    column_views[str(m.id)] = (view, view_h)
+        column_decisions = {}
+        if any(m.type == 'COL' for m in members):
+            from src.services.lowest_column_records import project_decisions
+            column_decisions, _setting, _choices = await project_decisions(
+                db, project_id, settings_row.settings if settings_row else None, frozen_as_recorded=True)
+            for m in members:
+                if m.type == 'COL':
+                    view, view_h = _column_with_decided_bottom(m, m.height or 0, column_decisions.get(str(m.id)))
+                    if view is not m:
+                        column_views[str(m.id)] = (view, view_h)
 
         # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
         floor_members = {}
+        usable_rows = []
         for m in members:
             if (str(m.id) in evidence_errors or
                     missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
                 continue
+            usable_rows.append(m)
             floor_members.setdefault(str(m.floor_id), []).append(column_views.get(str(m.id), (m, None))[0])
+        # 延ばした柱と、延ばした高さの範囲にある別の階の部材（基礎の階の基礎梁・独立基礎・底盤など）は、互いを隣として
+        # 見る（形の計算は別の階の立体とも接続を測る。A が同じ階だけを見ると、延ばした柱の側面の基礎梁との接続を引かず、
+        # 参考の積算式の値が採用値より大きくずれた・岐阜の 1 階の柱 72 本で A − B 計 +385.78㎡・2026-11-14 壁打ち）
+        cross_neighbors = _cross_floor_neighbors(usable_rows, column_views)
 
         for m in members:
             mid = str(m.id)
@@ -944,7 +994,7 @@ class EstimationService:
                 continue
 
             openings = openings_by_member.get(mid, [])
-            adjacent = floor_members.get(fid, [])
+            adjacent = floor_members.get(fid, []) + cross_neighbors.get(mid, [])
 
             if m.type == 'COL':
                 column_view, column_h = column_views.get(mid, (m, h))

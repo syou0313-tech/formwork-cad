@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from src.services.lowest_column import (
+    CHOICE_FAR,
     CHOICE_FLOOR,
     CHOICE_LOWEST,
     CHOICE_NO_FOUNDATION_COLUMN,
@@ -22,7 +23,7 @@ from src.services.lowest_column import (
     resolve_lowest_column_setting,
 )
 
-FLOORS = {"1F": 0.0, "PH": 16.0}
+FLOORS = {"B1": -4.0, "1F": 0.0, "2F": 4.0, "PH": 16.0}
 
 
 def box(kind, name, x0, x1, y0, y1, z0, z1, floor="1F", **extra):
@@ -100,10 +101,13 @@ def test_5_column_with_nothing_below_asks_with_same_floor_range():
     assert (c2.question["volume_low_m3"], c2.question["volume_high_m3"]) == (0.4, 0.4)
 
 
-def test_6_penthouse_column_on_roof_slab_is_not_lowest():
+def test_6_penthouse_column_on_roof_slab_only_is_asked_not_extended():
+    """上の階で床板だけの上に立つ柱は延ばさずに聞く（量の分からない疑い）。床板はどの階でも柱の足元に重なるので、
+    聞かないと「下の柱の読み落とし」「間の階で外した基礎」を黙って通す（2026-11-14 壁打ち。前は聞かなかった）"""
     roof = box("SLB", "S-R", 18.0, 22.0, -2.0, 2.0, 15.85, 16.0, floor="PH")
     d = decide([column(), column("CP", x=20.0, size=0.6, z0=16.0, z1=19.0, floor="PH")] + ring(-0.4) + [roof])
-    assert (d["CP"].kind, d["CP"].state, d["CP"].bottom, d["CP"].question) == ("on_upper", "not_lowest", 16.0, None)
+    assert (d["CP"].kind, d["CP"].state, d["CP"].bottom) == ("on_upper_slab", "none", 16.0)
+    assert d["CP"].question["kind"] == "peers" and "量の分からない疑い" in d["CP"].question["note"]
     assert d["C1"].bottom == -0.4
 
 
@@ -192,7 +196,31 @@ def test_13_foundation_below_another_column_floor_is_not_this_columns_foundation
     girder = box("GIR", "RG1", 18.0, 22.0, -0.3, 0.3, 15.3, 16.0, floor="PH")
     under = ring(-0.4, width=0.3, cx=20.0, prefix="FGP", half=0.3)
     d = decide([column(), column("CP", x=20.0, size=0.6, z0=16.0, z1=19.0, floor="PH")] + ring(-0.4) + [girder] + under)
-    assert (d["CP"].kind, d["CP"].bottom, d["CP"].question) == ("on_upper", 16.0, None)
+    assert (d["CP"].kind, d["CP"].bottom, d["CP"].question) == ("on_upper", 16.0, None)   # 受け梁の上は聞かない
+
+
+def test_13b_far_foundation_without_a_girder_is_asked_with_floors_length_and_amount():
+    """間に柱のある階（1F）が挟まる基礎梁は延ばさないが、黙らずに「下に離れた基礎」として聞く（挟まる階・延ばす長さ・
+    量つき）。延ばす長さ 16.4m は柱の高さ 3.0m を超える（見張りは推奨を付けない）。答え far_foundation で延ばす"""
+    under = ring(-0.4, width=0.3, cx=20.0, prefix="FGP", half=0.3)
+    members = [column(), column("CP", x=20.0, size=0.6, z0=16.0, z1=19.0, floor="PH")] + ring(-0.4) + under
+    d = decide(members)["CP"]
+    assert (d.kind, d.state, d.bottom) == ("far", "far_foundation", 16.0)
+    q = d.question
+    assert (q["kind"], q["floors"], q["length_m"], q["story_m"], q["top"]) == ("far_foundation", ["1F"], 16.4, 3.0, -0.4)
+    assert (q["area_m2"], q["volume_m3"]) == (39.36, 5.904)   # 16.4 × 周長 2.4・16.4 × 0.36
+    extended = decide(members, choices={"CP": CHOICE_FAR})["CP"]
+    assert (extended.state, extended.bottom) == ("extend", -0.4)
+    assert "間の階を越えて" in extended.reason
+
+
+def test_13c_partial_basement_column_asks_for_the_deep_beam():
+    """一部だけの地下（B1 の柱は別の所）: 地下の無い側の 1F の柱の基礎梁の天端が B1 の高さより下だと、間に B1 が挟まる。
+    今までは床板・何も無い扱いで黙って延ばさなかった。延ばす長さ 4.4m は柱の高さ 4.0m を超える"""
+    basement = column("CB", x=30.0, z0=-4.0, z1=0.0, floor="B1")
+    d = decide([column(), basement] + ring(-4.4))["C1"]
+    assert (d.kind, d.state, d.question["kind"], d.question["floors"]) == ("far", "far_foundation", "far_foundation", ["B1"])
+    assert (d.question["length_m"], d.question["story_m"]) == (4.4, 4.0)
 
 
 @pytest.mark.parametrize("top,state,bottom", [(-0.0022, "same", 0.0), (-0.003, "extend", -0.003)])
@@ -302,3 +330,83 @@ def test_tops_above_the_column_bottom_do_not_make_a_mixed_question():
     two = decide([column()] + ring(-0.4, tops={"E": 0.2, "W": -0.65}))["C1"]
     assert (two.state, two.bottom) == ("mixed", -0.4)
     assert two.question["tops"] == [-0.65, -0.4]
+
+
+# ---- 2026-11-14 壁打ちの 7 点（守りを外すと落ちる試験）----
+
+def test_tops_within_the_contact_reach_are_one_top():
+    """読取の誤差で 1mm 違う天端は 1 通り（延ばして聞かない）。3mm 違う天端は 2 通り（聞く）。代表は高い方"""
+    one = decide([column()] + ring(-0.4, tops={"E": -0.401}))["C1"]
+    assert (one.state, one.bottom, one.question) == ("extend", -0.4, None)
+    two = decide([column()] + ring(-0.4, tops={"E": -0.403}))["C1"]
+    assert (two.state, two.bottom, two.question["tops"]) == ("mixed", -0.4, [-0.403, -0.4])
+
+
+def test_mixed_tops_question_carries_what_the_answers_change():
+    """天端が 2 通りの問いに、答えで立体の下端がどれだけ動くか（答えると何㎡ 変わるか）を出す。
+    基礎柱を数えない設定: 一番低い天端まで +0.25m × 周長 4.0、延ばさないと −0.4m × 4.0。
+    基準どおりの設定: 基礎柱が基礎梁の一番低い下端 -2.15 まであるので、どちらの天端でも合計は同じ（分け方だけ）。
+    延ばさないと基礎柱も無くなり −2.15m × 4.0"""
+    members = [column()] + ring(-0.4, tops={"E": -0.65})
+    q = decide(members)["C1"].question
+    assert (q["area_m2"], q["volume_m3"]) == (1.6, 0.4)                  # 既定（-0.4）で延ばした分
+    assert (q["lowest_extra_m2"], q["lowest_extra_m3"], q["floor_less_m2"]) == (1.0, 0.25, 1.6)
+    standard = decide_columns(members, LOWEST_COLUMN_STANDARD)["C1"].question
+    assert (standard["lowest_extra_m2"], standard["lowest_extra_m3"], standard["floor_less_m2"]) == (0.0, 0.0, 8.6)
+
+
+def test_overlapping_upper_and_lower_columns_do_not_extend():
+    """下の階の柱を梁の天端まで立てた読み（上端 4.1 が上の柱の下端 4.0 より上）でも、上の柱は各階柱（延ばさず聞かない）。
+    下の柱の上端を条件にしていると「下に柱がある」に当たらず、ほかの決め方へ落ちる"""
+    lower = column("C1", z0=0.0, z1=4.1)
+    upper = column("C2", z0=4.0, z1=8.0, floor="2F")
+    d = decide([lower, upper] + ring(-0.4))
+    assert (d["C2"].kind, d["C2"].state, d["C2"].bottom, d["C2"].question) == ("column_below", "not_lowest", 4.0, None)
+    assert d["C1"].bottom == -0.4
+
+
+def _rotated_beam(name, cx, cy, length, width, angle, top, depth=1.5):
+    from shapely import affinity
+    from shapely.geometry import box as rect
+
+    shape = affinity.rotate(rect(cx - length / 2, cy - width / 2, cx + length / 2, cy + width / 2), angle, origin=(cx, cy))
+    x0, y0, x1, y1 = shape.bounds
+    return PlacementMember(id=name, type="FGB", name=name, floor_name="1F", floor_elevation=0.0, x0=x0, x1=x1, y0=y0, y1=y1,
+                           z0=top - depth, z1=top, footprint=shape)
+
+
+def test_oblique_foundation_beam_touching_the_column_is_its_foundation():
+    """斜め（20 度）の基礎梁の端が柱の東の面に取り付く: 輪郭で接するので、柱は基礎梁上面まで延びる"""
+    from shapely import affinity
+    from shapely.geometry import box as rect
+
+    shape = affinity.rotate(rect(0.5, -0.25, 3.5, 0.25), 20, origin=(0.5, 0.0))
+    x0, y0, x1, y1 = shape.bounds
+    beam = PlacementMember(id="FG-D", type="FGB", name="FG-D", floor_name="1F", floor_elevation=0.0,
+                           x0=x0, x1=x1, y0=y0, y1=y1, z0=-1.9, z1=-0.4, footprint=shape)
+    d = decide([column(), beam])["C1"]
+    assert (d.state, d.bottom) == ("extend", -0.4)
+
+
+def test_oblique_foundation_beam_near_the_corner_is_not_mistaken_for_touching():
+    """45 度の基礎梁の外接矩形は柱に重なるが、輪郭は柱の角から 1.36m 離れる: 基礎にせず、延ばさずに聞く。
+    外接矩形（箱）で見ると黙って基礎梁上面まで延びる"""
+    beam = _rotated_beam("FG-D", 1.6, 1.6, 4.0, 0.4, -45, -0.4)
+    assert beam.x0 < 0.5 and beam.y0 < 0.5           # 外接矩形は柱（0.5 角）に重なる
+    d = decide([column(), beam])["C1"]
+    assert (d.kind, d.state, d.bottom) == ("nothing", "none", 0.0)
+    assert d.question["kind"] == "peers"
+
+
+def test_rotated_column_uses_its_outline_for_amounts():
+    """30 度回した 1.0 × 1.0 の柱: 周長 4.0・面積 1.0 は輪郭で測る（外接矩形の 1.366 角で測らない）"""
+    from shapely import affinity
+    from shapely.geometry import box as rect
+
+    shape = affinity.rotate(rect(-0.5, -0.5, 0.5, 0.5), 30, origin=(0.0, 0.0))
+    x0, y0, x1, y1 = shape.bounds
+    rotated = PlacementMember(id="C1", type="COL", name="C1", floor_name="1F", floor_elevation=0.0,
+                              x0=x0, x1=x1, y0=y0, y1=y1, z0=0.0, z1=4.0, footprint=shape)
+    d = decide([rotated] + ring(-0.4, tops={"E": -0.65}, half=0.62))["C1"]
+    assert d.state == "mixed"
+    assert (d.question["area_m2"], d.question["volume_m3"]) == (1.6, 0.4)

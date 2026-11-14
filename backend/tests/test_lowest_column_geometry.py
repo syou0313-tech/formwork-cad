@@ -353,3 +353,103 @@ async def test_quantity_answer_response_carries_the_stale_note(
     assert response.status_code == 200, response.text
     assert response.json()["overcount"]["stale"] is True
     assert response.json()["overcount"]["stale_note"]
+
+
+# ---- 2026-11-14 壁打ちの 7 点（DB を使う・守りを外すと落ちる試験）----
+
+async def _two_floors(db, organization, user, settings):
+    """1F（高さ 0）と基礎の階（高さ -1.0）。柱は 1F、基礎梁は基礎の階に置く（岐阜と同じ別の階の形）"""
+    project, floor = await _project(db, organization, user, settings)
+    base = Floor(id=uuid4(), project_id=project.id, name="基礎", elevation=-1.0)
+    db.add(base)
+    await db.flush()
+    return project, floor, base
+
+
+def _on_base(base, kind, name, x0, x1, y0, y1, z0, z1, policy="exclude"):
+    """基礎の階（高さ -1.0）の部材を、絶対の高さ z0〜z1 で置く"""
+    return _box(base, kind, name, x0, x1, y0, y1, z0 + 1.0, z1 + 1.0, policy)
+
+
+@pytest.mark.parametrize("shape", ["k2_same_width", "k6_wide_ends"])
+async def test_formula_a_sees_foundation_beams_on_another_floor(async_db_session, test_organization, test_user, shape):
+    """積算式 A も、延ばした柱と、延ばした高さの範囲にある別の階（基礎の階）の基礎梁を互いの隣として見る。
+    同じ階だけを見ると、柱は基礎梁との接続（同一幅・1.0㎡ 超）を引かず、参考の積算式の値が採用値（形の計算）より
+    大きくずれた（岐阜の 1 階の柱 72 本で A − B 計 +385.78㎡）。柱の A と B が一致すること（K2 20.60・K6 18.80）"""
+    db = async_db_session
+    project, floor, base = await _two_floors(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    if shape == "k2_same_width":
+        beams = [_on_base(base, "FGB", "FG-X", -3.5, 3.5, -0.5, 0.5, -1.9, -0.4)]
+        expected = 20.60
+    else:
+        spans = {"E": (0.5, 3.5, -0.4, 0.4), "W": (-3.5, -0.5, -0.4, 0.4), "N": (-0.4, 0.4, 0.5, 3.5), "S": (-0.4, 0.4, -3.5, -0.5)}
+        beams = [_on_base(base, "FGB", f"FG-{k}", *v, -1.9, -0.4) for k, v in spans.items()]
+        expected = 18.80
+    area_map, _ = await _geometry(db, project, [column] + beams)
+    assert area_map[column.id] == pytest.approx(expected)
+    await Spatial.calculate_formwork_areas(db, project.id)
+    a = await EstimationService.calculate_project(db, project.id)
+    assert _a(a, column)[0] == pytest.approx(expected)
+    if shape == "k6_wide_ends":
+        for beam in beams:   # 柱の面で終わる基礎梁の柱の側の端は、A でも延ばした柱に接して数えない（10.20＝9.00＋先の端 1.20）
+            assert area_map[beam.id] == pytest.approx(10.20)
+            assert _a(a, beam)[0] == pytest.approx(10.20)
+
+
+async def test_locked_column_keeps_its_recorded_bottom_in_formula_a(async_db_session, test_organization, test_user):
+    """人が固定した柱（ロック）は、形の計算が決めの行を書き直さず元の下端で立体を作る。積算式 A も同じく延ばさない:
+    隣の基礎梁は A も B も「延びていない柱」を見て、柱の側の端を空いた端として 10.50㎡（9.00＋0.75×2）"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    column.is_locked, column.formwork_area, column.concrete_volume = True, 16.0, 4.0
+    beams = _ring(floor)
+    area_map, _ = await _geometry(db, project, [column] + beams)
+    rows = (await db.execute(text("SELECT count(*) FROM calculation_reasons WHERE member_id=:id AND calculation_type=:t"),
+                             {"id": column.id, "t": LOWEST_COLUMN_REASON_TYPE})).scalar_one()
+    assert rows == 0
+    await Spatial.calculate_formwork_areas(db, project.id)
+    a = await EstimationService.calculate_project(db, project.id)
+    for beam in beams:
+        assert area_map[beam.id] == pytest.approx(10.50)
+        assert _a(a, beam)[0] == pytest.approx(10.50)
+    reasons = next(item for item in a["results"] if str(item["member_id"]) == str(column.id))["reasons"]
+    assert not any("柱の高さ" in reason for reason in reasons)
+
+
+async def test_decision_rows_roll_back_with_the_solids(async_db_session, test_organization, test_user, monkeypatch):
+    """決めの行の作り直し（DELETE → INSERT）は立体の作り直しと同じ取引。立体の作り直しが失敗して巻き戻すと、
+    決めの行は前のまま残る（決めの行だけ消えた状態を残さない）"""
+    import src.services.spatial_calculation_service_v2 as v2
+
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    await _geometry(db, project, [column] + _ring(floor))
+    column_id, project_id = column.id, project.id
+    before = await _decision(db, column_id)
+    monkeypatch.setattr(v2.sq, "GENERATE_SOLIDS", text("SELECT 1 / 0"))
+    with pytest.raises(Exception):
+        await Spatial.generate_solids(db, project_id)
+    await db.rollback()
+    assert await _decision(db, column_id) == before
+
+
+async def test_oblique_foundation_beam_is_read_from_its_outline(async_db_session, test_organization, test_user):
+    """60 度に回した基礎梁（輪郭は柱の東の面に取り付く）: 置かれ方は輪郭で見るので柱は基礎梁上面 -0.4 まで延びる。
+    位置と幅・奥行きの箱（軸に平行）で見ると、箱は柱から 0.55m 離れて「何も接しない」になる"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, BEAM_TOP)
+    column = _column(floor)
+    cx, cy = 0.5 + 1.5 * 0.5, 1.5 * (3 ** 0.5) / 2     # 端の中点 (0.5, 0) のまわりに 60 度回した中心
+    beam = _box(floor, "FGB", "FG-D", cx - 1.5, cx + 1.5, cy - 0.25, cy + 0.25, -1.9, -0.4, "exclude")
+    db.add_all([column, beam])
+    await db.commit()
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await db.execute(text("UPDATE members SET geometry = ST_Rotate(geometry, pi() / 3, ST_Centroid(geometry)) WHERE id = :id"),
+                     {"id": beam.id})
+    await db.commit()
+    await Spatial.generate_solids(db, project.id)
+    decision = await _decision(db, column.id)
+    assert (decision["state"], decision["bottom"]) == ("extend", -0.4)

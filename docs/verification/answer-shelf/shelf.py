@@ -13,7 +13,8 @@
   python3 shelf.py run --fast [案件…]    速い流し方: 計算後の DB の写しに比べ（と見張り）だけを当てる
   python3 shelf.py down                  途中で止めた時の片付け（fwshelf- で始まるものと、案件ごとの作業場所）
   （案件を省くと全部。版は HEAD で、--commit <commit> で変える。手元の未記録の変更は流れない。
-    --note <文> は記録に残す一言。守りを外した版の確かめなど）
+    --note <文> は記録に残す一言。守りを外した版の確かめなど。積算式 A と形の計算 B の差が前回から増えた案件は
+    失敗にする。増えた理由が説明できる時だけ --accept-ab-gap <理由> を付けて流し直す・台帳 20）
 
 全部の再計算は、案件に「要再計算」の印を付けてから HTTP → 処理担当で計算させ、人が固定していない全部の部材で
 計算の根拠が書き直されたことを部材ごとに確かめる（形の指紋のキャッシュで前の値が返らないように。台帳 8）。
@@ -626,6 +627,62 @@ select json_build_object(
   'floors', coalesce((select json_agg(json_build_object('id', id::text, 'name', name, 'elevation', elevation))
     from floors where project_id = '{pid}'), '[]'::json))
 """
+
+
+# 採用値でない系統の物差し（2026-11-14・反省の台帳 20）: 積算式 A（formwork_area）と採用値の形の計算 B
+# （formwork_area_sfcgal）の両方がある部材の差。棚は採用値と手計算の一致しか見ていなかったので、参考の値（A）が
+# 岐阜の 1 階の柱 72 本で計 +385.78㎡ ずれても通った（壁打ちがコードを読んで気づいた）。毎回数え、前回より増えたら止める
+AB_GAP_SQL = """
+select coalesce(json_agg(json_build_object('type', m.type, 'a', m.formwork_area, 'b', m.formwork_area_sfcgal)), '[]'::json)
+from members m join floors f on f.id = m.floor_id
+where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false
+  and m.formwork_area is not null and m.formwork_area_sfcgal is not null
+"""
+
+
+def ab_gap(pid):
+    """種類ごとの、A と B の差が 0.01㎡ 以上の部材の数・A − B の和・差の絶対値の和（名前は書かない）"""
+    rows = json.loads(E.psql(AB_GAP_SQL.format(pid=pid)) or "[]")
+    by = {}
+    for row in rows:
+        diff = round(float(row["a"]) - float(row["b"]), 2)
+        item = by.setdefault(row["type"], {"members": 0, "differ": 0, "a_minus_b_m2": 0.0, "abs_m2": 0.0})
+        item["members"] += 1
+        if abs(diff) >= 0.01:
+            item["differ"] += 1
+            item["a_minus_b_m2"] = round(item["a_minus_b_m2"] + diff, 2)
+            item["abs_m2"] = round(item["abs_m2"] + abs(diff), 2)
+    return {"by_type": dict(sorted(by.items())), "differ": sum(v["differ"] for v in by.values()),
+            "abs_m2": round(sum(v["abs_m2"] for v in by.values()), 2)}
+
+
+def previous_ab_gap(case_id):
+    """記録（history.jsonl）の、この案件の一番新しい A と B の差（無ければ None）"""
+    if not HISTORY.exists():
+        return None
+    last = None
+    for line in HISTORY.read_text(encoding="utf-8").splitlines():
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        for item in data.get("cases") or []:
+            if item.get("case") == case_id and item.get("ab_gap"):
+                last = {"commit": (data.get("commit") or "")[:7], "stamp": data.get("stamp"), **item["ab_gap"]}
+    return last
+
+
+def ab_gap_increase(now_gap, previous):
+    """前回より増えた種類（差のある部材の数か、差の絶対値の和が 0.01㎡ を超えて増えた）"""
+    if not previous:
+        return []
+    out = []
+    for kind, item in now_gap["by_type"].items():
+        before = (previous.get("by_type") or {}).get(kind) or {"differ": 0, "abs_m2": 0.0}
+        if item["differ"] > before["differ"] or item["abs_m2"] > before["abs_m2"] + 0.01:
+            out.append({"type": kind, "differ": (before["differ"], item["differ"]),
+                        "abs_m2": (before["abs_m2"], item["abs_m2"])})
+    return out
 
 
 INNER_FACES_SQL = """
@@ -1275,6 +1332,10 @@ def run_case(meta, case, fast, commit, stamp, note):
         if case.get("floor_bays"):
             record["floor_bays"] = floor_bays_compare(case, pid)
         record["inner_faces"] = inner_faces(pid)
+        record["ab_gap"] = ab_gap(pid)
+        previous_gap = previous_ab_gap(case["id"])
+        record["ab_gap"]["previous"] = {k: previous_gap[k] for k in ("commit", "stamp", "differ", "abs_m2")} if previous_gap else None
+        record["ab_gap"]["increase"] = ab_gap_increase(record["ab_gap"], previous_gap)
         if answer:
             answer["unknown_basis"] = unknown_basis(pid)
         record["class_location"] = class_location_check(pid, record.get("readiness"))
@@ -1343,6 +1404,8 @@ def public_summary(record):
         out["floor_bays"] = {k: v for k, v in record["floor_bays"].items() if k != "detail"}
     if record.get("inner_faces"):
         out["inner_faces"] = {k: v for k, v in record["inner_faces"].items() if k != "detail"}
+    if record.get("ab_gap"):
+        out["ab_gap"] = record["ab_gap"]
     if record.get("class_location"):
         cl = record["class_location"]
         out["class_location"] = dict(base_unanswered=cl["base_unanswered"], base_bottom_m2=cl["base_bottom_m2"],
@@ -1426,6 +1489,18 @@ def print_table(records):
                      f"コンクリート {fb['upstand_volume_m3']:,.1f}m³。「離れたまま」なら 型枠 {fb['apart_minus_joined_m2']:+,.1f}㎡・"
                      f"コンクリート {-fb['upstand_volume_m3']:+,.1f}m³ の見込み。側面の独立の見込み（升目の外周×高さ）"
                      f"{fb.get('upstand_sides_estimate_m2', 0):,.1f}㎡）" if fb.get("upstands") else ""))
+        if r.get("ab_gap"):
+            gap = r["ab_gap"]
+            parts = [f"{k} {v['differ']}/{v['members']}・{v['a_minus_b_m2']:+,.2f}㎡" for k, v in gap["by_type"].items()
+                     if v["differ"]]
+            previous = gap.get("previous")
+            print(f"    積算式 A と採用値の形の計算 B の差（採用値でない系統）: {gap['differ']} 部材・差の絶対値の和 {gap['abs_m2']:,.2f}㎡"
+                  + (f"（{' ／ '.join(parts[:8])}）" if parts else "")
+                  + (f" ／ 前回（{previous['commit']}）{previous['differ']} 部材・{previous['abs_m2']:,.2f}㎡" if previous else
+                     " ／ 前回の記録なし（この回が基準）"))
+            for item in gap.get("increase") or []:
+                print(f"    ⚠ A と B の差が前回から増えた: {item['type']} 部材 {item['differ'][0]}→{item['differ'][1]}・"
+                      f"差の絶対値の和 {item['abs_m2'][0]:,.2f}→{item['abs_m2'][1]:,.2f}㎡（理由を --accept-ab-gap に書いて通す）")
         if r.get("inner_faces"):
             inner = r["inner_faces"]
             parts = [f"{k} {v['faces']}・{v['m2']:,.2f}㎡" for k, v in list(inner["side_side"].items())[:6]]
@@ -1462,7 +1537,7 @@ def print_table(records):
                       f"（割合はこの状態の帳票の数字）")
 
 
-def run(case_ids, fast, commit_arg, note):
+def run(case_ids, fast, commit_arg, note, accept_ab_gap=None):
     meta = load_cases()
     cases = [c for c in meta["cases"] if not case_ids or c["id"] in case_ids]
     unknown = set(case_ids) - {c["id"] for c in meta["cases"]}
@@ -1484,12 +1559,19 @@ def run(case_ids, fast, commit_arg, note):
     HISTORY.parent.mkdir(exist_ok=True)
     line = dict(at_utc=now(), stamp=stamp, commit=commit, mode="fast" if fast else "full", note=note,
                 dependencies=dependencies, cases=[public_summary(r) for r in records],
-                private=str(SHELF / "runs" / stamp))
+                private=str(SHELF / "runs" / stamp), ab_gap_accepted=accept_ab_gap)
     with open(HISTORY, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(line, ensure_ascii=False) + "\n")
     print_table(records)
     bad = [r["case"] for r in records if failed(r)]
+    # 採用値でない系統（積算式 A）と採用値（形の計算 B）の差が前回から増えた案件は、理由を書かないと通さない（台帳 20）
+    grown = [r["case"] for r in records if (r.get("ab_gap") or {}).get("increase")]
     print(f"\n記録: {HISTORY.relative_to(WORKTREE)}（件数・割合・合計）／ 非公開の詳細: {SHELF / 'runs' / stamp}")
+    if grown and accept_ab_gap:
+        print(f"A と B の差が増えた案件 {grown} は、理由つきで通した: {accept_ab_gap}")
+    elif grown:
+        print(f"A と B の差が増えた案件: {grown}（増えた理由が説明できる時だけ --accept-ab-gap に理由を書いて流し直す）")
+        bad += [case for case in grown if case not in bad]
     if bad:
         print(f"そろっていない・失敗した案件: {bad}")
     return 1 if bad else 0
@@ -1504,12 +1586,14 @@ def main():
     runner.add_argument("--fast", action="store_true")
     runner.add_argument("--commit", default="HEAD")
     runner.add_argument("--note", default=None)
+    runner.add_argument("--accept-ab-gap", default=None,
+                        help="積算式 A と形の計算 B の差が前回から増えた時、増えた理由（記録に残す）")
     sub.add_parser("down")
     args = parser.parse_args()
     if args.command == "prepare":
         prepare(load_cases())
     elif args.command == "run":
-        sys.exit(run(args.cases, args.fast, args.commit, args.note))
+        sys.exit(run(args.cases, args.fast, args.commit, args.note, args.accept_ab_gap))
     else:
         scratch = private_dir(SCRATCH_ROOT / "down")
         E.SCRATCH, E.STATE, E.RESULT = scratch, scratch / "state.json", scratch / "engine-result.json"

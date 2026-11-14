@@ -8,16 +8,21 @@
 今までの製品は 1 階の柱を階の床（1FL）から立てていて、基礎梁上面から床までと、基礎梁の高さの中の柱（基礎柱）が無かった。
 
 決め方（柱ごと・上から順に当てる。数は接する幅 CONTACT_REACH_M＝2.25mm だけ・仕様 docs/formwork_calculation_explanation.md 2.4）:
-1. 平面の下に重なる柱がある → 最下階でない（各階柱）。
+平面の「接する」「重なる」は、軸に平行な部材は箱で、回転した部材・長方形でない部材は輪郭の多角形で見る（2026-11-14 壁打ち）。
+1. 平面が重なり、この柱の下端より下から始まる柱がある → 最下階でない（各階柱）。上端は問わない（上下の柱が重なった読み）。
 2. 基礎の部材（基礎梁〈見張りで作った増打ちを除く〉・独立基礎は平面が接する／底盤と答えた床板は平面が重なる）がある → 最下階。
    組の順は 基礎梁 → 独立基礎 → 答えた底盤。前の組に、柱の下端と同じか下の天端があれば、後の組は見ない。
-   基礎の天端と柱の下端の間に、ほかの柱のある階（階の高さ）が挟まる基礎は、この柱の基礎にしない（上の階の柱）。
+   天端は接する幅の中をまとめてから数える（読取の誤差の 0.5〜2mm を 2 通りにしない・代表は高い方）。
+   基礎の天端と柱の下端の間に、ほかの柱のある階（階の高さ）が挟まる基礎は、この柱の基礎にしない（上の階の柱）。ただし黙らず、
+   延ばさなかった柱は「下に離れた基礎」として聞く（挟まる階・延ばす長さ・量つき。答え far_foundation で延ばす）。
    a. 天端が柱の下端と同じ → もう基礎の上に立つ。b. 下 → 一番高い天端まで延ばす（天端が 2 通り以上なら聞く）。
    c. どの組の天端も柱の下端より上 → 短くしない・聞く。
 3. 基礎の部材が無く、未回答の底盤の候補が柱の下にある → 延ばさずに聞く（底盤と答えると延びる量）。
-4. 大梁・小梁・床板・土間の上に立つ → 柱のある階のうち一番低い階でなければ最下階でない（聞かない）。一番低い階なら聞く。
+4. 大梁・小梁の上に立つ → 柱のある階のうち一番低い階でなければ最下階でない（受け梁・聞かない）。床板・土間だけの上に立つ
+   上の階の柱は聞く（下の柱の読み落とし・基礎の入力漏れの恐れ。下に離れた基礎があれば 2 の問い）。一番低い階なら聞く。
 5. 一番低い階で、梁が下に離れてある → 延ばさずに聞く（基礎梁と答えると延びる量）。
-6. どれにも当たらない → 今のまま・聞く（同じ階の名前のほかの柱の延びた高さの幅 × 周長。無ければ量の分からない疑い）。
+6. どれにも当たらない → 今のまま・聞く（下に離れた基礎があれば 2 の問い。無ければ、同じ階の名前のほかの柱の延びた高さの幅
+   × 周長。それも無ければ量の分からない疑い）。
 基礎柱（基礎梁で決まった柱だけ・案件の設定が基準どおりの時）:
 a. 平面に重なる独立基礎があれば、その上面まで（上面が基礎梁上面と同じか上なら基礎柱なし）。
 b. 無ければ、柱に接する基礎梁の一番低い下端まで。答えた底盤が平面に重なる（べた基礎）なら聞かない。基礎が何も無ければ聞く。
@@ -26,8 +31,8 @@ c. 答えた底盤だけで基礎梁の無い柱は、底盤の天端から最�
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
-from typing import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping
 
 from shapely.geometry import box as _rect
 from shapely.ops import unary_union
@@ -56,7 +61,8 @@ CHOICE_LOWEST = "lowest"                         # 一番低い天端まで延�
 CHOICE_FLOOR = "floor"                           # 階の床から（この柱だけ延ばさない）
 CHOICE_SHORTEN = "shorten"                       # 基礎の天端が柱の下端より上の時、基礎梁上面まで短くする
 CHOICE_NO_FOUNDATION_COLUMN = "no_foundation_column"   # この柱は基礎柱を数えない
-COLUMN_CHOICES = (CHOICE_HIGHEST, CHOICE_LOWEST, CHOICE_FLOOR, CHOICE_SHORTEN, CHOICE_NO_FOUNDATION_COLUMN)
+CHOICE_FAR = "far_foundation"                    # 間に柱のある階が挟まる基礎（下に離れた基礎）まで延ばす（2026-11-14 壁打ち）
+COLUMN_CHOICES = (CHOICE_HIGHEST, CHOICE_LOWEST, CHOICE_FLOOR, CHOICE_SHORTEN, CHOICE_NO_FOUNDATION_COLUMN, CHOICE_FAR)
 
 _UPPER_BEAMS = ("GIR", "BEM")
 _STAND_SLABS = ("SLB", "SLA", "DOM")
@@ -70,7 +76,12 @@ def resolve_lowest_column_setting(settings) -> str:
 
 @dataclass(frozen=True)
 class PlacementMember:
-    """置かれ方を見る部材の箱（絶対座標・m・軸に平行）"""
+    """置かれ方を見る部材の箱（絶対座標・m）。
+
+    軸に平行な長方形の部材は x0〜y1 の箱だけで見る。回転した部材・長方形でない輪郭の部材は、footprint に輪郭の
+    多角形（形の計算の立体と同じ輪郭・shapely）を持ち、x0〜y1 はその外接矩形にする。平面の「接する」「重なる」は
+    輪郭で見る（箱で見ると斜めの基礎梁で黙って外れる・2026-11-14 壁打ち）。
+    """
     id: str
     type: str
     name: str
@@ -85,13 +96,18 @@ class PlacementMember:
     bottom_face_policy: str | None = None
     is_upstand: bool = False          # 見張りで作った増打ち（基礎梁の種類）。基礎梁上面を上げない
     is_base_candidate: bool = False   # 未回答の底盤の候補（base_slab_candidates と同じ条件）
+    footprint: Any = field(default=None, compare=False, hash=False, repr=False)
 
     @property
     def perimeter(self) -> float:
+        if self.footprint is not None:
+            return float(self.footprint.length)
         return 2 * ((self.x1 - self.x0) + (self.y1 - self.y0))
 
     @property
     def plan_area(self) -> float:
+        if self.footprint is not None:
+            return float(self.footprint.area)
         return (self.x1 - self.x0) * (self.y1 - self.y0)
 
 
@@ -108,8 +124,9 @@ class FoundationColumn:
 @dataclass(frozen=True)
 class ColumnDecision:
     member_id: str
-    kind: str             # column_below・lowest・candidate・on_upper・beam_lowest・slab_lowest・beam_gap・nothing・other
-    state: str            # not_lowest・same・extend・mixed・above・short・floor・candidate・beam_below・none
+    kind: str             # column_below・lowest・candidate・on_upper・on_upper_slab・beam_lowest・slab_lowest・beam_gap・far・
+                          # nothing・other
+    state: str            # not_lowest・same・extend・mixed・above・short・floor・candidate・beam_below・far_foundation・none
     original_bottom: float
     bottom: float         # 最下階の柱の下端（延ばした先）
     reason: str
@@ -131,12 +148,41 @@ def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
+def _shape(m: PlacementMember):
+    """平面の形（輪郭があれば輪郭、無ければ箱）"""
+    return m.footprint if m.footprint is not None else _rect(m.x0, m.y0, m.x1, m.y1)
+
+
 def _plan_touch(a: PlacementMember, b: PlacementMember) -> bool:
-    return min(a.x1, b.x1) - max(a.x0, b.x0) >= -REACH and min(a.y1, b.y1) - max(a.y0, b.y0) >= -REACH
+    """平面で接するか重なる（すき間 REACH まで）。どちらも軸に平行な箱なら箱で、斜めの部材が入れば輪郭で見る"""
+    if min(a.x1, b.x1) - max(a.x0, b.x0) < -REACH or min(a.y1, b.y1) - max(a.y0, b.y0) < -REACH:
+        return False
+    if a.footprint is None and b.footprint is None:
+        return True
+    return _shape(a).distance(_shape(b)) <= REACH
 
 
 def _plan_overlap(a: PlacementMember, b: PlacementMember) -> bool:
-    return _overlap(a.x0, a.x1, b.x0, b.x1) > 0 and _overlap(a.y0, a.y1, b.y0, b.y1) > 0
+    """平面で重なる（面積がある）。どちらも軸に平行な箱なら箱で、斜めの部材が入れば輪郭で見る"""
+    if _overlap(a.x0, a.x1, b.x0, b.x1) <= 0 or _overlap(a.y0, a.y1, b.y0, b.y1) <= 0:
+        return False
+    if a.footprint is None and b.footprint is None:
+        return True
+    return _shape(a).intersection(_shape(b)).area > 1e-9
+
+
+def _levels(values: Iterable[float]) -> list[float]:
+    """天端をまとめる（接する幅 REACH の中は同じ天端・代表は高い方）。低い順に返す。
+
+    読取の誤差で 0.5〜2mm だけ違う天端（描き方の知識 16）を「2 通り」にしない（答えても数量が変わらない問いを
+    出さない・2026-11-14 壁打ち）
+    """
+    representatives: list[float] = []
+    for value in sorted(values, reverse=True):
+        if representatives and representatives[-1] - value <= REACH:
+            continue
+        representatives.append(value)
+    return sorted(representatives)
 
 
 def _amount(column: PlacementMember, height: float) -> dict:
@@ -171,7 +217,22 @@ def _chosen(choice) -> set[str]:
     return {item for item in choice if isinstance(item, str)}
 
 
-def _decide_one(column, columns, others, setting, choice, lowest_floors, column_floor_elevations) -> ColumnDecision:
+def _far_question(c: PlacementMember, far: list, between) -> dict:
+    """下に離れた基礎（間に柱のある階が挟まるので延ばさない基礎）の問い。延ばす長さ・挟まる階の名前・量を添える"""
+    nearest = max(far, key=lambda m: m.z1)
+    top = nearest.z1
+    length = c.z0 - top
+    height = c.z1 - c.z0
+    return {"kind": "far_foundation", "side": "shortfall",
+            "text": "下に離れた基礎があります（間に柱のある階が挟まるので延ばしていません）",
+            "foundations": sorted({m.name for m in far}), "top": round(top, 4),
+            "floors": [name for _e, name in between(nearest)], "length_m": round(length, 3),
+            # 柱の高さ（ほぼ階高）。延ばす長さがこれを超える答えには推奨を付けない（見張り・壁打ち 2026-11-14）
+            "story_m": round(height, 3) if height > REACH else None,
+            **_amount(c, length)}
+
+
+def _decide_one(column, columns, others, setting, choice, lowest_floors, column_floors) -> ColumnDecision:
     c = column
     chosen = _chosen(choice)
     option = (CHOICE_FLOOR if CHOICE_FLOOR in chosen else CHOICE_SHORTEN if CHOICE_SHORTEN in chosen
@@ -182,24 +243,33 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
     def done(kind, state, reason, bottom=None, question=None, foundation=None):
         return ColumnDecision(c.id, kind, state, c.z0, c.z0 if bottom is None else bottom, reason, question, foundation)
 
-    # 下の柱は、この柱の下端より下から始まる柱だけ。高さ 0 の柱（未計算の候補・下端だけ読む）が同じ高さで平面に重なっても
-    # 各階柱にしない（2026-11-14 レビュー）
-    if any(o.id != c.id and o.z1 <= c.z0 + REACH and o.z0 < c.z0 - REACH and _plan_overlap(c, o) for o in columns):
+    # 1. 下の柱: 平面が重なり、この柱の下端より下から始まる柱があれば各階柱（上端は問わない。下の階の柱を梁の天端まで
+    #    立てた読みで上下の柱が重なっても延ばさない。高さ 0 の柱が同じ高さで重なっても各階柱にしない・2026-11-14 レビュー）
+    if any(o.id != c.id and o.z0 < c.z0 - REACH and _plan_overlap(c, o) for o in columns):
         return done("column_below", "not_lowest", "下に柱がある（各階柱）")
 
-    def reachable(m):
-        return not any(m.z1 + REACH < e < c.z0 - REACH for e in column_floor_elevations)
+    def between(m):
+        """基礎の天端と柱の下端の間に挟まる、柱のある階（高さの低い順の (高さ, 名前)）"""
+        return sorted((e, name) for e, name in column_floors if m.z1 + REACH < e < c.z0 - REACH)
 
-    fgb = [m for m in others if m.type == "FGB" and not m.is_upstand and _plan_touch(c, m) and reachable(m)]
-    ftg = [m for m in others if m.type == "FND" and _plan_touch(c, m) and reachable(m)]
-    base = [m for m in others if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy == BASE_SLAB_POLICY
-            and _plan_overlap(c, m) and reachable(m)]
+    # 間に柱のある階が挟まる基礎は、この柱の基礎にしない（上の階の柱を何階分も下の基礎へ延ばさない）。ただし黙らない:
+    # 延ばさなかった柱は「下に離れた基礎」として延ばした時の量つきで聞き、答え（far_foundation）があれば延ばす
+    allow_far = CHOICE_FAR in chosen
+    fgb_all = [m for m in others if m.type == "FGB" and not m.is_upstand and _plan_touch(c, m)]
+    ftg_all = [m for m in others if m.type == "FND" and _plan_touch(c, m)]
+    base_all = [m for m in others if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy == BASE_SLAB_POLICY
+                and _plan_overlap(c, m)]
+    fgb = [m for m in fgb_all if allow_far or not between(m)]
+    ftg = [m for m in ftg_all if allow_far or not between(m)]
+    base = [m for m in base_all if allow_far or not between(m)]
+    far = [m for m in fgb_all + ftg_all + base_all if between(m) and m.z1 <= c.z0 + REACH]
     found = fgb + ftg + base
     if found and option == CHOICE_FLOOR:
         return done("lowest", "floor", "階の床から（案件の設定か柱の答え）")
     if found:
         for group, source in ((fgb, "基礎梁上面"), (ftg, "独立基礎の上面"), (base, "答えた底盤の天端")):
-            tops = sorted({round(m.z1, 6) for m in group if m.z1 <= c.z0 + REACH})
+            # 天端は接する幅の中をまとめてから数える（読取の誤差の 0.5〜2mm を 2 通りにしない）
+            tops = _levels(round(m.z1, 6) for m in group if m.z1 <= c.z0 + REACH)
             if not tops:
                 continue
             target = tops[0] if option == CHOICE_LOWEST else tops[-1]
@@ -209,14 +279,28 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
                 foundation = _foundation_column(c, min(target, c.z0), fgb, ftg, base)
             if target >= c.z0 - REACH:
                 return done("lowest", "same", f"もう基礎の上に立つ（{source}が下端と同じ）", foundation=foundation)
-            # 聞くのは、選べる天端（柱の下端と同じか下）が 2 通り以上の時だけ。柱の下端より上の天端は選べないので数えない
-            # （答えても数量が変わらない問いと、要らない再計算を出さない・2026-11-14 レビュー）
+            # 聞くのは、選べる天端（柱の下端と同じか下）が 2 通り以上の時だけ。量は既定（一番高い天端）で延ばした分と、
+            # 答えで立体の下端がどれだけ動くか（答えると何㎡ 変わるかを画面に出す・2026-11-14 壁打ち）。基準どおりの設定で
+            # 基礎柱が基礎梁の下端まで下がる柱は、どちらの天端でも立体の下端が同じで、合計は変わらない（分け方だけ変わる）
             question = None
             if len(tops) > 1:
+                def solid_bottom_for(top):
+                    if group is fgb and setting == LOWEST_COLUMN_STANDARD and CHOICE_NO_FOUNDATION_COLUMN not in chosen:
+                        column_below_top = _foundation_column(c, min(top, c.z0), fgb, ftg, base)
+                        if column_below_top is not None:
+                            return column_below_top.bottom
+                    return top
+                deeper = solid_bottom_for(tops[-1]) - solid_bottom_for(tops[0])
                 question = {"kind": "mixed_tops", "tops": tops,
                             "text": f"柱のまわりの{source}が {len(tops)} 通りあります（既定は一番高い天端）",
-                            **_amount(c, c.z0 - target)}
-            return done("lowest", "mixed" if question else "extend", f"{source}から（基準 第4編第1章第2節(2)）",
+                            **_amount(c, c.z0 - tops[-1]),
+                            "lowest_extra_m2": round(deeper * c.perimeter + 1e-9, 2),
+                            "lowest_extra_m3": round(deeper * c.plan_area + 1e-9, 3),
+                            "floor_less_m2": round((c.z0 - solid_bottom_for(tops[-1])) * c.perimeter + 1e-9, 2)}
+            reason = f"{source}から（基準 第4編第1章第2節(2)）"
+            if allow_far and any(between(m) for m in group):
+                reason += "・間の階を越えて下の基礎まで延ばす（柱の答え）"
+            return done("lowest", "mixed" if question else "extend", reason,
                         bottom=target, question=question, foundation=foundation)
         if option == CHOICE_SHORTEN:
             target = max(m.z1 for m in (fgb or found))
@@ -226,7 +310,7 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
     if option == CHOICE_FLOOR:
         return done("other", "floor", "階の床から（案件の設定か柱の答え）")
     candidates = [m for m in others if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy is None and m.is_base_candidate
-                  and _plan_overlap(c, m) and m.z1 <= c.z0 + REACH and reachable(m)]
+                  and _plan_overlap(c, m) and m.z1 <= c.z0 + REACH and not between(m)]
     if candidates:
         top = max(m.z1 for m in candidates)
         gap = c.z0 - top
@@ -235,11 +319,21 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
                     question={"kind": "base_candidate", "side": "shortfall", "slabs": sorted({m.name for m in candidates}),
                               "text": "底盤と答えると延びます（今は少なく数えている恐れ）", **amount})
     lowest_floor = c.floor_name in lowest_floors
+    far_question = _far_question(c, far, between) if far else None
     on_beam = [m for m in others if m.type in _UPPER_BEAMS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
     on_slab = [m for m in others if m.type in _STAND_SLABS and abs(m.z1 - c.z0) <= REACH and _plan_overlap(c, m)]
     if on_beam or on_slab:
         if not lowest_floor:
-            return done("on_upper", "not_lowest", "上の階の梁・床板の上に立つ（最下階でない）")
+            if on_beam:
+                # 受け梁の上の柱（塔屋・セットバック）は最下階でない。聞かない
+                return done("on_upper", "not_lowest", "上の階の梁の上に立つ（受け梁・最下階でない）")
+            # 床板だけの上に立つ上の階の柱は、下の柱の読み落としか、間の階で外した基礎の恐れ。黙って通さない（壁打ち）
+            if far_question:
+                return done("far", "far_foundation", "下に離れた基礎がある（間に柱のある階が挟まるので延ばさない）",
+                            question=far_question)
+            return done("on_upper_slab", "none", "上の階で床板だけの上に立つ（延ばさない）",
+                        question={"kind": "peers", "text": "上の階で床板だけの上に立ち、下に柱・梁・基礎がありません"
+                                                           "（下の階の柱の読み落とし・基礎の入力漏れの恐れ）"})
         if on_beam:
             return done("beam_lowest", "beam_below", "一番低い階で梁の上に立つ（延ばさない）",
                         question={"kind": "beam_below", "beams": sorted({m.name for m in on_beam}),
@@ -253,6 +347,9 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
         return done("beam_gap", "beam_below", "一番低い階で梁が下に離れてある（延ばさない）",
                     question={"kind": "beam_below", "side": "shortfall", "beams": sorted({m.name for m in beams_below}),
                               "text": "この柱の下の梁は基礎梁ですか（基礎梁と答えると延びる）", **_amount(c, c.z0 - top)})
+    if far_question:
+        return done("far", "far_foundation", "下に離れた基礎がある（間に柱のある階が挟まるので延ばさない）",
+                    question=far_question)
     return done("nothing", "none", "下に何も接しない（今のまま）",
                 question={"kind": "peers", "text": "基礎梁・基礎・梁・床板のどれも接していません"})
 
@@ -272,8 +369,8 @@ def decide_columns(members: Iterable[PlacementMember], setting: str | None = Non
     others = [m for m in members if m.type != "COL"]
     low = min(c.floor_elevation for c in columns)
     lowest_floors = {c.floor_name for c in columns if c.floor_elevation == low}
-    column_floor_elevations = {c.floor_elevation for c in columns}
-    decisions = {c.id: _decide_one(c, columns, others, setting, choices.get(c.id), lowest_floors, column_floor_elevations)
+    column_floors = {(c.floor_elevation, c.floor_name) for c in columns}
+    decisions = {c.id: _decide_one(c, columns, others, setting, choices.get(c.id), lowest_floors, column_floors)
                  for c in columns}
     # 何も接しない柱の量: 同じ階の名前のほかの柱の延びた高さの幅 × その柱の周長
     extended = defaultdict(list)
@@ -301,15 +398,15 @@ def decide_columns(members: Iterable[PlacementMember], setting: str | None = Non
 
 
 def _covered_volume(column: PlacementMember, z0: float, z1: float, members: Iterable[PlacementMember]) -> float:
-    """柱の平面 × [z0, z1] のうち、members の箱が覆う体積（重なりは 1 回だけ）"""
+    """柱の平面 × [z0, z1] のうち、members が覆う体積（重なりは 1 回だけ・斜めの部材は輪郭で）"""
     members = [m for m in members if m.z1 > z0 and m.z0 < z1 and _plan_overlap(column, m)]
     cuts = sorted({z0, z1} | {m.z0 for m in members if z0 < m.z0 < z1} | {m.z1 for m in members if z0 < m.z1 < z1})
+    own = _shape(column)
     total = 0.0
     for low, high in zip(cuts, cuts[1:]):
-        rects = [_rect(max(column.x0, m.x0), max(column.y0, m.y0), min(column.x1, m.x1), min(column.y1, m.y1))
-                 for m in members if m.z0 <= low + 1e-9 and m.z1 >= high - 1e-9]
-        if rects:
-            total += unary_union(rects).area * (high - low)
+        pieces = [own.intersection(_shape(m)) for m in members if m.z0 <= low + 1e-9 and m.z1 >= high - 1e-9]
+        if pieces:
+            total += unary_union(pieces).area * (high - low)
     return total
 
 

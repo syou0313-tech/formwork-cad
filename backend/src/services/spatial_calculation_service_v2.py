@@ -783,19 +783,34 @@ class SpatialCalculationServiceV2:
         """
         # 別pool connectionでは証跡が存在しない。空表を用意し従来評価へ戻す。
         await db.execute(sq.CREATE_WALL_PRISM_CACHE)
+        # 軸に平行な箱どうしの差の結果（正味の立体を作った時に axis_box_difference が閉じた殻を確かめて覚えた物）と
+        # 同じ形の正味の立体は、覚えた 10 進の体積で測る（ST_Volume は面の多い立体で重い。柱が基礎梁を貫くと基礎梁の
+        # 面が増え、岐阜で照合が約 5 分から 18.5 分に延びた・2026-11-14）。数量は変えない（照合の測り方だけ）
+        await db.execute(sq.CREATE_AXIS_BOX_CACHE)
         sql = text("""
+            WITH boxes AS MATERIALIZED (
+                SELECT DISTINCT ON (h) h, wkb, remaining_raw
+                FROM (SELECT md5(ST_AsEWKB(geom)::text) AS h, ST_AsEWKB(geom) AS wkb, remaining_raw
+                      FROM pg_temp.axis_box_results) cached
+                ORDER BY h
+            )
             SELECT SUM(ST_Volume(solid_geometry)) as t_solid,
-                   SUM(CASE WHEN m.type='WAL' THEN
-                       COALESCE(proof.volume,ST_Volume(net_geometry))
-                       ELSE ST_Volume(net_geometry) END) as t_net,
+                   SUM(CASE WHEN m.type='WAL' AND proof.volume IS NOT NULL THEN proof.volume
+                            WHEN box.remaining_raw IS NOT NULL THEN box.remaining_raw::double precision
+                            ELSE ST_Volume(net_geometry) END) as t_net,
                    COUNT(*) FILTER (
                        WHERE net_geometry IS NOT NULL
                          AND ST_GeometryType(net_geometry) NOT IN ('ST_PolyhedralSurface', 'ST_Tin', 'ST_GeometryCollection')
-                   ) as inv_count
+                   ) as inv_count,
+                   COUNT(box.h) AS box_measured,
+                   COUNT(*) FILTER (WHERE net_geometry IS NOT NULL) AS net_count
             FROM members m JOIN floors f ON m.floor_id = f.id
             LEFT JOIN pg_temp.wall_prism_results proof
                 ON proof.geometry_hash=md5(ST_AsEWKB(m.net_geometry)::text)
                AND proof.geometry_wkb=ST_AsEWKB(m.net_geometry)
+            LEFT JOIN boxes box
+                ON box.h=md5(ST_AsEWKB(m.net_geometry)::text)
+               AND box.wkb=ST_AsEWKB(m.net_geometry)
             WHERE f.project_id = :project_id
               AND COALESCE(m.is_deleted, false) = false
         """)
@@ -803,6 +818,8 @@ class SpatialCalculationServiceV2:
         v_s, v_n = float(res[0] or 0), float(res[1] or 0)
         diff = v_s - v_n
         invalid = int(res[2] or 0)
+        logger.info(f"体積の照合: 正味の立体 {int(res[4] or 0)} 個のうち、箱の差の結果で測った {int(res[3] or 0)} 個"
+                    f"（残りは ST_Volume）・立体 {v_s:.3f}m³・正味 {v_n:.3f}m³")
         return VerificationResult(diff >= -0.001 and v_n >= 0 and invalid == 0, v_s, v_n, diff, invalid, [])
 
     @staticmethod

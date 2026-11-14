@@ -101,8 +101,13 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   写しを作るかの判定を、決めの「元の下端 − 決めた下端」の差にした（丸めていない部材の値と丸めた決めを比べない）。
 #   _calc_column ほか部材の式・しきい値・丸めは変えていない（calculate_project の前処理の並べ替えと
 #   _column_with_decided_bottom の中だけ）。この照合は隣の無い孤立した直方体を測るので結果は変わらない。
+# 2026-11-14（最下階の柱・壁打ちの 7 点）estimation_service.py を見直して更新:
+#   柱が無い案件では柱の決めを読まない。人が固定した柱は記録した決めを使う（形の計算と同じ）。延ばした柱と、延ばした
+#   高さの範囲にある別の階の部材を互いの隣として渡す（_absolute_box・_cross_floor_neighbors）。部材の式・しきい値・
+#   丸めは変えていない（calculate_project の前処理と隣の一覧だけ）。この照合は隣の無い孤立した直方体を測るので結果は
+#   変わらない。
 _CODE = {
-    "services/estimation_service.py": "d1f06d4066e5011a2660b2d7f9f840e21465b6387df985a30c481d69d33e6e11",
+    "services/estimation_service.py": "68d7920e1442b07c7a0a7ee3bd4c7e1bddc8e58af5c45c3e6f2467631a56069c",
     "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

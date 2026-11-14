@@ -284,6 +284,12 @@ async def _seed_approvable_project(
                    formwork_area=7.77, formwork_area_sfcgal=None, concrete_volume=3.6)
     db.add_all([project, floor, col, wall, stair])
     await db.commit()
+    # 柱 C1 は下に何も無い合成の柱。最下階の柱の見張りの問い（2026-11-14）は承認の往復の主題でないので、柱は階の床から
+    # 数える設定にして問いを出さない（承認の確かめが「計算の版の無い保存値」だけになる形を保つ）。ORM に値を覚えさせない
+    # よう SQL で書く（試験の中で設定を SQL で書き替える試験があり、覚えた古い値が API に見える）
+    await db.execute(text("UPDATE projects SET settings = CAST(:s AS jsonb) WHERE id = :p"),
+                     {"s": '{"lowest_column_bottom": "floor"}', "p": str(project.id)})
+    await db.commit()
     return project, floor, [col, wall, stair]
 
 

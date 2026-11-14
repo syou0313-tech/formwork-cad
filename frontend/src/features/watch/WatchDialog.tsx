@@ -255,7 +255,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         <h2 id={titleId} className="text-base font-bold">見落としの疑い</h2>
                         <p className="mt-0.5 text-xs leading-relaxed text-gray-300">
                             ソフトが正解を見ずに、読めていない・足りない所を探した結果です（AI は使っていません）。
-                            部材を足すか、答えてください。答えは面積を変えません。「別途」「除外」は帳票の見積条件に刷られます。
+                            部材を足すか、答えてください。答えの多くは面積を変えません（最下階の柱の問いのように、答えると
+                            数量が変わり要再計算になる問いは、その問いの中に書いてあります）。「別途」「除外」は帳票の見積条件に刷られます。
                         </p>
                     </div>
                     <button type="button" onClick={close} disabled={busyKey !== null} aria-label="見落としの疑いを閉じる"

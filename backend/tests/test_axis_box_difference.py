@@ -129,3 +129,42 @@ async def test_generated_grid_proof_is_exact_after_negative_or_translated_z(
     await Spatial._save_volume_before_openings(db,pid)
     changed=(await db.execute(text("SELECT input_values FROM calculation_reasons WHERE member_id=:mid AND calculation_type='geometry_volume_before_openings'"),{'mid':wid})).scalar_one()
     assert 'remaining_volume_before_openings_exact_m3' not in changed
+
+
+def test_axis_box_cache_ddl_matches_the_function():
+    """体積の照合が用意する表（AXIS_BOX_CACHE_DDL）は、関数の中の CREATE と同じ定義（違うと、照合が先に表を作った
+    接続で関数の INSERT が壊れる・2026-11-14）"""
+    import re
+
+    def norm(value):
+        return re.sub(r"\s+", " ", value).strip().rstrip(";").strip()
+
+    body = str(sq.CREATE_AXIS_BOX_DIFF_FUNC.text)
+    start = body.index("CREATE TEMP TABLE IF NOT EXISTS axis_box_results")
+    end = body.index(");", start) + 1
+    assert norm(body[start:end]) == norm(sq.AXIS_BOX_CACHE_DDL)
+
+
+async def test_verification_uses_the_exact_box_volume_and_keeps_the_total(box_db, test_organization, test_user, caplog):
+    """体積の照合は、正味の立体が箱の差の結果と同じ形なら、覚えた 10 進の体積で測る（重い ST_Volume を飛ばす）。
+    合計は ST_Volume で測った値と同じで、照合の結果は変わらない（柱が基礎梁を貫くと基礎梁の面が増え、岐阜で照合が
+    約 5 分から 18.5 分に延びた・2026-11-14）"""
+    import logging
+
+    db = box_db
+    project = Project(id=uuid4(), name='verify box cache', organization_id=test_organization.id, created_by=test_user.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name='1F', elevation=0)
+    beam = Member(id=uuid4(), floor_id=floor.id, name='FG1', type='FGB', width=3, depth=1, height=1,
+                  pos_x=1.5, pos_y=.5, pos_z=.5)
+    db.add_all([project, floor, beam])
+    await db.flush()
+    await db.execute(text(f"""UPDATE members SET solid_geometry=ST_MakeSolid({box(0,0,0,3,1,1)}),
+        net_geometry=(SELECT result_geometry FROM pg_temp.axis_box_difference({box(0,0,0,3,1,1)},ARRAY[{box(1,-1,-1,2,2,2)}]))
+        WHERE id=:id"""), {'id': beam.id})
+    caplog.set_level(logging.INFO, logger='src.services.spatial_calculation_service_v2')
+    result = await Spatial.verify_calculation(db, project.id)
+    direct = (await db.execute(text("SELECT ST_Volume(net_geometry) FROM members WHERE id=:id"),
+                               {'id': beam.id})).scalar_one()
+    assert result.is_valid and direct == pytest.approx(2.0, abs=1e-12)
+    assert result.total_net_volume == pytest.approx(direct, abs=1e-12)
+    assert '箱の差の結果で測った 1 個' in caplog.text

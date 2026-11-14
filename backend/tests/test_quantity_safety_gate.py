@@ -431,6 +431,9 @@ async def test_recalculation_response_cannot_invent_held_volume(
         ),
     )
     monkeypatch.setattr(service, "_apply_concrete_geometry", lambda *a: {})
+    # 最下階の柱の決め（2026-11-14）は DB の部材の置かれ方を読む。この試験の DB はまねなので、決め無しを返す
+    monkeypatch.setattr("src.services.lowest_column_records.project_decisions",
+                        AsyncMock(return_value=({}, "standard", {})))
     summary = AsyncMock(return_value={})
     monkeypatch.setattr(service, "build_summary", summary)
     result = await service.EstimationService.calculate_project(db, uuid4())
@@ -478,6 +481,9 @@ async def test_nonfinite_saved_volume_is_excluded_without_export_rounding_except
 
 @pytest.mark.parametrize("area", [-1.0, float("inf"), float("nan"), 0.0])
 async def test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate(area, monkeypatch):
+    # 最下階の柱の決め（2026-11-14）は DB の部材の置かれ方を読む。この試験の DB はまねなので、決め無しを返す
+    monkeypatch.setattr("src.services.lowest_column_records.project_decisions",
+                        AsyncMock(return_value=({}, "standard", {})))
     import src.services.estimation_service as service
     from src.services.formwork_result import FormworkResult
 

@@ -115,6 +115,9 @@ async def test_bottom_formwork_is_unknown_for_unresolved_and_dependent_members()
 
 @pytest.mark.parametrize("lock", ["none", "manual", "approval"])
 async def test_estimation_skips_uncertain_floor_before_any_formula(lock, monkeypatch):
+    # 最下階の柱の決め（2026-11-14）は DB の部材の置かれ方を読む。この試験の DB はまねなので、決め無しを返す
+    monkeypatch.setattr("src.services.lowest_column_records.project_decisions",
+                        AsyncMock(return_value=({}, "standard", {})))
     import src.services.estimation_service as service
 
     row = ambiguous(is_locked=lock == "manual", is_locked_by_approval=lock == "approval")

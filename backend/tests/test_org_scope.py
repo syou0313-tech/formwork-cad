@@ -1029,6 +1029,10 @@ class TestRawSqlWritesAreScoped:
     # 「呼び出し元が絞っている」と書く場合は、**どの SELECT / 依存が絞っているか**を
     # 名指しする（名指しできないなら、それは絞れていないということ）。
     REVIEWED: dict[str, str] = {
+        "src/services/lowest_column_records.py::<module>::e429b59bb8":
+            "最下階の柱の決めの行（calculation_type='lowest_column'）の INSERT。:pid は record_column_decisions の呼び出し元"
+            "（形の計算の流れ・案件の組織は呼び出し側で検証済み）から、:mid は同じ関数の load_placement の"
+            "『JOIN floors f ... WHERE f.project_id = :pid』の行から取る。案件の外の部材には書かない",
         "src/api/ai_agent_api.py::restore_from_snapshot::3719ef1f29":
             "member_id は直前の SELECT（member_snapshots ms JOIN projects p ON ... "
             "AND p.organization_id = :org_id）から取る。他組織のスナップショットは 404",

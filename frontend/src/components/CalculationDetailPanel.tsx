@@ -38,6 +38,11 @@ interface OpeningResult {
 
 type TabId = 'reasons' | 'openings' | 'rebar';
 
+// 計算根拠の種類の表示名（無い種類は種類の名前のまま出す）。最下階の柱の決めの行は実務の言葉で出す（2026-11-14）
+const REASON_TYPE_LABELS: Record<string, string> = {
+    lowest_column: '最下階の柱・基礎柱',
+};
+
 export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ onClose }) => {
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
@@ -161,7 +166,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                             reason.calculation_type === 'opening_deduction' ? 'bg-amber-600' :
                                                 'bg-purple-600'
                                             }`}>
-                                            {reason.calculation_type}
+                                            {REASON_TYPE_LABELS[reason.calculation_type] ?? reason.calculation_type}
                                         </span>
                                         <span className="text-xs text-gray-400">
                                             {new Date(reason.created_at).toLocaleString('ja-JP')}
