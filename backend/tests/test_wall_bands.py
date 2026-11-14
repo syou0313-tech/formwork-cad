@@ -407,3 +407,59 @@ def test_one_page_failure_keeps_the_other_plan_pages(tmp_path, monkeypatch):
     first, second = record["pages"]["1"]["wall_bands"], record["pages"]["2"]["wall_bands"]
     assert first["status"] == "error" and "RuntimeError" in first["reason"]
     assert second["status"] == "ok" and len(second["bands"]) == 1
+
+
+# ---------------------------------------------------------------------------------------------
+# code-review の直し（2026-11-15）
+# ---------------------------------------------------------------------------------------------
+def test_dates_times_and_slopes_are_not_scales():
+    """日付「2025/11/20」・時刻「11:30」・勾配「水勾配 1/100」を図枠の縮尺と読まない（読むと縮尺の食い違いで帯を作らない）"""
+    noise = (word("2025/11/20", 900.0, 790.0, 25.0), word("11:30", 900.0, 800.0, 12.0), word("水勾配 1/100", 300.0, 500.0, 25.0))
+    assert WB.title_scales(list(noise), (W, H)) == []
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=page_words(extra=noise))
+    assert result["status"] == "ok" and result["measures"]["scale"]["title_scales"] == ["A3:1/400"]
+
+
+def test_wall_list_with_different_thickness_per_floor_keeps_every_thickness():
+    rows = [{"symbol": "W18", "member_type": "WAL", "width": 0.20, "floor_scope": "2F"},
+            {"symbol": "W18", "member_type": "WAL", "width": 0.18, "floor_scope": "1F"},
+            {"symbol": "G1", "member_type": "GIR", "width": 0.40, "floor_scope": "共通"}]
+    for ordered in (rows, list(reversed(rows))):
+        schedule = WB.schedule_from_rows(ordered)
+        windows = WB.thickness_windows(schedule, 68.0)
+        assert [w["thickness_mm"] for w in windows] == [180.0, 200.0]
+        assert schedule.key() == [["W18", [180.0, 200.0]]]
+        assert schedule.widths == {"G1": 400.0}
+
+
+def test_total_length_counts_only_the_listed_bands(monkeypatch):
+    monkeypatch.setattr(WB, "MAX_BANDS", 1)
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]) + h_band(YS["Y3"], XS["X1"], XS["X3"]))
+    assert len(result["bands"]) == 1 and result["bands_omitted"] == 1
+    assert result["total_length_mm"] == result["bands"][0]["length_mm"]
+    assert result["omitted_length_mm"] == pytest.approx(8400, abs=3)
+
+
+def test_one_fill_path_with_many_wall_shapes_gives_a_box_per_shape(tmp_path):
+    """階の壁の切り口を 1 つの塗りの path（M…Z の並び）に描く書き出しでも、形ごとに帯の候補になる"""
+    svg = tmp_path / "page.svg"
+    svg.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">
+      <path fill="rgb(50%, 50%, 50%)" d="M 200 209 L 259 209 L 259 210.3 L 200 210.3 Z M 300 300 L 301.3 300 L 301.3 360 L 300 360 Z"/>
+    </svg>''', encoding="utf-8")
+    page = WB.scan_svg(svg)
+    assert sorted((round(x1 - x0, 1), round(y1 - y0, 1)) for x0, y0, x1, y1 in page.fills) == [(1.3, 60.0), (59.0, 1.3)]
+
+
+def test_reading_time_budget_leaves_a_reason_and_records_carry_version_and_wall_list(tmp_path, monkeypatch):
+    from src.services.watches import drawing_words as DW
+
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {
+        1: page_words() + _title("2階伏図"), 2: page_words() + _title("3階伏図")})
+    monkeypatch.setattr(DW, "WALL_BANDS_BUDGET_SECONDS", -1)
+    record = DW.read_drawing(_two_page_pdf(tmp_path), 2, SCHEDULE)
+    for page in ("1", "2"):
+        walls = record["pages"][page]["wall_bands"]
+        assert walls["status"] == "time_budget" and "時間の上限" in walls["reason"] and walls["version"] == WB.READER_VERSION
+    assert record["wall_list"] == [["W18", [180.0]]]
+    empty = DW.read_drawing(_two_page_pdf(tmp_path), 2, WallSchedule(thicknesses={}))
+    assert empty["pages"]["1"]["wall_bands"]["version"] == WB.READER_VERSION and empty["wall_list"] == []

@@ -271,46 +271,72 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None) -> dict[st
             legends[page] = legend
         if record.get("plan_extras"):
             plans[page] = words
-    if legends:
-        for page, hatch in read_hatches(content, legends).items():
-            pages.setdefault(str(page), {})["slab_legend"] = hatch
-    if plans:
-        for page, bands in read_wall_bands(content, plans, wall_schedule).items():
-            pages.setdefault(str(page), {})["wall_bands"] = bands
-    return {"pages": pages, "unreadable": unreadable}
+    record: dict[str, Any] = {"pages": pages, "unreadable": unreadable}
+    if not legends and not plans:
+        return record
+    import tempfile
+    from pathlib import Path
+
+    # 図面は一時の場所に 1 回だけ書き出し、網掛けと壁の帯で使い回す（終われば片付ける）
+    with tempfile.TemporaryDirectory(prefix="cad-words-src-") as directory:
+        source = Path(directory) / "source.pdf"
+        source.write_bytes(content)
+        if legends:
+            for page, hatch in read_hatches(content, legends, source).items():
+                pages.setdefault(str(page), {})["slab_legend"] = hatch
+        if plans:
+            for page, bands in read_wall_bands(content, plans, wall_schedule, source).items():
+                pages.setdefault(str(page), {})["wall_bands"] = bands
+            # 読んだ時の壁リスト（符号と厚さ）。後で壁リストが変わったら、帯を読み直す材料（見張りの段で使う）
+            record["wall_list"] = wall_schedule.key() if wall_schedule is not None else []
+    return record
 
 
-def read_wall_bands(content: bytes, plans: dict[int, list[dict[str, Any]]], wall_schedule=None) -> dict[int, dict]:
-    """伏図の頁の壁の候補の帯を 1 頁ずつ読む（図面は一時の場所に 1 回だけ書き出し、終われば片付ける）。
-    頁ごとの失敗は、その頁の status と reason にして、ほかの頁は読み続ける。頁ごとの秒を残す（処理の延びを測る）"""
+# 1 つの図面の伏図の壁の帯を読む時間の上限（秒）。処理担当の仕事の時間の上限（soft 3500 秒）の 4 分の 1。
+# 図面の文字・網掛け・ほかの図面の分を残す。超えた頁は読まずに理由を残す（作らずに聞く側）
+WALL_BANDS_BUDGET_SECONDS = 900
+
+
+def read_wall_bands(content: bytes, plans: dict[int, list[dict[str, Any]]], wall_schedule=None,
+                    source=None) -> dict[int, dict]:
+    """伏図の頁の壁の候補の帯を 1 頁ずつ読む。source（書き出した図面）が無ければ一時の場所に書き出す。
+    頁ごとの失敗は、その頁の status と reason にして、ほかの頁は読み続ける。頁ごとの秒を残す（処理の延びを測る）。
+    図面 1 つの読みの時間が WALL_BANDS_BUDGET_SECONDS を超えたら、残りの頁は読まずに time_budget"""
     import tempfile
     import time
     from pathlib import Path
 
-    from src.services.wall_bands import compact_record, read_page_wall_bands
+    from src.services.wall_bands import READER_VERSION, compact_record, read_page_wall_bands
 
     if wall_schedule is None or not getattr(wall_schedule, "thicknesses", None):
         reason = "壁の厚さの出どころ（符号表の壁リストの厚さ）が無い。符号の数字から厚さを決めない"
-        return {page: {"status": "no_thickness", "reason": reason} for page in plans}
+        return {page: {"version": READER_VERSION, "status": "no_thickness", "reason": reason} for page in plans}
+    if source is None:
+        with tempfile.TemporaryDirectory(prefix="cad-walls-src-") as directory:
+            written = Path(directory) / "source.pdf"
+            written.write_bytes(content)
+            return read_wall_bands(content, plans, wall_schedule, written)
     out: dict[int, dict] = {}
-    with tempfile.TemporaryDirectory(prefix="cad-walls-src-") as directory:
-        source = Path(directory) / "source.pdf"
-        source.write_bytes(content)
-        for page, words in sorted(plans.items()):
-            started = time.monotonic()
-            try:
-                result = read_page_wall_bands(source, page, words, wall_schedule)
-            except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（理由を残す）
-                result = {"status": "error", "reason": f"壁の帯を読めない（{type(exc).__name__}）", "bands": [],
-                          "excluded": {}, "measures": {}}
-            record = compact_record(result)
-            record["seconds"] = round(time.monotonic() - started, 2)
-            out[page] = record
+    began = time.monotonic()
+    for page, words in sorted(plans.items()):
+        if time.monotonic() - began > WALL_BANDS_BUDGET_SECONDS:
+            out[page] = {"version": READER_VERSION, "status": "time_budget",
+                         "reason": f"図面 1 つの壁の帯を読む時間の上限（{WALL_BANDS_BUDGET_SECONDS} 秒）を超えたので、この頁は読まなかった"}
+            continue
+        started = time.monotonic()
+        try:
+            result = read_page_wall_bands(source, page, words, wall_schedule)
+        except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（理由を残す）
+            result = {"status": "error", "reason": f"壁の帯を読めない（{type(exc).__name__}）", "bands": [],
+                      "excluded": {}, "measures": {}}
+        record = compact_record(result)
+        record["seconds"] = round(time.monotonic() - started, 2)
+        out[page] = record
     return out
 
 
-def read_hatches(content: bytes, legends: dict[int, dict]) -> dict[int, dict]:
-    """凡例のある頁の網掛けを 1 頁ずつ読む（図面は一時の場所に 1 回だけ書き出し、終われば片付ける）。
+def read_hatches(content: bytes, legends: dict[int, dict], source=None) -> dict[int, dict]:
+    """凡例のある頁の網掛けを 1 頁ずつ読む。source（書き出した図面）が無ければ一時の場所に 1 回だけ書き出し、終われば片付ける。
     頁ごとの失敗は、その頁の error（取れない範囲）にして、ほかの頁は読み続ける"""
     import tempfile
     import time
@@ -318,21 +344,23 @@ def read_hatches(content: bytes, legends: dict[int, dict]) -> dict[int, dict]:
 
     from src.services.slab_legend import _public, read_page_hatch
 
+    if source is None:
+        with tempfile.TemporaryDirectory(prefix="cad-hatch-src-") as directory:
+            written = Path(directory) / "source.pdf"
+            written.write_bytes(content)
+            return read_hatches(content, legends, written)
     out: dict[int, dict] = {}
-    with tempfile.TemporaryDirectory(prefix="cad-hatch-src-") as directory:
-        source = Path(directory) / "source.pdf"
-        source.write_bytes(content)
-        for page, legend in sorted(legends.items()):
-            started = time.monotonic()
-            try:
-                hatch = read_page_hatch(source, page, legend)
-            except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（取れない範囲に残す）
-                # 形はほかの失敗（read_page_hatch の error）と同じにする（箱の範囲は残さない）
-                hatch = {"heading": legend.get("heading"), "heading_box": legend.get("heading_box"),
-                         "notes": legend.get("notes") or [], "rows": _public(legend.get("rows") or []),
-                         "error": f"網掛けを読めない（{type(exc).__name__}）"}
-            hatch["seconds"] = round(time.monotonic() - started, 2)
-            out[page] = hatch
+    for page, legend in sorted(legends.items()):
+        started = time.monotonic()
+        try:
+            hatch = read_page_hatch(source, page, legend)
+        except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（取れない範囲に残す）
+            # 形はほかの失敗（read_page_hatch の error）と同じにする（箱の範囲は残さない）
+            hatch = {"heading": legend.get("heading"), "heading_box": legend.get("heading_box"),
+                     "notes": legend.get("notes") or [], "rows": _public(legend.get("rows") or []),
+                     "error": f"網掛けを読めない（{type(exc).__name__}）"}
+        hatch["seconds"] = round(time.monotonic() - started, 2)
+        out[page] = hatch
     return out
 
 

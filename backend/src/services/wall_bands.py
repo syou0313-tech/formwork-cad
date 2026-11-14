@@ -115,6 +115,18 @@ class WallSchedule:
     thicknesses: dict[str, float]                  # 壁の符号 → 厚さ（mm）。壁リストから
     types: dict[str, set[str]] = field(default_factory=dict)   # 符号 → 種類（GIR・WAL・STL…）
     widths: dict[str, float] = field(default_factory=dict)     # 符号 → 幅 b（mm）。梁の幅の見分けに使う
+    variants: dict[str, tuple[float, ...]] = field(default_factory=dict)  # 階ごとに違う厚さ（同じ符号の全部の厚さ）
+
+    def thickness_values(self, symbol: str) -> tuple[float, ...]:
+        """その符号の全部の厚さ（階ごとに違う厚さも）"""
+        if symbol in self.variants:
+            return self.variants[symbol]
+        value = self.thicknesses.get(symbol)
+        return (value,) if value else ()
+
+    def key(self) -> list[list[Any]]:
+        """記録に残す壁リストの鍵（符号と厚さ）。後で壁リストが変わったかを見分ける"""
+        return [[symbol, list(self.thickness_values(symbol))] for symbol in sorted(self.thicknesses)]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -195,8 +207,16 @@ def scan_svg(svg_path: Path) -> PageLines:
                 stroked = element.attrib.get("stroke", "none") != "none"
                 points = _points(tokens, m)
                 if fill not in ("none", "") and not _is_white(fill) and len(points) >= 3:
-                    xs, ys = [p[0] for _c, p in points], [p[1] for _c, p in points]
-                    page.fills.append((min(xs), min(ys), max(xs), max(ys)))
+                    # 1 つの塗りの path に複数の形（M で始まる部分）がある書き出しでは、形ごとに外接の箱を作る
+                    # （階の壁の切り口を 1 つの path にまとめる CAD がある・2026-11-15 レビュー）
+                    shape: list[tuple[float, float]] = []
+                    for command, point in points + [("M", (0.0, 0.0))]:
+                        if command == "M" and shape:
+                            if len(shape) >= 3:
+                                xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+                                page.fills.append((min(xs), min(ys), max(xs), max(ys)))
+                            shape = []
+                        shape.append(point)
                 if stroked:
                     scale = math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
                     width = round(float(element.attrib.get("stroke-width") or 1.0) * scale, 3)
@@ -417,7 +437,8 @@ def page_scale(grid: dict[str, Any], words: list[dict[str, Any]], size: tuple[fl
     return {"mm_per_pt": info["mm_per_pixel"], "supporting_spans": info["supporting_spans"], "spans": info["spans"]}
 
 
-SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：]\s*)?(?:S\s*=\s*)?1\s*[/:：]\s*(\d{2,4})(?!\d)")
+SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
+SLOPE_WORDS = re.compile(r"勾配")
 MM_PER_PT_ON_PAPER = 25.4 / 72.0                  # 紙の上の 1pt（mm）
 PAPER_LONG_SIDE_PT = {"A4": 842.0, "A3": 1191.0, "A2": 1684.0, "A1": 2384.0, "A0": 3370.0}
 SCALE_AGREEMENT = 0.04                           # 寸法の文字の縮尺と図枠の縮尺が合うとみなす差（通り芯の寸法の読みと同じ 4%）
@@ -439,6 +460,8 @@ def title_scales(words: list[dict[str, Any]], size: tuple[float, float]) -> list
         for match in SCALE_TEXT.finditer(text):
             if match.group(1) and match.group(1) != paper:
                 continue
+            if SLOPE_WORDS.search(text[max(0, match.start() - 6):match.start()]):
+                continue           # 「水勾配 1/100」は縮尺でない（2026-11-15 レビュー）
             denominator = int(match.group(2))
             found.setdefault(round(denominator * MM_PER_PT_ON_PAPER, 4), match.group(0))
     return [{"mm_per_pt": value, "text": text} for value, text in sorted(found.items())]
@@ -454,9 +477,10 @@ def thickness_windows(schedule: WallSchedule, weight_mm: float) -> list[dict[str
     """壁の厚さの窓（mm）。壁リストの厚さ ± 躯体の線 1 本分（線の芯を面に置くか、縁を置くかの差）。
     壁リストが無い時は窓が無い（符号の数字「W18」から厚さを決めない）"""
     windows: dict[float, list[str]] = defaultdict(list)
-    for symbol, thickness in sorted(schedule.thicknesses.items()):
-        if thickness and thickness > 0:
-            windows[round(float(thickness), 1)].append(symbol)
+    for symbol in sorted(schedule.thicknesses):
+        for thickness in schedule.thickness_values(symbol):
+            if thickness and thickness > 0 and symbol not in windows[round(float(thickness), 1)]:
+                windows[round(float(thickness), 1)].append(symbol)
     return [{"thickness_mm": t, "symbols": symbols, "low_mm": round(t - weight_mm, 1), "high_mm": round(t + weight_mm, 1)}
             for t, symbols in sorted(windows.items())]
 
@@ -629,19 +653,27 @@ def _series(bands: list[dict[str, Any]], tolerance_pt: float) -> set[int]:
 # ---------------------------------------------------------------------------------------------
 # 帯の脇の符号
 # ---------------------------------------------------------------------------------------------
-def _labels_near(band: dict[str, Any], tokens: list[tuple[str, float, float, float, float]],
-                 size: tuple[float, float], schedule: WallSchedule, touching: bool = False) -> list[tuple[str, str]]:
-    """帯の脇（帯の縁から文字の高さ 1 つ分まで・帯の長さの中）にある、符号表の符号（符号, 種類の家族）。
-    符号は部材の線のすぐ脇に書かれる。通りから離れた腰壁の帯に、通りの上の梁の符号を拾わない"""
+def _schedule_labels(tokens: list[tuple[str, float, float, float, float]], schedule: WallSchedule) \
+        -> list[tuple[str, set[str], float, float, float, float]]:
+    """頁の文字のうち符号表の符号だけ（符号・種類・中心 x・中心 y・幅・高さの割合）。頁ごとに 1 回だけ作る"""
     from src.services.member_schedule_service import normalize_symbol
 
     out = []
-    width, height = size
     for text, cx, cy, w, h in tokens:
         symbol = normalize_symbol(text.strip("[]<>【】()〔〕〈〉≪≫《》"))
         types = schedule.types.get(symbol)
-        if not types:
-            continue
+        if types:
+            out.append((symbol, types, cx, cy, w, h))
+    return out
+
+
+def _labels_near(band: dict[str, Any], labels: list[tuple[str, set[str], float, float, float, float]],
+                 size: tuple[float, float], touching: bool = False) -> list[tuple[str, str]]:
+    """帯の脇（帯の縁から文字の高さ 1 つ分まで・帯の長さの中）にある、符号表の符号（符号, 種類の家族）。
+    符号は部材の線のすぐ脇に書かれる。通りから離れた腰壁の帯に、通りの上の梁の符号を拾わない"""
+    out = []
+    width, height = size
+    for symbol, types, cx, cy, w, h in labels:
         x, y = cx * width, cy * height
         text_height = min(w * width, h * height)
         # touching: 帯の中か縁のすぐ脇（文字の高さの半分まで）。部材の 2 本線の間や縁に書いた符号
@@ -750,7 +782,7 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         band["edges"] = "fill"
     candidates = raw + fills
     series = _series(candidates, weight / 2)
-    tokens = _tokens_of(words)
+    labels = _schedule_labels(_tokens_of(words), schedule)
     box = grid["box"]
     kept: list[dict[str, Any]] = []
     excluded: dict[str, dict[str, Any]] = {}
@@ -786,15 +818,16 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
             continue
         # 帯の脇の符号（符号表の種類）。その符号の部材の幅と帯の幅が合う時だけ、その部材の線とみなして外す。
         # 脇にあるだけでは外さない（岐阜: 腰壁の脇に鉄骨梁 SB35・別の壁 W46 の符号があり、腰壁を外していた）
-        near = _labels_near(band, tokens, page.size, schedule)
+        near = _labels_near(band, labels, page.size)
         same_width = [(s, f) for s, f in near
-                      if (w := (schedule.thicknesses.get(s) if f == "wall" else schedule.widths.get(s))) is not None
-                      and abs(w - width_mm) <= weight_mm]
+                      if any(abs(w - width_mm) <= weight_mm
+                             for w in (schedule.thickness_values(s) if f == "wall" else
+                                       ((schedule.widths[s],) if s in schedule.widths else ())))]
         beams = sorted({s for s, f in same_width if f == "beam"})
         walls = sorted({s for s, f in same_width if f == "wall"})
         # 鉄骨: 符号表の鉄骨の符号が帯に接する時（鉄骨の部材の 2 本線の間や縁に書いた符号）。符号表の鉄骨の幅は空が多いので
         # 幅では見ない。帯から離れた鉄骨の符号では外さない（岐阜: 腰壁から約 0.6m 離れた鉄骨梁 SB35 の符号）
-        steel = sorted({s for s, f in _labels_near(band, tokens, page.size, schedule, touching=True) if f == "steel"})
+        steel = sorted({s for s, f in _labels_near(band, labels, page.size, touching=True) if f == "steel"})
         if steel:
             drop("steel", band, note="・".join(steel))
             continue
@@ -819,7 +852,8 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
               "size_pt": [round(page.size[0], 2), round(page.size[1], 2)]}
     if len(public) > MAX_BANDS:
         result["bands_omitted"] = len(public) - MAX_BANDS     # 黙って捨てない（見張りが聞く側に回す）
-    result["total_length_mm"] = round(sum(b["length_mm"] for b in public))
+        result["omitted_length_mm"] = round(sum(b["length_mm"] for b in public[MAX_BANDS:]))
+    result["total_length_mm"] = round(sum(b["length_mm"] for b in public[:MAX_BANDS]))
     return result
 
 
@@ -971,6 +1005,7 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
         out["total_length_mm"] = result.get("total_length_mm")
     if result.get("bands_omitted"):
         out["bands_omitted"] = result["bands_omitted"]
+        out["omitted_length_mm"] = result.get("omitted_length_mm")
     excluded = {reason: [entry["count"], entry["length_mm"]] for reason, entry in (result.get("excluded") or {}).items()}
     if excluded:
         out["excluded"] = excluded
@@ -983,24 +1018,27 @@ def schedule_from_rows(rows: Iterable[Any]) -> WallSchedule:
     """符号表の行（member_schedules）から WallSchedule を作る。幅・厚さは m で保存されているので mm にする"""
     from src.services.member_schedule_service import normalize_symbol
 
-    thicknesses: dict[str, float] = {}
     types: dict[str, set[str]] = defaultdict(set)
-    widths: dict[str, float] = {}
+    walls: dict[str, set[float]] = defaultdict(set)
+    beams: dict[str, set[float]] = defaultdict(set)
+
+    def value(row, key):
+        return row.get(key) if isinstance(row, dict) else getattr(row, key, None)
+
     for row in rows:
-        get = row.get if isinstance(row, dict) else (lambda key, r=row: getattr(r, key, None))
-        symbol = normalize_symbol(str(get("symbol") or ""))
-        member_type = str(get("member_type") or "").upper()
+        symbol = normalize_symbol(str(value(row, "symbol") or ""))
+        member_type = str(value(row, "member_type") or "").upper()
         if not symbol or not member_type:
             continue
         types[symbol].add(member_type)
-        width = get("width")
+        width = value(row, "width")
         if isinstance(width, (int, float)) and math.isfinite(width) and width > 0:
-            if member_type == "WAL":
-                # 階ごとに違う厚さが書かれた時は、全部の厚さを窓にする（読み違いを狭めない）
-                thicknesses.setdefault(symbol, round(width * 1000.0, 1))
-            else:
-                widths.setdefault(symbol, round(width * 1000.0, 1))
-    return WallSchedule(thicknesses=thicknesses, types=dict(types), widths=widths)
+            # 階ごとに違う厚さ（幅）が書かれた時は、全部を持つ（読み違いを狭めない・行の順で結果を変えない）
+            (walls if member_type == "WAL" else beams)[symbol].add(round(width * 1000.0, 1))
+    thicknesses = {symbol: min(values) for symbol, values in walls.items()}
+    variants = {symbol: tuple(sorted(values)) for symbol, values in walls.items() if len(values) > 1}
+    widths = {symbol: min(values) for symbol, values in beams.items()}
+    return WallSchedule(thicknesses=thicknesses, types=dict(types), widths=widths, variants=variants)
 
 
 __all__ = [

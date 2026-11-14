@@ -11,7 +11,11 @@
 - 立上り（roof_upstands）・伏図だけの壁（plan_only）は本物の RC だが、その階の壁の答えの外。帯が重なれば「本物（答えの外）」
 - 答えに重ならない帯は「誤りの候補」。通り芯からの位置と長さを出す（人が絵で梁・鉄骨・図の外・その他に分ける）
 
-使い方: python3 -I wall_band_product_score.py <製品の結果.json> <案件の答えの置き場> <頁:答え[:通り芯]>... [--reach-mm 1100] [--out 結果.json]
+- 答えに重ならない帯は、人が絵で分けた置き場（--categories・wall-bands-not-in-answers.json）があれば、その分け方で数える
+  （頁・通り・向きが同じで、ずれの差 100mm・長さの差 1 割の中）。分けていない帯は「分けていない」
+
+使い方: python3 -I wall_band_product_score.py <製品の結果.json> <案件の答えの置き場> <頁:答え[:通り芯]>... [--reach-mm 1100]
+        [--categories 分け方.json] [--out 結果.json]
   例: ... gifu.json answers/structural-set-2093 38:walls-1f-elevations.json:grid-p38.json 39:walls-2f-elevations.json:grid-p39.json
 """
 import argparse
@@ -166,9 +170,19 @@ def main():
     parser.add_argument("answers")
     parser.add_argument("pages", nargs="+", help="頁:答えのファイル[:通り芯のファイル]")
     parser.add_argument("--reach-mm", type=float, default=1100.0, help="通り芯から帯の芯までの許し（岐阜の腰壁面は柱芯から 730）")
+    parser.add_argument("--categories", help="答えに重ならない帯を人が分けた置き場（wall-bands-not-in-answers.json）")
     parser.add_argument("--out")
     args = parser.parse_args()
     results = json.loads(Path(args.result).read_text(encoding="utf-8"))["pages"]
+    known = json.loads(Path(args.categories).read_text(encoding="utf-8"))["items"] if args.categories else []
+
+    def category_of(page, item):
+        for entry in known:
+            if (str(entry["page"]) == str(page) and entry["line"] == item["line"] and entry["orient"] == item["orient"]
+                    and abs(entry["offset_mm"] - item["offset_mm"]) <= 100
+                    and abs(entry["length_mm"] - item["length_mm"]) <= 0.1 * max(entry["length_mm"], 1)):
+                return entry["category"]
+        return "分けていない"
     folder = Path(args.answers)
     report = {}
     for spec in args.pages:
@@ -191,15 +205,24 @@ def main():
         summary["seconds"] = result.get("seconds")
         summary["measures"] = {k: result["measures"].get(k) for k in ("scale", "wall_face", "default_wall")}
         summary["missed"] = [r for r in rows if r["group"] == "wall" and r.get("found") is False]
+        categories = {}
+        for item in summary["unmatched_items"]:
+            item["category"] = category_of(page, item)
+            entry = categories.setdefault(item["category"], [0, 0])
+            entry[0] += 1
+            entry[1] += item["length_mm"]
+        summary["unmatched_categories"] = categories
         report[page] = summary
         print(f"== 頁 {page}: 帯 {summary['bands']} 本 {summary['band_length_mm'] / 1000:.1f}m・"
               f"種類ごと {summary['kinds']}・本物（答えの外）{summary['real_outside_found']}/{summary['real_outside_total']}・"
               f"答えに重ならない帯 {summary['unmatched']} 本 {summary['unmatched_length_mm'] / 1000:.1f}m・"
               f"外した {summary['excluded']}・{summary['seconds']} 秒")
+        for name, (count, length) in sorted(categories.items(), key=lambda kv: -kv[1][1]):
+            print(f"   答えの外の帯の分け方: {name} {count} 本 {length / 1000:.1f}m")
         for row in summary["missed"]:
             print(f"   見つからない: {row['line']} {row.get('bay', '')} {row['kind']} 覆う {row['covered_mm']}/{row['need_mm']}mm")
-        for item in summary["unmatched_items"][:15]:
-            print(f"   答えの外の帯: {item['line']} {item['offset_mm']:+}mm {item['orient']} 長さ {item['length_mm']} "
+        for item in [i for i in summary["unmatched_items"] if i["category"] == "分けていない"][:15]:
+            print(f"   分けていない帯: {item['line']} {item['offset_mm']:+}mm {item['orient']} 長さ {item['length_mm']} "
                   f"幅 {item['width_mm']} {item['kind']} {item['place']} 網掛け {item['hatch']}")
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
