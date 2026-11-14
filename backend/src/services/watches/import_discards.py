@@ -20,7 +20,7 @@ import unicodedata
 
 from typing import Any
 
-from .core import Option, Suspicion, fingerprint_of
+from .core import Option, Suspicion, amount_number, fingerprint_of
 
 SETTING_DISCARDS = "import_discards"
 MAX_ENTRIES = 300
@@ -292,12 +292,12 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
             explained[floor_id] = total["void_area_m2"]
         parts = []
         if total["open_regions"]:
-            parts.append(f"梁で閉じない区画 {total['open_regions']} 件 約 {total['open_area_m2']:,.0f}㎡（建物の外を含む）")
+            parts.append(f"梁で閉じない区画 {total['open_regions']} 件 約 {amount_number(total['open_area_m2'])}㎡（建物の外を含む）")
         if total["void_bays"]:
-            parts.append(f"文字や AI の判断で床にしなかった区画 {total['void_bays']} 件 約 {total['void_area_m2']:,.0f}㎡"
+            parts.append(f"文字や AI の判断で床にしなかった区画 {total['void_bays']} 件 約 {amount_number(total['void_area_m2'])}㎡"
                          + (f"（{'・'.join(texts[:5])}）" if texts else "") + "は覆う側に数えた")
         if total["conflict_bays"]:
-            parts.append(f"符号が食い違って区画から作らなかった所 {total['conflict_bays']} 件 約 {total['conflict_area_m2']:,.0f}㎡")
+            parts.append(f"符号が食い違って区画から作らなかった所 {total['conflict_bays']} 件 約 {amount_number(total['conflict_area_m2'])}㎡")
         skipped = sorted({f for e in items for f in e.get("skipped_floors") or []})
         if skipped:
             parts.append(f"図名・頁の中の図の題の 2 つ目以降の階 {'・'.join(skipped)} を取り込まなかった（図面のそろいで聞く）")
