@@ -101,3 +101,39 @@ def test_the_floor_with_more_columns_gives_the_frame():
 def test_a_narrow_fit_is_not_used_for_a_scale():
     assert fit_line([(0.50, 0.0), (0.52, 8.4)]) is None
     assert fit_line([(0.50, 0.0), (0.60, 8.4)])["span_m"] == pytest.approx(8.4)
+
+
+async def test_frames_are_loaded_from_the_members_of_the_project(async_db_session, test_organization, test_user):
+    """DB の部材（図面・頁・箱・通り芯の名前・図の座標）から、案件の図面ごとの対応を読む。ほかの案件の部材は混ぜない"""
+    from uuid import uuid4
+
+    from src.db.models import Drawing, Floor, Member, Project
+    from src.services.page_frames import load_page_frames
+
+    def project_with_columns(name: str, shift: float):
+        project = Project(id=uuid4(), name=name, organization_id=test_organization.id, created_by=test_user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        drawing = Drawing(id=uuid4(), project_id=project.id, filename="構造図.pdf", mime="application/pdf", size_bytes=1,
+                          page_count=3, path="/nonexistent", content_sha256="abc")
+        members = []
+        for i, (gx, rx) in enumerate(XR.items()):
+            for j, (gy, ry) in enumerate(YR.items()):
+                members.append(Member(
+                    id=uuid4(), floor_id=floor.id, name="C1", type="COL", width=0.6, depth=0.6, height=3.0,
+                    pos_x=i * SPAN_M + shift, pos_y=j * SPAN_M, pos_z=1.5, source_drawing_id=drawing.id, source_page=2,
+                    source_bbox=[rx + shift / 1000 - 0.006, ry - 0.006, rx + shift / 1000 + 0.006, ry + 0.006],
+                    ai_extracted={"input_evidence": {"placement": {"grid_x": gx, "grid_y": gy}}}))
+        return project, floor, drawing, members
+
+    mine = project_with_columns("取込の対応", 0.0)
+    other = project_with_columns("ほかの案件", 3.0)
+    for project, floor, drawing, members in (mine, other):
+        async_db_session.add_all([project, floor, drawing])
+        await async_db_session.commit()
+        async_db_session.add_all(members)
+        await async_db_session.commit()
+    frames = await load_page_frames(async_db_session, mine[0].id)
+    assert list(frames) == [str(mine[2].id)] and list(frames[str(mine[2].id)]) == [2]
+    frame = frames[str(mine[2].id)][2]
+    assert frame["source"] == "import_grid" and frame["points"] == 6
+    assert frame["x"] == pytest.approx(XR) and frame["model_x"]["X3"] == pytest.approx(16.8, abs=0.01)

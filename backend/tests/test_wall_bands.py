@@ -629,3 +629,119 @@ def test_plan_page_without_text_keeps_the_reason_in_the_record(tmp_path, monkeyp
     bands = record["pages"]["1"]["wall_bands"]
     assert bands["status"] == "no_text"
     assert bands["reason"].startswith("この図面からは部材を取り込んでいないので、図面と建物の位置の対応が分かりません")
+
+
+# ---------------------------------------------------------------------------------------------
+# 直し 2（通り芯の記号の書き方）・5（斜めの線）・6（厚さを外から渡す）と、図枠の「A1=1:50」
+# ---------------------------------------------------------------------------------------------
+def labelled_words(x_names: list[str], y_names: list[str], x_row: bool = True, extra: tuple = ()) -> list[dict]:
+    """通り芯の記号を差し替えた頁の文字。x_row=False は図を回した形（x_names を縦一列・y_names を横一列に置く）"""
+    words = [w for w in page_words() if w["text"] not in XS and w["text"] not in YS]
+    if x_row:
+        words += [word(name, x, 720.0) for name, x in zip(x_names, XS.values())]
+        words += [word(name, 120.0, y) for name, y in zip(y_names, YS.values())]
+    else:
+        words += [word(name, x, 720.0) for name, x in zip(y_names, XS.values())]
+        words += [word(name, 120.0, y) for name, y in zip(x_names, YS.values())]
+    return words + list(extra)
+
+
+def test_digit_and_letter_and_iroha_labels_make_a_grid():
+    for xs, ys in ((["1", "2", "3", "4"], ["A", "B", "C"]), (["い", "ろ", "は", "に"], ["1", "2", "3"]),
+                   (["イ", "ロ", "ハ", "ニ"], ["A", "B", "C"])):
+        result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=labelled_words(xs, ys))
+        assert result["status"] == "ok", (xs, ys, result.get("reason"))
+        assert [band["line"] for band in result["bands"]] == [ys[1]]
+
+
+def test_same_label_kind_on_both_axes_gives_the_reason():
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=labelled_words(["1", "2", "3", "4"], ["1", "2", "3"]))
+    assert result["status"] == "no_grid" and "同じ書き方（数字だけ）" in result["reason"]
+
+
+def test_rotated_figure_takes_the_direction_from_the_arrangement_not_from_dimension_numbers():
+    """図を回して X の記号が縦一列・Y の記号が横一列に並ぶ図面（則武の形）。寸法の数字の並び（75・90…／15・25…）・
+    部屋の番号（101・102…）・注記の中の近い仮名（は・ハ・ロ・イ）を通り芯の記号にしない"""
+    noise = tuple(word(text, 220.0 + i * 40.0, 690.0) for i, text in enumerate(["75", "90", "105", "120", "135"]))
+    noise += tuple(word(text, 220.0 + i * 40.0, 680.0) for i, text in enumerate(["15", "25", "35", "45", "55"]))
+    noise += tuple(word(text, 220.0 + i * 40.0, 660.0) for i, text in enumerate(["101", "102", "103", "104", "105"]))  # 部屋の番号
+    noise += tuple(word(text, 300.0 + i * 9.0, 640.0, 4.0) for i, text in enumerate(["は", "ハ", "ロ", "イ", "い"]))  # 注記の字
+    words = labelled_words(["X1", "X2", "X3"], ["Y1", "Y2", "Y3", "Y4"], x_row=False, extra=noise)
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["X2"]
+    assert result["measures"]["scale"]["mm_per_pt"] == pytest.approx(MM_PER_PT, rel=0.01)
+
+
+def test_paper_named_with_an_equals_sign_is_not_the_scale_of_another_paper():
+    """「A1=1:50」は A3 の頁の縮尺にしない（則武の図枠。A3 で読むと 1/50 になり、寸法の文字と食い違う）"""
+    words = page_words(scale_text="A1=1:50")
+    assert WB.title_scales(words, (W, H)) == []
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and result["measures"]["scale"]["source"] == "text"
+
+
+def test_slanted_structural_lines_are_counted_and_warned():
+    slanted = [Segment(220.0 + i * 6.0, 250.0, 300.0 + i * 6.0, 330.0, STRUCT) for i in range(20)]
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]) + slanted)
+    assert result["status"] == "ok" and result["measures"]["slanted"]["share"] > WB.SLANTED_WARN
+    assert any("斜め" in text for text in result["warnings"])
+    assert WB.compact_record(result)["warnings"] == result["warnings"]
+    plain = read(h_band(YS["Y2"], XS["X1"], XS["X2"]))
+    assert plain["measures"]["slanted"]["share"] == 0.0 and "warnings" not in plain
+
+
+def test_thickness_can_be_given_from_outside_the_schedule():
+    """壁の厚さは、符号表の壁リストでなくても、呼ぶ側が渡せる（人が答えた厚さなど）。渡した厚さの窓で帯を読み、
+    記録の壁リストの鍵に残る"""
+    answered = WallSchedule(thicknesses={"人の答え": 150.0})
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"], width_mm=150.0), schedule=answered)
+    assert result["status"] == "ok" and len(result["bands"]) == 1 and result["bands"][0]["thickness_mm"] == 150.0
+    assert answered.key() == [["人の答え", [150.0]]]
+
+
+def test_a_row_written_at_both_ends_wins_over_a_row_of_member_symbols_of_the_same_count():
+    """記号の数が同じ時は、図の反対の端にも同じ記号がある並びを通り芯にする（則武: 基礎梁の符号 FG3・FG4 の並びと
+    Y1・Y2 の並び）"""
+    names = ["Y1", "Y2", "Y3", "Y4"]
+    members = [word(text, x, 690.0) for text, x in zip(["FG1", "FG2", "FG3", "FG4"], [230.0, 300.0, 370.0, 440.0])]
+    words = members + labelled_words(["X1", "X2", "X3"], names, x_row=False)          # 部材の符号を先に置く
+    words += [word(name, x, 110.0) for name, x in zip(names, XS.values())]            # 反対の端（上）にも同じ記号
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["X2"]
+    assert result["grid"]["x"].keys() == set(names)
+
+
+def test_bands_of_the_second_weight_are_counted_but_not_candidates():
+    """躯体より細い群（長さ 5% 以上）の 2 本線の帯は候補にせず、外した物（thinner_lines）に数と長さを残す（直し 4・
+    排水処理棟の W15A 0.36pt）。躯体の帯と同じ所の細い線は数えない"""
+    mid = 0.36
+    thin_wall = v_band(XS["X3"], YS["Y1"], YS["Y2"], weight=mid)
+    inside = h_band(YS["Y2"], XS["X1"], XS["X2"], width_mm=120.0, weight=mid)      # 躯体の帯の中の細い線
+    filler_mid = [Segment(210.0, 500.0 + i * 3, 330.0, 500.0 + i * 3, mid) for i in range(8)]   # 細い群を 5% 以上に
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]) + thin_wall + inside + filler_mid)
+    assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["Y2"]
+    assert result["measures"]["weight"]["second"] == mid
+    entry = result["excluded"]["thinner_lines"]
+    assert entry["count"] == 1 and entry["length_mm"] == pytest.approx(8400, rel=0.02)
+    assert entry["samples"][0]["line"] == "X3"
+
+
+def test_label_rows_inside_the_figure_are_not_grid_labels():
+    """通り芯の記号は図の外（反対の向きの通り芯の並びの外）に書く。図の中の部材の符号の並び（両端に同じ符号がある
+    基礎梁の FG1〜FG4）を、同じ数・両端の記号の通り芯の並びと取り違えない（則武）"""
+    names = ["Y1", "Y2", "Y3", "Y4"]
+    inside = [word(text, x, y) for y in (200.0, 250.0)
+              for text, x in zip(["FG1", "FG2", "FG3", "FG4"], [230.0, 300.0, 370.0, 440.0])]
+    words = inside + labelled_words(["X1", "X2", "X3"], names, x_row=False)
+    words += [word(name, x, 110.0) for name, x in zip(names, XS.values())]
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and result["grid"]["x"].keys() == set(names)
+
+
+def test_plain_labels_closer_than_their_size_are_not_grid_labels():
+    """頭の文字の無い記号（いろは・英字・数字）は、記号の字の幅の何倍か離れて並ぶ。注記の中の「イ ロ ハ ニ ホ」の
+    ように字が詰まって並ぶ物を通り芯にしない"""
+    note = [word(text, 300.0 + i * 9.0, 640.0, 4.0) for i, text in enumerate(["イ", "ロ", "ハ", "ニ", "ホ"])]
+    words = note + labelled_words(["X1", "X2", "X3"], ["Y1", "Y2", "Y3", "Y4"], x_row=False)
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
+    assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["X2"]

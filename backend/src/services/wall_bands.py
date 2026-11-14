@@ -97,6 +97,7 @@ class PageLines:
     fills: list[tuple[float, float, float, float]] = field(default_factory=list)
     lengths: dict[float, float] = field(default_factory=dict)              # 線の太さ（0.01pt 刻み）→ 長さの合計
     weighted: list[tuple[float, float, float, float]] = field(default_factory=list)  # 全部の線分の (中点 x, 中点 y, 太さの群, 長さ)
+    slanted: list[tuple[float, float, float, float]] = field(default_factory=list)   # 軸に平行でない線分の (中点 x, 中点 y, 太さの群, 長さ)
     segments: int = 0
 
     def lengths_in(self, box: list[float]) -> dict[float, float]:
@@ -252,6 +253,7 @@ def _add_segment(page: PageLines, lengths: dict[float, float], a: tuple[float, f
     if abs(dy) <= AXIS_SLOPE * abs(dx) or abs(dx) <= AXIS_SLOPE * abs(dy):
         page.axis.append(Segment(a[0], a[1], b[0], b[1], width, dashed))
         return
+    page.slanted.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, weight, length))
     angle = math.degrees(math.atan2(abs(dy), abs(dx)))
     if 30.0 <= angle <= 60.0:
         page.diagonals.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
@@ -291,54 +293,145 @@ def structural_weight(lengths: dict[float, float]) -> dict[str, Any]:
     if share > INDISTINCT_SHARE:
         return {"weight": None, "classes": listed, "share": round(share * 100, 1),
                 "reason": f"一番太い群 {weight}pt が線の長さの {round(share * 100)}%（線の太さで躯体を見分けられない）"}
-    return {"weight": weight, "classes": listed, "share": round(share * 100, 1)}
+    out = {"weight": weight, "classes": listed, "share": round(share * 100, 1)}
+    thinner = [item for item in major if item[0] < weight]
+    if thinner:
+        # 2 番目に太い群（長さ 5% 以上）。この太さの 2 本線の帯は候補にせず、数と長さを残す（直し 4・排水処理棟の W15A は
+        # 0.36pt で、ほかの壁 0.6pt より細い。候補にした時の得と誤りを棚で数えてから決める）
+        out["second"] = max(thinner)[0]
+    return out
 
 
 _LABEL = re.compile(r"^([A-Za-z]{0,3})(\d{1,3})([a-z]?)$")
+_LETTER = re.compile(r"^([A-Z])['’]?$")
+IROHA = "いろはにほへとちりぬるをわかよたれそつねならむうゐのおくやまけふこえてあさきゆめみしゑひもせす"
+# 数字だけ・英字 1 字・いろはの通り芯の記号（2026-11-15 壁打ちの直し 2）。寸法の文字（「75」「105」）や断面の印と
+# 分けるため、数字だけは番号 DIGIT_LABEL_MAX まで、どれも並びの半分以上が 1 ずつ進む物だけを通り芯にする
+DIGIT_LABEL_MAX = 60
+LABEL_GAP_SIZES = 2.5      # 頭の文字の無い記号の間は、記号の字の幅（縦一列は高さ）のこの倍より離れる（注記の「イ・ロ・ハ」と分ける）
+LABEL_KIND_NAMES = {"#数字": "数字だけ", "#英字": "英字 1 字", "#いろは": "いろは"}
+
+
+def _label_key(text: str) -> tuple[str, int] | None:
+    """通り芯の記号の候補の（書き方の種類, 並びの番号）。頭の文字つき（X1・XA5・Y2a）は頭の文字、数字だけは「#数字」、
+    英字 1 字（A・B…）は「#英字」、いろは（い・ろ・は／イ・ロ・ハ）は「#いろは」。候補でなければ None"""
+    match = _LABEL.match(text)
+    if match:
+        return (match.group(1).upper() or "#数字"), int(match.group(2))
+    match = _LETTER.match(text)
+    if match:
+        return "#英字", ord(match.group(1)) - ord("A") + 1
+    plain = unicodedata.normalize("NFKC", text).strip()
+    if len(plain) == 1:
+        hira = chr(ord(plain) - 0x60) if "ァ" <= plain <= "ヶ" else plain
+        if hira in IROHA:
+            return "#いろは", IROHA.index(hira) + 1
+    return None
+
+
+def _plain_kind_ok(kind: str, numbers: list[int], positions: list[float], sizes: list[float]) -> bool:
+    """頭の文字の無い書き方（数字だけ・英字・いろは）は、番号が重ならずに順に進み、並びの半分以上が 1 ずつ進み、
+    隣の記号と字の幅の LABEL_GAP_SIZES 倍より離れる物だけ。数字だけは番号の上限も見る（寸法の文字・部屋の番号と分ける）"""
+    if not kind.startswith("#"):
+        return True
+    if kind == "#数字" and max(numbers) > DIGIT_LABEL_MAX:
+        return False
+    steps = [b - a for a, b in zip(numbers, numbers[1:])]
+    if not steps or not (all(step > 0 for step in steps) or all(step < 0 for step in steps)):
+        return False
+    if sum(1 for step in steps if abs(step) == 1) * 2 < len(steps):
+        return False
+    return all(b - a > LABEL_GAP_SIZES * max(sa, sb)
+               for (a, sa), (b, sb) in zip(zip(positions, sizes), list(zip(positions, sizes))[1:]))
 
 
 def grid_label_lines(tokens: list[tuple[str, float, float, float, float]],
                      exclude: set[str]) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
-    """通り芯の記号の並び（X の記号の横一列・Y の記号の縦一列）。[(記号, 位置の割合)] を位置の順で返す。
+    """通り芯の記号の並び（横一列の記号 → 縦の通り芯・縦一列の記号 → 横の通り芯）。[(記号, 位置の割合)] を位置の順で返す。
+    名前（X・Y）ではなく並びの向きで決めるので、図を回して X の記号が縦に並ぶ図面（則武）も読む。見つからない時の理由は
+    grid_label_reason"""
+    x_labels, y_labels, _reason = _grid_label_lines(tokens, exclude)
+    return x_labels, y_labels
 
-    通り芯の記号は、同じ頭の文字（X・XA・Y・YA…）で、並びの順に番号が増える（減る）。梁・床の符号（b1・cb150b・S1）も
-    縦や横に並ぶことがあるので、頭の文字ごとに並びを探し、番号が順に並ぶ物だけを採る（2026-11-15: 基準の 157 部材の
-    図で、梁の符号の縦の並びを Y の通り芯と取り違えた）。符号表の符号（exclude）は候補から外す。
-    横一列と縦一列で同じ頭の文字は使わない（X が数字だけ・Y も数字だけの図は読まない）"""
+
+def grid_label_reason(tokens: list[tuple[str, float, float, float, float]], exclude: set[str]) -> str | None:
+    """通り芯の記号の並びが決まらない理由（決まれば None）"""
+    return _grid_label_lines(tokens, exclude)[2]
+
+
+def _grid_label_lines(tokens, exclude):
+    """通り芯の記号は、同じ書き方（頭の文字 X・XA・Y・YA…／数字だけ／英字／いろは）で、並びの順に番号が増える（減る）。
+    梁・床の符号（b1・cb150b・S1）も縦や横に並ぶことがあるので、書き方ごとに並びを探し、番号が順に並ぶ物だけを採る
+    （2026-11-15: 基準の 157 部材の図で、梁の符号の縦の並びを Y の通り芯と取り違えた）。符号表の符号（exclude）は外す。
+    横一列と縦一列が同じ書き方の時は、どちらの向きの通り芯か決められないので読まない（理由を返す）"""
     from src.services.member_schedule_service import normalize_symbol
 
-    groups: dict[str, list[tuple[str, int, float, float]]] = defaultdict(list)
-    for text, cx, cy, _w, _h in tokens:
-        match = _LABEL.match(text)
-        if not match or normalize_symbol(text) in exclude:
+    groups: dict[str, list[tuple[str, int, float, float, float, float]]] = defaultdict(list)
+    for text, cx, cy, w, h in tokens:
+        key = _label_key(text)
+        if key is None or normalize_symbol(text) in exclude:
             continue
-        groups[match.group(1).upper()].append((text, int(match.group(2)), cx, cy))
+        groups[key[0]].append((text, key[1], cx, cy, w, h))
 
-    def best(across: int, along: int) -> tuple[str, list[tuple[str, float]]]:
-        """頭の文字ごとに、across の向きにそろう（頁の 0.8% の中）並びのうち、記号の種類が一番多く、番号が順に並ぶ物"""
-        chosen: tuple[str, list[tuple[str, float]]] = ("", [])
+    def repeats(items, row, row_across: float, across: int, along: int) -> int:
+        """並びの記号のうち、図の反対の端（並びの向きの同じ位置・別の行）にも同じ記号がある数"""
+        return sum(1 for text, (_n, position, _s) in row
+                   if any(item[0] == text and abs(item[along] - position) <= 0.008 and abs(item[across] - row_across) > 0.05
+                          for item in items))
+
+    def candidates(across: int, along: int) -> list[tuple[tuple[int, int], str, list[tuple[str, float]], float]]:
+        """書き方ごとに、across の向きにそろう（頁の 0.8% の中）並びで、番号が順に並ぶ物の候補（順位・書き方・記号・行の位置）"""
+        found = []
         for prefix, items in groups.items():
             ordered = sorted(items, key=lambda item: item[across])
             start = 0
             for end in range(len(ordered)):
                 while ordered[end][across] - ordered[start][across] > 0.008:
                     start += 1
-                line: dict[str, tuple[int, float]] = {}
+                line: dict[str, tuple[int, float, float]] = {}
                 for text, number, *position in ordered[start:end + 1]:
-                    line.setdefault(text, (number, position[along - 2]))
+                    # position = [cx, cy, w, h]。並びの向きの位置と、その向きの字の大きさ
+                    line.setdefault(text, (number, position[along - 2], position[along]))
                 row = sorted(line.items(), key=lambda kv: kv[1][1])
-                numbers = [n for _t, (n, _p) in row]
+                numbers = [n for _t, (n, _p, _s) in row]
                 steps = [b - a for a, b in zip(numbers, numbers[1:])]
                 monotonic = all(step >= 0 for step in steps) or all(step <= 0 for step in steps)
-                if len(row) > len(chosen[1]) and len(set(numbers)) >= 2 and monotonic:
-                    chosen = (prefix, [(text, position) for text, (_n, position) in row])
-        return chosen
+                if len(row) < 2 or len(set(numbers)) < 2 or not monotonic:
+                    continue
+                if not _plain_kind_ok(prefix, numbers, [p for _t, (_n, p, _s) in row], [s for _t, (_n, _p, s) in row]):
+                    continue
+                row_across = statistics.median(item[across] for item in ordered[start:end + 1])
+                found.append(((len(row), repeats(items, row, row_across, across, along)), prefix,
+                              [(text, position) for text, (_n, position, _s) in row], row_across))
+        found.sort(key=lambda c: c[0], reverse=True)
+        return found
 
-    x_prefix, x_labels = best(3, 2)        # 横一列（同じ高さ cy）に並ぶ記号 → 縦の通り芯の位置は cx
-    y_prefix, y_labels = best(2, 3)        # 縦一列（同じ横位置 cx）に並ぶ記号 → 横の通り芯の位置は cy
-    if x_prefix == y_prefix:
-        return [], []
-    return x_labels, y_labels
+    def outside(row_across: float, labels: list[tuple[str, float]]) -> bool:
+        """記号の行が、反対の向きの通り芯の並びの外（図の外）にある"""
+        positions = [position for _text, position in labels]
+        return row_across < min(positions) - 0.005 or row_across > max(positions) + 0.005
+
+    # 横一列（同じ高さ cy）に並ぶ記号 → 縦の通り芯の位置は cx。縦一列（同じ横位置 cx）に並ぶ記号 → 横の通り芯の位置は cy。
+    # 通り芯の記号は図の外（反対の向きの通り芯の並びの外）に書くので、互いに外にある組の中で順位の高い組を採る
+    # （則武: 図の中の基礎梁の符号 FG3・FG4 の並びを、Y1・Y2 と同じ数・両端の記号で取り違えた）。数が多く、同じ数なら
+    # 図の反対の端にも同じ記号がある並び
+    rows, columns = candidates(3, 2), candidates(2, 3)
+    pairs = [(x[0], y[0], x, y) for x in rows for y in columns
+             if x[1] != y[1] and outside(x[3], y[2]) and outside(y[3], x[2])]
+    if pairs:
+        _xr, _yr, x_best, y_best = max(pairs, key=lambda item: (item[0][0] + item[1][0], item[0], item[1]))
+        x_prefix, x_labels, y_prefix, y_labels = x_best[1], x_best[2], y_best[1], y_best[2]
+    else:
+        x_prefix, x_labels = (rows[0][1], rows[0][2]) if rows else ("", [])
+        y_prefix, y_labels = (columns[0][1], columns[0][2]) if columns else ("", [])
+    if x_labels and y_labels and x_prefix == y_prefix:
+        kind = LABEL_KIND_NAMES.get(x_prefix, f"頭の文字「{x_prefix}」")
+        return [], [], (f"縦と横の通り芯の記号が同じ書き方（{kind}）で、どちらの向きの通り芯か決められない"
+                         "（横一列の記号と縦一列の記号が別の書き方の図面だけ読む）")
+    if len(x_labels) < 2 or len(y_labels) < 2:
+        missing = "横一列（縦の通り芯）" if len(x_labels) < 2 else "縦一列（横の通り芯）"
+        return [], [], f"通り芯の記号の{missing}の並び（2 つ以上・番号が順に並ぶ）が見つからない"
+    return x_labels, y_labels, None
 
 
 def page_grid(words: list[dict[str, Any]], size: tuple[float, float],
@@ -437,7 +530,7 @@ def page_scale(grid: dict[str, Any], words: list[dict[str, Any]], size: tuple[fl
     return {"mm_per_pt": info["mm_per_pixel"], "supporting_spans": info["supporting_spans"], "spans": info["spans"]}
 
 
-SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
+SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：=]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
 SLOPE_WORDS = re.compile(r"勾配")
 MM_PER_PT_ON_PAPER = 25.4 / 72.0                  # 紙の上の 1pt（mm）
 PAPER_LONG_SIDE_PT = {"A4": 842.0, "A3": 1191.0, "A2": 1684.0, "A1": 2384.0, "A0": 3370.0}
@@ -611,6 +704,20 @@ def _grid_check(text_grid: dict[str, Any], grid: dict[str, Any]) -> dict[str, An
     out["max_diff_pt"] = round(max(diffs), 2) if diffs else None
     out["text_only"], out["import_only"] = out["text_only"][:12], out["import_only"][:12]
     return out
+
+
+# 躯体の太さの線のうち、斜めの線の割合がこれを超える頁は注意を残す（2026-11-15 壁打ちの直し 5）。帯は軸に平行な
+# 2 本線だけを読むので、斜めに振った建物・斜めの壁は読まない（読まなかった事を数で残す）
+SLANTED_WARN = 0.10
+
+
+def slanted_share(page: PageLines, box: list[float], weight: float) -> dict[str, Any]:
+    """図の範囲の中の、躯体の太さ（weight の群）の線の長さのうち、軸に平行でない線の割合（0〜1）と長さ（pt）"""
+    x0, y0, x1, y1 = box
+    inside = lambda item: x0 <= item[0] <= x1 and y0 <= item[1] <= y1 and item[2] == weight  # noqa: E731
+    total = sum(item[3] for item in page.weighted if inside(item))
+    slanted = sum(item[3] for item in page.slanted if inside(item))
+    return {"share": round(slanted / total, 4) if total > 0 else 0.0, "length_pt": round(slanted, 1)}
 
 
 def _lines_of(words: list[dict[str, Any]]) -> list[str]:
@@ -894,8 +1001,10 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         if not words:
             return {**base, "status": "no_text",
                     "reason": f"{known}。頁に文字の層が無い（文字が線で描かれている）ので、通り芯の記号と寸法の文字も読めない"}
-        return {**base, "status": "no_grid",
-                "reason": f"{known}。頁の文字から通り芯の記号の並び（縦・横それぞれ 2 本以上）も見つからない"}
+        from src.services.drawing_text_reading import _tokens
+
+        why = grid_label_reason(_tokens(words), set(schedule.types)) or "通り芯の記号の並び（縦・横それぞれ 2 本以上）が見つからない"
+        return {**base, "status": "no_grid", "reason": f"{known}。頁の文字からも決まらない: {why}"}
     # 図の範囲は、記号の位置から決めた範囲と、通り芯の線の端から決めた範囲の両方の内側（2026-11-15 岐阜）。
     # 記号が片側だけの頁は、記号の範囲を反対側へ写すので広すぎることがあり、線の端は表題欄・詳細図の線が通り芯と
     # 同じ位置に来ると伸びる。両方の内側なら、どちらかの外れを、もう片方が抑える（通り芯そのものは必ず内側）。
@@ -939,6 +1048,12 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
     mm_per_pt = scale["mm_per_pt"]
     base["measures"]["scale"] = scale
     weight_mm = weight * mm_per_pt
+    slant = slanted_share(page, grid["box"], weight)
+    base["measures"]["slanted"] = {"share": slant["share"], "length_mm": round(slant["length_pt"] * mm_per_pt)}
+    if slant["share"] > SLANTED_WARN:
+        base.setdefault("warnings", []).append(
+            f"躯体の太さの線の {slant['share'] * 100:.0f}%（{slant['length_pt'] * mm_per_pt / 1000:.1f}m）が斜め。"
+            "軸に平行な帯だけを読むので、斜めの壁は候補にならない")
     windows = thickness_windows(schedule, weight_mm)
     base["measures"]["windows"] = windows
     base["measures"]["default_wall"] = _default_wall(words, schedule)
@@ -961,7 +1076,16 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         band["width_pt"] = band["b_at"] - band["a_at"]
         band["weight_pt"] = None
         band["edges"] = "fill"
-    candidates = raw + fills
+    second = weights.get("second")
+    thin = _pair(_join(page, second), max(low_pt, 0.0), high_pt) if second else []
+    for band in thin:
+        band["a_at"], band["b_at"] = band["a"].at, band["b"].at
+        band["width_pt"] = band["b_at"] - band["a_at"]
+        band["weight_pt"] = band["a"].width
+        band["edges"] = "dashed" if (band["a"].dashed or band["b"].dashed) else "solid"
+        band["thin"] = True
+    # 細い群の帯は最後に見る（躯体の太さの帯と同じ所の物は、その帯の一部として数えない）
+    candidates = raw + fills + thin
     series = _series(candidates, weight / 2)
     labels = _schedule_labels(_tokens_of(words), schedule)
     box = grid["box"]
@@ -969,6 +1093,8 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
     excluded: dict[str, dict[str, Any]] = {}
 
     def drop(reason: str, band: dict[str, Any], note: str | None = None) -> None:
+        if band.get("thin") and reason != "thinner_lines":
+            return           # 細い群の帯は、躯体の太さなら残る物だけを thinner_lines に数える（ほかの理由の数を変えない）
         entry = excluded.setdefault(reason, {"count": 0, "length_mm": 0.0, "samples": []})
         entry["count"] += 1
         entry["length_mm"] += (band["hi"] - band["lo"]) * mm_per_pt
@@ -1018,6 +1144,10 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         if walls:
             drop("coded_wall", band, note="・".join(walls))
             continue
+        if band.get("thin"):
+            if not any(_same_place(band, other, weight) for other in kept):
+                drop("thinner_lines", band, note=f"{band['weight_pt']}pt")   # 躯体より細い線の帯（候補にしない・数を残す）
+            continue
         band["hatch"] = _hatch_count(band, page.diagonals)
         band["labels_near"] = sorted({s for s, _f in near})[:6]
         kept.append(band)
@@ -1036,6 +1166,17 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
         result["omitted_length_mm"] = round(sum(b["length_mm"] for b in public[MAX_BANDS:]))
     result["total_length_mm"] = round(sum(b["length_mm"] for b in public[:MAX_BANDS]))
     return result
+
+
+def _same_place(band: dict[str, Any], other: dict[str, Any], tolerance_pt: float) -> bool:
+    """細い群の帯が、残した帯と同じ所（向きが同じ・細い帯の芯が残した帯の幅の中〈躯体の線 1 本分の余裕〉・
+    長さの半分以上が重なる）。躯体の壁の中の細い線（仕上げの線など）を別の壁に数えない"""
+    if other["orient"] != band["orient"]:
+        return False
+    center = (band["a_at"] + band["b_at"]) / 2
+    if not other["a_at"] - tolerance_pt <= center <= other["b_at"] + tolerance_pt:
+        return False
+    return min(other["hi"], band["hi"]) - max(other["lo"], band["lo"]) >= 0.5 * (band["hi"] - band["lo"])
 
 
 def _default_wall(words: list[dict[str, Any]], schedule: WallSchedule) -> dict[str, Any] | None:
@@ -1173,6 +1314,7 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
         "frame": {k: frame.get(k) for k in ("source", "points", "members", "from_deleted", "mm_per_pt", "mm_per_pt_axes",
                                             "residual_mm", "usable", "reason") if frame.get(k) is not None} or None,
         "grid_check": measures.get("grid_check"),
+        "slanted": measures.get("slanted"),
         "weight": {k: weight.get(k) for k in ("weight", "share", "classes") if weight.get(k) is not None} or None,
         "windows": [[w["thickness_mm"], w["low_mm"], w["high_mm"], w["symbols"]] for w in measures.get("windows") or []] or None,
         "wall_face": measures.get("wall_face"),
@@ -1181,6 +1323,8 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
         "grid_source": measures.get("grid_source"),
     }
     out["measures"] = {k: v for k, v in kept.items() if v is not None}
+    if result.get("warnings"):
+        out["warnings"] = result["warnings"]
     if result.get("grid"):
         out["grid"] = result["grid"]
     if result.get("size_pt"):
