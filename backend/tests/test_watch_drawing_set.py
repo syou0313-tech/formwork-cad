@@ -251,6 +251,24 @@ def test_members_reaching_the_noted_height_settle_the_drawing_floor():
     assert any(c["target"] == "図面の PHRF" and c["result"] == "ok" for c in checks)
 
 
+def test_several_drawing_floors_the_project_lacks_are_asked_as_one_question():
+    """取込の前の案件（公開環境の写しで 1 案件に 12 件並んだ・2026-11-14）。図面に有る階が案件に 2 つ以上無い時は、
+    1 つの問いにまとめる。階ごとの確かめた項目は残す。階が 1 つの時の鍵・題は前と同じ（上の試験）"""
+    pages = {str(n): {"title": f"{n}階伏図", "plan_extras": 1} for n in range(4, 12)}
+    pages["12"] = {"title": "R階伏図・PHR階伏図", "plan_extras": 1}
+    suspicions, checks = run(records=_records(**pages), schedules=1)
+    found = [s for s in suspicions if s.key.startswith("drawing_set:drawing_floor:")]
+    assert len(found) == 1
+    question = found[0]
+    labels = ["4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F", "PHRF"]   # 建物の下から上の順
+    assert question.location["floors"] == labels
+    assert question.title == "図面に有る 9 の階（4F・5F・6F・7F・8F・9F ほか 3）が案件にありません"
+    assert question.key == "drawing_set:drawing_floor:" + "+".join(["4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F", "PH"])
+    assert [o.value for o in question.options] == ["add", "none", "separate"] and question.recommended == "add"
+    assert "・".join(labels) + "は型枠の対象外" == question.options[1].condition
+    assert sum(1 for c in checks if c["target"].startswith("図面の ") and c["result"] == "suspect") == 9
+
+
 def test_floors_in_titles_that_the_project_has_are_not_asked_and_old_records_are_reported():
     pages = {"1": {"title": "1階伏図", "plan_extras": 1}, "2": {"title": "2階伏図"},   # 2 頁は前の版の記録
              "3": {"title": "R階伏図", "plan_extras": 1}}

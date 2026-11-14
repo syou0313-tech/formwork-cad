@@ -112,6 +112,63 @@ def _titles(drawings: list[dict], records: dict[str, dict]) -> list[tuple[str, i
     return [(name, page, title) for (name, page), title in sorted(found.items())]
 
 
+MAX_FLOORS_IN_TITLE = 6
+
+
+def _floor_order(key: str) -> tuple:
+    """階の鍵を建物の下から上の順に並べる（基礎・地下 → 1F… → RF → 塔屋 → そのほか）"""
+    match = re.fullmatch(r"(\d+)F", key)
+    if match:
+        return (2, int(match.group(1)), key)
+    basement = re.fullmatch(r"B(\d+)F?", key)
+    if basement:
+        return (1, -int(basement.group(1)), key)
+    if key in ("基礎", "F", "FL"):
+        return (0, 0, key)
+    return ({"RF": 3, "PH": 4}.get(key, 5), 0, key)
+
+
+def _drawing_floor_question(asked: list[tuple[str, dict, str]]) -> Suspicion:
+    """図面に有る階が案件に無い時の問い（1c）。階が 1 つなら前と同じ題・鍵・指紋。2 つ以上は 1 つにまとめる"""
+    keys = [key for key, _item, _text in asked]
+    labels = [item["label"] for _key, item, _text in asked]
+    name, page = asked[0][1]["pages"][0] if asked[0][1]["pages"] else ("", 0)
+    if len(asked) == 1:
+        key, item, level_text = asked[0]
+        label = labels[0]
+        return Suspicion(
+            key=f"{KIND}:drawing_floor:{key}", kind=KIND, title=f"図面に有る {label} の階が案件にありません",
+            location={"floors": [label], "drawing": name, "page": page},
+            evidence="・".join(item["evidence"][:4]) + level_text
+                     + f"。案件に {label} の階が無く、この階の床・梁・壁は部材になっていません"
+                       "（取込は図名の最初の階だけを取り込みます）",
+            low_m2=None, high_m2=None, handling="ask",
+            question=f"{label} の階を足して、その伏図（塔屋・屋上の床・梁・壁などが描かれていることがあります）を"
+                     "取り込みますか",
+            options=(Option("add", "階を足して伏図を取り込む", resolves=False),
+                     Option("none", "型枠は無い（鉄骨など）", resolves=True, condition=f"{label}は型枠の対象外"),
+                     Option("separate", "別途（この見積に含めない）", resolves=True, condition=f"{label}の型枠は別途")),
+            recommended="add", convention=22, fingerprint=fingerprint_of([KIND, "drawing_floor", key]))
+    shown = "・".join(labels[:MAX_FLOORS_IN_TITLE]) + (f" ほか {len(labels) - MAX_FLOORS_IN_TITLE}"
+                                                      if len(labels) > MAX_FLOORS_IN_TITLE else "")
+    every = "・".join(labels)
+    evidence = "；".join(f"{item['label']}: " + "・".join(item["evidence"][:2]) + level_text
+                         for _key, item, level_text in asked[:MAX_FLOORS_IN_TITLE])
+    return Suspicion(
+        key=f"{KIND}:drawing_floor:{'+'.join(keys)}", kind=KIND,
+        title=f"図面に有る {len(labels)} の階（{shown}）が案件にありません",
+        location={"floors": labels, "drawing": name, "page": page},
+        evidence=evidence + f"。案件に {every} の階が無く、これらの階の床・梁・壁は部材になっていません"
+                            "（取込は図名の最初の階だけを取り込みます）",
+        low_m2=None, high_m2=None, handling="ask",
+        question=f"{every} の階を足して、伏図を取り込みますか。一部の階だけを取り込むなら、その階を足すと残りの階で"
+                 "聞き直します",
+        options=(Option("add", "階を足して伏図を取り込む", resolves=False),
+                 Option("none", "型枠は無い（鉄骨など）", resolves=True, condition=f"{every}は型枠の対象外"),
+                 Option("separate", "別途（この見積に含めない）", resolves=True, condition=f"{every}の型枠は別途")),
+        recommended="add", convention=22, fingerprint=fingerprint_of([KIND, "drawing_floor", *keys]))
+
+
 def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], records: dict[str, dict],
                 unread: list[dict], schedules: int, boxes: list | None = None,
                 tolerance: float = 0.5, discards: list[dict] | None = None) -> tuple[list[Suspicion], list[dict]]:
@@ -222,8 +279,11 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
         checks.append(dict(watch=KIND, label=LABEL, target=f"注記の {label}", result="suspect",
                            detail=f"「{note}」（{name} の {page} 頁）"))
 
-    # 1c. 図面に有る階が案件に無い（2026-11-14・頁の 2 つ目の階を黙って落とさない）。量は外形が読めないので「不明」
-    for key, item in sorted(missing.items()):
+    # 1c. 図面に有る階が案件に無い（2026-11-14・頁の 2 つ目の階を黙って落とさない）。量は外形が読めないので「不明」。
+    # 階が 2 つ以上の時は 1 つの問いにまとめる（取込の前の案件で、図面の全部の階が 1 階ずつ並ばないように・公開環境の写しで
+    # 1 案件に 12 件並んだ・2026-11-14）。階が 1 つの時の題・鍵・指紋は前と同じ
+    asked: list[tuple[str, dict, str]] = []
+    for key, item in sorted(missing.items(), key=lambda kv: _floor_order(kv[0])):
         label = item["label"]
         level, level_text = None, ""
         for offset in item["offsets"]:
@@ -239,22 +299,11 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
             checks.append(dict(watch=KIND, label=LABEL, target=f"図面の {label}", result="ok",
                                detail=f"{level_text.lstrip('・')} の高さに、ほかの階の部材 {len(reaching)} 個が届く"))
             continue
-        name, page = item["pages"][0] if item["pages"] else ("", 0)
-        suspicions.append(Suspicion(
-            key=f"{KIND}:drawing_floor:{key}", kind=KIND, title=f"図面に有る {label} の階が案件にありません",
-            location={"floors": [label], "drawing": name, "page": page},
-            evidence="・".join(item["evidence"][:4]) + level_text
-                     + f"。案件に {label} の階が無く、この階の床・梁・壁は部材になっていません"
-                       "（取込は図名の最初の階だけを取り込みます）",
-            low_m2=None, high_m2=None, handling="ask",
-            question=f"{label} の階を足して、その伏図（塔屋・屋上の床・梁・壁などが描かれていることがあります）を"
-                     "取り込みますか",
-            options=(Option("add", "階を足して伏図を取り込む", resolves=False),
-                     Option("none", "型枠は無い（鉄骨など）", resolves=True, condition=f"{label}は型枠の対象外"),
-                     Option("separate", "別途（この見積に含めない）", resolves=True, condition=f"{label}の型枠は別途")),
-            recommended="add", convention=22, fingerprint=fingerprint_of([KIND, "drawing_floor", key])))
+        asked.append((key, item, level_text))
         checks.append(dict(watch=KIND, label=LABEL, target=f"図面の {label}", result="suspect",
                            detail="・".join(item["evidence"][:2]) + level_text))
+    if asked:
+        suspicions.append(_drawing_floor_question(asked))
     old_records = sum(1 for record in records.values() for entry in (record.get("pages") or {}).values()
                       if "伏図" in str(entry.get("title") or "") and not entry.get("plan_extras"))
     if old_records:
