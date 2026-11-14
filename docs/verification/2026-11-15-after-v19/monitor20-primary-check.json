@@ -1,0 +1,22 @@
+{
+  "checked_at_utc": "2026-11-14T21:27:47.195491+00:00",
+  "changed_lines": 4,
+  "syntax_exit_code": 0,
+  "passed_assertions": 42,
+  "script_runs": 52,
+  "all_script_exit_codes_zero": true,
+  "candidate_source_sha256": "b17febd5ed860ac3531479d1857c1bd439be3871be85cbb3adeced61dc86ba77",
+  "tested_candidate_matches_worktree": true,
+  "production_monitor_unchanged": true,
+  "configuration_or_daemon_changes": false,
+  "real_network_or_notifications": false,
+  "private_primary_validation": "/home/syou/backups/formwork-cad/after-v19-notice/monitor20-primary/monitor20-validation.json",
+  "validation_sha256": "775d5e7d5a0b799472a87db2066abc6c38b4c718ba106d4398445e30f6fe08a5",
+  "private_environment_check": "/home/syou/backups/formwork-cad/after-v19-notice/monitor20-primary-environment.json",
+  "limitations": [
+    "実際のWindows通知の到達は未確認",
+    "通常の検知は約15〜30分と確認処理の時間。WSL/cron停止時は監視も停止",
+    "退避と稼働データは同じファイルシステム",
+    "直近のcronジョブ完遂は未確認"
+  ]
+}
