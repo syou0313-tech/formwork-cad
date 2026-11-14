@@ -620,6 +620,29 @@ select json_build_object(
 """
 
 
+UNKNOWN_BASIS_SQL = """
+select json_build_object('m2', coalesce(round(sum((c ->> 'contact_area')::numeric), 1), 0),
+                         'beams', count(distinct x.member_id))::text
+  from (select distinct on (r.member_id) r.member_id, r.input_values::jsonb as iv
+          from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
+         where f.project_id = '{pid}' and r.calculation_type = 'formwork_b' and coalesce(m.is_deleted, false) = false
+           and m.type::text in ('GIR', 'BEM') and m.location_type::text = 'ABOVE_GROUND'
+         order by r.member_id, r.created_at desc) x,
+       jsonb_array_elements(coalesce(x.iv -> 'contacts', '[]'::jsonb)) c
+ where (c ->> 'deducted')::boolean and c ->> 'other_type' = 'SLB'
+"""
+
+
+def unknown_basis(pid):
+    """元請の拾い方が分からない差（2026-11-14・壁打ちの決め 2）: 製品が梁（大梁・小梁）の側面から床板との取り合いとして
+    引いた量（基準どおり・梁の側面は床板の下までの内法）。元請が梁成のままで拾っていれば、元請がこの量だけ多い。
+    元請の答えが出るまで、製品の不足と分けて区分をそろえた比べに 1 行で出す（岐阜 1,784.9㎡・2026-11-14 の写しで検算）"""
+    data = json.loads(E.psql(UNKNOWN_BASIS_SQL.format(pid=pid)) or "{}")
+    return {"beam_side_slab_m2": float(data.get("m2") or 0), "beams": int(data.get("beams") or 0),
+            "note": "製品は基準どおり梁の側面を床板の下までの内法で数える（床板との取り合いを引く）。"
+                    "元請が梁成のままで拾ったかは元請に聞いている（答えが出るまで製品の不足と分ける）"}
+
+
 def inner_faces(pid):
     """中の面の物差し（2026-11-14・反省の台帳 15）: 同じ種類の部材 A・B の組で、A の面の接触を引かずに型枠に数えた
     もの（1.0㎡ 以下の判定で残った所）。B の A への接触が B の端の面（mlit_edge_contact）か先の部材に切られた端
@@ -1200,6 +1223,8 @@ def run_case(meta, case, fast, commit, stamp, note):
         if case.get("floor_bays"):
             record["floor_bays"] = floor_bays_compare(case, pid)
         record["inner_faces"] = inner_faces(pid)
+        if answer:
+            answer["unknown_basis"] = unknown_basis(pid)
         record["class_location"] = class_location_check(pid, record.get("readiness"))
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
@@ -1364,6 +1389,10 @@ def print_table(records):
                 print("    区分をそろえた比べ（製品 − 元請）: " + " ／ ".join(
                     f"{a['group']} {float(a['diff']):+,.1f}㎡" + (f"（{a['ratio'] * 100:.1f}%）" if a.get("ratio") is not None else "")
                     for a in answer["aligned"]))
+            basis = answer.get("unknown_basis")
+            if basis:
+                print(f"    元請の拾い方が分からない差（製品の不足と分ける）: 梁の側面と床板の取り合い {basis['beam_side_slab_m2']:,.1f}㎡"
+                      f"（梁 {basis['beams']} 本・製品は基準どおり引いた量。元請が梁成のままなら元請がこれだけ多い）")
             state = answer["report_state"]
             if not state["settled"] or state["unconfirmed"]:
                 print(f"    帳票の状態（{'未確定' if not state['settled'] else '確定'}）: 未計算 {state['excluded']} 件・"
