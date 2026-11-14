@@ -926,8 +926,20 @@ def snapped_footprint_sql(footprint_sql: str) -> str:
     return f"ST_MakeValid(ST_SnapToGrid({footprint_sql}, 0.0005))"
 
 
+def column_solid_bottom_sql(member_alias: str = "m") -> str:
+    """計算の時に決めた柱の立体の下端（最下階の柱・基礎柱・2026-11-14）。決めが無ければ NULL。
+
+    services.lowest_column_records が計算のたびに calculation_reasons（calculation_type='lowest_column'）へ
+    全部の柱の決めを書き、その solid_bottom（0.5mm 格子へ揃える）を読む。部材の位置・寸法は書き換えない。
+    """
+    return (f"(SELECT ROUND((r.input_values->>'solid_bottom')::numeric / 0.0005, 0) * 0.0005 "
+            f"FROM calculation_reasons r WHERE r.member_id = {member_alias}.id "
+            f"AND r.calculation_type = 'lowest_column' AND r.input_values ? 'solid_bottom' "
+            f"ORDER BY r.created_at DESC, r.id DESC LIMIT 1)")
+
+
 def generated_solid_sql(member_alias: str = "m", floor_alias: str = "f",
-                        footprint_sql: str | None = None) -> str:
+                        footprint_sql: str | None = None, column_bottoms: bool = False) -> str:
     """パラメータから立体を作る唯一の式。全件の生成・部材単体の再生成・体積の根拠の照合が共用する。
 
     footprint_sql を渡すと m.geometry の代わりにその輪郭から作る（同じ UPDATE の中で輪郭も
@@ -943,16 +955,25 @@ def generated_solid_sql(member_alias: str = "m", floor_alias: str = "f",
     面の数・頂点の順・向きは変わらない。開口の立体（opening_service が小数 6 桁で書く）とも
     同じ値になり、戸の下端と壁の下端が 2 進の 1 単位ずれる薄い帯も生じない。
     減算の結果は丸めない（solid_components・axis_box_difference の規約）。
+
+    column_bottoms=True（形の計算の流れ・2026-11-14）: 柱は、計算の時に決めた下端（column_solid_bottom_sql・
+    最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで）から元の上端まで立てる。部材単体の再生成
+    （人の編集）は False のまま元の寸法で作り、案件は要再計算になって次の計算で決めの下端に揃う。
     """
     footprint = footprint_sql or f"{member_alias}.geometry"
+    height = f"GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3), 0.001)"
+    bottom = (f"(ROUND(COALESCE({member_alias}.pos_z, 0)::numeric / 0.0005, 0) * 0.0005"
+              f" + ROUND(COALESCE({floor_alias}.elevation, 0)::numeric, 3) - {height} / 2.0)")
+    if column_bottoms:
+        solid_bottom = (f"(CASE WHEN {member_alias}.type = 'COL' "
+                        f"THEN COALESCE({column_solid_bottom_sql(member_alias)}, {bottom}) ELSE {bottom} END)")
+        extrude_height = f"GREATEST(({bottom} + {height}) - {solid_bottom}, 0.001)"
+    else:
+        solid_bottom, extrude_height = bottom, height
     extruded = f"""ST_Translate(ST_Extrude(
         ST_Force3D({snapped_footprint_sql(footprint)}), 0, 0,
-        GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3)::float, 0.001)
-    ), 0, 0, (
-        ROUND(COALESCE({member_alias}.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
-        + ROUND(COALESCE({floor_alias}.elevation, 0)::numeric, 3)
-        - GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3), 0.001) / 2.0
-    )::float)"""
+        ({extrude_height})::float
+    ), 0, 0, ({solid_bottom})::float)"""
     return (f"ST_MakeSolid(ST_GeomFromText(ST_AsText({extruded}, 4), "
             f"ST_SRID({footprint})))")
 
@@ -970,7 +991,7 @@ GENERATE_SOLIDS = text(f"""
 -- スナップ・修復後のフットプリントが POLYGON EMPTY になる。空の ST_Extrude は
 -- Z なし立体を返し、Z 型の solid_geometry 列が拒否して UPDATE 全体（=取込・積算）が
 -- 死ぬため対象から外す（特殊型枠は A式専用で立体不要・2026-07-28 実測で根治）
-UPDATE members m SET solid_geometry = {generated_solid_sql()}
+UPDATE members m SET solid_geometry = {generated_solid_sql(column_bottoms=True)}
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL
   AND {solid_dimensions_valid_sql()}
   AND NOT ST_IsEmpty({snapped_footprint_sql("m.geometry")});
@@ -2546,6 +2567,9 @@ SELECT
     sf.is_edge_face,
     sf.is_excluded_bottom,
     sf.face_area,
+    -- 面の高さの範囲（最下階の柱の延びた分・基礎柱の分を高さで分けて根拠に残す・2026-11-14）
+    ST_ZMin(sf.face_geom) AS face_zmin,
+    ST_ZMax(sf.face_geom) AS face_zmax,
     sf.normalize_wall_faces AS is_planar_wall_face,
     -- 箱形壁の元外周だけは三角片を同じ接続面として判定する。
     -- 面の向き/位置をmember内の4境界に固定し、別平面を合算しない。

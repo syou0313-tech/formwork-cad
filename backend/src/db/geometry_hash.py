@@ -25,8 +25,12 @@ from decimal import ROUND_HALF_UP, Decimal
 # 後の部材の元の外形の中で終わる所は、先の部材の相手の中の面を数えず、後の部材の切り欠きは取り合いが 1.0㎡ 以下なら
 # 面に戻す。あわせて、梁と床板の接続を床板の面で測る通常の道でも、床板を切る先の部材が梁の面のすぐ外を占める範囲を
 # 除く（外形の帯の道と同じ）。保存済みの hash をすべて外す。
+# v19（2026-11-14・反省の台帳 19・翔さんの承認 11-14 16:5x）: 最下階の柱を基礎梁上面から、その下を基礎柱（独立基礎の
+# 上面、無ければ柱に接する基礎梁の一番低い下端）まで立てる（基準 第4編第1章第2節(2)）。柱の下端は計算のたびに部材の
+# 置かれ方から決め（services/lowest_column.py）、根拠の行 lowest_column に残して立体を作る式が読む。柱の立体がまわりの
+# 部材で変わるので、保存済みの hash をすべて外す（入力が変わった案件は要再計算の印で全部を計算し直す）。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v18-insertion"
+    "geometry-v19-lowest-column"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

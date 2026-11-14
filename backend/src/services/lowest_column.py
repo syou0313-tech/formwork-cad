@@ -29,6 +29,9 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterable, Mapping
 
+from shapely.geometry import box as _rect
+from shapely.ops import unary_union
+
 from src.services.calculation_constants import BASE_SLAB_POLICY, CONTACT_REACH_M
 
 REACH = CONTACT_REACH_M
@@ -276,3 +279,40 @@ def decide_columns(members: Iterable[PlacementMember], setting: str | None = Non
         decisions[member_id] = ColumnDecision(decision.member_id, decision.kind, decision.state, decision.original_bottom,
                                               decision.bottom, decision.reason, question, decision.foundation_column)
     return decisions
+
+
+def _covered_volume(column: PlacementMember, z0: float, z1: float, members: Iterable[PlacementMember]) -> float:
+    """柱の平面 × [z0, z1] のうち、members の箱が覆う体積（重なりは 1 回だけ）"""
+    members = [m for m in members if m.z1 > z0 and m.z0 < z1 and _plan_overlap(column, m)]
+    cuts = sorted({z0, z1} | {m.z0 for m in members if z0 < m.z0 < z1} | {m.z1 for m in members if z0 < m.z1 < z1})
+    total = 0.0
+    for low, high in zip(cuts, cuts[1:]):
+        rects = [_rect(max(column.x0, m.x0), max(column.y0, m.y0), min(column.x1, m.x1), min(column.y1, m.y1))
+                 for m in members if m.z0 <= low + 1e-9 and m.z1 >= high - 1e-9]
+        if rects:
+            total += unary_union(rects).area * (high - low)
+    return total
+
+
+def zone_volumes(decision: ColumnDecision, column: PlacementMember, members: Iterable[PlacementMember],
+                 column_through: bool = True) -> dict:
+    """延びた分・基礎柱の分のコンクリート（m³）と、底盤と柱の両方に入る体積（基準 4)①）。
+
+    柱が先（column_through・既定）なら基礎梁と重なる分も柱の体積（基礎梁から引かれる）。基礎梁が先（beam_through）なら
+    柱から基礎梁の分を引く。独立基礎は柱より先（区分の順序）。底盤（答えた床板）は柱の分を引かないので、重なりは両方に入る。
+    """
+    members = list(members)
+    first = [m for m in members if m.type == "FND" or (not column_through and m.type == "FGB" and not m.is_upstand)]
+    base = [m for m in members if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy == BASE_SLAB_POLICY]
+    out = {}
+    zones = []
+    if decision.extension > 1e-9:
+        zones.append(("lowest_column_extension", decision.bottom, decision.original_bottom))
+    if decision.foundation_column is not None:
+        zones.append(("foundation_column", decision.foundation_column.bottom, decision.foundation_column.top))
+    for name, z0, z1 in zones:
+        gross = column.plan_area * (z1 - z0)
+        out[name] = round(gross - _covered_volume(column, z0, z1, first) + 1e-12, 4)
+    solid_top = column.z1 if column.z1 > column.z0 else decision.original_bottom
+    out["base_slab_overlap"] = round(_covered_volume(column, decision.solid_bottom, solid_top, base) + 1e-12, 4)
+    return out

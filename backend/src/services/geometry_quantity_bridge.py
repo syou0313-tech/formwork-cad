@@ -87,8 +87,14 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   （sha256 が元のまま。A はこの 2 つの値を使わない）。この照合の結果は変わらない。仕様書 formwork_calculation_explanation.md
 #   は 2.3 の接しているかの見方の段落に、2mm 以下のすき間の扱いを足しただけ。
 #   記録: docs/verification/completion-condition-1/README.md
+# 2026-11-14（最下階の柱・基礎柱・翔さんの承認 16:5x）estimation_service.py を見直して更新:
+#   calculate_project に、柱の高さを最下階の柱の決め（services/lowest_column.py・形の計算と同じ部品）で差し替える
+#   前処理を足しただけ（_ColumnView・_column_with_decided_bottom・_column_decision_note と、柱を測る呼び出し・柱の体積を
+#   測る呼び出しの 2 か所）。
+#   _calc_column ほか部材の式・しきい値・丸めは変えていない（git diff の追加行だけ）。この照合は隣の無い孤立した直方体を
+#   測るので、決めは「何も接しない（今のまま）」で結果は変わらない。記録: docs/verification/2026-11-14-lowest-column/README.md
 _CODE = {
-    "services/estimation_service.py": "f45cfb4c24da3071361d6fccc65d0b448f530de8733bd52cb1097826645135f4",
+    "services/estimation_service.py": "0a274eee31587710f618db93b5f1a8f3b3cb291aaee7e596d15363bd657a76e4",
     "services/calculation_constants.py": "32963f2e8a2414ad400d70cc9e24edc1c06b16d596e976bda380a349646cc1d0",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

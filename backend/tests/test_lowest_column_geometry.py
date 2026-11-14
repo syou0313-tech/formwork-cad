@@ -1,0 +1,247 @@
+"""最下階の柱（基礎梁上面から）と基礎柱を、形の計算（幾何 B）と積算式 A で測る（DB を使う・2026-11-14）。
+
+期待値は製品のコードを使わない手計算（非公開の置き場 experiments/2026-11-14-drafts/lowest-column/
+lowest_column_handcalc.py → expected-11.json・壁打ちが 46 行を検算）の数を、ここに数で書いたもの。
+柱 C1 は 1.0×1.0・芯 0,0・今の箱 z 0〜4.0（今 16.00㎡・4.000m³）。基礎梁は天端 1FL-400・成 1.5（z −1.9〜−0.4）・
+底面は数えない（'exclude'）。部材は全部 1F（階の高さ 0）に置く（積算式 A の隣は同じ階の部材だけのため）。
+"""
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+
+from src.db.models import Floor, Member, Project
+from src.services.calculation_constants import CalculationMode
+from src.services.estimation_service import EstimationService
+from src.services.lowest_column_records import LOWEST_COLUMN_REASON_TYPE
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
+
+STANDARD = {}
+BEAM_TOP = {"lowest_column_bottom": "beam_top"}
+FLOOR = {"lowest_column_bottom": "floor"}
+
+
+async def _project(db, organization, user, settings):
+    project = Project(id=uuid4(), name="最下階の柱", organization_id=organization.id, created_by=user.id,
+                      settings=dict(settings))
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
+    db.add_all([project, floor])
+    await db.flush()
+    return project, floor
+
+
+def _box(floor, kind, name, x0, x1, y0, y1, z0, z1, policy=None):
+    return Member(id=uuid4(), floor_id=floor.id, name=name, type=kind, width=x1 - x0, depth=y1 - y0,
+                  height=z1 - z0, pos_x=(x0 + x1) / 2, pos_y=(y0 + y1) / 2, pos_z=(z0 + z1) / 2,
+                  is_confirmed=True, bottom_face_policy=policy)
+
+
+def _column(floor, z0=0.0):
+    return _box(floor, "COL", "C1", -0.5, 0.5, -0.5, 0.5, z0, 4.0)
+
+
+def _ring(floor, top=-0.4, width=0.5, depth=1.5, length=3.0):
+    spans = {"E": (0.5, 0.5 + length, -width / 2, width / 2), "W": (-0.5 - length, -0.5, -width / 2, width / 2),
+             "N": (-width / 2, width / 2, 0.5, 0.5 + length), "S": (-width / 2, width / 2, -0.5 - length, -0.5)}
+    return [_box(floor, "FGB", f"FG-{k}", x0, x1, y0, y1, top - depth, top, "exclude") for k, (x0, x1, y0, y1) in spans.items()]
+
+
+def _cross(floor):
+    """幅 0.5 の基礎梁が四方から柱の芯へ入る（K1・長さ 3.5）"""
+    return [_box(floor, "FGB", "FG-E", 0.0, 3.5, -0.25, 0.25, -1.9, -0.4, "exclude"),
+            _box(floor, "FGB", "FG-W", -3.5, 0.0, -0.25, 0.25, -1.9, -0.4, "exclude"),
+            _box(floor, "FGB", "FG-N", -0.25, 0.25, 0.0, 3.5, -1.9, -0.4, "exclude"),
+            _box(floor, "FGB", "FG-S", -0.25, 0.25, -3.5, 0.0, -1.9, -0.4, "exclude")]
+
+
+async def _geometry(db, project, members):
+    db.add_all(members)
+    await db.commit()
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.generate_solids(db, project.id)
+    await Spatial.calculate_net_geometries_batch(db, project.id)
+    return await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+
+
+async def _volume(db, member_id) -> float:
+    return float((await db.execute(text("SELECT ST_Volume(net_geometry) FROM members WHERE id=:id"),
+                                   {"id": member_id})).scalar_one())
+
+
+async def _decision(db, member_id) -> dict:
+    return (await db.execute(text("""
+        SELECT input_values FROM calculation_reasons WHERE member_id = :id AND calculation_type = :t
+    """), {"id": member_id, "t": LOWEST_COLUMN_REASON_TYPE})).scalar_one()
+
+
+def _a(results, member) -> tuple[float, float]:
+    """積算式 A の型枠（net_area）と、採用値のコンクリート"""
+    r = next(item for item in results["results"] if str(item["member_id"]) == str(member.id))
+    return round(r["net_area"], 2), round(r["concrete_volume"], 3)
+
+
+@pytest.mark.parametrize("settings,area,volume", [
+    (BEAM_TOP, 17.60, 4.400),   # 1: 最下階の柱だけ（基礎柱は数えない設定）
+    (FLOOR, 16.00, 4.000),      # 7: 階の床から（今までの数え方）
+    (STANDARD, 23.60, 5.900),   # 基礎柱も: 基礎梁の一番低い下端 −1.9 まで（端は各面 0.75㎡ で引かない）
+])
+async def test_1_four_beams_geometry_and_formula_a(async_db_session, test_organization, test_user, settings, area, volume):
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, settings)
+    column = _column(floor)
+    beams = _ring(floor)
+    area_map, _ = await _geometry(db, project, [column] + beams)
+    assert area_map[column.id] == pytest.approx(area)
+    assert await _volume(db, column.id) == pytest.approx(volume, abs=1e-6)
+    # 形の計算の根拠（体積の証明）を書く流れの後の積算式 A と採用値
+    await Spatial.calculate_formwork_areas(db, project.id)
+    a = await EstimationService.calculate_project(db, project.id)
+    assert _a(a, column) == (pytest.approx(area), pytest.approx(volume))
+
+
+async def test_k1_cross_beams_foundation_column_and_split_reason(async_db_session, test_organization, test_user):
+    """K1: 柱 23.60・5.900（延びた分 +1.60・基礎柱 +6.00）。基礎梁は柱の面から外 3.0m の側面 2 つ＋空いた小口 0.75
+    ＝9.75 ずつ・2.250m³ ずつ。柱＋基礎梁＝14.900（外形の和・二重に数えない）"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    beams = _cross(floor)
+    area_map, breakdown = await _geometry(db, project, [column] + beams)
+    assert area_map[column.id] == pytest.approx(23.60)
+    assert await _volume(db, column.id) == pytest.approx(5.9, abs=1e-6)
+    for beam in beams:
+        assert area_map[beam.id] == pytest.approx(9.75)
+        assert await _volume(db, beam.id) == pytest.approx(2.25, abs=1e-6)
+    zones = breakdown[str(column.id)]["column_zones"]
+    assert zones["lowest_column_extension"]["area_m2"] == pytest.approx(1.60)
+    assert zones["foundation_column"]["area_m2"] == pytest.approx(6.00)
+    decision = await _decision(db, column.id)
+    assert (decision["state"], decision["bottom"], decision["solid_bottom"]) == ("extend", -0.4, -1.9)
+    assert decision["foundation_column"]["state"] == "no_foundation"
+    assert decision["foundation_column"]["question"]["kind"] == "no_foundation"
+    assert (decision["extension_volume_m3"], decision["foundation_column"]["volume_m3"]) == (0.4, 1.5)
+
+
+async def test_k2_same_width_beam_through_the_column(async_db_session, test_organization, test_user):
+    """K2: 柱 20.60（東西の面は同一幅で引く・南北 1.5 ずつ）。基礎梁 24.00 → 21.00・10.500 → 9.000"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    beam = _box(floor, "FGB", "FG-X", -3.5, 3.5, -0.5, 0.5, -1.9, -0.4, "exclude")
+    area_map, _ = await _geometry(db, project, [column, beam])
+    assert area_map[column.id] == pytest.approx(20.60)
+    assert area_map[beam.id] == pytest.approx(21.00)
+    assert await _volume(db, column.id) + await _volume(db, beam.id) == pytest.approx(14.9, abs=1e-6)
+    a = await EstimationService.calculate_project(db, project.id)
+    assert _a(a, column) == (pytest.approx(20.60), pytest.approx(5.9))
+
+
+async def test_k3_beam_along_the_column_edge(async_db_session, test_organization, test_user):
+    """K3（岐阜の C1 の形）: 柱 22.10（南の面 1.5 は 1.0㎡ 超で引く・東西の 0.45 は引かない）。
+    基礎梁 22.80 → 21.30（北の側面の柱の中 −1.50）・6.300 → 5.850。和 11.750"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    beam = _box(floor, "FGB", "FG-S", -3.5, 3.5, -0.8, -0.2, -1.9, -0.4, "exclude")
+    area_map, _ = await _geometry(db, project, [column, beam])
+    assert area_map[column.id] == pytest.approx(22.10)
+    assert area_map[beam.id] == pytest.approx(21.30)
+    assert await _volume(db, beam.id) == pytest.approx(5.85, abs=1e-6)
+    assert await _volume(db, column.id) + await _volume(db, beam.id) == pytest.approx(11.75, abs=1e-6)
+
+
+@pytest.mark.parametrize("footing_z,area,volume", [
+    ((-2.6, -1.4), 21.60, 5.400),   # K5a: 独立基礎の上面が基礎梁の下端より上
+    ((-3.0, -2.2), 24.80, 6.200),   # K5b: 下
+])
+async def test_k5_footing_top_is_the_foundation_column_bottom(
+        async_db_session, test_organization, test_user, footing_z, area, volume):
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    footing = _box(floor, "FND", "F1", -0.5, 0.5, -0.5, 0.5, *footing_z)
+    area_map, _ = await _geometry(db, project, [column, footing] + _ring(floor))
+    assert area_map[column.id] == pytest.approx(area)
+    assert await _volume(db, column.id) == pytest.approx(volume, abs=1e-6)
+    decision = await _decision(db, column.id)
+    assert (decision["foundation_column"]["state"], decision["foundation_column"]["question"]) == ("footing", None)
+
+
+async def test_k6_beam_end_over_one_square_metre_is_deducted(async_db_session, test_organization, test_user):
+    """K6: 幅 0.8 の基礎梁の端 0.8×1.5＝1.2㎡ は 1.0㎡ を超えるので引く。基礎柱 +1.20 → 柱 18.80"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    area_map, _ = await _geometry(db, project, [column] + _ring(floor, width=0.8))
+    assert area_map[column.id] == pytest.approx(18.80)
+
+
+async def test_k8_beam_through_counts_the_overlap_once(async_db_session, test_organization, test_user):
+    """K8: 基礎梁が先（beam_through）なら柱から十字 0.75㎡×1.5 を引く: 柱 4.775・基礎梁 10.125・和 14.900"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, {"foundation_beam_column": "beam_through"})
+    column = _column(floor)
+    beams = _cross(floor)
+    await _geometry(db, project, [column] + beams)
+    column_volume = await _volume(db, column.id)
+    beam_volume = sum([await _volume(db, beam.id) for beam in beams])
+    assert column_volume == pytest.approx(4.775, abs=1e-6)
+    assert column_volume + beam_volume == pytest.approx(14.9, abs=1e-6)
+
+
+async def test_k9_mat_foundation_counts_base_slab_overlap_in_both(async_db_session, test_organization, test_user):
+    """K9: べた基礎（答えた底盤 FS1 の天端 1FL-600）。基礎柱は基礎梁の下端まで・聞かない: 柱 23.60・5.900。
+    底盤は柱の分を引かない（基準 4)①）ので、重なり 1.0×1.0×0.5＝0.500 は両方に入り、根拠に別の数で残す"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    base = _box(floor, "SLB", "FS1", -4.0, 4.0, -4.0, 4.0, -1.1, -0.6, "base")
+    area_map, _ = await _geometry(db, project, [column, base] + _ring(floor))
+    assert area_map[column.id] == pytest.approx(23.60)
+    assert await _volume(db, column.id) == pytest.approx(5.9, abs=1e-6)
+    decision = await _decision(db, column.id)
+    assert (decision["foundation_column"]["state"], decision["foundation_column"]["question"]) == ("mat", None)
+    assert decision["base_slab_overlap_m3"] == pytest.approx(0.5)
+
+
+async def test_8b_slab_quadrants_keep_their_volume(async_db_session, test_organization, test_user):
+    """8b: 床板 4 枚が柱の芯で会う（1FL-150〜1FL）。基礎梁が先なので延ばす: 柱 17.60・4.400（基礎柱は数えない設定）。
+    床板は柱の分を引かない（基準 (4)1)）ので 4.0×4.0×0.15＝2.400 ずつのまま"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, BEAM_TOP)
+    column = _column(floor)
+    quads = [_box(floor, "SLB", f"S-{k}", x0, x1, y0, y1, -0.15, 0.0) for k, (x0, x1, y0, y1) in
+             {"NE": (0, 4, 0, 4), "NW": (-4, 0, 0, 4), "SW": (-4, 0, -4, 0), "SE": (0, 4, -4, 0)}.items()]
+    area_map, _ = await _geometry(db, project, [column] + _ring(floor) + quads)
+    assert area_map[column.id] == pytest.approx(17.60)
+    for slab in quads:
+        assert await _volume(db, slab.id) == pytest.approx(2.4, abs=1e-6)
+
+
+async def test_3_beam_top_above_column_bottom_keeps_the_column(async_db_session, test_organization, test_user):
+    """3: 基礎梁の天端 1FL+200（柱の下端より上）は短くしない: 16.00（端は各面 0.10㎡ で引かない）"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    area_map, _ = await _geometry(db, project, [column] + _ring(floor, top=0.2))
+    assert area_map[column.id] == pytest.approx(16.00)
+    assert (await _decision(db, column.id))["state"] == "above"
+
+
+async def test_decisions_are_rewritten_on_every_calculation(async_db_session, test_organization, test_user):
+    """設定を「階の床から」に変えて計算し直すと、柱は元の高さに戻る（決めの行は計算のたびに作り直す）"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, STANDARD)
+    column = _column(floor)
+    area_map, _ = await _geometry(db, project, [column] + _ring(floor))
+    assert area_map[column.id] == pytest.approx(23.60)
+    await db.execute(text("UPDATE projects SET settings = CAST(:s AS jsonb) WHERE id = :id"),
+                     {"s": '{"lowest_column_bottom": "floor"}', "id": project.id})
+    await db.commit()
+    await Spatial.generate_solids(db, project.id)
+    await Spatial.calculate_net_geometries_batch(db, project.id)
+    area_map, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    assert area_map[column.id] == pytest.approx(16.00)
+    rows = (await db.execute(text("SELECT count(*) FROM calculation_reasons WHERE member_id=:id AND calculation_type=:t"),
+                             {"id": column.id, "t": LOWEST_COLUMN_REASON_TYPE})).scalar_one()
+    assert rows == 1

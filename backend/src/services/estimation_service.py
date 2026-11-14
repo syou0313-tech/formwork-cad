@@ -716,6 +716,41 @@ async def build_summary(
     }
 
 
+class _ColumnView:
+    """柱の行の写し。計算の時だけ中心の高さ（階内相対）と高さを差し替える（部材の値は書き換えない）"""
+
+    def __init__(self, row, pos_z: float, height: float):
+        self._row = row
+        self.pos_z = pos_z
+        self.height = height
+
+    def __getattr__(self, name):
+        return getattr(self._row, name)
+
+
+def _column_with_decided_bottom(m, h: float, decision):
+    """決めの下端（絶対の高さ）で柱を延ばした写しと高さ。変わらなければ元の行と高さを返す"""
+    if decision is None or h <= 0 or m.pos_z is None:
+        return m, h
+    elevation = float(m.elevation or 0.0)
+    top = float(m.pos_z) + h / 2
+    bottom = float(decision.solid_bottom) - elevation
+    if abs((float(m.pos_z) - h / 2) - bottom) <= 1e-6 or top - bottom <= 0.001:
+        return m, h
+    new_h = top - bottom
+    return _ColumnView(m, (top + bottom) / 2, new_h), new_h
+
+
+def _column_decision_note(decision, h: float, new_h: float) -> str:
+    foundation = decision.foundation_column
+    parts = [f"柱の高さ {jis_round(h, 3)}m → {jis_round(new_h, 3)}m（{decision.reason}"]
+    if decision.extension > 1e-9:
+        parts.append(f"・最下階の柱の延びた分 {jis_round(decision.extension, 3)}m")
+    if foundation is not None:
+        parts.append(f"・基礎柱 {jis_round(foundation.top - foundation.bottom, 3)}m（{foundation.reason}）")
+    return "".join(parts) + "）"
+
+
 class EstimationService:
     """公共建築数量積算基準に準拠した型枠面積計算"""
 
@@ -850,6 +885,12 @@ class EstimationService:
                 continue
             floor_members.setdefault(str(m.floor_id), []).append(m)
 
+        # 最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで（2026-11-14・基準 第4編第1章第2節(2)）。
+        # 形の計算（B）と同じ部品で柱の下端を決め、計算の時だけ高さを差し替えた写しで測る（部材の値は書き換えない）
+        from src.services.lowest_column_records import project_decisions
+        column_decisions, _setting, _choices = await project_decisions(
+            db, project_id, settings_row.settings if settings_row else None)
+
         for m in members:
             mid = str(m.id)
             fid = str(m.floor_id)
@@ -892,7 +933,11 @@ class EstimationService:
             adjacent = floor_members.get(fid, [])
 
             if m.type == 'COL':
-                r = EstimationService._calc_column(m, w, h, d, adjacent, column_through=column_through)
+                decision = column_decisions.get(mid)
+                column_view, column_h = _column_with_decided_bottom(m, h, decision)
+                r = EstimationService._calc_column(column_view, w, column_h, d, adjacent, column_through=column_through)
+                if column_view is not m:
+                    r.reasons.insert(0, _column_decision_note(decision, h, column_h))
             elif m.type in ('GIR', 'BEM'):
                 r = EstimationService._calc_beam(m, w, h, d, adjacent)
             elif m.type == 'WAL':
@@ -982,7 +1027,10 @@ class EstimationService:
                     unavailable=('CALCULATION_ERROR' if r.has_error else
                                  'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
                 )
-            volume_evidence_by_member[mid] = _apply_concrete_geometry(m, r)
+            # 柱は、最下階の柱の決めで高さを差し替えた写しで体積も測る（形の計算の根拠が無い時の平面 × 高さ）
+            measured = (_column_with_decided_bottom(m, h, column_decisions.get(mid))[0]
+                        if m.type == 'COL' else m)
+            volume_evidence_by_member[mid] = _apply_concrete_geometry(measured, r)
             if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
                 r.has_error = True
                 r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")

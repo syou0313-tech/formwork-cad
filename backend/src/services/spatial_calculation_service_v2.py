@@ -371,8 +371,15 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     async def generate_solids(db: AsyncSession, project_id: UUID) -> int:
-        """2Dポリゴンから3Dソリッドを生成"""
+        """2Dポリゴンから3Dソリッドを生成。
+
+        柱は、直前に作り直した最下階の柱の決め（根拠の行 lowest_column・基礎梁上面から／基礎柱）の下端から立てる
+        （2026-11-14・基準 第4編第1章第2節(2)）。決めと立体は同じ取引で確定する。
+        """
+        from src.services.lowest_column_records import record_column_decisions
+
         await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
+        await record_column_decisions(db, project_id)
         result = await db.execute(sq.GENERATE_SOLIDS, {"project_id": project_id})
         await db.commit()
         return result.rowcount
@@ -607,7 +614,7 @@ class SpatialCalculationServiceV2:
                 FROM members m JOIN floors f ON f.id=m.floor_id
                 LEFT JOIN LATERAL (
                     SELECT array_agg(s.solid_geometry ORDER BY s.id) cuts,
-                        COALESCE(bool_and(COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','fs')}),false)
+                        COALESCE(bool_and(COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','fs',column_bottoms=True)}),false)
                             AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(s.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)),true) generated
                     FROM members s JOIN floors fs ON fs.id=s.floor_id
                     WHERE {sq.partner_floor_sql('fs','f')}
@@ -617,7 +624,7 @@ class SpatialCalculationServiceV2:
                         AND s.solid_geometry &&& m.solid_geometry
                 ) candidates ON true
                 CROSS JOIN LATERAL (SELECT CASE WHEN candidates.generated
-                    AND ST_AsEWKB(m.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql()})
+                    AND ST_AsEWKB(m.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql(column_bottoms=True)})
                     AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(m.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)
                     THEN 0.0005::numeric END grid) generation
                 LEFT JOIN LATERAL pg_temp.axis_box_difference(m.solid_geometry,candidates.cuts,generation.grid) exact ON true
@@ -799,6 +806,51 @@ class SpatialCalculationServiceV2:
         return VerificationResult(diff >= -0.001 and v_n >= 0 and invalid == 0, v_s, v_n, diff, invalid, [])
 
     @staticmethod
+    async def _column_zones(db: AsyncSession, project_id: UUID) -> dict:
+        """柱 id → 区間（lowest_column_extension＝最下階の柱の延びた分・foundation_column＝基礎柱）の高さ"""
+        rows = (await db.execute(text("""
+            SELECT member_id, input_values FROM calculation_reasons
+            WHERE project_id = :pid AND calculation_type = 'lowest_column'
+        """), {"pid": str(project_id)})).all()
+        zones: dict = {}
+        for row in rows:
+            values = row.input_values or {}
+            items = {}
+            original, bottom = values.get("original_bottom"), values.get("bottom")
+            if original is not None and bottom is not None and bottom < original - 1e-6:
+                items["lowest_column_extension"] = (float(bottom), float(original))
+            foundation = values.get("foundation_column")
+            if isinstance(foundation, dict) and foundation.get("bottom") is not None and foundation.get("top") is not None:
+                if foundation["bottom"] < foundation["top"] - 1e-6:
+                    items["foundation_column"] = (float(foundation["bottom"]), float(foundation["top"]))
+            if items:
+                zones[row.member_id] = items
+        return zones
+
+    @staticmethod
+    def _split_column_face(acc: dict, zones: dict, face: dict, polygons: list, rectangles: list) -> None:
+        """柱の縦の面 1 つの総量と控除を、区間の高さで分けて acc["column_zones"] に足す。
+
+        縦の面の平面の 2 次元座標は（横, 高さ）なので、控除の範囲（多角形・矩形）の和集合を高さの帯で切る。
+        範囲の無い控除（接触の形が求まらなかった物）は区間に割り付けない（合計の側には入っている）。
+        """
+        zmin, zmax = face.get("zmin"), face.get("zmax")
+        if zmin is None or zmax is None or zmax - zmin <= 1e-9:
+            return
+        shapes = list(polygons) + [box(x0, y0, x1, y1) for x0, y0, x1, y1 in rectangles]
+        region = unary_union(shapes) if shapes else None
+        out = acc.setdefault("column_zones", {})
+        for name, (z0, z1) in zones.items():
+            low, high = max(zmin, z0), min(zmax, z1)
+            if high - low <= 1e-9:
+                continue
+            item = out.setdefault(name, {"gross": 0.0, "deduction": 0.0, "z0": z0, "z1": z1})
+            gross = face["face_area"] * (high - low) / (zmax - zmin)
+            item["gross"] += gross
+            if region is not None and not region.is_empty:
+                item["deduction"] += min(region.intersection(box(-1e9, low, 1e9, high)).area, gross)
+
+    @staticmethod
     async def compute_formwork_breakdown(
         db: AsyncSession,
         project_id: UUID,
@@ -913,6 +965,10 @@ class SpatialCalculationServiceV2:
         else:
             logger.info(f"接触面積: 全 {fast_pairs} 件を区間演算で算出（SFCGAL 3D交差 0 件）")
 
+        # 最下階の柱の延びた分・基礎柱の分の高さの区間（根拠の行 lowest_column・2026-11-14）。
+        # 柱の側面の型枠を高さで分けて、根拠に別の行で残す（数量の合計は変えない・棚と帳票の集計用）
+        column_zones = await SpatialCalculationServiceV2._column_zones(db, project_id)
+
         # 面ごとに接触を集約（同一面に複数の部材が接触し得る）
         standard = mode == CalculationMode.STANDARD
         planar_wall_members = {
@@ -968,6 +1024,8 @@ class SpatialCalculationServiceV2:
                 "is_edge_face": standard and bool(getattr(r, "is_edge_face", False)),
                 "contact_plane": (getattr(r, "contact_plane", None)
                                   if mode == CalculationMode.STANDARD else None),
+                "zmin": (float(r.face_zmin) if getattr(r, "face_zmin", None) is not None else None),
+                "zmax": (float(r.face_zmax) if getattr(r, "face_zmax", None) is not None else None),
                 "contacts": [],
             })
             member_types[r.member_id] = r.member_type
@@ -1203,6 +1261,10 @@ class SpatialCalculationServiceV2:
                 overlap = max(sum(item.area for item in shapes) - unary_union(shapes).area, 0.0)
                 face_ded -= overlap
                 acc["overlap_removed_amount"] = acc.get("overlap_removed_amount", 0.0) + overlap
+            if mid in column_zones and f["face_kind"] == "side":
+                SpatialCalculationServiceV2._split_column_face(
+                    acc, column_zones[mid], f, deduction_polygons,
+                    deduction_rectangles if mode == CalculationMode.STANDARD else [])
             # 同一面で複数控除が重なっても面の面積を超えて控除しない。
             # クランプが効くと「画面の控除行を足した値 > 接続部控除」になるため、
             # 起きた事実を根拠に残す（audit_service が内訳の整合チェックに使う）
@@ -1384,6 +1446,12 @@ class SpatialCalculationServiceV2:
                     # 差し込み（v18）: 相手の外形の中で数えなかった面と、面合計に戻した切り欠き（1.0㎡ 超は控除に入る）
                     "insertion_inside_not_counted": jis_round(acc.get("insertion_inside", 0.0), 3),
                     "insertion_notch_restored": jis_round(acc.get("insertion_notch", 0.0), 3),
+                    # 最下階の柱の延びた分・基礎柱の分の側面の型枠（基準の区分の名前で・合計の内数・2026-11-14）
+                    **({"column_zones": {
+                        name: {"area_m2": jis_round(max(z["gross"] - z["deduction"], 0.0), 2),
+                               "gross_m2": jis_round(z["gross"], 2), "deduction_m2": jis_round(z["deduction"], 2),
+                               "z_from": round(z["z0"], 4), "z_to": round(z["z1"], 4)}
+                        for name, z in acc["column_zones"].items()}} if acc.get("column_zones") else {}),
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                     # この計算で使った積算の設定（構造の種類・同じ種類の順序・基礎梁と柱・別の階）。
