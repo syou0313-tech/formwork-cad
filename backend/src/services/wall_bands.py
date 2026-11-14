@@ -467,6 +467,152 @@ def title_scales(words: list[dict[str, Any]], size: tuple[float, float]) -> list
     return [{"mm_per_pt": value, "text": text} for value, text in sorted(found.items())]
 
 
+# 取込の対応（page_frames）を縮尺の主にする条件（2026-11-15 壁打ちの直し 1）:
+#   - 頁の柱・基礎の箱から、通り芯の名前つき（import_grid）か、柱・基礎 3 本以上の当てはめ（import_points）で取り戻せる
+#   - 横と縦の縮尺が SCALE_AGREEMENT の中で合う
+#   - 当てはめの外れ（m）が躯体の線 FRAME_RESIDUAL_LINES 本分の中（取込が線の上に部材を置いた）
+#   - ほかの出どころ（寸法の文字・図枠の縮尺）があれば、少なくとも 1 つと合う（3 つが食い違う時は取込を黙って信じない）
+# 外れが線の太さを超える取込（AI が頁の画像から読んだ古い取込の大まかな箱）は、ほかの出どころの食い違いを決める時の
+# 3 つ目の値にだけ使う（import_approx）。
+FRAME_RESIDUAL_LINES = 1.0
+
+
+def frame_measures(frame: dict[str, Any], size: tuple[float, float]) -> dict[str, Any]:
+    """取込の対応（page_frames の 1 頁分）から、頁の縮尺（mm/pt）と頁の上の通り芯の位置（pt）。
+    使えない時は usable False と理由（帯は頁の文字の出どころで読む）"""
+    width, height = size
+    out: dict[str, Any] = {"source": frame.get("source"), "points": frame.get("points"),
+                           "members": frame.get("members"), "from_deleted": bool(frame.get("from_deleted"))}
+    if not frame.get("source"):
+        return {**out, "usable": False,
+                "reason": "取り込んだ部材に、図面と建物の位置の対応を取り戻せる柱・基礎が足りない"}
+    scales: dict[str, float] = {}
+    residuals: list[float] = []
+    for axis, dim in (("x", width), ("y", height)):
+        fit = frame.get("fit_" + axis) or {}
+        if fit.get("slope") and dim > 0:
+            scales[axis] = abs(float(fit["slope"])) * 1000.0 / dim
+            residuals.append(float(fit.get("residual_m") or 0.0) * 1000.0)
+    out["mm_per_pt_axes"] = {axis: round(value, 4) for axis, value in scales.items()}
+    out["residual_mm"] = round(max(residuals), 1) if residuals else None
+    if not scales:
+        return {**out, "usable": False, "reason": "取り込んだ柱の頁の上の広がりが狭く、縮尺が決まらない"}
+    if len(scales) == 2 and abs(scales["x"] - scales["y"]) > SCALE_AGREEMENT * max(scales.values()):
+        return {**out, "usable": False,
+                "reason": f"取込の対応の横と縦の縮尺が合わない（横 {scales['x']:.2f}・縦 {scales['y']:.2f}mm/pt）"}
+    out["mm_per_pt"] = round(statistics.fmean(scales.values()), 4)
+    out["usable"] = True
+    if frame.get("source") == "import_grid" and frame.get("x") and frame.get("y"):
+        out["grid"] = {"x": {str(label): float(ratio) * width for label, ratio in frame["x"].items()},
+                       "y": {str(label): float(ratio) * height for label, ratio in frame["y"].items()}}
+    return out
+
+
+def _agree(value: float, reference: float) -> bool:
+    return abs(value - reference) <= SCALE_AGREEMENT * reference
+
+
+def choose_scale(imported: dict[str, Any] | None, text_scale: dict[str, Any] | None,
+                 titles: list[dict[str, Any]], weight_pt: float, paper: str | None) -> tuple[dict[str, Any], str | None]:
+    """縮尺を、取込の対応・寸法の文字・図枠の縮尺の文字を照らして 1 つ決める（純な関数）。
+
+    戻り値 (scale, 理由)。理由が None でなければ決めない（scale_conflict か no_scale・scale に全部の値を残す）。
+      1. 取込の対応が線の上（外れが躯体の線の中）: ほかの出どころが無いか、1 つでも合えば取込の値
+      2. そうでなければ寸法の文字: 図枠の縮尺が無いか合えば文字の値。合わない時は、大まかな取込が文字か図枠の
+         どちらかと合えば、合った 2 つの側（文字の値・図枠の値）。どれも合わなければ決めない
+      3. 寸法の文字も無い: 大まかな取込と図枠の縮尺が合えば図枠の値。ほかは決めない"""
+    exact = approx = None
+    if imported and imported.get("usable"):
+        residual = imported.get("residual_mm")
+        line_mm = weight_pt * imported["mm_per_pt"] * FRAME_RESIDUAL_LINES
+        if residual is not None and residual <= line_mm:
+            exact = imported["mm_per_pt"]
+        else:
+            approx = imported["mm_per_pt"]
+    text = text_scale["mm_per_pt"] if text_scale else None
+    record: dict[str, Any] = {"paper": paper, "title_scales": [t["text"] for t in titles],
+                              "checks": {k: v for k, v in (("import", exact), ("import_approx", approx), ("text", text))
+                                         if v is not None}}
+    if text_scale:
+        record.update({k: text_scale[k] for k in ("supporting_spans", "spans") if k in text_scale})
+
+    def chosen(value: float, source: str) -> tuple[dict[str, Any], None]:
+        agrees = [name for name, other in (("import", exact), ("import_approx", approx), ("text", text))
+                  if other is not None and name != source and _agree(other, value)]
+        agrees += [t["text"] for t in titles if _agree(value, t["mm_per_pt"])]
+        return {**record, "mm_per_pt": value, "source": source, "agrees": agrees,
+                "agrees_with_title": any(_agree(value, t["mm_per_pt"]) for t in titles)}, None
+
+    if exact is not None:
+        others = ([text] if text is not None else []) + [t["mm_per_pt"] for t in titles]
+        if not others or any(_agree(exact, other) for other in others):
+            return chosen(exact, "import")
+    elif text is not None:
+        if not titles and (approx is None or _agree(text, approx)):
+            return chosen(text, "text")
+        if any(_agree(text, t["mm_per_pt"]) for t in titles):
+            return chosen(text, "text")
+        if approx is not None and _agree(text, approx):
+            return chosen(text, "text")
+        title = next((t for t in titles if approx is not None and _agree(approx, t["mm_per_pt"])), None)
+        if title is not None:
+            return chosen(title["mm_per_pt"], "title")
+    else:
+        title = next((t for t in titles if approx is not None and _agree(approx, t["mm_per_pt"])), None)
+        if title is not None:
+            return chosen(title["mm_per_pt"], "title")
+        if approx is None and not titles:
+            return record, "通り芯の間の寸法の文字から縮尺が決まらない"
+        if approx is None:
+            return record, "通り芯の間の寸法の文字から縮尺が決まらない（図枠の縮尺の文字だけでは決めない）"
+        return record, (f"取込の対応は大まか（外れ {imported['residual_mm']:.0f}mm が躯体の線の太さを超える）で、"
+                        "確かめる寸法の文字が無い")
+    shown = []
+    if exact is not None or approx is not None:
+        shown.append(f"取込の部材の位置 {(exact or approx):.1f}mm/pt（柱 {imported.get('points')} 本・外れ "
+                     f"{imported.get('residual_mm'):.0f}mm）")
+    if text is not None:
+        shown.append(f"寸法の文字 {text:.1f}mm/pt")
+    shown += [f"図枠の縮尺 {t['text']}（{t['mm_per_pt']:.1f}mm/pt）" for t in titles]
+    return {**record, "conflict": True}, "縮尺の読みが合わない: " + "・".join(shown)
+
+
+GRID_AGREEMENT_PT = 1.0     # 頁の文字の通り芯と取込の通り芯が合うとみなす位置の差（pt。躯体の線 2 本分ほど）
+
+
+def _add_text_only_lines(text_grid: dict[str, Any], grid: dict[str, Any]) -> list[str]:
+    """頁の文字の通り芯のうち、取込の通り芯に無い名前を足す（足した名前を返す）"""
+    from src.services.member_schedule_service import normalize_symbol
+
+    added: list[str] = []
+    for axis in ("x", "y"):
+        known = {normalize_symbol(k) for k in grid[axis]}
+        for label, position in text_grid[axis].items():
+            if normalize_symbol(label) not in known:
+                grid[axis][label] = position
+                added.append(label)
+    return added
+
+
+def _grid_check(text_grid: dict[str, Any], grid: dict[str, Any]) -> dict[str, Any]:
+    """頁の文字の通り芯と取込の通り芯の、同じ名前の頁の上の位置の差（pt）。名前は正規化して比べる"""
+    from src.services.member_schedule_service import normalize_symbol
+
+    out: dict[str, Any] = {"common": 0, "max_diff_pt": None, "text_only": [], "import_only": []}
+    diffs: list[float] = []
+    for axis in ("x", "y"):
+        text = {normalize_symbol(k): v for k, v in text_grid[axis].items()}
+        imported = {normalize_symbol(k): v for k, v in grid[axis].items()}
+        for key in sorted(set(text) & set(imported)):
+            diffs.append(abs(text[key] - imported[key]))
+        out["text_only"] += sorted(set(text) - set(imported))
+        out["import_only"] += sorted(set(imported) - set(text))
+    out["common"] = len(diffs)
+    out["max_diff_pt"] = round(max(diffs), 2) if diffs else None
+    out["text_only"], out["import_only"] = out["text_only"][:12], out["import_only"][:12]
+    return out
+
+
 def _lines_of(words: list[dict[str, Any]]) -> list[str]:
     from src.services.drawing_text_reading import _lines, _tokens
 
@@ -695,7 +841,7 @@ def _nearest(lines: dict[str, float], value: float) -> tuple[str, float]:
 
 
 def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, schedule: WallSchedule,
-                          grid_hint: dict[str, Any] | None = None) -> dict[str, Any]:
+                          grid_hint: dict[str, Any] | None = None, frame: dict[str, Any] | None = None) -> dict[str, Any]:
     """1 頁の線と文字から、壁の候補の帯を読む（純な関数・入出力なし）。
 
     戻り値: {"status": "ok" | 理由の鍵, "reason": 文（ok でない時）, "measures": 物差しと出どころ,
@@ -710,53 +856,88 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
     if not page.lengths:
         return {**base, "status": "no_lines", "reason": "線の無い頁（画像の図面など）"}
     # 通り芯の記号の並びを探す時、符号表の符号（G1・B1・C1…）は記号の候補から外す
-    grid = page_grid(words, page.size, set(schedule.types)) if words else None
-    scale = page_scale(grid, words, page.size) if grid is not None else None
-    if (grid is None or scale is None) and grid_hint:
-        # 頁の文字から決まらない時だけ、別の出どころの通り芯と縮尺を使う（出どころを物差しの表に残す）
+    text_grid = page_grid(words, page.size, set(schedule.types)) if words else None
+    text_scale = page_scale(text_grid, words, page.size) if text_grid is not None else None
+    # 取込の対応（部材から取り戻した頁と図の対応・page_frames）。通り芯と縮尺の主な出どころ（2026-11-15 直し 1）
+    imported = frame_measures(frame, page.size) if frame else None
+    if imported is not None:
+        base["measures"]["frame"] = {k: v for k, v in imported.items() if k != "grid"}
+    grid: dict[str, Any] | None = None
+    hinted_scale: dict[str, Any] | None = None
+    if imported and imported.get("usable") and imported.get("grid"):
+        grid = {"x": dict(imported["grid"]["x"]), "y": dict(imported["grid"]["y"]),
+                "box": list(text_grid["box"]) if text_grid is not None else None}
+        base["measures"]["grid_source"] = "import_grid"
+        if text_grid is not None:
+            check = _grid_check(text_grid, grid)
+            # 柱の無い通り（外周の通り・上の階で終わる通り）は取込の通り芯に入らない。頁の文字の通り芯が取込の通り芯と
+            # 同じ名前の所で線の太さの中で合う時だけ、文字だけの通り芯を足す（帯の通りの名前を、遠い通りにしない）
+            if check["common"] >= 2 and check["max_diff_pt"] is not None and check["max_diff_pt"] <= GRID_AGREEMENT_PT:
+                added = _add_text_only_lines(text_grid, grid)
+                if added:
+                    check["added_from_text"] = added[:12]
+            base["measures"]["grid_check"] = check
+    elif text_grid is not None:
+        grid = text_grid
+    elif grid_hint:
+        # 頁の文字からも取込からも決まらない時だけ、別の出どころの通り芯と縮尺を使う（出どころを物差しの表に残す）
         grid = {"x": dict(grid_hint["x"]), "y": dict(grid_hint["y"]), "box": list(grid_hint["box"])}
-        scale = {"mm_per_pt": float(grid_hint["mm_per_pt"]), "source": grid_hint.get("source", "given")}
+        hinted_scale = {"mm_per_pt": float(grid_hint["mm_per_pt"]), "source": grid_hint.get("source", "given")}
         base["measures"]["grid_source"] = grid_hint.get("source", "given")
-    if grid is None and not words:
-        return {**base, "status": "no_text",
-                "reason": "頁に文字の層が無い（文字が線で描かれている）ので、通り芯の記号と寸法の文字を読めない"}
     if grid is None:
-        return {**base, "status": "no_grid", "reason": "通り芯の記号の並び（縦・横それぞれ 2 本以上）が見つからない"}
+        if frame is None:
+            known = "この図面からは部材を取り込んでいないので、図面と建物の位置の対応が分かりません"
+        elif not (imported or {}).get("usable"):
+            known = f"取り込んだ部材から図面と建物の位置の対応を取り戻せません（{(imported or {}).get('reason')}）"
+        else:
+            known = "取り込んだ部材に通り芯の名前が無く、頁の上の通り芯を決められません"
+        if not words:
+            return {**base, "status": "no_text",
+                    "reason": f"{known}。頁に文字の層が無い（文字が線で描かれている）ので、通り芯の記号と寸法の文字も読めない"}
+        return {**base, "status": "no_grid",
+                "reason": f"{known}。頁の文字から通り芯の記号の並び（縦・横それぞれ 2 本以上）も見つからない"}
     # 図の範囲は、記号の位置から決めた範囲と、通り芯の線の端から決めた範囲の両方の内側（2026-11-15 岐阜）。
     # 記号が片側だけの頁は、記号の範囲を反対側へ写すので広すぎることがあり、線の端は表題欄・詳細図の線が通り芯と
-    # 同じ位置に来ると伸びる。両方の内側なら、どちらかの外れを、もう片方が抑える（通り芯そのものは必ず内側）
-    extent = grid_line_extent(page, grid) if not base["measures"].get("grid_source") else None
-    if extent is not None:
+    # 同じ位置に来ると伸びる。両方の内側なら、どちらかの外れを、もう片方が抑える（通り芯そのものは必ず内側）。
+    # 取込の通り芯で、頁に通り芯の記号の文字が無い時は、線の端だけで決める
+    extent = grid_line_extent(page, grid) if hinted_scale is None else None
+    xs, ys = list(grid["x"].values()), list(grid["y"].values())
+    if grid["box"] is None:
+        if extent is None or not (extent[0] <= min(xs) and extent[2] >= max(xs)
+                                  and extent[1] <= min(ys) and extent[3] >= max(ys)):
+            return {**base, "status": "no_grid",
+                    "reason": "取込の通り芯はあるが、図の範囲（通り芯の記号の位置・通り芯の線の端）が決まらない"}
+        grid["box"] = extent
+        box_source = "grid_lines"
+    elif extent is not None:
         label_box = grid["box"]
         merged = [max(label_box[0], extent[0]), max(label_box[1], extent[1]),
                   min(label_box[2], extent[2]), min(label_box[3], extent[3])]
-        xs, ys = list(grid["x"].values()), list(grid["y"].values())
         if merged[0] <= min(xs) and merged[2] >= max(xs) and merged[1] <= min(ys) and merged[3] >= max(ys):
             grid["box"] = merged
-    box_source = base["measures"].get("grid_source") or ("labels_and_grid_lines" if extent is not None else "labels")
+        box_source = "labels_and_grid_lines"
+    else:
+        box_source = base["measures"].get("grid_source") if hinted_scale is not None else "labels"
     base["measures"]["grid"] = {"x": len(grid["x"]), "y": len(grid["y"]), "box_pt": grid["box"], "box_source": box_source}
-    if scale is None:
-        return {**base, "status": "no_scale", "reason": "通り芯の間の寸法の文字から縮尺が決まらない"}
-    if not base["measures"].get("grid_source"):
-        # 寸法の文字の縮尺を、図枠の縮尺の文字と照らす（2026-11-15: 排水処理棟の文字のある版で、寸法の文字の多数決が
-        # 4 倍外れた）。図枠の縮尺の文字があって、どれとも合わない時は帯を作らずに聞く（どちらが正しいか決めない）
-        titles = title_scales(words, page.size)
-        scale["paper"] = paper_size(page.size)
-        scale["title_scales"] = [t["text"] for t in titles]
-        if titles and not any(abs(scale["mm_per_pt"] - t["mm_per_pt"]) <= SCALE_AGREEMENT * t["mm_per_pt"] for t in titles):
-            base["measures"]["scale"] = scale
-            shown = "・".join(f"{t['text']}（{t['mm_per_pt']:.1f}mm/pt）" for t in titles)
-            return {**base, "status": "scale_conflict",
-                    "reason": f"寸法の文字から決めた縮尺 {scale['mm_per_pt']:.1f}mm/pt が、図枠の縮尺 {shown} と合わない"}
-        scale["agrees_with_title"] = bool(titles)
-    mm_per_pt = scale["mm_per_pt"]
-    base["measures"]["scale"] = scale
-    # 躯体の線の太さは、図の範囲の中の線で決める（2026-11-15: 文字の少ない頁で、図枠・表の太い線を躯体の線と取り違えた）
+    # 躯体の線の太さは、図の範囲の中の線で決める（2026-11-15: 文字の少ない頁で、図枠・表の太い線を躯体の線と取り違えた）。
+    # 取込の対応が線の上かを、この太さで見るので、縮尺より先に決める
     weights = structural_weight(page.lengths_in(grid["box"]))
     base["measures"]["weight"] = weights
     if weights["weight"] is None:
         return {**base, "status": "weights_indistinct" if weights.get("classes") else "no_lines", "reason": weights["reason"]}
     weight = weights["weight"]
+    if hinted_scale is not None:
+        scale = hinted_scale
+    else:
+        # 縮尺は、取込の対応・寸法の文字・図枠の縮尺の文字を照らして決める（2026-11-15: 排水処理棟の文字のある版で、
+        # 寸法の文字の多数決が 4 倍外れた。則武は 3 つとも食い違う）。決まらない時は帯を作らずに、全部の値を残す
+        scale, problem = choose_scale(imported, text_scale, title_scales(words, page.size) if words else [], weight,
+                                      paper_size(page.size))
+        if problem is not None:
+            base["measures"]["scale"] = scale
+            return {**base, "status": "scale_conflict" if scale.get("conflict") else "no_scale", "reason": problem}
+    mm_per_pt = scale["mm_per_pt"]
+    base["measures"]["scale"] = scale
     weight_mm = weight * mm_per_pt
     windows = thickness_windows(schedule, weight_mm)
     base["measures"]["windows"] = windows
@@ -940,7 +1121,8 @@ def _public(band: dict[str, Any], grid: dict[str, Any], mm_per_pt: float, size: 
 # 頁を読む（入出力つき）
 # ---------------------------------------------------------------------------------------------
 def read_page_wall_bands(pdf_path: Path, page: int, words: list[dict[str, Any]] | None,
-                         schedule: WallSchedule, grid_hint: dict[str, Any] | None = None) -> dict[str, Any]:
+                         schedule: WallSchedule, grid_hint: dict[str, Any] | None = None,
+                         frame: dict[str, Any] | None = None) -> dict[str, Any]:
     """伏図の 1 頁の線を pdftocairo で読み、壁の候補の帯を返す。失敗は status と reason に残す（ほかの頁は読み続ける）"""
     with tempfile.TemporaryDirectory(prefix="cad-walls-") as directory:
         target = Path(directory) / "page.svg"
@@ -962,7 +1144,7 @@ def read_page_wall_bands(pdf_path: Path, page: int, words: list[dict[str, Any]] 
             return _failed("too_large", str(exc))
         except ET.ParseError:
             return _failed("error", "頁の線を読めない（SVG の形が壊れている）")
-    result = wall_bands_from_lines(lines, words, schedule, grid_hint)
+    result = wall_bands_from_lines(lines, words, schedule, grid_hint, frame)
     result["segments"] = lines.segments
     return result
 
@@ -983,9 +1165,14 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"version": result.get("version", READER_VERSION), "status": result.get("status")}
     if result.get("reason"):
         out["reason"] = result["reason"]
+    frame = measures.get("frame") or {}
     kept = {
         "scale": {k: scale.get(k) for k in ("mm_per_pt", "supporting_spans", "spans", "paper", "title_scales",
-                                            "agrees_with_title", "source") if scale.get(k) is not None} or None,
+                                            "agrees_with_title", "source", "checks", "agrees", "conflict")
+                  if scale.get(k) is not None} or None,
+        "frame": {k: frame.get(k) for k in ("source", "points", "members", "from_deleted", "mm_per_pt", "mm_per_pt_axes",
+                                            "residual_mm", "usable", "reason") if frame.get(k) is not None} or None,
+        "grid_check": measures.get("grid_check"),
         "weight": {k: weight.get(k) for k in ("weight", "share", "classes") if weight.get(k) is not None} or None,
         "windows": [[w["thickness_mm"], w["low_mm"], w["high_mm"], w["symbols"]] for w in measures.get("windows") or []] or None,
         "wall_face": measures.get("wall_face"),

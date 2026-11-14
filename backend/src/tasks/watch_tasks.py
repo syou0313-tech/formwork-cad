@@ -61,13 +61,19 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                     schedule_rows = (await db.execute(select(MemberSchedule).where(
                         MemberSchedule.project_id == UUID(project_id)))).scalars().all()
                     wall_schedule = schedule_from_rows(schedule_rows)
+                    # 取込の頁と図の対応（取り込んだ部材から取り戻す・2026-11-15 直し 1）と、読む頁（直し 3）の材料
+                    from src.services.page_frames import load_page_frames
+
+                    frames_by_drawing = await load_page_frames(db, UUID(project_id))
                     done, failed, pages = 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),
                                               f"{index}/{len(drawings)} 件目の図面の文字を読んでいます")
                         try:
                             content, page_count = await DrawingService.validated_content(db, drawing)
-                            record = await asyncio.to_thread(read_drawing, content, page_count, wall_schedule)
+                            record = await asyncio.to_thread(
+                                read_drawing, content, page_count, wall_schedule,
+                                frames_by_drawing.get(str(drawing.id)) or {}, drawing.page_roles)
                             pages += page_count
                             done += 1
                         except (OSError, ValueError) as exc:

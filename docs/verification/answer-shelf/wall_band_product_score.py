@@ -20,6 +20,7 @@
 """
 import argparse
 import json
+import unicodedata
 from pathlib import Path
 
 
@@ -176,9 +177,13 @@ def main():
     results = json.loads(Path(args.result).read_text(encoding="utf-8"))["pages"]
     known = json.loads(Path(args.categories).read_text(encoding="utf-8"))["items"] if args.categories else []
 
+    def same_line(a, b):
+        # 通り芯の名前は大文字・半角にそろえて比べる（取込の通り芯は「YA2A」、頁の文字は「YA2a」と書くことがある）
+        return unicodedata.normalize("NFKC", str(a)).upper() == unicodedata.normalize("NFKC", str(b)).upper()
+
     def category_of(page, item):
         for entry in known:
-            if (str(entry["page"]) == str(page) and entry["line"] == item["line"] and entry["orient"] == item["orient"]
+            if (str(entry["page"]) == str(page) and same_line(entry["line"], item["line"]) and entry["orient"] == item["orient"]
                     and abs(entry["offset_mm"] - item["offset_mm"]) <= 100
                     and abs(entry["length_mm"] - item["length_mm"]) <= 0.1 * max(entry["length_mm"], 1)):
                 return entry["category"]

@@ -395,10 +395,10 @@ def test_one_page_failure_keeps_the_other_plan_pages(tmp_path, monkeypatch):
 
     original = WB.read_page_wall_bands
 
-    def fail_on_first(pdf_path, page, words, schedule, grid_hint=None):
+    def fail_on_first(pdf_path, page, words, schedule, grid_hint=None, frame=None):
         if page == 1:
             raise RuntimeError("試験: 1 頁目で失敗")
-        return original(pdf_path, page, words, schedule, grid_hint)
+        return original(pdf_path, page, words, schedule, grid_hint, frame)
 
     monkeypatch.setattr(DW, "document_words", lambda content, page_count: {
         1: page_words() + _title("2階伏図"), 2: page_words() + _title("3階伏図")})
@@ -463,3 +463,169 @@ def test_reading_time_budget_leaves_a_reason_and_records_carry_version_and_wall_
     assert record["wall_list"] == [["W18", [180.0]]]
     empty = DW.read_drawing(_two_page_pdf(tmp_path), 2, WallSchedule(thicknesses={}))
     assert empty["pages"]["1"]["wall_bands"]["version"] == WB.READER_VERSION and empty["wall_list"] == []
+
+
+# ---------------------------------------------------------------------------------------------
+# 取込の対応を通り芯と縮尺の主にする（2026-11-15 壁打ちの直し 1）と、読む頁（直し 3）
+# ---------------------------------------------------------------------------------------------
+def import_frame(spacing_mm: float = 8400.0, names: bool = True, jitter_m: float = 0.0) -> dict:
+    """合成の頁の通り芯の交点に柱を取り込んだ時の対応（page_frames の 1 頁分）"""
+    from src.services.page_frames import page_frames
+
+    rows = []
+    for i, (gx, x) in enumerate(XS.items()):
+        for j, (gy, y) in enumerate(YS.items()):
+            cx, cy = x / W, y / H
+            rows.append({"type": "COL", "source_drawing_id": "d", "source_page": 1,
+                         "source_bbox": [cx - 0.006, cy - 0.006, cx + 0.006, cy + 0.006],
+                         "ai_extracted": {"input_evidence": {"placement": {"grid_x": gx, "grid_y": gy} if names else {}}},
+                         "pos_x": i * spacing_mm / 1000.0 + (jitter_m if (i + j) % 2 else 0.0),
+                         "pos_y": -j * spacing_mm / 1000.0, "floor_id": "f", "is_deleted": False})
+    return page_frames(rows)["d"][1]
+
+
+def wrong_dimensions() -> list[dict]:
+    """寸法の文字が通り芯の間の長さの 4 分の 1（寸法の文字の多数決が外れる頁）"""
+    return [w if w["text"] != "8,400" else {**w, "text": "2,100"} for w in page_words()]
+
+
+def test_import_scale_is_used_when_the_title_agrees_even_if_the_dimension_text_does_not():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, wrong_dimensions(), SCHEDULE, frame=import_frame())
+    assert result["status"] == "ok" and len(result["bands"]) == 1
+    scale = result["measures"]["scale"]
+    assert scale["source"] == "import" and scale["mm_per_pt"] == pytest.approx(MM_PER_PT, rel=0.001)
+    assert "A3:1/400" in scale["agrees"] and scale["checks"]["text"] == pytest.approx(MM_PER_PT / 4, rel=0.01)
+    assert result["measures"]["grid_source"] == "import_grid"
+    # 守り: 取込の対応が無いと、寸法の文字と図枠が食い違って帯を作らない
+    assert wall_bands_from_lines(page, wrong_dimensions(), SCHEDULE)["status"] == "scale_conflict"
+
+
+def test_three_disagreeing_scales_make_no_bands_and_keep_all_values():
+    """取込・寸法の文字・図枠の縮尺が 3 つとも違う時は、取込を黙って信じない（則武の形）"""
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, wrong_dimensions(), SCHEDULE, frame=import_frame(spacing_mm=4200.0))
+    assert result["status"] == "scale_conflict" and result["bands"] == []
+    for part in ("取込の部材の位置", "寸法の文字", "図枠の縮尺 A3:1/400"):
+        assert part in result["reason"]
+    checks = result["measures"]["scale"]["checks"]
+    assert checks["import"] == pytest.approx(MM_PER_PT / 2, rel=0.01) and checks["text"] == pytest.approx(MM_PER_PT / 4, rel=0.01)
+
+
+def test_rough_import_frame_only_breaks_a_tie_between_text_and_title():
+    """外れが躯体の線より大きい取込（AI の古い取込の大まかな箱）は、主にしない。文字と図枠の食い違いを決める 3 つ目の値"""
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    rough = import_frame(names=False, jitter_m=0.5)
+    assert rough["source"] == "import_points" and rough["fit_x"]["residual_m"] > 0.2
+    result = wall_bands_from_lines(page, wrong_dimensions(), SCHEDULE, frame=rough)
+    assert result["status"] == "ok" and result["measures"]["scale"]["source"] == "title"
+    assert "import_approx" in result["measures"]["scale"]["checks"]
+    # 図枠の縮尺が無ければ、文字と大まかな取込の 2 つが食い違うので帯を作らない
+    no_title = [w for w in wrong_dimensions() if "1/400" not in w["text"]]
+    assert wall_bands_from_lines(page, no_title, SCHEDULE, frame=rough)["status"] == "scale_conflict"
+
+
+def test_import_grid_reads_a_page_without_text_layer():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, None, SCHEDULE, frame=import_frame())
+    assert result["status"] == "ok" and len(result["bands"]) == 1
+    assert result["measures"]["grid"]["box_source"] == "grid_lines" and result["measures"]["scale"]["source"] == "import"
+    assert result["bands"][0]["line"] == "Y2"
+
+
+def test_without_import_and_text_the_reason_is_in_the_users_words():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, None, SCHEDULE)
+    assert result["status"] == "no_text"
+    assert result["reason"].startswith("この図面からは部材を取り込んでいないので、図面と建物の位置の対応が分かりません")
+    unusable = {"source": None, "members": 3, "points": 0}
+    result = wall_bands_from_lines(page, None, SCHEDULE, frame=unusable)
+    assert result["status"] == "no_text" and "取り戻せません" in result["reason"]
+
+
+def test_frame_with_different_x_and_y_scales_is_not_used():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    frame = import_frame()
+    frame["fit_y"] = {**frame["fit_y"], "slope": frame["fit_y"]["slope"] * 1.2}
+    result = wall_bands_from_lines(page, page_words(), SCHEDULE, frame=frame)
+    assert result["measures"]["frame"]["usable"] is False and "横と縦の縮尺が合わない" in result["measures"]["frame"]["reason"]
+    assert result["status"] == "ok" and result["measures"]["scale"]["source"] == "text"
+
+
+def test_text_grid_and_import_grid_positions_are_compared():
+    page = lines_from_segments((W, H), h_band(YS["Y2"], XS["X1"], XS["X2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, page_words(), SCHEDULE, frame=import_frame())
+    check = result["measures"]["grid_check"]
+    assert check["common"] == 7 and check["max_diff_pt"] == pytest.approx(0.0, abs=0.01)
+    assert WB.compact_record(result)["measures"]["frame"]["source"] == "import_grid"
+
+
+def test_pages_to_read_follow_the_import_and_otherwise_the_page_class_and_title():
+    from src.services.watches.drawing_words import wall_band_pages
+
+    plans = {1: [], 2: [], 3: [], 4: []}
+    records = {"1": {"title": "1階伏図"}, "2": {"title": "根伐図"}, "3": {"title": "2階伏図"}, "4": {"title": "鉄骨梁伏図"}}
+    frames = {1: {"members": 5, "source": "import_grid"}, 3: {"members": 0, "source": None}}
+    read, skipped = wall_band_pages(plans, records, frames, None)
+    assert set(read) == {1} and set(skipped) == {2, 3, 4} and "取込で部材を作っていない" in skipped[3]
+    # 取込の部材の無い図面: 判定できた頁の仕分け（伏図でない）・図名（根伐・鉄骨）で外す。判定できなかった仕分けは使わない
+    roles = [{"ok": True, "page": 3, "role": "SECTION"}, {"ok": False, "page": 1, "role": "OTHER"}]
+    read, skipped = wall_band_pages(plans, records, {}, roles)
+    assert set(read) == {1} and read[1] is None
+    assert "SECTION" in skipped[3] and "根伐" in skipped[2] and "鉄骨" in skipped[4]
+    # 文字の図名が無い頁は、頁の仕分けの図名（AI が読んだ図名）で見る（排水処理棟の文字のある版の根伐図の形）
+    untitled = {"1": {"sub_plans": [{"title": "1階床伏図"}]}, "2": {"sub_plans": [{"title": "1階床伏図"}]}}
+    roles = [{"ok": True, "page": 1, "role": "FLOOR_PLAN", "title": "ピット・1階床伏図"},
+             {"ok": True, "page": 2, "role": "FLOOR_PLAN", "title": "ピット 根切図"}]
+    read, skipped = wall_band_pages({1: [], 2: []}, untitled, {}, roles)
+    assert set(read) == {1} and "根切" in skipped[2]
+    # 文字の層の無い頁（読めない頁）は、頁の仕分けが伏図なら読む（読めない理由を頁ごとに残すため）
+    roles = [{"ok": True, "page": 1, "role": "FLOOR_PLAN", "title": "伏図"}, {"ok": True, "page": 2, "role": "SECTION"}]
+    read, skipped = wall_band_pages({}, {}, {}, roles, unreadable=[1, 2, 3])
+    assert set(read) == {1} and skipped == {}            # 伏図でない読めない頁は、伏図の候補にもしない
+
+
+def test_read_drawing_reads_only_imported_pages_and_passes_their_frames(tmp_path, monkeypatch):
+    from src.services.watches import drawing_words as DW
+
+    seen = {}
+
+    def fake(pdf_path, page, words, schedule, grid_hint=None, frame=None):
+        seen[page] = frame
+        return {"version": 1, "status": "ok", "bands": [], "excluded": {}, "measures": {}}
+
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {
+        1: page_words() + _title("2階伏図"), 2: page_words() + _title("3階伏図")})
+    monkeypatch.setattr(WB, "read_page_wall_bands", fake)
+    frame = {"members": 4, "source": "import_grid"}
+    record = DW.read_drawing(_two_page_pdf(tmp_path), 2, SCHEDULE, {2: frame}, None)
+    assert seen == {2: frame}
+    assert "1" in record["wall_pages_skipped"] and "wall_bands" not in record["pages"]["1"]
+
+
+def test_lines_without_columns_come_from_the_text_when_the_two_grids_agree():
+    """取込の通り芯に柱の無い通り（X4）が無くても、頁の文字の通り芯が取込と合う時は、その通りの名前を帯に使う"""
+    frame = import_frame()
+    frame["x"] = {k: v for k, v in frame["x"].items() if k != "X4"}
+    page = lines_from_segments((W, H), v_band(XS["X4"], YS["Y1"], YS["Y2"]) + grid_lines() + columns() + filler())
+    result = wall_bands_from_lines(page, page_words(), SCHEDULE, frame=frame)
+    assert result["status"] == "ok" and [band["line"] for band in result["bands"]] == ["X4"]
+    assert result["measures"]["grid_check"]["added_from_text"] == ["X4"]
+    # 頁の文字の通り芯が取込と合わない時は足さない（帯は近くの取込の通りからの距離で残る）
+    shifted = [w if w["text"] not in XS else word(w["text"], XS[w["text"]] + 5.0, 720.0) for w in page_words()]
+    result = wall_bands_from_lines(page, shifted, SCHEDULE, frame=frame)
+    assert "added_from_text" not in result["measures"]["grid_check"]
+    assert all(band["line"] != "X4" for band in result["bands"])
+
+
+def test_plan_page_without_text_keeps_the_reason_in_the_record(tmp_path, monkeypatch):
+    """文字の層の無い伏図の頁（排水処理棟の形）は、壁の帯の記録に読めない理由（利用者の言葉）を残す"""
+    from src.services.watches import drawing_words as DW
+
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: {1: [], 2: []})
+    roles = [{"ok": True, "page": 1, "role": "FLOOR_PLAN", "title": "伏図"}, {"ok": True, "page": 2, "role": "SECTION"}]
+    record = DW.read_drawing(_two_page_pdf(tmp_path), 2, SCHEDULE, {}, roles)
+    assert record["unreadable"] == [1, 2] and set(record["pages"]) == {"1"}
+    bands = record["pages"]["1"]["wall_bands"]
+    assert bands["status"] == "no_text"
+    assert bands["reason"].startswith("この図面からは部材を取り込んでいないので、図面と建物の位置の対応が分かりません")
