@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="9" time="5.552" timestamp="2026-11-17T22:55:32.161185+00:00" hostname="817b5e35779c"><testcase classname="tests.test_watch_words_owner" name="test_older_task_results_never_overwrite_a_newer_request" time="0.684" /><testcase classname="tests.test_watch_words_owner" name="test_full_reading_is_reused_only_while_it_owns_every_drawing" time="0.612" /><testcase classname="tests.test_watch_words_owner" name="test_vanished_or_replaced_drawings_are_not_recorded" time="0.525" /><testcase classname="tests.test_watch_words_owner" name="test_records_from_requests_before_owners_existed_are_kept" time="0.483" /><testcase classname="tests.test_watch_words_owner" name="test_failed_dispatch_only_fails_a_waiting_row" time="0.570" /><testcase classname="tests.test_watch_words_owner" name="test_repeatable_read_caller_retries_when_the_project_changes_while_waiting" time="0.703" /><testcase classname="tests.test_watch_words_owner" name="test_owner_record_is_not_in_responses_and_cannot_be_written_by_settings_update" time="0.629" /><testcase classname="tests.test_watch_words_owner" name="test_worker_hands_over_drawings_owned_by_a_newer_request" time="0.655" /><testcase classname="tests.test_watch_words_owner" name="test_failed_dispatch_keeps_the_original_error_when_marking_the_row_fails" time="0.498"><failure message="sqlalchemy.exc.DBAPIError: (builtins.Exception) could not serialize access&#10;[SQL: UPDATE background_tasks]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)">tests/test_watch_words_owner.py:307: in refuse
+    raise RuntimeError("broker unavailable")
+E   RuntimeError: broker unavailable
+
+During handling of the above exception, another exception occurred:
+tests/test_watch_words_owner.py:319: in test_failed_dispatch_keeps_the_original_error_when_marking_the_row_fails
+    await start_reading(db, pid, org_id)
+src/services/watches/drawing_words.py:685: in start_reading
+    await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
+tests/test_watch_words_owner.py:314: in failing_update
+    raise DBAPIError("UPDATE background_tasks", {}, Exception("could not serialize access"))
+E   sqlalchemy.exc.DBAPIError: (builtins.Exception) could not serialize access
+E   [SQL: UPDATE background_tasks]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</failure></testcase></testsuite></testsuites>

@@ -680,13 +680,17 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
     except Exception:
         # 頼めなかった行を「待ち」のまま残さない（次に押した時に、動かない行を返さない）。待ちの時だけ失敗にする
         # （送れたのに例外になり、処理担当がもう動かした・終えた行を失敗に戻さない）
-        await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
-                         .where(BackgroundTask.status == TaskStatus.PENDING)
-                         .values(status=TaskStatus.FAILED, error="処理担当へ頼めませんでした",
-                                 result={"progress": 0, "status": "failed",
-                                         "message": "図面の文字を読む処理を頼めませんでした"})
-                         .execution_options(synchronize_session=False))
-        await db.commit()
-        await db.refresh(task)
+        # この書込みが失敗しても（処理担当が同時に受け取った時の直列化の失敗など）、元の例外を返し、取引を中断のまま残さない
+        try:
+            await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
+                             .where(BackgroundTask.status == TaskStatus.PENDING)
+                             .values(status=TaskStatus.FAILED, error="処理担当へ頼めませんでした",
+                                     result={"progress": 0, "status": "failed",
+                                             "message": "図面の文字を読む処理を頼めませんでした"})
+                             .execution_options(synchronize_session=False))
+            await db.commit()
+            await db.refresh(task)
+        except DBAPIError:
+            await db.rollback()
         raise
     return task, True

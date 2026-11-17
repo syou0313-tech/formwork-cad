@@ -289,3 +289,36 @@ async def test_worker_hands_over_drawings_owned_by_a_newer_request(
     settings = await _settings(db, project)
     assert set(settings[SETTING_WORDS]) == {b} and settings[SETTING_WORDS][b]["error"]
     assert settings[SETTING_OWNERS] == {a: str(t2.id), b: str(t1.id)}
+
+
+async def test_failed_dispatch_keeps_the_original_error_when_marking_the_row_fails(
+        async_db_session, test_organization, test_user, monkeypatch):
+    """頼めなかった行を失敗にする書込み自体が DB で失敗しても、送出の元の例外を返し、接続は次の取引を使える
+    （アップロードの保管を 500 にしない）"""
+    from sqlalchemy.exc import DBAPIError
+
+    from src.tasks import watch_tasks
+
+    db = async_db_session
+    project, _rows = await _project(db, test_organization, test_user)
+    pid, org_id = project.id, test_organization.id   # 巻き戻しの後は ORM の値が期限切れになる
+
+    def refuse(args, task_id):
+        raise RuntimeError("broker unavailable")
+
+    monkeypatch.setattr(watch_tasks.read_drawing_words_task, "apply_async", refuse)
+    real_execute = db.execute
+
+    async def failing_update(statement, *args, **kwargs):
+        if getattr(statement, "is_update", False):
+            raise DBAPIError("UPDATE background_tasks", {}, Exception("could not serialize access"))
+        return await real_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", failing_update)
+    try:
+        await start_reading(db, pid, org_id)
+        raise AssertionError("例外を返すはず")
+    except RuntimeError as exc:
+        assert str(exc) == "broker unavailable"
+    monkeypatch.setattr(db, "execute", real_execute)
+    assert (await db.execute(select(Project.id).where(Project.id == pid))).scalar_one() == pid
