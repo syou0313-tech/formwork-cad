@@ -846,6 +846,43 @@ def test_reading_basis_keeps_kinds_and_beam_widths_and_ignores_row_order():
             assert DW.wall_basis({1: again}, SCHEDULE) == DW.wall_basis({1: first}, SCHEDULE)
 
 
+def test_wall_bands_of_a_stale_record_are_left_out_of_the_copy_the_watches_use():
+    """使う側の鮮度（2026-11-18 残作業 03 §4 の 1）: 壁の帯を読んだ時の材料が今と違う記録は、見張りが使う写しから
+    壁の帯だけを外す（文字の手がかり・図名・凡例は残す・元の記録は変えない）。鍵の無い記録（壁の帯を読む前）も古い側。
+    読む仕事が読み直す図面（wall_stale）と、見張りが帯を外す図面は同じ判定"""
+    import copy
+    import dataclasses
+
+    from src.services.watches import drawing_words as DW
+
+    frames = {2: import_frame()}
+    bands = {"version": 1, "status": "ok", "bands": [{"symbol": "W18"}]}
+    fresh = {"pages": {"2": {"title": "2階伏図", "cues": ["elevator"], "wall_bands": bands}},
+             "unreadable": [], "wall_basis": DW.wall_basis(frames, SCHEDULE), "wall_list": SCHEDULE.key()}
+    old_list = {**copy.deepcopy(fresh), "wall_basis": DW.wall_basis(frames, WallSchedule(thicknesses={"W20": 200.0}))}
+    old_import = {**copy.deepcopy(fresh), "wall_basis": DW.wall_basis({}, SCHEDULE)}
+    old_kinds = {**copy.deepcopy(fresh), "wall_basis": DW.wall_basis(
+        frames, dataclasses.replace(SCHEDULE, types={**SCHEDULE.types, "W18": {"WAL", "GIR"}}))}
+    no_key = {k: v for k, v in copy.deepcopy(fresh).items() if k != "wall_basis"}
+    no_key["wall_pages_skipped"] = {"3": "理由"}
+    records = {"a": fresh, "b": old_list, "c": old_import, "d": old_kinds, "e": no_key}
+    before = copy.deepcopy(records)
+    used, stale = DW.split_wall_stale(records, {key: frames for key in records}, SCHEDULE)
+    assert stale == ["b", "c", "d", "e"]
+    assert records == before                                                             # 元の記録は変えない
+    assert used["a"] is fresh and "wall_stale" not in used["a"]
+    for key in stale:
+        assert DW.wall_stale(records[key], frames, SCHEDULE)                             # 読む仕事も読み直す
+        page = used[key]["pages"]["2"]
+        assert "wall_bands" not in page and page["title"] == "2階伏図" and page["cues"] == ["elevator"]
+        assert used[key]["wall_stale"] is True and "wall_list" not in used[key]
+        assert "wall_pages_skipped" not in used[key] and used[key]["unreadable"] == []
+    assert not DW.wall_stale(fresh, frames, SCHEDULE)
+    # 取込の対応が無い図面（frames が無い）でも、同じ判定（取込の前に読んだ記録は、取込が無いままなら新しい）
+    unimported = {**copy.deepcopy(fresh), "wall_basis": DW.wall_basis(None, SCHEDULE)}
+    assert DW.split_wall_stale({"x": unimported}, {}, SCHEDULE)[1] == []
+
+
 def test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_same_kind():
     """本物の通り芯が頭の文字の無い記号（X が数字・Y が英字）の図でも、寸法の数字（75・90…）・部屋の番号（101…）・
     注記の字の詰まった並び（イ ロ ハ ニ ホ／1 2 3 4 5）を通り芯にしない（数では本物より多い）"""

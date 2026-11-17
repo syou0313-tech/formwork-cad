@@ -88,7 +88,7 @@ async def test_get_lists_the_missing_first_floor_and_changes_nothing(
     assert 0 < row["low_m2"] <= row["high_m2"]
     assert {c["result"] for c in data["checks"] if c["watch"] == "floor_coverage"} == {"suspect", "ok"}
     assert data["totals"]["unresolved"] == 1
-    assert data["words"] == {"drawings": 0, "read": 0, "unread": 0, "failed": 0, "unreadable_pages": 0}
+    assert data["words"] == {"drawings": 0, "read": 0, "unread": 0, "failed": 0, "wall_stale": 0, "unreadable_pages": 0}
     await async_db_session.refresh(project)
     assert not (project.settings or {}).get(SETTING_ANSWERS)
 
@@ -302,6 +302,55 @@ async def test_read_words_records_cues_and_project_settings_update_cannot_touch_
     assert response.status_code == 200, response.text
     await async_db_session.refresh(project)
     assert project.settings[SETTING_WORDS] == saved
+
+
+async def test_watches_leave_out_wall_bands_read_with_old_materials_and_offer_to_read_again(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    """使う側の鮮度（2026-11-18 残作業 03 §4 の 1）: 壁の帯を読んだ後に符号表が変わったら、見張りはその図面の壁の帯を
+    使わず（文字の手がかりは使う）、「壁の帯の材料」の項目と数を出す。DB の記録は変えない。材料が今と同じなら使う"""
+    from src.db.models import Drawing, MemberSchedule
+    from src.services.wall_bands import schedule_from_rows
+    from src.services.watches import service as watch_service
+    from src.services.watches.drawing_words import SETTING_WORDS, record_drawing, wall_basis
+
+    project = await _project(async_db_session, test_organization, test_user, first_floor_slabs=True)
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="構造図.pdf", mime="application/pdf", size_bytes=1,
+                      page_count=2, path="/nonexistent", content_sha256="abc")
+    async_db_session.add(drawing)
+    await async_db_session.commit()
+    bands = {"version": 1, "status": "ok", "bands": [{"symbol": "W18"}]}
+    # 今の材料（取込の部材は図面に結び付いていない・符号表は空）で読んだ記録
+    await record_drawing(async_db_session, project.id, drawing.id, "abc",
+                         {"pages": {"2": {"cues": ["elevator"], "title": "2階伏図", "wall_bands": bands}},
+                          "unreadable": [], "wall_basis": wall_basis({}, schedule_from_rows([]))})
+    await async_db_session.commit()
+    seen: list[dict] = []
+    original = watch_service.beam_tops
+
+    def spy(drawings, records, *args, **kwargs):
+        seen.append(records)
+        return original(drawings, records, *args, **kwargs)
+
+    monkeypatch.setattr(watch_service, "beam_tops", spy)
+    data = await _first(client, project, auth_cookies)
+    assert data["words"]["read"] == 1 and data["words"]["wall_stale"] == 0
+    assert "wall_bands_basis" not in {row["watch"] for row in data["checks"]}
+    assert seen[-1][str(drawing.id)]["pages"]["2"]["wall_bands"] == bands
+
+    # 読んだ後に符号表に壁を足した → 鍵が違うので、帯を外して知らせる
+    async_db_session.add(MemberSchedule(id=uuid4(), project_id=project.id, floor_scope="共通", symbol="W18",
+                                        member_type="WAL", width=0.18))
+    await async_db_session.commit()
+    data = await _first(client, project, auth_cookies)
+    assert data["words"]["read"] == 1 and data["words"]["wall_stale"] == 1
+    check = next(row for row in data["checks"] if row["watch"] == "wall_bands_basis")
+    assert check["result"] == "skipped" and "図面の文字を読む" in check["detail"]
+    used = seen[-1][str(drawing.id)]
+    assert "wall_bands" not in used["pages"]["2"] and used["pages"]["2"]["cues"] == ["elevator"]
+    words_check = next(row for row in data["checks"] if row["watch"] == "drawing_words")
+    assert words_check["result"] == "ok"
+    await async_db_session.refresh(project)
+    assert project.settings[SETTING_WORDS][str(drawing.id)]["pages"]["2"]["wall_bands"] == bands   # DB はそのまま
 
 
 async def test_read_words_does_not_reuse_a_task_that_reads_only_an_uploaded_drawing(

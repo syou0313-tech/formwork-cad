@@ -365,6 +365,8 @@ export interface WatchWords {
     read: number;
     unread: number;
     failed: number;
+    /** 壁の帯を読んだ時の材料（取込・符号表）が今と違う図面の数。見張りはその帯を使わない。古いサーバーの応答には無い */
+    wall_stale?: number;
     unreadable_pages: number;
 }
 /** 数えすぎの恐れの側の項目（底盤の可能性がある床板・基礎梁と床板の間など）。2026-11-14 決め 2 */

@@ -169,6 +169,16 @@ describe('見落としの疑いの画面', () => {
         }
     });
 
+    it('壁の帯の材料が古い図面があれば、全部読んだ後でも読み直しのボタンを出す（2026-11-18）', async () => {
+        const stale = { ...result([]), words: { drawings: 2, read: 2, unread: 0, failed: 0, wall_stale: 1, unreadable_pages: 0 } };
+        mocks.get.mockResolvedValue(stale);
+        openFor();
+        render(<WatchDialog />);
+        const words = await screen.findByTestId('watch-words');
+        expect(words.textContent).toContain('壁の帯の読み直しが要る図面 1 件');
+        expect(within(words).getByRole('button', { name: /図面の文字を読む/ })).toBeTruthy();
+    });
+
     it('待つ時間を過ぎても読み終わらなければ、読み終えたとは言わない', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {

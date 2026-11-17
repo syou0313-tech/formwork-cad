@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .beam_tops import beam_tops
 from .core import summarize, thresholds_from
 from .drawing_set import drawing_set
-from .drawing_words import cue_pages, current_records
+from .drawing_words import cue_pages, current_records, split_wall_stale, wall_materials
 from .expected_items import expected_items
 from .connectivity import connectivity
 from .fallback_marks import fallback_marks
@@ -132,6 +132,12 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
 
         discards = saved_entries(settings)
         records, unread, failed = current_records(drawings, settings)
+        # 使う側の鮮度（2026-11-18 残作業 03 §4 の 1）: 壁の帯を読んだ時の材料（取込の対応・符号表）が今と違う図面は、
+        # 見張りが使う写しから壁の帯を外す（古い帯で聞かない）。読む仕事と同じ材料・同じ鍵で比べる。DB の記録は変えない
+        wall_stale_ids: list[str] = []
+        if records:
+            frames_by_drawing, wall_schedule = await wall_materials(db, project.id)
+            records, wall_stale_ids = split_wall_stale(records, frames_by_drawing, wall_schedule)
         schedule_types: dict[str, str] = {}
         for row in (await db.execute(_SCHEDULE_TYPES, {"pid": project.id})).fetchall():
             key = schedule_symbol(row.symbol)
@@ -142,7 +148,7 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                                                    page_symbols)
         boxes, measured = measure_levels(members, floors, thresholds, explained)
         coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes, (boxes, measured))
-        words_state = _words_state(drawings, records, unread, failed)
+        words_state = _words_state(drawings, records, unread, failed, wall_stale_ids)
         set_found, set_checks = drawing_set(drawings, floors, members, records, unread, schedules, boxes,
                                             thresholds["slab_level_tolerance_m"], discards)
         # 図面の文字で比べる物は、図面を 1 件でも読んでいれば、読んだ分で比べる（全部未読なら比べない）
@@ -207,8 +213,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         return result
 
 
-def _words_state(drawings: list[dict], records: dict, unread: list[dict], failed: list[dict]) -> dict[str, Any]:
-    """図面の文字の手がかりの読み具合（画面の「図面の文字を読む」の材料）"""
+def _words_state(drawings: list[dict], records: dict, unread: list[dict], failed: list[dict],
+                 wall_stale_ids: list[str] | None = None) -> dict[str, Any]:
+    """図面の文字の手がかりの読み具合（画面の「図面の文字を読む」の材料）。wall_stale は、壁の帯を読んだ時の材料が
+    今と違う図面の数（見張りはその図面の壁の帯を使っていない。「図面の文字を読む」で読み直す・2026-11-18）"""
     unreadable = sum(len(r.get("unreadable") or []) for r in records.values())
     if not drawings:
         checks: list[dict] = []
@@ -222,5 +230,12 @@ def _words_state(drawings: list[dict], records: dict, unread: list[dict], failed
     else:
         checks = [dict(watch="drawing_words", label="図面の文字の手がかり", target=f"図面 {len(drawings)} 件", result="ok",
                        detail=f"全部読んだ" + (f"（文字の無い頁 {unreadable} 頁は手がかりを探せない）" if unreadable else ""))]
+    if wall_stale_ids:
+        # 文字の手がかりは使える（上の項目）。壁の帯だけが古いので、別の項目で知らせる（黙って古い帯を使わない）
+        checks.append(dict(watch="wall_bands_basis", label="壁の帯の材料", target=f"図面 {len(wall_stale_ids)} 件",
+                           result="skipped",
+                           detail=(f"壁の帯の読み直しが要る図面 {len(wall_stale_ids)} 件（読んだ後に取込・符号表が変わった、"
+                                   "または壁の帯を読む前の記録。古い帯は見張りに使っていません。"
+                                   "「図面の文字を読む」で読み直せます。AI は使いません）")))
     return {"drawings": len(drawings), "read": len(records), "unread": len(unread), "failed": len(failed),
-            "unreadable_pages": unreadable, "checks": checks}
+            "wall_stale": len(wall_stale_ids or []), "unreadable_pages": unreadable, "checks": checks}

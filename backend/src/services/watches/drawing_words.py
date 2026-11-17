@@ -470,6 +470,58 @@ def current_records(drawings: list[dict], settings: dict | None) -> tuple[dict[s
     return current, unread, failed
 
 
+# 壁の帯の材料が今と違う記録から外す物（使う写しだけ。DB の記録はそのまま・2026-11-18 残作業 03 §4 の 1）
+WALL_KEYS = ("wall_list", "wall_pages_skipped")
+
+
+async def wall_materials(db, project_id) -> tuple[dict[str, dict[int, dict]], Any]:
+    """壁の帯の材料（図面ごとの取込の頁の対応・案件の符号表の WallSchedule）を今の DB から読む（読むだけ）。
+    読む仕事（何を読み直すか）と見張り（どの記録の帯を使うか）が、同じ材料と同じ鍵で比べるための入口"""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from src.db.models import MemberSchedule
+    from src.services.page_frames import load_page_frames
+    from src.services.wall_bands import schedule_from_rows
+
+    pid = project_id if isinstance(project_id, UUID) else UUID(str(project_id))
+    rows = (await db.execute(select(MemberSchedule).where(MemberSchedule.project_id == pid))).scalars().all()
+    return await load_page_frames(db, pid), schedule_from_rows(rows)
+
+
+def wall_stale(record: dict[str, Any], frames: dict[int, dict] | None, wall_schedule=None) -> bool:
+    """記録の壁の帯が、今の材料（取込の対応・符号表）で読んだ物と違い得るか（鍵の比べ。鍵の無い記録は、壁の帯を
+    読む前の記録なので違い得る側）。読む仕事の「全部を読む」はこれが真の図面を読み直す"""
+    return record.get("wall_basis") != wall_basis(frames, wall_schedule)
+
+
+def without_wall_bands(record: dict[str, Any]) -> dict[str, Any]:
+    """記録の写しから壁の帯の物だけを外す（文字の手がかり・図名・凡例・天端の注記は残す。元の記録は変えない）。
+    写しには wall_stale を付ける（壁の帯を使う見張りが「壁の材料が古い」と言える）"""
+    pages = {}
+    for page, entry in (record.get("pages") or {}).items():
+        pages[page] = {k: v for k, v in entry.items() if k != "wall_bands"} if isinstance(entry, dict) else entry
+    copy = {k: v for k, v in record.items() if k not in WALL_KEYS}
+    copy["pages"] = pages
+    copy["wall_stale"] = True
+    return copy
+
+
+def split_wall_stale(records: dict[str, dict], frames_by_drawing: dict[str, dict[int, dict]],
+                     wall_schedule=None) -> tuple[dict[str, dict], list[str]]:
+    """見張りが使う記録（壁の材料が古い図面は壁の帯を外した写し）と、壁の材料が古い図面の id（整列）"""
+    used: dict[str, dict] = {}
+    stale: list[str] = []
+    for drawing_id, record in records.items():
+        if wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule):
+            used[drawing_id] = without_wall_bands(record)
+            stale.append(drawing_id)
+        else:
+            used[drawing_id] = record
+    return used, sorted(stale)
+
+
 def cue_pages(records: dict[str, dict], drawings: list[dict]) -> dict[str, list[tuple[str, int]]]:
     """手がかりの種類 → [(図面の名前, 頁)]"""
     names = {str(d["id"]): str(d.get("filename") or "") for d in drawings}

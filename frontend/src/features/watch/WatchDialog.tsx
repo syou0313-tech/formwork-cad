@@ -312,9 +312,10 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                     図面の文字の手がかり: 読んだ図面 {data.words.read} 件
                                     {data.words.unread ? `・未読 ${data.words.unread} 件` : ''}
                                     {data.words.failed ? `・読めなかった図面 ${data.words.failed} 件` : ''}
+                                    {data.words.wall_stale ? `・壁の帯の読み直しが要る図面 ${data.words.wall_stale} 件` : ''}
                                     {data.words.unreadable_pages ? `・文字の無い頁 ${data.words.unreadable_pages} 頁` : ''}
                                 </p>
-                                {(data.words.unread > 0 || data.words.failed > 0) && (
+                                {(data.words.unread > 0 || data.words.failed > 0 || (data.words.wall_stale ?? 0) > 0) && (
                                     <button type="button" onClick={() => void readWords()} disabled={readOnly || reading || busyKey !== null}
                                         className="shrink-0 rounded border border-sky-700 bg-sky-950/50 px-2 py-1 text-sky-100 hover:bg-sky-900 disabled:opacity-50">
                                         {reading ? '読んでいます…' : '図面の文字を読む（AI は使いません）'}
