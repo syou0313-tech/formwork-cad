@@ -683,6 +683,7 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
         # この書込みが失敗しても（処理担当が同時に受け取った時の直列化の失敗など）、元の例外を返し、取引を中断のまま残さない
         try:
             await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
+                             .where(BackgroundTask.organization_id == organization_id)
                              .where(BackgroundTask.status == TaskStatus.PENDING)
                              .values(status=TaskStatus.FAILED, error="処理担当へ頼めませんでした",
                                      result={"progress": 0, "status": "failed",
