@@ -251,3 +251,9 @@ SERIES_OVERLAP・鉄骨の符号・鉄骨は接する時だけ・同じ幅の梁
 - 直し `ebf5790`: 25〜31 を `drawing_conventions.py` に足した。対象 `wbconv1`（conventions・wall_bands・page_frames）73 passed / 0 failed / 0 skipped。
 - 2 回目 `ci-wbmerge2`（`ebf5790`・作業ツリーに差分なし）: **5,892 passed / 2 skipped / 終了 0**（28 分 2 秒・後片付け済み）。結果は `../completion-condition-1/test-runs/ci-wbmerge{1,2}-result.json`。
 - 数量・読取・見張りの動きは変えていない（描き方の知識の一覧は番号と文だけ）ので、答えの棚は流していない。
+
+## 2026-11-18 残作業 03 の判断（自走ループ）
+
+- 判断の文書: `docs/plans/2026-11-18-wall03-decisions.md`（1 枚の壁＋開口の計画への反映・答えに重ならない 72 本の分け方ごとの扱い・応答の記録量・取込の後の読み直し）。
+- 応答の記録量は案 (a)（`GET`・`PUT /api/projects/{id}` の応答の写しから `drawing_words` を外す・DB はそのまま）を既定案として入れた。翔さんの確認待ち。
+- 取込の後の読み直しは、先に使う側の鮮度（壁の材料だけ古い図面は帯を使わない・見張りに状態とボタン）と鍵の漏れ（種類・梁の幅）を直し、合図は依頼の所有と保存前の照合の後（04 の前提）。

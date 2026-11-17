@@ -56,6 +56,20 @@ from src.services.operation_log_service import (
 
 router = APIRouter()
 
+# 応答の settings から外す保護するキー（2026-11-18・残作業 03 の記録量の判断）。図面の文字の手がかり（drawing_words）は
+# 岐阜で約 141KB（うち壁の帯 90KB）あり、案件を開く度・設定を保存する度に丸ごと送っていた。画面はこの記録を使わない
+# （frontend に参照 0）。見張り・答えの棚は DB から読む。保存は保護するキーとして前の値を残すので、応答から外しても記録は
+# 失われない（DB の移行なし）。
+RESPONSE_OMITTED_SETTINGS = (DRAWING_WORDS,)
+
+
+def _settings_for_response(settings: dict | None) -> dict | None:
+    """案件の設定の応答用の写し（DB の記録はそのまま）"""
+    if not settings:
+        return settings
+    return {key: value for key, value in settings.items() if key not in RESPONSE_OMITTED_SETTINGS}
+
+
 # 案件全体に効く操作の action_type（2026-08-03 段階4 是正）。
 # 提出する数字を最も大きく動かす操作（承認・取消・安全率の変更）が
 # 監査ログに1行も残っていなかった。settings は JSON の上書きなので、
@@ -492,7 +506,7 @@ async def get_project(
         name=project.name,
         description=project.description,
         created_at=project.created_at,
-        settings=project.settings,
+        settings=_settings_for_response(project.settings),
         calculation_stale_at=project.calculation_stale_at,
         calculation_stale_reason=project.calculation_stale_reason,
         quantity_basis=project.quantity_basis,
@@ -770,7 +784,7 @@ async def update_project(
         name=project.name,
         description=project.description,
         created_at=project.created_at,
-        settings=project.settings,
+        settings=_settings_for_response(project.settings),
         calculation_stale_at=project.calculation_stale_at,
         calculation_stale_reason=project.calculation_stale_reason,
         quantity_basis=project.quantity_basis,

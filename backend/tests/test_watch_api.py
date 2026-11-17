@@ -289,6 +289,19 @@ async def test_read_words_records_cues_and_project_settings_update_cannot_touch_
         assert response.status_code == 200, response.text
         await async_db_session.refresh(project)
         assert project.settings[SETTING_WORDS] == saved, sent
+        # 記録量（2026-11-18・残作業 03）: 応答の設定には大きな手がかりの記録を入れない。ほかの設定は返す
+        assert SETTING_WORDS not in response.json()["settings"], sent
+    assert response.json()["settings"]["safety_factor"] == 1.1
+    opened = await client.get(f"/api/projects/{project.id}", cookies=auth_cookies)
+    assert opened.status_code == 200, opened.text
+    assert SETTING_WORDS not in opened.json()["settings"]
+    assert opened.json()["settings"]["safety_factor"] == 1.1
+    # 画面が受け取った設定をそのまま送り返しても、DB の記録は残る
+    response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": opened.json()["settings"]})
+    assert response.status_code == 200, response.text
+    await async_db_session.refresh(project)
+    assert project.settings[SETTING_WORDS] == saved
 
 
 async def test_read_words_does_not_reuse_a_task_that_reads_only_an_uploaded_drawing(
