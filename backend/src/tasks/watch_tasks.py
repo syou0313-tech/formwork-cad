@@ -62,7 +62,7 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                         current, _unread, _failed = current_records(rows, settings)
                         drawings = [d for d in drawings if str(d.id) not in current
                                     or wall_stale(current[str(d.id)], frames_by_drawing.get(str(d.id)), wall_schedule)]
-                    done, failed, pages = 0, 0, 0
+                    done, failed, pages, handed = 0, 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),
                                               f"{index}/{len(drawings)} 件目の図面の文字を読んでいます")
@@ -71,20 +71,30 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                             record = await asyncio.to_thread(
                                 read_drawing, content, page_count, wall_schedule,
                                 frames_by_drawing.get(str(drawing.id)) or {}, drawing.page_roles)
-                            pages += page_count
-                            done += 1
+                            read_pages = page_count
                         except (OSError, ValueError) as exc:
                             # 実体が無い・壊れた図面は「読めなかった」として残す（黙って捨てない）
                             record = {"error": str(exc)[:200], "pages": {}, "unreadable": []}
-                            failed += 1
-                        await record_drawing(db, UUID(project_id), drawing.id, drawing.content_sha256, record)
+                            read_pages = None
+                        # 保存の直前に、図面の今の指紋とこの図面の最新の依頼を照らす（後から来た依頼・差し替わった図面には
+                        # 残さない。古い仕事の遅い成功・失敗で新しい記録を上書きしない・2026-11-18 残作業 03 §4 の 3）
+                        saved = await record_drawing(db, UUID(project_id), drawing.id, drawing.content_sha256, record,
+                                                     task_id=task_db_id)
                         await db.commit()
+                        if not saved:
+                            handed += 1
+                        elif read_pages is None:
+                            failed += 1
+                        else:
+                            done += 1
+                            pages += read_pages
                     message = (f"図面の文字を読みました（{done} 件・{pages} 頁）"
-                               + (f"。読めなかった図面 {failed} 件" if failed else ""))
+                               + (f"。読めなかった図面 {failed} 件" if failed else "")
+                               + (f"。残さなかった図面 {handed} 件（後から頼まれた・消えた・差し替わった）" if handed else ""))
                     await complete_running_background_task(db, task_db_id, {
                         "progress": 100, "phase": "DONE", "status": "warning" if failed else "success",
-                        "message": message, "drawings": done, "failed": failed, "pages": pages})
-                    return {"drawings": done, "failed": failed}
+                        "message": message, "drawings": done, "failed": failed, "pages": pages, "handed": handed})
+                    return {"drawings": done, "failed": failed, "handed": handed}
                 except Exception as exc:  # noqa: BLE001 — 失敗を行に残してから投げ直す
                     await db.rollback()
                     await fail_active_background_task(db, task_db_id, f"図面の文字を読めませんでした（{type(exc).__name__}）")

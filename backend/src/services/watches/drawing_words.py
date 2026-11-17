@@ -20,6 +20,10 @@ import unicodedata
 from typing import Any, Iterable
 
 SETTING_WORDS = "drawing_words"
+# 図面ごとの最新の読む依頼（BackgroundTask の id・2026-11-18 残作業 03 §4 の 3 の前半）。新しく頼んだ時だけ書き換え、
+# 同じ仕事を返す時は変えない。保存の直前に照らし、古い依頼の遅い成功・失敗で新しい記録を上書きしない。
+# 案件の設定の保護するキー（設定の保存で書けない・応答に出さない）
+SETTING_OWNERS = "drawing_words_owner"
 WORDS_VERSION = 5   # 版 3（2026-11-13）: 床板の天端の凡例（網掛け）を頁ごとに残す（slab_legend）。
                     # 版 4（同日）: 升目をその升目の中の線だけで決める・凡例のほかの天端の注記（notes）・見出しの位置
                     # 版 5（同日・1 階の床の段）: 床の無い所の手がかりの位置（floor_cues）と、伏図の床板の既定の符号
@@ -543,8 +547,23 @@ def pages_text(places: list[tuple[str, int]], limit: int = 4) -> str:
     return text + (f" ほか {len(places) - limit} か所" if len(places) > limit else "")
 
 
-async def record_drawing(db, project_id, drawing_id, sha256: str | None, record: dict[str, Any]) -> None:
-    """図面 1 件の記録を案件の設定に残す（行の鍵を取って読み直す。消えた図面の記録は片付ける）"""
+def saved_owners(settings: dict | None) -> dict[str, str]:
+    raw = (settings or {}).get(SETTING_OWNERS)
+    return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(raw, dict) else {}
+
+
+async def record_drawing(db, project_id, drawing_id, sha256: str | None, record: dict[str, Any], *,
+                         task_id: str | None = None) -> bool:
+    """図面 1 件の記録を案件の設定に残す（行の鍵を取って読み直す。消えた図面の記録は片付ける）。
+
+    保存の直前に、案件の行の鍵の中で照らす（2026-11-18 残作業 03 §4 の 3）。次の時は残さず False を返す:
+    - 図面が消えた
+    - 図面の中身の指紋が、読んだ時（sha256）と今で違う（読んでいる間に差し替わった）
+    - task_id を渡した時、その図面の最新の依頼が別の仕事（新しい依頼が後から来た。古い仕事の遅い成功も失敗も
+      新しい記録を上書きしない）。最新の依頼の記録が無い図面（この仕組みの前の依頼）は残す
+    壁の帯の材料（取込の対応・符号表）が読んだ後に変わった時は残す（使う側が wall_basis で古いと判断し、帯を使わず
+    読み直しのボタンを出す・§4 の 1。文字の手がかりは使える）
+    """
     from sqlalchemy import select
     from sqlalchemy.orm.attributes import flag_modified
 
@@ -552,33 +571,56 @@ async def record_drawing(db, project_id, drawing_id, sha256: str | None, record:
 
     project = (await db.execute(select(Project).where(Project.id == project_id).with_for_update()
                                 .execution_options(populate_existing=True))).scalar_one()
-    existing = {str(row) for row in (await db.execute(
-        select(Drawing.id).where(Drawing.project_id == project_id))).scalars().all()}
+    hashes = {str(row.id): row.content_sha256 for row in (await db.execute(
+        select(Drawing.id, Drawing.content_sha256).where(Drawing.project_id == project_id))).all()}
+    key = str(drawing_id)
     settings = dict(project.settings or {})
-    saved = {k: v for k, v in saved_words(settings).items() if k in existing}
-    saved[str(drawing_id)] = {"version": WORDS_VERSION, "sha256": sha256,
-                              "read_at": datetime.now(timezone.utc).isoformat(), **record}
+    owners = saved_owners(settings)
+    if key not in hashes or (hashes[key] and hashes[key] != sha256) \
+            or (task_id is not None and owners.get(key) not in (None, str(task_id))):
+        return False
+    saved = {k: v for k, v in saved_words(settings).items() if k in hashes}
+    saved[key] = {"version": WORDS_VERSION, "sha256": sha256,
+                  "read_at": datetime.now(timezone.utc).isoformat(), **record}
     settings[SETTING_WORDS] = saved
+    if SETTING_OWNERS in settings:
+        settings[SETTING_OWNERS] = {k: v for k, v in owners.items() if k in hashes}
     project.settings = settings
     flag_modified(project, "settings")
     await db.flush()
+    return True
 
 
-async def start_reading(db, project_id, organization_id, drawing_ids: list[str] | None = None):
-    """図面の文字を読む処理を処理担当へ頼む（同じ案件の処理が待ち・実行中なら、それを返す）。
+ACCEPT_ATTEMPTS = 3
+_CONCURRENT_SQLSTATES = {"40001", "40P01"}
 
-    戻り値は (処理の行, 新しく頼んだか)。頼めなかった時は例外（呼び出し側で扱う）
-    """
+
+def _concurrent_update(exc: Exception) -> bool:
+    orig = getattr(exc, "orig", None)
+    return (getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)) in _CONCURRENT_SQLSTATES
+
+
+async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None):
+    """案件の行の鍵の中で、待ち・実行中の仕事を返すか新しく頼むかを決め、新しく頼む時は対象の図面の最新の依頼を
+    この仕事に書き換える（同じ取引で commit）。戻り値は (行, 新しく頼んだか, celery の id)"""
     import uuid
     from datetime import timedelta
 
     from sqlalchemy import select
+    from sqlalchemy.orm.attributes import flag_modified
 
-    from src.db.models import BackgroundTask, TaskStatus
+    from src.db.models import BackgroundTask, Drawing, Project, TaskStatus
 
+    pid = project_id if isinstance(project_id, uuid.UUID) else uuid.UUID(str(project_id))
+    project = (await db.execute(select(Project).where(Project.id == pid).with_for_update()
+                                .execution_options(populate_existing=True))).scalar_one()
+    existing = [str(row) for row in (await db.execute(select(Drawing.id).where(Drawing.project_id == pid))).scalars()]
+    settings = dict(project.settings or {})
+    owners = saved_owners(settings)
     # 全部の図面を読む仕事（画面の「図面の文字を読む」）と、保管した図面だけを読む仕事は名前を分ける。待ち・実行中の
-    # 「全部を読む仕事」があれば、それを返す（同じ図面を 2 回読まない）。図面だけを読む仕事は返さない（ほかの図面を
-    # 読まないので、「読みました」と見せると未読が残る）。止まった行（STUCK_MINUTES 進まない）は待たない
+    # 「全部を読む仕事」があり、今の図面のすべての最新の依頼がその仕事なら、それを返す（同じ図面を 2 回読まない）。
+    # 一部の図面を後の依頼（保管した図面だけを読む仕事など）へ渡した仕事は返さない（その図面を残せないので、
+    # 「読みました」と見せると未読が残る）。図面だけを読む仕事は返さない。止まった行（STUCK_MINUTES 進まない）は待たない
     name = f"{TASK_NAME_PREFIX}{project_id}" + (UPLOAD_TASK_SUFFIX if drawing_ids else "")
     fresh = datetime.now(timezone.utc) - timedelta(minutes=STUCK_MINUTES)
     running = (await db.execute(
@@ -587,26 +629,64 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
         .where(BackgroundTask.status.in_([TaskStatus.PENDING, TaskStatus.RUNNING]))
         .where(BackgroundTask.updated_at >= fresh)
         .order_by(BackgroundTask.created_at.desc()).limit(1))).scalar_one_or_none()
-    if running is not None and not drawing_ids:
-        return running, False
+    if running is not None and not drawing_ids and all(owners.get(d) == str(running.id) for d in existing):
+        await db.commit()
+        return running, False, None
     celery_task_id = str(uuid.uuid4())
     task = BackgroundTask(organization_id=organization_id, name=name, status=TaskStatus.PENDING,
                           result={"progress": 0, "message": "図面の文字を読む順番を待っています",
                                   "celery_task_id": celery_task_id})
     db.add(task)
+    await db.flush()
+    targets = [d for d in existing if d in {str(x) for x in drawing_ids}] if drawing_ids else existing
+    owners = {k: v for k, v in owners.items() if k in existing}
+    owners.update({d: str(task.id) for d in targets})
+    settings[SETTING_OWNERS] = owners
+    project.settings = settings
+    flag_modified(project, "settings")
     await db.commit()
     await db.refresh(task)
+    return task, True, celery_task_id
+
+
+async def start_reading(db, project_id, organization_id, drawing_ids: list[str] | None = None):
+    """図面の文字を読む処理を処理担当へ頼む（同じ案件の処理が待ち・実行中なら、それを返す）。
+
+    戻り値は (処理の行, 新しく頼んだか)。頼めなかった時は例外（呼び出し側で扱う）。
+    呼び出し側の取引は先に確定する（API の接続は REPEATABLE READ なので、古い写しのまま案件の行の鍵を取ると、
+    鍵を待つ間に他が書いた時に直列化の失敗になる。その時は新しい取引で ACCEPT_ATTEMPTS 回まで頼み直す）
+    """
+    from sqlalchemy import update
+    from sqlalchemy.exc import DBAPIError
+
+    from src.db.models import BackgroundTask, TaskStatus
+
+    await db.commit()
+    for attempt in range(1, ACCEPT_ATTEMPTS + 1):
+        try:
+            task, started, celery_task_id = await _accept(db, project_id, organization_id, drawing_ids)
+            break
+        except DBAPIError as exc:
+            await db.rollback()
+            if attempt == ACCEPT_ATTEMPTS or not _concurrent_update(exc):
+                raise
+    if not started:
+        return task, False
     try:
         from src.tasks.watch_tasks import read_drawing_words_task
 
         read_drawing_words_task.apply_async(args=(str(project_id), str(task.id), drawing_ids or None),
                                             task_id=celery_task_id)
     except Exception:
-        # 頼めなかった行を「待ち」のまま残さない（次に押した時に、動かない行を返さない）。頼めなかった行は
-        # 処理担当に届いていないので、この行を書き換えるのはここだけ
-        task.status = TaskStatus.FAILED
-        task.error = "処理担当へ頼めませんでした"
-        task.result = {"progress": 0, "status": "failed", "message": "図面の文字を読む処理を頼めませんでした"}
+        # 頼めなかった行を「待ち」のまま残さない（次に押した時に、動かない行を返さない）。待ちの時だけ失敗にする
+        # （送れたのに例外になり、処理担当がもう動かした・終えた行を失敗に戻さない）
+        await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
+                         .where(BackgroundTask.status == TaskStatus.PENDING)
+                         .values(status=TaskStatus.FAILED, error="処理担当へ頼めませんでした",
+                                 result={"progress": 0, "status": "failed",
+                                         "message": "図面の文字を読む処理を頼めませんでした"})
+                         .execution_options(synchronize_session=False))
         await db.commit()
+        await db.refresh(task)
         raise
     return task, True

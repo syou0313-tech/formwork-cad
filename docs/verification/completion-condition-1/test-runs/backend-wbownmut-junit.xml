@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="7" time="4.730" timestamp="2026-11-17T22:45:52.613883+00:00" hostname="98013778343a"><testcase classname="tests.test_watch_words_owner" name="test_older_task_results_never_overwrite_a_newer_request" time="0.666"><failure message="assert True is False">tests/test_watch_words_owner.py:79: in test_older_task_results_never_overwrite_a_newer_request
+    assert await record_drawing(db, project.id, a, "sha-A", _record("T1"), task_id=str(t1.id)) is False
+E   assert True is False</failure></testcase><testcase classname="tests.test_watch_words_owner" name="test_full_reading_is_reused_only_while_it_owns_every_drawing" time="0.531"><failure message="assert (False is True)">tests/test_watch_words_owner.py:111: in test_full_reading_is_reused_only_while_it_owns_every_drawing
+    assert started is True and t3.id not in (t1.id, t2.id) and len(sent) == 3
+E   assert (False is True)</failure></testcase><testcase classname="tests.test_watch_words_owner" name="test_vanished_or_replaced_drawings_are_not_recorded" time="0.629" /><testcase classname="tests.test_watch_words_owner" name="test_records_from_requests_before_owners_existed_are_kept" time="0.499" /><testcase classname="tests.test_watch_words_owner" name="test_failed_dispatch_only_fails_a_waiting_row" time="0.574"><failure message="AssertionError: assert (&lt;TaskStatus.FAILED: 'FAILED'&gt; == &lt;TaskStatus.R...NG: 'RUNNING'&gt;&#10;  &#10;  - RUNNING&#10;  + FAILED)">tests/test_watch_words_owner.py:198: in test_failed_dispatch_only_fails_a_waiting_row
+    assert row.status == TaskStatus.RUNNING and row.error is None
+E   AssertionError: assert (&lt;TaskStatus.FAILED: 'FAILED'&gt; == &lt;TaskStatus.R...NG: 'RUNNING'&gt;
+E     
+E     - RUNNING
+E     + FAILED)</failure></testcase><testcase classname="tests.test_watch_words_owner" name="test_repeatable_read_caller_retries_when_the_project_changes_while_waiting" time="0.668"><failure message="sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.SerializationError'&gt;: could not serialize access due to concurrent update&#10;[SQL: SELECT projects.id, projects.name, projects.description, projects.created_at, projects.organization_id, projects.created_by, projects.settings, projects.calculation_stale_at, projects.calculation_stale_reason, projects.quantity_basis, projects.related_project_id &#10;FROM projects &#10;WHERE projects.id = $1::UUID FOR UPDATE]&#10;[parameters: (UUID('1acdffe1-43d1-49ca-8ecd-e7508563edee'),)]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.SerializationError: could not serialize access due to concurrent update
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.SerializationError'&gt;: could not serialize access due to concurrent update
+
+The above exception was the direct cause of the following exception:
+tests/test_watch_words_owner.py:243: in test_repeatable_read_caller_retries_when_the_project_changes_while_waiting
+    task, started = await asyncio.wait_for(waiting, timeout=10)
+/usr/local/lib/python3.11/asyncio/tasks.py:489: in wait_for
+    return fut.result()
+src/services/watches/drawing_words.py:667: in start_reading
+    task, started, celery_task_id = await _accept(db, project_id, organization_id, drawing_ids)
+src/services/watches/drawing_words.py:615: in _accept
+    project = (await db.execute(select(Project).where(Project.id == pid).with_for_update()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:455: in execute
+    result = await greenlet_spawn(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2308: in execute
+    return self._execute_internal(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2190: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py:293: in orm_execute_statement
+    result = conn.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.SerializationError'&gt;: could not serialize access due to concurrent update
+E   [SQL: SELECT projects.id, projects.name, projects.description, projects.created_at, projects.organization_id, projects.created_by, projects.settings, projects.calculation_stale_at, projects.calculation_stale_reason, projects.quantity_basis, projects.related_project_id 
+E   FROM projects 
+E   WHERE projects.id = $1::UUID FOR UPDATE]
+E   [parameters: (UUID('1acdffe1-43d1-49ca-8ecd-e7508563edee'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</failure></testcase><testcase classname="tests.test_watch_words_owner" name="test_owner_record_is_not_in_responses_and_cannot_be_written_by_settings_update" time="0.595" /></testsuite></testsuites>

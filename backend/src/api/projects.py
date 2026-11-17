@@ -39,6 +39,7 @@ from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY
 from src.services import face_classes, plan_vertical_members, unplaced_labels
 from src.services.watches import SETTING_ANSWERS as WATCH_ANSWERS
 from src.services.watches.import_discards import SETTING_DISCARDS as IMPORT_DISCARDS
+from src.services.watches.drawing_words import SETTING_OWNERS as DRAWING_WORDS_OWNER
 from src.services.watches.drawing_words import SETTING_WORDS as DRAWING_WORDS
 from src.services.watches.fixes import SETTING_FIXES as WATCH_FIXES
 from src.services.calculation_staleness import (
@@ -59,8 +60,8 @@ router = APIRouter()
 # 応答の settings から外す保護するキー（2026-11-18・残作業 03 の記録量の判断）。図面の文字の手がかり（drawing_words）は
 # 岐阜で約 141KB（うち壁の帯 90KB）あり、案件を開く度・設定を保存する度に丸ごと送っていた。画面はこの記録を使わない
 # （frontend に参照 0）。見張り・答えの棚は DB から読む。保存は保護するキーとして前の値を残すので、応答から外しても記録は
-# 失われない（DB の移行なし）。
-RESPONSE_OMITTED_SETTINGS = (DRAWING_WORDS,)
+# 失われない（DB の移行なし）。図面ごとの最新の読む依頼（drawing_words_owner・同日 §4 の 3）も画面は使わない。
+RESPONSE_OMITTED_SETTINGS = (DRAWING_WORDS, DRAWING_WORDS_OWNER)
 
 
 def _settings_for_response(settings: dict | None) -> dict | None:
@@ -696,11 +697,11 @@ async def update_project(
         # 読取確認で「対象外にする」と決めた符号（dismissed_labels）も同じ理由で、専用の入口からだけ書く
         # 見落としの疑いへの人の答え（watch_answers・2026-11-12）も同じ（PUT /projects/{id}/watch/answers）。
         # 取込で捨てた物の記録（import_discards）は取込だけが書く。図面の文字の手がかり（drawing_words）は
-        # 図面の文字を読む処理だけが書く。見張りで直した記録（watch_fixes・2026-11-13）は、見張りの「直す」「取り消す」
+        # 図面の文字を読む処理だけが書く（図面ごとの最新の読む依頼 drawing_words_owner も、読む依頼の受付だけが書く）。見張りで直した記録（watch_fixes・2026-11-13）は、見張りの「直す」「取り消す」
         # だけが部材の変更と同じ取引で書く（古い写しで記録が消えると、取り消せなくなる）
         for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES,
                               unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS, IMPORT_DISCARDS, DRAWING_WORDS,
-                              WATCH_FIXES):
+                              DRAWING_WORDS_OWNER, WATCH_FIXES):
             if protected_key in before:
                 merged[protected_key] = before[protected_key]
             else:
