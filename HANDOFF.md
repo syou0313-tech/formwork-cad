@@ -3,7 +3,7 @@
 - 対象 `feat/wall-bands`（作業ツリー `~/worktrees/formwork-cad/wall-bands`・作業前 `cf3023c`）→ この記録の commit。未送信。公開環境には触れていない。
 - 完成 6 条件: **6 つとも未**（1 数量・2 質問から帳票・3 既存案件の再計算とお知らせ・4 止まらない失わない〈復旧の実演だけ済〉・5 枝 1 本〈壁の枝が未統合〉・6 顧客の自力利用）。正解との差は前回の棚のまま（岐阜 85.2%・不足 6,491.2㎡・自己指摘 約 2,712〜9,184㎡。今回は再計算していない）。
 - やったこと: `docs/plans/2026-11-18-wall03-decisions.md` に、1 枚の壁＋開口の決めを計画の全文より優先する差し替えの表・04 の必須の形、答えに重ならない 72 本の分け方ごとの扱い（質問にするのは通りの上と本物の RC だけ・ほかは数と長さを残す）、応答の記録量、取込の後の読み直しの順（使う側の鮮度と鍵の漏れ→合図）を書いた。応答の記録量は案 (a) を実装（`projects.py` の `_settings_for_response`・GET/PUT の応答から `drawing_words` を外す・DB はそのまま）。第 2 版の一覧の 2 行に判断の場所を書き足した。
-- 検証: 対象の試験 `wb03resp1`（watch_api・import_discards・watch_fixes_api・projects・projects_update・real_client_commits）**110 passed / 0 failed / 終了 0**（隔離・網なし・`docs/verification/completion-condition-1/test-runs/backend-wb03resp1-*`）。CI と同じ全体試験は commit の後に流す（結果は次の項目か追記）。
+- 検証: 対象の試験 `wb03resp1`（watch_api・import_discards・watch_fixes_api・projects・projects_update・real_client_commits）**110 passed / 0 failed / 終了 0**（隔離・網なし・`docs/verification/completion-condition-1/test-runs/backend-wb03resp1-*`）。CI と同じ全体試験 `ci-wb03ci1`（`8f3abc3`・作業ツリーに差分なし）**5,892 passed / 2 skipped / 終了 0**（28 分 9 秒・後片付け済み・`test-runs/ci-wb03ci1-result.json`）。試験は既存の 1 件を強めたので件数は前回と同じ。画面は変えていないので画面の試験は流していない。答えの棚は数量・読取・見張りを変えていないので流していない。
 - 判断待ち: 記録量は第 2 版の一覧に「壁打ちで決める」とあるので、(a) を既定案として枝に入れたうえで `~/.claude/autorun/state/formwork/decisions.md` に確認を書いた（止まっている作業なし）。
 - 未確認: 11-18 12:00 の cron の退避のハッシュと `ed8a66e9…` の照合（持ち越し）。帯の分け方ごとの扱いは文書の決まりで、製品はまだ分け方ごとの数を出していない（04 の棚で数える）。
 - 次の一手: 03 の残り（文書 §4 の 1・2）。見張りが記録を使う時に `wall_basis` を今の材料と比べ、壁の材料だけ古い図面は帯を使わず状態と読み直しのボタンを出す。`wall_basis` の鍵に符号の種類と梁の幅を足し、点の並びを固める（試験: 並べ替えで不変・種類／梁幅だけの変更で変わる）。
