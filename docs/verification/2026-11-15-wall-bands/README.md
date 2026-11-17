@@ -243,3 +243,11 @@ SERIES_OVERLAP・鉄骨の符号・鉄骨は接する時だけ・同じ幅の梁
   部材の行と頁の仕分けを書き出す）・`frames_try.py`（その行から page_frames）・`try_drawing.py`（製品の図面の文字を読む処理を
   対応と仕分けつきで図面 1 つに当てる）・`try_thin.py`（細い群の帯を候補にした時の結果を棚の採点の形で書く）・`eye5.py`（正解の無い
   頁の長い帯 5 本を切り出す）・`guard_mutations.py`（決まりを 1 つずつ外して守りの試験が落ちるかを見る）。
+
+## 2026-11-18 最新の main の統合と CI と同じ全体試験（自走ループ）
+
+- 統合 `8130b35`: `fix/after-v19 4897a67`（公開中の main `dffb187` と復旧の実演の記録）をこの枝へ統合。衝突は `HANDOFF.md`（両側の追記を時刻順に並べた）と `docs/SECOND_VERSION_LIST.md`（両側の行を残した）だけ。コードの重なりは無い。画面・CI の定義・依存・DB の移行は `fix/after-v19` と同一（`git diff` が空）。
+- 1 回目 `ci-wbmerge1`（`8130b35`）: 1 failed / 1,014 passed / 1 skipped で停止。`test_drawing_conventions.py::test_document_lists_the_same_numbers_and_titles`（描き方の知識 25〜31 が文書にだけあり、コードの一覧に無い。統合前からの枝の不具合・台帳 26）。
+- 直し `ebf5790`: 25〜31 を `drawing_conventions.py` に足した。対象 `wbconv1`（conventions・wall_bands・page_frames）73 passed / 0 failed / 0 skipped。
+- 2 回目 `ci-wbmerge2`（`ebf5790`・作業ツリーに差分なし）: **5,892 passed / 2 skipped / 終了 0**（28 分 2 秒・後片付け済み）。結果は `../completion-condition-1/test-runs/ci-wbmerge{1,2}-result.json`。
+- 数量・読取・見張りの動きは変えていない（描き方の知識の一覧は番号と文だけ）ので、答えの棚は流していない。
