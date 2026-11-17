@@ -22,6 +22,8 @@ interface CalculationReason {
     rule_applied: string;
     output_value: number;
     reasoning: string;
+    /** 種類の名前（実務の言葉・サーバーの名前の表 services/calculation_reason_labels.py・2026-11-15） */
+    type_label?: string | null;
     /** 計算の入力（種類ごとに形が違う）。最下階の柱の区分の型枠は formwork_b の column_zones から読む */
     input_values?: Record<string, unknown> | null;
     created_at: string;
@@ -40,10 +42,36 @@ interface OpeningResult {
 
 type TabId = 'reasons' | 'openings' | 'rebar';
 
-// 計算根拠の種類の表示名（無い種類は種類の名前のまま出す）。最下階の柱の決めの行は実務の言葉で出す（2026-11-14）
-const REASON_TYPE_LABELS: Record<string, string> = {
-    lowest_column: '最下階の柱・基礎柱',
-};
+/** 種類の名前（サーバーが返す type_label。古い応答で無い時は種類の名前のまま出す・黙って空にしない） */
+export function reasonTypeLabel(reason: CalculationReason): string {
+    return reason.type_label || reason.calculation_type;
+}
+
+/** 根拠の行のまとまり（同じ種類が続く行は 1 つにまとめ、件数を出して開くと中身が見える・2026-11-15） */
+export interface ReasonGroup {
+    key: string;
+    label: string;
+    rows: CalculationReason[];
+    /** 最初から開いておくか（計算の誤り・開口の控除など、読まれないと困る行は閉じない・2026-11-15 レビュー） */
+    open: boolean;
+}
+
+/** 件数が多く、閉じて件数だけ見せてよい種類（毎回の計算の明細）。ほかの種類（計算の誤り・開口の控除など）は開いて出す */
+const ROUTINE_REASON_TYPES = new Set(['formwork', 'formwork_b', 'geometry_volume_before_openings', 'lowest_column']);
+
+export function groupConsecutiveReasons(reasons: CalculationReason[]): ReasonGroup[] {
+    const groups: ReasonGroup[] = [];
+    for (const reason of reasons) {
+        const last = groups[groups.length - 1];
+        if (last && last.rows[0].calculation_type === reason.calculation_type) {
+            last.rows.push(reason);
+        } else {
+            groups.push({ key: reason.id, label: reasonTypeLabel(reason), rows: [reason],
+                open: !ROUTINE_REASON_TYPES.has(reason.calculation_type) });
+        }
+    }
+    return groups;
+}
 
 /** 区分の名前（formwork_b の column_zones の鍵 → 基準の区分の名前） */
 const ZONE_LABELS: Record<string, string> = {
@@ -100,6 +128,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
     const [reasonTruncated, setReasonTruncated] = useState(false);
     const [openingResults, setOpeningResults] = useState<OpeningResult[]>([]);
     const formworkRows = useMemo(() => formworkByMember(reasons), [reasons]);
+    const reasonGroups = useMemo(() => groupConsecutiveReasons(reasons), [reasons]);
 
     // 計算根拠を取得
     const fetchReasons = useCallback(async () => {
@@ -200,16 +229,18 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                 積算を実行してください。
                             </div>
                         ) : (
-                            reasons.map((reason) => {
+                            reasonGroups.map((group) => {
+                                const cards = group.rows.map((reason) => {
                                 const zones = zoneFormworkLine(reason, formworkRows, reasonTruncated);
                                 return (
-                                <div key={reason.id} className="p-3 bg-gray-800 rounded border border-gray-600">
+                                <div key={reason.id} className="p-3 bg-gray-800 rounded border border-gray-600"
+                                    data-testid="calculation-reason">
                                     <div className="flex justify-between items-start mb-2">
                                         <span className={`px-2 py-0.5 rounded text-xs font-bold ${reason.calculation_type === 'formwork' ? 'bg-teal-600' :
                                             reason.calculation_type === 'opening_deduction' ? 'bg-amber-600' :
                                                 'bg-purple-600'
                                             }`}>
-                                            {REASON_TYPE_LABELS[reason.calculation_type] ?? reason.calculation_type}
+                                            {reasonTypeLabel(reason)}
                                         </span>
                                         <span className="text-xs text-gray-400">
                                             {new Date(reason.created_at).toLocaleString('ja-JP')}
@@ -228,6 +259,18 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                                         適用ルール: {reason.rule_applied}
                                     </div>
                                 </div>
+                                );
+                                });
+                                // 同じ種類が続く行は 1 つにまとめる（件数を出し、開くと中身が見える）。1 行だけならそのまま
+                                if (cards.length === 1) return cards[0];
+                                return (
+                                    <details key={group.key} className="rounded border border-gray-700 bg-gray-900/40"
+                                        open={group.open} data-testid="calculation-reason-group">
+                                        <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-gray-200">
+                                            {group.label} {group.rows.length} 件
+                                        </summary>
+                                        <div className="space-y-2 px-2 pb-2">{cards}</div>
+                                    </details>
                                 );
                             })
                         )}

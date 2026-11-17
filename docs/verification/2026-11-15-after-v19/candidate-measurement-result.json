@@ -1,0 +1,266 @@
+{
+  "generated_at_utc": "2026-11-14T22:15:47.122645+00:00",
+  "note": "候補だけの追加測定。旧版の全成功条件は終了1で保全。0寸法53部材の既存警告を成功へ変えず、同じ不足・要再計算と全3399部材を比較。数量完成や公開条件充足の証拠として自動採用しない。",
+  "regression": {
+    "old_commit": "3a81209e7cc6aafee11d86d758220666b1d8fa8a",
+    "new_commit": "011354c6f0dfdedfb931668062c5aaa59c89cf15",
+    "projects": 12,
+    "members": 3399,
+    "changed_members": 0,
+    "all_completed": true,
+    "base_slab_marked_members": 0,
+    "ground_slab_marked_members": 3,
+    "worker_log": {
+      "old": {
+        "received": 12,
+        "succeeded": 12,
+        "raised": 0,
+        "tracebacks": 0,
+        "volume_checks": [
+          {
+            "project": "05cb8240",
+            "seconds": 2.5,
+            "text": ": 正味の立体 157 個のうち、箱の差の結果で測った 157 個（残りは ST_Volume）・立体 586.288m³・正味 528.871m³"
+          },
+          {
+            "project": "1b833a18",
+            "seconds": 7.4,
+            "text": ": 正味の立体 471 個のうち、箱の差の結果で測った 471 個（残りは ST_Volume）・立体 1758.865m³・正味 1586.614m³"
+          },
+          {
+            "project": "3e5a24a9",
+            "seconds": 0.7,
+            "text": ": 正味の立体 39 個のうち、箱の差の結果で測った 39 個（残りは ST_Volume）・立体 174.492m³・正味 170.706m³"
+          },
+          {
+            "project": "3fdb2949",
+            "seconds": 0.2,
+            "text": ": 正味の立体 16 個のうち、箱の差の結果で測った 16 個（残りは ST_Volume）・立体 48.992m³・正味 46.511m³"
+          },
+          {
+            "project": "45e3180f",
+            "seconds": 2.6,
+            "text": ": 正味の立体 157 個のうち、箱の差の結果で測った 157 個（残りは ST_Volume）・立体 586.288m³・正味 528.871m³"
+          },
+          {
+            "project": "462a2e57",
+            "seconds": 0.9,
+            "text": ": 正味の立体 49 個のうち、箱の差の結果で測った 49 個（残りは ST_Volume）・立体 319.707m³・正味 311.107m³"
+          },
+          {
+            "project": "675d1261",
+            "seconds": 7.2,
+            "text": ": 正味の立体 364 個のうち、箱の差の結果で測った 363 個（残りは ST_Volume）・立体 5968.176m³・正味 5223.823m³"
+          },
+          {
+            "project": "a356218a",
+            "seconds": 0.2,
+            "text": ": 正味の立体 9 個のうち、箱の差の結果で測った 9 個（残りは ST_Volume）・立体 130.270m³・正味 125.608m³"
+          },
+          {
+            "project": "b4491018",
+            "seconds": 0.7,
+            "text": ": 正味の立体 43 個のうち、箱の差の結果で測った 43 個（残りは ST_Volume）・立体 379.187m³・正味 294.232m³"
+          },
+          {
+            "project": "bb491873",
+            "seconds": 13.6,
+            "text": ": 正味の立体 785 個のうち、箱の差の結果で測った 785 個（残りは ST_Volume）・立体 2931.442m³・正味 2644.204m³"
+          },
+          {
+            "project": "c615783c",
+            "seconds": 7.3,
+            "text": ": 正味の立体 471 個のうち、箱の差の結果で測った 471 個（残りは ST_Volume）・立体 1758.865m³・正味 1586.614m³"
+          },
+          {
+            "project": "cd781ad8",
+            "seconds": 13.7,
+            "text": ": 正味の立体 785 個のうち、箱の差の結果で測った 785 個（残りは ST_Volume）・立体 2931.442m³・正味 2644.357m³"
+          }
+        ]
+      },
+      "new": {
+        "received": 12,
+        "succeeded": 12,
+        "raised": 0,
+        "tracebacks": 0,
+        "volume_checks": [
+          {
+            "project": "05cb8240",
+            "seconds": 2.5,
+            "text": ": 正味の立体 157 個のうち、箱の差の結果で測った 157 個（残りは ST_Volume）・立体 586.288m³・正味 528.871m³"
+          },
+          {
+            "project": "1b833a18",
+            "seconds": 7.5,
+            "text": ": 正味の立体 471 個のうち、箱の差の結果で測った 471 個（残りは ST_Volume）・立体 1758.865m³・正味 1586.614m³"
+          },
+          {
+            "project": "3e5a24a9",
+            "seconds": 0.7,
+            "text": ": 正味の立体 39 個のうち、箱の差の結果で測った 39 個（残りは ST_Volume）・立体 174.492m³・正味 170.706m³"
+          },
+          {
+            "project": "3fdb2949",
+            "seconds": 0.2,
+            "text": ": 正味の立体 16 個のうち、箱の差の結果で測った 16 個（残りは ST_Volume）・立体 48.992m³・正味 46.511m³"
+          },
+          {
+            "project": "45e3180f",
+            "seconds": 2.7,
+            "text": ": 正味の立体 157 個のうち、箱の差の結果で測った 157 個（残りは ST_Volume）・立体 586.288m³・正味 528.871m³"
+          },
+          {
+            "project": "462a2e57",
+            "seconds": 0.8,
+            "text": ": 正味の立体 49 個のうち、箱の差の結果で測った 49 個（残りは ST_Volume）・立体 319.707m³・正味 311.107m³"
+          },
+          {
+            "project": "675d1261",
+            "seconds": 5.8,
+            "text": ": 正味の立体 364 個のうち、箱の差の結果で測った 363 個（残りは ST_Volume）・立体 5968.176m³・正味 5223.823m³"
+          },
+          {
+            "project": "a356218a",
+            "seconds": 0.2,
+            "text": ": 正味の立体 9 個のうち、箱の差の結果で測った 9 個（残りは ST_Volume）・立体 130.270m³・正味 125.608m³"
+          },
+          {
+            "project": "b4491018",
+            "seconds": 0.7,
+            "text": ": 正味の立体 43 個のうち、箱の差の結果で測った 43 個（残りは ST_Volume）・立体 379.187m³・正味 294.232m³"
+          },
+          {
+            "project": "bb491873",
+            "seconds": 12.5,
+            "text": ": 正味の立体 785 個のうち、箱の差の結果で測った 785 個（残りは ST_Volume）・立体 2931.442m³・正味 2644.204m³"
+          },
+          {
+            "project": "c615783c",
+            "seconds": 6.8,
+            "text": ": 正味の立体 471 個のうち、箱の差の結果で測った 471 個（残りは ST_Volume）・立体 1758.865m³・正味 1586.614m³"
+          },
+          {
+            "project": "cd781ad8",
+            "seconds": 11.0,
+            "text": ": 正味の立体 785 個のうち、箱の差の結果で測った 785 個（残りは ST_Volume）・立体 2931.442m³・正味 2644.357m³"
+          }
+        ]
+      }
+    },
+    "seconds": {
+      "05cb8240": [
+        30.2,
+        30.2
+      ],
+      "1b833a18": [
+        132.7,
+        132.8
+      ],
+      "3e5a24a9": [
+        38.2,
+        40.3
+      ],
+      "3fdb2949": [
+        18.1,
+        22.3
+      ],
+      "45e3180f": [
+        66.4,
+        76.7
+      ],
+      "462a2e57": [
+        78.4,
+        86.7
+      ],
+      "675d1261": [
+        239.3,
+        252.0
+      ],
+      "a356218a": [
+        16.1,
+        18.2
+      ],
+      "b4491018": [
+        36.2,
+        38.2
+      ],
+      "bb491873": [
+        225.2,
+        205.2
+      ],
+      "c615783c": [
+        130.7,
+        116.5
+      ],
+      "cd781ad8": [
+        223.1,
+        194.8
+      ]
+    },
+    "dump_sha256_by_commit": {
+      "3a81209": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
+      "011354c": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+    }
+  },
+  "dump_sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
+  "all_result_success": false,
+  "all_forced_full_calculation": true,
+  "successful_calculations_by_commit": {
+    "3a81209": 10,
+    "011354c": 10
+  },
+  "known_input_warnings_by_commit": {
+    "3a81209": 2,
+    "011354c": 2
+  },
+  "incomplete_dimension_members": 53,
+  "new_warning_or_failed_projects": 0,
+  "known_input_warnings_unchanged": true,
+  "all_members_included": true,
+  "publication_gate_passed": false,
+  "member_error_comparison": {
+    "known_projects_old_error_records": 92,
+    "known_projects_new_error_records": 92,
+    "known_projects_changed_error_records": 0,
+    "known_dimension_skip_members": 53,
+    "known_unresolved_evidence_members": 39,
+    "known_project_errors_equal_except_run_time": true,
+    "other_project_error_records": 0,
+    "normalization": "Only input_values.bottom_formwork.calculation_run is excluded."
+  },
+  "inventory_by_commit": {
+    "3a81209": {
+      "total_projects": 15,
+      "compared_projects": 12,
+      "excluded_no_members": 2,
+      "excluded_no_organization_with_members": 1
+    },
+    "011354c": {
+      "total_projects": 15,
+      "compared_projects": 12,
+      "excluded_no_members": 2,
+      "excluded_no_organization_with_members": 1
+    }
+  },
+  "image_ids_by_commit": {
+    "3a81209": {
+      "formwork-cad-backend:constraints-check-20261110": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+      "postgis/postgis:17-3.5": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+      "redis:7-alpine": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+    },
+    "011354c": {
+      "formwork-cad-backend:constraints-check-20261110": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+      "postgis/postgis:17-3.5": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+      "redis:7-alpine": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+    }
+  },
+  "private_detail": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757/records/regression-detail.json",
+  "isolated_run_directory": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-candidate-d3e8d757",
+  "start_record": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-resume-start.json",
+  "old_evidence_reused": {
+    "original_start_record": "/home/syou/backups/formwork-cad/after-v19-deploy/regression-start.json",
+    "product_sha256": "6c834b5a830dfc963a89910855374fc80972cd9900636e93b45338c4c6c09dd9",
+    "state_sha256": "965550eb436664aba31185132f09ac1a014401aefe7a8d4343dbff3756868841"
+  }
+}

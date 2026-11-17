@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="7" time="9.165" timestamp="2026-11-14T15:37:24.930848+00:00" hostname="8403813e985d"><testcase classname="tests.test_task_failure_paths" name="test_b4_verification_failure_on_both_paths_keeps_the_mark_and_fails" time="1.635"><failure message="Failed: DID NOT RAISE &lt;class 'Exception'&gt;">tests/test_task_failure_paths.py:82: in test_b4_verification_failure_on_both_paths_keeps_the_mark_and_fails
+    with pytest.raises(Exception):
+E   Failed: DID NOT RAISE &lt;class 'Exception'&gt;</failure></testcase><testcase classname="tests.test_task_failure_paths" name="test_b4_fallback_verifies_before_it_writes_quantities" time="1.488"><failure message="AssertionError: assert 1 == 2&#10; +  where 1 = len([UUID('b04086ff-7e04-44d1-892a-44f3e7201dfa')])">tests/test_task_failure_paths.py:107: in test_b4_fallback_verifies_before_it_writes_quantities
+    assert len(calls) == 2
+E   AssertionError: assert 1 == 2
+E    +  where 1 = len([UUID('b04086ff-7e04-44d1-892a-44f3e7201dfa')])</failure></testcase><testcase classname="tests.test_task_failure_paths" name="test_b1_failure_before_the_first_commit_keeps_the_previous_result" time="1.620" /><testcase classname="tests.test_task_failure_paths" name="test_b5_estimation_failure_after_the_geometry_keeps_the_mark_and_warns" time="1.357" /><testcase classname="tests.test_task_failure_paths" name="test_b7_clearing_the_mark_fails_once_then_the_fallback_finishes_clean" time="1.818" /><testcase classname="tests.test_task_failure_paths" name="test_import_mark_is_newer_than_the_last_member_move" time="0.733"><failure message="assert datetime.datetime(2026, 11, 14, 15, 37, 33, 860680) &gt; datetime.datetime(2026, 11, 14, 15, 37, 33, 884071)">tests/test_task_failure_paths.py:206: in test_import_mark_is_newer_than_the_last_member_move
+    assert stale_at &gt; started[0]
+E   assert datetime.datetime(2026, 11, 14, 15, 37, 33, 860680) &gt; datetime.datetime(2026, 11, 14, 15, 37, 33, 884071)</failure></testcase><testcase classname="tests.test_task_failure_paths" name="test_failed_schedule_page_rows_are_not_saved_by_the_next_page" time="0.054"><failure message="AssertionError: assert ['2 頁の行', '3 頁の行'] == ['3 頁の行']&#10;  &#10;  At index 0 diff: '2 頁の行' != '3 頁の行'&#10;  Left contains one more item: '3 頁の行'&#10;  Use -v to get more diff">tests/test_task_failure_paths.py:255: in test_failed_schedule_page_rows_are_not_saved_by_the_next_page
+    assert db.saved == ["3 頁の行"]
+E   AssertionError: assert ['2 頁の行', '3 頁の行'] == ['3 頁の行']
+E     
+E     At index 0 diff: '2 頁の行' != '3 頁の行'
+E     Left contains one more item: '3 頁の行'
+E     Use -v to get more diff</failure></testcase></testsuite></testsuites>

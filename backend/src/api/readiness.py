@@ -115,9 +115,8 @@ async def get_readiness(
     # ＝古い状態から抜け出す唯一の手段を塞ぐ。
     stale = staleness_of(project)
     if stale:
-        add("calculation_stale", "warning", "数字が古くなっています（要再計算）", None,
-            f"{stale['reason_ja'] or '入力の変更'}の後、まだ再計算していません。"
-            f"このまま出力すると変更前の数量が出ます。積算を実行してください")
+        add("calculation_stale", "warning", "再計算が必要です", None,
+            f"{stale['reason_ja'] or '計算の未完了'}。{stale['message_ja']}")
 
     # --- 部材（積算の物理的前提） ---
     row = (await db.execute(text("""

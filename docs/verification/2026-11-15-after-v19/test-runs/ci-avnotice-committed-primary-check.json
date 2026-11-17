@@ -1,0 +1,33 @@
+{
+  "checked_at_utc": "2026-11-14T21:18:34.506451+00:00",
+  "candidate": "011354c6f0dfdedfb931668062c5aaa59c89cf15",
+  "exit_code": 0,
+  "tests": 5827,
+  "passed": 5825,
+  "skipped": [
+    {
+      "test": "tests.test_baseline_snapshot.TestCurrentQuantitiesMatchBaseline::test_no_unintended_quantity_drift",
+      "reason": "ベースライン対象プロジェクト 45e3180f-0de0-46a4-9c49-8ee8b5026b5d が formwork_ci にありません。この回帰は実プロジェクトが入っている開発機でのみ成立します"
+    },
+    {
+      "test": "tests.test_import_task_event_loop::test_real_asyncpg_pool_survives_claim_then_pipeline",
+      "reason": "dedicated disposable import-loop database not configured"
+    }
+  ],
+  "failures": 0,
+  "errors": 0,
+  "seconds": 2022.1,
+  "original_result_sha256": "33474954d0339ae92c5531f1036ccff45729ab52733bd4d96a9c39f3441e4462",
+  "junit_sha256": "eaf017e30d1c911a9f6e170bac104f1f531d01ec2bbd308f221758cc2f68815f",
+  "log_sha256": "14cbbdf69e2b8893ae6d6519a9b49f875453e34cc101e79796ca29c7cb182348",
+  "candidate_backend_files": 718,
+  "source_matches_candidate": true,
+  "source_unchanged_in_worktree": true,
+  "test_inputs_match_candidate": true,
+  "formerly_skipped_configuration_tests_passed": 16,
+  "containers_left": [],
+  "networks_left": [],
+  "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+  "launcher_result_matches": true,
+  "source_hash_order": "Path ordering, identical to run_ci_backend.tree_hash; string ordering was rejected during primary verification"
+}

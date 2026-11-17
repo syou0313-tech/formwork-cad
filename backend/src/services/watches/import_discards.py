@@ -20,7 +20,7 @@ import unicodedata
 
 from typing import Any
 
-from .core import Option, Suspicion, fingerprint_of
+from .core import Option, Suspicion, amount_number, fingerprint_of
 
 SETTING_DISCARDS = "import_discards"
 MAX_ENTRIES = 300
@@ -221,6 +221,14 @@ def schedule_symbol(symbol: str) -> str:
     return normalize_symbol(_EDGE_BRACKETS.sub("", unicodedata.normalize("NFKC", str(symbol or "")).strip()))
 
 
+def _area_text(area_m2: float) -> str:
+    """件数のある区画の面積の書き方。量の書き方の部品で書き、0.05㎡ 未満を「約 0㎡」にしない（1 件以上あるのに
+    無いように読める・2026-11-15 レビュー）"""
+    if abs(float(area_m2 or 0)) < 0.05:
+        return "0.05㎡ 未満"
+    return f"約 {amount_number(area_m2)}㎡"
+
+
 def discard_findings(entries: list[dict], floors: list[dict], members: list[dict],
                      dismissed: list[dict], page_symbols: dict[str, dict[str, dict]] | None = None,
                      ) -> tuple[list[Suspicion], list[dict], dict[str, float], dict[str, str]]:
@@ -292,12 +300,12 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
             explained[floor_id] = total["void_area_m2"]
         parts = []
         if total["open_regions"]:
-            parts.append(f"梁で閉じない区画 {total['open_regions']} 件 約 {total['open_area_m2']:,.0f}㎡（建物の外を含む）")
+            parts.append(f"梁で閉じない区画 {total['open_regions']} 件 {_area_text(total['open_area_m2'])}（建物の外を含む）")
         if total["void_bays"]:
-            parts.append(f"文字や AI の判断で床にしなかった区画 {total['void_bays']} 件 約 {total['void_area_m2']:,.0f}㎡"
+            parts.append(f"文字や AI の判断で床にしなかった区画 {total['void_bays']} 件 {_area_text(total['void_area_m2'])}"
                          + (f"（{'・'.join(texts[:5])}）" if texts else "") + "は覆う側に数えた")
         if total["conflict_bays"]:
-            parts.append(f"符号が食い違って区画から作らなかった所 {total['conflict_bays']} 件 約 {total['conflict_area_m2']:,.0f}㎡")
+            parts.append(f"符号が食い違って区画から作らなかった所 {total['conflict_bays']} 件 {_area_text(total['conflict_area_m2'])}")
         skipped = sorted({f for e in items for f in e.get("skipped_floors") or []})
         if skipped:
             parts.append(f"図名・頁の中の図の題の 2 つ目以降の階 {'・'.join(skipped)} を取り込まなかった（図面のそろいで聞く）")

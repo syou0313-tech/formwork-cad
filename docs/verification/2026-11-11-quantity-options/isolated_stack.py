@@ -241,7 +241,7 @@ def published_ports(name):
     return {key: [f"{b.get('HostIp')}:{b.get('HostPort')}" for b in (value or [])] for key, value in ports.items()}
 
 
-def up(commit, port, worktree, record):
+def up(commit, port, worktree, record, working_copy=False):
     if state_path().exists():
         raise SystemExit(f"状態ファイルがあります。先に down してください: {state_path()}")
     if port not in PORT_RANGE:
@@ -255,6 +255,7 @@ def up(commit, port, worktree, record):
     state = {
         "stack_id": stack_id, "started_at_utc": now(), "worktree": str(worktree),
         "commit": full, "backend_tree": sh(["git", "-C", str(worktree), "rev-parse", f"{full}:backend"]),
+        "working_copy": working_copy,
         "names": {key: f"{prefix}-{key}" for key in ("db", "redis", "api", "worker")},
         "networks": {"internal": f"{prefix}-int", "published": f"{prefix}-pub"},
         "port": port, "base": f"http://127.0.0.1:{port}", "work": str(work), "frozen": str(work / "backend"),
@@ -286,6 +287,12 @@ def up(commit, port, worktree, record):
     if archive.wait(timeout=120) or untar.returncode:
         raise RuntimeError(f"git archive の展開に失敗しました: {untar.stderr[-500:]}")
     frozen = Path(state["frozen"])
+    if working_copy:
+        # 未コミットの候補も、起動前に固定して検証する。顧客原本・秘密・キャッシュは持ち込まない。
+        # commit は比較の基点として残し、実際に実行した内容は frozen_sha256 で識別する。
+        shutil.rmtree(frozen)
+        shutil.copytree(worktree / "backend", frozen,
+                        ignore=shutil.ignore_patterns(".env*", "uploads", "__pycache__", "*.pyc", ".pytest_cache"))
     (frozen / "uploads").mkdir(exist_ok=True)
     state["frozen_files"], state["frozen_sha256"] = source_digest(frozen)
     state["frozen_entrypoint_executable"] = os.access(frozen / "entrypoint.sh", os.X_OK)
@@ -474,13 +481,14 @@ def main():
     p_up.add_argument("--port", type=int, default=8831)
     p_up.add_argument("--worktree", default=str(DEFAULT_WORKTREE))
     p_up.add_argument("--record", help="要約を追記する JSON（秘密は書かない）")
+    p_up.add_argument("--working-copy", action="store_true", help="未コミットの backend を起動前に複製し、指紋で固定する")
     sub.add_parser("status")
     p_down = sub.add_parser("down")
     p_down.add_argument("--record", help="片付けの確認結果を追記する JSON")
     args = parser.parse_args()
     if args.action == "up":
         try:
-            up(args.commit, args.port, Path(args.worktree).resolve(), args.record)
+            up(args.commit, args.port, Path(args.worktree).resolve(), args.record, args.working_copy)
         except BaseException:
             print("up が失敗しました。down で片付けてください（状態ファイルは残しています）", file=sys.stderr)
             raise

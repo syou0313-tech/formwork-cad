@@ -1,0 +1,34 @@
+{
+  "baseline": "f4607690be3b4e69d394b27d0c9b5f04483baf81",
+  "candidate": "16e76106edf96c2e19bc4923b5201a1e4e8ec627",
+  "changed_product_files": [
+    "backend/src/api/readiness.py",
+    "backend/src/services/calculation_staleness.py",
+    "backend/src/services/export_notice.py",
+    "backend/src/services/spatial_calculation_service_v2.py"
+  ],
+  "checks": {
+    "backend/src/api/readiness.py": {
+      "baseline_sha256": "1a221dbe60bc46669f2bd76a63e4740de19e2434a1be66abcd0990fa9f4868b7",
+      "candidate_sha256": "b77f4bd25d0270482ef487cbdffaddef6a8852a4c2556df04c0b957a7a4ebcb8",
+      "equal_except_reviewed_display_copy_and_documentation": true
+    },
+    "backend/src/services/calculation_staleness.py": {
+      "baseline_sha256": "2def1406898e950b57568008a53634d84a1606d990847c10a3b5e210d63ff2d4",
+      "candidate_sha256": "b42cad47bb0cf698f2e2b9b7490b23ff16b4de49e887355746a5bab2ec12dc92",
+      "equal_except_reviewed_display_copy_and_documentation": true
+    },
+    "backend/src/services/export_notice.py": {
+      "baseline_sha256": "d81ae0e0d1312c41c1996ecb6d5b58600ddfabf634e8f804d692c2d6c6ed00e3",
+      "candidate_sha256": "a7656b44cabc25860c3680ddccccb430a439557f2017ecbf1497b685f5af7008",
+      "equal_except_reviewed_display_copy_and_documentation": true
+    },
+    "backend/src/services/spatial_calculation_service_v2.py": {
+      "baseline_sha256": "9d440c77b3a9606a9bb036657af2ee566bab997c8d3cfc90447d5d0812b5c8aa",
+      "candidate_sha256": "4e59ea26014ba41000015b0d4c0b786f138778bdbbab8503d33a7fabba263598",
+      "equal_except_reviewed_display_copy_and_documentation": true
+    }
+  },
+  "dependency_schema_startup_ci_unchanged": true,
+  "method": "構文木で表示定数2個・要再計算の警告ラベルと説明・帳票の状態文・文書文字列だけを正規化して比較。既存棚の再利用根拠であり新しい数量計算ではない。"
+}

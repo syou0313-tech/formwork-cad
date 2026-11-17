@@ -49,6 +49,7 @@ OLD_FRONTEND_TAG = "formwork-cad-frontend:base-slab-786ceea"
 OLD_FRONTEND_ID = "sha256:cecfdd3eca281bbcedfa6827df0fd7f3a67e84580394b84a1060a29c7890b0e3"
 OUTPUT_LIMIT = 128000
 REGRESSION = HERE / "condition1-result.json"
+REGRESSION_DETAIL = Path("/home/syou/backups/formwork-cad/completion-condition-1/regression-detail.json")
 # 全案件の再計算の比べに使った退避（run_condition1.py の DUMP・確認 E の反映の直前の退避）。この後に公開環境の利用が
 # 無ければ、反映の直前の DB と同じ中身で比べたことになる（利用があれば止めて、直前の退避で比べ直す）
 REGRESSION_DUMP_UTC = "2026-11-11T19:50:19Z"
@@ -447,7 +448,7 @@ def preflight(arguments):
             expect(regression.get("changed_members") == EXPECT_CHANGED and regression.get("all_completed") is True,
                    f"再計算で値が変わる部材が {regression.get('changed_members')} 個（確かめた数 {EXPECT_CHANGED}）"
                    "か、計算が終わらない案件がある")
-            detail_path = Path("/home/syou/backups/formwork-cad/completion-condition-1/regression-detail.json")
+            detail_path = REGRESSION_DETAIL
             detail = json.loads(detail_path.read_text()) if detail_path.exists() else {}
             changed_rows = detail.get("changed") or []
             # 詳細は regress のたびに書き直されるので、比べの記録と同じ 2 つの版の比べであることを確かめる

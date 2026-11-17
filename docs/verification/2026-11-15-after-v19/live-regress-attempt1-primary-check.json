@@ -1,0 +1,31 @@
+{
+  "checked_at_utc": "2026-11-14T21:43:55.387890+00:00",
+  "comparison_exit_code": 1,
+  "reason": "旧版の2案件が処理終了COMPLETEDだがresult.status=warning。成功のみの条件で停止。新候補は未実行。",
+  "old_commit": "3a81209e7cc6aafee11d86d758220666b1d8fa8a",
+  "inventory": {
+    "total_projects": 15,
+    "compared_projects": 12,
+    "members": 3399,
+    "empty_projects": 2,
+    "no_organization_projects_with_members": 1
+  },
+  "completed_tasks": 12,
+  "result_status_counts": {
+    "success": 10,
+    "warning": 2
+  },
+  "warning_member_counts": [
+    41,
+    67
+  ],
+  "full_task_details_captured": false,
+  "raw_product_sha256": "6c834b5a830dfc963a89910855374fc80972cd9900636e93b45338c4c6c09dd9",
+  "raw_state_sha256": "965550eb436664aba31185132f09ac1a014401aefe7a8d4343dbff3756868841",
+  "public_containers_unchanged": true,
+  "owned_containers_left": 0,
+  "owned_networks_left": 0,
+  "quantity_difference": null,
+  "publication_gate_passed": false,
+  "next": "同退避/旧版の警告2案件だけを再現し、終端詳細とログを保全する。警告を正常成功へ読み替えない。"
+}

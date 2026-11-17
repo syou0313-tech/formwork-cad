@@ -1,0 +1,38 @@
+{
+  "checked_at_utc": "2026-11-14T22:23:01.322931+00:00",
+  "exit_code": 0,
+  "main_head": "b85097cfd8ec95eb954b8337fb0f91d1c80d305c",
+  "checks_passed": 17,
+  "watch_checks_passed": 2,
+  "watch_projects": 15,
+  "watch_errors": 0,
+  "api_down_seconds": 32.9,
+  "live_container_identities_match": true,
+  "rollback_frontend_preserved": true,
+  "all_copy_tables_equal": true,
+  "copy_tables": 41,
+  "changed_tables": [],
+  "monitor_source_sha256": "b17febd5ed860ac3531479d1857c1bd439be3871be85cbb3adeced61dc86ba77",
+  "codex_contact_lines": 4,
+  "logs": {
+    "apply-audit-api.log": {
+      "sha256": "4fef2470ce55574a648c581935ea4c03b404a752ee170757d5fd42ec53d79f05",
+      "bytes": 65480,
+      "tracebacks": 0
+    },
+    "apply-audit-worker.log": {
+      "sha256": "66c20cb15e2a13a489dcfae9cd25ab925d4523fa990cd40fbc183d8e132611e1",
+      "bytes": 3652,
+      "tracebacks": 0
+    }
+  },
+  "result_sha256": "c832a94ad00d13dad2b26997ef5331037396ed70705f71be2572232e4679eb07",
+  "data_check_sha256": "035c37cd59aadbc6781b4d332b85e02c2d7d396265aa7f03fc8a7959bd1bb50e",
+  "binding_sha256": "85cc8aa6a3b8eca7d86d94b02e67a6e8f1b98758526b47656fb418ec3df22197",
+  "journal_sha256": "2aef923d610e633d14b9aca5a925f737bddd52ac1c095f8a26032e09f257907b",
+  "limitations": [
+    "既存92件の計算見送りは残る",
+    "監視通知の本人への到達とWSL停止中検知は未確認",
+    "完成6条件は未達"
+  ]
+}

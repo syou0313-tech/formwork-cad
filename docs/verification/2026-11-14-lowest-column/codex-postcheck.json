@@ -1,0 +1,52 @@
+{
+  "checked_at_utc": "2026-11-14T18:18:20.223321+00:00",
+  "checks": {
+    "live_head_is_v19": true,
+    "backend_matches_verified_v19": true,
+    "frontend_matches_tested_image_source": true,
+    "frontend_image_is_verified": true,
+    "backend_healthy": true,
+    "frontend_proxy_healthy": true,
+    "public_healthy": true,
+    "both_services_v19": true,
+    "schema_unchanged": true
+  },
+  "live_head": "0e3bb7565c31cdeea2b38cce50197d63df2708f6",
+  "frontend_image": "sha256:4ae6595b09ecdb9734a1ca07c224aeaf905c6e12180bcac23abc643c4a6a987b",
+  "health": {
+    "backend": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "frontend_proxy": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "public": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    }
+  },
+  "parts": {
+    "backend": {
+      "algorithm": "geometry-v19-lowest-column",
+      "watch": "6"
+    },
+    "celery": {
+      "algorithm": "geometry-v19-lowest-column",
+      "watch": "6"
+    }
+  },
+  "schema": "20261112_reasons_member_index",
+  "stale_projects": 15,
+  "all_passed": true
+}

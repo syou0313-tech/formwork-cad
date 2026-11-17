@@ -52,7 +52,7 @@ def assert_warning(text):
     assert "未確定" in text
     assert "計算済み小計" in text
     assert "未計算 1件／未確認 1件" in text
-    assert "再計算待ち（表示数量は変更前の保存値です）" in text
+    assert "再計算待ち（保存値には更新途中の数量を含む場合があります）" in text
 
 
 def pdf_text(data):

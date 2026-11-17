@@ -292,6 +292,43 @@ async def client(async_db_session: AsyncSession) -> AsyncGenerator[AsyncClient, 
     await background_engine.dispose()
 
 
+@pytest_asyncio.fixture(scope="function")
+async def real_client(async_db_engine) -> AsyncGenerator[AsyncClient, None]:
+    """本物と同じ形の client（2026-11-15・反省の台帳 21）。
+
+    要求ごとに新しいセッション（取引）を開き、要求の終わりで確定せずに閉じる（本物の get_db と同じ）。確定されない変更は
+    要求の終わりで消えるので、commit の順の誤り（確定の後の書込）が試験で見える。`client` は試験のセッションを開いたまま
+    API に渡すので、確定されない変更も試験から見えてしまう。
+    使い方: 種のデータは呼ぶ前に commit する。結果は `read_back` で別の取引から読み直す。
+    """
+    factory = async_sessionmaker(async_db_engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def real_get_db():
+        async with factory() as session:
+            try:
+                yield session
+            finally:
+                await session.close()
+
+    app.dependency_overrides[get_db] = real_get_db
+    background_engine = create_async_engine(async_db_engine.url, poolclass=NullPool)
+    member_geometry_refresh.configure(
+        session_factory=async_sessionmaker(background_engine, class_=AsyncSession, expire_on_commit=False),
+        quiet_seconds=0,
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.clear()
+    await background_engine.dispose()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def read_back(async_session_factory):
+    """別の取引で読み直す（要求が確定した物だけが見える）。`async with read_back() as db:` で使う。
+    セッション工場は async_session_factory と同じ物（名前で読み直しの用途を示す・2026-11-15 レビュー）"""
+    return async_session_factory
+
+
 # ============================================================
 # Test Data Fixtures
 # ============================================================

@@ -1,0 +1,37 @@
+{
+ "down": {
+  "stack_id": "5e30fc34",
+  "finished_at_utc": "2026-11-14T20:45:42.595962+00:00",
+  "containers_removed": [
+   "fwqo-stack-5e30fc34-notice-ui",
+   "fwqo-stack-5e30fc34-worker",
+   "fwqo-stack-5e30fc34-api",
+   "fwqo-stack-5e30fc34-redis",
+   "fwqo-stack-5e30fc34-db"
+  ],
+  "networks_removed": [
+   "fwqo-stack-5e30fc34-int",
+   "fwqo-stack-5e30fc34-pub"
+  ],
+  "anonymous_volumes_removed": 2,
+  "containers_left": [],
+  "networks_left": [],
+  "volumes_left": [],
+  "workspace_removed": true,
+  "credentials_removed": true,
+  "port_free_after": true,
+  "compose_members_unchanged": true,
+  "public_containers_unchanged": true,
+  "fwfix_containers_unchanged": true,
+  "other_containers_changed": [
+   "fwc1-ci-avnotice-committed-c83d68-db",
+   "fwc1-ci-avnotice-committed-c83d68-redis",
+   "fwc1-ci-avnotice-committed-c83d68-test",
+   "fwc1-ci-avnotice-final-bf576f-db",
+   "fwc1-ci-avnotice-final-bf576f-redis",
+   "fwc1-ci-avnotice-final-bf576f-test"
+  ],
+  "image_tag_unchanged": true,
+  "clean": true
+ }
+}

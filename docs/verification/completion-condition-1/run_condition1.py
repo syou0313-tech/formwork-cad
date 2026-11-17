@@ -466,6 +466,7 @@ def run(variant):
             time.sleep(2)
         item.update(task_id=accepted.get("task_id"), seconds=round(time.monotonic() - started, 1),
                     final_status=str(task.get("status")), has_error=bool(task.get("error")),
+                    result_status=(task.get("result") or {}).get("status"),
                     error=str(task.get("error"))[:400] if task.get("error") else None)
         print(variant, "recalc", short, item["members"], item["final_status"], item["seconds"], flush=True)
 
@@ -622,6 +623,9 @@ def watch():
     assert auth["ai_keys_empty"] and not auth["live"], auth
     url = state["api_url"]
     record: dict = dict(started_at_utc=now(), commit=state["commit"], projects={})
+    # 見張りの結果の全文（2026-11-14: 帳票の文を直す前と後の部品に同じ中身を当てて、見え方の違いを数えるため）。
+    # 問いの題・文・柱の符号を含むので非公開の側だけ
+    full: dict = {}
     for pid in pids:
         token = tokens[auth["project_org"][pid]]
         item = record["projects"].setdefault(pid[:8], {})
@@ -642,6 +646,7 @@ def watch():
         status, body = call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
         assert status == 200, body[:300]
         data = json.loads(body)
+        full[pid[:8]] = data
         item["error"] = data.get("error")
         item["words_state"] = data.get("words")
         item["suspicions"] = len(data["suspicions"])
@@ -698,6 +703,7 @@ def watch():
         print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), len(legends), flush=True)
     record["finished_at_utc"] = now()
     write_private(PRIVATE / f"watch-{state['commit'][:7]}.json", record)
+    write_private(PRIVATE / f"watch-full-{state['commit'][:7]}.json", full)
     summary = dict(commit=state["commit"], projects=len(record["projects"]),
                    with_drawings=sum(1 for i in record["projects"].values() if i["drawings"]),
                    errors=sum(1 for i in record["projects"].values() if i["error"]),

@@ -1,0 +1,30 @@
+{
+  "observed_at_utc": "2026-11-14T20:45:54.062335+00:00",
+  "test_container": "fwc1-ci-avnotice-committed-c83d68-test",
+  "repo_input_hashes": {
+    "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+    ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+    "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+    "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+  },
+  "match_candidate_files": true,
+  "formerly_skipped_configuration_tests_passed_in_log": [
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_prod_compose_has_redis_and_celery_worker",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_prod_compose_injects_every_required_setting[backend]",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_prod_compose_injects_every_required_setting[celery-worker]",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_env_example_lists_every_required_setting",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_deploy_doc_lists_every_required_setting",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_deploy_doc_warns_restart_both_backend_and_celery",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_deploy_doc_tells_prod_needs_rebuild_not_restart",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_deploy_doc_backup_before_down_v_targets_production",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_backup_script_supports_production",
+    "tests/test_ai_config.py::TestProductionEnvCoverage::test_deploy_doc_documents_public_tunnel",
+    "tests/test_ai_config.py::TestProductionComposeFragileLines::test_backend_healthcheck_hits_an_existing_path",
+    "tests/test_ai_config.py::TestProductionComposeFragileLines::test_uploads_volume_is_shared_by_backend_and_worker[backend]",
+    "tests/test_ai_config.py::TestProductionComposeFragileLines::test_uploads_volume_is_shared_by_backend_and_worker[celery-worker]",
+    "tests/test_ai_config.py::TestProductionComposeFragileLines::test_uploads_volume_is_declared",
+    "tests/test_ai_config.py::TestProductionComposeFragileLines::test_frontend_binds_all_interfaces",
+    "tests/test_ai_config.py::TestProductionComposeFragileLines::test_tunnel_is_optional_so_the_five_services_stay_the_check"
+  ],
+  "note": "実行中の確認。最終の成否・見送りは終了後の原結果とXMLで別に確認する。"
+}

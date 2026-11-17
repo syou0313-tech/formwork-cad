@@ -291,3 +291,17 @@ def test_footing_symbols_with_no_members_are_asked():
     members = [{"id": "g", "floor_id": "fb", "name": "FG1", "type": "FGB"}]
     found, _c, _e, _n = discard_findings([], floors, members, [], symbols)
     assert len(found) == 1 and "F1 ×4" in found[0].evidence and "FG1" not in found[0].evidence
+
+
+def test_small_areas_in_the_record_note_are_not_rounded_to_zero():
+    """取込の記録の文の面積は、量の書き方の部品で書く（0.3㎡ を「約 0㎡」にしない・2026-11-15）"""
+    entry = {"floor_id": "f1", "drawing_id": "d1", "page": 1, "open_regions": 1, "open_area_m2": 0.3,
+             "void_bays": 1, "void_area_m2": 4.25, "conflict_bays": 1, "conflict_area_m2": 12.5}
+    _suspicions, _checks, _explained, notes = discard_findings([entry], _floors(), [], [])
+    assert "梁で閉じない区画 1 件 約 0.3㎡" in notes["f1"]
+    assert "床にしなかった区画 1 件 約 4.2㎡" in notes["f1"] or "床にしなかった区画 1 件 約 4.3㎡" in notes["f1"]
+    assert "区画から作らなかった所 1 件 約 13㎡" in notes["f1"] and "約 0㎡" not in notes["f1"]
+    # 0.05㎡ 未満でも、1 件あるのに「約 0㎡」と書かない（2026-11-15 レビュー）
+    tiny = {**entry, "open_area_m2": 0.04, "void_bays": 0, "conflict_bays": 0}
+    _suspicions, _checks, _explained, notes = discard_findings([tiny], _floors(), [], [])
+    assert "梁で閉じない区画 1 件 0.05㎡ 未満" in notes["f1"] and "約 0㎡" not in notes["f1"]

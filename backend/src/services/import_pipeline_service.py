@@ -23,7 +23,7 @@ from src.db.models import Anchor, Floor, Member
 from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE, MEMBER_WRITABLE_PREDICATE_M
 from src.services.ai_vision_service import AIVisionService
 from src.services.reading_contract import reading_observation
-from src.services.calculation_staleness import mark_stale
+from src.services.calculation_staleness import mark_stale, refresh_stale_time
 from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import (
     DrawingPreprocessService, MAX_PDF_TILED_LONG_SIDE,
@@ -1813,6 +1813,13 @@ class ImportPipelineService:
                                                 reason="案件の設定で「下の階」を選択"),
                         "detail": vertical_move,
                     })
+
+            # 5b'. 要再計算の印の時刻を、この取込で部材を動かし終えた時刻に進める（2026-11-15・処理担当の洗い出し 7）。
+            #      印は部材を入れた時（上の mark_stale）に立てたが、その後の座標の解決・柱の外し・位置合わせ・下の階への
+            #      移動も部材を変える。その間に始まった再計算は、動く前の部材を読んだのに、印の時刻より後に始まったので
+            #      印を下ろせてしまう（clear_stale は計算の開始より古い印だけを下ろす）。ここで時刻を進めれば下ろせない。
+            #      理由は今のまま（その間に変えた設定の理由を消さない）
+            await refresh_stale_time(db, project_id, f"図面の取込（部材{len(new_members)}件）")
 
             # 5c. 取込で捨てた・飛ばした物を案件に記録する（黙って捨てない・2026-11-12・計画の追記 9）。
             #     見張りが読む（床の網羅の材料・部材にならない符号の疑い）。記録に失敗しても取込は止めず、知らせる

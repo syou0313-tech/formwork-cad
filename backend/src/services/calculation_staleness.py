@@ -125,9 +125,9 @@ _ACTION_LABELS = {
 }
 
 STALE_EXPORT_MESSAGE = (
-    "保存されている数量は、この案件の現在の入力より古い可能性があります"
-    "（入力を変更した後に再計算していません）。"
-    "提出する前に再計算してください"
+    "現在の入力・設定での計算が完了していません。"
+    "保存済みの数量には、途中まで更新された値が含まれる場合があります。"
+    "提出前に再計算してください。"
 )
 
 
@@ -219,6 +219,26 @@ async def mark_stale(db: AsyncSession, project_id: UUID | str, reason: str) -> d
              WHERE id = :pid
         """),
         {"pid": str(project_id), "now": now, "reason": trimmed},
+    )
+    return now
+
+
+async def refresh_stale_time(db: AsyncSession, project_id: UUID | str, reason: str) -> datetime:
+    """印の時刻だけを今に進める（commit はしない）。理由は、印が立っていれば今のまま・無ければ reason。
+
+    途中で部材を何度も変える処理（取込の座標の解決・位置合わせ・下の階への移動）が、最後に変えた時刻を印に残すため
+    （その間に始まった再計算が、動く前の部材を読んで印を下ろさないように）。理由まで上書きすると、その間に利用者が
+    変えた設定の理由が画面から消える（2026-11-15 レビュー）。
+    """
+    now = datetime.utcnow()
+    await db.execute(
+        text("""
+            UPDATE projects
+               SET calculation_stale_at = :now,
+                   calculation_stale_reason = COALESCE(calculation_stale_reason, :reason)
+             WHERE id = :pid
+        """),
+        {"pid": str(project_id), "now": now, "reason": reason[:200]},
     )
     return now
 
@@ -361,9 +381,9 @@ def staleness_of(project) -> dict | None:
 
 
 # 帳票の「積算の扱い」に足す 1 行（2026-11-11）。扱いの行は今の案件の設定から作るので、
-# 設定を変えた後に再計算していない帳票では、印字した扱いと数量（前回の積算の値）が食い違い得る。
-STALE_RULE_NOTE = ("※ 前回の積算の後に入力や積算の設定が変わっています。上の扱いは今の設定で、"
-                   "数量は前回の積算の値です（再計算すると変わります）")
+# 入力変更だけでなく計算の途中失敗でも印が残る。印だけから保存値の新旧は決められない。
+STALE_RULE_NOTE = ("※ 上の扱いは今の設定です。数量は保存済みの値で、途中まで更新されている場合があります。"
+                   "今の設定で計算を完了してから提出してください。")
 
 
 def report_rule_notes(project) -> list[str]:

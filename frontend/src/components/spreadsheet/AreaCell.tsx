@@ -1,18 +1,19 @@
 'use client';
 
 import React from 'react';
+import { TERMS } from '@/constants/terms';
 import { useProjectStore, type Member } from '@/store/useProjectStore';
 
 /**
  * 型枠面積の列の表示（2026-11-06）
  *
  * 面積の数字は積算の実行でだけ更新される。寸法を変えてから積算するまでの間、
- * 表の数字は変更前の保存値なので、それが分かるように出す。未計算を 0 や「-」にしない。
+ * 表は保存値を出す。計算の途中失敗では更新済みの値も含み得る。未計算を 0 や「-」にしない。
  * 列定義は固定なので、案件の状態はセルと見出しがそれぞれ購読する。
  * ここは表示の整形だけで、値そのもの・合計・帳票は変えない。
  */
 
-export const STALE_AREA_TITLE = '変更前の保存値です。積算を実行すると更新されます';
+export const STALE_AREA_TITLE = TERMS.staleDescription;
 
 export type AreaTone = 'normal' | 'stale' | 'uncalculated';
 
@@ -79,7 +80,7 @@ export const AreaHeader = () => {
         <span className="flex items-center gap-1">
             <span>型枠面積 (m²)</span>
             {projectStale && (
-                <span className="text-[10px] font-normal text-amber-400" title={STALE_AREA_TITLE}>変更前の値</span>
+                <span className="text-[10px] font-normal text-amber-400" title={STALE_AREA_TITLE}>要再計算</span>
             )}
         </span>
     );

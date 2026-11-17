@@ -25,6 +25,7 @@ from src.core.exceptions import CalculationError, NotFoundError
 from src.core.logger import get_logger
 from src.db.models import Project, User
 from src.db.queries import spatial_queries as sq
+from src.services.calculation_reason_labels import reason_type_label
 from src.services.estimation_service import EstimationService
 from src.services.opening_service import OpeningProcessingService
 from src.services.rebar_service import RebarCalculationService
@@ -296,6 +297,8 @@ async def get_calculation_reasons(
                 "id": str(row.id),
                 "member_id": str(row.member_id) if row.member_id else None,
                 "calculation_type": row.calculation_type,
+                # 画面に出す種類の名前（実務の言葉・名前の表は services/calculation_reason_labels.py の 1 か所）
+                "type_label": reason_type_label(row.calculation_type),
                 "rule_applied": row.rule_applied,
                 "input_values": row.input_values,
                 "output_value": row.output_value,

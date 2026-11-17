@@ -1,0 +1,29 @@
+{
+  "verified_at_utc": "2026-11-14T20:40:52.677679+00:00",
+  "method": "importlib.metadata distributions: sorted lower-case name==version joined with newline, SHA-256",
+  "records": {
+    "formwork-backend-dev": {
+      "python": "3.11.18",
+      "distributions": 107,
+      "sha256": "d10b0f2acd2ea9cebf10f1c9f98d7e04a60d8ede2b21aac040d144851238a597",
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b"
+    },
+    "formwork-celery-dev": {
+      "python": "3.11.18",
+      "distributions": 107,
+      "sha256": "d10b0f2acd2ea9cebf10f1c9f98d7e04a60d8ede2b21aac040d144851238a597",
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b"
+    },
+    "isolated_test_image": {
+      "python": "3.11.18",
+      "distributions": 107,
+      "sha256": "d10b0f2acd2ea9cebf10f1c9f98d7e04a60d8ede2b21aac040d144851238a597",
+      "image": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906"
+    }
+  },
+  "equal": true,
+  "dependency_files": {
+    "backend/requirements.txt": "c98ca8314aa9144cf3d6daf0f4fb3e5db056b606fdafca66c7a0d55d8d49396d",
+    "backend/constraints.txt": "f1000461976b684be827e7e2bff4535248ea0bbf807a960a1e70a702703019b6"
+  }
+}

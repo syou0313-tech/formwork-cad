@@ -72,11 +72,15 @@ describe('底受けの保存値表示', () => {
         expect(mocks.select).toHaveBeenCalledWith(['B2']);
     });
 
-    it('古い計算を確定最新値と表示しない', async () => {
+    it('要再計算なら途中更新の可能性を示し、保存値をすべて旧値と断定しない', async () => {
         mocks.state.currentProject = { id: 'p1', calculation_stale_at: '2026-10-01' };
         render(<BottomFormworkPanel />);
-        expect(await screen.findByRole('alert')).toHaveTextContent('旧計算の参考値');
-        expect(screen.getAllByText('旧計算')).toHaveLength(2);
+        const warning = await screen.findByRole('alert');
+        expect(warning).toHaveTextContent('現在の入力・設定での計算が完了していません');
+        expect(warning).toHaveTextContent('途中まで更新された値が含まれる場合があります');
+        expect(warning).not.toHaveTextContent('旧計算の参考値');
+        expect(screen.getAllByText('要再計算')).toHaveLength(2);
+        expect(screen.getByText('要確認・未計算')).toBeInTheDocument();
     });
 
     it.each([

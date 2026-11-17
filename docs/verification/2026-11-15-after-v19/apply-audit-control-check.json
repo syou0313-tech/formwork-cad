@@ -1,0 +1,23 @@
+{
+  "checked_at_utc": "2026-11-14T21:07:02.137147+00:00",
+  "source_sha256": "74b71baef3cc8e861bc825a8483106bb6eb5cf6cac50d514a3f2aadec38e45e4",
+  "checks": {
+    "allow": true,
+    "activity": true,
+    "active": true,
+    "queued": true,
+    "expired": true,
+    "hash": true,
+    "changed_head": true,
+    "preserve_existing": true,
+    "nonstop": true,
+    "system_exit_0": true,
+    "system_exit_1": true,
+    "data_diff": true,
+    "backup_failure": true
+  },
+  "passed": 13,
+  "total": 13,
+  "synthetic_fixture_directory": "/tmp/cad-apply-audit-control-lld9p4l1",
+  "database_or_network_access": false
+}

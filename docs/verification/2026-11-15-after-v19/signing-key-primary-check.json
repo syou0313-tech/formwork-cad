@@ -1,0 +1,47 @@
+{
+  "verified_at_utc": "2026-11-14T20:57:11.044342+00:00",
+  "local_probe_exit_code": 0,
+  "local_probe": {
+    "observed_at_utc": "2026-11-14T20:57:09.250140+00:00",
+    "signing_keys_equal": true,
+    "checks": {
+      "formwork-backend-dev": {
+        "nonempty": true,
+        "key_nondefault": true,
+        "current_key_access_token_accepted": true,
+        "old_default_key_access_token_rejected": true
+      },
+      "formwork-celery-dev": {
+        "nonempty": true,
+        "key_nondefault": true,
+        "current_key_access_token_accepted": true,
+        "old_default_key_access_token_rejected": true
+      }
+    },
+    "keys_tokens_and_digests_recorded": false,
+    "http_or_database_used": false
+  },
+  "runtime_http_statuses": [
+    200,
+    401
+  ],
+  "signature_failure_count": 1,
+  "traceback_count": 0,
+  "runtime_http_original_exit_code": 1,
+  "original_failure_retained": true,
+  "original_probe_and_result_hashes_match": true,
+  "source_hashes_match": true,
+  "old_key_scope": "11/06の記録で使われていた既定鍵。未知の中間鍵は対象外。",
+  "old_default_definition_matches_20261106": true,
+  "current_target_match_evidence": "主担当が元の道具の制御フローを実読。現鍵200と対象一致のassertを通らなければ2回目へ進まない。実ログに2回目の401がある。",
+  "message_body_assertion_passed": false,
+  "message_body_error": "道具はdetail直下を仮定。実装はerror.messageへ包む。元の本文は保存しておらず文面の合格は主張しない。",
+  "additional_http_requests_by_primary": 0,
+  "configuration_or_data_changes": false,
+  "private_evidence": "/home/syou/backups/formwork-cad/after-v19-notice/signing-key-review.md",
+  "limitations": [
+    "交換日時・実行者は未特定",
+    "現鍵の生成方法・未知の中間鍵・漏洩有無は未検証",
+    "パスワードログイン・refresh・外部URL全経路は今回の対象外"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "ui_result": "ui-notice-image-result.json",
+  "frontend_image": "sha256:569aafa6d5ec5d3484a9342a8e756c7b7e7cf9a2d2d5d9d1b5c3f62140a74211",
+  "screens": [
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-failed-1366.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-bottom-1366.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-import-1366.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-failed-1920.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-bottom-1920.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-import-1920.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-success-1366.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-success-1920.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-admin-1366.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/notice-admin-1920.png",
+    "docs/verification/2026-11-15-after-v19/screens/final-image/pdf-page1.png"
+  ],
+  "report_files": {
+    "internal-breakdown.xlsx": {
+      "private_path": "/home/syou/backups/formwork-cad/after-v19-notice/ui-image/internal-breakdown.xlsx",
+      "sha256": "7f6b88cd48121eb4d8a41491606ce96fb2d969b4d27501cba2a9d356cdbe3886"
+    },
+    "excel.xlsx": {
+      "private_path": "/home/syou/backups/formwork-cad/after-v19-notice/ui-image/excel.xlsx",
+      "sha256": "6b93370cf2b6c163d1ae37dc7089a7fcca98e8196b80b26da8537579791c00ae"
+    },
+    "pdf.pdf": {
+      "private_path": "/home/syou/backups/formwork-cad/after-v19-notice/ui-image/pdf.pdf",
+      "sha256": "bca887950062468c1946149b5eac8670151ac754150a7047a0df4736a85940fc"
+    }
+  },
+  "visual_review": [
+    "notice-failed-1366.png",
+    "notice-bottom-1366.png",
+    "notice-bottom-1920.png",
+    "notice-success-1366.png",
+    "notice-import-1920.png",
+    "notice-admin-1366.png",
+    "pdf-page1.png"
+  ],
+  "review_note": "主担当が実画像を開き、表示と改行・警告・成功後の値・帳票の説明と面積9.60㎡/体積1.080m³を確認。入力確認は未選択で実行不可、取込は開閉のみ。AI取込そのものを実施した証拠ではない。"
+}

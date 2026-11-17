@@ -267,6 +267,11 @@ async def run_legacy_geometry_fallback(
         # formwork計算を使用可能なsessionで始める。
         await db.rollback()
         await db.begin()
+        # 体積の照合（最適化の経路・取込の経路と同じ部品）。不合格の正味の立体から型枠を計算して、印を下ろし
+        # 「計算完了」にしない（2026-11-15・処理担当の洗い出し b4: 最適化の経路が照合で落ちた後、照合の無い
+        # この経路が数量を書いて印を下ろしていた）。不合格なら失敗の根拠を残し、印を立てたまま処理を失敗にする
+        # （利用者に出る文は、呼ぶ側が投げ直す最適化の経路の失敗の文）
+        await SpatialCalculationServiceV2.verify_or_record_failure(db, normalized_project_id)
         f_count = await SpatialCalculationServiceV2.calculate_formwork_areas(
             db, normalized_project_id,
         )
