@@ -134,6 +134,10 @@ def page_frames(rows: Iterable[Any]) -> dict[str, dict[int, dict[str, Any]]]:
         points: list[dict[str, Any]] = []
         if by_floor:
             frame["floor_id"], points = max(by_floor.items(), key=lambda item: (len(item[1]), item[0]))
+            # 部材の行の順（DB の返す順）で当てはめの和の順が変わり、結果の末の桁と記録の鍵が揺れないように、
+            # 点を正規の順に並べてから使う（2026-11-18 残作業 03）
+            points = sorted(points, key=lambda p: (p["cx"], p["cy"], p["mx"], p["my"],
+                                                   p["grid_x"] or "", p["grid_y"] or ""))
         frame["points"] = len(points)
         x_ratios, x_models, x_dropped = _labelled(points, "x")
         y_ratios, y_models, y_dropped = _labelled(points, "y")
@@ -141,8 +145,8 @@ def page_frames(rows: Iterable[Any]) -> dict[str, dict[int, dict[str, Any]]]:
         if len(x_ratios) >= 2 and len(y_ratios) >= 2:
             frame.update({"source": "import_grid", "x": x_ratios, "y": y_ratios,
                           "model_x": x_models, "model_y": y_models,
-                          "fit_x": fit_line([(x_ratios[k], x_models[k]) for k in x_ratios]),
-                          "fit_y": fit_line([(y_ratios[k], y_models[k]) for k in y_ratios])})
+                          "fit_x": fit_line([(x_ratios[k], x_models[k]) for k in sorted(x_ratios)]),
+                          "fit_y": fit_line([(y_ratios[k], y_models[k]) for k in sorted(y_ratios)])})
         elif len(points) >= MIN_POINTS:
             frame.update({"source": "import_points",
                           "fit_x": fit_line([(p["cx"], p["mx"]) for p in points]),

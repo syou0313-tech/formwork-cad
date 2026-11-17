@@ -365,8 +365,14 @@ def wall_basis(frames: dict[int, dict] | None, wall_schedule=None) -> dict[str, 
         text = json.dumps(kept, sort_keys=True, ensure_ascii=False, default=lambda v: round(v, 4))
         return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
+    # 帯の読みは壁の厚さだけでなく、帯の脇の符号の種類（梁・鉄骨…の符号を壁と見なさない）と梁の幅も使うので、
+    # 鍵に両方を入れる（厚さだけの鍵では、種類や梁の幅だけ直した符号表で古い帯を使い続ける・2026-11-18 残作業 03）
+    types = getattr(wall_schedule, "types", None) or {}
+    widths = getattr(wall_schedule, "widths", None) or {}
     return {"reader": READER_VERSION,
             "wall_list": wall_schedule.key() if wall_schedule is not None else [],
+            "kinds": [[symbol, sorted(types[symbol])] for symbol in sorted(types)],
+            "beam_widths": [[symbol, widths[symbol]] for symbol in sorted(widths)],
             "frames": {str(page): key(frame) for page, frame in sorted((frames or {}).items())
                        if (frame or {}).get("members")}}
 

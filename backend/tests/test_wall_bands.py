@@ -807,6 +807,45 @@ def test_reading_basis_changes_with_the_import_and_the_wall_list(tmp_path, monke
     assert record["wall_basis"] == empty
 
 
+def test_reading_basis_keeps_kinds_and_beam_widths_and_ignores_row_order():
+    """鍵は帯の読みが使う符号の種類と梁の幅を含み（どちらかだけ直しても読み直す）、取込の部材の行の順では変わらない
+    （2026-11-18 残作業 03 の鍵の漏れ）"""
+    import dataclasses
+    import random
+
+    from src.services.page_frames import page_frames
+    from src.services.watches import drawing_words as DW
+
+    base = DW.wall_basis({2: import_frame()}, SCHEDULE)
+    types = {**SCHEDULE.types, "G2": {"WAL"}}                       # 種類だけ直す（厚さ・梁の幅は同じ）
+    assert DW.wall_basis({2: import_frame()}, dataclasses.replace(SCHEDULE, types=types)) != base
+    widths = {**SCHEDULE.widths, "G1": SCHEDULE.widths.get("G1", 300.0) + 50.0}   # 梁の幅だけ直す
+    assert DW.wall_basis({2: import_frame()}, dataclasses.replace(SCHEDULE, widths=widths)) != base
+    # 種類の集合の中の順では変わらない
+    shuffled = {symbol: set(sorted(kinds, reverse=True)) for symbol, kinds in reversed(list(SCHEDULE.types.items()))}
+    assert DW.wall_basis({2: import_frame()}, dataclasses.replace(SCHEDULE, types=shuffled)) == base
+
+    # 名前のない柱（箱の当てはめ）と名前つき（通り芯）の両方で、行を並べ替えても対応と鍵が同じ
+    for names in (False, True):
+        rows = []
+        for i, x in enumerate([1.0 / 3.0, 0.1 + 1e-9, 0.7, 0.45, 0.9]):
+            for j, y in enumerate([0.2, 0.55 + 1e-9, 0.8, 0.37]):
+                rows.append({"type": "COL", "source_drawing_id": "d", "source_page": 1,
+                             "source_bbox": [x - 0.006, y - 0.006, x + 0.006, y + 0.006],
+                             "ai_extracted": {"input_evidence": {"placement": {"grid_x": f"X{i}", "grid_y": f"Y{j}"}
+                                                                 if names else {}}},
+                             "pos_x": x * 61.3 + 0.0013 * ((i * 7 + j * 3) % 5),
+                             "pos_y": -y * 47.9 + 0.0009 * ((i + j * 5) % 4), "floor_id": "f", "is_deleted": False})
+        first = page_frames(rows)["d"][1]
+        assert first["source"] == ("import_grid" if names else "import_points")
+        for seed in range(20):
+            mixed = rows[:]
+            random.Random(seed).shuffle(mixed)
+            again = page_frames(mixed)["d"][1]
+            assert again == first
+            assert DW.wall_basis({1: again}, SCHEDULE) == DW.wall_basis({1: first}, SCHEDULE)
+
+
 def test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_same_kind():
     """本物の通り芯が頭の文字の無い記号（X が数字・Y が英字）の図でも、寸法の数字（75・90…）・部屋の番号（101…）・
     注記の字の詰まった並び（イ ロ ハ ニ ホ／1 2 3 4 5）を通り芯にしない（数では本物より多い）"""
