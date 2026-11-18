@@ -306,7 +306,72 @@ def test_uneven_faces_report_each_level_and_its_share():
     got = _build(WallAnswer("full"), above=(Box(0.3, 2.0, -0.2, 0.2, 3.0, 3.6), Box(2.0, 4.3, -0.2, 0.2, 2.9, 3.6)))
     assert got["code"] == "uneven_top"
     assert got["levels"] == [{"z": 2.9, "share": 0.575}, {"z": 3.0, "share": 0.425}]
+    # 一番近い面（2.9）が覆わない所は、始めの柱の面から 1.7 の長さ・壁の厚さいっぱい
+    assert got["gaps"] == [{"from": 0.0, "length": 1.7, "width": 0.2, "thin": False}]
     # 下の床板が区間の 3/4 だけ（0.3〜3.3）。残りは面が無い
     got = _build(WallAnswer("full"), below=(Box(0.3, 3.3, -2.0, 2.0, -0.2, 0.0),))
     assert got["code"] == "uneven_bottom"
     assert got["levels"] == [{"z": 0.0, "share": 0.75}, {"z": None, "share": 0.25}]
+    assert got["gaps"] == [{"from": 3.0, "length": 1.0, "width": 0.2, "thin": False}]
+
+
+def test_gaps_report_each_piece_along_and_across():
+    # 下の床板の両端が柱の面から 3mm・2mm 手前で止まる。切れ端は 2 つ（位置の順）。3mm は接する幅（2.25mm）を超える
+    got = _build(WallAnswer("full"), below=(Box(0.303, 4.298, -2.0, 2.0, -0.2, 0.0),))
+    assert got["code"] == "uneven_bottom"
+    assert got["gaps"] == [{"from": 0.0, "length": 0.003, "width": 0.2, "thin": False},
+                           {"from": 3.998, "length": 0.002, "width": 0.2, "thin": True}]
+    # 壁の厚さの片側 5mm だけ梁の幅が足りない（Y の向きの区間では along が Y・width が X）
+    y_section = WallSection("y", line=0.0, start=0.0, end=4.6, thickness=0.2)
+    y_cols = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(-0.3, 0.3, 4.3, 4.9, 0.0, 3.6)]
+    got = _build(WallAnswer("full"), section=y_section, columns=y_cols, below=(Box(-2.0, 2.0, -1.0, 5.6, -0.2, 0.0),),
+                 above=(Box(-0.095, 0.2, 0.3, 4.3, 3.0, 3.6),))
+    assert got["code"] == "uneven_top"
+    assert got["gaps"] == [{"from": 0.0, "length": 4.0, "width": 0.005, "thin": False}]
+
+
+Y_SECTION = WallSection("y", line=0.0, start=0.0, end=4.6, thickness=0.2)
+Y_COLS = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(-0.3, 0.3, 4.3, 4.9, 0.0, 3.6)]
+Y_SLAB = Box(-2.0, 2.0, -1.0, 5.6, -0.2, 0.0)
+Y_BEAM = Box(-0.2, 0.2, 0.3, 4.3, 3.0, 3.6)
+
+
+@pytest.mark.parametrize("below, above, bridged", [
+    # 床板の端が柱の面から 2mm 手前で止まる（接する幅の中）。下の面は続いているとみなす。すき間の下に別の高さがあっても同じ
+    ((Box(-2.0, 2.0, -1.0, 4.298, -0.2, 0.0),), (Y_BEAM,),
+     {"bottom": [{"from": 3.998, "length": 0.002, "width": 0.2, "thin": True}], "top": []}),
+    ((Box(-2.0, 2.0, -1.0, 4.298, -0.2, 0.0), Box(-2.0, 2.0, 4.0, 5.6, -0.6, -0.4)), (Y_BEAM,),
+     {"bottom": [{"from": 3.998, "length": 0.002, "width": 0.2, "thin": True}], "top": []}),
+    # 2 本の梁の継ぎ目に 1mm のすき間（区間の途中）
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.001, 4.3, 3.0, 3.6)),
+     {"bottom": [], "top": [{"from": 1.7, "length": 0.001, "width": 0.2, "thin": True}]}),
+    # 梁の幅が壁の厚さの片側 2mm だけ足りない（壁の長さいっぱいの細い帯）
+    ((Y_SLAB,), (Box(-0.098, 0.2, 0.3, 4.3, 3.0, 3.6),),
+     {"bottom": [], "top": [{"from": 0.0, "length": 4.0, "width": 0.002, "thin": True}]}),
+    # L 字の細い切れ端（端の 2mm と片側の 2mm がつながる）も細い（角に入る正方形の一辺が 2mm。丸い円で測ると角で
+    # 直径 2.34mm になり聞いてしまうので、軸に平行な箱どうしのすき間として測る）
+    ((Y_SLAB,), (Box(-0.098, 0.2, 0.3, 4.298, 3.0, 3.6),),
+     {"bottom": [], "top": [{"from": 0.0, "length": 4.0, "width": 0.2, "thin": True}]}),
+])
+def test_gaps_within_the_contact_reach_are_bridged(below, above, bridged):
+    got = _build(WallAnswer("full"), section=Y_SECTION, columns=Y_COLS, below=below, above=above)
+    assert got["status"] == "build", got
+    assert got["inner"] == {"length": 4.0, "height": 3.0, "bottom": 0.0, "top": 3.0}
+    assert got["box"] == Box(-0.1, 0.1, 0.3, 4.3, 0.0, 3.0)
+    assert got["bridged"] == bridged
+
+
+@pytest.mark.parametrize("below, above, code, why", [
+    ((Box(-2.0, 2.0, -1.0, 4.2975, -0.2, 0.0),), (Y_BEAM,), "uneven_bottom", "端の 2.5mm（接する幅を超える）"),
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.0025, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 2.5mm"),
+    ((Y_SLAB,), (Box(-0.0975, 0.2, 0.3, 4.3, 3.0, 3.6),), "uneven_top", "片側の 2.5mm の帯"),
+    # 同じ高さの 2 本の梁の継ぎ目が 4mm（どちらの端からも 2mm だが、すき間そのものが接する幅を超える）
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.004, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 4mm"),
+    # 細い切れ端と太い切れ端が両方ある時は聞く（細い方もつながない）
+    ((Box(-2.0, 2.0, 0.4, 4.299, -0.2, 0.0), Box(-2.0, 2.0, -1.0, 0.4, -0.4, -0.2)), (Y_BEAM,), "uneven_bottom",
+     "端の 1mm と始めの 100mm"),
+])
+def test_gaps_wider_than_the_contact_reach_are_asked(below, above, code, why):
+    got = _build(WallAnswer("full"), section=Y_SECTION, columns=Y_COLS, below=below, above=above)
+    assert got["status"] == "ask" and got["code"] == code, why
+    assert any(not g["thin"] for g in got["gaps"]), why

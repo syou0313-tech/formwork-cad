@@ -21,6 +21,9 @@
 柱の足元（--stand feet・既定・2026-11-18〜）: 一番低い階より上の階の柱は、`stand_columns_on_feet` で、同じ階の中の足元の
 床板・梁の天端（FL−10 の床板など）まで下端を下げてから渡す（最下階の柱の決めの 4・5 と同じ足元）。--stand none は前の数え方。
 
+接する幅のすき間（2026-11-18〜・関数の決め）: 上下の面の切れ端が接する幅（2.25mm）より細い時は面が続いているとみなす。
+作れた行の bridged と聞く行の gaps に、切れ端ごとの位置・長さ・幅・細いか（thin）を出す。
+
 答えの高さ: 答えの区間に height_mm があればそれ、無ければ --default-koshi-mm（岐阜の答えの kinds の「床から 650」）。
 垂壁は height_mm（全部の区間にある）。全高は高さを使わない。腰壁の高さは床から（関数の決めと同じ）、垂壁は梁の下から。
 
@@ -280,7 +283,8 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                                 "end_sources": [e[2] for e in ends]},
                        place=main.get("place"), status=got["status"], code=got.get("code"), reason=got.get("reason"))
             if got["status"] == "build":
-                row.update(inner=got["inner"], opening=got["opening"], grid_length=round(abs(section.end - section.start), 4))
+                row.update(inner=got["inner"], opening=got["opening"], grid_length=round(abs(section.end - section.start), 4),
+                           bridged=got["bridged"])
             else:
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
     return rows, {"stood": stood, "middle": middle, "below": len(below), "above": len(above), "straddle": straddle,
