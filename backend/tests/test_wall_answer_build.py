@@ -16,7 +16,8 @@ from src.db.models import Floor, Member, Opening, Project
 from src.services.calculation_constants import CalculationMode
 from src.services.estimation_service import EstimationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
-from src.services.wall_answer_build import Box, WallAnswer, WallSection, build_wall_from_answer, thicken_to_wall_face
+from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, stand_columns_on_feet,
+                                          thicken_to_wall_face)
 
 # 通り 0 と 4.6 に 0.6 角の柱（面は 0.3 と 4.3 → 内法の長さ 4.0）。床板の天端 0・梁の下端 3.0（内法の高さ 3.0）
 COLS = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(4.3, 4.9, -0.3, 0.3, 0.0, 3.6)]
@@ -97,6 +98,52 @@ def test_sections_that_are_not_one_inner_box_are_asked_not_built(kwargs, code):
     assert got["status"] == "ask", got
     assert got["code"] == code, got
     assert got["reason"]
+
+
+def test_short_column_answer_says_which_end_and_how_much_is_missing():
+    # 終わりの端の柱が 0.4 から 2.5 まで（壁の内法 0〜3.0）→ 下に 0.4・上に 0.5 空く。始まりの端は高さ全体にある
+    got = _build(WallAnswer("koshi", koshi=0.9), columns=[COLS[0], Box(4.3, 4.9, -0.3, 0.3, 0.4, 2.5)])
+    assert got["code"] == "short_column", got
+    assert got["short"] == [{"end": "end", "below": 0.4, "above": 0.5}]
+    assert got["inner"] == {"bottom": 0.0, "top": 3.0}
+
+
+# 上の階の柱（下端は FL＝0）。床板の天端が FL−10（凡例）の時、柱は床板の上に立つ。1 つ下の階の高さは −3.5
+FL10_SLAB = Box(-1.0, 5.6, -2.0, 2.0, -0.21, -0.01)
+
+
+def test_upper_column_stands_on_the_slab_10mm_below_floor_level_and_the_wall_is_built():
+    cols, n = stand_columns_on_feet(COLS, [FL10_SLAB], story_floor=-3.5)
+    assert n == 2
+    assert cols == [Box(-0.3, 0.3, -0.3, 0.3, -0.01, 3.6), Box(4.3, 4.9, -0.3, 0.3, -0.01, 3.6)]
+    # 下げる前は端の柱が短い（下に 10mm 空く）・下げた後は作れる（手計算: 内法 −0.01〜3.0・長さ 4.0）
+    assert _build(WallAnswer("koshi", koshi=0.9), below=(FL10_SLAB,))["code"] == "short_column"
+    got = _build(WallAnswer("koshi", koshi=0.9), columns=cols, below=(FL10_SLAB,))
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, -0.01, 3.0)
+    # 腰壁 0.9 は壁の下端（床板の天端 FL−10）から → 開口の高さ 3.01 − 0.9 = 2.11
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.9, "width": 4.0, "height": 2.11}
+
+
+@pytest.mark.parametrize("below, story_floor", [
+    ((FL10_SLAB,), None),                                       # 一番低い階: 最下階の柱の決めに任せ、ここでは下げない
+    ((Box(-1.0, 5.6, -2.0, 2.0, -3.85, -3.65),), -3.5),          # 1 階分下の床板（天端が下の階の高さより下）は足元でない
+    ((Box(-1.0, 5.6, -2.0, 2.0, -3.7, -3.5),), -3.5),            # 天端が下の階の高さちょうど（1 階分下の梁・床板）
+    ((Box(-1.0, 5.6, 0.5, 2.0, -0.21, -0.01),), -3.5),           # 床板が柱の平面の下に無い（壁の脇だけ）
+    ((FL10_SLAB, Box(-0.3, 4.9, -0.2, 0.2, -0.6, 0.0)), -3.5),   # 一番高い足元が柱の下端ちょうど（梁の天端 FL）
+    ((Box(-1.0, 5.6, -2.0, 2.0, -0.2, 0.05),), -3.5),            # 天端が柱の下端より上（足元でない）
+])
+def test_column_is_not_lowered_without_a_foot_in_the_same_story(below, story_floor):
+    cols, n = stand_columns_on_feet(COLS, list(below), story_floor=story_floor)
+    assert n == 0
+    assert cols == COLS
+
+
+def test_column_stands_on_the_highest_foot_only():
+    # 床板 FL−10 と、その下の梁（天端 FL−60）: 一番高い足元（床板）まで。梁まで延ばさない
+    beam = Box(-0.3, 4.9, -0.2, 0.2, -0.66, -0.06)
+    cols, n = stand_columns_on_feet(COLS[:1], [beam, FL10_SLAB], story_floor=-3.5)
+    assert (n, cols[0].z0) == (1, -0.01)
 
 
 def test_walls_touching_only_at_the_ends_do_not_block():

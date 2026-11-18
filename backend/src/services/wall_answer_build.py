@@ -23,6 +23,8 @@ from typing import Any, Iterable, Literal
 from shapely.geometry import box as _rect
 from shapely.ops import unary_union
 
+from src.services.calculation_constants import CONTACT_REACH_M
+
 TOL = 0.001          # 同じ面の高さ・接するとみなす差（m）。これより小さい重なり・すき間は面の一致として扱う
 ROUND = 4            # 作る値の丸め（m・0.1mm。部材の位置の丸めと同じ）
 
@@ -161,6 +163,40 @@ def thicken_to_wall_face(boxes: Iterable[Box], section: WallSection, *, grid_lin
     return out, changed
 
 
+def stand_columns_on_feet(columns: Iterable[Box], below: Iterable[Box], *,
+                          story_floor: float | None) -> tuple[list[Box], int]:
+    """柱の下端を、同じ階の中の足元の部材の天端まで下げた箱を返す（端の柱の面を探すためだけ・2026-11-18）。
+    戻り値は (箱の列, 下げた数)。
+
+    足元の決めは最下階の柱の決め（`lowest_column.py` の 4・5、`docs/formwork_calculation_explanation.md` 2.4 の 4）と同じ:
+    平面が柱と重なり、天端が柱の下端と同じか下で、柱のある下の階の高さ（story_floor）より上の床板・梁。天端が FL−10
+    （床板の天端の凡例）のように柱の下端から少し離れていても足元とみなす。柱のコンクリートは足元の天端まで続くので、
+    壁の端の面は足元の天端から柱に当たる。足元が幾つもあれば一番高い天端まで（間に別の部材を挟まない）。
+
+    - story_floor は柱のある階の 1 つ下の階の高さ（m・絶対座標）。None（一番低い階）は下げない（最下階の柱は、計算の
+      根拠に記録された最下階の柱の決めで呼ぶ側が延ばす。決めで延ばさなかった柱はここで黙って延ばさない）。
+    - 1 階分下の部材（天端が story_floor 以下）は足元にしない（壁の下端が 1 階分下に見つかった区間を作らない）。
+    - 柱の数量（型枠の面・体積）は変えない。返す箱は探すためだけに使う。
+    """
+    columns, below = list(columns), list(below)
+    if story_floor is None or not math.isfinite(story_floor):
+        return columns, 0
+    out: list[Box] = []
+    changed = 0
+    for c in columns:
+        plan = _plan_of(c)
+        feet = [b.z1 for b in below
+                if story_floor + CONTACT_REACH_M < b.z1 <= c.z0 + CONTACT_REACH_M
+                and plan.intersection(_plan_of(b)).area > TOL * TOL]
+        top = max(feet, default=None)
+        if top is not None and top < c.z0 - TOL:
+            out.append(Box(c.x0, c.x1, c.y0, c.y1, top, c.z1))
+            changed += 1
+        else:
+            out.append(c)
+    return out, changed
+
+
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
                            below: Iterable[Box], above: Iterable[Box],
                            walls: Iterable[Box] = ()) -> dict[str, Any]:
@@ -218,9 +254,13 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
     if height <= TOL:
         return _ask("no_clear_height", "床の天端と梁の下端の間に壁の高さが残らない")
     # 端の柱が壁の高さ全体にあるか（無い所は壁の端の面が空く）
-    for c in start_cols + end_cols:
-        if c.z0 > z0 + TOL or c.z1 < z1 - TOL:
-            return _ask("short_column", "端の柱が壁の高さ全体に無い")
+    # 聞く材料: 端ごとに、柱の下端が壁の下端より上に空く量（below）・柱の上端が壁の上端に届かない量（above）（m・正が空き）
+    short = [{"end": name, "below": round(max(c.z0 - z0, 0.0), ROUND), "above": round(max(z1 - c.z1, 0.0), ROUND)}
+             for name, cols in (("start", start_cols), ("end", end_cols)) for c in cols
+             if c.z0 > z0 + TOL or c.z1 < z1 - TOL]
+    if short:
+        return _ask("short_column", "端の柱が壁の高さ全体に無い", short=short,
+                    inner={"bottom": round(z0, ROUND), "top": round(z1, ROUND)})
 
     # 3. 既にある壁と重ならないか
     for w in walls:

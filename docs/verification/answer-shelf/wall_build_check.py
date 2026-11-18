@@ -18,6 +18,9 @@
 腰壁面の増打ち（--thicken note・既定・2026-11-18〜）: 腰壁面の帯は、その通り芯をまたぐ柱と、壁の向きに走る梁（大梁・小梁・基礎梁）を、
 注記の腰壁面まで増打ちした物として `thicken_to_wall_face` で延ばしてから渡す（描き方の知識 32）。--thicken none は前の数え方。
 
+柱の足元（--stand feet・既定・2026-11-18〜）: 一番低い階より上の階の柱は、`stand_columns_on_feet` で、同じ階の中の足元の
+床板・梁の天端（FL−10 の床板など）まで下端を下げてから渡す（最下階の柱の決めの 4・5 と同じ足元）。--stand none は前の数え方。
+
 答えの高さ: 答えの区間に height_mm があればそれ、無ければ --default-koshi-mm（岐阜の答えの kinds の「床から 650」）。
 垂壁は height_mm（全部の区間にある）。全高は高さを使わない。腰壁の高さは床から（関数の決めと同じ）、垂壁は梁の下から。
 
@@ -178,8 +181,10 @@ def grid_model(frame: dict, grid: dict, size: tuple[float, float], name: str):
 
 
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
-               default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note"):
-    from src.services.wall_answer_build import WallAnswer, WallSection, build_wall_from_answer, thicken_to_wall_face
+               default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note",
+               stand: str = "feet"):
+    from src.services.wall_answer_build import (WallAnswer, WallSection, build_wall_from_answer, stand_columns_on_feet,
+                                                thicken_to_wall_face)
     face_note = (record.get("measures") or {}).get("wall_face")
     size = record["size_pt"]
     raw = [dict(zip(record["band_columns"], row)) for row in record["bands"]]
@@ -197,6 +202,11 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
     above_typed = [(t, b) for t, b in level if b.z0 >= middle]
     below, above = [b for _, b in below_typed], [b for _, b in above_typed]
     straddle = len(level) - len(below) - len(above)
+    stood = 0
+    if stand == "feet":
+        # 柱のある階の 1 つ下の階の高さ。一番低い階は None（最下階の柱の決めに任せる）
+        story_floor = max((e for _, e in floors_sorted if e < elevation - 0.001), default=None)
+        columns, stood = stand_columns_on_feet(columns, below, story_floor=story_floor)
     reach = reach_mm / grid["mm_per_pt"]
     rows = []
     for entry in answer.get("walls") or []:
@@ -273,7 +283,7 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                 row.update(inner=got["inner"], opening=got["opening"], grid_length=round(abs(section.end - section.start), 4))
             else:
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
-    return rows, {"middle": middle, "below": len(below), "above": len(above), "straddle": straddle,
+    return rows, {"stood": stood, "middle": middle, "below": len(below), "above": len(above), "straddle": straddle,
                   "columns": len(columns), "walls": len(walls)}
 
 
@@ -307,6 +317,8 @@ def main():
     parser.add_argument("--thicken", choices=("note", "none"), default="note",
                         help="note: 腰壁面の帯は、その通りの柱・梁を注記の腰壁面まで増打ちした物として探す（2026-11-18 から）。"
                              "none: 部材の箱のまま（それより前の数え方）")
+    parser.add_argument("--stand", choices=("feet", "none"), default="feet",
+                        help="feet: 上の階の柱を同じ階の中の足元の天端まで下げて探す（2026-11-18 から）。none: 前の数え方")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -343,7 +355,8 @@ def main():
                            "frame": (frame or {}).get("source")}
             continue
         page_rows, info = check_page(page, answer, grid, wall_record, frame, boxes, floors_sorted,
-                                     args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken)
+                                     args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken,
+                                     args.stand)
         rows.extend(page_rows)
         pages[page] = {"status": "ok", "bands": len(wall_record["bands"]), **info,
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
@@ -354,7 +367,7 @@ def main():
                    "reader_version": next((p.get("wall_bands", {}).get("version") for p in record["pages"].values()
                                            if isinstance(p, dict) and p.get("wall_bands")), None),
                    "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at,
-                   "thicken": args.thicken},
+                   "thicken": args.thicken, "stand": args.stand},
         "members_without_size": skipped,
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,
