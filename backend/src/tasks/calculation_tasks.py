@@ -202,6 +202,21 @@ def background_task_update_target(pid: str, rec_id: str | None):
 
 # 結果に載せる「立体計算できなかった部材」の一覧の上限（文に入れる名前は先頭の数件。残りは件数）
 GEOMETRY_FAILED_LIST_LIMIT = 50
+WALL_SYNC_FAILED_MESSAGE = "計算は完了しましたが、壁の答えから壁を作れませんでした。要再計算です"
+WALL_SYNC_STALE_REASON = "壁の答えから壁を作れなかった（要再計算）"
+
+
+async def sync_walls_before_calculation(db, project_id: str) -> dict:
+    """壁の答えから作る壁を部材へ入れる（`wall_answer_apply.sync_answered_walls`）。失敗は計算を止めずに
+    ``{"status": "error"}`` で返す（取引は捨てる。部材は前のまま）"""
+    from src.services.wall_answer_apply import sync_answered_walls
+
+    try:
+        return await sync_answered_walls(db, project_id)
+    except Exception as exc:  # noqa: BLE001 — 計算は続け、結果と要再計算の印に残す
+        logger.error("壁の答えから壁を作れませんでした: %s", exc, exc_info=True)
+        await db.rollback()
+        return {"status": "error", "changed": False, "error": type(exc).__name__}
 
 
 def geometry_failure_message(failed_members: list[dict] | None) -> str | None:
@@ -445,13 +460,16 @@ def calculate_project_geometries(
         db: AsyncSession,
         calculation_started_at: datetime,
         reporter,
+        wall_sync: dict,
     ) -> dict:
+        wall_error = wall_sync.get("status") == "error"
         try:
             result = await SpatialCalculationServiceV2.run_optimized_pipeline(
                 db=db,
                 project_id=UUID(project_id),
                 task_id=task_id,
-                force_recalc=force_recalc,
+                # 壁の答えで部材を変えた時は、幾何のキャッシュで素通りさせない
+                force_recalc=force_recalc or bool(wall_sync.get("changed")),
                 calculation_started_at=calculation_started_at,
                 # B系統だけでmarkerを下ろさず、A系統成功後にだけ下ろす。
                 defer_stale_clear=True,
@@ -489,10 +507,18 @@ def calculate_project_geometries(
                 await db.commit()
                 result["estimation_a"] = {"error": str(estimation_error)}
 
+            result["wall_answers"] = wall_sync
             estimation_error = (result.get("estimation_a") or {}).get("error")
             if estimation_error:
                 result["stale_cleared"] = False
                 logger.warning("積算式(書込A)が失敗したため要再計算の印は下ろさない")
+            elif wall_error:
+                result["stale_cleared"] = False
+                await mark_stale_if_clear(
+                    db, project_id, WALL_SYNC_STALE_REASON, marked_at=calculation_started_at,
+                )
+                await db.commit()
+                logger.warning("壁の答えから壁を作れなかったため要再計算の印は下ろさない")
             elif result.get("skipped"):
                 result["stale_cleared"] = False
                 logger.info("キャッシュヒットのため要再計算の印は下ろさない")
@@ -545,6 +571,14 @@ def calculate_project_geometries(
             else:
                 result_status = "success"
                 message = "計算完了（フォールバック）"
+            if wall_error:
+                # フォールバックは自分で印を下ろすので、壁の答えが効いていないことを印に戻す
+                await mark_stale_if_clear(
+                    db, project_id, WALL_SYNC_STALE_REASON, marked_at=calculation_started_at,
+                )
+                if result_status == "success":
+                    result_status = "warning"
+                    message = WALL_SYNC_FAILED_MESSAGE
 
             task_result = {
                 "progress": 100,
@@ -555,10 +589,11 @@ def calculate_project_geometries(
                     {"status": "success"}
                     if estimation_ok else {"error": estimation_error}
                 ),
-                "stale_cleared": bool(fallback_result.get("stale_cleared")),
+                "stale_cleared": bool(fallback_result.get("stale_cleared")) and not wall_error,
                 "cache_ineligible_count": cache_ineligible_count,
                 "geometry_failed_count": len(failed_members),
                 "geometry_failed_members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT],
+                "wall_answers": wall_sync,
             }
             if task_record_id is not None:
                 completed = await complete_running_background_task(
@@ -599,6 +634,9 @@ def calculate_project_geometries(
         elif failed_members:
             result_status = "warning"
             message = geometry_failure_message(failed_members)
+        elif wall_error:
+            result_status = "warning"
+            message = WALL_SYNC_FAILED_MESSAGE
         elif cache_ineligible_count > 0:
             result_status = "warning"
             message = (
@@ -619,6 +657,7 @@ def calculate_project_geometries(
             "cache_ineligible_count": cache_ineligible_count,
             "geometry_failed_count": len(failed_members),
             "geometry_failed_members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT],
+            "wall_answers": wall_sync,
         }
         if task_record_id is not None:
             completed = await complete_running_background_task(
@@ -702,12 +741,17 @@ def calculate_project_geometries(
                         await reporter.note(
                             f"計算を続けています（{elapsed // 60}分{elapsed % 60:02d}秒経過）")
 
+                # 壁の区間への答え（案件の設定 wall_answers）から作る壁を、形の計算の前に部材として入れる
+                # （段A の A-3・2026-11-19）。開始の時刻より前に確定するので、ここで立った要再計算の印は
+                # この計算が成功すれば下りる。失敗は計算を止めずに結果へ残し、印を下ろさない（答えが効いていない）
+                await reporter.report("WALL_ANSWERS", 1, "壁の答えから壁を作っています...")
+                wall_sync = await sync_walls_before_calculation(db, project_id)
                 calculation_started_at = datetime.utcnow()
                 await reporter.report("STARTED", 1, "計算を開始しています...")
                 noting = asyncio.create_task(keep_noting())
                 try:
                     with ProgressService.observe(task_id, report_geometry):
-                        return await run_optimized_calculation(db, calculation_started_at, reporter)
+                        return await run_optimized_calculation(db, calculation_started_at, reporter, wall_sync)
                 finally:
                     noting.cancel()
                     try:
