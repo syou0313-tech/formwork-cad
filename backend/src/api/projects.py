@@ -36,7 +36,7 @@ from src.db.models import (
 )
 from src.services.member_input_review import build_input_status
 from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY_OPTION_ERRORS
-from src.services import face_classes, plan_vertical_members, unplaced_labels
+from src.services import face_classes, plan_vertical_members, quantity_rules, unplaced_labels
 from src.services.watches import SETTING_ANSWERS as WATCH_ANSWERS
 from src.services.watches.import_discards import SETTING_DISCARDS as IMPORT_DISCARDS
 from src.services.watches.drawing_words import SETTING_OWNERS as DRAWING_WORDS_OWNER
@@ -319,6 +319,17 @@ class ProjectUpdate(BaseModel):
                 if isinstance(threshold, bool) or not math.isfinite(numeric) or numeric < 0:
                     raise ValueError(f"{label}は0以上の有限の数値で指定してください")
                 value[key] = numeric
+        # 安全率（2026-11-19・決まりの一覧の試験で見つけた穴）。承認（POST .../approve）は 0.5〜2.0 だけを受けるのに、
+        # ここは何でも保存でき、区分ごとの合計（face_classes）がその値を掛けていた。承認と同じ範囲にそろえる
+        factor = value.get("safety_factor")
+        if factor is not None:
+            try:
+                numeric = float(factor)
+            except (TypeError, ValueError):
+                numeric = math.nan
+            if isinstance(factor, bool) or not math.isfinite(numeric) or not (0.5 <= numeric <= 2.0):
+                raise ValueError("安全率は 0.5〜2.0 の数値で指定してください")
+            value["safety_factor"] = numeric
         # 小口の選択は廃止した（数量は基準で決まり、この値を読まない）。古い画面が送っても
         # 失敗させない。ただし壊れた値は入れない
         if value.get("edge_face_policy") not in (None, "include", "exclude"):
@@ -338,6 +349,10 @@ class ProjectUpdate(BaseModel):
         vertical = value.get(plan_vertical_members.SETTING_KEY)
         if vertical is not None and vertical not in plan_vertical_members.CHOICES:
             raise ValueError(plan_vertical_members.SETTING_ERROR)
+        # 「なぜそう決めたか」のメモ（決まり先行方式の段 0・2026-11-19）。一覧にある決まりのキーだけ。null はメモを外す
+        if quantity_rules.RULE_REASONS_KEY in value:
+            value[quantity_rules.RULE_REASONS_KEY] = quantity_rules.validate_rule_reasons(
+                value[quantity_rules.RULE_REASONS_KEY])
         return value
 
 
@@ -686,7 +701,7 @@ async def update_project(
         merged = {**before, **project_in.settings}
         # 積算の設定の null は「既定に戻す」。キーを外す（null を保存すると、計算は既定で読むのに
         # 画面には値があるように見える）。要再計算と監査は外した前後を比べる
-        for key in (*QUANTITY_OPTION_CHOICES, plan_vertical_members.SETTING_KEY):
+        for key in (*QUANTITY_OPTION_CHOICES, plan_vertical_members.SETTING_KEY, quantity_rules.RULE_REASONS_KEY):
             if key in project_in.settings and project_in.settings[key] is None:
                 merged.pop(key, None)
         # 取込が残した「伏図の柱・壁の階」の候補は、画面から書き換えない

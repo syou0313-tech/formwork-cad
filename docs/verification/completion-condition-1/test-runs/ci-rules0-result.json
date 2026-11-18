@@ -1,0 +1,49 @@
+{
+ "started_at_utc": "2026-11-18T19:04:42.898548+00:00",
+ "label": "rules0",
+ "git_head": "64850a5e62337a108af4172faecc3ba50f5e2cf1",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/api/projects.py",
+  " M backend/src/services/calculation_staleness.py",
+  "?? backend/src/services/quantity_rules.py",
+  "?? backend/tests/test_quantity_rules.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "e91ca55e31288233de6caabdb1d6dea44f3e7e04c9947a15d9f425bc1e07e97a",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 1,
+ "seconds": 1827.0,
+ "alembic_ran": true,
+ "summary_line": "====== 1 failed, 4790 passed, 2 skipped, 2 warnings in 1810.51s (0:30:10) ======",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "1",
+   "skipped": "2",
+   "tests": "4793",
+   "time": "1810.424",
+   "timestamp": "2026-11-18T19:05:00.763585+00:00",
+   "hostname": "b2014af0970c"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-18T19:35:25.346950+00:00"
+}

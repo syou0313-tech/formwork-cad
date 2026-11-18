@@ -71,6 +71,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.quantity_rules import stale_setting_keys
+
 logger = logging.getLogger(__name__)
 
 # 監査ログの対象テーブルのうち、**保存済みの数量を古くする**もの。
@@ -82,29 +84,11 @@ QUANTITY_INPUT_TABLES: dict[str, str] = {
     "floors": "階",
 }
 
-# 案件設定のうち、数量計算の入力になるキー。
-#   safety_factor     … 承認時に保存値へ乗る係数（段階4-3 の保存値方式）
-#   embedded_hardware … 打込み金物の手間（estimation_service が settings から読む）
-QUANTITY_SETTING_KEYS: dict[str, str] = {
-    "safety_factor": "安全率",
-    "embedded_hardware": "打込み金物の設定",
-    # S9（2026-08-07）で追加された小開口控除の下限。B系統の加算戻しと
-    # スラブ開口控除の両方に効く数量入力（resolve_small_opening_threshold）。
-    # 2026-08-10 の調査で未登録が発覚: このキーを変えても要再計算バッジが立たず
-    # 監査ログにも残らない＝段階4-6 が塞いだ「古い数量が計算済みの顔で残る」穴の再発
-    "small_opening_threshold_m2": "小開口控除の下限",
-    "slope_top_n": "傾斜上面の勾配閾値",
-    # 2026-11-11: 幾何計算（減算・接触・体積の根拠・確定前の確認）が読む 2 つの選択肢。
-    # calculation_constants.resolve_same_type_order / resolve_cross_floor
-    "same_type_order": "同じ種類の部材が交わる所の順序",
-    "cross_floor_contacts": "別の階の部材との重なりの判定",
-    # 2026-11-11: 区分の順序を変える 2 つの選択肢（積算式 A・幾何 B・確定前の確認が読む）。
-    # calculation_constants.resolve_structure_type / resolve_foundation_beam_column
-    "structure_type": "構造の種類",
-    "foundation_beam_column": "基礎梁と柱の取り合い",
-    # 2026-11-14: 最下階の柱と基礎柱（幾何 B・積算式 A・見張りが読む）。services/lowest_column.py
-    "lowest_column_bottom": "最下階の柱と基礎柱",
-}
+# 案件設定のうち、数量計算の入力になるキー（キー → 表示名）。
+# 2026-11-19（決まり先行方式の段 0）から、計算の決まりの一覧 services/quantity_rules.py の
+# marks_stale の決まりから作る（二重に持たない）。決まりを足す時は一覧に 1 行足す。
+# 登録漏れは「変えても要再計算の印が立たず、監査にも残らない」穴になる（2026-08-10 の小開口の下限の教訓）
+QUANTITY_SETTING_KEYS: dict[str, str] = stale_setting_keys()
 
 # 記録に残る action_type のうち、**データを書き換えない**もの。これだけを除外し、
 # 残りは全て「入力が変わった」として扱う（許可リストにすると、新しく足された
