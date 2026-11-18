@@ -381,6 +381,10 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("PUT /api/projects/{project_id}/watch/answers", "PUT",
          f"/api/projects/{p}/watch/answers",
          {"json": {"answers": [{"key": "threshold:flag_min_m2", "answer": 1, "reason": "HACKED"}]}}, DENIED),
+        # 壁の区間への答え（2026-11-19・段A の A-2）
+        ("PUT /api/projects/{project_id}/wall-answers", "PUT",
+         f"/api/projects/{p}/wall-answers",
+         {"json": {"answers": [{"floor_id": f, "line": "X1", "start": "Y1", "end": "Y2", "kind": "full"}]}}, DENIED),
         # 図面の文字を読む処理を頼む（2026-11-12・見張りの段 2）
         ("POST /api/projects/{project_id}/watch/read-words", "POST",
          f"/api/projects/{p}/watch/read-words", {}, DENIED),

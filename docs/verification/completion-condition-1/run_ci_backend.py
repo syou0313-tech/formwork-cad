@@ -9,7 +9,7 @@ CI との対応:
   Create isolated fixture database: formwork_test_ci を作る
   Run tests: pytest tests/ -v --tb=short -x（環境変数 DATABASE_URL・JWT_SECRET_KEY・DEBUG・GEMINI_API_KEY は CI と同じ値）
 
-使い方: python3 run_ci_backend.py <ラベル>
+使い方: python3 run_ci_backend.py <ラベル> [試験の対象 ...]（対象を省くと tests/ 全部＝CI と同じ。2026-11-19 に対象を足せるようにした）
 対象はこのファイルを持つ作業ツリーの backend（作業ツリーの今のファイル）。網は --internal で外へ出ない。公開中の
 formwork-*-dev には触れない。出力は test-runs/ci-<ラベル>-*.json（*.log は git の対象外）。
 """
@@ -17,6 +17,7 @@ from pathlib import Path
 import datetime
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,8 @@ IMAGE = "formwork-cad-backend:constraints-check-20261110"
 DB_IMAGE = "postgis/postgis:17-3.5"
 REDIS_IMAGE = "redis:7-alpine"
 LABEL = sys.argv[1] if len(sys.argv) > 1 else "ci"
+TARGETS = sys.argv[2:] or ["tests/"]
+assert all(t.startswith("tests/") and all(c.isalnum() or c in "/_.-:[]" for c in t) for t in TARGETS)
 assert LABEL.replace("-", "").isalnum()
 # 本番構成を読む16件もCIと同じく実行する。実際の.envや顧客データは複製しない。
 REPO_INPUTS = ("docker-compose.prod.yml", ".env.prod.example",
@@ -80,7 +83,7 @@ def main():
         repo_input_hashes[name] = hashlib.sha256(destination.read_bytes()).hexdigest()
     prefix = "fwc1-ci-" + LABEL + "-" + uuid.uuid4().hex[:6]
     network, db, redis, test = prefix + "-net", prefix + "-db", prefix + "-redis", prefix + "-test"
-    report: dict = dict(started_at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), label=LABEL,
+    report: dict = dict(started_at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), label=LABEL, targets=TARGETS,
                   git_head=run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
                   git_branch=run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"]),
                   git_dirty=[line for line in run(["git", "-C", str(ROOT), "status", "--porcelain", "backend",
@@ -108,7 +111,7 @@ def main():
                f"REDIS_URL=redis://{redis}:6379/0"]
         script = ("set -e; alembic upgrade head; "
                   f"python - <<'PY'\n{CREATE_FIXTURE_DB.format(db=db)}\nPY\n"
-                  f"pytest tests/ -v --tb=short -x --junitxml=/proof/ci-{LABEL}-junit.xml")
+                  f"pytest {' '.join(TARGETS)} -v --tb=short -x --junitxml=/proof/ci-{LABEL}-junit.xml")
         cmd = ["docker", "run", "--rm", "--pull", "never", "--name", test, "--network", network,
                "--mount", f"type=bind,source={source},target=/app",
                "--mount", f"type=bind,source={OUT},target=/proof",

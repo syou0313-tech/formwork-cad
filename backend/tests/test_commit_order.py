@@ -55,6 +55,7 @@ RELIES_ON = {
     "projects:revoke_approval": ("log_operations", _LOG),
     "reading_review:dismiss_label": ("log_operations", _LOG),
     "reading_review:restore_label": ("log_operations", _LOG),
+    "wall_answers:put_wall_answers": ("log_operations", _LOG + "。要再計算の印は記録より前に立てる"),
     "watch:put_watch_answers": ("log_operations", _LOG + "。要再計算の印は記録より前に立てる（9fb4039）"),
 }
 

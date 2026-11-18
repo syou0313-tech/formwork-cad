@@ -213,6 +213,8 @@ app.include_router(face_classes.router, prefix="/api", tags=["Face Classes"])
 # 見張り（見落としの疑い）と人の答え（2026-11-12・計画の追記 9）
 from src.api import watch
 app.include_router(watch.router, prefix="/api", tags=["Watch"])
+from src.api import wall_answers as wall_answers_api
+app.include_router(wall_answers_api.router, prefix="/api", tags=["Walls"])
 
 
 @app.get("/")
