@@ -1,0 +1,44 @@
+{
+ "started_at_utc": "2026-11-18T03:22:21.156660+00:00",
+ "label": "ci-wthick7",
+ "git_head": "c32748427202cbf8c0951cdcfab0910af599fae1",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "4a0bb7560bace1ba8c27b2fb7f0bc7389f270dbeb8db6fec46bab466af9457f9",
+ "conventions_doc_sha256": "eea1f55246469795cc76dbda3e58333747052ef139cfc5eb164dd3f17bc3fe76",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1606.2,
+ "alembic_ran": true,
+ "summary_line": "=========== 5965 passed, 2 skipped, 2 warnings in 1688.20s (0:28:08) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "2",
+   "tests": "5967",
+   "time": "1688.133",
+   "timestamp": "2026-11-18T03:22:37.037714+00:00",
+   "hostname": "51864be3f1ce"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-18T03:50:54.794194+00:00"
+}
