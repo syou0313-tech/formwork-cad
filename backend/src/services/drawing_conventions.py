@@ -149,6 +149,8 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("watches.off_grid_beams.off_grid_beams",),
                       ("test_watch_off_grid_beams.py",),
                       found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(34, "梁の符号は梁の線のすぐ脇に書かれる（一番外の通りでは建物の外側）。基礎小梁は基礎梁と同じ一覧に入り（符号は小文字の b で書き分ける「Fb235」）、通り芯の間を区画の真ん中か寸法の列の線の上で走る", False,
+                      (), (), found_in="実務の構造図一式（4 階建て）の基礎伏図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

@@ -12,6 +12,8 @@
     /shelf/snapshots/<案件>/<計算後の写し>.sql.gz:<案件の id> [...]
   案件の id の代わりに * を渡すと、写しの中の案件ごとに数える（公開環境の毎日の退避で気づきすぎを見る。案件の id は出さない）
 出力: 写しごとの要約（数・階ごとの本数・離れの幅。部材の名前は出さない）を標準出力に JSON で。
+  先頭に --rows を付けると、疑いの行ごとの中身（部材の名前・両隣の通り芯・同じ通りの間に通り芯の上の同じ種類の梁があるか・
+  符号の文字の位置）も出す（2026-11-18・計画 §15。部材の名前を含むので、出力は repo の外の非公開の記録に置く）。
 """
 from __future__ import annotations
 
@@ -62,6 +64,9 @@ def _dig(data, *keys):
     return data
 
 
+DETAIL = False
+
+
 def check(path: Path, project: str) -> list[dict]:
     """project が "*" なら、写しの中の案件ごとに（公開環境の退避で気づきすぎを見る）"""
     data = read_tables(path, project)
@@ -96,7 +101,9 @@ def check_project(path: Path, data: dict) -> dict:
                            else _dig(extracted, "plan_read", "input_evidence", "placement"),
                            on_grid=bool(m.get("grid_id_x") or m.get("grid_id_y")))
         members.append(dict(id=m["id"], floor_id=m["floor_id"], type=m["type"], name=m.get("name"),
-                            pos_x=_num(m["pos_x"]), pos_y=_num(m["pos_y"]), beam_reading=reading))
+                            pos_x=_num(m["pos_x"]), pos_y=_num(m["pos_y"]), beam_reading=reading,
+                            label=_dig(extracted, "input_evidence", "label") or _dig(extracted, "plan_read", "input_evidence", "label"),
+                            bbox=extracted.get("bbox_2d") or _dig(extracted, "plan_read", "bbox_2d")))
     grids = grids_from_placements(placement_rows)
     for g in data["grids"]:
         coordinate = _finite(_num(g.get("coordinate")))
@@ -109,17 +116,60 @@ def check_project(path: Path, data: dict) -> dict:
     names = {f["id"]: f["name"] for f in floors}
     per_floor = collections.Counter((names.get(r["floor_id"]), r["type"]) for r in rows)
     bands = collections.Counter(f"{int(r['distance_m'] * 10) / 10:.1f}" for r in rows)
-    return dict(dump=path.name, beams=sum(1 for m in members if m["type"] in TYPES), counts=counts,
+    summary = dict(dump=path.name, beams=sum(1 for m in members if m["type"] in TYPES), counts=counts,
                 suspicions=len(suspicions), check=checks[0],
                 per_floor={f"{floor}:{kind}": n for (floor, kind), n in sorted(per_floor.items(), key=str)},
                 distance_m=dict(sorted(bands.items())),
                 range_mm=[round(min(r["distance_m"] for r in rows) * 1000), round(max(r["distance_m"] for r in rows) * 1000)]
                 if rows else None)
+    if DETAIL:
+        summary["rows"] = [detail_row(r, members, grids, names) for r in rows]
+    return summary
+
+
+def detail_row(row: dict, members: list[dict], grids: dict, names: dict) -> dict:
+    """疑いの 1 行の中身: 両隣の通り芯、同じ両端の通りで通り芯の上にある同じ種類の梁、符号の文字の位置"""
+    by_id = {m["id"]: m for m in members}
+    member = by_id[row["id"]]
+    across = "Y" if row["direction"] == "X" else "X"
+    along = "X" if across == "Y" else "Y"
+    lines = (grids.get(row["floor_id"]) or {})
+    here = member["pos_y" if across == "Y" else "pos_x"]
+    ordered = sorted((lines.get(across) or {}).items(), key=lambda item: item[1])
+    below = [item for item in ordered if item[1] <= here]
+    above = [item for item in ordered if item[1] > here]
+    along_lines = lines.get(along) or {}
+    reading = member["beam_reading"]["placement"]
+    siblings = []
+    for other in members:
+        other_reading = other.get("beam_reading") or {}
+        other_placement = other_reading.get("placement") if isinstance(other_reading.get("placement"), dict) else {}
+        if other["id"] == row["id"] or other["floor_id"] != row["floor_id"] or other["type"] != row["type"]:
+            continue
+        if other_placement.get("direction") != row["direction"]:
+            continue
+        if {other_placement.get("from_grid"), other_placement.get("to_grid")} != {row["from_grid"], row["to_grid"]}:
+            continue
+        position = other["pos_y" if across == "Y" else "pos_x"]
+        siblings.append(dict(name=other.get("name"), across_m=round(position, 3) if position is not None else None,
+                             line=other_placement.get("grid_y" if across == "Y" else "grid_x")))
+    return dict(floor=names.get(row["floor_id"]), name=row["name"], type=row["type"], direction=row["direction"],
+                span=f"{row['from_grid']}-{row['to_grid']}",
+                span_m=round(abs(along_lines.get(row["from_grid"], 0) - along_lines.get(row["to_grid"], 0)), 3)
+                if row["from_grid"] in along_lines and row["to_grid"] in along_lines else None,
+                across_m=round(here, 3), nearest=row["nearest"], distance_m=row["distance_m"],
+                below=[below[-1][0], round(below[-1][1], 3)] if below else None,
+                above=[above[0][0], round(above[0][1], 3)] if above else None,
+                same_span=siblings, label=member.get("label"), bbox=member.get("bbox"))
 
 
 def main():
+    global DETAIL
     out = []
-    for arg in sys.argv[1:]:
+    args = sys.argv[1:]
+    if args and args[0] == "--rows":
+        DETAIL, args = True, args[1:]
+    for arg in args:
         path, project = arg.rsplit(":", 1)
         out.extend(check(Path(path), project))
     print(json.dumps(out, ensure_ascii=False, indent=1))
