@@ -16,8 +16,8 @@ from src.db.models import Floor, Member, Opening, Project
 from src.services.calculation_constants import CalculationMode
 from src.services.estimation_service import EstimationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
-from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, stand_columns_on_feet,
-                                          thicken_to_wall_face)
+from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, members_in_story,
+                                          stand_columns_on_feet, story_bounds, thicken_to_wall_face)
 
 # 通り 0 と 4.6 に 0.6 角の柱（面は 0.3 と 4.3 → 内法の長さ 4.0）。床板の天端 0・梁の下端 3.0（内法の高さ 3.0）
 COLS = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(4.3, 4.9, -0.3, 0.3, 0.0, 3.6)]
@@ -144,6 +144,79 @@ def test_column_stands_on_the_highest_foot_only():
     beam = Box(-0.3, 4.9, -0.2, 0.2, -0.66, -0.06)
     cols, n = stand_columns_on_feet(COLS[:1], [beam, FL10_SLAB], story_floor=-3.5)
     assert (n, cols[0].z0) == (1, -0.01)
+
+
+# 階の中に絞る（計画 §11）: 壁のある階の高さ 0・1 つ下の階 −3.5・次の階 4.0。下の階の床板（天端 −3.5）・
+# 次の階の上の梁（下端 4.3）は 1 階分離れた面
+LOWER_SLAB = Box(-1.0, 5.6, -2.0, 2.0, -3.7, -3.5)
+UPPER_BEAM = Box(0.3, 4.3, -0.2, 0.2, 4.3, 5.0)
+
+
+@pytest.mark.parametrize("below, above, code", [
+    ((LOWER_SLAB,), (BEAM,), "no_bottom"),     # 絞らないと下の階の床板の天端 −3.5 を拾い、端の柱が短い
+    ((SLAB,), (UPPER_BEAM,), "no_top"),        # 絞らないと次の階の上の梁の下端 4.3 を拾い、端の柱が短い
+])
+def test_faces_one_story_away_are_asked_as_missing(below, above, code):
+    assert _build(WallAnswer("full"), below=below, above=above)["code"] == "short_column"
+    kept_below, kept_above, dropped = members_in_story(below, above, story_floor=-3.5, next_floor=4.0)
+    assert dropped == {"below": len(below) - len(kept_below), "above": len(above) - len(kept_above)}
+    assert sum(dropped.values()) == 1
+    assert _build(WallAnswer("full"), below=kept_below, above=kept_above)["code"] == code
+
+
+def test_members_of_the_story_are_kept_and_the_wall_is_built():
+    # 同じ階の床板（天端 0）・FL−10 の床板・次の階の床を受ける梁（下端 3.0）と次の階の床板（下端 3.8）は残す。
+    # 下の階の床板・次の階の上の梁だけを外し、作る値は絞る前と同じ（手計算: 内法 0〜3.0・長さ 4.0）
+    next_slab = Box(-1.0, 5.6, -2.0, 2.0, 3.8, 4.0)
+    below, above, dropped = members_in_story([SLAB, FL10_SLAB, LOWER_SLAB], [BEAM, next_slab, UPPER_BEAM],
+                                             story_floor=-3.5, next_floor=4.0)
+    assert (below, above, dropped) == ([SLAB, FL10_SLAB], [BEAM, next_slab], {"below": 1, "above": 1})
+    got = _build(WallAnswer("koshi", koshi=0.9), below=below, above=above)
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, 0.0, 3.0)
+
+
+@pytest.mark.parametrize("member, side, kept", [
+    (Box(-1.0, 5.6, -2.0, 2.0, -3.7, -3.499), "below", False),   # 天端が下の階の高さ＋1mm（接する幅の中）は下の階の床
+    (Box(-1.0, 5.6, -2.0, 2.0, -3.7, -3.497), "below", True),    # ＋3mm（接する幅の外）は残す
+    (Box(0.3, 4.3, -0.2, 0.2, 3.999, 4.6), "above", False),      # 下端が次の階の高さ−1mm（接する幅の中）は次の階の部材
+    (Box(0.3, 4.3, -0.2, 0.2, 3.997, 4.6), "above", True),       # −3mm（接する幅の外）は残す
+])
+def test_story_bounds_use_the_contact_reach(member, side, kept):
+    below, above = ([member], []) if side == "below" else ([], [member])
+    got_below, got_above, _ = members_in_story(below, above, story_floor=-3.5, next_floor=4.0)
+    assert (got_below if side == "below" else got_above) == ([member] if kept else [])
+
+
+def test_lowest_and_highest_story_are_not_narrowed():
+    # 一番低い階の下（基礎）・一番高い階の上（屋根）は絞らない
+    below, above, dropped = members_in_story([LOWER_SLAB], [UPPER_BEAM], story_floor=None, next_floor=None)
+    assert (below, above, dropped) == ([LOWER_SLAB], [UPPER_BEAM], {"below": 0, "above": 0})
+
+
+@pytest.mark.parametrize("elevation, floors, bounds", [
+    (5.0, [-0.4, 0.0, 5.0, 9.5], (0.0, 9.5)),     # 2 階: 下の境は 1 階・上の境は 3 階
+    (0.0, [-0.4, 0.0, 5.0, 9.5], (None, 5.0)),    # 1 階: 1 つ下が一番低い基礎の階なので下は絞らない
+    (0.0, [0.0, 5.0], (None, 5.0)),               # 基礎の階が無い案件の 1 階（一番低い階）も同じ
+    (9.5, [-0.4, 0.0, 5.0, 9.5], (5.0, None)),    # 一番高い階: 上は絞らない
+])
+def test_story_bounds_leave_the_foundation_under_the_first_floor(elevation, floors, bounds):
+    assert story_bounds(elevation, floors) == bounds
+
+
+def test_first_floor_wall_on_foundation_beams_is_still_built():
+    # 基礎の階 −0.4（基礎梁の天端）・1 階 0・2 階 5.0。1 階の壁は基礎梁の天端 −0.4 から（柱は最下階の柱の決めで −0.4 から）
+    fgb = Box(-0.3, 4.9, -0.2, 0.2, -1.4, -0.4)
+    cols = [Box(c.x0, c.x1, c.y0, c.y1, -0.4, c.z1) for c in COLS]
+    story_floor, next_floor = story_bounds(0.0, [-0.4, 0.0, 5.0])
+    below, above, dropped = members_in_story([fgb], [BEAM], story_floor=story_floor, next_floor=next_floor)
+    assert dropped == {"below": 0, "above": 0}
+    got = _build(WallAnswer("full"), columns=cols, below=below, above=above)
+    assert got["status"] == "build", got
+    assert got["inner"]["bottom"] == -0.4
+    # 2 階の壁からは、同じ基礎梁は 1 階分離れた面（外す）
+    story_floor, next_floor = story_bounds(5.0, [-0.4, 0.0, 5.0])
+    assert members_in_story([fgb], [], story_floor=story_floor, next_floor=next_floor)[2] == {"below": 1, "above": 0}
 
 
 def test_walls_touching_only_at_the_ends_do_not_block():

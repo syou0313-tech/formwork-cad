@@ -222,6 +222,37 @@ def stand_columns_on_feet(columns: Iterable[Box], below: Iterable[Box], *,
     return out, changed
 
 
+def story_bounds(elevation: float, floor_elevations: Iterable[float]) -> tuple[float | None, float | None]:
+    """``members_in_story`` に渡す、壁のある階（elevation）の下の境（1 つ下の階の高さ）と上の境（次の階の高さ）。
+
+    1 つ下の階が一番低い階（基礎の階など）の時は、下の境を None にする（基礎梁・独立基礎の天端は基礎の階の高さに
+    あり、1 階の壁はその上に立つ。基礎を別の階にした案件と 1 階に置いた案件で、1 階の壁の数え方を変えない）。
+    一番低い階の壁も None。次の階が無ければ上の境も None。"""
+    levels = sorted({float(e) for e in floor_elevations if math.isfinite(float(e))})
+    lower = [e for e in levels if e < elevation - TOL]
+    upper = [e for e in levels if e > elevation + TOL]
+    return (lower[-1] if len(lower) >= 2 else None), (upper[0] if upper else None)
+
+
+def members_in_story(below: Iterable[Box], above: Iterable[Box], *, story_floor: float | None,
+                     next_floor: float | None) -> tuple[list[Box], list[Box], dict[str, int]]:
+    """壁の下・上を探す部材を、壁のある階の中に面がある物に絞る（2026-11-18・計画 §11）。戻り値は (下, 上, 外した数)。
+
+    その階に壁の下・上の部材が無い時に、1 階分離れた床板・梁の面を拾って、柱の高さを超える壁や 1 階分高い壁を作らない
+    （「下が無い」「上が無い」として聞く）。境は柱の足元の決め（``stand_columns_on_feet``・最下階の柱の決めの 4・5）と同じ:
+    - 下: 天端が 1 つ下の階の高さ（story_floor）＋接する幅より上の物。天端が下の階の高さにある物は下の階の床。
+    - 上: 下端が次の階の高さ（next_floor）−接する幅より下の物。下端が次の階の高さにある物は次の階の上に載る部材。
+    - None は絞らない（境は ``story_bounds``。一番低い階と基礎の階の直上の階の下・一番高い階の上。基礎・屋根の部材を外さない）。
+    外した数は呼ぶ側が記録に残す（黙って捨てない）。部材の数量は変えない。
+    """
+    below, above = list(below), list(above)
+    keep_below = below if story_floor is None or not math.isfinite(story_floor) else \
+        [b for b in below if b.z1 > story_floor + CONTACT_REACH_M]
+    keep_above = above if next_floor is None or not math.isfinite(next_floor) else \
+        [b for b in above if b.z0 < next_floor - CONTACT_REACH_M]
+    return keep_below, keep_above, {"below": len(below) - len(keep_below), "above": len(above) - len(keep_above)}
+
+
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
                            below: Iterable[Box], above: Iterable[Box],
                            walls: Iterable[Box] = ()) -> dict[str, Any]:

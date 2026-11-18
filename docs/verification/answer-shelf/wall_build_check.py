@@ -24,6 +24,10 @@
 接する幅のすき間（2026-11-18〜・関数の決め）: 上下の面の切れ端が接する幅（2.25mm）より細い時は面が続いているとみなす。
 作れた行の bridged と聞く行の gaps に、切れ端ごとの位置・長さ・幅・細いか（thin）を出す。
 
+階の中（--story within・既定・2026-11-18〜）: 壁の下は天端が 1 つ下の階の高さ＋接する幅より上、上は下端が次の階の高さ−接する幅
+より下の部材だけを `members_in_story` で渡す（境は `story_bounds`。1 つ下が一番低い基礎の階なら下は絞らない）（1 階分離れた面を拾わず「下が無い・上が無い」として聞く）。外した数は pages の
+out_of_story に残す。--story all は前の数え方。
+
 答えの高さ: 答えの区間に height_mm があればそれ、無ければ --default-koshi-mm（岐阜の答えの kinds の「床から 650」）。
 垂壁は height_mm（全部の区間にある）。全高は高さを使わない。腰壁の高さは床から（関数の決めと同じ）、垂壁は梁の下から。
 
@@ -185,9 +189,9 @@ def grid_model(frame: dict, grid: dict, size: tuple[float, float], name: str):
 
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
                default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note",
-               stand: str = "feet"):
-    from src.services.wall_answer_build import (WallAnswer, WallSection, build_wall_from_answer, stand_columns_on_feet,
-                                                thicken_to_wall_face)
+               stand: str = "feet", story: str = "within"):
+    from src.services.wall_answer_build import (WallAnswer, WallSection, build_wall_from_answer, members_in_story,
+                                                stand_columns_on_feet, story_bounds, thicken_to_wall_face)
     face_note = (record.get("measures") or {}).get("wall_face")
     size = record["size_pt"]
     raw = [dict(zip(record["band_columns"], row)) for row in record["bands"]]
@@ -205,10 +209,17 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
     above_typed = [(t, b) for t, b in level if b.z0 >= middle]
     below, above = [b for _, b in below_typed], [b for _, b in above_typed]
     straddle = len(level) - len(below) - len(above)
+    # 柱のある階の 1 つ下の階の高さ。一番低い階は None（最下階の柱の決めに任せる）
+    story_floor = max((e for _, e in floors_sorted if e < elevation - 0.001), default=None)
+    dropped = {"below": 0, "above": 0}
+    if story == "within":
+        # 壁の下・上を、その階の中に面がある部材に絞る（1 階分離れた面を拾わない・外した数は pages に残す）
+        lower_bound, upper_bound = story_bounds(elevation, [e for _, e in floors_sorted])
+        below, above, dropped = members_in_story(below, above, story_floor=lower_bound, next_floor=upper_bound)
+        below_typed = [(t, b) for t, b in below_typed if b in below]
+        above_typed = [(t, b) for t, b in above_typed if b in above]
     stood = 0
     if stand == "feet":
-        # 柱のある階の 1 つ下の階の高さ。一番低い階は None（最下階の柱の決めに任せる）
-        story_floor = max((e for _, e in floors_sorted if e < elevation - 0.001), default=None)
         columns, stood = stand_columns_on_feet(columns, below, story_floor=story_floor)
     reach = reach_mm / grid["mm_per_pt"]
     rows = []
@@ -288,6 +299,7 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
             else:
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
     return rows, {"stood": stood, "middle": middle, "below": len(below), "above": len(above), "straddle": straddle,
+                  "out_of_story": dropped,
                   "columns": len(columns), "walls": len(walls)}
 
 
@@ -323,6 +335,9 @@ def main():
                              "none: 部材の箱のまま（それより前の数え方）")
     parser.add_argument("--stand", choices=("feet", "none"), default="feet",
                         help="feet: 上の階の柱を同じ階の中の足元の天端まで下げて探す（2026-11-18 から）。none: 前の数え方")
+    parser.add_argument("--story", choices=("within", "all"), default="within",
+                        help="within: 壁の下・上の部材を、その階の中に面がある物に絞る（2026-11-18 から・members_in_story）。"
+                             "all: 階の中ほどより下・上の全部（前の数え方）")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -360,7 +375,7 @@ def main():
             continue
         page_rows, info = check_page(page, answer, grid, wall_record, frame, boxes, floors_sorted,
                                      args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken,
-                                     args.stand)
+                                     args.stand, args.story)
         rows.extend(page_rows)
         pages[page] = {"status": "ok", "bands": len(wall_record["bands"]), **info,
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
@@ -371,7 +386,8 @@ def main():
                    "reader_version": next((p.get("wall_bands", {}).get("version") for p in record["pages"].values()
                                            if isinstance(p, dict) and p.get("wall_bands")), None),
                    "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at,
-                   "thicken": args.thicken, "stand": args.stand},
+                   "thicken": args.thicken, "stand": args.stand,
+                   "story": args.story},
         "members_without_size": skipped,
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,
