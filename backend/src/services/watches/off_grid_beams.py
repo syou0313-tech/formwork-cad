@@ -13,10 +13,17 @@ ALIGNED_TOLERANCE_M（1cm）を超えて離れている物を、階ごとに聞�
 小梁は数えない（両端が通りに付いても、通り芯の間を走るのが普通）。人が通り芯を指した部材（grid_id_x・grid_id_y）と、
 読めた偏心（寄りの寸法 offset_x_m・offset_y_m）がある物は外す。その階・その向きに通り芯の位置が無い物は、確かめた
 項目に「比べられない」として数える（黙って捨てない）。
+
+符号の梁の字が小文字の b の物（基礎小梁「Fb235」・小梁「b1」）も外して数える（2026-11-18・計画 §15 の次の 1・描き方の知識 35）。
+基礎小梁は符号の一覧で基礎梁と同じ一覧（見出しは「基礎梁リスト」）に載り、種類が基礎梁（FGB）で取り込まれるが、
+通り芯の間を走るのが普通。一覧の符号は大文字に寄せて保存される（FB235）ので、見分けられるのは部材の名前に残る原文の字だけ。
+大文字の B（FB1・B1）は図面によって基礎梁・大梁なので外さない。
 """
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from typing import Any
 
 from src.services.grid_positions import ALIGNED_TOLERANCE_M, Grids
@@ -29,6 +36,15 @@ TYPES = ("GIR", "FGB")          # 大梁・基礎梁（小梁は通り芯の間�
 TYPE_NAMES = {"GIR": "大梁", "FGB": "基礎梁"}
 CONVENTION = 33
 MAX_LISTED = 12
+# 梁の字が小文字の b の符号（基礎小梁 Fb235・片持ちの基礎小梁 cFb101・小梁 b1・sb1。頭の階の数字 2b1 も）。
+# 大文字の B（FB1・B1）は入れない（図面によって基礎梁・大梁）
+SMALL_BEAM_SYMBOL = re.compile(r"^\d{0,2}[A-Za-z]{0,2}b\d{1,3}[A-Za-z]{0,2}$")
+
+
+def is_small_beam_symbol(name: Any) -> bool:
+    """部材の名前が、梁の字を小文字の b で書いた符号（基礎小梁・小梁）か（描き方の知識 35）"""
+    text = unicodedata.normalize("NFKC", name if isinstance(name, str) else "").strip()
+    return bool(SMALL_BEAM_SYMBOL.match(text))
 
 
 def _text(value: Any) -> str:
@@ -46,7 +62,8 @@ def off_grid_rows(members: list[dict], grids: Grids) -> tuple[list[dict], dict[s
 
     members の各行は id・floor_id・type・name・pos_x・pos_y と beam_reading（placement・on_grid）を持つ
     （service の _MEMBERS）。行: {id, floor_id, type, name, direction, from_grid, to_grid, distance_m, nearest}"""
-    counts = {"checked": 0, "on_line": 0, "off_line": 0, "no_lines": 0, "offset_read": 0, "pointed": 0}
+    counts = {"checked": 0, "on_line": 0, "off_line": 0, "no_lines": 0, "offset_read": 0, "pointed": 0,
+              "small_beam": 0}
     rows: list[dict] = []
     for member in members:
         if member.get("type") not in TYPES:
@@ -65,6 +82,9 @@ def off_grid_rows(members: list[dict], grids: Grids) -> tuple[list[dict], dict[s
         if here is None:
             continue
         counts["checked"] += 1
+        if is_small_beam_symbol(member.get("name")):
+            counts["small_beam"] += 1   # 符号が小文字の b（基礎小梁・小梁は通り芯の間を走るのが普通）
+            continue
         if reading.get("on_grid"):
             counts["pointed"] += 1      # 人が通り芯を指した
             continue
@@ -95,6 +115,7 @@ def off_grid_beams(members: list[dict], floors: list[dict], grids: Grids) -> tup
     aside = "、".join(text for text in (
         f"人が通り芯を指した {counts['pointed']} 本" if counts["pointed"] else "",
         f"寄りの寸法を読んだ {counts['offset_read']} 本" if counts["offset_read"] else "",
+        f"符号が小文字の b の基礎小梁・小梁 {counts['small_beam']} 本" if counts["small_beam"] else "",
         f"その階に通り芯の位置が無く比べられない {counts['no_lines']} 本" if counts["no_lines"] else "") if text)
     aside = f"。{aside}" if aside else ""
     if not counts["checked"]:

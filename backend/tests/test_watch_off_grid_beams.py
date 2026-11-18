@@ -96,3 +96,26 @@ def test_the_fingerprint_does_not_depend_on_member_order():
     one, _ = off_grid_beams(members, FLOORS, GRIDS)
     two, _ = off_grid_beams(list(reversed(members)), FLOORS, GRIDS)
     assert one[0].fingerprint == two[0].fingerprint and one[0].evidence == two[0].evidence
+
+
+def test_footing_small_beams_written_with_lowercase_b_are_counted_aside_not_asked():
+    """基礎小梁は基礎梁の一覧に載って FGB で取り込まれるが、通り芯の間を走る（描き方の知識 35・計画 §15）。
+    符号の梁の字が小文字の b なら外して数え、大文字の B（FB1）は基礎梁として聞き続ける"""
+    members = [
+        beam("Fb235", "FGB", floor="B", y=7.0 - 4.357, name="Fb235"),     # 区画の真ん中の基礎小梁
+        beam("cFb101", "FGB", floor="B", y=7.0 - 2.133, name="cFb101"),
+        beam("b1", "GIR", y=3.5, name="２ｂ１"),                          # 全角・階の数字つきの小梁の符号
+        beam("FB1", "FGB", floor="B", y=7.0 + 2.415, name="FB1"),         # 大文字の B は基礎梁（外周の外へずれた）
+    ]
+    suspicions, checks = off_grid_beams(members, FLOORS, GRIDS)
+    assert [s.key for s in suspicions] == ["off_grid_beams:B"]
+    assert [d.split("（")[0] for d in suspicions[0].details] == ["FB1"]
+    _, counts = off_grid_rows(members, GRIDS)
+    assert counts["checked"] == 4 and counts["small_beam"] == 3 and counts["off_line"] == 1
+    assert checks[0]["detail"].endswith("。符号が小文字の b の基礎小梁・小梁 3 本")
+
+
+def test_small_beam_symbol_reads_only_the_lowercase_beam_letter():
+    from src.services.watches.off_grid_beams import is_small_beam_symbol
+    assert all(is_small_beam_symbol(n) for n in ("Fb235", "Fb210A", "cFb102", "b1", "sb12", "2b1", "Ｆｂ２３５"))
+    assert not any(is_small_beam_symbol(n) for n in ("FB1", "FB235A", "B1", "G1", "FG4B", "増打ち", "", None, "Fb", "FbX1"))
