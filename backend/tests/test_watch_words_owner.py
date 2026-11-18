@@ -8,7 +8,8 @@
   全部を読む古い仕事は、後の依頼に渡した図面だけを断り、ほかの図面は残す
 - 一部の図面を後の依頼に渡した全部を読む仕事は、「図面の文字を読む」で返さない（新しく頼む）
 - 読んでいる間に消えた・差し替わった図面には残さない
-- 頼めなかった時は、待ちの行だけを失敗にする（処理担当がもう動かした行を失敗に戻さない）
+- 頼めなかった時は、待ちの行だけを失敗にする（処理担当がもう動かした行を失敗に戻さない）。失敗にした時は、その仕事が
+  持つ最新の依頼を頼む前の仕事へ戻す（動いている前の仕事の結果を残せる。前が無ければ外す）
 - API の接続（REPEATABLE READ）で、案件の行の鍵を待つ間に他が案件を書いても、頼み直して受け付ける
 - 最新の依頼の記録は案件の応答に出ず、案件の設定の保存で書けない・消せない
 """
@@ -196,6 +197,8 @@ async def test_failed_dispatch_only_fails_a_waiting_row(
     row = (await db.execute(select(BackgroundTask).where(BackgroundTask.name == f"watch-words-{project.id}")
                             .execution_options(populate_existing=True))).scalar_one()
     assert row.status == TaskStatus.RUNNING and row.error is None
+    # 処理担当が動かした行は最新の依頼のまま（戻さない）
+    assert set((await _settings(db, project))[SETTING_OWNERS].values()) == {str(row.id)}
 
     def refuse(args, task_id):
         raise RuntimeError("broker unavailable")
@@ -218,7 +221,17 @@ async def test_repeatable_read_caller_retries_when_the_project_changes_while_wai
         async_db_engine, async_db_session, test_organization, test_user, monkeypatch):
     """API と同じ REPEATABLE READ の接続で、案件の行の鍵を別の取引が持ったまま案件を書いて確定しても、
     頼み直して受け付ける（500 にしない）。別の取引が書いた設定は残る"""
+    from src.services.watches import drawing_words
+
     sent = _capture(monkeypatch)
+    attempts = []
+    real_accept = drawing_words._accept
+
+    async def counted(*args, **kwargs):
+        attempts.append(1)
+        return await real_accept(*args, **kwargs)
+
+    monkeypatch.setattr(drawing_words, "_accept", counted)
     project, rows = await _project(async_db_session, test_organization, test_user)
     rr = async_sessionmaker(async_db_engine.execution_options(isolation_level="REPEATABLE READ"),
                             class_=AsyncSession, expire_on_commit=False)
@@ -232,7 +245,9 @@ async def test_repeatable_read_caller_retries_when_the_project_changes_while_wai
         for _ in range(50):
             await asyncio.sleep(0.1)
             blocked = (await async_db_session.execute(text(
+                # 他の接続の鍵待ち（別の pytest の advisory lock など）を数えない: 案件の行の鍵を取る文だけを見る
                 "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()"
+                " and query ilike '%from projects%for update%' and pid <> pg_backend_pid()"
             ))).scalar_one()
             await async_db_session.commit()
             if blocked:
@@ -243,6 +258,7 @@ async def test_repeatable_read_caller_retries_when_the_project_changes_while_wai
         await holder.commit()
         task, started = await asyncio.wait_for(waiting, timeout=10)
     assert started is True and len(sent) == 1
+    assert len(attempts) >= 2, "直列化の失敗からの頼み直しを通っていない"
     settings = await _settings(async_db_session, project)
     assert settings["safety_factor"] == 1.2
     assert settings[SETTING_OWNERS] == {str(rows["A"].id): str(task.id), str(rows["B"].id): str(task.id)}
@@ -322,3 +338,47 @@ async def test_failed_dispatch_keeps_the_original_error_when_marking_the_row_fai
         assert str(exc) == "broker unavailable"
     monkeypatch.setattr(db, "execute", real_execute)
     assert (await db.execute(select(Project.id).where(Project.id == pid))).scalar_one() == pid
+
+
+async def test_failed_dispatch_gives_the_drawings_back_to_the_earlier_request(
+        async_db_session, test_organization, test_user, monkeypatch):
+    """全部を読む仕事 T1 が動いている間に、図面 A だけの依頼 T2 を頼めなかった。A の最新の依頼は T1 に戻り、
+    T1 が読んだ A を残せる（戻さないと、押し直すまで A が未読のまま）。前の依頼が無い図面は所有を外す"""
+    from src.tasks import watch_tasks
+
+    db = async_db_session
+    sent = _capture(monkeypatch)
+    project, rows = await _project(db, test_organization, test_user)
+    a, b = str(rows["A"].id), str(rows["B"].id)
+    pid, org_id = project.id, test_organization.id
+    t1, started = await start_reading(db, pid, org_id)
+    assert started and len(sent) == 1
+    t1.status = TaskStatus.RUNNING
+    await db.commit()
+
+    def refuse(args, task_id):
+        raise RuntimeError("broker unavailable")
+
+    monkeypatch.setattr(watch_tasks.read_drawing_words_task, "apply_async", refuse)
+    try:
+        await start_reading(db, pid, org_id, [a])
+        raise AssertionError("例外を返すはず")
+    except RuntimeError:
+        pass
+    t2 = (await db.execute(select(BackgroundTask).where(BackgroundTask.status == TaskStatus.FAILED)
+                           .where(BackgroundTask.organization_id == org_id)
+                           .execution_options(populate_existing=True))).scalar_one()
+    assert t2.id != t1.id
+    assert (await _settings(db, project))[SETTING_OWNERS] == {a: str(t1.id), b: str(t1.id)}
+    assert await record_drawing(db, pid, a, "sha-A", _record("T1"), task_id=str(t1.id)) is True
+    await db.commit()
+    assert (await _settings(db, project))[SETTING_WORDS][a]["pages"]["1"]["title"] == "T1"
+
+    # 前の依頼が無い図面（この仕組みの前の記録だけの案件）は、頼めなかった仕事の所有を外す
+    project2, rows2 = await _project(db, test_organization, test_user, drawings=("C",))
+    try:
+        await start_reading(db, project2.id, org_id)
+        raise AssertionError("例外を返すはず")
+    except RuntimeError:
+        pass
+    assert (await _settings(db, project2)).get(SETTING_OWNERS, {}) == {}

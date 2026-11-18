@@ -602,7 +602,8 @@ def _concurrent_update(exc: Exception) -> bool:
 
 async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None):
     """案件の行の鍵の中で、待ち・実行中の仕事を返すか新しく頼むかを決め、新しく頼む時は対象の図面の最新の依頼を
-    この仕事に書き換える（同じ取引で commit）。戻り値は (行, 新しく頼んだか, celery の id)"""
+    この仕事に書き換える（同じ取引で commit）。戻り値は (行, 新しく頼んだか, celery の id, 書き換える前の最新の依頼)。
+    書き換える前の最新の依頼は対象の図面ごとの前の仕事の id（無ければ None）で、頼めなかった時に戻すために使う"""
     import uuid
     from datetime import timedelta
 
@@ -631,7 +632,7 @@ async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None
         .order_by(BackgroundTask.created_at.desc()).limit(1))).scalar_one_or_none()
     if running is not None and not drawing_ids and all(owners.get(d) == str(running.id) for d in existing):
         await db.commit()
-        return running, False, None
+        return running, False, None, {}
     celery_task_id = str(uuid.uuid4())
     task = BackgroundTask(organization_id=organization_id, name=name, status=TaskStatus.PENDING,
                           result={"progress": 0, "message": "図面の文字を読む順番を待っています",
@@ -640,13 +641,47 @@ async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None
     await db.flush()
     targets = [d for d in existing if d in {str(x) for x in drawing_ids}] if drawing_ids else existing
     owners = {k: v for k, v in owners.items() if k in existing}
+    previous = {d: owners.get(d) for d in targets}
     owners.update({d: str(task.id) for d in targets})
     settings[SETTING_OWNERS] = owners
     project.settings = settings
     flag_modified(project, "settings")
     await db.commit()
     await db.refresh(task)
-    return task, True, celery_task_id
+    return task, True, celery_task_id, previous
+
+
+def _project_uuid(project_id):
+    import uuid
+
+    return project_id if isinstance(project_id, uuid.UUID) else uuid.UUID(str(project_id))
+
+
+async def _give_back(db, project_id, task_id: str, previous: dict[str, str | None]) -> None:
+    """頼めなかった仕事が持つ最新の依頼を、頼む前の仕事へ戻す（前が無ければ外す）。後の依頼が既に持つ図面は触らない。
+    呼び出し側の取引の中で、案件の行の鍵を取ってから書く（受付と同じ順: 案件の行 → 仕事の行）"""
+    from sqlalchemy import select
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from src.db.models import Project
+
+    project = (await db.execute(select(Project).where(Project.id == _project_uuid(project_id)).with_for_update()
+                                .execution_options(populate_existing=True))).scalar_one_or_none()
+    if project is None:
+        return
+    settings = dict(project.settings or {})
+    owners = saved_owners(settings)
+    mine = [d for d in previous if owners.get(d) == task_id]
+    if not mine:
+        return
+    for d in mine:
+        if previous[d] is None:
+            owners.pop(d, None)
+        else:
+            owners[d] = previous[d]
+    settings[SETTING_OWNERS] = owners
+    project.settings = settings
+    flag_modified(project, "settings")
 
 
 async def start_reading(db, project_id, organization_id, drawing_ids: list[str] | None = None):
@@ -656,15 +691,15 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
     呼び出し側の取引は先に確定する（API の接続は REPEATABLE READ なので、古い写しのまま案件の行の鍵を取ると、
     鍵を待つ間に他が書いた時に直列化の失敗になる。その時は新しい取引で ACCEPT_ATTEMPTS 回まで頼み直す）
     """
-    from sqlalchemy import update
+    from sqlalchemy import select, update
     from sqlalchemy.exc import DBAPIError
 
-    from src.db.models import BackgroundTask, TaskStatus
+    from src.db.models import BackgroundTask, Project, TaskStatus
 
     await db.commit()
     for attempt in range(1, ACCEPT_ATTEMPTS + 1):
         try:
-            task, started, celery_task_id = await _accept(db, project_id, organization_id, drawing_ids)
+            task, started, celery_task_id, previous = await _accept(db, project_id, organization_id, drawing_ids)
             break
         except DBAPIError as exc:
             await db.rollback()
@@ -680,15 +715,22 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
     except Exception:
         # 頼めなかった行を「待ち」のまま残さない（次に押した時に、動かない行を返さない）。待ちの時だけ失敗にする
         # （送れたのに例外になり、処理担当がもう動かした・終えた行を失敗に戻さない）
+        # 待ちの行を失敗にした時は、その仕事が持つ最新の依頼も頼む前の仕事へ戻す（戻さないと、動いている前の仕事が
+        # 読んだ結果を「後の依頼がある」として残さず、押し直すまで未読が残る）。案件の行の鍵を先に取る（受付と同じ順）
         # この書込みが失敗しても（処理担当が同時に受け取った時の直列化の失敗など）、元の例外を返し、取引を中断のまま残さない
+        task_id = str(task.id)
         try:
-            await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
+            await db.execute(select(Project.id).where(Project.id == _project_uuid(project_id)).with_for_update())
+            failed = await db.execute(update(BackgroundTask).where(BackgroundTask.id == task.id)
                              .where(BackgroundTask.organization_id == organization_id)
                              .where(BackgroundTask.status == TaskStatus.PENDING)
                              .values(status=TaskStatus.FAILED, error="処理担当へ頼めませんでした",
                                      result={"progress": 0, "status": "failed",
                                              "message": "図面の文字を読む処理を頼めませんでした"})
+                             .returning(BackgroundTask.id)
                              .execution_options(synchronize_session=False))
+            if failed.first() is not None:
+                await _give_back(db, project_id, task_id, previous)
             await db.commit()
             await db.refresh(task)
         except DBAPIError:
