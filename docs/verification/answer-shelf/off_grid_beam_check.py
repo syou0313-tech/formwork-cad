@@ -14,6 +14,8 @@
 出力: 写しごとの要約（数・階ごとの本数・離れの幅。部材の名前は出さない）を標準出力に JSON で。
   先頭に --rows を付けると、疑いの行ごとの中身（部材の名前・両隣の通り芯・同じ通りの間に通り芯の上の同じ種類の梁があるか・
   符号の文字の位置）も出す（2026-11-18・計画 §15。部材の名前を含むので、出力は repo の外の非公開の記録に置く）。
+  --label-reach を付けると、符号の文字から一番近い通り芯までの距離と、取込の直し（`_snap_by_label`）が置く本数も出す
+  （2026-11-18・計画 §17。部材の名前は出さない）。
 """
 from __future__ import annotations
 
@@ -102,6 +104,7 @@ def check_project(path: Path, data: dict) -> dict:
                            on_grid=bool(m.get("grid_id_x") or m.get("grid_id_y")))
         members.append(dict(id=m["id"], floor_id=m["floor_id"], type=m["type"], name=m.get("name"),
                             pos_x=_num(m["pos_x"]), pos_y=_num(m["pos_y"]), beam_reading=reading,
+                            drawing=m.get("source_drawing_id"),
                             label=_dig(extracted, "input_evidence", "label") or _dig(extracted, "plan_read", "input_evidence", "label"),
                             bbox=extracted.get("bbox_2d") or _dig(extracted, "plan_read", "bbox_2d")))
     grids = grids_from_placements(placement_rows)
@@ -124,7 +127,122 @@ def check_project(path: Path, data: dict) -> dict:
                 if rows else None)
     if DETAIL:
         summary["rows"] = [detail_row(r, members, grids, names) for r in rows]
+    if LABEL_REACH:
+        summary["label_reach"] = label_reach(members, grids, names)
     return summary
+
+
+LABEL_REACH = False
+REACHES_M = (0.5, 1.0, 1.5, 2.0, 3.0)
+
+
+def _across(member: dict) -> tuple[str, str, str] | None:
+    """(厚さの向きの軸, 芯の通りの鍵, 線の向き)。梁の読取の placement が無ければ None"""
+    reading = member.get("beam_reading") or {}
+    placement = reading.get("placement") if isinstance(reading.get("placement"), dict) else {}
+    direction = placement.get("direction")
+    if direction not in ("X", "Y"):
+        return None
+    return ("Y", "grid_y", direction) if direction == "X" else ("X", "grid_x", direction)
+
+
+def label_reach(members: list[dict], grids: dict, names: dict) -> dict:
+    """符号の文字の位置から一番近い通り芯までの距離（計画 §17・取込の吸着の直しの幅を決める材料）。
+
+    頁の上の割合 → 実寸の写像は、同じ図面・同じ階・同じ軸で芯の通りが付かない梁（実寸の位置 = 読んだ線の位置）の
+    bbox の厚さの向きの中央と位置から直線で当てはめる。分類: 両端が通りに付いた大梁・基礎梁のうち
+    通り芯の上（取込が吸着した）・外れ（見張りの疑い）・符号が小文字の b。部材の名前は出さない"""
+    from src.services.label_anchored_extraction_service import LABEL_GRID_REACH
+    from src.services.watches.off_grid_beams import TYPES, is_small_beam_symbol
+
+    points = collections.defaultdict(list)
+    for m in members:
+        across = _across(m)
+        bbox = m.get("bbox")
+        if across is None or not isinstance(bbox, list) or len(bbox) != 4:
+            continue
+        axis, key, _ = across
+        if (m["beam_reading"]["placement"] or {}).get(key):
+            continue
+        here = m["pos_y" if axis == "Y" else "pos_x"]
+        frac = (bbox[1] + bbox[3]) / 2 if axis == "Y" else (bbox[0] + bbox[2]) / 2
+        if here is not None:
+            points[(m["floor_id"], m.get("drawing"), axis)].append((frac, here))
+    fits = {}
+    for group, pts in points.items():
+        n = len(pts)
+        if n < 2:
+            continue
+        mx, my = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+        sxx = sum((p[0] - mx) ** 2 for p in pts)
+        if sxx <= 0:
+            continue
+        slope = sum((p[0] - mx) * (p[1] - my) for p in pts) / sxx
+        worst = max(abs(my + slope * (p[0] - mx) - p[1]) for p in pts)
+        fits[group] = (mx, my, slope, worst, n)
+    kinds = collections.defaultdict(list)
+    for m in members:
+        if m["type"] not in TYPES:
+            continue
+        across = _across(m)
+        label = m.get("label")
+        if across is None or not isinstance(label, dict):
+            continue
+        axis, key, _ = across
+        placement = m["beam_reading"]["placement"]
+        if not (placement.get("from_grid") and placement.get("to_grid")):
+            continue
+        fit = fits.get((m["floor_id"], m.get("drawing"), axis))
+        lines = (grids.get(m["floor_id"]) or {}).get(axis) or {}
+        if fit is None or not lines or label.get("x") is None:
+            kinds["no_fit"].append(None)
+            continue
+        mx, my, slope, _, _ = fit
+        # 製品の届く幅（頁の長辺の割合）を実寸に: 同じ図面・同じ階の 2 軸の頁あたりの実寸の大きい方が長辺
+        long_m = max(abs(f[2]) for g, f in fits.items() if g[0] == m["floor_id"] and g[1] == m.get("drawing"))
+        frac = float(label["y"] if axis == "Y" else label["x"])
+        world = my + slope * (frac - mx)
+        name, coordinate = min(lines.items(), key=lambda item: (abs(item[1] - world), item[0]))
+        here = m["pos_y" if axis == "Y" else "pos_x"]
+        current = placement.get(key)
+        kind = ("small_beam" if is_small_beam_symbol(m.get("name"))
+                else "on_line" if current else "off_line")
+        kinds[kind].append(dict(floor=names.get(m["floor_id"]), label_m=round(abs(world - coordinate), 3),
+                                label_frac=round(abs(world - coordinate) / abs(slope), 4),
+                                same_as_current=(name == current) if current else None,
+                                same_as_line_nearest=(name == min(lines.items(), key=lambda item: (
+                                    abs(item[1] - here), item[0]))[0]) if here is not None else None,
+                                move_m=round(abs(coordinate - here), 3) if here is not None else None,
+                                reach_m=round(LABEL_GRID_REACH * long_m, 3),
+                                same_side=((world - coordinate) * (here - coordinate) > 0) if here is not None else None))
+    out = {"fits": {f"{names.get(g[0])}:{g[2]}": dict(points=f[4], m_per_page=round(abs(f[2]), 2),
+                                                          worst_m=round(f[3], 3))
+                    for g, f in sorted(fits.items(), key=str)}}
+    for kind, items in sorted(kinds.items()):
+        items = [i for i in items if i]
+        if not items:
+            out[kind] = {"count": len(kinds[kind])}
+            continue
+        bands = collections.Counter(f"{int(i['label_m'] * 4) / 4:.2f}" for i in items)
+        entry = dict(count=len(items), label_m_bands=dict(sorted(bands.items(), key=lambda kv: float(kv[0]))),
+                     label_frac_max=max(i["label_frac"] for i in items),
+                     within_m={str(r): sum(1 for i in items if i["label_m"] <= r) for r in REACHES_M})
+        if kind == "on_line":
+            entry["label_nearest_differs"] = sum(1 for i in items if i["same_as_current"] is False)
+            entry["differs_label_m"] = sorted(i["label_m"] for i in items if i["same_as_current"] is False)
+        else:
+            entry["move_m_bands"] = dict(sorted(collections.Counter(
+                f"{int(i['move_m'] * 2) / 2:.1f}" for i in items if i["move_m"] is not None).items(),
+                key=lambda kv: float(kv[0])))
+            entry["label_and_line_same_side"] = sum(1 for i in items if i["same_side"])
+            entry["label_nearest_differs_from_line_nearest"] = sum(1 for i in items if i["same_as_line_nearest"] is False)
+            # 製品の取込の直し（計画 §17・_snap_by_label）が置く本数: 文字が届く幅の中で、文字と線の一番近い通り芯が同じ。
+            # 符号が小文字の b の物は製品が渡さないので 0（ここでは同じ決めで当たるかだけを数える）
+            entry["would_place"] = sum(1 for i in items if i["label_m"] <= i["reach_m"] and i["same_as_line_nearest"])
+            entry["reach_m"] = sorted({i["reach_m"] for i in items})
+            entry["per_floor"] = dict(collections.Counter(i["floor"] for i in items))
+        out[kind] = entry
+    return out
 
 
 def detail_row(row: dict, members: list[dict], grids: dict, names: dict) -> dict:
@@ -164,11 +282,15 @@ def detail_row(row: dict, members: list[dict], grids: dict, names: dict) -> dict
 
 
 def main():
-    global DETAIL
+    global DETAIL, LABEL_REACH
     out = []
     args = sys.argv[1:]
-    if args and args[0] == "--rows":
-        DETAIL, args = True, args[1:]
+    while args and args[0] in ("--rows", "--label-reach"):
+        if args[0] == "--rows":
+            DETAIL = True
+        else:
+            LABEL_REACH = True
+        args = args[1:]
     for arg in args:
         path, project = arg.rsplit(":", 1)
         out.extend(check(Path(path), project))
