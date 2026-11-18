@@ -243,7 +243,7 @@ def level_parts(section: dict, typed_used, levels: list[dict], *, upper: bool, e
     """高さが変わる区間の中身（2026-11-19・計画 §19）。関数が返した面の高さ（levels）ごとに、その高さの面を作る部材
     （壁の平面の矩形と重なり、下は天端・上は下端がその高さ）の種類・区間を覆う割合（along・通りの間の長さに対して）・
     腰壁面の増打ちで延ばした箱か（thickened・元の箱に無い）と、高さの階の FL からの差（face_mm）。読むだけ。
-    z=None（何も無い所）の割合はそのまま残す"""
+    z=None（何も無い所）の割合はそのまま残す。span: 部材の壁の向きの始めと終わり（区間の始めの通りからの m・切らない。2026-11-19〜）"""
     axis, lo, hi = section["axis"], *sorted((section["start"], section["end"]))
     w0, w1 = section["line"] - section["thickness"] / 2, section["line"] + section["thickness"] / 2
     out = []
@@ -257,10 +257,28 @@ def level_parts(section: dict, typed_used, levels: list[dict], *, upper: bool, e
                 if abs(face - level["z"]) > 0.001 or _overlap(c0, c1, w0, w1) <= 0.001 or _overlap(a0, a1, lo, hi) <= 0.001:
                     continue
                 item["parts"].append({"type": t, "thickened": b not in originals,
-                                      "along": round(min(_overlap(a0, a1, lo, hi) / (hi - lo), 1.0), 3)})
+                                      "along": round(min(_overlap(a0, a1, lo, hi) / (hi - lo), 1.0), 3),
+                                      "span": [round(a0 - lo, 4), round(a1 - lo, 4)]})
             item["types"] = dict(sorted(collections.Counter(
                 f'{p["type"]}{"+" if p["thickened"] else ""}' for p in item["parts"]).items()))
         out.append(item)
+    return out
+
+
+def end_columns(section: dict, columns, originals: list) -> dict:
+    """区間の両端の柱（壁の厚さの帯を横切り、端の通りの位置を中に含む柱）の壁の向きの始めと終わり（区間の始めの通りからの m）。
+    関数 build_wall_from_answer の端の柱の面の探し方と同じ。thickened: 腰壁面の増打ちで延ばした箱か。読むだけ（2026-11-19・計画 §20）"""
+    axis, lo, hi = section["axis"], *sorted((section["start"], section["end"]))
+    w0, w1 = section["line"] - section["thickness"] / 2, section["line"] + section["thickness"] / 2
+    kept = {id(b) for b in originals}
+    out = {"start": [], "end": []}
+    for b in columns:
+        a0, a1, c0, c1 = (b.x0, b.x1, b.y0, b.y1) if axis == "x" else (b.y0, b.y1, b.x0, b.x1)
+        if _overlap(c0, c1, w0, w1) <= 0.001:
+            continue
+        for name, at in (("start", lo), ("end", hi)):
+            if a0 - 0.001 <= at <= a1 + 0.001:
+                out[name].append({"span": [round(a0 - lo, 4), round(a1 - lo, 4)], "thickened": id(b) not in kept})
     return out
 
 
@@ -392,6 +410,7 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                 row["level_parts"] = level_parts(row["section"], typed_used["above" if upper else "below"],
                                                  got.get("levels") or [], upper=upper, elevation=elevation,
                                                  originals=originals)
+                row["end_columns"] = end_columns(row["section"], use_columns, columns)
             if got.get("code") in ("no_bottom", "no_top"):
                 # 中身: その階の近くの部材（厚さの向きに reach 以内）と、階の境で外した部材のうち真下・真上の物
                 upper = got["code"] == "no_top"

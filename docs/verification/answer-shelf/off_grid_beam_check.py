@@ -16,6 +16,9 @@
   符号の文字の位置）も出す（2026-11-18・計画 §15。部材の名前を含むので、出力は repo の外の非公開の記録に置く）。
   --label-reach を付けると、符号の文字から一番近い通り芯までの距離と、取込の直し（`_snap_by_label`）が置く本数も出す
   （2026-11-18・計画 §17。部材の名前は出さない）。
+  --ends を付けると、芯は通り芯に付くのに両端が通りに付かない大梁・基礎梁（取込が読んだ端の位置のまま置いた物）の数と、
+  両端の一番近い通り芯からの離れ、同じ階に見張り「梁の芯と通り芯」の疑いがあるかも出す（2026-11-19・計画 §20。
+  直交する梁が通り芯から外れて読まれた階では、壁の向きの梁の端も同じ量ずれる。部材の名前は出さない）。
 """
 from __future__ import annotations
 
@@ -104,6 +107,7 @@ def check_project(path: Path, data: dict) -> dict:
                            on_grid=bool(m.get("grid_id_x") or m.get("grid_id_y")))
         members.append(dict(id=m["id"], floor_id=m["floor_id"], type=m["type"], name=m.get("name"),
                             pos_x=_num(m["pos_x"]), pos_y=_num(m["pos_y"]), beam_reading=reading,
+                            width=_num(m.get("width")), depth=_num(m.get("depth")),
                             drawing=m.get("source_drawing_id"),
                             label=_dig(extracted, "input_evidence", "label") or _dig(extracted, "plan_read", "input_evidence", "label"),
                             bbox=extracted.get("bbox_2d") or _dig(extracted, "plan_read", "bbox_2d")))
@@ -129,10 +133,65 @@ def check_project(path: Path, data: dict) -> dict:
         summary["rows"] = [detail_row(r, members, grids, names) for r in rows]
     if LABEL_REACH:
         summary["label_reach"] = label_reach(members, grids, names)
+    if ENDS:
+        summary["loose_ends"] = loose_ends(members, grids, names, {r["floor_id"] for r in rows})
     return summary
 
 
+def loose_ends(members: list[dict], grids: dict, names: dict, off_grid_floors: set) -> dict:
+    """芯は通り芯に付く（placement の grid_x・grid_y）のに、両端が通りに付かない（from_grid・to_grid が無いか同じ）
+    大梁・基礎梁。取込は読んだ端の位置のまま置く（place_line）。壁の向きの梁の端が、通り芯から外れて読まれた直交する梁と
+    同じ量ずれる形（計画 §20）を数える。端の離れ: 部材の箱の両端（中心±長い辺の半分）から、その階の線の向きの通り芯の
+    一番近い物まで。読むだけ（2026-11-19）"""
+    from src.services.watches.off_grid_beams import TYPES, is_small_beam_symbol
+
+    counts = collections.Counter()
+    per_floor = collections.Counter()
+    near_end = collections.Counter()
+    far_end = collections.Counter()
+    shift = collections.Counter()
+    for m in members:
+        if m["type"] not in TYPES or not m.get("beam_reading"):
+            continue
+        placement = m["beam_reading"].get("placement") or {}
+        direction = placement.get("direction")
+        if direction not in ("X", "Y"):
+            continue
+        core_key = "grid_y" if direction == "X" else "grid_x"
+        if not placement.get(core_key):
+            continue                                   # 芯が付かない物は見張り「梁の芯と通り芯」の側
+        counts["core_on_line"] += 1
+        a, b = placement.get("from_grid"), placement.get("to_grid")
+        if a and b and a != b:
+            continue
+        counts["loose"] += 1
+        if is_small_beam_symbol(m.get("name")):
+            counts["small_beam"] += 1
+            continue
+        lines = sorted(((grids.get(str(m["floor_id"])) or {}).get(direction) or {}).values())
+        center = m["pos_x"] if direction == "X" else m["pos_y"]
+        length = max(m.get("width") or 0.0, m.get("depth") or 0.0)
+        if not lines or center is None or not length:
+            counts["no_lines"] += 1
+            continue
+        ends = (center - length / 2, center + length / 2)
+        gaps = [min(abs(e - g) for g in lines) for e in ends]
+        signed = [min((g - e for g in lines), key=abs) for e in ends]
+        counts["measured"] += 1
+        per_floor[f"{names.get(m['floor_id'])}:{m['type']}:{direction}"] += 1
+        near_end[f"{int(min(gaps) * 10) / 10:.1f}"] += 1
+        far_end[f"{int(max(gaps) * 10) / 10:.1f}"] += 1
+        # 両端が同じ向きにずれる（端から一番近い通り芯への向きが同じ＝平行移動）か
+        if min(gaps) > 0.01 and signed[0] * signed[1] > 0:
+            counts["same_direction"] += 1
+        if min(gaps) > 0.01 and m["floor_id"] in off_grid_floors:
+            counts["on_floor_with_off_grid"] += 1
+    return dict(counts=dict(counts), per_floor=dict(sorted(per_floor.items(), key=str)),
+                nearer_end_m=dict(sorted(near_end.items())), farther_end_m=dict(sorted(far_end.items())))
+
+
 LABEL_REACH = False
+ENDS = False
 REACHES_M = (0.5, 1.0, 1.5, 2.0, 3.0)
 
 
@@ -282,12 +341,14 @@ def detail_row(row: dict, members: list[dict], grids: dict, names: dict) -> dict
 
 
 def main():
-    global DETAIL, LABEL_REACH
+    global DETAIL, LABEL_REACH, ENDS
     out = []
     args = sys.argv[1:]
-    while args and args[0] in ("--rows", "--label-reach"):
+    while args and args[0] in ("--rows", "--label-reach", "--ends"):
         if args[0] == "--rows":
             DETAIL = True
+        elif args[0] == "--ends":
+            ENDS = True
         else:
             LABEL_REACH = True
         args = args[1:]
