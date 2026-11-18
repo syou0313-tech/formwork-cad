@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="1" tests="178" time="82.214" timestamp="2026-11-18T01:07:55.716584+00:00" hostname="2f4b0abf59ed"><testcase classname="tests.test_watch_words_signal" name="test_signal_reads_only_when_wall_materials_changed" time="0.642" /><testcase classname="tests.test_watch_words_signal" name="test_signal_does_not_return_a_running_reading" time="0.547" /><testcase classname="tests.test_watch_words_signal" name="test_running_reading_alone_asks_again" time="0.540" /><testcase classname="tests.test_watch_words_signal" name="test_signal_after_a_failed_dispatch_asks_again" time="0.525"><failure message="sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)">tests/test_watch_words_signal.py:153: in test_signal_after_a_failed_dispatch_asks_again
+    failed = (await db.execute(select(BackgroundTask).where(BackgroundTask.name.like(f"%{project.id}%"))
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:566: in __get__
+    return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1086: in get
+    value = self._fire_loader_callables(state, key, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1116: in _fire_loader_callables
+    return state._load_expired(state, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state.py:798: in _load_expired
+    self.manager.expired_attribute_loader(self, toload, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:1651: in load_scalar_attributes
+    result = load_on_ident(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:507: in load_on_ident
+    return load_on_pk_identity(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:692: in load_on_pk_identity
+    session.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2308: in execute
+    return self._execute_internal(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2190: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py:293: in orm_execute_statement
+    result = conn.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise exc_info[1].with_traceback(exc_info[2])
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:121: in await_only
+    raise exc.MissingGreenlet(
+E   sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)</failure></testcase><testcase classname="tests.test_watch_words_signal" name="test_signal_skips_projects_without_drawings_or_with_only_unreadable_ones" time="0.525" /><testcase classname="tests.test_watch_words_signal" name="test_adding_a_schedule_row_signals" time="0.563" /><testcase classname="tests.test_watch_words_signal" name="test_failed_signal_keeps_the_schedule_saved" time="0.569"><failure message="sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)">+ Exception Group Traceback (most recent call last):
+  |   File "/usr/local/lib/python3.11/site-packages/starlette/_utils.py", line 85, in collapse_excgroups
+  |     yield
+  |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 190, in __call__
+  |     async with anyio.create_task_group() as task_group:
+  |   File "/usr/local/lib/python3.11/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/runner.py", line 341, in from_call
+    |     result: TResult | None = func()
+    |                              ^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/runner.py", line 242, in &lt;lambda&gt;
+    |     lambda: runtest_hook(item=item, **kwds), when=when, reraise=reraise
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_caller.py", line 197, in __call__
+    |     return self._hookexec(
+    |            ^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_manager.py", line 183, in _hookexec
+    |     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 195, in _multicall
+    |     raise exception
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 167, in _multicall
+    |     teardown.throw(exception)
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/threadexception.py", line 92, in pytest_runtest_call
+    |     yield from thread_exception_runtest_hook()
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/threadexception.py", line 68, in thread_exception_runtest_hook
+    |     yield
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 167, in _multicall
+    |     teardown.throw(exception)
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/unraisableexception.py", line 95, in pytest_runtest_call
+    |     yield from unraisable_exception_runtest_hook()
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/unraisableexception.py", line 70, in unraisable_exception_runtest_hook
+    |     yield
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 167, in _multicall
+    |     teardown.throw(exception)
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/logging.py", line 846, in pytest_runtest_call
+    |     yield from self._runtest_for(item, "call")
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/logging.py", line 829, in _runtest_for
+    |     yield
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 167, in _multicall
+    |     teardown.throw(exception)
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/capture.py", line 898, in pytest_runtest_call
+    |     return (yield)
+    |             ^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 167, in _multicall
+    |     teardown.throw(exception)
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/skipping.py", line 257, in pytest_runtest_call
+    |     return (yield)
+    |             ^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 147, in _multicall
+    |     res = hook_impl.function(*args)
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/runner.py", line 174, in pytest_runtest_call
+    |     item.runtest()
+    |   File "/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py", line 457, in runtest
+    |     super().runtest()
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/python.py", line 1627, in runtest
+    |     self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_caller.py", line 197, in __call__
+    |     return self._hookexec(
+    |            ^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_manager.py", line 183, in _hookexec
+    |     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 195, in _multicall
+    |     raise exception
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 167, in _multicall
+    |     teardown.throw(exception)
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 64, in run_old_style_hookwrapper
+    |     return result.get_result()
+    |            ^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_result.py", line 103, in get_result
+    |     raise exc.with_traceback(tb)
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 49, in run_old_style_hookwrapper
+    |     res = yield
+    |           ^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pluggy/_execution.py", line 147, in _multicall
+    |     res = hook_impl.function(*args)
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/_pytest/python.py", line 159, in pytest_pyfunc_call
+    |     result = testfunction(**testargs)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py", line 929, in inner
+    |     _loop.run_until_complete(task)
+    |   File "/usr/local/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    |     return future.result()
+    |            ^^^^^^^^^^^^^^^
+    |   File "/app/tests/test_watch_words_signal.py", line 196, in test_failed_signal_keeps_the_schedule_saved
+    |     response = await client.post(f"/api/projects/{project.id}/schedules", cookies=auth_cookies,
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 1859, in post
+    |     return await self.request(
+    |            ^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 1540, in request
+    |     return await self.send(request, auth=auth, follow_redirects=follow_redirects)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 1629, in send
+    |     response = await self._send_handling_auth(
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 1657, in _send_handling_auth
+    |     response = await self._send_handling_redirects(
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 1694, in _send_handling_redirects
+    |     response = await self._send_single_request(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 1730, in _send_single_request
+    |     response = await transport.handle_async_request(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/httpx/_transports/asgi.py", line 170, in handle_async_request
+    |     await self.app(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/fastapi/applications.py", line 1054, in __call__
+    |     await super().__call__(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/applications.py", line 123, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    |     raise exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 189, in __call__
+    |     with collapse_excgroups():
+    |   File "/usr/local/lib/python3.11/contextlib.py", line 158, in __exit__
+    |     self.gen.throw(typ, value, traceback)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/_utils.py", line 91, in collapse_excgroups
+    |     raise exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 191, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/app/src/main.py", line 137, in log_requests
+    |     raise e
+    |   File "/app/src/main.py", line 110, in log_requests
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 165, in call_next
+    |     raise app_exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 151, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/cors.py", line 83, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 189, in __call__
+    |     with collapse_excgroups():
+    |   File "/usr/local/lib/python3.11/contextlib.py", line 158, in __exit__
+    |     self.gen.throw(typ, value, traceback)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/_utils.py", line 91, in collapse_excgroups
+    |     raise exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 191, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/slowapi/middleware.py", line 124, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 165, in call_next
+    |     raise app_exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py", line 151, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/middleware/exceptions.py", line 62, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py", line 64, in wrapped_app
+    |     raise exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/routing.py", line 762, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/routing.py", line 782, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/routing.py", line 297, in handle
+    |     await self.app(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/routing.py", line 77, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py", line 64, in wrapped_app
+    |     raise exc
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/usr/local/lib/python3.11/site-packages/starlette/routing.py", line 72, in app
+    |     response = await func(request)
+    |                ^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/fastapi/routing.py", line 299, in app
+    |     raise e
+    |   File "/usr/local/lib/python3.11/site-packages/fastapi/routing.py", line 294, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/fastapi/routing.py", line 191, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/app/src/api/member_schedules.py", line 287, in create_schedule
+    |     return _row(row)
+    |            ^^^^^^^^^
+    |   File "/app/src/api/member_schedules.py", line 80, in _row
+    |     "id": r.id, "symbol": r.symbol, "floor_scope": r.floor_scope,
+    |           ^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py", line 566, in __get__
+    |     return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py", line 1086, in get
+    |     value = self._fire_loader_callables(state, key, passive)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py", line 1116, in _fire_loader_callables
+    |     return state._load_expired(state, passive)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state.py", line 798, in _load_expired
+    |     self.manager.expired_attribute_loader(self, toload, passive)
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py", line 1651, in load_scalar_attributes
+    |     result = load_on_ident(
+    |              ^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py", line 507, in load_on_ident
+    |     return load_on_pk_identity(
+    |            ^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py", line 692, in load_on_pk_identity
+    |     session.execute(
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py", line 2308, in execute
+    |     return self._execute_internal(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py", line 2190, in _execute_internal
+    |     result: Result[Any] = compile_state_cls.orm_execute_statement(
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py", line 293, in orm_execute_statement
+    |     result = conn.execute(
+    |              ^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 1416, in execute
+    |     return meth(
+    |            ^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py", line 517, in _execute_on_connection
+    |     return connection._execute_clauseelement(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 1639, in _execute_clauseelement
+    |     ret = self._execute_context(
+    |           ^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 1848, in _execute_context
+    |     return self._exec_single_context(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 1988, in _exec_single_context
+    |     self._handle_dbapi_exception(
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 2347, in _handle_dbapi_exception
+    |     raise exc_info[1].with_traceback(exc_info[2])
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 1969, in _exec_single_context
+    |     self.dialect.do_execute(
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py", line 922, in do_execute
+    |     cursor.execute(statement, parameters)
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 580, in execute
+    |     self._adapt_connection.await_(
+    |   File "/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py", line 121, in await_only
+    |     raise exc.MissingGreenlet(
+    | sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)
+    +------------------------------------
+
+During handling of the above exception, another exception occurred:
+tests/test_watch_words_signal.py:196: in test_failed_signal_keeps_the_schedule_saved
+    response = await client.post(f"/api/projects/{project.id}/schedules", cookies=auth_cookies,
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1859: in post
+    return await self.request(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1540: in request
+    return await self.send(request, auth=auth, follow_redirects=follow_redirects)
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1629: in send
+    response = await self._send_handling_auth(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1657: in _send_handling_auth
+    response = await self._send_handling_redirects(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1694: in _send_handling_redirects
+    response = await self._send_single_request(request)
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1730: in _send_single_request
+    response = await transport.handle_async_request(request)
+/usr/local/lib/python3.11/site-packages/httpx/_transports/asgi.py:170: in handle_async_request
+    await self.app(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/fastapi/applications.py:1054: in __call__
+    await super().__call__(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/applications.py:123: in __call__
+    await self.middleware_stack(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/errors.py:186: in __call__
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/middleware/errors.py:164: in __call__
+    await self.app(scope, receive, _send)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:189: in __call__
+    with collapse_excgroups():
+/usr/local/lib/python3.11/contextlib.py:158: in __exit__
+    self.gen.throw(typ, value, traceback)
+/usr/local/lib/python3.11/site-packages/starlette/_utils.py:91: in collapse_excgroups
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:191: in __call__
+    response = await self.dispatch_func(request, call_next)
+src/main.py:137: in log_requests
+    raise e
+src/main.py:110: in log_requests
+    response = await call_next(request)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:165: in call_next
+    raise app_exc
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:151: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/cors.py:83: in __call__
+    await self.app(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:189: in __call__
+    with collapse_excgroups():
+/usr/local/lib/python3.11/contextlib.py:158: in __exit__
+    self.gen.throw(typ, value, traceback)
+/usr/local/lib/python3.11/site-packages/starlette/_utils.py:91: in collapse_excgroups
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:191: in __call__
+    response = await self.dispatch_func(request, call_next)
+/usr/local/lib/python3.11/site-packages/slowapi/middleware.py:124: in dispatch
+    return await call_next(request)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:165: in call_next
+    raise app_exc
+/usr/local/lib/python3.11/site-packages/starlette/middleware/base.py:151: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/exceptions.py:62: in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:64: in wrapped_app
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    await app(scope, receive, sender)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:762: in __call__
+    await self.middleware_stack(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:782: in app
+    await route.handle(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:297: in handle
+    await self.app(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:77: in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:64: in wrapped_app
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    await app(scope, receive, sender)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:72: in app
+    response = await func(request)
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:299: in app
+    raise e
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:294: in app
+    raw_response = await run_endpoint_function(
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:191: in run_endpoint_function
+    return await dependant.call(**values)
+src/api/member_schedules.py:287: in create_schedule
+    return _row(row)
+src/api/member_schedules.py:80: in _row
+    "id": r.id, "symbol": r.symbol, "floor_scope": r.floor_scope,
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:566: in __get__
+    return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1086: in get
+    value = self._fire_loader_callables(state, key, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1116: in _fire_loader_callables
+    return state._load_expired(state, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state.py:798: in _load_expired
+    self.manager.expired_attribute_loader(self, toload, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:1651: in load_scalar_attributes
+    result = load_on_ident(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:507: in load_on_ident
+    return load_on_pk_identity(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:692: in load_on_pk_identity
+    session.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2308: in execute
+    return self._execute_internal(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2190: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py:293: in orm_execute_statement
+    result = conn.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise exc_info[1].with_traceback(exc_info[2])
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:121: in await_only
+    raise exc.MissingGreenlet(
+E   sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)</failure></testcase><testcase classname="tests.test_watch_words_signal" name="test_batch_import_signals_once_after_every_page_even_when_some_failed" time="0.008" /><testcase classname="tests.test_watch_words_signal" name="test_single_page_import_signals_after_the_save" time="0.003" /><testcase classname="tests.test_watch_words_owner" name="test_older_task_results_never_overwrite_a_newer_request" time="0.563" /><testcase classname="tests.test_watch_words_owner" name="test_full_reading_is_reused_only_while_it_owns_every_drawing" time="0.539" /><testcase classname="tests.test_watch_words_owner" name="test_vanished_or_replaced_drawings_are_not_recorded" time="0.530" /><testcase classname="tests.test_watch_words_owner" name="test_records_from_requests_before_owners_existed_are_kept" time="0.500" /><testcase classname="tests.test_watch_words_owner" name="test_failed_dispatch_only_fails_a_waiting_row" time="0.588" /><testcase classname="tests.test_watch_words_owner" name="test_repeatable_read_caller_retries_when_the_project_changes_while_waiting" time="0.726" /><testcase classname="tests.test_watch_words_owner" name="test_owner_record_is_not_in_responses_and_cannot_be_written_by_settings_update" time="0.595" /><testcase classname="tests.test_watch_words_owner" name="test_worker_hands_over_drawings_owned_by_a_newer_request" time="0.651" /><testcase classname="tests.test_watch_words_owner" name="test_failed_dispatch_keeps_the_original_error_when_marking_the_row_fails" time="0.526" /><testcase classname="tests.test_watch_words_owner" name="test_failed_dispatch_gives_the_drawings_back_to_the_earlier_request" time="0.554" /><testcase classname="tests.test_watch_api" name="test_get_lists_the_missing_first_floor_and_changes_nothing" time="0.625" /><testcase classname="tests.test_watch_api" name="test_complete_project_has_no_suspicion" time="0.686" /><testcase classname="tests.test_watch_api" name="test_answer_resolves_writes_a_condition_and_is_logged" time="0.661" /><testcase classname="tests.test_watch_api" name="test_stale_unknown_or_invalid_answers_are_refused" time="0.748" /><testcase classname="tests.test_watch_api" name="test_threshold_override_with_a_reason_changes_the_judgement" time="0.598" /><testcase classname="tests.test_watch_api" name="test_project_settings_update_cannot_write_or_drop_answers" time="0.711" /><testcase classname="tests.test_watch_api" name="test_approved_project_refuses_answers" time="0.568" /><testcase classname="tests.test_watch_api" name="test_readiness_and_scope_review_show_unresolved_suspicions_without_blocking" time="0.602" /><testcase classname="tests.test_watch_api" name="test_watch_failure_is_reported_without_breaking_readiness" time="0.598" /><testcase classname="tests.test_watch_api" name="test_answers_of_vanished_suspicions_can_be_removed_and_are_tidied" time="0.741" /><testcase classname="tests.test_watch_api" name="test_read_words_dispatches_once_and_reuses_a_running_task" time="0.610" /><testcase classname="tests.test_watch_api" name="test_read_words_records_cues_and_project_settings_update_cannot_touch_them" time="0.718" /><testcase classname="tests.test_watch_api" name="test_watches_leave_out_wall_bands_read_with_old_materials_and_offer_to_read_again" time="0.614" /><testcase classname="tests.test_watch_api" name="test_read_words_does_not_reuse_a_task_that_reads_only_an_uploaded_drawing" time="0.567" /><testcase classname="tests.test_org_scope.TestCrossOrgWriteMatrix" name="test_no_write_reaches_the_other_organization" time="1.747" /><testcase classname="tests.test_org_scope.TestWriteRouteCoverage" name="test_every_write_route_is_in_the_matrix" time="0.001" /><testcase classname="tests.test_org_scope.TestWriteRouteCoverage" name="test_matrix_has_no_stale_entries" time="0.001" /><testcase classname="tests.test_org_scope.TestWriteRouteCoverage" name="test_exemption_reasons_are_written" time="0.001" /><testcase classname="tests.test_org_scope.TestOrgScopeDependency" name="test_every_route_is_classified" time="0.001" /><testcase classname="tests.test_org_scope.TestOrgScopeDependency" name="test_exempt_list_has_no_stale_entries" time="0.001" /><testcase classname="tests.test_org_scope.TestOrgScopeDependency" name="test_exempt_proofs_exist_in_the_source" time="0.013" /><testcase classname="tests.test_org_scope.TestOrgScopeDependency" name="test_exempt_entries_without_proof_do_not_touch_tenant_tables" time="0.004" /><testcase classname="tests.test_org_scope.TestRawSqlWritesAreScoped" name="test_unscoped_raw_writes_have_a_written_reason" time="1.862" /><testcase classname="tests.test_org_scope.TestRawSqlWritesAreScoped" name="test_reviewed_entries_are_not_stale" time="1.916" /><testcase classname="tests.test_org_scope.TestRawSqlWritesAreScoped" name="test_reasons_name_their_guard" time="0.001" /><testcase classname="tests.test_org_scope.TestRawSqlWritesAreScoped" name="test_scope_check_looks_at_the_where_clause_only" time="0.001" /><testcase classname="tests.test_org_scope.TestRawSqlWritesAreScoped" name="test_alias_imported_text_is_still_scanned" time="0.923" /><testcase classname="tests.test_org_scope.TestOrmBulkWritesAreScoped" name="test_unscoped_orm_bulk_writes_have_a_written_reason" time="1.670" /><testcase classname="tests.test_org_scope.TestOrmBulkWritesAreScoped" name="test_reviewed_bulk_entries_are_not_stale" time="1.661" /><testcase classname="tests.test_org_scope.TestOrmBulkWritesAreScoped" name="test_scan_actually_sees_bulk_writes" time="1.543" /><testcase classname="tests.test_org_scope.TestBackgroundTaskIsolation" name="test_other_org_cannot_read_task" time="0.765" /><testcase classname="tests.test_org_scope.TestBackgroundTaskIsolation" name="test_other_org_cannot_cancel_task" time="0.791" /><testcase classname="tests.test_org_scope.TestBackgroundTaskIsolation" name="test_own_org_can_still_cancel" time="0.660" /><testcase classname="tests.test_org_scope.TestBackgroundTaskIsolation" name="test_every_background_task_creation_stamps_the_organization" time="1.081" /><testcase classname="tests.test_org_scope.TestBackgroundTaskIsolation" name="test_created_task_is_visible_to_its_creator" time="0.564" /><testcase classname="tests.test_org_scope.TestBackgroundTaskIsolation" name="test_task_without_organization_is_not_readable" time="0.504" /><testcase classname="tests.test_org_scope.TestGridReferenceIsolation" name="test_foreign_grid_reference_is_rejected" time="0.796" /><testcase classname="tests.test_org_scope.TestGridReferenceIsolation" name="test_foreign_grid_reference_is_rejected_on_update" time="0.806" /><testcase classname="tests.test_org_scope.TestGridReferenceIsolation" name="test_grid_from_another_floor_of_the_same_project_is_rejected" time="0.551" /><testcase classname="tests.test_org_scope.TestGridReferenceIsolation" name="test_owner_can_still_delete_own_grid_and_project" time="0.875" /><testcase classname="tests.test_org_scope.TestGridReferenceIsolation" name="test_legitimate_grid_reference_still_works" time="0.748" /><testcase classname="tests.test_org_scope.TestSnapshotRestoreDropsForeignGridRefs" name="test_restore_drops_references_to_grids_outside_the_snapshot" time="0.798" /><testcase classname="tests.test_org_scope.TestSnapshotRestoreDropsForeignGridRefs" name="test_restore_keeps_references_to_grids_inside_the_snapshot" time="0.526" /><testcase classname="tests.test_org_scope.TestCrossOrgReadMatrix" name="test_no_read_reaches_the_other_organization" time="1.127" /><testcase classname="tests.test_org_scope.TestCrossOrgReadMatrix" name="test_aggregates_do_not_count_the_other_organization" time="0.797" /><testcase classname="tests.test_org_scope.TestReadRouteCoverage" name="test_every_read_route_is_in_the_matrix" time="0.001" /><testcase classname="tests.test_org_scope.TestReadRouteCoverage" name="test_matrix_has_no_stale_entries" time="0.001" /><testcase classname="tests.test_org_scope.TestReadRouteCoverage" name="test_exemption_reasons_are_written" time="0.001" /><testcase classname="tests.test_import_task_event_loop" name="test_claim_pipeline_progress_and_disposal_share_loop[False]" time="0.004" /><testcase classname="tests.test_import_task_event_loop" name="test_claim_pipeline_progress_and_disposal_share_loop[True]" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_duplicate_delivery_keeps_input_and_disposes_on_claim_loop" time="0.001" /><testcase classname="tests.test_import_task_event_loop" name="test_pipeline_failure_keeps_original_error_and_cleans_every_pool" time="0.004" /><testcase classname="tests.test_import_task_event_loop" name="test_missing_input_after_claim_uses_same_loop_for_failure_cleanup" time="0.002" /><testcase classname="tests.test_import_task_event_loop" name="test_cleanup_error_does_not_replace_business_outcome[False]" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_cleanup_error_does_not_replace_business_outcome[True]" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_legacy_delivery_without_task_record_still_closes_business_pool" time="0.002" /><testcase classname="tests.test_import_task_event_loop" name="test_real_asyncpg_pool_survives_claim_then_pipeline" time="0.001"><skipped type="pytest.skip" message="dedicated disposable import-loop database not configured">/app/tests/test_import_task_event_loop.py:201: dedicated disposable import-loop database not configured</skipped></testcase><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_page_out_of_range_rejected" time="0.567" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_invalid_role_rejected" time="0.503" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_foreign_floor_rejected" time="0.517" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_batch_dispatches_task" time="0.536" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_column_key_role_is_accepted" time="0.532" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_batch_missing_drawing_file_returns_410" time="0.515" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_batch_corrupt_drawing_file_returns_400" time="0.527" /><testcase classname="tests.test_import_batch_pages.TestBatchApiValidation" name="test_batch_dispatch_failure_ends_pending_task" time="0.576" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_schedule_first_then_plans_first_replace_rest_append" time="0.002" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_column_key_page_runs_after_schedules_and_before_plans[key_result0-success-\u4e00\u62ec\u53d6\u8fbc\u5b8c\u4e86\uff08\u51684\u9801\uff09]" time="0.002" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_column_key_page_runs_after_schedules_and_before_plans[key_result1-warning-\u4e00\u62ec\u53d6\u8fbc\u5b8c\u4e86\uff08\u8b66\u544a1\u4ef6\uff09]" time="0.002" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_column_key_page_runs_after_schedules_and_before_plans[key_result2-warning-\u4e00\u62ec\u53d6\u8fbc\u5b8c\u4e86\uff08\u5931\u65571\u9801\uff09]" time="0.002" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_second_column_key_page_is_merged_into_the_first" time="0.001" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_column_key_page_error_is_recorded_and_the_batch_continues" time="0.002" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_vertical_member_suggestion_runs_once_after_the_pages_and_before_the_calculation" time="0.001" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_page_failure_continues_and_reports_warning_status" time="0.001" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_final_calculation_failure_preserves_pages_as_partial" time="0.002" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_pipeline_partial_page_is_saved_done_and_batch_partial" time="0.001" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_page_entries_preserve_tiled_summary_and_failure_diagnostics" time="0.003" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_task_inactive_from_page_pipeline_is_not_recorded_as_page_failure" time="0.001" /><testcase classname="tests.test_import_batch_pages.TestBatchOrdering" name="test_all_failed_marks_failed_and_skips_calc" time="0.001" /><testcase classname="tests.test_import_batch_pages.TestUnclassifiedPagesAreSurfaced" name="test_all_failed_pages_are_named" time="0.000" /><testcase classname="tests.test_import_batch_pages.TestUnclassifiedPagesAreSurfaced" name="test_partial_failure_is_still_warning" time="0.000" /><testcase classname="tests.test_import_batch_pages.TestUnclassifiedPagesAreSurfaced" name="test_all_ok_is_success" time="0.000" /><testcase classname="tests.test_member_schedules.TestNormalizeSymbol" name="test_variants_converge" time="0.000" /><testcase classname="tests.test_member_schedules.TestNormalizeSymbol" name="test_floor_prefix_preserved" time="0.000" /><testcase classname="tests.test_member_schedules.TestNormalizeSymbol" name="test_empty" time="0.000" /><testcase classname="tests.test_member_schedules.TestInferType" name="test_prefixes" time="0.000" /><testcase classname="tests.test_member_schedules.TestInferType" name="test_ai_type_wins_when_valid" time="0.000" /><testcase classname="tests.test_member_schedules.TestInferType" name="test_unknown" time="0.000" /><testcase classname="tests.test_member_schedules.TestSaveExtracted" name="test_mm_to_m_and_upsert" time="0.506" /><testcase classname="tests.test_member_schedules.TestSaveExtracted" name="test_manual_rows_protected" time="0.512" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_exact_and_prefix_fallback" time="0.508" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_wall_thickness_does_not_destroy_length" time="0.495" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_wall_thickness_when_flat_axes_reversed" time="0.496" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_slab_thickness_goes_to_height" time="0.502" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_beam_depth_also_updates_height" time="0.522" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_column_height_untouched" time="0.494" /><testcase classname="tests.test_member_schedules.TestApplyToMembers" name="test_ambiguous_prefix_not_applied" time="0.564" /><testcase classname="tests.test_member_schedules.TestNormalizeFloorScope" name="test_empty_is_common" time="0.000" /><testcase classname="tests.test_member_schedules.TestNormalizeFloorScope" name="test_variants_converge" time="0.000" /><testcase classname="tests.test_member_schedules.TestNormalizeFloorScope" name="test_hyphen_kept" time="0.000" /><testcase classname="tests.test_member_schedules.TestFloorScopedSchedules" name="test_same_symbol_saved_for_three_floors" time="0.513" /><testcase classname="tests.test_member_schedules.TestFloorScopedSchedules" name="test_floor_section_wins" time="0.506" /><testcase classname="tests.test_member_schedules.TestFloorScopedSchedules" name="test_falls_back_to_common_and_records_it" time="0.501" /><testcase classname="tests.test_member_schedules.TestFloorScopedSchedules" name="test_other_floor_section_is_not_borrowed" time="0.507" /><testcase classname="tests.test_member_schedules.TestFloorScopedSchedules" name="test_symbol_absent_everywhere_is_not_floor_miss" time="0.541" /><testcase classname="tests.test_member_schedules.TestFloorScopedImport" name="test_import_uses_this_floor_section" time="0.587" /><testcase classname="tests.test_member_schedules.TestFloorScopedImport" name="test_import_flags_needs_review_when_no_section_for_floor" time="0.571" /><testcase classname="tests.test_member_schedules.TestFloorBeatsCommon" name="test_this_floor_wins_over_common" time="0.663" /><testcase classname="tests.test_member_schedules.TestFloorBeatsCommon" name="test_common_is_used_only_where_the_floor_has_none" time="0.515" /><testcase classname="tests.test_member_schedules.TestBatchImportPassesFloorScope" name="test_schedule_page_is_saved_under_its_floor" time="0.518" /><testcase classname="tests.test_member_schedules.TestScheduleGapSurvivesCalculation" name="test_needs_review_is_kept_after_estimation" time="0.627" /><testcase classname="tests.test_member_schedules.TestScheduleGapSurvivesCalculation" name="test_confirmed_member_stops_being_flagged" time="0.646" /><testcase classname="tests.test_member_schedules.TestUnitPrices" name="test_catalog_merge_and_upsert" time="0.274" /><testcase classname="tests.test_member_schedules.TestUnitPrices" name="test_org_scoped" time="0.311" /><testcase classname="tests.test_member_schedules.TestRowFloorListTitleAndSteel" name="test_row_floor_is_saved_and_resolved_per_floor" time="0.504" /><testcase classname="tests.test_member_schedules.TestRowFloorListTitleAndSteel" name="test_steel_rows_are_kept_as_out_of_scope" time="0.510" /><testcase classname="tests.test_member_schedules.TestRowFloorListTitleAndSteel" name="test_girder_or_beam_follows_the_list_title" time="0.516" /><testcase classname="tests.test_member_schedules.TestRowFloorListTitleAndSteel" name="test_case_only_difference_is_not_silently_overwritten" time="0.501" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_partial_mapping_preserves_saved_result_contract" time="0.000" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_tiled_diagnostics_are_preserved_in_completion_payload" time="0.000" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_ai_import_tasks_share_the_configured_time_limit" time="0.001" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_calculation_task_uses_the_configured_time_limit" time="0.000" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_long_tasks_are_not_redelivered_while_they_run" time="0.000" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_cancelled_terminal_row_wins_over_import_completion" time="0.297" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_pending_task_can_be_claimed_only_once_concurrently" time="0.315" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[duplicate-RUNNING-result0]" time="0.337" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[completed-COMPLETED-result1]" time="0.334" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[failed-FAILED-result2]" time="0.344" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[cancelled-FAILED-result3]" time="0.316" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_missing_task_record_stops_before_business_work" time="0.305" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_completion_and_failure_cas_preserve_terminal_rows[COMPLETED]" time="0.280" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_completion_and_failure_cas_preserve_terminal_rows[FAILED]" time="0.272" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskCancellationRaces" name="test_cancel_during_main_completion_is_preserved" time="0.420" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskCancellationRaces" name="test_cancel_during_fallback_completion_is_preserved" time="0.416" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskCancellationRaces" name="test_cancel_during_failure_is_preserved" time="0.432" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_legacy_delivery_runs_without_touching_unrelated_task" time="0.282" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_main_a_failure_is_completed_warning_with_detail" time="0.422" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_clean_cache_hit_a_failure_persists_stale_marker_and_warning" time="0.642" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_fallback_a_failure_is_completed_warning_with_detail" time="0.385" /><testcase classname="tests.test_calculation_task_lifecycle" name="test_worker_disposes_its_engine_on_every_exit[success]" time="0.383" /><testcase classname="tests.test_calculation_task_lifecycle" name="test_worker_disposes_its_engine_on_every_exit[ignored]" time="0.323" /><testcase classname="tests.test_calculation_task_lifecycle" name="test_worker_disposes_its_engine_on_every_exit[failure]" time="0.388" /><testcase classname="tests.test_calculation_task_lifecycle" name="test_progress_pool_cleanup_error_preserves_completed_business_result" time="0.382" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_save_and_thumbnail_roundtrip" time="0.523" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_unknown_format_rejected" time="0.498" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_additional_image_save_and_thumbnail[plan.webp-WEBP-image/webp]" time="0.512" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_additional_image_save_and_thumbnail[plan.bmp-BMP-image/bmp]" time="0.509" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_multipage_tiff_save_and_page_preview" time="0.516" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_corrupt_image_rejected_before_storage" time="0.494" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_truncated_image_rejected_before_storage[truncated-tail.png-PNG-1]" time="0.501" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_truncated_image_rejected_before_storage[truncated-pixels.png-PNG-40]" time="0.503" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_truncated_image_rejected_before_storage[truncated-tail.jpg-JPEG-1]" time="0.510" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_truncated_image_rejected_before_storage[truncated-pixels.jpg-JPEG-40]" time="0.492" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_jww_original_is_stored_without_manual_conversion" time="0.493" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_size_limit" time="1.088" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_commit_failure_rolls_back_and_removes_original" time="0.582" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_legacy_drawing_is_fully_revalidated_once" time="0.590" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_legacy_corrupt_image_is_not_trusted_by_stored_page_count" time="0.592" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_delete_commit_failure_restores_original_and_cache" time="0.524" /><testcase classname="tests.test_drawings.TestDrawingService" name="test_thumbnail_page_out_of_range" time="0.507" /></testsuite></testsuites>
