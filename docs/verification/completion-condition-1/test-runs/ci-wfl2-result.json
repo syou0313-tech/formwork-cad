@@ -1,0 +1,49 @@
+{
+ "started_at_utc": "2026-11-18T09:46:51.010669+00:00",
+ "label": "wfl2",
+ "git_head": "da82dfb0158d7f4239c1371e69dcacf330c3fc69",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/drawing_conventions.py",
+  " M backend/src/services/wall_answer_build.py",
+  " M backend/tests/test_wall_answer_build.py",
+  " M docs/DRAWING_CONVENTIONS.md"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "daa1b6f0191e9240af129b639e4075a58754486d5e58972b91abef9960748f24",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1586.2,
+ "alembic_ran": true,
+ "summary_line": "=========== 6020 passed, 2 skipped, 2 warnings in 1667.75s (0:27:47) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "2",
+   "tests": "6022",
+   "time": "1667.697",
+   "timestamp": "2026-11-18T09:47:04.666900+00:00",
+   "hostname": "090b2f0da3b2"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-18T10:15:03.516627+00:00"
+}
