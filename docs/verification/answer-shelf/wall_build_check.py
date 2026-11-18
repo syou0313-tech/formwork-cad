@@ -379,6 +379,83 @@ def key_counts(answer: dict, record: dict, frame: dict, reach_mm: float) -> dict
             "dropped_labels": frame.get("dropped_labels") or []}
 
 
+def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tuple[dict, dict]:
+    """人の答え（要確認を除く）を、製品の答えの置き場の形（`wall_answers.normalized` を通す）にする（段A の A-3 の前半・
+    2026-11-19）。腰壁の高さが無い区間は --default-koshi-mm。同じ区間に腰壁と垂壁の両方の答えがあれば 1 つの koshi_tare
+    にする（製品は区間ごとに 1 枚の壁＋開口）。全高と腰壁・垂壁が同じ区間に重なる・垂壁で高さが無い・形の誤りは数を返す（入れない）"""
+    from src.services.wall_answers import WallAnswerError, normalized
+
+    bays, skipped = {}, collections.Counter()
+    for entry in answer.get("walls") or []:
+        kind = KIND_MAP.get(entry.get("kind"))
+        if entry.get("confidence") == "要確認" or kind is None:
+            skipped["uncertain_or_kind"] += len(entry.get("bays") or [])
+            continue
+        for bay in entry["bays"]:
+            a, b = bay.split("-")
+            got = bays.setdefault((entry["line"], *sorted((a, b))), {"start": a, "end": b, "parts": {}})
+            if kind == "tare" and not entry.get("height_mm"):
+                skipped["tare_without_height"] += 1
+                continue
+            got["parts"][kind] = float(entry.get("height_mm") or default_koshi_mm) if kind != "full" else None
+    out = {}
+    for (line, _a, _b), bay in bays.items():
+        parts = bay["parts"]
+        if not parts:
+            continue
+        if "full" in parts and len(parts) > 1:
+            skipped["full_with_other"] += 1
+            continue
+        kind = "full" if "full" in parts else ("koshi_tare" if len(parts) == 2 else next(iter(parts)))
+        item = {"floor_id": floor_id, "line": line, "start": bay["start"], "end": bay["end"], "kind": kind}
+        if "koshi" in parts:
+            item.update(koshi_mm=parts["koshi"], koshi_from="floor")
+        if "tare" in parts:
+            item["tare_mm"] = parts["tare"]
+        if len(parts) == 2:
+            skipped["merged_koshi_tare"] += 1
+        try:
+            key, value = normalized(item)
+        except WallAnswerError:
+            skipped["bad_form"] += 1
+            continue
+        out[key] = {**value, "by": "shelf", "at": "-"}
+    return out, dict(skipped)
+
+
+def plan_check(answers: dict, rows: list, elevations: dict, members: list, shifts: dict, record: dict, frames: dict,
+               drawing_id: str, page_floor: dict) -> dict:
+    """製品の段取り `wall_answer_sync.plan_answered_walls`（答えの階の頁・製品の区間の鍵・鍵の主の帯）を、人の答えを置き場の形に
+    して流し、作る・聞く・今の区間に無いを数える。同じ区間の棚の行（人の測った通りで帯を選ぶ数え方）の結果と並べる（読むだけ）"""
+    from src.services.wall_answer_sync import plan_answered_walls
+    from src.services.wall_answers import answer_key
+
+    plan = plan_answered_walls(answers=answers, elevations=elevations, members=members, shifts=shifts,
+                               records={drawing_id: record}, frames={drawing_id: frames})
+    outcome = {item["key"]: "build" for item in plan["create"]}
+    outcome.update({a["key"]: a["code"] for a in plan["asks"]})
+    outcome.update({k: "unmatched" for k in plan["unmatched"]})
+    shelf = {}
+    for r in rows:
+        if r["uncertain"] or r["page"] not in page_floor:
+            continue
+        a, b = r["bay"].split("-")
+        shelf[answer_key(page_floor[r["page"]], r["line"], a, b)] = r.get("code") or r.get("status")
+    pairs = collections.Counter(f"{shelf.get(k, '-')}→{v}" for k, v in outcome.items())
+    face = 0.0
+    for item in plan["create"]:
+        inner = item["mark"]["inner"]
+        hole = item["opening"]["width"] * item["opening"]["height"] if item["opening"] else 0.0
+        face += 2 * (inner["length"] * inner["height"] - hole)
+    kinds = collections.Counter(answers[item["key"]]["kind"] for item in plan["create"])
+    return {"answers": len(answers), "create": len(plan["create"]), "create_by_kind": dict(sorted(kinds.items())),
+            "asks": dict(sorted(collections.Counter(a["code"] for a in plan["asks"]).items())),
+            "unmatched": len(plan["unmatched"]), "pages": plan["pages"], "skipped_members": plan["skipped_members"],
+            "shelf_to_plan": dict(sorted(pairs.items())),
+            "inner_faces_m2_both_sides": round(face, 2),
+            "rows": [{"key": k, "plan": v, "shelf": shelf.get(k)} for k, v in sorted(outcome.items())]}
+
+
 def summarize(rows):
     out = {}
     for kind in ("腰壁", "全高", "垂壁"):
@@ -451,6 +528,7 @@ def main():
     boxes, skipped = member_boxes(member_rows(data["members"]), elevations, shifts)
 
     rows, pages = [], {}
+    plan_answers, plan_skipped, page_floor = {}, collections.Counter(), {}
     for spec in args.pages:
         page_text, answer_name, grid_name = spec.split(":")
         page = int(page_text)
@@ -462,6 +540,10 @@ def main():
             pages[page] = {"status": "no_bands_or_frame", "reader": wall_record.get("status"),
                            "frame": (frame or {}).get("source")}
             continue
+        page_floor[page] = str(frame["floor_id"])
+        got_answers, got_skipped = answers_for_plan(answer, str(frame["floor_id"]), args.default_koshi_mm)
+        plan_answers.update(got_answers)
+        plan_skipped.update(got_skipped)
         page_rows, info = check_page(page, answer, grid, wall_record, frame, boxes, floors_sorted,
                                      args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken,
                                      args.stand, args.story, args.koshi_from, args.upstand)
@@ -470,6 +552,9 @@ def main():
                        "section_keys": key_counts(answer, wall_record, frame, args.reach_mm),
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
                        "summary": summarize(page_rows)}
+    plan = plan_check(plan_answers, rows, elevations, member_rows(data["members"]), shifts, record, frames,
+                      drawing["id"], page_floor)
+    plan["answers_skipped"] = dict(plan_skipped)
     result = {
         "inputs": {"dump": dump_path.name, "dump_sha256": hashlib.sha256(dump_path.read_bytes()).hexdigest(),
                    "pdf_sha256": pdf_sha, "project": args.project, "drawing": drawing["id"],
@@ -482,10 +567,12 @@ def main():
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,
         "summary": summarize(rows),
+        "plan": plan,
         "rows": rows,
     }
     Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("inputs", "members_without_size", "columns_extended", "summary")}, ensure_ascii=False, indent=1))
+    print("plan", json.dumps({k: v for k, v in plan.items() if k != "rows"}, ensure_ascii=False))
     for page, info in pages.items():
         print(page, json.dumps({k: v for k, v in info.items() if k != "summary"}, ensure_ascii=False))
 

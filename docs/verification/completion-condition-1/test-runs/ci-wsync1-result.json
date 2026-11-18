@@ -1,0 +1,57 @@
+{
+ "started_at_utc": "2026-11-18T21:22:05.285877+00:00",
+ "label": "wsync1",
+ "targets": [
+  "tests/test_wall_answer_sync.py",
+  "tests/test_wall_sections.py",
+  "tests/test_wall_answer_build.py",
+  "tests/test_wall_answers.py",
+  "tests/test_calculation_reason_labels.py",
+  "tests/test_drawings.py",
+  "tests/test_operation_log.py",
+  "tests/test_org_scope.py"
+ ],
+ "git_head": "4e1a64f3519a6560c0c9216ae28a51d1d1d36113",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "?? backend/src/services/wall_answer_sync.py",
+  "?? backend/tests/test_wall_answer_sync.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "2cacadb979f9a0264e54cacf7a5a790b9bed0a04f340dedb46644ae6e8206f1a",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 80.0,
+ "alembic_ran": true,
+ "summary_line": "================== 208 passed, 2 warnings in 72.49s (0:01:12) ==================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "208",
+   "time": "72.490",
+   "timestamp": "2026-11-18T21:22:20.483150+00:00",
+   "hostname": "44999059bcb0"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-18T21:23:36.926435+00:00"
+}

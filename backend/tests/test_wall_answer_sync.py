@@ -1,0 +1,158 @@
+"""壁の答えから作る壁の部材の段取り（段A の A-3 の前半・2026-11-19）。
+
+独立期待値は手計算: 通り X1(0)・X2(6) に 0.6 角の柱（面 0.3 と 5.7 → 内法の長さ 5.4）、2 階（高さ 4.0）の壁。
+下は基礎梁の天端 4.0、上は大梁の下端 7.3（内法の高さ 3.3）。帯は Y1（0.0）の上の厚さ 0.2。
+腰壁 650（FL 4.0 から）→ 開口の下端 0.65・高さ 3.3 − 0.65 = 2.65・幅 5.4。
+壁の部材: 中心 x = (0.3 + 5.7) / 2 = 3.0、y = 0.0、z = (4.0 + 7.3) / 2 = 5.65 → 階の高さからは 1.65。幅 5.4・奥行 0.2・高さ 3.3。
+DB を使わない純な関数の試験。
+"""
+import pytest
+
+from src.services.wall_answer_sync import fingerprint, plan_answered_walls
+from src.services.wall_answers import answer_key
+from src.services.wall_bands import BAND_COLUMNS
+
+ELEVATIONS = {"f1": 0.0, "f2": 4.0, "f3": 8.0}
+# 頁の割合 → 図の座標 m: x = 100 × 割合、y = 10 − 100 × 割合
+FRAME = {"source": "import_grid", "floor_id": "f2", "model_x": {"X1": 0.0, "X2": 6.0}, "model_y": {"Y1": 0.0, "Y2": 8.0},
+         "fit_x": {"slope": 100.0, "intercept": 0.0}, "fit_y": {"slope": -100.0, "intercept": 10.0}}
+KEY = answer_key("f2", "Y1", "X1", "X2")
+WANT_VALUES = {"pos_x": 3.0, "pos_y": 0.0, "pos_z": 1.65, "width": 5.4, "depth": 0.2, "height": 3.3}
+WANT_OPENING = {"offset_x": 0.0, "offset_z": 0.65, "width": 5.4, "height": 2.65}
+
+
+def _band(x0_m, x1_m, y_m, place="on_line"):
+    band = {"orient": "h", "box": [x0_m / 100.0, (10.0 - (y_m + 0.1)) / 100.0, x1_m / 100.0, (10.0 - (y_m - 0.1)) / 100.0],
+            "thickness_mm": 200, "width_mm": 200, "place": place}
+    return [band.get(column) for column in BAND_COLUMNS]
+
+
+def _record(*bands, page=3):
+    return {"pages": {str(page): {"wall_bands": {"band_columns": list(BAND_COLUMNS), "bands": list(bands),
+                                                 "measures": {}}}}}
+
+
+def _m(id_, type_, floor, w, d, h, x, y, z, **extra):
+    return {"id": id_, "type": type_, "floor_id": floor, "width": w, "depth": d, "height": h, "pos_x": x, "pos_y": y,
+            "pos_z": z, "is_deleted": False, "is_locked": False, "properties": None, **extra}
+
+
+# 部材の pos_z は階の高さからの値（柱 4.0〜8.0 → 2 階で 2.0、基礎梁 3.4〜4.0 → 2 階で −0.3、大梁 7.3〜8.0 → 3 階で −0.35）
+FRAME_MEMBERS = [
+    _m("c1", "COL", "f2", 0.6, 0.6, 4.0, 0.0, 0.0, 2.0),
+    _m("c2", "COL", "f2", 0.6, 0.6, 4.0, 6.0, 0.0, 2.0),
+    _m("b1", "FGB", "f2", 5.4, 0.4, 0.6, 3.0, 0.0, -0.3),
+    _m("g1", "GIR", "f3", 5.4, 0.4, 0.7, 3.0, 0.0, -0.35),
+]
+
+
+def _answer(kind="koshi", **extra):
+    value = {"floor_id": "f2", "line": "Y1", "start": "X2", "end": "X1", "kind": kind, "reason": "", "by": "u",
+             "at": "2026-11-19T00:00:00"}
+    if kind in ("koshi", "koshi_tare"):
+        value.update(koshi_mm=650.0, koshi_from="floor")
+    value.update(extra)
+    return value
+
+
+def _plan(answers, members=FRAME_MEMBERS, records=None, frames=None):
+    return plan_answered_walls(answers=answers, elevations=ELEVATIONS, members=list(members), shifts={},
+                               records=records if records is not None else {"d1": _record(_band(0.0, 6.0, 0.0))},
+                               frames=frames if frames is not None else {"d1": {3: FRAME}})
+
+
+def _marked(values=WANT_VALUES, opening=WANT_OPENING, answer=None, **extra):
+    answer = answer or _answer()
+    mark = {"key": KEY, "fingerprint": fingerprint(answer, values, opening)}
+    return _m("w1", "WAL", "f2", values["width"], values["depth"], values["height"], values["pos_x"], values["pos_y"],
+              values["pos_z"], properties={"wall_answer": mark}, openings=[opening] if opening else [], **extra)
+
+
+def test_create_wall_from_answer_matches_hand_calculation():
+    got = _plan({KEY: _answer()})
+    assert got["asks"] == [] and got["unmatched"] == [] and got["pages"]["used"] == 1
+    assert len(got["create"]) == 1 and not got["update"] and not got["delete"]
+    made = got["create"][0]
+    assert made["floor_id"] == "f2" and made["key"] == KEY
+    assert made["values"] == pytest.approx(WANT_VALUES)
+    assert made["opening"] == pytest.approx(WANT_OPENING)
+    assert made["mark"]["key"] == KEY and made["mark"]["page"] == 3 and made["mark"]["drawing_id"] == "d1"
+    assert made["mark"]["inner"]["length"] == pytest.approx(5.4) and made["mark"]["inner"]["height"] == pytest.approx(3.3)
+    assert made["name"] == "壁 Y1 X2-X1"                 # 送られた端の順のまま
+
+
+def test_full_height_wall_has_no_opening():
+    got = _plan({KEY: _answer("full")})
+    assert got["create"][0]["opening"] is None
+    assert got["create"][0]["values"]["height"] == pytest.approx(3.3)
+
+
+def test_same_answer_and_values_keep_the_marked_wall_and_do_not_count_it_as_existing():
+    # 前に作った壁（印つき）を「既にある壁」と数えると、2 回目の計算で聞く側に倒れる。印つきは箱から外す
+    got = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked()])
+    assert got["keep"] == ["w1"]
+    assert not got["create"] and not got["update"] and not got["delete"] and not got["asks"]
+
+
+def test_changed_answer_or_moved_frame_updates_the_marked_wall():
+    # 腰壁を 650 → 1150 に答え直した → 開口の下端 1.15・高さ 2.15（3.3 − 1.15）
+    changed = _plan({KEY: _answer(koshi_mm=1150.0)}, FRAME_MEMBERS + [_marked()])
+    assert [u["id"] for u in changed["update"]] == ["w1"] and not changed["create"]
+    assert changed["update"][0]["opening"] == pytest.approx({**WANT_OPENING, "offset_z": 1.15, "height": 2.15})
+    # 答えは同じでも、大梁の下端が 7.3 → 7.2 になった（梁成 0.8）→ 内法の高さ 3.2・中心 z 5.6 → 階から 1.6
+    deeper = [m if m["id"] != "g1" else {**m, "height": 0.8, "pos_z": -0.4} for m in FRAME_MEMBERS]
+    moved = _plan({KEY: _answer()}, deeper + [_marked()])
+    assert [u["id"] for u in moved["update"]] == ["w1"]
+    assert moved["update"][0]["values"] == pytest.approx({**WANT_VALUES, "height": 3.2, "pos_z": 1.6})
+    # 指紋は同じでも、部材の値が人の操作なしに違っている（開口が消えた）→ 直す
+    lost = _plan({KEY: _answer()}, FRAME_MEMBERS + [{**_marked(), "openings": []}])
+    assert [u["id"] for u in lost["update"]] == ["w1"]
+
+
+def test_removed_or_unbuildable_answer_deletes_the_marked_wall():
+    removed = _plan({}, FRAME_MEMBERS + [_marked()])
+    assert removed["delete"] == [{"id": "w1", "key": KEY, "why": "answer_removed"}]
+    # 腰壁 3,300 は内法の高さ以上 → 作れずに聞く。前に作った壁は消す
+    too_high = _plan({KEY: _answer(koshi_mm=3300.0)}, FRAME_MEMBERS + [_marked()])
+    assert too_high["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}]
+    assert [a["code"] for a in too_high["asks"]] == ["no_opening_height"]
+    # 同じ鍵の印が 2 つ → 1 つを残し、もう 1 つは消す
+    twin = {**_marked(), "id": "w2"}
+    doubled = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked(), twin])
+    assert doubled["keep"] == ["w1"] and doubled["delete"] == [{"id": "w2", "key": KEY, "why": "duplicate"}]
+
+
+@pytest.mark.parametrize("extra,why", [({"is_locked": True}, "locked"), ({"is_deleted": True}, "deleted"),
+                                       ({"properties": {"wall_answer": {"key": KEY, "fingerprint": "x"},
+                                                        "human_modified": True}}, "human_modified")])
+def test_human_touched_marked_wall_is_held_and_not_rebuilt(extra, why):
+    got = _plan({KEY: _answer(koshi_mm=1150.0)}, FRAME_MEMBERS + [{**_marked(), **extra}])
+    assert got["held"] == [{"id": "w1", "key": KEY, "why": why}]
+    assert not got["create"] and not got["update"] and not got["delete"] and not got["keep"]
+
+
+def test_existing_unmarked_wall_is_not_counted_twice():
+    # AI が読んだ壁（印なし）が同じ所にある → 作らずに聞く（二重に数えない）
+    ai_wall = _m("a1", "WAL", "f2", 5.4, 0.2, 3.3, 3.0, 0.0, 1.65)
+    got = _plan({KEY: _answer()}, FRAME_MEMBERS + [ai_wall])
+    assert not got["create"] and [a["code"] for a in got["asks"]] == ["existing_wall"]
+
+
+def test_answers_without_a_current_section_are_kept_as_unmatched():
+    other = answer_key("f2", "Y2", "X1", "X2")       # Y2 に帯が無い
+    lost_floor = answer_key("f9", "Y1", "X1", "X2")  # 案件に無い階
+    got = _plan({KEY: _answer(), other: _answer(line="Y2"), lost_floor: _answer(floor_id="f9")})
+    assert got["unmatched"] == sorted([other, lost_floor])
+    assert len(got["create"]) == 1
+    # 対応の無い頁・ほかの階の頁の帯は使わない（頁の数だけ残す）
+    none = _plan({KEY: _answer()}, frames={"d1": {3: {**FRAME, "source": "import_points"}}})
+    assert none["unmatched"] == [KEY] and none["pages"]["no_frame"] == 1
+    elsewhere = _plan({KEY: _answer()}, frames={"d1": {3: {**FRAME, "floor_id": "f3"}}})
+    assert elsewhere["unmatched"] == [KEY] and elsewhere["pages"]["used"] == 1
+
+
+def test_same_section_on_two_pages_is_asked_not_guessed():
+    records = {"d1": _record(_band(0.0, 6.0, 0.0)), "d2": _record(_band(0.0, 6.0, 0.05), page=5)}
+    got = _plan({KEY: _answer()}, records=records, frames={"d1": {3: FRAME}, "d2": {5: FRAME}})
+    assert not got["create"]
+    assert got["asks"][0]["code"] == "many_pages" and got["asks"][0]["pages"] == [["d1", 3], ["d2", 5]]

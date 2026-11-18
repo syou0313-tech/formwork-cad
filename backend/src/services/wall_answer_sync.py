@@ -1,0 +1,235 @@
+"""壁の答えから作る壁の部材の段取り（段A の A-3 の前半・2026-11-19・計画 `docs/plans/2026-11-19-rules-first-plan.md`）。
+
+人が答えた区間（案件の設定 ``wall_answers``）を、今の図面の壁の帯（案件の設定 ``drawing_words`` の頁ごとの
+``wall_bands``）と取込の頁の対応（``page_frames``）で製品の区間の鍵に当て、`wall_sections.build_section` で 1 枚の壁＋
+開口の値を出し、今ある「答えで作った壁」（``properties.wall_answer`` の印の付いた部材）と比べて、作る・直す・消す・
+そのまま・触らないを決める。この模組は DB に触れない（決めるだけ）。DB へ入れるのは計算の流れの側（A-3 の後半）。
+
+決め:
+- 答えの区間を探すのは、答えの階を取込の対応の階に持つ頁だけ。同じ鍵が 2 頁以上で引ける時は、どちらの帯で作るかを
+  推測せずに聞く（``many_pages``）。
+- 今の区間の一覧に無い答えは ``unmatched`` に残す（取り込み直しで区間が変わっても答えは消さない・黙って捨てない）。
+- 作れない区間（`build_wall_from_answer` の聞く理由・製品の通りが無い等）は ``asks`` に理由の符号ごとに残す。
+- 箱を作る部材から、印の付いた部材を外す（自分が前に作った壁を「既にある壁」と数えて聞く側に倒さない）。
+  印の無い壁（AI が読んだ壁・人が置いた壁）は既にある壁として残す（重なれば作らずに聞く＝二重に数えない）。
+- 印の付いた部材のうち、人が鍵を掛けた（``is_locked``）・人が直した（``properties.human_modified``）・人が消した
+  （``is_deleted``）物は触らず、その鍵の壁も作らない（``held``）。
+- そのまま（``keep``）は、答えと作る値の指紋が印と同じで、今の部材の値・階・開口も作る値と同じ時だけ。違えば直す
+  （周りの柱・梁が変わって内法が変わった時も直す＝次の計算で形がそろう）。答えが消えた・作れなくなった区間の部材は消す。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from typing import Any, Iterable, Mapping
+
+from src.services.wall_answers import answer_key, to_wall_answer
+from src.services.wall_sections import build_section, member_boxes, section_keys, story_boxes, wall_section
+
+MARK = "wall_answer"
+WALL_TYPE = "WAL"
+VALUE_FIELDS = ("pos_x", "pos_y", "pos_z", "width", "depth", "height")
+OPENING_FIELDS = ("offset_x", "offset_z", "width", "height")
+SAME = 1e-4          # 部材の値の丸め（0.1mm）より小さい差は同じ値とみなす
+
+
+def _float(value: Any) -> float | None:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def mark_of(member: Mapping[str, Any]) -> dict[str, Any] | None:
+    props = member.get("properties")
+    mark = props.get(MARK) if isinstance(props, Mapping) else None
+    return dict(mark) if isinstance(mark, Mapping) and mark.get("key") else None
+
+
+def _hold_reason(member: Mapping[str, Any]) -> str | None:
+    raw = member.get("properties")
+    props: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+    if member.get("is_deleted"):
+        return "deleted"
+    if member.get("is_locked"):
+        return "locked"
+    if props.get("human_modified") in (True, "true"):
+        return "human_modified"
+    return None
+
+
+def fingerprint(answer: Mapping[str, Any], values: Mapping[str, float], opening: Mapping[str, float] | None) -> str:
+    """答えの中身（答えた人・時刻・送った端の順を除く）と作る値の指紋"""
+    content = {k: v for k, v in answer.items() if k not in ("by", "at", "start", "end", "reason")}
+    raw = json.dumps({"answer": content, "values": dict(values), "opening": dict(opening) if opening else None},
+                     sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _same_values(member: Mapping[str, Any], floor_id: str, values: Mapping[str, float],
+                 opening: Mapping[str, float] | None) -> bool:
+    if str(member.get("floor_id")) != floor_id or member.get("type") != WALL_TYPE:
+        return False
+    for key in VALUE_FIELDS:
+        got = _float(member.get(key))
+        if got is None or abs(got - values[key]) > SAME:
+            return False
+    if "openings" in member:
+        openings = list(member.get("openings") or [])
+        if opening is None:
+            return not openings
+        if len(openings) != 1:
+            return False
+        for key in OPENING_FIELDS:
+            got = _float(openings[0].get(key))
+            if got is None or abs(got - opening[key]) > SAME:
+                return False
+    return True
+
+
+def _band_rows(wall_record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    columns = wall_record.get("band_columns") or []
+    return [dict(zip(columns, row)) for row in wall_record.get("bands") or [] if isinstance(row, (list, tuple))]
+
+
+def section_index(records: Mapping[str, Mapping[str, Any]], frames: Mapping[str, Mapping[int, Mapping[str, Any]]],
+                  floor_ids: Iterable[str]) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int]]:
+    """今の図面の記録の頁ごとの帯から、区間の鍵（`wall_answers.answer_key`）→ 帯と対応の一覧。
+    使えなかった頁は理由ごとの数を返す（帯が無い頁は数えない）"""
+    floors = {str(f) for f in floor_ids}
+    index: dict[str, list[dict[str, Any]]] = {}
+    pages = {"used": 0, "no_frame": 0, "other_floor": 0, "no_fit": 0}
+    for drawing_id in sorted(records):
+        record = records[drawing_id] or {}
+        for page_text in sorted((record.get("pages") or {}), key=lambda p: (len(str(p)), str(p))):
+            entry = (record.get("pages") or {}).get(page_text)
+            wall_record = entry.get("wall_bands") if isinstance(entry, Mapping) else None
+            bands = _band_rows(wall_record) if isinstance(wall_record, Mapping) else []
+            if not bands or not isinstance(wall_record, Mapping):
+                continue
+            try:
+                page = int(page_text)
+            except (TypeError, ValueError):
+                continue
+            frame = (frames.get(str(drawing_id)) or {}).get(page)
+            if not frame or frame.get("source") != "import_grid":
+                pages["no_frame"] += 1
+                continue
+            floor_id = str(frame.get("floor_id"))
+            if floor_id not in floors:
+                pages["other_floor"] += 1
+                continue
+            got = section_keys(bands, frame)
+            if got["code"]:
+                pages[got["code"]] = pages.get(got["code"], 0) + 1
+                continue
+            pages["used"] += 1
+            face = (wall_record.get("measures") or {}).get("wall_face") or {}
+            for key in got["keys"]:
+                line, start, end = (str(key[k]).strip() for k in ("line", "start", "end"))
+                index.setdefault(answer_key(floor_id, line, start, end), []).append({
+                    "drawing_id": str(drawing_id), "page": page, "frame": frame, "band": bands[key["band"]],
+                    "line": line, "start": start, "end": end, "face_mm": _float(face.get("mm")),
+                    "share": key["share"]})
+    return index, pages
+
+
+def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations: Mapping[str, float],
+                        members: list[Mapping[str, Any]], shifts: Mapping[str, float] | None,
+                        records: Mapping[str, Mapping[str, Any]],
+                        frames: Mapping[str, Mapping[int, Mapping[str, Any]]]) -> dict[str, Any]:
+    """答えの区間から作る壁と、今ある印の付いた部材の扱いを決める（決めは模組の説明）。
+
+    answers: 保存した答え {鍵: 値}（`wall_answers.saved_answers`）。elevations: {階の id: 高さ m}。
+    members: 案件の部材 {id, type, floor_id, width, depth, height, pos_x, pos_y, pos_z（階の高さからの値）, is_deleted,
+    is_locked, properties, openings（印の付いた部材だけ要る・[{offset_x, offset_z, width, height}]）}。
+    shifts: 最下階の柱の決めの延ばし（`column_shifts`）。records: 今の図面の記録 {図面の id: drawing_words の記録}
+    （呼ぶ側が今の図面の物・壁の材料が今と同じ物に絞る）。frames: 取込の頁の対応 {図面の id: {頁: frame}}。
+
+    戻り値 {"create": [{key, floor_id, name, values, opening, mark}], "update": [{id, key, floor_id, values, opening,
+    mark}], "delete": [{id, key, why}], "keep": [id], "held": [{id, key, why}], "asks": [{key, code, reason}],
+    "unmatched": [key], "pages": {...}, "skipped_members": {...}}。values は部材の列（pos_z は階の高さからの値）"""
+    elevations = {str(k): float(v) for k, v in elevations.items() if _float(v) is not None}
+    marked: dict[str, list[Mapping[str, Any]]] = {}
+    others = []
+    for member in members:
+        mark = mark_of(member)
+        if mark is None:
+            others.append(member)
+        else:
+            marked.setdefault(str(mark["key"]), []).append(member)
+    boxes, skipped = member_boxes(others, elevations, shifts or {})
+    index, pages = section_index(records, frames, elevations)
+    levels = sorted(set(elevations.values()))
+    stories: dict[str, Any] = {}
+
+    out: dict[str, Any] = {"create": [], "update": [], "delete": [], "keep": [], "held": [], "asks": [],
+                           "unmatched": [], "pages": pages, "skipped_members": skipped}
+    desired: dict[str, dict[str, Any]] = {}
+    held_keys: set[str] = set()
+    for key, group in marked.items():
+        for member in group:
+            why = _hold_reason(member)
+            if why:
+                out["held"].append({"id": str(member["id"]), "key": key, "why": why})
+                held_keys.add(key)
+
+    for key in sorted(answers):
+        answer = answers[key]
+        if key in held_keys:
+            continue
+        floor_id = str(answer.get("floor_id"))
+        found = index.get(key) or []
+        if floor_id not in elevations or not found:
+            out["unmatched"].append(key)
+            continue
+        if len(found) > 1:
+            out["asks"].append({"key": key, "code": "many_pages", "reason": "同じ区間が 2 頁以上の帯で引ける（どの頁で作るかを聞く）",
+                                "pages": [[f["drawing_id"], f["page"]] for f in found]})
+            continue
+        hit = found[0]
+        made = wall_section(hit["band"], hit["frame"], line_name=hit["line"], start_name=hit["start"],
+                            end_name=hit["end"])
+        if made["section"] is None:
+            out["asks"].append({"key": key, "code": made["code"], "reason": "区間の通りが製品の通りから取れない"})
+            continue
+        elevation = elevations[floor_id]
+        if floor_id not in stories:
+            stories[floor_id] = story_boxes(boxes, levels, elevation)
+        got = build_section(stories[floor_id], made["section"], to_wall_answer(answer), place=hit["band"].get("place"),
+                            grid_line=made["grid_line"], face_mm=hit["face_mm"])
+        if got["status"] != "build":
+            out["asks"].append({"key": key, "code": got.get("code"), "reason": got.get("reason")})
+            continue
+        values = {**{k: float(got["wall"][k]) for k in VALUE_FIELDS}}
+        values["pos_z"] = round(values["pos_z"] - elevation, 4)
+        opening = got["opening"]
+        mark = {"key": key, "fingerprint": fingerprint(answer, values, opening),
+                "drawing_id": hit["drawing_id"], "page": hit["page"], "inner": got["inner"],
+                "koshi_datum": got["koshi_datum"], "openings_read": got["openings_read"]}
+        desired[key] = {"key": key, "floor_id": floor_id, "values": values, "opening": opening, "mark": mark,
+                        "name": f"壁 {answer.get('line')} {answer.get('start')}-{answer.get('end')}"}
+
+    for key in sorted(marked):
+        if key in held_keys:
+            continue
+        group = sorted(marked[key], key=lambda m: str(m["id"]))
+        want = desired.pop(key, None)
+        first, rest = group[0], group[1:]
+        for member in rest:
+            out["delete"].append({"id": str(member["id"]), "key": key, "why": "duplicate"})
+        if want is None:
+            out["delete"].append({"id": str(first["id"]), "key": key,
+                                  "why": "answer_removed" if key not in answers else "cannot_build"})
+            continue
+        old = mark_of(first) or {}
+        if old.get("fingerprint") == want["mark"]["fingerprint"] and _same_values(first, want["floor_id"],
+                                                                                  want["values"], want["opening"]):
+            out["keep"].append(str(first["id"]))
+        else:
+            out["update"].append({"id": str(first["id"]), **{k: want[k] for k in
+                                                             ("key", "floor_id", "values", "opening", "mark", "name")}})
+    out["create"] = [desired[key] for key in sorted(desired)]
+    return out
