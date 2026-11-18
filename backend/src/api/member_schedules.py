@@ -30,6 +30,7 @@ from src.services.member_schedule_service import (
     normalize_floor_scope,
     normalize_symbol,
 )
+from src.services.watches.drawing_words import request_rereading
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,7 @@ async def import_schedule(
     schedules = result.get("schedules", [])
     stats = await MemberScheduleService.save_extracted(
         db, project_id, schedules, source_page=page, floor_scope=floor_scope)
+    await request_rereading(db, project_id, org_id)
 
     rows = (await db.execute(
         select(MemberSchedule).where(MemberSchedule.project_id == project_id)
@@ -281,7 +283,10 @@ async def create_schedule(
             detail=f"階『{normalize_floor_scope(body.floor_scope)}』に"
                    f"符号「{body.symbol}」は既に登録されています")
     await db.refresh(row)
-    return _row(row)
+    # 応答は合図の前に作る（合図が取引を巻き戻した時に、読んだ行の失効で落ちない）
+    response = _row(row)
+    await request_rereading(db, project_id, org_id)
+    return response
 
 
 @router.post("/projects/{project_id}/schedules/bulk")
@@ -313,11 +318,13 @@ async def bulk_create_schedules(
         raise HTTPException(
             status_code=409,
             detail="符号の重複により追加できませんでした（同時に別の登録が行われた可能性）")
-    return {
+    response = {
         "message": f"符号を {len(rows)} 件追加しました",
         "created": len(rows),
         "schedules": [_row(r) for r in rows],
     }
+    await request_rereading(db, project_id, org_id)
+    return response
 
 
 @router.put("/projects/{project_id}/schedules/{schedule_id}")
@@ -361,7 +368,9 @@ async def update_schedule(
         raise HTTPException(
             status_code=409,
             detail=f"階『{normalize_floor_scope(body.floor_scope)}』に符号が既に登録されています")
-    return _row(row)
+    response = _row(row)
+    await request_rereading(db, project_id, org_id)
+    return response
 
 
 @router.delete("/projects/{project_id}/schedules/{schedule_id}")
@@ -382,6 +391,7 @@ async def delete_schedule(
     await db.commit()
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="符号が見つかりません")
+    await request_rereading(db, project_id, org_id)
     return {"message": "削除しました"}
 
 
@@ -400,4 +410,5 @@ async def clear_schedules(
         delete(MemberSchedule).where(MemberSchedule.project_id == project_id)
     )
     await db.commit()
+    await request_rereading(db, project_id, org_id)
     return {"message": f"{result.rowcount} 件を削除しました"}

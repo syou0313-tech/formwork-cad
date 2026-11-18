@@ -911,6 +911,11 @@ def import_ai_layout_task(
                     # パイプラインが残した監査ログ等の業務変更はここで確定する。
                     await db.commit()
 
+                # 取込の後の合図: 壁の帯の材料（取込の頁の対応）が変わり得るので、要る時だけ図面の文字の読み直しを
+                # 1 回頼む（失敗しても取込の結果は変えない・2026-11-18 残作業 03 §4 の 3 の後半）
+                from src.services.watches.drawing_words import request_rereading
+
+                await request_rereading(db, UUID(project_id))
                 return result
 
         result = runner.run(run_import())
@@ -1269,6 +1274,11 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                 .values(status=TaskStatus[outcome["task_status"]],
                         result=outcome["result"]))
             await db.commit()
+            # 一括の全頁の後に 1 回だけの合図（一部の頁の失敗・全頁の失敗でも、先に保存した符号表・頁があり得る。
+            # 要る時だけ頼み、失敗しても取込の結果は変えない・2026-11-18 残作業 03 §4 の 3 の後半）
+            from src.services.watches.drawing_words import request_rereading
+
+            await request_rereading(db, UUID(project_id), org_row[0] if org_row else None)
             return {"status": outcome["result"]["status"]}
 
     try:

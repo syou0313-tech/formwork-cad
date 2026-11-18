@@ -600,10 +600,12 @@ def _concurrent_update(exc: Exception) -> bool:
     return (getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)) in _CONCURRENT_SQLSTATES
 
 
-async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None):
+async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None, fresh_materials: bool = False):
     """案件の行の鍵の中で、待ち・実行中の仕事を返すか新しく頼むかを決め、新しく頼む時は対象の図面の最新の依頼を
     この仕事に書き換える（同じ取引で commit）。戻り値は (行, 新しく頼んだか, celery の id, 書き換える前の最新の依頼)。
-    書き換える前の最新の依頼は対象の図面ごとの前の仕事の id（無ければ None）で、頼めなかった時に戻すために使う"""
+    書き換える前の最新の依頼は対象の図面ごとの前の仕事の id（無ければ None）で、頼めなかった時に戻すために使う。
+    fresh_materials（取込・符号表の保存の後の合図）の時は、待ちの仕事だけを返す。実行中の仕事は始めた時に壁の帯の
+    材料を読んでいるので、今の材料で読まない（返すと古い材料の記録が残る・2026-11-18 残作業 03 §4 の 3 の後半）"""
     import uuid
     from datetime import timedelta
 
@@ -630,7 +632,8 @@ async def _accept(db, project_id, organization_id, drawing_ids: list[str] | None
         .where(BackgroundTask.status.in_([TaskStatus.PENDING, TaskStatus.RUNNING]))
         .where(BackgroundTask.updated_at >= fresh)
         .order_by(BackgroundTask.created_at.desc()).limit(1))).scalar_one_or_none()
-    if running is not None and not drawing_ids and all(owners.get(d) == str(running.id) for d in existing):
+    if running is not None and not drawing_ids and all(owners.get(d) == str(running.id) for d in existing) \
+            and not (fresh_materials and running.status != TaskStatus.PENDING):
         await db.commit()
         return running, False, None, {}
     celery_task_id = str(uuid.uuid4())
@@ -684,8 +687,10 @@ async def _give_back(db, project_id, task_id: str, previous: dict[str, str | Non
     flag_modified(project, "settings")
 
 
-async def start_reading(db, project_id, organization_id, drawing_ids: list[str] | None = None):
-    """図面の文字を読む処理を処理担当へ頼む（同じ案件の処理が待ち・実行中なら、それを返す）。
+async def start_reading(db, project_id, organization_id, drawing_ids: list[str] | None = None, *,
+                        fresh_materials: bool = False):
+    """図面の文字を読む処理を処理担当へ頼む（同じ案件の処理が待ち・実行中なら、それを返す。fresh_materials の時は
+    待ちの仕事だけを返す・_accept）。
 
     戻り値は (処理の行, 新しく頼んだか)。頼めなかった時は例外（呼び出し側で扱う）。
     呼び出し側の取引は先に確定する（API の接続は REPEATABLE READ なので、古い写しのまま案件の行の鍵を取ると、
@@ -699,7 +704,8 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
     await db.commit()
     for attempt in range(1, ACCEPT_ATTEMPTS + 1):
         try:
-            task, started, celery_task_id, previous = await _accept(db, project_id, organization_id, drawing_ids)
+            task, started, celery_task_id, previous = await _accept(db, project_id, organization_id, drawing_ids,
+                                                                    fresh_materials)
             break
         except DBAPIError as exc:
             await db.rollback()
@@ -737,3 +743,84 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
             await db.rollback()
         raise
     return task, True
+
+
+async def rereading_needed(db, project_id, organization_id) -> bool:
+    """取込・符号表の保存の後に、読み直しを頼む要があるか（読むだけ）。次のどれかなら要る:
+    - 今の記録が無い図面（未読・中身が変わった・読みの版が古い）がある（読めなかった図面だけなら頼まない。合図の
+      たびに同じ失敗を繰り返さない。見張りのボタンで読み直せる）
+    - 今の記録のどれかが、今の壁の帯の材料（取込の対応・符号表）と違う鍵で読まれている（wall_stale）
+    - 同じ案件の図面の文字を読む仕事が実行中（始めた時の材料で読んでいるので、今の変更の前の材料かもしれない）
+    図面が無い案件は頼まない"""
+    from datetime import timedelta
+
+    from sqlalchemy import or_, select
+
+    from src.db.models import BackgroundTask, Drawing, Project, TaskStatus
+
+    pid = _project_uuid(project_id)
+    rows = [{"id": str(row.id), "content_sha256": row.content_sha256} for row in (await db.execute(
+        select(Drawing.id, Drawing.content_sha256).where(Drawing.project_id == pid))).all()]
+    if not rows:
+        return False
+    settings = (await db.execute(select(Project.settings).where(Project.id == pid)
+                                 .where(Project.organization_id == organization_id))).scalar_one_or_none()
+    current, unread, _failed = current_records(rows, settings)
+    if unread:
+        return True
+    if current:
+        frames_by_drawing, wall_schedule = await wall_materials(db, pid)
+        if any(wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule)
+               for drawing_id, record in current.items()):
+            return True
+    name = f"{TASK_NAME_PREFIX}{project_id}"
+    fresh = datetime.now(timezone.utc) - timedelta(minutes=STUCK_MINUTES)
+    running = (await db.execute(
+        select(BackgroundTask.id)
+        .where(or_(BackgroundTask.name == name, BackgroundTask.name == name + UPLOAD_TASK_SUFFIX))
+        .where(BackgroundTask.organization_id == organization_id)
+        .where(BackgroundTask.status == TaskStatus.RUNNING)
+        .where(BackgroundTask.updated_at >= fresh).limit(1))).scalar_one_or_none()
+    return running is not None
+
+
+async def request_rereading(db, project_id, organization_id=None):
+    """取込（単頁の保存後・一括の全頁の後に 1 回）と符号表の保存の後の合図（2026-11-18 残作業 03 §4 の 3 の後半）。
+
+    読み直しが要る時だけ（rereading_needed）、全部を読む仕事を 1 回頼む（待ちの仕事があればそれを返す。実行中の仕事は
+    返さない・fresh_materials）。呼び出し側の取引は先に確定する。頼めなくても例外を出さない（取込・保存は成功のまま。
+    見張りが古い帯を使わず、読み直しのボタンを出す・§4 の 1。次の合図か、ボタンで頼み直せる）。
+    戻り値は頼んだ（または返した）処理の行。頼まなかった・頼めなかった時は None"""
+    import logging
+
+    from sqlalchemy import select
+
+    from src.db.models import Project
+
+    log = logging.getLogger(__name__)
+    try:
+        await db.commit()
+        pid = _project_uuid(project_id)
+        if organization_id is None:
+            organization_id = (await db.execute(select(Project.organization_id)
+                                                .where(Project.id == pid))).scalar_one_or_none()
+            if organization_id is None:
+                await db.commit()
+                return None
+        if not await rereading_needed(db, pid, organization_id):
+            await db.commit()
+            return None
+        task, _started = await start_reading(db, pid, organization_id, fresh_materials=True)
+        return task
+    except Exception:  # noqa: BLE001 — 合図の失敗で取込・保存を失敗にしない
+        log.warning("取込・符号表の保存の後の読み直しを頼めませんでした: project=%s", project_id, exc_info=True)
+        # 取引を閉じる。確定できる時は確定し、中断した取引だけを巻き戻す（巻き戻しは呼び出し側の読んだ行を失効させ、
+        # 応答を作る時の読み込みで落ちる。頼めなかった時は start_reading が書込みを確定済みで、読むだけの取引が残る）
+        try:
+            await db.commit()
+        except Exception:  # noqa: BLE001
+            try:
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+        return None
