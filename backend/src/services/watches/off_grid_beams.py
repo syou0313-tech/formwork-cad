@@ -22,11 +22,11 @@ ALIGNED_TOLERANCE_M（1cm）を超えて離れている物を、階ごとに聞�
 from __future__ import annotations
 
 import math
-import re
-import unicodedata
 from typing import Any
 
 from src.services.grid_positions import ALIGNED_TOLERANCE_M, Grids
+# 取込の吸着（梁の符号の文字から芯の通りを決める）と同じ見分け。描き方の知識 35 の正本はここから辿る
+from src.services.member_schedule_service import SMALL_BEAM_SYMBOL, is_small_beam_symbol  # noqa: F401
 
 from .core import Option, Suspicion, fingerprint_of
 
@@ -36,15 +36,6 @@ TYPES = ("GIR", "FGB")          # 大梁・基礎梁（小梁は通り芯の間�
 TYPE_NAMES = {"GIR": "大梁", "FGB": "基礎梁"}
 CONVENTION = 33
 MAX_LISTED = 12
-# 梁の字が小文字の b の符号（基礎小梁 Fb235・片持ちの基礎小梁 cFb101・小梁 b1・sb1。頭の階の数字 2b1 も）。
-# 大文字の B（FB1・B1）は入れない（図面によって基礎梁・大梁）
-SMALL_BEAM_SYMBOL = re.compile(r"^\d{0,2}[A-Za-z]{0,2}b\d{1,3}[A-Za-z]{0,2}$")
-
-
-def is_small_beam_symbol(name: Any) -> bool:
-    """部材の名前が、梁の字を小文字の b で書いた符号（基礎小梁・小梁）か（描き方の知識 35）"""
-    text = unicodedata.normalize("NFKC", name if isinstance(name, str) else "").strip()
-    return bool(SMALL_BEAM_SYMBOL.match(text))
 
 
 def _text(value: Any) -> str:

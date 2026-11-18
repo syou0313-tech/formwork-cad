@@ -66,6 +66,18 @@ def _dimension_m(value, field: str) -> float | None:
     return number / 1000.0 if number else None
 
 
+# 梁の字が小文字の b の符号（基礎小梁 Fb235・片持ちの基礎小梁 cFb101・小梁 b1・sb1。頭の階の数字 2b1 も）。
+# 大文字の B（FB1・B1）は入れない（図面によって基礎梁・大梁）。一覧の符号は normalize_symbol で大文字に寄せるので、
+# 見分けられるのは部材の名前（図面の文字どおり）だけ（描き方の知識 35）
+SMALL_BEAM_SYMBOL = re.compile(r"^\d{0,2}[A-Za-z]{0,2}b\d{1,3}[A-Za-z]{0,2}$")
+
+
+def is_small_beam_symbol(name) -> bool:
+    """部材の名前（図面の文字どおり）が、梁の字を小文字の b で書いた符号（基礎小梁・小梁）か（描き方の知識 35）"""
+    text = unicodedata.normalize("NFKC", name if isinstance(name, str) else "").strip()
+    return bool(SMALL_BEAM_SYMBOL.match(text))
+
+
 def normalize_symbol(symbol: str) -> str:
     """部材符号の正規化: 全角→半角・大文字化・空白/ハイフン類の除去。
 

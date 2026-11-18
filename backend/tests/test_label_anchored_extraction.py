@@ -1269,3 +1269,74 @@ class TestTruncatedLegacyReadingFallsBackToLabelReading:
             {"success": False, "error_code": "E_AI_RATE_LIMIT", "error": "混雑しています"})
         assert result["status"] == "FAILED" and result["error_code"] == "E_AI_RATE_LIMIT"
         assert calls == ["legacy"] and ai.layout_calls == 0 and rows == []
+
+
+class TestBeamCoreFromLabel:
+    """両端が通りに付いた大梁・基礎梁の線が、吸着の幅（6 画素）より通り芯から離れて答えられた時（計画 §17・描き方の知識 34）。
+
+    外周の通り Y1（一番下）の梁で、符号の文字が線のすぐ外側（建物の外）にあり、AI の線が文字よりさらに外に答えた形
+    （岐阜の YA7 の基礎梁: 文字は通り芯から約 1.0m、線は 2,415mm）。文字は PDF の文字なので位置が正確"""
+
+    @staticmethod
+    def words_with(text, y_px):
+        return [w for w in plan_words() if w["text"] != "G1"] + [word(text, 200, y_px)]
+
+    @staticmethod
+    def outside_line(text, line_px):
+        return {text: {"t": "GIR", "d": "X", "a": [0.103, line_px / HEIGHT], "b": [0.297, line_px / HEIGHT]}}
+
+    @staticmethod
+    async def extract(ai, words, schedule):
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(schedule))
+        service = LabelAnchoredExtractionService(labels_per_request=150, concurrency=2)
+        return await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats, ai, uuid4())
+
+    async def test_girder_read_outside_its_label_is_put_on_the_grid_nearest_the_label(self):
+        # 文字は Y1 の 8 画素（336mm）外、線は 20 画素（840mm）外。文字にも線にも一番近い通り芯は Y1
+        ai = FakeAI(answers=self.outside_line("G1", Y1_PX + 20))
+        result = await self.extract(ai, self.words_with("G1", Y1_PX + 8), SCHEDULE)
+        girder = next(m for m in result["members"] if m["name"] == "G1")
+        assert (girder["from_grid"], girder["to_grid"], girder["grid_y"]) == ("X1", "X2", "Y1")
+        assert girder["relative_y"] == 0.0 and girder["input_evidence"]["placement"]["grid_y"] == "Y1"
+        # AI が読んだ線の位置は捨てずに残す（Y は上が正。画像の下へ 20 画素 = 外へ 0.84m）
+        assert girder["input_evidence"]["grid_from_label"] == {"grid": "Y1", "read_offset_m": -0.84}
+        assert result["label_reading"]["beams_on_grid_by_label"] == 1
+
+    async def test_label_beyond_the_reach_leaves_the_girder_where_it_was_read(self):
+        # 文字が Y1 から 12 画素（頁の長辺の 1.2%）外。届く幅（1.0%）の外なので通り芯に置かず、見張りに任せる
+        ai = FakeAI(answers=self.outside_line("G1", Y1_PX + 22))
+        result = await self.extract(ai, self.words_with("G1", Y1_PX + 12), SCHEDULE)
+        girder = next(m for m in result["members"] if m["name"] == "G1")
+        assert (girder["from_grid"], girder["to_grid"]) == ("X1", "X2") and "grid_y" not in girder
+        assert girder["relative_y"] == pytest.approx(-22 * MM_PER_PIXEL / 1000, abs=1e-3)
+        assert "grid_from_label" not in girder["input_evidence"]
+        assert result["label_reading"]["beams_on_grid_by_label"] == 0
+
+    async def test_footing_small_beam_written_with_lowercase_b_is_not_moved(self):
+        # 基礎小梁は基礎梁と同じ一覧（種類 FGB）に載るが、通り芯の間を走る梁。小文字の b なら文字から通り芯に置かない
+        schedule = [*SCHEDULE, Row("FB1", "FGB")]
+        words = [w for w in plan_words() if w["text"] != "G1"] + [word("Fb1", 200, Y1_PX + 8), word("FB1", 400, Y1_PX + 8)]
+        ai = FakeAI(answers={**self.outside_line("Fb1", Y1_PX + 20),
+                             "FB1": {"t": "GIR", "d": "X", "a": [0.303, (Y1_PX + 20) / HEIGHT],
+                                     "b": [0.497, (Y1_PX + 20) / HEIGHT]}})
+        result = await self.extract(ai, words, schedule)
+        beams = {m["name"]: m for m in result["members"] if m["type"] == "FGB"}
+        assert set(beams) == {"Fb1", "FB1"}
+        assert "grid_y" not in beams["Fb1"] and beams["Fb1"]["relative_y"] == pytest.approx(-0.84, abs=1e-3)
+        assert beams["FB1"]["grid_y"] == "Y1" and beams["FB1"]["relative_y"] == 0.0, "大文字の B の基礎梁は置く"
+        assert result["label_reading"]["beams_on_grid_by_label"] == 1
+
+
+GRID_PAIR = [GridLine("Y1", 100.0, 0.0, True), GridLine("Y2", 130.0, 1.26, True)]
+
+
+@pytest.mark.parametrize(("line_px", "label_px", "lines", "expected"), [
+    (108.0, 106.0, GRID_PAIR, "Y1"),   # 文字も線も Y1 に一番近い・文字は届く幅の中
+    (90.0, 89.0, GRID_PAIR, None),     # 文字が届く幅（10 画素）の外（外周の通りの外側）
+    (112.0, 121.0, GRID_PAIR, None),   # 文字は Y2 に一番近い（9 画素）が、線は Y1 に一番近い（通り芯の間の梁・読み違いの疑い）
+    (100.0, 100.0, GRID_PAIR, "Y1"),   # 文字がちょうど通り芯の上
+    (108.0, 106.0, [], None),          # 通り芯が無い
+])
+def test_snap_by_label_needs_label_and_line_to_agree(line_px, label_px, lines, expected):
+    found = LabelAnchoredExtractionService._snap_by_label(line_px, label_px, lines, 10.0)
+    assert (found.label if found else None) == expected

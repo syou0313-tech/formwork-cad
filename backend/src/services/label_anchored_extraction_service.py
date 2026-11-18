@@ -36,7 +36,7 @@ from src.core.error_codes import user_message
 from src.services.drawing_text_reading import (
     beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets,
 )
-from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
+from src.services.member_schedule_service import STEEL_TYPE, is_small_beam_symbol, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,12 @@ _VOID_TEXT = re.compile(r"階段|吹抜|吹き抜け|^EV\d*$|エレベーター|
 # 符号の文字と、AI が答えた部材の位置のずれの許容（頁の長辺に対する割合）。梁・壁は線からの距離、床板は範囲の外側の余白
 # （A1・1/200 の図面で、紙の上で約 15mm）。これを超える答えは別の部材を指している疑いがあるので部材にしない
 LABEL_NEAR_MEMBER = 0.018
+# 梁の符号の文字から芯の通り芯までの距離の上限（頁の長辺に対する割合。A1・1/200 で紙の上で約 8mm、実寸 約 1.7m）。
+# 両端が通りに付いた大梁・基礎梁の線が吸着の幅で通り芯に付かなかった時、文字がこの幅の中で一番近い通り芯（線にも一番近い物）を
+# 芯にする（描き方の知識 34・計画 §17）。岐阜の 178 本は文字が通り芯から 1.5m 以内、基礎小梁 13/14 本は 3m 以上（区画の真ん中）
+LABEL_GRID_REACH = 0.010
+# 符号の文字から芯の通りを決める梁の種類（大梁・基礎梁。小梁は通り芯の間を走るのが普通）
+LABEL_SNAP_TYPES = ("GIR", "FGB")
 
 
 @dataclass(frozen=True)
@@ -384,6 +390,19 @@ class LabelAnchoredExtractionService:
     def _snap(pixel: float, lines: list[GridLine], tolerance: float) -> GridLine | None:
         nearest = min(lines, key=lambda line: abs(line.pixel - pixel), default=None)
         return nearest if nearest is not None and abs(nearest.pixel - pixel) <= tolerance else None
+
+    @staticmethod
+    def _snap_by_label(line_px: float, label_px: float, lines: list[GridLine], reach: float) -> GridLine | None:
+        """梁の線が吸着の幅で通り芯に付かなかった時の、符号の文字からの芯の通り芯（描き方の知識 34・計画 §17）。
+
+        梁の符号は線のすぐ脇（一番外の通りでは建物の外側）に書かれ、文字の位置は PDF の文字なので正確。AI の線は外周で
+        文字よりさらに外に答えることがある（岐阜の YA7 で 2,415mm）。文字が reach 以内で一番近い通り芯が、線にも一番近い
+        通り芯の時だけ返す（別の通り芯に近い＝通り芯の間を走る梁か読み違いの疑いなので、置かずに見張りに任せる）"""
+        by_label = min(lines, key=lambda line: (abs(line.pixel - label_px), line.label), default=None)
+        by_line = min(lines, key=lambda line: (abs(line.pixel - line_px), line.label), default=None)
+        if by_label is None or by_label != by_line or abs(by_label.pixel - label_px) > reach:
+            return None
+        return by_label
 
     # ------------------------------------------------------------------ 2. AI への依頼
     @staticmethod
@@ -828,9 +847,15 @@ class LabelAnchoredExtractionService:
         anchor_x, anchor_y = anchor["_x"], anchor["_y"]
 
         pad = 0.004
+        label_reach = LABEL_GRID_REACH * max(width_px, height_px)
+        beams_on_grid_by_label = 0
 
-        def place_line(base: dict[str, Any], a: tuple[float, float], b: tuple[float, float]) -> bool:
-            """梁・壁の両端（画像上の位置）から、通り芯上の位置・長さ・図面の上の枠を base に入れる。短すぎれば False"""
+        def place_line(base: dict[str, Any], a: tuple[float, float], b: tuple[float, float],
+                       label: PlanLabel | None = None) -> bool:
+            """梁・壁の両端（画像上の位置）から、通り芯上の位置・長さ・図面の上の枠を base に入れる。短すぎれば False。
+
+            label を渡すと（両端が通りに付いた大梁・基礎梁）、線が吸着の幅で通り芯に付かない時に符号の文字から芯の通りを決める"""
+            nonlocal beams_on_grid_by_label
             ax, ay, bx, by = a[0] * width_px, a[1] * height_px, b[0] * width_px, b[1] * height_px
             direction = "X" if abs(ax - bx) >= abs(ay - by) else "Y"
             if direction == "X":
@@ -845,6 +870,15 @@ class LabelAnchoredExtractionService:
                 return False
             on_line = self._snap(across, across_lines, tolerance)
             first, last = self._snap(start, along_lines, tolerance), self._snap(end, along_lines, tolerance)
+            if (on_line is None and label is not None and first is not None and last is not None
+                    and first.label != last.label):
+                label_px = label.y * height_px if direction == "X" else label.x * width_px
+                on_line = self._snap_by_label(across, label_px, across_lines, label_reach)
+                if on_line is not None:
+                    beams_on_grid_by_label += 1
+                    # AI が読んだ線の位置は捨てずに残す（通り芯からの離れ・実寸 m。黙って捨てない）
+                    base["input_evidence"]["grid_from_label"] = {
+                        "grid": on_line.label, "read_offset_m": round(to_world_across(across) - on_line.position, 3)}
             across_world = on_line.position if on_line else to_world_across(across)
             base["direction"] = direction
             placement = base["input_evidence"]["placement"]
@@ -946,7 +980,9 @@ class LabelAnchoredExtractionService:
                 members.append(base)
                 slab_labels.append((label, base))
                 continue
-            if not place_line(base, a, b):
+            snap_label = (label if member_type in LABEL_SNAP_TYPES and not is_small_beam_symbol(label.symbol)
+                          else None)
+            if not place_line(base, a, b, snap_label):
                 unplaced.append(label)
                 continue
             if member_type in ("GIR", "BEM", "FGB"):
@@ -1035,6 +1071,8 @@ class LabelAnchoredExtractionService:
             "unplaced_labels": [{"symbol": label.text, "x": label.x, "y": label.y} for label in unplaced[:200]],
             "position_mismatch": mismatched, "rechecked": len(suspects), "recheck_fixed": recheck_fixed,
             "beam_tops_from_notes": beam_tops_from_notes, "beam_tops_special": beam_tops_special,
+            # 線が吸着の幅で通り芯に付かず、符号の文字から芯の通りを決めた大梁・基礎梁の本数（計画 §17）
+            "beams_on_grid_by_label": beams_on_grid_by_label,
             "default_levels": default_levels,
             # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
             "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}
