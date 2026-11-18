@@ -1,0 +1,49 @@
+{
+ "started_at_utc": "2026-11-18T08:33:04.004592+00:00",
+ "label": "fbsmall1",
+ "git_head": "0acc92cff3d354d353f948c50f2ae3ff3b58482e",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/drawing_conventions.py",
+  " M backend/src/services/watches/off_grid_beams.py",
+  " M backend/tests/test_watch_off_grid_beams.py",
+  " M docs/DRAWING_CONVENTIONS.md"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "01890633d373813b447cb9e4c7a89dd2b6428c63409f59e6ba54f4f2fd810a09",
+ "conventions_doc_sha256": "4864deaa707179d1c1d4df35f9efe8bd5ef528d7e4a411f72fcab3a5a0826077",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1593.5,
+ "alembic_ran": true,
+ "summary_line": "=========== 6006 passed, 2 skipped, 2 warnings in 1674.03s (0:27:54) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "2",
+   "tests": "6008",
+   "time": "1673.971",
+   "timestamp": "2026-11-18T08:33:19.718116+00:00",
+   "hostname": "59b358404efc"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-18T09:01:24.279232+00:00"
+}
