@@ -28,6 +28,10 @@
 より下の部材だけを `members_in_story` で渡す（境は `story_bounds`。1 つ下が一番低い基礎の階なら下は絞らない）（1 階分離れた面を拾わず「下が無い・上が無い」として聞く）。外した数は pages の
 out_of_story に残す。--story all は前の数え方。
 
+下が無い・上が無いの中身（2026-11-18〜・読むだけ）: 聞く行の near に、その階の中で区間の長さと重なる横の部材のうち、厚さの向きに
+壁から --reach-mm 以内の物（in_story・全長に並ぶ物を先に 3 つ。種類・すき間 gap_mm・壁の内側〈grid〉か外〈out〉か・面の高さの
+階からの差 face_mm・区間を覆う割合 along）と、階の境で外した部材のうち真下・真上の物（other_story）を出す。作る値・理由は変えない。
+
 答えの高さ: 答えの区間に height_mm があればそれ、無ければ --default-koshi-mm（岐阜の答えの kinds の「床から 650」）。
 垂壁は height_mm（全部の区間にある）。全高は高さを使わない。腰壁の高さは床から（関数の決めと同じ）、垂壁は梁の下から。
 
@@ -187,6 +191,34 @@ def grid_model(frame: dict, grid: dict, size: tuple[float, float], name: str):
     return None, None, None
 
 
+def near_faces(section: dict, typed, *, upper: bool, elevation: float, grid_line: float | None,
+               reach: float, limit: int = 3) -> list[dict]:
+    """下が無い・上が無い区間の中身（2026-11-18・計画 §12）。区間の通りの間（壁の向き）と重なる横の部材のうち、
+    厚さの向きに壁から reach（m）以内の物を、区間の長さの半分以上に並ぶ物を先に、壁に近い順に limit 個（直交して
+    通りで止まる梁の端に、並ぶ梁が押し出されないように）。読むだけ（作る値・聞く理由は変えない）。
+
+    gap_mm: 部材と壁の平面の矩形の厚さの向きのすき間（0 は重なる）。side: grid＝部材が壁と通り芯の間（壁の内側）、
+    out＝壁より外、on＝重なる。face_mm: 下は天端・上は下端の、壁のある階の高さからの差。along: 区間の長さを覆う割合"""
+    axis, lo, hi = section["axis"], *sorted((section["start"], section["end"]))
+    w0, w1 = section["line"] - section["thickness"] / 2, section["line"] + section["thickness"] / 2
+    inward = 0 if grid_line is None else (1 if grid_line > section["line"] else -1)
+    out = []
+    for t, b in typed:
+        a0, a1, c0, c1 = (b.x0, b.x1, b.y0, b.y1) if axis == "x" else (b.y0, b.y1, b.x0, b.x1)
+        share = _overlap(a0, a1, lo, hi) / (hi - lo) if hi > lo else 0.0
+        if share <= 0.01:
+            continue
+        gap = max(c0 - w1, w0 - c1, 0.0)
+        if gap > reach:
+            continue
+        mid = (c0 + c1) / 2
+        side = "on" if gap == 0 else ("grid" if inward and (mid - section["line"]) * inward > 0 else "out")
+        out.append({"type": t, "gap_mm": round(gap * 1000, 1), "side": side,
+                    "face_mm": round(((b.z0 if upper else b.z1) - elevation) * 1000, 1),
+                    "width_mm": round((c1 - c0) * 1000, 1), "along": round(min(share, 1.0), 3)})
+    return sorted(out, key=lambda m: (m["along"] < 0.5, m["gap_mm"], -m["along"]))[:limit]
+
+
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
                default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note",
                stand: str = "feet", story: str = "within"):
@@ -212,6 +244,7 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
     # 柱のある階の 1 つ下の階の高さ。一番低い階は None（最下階の柱の決めに任せる）
     story_floor = max((e for _, e in floors_sorted if e < elevation - 0.001), default=None)
     dropped = {"below": 0, "above": 0}
+    all_below_typed, all_above_typed = below_typed, above_typed
     if story == "within":
         # 壁の下・上を、その階の中に面がある部材に絞る（1 階分離れた面を拾わない・外した数は pages に残す）
         lower_bound, upper_bound = story_bounds(elevation, [e for _, e in floors_sorted])
@@ -298,6 +331,19 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                            bridged=got["bridged"])
             else:
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
+            if got.get("code") in ("no_bottom", "no_top"):
+                # 中身: その階の近くの部材（厚さの向きに reach 以内）と、階の境で外した部材のうち真下・真上の物
+                upper = got["code"] == "no_top"
+                kept = above_typed if upper else below_typed
+                every = all_above_typed if upper else all_below_typed
+                kept_ids = {id(b) for _, b in kept}
+                gl = row["section"]["grid_line"]
+                row["near"] = {
+                    "in_story": near_faces(row["section"], kept, upper=upper, elevation=elevation, grid_line=gl,
+                                           reach=reach_mm / 1000.0),
+                    "other_story": near_faces(row["section"], [(t, b) for t, b in every if id(b) not in kept_ids],
+                                              upper=upper, elevation=elevation, grid_line=gl, reach=0.0),
+                }
     return rows, {"stood": stood, "middle": middle, "below": len(below), "above": len(above), "straddle": straddle,
                   "out_of_story": dropped,
                   "columns": len(columns), "walls": len(walls)}
