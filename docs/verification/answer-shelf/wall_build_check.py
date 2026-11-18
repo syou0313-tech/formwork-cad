@@ -33,7 +33,10 @@ out_of_story に残す。--story all は前の数え方。
 階からの差 face_mm・区間を覆う割合 along）と、階の境で外した部材のうち真下・真上の物（other_story）を出す。作る値・理由は変えない。
 
 答えの高さ: 答えの区間に height_mm があればそれ、無ければ --default-koshi-mm（岐阜の答えの kinds の「床から 650」）。
-垂壁は height_mm（全部の区間にある）。全高は高さを使わない。腰壁の高さは床から（関数の決めと同じ）、垂壁は梁の下から。
+垂壁は height_mm（全部の区間にある）。全高は高さを使わない。垂壁は梁の下から。
+腰壁の高さの基準（--koshi-from・2026-11-18〜・計画 §18）: 既定 floor＝その階の FL（関数の既定・軸組図の寸法の書き方）。
+bottom は前の数え方（壁の下端から）。要約の koshi_datum に、作れた腰壁の壁の下端の FL からの差（mm）ごとの区間の数と、
+基準を FL にしたことで開口の下端が上がった量（mm）ごとの数を出す。
 
 使い方（網なし・製品のコードは読むだけで載せる）:
   docker run --rm --network none --memory 3g -v <作業ツリー>/backend:/app:ro -v <作業ツリー>/docs/verification/answer-shelf:/tool:ro \\
@@ -221,7 +224,7 @@ def near_faces(section: dict, typed, *, upper: bool, elevation: float, grid_line
 
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
                default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note",
-               stand: str = "feet", story: str = "within"):
+               stand: str = "feet", story: str = "within", koshi_from: str = "floor"):
     from src.services.wall_answer_build import (WallAnswer, WallSection, build_wall_from_answer, members_in_story,
                                                 stand_columns_on_feet, story_bounds, thicken_to_wall_face)
     face_note = (record.get("measures") or {}).get("wall_face")
@@ -296,7 +299,8 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
             section = WallSection(axis="x" if orient == "h" else "y", line=line_m, start=ends[0][1], end=ends[1][1],
                                   thickness=thickness)
             if kind == "koshi":
-                answer_value = WallAnswer("koshi", koshi=(entry.get("height_mm") or default_koshi_mm) / 1000.0)
+                answer_value = WallAnswer("koshi", koshi=(entry.get("height_mm") or default_koshi_mm) / 1000.0,
+                                          koshi_from=koshi_from)
                 row["height_source"] = "answer" if entry.get("height_mm") else "default"
             elif kind == "tare":
                 answer_value = WallAnswer("tare", tare=(entry["height_mm"] / 1000.0) if entry.get("height_mm") else None)
@@ -319,7 +323,7 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                         use_above = beams + others
                 row["thickened"] = counts
             got = build_wall_from_answer(section, answer_value, columns=use_columns, below=use_below, above=use_above,
-                                         walls=walls)
+                                         walls=walls, floor_level=elevation)
             row.update(section={"axis": section.axis, "line": round(line_m, 4), "start": round(section.start, 4),
                                 "end": round(section.end, 4), "thickness": round(thickness, 4),
                                 "grid_line": round(grid_m, 4) if grid_axis == across_axis else None,
@@ -328,7 +332,10 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                        place=main.get("place"), status=got["status"], code=got.get("code"), reason=got.get("reason"))
             if got["status"] == "build":
                 row.update(inner=got["inner"], opening=got["opening"], grid_length=round(abs(section.end - section.start), 4),
-                           bridged=got["bridged"])
+                           bridged=got["bridged"], koshi_datum=got["koshi_datum"])
+                if kind == "koshi" and got["opening"]:
+                    # 基準を FL にしたことで開口の下端が上がった量（壁の下端から測った時との差・m）
+                    row["koshi_shift"] = round(got["opening"]["offset_z"] - answer_value.koshi, 4)
             else:
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
             if got.get("code") in ("no_bottom", "no_top"):
@@ -362,6 +369,13 @@ def summarize(rows):
                      "other": dict(collections.Counter(r["status"] for r in found if r.get("status") not in ("build", "ask"))),
                      "by_place": dict(sorted(collections.Counter(f'{r.get("place")}:{r.get("code") or r.get("status")}'
                                                                  for r in found).items()))}
+    built = [r for r in rows if r["kind"] == "腰壁" and not r["uncertain"] and r.get("status") == "build"]
+    out["koshi_datum"] = {
+        "bottom_from_floor_mm": dict(sorted(collections.Counter(
+            "none" if r["koshi_datum"]["bottom_from_floor"] is None else round(r["koshi_datum"]["bottom_from_floor"] * 1000)
+            for r in built).items(), key=lambda kv: str(kv[0]))),
+        "shift_mm": dict(sorted(collections.Counter(round(r.get("koshi_shift", 0.0) * 1000) for r in built).items())),
+    }
     return out
 
 
@@ -384,6 +398,8 @@ def main():
     parser.add_argument("--story", choices=("within", "all"), default="within",
                         help="within: 壁の下・上の部材を、その階の中に面がある物に絞る（2026-11-18 から・members_in_story）。"
                              "all: 階の中ほどより下・上の全部（前の数え方）")
+    parser.add_argument("--koshi-from", choices=("floor", "bottom"), default="floor",
+                        help="floor: 腰壁の高さをその階の FL から測る（2026-11-18 から・関数の既定）。bottom: 壁の下端から（前の数え方）")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -421,7 +437,7 @@ def main():
             continue
         page_rows, info = check_page(page, answer, grid, wall_record, frame, boxes, floors_sorted,
                                      args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken,
-                                     args.stand, args.story)
+                                     args.stand, args.story, args.koshi_from)
         rows.extend(page_rows)
         pages[page] = {"status": "ok", "bands": len(wall_record["bands"]), **info,
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
@@ -433,7 +449,7 @@ def main():
                                            if isinstance(p, dict) and p.get("wall_bands")), None),
                    "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at,
                    "thicken": args.thicken, "stand": args.stand,
-                   "story": args.story},
+                   "story": args.story, "koshi_from": args.koshi_from},
         "members_without_size": skipped,
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,

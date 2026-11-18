@@ -26,8 +26,10 @@ BEAM = Box(0.3, 4.3, -0.2, 0.2, 3.0, 3.6)
 X_SECTION = WallSection("x", line=0.0, start=0.0, end=4.6, thickness=0.2)
 
 
-def _build(answer, section=X_SECTION, columns=COLS, below=(SLAB,), above=(BEAM,), walls=()):
-    return build_wall_from_answer(section, answer, columns=columns, below=below, above=above, walls=walls)
+def _build(answer, section=X_SECTION, columns=COLS, below=(SLAB,), above=(BEAM,), walls=(), floor_level=0.0):
+    # 既定の形の FL は 0（床板の天端と同じ）。腰壁の高さを FL から測る既定の答えでは、壁の下端からと同じ値になる
+    return build_wall_from_answer(section, answer, columns=columns, below=below, above=above, walls=walls,
+                                  floor_level=floor_level)
 
 
 @pytest.mark.parametrize("answer, opening", [
@@ -121,8 +123,13 @@ def test_upper_column_stands_on_the_slab_10mm_below_floor_level_and_the_wall_is_
     got = _build(WallAnswer("koshi", koshi=0.9), columns=cols, below=(FL10_SLAB,))
     assert got["status"] == "build", got
     assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, -0.01, 3.0)
-    # 腰壁 0.9 は壁の下端（床板の天端 FL−10）から → 開口の高さ 3.01 − 0.9 = 2.11
+    # 腰壁 0.9 は FL（0）から（既定・軸組図の寸法の書き方）→ 壁の下端（FL−10）から 0.91・開口の高さ 3.01 − 0.91 = 2.1
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.91, "width": 4.0, "height": 2.1}
+    assert got["koshi_datum"] == {"from": "floor", "bottom_from_floor": -0.01}
+    # 壁の下端から測る答えを選ぶと、前の決めの値（0.9・開口の高さ 3.01 − 0.9 = 2.11）
+    got = _build(WallAnswer("koshi", koshi=0.9, koshi_from="bottom"), columns=cols, below=(FL10_SLAB,))
     assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.9, "width": 4.0, "height": 2.11}
+    assert got["koshi_datum"] == {"from": "bottom", "bottom_from_floor": -0.01}
 
 
 @pytest.mark.parametrize("below, story_floor", [
@@ -240,6 +247,49 @@ def test_answers_that_leave_no_opening_or_are_not_heights_are_asked_again(answer
     assert (got["status"], got["code"]) == ("ask", code), got
 
 
+# --- 腰壁の高さの基準（計画 §18）。軸組図の寸法は FL から（岐阜 43 頁: 1 階の 1,150 は 1FL から・壁は基礎梁の天端 1FL−400 から立つ）
+# 手計算の形: 1 階の壁が基礎梁の天端（FL−0.4）から梁の下端 3.0 まで（内法の高さ 3.4・長さ 4.0）
+FOOTING_BEAM = Box(0.3, 4.3, -0.3, 0.3, -1.4, -0.4)
+FOOTING_COLS = [Box(-0.3, 0.3, -0.3, 0.3, -1.4, 3.6), Box(4.3, 4.9, -0.3, 0.3, -1.4, 3.6)]
+
+
+@pytest.mark.parametrize("answer, offset_z, height", [
+    # FL から 1.15 → 壁の下端から 0.4 + 1.15 = 1.55・開口 3.4 − 1.55 = 1.85
+    (WallAnswer("koshi", koshi=1.15), 1.55, 1.85),
+    # 壁の下端から 1.15 を選ぶ → 開口 3.4 − 1.15 = 2.25（同じ答えの数で開口が 0.4 下がる＝FL を基準にする理由）
+    (WallAnswer("koshi", koshi=1.15, koshi_from="bottom"), 1.15, 2.25),
+    # 腰壁＋垂壁: FL から 1.15・梁の下から 0.6 → 開口 3.4 − 1.55 − 0.6 = 1.25
+    (WallAnswer("koshi_tare", koshi=1.15, tare=0.6), 1.55, 1.25),
+    # 垂壁だけは FL に関わらない（梁の下から）
+    (WallAnswer("tare", tare=0.6), 0.0, 2.8),
+])
+def test_koshi_height_is_measured_from_floor_level_unless_the_bottom_is_chosen(answer, offset_z, height):
+    got = _build(answer, columns=FOOTING_COLS, below=(FOOTING_BEAM,))
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, -0.4, 3.0)
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": offset_z, "width": 4.0, "height": height}
+    assert got["koshi_datum"] == {"from": answer.koshi_from, "bottom_from_floor": -0.4}
+
+
+def test_koshi_from_floor_needs_the_floor_level_and_a_top_above_the_wall_bottom():
+    # FL が分からなければ、FL から測る腰壁は作らずに聞く（垂壁・全高・壁の下端から測る腰壁は作れる）
+    assert _build(WallAnswer("koshi", koshi=0.9), floor_level=None)["code"] == "no_floor_level"
+    assert _build(WallAnswer("koshi", koshi=0.9), floor_level=math.nan)["code"] == "no_floor_level"
+    assert _build(WallAnswer("tare", tare=0.6), floor_level=None)["status"] == "build"
+    assert _build(WallAnswer("tare", tare=0.6), floor_level=math.nan)["koshi_datum"]["bottom_from_floor"] is None
+    assert _build(WallAnswer("full"), floor_level=None)["koshi_datum"] == {"from": "floor", "bottom_from_floor": None}
+    assert _build(WallAnswer("koshi", koshi=0.9, koshi_from="bottom"), floor_level=None)["opening"]["offset_z"] == 0.9
+    # 壁の下端が FL より 1.0 上（FL＝−1.0）で、FL から 0.9 → 腰壁の上端が壁の下端より下＝聞き直す
+    got = _build(WallAnswer("koshi", koshi=0.9), floor_level=-1.0)
+    assert (got["code"], got["bottom_from_floor"]) == ("koshi_below_bottom", 1.0)
+    # 境: FL から 1.0 ちょうどは壁の下端と同じ高さ＝腰壁が残らない・1.002 は残る（0.002 > 判定の幅 0.001）
+    assert _build(WallAnswer("koshi", koshi=1.0), floor_level=-1.0)["code"] == "koshi_below_bottom"
+    assert _build(WallAnswer("koshi", koshi=1.002), floor_level=-1.0)["opening"]["offset_z"] == 0.002
+    # FL の上の高さが内法を超える（FL＝−0.4・FL から 3.4 → 壁の下端から 3.0）＝開口が残らない
+    assert _build(WallAnswer("koshi", koshi=3.4), floor_level=-0.4)["code"] == "no_opening_height"
+    assert _build(WallAnswer("koshi", koshi=0.9, koshi_from="fl"))["code"] == "unknown_koshi_from"  # type: ignore[arg-type]
+
+
 def test_heights_of_the_other_kind_are_ignored():
     # 腰壁の答えに垂壁の高さが残っていても使わない（種類が正）
     assert _build(WallAnswer("koshi", koshi=0.9, tare=5.0))["opening"]["height"] == 2.1
@@ -254,15 +304,17 @@ def _member(floor, name, mtype, b: Box):
                   pos_y=round((b.y0 + b.y1) / 2, 4), pos_z=round((b.z0 + b.z1) / 2, 4), is_confirmed=True)
 
 
-@pytest.mark.parametrize("answer, form, volume", [
+@pytest.mark.parametrize("answer, floor_level, form, volume", [
     # 手計算: 型枠 = 2 ×（4.0 × 3.0 − 開口）・体積 = 0.2 ×（4.0 × 3.0 − 開口）
-    (WallAnswer("koshi", koshi=0.9), 2 * (12.0 - 4.0 * 2.1), 0.2 * (12.0 - 4.0 * 2.1)),
-    (WallAnswer("tare", tare=0.6), 2 * (12.0 - 4.0 * 2.4), 0.2 * (12.0 - 4.0 * 2.4)),
-    (WallAnswer("koshi_tare", koshi=0.9, tare=0.6), 2 * (12.0 - 4.0 * 1.5), 0.2 * (12.0 - 4.0 * 1.5)),
-    (WallAnswer("full"), 2 * 12.0, 0.2 * 12.0),
+    (WallAnswer("koshi", koshi=0.9), 0.0, 2 * (12.0 - 4.0 * 2.1), 0.2 * (12.0 - 4.0 * 2.1)),
+    # FL が壁の下端より 0.4 上（基礎梁の天端から立つ壁の形）: 腰壁 FL から 0.9 → 下端から 1.3・開口 3.0 − 1.3 = 1.7
+    (WallAnswer("koshi", koshi=0.9), 0.4, 2 * (12.0 - 4.0 * 1.7), 0.2 * (12.0 - 4.0 * 1.7)),
+    (WallAnswer("tare", tare=0.6), 0.0, 2 * (12.0 - 4.0 * 2.4), 0.2 * (12.0 - 4.0 * 2.4)),
+    (WallAnswer("koshi_tare", koshi=0.9, tare=0.6), 0.0, 2 * (12.0 - 4.0 * 1.5), 0.2 * (12.0 - 4.0 * 1.5)),
+    (WallAnswer("full"), 0.0, 2 * 12.0, 0.2 * 12.0),
 ])
 async def test_built_wall_and_opening_calculate_without_overlap_errors(
-    answer, form, volume, async_db_session, test_organization, test_user,
+    answer, floor_level, form, volume, async_db_session, test_organization, test_user,
 ):
     db = async_db_session
     project = Project(id=uuid4(), name=f"答えの壁 {answer.kind}", organization_id=test_organization.id,
@@ -272,7 +324,7 @@ async def test_built_wall_and_opening_calculate_without_overlap_errors(
     await db.flush()
     db.add_all([_member(floor, f"C{i}", "COL", c) for i, c in enumerate(COLS)]
                + [_member(floor, "S1", "SLB", SLAB), _member(floor, "G1", "GIR", BEAM)])
-    got = _build(answer)
+    got = _build(answer, floor_level=floor_level)
     assert got["status"] == "build", got
     wall = Member(id=uuid4(), floor_id=floor.id, name="W", type="WAL", is_confirmed=True, **got["wall"])
     db.add(wall)

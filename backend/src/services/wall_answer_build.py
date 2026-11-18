@@ -8,8 +8,11 @@
   既にある壁と重なる）は作らず、理由を付けて聞く。
 
 答えの高さの測り方（質問の文と同じ。この関数の決め）:
-- 腰壁の高さは、壁の下端（下の部材の天端）から上へ。
-- 垂壁の高さは、壁の上端（上の部材の下端）から下へ。
+- 腰壁の高さは、既定でその階の床の高さ（FL・``floor_level``）から上へ（``koshi_from="floor"``）。軸組図の寸法の
+  連なりは FL の線から測る（岐阜の軸組図 43 頁: 1 階の 1,150 は 1FL から・壁の下の基礎梁の天端 1FL−400 からではない。
+  2 階の 650 は 2FL から・梁の天端 FL−10 からではない。計画 §18）。床の天端が下がる所で、図面が下がった天端から
+  寸法を書く時（岐阜の 4 階 YA2「4FL−190 の床から 750」）は ``koshi_from="bottom"``（壁の下端＝下の部材の天端から）を選ぶ。
+- 垂壁の高さは、壁の上端（上の部材の下端）から下へ（軸組図の「梁の下に 490」の書き方）。
 - 全高は開口を作らない。開口を読んでいないので ``openings_read`` は False（帳票の未確定の文に出す側の材料）。
 
 この関数は DB に触れない。座標はすべて同じ座標系の m（呼ぶ側が部材の箱と通りを揃えて渡す）。
@@ -30,6 +33,8 @@ ROUND = 4            # 作る値の丸め（m・0.1mm。部材の位置の丸め
 
 Kind = Literal["full", "koshi", "tare", "koshi_tare"]
 KINDS = ("full", "koshi", "tare", "koshi_tare")
+KoshiFrom = Literal["floor", "bottom"]
+KOSHI_FROM = ("floor", "bottom")
 
 
 @dataclass(frozen=True)
@@ -57,8 +62,9 @@ class WallSection:
 @dataclass(frozen=True)
 class WallAnswer:
     kind: Kind
-    koshi: float | None = None    # 腰壁の高さ（m・下端から）
+    koshi: float | None = None    # 腰壁の高さ（m・koshi_from から）
     tare: float | None = None     # 垂壁の高さ（m・上端から）
+    koshi_from: KoshiFrom = "floor"   # 腰壁の高さの基準: "floor"＝その階の FL・"bottom"＝壁の下端（下の部材の天端）
 
 
 def _ask(code: str, reason: str, **detail: Any) -> dict[str, Any]:
@@ -255,19 +261,25 @@ def members_in_story(below: Iterable[Box], above: Iterable[Box], *, story_floor:
 
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
                            below: Iterable[Box], above: Iterable[Box],
-                           walls: Iterable[Box] = ()) -> dict[str, Any]:
+                           walls: Iterable[Box] = (), floor_level: float | None = None) -> dict[str, Any]:
     """答えから 1 枚の壁＋開口の作る値を返す。作れない時は ``{"status": "ask", "code", "reason"}``。
 
     columns: 柱の箱。below: 壁の下にある部材（床板・梁・基礎梁・基礎）の箱。above: 壁の上にある部材（梁・床板）の箱。
-    walls: 既にある壁の箱（重なれば作らない）。
+    walls: 既にある壁の箱（重なれば作らない）。floor_level: その階の床の高さ（FL・m・部材の箱と同じ座標）。
+    腰壁の高さを FL から測る答え（``koshi_from="floor"``・既定）では要る（無ければ聞く）。
 
     作れる時: ``{"status": "build", "box", "wall": {pos_x, pos_y, pos_z, width, depth, height},
     "opening": {offset_x, offset_z, width, height} | None, "openings_read": bool, "inner": {...}}``。
     ``wall`` は部材の列の形（width は X の幅・depth は Y の幅）。開口は区間の幅いっぱい（offset_x=0）なので、
-    壁のどちらの端を基準に測っても同じ位置になる。
+    壁のどちらの端を基準に測っても同じ位置になる。``koshi_datum`` は腰壁の高さの基準と、壁の下端の FL からの差
+    （``bottom_from_floor``・m・負が FL より下。FL が無ければ None）。開口の offset_z は常に壁の下端から。
     """
     if answer.kind not in KINDS:
         return _ask("unknown_kind", f"壁の種類「{answer.kind}」を作れない")
+    if answer.koshi_from not in KOSHI_FROM:
+        return _ask("unknown_koshi_from", f"腰壁の高さの基準「{answer.koshi_from}」が分からない")
+    if floor_level is not None and not math.isfinite(floor_level):
+        floor_level = None          # 数でない FL は無いのと同じ（FL から測る腰壁だけが聞く）
     axis = section.axis
     if axis not in ("x", "y"):
         return _ask("unknown_axis", "区間の向きが分からない")
@@ -335,6 +347,14 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
                 return _ask("bad_height", "腰壁・垂壁の高さの答えが正の数でない", field=name)
             heights[name] = float(value)
         koshi, tare = heights.get("koshi", 0.0), heights.get("tare", 0.0)
+        if "koshi" in heights and answer.koshi_from == "floor":
+            # FL から測った腰壁の高さを、壁の下端からの高さに直す（壁の下端が FL−400 なら +0.4）
+            if floor_level is None:
+                return _ask("no_floor_level", "腰壁の高さを床（FL）から測るが、その階の床の高さが分からない")
+            koshi = floor_level + koshi - z0
+            if koshi <= TOL:
+                return _ask("koshi_below_bottom", "FL から測った腰壁の上端が、壁の下端（下の部材の天端）以下",
+                            bottom_from_floor=round(z0 - floor_level, ROUND))
         opening_height = height - koshi - tare
         if opening_height <= TOL:
             return _ask("no_opening_height", "腰壁と垂壁の高さの合計が、床の天端から梁の下端までの高さ以上",
@@ -356,4 +376,6 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
                   "bottom": round(z0, ROUND), "top": round(z1, ROUND)},
         # 接する幅より細いすき間をつないだ所（下・上の面ごと。無ければ空）。作った壁の値は変えない・聞く時と同じ形
         "bridged": {"bottom": gaps0, "top": gaps1},
+        "koshi_datum": {"from": answer.koshi_from,
+                        "bottom_from_floor": None if floor_level is None else round(z0 - floor_level, ROUND)},
     }

@@ -158,6 +158,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("watches.off_grid_beams.is_small_beam_symbol",),
                       ("test_watch_off_grid_beams.py",),
                       found_in="実務の構造図一式（4 階建て）の基礎伏図"),
+    DrawingConvention(36, "軸組図の高さの寸法は FL の線から連なりで書かれる（腰壁「650」・窓「2,840」）。壁の下の部材の天端（梁の天端 FL−10・基礎梁の天端 FL−400）からではない。床の天端が下がる所は、下がった天端から書くことがある", True,
+                      ("wall_answer_build.build_wall_from_answer", "wall_answer_build.KOSHI_FROM"),
+                      ("test_wall_answer_build.py",),
+                      found_in="実務の構造図一式（4 階建て）の軸組図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
