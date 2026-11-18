@@ -7,7 +7,7 @@ import pytest
 
 from src.services.wall_answer_build import Box, WallAnswer, WallSection
 from src.services.wall_sections import (band_line, build_section, column_shifts, grid_position, member_boxes,
-                                        story_boxes, wall_section)
+                                        section_keys, story_boxes, wall_section)
 
 
 def _m(id_, type_, floor, w, d, h, x, y, z, **extra):
@@ -160,3 +160,49 @@ def test_build_section_wall_face_thickens_columns_and_along_beams_but_not_upstan
     thick = build_section(story_u, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
                           face_mm=730, thicken_upstand=True)
     assert thick["used"]["thickened"]["below"] == 1 and thick["status"] == "build"
+
+
+# 区間の鍵（段A の A-2 の前段・2026-11-19）。頁の割合 → 図の座標: x = 100 × 割合、y = 10 − 100 × 割合
+_KEY_FRAME = {"model_x": {"X1": 0.0, "X2": 6.0, "X3": 12.0}, "model_y": {"Y1": 0.0, "Y2": 8.0},
+              "fit_x": {"slope": 100.0, "intercept": 0.0}, "fit_y": {"slope": -100.0, "intercept": 10.0}}
+
+
+def _hband(x0_m, x1_m, y_m):
+    """横の帯（図の座標 m）を頁の割合の箱にする。厚さは 0.2m"""
+    fy0, fy1 = (10.0 - (y_m + 0.1)) / 100.0, (10.0 - (y_m - 0.1)) / 100.0
+    return {"orient": "h", "box": [x0_m / 100.0, fy0, x1_m / 100.0, fy1]}
+
+
+def _vband(x_m, y0_m, y1_m):
+    return {"orient": "v", "box": [(x_m - 0.1) / 100.0, (10.0 - y1_m) / 100.0, (x_m + 0.1) / 100.0,
+                                   (10.0 - y0_m) / 100.0]}
+
+
+def test_section_keys_split_long_band_by_product_grid_bays():
+    # Y1 の上（0.1m ずれ）を X1〜X3 の 12m 通しで走る帯 → X1-X2・X2-X3 の 2 区間（どちらも全部覆う）
+    # X2 の上を Y1〜Y2 の 8m 走る縦の帯 → X2 の Y1-Y2
+    got = section_keys([_hband(0.0, 12.0, 0.1), _vband(6.0, 0.0, 8.0)], _KEY_FRAME)
+    assert got["code"] is None and got["off_grid"] == []
+    assert [(k["line"], k["start"], k["end"], k["share"], k["band"]) for k in got["keys"]] == [
+        ("X2", "Y1", "Y2", 1.0, 1), ("Y1", "X1", "X2", 1.0, 0), ("Y1", "X2", "X3", 1.0, 0)]
+
+
+def test_section_keys_need_half_of_bay_and_sum_bands_split_at_columns():
+    bands = [
+        _hband(0.3, 2.7, 0.0), _hband(3.3, 5.7, 0.0),   # 柱で切れた 2 本: (2.4 + 2.4) / 6 = 0.8 → X1-X2。主は先の帯（同じ長さ）
+        _hband(6.0, 8.5, 0.0),                          # 2.5 / 6 = 0.417 < 0.5 → X2-X3 は鍵にしない
+        _hband(0.0, 2.0, 8.0), _hband(0.0, 2.0, 8.05),  # 同じ所の 2 本は重ねて数えない: 2 / 6 = 0.333 → 鍵にしない
+    ]
+    got = section_keys(bands, _KEY_FRAME)
+    assert [(k["line"], k["start"], k["end"], k["share"], k["band"]) for k in got["keys"]] == [("Y1", "X1", "X2", 0.8, 0)]
+    assert got["short"] == [{"line": "Y1", "start": "X2", "end": "X3", "share": 0.417},
+                            {"line": "Y2", "start": "X1", "end": "X2", "share": 0.333}]
+
+
+def test_section_keys_leave_off_grid_bands_and_missing_frame():
+    # Y1（0）と Y2（8）の間の 3.0m の帯は、近い通りまで 1.1m より遠い → 鍵にせず帯の番号を残す
+    got = section_keys([_hband(0.0, 6.0, 3.0), _hband(0.0, 6.0, 1.0)], _KEY_FRAME)
+    assert got["off_grid"] == [0]
+    assert [(k["line"], k["start"], k["end"]) for k in got["keys"]] == [("Y1", "X1", "X2")]
+    assert section_keys([_hband(0.0, 6.0, 0.0)], {**_KEY_FRAME, "fit_y": None})["code"] == "no_fit"
+    assert section_keys([_hband(0.0, 6.0, 0.0)], {**_KEY_FRAME, "model_x": {"X1": 0.0}})["keys"] == []

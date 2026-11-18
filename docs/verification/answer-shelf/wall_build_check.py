@@ -338,6 +338,47 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
     return rows, sb.counts()
 
 
+def key_counts(answer: dict, record: dict, frame: dict, reach_mm: float) -> dict:
+    """製品の区間の鍵（`wall_sections.section_keys`・製品の通りと帯だけ）で、人の答えの区間がいくつ引けるか（段A の A-2 の前段・
+    2026-11-19）。人の答えの行（要確認を除く）を、鍵がある・覆いが半分未満（short）・製品の通りに名前が無い・帯が無いに分ける。
+    人の答えに無い製品の鍵の数も出す（答えの無い区間＝全高の壁か、人が答えていない所）"""
+    from src.services.wall_sections import section_keys
+
+    raw = [dict(zip(record["band_columns"], row)) for row in record["bands"]]
+    got = section_keys(raw, frame, reach_m=reach_mm / 1000.0)
+    norm = lambda n: str(n).strip().upper()  # noqa: E731
+    keys = {(norm(k["line"]), frozenset((norm(k["start"]), norm(k["end"])))): k for k in got["keys"]}
+    short = {(norm(k["line"]), frozenset((norm(k["start"]), norm(k["end"])))) for k in got["short"]}
+    names = {norm(n) for axis in ("x", "y") for n in (frame.get(f"model_{axis}") or {})}
+    out = collections.Counter()
+    by_kind = collections.Counter()
+    missing_names = collections.Counter()
+    used = set()
+    for entry in answer.get("walls") or []:
+        if entry.get("confidence") == "要確認":
+            continue
+        for bay in entry["bays"]:
+            a, b = bay.split("-")
+            key = (norm(entry["line"]), frozenset((norm(a), norm(b))))
+            if key in keys:
+                status = "keyed"
+                used.add(key)
+            elif not all(n in names for n in (norm(entry["line"]), norm(a), norm(b))):
+                status = "no_model_grid"
+                missing_names.update(n for n in (norm(entry["line"]), norm(a), norm(b)) if n not in names)
+            elif key in short:
+                status = "short"
+            else:
+                status = "no_band"
+            out[status] += 1
+            by_kind[f'{entry.get("kind")}:{status}'] += 1
+    return {"keys": len(keys), "short": len(got["short"]), "off_grid_bands": len(got["off_grid"]), "code": got["code"],
+            "answers": dict(sorted(out.items())), "by_kind": dict(sorted(by_kind.items())),
+            "keys_without_answer": len(set(keys) - used),
+            "missing_names": dict(sorted(missing_names.items())),
+            "dropped_labels": frame.get("dropped_labels") or []}
+
+
 def summarize(rows):
     out = {}
     for kind in ("腰壁", "全高", "垂壁"):
@@ -426,6 +467,7 @@ def main():
                                      args.stand, args.story, args.koshi_from, args.upstand)
         rows.extend(page_rows)
         pages[page] = {"status": "ok", "bands": len(wall_record["bands"]), **info,
+                       "section_keys": key_counts(answer, wall_record, frame, args.reach_mm),
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
                        "summary": summarize(page_rows)}
     result = {

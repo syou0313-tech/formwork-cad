@@ -240,3 +240,70 @@ def build_section(story: StoryBoxes, section: WallSection, answer: WallAnswer, *
                                  above=[b for _, b in used["above"]], walls=story.walls,
                                  floor_level=story.elevation)
     return {**got, "used": used}
+
+
+def _merged_length(spans: list[tuple[float, float]], lo: float, hi: float) -> float:
+    """区間 [lo, hi] の中で spans が覆う長さ（重なった分は 1 回だけ数える）"""
+    cut = sorted((max(a, lo), min(b, hi)) for a, b in spans if min(b, hi) > max(a, lo))
+    total, end = 0.0, -math.inf
+    for a, b in cut:
+        if b <= end:
+            continue
+        total += b - max(a, end)
+        end = b
+    return total
+
+
+def section_keys(bands: list[Mapping[str, Any]], frame: Mapping[str, Any], *, reach_m: float = 1.1,
+                 min_share: float = 0.5) -> dict[str, Any]:
+    """頁の帯から、製品の通りの名前で区間の鍵（壁の通り・両端の通り）を数え上げる（段A の A-2 の前段・2026-11-19）。
+
+    帯の厚さの中心（`band_line`）を、厚さの向きの製品の通りのうち一番近い物に寄せる（reach_m より遠ければ寄せず
+    off_grid に帯の番号を残す）。壁の向きの製品の通りを位置の順に並べ、隣り合う 2 本の間（1 区間）を、その通りに寄せた
+    帯が長さの min_share 以上覆えば鍵にする（柱で切れた帯は足し、同じ所に重なる帯は 1 回だけ数える）。覆う割合が
+    0 より大きく min_share 未満の区間は short に残す（黙って捨てない）。帯の壁の向きの両端は、取込の対応の当てはめで
+    図の座標へ写す。人の答え・人が測った通りは使わない。
+
+    戻り値 {"keys": [{"line", "start", "end"（start が位置の小さい側）, "share", "band"（一番長く覆う帯の番号）}],
+    "short": [{"line", "start", "end", "share"}], "off_grid": [帯の番号], "code": None | "no_fit"}"""
+    out: dict[str, Any] = {"keys": [], "short": [], "off_grid": [], "code": None}
+    if not frame.get("fit_x") or not frame.get("fit_y"):
+        out["code"] = "no_fit"
+        return out
+    # (通りの名前, 帯の向き) → [(帯の番号, 壁の向きの始め, 終わり)]
+    on_line: dict[tuple[str, str], list[tuple[int, float, float]]] = collections.defaultdict(list)
+    for index, band in enumerate(bands):
+        across = "y" if band["orient"] == "h" else "x"
+        along = "x" if across == "y" else "y"
+        grids = [(name, at) for name, at in ((n, _float(v)) for n, v in (frame.get(f"model_{across}") or {}).items())
+                 if at is not None]
+        line_m = band_line(band, frame)
+        nearest = min(grids, key=lambda g: abs(g[1] - line_m)) if grids and line_m is not None else None
+        if nearest is None or abs(nearest[1] - line_m) > reach_m + 1e-9:
+            out["off_grid"].append(index)
+            continue
+        x0, y0, x1, y1 = band["box"]
+        ends = sorted(_fit(frame[f"fit_{along}"], f) for f in ((x0, x1) if along == "x" else (y0, y1)))
+        on_line[(nearest[0], band["orient"])].append((index, ends[0], ends[1]))
+    for (line, orient), spans in on_line.items():
+        along = "x" if orient == "h" else "y"
+        grids = sorted(((n, at) for n, at in ((n, _float(v)) for n, v in (frame.get(f"model_{along}") or {}).items())
+                        if at is not None), key=lambda g: g[1])
+        for (start, lo), (end, hi) in zip(grids, grids[1:]):
+            if hi - lo <= 1e-9:
+                continue
+            covered = _merged_length([(a, b) for _, a, b in spans], lo, hi)
+            share = round(covered / (hi - lo), 3)
+            if covered <= 1e-9:
+                continue
+            if covered < min_share * (hi - lo) - 1e-9:
+                out["short"].append({"line": line, "start": start, "end": end, "share": share})
+                continue
+            main = max(spans, key=lambda s: _merged_length([(s[1], s[2])], lo, hi))
+            out["keys"].append({"line": line, "start": start, "end": end, "share": share, "band": main[0],
+                                "_at": lo})
+    for name in ("keys", "short"):
+        out[name].sort(key=lambda k: (k["line"], k.get("_at", 0.0), k["start"]))
+    for key in out["keys"]:
+        key.pop("_at")
+    return out
