@@ -9,6 +9,12 @@
      model_x・model_y）と、帯の厚さ（符号表の厚さの窓）で区間を作り、人の答えの種類と高さを答えにして
      `wall_answer_build.build_wall_from_answer` を呼ぶ。作れる・聞く（理由の符号ごと）を数える
 
+2026-11-19〜（決まり先行方式の段A の A-1）: 部材の箱・階ごとの分け方・区間の作り方・腰壁面の増打ちは、製品の
+`backend/src/services/wall_sections.py`（column_shifts・member_boxes・story_boxes・wall_section・build_section）を呼ぶ。
+下に書いた決めはその模組の決めと同じ。区間の両端と通り芯の位置は製品の通り（取込の対応の model_x・model_y）だけから取り、
+無ければ no_model_grid として数える（前は人が測った通り grid-pNN.json で埋めていた）。人の測った通りは、答えの区間に
+帯が当たるかの数え（帯を選ぶ）だけに使う。
+
 部材の箱（絶対座標）: 部材の箱（pos は中心・`estimation_service._member_box` と同じ）に階の高さを足す。
 柱は、計算後の写しに記録された最下階の柱の決め（根拠の行 lowest_column の最新）で下端を延ばす（積算式 A と同じ）。
 柱（COL）・壁（WAL）・横の部材（床板・梁・基礎梁・基礎）に分け、横の部材は、帯の頁の階の高さと次の階の高さの
@@ -68,11 +74,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wall_band_product_score import _line_at, _overlap, bands_in_pt  # noqa: E402
 
 TABLES = ("public.floors", "public.members", "public.drawings", "public.member_schedules", "public.calculation_reasons")
-COLUMN_TYPES = ("COL",)
-WALL_TYPES = ("WAL",)
-LEVEL_TYPES = ("SLB", "GIR", "BEM", "FGB", "FND", "UPS")  # 壁の上下の面になる横の部材
-UPSTAND_TYPE = "UPS"   # 見張り「床の埋め」の直しで作った立上り（部材の種類は FGB・properties.watch_fill.part="upstand"）
-BEAM_TYPES = ("GIR", "BEM", "FGB")                     # 注記「外周部の柱梁は、腰壁面まで増打ち」の梁（描き方の知識 32）
 KIND_MAP = {"腰壁": "koshi", "垂壁": "tare", "全高": "full"}
 
 
@@ -122,23 +123,10 @@ def read_dump(path: Path, project: str) -> dict[str, list[dict]]:
     }
 
 
-def column_shifts(reasons: list[dict]) -> dict[str, float]:
-    """最下階の柱の決め（計算の根拠の行 lowest_column の最新）の「元の下端 − 決めた下端」。積算式 A の
-    `_column_with_decided_bottom` と同じく、柱の上端を保って下端だけを下げる長さ（m）"""
-    latest: dict[str, dict] = {}
-    for row in reasons:
-        if row["member_id"] and (row["member_id"] not in latest or row["created_at"] > latest[row["member_id"]]["created_at"]):
-            latest[row["member_id"]] = row
-    shifts = {}
-    for member_id, row in latest.items():
-        values = json.loads(row["input_values"]) if row.get("input_values") else {}
-        try:
-            shift = float(values["original_bottom"]) - float(values["bottom"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if abs(shift) > 1e-6:
-            shifts[member_id] = shift
-    return shifts
+def reason_rows(reasons: list[dict]) -> list[dict]:
+    """根拠の行（写しの文字）を製品の `wall_sections.column_shifts` の入力の形にする"""
+    return [{"member_id": r["member_id"], "created_at": r["created_at"],
+             "input_values": json.loads(r["input_values"]) if r.get("input_values") else {}} for r in reasons]
 
 
 def _num(value):
@@ -160,54 +148,19 @@ def frame_rows(members: list[dict]) -> list[dict]:
     return rows
 
 
-def _is_upstand(member: dict) -> bool:
-    """見張り「床の埋め」の直し（floor_fill:relation）で作った立上り（基礎梁の天端から床板の下まで・名前「増打ち」）か"""
-    try:
-        props = json.loads(member.get("properties") or "{}")
-    except ValueError:
-        return False
-    fill = props.get("watch_fill") if isinstance(props, dict) else None
-    return isinstance(fill, dict) and fill.get("part") == "upstand"
-
-
-def member_boxes(members: list[dict], elevations: dict[str, float], shifts: dict[str, float]):
-    """外していない部材の絶対座標の箱。幅・奥行・高さの無い部材は数だけ残す。柱は最下階の柱の決めで下端を延ばす"""
-    from src.services.wall_answer_build import Box
-    boxes, skipped = [], collections.Counter()
+def member_rows(members: list[dict]) -> list[dict]:
+    """部材の行（写しの文字）を製品の `wall_sections.member_boxes` の入力の形にする"""
+    out = []
     for m in members:
-        if m.get("is_deleted") == "t":
-            continue
-        w, d, h = _num(m.get("width")), _num(m.get("depth")), _num(m.get("height"))
-        x, y, z = _num(m.get("pos_x")), _num(m.get("pos_y")), _num(m.get("pos_z"))
-        if None in (w, d, h, x, y, z) or min(w, d, h) <= 0:
-            skipped[m["type"]] += 1
-            continue
-        e = elevations[m["floor_id"]]
-        kind = UPSTAND_TYPE if _is_upstand(m) else m["type"]
-        shift = shifts.get(m["id"], 0.0) if m["type"] in COLUMN_TYPES else 0.0
-        boxes.append((kind, Box(x - w / 2, x + w / 2, y - d / 2, y + d / 2, z - h / 2 - shift + e, z + h / 2 + e)))
-    return boxes, dict(skipped)
-
-
-def _fit(fit: dict, fraction: float) -> float:
-    return fit["slope"] * fraction + fit["intercept"]
-
-
-def _norm(name: str) -> str:
-    return name.strip().upper()
-
-
-def grid_model(frame: dict, grid: dict, size: tuple[float, float], name: str):
-    """通りの名前の図の座標（m）。取込の対応の名前（model_x・model_y）を先に、無ければ人が測った頁の位置を対応で写す"""
-    for axis in ("x", "y"):
-        named = {_norm(k): v for k, v in (frame.get(f"model_{axis}") or {}).items()}
-        if _norm(name) in named:
-            return axis, named[_norm(name)], "import"
-    for axis, extent in (("x", size[0]), ("y", size[1])):
-        human = {_norm(k): v for k, v in grid[axis].items()}
-        if _norm(name) in human and frame.get(f"fit_{axis}"):
-            return axis, _fit(frame[f"fit_{axis}"], human[_norm(name)] / extent), "human_grid"
-    return None, None, None
+        try:
+            props = json.loads(m.get("properties") or "{}")
+        except ValueError:
+            props = None
+        out.append({"id": m["id"], "type": m["type"], "floor_id": m["floor_id"], "width": m.get("width"),
+                    "depth": m.get("depth"), "height": m.get("height"), "pos_x": m.get("pos_x"),
+                    "pos_y": m.get("pos_y"), "pos_z": m.get("pos_z"), "is_deleted": m.get("is_deleted") == "t",
+                    "properties": props})
+    return out
 
 
 def near_faces(section: dict, typed, *, upper: bool, elevation: float, grid_line: float | None,
@@ -285,38 +238,20 @@ def end_columns(section: dict, columns, originals: list) -> dict:
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
                default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note",
                stand: str = "feet", story: str = "within", koshi_from: str = "floor", upstand: str = "keep"):
-    from src.services.wall_answer_build import (WallAnswer, WallSection, build_wall_from_answer, members_in_story,
-                                                stand_columns_on_feet, story_bounds, thicken_to_wall_face)
+    """人の答えの区間ごとに、製品の区間（`wall_sections.wall_section`・両端は製品の通り）と箱（`story_boxes`・
+    `build_section`）で作れるかを見る。人の測った通り（grid-pNN.json の頁の位置）は、答えの区間に帯が当たるかの
+    数え（帯を選ぶ）だけに使う（2026-11-19・段A の A-1 で製品へ移した）"""
+    from src.services.wall_answer_build import WallAnswer, WallSection
+    from src.services.wall_sections import build_section, story_boxes, wall_section
     face_note = (record.get("measures") or {}).get("wall_face")
     size = record["size_pt"]
     raw = [dict(zip(record["band_columns"], row)) for row in record["bands"]]
     bands = bands_in_pt({"size_pt": size, "bands": raw})
-    for band, source in zip(bands, raw):       # bands_in_pt は同じ順で 1 本ずつ返す。厚さの窓を持ち越す
+    for band, source in zip(bands, raw):       # bands_in_pt は同じ順で 1 本ずつ返す。元の帯を持ち越す
         band["thickness_mm"] = source.get("thickness_mm")
+        band["record"] = source
     elevation = next(e for fid, e in floors_sorted if fid == frame["floor_id"])
-    later = [e for _, e in floors_sorted if e > elevation + 0.001]
-    middle = (elevation + later[0]) / 2 if later else elevation + 2.0
-    # 柱はその階をまたぐ物だけ（階の中ほどを含む柱）。上下の階の柱を端の柱に数えると、高さが足りない柱に見える
-    columns = [b for t, b in boxes if t in COLUMN_TYPES and b.z0 < middle < b.z1]
-    walls = [b for t, b in boxes if t in WALL_TYPES]
-    level = [(t, b) for t, b in boxes if t in LEVEL_TYPES]
-    below_typed = [(t, b) for t, b in level if b.z1 <= middle]
-    above_typed = [(t, b) for t, b in level if b.z0 >= middle]
-    below, above = [b for _, b in below_typed], [b for _, b in above_typed]
-    straddle = len(level) - len(below) - len(above)
-    # 柱のある階の 1 つ下の階の高さ。一番低い階は None（最下階の柱の決めに任せる）
-    story_floor = max((e for _, e in floors_sorted if e < elevation - 0.001), default=None)
-    dropped = {"below": 0, "above": 0}
-    all_below_typed, all_above_typed = below_typed, above_typed
-    if story == "within":
-        # 壁の下・上を、その階の中に面がある部材に絞る（1 階分離れた面を拾わない・外した数は pages に残す）
-        lower_bound, upper_bound = story_bounds(elevation, [e for _, e in floors_sorted])
-        below, above, dropped = members_in_story(below, above, story_floor=lower_bound, next_floor=upper_bound)
-        below_typed = [(t, b) for t, b in below_typed if b in below]
-        above_typed = [(t, b) for t, b in above_typed if b in above]
-    stood = 0
-    if stand == "feet":
-        columns, stood = stand_columns_on_feet(columns, below, story_floor=story_floor)
+    sb = story_boxes(boxes, [e for _, e in floors_sorted], elevation, within=story == "within", stand=stand == "feet")
     reach = reach_mm / grid["mm_per_pt"]
     rows = []
     for entry in answer.get("walls") or []:
@@ -342,22 +277,17 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                 row["status"] = "not_found"
                 continue
             main = max(near, key=lambda band: _overlap(band["lo"], band["hi"], lo, hi))
-            across_axis = "y" if orient == "h" else "x"
-            line_m = _fit(frame[f"fit_{across_axis}"], main["at"] / (size[1] if orient == "h" else size[0]))
-            grid_axis, grid_m, _source = grid_model(frame, grid, size, entry["line"])
+            made = wall_section(main["record"], frame, line_name=entry["line"], start_name=a, end_name=b)
+            row["place"] = main.get("place")
+            if made["section"] is None:
+                row["status"] = made["code"]
+                continue
+            section, grid_m = made["section"], made["grid_line"]
             if line_at == "grid":        # 比べ: 壁を答えの通り芯の上に置いた時（帯の位置を使わない）
-                if grid_axis != across_axis:
+                if grid_m is None:
                     row["status"] = "no_model_grid"
                     continue
-                line_m = grid_m
-            ends = [grid_model(frame, grid, size, n) for n in (a, b)]
-            if any(e[0] != along for e in ends):
-                row["status"] = "no_model_grid"
-                continue
-            thickness_mm = main.get("thickness_mm")
-            thickness = (thickness_mm or main["width_mm"]) / 1000.0
-            section = WallSection(axis="x" if orient == "h" else "y", line=line_m, start=ends[0][1], end=ends[1][1],
-                                  thickness=thickness)
+                section = WallSection(section.axis, grid_m, section.start, section.end, section.thickness)
             if kind == "koshi":
                 answer_value = WallAnswer("koshi", koshi=(entry.get("height_mm") or default_koshi_mm) / 1000.0,
                                           koshi_from=koshi_from)
@@ -366,36 +296,17 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                 answer_value = WallAnswer("tare", tare=(entry["height_mm"] / 1000.0) if entry.get("height_mm") else None)
             else:
                 answer_value = WallAnswer(kind or "unknown")
-            use_columns, use_below, use_above = columns, below, above
-            typed_used = {"below": below_typed, "above": above_typed}
-            if (thicken == "note" and main.get("place") == "wall_face" and face_note and grid_axis == across_axis):
-                # 腰壁面の帯: その通りの柱・梁を腰壁面まで増打ちした物として、端の柱の面と上下の面を探す（描き方の知識 32）
-                face_m = face_note["mm"] / 1000.0
-                use_columns, n_cols = thicken_to_wall_face(columns, section, grid_line=grid_m, face=face_m)
-                counts = {"columns": n_cols}
-                for name, typed in (("below", below_typed), ("above", above_typed)):
-                    beam_types = BEAM_TYPES + ((UPSTAND_TYPE,) if upstand == "thicken" else ())
-                    beam_typed = [(t, b) for t, b in typed if t in beam_types]
-                    beams, n = thicken_to_wall_face([b for _, b in beam_typed], section,
-                                                    grid_line=grid_m, face=face_m, along_only=True)
-                    counts[name] = n
-                    others = [b for t, b in typed if t not in beam_types]
-                    # 延ばした箱にも種類を付けて残す（thicken_to_wall_face は渡した順に 1 本ずつ返す）
-                    typed_used[name] = ([(t, nb) for (t, _), nb in zip(beam_typed, beams)]
-                                        + [(t, b) for t, b in typed if t not in beam_types])
-                    if name == "below":
-                        use_below = beams + others
-                    else:
-                        use_above = beams + others
-                row["thickened"] = counts
-            got = build_wall_from_answer(section, answer_value, columns=use_columns, below=use_below, above=use_above,
-                                         walls=walls, floor_level=elevation)
-            row.update(section={"axis": section.axis, "line": round(line_m, 4), "start": round(section.start, 4),
-                                "end": round(section.end, 4), "thickness": round(thickness, 4),
-                                "grid_line": round(grid_m, 4) if grid_axis == across_axis else None,
-                                "thickness_source": "schedule" if thickness_mm else "band_width",
-                                "end_sources": [e[2] for e in ends]},
-                       place=main.get("place"), status=got["status"], code=got.get("code"), reason=got.get("reason"))
+            got = build_section(sb, section, answer_value, place=main.get("place") if thicken == "note" else None,
+                                grid_line=grid_m, face_mm=(face_note or {}).get("mm"),
+                                thicken_upstand=upstand == "thicken")
+            used = got.pop("used")
+            if used["thickened"] is not None:
+                row["thickened"] = used["thickened"]
+            row.update(section={"axis": section.axis, "line": round(section.line, 4), "start": round(section.start, 4),
+                                "end": round(section.end, 4), "thickness": round(section.thickness, 4),
+                                "grid_line": round(grid_m, 4) if grid_m is not None else None,
+                                "thickness_source": made["thickness_source"], "end_sources": ["import", "import"]},
+                       status=got["status"], code=got.get("code"), reason=got.get("reason"))
             if got["status"] == "build":
                 row.update(inner=got["inner"], opening=got["opening"], grid_length=round(abs(section.end - section.start), 4),
                            bridged=got["bridged"], koshi_datum=got["koshi_datum"])
@@ -406,16 +317,16 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
             if got.get("code") in ("uneven_bottom", "uneven_top"):
                 upper = got["code"] == "uneven_top"
-                originals = {b for _, b in (above_typed if upper else below_typed)}
-                row["level_parts"] = level_parts(row["section"], typed_used["above" if upper else "below"],
+                originals = {b for _, b in (sb.above if upper else sb.below)}
+                row["level_parts"] = level_parts(row["section"], used["above" if upper else "below"],
                                                  got.get("levels") or [], upper=upper, elevation=elevation,
                                                  originals=originals)
-                row["end_columns"] = end_columns(row["section"], use_columns, columns)
+                row["end_columns"] = end_columns(row["section"], used["columns"], sb.columns)
             if got.get("code") in ("no_bottom", "no_top"):
                 # 中身: その階の近くの部材（厚さの向きに reach 以内）と、階の境で外した部材のうち真下・真上の物
                 upper = got["code"] == "no_top"
-                kept = above_typed if upper else below_typed
-                every = all_above_typed if upper else all_below_typed
+                kept = sb.above if upper else sb.below
+                every = sb.all_above if upper else sb.all_below
                 kept_ids = {id(b) for _, b in kept}
                 gl = row["section"]["grid_line"]
                 row["near"] = {
@@ -424,9 +335,7 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                     "other_story": near_faces(row["section"], [(t, b) for t, b in every if id(b) not in kept_ids],
                                               upper=upper, elevation=elevation, grid_line=gl, reach=0.0),
                 }
-    return rows, {"stood": stood, "middle": middle, "below": len(below), "above": len(above), "straddle": straddle,
-                  "out_of_story": dropped,
-                  "columns": len(columns), "walls": len(walls)}
+    return rows, sb.counts()
 
 
 def summarize(rows):
@@ -481,6 +390,7 @@ def main():
 
     from src.services.page_frames import page_frames
     from src.services.wall_bands import schedule_from_rows
+    from src.services.wall_sections import column_shifts, member_boxes
     from src.services.watches.drawing_words import read_drawing
 
     dump_path, pdf_path = Path(args.dump), Path(args.pdf)
@@ -496,8 +406,8 @@ def main():
                           json.loads(drawing["page_roles"]) if drawing.get("page_roles") else None)
     elevations = {f["id"]: float(f["elevation"]) for f in data["floors"]}
     floors_sorted = sorted(elevations.items(), key=lambda kv: kv[1])
-    shifts = column_shifts(data["column_reasons"])
-    boxes, skipped = member_boxes(data["members"], elevations, shifts)
+    shifts = column_shifts(reason_rows(data["column_reasons"]))
+    boxes, skipped = member_boxes(member_rows(data["members"]), elevations, shifts)
 
     rows, pages = [], {}
     for spec in args.pages:

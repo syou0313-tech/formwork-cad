@@ -1,0 +1,242 @@
+"""壁の区間と、区間の周りの部材の箱を作る（決まり先行方式の段A の A-1・2026-11-19）。
+
+答えの棚の道具 `docs/verification/answer-shelf/wall_build_check.py` が持っていた処理を製品へ移した物
+（同じ処理を 2 か所に持たない・学びの決まり 3）。棚の道具はこの関数を呼ぶ。
+計画: `docs/plans/2026-11-19-rules-first-plan.md` の段A。壁を作る関数は `wall_answer_build.build_wall_from_answer`。
+
+この模組は DB に触れない（呼ぶ側が部材・階・根拠の行を普通の値の辞書で渡す）。数量は変えない。
+座標はすべて図の座標（m）。部材の位置 pos は箱の中心（`estimation_service._member_box` と同じ）で、階の高さを足して
+絶対座標の箱にする。
+
+処理の決め（棚の道具で 2026-11-18〜19 に決めた物をそのまま）:
+- 柱は、最下階の柱の決め（根拠の行 lowest_column の最新）で下端を延ばす（積算式 A の `_column_with_decided_bottom`）。
+- 区間の階の柱は、階の中ほど（その階と次の階の高さの中間）をまたぐ物だけ（上下の階の柱を端の柱に数えない）。
+- 横の部材（床板・梁・基礎梁・基礎・立上り）は、上端が中ほど以下を「下」、下端が中ほど以上を「上」にする。
+  中ほどをまたぐ物は渡さず数を残す。
+- 階の中（``within``）: 下・上をその階の中に面がある物に絞る（`members_in_story`・境は `story_bounds`）。外した数を残す。
+- 柱の足元（``stand``）: 一番低い階より上の階の柱を、同じ階の中の足元の天端まで下げる（`stand_columns_on_feet`）。
+- 腰壁面の帯（帯の place が wall_face で、頁の注記に腰壁面の距離がある時）: その通りの柱と壁の向きに走る梁を
+  腰壁面まで増打ちした物として延ばしてから探す（`thicken_to_wall_face`・描き方の知識 32）。見張り「床の埋め」で作った
+  立上り（properties.watch_fill.part="upstand"）は注記の「柱梁」ではないので延ばさない。
+- 区間の両端と通り芯の位置は、製品の通り（取込の対応 `page_frames` の model_x・model_y）だけから取る。
+  名前が無ければ作らず ``no_model_grid`` として聞く（人が測った通りで埋めない）。
+- 壁の厚さの中心は帯の中心（頁の位置 → 取込の対応の当てはめで図の座標）。厚さは符号表の窓（無ければ帯の幅）。
+"""
+from __future__ import annotations
+
+import collections
+import math
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping
+
+from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, members_in_story,
+                                          stand_columns_on_feet, story_bounds, thicken_to_wall_face)
+
+COLUMN_TYPES = ("COL",)
+WALL_TYPES = ("WAL",)
+LEVEL_TYPES = ("SLB", "GIR", "BEM", "FGB", "FND", "UPS")   # 壁の上下の面になる横の部材
+UPSTAND_TYPE = "UPS"   # 見張り「床の埋め」の直しで作った立上り（部材の種類は FGB・properties.watch_fill.part="upstand"）
+BEAM_TYPES = ("GIR", "BEM", "FGB")                      # 注記「外周部の柱梁は、腰壁面まで増打ち」の梁
+
+Typed = tuple[str, Box]
+
+
+def is_upstand(properties: Any) -> bool:
+    """見張り「床の埋め」の直しで作った立上り（基礎梁の天端から床板の下まで・名前「増打ち」）か"""
+    fill = properties.get("watch_fill") if isinstance(properties, Mapping) else None
+    return isinstance(fill, Mapping) and fill.get("part") == "upstand"
+
+
+def _float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def column_shifts(reasons: Iterable[Mapping[str, Any]]) -> dict[str, float]:
+    """最下階の柱の決め（根拠の行 lowest_column の最新）の「元の下端 − 決めた下端」（m）。柱の上端を保って下端だけを
+    下げる長さ。行は {member_id, created_at（比べられる値）, input_values（辞書）}。値の読めない行・差 0 は入れない"""
+    latest: dict[str, Mapping[str, Any]] = {}
+    for row in reasons:
+        member_id = row.get("member_id")
+        if member_id and (member_id not in latest or row["created_at"] > latest[member_id]["created_at"]):
+            latest[member_id] = row
+    shifts: dict[str, float] = {}
+    for member_id, row in latest.items():
+        values = row.get("input_values") or {}
+        original, bottom = _float(values.get("original_bottom")), _float(values.get("bottom"))
+        if original is None or bottom is None:
+            continue
+        if abs(original - bottom) > 1e-6:
+            shifts[member_id] = original - bottom
+    return shifts
+
+
+def member_boxes(members: Iterable[Mapping[str, Any]], elevations: Mapping[str, float],
+                 shifts: Mapping[str, float] | None = None) -> tuple[list[Typed], dict[str, int]]:
+    """外していない部材の絶対座標の箱 (種類, 箱)。立上りは種類を UPS にする。幅・奥行・高さ・位置の無い部材と、
+    階の高さが分からない部材は箱にせず、種類ごとの数を返す（黙って捨てない）。
+    部材は {id, type, floor_id, width, depth, height, pos_x, pos_y, pos_z, is_deleted, properties}"""
+    shifts = shifts or {}
+    boxes: list[Typed] = []
+    skipped: collections.Counter[str] = collections.Counter()
+    for m in members:
+        if m.get("is_deleted"):
+            continue
+        values = [_float(m.get(k)) for k in ("width", "depth", "height", "pos_x", "pos_y", "pos_z")]
+        values.append(_float(elevations.get(str(m.get("floor_id")))))
+        if any(v is None for v in values) or min(v for v in values[:3] if v is not None) <= 0:
+            skipped[m.get("type") or "?"] += 1
+            continue
+        w, d, h, x, y, z, e = (float(v) for v in values if v is not None)
+        kind = UPSTAND_TYPE if is_upstand(m.get("properties")) else m["type"]
+        shift = shifts.get(str(m.get("id")), 0.0) if m["type"] in COLUMN_TYPES else 0.0
+        boxes.append((kind, Box(x - w / 2, x + w / 2, y - d / 2, y + d / 2,
+                                z - h / 2 - shift + e, z + h / 2 + e)))
+    return boxes, dict(skipped)
+
+
+@dataclass
+class StoryBoxes:
+    """1 つの階の壁の区間を探す部材の箱"""
+    elevation: float
+    middle: float
+    story_floor: float | None           # 1 つ下の階の高さ（一番低い階は None）
+    columns: list[Box]
+    walls: list[Box]
+    below: list[Typed]                  # 階の中に絞った下（within の時）
+    above: list[Typed]
+    all_below: list[Typed]              # 絞る前の下・上（下が無い・上が無いの中身を見る時に使う）
+    all_above: list[Typed]
+    straddle: int                       # 階の中ほどをまたぐので下にも上にも渡さなかった横の部材の数
+    dropped: dict[str, int] = field(default_factory=lambda: {"below": 0, "above": 0})
+    stood: int = 0                      # 足元まで下げた柱の数
+
+    def counts(self) -> dict[str, Any]:
+        return {"stood": self.stood, "middle": self.middle, "below": len(self.below), "above": len(self.above),
+                "straddle": self.straddle, "out_of_story": dict(self.dropped),
+                "columns": len(self.columns), "walls": len(self.walls)}
+
+
+def story_boxes(boxes: Iterable[Typed], floor_elevations: Iterable[float], elevation: float, *,
+                within: bool = True, stand: bool = True) -> StoryBoxes:
+    """階の高さ elevation の壁の区間を探す部材の箱を分ける（決めは模組の説明）。次の階が無ければ中ほどは 2.0m 上"""
+    boxes = list(boxes)
+    levels = sorted({float(e) for e in floor_elevations})
+    later = [e for e in levels if e > elevation + 0.001]
+    middle = (elevation + later[0]) / 2 if later else elevation + 2.0
+    columns = [b for t, b in boxes if t in COLUMN_TYPES and b.z0 < middle < b.z1]
+    walls = [b for t, b in boxes if t in WALL_TYPES]
+    level = [(t, b) for t, b in boxes if t in LEVEL_TYPES]
+    all_below = [(t, b) for t, b in level if b.z1 <= middle]
+    all_above = [(t, b) for t, b in level if b.z0 >= middle]
+    story_floor = max((e for e in levels if e < elevation - 0.001), default=None)
+    below_typed, above_typed = all_below, all_above
+    dropped = {"below": 0, "above": 0}
+    if within:
+        lower_bound, upper_bound = story_bounds(elevation, levels)
+        kept_below, kept_above, dropped = members_in_story([b for _, b in all_below], [b for _, b in all_above],
+                                                           story_floor=lower_bound, next_floor=upper_bound)
+        below_ids, above_ids = {id(b) for b in kept_below}, {id(b) for b in kept_above}
+        below_typed = [(t, b) for t, b in all_below if id(b) in below_ids]
+        above_typed = [(t, b) for t, b in all_above if id(b) in above_ids]
+    stood = 0
+    if stand:
+        columns, stood = stand_columns_on_feet(columns, [b for _, b in below_typed], story_floor=story_floor)
+    return StoryBoxes(elevation=elevation, middle=middle, story_floor=story_floor, columns=columns, walls=walls,
+                      below=below_typed, above=above_typed, all_below=all_below, all_above=all_above,
+                      straddle=len(level) - len(all_below) - len(all_above), dropped=dropped, stood=stood)
+
+
+def _fit(fit: Mapping[str, float], fraction: float) -> float:
+    return fit["slope"] * fraction + fit["intercept"]
+
+
+def _norm(name: str) -> str:
+    return str(name).strip().upper()
+
+
+def grid_position(frame: Mapping[str, Any], name: str) -> tuple[str | None, float | None]:
+    """製品の通り（取込の対応の model_x・model_y）の名前の図の座標 (向き, m)。無ければ (None, None)"""
+    for axis in ("x", "y"):
+        named = {_norm(k): v for k, v in (frame.get(f"model_{axis}") or {}).items()}
+        if _norm(name) in named and _float(named[_norm(name)]) is not None:
+            return axis, float(named[_norm(name)])
+    return None, None
+
+
+def band_line(band: Mapping[str, Any], frame: Mapping[str, Any]) -> float | None:
+    """帯の厚さの中心の図の座標（m）。帯の箱（頁に対する割合）の中心を取込の対応の当てはめで写す"""
+    x0, y0, x1, y1 = band["box"]
+    across = "y" if band["orient"] == "h" else "x"
+    fit = frame.get(f"fit_{across}")
+    if not fit:
+        return None
+    return _fit(fit, (y0 + y1) / 2 if across == "y" else (x0 + x1) / 2)
+
+
+def wall_section(band: Mapping[str, Any], frame: Mapping[str, Any], *, line_name: str, start_name: str,
+                 end_name: str) -> dict[str, Any]:
+    """帯と区間の名前（壁の通り・両端の通り）から区間を作る。
+    戻り値 {"section": WallSection | None, "code": None | "no_model_grid" | "no_fit", "grid_line": 通り芯の位置 | None,
+    "thickness_source": "schedule" | "band_width"}。通り芯の位置は、壁の通りの名前が厚さの向きの通りの時だけ"""
+    across = "y" if band["orient"] == "h" else "x"
+    along = "x" if across == "y" else "y"
+    thickness_mm = _float(band.get("thickness_mm"))
+    thickness = (thickness_mm or _float(band.get("width_mm")) or 0.0) / 1000.0
+    out: dict[str, Any] = {"section": None, "code": None, "grid_line": None,
+                           "thickness_source": "schedule" if thickness_mm else "band_width"}
+    grid_axis, grid_m = grid_position(frame, line_name)
+    if grid_axis == across:
+        out["grid_line"] = grid_m
+    line_m = band_line(band, frame)
+    if line_m is None:
+        out["code"] = "no_fit"
+        return out
+    ends = [grid_position(frame, n) for n in (start_name, end_name)]
+    if any(axis != along for axis, _ in ends):
+        out["code"] = "no_model_grid"
+        return out
+    out["section"] = WallSection(axis="x" if band["orient"] == "h" else "y", line=line_m,
+                                 start=ends[0][1], end=ends[1][1], thickness=thickness)  # type: ignore[arg-type]
+    return out
+
+
+def boxes_for_section(story: StoryBoxes, section: WallSection, *, place: str | None, grid_line: float | None,
+                      face_mm: float | None, thicken_upstand: bool = False) -> dict[str, Any]:
+    """区間の端の柱・下・上を探す箱。腰壁面の帯は、その通りの柱と壁の向きの梁を注記の腰壁面まで延ばす。
+    戻り値 {"columns", "below", "above"（いずれも (種類, 箱) か箱）, "thickened": 延ばした数 | None}"""
+    columns, below, above = story.columns, list(story.below), list(story.above)
+    out: dict[str, Any] = {"columns": columns, "below": below, "above": above, "thickened": None}
+    if place != "wall_face" or not face_mm or grid_line is None:
+        return out
+    face = face_mm / 1000.0
+    out["columns"], n_cols = thicken_to_wall_face(columns, section, grid_line=grid_line, face=face)
+    counts = {"columns": n_cols}
+    beam_types = BEAM_TYPES + ((UPSTAND_TYPE,) if thicken_upstand else ())
+    for name, typed in (("below", below), ("above", above)):
+        beam_typed = [(t, b) for t, b in typed if t in beam_types]
+        beams, n = thicken_to_wall_face([b for _, b in beam_typed], section, grid_line=grid_line, face=face,
+                                        along_only=True)
+        counts[name] = n
+        # thicken_to_wall_face は渡した順に 1 本ずつ返す。延ばした箱にも種類を付けて残す
+        out[name] = [(t, nb) for (t, _), nb in zip(beam_typed, beams)] + [(t, b) for t, b in typed
+                                                                          if t not in beam_types]
+    out["thickened"] = counts
+    return out
+
+
+def build_section(story: StoryBoxes, section: WallSection, answer: WallAnswer, *, place: str | None,
+                  grid_line: float | None, face_mm: float | None, thicken_upstand: bool = False) -> dict[str, Any]:
+    """区間を答えで作る（`build_wall_from_answer` を、この階の箱と腰壁面の増打ちで呼ぶ）。
+    戻り値は関数の結果に "used"（探した箱・`boxes_for_section` の戻り値）を足した物"""
+    used = boxes_for_section(story, section, place=place, grid_line=grid_line, face_mm=face_mm,
+                             thicken_upstand=thicken_upstand)
+    got = build_wall_from_answer(section, answer, columns=used["columns"], below=[b for _, b in used["below"]],
+                                 above=[b for _, b in used["above"]], walls=story.walls,
+                                 floor_level=story.elevation)
+    return {**got, "used": used}

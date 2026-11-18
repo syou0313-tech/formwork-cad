@@ -1,0 +1,162 @@
+"""壁の区間と部材の箱（段A の A-1・2026-11-19）。
+
+独立期待値は手計算（部材の中心と寸法・階の高さから箱の面を足し引きする・柱の面の間と床の天端から梁の下端までを引き算する）。
+DB を使わない純な関数の試験。
+"""
+import pytest
+
+from src.services.wall_answer_build import Box, WallAnswer, WallSection
+from src.services.wall_sections import (band_line, build_section, column_shifts, grid_position, member_boxes,
+                                        story_boxes, wall_section)
+
+
+def _m(id_, type_, floor, w, d, h, x, y, z, **extra):
+    return {"id": id_, "type": type_, "floor_id": floor, "width": w, "depth": d, "height": h,
+            "pos_x": x, "pos_y": y, "pos_z": z, "is_deleted": False, "properties": None, **extra}
+
+
+def test_member_boxes_adds_floor_elevation_and_extends_columns_by_decided_bottom():
+    members = [
+        _m("c1", "COL", "f2", 0.6, 0.6, 3.0, 0.0, 0.0, 1.5),              # 2 階（4.0）: 4.0〜7.0
+        _m("c2", "COL", "f1", 0.6, 0.6, 3.0, 6.0, 0.0, 1.5),              # 1 階（0.0）・決めで 0.5 下げる: −0.5〜3.0
+        _m("u1", "FGB", "f1", 6.0, 0.4, 0.3, 3.0, 0.0, -0.15, properties={"watch_fill": {"part": "upstand"}}),
+        _m("d1", "GIR", "f1", 6.0, 0.4, 0.7, 3.0, 0.0, 3.0, is_deleted=True),
+        _m("z1", "SLB", "f1", 0.0, 6.0, 0.15, 3.0, 0.0, 0.0),             # 幅 0
+        _m("n1", "BEM", "f1", 6.0, 0.3, 0.5, None, 0.0, 0.0),             # 位置が無い
+        _m("e1", "GIR", "f9", 6.0, 0.4, 0.7, 3.0, 0.0, 3.0),              # 階の高さが分からない
+    ]
+    boxes, skipped = member_boxes(members, {"f1": 0.0, "f2": 4.0}, {"c2": 0.5, "u1": 9.0})
+    assert boxes == [
+        ("COL", Box(-0.3, 0.3, -0.3, 0.3, 4.0, 7.0)),
+        ("COL", Box(5.7, 6.3, -0.3, 0.3, -0.5, 3.0)),
+        ("UPS", Box(0.0, 6.0, -0.2, 0.2, -0.3, 0.0)),                     # 柱でない部材は決めで延ばさない
+    ]
+    assert skipped == {"SLB": 1, "BEM": 1, "GIR": 1}
+
+
+def test_column_shifts_use_latest_reason_and_skip_unreadable():
+    reasons = [
+        {"member_id": "a", "created_at": "2026-11-01", "input_values": {"original_bottom": 0.0, "bottom": -1.0}},
+        {"member_id": "a", "created_at": "2026-11-02", "input_values": {"original_bottom": 0.0, "bottom": -0.4}},
+        {"member_id": "b", "created_at": "2026-11-02", "input_values": {"original_bottom": 1.0, "bottom": 1.0}},
+        {"member_id": "c", "created_at": "2026-11-02", "input_values": {"bottom": -0.4}},
+        {"member_id": "d", "created_at": "2026-11-02", "input_values": {"original_bottom": "x", "bottom": 0}},
+        {"member_id": None, "created_at": "2026-11-02", "input_values": {"original_bottom": 1, "bottom": 0}},
+    ]
+    assert column_shifts(reasons) == pytest.approx({"a": 0.4})
+
+
+# 階の高さ 0・4・8・12。8 の階の壁を探す（中ほどは 10.0・下の境は 4.0・上の境は 12.0）
+FLOORS = [0.0, 4.0, 8.0, 12.0]
+
+
+def test_story_boxes_split_by_middle_and_keep_story():
+    boxes = [
+        ("COL", Box(-0.3, 0.3, -0.3, 0.3, 8.0, 11.3)),     # 中ほどをまたぐ → 端の柱
+        ("COL", Box(-0.3, 0.3, -0.3, 0.3, 4.0, 7.3)),      # 下の階の柱 → 数えない
+        ("GIR", Box(0.3, 5.7, -0.2, 0.2, 7.3, 8.0)),       # 天端 8.0 → 下
+        ("GIR", Box(0.3, 5.7, -0.2, 0.2, 11.3, 12.0)),     # 下端 11.3 → 上
+        ("SLB", Box(-1.0, 7.0, -3.0, 3.0, 3.85, 4.0)),     # 天端 4.0（下の境）→ 下だが階の外で外す
+        ("SLB", Box(-1.0, 7.0, -3.0, 3.0, 12.0, 12.15)),   # 下端 12.0（上の境）→ 上だが階の外で外す
+        ("FGB", Box(0.3, 5.7, -0.2, 0.2, 9.0, 11.0)),      # 中ほどをまたぐ → どちらにも渡さない
+        ("WAL", Box(0.3, 5.7, -0.1, 0.1, 8.0, 11.3)),
+    ]
+    story = story_boxes(boxes, FLOORS, 8.0)
+    assert story.middle == pytest.approx(10.0)
+    assert story.story_floor == pytest.approx(4.0)
+    assert story.columns == [Box(-0.3, 0.3, -0.3, 0.3, 8.0, 11.3)]
+    assert story.below == [("GIR", Box(0.3, 5.7, -0.2, 0.2, 7.3, 8.0))]
+    assert story.above == [("GIR", Box(0.3, 5.7, -0.2, 0.2, 11.3, 12.0))]
+    assert story.dropped == {"below": 1, "above": 1}
+    assert story.straddle == 1
+    assert len(story.walls) == 1
+    assert len(story.all_below) == 2 and len(story.all_above) == 2
+    every = story_boxes(boxes, FLOORS, 8.0, within=False)
+    assert len(every.below) == 2 and every.dropped == {"below": 0, "above": 0}
+
+
+def test_story_boxes_stand_columns_on_feet():
+    # 柱の下端 8.0、足元の床板の天端 7.99（FL−10）→ 柱の箱を 7.99 まで下げる（探すためだけ）
+    boxes = [("COL", Box(-0.3, 0.3, -0.3, 0.3, 8.0, 11.3)), ("SLB", Box(-1.0, 7.0, -3.0, 3.0, 7.84, 7.99))]
+    story = story_boxes(boxes, FLOORS, 8.0)
+    assert story.stood == 1
+    assert story.columns[0].z0 == pytest.approx(7.99)
+    assert story_boxes(boxes, FLOORS, 8.0, stand=False).columns[0].z0 == pytest.approx(8.0)
+
+
+# 頁の割合 → 図の座標 m: x = 100 × 割合、y = 50 × 割合 − 5
+FRAME = {"source": "import_grid", "fit_x": {"slope": 100.0, "intercept": 0.0},
+         "fit_y": {"slope": 50.0, "intercept": -5.0},
+         "model_x": {"X1": 0.0, "X2": 6.0}, "model_y": {"Y1": 0.0, "y2": 8.0}}
+H_BAND = {"orient": "h", "box": [0.0, 0.098, 0.06, 0.102], "thickness_mm": 200, "width_mm": 180, "place": "on_line"}
+
+
+def test_grid_position_and_band_line_from_import_frame():
+    assert grid_position(FRAME, "x2") == ("x", 6.0)
+    assert grid_position(FRAME, " Y2 ") == ("y", 8.0)
+    assert grid_position(FRAME, "X9") == (None, None)
+    assert band_line(H_BAND, FRAME) == pytest.approx(50.0 * 0.1 - 5.0)   # 0.0
+    assert band_line({**H_BAND, "orient": "v", "box": [0.02, 0.0, 0.03, 0.5]}, FRAME) == pytest.approx(2.5)
+    assert band_line(H_BAND, {**FRAME, "fit_y": None}) is None
+
+
+def test_wall_section_uses_only_product_grid():
+    got = wall_section(H_BAND, FRAME, line_name="Y1", start_name="X1", end_name="X2")
+    assert got["code"] is None and got["grid_line"] == pytest.approx(0.0)
+    assert got["thickness_source"] == "schedule"
+    s = got["section"]
+    assert (s.axis, s.start, s.end, s.thickness) == ("x", 0.0, 6.0, pytest.approx(0.2))
+    assert s.line == pytest.approx(0.0)
+    # 厚さの窓が無ければ帯の幅
+    assert wall_section({**H_BAND, "thickness_mm": None}, FRAME, line_name="Y1", start_name="X1",
+                        end_name="X2")["section"].thickness == pytest.approx(0.18)
+    # 端の通りが製品の通りに無い → 人の測った通りで埋めずに聞く
+    missing = wall_section(H_BAND, FRAME, line_name="Y1", start_name="X1", end_name="X3")
+    assert missing["section"] is None and missing["code"] == "no_model_grid"
+    # 端の通りが壁の向きと違う向きの通り
+    assert wall_section(H_BAND, FRAME, line_name="Y1", start_name="X1", end_name="Y2")["code"] == "no_model_grid"
+    # 壁の通りの名前が厚さの向きでない → 通り芯の位置は無い（増打ちしない）
+    assert wall_section(H_BAND, FRAME, line_name="X1", start_name="X1", end_name="X2")["grid_line"] is None
+
+
+# 手計算の形: 通り X1(0)・X2(6) に 0.6 角の柱（面 0.3 と 5.7 → 内法 5.4）、4.0 の階。下は基礎梁の天端 4.0、上は大梁の下端 7.3
+# （内法の高さ 3.3）。腰壁 0.65（FL 4.0 から）→ 開口の下端 0.65・高さ 2.65
+COLS = [("COL", Box(-0.3, 0.3, -0.3, 0.3, 4.0, 8.0)), ("COL", Box(5.7, 6.3, -0.3, 0.3, 4.0, 8.0))]
+FGB = ("FGB", Box(0.3, 5.7, -0.2, 0.2, 3.4, 4.0))
+GIR = ("GIR", Box(0.3, 5.7, -0.2, 0.2, 7.3, 8.0))
+
+
+def test_build_section_on_line_matches_hand_calculation():
+    story = story_boxes(COLS + [FGB, GIR], FLOORS, 4.0)
+    got = build_section(story, WallSection("x", 0.0, 0.0, 6.0, 0.2), WallAnswer("koshi", koshi=0.65),
+                        place="on_line", grid_line=0.0, face_mm=730)
+    assert got["status"] == "build"
+    assert got["inner"]["length"] == pytest.approx(5.4)
+    assert got["inner"]["height"] == pytest.approx(3.3)
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": pytest.approx(0.65), "width": pytest.approx(5.4),
+                              "height": pytest.approx(2.65)}
+    assert got["used"]["thickened"] is None            # 通りの上の壁は増打ちしない
+
+
+def test_build_section_wall_face_thickens_columns_and_along_beams_but_not_upstands():
+    # 腰壁面 730: 壁は通り芯 0 から 0.63 の所（厚さ 0.2 → 0.53〜0.73）。柱（〜0.3）と梁（〜0.2）は壁に届かない
+    section = WallSection("x", 0.63, 0.0, 6.0, 0.2)
+    across_beam = ("GIR", Box(5.8, 6.2, -3.0, 3.0, 7.3, 8.0))   # 壁に直交する梁は延ばさない
+    upstand = ("UPS", Box(0.3, 5.7, -0.2, 0.2, 3.4, 4.0))
+    story = story_boxes(COLS + [FGB, GIR, across_beam], FLOORS, 4.0)
+    plain = build_section(story, section, WallAnswer("koshi", koshi=0.65), place="on_line", grid_line=0.0,
+                          face_mm=730)
+    assert plain["status"] == "ask" and plain["code"] == "no_column_face"
+    got = build_section(story, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
+                        face_mm=730)
+    assert got["status"] == "build"
+    assert got["used"]["thickened"] == {"columns": 2, "below": 1, "above": 1}
+    assert got["inner"]["length"] == pytest.approx(5.4) and got["inner"]["height"] == pytest.approx(3.3)
+    # 立上りは延ばさない（延ばす選び方の時だけ延ばす）
+    story_u = story_boxes(COLS + [upstand, GIR], FLOORS, 4.0)
+    kept = build_section(story_u, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
+                         face_mm=730)
+    assert kept["used"]["thickened"]["below"] == 0 and kept["code"] == "no_bottom"
+    thick = build_section(story_u, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
+                          face_mm=730, thicken_upstand=True)
+    assert thick["used"]["thickened"]["below"] == 1 and thick["status"] == "build"
