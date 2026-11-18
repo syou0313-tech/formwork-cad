@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1.636" timestamp="2026-11-18T01:50:25.511417+00:00" hostname="079fa2c1750d"><testcase classname="tests.test_wall_opening_shapes" name="test_column_face_connection_sums_both_wall_parts_in_one_wall" time="1.488"><failure message="AssertionError: {'one': [9.6, 9.6], 'one_b': [9.6, 9.6], 'split': [12.0, 12.0], 'split_b': [12.0, 12.0]}&#10;assert [9.6, 9.6] == approx([10.8 ....8 ± 1.1e-05])&#10;  &#10;  comparison failed. Mismatched elements: 2 / 2:&#10;  Max absolute difference: 1.200000000000001&#10;  Max relative difference: 0.1250000000000001&#10;  Index | Obtained | Expected      &#10;  0     | 9.6      | 10.8 ± 1.1e-05&#10;  1     | 9.6      | 10.8 ± 1.1e-05">tests/test_wall_opening_shapes.py:168: in test_column_face_connection_sums_both_wall_parts_in_one_wall
+    assert got["one"] == pytest.approx([round(column_full - thick * 1.5, 2)] * 2), got
+E   AssertionError: {'one': [9.6, 9.6], 'one_b': [9.6, 9.6], 'split': [12.0, 12.0], 'split_b': [12.0, 12.0]}
+E   assert [9.6, 9.6] == approx([10.8 ....8 ± 1.1e-05])
+E     
+E     comparison failed. Mismatched elements: 2 / 2:
+E     Max absolute difference: 1.200000000000001
+E     Max relative difference: 0.1250000000000001
+E     Index | Obtained | Expected      
+E     0     | 9.6      | 10.8 ± 1.1e-05
+E     1     | 9.6      | 10.8 ± 1.1e-05</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="8" time="9.709" timestamp="2026-11-18T01:48:53.231223+00:00" hostname="e06b0643cb1b"><testcase classname="tests.test_wall_opening_shapes" name="test_one_wall_with_openings_matches_hand_calculation_a_b_and_split[full_width_window]" time="1.252"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:100: in test_one_wall_with_openings_matches_hand_calculation_a_b_and_split
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_one_wall_with_openings_matches_hand_calculation_a_b_and_split[reaches_top]" time="1.084"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:100: in test_one_wall_with_openings_matches_hand_calculation_a_b_and_split
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_one_wall_with_openings_matches_hand_calculation_a_b_and_split[reaches_bottom]" time="1.133"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:100: in test_one_wall_with_openings_matches_hand_calculation_a_b_and_split
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_one_wall_with_openings_matches_hand_calculation_a_b_and_split[middle_window]" time="1.349"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:100: in test_one_wall_with_openings_matches_hand_calculation_a_b_and_split
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_one_wall_with_openings_matches_hand_calculation_a_b_and_split[touching_openings]" time="1.085"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:100: in test_one_wall_with_openings_matches_hand_calculation_a_b_and_split
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_one_wall_with_openings_matches_hand_calculation_a_b_and_split[reaches_column_face]" time="1.148"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:100: in test_one_wall_with_openings_matches_hand_calculation_a_b_and_split
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_overlap_of_one_millimetre_with_a_large_opening_is_a_calculation_error" time="1.324"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:134: in test_overlap_of_one_millimetre_with_a_large_opening_is_a_calculation_error
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase><testcase classname="tests.test_wall_opening_shapes" name="test_column_face_connection_sums_both_wall_parts_in_one_wall" time="1.133"><failure message="KeyError: 'formwork_area'">tests/test_wall_opening_shapes.py:156: in test_column_face_connection_sums_both_wall_parts_in_one_wall
+    one = await _quantities(db, project.id, [c.id for c in columns])
+tests/test_wall_opening_shapes.py:80: in _quantities
+    out[member_id] = {"adopted_area": row["formwork_area"], "adopted_volume": row["concrete_volume"],
+E   KeyError: 'formwork_area'</failure></testcase></testsuite></testsuites>
