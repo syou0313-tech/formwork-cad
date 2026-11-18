@@ -145,6 +145,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("wall_bands.wall_face_offset", "wall_answer_build.thicken_to_wall_face"),
                       ("test_wall_bands.py", "test_wall_answer_build.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(33, "両端が柱の通りに付く大梁・基礎梁の芯は通り芯の上に描かれる（外す時は寄りの寸法を書く）。AI の読んだ梁の線が通り芯から吸着の幅（図の長い辺の 0.3%）より離れると、芯が通り芯から外れたまま取り込まれる", True,
+                      ("watches.off_grid_beams.off_grid_beams",),
+                      ("test_watch_off_grid_beams.py",),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

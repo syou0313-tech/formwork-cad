@@ -22,6 +22,7 @@ from .floor_coverage import floor_coverage, measure_levels
 from .floor_fill import floor_fill
 from .import_discards import FORMWORK_TYPES, discard_findings, page_symbol_candidates, saved_entries, schedule_symbol
 from .lowest_columns import lowest_column_check, lowest_column_suspicions
+from .off_grid_beams import off_grid_beams
 from .overcount import summarize_overcount
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
@@ -59,7 +60,11 @@ _MEMBERS = text("""
                                  m.ai_extracted #> '{input_evidence,raw_input_evidence,level}'),
                'unresolved', COALESCE(m.ai_extracted #> '{plan_read,input_evidence,unresolved_fields}',
                                       m.ai_extracted #> '{input_evidence,raw_input_evidence,unresolved_fields}'),
-               'review', m.properties -> 'input_review') END AS beam_reading
+               'review', m.properties -> 'input_review',
+               -- 梁の芯と通り芯の離れ（2026-11-18・台帳 27）: 取込が残した通り芯の名前と、人が通り芯を指したか
+               'placement', COALESCE(m.ai_extracted #> '{input_evidence,placement}',
+                                     m.ai_extracted #> '{plan_read,input_evidence,placement}'),
+               'on_grid', (m.grid_id_x IS NOT NULL OR m.grid_id_y IS NOT NULL)) END AS beam_reading
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
@@ -166,6 +171,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         fallback, fallback_checks = fallback_marks(members, marks)
         links, link_checks = connectivity(boxes, members, thresholds["column_end_tolerance_m"],
                                           thresholds["connectivity_min_span_m"])
+        # 梁の芯と通り芯の離れ（2026-11-18・反省の台帳 27）: 両端が通りに付くのに芯が通り芯から外れた大梁・基礎梁を階ごとに聞く
+        from src.services.grid_positions import load_grids
+
+        off_grid, off_grid_checks = off_grid_beams(members, floors, await load_grids(db, project.id))
         # 梁の天端（2026-11-13・括弧つきの梁）: 伏図の注記の決まりと部材の天端を頁ごとに比べる（直す・聞く）。
         # 直すと床板を受けなくなる梁があれば、その数を出して推奨を外す（反省の台帳 12）
         tops, top_checks = beam_tops(drawings, records, members, floors, unread, boxes)
@@ -185,9 +194,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         column_groups = await watch_groups(db, project.id, settings)
         column_found = lowest_column_suspicions(column_groups)
         column_checks = [lowest_column_check(column_groups, sum(1 for m in members if m.get("type") == "COL"))]
-        others = coverage + found + set_found + expected + drift + fallback + links + tops + legend_found + column_found
+        others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
+                  + column_found)
         all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
-                      + fallback_checks + link_checks + top_checks + legend_checks + fill_checks + slab_checks
+                      + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
                       + column_checks + words_state["checks"])
         # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さでも、床の候補は隠さない（推奨を付けずに残す。岐阜で、
         # 床の候補を作った後の残りの手がかりの近くの 4 区画のうち 3 つが普通の床だった・2026-11-14）
