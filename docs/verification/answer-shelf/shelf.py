@@ -43,6 +43,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -210,6 +211,8 @@ def case_digest(meta, case):
         material["watch_fixes"] = case["watch_fixes"]
     if case.get("watch_answers_file"):   # 図面を読んだ人の答え（作らない区画・作った床板の天端。2026-11-14）
         material["watch_answers_file"] = case["watch_answers_file"]["sha256"]
+    if case.get("what_if"):   # 仮定の写し（2026-11-18）。仮定を変えたら前の計算後の写しを使わない
+        material["what_if"] = case["what_if"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -520,6 +523,134 @@ def apply_made_tops(url, token, pid, answers):
         assert status == 200, f"作った床板の天端の答えが {status}: {body[:400]}"
         count += 1
     return count
+
+
+# 仮定の写し（cases.json の what_if・2026-11-18 計画 §12 の次の 1）: 読取の後の写しの一部を仮定どおりに直してから全部の
+# 再計算をし、compare_with の案件の結果と部材ごとに比べる（取込を変えずに、直した時の数量への効きを測る）。製品の答えではない。
+# 直すのは隔離環境の DB だけ（立ち上げの直後・人の答えを入れる前）
+WHAT_IF_ROWS_SQL = """
+select coalesce(json_agg(json_build_object('id', m.id::text, 'floor', m.floor_id::text, 'type', m.type,
+    'x', m.pos_x, 'y', m.pos_y, 'w', m.width, 'd', m.depth, 'grid', (m.grid_id_x is not null or m.grid_id_y is not null),
+    'p', coalesce(m.ai_extracted -> 'input_evidence' -> 'placement',
+                  m.ai_extracted -> 'plan_read' -> 'input_evidence' -> 'placement'))), '[]'::json)
+from members m join floors f on f.id = m.floor_id
+where f.project_id = '{pid}' and not coalesce(m.is_deleted, false)
+"""
+GRID_POINT_TYPES, GRID_LINE_TYPES = ("COL", "FND"), ("GIR", "BEM", "FGB", "WAL")
+
+
+def placement_lines(rows):
+    """読取が部材に残した「どの通り芯の上か」から、階ごとの通り芯の位置（中央値）。製品の grid_positions を使わずに同じ読み:
+    柱・基礎は両方向、梁・壁は直交方向だけ。読めた偏心は引く → ({(階, 軸): {名前: 座標}}, {軸: {名前: 座標}})"""
+    values, overall = collections.defaultdict(list), collections.defaultdict(list)
+    for row in rows:
+        p = row.get("p")
+        if not isinstance(p, dict):
+            continue
+        for axis, key, label_key, offset_key, along in (("X", "x", "grid_x", "offset_x_m", "Y"),
+                                                         ("Y", "y", "grid_y", "offset_y_m", "X")):
+            label = p.get(label_key)
+            if not (row["type"] in GRID_POINT_TYPES or (row["type"] in GRID_LINE_TYPES and p.get("direction") == along)):
+                continue
+            if not isinstance(label, str) or not label.strip() or row.get(key) is None:
+                continue
+            offset = p.get(offset_key)
+            offset = float(offset) if isinstance(offset, (int, float)) and not isinstance(offset, bool) else 0.0
+            value = float(row[key]) - offset
+            values[(row["floor"], axis, label.strip())].append(value)
+            overall[(axis, label.strip())].append(value)
+    floors = collections.defaultdict(dict)
+    for (floor, axis, label), items in values.items():
+        floors[(floor, axis)][label] = statistics.median(items)
+    project = collections.defaultdict(dict)
+    for (axis, label), items in overall.items():
+        project[axis][label] = statistics.median(items)
+    return floors, project
+
+
+def _span(row, axis):
+    """部材の箱の、axis の向きの範囲"""
+    c, half = (float(row["x"]), float(row["w"]) / 2) if axis == "X" else (float(row["y"]), float(row["d"]) / 2)
+    return c - half, c + half
+
+
+def beams_on_grid(pid, spec):
+    """両端が通りに付いた梁（spec の types）のうち、芯の通りが付かなかった物（通り芯から吸着の幅より離れて置かれた物）を、
+    厚さの向きに一番近い通り芯へ動かす。動かすのは位置（中心・輪郭）だけで、寸法・高さ・確認の印は変えない。
+    reach_m より遠い物と、動かした先に同じ向きの梁がすでにある物（長さの半分以上の重なり）は動かさずに数える"""
+    rows = json.loads(E.psql(WHAT_IF_ROWS_SQL.format(pid=pid)) or "[]")
+    floors, project = placement_lines(rows)
+    types, reach = tuple(spec["types"]), float(spec["reach_m"])
+    beams = [r for r in rows if r["type"] in ("GIR", "BEM", "FGB") and None not in (r["x"], r["y"], r["w"], r["d"])]
+    out = dict(types=list(types), reach_m=reach, candidates=0, moved=0, on_line=0, too_far=0, no_line=0, overlap=0,
+               by_type={}, shift_m=collections.Counter())
+    moves = []
+    for r in beams:
+        p = r.get("p")
+        if r["type"] not in types or r["grid"] or not isinstance(p, dict) or p.get("direction") not in ("X", "Y"):
+            continue
+        along = p["direction"]
+        across = "Y" if along == "X" else "X"
+        if not p.get("from_grid") or not p.get("to_grid") or p.get("grid_y" if across == "Y" else "grid_x"):
+            continue
+        out["candidates"] += 1
+        # その階に無い名前の通り芯は、案件の位置で補う（基礎の階は通り芯を指す部材が少ない。製品の with_borrowed_lines と同じ考え）
+        lines = {**project.get(across, {}), **floors.get((r["floor"], across), {})}
+        if not lines:
+            out["no_line"] += 1
+            continue
+        here = float(r["y"] if across == "Y" else r["x"])
+        line = min(lines.values(), key=lambda value: abs(value - here))
+        shift = line - here
+        if abs(shift) > reach:
+            out["too_far"] += 1
+            continue
+        if abs(shift) < 0.0005:
+            out["on_line"] += 1
+            continue
+        lo, hi = _span(r, along)
+        clash = False
+        for o in beams:
+            if o["id"] == r["id"] or o["floor"] != r["floor"]:
+                continue
+            if (float(o["w"]) >= float(o["d"])) != (along == "X"):   # 同じ向きの梁だけ
+                continue
+            o_line = float(o["y"] if across == "Y" else o["x"])
+            o_lo, o_hi = _span(o, along)
+            if abs(o_line - line) < 0.05 and min(hi, o_hi) - max(lo, o_lo) > 0.5 * min(hi - lo, o_hi - o_lo):
+                clash = True
+                break
+        if clash:
+            out["overlap"] += 1
+            continue
+        moves.append((r["id"], shift if across == "X" else 0.0, shift if across == "Y" else 0.0))
+        out["moved"] += 1
+        out["by_type"][r["type"]] = out["by_type"].get(r["type"], 0) + 1
+        out["shift_m"][f"{math.floor(abs(shift) * 10) / 10:.1f}"] += 1
+    if moves:
+        values = ", ".join(f"('{i}'::uuid, {dx:.6f}::float8, {dy:.6f}::float8)" for i, dx, dy in moves)
+        E.psql(f"""UPDATE members m SET pos_x = m.pos_x + v.dx, pos_y = m.pos_y + v.dy,
+                   relative_x = m.relative_x + v.dx, relative_y = m.relative_y + v.dy,
+                   geometry = CASE WHEN m.geometry IS NULL THEN NULL ELSE ST_Translate(m.geometry, v.dx, v.dy) END
+                   FROM (VALUES {values}) AS v(id, dx, dy) WHERE m.id = v.id""")
+        after = json.loads(E.psql(WHAT_IF_ROWS_SQL.format(pid=pid)) or "[]")
+        placed, before = {r["id"]: r for r in after}, {r["id"]: r for r in beams}
+        out["not_applied"] = sum(1 for i, dx, dy in moves
+                                 if abs(float(placed[i]["x"]) - float(before[i]["x"]) - dx) > 1e-4
+                                 or abs(float(placed[i]["y"]) - float(before[i]["y"]) - dy) > 1e-4)
+    out["shift_m"] = dict(sorted(out["shift_m"].items()))
+    return out
+
+
+WHAT_IFS = {"beams_on_grid": beams_on_grid}
+
+
+def apply_what_if(case, pid):
+    spec = case["what_if"]
+    result = WHAT_IFS[spec["kind"]](pid, spec)
+    if result.get("not_applied"):
+        raise RuntimeError(f"仮定の写しの位置が {result['not_applied']} 部材で入っていない（DB の決まりで戻された）")
+    return dict(kind=spec["kind"], **result)
 
 
 def apply_watch_fixes(case, url, token, pid):
@@ -1285,14 +1416,19 @@ def self_flagged(url, token, pid, answer):
 
 
 def previous_run(case, stamp, commit, digest):
-    """前回: 同じ案件の棚の結果のうち、今の版の祖先の版で流したもの（枝の確かめ・守りを外した版は前回にしない）"""
-    runs = sorted(p for p in (SHELF / "runs").glob(f"*/{case['id']}.json") if p.parent.name < stamp)
+    """前回: 同じ案件の棚の結果のうち、今の版の祖先の版で流したもの（枝の確かめ・守りを外した版は前回にしない）。
+    仮定の写し（compare_with）は、比べる相手の案件の、同じ版か祖先の版の全部の再計算と比べる（仮定の効きだけを見るため）"""
+    against = case.get("compare_with") or case["id"]
+    runs = sorted(p for p in (SHELF / "runs").glob(f"*/{against}.json") if p.parent.name < stamp)
     for path in reversed(runs):
         data = json.loads(path.read_text())
         if data.get("error") or not data.get("summary") or not is_ancestor(data["commit"], commit):
             continue
-        other = " ・案件の定義が違う" if data.get("case_digest") not in (None, digest) else ""
-        return f"棚 {path.parent.name}（{data['commit'][:7]}{other}）", data.get("adopted") or {}, data
+        if against != case["id"] and data.get("mode") != "full":
+            continue
+        other = " ・案件の定義が違う" if against == case["id"] and data.get("case_digest") not in (None, digest) else ""
+        name = "" if against == case["id"] else f"{against} の"
+        return f"棚 {name}{path.parent.name}（{data['commit'][:7]}{other}）", data.get("adopted") or {}, data
     baseline = case.get("baseline")
     if baseline:
         rows = json.loads((BACKUPS / baseline["product"]).read_text())["rows"]
@@ -1330,6 +1466,12 @@ def compare_previous(case, stamp, commit, digest, adopted, members, answer, keys
     changed = sorted(i for i in rest if before.get(i) != adopted.get(i))
     moved = sorted((old, new) for old, new in pairs.items() if before.get(old) != adopted.get(new))
     out = dict(against=label, changed_members=len(changed) + len(moved))
+
+    def number(value):
+        return Decimal(str(value)) if value not in (None, "") else Decimal(0)
+    # 変わった部材の採用値の差の合計（㎡。値が無い側は 0 として数え、無くなった・増えた部材も含む）
+    out["changed_m2"] = float(sum((number(adopted.get(i)) - number(before.get(i)) for i in changed), Decimal(0))
+                              + sum((number(adopted.get(new)) - number(before.get(old)) for old, new in moved), Decimal(0)))
     if pairs:
         out.update(renumbered=len(pairs), renumbered_by=how)
     if data:
@@ -1385,6 +1527,8 @@ def run_case(meta, case, fast, commit, stamp, note):
         token, auth = authenticate(pid)
         url = state["api_url"]
         if not fast:
+            if case.get("what_if"):   # 仮定の写し: 人の答えを入れる前に、読取の後の写しを仮定どおりに直す
+                record["what_if"] = apply_what_if(case, pid)
             apply_changes(case, url, token, record)
             if case.get("watch_fixes"):
                 # 見張りの「直す」は図面の文字の手がかりで決まるので、先に読ませてから答える（計算の前）
@@ -1484,6 +1628,8 @@ def public_summary(record):
         out["handcalc_cached"] = record["handcalc"]["cached"]
     if record.get("contact_marks"):
         out["contact_marks"] = record["contact_marks"]
+    if record.get("what_if"):
+        out["what_if"] = record["what_if"]   # 件数だけ（部材の名前・位置を含まない）
     if record.get("watch_fixes"):
         # 梁の天端は頁、床板の天端は数だけ（鍵の部材の番号は書かない）
         out["watch_fixes"] = [{"key": ":".join(f["key"].split(":")[:2])
@@ -1654,7 +1800,8 @@ def print_table(records):
 
 def run(case_ids, fast, commit_arg, note, accept_ab_gap=None):
     meta = load_cases()
-    cases = [c for c in meta["cases"] if not case_ids or c["id"] in case_ids]
+    # 仮定の写し（optional）は、名前を挙げた時だけ流す（いつもの全部の流しを長くしない）
+    cases = [c for c in meta["cases"] if (c["id"] in case_ids if case_ids else not c.get("optional"))]
     unknown = set(case_ids) - {c["id"] for c in meta["cases"]}
     if unknown:
         raise SystemExit(f"知らない案件: {sorted(unknown)}")
