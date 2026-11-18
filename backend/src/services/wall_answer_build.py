@@ -82,17 +82,33 @@ def _plan(axis: str, along: tuple[float, float], across: tuple[float, float]):
     return _rect(across[0], along[0], across[1], along[1])
 
 
-def _face_level(boxes: list[Box], footprint, upper: bool) -> tuple[float | None, str | None]:
-    """壁の平面の矩形の真上（upper）または真下の部材の面の高さ。面が矩形全体を 1 つの高さで覆わなければ None と理由"""
+def _face_level(boxes: list[Box], footprint, upper: bool) -> tuple[float | None, str | None, list[dict[str, float]]]:
+    """壁の平面の矩形の真上（upper）または真下の部材の面の高さ。面が矩形全体を 1 つの高さで覆わなければ None と理由。
+    3 つ目は、覆わない時の面の高さごとの覆う割合（近い順・高さで分けて聞く時の材料。覆わない残りは z=None）"""
     hits = [b for b in boxes if _plan_of(b).intersection(footprint).area > TOL * TOL]
     if not hits:
-        return None, "none"
+        return None, "none", []
     level = min(b.z0 for b in hits) if upper else max(b.z1 for b in hits)
     same = [b for b in hits if abs((b.z0 if upper else b.z1) - level) <= TOL]
     covered = unary_union([_plan_of(b) for b in same]).intersection(footprint).area
     if footprint.area - covered > TOL * TOL:
-        return None, "uneven"
-    return level, None
+        return None, "uneven", _levels(hits, footprint, upper)
+    return level, None, []
+
+
+def _levels(hits: list[Box], footprint, upper: bool) -> list[dict[str, float]]:
+    """面の高さごとに、壁の平面の矩形のうち、その高さが一番近い面になる割合"""
+    remaining, out = footprint, []
+    faces = sorted({round(b.z0 if upper else b.z1, ROUND) for b in hits}, reverse=not upper)
+    for z in faces:
+        same = [b for b in hits if abs((b.z0 if upper else b.z1) - z) <= TOL]
+        part = unary_union([_plan_of(b) for b in same]).intersection(remaining)
+        if part.area > TOL * TOL:
+            out.append({"z": z, "share": round(part.area / footprint.area, 3)})
+            remaining = remaining.difference(part)
+    if remaining.area > TOL * TOL:
+        out.append({"z": None, "share": round(remaining.area / footprint.area, 3)})
+    return out
 
 
 def _plan_of(b: Box):
@@ -101,6 +117,48 @@ def _plan_of(b: Box):
 
 def _valid_height(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and value > TOL
+
+
+def thicken_to_wall_face(boxes: Iterable[Box], section: WallSection, *, grid_line: float,
+                         face: float, along_only: bool = False) -> tuple[list[Box], int]:
+    """注記「外周部の柱梁は、腰壁面まで増打ち」「腰壁面は、柱芯より 730」の増打ちを、端の柱の面・上下の面を探すためだけに
+    箱へ足す（描き方の知識 32・2026-11-18）。戻り値は (箱の列, 延ばした数)。
+
+    - grid_line は壁の区間の通り芯の位置（厚さの向き）、face は注記の柱芯から腰壁面までの距離（m）。
+    - 延ばすのは、通り芯をまたぐ箱（その通りの柱・梁）だけ。厚さの向きに、壁の側へ壁の外の面まで延ばす。
+      呼ぶ側は柱と梁だけを渡す（注記は柱梁。床板は延ばさない）。梁は ``along_only=True`` で、壁と同じ向きに走る物
+      （外周の梁）だけにする。壁に直交して通り芯で止まる梁を延ばすと、その梁の天端・下端が壁の上下の面に混ざる。
+    - 壁が注記の距離の中にある時だけ（壁の中心が通り芯から face 以内・壁が通り芯の片側にある）。
+      壁の外の面は注記の腰壁面に当たる。帯の位置の読みの誤差は、壁の厚さの半分まで（帯を腰壁面の帯と見分ける窓と同じ）。
+    - 増打ちそのものの数量（柱・梁の型枠の面が外へ動く・体積が増える）はここでは変えない。返す箱は探すためだけに使う。
+    """
+    boxes = list(boxes)
+    t = section.thickness
+    offset = section.line - grid_line
+    if not (math.isfinite(face) and face > TOL and math.isfinite(t) and t > TOL):
+        return boxes, 0
+    if abs(offset) - t / 2 < -TOL or abs(offset) > face + TOL:
+        return boxes, 0                    # 壁が通り芯をまたぐ、または注記の距離の外
+    # 壁の平面の矩形（build_wall_from_answer の across）と同じ式で求める。丸めると 0.05mm の細い帯が覆われずに残る
+    w0, w1 = section.line - t / 2, section.line + t / 2
+    out: list[Box] = []
+    changed = 0
+    for b in boxes:
+        lo, hi = _across(b, section.axis)
+        a_lo, a_hi = _along(b, section.axis)
+        if not (lo - TOL <= grid_line <= hi + TOL) or (along_only and a_hi - a_lo <= hi - lo):
+            out.append(b)
+            continue
+        if (w1 <= hi + TOL) if offset > 0 else (w0 >= lo - TOL):
+            out.append(b)              # 既に腰壁面まである
+            continue
+        new_lo, new_hi = (lo, w1) if offset > 0 else (w0, hi)
+        changed += 1
+        if section.axis == "x":
+            out.append(Box(b.x0, b.x1, new_lo, new_hi, b.z0, b.z1))
+        else:
+            out.append(Box(new_lo, new_hi, b.y0, b.y1, b.z0, b.z1))
+    return out, changed
 
 
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
@@ -146,16 +204,16 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
 
     # 2. 上下: 壁の平面の矩形の真上・真下の面が、区間全体で 1 つの高さか
     footprint = _plan(axis, (a0, a1), across)
-    z0, why0 = _face_level(below, footprint, upper=False)
+    z0, why0, levels0 = _face_level(below, footprint, upper=False)
     if z0 is None:
         return _ask("no_bottom" if why0 == "none" else "uneven_bottom",
                     "壁の下に床板・梁の天端が無い" if why0 == "none"
-                    else "壁の下の天端の高さが区間の中で変わる（高さで分けて聞く）")
-    z1, why1 = _face_level([b for b in above if b.z0 > z0 + TOL], footprint, upper=True)
+                    else "壁の下の天端の高さが区間の中で変わる（高さで分けて聞く）", levels=levels0)
+    z1, why1, levels1 = _face_level([b for b in above if b.z0 > z0 + TOL], footprint, upper=True)
     if z1 is None:
         return _ask("no_top" if why1 == "none" else "uneven_top",
                     "壁の上に梁・床板の下端が無い" if why1 == "none"
-                    else "壁の上の梁・床板の下端の高さが区間の中で変わる（高さで分けて聞く）")
+                    else "壁の上の梁・床板の下端の高さが区間の中で変わる（高さで分けて聞く）", levels=levels1)
     height = z1 - z0
     if height <= TOL:
         return _ask("no_clear_height", "床の天端と梁の下端の間に壁の高さが残らない")

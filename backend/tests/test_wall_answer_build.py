@@ -16,7 +16,7 @@ from src.db.models import Floor, Member, Opening, Project
 from src.services.calculation_constants import CalculationMode
 from src.services.estimation_service import EstimationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
-from src.services.wall_answer_build import Box, WallAnswer, WallSection, build_wall_from_answer
+from src.services.wall_answer_build import Box, WallAnswer, WallSection, build_wall_from_answer, thicken_to_wall_face
 
 # 通り 0 と 4.6 に 0.6 角の柱（面は 0.3 と 4.3 → 内法の長さ 4.0）。床板の天端 0・梁の下端 3.0（内法の高さ 3.0）
 COLS = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(4.3, 4.9, -0.3, 0.3, 0.0, 3.6)]
@@ -175,3 +175,91 @@ async def test_built_wall_and_opening_calculate_without_overlap_errors(
     assert areas.get(wall.id) == pytest.approx(form, abs=1e-6)
     assert row["concrete_volume"] == pytest.approx(round(volume, 3)), row["reasons"]
     assert b_volume == pytest.approx(volume, abs=1e-6)
+
+
+# --- 腰壁面までの増打ち（描き方の知識 32・注記「外周部の柱梁は、腰壁面まで増打ち」「腰壁面は、柱芯より 730」） ---------
+# 通り芯 y=0 の外周（外は +y）。1.0 角の柱（通り 0 と 8・面は 0.5 と 7.5）、梁は通り芯をまたぐ幅 0.7（-0.25〜0.45）。
+# 腰壁 0.15 は外の面が腰壁面（柱芯より 0.73）→ 0.58〜0.73。柱の面（0.5）とも梁の面（0.45）とも離れている。
+FACE = 0.73
+PERIM_COLS = [Box(-0.5, 0.5, -0.5, 0.5, -0.8, 3.8), Box(7.5, 8.5, -0.5, 0.5, -0.8, 3.8)]
+PERIM_BEAM_ABOVE = Box(0.5, 7.5, -0.25, 0.45, 3.0, 3.8)
+PERIM_BEAM_BELOW = Box(0.5, 7.5, -0.25, 0.45, -0.8, 0.0)
+INNER_SLAB = Box(0.5, 7.5, -6.0, 0.45, -0.15, 0.0)
+PERIM_SECTION = WallSection("x", line=0.655, start=0.0, end=8.0, thickness=0.15)
+# 壁に直交して外周の梁で止まる小梁（通り芯をまたぐが、壁と同じ向きに走らない）。延ばすと下端 3.2 が壁の上に混ざる
+CROSS_BEAM_ABOVE = Box(3.9, 4.1, -6.0, 0.2, 3.2, 3.8)
+
+
+def _thickened(section=PERIM_SECTION, grid_line=0.0, face=FACE):
+    cols, n_cols = thicken_to_wall_face(PERIM_COLS, section, grid_line=grid_line, face=face)
+    above, n_above = thicken_to_wall_face([PERIM_BEAM_ABOVE, CROSS_BEAM_ABOVE], section, grid_line=grid_line, face=face,
+                                          along_only=True)
+    below, n_below = thicken_to_wall_face([PERIM_BEAM_BELOW], section, grid_line=grid_line, face=face, along_only=True)
+    return cols, above, below + [INNER_SLAB], (n_cols, n_above, n_below)
+
+
+def test_wall_at_the_wall_face_needs_the_thickening_to_find_column_faces():
+    plain = _build(WallAnswer("koshi", koshi=0.65), PERIM_SECTION, columns=PERIM_COLS,
+                   below=(PERIM_BEAM_BELOW, INNER_SLAB), above=(PERIM_BEAM_ABOVE,))
+    assert plain["status"] == "ask" and plain["code"] == "no_column_face"
+
+
+def test_thickened_columns_and_beams_reach_the_wall_face_and_the_wall_is_the_inner_box():
+    cols, above, below, counts = _thickened()
+    assert counts == (2, 1, 1)
+    # 厚さの向きだけ壁の外の面（0.73）まで延びる。長さの向き・高さは変わらない
+    assert [v for c in cols for v in c.__dict__.values()] == pytest.approx(
+        [-0.5, 0.5, -0.5, 0.73, -0.8, 3.8, 7.5, 8.5, -0.5, 0.73, -0.8, 3.8])
+    assert tuple(above[0].__dict__.values()) == pytest.approx((0.5, 7.5, -0.25, 0.73, 3.0, 3.8))
+    assert above[1] == CROSS_BEAM_ABOVE
+    got = _build(WallAnswer("koshi", koshi=0.65), PERIM_SECTION, columns=cols, below=below, above=above)
+    assert got["status"] == "build", got
+    # 手計算: 柱の面 0.5〜7.5（7.0）・下の梁の天端 0.0〜上の梁の下端 3.0（3.0）・厚さ 0.58〜0.73
+    assert got["box"] == Box(0.5, 7.5, 0.58, 0.73, 0.0, 3.0)
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.65, "width": 7.0, "height": 2.35}
+
+
+def test_thickening_goes_to_the_negative_side_and_along_y():
+    # 外が -x の Y の向きの壁（通り芯 x=10）。柱 0.8 角（y=0 と 6）、壁は 9.27〜9.42
+    cols = [Box(9.6, 10.4, -0.4, 0.4, 0.0, 3.5), Box(9.6, 10.4, 5.6, 6.4, 0.0, 3.5)]
+    section = WallSection("y", line=9.345, start=0.0, end=6.0, thickness=0.15)
+    got, n = thicken_to_wall_face(cols, section, grid_line=10.0, face=FACE)
+    assert n == 2
+    assert [v for c in got for v in c.__dict__.values()] == pytest.approx(
+        [9.27, 10.4, -0.4, 0.4, 0.0, 3.5, 9.27, 10.4, 5.6, 6.4, 0.0, 3.5])
+
+
+@pytest.mark.parametrize("section, grid_line, face, why", [
+    (WallSection("x", line=0.9, start=0.0, end=8.0, thickness=0.15), 0.0, FACE, "壁の中心が注記の距離の外"),
+    (WallSection("x", line=0.0, start=0.0, end=8.0, thickness=0.15), 0.0, FACE, "通り芯をまたぐ壁（通りの上の壁）"),
+    (PERIM_SECTION, 0.0, 0.0, "注記の距離が無い"),
+    (PERIM_SECTION, 0.0, float("nan"), "注記の距離が数でない"),
+    (WallSection("x", line=0.655, start=0.0, end=8.0, thickness=float("nan")), 0.0, FACE, "壁の厚さが無い"),
+])
+def test_thickening_is_not_assumed_outside_the_note(section, grid_line, face, why):
+    got, n = thicken_to_wall_face(PERIM_COLS, section, grid_line=grid_line, face=face)
+    assert (got, n) == (PERIM_COLS, 0), why
+
+
+def test_members_off_the_grid_line_are_not_thickened():
+    # 通り芯をまたがない箱（内側の小梁・隣の通りの柱）は延ばさない
+    inner_beam = Box(0.5, 7.5, -3.2, -2.8, 3.0, 3.6)
+    got, n = thicken_to_wall_face([inner_beam], PERIM_SECTION, grid_line=0.0, face=FACE)
+    assert (got, n) == ([inner_beam], 0)
+
+
+def test_member_already_reaching_the_wall_face_is_left_as_is():
+    flush = Box(-0.5, 0.5, -0.5, 0.73, 0.0, 3.6)
+    got, n = thicken_to_wall_face([flush], PERIM_SECTION, grid_line=0.0, face=FACE)
+    assert (got, n) == ([flush], 0)
+
+
+def test_uneven_faces_report_each_level_and_its_share():
+    # 上の梁の下端が 2.9（2.0〜4.3）と 3.0（0.3〜2.0）。内法の長さ 4.0 のうち 2.3 と 1.7（近い順＝低い方から）
+    got = _build(WallAnswer("full"), above=(Box(0.3, 2.0, -0.2, 0.2, 3.0, 3.6), Box(2.0, 4.3, -0.2, 0.2, 2.9, 3.6)))
+    assert got["code"] == "uneven_top"
+    assert got["levels"] == [{"z": 2.9, "share": 0.575}, {"z": 3.0, "share": 0.425}]
+    # 下の床板が区間の 3/4 だけ（0.3〜3.3）。残りは面が無い
+    got = _build(WallAnswer("full"), below=(Box(0.3, 3.3, -2.0, 2.0, -0.2, 0.0),))
+    assert got["code"] == "uneven_bottom"
+    assert got["levels"] == [{"z": 0.0, "share": 0.75}, {"z": None, "share": 0.25}]

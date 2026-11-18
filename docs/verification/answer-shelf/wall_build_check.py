@@ -47,6 +47,7 @@ TABLES = ("public.floors", "public.members", "public.drawings", "public.member_s
 COLUMN_TYPES = ("COL",)
 WALL_TYPES = ("WAL",)
 LEVEL_TYPES = ("SLB", "GIR", "BEM", "FGB", "FND")       # 壁の上下の面になる横の部材
+BEAM_TYPES = ("GIR", "BEM", "FGB")                     # 注記「外周部の柱梁は、腰壁面まで増打ち」の梁（描き方の知識 32）
 KIND_MAP = {"腰壁": "koshi", "垂壁": "tare", "全高": "full"}
 
 
@@ -174,8 +175,9 @@ def grid_model(frame: dict, grid: dict, size: tuple[float, float], name: str):
 
 
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
-               default_koshi_mm: float, reach_mm: float, line_at: str = "band"):
-    from src.services.wall_answer_build import WallAnswer, WallSection, build_wall_from_answer
+               default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note"):
+    from src.services.wall_answer_build import WallAnswer, WallSection, build_wall_from_answer, thicken_to_wall_face
+    face_note = (record.get("measures") or {}).get("wall_face")
     size = record["size_pt"]
     raw = [dict(zip(record["band_columns"], row)) for row in record["bands"]]
     bands = bands_in_pt({"size_pt": size, "bands": raw})
@@ -187,9 +189,10 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
     # 柱はその階をまたぐ物だけ（階の中ほどを含む柱）。上下の階の柱を端の柱に数えると、高さが足りない柱に見える
     columns = [b for t, b in boxes if t in COLUMN_TYPES and b.z0 < middle < b.z1]
     walls = [b for t, b in boxes if t in WALL_TYPES]
-    level = [b for t, b in boxes if t in LEVEL_TYPES]
-    below = [b for b in level if b.z1 <= middle]
-    above = [b for b in level if b.z0 >= middle]
+    level = [(t, b) for t, b in boxes if t in LEVEL_TYPES]
+    below_typed = [(t, b) for t, b in level if b.z1 <= middle]
+    above_typed = [(t, b) for t, b in level if b.z0 >= middle]
+    below, above = [b for _, b in below_typed], [b for _, b in above_typed]
     straddle = len(level) - len(below) - len(above)
     reach = reach_mm / grid["mm_per_pt"]
     rows = []
@@ -218,11 +221,12 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
             main = max(near, key=lambda band: _overlap(band["lo"], band["hi"], lo, hi))
             across_axis = "y" if orient == "h" else "x"
             line_m = _fit(frame[f"fit_{across_axis}"], main["at"] / (size[1] if orient == "h" else size[0]))
+            grid_axis, grid_m, _source = grid_model(frame, grid, size, entry["line"])
             if line_at == "grid":        # 比べ: 壁を答えの通り芯の上に置いた時（帯の位置を使わない）
-                line_axis, line_m, _source = grid_model(frame, grid, size, entry["line"])
-                if line_axis != across_axis:
+                if grid_axis != across_axis:
                     row["status"] = "no_model_grid"
                     continue
+                line_m = grid_m
             ends = [grid_model(frame, grid, size, n) for n in (a, b)]
             if any(e[0] != along for e in ends):
                 row["status"] = "no_model_grid"
@@ -238,9 +242,27 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                 answer_value = WallAnswer("tare", tare=(entry["height_mm"] / 1000.0) if entry.get("height_mm") else None)
             else:
                 answer_value = WallAnswer(kind or "unknown")
-            got = build_wall_from_answer(section, answer_value, columns=columns, below=below, above=above, walls=walls)
+            use_columns, use_below, use_above = columns, below, above
+            if (thicken == "note" and main.get("place") == "wall_face" and face_note and grid_axis == across_axis):
+                # 腰壁面の帯: その通りの柱・梁を腰壁面まで増打ちした物として、端の柱の面と上下の面を探す（描き方の知識 32）
+                face_m = face_note["mm"] / 1000.0
+                use_columns, n_cols = thicken_to_wall_face(columns, section, grid_line=grid_m, face=face_m)
+                counts = {"columns": n_cols}
+                for name, typed in (("below", below_typed), ("above", above_typed)):
+                    beams, n = thicken_to_wall_face([b for t, b in typed if t in BEAM_TYPES], section,
+                                                    grid_line=grid_m, face=face_m, along_only=True)
+                    counts[name] = n
+                    others = [b for t, b in typed if t not in BEAM_TYPES]
+                    if name == "below":
+                        use_below = beams + others
+                    else:
+                        use_above = beams + others
+                row["thickened"] = counts
+            got = build_wall_from_answer(section, answer_value, columns=use_columns, below=use_below, above=use_above,
+                                         walls=walls)
             row.update(section={"axis": section.axis, "line": round(line_m, 4), "start": round(section.start, 4),
                                 "end": round(section.end, 4), "thickness": round(thickness, 4),
+                                "grid_line": round(grid_m, 4) if grid_axis == across_axis else None,
                                 "thickness_source": "schedule" if thickness_mm else "band_width",
                                 "end_sources": [e[2] for e in ends]},
                        place=main.get("place"), status=got["status"], code=got.get("code"), reason=got.get("reason"))
@@ -279,6 +301,9 @@ def main():
     parser.add_argument("--reach-mm", type=float, default=1100.0)
     parser.add_argument("--line-at", choices=("band", "grid"), default="band",
                         help="壁の厚さの中心: band＝帯の中心（製品が読む位置）、grid＝答えの通り芯（比べ）")
+    parser.add_argument("--thicken", choices=("note", "none"), default="note",
+                        help="note: 腰壁面の帯は、その通りの柱・梁を注記の腰壁面まで増打ちした物として探す（2026-11-18 から）。"
+                             "none: 部材の箱のまま（それより前の数え方）")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -315,16 +340,18 @@ def main():
                            "frame": (frame or {}).get("source")}
             continue
         page_rows, info = check_page(page, answer, grid, wall_record, frame, boxes, floors_sorted,
-                                     args.default_koshi_mm, args.reach_mm, args.line_at)
+                                     args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken)
         rows.extend(page_rows)
         pages[page] = {"status": "ok", "bands": len(wall_record["bands"]), **info,
+                       "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
                        "summary": summarize(page_rows)}
     result = {
         "inputs": {"dump": dump_path.name, "dump_sha256": hashlib.sha256(dump_path.read_bytes()).hexdigest(),
                    "pdf_sha256": pdf_sha, "project": args.project, "drawing": drawing["id"],
                    "reader_version": next((p.get("wall_bands", {}).get("version") for p in record["pages"].values()
                                            if isinstance(p, dict) and p.get("wall_bands")), None),
-                   "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at},
+                   "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at,
+                   "thicken": args.thicken},
         "members_without_size": skipped,
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,

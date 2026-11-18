@@ -141,6 +141,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("watches.drawing_words.wall_band_pages",),
                       ("test_wall_bands.py",),
                       found_in="実務の構造図一式（4 階建て）・壁の多い構造図の照合"),
+    DrawingConvention(32, "外周の腰壁は、注記で柱芯から腰壁面までの距離（「腰壁面は、柱芯より 730」）と「外周部の柱梁は、腰壁面まで増打ち」が書かれ、伏図の柱・梁は増打ちの前の大きさで描かれる（壁の帯が柱の箱から厚さの向きに 15〜25mm 外に出る）", True,
+                      ("wall_bands.wall_face_offset", "wall_answer_build.thicken_to_wall_face"),
+                      ("test_wall_bands.py", "test_wall_answer_build.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
