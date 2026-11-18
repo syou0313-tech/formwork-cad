@@ -17,6 +17,10 @@
 
 腰壁面の増打ち（--thicken note・既定・2026-11-18〜）: 腰壁面の帯は、その通り芯をまたぐ柱と、壁の向きに走る梁（大梁・小梁・基礎梁）を、
 注記の腰壁面まで増打ちした物として `thicken_to_wall_face` で延ばしてから渡す（描き方の知識 32）。--thicken none は前の数え方。
+見張り「床の埋め」の直しで作った立上り（部材の種類は基礎梁・名前「増打ち」・properties.watch_fill.part="upstand"・基礎梁の天端から
+床板の下まで）は、注記の「柱梁」ではないので延ばさない（--upstand keep・既定・2026-11-19〜・計画 §19）。延ばすと、内側の床板ごとに違う
+床板の下端（−150・−160・−200・−250）が外周の壁の下に出て「高さが変わる下」に見えた。--upstand thicken は前の数え方。
+高さが変わる区間の中身（2026-11-19〜・読むだけ）: 聞く行の level_parts に、面の高さごとの部材の種類（増打ちで延ばした物は「+」・立上りは UPS）。
 
 柱の足元（--stand feet・既定・2026-11-18〜）: 一番低い階より上の階の柱は、`stand_columns_on_feet` で、同じ階の中の足元の
 床板・梁の天端（FL−10 の床板など）まで下端を下げてから渡す（最下階の柱の決めの 4・5 と同じ足元）。--stand none は前の数え方。
@@ -66,7 +70,8 @@ from wall_band_product_score import _line_at, _overlap, bands_in_pt  # noqa: E40
 TABLES = ("public.floors", "public.members", "public.drawings", "public.member_schedules", "public.calculation_reasons")
 COLUMN_TYPES = ("COL",)
 WALL_TYPES = ("WAL",)
-LEVEL_TYPES = ("SLB", "GIR", "BEM", "FGB", "FND")       # 壁の上下の面になる横の部材
+LEVEL_TYPES = ("SLB", "GIR", "BEM", "FGB", "FND", "UPS")  # 壁の上下の面になる横の部材
+UPSTAND_TYPE = "UPS"   # 見張り「床の埋め」の直しで作った立上り（部材の種類は FGB・properties.watch_fill.part="upstand"）
 BEAM_TYPES = ("GIR", "BEM", "FGB")                     # 注記「外周部の柱梁は、腰壁面まで増打ち」の梁（描き方の知識 32）
 KIND_MAP = {"腰壁": "koshi", "垂壁": "tare", "全高": "full"}
 
@@ -155,6 +160,16 @@ def frame_rows(members: list[dict]) -> list[dict]:
     return rows
 
 
+def _is_upstand(member: dict) -> bool:
+    """見張り「床の埋め」の直し（floor_fill:relation）で作った立上り（基礎梁の天端から床板の下まで・名前「増打ち」）か"""
+    try:
+        props = json.loads(member.get("properties") or "{}")
+    except ValueError:
+        return False
+    fill = props.get("watch_fill") if isinstance(props, dict) else None
+    return isinstance(fill, dict) and fill.get("part") == "upstand"
+
+
 def member_boxes(members: list[dict], elevations: dict[str, float], shifts: dict[str, float]):
     """外していない部材の絶対座標の箱。幅・奥行・高さの無い部材は数だけ残す。柱は最下階の柱の決めで下端を延ばす"""
     from src.services.wall_answer_build import Box
@@ -168,8 +183,9 @@ def member_boxes(members: list[dict], elevations: dict[str, float], shifts: dict
             skipped[m["type"]] += 1
             continue
         e = elevations[m["floor_id"]]
+        kind = UPSTAND_TYPE if _is_upstand(m) else m["type"]
         shift = shifts.get(m["id"], 0.0) if m["type"] in COLUMN_TYPES else 0.0
-        boxes.append((m["type"], Box(x - w / 2, x + w / 2, y - d / 2, y + d / 2, z - h / 2 - shift + e, z + h / 2 + e)))
+        boxes.append((kind, Box(x - w / 2, x + w / 2, y - d / 2, y + d / 2, z - h / 2 - shift + e, z + h / 2 + e)))
     return boxes, dict(skipped)
 
 
@@ -222,9 +238,35 @@ def near_faces(section: dict, typed, *, upper: bool, elevation: float, grid_line
     return sorted(out, key=lambda m: (m["along"] < 0.5, m["gap_mm"], -m["along"]))[:limit]
 
 
+def level_parts(section: dict, typed_used, levels: list[dict], *, upper: bool, elevation: float,
+                originals: set) -> list[dict]:
+    """高さが変わる区間の中身（2026-11-19・計画 §19）。関数が返した面の高さ（levels）ごとに、その高さの面を作る部材
+    （壁の平面の矩形と重なり、下は天端・上は下端がその高さ）の種類・区間を覆う割合（along・通りの間の長さに対して）・
+    腰壁面の増打ちで延ばした箱か（thickened・元の箱に無い）と、高さの階の FL からの差（face_mm）。読むだけ。
+    z=None（何も無い所）の割合はそのまま残す"""
+    axis, lo, hi = section["axis"], *sorted((section["start"], section["end"]))
+    w0, w1 = section["line"] - section["thickness"] / 2, section["line"] + section["thickness"] / 2
+    out = []
+    for level in levels:
+        item = {"z": level["z"], "share": level["share"],
+                "face_mm": None if level["z"] is None else round((level["z"] - elevation) * 1000, 1), "parts": []}
+        if level["z"] is not None:
+            for t, b in typed_used:
+                face = b.z0 if upper else b.z1
+                a0, a1, c0, c1 = (b.x0, b.x1, b.y0, b.y1) if axis == "x" else (b.y0, b.y1, b.x0, b.x1)
+                if abs(face - level["z"]) > 0.001 or _overlap(c0, c1, w0, w1) <= 0.001 or _overlap(a0, a1, lo, hi) <= 0.001:
+                    continue
+                item["parts"].append({"type": t, "thickened": b not in originals,
+                                      "along": round(min(_overlap(a0, a1, lo, hi) / (hi - lo), 1.0), 3)})
+            item["types"] = dict(sorted(collections.Counter(
+                f'{p["type"]}{"+" if p["thickened"] else ""}' for p in item["parts"]).items()))
+        out.append(item)
+    return out
+
+
 def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, boxes, floors_sorted,
                default_koshi_mm: float, reach_mm: float, line_at: str = "band", thicken: str = "note",
-               stand: str = "feet", story: str = "within", koshi_from: str = "floor"):
+               stand: str = "feet", story: str = "within", koshi_from: str = "floor", upstand: str = "keep"):
     from src.services.wall_answer_build import (WallAnswer, WallSection, build_wall_from_answer, members_in_story,
                                                 stand_columns_on_feet, story_bounds, thicken_to_wall_face)
     face_note = (record.get("measures") or {}).get("wall_face")
@@ -307,16 +349,22 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
             else:
                 answer_value = WallAnswer(kind or "unknown")
             use_columns, use_below, use_above = columns, below, above
+            typed_used = {"below": below_typed, "above": above_typed}
             if (thicken == "note" and main.get("place") == "wall_face" and face_note and grid_axis == across_axis):
                 # 腰壁面の帯: その通りの柱・梁を腰壁面まで増打ちした物として、端の柱の面と上下の面を探す（描き方の知識 32）
                 face_m = face_note["mm"] / 1000.0
                 use_columns, n_cols = thicken_to_wall_face(columns, section, grid_line=grid_m, face=face_m)
                 counts = {"columns": n_cols}
                 for name, typed in (("below", below_typed), ("above", above_typed)):
-                    beams, n = thicken_to_wall_face([b for t, b in typed if t in BEAM_TYPES], section,
+                    beam_types = BEAM_TYPES + ((UPSTAND_TYPE,) if upstand == "thicken" else ())
+                    beam_typed = [(t, b) for t, b in typed if t in beam_types]
+                    beams, n = thicken_to_wall_face([b for _, b in beam_typed], section,
                                                     grid_line=grid_m, face=face_m, along_only=True)
                     counts[name] = n
-                    others = [b for t, b in typed if t not in BEAM_TYPES]
+                    others = [b for t, b in typed if t not in beam_types]
+                    # 延ばした箱にも種類を付けて残す（thicken_to_wall_face は渡した順に 1 本ずつ返す）
+                    typed_used[name] = ([(t, nb) for (t, _), nb in zip(beam_typed, beams)]
+                                        + [(t, b) for t, b in typed if t not in beam_types])
                     if name == "below":
                         use_below = beams + others
                     else:
@@ -338,6 +386,12 @@ def check_page(page: int, answer: dict, grid: dict, record: dict, frame: dict, b
                     row["koshi_shift"] = round(got["opening"]["offset_z"] - answer_value.koshi, 4)
             else:
                 row.update({k: v for k, v in got.items() if k not in ("status", "code", "reason")})
+            if got.get("code") in ("uneven_bottom", "uneven_top"):
+                upper = got["code"] == "uneven_top"
+                originals = {b for _, b in (above_typed if upper else below_typed)}
+                row["level_parts"] = level_parts(row["section"], typed_used["above" if upper else "below"],
+                                                 got.get("levels") or [], upper=upper, elevation=elevation,
+                                                 originals=originals)
             if got.get("code") in ("no_bottom", "no_top"):
                 # 中身: その階の近くの部材（厚さの向きに reach 以内）と、階の境で外した部材のうち真下・真上の物
                 upper = got["code"] == "no_top"
@@ -400,6 +454,9 @@ def main():
                              "all: 階の中ほどより下・上の全部（前の数え方）")
     parser.add_argument("--koshi-from", choices=("floor", "bottom"), default="floor",
                         help="floor: 腰壁の高さをその階の FL から測る（2026-11-18 から・関数の既定）。bottom: 壁の下端から（前の数え方）")
+    parser.add_argument("--upstand", choices=("keep", "thicken"), default="keep",
+                        help="keep: 見張り「床の埋め」で作った立上り（増打ち）は延ばさない（2026-11-19 から・注記の増打ちは柱梁だけ・計画 §19）。"
+                             "thicken: 立上りも梁と同じく腰壁面まで延ばす（前の数え方）")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -437,7 +494,7 @@ def main():
             continue
         page_rows, info = check_page(page, answer, grid, wall_record, frame, boxes, floors_sorted,
                                      args.default_koshi_mm, args.reach_mm, args.line_at, args.thicken,
-                                     args.stand, args.story, args.koshi_from)
+                                     args.stand, args.story, args.koshi_from, args.upstand)
         rows.extend(page_rows)
         pages[page] = {"status": "ok", "bands": len(wall_record["bands"]), **info,
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
@@ -449,7 +506,7 @@ def main():
                                            if isinstance(p, dict) and p.get("wall_bands")), None),
                    "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at,
                    "thicken": args.thicken, "stand": args.stand,
-                   "story": args.story, "koshi_from": args.koshi_from},
+                   "story": args.story, "koshi_from": args.koshi_from, "upstand": args.upstand},
         "members_without_size": skipped,
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,
