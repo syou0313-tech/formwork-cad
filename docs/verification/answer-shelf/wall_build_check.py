@@ -504,6 +504,9 @@ def main():
                         help="keep: 見張り「床の埋め」で作った立上り（増打ち）は延ばさない（2026-11-19 から・注記の増打ちは柱梁だけ・計画 §19）。"
                              "thicken: 立上りも梁と同じく腰壁面まで延ばす（前の数え方）")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--answers-out", default=None,
+                        help="製品の答えの入口（PUT /api/projects/{id}/wall-answers）へ入れる形の答えの一覧を書く（非公開の置き場へ。"
+                             "棚の全部の再計算の wall_answers_file・2026-11-19 段A の測り）")
     args = parser.parse_args()
 
     from src.services.page_frames import page_frames
@@ -571,6 +574,10 @@ def main():
         "rows": rows,
     }
     Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    if args.answers_out:
+        items = [{k: v for k, v in value.items() if k not in ("by", "at")} for _key, value in sorted(plan_answers.items())]
+        Path(args.answers_out).write_text(json.dumps({"inputs": result["inputs"], "answers": items},
+                                                     ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("inputs", "members_without_size", "columns_extended", "summary")}, ensure_ascii=False, indent=1))
     print("plan", json.dumps({k: v for k, v in plan.items() if k != "rows"}, ensure_ascii=False))
     for page, info in pages.items():

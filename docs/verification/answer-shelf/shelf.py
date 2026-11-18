@@ -211,6 +211,8 @@ def case_digest(meta, case):
         material["watch_fixes"] = case["watch_fixes"]
     if case.get("watch_answers_file"):   # 図面を読んだ人の答え（作らない区画・作った床板の天端。2026-11-14）
         material["watch_answers_file"] = case["watch_answers_file"]["sha256"]
+    if case.get("wall_answers_file"):   # 壁の区間への人の答え（2026-11-19 段A）。答えを変えたら前の計算後の写しを使わない
+        material["wall_answers_file"] = case["wall_answers_file"]["sha256"]
     if case.get("what_if"):   # 仮定の写し（2026-11-18）。仮定を変えたら前の計算後の写しを使わない
         material["what_if"] = case["what_if"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -487,6 +489,40 @@ def watch_answers(case):
     path = SHELF / ref["path"]
     assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の図面の答えの sha256 が違う（{ref['path']}）"
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def apply_wall_answers(case, url, token, pid):
+    """壁の区間への人の答え（非公開の棚のファイル wall_answers_file。中身の sha256 を確かめる・2026-11-19 段A）を、
+    画面と同じ入口（PUT /api/projects/{id}/wall-answers・1 回 200 件まで）で入れる（計算の前）。入れた後の答えの数が
+    ファイルの数とそろわなければ止める（答えの一部が黙って落ちたまま測らない）"""
+    ref = case["wall_answers_file"]
+    path = SHELF / ref["path"]
+    assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の壁の答えの sha256 が違う（{ref['path']}）"
+    items = json.loads(path.read_text(encoding="utf-8"))["answers"]
+    saved = None
+    for start in range(0, len(items), 200):
+        status, body = E.call(url, token, "PUT", f"/api/projects/{pid}/wall-answers", {"answers": items[start:start + 200]})
+        assert status == 200, f"壁の答えを入れられない（HTTP {status}）: {body[:400]}"
+        saved = json.loads(body)
+    count = len((saved or {}).get("answers") or {})
+    if count != len(items):
+        raise RuntimeError(f"壁の答えの数がそろわない（ファイル {len(items)}・保存後 {count}）")
+    kinds = collections.Counter(item["kind"] for item in items)
+    return dict(answers=len(items), by_kind=dict(sorted(kinds.items())))
+
+
+WALL_ANSWER_MEMBERS_SQL = """
+select coalesce(json_agg(m.id::text), '[]'::json)
+from members m join floors f on f.id = m.floor_id
+where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false and m.properties ? 'wall_answer'
+"""
+
+
+def wall_answer_members(pid, rows):
+    """計算の処理が壁の答えから作った壁（印 wall_answer）の数と採用値の合計（2026-11-19 段A の測り）"""
+    ids = set(json.loads(E.psql(WALL_ANSWER_MEMBERS_SQL.format(pid=pid)) or "[]"))
+    adopted = [Decimal(r["adopted"]) for r in rows if r["id"] in ids and r.get("adopted") is not None]
+    return dict(members=len(ids), with_adopted=len(adopted), adopted_m2=str(sum(adopted, Decimal("0"))))
 
 
 def _inside(point, x0, y0, x1, y1):
@@ -1221,7 +1257,10 @@ def recalc(url, token, pid):
     return dict(status=str(task.get("status")), seconds=round(time.monotonic() - started, 1),
                 error=str(task.get("error"))[:400] if task.get("error") else None,
                 unlocked_members=unlocked, not_rewritten_members=missing,
-                full_recalc_confirmed=unlocked > 0 and missing == 0)
+                full_recalc_confirmed=unlocked > 0 and missing == 0,
+                # 計算の処理が壁の答えから作った・直した・消した壁の数（2026-11-19 段A。答えの無い案件は skipped）
+                wall_answers=((task.get("result") or {}).get("wall_answers")
+                              if isinstance(task.get("result"), dict) else None))
 
 
 def product_rows(pid, auth):
@@ -1534,6 +1573,8 @@ def run_case(meta, case, fast, commit, stamp, note):
                 # 見張りの「直す」は図面の文字の手がかりで決まるので、先に読ませてから答える（計算の前）
                 record["words"] = read_words(url, token, pid)
                 record["watch_fixes"] = apply_watch_fixes(case, url, token, pid)
+            if case.get("wall_answers_file"):   # 壁の区間への人の答え（2026-11-19 段A）。計算の処理が答えから壁を作る
+                record["wall_answers"] = apply_wall_answers(case, url, token, pid)
         record["readiness"] = readiness(url, token, pid)
         check_settings(case, record["readiness"]["calculation_settings"])
         if not fast:
@@ -1546,6 +1587,8 @@ def run_case(meta, case, fast, commit, stamp, note):
             record["volume_check"]["previous"] = previous_volume_check(case["id"])
             record["snapshot"] = save_snapshot(case, commit, state, stamp, record["dump_sha256"], digest)
         rows = product_rows(pid, auth)
+        if case.get("wall_answers_file"):
+            record["wall_answer_members"] = wall_answer_members(pid, rows)
         marks = E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|")
         undetermined, gaps, bands, inside_n = (int(v or 0) for v in marks[:4])
         record["contact_marks"] = dict(
@@ -1622,6 +1665,11 @@ def public_summary(record):
     if record.get("recalc"):
         out["recalc"] = {k: record["recalc"][k] for k in ("status", "seconds", "unlocked_members",
                                                           "not_rewritten_members", "full_recalc_confirmed")}
+    if record.get("wall_answers"):   # 件数だけ（通りの名前・高さを含まない）
+        out["wall_answers"] = {"put": record["wall_answers"],
+                               "calculation": {k: v for k, v in ((record.get("recalc") or {}).get("wall_answers") or {}).items()
+                                               if k != "created_ids"},   # 部材の番号は非公開の詳細にだけ
+                               "members": record.get("wall_answer_members")}
     if record.get("volume_check"):
         out["volume_check"] = {k: v for k, v in record["volume_check"].items() if k != "previous"}
     if record.get("handcalc"):
