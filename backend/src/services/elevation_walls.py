@@ -25,6 +25,7 @@ import statistics
 import subprocess
 import tempfile
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -410,6 +411,9 @@ def elevation_walls_from_lines(page: PageLines, words: list[dict[str, Any]] | No
              if not (legend_box[0] <= (s.x0 + s.x1) / 2 <= legend_box[2] and legend_box[1] - 2 <= (s.y0 + s.y1) / 2 <= legend_box[3] + 2)]
     angle = pattern["families"][0]["angle"]
     measures["hatch_lines"] = len(hatch)
+    if hatch:
+        # 図の中の網掛けの水平からの角度（見本の角度とは違うことがある・描き方の知識 37）。下書きの幅の許しに使う
+        measures["hatch_angle_deg"] = round(statistics.median(min(_angle(s), 180.0 - _angle(s)) for s in hatch), 1)
     used: set[int] = set()
     # 1. 軸組図・階・区間ごとに網掛けの線を振り分ける（線の中点で 1 か所だけ）
     groups: list[tuple[dict[str, Any], dict[str, Any], str, float, list[Segment]]] = []
@@ -518,3 +522,133 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
 def page_read(entry: Any) -> bool:
     """記録の頁が、今の読みの版で軸組図を読めたか（拾いこぼしの見張りが「読んだ頁」に数える）"""
     return isinstance(entry, dict) and entry.get("version") == READER_VERSION and entry.get("status") == "ok"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 壁の答えの下書き（2026-11-20・拾いこぼしを無くす 3 の 2 段目の (2)・計画 docs/plans/2026-11-19-rules-first-plan.md）
+#
+# 記録の網掛けの組から、人の答え（wall_answers）と同じ形の下書きを区間ごとに作る。下書きは読取の候補（未確認）で、
+# ここでは保存も計算もしない（人が確かめた答えだけが計算に入る）。岐阜の数字に合わせた決めは置かず、描き方と縮尺で
+# 説明できる物だけで決める。決まらない区間は推測で埋めず、聞く理由を付けて返す（黙って捨てない）:
+# | 決め | 物差し |
+# |---|---|
+# | 網掛けの組 | 2 本以上の線の組（1 本の線は矢印・階段の斜めの線などと見分けられない・LEGEND_MIN_LINES） |
+# | 下に付く・上に付く | 組の下端が FL から、上端が上の部材の下端（呼ぶ側が製品の部材から渡す）から、紙の上の 1mm 以内 |
+# | 区間いっぱい | 組の幅 ≥ 柱の面の間（呼ぶ側が渡す）− 両端それぞれ（max(0, 横の間隔 − 組の高さ ÷ tan 角度)＋許容）。
+# |   | 低い帯では網掛けの線が端まで届かない分だけ短く出る（線は帯の中で高さ ÷ tan 角度しか横に進まない） |
+# | 種類 | 下だけ＝腰壁（koshi_mm＝組の上端・FL から）、上だけ＝垂壁（tare_mm＝上の部材の下端 − 組の下端）、
+# |   | 両方＝全高、下だけの組 1 つと上だけの組 1 つ＝腰壁＋垂壁 |
+# 聞く理由: no_group（1 本の線だけ）・stray_lines（組と同じ区間に 1 本だけの線＝階段の脇などで組に混ざる疑い）・
+# no_faces（柱の面・上の部材の下端が分からない）・middle（どちらにも付かない組）・mixed（組が 1 つの種類にならない）・
+# partial（区間の一部だけ）・conflict（同じ区間を 2 頁で違って読んだ）
+DRAFT_MIN_LINES = LEGEND_MIN_LINES
+
+
+@dataclass(frozen=True)
+class BayFaces:
+    """区間の上の部材の下端（FL から mm）と、両端の柱の面の間の長さ（mm）。呼ぶ側が製品の部材から作る"""
+    upper_mm: float
+    clear_mm: float
+
+
+def _record_pieces(record: dict[str, Any]) -> list[tuple[str, str, str, int, list[dict[str, Any]]]]:
+    """記録（compact_record の形でも読みの結果の形でも）から、(階, 通り, 区間, 階の高さ, 組の一覧) を並べる"""
+    columns = record.get("piece_columns") or list(PIECE_COLUMNS)
+    out = []
+    for elevation in record.get("elevations") or []:
+        for story in elevation.get("stories") or []:
+            by_bay: dict[str, list[dict[str, Any]]] = {}
+            for piece in story.get("pieces") or []:
+                row = dict(zip(columns, piece)) if isinstance(piece, (list, tuple)) else dict(piece)
+                by_bay.setdefault(str(row.get("bay")), []).append(row)
+            for bay, pieces in by_bay.items():
+                out.append((str(story.get("floor")), str(elevation.get("name")), bay,
+                            story.get("height_mm"), pieces))
+    return out
+
+
+def _ask_row(code: str, reason: str) -> dict[str, str]:
+    return {"code": code, "reason": reason}
+
+
+def _bay_draft(pieces: list[dict[str, Any]], faces: BayFaces | None, tolerance: float, step_mm: float,
+               cot: float) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    groups = [p for p in pieces if int(p.get("lines") or 0) >= DRAFT_MIN_LINES]
+    stray = len(pieces) - len(groups)
+    if not groups:
+        return None, _ask_row("no_group", f"網掛けの組が無く、1 本だけの線が {stray} 本ある（網掛けか分からない）")
+    if stray:
+        return None, _ask_row("stray_lines", f"網掛けと同じ向きの 1 本だけの線が {stray} 本ある（階段の斜めの線などが組に混ざる疑い）")
+    if faces is None:
+        return None, _ask_row("no_faces", "区間の柱の面・上の部材の下端が分からない")
+    kinds = []
+    for p in groups:
+        bottom, top = float(p["bottom_mm"]), float(p["top_mm"])
+        low = abs(bottom) <= tolerance
+        high = abs(top - faces.upper_mm) <= tolerance
+        if not (low or high):
+            return None, _ask_row("middle", f"床にも上の部材の下端にも付かない組がある（{bottom:.0f}〜{top:.0f}mm）")
+        kind = "full" if low and high else "koshi" if low else "tare"
+        allowance = 2 * (max(0.0, step_mm - (top - bottom) * cot) + tolerance)
+        width = float(p["to_mm"]) - float(p["from_mm"])
+        kinds.append((kind, bottom, top, width, allowance))
+    names = sorted(k[0] for k in kinds)
+    if len(set(names)) != len(names) or ("full" in names and len(names) > 1):
+        return None, _ask_row("mixed", f"組が 1 つの種類にならない（{'・'.join(names)}）")
+    for kind, _bottom, _top, width, allowance in kinds:
+        if width < faces.clear_mm - allowance:
+            return None, _ask_row("partial", f"組の幅 {width:.0f}mm が柱の面の間 {faces.clear_mm:.0f}mm に足りない（区間の一部だけの疑い）")
+    by_kind = {k[0]: k for k in kinds}
+    if names == ["full"]:
+        return {"kind": "full"}, None
+    draft: dict[str, Any] = {}
+    if "koshi" in by_kind:
+        draft.update({"kind": "koshi", "koshi_mm": round(by_kind["koshi"][2]), "koshi_from": "floor"})
+    if "tare" in by_kind:
+        draft.update({"kind": "tare", "tare_mm": round(faces.upper_mm - by_kind["tare"][1])})
+    if len(by_kind) == 2:
+        draft["kind"] = "koshi_tare"
+        if by_kind["koshi"][2] >= by_kind["tare"][1]:
+            return None, _ask_row("mixed", "腰壁の組の上端が垂壁の組の下端より上にある")
+    if any(draft.get(f, 1) <= 0 for f in ("koshi_mm", "tare_mm")):
+        return None, _ask_row("mixed", "高さが 0 以下になる")
+    return draft, None
+
+
+def wall_answer_drafts(records: dict[Any, Any], faces: dict[tuple[str, str, str, str], BayFaces]) -> list[dict[str, Any]]:
+    """頁ごとの記録（drawing_words.pages[頁].elevation_walls）から、区間ごとの下書き（または聞く理由）を返す。
+
+    faces の鍵は (階の名前, 壁の通り, 両端の通り〈名前の順〉)。今の読みの版で読めた頁だけを使う。
+    返す行: floor・line・start・end（名前の順）・page（最初の頁）・pages・draft（wall_answers と同じ形 or None）・
+    ask（{code, reason} or None）・tolerance_mm・pieces（組の数）"""
+    rows: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for page in sorted(records, key=lambda p: (str(type(p)), p)):
+        record = records[page]
+        if not page_read(record):
+            continue
+        measures = record.get("measures") or {}
+        scale = float(measures.get("dimension_mm_per_pt") or 0)
+        if scale <= 0:
+            continue
+        tolerance = scale / MM_PER_PT_ON_PAPER                    # 紙の上の 1mm（mm）
+        step_mm = float(measures.get("hatch_step_pt") or 0) * scale
+        angle = float(measures.get("hatch_angle_deg") or 45.0)
+        cot = 1.0 / math.tan(math.radians(min(max(angle, 1.0), 89.0)))
+        for floor, line, bay, _height, pieces in _record_pieces(record):
+            names = bay.split("-", 1)
+            if len(names) != 2:
+                continue
+            first, second = sorted(names)
+            key = (floor, line, first, second)
+            draft, ask = _bay_draft(pieces, faces.get(key), tolerance, step_mm, cot)
+            row = {"floor": floor, "line": line, "start": first, "end": second, "page": page, "pages": [page],
+                   "draft": draft, "ask": ask, "tolerance_mm": round(tolerance), "pieces": len(pieces)}
+            before = rows.get(key)
+            if before is None:
+                rows[key] = row
+                continue
+            before["pages"].append(page)
+            if (before["draft"], before["ask"]) != (draft, ask):
+                before["draft"] = None
+                before["ask"] = _ask_row("conflict", f"頁 {before['page']} と頁 {page} で読みが違う")
+    return [rows[k] for k in sorted(rows)]

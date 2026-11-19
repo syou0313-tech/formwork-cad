@@ -167,6 +167,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                        "elevation_walls.floor_lines", "elevation_walls.paper_scales", "elevation_walls.elevation_walls_from_lines"),
                       ("test_elevation_walls.py",),
                       found_in="実務の構造図一式（4 階建て）の軸組図"),
+    DrawingConvention(38, "軸組図の階段の脇には、網掛けと同じ向きの斜めの線が 1 本ずつ段のように並ぶ所がある（階段の斜めの線と見られる・絵では未確認）。網掛けの組に混ざると腰壁・垂壁の高さが大きく出る", True,
+                      ("elevation_walls.wall_answer_drafts",),
+                      ("test_elevation_wall_drafts.py",),
+                      found_in="実務の構造図一式（4 階建て）の軸組図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
