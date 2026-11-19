@@ -58,6 +58,15 @@
     見分け: A の長さの向きの端の 1 つが B の外形の中（2mm の幅を含む）にあり、もう 1 つは外。B の長さの向きで B が A の両側へ
     2mm を超えて出ている。長さの向きが直交。高さの向きに重なる。十字・L・平行・斜めは今のまま。--tjunction off で前の読み。
 
+  開口（2026-11-19・段A の測り。基準 第4編第2章第2節 1(2)4) と第1章第2節の壁「開口部を除く」）:
+    入力の行の openings（[{offset_x, offset_z, width, height, shape, diameter}]）を壁だけが読む。1 か所当たりの見付面積
+    （幅×高さ・mm の寸法で測る）が 0.5㎡ 以下（--opening-min-m2）の開口は差し引かない（壁の面のまま）。超える開口は、壁の
+    厚さを貫く空きの箱として、壁の側面・端の面から両面とも除く。見込部分（開口の内側の面）は計測しない（箱の面ではないので
+    もともと数えない）。空きの箱の中の点は壁の中ではない（ほかの部材から見ても接していない。例: 腰壁の上の梁の底面）。
+    位置: offset_x は壁の長さの向きの座標の小さい端から、offset_z は壁の下端から（製品は図形の頂点の順で基準の端が決まる
+    ので、全幅でない開口が切られた所や接続に掛かる時は位置の読みが食い違い得る＝不一致として棚に出る）。
+    空きの箱の面が壁の外形の面と同じ所では、空きを 2mm（--gap-mm）外へ広げる（すき間で接するとみなす読みと揃える）。
+    円形の開口・壁でない部材の開口は手計算の対象外（期待値を出さない）。--opening-min-m2 0 以下で前の読み（開口を読まない）。
 使い方: python3 -I handcalc_general.py <rows.json> <out.json> [--structure rahmen|wall] [--order ew_first|ns_first]
                                         [--fgb-column column_through|beam_through]
                                         [--types WAL,SLB,...] [--samefloor] [--precision mm|exact]
@@ -79,6 +88,7 @@ COLUMN_THROUGH = True  # 基礎梁と柱の取り合い: 柱を通す（既定�
 GAP = D("0.002")  # 接しているとみなすすき間（読取の誤差・2026-11-13）。0 で前の読み（すき間は接していない）
 TJUNCTION = True  # 差し込み（T の取り合い）を基準の内法で数える（2026-11-14 v18）。False＝前の読み
 T_TYPES = ("GIR", "BEM", "FGB", "WAL")
+OPENING_MIN = D("0.5")  # 1 か所当たり見付面積がこれ以下の開口は差し引かない。0 以下＝開口を読まない（前の読み）
 
 
 def q(v):
@@ -127,9 +137,47 @@ class Mem:
         # 底面の型枠を計上しない床板（人の「計上しない」と「底盤」）。底盤だけが区分の順序で基礎になる
         self.bottom_excluded = self.type in ("SLB", "SLA") and policy in ("exclude", "base")
         self.base = self.type in ("SLB", "SLA") and policy == "base"
+        self.voids, self.openings, self.unsupported = [], [], None
+        if OPENING_MIN > 0:
+            self._read_openings(row.get("openings") or [])
+
+    def _read_openings(self, openings):
+        """開口を空きの箱にする（壁だけ。0.5㎡ 以下は空きにしない）"""
+        if not openings:
+            return
+        if self.type != "WAL":
+            self.unsupported = "壁でない部材の開口（手計算の対象外）"
+            return
+        la = self.long_axis
+        for o in openings:
+            if o.get("shape") == "circle" or o.get("diameter"):
+                self.unsupported = "円形の開口（手計算の対象外）"
+                return
+            w, h = dim(o.get("width") or 0), dim(o.get("height") or 0)
+            area = w * h
+            deducted = area > OPENING_MIN
+            self.openings.append({"width": f(w), "height": f(h), "area": f(area), "deducted": deducted})
+            if not deducted or w <= 0 or h <= 0:
+                continue
+            lo, hi = list(self.lo), list(self.hi)
+            lo[la] = self.lo[la] + dim(o.get("offset_x") or 0)
+            hi[la] = lo[la] + w
+            lo[2] = self.lo[2] + dim(o.get("offset_z") or 0)
+            hi[2] = lo[2] + h
+            for i in range(3):
+                lo[i], hi[i] = max(lo[i], self.lo[i]), min(hi[i], self.hi[i])
+            if any(hi[i] <= lo[i] for i in range(3)):
+                continue
+            # 外形の面と同じ所は 2mm 外へ広げる（reaches の広げた箱の中でも空きのまま）
+            vlo = [lo[i] - GAP if lo[i] <= self.lo[i] else lo[i] for i in range(3)]
+            vhi = [hi[i] + GAP if hi[i] >= self.hi[i] else hi[i] for i in range(3)]
+            self.voids.append((lo, hi, vlo, vhi))
+
+    def in_void(self, p):
+        return any(all(vlo[i] < p[i] < vhi[i] for i in range(3)) for _, _, vlo, vhi in self.voids)
 
     def contains(self, p):
-        return all(self.lo[i] < p[i] < self.hi[i] for i in range(3))
+        return all(self.lo[i] < p[i] < self.hi[i] for i in range(3)) and not self.in_void(p)
 
     def reaches(self, p, axis, outward):
         """面の外側の点 p に届くか: この箱を、面の側（外向き outward の逆の側）へ GAP だけ広げた箱が p を含む。
@@ -139,7 +187,7 @@ class Mem:
             lo[axis] -= GAP
         else:
             hi[axis] += GAP
-        return all(lo[i] < p[i] < hi[i] for i in range(3))
+        return all(lo[i] < p[i] < hi[i] for i in range(3)) and not self.in_void(p)
 
     def label(self):
         return f"{self.type}:{self.name}:{self.id[:8]}"
@@ -279,8 +327,9 @@ def measure(m, members, keyf, structure, tees=({}, {})):
 
         def cuts(i):
             s = {m.lo[i], m.hi[i]}
-            for o in near:
-                for c in (o.lo[i], o.hi[i]):
+            for o in near + [m]:
+                bounds = [o.lo[i], o.hi[i]] + [c for lo, hi, _, _ in o.voids for c in (lo[i], hi[i])]
+                for c in bounds:
                     if m.lo[i] < c < m.hi[i]:
                         s.add(c)
             return sorted(s)
@@ -294,6 +343,9 @@ def measure(m, members, keyf, structure, tees=({}, {})):
                 p_in[v] = p_out[v] = (b0 + b1) / 2
                 p_in[axis] = plane + inward
                 p_out[axis] = plane - inward
+                if m.in_void(p_in):
+                    cells.append({"area": (a1 - a0) * (b1 - b0), "opening": True})
+                    continue
                 inside = [o for o in near if o.contains(p_in)] + [m]
                 owner_in = min(inside, key=keyf)
                 # 柱が無かったとしたら誰の面か（柱に切られた床板の底面を足し戻すのは、その床板の分だけ。
@@ -312,6 +364,8 @@ def measure(m, members, keyf, structure, tees=({}, {})):
                               "slab_always": slab_always, "own_wo_col": owner_wo_col,
                               "inside_through": inside_through, "notch_by": notch_by})
         gross = sum((c["area"] for c in cells), D(0))
+        opening_area = sum((c["area"] for c in cells if c.get("opening")), D(0))
+        cells = [c for c in cells if not c.get("opening")]
         cut, contact, counted = {}, {}, D(0)
         notch = {}
         for c in cells:
@@ -374,6 +428,8 @@ def measure(m, members, keyf, structure, tees=({}, {})):
             counted += c["area"]
         step = {"face": f"{kind} {'xyz'[axis]}={f(plane)}", "gross": f(gross),
                 "cut_by_earlier": {k: f(a) for k, a in cut.items()}, "counted": f(counted)}
+        if opening_area:
+            step["opening_not_counted"] = f(opening_area)
         if inside_through_area or notch:
             step["insertion"] = {"inside_through_not_counted": f(inside_through_area), "notch_added": f(notch_added),
                                  "notch_removed_gt1": f(notch_removed), "notch": {o.label(): f(a) for o, a in notch.items()}}
@@ -482,6 +538,12 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
                 rec["status"] = "寸法 0 のため手計算の対象外"
                 out.append(rec)
                 continue
+            if m.openings:
+                rec["openings"] = m.openings
+            if m.unsupported:
+                rec["status"] = m.unsupported
+                out.append(rec)
+                continue
             pool = [o for o in valid if o.floor == m.floor] if same_floor_only else valid
             raw, steps = measure(m, pool, keyf, structure, tees)
             rec.update({"raw": f(raw), "expected": str(r2(raw)), "faces": steps})
@@ -501,11 +563,14 @@ def main():
     ap.add_argument("--fgb-column", default="column_through", choices=("column_through", "beam_through"))
     ap.add_argument("--gap-mm", default="2", help="接しているとみなすすき間（mm）。0 で前の読み")
     ap.add_argument("--tjunction", default="on", choices=("on", "off"), help="差し込み（T の取り合い）を基準の内法で数える")
+    ap.add_argument("--opening-min-m2", default="0.5",
+                    help="1 か所当たり見付面積がこれ以下の開口は差し引かない（2026-11-19）。0 で前の読み（開口を読まない）")
     ap.add_argument("--lowest-column", default="standard", choices=("standard", "beam_top", "floor", "off"),
                     help="最下階の柱（基礎梁上面から）と基礎柱（2026-11-14）")
     a = ap.parse_args()
-    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION, LOWEST_COLUMN
+    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION, LOWEST_COLUMN, OPENING_MIN
     LOWEST_COLUMN = a.lowest_column
+    OPENING_MIN = D(a.opening_min_m2)
     PRECISION = a.precision
     COLUMN_THROUGH = a.fgb_column == "column_through"
     GAP = D(a.gap_mm) / 1000
@@ -516,7 +581,7 @@ def main():
     with open(a.out, "w") as fh:
         json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
                    "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "tjunction": a.tjunction,
-                   "lowest_column": a.lowest_column, "members": res}, fh,
+                   "lowest_column": a.lowest_column, "opening_min_m2": a.opening_min_m2, "members": res}, fh,
                   ensure_ascii=False, indent=1)
     print(a.out, len(res))
 

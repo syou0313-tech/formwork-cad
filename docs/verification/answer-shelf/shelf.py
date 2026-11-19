@@ -78,12 +78,15 @@ FAST_SAFE = (
 CLASS_NAMES = {"NORMAL": "普通型枠", "EXPOSED": "打放型枠", "DECORATIVE": "化粧打放型枠", "CURVED": "曲面型枠",
                "FERRO_DECK": "フェローデッキ", "FLAT_DECK": "フラットデッキ", "INSULATION_FORM": "断熱兼用型枠"}
 CLASS_ORDER = list(CLASS_NAMES)
-# 手計算の入力: 部材の入力の形（製品が計算に使うのと同じ列）。製品の計算の結果は使わない
+# 手計算の入力: 部材の入力の形（製品が計算に使うのと同じ列）と開口の入力（2026-11-19・手計算が壁の開口を読む）。製品の計算の結果は使わない
 HAND_ROWS_SQL = """
 select coalesce(json_agg(row_to_json(t) order by t.type, t.name, t.id), '[]'::json) from (
   select m.id::text as id, m.type, m.name, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z,
          coalesce(m.is_deleted,false) as is_deleted, m.bottom_face_policy, m.properties,
-         f.name as floor_name, f.elevation, f.project_id::text as project_id
+         f.name as floor_name, f.elevation, f.project_id::text as project_id,
+         (select json_agg(json_build_object('offset_x', o.offset_x, 'offset_z', o.offset_z, 'width', o.width,
+                                            'height', o.height, 'shape', o.shape, 'diameter', o.diameter) order by o.id)
+            from openings o where o.member_id = m.id) as openings
   from members m join floors f on f.id = m.floor_id
   where f.project_id = '{pid}') t
 """
