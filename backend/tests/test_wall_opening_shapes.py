@@ -169,7 +169,10 @@ async def test_column_face_connection_includes_the_opening_jamb_in_one_wall(
         assert row["error"] is False, row["reasons"]
     got = {"one": sorted(r["adopted_area"] for r in one.values()), "split": sorted(r["adopted_area"] for r in split.values()),
            "one_b": sorted(r["b_area"] for r in one.values()), "split_b": sorted(r["b_area"] for r in split.values())}
-    assert got["one"] == pytest.approx([round(column_full - thick * H, 2)] * 2), got
-    assert got["one_b"] == pytest.approx([column_full - thick * H] * 2, abs=1e-6), got
+    # 2026-11-19（枝 feat/wall-opening-voids・判断待ち）: 開口の空きは接続でない読みにすると、柱の面への接続は
+    # 腰壁と垂壁の端 0.8×(0.9＋0.6)＝1.2㎡（1.0㎡ 超）だけになり、窓の脇の柱の面 0.8×1.5＝1.2㎡ は数える
+    remaining_end = thick * (0.9 + (H - 2.4))
+    assert got["one"] == pytest.approx([round(column_full - remaining_end, 2)] * 2), got
+    assert got["one_b"] == pytest.approx([column_full - remaining_end] * 2, abs=1e-6), got
     assert got["split"] == pytest.approx([round(column_full, 2)] * 2), got
     assert got["split_b"] == pytest.approx([column_full] * 2, abs=1e-6), got

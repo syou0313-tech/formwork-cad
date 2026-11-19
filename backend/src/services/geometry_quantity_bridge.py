@@ -106,8 +106,15 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   高さの範囲にある別の階の部材を互いの隣として渡す（_absolute_box・_cross_floor_neighbors）。部材の式・しきい値・
 #   丸めは変えていない（calculate_project の前処理と隣の一覧だけ）。この照合は隣の無い孤立した直方体を測るので結果は
 #   変わらない。
+# 2026-11-19（計画 A-3 の (a)・相手の壁の開口の空き）estimation_service.py を見直して更新:
+#   接続の範囲を相手の部材で測る _side_contacts_of・_bottom_contact_of を足し（相手の壁の、下限を超える開口の空きを
+#   範囲から除く・services/opening_voids.py）、柱・梁・壁の端と長手・床板の底の接続の呼び出しをそれに替えた。
+#   calculate_project は空きを読み、部材の計算をその範囲の中で行う（opening_voids_scope）。部材の式・しきい値・丸めは
+#   変えていない。この照合は隣の無い孤立した直方体を測るので（相手が無い＝空きも無い）結果は変わらない。
+#   仕様書 formwork_calculation_explanation.md は 2.3 に「相手の壁の開口の空き」の 1 段落を足しただけ。
+#   記録: docs/verification/completion-condition-1/README.md（2026-11-19）
 _CODE = {
-    "services/estimation_service.py": "68d7920e1442b07c7a0a7ee3bd4c7e1bddc8e58af5c45c3e6f2467631a56069c",
+    "services/estimation_service.py": "0f59a71d8e0c2b695676ab72b3a435a1fe837c7cf47a4a64e43d8f7cb850bcb5",
     "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
@@ -118,7 +125,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "c86983b0a71530faeee68a8b0e8ff23315a27621b180c30a98827a32ae87d28a"},
+     "sha256": "3100741584eba3cd2e4d0c9cc5404773ce67134dadf0f9241ec3158303e8b5d2"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]
