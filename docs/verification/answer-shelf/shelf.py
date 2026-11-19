@@ -528,6 +528,33 @@ def wall_answer_members(pid, rows):
     return dict(members=len(ids), with_adopted=len(adopted), adopted_m2=str(sum(adopted, Decimal("0"))))
 
 
+WALL_ANSWER_ASKS_SQL = """
+select json_build_object('record', p.settings -> 'wall_answer_asks',
+    'floors', (select coalesce(json_object_agg(f.id::text, f.name), '{{}}'::json) from floors f where f.project_id = p.id))
+from projects p where p.id = '{pid}'
+"""
+
+
+def wall_answer_asks(pid):
+    """計算の前に壁の答えから作れなかった区間の記録（案件の設定 wall_answer_asks・段A の A-5）を、階 × 理由ごとの
+    件数・量の分かる件数・㎡の上限にまとめる（区間の鍵＝通りの名前は持たない・2026-11-19 第 21 回）。記録が無ければ None"""
+    data = json.loads(E.psql(WALL_ANSWER_ASKS_SQL.format(pid=pid)) or "{}")
+    record, floors = data.get("record") or {}, data.get("floors") or {}
+    groups = record.get("groups") if isinstance(record, dict) else None
+    if not isinstance(groups, list):
+        return None
+    rows = [dict(floor=floors.get(g.get("floor_id"), "?"), code=g.get("code"), count=int(g.get("count") or 0),
+                 sized=int(g.get("sized") or 0), high_m2=round(float(g.get("high_m2") or 0), 2)) for g in groups]
+    by_code = collections.defaultdict(lambda: dict(count=0, sized=0, high_m2=0.0))
+    for row in rows:
+        item = by_code[row["code"]]
+        item["count"] += row["count"]
+        item["sized"] += row["sized"]
+        item["high_m2"] = round(item["high_m2"] + row["high_m2"], 2)
+    return dict(count=sum(r["count"] for r in rows), sized=sum(r["sized"] for r in rows),
+                high_m2=round(sum(r["high_m2"] for r in rows), 2), by_code=dict(sorted(by_code.items())), groups=rows)
+
+
 def _inside(point, x0, y0, x1, y1):
     return x0 - 1e-6 <= point[0] <= x1 + 1e-6 and y0 - 1e-6 <= point[1] <= y1 + 1e-6
 
@@ -1615,7 +1642,8 @@ def run_case(meta, case, fast, commit, stamp, note):
         rows = product_rows(pid, auth)
         if case.get("wall_answers_file"):
             record["wall_answer_members"] = wall_answer_members(pid, rows)
-        marks = E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|")
+            record["wall_answer_asks"] = wall_answer_asks(pid)
+        marks =E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|")
         undetermined, gaps, bands, inside_n = (int(v or 0) for v in marks[:4])
         record["contact_marks"] = dict(
             undetermined=undetermined, gap=gaps, outline_band=bands,
@@ -1695,7 +1723,9 @@ def public_summary(record):
         out["wall_answers"] = {"put": record["wall_answers"],
                                "calculation": {k: v for k, v in ((record.get("recalc") or {}).get("wall_answers") or {}).items()
                                                if k != "created_ids"},   # 部材の番号は非公開の詳細にだけ
-                               "members": record.get("wall_answer_members")}
+                               "members": record.get("wall_answer_members"),
+                               # 作れなかった区間（階 × 理由の件数と㎡の上限。区間の鍵は持たない）
+                               "asks": record.get("wall_answer_asks")}
     if record.get("volume_check"):
         out["volume_check"] = {k: v for k, v in record["volume_check"].items() if k != "previous"}
     if record.get("handcalc"):
@@ -1788,6 +1818,15 @@ def print_table(records):
                    if previous.get("renumbered") else "")
                 if previous.get("against") else "前回なし")
         print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")
+        asks = r.get("wall_answer_asks")
+        if asks:   # 段A の A-5（2026-11-19 第 21 回）: 作れなかった区間の上限と、同じ不足を数える地上の壁の見張りを並べる
+            walls = [d for d in (flagged.get("detail") or []) if d.get("kind") == "expected_walls"]
+            ground = (f"地上の壁の疑い {_amount_range(walls[0].get('low_m2') or 0, walls[0].get('high_m2') or 0)}㎡"
+                      if walls else "地上の壁の疑い なし")
+            print(f"    壁の答えから作れなかった区間: {asks['count']} 件（量の分かる {asks['sized']} 件・上限 "
+                  f"{asks['high_m2']:,.1f}㎡・合計に足さない）＝ "
+                  + "・".join(f"{code} {v['count']} 件 {v['high_m2']:,.1f}㎡" for code, v in asks["by_code"].items())
+                  + f" ／ {ground}")
         if r.get("watch_fixes"):
             print("    見張りの「直す」の答え: " + "・".join(f"{f['key'].split(':')[-1]} 頁 {f['count']} 本"
                                               for f in r["watch_fixes"]))
