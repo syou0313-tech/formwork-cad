@@ -13,6 +13,10 @@
   区間の組の種類のどれかが答えの種類と同じなら「種類も合う」
 - 答えの無い区間に製品が出した組は「答えの外」（人が答えの not_walls と絵で分ける材料。数と一覧）
 - 製品が読めなかった通り（軸組図が見つからない・階の線が無い）は「通りを読めない」
+- 寸法の照合（2026-11-20 第 27 回・種類も合う区間だけ）: 腰壁・垂壁の高さ＝種類の合う組の上端 − 下端の一番大きな物を、
+  答えの height_mm（腰壁で無い時は答えの kinds の既定 650）と比べる。一部だけの壁（答えの partial_mm）は、種類の合う組の
+  通りに沿った幅（最も右の to_mm − 最も左の from_mm）と比べる。差の分布（50mm 以内・150mm 以内・それより大きい）と、
+  大きい物の一覧を出す。網掛けの線は壁の外形の中に引かれるので、高さは外形に近く、幅は線の間隔の分だけ短く出る
 
 使い方:
   docker run --rm --network none -v <worktree>/backend:/app:ro -v <この置き場>:/work -v <図面の置き場>:/pdf:ro -w /work \\
@@ -30,6 +34,8 @@ from xml.etree import ElementTree as ET
 
 LOW_MM = 300        # 下に付くとみなす、組の下端と階の線の差
 HIGH_MM = 1500      # 上に付くとみなす、組の上端と上の階の線の差（上の梁の成と床板の厚さの分）
+SILL_MM = 650       # 腰壁の高さの答えが無い時の既定（岐阜の答えの kinds「床から 650」。棚だけの決め）
+NEAR_MM, FAR_MM = 50, 150   # 寸法の差の分け目
 
 
 def page_words(pdf, page):
@@ -69,6 +75,29 @@ def kind_of(piece, height):
     return {(True, True): "全高", (True, False): "腰壁", (False, True): "垂壁"}.get((low, high), "中ほど")
 
 
+def measure(wall, same_kind):
+    """種類の合う組から、答えと比べる高さ・幅（mm）を出す。比べる答えの無い物は None"""
+    out = {"height_answer": None, "height_mm": None, "partial_answer": None, "partial_mm": None}
+    if not same_kind:
+        return out
+    if wall["kind"] in ("腰壁", "垂壁"):
+        answer = wall.get("height_mm") or (SILL_MM if wall["kind"] == "腰壁" else None)
+        if answer:
+            out["height_answer"] = answer
+            out["height_mm"] = max(p["top_mm"] - p["bottom_mm"] for p in same_kind)
+    if wall.get("partial_mm"):
+        out["partial_answer"] = wall["partial_mm"]
+        out["partial_mm"] = max(p["to_mm"] for p in same_kind) - min(p["from_mm"] for p in same_kind)
+    return out
+
+
+def size_summary(rows, what):
+    diffs = [r[what + "_mm"] - r[what + "_answer"] for r in rows if r.get(what + "_answer") is not None]
+    return {"compared": len(diffs), "near": sum(abs(d) <= NEAR_MM for d in diffs),
+            "mid": sum(NEAR_MM < abs(d) <= FAR_MM for d in diffs), "far": sum(abs(d) > FAR_MM for d in diffs),
+            "median_diff": sorted(diffs)[len(diffs) // 2] if diffs else None}
+
+
 def _bay(text):
     return tuple(sorted(text.split("-")))
 
@@ -95,6 +124,7 @@ def score(args):
             row = {"line": wall["line"], "bay": bay, "kind": wall["kind"], "line_read": wall["line"] in lines_read,
                    "found": bool(found), "kind_ok": any(p["kind"] == wall["kind"] for p in found),
                    "product_kinds": sorted({p["kind"] for p in found})}
+            row.update(measure(wall, [p for p in found if p["kind"] == wall["kind"]]))
             (unsure if wall.get("confidence") == "要確認" else rows).append(row)
     answered = {(r["line"], _bay(r["bay"])) for r in rows + unsure}
     outside = [{"line": line, "bay": "-".join(bay), "kinds": sorted({p["kind"] for p in found}),
@@ -106,6 +136,7 @@ def score(args):
                "outside_answers": len(outside),
                "by_kind": {k: [sum(1 for r in rows if r["kind"] == k), sum(r["found"] for r in rows if r["kind"] == k),
                                sum(r["kind_ok"] for r in rows if r["kind"] == k)] for k in sorted({r["kind"] for r in rows})}}
+    summary["sizes"] = {what: size_summary(rows, what) for what in ("height", "partial")}
     report = {"summary": summary, "rows": rows, "unsure": unsure, "outside": outside}
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -114,6 +145,10 @@ def score(args):
         if not r["kind_ok"]:
             print("  合わない", r["line"], r["bay"], "答え", r["kind"], "製品", r["product_kinds"] or "（無し）",
                   "" if r["line_read"] else "（通りを読めない）")
+    for what, label in (("height", "高さ"), ("partial", "幅")):
+        for r in rows:
+            if r.get(what + "_answer") is not None and abs(r[what + "_mm"] - r[what + "_answer"]) > FAR_MM:
+                print("  " + label + "の差", r["line"], r["bay"], r["kind"], "答え", r[what + "_answer"], "製品", r[what + "_mm"])
 
 
 def main():
