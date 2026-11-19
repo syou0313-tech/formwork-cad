@@ -106,6 +106,11 @@ ROLE_LABELS = {"FLOOR_PLAN": "伏図", "SCHEDULE": "断面リスト", "COLUMN_KE
                "SECTION": "軸組図・断面図・矩計", "DETAIL": "詳細図・配筋図・架構図",
                "COVER_OR_NOTES": "表紙・特記・標準図", "OTHER": "その他（スリーブ・杭など）"}
 
+# 軸組図の網掛けを読めなかった理由（elevation_walls の status）の言葉
+ELEVATION_STATUS_LABELS = {"no_legend": "RC壁の凡例が無い", "no_elevation": "軸組図の題と通り芯が無い",
+                           "no_scale": "縮尺が決まらない", "time_budget": "読む時間の上限を超えた",
+                           "timeout": "線を読み終えられない", "too_large": "線が大きすぎる", "error": "線を読めない"}
+
 
 def _positive(value: Any) -> bool:
     try:
@@ -164,11 +169,15 @@ def member_states(member: Mapping[str, Any]) -> dict[str, str]:
 def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     """頁を役割ごとに数える。部材を読む役割（READ_ROLES）は read、ほかは skipped。役割は保存した仕分けを先に、
     無ければ図面の文字の記録の図名で決める。文字の無い頁（unreadable）・役割が図名で決まらない頁（untitled）・
-    文字を読んでいない図面の頁（unread_drawing_pages）は別に数える"""
+    文字を読んでいない図面の頁（unread_drawing_pages）は別に数える。
+    軸組図の RC 壁の網掛けを今の読みの版で読めた頁（2026-11-20）は read に、その役割で数える（壁の種類・高さの読み）。
+    読めなかった頁は skipped のまま、読めない理由（status）ごとに elevation_unread に数える（古い版の読みは数えない＝読み直し待ち）"""
     from src.services.drawing_text_reading import classify_title
+    from src.services.elevation_walls import READER_VERSION, page_read
 
     read: Counter = Counter()
     skipped: Counter = Counter()
+    elevation_unread: Counter = Counter()
     untitled = unreadable = unread_pages = pages_total = 0
     for drawing in drawings:
         page_count = int(drawing.get("page_count") or 0)
@@ -190,14 +199,18 @@ def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, An
                 entry = record_pages.get(str(page))
                 title = entry.get("title") if isinstance(entry, Mapping) else None
                 role = classify_title(title)[0] if title else None
+            entry = record_pages.get(str(page))
+            elevation = entry.get("elevation_walls") if isinstance(entry, Mapping) else None
             if role is None:
                 untitled += 1
-            elif role in READ_ROLES:
+            elif role in READ_ROLES or page_read(elevation):
                 read[role] += 1
             else:
                 skipped[role] += 1
+                if isinstance(elevation, Mapping) and elevation.get("version") == READER_VERSION:
+                    elevation_unread[str(elevation.get("status") or "error")] += 1
     return {"pages": pages_total, "read": dict(read), "skipped": dict(skipped), "untitled": untitled,
-            "unreadable": unreadable, "unread_drawing_pages": unread_pages}
+            "unreadable": unreadable, "unread_drawing_pages": unread_pages, "elevation_unread": dict(elevation_unread)}
 
 
 def _floor_sort(floors: list[dict]) -> dict[str, tuple]:
@@ -302,6 +315,14 @@ def _check(totals: Mapping[str, Any], pages: Mapping[str, Any]) -> dict[str, Any
     if skipped:
         said.append("部材を読まずに飛ばした頁 " + "・".join(
             f"{ROLE_LABELS.get(role, role)} {count} 頁" for role, count in sorted(skipped.items(), key=lambda kv: -kv[1])))
+    elevation_read = (pages.get("read") or {}).get("SECTION")
+    if elevation_read:
+        said.append(f"軸組図の壁の網掛けを読んだ頁 {elevation_read} 頁")
+    unread = pages.get("elevation_unread") or {}
+    if unread:
+        said.append("壁の網掛けを読めなかった頁 " + "・".join(
+            f"{ELEVATION_STATUS_LABELS.get(status, status)} {count} 頁"
+            for status, count in sorted(unread.items(), key=lambda kv: -kv[1])))
     others = [f"{label} {pages[key]} 頁" for key, label in (("untitled", "役割が図名で決まらない"),
                                                            ("unreadable", "文字の無い"),
                                                            ("unread_drawing_pages", "文字を読んでいない図面の"))

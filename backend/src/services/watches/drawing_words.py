@@ -277,12 +277,16 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
             legends[page] = legend
         if record.get("plan_extras"):
             plans[page] = words
-    record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule)}
+    from src.services.elevation_walls import READER_VERSION as ELEVATION_READER
+
+    record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule),
+                              "elevation_reader": ELEVATION_READER}
     wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
         # 読まなかった伏図の頁と理由（黙って捨てない・見張りの段で、読まなかった頁の壁を聞く材料）
         record["wall_pages_skipped"] = {str(page): reason for page, reason in sorted(skipped.items())}
-    if not legends and not wall_pages:
+    section_pages = elevation_pages(pages, page_roles, unreadable, int(page_count))
+    if not legends and not wall_pages and not section_pages:
         return record
     import tempfile
     from pathlib import Path
@@ -300,7 +304,71 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
                 pages.setdefault(str(page), {})["wall_bands"] = bands
             # 読んだ時の壁リスト（符号と厚さ）。後で壁リストが変わったら、帯を読み直す材料（見張りの段で使う）
             record["wall_list"] = wall_schedule.key() if wall_schedule is not None else []
+        if section_pages:
+            chosen = {page: words_by_page.get(page) for page in section_pages}
+            for page, walls in read_elevations(chosen, source).items():
+                pages.setdefault(str(page), {})["elevation_walls"] = walls
     return record
+
+
+def elevation_pages(pages: dict[str, dict], page_roles: list | None, unreadable: Iterable[int], page_count: int) -> list[int]:
+    """軸組図の RC 壁の網掛けを読む頁（2026-11-20・拾いこぼしを無くす 3 の 2 段目の (1)）: 頁の仕分けが
+    「軸組図・断面図・矩計」（SECTION）の頁。仕分けは保存した page_roles を先に、無ければ図名（classify_title）で決める
+    （拾いこぼしの見張りの数え方と同じ順）。文字の層の無い頁は読まない（凡例・題・通り芯の名前を文字で探すため）"""
+    from src.services.drawing_text_reading import classify_title
+
+    roles = {entry.get("page"): entry.get("role") for entry in page_roles or []
+             if isinstance(entry, dict) and entry.get("role")}
+    no_text = set(unreadable)
+    chosen = []
+    for page in range(1, int(page_count) + 1):
+        if page in no_text:
+            continue
+        role = roles.get(page)
+        if role is None:
+            title = (pages.get(str(page)) or {}).get("title")
+            role = classify_title(title)[0] if title else None
+        if role == "SECTION":
+            chosen.append(page)
+    return chosen
+
+
+# 1 つの図面の軸組図の網掛けを読む時間の上限（秒）。壁の帯（900 秒）・網掛けの凡例・ほかの図面の分を、処理担当の仕事の
+# 時間の上限（soft 3500 秒）の中に残す。超えた頁は読まずに理由を残す
+ELEVATION_BUDGET_SECONDS = 600
+
+
+def read_elevations(chosen: dict[int, list[dict[str, Any]] | None], source) -> dict[int, dict]:
+    """軸組図の頁を 1 頁ずつ読み、記録の形（compact_record）にする。頁ごとの失敗は status と reason にして、
+    ほかの頁は読み続ける。頁ごとの秒を残す"""
+    import time
+
+    from src.services import elevation_walls as E
+
+    out: dict[int, dict] = {}
+    began = time.monotonic()
+    for page, words in sorted(chosen.items()):
+        if time.monotonic() - began > ELEVATION_BUDGET_SECONDS:
+            out[page] = {**E._failed("time_budget", f"図面 1 つの軸組図を読む時間の上限（{ELEVATION_BUDGET_SECONDS} 秒）を超えたので、"
+                                                    "この頁は読まなかった"), "piece_columns": list(E.PIECE_COLUMNS)}
+            continue
+        started = time.monotonic()
+        try:
+            result = E.compact_record(E.read_page_elevation_walls(source, page, words))
+        except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（理由を残す）
+            result = {**E._failed("error", f"軸組図の網掛けを読めない（{type(exc).__name__}）"),
+                      "piece_columns": list(E.PIECE_COLUMNS)}
+        result["seconds"] = round(time.monotonic() - started, 2)
+        out[page] = result
+    return out
+
+
+def elevation_stale(record: dict[str, Any]) -> bool:
+    """記録が今の軸組図の読みの版で読まれていないか（読みの前の記録・版の古い記録）。壁の帯の鍵（wall_basis）には
+    混ぜない（混ぜると、壁の答えから壁を作る処理が古い記録を使わなくなり、読み直すまで数量が変わる）"""
+    from src.services.elevation_walls import READER_VERSION
+
+    return record.get("elevation_reader") != READER_VERSION
 
 
 # 取込の部材の無い図面で、壁の帯を読まない伏図の図名（2026-11-15 壁打ちの直し 3）。根伐図・杭伏図は躯体の壁の
@@ -749,7 +817,8 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
     """取込・符号表の保存の後に、読み直しを頼む要があるか（読むだけ）。次のどれかなら要る:
     - 今の記録が無い図面（未読・中身が変わった・読みの版が古い）がある（読めなかった図面だけなら頼まない。合図の
       たびに同じ失敗を繰り返さない。見張りのボタンで読み直せる）
-    - 今の記録のどれかが、今の壁の帯の材料（取込の対応・符号表）と違う鍵で読まれている（wall_stale）
+    - 今の記録のどれかが、今の壁の帯の材料（取込の対応・符号表）と違う鍵で読まれている（wall_stale）か、今の軸組図の
+      読みの版で読まれていない（elevation_stale）
     - 同じ案件の図面の文字を読む仕事が実行中（始めた時の材料で読んでいるので、今の変更の前の材料かもしれない）
     図面が無い案件は頼まない"""
     from datetime import timedelta
@@ -770,7 +839,7 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
         return True
     if current:
         frames_by_drawing, wall_schedule = await wall_materials(db, pid)
-        if any(wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule)
+        if any(wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule) or elevation_stale(record)
                for drawing_id, record in current.items()):
             return True
     name = f"{TASK_NAME_PREFIX}{project_id}"

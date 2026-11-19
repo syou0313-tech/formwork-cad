@@ -497,3 +497,24 @@ def read_page_elevation_walls(pdf_path: Path, page: int, words: list[dict[str, A
 
 def _failed(status: str, reason: str) -> dict[str, Any]:
     return {"version": READER_VERSION, "status": status, "reason": reason, "measures": {}, "elevations": [], "skipped": []}
+
+
+# 取込の図面の文字の記録（drawing_words.pages[頁].elevation_walls）に残す形（2026-11-20・3 の 2 段目の (1)）。
+# 組は列の名前と値の並びにする（案件の設定を小さく保つ・壁の帯の band_columns と同じ考え）。凡例の見本の群（角度の値）は残さない
+PIECE_COLUMNS = ("bay", "lines", "from_mm", "to_mm", "bottom_mm", "top_mm")
+
+
+def compact_record(result: dict[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in result.items() if k not in ("legend", "elevations")}
+    out["legend"] = [str(legend.get("meaning") or "") for legend in result.get("legend") or []]
+    out["piece_columns"] = list(PIECE_COLUMNS)
+    out["elevations"] = [
+        {**elevation, "stories": [{**story, "pieces": [[piece.get(c) for c in PIECE_COLUMNS] for piece in story.get("pieces") or []]}
+                                  for story in elevation.get("stories") or []]}
+        for elevation in result.get("elevations") or []]
+    return out
+
+
+def page_read(entry: Any) -> bool:
+    """記録の頁が、今の読みの版で軸組図を読めたか（拾いこぼしの見張りが「読んだ頁」に数える）"""
+    return isinstance(entry, dict) and entry.get("version") == READER_VERSION and entry.get("status") == "ok"
