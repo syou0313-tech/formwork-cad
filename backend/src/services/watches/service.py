@@ -24,6 +24,7 @@ from .import_discards import FORMWORK_TYPES, discard_findings, page_symbol_candi
 from .lowest_columns import lowest_column_check, lowest_column_suspicions
 from .off_grid_beams import off_grid_beams
 from .overcount import summarize_overcount
+from .pickup import pickup
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
 from .slab_tops import slab_tops
@@ -34,6 +35,8 @@ _MEMBERS = text("""
            m.pos_x, m.pos_y, m.pos_z, m.bottom_face_policy, m.is_locked,
            m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
            m.location_type::text AS location_type, m.side_class, m.bottom_class, m.formwork_type::text AS formwork_type,
+           -- 拾いこぼしの見張り（2026-11-20）: 取込の読みを持つ部材か、壁の答えから作った壁か（人が答えた・入れた数字と分ける）
+           (m.ai_extracted IS NOT NULL) AS from_reading, COALESCE(m.properties ? 'wall_answer', false) AS wall_answer,
            -- 既定の高さの疑いがある部材（取込が高さの基準を既定値で置いた印）だけ、入力の確認と同じ判定に要る記録を読む
            -- 印は input_evidence のほか、代わりの候補・伏図の読取・符号表の根拠にも入る（入力の確認と同じく全部を見る）
            CASE WHEN m.ai_extracted::text ~ 'level[.](assumed|special|center)'
@@ -197,15 +200,19 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         column_checks = [lowest_column_check(column_groups, sum(1 for m in members if m.get("type") == "COL"))]
         # 壁の答えから作れなかった区間（2026-11-19・段A の A-5）: 計算の前の処理が残した記録から、階 × 理由ごとに聞く
         wall_asks, wall_ask_checks = wall_answer_ask_findings(settings, floors)
+        # 拾いこぼし（2026-11-19 23:xx 翔さん決定の 2）: 拾う物の一覧の数字を、読んだ・答え・既定・不明で部位 × 階に
+        # 数え、飛ばした頁を役割ごとに数える。疑い（質問）は作らず、合計にも足さない（確かめた項目と result["pickup"]）
+        pickup_result, pickup_checks = pickup(members, floors, drawings, records, settings)
         others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
                   + column_found + wall_asks)
         all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
                       + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
-                      + column_checks + wall_ask_checks + words_state["checks"])
+                      + column_checks + wall_ask_checks + pickup_checks + words_state["checks"])
         # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さでも、床の候補は隠さない（推奨を付けずに残す。岐阜で、
         # 床の候補を作った後の残りの手がかりの近くの 4 区画のうち 3 つが普通の床だった・2026-11-14）
         result = summarize(others + fill_found + slab_found, all_checks, settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
+        result["pickup"] = pickup_result
         result["fixes"] = fix_summaries(settings)
         # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）と、片付いていない疑いの
         # 数えすぎの側を、不足の見込みと別の欄に並べる。量は最後の計算の値（要再計算の時はその旨を添える）

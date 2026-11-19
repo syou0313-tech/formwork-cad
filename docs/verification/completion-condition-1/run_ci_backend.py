@@ -75,6 +75,9 @@ def main():
     conventions = workspace / "docs" / "DRAWING_CONVENTIONS.md"
     conventions.parent.mkdir()
     shutil.copy2(ROOT / "docs" / "DRAWING_CONVENTIONS.md", conventions)
+    # 拾う物の一覧（2026-11-20・試験 test_watch_pickup が番号と名前のずれを見る）も同じく凍結して見せる
+    pickup_list = workspace / "docs" / "PICKUP_LIST.md"
+    shutil.copy2(ROOT / "docs" / "PICKUP_LIST.md", pickup_list)
     repo_input_hashes = {}
     for name in REPO_INPUTS:
         destination = workspace / name
@@ -87,10 +90,12 @@ def main():
                   git_head=run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
                   git_branch=run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"]),
                   git_dirty=[line for line in run(["git", "-C", str(ROOT), "status", "--porcelain", "backend",
-                                                   "docs/DRAWING_CONVENTIONS.md", *REPO_INPUTS]).splitlines() if line],
+                                                   "docs/DRAWING_CONVENTIONS.md", "docs/PICKUP_LIST.md",
+                                                   *REPO_INPUTS]).splitlines() if line],
                   image_id=run(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"]),
                   source_tree_sha256=tree_hash(source),
                   conventions_doc_sha256=hashlib.sha256(conventions.read_bytes()).hexdigest(),
+                  pickup_doc_sha256=hashlib.sha256(pickup_list.read_bytes()).hexdigest(),
                   repo_input_sha256=repo_input_hashes, steps=[])
     log_path = OUT / f"ci-{LABEL}.log"
     try:
@@ -117,6 +122,7 @@ def main():
                "--mount", f"type=bind,source={OUT},target=/proof",
                # CI はリポジトリ全体を取り出す。試験が読む文書（描き方の知識の写し・凍結した写し）だけを同じ相対の位置に見せる
                "--mount", f"type=bind,source={conventions},target=/docs/DRAWING_CONVENTIONS.md,readonly",
+               "--mount", f"type=bind,source={pickup_list},target=/docs/PICKUP_LIST.md,readonly",
                "--mount", f"type=bind,source={workspace},target=/repo,readonly",
                "--workdir", "/app"]
         for value in env:

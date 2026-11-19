@@ -1498,6 +1498,10 @@ def self_flagged(url, token, pid, answer):
                 # 天端の見張りの確かめた項目の文（非公開の詳細だけ。頁ごとの読めた数・取れない範囲の理由を照らす）
                 check_lines=[{k: c.get(k) for k in ("watch", "target", "result", "detail")} for c in watch["checks"]
                              if c.get("watch") in ("slab_legend", "slab_tops", "beam_tops")],
+                # 拾いこぼし（2026-11-20・翔さん決定 2026-11-19 23:xx の 2）: 合計と頁の役割と、番号ごとの既定・不明の数
+                # （階の名前を持たない形）。階ごとの行は非公開の詳細にだけ（pickup_rows）
+                pickup=pickup_summary(watch.get("pickup")),
+                pickup_rows=(watch.get("pickup") or {}).get("rows"),
                 # 部材の名前を含まない要約（鍵・題・見込み・状態）。非公開の詳細にだけ置く。鍵は棚の答え（watch_fixes）を
                 # 足す時に使う（2026-11-13・床板の天端の質問）
                 detail=[{**{k: row.get(k) for k in ("key", "kind", "title", "low_m2", "high_m2", "state", "convention")},
@@ -1505,6 +1509,22 @@ def self_flagged(url, token, pid, answer):
                          **({"fix_ids": [m["id"] for m in (row.get("fix") or {}).get("members") or []],
                              "details": row.get("details")} if row.get("fix") else {})}
                         for row in watch["suspicions"]])
+
+
+def pickup_summary(pickup):
+    """見張りの拾いこぼしの数え（watches/pickup.py）を、番号ごとにまとめる。見張りに無い版は None"""
+    if not pickup:
+        return None
+    by_code = {}
+    for row in pickup.get("rows") or []:
+        item = by_code.setdefault(row["code"], {"default": 0, "missing": 0, "members_m2": 0.0, "sections": 0,
+                                                "high_m2": None})
+        item[row["state"]] = item.get(row["state"], 0) + row["count"]
+        item["members_m2"] = round(item["members_m2"] + float(row["members_m2"] or 0), 2)
+        item["sections"] += row.get("sections") or 0
+        if row.get("high_m2") is not None:
+            item["high_m2"] = round((item["high_m2"] or 0.0) + row["high_m2"], 2)
+    return {"totals": pickup.get("totals"), "pages": pickup.get("pages"), "by_code": by_code}
 
 
 def previous_run(case, stamp, commit, digest):
@@ -1711,7 +1731,8 @@ def public_summary(record):
                              class_ratio={c["code"]: c["ratio"] for c in answer["classes"]},
                              report_state=answer["report_state"])
     if summary.get("self_flagged"):
-        out["self_flagged"] = {k: v for k, v in summary["self_flagged"].items() if k not in ("detail", "check_lines")}
+        out["self_flagged"] = {k: v for k, v in summary["self_flagged"].items()
+                               if k not in ("detail", "check_lines", "pickup_rows")}
     if summary.get("members"):
         out["members"] = {k: summary["members"][k] for k in ("n", "match", "mismatch", "no_value", "not_in_handcalc")}
     if summary.get("previous"):
@@ -1827,6 +1848,16 @@ def print_table(records):
                   f"{asks['high_m2']:,.1f}㎡・合計に足さない）＝ "
                   + "・".join(f"{code} {v['count']} 件 {v['high_m2']:,.1f}㎡" for code, v in asks["by_code"].items())
                   + f" ／ {ground}")
+        pick = (flagged.get("pickup") or {}) if flagged else {}
+        if pick.get("totals"):   # 拾いこぼし（2026-11-20）: 既定・不明の数字の件数と、飛ばした頁の役割ごとの枚数
+            t, pages = pick["totals"], pick.get("pages") or {}
+            high = t.get("missing_high_m2")
+            print(f"    拾いこぼし: 部材 {t['members']} 本の数字 読んだ {t['read']}・答え {t['answer']}・既定 {t['default']}"
+                  f"（頼る型枠 {t['default_m2']:,.1f}㎡）・不明 {t['missing']}（{t['missing_m2']:,.1f}㎡）"
+                  f"＋壁の区間 {t['missing_sections']} 件（上限 {'不明' if high is None else f'{high:,.1f}㎡'}）"
+                  f" ／ 頁 {pages.get('pages')}: 読む " + "・".join(f"{k} {v}" for k, v in (pages.get("read") or {}).items())
+                  + " ・飛ばした " + ("・".join(f"{k} {v}" for k, v in (pages.get("skipped") or {}).items()) or "0")
+                  + f"・図名で決まらない {pages.get('untitled')}・文字無し {pages.get('unreadable')}")
         if r.get("watch_fixes"):
             print("    見張りの「直す」の答え: " + "・".join(f"{f['key'].split(':')[-1]} 頁 {f['count']} 本"
                                               for f in r["watch_fixes"]))
