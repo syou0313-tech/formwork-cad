@@ -52,12 +52,17 @@ class Box:
 @dataclass(frozen=True)
 class WallSection:
     """壁を作る区間。axis="x" は X の向きに走る壁（y=line）、"y" は Y の向きに走る壁（x=line）。
-    line は壁の厚さの中心の位置、start・end は区間の両端の通りの位置（端の柱の中に入っている位置）"""
+    line は壁の厚さの中心の位置、start・end は区間の両端の通りの位置（端の柱の中に入っている位置）。
+    band_from・band_to は区間の中で帯が覆う範囲（壁の向きの位置・小さい側から）、band_gap は帯の間の一番広い途切れ（m）。
+    袖壁（片端に柱の面が無い区間）の端を決める材料（段A の 6）。持たない区間（None）は袖壁として作らない"""
     axis: Literal["x", "y"]
     line: float
     start: float
     end: float
     thickness: float
+    band_from: float | None = None
+    band_to: float | None = None
+    band_gap: float | None = None
 
 
 @dataclass(frozen=True)
@@ -293,6 +298,51 @@ def members_in_story(below: Iterable[Box], above: Iterable[Box], *, story_floor:
     return keep_below, keep_above, {"below": len(below) - len(keep_below), "above": len(above) - len(keep_above)}
 
 
+def _free_end(section: WallSection, lo: float, hi: float, start_cols: list[Box], end_cols: list[Box],
+              crossing: list[Box], walls: list[Box], across: tuple[float, float]) -> dict[str, Any] | None:
+    """袖壁（段A の 6・2026-11-19）: 片端だけに柱の面がある区間で、柱の無い端を帯の端で止められるか。
+    帯の範囲を持たない区間は None（今までどおり聞く）。止められる時は {"free_end": {"end", "at", "from_grid"}}
+    （at は壁の端の位置・from_grid は柱の無い端の通りから帯の端までの長さ）。柱の面と帯の端の間に長さが残らない時は
+    {"clear": False, "free_end": ...}。止められない時は {"why": 理由, ...}（呼ぶ側が「柱の面が無い」で聞く）:
+    - ``band_gap``: 帯が接する幅（``CONTACT_REACH_M``）より広く途切れる（どこまでが 1 枚の壁か分からない）。
+    - ``band_reaches_column_place``: 帯の端が、柱の無い端の通りから、反対の端の柱の面と同じ長さ以下の所まで来る
+      （柱があれば面になる所まで壁が届く＝柱の読み落としの疑い。閾値を新しく決めず、同じ区間の柱の大きさで測る）。
+    - ``touches_member``: 帯の端に、壁の厚さの帯を横切る別の柱・壁が接する（端の面が空いていない）。
+    帯の端の小口は、作った壁の端の面として計算が型枠に数える（柱の側の端は柱が先なので数えない）"""
+    if section.band_from is None or section.band_to is None:
+        return None
+    b0, b1 = sorted((float(section.band_from), float(section.band_to)))
+    if not (math.isfinite(b0) and math.isfinite(b1)):
+        return None
+    axis = section.axis
+    free_side = "end" if start_cols else "start"
+    if free_side == "end":
+        at, from_grid = b1, hi - b1
+        reach = max(_along(c, axis)[1] for c in start_cols) - lo
+    else:
+        at, from_grid = b0, b0 - lo
+        reach = hi - min(_along(c, axis)[0] for c in end_cols)
+    out: dict[str, Any] = {"end": free_side, "at": round(at, ROUND), "from_grid": round(from_grid, ROUND)}
+    gap = section.band_gap
+    if gap is not None and (not math.isfinite(gap) or gap > CONTACT_REACH_M):
+        return {**out, "why": "band_gap", "gap": round(gap, ROUND) if math.isfinite(gap) else None}
+    if from_grid < reach + TOL:
+        return {**out, "why": "band_reaches_column_place", "column_reach": round(reach, ROUND)}
+    face = max(_along(c, axis)[1] for c in start_cols) if free_side == "end" else \
+        min(_along(c, axis)[0] for c in end_cols)
+    if (at - face if free_side == "end" else face - at) <= TOL:
+        return {"clear": False, "free_end": out}
+    known = set(map(id, start_cols + end_cols))
+    others = [c for c in crossing if id(c) not in known] + [w for w in walls if _overlap(*_across(w, axis), *across) > TOL]
+    # 壁の長さの中に入り込む物は除く（柱は「区間の途中に柱」、壁は既にある壁の覆いで、あとで測る）
+    span = (min(face, at), max(face, at))
+    touching = [b for b in others if _along(b, axis)[0] - CONTACT_REACH_M <= at <= _along(b, axis)[1] + CONTACT_REACH_M
+                and _overlap(*_along(b, axis), *span) <= TOL]
+    if touching:
+        return {**out, "why": "touches_member", "count": len(touching)}
+    return {"free_end": out}
+
+
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
                            below: Iterable[Box], above: Iterable[Box],
                            walls: Iterable[Box] = (), floor_level: float | None = None) -> dict[str, Any]:
@@ -329,11 +379,20 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
     crossing = [c for c in columns if _overlap(*_across(c, axis), *across) > TOL]
     start_cols = [c for c in crossing if _along(c, axis)[0] - TOL <= lo <= _along(c, axis)[1] + TOL]
     end_cols = [c for c in crossing if _along(c, axis)[0] - TOL <= hi <= _along(c, axis)[1] + TOL]
+    free_end: dict[str, Any] | None = None
     if not start_cols or not end_cols:
-        return _ask("no_column_face", "区間の端に柱の面が無い（壁の端をどこまでにするかを聞く）",
-                    missing=[name for name, cols in (("start", start_cols), ("end", end_cols)) if not cols])
-    a0 = max(_along(c, axis)[1] for c in start_cols)
-    a1 = min(_along(c, axis)[0] for c in end_cols)
+        missing = [name for name, cols in (("start", start_cols), ("end", end_cols)) if not cols]
+        free = _free_end(section, lo, hi, start_cols, end_cols, crossing, walls, across) if len(missing) == 1 else None
+        if free is None or "why" in free:
+            detail: dict[str, Any] = {"missing": missing}
+            if free is not None:
+                detail["free_end"] = free
+            return _ask("no_column_face", "区間の端に柱の面が無い（壁の端をどこまでにするかを聞く）", **detail)
+        if free.get("clear") is False:
+            return _ask("no_clear_length", "柱の面と帯の端の間に壁の長さが残らない", free_end=free["free_end"])
+        free_end = free["free_end"]
+    a0 = max(_along(c, axis)[1] for c in start_cols) if start_cols else free_end["at"]  # type: ignore[index]
+    a1 = min(_along(c, axis)[0] for c in end_cols) if end_cols else free_end["at"]  # type: ignore[index]
     if a1 - a0 <= TOL:
         return _ask("no_clear_length", "柱の面の間に壁の長さが残らない")
     middle = [c for c in crossing if c not in start_cols and c not in end_cols
@@ -402,6 +461,7 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
 
     values = (a0, a1, *across) if axis == "x" else (*across, a0, a1)
     wall_box = Box(*(round(v, ROUND) for v in (*values, z0, z1)))
+    extra: dict[str, Any] = {} if free_end is None else {"free_end": free_end}
     wall = {
         "pos_x": round((wall_box.x0 + wall_box.x1) / 2, ROUND), "pos_y": round((wall_box.y0 + wall_box.y1) / 2, ROUND),
         "pos_z": round((z0 + z1) / 2, ROUND), "width": round(wall_box.x1 - wall_box.x0, ROUND),
@@ -416,4 +476,5 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
         "bridged": {"bottom": gaps0, "top": gaps1},
         "koshi_datum": {"from": answer.koshi_from,
                         "bottom_from_floor": None if floor_level is None else round(z0 - floor_level, ROUND)},
+        **extra,
     }

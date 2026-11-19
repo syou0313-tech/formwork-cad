@@ -206,3 +206,23 @@ def test_section_keys_leave_off_grid_bands_and_missing_frame():
     assert [(k["line"], k["start"], k["end"]) for k in got["keys"]] == [("Y1", "X1", "X2")]
     assert section_keys([_hband(0.0, 6.0, 0.0)], {**_KEY_FRAME, "fit_y": None})["code"] == "no_fit"
     assert section_keys([_hband(0.0, 6.0, 0.0)], {**_KEY_FRAME, "model_x": {"X1": 0.0}})["keys"] == []
+
+
+def test_section_keys_carry_the_band_extent_and_the_widest_gap_for_sleeve_walls():
+    # 段A の 6（袖壁）: 区間の中で帯が覆う範囲（区間で切る）と、帯の間の一番広い途切れ（重なりは 1 回だけ）
+    bands = [_hband(0.3, 4.0, 0.0),                      # X1-X2: 0.3〜4.0（途切れ無し）
+             _hband(6.3, 8.7, 8.0), _hband(9.3, 12.0, 8.0),  # Y2 の X2-X3: 6.3〜12.0・柱の所で 0.6 途切れる
+             _hband(0.0, 7.0, 8.0)]                      # Y2 の X1-X2: 区間で切って 0.0〜6.0
+    got = section_keys(bands, _KEY_FRAME)
+    assert [(k["line"], k["start"], k["end"], k["extent"], k["gap"]) for k in got["keys"]] == [
+        ("Y1", "X1", "X2", [0.3, 4.0], 0.0), ("Y2", "X1", "X2", [0.0, 6.0], 0.0), ("Y2", "X2", "X3", [6.0, 12.0], 0.6)]
+
+
+def test_wall_section_passes_the_band_extent_to_the_section():
+    got = wall_section(_hband(0.3, 4.0, 0.0) | {"thickness_mm": 200}, _KEY_FRAME, line_name="Y1", start_name="X1",
+                       end_name="X2", extent=[0.3, 4.0], gap=0.0)
+    section = got["section"]
+    assert (section.band_from, section.band_to, section.band_gap) == (0.3, 4.0, 0.0)
+    plain = wall_section(_hband(0.3, 4.0, 0.0) | {"thickness_mm": 200}, _KEY_FRAME, line_name="Y1", start_name="X1",
+                         end_name="X2")["section"]
+    assert (plain.band_from, plain.band_to, plain.band_gap) == (None, None, None)

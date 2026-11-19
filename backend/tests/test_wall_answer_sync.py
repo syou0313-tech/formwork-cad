@@ -183,3 +183,18 @@ def test_asks_carry_the_span_and_story_height_for_the_watch_estimate():
     top_key = answer_key("f3", "Y1", "X1", "X2")
     top = _plan({top_key: _answer(floor_id="f3")}, frames={"d1": {3: {**FRAME, "floor_id": "f3"}}})["asks"][0]
     assert (top["floor_id"], top["code"], top["span_m"], top["story_m"]) == ("f3", "no_column_face", 6.0, None)
+
+
+def test_sleeve_wall_with_one_column_ends_at_the_band_end():
+    # 段A の 6（袖壁）: X2 の柱が無く、帯は X1 の柱の面 0.3 から 4.0 まで → 壁 0.3〜4.0（長さ 3.7・高さ 3.3）。
+    # 手計算: pos_x = (0.3 + 4.0) / 2 = 2.15・pos_z = 基礎梁の天端 4.0 と大梁の下端 7.3 の中ほど 5.65 − 階の高さ 4.0
+    members = [m for m in FRAME_MEMBERS if m["id"] != "c2"]
+    got = _plan({KEY: _answer("full")}, members=members, records={"d1": _record(_band(0.3, 4.0, 0.0))})
+    assert got["asks"] == [], got["asks"]
+    made = got["create"][0]
+    assert made["values"] == pytest.approx({"pos_x": 2.15, "pos_y": 0.0, "pos_z": 1.65, "width": 3.7, "depth": 0.2,
+                                            "height": 3.3})
+    assert made["mark"]["free_end"] == {"end": "end", "at": 4.0, "from_grid": 2.0}
+    # 帯が X2 の柱のあるはずの所（6.0 − 0.3 = 5.7）まで届く → 作らずに聞く（柱の読み落としの疑い）
+    long = _plan({KEY: _answer("full")}, members=members, records={"d1": _record(_band(0.3, 5.8, 0.0))})
+    assert not long["create"] and long["asks"][0]["code"] == "no_column_face"

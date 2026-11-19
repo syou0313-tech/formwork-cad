@@ -180,8 +180,9 @@ def band_line(band: Mapping[str, Any], frame: Mapping[str, Any]) -> float | None
 
 
 def wall_section(band: Mapping[str, Any], frame: Mapping[str, Any], *, line_name: str, start_name: str,
-                 end_name: str) -> dict[str, Any]:
-    """帯と区間の名前（壁の通り・両端の通り）から区間を作る。
+                 end_name: str, extent: Any = None, gap: float | None = None) -> dict[str, Any]:
+    """帯と区間の名前（壁の通り・両端の通り）から区間を作る。extent・gap は ``section_keys`` の鍵の帯の範囲と途切れ
+    （袖壁の端の材料・段A の 6。無ければ区間に持たせない）。
     戻り値 {"section": WallSection | None, "code": None | "no_model_grid" | "no_fit", "grid_line": 通り芯の位置 | None,
     "thickness_source": "schedule" | "band_width"}。通り芯の位置は、壁の通りの名前が厚さの向きの通りの時だけ"""
     across = "y" if band["orient"] == "h" else "x"
@@ -201,8 +202,12 @@ def wall_section(band: Mapping[str, Any], frame: Mapping[str, Any], *, line_name
     if any(axis != along for axis, _ in ends):
         out["code"] = "no_model_grid"
         return out
+    band_from = band_to = None
+    if isinstance(extent, (list, tuple)) and len(extent) == 2:
+        band_from, band_to = _float(extent[0]), _float(extent[1])
     out["section"] = WallSection(axis="x" if band["orient"] == "h" else "y", line=line_m,
-                                 start=ends[0][1], end=ends[1][1], thickness=thickness)  # type: ignore[arg-type]
+                                 start=ends[0][1], end=ends[1][1], thickness=thickness,  # type: ignore[arg-type]
+                                 band_from=band_from, band_to=band_to, band_gap=_float(gap))
     return out
 
 
@@ -254,6 +259,17 @@ def _merged_length(spans: list[tuple[float, float]], lo: float, hi: float) -> fl
     return total
 
 
+def _extent(spans: list[tuple[float, float]], lo: float, hi: float) -> tuple[list[float], float]:
+    """区間 [lo, hi] で切った spans の覆う範囲 [始め, 終わり] と、つないだ範囲の間の一番広い途切れ（m・0.1mm）"""
+    cut = sorted((max(a, lo), min(b, hi)) for a, b in spans if min(b, hi) > max(a, lo))
+    first, end, gap = cut[0][0], cut[0][1], 0.0
+    for a, b in cut[1:]:
+        if a > end:
+            gap = max(gap, a - end)
+        end = max(end, b)
+    return [round(first, 4), round(end, 4)], round(gap, 4)
+
+
 def section_keys(bands: list[Mapping[str, Any]], frame: Mapping[str, Any], *, reach_m: float = 1.1,
                  min_share: float = 0.5) -> dict[str, Any]:
     """頁の帯から、製品の通りの名前で区間の鍵（壁の通り・両端の通り）を数え上げる（段A の A-2 の前段・2026-11-19）。
@@ -264,8 +280,10 @@ def section_keys(bands: list[Mapping[str, Any]], frame: Mapping[str, Any], *, re
     0 より大きく min_share 未満の区間は short に残す（黙って捨てない）。帯の壁の向きの両端は、取込の対応の当てはめで
     図の座標へ写す。人の答え・人が測った通りは使わない。
 
-    戻り値 {"keys": [{"line", "start", "end"（start が位置の小さい側）, "share", "band"（一番長く覆う帯の番号）}],
-    "short": [{"line", "start", "end", "share"}], "off_grid": [帯の番号], "code": None | "no_fit"}"""
+    戻り値 {"keys": [{"line", "start", "end"（start が位置の小さい側）, "share", "band"（一番長く覆う帯の番号）,
+    "extent"（区間で切った帯の覆う範囲 [始め, 終わり]）, "gap"（帯の間の一番広い途切れ m）}],
+    "short": [{"line", "start", "end", "share"}], "off_grid": [帯の番号], "code": None | "no_fit"}
+    extent・gap は袖壁の端の材料（段A の 6・2026-11-19）"""
     out: dict[str, Any] = {"keys": [], "short": [], "off_grid": [], "code": None}
     if not frame.get("fit_x") or not frame.get("fit_y"):
         out["code"] = "no_fit"
@@ -300,8 +318,9 @@ def section_keys(bands: list[Mapping[str, Any]], frame: Mapping[str, Any], *, re
                 out["short"].append({"line": line, "start": start, "end": end, "share": share})
                 continue
             main = max(spans, key=lambda s: _merged_length([(s[1], s[2])], lo, hi))
+            extent, gap = _extent([(a, b) for _, a, b in spans], lo, hi)
             out["keys"].append({"line": line, "start": start, "end": end, "share": share, "band": main[0],
-                                "_at": lo})
+                                "extent": extent, "gap": gap, "_at": lo})
     for name in ("keys", "short"):
         out[name].sort(key=lambda k: (k["line"], k.get("_at", 0.0), k["start"]))
     for key in out["keys"]:

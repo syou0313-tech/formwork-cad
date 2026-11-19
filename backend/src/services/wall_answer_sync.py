@@ -147,7 +147,7 @@ def section_index(records: Mapping[str, Mapping[str, Any]], frames: Mapping[str,
                 index.setdefault(answer_key(floor_id, line, start, end), []).append({
                     "drawing_id": str(drawing_id), "page": page, "frame": frame, "band": bands[key["band"]],
                     "line": line, "start": start, "end": end, "face_mm": _float(face.get("mm")),
-                    "share": key["share"]})
+                    "share": key["share"], "extent": key.get("extent"), "gap": key.get("gap")})
     return index, pages
 
 
@@ -217,7 +217,7 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             continue
         hit = found[0]
         made = wall_section(hit["band"], hit["frame"], line_name=hit["line"], start_name=hit["start"],
-                            end_name=hit["end"])
+                            end_name=hit["end"], extent=hit.get("extent"), gap=hit.get("gap"))
         if made["section"] is None:
             out["asks"].append({"key": key, "floor_id": floor_id, "code": made["code"],
                                 "reason": "区間の通りが製品の通りから取れない", "span_m": None, "story_m": story_m})
@@ -244,6 +244,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         mark = {"key": key, "fingerprint": fingerprint(answer, values, opening),
                 "drawing_id": hit["drawing_id"], "page": hit["page"], "inner": got["inner"],
                 "koshi_datum": got["koshi_datum"], "openings_read": got["openings_read"]}
+        if got.get("free_end"):
+            mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
         desired[key] = {"key": key, "floor_id": floor_id, "values": values, "opening": opening, "mark": mark,
                         "name": f"壁 {answer.get('line')} {answer.get('start')}-{answer.get('end')}"}
 

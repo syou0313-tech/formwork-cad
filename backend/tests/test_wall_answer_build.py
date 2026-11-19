@@ -562,3 +562,89 @@ def test_gaps_wider_than_the_contact_reach_are_asked(below, above, code, why):
     got = _build(WallAnswer("full"), section=Y_SECTION, columns=Y_COLS, below=below, above=above)
     assert got["status"] == "ask" and got["code"] == code, why
     assert any(not g["thin"] for g in got["gaps"]), why
+
+
+# --- 袖壁（段A の 6・2026-11-19）: 片端に柱の面があり、もう片端は帯の端で止まる ---------------------------------------
+# 区間は通り 0〜4.6。柱は通り 0 だけ（面 0.3）。帯は 0.3〜1.5 → 壁は柱の面 0.3 から帯の端 1.5 まで（内法の長さ 1.2）。
+# 帯の端が、反対の端の柱の面と同じだけ通りに近い所（4.6 − 0.3 = 4.3）まで来ていれば、柱の読み落としの疑いとして聞く。
+def _sleeve(start=0.0, end=4.6, band=(0.3, 1.5), gap=0.0):
+    return WallSection("x", line=0.0, start=start, end=end, thickness=0.2, band_from=band[0], band_to=band[1],
+                       band_gap=gap)
+
+
+@pytest.mark.parametrize("columns, band, box, free", [
+    (COLS[:1], (0.3, 1.5), Box(0.3, 1.5, -0.1, 0.1, 0.0, 3.0), {"end": "end", "at": 1.5, "from_grid": 3.1}),
+    # 帯が柱の中（通り）から描かれていても、柱の側の端は柱の面
+    (COLS[:1], (0.0, 1.5), Box(0.3, 1.5, -0.1, 0.1, 0.0, 3.0), {"end": "end", "at": 1.5, "from_grid": 3.1}),
+    # 鏡の形: 柱は通り 4.6 だけ（面 4.3）。帯 3.1〜4.3 → 壁 3.1〜4.3
+    (COLS[1:], (3.1, 4.3), Box(3.1, 4.3, -0.1, 0.1, 0.0, 3.0), {"end": "start", "at": 3.1, "from_grid": 3.1}),
+])
+def test_sleeve_wall_runs_from_the_column_face_to_the_band_end(columns, band, box, free):
+    got = _build(WallAnswer("full"), _sleeve(band=band), columns=columns)
+    assert got["status"] == "build", got
+    assert got["box"] == box
+    assert got["inner"]["length"] == pytest.approx(1.2)
+    assert got["free_end"] == free
+
+
+def test_sleeve_wall_with_koshi_has_an_opening_as_wide_as_the_sleeve():
+    got = _build(WallAnswer("koshi", koshi=0.9), _sleeve(), columns=COLS[:1])
+    assert got["status"] == "build", got
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.9, "width": 1.2, "height": 2.1}
+
+
+@pytest.mark.parametrize("kwargs, why", [
+    # 帯が、柱があれば面になる所（通りから 0.3）まで届く → 柱の読み落としの疑い
+    ({"section": _sleeve(band=(0.3, 4.3))}, "band_reaches_column_place"),
+    ({"section": _sleeve(band=(0.3, 4.6))}, "band_reaches_column_place"),
+    # 帯が途中で接する幅（2.25mm）より広く途切れる → どこまでが壁か分からない
+    ({"section": _sleeve(gap=0.5)}, "band_gap"),
+    # 帯の端に別の部材が接する（直交する壁・通りの外の柱）→ 端の面が空いていない
+    ({"walls": (Box(1.5, 1.7, -2.0, 2.0, 0.0, 3.0),)}, "touches_member"),
+    ({"columns": COLS[:1] + [Box(1.5, 1.9, -0.2, 0.2, 0.0, 3.6)]}, "touches_member"),
+    # 帯の端が柱の面より手前 → 長さが残らない
+    ({"section": _sleeve(band=(0.0, 0.3))}, "no_clear_length"),
+])
+def test_sleeve_wall_is_asked_when_the_band_end_is_not_a_free_end(kwargs, why):
+    kwargs = {"section": _sleeve(), "columns": COLS[:1], **kwargs}
+    got = _build(WallAnswer("full"), **kwargs)
+    assert got["status"] == "ask", got
+    if why == "no_clear_length":
+        assert got["code"] == "no_clear_length"
+    else:
+        assert got["code"] == "no_column_face" and got["free_end"]["why"] == why, got
+
+
+def test_sleeve_needs_the_band_extent_and_a_column_on_one_end():
+    # 帯の範囲を持たない区間（棚の道具の人の通りの区間など）は今までどおり聞く
+    assert _build(WallAnswer("full"), columns=COLS[:1])["code"] == "no_column_face"
+    # 両端に柱が無い → 袖壁ではない
+    got = _build(WallAnswer("full"), _sleeve(), columns=())
+    assert got["code"] == "no_column_face" and got["missing"] == ["start", "end"] and "free_end" not in got
+
+
+async def test_sleeve_wall_calculates_with_the_free_end_face(async_db_session, test_organization, test_user):
+    # 手計算: 型枠 = 両面 2 × 1.2 × 3.0 ＋ 帯の端の小口 0.2 × 3.0 = 7.8（柱の側の端は柱が先なので数えない）・
+    # 体積 = 0.2 × 1.2 × 3.0 = 0.72
+    db = async_db_session
+    project = Project(id=uuid4(), name="答えの袖壁", organization_id=test_organization.id, created_by=test_user.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
+    db.add_all([project, floor])
+    await db.flush()
+    db.add_all([_member(floor, "C0", "COL", COLS[0]), _member(floor, "S1", "SLB", SLAB),
+                _member(floor, "G1", "GIR", BEAM)])
+    got = _build(WallAnswer("full"), _sleeve(), columns=COLS[:1])
+    assert got["status"] == "build", got
+    wall = Member(id=uuid4(), floor_id=floor.id, name="W", type="WAL", is_confirmed=True, **got["wall"])
+    db.add(wall)
+    await db.commit()
+
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.run_optimized_pipeline(db, project.id, force_recalc=True)
+    areas, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    result = await EstimationService.calculate_project(db, project.id)
+    row = {r["member_id"]: r for r in result["results"]}[str(wall.id)]
+    assert row["has_error"] is False, row["reasons"]
+    assert row["net_area"] == pytest.approx(7.8), row["reasons"]
+    assert areas.get(wall.id) == pytest.approx(7.8, abs=1e-6)
+    assert row["concrete_volume"] == pytest.approx(0.72), row["reasons"]
