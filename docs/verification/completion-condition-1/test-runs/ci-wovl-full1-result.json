@@ -1,0 +1,53 @@
+{
+ "started_at_utc": "2026-11-19T01:22:52.637589+00:00",
+ "label": "wovl-full1",
+ "targets": [
+  "tests/"
+ ],
+ "git_head": "63a9ac68e52137800bdcffc82850b5dae58096f4",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/estimation_service.py",
+  " M backend/src/services/geometry_quantity_bridge.py",
+  " M backend/src/services/spatial_calculation_service_v2.py",
+  " M backend/tests/test_concrete_geometry_adoption.py",
+  " M backend/tests/test_wall_opening_shapes.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "d7d59bb37f2fe45b4e814fb1de6ecc841f1db07897aa59f6a6179e98b18563b5",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 2735.5,
+ "alembic_ran": true,
+ "summary_line": "=========== 6111 passed, 2 skipped, 2 warnings in 2724.99s (0:45:24) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "2",
+   "tests": "6113",
+   "time": "2724.934",
+   "timestamp": "2026-11-19T01:23:06.541518+00:00",
+   "hostname": "4c1648754819"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T02:08:39.646940+00:00"
+}

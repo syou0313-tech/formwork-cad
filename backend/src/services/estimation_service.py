@@ -286,11 +286,24 @@ def _apply_concrete_geometry(member, result: FormworkResult) -> dict | None:
                 remaining_decimal = exact_gross
                 removed = 0.0
                 source = "decimal_plan_outline_prism"
+        overlap_inside_openings = None
         if removed > 0 and opening_volume > 0:
-            raise ValueError(
-                "部材重複と開口の体積控除が併存しています。二重控除を避けるため、"
-                "重ならない部材へ分割して再計算してください"
-            )
+            # 重なりと開口が交わると、同じ空きを 2 回引く。形の計算 B が箱の差で「開口の立体」と
+            # 「重なりと開口を両方引いた残り」を 10 進で測れていて、開口の立体が A の開口控除と一致する
+            # 時だけ、交わりを重なりの側から戻す（1 回だけ引く）。測れない・合わない時は今までどおり止める
+            # （2026-11-19。岐阜の壁 1 枚が、角の重なりと腰壁の上の開口の併存で 0.00 になっていた）
+            overlap_inside_openings = _overlap_inside_openings(
+                proof, source, remaining_decimal,
+                gross_decimal if source == "decimal_orthogonal_difference" else None, opening_volume)
+            if overlap_inside_openings is None:
+                raise ValueError(
+                    "部材重複と開口の体積控除が併存しています。二重控除を避けるため、"
+                    "重ならない部材へ分割して再計算してください"
+                )
+            remaining_decimal += overlap_inside_openings
+            removed = float(Decimal(str(gross)) - remaining_decimal)
+            remaining = float(remaining_decimal)
+            source = "decimal_orthogonal_difference_with_openings"
         if opening_volume > remaining + 1e-8:
             raise ValueError("基準上の開口控除体積が実輪郭の体積を超えています。開口を確認してください")
     except (TypeError, ValueError, OverflowError, InvalidOperation) as exc:
@@ -303,8 +316,40 @@ def _apply_concrete_geometry(member, result: FormworkResult) -> dict | None:
         f" − 基準上の開口{opening_volume:.6f} = {result.concrete_volume:.6f} m³"
         "（小開口の体積は基準設定に従う）"
     )
-    return {"source": source, "gross_volume_m3": gross, "member_overlap_deduction_m3": removed,
-            "standard_opening_deduction_m3": opening_volume, "adopted_volume_m3": result.concrete_volume}
+    if overlap_inside_openings is not None:
+        result.reasons.append(
+            f"部材重複のうち開口の中の {float(overlap_inside_openings):.6f} m³ は開口控除と同じ空きなので、"
+            "重なりの側から除いた（形の計算の箱の差で測定）"
+        )
+    proof_out = {"source": source, "gross_volume_m3": gross, "member_overlap_deduction_m3": removed,
+                 "standard_opening_deduction_m3": opening_volume, "adopted_volume_m3": result.concrete_volume}
+    if overlap_inside_openings is not None:
+        proof_out["member_overlap_inside_openings_m3"] = float(overlap_inside_openings)
+    return proof_out
+
+
+def _overlap_inside_openings(proof: dict, source: str, remaining: Decimal, gross: Decimal | None,
+                             opening_volume: float) -> Decimal | None:
+    """重なり（先の部材に引かれた部分）と開口が交わる体積。測れない・根拠が合わない時は None。
+
+    交わり = 両方引いた残り −（重なりだけ引いた残り − 開口の立体）。0 以上で、開口の立体と重なりの体積を
+    超えないこと。開口の立体は A の開口控除の体積（1 か所の見付×壁厚の合計）と 1e-9 m³ で一致すること
+    （小さい開口を A が引かない・開口どうしが重なる・円形などで合わない時は使わない）。"""
+    if source != "decimal_orthogonal_difference" or gross is None:
+        return None
+    solid_text = proof.get("opening_solid_volume_exact_m3")
+    after_text = proof.get("remaining_volume_after_openings_exact_m3")
+    if solid_text is None or after_text is None:
+        return None
+    opening_solid, after_both = Decimal(str(solid_text)), Decimal(str(after_text))
+    if not (opening_solid.is_finite() and after_both.is_finite()):
+        return None
+    if abs(opening_solid - Decimal(str(opening_volume))) > Decimal("1e-9"):
+        return None
+    inside = after_both - (remaining - opening_solid)
+    if inside < 0 or inside > opening_solid or inside > gross - remaining:
+        return None
+    return inside
 
 
 # ============================================================

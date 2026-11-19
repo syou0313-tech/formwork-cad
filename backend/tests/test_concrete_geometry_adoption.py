@@ -113,6 +113,40 @@ def test_volume_and_opening_contract(gross, remaining, opening, expected, error)
         assert proof['standard_opening_deduction_m3'] == pytest.approx(opening)
 
 
+# 部材重複と開口の併存（2026-11-19）: 形の計算 B が「開口の立体の体積」と「重なりと開口を両方引いた残り」を
+# 10 進で測れていて、開口の立体が積算式 A の開口控除の体積と一致する時だけ、その残りを体積にする。
+# 壁 5×0.2×3=3。重なり 0.6、開口 A 0.2。交わり 0.1 なら残り 3−0.6−0.2+0.1=2.3
+@pytest.mark.parametrize("opening_solid,after_both,expected,error", [
+    ('0.2', '2.3', 2.3, False),            # 交わり 0.1 を 1 回だけ引く
+    ('0.2', '2.2', 2.2, False),            # 交わり 0（離れている）
+    ('0.3', '2.1', None, True),            # 開口の立体が A の控除と合わない（小さい開口を A が引かない等）
+    (None, '2.3', None, True),             # 測れていない（円形・箱でない開口）
+    ('0.2', None, None, True),
+    ('0.2', '2.5', None, True),            # 交わり 0.3 が開口の立体 0.2 より大きい根拠は不正
+    ('0.2', '2.1', None, True),            # 交わりが負（−0.1）の根拠は不正
+])
+def test_member_overlap_with_opening_uses_the_exact_remaining_only_when_it_matches(
+        opening_solid, after_both, expected, error):
+    proof = {'gross_solid_volume_m3': 3, 'remaining_volume_before_openings_m3': 2.4,
+             'gross_solid_volume_exact_m3': '3', 'remaining_volume_before_openings_exact_m3': '2.4'}
+    if opening_solid is not None:
+        proof['opening_solid_volume_exact_m3'] = opening_solid
+    if after_both is not None:
+        proof['remaining_volume_after_openings_exact_m3'] = after_both
+    member = SimpleNamespace(type='WAL', width=5, depth=.2, height=3, b_inputs=proof)
+    result = FormworkResult(member_id='1', member_name='wall', member_type='WAL',
+        gross_area=30, deduction=0, net_area=30, concrete_volume=2.8, reasons=[])
+    got = _apply_concrete_geometry(member, result)
+    assert result.has_error is error, result.reasons
+    if error:
+        assert any('併存' in r for r in result.reasons), result.reasons
+    else:
+        assert result.concrete_volume == pytest.approx(expected)
+        # 交わり = 両方引いた残り −（重なりだけ引いた残り − 開口の立体）
+        assert got['member_overlap_inside_openings_m3'] == pytest.approx(expected - (2.4 - 0.2))
+        assert got['source'] == 'decimal_orthogonal_difference_with_openings'
+
+
 @pytest.mark.parametrize('kind', ['L', 'split', 'split_boundary'])
 async def test_actual_geometry_volume_reaches_saved_api_and_report(
     client, auth_cookies, async_db_session, test_organization, test_user, kind,

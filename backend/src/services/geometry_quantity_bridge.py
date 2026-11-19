@@ -106,8 +106,14 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   高さの範囲にある別の階の部材を互いの隣として渡す（_absolute_box・_cross_floor_neighbors）。部材の式・しきい値・
 #   丸めは変えていない（calculate_project の前処理と隣の一覧だけ）。この照合は隣の無い孤立した直方体を測るので結果は
 #   変わらない。
+# 2026-11-19（第 15 回・壁の重なりと開口の体積）estimation_service.py を見直して更新:
+#   _apply_concrete_geometry の「部材重複と開口の体積控除が併存」の守りの中だけを変えた。形の計算の体積の根拠に
+#   開口の立体と「重なりと開口を両方引いた残り」が 10 進であり、開口の立体が A の開口控除の体積と一致する時だけ、
+#   交わりを重なりの側から除いて体積を出す（_overlap_inside_openings）。それ以外は今までどおり止める。
+#   部材の式・しきい値・丸め・型枠の面積は変えていない。この照合は開口も重なりも無い孤立した直方体を測るので
+#   結果は変わらない。仕様書 formwork_calculation_explanation.md は 2.1 に 1 段落（体積の扱いの説明）。
 _CODE = {
-    "services/estimation_service.py": "68d7920e1442b07c7a0a7ee3bd4c7e1bddc8e58af5c45c3e6f2467631a56069c",
+    "services/estimation_service.py": "24da7934ae5fddb6fb32a85ca9dc990ae7e29023299e299fc31432c12433f1db",
     "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
@@ -118,7 +124,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "c86983b0a71530faeee68a8b0e8ff23315a27621b180c30a98827a32ae87d28a"},
+     "sha256": "5d858a43a7b8532279239d622e93d44f228fce7ef977a8d15f6b55fcf25a1955"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

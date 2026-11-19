@@ -566,6 +566,10 @@ class SpatialCalculationServiceV2:
             return await SpatialCalculationServiceV2.geometry_options(db, project_id)
 
         try:
+            # 開口の立体（壁の高さに貼り付く箱）を先に作る。体積の根拠が、重なりと開口の交わりを測るため
+            # （2026-11-19。それまでは開口の減算の直前に作っていた）。後の呼び出しは作り直す物が無ければ何もしない
+            from src.services.opening_service import OpeningProcessingService
+            await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
             options = await prepare()
             statement = SpatialCalculationServiceV2._volume_before_openings_sql()
             try:
@@ -611,6 +615,7 @@ class SpatialCalculationServiceV2:
                 WITH proof AS MATERIALIZED (
                 SELECT m.id,f.project_id,m.solid_geometry,m.net_geometry,
                     exact.gross_volume_exact,exact.remaining_volume_exact,generation.grid,
+                    opened.volume AS opening_solid_exact,after_both.volume AS after_openings_exact,
                     ST_AsEWKB(exact.result_geometry)=ST_AsEWKB(m.net_geometry) AS matches
                 FROM members m JOIN floors f ON f.id=m.floor_id
                 LEFT JOIN LATERAL (
@@ -629,6 +634,23 @@ class SpatialCalculationServiceV2:
                     AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(m.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)
                     THEN 0.0005::numeric END grid) generation
                 LEFT JOIN LATERAL pg_temp.axis_box_difference(m.solid_geometry,candidates.cuts,generation.grid) exact ON true
+                -- 重なりと開口が交わる体積を測る材料（2026-11-19）。開口が全部立体を持つ部材だけ。
+                -- 箱でない開口（円形など）は道具が値を返さず、体積は今までどおり「併存」で止まる
+                LEFT JOIN LATERAL (
+                    SELECT array_agg(o.geometry ORDER BY o.id) boxes, bool_and(o.geometry IS NOT NULL) complete
+                    FROM openings o WHERE o.member_id=m.id
+                ) holes ON true
+                LEFT JOIN LATERAL (
+                    SELECT d.gross_volume_exact-d.remaining_volume_exact AS volume
+                    FROM pg_temp.axis_box_difference(m.solid_geometry,holes.boxes,generation.grid) d
+                    WHERE holes.complete
+                ) opened ON true
+                LEFT JOIN LATERAL (
+                    SELECT d.remaining_volume_exact AS volume
+                    FROM pg_temp.axis_box_difference(m.solid_geometry,
+                        COALESCE(candidates.cuts,ARRAY[]::geometry[])||holes.boxes,generation.grid) d
+                    WHERE holes.complete
+                ) after_both ON true
                 WHERE f.project_id=:pid AND COALESCE(m.is_deleted,false)=false
                   AND COALESCE(m.is_locked,false)=false AND COALESCE(m.is_locked_by_approval,false)=false
                   AND m.solid_geometry IS NOT NULL AND m.net_geometry IS NOT NULL
@@ -653,7 +675,9 @@ class SpatialCalculationServiceV2:
                         'member_overlap_removed_volume_m3',gross-remaining,
                         'gross_solid_volume_exact_m3',CASE WHEN matches THEN gross_volume_exact::text END,
                         'remaining_volume_before_openings_exact_m3',CASE WHEN matches THEN remaining_volume_exact::text END,
-                        'exact_coordinate_grid_m',CASE WHEN matches THEN grid::text END)),
+                        'exact_coordinate_grid_m',CASE WHEN matches THEN grid::text END,
+                        'opening_solid_volume_exact_m3',CASE WHEN matches THEN opening_solid_exact::text END,
+                        'remaining_volume_after_openings_exact_m3',CASE WHEN matches THEN after_openings_exact::text END)),
                     remaining,'開口の大小・箇所数の標準控除は別途適用'
                 FROM volumes
             """)

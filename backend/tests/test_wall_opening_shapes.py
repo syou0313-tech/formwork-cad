@@ -118,18 +118,56 @@ async def test_one_wall_with_openings_matches_hand_calculation_a_b_and_split(
     assert sum(row["adopted_volume"] for row in split_got.values()) == pytest.approx(round(volume, 3))
 
 
-async def test_overlap_of_one_millimetre_with_a_large_opening_is_a_calculation_error(
+# 重なりと開口が併存する時の体積（2026-11-19 第 15 回・岐阜の 3 階 XA4 YA5-YA4 が 0.00 だった理由）。
+# 手計算（製品のコードを使わない）: 体積 = 厚さ ×（重なりを引いた残りの立面のうち、開口の外の面積）。
+# 名前 → (壁の x0, 開口 [(offset_x, offset_z, w, h)], 手計算の体積, 重なりも開口も二重に引いた時の体積)
+OVERLAP_SHAPES = {
+    # 柱に 1mm 重なる・開口は重なりから離れている（交わり 0）。T×(L×H − 1.5×1.2) = 2.04
+    "one_millimetre_apart": (-0.001, [(1.001, 0.9, 1.5, 1.2)], T * (L * H - 1.5 * 1.2), None),
+    # 柱に 0.1m 重なる・腰壁 0.9 の上の開口が壁の端から端まで（重なりの上 2.1m と交わる）。
+    # 残るのは柱の面から先の腰壁だけ: T×L×0.9 = 0.72。二重に引くと 0.2×(4.1×3−0.1×3) − 0.2×4.1×2.1 = 0.678
+    "overlap_inside_opening": (-0.1, [(0.0, 0.9, L + 0.1, 2.1)], T * L * 0.9,
+                               T * ((L + 0.1) * H - 0.1 * H) - T * (L + 0.1) * 2.1),
+}
+
+
+@pytest.mark.parametrize("shape", list(OVERLAP_SHAPES))
+async def test_member_overlap_with_a_large_opening_measures_the_exact_volume(
+    shape, async_db_session, test_organization, test_user,
+):
+    """壁が柱に重なり、0.5㎡ を超える開口がある時、重なりと開口の交わりを 1 回だけ引いた体積になる。
+    それまでは「部材重複と開口の体積控除が併存」で計算の誤りにして止めていた（岐阜の壁 1 枚が 0.00）。
+    型枠（柱の面が開口の中に見える所）は判断待ち（decisions.md 2026-11-19 12:xx）なので、ここでは見ない"""
+    x0, openings, volume, doubled = OVERLAP_SHAPES[shape]
+    db = async_db_session
+    project, floor, _columns = await _project(db, test_organization, test_user, f"重なり {shape}")
+    wall = _wall(floor, "W", x0, L, 0.0, H)
+    db.add(wall)
+    await db.flush()
+    for i, (ox, oz, w, h) in enumerate(openings):
+        db.add(Opening(id=uuid4(), member_id=wall.id, type="AW", name=f"O{i}", shape="rect",
+                       width=w, height=h, offset_x=ox, offset_z=oz, area=round(w * h, 6)))
+    await db.commit()
+    got = (await _quantities(db, project.id, [wall.id]))[wall.id]
+    assert got["error"] is False, got["reasons"]
+    assert got["adopted_volume"] == pytest.approx(round(volume, 3)), got["reasons"]
+    assert got["b_volume"] == pytest.approx(volume, abs=1e-6), got
+    if doubled is not None:
+        assert round(doubled, 3) != round(volume, 3)
+
+
+async def test_overlap_with_an_opening_that_is_not_a_box_is_still_a_calculation_error(
     async_db_session, test_organization, test_user,
 ):
-    """守りの確かめ: 壁が柱に 1mm 重なり、0.5㎡ を超える開口がある時、体積は計算の誤りになる
-    （estimation_service の部材重複と開口控除の併存の守り）。だから作る壁は内法ちょうど（重なり 0）にする"""
+    """守りの確かめ: 重なりと開口の交わりを箱の差で測れない時（円形の開口）は、今までどおり計算の誤りで止める。
+    推測で引き算しない（二重控除を避ける）"""
     db = async_db_session
-    project, floor, _columns = await _project(db, test_organization, test_user, "重なり 1mm")
+    project, floor, _columns = await _project(db, test_organization, test_user, "重なり 円形")
     wall = _wall(floor, "W", -0.001, L, 0.0, H)
     db.add(wall)
     await db.flush()
-    db.add(Opening(id=uuid4(), member_id=wall.id, type="AW", name="O", shape="rect",
-                   width=1.5, height=1.2, offset_x=1.001, offset_z=0.9, area=1.8))
+    db.add(Opening(id=uuid4(), member_id=wall.id, type="AW", name="O", shape="circle", diameter=1.0,
+                   width=1.0, height=1.0, offset_x=1.5, offset_z=1.0))
     await db.commit()
     got = (await _quantities(db, project.id, [wall.id]))[wall.id]
     assert got["error"] is True

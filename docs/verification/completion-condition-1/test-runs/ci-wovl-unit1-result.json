@@ -1,0 +1,55 @@
+{
+ "started_at_utc": "2026-11-19T01:18:31.215587+00:00",
+ "label": "wovl-unit1",
+ "targets": [
+  "tests/test_concrete_geometry_adoption.py",
+  "tests/test_wall_opening_shapes.py",
+  "tests/test_axis_box_difference.py",
+  "tests/test_geometry_failure_continues.py"
+ ],
+ "git_head": "63a9ac68e52137800bdcffc82850b5dae58096f4",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/estimation_service.py",
+  " M backend/src/services/spatial_calculation_service_v2.py",
+  " M backend/tests/test_concrete_geometry_adoption.py",
+  " M backend/tests/test_wall_opening_shapes.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "b8cdba8eb54091b63d11fe7bfdd68196133e644ebc130d3ca5ae857132b268e5",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 216.9,
+ "alembic_ran": true,
+ "summary_line": "================== 65 passed, 2 warnings in 210.62s (0:03:30) ==================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "65",
+   "time": "210.624",
+   "timestamp": "2026-11-19T01:18:45.254041+00:00",
+   "hostname": "bf0472655482"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T01:22:19.114405+00:00"
+}
