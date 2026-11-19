@@ -1,0 +1,54 @@
+{
+ "started_at_utc": "2026-11-19T18:16:33.128198+00:00",
+ "label": "elevunit1",
+ "targets": [
+  "tests/test_elevation_walls.py",
+  "tests/test_wall_bands.py",
+  "tests/test_drawing_conventions.py"
+ ],
+ "git_head": "31d3150f3a45ef6730adbb0ad46c5f3c914472be",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/wall_bands.py",
+  "?? backend/src/services/elevation_walls.py",
+  "?? backend/tests/test_elevation_walls.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "42f2247d395745464bafe3ab3c3ded0c92e763cc52ef161434f10165cd657c81",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "pickup_doc_sha256": "8acf8f26000fb814eadeda41cfa44549cec9e74f25e2e12f016b2e91df86f911",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 13.3,
+ "alembic_ran": true,
+ "summary_line": "======================== 76 passed, 2 warnings in 2.48s ========================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "76",
+   "time": "2.480",
+   "timestamp": "2026-11-19T18:16:52.568422+00:00",
+   "hostname": "5decd5cdfc42"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T18:16:59.899695+00:00"
+}

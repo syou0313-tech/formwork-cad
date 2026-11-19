@@ -98,6 +98,7 @@ class PageLines:
     lengths: dict[float, float] = field(default_factory=dict)              # 線の太さ（0.01pt 刻み）→ 長さの合計
     weighted: list[tuple[float, float, float, float]] = field(default_factory=list)  # 全部の線分の (中点 x, 中点 y, 太さの群, 長さ)
     slanted: list[tuple[float, float, float, float]] = field(default_factory=list)   # 軸に平行でない線分の (中点 x, 中点 y, 太さの群, 長さ)
+    slanted_lines: list[Segment] = field(default_factory=list)   # 軸に平行でない線分そのもの（軸組図の網掛けの向きを読む・elevation_walls）
     segments: int = 0
 
     def lengths_in(self, box: list[float]) -> dict[float, float]:
@@ -254,6 +255,7 @@ def _add_segment(page: PageLines, lengths: dict[float, float], a: tuple[float, f
         page.axis.append(Segment(a[0], a[1], b[0], b[1], width, dashed))
         return
     page.slanted.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, weight, length))
+    page.slanted_lines.append(Segment(a[0], a[1], b[0], b[1], width, dashed))
     angle = math.degrees(math.atan2(abs(dy), abs(dx)))
     if 30.0 <= angle <= 60.0:
         page.diagonals.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))

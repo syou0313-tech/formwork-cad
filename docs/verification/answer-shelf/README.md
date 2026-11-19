@@ -134,6 +134,27 @@ python3 gap_sort.py <計算後の写し .sql.gz> <棚の流しの詳細 runs/<�
 - 製品の値は棚の流しの採用値（`adopted`）を使う。部材の列 `formwork_area` は採用値ではない（岐阜で 2,714㎡ 違う）。型枠の区分は面ごとに決まり、部材の `formwork_type` では分からない（だから部位で対にする）。
 - 1 回目（`20261114T155341Z`）の仕分けは `../2026-11-19-gap-sorting/README.md`。
 
+## 製品の軸組図の読みを人の答えと突き合わせる（`elevation_product_score.py`・2026-11-20・拾いこぼしを無くす 3）
+
+```
+docker run --rm --network none -v <作業ツリー>/backend:/app:ro -v <この置き場>:/work:ro -v <出力>:/out -v <図面の置き場>:/pdf:ro -w /work \
+  --entrypoint python formwork-cad-backend:latest elevation_product_score.py read /pdf/<図面>.pdf 43 44 45 46 47 --out /out/<結果>.json
+python3 -I elevation_product_score.py score <結果>.json <答えの置き場>/walls-2f-elevations.json [--out <非公開の出力>]
+```
+
+- `read` は製品の読み（`backend/src/services/elevation_walls.py`）を頁に当てる（製品のコードを呼ぶので使い捨てのコンテナで・網なし）。`score` は製品のコードを使わない。
+- 見つけた＝その通りの軸組図・その階・その区間に網掛けの組が 1 つ以上。種類は棚だけの決め（組の下端が床から 300mm 以内・上端が階の高さ −1,500mm 以上）で全高・腰壁・垂壁に分ける（製品はまだ種類を決めない）。
+- 1 回目（2026-11-20・図面 sha256 `16605dbac5d9…`・答え 4 階分・結果は非公開の棚 `experiments/20261120-elevation-walls/`）:
+
+  | 階 | 答えの区間 | 網掛けを見つけた | 種類も合う | 要確認（分母の外） | 答えの外の組 | 読めない通り |
+  |---|---|---|---|---|---|---|
+  | 1 階 | 35 | 35 | 34 | 5（5 見つけた） | 21 | なし |
+  | 2 階 | 53 | 52 | 51 | 0 | 17 | XA4+1490 |
+  | 3 階 | 49 | 46 | 46 | 0 | 18 | XA4+1490 |
+  | 4 階 | 52 | 49 | 49 | 5（5 見つけた） | 10 | XA4+1490 |
+
+  2 階は、前の棚の道具（`elevation_wall_check.py`・角度の決め打ち）の 44/53 から 52/53。読めない通り XA4+1490 は、階の名前を探す範囲（題の x の近く・題より上で上の軸組図の題より下）に階の名前が 1 つも見つからない（なぜ範囲の外かは未確認）。答えの外の組は、答えの `not_walls`（パラペット・屋根の縁・柱の脇の幅 100 の網掛けなど）と絵で分ける材料（まだ分けていない）。
+
 ## 案件（`cases.json`）
 
 | 案件 | 中身 | 正解 |

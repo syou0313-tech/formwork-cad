@@ -162,6 +162,11 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("wall_answer_build.build_wall_from_answer", "wall_answer_build.KOSHI_FROM"),
                       ("test_wall_answer_build.py",),
                       found_in="実務の構造図一式（4 階建て）の軸組図"),
+    DrawingConvention(37, "軸組図の RC 壁は凡例「[見本] 印は、RC壁を示す」の網掛けで描かれ、増打ちは交差する網掛け（×）で描き分ける。見本は小さな四角に描かれ、図の中の網掛けと角度が数度違う（見本 41°・図の中 45°）。階の線は FL の名前の下の一点鎖線、図枠の縮尺は「A3：1/200,400」のように併記することがある", True,
+                      ("elevation_walls.legend_patterns", "elevation_walls.wall_pattern", "elevation_walls.pattern_lines",
+                       "elevation_walls.floor_lines", "elevation_walls.paper_scales", "elevation_walls.elevation_walls_from_lines"),
+                      ("test_elevation_walls.py",),
+                      found_in="実務の構造図一式（4 階建て）の軸組図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
