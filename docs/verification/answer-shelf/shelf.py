@@ -1723,9 +1723,9 @@ def public_summary(record):
         out["wall_answers"] = {"put": record["wall_answers"],
                                "calculation": {k: v for k, v in ((record.get("recalc") or {}).get("wall_answers") or {}).items()
                                                if k != "created_ids"},   # 部材の番号は非公開の詳細にだけ
-                               "members": record.get("wall_answer_members"),
-                               # 作れなかった区間（階 × 理由の件数と㎡の上限。区間の鍵は持たない）
-                               "asks": record.get("wall_answer_asks")}
+                               "members": record.get("wall_answer_members")}
+    if record.get("wall_answer_asks"):   # 作れなかった区間（階 × 理由の件数と㎡の上限・区間の鍵は持たない）。速い流し方でも残す
+        out["wall_answer_asks"] = record["wall_answer_asks"]
     if record.get("volume_check"):
         out["volume_check"] = {k: v for k, v in record["volume_check"].items() if k != "previous"}
     if record.get("handcalc"):
