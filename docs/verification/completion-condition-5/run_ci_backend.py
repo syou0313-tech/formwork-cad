@@ -9,7 +9,7 @@ CI との対応:
   Create isolated fixture database: formwork_test_ci を作る
   Run tests: pytest tests/ -v --tb=short -x（環境変数 DATABASE_URL・JWT_SECRET_KEY・DEBUG・GEMINI_API_KEY は CI と同じ値）
 
-使い方: python3 run_ci_backend.py <ラベル>
+使い方: python3 run_ci_backend.py <ラベル> [tests/<対象>.py ...]（対象を省くと tests/ 全部）
 対象はこのファイルを持つ作業ツリーの backend（作業ツリーの今のファイル）。網は --internal で外へ出ない。公開中の
 formwork-*-dev には触れない。出力は test-runs/ci-<ラベル>-*.json（*.log は git の対象外）。
 """
@@ -31,6 +31,10 @@ IMAGE = "formwork-cad-backend:constraints-check-20261110"
 DB_IMAGE = "postgis/postgis:17-3.5"
 REDIS_IMAGE = "redis:7-alpine"
 LABEL = sys.argv[1] if len(sys.argv) > 1 else "ci"
+# 対象を絞る時だけ 2 つ目以降に試験のファイルを渡す（既定は CI と同じ tests/ 全部・2026-11-19）
+PYTEST_TARGETS = " ".join(sys.argv[2:]) or "tests/"
+assert all(t.startswith("tests/") and t.replace("/", "").replace("_", "").replace(".", "").replace(":", "")
+           .replace("-", "").isalnum() for t in PYTEST_TARGETS.split())
 assert LABEL.replace("-", "").isalnum()
 CREATE_FIXTURE_DB = """
 import psycopg2
@@ -93,7 +97,7 @@ def main():
                f"REDIS_URL=redis://{redis}:6379/0"]
         script = ("set -e; alembic upgrade head; "
                   f"python - <<'PY'\n{CREATE_FIXTURE_DB.format(db=db)}\nPY\n"
-                  f"pytest tests/ -v --tb=short -x --junitxml=/proof/ci-{LABEL}-junit.xml")
+                  f"pytest {PYTEST_TARGETS} -v --tb=short -x --junitxml=/proof/ci-{LABEL}-junit.xml")
         cmd = ["docker", "run", "--rm", "--pull", "never", "--name", test, "--network", network,
                "--mount", f"type=bind,source={source},target=/app",
                "--mount", f"type=bind,source={OUT},target=/proof", "--workdir", "/app"]
