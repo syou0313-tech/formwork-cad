@@ -157,3 +157,12 @@ def test_members_with_unknown_size_add_no_area():
     assert rows[("P-G2", MISSING)]["count"] == 1 and rows[("P-G2", MISSING)]["members_m2"] == 0.0
     assert rows[("P-G3", DEFAULT)]["members_m2"] == 0.0
     assert "999" not in checks[0]["detail"]
+
+
+def test_defaults_confirmed_by_a_person_are_answers_but_counted_apart():
+    """既定の高さを人が確かめた・直した数字は答え。ただし出所が既定だったことを別に数える（岐阜の棚は全部が確かめ済み）"""
+    reviewed = _member("g1", "GIR", **_ai("level.assumed", review={"level_value_m": 0.0}))
+    assert member_states(reviewed)["P-B3"] == ANSWER
+    result, checks = pickup([reviewed, _member("g2", "GIR", **_ai("level.assumed"))], FLOORS, [], {}, {})
+    assert result["totals"]["answer_confirmed_default"] == 1 and result["totals"][DEFAULT] == 1
+    assert "既定値を確かめた" in checks[0]["detail"]

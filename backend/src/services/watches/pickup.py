@@ -228,6 +228,7 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
             "count": 0, "members_m2": 0.0, "sections": 0, "sized": 0, "high_m2": None})
 
     counted_members = 0
+    confirmed_default = 0   # 答えのうち、取込が既定で埋めた高さの基準を人がそのまま確かめた・直した数（既定の出所を隠さない）
     for member in members:
         found = member_states(member)
         if not found:
@@ -237,8 +238,12 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
         # 寸法が不明の部材は数量が決まらない（保存値は前の計算の残りで、帳票も数えない）。面積は足さず、数だけ数える
         sized = all(state != MISSING for code, state in found.items() if code in _SIZE_CODES)
         area = float(member.get("adopted") or 0.0) if sized else 0.0
+        assumed_then_reviewed = _reviewed_level(member) and "level.assumed" in _marks(member)
+        level_codes = set(TYPE_ROWS[str(member.get("type"))]["level"])
         for code, state in found.items():
             states[state] += 1
+            if assumed_then_reviewed and code in level_codes and state == ANSWER:
+                confirmed_default += 1
             if state in (DEFAULT, MISSING):
                 row = group(code, floor_id, state)
                 row["count"] += 1
@@ -264,6 +269,7 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
     totals = {
         "members": counted_members,
         READ: states[READ], ANSWER: states[ANSWER], DEFAULT: states[DEFAULT], MISSING: states[MISSING],
+        "answer_confirmed_default": confirmed_default,
         "default_m2": round(sum(r["members_m2"] for r in rows if r["state"] == DEFAULT), 2),
         "missing_m2": round(sum(r["members_m2"] for r in rows if r["state"] == MISSING), 2),
         "missing_sections": sections,
@@ -290,6 +296,8 @@ def _check(totals: Mapping[str, Any], pages: Mapping[str, Any]) -> dict[str, Any
                          + (f"（見込みの上限 約{amount_number(high)}㎡・量の分かる {totals['missing_sized_sections']} 件）"
                             if high else "（量は分からない）"))
         said.append("不明 " + "・".join(parts))
+    if totals.get("answer_confirmed_default"):
+        said.append(f"人が答えた数字のうち、既定値を確かめた・直した物 {totals['answer_confirmed_default']} 件")
     skipped = pages.get("skipped") or {}
     if skipped:
         said.append("部材を読まずに飛ばした頁 " + "・".join(

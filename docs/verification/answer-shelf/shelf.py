@@ -1852,7 +1852,8 @@ def print_table(records):
         if pick.get("totals"):   # 拾いこぼし（2026-11-20）: 既定・不明の数字の件数と、飛ばした頁の役割ごとの枚数
             t, pages = pick["totals"], pick.get("pages") or {}
             high = t.get("missing_high_m2")
-            print(f"    拾いこぼし: 部材 {t['members']} 本の数字 読んだ {t['read']}・答え {t['answer']}・既定 {t['default']}"
+            print(f"    拾いこぼし: 部材 {t['members']} 本の数字 読んだ {t['read']}・答え {t['answer']}"
+                  f"（うち既定を確かめた {t.get('answer_confirmed_default', '?')}）・既定 {t['default']}"
                   f"（頼る型枠 {t['default_m2']:,.1f}㎡）・不明 {t['missing']}（{t['missing_m2']:,.1f}㎡）"
                   f"＋壁の区間 {t['missing_sections']} 件（上限 {'不明' if high is None else f'{high:,.1f}㎡'}）"
                   f" ／ 頁 {pages.get('pages')}: 読む " + "・".join(f"{k} {v}" for k, v in (pages.get("read") or {}).items())
