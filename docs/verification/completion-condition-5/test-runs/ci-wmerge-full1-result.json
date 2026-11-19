@@ -1,0 +1,36 @@
+{
+ "started_at_utc": "2026-11-19T09:08:57.687392+00:00",
+ "label": "wmerge-full1",
+ "git_head": "59114653ad4dc345097802a7ab296999d1b016d9",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "7f7d0a9ec159ea525b2bc96b7c6f1d725c84b63e82c8f12a3eacff78a005a8e5",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 2837.0,
+ "alembic_ran": true,
+ "summary_line": "========== 6114 passed, 19 skipped, 2 warnings in 2825.35s (0:47:05) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "19",
+   "tests": "6133",
+   "time": "2825.282",
+   "timestamp": "2026-11-19T09:09:12.237817+00:00",
+   "hostname": "5b9e784ac0e8"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T09:56:26.960254+00:00"
+}
