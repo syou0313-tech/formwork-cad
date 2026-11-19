@@ -1,0 +1,54 @@
+{
+ "started_at_utc": "2026-11-19T17:57:38.690560+00:00",
+ "label": "pickup-unit4",
+ "targets": [
+  "tests/test_watch_pickup.py",
+  "tests/test_watch_api.py",
+  "tests/test_watch_reports.py",
+  "tests/test_report_input_status_exports.py"
+ ],
+ "git_head": "a4f702485c70cd9bd19feb95edff8f3748659919",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/watches/pickup.py",
+  " M backend/tests/test_watch_pickup.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "be29f43892ca057355cd79fa1293cce9ab38147b8db7edc30fbf652ba657f320",
+ "conventions_doc_sha256": "fc856fcf135caf85ec380de1a1eddac61268a1f0c91b4f1583d4399c5723af82",
+ "pickup_doc_sha256": "8acf8f26000fb814eadeda41cfa44549cec9e74f25e2e12f016b2e91df86f911",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 57.1,
+ "alembic_ran": true,
+ "summary_line": "======================= 63 passed, 2 warnings in 45.44s ========================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "63",
+   "time": "45.444",
+   "timestamp": "2026-11-19T17:58:08.485726+00:00",
+   "hostname": "ac8ab33a9f6b"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T17:58:58.640786+00:00"
+}
