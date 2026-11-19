@@ -1,0 +1,44 @@
+{
+ "started_at_utc": "2026-11-19T09:00:49.738878+00:00",
+ "label": "wmerge-unit1",
+ "git_head": "98bcc2606e3d9d99fa1f46cb24e0995dca1411a8",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M  backend/src/db/queries/spatial_queries.py",
+  "M  backend/src/services/estimation_service.py",
+  "M  backend/src/services/geometry_quantity_bridge.py",
+  "A  backend/src/services/opening_voids.py",
+  "M  backend/src/services/spatial_calculation_service_v2.py",
+  "A  backend/tests/test_wall_opening_contacts.py",
+  "M  backend/tests/test_wall_opening_shapes.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "7f7d0a9ec159ea525b2bc96b7c6f1d725c84b63e82c8f12a3eacff78a005a8e5",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 444.3,
+ "alembic_ran": true,
+ "summary_line": "================= 326 passed, 2 warnings in 436.88s (0:07:16) ==================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "326",
+   "time": "436.887",
+   "timestamp": "2026-11-19T09:01:08.272266+00:00",
+   "hostname": "d6b4737f8d96"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T09:08:29.100120+00:00"
+}

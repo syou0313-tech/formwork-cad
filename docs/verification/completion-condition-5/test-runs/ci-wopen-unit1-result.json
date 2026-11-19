@@ -1,0 +1,42 @@
+{
+ "started_at_utc": "2026-11-19T00:36:34.123564+00:00",
+ "label": "wopen-unit1",
+ "git_head": "d8851e32f749e8130715ebcec6c83d12ce16d909",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/db/queries/spatial_queries.py",
+  " M backend/src/services/estimation_service.py",
+  " M backend/src/services/spatial_calculation_service_v2.py",
+  "?? backend/src/services/opening_voids.py",
+  "?? backend/tests/test_wall_opening_contacts.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "878d7ee33ad6165d06a51e0bc8555452816fb48251c6fca89fd7536284a5387e",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 51.5,
+ "alembic_ran": true,
+ "summary_line": "======================= 87 passed, 2 warnings in 44.21s ========================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "87",
+   "time": "44.219",
+   "timestamp": "2026-11-19T00:36:49.067274+00:00",
+   "hostname": "620e44ae1478"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T00:37:36.696802+00:00"
+}

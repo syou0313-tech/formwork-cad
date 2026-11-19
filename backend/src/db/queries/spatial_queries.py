@@ -2579,6 +2579,13 @@ SELECT
     -- 面の高さの範囲（最下階の柱の延びた分・基礎柱の分を高さで分けて根拠に残す・2026-11-14）
     ST_ZMin(sf.face_geom) AS face_zmin,
     ST_ZMax(sf.face_geom) AS face_zmax,
+    -- 軸に沿う面の向きの軸と平面の位置。相手の壁の開口の空きを接続から除くのに使う（opening_voids.py・2026-11-19）
+    CASE WHEN ABS(ST_X(sf.outward_normal)) > 0.999999 THEN 'x'
+         WHEN ABS(ST_Y(sf.outward_normal)) > 0.999999 THEN 'y'
+         WHEN ABS(ST_Z(sf.outward_normal)) > 0.999999 THEN 'z' END AS face_axis,
+    CASE WHEN ABS(ST_X(sf.outward_normal)) > 0.999999 THEN ST_XMin(sf.face_geom)
+         WHEN ABS(ST_Y(sf.outward_normal)) > 0.999999 THEN ST_YMin(sf.face_geom)
+         WHEN ABS(ST_Z(sf.outward_normal)) > 0.999999 THEN ST_ZMin(sf.face_geom) END AS face_plane,
     sf.normalize_wall_faces AS is_planar_wall_face,
     -- 箱形壁の元外周だけは三角片を同じ接続面として判定する。
     -- 面の向き/位置をmember内の4境界に固定し、別平面を合算しない。

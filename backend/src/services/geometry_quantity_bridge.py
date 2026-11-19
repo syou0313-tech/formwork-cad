@@ -112,8 +112,18 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   交わりを重なりの側から除いて体積を出す（_overlap_inside_openings）。それ以外は今までどおり止める。
 #   部材の式・しきい値・丸め・型枠の面積は変えていない。この照合は開口も重なりも無い孤立した直方体を測るので
 #   結果は変わらない。仕様書 formwork_calculation_explanation.md は 2.1 に 1 段落（体積の扱いの説明）。
+# 2026-11-19（計画 A-3 の (a)・相手の壁の開口の空き）estimation_service.py を見直して更新:
+#   接続の範囲を相手の部材で測る _side_contacts_of・_bottom_contact_of を足し（相手の壁の、下限を超える開口の空きを
+#   範囲から除く・services/opening_voids.py）、柱・梁・壁の端と長手・床板の底の接続の呼び出しをそれに替えた。
+#   calculate_project は空きを読み、部材の計算をその範囲の中で行う（opening_voids_scope）。部材の式・しきい値・丸めは
+#   変えていない。この照合は隣の無い孤立した直方体を測るので（相手が無い＝空きも無い）結果は変わらない。
+#   仕様書 formwork_calculation_explanation.md は 2.3 に「相手の壁の開口の空き」の 1 段落を足しただけ。
+#   記録: docs/verification/completion-condition-1/README.md（2026-11-19）
+# 2026-11-19（第 17 回・上の 2 つの統合）翔さんの答え（開口の空きは接続でない＝(a) 数える）で feat/wall-opening-voids を
+#   feat/wall-bands へ統合した。2 つの直しは別の関数（_apply_concrete_geometry と接続の範囲）で、手で直した所は無い（自動の統合）。
+#   部材の式・しきい値・丸めは変えていない。孤立した直方体の照合の結果は変わらない。
 _CODE = {
-    "services/estimation_service.py": "24da7934ae5fddb6fb32a85ca9dc990ae7e29023299e299fc31432c12433f1db",
+    "services/estimation_service.py": "3a668ba2ccb5fd38265444e92672194f888b54296a8f45359a443297c474b6d7",
     "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
@@ -124,7 +134,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "5d858a43a7b8532279239d622e93d44f228fce7ef977a8d15f6b55fcf25a1955"},
+     "sha256": "2498a1bc34a41a969525ca587144123017c6610f6e5a4f93d91b70e06b6f797c"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

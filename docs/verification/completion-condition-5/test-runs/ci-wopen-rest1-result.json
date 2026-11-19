@@ -1,0 +1,44 @@
+{
+ "started_at_utc": "2026-11-19T01:07:04.544442+00:00",
+ "label": "wopen-rest1",
+ "git_head": "df65f445ddded36fcc9b3b6477f8fc5c140e615c",
+ "git_branch": "feat/wall-opening-voids",
+ "git_dirty": [
+  "M backend/src/db/queries/spatial_queries.py",
+  " M backend/src/services/estimation_service.py",
+  " M backend/src/services/geometry_quantity_bridge.py",
+  " M backend/src/services/spatial_calculation_service_v2.py",
+  " M backend/tests/test_wall_opening_shapes.py",
+  "?? backend/src/services/opening_voids.py",
+  "?? backend/tests/test_wall_opening_contacts.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "5f72f26451a5e74b7eff75c5b39ea009b071237b3a1923d0c6882d62a40b5714",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 131.0,
+ "alembic_ran": true,
+ "summary_line": "================= 271 passed, 2 warnings in 124.41s (0:02:04) ==================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "271",
+   "time": "124.417",
+   "timestamp": "2026-11-19T01:07:18.594628+00:00",
+   "hostname": "3b9a53768385"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T01:09:26.621683+00:00"
+}

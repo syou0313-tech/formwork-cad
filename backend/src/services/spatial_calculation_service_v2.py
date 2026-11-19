@@ -25,12 +25,13 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from shapely.geometry import box, shape
+from shapely.geometry import box, mapping, shape
 from shapely.ops import unary_union
 
 from ..db.geometry_hash import compute_geometry_hash as _compute_geometry_hash
 from ..db.queries import spatial_queries as sq
 from src.utils.jis_round import jis_round
+from src.services.opening_voids import load_large_opening_voids, without_voids
 from src.services.bottom_formwork import bottom_formwork
 from src.services.slope_formwork import (
     SLOPE_AWARE_TYPES,
@@ -74,6 +75,35 @@ from src.services.calculation_staleness import (
 REASON_MARKS_VERSION = 2
 
 logger = logging.getLogger(__name__)
+
+
+def remove_wall_opening_voids(faces: dict, wall_voids: dict) -> None:
+    """面ごとの接続のうち、相手が開口のある壁のものから空きの範囲を除く（その場で書き換える）。
+
+    範囲は面の平面の 2 次元座標（多角形か矩形）。除いた後は多角形で持ち、面積は SQL の面積から除いた分を引く。
+    範囲の無い接続（判定不能・立体の交差で測ったもの）と、向きの分からない面は今までどおり（壁の箱）。
+    """
+    for face in faces.values():
+        if face.get("axis") is None or face.get("plane") is None:
+            continue
+        for contact in face["contacts"]:
+            entry = wall_voids.get(contact.get("other_id"))
+            if entry is None or contact["contact_area"] <= 1e-9:
+                continue
+            polygon = contact.get("polygon")
+            if polygon is not None:
+                region = shape(json.loads(polygon) if isinstance(polygon, str) else polygon)
+            elif contact.get("rectangle") is not None:
+                region = box(*contact["rectangle"])
+            else:
+                continue
+            rest, removed = without_voids(region, face["axis"], face["plane"], entry["voids"])
+            if removed <= 1e-9:
+                continue
+            contact["contact_area"] = max(contact["contact_area"] - removed, 0.0)
+            contact["polygon"] = mapping(rest)
+            contact["rectangle"] = None
+            contact["opening_void_area"] = removed
 
 
 def _insertion_regions(value) -> list[dict]:
@@ -1120,6 +1150,8 @@ class SpatialCalculationServiceV2:
                                   if mode == CalculationMode.STANDARD else None),
                 "zmin": (float(r.face_zmin) if getattr(r, "face_zmin", None) is not None else None),
                 "zmax": (float(r.face_zmax) if getattr(r, "face_zmax", None) is not None else None),
+                "axis": getattr(r, "face_axis", None),
+                "plane": (float(r.face_plane) if getattr(r, "face_plane", None) is not None else None),
                 "contacts": [],
             })
             member_types[r.member_id] = r.member_type
@@ -1154,6 +1186,14 @@ class SpatialCalculationServiceV2:
             logger.info(
                 f"底面を拾わない部材があるため {len(excluded_bottom_faces)} 面 "
                 f"（合計 {excluded_bottom_area:.2f} m²）を集計から除外した")
+
+        # 相手の壁の開口（下限を超えるもの）の空きは接していない（基準 第4編第2章第2節 1(2)2)・opening_voids.py・
+        # 2026-11-19）。腰壁の上の梁・床板の底面などで、相手の壁の箱で測った接続の範囲から空きを除く。
+        # 1.0㎡ の判定・面の和集合・同じ平面の合算は、除いた後の範囲で行う（下の処理はこの値を読む）
+        if standard:
+            wall_voids = await load_large_opening_voids(db, project_id, opening_threshold)
+            if wall_voids:
+                remove_wall_opening_voids(faces, wall_voids)
 
         # 箱形壁の元外周・同一平面×同一相手を1接続として1㎡を判定。
         # triangulationの違いで[1.2]と[.6,.6]の控除資格が変わらないようにする。
@@ -1261,7 +1301,7 @@ class SpatialCalculationServiceV2:
                         "method": c.get("method"),
                     })
                     continue
-                if ca <= 1e-9:
+                if ca <= 1e-9 and not c.get("opening_void_area"):
                     continue
                 rule = c.get("deduction_rule")
                 group_area = wall_contact_groups.get((mid, f["contact_plane"], c["other_id"]))
@@ -1311,6 +1351,9 @@ class SpatialCalculationServiceV2:
                     "contact_plane": f["contact_plane"],
                     **({"measured_contact_area": jis_round(measured_area, 3),
                         "excluded_earlier_parts": connection[1]} if connection is not None else {}),
+                    # 相手の壁の開口の空きで除いた面積（接続の範囲は除いた後・2026-11-19）
+                    **({"opening_void_area": jis_round(c["opening_void_area"], 3)}
+                       if c.get("opening_void_area") else {}),
                     # 代わりの経路の印（床の外形の帯で測った接続だけに付ける・見張りが数える）
                     **({"outline_band": True} if c.get("outline_band") else {}),
                     # 読取の誤差のすき間（2mm 以下）を接続とみなした印（すき間の mm・見張りが数える・2026-11-13）

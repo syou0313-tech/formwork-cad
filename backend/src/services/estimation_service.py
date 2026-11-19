@@ -12,12 +12,14 @@
 """
 import logging
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from shapely.geometry import box
 from shapely import wkt as shapely_wkt
-from shapely.ops import unary_union
+from shapely.ops import transform as shapely_transform, unary_union
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,6 +72,7 @@ from src.services.member_input_requirements import (
 )
 from src.services.bottom_formwork import bottom_formwork
 from src.services.opening_service import OpeningProcessingService
+from src.services.opening_voids import load_large_opening_voids, without_voids
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
 from src.services.auxiliary_items_service import AuxiliaryItemsService
 from src.utils.jis_round import jis_round
@@ -140,6 +143,66 @@ def _bottom_contact(mine, other):
     return box(xlow, ylow, xhigh, yhigh)
 
 
+# 壁の開口の空き（下限を超える開口・壁の中心からの相対の箱）。計算の処理の間だけ置く（2026-11-19・opening_voids.py）
+_OPENING_VOIDS: ContextVar[dict] = ContextVar("estimation_opening_voids", default={})
+
+
+@contextmanager
+def opening_voids_scope(voids: dict):
+    """{壁の id: [壁の中心からの相対の箱 (x0, x1, y0, y1, z0, z1)]} をこの中の計算に置く"""
+    token = _OPENING_VOIDS.set(voids or {})
+    try:
+        yield
+    finally:
+        _OPENING_VOIDS.reset(token)
+
+
+def _relative_voids(loaded: dict) -> dict:
+    """load_large_opening_voids の絶対座標の空きを、壁の中心（pos_x, pos_y, 階内の pos_z＋階の高さ）からの相対へ直す"""
+    out = {}
+    for wall_id, entry in loaded.items():
+        cx, cy, cz = entry["center"]
+        out[wall_id] = [(x0 - cx, x1 - cx, y0 - cy, y1 - cy, z0 - cz, z1 - cz)
+                        for x0, x1, y0, y1, z0, z1 in entry["voids"]]
+    return out
+
+
+def _voids_of(adj) -> list:
+    """相手の壁の空きを、相手の箱と同じ座標（pos_x, pos_y, pos_z の枠）の箱で返す"""
+    relative = _OPENING_VOIDS.get().get(str(getattr(adj, "id", "")))
+    if not relative:
+        return []
+    x, y, z = (float(getattr(adj, "pos_x", 0) or 0), float(getattr(adj, "pos_y", 0) or 0),
+               float(getattr(adj, "pos_z", 0) or 0))
+    return [(x + a, x + b, y + c, y + d, z + e, z + f) for a, b, c, d, e, f in relative]
+
+
+def _side_contacts_of(mine, adj) -> dict:
+    """_side_contacts を相手の部材で測り、相手の壁の開口の空きを除く（空きは接していない・opening_voids.py）"""
+    faces = _side_contacts(mine, _member_box(adj))
+    voids = _voids_of(adj)
+    if not voids:
+        return faces
+    x0, x1, y0, y1, _z0, _z1 = mine
+    planes = {('X', '-'): x0, ('X', '+'): x1, ('Y', '-'): y0, ('Y', '+'): y1}
+    out = {}
+    for face, rect in faces.items():
+        rest, _removed = without_voids(rect, face[0].lower(), planes[face], voids)
+        if not rest.is_empty and rest.area > _EPS:
+            out[face] = rest
+    return out
+
+
+def _bottom_contact_of(mine, adj):
+    """_bottom_contact を相手の部材で測り、相手の壁の開口の空きを除く（空きは接していない）"""
+    rect = _bottom_contact(mine, _member_box(adj))
+    voids = _voids_of(adj)
+    if rect is None or not voids:
+        return rect
+    rest, _removed = without_voids(rect, 'z', mine[4], voids)
+    return rest if not rest.is_empty and rest.area > _EPS else None
+
+
 def _connection_neighbors(m, adjacent):
     """同じ階の接続相手（自分自身と、躯体でない部材を除く）。"""
     return [adj for adj in (adjacent or ())
@@ -163,7 +226,7 @@ def _free_end_area(m, w, h, d, along_x: bool, adjacent) -> tuple[float, list[str
         for adj in _connection_neighbors(m, adjacent):
             if getattr(m, "type", None) == 'WAL' and adj.type == 'STR':
                 continue
-            rect = _side_contacts(mine, _member_box(adj)).get((axis, side))
+            rect = _side_contacts_of(mine, adj).get((axis, side))
             if rect is not None:
                 covered.append(rect)
         hidden = unary_union(covered).area if covered else 0.0
@@ -191,7 +254,7 @@ def _threshold_side_deductions(m, w, h, d, adjacent, skip_types=frozenset(),
     for adj in _connection_neighbors(m, adjacent):
         if adj.type in skip_types:
             continue
-        contacts = _side_contacts(mine, _member_box(adj))
+        contacts = _side_contacts_of(mine, adj)
         for face in long_faces:
             rect = contacts.get(face)
             if rect is None:
@@ -1000,155 +1063,158 @@ class EstimationService:
         # 参考の積算式の値が採用値より大きくずれた・岐阜の 1 階の柱 72 本で A − B 計 +385.78㎡・2026-11-14 壁打ち）
         cross_neighbors = _cross_floor_neighbors(usable_rows, column_views)
 
-        for m in members:
-            mid = str(m.id)
-            fid = str(m.floor_id)
-            w, h, d = m.width or 0, m.height or 0, m.depth or 0
+        # 相手の壁の開口の空き（下限を超える開口）。形の計算 B が先に開口の立体を作っている（opening_voids.py・2026-11-19）
+        opening_voids = _relative_voids(await load_large_opening_voids(db, project_id, opening_threshold))
+        with opening_voids_scope(opening_voids):
+            for m in members:
+                mid = str(m.id)
+                fid = str(m.floor_id)
+                w, h, d = m.width or 0, m.height or 0, m.depth or 0
 
-            # S1-3: 寸法バリデーション
-            missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
-            missing_by_member[mid] = missing
-            saved_errors = []
-            if m.is_locked or m.is_locked_by_approval:
-                held_area = (m.formwork_area if m.is_locked else
-                             m.formwork_area_sfcgal if m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
-                             else m.formwork_area)
-                saved_errors = stored_quantity_errors(held_area, m.concrete_volume)
-            elif (m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
-                  and not valid_quantity_value(m.formwork_area_sfcgal)):
-                # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
-                saved_errors = ["保存された面積が不正です"]
-            saved_errors_by_member[mid] = saved_errors
-            if missing or saved_errors or mid in evidence_errors:
-                guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
-                            if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
-                r = FormworkResult(
-                    member_id=str(m.id), member_name=m.name, member_type=m.type,
-                    gross_area=0, deduction=0, net_area=0, concrete_volume=0,
-                    reasons=[f"計算スキップ: {guidance}"], has_error=True,
-                    bottom_formwork=bottom_formwork('formula_a', unavailable=(
-                        'DIMENSIONS_MISSING' if missing else
-                        'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
-                )
-                # 型枠区分を反映
+                # S1-3: 寸法バリデーション
+                missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
+                missing_by_member[mid] = missing
+                saved_errors = []
+                if m.is_locked or m.is_locked_by_approval:
+                    held_area = (m.formwork_area if m.is_locked else
+                                 m.formwork_area_sfcgal if m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                                 else m.formwork_area)
+                    saved_errors = stored_quantity_errors(held_area, m.concrete_volume)
+                elif (m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                      and not valid_quantity_value(m.formwork_area_sfcgal)):
+                    # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
+                    saved_errors = ["保存された面積が不正です"]
+                saved_errors_by_member[mid] = saved_errors
+                if missing or saved_errors or mid in evidence_errors:
+                    guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
+                                if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
+                    r = FormworkResult(
+                        member_id=str(m.id), member_name=m.name, member_type=m.type,
+                        gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                        reasons=[f"計算スキップ: {guidance}"], has_error=True,
+                        bottom_formwork=bottom_formwork('formula_a', unavailable=(
+                            'DIMENSIONS_MISSING' if missing else
+                            'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
+                    )
+                    # 型枠区分を反映
+                    ft = getattr(m, "formwork_type", None)
+                    lt = getattr(m, "location_type", None)
+                    r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+                    r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+                    results.append(r)
+                    continue
+
+                openings = openings_by_member.get(mid, [])
+                adjacent = floor_members.get(fid, []) + cross_neighbors.get(mid, [])
+
+                if m.type == 'COL':
+                    column_view, column_h = column_views.get(mid, (m, h))
+                    r = EstimationService._calc_column(column_view, w, column_h, d, adjacent, column_through=column_through)
+                    if column_view is not m:
+                        r.reasons.insert(0, _column_decision_note(column_decisions[mid], h, column_h))
+                elif m.type in ('GIR', 'BEM'):
+                    r = EstimationService._calc_beam(m, w, h, d, adjacent)
+                elif m.type == 'WAL':
+                    r = EstimationService._calc_wall(m, w, h, d, openings,
+                                                     opening_threshold, adjacent,
+                                                     wall_structure=wall_structure)
+                elif m.type == 'SLB':
+                    r = EstimationService._calc_slab(m, w, h, d, openings,
+                                                     opening_threshold, adjacent,
+                                                     wall_structure=wall_structure)
+                elif m.type in ('FND',):
+                    r = EstimationService._calc_foundation(m, w, h, d)
+                elif m.type in ('FGB',):
+                    r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
+                elif m.type == 'PAR':
+                    r = EstimationService._calc_parapet(m, w, h, d)
+                elif m.type == 'STR':
+                    r = EstimationService._calc_stairs(m, w, h, d)
+                # S2: 追加5部材型
+                elif m.type == 'RWL':
+                    r = EstimationService._calc_retaining_wall(m, w, h, d)
+                elif m.type == 'PIT':
+                    r = EstimationService._calc_pit(m, w, h, d)
+                elif m.type == 'DOM':
+                    r = EstimationService._calc_doma(m, w, h, d)
+                elif m.type == 'EVE':
+                    r = EstimationService._calc_eave(m, w, h, d)
+                elif m.type == 'HRW':
+                    r = EstimationService._calc_handrail_wall(m, w, h, d)
+                # S1-C: 特殊型枠
+                elif m.type == 'MIZ':
+                    r = SpecialFormworkService._calc_miz(m, w, h, d)
+                elif m.type == 'KMB':
+                    r = SpecialFormworkService._calc_kmb(m, w, h, d)
+                elif m.type == 'JTK':
+                    r = SpecialFormworkService._calc_jtk(m, w, h, d)
+                elif m.type == 'YDS':
+                    r = SpecialFormworkService._calc_yds(m, w, h, d)
+                elif m.type == 'LAS':
+                    r = SpecialFormworkService._calc_las(m, w, h, d)
+                elif m.type == 'UCH':
+                    r = SpecialFormworkService._calc_uch(m, w, h, d)
+                elif m.type == 'SUC':
+                    r = SpecialFormworkService._calc_suc(m, w, h, d)
+                else:
+                    r = EstimationService._calc_generic(m, w, h, d)
+
+                # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+                # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
+                # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
+                # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
+                #
+                # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
+                #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
+                if m.type in SLOPE_AWARE_TYPES:
+                    slope_area, slope_reasons = slope_top_area(
+                        m.type, getattr(m, "properties", None), w, h, d, slope_n)
+                    if slope_area > 0:
+                        r.gross_area += slope_area
+                        r.net_area += slope_area
+                    r.reasons.extend(slope_reasons)
+
+                # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
+                # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
+                # 「開口を入れたのに数量が変わらない」理由が一切見えない。
+                # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
+                if openings and m.type not in OPENING_AWARE_TYPES:
+                    ignored_area = sum(
+                        opening_deduction_area(o.width, o.height,
+                                               getattr(o, "area", None))
+                        for o in openings
+                    )
+                    r.reasons.append(
+                        f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
+                        f"{m.type}型枠では数量に反映していない"
+                        f"（反映対象は壁(WAL)・スラブ(SLB)のみ）"
+                    )
+
+                # 型枠区分を結果に反映（S1-B 追加）
+                if r.bottom_formwork is not None and (w <= 0 or d <= 0):
+                    r.bottom_formwork = bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING')
+                if r.bottom_formwork is None:
+                    no_bottom_types = {'COL', 'WAL', 'FND', 'PAR', 'RWL', 'DOM', 'HRW', 'YDS', 'SUC'}
+                    r.bottom_formwork = bottom_formwork(
+                        'formula_a',
+                        reason='NO_BOTTOM_IN_FORMULA' if m.type in no_bottom_types and not r.has_error else None,
+                        unavailable=('CALCULATION_ERROR' if r.has_error else
+                                     'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
+                    )
+                # 柱は、最下階の柱の決めで高さを差し替えた写しで体積も測る（形の計算の根拠が無い時の平面 × 高さ）
+                measured = column_views.get(mid, (m, h))[0] if m.type == 'COL' else m
+                volume_evidence_by_member[mid] = _apply_concrete_geometry(measured, r)
+                if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
+                    r.has_error = True
+                    r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")
+
+                # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
                 ft = getattr(m, "formwork_type", None)
                 lt = getattr(m, "location_type", None)
                 r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
                 r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+
                 results.append(r)
-                continue
-
-            openings = openings_by_member.get(mid, [])
-            adjacent = floor_members.get(fid, []) + cross_neighbors.get(mid, [])
-
-            if m.type == 'COL':
-                column_view, column_h = column_views.get(mid, (m, h))
-                r = EstimationService._calc_column(column_view, w, column_h, d, adjacent, column_through=column_through)
-                if column_view is not m:
-                    r.reasons.insert(0, _column_decision_note(column_decisions[mid], h, column_h))
-            elif m.type in ('GIR', 'BEM'):
-                r = EstimationService._calc_beam(m, w, h, d, adjacent)
-            elif m.type == 'WAL':
-                r = EstimationService._calc_wall(m, w, h, d, openings,
-                                                 opening_threshold, adjacent,
-                                                 wall_structure=wall_structure)
-            elif m.type == 'SLB':
-                r = EstimationService._calc_slab(m, w, h, d, openings,
-                                                 opening_threshold, adjacent,
-                                                 wall_structure=wall_structure)
-            elif m.type in ('FND',):
-                r = EstimationService._calc_foundation(m, w, h, d)
-            elif m.type in ('FGB',):
-                r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
-            elif m.type == 'PAR':
-                r = EstimationService._calc_parapet(m, w, h, d)
-            elif m.type == 'STR':
-                r = EstimationService._calc_stairs(m, w, h, d)
-            # S2: 追加5部材型
-            elif m.type == 'RWL':
-                r = EstimationService._calc_retaining_wall(m, w, h, d)
-            elif m.type == 'PIT':
-                r = EstimationService._calc_pit(m, w, h, d)
-            elif m.type == 'DOM':
-                r = EstimationService._calc_doma(m, w, h, d)
-            elif m.type == 'EVE':
-                r = EstimationService._calc_eave(m, w, h, d)
-            elif m.type == 'HRW':
-                r = EstimationService._calc_handrail_wall(m, w, h, d)
-            # S1-C: 特殊型枠
-            elif m.type == 'MIZ':
-                r = SpecialFormworkService._calc_miz(m, w, h, d)
-            elif m.type == 'KMB':
-                r = SpecialFormworkService._calc_kmb(m, w, h, d)
-            elif m.type == 'JTK':
-                r = SpecialFormworkService._calc_jtk(m, w, h, d)
-            elif m.type == 'YDS':
-                r = SpecialFormworkService._calc_yds(m, w, h, d)
-            elif m.type == 'LAS':
-                r = SpecialFormworkService._calc_las(m, w, h, d)
-            elif m.type == 'UCH':
-                r = SpecialFormworkService._calc_uch(m, w, h, d)
-            elif m.type == 'SUC':
-                r = SpecialFormworkService._calc_suc(m, w, h, d)
-            else:
-                r = EstimationService._calc_generic(m, w, h, d)
-
-            # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
-            # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
-            # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
-            # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
-            #
-            # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
-            #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
-            if m.type in SLOPE_AWARE_TYPES:
-                slope_area, slope_reasons = slope_top_area(
-                    m.type, getattr(m, "properties", None), w, h, d, slope_n)
-                if slope_area > 0:
-                    r.gross_area += slope_area
-                    r.net_area += slope_area
-                r.reasons.extend(slope_reasons)
-
-            # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
-            # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
-            # 「開口を入れたのに数量が変わらない」理由が一切見えない。
-            # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
-            if openings and m.type not in OPENING_AWARE_TYPES:
-                ignored_area = sum(
-                    opening_deduction_area(o.width, o.height,
-                                           getattr(o, "area", None))
-                    for o in openings
-                )
-                r.reasons.append(
-                    f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
-                    f"{m.type}型枠では数量に反映していない"
-                    f"（反映対象は壁(WAL)・スラブ(SLB)のみ）"
-                )
-
-            # 型枠区分を結果に反映（S1-B 追加）
-            if r.bottom_formwork is not None and (w <= 0 or d <= 0):
-                r.bottom_formwork = bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING')
-            if r.bottom_formwork is None:
-                no_bottom_types = {'COL', 'WAL', 'FND', 'PAR', 'RWL', 'DOM', 'HRW', 'YDS', 'SUC'}
-                r.bottom_formwork = bottom_formwork(
-                    'formula_a',
-                    reason='NO_BOTTOM_IN_FORMULA' if m.type in no_bottom_types and not r.has_error else None,
-                    unavailable=('CALCULATION_ERROR' if r.has_error else
-                                 'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
-                )
-            # 柱は、最下階の柱の決めで高さを差し替えた写しで体積も測る（形の計算の根拠が無い時の平面 × 高さ）
-            measured = column_views.get(mid, (m, h))[0] if m.type == 'COL' else m
-            volume_evidence_by_member[mid] = _apply_concrete_geometry(measured, r)
-            if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
-                r.has_error = True
-                r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")
-
-            # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
-            ft = getattr(m, "formwork_type", None)
-            lt = getattr(m, "location_type", None)
-            r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
-            r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
-
-            results.append(r)
 
         # 計算根拠の冪等化: 同一プロジェクトの A系統（積算式・calculation_type='formwork'）のみ削除。
         # B系統（幾何・'formwork_b'）の根拠は SpatialCalculationServiceV2 側が自系統で管理するため消さない
@@ -1440,7 +1506,7 @@ class EstimationService:
             for adj in _connection_neighbors(m, adjacent):
                 if adj.type in ('GIR', 'BEM'):
                     continue
-                for face, rectangle in _side_contacts(column_box, _member_box(adj)).items():
+                for face, rectangle in _side_contacts_of(column_box, adj).items():
                     if (adj.id, face) in same_width_foundation_faces:
                         continue  # 上で同一幅の柱と梁等として引いた面
                     label = f"{adj.type}({adj.name})接続({face[0]}{face[1]}面) {jis_round(rectangle.area, 2)} m²"
@@ -1653,17 +1719,17 @@ class EstimationService:
             for adj in _connection_neighbors(m, adjacent):
                 if adj.type in ('SLB', 'SLA', 'COL'):
                     continue
-                other_box = _member_box(adj)
-                contacts = _side_contacts(beam_box, other_box)
+                contacts = _side_contacts_of(beam_box, adj)
                 touched = {}
                 for label, face in (("-", ('Y', '-') if w > d else ('X', '-')),
                                     ("+", ('Y', '+') if w > d else ('X', '+'))):
                     if face in contacts:
                         touched[label] = contacts[face]
-                bottom_rect = _bottom_contact(beam_box, other_box)
+                bottom_rect = _bottom_contact_of(beam_box, adj)
                 if bottom_rect is not None:
-                    rx0, ry0, rx1, ry1 = bottom_rect.bounds
-                    touched["bottom"] = (box(rx0, ry0, rx1, ry1) if w > d else box(ry0, rx0, ry1, rx1))
+                    # 底面の座標は（長手, 幅）に揃える。開口の空きを除いた形は矩形とは限らないので、座標を入れ替えて保つ
+                    touched["bottom"] = (bottom_rect if w > d
+                                         else shapely_transform(lambda x, y, z=None: (y, x), bottom_rect))
                 for label, rectangle in touched.items():
                     text_ = f"{adj.type}({adj.name})接続({label}面) {jis_round(rectangle.area, 2)} m²"
                     if _exceeds_connection_threshold(rectangle.area):
@@ -1860,7 +1926,7 @@ class EstimationService:
             connected = []
             for adj in _connection_neighbors(m, adjacent):
                 other_box = _member_box(adj)
-                rectangle = _bottom_contact(slab_box, other_box)
+                rectangle = _bottom_contact_of(slab_box, adj)
                 if rectangle is None:
                     continue
                 crosses = other_box[4] <= slab_box[4] + 1e-6 < other_box[5]
