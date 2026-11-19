@@ -198,3 +198,55 @@ def test_sleeve_wall_with_one_column_ends_at_the_band_end():
     # 帯が X2 の柱のあるはずの所（6.0 − 0.3 = 5.7）まで届く → 作らずに聞く（柱の読み落としの疑い）
     long = _plan({KEY: _answer("full")}, members=members, records={"d1": _record(_band(0.3, 5.8, 0.0))})
     assert not long["create"] and long["asks"][0]["code"] == "no_column_face"
+
+
+# --- 壁の下書きの物差し（軸組図の読みから下書きを作る時の、上の部材の下端と柱の面の間・計画の追記 2026-11-20 (4)） ---
+# 手計算: 上の部材の下端は大梁の下端 7.3 − FL 4.0 = 3,300mm、柱の面の間は 5.7 − 0.3 = 5,400mm（冒頭の独立期待値と同じ形）
+
+def _faces(keys, members=FRAME_MEMBERS, records=None, frames=None):
+    from src.services.wall_answer_sync import bay_faces
+
+    return bay_faces(keys, elevations=ELEVATIONS, members=list(members), shifts={},
+                     records=records if records is not None else {"d1": _record(_band(0.0, 6.0, 0.0))},
+                     frames=frames if frames is not None else {"d1": {3: FRAME}})
+
+
+def test_bay_faces_match_hand_calculation():
+    from src.services.elevation_walls import BayFaces
+
+    faces, asks = _faces([KEY])
+    assert asks == {}
+    assert faces[KEY] == BayFaces(upper_mm=pytest.approx(3300.0), clear_mm=pytest.approx(5400.0))
+
+
+def test_bay_faces_ignore_existing_walls_and_marked_walls():
+    # 既にある壁（AI が読んだ壁・答えで作った壁）が区間を覆っても、柱の面と梁の下端は同じ（覆うから測らない、にしない）
+    existing = _m("w0", "WAL", "f2", 5.4, 0.2, 3.3, 3.0, 0.0, 1.65)
+    faces, asks = _faces([KEY], FRAME_MEMBERS + [existing, _marked()])
+    assert asks == {} and faces[KEY].clear_mm == pytest.approx(5400.0)
+
+
+def test_bay_faces_do_not_guess_where_the_wall_cannot_be_built():
+    # 柱が無い（端の柱の面が無い）・区間が今の帯に無い・同じ区間が 2 頁 → 物差しを作らず理由の符号を返す
+    no_column = [m for m in FRAME_MEMBERS if m["id"] != "c2"]
+    faces, asks = _faces([KEY], no_column, records={"d1": _record(_band(0.0, 6.0, 0.0))})
+    assert faces == {} and asks[KEY] in ("no_column_face", "no_clear_length")
+    other = answer_key("f2", "Y2", "X1", "X2")
+    faces, asks = _faces([other])
+    assert faces == {} and asks == {other: "unmatched"}
+    two = {"d1": _record(_band(0.0, 6.0, 0.0)), "d2": _record(_band(0.0, 6.0, 0.0))}
+    faces, asks = _faces([KEY], records=two, frames={"d1": {3: FRAME}, "d2": {3: FRAME}})
+    assert faces == {} and asks == {KEY: "many_pages"}
+
+
+def test_bay_faces_feed_the_elevation_drafts():
+    # 通しの形: 物差しを軸組図の下書きへ渡すと、腰壁 650 の組（下端 0・上端 650）が答えと同じ形の下書きになる
+    from src.services.elevation_walls import READER_VERSION, wall_answer_drafts
+
+    faces, _asks = _faces([KEY])
+    record = {"version": READER_VERSION, "status": "ok", "measures": {"dimension_mm_per_pt": 100.0 / 2.835, "hatch_step_pt": 5.0},
+              "elevations": [{"name": "Y1", "stories": [{"floor": "2FL", "height_mm": 4000, "pieces": [
+                  {"bay": "X1-X2", "from_mm": 0, "to_mm": 5400, "bottom_mm": 0, "top_mm": 650, "lines": 6}]}]}]}
+    by_name = {("2FL", "Y1", "X1", "X2"): faces[KEY]}
+    rows = wall_answer_drafts({43: record}, by_name)
+    assert [r["draft"] for r in rows] == [{"kind": "koshi", "koshi_mm": 650, "koshi_from": "floor"}]

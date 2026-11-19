@@ -271,3 +271,37 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                                                              ("key", "floor_id", "values", "opening", "mark", "name")}})
     out["create"] = [desired[key] for key in sorted(desired)]
     return out
+
+
+def bay_faces(keys: Iterable[str], *, elevations: Mapping[str, float], members: list[Mapping[str, Any]],
+              shifts: Mapping[str, float] | None, records: Mapping[str, Mapping[str, Any]],
+              frames: Mapping[str, Mapping[int, Mapping[str, Any]]]) -> tuple[dict[str, Any], dict[str, str]]:
+    """区間の鍵（`wall_answers.answer_key`）ごとに、軸組図の下書きの物差し `elevation_walls.BayFaces`（上の部材の下端〈その階の
+    FL から mm〉・両端の柱の面の間 mm）を、答えから壁を作るのと同じ段取り（`plan_answered_walls`）で出す（2026-11-20・
+    拾いこぼしを無くす 3 の 2 段目の (4)）。読むだけ。
+
+    決め: 全高の答えを仮に置いて流し、作れた区間の内法（mark.inner の上端・長さ）から取る。壁の部材（WAL・答えで作った壁を
+    含む）は渡さない（壁が区間を覆っても柱の面と梁の下端は同じ。覆うから測れない、にしない）。作れない区間は推測で埋めず、
+    聞く理由の符号（``unmatched``＝今の帯の区間に無い・``many_pages``・`build_wall_from_answer` の符号）を返す。
+    戻り値: ({鍵: BayFaces}, {鍵: 符号})"""
+    from src.services.elevation_walls import BayFaces
+    from src.services.wall_answers import SEP
+
+    elevations = {str(k): float(v) for k, v in elevations.items() if _float(v) is not None}
+    answers: dict[str, dict[str, Any]] = {}
+    for key in keys:
+        floor_id, line, start, end = key.split(SEP)
+        answers[key] = {"floor_id": floor_id, "line": line, "start": start, "end": end, "kind": "full"}
+    frame_only = [m for m in members if str(m.get("type")) != WALL_TYPE]
+    plan = plan_answered_walls(answers=answers, elevations=elevations, members=frame_only, shifts=shifts,
+                               records=records, frames=frames)
+    faces: dict[str, Any] = {}
+    for item in plan["create"]:
+        inner = item["mark"]["inner"]
+        faces[item["key"]] = BayFaces(upper_mm=round((float(inner["top"]) - elevations[item["floor_id"]]) * 1000.0, 1),
+                                      clear_mm=round(float(inner["length"]) * 1000.0, 1))
+    asks = {a["key"]: str(a["code"]) for a in plan["asks"]}
+    asks.update({key: "unmatched" for key in plan["unmatched"]})
+    for item in plan["covered"]:                 # 壁を渡さないので起きない。起きたら黙らずに符号で残す
+        asks[item["key"]] = str(item["code"])
+    return faces, asks

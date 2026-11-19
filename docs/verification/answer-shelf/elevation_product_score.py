@@ -18,6 +18,14 @@
   通りに沿った幅（最も右の to_mm − 最も左の from_mm）と比べる。差の分布（50mm 以内・150mm 以内・それより大きい）と、
   大きい物の一覧を出す。網掛けの線は壁の外形の中に引かれるので、高さは外形に近く、幅は線の間隔の分だけ短く出る
 
+- drafts（2026-11-20 第 30 回・計画の追記 2026-11-19 の 3 の 2 段目の (4)）: 製品の下書き（`elevation_walls.wall_answer_drafts`）を
+  人の答えと突き合わせる。区間の物差し（上の部材の下端・柱の面の間）は製品の `wall_answer_sync.bay_faces`（答えから壁を
+  作るのと同じ段取りに全高の答えを仮に置く）で、計算後の DB の写しの部材から作る（製品のコードを呼ぶので使い捨てのコンテナで）。
+  答えは `wall_build_check.answers_for_plan` で製品の答えの形にする（要確認は外す・腰壁の高さが無い区間は 650・同じ区間の
+  腰壁と垂壁は koshi_tare）。数えるのは: 下書きになった・種類も合う・腰壁の高さ（koshi_mm）と垂壁の高さ（tare_mm）の差・
+  聞く理由ごと（no_faces は物差しを作れなかった理由ごと）・下書きの行が無い（その区間に網掛けも線も無い）。答えの外の
+  下書き（要確認の区間・答えの無い区間）は種類ごとに数える（気づきすぎの材料）
+
 使い方:
   docker run --rm --network none -v <worktree>/backend:/app:ro -v <この置き場>:/work -v <図面の置き場>:/pdf:ro -w /work \\
     --entrypoint python formwork-cad-backend:latest elevation_product_score.py read /pdf/<図面>.pdf 43 44 45 46 47 --out /work/<結果>.json
@@ -151,6 +159,131 @@ def score(args):
                 print("  " + label + "の差", r["line"], r["bay"], r["kind"], "答え", r[what + "_answer"], "製品", r[what + "_mm"])
 
 
+def _height_rows(pairs):
+    diffs = [got - want for got, want in pairs]
+    return {"compared": len(diffs), "near": sum(abs(d) <= NEAR_MM for d in diffs),
+            "mid": sum(NEAR_MM < abs(d) <= FAR_MM for d in diffs), "far": sum(abs(d) > FAR_MM for d in diffs),
+            "median_diff": sorted(diffs)[len(diffs) // 2] if diffs else None}
+
+
+def drafts(args):
+    """製品の下書きを人の答えと突き合わせる（使い捨てのコンテナの中だけ・DB へ書かない）"""
+    import collections
+    import hashlib
+
+    sys.path.insert(0, "/app")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from wall_build_check import answers_for_plan, frame_rows, member_rows, read_dump, reason_rows, _num
+    from src.services.elevation_walls import READER_VERSION, wall_answer_drafts
+    from src.services.page_frames import page_frames
+    from src.services.wall_answer_sync import bay_faces
+    from src.services.wall_answers import answer_key
+    from src.services.wall_bands import schedule_from_rows
+    from src.services.wall_sections import column_shifts
+    from src.services.watches.drawing_words import read_drawing
+
+    dump_path = Path(args.dump)
+    data = read_dump(dump_path, args.project)
+    pdf = Path(args.pdf).read_bytes()
+    pdf_sha = hashlib.sha256(pdf).hexdigest()
+    drawing = next(d for d in data["drawings"] if d["content_sha256"] == pdf_sha)
+    frames = page_frames(frame_rows(data["members"])).get(drawing["id"]) or {}
+    schedule = schedule_from_rows([{"symbol": r["symbol"], "member_type": r["member_type"], "width": _num(r["width"])}
+                                   for r in data["schedules"]])
+    record = read_drawing(pdf, int(drawing["page_count"]), schedule, frames,
+                          json.loads(drawing["page_roles"]) if drawing.get("page_roles") else None)
+    elevation_records = {int(p): e["elevation_walls"] for p, e in (record.get("pages") or {}).items()
+                         if isinstance(e, dict) and e.get("elevation_walls")}
+    elevations = {f["id"]: float(f["elevation"]) for f in data["floors"]}
+    members = member_rows(data["members"])
+    shifts = column_shifts(reason_rows(data["column_reasons"]))
+
+    floor_ids, answers, answered_any, unsure_keys = {}, {}, set(), set()
+    for spec in args.specs:
+        page_text, answer_name = spec.split(":")
+        answer = json.loads((Path(args.answers) / answer_name).read_text(encoding="utf-8"))
+        frame = frames.get(int(page_text)) or {}
+        if frame.get("source") != "import_grid":
+            print("取込の対応の無い頁", page_text)
+            continue
+        name = re.match(r"(\w+?)（", answer["story"]).group(1).replace("F", "FL")
+        floor_id = str(frame["floor_id"])
+        floor_ids[name] = floor_id
+        got, _skipped = answers_for_plan(answer, floor_id, SILL_MM)
+        answers[name] = got
+        for wall in answer["walls"]:
+            for bay in wall["bays"]:
+                key = answer_key(floor_id, wall["line"], *bay.split("-"))
+                answered_any.add(key)
+                if wall.get("confidence") == "要確認":
+                    unsure_keys.add(key)
+
+    first = wall_answer_drafts(elevation_records, {})            # 区間の一覧（物差しなし）
+    keys = {answer_key(floor_ids[r["floor"]], r["line"], r["start"], r["end"]): r for r in first if r["floor"] in floor_ids}
+    for name, got in answers.items():
+        keys.update({k: None for k in got if k not in keys})
+    faces, face_asks = bay_faces(sorted(keys), elevations=elevations, members=members, shifts=shifts,
+                                 records={drawing["id"]: record}, frames={drawing["id"]: frames})
+    name_of = {v: k for k, v in floor_ids.items()}
+
+    def by_name(key):
+        floor_id, line, a, b = key.split("|")
+        return (name_of[floor_id], line, a, b)
+
+    rows = wall_answer_drafts(elevation_records, {by_name(k): v for k, v in faces.items()})
+    row_of = {answer_key(floor_ids[r["floor"]], r["line"], r["start"], r["end"]): r for r in rows if r["floor"] in floor_ids}
+
+    out_rows, summary = [], {"inputs": {"dump": dump_path.name, "dump_sha256": hashlib.sha256(dump_path.read_bytes()).hexdigest(),
+                                        "pdf_sha256": pdf_sha, "reader_version": READER_VERSION,
+                                        "elevation_pages": sorted(elevation_records)},
+                             "faces": {"keys": len(keys), "made": len(faces),
+                                       "asks": dict(sorted(collections.Counter(face_asks.values()).items()))},
+                             "floors": {}}
+    for name, got in answers.items():
+        floor_id = floor_ids[name]
+        counts = collections.Counter()
+        asks, koshi, tare, wrong = collections.Counter(), [], [], collections.Counter()
+        for key, want in sorted(got.items()):
+            row = row_of.get(key)
+            item = {"key": key, "answer": {k: want.get(k) for k in ("kind", "koshi_mm", "tare_mm")}}
+            if row is None:
+                counts["no_row"] += 1
+                item["result"] = "no_row"
+            elif row["draft"] is None:
+                code = row["ask"]["code"]
+                if code == "no_faces":
+                    code = "no_faces:" + face_asks.get(key, "?")
+                asks[code] += 1
+                item.update(result="ask", code=code, reason=row["ask"]["reason"])
+            else:
+                draft = row["draft"]
+                counts["draft"] += 1
+                item.update(result="draft", draft=draft, faces=vars(faces[key]) if key in faces else None)
+                if draft["kind"] == want["kind"]:
+                    counts["kind_ok"] += 1
+                    if want.get("koshi_mm") is not None:
+                        koshi.append((draft["koshi_mm"], want["koshi_mm"]))
+                    if want.get("tare_mm") is not None:
+                        tare.append((draft["tare_mm"], want["tare_mm"]))
+                else:
+                    wrong[f'{want["kind"]}→{draft["kind"]}'] += 1
+            out_rows.append(item)
+        outside = collections.Counter()
+        for key, row in row_of.items():
+            if not key.startswith(floor_id + "|") or key in got:
+                continue
+            where = "unsure" if key in unsure_keys else ("other_answer" if key in answered_any else "no_answer")
+            outside[f'{where}:{row["draft"]["kind"] if row["draft"] else "ask:" + row["ask"]["code"]}'] += 1
+            out_rows.append({"key": key, "result": "outside", "where": where, "draft": row["draft"], "ask": row["ask"]})
+        summary["floors"][name] = {"answers": len(got), "draft": counts["draft"], "kind_ok": counts["kind_ok"],
+                                   "kind_wrong": dict(sorted(wrong.items())), "no_row": counts["no_row"],
+                                   "asks": dict(sorted(asks.items())),
+                                   "koshi_mm": _height_rows(koshi), "tare_mm": _height_rows(tare),
+                                   "outside": dict(sorted(outside.items()))}
+    Path(args.out).write_text(json.dumps({"summary": summary, "rows": out_rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="step", required=True)
@@ -163,8 +296,15 @@ def main():
     s.add_argument("answers")
     s.add_argument("--floor")
     s.add_argument("--out")
+    d = sub.add_parser("drafts")
+    d.add_argument("--dump", required=True)
+    d.add_argument("--project", required=True)
+    d.add_argument("--pdf", required=True)
+    d.add_argument("--answers", required=True)
+    d.add_argument("specs", nargs="+", help="伏図の頁:答え（例 39:walls-2f-elevations.json。頁の取込の対応で階を決める）")
+    d.add_argument("--out", required=True)
     args = parser.parse_args()
-    (read if args.step == "read" else score)(args)
+    {"read": read, "score": score, "drafts": drafts}[args.step](args)
 
 
 if __name__ == "__main__":
