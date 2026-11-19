@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="31" time="7.084" timestamp="2026-11-19T11:09:17.391308+00:00" hostname="37f94e112517"><testcase classname="tests.test_watch_wall_answer_asks" name="test_upper_estimate_is_span_times_story_times_two_faces[ask0-48.0]" time="0.021" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_upper_estimate_is_span_times_story_times_two_faces[ask1-7.02]" time="0.001" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_upper_estimate_is_span_times_story_times_two_faces[ask2-None]" time="0.001" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_upper_estimate_is_span_times_story_times_two_faces[ask3-None]" time="0.001" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_upper_estimate_is_span_times_story_times_two_faces[ask4-None]" time="0.001" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_record_groups_by_floor_and_reason_and_keeps_unmatched_answers" time="0.001" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_findings_ask_per_floor_and_reason_with_the_upper_estimate" time="0.001" /><testcase classname="tests.test_watch_wall_answer_asks" name="test_project_settings_update_cannot_write_or_drop_the_ask_record" time="1.166" /><testcase classname="tests.test_wall_answer_sync" name="test_create_wall_from_answer_matches_hand_calculation" time="0.002" /><testcase classname="tests.test_wall_answer_sync" name="test_full_height_wall_has_no_opening" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_same_answer_and_values_keep_the_marked_wall_and_do_not_count_it_as_existing" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_changed_answer_or_moved_frame_updates_the_marked_wall" time="0.003" /><testcase classname="tests.test_wall_answer_sync" name="test_removed_or_unbuildable_answer_deletes_the_marked_wall" time="0.002" /><testcase classname="tests.test_wall_answer_sync" name="test_human_touched_marked_wall_is_held_and_not_rebuilt[extra0-locked]" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_human_touched_marked_wall_is_held_and_not_rebuilt[extra1-deleted]" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_human_touched_marked_wall_is_held_and_not_rebuilt[extra2-human_modified]" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_existing_unmarked_wall_is_not_counted_twice" time="0.002" /><testcase classname="tests.test_wall_answer_sync" name="test_existing_unmarked_wall_covering_the_answer_is_recorded_as_counted" time="0.003" /><testcase classname="tests.test_wall_answer_sync" name="test_answers_without_a_current_section_are_kept_as_unmatched" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_same_section_on_two_pages_is_asked_not_guessed" time="0.001" /><testcase classname="tests.test_wall_answer_sync" name="test_asks_carry_the_span_and_story_height_for_the_watch_estimate" time="0.002" /><testcase classname="tests.test_wall_answer_apply" name="test_creates_the_wall_with_its_opening_logs_it_and_marks_stale" time="0.609" /><testcase classname="tests.test_wall_answer_apply" name="test_second_run_keeps_the_wall_and_writes_nothing" time="0.577" /><testcase classname="tests.test_wall_answer_apply" name="test_changed_answer_rewrites_values_and_replaces_the_opening" time="0.613" /><testcase classname="tests.test_wall_answer_apply" name="test_removed_answer_deletes_the_wall" time="0.592" /><testcase classname="tests.test_wall_answer_apply" name="test_locked_or_human_modified_wall_is_held" time="0.599" /><testcase classname="tests.test_wall_answer_apply" name="test_approved_project_is_not_touched" time="0.556" /><testcase classname="tests.test_wall_answer_apply" name="test_real_inputs_without_drawings_leave_the_answer_unmatched" time="0.578" /><testcase classname="tests.test_wall_answer_apply" name="test_sync_failure_does_not_stop_the_calculation" time="0.267" /><testcase classname="tests.test_wall_answer_apply" name="test_summary_counts_sections_counted_by_an_existing_wall" time="0.000" /><testcase classname="tests.test_wall_answer_apply" name="test_unbuildable_answer_is_recorded_for_the_watch_without_marking_stale" time="0.572"><failure message="sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)">tests/test_wall_answer_apply.py:258: in test_unbuildable_answer_is_recorded_for_the_watch_without_marking_stale
+    str(f2.id), "no_opening_height", 1, 48.0, [key])
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:566: in __get__
+    return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1086: in get
+    value = self._fire_loader_callables(state, key, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1116: in _fire_loader_callables
+    return state._load_expired(state, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state.py:798: in _load_expired
+    self.manager.expired_attribute_loader(self, toload, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:1651: in load_scalar_attributes
+    result = load_on_ident(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:507: in load_on_ident
+    return load_on_pk_identity(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:692: in load_on_pk_identity
+    session.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2308: in execute
+    return self._execute_internal(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2190: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py:293: in orm_execute_statement
+    result = conn.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise exc_info[1].with_traceback(exc_info[2])
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:121: in await_only
+    raise exc.MissingGreenlet(
+E   sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)</failure></testcase></testsuite></testsuites>

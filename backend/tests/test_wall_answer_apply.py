@@ -237,3 +237,30 @@ def test_summary_counts_sections_counted_by_an_existing_wall():
     got = wall_answer_apply.summary(plan, 3)
     assert got["covered"] == 2 and got["covered_m2"] == 15.51
     assert got["asks_by"] == {"existing_wall": 1} and got["deleted_why"] == {"covered_by_existing": 1}
+
+
+async def test_unbuildable_answer_is_recorded_for_the_watch_without_marking_stale(
+        async_db_session, test_organization, test_user, drawing_inputs):
+    # 段A の A-5: 作れない区間（腰壁 3,300 は内法の高さ 3.3 以上）を、階 × 理由ごとに設定へ残す。数量の入力でないので
+    # 要再計算の印は立てない。同じ中身ならもう一度流しても書かない。答えを消すと記録も消える
+    from src.services.watches.wall_answer_asks import SETTING_ASKS
+
+    db = async_db_session
+    project, f2, key = await _setup(db, test_organization, test_user, answers=lambda fid: _answer(fid, koshi_mm=3300.0))
+    drawing_inputs["f2"] = f2_id = inspect(f2).identity[0]
+    got = await sync_answered_walls(db, _pid(project))
+    assert got["changed"] is False and got["asks"] == 1 and got["asks_record"] == "written"
+    db.expire_all()
+    saved = await db.get(Project, _pid(project))
+    group = saved.settings[SETTING_ASKS]["groups"][0]
+    # 両端の通りの間 6.0 × 2 階の高さ 4.0 × 2 面 = 48.0
+    assert (group["floor_id"], group["code"], group["count"], group["high_m2"], group["keys"]) == (
+        str(f2_id), "no_opening_height", 1, 48.0, [key])
+    assert not await is_stale(db, _pid(project)) and await _walls(db, project) == []
+    again = await sync_answered_walls(db, _pid(project))
+    assert "asks_record" not in again
+    await _set_answer(db, project, key, None)
+    cleared = await sync_answered_walls(db, _pid(project))
+    assert cleared["asks_record"] == "cleared"
+    db.expire_all()
+    assert SETTING_ASKS not in (await db.get(Project, _pid(project))).settings

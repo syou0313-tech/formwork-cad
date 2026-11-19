@@ -27,6 +27,7 @@ from .overcount import summarize_overcount
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
 from .slab_tops import slab_tops
+from .wall_answer_asks import wall_answer_ask_findings
 
 _MEMBERS = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
@@ -194,11 +195,13 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         column_groups = await watch_groups(db, project.id, settings)
         column_found = lowest_column_suspicions(column_groups)
         column_checks = [lowest_column_check(column_groups, sum(1 for m in members if m.get("type") == "COL"))]
+        # 壁の答えから作れなかった区間（2026-11-19・段A の A-5）: 計算の前の処理が残した記録から、階 × 理由ごとに聞く
+        wall_asks, wall_ask_checks = wall_answer_ask_findings(settings, floors)
         others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
-                  + column_found)
+                  + column_found + wall_asks)
         all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
                       + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
-                      + column_checks + words_state["checks"])
+                      + column_checks + wall_ask_checks + words_state["checks"])
         # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さでも、床の候補は隠さない（推奨を付けずに残す。岐阜で、
         # 床の候補を作った後の残りの手がかりの近くの 4 区画のうち 3 つが普通の床だった・2026-11-14）
         result = summarize(others + fill_found + slab_found, all_checks, settings, thresholds)

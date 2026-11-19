@@ -169,3 +169,17 @@ def test_same_section_on_two_pages_is_asked_not_guessed():
     got = _plan({KEY: _answer()}, records=records, frames={"d1": {3: FRAME}, "d2": {5: FRAME}})
     assert not got["create"]
     assert got["asks"][0]["code"] == "many_pages" and got["asks"][0]["pages"] == [["d1", 3], ["d2", 5]]
+
+
+def test_asks_carry_the_span_and_story_height_for_the_watch_estimate():
+    # 段A の A-5: 聞く区間に、両端の通りの間の長さ（X1 0 → X2 6 = 6.0）と階の高さ（2 階 4.0 → 3 階 8.0 = 4.0）を付ける
+    too_high = _plan({KEY: _answer(koshi_mm=3300.0)})
+    ask = too_high["asks"][0]
+    assert (ask["floor_id"], ask["code"], ask["span_m"], ask["story_m"]) == ("f2", "no_opening_height", 6.0, 4.0)
+    records = {"d1": _record(_band(0.0, 6.0, 0.0)), "d2": _record(_band(0.0, 6.0, 0.05), page=5)}
+    many = _plan({KEY: _answer()}, records=records, frames={"d1": {3: FRAME}, "d2": {5: FRAME}})["asks"][0]
+    assert (many["code"], many["span_m"], many["story_m"]) == ("many_pages", 6.0, 4.0)
+    # 最上階（上の階が無い）は階の高さが分からない → None（量は不明）。3 階に柱が無いので端の柱の面が無いと聞く
+    top_key = answer_key("f3", "Y1", "X1", "X2")
+    top = _plan({top_key: _answer(floor_id="f3")}, frames={"d1": {3: {**FRAME, "floor_id": "f3"}}})["asks"][0]
+    assert (top["floor_id"], top["code"], top["span_m"], top["story_m"]) == ("f3", "no_column_face", 6.0, None)

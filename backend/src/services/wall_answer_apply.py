@@ -15,7 +15,9 @@
 - 作る部材: 種類 WAL・未確認・印 ``wall_answer``（区間の鍵・指紋・頁・内法）・開口は 1 つ（種類 OTHER・名前
   「壁の答えの開口」）。印の付いた部材の開口は、この処理の物として作り直す（人が開口を足したい壁は、鍵を掛けるか
   直してから足す＝段取りが触らない）。消す時は部材ごと消す（開口も消える）。
-- 聞く区間・今の区間に無い答えは消さずに数を返す（計算の結果に残す・黙って捨てない）。
+- 聞く区間・今の区間に無い答えは消さずに数を返す（計算の結果に残す・黙って捨てない）。階 × 理由ごとの件数と㎡の
+  見込みを案件の設定の保護するキー ``wall_answer_asks`` に残し、見張りが疑いにする（`watches/wall_answer_asks.py`・
+  段A の A-5）。中身が変わった時だけ書き、数量の入力ではないので要再計算の印は立てない。
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ from src.services.formwork_classification_service import DEFAULT_FORMWORK_TYPE, 
 from src.services.operation_log_service import build_entry, log_operations, member_snapshot
 from src.services.wall_answer_sync import MARK, WALL_TYPE, plan_answered_walls
 from src.services.wall_answers import saved_answers
+from src.services.watches.wall_answer_asks import SETTING_ASKS, record_from, saved_record
 
 APPROVED_STATUS = "approved"           # api/deps.APPROVED_STATUS と同じ値（service から api を読まない）
 OPENING_TYPE = "OTHER"
@@ -130,6 +133,11 @@ async def sync_answered_walls(db: AsyncSession, project_id: UUID | str) -> dict[
         return {"status": "approved", "changed": False}
     answers = saved_answers(settings)
     if not answers and not marked:
+        if saved_record(settings) is not None:
+            # 答えが全部消えた → 作れなかった区間の記録も消す（古い疑いを残さない・数量は変わらないので印は立てない）
+            project.settings = {k: v for k, v in settings.items() if k != SETTING_ASKS}
+            await db.commit()
+            return {"status": "none", "changed": False, "asks_record": "cleared"}
         await db.rollback()
         return {"status": "none", "changed": False}
 
@@ -145,8 +153,18 @@ async def sync_answered_walls(db: AsyncSession, project_id: UUID | str) -> dict[
     plan = plan_answered_walls(answers=answers, elevations=elevations, members=rows, shifts=shifts,
                                records=records, frames=frames)
     out = summary(plan, len(answers))
+    # 作れなかった区間の記録（段A の A-5）。中身が変わった時だけ設定を書く（数量の入力ではないので要再計算の印は立てない）
+    record = record_from(plan)
+    record_changed = record != saved_record(settings)
+    if record_changed:
+        rest = {k: v for k, v in settings.items() if k != SETTING_ASKS}
+        project.settings = {**rest, SETTING_ASKS: record} if record is not None else rest
+        out["asks_record"] = "written" if record is not None else "cleared"
     if not out["changed"]:
-        await db.rollback()
+        if record_changed:
+            await db.commit()
+        else:
+            await db.rollback()
         return out
 
     by_id = {str(m.id): m for m in marked}

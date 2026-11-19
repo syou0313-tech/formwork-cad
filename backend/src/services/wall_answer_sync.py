@@ -10,6 +10,7 @@
   推測せずに聞く（``many_pages``）。
 - 今の区間の一覧に無い答えは ``unmatched`` に残す（取り込み直しで区間が変わっても答えは消さない・黙って捨てない）。
 - 作れない区間（`build_wall_from_answer` の聞く理由・製品の通りが無い等）は ``asks`` に理由の符号ごとに残す。
+  ㎡の見込みの材料として、両端の通りの間の長さ（``span_m``）と階の高さ（``story_m``）を付ける（段A の A-5）。
 - 箱を作る部材から、印の付いた部材を外す（自分が前に作った壁を「既にある壁」と数えて聞く側に倒さない）。
   印の無い壁（AI が読んだ壁・人が置いた壁）は既にある壁として残す（重なれば作らずに聞く＝二重に数えない）。
 - 印の付いた部材のうち、人が鍵を掛けた（``is_locked``）・人が直した（``properties.human_modified``）・人が消した
@@ -40,6 +41,20 @@ def _float(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
+
+
+def _span(section: Any) -> float | None:
+    """区間の両端の通りの間の長さ（m・区間が分からなければ None）"""
+    if section is None:
+        return None
+    span = abs(float(section.end) - float(section.start))
+    return round(span, 4) if math.isfinite(span) and span > 0 else None
+
+
+def _story_height(levels: list[float], elevation: float) -> float | None:
+    """その階の床から上の階の床までの高さ（m）。上の階が無ければ None（内法の高さの上限が分からない）"""
+    above = [level for level in levels if level > elevation + SAME]
+    return round(min(above) - elevation, 4) if above else None
 
 
 def mark_of(member: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -149,7 +164,7 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
     （呼ぶ側が今の図面の物・壁の材料が今と同じ物に絞る）。frames: 取込の頁の対応 {図面の id: {頁: frame}}。
 
     戻り値 {"create": [{key, floor_id, name, values, opening, mark}], "update": [{id, key, floor_id, values, opening,
-    mark}], "delete": [{id, key, why}], "keep": [id], "held": [{id, key, why}], "asks": [{key, code, reason[, cover]}],
+    mark}], "delete": [{id, key, why}], "keep": [id], "held": [{id, key, why}], "asks": [{key, floor_id, code, reason, span_m, story_m[, cover][, pages]}],
     "covered": [{key, code, cover}]（印の無い既にある壁が答えの形を覆うので作らない区間・A-4）,
     "unmatched": [key], "pages": {...}, "skipped_members": {...}}。values は部材の列（pos_z は階の高さからの値）"""
     elevations = {str(k): float(v) for k, v in elevations.items() if _float(v) is not None}
@@ -187,17 +202,26 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         if floor_id not in elevations or not found:
             out["unmatched"].append(key)
             continue
+        elevation = elevations[floor_id]
+        # 聞く区間の㎡の見込みの材料（段A の A-5）: 区間の両端の通りの間の長さ（柱の面の間＝内法の長さの上限）と、
+        # 階の高さ（上の階の床まで＝内法の高さの上限）。分からない時は None（量は不明として数だけ残す）
+        story_m = _story_height(levels, elevation)
         if len(found) > 1:
-            out["asks"].append({"key": key, "code": "many_pages", "reason": "同じ区間が 2 頁以上の帯で引ける（どの頁で作るかを聞く）",
-                                "pages": [[f["drawing_id"], f["page"]] for f in found]})
+            spans = [_span(wall_section(f["band"], f["frame"], line_name=f["line"], start_name=f["start"],
+                                        end_name=f["end"])["section"]) for f in found]
+            known = [s for s in spans if s is not None]
+            out["asks"].append({"key": key, "floor_id": floor_id, "code": "many_pages",
+                                "reason": "同じ区間が 2 頁以上の帯で引ける（どの頁で作るかを聞く）",
+                                "pages": [[f["drawing_id"], f["page"]] for f in found],
+                                "span_m": max(known) if known else None, "story_m": story_m})
             continue
         hit = found[0]
         made = wall_section(hit["band"], hit["frame"], line_name=hit["line"], start_name=hit["start"],
                             end_name=hit["end"])
         if made["section"] is None:
-            out["asks"].append({"key": key, "code": made["code"], "reason": "区間の通りが製品の通りから取れない"})
+            out["asks"].append({"key": key, "floor_id": floor_id, "code": made["code"],
+                                "reason": "区間の通りが製品の通りから取れない", "span_m": None, "story_m": story_m})
             continue
-        elevation = elevations[floor_id]
         if floor_id not in stories:
             stories[floor_id] = story_boxes(boxes, levels, elevation)
         got = build_section(stories[floor_id], made["section"], to_wall_answer(answer), place=hit["band"].get("place"),
@@ -208,7 +232,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             covered_keys.add(key)
             continue
         if got["status"] != "build":
-            ask = {"key": key, "code": got.get("code"), "reason": got.get("reason")}
+            ask = {"key": key, "floor_id": floor_id, "code": got.get("code"), "reason": got.get("reason"),
+                   "span_m": _span(made["section"]), "story_m": story_m}
             if "cover" in got:
                 ask["cover"] = got["cover"]
             out["asks"].append(ask)
