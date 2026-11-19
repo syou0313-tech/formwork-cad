@@ -803,16 +803,32 @@ select json_build_object(
 # 採用値でない系統の物差し（2026-11-14・反省の台帳 20）: 積算式 A（formwork_area）と採用値の形の計算 B
 # （formwork_area_sfcgal）の両方がある部材の差。棚は採用値と手計算の一致しか見ていなかったので、参考の値（A）が
 # 岐阜の 1 階の柱 72 本で計 +385.78㎡ ずれても通った（壁打ちがコードを読んで気づいた）。毎回数え、前回より増えたら止める
+# 差の分け方（2026-11-19 第 18 回・計画 A-3 の (d)）: 両方の計算の根拠の最新の行から、総面（A は箱の面＋空いた端・
+# B は重なりを除いた立体の面）と接続の差し引きを取り、A − B ＝ 総面の差 −（A の差し引き − B の差し引き）に分ける。
+# 差が増えた時に、面の数え方（端の小口・重なり）か接続の引き方かを棚が先に示す。根拠が無い部材は分けずに数える
 AB_GAP_SQL = """
-select coalesce(json_agg(json_build_object('type', m.type, 'a', m.formwork_area, 'b', m.formwork_area_sfcgal)), '[]'::json)
+with a as (
+  select distinct on (r.member_id) r.member_id, r.input_values as v from calculation_reasons r
+  where r.project_id = '{pid}' and r.calculation_type = 'formwork' order by r.member_id, r.created_at desc
+), b as (
+  select distinct on (r.member_id) r.member_id, r.input_values as v from calculation_reasons r
+  where r.project_id = '{pid}' and r.calculation_type = 'formwork_b' order by r.member_id, r.created_at desc
+)
+select coalesce(json_agg(json_build_object('type', m.type, 'a', m.formwork_area, 'b', m.formwork_area_sfcgal,
+  'ag', a.v->>'gross_area', 'ad', a.v->>'deduction', 'bg', b.v->>'gross_faces_area', 'bd', b.v->>'contact_deduction')), '[]'::json)
 from members m join floors f on f.id = m.floor_id
+left join a on a.member_id = m.id left join b on b.member_id = m.id
 where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false
   and m.formwork_area is not null and m.formwork_area_sfcgal is not null
 """
 
 
 def ab_gap(pid):
-    """種類ごとの、A と B の差が 0.01㎡ 以上の部材の数・A − B の和・差の絶対値の和（名前は書かない）"""
+    """種類ごとの、A と B の差が 0.01㎡ 以上の部材の数・A − B の和・差の絶対値の和（名前は書かない）。
+    差のある部材の A − B を、総面の差（gross_a_minus_b_m2）と接続の差し引きの差（contact_b_minus_a_m2・B の方が多く
+    引いた分）に分ける（和は部材ごとの丸めの分だけ A − B とずれる）。A の差し引きは壁・床板の開口を含み、B の総面は
+    開口を除いた後なので、開口のある部材は開口の分が両方の列に反対の符号で入る（壁の総面の差が大きく見えるのはこのため）。
+    根拠の行が無く分けられない部材は unsplit に数える"""
     rows = json.loads(E.psql(AB_GAP_SQL.format(pid=pid)) or "[]")
     by = {}
     for row in rows:
@@ -823,6 +839,13 @@ def ab_gap(pid):
             item["differ"] += 1
             item["a_minus_b_m2"] = round(item["a_minus_b_m2"] + diff, 2)
             item["abs_m2"] = round(item["abs_m2"] + abs(diff), 2)
+            parts = [row.get(k) for k in ("ag", "ad", "bg", "bd")]
+            if all(v is not None for v in parts):
+                ag, ad, bg, bd = (float(v) for v in parts)
+                item["gross_a_minus_b_m2"] = round(item.get("gross_a_minus_b_m2", 0.0) + ag - bg, 2)
+                item["contact_b_minus_a_m2"] = round(item.get("contact_b_minus_a_m2", 0.0) + bd - ad, 2)
+            else:
+                item["unsplit"] = item.get("unsplit", 0) + 1
     return {"by_type": dict(sorted(by.items())), "differ": sum(v["differ"] for v in by.values()),
             "abs_m2": round(sum(v["abs_m2"] for v in by.values()), 2)}
 
@@ -1784,8 +1807,11 @@ def print_table(records):
                      f"{fb.get('upstand_sides_estimate_m2', 0):,.1f}㎡）" if fb.get("upstands") else ""))
         if r.get("ab_gap"):
             gap = r["ab_gap"]
-            parts = [f"{k} {v['differ']}/{v['members']}・{v['a_minus_b_m2']:+,.2f}㎡" for k, v in gap["by_type"].items()
-                     if v["differ"]]
+            parts = [f"{k} {v['differ']}/{v['members']}・{v['a_minus_b_m2']:+,.2f}㎡"
+                     + (f"〈総面 {v['gross_a_minus_b_m2']:+,.2f}・差し引き {v['contact_b_minus_a_m2']:+,.2f}"
+                        + (f"・分けられない {v['unsplit']}" if v.get("unsplit") else "") + "〉"
+                        if "gross_a_minus_b_m2" in v else "")
+                     for k, v in gap["by_type"].items() if v["differ"]]
             previous = gap.get("previous")
             print(f"    積算式 A と採用値の形の計算 B の差（採用値でない系統）: {gap['differ']} 部材・差の絶対値の和 {gap['abs_m2']:,.2f}㎡"
                   + (f"（{' ／ '.join(parts[:8])}）" if parts else "")
