@@ -138,6 +138,19 @@ def test_existing_unmarked_wall_is_not_counted_twice():
     assert not got["create"] and [a["code"] for a in got["asks"]] == ["existing_wall"]
 
 
+def test_existing_unmarked_wall_covering_the_answer_is_recorded_as_counted():
+    # AI が読んだ腰壁（印なし・高さ 0.65＝答えの腰壁と同じ）→ 作らず「既にある壁で数えた」に残す（聞かない）
+    ai_koshi = _m("a1", "WAL", "f2", 5.4, 0.2, 0.65, 3.0, 0.0, 0.325)
+    got = _plan({KEY: _answer()}, FRAME_MEMBERS + [ai_koshi])
+    assert not got["create"] and not got["asks"]
+    assert [(c["key"], c["code"]) for c in got["covered"]] == [(KEY, "existing_wall_covers")]
+    assert got["covered"][0]["cover"]["target_m2"] == pytest.approx(5.4 * 0.65)
+    # 前に答えから作った壁（印あり）があり、後から AI の壁が同じ所に入った → 印の壁は消す（二重に数えない）
+    again = _plan({KEY: _answer()}, FRAME_MEMBERS + [ai_koshi, _marked()])
+    assert again["delete"] == [{"id": "w1", "key": KEY, "why": "covered_by_existing"}]
+    assert not again["create"] and not again["update"] and not again["asks"]
+
+
 def test_answers_without_a_current_section_are_kept_as_unmatched():
     other = answer_key("f2", "Y2", "X1", "X2")       # Y2 に帯が無い
     lost_floor = answer_key("f9", "Y1", "X1", "X2")  # 案件に無い階

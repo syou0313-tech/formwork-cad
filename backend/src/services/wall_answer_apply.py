@@ -102,6 +102,9 @@ def summary(plan: dict[str, Any], answers: int) -> dict[str, Any]:
     return {"status": "synced", "answers": answers, "created": len(plan["create"]), "updated": len(plan["update"]),
             "deleted": len(plan["delete"]), "deleted_why": dict(deleted), "kept": len(plan["keep"]),
             "held": len(plan["held"]), "held_why": dict(held), "asks": len(plan["asks"]), "asks_by": dict(asks),
+            # 既にある壁で数えた区間（作らない・A-4）の数と、答えの形の片面の面積の和（m²）
+            "covered": len(plan.get("covered", [])),
+            "covered_m2": round(sum(item["cover"]["target_m2"] for item in plan.get("covered", [])), 2),
             "unmatched": len(plan["unmatched"]), "pages": plan["pages"],
             "changed": bool(plan["create"] or plan["update"] or plan["delete"])}
 

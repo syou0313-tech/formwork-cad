@@ -5,7 +5,8 @@
   腰壁・垂壁は開口の上下に残る部分として表す。壁が上位の部材と重なると、0.5㎡ を超える開口と併存した時に
   体積が計算の誤りになる（`estimation_service.py` の守り）ので、重なりは 0 にする。
 - 内法が 1 つの箱にならない区間（端に柱の面が無い・区間の途中に柱がある・上や下の部材の面の高さが区間の中で変わる・
-  既にある壁と重なる）は作らず、理由を付けて聞く。
+  既にある壁と重なる）は作らず、理由を付けて聞く。既にある壁が答えの壁の形を覆う区間は作らず「既にある壁で数えた」
+  （status "covered"）とする（段A の A-4・2026-11-19）。
 
 答えの高さの測り方（質問の文と同じ。この関数の決め）:
 - 腰壁の高さは、既定でその階の床の高さ（FL・``floor_level``）から上へ（``koshi_from="floor"``）。軸組図の寸法の
@@ -148,6 +149,39 @@ def _plan_of(b: Box):
     return _rect(b.x0, b.y0, b.x1, b.y1)
 
 
+def _thin(part) -> bool:
+    """切れ端の全部が接する幅（``CONTACT_REACH_M``）より細いか（``_gaps`` の thin と同じ決め）"""
+    return part.is_empty or part.buffer(-CONTACT_REACH_M / 2, join_style=2).is_empty
+
+
+def _existing_cover(walls: list[Box], footprint, axis: str, along: tuple[float, float], height: tuple[float, float],
+                    opening: dict[str, float] | None) -> dict[str, Any] | None:
+    """既にある壁が、作る壁の内法の中で答えの壁の形をどれだけ覆うか（段A の A-4・2026-11-19）。重なる壁が無ければ None。
+
+    壁の立面（壁の向きの位置×高さ）で測る。答えの形＝内法の矩形から開口を引いた所。既にある壁は、平面で壁の矩形と
+    重なり高さも重なる物を、内法の矩形で切って立面へ写す（厚さの向きの重なり方は見ない。中心がずれて読まれた壁も同じ壁）。
+    覆う（covered）＝答えの形の覆わない所（missing）と、答えの形の外の内法へはみ出す所（extra・開口の所の壁など）の
+    どちらも、接する幅より細い切れ端しか無い（閾値を新しく決めない。面の続きを見る ``_face_level`` と同じ決め）。
+    面積は片面の m²（0.01 で丸め）"""
+    a0, a1 = along
+    z0, z1 = height
+    hits = [w for w in walls if _plan_of(w).intersection(footprint).area > TOL * TOL and _overlap(w.z0, w.z1, z0, z1) > TOL]
+    if not hits:
+        return None
+    inner = _rect(a0, z0, a1, z1)
+    target = inner
+    if opening is not None:
+        bottom = z0 + opening["offset_z"]
+        target = inner.difference(_rect(a0, bottom, a1, bottom + opening["height"]))
+    elevations = [_rect(_along(w, axis)[0], w.z0, _along(w, axis)[1], w.z1) for w in hits]
+    existing = unary_union(elevations).intersection(inner)
+    missing = target.difference(existing)
+    extra = existing.difference(target)
+    return {"covered": _thin(missing) and _thin(extra), "walls": len(hits),
+            "target_m2": round(target.area, 2), "covered_m2": round(target.intersection(existing).area, 2),
+            "missing_m2": round(missing.area, 2), "extra_m2": round(extra.area, 2)}
+
+
 def _valid_height(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and value > TOL
 
@@ -265,7 +299,8 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
     """答えから 1 枚の壁＋開口の作る値を返す。作れない時は ``{"status": "ask", "code", "reason"}``。
 
     columns: 柱の箱。below: 壁の下にある部材（床板・梁・基礎梁・基礎）の箱。above: 壁の上にある部材（梁・床板）の箱。
-    walls: 既にある壁の箱（重なれば作らない）。floor_level: その階の床の高さ（FL・m・部材の箱と同じ座標）。
+    walls: 既にある壁の箱（重なれば作らない。答えの形を覆えば ``{"status": "covered", "code", "reason", "cover"}``、
+    覆い切らない・はみ出す時は ``existing_wall`` で聞く。どちらも ``cover`` に片面の面積を付ける・``_existing_cover``）。floor_level: その階の床の高さ（FL・m・部材の箱と同じ座標）。
     腰壁の高さを FL から測る答え（``koshi_from="floor"``・既定）では要る（無ければ聞く）。
 
     作れる時: ``{"status": "build", "box", "wall": {pos_x, pos_y, pos_z, width, depth, height},
@@ -330,13 +365,7 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
         return _ask("short_column", "端の柱が壁の高さ全体に無い", short=short,
                     inner={"bottom": round(z0, ROUND), "top": round(z1, ROUND)})
 
-    # 3. 既にある壁と重ならないか
-    for w in walls:
-        if (_plan_of(w).intersection(footprint).area > TOL * TOL
-                and _overlap(w.z0, w.z1, z0, z1) > TOL):
-            return _ask("existing_wall", "既にある壁と重なる（作らずに聞く）")
-
-    # 4. 開口（区間の幅いっぱい）
+    # 3. 開口（区間の幅いっぱい）
     length = a1 - a0
     opening: dict[str, float] | None = None
     if answer.kind != "full":
@@ -361,6 +390,15 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
                         inner_height=round(height, ROUND))
         opening = {"offset_x": 0.0, "offset_z": round(koshi, ROUND), "width": round(length, ROUND),
                    "height": round(opening_height, ROUND)}
+
+    # 4. 既にある壁（AI が読んだ壁など）と二重に数えない（段A の A-4）。重なる壁があれば作らない。
+    #    答えの形を覆っていれば「既にある壁で数えた」、覆い切らない・はみ出す時は量を付けて聞く
+    cover = _existing_cover(walls, footprint, axis, (a0, a1), (z0, z1), opening)
+    if cover is not None:
+        if cover.pop("covered"):
+            return {"status": "covered", "code": "existing_wall_covers",
+                    "reason": "既にある壁が答えの壁の形を覆う（その壁で数えた・作らない）", "cover": cover}
+        return _ask("existing_wall", "既にある壁と重なるが、答えの壁の形と合わない（作らずに聞く）", cover=cover)
 
     values = (a0, a1, *across) if axis == "x" else (*across, a0, a1)
     wall_box = Box(*(round(v, ROUND) for v in (*values, z0, z1)))

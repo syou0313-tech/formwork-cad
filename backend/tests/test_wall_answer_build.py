@@ -102,6 +102,68 @@ def test_sections_that_are_not_one_inner_box_are_asked_not_built(kwargs, code):
     assert got["reason"]
 
 
+# 段A の A-4 AI の壁と二重に数えない（計画 `docs/plans/2026-11-19-rules-first-plan.md` A-4・2026-11-19）
+# 既定の形の内法: 長さ 4.0（0.3〜4.3）・高さ 3.0（0〜3.0）。面積は壁の片面（長さ×高さ・m²）。
+# 覆う＝答えの壁の形（内法から開口を引いた所）を既にある壁が覆い、覆わない所も、答えの形の外へはみ出す所も、
+# 接する幅（2.25mm）より細い切れ端しか無い。区間の中の既にある壁は、内法の外（柱の中・床板や梁の中）を見ない。
+@pytest.mark.parametrize("answer, wall, target", [
+    # 全高の答え・AI の壁は通り芯から通り芯（柱の中まで）・床板と梁の中まで → 内法で切ると全部を覆う
+    (WallAnswer("full"), Box(0.0, 4.6, -0.1, 0.1, -0.2, 3.6), 12.0),
+    # AI の壁の端が柱の面に 1mm 届かない（接する幅より細い）→ 覆う
+    (WallAnswer("full"), Box(0.3, 4.299, -0.1, 0.1, 0.0, 3.0), 12.0),
+    # 腰壁の答え（0.9）と AI の腰壁（高さ 0.9）→ 開口の所は答えの形に入らないので、腰壁だけで覆う（4.0×0.9）
+    (WallAnswer("koshi", koshi=0.9), Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9), 3.6),
+    # 壁の中心が 50mm ずれて読まれた AI の壁（厚さの一部が重なる）も同じ壁
+    (WallAnswer("full"), Box(0.3, 4.3, -0.05, 0.15, 0.0, 3.0), 12.0),
+])
+def test_existing_wall_covering_the_answered_shape_is_counted_once_and_not_built(answer, wall, target):
+    got = _build(answer, walls=(wall,))
+    assert got["status"] == "covered", got
+    assert got["code"] == "existing_wall_covers" and got["reason"]
+    cover = got["cover"]
+    assert cover["walls"] == 1
+    assert cover["target_m2"] == pytest.approx(target)
+    assert cover["covered_m2"] == pytest.approx(target, abs=0.005)
+    assert cover["missing_m2"] == pytest.approx(0.0, abs=0.005) and cover["extra_m2"] == 0.0
+    assert "wall" not in got and "opening" not in got      # 作る値を返さない（二重に数えない）
+
+
+def test_two_existing_walls_meeting_end_to_end_cover_the_section_together():
+    walls = (Box(0.0, 2.0, -0.1, 0.1, 0.0, 3.0), Box(2.0, 4.6, -0.1, 0.1, 0.0, 3.0))
+    got = _build(WallAnswer("full"), walls=walls)
+    assert got["status"] == "covered", got
+    assert got["cover"]["walls"] == 2 and got["cover"]["covered_m2"] == pytest.approx(12.0)
+
+
+@pytest.mark.parametrize("answer, wall, cover", [
+    # 一部: AI の壁が 1.0〜2.0 だけ（全高）→ 覆う 3.0・覆わない 9.0
+    (WallAnswer("full"), Box(1.0, 2.0, -0.1, 0.1, 0.0, 3.0),
+     {"target_m2": 12.0, "covered_m2": 3.0, "missing_m2": 9.0, "extra_m2": 0.0}),
+    # AI の壁の端が柱の面に 10mm 届かない（接する幅より太い）→ 覆わない 0.01×3.0
+    (WallAnswer("full"), Box(0.3, 4.29, -0.1, 0.1, 0.0, 3.0),
+     {"target_m2": 12.0, "covered_m2": 11.97, "missing_m2": 0.03, "extra_m2": 0.0}),
+    # 腰壁の答え（0.9）に AI の全高の壁 → 答えの形は覆うが、開口の所（4.0×2.1）へはみ出す＝答えと食い違う
+    (WallAnswer("koshi", koshi=0.9), Box(0.3, 4.3, -0.1, 0.1, 0.0, 3.0),
+     {"target_m2": 3.6, "covered_m2": 3.6, "missing_m2": 0.0, "extra_m2": 8.4}),
+    # 全高の答えに AI の腰壁（0.9）→ 覆わない 4.0×2.1
+    (WallAnswer("full"), Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9),
+     {"target_m2": 12.0, "covered_m2": 3.6, "missing_m2": 8.4, "extra_m2": 0.0}),
+])
+def test_existing_wall_partly_covering_is_asked_with_the_missing_and_extra_areas(answer, wall, cover):
+    got = _build(answer, walls=(wall,))
+    assert got["status"] == "ask" and got["code"] == "existing_wall", got
+    assert {k: got["cover"][k] for k in cover} == pytest.approx(cover)
+    assert got["cover"]["walls"] == 1
+
+
+def test_existing_wall_outside_the_section_does_not_stop_building():
+    # 重なり 0: 隣の通りの壁（y=2.0）・同じ通りの隣の区間（柱の向こう 4.9〜8.0）・上の階の壁（z 3.6〜）
+    walls = (Box(0.3, 4.3, 1.9, 2.1, 0.0, 3.0), Box(4.9, 8.0, -0.1, 0.1, 0.0, 3.0), Box(0.3, 4.3, -0.1, 0.1, 3.6, 6.6))
+    got = _build(WallAnswer("full"), walls=walls)
+    assert got["status"] == "build", got
+    assert got["wall"]["width"] == 4.0 and got["wall"]["height"] == 3.0
+
+
 def test_short_column_answer_says_which_end_and_how_much_is_missing():
     # 終わりの端の柱が 0.4 から 2.5 まで（壁の内法 0〜3.0）→ 下に 0.4・上に 0.5 空く。始まりの端は高さ全体にある
     got = _build(WallAnswer("koshi", koshi=0.9), columns=[COLS[0], Box(4.3, 4.9, -0.3, 0.3, 0.4, 2.5)])

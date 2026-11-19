@@ -226,3 +226,14 @@ async def test_sync_failure_does_not_stop_the_calculation(async_db_session, monk
     monkeypatch.setattr(wall_answer_apply, "sync_answered_walls", broken)
     got = await calculation_tasks.sync_walls_before_calculation(async_db_session, str(uuid4()))
     assert got == {"status": "error", "changed": False, "error": "RuntimeError"}
+
+
+def test_summary_counts_sections_counted_by_an_existing_wall():
+    # 段A の A-4: 既にある壁で数えた区間は、作った・聞いたと別に数と面積（答えの形の片面）を残す
+    plan = {"create": [], "update": [], "delete": [{"id": "w1", "key": "k1", "why": "covered_by_existing"}],
+            "keep": [], "held": [], "asks": [{"key": "k3", "code": "existing_wall"}], "unmatched": [], "pages": {},
+            "covered": [{"key": "k1", "code": "existing_wall_covers", "cover": {"target_m2": 3.51}},
+                        {"key": "k2", "code": "existing_wall_covers", "cover": {"target_m2": 12.0}}]}
+    got = wall_answer_apply.summary(plan, 3)
+    assert got["covered"] == 2 and got["covered_m2"] == 15.51
+    assert got["asks_by"] == {"existing_wall": 1} and got["deleted_why"] == {"covered_by_existing": 1}

@@ -149,7 +149,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
     （呼ぶ側が今の図面の物・壁の材料が今と同じ物に絞る）。frames: 取込の頁の対応 {図面の id: {頁: frame}}。
 
     戻り値 {"create": [{key, floor_id, name, values, opening, mark}], "update": [{id, key, floor_id, values, opening,
-    mark}], "delete": [{id, key, why}], "keep": [id], "held": [{id, key, why}], "asks": [{key, code, reason}],
+    mark}], "delete": [{id, key, why}], "keep": [id], "held": [{id, key, why}], "asks": [{key, code, reason[, cover]}],
+    "covered": [{key, code, cover}]（印の無い既にある壁が答えの形を覆うので作らない区間・A-4）,
     "unmatched": [key], "pages": {...}, "skipped_members": {...}}。values は部材の列（pos_z は階の高さからの値）"""
     elevations = {str(k): float(v) for k, v in elevations.items() if _float(v) is not None}
     marked: dict[str, list[Mapping[str, Any]]] = {}
@@ -166,9 +167,10 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
     stories: dict[str, Any] = {}
 
     out: dict[str, Any] = {"create": [], "update": [], "delete": [], "keep": [], "held": [], "asks": [],
-                           "unmatched": [], "pages": pages, "skipped_members": skipped}
+                           "covered": [], "unmatched": [], "pages": pages, "skipped_members": skipped}
     desired: dict[str, dict[str, Any]] = {}
     held_keys: set[str] = set()
+    covered_keys: set[str] = set()
     for key, group in marked.items():
         for member in group:
             why = _hold_reason(member)
@@ -200,8 +202,16 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             stories[floor_id] = story_boxes(boxes, levels, elevation)
         got = build_section(stories[floor_id], made["section"], to_wall_answer(answer), place=hit["band"].get("place"),
                             grid_line=made["grid_line"], face_mm=hit["face_mm"])
+        if got["status"] == "covered":
+            # 既にある壁（印の無い壁）が答えの形を覆う → 作らない（二重に数えない・段A の A-4）
+            out["covered"].append({"key": key, "code": got["code"], "cover": got["cover"]})
+            covered_keys.add(key)
+            continue
         if got["status"] != "build":
-            out["asks"].append({"key": key, "code": got.get("code"), "reason": got.get("reason")})
+            ask = {"key": key, "code": got.get("code"), "reason": got.get("reason")}
+            if "cover" in got:
+                ask["cover"] = got["cover"]
+            out["asks"].append(ask)
             continue
         values = {**{k: float(got["wall"][k]) for k in VALUE_FIELDS}}
         values["pos_z"] = round(values["pos_z"] - elevation, 4)
@@ -221,8 +231,9 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         for member in rest:
             out["delete"].append({"id": str(member["id"]), "key": key, "why": "duplicate"})
         if want is None:
-            out["delete"].append({"id": str(first["id"]), "key": key,
-                                  "why": "answer_removed" if key not in answers else "cannot_build"})
+            why = ("answer_removed" if key not in answers
+                   else "covered_by_existing" if key in covered_keys else "cannot_build")
+            out["delete"].append({"id": str(first["id"]), "key": key, "why": why})
             continue
         old = mark_of(first) or {}
         if old.get("fingerprint") == want["mark"]["fingerprint"] and _same_values(first, want["floor_id"],
