@@ -100,6 +100,33 @@ def test_missing_walls_are_found_and_the_range_holds_the_removed_wall_formwork()
     assert [c["result"] for c in checks if c["watch"] == "expected_walls"] == ["suspect"]
 
 
+def test_waist_walls_along_the_whole_perimeter_still_raise_missing_walls_by_face():
+    """腰壁（全長に開口・型枠は低い）だけで外周を一周しても、壁の長さでなく面で比べるので気づく（2026-11-19 段A の (c)。
+    岐阜で答えの壁 48 枚を入れたら、長さだけが満額で入って見張りが黙った）"""
+    waist = (SPAN - 0.6) * 0.65 * 2          # 腰壁 1 枚の型枠（高さ 0.65m・両面）
+    members, floors = building(wall_area=waist)
+    suspicions, checks = run(members, floors)
+    assert kinds(suspicions) == ["expected_walls"]
+    found = suspicions[0]
+    complete, _ = building()
+    missing = sum(m["adopted"] for m in complete if m["type"] == "WAL") - waist * 10 * 3
+    assert found.low_m2 <= missing <= found.high_m2 + 1e-6
+    assert "長さ" in found.evidence and "面" in found.evidence
+    assert [c["result"] for c in checks if c["watch"] == "expected_walls"] == ["suspect"]
+
+
+def test_walls_without_a_saved_area_count_by_their_box_face():
+    """型枠の値が未だ無い壁（計算前・要確認）は、箱の両面で数える（0 として疑いを出さない）"""
+    members, floors = building()
+    for m in members:
+        if m["type"] == "WAL":
+            m.pop("adopted")
+    suspicions, checks = run(members, floors, cues={})
+    assert suspicions == []
+    detail = next(c["detail"] for c in checks if c["watch"] == "expected_walls")
+    assert "型枠の値が無い壁 30 枚" in detail
+
+
 def test_one_story_building_and_a_tank_raise_nothing():
     members, floors = building(levels=(("1F", 0.0), ("RF", 4.0)), walls=False, stairs=False, parapet=False)
     suspicions, _ = run(members, floors)

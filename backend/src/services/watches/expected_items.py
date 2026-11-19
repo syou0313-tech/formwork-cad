@@ -4,7 +4,7 @@
 台帳 2・3（岐阜: 地上の壁・階段・パラペット・立上り・設備基礎が無いまま合計を出した）を閉じるための見張り。
 - 階段: 床の高さが 3 つ以上（2 階建て以上）なのに階段の部材が 0
 - パラペット・立上り: 3 つ以上の床の高さを持つ建物（または図面に「パラペット」「立上り」）の屋上の外周に 0
-- 地上の壁: 柱と梁の建物で、壁の長さが外周に比べて極端に少ない
+- 地上の壁: 柱と梁の建物で、壁の型枠の面が外周の見込みの面に比べて極端に少ない（長さでなく面で比べる。腰壁は長さが満額でも面は少ない）
 - EV のピット・設備基礎: 図面に「EV」「設備基礎」があるのに部材が 0（文字を読んでいない図面では比べない）
 - 計算の仕組みでは区分しない物（デッキ・断熱兼用型枠・打放・化粧打放・箱抜・構造スリット）: 図面に記載があれば、
   帳票の数え方を見積条件の文にする（知らせるだけ。型枠の区分で指定すれば消える）
@@ -39,6 +39,11 @@ def _area(level: dict) -> float:
 
 def _length(box) -> float:
     return max(box.x1 - box.x0, box.y1 - box.y0)
+
+
+def _wall_face(box) -> float:
+    """壁の型枠の面。保存された型枠の値（開口を引いた後）があればそれ、無ければ箱の両面（開口は引けない）"""
+    return box.adopted if box.adopted is not None else _length(box) * (box.z1 - box.z0) * 2
 
 
 def _where(cues: dict[str, list], key: str) -> str:
@@ -168,7 +173,9 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
             checks.append(dict(watch="expected_parapet", label=LABEL, target="屋上のパラペット・立上り", result="suspect",
                                detail=f"外周 約 {perimeter:,.0f}m に 0 個"))
 
-    # 3. 地上の壁（柱と梁の建物で、壁の長さが外周に比べて極端に少ない）
+    # 3. 地上の壁（柱と梁の建物で、壁の型枠の面が外周の見込みの面に比べて極端に少ない）。2026-11-19 までは壁の長さを
+    # 外周と比べていたが、全長に開口のある腰壁でも長さが満額で入り、壁の大半が無いのに黙った（岐阜・段A の (c)）。
+    # 指紋は前と同じ材料（長さ）のままにし、答えた疑いを作り直さない
     stories = list(zip(frame, frame[1:]))
     columns = [b for b in boxes if b.type == "COL"]
     if not stories or not columns:
@@ -176,6 +183,7 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
                            detail="柱と床の高さ 2 つ以上の建物でないので比べない"))
     else:
         total_perimeter = wall_length = existing = net = 0.0
+        unsaved = 0
         for lower, upper in stories:
             perimeter = _exterior_length(lower["footprint"])
             boundary = lower["footprint"].boundary
@@ -189,10 +197,13 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
             walls = [b for b in boxes if b.type in WALL_TYPES and lower["level"] - tol <= (b.z0 + b.z1) / 2 <= upper["level"] + tol]
             total_perimeter += perimeter
             wall_length += sum(_length(w) for w in walls)
-            existing += sum(w.adopted or 0.0 for w in walls)
+            existing += sum(_wall_face(w) for w in walls)
+            unsaved += sum(1 for w in walls if w.adopted is None)
             net += max(0.0, perimeter - column_length) * max(0.0, height - beam) * 2
-        share = wall_length / total_perimeter if total_perimeter > 0 else 1.0
-        detail = f"外周 計 約 {total_perimeter:,.0f}m に対し、壁 計 約 {wall_length:,.0f}m（{share:.0%}）"
+        share = existing / net if net > 0 else 1.0
+        detail = (f"外周 計 約 {total_perimeter:,.0f}m・見込みの面 約 {net:,.0f}㎡ に対し、壁の型枠の面 約 {existing:,.0f}㎡"
+                  f"（{share:.0%}・壁の長さ 計 約 {wall_length:,.0f}m）"
+                  + (f"。型枠の値が無い壁 {unsaved} 枚は箱の両面で数えた（開口を引いていない）" if unsaved else ""))
         if share >= t["wall_share_flag"]:
             checks.append(dict(watch="expected_walls", label=LABEL, target="地上の壁", result="ok", detail=detail))
         else:

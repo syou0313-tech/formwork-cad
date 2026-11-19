@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="0.242" timestamp="2026-11-19T02:56:39.026845+00:00" hostname="d1bfced01208"><testcase classname="tests.test_watch_expected_items" name="test_complete_building_raises_nothing" time="0.028" /><testcase classname="tests.test_watch_expected_items" name="test_missing_stairs_are_found_with_a_range" time="0.007" /><testcase classname="tests.test_watch_expected_items" name="test_missing_parapets_are_found_from_the_roof_perimeter" time="0.007" /><testcase classname="tests.test_watch_expected_items" name="test_missing_walls_are_found_and_the_range_holds_the_removed_wall_formwork" time="0.007" /><testcase classname="tests.test_watch_expected_items" name="test_waist_walls_along_the_whole_perimeter_still_raise_missing_walls_by_face" time="0.007"><failure message="AssertionError: assert [] == ['expected_walls']&#10;  &#10;  Right contains one more item: 'expected_walls'&#10;  &#10;  Full diff:&#10;  + []&#10;  - [&#10;  -     'expected_walls',&#10;  - ]">tests/test_watch_expected_items.py:109: in test_waist_walls_along_the_whole_perimeter_still_raise_missing_walls_by_face
+    assert kinds(suspicions) == ["expected_walls"]
+E   AssertionError: assert [] == ['expected_walls']
+E     
+E     Right contains one more item: 'expected_walls'
+E     
+E     Full diff:
+E     + []
+E     - [
+E     -     'expected_walls',
+E     - ]</failure></testcase></testsuite></testsuites>

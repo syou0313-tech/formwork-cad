@@ -38,7 +38,7 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "stair_m2_high": 35.0,               # 同じ（上限。幅の広い階段・高い階高）
     "parapet_height_low_m": 0.3,         # 屋上の立上りの高さ（下限）
     "parapet_height_high_m": 1.2,        # パラペットの高さ（上限）
-    "wall_share_flag": 0.3,              # 壁の長さが外周のこの割合未満なら「地上の壁が少ない」
+    "wall_share_flag": 0.3,              # 壁の型枠の面が外周の見込みの面のこの割合未満なら「地上の壁が少ない」（2026-11-19 まで長さ）
     "wall_opening_high": 0.6,            # 外周の壁の開口（窓など）の割合の上限（見込みの下限に使う）
     "elevator_m2_low": 15.0,             # EV のピット 1 か所の型枠（下限）
     "elevator_m2_high": 40.0,            # 同じ（上限）

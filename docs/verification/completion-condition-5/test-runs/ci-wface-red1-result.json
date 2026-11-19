@@ -1,0 +1,38 @@
+{
+ "started_at_utc": "2026-11-19T02:56:22.459525+00:00",
+ "label": "wface-red1",
+ "git_head": "29d9a05cc2da292c99d627937e6343ca798c9a22",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/tests/test_watch_expected_items.py"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "6e46f60e212a47572db9dffe7c0faf0be8a1202499d1aa337fcea6390fb23fd4",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 1,
+ "seconds": 6.9,
+ "alembic_ran": true,
+ "summary_line": "=================== 1 failed, 4 passed, 2 warnings in 0.24s ====================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "1",
+   "skipped": "0",
+   "tests": "5",
+   "time": "0.242",
+   "timestamp": "2026-11-19T02:56:39.026845+00:00",
+   "hostname": "d1bfced01208"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-19T02:56:42.348655+00:00"
+}
