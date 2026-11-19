@@ -9,6 +9,7 @@
 | 継続・現在の状態 | `HANDOFF.md` 先頭の最新項目 → `CURRENT_PLAN` ブロック → 対応する `docs/verification/<日付>-*/README.md` |
 | 完成の線（何が終われば完成か・作業の選び方） | `docs/COMPLETION_LINE.md`（6 条件と線を守る決まり）、`docs/SECOND_VERSION_LIST.md`（第 2 版の一覧）、`HANDOFF.md` 先頭の 6 条件の達成状況 |
 | 反省と描き方の知識（**開発の最初に読む**） | `docs/LESSONS.md`（反省の台帳。閉じていない反省には守りを作る）、`docs/DRAWING_CONVENTIONS.md`（図面の描き方の知識。新しく分かった描き方はここに足す） |
+| 拾う物の一覧（部位ごとに型枠の計算に要る数字・載る図面・今の得方） | `docs/PICKUP_LIST.md`（拾いこぼしの見張りはこの `P-` の番号で数える） |
 | 数量計算・丸め・控除（仕様正典） | `docs/formwork_calculation_explanation.md`、`docs/bottom-formwork-area.md`、対象 service（`backend/src/services/estimation_service.py` 等）と test |
 | 2D/3D の位置・選択・通り芯 | `docs/anchor-system-design.md`、`frontend/src/store/useProjectStore.ts`、FabricCanvas / ThreeCanvas |
 | 図面の読取（頁の仕分け・符号の一覧を使う伏図の読取・梁の区画からの床板） | `docs/verification/2026-11-11-real-reading/README.md`、`backend/src/services/label_anchored_extraction_service.py`・`drawing_text_reading.py`・`slab_bays.py` |
