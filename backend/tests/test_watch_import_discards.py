@@ -305,3 +305,20 @@ def test_small_areas_in_the_record_note_are_not_rounded_to_zero():
     tiny = {**entry, "open_area_m2": 0.04, "void_bays": 0, "conflict_bays": 0}
     _suspicions, _checks, _explained, notes = discard_findings([tiny], _floors(), [], [])
     assert "梁で閉じない区画 1 件 0.05㎡ 未満" in notes["f1"] and "約 0㎡" not in notes["f1"]
+
+
+def test_odd_symbol_words_are_kept_in_the_record_and_asked_with_their_reason():
+    """符号の形に合わず読まなかった語（「2G1」「G1・G2」）は、取込の記録に件数・理由・語を残し、部材にならない符号の
+    疑いで聞く（優先表 C0 (1)・黙って捨てない）。件数は語の一覧を切り詰める前の数"""
+    reading = {"odd_symbols": {"count": 30, "by_reason": {"LIST": 28, "LEADING_NUMBER": 2},
+                               "texts": [f"G{i}・G{i + 1}" for i in range(28)] + ["2G1"]}}
+    entry = entry_from("f1", "d1", 39, reading, [], "now")
+    assert entry["odd_symbols"] == 30 and entry["odd_symbol_reasons"] == {"LIST": 28, "LEADING_NUMBER": 2}
+    assert len(entry["odd_symbol_texts"]) == 20, "語の一覧は 20 まで。件数は切る前の 30"
+    suspicions, _, _, _ = discard_findings([entry], _floors(), [], [])
+    [asked] = [s for s in suspicions if s.kind == "discard_symbols"]
+    assert asked.handling == "ask"
+    assert "読まなかった語 30 件" in asked.evidence and "並べた書き方（G1・G2） 28 件" in asked.evidence
+    assert "頭に数字の付いた書き方（2G1） 2 件" in asked.evidence
+    old = discard_findings([entry_from("f1", "d1", 3, READING, [], "now")], _floors(), [], [])[0]
+    assert all("読まなかった語" not in s.evidence for s in old), "古い記録（odd_symbols の無い記録）は前のまま"

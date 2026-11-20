@@ -20,6 +20,8 @@ import unicodedata
 
 from typing import Any
 
+from src.services.drawing_text_reading import ODD_REASON_TEXT, strip_brackets
+
 from .core import Option, Suspicion, amount_number, fingerprint_of
 
 SETTING_DISCARDS = "import_discards"
@@ -48,6 +50,7 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
     details = {w.get("code"): (w.get("detail") or {}) for w in warnings or [] if isinstance(w, dict)}
     steel = details.get("W_STEEL_MEMBERS_SKIPPED") or {}
     ended = details.get("W_COLUMNS_END_BELOW") or {}
+    odd = r.get("odd_symbols") if isinstance(r.get("odd_symbols"), dict) else {}
     entry = {
         "floor_id": str(floor_id), "drawing_id": str(drawing_id) if drawing_id else None, "page": _int(page), "at": at,
         "open_regions": _int(r.get("bay_open_regions")), "open_area_m2": _float(r.get("bay_open_area")),
@@ -60,9 +63,13 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
         "columns_removed": _int(ended.get("removed")),
         "columns_removed_symbols": sorted(str(s) for s in (ended.get("symbols") or {}))[:MAX_NAMES],
         "skipped_floors": [str(f) for f in (skipped_floors or [])][:MAX_NAMES],
+        # 符号の表の符号を含むのに、符号の形に合わず部材の候補にしなかった語（「2G1」「G1・G2」。件数は切り詰める前の数）
+        "odd_symbols": _int(odd.get("count")),
+        "odd_symbol_reasons": {str(k): _int(v) for k, v in (odd.get("by_reason") or {}).items() if _int(v)},
+        "odd_symbol_texts": [str(t) for t in odd.get("texts") or []][:MAX_NAMES],
     }
     has_content = any(entry[key] for key in ("open_regions", "void_bays", "conflict_bays", "unplaced_symbols",
-                                             "steel", "columns_removed", "skipped_floors"))
+                                             "steel", "columns_removed", "skipped_floors", "odd_symbols"))
     return entry if has_content else None
 
 
@@ -206,19 +213,19 @@ def page_symbol_candidates(drawings: list[dict], records: dict[str, dict], floor
 
 # 符号の前後の括弧（取込は括弧つきの符号を「【FG1】」「≪FG1B≫」の文字のまま残す）。部材・対象外の印は括弧の無い符号なので、
 # 外してから比べる（2026-11-13・括弧つきの梁。外さないと、部材がある符号・対象外にした符号がまた疑いに出る）
-_EDGE_BRACKETS = re.compile(r"^[\[<【(〔〈≪《]+|[\]>】)〕〉≫》]+$")
+# 括弧の種類は取込と同じ部品（drawing_text_reading.strip_brackets）で決める（2026-11-20）
 
 
 def _key(symbol: str) -> str:
     from src.services.unplaced_labels import symbol_key
-    return symbol_key(_EDGE_BRACKETS.sub("", unicodedata.normalize("NFKC", str(symbol or "")).strip()))
+    return symbol_key(strip_brackets(symbol))
 
 
 def schedule_symbol(symbol: str) -> str:
     """符号の表を引く鍵。符号の表は大文字にそろえて保存する（member_schedule_service.normalize_symbol）ので、
     図面の「cb50A」でも表の「CB50A」を引く。部材があるかの比べ（_key）は大文字と小文字を区別したまま"""
     from src.services.member_schedule_service import normalize_symbol
-    return normalize_symbol(_EDGE_BRACKETS.sub("", unicodedata.normalize("NFKC", str(symbol or "")).strip()))
+    return normalize_symbol(strip_brackets(symbol))
 
 
 def _area_text(area_m2: float) -> str:
@@ -317,8 +324,11 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                            and _key(s) not in present.get(floor_id, set())})
         from_words = {s: i for s, i in (words_missing.get(floor_id) or {}).items()
                       if _key(s) not in {_key(u) for u in unplaced}}
-        if unplaced or from_words:
-            listed = "・".join([*unplaced, *from_words][:10]) + (" ほか" if len(unplaced) + len(from_words) > 10 else "")
+        odd_count = sum(_int(e.get("odd_symbols")) for e in items)
+        odd_texts = sorted({t for e in items for t in e.get("odd_symbol_texts") or []})
+        if unplaced or from_words or odd_count:
+            named = [*unplaced, *from_words, *odd_texts]
+            listed = "・".join(named[:10]) + (" ほか" if len(named) > 10 else "")
             said = []
             if unplaced:
                 said.append(f"取込で、図面に書かれた符号 {len(unplaced)} 件が部材になりませんでした"
@@ -333,6 +343,14 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 shared = sorted({f for i in from_words.values() for f in i.get("page_floors") or []})
                 if shared:
                     said.append(f"この頁には {'・'.join(shared)} の伏図もあり、符号の一部はその階の物かもしれません")
+            if odd_count:
+                reasons: dict[str, int] = {}
+                for e in items:
+                    for reason, n in (e.get("odd_symbol_reasons") or {}).items():
+                        reasons[reason] = reasons.get(reason, 0) + _int(n)
+                reason_text = "・".join(f"{ODD_REASON_TEXT.get(k, k)} {n} 件" for k, n in sorted(reasons.items()))
+                said.append(f"符号の表の符号を含むのに、書き方が符号の形に合わず読まなかった語 {odd_count} 件"
+                            f"（{'・'.join(odd_texts[:10])}{' ほか' if len(odd_texts) > 10 else ''}。{reason_text}）")
             suspicions.append(Suspicion(
                 key=f"discard_symbols:{floor_id}", kind="discard_symbols", title=f"{name}の部材にならない符号",
                 location={"floors": [name], "floor_id": floor_id},
@@ -346,7 +364,8 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 recommended=None, convention=10,
                 # 図面の文字の符号が無い時は前と同じ指紋（答えた疑いを出し直さない）
                 fingerprint=fingerprint_of(["discard_symbols", floor_id, unplaced]
-                                           + ([sorted(from_words)] if from_words else []))))
+                                           + ([sorted(from_words)] if from_words else [])
+                                           + ([odd_texts] if odd_texts else []))))
         if total["steel"]:
             symbols = sorted({s for e in items for s in e.get("steel_symbols") or []})
             suspicions.append(Suspicion(

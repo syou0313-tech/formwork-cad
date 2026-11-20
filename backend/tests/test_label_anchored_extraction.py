@@ -165,6 +165,21 @@ class TestCandidateLabels:
         assert stats["steel_skipped"] == 1 and stats["steel_symbols"] == ["sb1"], "鉄骨は数が付いていても対象外"
         assert stats["top_values"] == 2
 
+    def test_odd_symbol_forms_with_a_schedule_symbol_are_recorded_with_a_reason(self):
+        """符号の表の符号を含むのに形に合わない語（「2G1」「G1・G2」など）は、候補にせず、理由ごとの件数と語を記録に返す。
+        符号の表に無い語（通り芯の範囲「X1〜X3」）・鉄骨だけの語は記録しない（優先表 C0 (1)・黙って捨てない）"""
+        words = [word("2G1", 100, 300), word("G1・b1", 200, 300, w_px=60), word("B1'", 300, 300),
+                 word("W15〜G1", 400, 300, w_px=60), word("G1B1", 500, 300), word("X1〜X3", 600, 300, w_px=60),
+                 word("sb1・sb2", 700, 300, w_px=60), word("≪G1≫", 800, 300), word("b1,", 900, 300)]
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(SCHEDULE))
+        assert [(label.text, label.symbol) for label in labels] == [("≪G1≫", "G1"), ("b1", "b1")], \
+            "≪ ≫ と後ろの「,」は符号の形（見張りの数えと同じ部品）"
+        assert stats["odd_symbols"] == {
+            "count": 5, "by_reason": {"LEADING_NUMBER": 1, "LIST": 1, "PRIME": 1, "RANGE": 1, "COMPOUND": 1},
+            "texts": ["2G1", "B1'", "G1B1", "G1・b1", "W15〜G1"]}
+        _, plain = LabelAnchoredExtractionService.candidate_labels(plan_words(), schedule_types_by_symbol(SCHEDULE))
+        assert "odd_symbols" not in plain, "形に合わない語が無ければ出さない"
+
     def test_vertical_text_is_marked(self):
         labels, _ = LabelAnchoredExtractionService.candidate_labels(
             [word("PG1", 100, 300, w_px=10, h_px=30), word("B1", 300, 300)], {})

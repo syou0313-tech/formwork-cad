@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 from uuid import uuid4
 
-from src.services.drawing_text_reading import split_top_value
+from src.services.drawing_text_reading import strip_brackets, symbol_word
 from src.services.face_classes import symbol_key
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
 
@@ -49,9 +49,8 @@ DEFAULT_DISMISS_REASON = {
     REASON_STEEL: "鉄骨の部材（型枠の対象外）",
 }
 
-# 符号だけで 1 語になっている文字（label_anchored_extraction_service.SYMBOL_PATTERN と同じ形）
-_LABEL_TEXT = re.compile(r"^[\[<【(〔〈]?([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[\]>】)〕〉]?$")
-_BRACKETS = re.compile(r"^[\[<【(〔〈]|[\]>】)〕〉]$")
+# 符号だけで 1 語になっている文字の形は、取込と同じ部品（drawing_text_reading.symbol_word）で決める。2026-11-20 まで
+# この場所に写しがあり、≪ ≫ 《 》 の括弧を知らなかった（取込が候補にした符号を、受け皿は符号と見なかった）
 # 符号表に無い符号として出すのは、部材の符号によくある頭文字の時だけ（鉄筋の D13・厚さの t150 などの注記を出さない）
 _KNOWN_PREFIX = re.compile(r"^(?:FCG|FCB|FG|FB|FS|FCS|CS|CG|CB|PG|PB|F|C|G|B|S|W|EW|KW)\d{1,3}[A-Z]{0,2}$", re.IGNORECASE)
 TYPE_BY_PREFIX = {"FCG": "FGB", "FCB": "FGB", "FG": "FGB", "FB": "FGB", "FS": "SLB", "FCS": "SLB", "CS": "SLB",
@@ -92,11 +91,7 @@ def _rect(member: Mapping[str, Any]) -> tuple[float, float, float, float]:
 
 def bare_symbol(text: Any) -> str:
     """図面の文字 → 括弧を外した符号（大文字・小文字は図面どおり）。符号の形でなければ空文字"""
-    normalized = split_top_value(unicodedata.normalize("NFKC", str(text or "")).strip())[0]   # 「B1(-100)」→ B1
-    match = _LABEL_TEXT.match(normalized)
-    if match:
-        return match.group(1)
-    return ""
+    return symbol_word(text) or ""     # 「B1(-100)」→ B1（描き方の知識 39）
 
 
 def suggested_type(symbol: str, schedule_types: Iterable[str] | None) -> tuple[str | None, str | None]:
@@ -231,8 +226,7 @@ def schedule_labels(
             # 符号表にある符号は、符号の形でなくても候補にする（「TC」「階段A」など）。1 文字の符号は候補にしない
             # （鉄骨の表の「A」「C」「G」が、通り芯や断面の記号の 1 文字に当たって、1 つの階で 60 か所を超えた。
             # 2026-11-11 実測）
-            text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
-            symbol = _BRACKETS.sub("", _BRACKETS.sub("", text))
+            symbol = strip_brackets(word.get("text"))
             if len(symbol) < 2 or normalize_symbol(symbol) not in schedule_types:
                 continue
         key = normalize_symbol(symbol)

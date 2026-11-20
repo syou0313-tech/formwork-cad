@@ -366,5 +366,10 @@
   試験: `test_drawing_text_reading.py`・`test_label_anchored_extraction.py`・`test_watch_beam_tops.py`・`test_unplaced_labels.py`・`test_reading_checks.py` の新しい 29 件。
   残り（決定の 2・次の段）: 頁の文字から先に数えた符号が、全部「部材になった」か「理由付きで捨てた（`import_discards`）」かを突き合わせ、
   合わなければ見張りが知らせる形（わざと抜く試験で守る）。今回の直しは「この形」を拾うだけで、まだ知らない別の形の語が落ちても気づけない。
+- 守りの 2（2026-11-20 第 39 回・優先表 C0 (1)）: 符号の形の写し（取込・見張りの数え・受け皿・取込の記録の括弧の外し方）を
+  `drawing_text_reading.symbol_word`・`strip_brackets` の 1 か所にまとめた（写しは括弧の種類・数・後ろの「,」で食い違っていた）。3 つが同じ語を同じ符号に
+  数える試験を置いた（`test_the_take_the_watch_count_and_the_unplaced_labels_agree_on_the_symbol_shape`）。符号の表の符号を含むのに形に合わない語
+  （「2G1」「G1'」「B1A2」「W15〜W20」「G1・G2」）は、候補にしないが、理由ごとの件数と語を取込の記録（`odd_symbols`）に残し、見張り
+  「部材にならない符号」が聞く（`odd_symbol_form`）。まだ知らない別の形（符号の表の符号を含まない語）は、突き合わせの段で閉じる。
 - 次から自分で見つけられるか: この形は見張りの数えに入った（部材が 0 本の符号は、見張りの「部材になっていない符号」が数える）。
   別の形の取りこぼしは、決定の 2 の突き合わせが入るまで見つけられない。状態: 一部閉じた（突き合わせの段で閉じる）。

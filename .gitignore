@@ -93,3 +93,6 @@ docs/customer-materials/handover/
 # Playwright の実行結果
 frontend/test-results/
 frontend/playwright-report/
+
+# 試験の結果の丸ごとの保存は git に足さない（2026-11-20 優先表 C-準備 (3)）。結果は docs/verification/test-history.tsv の 1 行で残す。既に追跡している分は残す
+docs/verification/**/test-runs/

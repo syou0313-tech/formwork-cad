@@ -380,3 +380,10 @@ class TestDismissal:
         entry = {**self.make(), "page_x": "0.3"}
         open_items, closed = split_dismissed(self.candidates(), [entry], FLOOR, DRAWING, 39)
         assert (len(open_items), len(closed)) == (3, 0)
+
+
+def test_bare_symbol_knows_every_bracket_of_the_take():
+    """取込が候補にする括弧（≪ ≫ 《 》 も）を受け皿も外す（2026-11-20 まで受け皿の写しが ≪ ≫ 《 》 を知らなかった）"""
+    from src.services.unplaced_labels import bare_symbol
+    assert [bare_symbol(t) for t in ["≪FG1B≫", "《G2》", "<<B5>>", "B6,", "B1(-100)", "2G1"]] == [
+        "FG1B", "G2", "B5", "B6", "B1", ""]

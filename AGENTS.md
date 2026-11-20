@@ -6,7 +6,7 @@
 
 | 作業 | 参照先 |
 |---|---|
-| 継続・現在の状態 | `HANDOFF.md` 先頭の最新項目 → `CURRENT_PLAN` ブロック → 対応する `docs/verification/<日付>-*/README.md` |
+| 継続・現在の状態 | `HANDOFF.md` 先頭の「現在地」→ 最新の項目 → `CURRENT_PLAN` ブロック → 対応する `docs/verification/<日付>-*/README.md` |
 | 完成の線（何が終われば完成か・作業の選び方） | `docs/COMPLETION_LINE.md`（6 条件と線を守る決まり）、`docs/SECOND_VERSION_LIST.md`（第 2 版の一覧）、`HANDOFF.md` 先頭の 6 条件の達成状況 |
 | 反省と描き方の知識（**開発の最初に読む**） | `docs/LESSONS.md`（反省の台帳。閉じていない反省には守りを作る）、`docs/DRAWING_CONVENTIONS.md`（図面の描き方の知識。新しく分かった描き方はここに足す） |
 | 拾う物の一覧（部位ごとに型枠の計算に要る数字・載る図面・今の得方） | `docs/PICKUP_LIST.md`（拾いこぼしの見張りはこの `P-` の番号で数える） |
@@ -70,11 +70,15 @@
 
 ## 引き継ぎ
 
-- `HANDOFF.md` 先頭に「日時・branch/commit・やったこと・検証と結果・未確認・次の一手」を追記（新しい順）。
+- `HANDOFF.md` の先頭の「現在地」（今の commit・完成の 6 条件の済と未・段の進み・次の一手・未回答の問いの番号）は、毎回**書き換える**（追記しない）。
+- その下の項目は、検証まで済んだ 1 区切りにつき 1 項目・15 行以内（日時・branch/commit・やったこと・検証と結果・未確認・次の一手。新しい順）。検証や反映だけを行った回は、直前の項目に書き足す。
+- 項目が 10 を超えたら、古い物を `docs/history/` へ移す（2026-11-20 までの分は `docs/history/HANDOFF-until-2026-11-20.md`）。
+- 区切りが付いたら commit する。記録だけの commit を重ねず、コードの commit に記録を含める。
+- 試験の結果の丸ごとの保存（`docs/verification/**/test-runs/`）は git に足さない（`.gitignore`・今ある分は残す）。結果は `docs/verification/test-history.tsv` の 1 行で残す（`docs/verification/completion-condition-1/run_ci_backend.py` が流すたびに足す）。
 - `.company` への報告は案件直下 `REPORT.md` 先頭に追記（直接 `.company` を更新してもよい）。
 - 証跡 JSON・再現 script は `docs/verification/` に置き、顧客原本は repo に入れない。
 
 ## 読まなくていいもの
 
 - `DOCKER_GUIDE.md`、ルートの `docker-compose.yml`/`Dockerfile`/`requirements.txt`/`alembic/`/`tests/`/`scripts/*.py`（2025-12 SQLite PoC 期の legacy）、`docs/archive/`、`.agent/`（存在しない project_state.md を参照）。
-- `HANDOFF.md` の「現在の状態」以降（Sprint 0〜2 の履歴）、`REPORT.md` 全文、`docs/2026-07-31-product-audit.md`、旧 Architect OS（`~/.claude/docs/architect-os-reference.md`）全文。
+- `docs/history/` の古い引き継ぎ（必要な項だけ grep で引く。Sprint 0〜2 の履歴を含む）、`REPORT.md` 全文、`docs/2026-07-31-product-audit.md`、旧 Architect OS（`~/.claude/docs/architect-os-reference.md`）全文。

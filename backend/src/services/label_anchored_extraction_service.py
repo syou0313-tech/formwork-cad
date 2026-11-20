@@ -34,16 +34,17 @@ from uuid import UUID
 from src.config import settings
 from src.core.error_codes import user_message
 from src.services.drawing_text_reading import (
-    beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets, split_top_value,
+    beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets,
+    WORD_PUNCT, odd_symbol_form, split_top_value, strip_brackets, symbol_word,
 )
 from src.services.member_schedule_service import STEEL_TYPE, is_small_beam_symbol, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
 logger = logging.getLogger(__name__)
 
-# 符号だけで 1 語になっている文字（B1・b70B・【b70】・<b80>・PG1A・FS65A）。文の中の符号は 1 語にならないので入らない
-SYMBOL_PATTERN = re.compile(r"^[\[<【(〔〈≪《]?([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[\]>】)〕〉≫》]?$")
-_BRACKETS = re.compile(r"^[\[<【(〔〈≪《]|[\]>】)〕〉≫》]$")
+# 符号だけで 1 語になっている文字（B1・b70B・【b70】・<b80>・PG1A・FS65A）。文の中の符号は 1 語にならないので入らない。
+# 形は drawing_text_reading.symbol_word の 1 か所で決める（見張りの数え・受け皿と同じ部品。2026-11-20）
+MAX_ODD_TEXTS = 50
 # 括弧が符号と別の語に分かれて入る図面がある（縦書きの符号の上下の「【」「】」、縦に並んだ符号の間の「><」）。
 # 括弧の拾い方は見張りと同じ部品（drawing_text_reading.label_brackets）を使い、符号の文字に括弧をつなぐ
 # （2026-11-13: 岐阜の基礎伏図の 57 か所・2 階伏図の【 】32 か所などで括弧が落ち、括弧つきの梁にも既定の天端が入った）
@@ -154,27 +155,31 @@ class LabelAnchoredExtractionService:
 
         候補にするもの: 符号表にある符号、または符号の形をした 1 語。符号の後ろに丸括弧の数の付いた語（「B1(-100)」・
         梁の天端。描き方の知識 39）は、数を外した符号で判断し、文字には数を残す（beam_top_for が天端に使う）。
-        候補にしないもの: 符号表で鉄骨の部材になっている符号（型枠の対象外。件数と符号を返す）。
+        候補にしないもの: 符号表で鉄骨の部材になっている符号（型枠の対象外。件数と符号を返す）。符号の表の符号を含むのに
+        符号の形に合わない語（「2G1」「G1'」「B1A2」「W15〜W20」「G1・G2」）は、理由ごとの件数と語を odd_symbols に返す。
         """
         found: list[tuple[float, float, str, str, bool, str | None]] = []
         steel: list[str] = []
+        odd_words: list[tuple[str, str]] = []
         glyphs = bracket_glyph_words(words)
         for word in words or []:
             text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
             box = word.get("bbox_2d")
             if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                 continue
-            text, value = split_top_value(text)
+            text, value = split_top_value(text.rstrip(WORD_PUNCT))
             suffix = "" if value is None else f"({value})"
-            match = SYMBOL_PATTERN.match(text)
-            kind = label_brackets(text, box, glyphs) if match else None
+            symbol = symbol_word(text)
+            kind = label_brackets(text, box, glyphs) if symbol else None
             if kind is not None:
                 # 括弧が別の語に分かれていても、符号の文字に括弧をつなぐ（天端の注記の決まりを括弧で引く。beam_top_for）
-                text = f"{kind[0]}{match.group(1)}{kind[1]}"
-                match = SYMBOL_PATTERN.match(text)
-            bare = match.group(1) if match else _BRACKETS.sub("", _BRACKETS.sub("", text))
+                text = f"{kind[0]}{symbol}{kind[1]}"
+            bare = symbol or strip_brackets(text)
             types = schedule_types.get(normalize_symbol(bare))
-            if types is None and not match:
+            if types is None and not symbol:
+                odd = odd_symbol_form(text)
+                if odd and any((schedule_types.get(normalize_symbol(s)) or set()) - {STEEL_TYPE} for s in odd[1]):
+                    odd_words.append((odd[0], text))     # 符号の表の符号を含むのに形に合わない語。捨てずに記録する
                 continue
             if types and types <= {STEEL_TYPE}:
                 steel.append(bare)
@@ -195,6 +200,13 @@ class LabelAnchoredExtractionService:
         top_values = sum(1 for label in labels if split_top_value(label.text)[1] is not None)
         if top_values:
             stats["top_values"] = top_values     # 符号の後ろに天端の数の付いた候補（描き方の知識 39）
+        if odd_words:
+            # 符号の形に合わず候補にしなかった語（理由ごとの件数・語の一覧）。件数は切り詰める前の数
+            by_reason: dict[str, int] = {}
+            for reason, _ in odd_words:
+                by_reason[reason] = by_reason.get(reason, 0) + 1
+            stats["odd_symbols"] = {"count": len(odd_words), "by_reason": by_reason,
+                                    "texts": sorted({text for _, text in odd_words})[:MAX_ODD_TEXTS]}
         return labels, stats
 
     @staticmethod

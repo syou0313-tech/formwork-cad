@@ -413,3 +413,54 @@ class TestTopValueAfterSymbol:
                  word("(-100)", 0.4, 0.1)]                                  # 数だけの語（床の段差）は符号でない
         counts, _ = page_symbols(words)
         assert counts == {"B1": 2, "b70": 1}
+
+
+# ---------------------------------------------------------------------------- 符号の形を 1 か所に（2026-11-20・優先表 C0 (1)）
+from src.services.drawing_text_reading import (  # noqa: E402
+    ODD_COMPOUND, ODD_LEADING_NUMBER, ODD_LIST, ODD_PRIME, ODD_RANGE, odd_symbol_form, page_symbols, strip_brackets,
+    symbol_word,
+)
+
+SYMBOL_FORMS = ["B1", "b70B", "【b70】", "<b80>", "≪FG1B≫", "《G2》", "〈B3〉", "[CG1]", "(B4)", "<<B5>>", "B6,", "B7、",
+                "B1(-100)", "【B8】(+50)", "ＦＧ１", "PG12A"]
+NOT_SYMBOLS = ["2G1", "G1'", "B1A2", "W15〜W20", "G1・G2", "8,400", "特記なき限り", "", "(-100)", "D13@200"]
+
+
+def test_symbol_word_reads_brackets_marks_and_the_top_value_in_one_place():
+    assert [symbol_word(t) for t in SYMBOL_FORMS] == [
+        "B1", "b70B", "b70", "b80", "FG1B", "G2", "B3", "CG1", "B4", "B5", "B6", "B7", "B1", "B8", "FG1", "PG12A"]
+    assert [symbol_word(t) for t in NOT_SYMBOLS] == [None] * len(NOT_SYMBOLS)
+    assert strip_brackets("≪≪FG1B≫≫") == "FG1B" and strip_brackets("階段A") == "階段A"
+
+
+def test_the_take_the_watch_count_and_the_unplaced_labels_agree_on_the_symbol_shape():
+    """取込の候補・見張りの数え・受け皿が同じ語を同じ符号として扱う（2026-11-20 まで写しが 3 つあり食い違っていた。
+    受け皿は ≪ ≫ 《 》 を知らず、取込は「B6,」を候補にしなかった）"""
+    from src.services.label_anchored_extraction_service import LabelAnchoredExtractionService
+    from src.services.unplaced_labels import bare_symbol
+
+    words = [word(t, 0.05 * (i + 1), 0.5) for i, t in enumerate(SYMBOL_FORMS + NOT_SYMBOLS)]
+    counted, _ = page_symbols(words)
+    labels, _ = LabelAnchoredExtractionService.candidate_labels(words, {})
+    taken = {}
+    for label in labels:
+        taken[label.symbol] = taken.get(label.symbol, 0) + 1
+    unplaced = {}
+    for t in SYMBOL_FORMS + NOT_SYMBOLS:
+        if bare_symbol(t):
+            unplaced[bare_symbol(t)] = unplaced.get(bare_symbol(t), 0) + 1
+    assert counted == taken == unplaced
+    assert sum(counted.values()) == len(SYMBOL_FORMS)
+
+
+def test_odd_symbol_forms_are_named_with_a_reason_and_the_symbols_inside():
+    assert odd_symbol_form("W15〜W20") == (ODD_RANGE, ["W15", "W20"])
+    assert odd_symbol_form("W15－W20") == (ODD_RANGE, ["W15", "W20"]), "全角の「－」も範囲"
+    assert odd_symbol_form("G1・G2") == (ODD_LIST, ["G1", "G2"])
+    assert odd_symbol_form("G1,G2,G3") == (ODD_LIST, ["G1", "G2", "G3"])
+    assert odd_symbol_form("2G1") == (ODD_LEADING_NUMBER, ["G1"])
+    assert odd_symbol_form("G1'") == (ODD_PRIME, ["G1"])
+    assert odd_symbol_form("【G1’】") == (ODD_PRIME, ["G1"]), "括弧の中でも"
+    assert odd_symbol_form("B1A2") == (ODD_COMPOUND, ["B1A", "B1", "A2"]), "続けて読んだ形と、分けた形の両方"
+    for text in ["B1", "【B1】", "B1(-100)", "8,400", "特記なき限り", "", "D13@200", "2階伏図", "F1-F1", "A1〜A1"]:
+        assert odd_symbol_form(text) is None, text

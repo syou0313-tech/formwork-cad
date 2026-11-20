@@ -1,0 +1,4 @@
+finished_at_utc	label	commit	worktree	exit	seconds	summary
+2026-11-20T13:01:48	oddsym1	1c7e8d2	dirty	0	39.4	330 passed, 2 warnings in 30.42s
+2026-11-20T13:08:55	oddsym2	1c7e8d2	dirty	0	41.5	330 passed, 2 warnings in 31.12s
+2026-11-20T14:02:42	oddsymfull1	1c7e8d2	dirty	0	3593.2	6248 passed, 2 skipped, 2 warnings in 3578.48s (0:59:38)

@@ -12,6 +12,8 @@ CI との対応:
 使い方: python3 run_ci_backend.py <ラベル> [試験の対象 ...]（対象を省くと tests/ 全部＝CI と同じ。2026-11-19 に対象を足せるようにした）
 対象はこのファイルを持つ作業ツリーの backend（作業ツリーの今のファイル）。網は --internal で外へ出ない。公開中の
 formwork-*-dev には触れない。出力は test-runs/ci-<ラベル>-*.json（*.log は git の対象外）。
+2026-11-20 から test-runs/ は丸ごと git の対象外（.gitignore）。結果は 1 行ずつ docs/verification/test-history.tsv に足す
+（日時・ラベル・commit・未 commit の変更の有無・終了値・秒・要約の行）。この 1 行を git に残す。
 """
 from pathlib import Path
 import datetime
@@ -160,6 +162,13 @@ def main():
                                  if n.startswith(prefix)]
         report["finished_at_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         (OUT / f"ci-{LABEL}-result.json").write_text(json.dumps(report, ensure_ascii=False, indent=1))
+        history = ROOT / "docs" / "verification" / "test-history.tsv"
+        line = "\t".join(str(v) for v in (
+            report["finished_at_utc"][:19], LABEL, str(report.get("git_head") or "")[:7],
+            "dirty" if report.get("git_dirty") else "clean", report.get("exit_code"), report.get("seconds"),
+            (report.get("error") or report.get("summary_line") or "").strip("= ")))
+        with history.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
         print(json.dumps({k: report.get(k) for k in ("exit_code", "seconds", "summary_line", "cleaned", "error")},
                          ensure_ascii=False), flush=True)
 

@@ -418,9 +418,12 @@ def labels(args):
                                    # 2026-11-20 第 38 回: 直し（描き方の知識 39）の後は、数つきの候補の数と数の基準の注記も出す
                                    "top_values": stats.get("top_values", 0), "steel_skipped": stats.get("steel_skipped", 0),
                                    "by_value": plan_notes(words)["beam_top"].get("by_value"),
+                                   # 2026-11-20 第 39 回: 符号の表の符号を含むのに形に合わず候補にしなかった語（C0 (1)）
+                                   "odd_symbols": stats.get("odd_symbols"),
                                    "suffixed": len(rows), "dropped": len(dropped), "dropped_by_type": dict(by_kind),
                                    "dropped_symbols": dict(collections.Counter(r["symbol"] for r in dropped)), "rows": rows}
-        out["totals"].update({"suffixed": len(rows), "dropped": len(dropped)})
+        out["totals"].update({"suffixed": len(rows), "dropped": len(dropped),
+                              "odd_symbols": (stats.get("odd_symbols") or {}).get("count", 0)})
         out["totals"].update({f"dropped:{k}": v for k, v in by_kind.items()})
     out["totals"] = dict(out["totals"])
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

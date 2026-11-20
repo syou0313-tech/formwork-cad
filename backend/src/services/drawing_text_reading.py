@@ -39,6 +39,79 @@ def _norm(text: Any) -> str:
     return unicodedata.normalize("NFKC", str(text or "")).strip()
 
 
+# ---------------------------------------------------------------------------- 符号の形（2026-11-20・1 か所にまとめた）
+# 取込（label_anchored_extraction_service.candidate_labels）・見張りの数え（page_symbols）・部材になっていない符号の受け皿
+# （unplaced_labels.bare_symbol）・取込の記録の突き合わせ（watches/import_discards）が、それぞれ符号の形の写しを持ち、括弧の
+# 種類と数・後ろの「,」「、」の扱いが食い違っていた（見張りが数える語を取込が候補にしない・受け皿が ≪ ≫ 《 》 を知らない）。
+# 符号の形と括弧はここだけで決め、ほかはこの部品を使う（優先表 C0 (1)）
+SYMBOL_CORE = r"[A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2}"
+OPEN_BRACKETS = "[<【(〔〈≪《"
+CLOSE_BRACKETS = "]>】)〕〉≫》"
+_OPEN = f"[{re.escape(OPEN_BRACKETS)}]"
+_CLOSE = f"[{re.escape(CLOSE_BRACKETS)}]"
+SYMBOL_WORD = re.compile(rf"^{_OPEN}*({SYMBOL_CORE}){_CLOSE}*$")
+_EDGE_BRACKETS = re.compile(rf"^{_OPEN}+|{_CLOSE}+$")
+WORD_PUNCT = ",、"      # 並べて書いた符号の後ろの区切り（「B1,」）。語の後ろだけ外す
+
+
+def strip_brackets(text: Any) -> str:
+    """語の前後の括弧を外す（「【FG1】」「≪≪FG1B≫≫」→ FG1・FG1B。符号の形かどうかは見ない）"""
+    return _EDGE_BRACKETS.sub("", _norm(text))
+
+
+def symbol_word(text: Any) -> str | None:
+    """1 語の文字 → 括弧と後ろの天端の数（描き方の知識 39）を外した符号。符号の形でなければ None。
+    「B1」「【B1】」「<<B1>>」「B1,」「B1(-100)」→ B1。大文字と小文字は図面どおり"""
+    normalized = split_top_value(_norm(text).rstrip(WORD_PUNCT))[0]
+    match = SYMBOL_WORD.match(normalized)
+    return match.group(1) if match else None
+
+
+# ---------------------------------------------------------------------------- 符号に似て、形に合わない書き方（2026-11-20）
+# 「2G1」「G1'」「B1A2」「W15〜W20」「G1・G2」は符号の形に合わないので部材の候補にしないが、黙って捨てず、理由と件数を
+# 取込の記録に残す（優先表 C0 (1)・AGENTS.md「黙って捨てない」）。部材として読む（自動で読む）のは、この記録で数を見てから
+ODD_RANGE = "RANGE"
+ODD_LIST = "LIST"
+ODD_LEADING_NUMBER = "LEADING_NUMBER"
+ODD_PRIME = "PRIME"
+ODD_COMPOUND = "COMPOUND"
+ODD_REASON_TEXT = {
+    ODD_RANGE: "範囲の書き方（W15〜W20）",
+    ODD_LIST: "並べた書き方（G1・G2）",
+    ODD_LEADING_NUMBER: "頭に数字の付いた書き方（2G1）",
+    ODD_PRIME: "後ろに「'」の付いた書き方（G1'）",
+    ODD_COMPOUND: "符号が続いた書き方（B1A2）",
+}
+_ODD_FORMS = (
+    (ODD_RANGE, re.compile(rf"^{SYMBOL_CORE}[~〜\-]{SYMBOL_CORE}$")),
+    (ODD_LIST, re.compile(rf"^{SYMBOL_CORE}(?:[・･,、/]{SYMBOL_CORE})+$")),
+    (ODD_LEADING_NUMBER, re.compile(rf"^\d{{1,2}}{SYMBOL_CORE}$")),
+    (ODD_PRIME, re.compile(rf"^{SYMBOL_CORE}['’′`]+$")),
+    (ODD_COMPOUND, re.compile(r"^[A-Za-z]{1,4}\d{1,3}[A-Za-z]{1,2}\d{1,3}[A-Za-z]{0,2}$")),
+)
+_SYMBOL_IN_TEXT = (re.compile(SYMBOL_CORE), re.compile(r"[A-Za-z]{1,4}\d{1,3}"))
+
+
+def odd_symbol_form(text: Any) -> tuple[str, list[str]] | None:
+    """符号に似て形に合わない 1 語 → (理由, 中に見える符号の一覧)。当たらなければ None（符号の形の語も None）。
+    中の符号は、続けて読んだ形（B1A）と文字＋数字だけの形（B1・A2）の両方を入れる（使う側が符号の表に引き当てる）"""
+    normalized = strip_brackets(text).replace(" ", "").translate(_DASHES)
+    if not normalized or symbol_word(normalized):
+        return None
+    for reason, pattern in _ODD_FORMS:
+        if pattern.match(normalized):
+            body = normalized[re.match(r"^\d*", normalized).end():]
+            found: list[str] = []
+            for finder in _SYMBOL_IN_TEXT:
+                for symbol in finder.findall(body):
+                    if symbol not in found:
+                        found.append(symbol)
+            if reason == ODD_RANGE and len(set(re.split(r"[~〜\-]", normalized))) == 1:
+                return None     # 両端が同じ（「F1-F1」）は断面の位置の印で、範囲ではない
+            return reason, found
+    return None
+
+
 def _tokens(words: list[dict[str, Any]]) -> list[tuple[str, float, float, float, float]]:
     """(文字, 中心 x, 中心 y, 幅, 高さ)。座標は頁に対する割合"""
     result = []
@@ -207,7 +280,6 @@ _NOT_A_TITLE = re.compile(r"による|示す|とする|参照|準ずる|同じ")
 _LEVEL_FROM_DATUM = re.compile(r"(スラブ天端|床天端|床版天端|天端)(?:レベル)?(?:は|=)、?([0-9A-Z]{1,3})FL([+\-])(\d[\d,]*)")
 MIN_LEVEL_OFFSET_M = 1.0     # 1m より小さい差は床の段差（FL-10 など）で、別の階ではない
 # 頁に書かれた部材の符号の語（括弧つきも）と、1 か所の注記で多数を示す書き方（「片持梁:cb50A」）
-_SYMBOL_WORD = re.compile(r"^[<≪【\[(〔〈《]*([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[>≫】\])〕〉》,、]*$")
 _CALLOUT_WORD = re.compile(r"^([一-龥ぁ-んァ-ヶー]{1,8})[:：]\s*([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})$")
 
 
@@ -249,9 +321,9 @@ def page_symbols(words: list[dict[str, Any]] | None) -> tuple[dict[str, int], li
     callouts: list[dict[str, str]] = []
     for word in words or []:
         text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
-        match = _SYMBOL_WORD.match(split_top_value(text)[0])     # 「B1(-100)」も B1 として数える（描き方の知識 39）
-        if match:
-            counts[match.group(1)] = counts.get(match.group(1), 0) + 1
+        symbol = symbol_word(text)     # 「B1(-100)」も B1 として数える（描き方の知識 39）。形は取込と同じ部品
+        if symbol:
+            counts[symbol] = counts.get(symbol, 0) + 1
             continue
         callout = _CALLOUT_WORD.match(text)
         if callout:
@@ -536,10 +608,9 @@ SUBJECT_TYPES = {"基礎梁": ("FGB",), "地中梁": ("FGB",), "大梁": ("GIR",
 
 # ---------------------------------------------------------------------------- 符号の後ろの丸括弧の数（描き方の知識 39）
 # 2026-11-20: 岐阜の 2〜R 階の伏図は、天端がほかと違う梁を「B1(-100)」と 1 語で書き、注記「( )内の値は、2FLからの梁天端を
-# 示す。」で数の基準を示す。取込の符号の形（SYMBOL_PATTERN）にも見張りの数え（_SYMBOL_WORD）にも合わず、41 語が件数も
+# 示す。」で数の基準を示す。取込の符号の形にも見張りの数えにも合わず、41 語が件数も
 # 残さず落ちていた（反省 28）。語から数を外して符号として扱い、数は天端の値として残す（黙って既定の天端にしない）
-_TOP_VALUE_SUFFIX = re.compile(
-    r"^([\[<【(〔〈≪《]?[A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2}[\]>】)〕〉≫》]?)\(([+\-±]?\d[\d,]*)\)$")
+_TOP_VALUE_SUFFIX = re.compile(rf"^({_OPEN}?{SYMBOL_CORE}{_CLOSE}?)\(([+\-±]?\d[\d,]*)\)$")
 
 
 def split_top_value(text: Any) -> tuple[str, str | None]:
