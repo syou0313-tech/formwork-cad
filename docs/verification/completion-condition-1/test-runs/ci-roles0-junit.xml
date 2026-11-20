@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="6" time="0.471" timestamp="2026-11-19T23:28:53.170447+00:00" hostname="8baf12601f01"><testcase classname="tests.test_elevation_reading_record" name="test_read_drawing_reads_hatch_on_section_pages_only" time="0.091" /><testcase classname="tests.test_elevation_reading_record" name="test_section_pages_come_from_titles_when_roles_are_not_saved" time="0.008" /><testcase classname="tests.test_elevation_reading_record" name="test_one_page_failure_and_time_budget_keep_the_reason" time="0.055" /><testcase classname="tests.test_elevation_reading_record" name="test_records_read_before_this_reader_are_stale_but_wall_materials_are_not" time="0.001" /><testcase classname="tests.test_elevation_reading_record" name="test_pickup_counts_read_elevation_pages_apart_from_skipped" time="0.001" /><testcase classname="tests.test_elevation_reading_record" name="test_failed_page_roles_fall_back_to_titles_for_elevation_pages" time="0.016"><failure message="assert [] == [1]&#10;  &#10;  Right contains one more item: 1&#10;  &#10;  Full diff:&#10;  + []&#10;  - [&#10;  -     1,&#10;  - ]">tests/test_elevation_reading_record.py:156: in test_failed_page_roles_fall_back_to_titles_for_elevation_pages
+    assert seen == [1]
+E   assert [] == [1]
+E     
+E     Right contains one more item: 1
+E     
+E     Full diff:
+E     + []
+E     - [
+E     -     1,
+E     - ]</failure></testcase></testsuite></testsuites>

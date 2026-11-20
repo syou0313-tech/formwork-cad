@@ -314,11 +314,12 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
 def elevation_pages(pages: dict[str, dict], page_roles: list | None, unreadable: Iterable[int], page_count: int) -> list[int]:
     """軸組図の RC 壁の網掛けを読む頁（2026-11-20・拾いこぼしを無くす 3 の 2 段目の (1)）: 頁の仕分けが
     「軸組図・断面図・矩計」（SECTION）の頁。仕分けは保存した page_roles を先に、無ければ図名（classify_title）で決める
-    （拾いこぼしの見張りの数え方と同じ順）。文字の層の無い頁は読まない（凡例・題・通り芯の名前を文字で探すため）"""
+    （拾いこぼしの見張りの数え方と同じ順）。文字の層の無い頁は読まない（凡例・題・通り芯の名前を文字で探すため）。
+    仕分けに失敗した頁（ok が False・役割は OTHER のまま保存される）の役割は信じず、図名で決める（2026-11-20 第 31 回）"""
     from src.services.drawing_text_reading import classify_title
 
     roles = {entry.get("page"): entry.get("role") for entry in page_roles or []
-             if isinstance(entry, dict) and entry.get("role")}
+             if isinstance(entry, dict) and entry.get("role") and entry.get("ok") is not False}
     no_text = set(unreadable)
     chosen = []
     for page in range(1, int(page_count) + 1):

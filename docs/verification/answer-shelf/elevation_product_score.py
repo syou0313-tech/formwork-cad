@@ -30,6 +30,7 @@
   docker run --rm --network none -v <worktree>/backend:/app:ro -v <この置き場>:/work -v <図面の置き場>:/pdf:ro -w /work \\
     --entrypoint python formwork-cad-backend:latest elevation_product_score.py read /pdf/<図面>.pdf 43 44 45 46 47 --out /work/<結果>.json
   python3 -I elevation_product_score.py score <結果>.json <答えの置き場>/walls-2f-elevations.json [--floor 2FL] [--out 採点.json]
+  答えの無い案件（照合用のほかの案件）: drafts --dump <写し> --project <案件> --pdf <図面> --out <結果>.json（頁:答え を付けない）
 """
 import argparse
 import json
@@ -181,12 +182,15 @@ def drafts(args):
     from src.services.wall_bands import schedule_from_rows
     from src.services.wall_sections import column_shifts
     from src.services.watches.drawing_words import read_drawing
+    from src.services.watches.pickup import page_roles_count
 
     dump_path = Path(args.dump)
     data = read_dump(dump_path, args.project)
     pdf = Path(args.pdf).read_bytes()
     pdf_sha = hashlib.sha256(pdf).hexdigest()
-    drawing = next(d for d in data["drawings"] if d["content_sha256"] == pdf_sha)
+    drawing = next((d for d in data["drawings"] if d.get("content_sha256") == pdf_sha), None)
+    if drawing is None:      # 指紋の列が空の古い写し（公開環境の退避 2026-11-12）は、置き場のファイル名＝図面の番号で突き合わせる
+        drawing = next(d for d in data["drawings"] if d["id"] == Path(args.pdf).stem)
     frames = page_frames(frame_rows(data["members"])).get(drawing["id"]) or {}
     schedule = schedule_from_rows([{"symbol": r["symbol"], "member_type": r["member_type"], "width": _num(r["width"])}
                                    for r in data["schedules"]])
@@ -219,6 +223,26 @@ def drafts(args):
                     unsure_keys.add(key)
 
     first = wall_answer_drafts(elevation_records, {})            # 区間の一覧（物差しなし）
+    if not args.specs:
+        # 答えの無い案件（照合用のほかの案件の気づきすぎの確かめ・2026-11-20 第 31 回）: 読めた軸組図の頁と、
+        # 物差しを作る前の区間の行を階・結果ごとに数えるだけ（物差しは階の対応が要るので作らない）
+        rows_by = collections.Counter(f'{r["floor"]}:{r["draft"]["kind"] if r["draft"] else "ask:" + r["ask"]["code"]}'
+                                      for r in first)
+        summary = {"inputs": {"dump": dump_path.name, "dump_sha256": hashlib.sha256(dump_path.read_bytes()).hexdigest(),
+                              "pdf_sha256": pdf_sha, "reader_version": READER_VERSION,
+                              "page_count": int(drawing["page_count"]),
+                              "page_roles": json.loads(drawing["page_roles"]) if drawing.get("page_roles") else None,
+                              "elevation_pages": sorted(elevation_records)},
+                   "rows": len(first), "rows_by": dict(sorted(rows_by.items())),
+                   # 拾いこぼしの見張りの頁の数え（製品の page_roles_count・今の図面の文字の記録で）
+                   "pickup_pages": page_roles_count([{**drawing, "page_count": int(drawing["page_count"]),
+                                                      "page_roles": json.loads(drawing["page_roles"])
+                                                      if drawing.get("page_roles") else None}],
+                                                    {str(drawing["id"]): record})}
+        Path(args.out).write_text(json.dumps({"summary": summary, "rows": first}, ensure_ascii=False, indent=1),
+                                  encoding="utf-8")
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+        return
     keys = {answer_key(floor_ids[r["floor"]], r["line"], r["start"], r["end"]): r for r in first if r["floor"] in floor_ids}
     for name, got in answers.items():
         keys.update({k: None for k in got if k not in keys})
@@ -300,8 +324,9 @@ def main():
     d.add_argument("--dump", required=True)
     d.add_argument("--project", required=True)
     d.add_argument("--pdf", required=True)
-    d.add_argument("--answers", required=True)
-    d.add_argument("specs", nargs="+", help="伏図の頁:答え（例 39:walls-2f-elevations.json。頁の取込の対応で階を決める）")
+    d.add_argument("--answers")
+    d.add_argument("specs", nargs="*", help="伏図の頁:答え（例 39:walls-2f-elevations.json。頁の取込の対応で階を決める）。"
+                                            "無ければ答えの無い案件として、読めた軸組図の頁と区間の行だけを数える")
     d.add_argument("--out", required=True)
     args = parser.parse_args()
     {"read": read, "score": score, "drafts": drafts}[args.step](args)

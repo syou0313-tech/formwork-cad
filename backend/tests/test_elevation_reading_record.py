@@ -133,3 +133,46 @@ def test_pickup_counts_read_elevation_pages_apart_from_skipped():
     _result, [check] = pickup([], [], _drawings(), _records(), {})
     assert "軸組図の壁の網掛けを読んだ頁 1 頁" in check["detail"]
     assert "壁の網掛けを読めなかった頁 RC壁の凡例が無い 1 頁" in check["detail"]
+
+
+def test_failed_page_roles_fall_back_to_titles_for_elevation_pages(tmp_path, monkeypatch):
+    """頁の仕分けに失敗した頁（ok が False・役割は OTHER のまま保存される。基準の 157 部材の案件は AI の上限で 5 頁とも
+    失敗）は、保存した役割を信じず図名で決める（2026-11-20 第 31 回・照合用のほかの案件で見つけた）"""
+    seen = []
+
+    def fake(pdf_path, page, words):
+        seen.append(page)
+        return {"version": E.READER_VERSION, "status": "no_legend", "reason": "試験", "measures": {},
+                "elevations": [], "skipped": []}
+
+    pages = {1: _words(), 2: _words()}
+    titles = {id(pages[1]): "Y1通り軸組図", id(pages[2]): "2階伏図"}
+    monkeypatch.setattr(DW, "page_record", lambda words: {"title": titles[id(words)]} if words else None)
+    monkeypatch.setattr(DW, "document_words", lambda content, page_count: pages)
+    monkeypatch.setattr(E, "read_page_elevation_walls", fake)
+    roles = [{"ok": False, "page": 1, "role": "OTHER", "error": "AIの利用上限"},
+             {"ok": False, "page": 2, "role": "OTHER", "error": "AIの利用上限"}]
+    DW.read_drawing(_elevation_pdf(tmp_path, 2), 2, None, {}, roles)
+    assert seen == [1]
+
+
+def test_pickup_names_section_pages_without_text_and_ignores_failed_roles():
+    """文字の層の無い軸組図の頁（排水処理棟の 3 頁）は、網掛けを読めなかった頁に「文字の層が無い」で数える
+    （飛ばした頁に混ぜて理由を黙らない）。仕分けに失敗した頁の役割 OTHER は数えず、図名で決める"""
+    drawings = [
+        {"id": "a", "filename": "a.pdf", "page_count": 3,
+         "page_roles": [{"ok": True, "page": 1, "role": "FLOOR_PLAN"}, {"ok": True, "page": 2, "role": "SECTION"},
+                        {"ok": True, "page": 3, "role": "SECTION"}]},
+        {"id": "b", "filename": "b.pdf", "page_count": 3,
+         "page_roles": [{"ok": False, "page": n, "role": "OTHER", "error": "AIの利用上限"} for n in (1, 2, 3)]},
+    ]
+    records = {"a": {"pages": {"1": {"title": "伏図"}}, "unreadable": [2, 3]},
+               "b": {"pages": {"1": {"title": "2階伏図"}, "2": {"title": "大梁リスト"}}, "unreadable": [3]}}
+    counted = page_roles_count(drawings, records)
+    assert counted["read"] == {"FLOOR_PLAN": 2, "SCHEDULE": 1}
+    assert counted["skipped"] == {"SECTION": 2}
+    assert counted["elevation_unread"] == {"no_text": 2}
+    assert counted["unreadable"] == 1                            # 仕分けに失敗し文字も無い頁
+    _result, [check] = pickup([], [], drawings, records, {})
+    assert "壁の網掛けを読めなかった頁 文字の層が無い 2 頁" in check["detail"]
+    assert "その他" not in check["detail"]

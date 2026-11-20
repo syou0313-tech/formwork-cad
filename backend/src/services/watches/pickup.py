@@ -107,7 +107,7 @@ ROLE_LABELS = {"FLOOR_PLAN": "伏図", "SCHEDULE": "断面リスト", "COLUMN_KE
                "COVER_OR_NOTES": "表紙・特記・標準図", "OTHER": "その他（スリーブ・杭など）"}
 
 # 軸組図の網掛けを読めなかった理由（elevation_walls の status）の言葉
-ELEVATION_STATUS_LABELS = {"no_legend": "RC壁の凡例が無い", "no_elevation": "軸組図の題と通り芯が無い",
+ELEVATION_STATUS_LABELS = {"no_text": "文字の層が無い", "no_legend": "RC壁の凡例が無い", "no_elevation": "軸組図の題と通り芯が無い",
                            "no_scale": "縮尺が決まらない", "time_budget": "読む時間の上限を超えた",
                            "timeout": "線を読み終えられない", "too_large": "線が大きすぎる", "error": "線を読めない"}
 
@@ -171,7 +171,9 @@ def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, An
     無ければ図面の文字の記録の図名で決める。文字の無い頁（unreadable）・役割が図名で決まらない頁（untitled）・
     文字を読んでいない図面の頁（unread_drawing_pages）は別に数える。
     軸組図の RC 壁の網掛けを今の読みの版で読めた頁（2026-11-20）は read に、その役割で数える（壁の種類・高さの読み）。
-    読めなかった頁は skipped のまま、読めない理由（status）ごとに elevation_unread に数える（古い版の読みは数えない＝読み直し待ち）"""
+    読めなかった頁は skipped のまま、読めない理由（status）ごとに elevation_unread に数える（古い版の読みは数えない＝読み直し待ち）。
+    文字の層の無い軸組図の頁（読みに回らない）は no_text で数える。仕分けに失敗した頁（ok が False・役割 OTHER のまま保存
+    される）の役割は数えず、図名で決める（2026-11-20 第 31 回・照合用のほかの案件で見つけた）"""
     from src.services.drawing_text_reading import classify_title
     from src.services.elevation_walls import READER_VERSION, page_read
 
@@ -183,7 +185,7 @@ def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, An
         page_count = int(drawing.get("page_count") or 0)
         pages_total += page_count
         saved = {int(e["page"]): e.get("role") for e in drawing.get("page_roles") or []
-                 if isinstance(e, Mapping) and isinstance(e.get("page"), int) and e.get("role")}
+                 if isinstance(e, Mapping) and isinstance(e.get("page"), int) and e.get("role") and e.get("ok") is not False}
         record = records.get(str(drawing.get("id")))
         record_pages = (record or {}).get("pages") or {}
         no_text = {int(p) for p in (record or {}).get("unreadable") or [] if str(p).isdigit()}
@@ -209,6 +211,8 @@ def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, An
                 skipped[role] += 1
                 if isinstance(elevation, Mapping) and elevation.get("version") == READER_VERSION:
                     elevation_unread[str(elevation.get("status") or "error")] += 1
+                elif role == "SECTION" and elevation is None and page in no_text:
+                    elevation_unread["no_text"] += 1      # 文字の層が無いので網掛けを読みに回していない
     return {"pages": pages_total, "read": dict(read), "skipped": dict(skipped), "untitled": untitled,
             "unreadable": unreadable, "unread_drawing_pages": unread_pages, "elevation_unread": dict(elevation_unread)}
 
