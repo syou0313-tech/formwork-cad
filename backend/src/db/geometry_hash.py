@@ -29,8 +29,11 @@ from decimal import ROUND_HALF_UP, Decimal
 # 上面、無ければ柱に接する基礎梁の一番低い下端）まで立てる（基準 第4編第1章第2節(2)）。柱の下端は計算のたびに部材の
 # 置かれ方から決め（services/lowest_column.py）、根拠の行 lowest_column に残して立体を作る式が読む。柱の立体がまわりの
 # 部材で変わるので、保存済みの hash をすべて外す（入力が変わった案件は要再計算の印で全部を計算し直す）。
+# v20（2026-11-21・優先表 C1 (3)・反省の台帳 32）: 梁の側面に先の部材が開けた穴（内側の輪）があっても、穴がすべて先の
+# 部材の外接の箱で説明できれば、その面に載る床板の接続（通則(2)2)「梁と床板」）を判定不能にせず面積によらず引く。今までは
+# 穴のある面を一律に信用せず、岐阜薬科大学の 1 階の小梁 b70 で 6 か所 2.52㎡ が引かれずに残っていた。保存済みの hash をすべて外す。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v19-lowest-column"
+    "geometry-v20-explained-face-holes"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

@@ -535,3 +535,52 @@ async def test_old_algorithm_hash_recalculates_without_touching_frozen_quantitie
         SELECT id FROM calculation_reasons WHERE member_id = ANY(:ids) ORDER BY id
     """), {"ids": protected_ids})).scalars().all()
     assert after_reasons == before_reasons
+
+
+# 2026-11-21（優先表 C1 (3)・岐阜の 1 階の小梁 b70 と同じ形）: 交差する先の小梁（東西が先）が梁の高さの中を通り、
+# 梁の長い側面に穴（内側の輪）を開ける。穴が先の部材の外形で説明できる時は、その面に載る床板との接続を
+# 判定できない（引かずに知らせる）にせず、基準（通則(2)2)「梁と床板」は面積によらず引く）どおり引く。
+#   梁 A（南北）x -0.175..0.175 / y 0..6 / z -0.7..0、先の小梁 B（東西）x -2..2 / y 2.85..3.15。
+#   below: B z -0.6..-0.15（穴は床板の帯の下）、床板 x -2..2 / y 0..2 / z -0.15..0。
+#     A: 底 0.35×6=2.1、側面 (6×0.7−穴 0.3×0.45)×2=8.13、両端 0.35×0.7×2=0.49、接続 2×0.15×2=0.6 → 10.12
+#   through_band: B z -0.45..-0.05（床板の帯にかかる。床板も B に切られる）、床板 y 0..6。
+#     側面 (4.2−0.3×0.4)×2=8.16、接続 (6×0.15−0.3×0.1)×2=1.74 → 2.1+8.16+0.49−1.74=9.01
+@pytest.mark.parametrize("case,expected,deducted", [
+    ("below", 10.12, .6), ("through_band", 9.01, 1.74),
+])
+async def test_slab_on_a_beam_face_with_a_hole_from_a_preceding_beam_is_deducted(
+    async_db_session, contact_project, case, expected, deducted,
+):
+    project, floor = contact_project
+    beam = _member(floor, "BEM", .35, 6, .7, 0, 3, -.35)
+    crossing = {"below": _member(floor, "BEM", 4, .3, .45, 0, 3, -.375),
+                "through_band": _member(floor, "BEM", 4, .3, .4, 0, 3, -.25)}[case]
+    slab = {"below": _member(floor, "SLB", 4, 2, .15, 0, 1, -.075),
+            "through_band": _member(floor, "SLB", 4, 6, .15, 0, 3, -.075)}[case]
+    areas, breakdown = await _calculate(async_db_session, project, [beam, crossing, slab])
+    bd = breakdown[str(beam.id)]
+    assert bd["undetermined_contacts"] == 0
+    # 長い側面の接続だけを見る（through_band は、梁の中の B に切られた端の面〈切られた面で拾わない〉に床板の元の形が
+    # 接する行 mlit_edge_contact も出る。数量は下の全体の値で見る）
+    slab_contacts = [c for c in bd["contacts"] if c["other_id"] == str(slab.id) and c["deducted"]
+                     and c["deduction_rule"] != "mlit_edge_contact"]
+    assert {c["deduction_rule"] for c in slab_contacts} == {"mlit_beam_slab_first"}
+    assert sum(c["contact_area"] for c in slab_contacts) == pytest.approx(deducted)
+    assert areas[beam.id] == pytest.approx(expected)
+
+
+# 同じ形で、穴を開けた先の小梁が無くなった（消した）のに梁の削った形だけが残る時は、穴を先の部材で説明できない。
+# 床板の接続は今までどおり判定できない（引かずに知らせる）。面積は見ない（相手の無い穴の内側の面も拾われる作り物の形）
+async def test_hole_not_explained_by_a_preceding_member_stays_undetermined(async_db_session, contact_project):
+    project, floor = contact_project
+    beam = _member(floor, "BEM", .35, 6, .7, 0, 3, -.35)
+    crossing = _member(floor, "BEM", 4, .3, .45, 0, 3, -.375)
+    slab = _member(floor, "SLB", 4, 2, .15, 0, 1, -.075)
+    await _calculate(async_db_session, project, [beam, crossing, slab])
+    await async_db_session.execute(text("UPDATE members SET is_deleted = true WHERE id = :id"),
+                                   {"id": crossing.id})
+    await async_db_session.commit()
+    _, breakdown = await Spatial.compute_formwork_breakdown(async_db_session, project.id)
+    bd = breakdown[str(beam.id)]
+    assert bd["undetermined_contacts"] == 2
+    assert not any(c["other_id"] == str(slab.id) and c["deducted"] for c in bd["contacts"])

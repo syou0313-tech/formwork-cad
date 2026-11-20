@@ -2386,20 +2386,48 @@ mlit_side_regions AS MATERIALIZED (
     -- surviving boundary, not the original slab envelope alone. The normal and
     -- plane key keep opposite sides and non-contacting planes separate（梁の面の外側 2mm を超えて
     -- 離れた面は接していない。2mm 以下は読取の誤差のすき間として接している・2026-11-13）.
-    SELECT sf.*,
-        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) THEN 'x' ELSE 'y' END AS axis,
-        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
-             THEN ST_XMin(sf.face_geom) ELSE ST_YMin(sf.face_geom) END AS plane,
-        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
-             THEN sign(ST_X(sf.outward_normal)) ELSE sign(ST_Y(sf.outward_normal)) END AS direction,
-        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
-             THEN ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0))
-             ELSE ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)) END AS region,
+    SELECT sf.*, g.axis, g.plane, g.direction, g.region,
+        -- 面の穴（内側の輪）は、穴がすべて先の部材（この部材から引かれる箱の形の部材で、面の平面を貫く物）の外接の箱で
+        -- 覆われる時だけ信用する（2026-11-21 優先表 C1 (3)・岐阜の 1 階の小梁 b70。交差する先の小梁が梁の高さの中を通ると
+        -- 側面に穴が開き、その面に載る床板の接続が判定不能〈引かずに知らせる〉になっていた）。説明のつかない穴は今までどおり
         (sf.is_uncut_box OR sf.normalize_wall_faces)
-            AND ST_NumInteriorRings(sf.face_geom)=0
+            AND (ST_NumInteriorRings(sf.face_geom)=0
+                 OR (holes.cover IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM generate_series(1, ST_NumInteriorRings(g.region)) hole(n)
+                        WHERE NOT ST_Covers(holes.cover, ST_MakePolygon(ST_InteriorRingN(g.region, hole.n))))))
             AND NOT EXISTS(SELECT 1 FROM openings o WHERE o.member_id=sf.id)
             AS supported
     FROM side_faces sf
+    CROSS JOIN LATERAL (
+        SELECT
+            CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) THEN 'x' ELSE 'y' END AS axis,
+            CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                 THEN ST_XMin(sf.face_geom) ELSE ST_YMin(sf.face_geom) END AS plane,
+            CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                 THEN sign(ST_X(sf.outward_normal)) ELSE sign(ST_Y(sf.outward_normal)) END AS direction,
+            CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                 THEN ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0))
+                 ELSE ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)) END AS region
+    ) g
+    LEFT JOIN LATERAL (
+        -- 先の部材の外接の箱を面の平面の 2 次元座標（region と同じ軸）へ写した和。座標の丸めの分 1µm 広げる
+        SELECT ST_UnaryUnion(ST_Collect(
+            CASE WHEN g.axis='x' THEN ST_MakeEnvelope(ST_YMin(e.solid_geometry)-1e-6,ST_ZMin(e.solid_geometry)-1e-6,
+                 ST_YMax(e.solid_geometry)+1e-6,ST_ZMax(e.solid_geometry)+1e-6,ST_SRID(sf.solid))
+                 ELSE ST_MakeEnvelope(ST_XMin(e.solid_geometry)-1e-6,ST_ZMin(e.solid_geometry)-1e-6,
+                 ST_XMax(e.solid_geometry)+1e-6,ST_ZMax(e.solid_geometry)+1e-6,ST_SRID(sf.solid)) END)) AS cover
+        FROM members bm
+        JOIN members e ON e.id<>bm.id
+                      AND COALESCE(e.is_deleted,false)=false
+                      AND e.solid_geometry IS NOT NULL
+                      AND {cutter_dimensions_valid}
+        JOIN box_flags eb ON eb.id=e.id AND eb.is_box
+        WHERE bm.id=sf.id AND ST_NumInteriorRings(sf.face_geom)>0
+          AND {hole_cutter_precedes}
+          AND CASE WHEN g.axis='x'
+                   THEN ST_XMin(e.solid_geometry)<g.plane-1e-9 AND ST_XMax(e.solid_geometry)>g.plane+1e-9
+                   ELSE ST_YMin(e.solid_geometry)<g.plane-1e-9 AND ST_YMax(e.solid_geometry)>g.plane+1e-9 END
+    ) holes ON true
     WHERE :include_mlit_contacts AND sf.is_box AND sf.face_kind='side'
       AND sf.type IN ('GIR','BEM','FGB','SLB','SLA')
       AND ((ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) AND ABS(ST_X(sf.outward_normal))>0.999999)
@@ -3047,6 +3075,7 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
         # 床の外形の帯から除く「床板を切る先の部材」（減算の鎖と同じ先後・同じ案件で階の条件を満たすもの）
         slab_cutter_floor=partner_floor_sql("fe", "fs"),
         slab_cutter_precedes=precedes_sql("e", "s"),
+        hole_cutter_precedes=precedes_sql("e", "bm"),
         cutter_dimensions_valid=solid_dimensions_valid_sql("e"))
 
 
