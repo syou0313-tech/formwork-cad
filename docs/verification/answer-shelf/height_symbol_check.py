@@ -16,6 +16,8 @@
   候補に入らなかった物を、頭の符号の符号表の種類と一緒に数える（AI は使わない。2026-11-20 第 35 回）。
 - match: 使い捨てのコンテナで、labels の結果の落ちた梁の語を頁の通りの位置で図の座標に直し、その階の同じ向きの梁と照らす。
   無ければ同じ位置のほかの階の梁の計算済みの型枠の㎡ を見込みとして出す（AI は使わない。2026-11-20 第 36 回）。
+- crossref: ホストで、classify の区間ごとに、match の「その階に梁が無い」語が区間の下（壁の階の伏図）か上（上の階の伏図）に
+  載るかを数える（JSON だけ。2026-11-20 第 37 回）。
 - crop: 使い捨てのコンテナで、collect の結果の区間ごとに壁の階と上の階の伏図の区間の周りを切り出し、通り（赤）・壁の帯（青）・
   周りの梁と基礎梁（緑）を描き込む（絵の確かめ用。製品のコードは頁の通りの位置 ``page_frames`` だけ使う）。
 
@@ -533,6 +535,52 @@ def match(args):
     print(json.dumps(out["totals"], ensure_ascii=False))
 
 
+CROSS_M = 2.0         # crossref: 落ちた梁の語から壁の線までの離れの上限（NEAR_M に壁の帯と梁の芯の寄り 0.5m を足す・棚だけの決め）
+
+
+def crossref(args):
+    """物差しが無い区間（classify の行）ごとに、match で「その階に梁が無い」と分かった括弧付きの梁の語が、
+    区間の壁の階の伏図（下＝床の梁）か上の階の伏図（上＝天井の梁）で、区間に沿って載っているかを数える
+    （JSON だけ・製品のコードも図面も使わない。2026-11-20 第 37 回。絵で 1 件ずつ見る前のふるい）"""
+    rows = {f"{r['floor']}|{r['line']}|{r['bay']}": r for r in json.loads(Path(args.collect).read_text(encoding="utf-8"))["rows"]}
+    kinds = json.loads(Path(args.classify).read_text(encoding="utf-8"))["rows"]
+    missing = [m for m in json.loads(Path(args.match).read_text(encoding="utf-8"))["rows"] if m.get("result") == "missing"]
+    out, used = [], set()
+    summary = collections.defaultdict(lambda: {"bays": 0, "m2": 0.0, "hit_bays": 0, "hit_m2": 0.0})
+    for k in kinds:
+        name = f"{k['floor']}|{k['line']}|{k['bay']}"
+        sec = (rows.get(name) or {}).get("section") or {}
+        hits = []
+        if sec.get("line") is not None:
+            lo, hi = sorted((float(sec["start"]), float(sec["end"])))
+            along_x = sec["axis"] == "x"     # 壁が x の向きに延びる（線は y の値）
+            for i, m in enumerate(missing):
+                side = "below" if m["page"] == k["pages"].get("here") else "above" if m["page"] == k["pages"].get("up") else None
+                if side is None or m["horizontal"] != along_x:
+                    continue
+                across, along = (m["model_y"], m["model_x"]) if along_x else (m["model_x"], m["model_y"])
+                gap = abs(across - float(sec["line"]))
+                if gap <= CROSS_M and lo - END_M <= along <= hi + END_M:
+                    hits.append({"side": side, "text": m["text"], "floor": m["floor"], "gap_m": round(gap, 3),
+                                 "estimate_m2": m.get("estimate_m2"), "estimate_from": m.get("estimate_from")})
+                    used.add(i)
+        s = summary[k["group"]]
+        s["bays"] += 1
+        s["m2"] += k["m2_max"] or 0.0
+        if hits:
+            s["hit_bays"] += 1
+            s["hit_m2"] += k["m2_max"] or 0.0
+        out.append({"bay": name, "group": k["group"], "code": k["code"], "m2_max": k["m2_max"], "hits": hits})
+    result = {"inputs": {"collect": Path(args.collect).name, "classify": Path(args.classify).name,
+                         "match": Path(args.match).name, "cross_m": CROSS_M, "end_m": END_M},
+              "summary": {g: {kk: round(v, 1) if isinstance(v, float) else v for kk, v in s.items()} for g, s in sorted(summary.items())},
+              "missing_words": len(missing), "missing_words_on_bays": len(used), "rows": out}
+    text = json.dumps(result, ensure_ascii=False, indent=1)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    print(json.dumps({"summary": result["summary"], "missing_words": len(missing), "on_bays": len(used)}, ensure_ascii=False))
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -566,7 +614,15 @@ def main():
     k = sub.add_parser("classify")
     k.add_argument("result")
     k.add_argument("--out")
+    x = sub.add_parser("crossref")
+    x.add_argument("--collect", required=True, help="collect の結果（区間の位置）")
+    x.add_argument("--classify", required=True, help="classify の結果（① ② ③ ④ の分け）")
+    x.add_argument("--match", required=True, help="match の結果（落ちた括弧付きの梁の語の位置）")
+    x.add_argument("--out")
     args = p.parse_args()
+    if args.cmd == "crossref":
+        crossref(args)
+        return
     if args.cmd == "collect":
         collect(args)
     elif args.cmd == "crop":
