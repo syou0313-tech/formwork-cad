@@ -14,6 +14,8 @@
 - labels: 使い捨てのコンテナで、伏図の頁の文字を製品の部品（頁の文字の取り出し ``_extract_pdf_text_evidence``・
   符号の候補の取り出し ``candidate_labels``）に通し、「符号＋括弧の数」が 1 語になった文字（``B1(-100)``）のうち
   候補に入らなかった物を、頭の符号の符号表の種類と一緒に数える（AI は使わない。2026-11-20 第 35 回）。
+- match: 使い捨てのコンテナで、labels の結果の落ちた梁の語を頁の通りの位置で図の座標に直し、その階の同じ向きの梁と照らす。
+  無ければ同じ位置のほかの階の梁の計算済みの型枠の㎡ を見込みとして出す（AI は使わない。2026-11-20 第 36 回）。
 - crop: 使い捨てのコンテナで、collect の結果の区間ごとに壁の階と上の階の伏図の区間の周りを切り出し、通り（赤）・壁の帯（青）・
   周りの梁と基礎梁（緑）を描き込む（絵の確かめ用。製品のコードは頁の通りの位置 ``page_frames`` だけ使う）。
 
@@ -402,7 +404,9 @@ def labels(args):
             kinds = sorted(schedule.get(head) or [])
             rows.append({"text": text, "symbol": head, "value": m.group(2), "schedule_types": kinds,
                          "candidate": taken[text] > 0,
-                         "x": round(sum(word["bbox_2d"][0::2]) / 2, 4), "y": round(sum(word["bbox_2d"][1::2]) / 2, 4)})
+                         "x": round(sum(word["bbox_2d"][0::2]) / 2, 4), "y": round(sum(word["bbox_2d"][1::2]) / 2, 4),
+                         "bbox_w": round(abs(word["bbox_2d"][2] - word["bbox_2d"][0]), 5),
+                         "bbox_h": round(abs(word["bbox_2d"][3] - word["bbox_2d"][1]), 5)})
         dropped = [r for r in rows if not r["candidate"]]
         by_kind = collections.Counter(",".join(r["schedule_types"]) or "符号表に無い" for r in dropped)
         role = roles.get(page) or {}
@@ -416,6 +420,117 @@ def labels(args):
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({p: {k: v for k, v in d.items() if k != "rows"} for p, d in out["pages"].items()} | {"totals": out["totals"]},
                      ensure_ascii=False))
+
+
+BEAM_TYPES = {"GIR", "BEM"}
+NEAR_M = 1.5          # 符号の文字から梁の芯までの離れの上限（文字は梁の脇に置く。反省 27 の芯のずれ 0.5〜1.1m も拾う・棚だけの決め）
+END_M = 0.5           # 文字の位置が梁の長さの外にこれ以内なら、その梁の符号とみなす
+
+
+def _inverse_map(frame, axis):
+    """頁の割合 → 図の座標（m）。_line_map の逆（通りが 2 本無ければ None）"""
+    fwd = _line_map(frame, axis)
+    if fwd is None:
+        return None
+    a, b = fwd(0.0), fwd(1.0)
+    slope = b - a
+    return None if abs(slope) < 1e-12 else (lambda v: (v - a) / slope)
+
+
+def _beam_hits(point, horizontal, beams):
+    """文字の位置 point (X, Y) と向きに合う梁（同じ向き・芯までの離れ NEAR_M 以内・長さの中に文字がある）を、離れの近い順に"""
+    X, Y = point
+    hits = []
+    for m in beams:
+        x0, x1, y0, y1 = m["box"]
+        along_x = (x1 - x0) >= (y1 - y0)
+        if along_x != horizontal:
+            continue
+        if horizontal:
+            gap, a, lo, hi = abs(Y - (y0 + y1) / 2), X, x0, x1
+        else:
+            gap, a, lo, hi = abs(X - (x0 + x1) / 2), Y, y0, y1
+        if gap <= NEAR_M and lo - END_M <= a <= hi + END_M:
+            hits.append((round(gap, 3), m))
+    return sorted(hits, key=lambda h: h[0])
+
+
+def match(args):
+    """labels の結果の落ちた梁の符号を、頁の通りの位置から図の座標に直し、その階の同じ向きの梁と照らす。
+    梁が無い所は、同じ位置のほかの階の梁（符号・長さ・計算済みの型枠の㎡）を見込みとして出す（AI は使わない・製品のコードは frames だけ）"""
+    sys.path.insert(0, "/app")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import hashlib
+    from wall_build_check import frame_rows, read_dump, _num
+    from src.services.member_schedule_service import normalize_symbol
+    from src.services.page_frames import page_frames
+
+    data = read_dump(Path(args.dump), args.project)
+    pdf_sha = hashlib.sha256(Path(args.pdf).read_bytes()).hexdigest()
+    drawing = next(d for d in data["drawings"] if d.get("content_sha256") == pdf_sha)
+    frames = page_frames(frame_rows(data["members"])).get(drawing["id"]) or {}
+    names = {f["id"]: f["name"] for f in data["floors"]}
+    beams_of: dict[str, list] = collections.defaultdict(list)
+    for m in data["members"]:
+        if m.get("is_deleted") == "t" or m["type"] not in BEAM_TYPES:
+            continue
+        v = [_num(m.get(k)) for k in ("pos_x", "pos_y", "width", "depth")]
+        if any(x is None for x in v):
+            continue
+        x, y, w, d = v
+        beams_of[m["floor_id"]].append({"id": m["id"], "floor": names.get(m["floor_id"]), "symbol": normalize_symbol(m.get("name") or ""),
+                                        "type": m["type"], "box": (x - w / 2, x + w / 2, y - d / 2, y + d / 2),
+                                        "length_m": round(max(w, d), 3), "area_m2": _num(m.get("formwork_area"))})
+    labels_in = json.loads(Path(args.labels).read_text(encoding="utf-8"))
+    rows, totals = [], collections.Counter()
+    for page, block in sorted(labels_in["pages"].items(), key=lambda kv: int(kv[0])):
+        frame = frames.get(int(page)) or {}
+        to_x, to_y = _inverse_map(frame, "x"), _inverse_map(frame, "y")
+        floor_id = str(frame.get("floor_id") or "")
+        for r in block["rows"]:
+            if r["candidate"] or not (set(r["schedule_types"]) & BEAM_TYPES):
+                continue
+            row = {"page": int(page), "floor": names.get(floor_id), "text": r["text"], "symbol": r["symbol"],
+                   "types": r["schedule_types"], "value": r["value"], "x": r["x"], "y": r["y"]}
+            if to_x is None or to_y is None or not floor_id:
+                row["result"] = "no_frame"
+                rows.append(row)
+                totals[row["result"]] += 1
+                continue
+            point = (to_x(r["x"]), to_y(r["y"]))
+            bw, bh = r.get("bbox_w"), r.get("bbox_h")
+            horizontal = True if bw is None else bw >= bh
+            row.update({"model_x": round(point[0], 3), "model_y": round(point[1], 3), "horizontal": horizontal})
+            here = _beam_hits(point, horizontal, beams_of.get(floor_id, []))
+            same = [h for h in here if h[1]["symbol"] == r["symbol"]]
+            if same:
+                row["result"] = "present_same"
+                row["beam"] = {k: same[0][1][k] for k in ("symbol", "length_m", "area_m2")} | {"gap_m": same[0][0]}
+            elif here:
+                row["result"] = "present_other"
+                row["beam"] = {k: here[0][1][k] for k in ("symbol", "length_m", "area_m2")} | {"gap_m": here[0][0]}
+            else:
+                row["result"] = "missing"
+                others = []
+                for fid, beams in beams_of.items():
+                    if fid == floor_id:
+                        continue
+                    for gap, m in _beam_hits(point, horizontal, beams)[:1]:
+                        others.append({"floor": m["floor"], "symbol": m["symbol"], "gap_m": gap,
+                                       "length_m": m["length_m"], "area_m2": m["area_m2"]})
+                row["other_floors"] = sorted(others, key=lambda o: (o["symbol"] != r["symbol"], o["gap_m"]))
+                pick = row["other_floors"][0] if row["other_floors"] else None
+                row["estimate_m2"] = pick["area_m2"] if pick else None
+                row["estimate_from"] = f'{pick["floor"]} {pick["symbol"]}' if pick else None
+                if row["estimate_m2"] is not None:
+                    totals["missing_m2"] += row["estimate_m2"]
+            totals[row["result"]] += 1
+            rows.append(row)
+    totals["missing_m2"] = round(totals.get("missing_m2", 0.0), 2)
+    out = {"inputs": {"dump": Path(args.dump).name, "labels": Path(args.labels).name, "pdf_sha256": pdf_sha,
+                      "near_m": NEAR_M, "end_m": END_M}, "totals": dict(totals), "rows": rows}
+    Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(out["totals"], ensure_ascii=False))
 
 
 def main():
@@ -442,6 +557,12 @@ def main():
     lb.add_argument("--pdf", required=True)
     lb.add_argument("--pages", type=int, nargs="+", required=True)
     lb.add_argument("--out", required=True)
+    mt = sub.add_parser("match")
+    mt.add_argument("--dump", required=True)
+    mt.add_argument("--project", required=True)
+    mt.add_argument("--pdf", required=True)
+    mt.add_argument("--labels", required=True, help="labels の結果")
+    mt.add_argument("--out", required=True)
     k = sub.add_parser("classify")
     k.add_argument("result")
     k.add_argument("--out")
@@ -452,6 +573,8 @@ def main():
         crop(args)
     elif args.cmd == "labels":
         labels(args)
+    elif args.cmd == "match":
+        match(args)
     else:
         classify(args)
 
