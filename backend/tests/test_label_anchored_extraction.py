@@ -343,6 +343,10 @@ class TestExtract:
                            "columns": 3, "not_member": 1, "unplaced": 0, "steel_skipped": 1,
                            "steel_symbols": ["sb1"], "symbols_not_in_schedule": [], "estimated_spans": 0,
                            "requests": 2}
+        # 符号ごとの行き先の本数（2026-11-20 C0 (2)）。通り芯と同じ綴りで聞かなかった語も、聞かなかった数だけ残す
+        fates = reading["symbol_fates"]
+        assert sum(fates["grid_named"].values()) == reading["grid_labels_dropped"] == 5
+        assert sum(fates["not_member"].values()) == reading["not_member"] and fates["unplaced"] == {}
         assert [m["pickup_order"] for m in result["members"]] == list(range(1, 7))
         # 通り芯の記号（番号 1・5〜8）は聞かない
         assert ai.layout_calls == 1 and ai.label_calls == [[0, 2, 3, 4]]
@@ -436,6 +440,7 @@ class TestAnswersAreCheckedAgainstTheLabelPosition:
         assert (reading["unplaced"], reading["position_mismatch"], reading["rechecked"], reading["recheck_fixed"]) == (
             2, 2, 2, 0)
         assert reading["unplaced_symbols"] == ["b1", "【S1】"]
+        assert reading["symbol_fates"]["unplaced"] == {"S1": 1, "b1": 1}, "括弧を外した符号ごとの本数"
         # 人が図面のどこを見ればよいか（符号の文字の位置）を残す
         assert reading["unplaced_labels"] == [{"symbol": "b1", "x": 0.4, "y": 0.66},
                                               {"symbol": "【S1】", "x": 0.2, "y": 0.675}]
@@ -447,6 +452,7 @@ class TestAnswersAreCheckedAgainstTheLabelPosition:
         ai = FakeAI(answers={"b1": FAR_FROM_B1}, recheck_answers={"b1": {"t": "NOT"}})
         reading = (await _extract(ai))["label_reading"]
         assert (reading["not_member"], reading["unplaced"], reading["recheck_fixed"]) == (2, 0, 1)
+        assert reading["symbol_fates"]["not_member"].get("b1") == 1 and reading["symbol_fates"]["unplaced"] == {}
 
     async def test_failed_recheck_does_not_fail_the_page(self):
         ai = FakeAI(answers={"b1": FAR_FROM_B1}, fail_recheck="E_AI_RATE_LIMIT")

@@ -27,6 +27,11 @@ from .core import Option, Suspicion, amount_number, fingerprint_of
 SETTING_DISCARDS = "import_discards"
 MAX_ENTRIES = 300
 MAX_NAMES = 20
+# 符号の語の行き先（取込の記録 symbol_fates）: AI が部材でないと答えた（理由つきの記録）・置けなかった（質問）・
+# 通り芯と同じ綴りで AI に聞かなかった（理由つきの記録）
+FATES = ("not_member", "unplaced", "grid_named")
+RECORDED_FATES = ("not_member", "grid_named")   # 部材でない理由の付いた行き先（本数の突き合わせで「行き先あり」に数える）
+MAX_FATE_SYMBOLS = 60
 
 
 def _int(value: Any) -> int:
@@ -68,6 +73,21 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
         "odd_symbol_reasons": {str(k): _int(v) for k, v in (odd.get("by_reason") or {}).items() if _int(v)},
         "odd_symbol_texts": [str(t) for t in odd.get("texts") or []][:MAX_NAMES],
     }
+    fates = r.get("symbol_fates")
+    if isinstance(fates, dict):
+        # 符号ごとの行き先の本数（2026-11-20 C0 (2)）。この印のある頁は、捨てた物が無くても記録に残す（見張りが
+        # 「新しい取込で読んだ頁」と分かり、頁の符号の語の本数と突き合わせる）。符号の数は MAX_FATE_SYMBOLS まで、
+        # 超えた分の符号の数を fate_symbols_omitted に残す（その階は本数で比べない）
+        kept: dict[str, dict[str, int]] = {}
+        omitted = 0
+        for fate in FATES:
+            counts = {str(k): _int(v) for k, v in (fates.get(fate) or {}).items() if _int(v) > 0}
+            omitted += max(0, len(counts) - MAX_FATE_SYMBOLS)
+            kept[fate] = dict(sorted(counts.items())[:MAX_FATE_SYMBOLS])
+        entry["symbol_fates"] = kept
+        if omitted:
+            entry["fate_symbols_omitted"] = omitted
+        return entry
     has_content = any(entry[key] for key in ("open_regions", "void_bays", "conflict_bays", "unplaced_symbols",
                                              "steel", "columns_removed", "skipped_floors", "odd_symbols"))
     return entry if has_content else None
@@ -160,6 +180,7 @@ FORMWORK_TYPES = frozenset({"COL", "GIR", "BEM", "SLB", "SLA", "WAL", "FGB", "FN
 # drawing_text_reading.title_floors が階ごとに開く書き方と同じ（図名は NFKC で「～」「－」を半角にしてから当てる）
 _SHARED_FLOORS_TITLE = re.compile(r"(?<![0-9A-Za-z])\d{1,2}[~〜\-・,、]\d{1,2}階")
 VERTICAL_TYPES = frozenset({"COL", "WAL"})   # 伏図の柱・壁を下の階へ移す設定があるので、1 つ下の階の部材でも足りる
+NOT_MEMBER_PLANS = re.compile(r"スリーブ|地盤改良")
 SLAB_TYPES = frozenset({"SLB", "SLA"})   # 一番下の階の頁の床板は、1 つ上の階の部材でも足りる（上の discard_findings）
 
 
@@ -178,7 +199,10 @@ def page_symbol_candidates(drawings: list[dict], records: dict[str, dict], floor
         record = records.get(str(drawing["id"])) or {}
         for page, entry in sorted((record.get("pages") or {}).items(), key=lambda kv: int(kv[0])):
             title = unicodedata.normalize("NFKC", str(entry.get("title") or "")).replace(" ", "")
-            if "伏図" not in title or not entry.get("plan_extras"):
+            # 梁のスリーブ伏図・地盤改良伏図は部材を読む伏図でない（頁の仕分け classify_title と同じ）。岐阜の 67 頁の
+            # 「2階梁スリーブ伏図」が 2 階の梁の符号をほぼ同じ数だけ持ち、2 階の語を倍に数えていた（2026-11-20 C0 (2) の測り）。
+            # 仕分けの全部（杭・設備・リストを含む図名）にはそろえない（「基礎・杭伏図」の符号の 0 本の質問を消さない・レビュー）
+            if "伏図" not in title or NOT_MEMBER_PLANS.search(title) or not entry.get("plan_extras"):
                 continue
             in_title = title_floors(title)
             floor_id = by_key.get(floor_key(in_title[0])) if in_title else None
@@ -199,6 +223,9 @@ def page_symbol_candidates(drawings: list[dict], records: dict[str, dict], floor
                 item = out.setdefault(floor_id, {}).setdefault(str(symbol), {"count": 0, "pages": [], "callout": None,
                                                                              "type": kind})
                 item["count"] += count
+                page_key = [str(drawing["id"]), _int(page)]
+                if page_key not in item.setdefault("page_keys", []):
+                    item["page_keys"].append(page_key)
                 if others:
                     item.setdefault("page_floors", [])
                     item["page_floors"] = list(dict.fromkeys([*item["page_floors"], *others]))
@@ -236,9 +263,74 @@ def _area_text(area_m2: float) -> str:
     return f"約 {amount_number(area_m2)}㎡"
 
 
+def symbol_shortfalls(entries: list[dict], floors: list[dict], members: list[dict], dismissed_keys: dict[str, set[str]],
+                      page_symbols: dict[str, dict[str, dict]] | None, lowest: str | None,
+                      above_lowest: str | None, verticals_below: bool = False) -> dict[str, dict[str, dict]]:
+    """頁の符号の語の本数と、部材＋理由つきの記録の本数の突き合わせ（2026-11-20 C0 (2)・1 本でも部材があれば済みとしない）。
+
+    比べるのは、その符号の語が載る頁が全部、行き先の本数を残す取込（symbol_fates）で読まれた階だけ（古い取込の階は
+    凡例・表の語を見分けられないので比べない。部材が 0 本の符号は今までどおり discard_findings が聞く）。
+    行き先あり = その階の同じ符号の部材の本数 + AI が部材でないと答えた本数（凡例・表・別の図の文字）+ 通り芯と同じ綴りの本数。
+    読取確認で対象外にした符号・部材が 0 本の符号・注記だけの符号（本数が分からない）・床板（区画をまとめた 1 枚がある）・
+    頁にほかの階の伏図もある符号（図名「2~4階伏図」・頁の中の小さな図。どの階の部材か決まらない）・「下の階」の設定の案件の
+    柱と壁（verticals_below。その階の柱・壁は 1 つ上の階の頁から来る）は比べない。同じ階の伏図が 2 件あり片方だけ取り込んだ
+    階も比べない（頁が全部、行き先の本数を持つ時だけ）。
+    → {階の id: {符号: {words, members, recorded, unplaced, missing}}}"""
+    names = {str(f["id"]) for f in floors}
+    counted: dict[str, dict[str, int]] = {}
+    by_schedule: dict[str, dict[str, int]] = {}
+    for member in members:
+        if member.get("name"):
+            floor = str(member.get("floor_id"))
+            key = _key(str(member["name"]))
+            counted.setdefault(floor, {})[key] = counted.get(floor, {}).get(key, 0) + 1
+            row = schedule_symbol(str(member["name"]))
+            by_schedule.setdefault(floor, {})[row] = by_schedule.get(floor, {}).get(row, 0) + 1
+    fated: dict[str, dict[tuple[str, int], dict]] = {}
+    for entry in entries:
+        if isinstance(entry.get("symbol_fates"), dict) and not entry.get("fate_symbols_omitted"):
+            fated.setdefault(str(entry.get("floor_id")), {})[(str(entry.get("drawing_id")), _int(entry.get("page")))] = entry
+    out: dict[str, dict[str, dict]] = {}
+    for floor_id, symbols in (page_symbols or {}).items():
+        pages = fated.get(floor_id) or {}
+        if floor_id not in names or not pages:
+            continue
+        for symbol, item in symbols.items():
+            words = _int(item.get("count"))
+            keys = [tuple(k) for k in item.get("page_keys") or []]
+            key = _key(symbol)
+            if words <= 0 or not keys or any((str(d), _int(p)) not in pages for d, p in keys) \
+                    or key in dismissed_keys.get(floor_id, set()) or item.get("type") in SLAB_TYPES \
+                    or item.get("also_floor_ids") or item.get("page_floors") \
+                    or (verticals_below and item.get("type") in VERTICAL_TYPES):
+                continue   # 床板は網掛けの区画ごとに符号を書き、製品は区画をまとめた 1 枚にもなるので本数で比べない（面積は床の網羅が見る）
+            own = counted.get(floor_id, {}).get(key, 0)
+            same_row = {_key(other) for other in symbols if schedule_symbol(other) == schedule_symbol(symbol)}
+            if len(same_row) == 1:
+                own = max(own, by_schedule.get(floor_id, {}).get(schedule_symbol(symbol), 0))
+            if own == 0:
+                continue   # 部材が 0 本の符号は discard_findings が聞く（下の階・上の階の部材で足りる扱いもそちら）
+            have = own
+            if item.get("type") in SLAB_TYPES and floor_id == lowest and above_lowest:
+                have = max(have, counted.get(above_lowest, {}).get(key, 0))
+            recorded = unplaced = 0
+            for (drawing_id, page), entry in pages.items():
+                if (drawing_id, page) not in keys:
+                    continue
+                fates = entry["symbol_fates"]
+                recorded += sum(_int(n) for fate in RECORDED_FATES for s, n in (fates.get(fate) or {}).items()
+                                if _key(s) == key)
+                unplaced += sum(_int(n) for s, n in (fates.get("unplaced") or {}).items() if _key(s) == key)
+            missing = words - have - recorded
+            if missing > 0:
+                out.setdefault(floor_id, {})[symbol] = {"words": words, "members": have, "recorded": recorded,
+                                                        "unplaced": min(unplaced, missing), "missing": missing}
+    return out
+
+
 def discard_findings(entries: list[dict], floors: list[dict], members: list[dict],
                      dismissed: list[dict], page_symbols: dict[str, dict[str, dict]] | None = None,
-                     ) -> tuple[list[Suspicion], list[dict], dict[str, float], dict[str, str]]:
+                     verticals_below: bool = False) -> tuple[list[Suspicion], list[dict], dict[str, float], dict[str, str]]:
     """記録から、疑い・確かめた項目・階ごとの「覆う側に数える面積」（吹抜など）・階ごとの根拠の文を作る。
 
     page_symbols: 図面の文字の記録の伏図の符号（page_symbol_candidates）。その階に部材が 0 本の符号を、取込の記録の
@@ -273,6 +365,8 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
     for entry in entries:
         if entry.get("floor_id") in names:   # 消した階の記録は使わない
             by_floor.setdefault(entry["floor_id"], []).append(entry)
+    shortfalls = symbol_shortfalls(entries, floors, members, dismissed_keys, page_symbols, lowest, above_lowest,
+                                   verticals_below)
     # 図面の文字の符号で、その階に部材が 0 本の物（取込の記録の無い階も）
     words_missing: dict[str, dict[str, dict]] = {}
     for floor_id, symbols in (page_symbols or {}).items():
@@ -293,7 +387,7 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                     and key in present.get(above_lowest, set())):
                 continue
             words_missing.setdefault(floor_id, {})[symbol] = item
-        if words_missing.get(floor_id):
+        if words_missing.get(floor_id) or shortfalls.get(floor_id):
             by_floor.setdefault(floor_id, [])
 
     suspicions, checks, explained, notes = [], [], {}, {}
@@ -326,8 +420,9 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                       if _key(s) not in {_key(u) for u in unplaced}}
         odd_count = sum(_int(e.get("odd_symbols")) for e in items)
         odd_texts = sorted({t for e in items for t in e.get("odd_symbol_texts") or []})
-        if unplaced or from_words or odd_count:
-            named = [*unplaced, *from_words, *odd_texts]
+        short = shortfalls.get(floor_id) or {}
+        if unplaced or from_words or odd_count or short:
+            named = [*unplaced, *from_words, *odd_texts, *(s for s in short if _key(s) not in {_key(u) for u in unplaced})]
             listed = "・".join(named[:10]) + (" ほか" if len(named) > 10 else "")
             said = []
             if unplaced:
@@ -343,6 +438,13 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 shared = sorted({f for i in from_words.values() for f in i.get("page_floors") or []})
                 if shared:
                     said.append(f"この頁には {'・'.join(shared)} の伏図もあり、符号の一部はその階の物かもしれません")
+            if short:
+                short_text = "・".join(
+                    f"{s}（図面 {i['words']} 本・部材 {i['members']} 本"
+                    + (f"・部材でない答え {i['recorded']} 本" if i["recorded"] else "")
+                    + f"・行き先の無い {i['missing']} 本" + (f"、うち取込で置けなかった {i['unplaced']} 本" if i["unplaced"] else "")
+                    + "）" for s, i in sorted(short.items())[:10])
+                said.append(f"伏図に書かれた本数より部材が少ない符号: {short_text}{' ほか' if len(short) > 10 else ''}")
             if odd_count:
                 reasons: dict[str, int] = {}
                 for e in items:
@@ -365,7 +467,10 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 # 図面の文字の符号が無い時は前と同じ指紋（答えた疑いを出し直さない）
                 fingerprint=fingerprint_of(["discard_symbols", floor_id, unplaced]
                                            + ([sorted(from_words)] if from_words else [])
-                                           + ([odd_texts] if odd_texts else []))))
+                                           + ([odd_texts] if odd_texts else [])
+                                           # 本数の不足が無い時は前と同じ指紋。本数は入れない（部材を 1 本足し引きしても、答えた疑いを
+                                           # 出し直さない・レビュー）
+                                           + ([["short", *sorted(short)]] if short else []))))
         if total["steel"]:
             symbols = sorted({s for e in items for s in e.get("steel_symbols") or []})
             suspicions.append(Suspicion(
@@ -391,9 +496,15 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 recommended="ok", convention=6,
                 fingerprint=fingerprint_of(["discard_columns", floor_id, symbols, total["columns_removed"]])))
         flagged = [s for s in suspicions if s.location.get("floor_id") == floor_id]
+        not_member = sum(_int(n) for e in items for fate in RECORDED_FATES
+                         for n in ((e.get("symbol_fates") or {}).get(fate) or {}).values())
+        detail = notes.get(floor_id) or ("知らせ " + "・".join(s.title for s in flagged) if flagged
+                                         else "捨てた物の記録なし")
+        if not_member:
+            # AI が部材でないと答えた（凡例・表・別の図の文字）・通り芯と同じ綴りの符号の語。本数の突き合わせで行き先ありに数えた
+            detail += f"（部材でない理由の付いた符号の語 {not_member} 本は、本数の突き合わせで行き先ありに数えた）"
         checks.append(dict(watch="discards", label="黙って捨てない",
                            target=f"{name}（取込の記録 {len(items)} 頁）" if items else f"{name}（図面の文字の符号）",
                            result="suspect" if any(s.handling == "ask" for s in flagged) else "ok",
-                           detail=notes.get(floor_id) or ("知らせ " + "・".join(s.title for s in flagged) if flagged
-                                                          else "捨てた物の記録なし")))
+                           detail=detail))
     return suspicions, checks, explained, notes

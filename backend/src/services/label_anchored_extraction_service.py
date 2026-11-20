@@ -126,6 +126,18 @@ class GridLine:
     measured: bool   # 図面の寸法の文字から決まったか（False は縮尺からの計算）
 
 
+def symbol_fates(not_member: list[PlanLabel], unplaced: list[PlanLabel],
+                 grid_named: list[PlanLabel]) -> dict[str, dict[str, int]]:
+    """部材にならなかった符号の語の、行き先ごと・符号（括弧と天端の数を外した形）ごとの本数"""
+    out: dict[str, dict[str, int]] = {}
+    for fate, items in (("not_member", not_member), ("unplaced", unplaced), ("grid_named", grid_named)):
+        counts: dict[str, int] = {}
+        for label in items:
+            counts[label.symbol] = counts.get(label.symbol, 0) + 1
+        out[fate] = dict(sorted(counts.items()))
+    return out
+
+
 def _failure(code: str, message: str | None = None, **extra: Any) -> dict[str, Any]:
     return {"success": False, "step": "AI_VISION", "error_code": code,
             "error": message or user_message(code), "members": [], **extra}
@@ -733,6 +745,7 @@ class LabelAnchoredExtractionService:
         # 符号表にある符号は、通り芯と同じ文字でも残す（どちらかは AI が見分ける）
         labels = [label for label in all_labels
                   if label.schedule_type is not None or normalize_symbol(label.symbol) not in grid_names]
+        asked = {label.index for label in labels}
         done = [0]
         if progress is not None:
             # 符号の位置の読取は 1 組に数分かかる。待ちの間に「通り芯を読んでいます」のままにしない
@@ -1095,6 +1108,11 @@ class LabelAnchoredExtractionService:
             # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
             "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}
                                        for label in not_member_labels if label.in_schedule][:100],
+            # 符号ごとの行き先の本数（切り詰めない・2026-11-20 C0 (2)）。見張りが頁の符号の語の本数と、部材＋理由つきの記録の
+            # 本数を突き合わせる（1 本でも部材があれば済みとしない）。AI が部材でないと答えた（凡例・表・別の図の文字）・
+            # 置けなかった（読めない・位置の食い違い）・通り芯と同じ綴りで AI に聞かなかった符号
+            "symbol_fates": symbol_fates(not_member_labels, unplaced,
+                                         [label for label in all_labels if label.index not in asked]),
             **slab_info, **wall_info,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
             "requests": 1 + label_requests + wall_info["region_requests"],

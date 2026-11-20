@@ -322,3 +322,120 @@ def test_odd_symbol_words_are_kept_in_the_record_and_asked_with_their_reason():
     assert "頭に数字の付いた書き方（2G1） 2 件" in asked.evidence
     old = discard_findings([entry_from("f1", "d1", 3, READING, [], "now")], _floors(), [], [])[0]
     assert all("読まなかった語" not in s.evidence for s in old), "古い記録（odd_symbols の無い記録）は前のまま"
+
+
+# ---------------------------------------------------------------------------- 本数の突き合わせ（2026-11-20 優先表 C0 (2)）
+# 1 本でも部材があれば済みとしていた（G1 が図面に 6 本・部材 4 本でも黙る）。新しい取込は符号ごとの行き先の本数を残し、
+# 見張りが頁の符号の語の本数と「部材＋理由つきの記録（AI が部材でないと答えた凡例・表の語など）」を突き合わせる
+from src.services.watches.import_discards import MAX_FATE_SYMBOLS, symbol_shortfalls  # noqa: E402
+
+COUNT_RECORDS = {"d1": {"pages": {"41": {"title": "4階伏図", "plan_extras": 1, "symbols": {"B1": 5, "CB1": 2}}}}}
+
+
+def _fated(not_member=None, unplaced=None, grid_named=None, page=41):
+    reading = {"symbol_fates": {"not_member": not_member or {}, "unplaced": unplaced or {}, "grid_named": grid_named or {}}}
+    return entry_from("f4", "d1", page, reading, [], "now")
+
+
+def _beams(count, name="B1"):
+    return [{"id": f"{name}-{i}", "floor_id": "f4", "name": name, "type": "GIR"} for i in range(count)]
+
+
+def test_a_page_read_with_symbol_fates_is_recorded_even_when_nothing_was_dropped():
+    entry = _fated()
+    assert entry is not None and entry["symbol_fates"] == {"not_member": {}, "unplaced": {}, "grid_named": {}}
+    many = {f"G{i}": 1 for i in range(MAX_FATE_SYMBOLS + 3)}
+    capped = _fated(not_member=many)
+    assert len(capped["symbol_fates"]["not_member"]) == MAX_FATE_SYMBOLS and capped["fate_symbols_omitted"] == 3
+
+
+def test_removing_one_member_of_a_symbol_is_noticed_by_its_count():
+    """わざと抜く試験: 図面に B1 が 5 本・CB1 が 2 本。全部が部材か理由つきの記録なら黙り、1 本抜くと気づく"""
+    floors = _plan_floors()
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, COUNT_RECORDS, floors, SCHEDULE)
+    entries = [_fated(not_member={"B1": 1})]          # B1 の 1 語は凡例（AI が部材でないと答えた）
+    complete = _beams(4) + _beams(2, "CB1")
+    found, checks, _e, _n = discard_findings(entries, floors, complete, [], symbols)
+    assert found == [], "部材 4 本＋凡例の 1 語で、図面の 5 本に行き先がある"
+    assert "部材でない理由の付いた符号の語 1 本" in checks[0]["detail"]
+
+    found, _c, _e, _n = discard_findings(entries, floors, _beams(3) + _beams(2, "CB1"), [], symbols)
+    (suspicion,) = found
+    assert suspicion.kind == "discard_symbols" and suspicion.handling == "ask" and suspicion.low_m2 is None
+    assert "B1（図面 5 本・部材 3 本・部材でない答え 1 本・行き先の無い 1 本）" in suspicion.evidence
+    assert "CB1" not in suspicion.evidence
+
+    # 取込で置けなかった語は、行き先の無い本数のうちに数えて示す（質問の材料）
+    unplaced = [_fated(not_member={"B1": 1}, unplaced={"【B1】": 1})]
+    found, _c, _e, _n = discard_findings(unplaced, floors, _beams(3) + _beams(2, "CB1"), [], symbols)
+    assert "行き先の無い 1 本、うち取込で置けなかった 1 本" in found[0].evidence
+
+
+def test_counts_are_not_compared_on_floors_imported_before_the_fates_were_kept():
+    """古い取込（行き先の本数の無い記録・記録の無い頁）の階は、凡例・表の語を見分けられないので本数で比べない（前のまま）"""
+    floors = _plan_floors()
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, COUNT_RECORDS, floors, SCHEDULE)
+    members = _beams(1) + _beams(1, "CB1")
+    assert discard_findings([], floors, members, [], symbols)[0] == []
+    old = [entry_from("f4", "d1", 41, {"unplaced_symbols": ["B9"]}, [], "now")]
+    assert "図面 5 本" not in "".join(s.evidence for s in discard_findings(old, floors, members, [], symbols)[0])
+    other_page = [_fated(page=40)]      # その符号の頁（41 頁）が行き先の本数を持たない
+    assert symbol_shortfalls(other_page, floors, members, {}, symbols, None, None) == {}
+    omitted = [{**_fated(), "fate_symbols_omitted": 2}]
+    assert symbol_shortfalls(omitted, floors, members, {}, symbols, None, None) == {}
+
+
+def test_count_shortfalls_respect_dismissed_symbols_and_keep_the_fingerprint_without_them():
+    floors = _plan_floors()
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, COUNT_RECORDS, floors, SCHEDULE)
+    entries = [_fated()]
+    members = _beams(2) + _beams(2, "CB1")
+    found, _c, _e, _n = discard_findings(entries, floors, members, [{"floor_id": "f4", "symbol": "B1"}], symbols)
+    assert found == [], "読取確認で対象外にした符号は本数でも聞かない"
+    found, _c, _e, _n = discard_findings(entries, floors, members, [], symbols)
+    short = found[0]
+    without = discard_findings(entries, floors, _beams(5) + _beams(2, "CB1"), [], symbols)[0]
+    assert without == [] and "行き先の無い 3 本" in short.evidence
+    # 部材が 0 本の符号は今までどおり「0 本」で聞く（本数の文には入れない）
+    found, _c, _e, _n = discard_findings(entries, floors, _beams(5), [], symbols)
+    assert "CB1 ×2" in found[0].evidence and "CB1（図面" not in found[0].evidence
+
+
+def test_sleeve_plans_are_not_counted_as_floor_plans_and_slabs_are_not_compared_by_count():
+    """「2階梁スリーブ伏図」は頁の仕分けで伏図でない（岐阜の 67 頁が 2 階の梁の符号を倍に数えていた）。床板は網掛けの区画ごとに
+    符号が書かれ、製品は区画をまとめた 1 枚にもなるので、本数では比べない（2026-11-20 C0 (2) の測り）"""
+    floors = _plan_floors()
+    records = {"d1": {"pages": {
+        "41": {"title": "4階伏図", "plan_extras": 1, "symbols": {"B1": 2, "S1": 5}},
+        "67": {"title": "4階梁スリーブ伏図", "plan_extras": 1, "symbols": {"B1": 2, "G9": 4}}}}}
+    schedule = {**SCHEDULE, schedule_symbol("S1"): "SLB"}
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, records, floors, schedule)
+    assert symbols["f4"]["B1"]["count"] == 2 and "G9" not in symbols["f4"]
+    assert symbols["f4"]["B1"]["page_keys"] == [["d1", 41]]
+    members = _beams(2) + [{"id": "s", "floor_id": "f4", "name": "S1", "type": "SLB"}]
+    assert discard_findings([_fated()], floors, members, [], symbols)[0] == []
+
+
+def test_counts_are_not_compared_for_verticals_moved_below_shared_pages_and_keep_the_answer_fingerprint():
+    """レビュー（2026-11-20）: 「下の階」の設定の案件は、その階の柱・壁が 1 つ上の頁から来るので本数で比べない。頁にほかの階の伏図も
+    ある符号は、どの階の部材か決まらないので比べない。部材を 1 本足し引きしても、答えた疑いの指紋は変わらない。
+    杭を含む図名の伏図（「基礎・杭伏図」）は、前のまま伏図として数える"""
+    floors = _plan_floors() + [{"id": "fd", "name": "基礎", "elevation": -1.0}, {"id": "ph", "name": "PHRF", "elevation": 20.0}]
+    records = {"d1": {"pages": {
+        "41": {"title": "4階伏図", "plan_extras": 1, "symbols": {"B1": 5, "W18": 4}},
+        "42": {"title": "R階伏図・PHR階伏図", "plan_extras": 1, "symbols": {"W15": 3}},
+        "37": {"title": "基礎・杭伏図", "plan_extras": 1, "symbols": {"G9": 2}}}}}
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, records, floors, SCHEDULE)
+    assert symbols["fd"]["G9"]["count"] == 2
+    walls = [{"id": f"w{i}", "floor_id": "f4", "name": "W18", "type": "WAL"} for i in range(2)]
+    roof = [{"id": "r", "floor_id": "rf", "name": "W15", "type": "WAL"}]
+    entries = [_fated(), entry_from("rf", "d1", 42, {"symbol_fates": {}}, [], "now")]
+    short = symbol_shortfalls(entries, floors, _beams(4) + walls + roof, {}, symbols, None, None)
+    assert set(short["f4"]) == {"B1", "W18"} and "rf" not in short, "頁にほかの階の伏図がある W15 は比べない"
+    moved = symbol_shortfalls(entries, floors, _beams(4) + walls, {}, symbols, None, None, verticals_below=True)
+    assert set(moved["f4"]) == {"B1"}
+    first = discard_findings(entries, floors, _beams(4) + walls + roof, [], symbols)[0]
+    second = discard_findings(entries, floors, _beams(3) + walls + roof, [], symbols)[0]
+    f4 = next(s for s in first if s.location["floor_id"] == "f4")
+    f4b = next(s for s in second if s.location["floor_id"] == "f4")
+    assert f4.fingerprint == f4b.fingerprint and "B1（図面 5 本・部材 3 本・行き先の無い 2 本）" in f4b.evidence

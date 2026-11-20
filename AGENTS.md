@@ -6,7 +6,7 @@
 
 | 作業 | 参照先 |
 |---|---|
-| 継続・現在の状態 | `HANDOFF.md` 先頭の「現在地」→ 最新の項目 → `CURRENT_PLAN` ブロック → 対応する `docs/verification/<日付>-*/README.md` |
+| 継続・現在の状態 | `HANDOFF.md` 先頭の「現在地」→ 最新の項目 → 対応する `docs/verification/<日付>-*/README.md`。今の順番の正は秘書室の `~/.claude/autorun/state/formwork/priorities.md`（2026-11-20 から。古い `CURRENT_PLAN` の欄と `docs/plans/` の古い計画は履歴） |
 | 完成の線（何が終われば完成か・作業の選び方） | `docs/COMPLETION_LINE.md`（6 条件と線を守る決まり）、`docs/SECOND_VERSION_LIST.md`（第 2 版の一覧）、`HANDOFF.md` 先頭の 6 条件の達成状況 |
 | 反省と描き方の知識（**開発の最初に読む**） | `docs/LESSONS.md`（反省の台帳。閉じていない反省には守りを作る）、`docs/DRAWING_CONVENTIONS.md`（図面の描き方の知識。新しく分かった描き方はここに足す） |
 | 拾う物の一覧（部位ごとに型枠の計算に要る数字・載る図面・今の得方） | `docs/PICKUP_LIST.md`（拾いこぼしの見張りはこの `P-` の番号で数える） |

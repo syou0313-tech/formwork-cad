@@ -153,8 +153,11 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
             if key and (key not in schedule_types or row.member_type in FORMWORK_TYPES):
                 schedule_types[key] = str(row.member_type or "")
         page_symbols = page_symbol_candidates(drawings, records, floors, schedule_types)
-        found, discard_checks, explained, notes = discard_findings(discards, floors, members, saved_dismissed(settings),
-                                                                   page_symbols)
+        from src.services import plan_vertical_members
+
+        found, discard_checks, explained, notes = discard_findings(
+            discards, floors, members, saved_dismissed(settings), page_symbols,
+            verticals_below=plan_vertical_members.effective(settings) == plan_vertical_members.BELOW)
         boxes, measured = measure_levels(members, floors, thresholds, explained)
         coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes, (boxes, measured))
         words_state = _words_state(drawings, records, unread, failed, wall_stale_ids)

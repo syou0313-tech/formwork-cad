@@ -2,3 +2,9 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-20T13:01:48	oddsym1	1c7e8d2	dirty	0	39.4	330 passed, 2 warnings in 30.42s
 2026-11-20T13:08:55	oddsym2	1c7e8d2	dirty	0	41.5	330 passed, 2 warnings in 31.12s
 2026-11-20T14:02:42	oddsymfull1	1c7e8d2	dirty	0	3593.2	6248 passed, 2 skipped, 2 warnings in 3578.48s (0:59:38)
+2026-11-20T14:12:34	fates1	798fe56	dirty	0	49.0	125 passed, 2 warnings in 24.39s
+2026-11-20T14:13:23	fates2	798fe56	dirty	4	19.8	
+2026-11-20T14:14:39	fates3	798fe56	dirty	0	56.7	192 passed, 2 warnings in 40.59s
+2026-11-20T14:16:22	fates4	798fe56	dirty	0	56.6	267 passed, 2 warnings in 42.27s
+2026-11-20T14:23:27	fates5	798fe56	dirty	0	41.3	262 passed, 2 warnings in 31.07s
+2026-11-20T15:17:07	fatesfull2	798fe56	dirty	0	3180.1	6254 passed, 2 skipped, 2 warnings in 3167.17s (0:52:47)
