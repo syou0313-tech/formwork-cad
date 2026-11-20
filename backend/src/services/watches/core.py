@@ -231,3 +231,14 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
         },
         "conditions": [r["condition"] for r in rows if r["condition"]],
     }
+
+
+def watch_down_text(watch: dict | None, limit: int = 4) -> str | None:
+    """一部の見張りが落ちた時の句（2026-11-21・C0 (4)）。「確かめられなかった見張り 2 件（床の網羅・床の候補）」。
+    落ちた見張りの後で流さなかった見張りも数える。落ちた物が無ければ None（積算準備・帳票の未確定の文が使う）"""
+    failed = [f for f in (watch or {}).get("failed_watches") or [] if isinstance(f, dict)]
+    if not failed or (watch or {}).get("error"):
+        return None
+    labels = [str(f.get("label") or f.get("watch") or "") for f in failed]
+    shown = "・".join(labels[:limit]) + (f" ほか {len(labels) - limit} 件" if len(labels) > limit else "")
+    return f"確かめられなかった見張り {len(failed)} 件（{shown}）"

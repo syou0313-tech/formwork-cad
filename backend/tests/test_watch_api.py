@@ -189,12 +189,13 @@ async def test_readiness_and_scope_review_show_unresolved_suspicions_without_blo
 
 async def test_watch_failure_is_reported_without_breaking_readiness(
         client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    """案件の入力（図面の記録）が読めない時は、見張り全体を流せなかったと出す（積算準備は止めない）"""
     from src.services.watches import service
 
     def broken(*args, **kwargs):
-        raise RuntimeError("壊れた見張り")
+        raise RuntimeError("壊れた記録")
 
-    monkeypatch.setattr(service, "floor_coverage", broken)
+    monkeypatch.setattr(service, "current_records", broken)
     project = await _project(async_db_session, test_organization, test_user)
     response = await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)
     assert response.status_code == 200, response.text
@@ -202,6 +203,42 @@ async def test_watch_failure_is_reported_without_breaking_readiness(
     assert item["level"] == "warning" and item["label_ja"] == "見落としの疑いを確かめられませんでした"
     data = await _first(client, project, auth_cookies)
     assert data["error"] == "RuntimeError" and "見張りを流せませんでした" in data["checks"][0]["detail"]
+
+
+async def test_one_broken_watch_does_not_stop_the_others_and_is_named_in_readiness(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    """1 つの見張りが落ちても、ほかの見張りは流れる（2026-11-21・C0 (4)）。落ちた見張りと、その結果を使う見張りは
+    確かめた項目と failed_watches に名前で残り、積算準備は「疑いなし」と出さない"""
+    from src.services.watches import service
+
+    project = await _project(async_db_session, test_organization, test_user)
+    whole = await _first(client, project, auth_cookies)
+    assert whole["failed_watches"] == []
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("壊れた見張り")
+
+    monkeypatch.setattr(service, "floor_coverage", broken)
+    data = await _first(client, project, auth_cookies)
+    assert "error" not in data
+    assert [(f["watch"], f["error"], f["skipped_by"]) for f in data["failed_watches"]] == [
+        ("floor_coverage", "RuntimeError", None), ("floor_fill", None, "floor_coverage"),
+        ("slab_tops", None, "floor_fill")]
+    skipped = {c["watch"]: c["detail"] for c in data["checks"] if c["result"] == "skipped"}
+    assert "流せませんでした（RuntimeError）" in skipped["floor_coverage"]
+    assert "「床の網羅」を流せなかった" in skipped["floor_fill"]
+    # ほかの見張りの確かめた項目は、落ちる前と同じに残る（落ちた 3 つの分だけ減る）
+    others = {c["watch"] for c in whole["checks"]} - {"floor_coverage", "floor_fill", "slab_tops"}
+    assert others and others <= {c["watch"] for c in data["checks"]}
+    assert data["words"] == whole["words"] and data["overcount"] == whole["overcount"]
+
+    response = await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)
+    item = next(i for i in response.json()["items"] if i["key"] == "watch_suspicions")
+    assert item["level"] == "warning" and item["label_ja"] == "見落としの疑いを一部確かめられませんでした"
+    assert "確かめられなかった見張り 3 件（床の網羅・床の候補・梁と床板の上下）" in item["hint_ja"]
+    # 承認の記録にも名前が残る
+    assert [f["watch"] for f in response.json()["calculation_scope"]["watch"]["failed_watches"]] == [
+        "floor_coverage", "floor_fill", "slab_tops"]
 
 
 async def test_answers_of_vanished_suspicions_can_be_removed_and_are_tidied(

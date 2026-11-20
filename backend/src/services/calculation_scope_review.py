@@ -339,7 +339,7 @@ def _watch_record(watch: dict | None) -> dict | None:
         return None
     keep = ("key", "kind", "title", "low_m2", "high_m2", "state", "chosen", "resolved", "condition")
     return {"version": watch.get("version"), "totals": watch.get("totals"), "thresholds": watch.get("thresholds"),
-            "error": watch.get("error"),
+            "error": watch.get("error"), "failed_watches": watch.get("failed_watches") or [],
             "suspicions": [{key: row.get(key) for key in keep} for row in watch.get("suspicions") or []]}
 
 

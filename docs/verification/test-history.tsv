@@ -12,3 +12,9 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-20T15:43:31	drops2	cd2d680	dirty	1	30.8	1 failed, 28 passed, 2 warnings in 11.34s
 2026-11-20T15:44:41	drops3	cd2d680	dirty	0	47.2	174 passed, 2 warnings in 32.83s
 2026-11-20T16:47:43	dropsfull1	cd2d680	dirty	0	3572.5	6266 passed, 2 skipped, 2 warnings in 3557.69s (0:59:17)
+2026-11-20T16:53:52	isolate1	e0a641f	dirty	1	15.5	1 failed, 1 passed, 2 warnings in 3.18s
+2026-11-20T16:54:48	isolate2	e0a641f	dirty	1	23.2	1 failed, 13 passed, 2 warnings in 13.36s
+2026-11-20T16:56:03	isolate3	e0a641f	dirty	4	9.5	
+2026-11-20T16:57:41	isolate4	e0a641f	dirty	0	60.6	80 passed, 2 warnings in 51.69s
+2026-11-20T17:02:14	isolate5	e0a641f	dirty	0	67.1	134 passed, 2 warnings in 58.32s
+2026-11-20T17:57:45	isolatefull1	e0a641f	dirty	0	3292.8	6272 passed, 2 skipped, 2 warnings in 3297.52s (0:54:57)

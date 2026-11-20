@@ -23,7 +23,7 @@ from src.services.calculation_constants import (
 from src.services.calculation_staleness import staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
 from src.services.calculation_scope_review import project_calculation_scope
-from src.services.watches.core import amount_number, amount_range
+from src.services.watches.core import amount_number, amount_range, watch_down_text
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -386,20 +386,28 @@ async def get_readiness(
             "count": None, "hint_ja": "見張りの処理に失敗しました。数量は変わりません。開発に知らせてください",
             "totals": totals,
         })
-    elif totals.get("unresolved"):
+    elif totals.get("unresolved") or watch.get("failed_watches"):
         parts = []
+        # 一部の見張りが落ちた（2026-11-21・C0 (4)）: ほかの見張りの疑いは出し、落ちた見張りの名前を添える（疑い 0 で
+        # 「疑いなし」に見せない）
+        down = watch_down_text(watch)
+        if down:
+            parts.append(down)
         numbers = amount_range(totals.get("unresolved_low_m2"), totals.get("unresolved_high_m2"))
         if numbers:
             parts.append(f"不足の見込み 約 {numbers}㎡")
         if totals.get("unresolved_unknown"):
             parts.append(f"量の分からない疑い {totals['unresolved_unknown']} 件")
-        if not parts:
+        if totals.get("unresolved") and len(parts) == (1 if down else 0):
             # 量の分かる不足も量の分からない疑いも無い（見込み 0 の問いだけ）。区切りの「。」から始めない（2026-11-14）
             parts.append("量の分かる不足はありません")
         items.append({
-            "key": "watch_suspicions", "level": "warning", "label_ja": f"見落としの疑い {totals['unresolved']} 件",
-            "count": totals["unresolved"],
-            "hint_ja": "・".join(parts) + "。見落としの疑いの一覧で、部材を足すか答えてください",
+            "key": "watch_suspicions", "level": "warning",
+            "label_ja": (f"見落としの疑い {totals['unresolved']} 件" if totals.get("unresolved")
+                         else "見落としの疑いを一部確かめられませんでした"),
+            "count": totals.get("unresolved") or None,
+            "hint_ja": "・".join(parts) + ("。見落としの疑いの一覧で、部材を足すか答えてください" if totals.get("unresolved")
+                                           else "。数量は変わりません。開発に知らせてください"),
             "totals": totals,
         })
     else:

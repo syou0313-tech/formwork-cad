@@ -43,7 +43,7 @@ def watch_notice(data: dict) -> str | None:
     """見張りの片付いていない疑い（2026-11-12・計画の追記 9）。帳票は未確定にするが、合計の名前は変えない。
     承認（確定）済みの帳票には出さない（承認の後は答えを書けず、未確定から戻れなくなるため。承認の時の見張りの
     結果は承認の記録に残っている）"""
-    from src.services.watches.core import amount_range
+    from src.services.watches.core import amount_range, watch_down_text
     from src.services.watches.overcount import overcount_sentence
 
     if data.get("report_status") == "approved":
@@ -54,9 +54,11 @@ def watch_notice(data: dict) -> str | None:
     totals = watch.get("totals") or {}
     # 数えすぎの恐れの側（2026-11-14・決め 2）は、不足の見込みと別の句にする（1 つの数に足し引きしない）
     over = overcount_sentence(watch.get("overcount"))
-    if not totals.get("unresolved") and not over:
+    # 一部の見張りが落ちた時は、ほかの疑いが無くても未確定にする（2026-11-21・C0 (4)。確かめていない物を確定に見せない）
+    down = watch_down_text(watch)
+    if not totals.get("unresolved") and not over and not down:
         return None
-    parts = []
+    parts = [down] if down else []
     if totals.get("unresolved"):
         parts.append(f"見落としの疑い {totals['unresolved']}件")
         numbers = amount_range(totals.get("unresolved_low_m2"), totals.get("unresolved_high_m2"))
