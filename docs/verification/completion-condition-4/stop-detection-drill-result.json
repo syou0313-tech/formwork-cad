@@ -1,0 +1,181 @@
+{
+ "開始": "2026-11-21T06:29:17+09:00",
+ "終了": "2026-11-21T06:29:22+09:00",
+ "台本": "scripts/ngrok_url_check.sh",
+ "台本の sha256": "b17febd5ed860ac3531479d1857c1bd439be3871be85cbb3adeced61dc86ba77",
+ "公開中の本体の台本と同じ": true,
+ "合格": 14,
+ "項目": 14,
+ "確かめ": [
+  {
+   "項目": "平常で知らせを置かない",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "処理担当の無応答 1 回目は置かない",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-worker-fail": "1",
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "処理担当の無応答 2 回目で知らせを置く",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {
+     "【要対応】型枠CADの取込と積算が止まっています.txt": "型枠積算CAD の取込と積算が止まっている可能性があります（図面の取込と積算の実行が終わらない状態）。\n\n処理担当（formwork-drill-worker-b8c9d3b5）: 状態 running ／ 再起動 0 回 ／ 起動 2026-11-20T21:29:18.329396793Z（UTC）\nAPI（formwork-drill-api-b8c9d3b5）: 状態 running ／ 再起動 0 回\nAPI からの応答確認: 応答なし（2 回連続・15分毎に確認）\n確認の出力（末尾）: Error: No nodes replied within time constraint \n\n対応: Codexの開発担当に「型枠CADの取込と積算が止まっている」と伝えてください。\n検知日時: 2026-11-21 06:29\n"
+    },
+    "state": {
+     ".formwork-worker-fail": "2",
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "処理担当が戻ると知らせと回数を消す",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "入れ物の停止 2 回目で知らせを置き、止まった状態を書く",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {
+     "【要対応】型枠CADの取込と積算が止まっています.txt": "型枠積算CAD の取込と積算が止まっている可能性があります（図面の取込と積算の実行が終わらない状態）。\n\n処理担当（formwork-drill-worker-b8c9d3b5）: 状態 exited ／ 再起動 0 回 ／ 起動 2026-11-20T21:29:18.329396793Z（UTC）\nAPI（formwork-drill-api-b8c9d3b5）: 状態 exited ／ 再起動 0 回\nAPI からの応答確認: 応答なし（2 回連続・15分毎に確認）\n確認の出力（末尾）: Error response from daemon: container 135fa20bb2136a0b0423936f493676e5441b606d58e4db2cc4b8c1c4d3d1e399 is not running \n\n対応: Codexの開発担当に「型枠CADの取込と積算が止まっている」と伝えてください。\n検知日時: 2026-11-21 06:29\n"
+    },
+    "state": {
+     ".formwork-worker-fail": "2",
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "入れ物が起きると知らせを消す",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "公開 URL の 502 は 1 回目は置かない",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-ngrok-fail": "1",
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "公開 URL の 502 は 2 回目で知らせを置く",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {
+     "【要対応】型枠CADが外から見えていません.txt": "型枠積算CAD が外から見えていません（檀社長がURLを開いてもエラーになります）。\n\nURL : https://formwork-drill-a.invalid\n応答: 画面 HTTP 502 ／ /api/health HTTP 502   （両方 200 なら正常。502＝アプリが落ちている / 000＝トンネル自体が無い / 503＝DB 断または接続上限。backend のログを確認）\n連続失敗: 2 回（15分毎に確認）\n\n対応: Codexの開発担当に「型枠CADの公開URLが落ちている」と伝えてください。\n      自分で戻す場合は WSL のターミナルで次の1行です（止まったコンテナを起こすだけで、作り直しません）:\n        cd ~/Projects/formwork-cad && docker compose -f docker-compose.dev.yml start\n      ※ 「up -d」は使わないでください（中継の ngrok が作り直されます。反映は Codexの開発担当に依頼してください）。\n\n検知日時: 2026-11-21 06:29\n"
+    },
+    "state": {
+     ".formwork-ngrok-fail": "2",
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "公開 URL が戻ると知らせと回数を消す",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "中継が無い時は覚えた URL を叩き、2 回目で 000 を知らせる",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {
+     "【要対応】型枠CADが外から見えていません.txt": "型枠積算CAD が外から見えていません（檀社長がURLを開いてもエラーになります）。\n\nURL : https://formwork-drill-a.invalid\n応答: 画面 HTTP 000 ／ /api/health HTTP 000   （両方 200 なら正常。502＝アプリが落ちている / 000＝トンネル自体が無い / 503＝DB 断または接続上限。backend のログを確認）\n連続失敗: 2 回（15分毎に確認）\n\n対応: Codexの開発担当に「型枠CADの公開URLが落ちている」と伝えてください。\n      自分で戻す場合は WSL のターミナルで次の1行です（止まったコンテナを起こすだけで、作り直しません）:\n        cd ~/Projects/formwork-cad && docker compose -f docker-compose.dev.yml start\n      ※ 「up -d」は使わないでください（中継の ngrok が作り直されます。反映は Codexの開発担当に依頼してください）。\n\n検知日時: 2026-11-21 06:29\n"
+    },
+    "state": {
+     ".formwork-ngrok-fail": "2",
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "中継が戻ると知らせを消す",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {},
+    "state": {
+     ".formwork-ngrok-url": "https://formwork-drill-a.invalid"
+    }
+   }
+  },
+  {
+   "項目": "URL が変わると 1 回で知らせを置く",
+   "合格": true,
+   "中身": {
+    "exit": 0,
+    "stderr": "",
+    "alerts": {
+     "【要対応】型枠CADのURLが変わりました.txt": "型枠積算CAD の公開URLが変わりました。\n\n旧: https://formwork-drill-a.invalid\n新: https://formwork-drill-b.invalid\n\nngrok.yml で固定ドメインを指定しているので、本来ここは変わりません。\n変わった＝設定が外れたか、ドメインの予約が失効した可能性があります。\n\n対応: Codexの開発担当に「型枠CADのngrokのURLが変わった」と伝えてください。\n検知日時: 2026-11-21 06:29\n"
+    },
+    "state": {
+     ".formwork-ngrok-url": "https://formwork-drill-b.invalid"
+    }
+   }
+  },
+  {
+   "項目": "本物の知らせの置き場（Windows のダウンロード）に書ける",
+   "合格": true,
+   "中身": "/mnt/c/Users/syou/Downloads"
+  },
+  {
+   "項目": "訓練の入れ物が残っていない",
+   "合格": true,
+   "中身": []
+  }
+ ]
+}
