@@ -18,3 +18,7 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-20T16:57:41	isolate4	e0a641f	dirty	0	60.6	80 passed, 2 warnings in 51.69s
 2026-11-20T17:02:14	isolate5	e0a641f	dirty	0	67.1	134 passed, 2 warnings in 58.32s
 2026-11-20T17:57:45	isolatefull1	e0a641f	dirty	0	3292.8	6272 passed, 2 skipped, 2 warnings in 3297.52s (0:54:57)
+2026-11-20T18:02:31	c1a	633b63c	dirty	1	10.6	1 failed, 28 passed, 2 warnings in 1.22s
+2026-11-20T18:03:50	c1b	633b63c	dirty	1	8.0	1 failed, 30 passed, 2 warnings in 1.32s
+2026-11-20T18:04:57	c1c	633b63c	dirty	0	15.2	114 passed, 2 warnings in 8.09s
+2026-11-20T19:11:58	c1full1	633b63c	dirty	0	2896.3	6276 passed, 2 skipped, 2 warnings in 2895.94s (0:48:15)

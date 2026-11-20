@@ -39,12 +39,19 @@ from pathlib import Path
 from typing import Any, Iterable
 from xml.etree import ElementTree as ET
 
-READER_VERSION = 2   # 版 2（2026-11-15）: 取込の対応・読む頁・通り芯の記号の書き方・斜めの線・細い群の帯
+READER_VERSION = 3   # 版 2（2026-11-15）: 取込の対応・読む頁・通り芯の記号の書き方・斜めの線・細い群の帯
+                     # 版 3（2026-11-21）: 帯の厚さは幅に一番近い厚さ（中ほどは決めずに候補）・窓の外の帯の数と長さ
 PDFTOCAIRO_TIMEOUT_SECONDS = 60          # 頁ごとの時間の上限（床板の凡例の読みと同じ）
 MAX_SVG_BYTES = 50 * 1024 * 1024         # 頁ごとの SVG の大きさの上限
 MAX_SEGMENTS = 300_000                   # 頁ごとに数える線分の上限（超えたら帯を作らない）
 MAX_BANDS = 300                          # 頁ごとに記録に残す帯の数の上限（超えた数は bands_omitted に残す）
 MAX_EXCLUDED_SAMPLES = 12                # 外した帯の例を、理由ごとに残す数（数と長さは全部）
+# 帯の幅が 2 つの厚さのどちらに近いかを決めない差（mm）。幅の読みの丸め（記録は 1mm 単位）と図面の座標の精度の分。
+# 2 つの厚さへの距離の差がこれ以内なら、どちらとも決めずに候補を残す（2026-11-21 C1 (1)・decided.md）
+THICKNESS_TIE_MM = 5.0
+# 厚さの窓の外の帯を「壁リストに無い厚さの壁の手がかり」として数える最短の長さ（mm）。柱の縁と壁の面の線の組（柱の大きさ
+# までの長さ）を数えない。窓の中の帯の「四角」の見分け（窓の上限の幅まで）より長くする（2026-11-21 C1 (1)・decided.md）
+OUTSIDE_MIN_LENGTH_MM = 1200.0
 AXIS_SLOPE = 0.02                        # 軸に平行とみなす傾き（線分の向きの判定。2% ＝ 約 1.1°）
 WEIGHT_STEP = 0.01                       # 線の太さの群の刻み（pt）
 
@@ -737,6 +744,19 @@ def _lines_of(words: list[dict[str, Any]]) -> list[str]:
     return _lines(_tokens(words))
 
 
+def pick_windows(width_mm: float, windows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """帯の幅が入る窓のうち、厚さが幅に一番近い窓（2026-11-21 C1 (1)）。窓は厚さ ± 躯体の線 1 本分で、近い厚さの窓は
+    重なる（壁 150・180・200 で幅 180 の帯は 150 の窓にも入る）。最初に入った窓ではなく、一番近い厚さを取る。
+    一番近い厚さと次に近い厚さの距離の差が ``THICKNESS_TIE_MM`` 以内の時は、その全部を返す（どちらとも決めない）。
+    どの窓にも入らない時は空"""
+    inside = sorted((w for w in windows if w["low_mm"] <= width_mm <= w["high_mm"]),
+                    key=lambda w: (abs(w["thickness_mm"] - width_mm), w["thickness_mm"]))
+    if not inside:
+        return []
+    nearest = abs(inside[0]["thickness_mm"] - width_mm)
+    return [w for w in inside if abs(w["thickness_mm"] - width_mm) - nearest <= THICKNESS_TIE_MM]
+
+
 def thickness_windows(schedule: WallSchedule, weight_mm: float) -> list[dict[str, Any]]:
     """壁の厚さの窓（mm）。壁リストの厚さ ± 躯体の線 1 本分（線の芯を面に置くか、縁を置くかの差）。
     壁リストが無い時は窓が無い（符号の数字「W18」から厚さを決めない）"""
@@ -1116,15 +1136,25 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
 
     for index, band in enumerate(candidates):
         width_mm = band["width_pt"] * mm_per_pt
-        window = next((w for w in windows if w["low_mm"] <= width_mm <= w["high_mm"]), None)
-        if window is None:
-            continue                     # 幅が壁の厚さの窓の外（壁の帯ではない・数えない）
-        band["window"] = window
+        picked = pick_windows(width_mm, windows)
         length_mm = (band["hi"] - band["lo"]) * mm_per_pt
         mid_along = (band["lo"] + band["hi"]) / 2
         mid_across = (band["a_at"] + band["b_at"]) / 2
         x, y = (mid_along, mid_across) if band["orient"] == "h" else (mid_across, mid_along)
-        if not (box[0] <= x <= box[2] and box[1] <= y <= box[3]):
+        inside_figure = box[0] <= x <= box[2] and box[1] <= y <= box[3]
+        if not picked:
+            # 幅が壁の厚さの窓の外（壁の候補にしない）。図の中の実線の、四角より長い帯は、壁リストに無い厚さの壁の
+            # 見落としの手がかりとして数と長さを残す（2026-11-21 C1 (1)。図の外・細い群・破線・等間隔の並び・柱の大きさまでの組は
+            # 壁の手がかりにならないので数えない）
+            if (inside_figure and not band.get("thin") and band["edges"] != "dashed" and index not in series
+                    and length_mm > max(OUTSIDE_MIN_LENGTH_MM, width_mm + weight_mm)):
+                drop("outside_windows", band)
+            continue
+        window = picked[0]
+        band["window"] = window
+        if len(picked) > 1:
+            band["choices"] = sorted(w["thickness_mm"] for w in picked)   # 2 つの厚さの中ほど（決めずに候補を残す）
+        if not inside_figure:
             drop("out_of_figure", band)
             continue
         if band["edges"] == "dashed":
@@ -1174,6 +1204,10 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
               "grid": {"x": {k: round(v, 2) for k, v in grid["x"].items()},
                        "y": {k: round(v, 2) for k, v in grid["y"].items()}},
               "size_pt": [round(page.size[0], 2), round(page.size[1], 2)]}
+    ambiguous = [b for b in public if b.get("thickness_choices")]
+    if ambiguous:
+        # 厚さを決めなかった帯（2 つの厚さの中ほど）の数と長さ。区間を作る側は厚さを聞く（wall_sections.wall_section）
+        result["thickness_ambiguous"] = {"count": len(ambiguous), "length_mm": round(sum(b["length_mm"] for b in ambiguous))}
     if len(public) > MAX_BANDS:
         result["bands_omitted"] = len(public) - MAX_BANDS     # 黙って捨てない（見張りが聞く側に回す）
         result["omitted_length_mm"] = round(sum(b["length_mm"] for b in public[MAX_BANDS:]))
@@ -1246,6 +1280,10 @@ def _public(band: dict[str, Any], grid: dict[str, Any], mm_per_pt: float, size: 
         "thickness_mm": window.get("thickness_mm"), "symbols": window.get("symbols"),
         "kind": band["kind"], "edges": band["edges"], "weight_pt": band.get("weight_pt"),
     }
+    choices = band.get("choices")
+    if choices:
+        # 2 つの厚さの中ほど: 厚さと符号を決めない（推測で片方に寄せない）。候補の厚さを残す
+        out["thickness_mm"], out["symbols"], out["thickness_choices"] = None, None, list(choices)
     if "hatch" in band:
         out["hatch"] = band["hatch"]
     if band.get("labels_near"):
@@ -1258,7 +1296,7 @@ def _public(band: dict[str, Any], grid: dict[str, Any], mm_per_pt: float, size: 
         x0, x1, y0, y1 = band["a_at"], band["b_at"], band["lo"], band["hi"]
     out["box"] = [round(x0 / size[0], 5), round(y0 / size[1], 5), round(x1 / size[0], 5), round(y1 / size[1], 5)]
     if weight_mm is not None and window.get("thickness_mm"):
-        half = window["thickness_mm"] / 2 + weight_mm
+        half = max(choices or [window["thickness_mm"]]) / 2 + weight_mm
         distance = abs(offset * mm_per_pt)
         if distance <= half:
             out["place"] = "on_line"            # 通りの上の壁
@@ -1308,7 +1346,7 @@ def _failed(status: str, reason: str) -> dict[str, Any]:
 
 
 BAND_COLUMNS = ("orient", "line", "offset_mm", "from", "to", "length_mm", "width_mm", "thickness_mm", "kind", "place",
-                "hatch", "box", "labels_near", "edges_also")
+                "hatch", "box", "labels_near", "edges_also", "thickness_choices")
 
 
 def compact_record(result: dict[str, Any]) -> dict[str, Any]:
@@ -1347,6 +1385,8 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
         out["band_columns"] = list(BAND_COLUMNS)
         out["bands"] = [[band.get(column) for column in BAND_COLUMNS] for band in bands]
         out["total_length_mm"] = result.get("total_length_mm")
+    if result.get("thickness_ambiguous"):
+        out["thickness_ambiguous"] = [result["thickness_ambiguous"]["count"], result["thickness_ambiguous"]["length_mm"]]
     if result.get("bands_omitted"):
         out["bands_omitted"] = result["bands_omitted"]
         out["omitted_length_mm"] = result.get("omitted_length_mm")

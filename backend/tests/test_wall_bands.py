@@ -432,6 +432,55 @@ def test_wall_list_with_different_thickness_per_floor_keeps_every_thickness():
         assert schedule.widths == {"G1": 400.0}
 
 
+THREE = WallSchedule(thicknesses={"W15": 150.0, "W18": 180.0, "W20": 200.0},
+                     types={"W15": {"WAL"}, "W18": {"WAL"}, "W20": {"WAL"}, "G1": {"GIR"}}, widths={"G1": 200.0})
+
+
+def test_band_takes_the_thickness_nearest_to_its_width_not_the_first_window():
+    """壁 150・180・200 は窓（厚さ ± 躯体の線 1 本分）が重なる。幅 180 の帯は 150 の窓にも入るが、厚さは一番近い 180
+    （2026-11-21 C1 (1)。前は最初に入った窓の 150 を取り、壁の体積と端の面が小さくなっていた）"""
+    for width, thickness, symbols in ((180.0, 180.0, ["W18"]), (150.0, 150.0, ["W15"]), (203.0, 200.0, ["W20"])):
+        result = read(h_band(YS["Y2"], XS["X1"], XS["X2"], width_mm=width), schedule=THREE)
+        assert result["status"] == "ok", result.get("reason")
+        (band,) = result["bands"]
+        assert band["thickness_mm"] == thickness and band["symbols"] == symbols, (width, band)
+        assert "thickness_choices" not in band and "thickness_ambiguous" not in result
+
+
+def test_band_as_near_to_two_thicknesses_keeps_both_and_is_recorded_without_a_thickness():
+    """幅が 2 つの厚さのちょうど中ほど（読みの丸めの幅の中）の帯は、どちらとも決めない。厚さを空にして候補を残し、
+    頁の記録に数と長さを残す（推測で片方に寄せない）。区間を作る側は、厚さを聞く符号で返す"""
+    from src.services.wall_sections import wall_section
+
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"], width_mm=190.0), schedule=THREE)
+    (band,) = result["bands"]
+    assert band["thickness_mm"] is None and band["symbols"] is None
+    assert band["thickness_choices"] == [180.0, 200.0]
+    assert band["place"] == "on_line"
+    assert result["thickness_ambiguous"]["count"] == 1
+    assert result["thickness_ambiguous"]["length_mm"] == pytest.approx(8400, abs=3)
+    record = WB.compact_record(result)
+    row = dict(zip(record["band_columns"], record["bands"][0]))
+    assert row["thickness_mm"] is None and row["thickness_choices"] == [180.0, 200.0]
+    assert record["thickness_ambiguous"] == [1, result["thickness_ambiguous"]["length_mm"]]
+    frame = {"model_x": {"X1": 0.0, "X2": 8.4}, "fit_y": {"slope": 1.0, "intercept": 0.0}}
+    got = wall_section(row, frame, line_name="Y2", start_name="X1", end_name="X2")
+    assert got["section"] is None and got["code"] == "thickness_ambiguous"
+
+
+def test_band_between_the_thickness_windows_is_counted_with_its_length():
+    """壁リストが 150 と 400 の時、幅 280 の帯はどの窓にも入らない。壁の候補にしないが、図の中の実線の帯は数と長さを
+    残す（壁リストに無い厚さの壁の見落としの手がかり。黙って捨てない）"""
+    schedule = WallSchedule(thicknesses={"W15": 150.0, "W40": 400.0}, types={"W15": {"WAL"}, "W40": {"WAL"}})
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"], width_mm=150.0) + h_band(YS["Y3"], XS["X1"], XS["X3"], width_mm=280.0),
+                  schedule=schedule)
+    assert [band["thickness_mm"] for band in result["bands"]] == [150.0]
+    outside = result["excluded"]["outside_windows"]
+    assert outside["count"] == 1 and outside["length_mm"] == pytest.approx(16800, abs=5)
+    assert outside["samples"][0]["width_mm"] == 280 and outside["samples"][0]["thickness_mm"] is None
+    assert WB.compact_record(result)["excluded"]["outside_windows"][0] == 1
+
+
 def test_total_length_counts_only_the_listed_bands(monkeypatch):
     monkeypatch.setattr(WB, "MAX_BANDS", 1)
     result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]) + h_band(YS["Y3"], XS["X1"], XS["X3"]))

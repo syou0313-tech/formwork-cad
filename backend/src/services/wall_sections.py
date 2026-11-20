@@ -183,14 +183,19 @@ def wall_section(band: Mapping[str, Any], frame: Mapping[str, Any], *, line_name
                  end_name: str, extent: Any = None, gap: float | None = None) -> dict[str, Any]:
     """帯と区間の名前（壁の通り・両端の通り）から区間を作る。extent・gap は ``section_keys`` の鍵の帯の範囲と途切れ
     （袖壁の端の材料・段A の 6。無ければ区間に持たせない）。
-    戻り値 {"section": WallSection | None, "code": None | "no_model_grid" | "no_fit", "grid_line": 通り芯の位置 | None,
-    "thickness_source": "schedule" | "band_width"}。通り芯の位置は、壁の通りの名前が厚さの向きの通りの時だけ"""
+    戻り値 {"section": WallSection | None, "code": None | "no_model_grid" | "no_fit" | "thickness_ambiguous",
+    "grid_line": 通り芯の位置 | None, "thickness_source": "schedule" | "band_width"}。通り芯の位置は、壁の通りの名前が
+    厚さの向きの通りの時だけ。帯の幅が壁リストの 2 つの厚さの中ほどで厚さを決めなかった帯（``thickness_choices``）は、
+    帯の幅で埋めずに区間を作らない（"thickness_ambiguous"・聞く側。2026-11-21 C1 (1)）"""
     across = "y" if band["orient"] == "h" else "x"
     along = "x" if across == "y" else "y"
     thickness_mm = _float(band.get("thickness_mm"))
     thickness = (thickness_mm or _float(band.get("width_mm")) or 0.0) / 1000.0
     out: dict[str, Any] = {"section": None, "code": None, "grid_line": None,
                            "thickness_source": "schedule" if thickness_mm else "band_width"}
+    if thickness_mm is None and band.get("thickness_choices"):
+        out["code"], out["thickness_source"] = "thickness_ambiguous", None
+        return out
     grid_axis, grid_m = grid_position(frame, line_name)
     if grid_axis == across:
         out["grid_line"] = grid_m

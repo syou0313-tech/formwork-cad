@@ -151,6 +151,14 @@ def section_index(records: Mapping[str, Mapping[str, Any]], frames: Mapping[str,
     return index, pages
 
 
+# 区間を作れない理由（wall_sections.wall_section の符号）の利用者の言葉。無い符号は通りの理由
+SECTION_REASONS = {
+    "no_model_grid": "区間の通りが製品の通りから取れない",
+    "no_fit": "区間の通りが製品の通りから取れない",
+    "thickness_ambiguous": "帯の幅が壁リストの 2 つの厚さの中ほどで、どちらの厚さの壁か決められない",
+}
+
+
 def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations: Mapping[str, float],
                         members: list[Mapping[str, Any]], shifts: Mapping[str, float] | None,
                         records: Mapping[str, Mapping[str, Any]],
@@ -219,8 +227,9 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         made = wall_section(hit["band"], hit["frame"], line_name=hit["line"], start_name=hit["start"],
                             end_name=hit["end"], extent=hit.get("extent"), gap=hit.get("gap"))
         if made["section"] is None:
+            reason = SECTION_REASONS.get(made["code"], "区間の通りが製品の通りから取れない")
             out["asks"].append({"key": key, "floor_id": floor_id, "code": made["code"],
-                                "reason": "区間の通りが製品の通りから取れない", "span_m": None, "story_m": story_m})
+                                "reason": reason, "span_m": None, "story_m": story_m})
             continue
         if floor_id not in stories:
             stories[floor_id] = story_boxes(boxes, levels, elevation)

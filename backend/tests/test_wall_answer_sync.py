@@ -171,6 +171,21 @@ def test_same_section_on_two_pages_is_asked_not_guessed():
     assert got["asks"][0]["code"] == "many_pages" and got["asks"][0]["pages"] == [["d1", 3], ["d2", 5]]
 
 
+def test_band_between_two_thicknesses_is_asked_and_the_marked_wall_is_not_built_with_the_band_width():
+    """帯の幅が壁リストの 2 つの厚さの中ほど（wall_bands が厚さを決めず候補だけ残した帯）の区間は、帯の幅で壁を作らずに
+    厚さを聞く（2026-11-21 C1 (1)）。拾いの一覧では厚さの行（P-W2）の不明に入る"""
+    from src.services.watches.pickup import WALL_ASK_ROWS
+
+    row = _band(0.0, 6.0, 0.0)
+    band = dict(zip(BAND_COLUMNS, row))
+    band.update(thickness_mm=None, width_mm=190, thickness_choices=[180.0, 200.0])
+    got = _plan({KEY: _answer()}, records={"d1": _record([band.get(c) for c in BAND_COLUMNS])})
+    assert not got["create"]
+    (ask,) = got["asks"]
+    assert ask["code"] == "thickness_ambiguous" and "2 つの厚さ" in ask["reason"]
+    assert WALL_ASK_ROWS["thickness_ambiguous"] == "P-W2"
+
+
 def test_asks_carry_the_span_and_story_height_for_the_watch_estimate():
     # 段A の A-5: 聞く区間に、両端の通りの間の長さ（X1 0 → X2 6 = 6.0）と階の高さ（2 階 4.0 → 3 階 8.0 = 4.0）を付ける
     too_high = _plan({KEY: _answer(koshi_mm=3300.0)})
