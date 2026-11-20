@@ -561,7 +561,8 @@ class ImportPipelineService:
 
     @staticmethod
     async def _plan_label_reading(db: AsyncSession, project_id: UUID, words: list[dict[str, Any]],
-                                  floor_id: UUID | None = None, fallback: bool = False):
+                                  floor_id: UUID | None = None, fallback: bool = False,
+                                  no_box_words: list[dict[str, Any]] | None = None):
         """符号の一覧を使う読取を選ぶか。選ばない時は None。
 
         選ぶ時は {"labels": 符号の候補, "stats": 件数の内訳, "column_marks": 柱の符号の図から取り出した
@@ -578,7 +579,9 @@ class ImportPipelineService:
             select(MemberSchedule).where(MemberSchedule.project_id == project_id)
         )).scalars().all()
         schedule_types = schedule_types_by_symbol(rows)
-        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types)
+        # 位置の枠の無い語は候補にならず、符号の形の物だけ件数が stats に残る（no_box_words・C0 (3)）
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words + list(no_box_words or []),
+                                                                        schedule_types)
         if not LabelAnchoredExtractionService.applicable(labels, fallback=fallback):
             return None
         project_settings = (await db.execute(
@@ -636,8 +639,10 @@ class ImportPipelineService:
         skipped = reading.get("not_member_in_schedule") or []
         if skipped:
             names = sorted({item["symbol"] for item in skipped})
-            add("W_LABEL_READING_NOT_MEMBER", "review", {"count": len(skipped), "symbols": names, "labels": skipped},
-                count=len(skipped), names="・".join(names[:10]))
+            # 件数は切り詰める前の数（記録の位置の一覧は 100 件まで・C0 (3)）
+            count = max(len(skipped), int(reading.get("not_member_in_schedule_count") or 0))
+            add("W_LABEL_READING_NOT_MEMBER", "review", {"count": count, "symbols": names, "labels": skipped},
+                count=count, names="・".join(names[:10]))
         if reading.get("default_levels"):
             add("W_LABEL_READING_DEFAULT_LEVELS", "review",
                 {"count": reading["default_levels"], "from_notes": int(reading.get("beam_tops_from_notes") or 0),
@@ -645,8 +650,9 @@ class ImportPipelineService:
                 count=reading["default_levels"])
         unknown = reading.get("symbols_not_in_schedule") or []
         if unknown:
-            add("W_LABEL_READING_UNKNOWN_SYMBOLS", "review", {"symbols": unknown},
-                count=len(unknown), names="・".join(unknown[:10]))
+            count = max(len(unknown), int(reading.get("symbols_not_in_schedule_count") or 0))
+            add("W_LABEL_READING_UNKNOWN_SYMBOLS", "review", {"symbols": unknown, "count": count},
+                count=count, names="・".join(unknown[:10]))
         if reading.get("estimated_spans"):
             add("W_LABEL_READING_ESTIMATED_SPANS", "review", {"count": reading["estimated_spans"]},
                 count=reading["estimated_spans"])
@@ -696,13 +702,24 @@ class ImportPipelineService:
                 count=reading["bay_symbol_conflicts"])
         if reading.get("column_name_conflicts"):
             names = reading["column_name_conflicts"]
-            add("W_LABEL_READING_COLUMN_NAME_CONFLICT", "review", {"count": len(names), "columns": names},
-                count=len(names), names="・".join(names[:10]))
+            count = max(len(names), int(reading.get("column_name_conflict_count") or 0))
+            add("W_LABEL_READING_COLUMN_NAME_CONFLICT", "review", {"count": count, "columns": names},
+                count=count, names="・".join(names[:10]))
         if reading.get("columns_only_in_key"):
             places = reading.get("columns_only_in_key_at") or []
             add("W_LABEL_READING_COLUMNS_NOT_READ", "review",
                 {"count": reading["columns_only_in_key"], "grid_locations": places},
                 count=reading["columns_only_in_key"], names="・".join(places[:10]))
+        if reading.get("column_answers_off_grid"):
+            # AI が答えた柱の通り芯の名前が頁の通り芯に無く、柱にしなかった（C0 (3)・黙って捨てない）
+            places = reading.get("column_answers_off_grid_at") or []
+            add("W_LABEL_READING_COLUMNS_OFF_GRID", "review",
+                {"count": reading["column_answers_off_grid"], "grid_locations": places},
+                count=reading["column_answers_off_grid"], names="・".join(places[:10]))
+        if reading.get("walls_answer_cut"):
+            add("W_LABEL_READING_WALLS_CUT", "review",
+                {"count": reading["walls_answer_cut"], "answered": int(reading.get("walls_answered") or 0)},
+                count=reading["walls_answer_cut"], answered=int(reading.get("walls_answered") or 0))
         steel_count = int(reading.get("steel_skipped") or 0) + int(reading.get("steel_columns") or 0)
         if steel_count:
             symbols = sorted(set((reading.get("steel_symbols") or []) + (reading.get("steel_column_symbols") or [])))
@@ -723,7 +740,8 @@ class ImportPipelineService:
         return capped
 
     @staticmethod
-    def _extract_pdf_text_evidence(data: bytes, page: int, full: bool = False) -> list[dict[str, Any]]:
+    def _extract_pdf_text_evidence(data: bytes, page: int, full: bool = False,
+                                   dropped: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         """既存Popplerから選択頁の文字候補を得る。画像経路を壊さない任意の補助。
 
         full=False: AI へ渡す文字の候補（先頭から 2,000 語・24,000 文字まで。従来どおり）。
@@ -774,6 +792,10 @@ class ImportPipelineService:
                 if value and bbox:
                     words.append({"text": value, "bbox_2d": bbox})
                     text_length += len(value)
+                elif value and dropped is not None:
+                    # 位置の枠が壊れて（面積 0・範囲外）使えない語。返す一覧には入れず、渡された入れ物に残す
+                    # （符号の候補を作る所が、符号の形の語の件数を取込の記録に残す・C0 (3)・黙って捨てない）
+                    dropped.append({"text": value})
                 if not full and (len(words) >= 2000 or text_length >= 24000):
                     break
             return words
@@ -1079,15 +1101,16 @@ class ImportPipelineService:
                 )
             else:
                 # 頁の文字はすべて取り出す（符号の一覧は全量から作る）。従来の読取で AI へ渡す分だけ上限で切る
+                no_box_words: list[dict[str, Any]] = []
                 pdf_words = await asyncio.to_thread(
-                    ImportPipelineService._extract_pdf_text_evidence, image_data, page, True)
+                    ImportPipelineService._extract_pdf_text_evidence, image_data, page, True, no_box_words)
                 pdf_text_evidence = ImportPipelineService._cap_text_evidence(pdf_words)
                 # 文字の層があり、部材の符号が多い頁は、符号の一覧を使う読取に切り替える。
                 # 従来の読取（全部材を 1 回で答えさせる）は、80 部材前後で応答が上限に達する。
                 label_plan = None
                 if pdf_words and preprocess_meta.get("source") == "pdf":
                     label_plan = await ImportPipelineService._plan_label_reading(
-                        db, project_id, pdf_words, floor_id)
+                        db, project_id, pdf_words, floor_id, no_box_words=no_box_words)
                 async def read_by_labels(plan: dict[str, Any]) -> dict[str, Any]:
                     from src.services.label_anchored_extraction_service import (
                         LabelAnchoredExtractionService,
@@ -1121,7 +1144,7 @@ class ImportPipelineService:
                     if (not extraction_result.get("success") and extraction_result.get("error_code") == "E_AI_TRUNCATED"
                             and pdf_words and preprocess_meta.get("source") == "pdf"):
                         retry_plan = await ImportPipelineService._plan_label_reading(
-                            db, project_id, pdf_words, floor_id, fallback=True)
+                            db, project_id, pdf_words, floor_id, fallback=True, no_box_words=no_box_words)
                         if retry_plan is not None:
                             logger.info("従来の読取が上限で切れたため、符号の一覧を使う読取で読み直す")
                             use_label_reading = True

@@ -8,3 +8,7 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-20T14:16:22	fates4	798fe56	dirty	0	56.6	267 passed, 2 warnings in 42.27s
 2026-11-20T14:23:27	fates5	798fe56	dirty	0	41.3	262 passed, 2 warnings in 31.07s
 2026-11-20T15:17:07	fatesfull2	798fe56	dirty	0	3180.1	6254 passed, 2 skipped, 2 warnings in 3167.17s (0:52:47)
+2026-11-20T15:36:48	drops1	cd2d680	dirty	0	36.1	138 passed, 2 warnings in 21.96s
+2026-11-20T15:43:31	drops2	cd2d680	dirty	1	30.8	1 failed, 28 passed, 2 warnings in 11.34s
+2026-11-20T15:44:41	drops3	cd2d680	dirty	0	47.2	174 passed, 2 warnings in 32.83s
+2026-11-20T16:47:43	dropsfull1	cd2d680	dirty	0	3572.5	6266 passed, 2 skipped, 2 warnings in 3557.69s (0:59:17)

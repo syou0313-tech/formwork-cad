@@ -439,3 +439,107 @@ def test_counts_are_not_compared_for_verticals_moved_below_shared_pages_and_keep
     f4 = next(s for s in first if s.location["floor_id"] == "f4")
     f4b = next(s for s in second if s.location["floor_id"] == "f4")
     assert f4.fingerprint == f4b.fingerprint and "B1（図面 5 本・部材 3 本・行き先の無い 2 本）" in f4b.evidence
+
+
+# ---------------------------------------------------------------------------- 黙って捨てている所の記録（2026-11-21 C0 (3)）
+# 位置の枠の無い符号の語・頁の通り芯に無い柱の答え・上限を超えた壁の答え・依頼外の答え・切り詰めた名前の数・記録の上限を
+# 超えた古い頁を、切る前の件数で残し、見張りが聞く（量の分からない物は「量は不明」の質問）
+from src.services.watches.import_discards import (  # noqa: E402
+    MAX_ENTRIES, MAX_NAMES, SETTING_DISCARDS_OMITTED, omitted_entries,
+)
+
+DROPPED = {"no_box_words": {"count": 3, "texts": ["G7", "B9"]},
+           "column_answers_off_grid": 2, "column_answers_off_grid_at": ["X9-Y1", "X10-Y1"],
+           "walls_answered": 230, "walls_answer_cut": 30, "answers_outside_request": 4}
+
+
+def test_answers_and_words_dropped_by_the_reading_are_recorded_with_counts_before_cutting():
+    entry = entry_from("f1", "d1", 3, DROPPED, [], "now")
+    assert entry is not None, "捨てた物がこれだけでも記録する"
+    assert (entry["no_box_words"], entry["no_box_texts"]) == (3, ["G7", "B9"])
+    assert (entry["column_answers_off_grid"], entry["column_answers_off_grid_at"]) == (2, ["X9-Y1", "X10-Y1"])
+    assert (entry["walls_answer_cut"], entry["walls_answered"], entry["answers_outside_request"]) == (30, 230, 4)
+    # 0 の物は書かない（前の記録と同じ形）
+    old = entry_from("f1", "d1", 3, READING, WARNINGS, "now")
+    assert not {"no_box_words", "column_answers_off_grid", "walls_answer_cut", "answers_outside_request",
+                "unplaced_symbol_count"} & set(old)
+    # 名前の一覧は MAX_NAMES まで。切る前の符号の数を残す（読取の記録が数を持たない時は一覧の数）
+    many = [f"G{i}" for i in range(MAX_NAMES + 7)]
+    capped = entry_from("f1", "d1", 3, {"unplaced_symbols": many[:50], "unplaced_symbol_count": 61}, [], "now")
+    assert len(capped["unplaced_symbols"]) == MAX_NAMES and capped["unplaced_symbol_count"] == 61
+    assert entry_from("f1", "d1", 3, {"unplaced_symbols": many}, [], "now")["unplaced_symbol_count"] == MAX_NAMES + 7
+
+
+def test_the_watch_asks_about_dropped_answers_and_words_and_says_what_was_cut():
+    entries = [entry_from("f1", "d1", 3, DROPPED, [], "now")]
+    found, checks, _e, _n = discard_findings(entries, _floors(), [], [])
+    answers = next(s for s in found if s.kind == "discard_answers")
+    assert answers.handling == "ask" and answers.low_m2 is None and answers.high_m2 is None
+    assert "柱 2 本" in answers.evidence and "X9-Y1" in answers.evidence
+    assert "壁 230 枚のうち、上限を超えた 30 枚" in answers.evidence
+    words = next(s for s in found if s.kind == "discard_symbols")
+    assert "位置の枠が無く、符号の候補にできなかった語 3 件（B9・G7）" in words.evidence
+    assert "使わなかった AI の答え 4 件" in checks[0]["detail"] and checks[0]["result"] == "suspect"
+    # 答えると片付く（「あとで」は片付かない）
+    summary = summarize(found, checks, {}, thresholds_from({}))
+    assert next(r for r in summary["suspicions"] if r["kind"] == "discard_answers")["state"] == "unanswered"
+    # 依頼外の答えだけなら質問にしない（聞いた符号の行き先は別に数える）
+    only_stray = [entry_from("f1", "d1", 3, {"answers_outside_request": 2}, [], "now")]
+    found, checks, _e, _n = discard_findings(only_stray, _floors(), [], [])
+    assert found == [] and "使わなかった AI の答え 2 件" in checks[0]["detail"] and checks[0]["result"] == "ok"
+
+
+def test_names_cut_by_the_record_limit_are_counted_in_the_question():
+    many = [f"G{i}" for i in range(MAX_NAMES + 5)]
+    entries = [entry_from("f1", "d1", 3, {"unplaced_symbols": many}, [], "now")]
+    found, _c, _e, _n = discard_findings(entries, _floors(), [], [])
+    symbols = next(s for s in found if s.kind == "discard_symbols")
+    assert f"符号 {MAX_NAMES} 件が部材になりませんでした" in symbols.evidence
+    assert "記録の上限で名前を省いた物が最大 5 件" in symbols.evidence
+    # 名前の付いた 20 件が全部部材になっても、名前を省いた分は聞き続ける（レビュー）
+    members = [{"id": n, "floor_id": "f1", "name": n, "type": "GIR"} for n in entries[0]["unplaced_symbols"]]
+    found, _c, _e, _n = discard_findings(entries, _floors(), members, [])
+    (symbols,) = [s for s in found if s.kind == "discard_symbols"]
+    assert "部材になりませんでした" not in symbols.evidence and "最大 5 件" in symbols.evidence
+
+
+def test_old_pages_dropped_by_the_entry_limit_are_said_on_the_floor_check():
+    entries = [entry_from("f1", "d1", 3, READING, [], "now")]
+    _f, checks, _e, _n = discard_findings(entries, _floors(), [], [], omitted={"f1": 4, "f2": 0, "gone": 2})
+    (check,) = [c for c in checks if c["target"].startswith("2F")]
+    assert f"記録の上限 {MAX_ENTRIES} 頁を超え、この階の古い頁 4 件の記録を外した" in check["detail"]
+    assert not any(c["target"].startswith("3F") for c in checks), "0 件・消した階は書かない"
+    assert omitted_entries({SETTING_DISCARDS_OMITTED: {"f1": 4, "f2": "x", "f3": 0}}) == {"f1": 4}
+    assert omitted_entries({SETTING_DISCARDS_OMITTED: ["x"]}) == {}
+
+
+async def test_record_page_counts_the_old_pages_it_drops_over_the_limit(
+        async_db_session, test_organization, test_user, monkeypatch):
+    from src.services.watches import import_discards
+
+    monkeypatch.setattr(import_discards, "MAX_ENTRIES", 2)
+    db = async_db_session
+    project, floor, other = await _project(db, test_organization, test_user)
+    drawing = uuid4()
+    await record_page(db, project.id, floor.id, drawing, 1, "append", READING, [])
+    await record_page(db, project.id, floor.id, drawing, 2, "append", READING, [])
+    await record_page(db, project.id, other.id, drawing, 3, "append", READING, [])
+    await record_page(db, project.id, other.id, drawing, 4, "append", READING, [])
+    await db.refresh(project)
+    assert [e["page"] for e in project.settings[SETTING_DISCARDS]] == [3, 4]
+    assert project.settings[SETTING_DISCARDS_OMITTED] == {str(floor.id): 2}
+    # 階を入れ替える取込は、その階の外した古い頁の数も消す（取り込み直した後も「外した」と言い続けない・レビュー）
+    await record_page(db, project.id, floor.id, drawing, 5, "replace", READING, [])
+    await db.refresh(project)
+    # （上限 2 頁なので、今度はほかの階の古い頁 1 件を外して数える）
+    assert project.settings[SETTING_DISCARDS_OMITTED] == {str(other.id): 1}
+
+
+async def test_project_settings_update_cannot_write_the_dropped_page_counts(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project, _floor, _ = await _project(async_db_session, test_organization, test_user)
+    response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {SETTING_DISCARDS_OMITTED: {"x": 9}}})
+    assert response.status_code == 200, response.text
+    await async_db_session.refresh(project)
+    assert SETTING_DISCARDS_OMITTED not in (project.settings or {})

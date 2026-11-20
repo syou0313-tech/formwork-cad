@@ -74,6 +74,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "W_LABEL_READING_COLUMN_NAME_CONFLICT": "柱 {count} 本は、柱の符号の図と伏図で符号が違います（{names}）。伏図に書かれた符号を入れました。図面と照合してください。",
     "W_LABEL_READING_COLUMNS_NOT_IN_KEY": "柱 {count} 本は、柱の符号の図のその位置に符号がありません（{names}）。柱でない物を柱と読んだか、符号の図に無い柱です。符号は未入力です。図面と照合してください。",
     "W_LABEL_READING_COLUMNS_NOT_READ": "柱の符号の図にある柱 {count} 本が、この伏図の読取では柱になっていません（{names}）。この階に無い柱か、読み落としです。図面と照合してください。",
+    "W_LABEL_READING_COLUMNS_OFF_GRID": "AI が答えた柱 {count} 本は、通り芯の名前がこの伏図の通り芯に無いため柱にしていません（{names}）。柱の読み落としが無いか、図面と照合してください。",
+    "W_LABEL_READING_WALLS_CUT": "AI が挙げた符号の書かれていない壁 {answered} 枚のうち、上限を超えた {count} 枚は読んでいません。図面と照合してください。",
     "W_COLUMN_KEY_PARTIAL": "柱の符号 {count} 件を通り芯の交点へ割り当てられませんでした（{names}）。図面と照合してください。",
     "W_COLUMNS_END_BELOW": "柱リストでこの階に無い符号の柱 {count} 本を、下の階で終わる柱として外しました（{names}）。この階にも柱がある場合は、部材の一覧で復元して断面を入れてください。",
     "W_FLOOR_ORIGIN_ALIGNED": "この階の部材 {count} 件の位置を、ほかの階と通り芯が重なるように X {dx} m・Y {dy} m ずらしました（階ごとに位置の基準の柱が違ったため）。",

@@ -20,7 +20,9 @@ from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .floor_fill import floor_fill
-from .import_discards import FORMWORK_TYPES, discard_findings, page_symbol_candidates, saved_entries, schedule_symbol
+from .import_discards import (
+    FORMWORK_TYPES, discard_findings, omitted_entries, page_symbol_candidates, saved_entries, schedule_symbol,
+)
 from .lowest_columns import lowest_column_check, lowest_column_suspicions
 from .off_grid_beams import off_grid_beams
 from .overcount import summarize_overcount
@@ -157,7 +159,8 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
 
         found, discard_checks, explained, notes = discard_findings(
             discards, floors, members, saved_dismissed(settings), page_symbols,
-            verticals_below=plan_vertical_members.effective(settings) == plan_vertical_members.BELOW)
+            verticals_below=plan_vertical_members.effective(settings) == plan_vertical_members.BELOW,
+            omitted=omitted_entries(settings))
         boxes, measured = measure_levels(members, floors, thresholds, explained)
         coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes, (boxes, measured))
         words_state = _words_state(drawings, records, unread, failed, wall_stale_ids)

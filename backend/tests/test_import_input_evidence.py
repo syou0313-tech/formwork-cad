@@ -237,6 +237,26 @@ def test_pdf_word_box_matches_the_rendered_page_rotation(rotation, pagesize):
         assert image.crop(tuple(bbox)).getextrema()[0] < 100, text
 
 
+def test_pdf_words_with_a_broken_box_are_handed_back_when_asked(monkeypatch):
+    """位置の枠が壊れた語（面積 0・範囲外）は一覧に入れず、入れ物を渡された時だけそこへ残す（黙って捨てない・C0 (3)）"""
+    from reportlab.pdfgen import canvas
+    stream = BytesIO()
+    pdf = canvas.Canvas(stream, pagesize=(200, 100))
+    pdf.drawString(20, 70, "G1 B1")
+    pdf.save()
+    original = ImportPipelineService._normalize_bbox
+    calls = iter([None, "keep"])
+
+    def broken_first(value):
+        return None if next(calls, "keep") is None else original(value)
+    monkeypatch.setattr(ImportPipelineService, "_normalize_bbox", staticmethod(broken_first))
+    dropped: list = []
+    words = ImportPipelineService._extract_pdf_text_evidence(stream.getvalue(), 1, True, dropped)
+    assert [w["text"] for w in words] == ["B1"] and dropped == [{"text": "G1"}]
+    calls = iter([None, "keep"])
+    assert [w["text"] for w in ImportPipelineService._extract_pdf_text_evidence(stream.getvalue(), 1, True)] == ["B1"]
+
+
 def test_pdf_text_timeout_preserves_image_only_import(monkeypatch):
     import subprocess
     def timeout(*args, **kwargs):

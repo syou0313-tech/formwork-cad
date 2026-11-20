@@ -25,6 +25,8 @@ from src.services.drawing_text_reading import ODD_REASON_TEXT, strip_brackets
 from .core import Option, Suspicion, amount_number, fingerprint_of
 
 SETTING_DISCARDS = "import_discards"
+# 記録の上限（頁の数）を超えて外した古い頁の数（階の id → 頁の数）。外した事を見張りが根拠の文に書く（C0 (3)・黙って捨てない）
+SETTING_DISCARDS_OMITTED = "import_discards_omitted"
 MAX_ENTRIES = 300
 MAX_NAMES = 20
 # 符号の語の行き先（取込の記録 symbol_fates）: AI が部材でないと答えた（理由つきの記録）・置けなかった（質問）・
@@ -73,6 +75,27 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
         "odd_symbol_reasons": {str(k): _int(v) for k, v in (odd.get("by_reason") or {}).items() if _int(v)},
         "odd_symbol_texts": [str(t) for t in odd.get("texts") or []][:MAX_NAMES],
     }
+    # 名前の一覧を切り詰める前の符号の数（C0 (3)。名前は MAX_NAMES まで・読取の記録は 50 まで）
+    unplaced_count = max(len(entry["unplaced_symbols"]), _int(r.get("unplaced_symbol_count")),
+                         len({str(s) for s in r.get("unplaced_symbols") or []}))
+    if unplaced_count > len(entry["unplaced_symbols"]):
+        entry["unplaced_symbol_count"] = unplaced_count
+    # AI の答え・図面の語のうち、使えずに捨てた物（C0 (3)。0 の時は書かない＝前の記録と同じ形）
+    no_box = r.get("no_box_words") if isinstance(r.get("no_box_words"), dict) else {}
+    extra = {
+        # 位置の枠が無く符号の候補にできなかった語
+        "no_box_words": _int(no_box.get("count")),
+        "no_box_texts": [str(t) for t in no_box.get("texts") or []][:MAX_NAMES],
+        # AI が答えた柱のうち、通り芯の名前が頁に無く柱にしなかった本数と名前
+        "column_answers_off_grid": _int(r.get("column_answers_off_grid")),
+        "column_answers_off_grid_at": [str(t) for t in r.get("column_answers_off_grid_at") or []][:MAX_NAMES],
+        # AI が挙げた符号の無い壁のうち、上限を超えて読まなかった枚数（と挙げた枚数）
+        "walls_answer_cut": _int(r.get("walls_answer_cut")),
+        "walls_answered": _int(r.get("walls_answered")) if _int(r.get("walls_answer_cut")) else 0,
+        # 使わなかった AI の答え（聞いていない番号・同じ番号の 2 つ目）。聞いた符号の行き先は unplaced で数える
+        "answers_outside_request": _int(r.get("answers_outside_request")),
+    }
+    entry.update({key: value for key, value in extra.items() if value})
     fates = r.get("symbol_fates")
     if isinstance(fates, dict):
         # 符号ごとの行き先の本数（2026-11-20 C0 (2)）。この印のある頁は、捨てた物が無くても記録に残す（見張りが
@@ -88,14 +111,22 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
         if omitted:
             entry["fate_symbols_omitted"] = omitted
         return entry
-    has_content = any(entry[key] for key in ("open_regions", "void_bays", "conflict_bays", "unplaced_symbols",
-                                             "steel", "columns_removed", "skipped_floors", "odd_symbols"))
+    has_content = any(entry.get(key) for key in ("open_regions", "void_bays", "conflict_bays", "unplaced_symbols",
+                                                 "steel", "columns_removed", "skipped_floors", "odd_symbols",
+                                                 "no_box_words", "column_answers_off_grid", "walls_answer_cut",
+                                                 "answers_outside_request"))
     return entry if has_content else None
 
 
 def saved_entries(settings: dict | None) -> list[dict]:
     raw = (settings or {}).get(SETTING_DISCARDS)
     return [e for e in raw if isinstance(e, dict) and isinstance(e.get("floor_id"), str)] if isinstance(raw, list) else []
+
+
+def omitted_entries(settings: dict | None) -> dict[str, int]:
+    """記録の上限を超えて外した古い頁の数（階の id → 頁の数）"""
+    raw = (settings or {}).get(SETTING_DISCARDS_OMITTED)
+    return {str(k): _int(v) for k, v in raw.items() if _int(v) > 0} if isinstance(raw, dict) else {}
 
 
 async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, reading: dict | None,
@@ -113,8 +144,10 @@ async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, rea
     before = dict(project.settings or {})
     floor, drawing, number = str(floor_id), (str(drawing_id) if drawing_id else None), _int(page)
     entries = saved_entries(before)
+    omitted = omitted_entries(before)
     if mode == "replace":
         entries = [e for e in entries if e.get("floor_id") != floor]
+        omitted.pop(floor, None)       # 階を入れ替える取込は、外した古い頁もその階の分は無くなる
     else:
         entries = [e for e in entries
                    if not (e.get("floor_id") == floor and e.get("drawing_id") == drawing and e.get("page") == number)]
@@ -123,8 +156,17 @@ async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, rea
     if entry:
         entries.append(entry)
     settings = dict(before)
+    if len(entries) > MAX_ENTRIES:
+        # 上限を超えた古い頁の記録を外す。外した頁の数を階ごとに残す（黙って捨てない・C0 (3)）
+        for old in entries[:-MAX_ENTRIES]:
+            omitted[old["floor_id"]] = omitted.get(old["floor_id"], 0) + 1
+        entries = entries[-MAX_ENTRIES:]
+    if omitted:
+        settings[SETTING_DISCARDS_OMITTED] = dict(sorted(omitted.items()))
+    else:
+        settings.pop(SETTING_DISCARDS_OMITTED, None)
     if entries:
-        settings[SETTING_DISCARDS] = entries[-MAX_ENTRIES:]
+        settings[SETTING_DISCARDS] = entries
     else:
         settings.pop(SETTING_DISCARDS, None)
     if settings != before:
@@ -330,11 +372,13 @@ def symbol_shortfalls(entries: list[dict], floors: list[dict], members: list[dic
 
 def discard_findings(entries: list[dict], floors: list[dict], members: list[dict],
                      dismissed: list[dict], page_symbols: dict[str, dict[str, dict]] | None = None,
-                     verticals_below: bool = False) -> tuple[list[Suspicion], list[dict], dict[str, float], dict[str, str]]:
+                     verticals_below: bool = False, omitted: dict[str, int] | None = None,
+                     ) -> tuple[list[Suspicion], list[dict], dict[str, float], dict[str, str]]:
     """記録から、疑い・確かめた項目・階ごとの「覆う側に数える面積」（吹抜など）・階ごとの根拠の文を作る。
 
     page_symbols: 図面の文字の記録の伏図の符号（page_symbol_candidates）。その階に部材が 0 本の符号を、取込の記録の
-    部材にならない符号と合わせて 1 つの疑いにする（取込の記録の無い階でも聞く）"""
+    部材にならない符号と合わせて 1 つの疑いにする（取込の記録の無い階でも聞く）
+    omitted: 記録の上限を超えて外した古い頁の数（階の id → 頁の数）。確かめた項目の文に書く"""
     names = {str(f["id"]): str(f.get("name")) for f in floors}
     present: dict[str, set[str]] = {}
     for member in members:
@@ -389,6 +433,9 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
             words_missing.setdefault(floor_id, {})[symbol] = item
         if words_missing.get(floor_id) or shortfalls.get(floor_id):
             by_floor.setdefault(floor_id, [])
+    omitted = {k: v for k, v in (omitted or {}).items() if k in names and v > 0}
+    for floor_id in omitted:
+        by_floor.setdefault(floor_id, [])
 
     suspicions, checks, explained, notes = [], [], {}, {}
     for floor_id, items in sorted(by_floor.items(), key=lambda kv: names[kv[0]]):
@@ -420,14 +467,24 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                       if _key(s) not in {_key(u) for u in unplaced}}
         odd_count = sum(_int(e.get("odd_symbols")) for e in items)
         odd_texts = sorted({t for e in items for t in e.get("odd_symbol_texts") or []})
+        no_box_count = sum(_int(e.get("no_box_words")) for e in items)
+        no_box_texts = sorted({t for e in items for t in e.get("no_box_texts") or []})
+        # 記録の名前の上限（MAX_NAMES）で名前を省いた、置けなかった符号の数（頁ごとの切る前の数との差の和）
+        unplaced_unnamed = sum(max(0, _int(e.get("unplaced_symbol_count")) - len(e.get("unplaced_symbols") or []))
+                               for e in items)
         short = shortfalls.get(floor_id) or {}
-        if unplaced or from_words or odd_count or short:
-            named = [*unplaced, *from_words, *odd_texts, *(s for s in short if _key(s) not in {_key(u) for u in unplaced})]
+        if unplaced or from_words or odd_count or short or no_box_count or unplaced_unnamed:
+            named = [*unplaced, *from_words, *odd_texts, *no_box_texts,
+                     *(s for s in short if _key(s) not in {_key(u) for u in unplaced})]
             listed = "・".join(named[:10]) + (" ほか" if len(named) > 10 else "")
             said = []
             if unplaced:
                 said.append(f"取込で、図面に書かれた符号 {len(unplaced)} 件が部材になりませんでした"
                             f"（{'・'.join(unplaced[:10])}{' ほか' if len(unplaced) > 10 else ''}）")
+            if unplaced_unnamed:
+                # 名前の上限で省いた分は、今は部材にある・対象外にした符号かどうかを決められないので、最大の数で聞く
+                said.append(f"取込で部材にならなかった符号のうち、記録の上限で名前を省いた物が最大 {unplaced_unnamed} 件あります"
+                            "（取込の警告と読取確認で確かめてください）")
             if from_words:
                 words_text = "・".join(
                     (f"{s}（注記「{i['callout']}」・本数は分からない）" if i.get("callout") else f"{s} ×{i['count']}")
@@ -453,6 +510,9 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 reason_text = "・".join(f"{ODD_REASON_TEXT.get(k, k)} {n} 件" for k, n in sorted(reasons.items()))
                 said.append(f"符号の表の符号を含むのに、書き方が符号の形に合わず読まなかった語 {odd_count} 件"
                             f"（{'・'.join(odd_texts[:10])}{' ほか' if len(odd_texts) > 10 else ''}。{reason_text}）")
+            if no_box_count:
+                said.append(f"図面の文字の層に位置の枠が無く、符号の候補にできなかった語 {no_box_count} 件"
+                            f"（{'・'.join(no_box_texts[:10])}{' ほか' if len(no_box_texts) > 10 else ''}）")
             suspicions.append(Suspicion(
                 key=f"discard_symbols:{floor_id}", kind="discard_symbols", title=f"{name}の部材にならない符号",
                 location={"floors": [name], "floor_id": floor_id},
@@ -468,6 +528,8 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                 fingerprint=fingerprint_of(["discard_symbols", floor_id, unplaced]
                                            + ([sorted(from_words)] if from_words else [])
                                            + ([odd_texts] if odd_texts else [])
+                                           + ([["no_box", *no_box_texts]] if no_box_count else [])
+                                           + ([["unnamed", unplaced_unnamed]] if unplaced_unnamed else [])
                                            # 本数の不足が無い時は前と同じ指紋。本数は入れない（部材を 1 本足し引きしても、答えた疑いを
                                            # 出し直さない・レビュー）
                                            + ([["short", *sorted(short)]] if short else []))))
@@ -495,11 +557,43 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                          Option("restore", "この階にも柱がある（部材の一覧で復元する）", resolves=False)),
                 recommended="ok", convention=6,
                 fingerprint=fingerprint_of(["discard_columns", floor_id, symbols, total["columns_removed"]])))
+        off_grid = sum(_int(e.get("column_answers_off_grid")) for e in items)
+        walls_cut = sum(_int(e.get("walls_answer_cut")) for e in items)
+        if off_grid or walls_cut:
+            # AI の答えのうち、使えずに部材にしなかった柱と壁（C0 (3)・黙って捨てない）。量は不明なので聞く
+            said = []
+            if off_grid:
+                places = sorted({p for e in items for p in e.get("column_answers_off_grid_at") or []})
+                said.append(f"AI が答えた柱 {off_grid} 本は、通り芯の名前がその伏図の通り芯に無く、柱にしていません"
+                            f"（{'・'.join(places[:10])}{' ほか' if len(places) > 10 else ''}）")
+            if walls_cut:
+                answered = sum(_int(e.get("walls_answered")) for e in items)
+                said.append(f"AI が挙げた符号の書かれていない壁 {answered} 枚のうち、上限を超えた {walls_cut} 枚を読んでいません")
+            suspicions.append(Suspicion(
+                key=f"discard_answers:{floor_id}", kind="discard_answers", title=f"{name}で使えなかった AI の答え",
+                location={"floors": [name], "floor_id": floor_id},
+                evidence="。".join(said),
+                low_m2=None, high_m2=None, handling="ask",
+                question="図面と照合し、足りない柱・壁があれば部材の一覧で足してください。どう扱いますか",
+                options=(Option("checked", "図面と照合した（足した・足りていた）", resolves=True),
+                         Option("later", "あとで確かめる", resolves=False)),
+                recommended=None,
+                # 名前と枚数で作る（同じ柱の名前・同じ枚数なら、取り込み直しても答えた疑いを出し直さない）
+                fingerprint=fingerprint_of(["discard_answers", floor_id,
+                                            sorted({p for e in items for p in e.get("column_answers_off_grid_at") or []}),
+                                            walls_cut])))
         flagged = [s for s in suspicions if s.location.get("floor_id") == floor_id]
         not_member = sum(_int(n) for e in items for fate in RECORDED_FATES
                          for n in ((e.get("symbol_fates") or {}).get(fate) or {}).values())
         detail = notes.get(floor_id) or ("知らせ " + "・".join(s.title for s in flagged) if flagged
                                          else "捨てた物の記録なし")
+        stray = sum(_int(e.get("answers_outside_request")) for e in items)
+        if stray:
+            # 聞いていない番号・同じ番号の 2 つ目の答え。聞いた符号の行き先は別に数えるので、部材の抜けではない
+            detail += f"（使わなかった AI の答え {stray} 件＝聞いていない番号か同じ番号の 2 つ目）"
+        if omitted.get(floor_id):
+            detail += (f"（記録の上限 {MAX_ENTRIES} 頁を超え、この階の古い頁 {omitted[floor_id]} 件の記録を外した。"
+                       "取り込み直すと記録が戻る）")
         if not_member:
             # AI が部材でないと答えた（凡例・表・別の図の文字）・通り芯と同じ綴りの符号の語。本数の突き合わせで行き先ありに数えた
             detail += f"（部材でない理由の付いた符号の語 {not_member} 本は、本数の突き合わせで行き先ありに数えた）"

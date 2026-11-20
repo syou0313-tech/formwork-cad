@@ -45,6 +45,10 @@ logger = logging.getLogger(__name__)
 # 符号だけで 1 語になっている文字（B1・b70B・【b70】・<b80>・PG1A・FS65A）。文の中の符号は 1 語にならないので入らない。
 # 形は drawing_text_reading.symbol_word の 1 か所で決める（見張りの数え・受け皿と同じ部品。2026-11-20）
 MAX_ODD_TEXTS = 50
+# AI が挙げた「符号の書かれていない壁」を部材にする上限（費用ではなく暴走の歯止め）。超えた数は walls_answer_cut に残す
+MAX_UNLABELLED_WALLS = 200
+# 読取の記録に残す名前・位置の一覧の上限（件数は別に、切る前の数で残す・C0 (3)）
+MAX_LISTED = 50
 # 括弧が符号と別の語に分かれて入る図面がある（縦書きの符号の上下の「【」「】」、縦に並んだ符号の間の「><」）。
 # 括弧の拾い方は見張りと同じ部品（drawing_text_reading.label_brackets）を使い、符号の文字に括弧をつなぐ
 # （2026-11-13: 岐阜の基礎伏図の 57 か所・2 階伏図の【 】32 か所などで括弧が落ち、括弧つきの梁にも既定の天端が入った）
@@ -173,11 +177,18 @@ class LabelAnchoredExtractionService:
         found: list[tuple[float, float, str, str, bool, str | None]] = []
         steel: list[str] = []
         odd_words: list[tuple[str, str]] = []
+        no_box: list[str] = []
         glyphs = bracket_glyph_words(words)
         for word in words or []:
             text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
             box = word.get("bbox_2d")
-            if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
+            if not text:
+                continue
+            if not isinstance(box, (list, tuple)) or len(box) != 4:
+                # 位置の枠の無い語は候補にできない（AI へ位置を渡せない）。符号の形の語・符号の表の符号は件数と語を残す（C0 (3)）
+                bare_text = split_top_value(text.rstrip(WORD_PUNCT))[0]
+                if symbol_word(bare_text) or schedule_types.get(normalize_symbol(strip_brackets(bare_text))):
+                    no_box.append(text)
                 continue
             text, value = split_top_value(text.rstrip(WORD_PUNCT))
             suffix = "" if value is None else f"({value})"
@@ -219,6 +230,9 @@ class LabelAnchoredExtractionService:
                 by_reason[reason] = by_reason.get(reason, 0) + 1
             stats["odd_symbols"] = {"count": len(odd_words), "by_reason": by_reason,
                                     "texts": sorted({text for _, text in odd_words})[:MAX_ODD_TEXTS]}
+        if no_box:
+            # 位置の枠が無く候補にしなかった符号の語（件数は切り詰める前の数）
+            stats["no_box_words"] = {"count": len(no_box), "texts": sorted(set(no_box))[:MAX_ODD_TEXTS]}
         return labels, stats
 
     @staticmethod
@@ -494,10 +508,12 @@ class LabelAnchoredExtractionService:
 
     async def _read_labels(
         self, ai_service: Any, page_png: bytes, labels: list[PlanLabel], progress: Any, total: int,
-        done: list[int], recheck: bool = False,
+        done: list[int], recheck: bool = False, stray: list[int] | None = None,
     ) -> tuple[dict[int, dict[str, Any]], dict[str, Any] | None, int]:
         """一覧を分けて AI に聞く。途中で切れた組は半分に分けてもう一度だけ聞く。失敗は頁の失敗として返す。
 
+        stray: 渡すと、使わなかった答え（その組で聞いていない番号・同じ番号の 2 つ目・形の違う答え）の数を stray[0] に足す。
+        聞いた符号は、答えが無ければ置けなかった符号になる（件数は unplaced）ので、これは AI の答えの側の件数（C0 (3)）。
         戻り値: （番号 → 答え, 失敗の内容, AI への要求の数）
         """
         answers: dict[int, dict[str, Any]] = {}
@@ -529,6 +545,8 @@ class LabelAnchoredExtractionService:
             for item in result.get("members") or []:
                 if isinstance(item, dict) and item.get("i") in allowed and item["i"] not in answers:
                     answers[item["i"]] = item
+                elif stray is not None:
+                    stray[0] += 1
             done[0] += len(chunk)
             if progress is not None:
                 if recheck:
@@ -562,7 +580,7 @@ class LabelAnchoredExtractionService:
         default = (plan_notes or {}).get("default_wall") or None
         added, skipped = 0, 0
         existing = [member["_segment"] for member in members if member.get("type") == "WAL" and "_segment" in member]
-        for item in walls[:200]:
+        for item in walls[:MAX_UNLABELLED_WALLS]:
             a, b = (point(item.get("a")), point(item.get("b"))) if isinstance(item, dict) else (None, None)
             if a is None or b is None:
                 skipped += 1
@@ -589,7 +607,9 @@ class LabelAnchoredExtractionService:
             base.pop("_segment")
             members.append(base)
             added += 1
+        # 上限を超えて使わなかった壁の答えの数（切る前の数との差・C0 (3)。黙って捨てない）
         return {"walls_without_symbol": added, "walls_answer_skipped": skipped,
+                "walls_answered": len(walls), "walls_answer_cut": max(0, len(walls) - MAX_UNLABELLED_WALLS),
                 "default_wall_symbol": default["symbol"] if default else None}
 
     @staticmethod
@@ -747,11 +767,12 @@ class LabelAnchoredExtractionService:
                   if label.schedule_type is not None or normalize_symbol(label.symbol) not in grid_names]
         asked = {label.index for label in labels}
         done = [0]
+        stray = [0]
         if progress is not None:
             # 符号の位置の読取は 1 組に数分かかる。待ちの間に「通り芯を読んでいます」のままにしない
             await progress.report("AI_EXTRACT", 15, f"AIが図面の符号 0/{len(labels)} 個の位置を読んでいます")
         answers, failure, label_requests = await self._read_labels(
-            ai_service, page_png, labels, progress, len(labels), done)
+            ai_service, page_png, labels, progress, len(labels), done, stray=stray)
         if failure is not None:
             return _failure(failure.get("error_code") or "E_AI_PARSE", failure.get("error"))
         # 点検: 答えた位置が、符号の文字の位置（PDF の文字。正確）と合うか。合わない符号と読めなかった符号だけ、
@@ -761,7 +782,7 @@ class LabelAnchoredExtractionService:
         recheck_fixed = 0
         if suspects:
             again, recheck_failure, recheck_requests = await self._read_labels(
-                ai_service, page_png, suspects, progress, len(suspects), [0], recheck=True)
+                ai_service, page_png, suspects, progress, len(suspects), [0], recheck=True, stray=stray)
             label_requests += recheck_requests
             if recheck_failure is None:
                 for label in suspects:
@@ -786,13 +807,19 @@ class LabelAnchoredExtractionService:
         seen_columns: set[tuple[str, str]] = set()
         steel_columns: list[str] = []
         steel_symbols = steel_symbols or set()
+        # AI が答えた柱のうち、通り芯の名前がこの頁の通り芯に無く柱にしなかった物（C0 (3)。黙って捨てない）
+        columns_off_grid: list[str] = []
         for item in layout.get("columns") or []:
             if not isinstance(item, dict):
+                columns_off_grid.append("?")
                 continue
             gx = x_by_label.get(normalize_symbol(str(item.get("x") or "")))
             gy = y_by_label.get(normalize_symbol(str(item.get("y") or "")))
-            if gx is None or gy is None or (gx.label, gy.label) in seen_columns:
+            if gx is None or gy is None:
+                columns_off_grid.append(f"{item.get('x') or '?'}-{item.get('y') or '?'}")
                 continue
+            if (gx.label, gy.label) in seen_columns:
+                continue        # 同じ交点の 2 つ目の答え（柱は 1 本）
             seen_columns.add((gx.label, gy.label))
             half = 0.006
             mark = column_mark(column_marks, gx.label, gy.label)
@@ -870,6 +897,7 @@ class LabelAnchoredExtractionService:
                 steel_columns.append(mark)
             else:
                 columns_only_in_key.append(f"{gx.label}-{gy.label}")
+        columns_off_grid = sorted(set(columns_off_grid))     # 同じ交点の名前の 2 つ目の答えは数えない
         if not columns:
             return _failure("E_LABEL_READING_NO_COLUMNS")
         unnamed_columns = [c["grid_location"] for c in columns if "name" in c["input_evidence"]["unresolved_fields"]]
@@ -1095,9 +1123,17 @@ class LabelAnchoredExtractionService:
             "column_key_used": bool(column_marks),
             "steel_columns": len(steel_columns), "steel_column_symbols": sorted(set(steel_columns)),
             "columns_only_in_key": len(columns_only_in_key), "columns_only_in_key_at": columns_only_in_key[:50],
-            "columns_named_by_label": len(column_labels), "column_name_conflicts": column_name_conflicts[:50],
+            "columns_named_by_label": len(column_labels),
+            "column_name_conflicts": column_name_conflicts[:MAX_LISTED],
+            "column_name_conflict_count": len(column_name_conflicts),
+            # AI が答えた柱のうち、通り芯の名前がこの頁に無く柱にしなかった数と、その名前（C0 (3)）
+            "column_answers_off_grid": len(columns_off_grid),
+            "column_answers_off_grid_at": columns_off_grid[:MAX_LISTED],
+            # 使わなかった AI の答え（聞いていない番号・同じ番号の 2 つ目・形の違う答え。C0 (3)）
+            "answers_outside_request": stray[0],
             "not_member": len(not_member), "unplaced": len(unplaced),
-            "unplaced_symbols": sorted({label.text for label in unplaced})[:50],
+            "unplaced_symbols": sorted({label.text for label in unplaced})[:MAX_LISTED],
+            "unplaced_symbol_count": len({label.text for label in unplaced}),
             # 置けなかった符号の文字の位置（頁に対する割合）。人が図面のどこを見ればよいかを示す
             "unplaced_labels": [{"symbol": label.text, "x": label.x, "y": label.y} for label in unplaced[:200]],
             "position_mismatch": mismatched, "rechecked": len(suspects), "recheck_fixed": recheck_fixed,
@@ -1108,6 +1144,7 @@ class LabelAnchoredExtractionService:
             # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
             "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}
                                        for label in not_member_labels if label.in_schedule][:100],
+            "not_member_in_schedule_count": sum(1 for label in not_member_labels if label.in_schedule),
             # 符号ごとの行き先の本数（切り詰めない・2026-11-20 C0 (2)）。見張りが頁の符号の語の本数と、部材＋理由つきの記録の
             # 本数を突き合わせる（1 本でも部材があれば済みとしない）。AI が部材でないと答えた（凡例・表・別の図の文字）・
             # 置けなかった（読めない・位置の食い違い）・通り芯と同じ綴りで AI に聞かなかった符号
@@ -1115,6 +1152,7 @@ class LabelAnchoredExtractionService:
                                          [label for label in all_labels if label.index not in asked]),
             **slab_info, **wall_info,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
+            "symbols_not_in_schedule_count": len(unknown_symbols),
             "requests": 1 + label_requests + wall_info["region_requests"],
             **grid_info,
         }

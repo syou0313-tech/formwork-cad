@@ -1399,3 +1399,60 @@ GRID_PAIR = [GridLine("Y1", 100.0, 0.0, True), GridLine("Y2", 130.0, 1.26, True)
 def test_snap_by_label_needs_label_and_line_to_agree(line_px, label_px, lines, expected):
     found = LabelAnchoredExtractionService._snap_by_label(line_px, label_px, lines, 10.0)
     assert (found.label if found else None) == expected
+
+
+class TestDroppedInputsAreCounted:
+    """黙って捨てない（2026-11-21 C0 (3)）: 読取が使えずに捨てた語と AI の答えを、切る前の件数で読取の記録に残す"""
+
+    def test_symbol_words_without_a_box_are_counted(self):
+        words = plan_words() + [{"text": "G1"}, {"text": "B1(-100)", "bbox_2d": [0.1, 0.2]}, {"text": "特記"}]
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(SCHEDULE))
+        assert stats["no_box_words"] == {"count": 2, "texts": ["B1(-100)", "G1"]}, "符号でない語は数えない"
+        _l, plain = LabelAnchoredExtractionService.candidate_labels(plan_words(), schedule_types_by_symbol(SCHEDULE))
+        assert "no_box_words" not in plain and len(labels) == plain["labels"]
+
+    async def test_column_answers_off_the_page_grid_are_counted_and_warned(self):
+        result = await _extract(FakeAI())          # 代役の柱の答えに、頁に無い通り芯 X9 の柱がある
+        reading = result["label_reading"]
+        assert (reading["column_answers_off_grid"], reading["column_answers_off_grid_at"]) == (1, ["X9-Y1"])
+        warning = next(w for w in ImportPipelineService._label_reading_warnings(reading)
+                       if w["code"] == "W_LABEL_READING_COLUMNS_OFF_GRID")
+        assert "柱 1 本" in warning["message"] and "X9-Y1" in warning["message"]
+
+    async def test_answers_for_numbers_not_asked_are_counted(self):
+        class StrayAI(FakeAI):
+            async def read_plan_labels(self, image_data, labels, mime_type="image/png", recheck=False):
+                result = await super().read_plan_labels(image_data, labels, mime_type, recheck)
+                if not recheck:
+                    first = result["members"][0]
+                    result["members"] += [{**first, "i": 999}, dict(first), "x"]
+                return result
+
+        result = await _extract(StrayAI())
+        assert result["label_reading"]["answers_outside_request"] == 3
+        assert (await _extract(FakeAI()))["label_reading"]["answers_outside_request"] == 0
+
+    async def test_unlabelled_wall_answers_over_the_limit_are_counted_and_warned(self, monkeypatch):
+        from src.services import label_anchored_extraction_service as module
+
+        monkeypatch.setattr(module, "MAX_UNLABELLED_WALLS", 1)
+        walls = [TestUnlabelledWalls.MID_WALL, {"a": [0.2, Y1F], "b": [0.2, Y2F]}]
+        result = await _extract(RegionAI(answers=FRAME_ANSWERS, regions={"walls": walls}), words=frame_words())
+        reading = result["label_reading"]
+        assert (reading["walls_answered"], reading["walls_answer_cut"], reading["walls_without_symbol"]) == (2, 1, 1)
+        warning = next(w for w in ImportPipelineService._label_reading_warnings(reading)
+                       if w["code"] == "W_LABEL_READING_WALLS_CUT")
+        assert "2 枚のうち、上限を超えた 1 枚" in warning["message"]
+
+    def test_warnings_use_the_counts_before_the_lists_were_cut(self):
+        listed = [{"symbol": f"G{i}", "x": 0.1, "y": 0.1} for i in range(100)]
+        reading = {"not_member_in_schedule": listed, "not_member_in_schedule_count": 130,
+                   "symbols_not_in_schedule": ["Q1"], "symbols_not_in_schedule_count": 140,
+                   "column_name_conflicts": ["X1-Y1（C1→C2）"], "column_name_conflict_count": 51}
+        found = {w["code"]: w for w in ImportPipelineService._label_reading_warnings(reading)}
+        assert found["W_LABEL_READING_NOT_MEMBER"]["detail"]["count"] == 130
+        assert found["W_LABEL_READING_UNKNOWN_SYMBOLS"]["detail"]["count"] == 140
+        assert found["W_LABEL_READING_COLUMN_NAME_CONFLICT"]["detail"]["count"] == 51
+        # 数の無い前の読取の記録は一覧の数のまま
+        old = {w["code"]: w for w in ImportPipelineService._label_reading_warnings({"not_member_in_schedule": listed})}
+        assert old["W_LABEL_READING_NOT_MEMBER"]["detail"]["count"] == 100

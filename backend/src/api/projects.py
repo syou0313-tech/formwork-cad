@@ -40,6 +40,7 @@ from src.services import face_classes, plan_vertical_members, quantity_rules, un
 from src.services.watches import SETTING_ANSWERS as WATCH_ANSWERS
 from src.services.wall_answers import SETTING_KEY as WALL_ANSWERS
 from src.services.watches.import_discards import SETTING_DISCARDS as IMPORT_DISCARDS
+from src.services.watches.import_discards import SETTING_DISCARDS_OMITTED as IMPORT_DISCARDS_OMITTED
 from src.services.watches.wall_answer_asks import SETTING_ASKS as WALL_ANSWER_ASKS
 from src.services.watches.drawing_words import SETTING_OWNERS as DRAWING_WORDS_OWNER
 from src.services.watches.drawing_words import SETTING_WORDS as DRAWING_WORDS
@@ -719,7 +720,8 @@ async def update_project(
         # 図面の文字を読む処理だけが書く（図面ごとの最新の読む依頼 drawing_words_owner も、読む依頼の受付だけが書く）。見張りで直した記録（watch_fixes・2026-11-13）は、見張りの「直す」「取り消す」
         # だけが部材の変更と同じ取引で書く（古い写しで記録が消えると、取り消せなくなる）
         for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES,
-                              unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS, IMPORT_DISCARDS, DRAWING_WORDS,
+                              unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS, IMPORT_DISCARDS,
+                              IMPORT_DISCARDS_OMITTED, DRAWING_WORDS,
                               DRAWING_WORDS_OWNER, WATCH_FIXES, WALL_ANSWERS, WALL_ANSWER_ASKS):
             if protected_key in before:
                 merged[protected_key] = before[protected_key]
