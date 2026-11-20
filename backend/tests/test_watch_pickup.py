@@ -166,3 +166,15 @@ def test_defaults_confirmed_by_a_person_are_answers_but_counted_apart():
     result, checks = pickup([reviewed, _member("g2", "GIR", **_ai("level.assumed"))], FLOORS, [], {}, {})
     assert result["totals"]["answer_confirmed_default"] == 1 and result["totals"][DEFAULT] == 1
     assert "既定値を確かめた" in checks[0]["detail"]
+
+
+def test_walls_kept_while_the_drawing_is_reread_are_not_counted_as_missing_sections():
+    """読み直し待ちで据え置いた答えの壁（記録の理由 record_stale・2026-11-21 C1 (2)）は部材として残っているので、
+    不明の壁の区間に数えない（数えると、ある壁を「無い」と二重に出す）。疑いは見張り wall_answer_asks が出す"""
+    from src.services.watches.wall_answer_asks import STALE
+
+    settings = {"wall_answer_asks": {"groups": [
+        {"floor_id": "f2", "code": STALE, "reason": "読み直し待ち", "count": 2, "sized": 0, "high_m2": 0.0,
+         "keys": [], "fingerprint": "z"}]}}
+    result, _checks = pickup([], FLOORS, [], {}, settings)
+    assert result["rows"] == [] and result["totals"]["missing_sections"] == 0

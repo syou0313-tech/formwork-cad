@@ -545,6 +545,9 @@ def wall_answer_asks(pid):
         return None
     rows = [dict(floor=floors.get(g.get("floor_id"), "?"), code=g.get("code"), count=int(g.get("count") or 0),
                  sized=int(g.get("sized") or 0), high_m2=round(float(g.get("high_m2") or 0), 2)) for g in groups]
+    # 図面の読み直し待ちで据え置いた答えの壁（record_stale・2026-11-21 C1 (2)）は作れなかった区間ではない。別に数える
+    kept = sum(r["count"] for r in rows if r["code"] == "record_stale")
+    rows = [r for r in rows if r["code"] != "record_stale"]
     by_code = collections.defaultdict(lambda: dict(count=0, sized=0, high_m2=0.0))
     for row in rows:
         item = by_code[row["code"]]
@@ -552,7 +555,8 @@ def wall_answer_asks(pid):
         item["sized"] += row["sized"]
         item["high_m2"] = round(item["high_m2"] + row["high_m2"], 2)
     return dict(count=sum(r["count"] for r in rows), sized=sum(r["sized"] for r in rows),
-                high_m2=round(sum(r["high_m2"] for r in rows), 2), by_code=dict(sorted(by_code.items())), groups=rows)
+                high_m2=round(sum(r["high_m2"] for r in rows), 2), by_code=dict(sorted(by_code.items())), groups=rows,
+                stale_kept=kept)
 
 
 def _inside(point, x0, y0, x1, y1):
@@ -1847,7 +1851,8 @@ def print_table(records):
             print(f"    壁の答えから作れなかった区間: {asks['count']} 件（量の分かる {asks['sized']} 件・上限 "
                   f"{asks['high_m2']:,.1f}㎡・合計に足さない）＝ "
                   + "・".join(f"{code} {v['count']} 件 {v['high_m2']:,.1f}㎡" for code, v in asks["by_code"].items())
-                  + f" ／ {ground}")
+                  + f" ／ {ground}"
+                  + (f" ／ 読み直し待ちで据え置いた壁 {asks['stale_kept']} 件" if asks.get("stale_kept") else ""))
         pick = (flagged.get("pickup") or {}) if flagged else {}
         if pick.get("totals"):   # 拾いこぼし（2026-11-20）: 既定・不明の数字の件数と、飛ばした頁の役割ごとの枚数
             t, pages = pick["totals"], pick.get("pages") or {}

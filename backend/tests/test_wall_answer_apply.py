@@ -6,6 +6,7 @@
 図面の記録と取込の頁の対応は、読む入口（`load_drawing_inputs`）を差し替えて渡す（取込の部材から対応を取り戻す
 処理は別の試験が見る）。読む入口そのものは、図面の無い案件で「今の区間に無い」になることだけを見る。
 """
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -54,9 +55,11 @@ def drawing_inputs(monkeypatch):
 
     async def fake(db, project_id, settings):
         f2 = state["f2"]
+        if state.get("stale"):           # 図面 d1 の記録が古い（読み直し待ち）→ 今の記録に入らない
+            return {}, {"d1": {3: _frame(f2)}}, {}, {"d1"}
         record = {"pages": {"3": {"wall_bands": {"band_columns": list(BAND_COLUMNS), "bands": [_band()],
                                                  "measures": {}}}}}
-        return {"d1": record}, {"d1": {3: _frame(f2)}}, {}
+        return {"d1": record}, {"d1": {3: _frame(f2)}}, {}, set()
 
     monkeypatch.setattr(wall_answer_apply, "load_drawing_inputs", fake)
     return state
@@ -264,3 +267,49 @@ async def test_unbuildable_answer_is_recorded_for_the_watch_without_marking_stal
     assert cleared["asks_record"] == "cleared"
     db.expire_all()
     assert SETTING_ASKS not in (await db.get(Project, _pid(project))).settings
+
+
+async def test_wall_is_kept_while_the_drawing_record_is_stale_and_rebuilt_after_reading(
+        async_db_session, test_organization, test_user, drawing_inputs):
+    """図面の記録が古い間（読みの版を上げた後など）は、答えから作った壁を消さずに据え置き、件数を結果と見張りの記録に
+    出す（2026-11-21 C1 (2)）。部材を変えないので要再計算の印は立てない。読み直すと記録が消え、壁はそのまま"""
+    from src.services.calculation_staleness import clear_stale
+    from src.services.watches.wall_answer_asks import SETTING_ASKS, STALE
+
+    db = async_db_session
+    project, f2, key = await _setup(db, test_organization, test_user, answers=_answer)
+    drawing_inputs["f2"] = f2_id = inspect(f2).identity[0]
+    await sync_answered_walls(db, _pid(project))
+    (wall,) = await _walls(db, project)
+    wall_id = wall.id
+    await clear_stale(db, _pid(project), datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=24))
+    await db.commit()
+
+    drawing_inputs["stale"] = True
+    got = await sync_answered_walls(db, _pid(project))
+    assert (got["deleted"], got["stale_kept"], got["unmatched"], got["changed"]) == (0, 1, 0, False)
+    assert [w.id for w in await _walls(db, project)] == [wall_id]
+    assert not await is_stale(db, _pid(project))
+    db.expire_all()
+    (group,) = (await db.get(Project, _pid(project))).settings[SETTING_ASKS]["groups"]
+    assert (group["floor_id"], group["code"], group["count"], group["keys"]) == (str(f2_id), STALE, 1, [key])
+
+    drawing_inputs["stale"] = False
+    back = await sync_answered_walls(db, _pid(project))
+    assert (back["stale_kept"], back["kept"], back["deleted"], back.get("asks_record")) == (0, 1, 0, "cleared")
+    assert [w.id for w in await _walls(db, project)] == [wall_id]
+
+
+async def test_real_inputs_name_drawings_without_a_current_record_as_pending(async_db_session, test_organization,
+                                                                             test_user, tmp_path):
+    # 読む入口は差し替えない: 図面はあるが文字の記録が無い（まだ読んでいない）→ 読み直し待ちの図面に入る
+    from src.db.models import Drawing
+
+    db = async_db_session
+    project, _f2, _key = await _setup(db, test_organization, test_user, answers=_answer)
+    drawing = Drawing(id=uuid4(), project_id=_pid(project), filename="plan.pdf", mime="application/pdf",
+                      size_bytes=13, page_count=1, path=str(tmp_path / "plan.pdf"), content_sha256="abc")
+    db.add(drawing)
+    await db.commit()
+    records, _frames, _shifts, pending = await wall_answer_apply.load_drawing_inputs(db, _pid(project), {})
+    assert records == {} and pending == {str(drawing.id)}

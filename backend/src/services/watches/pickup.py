@@ -22,6 +22,7 @@ from collections import Counter
 from typing import Any, Mapping
 
 from .core import amount_number
+from .wall_answer_asks import STALE as WALL_ASK_STALE
 from .wall_answer_asks import saved_record as saved_wall_asks
 
 KIND = "pickup"
@@ -268,7 +269,8 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
 
     asks = saved_wall_asks(settings) or {"groups": []}
     for item in asks["groups"]:
-        if not isinstance(item, Mapping):
+        # 読み直し待ちで据え置いた答えの壁は部材として残っている（不明の区間に数えない・2026-11-21 C1 (2)）
+        if not isinstance(item, Mapping) or item.get("code") == WALL_ASK_STALE:
             continue
         row = group(WALL_ASK_ROWS.get(str(item.get("code")), "P-W1"), str(item.get("floor_id")), MISSING)
         row["sections"] += int(item.get("count") or 0)

@@ -15,6 +15,8 @@
 - 作る部材: 種類 WAL・未確認・印 ``wall_answer``（区間の鍵・指紋・頁・内法）・開口は 1 つ（種類 OTHER・名前
   「壁の答えの開口」）。印の付いた部材の開口は、この処理の物として作り直す（人が開口を足したい壁は、鍵を掛けるか
   直してから足す＝段取りが触らない）。消す時は部材ごと消す（開口も消える）。
+- 作った図面の記録が古い・無い間（読み直し待ち）は、答えから作った壁を消さずに据え置き、数を結果（``stale_kept``）と
+  見張りの記録（理由 ``record_stale``）に出す（2026-11-21 C1 (2)。読みの版を上げると全部の図面が読み直し待ちになる）。
 - 聞く区間・今の区間に無い答えは消さずに数を返す（計算の結果に残す・黙って捨てない）。階 × 理由ごとの件数と㎡の
   見込みを案件の設定の保護するキー ``wall_answer_asks`` に残し、見張りが疑いにする（`watches/wall_answer_asks.py`・
   段A の A-5）。中身が変わった時だけ書き、数量の入力ではないので要再計算の印は立てない。
@@ -58,8 +60,9 @@ def _row(member: Member, with_openings: bool) -> dict[str, Any]:
 
 
 async def load_drawing_inputs(db: AsyncSession, project_id: UUID, settings: dict | None
-                              ) -> tuple[dict[str, dict], dict[str, dict[int, dict]], dict[str, float]]:
-    """今の図面の記録（壁の材料が今と同じ物）・取込の頁の対応・最下階の柱の延ばし（m）を読む（読むだけ）"""
+                              ) -> tuple[dict[str, dict], dict[str, dict[int, dict]], dict[str, float], set[str]]:
+    """今の図面の記録（壁の材料が今と同じ物）・取込の頁の対応・最下階の柱の延ばし（m）と、読み直し待ちの図面の id
+    （案件にあるのに今の記録が無い＝まだ読んでいない・読めなかった・壁の材料が古い）を読む（読むだけ）"""
     from src.services.lowest_column_records import project_decisions
     from src.services.watches.drawing_words import current_records, wall_materials, wall_stale
 
@@ -73,7 +76,8 @@ async def load_drawing_inputs(db: AsyncSession, project_id: UUID, settings: dict
     decisions, _setting, _choices = await project_decisions(db, project_id, settings, frozen_as_recorded=True)
     shifts = {member_id: d.original_bottom - d.bottom for member_id, d in decisions.items()
               if abs(d.original_bottom - d.bottom) > SHIFT_TOL}
-    return records, frames, shifts
+    pending = {str(d.id) for d in drawings} - set(records)
+    return records, frames, shifts, pending
 
 
 def _footprint(values: dict[str, float]) -> WKTElement:
@@ -101,10 +105,13 @@ def _set_values(member: Member, item: dict[str, Any]) -> None:
 def summary(plan: dict[str, Any], answers: int) -> dict[str, Any]:
     asks = collections.Counter(str(item.get("code") or "?") for item in plan["asks"])
     held = collections.Counter(item["why"] for item in plan["held"])
+    stale = plan.get("stale") or []
     deleted = collections.Counter(item["why"] for item in plan["delete"])
     return {"status": "synced", "answers": answers, "created": len(plan["create"]), "updated": len(plan["update"]),
             "deleted": len(plan["delete"]), "deleted_why": dict(deleted), "kept": len(plan["keep"]),
-            "held": len(plan["held"]), "held_why": dict(held), "asks": len(plan["asks"]), "asks_by": dict(asks),
+            "held": len(plan["held"]), "held_why": dict(held),
+            # 作った図面の記録が古い・無い（読み直し待ち）ので据え置いた壁の数（C1 (2)）
+            "stale_kept": len(stale), "asks": len(plan["asks"]), "asks_by": dict(asks),
             # 既にある壁で数えた区間（作らない・A-4）の数と、答えの形の片面の面積の和（m²）
             "covered": len(plan.get("covered", [])),
             "covered_m2": round(sum(item["cover"]["target_m2"] for item in plan.get("covered", [])), 2),
@@ -149,9 +156,9 @@ async def sync_answered_walls(db: AsyncSession, project_id: UUID | str) -> dict[
         query = query.where(Member.id.not_in(marked_ids))
     others = (await db.execute(query)).scalars().all()
     rows = [_row(m, True) for m in marked] + [_row(m, False) for m in others]
-    records, frames, shifts = await load_drawing_inputs(db, pid, settings)
+    records, frames, shifts, pending = await load_drawing_inputs(db, pid, settings)
     plan = plan_answered_walls(answers=answers, elevations=elevations, members=rows, shifts=shifts,
-                               records=records, frames=frames)
+                               records=records, frames=frames, pending_drawings=pending)
     out = summary(plan, len(answers))
     # 作れなかった区間の記録（段A の A-5）。中身が変わった時だけ設定を書く（数量の入力ではないので要再計算の印は立てない）
     record = record_from(plan)

@@ -77,3 +77,23 @@ async def test_project_settings_update_cannot_write_or_drop_the_ask_record(
         assert response.status_code == 200, response.text
         await db.refresh(project)
         assert project.settings[SETTING_ASKS] == record, sent
+
+
+def test_walls_kept_while_the_drawing_record_is_stale_are_asked_to_reread():
+    """図面の記録が古い・無い間に据え置いた答えの壁（2026-11-21 C1 (2)）は、量を足さずに「読み直してから計算し直す」を聞く。
+    前の読みの値で数えていることを根拠の文に書く（不足ではないので見込みの上限を出さない）"""
+    from src.services.watches.wall_answer_asks import STALE
+
+    plan = {"asks": [], "unmatched": [], "stale": [{"id": "w1", "key": K1, "drawing_id": "d1"},
+                                                   {"id": "w2", "key": K2, "drawing_id": None}]}
+    record = record_from(plan)
+    (group,) = record["groups"]
+    assert (group["code"], group["count"], group["sized"], group["high_m2"]) == (STALE, 2, 0, 0.0)
+    found, checks = wall_answer_ask_findings({SETTING_ASKS: record}, [{"id": "f2", "name": "2F"}])
+    (stale,) = found
+    assert stale.key == f"wall_answer_asks:f2:{STALE}" and stale.handling == "ask"
+    assert (stale.low_m2, stale.high_m2, stale.amount_note) == (None, None, None)
+    assert "据え置" in stale.title and "前の読み" in stale.evidence and "2 件" in stale.evidence
+    assert "見込みの上限" not in stale.evidence and "読み直" in stale.question
+    assert {o.value for o in stale.options} >= {"reread", "later"}
+    assert checks[0]["target"] == "区間 0 件・据え置き 2 件" and checks[0]["result"] == "suspect"

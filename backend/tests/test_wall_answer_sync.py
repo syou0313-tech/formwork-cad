@@ -55,10 +55,11 @@ def _answer(kind="koshi", **extra):
     return value
 
 
-def _plan(answers, members=FRAME_MEMBERS, records=None, frames=None):
+def _plan(answers, members=FRAME_MEMBERS, records=None, frames=None, pending=None):
     return plan_answered_walls(answers=answers, elevations=ELEVATIONS, members=list(members), shifts={},
                                records=records if records is not None else {"d1": _record(_band(0.0, 6.0, 0.0))},
-                               frames=frames if frames is not None else {"d1": {3: FRAME}})
+                               frames=frames if frames is not None else {"d1": {3: FRAME}},
+                               pending_drawings=pending)
 
 
 def _marked(values=WANT_VALUES, opening=WANT_OPENING, answer=None, **extra):
@@ -120,6 +121,55 @@ def test_removed_or_unbuildable_answer_deletes_the_marked_wall():
     twin = {**_marked(), "id": "w2"}
     doubled = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked(), twin])
     assert doubled["keep"] == ["w1"] and doubled["delete"] == [{"id": "w2", "key": KEY, "why": "duplicate"}]
+
+
+def _marked_from(drawing_id):
+    member = _marked()
+    member["properties"] = {"wall_answer": {**member["properties"]["wall_answer"], "drawing_id": drawing_id}}
+    return member
+
+
+def test_marked_wall_is_kept_while_its_drawing_record_is_stale_or_missing():
+    """図面の記録が古い・無い間（読み直し待ち。読みの版を上げた・取込や符号表が変わった・まだ読んでいない・読めなかった）は、
+    人が答えて作った壁を消さずに据え置き、件数を残す（2026-11-21 C1 (2)）。答えは「今の区間に無い」に数えない
+    （区間が変わったのではなく、まだ読んでいない）"""
+    got = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked_from("d1")], records={}, pending={"d1"})
+    assert got["delete"] == [] and got["update"] == [] and got["create"] == []
+    assert got["stale"] == [{"id": "w1", "key": KEY, "drawing_id": "d1"}]
+    assert got["unmatched"] == [] and got["keep"] == []
+    # 印に図面の id が無い古い壁は、読み直し待ちの図面が 1 つでもあれば据え置く（どの図面から作ったか分からない）
+    old = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked()], records={}, pending={"d7"})
+    assert old["delete"] == [] and old["stale"] == [{"id": "w1", "key": KEY, "drawing_id": None}]
+
+
+def test_marked_wall_is_still_removed_when_its_drawing_is_current_or_the_answer_is_gone():
+    # 読み直し待ちの図面が無い（記録が今の物）のに区間が無い → 区間が本当に変わった。前と同じく消す
+    gone = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked_from("d1")], records={}, pending=set())
+    assert gone["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}] and gone["unmatched"] == [KEY]
+    assert gone["stale"] == []
+    # 別の図面だけが読み直し待ち → この壁の図面は今の物。作れない答え（腰壁 3,300）は前と同じく消して聞く
+    too_high = _plan({KEY: _answer(koshi_mm=3300.0)}, FRAME_MEMBERS + [_marked_from("d1")], pending={"d2"})
+    assert too_high["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}] and too_high["stale"] == []
+    # 作った図面 d1 は読み直し待ちだが、今の記録の図面 d2 に同じ区間があり、そこでは作れない（腰壁 3,300）→ 区間が今ある
+    # ので据え置かない。前と同じく消して聞く（据え置きと「作れない」の両方に数えない・2026-11-21 レビュー）
+    elsewhere = _plan({KEY: _answer(koshi_mm=3300.0)}, FRAME_MEMBERS + [_marked_from("d1")],
+                      records={"d2": _record(_band(0.0, 6.0, 0.0), page=5)}, frames={"d2": {5: FRAME}}, pending={"d1"})
+    assert elsewhere["stale"] == [] and [a["code"] for a in elsewhere["asks"]] == ["no_opening_height"]
+    assert elsewhere["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}]
+    # 答えを消した → 図面が読み直し待ちでも消す（人が答えを外した）
+    removed = _plan({}, FRAME_MEMBERS + [_marked_from("d1")], records={}, pending={"d1"})
+    assert removed["delete"] == [{"id": "w1", "key": KEY, "why": "answer_removed"}] and removed["stale"] == []
+    # 今の記録で区間が引ける → 据え置かずに今の図面で作り直す・そのまま
+    fresh = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked_from("d1")], pending={"d2"})
+    assert fresh["stale"] == [] and (fresh["keep"] or fresh["update"])
+
+
+def test_stale_kept_walls_are_recorded_for_the_watch():
+    from src.services.watches.wall_answer_asks import STALE, record_from
+
+    got = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked_from("d1")], records={}, pending={"d1"})
+    (group,) = record_from(got)["groups"]
+    assert (group["floor_id"], group["code"], group["count"], group["sized"], group["keys"]) == ("f2", STALE, 1, 0, [KEY])
 
 
 @pytest.mark.parametrize("extra,why", [({"is_locked": True}, "locked"), ({"is_deleted": True}, "deleted"),

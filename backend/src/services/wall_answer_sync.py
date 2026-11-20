@@ -17,6 +17,7 @@
   （``is_deleted``）物は触らず、その鍵の壁も作らない（``held``）。
 - そのまま（``keep``）は、答えと作る値の指紋が印と同じで、今の部材の値・階・開口も作る値と同じ時だけ。違えば直す
   （周りの柱・梁が変わって内法が変わった時も直す＝次の計算で形がそろう）。答えが消えた・作れなくなった区間の部材は消す。
+  ただし作った図面の記録が古い・無い間（読み直し待ち）は、答えが残っていれば消さずに据え置く（``stale``・2026-11-21 C1 (2)）。
 """
 from __future__ import annotations
 
@@ -162,7 +163,8 @@ SECTION_REASONS = {
 def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations: Mapping[str, float],
                         members: list[Mapping[str, Any]], shifts: Mapping[str, float] | None,
                         records: Mapping[str, Mapping[str, Any]],
-                        frames: Mapping[str, Mapping[int, Mapping[str, Any]]]) -> dict[str, Any]:
+                        frames: Mapping[str, Mapping[int, Mapping[str, Any]]],
+                        pending_drawings: Iterable[str] | None = None) -> dict[str, Any]:
     """答えの区間から作る壁と、今ある印の付いた部材の扱いを決める（決めは模組の説明）。
 
     answers: 保存した答え {鍵: 値}（`wall_answers.saved_answers`）。elevations: {階の id: 高さ m}。
@@ -170,11 +172,16 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
     is_locked, properties, openings（印の付いた部材だけ要る・[{offset_x, offset_z, width, height}]）}。
     shifts: 最下階の柱の決めの延ばし（`column_shifts`）。records: 今の図面の記録 {図面の id: drawing_words の記録}
     （呼ぶ側が今の図面の物・壁の材料が今と同じ物に絞る）。frames: 取込の頁の対応 {図面の id: {頁: frame}}。
+    pending_drawings: 案件にあるのに今の記録が無い図面の id（まだ読んでいない・読めなかった・壁の材料が古い＝読み直し待ち）。
+    答えが残っていて今の記録のどこにも区間が無い（``unmatched``）印の付いた部材のうち、作った図面（印の ``drawing_id``。無い古い印は、読み直し待ちの
+    図面が 1 つでもある時）が読み直し待ちの物は、消さずに据え置く（``stale``・2026-11-21 C1 (2)）。読み直し待ちの間は
+    区間が変わったのか分からないので、その答えは ``unmatched`` に数えない。
 
     戻り値 {"create": [{key, floor_id, name, values, opening, mark}], "update": [{id, key, floor_id, values, opening,
     mark}], "delete": [{id, key, why}], "keep": [id], "held": [{id, key, why}], "asks": [{key, floor_id, code, reason, span_m, story_m[, cover][, pages]}],
     "covered": [{key, code, cover}]（印の無い既にある壁が答えの形を覆うので作らない区間・A-4）,
-    "unmatched": [key], "pages": {...}, "skipped_members": {...}}。values は部材の列（pos_z は階の高さからの値）"""
+    "unmatched": [key], "stale": [{id, key, drawing_id}]（読み直し待ちで据え置いた部材）, "pages": {...},
+    "skipped_members": {...}}。values は部材の列（pos_z は階の高さからの値）"""
     elevations = {str(k): float(v) for k, v in elevations.items() if _float(v) is not None}
     marked: dict[str, list[Mapping[str, Any]]] = {}
     others = []
@@ -189,8 +196,9 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
     levels = sorted(set(elevations.values()))
     stories: dict[str, Any] = {}
 
+    pending = {str(d) for d in pending_drawings or ()}
     out: dict[str, Any] = {"create": [], "update": [], "delete": [], "keep": [], "held": [], "asks": [],
-                           "covered": [], "unmatched": [], "pages": pages, "skipped_members": skipped}
+                           "covered": [], "unmatched": [], "stale": [], "pages": pages, "skipped_members": skipped}
     desired: dict[str, dict[str, Any]] = {}
     held_keys: set[str] = set()
     covered_keys: set[str] = set()
@@ -267,6 +275,16 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         for member in rest:
             out["delete"].append({"id": str(member["id"]), "key": key, "why": "duplicate"})
         if want is None:
+            made_from = (mark_of(first) or {}).get("drawing_id")
+            waiting = str(made_from) in pending if made_from else bool(pending)
+            if waiting and key in out["unmatched"]:
+                # 作った図面の記録が古い・無い（読み直し待ち）で、今の記録のどこにも区間が無い → 消さずに据え置く。
+                # 今の記録に区間があって作れない・既にある壁が覆う時は、前と同じく消す（据え置きと「作れない」の両方に
+                # 数えない・2026-11-21 レビュー）。重複は上で消した
+                out["stale"].append({"id": str(first["id"]), "key": key,
+                                     "drawing_id": str(made_from) if made_from else None})
+                out["unmatched"].remove(key)
+                continue
             why = ("answer_removed" if key not in answers
                    else "covered_by_existing" if key in covered_keys else "cannot_build")
             out["delete"].append({"id": str(first["id"]), "key": key, "why": why})

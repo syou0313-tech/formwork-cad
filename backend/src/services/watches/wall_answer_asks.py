@@ -11,6 +11,8 @@
 - 既にある壁と重なり答えの形と合わない区間（``existing_wall``）: 答えの形のうち既にある壁が覆わない所の片面の面積 × 2 面
   （既にある壁で数えている所は不足でない）。
 - 区間が分からない（製品の通りが無い・今の区間に無い）・最上階で上の階が無い: 量は不明（数だけ）。
+- 図面の読み直し待ちで据え置いた答えの壁（``record_stale``・2026-11-21 C1 (2)）: 不足ではないので量は出さず、読み直して
+  計算し直すことを聞く。
 
 見込みは疑いの量の欄の文（``amount_note``）と根拠の文に出し、疑いの ``low_m2``・``high_m2`` には入れない（見張りの合計・
 答えの棚の「自分で指摘できた分」に足さない）。同じ壁の不足は見張り「地上の壁が外周に比べて少ない疑い」
@@ -27,6 +29,10 @@ MAX_KEYS = 10           # 記録に残す区間の鍵の見本の数（指紋は
 FACES = 2
 UNMATCHED = "unmatched"
 UNMATCHED_REASON = "答えた区間が、今の図面の壁の帯の区間に無い（取り込み直し・読み直しで区間が変わった）"
+# 作った図面の記録が古い・無い（読み直し待ち）ので、前に答えから作った壁を前の読みのまま据え置いた区間（2026-11-21 C1 (2)）。
+# 不足ではない（壁は前の値で数えている）ので見込みの量は出さず、読み直してから計算し直すことを聞く
+STALE = "record_stale"
+STALE_REASON = "図面の記録が古い・無い（読み直し待ち）ので、前に答えから作った壁を前の読みのまま据え置いた"
 
 
 def _float(value: Any) -> float | None:
@@ -74,6 +80,9 @@ def record_from(plan: Mapping[str, Any]) -> dict[str, Any] | None:
             key, ask_upper_m2(ask))
     for key in plan.get("unmatched") or []:
         add(_floor_of(str(key)), UNMATCHED, UNMATCHED_REASON, str(key), None)
+    for item in plan.get("stale") or []:
+        key = str(item.get("key"))
+        add(_floor_of(key), STALE, STALE_REASON, key, None)
     if not groups:
         return None
     out = []
@@ -95,6 +104,24 @@ def _section_name(key: str) -> str:
     return f"{parts[1]} {parts[2]}-{parts[3]}" if len(parts) == 4 else str(key)
 
 
+def _stale_finding(group: Mapping[str, Any], floor_id: str, name: str, count: int, listed: str,
+                   more: str) -> Suspicion:
+    """読み直し待ちで据え置いた答えの壁の疑い（量は足さない・前の読みの値で数えている）"""
+    evidence = (f"壁の答えから作った壁 {count} 件を、作った図面の記録が古い・無い（読み直し待ち）ので、前の読みのまま"
+                f"据え置きました。区間: {listed}{more}。数量は前の読みの値で数えています（区間や柱・梁が変わっていれば違い得ます）。"
+                "記録は最後の計算の時点の物です")
+    return Suspicion(
+        key=f"wall_answer_asks:{floor_id}:{STALE}", kind="wall_answer_asks",
+        title=f"{name}の答えから作った壁を、図面の読み直し待ちで据え置き",
+        location={"floors": [name], "floor_id": floor_id}, evidence=evidence,
+        low_m2=None, high_m2=None, handling="ask", amount_note=None,
+        question="図面の文字を読み直してから、計算し直してください。どう扱いますか",
+        options=(Option("reread", "図面を読み直して計算し直す（次の計算で確かめる）", resolves=False),
+                 Option("accept", "前の読みの壁のまま数える", resolves=True),
+                 Option("later", "あとで確かめる", resolves=False)),
+        recommended="reread", fingerprint=str(group.get("fingerprint") or fingerprint_of([floor_id, STALE, count])))
+
+
 def wall_answer_ask_findings(settings: Mapping[str, Any] | None, floors: list[dict]
                              ) -> tuple[list[Suspicion], list[dict]]:
     """記録から、階 × 理由ごとの疑いと、確かめた項目を作る（記録が無ければ両方とも空）"""
@@ -112,6 +139,9 @@ def wall_answer_ask_findings(settings: Mapping[str, Any] | None, floors: list[di
         high = _float(group.get("high_m2")) if sized else None
         listed = "・".join(_section_name(k) for k in group.get("keys") or [])
         more = " ほか" if count > len(group.get("keys") or []) else ""
+        if code == STALE:
+            suspicions.append(_stale_finding(group, floor_id, name, count, listed, more))
+            continue
         said = [f"壁の答えのある区間 {count} 件を、計算の前に壁にできませんでした（{group.get('reason') or code}）。"
                 f"区間: {listed}{more}"]
         if high is not None:
@@ -138,8 +168,11 @@ def wall_answer_ask_findings(settings: Mapping[str, Any] | None, floors: list[di
                             condition=f"{name}の壁 {listed}{more} は別途"),
                      Option("later", "あとで確かめる", resolves=False)),
             recommended=None, fingerprint=str(group.get("fingerprint") or fingerprint_of([floor_id, code, count]))))
-    total = sum(int(g.get("count") or 0) for g in record["groups"] if isinstance(g, Mapping))
-    checks = [dict(watch="wall_answer_asks", label="壁の答えから作れなかった区間", target=f"区間 {total} 件",
+    groups = [g for g in record["groups"] if isinstance(g, Mapping)]
+    total = sum(int(g.get("count") or 0) for g in groups if g.get("code") != STALE)
+    kept = sum(int(g.get("count") or 0) for g in groups if g.get("code") == STALE)
+    target = f"区間 {total} 件" + (f"・据え置き {kept} 件" if kept else "")
+    checks = [dict(watch="wall_answer_asks", label="壁の答えから作れなかった区間", target=target,
                    result="suspect" if suspicions else "ok",
                    detail="、".join(s.title for s in suspicions) or "作れなかった区間は無い")]
     return suspicions, checks
