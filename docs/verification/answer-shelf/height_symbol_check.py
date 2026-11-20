@@ -11,6 +11,9 @@
       伏図の帯に無い区間（``unmatched``）は、同じ通りの帯の鍵と、区間の周りの壁の符号も出す。
 - classify: collect の結果だけから（製品のコードを使わない）結論を 4 つに分け、件数と㎡（区間の長さ × 階の高さの上限）を数える。
   ① 記号はあるのにソフトが読んでいない ② 部材自体が読めていない ③ 図面にも本当に無い ④ その他（決めた理由を行ごとに残す）。
+- labels: 使い捨てのコンテナで、伏図の頁の文字を製品の部品（頁の文字の取り出し ``_extract_pdf_text_evidence``・
+  符号の候補の取り出し ``candidate_labels``）に通し、「符号＋括弧の数」が 1 語になった文字（``B1(-100)``）のうち
+  候補に入らなかった物を、頭の符号の符号表の種類と一緒に数える（AI は使わない。2026-11-20 第 35 回）。
 - crop: 使い捨てのコンテナで、collect の結果の区間ごとに壁の階と上の階の伏図の区間の周りを切り出し、通り（赤）・壁の帯（青）・
   周りの梁と基礎梁（緑）を描き込む（絵の確かめ用。製品のコードは頁の通りの位置 ``page_frames`` だけ使う）。
 
@@ -360,6 +363,61 @@ def crop(args):
     print(json.dumps({"made": len(made), "files": made}, ensure_ascii=False))
 
 
+# 符号の後ろに括弧の数が付いて 1 語になった文字（B1(-100)・b70(-100)・G2(-50)・sb20(-750)）
+SUFFIXED_RE = re.compile(r"^([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[（(]([+\-−－]?\d{1,4})[)）]$")
+
+
+def labels(args):
+    """伏図の頁の文字を製品の符号の候補の取り出しに通し、括弧の数付きの符号が落ちる所を数える（AI を使わない）"""
+    sys.path.insert(0, "/app")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import hashlib
+    import types
+    import unicodedata
+    from wall_build_check import read_dump
+    from src.services.import_pipeline_service import ImportPipelineService
+    from src.services.label_anchored_extraction_service import LabelAnchoredExtractionService, schedule_types_by_symbol
+    from src.services.member_schedule_service import normalize_symbol
+
+    data = read_dump(Path(args.dump), args.project)
+    content = Path(args.pdf).read_bytes()
+    pdf_sha = hashlib.sha256(content).hexdigest()
+    drawing = next(d for d in data["drawings"] if d.get("content_sha256") == pdf_sha)
+    roles = {int(r["page"]): r for r in (json.loads(drawing["page_roles"]) if drawing.get("page_roles") else [])
+             if isinstance(r, dict) and r.get("page") is not None}
+    schedule = schedule_types_by_symbol([types.SimpleNamespace(symbol=r["symbol"], member_type=r["member_type"])
+                                         for r in data["schedules"]])
+    out = {"pages": {}, "totals": collections.Counter()}
+    for page in args.pages:
+        words = ImportPipelineService._extract_pdf_text_evidence(content, page, True)
+        found, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule)
+        taken = collections.Counter(label.text for label in found)
+        rows = []
+        for word in words:
+            text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
+            m = SUFFIXED_RE.match(text)
+            if not m:
+                continue
+            head = normalize_symbol(m.group(1))
+            kinds = sorted(schedule.get(head) or [])
+            rows.append({"text": text, "symbol": head, "value": m.group(2), "schedule_types": kinds,
+                         "candidate": taken[text] > 0,
+                         "x": round(sum(word["bbox_2d"][0::2]) / 2, 4), "y": round(sum(word["bbox_2d"][1::2]) / 2, 4)})
+        dropped = [r for r in rows if not r["candidate"]]
+        by_kind = collections.Counter(",".join(r["schedule_types"]) or "符号表に無い" for r in dropped)
+        role = roles.get(page) or {}
+        out["pages"][str(page)] = {"role": role.get("role"), "floor_label": role.get("floor_label"),
+                                   "words": len(words), "candidates": stats["labels"],
+                                   "suffixed": len(rows), "dropped": len(dropped), "dropped_by_type": dict(by_kind),
+                                   "dropped_symbols": dict(collections.Counter(r["symbol"] for r in dropped)), "rows": rows}
+        out["totals"].update({"suffixed": len(rows), "dropped": len(dropped)})
+        out["totals"].update({f"dropped:{k}": v for k, v in by_kind.items()})
+    out["totals"] = dict(out["totals"])
+    Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({p: {k: v for k, v in d.items() if k != "rows"} for p, d in out["pages"].items()} | {"totals": out["totals"]},
+                     ensure_ascii=False))
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -378,6 +436,12 @@ def main():
     c.add_argument("--pdf", required=True)
     c.add_argument("--drafts", required=True)
     c.add_argument("--out", required=True)
+    lb = sub.add_parser("labels")
+    lb.add_argument("--dump", required=True)
+    lb.add_argument("--project", required=True)
+    lb.add_argument("--pdf", required=True)
+    lb.add_argument("--pages", type=int, nargs="+", required=True)
+    lb.add_argument("--out", required=True)
     k = sub.add_parser("classify")
     k.add_argument("result")
     k.add_argument("--out")
@@ -386,6 +450,8 @@ def main():
         collect(args)
     elif args.cmd == "crop":
         crop(args)
+    elif args.cmd == "labels":
+        labels(args)
     else:
         classify(args)
 
