@@ -11,6 +11,8 @@
       伏図の帯に無い区間（``unmatched``）は、同じ通りの帯の鍵と、区間の周りの壁の符号も出す。
 - classify: collect の結果だけから（製品のコードを使わない）結論を 4 つに分け、件数と㎡（区間の長さ × 階の高さの上限）を数える。
   ① 記号はあるのにソフトが読んでいない ② 部材自体が読めていない ③ 図面にも本当に無い ④ その他（決めた理由を行ごとに残す）。
+- crop: 使い捨てのコンテナで、collect の結果の区間ごとに壁の階と上の階の伏図の区間の周りを切り出し、通り（赤）・壁の帯（青）・
+  周りの梁と基礎梁（緑）を描き込む（絵の確かめ用。製品のコードは頁の通りの位置 ``page_frames`` だけ使う）。
 
 使い方:
   docker run --rm --network none --memory 3g -v <作業ツリー>/backend:/app:ro -v <この置き場>:/tool:ro \\
@@ -260,9 +262,116 @@ def collect(args):
                       "codes": collections.Counter(r["code"] for r in rows)}, ensure_ascii=False))
 
 
+def _line_map(frame, axis):
+    """頁の通りの位置（頁に対する割合）と図の座標（m）の当てはめ（m → 割合）。通りが 2 本無ければ None"""
+    key = lambda k: re.sub(r"\s", "", str(k)).upper()
+    norm = {key(k): float(v) for k, v in (frame.get(axis) or {}).items()}
+    pairs = [(float(m), norm[key(k)]) for k, m in (frame.get(f"model_{axis}") or {}).items()
+             if key(k) in norm and m is not None]
+    if len({m for m, _ in pairs}) < 2:
+        return None
+    n = len(pairs)
+    mx, my = sum(m for m, _ in pairs) / n, sum(v for _, v in pairs) / n
+    slope = sum((m - mx) * (v - my) for m, v in pairs) / sum((m - mx) ** 2 for m, _ in pairs)
+    return lambda m: my + slope * (m - mx)
+
+
+def crop(args):
+    """collect の結果の区間ごとに、壁の階と上の階の伏図の区間の周りを切り出し、通り（赤）・壁の帯（青）・
+    区間の周りの梁と基礎梁（緑・collect の across_mm と width_mm）を描き込む（絵の確かめ用・製品のコードは frames だけ使う）"""
+    sys.path.insert(0, "/app")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import hashlib
+    import subprocess
+    import tempfile
+    from PIL import Image, ImageDraw
+    from wall_build_check import frame_rows, read_dump
+    from src.services.page_frames import page_frames
+
+    data = read_dump(Path(args.dump), args.project)
+    pdf_sha = hashlib.sha256(Path(args.pdf).read_bytes()).hexdigest()
+    drawing = next(d for d in data["drawings"] if d.get("content_sha256") == pdf_sha)
+    frames = page_frames(frame_rows(data["members"])).get(drawing["id"]) or {}
+    result = json.loads(Path(args.result).read_text(encoding="utf-8"))
+    wanted = set(args.select or [])
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pages: dict[int, object] = {}
+    made = []
+    for row in result["rows"]:
+        name = f"{row['floor']}|{row['line']}|{row['bay']}"
+        if wanted and name not in wanted:
+            continue
+        sec = row.get("section")
+        for side in ("here", "up"):
+            page = row["pages"].get(side)
+            frame = frames.get(page) or {}
+            lx, ly = frame.get("x") or {}, frame.get("y") or {}
+            line = row["line"]
+            start, end = row["bay"].split("-")
+            if line in lx:
+                across, along, c_axis = lx, ly, "x"
+            elif line in ly:
+                across, along, c_axis = ly, lx, "y"
+            else:
+                continue
+            if start not in along or end not in along:
+                continue
+            a0, a1 = sorted((float(along[start]), float(along[end])))
+            c = float(across[line])
+            pad_a = (a1 - a0) * 0.15
+            pad_c = max((a1 - a0) * args.pad, 0.03)
+            if page not in pages:
+                with tempfile.TemporaryDirectory() as folder:
+                    base = Path(folder) / "p"
+                    subprocess.run(["pdftoppm", "-r", str(args.dpi), "-f", str(page), "-l", str(page), "-png",
+                                    "-singlefile", args.pdf, str(base)], check=True, timeout=600)
+                    pages[page] = Image.open(f"{base}.png").convert("RGB")
+            img = pages[page].copy()
+            W, H = img.size
+
+            def pt(a, cc):
+                return (cc * W, a * H) if c_axis == "x" else (a * W, cc * H)
+
+            draw = ImageDraw.Draw(img, "RGBA")
+            draw.line([pt(a0 - pad_a, c), pt(a1 + pad_a, c)], fill=(255, 0, 0, 200), width=2)   # 通り
+            to_c = _line_map(frame, c_axis)
+
+            def band(m0, m1, color):
+                if to_c is None:
+                    return
+                v0, v1 = sorted((to_c(m0), to_c(m1)))
+                p0, p1 = pt(a0, v0), pt(a1, v1)
+                draw.rectangle([min(p0[0], p1[0]), min(p0[1], p1[1]), max(p0[0], p1[0]), max(p0[1], p1[1])],
+                               outline=color, width=3)
+
+            if sec and sec.get("line") is not None:
+                band(sec["line"] - sec["thickness"] / 2, sec["line"] + sec["thickness"] / 2, (0, 90, 255, 230))
+                for m in row.get("members") or []:
+                    if m["type"] in ("GIR", "BEM", "FGB") and m["along"] >= 0.5 and m["gap_mm"] <= 2000:
+                        mid = sec["line"] + m["across_mm"] / 1000
+                        band(mid - m["width_mm"] / 2000, mid + m["width_mm"] / 2000, (0, 170, 0, 200))
+            q0, q1 = pt(a0 - pad_a, c - pad_c), pt(a1 + pad_a, c + pad_c)
+            x0, y0 = max(0, int(min(q0[0], q1[0]))), max(0, int(min(q0[1], q1[1])))
+            x1, y1 = min(W, int(max(q0[0], q1[0]))), min(H, int(max(q0[1], q1[1])))
+            target = out_dir / f"{row['floor']}_{row['line']}_{row['bay']}_{side}_p{page}.png"
+            img.crop((x0, y0, x1, y1)).save(target)
+            made.append(target.name)
+    print(json.dumps({"made": len(made), "files": made}, ensure_ascii=False))
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("crop")
+    s.add_argument("--dump", required=True)
+    s.add_argument("--project", required=True)
+    s.add_argument("--pdf", required=True)
+    s.add_argument("--result", required=True, help="collect の結果")
+    s.add_argument("--select", nargs="*", help="階|通り|区間（例 1F|YA5|XA11-XA12）。無ければ全部")
+    s.add_argument("--dpi", type=int, default=100)
+    s.add_argument("--pad", type=float, default=0.45, help="厚さの向きに切り出す幅（区間の長さに対する割合）")
+    s.add_argument("--out", required=True)
     c = sub.add_parser("collect")
     c.add_argument("--dump", required=True)
     c.add_argument("--project", required=True)
@@ -275,6 +384,8 @@ def main():
     args = p.parse_args()
     if args.cmd == "collect":
         collect(args)
+    elif args.cmd == "crop":
+        crop(args)
     else:
         classify(args)
 
