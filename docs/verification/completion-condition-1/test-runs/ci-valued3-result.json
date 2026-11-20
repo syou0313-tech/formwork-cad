@@ -1,0 +1,65 @@
+{
+ "started_at_utc": "2026-11-20T11:38:52.634986+00:00",
+ "label": "valued3",
+ "targets": [
+  "tests/test_drawing_text_reading.py",
+  "tests/test_label_anchored_extraction.py",
+  "tests/test_watch_beam_tops.py",
+  "tests/test_unplaced_labels.py",
+  "tests/test_drawing_conventions.py",
+  "tests/test_watch_import_discards.py",
+  "tests/test_import_batch_pages.py"
+ ],
+ "git_head": "7560c7368e0b99df93ff07489c5f98974d1579f1",
+ "git_branch": "feat/wall-bands",
+ "git_dirty": [
+  "M backend/src/services/drawing_conventions.py",
+  " M backend/src/services/drawing_text_reading.py",
+  " M backend/src/services/label_anchored_extraction_service.py",
+  " M backend/src/services/unplaced_labels.py",
+  " M backend/src/services/watches/beam_tops.py",
+  " M backend/tests/test_drawing_text_reading.py",
+  " M backend/tests/test_label_anchored_extraction.py",
+  " M backend/tests/test_unplaced_labels.py",
+  " M backend/tests/test_watch_beam_tops.py",
+  " M docs/DRAWING_CONVENTIONS.md"
+ ],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "b6200269d70b21670efe92537756b7513e3c86a31fcffb2d185bab7f109c09d0",
+ "conventions_doc_sha256": "ca0f1a166866714bf8f6d7c914eff097f6badf810b96c569fd7b4c758752259d",
+ "pickup_doc_sha256": "7d8bd903b5b41082c324516d361989a6d8c767d072256885da38046601e2df40",
+ "repo_input_sha256": {
+  "docker-compose.prod.yml": "154afdaba85377780236a1af01e2672ee218b32438382c6b5d7423c3a0b6c6a7",
+  ".env.prod.example": "b87aee17d7b6d174d6a2a0e788cfe337bb2c8136d664083b7b518f9c4a3ef261",
+  "docs/production-deploy.md": "98fb9326a8cbadc1a6ed3dc14697be757bbaefe71fa6504038fd282f95152a1e",
+  "scripts/db_backup.sh": "0119fd67f7804c39ec24b35622a3afa19dceff69bc1e1972700ddaa2fb9a064e"
+ },
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 33.9,
+ "alembic_ran": true,
+ "summary_line": "======================= 336 passed, 2 warnings in 24.38s =======================",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "0",
+   "tests": "336",
+   "time": "24.377",
+   "timestamp": "2026-11-20T11:39:10.660943+00:00",
+   "hostname": "1a080cb58279"
+  }
+ ],
+ "source_unchanged_in_worktree": null,
+ "repo_inputs_unchanged": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-20T11:39:38.747897+00:00"
+}

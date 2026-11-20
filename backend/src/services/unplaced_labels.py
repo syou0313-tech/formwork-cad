@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 from uuid import uuid4
 
+from src.services.drawing_text_reading import split_top_value
 from src.services.face_classes import symbol_key
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
 
@@ -91,7 +92,7 @@ def _rect(member: Mapping[str, Any]) -> tuple[float, float, float, float]:
 
 def bare_symbol(text: Any) -> str:
     """図面の文字 → 括弧を外した符号（大文字・小文字は図面どおり）。符号の形でなければ空文字"""
-    normalized = unicodedata.normalize("NFKC", str(text or "")).strip()
+    normalized = split_top_value(unicodedata.normalize("NFKC", str(text or "")).strip())[0]   # 「B1(-100)」→ B1
     match = _LABEL_TEXT.match(normalized)
     if match:
         return match.group(1)

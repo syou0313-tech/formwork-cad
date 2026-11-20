@@ -292,3 +292,35 @@ def test_slab_bottom_rule_uses_slabs_that_stop_at_the_beam_faces():
     records = {"d1": {"pages": {"1": record}, "unreadable": []}}
     found, _checks = beam_tops(DRAWINGS, records, rows, FLOORS, boxes=boxes)
     assert [(m["id"], m["to_m"]) for m in kinds(found)["fix"].fix["members"]] == [("m-b70-0", -0.16)]
+
+
+def valued(symbol, x, y, value):
+    """「B1(-100)」の 1 語（符号の後ろの丸括弧の数＝梁の天端・描き方の知識 39）。部材の記録の符号の文字も同じ語"""
+    box = (x, y, x + 0.02, y + 0.006)
+    return [word(f"{symbol}({value})", *box)], (round((box[0] + box[2]) / 2, 5), round((box[1] + box[3]) / 2, 5))
+
+
+def valued_beam(symbol, at, value, **kwargs):
+    member = beam(symbol, at, floor="f-2", kind="GIR", **kwargs)
+    member["beam_reading"]["label"]["text"] = f"{symbol}({value})"
+    return member
+
+
+def test_beam_with_a_top_value_is_checked_against_the_number_not_the_default():
+    """岐阜の 2 階の形: 括弧の無い既定 2FL-10、「B1(-100)」は 2FL-100。注記どおりの部材は何も言わない、既定のままの部材は直す"""
+    w1, at1 = valued("B1", 0.40, 0.40, "-100")
+    w2, at2 = valued("B1A", 0.60, 0.40, "-50")
+    lines = notes("大梁および小梁天端は、2FL-10とする。", "4.( )内の値は、2FLからの梁天端を示す。")
+    found, _ = run(w1 + w2 + lines, [valued_beam("B1", at1, "-100", top=-0.1, default=False),
+                                     valued_beam("B1A", at2, "-50", top=-0.01, default=False, number=1)])
+    (row,) = found
+    assert [(m["name"], m["from_m"], m["to_m"]) for m in row.fix["members"]] == [("B1A", -0.01, -0.05)], \
+        "既定の 2FL-10 で直す提案をしない（数の 2FL-50 が正しい）"
+
+
+def test_beam_with_a_top_value_but_no_datum_note_is_asked():
+    w1, at1 = valued("B1", 0.40, 0.40, "-100")
+    found, _ = run(w1 + notes("大梁および小梁天端は、2FL-10とする。"), [valued_beam("B1", at1, "-100")])
+    (row,) = found
+    assert row.key.split(":")[1] != "fix", "基準の分からない数を既定の決まりで直さない"
+    assert "( )内の値の基準が注記に無い" in " ".join(row.details)

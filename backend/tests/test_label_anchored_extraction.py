@@ -154,6 +154,17 @@ class TestCandidateLabels:
         # 通り芯の記号は符号の形をしている。通り芯を読んだ後に一覧から外す（TestExtract）
         assert {"X1", "Y1"} <= texts
 
+    def test_symbol_with_a_top_value_is_a_candidate_and_keeps_the_number(self):
+        """「B1(-100)」（符号の後ろの丸括弧の数＝梁の天端・描き方の知識 39）は、符号 B1 の候補にし、数を文字に残す。
+        2026-11-20 まで符号の形に合わず、件数も残さず捨てていた（岐阜の 39〜42 頁の 41 語・反省 28）"""
+        words = [word("G1(-100)", 200, 300, w_px=60), word("b1(−50)", 400, 300, w_px=60), word("sb1(-750)", 600, 300, w_px=60),
+                 word("(-100)", 700, 300)]
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(SCHEDULE))
+        assert [(label.text, label.symbol, label.schedule_type) for label in labels] == [
+            ("G1(-100)", "G1", "GIR"), ("b1(-50)", "b1", "BEM")]
+        assert stats["steel_skipped"] == 1 and stats["steel_symbols"] == ["sb1"], "鉄骨は数が付いていても対象外"
+        assert stats["top_values"] == 2
+
     def test_vertical_text_is_marked(self):
         labels, _ = LabelAnchoredExtractionService.candidate_labels(
             [word("PG1", 100, 300, w_px=10, h_px=30), word("B1", 300, 300)], {})
@@ -828,6 +839,33 @@ class TestBeamTopFromNotes:
         assert beam["input_evidence"]["unresolved_fields"] == ["level.special"], "既定の印（level.assumed）は付かない"
         reading = result["label_reading"]
         assert (reading["beam_tops_special"], reading["beam_tops_from_notes"]) == (1, 1)
+
+    async def test_beam_with_a_top_value_takes_it_from_the_datum_note(self):
+        """「G1(-100)」と注記「( )内の値は、2FLからの梁天端を示す。」→ 天端は 2FL-100（既定の 2FL-10 にしない）"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = [w for w in plan_words() if w["text"] != "G1"] + [
+            word("G1(-100)", 200, Y1_PX - 8, w_px=60), word("4.(", 640, 745, w_px=10),
+            word(")内の値は、2FLからの梁天端を示す。", 800, 745, w_px=240)]
+        answers = {"G1(-100)": {"t": "GIR", "d": "X", "a": [0.103, (Y1_PX + 3) / HEIGHT], "b": [0.297, (Y1_PX - 2) / HEIGHT]}}
+        result = await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words), floor_name="2F")
+        beam = next(m for m in result["members"] if m["name"] == "G1")
+        level = beam["input_evidence"]["level"]
+        assert (level["reference"], level["datum"]) == ("top", "floor") and level["value_m"] == pytest.approx(-0.1)
+        assert "G1(-100)" in level["source_text"] and "2FLからの梁天端" in level["source_text"]
+        assert beam["input_evidence"]["unresolved_fields"] == []
+        assert beam["input_evidence"]["source_text"] == "G1(-100)"
+
+    async def test_beam_with_a_top_value_but_no_datum_note_is_left_to_a_person(self):
+        """数の基準の注記が無ければ、数を捨てて既定を入れない（level.special・人が決める）"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = [w for w in plan_words() if w["text"] != "G1"] + [word("G1(-100)", 200, Y1_PX - 8, w_px=60)]
+        answers = {"G1(-100)": {"t": "GIR", "d": "X", "a": [0.103, (Y1_PX + 3) / HEIGHT], "b": [0.297, (Y1_PX - 2) / HEIGHT]}}
+        result = await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words), floor_name="2F")
+        beam = next(m for m in result["members"] if m["name"] == "G1")
+        assert "level" not in beam["input_evidence"]
+        assert beam["input_evidence"]["unresolved_fields"] == ["level.special"]
 
     def test_default_levels_and_skipped_schedule_symbols_are_reported(self):
         found = ImportPipelineService._label_reading_warnings({

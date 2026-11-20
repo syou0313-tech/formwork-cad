@@ -171,6 +171,14 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("elevation_walls.wall_answer_drafts",),
                       ("test_elevation_wall_drafts.py",),
                       found_in="実務の構造図一式（4 階建て）の軸組図"),
+    DrawingConvention(39, "天端がほかと違う梁を、符号の後ろの丸括弧の数で書く（「B1(-100)」「b80(−50)」を 1 語で）。数の基準は注記に書かれる（「( )内の値は、2FLからの梁天端を示す。」・「(」と「)内の値は…」が離れた別の語）。鉄骨の小さな図にも同じ形の注記がある（「…からの鉄骨梁天端を示す」）", True,
+                      ("drawing_text_reading.split_top_value", "drawing_text_reading.beam_top_for",
+                       "drawing_text_reading.beam_top_is_special", "drawing_text_reading.beam_top_notes",
+                       "drawing_text_reading.page_symbols", "unplaced_labels.bare_symbol",
+                       "reading_checks._missing_symbols", "watches.beam_tops._value_rule"),
+                      ("test_drawing_text_reading.py", "test_label_anchored_extraction.py", "test_watch_beam_tops.py",
+                       "test_unplaced_labels.py", "test_reading_checks.py"),
+                      found_in="実務の構造図一式（4 階建て）の 2〜R 階の伏図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

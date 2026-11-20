@@ -211,6 +211,7 @@ class TestHelpers:
     @pytest.mark.parametrize("text, expected", [
         ("G1", "G1"), ("【b70】", "b70"), ("<b80>", "b80"), ("PG1A", "PG1A"), ("Ｇ１", "G1"),
         ("G", ""), ("123", ""), ("階段", ""), ("G1 G2", ""), ("ABCDE1", ""), ("", ""), (None, ""),
+        ("B1(-100)", "B1"), ("b70(−50)", "b70"),     # 符号の後ろの丸括弧の数（梁の天端・描き方の知識 39）
     ])
     def test_bare_symbol(self, text, expected):
         assert bare_symbol(text) == expected

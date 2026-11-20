@@ -34,7 +34,7 @@ from uuid import UUID
 from src.config import settings
 from src.core.error_codes import user_message
 from src.services.drawing_text_reading import (
-    beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets,
+    beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets, split_top_value,
 )
 from src.services.member_schedule_service import STEEL_TYPE, is_small_beam_symbol, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
@@ -152,7 +152,8 @@ class LabelAnchoredExtractionService:
     ) -> tuple[list[PlanLabel], dict[str, Any]]:
         """PDF の文字から部材の符号の候補を取り出す。
 
-        候補にするもの: 符号表にある符号、または符号の形をした 1 語。
+        候補にするもの: 符号表にある符号、または符号の形をした 1 語。符号の後ろに丸括弧の数の付いた語（「B1(-100)」・
+        梁の天端。描き方の知識 39）は、数を外した符号で判断し、文字には数を残す（beam_top_for が天端に使う）。
         候補にしないもの: 符号表で鉄骨の部材になっている符号（型枠の対象外。件数と符号を返す）。
         """
         found: list[tuple[float, float, str, str, bool, str | None]] = []
@@ -163,6 +164,8 @@ class LabelAnchoredExtractionService:
             box = word.get("bbox_2d")
             if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                 continue
+            text, value = split_top_value(text)
+            suffix = "" if value is None else f"({value})"
             match = SYMBOL_PATTERN.match(text)
             kind = label_brackets(text, box, glyphs) if match else None
             if kind is not None:
@@ -182,13 +185,16 @@ class LabelAnchoredExtractionService:
             if types:
                 kinds = sorted(t for t in types if t != STEEL_TYPE)
                 schedule_type = kinds[0] if len(kinds) == 1 else None
-            found.append(((y0 + y1) / 2, (x0 + x1) / 2, text, bare, vertical, schedule_type, bool(types)))
+            found.append(((y0 + y1) / 2, (x0 + x1) / 2, text + suffix, bare, vertical, schedule_type, bool(types)))
         found.sort(key=lambda item: (round(item[0], 3), item[1]))
         labels = [PlanLabel(index=i, text=text, symbol=bare, x=round(x, 5), y=round(y, 5),
                             vertical=vertical, schedule_type=schedule_type, in_schedule=in_schedule)
                   for i, (y, x, text, bare, vertical, schedule_type, in_schedule) in enumerate(found)]
         stats = {"labels": len(labels), "in_schedule": sum(1 for label in labels if label.in_schedule),
                  "steel_skipped": len(steel), "steel_symbols": sorted(set(steel))}
+        top_values = sum(1 for label in labels if split_top_value(label.text)[1] is not None)
+        if top_values:
+            stats["top_values"] = top_values     # 符号の後ろに天端の数の付いた候補（描き方の知識 39）
         return labels, stats
 
     @staticmethod
@@ -993,8 +999,8 @@ class LabelAnchoredExtractionService:
                         "reference": "top", "value_m": top["value_m"], "datum": "floor",
                         "source_text": top["source_text"]}
                     beam_tops_from_notes += 1
-                elif beam_top_is_special(plan_notes, label.text):
-                    # 括弧つきの符号（天端がほかと違う印）で、数値の決まりが無い。既定を入れず、人が決める
+                elif beam_top_is_special(plan_notes, label.text, floor_name):
+                    # 括弧つき・数つきの符号（天端がほかと違う印）で、数値の決まりが無い。既定を入れず、人が決める
                     # （読取確認が reading_checks.LEVEL_SPECIAL として表示する）
                     base["input_evidence"]["unresolved_fields"].append("level.special")
                     beam_tops_special += 1

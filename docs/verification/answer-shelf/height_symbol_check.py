@@ -382,6 +382,7 @@ def labels(args):
     from src.services.import_pipeline_service import ImportPipelineService
     from src.services.label_anchored_extraction_service import LabelAnchoredExtractionService, schedule_types_by_symbol
     from src.services.member_schedule_service import normalize_symbol
+    from src.services.drawing_text_reading import plan_notes
 
     data = read_dump(Path(args.dump), args.project)
     content = Path(args.pdf).read_bytes()
@@ -414,6 +415,9 @@ def labels(args):
         role = roles.get(page) or {}
         out["pages"][str(page)] = {"role": role.get("role"), "floor_label": role.get("floor_label"),
                                    "words": len(words), "candidates": stats["labels"],
+                                   # 2026-11-20 第 38 回: 直し（描き方の知識 39）の後は、数つきの候補の数と数の基準の注記も出す
+                                   "top_values": stats.get("top_values", 0), "steel_skipped": stats.get("steel_skipped", 0),
+                                   "by_value": plan_notes(words)["beam_top"].get("by_value"),
                                    "suffixed": len(rows), "dropped": len(dropped), "dropped_by_type": dict(by_kind),
                                    "dropped_symbols": dict(collections.Counter(r["symbol"] for r in dropped)), "rows": rows}
         out["totals"].update({"suffixed": len(rows), "dropped": len(dropped)})

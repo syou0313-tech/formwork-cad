@@ -11,6 +11,7 @@ import statistics
 import unicodedata
 from typing import Any
 
+from src.services.drawing_text_reading import split_top_value
 from src.services.member_input_requirements import missing_required_dimensions
 
 BEAM_TYPES = ("GIR", "BEM", "FGB")
@@ -416,7 +417,8 @@ def _missing_symbols(members: list[dict], words: list[dict], overlay: dict | Non
 
     found: list[dict] = []
     for word in words:
-        text = _normalize_text(word.get("text"))
+        # 「B1(-100)」（符号の後ろの丸括弧の数＝梁の天端・描き方の知識 39）も B1 として読み落としを探す
+        text = split_top_value(_normalize_text(word.get("text")))[0]
         match = _SYMBOL_PATTERN.match(text)
         if not match:
             continue

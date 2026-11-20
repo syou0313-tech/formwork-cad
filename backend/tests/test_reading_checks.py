@@ -125,6 +125,14 @@ def test_symbol_on_the_plan_without_a_member_nearby_is_reported_and_sections_are
     assert next(s for s in result["missing_symbols"] if s["symbol"] == "F2")["type"] == "FND"
 
 
+def test_symbol_written_with_a_top_value_is_looked_for_as_the_symbol():
+    """「B1(-100)」（符号の後ろの丸括弧の数＝梁の天端・描き方の知識 39）も、近くに B1 の部材が無ければ読み落としの候補"""
+    present = member("a", "FND", "F1", 2.3, 2.7, 2.4)
+    words = [word("F1(-100)", 0.8, 0.6), word("F2(−50)", 0.8 + 0.03 * -1, 0.6 - 0.02 * 1)]
+    result = run_checks([present], words, OVERLAY)
+    assert {s["symbol"] for s in result["missing_symbols"]} == {"F2"}
+
+
 def test_variable_height_entered_by_a_person_is_warned():
     beam = member("a", "FGB", "FG11", 7.4, 0.6, 2.6, pos_z=-1.25, ai_extracted={"input_evidence": {
         "variable_height": {"source_text": "2650～2600"}}})

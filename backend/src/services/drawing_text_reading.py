@@ -249,7 +249,7 @@ def page_symbols(words: list[dict[str, Any]] | None) -> tuple[dict[str, int], li
     callouts: list[dict[str, str]] = []
     for word in words or []:
         text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
-        match = _SYMBOL_WORD.match(text)
+        match = _SYMBOL_WORD.match(split_top_value(text)[0])     # 「B1(-100)」も B1 として数える（描き方の知識 39）
         if match:
             counts[match.group(1)] = counts.get(match.group(1), 0) + 1
             continue
@@ -297,15 +297,21 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
        "default_wall": {"symbol": "W18", "source_text": ...} | None,
        "beam_top": {"default": {"floor": "2F", "value_m": -0.01, "source_text": ...} | None,
                     "by_bracket": {"】": {"floor": "2F", "value_m": -0.5, "source_text": ...},
-                                   ">": {"floor": None, "value_m": None, "source_text": ...}}}}
+                                   ">": {"floor": None, "value_m": None, "source_text": ...}},
+                    "by_value": {"floor": "2F", "source_text": ")内の値は、2FLからの梁天端を示す"}}}
+    by_value は符号の後ろの丸括弧の数（「B1(-100)」）の基準。注記がある時だけ入る（floor: "" はその階の FL、
+    None は FL でない基準〈SGL など〉）。
     同じ決まりが 2 通りに書かれている時（別の小さな図の注記など）は、その決まりを None にする（どちらか決められない）。
     """
     slabs: dict[str, str] = {}
     walls: dict[str, str] = {}
     tops: dict[tuple[str, float], str] = {}
     brackets: dict[str, dict[tuple[str | None, float | None], str]] = {}
+    values: dict[str, str] = {}
     for line in _lines(_tokens(words)):
         text = _note_text(line)
+        for match in _TOP_VALUE_NOTE.finditer(text):
+            values.setdefault(match.group(1), match.group(0))
         for match in _DEFAULT_SLAB.finditer(text):
             slabs.setdefault(match.group(1), match.group(0))
         for match in _DEFAULT_WALL.finditer(text):
@@ -332,11 +338,15 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
         (floor, value), source = next(iter(found.items()))
         return {"floor": floor, "value_m": value, "source_text": source}
 
-    return {
-        "default_slab": single(slabs), "default_wall": single(walls),
-        "beam_top": {"default": rule_of(tops),
-                     "by_bracket": {key: rule for key, found in brackets.items() if (rule := rule_of(found))}},
-    }
+    beam_top: dict[str, Any] = {
+        "default": rule_of(tops),
+        "by_bracket": {key: rule for key, found in brackets.items() if (rule := rule_of(found))}}
+    if len(values) == 1:
+        # 「( )内の値は、2FLからの梁天端を示す」: 符号の後ろの数の基準（2 通り書かれていれば決めない＝入れない）
+        datum, source = next(iter(values.items()))
+        fl = _FL_DATUM.fullmatch(datum)
+        beam_top["by_value"] = {"floor": _floor_of(fl), "source_text": source}
+    return {"default_slab": single(slabs), "default_wall": single(walls), "beam_top": beam_top}
 
 
 def beam_top_for(notes: dict[str, Any] | None, label_text: str, floor_name: str | None) -> dict[str, Any] | None:
@@ -346,6 +356,16 @@ def beam_top_for(notes: dict[str, Any] | None, label_text: str, floor_name: str 
     注記が別の階の床を基準にしている時は None（値を入れない）。括弧の無い符号は既定の決まり。
     """
     rules = (notes or {}).get("beam_top") or {}
+    label, value = split_top_value(label_text)
+    if value is not None:
+        # 符号の後ろの数（「B1(-100)」）は、その梁だけの天端。基準の注記が使えなければ入れない（既定にもしない）
+        rule = rules.get("by_value")
+        if not rule or rule.get("floor") is None:
+            return None
+        if rule["floor"] and (not floor_name
+                              or floor_label(rule["floor"]) != floor_label(_norm(floor_name).upper())):
+            return None
+        return {"value_m": top_value_m(value), "source_text": f"{label}({value}): {rule['source_text']}"}
     text = _norm(label_text)
     closing = _BRACKET_KEYS.get(text[-1]) if text else None
     if closing is not None:
@@ -360,11 +380,14 @@ def beam_top_for(notes: dict[str, Any] | None, label_text: str, floor_name: str 
     return {"value_m": rule["value_m"], "source_text": rule["source_text"]}
 
 
-def beam_top_is_special(notes: dict[str, Any] | None, label_text: str) -> bool:
+def beam_top_is_special(notes: dict[str, Any] | None, label_text: str, floor_name: str | None = None) -> bool:
     """括弧つきの符号で、天端を数値で決められないもの（「水勾配による」など、または決まりの書かれていない括弧）。
+    符号の後ろに数のある符号（「B1(-100)」）で、数の基準の注記が無い・使えないものも入る。
 
-    括弧は「天端がほかと違う」印なので、既定の高さを入れない（未解決のまま人が決める）。
+    括弧・数は「天端がほかと違う」印なので、既定の高さを入れない（未解決のまま人が決める）。
     """
+    if split_top_value(label_text)[1] is not None:
+        return beam_top_for(notes, label_text, floor_name) is None
     text = _norm(label_text)
     closing = _BRACKET_KEYS.get(text[-1]) if text else None
     if closing is None:
@@ -495,6 +518,10 @@ _TOP_SLAB_RULE = re.compile(r"(?:" + _BRACKET_MARK + r")?" + _TOP_SUBJECT + r"?"
 # 括弧の天端に触れているが、上の形に読めない注記（「>付き符号の梁天端は、水勾配による」）
 _BRACKET_TOP_MENTION = re.compile(_BRACKET_MARK + r"[^。]{0,12}?天端[^。]{0,30}")
 _DATUM_RELATION = re.compile(_DATUM + r"=" + _DATUM + _SIGNED)
+# 符号の後ろの丸括弧の数の基準（「4.( )内の値は、2FLからの梁天端を示す。」「( )内は、3FLからの梁天端を示す。」）。
+# 「(」は離れた別の語に入るので「)」から読む。鉄骨梁の同じ形の注記（「…2FLからの鉄骨梁天端を示す」）は読まない
+_TOP_VALUE_NOTE = re.compile(r"[)）]内(?:の値|の数値|の数字)?は、?" + _DATUM + r"からの" + _TOP_SUBJECT + r"天端を示す")
+_STEEL_VALUE_NOTE = re.compile(r"[)）]内(?:の値|の数値|の数字)?は、?" + _DATUM + r"からの鉄骨(?:大梁|小梁|梁)天端を示す")
 # 梁の天端に触れた文（「…梁天端は、水勾配による」「梁は天端…」）。断面図の高さの名前（「基礎梁天端」だけ）は数えない。
 # 鉄骨梁の天端（型枠の対象外）は数えない
 # 「天端深さ」「天端高さ」「天端レベル」（凡例で符号ごとの深さを書く図面がある。「FG2 h-200／設計GLからの地中梁天端深さ」）も数える
@@ -505,6 +532,29 @@ MAX_UNPARSED_TOP_NOTES = 10
 SUBJECT_TYPES = {"基礎梁": ("FGB",), "地中梁": ("FGB",), "大梁": ("GIR",), "小梁": ("BEM",),
                  "大梁および小梁": ("GIR", "BEM"), "大梁・小梁": ("GIR", "BEM"), "大梁及び小梁": ("GIR", "BEM"),
                  "梁": ("GIR", "BEM", "FGB")}
+
+
+# ---------------------------------------------------------------------------- 符号の後ろの丸括弧の数（描き方の知識 39）
+# 2026-11-20: 岐阜の 2〜R 階の伏図は、天端がほかと違う梁を「B1(-100)」と 1 語で書き、注記「( )内の値は、2FLからの梁天端を
+# 示す。」で数の基準を示す。取込の符号の形（SYMBOL_PATTERN）にも見張りの数え（_SYMBOL_WORD）にも合わず、41 語が件数も
+# 残さず落ちていた（反省 28）。語から数を外して符号として扱い、数は天端の値として残す（黙って既定の天端にしない）
+_TOP_VALUE_SUFFIX = re.compile(
+    r"^([\[<【(〔〈≪《]?[A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2}[\]>】)〕〉≫》]?)\(([+\-±]?\d[\d,]*)\)$")
+
+
+def split_top_value(text: Any) -> tuple[str, str | None]:
+    """「B1(-100)」→ ("B1", "-100")。符号の後ろに丸括弧の数が無ければ (文字, None)（全角・「−」の揺れはそろえる）"""
+    normalized = _norm(text)
+    match = _TOP_VALUE_SUFFIX.match(normalized.replace(" ", "").translate(_DASHES))
+    if not match:
+        return normalized, None
+    return match.group(1), match.group(2)
+
+
+def top_value_m(value: str) -> float:
+    """符号の後ろの数「-100」「+50」「±0」「1,200」→ m（符号の無い数は上向き）"""
+    sign = value[0] if value[:1] in ("+", "-", "±") else "+"
+    return _signed_m(sign, value.lstrip("+-±"))
 
 
 def _signed_m(sign: str | None, digits: str | None) -> float:
@@ -528,6 +578,7 @@ def beam_top_notes(words: list[dict[str, Any]] | None) -> dict[str, Any]:
        "symbols": [{"symbol": "cb150a", "datum": "2SL", "offset_m": -0.45, "text": ...}],
        "slab": [{"subject": "小梁", "bracket": None, "ref": "下端", "text": "小梁天端=スラブ下端とする"}],
        "relations": [{"left": "1FL", "right": "SGL", "offset_m": 0.15, "text": "1FL=SGL+150"}],
+       "value": {"datum": "2FL", "subject": "梁", "text": ")内の値は、2FLからの梁天端を示す"},  ← 符号の後ろの数の基準
        "unparsed": ["大梁および小梁天端は、水勾配による。"]}
     同じ括弧・同じ符号に別々の決まりが書かれている時は、どちらとも決めず読めなかった物に回す
     """
@@ -538,9 +589,16 @@ def beam_top_notes(words: list[dict[str, Any]] | None) -> dict[str, Any]:
     slabs: list[dict[str, Any]] = []
     relations: list[dict[str, Any]] = []
     unparsed: list[str] = []
+    values: dict[str, dict[str, Any]] = {}
     for line in _lines(_tokens(words or [])):
         text = _note_text(line)
         used = False
+        for match in _TOP_VALUE_NOTE.finditer(text):
+            values.setdefault(match.group(1), {"datum": match.group(1), "subject": match.group(2),
+                                               "text": match.group(0)[:MAX_TOP_NOTE_TEXT]})
+            used = True
+        # 「)内の値は…梁天端」を括弧つきの符号の決まりとして読まない（鉄骨梁の同じ形の注記も。型枠の対象外）
+        text = _STEEL_VALUE_NOTE.sub("", _TOP_VALUE_NOTE.sub("", text))
         for match in _TOP_BRACKET_RULE.finditer(text):
             closing, _subject, datum, sign, digits = match.groups()
             kind = _kind_of(closing)
@@ -590,8 +648,13 @@ def beam_top_notes(words: list[dict[str, Any]] | None) -> dict[str, Any]:
             named.append(rules[0])
         elif len(unparsed) < MAX_UNPARSED_TOP_NOTES:
             unparsed.append(f"{symbol} の天端の決まりが {len(rules)} 通り書かれている")
+    value_rule = None
+    if len(values) == 1:
+        value_rule = next(iter(values.values()))
+    elif values and len(unparsed) < MAX_UNPARSED_TOP_NOTES:
+        unparsed.append(f"( )内の値の基準が {len(values)} 通り書かれている（{'・'.join(values)}）")
     for key, value in (("default", defaults), ("brackets", single), ("bracket_texts", bracket_texts), ("symbols", named),
-                       ("slab", slabs), ("relations", relations), ("unparsed", unparsed)):
+                       ("value", value_rule), ("slab", slabs), ("relations", relations), ("unparsed", unparsed)):
         if value:
             result[key] = value
     return result

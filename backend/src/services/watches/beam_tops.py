@@ -73,6 +73,28 @@ def _text_kind(member: dict) -> str | None:
     return label_brackets(str(text), (0.0, 0.0, 0.0, 0.0), []) if text else None
 
 
+def _text_value(member: dict) -> str | None:
+    """取込が残した符号の文字の、符号の後ろの丸括弧の数（「B1(-100)」の "-100"・描き方の知識 39）。無ければ None"""
+    from src.services.drawing_text_reading import split_top_value
+
+    label = _reading(member).get("label")
+    text = label.get("text") if isinstance(label, dict) else None
+    return split_top_value(str(text))[1] if text else None
+
+
+def _value_rule(value: str, notes: dict) -> tuple[str, dict | None, str | None]:
+    """符号の後ろの数の梁の天端の決まり（注記「( )内の値は、2FLからの梁天端を示す」の基準＋数）。
+    基準の注記が無ければ決めない（括弧の無い既定を当てない・聞く）"""
+    from src.services.drawing_text_reading import top_value_m
+
+    group = f"( )内の値 {value} 付き"
+    rule = notes.get("value")
+    if not isinstance(rule, dict) or not rule.get("datum"):
+        return group, None, "( )内の値の基準が注記に無い"
+    return group, {"datum": rule["datum"], "offset_m": top_value_m(value),
+                   "text": f"{rule.get('text')}（{value}）"}, None
+
+
 def _label_at(member: dict) -> tuple[float, float] | None:
     label = _reading(member).get("label")
     if not isinstance(label, dict):
@@ -278,7 +300,8 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
                 if best is not None:
                     kind = best[2]
                     used[best[1]] = True
-            if kind is None and symbol not in named:
+            value = _text_value(member)
+            if value is None and kind is None and symbol not in named:
                 # 括弧つきかを決められない梁は、括弧の無い既定の決まりで直さない（聞く）
                 unknown = None
                 if at is None and symbol in bracketed:
@@ -289,9 +312,12 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
                     if not _human_set(member):
                         asks.append({"member": member, "group": unknown[0], "reason": unknown[1], "top_rel": top_rel})
                     continue
-            group, rule, reason = _rule_for(str(member.get("type")), symbol, kind, notes)
-            # 括弧つき・名指しの梁は、注記がその梁だけの天端を決めている（決まらなければ聞く）
-            explicit = kind is not None or group.startswith("名指し")
+            if value is not None:
+                group, rule, reason = _value_rule(value, notes)
+            else:
+                group, rule, reason = _rule_for(str(member.get("type")), symbol, kind, notes)
+            # 括弧つき・数つき・名指しの梁は、注記と符号がその梁だけの天端を決めている（決まらなければ聞く）
+            explicit = kind is not None or value is not None or group.startswith("名指し")
             if rule is not None and "slab_ref" in rule:
                 if slab_index is None and boxes is not None:
                     slab_index = _SlabIndex(boxes)

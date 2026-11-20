@@ -335,3 +335,81 @@ def test_page_symbols_count_label_words_and_keep_callouts_for_many_members():
     counts, callouts = page_symbols(words)
     assert counts == {"W18": 2, "B4": 1, "G1": 1}
     assert callouts == [{"symbol": "cb50A", "text": "片持梁:cb50A"}, {"symbol": "CS15", "text": "スラブ:CS15"}]
+
+
+# 符号の後ろの丸括弧の数（描き方の知識 39・反省 28）: 岐阜の 2〜R 階の伏図は、天端がほかと違う梁を「B1(-100)」と 1 語で書き、
+# 注記「( )内の値は、2FLからの梁天端を示す。」で数の基準を示す。取込の符号の形にも見張りの数えにも合わず、41 語が件数も残さず
+# 落ちていた（2026-11-20）。数は天端の値として残し、基準の注記が無い・別の階の時は既定を入れず人が決める
+from src.services.drawing_text_reading import beam_top_is_special, beam_top_notes, split_top_value  # noqa: E402
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("B1(-100)", ("B1", "-100")), ("b70(−100)", ("b70", "-100")), ("B1A（－150）", ("B1A", "-150")),
+    ("PG2C(-190)", ("PG2C", "-190")), ("【B1】(+50)", ("【B1】", "+50")), ("G1(±0)", ("G1", "±0")),
+    ("b80(1,200)", ("b80", "1,200")),
+    ("B1", ("B1", None)), ("(G1)", ("(G1)", None)), ("2FL(-100)", ("2FL(-100)", None)),  # 符号の形でない語はそのまま
+    ("(-100)", ("(-100)", None)), ("B1(-1a)", ("B1(-1a)", None)),
+])
+def test_split_top_value_takes_the_number_after_a_symbol(text, expected):
+    assert split_top_value(text) == expected
+
+
+def valued_note_words(datum="2FL", steel=True):
+    """岐阜の 2 階伏図の注記の書き方（「(」と「)内の値は…」が離れた別の語。鉄骨の小さな図にも同じ形の注記がある）"""
+    words = list(plan_note_words()) + [
+        word("4.(", 0.62, 0.888, w=0.01), note(f")内の値は、{datum}からの梁天端を示す。", 0.70, 0.888)]
+    if steel:
+        words += [word("2.(", 0.10, 0.300, w=0.01), note(f")内の値は、{datum}からの鉄骨梁天端を示す。", 0.20, 0.300)]
+    return words
+
+
+class TestTopValueAfterSymbol:
+    def test_plan_notes_read_the_datum_of_the_numbers_but_not_the_steel_note(self):
+        notes = plan_notes(valued_note_words())
+        assert notes["beam_top"]["by_value"] == {
+            "floor": "2F", "source_text": ")内の値は、2FLからの梁天端を示す"}
+        steel_only = [w for w in valued_note_words() if "鉄骨梁天端を示す" in w["text"] or w["text"] == "2.("]
+        assert "by_value" not in plan_notes(steel_only)["beam_top"], "鉄骨梁の天端の注記は RC の梁の決まりにしない"
+        assert "by_value" not in plan_notes(plan_note_words())["beam_top"]
+
+    def test_beam_top_is_the_number_from_the_datum_floor(self):
+        notes = plan_notes(valued_note_words())
+        top = beam_top_for(notes, "B1(-100)", "2F")
+        assert top["value_m"] == pytest.approx(-0.1)
+        assert "B1(-100)" in top["source_text"] and "2FLからの梁天端" in top["source_text"]
+        assert beam_top_for(notes, "b80(-50)", "2階")["value_m"] == pytest.approx(-0.05)
+        assert beam_top_for(notes, "G1(+30)", "2F")["value_m"] == pytest.approx(0.03)
+        assert beam_top_for(notes, "【b70】(-150)", "2F")["value_m"] == pytest.approx(-0.15), "数がある時は数を使う"
+        assert not beam_top_is_special(notes, "B1(-100)", "2F")
+        # 括弧の数の無い符号は、これまでどおり既定・括弧の決まり
+        assert beam_top_for(notes, "B1", "2F")["value_m"] == pytest.approx(-0.01)
+
+    @pytest.mark.parametrize("words, floor", [
+        (lambda: plan_note_words(), "2F"),                          # 基準の注記が無い
+        (lambda: valued_note_words(), "3F"),                        # 注記の基準が別の階
+        (lambda: valued_note_words(datum="SGL"), "2F"),             # 基準が階の床でない（取込では換算しない）
+        (lambda: valued_note_words() + [note(")内の値は、3FLからの梁天端を示す。", 0.70, 0.95)], "2F"),  # 2 通り
+    ])
+    def test_number_without_a_usable_datum_gets_no_default(self, words, floor):
+        """数を捨てて既定（2FL-10）を入れない。値を決めず、人が決める（level.special）"""
+        notes = plan_notes(words())
+        assert beam_top_for(notes, "B1(-100)", floor) is None
+        assert beam_top_is_special(notes, "B1(-100)", floor)
+
+    def test_number_relative_to_the_own_floor(self):
+        notes = plan_notes(valued_note_words(datum="FL", steel=False))
+        assert notes["beam_top"]["by_value"]["floor"] == ""
+        assert beam_top_for(notes, "B1(-100)", "3F")["value_m"] == pytest.approx(-0.1)
+
+    def test_watch_notes_keep_the_datum_and_do_not_read_it_as_a_bracket_rule(self):
+        notes = beam_top_notes(valued_note_words())
+        assert notes["value"] == {"datum": "2FL", "subject": "梁", "text": ")内の値は、2FLからの梁天端を示す"}
+        assert "()" not in (notes.get("bracket_texts") or {}), "( )の数の注記は、括弧つきの符号の決まりではない"
+        twice = beam_top_notes(valued_note_words() + [note(")内の値は、3FLからの梁天端を示す。", 0.70, 0.95)])
+        assert "value" not in twice and any("2 通り" in text for text in twice["unparsed"])
+
+    def test_page_symbols_count_symbols_written_with_a_number(self):
+        words = [word("B1(-100)", 0.1, 0.1), word("B1", 0.2, 0.1), word("b70(−50)", 0.3, 0.1),
+                 word("(-100)", 0.4, 0.1)]                                  # 数だけの語（床の段差）は符号でない
+        counts, _ = page_symbols(words)
+        assert counts == {"B1": 2, "b70": 1}
