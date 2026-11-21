@@ -6,11 +6,14 @@
   python3 c7_deploy.py --check      読むだけ（事前の確かめ）
   python3 c7_deploy.py --backup     データベースの退避だけ
   python3 c7_deploy.py --apply      反映（利用が無いことを確かめてから止める）
+2026-11-22（C4）: 段ごとに写しを作らず、この 1 本を使う。別の段は --plan <段の deploy-plan.json> --target <反映する commit> を
+足す（例 docs/verification/c4-deploy-prep/deploy-plan.json）。省くと C7 の値のまま。
 """
 import argparse
 import importlib.util
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -34,6 +37,25 @@ OLD_FRONT_TAG = "formwork-cad-frontend:after-v19-011354c"
 NEW_FRONT_ID = "sha256:120cf13efb7de9738af1da469ed9ab5e63246db16890f8727accb183973f4aa0"
 ALGORITHM = "geometry-v20-explained-face-holes"
 SERVICES = D.SERVICES
+STAGE = "c7"
+AUTHORIZATION = "翔さんの許可 2026-11-21（準備の 1 枚 c7-deploy-prep の手順）"
+PLAN_KEYS = ("STAGE", "BASE_COMMIT", "CODE_SAME_AS", "FRONT_SOURCE", "SCHEMA", "BACKEND_IMAGE", "OLD_FRONT_ID",
+             "OLD_FRONT_TAG", "NEW_FRONT_ID", "ALGORITHM", "AUTHORIZATION")
+
+
+def use_plan(path, target):
+    """段の deploy-plan.json の値で、上の C7 の値を置き換える（鍵は PLAN_KEYS と同じ名前。足りない・余分な鍵は止める）"""
+    global TARGET, PRIVATE
+    plan = json.loads(Path(path).read_text())
+    missing, extra = set(PLAN_KEYS) - set(plan), set(plan) - set(PLAN_KEYS) - {"note"}
+    assert not missing and not extra, f"plan の鍵が違う: 足りない {sorted(missing)} 余分 {sorted(extra)}"
+    module = sys.modules[__name__]
+    for key in PLAN_KEYS:
+        setattr(module, key, plan[key])
+    D.BASE_COMMIT = plan["BASE_COMMIT"]
+    TARGET = D.git("rev-parse", f"{target}^{{commit}}")
+    PRIVATE = Path.home() / f"backups/formwork-cad/{plan['STAGE']}-deploy"
+    D.PRIVATE = PRIVATE
 
 
 def loaded_code(container):
@@ -101,7 +123,7 @@ def preflight(ignore_activity=False):
     facts["live_branch"] = git("branch", "--show-current")
     expect(facts["live_branch"] == "main", "本体の作業ツリーの branch が main ではない")
     facts["live_head"] = git("rev-parse", "HEAD")
-    expect(facts["live_head"] == git("rev-parse", BASE_COMMIT), "本体の HEAD が dffb187 ではない")
+    expect(facts["live_head"] == git("rev-parse", BASE_COMMIT), f"本体の HEAD が {BASE_COMMIT} ではない")
     expect(git("merge-base", "HEAD", TARGET) == facts["live_head"], "早送りで統合できない")
     dirty = [line for line in git("status", "--porcelain").splitlines() if line]
     facts["live_dirty"] = dirty
@@ -290,14 +312,19 @@ def main():
     action.add_argument("--check", action="store_true")
     action.add_argument("--backup", action="store_true")
     action.add_argument("--apply", action="store_true")
+    parser.add_argument("--plan", help="段の deploy-plan.json（省くと C7 の値）")
+    parser.add_argument("--target", help="反映する commit（--plan と一緒に必須）")
     arguments = parser.parse_args()
+    if arguments.plan or arguments.target:
+        assert arguments.plan and arguments.target, "--plan と --target は一緒に渡す"
+        use_plan(arguments.plan, arguments.target)
     PRIVATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if arguments.backup:
         print(json.dumps(backup(), ensure_ascii=False))
         return
     report = {"started_at_utc": D.now(), "mode": "check" if arguments.check else "apply", "steps": [], "target": TARGET,
-              "authorization": "翔さんの許可 2026-11-21（準備の 1 枚 c7-deploy-prep の手順）"}
-    target = PRIVATE / ("c7-preflight.json" if arguments.check else "c7-result.json")
+              "stage": STAGE, "authorization": AUTHORIZATION}
+    target = PRIVATE / (f"{STAGE}-preflight.json" if arguments.check else f"{STAGE}-result.json")
     try:
         report["preflight"] = preflight()
         D.say(preflight_problems=report["preflight"]["problems"])
