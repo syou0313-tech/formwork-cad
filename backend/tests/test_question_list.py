@@ -173,6 +173,20 @@ def test_detail_is_text_only_never_the_location_dict():
         assert isinstance(row["title"], str), row
 
 
+def test_wall_row_is_kept_when_sections_wait_for_a_reread():
+    # 2026-11-22 実画面: 写しのままでは壁の帯が読み直し待ちで区間が 0 行。一覧から壁の行が消えた（黙って隠す）
+    walls = {"rows": [], "summary": {"pending_drawings": 1}}
+    wall = {r["id"]: r for r in _build(_readiness(), walls=walls)["questions"]}["walls:sections"]
+    assert wall["state"] == "open" and "壁の帯の読み直しが要る図面 1 件" in wall["detail"]
+    assert wall["target"] == "wall_questions"
+    rows = [{"state": "built", "recommended": None, "answer": {"kind": "full"}}]
+    wall = {r["id"]: r for r in _build(_readiness(), walls={"rows": rows, "summary": {"pending_drawings": 2}})
+            ["questions"]}["walls:sections"]
+    assert wall["state"] == "open" and "壁の帯の読み直しが要る図面 2 件" in wall["detail"]
+    assert not [r for r in _build(_readiness(), walls={"rows": [], "summary": {"pending_drawings": 0}})["questions"]
+                if r["source"] == "walls"]
+
+
 def test_approved_project_says_done():
     body = _build(_readiness(), approved=True)
     assert body["questions"][-1]["state"] == "done"

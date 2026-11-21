@@ -204,14 +204,19 @@ def _watch_rows(watch: dict | None, unmapped: set[str]) -> list[dict]:
 
 
 def _wall_rows(walls: dict | None) -> list[dict]:
-    rows = walls.get("rows") if walls else None
-    if not rows:
+    rows = (walls or {}).get("rows") or []
+    # 壁の帯の読み直し待ちの図面があると、その図面の区間は出ない（0 行にもなる）。行を消さずに知らせる（黙って隠さない）
+    pending = int(((walls or {}).get("summary") or {}).get("pending_drawings") or 0)
+    if not rows and not pending:
         return []
     look = sum(1 for r in rows if r.get("state") in WALL_NEEDS_LOOK or r.get("differs"))
     recommended = sum(1 for r in rows if r.get("recommended") and not r.get("answer"))
+    detail = f"区間 {len(rows)}・目が要る区間 {look}・推奨の答えのある未回答 {recommended}"
+    if pending:
+        detail += (f"。壁の帯の読み直しが要る図面 {pending} 件（読み直すまで、その図面の区間は出ません。"
+                   "見落としの疑いの「図面の文字を読む」で読み直せます）")
     return [_row(5, "walls", "sections", "壁の区間の質問（腰壁・垂壁・全面）", member="wall",
-                 state=OPEN if look else DONE,
-                 detail=f"区間 {len(rows)}・目が要る区間 {look}・推奨の答えのある未回答 {recommended}",
+                 state=OPEN if look or pending else DONE, detail=detail,
                  count=look, recommended=(f"軸組図の下書き {recommended} 区間" if recommended else None),
                  target="wall_questions")]
 
