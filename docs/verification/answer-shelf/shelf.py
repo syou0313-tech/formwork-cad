@@ -77,6 +77,7 @@ FAST_SAFE = (
 )
 # 区分の名前・在来の区分・部位の名前は、内訳の行ごとの差の道具（line_gaps.py）と同じ物を使う（写しを持たない）
 sys.path.insert(0, str(HERE))
+import face_class_answers  # noqa: E402
 import line_gaps  # noqa: E402
 from line_gaps import CLASS_NAMES, CONVENTIONAL, LOCATION_NAMES  # noqa: E402
 CLASS_ORDER = list(CLASS_NAMES)
@@ -573,6 +574,26 @@ def apply_wall_answers(case, url, token, pid):
         raise RuntimeError(f"壁の答えの数がそろわない（ファイル {len(items)}・保存後 {count}）")
     kinds = collections.Counter(item["kind"] for item in items)
     return dict(answers=len(items), by_kind=dict(sorted(kinds.items())))
+
+
+def apply_face_classes(case, url, token, pid):
+    """区分の決まりの人の答え（非公開の棚のファイル face_classes_file。中身の sha256 を確かめる・2026-11-22 C5）を、
+    画面と同じ入口（PUT /api/projects/{id}/face-classes）で入れる。区分は面積を変えないので、案件の定義の指紋に入れず、
+    速い流し方でも入れる。保存後に通り芯の範囲を判定できない部材があれば止める（範囲の決まりが黙って効かないまま測らない）"""
+    ref = case["face_classes_file"]
+    path = SHELF / ref["path"]
+    assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の区分の答えの sha256 が違う（{ref['path']}）"
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/face-classes")
+    assert status == 200, f"区分の読み出しが {status}: {body[:300]}"
+    current = json.loads(body)
+    request = face_class_answers.payload(spec, current.get("floors") or [], current.get("revision"))
+    status, body = E.call(url, token, "PUT", f"/api/projects/{pid}/face-classes", request)
+    assert status == 200, f"区分の答えを入れられない（HTTP {status}）: {body[:400]}"
+    out = face_class_answers.effects(json.loads(body))
+    if out["undecided"]:
+        raise RuntimeError(f"区分の決まりの通り芯の範囲を判定できない部材が {out['undecided']} 件（{out['rules']}）")
+    return dict(sha256=ref["sha256"], rules=len(request["rules"]), effects=out["rules"])
 
 
 WALL_ANSWER_MEMBERS_SQL = """
@@ -1703,6 +1724,8 @@ def run_case(meta, case, fast, commit, stamp, note):
                 record["watch_fixes"] = apply_watch_fixes(case, url, token, pid)
             if case.get("wall_answers_file"):   # 壁の区間への人の答え（2026-11-19 段A）。計算の処理が答えから壁を作る
                 record["wall_answers"] = apply_wall_answers(case, url, token, pid)
+        if case.get("face_classes_file"):   # 区分の決まりの答え（2026-11-22 C5）。面積を変えないので速い流し方でも入れる
+            record["face_classes"] = apply_face_classes(case, url, token, pid)
         record["readiness"] = readiness(url, token, pid)
         check_settings(case, record["readiness"]["calculation_settings"])
         if not fast:
@@ -1816,6 +1839,8 @@ def public_summary(record):
         out["confirm_as_read"] = record["confirm_as_read"]   # 件数だけ（部材の名前を含まない）
     if record.get("what_if"):
         out["what_if"] = record["what_if"]   # 件数だけ（部材の名前・位置を含まない）
+    if record.get("face_classes"):
+        out["face_classes"] = record["face_classes"]   # 決まりの数と効いた部材の数だけ（通り芯の名前を含まない）
     if record.get("watch_fixes"):
         # 梁の天端は頁、床板の天端は数だけ（鍵の部材の番号は書かない）
         out["watch_fixes"] = [{"key": ":".join(f["key"].split(":")[:2])

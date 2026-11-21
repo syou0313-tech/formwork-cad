@@ -53,3 +53,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-21T17:35:41	c4full	45df677	clean	1	602.4	1 failed, 1024 passed, 1 skipped, 2 warnings in 597.76s (0:09:57)
 2026-11-21T17:37:16	c4conv	45df677	dirty	0	9.3	6 passed, 2 warnings in 0.13s
 2026-11-21T18:51:35	c4full2	e5dc1bb	clean	0	3094.9	6306 passed, 2 skipped, 2 warnings in 3137.37s (0:52:17)
+2026-11-21T19:01:56	c5conv	523437b	dirty	0	8.3	6 passed, 2 warnings in 0.10s
