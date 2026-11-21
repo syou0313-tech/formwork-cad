@@ -1,0 +1,14 @@
+{
+ "note": "C4 の反映の段の値（2026-11-22）。使い方は README の「手順」。CODE_SAME_AS は全体試験を通した製品のコード、FRONT_SOURCE は画面のイメージを作った commit",
+ "STAGE": "c4",
+ "BASE_COMMIT": "3850820",
+ "CODE_SAME_AS": "9cc37f3",
+ "FRONT_SOURCE": "45df677",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:120cf13efb7de9738af1da469ed9ab5e63246db16890f8727accb183973f4aa0",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:c7-792096f",
+ "NEW_FRONT_ID": "sha256:97cd26efc298ca3e7756214ddba279a6c039974c2faff26f7ab71b4f07e29835",
+ "ALGORITHM": "geometry-v21-connection-rest-of-face",
+ "AUTHORIZATION": "翔さんの許可（問 C-003 の答え）。準備の 1 枚 docs/verification/c4-deploy-prep の手順"
+}

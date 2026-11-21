@@ -53,7 +53,10 @@ def use_plan(path, target):
     for key in PLAN_KEYS:
         setattr(module, key, plan[key])
     D.BASE_COMMIT = plan["BASE_COMMIT"]
+    # 本体の作業ツリーで解くので、HEAD や枝の名前は公開中の main を指す。commit の名前（hash）で渡す
+    assert all(c in "0123456789abcdef" for c in target) and len(target) >= 7, "--target は commit の hash で渡す"
     TARGET = D.git("rev-parse", f"{target}^{{commit}}")
+    assert TARGET != D.git("rev-parse", f"{plan['BASE_COMMIT']}^{{commit}}"), "--target が公開中の commit と同じ"
     PRIVATE = Path.home() / f"backups/formwork-cad/{plan['STAGE']}-deploy"
     D.PRIVATE = PRIVATE
 
