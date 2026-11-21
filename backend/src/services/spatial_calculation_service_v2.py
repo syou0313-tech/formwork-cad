@@ -60,6 +60,7 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_COLUMN_MAX,
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
+    SAME_TYPE_ORDERED_TYPES,
     geometry_option_params,
     member_cuts,
     resolve_calculation_options,
@@ -104,6 +105,14 @@ def remove_wall_opening_voids(faces: dict, wall_voids: dict) -> None:
             contact["polygon"] = mapping(rest)
             contact["rectangle"] = None
             contact["opening_void_area"] = removed
+
+
+def _order_key(value):
+    """SQL の other_order_key（JSON の配列）を比べられる tuple にする。無ければ None"""
+    if value is None:
+        return None
+    items = json.loads(value) if isinstance(value, str) else value
+    return (int(items[0]), float(items[1]), float(items[2]), str(items[3]))
 
 
 def _insertion_regions(value) -> list[dict]:
@@ -1163,6 +1172,8 @@ class SpatialCalculationServiceV2:
                     "other_type": r.other_type,
                     # 相手の順序の区分（底盤の印の床板は BSE・2026-11-12）。先に切った部材を選ぶのに使う
                     "other_kind": r.other_order_kind,
+                    # 相手の同じ種類どうしの順の鍵（同一幅の柱と梁で、梁を先に切った同じ種類の部材を選ぶ・2026-11-21）
+                    "order_key": _order_key(getattr(r, "other_order_key", None)),
                     # 相手の符号を根拠に残す。種別(COL/GIR)だけでは
                     # 「どの柱に食われたのか」を人が図面で確かめられない（2026-08-03 段階3-4）
                     "other_id": str(r.other_id),
@@ -1195,17 +1206,6 @@ class SpatialCalculationServiceV2:
             if wall_voids:
                 remove_wall_opening_voids(faces, wall_voids)
 
-        # 箱形壁の元外周・同一平面×同一相手を1接続として1㎡を判定。
-        # triangulationの違いで[1.2]と[.6,.6]の控除資格が変わらないようにする。
-        wall_contact_groups = {}
-        for (mid, _idx), face in faces.items():
-            if not face["contact_plane"] or face["is_edge_face"]:
-                continue
-            for contact in face["contacts"]:
-                if contact["contact_area"] > 0 and not contact["deduction_rule"]:
-                    group = (mid, face["contact_plane"], contact["other_id"])
-                    wall_contact_groups[group] = wall_contact_groups.get(group, 0.0) + contact["contact_area"]
-
         def contact_shape(contact):
             """接触の範囲（面の平面の 2 次元座標）。多角形か矩形が無ければ None"""
             polygon = contact.get("polygon")
@@ -1216,8 +1216,52 @@ class SpatialCalculationServiceV2:
                 return box(x0, y0, x1, y1)
             return None
 
+        def inside_insertion_area(face, contact) -> float:
+            """1.0㎡ の判定で測る接続の範囲のうち、差し込む側の面の「相手の元の外形の中」（v18）に入る面積（2026-11-21）。
+
+            その所は差し込まれる相手との接続（面積によらず数えない）で、取り付く側は相手の面までの内法で測るので、
+            同じ面のほかの相手との接続には数えない（手計算の読みと同じ）。例: 小梁の端が直交する小梁の中で終わり、
+            底が耐圧盤の天端に載る形で、底と耐圧盤の接続 1.019㎡ のうち 0.053㎡ が相手の中 → 0.966㎡ で判定する。
+            """
+            if not standard or not face.get("insertion"):
+                return 0.0
+            if contact.get("other_id") in {item["b_id"] for item in face["insertion"]}:
+                return 0.0
+            own = contact_shape(contact)
+            if own is None:
+                return 0.0
+            return own.intersection(unary_union([item["shape"] for item in face["insertion"]])).area
+
+        # 箱形壁の元外周・同一平面×同一相手を1接続として1㎡を判定。
+        # triangulationの違いで[1.2]と[.6,.6]の控除資格が変わらないようにする。
+        # 差し込みの相手の外形の中の範囲は除いてから足す（上の関数）
+        wall_contact_groups = {}
+        for (mid, _idx), face in faces.items():
+            if not face["contact_plane"] or face["is_edge_face"]:
+                continue
+            for contact in face["contacts"]:
+                if contact["contact_area"] > 0 and not contact["deduction_rule"]:
+                    contact["inside_insertion_area"] = inside_insertion_area(face, contact)
+                    group = (mid, face["contact_plane"], contact["other_id"])
+                    wall_contact_groups[group] = (wall_contact_groups.get(group, 0.0) + contact["contact_area"]
+                                                  - contact["inside_insertion_area"])
+
+        def cuts_partner(other, contact, same_type: bool) -> bool:
+            """同じ面の接続の相手 other が、接続の相手 contact の部材を先に切る（さきの部分）か。
+
+            種類が違えば区分の順序と案件の設定（member_cuts）。同じ種類は same_type の時だけ、位置の順
+            （SQL の _same_type_order_key と同じ鍵 other_order_key）で比べる。鍵が無ければ切らない扱い（今までどおり）。
+            """
+            if other["other_kind"] != contact["other_kind"]:
+                return member_cuts(other["other_kind"], contact["other_kind"], project_settings)
+            if not same_type or other["other_kind"] not in SAME_TYPE_ORDERED_TYPES:
+                return False
+            mine, theirs = contact.get("order_key"), other.get("order_key")
+            return mine is not None and theirs is not None and tuple(theirs) < tuple(mine)
+
         def wall_slab_connections(face) -> dict:
-            """壁式構造の壁と床板の接続部（面積によらず引く）の、実際に接する範囲（2026-11-11）。
+            """壁式構造の壁と床板の接続部と、同一幅の柱と梁の接続部（面積によらず引く）の、実際に接する範囲（2026-11-11・
+            同一幅は 2026-11-21。手計算の読み 2「あとの部分が実際に接している所だけを引く」）。
 
             接触は相手の元の立体で測るので、相手を先に切った部材（小梁・壁・柱など。区分の順序と
             案件の設定 member_cuts）が同じ面に接している所も含む。そこは相手の接続部ではない
@@ -1229,17 +1273,19 @@ class SpatialCalculationServiceV2:
             if not standard or face["is_edge_face"]:
                 return found
             for index, contact in enumerate(face["contacts"]):
-                if (contact.get("deduction_rule") not in sq.WALL_SLAB_RULES
+                rule = contact.get("deduction_rule")
+                if ((rule not in sq.WALL_SLAB_RULES and rule != 'mlit_equal_width_column_beam_first')
                         or contact["contact_area"] <= 1e-9):
                     continue
                 own = contact_shape(contact)
                 if own is None:
                     continue
-                # 先後は順序の区分で比べる（底盤の印の床板は BSE。壁式構造でも壁に切られない・2026-11-12）
+                # 先後は順序の区分で比べる（底盤の印の床板は BSE。壁式構造でも壁に切られない・2026-11-12）。
+                # 同一幅の柱と梁は、同じ種類の位置の順で梁より先の部材（直交する大梁など）も梁を切る（2026-11-21）
+                same_type = rule == 'mlit_equal_width_column_beam_first'
                 earlier = [(other, contact_shape(other)) for other in face["contacts"]
                            if other is not contact and other["contact_area"] > 1e-9
-                           and other["other_kind"] != contact["other_kind"]
-                           and member_cuts(other["other_kind"], contact["other_kind"], project_settings)]
+                           and cuts_partner(other, contact, same_type)]
                 # 辺で触れるだけの相手は除かない（面積のある重なりだけ）
                 earlier = [(other, region) for other, region in earlier
                            if region is not None and region.intersection(own).area > 1e-9]
@@ -1331,7 +1377,9 @@ class SpatialCalculationServiceV2:
                 else:
                     # STANDARD は A 式と同じ部材表示精度で境界を判定する。
                     # NET/DIFF の実接触と無条件控除の例外は丸めない。
-                    compared_area = jis_round(group_area if group_area is not None else ca, 2) if mode == CalculationMode.STANDARD else ca
+                    # 差し込みの相手の外形の中の範囲は除いて判定する（群は除いた値・2026-11-21）
+                    judged_area = group_area if group_area is not None else ca - c.get("inside_insertion_area", 0.0)
+                    compared_area = jis_round(judged_area, 2) if mode == CalculationMode.STANDARD else ca
                     deducted = compared_area > contact_threshold
                 acc["contacts"].append({
                     "other_type": c["other_type"],
@@ -1354,6 +1402,9 @@ class SpatialCalculationServiceV2:
                     # 相手の壁の開口の空きで除いた面積（接続の範囲は除いた後・2026-11-19）
                     **({"opening_void_area": jis_round(c["opening_void_area"], 3)}
                        if c.get("opening_void_area") else {}),
+                    # 1.0㎡ の判定から除いた、差し込みの相手の外形の中の面積（2026-11-21）
+                    **({"inside_insertion_area": jis_round(c["inside_insertion_area"], 3)}
+                       if c.get("inside_insertion_area", 0.0) > 1e-9 else {}),
                     # 代わりの経路の印（床の外形の帯で測った接続だけに付ける・見張りが数える）
                     **({"outline_band": True} if c.get("outline_band") else {}),
                     # 読取の誤差のすき間（2mm 以下）を接続とみなした印（すき間の mm・見張りが数える・2026-11-13）

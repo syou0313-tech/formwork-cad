@@ -727,6 +727,18 @@ def _same_type_order_key(alias: str) -> str:
             f"ST_YMin({solid}), ST_XMin({solid}), {alias}.id)")
 
 
+def same_type_order_key_json_sql(alias: str) -> str:
+    """_same_type_order_key と同じ鍵を JSON の配列で返す式（補正層が接続の相手どうしの先後を比べる・2026-11-21）。
+
+    [東西・南北の順 0/1, YMin, XMin, ID の文字列]。Python の tuple の比較で ROW の比較と同じ順になる
+    （ID は小文字の 16 進の文字列で、uuid のバイトの順と同じ）。
+    """
+    solid = f"{alias}.solid_geometry"
+    east_west = f"ST_XMax({solid})-ST_XMin({solid}) >= ST_YMax({solid})-ST_YMin({solid})"
+    return (f"json_build_array(CASE WHEN ({east_west}) <> {SAME_TYPE_NS_FIRST_SQL} THEN 0 ELSE 1 END, "
+            f"ST_YMin({solid}), ST_XMin({solid}), {alias}.id::text)")
+
+
 def same_type_filter_sql(subtrahend: str, target: str) -> str:
     """引く相手 subtrahend が、同じ順序の区分の時は target より先の部分である条件。
 
@@ -2666,6 +2678,8 @@ SELECT
     m2.type AS other_type,
     -- 相手の順序の区分（底盤の印の床板は BSE・2026-11-12）。補正層が「相手を先に切った部材」を選ぶのに使う
     {other_order_kind} AS other_order_kind,
+    -- 相手の同じ種類どうしの順の鍵。同一幅の柱と梁で、梁を先に切った同じ種類の部材を選ぶのに使う（2026-11-21）
+    CASE WHEN m2.id IS NOT NULL THEN {other_order_key} END AS other_order_key,
     -- 相手の符号（C1・G12 等）。人が控除を検算するとき「何と接触して引かれたか」は
     -- 部材種別(COL/GIR)だけでは特定できず、図面と突き合わせられない（2026-08-03 段階3-4）
     m2.name AS other_name,
@@ -3043,6 +3057,7 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
         sf_precedes_m2=type_precedes_sql(member_order_kind_sql("sf"), member_order_kind_sql("m2")),
         m2_precedes_sf=type_precedes_sql(member_order_kind_sql("m2"), member_order_kind_sql("sf")),
         other_order_kind=member_order_kind_sql("m2"),
+        other_order_key=same_type_order_key_json_sql("m2"),
         excluded_bottom_policies=", ".join(f"'{policy}'" for policy in BOTTOM_FACE_EXCLUDED_POLICIES),
         base_slab_policy=BASE_SLAB_POLICY,
         wall_structure=WALL_STRUCTURE_SQL,
