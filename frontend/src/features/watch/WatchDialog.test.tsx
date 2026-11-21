@@ -90,6 +90,16 @@ describe('見落としの疑いの画面', () => {
         act(() => { useProjectStore.setState({ watchOpen: false } as never); });
     });
 
+    it('壁の答えの疑いから、壁の質問の画面へ移れる（C4）', async () => {
+        mocks.get.mockResolvedValue(result([suspicion('wall', { kind: 'wall_answer_asks', title: '2Fの壁の答えから作れなかった区間' })]));
+        openFor();
+        render(<WatchDialog />);
+        fireEvent.click(await screen.findByTestId('watch-open-wall-questions'));
+        expect(useProjectStore.getState().watchOpen).toBe(false);
+        expect(useProjectStore.getState().wallQuestionsOpen).toBe(true);
+        act(() => { useProjectStore.setState({ wallQuestionsOpen: false } as never); });
+    });
+
     it('答えが要る疑いを先に、確かめた項目を右に出す', async () => {
         mocks.get.mockResolvedValue(result([
             suspicion('RF', { low_m2: 28, high_m2: 591, state: 'auto', chosen: 'separate', resolved: true }),

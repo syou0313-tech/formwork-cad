@@ -1,0 +1,92 @@
+/**
+ * 壁の質問の画面の決め（C4・2026-11-21）
+ *
+ * 固定する仕様:
+ *   - 推奨を受ける答えは推奨の形のまま、種類に要る高さだけを送る（要らない高さを送るとサーバーが 422 で断る）
+ *   - 直して答える入力は、サーバーと同じ範囲（0 より大きく 20,000mm 以下）で確かめる
+ *   - まとめて受けるのは未回答で推奨のある区間だけ。1 回に送るのは 200 件まで
+ *   - 「目が要る区間」は未回答・作れない・図面に無い・読み直し待ちと、推奨と違う答え
+ */
+import { describe, expect, it } from 'vitest';
+import type { WallQuestionRow } from '@/services/api';
+import {
+    acceptItem, acceptable, chunks, draftItem, filtered, floorsOf, initialDraft, removeItem, sectionText, shapeText,
+} from './wallQuestionsModel';
+
+function row(extra: Partial<WallQuestionRow> = {}): WallQuestionRow {
+    return {
+        key: 'f2|Y1|X1|X2', floor_id: 'f2', floor_name: '2F', line: 'Y1', start: 'X1', end: 'X2',
+        sources: ['band', 'elevation'], answer: null,
+        recommended: { kind: 'koshi', koshi_mm: 650, koshi_from: 'floor' },
+        recommended_from: { drawing_id: 'd1', pages: [3] }, recommended_ask: null, differs: false,
+        state: 'unanswered', state_code: null, state_reason: null, ...extra,
+    };
+}
+
+describe('壁の質問の決め', () => {
+    it('答えの形を言葉にする', () => {
+        expect(shapeText({ kind: 'full' })).toBe('全高の壁');
+        expect(shapeText({ kind: 'koshi', koshi_mm: 650, koshi_from: 'floor' })).toBe('腰壁（腰壁 650mm（その階の床（FL）から））');
+        expect(shapeText({ kind: 'koshi_tare', koshi_mm: 900, tare_mm: 1200, koshi_from: 'bottom' }))
+            .toBe('腰壁と垂壁（腰壁 900mm（壁の下端から）・垂壁 1,200mm）');
+        expect(sectionText(row())).toBe('2F Y1 通り X1〜X2');
+    });
+
+    it('推奨を受ける答えは、種類に要る高さだけを送る', () => {
+        expect(acceptItem(row())).toEqual({
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'koshi', koshi_mm: 650, koshi_from: 'floor',
+            reason: '軸組図の下書き（推奨の答え）を受けた',
+        });
+        // 全高の推奨に高さの欄（null）があっても送らない
+        const full = acceptItem(row({ recommended: { kind: 'full', koshi_mm: null, tare_mm: null, koshi_from: null } }));
+        expect(full).toEqual({ floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full',
+            reason: '軸組図の下書き（推奨の答え）を受けた' });
+        expect(acceptItem(row({ recommended: null }))).toBeNull();
+        expect(removeItem(row())).toEqual({ floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: null });
+    });
+
+    it('入力の初期値は人の答え → 推奨 → 全高の順', () => {
+        expect(initialDraft(row()).kind).toBe('koshi');
+        expect(initialDraft(row()).koshiMm).toBe('650');
+        const answered = row({ answer: { kind: 'tare', tare_mm: 400, reason: '現地確認' } });
+        expect(initialDraft(answered)).toMatchObject({ kind: 'tare', tareMm: '400', reason: '現地確認' });
+        expect(initialDraft(row({ recommended: null })).kind).toBe('full');
+    });
+
+    it('直して答える入力を、サーバーと同じ範囲で確かめる', () => {
+        const draft = { kind: 'koshi_tare' as const, koshiMm: '1150', tareMm: '', koshiFrom: 'floor' as const, reason: ' 図面 ' };
+        expect(draftItem(row(), draft)).toEqual({ error: '垂壁の高さは 0 より大きく 20,000mm 以下で入れてください' });
+        expect(draftItem(row(), { ...draft, tareMm: '0' })).toHaveProperty('error');
+        expect(draftItem(row(), { ...draft, tareMm: '20001' })).toHaveProperty('error');
+        expect(draftItem(row(), { ...draft, koshiMm: 'abc', tareMm: '300' })).toEqual(
+            { error: '腰壁の高さは 0 より大きく 20,000mm 以下で入れてください' });
+        expect(draftItem(row(), { ...draft, tareMm: '300' })).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'koshi_tare', koshi_mm: 1150, koshi_from: 'floor',
+            tare_mm: 300, reason: '図面',
+        } });
+        // 全高は高さを送らない（入力欄に値が残っていても）
+        expect(draftItem(row(), { ...draft, kind: 'full', tareMm: '300' })).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full', reason: '図面' } });
+        expect(draftItem(row(), { ...draft, kind: 'full', reason: 'あ'.repeat(501) })).toHaveProperty('error');
+    });
+
+    it('まとめて受けるのは未回答で推奨のある区間だけ・200 件ごとに分ける', () => {
+        const rows = [row(), row({ key: 'b', answer: { kind: 'full' } }), row({ key: 'c', recommended: null })];
+        expect(acceptable(rows).map(r => r.key)).toEqual(['f2|Y1|X1|X2']);
+        expect(chunks(Array.from({ length: 401 }, (_, i) => i)).map(c => c.length)).toEqual([200, 200, 1]);
+    });
+
+    it('目が要る区間・推奨のある未回答・答えた区間で絞り、階でも絞る', () => {
+        const rows = [
+            row(),
+            row({ key: 'built', answer: { kind: 'full' }, state: 'built' }),
+            row({ key: 'differs', answer: { kind: 'full' }, state: 'built', differs: true }),
+            row({ key: 'ask', answer: { kind: 'koshi', koshi_mm: 99 }, state: 'ask', floor_id: 'f3', floor_name: '3F' }),
+        ];
+        expect(filtered(rows, 'look', null).map(r => r.key)).toEqual(['f2|Y1|X1|X2', 'differs', 'ask']);
+        expect(filtered(rows, 'recommended', null).map(r => r.key)).toEqual(['f2|Y1|X1|X2']);
+        expect(filtered(rows, 'answered', 'f2').map(r => r.key)).toEqual(['built', 'differs']);
+        expect(filtered(rows, 'all', 'f3').map(r => r.key)).toEqual(['ask']);
+        expect(floorsOf(rows)).toEqual([{ id: 'f2', name: '2F', count: 3 }, { id: 'f3', name: '3F', count: 1 }]);
+    });
+});

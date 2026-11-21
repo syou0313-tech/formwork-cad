@@ -821,6 +821,84 @@ export const faceClassesApi = {
         (await api.put<FaceClassesResponse>(`/api/projects/${projectId}/face-classes`, body)).data,
 };
 
+// 壁の質問（C4・2026-11-21）。区間（階・壁の通り・両端の通り）ごとに、壁の種類と腰壁・垂壁の高さを人が答える
+/** 壁の種類: 全高・腰壁・垂壁・腰壁と垂壁 */
+export type WallAnswerKind = 'full' | 'koshi' | 'tare' | 'koshi_tare';
+/** 腰壁の測り始め: その階の FL・壁の下端 */
+export type WallKoshiFrom = 'floor' | 'bottom';
+export interface WallAnswerShape {
+    kind: WallAnswerKind;
+    koshi_mm?: number | null;
+    tare_mm?: number | null;
+    koshi_from?: WallKoshiFrom | null;
+}
+/** 保存した人の答え（誰が・いつ） */
+export interface WallSavedAnswer extends WallAnswerShape {
+    reason?: string;
+    by?: string;
+    at?: string;
+}
+/** 区間の今の状態（サーバーの `wall_questions.STATES`） */
+export type WallQuestionState =
+    'unanswered' | 'will_build' | 'built' | 'ask' | 'covered' | 'unmatched' | 'stale' | 'held';
+export interface WallQuestionRow {
+    /** 区間の鍵（階 id・壁の通り・両端の通り） */
+    key: string;
+    floor_id: string;
+    floor_name: string | null;
+    line: string;
+    start: string;
+    end: string;
+    /** 行の出どころ: band（伏図の壁の帯）・elevation（軸組図の読み）・answer（保存した答え） */
+    sources: Array<'band' | 'elevation' | 'answer'>;
+    answer: WallSavedAnswer | null;
+    /** 推奨の答え＝軸組図の下書き（読取の候補・未確認。人が受けるまで答えにも計算にも入らない） */
+    recommended: WallAnswerShape | null;
+    recommended_from: { drawing_id: string; pages: number[] } | null;
+    /** 推奨にならなかった理由 */
+    recommended_ask: { code: string; reason: string } | null;
+    /** 人の答えと推奨が違う（人の答えを優先する） */
+    differs: boolean;
+    state: WallQuestionState;
+    state_code: string | null;
+    state_reason: string | null;
+}
+export interface WallQuestions {
+    rows: WallQuestionRow[];
+    summary: {
+        rows: number; answered: number; recommended: number; differs: number;
+        by_state: Record<WallQuestionState, number>;
+        elevation_pages: number; pending_drawings: number;
+    };
+    /** 軸組図の階の名前が案件の階に当たらず、行にしなかった区間（no_floor・many_floors） */
+    unmapped_floors: Array<{ name: string; why: string; sections: number }>;
+}
+/** 1 区間の答え。kind が null なら答えを外す */
+export interface WallAnswerItem {
+    floor_id: string;
+    line: string;
+    start: string;
+    end: string;
+    kind: WallAnswerKind | null;
+    koshi_mm?: number | null;
+    tare_mm?: number | null;
+    koshi_from?: WallKoshiFrom | null;
+    reason?: string;
+}
+/** 1 回に送れる答えの数（サーバーの WallAnswersBody と同じ） */
+export const WALL_ANSWERS_PER_REQUEST = 200;
+export const wallAnswersApi = {
+    /** 聞く区間の表（読むだけ。承認済みの案件も読める） */
+    questions: async (projectId: string): Promise<WallQuestions> =>
+        (await api.get<WallQuestions>(`/api/projects/${projectId}/wall-questions`)).data,
+    /**
+     * 区間の答えを保存する。答えが変わると要再計算になる。形の誤りは 422 と日本語の理由、
+     * 承認済みの案件は 409（code CONFLICT）
+     */
+    put: async (projectId: string, answers: WallAnswerItem[]): Promise<{ answers: Record<string, WallSavedAnswer>; changed: string[] }> =>
+        (await api.put(`/api/projects/${projectId}/wall-answers`, { answers })).data,
+};
+
 // 補助項目の上書き API（2026-08-03 段階3-3）
 // 自動算出値（係数は暫定1.0）を人が理由付きで直せるようにする。
 // 上書きは別テーブルに保存され、再計算しても消えない。

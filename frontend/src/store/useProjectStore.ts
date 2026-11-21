@@ -277,6 +277,9 @@ interface ProjectState {
     // 見落としの疑いの画面（2026-11-12・計画の追記 9）。積算準備・次の一手から開く
     watchOpen: boolean;
     setWatchOpen: (open: boolean) => void;
+    // 壁の質問の画面（C4・2026-11-21）。ヘッダーの「その他」と見落としの疑い（壁の答えの項目）から開く
+    wallQuestionsOpen: boolean;
+    setWallQuestionsOpen: (open: boolean) => void;
     /** 積算準備を取り直す合図。値の変化だけに意味がある（チップと次の一手の両方が取り直す） */
     readinessRevision: number;
     bumpReadiness: () => void;
@@ -1030,7 +1033,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             if (project?.id !== get().currentProject?.id) {
                 clearHistory();
                 // 別の案件へ移ったら、前の案件の積算の設定・見落としの疑いの画面を開いたままにしない
-                set({ calculationSettingsOpen: false, watchOpen: false });
+                set({ calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false });
             }
             set({ currentProject: project });
             // Reset calculation state when project changes
@@ -1403,6 +1406,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         setCalculationSettingsOpen: (open) => set({ calculationSettingsOpen: open }),
         watchOpen: false,
         setWatchOpen: (open) => set({ watchOpen: open }),
+        wallQuestionsOpen: false,
+        setWallQuestionsOpen: (open) => set({ wallQuestionsOpen: open }),
         readinessRevision: 0,
         bumpReadiness: () => set(s => ({ readinessRevision: s.readinessRevision + 1 })),
         reloadFloorMembers: async (floorIds) => {

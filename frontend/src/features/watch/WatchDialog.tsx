@@ -411,6 +411,19 @@ export function OvercountSummary({ overcount }: { overcount?: WatchOvercount }) 
     );
 }
 
+/** 壁の答えの疑いから、壁の質問の画面へ移る（区間ごとに答え直す・C4） */
+function OpenWallQuestions() {
+    const setWatchOpen = useProjectStore(s => s.setWatchOpen);
+    const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
+    return (
+        <button type="button" data-testid="watch-open-wall-questions"
+            onClick={() => { setWatchOpen(false); setWallQuestionsOpen(true); }}
+            className="mt-1.5 rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800">
+            壁の質問を開く（区間ごとに答える）
+        </button>
+    );
+}
+
 function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix }: {
     row: WatchSuspicion; reason: string; readOnly: boolean; busy: boolean;
     onReason: (text: string) => void; onAnswer: (value: string | null) => void;
@@ -457,6 +470,7 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                 </ul>
             )}
             {row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
+            {row.kind === 'wall_answer_asks' && <OpenWallQuestions />}
             {row.fix?.choose && creates.length > 0 && (
                 <details className="mt-1 rounded border border-gray-700 px-2 py-1" data-testid="watch-create-choose">
                     <summary className="cursor-pointer text-gray-200">

@@ -24,6 +24,7 @@ import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { CalculationSettingsDialog } from '@/features/calculation-settings/CalculationSettingsDialog';
 import { WatchDialog } from '@/features/watch/WatchDialog';
+import { WallQuestionsDialog } from '@/features/wall-questions/WallQuestionsDialog';
 import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
 import { SaveStatusIndicator } from '@/components/SaveStatusIndicator';
 import { MemberConflictDialog } from '@/components/MemberConflictDialog';
@@ -72,11 +73,16 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         toggleViewMode, setMeasurementMode, setFloorMembers,
     } = useProjectStore();
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
+    const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
     const { logout, user } = useAuthStore();
 
     const openCalculationSettings = () => {
         if (toolsMenuRef.current) toolsMenuRef.current.open = false;
         setCalculationSettingsOpen(true);
+    };
+    const openWallQuestions = () => {
+        if (toolsMenuRef.current) toolsMenuRef.current.open = false;
+        setWallQuestionsOpen(true);
     };
 
     // データ読み込み（プロジェクト + 部材）
@@ -245,6 +251,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                                 className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
                                 ⚙ 積算の設定を変える
                             </button>
+                            {/* 壁の質問（C4・2026-11-21）。区間ごとに壁の種類と腰壁・垂壁の高さを答える */}
+                            <button onClick={openWallQuestions}
+                                title="壁の区間ごとに、全高・腰壁・垂壁と高さを答える（軸組図の下書きを推奨として添える）"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                🧱 壁の質問に答える（区間ごと）
+                            </button>
 
                             <div className="h-px bg-border my-1" />
                             <div className="px-2 text-[10px] text-muted-foreground">図面をさわる</div>
@@ -358,6 +370,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             {/* 積算の設定（ヘッダーの「その他」・積算準備・次の一手から開く。開閉はストア） */}
             {isHydrated && <CalculationSettingsDialog />}
             {isHydrated && <WatchDialog />}
+            {isHydrated && <WallQuestionsDialog />}
 
             {/* エラーモーダル（ストアの error state を監視） */}
             <ErrorModal />
