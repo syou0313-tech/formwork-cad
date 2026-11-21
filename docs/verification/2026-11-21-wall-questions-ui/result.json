@@ -1,0 +1,359 @@
+{
+ "commit": "09211b47e5e81ea9cdb3aad1e59f5911df6b1a92",
+ "snapshot": "after-calc-20261121T073107Z-d94c148.sql.gz",
+ "note": "run 4: 1〜6（stale・読み直し・answer）は run_check.py、7 の再計算の待ちの途中でシェルの上限で止められ、待ち・after・片付けを同じ関数で続けた",
+ "steps": {
+  "recalc": {
+   "status": "COMPLETED",
+   "result_status": "success",
+   "seconds": 1533
+  },
+  "wall_answer_members": {
+   "count": 1,
+   "formwork_area_sum": 16.9
+  },
+  "walls_after": {
+   "count": 18,
+   "area": 444.99
+  },
+  "after_exit": 0
+ },
+ "ui": {
+  "stale": {
+   "checks": [
+    {
+     "name": "GET の読み直しが要る図面が 1 以上",
+     "passed": true,
+     "detail": 1
+    },
+    {
+     "name": "見張りに「壁の帯の読み直しが要る図面 N 件」",
+     "passed": true,
+     "detail": "図面の文字の手がかり: 読んだ図面 1 件・壁の帯の読み直しが要る図面 1 件\n\n図面の文字を読む（AI は使いません）"
+    },
+    {
+     "name": "壁の質問に読み直しの知らせ",
+     "passed": true,
+     "detail": "壁の帯の読み直しが要る図面 1 件。その図面から作った壁は前の読みのまま据え置いています （見落としの疑いの「図面の文字を読む」で読み直せます）。"
+    },
+    {
+     "name": "page error 0",
+     "passed": true,
+     "detail": []
+    },
+    {
+     "name": "意図しない書込 0",
+     "passed": true,
+     "detail": []
+    }
+   ],
+   "page_errors": 0,
+   "unexpected_writes": [],
+   "measure": {
+    "seconds": 2.279,
+    "rows": 0,
+    "summary": {
+     "rows": 0,
+     "answered": 0,
+     "recommended": 0,
+     "differs": 0,
+     "by_state": {
+      "unanswered": 0,
+      "will_build": 0,
+      "built": 0,
+      "ask": 0,
+      "covered": 0,
+      "unmatched": 0,
+      "stale": 0,
+      "held": 0
+     },
+     "elevation_pages": 0,
+     "pending_drawings": 1
+    },
+    "unmapped_floors": [],
+    "by_sources": {},
+    "recommended_asks": {}
+   }
+  },
+  "answer": {
+   "checks": [
+    {
+     "name": "区間を選べた（A 推奨あり・B 推奨なし・C 伏図に無い・D 受けて外す）",
+     "passed": true,
+     "detail": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+     }
+    },
+    {
+     "name": "「その他」から開き、要約に区間の数が出る",
+     "passed": true,
+     "detail": "区間 274・答えた 0・推奨のある区間 29（未回答 274）"
+    },
+    {
+     "name": "既定の絞り込み（目が要る区間）の行の数が GET と同じ",
+     "passed": true,
+     "detail": {
+      "shown": 274,
+      "look": 274
+     }
+    },
+    {
+     "name": "絞り込みのボタンが 4 つ",
+     "passed": true,
+     "detail": null
+    },
+    {
+     "name": "1920×1080 で画面からはみ出さない（横の送りなし）",
+     "passed": true,
+     "detail": {
+      "doc": true,
+      "inside": true,
+      "list": true,
+      "width": 1280,
+      "height": 972
+     }
+    },
+    {
+     "name": "「全部」で全部の行が出る",
+     "passed": true,
+     "detail": null
+    },
+    {
+     "name": "PUT がすべて 200",
+     "passed": true,
+     "detail": {
+      "A": 200,
+      "B": 200,
+      "C": 200,
+      "D1": 200,
+      "D2": 200
+     }
+    },
+    {
+     "name": "推奨を受けた PUT は推奨の形と区間",
+     "passed": true,
+     "detail": {
+      "floor_id": "ae2cc693-8242-4f45-ad4b-83a853c1dc99",
+      "line": "XA11",
+      "start": "YA4",
+      "end": "YA5",
+      "kind": "koshi",
+      "koshi_mm": 661,
+      "koshi_from": "floor",
+      "reason": "軸組図の下書き（推奨の答え）を受けた"
+     }
+    },
+    {
+     "name": "直して答えた PUT は垂壁 450mm と理由だけ",
+     "passed": true,
+     "detail": {
+      "floor_id": "ae2cc693-8242-4f45-ad4b-83a853c1dc99",
+      "line": "XA1",
+      "start": "YA5",
+      "end": "YA6",
+      "kind": "tare",
+      "tare_mm": 450,
+      "reason": "画面の確かめ（合成の答え）"
+     }
+    },
+    {
+     "name": "外した PUT は kind null",
+     "passed": true,
+     "detail": {
+      "floor_id": "ae2cc693-8242-4f45-ad4b-83a853c1dc99",
+      "line": "YA2",
+      "start": "XA10",
+      "end": "XA9",
+      "kind": null
+     }
+    },
+    {
+     "name": "要再計算の印が画面に出る",
+     "passed": true,
+     "detail": null
+    },
+    {
+     "name": "受けた区間は「次の計算で壁を作る」",
+     "passed": true,
+     "detail": "will_build"
+    },
+    {
+     "name": "直した区間は答えが残り、状態が付く",
+     "passed": true,
+     "detail": "ask"
+    },
+    {
+     "name": "外した区間は答えが無く未回答",
+     "passed": true,
+     "detail": "unanswered"
+    },
+    {
+     "name": "画面の行の状態が読み直した状態",
+     "passed": true,
+     "detail": "次の計算で壁を作る"
+    },
+    {
+     "name": "案件が要再計算になった",
+     "passed": true,
+     "detail": "壁の答え"
+    },
+    {
+     "name": "2560×1440 で崩れない（はみ出し・横の送りなし）",
+     "passed": true,
+     "detail": {
+      "doc": true,
+      "inside": true,
+      "list": true,
+      "width": 1280,
+      "height": 1296
+     }
+    },
+    {
+     "name": "page error 0",
+     "passed": true,
+     "detail": []
+    },
+    {
+     "name": "意図しない書込 0",
+     "passed": true,
+     "detail": []
+    }
+   ],
+   "page_errors": 0,
+   "unexpected_writes": [],
+   "measure": {
+    "seconds": 7.921,
+    "rows": 274,
+    "summary": {
+     "rows": 274,
+     "answered": 0,
+     "recommended": 29,
+     "differs": 0,
+     "by_state": {
+      "unanswered": 274,
+      "will_build": 0,
+      "built": 0,
+      "ask": 0,
+      "covered": 0,
+      "unmatched": 0,
+      "stale": 0,
+      "held": 0
+     },
+     "elevation_pages": 5,
+     "pending_drawings": 0
+    },
+    "unmapped_floors": [],
+    "by_sources": {
+     "band+elevation": 139,
+     "elevation": 102,
+     "band": 33
+    },
+    "recommended_asks": {
+     "no_faces:uneven_bottom": 36,
+     "stray_lines": 31,
+     "no_faces:uneven_top": 15,
+     "no_group": 43,
+     "no_faces:unmatched": 45,
+     "partial": 1,
+     "no_faces:no_column_face": 7,
+     "no_faces:short_column": 21,
+     "no_faces:no_top": 12,
+     "no_faces:no_bottom": 1
+    }
+   }
+  },
+  "after": {
+   "checks": [
+    {
+     "name": "再計算の後、受けた区間は「答えから壁を作った」",
+     "passed": true,
+     "detail": "built"
+    },
+    {
+     "name": "画面の行も「答えから壁を作った」",
+     "passed": true,
+     "detail": "答えから壁を作った"
+    },
+    {
+     "name": "見落としの疑いに壁の答えの項目があり「壁の質問を開く」が付く",
+     "passed": true,
+     "detail": {
+      "buttons": 2
+     }
+    },
+    {
+     "name": "「壁の質問を開く」で見張りが閉じ、壁の質問が開く",
+     "passed": true,
+     "detail": null
+    },
+    {
+     "name": "page error 0",
+     "passed": true,
+     "detail": []
+    },
+    {
+     "name": "意図しない書込 0",
+     "passed": true,
+     "detail": []
+    }
+   ],
+   "page_errors": 0,
+   "unexpected_writes": [],
+   "measure": {
+    "seconds": 7.739,
+    "rows": 274,
+    "summary": {
+     "rows": 274,
+     "answered": 3,
+     "recommended": 29,
+     "differs": 0,
+     "by_state": {
+      "unanswered": 271,
+      "will_build": 0,
+      "built": 1,
+      "ask": 1,
+      "covered": 0,
+      "unmatched": 1,
+      "stale": 0,
+      "held": 0
+     },
+     "elevation_pages": 5,
+     "pending_drawings": 0
+    },
+    "unmapped_floors": [],
+    "by_sources": {
+     "band+elevation+answer": 2,
+     "band+elevation": 137,
+     "elevation+answer": 1,
+     "elevation": 101,
+     "band": 33
+    },
+    "recommended_asks": {
+     "no_faces:uneven_bottom": 36,
+     "stray_lines": 31,
+     "no_faces:uneven_top": 15,
+     "no_group": 43,
+     "no_faces:unmatched": 45,
+     "partial": 1,
+     "no_faces:no_column_face": 7,
+     "no_faces:short_column": 21,
+     "no_faces:no_top": 12,
+     "no_faces:no_bottom": 1
+    }
+   }
+  }
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-21T16:42:02.356926+00:00"
+ },
+ "finished": "2026-11-22T01:42:02+0900"
+}
