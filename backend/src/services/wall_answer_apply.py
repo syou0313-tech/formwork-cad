@@ -47,7 +47,7 @@ NOTE = "壁の区間への答えから、計算の前に作った壁（段A）"
 SHIFT_TOL = 1e-6
 
 
-def _row(member: Member, with_openings: bool) -> dict[str, Any]:
+def member_row(member: Member, with_openings: bool) -> dict[str, Any]:
     row = {"id": str(member.id), "type": member.type, "floor_id": str(member.floor_id), "width": member.width,
            "depth": member.depth, "height": member.height, "pos_x": member.pos_x, "pos_y": member.pos_y,
            "pos_z": member.pos_z, "is_deleted": bool(member.is_deleted),
@@ -155,7 +155,7 @@ async def sync_answered_walls(db: AsyncSession, project_id: UUID | str) -> dict[
     if marked_ids:
         query = query.where(Member.id.not_in(marked_ids))
     others = (await db.execute(query)).scalars().all()
-    rows = [_row(m, True) for m in marked] + [_row(m, False) for m in others]
+    rows = [member_row(m, True) for m in marked] + [member_row(m, False) for m in others]
     records, frames, shifts, pending = await load_drawing_inputs(db, pid, settings)
     plan = plan_answered_walls(answers=answers, elevations=elevations, members=rows, shifts=shifts,
                                records=records, frames=frames, pending_drawings=pending)

@@ -2,6 +2,9 @@
 
     PUT /api/projects/{project_id}/wall-answers
         区間（階・壁の通り・両端の通り）ごとの答え（種類・腰壁と垂壁の高さ mm・腰壁の測り始め・理由）。kind が null なら外す
+    GET /api/projects/{project_id}/wall-questions
+        聞く区間の表（今の答え・軸組図の下書き＝推奨の答え・区間の今の状態）。読むだけ（C4・2026-11-21・
+        `services/wall_questions.py`）
 
 答えは案件の設定 wall_answers に持つが、案件の設定の更新（PUT /api/projects/{id}）からは書けない（watch_answers と同じ。
 古い写しで答えが黙って戻るのを防ぐ）。書く入口はここ 1 つ。答えが変わると壁の数量が変わる（段A の A-3 で計算の流れが
@@ -20,9 +23,10 @@ from sqlalchemy.orm.attributes import flag_modified
 from src.api.deps import get_current_org_id, get_current_user, get_db, require_project_editable
 from src.api.reading_review import _project_for_update
 from src.core.permissions import Role, has_permission
-from src.db.models import Floor, User
+from src.db.models import Floor, Project, User
 from src.services import wall_answers
 from src.services.operation_log_service import build_entry, log_operations
+from src.services.wall_questions import wall_questions
 
 router = APIRouter()
 
@@ -46,6 +50,21 @@ class WallAnswersBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answers: list[WallAnswerItem] = Field(min_length=1, max_length=200)
+
+
+@router.get("/projects/{project_id}/wall-questions")
+async def get_wall_questions(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """壁の区間ごとの質問の表を返す（読むだけ。承認済みの案件も読める）。他社の案件は 404"""
+    project = (await db.execute(select(Project).where(Project.id == project_id)
+                                .where(Project.organization_id == org_id))).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+    return await wall_questions(db, project_id, project.settings)
 
 
 @router.put("/projects/{project_id}/wall-answers")
