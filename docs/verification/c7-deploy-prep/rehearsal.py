@@ -18,6 +18,7 @@
 """
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -41,13 +42,14 @@ X = load("export_check", HERE.parent / "2026-11-14-integrate" / "export_check.py
 E.PREFIX = "fwc7-"
 E.NET = E.PREFIX + "net"
 E.N = {k: E.PREFIX + k for k in ("db", "redis", "api", "worker")}
-PRIVATE = Path.home() / "backups/formwork-cad/c7-deploy-prep"
+# 別の段（C4 など）から流す時は、非公開の置き場と結果の置き場を変える（2026-11-22 C4。既定は C7 のまま）
+PRIVATE = Path(os.environ.get("FW_REHEARSAL_PRIVATE") or Path.home() / "backups/formwork-cad/c7-deploy-prep")
 E.PRIVATE = PRIVATE
 E.SCRATCH = PRIVATE / "scratch"
 E.STATE = E.SCRATCH / "state.json"
 E.RESULT = E.SCRATCH / "engine-result.json"  # 条件 1 の記録を片付けが書き換えないように
 E.UPLOADS = None
-RESULT = HERE / "rehearsal-result.json"
+RESULT = Path(os.environ.get("FW_REHEARSAL_RESULT") or HERE / "rehearsal-result.json")
 BASE_PROJECT = E.P["45e3180f"]  # 基準の 157 部材（往復の確かめに使う）
 DECIMAL = re.compile(r"\d[\d,]*\.\d+")
 
