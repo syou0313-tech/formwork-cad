@@ -1,0 +1,135 @@
+{
+  "started_at_utc": "2026-11-21T02:31:16.706943+00:00",
+  "finished_at_utc": "2026-11-21T02:33:47.283547+00:00",
+  "target": "38508202a1ea3c522f96b7fa22229e83520030bc",
+  "authorization": "翔さんの許可 2026-11-21（準備の 1 枚 c7-deploy-prep の手順）",
+  "api_down_seconds": 35.4,
+  "live_head_after": "38508202a1ea3c522f96b7fa22229e83520030bc",
+  "loaded_code_after": {
+    "backend": {
+      "algorithm": [
+        "geometry-v20-explained-face-holes"
+      ],
+      "watch_version": "6"
+    },
+    "celery": {
+      "algorithm": [
+        "geometry-v20-explained-face-holes"
+      ],
+      "watch_version": "6"
+    }
+  },
+  "health": {
+    "backend": 200,
+    "frontend_proxy": 200,
+    "public": 200,
+    "login_page": true
+  },
+  "queue_after": {
+    "list_keys": {},
+    "queued": 0,
+    "unacked": 0,
+    "db_tasks": 0
+  },
+  "log_scan_since_start": {
+    "backend": {
+      "tracebacks": 0
+    },
+    "celery": {
+      "tracebacks": 0,
+      "ready": true
+    }
+  },
+  "table_counts_after": {
+    "projects": 15,
+    "members": 3426,
+    "floors": 34,
+    "drawings": 10,
+    "background_tasks": 147
+  },
+  "watch_after": {
+    "projects": 15,
+    "errors": 0,
+    "suspicions": 37,
+    "unresolved": 29
+  },
+  "checks": {
+    "schema_unchanged": true,
+    "db_redis_ngrok_unchanged": true,
+    "api_and_worker_same_container_and_image": true,
+    "frontend_on_verified_image": true,
+    "no_restart_loops": true,
+    "only_live_containers": true,
+    "credentials_and_endpoints_unchanged": true,
+    "runtime_settings_unchanged": true,
+    "running_source_is_target": true,
+    "health_all_200": true,
+    "api_reaches_worker": true,
+    "worker_tasks_kept": true,
+    "task_roundtrip": true,
+    "idle_after": true,
+    "logs_clean_since_start": true,
+    "table_counts_unchanged": true,
+    "watch_runs_on_every_project": true
+  },
+  "exit_code": 0,
+  "watch_before": {
+    "projects": 15,
+    "errors": 0,
+    "suspicions": 37,
+    "unresolved": 29
+  },
+  "table_counts_before": {
+    "projects": 15,
+    "members": 3426,
+    "floors": 34,
+    "drawings": 10,
+    "background_tasks": 147
+  },
+  "steps": [
+    {
+      "step": "stop-backend",
+      "command": "docker compose stop backend",
+      "exit_code": 0,
+      "at_utc": "2026-11-21T02:32:16.240042+00:00"
+    },
+    {
+      "step": "stop-worker",
+      "command": "docker compose stop celery-worker",
+      "exit_code": 0,
+      "at_utc": "2026-11-21T02:32:22.684170+00:00"
+    },
+    {
+      "step": "start-worker",
+      "command": "docker compose start celery-worker",
+      "exit_code": 0,
+      "at_utc": "2026-11-21T02:32:35.620473+00:00"
+    },
+    {
+      "step": "start-backend",
+      "command": "docker compose start backend",
+      "exit_code": 0,
+      "at_utc": "2026-11-21T02:32:46.103207+00:00"
+    },
+    {
+      "step": "replace-frontend",
+      "command": "docker compose up -d --no-deps --no-build frontend",
+      "exit_code": 0,
+      "at_utc": "2026-11-21T02:32:56.812718+00:00"
+    }
+  ],
+  "frontend_image_after": "sha256:120cf13efb7de9738af1da469ed9ab5e63246db16890f8727accb183973f4aa0",
+  "backend_image_after": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+  "backup_file": "pre-deploy-20261121-113018.sql.gz",
+  "api_requests_last_10_minutes_before": 0,
+  "real_screen_check": {
+    "where": "隔離環境（合成の組織・fwqo-stack）＋反映する画面のイメージ",
+    "viewport": "1920x1080",
+    "login": 200,
+    "project_screen_opened": true,
+    "page_errors": 0,
+    "console_errors": 0,
+    "bad_responses": 0,
+    "watch_dialog": "未確認（合成の空の案件は疑いが 0 件で、見張りの画面を開くボタンが出ない）"
+  }
+}
