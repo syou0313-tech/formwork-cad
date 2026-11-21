@@ -162,6 +162,17 @@ def test_wall_sections_and_floor_heights_and_reading_entry():
     assert {r["id"]: r for r in done["questions"]}["walls:sections"]["state"] == "done"
 
 
+def test_detail_is_text_only_never_the_location_dict():
+    # 2026-11-22 実画面: 問いの文が無い見張りの行で、位置の dict（{}）が説明に入り、画面が落ちた（React #31）
+    watch = {"suspicions": [{**_suspicion("pickup:1", "slab_tops", resolved=True), "question": None, "location": {}},
+                            {**_suspicion("slab_tops:2", "slab_tops"), "question": "", "location": {"floor": "2F"}}]}
+    body = _build(_readiness(), watch=watch)
+    for row in body["questions"]:
+        assert row["detail"] is None or isinstance(row["detail"], str), row
+        assert row["recommended"] is None or isinstance(row["recommended"], str), row
+        assert isinstance(row["title"], str), row
+
+
 def test_approved_project_says_done():
     body = _build(_readiness(), approved=True)
     assert body["questions"][-1]["state"] == "done"

@@ -47,3 +47,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-21T16:56:10	c4qlist	2063121	dirty	0	22.8	32 passed, 2 warnings in 12.57s
 2026-11-21T17:04:21	c4qlistrel	2063121	dirty	1	121.0	1 failed, 125 passed, 2 warnings in 115.36s (0:01:55)
 2026-11-21T17:06:10	c4qlistorg	2063121	dirty	0	66.3	42 passed, 2 warnings in 51.78s
+2026-11-21T17:14:37	c4qlistfix	2b19c07	dirty	0	8.5	9 passed, 2 warnings in 1.61s

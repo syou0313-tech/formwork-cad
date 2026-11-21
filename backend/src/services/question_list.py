@@ -106,9 +106,12 @@ def _row(stage: int, source: str, key: str, title: str, *, member: str | None = 
          detail: str | None = None, count: int | None = None, recommended: str | None = None,
          target: str | None = None, target_key: str | None = None, level: str | None = None,
          low_m2: float | None = None, high_m2: float | None = None) -> dict[str, Any]:
+    # 画面は文字として出すので、文字でない値は写さない（無い物は None のまま）
+    detail = detail if isinstance(detail, str) and detail else None
+    recommended = str(recommended) if recommended not in (None, "") else None
     return {"id": f"{source}:{key}", "stage": stage, "stage_title": STAGE_TITLES[stage], "member": member,
             "member_title": MEMBER_TITLES.get(member) if member else None, "source": source, "key": key,
-            "title": title, "detail": detail, "count": count, "state": state, "recommended": recommended,
+            "title": str(title), "detail": detail, "count": count, "state": state, "recommended": recommended,
             "target": target, "target_key": target_key, "level": level, "low_m2": low_m2, "high_m2": high_m2}
 
 
@@ -192,7 +195,8 @@ def _watch_rows(watch: dict | None, unmapped: set[str]) -> list[dict]:
         recommended = item.get("recommended")
         rows.append(_row(stage, "watch", str(item.get("key")), item.get("title") or kind, member=member,
                          state=DONE if item.get("resolved") else OPEN,
-                         detail=item.get("question") or item.get("location"),
+                         # location は階・頁などの dict（文字ではない）。説明は問いの文だけを写す（2026-11-22 実画面で {} が出た）
+                         detail=item.get("question") if isinstance(item.get("question"), str) else None,
                          recommended=options.get(recommended, recommended) if recommended else None,
                          target="watch", target_key=str(item.get("key")),
                          low_m2=item.get("low_m2"), high_m2=item.get("high_m2")))
