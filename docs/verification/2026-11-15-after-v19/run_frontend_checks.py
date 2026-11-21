@@ -10,7 +10,9 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-OUT = HERE / "test-runs"
+# 別の段から流す時は出力の置き場と画面のイメージの名前の頭を変える（2026-11-21 C7。既定は今までどおり）
+OUT = Path(os.environ.get("FW_FRONT_OUT") or HERE / "test-runs")
+TAG = os.environ.get("FW_FRONT_TAG") or "after-v19-"
 NODE = Path("/home/syou/.nvm/versions/node/v22.23.4/bin/node")
 FIXTURE = Path("docs/verification/2026-11-09-independent-review-ui/synthetic-backend-envelopes.json")
 
@@ -75,7 +77,7 @@ def main():
         extracted = subprocess.run(["tar", "-x", "-C", str(build)], stdin=archive.stdout)
         archive.stdout.close()
         assert archive.wait() == 0 and extracted.returncode == 0
-        tag = "formwork-cad-frontend:after-v19-" + commit[:7]
+        tag = "formwork-cad-frontend:" + TAG + commit[:7]
         check("build", ["docker", "build", "--pull=false", "--progress=plain", "--tag", tag,
                         "--iidfile", str(build / "image-id"), str(build / "frontend")], cwd=ROOT)
         report["frontend_tag"] = tag

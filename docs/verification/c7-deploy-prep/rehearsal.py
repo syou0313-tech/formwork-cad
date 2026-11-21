@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""C7 本体への統合と反映の予行（2026-11-21）。公開環境の最新の退避を隔離環境へ復元し、公開中の版 → 今の枝 → 公開中の版
+（戻す）→ 今の枝、と API と処理担当のコードを入れ替えて、次を確かめる。
+
+1. どの版の起動でも DB の移行の版（alembic）が変わらない（今の枝に新しい移行が無い）。
+2. 反映しただけ（再計算しない）では、DB の全部の表の中身が変わらない（起動・帳票の出力が何も書かない）。
+3. 反映しただけでは、全部の案件の帳票（Excel・PDF）の数量が変わらない。変わった文の行は非公開の置き場に残し、
+   ここでは案件ごとの件数と、数字を含む行の件数だけを出す（文の差は「反映後に顧客の画面で変わる所」として読む）。
+4. 戻す（公開中の版のコードに戻して起動し直す）と、表も帳票も最初と同じになる。
+5. 今の枝の API → Redis → 処理担当の往復（基準の 157 部材の案件の再計算を HTTP で頼み、終わるまで待つ）。
+   これは写しの数量を変える（今の計算の版で数え直す）ので、最後に行う。変わった部材の数は C8 の材料として残す。
+
+保存した文で判定だけをやり直す: python3 rehearsal.py recheck
+使い方: flock -w 1800 -E 75 ~/.claude/autorun/heavy.lock python3 rehearsal.py <公開中の commit> <今の commit> [退避]
+退避を省くと ~/backups/formwork-cad/ の一番新しい formwork_dev_*.sql.gz（毎日 12:00 の退避）を使う。
+公開中のスタック（formwork-*-dev）には触れない。隔離の網は --internal。AI のキーは空。部材・案件の名前と帳票の文は
+非公開の置き場（PRIVATE・権限 700）にだけ書き、この場所の結果（rehearsal-result.json）には件数と合否だけを書く。
+"""
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+E = load("engine", HERE.parent / "completion-condition-1" / "run_condition1.py")
+X = load("export_check", HERE.parent / "2026-11-14-integrate" / "export_check.py")
+E.PREFIX = "fwc7-"
+E.NET = E.PREFIX + "net"
+E.N = {k: E.PREFIX + k for k in ("db", "redis", "api", "worker")}
+PRIVATE = Path.home() / "backups/formwork-cad/c7-deploy-prep"
+E.PRIVATE = PRIVATE
+E.SCRATCH = PRIVATE / "scratch"
+E.STATE = E.SCRATCH / "state.json"
+E.RESULT = E.SCRATCH / "engine-result.json"  # 条件 1 の記録を片付けが書き換えないように
+E.UPLOADS = None
+RESULT = HERE / "rehearsal-result.json"
+BASE_PROJECT = E.P["45e3180f"]  # 基準の 157 部材（往復の確かめに使う）
+DECIMAL = re.compile(r"\d[\d,]*\.\d+")
+
+
+def tables():
+    return E.psql("select format('%I.%I', schemaname, tablename) from pg_tables "
+                  "where schemaname not in ('pg_catalog','information_schema') order by 1").splitlines()
+
+
+def table_digests():
+    """全部の表の行数と中身の指紋（行の文字の md5 を並べ替えてから md5）。行の順に依らない"""
+    sql = "".join(f"select '{t}' || '|' || count(*) || '|' || md5(coalesce(string_agg(md5(x::text), '' "
+                  f"order by md5(x::text)), '')) from {t} x;\n" for t in tables())
+    return {line.split("|")[0]: line.split("|", 1)[1] for line in E.psql(sql, timeout=1200).splitlines()}
+
+
+def table_diff(a, b):
+    return sorted(t for t in set(a) | set(b) if a.get(t) != b.get(t))
+
+
+def restart(commit, state):
+    """API と処理担当を消し、指定の版のコードで起動し直す（イメージの入口 entrypoint.sh が DB の移行を流す）"""
+    for name in (E.N["worker"], E.N["api"]):
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=180)
+    full = E.sh(["git", "-C", str(E.WORKTREE), "rev-parse", f"{commit}^{{commit}}"])
+    src = E.SCRATCH / "src"
+    subprocess.run(["rm", "-rf", str(src)], check=True)
+    src.mkdir(mode=0o700)
+    archive = subprocess.run(["git", "-C", str(E.WORKTREE), "archive", full, "backend"], capture_output=True, check=True)
+    subprocess.run(["tar", "-x", "-C", str(src)], input=archive.stdout, check=True)
+    (src / "backend" / "uploads").mkdir(exist_ok=True)
+    alembic_before = E.psql("select version_num from alembic_version")
+    started = time.monotonic()
+    E.sh(E.base("2") + ["-d", "--name", E.N["api"], E.IMAGE, "uvicorn", "src.main:app", "--host", "0.0.0.0",
+                        "--port", "8000"], timeout=120)
+    E.guard()
+    state["api_url"] = E.wait_health()
+    api_seconds = round(time.monotonic() - started, 1)
+    E.sh(E.base("3") + ["-d", "--name", E.N["worker"], E.IMAGE, "celery", "-A", "src.celery_app:celery_app", "worker",
+                        "--loglevel=info", "--concurrency=2"])
+    E.guard()
+    for _ in range(180):
+        logs = subprocess.run(["docker", "logs", E.N["worker"]], capture_output=True, text=True)
+        if " ready." in logs.stdout + logs.stderr:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("worker not ready")
+    worker_seconds = round(time.monotonic() - started, 1)
+    ping = subprocess.run(["docker", "exec", E.N["api"], "celery", "-A", "src.celery_app:celery_app", "inspect", "ping",
+                           "--timeout", "10"], capture_output=True, text=True, timeout=60)
+    api_logs = subprocess.run(["docker", "logs", E.N["api"]], capture_output=True, text=True)
+    return dict(commit=full, alembic_before=alembic_before,
+                alembic_after=E.psql("select version_num from alembic_version"),
+                migration_ran="Running upgrade" in api_logs.stdout + api_logs.stderr,
+                api_healthy_seconds=api_seconds, worker_ready_seconds=worker_seconds,
+                worker_ping_ok=ping.returncode == 0 and "pong" in ping.stdout)
+
+
+def tokens():
+    pids = E.psql("select id::text from projects where organization_id is not null order by 1").splitlines()
+    code = E.TOKEN_CODE.replace("PROJECT_IDS", json.dumps(pids))
+    auth = json.loads(E.sh(["docker", "exec", "-i", E.N["api"], "python", "-B", "-"], stdin=code).splitlines()[-1])
+    return pids, {pid: auth["orgs"][auth["project_org"][pid]]["token"] for pid in pids}
+
+
+def exports(label, url, pids, keys):
+    """全部の案件の Excel と PDF を製品の API から出し、文を読んで非公開の置き場に残す"""
+    out = PRIVATE / f"exports-{label}"
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    status, texts = {}, {}
+    for pid in pids:
+        names = []
+        for kind, path in (("xlsx", "excel"), ("pdf", "pdf")):
+            name = f"{pid[:8]}.{kind}"
+            code, payload = E.call(url, keys[pid], "GET", f"/api/projects/{pid}/export/{path}", timeout=900)
+            status[name] = code
+            if code == 200:
+                (out / name).write_bytes(payload)
+                (out / name).chmod(0o600)
+                names.append(name)
+        if names:
+            text = subprocess.run(
+                ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only", "--tmpfs", "/tmp",
+                 "-v", f"{out}:/data:ro", "-i", "--entrypoint", "python", E.IMAGE, "-", *names],
+                input=X.READ_FILES, capture_output=True, text=True, check=True).stdout
+            texts.update(json.loads(text.splitlines()[-1]))
+    E.write_private(out / "texts.json", texts)
+    return status, texts
+
+
+def compare_exports(label, old, new):
+    """帳票の文の行を比べる。出力日の行（時刻）は比べない。PDF は頁の送りで行が動くので、行の並びでなく行の数え（多重集合）で
+    比べる。数量の小数（例 12.34）が消えた・増えた数を別に数える。差の行は非公開に残し、ここでは件数だけを返す
+    （2026-11-21 の 1 回目は出力日の時刻の差を「戻すと帳票が違う」と数えて落ちた）"""
+    detail, summary = {}, {}
+    for name in sorted(set(old) | set(new)):
+        a, b = old.get(name), new.get(name)
+        if a is None or b is None:
+            summary[name] = {"missing_in": "old" if a is None else "new"}
+            continue
+        a = Counter(line for line in a if not line.startswith("出力日"))
+        b = Counter(line for line in b if not line.startswith("出力日"))
+        removed, added = sorted((a - b).elements()), sorted((b - a).elements())
+        da = Counter(x for line in a.elements() for x in DECIMAL.findall(line))
+        db = Counter(x for line in b.elements() for x in DECIMAL.findall(line))
+        if removed or added:
+            detail[name] = {"removed": removed, "added": added}
+        summary[name] = {"lines_old": sum(a.values()), "lines_new": sum(b.values()), "removed": len(removed),
+                         "added": len(added), "decimals_lost": sum((da - db).values()),
+                         "decimals_gained": sum((db - da).values())}
+    E.write_private(PRIVATE / f"export-diff-{label}.json", detail)
+    return summary
+
+
+def judge(result):
+    steps = result["steps"]
+    files = [v for k in ("new", "rollback") for v in steps[k]["exports_vs_old"].values()]
+    return {
+        "alembic_unchanged": all(s.get("alembic_before", result["alembic_restored"]) == s.get("alembic_after",
+                                 result["alembic_restored"]) == result["alembic_restored"] for s in steps.values()),
+        "no_migration_ran": not any(s.get("migration_ran") for s in steps.values()),
+        "tables_unchanged_by_start_and_exports": not any(
+            s.get("tables_changed_by_start") or s.get("tables_changed_by_exports") for s in steps.values()),
+        "exports_all_200": not any(s.get("export_status_not_200") for s in steps.values()),
+        "worker_ping": all(s.get("worker_ping_ok") for k, s in steps.items() if k != "old"),
+        "export_quantities_unchanged_by_deploy": not any(v.get("missing_in") or v.get("decimals_lost")
+                                                         or v.get("decimals_gained") for v in files),
+        "rollback_exports_identical": all(not (v.get("removed") or v.get("added") or v.get("missing_in"))
+                                          for v in steps["rollback"]["exports_vs_old"].values()),
+        "round_trip_completed": str(steps["new_again"]["round_trip"].get("final_status", "")).upper()
+                                .endswith("COMPLETED") and not steps["new_again"]["round_trip"].get("has_error"),
+    }
+
+
+def recheck():
+    """保存した帳票の文（非公開）で比べと判定だけをやり直す（隔離環境を立て直さない）"""
+    result = json.loads(RESULT.read_text())
+    old = json.loads((PRIVATE / "exports-old" / "texts.json").read_text())
+    for label in ("new", "rollback"):
+        texts = json.loads((PRIVATE / f"exports-{label}" / "texts.json").read_text())
+        result["steps"][label]["exports_vs_old"] = compare_exports(label, old, texts)
+    result["checks"] = judge(result)
+    result["passed"] = all(result["checks"].values()) and not result.get("error")
+    result["rechecked_at_utc"] = E.now()
+    RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n")
+    print(json.dumps({k: result.get(k) for k in ("passed", "checks")}, ensure_ascii=False, indent=1))
+    return 0 if result["passed"] else 1
+
+
+def quantities():
+    rows = E.psql("select m.id::text || '|' || coalesce(m.formwork_area::text,'') || '|' || "
+                  "coalesce(m.concrete_volume::text,'') from members m join floors f on f.id = m.floor_id "
+                  f"where f.project_id = '{BASE_PROJECT}' and not coalesce(m.is_deleted,false)").splitlines()
+    return dict(r.split("|", 1) for r in rows)
+
+
+def round_trip(url, key):
+    before = quantities()
+    status, body = E.call(url, key, "POST", f"/api/projects/{BASE_PROJECT}/calculation/recalc")
+    record = {"post_status": status}
+    if status != 202:
+        record["error"] = body[:300].decode("utf-8", "replace")
+        return record
+    task_id, started, task = json.loads(body)["task_id"], time.monotonic(), {}
+    while time.monotonic() - started < 1800:
+        code, body = E.call(url, key, "GET", f"/api/spatial-calc/tasks/{task_id}", timeout=30)
+        task = json.loads(body) if code == 200 else {"status": f"HTTP {code}"}
+        if str(task.get("status", "")).upper().endswith(("COMPLETED", "FAILED", "CANCELLED")):
+            break
+        time.sleep(2)
+    after = quantities()
+    record.update(final_status=str(task.get("status")), has_error=bool(task.get("error")),
+                  seconds=round(time.monotonic() - started, 1), members=len(after),
+                  members_changed=sum(before.get(k) != v for k, v in after.items()))
+    return record
+
+
+def main(old, new, dump=None):
+    E.DUMP = Path(dump) if dump else sorted((Path.home() / "backups/formwork-cad").glob("formwork_dev_*.sql.gz"))[-1]
+    E.SCRATCH.mkdir(mode=0o700, parents=True, exist_ok=True)
+    result = {"old": old, "new": new, "dump": E.DUMP.name, "started_at_utc": E.now(), "steps": {}}
+    try:
+        E.up(old)  # 復元・公開中の版での起動（入口が移行を流す）
+        state = E.load_state()
+        result["dump_sha256"] = state["dump_sha256"]
+        result["alembic_restored"] = state["alembic_restored"]
+        result["projects"] = len(E.psql("select id from projects").splitlines())
+        result["members"] = sum(int(v) for v in state["member_counts"].values())
+        pids, keys = tokens()  # 合成の利用者を足すのは最初の 1 回だけ（この後の表の比べの前）
+        result["projects_with_org"] = len(pids)
+        steps = result["steps"]
+        base_tables = table_digests()
+        old_status, old_texts = exports("old", state["api_url"], pids, keys)
+        after_old_exports = table_digests()
+        steps["old"] = {"start": "E.up", "export_status_not_200": sorted(k for k, v in old_status.items() if v != 200),
+                        "tables": len(base_tables), "tables_changed_by_exports": table_diff(base_tables, after_old_exports)}
+        for label, commit in (("new", new), ("rollback", old), ("new_again", new)):
+            step = restart(commit, state)
+            step["tables_changed_by_start"] = table_diff(after_old_exports, table_digests())
+            if label != "new_again":
+                status, texts = exports(label, state["api_url"], pids, keys)
+                step["export_status_not_200"] = sorted(k for k, v in status.items() if v != 200)
+                step["tables_changed_by_exports"] = table_diff(after_old_exports, table_digests())
+                step["exports_vs_old"] = compare_exports(label, old_texts, texts)
+            steps[label] = step
+            print(label, json.dumps({k: v for k, v in step.items() if k != "exports_vs_old"}, ensure_ascii=False),
+                  flush=True)
+        steps["new_again"]["round_trip"] = round_trip(state["api_url"], keys[BASE_PROJECT])
+        result["checks"] = judge(result)
+    except BaseException as exc:  # noqa: BLE001  記録してから片付ける
+        result["error"] = f"{type(exc).__name__}: {exc}"[:1500]
+    finally:
+        try:
+            E.down()
+            result["cleanup"] = E.load_state().get("down") if E.STATE.exists() else None
+            if E.STATE.exists():
+                E.STATE.rename(E.SCRATCH / f"state-{time.strftime('%Y%m%dT%H%M%S')}.json")
+        except Exception as exc:  # noqa: BLE001
+            result["cleanup_error"] = str(exc)[:500]
+        result["finished_at_utc"] = E.now()
+        result["passed"] = bool(result.get("checks")) and all(result["checks"].values()) and "error" not in result
+        RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n")
+    print(json.dumps({k: result.get(k) for k in ("passed", "checks", "error", "cleanup")}, ensure_ascii=False, indent=1))
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(recheck() if sys.argv[1:] == ["recheck"] else main(*sys.argv[1:4]))
