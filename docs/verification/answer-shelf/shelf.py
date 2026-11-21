@@ -75,8 +75,10 @@ FAST_SAFE = (
     # 手で動かす道具（backend/scripts。製品の API・処理担当からは呼ばれない。起動は src/scripts を使う）
     "backend/scripts/",
 )
-CLASS_NAMES = {"NORMAL": "普通型枠", "EXPOSED": "打放型枠", "DECORATIVE": "化粧打放型枠", "CURVED": "曲面型枠",
-               "FERRO_DECK": "フェローデッキ", "FLAT_DECK": "フラットデッキ", "INSULATION_FORM": "断熱兼用型枠"}
+# 区分の名前・在来の区分・部位の名前は、内訳の行ごとの差の道具（line_gaps.py）と同じ物を使う（写しを持たない）
+sys.path.insert(0, str(HERE))
+import line_gaps  # noqa: E402
+from line_gaps import CLASS_NAMES, CONVENTIONAL, LOCATION_NAMES  # noqa: E402
 CLASS_ORDER = list(CLASS_NAMES)
 # 手計算の入力: 部材の入力の形（製品が計算に使うのと同じ列）と開口の入力（2026-11-19・手計算が壁の開口を読む）。製品の計算の結果は使わない
 HAND_ROWS_SQL = """
@@ -1422,22 +1424,6 @@ def compare_answer(case, url, token, pid, members_total):
                 aligned=aligned_classes(bill, accuracy.get("rows") or []))
 
 
-def module_literal(path, name):
-    """製品のモジュールの定数（文字の辞書など）を import せずに読む（製品の依存が無い手元の Python で読むため。
-    名前を写して持つと、製品で足した・変えた名前に追いつかない）"""
-    import ast
-    for node in ast.parse(Path(path).read_text(encoding="utf-8")).body:
-        targets = [node.target] if isinstance(node, ast.AnnAssign) else getattr(node, "targets", [])
-        if any(isinstance(t, ast.Name) and t.id == name for t in targets) and node.value is not None:
-            return ast.literal_eval(node.value)
-    raise KeyError(f"{path}: {name}")
-
-
-CONVENTIONAL = ("NORMAL", "EXPOSED", "DECORATIVE", "CURVED")
-# 部位の名前は、内訳の行の名前を作る製品の定数から読む（breakdown_axes.classification_label が使う）
-LOCATION_NAMES = module_literal(WORKTREE / "backend" / "src" / "services" / "breakdown_axes.py", "LOCATION_TYPE_LABELS")
-
-
 def aligned_classes(bill, accuracy_rows):
     """区分をそろえた比べ（2026-11-14）: 在来の型枠（普通・打放・化粧打放・曲面）は部位ごとにまとめ、デッキ・断熱兼用は
     そのまま。打放・化粧打放の区分は意匠図の仕上げで決まり、製品は分けない（見張りが知らせる）ので、区分ごとの比だけでは
@@ -1505,6 +1491,10 @@ def self_flagged(url, token, pid, answer):
                 # 拾いこぼし（2026-11-20・翔さん決定 2026-11-19 23:xx の 2）: 合計と頁の役割と、番号ごとの既定・不明の数
                 # （階の名前を持たない形）。階ごとの行は非公開の詳細にだけ（pickup_rows）
                 pickup=pickup_summary(watch.get("pickup")),
+                # 数えすぎの側（2026-11-21・行ごとの差の道具が「多い」差に当てる）: 種類・題・量だけ（部材の名前を持たない）
+                overcount=[{k: item.get(k) for k in ("kind", "key", "title", "count", "over_low_m2", "over_high_m2",
+                                                     "unknown_count")}
+                           for item in (watch.get("overcount") or {}).get("items") or []],
                 pickup_rows=(watch.get("pickup") or {}).get("rows"),
                 # 部材の名前を含まない要約（鍵・題・見込み・状態）。非公開の詳細にだけ置く。鍵は棚の答え（watch_fixes）を
                 # 足す時に使う（2026-11-13・床板の天端の質問）
@@ -1695,6 +1685,10 @@ def run_case(meta, case, fast, commit, stamp, note):
             answer["unknown_basis"] = unknown_basis(pid)
         record["class_location"] = class_location_check(pid, record.get("readiness"))
         flagged = self_flagged(url, token, pid, answer)
+        if answer:   # 元請の内訳の行ごとの差と、印の付かない差（2026-11-21・優先表 C2 (1)。line_gaps.py）
+            bill = json.loads((SHELF / case["bill"]["path"]).read_text(encoding="utf-8"))
+            record["line_gaps"] = line_gaps.measure(bill, answer.get("accuracy_rows") or [], flagged.get("detail") or [],
+                                                    flagged.get("overcount"), record.get("wall_answer_asks"))
         adopted = {r["id"]: r["adopted"] for r in rows}
         keys = json.loads(E.psql(MEMBER_KEYS_SQL.format(pid=pid)) or "{}")
         record["member_keys"] = keys
@@ -1784,6 +1778,12 @@ def public_summary(record):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
                                                               "skipped")} for p in record["slab_hatch"]["pages"]]}
+    if record.get("line_gaps"):   # 合計と群ごとの比だけ（群ごとの元請の㎡・印の題は非公開の詳細にだけ）
+        lg = record["line_gaps"]
+        out["line_gaps"] = dict(totals={k: v for k, v in lg["totals"].items() if k not in ("bill", "product")},
+                                groups=[{k: g[k] for k in ("name", "ratio", "direction", "within_2pct", "covered_m2",
+                                                           "unknown_only_m2", "unmarked_m2", "split_m2", "split_marked")}
+                                        for g in lg["groups"]])
     return out
 
 
@@ -1843,6 +1843,13 @@ def print_table(records):
                    if previous.get("renumbered") else "")
                 if previous.get("against") else "前回なし")
         print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")
+        lg = (r.get("line_gaps") or {}).get("totals")
+        if lg:   # 2026-11-21（優先表 C2 (1)）: 内訳の群ごとの差を、量の分かる印で覆える・量の分からない印だけ・印の付かない差に分ける
+            print(f"    行ごとの差（{lg['groups']} 群・2% 以内 {lg['groups_within_2pct']} 群）: 少ない {lg['short_m2']:,.1f}㎡・"
+                  f"多い {lg['over_m2']:,.1f}㎡ ＝ 量の分かる印で覆える {lg['covered_m2']:,.1f}㎡ ＋ 量の分からない印だけ "
+                  f"{lg['unknown_only_m2']:,.1f}㎡ ＋ 印の付かない差 {lg['unmarked_m2']:,.1f}㎡（少ない "
+                  f"{lg['unmarked_short_m2']:,.1f}・多い {lg['unmarked_over_m2']:,.1f}） ／ 区分の振り分けの差 "
+                  f"{lg['split_m2']:,.1f}㎡（うち印なし {lg['split_unmarked_m2']:,.1f}） ／ 当て先の無い印 {lg['unmapped']} 件")
         asks = r.get("wall_answer_asks")
         if asks:   # 段A の A-5（2026-11-19 第 21 回）: 作れなかった区間の上限と、同じ不足を数える地上の壁の見張りを並べる
             walls = [d for d in (flagged.get("detail") or []) if d.get("kind") == "expected_walls"]
