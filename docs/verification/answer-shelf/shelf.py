@@ -825,7 +825,14 @@ def apply_watch_fixes(case, url, token, pid):
             assert status == 200, f"見張りの読み出しが {status}: {body[:300]}"
             rows = {row["key"]: row for row in json.loads(body)["suspicions"]}
             continue
+        optional = key.startswith("?")
+        key = key.lstrip("?")
         row = rows.get(key)
+        if optional and row is None:
+            # 「?」付きの鍵は、出ていれば答える（上の階の床板の候補のように、図面の読みしだいで出ない階がある）。
+            # 出ていない事は記録に残す（黙って飛ばさない）
+            done.append(dict(key=key, count=0, absent=True))
+            continue
         assert row is not None and row.get("fix"), f"{case['id']}: 答える疑い {key} が出ていない"
         payload = {"key": key, "fingerprint": row["fingerprint"]}
         skip = []

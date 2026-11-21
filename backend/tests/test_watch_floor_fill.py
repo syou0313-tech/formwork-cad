@@ -351,3 +351,83 @@ def test_relation_question_counts_crossings_and_stacked_layers_once():
     relation = keyed(found)["floor_fill:relation:0.000"]
     assert "0.19〜0.24m 離れる" in relation.details[0], relation.details[0]
     assert "重なる平面 13.7㎡" in relation.details[0], relation.details[0]
+
+
+# ---- 上の階（2026-11-22・優先表 C5）: 上の階の梁で閉じた区画のうち床板の無い区画も聞く ----
+# 岐阜の 2〜4 階・屋上で、梁で 4 辺が閉じているのに床板が読まれていない区画があった（デッキの範囲図の色の付いた区画の
+# 約 1,160㎡。3 階の XA6〜XA5・YA7〜YA6 の 4 枚など）。床の網羅は階の覆われ方で比べるので、ほかの階にも吹抜・階段がある
+# 建物では 2・4 階の欠けに気づかなかった。区画ごとに「床板が無い」を聞く（推奨は床の網羅が「床板を足す」とした階だけ）
+
+
+def upper(missing=((1, 0),), cue=None, nx=2, ny=1):
+    """building() の 2 階に Y 方向の大梁を足し、2 階の床板のうち missing の区画を抜く。cue は 2 階の頁の手がかり"""
+    members = [m for m in building(nx=nx, ny=ny)
+               if not (m["floor_id"] == "2F" and m["type"] == "SLB"
+                       and (round(m["pos_x"] / SPAN - 0.5), round(m["pos_y"] / SPAN - 0.5)) in set(missing))]
+    for i in range(nx + 1):
+        px, py = page_of(i * SPAN, ny * SPAN / 2)
+        members.append(dict(id=f"GY-2F-{i}", floor_id="2F", type="GIR", name="G1", width=0.4, depth=ny * SPAN,
+                            height=0.7, pos_x=i * SPAN, pos_y=ny * SPAN / 2, pos_z=-0.36, source_drawing_id="d1",
+                            source_page=2, beam_reading={"label": {"x": px + 0.003, "y": py - 0.002, "text": "G1"}}))
+    for j in range(ny + 1):        # 2 階の X 方向の大梁にも頁の文字（頁を合わせる梁を 3 本以上にする）
+        px, py = page_of(nx * SPAN / 2, j * SPAN)
+        for m in members:
+            if m["id"] == f"G-2F-{j}":
+                m.update(name="G2", source_drawing_id="d1", source_page=2,
+                         beam_reading={"label": {"x": px + 0.003, "y": py - 0.002, "text": "G2"}})
+    return members
+
+
+def upper_records(cue=None):
+    recs = records()
+    page = {"title": "2階伏図", "slab_default": {"symbol": "S15", "text": "スラブは、S15とする。"},
+            "floor_cues": [[cue[0], *page_of(cue[1], cue[2])]] if cue else []}
+    recs["d1"]["pages"]["2"] = page
+    return recs
+
+
+def test_upper_floor_bays_closed_by_beams_without_slabs_are_asked():
+    found, checks, _ = run(upper(), upper_records())
+    row = keyed(found)["floor_fill:3.500"]
+    assert [(c["x0"], c["y0"], c["x1"], c["y1"]) for c in row.fix["create"]] == [(6.0, 0.0, 12.0, 6.0)]
+    assert row.fix["create"][0]["floor_id"] == "2F" and row.fix["create"][0]["thickness"] == 0.15
+    assert row.fix["create"][0]["top_m"] == 0.0 and row.convention is None
+    assert row.location.get("basis") == "beams" and "梁で閉じた区画" in row.title
+    # 床の網羅が「床板を足す」と言っていない階は、推奨を付けずに聞く（吹抜・開口の区画かもしれない）
+    assert row.recommended is None
+    assert any(c["target"].startswith("2F") and c["result"] == "suspect" for c in checks)
+
+
+def test_upper_floor_candidates_are_recommended_only_when_the_coverage_question_says_add():
+    members = upper()
+    thresholds = thresholds_from(None)
+    boxes, measured = measure_levels(members, FLOORS, thresholds)
+
+    def fill(item, answers=None):
+        from src.services.watches.core import SETTING_ANSWERS
+        settings = {SETTING_ANSWERS: answers} if answers else None
+        return floor_fill(members, FLOORS, boxes, measured, DRAWINGS, upper_records(), SCHEDULES, thresholds, settings,
+                          [item] if item else [])
+
+    found, _, _ = fill(_coverage_item(3.5, "add"))
+    assert keyed(found)["floor_fill:3.500"].recommended == "fix"
+    found, _, _ = fill(None)
+    assert keyed(found)["floor_fill:3.500"].recommended is None
+    found, checks, _ = fill(_coverage_item(3.5, "add"), {"floor_coverage:3.500": {"answer": "void", "fingerprint": "fp-1"}})
+    assert "floor_fill:3.500" not in keyed(found) and any("答えてある" in c["detail"] for c in checks)
+
+
+def test_upper_floor_bays_near_void_cues_are_a_separate_question():
+    # 頁の合わせに梁の文字が 6 本要るので 3 間にする（真ん中の区画を抜き、その中に吹抜の手がかり）
+    found, _checks, _ = run(upper(nx=3), upper_records(cue=("void", 9.0, 3.0)))
+    rows = keyed(found)
+    assert "floor_fill:3.500" not in rows
+    assert rows["floor_fill:cue:3.500"].recommended is None and rows["floor_fill:cue:3.500"].fix["create"][0]["cues"]
+
+
+def test_fully_covered_upper_floors_and_levels_below_the_lowest_floor_ask_nothing():
+    found, checks, _ = run(upper(missing=()), upper_records())
+    assert not [row for row in found if row.key.endswith(":3.500")]
+    assert any(c["target"].startswith("2F") and c["result"] == "ok" for c in checks)
+    # 基礎の階（最も低い床より下）・屋上（梁が 1 方向だけで閉じない）は区画を作らない
+    assert not [row for row in found if row.key.endswith(":-0.400") or row.key.endswith(":7.000")]

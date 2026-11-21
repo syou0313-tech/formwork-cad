@@ -221,3 +221,14 @@ async def test_get_reads_without_writing_and_hides_other_organizations(
 
     assert (await client.get(f"/api/projects/{stranger.id}/questions", cookies=auth_cookies)).status_code == 404
     assert (await client.get(f"/api/projects/{project.id}/questions")).status_code == 401
+
+
+def test_upper_floor_slab_candidates_sit_with_the_slabs():
+    """床の候補のうち上の階の梁で閉じた区画（location.basis＝beams・2026-11-22）は「床板」の順。1 階の床は「基礎梁」の順"""
+    upper = _suspicion("floor_fill:3.500", "floor_fill", high=1.0)
+    upper["location"] = {"level_m": 3.5, "basis": "beams"}
+    lowest = _suspicion("floor_fill:0.000", "floor_fill", high=1.0)
+    lowest["location"] = {"level_m": 0.0}
+    rows = {r["id"]: r for r in _build(_readiness(items=[SETTINGS_ITEM]), watch={"suspicions": [upper, lowest]})["questions"]}
+    assert rows["watch:floor_fill:3.500"]["member"] == "slab"
+    assert rows["watch:floor_fill:0.000"]["member"] == "foundation_beam"

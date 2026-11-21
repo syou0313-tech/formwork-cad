@@ -191,6 +191,8 @@ def _watch_rows(watch: dict | None, unmapped: set[str]) -> list[dict]:
         if kind not in WATCH_STAGE:
             unmapped.add(kind)
         stage, member = WATCH_STAGE.get(kind, (5, "other"))
+        if kind == "floor_fill" and (item.get("location") or {}).get("basis") == "beams":
+            member = "slab"     # 上の階の床板の候補（梁で閉じた区画）は「床板」の順。1 階の床は「基礎梁」の順のまま
         options = {o.get("value"): o.get("label") for o in item.get("options") or []}
         recommended = item.get("recommended")
         rows.append(_row(stage, "watch", str(item.get("key")), item.get("title") or kind, member=member,

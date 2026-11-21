@@ -252,6 +252,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
     evidence = upstand_evidence(records, drawings)
     by_level = ({round(float(s.location["level_m"]), 3): s for s in coverage if s.location.get("level_m") is not None}
                 if coverage is not None else None)
+    lowest = next((m["level"] for m in measured if m.get("lowest_standing")), None)
     for m in measured:
         level = m["level"]
         floor_ids = set(m.get("floor_ids") or [])
@@ -269,7 +270,16 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
         # 作ると網羅の印が消え、手がかりの近くの区画・人が外した区画の質問がまとめて消えていた・岐阜 2026-11-14）
         short = ((item is not None) if by_level is not None else (
             m.get("coverage") is not None and m["coverage"] < t["reference_coverage_min"])) or bool(made)
-        if not (m.get("lowest_standing") and m.get("area", 0) > 0 and short) or not foundation:
+        # 上の階（最も低い床より上の階の床）: 床の網羅が「足りない」と言わなくても、その階の梁・壁・柱の芯で閉じた区画の
+        # うち床板の無い区画を聞く（2026-11-22・岐阜の 2〜4 階・屋上で、梁で閉じた区画の床板が読まれていなかった。床の網羅は
+        # 階の覆われ方で比べるので、ほかの階にも吹抜・階段のある建物では欠けに気づかない）。推奨は、床の網羅が「床板を足す」
+        # とした階か、その質問に「床板を足す」と答えた階だけ（区画が吹抜・開口かもしれない）
+        upper_level = (lowest is not None and level > lowest + t["column_end_tolerance_m"]
+                       and not (m.get("lowest_standing") and foundation))
+        if upper_level:
+            if not floor_ids or not any(b.type in SLAB_TYPES and b.floor_id in floor_ids for b in boxes):
+                continue
+        elif not (m.get("lowest_standing") and m.get("area", 0) > 0 and short) or not foundation:
             continue
         saved_answer = answers.get(f"{COVERAGE_KIND}:{level:.3f}")
         answered = saved_answer if isinstance(saved_answer, dict) else {}
@@ -283,12 +293,18 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
         # 出すが推奨を付けない（推奨を食い違わせない・人が外した区画に推奨を付け直さない）
         coverage_small = (by_level is not None and item is None and bool(made)) or (
             item is not None and item.recommended != "add" and not (fresh and answered.get("answer") == "add"))
+        if upper_level:
+            coverage_small = not ((item is not None and item.recommended == "add")
+                                  or (fresh and answered.get("answer") == "add"))
         if not floor_ids:
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
                                detail="この高さに階が無い（柱の端の高さ）ので、床の候補を作れない（階を足すと候補が出る）"))
             continue
-        lines = foundation + [b for b in boxes if b.type in LINE_TYPES and b.floor_id in floor_ids and b.id not in marked]
-        columns = [b for b in boxes if b.type == "COL" and abs(b.z0 - level) <= t["column_end_tolerance_m"]]
+        lines = ([] if upper_level else foundation) + [b for b in boxes if b.type in LINE_TYPES
+                                                       and b.floor_id in floor_ids and b.id not in marked]
+        # 柱は芯の線を閉じるための短い線。上の階は、その高さで立つ柱と終わる柱（屋上は立つ柱が無い）
+        columns = [b for b in boxes if b.type == "COL" and (abs(b.z0 - level) <= t["column_end_tolerance_m"] or (
+            upper_level and abs(b.z1 - level) <= t["column_end_tolerance_m"]))]
         bays = find_bays(_segments(lines, columns), tolerance=t["grid_tolerance_m"])
         # 今ある床板は、その階の床板だけ（基礎の階の耐圧スラブは、天端が床の高さに近くても 1 階の床ではない。
         # 岐阜の FS65 は 1FL-400 で、高さの幅 0.5m に入って 45 区画を外していた）
@@ -400,7 +416,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
         for group, cue in ((plain, False), (cued, True)):
             if group:
                 suspicions.append(_bay_suspicion(level, floor_id, floor_name, target, group, cue, symbol, thickness,
-                                                 bool(cue_unplaced), m, coverage_small))
+                                                 bool(cue_unplaced), m, coverage_small, upper_level))
         checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect",
                            detail=detail + f"・手がかりの近くの区画 {len(cued)}"))
     return suspicions, checks, filled_slabs
@@ -408,7 +424,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
 
 def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: str, group: list[dict], cue: bool,
                    symbol: str | None, thickness: float | None, cue_unplaced: bool, measured: dict,
-                   coverage_small: bool = False) -> Suspicion:
+                   coverage_small: bool = False, upper: bool = False) -> Suspicion:
     from .drawing_words import FLOOR_CUE_LABELS
 
     area = round(sum(c["area"] for c in group), 2)
@@ -429,32 +445,41 @@ def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: 
                        + "・".join(f"{FLOOR_CUE_LABELS.get(k, k)} {n} 区画" for k, n in sorted(counts.items())))
     elif cue_unplaced:
         details.append("床の無い所の手がかり（階段・EV など）が頁にあるが、位置を取れない（推奨は付けない）")
-    if coverage_small:
+    if coverage_small and upper:
+        details.append("床の網羅がこの階の床を「足りない」としていない（ほかの階と覆われ方が近い）。吹抜・開口の区画かも"
+                       "しれないので、足すかは区画ごとに確かめる（推奨は付けない）")
+    elif coverage_small:
         details.append("床の網羅の推奨が「床板を足す」でない（覆われていない範囲が小さい・作った床板で覆われた）。"
                        "足すかは区画ごとに確かめる（推奨は付けない）")
-    details.append("作った床板の下端と基礎梁の天端が離れる時は、続けて「基礎梁と床板の間」を聞く")
+    if not upper:
+        details.append("作った床板の下端と基礎梁の天端が離れる時は、続けて「基礎梁と床板の間」を聞く")
     recommended = "fix" if (not cue and thickness is not None and not cue_unplaced and not coverage_small) else None
     plan = [{"key": c["key"], "part": "slab", "floor_id": floor_id, "type": "SLB", "name": symbol or "床板",
              "x0": c["x0"], "y0": c["y0"], "x1": c["x1"], "y1": c["y1"], "area": c["area"], "top_m": c["top_m"],
 
              "thickness": thickness, "cues": [FLOOR_CUE_LABELS.get(k, k) for k in c["cues"]],
-             "because": f"床の候補の答え（{'手がかりの近くの区画' if cue else '基礎梁で閉じた区画'}）"}
+             "because": f"床の候補の答え（{'手がかりの近くの区画' if cue else ('梁で閉じた区画' if upper else '基礎梁で閉じた区画')}）"}
             for c in sorted(group, key=lambda c: c["key"])]
     key = f"{KIND}:{'cue:' if cue else ''}{level:.3f}"
     title = (f"床の無い所の手がかりの近くの区画（{floor_name}・{len(group)} 区画・{area:,.0f}㎡）" if cue
-             else f"{floor_name}の床板の候補（{len(group)} 区画・{area:,.0f}㎡）")
+             else f"{floor_name}の床板の候補（{'梁で閉じた区画・' if upper else ''}{len(group)} 区画・{area:,.0f}㎡）")
+    location = {"floors": measured.get("names"), "level_m": level, "floor_id": floor_id}
+    if upper:
+        location["basis"] = "beams"     # 質問の一覧で「床板」の順に並べる（1 階の床は「基礎梁」の順）
+    evidence = (f"{target}: {floor_name}の梁・壁・柱の芯で閉じた区画のうち、床板の無い区画（ほかの区画には床板がある）"
+                if upper else
+                f"{target}: 床の網羅で床板が足りない高さ。基礎梁・{floor_name}の梁・柱の芯で閉じた区画のうち、床板の無い区画")
     return Suspicion(
-        key=key, kind=KIND, title=title,
-        location={"floors": measured.get("names"), "level_m": level, "floor_id": floor_id},
-        evidence=f"{target}: 床の網羅で床板が足りない高さ。基礎梁・{floor_name}の梁・柱の芯で閉じた区画のうち、床板の無い区画"
-                 + ("（手がかりの近くは床が無いかもしれない）" if cue else "") + "。",
+        key=key, kind=KIND, title=title, location=location,
+        evidence=evidence + ("（手がかりの近くは床が無いかもしれない）" if cue else "") + "。",
         low_m2=None, high_m2=None, handling="ask",
         question=("区画に床板を足しますか。足す区画を選べます（外した区画は作りません）。作った床板は未確認で、読取確認で"
                   "確かめます。直した記録からまとめて取り消せます"),
         options=(Option("fix", f"床板を足す（選んだ区画・最大 {len(group)} 区画）", resolves=False),
                  Option("review", "読取確認で 1 区画ずつ足す・確かめる", resolves=False),
-                 Option("as_is", "足さない（床の網羅の質問で、吹抜・土間・別途を答える）", resolves=True)),
-        recommended=recommended, details=tuple(details), convention=CONVENTION,
+                 Option("as_is", "足さない（吹抜・開口などで床は無い）" if upper
+                        else "足さない（床の網羅の質問で、吹抜・土間・別途を答える）", resolves=True)),
+        recommended=recommended, details=tuple(details), convention=None if upper else CONVENTION,
         fix={"count": len(plan), "members": [], "create": plan, "choose": True, "thickness_required": thickness is None},
         fingerprint=fingerprint_of([KIND, key, [(p["key"], p["top_m"], p["thickness"]) for p in plan]]))
 
