@@ -1,0 +1,291 @@
+{
+ "commit": "b005dd72dc5cc19f215f4409bea0cb3edd4bb558",
+ "snapshot": "after-calc-20261121T073107Z-d94c148.sql.gz",
+ "started": "2026-11-22T02:18:52+0900",
+ "steps": {
+  "stack": {
+   "restore": {
+    "returncode": 0,
+    "seconds": 5.2
+   },
+   "alembic": "20261112_reasons_member_index"
+  },
+  "ui_exit": 0
+ },
+ "frontend_image": {
+  "tag": "formwork-cad-frontend:wq-b005dd7",
+  "id": "sha256:c8d0214292ae7bde64956e0d74123ec90261103718bec519be073e569b32e942"
+ },
+ "ui": {
+  "checks": [
+   {
+    "name": "GET の段が 1〜7 の順",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "GET の行が段の順",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "段 5 の部材の順（基礎 → 壁 → そのほか）",
+    "passed": true,
+    "detail": [
+     null,
+     "foundation",
+     "foundation_beam",
+     "foundation_beam",
+     "column",
+     "beam",
+     "beam",
+     "beam",
+     "beam",
+     "beam",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "slab",
+     "wall",
+     "wall",
+     "wall",
+     "other",
+     "other",
+     "other",
+     "other",
+     "other",
+     "other",
+     "other",
+     "other",
+     "other"
+    ]
+   },
+   {
+    "name": "読めなかった入口 0",
+    "passed": true,
+    "detail": []
+   },
+   {
+    "name": "「その他」から開く（GET 200）",
+    "passed": true,
+    "detail": 200
+   },
+   {
+    "name": "7 段の見出しが聞く順",
+    "passed": true,
+    "detail": [
+     "段 1建物の条件要確認 2",
+     "段 2通り芯答えが要る問いなし",
+     "段 3図面の割り当て要確認 8",
+     "段 4部材リスト要確認 5",
+     "段 5伏図の読取確認要確認 33",
+     "段 6積算と要確認要確認 3",
+     "段 7承認と帳票要確認 1"
+    ]
+   },
+   {
+    "name": "既定の絞り込みの行が GET の「済」以外と同じ（並びも）",
+    "passed": true,
+    "detail": {
+     "shown": 53,
+     "expected": 53
+    }
+   },
+   {
+    "name": "答えが要る問いの数と推奨なしの数が出る",
+    "passed": true,
+    "detail": "答えが要る問い 52（うち推奨なし 25）・全部で 70（最初に答える段: 1）"
+   },
+   {
+    "name": "1920×1080 ではみ出さない",
+    "passed": true,
+    "detail": {
+     "doc": true,
+     "inside": true,
+     "rows": true,
+     "width": 1152,
+     "height": 972
+    }
+   },
+   {
+    "name": "「すべて」で全部の行",
+    "passed": true,
+    "detail": {
+     "all": 70,
+     "expected": 70
+    }
+   },
+   {
+    "name": "「壁の質問を開く」で一覧が閉じて壁の質問が開く",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "2560×1440 ではみ出さない",
+    "passed": true,
+    "detail": {
+     "doc": true,
+     "inside": true,
+     "rows": true,
+     "width": 1152,
+     "height": 1296
+    }
+   },
+   {
+    "name": "page error 0",
+    "passed": true,
+    "detail": []
+   },
+   {
+    "name": "意図しない書込 0",
+    "passed": true,
+    "detail": []
+   }
+  ],
+  "page_errors": 0,
+  "unexpected_writes": [],
+  "measure": {
+   "seconds": 8.882,
+   "total": 70,
+   "summary": {
+    "total": 70,
+    "open": 52,
+    "open_without_recommended": 25,
+    "first_open_stage": 1
+   },
+   "stages": [
+    {
+     "stage": 1,
+     "title": "建物の条件",
+     "total": 2,
+     "open": 2
+    },
+    {
+     "stage": 2,
+     "title": "通り芯",
+     "total": 0,
+     "open": 0
+    },
+    {
+     "stage": 3,
+     "title": "図面の割り当て",
+     "total": 8,
+     "open": 8
+    },
+    {
+     "stage": 4,
+     "title": "部材リスト",
+     "total": 14,
+     "open": 5
+    },
+    {
+     "stage": 5,
+     "title": "伏図の読取確認",
+     "total": 42,
+     "open": 33
+    },
+    {
+     "stage": 6,
+     "title": "積算と要確認",
+     "total": 3,
+     "open": 3
+    },
+    {
+     "stage": 7,
+     "title": "承認と帳票",
+     "total": 1,
+     "open": 1
+    }
+   ],
+   "by_source": {
+    "settings": 2,
+    "floors": 1,
+    "watch": 58,
+    "readiness": 3,
+    "coverage": 1,
+    "reading": 1,
+    "walls": 1,
+    "scope": 2,
+    "approval": 1
+   },
+   "by_state": {
+    "default": 2,
+    "open": 50,
+    "done": 17,
+    "info": 1
+   },
+   "stage5_members": [
+    null,
+    "foundation",
+    "foundation_beam",
+    "foundation_beam",
+    "column",
+    "beam",
+    "beam",
+    "beam",
+    "beam",
+    "beam",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "slab",
+    "wall",
+    "wall",
+    "wall",
+    "other",
+    "other",
+    "other",
+    "other",
+    "other",
+    "other",
+    "other",
+    "other",
+    "other"
+   ],
+   "unmapped_kinds": [],
+   "failed_sources": []
+  }
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-21T17:20:35.573840+00:00"
+ },
+ "finished": "2026-11-22T02:20:35+0900"
+}
