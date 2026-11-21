@@ -7,6 +7,9 @@
 - 内法が 1 つの箱にならない区間（端に柱の面が無い・区間の途中に柱がある・上や下の部材の面の高さが区間の中で変わる・
   既にある壁と重なる）は作らず、理由を付けて聞く。既にある壁が答えの壁の形を覆う区間は作らず「既にある壁で数えた」
   （status "covered"）とする（段A の A-4・2026-11-19）。
+- 上下の面の切れ端のうち、端の柱の際の何も無い空きで、その柱の壁の向きの大きさより短い物は、面が柱の面まで続く
+  とみなして作り、``bridged`` に ``end_gap`` を付けて残す（2026-11-22・優先表 C5。梁・床板が柱の面の手前で止まって
+  読まれた所。計画 §10・§20）。区間の途中の空き・別の高さの部材が入る空き・柱の無い端の空きは今までどおり聞く。
 
 答えの高さの測り方（質問の文と同じ。この関数の決め）:
 - 腰壁の高さは、既定でその階の床の高さ（FL・``floor_level``）から上へ（``koshi_from="floor"``）。軸組図の寸法の
@@ -96,27 +99,61 @@ def _plan(axis: str, along: tuple[float, float], across: tuple[float, float]):
     return _rect(across[0], along[0], across[1], along[1])
 
 
-def _face_level(boxes: list[Box], footprint, upper: bool,
-                axis: str = "x") -> tuple[float | None, str | None, list[dict[str, float]], list[dict[str, Any]]]:
+def _face_level(boxes: list[Box], footprint, upper: bool, axis: str = "x",
+                ends: tuple[float, float] | None = None
+                ) -> tuple[float | None, str | None, list[dict[str, float]], list[dict[str, Any]]]:
     """壁の平面の矩形の真上（upper）または真下の部材の面の高さ。面が矩形全体を 1 つの高さで覆わなければ None と理由。
     3 つ目は、覆わない時の面の高さごとの覆う割合（近い順・高さで分けて聞く時の材料。覆わない残りは z=None）。
     4 つ目は、一番近い面が覆わない所の切れ端ごとの位置と大きさ（``_gaps``）。
 
     接する幅（``CONTACT_REACH_M``・2.25mm）より細い切れ端は、面が続いているとみなす（部材の接続の決まりと同じ・
     AI が読んだ位置の誤差で本当は接している部材の間にできる 0.5〜2mm のすき間。意図して空けるすき間は 20mm 以上）。
-    細い切れ端だけの時は面の高さを返し、4 つ目にその切れ端を残す（黙ってつながない）"""
+    細い切れ端だけの時は面の高さを返し、4 つ目にその切れ端を残す（黙ってつながない）。
+
+    ends（始めの端・終わりの端で、端の柱の壁の向きの大きさ。柱の無い端は 0）を渡すと、端の柱の際の切れ端
+    （矩形の片方の端だけに届く）で、その端の柱の大きさより短く、どの部材も入っていない（何も無い空き）物も
+    続いているとみなし、切れ端に ``end_gap``（"start"／"end"）を付ける（2026-11-22・梁や床板が柱の面の手前で止まって
+    読まれた所。梁は柱に取り付くので柱の面まで続く。閾値を新しく決めず、同じ区間の柱の大きさで測る）"""
     hits = [b for b in boxes if _plan_of(b).intersection(footprint).area > TOL * TOL]
     if not hits:
         return None, "none", [], []
     level = min(b.z0 for b in hits) if upper else max(b.z1 for b in hits)
     same = [b for b in hits if abs((b.z0 if upper else b.z1) - level) <= TOL]
-    gaps = _gaps(footprint.difference(unary_union([_plan_of(b) for b in same])), footprint, axis)
-    if any(not g["thin"] for g in gaps):
+    pieces = _gaps(footprint.difference(unary_union([_plan_of(b) for b in same])), footprint, axis, with_parts=True)
+    gaps = [g for g, _part in pieces]
+    if ends is not None:
+        length = _along_length(footprint, axis)
+        for gap, part in pieces:
+            side = _end_side(gap, length)
+            if (not gap["thin"] and side is not None and gap["length"] < ends[0 if side == "start" else 1]
+                    and not any(_plan_of(b).intersection(part).area > TOL * TOL for b in hits)):
+                gap["end_gap"] = side
+    if any(not g["thin"] and "end_gap" not in g for g in gaps):
         return None, "uneven", _levels(hits, footprint, upper), gaps
     return level, None, [], gaps
 
 
-def _gaps(rest, footprint, axis: str) -> list[dict[str, Any]]:
+def _along_length(footprint, axis: str) -> float:
+    x0, y0, x1, y1 = footprint.bounds
+    return (x1 - x0) if axis == "x" else (y1 - y0)
+
+
+def _end_side(gap: dict[str, Any], length: float) -> str | None:
+    """切れ端が矩形の片方の端だけに届けば、その端（"start"／"end"）。両端に届く・どちらにも届かない時は None"""
+    at_start = gap["from"] <= TOL
+    at_end = gap["from"] + gap["length"] >= length - TOL
+    if at_start == at_end:
+        return None
+    return "start" if at_start else "end"
+
+
+def _column_size(columns: list[Box], axis: str) -> float:
+    """端の柱の壁の向きの大きさ（m・端に柱が無ければ 0）"""
+    # 切れ端の長さと同じ丸め（0.1mm）で比べる（0.6 角の柱が 0.6000000000000005 になって 600mm の空きをつながない）
+    return round(max((_along(c, axis)[1] - _along(c, axis)[0] for c in columns), default=0.0), ROUND)
+
+
+def _gaps(rest, footprint, axis: str, with_parts: bool = False) -> list[Any]:
     """一番近い面が覆わない所の切れ端（面積が TOL² を超える物）ごとに、区間の始めの柱の面からの位置（from）・
     壁の向きの長さ（length）・厚さの向きの幅（width）（m・0.1mm）と、接する幅より細いか（thin）。位置の順。
     細い＝切れ端の縁を内側へ接する幅の半分ずつ、角を立てたまま（mitre）削ると何も残らない。部材の箱は軸に平行なので、
@@ -130,9 +167,11 @@ def _gaps(rest, footprint, axis: str) -> list[dict[str, Any]]:
             continue
         x0, y0, x1, y1 = part.bounds
         a0, a1, c0, c1 = (x0, x1, y0, y1) if axis == "x" else (y0, y1, x0, x1)
-        out.append({"from": round(a0 - (fx0 if axis == "x" else fy0), ROUND), "length": round(a1 - a0, ROUND),
-                    "width": round(c1 - c0, ROUND), "thin": part.buffer(-CONTACT_REACH_M / 2, join_style=2).is_empty})
-    return sorted(out, key=lambda g: g["from"])
+        out.append(({"from": round(a0 - (fx0 if axis == "x" else fy0), ROUND), "length": round(a1 - a0, ROUND),
+                     "width": round(c1 - c0, ROUND), "thin": part.buffer(-CONTACT_REACH_M / 2, join_style=2).is_empty},
+                    part))
+    out.sort(key=lambda item: item[0]["from"])
+    return out if with_parts else [g for g, _part in out]
 
 
 def _levels(hits: list[Box], footprint, upper: bool) -> list[dict[str, float]]:
@@ -402,12 +441,15 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
 
     # 2. 上下: 壁の平面の矩形の真上・真下の面が、区間全体で 1 つの高さか
     footprint = _plan(axis, (a0, a1), across)
-    z0, why0, levels0, gaps0 = _face_level(below, footprint, upper=False, axis=axis)
+    # 端の柱の際の何も無い空き（柱の大きさより短い）は、面が柱の面まで続くとみなす（``_face_level`` の ends）
+    ends = (_column_size(start_cols, axis), _column_size(end_cols, axis))
+    z0, why0, levels0, gaps0 = _face_level(below, footprint, upper=False, axis=axis, ends=ends)
     if z0 is None:
         return _ask("no_bottom" if why0 == "none" else "uneven_bottom",
                     "壁の下に床板・梁の天端が無い" if why0 == "none"
                     else "壁の下の天端の高さが区間の中で変わる（高さで分けて聞く）", levels=levels0, gaps=gaps0)
-    z1, why1, levels1, gaps1 = _face_level([b for b in above if b.z0 > z0 + TOL], footprint, upper=True, axis=axis)
+    z1, why1, levels1, gaps1 = _face_level([b for b in above if b.z0 > z0 + TOL], footprint, upper=True, axis=axis,
+                                           ends=ends)
     if z1 is None:
         return _ask("no_top" if why1 == "none" else "uneven_top",
                     "壁の上に梁・床板の下端が無い" if why1 == "none"
@@ -472,7 +514,8 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
         "openings_read": answer.kind != "full",
         "inner": {"length": round(length, ROUND), "height": round(height, ROUND),
                   "bottom": round(z0, ROUND), "top": round(z1, ROUND)},
-        # 接する幅より細いすき間をつないだ所（下・上の面ごと。無ければ空）。作った壁の値は変えない・聞く時と同じ形
+        # 接する幅より細いすき間・端の柱の際の何も無い空き（end_gap）をつないだ所（下・上の面ごと。無ければ空）。
+        # 作った壁の値は変えない・聞く時と同じ形
         "bridged": {"bottom": gaps0, "top": gaps1},
         "koshi_datum": {"from": answer.koshi_from,
                         "bottom_from_floor": None if floor_level is None else round(z0 - floor_level, ROUND)},
