@@ -14,7 +14,8 @@ if [ "$STAGE" != "c7" ]; then
   export FW_REHEARSAL_RESULT="$HERE/../$STAGE-deploy-prep/rehearsal-result.json"
   export FW_REHEARSAL_PRIVATE="$HOME/backups/formwork-cad/$STAGE-deploy-prep"
   python3 "$HERE/../completion-condition-1/run_ci_backend.py" "${STAGE}full" > "$LOGS/$STAGE-backend.log" 2>&1
-  echo "backend exit $?"
+  # run_ci_backend.py は試験が落ちても 0 で終わる（結果は最後の JSON の行）。その行の exit_code を出す（2026-11-22 C4）
+  echo "backend exit $? tests $(tail -1 "$LOGS/$STAGE-backend.log" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()).get("exit_code"))' 2>/dev/null)"
 fi
 FW_FRONT_OUT="$LOGS/$STAGE-frontend" FW_FRONT_TAG="$STAGE-" python3 "$HERE/../2026-11-15-after-v19/run_frontend_checks.py" \
   > "$LOGS/$STAGE-frontend.log" 2>&1
