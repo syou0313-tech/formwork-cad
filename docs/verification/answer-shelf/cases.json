@@ -10,6 +10,11 @@
    "source": "/home/syou/backups/formwork-cad/intake-20261111/trial-j/stack-j-db-after-answer-check-2.sql.gz",
    "sha256": "1afe05bc2d0f3cd4330951e47768e7aba6aad21b63b622bc13a7fbe92cc1ee2c",
    "what": "4 階建ての構造図一式（岐阜薬科大学）を試用の隔離環境で読み取り、読取確認と型枠の区分の決まり・元請の実績を入れた後の退避（2026-11-11）"
+  },
+  "reread-20261121": {
+   "source": "/home/syou/backups/formwork-cad/reread-20261121/reread-db-after-import.sql.gz",
+   "sha256": "34acad4d0b20d2816738bc954afb92ff3dc1ade4076162732f29a9d1d04ec9f8",
+   "what": "同じ構造図一式（岐阜薬科大学）の構造図 14 頁を、2026-11-21 に今の製品（3850820）と実際の AI で隔離環境の新しい案件へ一括取込した直後の退避（優先表 C2 (2)）。人の答え・型枠の区分の決まり・元請の実績は入っていない"
   }
  },
  "cases": [
@@ -100,6 +105,25 @@
    "compare_with": "structural-set-2093",
    "what_if": {"kind": "beams_on_grid", "types": ["GIR", "FGB"], "reach_m": 1.5,
                "why": "2026-11-18 計画 §12 の次の 1: 取込（place_line）は梁の芯が通り芯から図の長い辺の 0.3% を超えると読んだ位置のまま置く。両端が通りに付いた大梁・基礎梁の芯を一番近い通り芯へ動かして全部の再計算をし、structural-set-2093 の同じ版の全部の再計算と部材ごとに比べる（取込を変えずに数量への効きを測る。梁の区画から作った床板は動かない）"}
+  },
+  {
+   "id": "structural-set-reread-no-answers",
+   "title": "4 階建ての構造図一式を今の製品で読み直した案件（人の答えなし・名前を挙げた時だけ流す）",
+   "dump": "reread-20261121",
+   "drawings": {"source": "/home/syou/backups/formwork-cad/intake-20261111/src", "match": "sha256", "what": "受領資料の原本（中身の指紋が同じファイルを写す・非公開）"},
+   "project": "899deb30-8861-4cf3-afe6-50c202e215cf",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": {
+    "path": "answers/structural-set-2093/bill.json",
+    "source": "/home/syou/backups/formwork-cad/intake-20261111/answer/bill.json",
+    "sha256": "f8661fe669406c700d4883bd80ff8d90b42e60f1932fd09082bebf66fd6b2593"
+   },
+   "baseline": null,
+   "optional": true,
+   "confirm_as_read": {"default_level": true, "set_aside": true},
+   "note": "2026-11-21 優先表 C2 (3): 人の答えを入れない率を測る案件。製品は人が確認していない読取の部材を計算しない（1 回目の流し 20261121T040508Z は全部材が未計算で 0%）ので、人の訂正なしの最小の操作として、読取確認の「まとめて確認」と同じ要求で読取をそのまま確認済みにする（2026-11-11 の実測 2 と同じ仮の扱い: 高さの決まりが読めなかった部材は製品の既定の高さ・寸法が足りない部材は外す。件数は記録に残る）。そのほかは人が何も入れない（見張りの「直す」・部材の更新・図面を読んだ答え・壁の答え・型枠の区分の決まり・実績のどれも入れない）。区分の決まりが無いので、区分ごとの比は既定の区分に寄る。人の答えを入れた率は前の読みの structural-set-2093 で測る（その答えは部材 ID・図面 ID で書かれていて、この読みの部材に当たらない）"
   }
  ]
 }

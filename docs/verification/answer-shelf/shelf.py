@@ -153,6 +153,9 @@ BC = load_module("shelf_brackets", HERE / "bracket_check.py")
 SH = load_module("shelf_slab_hatch", HERE / "slab_hatch_check.py")
 # 1 階の床の区画を製品のコードを使わずに数える（2026-11-13・1 階の床の段）
 FB = load_module("shelf_floor_bays", HERE / "floor_bays_check.py")
+# 読取をそのまま確認済みにする（読取確認の「まとめて確認」と同じ要求・人の訂正なし。2026-11-11 実測 2 の道具を使う）
+sys.path.insert(0, str(HERE.parent / "2026-11-11-real-reading"))
+CT = load_module("shelf_confirm", HERE.parent / "2026-11-11-real-reading" / "confirm_trial.py")
 HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()).hexdigest()
 E.PREFIX = "fwshelf-"
 E.NET = E.PREFIX + "net"
@@ -220,6 +223,8 @@ def case_digest(meta, case):
         material["wall_answers_file"] = case["wall_answers_file"]["sha256"]
     if case.get("what_if"):   # 仮定の写し（2026-11-18）。仮定を変えたら前の計算後の写しを使わない
         material["what_if"] = case["what_if"]
+    if case.get("confirm_as_read"):   # 読取をそのまま確認済みにする（2026-11-21 C2 (3)）
+        material["confirm_as_read"] = case["confirm_as_read"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -482,6 +487,60 @@ def apply_changes(case, url, token, record):
                               {"changes": change["changes"], "expected": change["expected"]})
         assert status == 200, body[:400]
     record["member_changes"] = len(changes)
+
+
+class _ConfirmApi:
+    """confirm_trial.send が使う形（request → (状態, 中身)）で、隔離環境の API を呼ぶ"""
+    def __init__(self, url, token):
+        self.url, self.token = url, token
+
+    def request(self, method, path, body=None, timeout=180):
+        return E.call(self.url, self.token, method, path, body, timeout=timeout)
+
+
+def confirm_as_read(case, url, token, pid):
+    """読取をそのまま確認済みにする（2026-11-21 C2 (3)・人の答えを入れない率）。製品は人が確認していない読取の部材を
+    計算しない（積算の前の点検の INPUT_REVIEW_REQUIRED）ので、人の訂正なしの最小の操作＝読取確認の「まとめて確認」と同じ要求
+    （PATCH /api/floors/{階}/members/batch）を送る。2026-11-11 の実測 2（confirm_trial.py）と同じ仮の扱い:
+    default_level … 高さの決まりが読めなかった部材に製品の既定の高さを入れて確認する
+    set_aside … 寸法が足りず数量を出せない部材を削除の印で外す（残すと階ごと数量が止まる）。どちらも件数を残す"""
+    spec = case["confirm_as_read"]
+    default_level, set_aside = bool(spec.get("default_level")), bool(spec.get("set_aside"))
+    api = _ConfirmApi(url, token)
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}", timeout=600)
+    assert status == 200, f"案件の読み出しが {status}: {body[:300]}"
+    project = json.loads(body)
+    basis = project.get("quantity_basis") or "design"
+    out = dict(default_level=default_level, set_aside=set_aside, verdicts=collections.Counter(),
+               requested=0, confirmed=0, failed=0, set_aside_count=0, set_aside_by_type=collections.Counter())
+    for floor in project.get("floors") or []:
+        items, aside = [], []
+        for member in floor.get("members") or []:
+            verdict, top = CT.classify(member, default_level)
+            out["verdicts"][verdict] += 1
+            if verdict == "missing_dimensions" and set_aside:
+                aside.append(member)
+            if verdict not in ("confirm", "confirm_with_default_level"):
+                continue
+            review, seen = CT.review_for(member, basis, top)
+            items.append({"member_id": member["id"], "changes": {"properties": {"input_review": review}},
+                          "expected": {"properties": {"input_review": seen}}, "confirm_input": True,
+                          "expected_input_fingerprint": (member.get("input_status") or {}).get("input_fingerprint")})
+        failures = []
+        for start in range(0, len(items), CT.BATCH):
+            out["confirmed"] += CT.send(api, floor["id"], items[start:start + CT.BATCH], failures)
+        out["requested"] += len(items)
+        out["failed"] += len(failures)
+        for start in range(0, len(aside), CT.BATCH):
+            chunk = aside[start:start + CT.BATCH]
+            status, body = E.call(url, token, "PATCH", f"/api/floors/{floor['id']}/members/bulk-update",
+                                  {"member_ids": [m["id"] for m in chunk], "updates": {"is_deleted": True}}, timeout=600)
+            assert status == 200, f"外す要求が {status}: {body[:300]}"
+            out["set_aside_count"] += int(json.loads(body).get("updated_count") or 0)
+            out["set_aside_by_type"].update(m.get("type") for m in chunk)
+    assert out["failed"] == 0, f"まとめて確認で断られた部材が {out['failed']} 件"
+    out["verdicts"], out["set_aside_by_type"] = dict(out["verdicts"]), dict(out["set_aside_by_type"])
+    return out
 
 
 def watch_answers(case):
@@ -1635,6 +1694,8 @@ def run_case(meta, case, fast, commit, stamp, note):
         if not fast:
             if case.get("what_if"):   # 仮定の写し: 人の答えを入れる前に、読取の後の写しを仮定どおりに直す
                 record["what_if"] = apply_what_if(case, pid)
+            if case.get("confirm_as_read"):   # 人の訂正なしで読取を確認済みにする（人の答えより先）
+                record["confirm_as_read"] = confirm_as_read(case, url, token, pid)
             apply_changes(case, url, token, record)
             if case.get("watch_fixes"):
                 # 見張りの「直す」は図面の文字の手がかりで決まるので、先に読ませてから答える（計算の前）
@@ -1751,6 +1812,8 @@ def public_summary(record):
         out["handcalc_cached"] = record["handcalc"]["cached"]
     if record.get("contact_marks"):
         out["contact_marks"] = record["contact_marks"]
+    if record.get("confirm_as_read"):
+        out["confirm_as_read"] = record["confirm_as_read"]   # 件数だけ（部材の名前を含まない）
     if record.get("what_if"):
         out["what_if"] = record["what_if"]   # 件数だけ（部材の名前・位置を含まない）
     if record.get("watch_fixes"):
