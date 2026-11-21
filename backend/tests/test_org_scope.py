@@ -1763,6 +1763,11 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          DENIED),
         ("GET /api/projects/{project_id}/drawing-coverage", f"/api/projects/{p}/drawing-coverage",
          DENIED),
+        # C4（2026-11-21〜22）: 壁の質問の表と質問の一覧（読むだけ）。他社の案件は 404
+        ("GET /api/projects/{project_id}/wall-questions", f"/api/projects/{p}/wall-questions",
+         DENIED),
+        ("GET /api/projects/{project_id}/questions", f"/api/projects/{p}/questions",
+         DENIED),
         ("GET /api/projects/{project_id}/schedules", f"/api/projects/{p}/schedules",
          DENIED),
         ("GET /api/projects/{project_id}/snapshots", f"/api/projects/{p}/snapshots",

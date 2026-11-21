@@ -25,6 +25,7 @@ import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { CalculationSettingsDialog } from '@/features/calculation-settings/CalculationSettingsDialog';
 import { WatchDialog } from '@/features/watch/WatchDialog';
 import { WallQuestionsDialog } from '@/features/wall-questions/WallQuestionsDialog';
+import { QuestionListDialog } from '@/features/question-list/QuestionListDialog';
 import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
 import { SaveStatusIndicator } from '@/components/SaveStatusIndicator';
 import { MemberConflictDialog } from '@/components/MemberConflictDialog';
@@ -74,6 +75,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     } = useProjectStore();
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
+    const setQuestionListOpen = useProjectStore(s => s.setQuestionListOpen);
     const { logout, user } = useAuthStore();
 
     const openCalculationSettings = () => {
@@ -83,6 +85,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const openWallQuestions = () => {
         if (toolsMenuRef.current) toolsMenuRef.current.open = false;
         setWallQuestionsOpen(true);
+    };
+    const openQuestionList = () => {
+        if (toolsMenuRef.current) toolsMenuRef.current.open = false;
+        setQuestionListOpen(true);
     };
 
     // データ読み込み（プロジェクト + 部材）
@@ -245,6 +251,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
                             <div className="h-px bg-border my-1" />
                             <div className="px-2 text-[10px] text-muted-foreground">この案件の数え方</div>
+                            {/* 質問の一覧（C4・2026-11-22）。今ある確かめの結果を聞く順（建物の条件 → … → 承認と帳票）に並べる */}
+                            <button onClick={openQuestionList}
+                                title="建物の条件・通り芯・図面の割り当て・部材リスト・伏図・積算・承認の順に、答えが要る問いを並べる"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                📋 質問の一覧（聞く順）
+                            </button>
                             {/* 積算の設定（2026-11-11）。既定は基準どおり。建物の条件で変わる扱いだけ選ぶ */}
                             <button onClick={openCalculationSettings}
                                 title="構造の種類・同じ種類の部材が交わる所・基礎梁と柱の取り合い・別の階の部材との重なりを選ぶ"
@@ -371,6 +383,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             {isHydrated && <CalculationSettingsDialog />}
             {isHydrated && <WatchDialog />}
             {isHydrated && <WallQuestionsDialog />}
+            {isHydrated && <QuestionListDialog onRunCalculation={() => { void onCalculateClick(); }} />}
 
             {/* エラーモーダル（ストアの error state を監視） */}
             <ErrorModal />

@@ -899,6 +899,47 @@ export const wallAnswersApi = {
         (await api.put(`/api/projects/${projectId}/wall-answers`, { answers })).data,
 };
 
+// 質問の一覧（C4・2026-11-22）。今ある入口（積算準備・確定前の確認・見張り・壁の質問・頁の確かめ）の結果に、
+// 聞く順の 7 段と段 5 の部材の順を付けて並べた物（読むだけ。新しい判定はしない）
+export type QuestionState = 'open' | 'default' | 'done' | 'info';
+export type QuestionTarget =
+    | 'calculation_settings' | 'watch' | 'wall_questions' | 'reading_review' | 'readiness' | 'import_wizard'
+    | 'calculate' | 'approval' | 'drawing_coverage' | 'floor_settings';
+export interface QuestionRow {
+    id: string;
+    stage: number;
+    stage_title: string;
+    member: string | null;
+    member_title: string | null;
+    source: 'settings' | 'floors' | 'readiness' | 'scope' | 'watch' | 'walls' | 'coverage' | 'reading' | 'approval';
+    key: string;
+    title: string;
+    detail: string | null;
+    count: number | null;
+    state: QuestionState;
+    /** 推奨の答え（無ければ null＝画面は「推奨なし」） */
+    recommended: string | null;
+    target: QuestionTarget | null;
+    target_key: string | null;
+    level: string | null;
+    low_m2: number | null;
+    high_m2: number | null;
+}
+export interface QuestionList {
+    version: number;
+    stages: Array<{ stage: number; title: string; total: number; open: number }>;
+    questions: QuestionRow[];
+    summary: { total: number; open: number; open_without_recommended: number; first_open_stage: number | null };
+    /** 段の表に無い見張りの種類（段 5「そのほか」に置いた） */
+    unmapped_kinds: string[];
+    /** 読めなかった入口（ほかの行は出している） */
+    failed_sources: Array<{ source: string; label_ja: string; error: string }>;
+}
+export const questionListApi = {
+    get: async (projectId: string): Promise<QuestionList> =>
+        (await api.get<QuestionList>(`/api/projects/${projectId}/questions`)).data,
+};
+
 // 補助項目の上書き API（2026-08-03 段階3-3）
 // 自動算出値（係数は暫定1.0）を人が理由付きで直せるようにする。
 // 上書きは別テーブルに保存され、再計算しても消えない。

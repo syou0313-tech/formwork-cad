@@ -1,0 +1,217 @@
+/**
+ * 質問の一覧（C4・2026-11-22・優先表「質問の一覧が上流順に出る」）
+ *
+ * 今ある検査（積算準備・確定前の確認・見張り・壁の質問・頁の確かめ）の結果を、聞く順の 7 段
+ * （建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票）で 1 本に並べる。
+ * - 表は `GET /api/projects/{id}/questions`（読むだけ。新しい判定はしない）。ここでは答えない
+ * - 行から今ある画面（積算の設定・見落としの疑い・壁の質問・読取の確認・積算の実行）へ移る。開けない画面は場所を案内する
+ * - 推奨の答えが無い問いは「推奨なし」と出す（推奨を作るのは後の段）
+ *
+ * 開くのはヘッダーの「その他」。開閉はストアが持つ。
+ */
+'use client';
+
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { formatApiError } from '@/constants/errorMessages';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
+import { questionListApi, type QuestionList, type QuestionRow } from '@/services/api';
+import { useProjectStore } from '@/store/useProjectStore';
+import {
+    FILTER_LABELS, OPEN_LABELS, STATE_LABELS, WHERE_LABELS, amountText, groupByStage, isDirect, isOpen,
+    type QuestionFilter,
+} from './questionListModel';
+
+export const QuestionListDialog: React.FC<{ onRunCalculation?: () => void }> = ({ onRunCalculation }) => {
+    const open = useProjectStore(s => s.questionListOpen);
+    const projectId = useProjectStore(s => s.currentProject?.id);
+    if (!open || !projectId) return null;
+    // 案件が変わったら作り直す（前の案件の表を持ち越さない）
+    return <QuestionListBody key={projectId} projectId={projectId} onRunCalculation={onRunCalculation} />;
+};
+
+const STATE_CLASS: Record<QuestionRow['state'], string> = {
+    open: 'border-amber-600 bg-amber-950/50 text-amber-200',
+    default: 'border-sky-700 bg-sky-950/50 text-sky-200',
+    done: 'border-emerald-800 bg-emerald-950/40 text-emerald-300',
+    info: 'border-gray-600 bg-gray-800 text-gray-300',
+};
+
+function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; onRunCalculation?: () => void }) {
+    const setOpen = useProjectStore(s => s.setQuestionListOpen);
+    const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
+    const setWatchOpen = useProjectStore(s => s.setWatchOpen);
+    const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
+    const [data, setData] = useState<QuestionList | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [filter, setFilter] = useState<QuestionFilter>('open');
+    const mounted = useRef(true);
+    useEffect(() => () => { mounted.current = false; }, []);
+    const close = useCallback(() => setOpen(false), [setOpen]);
+    useEscapeToClose(close, true);
+    const dialogRef = useRef<HTMLDivElement | null>(null);
+    useEffect(() => { dialogRef.current?.focus(); }, []);
+    const titleId = useId();
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        try {
+            const result = await questionListApi.get(projectId);
+            if (mounted.current) { setData(result); setError(null); }
+        } catch (e) {
+            if (mounted.current) setError(formatApiError(e, '質問の一覧を読めませんでした'));
+        } finally {
+            if (mounted.current) setLoading(false);
+        }
+    }, [projectId]);
+    useEffect(() => { void load(); }, [load]);
+
+    const groups = useMemo(
+        () => (data ? groupByStage(data.stages, data.questions, filter) : []), [data, filter]);
+
+    /** 今ある画面へ移る（一覧は閉じる。戻る時は「その他」から開き直す） */
+    const go = (row: QuestionRow) => {
+        if (row.target === 'calculation_settings') setCalculationSettingsOpen(true);
+        else if (row.target === 'watch') setWatchOpen(true);
+        else if (row.target === 'wall_questions') setWallQuestionsOpen(true);
+        else if (row.target === 'calculate') onRunCalculation?.();
+        else return;
+        close();
+    };
+
+    const summary = data?.summary;
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                tabIndex={-1}
+                data-testid="question-list-dialog"
+                className="flex h-[90vh] w-full max-w-6xl flex-col rounded-lg border border-gray-700 bg-gray-900 text-[13px] text-gray-100 shadow-2xl outline-none"
+            >
+                <header className="flex items-start gap-3 border-b border-gray-700 px-5 py-3">
+                    <div className="min-w-0 flex-1">
+                        <h2 id={titleId} className="text-base font-bold">質問の一覧（聞く順）</h2>
+                        <p className="mt-0.5 leading-relaxed text-gray-300">
+                            建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票 の順に、
+                            今ある確かめの結果を並べています。答えは各行の画面で入れます（この一覧は読むだけです）。
+                        </p>
+                    </div>
+                    <button type="button" onClick={() => void load()} disabled={loading}
+                        className="rounded border border-gray-600 px-2 py-1 text-gray-200 hover:bg-gray-800 disabled:opacity-40">
+                        読み直す
+                    </button>
+                    <button type="button" onClick={close} aria-label="質問の一覧を閉じる"
+                        className="px-1 text-gray-400 hover:text-gray-100">✕</button>
+                </header>
+                {summary && (
+                    <div className="border-b border-gray-800 px-5 py-2 leading-relaxed" data-testid="question-list-summary">
+                        <p>
+                            答えが要る問い {summary.open}（うち推奨なし {summary.open_without_recommended}）・全部で {summary.total}
+                            {summary.first_open_stage != null && (
+                                <span className="text-gray-400">（最初に答える段: {summary.first_open_stage}）</span>
+                            )}
+                        </p>
+                        {(data?.failed_sources ?? []).length > 0 && (
+                            <p className="text-amber-200" data-testid="question-list-failed">
+                                読めなかった確かめ: {(data?.failed_sources ?? []).map(f => f.label_ja).join('・')}
+                                。この確かめの問いは一覧に出ていません（ほかの問いは出しています）。
+                            </p>
+                        )}
+                        {(data?.unmapped_kinds ?? []).length > 0 && (
+                            <p className="text-gray-400">
+                                段の決まっていない見張りの種類（段 5「そのほか」に置きました）: {(data?.unmapped_kinds ?? []).join('・')}
+                            </p>
+                        )}
+                    </div>
+                )}
+                <div className="flex items-center gap-2 border-b border-gray-800 px-5 py-2">
+                    <div role="group" aria-label="絞り込み" className="flex gap-1">
+                        {(Object.keys(FILTER_LABELS) as QuestionFilter[]).map(key => (
+                            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
+                                className={`rounded border px-2 py-1 ${filter === key
+                                    ? 'border-sky-500 bg-sky-900/60 text-sky-100'
+                                    : 'border-gray-600 text-gray-300 hover:bg-gray-800'}`}>
+                                {FILTER_LABELS[key]}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+                    {loading && !data && <p className="text-gray-400">読み込み中…（大きな案件では数秒かかります）</p>}
+                    {error && <p role="alert" className="text-red-300">{error}</p>}
+                    {groups.map(group => (
+                        <section key={group.stage} className="mb-3" aria-label={`段 ${group.stage} ${group.title}`}
+                            data-testid={`question-stage-${group.stage}`}>
+                            <h3 className="mb-1 flex items-baseline gap-2 border-b border-gray-800 pb-1 font-bold">
+                                <span className="text-gray-400">段 {group.stage}</span>
+                                <span>{group.title}</span>
+                                <span className={group.open ? 'text-amber-300' : 'text-emerald-300'}>
+                                    {group.open ? `要確認 ${group.open}` : '答えが要る問いなし'}
+                                </span>
+                            </h3>
+                            {group.rows.length === 0 ? (
+                                <p className="pl-2 text-gray-500">
+                                    {filter === 'open' ? 'この段で残っている問いはありません' : 'この段の問いはありません'}
+                                </p>
+                            ) : (
+                                <ul className="flex flex-col gap-1">
+                                    {group.rows.map(row => (
+                                        <QuestionItem key={row.id} row={row} projectId={projectId} onGo={go}
+                                            canCalculate={!!onRunCalculation} />
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function QuestionItem({ row, projectId, onGo, canCalculate }: {
+    row: QuestionRow; projectId: string; onGo: (row: QuestionRow) => void; canCalculate: boolean;
+}) {
+    const amount = amountText(row);
+    const direct = isDirect(row.target) && (row.target !== 'calculate' || canCalculate);
+    return (
+        <li className="flex items-start gap-3 rounded border border-gray-800 px-3 py-2" data-testid={`question-${row.id}`}>
+            <span className={`mt-0.5 shrink-0 rounded border px-1.5 text-[12px] ${STATE_CLASS[row.state]}`}>
+                {STATE_LABELS[row.state]}
+            </span>
+            <div className="min-w-0 flex-1">
+                <p className="font-medium">
+                    {row.member_title && <span className="mr-1 text-gray-400">［{row.member_title}］</span>}
+                    {row.title}
+                    {row.count != null && <span className="ml-1 text-gray-400">（{row.count}）</span>}
+                    {amount && <span className="ml-2 text-amber-200">{amount}</span>}
+                </p>
+                {row.detail && <p className="mt-0.5 leading-relaxed text-gray-300">{row.detail}</p>}
+                {isOpen(row) && (
+                    <p className={`mt-0.5 ${row.recommended ? 'text-sky-200' : 'text-gray-500'}`}>
+                        {row.recommended ? `推奨: ${row.recommended}` : '推奨なし'}
+                    </p>
+                )}
+            </div>
+            <div className="w-56 shrink-0 text-right">
+                {row.target === 'reading_review' ? (
+                    <Link href={`/projects/${projectId}/review`}
+                        className="inline-block rounded border border-emerald-700 px-2 py-1 text-emerald-200 hover:bg-emerald-900/50">
+                        {OPEN_LABELS.reading_review}
+                    </Link>
+                ) : direct && row.target ? (
+                    <button type="button" onClick={() => onGo(row)}
+                        className="rounded border border-sky-700 px-2 py-1 text-sky-200 hover:bg-sky-900/50">
+                        {OPEN_LABELS[row.target as keyof typeof OPEN_LABELS]}
+                    </button>
+                ) : row.target && !isDirect(row.target) ? (
+                    <span className="text-[12px] leading-snug text-gray-400">{WHERE_LABELS[row.target]}</span>
+                ) : null}
+            </div>
+        </li>
+    );
+}

@@ -83,6 +83,16 @@ def derive_next_action(items: list[dict]) -> dict:
             "hint_ja": "数量は最新です。画面下の「内訳書」タブで確認・出力できます"}
 
 
+async def _org_project(db: AsyncSession, project_id: UUID, org_id: UUID) -> Project:
+    result = await db.execute(
+        select(Project).where(Project.id == project_id)
+        .where(Project.organization_id == org_id))
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
 @router.get("/projects/{project_id}/readiness")
 async def get_readiness(
     project_id: UUID,
@@ -91,13 +101,14 @@ async def get_readiness(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
 ):
-    result = await db.execute(
-        select(Project).where(Project.id == project_id)
-        .where(Project.organization_id == org_id))
-    project = result.scalar_one_or_none()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+    return await readiness_of(db, await _org_project(db, project_id, org_id), threshold)
 
+
+async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.7, *,
+                       coverage: dict | None = None, watch: dict | None = None) -> dict:
+    """積算準備の本体（呼出元で組織の範囲を確かめた案件だけ）。coverage・watch を渡すと、確定前の確認で
+    頁の確かめと見張りを流し直さない（質問の一覧が同じ結果を使う・2026-11-22 C4）"""
+    project_id = project.id
     items: list[dict] = []
 
     def add(key: str, level: str, label: str, count=None, hint: str | None = None):
@@ -359,7 +370,7 @@ async def get_readiness(
             add("last_import", "warning", "直近の取込が失敗しています",
                 None, r.get("message"))
 
-    scope = await project_calculation_scope(db, project)
+    scope = await project_calculation_scope(db, project, coverage=coverage, watch=watch)
 
     # --- 高さが同じ階（2026-11-11） ---
     # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。
@@ -441,3 +452,44 @@ async def get_readiness(
             "requires_scope_review": scope["summary"]["requires_scope_review"],
         },
     }
+
+
+@router.get("/projects/{project_id}/questions")
+async def get_questions(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """質問の一覧（C4・2026-11-22。読むだけ。承認済みの案件も読める）。他社の案件は 404。
+
+    今ある入口（積算準備・確定前の確認・見張り・壁の質問・頁の確かめ）の結果に、聞く順の 7 段と段 5 の部材の順を
+    付けて 1 本に並べる。新しい判定はしない（段の付け方は services/question_list.py）。見張りと頁の確かめは 1 回だけ流す
+    """
+    from src.db.models import Floor
+    from src.services.calculation_constants import QUANTITY_OPTION_LABELS, QUANTITY_OPTION_TITLES
+    from src.services.drawing_coverage_review import project_drawing_coverage
+    from src.services.question_list import build_question_list
+    from src.services.wall_questions import wall_questions
+    from src.services.watches.service import run_watches
+
+    project = await _org_project(db, project_id, org_id)
+    coverage = await project_drawing_coverage(db, project)
+    watch = await run_watches(db, project)
+    readiness = await readiness_of(db, project, coverage=coverage, watch=watch)
+    floors = (await db.execute(select(Floor.name).where(Floor.project_id == project_id)
+                               .where(Floor.story_height.is_(None)).order_by(Floor.elevation, Floor.name))).scalars().all()
+    failed: list[dict] = []
+    walls = None
+    try:
+        # 壁の質問は最後に読む（読めなくても、ほかの行は出す。理由を failed_sources に残す）
+        walls = await wall_questions(db, project_id, project.settings)
+    except Exception as exc:  # noqa: BLE001 — 1 つの入口の失敗で一覧全体を止めない
+        logger.exception("質問の一覧: 壁の質問を読めませんでした project=%s", project_id)
+        failed.append({"source": "walls", "label_ja": "壁の質問", "error": type(exc).__name__})
+    settings = project.settings or {}
+    return build_question_list(
+        readiness, watch=watch, coverage=coverage, walls=walls, floors_without_height=list(floors),
+        explicit_settings={key for key in QUANTITY_OPTION_DEFAULTS if key in settings},
+        approved=settings.get("status") == "approved",
+        option_titles=QUANTITY_OPTION_TITLES, option_labels=QUANTITY_OPTION_LABELS, failed_sources=failed)

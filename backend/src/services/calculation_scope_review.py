@@ -343,15 +343,18 @@ def _watch_record(watch: dict | None) -> dict | None:
             "suspicions": [{key: row.get(key) for key in keep} for row in watch.get("suspicions") or []]}
 
 
-async def project_calculation_scope(db, project) -> dict:
-    """呼出元で組織のアクセスを確認済みの案件だけを読む。保存値は更新しない。"""
+async def project_calculation_scope(db, project, *, coverage: dict | None = None, watch: dict | None = None) -> dict:
+    """呼出元で組織のアクセスを確認済みの案件だけを読む。保存値は更新しない。
+    coverage・watch は同じ要求の中で作った頁の確かめ・見張りの結果（渡さなければここで作る）"""
     rows = [dict(row) for row in
             (await db.execute(_MEMBERS, {"pid": str(project.id),
                                          **geometry_option_params(project.settings)})).mappings().all()]
     from src.services.member_evidence_review import attach_evidence_source_contexts
     await attach_evidence_source_contexts(db, rows, project.id)
-    from src.services.drawing_coverage_review import project_drawing_coverage
-    coverage = await project_drawing_coverage(db, project)
-    from src.services.watches.service import run_watches
-    watch = await run_watches(db, project)
+    if coverage is None:
+        from src.services.drawing_coverage_review import project_drawing_coverage
+        coverage = await project_drawing_coverage(db, project)
+    if watch is None:
+        from src.services.watches.service import run_watches
+        watch = await run_watches(db, project)
     return build_scope_review(project, rows, coverage=coverage, watch=watch)
