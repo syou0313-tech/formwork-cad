@@ -179,6 +179,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("test_drawing_text_reading.py", "test_label_anchored_extraction.py", "test_watch_beam_tops.py",
                        "test_unplaced_labels.py", "test_reading_checks.py"),
                       found_in="実務の構造図一式（4 階建て）の 2〜R 階の伏図"),
+    # 40（2026-11-21 第 53 回に文書へ足し、正本への写しが漏れていた＝2026-11-22 C4 の全体試験で見つけた）。区分の答え方と
+    # 設備基礎の寸法を聞く場所は C5 で付ける。それまで扱い無し（見分ける所・試験は空）
+    DrawingConvention(40, "構造図一式には、型枠の区分（打放・化粧打放）の範囲と設備基礎の大きさが描かれない。特記仕様に「打放し仕上げの種別及び仕上がりの平たんさの種別は、意匠図による」（6.2.5）と書かれ、設備基礎は伏図に位置の印（「印は、設備基礎を示す」）だけがあり、配筋要領図に「B, L, H 寸法は意匠図による」と書かれる。パラペットの天端は伏図でなく軸組図に書かれる（「パラペット天端レベルは、軸組図による」）", False, (), (),
+                      found_in="実務の構造図一式（4 階建て）の特記・伏図の凡例・設備基礎配筋要領図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
