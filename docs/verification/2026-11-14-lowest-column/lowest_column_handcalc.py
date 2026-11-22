@@ -161,7 +161,9 @@ def place(c, columns, members, option="highest", lowest_floors=None, setting="st
         return sorted((e, name) for e, name in column_floors if m.z1 + REACH < e < c.z0 - REACH)
 
     fgb_all = [m for m in members if m.kind == "FGB" and not m.extra.get("upstand") and _plan_touch(c, m)]
-    ftg_all = [m for m in members if m.kind == "FTG" and _plan_touch(c, m)]
+    # 独立基礎は柱の下の物（上面が柱の下端＋接する幅より上でない）。設備基礎は柱の基礎でない（2026-11-22・第 75 回）
+    ftg_all = [m for m in members if m.kind == "FTG" and not m.extra.get("equipment") and m.z1 <= c.z0 + REACH
+               and _plan_touch(c, m)]
     base_all = [m for m in members if is_base(m) and _plan_overlap(c, m)]
     use = (lambda m: True) if option == "far" else (lambda m: not between(m))
     fgb, ftg, base = [m for m in fgb_all if use(m)], [m for m in ftg_all if use(m)], [m for m in base_all if use(m)]
@@ -511,6 +513,10 @@ def all_cases():
                 foundation_beams(-0.4) + [Box("FTG", "F1", -0.5, 0.5, -0.5, 0.5, -2.6, -1.4)], setting="standard")
     out += case("K5b 独立基礎 F1（1.0×1.0・上面 1FL-2200＝基礎梁の下端より下）と四方の基礎梁", [column()],
                 foundation_beams(-0.4) + [Box("FTG", "F1", -0.5, 0.5, -0.5, 0.5, -3.0, -2.2)], setting="standard")
+    out += case("K12a K1 の形で、上の階（3F）の設備基礎 0.6 角が柱の平面に重なる（柱の基礎にしない）", [column()],
+                cross + [Box("FTG", "EQ1", -0.3, 0.3, -0.3, 0.3, 8.0, 8.6, {"floor": "3F", "floor_elev": 8.0})], **std)
+    out += case("K12b K1 の形で、柱の下の設備基礎（区分が設備基礎）は柱の基礎にしない", [column()],
+                cross + [Box("FTG", "EQ2", -0.3, 0.3, -0.3, 0.3, -1.4, -0.8, {"equipment": True})], **std)
     out += case("K6 基礎梁の幅 0.8（柱の面に当たる端が 1.2㎡ ＞ 1.0㎡）・柱の面で終わる・独立基礎なし", [column()],
                 foundation_beams(-0.4, width=0.8), **std)
     out += case("K7 答えた底盤 FS1（天端 1FL-600）だけ（基礎柱なし）", [column()], [base], setting="standard")

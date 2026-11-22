@@ -87,7 +87,7 @@ CLASS_ORDER = list(CLASS_NAMES)
 HAND_ROWS_SQL = """
 select coalesce(json_agg(row_to_json(t) order by t.type, t.name, t.id), '[]'::json) from (
   select m.id::text as id, m.type, m.name, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z,
-         coalesce(m.is_deleted,false) as is_deleted, m.bottom_face_policy, m.properties,
+         coalesce(m.is_deleted,false) as is_deleted, m.bottom_face_policy, m.properties, m.location_type::text as location_type,
          f.name as floor_name, f.elevation, f.project_id::text as project_id,
          (select json_agg(json_build_object('offset_x', o.offset_x, 'offset_z', o.offset_z, 'width', o.width,
                                             'height', o.height, 'shape', o.shape, 'diameter', o.diameter) order by o.id)
@@ -159,7 +159,9 @@ FB = load_module("shelf_floor_bays", HERE / "floor_bays_check.py")
 # 読取をそのまま確認済みにする（読取確認の「まとめて確認」と同じ要求・人の訂正なし。2026-11-11 実測 2 の道具を使う）
 sys.path.insert(0, str(HERE.parent / "2026-11-11-real-reading"))
 CT = load_module("shelf_confirm", HERE.parent / "2026-11-11-real-reading" / "confirm_trial.py")
-HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()).hexdigest()
+# 手計算の出力の再利用の鍵: 手計算と、それが読む最下階の柱の手計算（2026-11-22・こちらだけ変えても前の出力を使わない）
+HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()
+                           + (CONDITION1.parent / "2026-11-14-lowest-column" / "lowest_column_handcalc.py").read_bytes()).hexdigest()
 E.PREFIX = "fwshelf-"
 E.NET = E.PREFIX + "net"
 E.N = {k: E.PREFIX + k for k in ("db", "redis", "api", "worker")}

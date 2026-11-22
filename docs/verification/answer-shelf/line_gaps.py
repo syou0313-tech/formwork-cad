@@ -83,6 +83,8 @@ MARKS = {
     "discard_answers": dict(groups=CONV_ALL + SLAB_GROUPS, direction=SHORT, overlap="discards"),
     "discard_steel": dict(groups=CONV_ALL + SLAB_GROUPS, direction=SHORT, overlap="discards"),
     "base_slab_candidates": dict(groups=SLAB_GROUPS + (f"conv:{FOUNDATION}",), direction=OVER),
+    # 吹抜を覆う床板（2026-11-22 第 66 回の見張り・第 75 回に当て先を足した）: 床板の底の数えすぎ
+    "void_slab": dict(groups=SLAB_GROUPS, direction=OVER),
 }
 # 区分の振り分け（打放・化粧打放を分けていない）を指す印。量の差ではなく群の中の振り分けの差に当てる
 SPLIT_MARKS = {"expected_kind:exposed", "expected_kind:decorative"}

@@ -499,7 +499,9 @@ def apply_lowest_columns(mems, setting=None):
             or any(marker in name for marker in _BASE_MARKERS) or props.get("on_ground") is True))
         fill = props.get("watch_fill") if isinstance(props.get("watch_fill"), dict) else {}
         extra = {"floor": m.floor, "floor_elev": float(dim(m.row.get("elevation") or 0)), "policy": m.policy,
-                 "candidate": candidate, "upstand": fill.get("part") == "upstand", "mem": m}
+                 "candidate": candidate, "upstand": fill.get("part") == "upstand", "mem": m,
+                 # 設備基礎（区分 EQUIPMENT_FOUNDATION・2026-11-22）は柱の下の基礎ではない
+                 "equipment": m.row.get("location_type") == "EQUIPMENT_FOUNDATION"}
         boxes.append(lc.Box("FTG" if m.type == "FND" else m.type, m.name or m.id, float(m.lo[0]), float(m.hi[0]),
                             float(m.lo[1]), float(m.hi[1]), float(m.lo[2]), float(m.hi[2]), extra))
     columns = [b for b in boxes if b.kind == "COL"]
