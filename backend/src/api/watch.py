@@ -40,6 +40,7 @@ from src.services.watches.fixes import (
     SETTING_FIXES, fixed_review, new_record, saved_fixes, with_record, with_undone,
 )
 from src.services.watches.floor_fill import KIND as FILL_KIND
+from src.services.watches.equipment_fix import KEY as EQUIPMENT_KEY
 from src.services.watches.service import run_watches
 
 router = APIRouter()
@@ -234,6 +235,23 @@ class WatchFixBody(BaseModel):
     # 部材を作る「直す」（床の候補・2026-11-13）: 作らない区画の鍵（区画を選べる質問だけ）と、厚さが読めない時の厚さ（m）
     skip: list[str] = Field(default_factory=list, max_length=5000)
     thickness_m: float | None = Field(default=None, ge=0.03, le=1.5, allow_inf_nan=False)
+    # 設備基礎の質問の答え（C5・2026-11-22）: 階ごとの寸法と個数。設備基礎の部材を作る（設備基礎の質問だけが受ける）
+    equipment: list["EquipmentAnswer"] = Field(default_factory=list, max_length=50)
+
+
+class EquipmentAnswer(BaseModel):
+    """設備基礎 1 種類の答え（階・幅・奥行・高さ m・個数）。名前を省くと「設備基礎 600×600×H600」"""
+    model_config = ConfigDict(extra="forbid")
+
+    floor_id: UUID
+    width_m: float = Field(ge=0.1, le=30.0, allow_inf_nan=False)
+    depth_m: float = Field(ge=0.1, le=30.0, allow_inf_nan=False)
+    height_m: float = Field(ge=0.05, le=3.0, allow_inf_nan=False)
+    count: int = Field(ge=1, le=300)
+    name: str | None = Field(default=None, max_length=40)
+
+
+WatchFixBody.model_rebuild()
 
 
 def _changed(message: str) -> JSONResponse:
@@ -274,6 +292,10 @@ async def post_watch_fix(
 
     actor_id = current_user.id
     project = await _project(db, project_id, org_id)
+    if body.key == EQUIPMENT_KEY or body.equipment:
+        if body.key != EQUIPMENT_KEY:
+            raise HTTPException(status_code=422, detail="この疑いは設備基礎の寸法を入れて直せません")
+        return await _create_equipment_fix(db, background_tasks, project_id, org_id, actor_id, body)
     if body.key.startswith(f"{FILL_KIND}:"):
         # 部材を作る「直す」（床の候補）。案件の行の鍵を取ってから見張りを読み直し、二重に作らない（鍵の前には読まない。
         # 大きな案件で見張りを 3 回流さないように）
@@ -447,6 +469,130 @@ async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, proje
                        "floor_ids": sorted({entry["floor_id"] for entry in record["created"]})}
     return result
 
+
+
+def _plan_rect(member) -> tuple[float, float, float, float]:
+    """部材の平面の箱（積算の接しと同じ「中心±幅/2・奥行/2」と、輪郭があればその外形の箱を合わせた物）"""
+    x, y = float(member.pos_x or 0.0), float(member.pos_y or 0.0)
+    w, d = float(member.width or 0.0), float(member.depth or 0.0)
+    rect = [x - w / 2, y - d / 2, x + w / 2, y + d / 2]
+    if member.geometry is not None:
+        from geoalchemy2.shape import to_shape
+
+        try:
+            gx0, gy0, gx1, gy1 = to_shape(member.geometry).bounds
+            rect = [min(rect[0], gx0), min(rect[1], gy0), max(rect[2], gx1), max(rect[3], gy1)]
+        except Exception:
+            pass
+    return rect[0], rect[1], rect[2], rect[3]
+
+
+async def _create_equipment_fix(db: AsyncSession, background_tasks: BackgroundTasks, project_id: UUID, org_id: UUID,
+                                actor_id: UUID, body: WatchFixBody):
+    """設備基礎の質問の答えで設備基礎の部材を作る（C5・2026-11-22）。全部か無か・取り消しは床の候補と同じ道。
+
+    階ごとの寸法と個数を受けて、型 FND・区分「設備基礎」の部材を作る。位置は図面から読んでいないので、ほかの部材に
+    接しない所に仮に置く（watches/equipment_fix.py）。作った部材は未確認（寸法も位置も確かめていない）・印 watch_fill つき"""
+    from src.api.members import MemberCreate, _project_write_lock, _run_member_write, build_created_member
+    from src.db.models import Floor
+    from src.services.operation_log_service import member_snapshot
+    from src.services.member_geometry_refresh import schedule_geometry_refresh
+    from src.services.watches.equipment_fix import (
+        MAX_BLOCKS, PART, bounds_of, overlaps_height, place_blocks, size_text,
+    )
+    from src.services.watches.floor_fill import WATCH_FILL
+
+    if not body.equipment:
+        raise HTTPException(status_code=422, detail="設備基礎の階・幅・奥行・高さ・個数を入れてください")
+    if body.skip or body.thickness_m is not None or body.value_m is not None:
+        raise HTTPException(status_code=422, detail="この質問は寸法と個数だけを入れて直します")
+    if sum(entry.count for entry in body.equipment) > MAX_BLOCKS:
+        raise HTTPException(status_code=422, detail=f"1 回に作れる設備基礎は {MAX_BLOCKS} 個までです")
+
+    async def work():
+        project = await _project_for_update(db, project_id)
+        row = {item["key"]: item for item in (await run_watches(db, project))["suspicions"]}.get(body.key)
+        if row is None:
+            raise _Changed(GONE_MESSAGE)
+        if row["fingerprint"] != body.fingerprint:
+            raise _Changed()
+        if not (row.get("fix") or {}).get("equipment"):
+            raise HTTPException(status_code=422, detail="この疑いは設備基礎の寸法を入れて直せません")
+        floors = {str(f.id): f for f in (await db.execute(select(Floor).where(Floor.project_id == project_id))).scalars()}
+        if any(str(entry.floor_id) not in floors for entry in body.equipment):
+            raise HTTPException(status_code=422, detail="答えの階が、この案件の階にありません")
+        existing = (await db.execute(select(Member).where(
+            Member.floor_id.in_([f.id for f in floors.values()]), Member.is_deleted.is_not(True)))).scalars().all()
+        record_id = str(__import__("uuid").uuid4())
+        made, number = [], 0
+        for floor_id in dict.fromkeys(str(entry.floor_id) for entry in body.equipment):
+            floor = floors[floor_id]
+            elevation = float(floor.elevation or 0.0)
+            on_floor = [m for m in existing if str(m.floor_id) == floor_id]
+            slabs = [_plan_rect(m) for m in on_floor if m.type == "SLB"]
+            area = bounds_of(slabs) or bounds_of(_plan_rect(m) for m in on_floor)
+            entries = [entry for entry in body.equipment if str(entry.floor_id) == floor_id]
+            blocks = [(entry, i) for entry in entries for i in range(entry.count)]
+            # 避ける部材: どの階の部材でも、設備基礎の高さの範囲（床から一番高い設備基礎の天端まで）に重なる物
+            top = max(entry.height_m for entry in entries)
+            obstacles = []
+            for m in existing:
+                other = floors.get(str(m.floor_id))
+                center = (float(other.elevation or 0.0) if other else 0.0) + float(m.pos_z or 0.0)
+                half = float(m.height or 0.0) / 2
+                if overlaps_height(center - half, center + half, elevation, elevation + top):
+                    obstacles.append(_plan_rect(m))
+            centers = place_blocks([(entry.width_m, entry.depth_m) for entry, _i in blocks], obstacles, area)
+            for (entry, i), (cx, cy, inside) in zip(blocks, centers):
+                number += 1
+                size = size_text(entry.width_m, entry.depth_m, entry.height_m)
+                name = (entry.name or "").strip() or f"設備基礎 {size}"
+                where = "ほかの部材に接しない床の上" if inside else "建物の外（床の上に空きが無い）"
+                note = (f"設備基礎の質問の答え（{floor.name}・{size}mm・{entry.count} 個のうち {i + 1}）で作った。"
+                        f"位置は図面から読んでいない仮の位置（{where}）。型枠は周長×高さで位置によらない。"
+                        "位置と寸法は読取確認で確かめる（見張りの答えで作った）")
+                m_in = MemberCreate(
+                    type="FND", name=name[:40], width=round(entry.width_m, 4), depth=round(entry.depth_m, 4),
+                    height=round(entry.height_m, 4), pos_x=cx, pos_y=cy, pos_z=round(entry.height_m / 2, 4),
+                    location_type="EQUIPMENT_FOUNDATION",
+                    properties={"input_review": {"basis": "design", "note": note[:MAX_NOTE_LENGTH], "level_datum": "floor",
+                                                 "level_value_m": round(entry.height_m, 4), "level_reference": "top",
+                                                 "dimensions_checked": False, "position_checked": False}})
+                member = await build_created_member(db, floor.id, project_id, m_in, actor_id)
+                key = f"{PART}:{number}"
+                member.properties = {**(member.properties or {}), WATCH_FILL: {
+                    "fix": record_id, "key": key, "part": PART, "question": row["key"], "of": None}}
+                made.append((member, {"key": key, "part": PART}))
+        db.add_all([member for member, _item in made])
+        await db.flush()
+        (await db.execute(select(Member).where(Member.id.in_([member.id for member, _item in made]))
+                          .execution_options(populate_existing=True))).scalars().all()
+        created = [{"id": str(member.id), "name": member.name, "floor_id": str(member.floor_id), "part": item["part"],
+                    "key": item["key"], "snapshot": _created_snapshot(member)} for member, item in made]
+        record = new_record(row, [], actor_id, datetime.now(timezone.utc), created=created, record_id=record_id)
+        # 何を答えたかを記録の内訳の先頭に残す（取り消しの画面で分かるように）
+        answered = [f"{floors[str(e.floor_id)].name} {size_text(e.width_m, e.depth_m, e.height_m)} × {e.count} 個"
+                    for e in body.equipment]
+        record["details"] = (answered + list(record.get("details") or []))[:20]
+        extra = await _remember(db, project_id, actor_id, lambda settings: with_record(settings, record),
+                                {"added": record["id"], "key": record["key"], "created": len(created)})
+        await log_operations(db, extra + [build_entry(
+            user_id=actor_id, project_id=project_id, action_type="INSERT", target_table="members",
+            target_id=member.id, target_name=member.name, old_value=None, new_value=member_snapshot(member),
+        ) for member, _item in made])
+        return record, {member.id for member, _item in made}
+
+    await db.rollback()
+    try:
+        async with _project_write_lock(project_id):
+            record, ids = await _run_member_write(db, work)
+    except _Changed as changed:
+        return _changed(changed.message)
+    schedule_geometry_refresh(background_tasks, project_id, ids)
+    result = await run_watches(db, await _project(db, project_id, org_id))
+    result["fixed"] = {"id": record["id"], "count": len(record["created"]),
+                       "floor_ids": sorted({entry["floor_id"] for entry in record["created"]})}
+    return result
 
 MAX_NOTE_LENGTH = 1000
 _CREATED_FIELDS = ("type", "name", "width", "depth", "height", "pos_x", "pos_y", "pos_z", "is_locked")

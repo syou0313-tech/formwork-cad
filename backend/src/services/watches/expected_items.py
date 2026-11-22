@@ -266,6 +266,11 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
                          Option("separate", "別途（この見積に含めない）", resolves=True, condition="設備基礎の型枠は別途")),
                 # 注記の寸法が読めたら「足す」を推奨（決定 10: 設備基礎は外さず寸法を聞いて入れる）。読めない時は今までどおり
                 recommended="add" if (equipment or {}).get("specs") else "separate", details=details,
+                # 寸法と個数を答えて設備基礎の部材を作る口（api/watch.py・watches/equipment_fix.py）。specs は答えの欄の
+                # 推奨の寸法（注記の多い順・mm。高さだけの注記は幅と奥行が None）
+                fix={"equipment": True, "specs": [
+                    {k: spec.get(k) for k in ("width_mm", "depth_mm", "height_mm", "notes")}
+                    for spec in list((equipment or {}).get("specs") or [])[:MAX_EQUIPMENT_SPECS]]},
                 fingerprint=fingerprint_of(["expected_equipment", len(words["equipment_base"])])))
             checks.append(dict(watch="expected_equipment", label=LABEL, target="設備基礎", result="suspect", detail="部材が 0 個"))
 
