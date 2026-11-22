@@ -163,6 +163,48 @@ def member_rows(members: list[dict]) -> list[dict]:
     return out
 
 
+FIX_PREFIX = "slab_legend:fix:"
+
+
+def slab_fix_targets(run: dict) -> dict[str, float]:
+    """棚の流しの記録（runs/<時刻>/<案件>.json）の見張り「床板の天端が凡例と違う」（鍵 slab_legend:fix:<図面>:<頁>:<値>）から、
+    「凡例の値に直す」を人が選んだとした時の {床板の id: 階の床からの天端 m}（2026-11-23 第 79 回）。値は鍵の末尾の「2FL-10」の
+    形だけを読む（FL の前の階の名前は見ない・床板の階の床から測る＝見張りの to_m と同じ）。読めない値の鍵は入れない"""
+    import re
+    out: dict[str, float] = {}
+    for item in ((run.get("summary") or {}).get("self_flagged") or {}).get("detail") or []:
+        key = str(item.get("key") or "")
+        if not key.startswith(FIX_PREFIX):
+            continue
+        m = re.fullmatch(r".*FL([-+])([\d,]+)", key.rsplit(":", 1)[-1])
+        if not m:
+            continue
+        value = float(m.group(2).replace(",", "")) / 1000.0 * (-1 if m.group(1) == "-" else 1)
+        for member_id in item.get("fix_ids") or []:
+            out[str(member_id)] = value
+    return out
+
+
+def accept_slab_fixes(members: list[dict], targets: dict[str, float]) -> dict[str, int]:
+    """部材の行（写しの文字）の床板の天端を targets の値にする（pos_z は中心・階の床から。高さはそのまま）。
+    数（直した・同じ・行が無い）を返す。写しの部材の行を書き換える（DB へは書かない）"""
+    counts = collections.Counter()
+    by_id = {str(m["id"]): m for m in members}
+    for member_id, top in targets.items():
+        m = by_id.get(member_id)
+        if m is None or m.get("height") in (None, "", "\\N") or m.get("is_deleted") == "t":
+            counts["missing"] += 1
+            continue
+        height = float(m["height"])
+        new = round(top - height / 2, 6)
+        if m.get("pos_z") not in (None, "", "\\N") and abs(float(m["pos_z"]) - new) < 1e-6:
+            counts["same"] += 1
+            continue
+        m["pos_z"] = repr(new)
+        counts["fixed"] += 1
+    return dict(counts)
+
+
 def near_faces(section: dict, typed, *, upper: bool, elevation: float, grid_line: float | None,
                reach: float, limit: int = 3) -> list[dict]:
     """下が無い・上が無い区間の中身（2026-11-18・計画 §12）。区間の通りの間（壁の向き）と重なる横の部材のうち、
@@ -507,6 +549,9 @@ def main():
     parser.add_argument("--answers-out", default=None,
                         help="製品の答えの入口（PUT /api/projects/{id}/wall-answers）へ入れる形の答えの一覧を書く（非公開の置き場へ。"
                              "棚の全部の再計算の wall_answers_file・2026-11-19 段A の測り）")
+    parser.add_argument("--accept-slab-fixes", default=None,
+                        help="棚の流しの記録（runs/<時刻>/<案件>.json）の見張り「床板の天端が凡例と違う」の直しを、人が「凡例の値に直す」"
+                             "を選んだとして写しの床板に当ててから数える（2026-11-23 第 79 回・答えれば消える区間を測る）")
     args = parser.parse_args()
 
     from src.services.page_frames import page_frames
@@ -516,6 +561,12 @@ def main():
 
     dump_path, pdf_path = Path(args.dump), Path(args.pdf)
     data = read_dump(dump_path, args.project)
+    slab_fixes = None
+    if args.accept_slab_fixes:
+        run_path = Path(args.accept_slab_fixes)
+        targets = slab_fix_targets(json.loads(run_path.read_text(encoding="utf-8")))
+        slab_fixes = {"run": run_path.parent.name + "/" + run_path.name, "targets": len(targets),
+                      **accept_slab_fixes(data["members"], targets)}
     pdf = pdf_path.read_bytes()
     pdf_sha = hashlib.sha256(pdf).hexdigest()
     drawing = next(d for d in data["drawings"] if d["content_sha256"] == pdf_sha)
@@ -565,7 +616,8 @@ def main():
                                            if isinstance(p, dict) and p.get("wall_bands")), None),
                    "default_koshi_mm": args.default_koshi_mm, "reach_mm": args.reach_mm, "line_at": args.line_at,
                    "thicken": args.thicken, "stand": args.stand,
-                   "story": args.story, "koshi_from": args.koshi_from, "upstand": args.upstand},
+                   "story": args.story, "koshi_from": args.koshi_from, "upstand": args.upstand,
+                   "slab_fixes": slab_fixes},
         "members_without_size": skipped,
         "columns_extended": {"count": len(shifts), "reasons": len(data["column_reasons"])},
         "pages": pages,
