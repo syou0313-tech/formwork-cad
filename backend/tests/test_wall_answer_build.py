@@ -509,10 +509,14 @@ def test_gaps_report_each_piece_along_and_across():
     assert got["status"] == "build"
     assert got["bridged"]["bottom"] == [{"from": 0.0, "length": 0.003, "width": 0.2, "thin": False, "end_gap": "start"},
                                         {"from": 3.998, "length": 0.002, "width": 0.2, "thin": True}]
-    # 同じ 3mm でも、区間の途中（2 枚の床板の継ぎ目）なら聞く
+    # 区間の途中（2 枚の床板の継ぎ目）の 3mm も、意図して空けるすき間（20mm）より短い何も無い継ぎ目なのでつなぐ
+    # （2026-11-23 に決めを改めた。前は聞いていた）。継ぎ目が 25mm なら聞き、切れ端の位置と大きさを出す
     got = _build(WallAnswer("full"), below=(Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0), Box(2.003, 5.6, -2.0, 2.0, -0.2, 0.0)))
+    assert got["status"] == "build"
+    assert got["bridged"]["bottom"] == [{"from": 1.7, "length": 0.003, "width": 0.2, "thin": False, "seam": True}]
+    got = _build(WallAnswer("full"), below=(Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0), Box(2.025, 5.6, -2.0, 2.0, -0.2, 0.0)))
     assert got["code"] == "uneven_bottom"
-    assert got["gaps"] == [{"from": 1.7, "length": 0.003, "width": 0.2, "thin": False}]
+    assert got["gaps"] == [{"from": 1.7, "length": 0.025, "width": 0.2, "thin": False}]
     # 壁の厚さの片側 5mm だけ梁の幅が足りない（Y の向きの区間では along が Y・width が X）
     y_section = WallSection("y", line=0.0, start=0.0, end=4.6, thickness=0.2)
     y_cols = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(-0.3, 0.3, 4.3, 4.9, 0.0, 3.6)]
@@ -554,10 +558,10 @@ def test_gaps_within_the_contact_reach_are_bridged(below, above, bridged):
 
 
 @pytest.mark.parametrize("below, above, code, why", [
-    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.0025, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 2.5mm"),
     ((Y_SLAB,), (Box(-0.0975, 0.2, 0.3, 4.3, 3.0, 3.6),), "uneven_top", "片側の 2.5mm の帯"),
-    # 同じ高さの 2 本の梁の継ぎ目が 4mm（どちらの端からも 2mm だが、すき間そのものが接する幅を超える）
-    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.004, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 4mm"),
+    # 同じ高さの 2 本の梁の継ぎ目が 20mm 以上（意図して空けるすき間＝構造スリットの大きさ。下の継ぎ目の試験の境目）
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.02, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 20mm"),
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.025, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 25mm"),
     # 細い切れ端と太い切れ端が両方ある時は聞く（細い方もつながない）
     ((Box(-2.0, 2.0, 0.4, 4.299, -0.2, 0.0), Box(-2.0, 2.0, -1.0, 0.4, -0.4, -0.2)), (Y_BEAM,), "uneven_bottom",
      "端の 1mm と始めの 100mm"),
@@ -566,6 +570,47 @@ def test_gaps_wider_than_the_contact_reach_are_asked(below, above, code, why):
     got = _build(WallAnswer("full"), section=Y_SECTION, columns=Y_COLS, below=below, above=above)
     assert got["status"] == "ask" and got["code"] == code, why
     assert any(not g["thin"] for g in got["gaps"]), why
+
+
+# --- 区間の途中の継ぎ目（2026-11-23・優先表 C5 の ② 地上の壁の残り）---------------------------------------------------
+# 同じ高さの 2 本の梁（床板）が、区間の途中で数 mm 離れて読まれる（岐阜の読み直しで 2.6〜4.3mm・24 区間。前の読みで 10 区間）。
+# 建物で意図して空けるすき間（構造スリット・エキスパンションジョイント）は 20mm 以上（`calculation_constants` の CONTACT_GAP_M の説明）
+# なので、区間の途中（どちらの端にも届かない）で、壁の向きの長さが 20mm 未満、空きに何の部材も無い切れ端は、面が続いているとみなして
+# 作る。つないだ切れ端は bridged に ``seam``: True を付けて残す（黙ってつながない）。部材の接続の決まり（2.25mm）は変えない。
+@pytest.mark.parametrize("below, above, bridged", [
+    # 上の 2 本の梁の継ぎ目 4mm（前は聞いていた）
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.004, 4.3, 3.0, 3.6)),
+     {"bottom": [], "top": [{"from": 1.7, "length": 0.004, "width": 0.2, "thin": False, "seam": True}]}),
+    # 上の継ぎ目 2.5mm（接する幅をわずかに超える）
+    ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.0025, 4.3, 3.0, 3.6)),
+     {"bottom": [], "top": [{"from": 1.7, "length": 0.0025, "width": 0.2, "thin": False, "seam": True}]}),
+    # 下の 2 枚の床板の継ぎ目 19.9mm（20mm の手前）
+    ((Box(-2.0, 2.0, -1.0, 2.0, -0.2, 0.0), Box(-2.0, 2.0, 2.0199, 5.6, -0.2, 0.0)), (Y_BEAM,),
+     {"bottom": [{"from": 1.7, "length": 0.0199, "width": 0.2, "thin": False, "seam": True}], "top": []}),
+])
+def test_empty_seams_shorter_than_an_intended_gap_are_bridged(below, above, bridged):
+    got = _build(WallAnswer("full"), section=Y_SECTION, columns=Y_COLS, below=below, above=above)
+    assert got["status"] == "build", got
+    assert got["inner"] == {"length": 4.0, "height": 3.0, "bottom": 0.0, "top": 3.0}
+    assert got["box"] == Box(-0.1, 0.1, 0.3, 4.3, 0.0, 3.0)
+    assert got["bridged"] == bridged
+
+
+@pytest.mark.parametrize("kwargs, code, why", [
+    # 継ぎ目の下に別の高さの部材がある（段差。何も無い空きではない）
+    ({"below": (Box(-2.0, 2.0, -1.0, 2.0, -0.2, 0.0), Box(-2.0, 2.0, 2.01, 5.6, -0.2, 0.0),
+                Box(-2.0, 2.0, 1.99, 2.02, -0.5, -0.3))}, "uneven_bottom", "10mm の継ぎ目の下に天端 −0.3 の部材"),
+    # 継ぎ目の両側の高さが違う（一番近い面が片側だけ）
+    ({"below": (Box(-2.0, 2.0, -1.0, 2.0, -0.2, 0.0), Box(-2.0, 2.0, 2.004, 5.6, -0.25, -0.05))}, "uneven_bottom",
+     "4mm の継ぎ目の先が 50mm 低い"),
+    # 細い継ぎ目と途中の 100mm の空きが両方ある時は聞く
+    ({"above": (Box(-0.2, 0.2, 0.3, 1.0, 3.0, 3.6), Box(-0.2, 0.2, 1.004, 2.0, 3.0, 3.6),
+                Box(-0.2, 0.2, 2.1, 4.3, 3.0, 3.6))}, "uneven_top", "4mm の継ぎ目と 100mm の空き"),
+])
+def test_seams_that_are_not_empty_or_between_one_level_are_still_asked(kwargs, code, why):
+    args = {"below": (Y_SLAB,), "above": (Y_BEAM,), **kwargs}
+    got = _build(WallAnswer("full"), section=Y_SECTION, columns=Y_COLS, **args)
+    assert got["status"] == "ask" and got["code"] == code, why
 
 
 # --- 端の柱の際の空き（2026-11-22・優先表 C5）----------------------------------------------------------------------

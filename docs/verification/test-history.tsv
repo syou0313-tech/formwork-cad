@@ -103,3 +103,7 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T13:13:10	c5eqfull	22f60dd	clean	1	1932.4	1 failed, 4491 passed, 2 skipped, 2 warnings in 1978.96s (0:32:58)
 2026-11-22T13:24:33	scope76	22f60dd	dirty	0	33.8	103 passed, 2 warnings in 28.29s
 2026-11-22T14:17:12	c5eqfull2	f118635	clean	0	2918.1	6374 passed, 2 skipped, 2 warnings in 2993.28s (0:49:53)
+2026-11-22T14:28:26	seam77red	0cafd25	dirty	1	7.8	1 failed, 36 passed, 2 warnings in 0.60s
+2026-11-22T14:29:54	seam77	0cafd25	dirty	1	48.5	1 failed, 255 passed, 2 warnings in 42.96s
+2026-11-22T14:31:34	seam77b	0cafd25	dirty	0	73.3	496 passed, 2 warnings in 68.36s (0:01:08)
+2026-11-22T15:01:44	seam77c	0cafd25	dirty	0	75.6	491 passed, 2 warnings in 70.42s (0:01:10)

@@ -33,6 +33,10 @@ from shapely.ops import unary_union
 from src.services.calculation_constants import CONTACT_REACH_M, SMALL_OPENING_THRESHOLD
 
 TOL = 0.001          # 同じ面の高さ・接するとみなす差（m）。これより小さい重なり・すき間は面の一致として扱う
+# 建物で意図して空けるすき間（構造スリット・エキスパンションジョイント）の最小（m）。`calculation_constants` の
+# CONTACT_GAP_M の説明と同じ知識。壁の下・上の面で、区間の途中のこれより短い何も無い継ぎ目は読取の位置の差として
+# つなぐ（``_face_level``・2026-11-23）。部材の接続の決まり（CONTACT_REACH_M）には使わない
+INTENDED_GAP_MIN_M = 0.02
 ROUND = 4            # 作る値の丸め（m・0.1mm。部材の位置の丸めと同じ）
 
 Kind = Literal["full", "koshi", "tare", "koshi_tare"]
@@ -113,7 +117,11 @@ def _face_level(boxes: list[Box], footprint, upper: bool, axis: str = "x",
     ends（始めの端・終わりの端で、端の柱の壁の向きの大きさ。柱の無い端は 0）を渡すと、端の柱の際の切れ端
     （矩形の片方の端だけに届く）で、その端の柱の大きさより短く、どの部材も入っていない（何も無い空き）物も
     続いているとみなし、切れ端に ``end_gap``（"start"／"end"）を付ける（2026-11-22・梁や床板が柱の面の手前で止まって
-    読まれた所。梁は柱に取り付くので柱の面まで続く。閾値を新しく決めず、同じ区間の柱の大きさで測る）"""
+    読まれた所。梁は柱に取り付くので柱の面まで続く。閾値を新しく決めず、同じ区間の柱の大きさで測る）。
+
+    区間の途中（どちらの端にも届かない）の切れ端で、壁の向きの長さが意図して空けるすき間（``INTENDED_GAP_MIN_M``・20mm）
+    より短く、どの部材も入っていない物も続いているとみなし、``seam``: True を付ける（2026-11-23・同じ高さの 2 本の梁・
+    床板が数 mm 離れて読まれた継ぎ目。岐阜の読み直しで 2.6〜4.3mm）"""
     hits = [b for b in boxes if _plan_of(b).intersection(footprint).area > TOL * TOL]
     if not hits:
         return None, "none", [], []
@@ -121,16 +129,24 @@ def _face_level(boxes: list[Box], footprint, upper: bool, axis: str = "x",
     same = [b for b in hits if abs((b.z0 if upper else b.z1) - level) <= TOL]
     pieces = _gaps(footprint.difference(unary_union([_plan_of(b) for b in same])), footprint, axis, with_parts=True)
     gaps = [g for g, _part in pieces]
-    if ends is not None:
-        length = _along_length(footprint, axis)
-        for gap, part in pieces:
-            side = _end_side(gap, length)
-            if (not gap["thin"] and side is not None and gap["length"] < ends[0 if side == "start" else 1]
-                    and not any(_plan_of(b).intersection(part).area > TOL * TOL for b in hits)):
+    length = _along_length(footprint, axis)
+    for gap, part in pieces:
+        if gap["thin"] or any(_plan_of(b).intersection(part).area > TOL * TOL for b in hits):
+            continue                                   # 細い（もうつなぐ）・何かの部材が入っている（段差）
+        side = _end_side(gap, length)
+        if side is not None:
+            if ends is not None and gap["length"] < ends[0 if side == "start" else 1]:
                 gap["end_gap"] = side
-    if any(not g["thin"] and "end_gap" not in g for g in gaps):
+        elif _mid(gap, length) and gap["length"] < INTENDED_GAP_MIN_M - TOL * TOL:
+            gap["seam"] = True
+    if any(not g["thin"] and "end_gap" not in g and "seam" not in g for g in gaps):
         return None, "uneven", _levels(hits, footprint, upper), gaps
     return level, None, [], gaps
+
+
+def _mid(gap: dict[str, Any], length: float) -> bool:
+    """切れ端が矩形のどちらの端にも届かない（区間の途中の継ぎ目）か"""
+    return gap["from"] > TOL and gap["from"] + gap["length"] < length - TOL
 
 
 def _along_length(footprint, axis: str) -> float:
