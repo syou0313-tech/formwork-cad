@@ -666,11 +666,11 @@ def _pair_paper_scales(words: list[dict[str, Any]], size: tuple[float, float]) -
         value = item.get("bbox_2d")
         return list(value) if isinstance(value, (list, tuple)) and len(value) == 4 else None
 
-    def text(item: dict[str, Any]) -> str:
+    def word_text(item: dict[str, Any]) -> str:
         return unicodedata.normalize("NFKC", str(item.get("text") or "")).strip()
 
-    papers = [i for i, item in enumerate(words) if box(item) and PAPER_WORD.match(text(item))]
-    scales = [i for i, item in enumerate(words) if box(item) and SCALE_WORD.match(text(item))]
+    papers = [i for i, item in enumerate(words) if box(item) and PAPER_WORD.match(word_text(item))]
+    scales = [i for i, item in enumerate(words) if box(item) and SCALE_WORD.match(word_text(item))]
     if not papers or not scales:
         return words
     used: set[int] = set()
@@ -692,7 +692,7 @@ def _pair_paper_scales(words: list[dict[str, Any]], size: tuple[float, float]) -
             j = best[1]
             used.update((i, j))
             a0, b0, a1, b1 = box(words[j])
-            merged.append({"text": f"{text(words[i]).rstrip(':：=')}：{text(words[j])}",
+            merged.append({"text": f"{word_text(words[i]).rstrip(':：=')}：{word_text(words[j])}",
                            "bbox_2d": [x0, min(y0, b0), a1, max(y1, b1)]})
     if not merged:
         return words

@@ -100,3 +100,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T11:27:51	lowcol75red	050f780	dirty	2	7.6	2 warnings, 1 error in 0.36s
 2026-11-22T11:28:18	lowcol75red2	050f780	dirty	1	7.6	1 failed, 52 passed, 2 warnings in 0.31s
 2026-11-22T11:33:00	lowcol75	050f780	dirty	0	235.4	173 passed, 2 warnings in 235.47s (0:03:55)
+2026-11-22T13:13:10	c5eqfull	22f60dd	clean	1	1932.4	1 failed, 4491 passed, 2 skipped, 2 warnings in 1978.96s (0:32:58)
+2026-11-22T13:24:33	scope76	22f60dd	dirty	0	33.8	103 passed, 2 warnings in 28.29s
