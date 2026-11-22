@@ -204,6 +204,12 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     # 46（2026-11-22 第 71 回・意匠図の段 A の 4 まとまり目）。製品の扱いは無い（答えの棚の仕分けの道具が読むだけ）
     DrawingConvention(46, "意匠の平面詳細図の壁種別記号（L5a など）は壁の一部の区間にだけ付き、戸で切れた同じ壁の続き（戸の幅 1〜2m 先）には付かない。記号は「垂れ壁L5a」のように語の後ろに付くことがある。屋上の設備基礎は 2 本線の梯子形で描かれ、脇に「設備基礎」と次の行の仕様「600x600xH600」（幅×奥行×高さ）を基礎から 1〜3m 離して書く。配管の立上りの囲いは「配管」「立上り」の 2 行で書く", False, (), (),
                       found_in="実務の意匠図（4 階建て）の 1〜4 階・R 階平面詳細図"),
+    # 47（2026-11-22 第 72 回・C5 の設備基礎の寸法を聞く場所）。注記の寸法を読み、設備基礎の質問の推奨の答えに添える
+    DrawingConvention(47, "設備基礎の寸法は意匠の平面詳細図の注記に、「設備基礎」の語の下の行へ「600x600xH600」（幅×奥行×高さ mm）か「H200」（高さだけ）の形で書く。1 つの注記が並んだ基礎（梯子形の列）を指すことがあり、注記の数は基礎の数ではない。1 階を分けた平面詳細図（(1)〜(3)）は頁の範囲が重なり、同じ注記が 2〜3 頁に出る", True,
+                      ("watches.drawing_words.equipment_notes", "watches.drawing_words.equipment_suggestions",
+                       "watches.expected_items.expected_items"),
+                      ("test_watch_equipment_notes.py", "test_watch_expected_items.py"),
+                      found_in="実務の意匠図（4 階建て）の 1〜4 階・R 階平面詳細図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

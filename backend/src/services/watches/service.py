@@ -14,7 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .beam_tops import beam_tops
 from .core import summarize, thresholds_from
 from .drawing_set import drawing_set
-from .drawing_words import cue_pages, current_records, split_wall_stale, wall_materials, without_wall_bands
+from .drawing_words import (
+    cue_pages, current_records, equipment_suggestions, split_wall_stale, wall_materials, without_wall_bands,
+)
 from .expected_items import expected_items
 from .connectivity import connectivity
 from .fallback_marks import fallback_marks
@@ -244,7 +246,8 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     expected, expected_checks = await steps.run(
         "expected_items", "有るはずの物",
         lambda: expected_items(boxes, measured, members, thresholds, cue_pages(records, drawings) if records else None,
-                               discards, settings), ([], []), needs=levels)
+                               discards, settings, equipment_suggestions(records, drawings) if records else None),
+        ([], []), needs=levels)
     # 段 3: 位置のずれ・代わりの経路の印・つながり（知らせるだけが中心。数量は変えない）
     from src.services.calculation_constants import CONTACT_REACH_M
 

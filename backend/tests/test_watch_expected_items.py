@@ -170,6 +170,34 @@ def test_words_raise_the_elevator_and_equipment_base_and_members_settle_them():
     assert suspicions == []
 
 
+def test_equipment_notes_become_the_recommended_answer_with_their_sizes_and_pages():
+    """設備基礎の注記の寸法（第 72 回）: 読めたら「足す」を推奨にして根拠の内訳に寸法と頁を並べる。読めなければ今までどおり。
+    寸法は指紋に入れない（寸法を読み直しただけで、前の答えを古くしない）"""
+    members, floors = building()
+    cues = {"equipment_base": [("意匠図.pdf", 57), ("意匠図.pdf", 62)]}
+    plain, _ = run(members, floors, cues=cues)
+    equipment = {"specs": [{"width_mm": 600, "depth_mm": 600, "height_mm": 600, "notes": 3,
+                            "places": [("意匠図.pdf", 57), ("意匠図.pdf", 62)]},
+                           {"width_mm": None, "depth_mm": None, "height_mm": 200, "notes": 1, "places": [("意匠図.pdf", 62)]}],
+                 "unread": ["構造図.pdf"]}
+    thresholds = thresholds_from(None)
+    boxes, measured = measure_levels(members, floors, thresholds)
+    suspicions, _ = expected_items(boxes, measured, members, thresholds, cues, [], None, equipment)
+    before = next(s for s in plain if s.kind == "expected_equipment")
+    after = next(s for s in suspicions if s.kind == "expected_equipment")
+    assert before.recommended == "separate" and before.details == ()
+    assert after.recommended == "add" and after.fingerprint == before.fingerprint
+    assert after.details[0] == "注記「設備基礎 600×600×H600」3 か所（意匠図.pdf の 57・62 頁）"
+    assert after.details[1] == "注記「設備基礎 H200」1 か所（意匠図.pdf の 62 頁）"
+    assert "読む前の図面の記録が 1 件" in after.details[2]
+    assert after.high_m2 is None     # 注記の数は基礎の数ではないので、見込みの㎡は出さない
+    # 寸法を読む前の記録だけ（寸法なし）: 推奨は変えず、読み直しの知らせだけ
+    suspicions, _ = expected_items(boxes, measured, members, thresholds, cues, [], None,
+                                   {"specs": [], "unread": ["構造図.pdf"]})
+    only = next(s for s in suspicions if s.kind == "expected_equipment")
+    assert only.recommended == "separate" and len(only.details) == 1
+
+
 def test_without_read_words_the_word_checks_are_skipped_not_passed():
     members, floors = building()
     suspicions, checks = run(members, floors, cues=None)

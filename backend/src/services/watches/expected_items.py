@@ -15,11 +15,12 @@ from __future__ import annotations
 from typing import Any
 
 from .core import Option, Suspicion, amount_range, fingerprint_of
-from .drawing_words import CUE_LABELS, pages_text
+from .drawing_words import CUE_LABELS, pages_text, spec_text
 
 LABEL = "有るはずの物"
 WALL_TYPES = ("WAL", "RWL")
 EDGE_TYPES = ("PAR", "HRW")
+MAX_EQUIPMENT_SPECS = 8   # 根拠の内訳に並べる注記の寸法の数（残りは数だけ）
 PERIMETER_BAND_M = 1.0    # 外周の柱とみなす、外周の線からの距離
 DEFAULT_BEAM_DEPTH_M = 0.7
 
@@ -85,12 +86,13 @@ KINDS: tuple[tuple[str, str | None, tuple[str, ...], str, str], ...] = (
 
 def expected_items(boxes: list, measured: list[dict], members: list[dict], thresholds: dict[str, float],
                    cues: dict[str, list] | None, discards: list[dict], settings: dict | None,
-                   ) -> tuple[list[Suspicion], list[dict]]:
+                   equipment: dict[str, Any] | None = None) -> tuple[list[Suspicion], list[dict]]:
     """有るはずの物の疑いと、確かめた項目の一覧。
 
     boxes・measured: 床の網羅の measure_levels の結果（部材の箱と、床の高さごとの範囲）。
     cues: 図面の文字の手がかり（種類 → [(図面の名前, 頁)]）。図面の文字を読んでいない時は None（文字で比べる物は比べない）。
     discards: 取込の記録（文字で飛ばした区画の文字から、階段の区画の数を見る）。
+    equipment: 設備基礎の注記の寸法（drawing_words.equipment_suggestions）。設備基礎の質問の推奨の答えに添える。
     """
     t = thresholds
     words = cues or {}
@@ -252,14 +254,19 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
         if any(m.get("location_type") == "EQUIPMENT_FOUNDATION" for m in members):
             checks.append(dict(watch="expected_equipment", label=LABEL, target="設備基礎", result="ok", detail="設備基礎の部材あり"))
         else:
+            details = _equipment_details(equipment)
             suspicions.append(Suspicion(
                 key="expected_equipment", kind="expected_equipment", title="設備基礎がありません",
-                location={}, evidence=f"{_where(words, 'equipment_base')}があるのに、設備基礎の部材が 0 個（量は図面で決まる）",
+                location={}, evidence=f"{_where(words, 'equipment_base')}があるのに、設備基礎の部材が 0 個（量は図面で決まる）"
+                + ("。図面の注記の寸法を根拠の内訳に添えます（幅×奥行×高さ mm・基礎の数は注記の数と限らないので図面で数える）"
+                   if (equipment or {}).get("specs") else ""),
                 low_m2=None, high_m2=None, handling="ask", question="設備基礎（機械・設備の台）はこの見積に入りますか",
                 options=(Option("add", "設備基礎を足す", resolves=False),
                          Option("none", "無い", resolves=True, condition="設備基礎は無いものとした"),
                          Option("separate", "別途（この見積に含めない）", resolves=True, condition="設備基礎の型枠は別途")),
-                recommended="separate", fingerprint=fingerprint_of(["expected_equipment", len(words["equipment_base"])])))
+                # 注記の寸法が読めたら「足す」を推奨（決定 10: 設備基礎は外さず寸法を聞いて入れる）。読めない時は今までどおり
+                recommended="add" if (equipment or {}).get("specs") else "separate", details=details,
+                fingerprint=fingerprint_of(["expected_equipment", len(words["equipment_base"])])))
             checks.append(dict(watch="expected_equipment", label=LABEL, target="設備基礎", result="suspect", detail="部材が 0 個"))
 
     # 5. 計算の仕組みでは区分しない物（知らせるだけ・答えなければ数え方を見積条件の文にする）
@@ -282,6 +289,20 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
         checks.append(dict(watch="expected_kind", label=LABEL, target=CUE_LABELS[key], result="suspect",
                            detail="図面に記載あり・区分の指定なし" if codes else "図面に記載あり"))
     return suspicions, checks
+
+
+def _equipment_details(equipment: dict[str, Any] | None) -> tuple[str, ...]:
+    """設備基礎の質問の根拠の内訳: 注記の寸法ごとの 1 行（注記の多い順）と、寸法を読む前の図面の知らせ"""
+    specs = list((equipment or {}).get("specs") or [])
+    lines = [f"注記「設備基礎 {spec_text(spec)}」{spec['notes']} か所（{pages_text(spec['places'])}）"
+             for spec in specs[:MAX_EQUIPMENT_SPECS]]
+    if len(specs) > MAX_EQUIPMENT_SPECS:
+        rest = specs[MAX_EQUIPMENT_SPECS:]
+        lines.append(f"ほかの寸法 {len(rest)} 種類（注記 {sum(spec['notes'] for spec in rest)} か所）")
+    unread = (equipment or {}).get("unread") or []
+    if unread:
+        lines.append(f"設備基礎の注記の寸法を読む前の図面の記録が {len(unread)} 件あります（「図面の文字を読む」で読み直すと寸法を添えます）")
+    return tuple(lines)
 
 
 def _point(x: float, y: float):

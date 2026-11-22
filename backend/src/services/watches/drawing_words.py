@@ -82,6 +82,17 @@ CUES: tuple[Cue, ...] = (
 )
 CUE_LABELS = {cue.key: cue.label for cue in CUES}
 
+# 設備基礎の注記の寸法（2026-11-22 第 72 回・C5 の設備基礎の寸法を聞く場所）。意匠の平面詳細図は「設備基礎」の語の下の行に
+# 「600x600xH600」（幅×奥行×高さ mm）や「H200」（高さだけ）を書く（描き方の知識 46）。見張りが質問の推奨の答えに添える。
+# 読んだ印は記録の equipment_reader（無い記録は、図面の文字を読み直すと寸法が入る。版は上げない＝ほかの手がかりを未読にしない）
+EQUIPMENT_READER = 1
+EQUIPMENT_HEAD = re.compile(r"(?:設備|機械|機器|架台)基礎")
+EQUIPMENT_SPEC = re.compile(r"(?<![0-9])([0-9]{2,5})\s*[x×X*]\s*([0-9]{2,5})\s*[x×X*]\s*H\s*=?\s*([0-9]{2,5})(?![0-9])")
+EQUIPMENT_HEIGHT = re.compile(r"(?<![A-Za-z0-9])H\s*=?\s*([0-9]{2,5})(?![0-9])")
+EQUIPMENT_NOTE_LINES = 2.5      # 語の下の何行分までを同じ注記の塊とみるか（語の高さの倍数）
+EQUIPMENT_HEAD_MAX = 12         # これより長い語（「屋内設備機械基礎(ベタ基礎)」の見出しや注記の文）は頭にしない
+MAX_EQUIPMENT_NOTES = 60        # 頁ごとに残す注記の数の上限（超えた数は equipment_omitted に残す）
+
 
 def _norm(text: Any) -> str:
     return unicodedata.normalize("NFKC", str(text or ""))
@@ -129,6 +140,11 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         record["floor_cues"] = marks[:MAX_FLOOR_CUES]
         if len(marks) > MAX_FLOOR_CUES:
             record["floor_cues_omitted"] = len(marks) - MAX_FLOOR_CUES   # 黙って捨てない（見張りが聞く側に回す）
+    equipment = equipment_notes(words)
+    if equipment:
+        record["equipment"] = equipment[:MAX_EQUIPMENT_NOTES]
+        if len(equipment) > MAX_EQUIPMENT_NOTES:
+            record["equipment_omitted"] = len(equipment) - MAX_EQUIPMENT_NOTES   # 黙って捨てない
     record.update(plan_page_extras(words, title))
     return record
 
@@ -194,6 +210,51 @@ def floor_cue_marks(words: list[dict[str, Any]]) -> list[list[Any]]:
             if pattern.search(text):
                 out.append([key, round((box[0] + box[2]) / 2, 5), round((box[1] + box[3]) / 2, 5)])
                 break
+    return out
+
+
+def _equipment_spec(text: str) -> list[int | None] | None:
+    """「600x600xH600」→ [600, 600, 600]・「H200」→ [None, None, 200]。寸法の無い文は None"""
+    plain = _norm(text).replace(",", "")
+    found = EQUIPMENT_SPEC.search(plain)
+    if found:
+        return [int(found.group(1)), int(found.group(2)), int(found.group(3))]
+    height = EQUIPMENT_HEIGHT.search(plain)
+    return [None, None, int(height.group(1))] if height else None
+
+
+def equipment_notes(words: list[dict[str, Any]]) -> list[list[Any]]:
+    """設備基礎の注記の寸法 [幅, 奥行, 高さ（mm・幅と奥行は無ければ None）, 中心 x, 中心 y（頁に対する割合）]。
+
+    「設備基礎」の語（「…を示す」「…による」の文は除く）ごとに、同じ語の中の寸法か、下 EQUIPMENT_NOTE_LINES 行の中で
+    横に重なる語のうち一番近い寸法を採る（下を探すのは短い語だけ。長い見出しの下の仕様の文を拾わない）。寸法の見つからない語は残さない（有無は手がかり equipment_base が持つ）"""
+    boxes = []
+    for word in words or []:
+        box = word.get("bbox_2d")
+        text = _norm(word.get("text")).strip()
+        if text and isinstance(box, (list, tuple)) and len(box) == 4:
+            boxes.append((text, [float(v) for v in box]))
+    out = []
+    for text, (x0, y0, x1, y1) in boxes:
+        head = EQUIPMENT_HEAD.search(text)
+        if not head or "示す" in text or "による" in text:
+            continue
+        spec = _equipment_spec(text[head.end():])
+        if spec is None and len(text) > EQUIPMENT_HEAD_MAX:
+            continue
+        if spec is None:
+            height, width = max(y1 - y0, 1e-9), x1 - x0
+            below = sorted(((v0 + v1) / 2, other) for other, (u0, v0, u1, v1) in boxes
+                           if y1 <= (v0 + v1) / 2 <= y1 + EQUIPMENT_NOTE_LINES * height
+                           and u0 <= x1 + width / 2 and u1 >= x0 - width / 2)
+            for _cy, other in below:
+                if EQUIPMENT_HEAD.search(other):
+                    break      # 次の注記の頭より下は、その注記の寸法
+                spec = _equipment_spec(other)
+                if spec is not None:
+                    break
+        if spec is not None:
+            out.append(spec + [round((x0 + x1) / 2, 5), round((y0 + y1) / 2, 5)])
     return out
 
 
@@ -280,7 +341,7 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
     from src.services.elevation_walls import READER_VERSION as ELEVATION_READER
 
     record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule),
-                              "elevation_reader": ELEVATION_READER}
+                              "elevation_reader": ELEVATION_READER, "equipment_reader": EQUIPMENT_READER}
     wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
         # 読まなかった伏図の頁と理由（黙って捨てない・見張りの段で、読まなかった頁の壁を聞く材料）
@@ -604,6 +665,41 @@ def cue_pages(records: dict[str, dict], drawings: list[dict]) -> dict[str, list[
             for key in entry.get("cues") or []:
                 found.setdefault(key, []).append((names.get(drawing_id, ""), int(page)))
     return {k: sorted(v, key=lambda item: (item[0], item[1])) for k, v in found.items()}
+
+
+def equipment_suggestions(records: dict[str, dict], drawings: list[dict]) -> dict[str, Any]:
+    """設備基礎の注記の寸法を、寸法ごとにまとめる（見張りの推奨の答えに添える）。
+    {"specs": [{"width_mm", "depth_mm", "height_mm", "notes": 注記の数, "places": [(図面の名前, 頁)]}...（注記の多い順）],
+     "unread": [寸法を読む前の記録の図面の名前]}。注記の数は基礎の数ではない（1 つの注記が並んだ基礎を指すことがある）"""
+    names = {str(d["id"]): str(d.get("filename") or "") for d in drawings}
+    groups: dict[tuple, dict[str, Any]] = {}
+    unread = []
+    for drawing_id, record in records.items():
+        if record.get("equipment_reader") != EQUIPMENT_READER:
+            unread.append(names.get(drawing_id, ""))
+            continue
+        for page, entry in (record.get("pages") or {}).items():
+            for note in entry.get("equipment") or []:
+                if not (isinstance(note, list) and len(note) >= 3):
+                    continue
+                key = tuple(note[:3])
+                group = groups.setdefault(key, {"width_mm": key[0], "depth_mm": key[1], "height_mm": key[2],
+                                                "notes": 0, "places": []})
+                group["notes"] += 1
+                place = (names.get(drawing_id, ""), int(page))
+                if place not in group["places"]:
+                    group["places"].append(place)
+    specs = sorted(groups.values(), key=lambda g: (-g["notes"], g["width_mm"] is None, str(g)))
+    for group in specs:
+        group["places"].sort()
+    return {"specs": specs, "unread": sorted(unread)}
+
+
+def spec_text(spec: dict[str, Any]) -> str:
+    """「600×600×H600」・「H200」"""
+    if spec.get("width_mm") is None:
+        return f"H{spec['height_mm']}"
+    return f"{spec['width_mm']}×{spec['depth_mm']}×H{spec['height_mm']}"
 
 
 def pages_text(places: list[tuple[str, int]], limit: int = 4) -> str:
