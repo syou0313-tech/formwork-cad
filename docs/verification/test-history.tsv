@@ -76,3 +76,14 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T02:02:22	c5void5	304cd59	dirty	0	61.4	291 passed, 2 warnings in 55.47s
 2026-11-22T02:05:12	c5void6	9eaef7d	dirty	0	8.7	10 passed, 2 warnings in 0.24s
 2026-11-22T04:02:07	c5arch1	49ad8a1	dirty	0	6.7	6 passed, 2 warnings in 0.10s
+2026-11-22T04:11:39	arch2red	608d4b8	dirty	1	6.5	1 failed, 2 warnings in 0.44s
+2026-11-22T04:11:56	arch2red	608d4b8	dirty	1	6.6	1 failed, 2 warnings in 1.36s
+2026-11-22T04:12:14	arch2red	608d4b8	dirty	1	6.5	1 failed, 2 warnings in 0.44s
+2026-11-22T04:12:31	arch2red	608d4b8	dirty	1	6.5	1 failed, 2 warnings in 0.43s
+2026-11-22T04:14:44	arch2green	608d4b8	dirty	0	16.2	176 passed, 2 warnings in 10.92s
+2026-11-22T04:15:33	arch2rel	608d4b8	dirty	0	30.1	107 passed, 2 warnings in 24.42s
+2026-11-22T04:26:36	arch2red5	608d4b8	dirty	1	6.1	1 failed, 2 warnings in 0.40s
+2026-11-22T04:27:25	arch2green2	608d4b8	dirty	1	16.6	1 failed, 178 passed, 2 warnings in 10.84s
+2026-11-22T04:28:08	arch2green3	608d4b8	dirty	0	16.0	183 passed, 2 warnings in 9.77s
+2026-11-22T05:00:32	arch2rel2	608d4b8	dirty	0	41.8	284 passed, 2 warnings in 35.60s
+2026-11-22T05:00:55	arch2read	608d4b8	dirty	0	7.0	124 passed, 2 warnings in 0.42s

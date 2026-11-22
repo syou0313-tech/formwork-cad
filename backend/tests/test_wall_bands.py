@@ -942,3 +942,84 @@ def test_plain_grid_labels_are_not_taken_from_numbers_or_close_letters_of_the_sa
     result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=words)
     assert result["status"] == "ok" and result["grid"]["x"].keys() == {"1", "2", "3", "4"}
     assert [band["line"] for band in result["bands"]] == ["B"]
+
+
+# ---------------------------------------------------------------------------------------------
+# 意匠の平面詳細図（2026-11-22・意匠図の段 A の 2 まとまり目）: 寸法の文字が多い頁の縮尺・壁種別記号・記号の誤記
+# ---------------------------------------------------------------------------------------------
+def dense_dimensions(extra_text: str = "2,100", spans_with_full: set[str] | None = None) -> list[dict]:
+    """通り芯の間に、間の長さの寸法（8,400）と、部屋の中の細かい寸法（2,100 など）が並ぶ頁（平面詳細図の形）。
+    spans_with_full: 8,400 を書く間（"X1" なら X1〜X2 の間）。None は全部の間"""
+    words = [w for w in page_words() if w["text"] != "8,400"]
+    xs, ys = list(XS.items()), list(YS.items())
+    for (name, a), (_n, b) in zip(xs, xs[1:]):
+        if spans_with_full is None or name in spans_with_full:
+            words.append(word("8,400", (a + b) / 2, 700.0, 9.0))
+        words.append(word(extra_text, a + (b - a) * 0.3, 690.0, 9.0))
+    for (name, a), (_n, b) in zip(ys, ys[1:]):
+        if spans_with_full is None or name in spans_with_full:
+            words.append(word("8,400", 140.0, (a + b) / 2, 9.0))
+        words.append(word(extra_text, 150.0, a + (b - a) * 0.3, 9.0))
+    return words
+
+
+def test_title_scale_confirmed_by_the_dimension_text_breaks_a_tie_between_ratios():
+    """どの間にも 8,400 と 2,100 が書かれ、寸法の文字の比が 2 つ同じ数の間で成り立つ時、図枠の縮尺（1/400）と合う方を採る
+    （岐阜の意匠の平面詳細図 52・53・55・56 頁: 同点で一番小さい比を採って「縮尺の読みが合わない」で読めなかった）"""
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=dense_dimensions())
+    assert result["status"] == "ok" and len(result["bands"]) == 1
+    scale = result["measures"]["scale"]
+    assert scale["source"] == "title_text" and scale["mm_per_pt"] == pytest.approx(MM_PER_PT, rel=0.01)
+    assert scale["title_support"] == {"supporting_spans": 5, "spans": 5}
+    assert scale["checks"]["text"] == pytest.approx(MM_PER_PT / 4, rel=0.01)       # 外れた自由な比も残す
+    # 守り: 図枠の縮尺が寸法の文字で確かめられない（1/100 の 2,100 も 8,400 も無い）時は、今までどおり読まない
+    no_full = [w for w in dense_dimensions() if w["text"] != "8,400"]
+    assert read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=no_full)["status"] == "scale_conflict"
+
+
+def test_title_scale_needs_the_dimension_text_on_half_of_the_spans():
+    """図枠の縮尺に合う寸法の文字が半分以上の間にあれば、ほかの比が 1 つ多くの間で成り立っても図枠の側を採る
+    （岐阜 58 頁: 10 の間のうち 8・60 頁: 4 のうち 3）。半分に届かなければ読まない"""
+    most = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=dense_dimensions(spans_with_full={"X1", "X2", "Y1"}))
+    assert most["status"] == "ok"
+    assert most["measures"]["scale"]["title_support"] == {"supporting_spans": 3, "spans": 5}
+    few = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=dense_dimensions(spans_with_full={"X1", "Y1"}))
+    assert few["status"] == "scale_conflict" and few["bands"] == []
+
+
+def test_wall_type_symbols_do_not_win_over_paired_grid_labels():
+    """意匠図の壁種別記号（L1・L4a・L6a）は、縦に並んで図の両端に繰り返されても Y の通り芯にしない。頭の文字が
+    X と Y の対（X・Y／XA・YA）になる組を先に採る（岐阜 54 頁: 記号の数が YA5〜YA7 と同じで、繰り返しの順位で勝った）"""
+    walls = []
+    for x in (160.0, 1100.0):                                    # 図の左の外と右の外に、同じ高さで繰り返す
+        walls += [word(text, x, y) for text, y in zip(("L1", "L4a", "L6a"), YS.values())]
+    result = read(h_band(YS["Y2"], XS["X1"], XS["X2"]), words=page_words(extra=tuple(walls)))
+    assert result["status"] == "ok" and set(result["grid"]["y"]) == set(YS)
+
+
+def test_one_misnumbered_grid_label_is_left_out_and_recorded():
+    """通り芯の記号の並びの中に 1 つだけ番号の合わない記号（図面の誤記。岐阜 51 頁は XA12 の位置に XA16）があれば、
+    それを外して並びにし、外した記号を物差しの表に残す（黙って捨てない）"""
+    xs = list(XS.items())
+    words = [w for w in page_words() if w["text"] not in XS]
+    words += [word("X7" if name == "X2" else name, x, 720.0) for name, x in xs]
+    result = read(h_band(YS["Y2"], XS["X3"], XS["X4"]), words=words)
+    assert result["status"] == "ok" and set(result["grid"]["x"]) == {"X1", "X3", "X4"}
+    assert result["measures"]["grid"]["label_outliers"] == ["X7"]
+    # 守り: 1 つ外しても、残りの番号が位置の順に 1 ずつ進まない時（X1・X7・X3・X5）は誤記と見なさない
+    skipping = [w for w in page_words() if w["text"] not in XS]
+    skipping += [word({"X2": "X7", "X4": "X5"}.get(name, name), x, 720.0) for name, x in xs]
+    other = read(h_band(YS["Y2"], XS["X3"], XS["X4"]), words=skipping)
+    assert "label_outliers" not in (other["measures"].get("grid") or {})
+    assert set(other.get("grid", {}).get("x", {})) != {"X1", "X3", "X5"}
+
+
+def test_paper_names_and_scales_written_apart_in_the_title_block_are_paired():
+    """図枠で用紙の名前と縮尺を離して 2 段に書く（「A1：」「A3：」の右に字 3 つ分あけて「1/100」「1/200」・岐阜の意匠図）。
+    同じ行で右に近い縮尺を、その用紙の縮尺として読む（A3 の頁で A1 の 1/100 を縮尺の候補にしない）"""
+    block = [word("A1：", 1000.0, 801.0, 5.5, 2.8), word("1/100", 1027.0, 801.0, 7.0, 2.8),
+             word("A3：", 1000.0, 807.0, 5.5, 2.8), word("1/400", 1027.0, 807.0, 7.0, 2.8)]
+    assert [t["text"] for t in WB.title_scales(block, (W, H))] == ["A3:1/400"]
+    # 守り: 離れすぎた縮尺（字 6 つ分より遠い）や、別の行の縮尺は組にしない
+    far = [word("A1：", 1000.0, 801.0, 5.5, 2.8), word("1/100", 1080.0, 801.0, 7.0, 2.8)]
+    assert [t["text"] for t in WB.title_scales(far, (W, H))] == ["1/100"]

@@ -192,6 +192,12 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     # 43（2026-11-22 第 68 回・意匠図の段 A の 1 まとまり目）。RC と乾式を見分ける扱いはまだ無い（段 A の次のまとまり）
     DrawingConvention(43, "意匠の平面図は、RC の壁と乾式の壁（LGS・ECP・ALC）を同じ 2 本線で描く。一般の平面図（1/400）には種類の印が無い。平面詳細図（1/200）では乾式の壁の脇に壁種別記号（L5a・L7b など・凡例「L※ LGS壁」）を書き、RC の壁は記号が無いか「RC壁+塗装」のような注記で示す。凡例の RC 壁の斜線は、図の中の壁にはほとんど描かれない", False, (), (),
                       found_in="実務の意匠図（4 階建て）の 1〜4 階平面図と平面詳細図"),
+    # 44（2026-11-22 第 69 回・意匠図の段 A の 2 まとまり目）
+    DrawingConvention(44, "意匠の平面詳細図（1/200）は、通り芯の間ごとに部屋の寸法の文字が 50〜160 並び、寸法の文字だけの多数決では縮尺が決まらない（同じ数の間で成り立つ比がいくつもできる）。乾式の壁の壁種別記号（L1・L4a・L6a）は図の両端に繰り返され、通り芯の記号と同じ形の並びになる。通り芯の記号に誤記がある（XA12 の位置に XA16・XA10 の位置に XA70）。図枠は用紙の名前と縮尺を離して 2 段に書く（「A1：」「A3：」の右に「1/100」「1/200」）", True,
+                      ("wall_bands.title_dimension_support", "wall_bands.choose_scale", "wall_bands._xy_pair",
+                       "wall_bands._drop_one_misnumbered", "wall_bands._pair_paper_scales"),
+                      ("test_wall_bands.py",),
+                      found_in="実務の意匠図（4 階建て）の 1〜4 階平面詳細図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

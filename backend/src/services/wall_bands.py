@@ -39,8 +39,10 @@ from pathlib import Path
 from typing import Any, Iterable
 from xml.etree import ElementTree as ET
 
-READER_VERSION = 3   # 版 2（2026-11-15）: 取込の対応・読む頁・通り芯の記号の書き方・斜めの線・細い群の帯
+READER_VERSION = 4   # 版 2（2026-11-15）: 取込の対応・読む頁・通り芯の記号の書き方・斜めの線・細い群の帯
                      # 版 3（2026-11-21）: 帯の厚さは幅に一番近い厚さ（中ほどは決めずに候補）・窓の外の帯の数と長さ
+                     # 版 4（2026-11-22）: 図枠の縮尺を寸法の文字で確かめて採る・X と Y の対の記号を先に採る・
+                     #   通り芯の記号の誤記 1 つを外して記録（意匠の平面詳細図で縮尺と通り芯を取り違えた）
 PDFTOCAIRO_TIMEOUT_SECONDS = 60          # 頁ごとの時間の上限（床板の凡例の読みと同じ）
 MAX_SVG_BYTES = 50 * 1024 * 1024         # 頁ごとの SVG の大きさの上限
 MAX_SEGMENTS = 300_000                   # 頁ごとに数える線分の上限（超えたら帯を作らない）
@@ -359,7 +361,7 @@ def grid_label_lines(tokens: list[tuple[str, float, float, float, float]],
     """通り芯の記号の並び（横一列の記号 → 縦の通り芯・縦一列の記号 → 横の通り芯）。[(記号, 位置の割合)] を位置の順で返す。
     名前（X・Y）ではなく並びの向きで決めるので、図を回して X の記号が縦に並ぶ図面（則武）も読む。見つからない時の理由は
     grid_label_reason"""
-    x_labels, y_labels, _reason = _grid_label_lines(tokens, exclude)
+    x_labels, y_labels, _reason, _outliers = _grid_label_lines(tokens, exclude)
     return x_labels, y_labels
 
 
@@ -383,7 +385,7 @@ def _grid_label_lines(tokens, exclude):
                    if any(item[0] == text and abs(item[along] - position) <= 0.008 and abs(item[across] - row_across) > 0.05
                           for item in items))
 
-    def candidates(across: int, along: int) -> list[tuple[tuple[int, int], str, list[tuple[str, float]], float]]:
+    def candidates(across: int, along: int) -> list[tuple[tuple[int, int], str, list[tuple[str, float]], float, str | None]]:
         """書き方ごとに、across の向きにそろう（頁の 0.8% の中）並びで、番号が順に並ぶ物の候補（順位・書き方・記号・行の位置）"""
         found = []
         seen: set[tuple[str, tuple]] = set()
@@ -401,6 +403,13 @@ def _grid_label_lines(tokens, exclude):
                 numbers = [n for _t, (n, _p, _s) in row]
                 steps = [b - a for a, b in zip(numbers, numbers[1:])]
                 monotonic = all(step >= 0 for step in steps) or all(step <= 0 for step in steps)
+                outlier: str | None = None
+                if not monotonic and not prefix.startswith("#"):
+                    rescued = _drop_one_misnumbered(row)
+                    if rescued is not None:
+                        row, outlier = rescued
+                        numbers = [n for _t, (n, _p, _s) in row]
+                        monotonic = True
                 if len(row) < 2 or len(set(numbers)) < 2 or not monotonic:
                     continue
                 if not _plain_kind_ok(prefix, numbers, [p for _t, (_n, p, _s) in row], [s for _t, (_n, _p, s) in row]):
@@ -410,7 +419,8 @@ def _grid_label_lines(tokens, exclude):
                     continue             # ずらした窓で同じ並び（同じ記号の組）は 1 つにまとめる
                 seen.add((prefix, labels))
                 row_across = statistics.median(item[across] for item in ordered[start:end + 1])
-                found.append(((len(row), repeats(items, row, row_across, across, along)), prefix, list(labels), row_across))
+                found.append(((len(row), repeats(items, row, row_across, across, along)), prefix, list(labels), row_across,
+                              outlier))
         found.sort(key=lambda c: c[0], reverse=True)
         return found
 
@@ -429,21 +439,50 @@ def _grid_label_lines(tokens, exclude):
     if pairs:
         # 頭の文字つきの書き方の向きの数（通り芯と分かる書き方）→ 記号の数の合計 → 両端の記号の順。注記の番号の
         # 縦の並び（1〜10）が Y1〜Y5 に数で勝たないようにする（2026-11-15 レビュー）
+        # 頭の文字が X と Y の対（X・Y／XA・YA）の組は、その次に先にする（意匠図の壁種別記号 L1・L4a・L6a が図の両端に
+        # 繰り返され、YA5〜YA7 と同じ数で「反対の端にも同じ記号」の順位で勝った・岐阜の平面詳細図 2026-11-22）
         _xr, _yr, x_best, y_best = max(pairs, key=lambda item: (
             (not item[2][1].startswith("#")) + (not item[3][1].startswith("#")),
+            _xy_pair(item[2][1], item[3][1]),
             item[0][0] + item[1][0], item[0], item[1]))
-        x_prefix, x_labels, y_prefix, y_labels = x_best[1], x_best[2], y_best[1], y_best[2]
     else:
-        x_prefix, x_labels = (rows[0][1], rows[0][2]) if rows else ("", [])
-        y_prefix, y_labels = (columns[0][1], columns[0][2]) if columns else ("", [])
+        x_best, y_best = (rows[0] if rows else None), (columns[0] if columns else None)
+    x_prefix, x_labels = (x_best[1], x_best[2]) if x_best else ("", [])
+    y_prefix, y_labels = (y_best[1], y_best[2]) if y_best else ("", [])
+    outliers = [best[4] for best in (x_best, y_best) if best and best[4]]
     if x_labels and y_labels and x_prefix == y_prefix:
         kind = LABEL_KIND_NAMES.get(x_prefix, f"頭の文字「{x_prefix}」")
         return [], [], (f"縦と横の通り芯の記号が同じ書き方（{kind}）で、どちらの向きの通り芯か決められない"
-                         "（横一列の記号と縦一列の記号が別の書き方の図面だけ読む）")
+                         "（横一列の記号と縦一列の記号が別の書き方の図面だけ読む）"), []
     if len(x_labels) < 2 or len(y_labels) < 2:
         missing = "横一列（縦の通り芯）" if len(x_labels) < 2 else "縦一列（横の通り芯）"
-        return [], [], f"通り芯の記号の{missing}の並び（2 つ以上・番号が順に並ぶ）が見つからない"
-    return x_labels, y_labels, None
+        return [], [], f"通り芯の記号の{missing}の並び（2 つ以上・番号が順に並ぶ）が見つからない", []
+    return x_labels, y_labels, None, outliers
+
+
+def _xy_pair(a: str, b: str) -> bool:
+    """2 つの記号の頭の文字が X と Y の対（X・Y／XA・YA）"""
+    return {a[:1], b[:1]} == {"X", "Y"} and a[1:] == b[1:]
+
+
+def _drop_one_misnumbered(row: list[tuple[str, tuple[int, float, float]]]) \
+        -> tuple[list[tuple[str, tuple[int, float, float]]], str] | None:
+    """位置の順の記号の並びで、1 つだけ番号の合わない記号（図面の誤記。岐阜の平面詳細図 51 頁は XA12 の位置に XA16）を外す。
+    外した残りが 3 つ以上で、位置の順に 1 ずつ（外した記号の場所も 1 つと数えて）進む時だけ。外し方が 1 通りに決まらなければ
+    None（番号の飛ぶ梁の符号の並びを通り芯にしない守りはそのまま）"""
+    if len(row) < 4:
+        return None
+    found = []
+    for skip in range(len(row)):
+        slots = [i for i in range(len(row)) if i != skip]
+        numbers = [row[i][1][0] for i in slots]
+        for step in (1, -1):
+            if all(n - numbers[0] == step * (slot - slots[0]) for n, slot in zip(numbers, slots)):
+                found.append(skip)
+                break
+    if len(found) != 1:
+        return None
+    return [item for i, item in enumerate(row) if i != found[0]], row[found[0]][0]
 
 
 def page_grid(words: list[dict[str, Any]], size: tuple[float, float],
@@ -457,7 +496,7 @@ def page_grid(words: list[dict[str, Any]], size: tuple[float, float],
     from src.services.drawing_text_reading import _tokens
 
     tokens = _tokens(words)
-    x_labels, y_labels, _reason = labels if labels is not None else _grid_label_lines(tokens, column_symbols or set())
+    x_labels, y_labels, _reason, _outliers = labels if labels is not None else _grid_label_lines(tokens, column_symbols or set())
     if len(x_labels) < 2 or len(y_labels) < 2:
         return None
     width, height = size
@@ -543,6 +582,47 @@ def page_scale(grid: dict[str, Any], words: list[dict[str, Any]], size: tuple[fl
     return {"mm_per_pt": info["mm_per_pixel"], "supporting_spans": info["supporting_spans"], "spans": info["spans"]}
 
 
+def title_dimension_support(grid: dict[str, Any], words: list[dict[str, Any]], size: tuple[float, float],
+                            titles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """図枠の縮尺ごとに、その縮尺で通り芯の間の長さに合う（SCALE_AGREEMENT の中）寸法の文字がある間の数と、合った比の中央値。
+
+    寸法の文字の多い頁（平面詳細図: 間ごとに 50〜160 の寸法）では、文字だけの多数決（page_scale）は同じ数の間で成り立つ比が
+    いくつもでき、外れた比を採る（岐阜の意匠図 56 頁は 12 の比が全部の間で成り立った）。図枠の縮尺が寸法の文字でも確かめ
+    られれば、2 つの出どころが合う値として choose_scale が採る"""
+    from src.services.label_anchored_extraction_service import LabelAnchoredExtractionService
+
+    if not titles:
+        return []
+    x_pixels = sorted(grid["x"].items(), key=lambda kv: kv[1])
+    y_pixels = sorted(grid["y"].items(), key=lambda kv: kv[1])
+    pairs = LabelAnchoredExtractionService.dimension_spans(x_pixels, y_pixels, words, size)
+    out = []
+    for title in titles:
+        ratios = []
+        for _axis, _index, gap, between in pairs:
+            fitting = [value / gap for value in between if _agree(value / gap, title["mm_per_pt"])]
+            if fitting:
+                ratios.append(min(fitting, key=lambda ratio: abs(ratio - title["mm_per_pt"])))
+        out.append({"text": title["text"], "title_mm_per_pt": title["mm_per_pt"], "supporting_spans": len(ratios),
+                    "spans": len(pairs), "mm_per_pt": round(statistics.median(ratios), 4) if ratios else None})
+    return out
+
+
+TITLE_SUPPORT_SHARE = 0.5   # 図枠の縮尺を寸法の文字で確かめたとみなす、合う寸法の文字のある間の割合（2 つ以上）
+
+
+def _title_confirmed(support: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """寸法の文字で確かめられた図枠の縮尺（間の TITLE_SUPPORT_SHARE 以上・2 つ以上）。2 つの縮尺が同じ数で並べば None"""
+    enough = [s for s in support or []
+              if s["mm_per_pt"] is not None and s["supporting_spans"] >= max(2, math.ceil(s["spans"] * TITLE_SUPPORT_SHARE))]
+    if not enough:
+        return None
+    enough.sort(key=lambda s: s["supporting_spans"], reverse=True)
+    if len(enough) > 1 and enough[1]["supporting_spans"] == enough[0]["supporting_spans"]:
+        return None
+    return enough[0]
+
+
 SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：=]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
 SLOPE_WORDS = re.compile(r"勾配")
 MM_PER_PT_ON_PAPER = 25.4 / 72.0                  # 紙の上の 1pt（mm）
@@ -561,7 +641,7 @@ def title_scales(words: list[dict[str, Any]], size: tuple[float, float]) -> list
     用紙の名前つきの文字は、この頁の用紙と同じ物だけを採る（「A1：1/200」は A3 の頁では使わない）"""
     paper = paper_size(size)
     found: dict[float, str] = {}
-    for line in _lines_of(words):
+    for line in _lines_of(_pair_paper_scales(words, size)):
         text = unicodedata.normalize("NFKC", line).replace(" ", "")
         for match in SCALE_TEXT.finditer(text):
             if match.group(1) and match.group(1) != paper:
@@ -571,6 +651,52 @@ def title_scales(words: list[dict[str, Any]], size: tuple[float, float]) -> list
             denominator = int(match.group(2))
             found.setdefault(round(denominator * MM_PER_PT_ON_PAPER, 4), match.group(0))
     return [{"mm_per_pt": value, "text": text} for value, text in sorted(found.items())]
+
+
+PAPER_WORD = re.compile(r"^(A[0-4])\s*[:：=]?$")
+SCALE_WORD = re.compile(r"^(?:S\s*=\s*)?1\s*[/:：]\s*\d{2,4}$")
+PAPER_SCALE_GAP_HEIGHTS = 6.0     # 用紙の名前と縮尺を組にする、右への隙間の上限（字の高さの倍）
+
+
+def _pair_paper_scales(words: list[dict[str, Any]], size: tuple[float, float]) -> list[dict[str, Any]]:
+    """図枠で用紙の名前と縮尺を離して書く形（「A1：」「A3：」の右に間をあけて「1/100」「1/200」を 2 段に）を、
+    1 つの語「A1：1/100」にまとめる。同じ行（高さの差が字の高さの半分の中）で右に PAPER_SCALE_GAP_HEIGHTS の中の
+    いちばん近い縮尺だけ。まとまらない語はそのまま（岐阜の意匠図・2026-11-22）"""
+    def box(item: dict[str, Any]) -> list[float] | None:
+        value = item.get("bbox_2d")
+        return list(value) if isinstance(value, (list, tuple)) and len(value) == 4 else None
+
+    def text(item: dict[str, Any]) -> str:
+        return unicodedata.normalize("NFKC", str(item.get("text") or "")).strip()
+
+    papers = [i for i, item in enumerate(words) if box(item) and PAPER_WORD.match(text(item))]
+    scales = [i for i, item in enumerate(words) if box(item) and SCALE_WORD.match(text(item))]
+    if not papers or not scales:
+        return words
+    used: set[int] = set()
+    merged: list[dict[str, Any]] = []
+    for i in papers:
+        x0, y0, x1, y1 = box(words[i])
+        height = (y1 - y0) * size[1]                     # pt
+        best = None
+        for j in scales:
+            if j in used:
+                continue
+            a0, b0, a1, b1 = box(words[j])
+            gap = (a0 - x1) * size[0]                      # pt
+            rise = abs((b0 + b1) / 2 - (y0 + y1) / 2) * size[1]
+            if rise <= 0.5 * height and 0 <= gap <= PAPER_SCALE_GAP_HEIGHTS * height:
+                if best is None or gap < best[0]:
+                    best = (gap, j)
+        if best is not None:
+            j = best[1]
+            used.update((i, j))
+            a0, b0, a1, b1 = box(words[j])
+            merged.append({"text": f"{text(words[i]).rstrip(':：=')}：{text(words[j])}",
+                           "bbox_2d": [x0, min(y0, b0), a1, max(y1, b1)]})
+    if not merged:
+        return words
+    return [item for k, item in enumerate(words) if k not in used] + merged
 
 
 # 取込の対応（page_frames）を縮尺の主にする条件（2026-11-15 壁打ちの直し 1）:
@@ -619,7 +745,8 @@ def _agree(value: float, reference: float) -> bool:
 
 
 def choose_scale(imported: dict[str, Any] | None, text_scale: dict[str, Any] | None,
-                 titles: list[dict[str, Any]], weight_pt: float, paper: str | None) -> tuple[dict[str, Any], str | None]:
+                 titles: list[dict[str, Any]], weight_pt: float, paper: str | None,
+                 title_support: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], str | None]:
     """縮尺を、取込の対応・寸法の文字・図枠の縮尺の文字を照らして 1 つ決める（純な関数）。
 
     戻り値 (scale, 理由)。理由が None でなければ決めない（scale_conflict か no_scale・scale に全部の値を残す）。
@@ -627,6 +754,8 @@ def choose_scale(imported: dict[str, Any] | None, text_scale: dict[str, Any] | N
          寸法の文字と図枠が合う時は文字の値（import_disagrees の印。取込の部材の位置の誤りの疑いの材料）
       2. そうでなければ寸法の文字: 図枠の縮尺が無いか合えば文字の値。合わない時は、大まかな取込が文字か図枠の
          どちらかと合えば、合った 2 つの側（文字の値・図枠の値）。どれも合わなければ決めない
+         それでも決まらない時、図枠の縮尺が寸法の文字で確かめられれば（title_support・間の半分以上）、その値（title_text）。
+         文字だけの多数決は寸法の多い頁で外れた比を採るので、図枠と寸法の文字の 2 つが合う値を先にする（2026-11-22）
       3. 寸法の文字も無い: 大まかな取込と図枠の縮尺が合えば図枠の値。ほかは決めない"""
     exact = approx = None
     if imported and imported.get("usable"):
@@ -668,6 +797,11 @@ def choose_scale(imported: dict[str, Any] | None, text_scale: dict[str, Any] | N
         title = next((t for t in titles if approx is not None and _agree(approx, t["mm_per_pt"])), None)
         if title is not None:
             return chosen(title["mm_per_pt"], "title")
+        confirmed = _title_confirmed(title_support)
+        if confirmed is not None and (approx is None or _agree(approx, confirmed["mm_per_pt"])):
+            scale, _none = chosen(confirmed["mm_per_pt"], "title_text")
+            return {**scale, "title_support": {"supporting_spans": confirmed["supporting_spans"],
+                                               "spans": confirmed["spans"]}}, None
     else:
         title = next((t for t in titles if approx is not None and _agree(approx, t["mm_per_pt"])), None)
         if title is not None:
@@ -1059,6 +1193,9 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
     else:
         box_source = base["measures"].get("grid_source") if hinted_scale is not None else "labels"
     base["measures"]["grid"] = {"x": len(grid["x"]), "y": len(grid["y"]), "box_pt": grid["box"], "box_source": box_source}
+    if labels and labels[3]:
+        # 並びの中の番号の合わない記号（図面の誤記の疑い）は外して読み、記号を残す（黙って捨てない）
+        base["measures"]["grid"]["label_outliers"] = list(labels[3])
     # 躯体の線の太さは、図の範囲の中の線で決める（2026-11-15: 文字の少ない頁で、図枠・表の太い線を躯体の線と取り違えた）。
     # 取込の対応が線の上かを、この太さで見るので、縮尺より先に決める
     weights = structural_weight(page.lengths_in(grid["box"]))
@@ -1071,8 +1208,10 @@ def wall_bands_from_lines(page: PageLines, words: list[dict[str, Any]] | None, s
     else:
         # 縮尺は、取込の対応・寸法の文字・図枠の縮尺の文字を照らして決める（2026-11-15: 排水処理棟の文字のある版で、
         # 寸法の文字の多数決が 4 倍外れた。則武は 3 つとも食い違う）。決まらない時は帯を作らずに、全部の値を残す
-        scale, problem = choose_scale(imported, text_scale, title_scales(words, page.size) if words else [], weight,
-                                      paper_size(page.size))
+        titles = title_scales(words, page.size) if words else []
+        support = (title_dimension_support(text_grid, words, page.size, titles)
+                   if text_grid is not None and text_scale is not None else None)
+        scale, problem = choose_scale(imported, text_scale, titles, weight, paper_size(page.size), support)
         if problem is not None:
             base["measures"]["scale"] = scale
             return {**base, "status": "scale_conflict" if scale.get("conflict") else "no_scale", "reason": problem}
@@ -1360,7 +1499,8 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
     frame = measures.get("frame") or {}
     kept = {
         "scale": {k: scale.get(k) for k in ("mm_per_pt", "supporting_spans", "spans", "paper", "title_scales",
-                                            "agrees_with_title", "source", "checks", "agrees", "conflict", "import_disagrees")
+                                            "agrees_with_title", "source", "checks", "agrees", "conflict", "import_disagrees",
+                                            "title_support")
                   if scale.get(k) is not None} or None,
         "frame": {k: frame.get(k) for k in ("source", "points", "members", "from_deleted", "mm_per_pt", "mm_per_pt_axes",
                                             "residual_mm", "usable", "reason") if frame.get(k) is not None} or None,
@@ -1372,6 +1512,7 @@ def compact_record(result: dict[str, Any]) -> dict[str, Any]:
         "default_wall": measures.get("default_wall"),
         "grid_box": (measures.get("grid") or {}).get("box_pt"),
         "grid_source": measures.get("grid_source"),
+        "grid_label_outliers": (measures.get("grid") or {}).get("label_outliers"),
     }
     out["measures"] = {k: v for k, v in kept.items() if v is not None}
     if result.get("warnings"):

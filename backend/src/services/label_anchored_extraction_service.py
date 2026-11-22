@@ -334,6 +334,27 @@ class LabelAnchoredExtractionService:
         return tokens
 
     @classmethod
+    def dimension_spans(
+        cls, x_pixels: list[tuple[str, float]], y_pixels: list[tuple[str, float]],
+        words: list[dict[str, Any]], size: tuple[int, int],
+    ) -> list[tuple[str, int, float, list[float]]]:
+        """隣り合う通り芯の間ごとの (軸, 番号, 画素数, 間にある寸法の文字の値)。間が 2 画素以下の組は数えない。
+        grid_lines の縮尺の決め方と、壁の帯の読み（図枠の縮尺を寸法の文字で確かめる）が同じ間の数え方を使う"""
+        tokens = cls._dimension_tokens(words, size)
+        pairs: list[tuple[str, int, float, list[float]]] = []
+        for axis, lines in (("X", x_pixels), ("Y", y_pixels)):
+            for i in range(len(lines) - 1):
+                low, high = lines[i][1], lines[i + 1][1]
+                gap = high - low
+                if gap <= 2.0:
+                    continue
+                margin = gap * 0.12
+                between = [value for value, cx, cy in tokens
+                           if low + margin <= (cx if axis == "X" else cy) <= high - margin]
+                pairs.append((axis, i, gap, between))
+        return pairs
+
+    @classmethod
     def grid_lines(
         cls, x_pixels: list[tuple[str, float]], y_pixels: list[tuple[str, float]],
         words: list[dict[str, Any]], size: tuple[int, int],
@@ -345,18 +366,7 @@ class LabelAnchoredExtractionService:
         （図面どおりの値）、無ければ画素数 × 比（10mm 単位に丸める。measured=False）。
         縮尺を決められなければ None（この読み方をやめる）。
         """
-        tokens = cls._dimension_tokens(words, size)
-        pairs: list[tuple[str, int, float, list[float]]] = []  # (軸, 番号, 画素数, 間にある寸法の文字の値)
-        for axis, lines in (("X", x_pixels), ("Y", y_pixels)):
-            for i in range(len(lines) - 1):
-                low, high = lines[i][1], lines[i + 1][1]
-                gap = high - low
-                if gap <= 2.0:
-                    continue
-                margin = gap * 0.12
-                between = [value for value, cx, cy in tokens
-                           if low + margin <= (cx if axis == "X" else cy) <= high - margin]
-                pairs.append((axis, i, gap, between))
+        pairs = cls.dimension_spans(x_pixels, y_pixels, words, size)
         ratios = sorted((value / gap, axis, i) for axis, i, gap, between in pairs for value in between)
         best: tuple[int, float] | None = None
         for start, (ratio, _, _) in enumerate(ratios):
