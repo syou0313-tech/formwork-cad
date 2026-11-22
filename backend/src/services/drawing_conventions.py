@@ -189,6 +189,9 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("watches.void_slabs.void_slabs", "watches.floor_fill.floor_cue_points"),
                       ("test_watch_void_slabs.py",),
                       found_in="実務の構造図一式（4 階建て）の 3・4 階伏図"),
+    # 43（2026-11-22 第 68 回・意匠図の段 A の 1 まとまり目）。RC と乾式を見分ける扱いはまだ無い（段 A の次のまとまり）
+    DrawingConvention(43, "意匠の平面図は、RC の壁と乾式の壁（LGS・ECP・ALC）を同じ 2 本線で描く。一般の平面図（1/400）には種類の印が無い。平面詳細図（1/200）では乾式の壁の脇に壁種別記号（L5a・L7b など・凡例「L※ LGS壁」）を書き、RC の壁は記号が無いか「RC壁+塗装」のような注記で示す。凡例の RC 壁の斜線は、図の中の壁にはほとんど描かれない", False, (), (),
+                      found_in="実務の意匠図（4 階建て）の 1〜4 階平面図と平面詳細図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
