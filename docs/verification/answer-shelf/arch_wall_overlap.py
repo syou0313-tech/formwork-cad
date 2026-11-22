@@ -1,0 +1,352 @@
+"""意匠の平面図の壁の帯を、構造の部材の壁・人の答えの壁と図の座標で重ね、階ごとに
+「構造で読めている／構造図にあるが部材になっていない／構造の壁に無い（意匠図にしか無い候補）」の長さを出す
+（答えの棚の道具・2026-11-22・意匠図の段 A の 3 まとまり目。読むだけ・網なし・AI を使わない）。
+
+入力:
+- 意匠の帯: `arch_wall_pages.py` の出力（帯ごとの近くの文字の分け `near` つき・頁の通り芯の記号の位置 `grid`〈pt〉）
+- 構造の部材の壁: 計算後の DB の写し（外していない WAL の足元の形 geometry・図の座標 m）
+- 人の答えの壁: 軸組図を人が読んだ walls-*-elevations.json（通りと区間の名前）
+- 図の座標の通り芯: 製品の取込の対応（`page_frames` の model_x・model_y・階ごと）。意匠図の頁の通り芯の記号の位置（pt）と
+  名前で対にして、頁の pt → 図の座標 m を軸ごとの 1 次式で当てる（通り芯は構造と同じ名前・描き方の知識 43）。
+
+数え方（物差しは引数で変えられる。岐阜の数字に合わせた値を入れない）:
+- 帯は向き（v＝頁の縦＝図の y 方向に延びる）・位置 c（m）・区間 [a, b]（m）にする。同じ階の頁の重なり（詳細図の (1)(2)(3) の継ぎ目・
+  一般図と詳細図）で 2 度数えないよう、長さを --cell-m の升に刻み、位置が --merge-m の中の升は 1 つにまとめる。
+- 升ごとに: 同じ向きで、位置の差が --reach-m（既定 0.9m。外壁は柱の外面に合わせて通り芯から外に描かれるため）の中・区間の中（±--end-m）に外していない構造の部材の壁があれば「部材」、
+  無くて人の答えの壁の区間があれば「答えだけ」、どちらも無ければ「構造に無い」。
+- 近くの文字の分け（LGS の記号の近く・RC の注記の近く・種類不明）ごとに数える（`arch_wall_pages.py` の粗い分けのまま）。
+- 面積は目安の上限: 長さ × 階高（次の階の高さとの差）× 2 面（開口・梁の下・腰壁の高さを引いていない）。最上階より上は面積を出さない。
+- 逆向きの確かめ: 構造の部材の壁・人の答えの壁の長さのうち、意匠の帯が重なる割合（重ね方〈通り芯の当てはめ〉が合っているかの物差し）。
+
+使い方（ホストの置き場を読むだけで置く・製品の page_frames を呼ぶので backend を /app に）:
+  docker run --rm --network none --memory 3g --entrypoint python -v <作業ツリー>/backend:/app:ro \\
+    -v <作業ツリー>/docs/verification/answer-shelf:/tool:ro -v ~/backups/formwork-cad/answer-shelf:/shelf:ro -v <出力>:/out \\
+    <backend の image> /tool/arch_wall_overlap.py --arch /out/arch-pages.json --dump /shelf/snapshots/<案件>/<写し>.sql.gz \\
+    --project <案件の id> --answers /shelf/answers/<案件> --pages 50-63 [--also 32-36] --out /out/overlap.json
+出力: 要約（数だけ）を標準出力に、升の分けと頁の当てはめの全部を --out に（部材の位置を含むので repo の外へ）。
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import re
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/app")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+FLOOR_OF_TITLE = re.compile(r"^(?:(\d+)階|(R)階|(屋根))")
+NEAR_KINDS = ("lgs_label", "rc_note", "unknown")
+CATEGORIES = ("member", "answer_only", "none")
+
+
+def floor_of_title(title: str | None) -> str | None:
+    """図名の頭（「1階平面詳細図(1)」「R階平面詳細図(2)」「屋根平面図」）から構造の階の名前（1F・RF）"""
+    m = FLOOR_OF_TITLE.match(str(title or "").strip())
+    if not m:
+        return None
+    return f"{m.group(1)}F" if m.group(1) else "RF"
+
+
+def fit_line(pairs):
+    """[(頁の pt, 図の座標 m)] の最小二乗の 1 次式。2 点未満・同じ pt だけなら None。残差の最大（m）も返す"""
+    if len(pairs) < 2:
+        return None
+    n = len(pairs)
+    mx = sum(p for p, _ in pairs) / n
+    my = sum(q for _, q in pairs) / n
+    sxx = sum((p - mx) ** 2 for p, _ in pairs)
+    if sxx <= 0:
+        return None
+    slope = sum((p - mx) * (q - my) for p, q in pairs) / sxx
+    icpt = my - slope * mx
+    resid = max(abs(slope * p + icpt - q) for p, q in pairs)
+    return {"slope": slope, "intercept": icpt, "max_residual_m": round(resid, 3), "labels": n}
+
+
+def page_fit(page_grid: dict, model_x: dict, model_y: dict) -> dict:
+    """頁の通り芯の記号の位置（pt）と図の座標（m）を名前で対にして軸ごとに当てる。外れた名前も残す"""
+    out = {}
+    for axis, model in (("x", model_x), ("y", model_y)):
+        names = sorted(set((page_grid or {}).get(axis) or {}) & set(model))
+        out[axis] = fit_line([(page_grid[axis][n], model[n]) for n in names])
+        out[f"{axis}_missing"] = sorted(set((page_grid or {}).get(axis) or {}) - set(model))
+    return out
+
+
+def band_segment(band: dict, size_pt, fit: dict) -> dict | None:
+    """帯（頁の割合の箱）を図の座標の線分 {orient, c, a, b} に。v＝頁の縦＝図の y に延びる"""
+    if not fit.get("x") or not fit.get("y") or not size_pt:
+        return None
+    x0, y0, x1, y1 = band["box"]
+    fx, fy = fit["x"], fit["y"]
+    mx0, mx1 = sorted((fx["slope"] * x0 * size_pt[0] + fx["intercept"], fx["slope"] * x1 * size_pt[0] + fx["intercept"]))
+    my0, my1 = sorted((fy["slope"] * y0 * size_pt[1] + fy["intercept"], fy["slope"] * y1 * size_pt[1] + fy["intercept"]))
+    if band.get("orient") == "v":
+        return {"orient": "v", "c": (mx0 + mx1) / 2, "a": my0, "b": my1}
+    return {"orient": "h", "c": (my0 + my1) / 2, "a": mx0, "b": mx1}
+
+
+def wkb_polygon(hexstr: str | None):
+    """PostGIS の WKB（16 進）の多角形の外周の点 [(x, y)]。読めなければ None"""
+    if not hexstr or hexstr == "\\N":
+        return None
+    try:
+        raw = bytes.fromhex(hexstr)
+        end = "<" if raw[0] == 1 else ">"
+        gtype = struct.unpack(end + "I", raw[1:5])[0]
+        off = 5
+        if gtype & 0x20000000:
+            off += 4
+        if gtype & 0xFF != 3:
+            return None
+        nrings = struct.unpack(end + "I", raw[off:off + 4])[0]
+        off += 4
+        if nrings < 1:
+            return None
+        npts = struct.unpack(end + "I", raw[off:off + 4])[0]
+        off += 4
+        dims = 3 if gtype & 0x80000000 else 2
+        pts = []
+        for _ in range(npts):
+            vals = struct.unpack(end + "d" * dims, raw[off:off + 8 * dims])
+            off += 8 * dims
+            pts.append((vals[0], vals[1]))
+        return pts
+    except (ValueError, struct.error, IndexError):
+        return None
+
+
+def member_segment(points) -> dict | None:
+    """壁の足元の形（軸に沿った長方形）を線分に。長い辺の向きを壁の向きにする（斜めの壁は外す）"""
+    if not points:
+        return None
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    dx, dy = max(xs) - min(xs), max(ys) - min(ys)
+    if max(dx, dy) <= 0:
+        return None
+    if dy >= dx:
+        return {"orient": "v", "c": (min(xs) + max(xs)) / 2, "a": min(ys), "b": max(ys), "thick": dx}
+    return {"orient": "h", "c": (min(ys) + max(ys)) / 2, "a": min(xs), "b": max(xs), "thick": dy}
+
+
+LINE_OFFSET = re.compile(r"^([A-Za-z]+\d+[a-z]?)([+-]\d+)?$")
+
+
+def answer_segments(answer: dict, model_x: dict, model_y: dict):
+    """人の答えの壁（通り・区間の名前）を線分に。名前が図の座標に無い区間は unmatched に残す"""
+    segs, unmatched = [], []
+    for wall in answer.get("walls") or []:
+        m = LINE_OFFSET.match(str(wall.get("line") or ""))
+        name, shift = (m.group(1), float(m.group(2) or 0) / 1000.0) if m else (None, 0.0)
+        if name in model_y:
+            orient, c, along = "h", model_y[name] + shift, model_x
+        elif name in model_x:
+            orient, c, along = "v", model_x[name] + shift, model_y
+        else:
+            unmatched.append({"line": wall.get("line"), "bays": wall.get("bays"), "why": "line"})
+            continue
+        for bay in wall.get("bays") or []:
+            ends = str(bay).split("-")
+            if len(ends) != 2 or ends[0] not in along or ends[1] not in along:
+                unmatched.append({"line": wall.get("line"), "bays": [bay], "why": "bay"})
+                continue
+            a, b = sorted((along[ends[0]], along[ends[1]]))
+            segs.append({"orient": orient, "c": c, "a": a, "b": b, "kind": wall.get("kind"),
+                         "partial": bool(wall.get("partial_mm")), "doubtful": wall.get("confidence") == "要確認",
+                         "line": wall.get("line"), "bay": bay})
+    return segs, unmatched
+
+
+def covers(segs, orient: str, c: float, s: float, reach: float, end: float) -> bool:
+    return any(g["orient"] == orient and abs(g["c"] - c) <= reach and g["a"] - end <= s <= g["b"] + end for g in segs)
+
+
+def cells_of(bands, cell: float, merge: float) -> dict:
+    """帯の線分を升に刻み、位置が merge の中の升を 1 つにまとめる。升 → {near の集合, 頁の集合, 厚さ}"""
+    cells: dict = {}
+    index: dict = collections.defaultdict(list)          # (orient, 区間の升) → [位置]
+    for band in bands:
+        k0, k1 = int(band["a"] // cell), int(band["b"] // cell)
+        for k in range(k0, k1 + 1):
+            mid = (k + 0.5) * cell
+            if not band["a"] <= mid <= band["b"]:
+                continue
+            found = next((c for c in index[(band["orient"], k)] if abs(c - band["c"]) <= merge), None)
+            if found is None:
+                found = band["c"]
+                index[(band["orient"], k)].append(found)
+                cells[(band["orient"], found, k)] = {"near": set(), "pages": set(), "thickness": set()}
+            entry = cells[(band["orient"], found, k)]
+            entry["near"].add(band.get("near") or "unknown")
+            entry["pages"].add(band.get("page"))
+            if band.get("thickness_mm") is not None:
+                entry["thickness"].add(band["thickness_mm"])
+    return cells
+
+
+def near_of(nears: set) -> str:
+    """重なった頁で分けが違う升は、LGS の記号 → RC の注記 → 種類不明の順に取る（arch_wall_pages.py と同じ順）"""
+    return next((k for k in NEAR_KINDS if k in nears), "unknown")
+
+
+def classify(cells: dict, members, answers, cell: float, reach: float, end: float) -> dict:
+    """升を「部材／答えだけ／構造に無い」×近くの文字の分けで数える（長さ m）"""
+    out = {f"{n}:{c}": 0.0 for n in NEAR_KINDS for c in CATEGORIES}
+    rows = []
+    for (orient, c, k), entry in cells.items():
+        s = (k + 0.5) * cell
+        cat = ("member" if covers(members, orient, c, s, reach, end)
+               else "answer_only" if covers(answers, orient, c, s, reach, end) else "none")
+        near = near_of(entry["near"])
+        out[f"{near}:{cat}"] += cell
+        rows.append({"orient": orient, "c": round(c, 3), "s": round(s, 3), "near": near, "cat": cat,
+                     "pages": sorted(p for p in entry["pages"] if p is not None),
+                     "thickness": sorted(entry["thickness"])})
+    return {"lengths_m": {k: round(v, 1) for k, v in out.items()}, "cells": rows}
+
+
+def reverse_cover(segs, cells: dict, cell: float, reach: float) -> dict:
+    """構造の壁（部材・答え）の長さのうち、意匠の帯の升が重なる長さ（重ね方の物差し）"""
+    by_orient = collections.defaultdict(list)
+    for (orient, c, k) in cells:
+        by_orient[orient].append((c, k))
+    total = covered = 0.0
+    for g in segs:
+        length = g["b"] - g["a"]
+        if length <= 0:
+            continue
+        total += length
+        ks = {k for c, k in by_orient[g["orient"]] if abs(c - g["c"]) <= reach and g["a"] <= (k + 0.5) * cell <= g["b"]}
+        covered += min(length, len(ks) * cell)
+    return {"length_m": round(total, 1), "covered_m": round(covered, 1),
+            "share": round(covered / total, 3) if total else None}
+
+
+def pages_of(text: str):
+    out = []
+    for part in (text or "").split(","):
+        if part:
+            lo, _, hi = part.partition("-")
+            out.extend(range(int(lo), int(hi or lo) + 1))
+    return out
+
+
+def model_grid(frames: list, floor_id: str):
+    """階の取込の対応（import_grid）の通り芯の図の座標を名前ごとに集め、中央値を取る"""
+    xs, ys = collections.defaultdict(list), collections.defaultdict(list)
+    for frame in frames:
+        if frame.get("source") != "import_grid" or frame.get("floor_id") != floor_id:
+            continue
+        for name, value in (frame.get("model_x") or {}).items():
+            xs[name].append(value)
+        for name, value in (frame.get("model_y") or {}).items():
+            ys[name].append(value)
+    med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    return {n: med(v) for n, v in xs.items()}, {n: med(v) for n, v in ys.items()}
+
+
+def floor_table(name, arch_pages, story_h, members, answers, args) -> dict:
+    bands = []
+    for page_no, page in arch_pages:
+        for band in page["result"].get("bands") or []:
+            seg = band_segment(band, page["result"].get("size_pt"), page["fit"])
+            if seg:
+                seg.update(near=band.get("near"), page=page_no, thickness_mm=band.get("thickness_mm"))
+                bands.append(seg)
+    cells = cells_of(bands, args.cell_m, args.merge_m)
+    res = classify(cells, members, answers, args.cell_m, args.reach_m, args.end_m)
+    lengths = res["lengths_m"]
+    total = {c: round(sum(lengths[f"{n}:{c}"] for n in NEAR_KINDS), 1) for c in CATEGORIES}
+    not_lgs = {c: round(lengths[f"rc_note:{c}"] + lengths[f"unknown:{c}"], 1) for c in CATEGORIES}
+    area = (lambda m: round(m * story_h * 2, 1)) if story_h else (lambda m: None)
+    sensitivity = {}
+    for reach in [float(v) for v in str(getattr(args, "reach_list", "") or "").split(",") if v]:
+        part = classify(cells, members, answers, args.cell_m, reach, args.end_m)["lengths_m"]
+        sensitivity[str(reach)] = {c: round(part[f"rc_note:{c}"] + part[f"unknown:{c}"], 1) for c in CATEGORIES}
+    return {"floor": name, "story_height_m": story_h, "reach_m": args.reach_m, "sensitivity_not_lgs_m": sensitivity, "pages": [p for p, _ in arch_pages],
+            "band_length_m": round(sum(b["b"] - b["a"] for b in bands), 1), "cell_length_m": round(len(cells) * args.cell_m, 1),
+            "lengths_m": lengths, "total_m": total, "not_lgs_m": not_lgs,
+            "not_lgs_area_upper_m2": {c: area(v) for c, v in not_lgs.items()},
+            "members": {"count": len(members), "length_m": round(sum(g["b"] - g["a"] for g in members), 1)},
+            "answers": {"count": len(answers), "length_m": round(sum(g["b"] - g["a"] for g in answers), 1),
+                        "partial": sum(1 for g in answers if g["partial"]), "doubtful": sum(1 for g in answers if g["doubtful"])},
+            "reverse": {"members": reverse_cover(members, cells, args.cell_m, args.reach_m),
+                        "answers": reverse_cover(answers, cells, args.cell_m, args.reach_m)},
+            "cells": res["cells"], "member_segments": members, "answer_segments": answers,
+            "band_segments": bands}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--arch", required=True)
+    parser.add_argument("--dump", required=True)
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--answers", required=True, help="walls-<n>f-elevations.json の置き場")
+    parser.add_argument("--pages", default="50-63", help="主に数える意匠の頁")
+    parser.add_argument("--also", default="", help="別に数えて並べる頁（一般の平面図など）")
+    parser.add_argument("--cell-m", type=float, default=0.1)
+    parser.add_argument("--merge-m", type=float, default=0.3)
+    parser.add_argument("--reach-m", type=float, default=0.9,
+                        help="帯と構造の壁の位置の差の許し。外壁は柱の外面に合わせて通り芯から 0.5m 前後外に描かれる（描き方の知識 45）")
+    parser.add_argument("--reach-list", default="0.3,0.6,0.9,1.2", help="許しを変えた時の感度（長さだけ）")
+    parser.add_argument("--end-m", type=float, default=0.3)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+
+    from src.services.page_frames import page_frames
+    from wall_build_check import frame_rows, read_dump
+
+    data = read_dump(Path(args.dump), args.project)
+    floors = {f["name"]: f for f in data["floors"]}
+    elev = sorted((float(f["elevation"]), f["name"]) for f in data["floors"])
+    story = {name: (elev[i + 1][0] - e if i + 1 < len(elev) else None) for i, (e, name) in enumerate(elev)}
+    frames = [fr for pages in page_frames(frame_rows(data["members"])).values() for fr in pages.values()]
+    walls_by_floor = collections.defaultdict(list)
+    for m in data["members"]:
+        if m["type"] == "WAL" and m.get("is_deleted") != "t":
+            seg = member_segment(wkb_polygon(m.get("geometry")))
+            if seg:
+                walls_by_floor[m["floor_id"]].append(seg)
+    arch = json.loads(Path(args.arch).read_text(encoding="utf-8"))["pages"]
+    out = {"args": vars(args), "sets": {}}
+    for set_name, spec in (("main", args.pages), ("also", args.also)):
+        groups = collections.defaultdict(list)
+        skipped = []
+        for page_no in pages_of(spec):
+            page = arch.get(str(page_no))
+            name = floor_of_title((page or {}).get("title"))
+            if not page or page.get("status") != "ok" or name not in floors:
+                skipped.append({"page": page_no, "status": (page or {}).get("status"), "floor": name})
+                continue
+            groups[name].append((page_no, page))
+        tables = []
+        for name in sorted(groups, key=lambda n: float(floors[n]["elevation"])):
+            floor = floors[name]
+            mx, my = model_grid(frames, floor["id"])
+            for page_no, page in groups[name]:
+                page["fit"] = page_fit(page["result"].get("grid") or {}, mx, my)
+            answer_path = Path(args.answers) / f"walls-{name.lower()}-elevations.json"
+            answer = json.loads(answer_path.read_text(encoding="utf-8")) if answer_path.exists() else {}
+            answers, unmatched = answer_segments(answer, mx, my)
+            table = floor_table(name, groups[name], story.get(name), walls_by_floor[floor["id"]], answers, args)
+            table["answers"]["unmatched"] = unmatched
+            table["fits"] = {p: {k: v for k, v in page["fit"].items()} for p, page in groups[name]}
+            tables.append(table)
+            fit_resid = max((f[a]["max_residual_m"] for f in table["fits"].values() for a in ("x", "y") if f.get(a)), default=None)
+            print(set_name, name, "pages", table["pages"], "fit_resid_m", fit_resid,
+                  "not_lgs_m", table["not_lgs_m"], "lgs_m", {c: table["lengths_m"][f"lgs_label:{c}"] for c in CATEGORIES},
+                  "area_upper", table["not_lgs_area_upper_m2"], "members", table["members"], "answers",
+                  {k: v for k, v in table["answers"].items() if k != "unmatched"}, "unmatched", len(unmatched),
+                  "reverse", {k: v["share"] for k, v in table["reverse"].items()}, flush=True)
+        out["sets"][set_name] = {"tables": tables, "skipped": skipped}
+        print(set_name, "skipped", skipped, flush=True)
+    Path(args.out).write_text(json.dumps(out, ensure_ascii=False, default=lambda o: sorted(o) if isinstance(o, set) else str(o)),
+                              encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

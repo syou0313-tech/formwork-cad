@@ -68,6 +68,7 @@ def summarize(result, words, reach_mm):
         for band in result.get("bands") or []:
             kind = ("lgs_label" if near(band["box"], tokens_lgs, reach_x, reach_y)
                     else "rc_note" if near(band["box"], tokens_rc, reach_x, reach_y) else "unknown")
+            band["near"] = kind            # 帯ごとの分け（arch_wall_overlap.py が構造の壁と重ねる時に使う）
             for key in (kind, f"{kind}:{band.get('thickness_mm')}"):
                 groups[key]["count"] += 1
                 groups[key]["length_m"] += band["length_mm"] / 1000.0

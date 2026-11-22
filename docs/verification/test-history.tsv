@@ -87,3 +87,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T04:28:08	arch2green3	608d4b8	dirty	0	16.0	183 passed, 2 warnings in 9.77s
 2026-11-22T05:00:32	arch2rel2	608d4b8	dirty	0	41.8	284 passed, 2 warnings in 35.60s
 2026-11-22T05:00:55	arch2read	608d4b8	dirty	0	7.0	124 passed, 2 warnings in 0.42s
+2026-11-22T05:45:50	arch3conv	4146489	dirty	0	10.1	6 passed, 2 warnings in 0.11s

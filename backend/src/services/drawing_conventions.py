@@ -198,6 +198,9 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                        "wall_bands._drop_one_misnumbered", "wall_bands._pair_paper_scales"),
                       ("test_wall_bands.py",),
                       found_in="実務の意匠図（4 階建て）の 1〜4 階平面詳細図"),
+    # 45（2026-11-22 第 70 回・意匠図の段 A の 3 まとまり目）。製品の扱いは無い（答えの棚の重ねる道具が位置の許しを広げるだけ）
+    DrawingConvention(45, "意匠の平面図は床から 1m 前後の高さで切って描くので、窓の下の腰壁（床から 650〜1,150）は壁の 2 本線でなく窓（サッシ）の線として描かれ、壁の帯にならない。外壁の線は柱の外面に合わせて描かれ、通り芯から 0.5m 前後外にある（構造の軸組図から読んだ壁は通り芯の上に置く）", False, (), (),
+                      found_in="実務の意匠図（4 階建て）の 1 階平面詳細図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
