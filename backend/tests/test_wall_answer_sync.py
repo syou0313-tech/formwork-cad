@@ -342,6 +342,26 @@ def test_sleeve_wall_with_one_column_ends_at_the_band_end():
     assert not long["create"] and long["asks"][0]["code"] == "no_column_face"
 
 
+def test_wall_below_the_column_foot_is_built_through_the_cross_beam_joint_and_the_mark_keeps_it():
+    """第 80 回（2026-11-23）: 壁の下の基礎梁の天端が FL−10（3.99）、柱は FL（4.0）から。柱の平面を直交する基礎梁（天端 4.0・
+    下端 3.4）が横切るので、柱のコンクリートは仕口の下端 3.4 まで続き、壁の端の面は柱に当たる（作る）。手計算: 内法の高さ
+    7.3 − 3.99 = 3.31・中心 z (3.99 + 7.3) / 2 − 4.0 = 1.645・腰壁 650 は FL 4.0 から → 壁の下端から 0.66・開口 3.31 − 0.66"""
+    under = _m("b1", "FGB", "f2", 5.4, 0.4, 0.6, 3.0, 0.0, -0.31)
+    cross = [_m("x1", "FGB", "f2", 0.4, 8.0, 0.6, 0.0, 0.0, -0.3), _m("x2", "FGB", "f2", 0.4, 8.0, 0.6, 6.0, 0.0, -0.3)]
+    base = [m for m in FRAME_MEMBERS if m["id"] != "b1"] + [under]
+    # 仕口の梁が無ければ、端の柱が短い（下に 10mm 空く）で聞く
+    no_joint = _plan({KEY: _answer()}, members=base)
+    assert not no_joint["create"] and no_joint["asks"][0]["code"] == "short_column", no_joint["asks"]
+    got = _plan({KEY: _answer()}, members=base + cross)
+    assert got["asks"] == [], got["asks"]
+    made = got["create"][0]
+    assert made["values"] == pytest.approx({"pos_x": 3.0, "pos_y": 0.0, "pos_z": 1.645, "width": 5.4, "depth": 0.2,
+                                            "height": 3.31})
+    assert made["opening"] == pytest.approx({"offset_x": 0.0, "offset_z": 0.66, "width": 5.4, "height": 2.65})
+    assert sorted(made["mark"]["joint_closed"], key=lambda j: j["end"]) == [
+        {"end": "end", "from": 4.0, "to": 3.4}, {"end": "start", "from": 4.0, "to": 3.4}]
+
+
 # --- 壁の下書きの物差し（軸組図の読みから下書きを作る時の、上の部材の下端と柱の面の間・計画の追記 2026-11-20 (4)） ---
 # 手計算: 上の部材の下端は大梁の下端 7.3 − FL 4.0 = 3,300mm、柱の面の間は 5.7 − 0.3 = 5,400mm（冒頭の独立期待値と同じ形）
 

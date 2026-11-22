@@ -347,6 +347,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             mark["tare_only"] = got["tare_only"]        # 垂壁の部分だけで作った（下の開口・端の種類・もとの聞く理由）
         if got.get("free_end"):
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
+        if got.get("joint_closed"):
+            mark["joint_closed"] = got["joint_closed"]  # 端の柱の下を仕口の下端まで閉じた（2026-11-23 第 80 回）
         if made.get("thickness_source") == "answer":
             # 帯が無く通り芯の上に作った（grid）・帯はあるが厚さは答えの値で作った（band）
             mark["thickness_from"] = "answer_on_grid" if hit.get("source") == "grid" else "answer"

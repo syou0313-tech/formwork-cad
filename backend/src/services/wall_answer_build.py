@@ -10,6 +10,9 @@
 - 上下の面の切れ端のうち、端の柱の際の何も無い空きで、その柱の壁の向きの大きさより短い物は、面が柱の面まで続く
   とみなして作り、``bridged`` に ``end_gap`` を付けて残す（2026-11-22・優先表 C5。梁・床板が柱の面の手前で止まって
   読まれた所。計画 §10・§20）。区間の途中の空き・別の高さの部材が入る空き・柱の無い端の空きは今までどおり聞く。
+- 端の柱が壁の下端まで届くかは、柱の下端から、柱の平面に重なり上下につながる下の部材（柱と梁の仕口）の下端までを
+  柱のコンクリートとみなして測る（``_joint_bottom``・2026-11-23 第 80 回）。直交する梁の天端が FL で柱がそこに立ち、
+  壁の下の梁・床板が FL−10・FL−100 の時、壁の端の面は仕口のコンクリートに当たる。閉じた所は ``joint_closed`` に残す。
 
 答えの高さの測り方（質問の文と同じ。この関数の決め）:
 - 腰壁の高さは、既定でその階の床の高さ（FL・``floor_level``）から上へ（``koshi_from="floor"``）。軸組図の寸法の
@@ -322,6 +325,24 @@ def stand_columns_on_feet(columns: Iterable[Box], below: Iterable[Box], *,
     return out, changed
 
 
+def _joint_bottom(column: Box, below: list[Box]) -> float:
+    """柱のコンクリートが下へ続く一番低い高さ（m）。柱の下端から、柱の平面に重なり、天端が今の下端から接する幅
+    （``CONTACT_REACH_M``）の中にある下の部材（柱と梁の仕口の梁・床板）の下端まで、つながる限り下げる。柱の下端より
+    上に天端がある部材（柱の中に入る物）は使わない。つながる部材が無ければ柱の下端のまま。柱の箱・数量は変えない
+    （壁の端の面が空くかを見るためだけ）"""
+    plan = _plan_of(column)
+    joined = [b for b in below if b.z1 <= column.z0 + CONTACT_REACH_M
+              and plan.intersection(_plan_of(b)).area > TOL * TOL]
+    bottom = column.z0
+    moved = True
+    while moved:
+        moved = False
+        for b in joined:
+            if b.z0 < bottom - TOL and b.z1 >= bottom - CONTACT_REACH_M:
+                bottom, moved = b.z0, True
+    return bottom
+
+
 def story_bounds(elevation: float, floor_elevations: Iterable[float]) -> tuple[float | None, float | None]:
     """``members_in_story`` に渡す、壁のある階（elevation）の下の境（1 つ下の階の高さ）と上の境（次の階の高さ）。
 
@@ -494,12 +515,16 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
         return _ask("no_clear_height", "床の天端と梁の下端の間に壁の高さが残らない")
     # 端の柱が壁の高さ全体にあるか（無い所は壁の端の面が空く）
     # 聞く材料: 端ごとに、柱の下端が壁の下端より上に空く量（below）・柱の上端が壁の上端に届かない量（above）（m・正が空き）
-    short = [{"end": name, "below": round(max(c.z0 - z0, 0.0), ROUND), "above": round(max(z1 - c.z1, 0.0), ROUND)}
-             for name, cols in (("start", start_cols), ("end", end_cols)) for c in cols
-             if c.z0 > z0 + TOL or c.z1 < z1 - TOL]
+    # 柱の下端より下は、柱と梁の仕口の下端まで柱のコンクリートとみなす（``_joint_bottom``・閉じた所は joint_closed に残す）
+    ends_z0 = [(name, c, _joint_bottom(c, below)) for name, cols in (("start", start_cols), ("end", end_cols))
+               for c in cols]
+    short = [{"end": name, "below": round(max(c0 - z0, 0.0), ROUND), "above": round(max(z1 - c.z1, 0.0), ROUND)}
+             for name, c, c0 in ends_z0 if c0 > z0 + TOL or c.z1 < z1 - TOL]
     if short:
         return _ask("short_column", "端の柱が壁の高さ全体に無い", short=short,
                     inner={"bottom": round(z0, ROUND), "top": round(z1, ROUND)})
+    joint_closed = [{"end": name, "from": round(c.z0, ROUND), "to": round(c0, ROUND)}
+                    for name, c, c0 in ends_z0 if c.z0 > z0 + TOL]
 
     # 3. 開口（区間の幅いっぱい）
     length = a1 - a0
@@ -539,6 +564,8 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
     values = (a0, a1, *across) if axis == "x" else (*across, a0, a1)
     wall_box = Box(*(round(v, ROUND) for v in (*values, z0, z1)))
     extra: dict[str, Any] = {} if free_end is None else {"free_end": free_end}
+    if joint_closed:
+        extra["joint_closed"] = joint_closed      # 端の柱の下端から仕口の下端まで閉じた所（根拠・作る値は変えない）
     wall = {
         "pos_x": round((wall_box.x0 + wall_box.x1) / 2, ROUND), "pos_y": round((wall_box.y0 + wall_box.y1) / 2, ROUND),
         "pos_z": round((z0 + z1) / 2, ROUND), "width": round(wall_box.x1 - wall_box.x0, ROUND),

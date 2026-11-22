@@ -108,3 +108,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T14:31:34	seam77b	0cafd25	dirty	0	73.3	496 passed, 2 warnings in 68.36s (0:01:08)
 2026-11-22T15:01:44	seam77c	0cafd25	dirty	0	75.6	491 passed, 2 warnings in 70.42s (0:01:10)
 2026-11-22T22:29:46	light78	66baab3	clean	0	63.5	193 passed, 2 warnings in 58.08s
+2026-11-22T23:24:31	joint80red	9fb1555	dirty	1	7.6	1 failed, 29 passed, 2 warnings in 0.48s
+2026-11-22T23:25:40	joint80green	9fb1555	dirty	1	7.5	1 failed, 29 passed, 2 warnings in 0.64s
+2026-11-22T23:30:07	joint80t	9fb1555	dirty	0	79.3	286 passed, 2 warnings in 74.27s (0:01:14)

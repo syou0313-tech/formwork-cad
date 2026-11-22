@@ -172,6 +172,39 @@ def test_short_column_answer_says_which_end_and_how_much_is_missing():
     assert got["inner"] == {"bottom": 0.0, "top": 3.0}
 
 
+# 柱と梁の仕口（2026-11-23 第 80 回）: 壁の下の梁・床板が FL−10・FL−100 で、柱の平面を直交する梁（天端 FL＝柱の下端）が
+# 横切る。柱のコンクリートは仕口（その梁の下端 −0.7）まで続くので、壁の端の面は柱に当たる（端の柱が短い、で聞かない）
+JOINT_BEAMS = (Box(-0.2, 0.2, -2.0, 2.0, -0.7, 0.0), Box(4.4, 4.8, -2.0, 2.0, -0.7, 0.0))
+
+
+@pytest.mark.parametrize("drop", [0.01, 0.1])
+def test_wall_below_the_column_foot_ends_on_the_column_through_the_cross_beam_joint(drop):
+    under = Box(0.3, 4.3, -0.15, 0.15, -0.7, -drop)          # 壁の下の梁（天端 FL−drop）
+    got = _build(WallAnswer("koshi", koshi=0.9), below=(under, *JOINT_BEAMS))
+    assert got["status"] == "build", got
+    # 手計算: 内法の下端は壁の下の梁の天端 −drop・上端は梁の下端 3.0。長さは柱の面の間 4.0
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, -drop, 3.0)
+    # 柱の下端（0）から仕口の下端（−0.7）まで閉じた端を残す（根拠）
+    assert got["joint_closed"] == [{"end": "start", "from": 0.0, "to": -0.7}, {"end": "end", "from": 0.0, "to": -0.7}]
+
+
+@pytest.mark.parametrize("below", [
+    # 仕口の梁の天端が柱の下端から接する幅より離れる（−0.01）: つながらない → 聞く
+    (Box(0.3, 4.3, -0.15, 0.15, -0.7, -0.05), Box(-0.2, 0.2, -2.0, 2.0, -0.7, -0.01),
+     Box(4.4, 4.8, -2.0, 2.0, -0.7, -0.01)),
+    # 柱の平面に重ならない梁（柱の脇）: 仕口にならない → 聞く
+    (Box(0.3, 4.3, -0.15, 0.15, -0.7, -0.05), Box(-0.9, -0.5, -2.0, 2.0, -0.7, 0.0),
+     Box(5.1, 5.5, -2.0, 2.0, -0.7, 0.0)),
+    # 仕口の梁の下端（−0.03）が壁の下端（−0.05）より上: 閉じ切らない → 聞く
+    (Box(0.3, 4.3, -0.15, 0.15, -0.7, -0.05), Box(-0.2, 0.2, -2.0, 2.0, -0.03, 0.0),
+     Box(4.4, 4.8, -2.0, 2.0, -0.03, 0.0)),
+])
+def test_column_end_without_a_joint_down_to_the_wall_bottom_is_still_asked(below):
+    got = _build(WallAnswer("koshi", koshi=0.9), below=below)
+    assert got["code"] == "short_column", got
+    assert {s["end"] for s in got["short"]} == {"start", "end"}
+
+
 # 上の階の柱（下端は FL＝0）。床板の天端が FL−10（凡例）の時、柱は床板の上に立つ。1 つ下の階の高さは −3.5
 FL10_SLAB = Box(-1.0, 5.6, -2.0, 2.0, -0.21, -0.01)
 
