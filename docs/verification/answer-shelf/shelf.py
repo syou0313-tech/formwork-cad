@@ -74,6 +74,8 @@ FAST_SAFE = (
     "backend/src/services/slab_legend.py",
     # 手で動かす道具（backend/scripts。製品の API・処理担当からは呼ばれない。起動は src/scripts を使う）
     "backend/scripts/",
+    # 質問の一覧（2026-11-22 C4・読むだけの入口の段の表。見張りの種類を段へ写すだけで数量の列を書き換えない）
+    "backend/src/services/question_list.py",
 )
 # 区分の名前・在来の区分・部位の名前は、内訳の行ごとの差の道具（line_gaps.py）と同じ物を使う（写しを持たない）
 sys.path.insert(0, str(HERE))

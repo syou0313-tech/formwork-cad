@@ -164,6 +164,40 @@ def _invert(coef: list[list[float]]):
     return lambda x, y: ((e * (x - c) - b * (y - f)) / det, (-d * (x - c) + a * (y - f)) / det)
 
 
+def floor_cue_points(members: list[dict], pages: list[tuple[str, int, dict]]
+                     ) -> tuple[list[tuple[int, dict, Any]], list[tuple[str, float, float]], list[str]]:
+    """階の伏図の頁ごとの合わせと、床の無い所の手がかりの平面の位置（床の候補・吹抜を覆う床板の見張りで同じ）。
+
+    頁の合わせは、その頁の梁の符号の文字の位置と梁の平面の位置で求めた 1 次の変換（残差が上限以下の時だけ使う）。
+    戻り値 (page_fits [(頁, 記録, 変換 or None)], cue_points [(種類, x, y)], cue_unplaced [位置を取れない頁の文])"""
+    from .slab_legend import BEAM_TYPES, MAX_RESIDUAL, _label_at, fit_plan_to_page
+
+    page_fits: list[tuple[int, dict, Any]] = []
+    for drawing_id, page, entry in pages:
+        beams = [b for b in members if b.get("type") in BEAM_TYPES and str(b.get("source_drawing_id")) == drawing_id
+                 and b.get("source_page") == page and _label_at(b) is not None
+                 and _number(b.get("pos_x")) is not None and _number(b.get("pos_y")) is not None]
+        pairs = [((float(b["pos_x"]), float(b["pos_y"])), at) for b in beams if (at := _label_at(b)) is not None]
+        coef, residual = fit_plan_to_page(pairs)
+        usable = coef is not None and residual is not None and residual <= MAX_RESIDUAL
+        page_fits.append((page, entry, coef if usable else None))
+    cue_points: list[tuple[str, float, float]] = []
+    cue_unplaced: list[str] = []
+    for page, entry, coef in page_fits:
+        marks = [mark for mark in entry.get("floor_cues") or [] if isinstance(mark, list) and len(mark) == 3]
+        inverse = _invert(coef) if coef is not None else None
+        if marks and inverse is None:
+            cue_unplaced.append(f"{page} 頁の {len(marks)} か所")
+            continue
+        for key, x, y in marks:
+            if inverse is not None and _number(x) is not None and _number(y) is not None:
+                px, py = inverse(float(x), float(y))
+                cue_points.append((str(key), px, py))
+        if entry.get("floor_cues_omitted"):
+            cue_unplaced.append(f"{page} 頁の上限を超えた {entry['floor_cues_omitted']} か所")
+    return page_fits, cue_points, cue_unplaced
+
+
 def _floor_pages(members: list[dict], records: dict[str, dict], floor_ids: set[str]) -> list[tuple[str, int, dict]]:
     """その階の伏図の頁 (図面, 頁, 記録)。頁の梁（取込が残した図面と頁）の多くがその階の頁（凡例の見張りと同じ決め方。
     頁の役割の記録が無い図面でも決まる）"""
@@ -237,7 +271,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
 
     from .core import SETTING_ANSWERS
     from .drawing_set import normalize_floor
-    from .slab_legend import BEAM_TYPES, MAX_RESIDUAL, _label_at, _rect_pt, fit_plan_to_page, region_pattern
+    from .slab_legend import _rect_pt, region_pattern
 
     suspicions: list[Suspicion] = []
     checks: list[dict] = []
@@ -328,29 +362,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
                     thickness = round(value, 3)
                     break
         # 頁の合わせ（手がかりの位置・凡例の柄）: 梁の符号の文字で求めた変換
-        page_fits = []
-        for drawing_id, page, entry in pages:
-            beams = [b for b in members if b.get("type") in BEAM_TYPES and str(b.get("source_drawing_id")) == drawing_id
-                     and b.get("source_page") == page and _label_at(b) is not None
-                     and _number(b.get("pos_x")) is not None and _number(b.get("pos_y")) is not None]
-            pairs = [((float(b["pos_x"]), float(b["pos_y"])), at) for b in beams if (at := _label_at(b)) is not None]
-            coef, residual = fit_plan_to_page(pairs)
-            usable = coef is not None and residual is not None and residual <= MAX_RESIDUAL
-            page_fits.append((page, entry, coef if usable else None))
-        cue_points: list[tuple[str, float, float]] = []
-        cue_unplaced: list[str] = []
-        for page, entry, coef in page_fits:
-            marks = [mark for mark in entry.get("floor_cues") or [] if isinstance(mark, list) and len(mark) == 3]
-            inverse = _invert(coef) if coef is not None else None
-            if marks and inverse is None:
-                cue_unplaced.append(f"{page} 頁の {len(marks)} か所")
-                continue
-            for key, x, y in marks:
-                if inverse is not None and _number(x) is not None and _number(y) is not None:
-                    px, py = inverse(float(x), float(y))
-                    cue_points.append((str(key), px, py))
-            if entry.get("floor_cues_omitted"):
-                cue_unplaced.append(f"{page} 頁の上限を超えた {entry['floor_cues_omitted']} か所")
+        page_fits, cue_points, cue_unplaced = floor_cue_points(members, pages)
         # 凡例（床板の天端）: その頁に凡例と升目と変換があれば、区画の柄から値を引く
         legend_pages = []
         own = float(floor.get("elevation") or 0.0)

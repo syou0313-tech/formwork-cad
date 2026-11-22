@@ -27,6 +27,7 @@ from .import_discards import (
 from .lowest_columns import lowest_column_check, lowest_column_suspicions
 from .off_grid_beams import off_grid_beams
 from .overcount import summarize_overcount
+from .void_slabs import void_slabs
 from .pickup import pickup
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
@@ -292,6 +293,9 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
 
     fill_found, fill_checks, filled_slabs = await steps.run(
         "floor_fill", "床の候補", _fill, ([], [], set()), needs=("measure_levels", "floor_coverage"), uses_db=True)
+    # 吹抜を覆う床板（2026-11-22・優先表 C5）: 伏図の「吹抜」の文字が床板の内側にある階を聞く（数えすぎの側・直すのは人）
+    void_found, void_checks = await steps.run(
+        "void_slabs", "吹抜を覆う床板", lambda: void_slabs(members, floors, boxes, records), ([], []), needs=levels)
     # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す。凡例が答えを持つ
     # 床板と、床の候補で作った床板（基礎梁と床板の間の質問にまとめる）は外す。外す物が分からない時は流さない（二重に聞かない）
     slab_found, slab_checks = await steps.run(
@@ -316,9 +320,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                                    lambda: pickup(members, floors, drawings, records, settings),
                                                    (None, []))
     others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
-              + column_found + wall_asks)
+              + column_found + wall_asks + void_found)
     all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks + gap_checks
                   + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
+                  + void_checks
                   + column_checks + wall_ask_checks + pickup_checks + (words_state["checks"] if words_state else []))
 
     # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）。量は最後の計算の値

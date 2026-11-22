@@ -56,7 +56,7 @@ async def test_watches_that_use_a_fallen_watch_are_not_shown_as_clean(
     assert down.pop("measure_levels")["error"] == "RuntimeError"
     # 床の高さごとの範囲を使う見張りは、流さずに名前で残る
     assert set(down) == {"floor_coverage", "drawing_set", "expected_items", "position_drift", "connectivity",
-                         "beam_tops", "slab_legend", "floor_fill", "slab_tops"}
+                         "beam_tops", "slab_legend", "floor_fill", "slab_tops", "void_slabs"}
     assert {f["skipped_by"] for f in down.values()} == {"measure_levels"}
     # 使わない見張り（代わりの経路の印・最下階の柱・拾う物の一覧）は、落ちる前と同じ項目を出す
     kept = [c for c in before["checks"] if c["watch"].startswith(("fallback", "lowest", "pickup"))]
@@ -65,8 +65,8 @@ async def test_watches_that_use_a_fallen_watch_are_not_shown_as_clean(
     assert result["pickup"] is not None and result["words"] is not None
     # 床が無いという疑いは床の網羅が出す物なので、出ない。代わりに積算準備と帳票が未確定にする
     text = watch_down_text(result)
-    assert text.startswith("確かめられなかった見張り 10 件（床の高さごとの範囲・床の網羅・図面のそろい・有るはずの物 ほか 6 件）")
-    assert watch_notice({"watch": result}).startswith("未確定：確かめられなかった見張り 10 件")
+    assert text.startswith("確かめられなかった見張り 11 件（床の高さごとの範囲・床の網羅・図面のそろい・有るはずの物 ほか 7 件）")
+    assert watch_notice({"watch": result}).startswith("未確定：確かめられなかった見張り 11 件")
 
 
 async def test_a_fallen_discards_watch_does_not_turn_explained_voids_into_floor_shortages(
