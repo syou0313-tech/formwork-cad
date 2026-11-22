@@ -392,6 +392,89 @@ describe('見落としの疑いの画面', () => {
                                                                  { thicknessM: 0.15 }));
     });
 
+    it('設備基礎の質問（C5）: 注記の寸法を最初の行に入れ、階と個数を入れるまで作れない。mm で入れて m で送る', async () => {
+        const row = suspicion('expected_equipment', {
+            kind: 'expected_equipment', title: '設備基礎がありません', low_m2: null, high_m2: null,
+            options: [{ value: 'add', label: '設備基礎を足す', resolves: false },
+                      { value: 'none', label: '無い', resolves: true },
+                      { value: 'separate', label: '別途（この見積に含めない）', resolves: true }],
+            recommended: 'add', fingerprint: 'fp-eq',
+            fix: { count: 0, equipment: true, specs: [
+                { width_mm: 600, depth_mm: 600, height_mm: 600, notes: 24 },
+                { width_mm: null, depth_mm: null, height_mm: 200, notes: 6 }] },
+        });
+        mocks.get.mockResolvedValue(result([row]));
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [], fixed: { id: 'e1', count: 5, floor_ids: ['f1', 'f9'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: null } });
+        useProjectStore.setState({
+            currentProject: { id: 'p1', name: '案件1', settings: {}, calculation_stale_at: null, calculation_stale_reason: null,
+                              floors: [{ id: 'f1', project_id: 'p1', name: '1F', elevation: 0 },
+                                       { id: 'f9', project_id: 'p1', name: 'RF', elevation: 16 }] },
+            watchOpen: true, readinessRevision: 0,
+        } as never);
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        const form = within(card).getByTestId('watch-equipment');
+        const create = within(form).getByTestId('watch-equipment-create') as HTMLButtonElement;
+        // 最初の行は注記の多い寸法（600×600×H600）。階と個数は空（人が図面で数える）
+        expect((within(form).getByLabelText('1 行目の幅（mm）') as HTMLInputElement).value).toBe('600');
+        expect((within(form).getByLabelText('1 行目の高さ（mm）') as HTMLInputElement).value).toBe('600');
+        expect(create.disabled).toBe(true);
+        fireEvent.change(within(form).getByLabelText('1 行目の階'), { target: { value: 'f9' } });
+        fireEvent.change(within(form).getByLabelText('1 行目の個数'), { target: { value: '4' } });
+        expect(create.disabled).toBe(false);
+        // 高さだけの注記を押すと、幅と奥行の空いた行が増え、入れるまで作れない
+        fireEvent.click(within(form).getAllByTestId('watch-equipment-spec')[1]);
+        expect(within(form).getAllByTestId('watch-equipment-row')).toHaveLength(2);
+        expect((within(form).getByLabelText('2 行目の高さ（mm）') as HTMLInputElement).value).toBe('200');
+        expect(create.disabled).toBe(true);
+        fireEvent.change(within(form).getByLabelText('2 行目の階'), { target: { value: 'f1' } });
+        fireEvent.change(within(form).getByLabelText('2 行目の幅（mm）'), { target: { value: '1200' } });
+        fireEvent.change(within(form).getByLabelText('2 行目の奥行（mm）'), { target: { value: '50' } });
+        fireEvent.change(within(form).getByLabelText('2 行目の個数'), { target: { value: '1' } });
+        expect(create.disabled).toBe(true);                        // 奥行 100mm 未満は作れない
+        fireEvent.change(within(form).getByLabelText('2 行目の奥行（mm）'), { target: { value: '800' } });
+        fireEvent.change(within(form).getByLabelText('2 行目の個数'), { target: { value: '1.5' } });
+        expect(create.disabled).toBe(true);                        // 個数は整数
+        fireEvent.change(within(form).getByLabelText('2 行目の個数'), { target: { value: '1' } });
+        expect(create.textContent).toContain('合計 5 個');
+        fireEvent.click(create);
+        await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'expected_equipment', 'fp-eq', undefined, {
+            equipment: [
+                { floor_id: 'f9', width_m: 0.6, depth_m: 0.6, height_m: 0.6, count: 4 },
+                { floor_id: 'f1', width_m: 1.2, depth_m: 0.8, height_m: 0.2, count: 1 },
+            ],
+        }));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(CREATED(5, '個')));
+    });
+
+    it('設備基礎の質問: 合計が 300 個を超えると作れない', async () => {
+        const row = suspicion('expected_equipment', {
+            kind: 'expected_equipment', title: '設備基礎がありません', low_m2: null, high_m2: null,
+            options: [{ value: 'add', label: '設備基礎を足す', resolves: false }], recommended: 'add', fingerprint: 'fp-eq2',
+            fix: { count: 0, equipment: true, specs: [] },
+        });
+        mocks.get.mockResolvedValue(result([row]));
+        useProjectStore.setState({
+            currentProject: { id: 'p1', name: '案件1', settings: {}, calculation_stale_at: null, calculation_stale_reason: null,
+                              floors: [{ id: 'f1', project_id: 'p1', name: '1F', elevation: 0 }] },
+            watchOpen: true, readinessRevision: 0,
+        } as never);
+        render(<WatchDialog />);
+        const form = await screen.findByTestId('watch-equipment');
+        expect(within(form).queryByTestId('watch-equipment-specs')).toBeNull();   // 注記が読めない時は推奨の寸法を出さない
+        fireEvent.change(within(form).getByLabelText('1 行目の階'), { target: { value: 'f1' } });
+        for (const [label, value] of [['幅', '600'], ['奥行', '600'], ['高さ', '600']]) {
+            fireEvent.change(within(form).getByLabelText(`1 行目の${label}（mm）`), { target: { value } });
+        }
+        fireEvent.change(within(form).getByLabelText('1 行目の個数'), { target: { value: '301' } });
+        expect((within(form).getByTestId('watch-equipment-create') as HTMLButtonElement).disabled).toBe(true);
+        expect(form.textContent).toContain('300 個まで');
+        fireEvent.change(within(form).getByLabelText('1 行目の個数'), { target: { value: '300' } });
+        expect((within(form).getByTestId('watch-equipment-create') as HTMLButtonElement).disabled).toBe(false);
+    });
+
     it('数え方: 床板の質問（梁と床板の上下・床板の天端の凡例）は「枚」・梁は「本」', () => {
         expect(unitOf('slab_tops:region:f2:b1')).toBe('枚');
         expect(unitOf('slab_legend:fix:d1:39:2FL-10')).toBe('枚');
@@ -399,6 +482,7 @@ describe('見落としの疑いの画面', () => {
         expect(unitOf('floor_fill:relation:0.000')).toBe('本');
         expect(unitOf('beam_tops:fix:d1:37')).toBe('本');
         expect(unitOf(null)).toBe('本');
+        expect(unitOf('expected_equipment')).toBe('個');
     });
 
     it('見込みが 0 の問いは「約 0〜0㎡」でなく文で出し、根拠の文は行を分ける（2026-11-14 壁打ち）', async () => {

@@ -318,7 +318,27 @@ export interface WatchSuspicion {
     fix?: {
         count: number; value?: boolean; choose?: boolean; thickness_required?: boolean;
         create?: WatchCreateItem[];
+        /** 設備基礎の質問（C5・2026-11-22）: 階・幅・奥行・高さ・個数を答えて設備基礎の部材を作る。
+         *  specs は図面の注記から読んだ推奨の寸法（注記の多い順・mm。高さだけの注記は幅と奥行が null） */
+        equipment?: boolean;
+        specs?: WatchEquipmentSpec[];
     } | null;
+}
+/** 設備基礎の注記の寸法（推奨の答え）。notes は注記の数（基礎の数とは限らない） */
+export interface WatchEquipmentSpec {
+    width_mm: number | null;
+    depth_mm: number | null;
+    height_mm: number;
+    notes?: number;
+}
+/** 設備基礎の質問の答え 1 種類（階・寸法 m・個数）。サーバーの範囲: 幅と奥行 0.1〜30m・高さ 0.05〜3m・個数 1〜300 */
+export interface WatchEquipmentAnswer {
+    floor_id: string;
+    width_m: number;
+    depth_m: number;
+    height_m: number;
+    count: number;
+    name?: string;
 }
 /** 見張りの「直す」で作る部材 1 つ（床の候補の区画・増打ち） */
 export interface WatchCreateItem {
@@ -424,13 +444,15 @@ export const watchApi = {
         return res.data;
     },
     /** 見張りの「直す」。画面が見ていた疑いの指紋を付ける（中身が変わっていたら 409）。
-     *  valueM は「その他の値」（階の床からの天端・m）。値を入れて直せる疑いだけが受ける */
+     *  valueM は「その他の値」（階の床からの天端・m）。値を入れて直せる疑いだけが受ける。
+     *  extra.equipment は設備基礎の質問の答え（階ごとの寸法と個数・設備基礎の質問だけが受ける） */
     fix: async (projectId: string, key: string, fingerprint: string, valueM?: number,
-        extra?: { skip?: string[]; thicknessM?: number }): Promise<WatchResult> => {
+        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[] }): Promise<WatchResult> => {
         const body: Record<string, unknown> = { key, fingerprint };
         if (valueM !== undefined) body.value_m = valueM;
         if (extra?.skip && extra.skip.length > 0) body.skip = extra.skip;
         if (extra?.thicknessM !== undefined) body.thickness_m = extra.thicknessM;
+        if (extra?.equipment && extra.equipment.length > 0) body.equipment = extra.equipment;
         const res = await api.post(`/api/projects/${projectId}/watch/fixes`, body);
         return res.data;
     },

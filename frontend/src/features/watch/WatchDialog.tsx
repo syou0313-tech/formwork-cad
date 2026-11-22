@@ -10,6 +10,8 @@
  *   直した記録は右の列に出し、そこから取り消せる。直した部材は読取確認で確かめ直す
  * - 床板の天端の質問（2026-11-13・反省の台帳 12）: 推奨は付かない。「梁の天端に合わせて下げる」は「直す」と同じ。
  *   「その他の値」は階の床からの天端を mm で入れて直す（±10m の中だけ）。数え方は床板が「枚」・梁が「本」
+ * - 設備基礎の質問（C5・2026-11-22）: 階・幅・奥行・高さ（mm）・個数の行を入れて設備基礎の部材を作る。図面の注記の
+ *   寸法を推奨として行に入れる（個数と階は人が図面で数えて入れる。注記の数は基礎の数と限らない）
  * - 承認（確定）済みの案件は見るだけ
  *
  * 開くのは積算準備のチップと次の一手（見落としの疑いの項目）。開閉はストアが持つ。
@@ -21,8 +23,8 @@ import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import {
-    spatialCalcApi, watchApi, type WatchCheck, type WatchFixRecord, type WatchOvercount, type WatchResult,
-    type WatchSuspicion,
+    spatialCalcApi, watchApi, type WatchCheck, type WatchEquipmentAnswer, type WatchEquipmentSpec, type WatchFixRecord,
+    type WatchOvercount, type WatchResult, type WatchSuspicion,
 } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 import { amountNumber, amountRange, amountText, flaggedText, unresolvedText } from './amounts';
@@ -40,6 +42,7 @@ export const UNDONE = (count: number, unit = '本') => `直した ${count} ${uni
 export const VALUE_LIMIT_MM = 10000;
 /** 直す部材の数え方（床板の質問＝梁と床板の上下・床板の天端の凡例・床の候補は「枚」・梁と増打ちは「本」） */
 export function unitOf(key: string | null | undefined): string {
+    if (key === EQUIPMENT_KEY) return '個';
     if (key?.startsWith('floor_fill:relation:')) return '本';
     return key?.startsWith('slab_tops:') || key?.startsWith('slab_legend:') || key?.startsWith('floor_fill:') ? '枚' : '本';
 }
@@ -50,6 +53,12 @@ export const UNDONE_CREATED = (count: number, unit = '枚') => `作った ${coun
 /** 厚さを入れて作る時の範囲（mm・サーバーの範囲と同じ 30〜1500mm） */
 export const THICKNESS_MIN_MM = 30;
 export const THICKNESS_MAX_MM = 1500;
+/** 設備基礎の質問の鍵と、答えの範囲（サーバーの範囲と同じ: 幅と奥行 100〜30,000mm・高さ 50〜3,000mm・合計 300 個・50 行） */
+export const EQUIPMENT_KEY = 'expected_equipment';
+export const EQUIPMENT_SIDE_MM = { min: 100, max: 30000 } as const;
+export const EQUIPMENT_HEIGHT_MM = { min: 50, max: 3000 } as const;
+export const EQUIPMENT_MAX_BLOCKS = 300;
+export const EQUIPMENT_MAX_ROWS = 50;
 export const NOTHING_FIXED = '直す部材はありませんでした（ほかの操作で、もう直っていました）';
 export const NOTHING_UNDONE = '部材はもう直す前の値でした（直した記録だけ取り消しました）';
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
@@ -228,7 +237,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         () => (extra !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM, extra)
             : valueM !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM)
                 : watchApi.fix(projectId, row.key, row.fingerprint)),
-        result => (row.fix?.create ? CREATED : FIXED)(result.fixed?.count ?? 0, unitOf(row.key)), NOTHING_FIXED,
+        result => (row.fix?.create || row.fix?.equipment ? CREATED : FIXED)(result.fixed?.count ?? 0, unitOf(row.key)),
+        NOTHING_FIXED,
         '直せませんでした');
     const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
         result => (record.created ? UNDONE_CREATED : UNDONE)(result.undone?.count ?? 0, unitOf(record.key)),
@@ -385,7 +395,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     );
 }
 
-type FixExtra = { skip?: string[]; thicknessM?: number };
+type FixExtra = { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[] };
 
 /** 数えすぎの恐れの側の欄（2026-11-14 決め 2）。不足の見込みの下に、別の欄として出す。項目が無ければ何も出さない */
 export function OvercountSummary({ overcount }: { overcount?: WatchOvercount }) {
@@ -471,6 +481,10 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
             )}
             {row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
             {row.kind === 'wall_answer_asks' && <OpenWallQuestions />}
+            {row.fix?.equipment && !row.resolved && (
+                <EquipmentAnswerForm specs={row.fix.specs ?? []} disabled={disabled}
+                    onCreate={equipment => onFix(undefined, { equipment })} />
+            )}
             {row.fix?.choose && creates.length > 0 && (
                 <details className="mt-1 rounded border border-gray-700 px-2 py-1" data-testid="watch-create-choose">
                     <summary className="cursor-pointer text-gray-200">
@@ -559,5 +573,143 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                     className="min-w-0 flex-1 rounded border border-gray-700 bg-black/30 px-2 py-1 text-gray-100" />
             </label>
         </article>
+    );
+}
+
+/** 設備基礎の答えの 1 行（画面の入力のまま・mm の文字） */
+type EquipmentRow = { id: number; floorId: string; width: string; depth: string; height: string; count: string };
+
+function mm(text: string): number {
+    return text.trim() === '' ? NaN : Number(text);
+}
+
+function inRange(value: number, range: { min: number; max: number }): boolean {
+    return Number.isFinite(value) && value >= range.min && value <= range.max;
+}
+
+/** 1 行が送れる形か（階あり・寸法がサーバーの範囲・個数が 1 以上の整数） */
+export function equipmentRowValid(row: Omit<EquipmentRow, 'id'>): boolean {
+    const count = mm(row.count);
+    return row.floorId !== '' && inRange(mm(row.width), EQUIPMENT_SIDE_MM) && inRange(mm(row.depth), EQUIPMENT_SIDE_MM)
+        && inRange(mm(row.height), EQUIPMENT_HEIGHT_MM) && Number.isInteger(count) && count >= 1;
+}
+
+function specText(spec: WatchEquipmentSpec): string {
+    const size = spec.width_mm !== null && spec.depth_mm !== null
+        ? `${spec.width_mm}×${spec.depth_mm}×H${spec.height_mm}` : `H${spec.height_mm}（幅と奥行は図面で）`;
+    return spec.notes ? `${size}・注記 ${spec.notes} か所` : size;
+}
+
+function rowFromSpec(id: number, spec?: WatchEquipmentSpec): EquipmentRow {
+    return {
+        id, floorId: '', count: '',
+        width: spec?.width_mm != null ? String(spec.width_mm) : '',
+        depth: spec?.depth_mm != null ? String(spec.depth_mm) : '',
+        height: spec ? String(spec.height_mm) : '',
+    };
+}
+
+/** 設備基礎の質問の答えの欄（C5・2026-11-22）。階・幅・奥行・高さ（mm）・個数の行を入れて、設備基礎の部材を作る。
+ *  図面の注記の寸法（推奨）は最初の行に入れ、ほかの寸法は押すと行が増える。階と個数は人が図面で数えて入れる
+ *  （注記の数は基礎の数と限らない＝描き方の知識 47）。位置はサーバーが仮に置く（読取確認で確かめる） */
+function EquipmentAnswerForm({ specs, disabled, onCreate }: {
+    specs: WatchEquipmentSpec[]; disabled: boolean; onCreate: (equipment: WatchEquipmentAnswer[]) => void;
+}) {
+    const floors = useProjectStore(s => s.currentProject?.floors) ?? [];
+    const nextId = useRef(1);
+    const [rows, setRows] = useState<EquipmentRow[]>(() => [rowFromSpec(0, specs[0])]);
+    const update = (id: number, field: keyof Omit<EquipmentRow, 'id'>, value: string) =>
+        setRows(cur => cur.map(row => (row.id === id ? { ...row, [field]: value } : row)));
+    const addRow = (spec?: WatchEquipmentSpec) => setRows(cur => (cur.length >= EQUIPMENT_MAX_ROWS ? cur
+        : [...cur, rowFromSpec(nextId.current++, spec)]));
+    const total = rows.reduce((sum, row) => sum + (Number.isInteger(mm(row.count)) ? mm(row.count) : 0), 0);
+    const allValid = rows.length > 0 && rows.every(equipmentRowValid);
+    const tooMany = total > EQUIPMENT_MAX_BLOCKS;
+    const submit = () => onCreate(rows.map(row => ({
+        floor_id: row.floorId, width_m: mm(row.width) / 1000, depth_m: mm(row.depth) / 1000,
+        height_m: mm(row.height) / 1000, count: mm(row.count),
+    })));
+    const input = 'w-16 rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-right text-gray-100';
+    return (
+        <div className="mt-1.5 rounded border border-gray-700 px-2 py-1.5" data-testid="watch-equipment">
+            <p className="leading-snug text-gray-200">
+                寸法と個数を入れて設備基礎を作る（幅・奥行・高さは mm。個数は図面で数えてください。注記の数は基礎の数と限りません）
+            </p>
+            {specs.length > 0 && (
+                <div className="mt-1 flex flex-wrap items-center gap-1" data-testid="watch-equipment-specs">
+                    <span className="text-gray-400">図面の注記の寸法（押すと行を足す）:</span>
+                    {specs.map(spec => (
+                        <button key={specText(spec)} type="button" disabled={disabled || rows.length >= EQUIPMENT_MAX_ROWS}
+                            onClick={() => addRow(spec)} data-testid="watch-equipment-spec"
+                            className="rounded border border-emerald-800 bg-emerald-950/40 px-1.5 py-0.5 text-emerald-100 hover:bg-emerald-900/50 disabled:opacity-50">
+                            {specText(spec)}
+                        </button>
+                    ))}
+                </div>
+            )}
+            <table className="mt-1 border-separate border-spacing-x-1 border-spacing-y-0.5">
+                <thead className="text-gray-400">
+                    <tr><th className="text-left font-normal">階</th><th className="font-normal">幅</th>
+                        <th className="font-normal">奥行</th><th className="font-normal">高さ</th>
+                        <th className="font-normal">個数</th><th /></tr>
+                </thead>
+                <tbody>
+                    {rows.map((row, index) => (
+                        <tr key={row.id} data-testid="watch-equipment-row"
+                            className={equipmentRowValid(row) ? '' : 'text-amber-200'}>
+                            <td>
+                                <select value={row.floorId} disabled={disabled} aria-label={`${index + 1} 行目の階`}
+                                    onChange={event => update(row.id, 'floorId', event.target.value)}
+                                    className="rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-gray-100">
+                                    <option value="">階を選ぶ</option>
+                                    {floors.map(floor => <option key={floor.id} value={floor.id}>{floor.name}</option>)}
+                                </select>
+                            </td>
+                            {(['width', 'depth', 'height'] as const).map(field => (
+                                <td key={field}>
+                                    <input type="number" inputMode="numeric" step={1} value={row[field]} disabled={disabled}
+                                        aria-label={`${index + 1} 行目の${field === 'width' ? '幅' : field === 'depth' ? '奥行' : '高さ'}（mm）`}
+                                        min={field === 'height' ? EQUIPMENT_HEIGHT_MM.min : EQUIPMENT_SIDE_MM.min}
+                                        max={field === 'height' ? EQUIPMENT_HEIGHT_MM.max : EQUIPMENT_SIDE_MM.max}
+                                        onChange={event => update(row.id, field, event.target.value)} className={input} />
+                                </td>
+                            ))}
+                            <td>
+                                <input type="number" inputMode="numeric" step={1} min={1} max={EQUIPMENT_MAX_BLOCKS}
+                                    value={row.count} disabled={disabled} aria-label={`${index + 1} 行目の個数`}
+                                    onChange={event => update(row.id, 'count', event.target.value)} className={input} />
+                            </td>
+                            <td>
+                                {rows.length > 1 && (
+                                    <button type="button" disabled={disabled} aria-label={`${index + 1} 行目を消す`}
+                                        onClick={() => setRows(cur => cur.filter(other => other.id !== row.id))}
+                                        className="px-1 text-gray-400 underline hover:text-gray-100 disabled:opacity-50">消す</button>
+                                )}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+                <button type="button" disabled={disabled || rows.length >= EQUIPMENT_MAX_ROWS} onClick={() => addRow()}
+                    className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
+                    行を足す
+                </button>
+                <button type="button" disabled={disabled || !allValid || tooMany} onClick={submit}
+                    data-testid="watch-equipment-create"
+                    className="rounded border border-amber-500 bg-amber-500/15 px-2 py-0.5 text-gray-50 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50">
+                    この寸法で設備基礎を作る（合計 {total} 個）
+                </button>
+                {tooMany && <span className="text-amber-200">1 回に作れるのは {EQUIPMENT_MAX_BLOCKS} 個までです</span>}
+                {!allValid && !tooMany && (
+                    <span className="text-gray-400" data-testid="watch-equipment-hint">
+                        どの行も、階・幅と奥行 {EQUIPMENT_SIDE_MM.min}〜{EQUIPMENT_SIDE_MM.max.toLocaleString('ja-JP')}mm・高さ {EQUIPMENT_HEIGHT_MM.min}〜{EQUIPMENT_HEIGHT_MM.max.toLocaleString('ja-JP')}mm・個数を入れてください
+                    </span>
+                )}
+            </div>
+            <p className="mt-1 leading-snug text-gray-400">
+                作った設備基礎は未確認です。位置は図面から読まずに、ほかの部材に接しない所へ仮に置きます（型枠は周長×高さで位置によりません）。読取確認で位置と寸法を確かめてください
+            </p>
+        </div>
     );
 }
