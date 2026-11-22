@@ -210,6 +210,9 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                        "watches.expected_items.expected_items"),
                       ("test_watch_equipment_notes.py", "test_watch_expected_items.py"),
                       found_in="実務の意匠図（4 階建て）の 1〜4 階・R 階平面詳細図"),
+    # 48（2026-11-22 第 75 回・C5 の設備基礎を岐阜で人の答えとして数えた時）。製品の扱いは無い（注記の読みは「設備基礎」の語だけ）
+    DrawingConvention(48, "屋上の基礎は「設備基礎」の語のほかに、「避雷針基礎 600x600xh600」（高さが小文字の h）・「基礎 600x600xH1565」（点検歩廊の柱の下。語は「基礎」だけ）・「階段基礎 1200x450」（高さなし）と別の語で書かれる。R 階を分けた平面詳細図（(1)(2)）も頁の範囲が重なり（2 枚目の上の約 3 割が 1 枚目の下と同じ）、同じ基礎の群と注記が 2 頁に出る", False, (), (),
+                      found_in="実務の意匠図（4 階建て）の R 階平面詳細図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

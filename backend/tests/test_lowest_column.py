@@ -451,3 +451,25 @@ def test_rotated_column_uses_its_outline_for_amounts():
     d = decide([rotated] + ring(-0.4, tops={"E": -0.65}, half=0.62))["C1"]
     assert d.state == "mixed"
     assert (d.question["area_m2"], d.question["volume_m3"]) == (1.6, 0.4)
+
+
+# ---- 上の階の基礎・設備基礎は柱の基礎にしない（2026-11-22 第 75 回・岐阜の棚で、3 階の設備基礎の答えが 1 階の柱の平面に
+#      重なり、基礎柱が消えて基礎梁と柱の数量が変わった。設備基礎は柱の下の基礎ではない） ----
+
+@pytest.mark.parametrize("label,extra", [
+    ("above", box("FND", "EQ1", -0.3, 0.3, -0.3, 0.3, 8.0, 8.6, floor="3F")),
+    ("equipment_below", box("FND", "EQ2", -0.3, 0.3, -0.3, 0.3, -1.4, -0.8, is_equipment=True)),
+])
+def test_k10_footing_above_the_column_or_equipment_foundation_is_not_its_footing(label, extra):
+    alone = std([column()] + CROSS)
+    d = std([column()] + CROSS + [extra])
+    assert (d.state, d.bottom, d.solid_bottom) == (alone.state, alone.bottom, alone.solid_bottom) == ("extend", -0.4, -1.9)
+    f = d.foundation_column
+    assert (f.top, f.bottom, f.state) == (-0.4, -1.9, "no_foundation")
+
+
+def test_k10_equipment_foundation_alone_does_not_end_a_column():
+    """基礎梁の無い柱の下の設備基礎は、独立基礎の上面にならない（柱は何も接しない柱のまま）"""
+    alone = std([column()])
+    d = std([column(), box("FND", "EQ2", -0.3, 0.3, -0.3, 0.3, -1.4, -0.8, is_equipment=True)])
+    assert (d.kind, d.state, d.bottom) == (alone.kind, alone.state, alone.bottom)

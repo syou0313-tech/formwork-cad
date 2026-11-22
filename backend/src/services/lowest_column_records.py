@@ -41,7 +41,7 @@ _PLACEMENT_ROWS = text("""
             - GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001) / 2.0)::float AS z0,
            (ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005 + ROUND(COALESCE(f.elevation, 0)::numeric, 3)
             + GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001) / 2.0)::float AS z1,
-           m.bottom_face_policy, m.properties,
+           m.bottom_face_policy, m.location_type, m.properties,
            (COALESCE(m.is_locked, false) OR COALESCE(m.is_locked_by_approval, false)) AS is_frozen,
            ST_AsBinary(g.footprint) AS footprint_wkb,
            COALESCE(ST_Equals(g.footprint, ST_Envelope(g.footprint)), true) AS is_axis_box,
@@ -111,6 +111,7 @@ async def load_placement(db: AsyncSession, project_id: UUID, frozen: set | None 
             floor_elevation=float(row["elevation"]), x0=x0, x1=x1, y0=y0, y1=y1, z0=z0, z1=z1,
             bottom_face_policy=row["bottom_face_policy"],
             is_upstand=watch_fill.get("part") == "upstand",
+            is_equipment=row["location_type"] == "EQUIPMENT_FOUNDATION",
             is_base_candidate=member_id in candidate_ids, footprint=footprint))
         if frozen is not None and row["is_frozen"]:
             frozen.add(member_id)

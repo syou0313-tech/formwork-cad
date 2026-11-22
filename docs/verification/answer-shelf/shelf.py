@@ -228,6 +228,8 @@ def case_digest(meta, case):
         material["what_if"] = case["what_if"]
     if case.get("confirm_as_read"):   # 読取をそのまま確認済みにする（2026-11-21 C2 (3)）
         material["confirm_as_read"] = case["confirm_as_read"]
+    if case.get("equipment_answers_file"):   # 設備基礎の質問への人の答え（2026-11-22 C5）。答えを変えたら写しを使わない
+        material["equipment_answers_file"] = case["equipment_answers_file"]["sha256"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -847,6 +849,74 @@ def apply_what_if(case, pid):
     return dict(kind=spec["kind"], **result)
 
 
+# 設備基礎の質問の答え（2026-11-22 C5）: 製品の入口（api/watch.py の EquipmentAnswer・equipment_fix.MAX_BLOCKS）と同じ範囲。
+# 送る前に止める（断られてから気づかない）
+EQUIPMENT_KEY = "expected_equipment"
+EQUIPMENT_SIDE_MM, EQUIPMENT_HEIGHT_MM, EQUIPMENT_MAX_BLOCKS, EQUIPMENT_MAX_ROWS = (100, 30000), (50, 3000), 300, 50
+
+
+def equipment_answers(case):
+    """設備基礎の質問への人の答え（非公開の棚のファイル equipment_answers_file。2026-11-22 C5）:
+    {"equipment": [{"floor": 階の名前, "width_mm", "depth_mm", "height_mm", "count", "name", "where": 根拠の頁と数え方}]}。
+    意匠図の注記と図で数えた寸法と個数。全部の再計算の時だけ、watch_fixes の「@equipment」の所で見張りの「直す」に入れる"""
+    ref = case.get("equipment_answers_file")
+    if not ref:
+        return []
+    path = SHELF / ref["path"]
+    assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の設備基礎の答えの sha256 が違う（{ref['path']}）"
+    rows = json.loads(path.read_text(encoding="utf-8")).get("equipment") or []
+    assert 0 < len(rows) <= EQUIPMENT_MAX_ROWS, f"{case['id']}: 設備基礎の答えの行が {len(rows)}"
+    for index, row in enumerate(rows):
+        for key, (low, high) in (("width_mm", EQUIPMENT_SIDE_MM), ("depth_mm", EQUIPMENT_SIDE_MM),
+                                 ("height_mm", EQUIPMENT_HEIGHT_MM)):
+            value = row.get(key)
+            assert isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high, \
+                f"{case['id']}: 設備基礎の答え {index} の {key} が {value!r}"
+        count = row.get("count")
+        assert isinstance(count, int) and not isinstance(count, bool) and count >= 1, \
+            f"{case['id']}: 設備基礎の答え {index} の個数が {count!r}"
+        assert row.get("floor"), f"{case['id']}: 設備基礎の答え {index} に階が無い"
+    total = sum(row["count"] for row in rows)
+    assert total <= EQUIPMENT_MAX_BLOCKS, f"{case['id']}: 設備基礎の答えの合計 {total} 個が 1 回の上限を超える"
+    return rows
+
+
+def equipment_payload(rows, floors):
+    """答えの行 → 製品の入口の形（階の id・m）。案件に無い階の名前は止める"""
+    out = []
+    for row in rows:
+        assert row["floor"] in floors, f"設備基礎の答えの階 {row['floor']} が案件に無い"
+        item = {"floor_id": floors[row["floor"]], "width_m": round(row["width_mm"] / 1000, 4),
+                "depth_m": round(row["depth_mm"] / 1000, 4), "height_m": round(row["height_mm"] / 1000, 4),
+                "count": row["count"]}
+        if row.get("name"):
+            item["name"] = row["name"]
+        out.append(item)
+    return out
+
+
+def apply_equipment_answers(case, url, token, pid, rows):
+    """「@equipment」の所で、設備基礎の質問（見張りの expected_equipment）に寸法と個数を答える（画面の答えの欄と同じ要求）"""
+    answers = equipment_answers(case)
+    assert answers, f"{case['id']}: watch_fixes に @equipment があるのに設備基礎の答えのファイルが無い"
+    row = rows.get(EQUIPMENT_KEY)
+    assert row is not None and (row.get("fix") or {}).get("equipment"), \
+        f"{case['id']}: 答える設備基礎の質問 {EQUIPMENT_KEY} が出ていない（寸法を入れて直せない）"
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}", timeout=600)
+    assert status == 200, f"案件の読み出しが {status}: {body[:300]}"
+    floors = {floor["name"]: floor["id"] for floor in json.loads(body).get("floors") or []}
+    payload = {"key": EQUIPMENT_KEY, "fingerprint": row["fingerprint"], "equipment": equipment_payload(answers, floors)}
+    status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/fixes", payload, timeout=900)
+    assert status == 200, f"設備基礎の答えが {status}: {body[:400]}"
+    result = json.loads(body)
+    expected = sum(item["count"] for item in answers)
+    assert result["fixed"]["count"] == expected, (result["fixed"], expected)
+    by_floor = collections.Counter()
+    for item in answers:
+        by_floor[item["floor"]] += item["count"]
+    return result, dict(key=EQUIPMENT_KEY, count=expected, rows=len(answers), by_floor=dict(by_floor))
+
+
 def apply_watch_fixes(case, url, token, pid):
     """見張りの「直す」の答え（cases.json の watch_fixes: 疑いの鍵の一覧）を、画面と同じ API で入れる（計算の前）。
 
@@ -866,6 +936,11 @@ def apply_watch_fixes(case, url, token, pid):
             status, body = E.call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
             assert status == 200, f"見張りの読み出しが {status}: {body[:300]}"
             rows = {row["key"]: row for row in json.loads(body)["suspicions"]}
+            continue
+        if key == "@equipment":   # 設備基礎の質問に寸法と個数を答える（2026-11-22 C5・equipment_answers_file）
+            result, entry = apply_equipment_answers(case, url, token, pid, rows)
+            done.append(entry)
+            rows = {item["key"]: item for item in result["suspicions"]}
             continue
         optional = key.startswith("?")
         key = key.lstrip("?")

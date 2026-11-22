@@ -99,6 +99,7 @@ class PlacementMember:
     bottom_face_policy: str | None = None
     is_upstand: bool = False          # 見張りで作った増打ち（基礎梁の種類）。基礎梁上面を上げない
     is_base_candidate: bool = False   # 未回答の底盤の候補（base_slab_candidates と同じ条件）
+    is_equipment: bool = False        # 設備基礎（区分 EQUIPMENT_FOUNDATION）。柱の下の基礎にしない（2026-11-22）
     footprint: Any = field(default=None, compare=False, hash=False, repr=False)
 
     @property
@@ -259,7 +260,10 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
     # 延ばさなかった柱は「下に離れた基礎」として延ばした時の量つきで聞き、答え（far_foundation）があれば延ばす
     allow_far = CHOICE_FAR in chosen
     fgb_all = [m for m in others if m.type == "FGB" and not m.is_upstand and _plan_touch(c, m)]
-    ftg_all = [m for m in others if m.type == "FND" and _plan_touch(c, m)]
+    # 独立基礎は柱の下にある物だけ（上面が柱の下端と同じか下）。設備基礎は柱の下の基礎ではない（2026-11-22・上の階の
+    # 設備基礎が下の階の柱の平面に重なって、基礎柱が消えた）
+    ftg_all = [m for m in others if m.type == "FND" and not m.is_equipment and m.z1 <= c.z0 + REACH
+               and _plan_touch(c, m)]
     base_all = [m for m in others if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy == BASE_SLAB_POLICY
                 and _plan_overlap(c, m)]
     fgb = [m for m in fgb_all if allow_far or not between(m)]
