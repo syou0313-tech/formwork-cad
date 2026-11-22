@@ -393,3 +393,30 @@ def test_bay_faces_feed_the_elevation_drafts():
     by_name = {("2FL", "Y1", "X1", "X2"): faces[KEY]}
     rows = wall_answer_drafts({43: record}, by_name)
     assert [r["draft"] for r in rows] == [{"kind": "koshi", "koshi_mm": 650, "koshi_from": "floor"}]
+
+
+# 垂壁の部分だけで作る（2026-11-22・優先表 C5）: 下の基礎梁の天端が区間の中で 4.0 と 4.1 に分かれる（1 枚は uneven_bottom）
+STEP_MEMBERS = [FRAME_MEMBERS[0], FRAME_MEMBERS[1],
+                _m("b1", "FGB", "f2", 2.7, 0.4, 0.6, 1.65, 0.0, -0.3), _m("b2", "FGB", "f2", 2.7, 0.4, 0.6, 4.35, 0.0, -0.2),
+                FRAME_MEMBERS[3]]
+
+
+def test_tare_over_an_uneven_bottom_is_created_as_the_hanging_part_with_the_reason_on_the_mark():
+    got = _plan({KEY: _answer("tare", tare_mm=500.0)}, members=STEP_MEMBERS)
+    assert got["asks"] == [], got["asks"]
+    (made,) = got["create"]
+    # 垂壁 6.8〜7.3（大梁の下端 7.3 から 0.5）→ 階の高さからの中心 3.05・開口なし
+    assert made["values"] == pytest.approx({"pos_x": 3.0, "pos_y": 0.0, "pos_z": 3.05, "width": 5.4, "depth": 0.2,
+                                            "height": 0.5})
+    assert made["opening"] is None
+    assert made["mark"]["openings_read"] is True
+    tare = made["mark"]["tare_only"]
+    assert tare["full_code"] == "uneven_bottom" and tare["opening_below_m"] == pytest.approx(2.7)
+    assert tare["opening_m2"] == pytest.approx(14.58) and tare["ends"] == {"start": "column", "end": "column"}
+
+
+def test_tare_that_cannot_be_the_hanging_part_keeps_the_question_and_says_why():
+    got = _plan({KEY: _answer("tare", tare_mm=500.0)}, members=STEP_MEMBERS[:4])     # 上の大梁が無い
+    assert not got["create"]
+    (ask,) = got["asks"]
+    assert ask["code"] == "uneven_bottom" and ask["tare_only"]["code"] == "no_top"

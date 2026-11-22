@@ -708,3 +708,120 @@ async def test_sleeve_wall_calculates_with_the_free_end_face(async_db_session, t
     assert row["net_area"] == pytest.approx(7.8), row["reasons"]
     assert areas.get(wall.id) == pytest.approx(7.8, abs=1e-6)
     assert row["concrete_volume"] == pytest.approx(0.72), row["reasons"]
+
+
+# --- 垂壁の部分だけで作る（2026-11-22・優先表 C5。床から梁の下までの 1 枚が作れない垂壁） -------------------------------
+# 1 枚＋下の開口と同じ数量になる時だけ作る: 型枠 2 × 長さ × 垂壁の高さ（開口の見込は加算しない・壁の底面は数えない）
+STEP_SLABS = (Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0), Box(2.0, 5.6, -2.0, 2.0, -0.05, 0.15))   # 床の天端 0 と 0.15
+# 柱の無い内側の垂壁: 通り 0 と 4.6 に直交する梁（幅 0.4・下端 2.8）、壁の上を走る梁（下端 3.0）
+CROSS_BEAMS = [Box(-0.2, 0.2, -2.0, 2.0, 2.8, 3.6), Box(4.4, 4.8, -2.0, 2.0, 2.8, 3.6)]
+TOP_BEAM = Box(0.2, 4.4, -0.2, 0.2, 3.0, 3.6)
+
+
+def test_tare_with_an_uneven_floor_below_is_built_as_the_hanging_part_only():
+    got = _build(WallAnswer("tare", tare=0.6), below=STEP_SLABS)
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, 2.4, 3.0)
+    assert got["wall"]["height"] == 0.6 and got["opening"] is None and got["openings_read"] is True
+    assert got["inner"] == {"length": 4.0, "height": 0.6, "bottom": 2.4, "top": 3.0}
+    # 下の開口は一番高い天端（0.15）から測る: 4.0 × 2.25 = 9.0㎡
+    assert got["tare_only"] == {"opening_below_m": 2.25, "opening_m2": 9.0, "below_top": 0.15, "below_from": "member",
+                                "ends": {"start": "column", "end": "column"}, "full_code": "uneven_bottom"}
+
+
+def test_tare_without_columns_ends_at_the_faces_of_the_crossing_beams():
+    got = _build(WallAnswer("tare", tare=0.2), columns=[], above=[TOP_BEAM, *CROSS_BEAMS])
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.2, 4.4, -0.1, 0.1, 2.8, 3.0)
+    assert got["tare_only"]["ends"] == {"start": "member", "end": "member"}
+    assert got["tare_only"]["full_code"] == "no_column_face"
+    # 直交する梁が垂壁の高さの全体に無い（梁の下端 2.8 ＞ 垂壁の下端 2.4）→ もとの理由で聞き、垂壁だけの理由を添える
+    deep = _build(WallAnswer("tare", tare=0.6), columns=[], above=[TOP_BEAM, *CROSS_BEAMS])
+    assert (deep["status"], deep["code"], deep["tare_only"]["code"]) == ("ask", "no_column_face", "end_not_covering")
+
+
+def test_tare_against_a_column_that_does_not_reach_the_floor_is_built():
+    # 終わりの端の柱が 0.4 から上（床まで無い）→ 1 枚は short_column。垂壁（2.4〜3.0）は柱が覆う
+    got = _build(WallAnswer("tare", tare=0.6), columns=[COLS[0], Box(4.3, 4.9, -0.3, 0.3, 0.4, 3.6)])
+    assert got["status"] == "build" and got["tare_only"]["full_code"] == "short_column", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, 2.4, 3.0)
+
+
+def test_tare_with_a_small_opening_below_is_asked_unless_the_project_threshold_is_lower():
+    # 垂壁 2.75 → 下端 0.25・下の天端 0.15 → 開口 4.0 × 0.1 = 0.4㎡ ≤ 0.5（1 枚＋開口では開口を引かない）
+    got = _build(WallAnswer("tare", tare=2.75), below=STEP_SLABS)
+    assert (got["status"], got["code"], got["tare_only"]["code"]) == ("ask", "uneven_bottom", "small_opening"), got
+    assert got["tare_only"]["opening_m2"] == 0.4
+    lower = build_wall_from_answer(X_SECTION, WallAnswer("tare", tare=2.75), columns=COLS, below=STEP_SLABS,
+                                   above=(BEAM,), floor_level=0.0, opening_threshold=0.3)
+    assert lower["status"] == "build", lower
+    # 垂壁の下端が下の天端以下 → 開口が無い
+    none = _build(WallAnswer("tare", tare=2.9), below=STEP_SLABS)
+    assert none["tare_only"]["code"] == "no_opening_height"
+
+
+@pytest.mark.parametrize("kwargs, code, tare_code", [
+    # 区間の途中に、垂壁の高さに入る柱（端は直交する梁）
+    ({"columns": [Box(2.1, 2.5, -0.2, 0.2, 0.0, 3.0)], "above": [TOP_BEAM, *CROSS_BEAMS]}, "no_column_face",
+     "middle_member"),
+    # 区間の途中に、上の梁より深い直交する梁 → 上の下端が変わる（高さで分けて聞く）
+    ({"columns": [], "above": [TOP_BEAM, *CROSS_BEAMS, Box(2.1, 2.5, -2.0, 2.0, 2.5, 3.6)]}, "no_column_face",
+     "uneven_top"),
+    # 上に梁も床板も無い
+    ({"above": (), "below": STEP_SLABS}, "uneven_bottom", "no_top"),
+    # 端に柱も直交する梁も無い
+    ({"columns": [], "above": [TOP_BEAM]}, "no_column_face", "no_end_face"),
+    # 下に部材も FL も無い（下の開口の大きさが分からない）
+    ({"below": (), "floor_level": None}, "no_bottom", "no_bottom"),
+])
+def test_tare_that_cannot_be_the_hanging_part_alone_keeps_the_first_question(kwargs, code, tare_code):
+    got = _build(WallAnswer("tare", tare=0.2), **kwargs)
+    assert (got["status"], got["code"]) == ("ask", code), got
+    assert got["tare_only"]["code"] == tare_code, got
+
+
+def test_only_tare_answers_fall_back_and_tare_with_one_inner_box_keeps_the_opening_form():
+    koshi = _build(WallAnswer("koshi", koshi=0.9), below=STEP_SLABS)
+    assert koshi["code"] == "uneven_bottom" and "tare_only" not in koshi
+    both = _build(WallAnswer("koshi_tare", koshi=0.9, tare=0.6), below=STEP_SLABS)
+    assert both["code"] == "uneven_bottom" and "tare_only" not in both
+    plain = _build(WallAnswer("tare", tare=0.6))
+    assert plain["opening"] is not None and "tare_only" not in plain
+
+
+@pytest.mark.parametrize("case", ["uneven_floor", "between_beams"])
+async def test_hanging_part_alone_calculates_like_the_wall_with_the_opening(
+    case, async_db_session, test_organization, test_user,
+):
+    """垂壁だけの箱の型枠と体積が、1 枚＋開口の手計算（2 × 長さ × 垂壁・厚さ × 長さ × 垂壁）と A・B の両方で一致する"""
+    db = async_db_session
+    project = Project(id=uuid4(), name=f"垂壁だけ {case}", organization_id=test_organization.id, created_by=test_user.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
+    db.add_all([project, floor])
+    await db.flush()
+    if case == "uneven_floor":
+        columns, below, above, tare, length = COLS, STEP_SLABS, [BEAM], 0.6, 4.0
+    else:
+        columns, below, above, tare, length = [], (SLAB,), [TOP_BEAM, *CROSS_BEAMS], 0.2, 4.2
+    got = _build(WallAnswer("tare", tare=tare), columns=columns, below=below, above=above)
+    assert got["status"] == "build" and got["opening"] is None, got
+    db.add_all([_member(floor, f"C{i}", "COL", c) for i, c in enumerate(columns)]
+               + [_member(floor, f"S{i}", "SLB", s) for i, s in enumerate(below)]
+               + [_member(floor, f"G{i}", "GIR", b) for i, b in enumerate(above)])
+    wall = Member(id=uuid4(), floor_id=floor.id, name="W", type="WAL", is_confirmed=True, **got["wall"])
+    db.add(wall)
+    await db.commit()
+
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.run_optimized_pipeline(db, project.id, force_recalc=True)
+    areas, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    result = await EstimationService.calculate_project(db, project.id)
+    row = {r["member_id"]: r for r in result["results"]}[str(wall.id)]
+    b_volume = (await db.execute(text("SELECT ST_Volume(net_geometry) FROM members WHERE id=:id"),
+                                 {"id": wall.id})).scalar_one()
+    form, volume = 2 * length * tare, 0.2 * length * tare
+    assert row["has_error"] is False, row["reasons"]
+    assert row["net_area"] == pytest.approx(round(form, 2)), row["reasons"]
+    assert areas.get(wall.id) == pytest.approx(form, abs=1e-6)
+    assert row["concrete_volume"] == pytest.approx(round(volume, 3)), row["reasons"]
+    assert b_volume == pytest.approx(volume, abs=1e-6)

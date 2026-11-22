@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.db.models import Floor, Member
+from src.services.calculation_constants import SMALL_OPENING_THRESHOLD, resolve_small_opening_threshold
 from src.services.elevation_walls import page_read, wall_answer_drafts
 from src.services.wall_answer_sync import MARK, bay_faces, mark_of, plan_answered_walls, section_index
 from src.services.wall_answers import SEP, answer_key, saved_answers
@@ -104,8 +105,10 @@ def _states(plan: Mapping[str, Any], members: list[Mapping[str, Any]]) -> dict[s
 def question_rows(*, floors: list[Mapping[str, Any]], answers: Mapping[str, Mapping[str, Any]],
                   members: list[Mapping[str, Any]], shifts: Mapping[str, float] | None,
                   records: Mapping[str, Mapping[str, Any]], frames: Mapping[str, Mapping[int, Mapping[str, Any]]],
-                  pending_drawings: Iterable[str] | None = None) -> dict[str, Any]:
-    """壁の質問の表を作る（DB に触れない。材料の形は `plan_answered_walls` と同じ。floors は {id, name, elevation}）"""
+                  pending_drawings: Iterable[str] | None = None,
+                  opening_threshold: float = SMALL_OPENING_THRESHOLD) -> dict[str, Any]:
+    """壁の質問の表を作る（DB に触れない。材料の形は `plan_answered_walls` と同じ。floors は {id, name, elevation}。
+    opening_threshold は案件の開口の下限〈m²〉で、答えから作る時と同じ値を渡す）"""
     elevations = {str(f["id"]): float(f["elevation"]) for f in floors}
     floor_names = {str(f["id"]): str(f["name"]) for f in floors}
     pending = list(pending_drawings or ())
@@ -132,7 +135,8 @@ def question_rows(*, floors: list[Mapping[str, Any]], answers: Mapping[str, Mapp
             drafts[answer_key(floor_of[row["floor"]], row["line"], row["start"], row["end"])] = row
 
     plan = plan_answered_walls(answers=answers, elevations=elevations, members=members, shifts=shifts,
-                               records=records, frames=frames, pending_drawings=pending)
+                               records=records, frames=frames, pending_drawings=pending,
+                               opening_threshold=opening_threshold)
     states = _states(plan, members)
 
     rows = []
@@ -194,4 +198,5 @@ async def wall_questions(db: AsyncSession, project_id: UUID, settings: Mapping[s
     rows = [member_row(m, isinstance(m.properties, dict) and MARK in m.properties) for m in members]
     records, frames, shifts, pending = await load_drawing_inputs(db, project_id, dict(settings or {}))
     return question_rows(floors=floors, answers=saved_answers(settings), members=rows, shifts=shifts,
-                         records=records, frames=frames, pending_drawings=pending)
+                         records=records, frames=frames, pending_drawings=pending,
+                         opening_threshold=resolve_small_opening_threshold(settings))

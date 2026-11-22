@@ -30,7 +30,7 @@ from typing import Any, Iterable, Literal
 from shapely.geometry import box as _rect
 from shapely.ops import unary_union
 
-from src.services.calculation_constants import CONTACT_REACH_M
+from src.services.calculation_constants import CONTACT_REACH_M, SMALL_OPENING_THRESHOLD
 
 TOL = 0.001          # 同じ面の高さ・接するとみなす差（m）。これより小さい重なり・すき間は面の一致として扱う
 ROUND = 4            # 作る値の丸め（m・0.1mm。部材の位置の丸めと同じ）
@@ -384,7 +384,26 @@ def _free_end(section: WallSection, lo: float, hi: float, start_cols: list[Box],
 
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
                            below: Iterable[Box], above: Iterable[Box],
-                           walls: Iterable[Box] = (), floor_level: float | None = None) -> dict[str, Any]:
+                           walls: Iterable[Box] = (), floor_level: float | None = None,
+                           opening_threshold: float = SMALL_OPENING_THRESHOLD) -> dict[str, Any]:
+    """答えから 1 枚の壁＋開口の作る値を返す（``_build_full``）。垂壁の答えで、床から梁の下までの 1 枚が作れない時
+    （``TARE_ONLY_CODES``）は、垂壁の部分だけの壁を試す（``_build_tare_only``・2026-11-22）。それも作れない時は、
+    もとの聞く理由に ``tare_only``（垂壁だけで作れなかった理由）を添えて返す（聞く符号と文は変えない）。
+    opening_threshold: 案件の開口の下限（m²・``resolve_small_opening_threshold``）。垂壁だけで作るのは、下の開口が
+    下限を超える（もとの 1 枚＋開口でも開口を引く）時だけ"""
+    columns, below, above, walls = list(columns), list(below), list(above), list(walls)
+    got = _build_full(section, answer, columns=columns, below=below, above=above, walls=walls, floor_level=floor_level)
+    if got["status"] != "ask" or got.get("code") not in TARE_ONLY_CODES or answer.kind != "tare":
+        return got
+    tare = _build_tare_only(section, answer, columns=columns, below=below, above=above, walls=walls,
+                            floor_level=floor_level, opening_threshold=opening_threshold)
+    if tare["status"] == "ask":
+        return {**got, "tare_only": {k: v for k, v in tare.items() if k != "status"}}
+    return {**tare, "tare_only": {**tare["tare_only"], "full_code": got["code"]}}
+
+
+def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box], below: list[Box], above: list[Box],
+                walls: list[Box], floor_level: float | None) -> dict[str, Any]:
     """答えから 1 枚の壁＋開口の作る値を返す。作れない時は ``{"status": "ask", "code", "reason"}``。
 
     columns: 柱の箱。below: 壁の下にある部材（床板・梁・基礎梁・基礎）の箱。above: 壁の上にある部材（梁・床板）の箱。
@@ -520,4 +539,130 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
         "koshi_datum": {"from": answer.koshi_from,
                         "bottom_from_floor": None if floor_level is None else round(z0 - floor_level, ROUND)},
         **extra,
+    }
+
+
+# 床から梁の下までの 1 枚が作れない時に、垂壁の答えなら垂壁の部分だけで作り直す理由（端の柱・下の面・上の面）
+TARE_ONLY_CODES = frozenset({"no_column_face", "short_column", "no_bottom", "uneven_bottom", "no_top", "uneven_top",
+                             "no_clear_height"})
+
+
+def _end_members(members: list[Box], axis: str, across: tuple[float, float], lo: float, hi: float,
+                 side: str) -> list[Box]:
+    """区間の端（side）の通りの位置を中に含み、壁の厚さの帯を横切る部材のうち、区間の中ほどまで届かない物
+    （端の柱・直交する梁。壁の上を壁の向きに走る梁は区間の全体に掛かるので入らない）"""
+    at, mid = (lo if side == "start" else hi), (lo + hi) / 2
+    out = []
+    for b in members:
+        a0, a1 = _along(b, axis)
+        if _overlap(*_across(b, axis), *across) <= TOL or not (a0 - TOL <= at <= a1 + TOL):
+            continue
+        if (a1 < mid) if side == "start" else (a0 > mid):
+            out.append(b)
+    return out
+
+
+def _inner_face(members: list[Box], axis: str, side: str) -> float:
+    return max(_along(b, axis)[1] for b in members) if side == "start" else min(_along(b, axis)[0] for b in members)
+
+
+def _build_tare_only(section: WallSection, answer: WallAnswer, *, columns: list[Box], below: list[Box],
+                     above: list[Box], walls: list[Box], floor_level: float | None,
+                     opening_threshold: float) -> dict[str, Any]:
+    """垂壁の部分だけの壁（上の梁・床板の下端から、答えの垂壁の高さだけ下まで・開口なし）の作る値（2026-11-22・優先表 C5）。
+
+    数量は、床から梁の下までの 1 枚＋その下の開口（``_build_full``）と同じになる時だけ作る:
+    - 型枠: 1 枚＋開口は、両面から開口（下限を超える）を引いて 2 × 長さ × 垂壁の高さ。開口の見込は加算しない（通則(2)3)）。
+      壁の底面は積算式 A・形の計算 B のどちらも数えない（A は壁に底面の式が無い・B は底面を梁と床板の系だけ数える）ので、
+      垂壁だけの箱の下の面も数えない＝同じ。体積も 長さ × 垂壁の高さ × 厚さ で同じ。
+    - そのため、下の開口（長さ × 垂壁の下端から下の部材の天端〈無ければ FL〉まで）が案件の開口の下限以下の時は作らない
+      （1 枚＋開口では開口を引かないので数量が違う）。下の部材の天端の高さが区間の中で変わっても、開口は 1 か所の空き
+      なので、一番高い天端で測る（一番小さい開口でも下限を超えれば、どの高さでも引く）。
+    端: 壁の厚さの帯を横切る柱か、直交する梁・壁の面で、垂壁の高さの全体（上端から垂壁の下端まで）を覆う物。
+    覆わない端・区間の途中で垂壁の高さに入る部材・既にある壁と重なる所は聞く（``_build_full`` と同じ決め）。"""
+    if not _valid_height(answer.tare):
+        return _ask("bad_height", "腰壁・垂壁の高さの答えが正の数でない", field="tare")
+    if floor_level is not None and not math.isfinite(floor_level):
+        floor_level = None
+    axis, t = section.axis, section.thickness
+    if axis not in ("x", "y") or not (math.isfinite(t) and t > TOL):
+        return _ask("no_thickness", "壁の厚さが分からない")
+    tare = float(answer.tare)  # type: ignore[arg-type]
+    lo, hi = sorted((section.start, section.end))
+    across = (section.line - t / 2, section.line + t / 2)
+    candidates = columns + above + walls
+    ends = {side: _end_members(candidates, axis, across, lo, hi, side) for side in ("start", "end")}
+    if not ends["start"] or not ends["end"]:
+        return _ask("no_end_face", "垂壁の端に柱・直交する梁の面が無い",
+                    missing=[s for s in ("start", "end") if not ends[s]])
+    top = None
+    for _ in range(2):          # 垂壁の高さを覆わない端の部材を外したら、上の面を測り直す（1 回だけ）
+        a0, a1 = _inner_face(ends["start"], axis, "start"), _inner_face(ends["end"], axis, "end")
+        if a1 - a0 <= TOL:
+            return _ask("no_clear_length", "端の面の間に壁の長さが残らない")
+        footprint = _plan(axis, (a0, a1), across)
+        sizes = (_column_size(ends["start"], axis), _column_size(ends["end"], axis))
+        top, why, levels, gaps = _face_level(above, footprint, upper=True, axis=axis, ends=sizes)
+        if top is None:
+            return _ask("no_top" if why == "none" else "uneven_top",
+                        "壁の上に梁・床板の下端が無い" if why == "none"
+                        else "壁の上の梁・床板の下端の高さが区間の中で変わる（高さで分けて聞く）", levels=levels, gaps=gaps)
+        z0 = top - tare
+        covering = {s: [b for b in ends[s] if b.z0 <= z0 + TOL and b.z1 >= top - TOL] for s in ends}
+        if not covering["start"] or not covering["end"]:
+            return _ask("end_not_covering", "垂壁の端の柱・梁が垂壁の高さの全体に無い",
+                        missing=[s for s in ("start", "end") if not covering[s]])
+        # 垂壁の高さに掛からない端の部材（下だけの短い柱など）は端の面にしない
+        apart = {s: [b for b in ends[s] if _overlap(b.z0, b.z1, z0, top) > TOL] for s in ends}
+        if all(len(apart[s]) == len(ends[s]) for s in ends):
+            break
+        ends = apart
+    else:
+        return _ask("no_end_face", "垂壁の端の面が決まらない")
+    a0, a1 = _inner_face(ends["start"], axis, "start"), _inner_face(ends["end"], axis, "end")
+    footprint = _plan(axis, (a0, a1), across)
+    end_ids, wall_ids = {id(b) for s in ends for b in ends[s]}, {id(w) for w in walls}
+    middle = [b for b in candidates if id(b) not in end_ids and _overlap(*_across(b, axis), *across) > TOL
+              and _overlap(*_along(b, axis), a0, a1) > TOL and _overlap(b.z0, b.z1, z0, top) > TOL
+              and id(b) not in wall_ids]
+    if middle:
+        return _ask("middle_member", "垂壁の区間の途中に柱・梁がある（面ごとに分けて聞く）", count=len(middle))
+    hits = [b for b in below if _plan_of(b).intersection(footprint).area > TOL * TOL]
+    bottom = max((b.z1 for b in hits), default=floor_level)
+    if bottom is None:
+        return _ask("no_bottom", "垂壁の下に床板・梁の天端も床の高さも無い（下の開口の大きさが分からない）")
+    length = a1 - a0
+    opening_height = z0 - bottom
+    if opening_height <= TOL:
+        return _ask("no_opening_height", "垂壁の下端が、下の床板・梁の天端以下",
+                    inner_height=round(top - bottom, ROUND))
+    if length * opening_height <= opening_threshold + 1e-9:
+        return _ask("small_opening", "垂壁の下の開口が開口の下限以下（1 枚＋開口では開口を引かないので、壁の形を聞く）",
+                    opening_m2=round(length * opening_height, 2))
+    cover = _existing_cover(walls, footprint, axis, (a0, a1), (z0, top), None)
+    if cover is not None:
+        if cover.pop("covered"):
+            return {"status": "covered", "code": "existing_wall_covers",
+                    "reason": "既にある壁が答えの壁の形を覆う（その壁で数えた・作らない）", "cover": cover}
+        return _ask("existing_wall", "既にある壁と重なるが、答えの壁の形と合わない（作らずに聞く）", cover=cover)
+    values = (a0, a1, *across) if axis == "x" else (*across, a0, a1)
+    wall_box = Box(*(round(v, ROUND) for v in (*values, z0, top)))
+    height = top - z0
+    wall = {
+        "pos_x": round((wall_box.x0 + wall_box.x1) / 2, ROUND), "pos_y": round((wall_box.y0 + wall_box.y1) / 2, ROUND),
+        "pos_z": round((z0 + top) / 2, ROUND), "width": round(wall_box.x1 - wall_box.x0, ROUND),
+        "depth": round(wall_box.y1 - wall_box.y0, ROUND), "height": round(height, ROUND),
+    }
+    column_ids = {id(c) for c in columns}
+    kinds = {s: ("column" if any(id(b) in column_ids for b in ends[s]) else "member") for s in ends}
+    return {
+        "status": "build", "box": wall_box, "wall": wall, "opening": None, "openings_read": True,
+        "inner": {"length": round(length, ROUND), "height": round(height, ROUND),
+                  "bottom": round(z0, ROUND), "top": round(top, ROUND)},
+        "bridged": {"bottom": [], "top": gaps},
+        "koshi_datum": {"from": answer.koshi_from,
+                        "bottom_from_floor": None if floor_level is None else round(z0 - floor_level, ROUND)},
+        "tare_only": {"opening_below_m": round(opening_height, ROUND), "opening_m2": round(length * opening_height, 2),
+                      "below_top": round(bottom, ROUND), "below_from": "member" if hits else "floor_level",
+                      "ends": kinds},
     }

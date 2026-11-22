@@ -29,6 +29,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
+from src.services.calculation_constants import SMALL_OPENING_THRESHOLD
 from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, members_in_story,
                                           stand_columns_on_feet, story_bounds, thicken_to_wall_face)
 
@@ -271,14 +272,15 @@ def boxes_for_section(story: StoryBoxes, section: WallSection, *, place: str | N
 
 
 def build_section(story: StoryBoxes, section: WallSection, answer: WallAnswer, *, place: str | None,
-                  grid_line: float | None, face_mm: float | None, thicken_upstand: bool = False) -> dict[str, Any]:
+                  grid_line: float | None, face_mm: float | None, thicken_upstand: bool = False,
+                  opening_threshold: float = SMALL_OPENING_THRESHOLD) -> dict[str, Any]:
     """区間を答えで作る（`build_wall_from_answer` を、この階の箱と腰壁面の増打ちで呼ぶ）。
     戻り値は関数の結果に "used"（探した箱・`boxes_for_section` の戻り値）を足した物"""
     used = boxes_for_section(story, section, place=place, grid_line=grid_line, face_mm=face_mm,
                              thicken_upstand=thicken_upstand)
     got = build_wall_from_answer(section, answer, columns=used["columns"], below=[b for _, b in used["below"]],
                                  above=[b for _, b in used["above"]], walls=story.walls,
-                                 floor_level=story.elevation)
+                                 floor_level=story.elevation, opening_threshold=opening_threshold)
     return {**got, "used": used}
 
 

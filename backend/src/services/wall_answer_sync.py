@@ -31,6 +31,7 @@ import json
 import math
 from typing import Any, Iterable, Mapping
 
+from src.services.calculation_constants import SMALL_OPENING_THRESHOLD
 from src.services.wall_answers import answer_key, answer_thickness_m, to_wall_answer
 from src.services.wall_sections import (build_section, grid_section, member_boxes, section_keys, story_boxes,
                                         wall_section)
@@ -209,7 +210,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                         members: list[Mapping[str, Any]], shifts: Mapping[str, float] | None,
                         records: Mapping[str, Mapping[str, Any]],
                         frames: Mapping[str, Mapping[int, Mapping[str, Any]]],
-                        pending_drawings: Iterable[str] | None = None) -> dict[str, Any]:
+                        pending_drawings: Iterable[str] | None = None,
+                        opening_threshold: float = SMALL_OPENING_THRESHOLD) -> dict[str, Any]:
     """答えの区間から作る壁と、今ある印の付いた部材の扱いを決める（決めは模組の説明）。
 
     answers: 保存した答え {鍵: 値}（`wall_answers.saved_answers`）。elevations: {階の id: 高さ m}。
@@ -217,6 +219,7 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
     is_locked, properties, openings（印の付いた部材だけ要る・[{offset_x, offset_z, width, height}]）}。
     shifts: 最下階の柱の決めの延ばし（`column_shifts`）。records: 今の図面の記録 {図面の id: drawing_words の記録}
     （呼ぶ側が今の図面の物・壁の材料が今と同じ物に絞る）。frames: 取込の頁の対応 {図面の id: {頁: frame}}。
+    opening_threshold: 案件の開口の下限（m²）。垂壁だけで作る時に、下の開口がこれを超えるかを見る（`build_wall_from_answer`）。
     pending_drawings: 案件にあるのに今の記録が無い図面の id（まだ読んでいない・読めなかった・壁の材料が古い＝読み直し待ち）。
     答えが残っていて今の記録のどこにも区間が無い（``unmatched``）印の付いた部材のうち、作った図面（印の ``drawing_id``。無い古い印は、読み直し待ちの
     図面が 1 つでもある時）が読み直し待ちの物は、消さずに据え置く（``stale``・2026-11-21 C1 (2)）。読み直し待ちの間は
@@ -319,7 +322,7 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         if floor_id not in stories:
             stories[floor_id] = story_boxes(boxes, levels, elevation)
         got = build_section(stories[floor_id], made["section"], to_wall_answer(answer), place=hit["band"].get("place"),
-                            grid_line=made["grid_line"], face_mm=hit["face_mm"])
+                            grid_line=made["grid_line"], face_mm=hit["face_mm"], opening_threshold=opening_threshold)
         if got["status"] == "covered":
             # 既にある壁（印の無い壁）が答えの形を覆う → 作らない（二重に数えない・段A の A-4）
             out["covered"].append({"key": key, "code": got["code"], "cover": got["cover"]})
@@ -330,6 +333,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                    "span_m": _span(made["section"]), "story_m": story_m}
             if "cover" in got:
                 ask["cover"] = got["cover"]
+            if "tare_only" in got:
+                ask["tare_only"] = got["tare_only"]      # 垂壁の部分だけでも作れなかった理由（聞く符号はもとのまま）
             out["asks"].append(ask)
             continue
         values = {**{k: float(got["wall"][k]) for k in VALUE_FIELDS}}
@@ -338,6 +343,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         mark = {"key": key, "fingerprint": fingerprint(answer, values, opening),
                 "drawing_id": hit["drawing_id"], "page": hit["page"], "inner": got["inner"],
                 "koshi_datum": got["koshi_datum"], "openings_read": got["openings_read"]}
+        if got.get("tare_only"):
+            mark["tare_only"] = got["tare_only"]        # 垂壁の部分だけで作った（下の開口・端の種類・もとの聞く理由）
         if got.get("free_end"):
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
         if made.get("thickness_source") == "answer":

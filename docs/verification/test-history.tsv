@@ -67,3 +67,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T00:01:47	c5noband4	62980e3	dirty	4	6.5	
 2026-11-22T00:03:03	c5noband5	62980e3	dirty	0	57.6	271 passed, 2 warnings in 51.56s
 2026-11-22T00:07:51	c5noband6	62980e3	dirty	0	56.9	272 passed, 2 warnings in 50.53s
+2026-11-22T01:01:08	c5tare1	04593dd	dirty	0	39.1	124 passed, 2 warnings in 32.09s
+2026-11-22T01:04:45	c5tare2	04593dd	dirty	0	64.4	257 passed, 2 warnings in 57.88s

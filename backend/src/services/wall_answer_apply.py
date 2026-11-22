@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.db.models import Drawing, Floor, Member, Opening, Project
+from src.services.calculation_constants import resolve_small_opening_threshold
 from src.services.formwork_classification_service import DEFAULT_FORMWORK_TYPE, FormworkClassificationService
 from src.services.operation_log_service import build_entry, log_operations, member_snapshot
 from src.services.wall_answer_sync import MARK, WALL_TYPE, plan_answered_walls
@@ -158,7 +159,8 @@ async def sync_answered_walls(db: AsyncSession, project_id: UUID | str) -> dict[
     rows = [member_row(m, True) for m in marked] + [member_row(m, False) for m in others]
     records, frames, shifts, pending = await load_drawing_inputs(db, pid, settings)
     plan = plan_answered_walls(answers=answers, elevations=elevations, members=rows, shifts=shifts,
-                               records=records, frames=frames, pending_drawings=pending)
+                               records=records, frames=frames, pending_drawings=pending,
+                               opening_threshold=resolve_small_opening_threshold(settings))
     out = summary(plan, len(answers))
     # 作れなかった区間の記録（段A の A-5）。中身が変わった時だけ設定を書く（数量の入力ではないので要再計算の印は立てない）
     record = record_from(plan)
