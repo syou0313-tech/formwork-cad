@@ -476,6 +476,30 @@ def member_changes(case):
     return changes
 
 
+ADD_KEYS = {"type", "name", "width", "depth", "height", "pos_x", "pos_y", "properties"}
+
+
+def member_adds(case):
+    """人が足す部材（非公開の棚のファイル member_changes_file の adds。2026-11-22 C5 吹抜を覆う床板）:
+    [{"floor": 階の名前, "member": 画面の部材の追加と同じ形}]。読取が 1 枚で覆った床板を分ける時のように、更新では
+    答えられない答え（数量は幅×奥行で決まり、輪郭では変わらない）。値が欠けた答えは送る前に止める"""
+    ref = case.get("member_changes_file")
+    if not ref:
+        return []
+    path = SHELF / ref["path"]
+    assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の人の答えの sha256 が違う（{ref['path']}）"
+    adds = json.loads(path.read_text(encoding="utf-8")).get("adds") or []
+    for index, add in enumerate(adds):
+        member = add.get("member") or {}
+        missing = sorted(ADD_KEYS - member.keys())
+        assert add.get("floor") and not missing, f"{case['id']}: 足す部材 {index} の値が欠けている（{missing}）"
+        assert isinstance(member["properties"].get("input_review"), dict), \
+            f"{case['id']}: 足す部材 {index} に読取確認の高さ（input_review）が無い"
+        assert "confirm_input" not in member and "is_confirmed" not in member, \
+            f"{case['id']}: 足す部材 {index} の確認は道具が付ける（答えに書かない）"
+    return adds
+
+
 def apply_changes(case, url, token, record):
     """案件ごとの設定と部材の指定（人が入れる答え）を、画面と同じ API で入れる"""
     pid = case["project"]
@@ -490,6 +514,21 @@ def apply_changes(case, url, token, record):
                               {"changes": change["changes"], "expected": change["expected"]})
         assert status == 200, body[:400]
     record["member_changes"] = len(changes)
+    adds = member_adds(case)
+    if adds:
+        status, body = E.call(url, token, "GET", f"/api/projects/{pid}", timeout=600)
+        assert status == 200, f"案件の読み出しが {status}: {body[:300]}"
+        floors = {floor["name"]: floor["id"] for floor in json.loads(body).get("floors") or []}
+        added = collections.Counter()
+        for add in adds:
+            assert add["floor"] in floors, f"{case['id']}: 足す部材の階 {add['floor']} が案件に無い"
+            # 画面の部材の追加と同じ入口。人が図面で確かめた答えなので、追加と同時に確認する
+            status, body = E.call(url, token, "POST", f"/api/floors/{floors[add['floor']]}/members",
+                                  {**add["member"], "confirm_input": True})
+            assert status == 200, body[:400]
+            assert json.loads(body).get("is_confirmed"), f"{case['id']}: 足した部材が確認済みにならない: {body[:300]}"
+            added[f"{add['floor']} {add['member']['type']}"] += 1
+        record["member_adds"] = dict(added)
 
 
 class _ConfirmApi:
