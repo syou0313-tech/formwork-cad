@@ -30,7 +30,9 @@ import src.services.wall_bands as WB  # noqa: E402
 from src.services.drawing_text_reading import page_title  # noqa: E402
 from src.services.watches.drawing_words import document_words  # noqa: E402
 
-LGS = re.compile(r"^L\d{1,2}[a-z]?$")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from arch_wall_overlap import LGS_LABEL as LGS, equip_label_blocks  # noqa: E402  語の後ろに付く「垂れ壁L5a」も取る（2026-11-22 第 71 回）
+
 RC = re.compile(r"RC|ＲＣ")
 
 
@@ -47,21 +49,26 @@ def near(box, tokens, reach_x, reach_y):
     return any(x0 - reach_x <= x <= x1 + reach_x and y0 - reach_y <= y <= y1 + reach_y for x, y in tokens)
 
 
-def summarize(result, words, reach_mm):
-    """帯を「LGS の記号の近く・RC の注記の近く・種類不明」に分け、本数と長さ（m）を厚さごとに数える"""
+def summarize(result, words, reach_mm, words_mm=1500.0, equip_mm=3000.0):
+    """帯を「LGS の記号の近く・RC の注記の近く・種類不明」に分け、本数と長さ（m）を厚さごとに数える。
+    帯ごとに words_mm の中の語（同じ語は 1 つ・切り詰めない）を band["words"] に残す（設備の基礎の語・高さを
+    arch_wall_overlap.py の仕分けで読む）。設備の注記の塊（「設備基礎」とその下の行の仕様）は equip_mm の中なら 1 つの文で足す
+    （注記は基礎の脇に置かれ、語の 1 つずつは words_mm より離れることがある）"""
     scale = (result.get("measures") or {}).get("scale") or {}
     mm_per_pt = scale.get("mm_per_pt")
     size = result.get("size_pt")
-    tokens_lgs, tokens_rc = [], []
+    tokens_lgs, tokens_rc, tokens_all = [], [], []
     for word in words or []:
         text, box = str(word.get("text") or "").strip(), word.get("bbox_2d")
         if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
             continue
         centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
-        if LGS.match(text):
+        tokens_all.append((text, centre))
+        if LGS.search(text):
             tokens_lgs.append(centre)
         elif RC.search(text):
             tokens_rc.append(centre)
+    blocks = equip_label_blocks(words)
     groups = collections.defaultdict(lambda: {"count": 0, "length_m": 0.0})
     if mm_per_pt and size:
         reach_x, reach_y = reach_mm / mm_per_pt / size[0], reach_mm / mm_per_pt / size[1]
@@ -69,6 +76,16 @@ def summarize(result, words, reach_mm):
             kind = ("lgs_label" if near(band["box"], tokens_lgs, reach_x, reach_y)
                     else "rc_note" if near(band["box"], tokens_rc, reach_x, reach_y) else "unknown")
             band["near"] = kind            # 帯ごとの分け（arch_wall_overlap.py が構造の壁と重ねる時に使う）
+            wx, wy = words_mm / mm_per_pt / size[0], words_mm / mm_per_pt / size[1]
+            near_words = []
+            for text, centre in tokens_all:
+                if text not in near_words and near(band["box"], [centre], wx, wy):
+                    near_words.append(text)
+            ex, ey = equip_mm / mm_per_pt / size[0], equip_mm / mm_per_pt / size[1]
+            for text, centre in blocks:
+                if text not in near_words and near(band["box"], [centre], ex, ey):
+                    near_words.append(text)
+            band["words"] = near_words
             for key in (kind, f"{kind}:{band.get('thickness_mm')}"):
                 groups[key]["count"] += 1
                 groups[key]["length_m"] += band["length_mm"] / 1000.0
@@ -85,6 +102,8 @@ def main():
     parser.add_argument("pages")
     parser.add_argument("out")
     parser.add_argument("--reach-mm", type=float, default=600.0)
+    parser.add_argument("--words-mm", type=float, default=1500.0, help="帯ごとに残す近くの語の範囲")
+    parser.add_argument("--equip-mm", type=float, default=3000.0, help="設備の注記の塊を帯に結ぶ範囲")
     args = parser.parse_args()
     WB.MAX_BANDS = 100000          # 帯の切り捨てを無くす（量を測るため）
     schedule = WB.schedule_from_rows(json.loads(Path(args.schedules).read_text(encoding="utf-8"))[args.key])
@@ -97,7 +116,7 @@ def main():
         result = WB.read_page_wall_bands(Path(args.pdf), page, words.get(page), schedule)
         result.pop("segments", None)
         scale = (result.get("measures") or {}).get("scale") or {}
-        summary = summarize(result, words.get(page), args.reach_mm) if result["status"] == "ok" else None
+        summary = summarize(result, words.get(page), args.reach_mm, args.words_mm, args.equip_mm) if result["status"] == "ok" else None
         bands = result.get("bands") or []
         pages[str(page)] = {"title": page_title(words.get(page) or []), "status": result["status"],
                             "reason": result.get("reason"), "mm_per_pt": scale.get("mm_per_pt"),
@@ -108,6 +127,7 @@ def main():
         print(page, pages[str(page)]["title"], result["status"], "bands", len(bands), "m", pages[str(page)]["length_m"],
               {k: v["length_m"] for k, v in groups.items() if ":" not in k}, flush=True)
     Path(args.out).write_text(json.dumps({"reader_version": WB.READER_VERSION, "reach_mm": args.reach_mm,
+                                          "words_mm": args.words_mm, "equip_mm": args.equip_mm,
                                           "pages": pages}, ensure_ascii=False, default=str), encoding="utf-8")
 
 

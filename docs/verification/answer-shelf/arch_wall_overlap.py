@@ -41,6 +41,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 FLOOR_OF_TITLE = re.compile(r"^(?:(\d+)階|(R)階|(屋根))")
 NEAR_KINDS = ("lgs_label", "rc_note", "unknown")
 CATEGORIES = ("member", "answer_only", "none")
+# 壁種別記号（意匠図の凡例「L※ LGS壁（壁種別による）」）。語の後ろに付く書き方（「垂れ壁L5a」）も取る。
+LGS_LABEL = re.compile(r"(?:^|[^A-Za-z0-9])L\d{1,2}[a-z]?$")
+# 設備の基礎・架台・配管の立上り（元請の拾い方 ⑪ の設備基礎の群）。高さは「600x600xH600」「H=300」の H の数字
+EQUIP_WORD = re.compile(r"設備基礎|機器基礎|架台|配管\s*立上")
+EQUIP_HEAD = re.compile(r"基礎|架台|配管")       # 塊の頭になり得る語（「配管」「立上り」と 2 行に分けて書く）
+HEIGHT_WORD = re.compile(r"[HＨ]\s*[=＝]?\s*(\d{2,4})(?!\d)")
+# 「構造に無い」帯の仕分け。重なった升は前の物を先に取る（LGS を先に・RC の候補を短い切れ端より先に＝RC の側へ多めに倒す）
+SORTS = ("lgs_label", "lgs_chain", "equipment", "rc_candidate", "short")
 
 
 def floor_of_title(title: str | None) -> str | None:
@@ -165,6 +173,95 @@ def covers(segs, orient: str, c: float, s: float, reach: float, end: float) -> b
     return any(g["orient"] == orient and abs(g["c"] - c) <= reach and g["a"] - end <= s <= g["b"] + end for g in segs)
 
 
+def equip_label_blocks(words, lines: float = 2.5) -> list:
+    """設備の語の頭（EQUIP_HEAD）ごとに、その語と、下 lines 行の中で横に重なる語（仕様の行「600x600xH600」・2 行目の「立上り」）を
+    1 つの塊の文にし、塊が設備の語（EQUIP_WORD）になる物だけを返す。
+    words は頁の割合の箱つきの語（製品の document_words の形）。[(文, 語の中心)] を返す"""
+    boxes = []
+    for word in words or []:
+        text, box = str(word.get("text") or "").strip(), word.get("bbox_2d")
+        if text and isinstance(box, (list, tuple)) and len(box) == 4:
+            boxes.append((text, [float(v) for v in box]))
+    out = []
+    order = sorted(range(len(boxes)), key=lambda k: (boxes[k][1][1], boxes[k][1][0]))
+    for i, (text, (x0, y0, x1, y1)) in enumerate(boxes):
+        if not EQUIP_HEAD.search(text):
+            continue
+        h, w = max(y1 - y0, 1e-9), x1 - x0
+        parts = [text]
+        for k in order:
+            other, (u0, v0, u1, v1) = boxes[k]
+            cy = (v0 + v1) / 2
+            if k != i and y1 <= cy <= y1 + lines * h and u0 <= x1 + w / 2 and u1 >= x0 - w / 2:
+                parts.append(other)
+        block = " ".join(parts)
+        if EQUIP_WORD.search(block):
+            out.append((block, ((x0 + x1) / 2, (y0 + y1) / 2)))
+    return out
+
+
+def _groups(n: int, linked) -> list[int]:
+    """i と j がつながる（linked(i, j)）物を 1 つの組にした、帯ごとの組の頭"""
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(n):
+        for j in range(i + 1, n):
+            if linked(i, j):
+                parent[find(i)] = find(j)
+    return [find(i) for i in range(n)]
+
+
+def _rect(band: dict):
+    """帯の図の座標の長方形（x0, y0, x1, y1）。厚さが無ければ 0.2m"""
+    half = float(band.get("thickness_mm") or 200.0) / 2000.0
+    if band["orient"] == "v":
+        return band["c"] - half, band["a"], band["c"] + half, band["b"]
+    return band["a"], band["c"] - half, band["b"], band["c"] + half
+
+
+def _touch(r, q, touch: float) -> bool:
+    return r[0] - touch <= q[2] and q[0] - touch <= r[2] and r[1] - touch <= q[3] and q[1] - touch <= r[3]
+
+
+def sort_bands(bands: list, align: float, gap: float, touch: float, short: float) -> list:
+    """帯ごとに仕分けを書く（band["sort"]・設備の時は band["equip_h_mm"]）。読むのは帯の向き・位置・区間・厚さ・近くの語だけ:
+    - lgs_label: LGS の記号の近く（arch_wall_pages.py の分けのまま）
+    - lgs_chain: 同じ線（位置の差 align の中）の上で、記号の付いた帯と、間 gap 以下（戸の幅）でつながる帯（記号の無い LGS の続き）
+    - equipment: 残りの帯が触れ合う組（touch の中）のどれかの近くに設備の基礎・架台・配管の立上りの語がある。高さは組の設備の
+      注記の塊（equip_label_blocks）の H の数字の大きい方（脇の建具・パネルの H は使わない）
+    - short: 残りで長さ short 未満（戸の枠・袖・便所の間仕切など。RC の短い袖壁も入り得る）
+    - rc_candidate: 残り全部（意匠図にしか無い RC の壁の候補。種類は言い切らない）"""
+    n = len(bands)
+    chain = _groups(n, lambda i, j: bands[i]["orient"] == bands[j]["orient"]
+                    and abs(bands[i]["c"] - bands[j]["c"]) <= align
+                    and max(bands[i]["a"], bands[j]["a"]) - min(bands[i]["b"], bands[j]["b"]) <= gap)
+    labelled = {chain[i] for i in range(n) if bands[i].get("near") == "lgs_label"}
+    for i, band in enumerate(bands):
+        band.pop("equip_h_mm", None)
+        band["sort"] = ("lgs_label" if band.get("near") == "lgs_label"
+                        else "lgs_chain" if chain[i] in labelled else None)
+    rest = [i for i in range(n) if bands[i]["sort"] is None]
+    rects = {i: _rect(bands[i]) for i in rest}
+    heads = _groups(len(rest), lambda p, q: _touch(rects[rest[p]], rects[rest[q]], touch))
+    words = collections.defaultdict(list)
+    for p, i in enumerate(rest):
+        words[heads[p]].extend(str(w) for w in bands[i].get("words") or [])
+    for p, i in enumerate(rest):
+        group = words[heads[p]]
+        if any(EQUIP_WORD.search(w) for w in group):
+            heights = [float(m.group(1)) for w in group if EQUIP_WORD.search(w) for m in HEIGHT_WORD.finditer(w)]
+            bands[i]["sort"] = "equipment"
+            bands[i]["equip_h_mm"] = max(heights) if heights else None
+        else:
+            bands[i]["sort"] = "short" if bands[i]["b"] - bands[i]["a"] < short else "rc_candidate"
+    return bands
+
+
 def cells_of(bands, cell: float, merge: float) -> dict:
     """帯の線分を升に刻み、位置が merge の中の升を 1 つにまとめる。升 → {near の集合, 頁の集合, 厚さ}"""
     cells: dict = {}
@@ -179,9 +276,14 @@ def cells_of(bands, cell: float, merge: float) -> dict:
             if found is None:
                 found = band["c"]
                 index[(band["orient"], k)].append(found)
-                cells[(band["orient"], found, k)] = {"near": set(), "pages": set(), "thickness": set()}
+                cells[(band["orient"], found, k)] = {"near": set(), "pages": set(), "thickness": set(), "sort": set(),
+                                                     "equip_h_mm": set()}
             entry = cells[(band["orient"], found, k)]
             entry["near"].add(band.get("near") or "unknown")
+            if band.get("sort"):
+                entry["sort"].add(band["sort"])
+            if band.get("equip_h_mm"):
+                entry["equip_h_mm"].add(band["equip_h_mm"])
             entry["pages"].add(band.get("page"))
             if band.get("thickness_mm") is not None:
                 entry["thickness"].add(band["thickness_mm"])
@@ -203,10 +305,32 @@ def classify(cells: dict, members, answers, cell: float, reach: float, end: floa
                else "answer_only" if covers(answers, orient, c, s, reach, end) else "none")
         near = near_of(entry["near"])
         out[f"{near}:{cat}"] += cell
-        rows.append({"orient": orient, "c": round(c, 3), "s": round(s, 3), "near": near, "cat": cat,
+        sort = next((k for k in SORTS if k in entry.get("sort", ())), None)
+        rows.append({"orient": orient, "c": round(c, 3), "s": round(s, 3), "near": near, "cat": cat, "sort": sort,
+                     "equip_h_mm": max(entry.get("equip_h_mm") or [0]) or None,
                      "pages": sorted(p for p in entry["pages"] if p is not None),
                      "thickness": sorted(entry["thickness"])})
     return {"lengths_m": {k: round(v, 1) for k, v in out.items()}, "cells": rows}
+
+
+def sorted_none(rows: list, cell: float, story_h) -> tuple[dict, dict]:
+    """「構造に無い」で LGS の記号の近くでない升を仕分けごとの長さ（m）に。面積は RC の候補が上限（長さ × 階高 × 2 面）、
+    設備は語の高さ × 2 面（高さの無い分は長さで残す）。LGS の続きと短い切れ端は面積を出さない（RC と言えない）"""
+    lengths = {k: 0.0 for k in SORTS if k != "lgs_label"}
+    equip_area = equip_no_h = 0.0
+    for row in rows:
+        if row["cat"] != "none" or row["near"] == "lgs_label":
+            continue
+        sort = row.get("sort") if row.get("sort") in lengths else "rc_candidate"
+        lengths[sort] += cell
+        if sort == "equipment":
+            if row.get("equip_h_mm"):
+                equip_area += cell * row["equip_h_mm"] / 1000.0 * 2
+            else:
+                equip_no_h += cell
+    area = {"rc_candidate_upper": round(lengths["rc_candidate"] * story_h * 2, 1) if story_h else None,
+            "equipment": round(equip_area, 1), "equipment_no_height_m": round(equip_no_h, 1)}
+    return {k: round(v, 1) for k, v in lengths.items()}, area
 
 
 def reverse_cover(segs, cells: dict, cell: float, reach: float) -> dict:
@@ -255,10 +379,13 @@ def floor_table(name, arch_pages, story_h, members, answers, args) -> dict:
         for band in page["result"].get("bands") or []:
             seg = band_segment(band, page["result"].get("size_pt"), page["fit"])
             if seg:
-                seg.update(near=band.get("near"), page=page_no, thickness_mm=band.get("thickness_mm"))
+                seg.update(near=band.get("near"), page=page_no, thickness_mm=band.get("thickness_mm"),
+                           words=band.get("words") or [])
                 bands.append(seg)
+    sort_bands(bands, args.merge_m, args.gap_m, args.touch_m, args.short_m)
     cells = cells_of(bands, args.cell_m, args.merge_m)
     res = classify(cells, members, answers, args.cell_m, args.reach_m, args.end_m)
+    none_sorted_m, none_sorted_area = sorted_none(res["cells"], args.cell_m, story_h)
     lengths = res["lengths_m"]
     total = {c: round(sum(lengths[f"{n}:{c}"] for n in NEAR_KINDS), 1) for c in CATEGORIES}
     not_lgs = {c: round(lengths[f"rc_note:{c}"] + lengths[f"unknown:{c}"], 1) for c in CATEGORIES}
@@ -270,6 +397,7 @@ def floor_table(name, arch_pages, story_h, members, answers, args) -> dict:
     return {"floor": name, "story_height_m": story_h, "reach_m": args.reach_m, "sensitivity_not_lgs_m": sensitivity, "pages": [p for p, _ in arch_pages],
             "band_length_m": round(sum(b["b"] - b["a"] for b in bands), 1), "cell_length_m": round(len(cells) * args.cell_m, 1),
             "lengths_m": lengths, "total_m": total, "not_lgs_m": not_lgs,
+            "none_sorted_m": none_sorted_m, "none_sorted_area_m2": none_sorted_area,
             "not_lgs_area_upper_m2": {c: area(v) for c, v in not_lgs.items()},
             "members": {"count": len(members), "length_m": round(sum(g["b"] - g["a"] for g in members), 1)},
             "answers": {"count": len(answers), "length_m": round(sum(g["b"] - g["a"] for g in answers), 1),
@@ -294,6 +422,10 @@ def main():
                         help="帯と構造の壁の位置の差の許し。外壁は柱の外面に合わせて通り芯から 0.5m 前後外に描かれる（描き方の知識 45）")
     parser.add_argument("--reach-list", default="0.3,0.6,0.9,1.2", help="許しを変えた時の感度（長さだけ）")
     parser.add_argument("--end-m", type=float, default=0.3)
+    parser.add_argument("--gap-m", type=float, default=2.0,
+                        help="同じ線の上で LGS の記号の付いた帯の続きとみなす間（戸・両開きの戸の幅まで）")
+    parser.add_argument("--touch-m", type=float, default=0.3, help="設備の基礎の組を作る時に触れ合うとみなす隙間")
+    parser.add_argument("--short-m", type=float, default=1.0, help="これより短い帯は短い切れ端（戸の枠・袖・間仕切）")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -339,7 +471,8 @@ def main():
             fit_resid = max((f[a]["max_residual_m"] for f in table["fits"].values() for a in ("x", "y") if f.get(a)), default=None)
             print(set_name, name, "pages", table["pages"], "fit_resid_m", fit_resid,
                   "not_lgs_m", table["not_lgs_m"], "lgs_m", {c: table["lengths_m"][f"lgs_label:{c}"] for c in CATEGORIES},
-                  "area_upper", table["not_lgs_area_upper_m2"], "members", table["members"], "answers",
+                  "area_upper", table["not_lgs_area_upper_m2"], "none_sorted_m", table["none_sorted_m"],
+                  "none_sorted_area", table["none_sorted_area_m2"], "members", table["members"], "answers",
                   {k: v for k, v in table["answers"].items() if k != "unmatched"}, "unmatched", len(unmatched),
                   "reverse", {k: v["share"] for k, v in table["reverse"].items()}, flush=True)
         out["sets"][set_name] = {"tables": tables, "skipped": skipped}
