@@ -28,6 +28,8 @@ SETTING_ASKS = "wall_answer_asks"
 MAX_KEYS = 10           # 記録に残す区間の鍵の見本の数（指紋は全部の鍵から作る）
 FACES = 2
 UNMATCHED = "unmatched"
+NO_BAND = "no_band"     # 伏図に帯が無いが区間は分かる（厚さを答えれば作る・2026-11-22 C5。wall_answer_sync.NO_BAND と同じ）
+SHORT_BAND = "short_band"   # 帯が区間の一部だけ（wall_answer_sync.SHORT_BAND と同じ）
 UNMATCHED_REASON = "答えた区間が、今の図面の壁の帯の区間に無い（取り込み直し・読み直しで区間が変わった）"
 # 作った図面の記録が古い・無い（読み直し待ち）ので、前に答えから作った壁を前の読みのまま据え置いた区間（2026-11-21 C1 (2)）。
 # 不足ではない（壁は前の値で数えている）ので見込みの量は出さず、読み直してから計算し直すことを聞く
@@ -161,6 +163,10 @@ def wall_answer_ask_findings(settings: Mapping[str, Any] | None, floors: list[di
             low_m2=None, high_m2=None, handling="ask",
             amount_note=(f"見込みの上限 約{amount_number(high)}㎡（合計に足さない）" if high is not None else None),
             question=("答えた区間が今の図面に見つかりません。答えを直すか、壁を手で置いてください。どう扱いますか" if unmatched
+                      else "伏図に壁の帯がありません。壁の質問の画面で、この区間の壁の厚さを答えてください（通り芯の上に"
+                           "作ります）。どう扱いますか" if code == NO_BAND
+                      else "伏図の壁の帯が区間の一部しかありません。区間全体の壁なら、壁の質問の画面で厚さを答えてください"
+                           "（通り芯の上に作ります）。一部だけの壁なら手で置いてください。どう扱いますか" if code == SHORT_BAND
                       else "壁を手で置くか、答えを直してください。どう扱いますか"),
             options=(Option("place", "壁を手で置く・答えを直す（次の計算で確かめる）", resolves=False),
                      Option("none", "壁は無い（型枠は要らない）", resolves=True),

@@ -54,7 +54,8 @@ describe('壁の質問の決め', () => {
     });
 
     it('直して答える入力を、サーバーと同じ範囲で確かめる', () => {
-        const draft = { kind: 'koshi_tare' as const, koshiMm: '1150', tareMm: '', koshiFrom: 'floor' as const, reason: ' 図面 ' };
+        const draft = { kind: 'koshi_tare' as const, koshiMm: '1150', tareMm: '', koshiFrom: 'floor' as const, thicknessMm: '',
+            reason: ' 図面 ' };
         expect(draftItem(row(), draft)).toEqual({ error: '垂壁の高さは 0 より大きく 20,000mm 以下で入れてください' });
         expect(draftItem(row(), { ...draft, tareMm: '0' })).toHaveProperty('error');
         expect(draftItem(row(), { ...draft, tareMm: '20001' })).toHaveProperty('error');
@@ -68,6 +69,22 @@ describe('壁の質問の決め', () => {
         expect(draftItem(row(), { ...draft, kind: 'full', tareMm: '300' })).toEqual({ item: {
             floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full', reason: '図面' } });
         expect(draftItem(row(), { ...draft, kind: 'full', reason: 'あ'.repeat(501) })).toHaveProperty('error');
+    });
+
+    it('壁の厚さは任意で、入れた時だけサーバーと同じ範囲で確かめて送る（伏図に帯が無い区間・2026-11-22）', () => {
+        const draft = { kind: 'tare' as const, koshiMm: '', tareMm: '490', koshiFrom: 'floor' as const, thicknessMm: '180',
+            reason: '' };
+        expect(draftItem(row(), draft)).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'tare', tare_mm: 490, thickness_mm: 180, reason: '' } });
+        expect(draftItem(row(), { ...draft, thicknessMm: '0' })).toEqual(
+            { error: '壁の厚さは 0 より大きく 3,000mm 以下で入れてください' });
+        expect(draftItem(row(), { ...draft, thicknessMm: '3001' })).toHaveProperty('error');
+        expect(draftItem(row(), { ...draft, thicknessMm: ' ' })).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'tare', tare_mm: 490, reason: '' } });
+        const answered = row({ answer: { kind: 'tare', tare_mm: 490, thickness_mm: 180 } });
+        expect(initialDraft(answered).thicknessMm).toBe('180');
+        expect(initialDraft(row()).thicknessMm).toBe('');
+        expect(shapeText({ kind: 'tare', tare_mm: 490, thickness_mm: 180 })).toBe('垂壁（垂壁 490mm・厚さ 180mm）');
     });
 
     it('まとめて受けるのは未回答で推奨のある区間だけ・200 件ごとに分ける', () => {

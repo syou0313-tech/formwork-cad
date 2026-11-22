@@ -144,9 +144,13 @@ def test_marked_wall_is_kept_while_its_drawing_record_is_stale_or_missing():
 
 def test_marked_wall_is_still_removed_when_its_drawing_is_current_or_the_answer_is_gone():
     # 読み直し待ちの図面が無い（記録が今の物）のに区間が無い → 区間が本当に変わった。前と同じく消す
+    # 製品の通りで区間が分かるので、厚さを聞く（no_band・2026-11-22 C5）。通りも無ければ前と同じく unmatched
     gone = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked_from("d1")], records={}, pending=set())
-    assert gone["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}] and gone["unmatched"] == [KEY]
-    assert gone["stale"] == []
+    assert gone["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}] and gone["unmatched"] == []
+    assert gone["stale"] == [] and [a["code"] for a in gone["asks"]] == ["no_band"]
+    lost = _plan({KEY: _answer()}, FRAME_MEMBERS + [_marked_from("d1")], records={}, frames={}, pending=set())
+    assert lost["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}] and lost["unmatched"] == [KEY]
+    assert lost["stale"] == []
     # 別の図面だけが読み直し待ち → この壁の図面は今の物。作れない答え（腰壁 3,300）は前と同じく消して聞く
     too_high = _plan({KEY: _answer(koshi_mm=3300.0)}, FRAME_MEMBERS + [_marked_from("d1")], pending={"d2"})
     assert too_high["delete"] == [{"id": "w1", "key": KEY, "why": "cannot_build"}] and too_high["stale"] == []
@@ -202,9 +206,9 @@ def test_existing_unmarked_wall_covering_the_answer_is_recorded_as_counted():
 
 
 def test_answers_without_a_current_section_are_kept_as_unmatched():
-    other = answer_key("f2", "Y2", "X1", "X2")       # Y2 に帯が無い
+    other = answer_key("f2", "Y9", "X1", "X2")       # Y9 は製品の通りに無い（帯も無い）
     lost_floor = answer_key("f9", "Y1", "X1", "X2")  # 案件に無い階
-    got = _plan({KEY: _answer(), other: _answer(line="Y2"), lost_floor: _answer(floor_id="f9")})
+    got = _plan({KEY: _answer(), other: _answer(line="Y9"), lost_floor: _answer(floor_id="f9")})
     assert got["unmatched"] == sorted([other, lost_floor])
     assert len(got["create"]) == 1
     # 対応の無い頁・ほかの階の頁の帯は使わない（頁の数だけ残す）
@@ -212,6 +216,79 @@ def test_answers_without_a_current_section_are_kept_as_unmatched():
     assert none["unmatched"] == [KEY] and none["pages"]["no_frame"] == 1
     elsewhere = _plan({KEY: _answer()}, frames={"d1": {3: {**FRAME, "floor_id": "f3"}}})
     assert elsewhere["unmatched"] == [KEY] and elsewhere["pages"]["used"] == 1
+
+
+# ---------------------------------------------------------------------------------------------
+# 伏図に帯が無い区間（2026-11-22 C5）: 軸組図にだけ描かれた垂壁など。製品の通りで区間が分かれば、厚さの答えで通り芯の上に作る
+# 手計算: Y1（y=0.0）の上、柱の面 0.3〜5.7（内法 5.4）、垂壁 500 → 壁の上端は大梁の下端 7.3・下端 6.8・高さ 0.5。
+# 中心 x 3.0・y 0.0（通り芯）・z (6.8 + 7.3) / 2 = 7.05 → 2 階の高さ 4.0 から 3.05。奥行は答えの 0.18
+# ---------------------------------------------------------------------------------------------
+NO_BANDS = {"d1": _record()}
+
+
+def test_no_band_with_answered_thickness_builds_the_wall_on_the_grid_line():
+    got = _plan({KEY: _answer("tare", tare_mm=500.0, thickness_mm=180.0)}, records=NO_BANDS)
+    assert got["unmatched"] == [] and got["asks"] == []
+    (made,) = got["create"]
+    assert made["values"]["depth"] == pytest.approx(0.18)
+    assert made["values"]["pos_y"] == pytest.approx(0.0) and made["values"]["pos_x"] == pytest.approx(3.0)
+    assert made["values"]["width"] == pytest.approx(5.4)
+    top = made["values"]["pos_z"] + 4.0 + made["values"]["height"] / 2
+    bottom = top - made["values"]["height"]
+    if made["opening"]:                       # 開口で垂壁を表す形なら、壁の残りの高さが 0.5
+        bottom = made["values"]["pos_z"] + 4.0 - made["values"]["height"] / 2 + made["opening"]["height"]
+    assert top == pytest.approx(7.3) and bottom == pytest.approx(6.8)
+    assert made["mark"]["thickness_from"] == "answer_on_grid"
+    assert (made["mark"]["drawing_id"], made["mark"]["page"]) == ("d1", 3)
+
+
+def test_no_band_without_thickness_is_asked_with_the_span_not_left_unmatched():
+    got = _plan({KEY: _answer("tare", tare_mm=500.0)}, records=NO_BANDS)
+    assert not got["create"] and got["unmatched"] == []
+    (ask,) = got["asks"]
+    assert (ask["code"], ask["span_m"], ask["story_m"]) == ("no_band", 6.0, 4.0)
+    assert "厚さ" in ask["reason"]
+    # 図面の読み直し待ちの間は、帯が読めていないだけかもしれないので前のまま unmatched（厚さの答えがあれば作る）
+    waiting = _plan({KEY: _answer("tare", tare_mm=500.0)}, records=NO_BANDS, pending=["d1"])
+    assert waiting["unmatched"] == [KEY] and not waiting["asks"]
+    built = _plan({KEY: _answer("tare", tare_mm=500.0, thickness_mm=180.0)}, records=NO_BANDS, pending=["d1"])
+    assert len(built["create"]) == 1
+
+
+def test_band_covering_only_part_of_the_section_is_asked_as_a_part_wall_not_built_over_the_whole_section():
+    # 帯は X1 0 → X2 6 のうち 0〜2.0（33%）だけ → 区間全体の壁と決めつけない（short_band・覆う割合を添える）
+    part = {"d1": _record(_band(0.0, 2.0, 0.0))}
+    got = _plan({KEY: _answer("tare", tare_mm=500.0)}, records=part)
+    assert not got["create"] and got["unmatched"] == []
+    (ask,) = got["asks"]
+    assert (ask["code"], ask["share"], ask["span_m"]) == ("short_band", 0.333, 6.0) and "33%" in ask["reason"]
+    # 人が区間全体の壁と答えて厚さを入れた → 通り芯の上に作る
+    whole = _plan({KEY: _answer("tare", tare_mm=500.0, thickness_mm=180.0)}, records=part)
+    assert len(whole["create"]) == 1 and whole["create"][0]["values"]["width"] == pytest.approx(5.4)
+
+
+def test_no_band_on_two_pages_with_the_same_grid_is_one_place_and_differing_grids_are_asked():
+    same = _plan({KEY: _answer("tare", tare_mm=500.0, thickness_mm=180.0)}, records=NO_BANDS,
+                 frames={"d1": {3: FRAME, 4: FRAME}})
+    assert len(same["create"]) == 1
+    moved = {**FRAME, "model_x": {"X1": 0.0, "X2": 6.5}}
+    differ = _plan({KEY: _answer("tare", tare_mm=500.0, thickness_mm=180.0)}, records=NO_BANDS,
+                   frames={"d1": {3: FRAME, 4: moved}})
+    assert not differ["create"] and differ["asks"][0]["code"] == "many_pages"
+
+
+def test_answered_thickness_wins_over_the_band_and_settles_an_ambiguous_band():
+    over = _plan({KEY: _answer(thickness_mm=250.0)})
+    (made,) = over["create"]
+    assert made["values"]["depth"] == pytest.approx(0.25) and made["mark"]["thickness_from"] == "answer"
+    row = _band(0.0, 6.0, 0.0)
+    band = dict(zip(BAND_COLUMNS, row))
+    band.update(thickness_mm=None, width_mm=190, thickness_choices=[180.0, 200.0])
+    settled = _plan({KEY: _answer(thickness_mm=180.0)}, records={"d1": _record([band.get(c) for c in BAND_COLUMNS])})
+    assert not settled["asks"] and settled["create"][0]["values"]["depth"] == pytest.approx(0.18)
+    # 答えの厚さが無ければ、帯の区間は前のまま（壁リストの厚さ・印に thickness_from を付けない）
+    plain = _plan({KEY: _answer()})["create"][0]
+    assert plain["values"]["depth"] == pytest.approx(0.2) and "thickness_from" not in plain["mark"]
 
 
 def test_same_section_on_two_pages_is_asked_not_guessed():
@@ -296,9 +373,10 @@ def test_bay_faces_do_not_guess_where_the_wall_cannot_be_built():
     no_column = [m for m in FRAME_MEMBERS if m["id"] != "c2"]
     faces, asks = _faces([KEY], no_column, records={"d1": _record(_band(0.0, 6.0, 0.0))})
     assert faces == {} and asks[KEY] in ("no_column_face", "no_clear_length")
-    other = answer_key("f2", "Y2", "X1", "X2")
-    faces, asks = _faces([other])
-    assert faces == {} and asks == {other: "unmatched"}
+    # 帯は無いが製品の通りで区間が分かる → 厚さが分からないので物差しを作らない（no_band・2026-11-22 C5）。通りも無い → unmatched
+    other, lost = answer_key("f2", "Y2", "X1", "X2"), answer_key("f2", "Y9", "X1", "X2")
+    faces, asks = _faces([other, lost])
+    assert faces == {} and asks == {other: "no_band", lost: "unmatched"}
     two = {"d1": _record(_band(0.0, 6.0, 0.0)), "d2": _record(_band(0.0, 6.0, 0.0))}
     faces, asks = _faces([KEY], records=two, frames={"d1": {3: FRAME}, "d2": {3: FRAME}})
     assert faces == {} and asks == {KEY: "many_pages"}

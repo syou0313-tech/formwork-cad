@@ -180,20 +180,25 @@ def band_line(band: Mapping[str, Any], frame: Mapping[str, Any]) -> float | None
 
 
 def wall_section(band: Mapping[str, Any], frame: Mapping[str, Any], *, line_name: str, start_name: str,
-                 end_name: str, extent: Any = None, gap: float | None = None) -> dict[str, Any]:
+                 end_name: str, extent: Any = None, gap: float | None = None,
+                 thickness_m: float | None = None) -> dict[str, Any]:
     """帯と区間の名前（壁の通り・両端の通り）から区間を作る。extent・gap は ``section_keys`` の鍵の帯の範囲と途切れ
     （袖壁の端の材料・段A の 6。無ければ区間に持たせない）。
     戻り値 {"section": WallSection | None, "code": None | "no_model_grid" | "no_fit" | "thickness_ambiguous",
     "grid_line": 通り芯の位置 | None, "thickness_source": "schedule" | "band_width"}。通り芯の位置は、壁の通りの名前が
     厚さの向きの通りの時だけ。帯の幅が壁リストの 2 つの厚さの中ほどで厚さを決めなかった帯（``thickness_choices``）は、
-    帯の幅で埋めずに区間を作らない（"thickness_ambiguous"・聞く側。2026-11-21 C1 (1)）"""
+    帯の幅で埋めずに区間を作らない（"thickness_ambiguous"・聞く側。2026-11-21 C1 (1)）。
+    thickness_m は人が答えた壁の厚さ（m）。あれば帯の幅・壁リストの厚さより優先し、"thickness_ambiguous" にしない
+    （thickness_source "answer"・2026-11-22 C5）"""
     across = "y" if band["orient"] == "h" else "x"
     along = "x" if across == "y" else "y"
     thickness_mm = _float(band.get("thickness_mm"))
     thickness = (thickness_mm or _float(band.get("width_mm")) or 0.0) / 1000.0
     out: dict[str, Any] = {"section": None, "code": None, "grid_line": None,
                            "thickness_source": "schedule" if thickness_mm else "band_width"}
-    if thickness_mm is None and band.get("thickness_choices"):
+    if thickness_m is not None and thickness_m > 0:
+        thickness, out["thickness_source"] = float(thickness_m), "answer"
+    elif thickness_mm is None and band.get("thickness_choices"):
         out["code"], out["thickness_source"] = "thickness_ambiguous", None
         return out
     grid_axis, grid_m = grid_position(frame, line_name)
@@ -213,6 +218,31 @@ def wall_section(band: Mapping[str, Any], frame: Mapping[str, Any], *, line_name
     out["section"] = WallSection(axis="x" if band["orient"] == "h" else "y", line=line_m,
                                  start=ends[0][1], end=ends[1][1], thickness=thickness,  # type: ignore[arg-type]
                                  band_from=band_from, band_to=band_to, band_gap=_float(gap))
+    return out
+
+
+def grid_section(frame: Mapping[str, Any], *, line_name: str, start_name: str, end_name: str,
+                 thickness_m: float) -> dict[str, Any]:
+    """伏図に帯が無い区間を、製品の通り（取込の対応の model_x・model_y）だけで作る（2026-11-22 C5）。壁の厚さの中心は
+    壁の通りの通り芯に置き、厚さは人の答え（thickness_m）。軸組図にだけ描かれた壁（垂壁など）を答えから作る道。
+    戻り値は `wall_section` と同じ形 {"section", "code"（None | "no_model_grid"）, "grid_line", "thickness_source"}。
+    壁の通りと両端の通りが製品の通りに無い・向きが合わない時は "no_model_grid"（区間を作らない）"""
+    out: dict[str, Any] = {"section": None, "code": None, "grid_line": None, "thickness_source": "answer"}
+    across, line_m = grid_position(frame, line_name)
+    ends = [grid_position(frame, n) for n in (start_name, end_name)]
+    along = "x" if across == "y" else "y"
+    if (across is None or line_m is None or any(axis != along or at is None for axis, at in ends)
+            or not thickness_m or thickness_m <= 0):
+        out["code"] = "no_model_grid"
+        return out
+    start, end = float(ends[0][1]), float(ends[1][1])  # type: ignore[arg-type]
+    if abs(end - start) <= 1e-9:
+        out["code"] = "no_model_grid"
+        return out
+    out["grid_line"] = line_m
+    # 壁の向き（axis）は走る向き: 厚さの向きが y（壁の通りが Y の通り）なら X の向きに走る壁
+    out["section"] = WallSection(axis=along, line=line_m, start=start, end=end,  # type: ignore[arg-type]
+                                 thickness=float(thickness_m))
     return out
 
 

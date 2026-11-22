@@ -6,8 +6,8 @@ DB を使わない純な関数の試験。
 import pytest
 
 from src.services.wall_answer_build import Box, WallAnswer, WallSection
-from src.services.wall_sections import (band_line, build_section, column_shifts, grid_position, member_boxes,
-                                        section_keys, story_boxes, wall_section)
+from src.services.wall_sections import (band_line, build_section, column_shifts, grid_position, grid_section,
+                                        member_boxes, section_keys, story_boxes, wall_section)
 
 
 def _m(id_, type_, floor, w, d, h, x, y, z, **extra):
@@ -117,6 +117,30 @@ def test_wall_section_uses_only_product_grid():
     assert wall_section(H_BAND, FRAME, line_name="Y1", start_name="X1", end_name="Y2")["code"] == "no_model_grid"
     # 壁の通りの名前が厚さの向きでない → 通り芯の位置は無い（増打ちしない）
     assert wall_section(H_BAND, FRAME, line_name="X1", start_name="X1", end_name="X2")["grid_line"] is None
+
+
+def test_grid_section_puts_the_answered_thickness_on_the_grid_line():
+    """伏図に帯が無い区間（2026-11-22 C5）: 製品の通りだけで区間を作る。厚さの中心は通り芯、厚さは答え"""
+    got = grid_section(FRAME, line_name="Y1", start_name="X2", end_name="X1", thickness_m=0.18)
+    s = got["section"]
+    assert got["code"] is None and got["thickness_source"] == "answer" and got["grid_line"] == pytest.approx(0.0)
+    assert (s.axis, s.line, s.start, s.end, s.thickness) == ("x", 0.0, 6.0, 0.0, pytest.approx(0.18))
+    assert s.band_from is None and s.band_to is None          # 帯の範囲を持たない＝袖壁として作らない
+    across = grid_section(FRAME, line_name="X2", start_name="Y1", end_name="Y2", thickness_m=0.2)["section"]
+    assert (across.axis, across.line, across.start, across.end) == ("y", 6.0, 0.0, 8.0)
+    for bad in ({"line_name": "Y9", "start_name": "X1", "end_name": "X2"},      # 壁の通りが製品の通りに無い
+                {"line_name": "Y1", "start_name": "X1", "end_name": "X3"},      # 端の通りが無い
+                {"line_name": "Y1", "start_name": "X1", "end_name": "Y2"}):     # 端の通りの向きが違う
+        assert grid_section(FRAME, thickness_m=0.18, **bad)["code"] == "no_model_grid"
+    assert grid_section(FRAME, line_name="Y1", start_name="X1", end_name="X2", thickness_m=0.0)["section"] is None
+
+
+def test_wall_section_takes_the_answered_thickness_over_the_band():
+    got = wall_section(H_BAND, FRAME, line_name="Y1", start_name="X1", end_name="X2", thickness_m=0.25)
+    assert got["thickness_source"] == "answer" and got["section"].thickness == pytest.approx(0.25)
+    torn = wall_section({**H_BAND, "thickness_mm": None, "thickness_choices": [180.0, 200.0]}, FRAME,
+                        line_name="Y1", start_name="X1", end_name="X2", thickness_m=0.18)
+    assert torn["code"] is None and torn["section"].thickness == pytest.approx(0.18)
 
 
 # 手計算の形: 通り X1(0)・X2(6) に 0.6 角の柱（面 0.3 と 5.7 → 内法 5.4）、4.0 の階。下は基礎梁の天端 4.0、上は大梁の下端 7.3

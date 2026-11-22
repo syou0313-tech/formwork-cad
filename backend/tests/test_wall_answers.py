@@ -17,7 +17,8 @@ from sqlalchemy import select
 
 from src.db.models import Floor, OperationLog, Project
 from src.services import wall_answers
-from src.services.wall_answers import SETTING_KEY, WallAnswerError, answer_key, merged, normalized, to_wall_answer
+from src.services.wall_answers import (SETTING_KEY, WallAnswerError, answer_key, answer_thickness_m, merged, normalized,
+                                       to_wall_answer)
 
 NOW = datetime(2026, 11, 19, tzinfo=timezone.utc)
 FLOOR = str(uuid4())
@@ -84,6 +85,25 @@ def test_too_many_answers_are_refused(monkeypatch):
     monkeypatch.setattr(wall_answers, "MAX_SAVED", 1)
     with pytest.raises(WallAnswerError):
         merged({}, [_item(kind="full"), _item(line="YA3", kind="full")], user_id="u", now=NOW)
+
+
+@pytest.mark.parametrize("thickness, ok", [
+    (180, True), (0.1, True), (3000, True), (0, False), (-1, False), (3000.1, False),
+    (float("nan"), False), ("180", False), (True, False)])
+def test_thickness_is_optional_for_every_kind_and_checked(thickness, ok):
+    """壁の厚さ（2026-11-22 C5）: 伏図に帯が無い区間・厚さが決められない帯の区間で、人が答える。種類によらず任意"""
+    for kind, extra in (("full", {}), ("tare", {"tare_mm": 490})):
+        item = _item(kind=kind, thickness_mm=thickness, **extra)
+        if ok:
+            value = normalized(item)[1]
+            assert value["thickness_mm"] == round(float(thickness), 1)
+            assert answer_thickness_m(value) == pytest.approx(round(float(thickness), 1) / 1000.0)
+        else:
+            with pytest.raises(WallAnswerError):
+                normalized(item)
+    # 入れなければ保存しない（前の答えの形のまま・指紋が変わらない）
+    assert "thickness_mm" not in normalized(_item(kind="full"))[1]
+    assert answer_thickness_m(normalized(_item(kind="full"))[1]) is None
 
 
 def test_to_wall_answer_is_in_metres():

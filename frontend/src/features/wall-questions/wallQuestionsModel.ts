@@ -33,8 +33,9 @@ export const SOURCE_LABELS: Record<WallQuestionRow['sources'][number], string> =
     band: '伏図', elevation: '軸組図', answer: '答え',
 };
 
-/** サーバーの範囲（wall_answers.MAX_HEIGHT_MM・MAX_REASON） */
+/** サーバーの範囲（wall_answers.MAX_HEIGHT_MM・MAX_THICKNESS_MM・MAX_REASON） */
 export const MAX_HEIGHT_MM = 20000;
+export const MAX_THICKNESS_MM = 3000;
 export const MAX_REASON = 500;
 /** 種類ごとに要る高さ（サーバーの wall_answers.NEEDS） */
 export const NEEDS: Record<WallAnswerKind, Array<'koshi_mm' | 'tare_mm'>> = {
@@ -57,7 +58,8 @@ export function shapeText(shape: WallAnswerShape | null | undefined): string {
     const koshi = NEEDS[shape.kind]?.includes('koshi_mm')
         ? `腰壁 ${mm(shape.koshi_mm)}（${KOSHI_FROM_LABELS[shape.koshi_from ?? 'floor']}）` : '';
     const tare = NEEDS[shape.kind]?.includes('tare_mm') ? `垂壁 ${mm(shape.tare_mm)}` : '';
-    const heights = [koshi, tare].filter(Boolean).join('・');
+    const thickness = shape.thickness_mm ? `厚さ ${mm(shape.thickness_mm)}` : '';
+    const heights = [koshi, tare, thickness].filter(Boolean).join('・');
     return heights ? `${label}（${heights}）` : label;
 }
 
@@ -96,6 +98,8 @@ export interface WallAnswerDraft {
     koshiMm: string;
     tareMm: string;
     koshiFrom: WallKoshiFrom;
+    /** 壁の厚さ（任意・空なら答えない） */
+    thicknessMm: string;
     reason: string;
 }
 
@@ -108,6 +112,7 @@ export function initialDraft(row: WallQuestionRow): WallAnswerDraft {
         koshiMm: text(shape?.koshi_mm),
         tareMm: text(shape?.tare_mm),
         koshiFrom: shape?.koshi_from ?? 'floor',
+        thicknessMm: text(row.answer?.thickness_mm),
         reason: row.answer?.reason ?? '',
     };
 }
@@ -115,10 +120,10 @@ export function initialDraft(row: WallQuestionRow): WallAnswerDraft {
 /** 入力を確かめて送る形にする。誤りがあれば { error } */
 export function draftItem(row: WallQuestionRow, draft: WallAnswerDraft): { item: WallAnswerItem } | { error: string } {
     const needs = NEEDS[draft.kind];
-    const parse = (text: string, label: string): number | string => {
+    const parse = (text: string, label: string, upper = MAX_HEIGHT_MM): number | string => {
         const value = text.trim() === '' ? NaN : Number(text);
-        if (!Number.isFinite(value) || value <= 0 || value > MAX_HEIGHT_MM) {
-            return `${label}は 0 より大きく ${MAX_HEIGHT_MM.toLocaleString('ja-JP')}mm 以下で入れてください`;
+        if (!Number.isFinite(value) || value <= 0 || value > upper) {
+            return `${label}は 0 より大きく ${upper.toLocaleString('ja-JP')}mm 以下で入れてください`;
         }
         return value;
     };
@@ -133,6 +138,11 @@ export function draftItem(row: WallQuestionRow, draft: WallAnswerDraft): { item:
         const value = parse(draft.tareMm, '垂壁の高さ');
         if (typeof value === 'string') return { error: value };
         item.tare_mm = value;
+    }
+    if (draft.thicknessMm.trim() !== '') {
+        const value = parse(draft.thicknessMm, '壁の厚さ', MAX_THICKNESS_MM);
+        if (typeof value === 'string') return { error: value };
+        item.thickness_mm = value;
     }
     const reason = draft.reason.trim();
     if (reason.length > MAX_REASON) return { error: `理由は ${MAX_REASON} 文字までにしてください` };

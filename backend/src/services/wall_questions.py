@@ -35,13 +35,15 @@ from src.services.wall_answer_sync import MARK, bay_faces, mark_of, plan_answere
 from src.services.wall_answers import SEP, answer_key, saved_answers
 from src.services.watches.drawing_set import floor_key
 
-ANSWER_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from", "reason", "by", "at")
+ANSWER_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from", "thickness_mm", "reason", "by", "at")
 DRAFT_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from")
 STATES = ("unanswered", "will_build", "built", "ask", "covered", "unmatched", "stale", "held")
 # 下書きの物差しが取れなかった符号（bay_faces）の利用者の言葉。無い符号は答えから壁を作る段取りの理由の符号のまま
 FACE_REASONS = {
     "unmatched": "伏図の壁の帯にこの区間が無い（柱の面・上の部材の下端を測れない）",
     "many_pages": "同じ区間が 2 頁以上の伏図の帯で引ける",
+    "no_band": "伏図の壁の帯にこの区間が無い（柱の面・上の部材の下端を測れない）",
+    "short_band": "伏図の壁の帯が区間の一部しか覆わない（柱の面・上の部材の下端を測れない）",
 }
 
 

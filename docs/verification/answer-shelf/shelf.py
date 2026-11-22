@@ -573,7 +573,8 @@ def apply_wall_answers(case, url, token, pid):
     if count != len(items):
         raise RuntimeError(f"壁の答えの数がそろわない（ファイル {len(items)}・保存後 {count}）")
     kinds = collections.Counter(item["kind"] for item in items)
-    return dict(answers=len(items), by_kind=dict(sorted(kinds.items())))
+    return dict(answers=len(items), by_kind=dict(sorted(kinds.items())),
+                with_thickness=sum(1 for item in items if item.get("thickness_mm")))
 
 
 def apply_face_classes(case, url, token, pid):

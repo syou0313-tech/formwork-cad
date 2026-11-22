@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from src.db.models import Floor, Project
-from src.services.watches.wall_answer_asks import (SETTING_ASKS, UNMATCHED, ask_upper_m2, record_from,
+from src.services.watches.wall_answer_asks import (NO_BAND, SETTING_ASKS, UNMATCHED, ask_upper_m2, record_from,
                                                    wall_answer_ask_findings)
 
 K1 = "f2|Y1|X1|X2"
@@ -62,6 +62,24 @@ def test_findings_ask_per_floor_and_reason_with_the_upper_estimate():
     assert lost.high_m2 is None and lost.amount_note is None and "今の区間に無い" in lost.title
     assert checks[0]["result"] == "suspect" and checks[0]["target"] == "区間 3 件"
     assert wall_answer_ask_findings({}, []) == ([], [])
+
+
+def test_no_band_sections_are_sized_and_ask_for_the_wall_thickness():
+    """伏図に帯が無いが区間の分かる答え（2026-11-22 C5）は、前の「今の区間に無い」と違い量の見込みが出て、厚さを聞く"""
+    from src.services.wall_answer_sync import NO_BAND as SYNC_NO_BAND
+
+    assert NO_BAND == SYNC_NO_BAND
+    plan = {"asks": [_ask(K1, code=NO_BAND)], "unmatched": []}
+    found, _ = wall_answer_ask_findings({SETTING_ASKS: record_from(plan)}, [{"id": "f2", "name": "2F"}])
+    (one,) = found
+    assert one.key == f"wall_answer_asks:f2:{NO_BAND}" and one.amount_note == "見込みの上限 約48㎡（合計に足さない）"
+    assert "厚さ" in one.question and "今の区間に無い" not in one.title
+    from src.services.watches.pickup import WALL_ASK_ROWS
+    assert WALL_ASK_ROWS[NO_BAND] == "P-W2"            # 拾いの一覧では壁の厚さの行の不明
+    from src.services.wall_answer_sync import SHORT_BAND
+    part = {"asks": [_ask(K1, code=SHORT_BAND)], "unmatched": []}
+    (short,), _ = wall_answer_ask_findings({SETTING_ASKS: record_from(part)}, [{"id": "f2", "name": "2F"}])
+    assert "一部" in short.question and "厚さ" in short.question
 
 
 async def test_project_settings_update_cannot_write_or_drop_the_ask_record(

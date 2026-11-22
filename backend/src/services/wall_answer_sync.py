@@ -9,6 +9,11 @@
 - 答えの区間を探すのは、答えの階を取込の対応の階に持つ頁だけ。同じ鍵が 2 頁以上で引ける時は、どちらの帯で作るかを
   推測せずに聞く（``many_pages``）。
 - 今の区間の一覧に無い答えは ``unmatched`` に残す（取り込み直しで区間が変わっても答えは消さない・黙って捨てない）。
+  ただし伏図に帯が無くても、答えの階の頁の製品の通りで区間が分かる時（2026-11-22 C5・軸組図にだけ描かれた垂壁など）は、
+  答えに壁の厚さ（``thickness_mm``）があれば通り芯を厚さの中心にして作り、無ければ厚さを聞く（``no_band``。帯が区間の
+  半分未満だけを覆う区間は、一部だけの壁かもしれないので ``short_band`` として覆う割合を添えて聞く）。
+  図面の読み直し待ちの間で厚さの答えも無い時は、帯が読めていないだけかもしれないので前のまま ``unmatched``。
+- 答えに壁の厚さがあれば、帯の区間でも帯の幅・壁リストの厚さより答えを優先する（厚さが決められない帯も作れる）。
 - 作れない区間（`build_wall_from_answer` の聞く理由・製品の通りが無い等）は ``asks`` に理由の符号ごとに残す。
   ㎡の見込みの材料として、両端の通りの間の長さ（``span_m``）と階の高さ（``story_m``）を付ける（段A の A-5）。
 - 箱を作る部材から、印の付いた部材を外す（自分が前に作った壁を「既にある壁」と数えて聞く側に倒さない）。
@@ -26,8 +31,9 @@ import json
 import math
 from typing import Any, Iterable, Mapping
 
-from src.services.wall_answers import answer_key, to_wall_answer
-from src.services.wall_sections import build_section, member_boxes, section_keys, story_boxes, wall_section
+from src.services.wall_answers import answer_key, answer_thickness_m, to_wall_answer
+from src.services.wall_sections import (build_section, grid_section, member_boxes, section_keys, story_boxes,
+                                        wall_section)
 
 MARK = "wall_answer"
 WALL_TYPE = "WAL"
@@ -111,9 +117,11 @@ def _band_rows(wall_record: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def section_index(records: Mapping[str, Mapping[str, Any]], frames: Mapping[str, Mapping[int, Mapping[str, Any]]],
-                  floor_ids: Iterable[str]) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int]]:
+                  floor_ids: Iterable[str], shorts: dict[str, float] | None = None,
+                  ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int]]:
     """今の図面の記録の頁ごとの帯から、区間の鍵（`wall_answers.answer_key`）→ 帯と対応の一覧。
-    使えなかった頁は理由ごとの数を返す（帯が無い頁は数えない）"""
+    使えなかった頁は理由ごとの数を返す（帯が無い頁は数えない）。shorts を渡すと、帯が区間の一部（半分未満）だけを覆う
+    区間の鍵 → 覆う割合（一番大きい物）を入れる（2026-11-22 C5）"""
     floors = {str(f) for f in floor_ids}
     index: dict[str, list[dict[str, Any]]] = {}
     pages = {"used": 0, "no_frame": 0, "other_floor": 0, "no_fit": 0}
@@ -142,6 +150,10 @@ def section_index(records: Mapping[str, Mapping[str, Any]], frames: Mapping[str,
                 pages[got["code"]] = pages.get(got["code"], 0) + 1
                 continue
             pages["used"] += 1
+            if shorts is not None:
+                for short in got["short"]:
+                    short_key = answer_key(floor_id, *(str(short[k]).strip() for k in ("line", "start", "end")))
+                    shorts[short_key] = max(float(short["share"]), shorts.get(short_key, 0.0))
             face = (wall_record.get("measures") or {}).get("wall_face") or {}
             for key in got["keys"]:
                 line, start, end = (str(key[k]).strip() for k in ("line", "start", "end"))
@@ -150,6 +162,39 @@ def section_index(records: Mapping[str, Mapping[str, Any]], frames: Mapping[str,
                     "line": line, "start": start, "end": end, "face_mm": _float(face.get("mm")),
                     "share": key["share"], "extent": key.get("extent"), "gap": key.get("gap")})
     return index, pages
+
+
+# 伏図に壁の帯が無いが、製品の通りで区間が分かる答え（2026-11-22 C5）。厚さを答えれば通り芯の上に作る
+NO_BAND = "no_band"
+NO_BAND_REASON = "伏図にこの区間の壁の帯が無い（軸組図にだけ描かれた壁など）。壁の厚さを答えれば通り芯の上に作る"
+SHORT_BAND = "short_band"
+SHORT_BAND_REASON = ("伏図の壁の帯が区間の {share}% しか覆わない（区間の一部だけの壁か、帯の読み落としか）。区間全体の壁なら"
+                     "壁の厚さを答えれば通り芯の上に作る。一部だけの壁は手で置く")
+
+
+def _grid_located(frames: Mapping[str, Mapping[int, Mapping[str, Any]]], floor_id: str,
+                  answer: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """答えの階を取込の対応に持つ頁ごとに、製品の通りだけで区間を作る（厚さは仮の 1m・位置を見るだけ）。
+    同じ位置の頁は 1 つにまとめる（同じ階の別の頁は同じ通りの図の座標を持つ）。位置が食い違えば 2 つ以上を返す"""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple] = set()
+    for drawing_id in sorted(frames, key=str):
+        pages = frames[drawing_id] or {}
+        for page in sorted(pages, key=lambda p: (len(str(p)), str(p))):
+            frame = pages[page]
+            if not frame or frame.get("source") != "import_grid" or str(frame.get("floor_id")) != floor_id:
+                continue
+            made = grid_section(frame, line_name=str(answer.get("line")), start_name=str(answer.get("start")),
+                                end_name=str(answer.get("end")), thickness_m=1.0)
+            section = made["section"]
+            if section is None:
+                continue
+            where = (section.axis, round(section.line, 3), *sorted((round(section.start, 3), round(section.end, 3))))
+            if where in seen:
+                continue
+            seen.add(where)
+            out.append({"drawing_id": str(drawing_id), "page": page, "frame": frame, "made": made})
+    return out
 
 
 # 区間を作れない理由（wall_sections.wall_section の符号）の利用者の言葉。無い符号は通りの理由
@@ -192,7 +237,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
         else:
             marked.setdefault(str(mark["key"]), []).append(member)
     boxes, skipped = member_boxes(others, elevations, shifts or {})
-    index, pages = section_index(records, frames, elevations)
+    shorts: dict[str, float] = {}
+    index, pages = section_index(records, frames, elevations, shorts)
     levels = sorted(set(elevations.values()))
     stories: dict[str, Any] = {}
 
@@ -215,13 +261,43 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             continue
         floor_id = str(answer.get("floor_id"))
         found = index.get(key) or []
-        if floor_id not in elevations or not found:
+        if floor_id not in elevations:
             out["unmatched"].append(key)
             continue
         elevation = elevations[floor_id]
         # 聞く区間の㎡の見込みの材料（段A の A-5）: 区間の両端の通りの間の長さ（柱の面の間＝内法の長さの上限）と、
         # 階の高さ（上の階の床まで＝内法の高さの上限）。分からない時は None（量は不明として数だけ残す）
         story_m = _story_height(levels, elevation)
+        thickness = answer_thickness_m(answer)
+        if not found:
+            # 伏図に帯が無い区間（2026-11-22 C5）: 製品の通りで区間が分かれば、厚さの答えで通り芯の上に作る。
+            # 厚さの答えが無ければ聞く（no_band）。区間が分からない・図面の読み直し待ちで厚さの答えも無い時は前のまま unmatched
+            located = _grid_located(frames, floor_id, answer)
+            if not located or (thickness is None and pending):
+                out["unmatched"].append(key)
+                continue
+            if len(located) > 1:
+                out["asks"].append({"key": key, "floor_id": floor_id, "code": "many_pages",
+                                    "reason": "同じ区間の通りの位置が 2 頁以上で食い違う（どの頁で作るかを聞く）",
+                                    "pages": [[g["drawing_id"], g["page"]] for g in located],
+                                    "span_m": max(_span(g["made"]["section"]) or 0.0 for g in located) or None,
+                                    "story_m": story_m})
+                continue
+            if thickness is None:
+                ask = {"key": key, "floor_id": floor_id, "code": NO_BAND, "reason": NO_BAND_REASON,
+                       "span_m": _span(located[0]["made"]["section"]), "story_m": story_m}
+                if key in shorts:
+                    # 帯が区間の一部だけ（一部だけの壁か、帯の読み落としか）。区間全体の壁と決めつけずに聞く
+                    ask.update(code=SHORT_BAND, share=shorts[key],
+                               reason=SHORT_BAND_REASON.format(share=round(shorts[key] * 100)))
+                out["asks"].append(ask)
+                continue
+            hit = {"drawing_id": located[0]["drawing_id"], "page": located[0]["page"], "band": {}, "face_mm": None,
+                   "source": "grid"}
+            made = grid_section(located[0]["frame"], line_name=str(answer.get("line")),
+                                start_name=str(answer.get("start")), end_name=str(answer.get("end")),
+                                thickness_m=thickness)
+            found = [hit]
         if len(found) > 1:
             spans = [_span(wall_section(f["band"], f["frame"], line_name=f["line"], start_name=f["start"],
                                         end_name=f["end"])["section"]) for f in found]
@@ -232,8 +308,9 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                                 "span_m": max(known) if known else None, "story_m": story_m})
             continue
         hit = found[0]
-        made = wall_section(hit["band"], hit["frame"], line_name=hit["line"], start_name=hit["start"],
-                            end_name=hit["end"], extent=hit.get("extent"), gap=hit.get("gap"))
+        if hit.get("source") != "grid":
+            made = wall_section(hit["band"], hit["frame"], line_name=hit["line"], start_name=hit["start"],
+                                end_name=hit["end"], extent=hit.get("extent"), gap=hit.get("gap"), thickness_m=thickness)
         if made["section"] is None:
             reason = SECTION_REASONS.get(made["code"], "区間の通りが製品の通りから取れない")
             out["asks"].append({"key": key, "floor_id": floor_id, "code": made["code"],
@@ -263,6 +340,9 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                 "koshi_datum": got["koshi_datum"], "openings_read": got["openings_read"]}
         if got.get("free_end"):
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
+        if made.get("thickness_source") == "answer":
+            # 帯が無く通り芯の上に作った（grid）・帯はあるが厚さは答えの値で作った（band）
+            mark["thickness_from"] = "answer_on_grid" if hit.get("source") == "grid" else "answer"
         desired[key] = {"key": key, "floor_id": floor_id, "values": values, "opening": opening, "mark": mark,
                         "name": f"壁 {answer.get('line')} {answer.get('start')}-{answer.get('end')}"}
 

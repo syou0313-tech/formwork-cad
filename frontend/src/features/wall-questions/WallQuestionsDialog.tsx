@@ -362,6 +362,13 @@ function AnswerEditor({ row, disabled, onSave, onCancel }: {
                         className="w-28 rounded border border-gray-600 bg-gray-800 px-1 py-1" />
                 </label>
             )}
+            <label className="flex flex-col gap-0.5"
+                title="伏図に壁の帯が無い区間（軸組図にだけ描かれた垂壁など）は、厚さを入れると通り芯の上に作ります。入れると帯・壁リストの厚さより優先します">
+                <span className="text-gray-400">壁の厚さ（mm・任意）</span>
+                <input type="number" inputMode="numeric" value={draft.thicknessMm} disabled={disabled} aria-label="壁の厚さ（mm）"
+                    onChange={e => update({ thicknessMm: e.target.value })}
+                    className="w-24 rounded border border-gray-600 bg-gray-800 px-1 py-1" />
+            </label>
             <label className="flex min-w-[16rem] flex-1 flex-col gap-0.5">
                 <span className="text-gray-400">理由（任意・操作の記録に残ります）</span>
                 <input type="text" value={draft.reason} disabled={disabled} aria-label="理由" maxLength={500}

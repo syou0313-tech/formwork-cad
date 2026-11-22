@@ -43,6 +43,8 @@ class WallAnswerItem(BaseModel):
     koshi_mm: float | None = None
     tare_mm: float | None = None
     koshi_from: str | None = None
+    # 壁の厚さ（任意・帯が無い区間・厚さが決められない区間で使う）
+    thickness_mm: float | None = None
     reason: str = Field(default="", max_length=wall_answers.MAX_REASON)
 
 

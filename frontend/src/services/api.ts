@@ -831,6 +831,8 @@ export interface WallAnswerShape {
     koshi_mm?: number | null;
     tare_mm?: number | null;
     koshi_from?: WallKoshiFrom | null;
+    /** 壁の厚さ（mm・任意。伏図に帯が無い区間・厚さが決められない区間で使う。入れると帯の厚さより優先） */
+    thickness_mm?: number | null;
 }
 /** 保存した人の答え（誰が・いつ） */
 export interface WallSavedAnswer extends WallAnswerShape {
@@ -883,6 +885,7 @@ export interface WallAnswerItem {
     koshi_mm?: number | null;
     tare_mm?: number | null;
     koshi_from?: WallKoshiFrom | null;
+    thickness_mm?: number | null;
     reason?: string;
 }
 /** 1 回に送れる答えの数（サーバーの WallAnswersBody と同じ） */

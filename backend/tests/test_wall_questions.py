@@ -89,7 +89,7 @@ def test_section_without_band_keeps_the_row_and_says_why_there_is_no_recommendat
     table = _table(records=_records(_elevation({"Y1": KOSHI, "Y2": KOSHI})))
     row = _row(table, answer_key("f2", "Y2", "X1", "X2"))
     assert row["sources"] == ["elevation"] and row["recommended"] is None
-    assert row["recommended_ask"]["code"] == "no_faces:unmatched"
+    assert row["recommended_ask"]["code"] == "no_faces:no_band"
     assert "伏図の壁の帯" in row["recommended_ask"]["reason"]
     # 1 本だけの線（網掛けか分からない）も理由つき
     stray = _row(_table(records=_records(_elevation({"Y1": {"X1-X2": [(1, 300, 5700, 0, 650)]}}))))

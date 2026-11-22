@@ -10,6 +10,8 @@
 - 両端の通りは名前の順に並べて鍵にする（同じ区間を A→B と B→A の 2 件で持たない）。答えの行には送られたままの順も残す。
 - 高さは mm で受け、m で計算に渡す。腰壁は ``koshi_mm``（``koshi_from`` から上へ）、垂壁は ``tare_mm``（壁の上端から下へ）。
   種類に要らない高さを送ったら断る（使われない値が保存されて、画面と計算が食い違うのを防ぐ）。
+- 壁の厚さ ``thickness_mm`` は種類によらず任意（2026-11-22 C5）。入れた時は帯の幅・壁リストの厚さより優先する。
+  伏図に壁の帯が無い区間（垂壁など・軸組図にだけ描かれた壁）は、厚さの答えがあれば通り芯の上に作る（`wall_answer_sync`）。
 - 今の図面の区間の一覧に無い鍵も受ける（取り込み直しで区間が変わっても答えを消さない）。一覧に無い答えは、計算の流れに
   つなぐ段（A-3）で「答えたが今の区間に無い」として件数を残す（黙って捨てない）。
 """
@@ -26,6 +28,7 @@ MAX_SAVED = 2000
 MAX_NAME = 40
 MAX_REASON = 500
 MAX_HEIGHT_MM = 20000.0      # 1 つの階の高さを超える値は打ち間違いとみなす（20m）
+MAX_THICKNESS_MM = 3000.0    # 壁の厚さの上限（3m を超える値は打ち間違いとみなす）
 SEP = "|"
 STALE_REASON = "壁の答え"
 
@@ -53,12 +56,12 @@ def answer_key(floor_id: str, line: str, start: str, end: str) -> str:
     return SEP.join((str(floor_id), line, first, second))
 
 
-def _height(value: Any, what: str) -> float:
+def _height(value: Any, what: str, upper: float = MAX_HEIGHT_MM) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise WallAnswerError(f"{what}を mm の数で入れてください")
     number = float(value)
-    if not math.isfinite(number) or number <= 0 or number > MAX_HEIGHT_MM:
-        raise WallAnswerError(f"{what}は 0 より大きく {MAX_HEIGHT_MM:.0f} mm 以下で入れてください")
+    if not math.isfinite(number) or number <= 0 or number > upper:
+        raise WallAnswerError(f"{what}は 0 より大きく {upper:.0f} mm 以下で入れてください")
     return round(number, 1)
 
 
@@ -95,6 +98,8 @@ def normalized(item: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None]:
         value["koshi_from"] = koshi_from
     elif koshi_from is not None:
         raise WallAnswerError(f"この種類（{kind}）には腰壁の測り始めを入れません")
+    if item.get("thickness_mm") is not None:
+        value["thickness_mm"] = _height(item.get("thickness_mm"), "壁の厚さ", MAX_THICKNESS_MM)
     reason = str(item.get("reason") or "").strip()
     if len(reason) > MAX_REASON:
         raise WallAnswerError(f"理由は {MAX_REASON} 文字までにしてください")
@@ -130,6 +135,14 @@ def merged(before: Mapping[str, dict[str, Any]], items: list[Mapping[str, Any]],
         raise WallAnswerError("壁の答えが多すぎます。不要な答えを外してから、やり直してください")
     changed = sorted(key for key in set(before) | set(saved) if before.get(key) != saved.get(key))
     return saved, changed
+
+
+def answer_thickness_m(entry: Mapping[str, Any]) -> float | None:
+    """答えの壁の厚さ（m）。答えていなければ None"""
+    value = entry.get("thickness_mm")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value <= 0:
+        return None
+    return float(value) / 1000.0
 
 
 def to_wall_answer(entry: Mapping[str, Any]) -> WallAnswer:

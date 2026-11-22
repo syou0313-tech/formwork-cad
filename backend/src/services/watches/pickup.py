@@ -92,7 +92,7 @@ _SIZE_CODES = {code for spec in TYPE_ROWS.values() for code, _fields in spec["si
 
 # 壁の答えから作れなかった区間の理由の符号 → 足りない数字の行（`wall_answer_sync` の聞く理由）。無い符号は P-W1
 WALL_ASK_ROWS: dict[str, str] = {
-    "no_thickness": "P-W2", "thickness_ambiguous": "P-W2",
+    "no_thickness": "P-W2", "thickness_ambiguous": "P-W2", "no_band": "P-W2",
     "unknown_kind": "P-W3",
     "no_bottom": "P-W4", "uneven_bottom": "P-W4", "koshi_below_bottom": "P-W4",
     "no_top": "P-W5", "uneven_top": "P-W5", "no_clear_height": "P-W5", "bad_height": "P-W5",
