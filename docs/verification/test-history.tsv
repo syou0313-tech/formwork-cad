@@ -94,3 +94,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-22T09:19:25	eqfix73a	0e26ac1	dirty	1	8.7	1 failed, 3 passed, 2 warnings in 1.54s
 2026-11-22T09:20:04	eqfix73b	0e26ac1	dirty	1	10.9	1 failed, 5 passed, 2 warnings in 3.86s
 2026-11-22T09:32:10	eqfix73c	0e26ac1	dirty	0	67.3	292 passed, 2 warnings in 61.01s (0:01:01)
+2026-11-22T09:35:00	front-watch74	3eb8be1	clean	0		vitest src/features/watch 3 files 30 passed; tsc 0; lint 0 (warnings only, none in watch)
+2026-11-22T09:59:54	ui-equipment74	3eb8be1	clean	0		isolated screen check equipment answer 16/16 passed (page error 0, unexpected writes 0)

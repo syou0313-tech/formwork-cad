@@ -1,0 +1,185 @@
+{
+ "commit": "3eb8be1e957e25447ad8e0f5ba27b68558919ca5",
+ "snapshot": "after-calc-20261121T073107Z-d94c148.sql.gz",
+ "started": "2026-11-22T18:56:19+0900",
+ "steps": {
+  "stack": {
+   "restore": {
+    "returncode": 0,
+    "seconds": 4.9
+   },
+   "alembic": "20261112_reasons_member_index"
+  },
+  "ui_exit": 0
+ },
+ "frontend_image": {
+  "tag": "formwork-cad-frontend:wq-3eb8be1",
+  "id": "sha256:8eda7db6de25227bdacecd0179f05ecaf06bbea4196f130e1b8b96990a588b03"
+ },
+ "ui": {
+  "checks": [
+   {
+    "name": "GET に「設備基礎がありません」があり、寸法を答えて作れる",
+    "passed": true,
+    "detail": {
+     "state": "unanswered",
+     "recommended": "separate",
+     "fix_equipment": true,
+     "specs": 0,
+     "details": 1
+    }
+   },
+   {
+    "name": "設備基礎の質問に答えの欄がある",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "1920×1080 ではみ出さない",
+    "passed": true,
+    "detail": {
+     "doc": true,
+     "inside": true,
+     "form": true,
+     "form_width": 701,
+     "width": 1280
+    }
+   },
+   {
+    "name": "最初の行が注記の一番多い寸法",
+    "passed": true,
+    "detail": {
+     "width1": "600",
+     "height1": "600",
+     "injected": true
+    }
+   },
+   {
+    "name": "階と個数を入れるまで作れない",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "寸法の札で行が増える",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "合計の個数が出て作れる",
+    "passed": true,
+    "detail": "この寸法で設備基礎を作る（合計 3 個）"
+   },
+   {
+    "name": "作る POST が 200・中身が m",
+    "passed": true,
+    "detail": {
+     "status": 200,
+     "values": [
+      "0.6,0.6,0.6,2",
+      "1.2,0.8,0.2,1"
+     ]
+    }
+   },
+   {
+    "name": "作ったと知らせる（3 個）",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "疑いが消え、直した記録に「作った 3 個」",
+    "passed": true,
+    "detail": {
+     "card": 0,
+     "undo": 1
+    }
+   },
+   {
+    "name": "GET の確かめた項目が「設備基礎の部材あり」",
+    "passed": true,
+    "detail": {
+     "watch": "expected_equipment",
+     "label": "有るはずの物",
+     "target": "設備基礎",
+     "result": "ok",
+     "detail": "設備基礎の部材あり"
+    }
+   },
+   {
+    "name": "取り消すと疑いが戻る",
+    "passed": true,
+    "detail": {
+     "status": 200
+    }
+   },
+   {
+    "name": "取り消した後の GET に疑いが戻る",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "name": "2560×1440 ではみ出さない",
+    "passed": true,
+    "detail": {
+     "doc": true,
+     "inside": true,
+     "form": true,
+     "form_width": 701,
+     "width": 1280
+    }
+   },
+   {
+    "name": "page error 0",
+    "passed": true,
+    "detail": []
+   },
+   {
+    "name": "意図しない書込 0",
+    "passed": true,
+    "detail": []
+   }
+  ],
+  "page_errors": 0,
+  "unexpected_writes": [],
+  "measure": {
+   "seconds": 2.687,
+   "suspicions": 65,
+   "equipment": {
+    "state": "unanswered",
+    "recommended": "separate",
+    "fix_equipment": true,
+    "specs": 0,
+    "details": 1
+   }
+  },
+  "specs_injected": true,
+  "sent": {
+   "key": "expected_equipment",
+   "equipment": [
+    {
+     "floor_id": "{floor}",
+     "width_m": 0.6,
+     "depth_m": 0.6,
+     "height_m": 0.6,
+     "count": 2
+    },
+    {
+     "floor_id": "{floor}",
+     "width_m": 1.2,
+     "depth_m": 0.8,
+     "height_m": 0.2,
+     "count": 1
+    }
+   ]
+  }
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-22T09:59:54.891349+00:00"
+ },
+ "finished": "2026-11-22T18:59:54+0900"
+}
