@@ -185,6 +185,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       found_in="実務の構造図一式（4 階建て）の特記・伏図の凡例・設備基礎配筋要領図"),
     DrawingConvention(41, "デッキ（フラットデッキ・フェローデッキ）の種類の範囲は構造図に描かれず、元請の範囲図（伏図に色を塗った別紙）で渡される。同じ階の中でも分かれ、岐阜では床の天端が下がる区間（伏図の注記「XA13〜XA12間 XA2〜XA1間 床・片持ち梁上端レベル」FL-600〜-820）がフラットデッキ、ほかの階の床がフェローデッキ、屋上がフラットデッキだった。片持ちの床（CS）とその外の網掛けの所は色が無い（在来）", False, (), (),
                       found_in="実務の構造図一式（4 階建て）に添えられた元請のデッキの範囲図"),
+    DrawingConvention(42, "伏図の吹抜は、範囲に対角線の×を引き「吹抜」の文字を中に書く。吹抜の縁の垂壁は「FL-1500まで垂壁W18」のように伏図の注記で示し、上の階の伏図にも同じ吹抜が描かれる。吹抜の縁は名前の無い線（通り芯から寸法で離れた線）のことがある", True,
+                      ("watches.void_slabs.void_slabs", "watches.floor_fill.floor_cue_points"),
+                      ("test_watch_void_slabs.py",),
+                      found_in="実務の構造図一式（4 階建て）の 3・4 階伏図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
