@@ -32,10 +32,15 @@ def test_a_beam_read_with_the_back_number_is_asked_with_an_amount():
     found, checks = beam_depth_sums(members, FLOORS)
     assert [row.key for row in found] == [f"{KIND}:f1"]
     row = found[0]
-    assert row.handling == "ask" and row.recommended == "sum" and row.convention == 50
+    assert row.handling == "ask" and row.recommended == "fix" and row.convention == 50
     # 長さ 8.5・10.0・8.5 × 上の数 0.15 = 4.05（片面）〜 8.1（両面）
     assert row.low_m2 == 4.05 and row.high_m2 == 8.1
-    assert {o.value: o.resolves for o in row.options} == {"sum": False, "as_read": True}
+    assert {o.value: o.resolves for o in row.options} == {"fix": False, "as_read": True}
+    # 「直す」の計画: 3 本ともせいを和に（天端と括弧の高さの差が上の数と同じ・無い）
+    assert row.fix["count"] == 3
+    assert {p["id"]: (p["change"], p["from_m"], p["to_m"]) for p in row.fix["members"]} == {
+        "b1": ("height", 0.6, 0.75), "b2": ("height", 0.6, 0.75), "b3": ("height", 0.67, 0.82)}
+    assert "150+600" in next(p for p in row.fix["members"] if p["id"] == "b1")["because"]
     assert "3 本" in row.title and "1F" in row.title
     assert any("FG12 150+600 を 600 で読んだ 2 本" == d for d in row.details)
     assert "天端と括弧の高さの差" not in row.evidence
@@ -58,7 +63,20 @@ def test_a_top_that_differs_from_the_upper_number_asks_to_check_the_section():
     members = [beam("b1", 0.6, "FG1 -80(-200) 150+600 400", name="FG1")]
     row = beam_depth_sums(members, FLOORS)[0][0]
     assert "天端と括弧の高さの差が上の数と違う符号があります（FG1 -80(-200) 1 本）" in row.evidence
-    assert depth_sum(members[0]) == {"a": 150, "b": 600, "levels": (-80, -200)}
+    assert depth_sum(members[0]) == {"a": 150, "b": 600, "levels": (-80, -200), "to_mm": 720}
+    # 直すと下端を括弧の高さ −200 から 600 下（−800）にそろえる＝せい 720。量の見込みも 120 の分（8.5m × 0.12）
+    assert [(p["id"], p["to_m"]) for p in row.fix["members"]] == [("b1", 0.72)]
+    assert row.low_m2 == 1.02 and row.high_m2 == 2.04
+    assert any("直すとせい 720（下端を -200 から 600 下にそろえる） 1 本" in d for d in row.details)
+
+
+def test_a_top_below_the_bracket_level_is_not_fixed():
+    members = [beam("b1", 0.6, "FG1 -250(-200) 150+600 400", name="FG1"), beam("b2", 0.6, "FG12 -50(-200) 150+600")]
+    row = beam_depth_sums(members, FLOORS)[0][0]
+    assert [p["id"] for p in row.fix["members"]] == ["b2"]
+    assert any("天端が括弧の高さより下の符号 1 本は直しません" in d for d in row.details)
+    only = beam_depth_sums(members[:1], FLOORS)[0][0]
+    assert only.fix is None and only.recommended == "sum"   # 直せる梁が無い（「直す」を出さず、部材表で直す）
 
 
 def test_a_beam_without_length_is_counted_apart_from_the_amount():

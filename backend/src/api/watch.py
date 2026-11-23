@@ -37,7 +37,7 @@ from src.db.models import Member, Project, User
 from src.services.operation_log_service import build_entry, log_operations
 from src.services.watches import SETTING_ANSWERS, THRESHOLD_BOUNDS, THRESHOLD_PREFIX
 from src.services.watches.fixes import (
-    SETTING_FIXES, fixed_review, new_record, saved_fixes, with_record, with_undone,
+    SETTING_FIXES, fixed_height_review, fixed_review, height_change, new_record, saved_fixes, with_record, with_undone,
 )
 from src.services.watches.floor_fill import KIND as FILL_KIND
 from src.services.watches.equipment_fix import KEY as EQUIPMENT_KEY
@@ -351,14 +351,25 @@ async def post_watch_fix(
         member = members[item["id"]]
         review = (member.properties or {}).get("input_review")
         before = dict(review) if isinstance(review, dict) else None
-        after = fixed_review(before, item, now.isoformat())
         # 取り消しで元に戻すための、直す前の中心の高さ（直した後の値は、保存の後に remember が足す）
-        entries.append({"id": item["id"], "name": item.get("name"), "floor_id": item.get("floor_id"),
-                        "before": before, "after": after, "from_m": item.get("from_m"), "to_m": item.get("to_m"),
-                        "before_z": {"pos_z": member.pos_z, "offset_z": member.offset_z}})
+        entry = {"id": item["id"], "name": item.get("name"), "floor_id": item.get("floor_id"),
+                 "before": before, "from_m": item.get("from_m"), "to_m": item.get("to_m"),
+                 "before_z": {"pos_z": member.pos_z, "offset_z": member.offset_z}}
+        if item.get("change") == "height":
+            # せいを直す（梁のせいの和の書き方）。天端はそのまま、下へ延ばす
+            after = fixed_height_review(before, item, now.isoformat())
+            change, expected = height_change(member, after, float(item["to_m"]))
+            if abs(float(member.height or 0.0) - float(item["from_m"])) > 1e-6:
+                return _changed("直す前に部材のせいが変わりました。見落としの疑いを開き直してください")
+            entry["before_height"], entry["after_height"] = float(member.height), float(item["to_m"])
+        else:
+            after = fixed_review(before, item, now.isoformat())
+            change, expected = {}, {}
+        entry["after"] = after
+        entries.append(entry)
         items.append((UUID(item["id"]), MemberPatchRequest(
-            changes=MemberChanges(properties={"input_review": after}),
-            expected={"properties": {"input_review": before}}), None))
+            changes=MemberChanges(properties={"input_review": after}, **change),
+            expected={"properties": {"input_review": before}, **expected}), None))
     record = new_record(row, entries, actor_id, now)
     if body.value_m is not None:
         # 「その他の値」で直した時は、入れた値を記録の内訳の先頭に残す（取り消しの画面で何を入れたか分かるように）
@@ -805,6 +816,10 @@ async def undo_watch_fix(
     for entry in record.get("members") or []:
         changes: dict[str, Any] = {"properties": {"input_review": entry.get("before")}}
         expected: dict[str, Any] = {"properties": {"input_review": entry.get("after")}}
+        if entry.get("before_height") is not None and entry.get("after_height") is not None:
+            # せいを直した記録（梁のせいの和の書き方）は、せいも戻す
+            changes["height"] = entry["before_height"]
+            expected["height"] = entry["after_height"]
         if entry.get("before_z") and entry.get("after_z"):
             # 直す前に採用の高さの記録が無かった部材は、input_review を外しても中心の高さが戻らないので、高さも戻す
             changes.update(entry["before_z"])

@@ -14,6 +14,12 @@
   上限は両面。幅か奥行が 0 の部材は長さが分からないので、量に入れずに本数を本文に出す。
 - 推奨は「和がせい」。断面の図で、天端と括弧の高さの差が a と違う符号（天端 −80・括弧 −200 で上の数 150）は、
   せいが a+b と違うことがある（下端が括弧の高さ − b なら 720）ので、本文で断面の図の確かめを頼む。
+
+「直す」（2026-11-24・決定 16 の ②）: 答え「和がせい」は、見張りの直す口（api/watch.py・部材の更新の決まった道・
+取り消せる）でせいを直す。直した後のせいは、下端を「括弧の高さ − b」にそろえた値（天端と括弧の高さの差 + b。差が a
+なら a+b）。天端と括弧の高さが無い符号は a+b。差が 0 以下の符号は直さない（本数を本文に出す）。天端は動かさない
+（下へ延ばす）。下端を括弧の高さ − b とする読みは、照合用の案件の断面 B-B（天端 −80 の FG1 が 120+600＝720）で確かめた。
+量の見込みも直した後のせいとの差で出す。
 """
 from __future__ import annotations
 
@@ -93,7 +99,16 @@ def depth_sum(member: dict) -> dict | None:
         if found:
             levels = (int(found.group(1)), int(found.group(2)))
             break
-    return {"a": a, "b": b, "levels": levels}
+    return {"a": a, "b": b, "levels": levels, "to_mm": _summed_depth(a, b, levels)}
+
+
+def _summed_depth(a: int, b: int, levels: tuple[int, int] | None) -> int | None:
+    """直した後のせい（mm）。下端を括弧の高さ − b にそろえる（天端と括弧の高さの差 + b）。差が無ければ a+b。
+    差が 0 以下（天端が括弧の高さより下）は分からない（None・直さない）"""
+    if levels is None:
+        return a + b
+    gap = levels[0] - levels[1]
+    return gap + b if gap > 0 else None
 
 
 def beam_depth_sums(members: list[dict], floors: list[dict]) -> tuple[list[Suspicion], list[dict]]:
@@ -120,22 +135,43 @@ def beam_depth_sums(members: list[dict], floors: list[dict]) -> tuple[list[Suspi
         zero = 0
         by_text: Counter = Counter()
         uneven = Counter()
+        lowered: Counter = Counter()       # 下端を括弧の高さ − b にそろえて和と違うせいに直す符号
+        unfixable = 0
+        plan = []
         for member, hit in rows:
             length = _length(member)
             if length <= 0:
                 zero += 1
-            part = length * hit["a"] / 1000.0
+            name = member.get('name') or member.get('type')
+            to_mm = hit["to_mm"]
+            extra = (to_mm - hit["b"]) if to_mm is not None else hit["a"]
+            part = length * extra / 1000.0
             low += part
             high += 2 * part
-            by_text[f"{member.get('name') or member.get('type')} {hit['a']}+{hit['b']}"] += 1
+            by_text[f"{name} {hit['a']}+{hit['b']}"] += 1
             levels = hit["levels"]
             if levels is not None and abs((levels[0] - levels[1]) - hit["a"]) > SAME_MM:
-                uneven[f"{member.get('name') or member.get('type')} {levels[0]}({levels[1]})"] += 1
+                uneven[f"{name} {levels[0]}({levels[1]})"] += 1
+                if to_mm is not None:
+                    lowered[f"{name} {levels[0]}({levels[1]}) {hit['a']}+{hit['b']}: 直すとせい {to_mm}"
+                            f"（下端を {levels[1]} から {hit['b']} 下にそろえる）"] += 1
+            if to_mm is None:
+                unfixable += 1
+                continue
+            plan.append({"id": str(member.get("id")), "name": str(member.get("name") or ""),
+                         "floor_id": str(member.get("floor_id")), "change": "height",
+                         "from_m": round(float(member.get("height") or 0.0), 4), "to_m": round(to_mm / 1000.0, 4),
+                         "because": f"符号のせいの和「{hit['a']}+{hit['b']}」"
+                                    + (f"（天端と括弧の高さ {levels[0]}({levels[1]})）" if levels else "")})
+        plan.sort(key=lambda item: item["id"])
         low, high = round(low, 2), round(high, 2)
         details = tuple(f"{text} を {text.split('+')[-1]} で読んだ {count} 本"
                         for text, count in sorted(by_text.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_LISTED])
         if len(by_text) > MAX_LISTED:
             details += (f"ほか {len(by_text) - MAX_LISTED} 種類",)
+        details += tuple(f"{text} {count} 本" for text, count in sorted(lowered.items())[:MAX_LISTED])
+        if unfixable:
+            details += (f"天端が括弧の高さより下の符号 {unfixable} 本は直しません（部材表でせいを直してください）",)
         uneven_text = ""
         if uneven:
             listed = "・".join(f"{text} {count} 本" for text, count in sorted(uneven.items())[:MAX_LISTED])
@@ -152,14 +188,17 @@ def beam_depth_sums(members: list[dict], floors: list[dict]) -> tuple[list[Suspi
                       "せいの和の書き方は、天端から床板・土間の下までの数と、その下の数を分けて書く描き方です"
                       "（描き方 50）" + uneven_text),
             low_m2=low, high_m2=high, handling="ask",
-            question=("この梁のせいは和（上の数＋後ろの数）ですか。和なら、部材表でこの梁のせいを和に直してください"
-                      "（直すと、この質問は消えます）"),
-            options=(Option("sum", "和がせい（部材表でせいを直す）", resolves=False),
+            question=("この梁のせいは和（上の数＋後ろの数）ですか。和なら「直す」で、天端はそのままに、せいを和に直します"
+                      "（天端と括弧の高さの差が上の数と違う梁は、下端を括弧の高さから後ろの数だけ下にそろえます。"
+                      "直すと要再計算になり、読取確認で確かめ直す印が付きます。直した記録から取り消せます）"),
+            options=((Option("fix", "直す（せいを和にする）", resolves=False) if plan
+                      else Option("sum", "和がせい（部材表でせいを直す）", resolves=False)),
                      Option("as_read", "後ろの数がせい（読んだまま）", resolves=True,
                             condition="梁のせいの和の書き方は、後ろの数をせいとした")),
-            recommended="sum", convention=50, details=details,
+            recommended="fix" if plan else "sum", convention=50, details=details,
+            fix={"count": len(plan), "members": plan} if plan else None,
             fingerprint=fingerprint_of([KIND, floor_id, [(str(m.get("id")), round(float(m.get("height") or 0), 4),
-                                                          h["a"], h["b"]) for m, h in rows]])))
+                                                          h["a"], h["b"], h["levels"]) for m, h in rows]])))
         checks.append(dict(watch=KIND, label=LABEL, target=floor_name, result="suspect",
                            detail=f"せいを和で書いて後ろの数で読んだ梁 {len(rows)} 本・見込み {low:,.2f}〜{high:,.2f}㎡"))
     return suspicions, checks

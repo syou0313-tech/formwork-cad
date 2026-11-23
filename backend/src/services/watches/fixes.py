@@ -7,6 +7,9 @@
 直した部材・取り消した部材は、読取確認で確かめ直す（確認の印は戻さない。製品の決まり: 値を元に戻しただけでは、
 古い確認の証明を戻さない＝member_evidence_review.invalidate_evidence_resolutions と同じ考え）。
 
+せいを直す「直す」（2026-11-24・梁のせいの和の書き方）: 計画の項目に change="height" があれば、input_review の根拠の
+文に加えて部材のせい（height）を直す。記録に before_height・after_height を残し、取り消しでせいも戻す。
+
 部材を作る「直す」（2026-11-13・1 階の床の段・床の候補）: 記録の created に、作った部材の番号と作った時の値
 （取り消しで消す前に、人が変えていないかを比べる）を残す。取り消しは作った部材を消す（人が変えた部材があれば断る）。
 
@@ -38,6 +41,31 @@ def fixed_review(review: dict | None, item: dict[str, Any], when: str) -> dict[s
     after = {**before, "level_datum": "floor", "level_reference": "top", "level_value_m": float(item["to_m"]),
              "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
     return after
+
+
+def fixed_height_review(review: dict | None, item: dict[str, Any], when: str) -> dict[str, Any]:
+    """せいを直した後の input_review（梁のせいの和の書き方・2026-11-24）。根拠の文に「せいは◯◯による」を足すだけで、
+    高さの基準は変えない（入力の指紋が変わるので、確認の印は保存の処理が外す）"""
+    before = dict(review or {})
+    note = str(before.get("note") or "").strip()
+    addition = f"せい {float(item['to_m']) * 1000:.0f}mm は{item.get('because') or '見張りの答え'}による（{when[:10]} 見張りで直した）"
+    return {**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
+
+
+def height_change(member: Any, review_after: dict[str, Any], to_m: float) -> tuple[dict[str, Any], dict[str, Any]]:
+    """せいを to_m にする部材の変更と、変更前に期待する値。天端は動かさない: 採用の高さ（天端・下端・中心）の記録が
+    あれば保存の処理が中心を換算し直す。記録が無い部材は、中心をせいの差の半分だけ下げる（下へ延ばす）"""
+    from src.services.member_input_review import review_center_z
+
+    height = float(member.height or 0.0)
+    changes: dict[str, Any] = {"height": to_m}
+    expected: dict[str, Any] = {"height": member.height}
+    if review_center_z(review_after, to_m) is None:
+        drop = (to_m - height) / 2.0
+        changes.update({"pos_z": round(float(member.pos_z or 0.0) - drop, 6),
+                        "offset_z": round(float(member.offset_z or 0.0) - drop, 6)})
+        expected.update({"pos_z": member.pos_z, "offset_z": member.offset_z})
+    return changes, expected
 
 
 def new_record(row: dict[str, Any], entries: list[dict[str, Any]], user_id: Any, now: datetime | None = None,
