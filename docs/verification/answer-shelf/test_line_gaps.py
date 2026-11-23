@@ -103,6 +103,21 @@ class MarksTest(unittest.TestCase):
         g = group(over, "INSULATION_FORM")
         self.assertEqual((g["covered_m2"], g["unmarked_m2"]), (25.0, 5.0))
 
+    def test_a_class_transfer_explains_the_short_foundation_and_the_over_above_ground_by_the_same_amount(self):
+        """最下階の床より下の梁: 移すと地上部が減り基礎部が同じだけ増える。両方の差を同じ量で説明し、逆向きの差は説明しない"""
+        row = dict(watch("underfloor_beams", key="underfloor_beams:1F"), over_low_m2=0.0, over_high_m2=40.0)
+        over_item = dict(kind="underfloor_beams", key="underfloor_beams:1F", title="床下の梁", over_low_m2=0, over_high_m2=40.0)
+        r = L.measure(bill(("NORMAL", "ABOVE_GROUND", 100.0), ("NORMAL", "FOUNDATION", 100.0)),
+                      product(("普通型枠 地上部", 150.0), ("普通型枠 基礎部", 50.0)), [row], overcount=[over_item])
+        self.assertEqual((group(r, ABOVE)["covered_m2"], group(r, ABOVE)["unmarked_m2"]), (40.0, 10.0))
+        self.assertEqual((group(r, FOUND)["covered_m2"], group(r, FOUND)["unmarked_m2"]), (40.0, 10.0))
+        self.assertFalse(r.get("unmapped"))
+        # 地上部も少ない時: 移すと地上部はもっと少なくなるので、地上部の少ない差は説明しない
+        r = L.measure(bill(("NORMAL", "ABOVE_GROUND", 100.0), ("NORMAL", "FOUNDATION", 100.0)),
+                      product(("普通型枠 地上部", 80.0), ("普通型枠 基礎部", 50.0)), [row], overcount=[over_item])
+        self.assertEqual(group(r, ABOVE)["unmarked_m2"], 20.0)
+        self.assertEqual(group(r, FOUND)["covered_m2"], 40.0)
+
     def test_answered_marks_do_not_explain_a_gap(self):
         r = L.measure(bill(("NORMAL", "ABOVE_GROUND", 100.0)), product(("普通型枠 地上部", 80.0)),
                       [watch("expected_parapet", low=0, high=50, state="answered")])

@@ -82,6 +82,7 @@ WATCH_STAGE: dict[str, tuple[int, str | None]] = {
     "slab_tops": (5, "slab"),
     "slab_legend": (5, "slab"),
     "void_slab": (5, "slab"),
+    "underfloor_beams": (5, "beam"),
     "base_slab_candidates": (5, "slab"),
     "expected_walls": (5, "wall"),
     "wall_answer_asks": (5, "wall"),

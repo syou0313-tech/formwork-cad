@@ -85,7 +85,14 @@ MARKS = {
     "base_slab_candidates": dict(groups=SLAB_GROUPS + (f"conv:{FOUNDATION}",), direction=OVER),
     # 吹抜を覆う床板（2026-11-22 第 66 回の見張り・第 75 回に当て先を足した）: 床板の底の数えすぎ
     "void_slab": dict(groups=SLAB_GROUPS, direction=OVER),
+    # 最下階の床より下の梁（2026-11-23 第 92 回）: 区分の移し替えの質問。数えすぎの側（overcount の項目）は地上部の多い差を、
+    # 見張りの行（不足の側の量を持たない）は基礎部の少ない差を、同じ量で別々に説明する（移すと両方が同じだけ動く）
+    "underfloor_beams": dict(groups=(f"conv:{ABOVE}",), direction=OVER),
+    "underfloor_beams:to": dict(groups=(f"conv:{FOUNDATION}",), direction=SHORT),
 }
+# 区分の移し替えの質問（見張りの行の種類 → 移し先の側の印の種類）。合計は変わらないので見張りの行は不足の量を持たない。
+# 移し先の少ない差は、行の数えすぎの量（over_high_m2）で説明する
+TRANSFER_KINDS = {"underfloor_beams": "underfloor_beams:to"}
 # 区分の振り分け（打放・化粧打放を分けていない）を指す印。量の差ではなく群の中の振り分けの差に当てる
 SPLIT_MARKS = {"expected_kind:exposed", "expected_kind:decorative"}
 # どこも指さない印（図面一式の不足）。群を覆わない（覆うと、どの差も印が付いたことになり、測りが意味を失う）
@@ -159,6 +166,9 @@ def marks_from(detail: list[dict], overcount: list[dict] | None, wall_asks: dict
             continue   # 片付いた印は差を説明しない
         mark = dict(kind=row.get("kind"), key=row.get("key"), title=row.get("title"), low=_num(row.get("low_m2")),
                     high=_num(row.get("high_m2")), direction=None, from_="watch")
+        if mark["kind"] in TRANSFER_KINDS:
+            mark.update(kind=TRANSFER_KINDS[mark["kind"]], key=f"{mark['key']}#to",
+                        low=_num(row.get("over_low_m2")), high=_num(row.get("over_high_m2")))
         if mark["kind"] == "wall_answer_asks" and mark["high"] is None and asks_high:
             code = str(mark["key"]).rsplit(":", 1)[-1]
             floor = str(mark["title"]).split("の壁の答え", 1)[0]
