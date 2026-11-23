@@ -1848,6 +1848,10 @@ def run_case(meta, case, fast, commit, stamp, note):
                 # 見張りの「直す」は図面の文字の手がかりで決まるので、先に読ませてから答える（計算の前）
                 record["words"] = read_words(url, token, pid)
                 record["watch_fixes"] = apply_watch_fixes(case, url, token, pid)
+                if case.get("confirm_as_read"):
+                    # 見張りの「直す」は直した部材の確認の印を外す（読取確認で確かめ直す）。人の答えを入れた写しでも
+                    # 確認の操作は「読取をそのまま確認済みにする」と同じ最小に保つ（2026-11-24・決定 16 の ②）
+                    record["confirm_after_fixes"] = confirm_as_read(case, url, token, pid)
             if case.get("wall_answers_file"):   # 壁の区間への人の答え（2026-11-19 段A）。計算の処理が答えから壁を作る
                 record["wall_answers"] = apply_wall_answers(case, url, token, pid)
         if case.get("face_classes_file"):   # 区分の決まりの答え（2026-11-22 C5）。面積を変えないので速い流し方でも入れる
