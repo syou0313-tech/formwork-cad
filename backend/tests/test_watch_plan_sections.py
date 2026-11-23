@@ -4,9 +4,10 @@
 読まないので、腰壁・立上りが 1 枚も無いまま見張りが黙った（初めての図面の照合用の案件）。守りたいこと:
 - 図面の文字の記録に、断面の図の題（「A-A断面」「断面図 C-C」・縦書きで「A-」が落ちた「A断面」）を「A-A」の形で残す。
   「断面リスト」「柱断面リスト」（部材の寸法の表）・ただの「断面」は題にしない
-- 伏図の頁（頁の役割が FLOOR_PLAN か、図名に「伏図」）に断面の図の題があり、その頁から作った部材の階に壁が 0 枚なら聞く。
+- 伏図の頁（頁の役割が FLOOR_PLAN か、図名に「伏図」）に断面の図の題があり、その頁から作った部材の階と 1 つ上の階に
+  壁が 0 枚なら聞く（基礎梁の上に立つ壁を上の階に入れる描き方・描き方の知識 6）。
   図名の文字が無い頁でも、頁の役割で伏図と分かれば聞く
-- 同じ階に壁が 1 枚でもあれば聞かない。断面図の頁・部材の無い頁・前の版の記録は比べない（理由を確かめた項目に残す）
+- 同じ階か 1 つ上の階に壁が 1 枚でもあれば聞かない（2 つ上の階の壁では黙らない）。断面図の頁・部材の無い頁・前の版の記録は比べない（理由を確かめた項目に残す）
 - 量は付けない（読んでいない）。推奨の答えも付けない
 顧客の図面は使わない（実の図面での確かめは docs/verification の記録）。
 """
@@ -82,13 +83,17 @@ def test_a_plan_page_with_section_views_and_no_walls_is_asked_without_an_amount(
     assert [c["result"] for c in checks] == ["suspect"]
 
 
-def test_a_wall_on_the_same_floor_silences_it_but_a_wall_on_another_floor_does_not():
+def test_a_wall_on_the_same_floor_or_the_one_above_silences_it_but_two_floors_up_does_not():
+    floors = [dict(id="B", name="基礎", elevation=-1.5)] + FLOORS
+    base = [dict(m, floor_id="B") for m in FOUNDATION]
     rec = {"d1": record({"1": {"section_views": ["A-A"]}})}
-    found, checks = plan_sections([drawing()], rec, FOUNDATION + [member("w1", "WAL", drawing_id="other", page=3)],
-                                  FLOORS)
+    found, checks = plan_sections([drawing()], rec, base + [member("w1", "WAL", floor="B", drawing_id="other", page=3)],
+                                  floors)
     assert found == [] and checks[0]["result"] == "ok" and "壁 1 枚" in checks[0]["detail"]
-    found, _ = plan_sections([drawing()], rec, FOUNDATION + [member("w2", "WAL", floor="2F", drawing_id="other")], FLOORS)
-    assert len(found) == 1
+    found, checks = plan_sections([drawing()], rec, base + [member("w2", "RWL", floor="1F", drawing_id="other")], floors)
+    assert found == [] and "基礎・1F" in checks[0]["detail"]
+    found, _ = plan_sections([drawing()], rec, base + [member("w3", "WAL", floor="2F", drawing_id="other")], floors)
+    assert len(found) == 1 and "基礎・1F" in found[0].evidence
 
 
 def test_a_titled_plan_page_counts_even_without_a_role_and_section_drawing_pages_do_not():
