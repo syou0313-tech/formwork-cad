@@ -410,7 +410,7 @@ async def test_settings_are_recorded_in_the_geometry_evidence(async_db_session, 
     for options, rule_applied in rows:
         assert options == {"structure_type": "wall", "same_type_order": "ew_first",
                            "foundation_beam_column": "beam_through", "cross_floor_contacts": True,
-                           "lowest_column_bottom": "standard"}
+                           "lowest_column_bottom": "standard", "slab_beam_contact": "deduct"}
         assert "壁式構造の壁と床板は先側控除" in rule_applied
 
 

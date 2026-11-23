@@ -23,6 +23,8 @@ KIND = "column_stubs"
 LABEL = "高さの無い柱の下の基礎柱"
 KEY_PREFIX = f"{KIND}:"
 MAX_LISTED = 8
+# 直した基礎柱の帳票の行（部位区分）。既定で基礎部（2026-11-24 翔さん決定 04:1x・問 C-009 の 2）。部材表で地上部へ戻せる
+FOUNDATION_LOCATION = "FOUNDATION"
 # 高さ 0 の柱（lowest_columns.ZERO_HEIGHT_M と同じ・未計算の候補）
 ZERO_HEIGHT_M = 0.0015
 REACH_M = 0.00225           # 平面で「接する」幅（calculation_constants.CONTACT_REACH_M と同じ値）
@@ -127,6 +129,7 @@ def column_stubs(members: list[dict], floors: list[dict], boxes: list, reach: fl
         for column, top, bottom, _area in found:
             name = str(column.get("name") or "")
             plan.append({"id": str(column.get("id")), "name": name, "floor_id": floor_id, "change": "column_base",
+                         "to_location": FOUNDATION_LOCATION,
                          "from_height_m": round(float(_number(column.get("height")) or 0.0), 4),
                          "to_m": round(top - e, 4), "to_height_m": round(top - bottom, 4),
                          "because": f"接する基礎梁の上面（基礎柱は独立基礎の上面 {_level(bottom - e)} から）"})
@@ -145,8 +148,9 @@ def column_stubs(members: list[dict], floors: list[dict], boxes: list, reach: fl
             "鉄骨の柱の下の基礎柱の台（伏図の「FP」など）や、基礎伏図に描いた柱は、伏図から分かるのが基礎柱の区間"
             f"（独立基礎の上面から基礎梁の上面まで）だけです。基礎柱として数えると、柱 計 {high:,.2f}㎡ です"
             "（柱に当たる基礎梁の面が逆に減るので、合計の変わりはこれ以下です）。",
-            "「直す」で、柱の天端を接する基礎梁の一番高い上面に、高さを独立基礎の上面までにします。直すと要再計算になり、"
-            "読取確認で確かめ直す印が付きます。直した記録から取り消せます" + _CITE))
+            "「直す」で、柱の天端を接する基礎梁の一番高い上面に、高さを独立基礎の上面までにし、帳票の行（部位区分）を"
+            "基礎部にします（地上部の行に出す現場は、直した後に部材表の部位区分で変えられます）。直すと要再計算になり、"
+            "読取確認で確かめ直す印が付きます。直した記録から取り消せます（区分も戻ります）" + _CITE))
         suspicions.append(Suspicion(
             key=f"{KEY_PREFIX}{floor_id}", kind=KIND,
             title=f"高さ 0 の柱 {len(found)} 本の下に基礎柱の区間があります（{floor_name}）",
@@ -154,7 +158,7 @@ def column_stubs(members: list[dict], floors: list[dict], boxes: list, reach: fl
             low_m2=0.0, high_m2=high, handling="ask",
             question=("この柱は、基礎柱（独立基礎の上面から基礎梁の上面まで）として数えますか。"
                       "上が鉄骨の柱なら、RC の柱は基礎柱の区間だけです"),
-            options=(Option("fix", "直す（基礎柱として数える）", resolves=False),
+            options=(Option("fix", "直す（基礎柱として基礎部の行に数える）", resolves=False),
                      Option("rc_column", "上に RC の柱が立つ（読取確認で柱の高さと天端を入れる）", resolves=False),
                      Option("none", "基礎柱は無い（数えない）", resolves=True,
                             condition="高さ 0 の柱の下の基礎柱は数えなかった")),

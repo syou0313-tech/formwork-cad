@@ -61,9 +61,11 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
     SAME_TYPE_ORDERED_TYPES,
+    SLAB_BEAM_CONTACT_KEEP,
     geometry_option_params,
     member_cuts,
     resolve_calculation_options,
+    resolve_slab_beam_contact,
 )
 from src.services.calculation_staleness import (
     clear_stale,
@@ -74,6 +76,20 @@ from src.services.calculation_staleness import (
 # 計算の根拠に残す印の版（見張りの段 3）。1: 床の外形の帯で測った接続（outline_band）。
 # 2: 読取の誤差のすき間（2mm 以下）を接続とみなした接続（gap_mm・2026-11-13 計画の追記 10）
 REASON_MARKS_VERSION = 2
+
+# 案件の設定「土間が接する基礎梁の側面」＝引かない（後打ち）で残した接続の規則名（2026-11-24 問 C-008）
+SLAB_AFTER_BEAM_RULE = "slab_after_beam_kept"
+# 土間とみなす部材（calculation_constants の slab_beam_contact の説明と同じ）。種類 DOM と、床板（SLB・SLA）のうち
+# 底面を「計上しない」にした物・底面の扱いが未設定で取込が地盤の上と読んだ物。底盤（'base'）は基礎なので含めない
+LATE_SLAB_CONDITION_SQL = """(m.type = 'DOM'
+           OR (m.type IN ('SLB', 'SLA')
+               AND (m.bottom_face_policy = 'exclude'
+                    OR (m.bottom_face_policy IS NULL AND m.properties->>'on_ground' = 'true'))))"""
+LATE_SLAB_IDS = text(f"""
+    SELECT m.id FROM members m JOIN floors f ON f.id = m.floor_id
+    WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
+      AND {LATE_SLAB_CONDITION_SQL}
+""")
 
 logger = logging.getLogger(__name__)
 
@@ -1051,6 +1067,13 @@ class SpatialCalculationServiceV2:
         # 根拠（formwork_b の input_values）に残す、この計算で使った積算の設定
         calculation_options = resolve_calculation_options(project_settings)
         contact_threshold = CONNECTION_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
+        # 土間を基礎梁の後に打つ案件（slab_beam_contact='keep'・2026-11-24 問 C-008）は、基礎梁の面に土間が接する所を
+        # 引かない。土間の id（種類 DOM・底面を計上しない床板・取込で地盤の上と読んだ床板）を先に読む
+        late_slab_ids: frozenset[str] = frozenset()
+        if (mode == CalculationMode.STANDARD
+                and resolve_slab_beam_contact(project_settings) == SLAB_BEAM_CONTACT_KEEP):
+            late_slab_ids = frozenset(str(row[0]) for row in (await db.execute(
+                LATE_SLAB_IDS, {"pid": str(project_id)})).all())
 
         # pg_temp ヘルパー関数群（セッションローカル）
         await db.execute(sq.CREATE_CALC_NORMAL_FUNC)
@@ -1375,7 +1398,13 @@ class SpatialCalculationServiceV2:
                 if connection is not None:
                     measured_area = ca
                     ca = connection[0].area
-                if rule == 'mlit_stair_wall':
+                if (late_slab_ids and member_types.get(mid) == 'FGB'
+                        and c.get("other_id") in late_slab_ids and rule != 'mlit_cut_face'):
+                    # 案件の設定「土間が接する基礎梁の側面」＝引かない（後打ち・2026-11-24 問 C-008）。
+                    # 端の面・1.0㎡ の判定によらず、土間が接する所は基礎梁の型枠に残す
+                    rule = SLAB_AFTER_BEAM_RULE
+                    deducted = False
+                elif rule == 'mlit_stair_wall':
                     # 基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」
                     deducted = False
                 elif rule == 'mlit_cut_face':
@@ -1773,6 +1802,8 @@ class SpatialCalculationServiceV2:
                         mark = "判定不能・控除なし"
                     elif rule == 'mlit_stair_wall':
                         mark = "控除なし(階段スラブによる壁の欠除なし)"
+                    elif rule == SLAB_AFTER_BEAM_RULE:
+                        mark = "控除なし(土間は基礎梁の後打ち・案件の設定)"
                     elif rule == 'mlit_small_connection_kept':
                         mark = "控除なし(≤1.0㎡・底面に含める)"
                     elif rule == 'mlit_cut_face':

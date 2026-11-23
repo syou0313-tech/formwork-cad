@@ -115,6 +115,14 @@ QUANTITY_RULES: tuple[QuantityRule, ...] = (
         effects=(EFFECT_FORMULA, EFFECT_GEOMETRY, EFFECT_WATCH, EFFECT_REPORT),
     ),
     QuantityRule(
+        # 2026-11-24 翔さん決定（問 C-008）。基礎梁がさき・土間があとの部分（区分の順序）で、既定は接続部として引く
+        key="slab_beam_contact", title="土間が接する基礎梁の側面", kind=KIND_CHOICE,
+        default=QUANTITY_OPTION_DEFAULTS["slab_beam_contact"],
+        choices=tuple(QUANTITY_OPTION_CHOICES["slab_beam_contact"]),
+        article="第4編第2章第2節 1(2)2)（梁と床板の接続部・後打ちの扱いの定めは無い）",
+        effects=(EFFECT_GEOMETRY, EFFECT_REPORT),
+    ),
+    QuantityRule(
         # キーは face_classes.SETTING_RULES（同じ値であることは試験で守る。循環 import を避けて文字で持つ）。
         # 既定は決まり無し＝全部の面が普通型枠。打放・化粧打放の範囲を誰がいつ埋めるかは段 2
         key="face_class_rules", title="面ごとの型枠の区分の決まり", kind=KIND_CLASS_RULES, default=(),

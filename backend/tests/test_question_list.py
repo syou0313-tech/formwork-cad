@@ -232,3 +232,27 @@ def test_upper_floor_slab_candidates_sit_with_the_slabs():
     rows = {r["id"]: r for r in _build(_readiness(items=[SETTINGS_ITEM]), watch={"suspicions": [upper, lowest]})["questions"]}
     assert rows["watch:floor_fill:3.500"]["member"] == "slab"
     assert rows["watch:floor_fill:0.000"]["member"] == "foundation_beam"
+
+
+def _slab_settings_item(members):
+    return {**SETTINGS_ITEM, "settings": {**SETTINGS_ITEM["settings"],
+                                          "slab_beam_contact": {"value": "deduct", "default": "deduct"}},
+            "slab_beam_contact_members": members}
+
+
+def test_slab_beam_contact_is_asked_only_when_the_project_has_slabs_on_ground_and_foundation_beams():
+    """土間と基礎梁の両方がある案件だけ「土間は基礎梁の後に打ちますか」を段 5 の基礎梁で聞く（2026-11-24・問 C-008）"""
+    body = _build(_readiness(items=[_slab_settings_item({"slabs": 2, "beams": 26})]))
+    row = {r["id"]: r for r in body["questions"]}["settings:slab_beam_contact"]
+    assert row["stage"] == 5 and row["member"] == "foundation_beam" and row["state"] == "default"
+    assert row["count"] == 2 and "土間 2 枚・基礎梁 26 本" in row["detail"]
+    assert row["recommended"] == QUANTITY_OPTION_LABELS["slab_beam_contact"]["deduct"]
+    assert row["target"] == "calculation_settings" and row["target_key"] == "slab_beam_contact"
+    # 選んだら済み
+    done = _build(_readiness(items=[_slab_settings_item({"slabs": 2, "beams": 26})]),
+                  explicit_settings={"slab_beam_contact"})
+    assert {r["id"]: r for r in done["questions"]}["settings:slab_beam_contact"]["state"] == "done"
+    # どちらかが無い案件では聞かない（積算の設定の行には残る）
+    quiet = _build(_readiness(items=[_slab_settings_item(None)]))
+    ids = {r["id"] for r in quiet["questions"]}
+    assert "settings:slab_beam_contact" not in ids and "settings:quantity_options" in ids

@@ -23,7 +23,7 @@ from src.services.quantity_read_service import QuantityReadService
 
 NON_DEFAULT = {"structure_type": "wall", "same_type_order": "ns_first",
                "foundation_beam_column": "beam_through", "cross_floor_contacts": False,
-               "lowest_column_bottom": "floor"}
+               "lowest_column_bottom": "floor", "slab_beam_contact": "keep"}
 
 
 async def _project(db, organization, user, settings=None, name="積算の扱い"):
@@ -41,6 +41,7 @@ def test_rule_notes_state_each_option_and_whether_it_is_the_default():
         "基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）（既定・基準どおり）",
         "別の階に登録した部材との重なり・接続: 判定する（既定・基準どおり）",
         "最下階の柱と基礎柱: 最下階の柱は基礎梁上面から・基礎柱も数える（既定・基準どおり）",
+        "土間が接する基礎梁の側面: 引く（土間は基礎梁と同時か先に打つ・接続部）（既定・基準どおり）",
         EDGE_FACE_RULE_NOTE,
     ]
     notes = calculation_rule_notes(NON_DEFAULT)
@@ -51,7 +52,9 @@ def test_rule_notes_state_each_option_and_whether_it_is_the_default():
     assert notes[3] == "別の階に登録した部材との重なり・接続: 判定しない（階ごとに独立）（案件の設定。既定は判定する）"
     assert notes[4] == ("最下階の柱と基礎柱: 柱は階の床から（基礎梁上面から延ばさない）"
                         "（案件の設定。既定は最下階の柱は基礎梁上面から・基礎柱も数える）")
-    assert notes[5] == EDGE_FACE_RULE_NOTE
+    assert notes[5] == ("土間が接する基礎梁の側面: 引かない（土間は基礎梁の後に打つ・後打ち）"
+                        "（案件の設定。既定は引く（土間は基礎梁と同時か先に打つ・接続部））")
+    assert notes[6] == EDGE_FACE_RULE_NOTE
 
 
 def test_generic_export_without_notes_prints_the_defaults():

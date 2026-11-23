@@ -51,7 +51,7 @@ def test_asks_only_the_zero_height_column_between_a_beam_and_a_footing():
     assert row.kind == KIND and row.recommended == "fix" and row.convention == 51
     assert row.high_m2 == 1.2 and row.low_m2 == 0.0
     (item,) = row.fix["members"]
-    assert item["name"] == "C1" and item["change"] == "column_base"
+    assert item["name"] == "C1" and item["change"] == "column_base" and item["to_location"] == "FOUNDATION"
     assert item["to_m"] == -0.05 and item["to_height_m"] == 0.4 and item["from_height_m"] == 0.0
     assert any("下に独立基礎が重ならない柱 1 本" in text for text in row.details)
     assert any("基礎梁に接しない柱 1 本" in text for text in row.details)
@@ -132,9 +132,15 @@ async def test_fix_makes_the_column_the_foundation_column_and_undo(
     assert project.calculation_stale_at is not None
     (record,) = project.settings[SETTING_FIXES]
     assert [(entry["before_height"], entry["after_height"]) for entry in record["members"]] == [(0.0, 0.4)]
+    # 帳票の行は既定で基礎部（2026-11-24 翔さん決定 04:1x・問 C-009 の 2）。直す前の区分を記録に残す
+    assert getattr(column.location_type, "value", column.location_type) == "FOUNDATION"
+    assert [(entry["before_location"], entry["after_location"]) for entry in record["members"]] == [
+        ("ABOVE_GROUND", "FOUNDATION")]
 
     response = await client.post(_url(project, f"/fixes/{record['id']}/undo"), cookies=auth_cookies)
     assert response.status_code == 200, response.text
     assert _row(response.json()) is not None
     back = await _read(async_db_session, column_id)
     assert back.height == 0.0 and abs(back.pos_z - 0.0) < 1e-9 and not back.properties.get("input_review")
+    # 取り消すと区分も地上部に戻る
+    assert getattr(back.location_type, "value", back.location_type) == "ABOVE_GROUND"

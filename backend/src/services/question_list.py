@@ -25,6 +25,8 @@ STAGES: tuple[tuple[int, str], ...] = (
     (7, "承認と帳票"),
 )
 STAGE_TITLES: dict[int, str] = dict(STAGES)
+# 個別に聞く積算の設定（土間と基礎梁の取り合い・2026-11-24）
+SLAB_BEAM_KEY = "slab_beam_contact"
 
 # 段 5 の中の部材の順（基礎から上へ）。None は部材に寄らない行（段の先頭に出す）
 MEMBER_ORDER: dict[str | None, int] = {
@@ -138,6 +140,21 @@ def _settings_rows(readiness: dict, explicit: set[str], titles: dict, labels: di
                                           else "（既定のまま。図面の構造の種類と合うか確かめてください）")),
             recommended=labels.get("structure_type", {}).get(default, str(default)),
             target="calculation_settings", target_key="structure_type"))
+    contact = settings.get(SLAB_BEAM_KEY)
+    members = item.get("slab_beam_contact_members")
+    if contact and isinstance(members, dict):
+        # 土間と基礎梁の両方がある案件だけ個別に聞く（2026-11-24 翔さん決定 04:1x・問 C-008）。既定は基準どおり「引く」
+        value, default = contact.get("value"), contact.get("default")
+        label = labels.get(SLAB_BEAM_KEY, {}).get(value, str(value))
+        rows.append(_row(
+            5, "settings", SLAB_BEAM_KEY, "土間は基礎梁の後に打ちますか（土間が接する基礎梁の側面）",
+            member="foundation_beam", count=members.get("slabs"),
+            state=DONE if SLAB_BEAM_KEY in explicit else DEFAULT,
+            detail=(f"土間 {members.get('slabs')} 枚・基礎梁 {members.get('beams')} 本。今の値: {label}"
+                    + ("（案件で選んだ値）" if SLAB_BEAM_KEY in explicit
+                       else "（既定のまま。後打ちなら「引かない」を選ぶと、土間が接する基礎梁の側面も型枠に数えます）")),
+            recommended=labels.get(SLAB_BEAM_KEY, {}).get(default, str(default)),
+            target="calculation_settings", target_key=SLAB_BEAM_KEY))
     rest = [key for key in settings if key != "structure_type"]
     if rest:
         chosen = [key for key in rest if key in explicit]

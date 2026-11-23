@@ -2,7 +2,7 @@
  * 積算の設定の画面（2026-11-11）
  *
  * 固定する仕様:
- *   - 5 つの設定を選択肢で出し、既定（基準どおり）の選択肢に印を付ける。今の値はサーバーの値
+ *   - 6 つの設定を選択肢で出し、既定（基準どおり）の選択肢に印を付ける。今の値はサーバーの値
  *   - 保存は今の値と違うキーだけを送る。「既定に戻す」は null を送る
  *   - 保存できたら要再計算の印を読み直し（ストアの refreshProjectStatus）、積算準備も取り直す
  *   - 承認済み（409）は理由をそのまま見せ、編集を止める
@@ -39,6 +39,7 @@ const DEFAULTS: Record<string, unknown> = {
     foundation_beam_column: 'column_through',
     cross_floor_contacts: true,
     lowest_column_bottom: 'standard',
+    slab_beam_contact: 'deduct',
 };
 
 function readiness(values: Record<string, unknown> = {}) {
@@ -90,7 +91,7 @@ describe('積算の設定の画面', () => {
         expect(mocks.readiness).not.toHaveBeenCalled();
     });
 
-    it('5 つの設定を、今の値を選んだ状態で出し、既定の選択肢に印を付ける', async () => {
+    it('6 つの設定を、今の値を選んだ状態で出し、既定の選択肢に印を付ける', async () => {
         mocks.readiness.mockResolvedValue(readiness({ structure_type: 'wall' }));
         openFor({ structure_type: 'wall' });
         render(<CalculationSettingsDialog />);
@@ -105,8 +106,11 @@ describe('積算の設定の画面', () => {
         expect(within(group('基礎梁と柱の取り合い')).getByRole('radio', { name: /柱を通す（基礎梁は柱の面から面まで）既定（基準どおり）/ })).toBeChecked();
         expect(within(group('別の階に登録した部材との重なり・接続')).getByRole('radio', { name: /判定する既定（基準どおり）/ })).toBeChecked();
         expect(within(group('最下階の柱と基礎柱')).getByRole('radio', { name: /基準どおり（最下階の柱は基礎梁上面から・基礎柱も数える）既定（基準どおり）/ })).toBeChecked();
-        // 既定の印は既定の選択肢にだけ付く（5 つ）
-        expect(screen.getAllByText('既定（基準どおり）')).toHaveLength(5);
+        // 土間が接する基礎梁の側面（2026-11-24・問 C-008）。既定は基準どおり引く
+        expect(within(group('土間が接する基礎梁の側面')).getByRole('radio', { name: /引く（土間は基礎梁と同時か先に打つ）既定（基準どおり）/ })).toBeChecked();
+        expect(within(group('土間が接する基礎梁の側面')).getByRole('radio', { name: /引かない（土間は基礎梁の後に打つ・後打ち）/ })).not.toBeChecked();
+        // 既定の印は既定の選択肢にだけ付く（6 つ）
+        expect(screen.getAllByText('既定（基準どおり）')).toHaveLength(6);
 
         // 説明は 1 行で、基準の箇所を添える
         expect(screen.getByText(/壁式構造では、壁を先に計り/)).toHaveTextContent(

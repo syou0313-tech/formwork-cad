@@ -93,6 +93,18 @@ export const CALCULATION_SETTINGS: CalculationSettingDefinition[] = [
         ],
         fallbackDefault: 'standard',
     },
+    {
+        key: 'slab_beam_contact',
+        title: '土間が接する基礎梁の側面',
+        explanation: '土間を基礎梁と同時か先に打つなら、土間が接する基礎梁の側面は接続部なので型枠を数えません。'
+            + '土間を基礎梁の後に打つ（後打ち）なら、その面にも型枠が要るので数えます',
+        reference: '基準 第4編第2章第2節 1(2)2)（梁と床板の接続部）',
+        choices: [
+            { value: 'deduct', label: '引く（土間は基礎梁と同時か先に打つ）', short: '引く' },
+            { value: 'keep', label: '引かない（土間は基礎梁の後に打つ・後打ち）', short: '引かない（後打ち）' },
+        ],
+        fallbackDefault: 'deduct',
+    },
 ];
 
 export interface CalculationSettingState {

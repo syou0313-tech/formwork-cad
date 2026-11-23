@@ -183,7 +183,8 @@ async def test_readiness_always_reports_the_calculation_settings(
     assert item["settings"] == {key: {"value": expected_values[key], "default": default}
                                 for key, default in QUANTITY_OPTION_DEFAULTS.items()}
     assert list(item["settings"]) == ["structure_type", "same_type_order",
-                                      "foundation_beam_column", "cross_floor_contacts", "lowest_column_bottom"]
+                                      "foundation_beam_column", "cross_floor_contacts", "lowest_column_bottom",
+                                      "slab_beam_contact"]
     assert item["hint_ja"] == calculation_settings_summary(settings)
     assert ("壁式構造（変更）" in item["hint_ja"]) is bool(settings and "structure_type" in settings)
 

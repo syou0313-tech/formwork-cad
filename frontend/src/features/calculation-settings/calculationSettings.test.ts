@@ -11,10 +11,11 @@ const DEFAULTS = {
     foundation_beam_column: 'column_through',
     cross_floor_contacts: true,
     lowest_column_bottom: 'standard',
+    slab_beam_contact: 'deduct',
 };
 
 describe('積算の設定の定義', () => {
-    it('5 つの設定を、基準どおりの既定と説明・基準の箇所つきで持つ', () => {
+    it('6 つの設定を、基準どおりの既定と説明・基準の箇所つきで持つ', () => {
         expect(CALCULATION_SETTINGS.map(d => d.key)).toEqual(Object.keys(DEFAULTS));
         for (const definition of CALCULATION_SETTINGS) {
             expect(definition.fallbackDefault).toBe(DEFAULTS[definition.key]);

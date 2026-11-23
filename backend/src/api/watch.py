@@ -41,6 +41,7 @@ from src.services.watches.fixes import (
 )
 from src.services.watches.floor_fill import KIND as FILL_KIND
 from src.services.watches.equipment_fix import KEY as EQUIPMENT_KEY
+from src.services.watches.column_stubs import FOUNDATION_LOCATION
 from src.services.watches.plan_sections import KIND as SECTIONS_KIND
 from src.services.watches.service import run_watches
 
@@ -371,6 +372,14 @@ async def post_watch_fix(
             change = {"height": float(item["to_height_m"])}
             expected = {"height": member.height}
             entry["before_height"], entry["after_height"] = float(member.height or 0.0), float(item["to_height_m"])
+            # 帳票の行は既定で基礎部（基礎柱は基準の基礎の区分の下にある柱・2026-11-24 翔さん決定 04:1x・問 C-009 の 2）。
+            # 案件で地上部の行にしたい時は、部材表の部位区分で戻せる（直す前の区分は記録に残し、取り消しで戻す）
+            target = item.get("to_location") or FOUNDATION_LOCATION
+            current = getattr(member.location_type, "value", member.location_type)
+            if current != target:
+                change["location_type"] = target
+                expected["location_type"] = current
+                entry["before_location"], entry["after_location"] = current, target
         elif item.get("change") == "size":
             # 独立基礎の幅と奥行を伏図の寸法線の値にする（2026-11-24）。中心と高さは動かさない
             if (abs(float(member.width or 0.0) - float(item["from_w_m"])) > 1e-6
@@ -843,6 +852,10 @@ async def undo_watch_fix(
             # 縦横を直した記録（独立基礎の縦横と伏図の寸法線）は、縦横も戻す
             changes.update(entry["before_dims"])
             expected.update(entry["after_dims"])
+        if entry.get("before_location") and entry.get("after_location"):
+            # 部位区分を変えた記録（高さの無い柱の下の基礎柱を基礎部の行に）は、区分も戻す
+            changes["location_type"] = entry["before_location"]
+            expected["location_type"] = entry["after_location"]
         if entry.get("before_z") and entry.get("after_z"):
             # 直す前に採用の高さの記録が無かった部材は、input_review を外しても中心の高さが戻らないので、高さも戻す
             changes.update(entry["before_z"])

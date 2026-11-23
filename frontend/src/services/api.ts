@@ -217,15 +217,16 @@ export const batchImportApi = {
     },
 };
 
-// 積算の設定（2026-11-11）。案件ごとに選ぶ 5 つの扱い。既定は公共建築数量積算基準どおり。
+// 積算の設定（2026-11-11）。案件ごとに選ぶ 6 つの扱い。既定は公共建築数量積算基準どおり。
 // 保存は PUT /api/projects/{id} の settings（浅い上書き）。null を送るとそのキーを既定に戻す
-// 最下階の柱と基礎柱（lowest_column_bottom）は 2026-11-14 に足した
+// 最下階の柱と基礎柱（lowest_column_bottom）は 2026-11-14 に、土間が接する基礎梁の側面（slab_beam_contact）は 2026-11-24 に足した
 export interface CalculationSettingValues {
     structure_type: 'rahmen' | 'wall';
     same_type_order: 'ew_first' | 'ns_first';
     foundation_beam_column: 'column_through' | 'beam_through';
     cross_floor_contacts: boolean;
     lowest_column_bottom: 'standard' | 'beam_top' | 'floor';
+    slab_beam_contact: 'deduct' | 'keep';
 }
 export type CalculationSettingKey = keyof CalculationSettingValues;
 /** 積算準備の calculation_settings 項目。value は今の扱い、default は基準どおりの既定 */

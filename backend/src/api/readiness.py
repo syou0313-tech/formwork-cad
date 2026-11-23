@@ -93,6 +93,21 @@ async def _org_project(db: AsyncSession, project_id: UUID, org_id: UUID) -> Proj
     return project
 
 
+async def _slab_beam_contact_members(db: AsyncSession, project_id: UUID) -> dict | None:
+    """土間（形の計算の補正層と同じ見分け方）と基礎梁の数。どちらかが 0 なら None"""
+    from src.services.spatial_calculation_service_v2 import LATE_SLAB_CONDITION_SQL
+
+    row = (await db.execute(text(f"""
+        SELECT COUNT(*) FILTER (WHERE {LATE_SLAB_CONDITION_SQL}) AS slabs,
+               COUNT(*) FILTER (WHERE m.type = 'FGB') AS beams
+        FROM members m JOIN floors f ON f.id = m.floor_id
+        WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
+    """), {"pid": str(project_id)})).one()
+    if not row.slabs or not row.beams:
+        return None
+    return {"slabs": int(row.slabs), "beams": int(row.beams)}
+
+
 @router.get("/projects/{project_id}/readiness")
 async def get_readiness(
     project_id: UUID,
@@ -165,6 +180,9 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
         "hint_ja": calculation_settings_summary(settings_now),
         "settings": {key: {"value": resolved[key], "default": default}
                      for key, default in QUANTITY_OPTION_DEFAULTS.items()},
+        # 土間と基礎梁の両方がある案件だけ「土間は基礎梁の後に打ちますか」を問いの一覧に個別に出す（2026-11-24・問 C-008）。
+        # 部材の数だけ（接しているかは計算の根拠が持つ）。どちらかが無ければ None（聞かない）
+        "slab_beam_contact_members": await _slab_beam_contact_members(db, project_id),
     })
 
     # --- 底盤の可能性がある床板（2026-11-11） ---

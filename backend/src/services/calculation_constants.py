@@ -259,6 +259,22 @@ def resolve_lowest_column_bottom(settings) -> str:
     return raw if isinstance(raw, str) and raw in LOWEST_COLUMN_CHOICES else LOWEST_COLUMN_STANDARD
 
 
+# 土間と基礎梁の取り合い（2026-11-24・翔さん決定 04:1x「仕様で数字が変わる選び方は製品の中で案件ごとに聞く」・問 C-008）。
+# Project.settings.slab_beam_contact。既定は基準どおり（基礎梁がさきの部分・土間があとの部分で、基礎梁の側面のうち
+# 土間が接する所は接続部として引く。通則(2)2)「梁と床板」）。土間を基礎梁の後に打つ（後打ち）現場で、その所に型枠が
+# 要る時は "keep"（引かない）を選ぶ。効くのは基礎梁（FGB）の面に土間が接する所だけ。土間とみなすのは、種類 DOM・
+# 底面を「計上しない」にした床板・取込で地盤の上と読んだ床板（底面の扱いが未設定）。底盤（'base'）は基礎なので当てない。
+SLAB_BEAM_CONTACT_DEDUCT = "deduct"
+SLAB_BEAM_CONTACT_KEEP = "keep"
+SLAB_BEAM_CONTACT_CHOICES = (SLAB_BEAM_CONTACT_DEDUCT, SLAB_BEAM_CONTACT_KEEP)
+
+
+def resolve_slab_beam_contact(settings) -> str:
+    """土間が接する基礎梁の側面を引くか（未設定・不正値は基準どおり 'deduct'）"""
+    raw = (settings or {}).get("slab_beam_contact")
+    return raw if isinstance(raw, str) and raw in SLAB_BEAM_CONTACT_CHOICES else SLAB_BEAM_CONTACT_DEDUCT
+
+
 def geometry_option_params(settings) -> dict:
     """幾何計算の SQL に渡す案件設定（バインド変数 ns_first・cross_floor・wall_structure・column_through）"""
     return {
@@ -332,6 +348,7 @@ QUANTITY_OPTION_DEFAULTS = {
     "foundation_beam_column": FOUNDATION_BEAM_COLUMN_THROUGH,
     "cross_floor_contacts": True,
     "lowest_column_bottom": LOWEST_COLUMN_STANDARD,
+    "slab_beam_contact": SLAB_BEAM_CONTACT_DEDUCT,
 }
 QUANTITY_OPTION_CHOICES = {
     "structure_type": STRUCTURE_TYPES,
@@ -339,6 +356,7 @@ QUANTITY_OPTION_CHOICES = {
     "foundation_beam_column": FOUNDATION_BEAM_COLUMN_CHOICES,
     "cross_floor_contacts": (True, False),
     "lowest_column_bottom": LOWEST_COLUMN_CHOICES,
+    "slab_beam_contact": SLAB_BEAM_CONTACT_CHOICES,
 }
 QUANTITY_OPTION_TITLES = {
     "structure_type": "構造の種類",
@@ -346,6 +364,7 @@ QUANTITY_OPTION_TITLES = {
     "foundation_beam_column": "基礎梁と柱の取り合い",
     "cross_floor_contacts": "別の階に登録した部材との重なり・接続",
     "lowest_column_bottom": "最下階の柱と基礎柱",
+    "slab_beam_contact": "土間が接する基礎梁の側面",
 }
 QUANTITY_OPTION_LABELS = {
     "structure_type": {STRUCTURE_TYPE_RAHMEN: "ラーメン構造", STRUCTURE_TYPE_WALL: "壁式構造"},
@@ -359,6 +378,10 @@ QUANTITY_OPTION_LABELS = {
         LOWEST_COLUMN_BEAM_TOP: "最下階の柱は基礎梁上面から・基礎柱は数えない",
         LOWEST_COLUMN_FLOOR: "柱は階の床から（基礎梁上面から延ばさない）",
     },
+    "slab_beam_contact": {
+        SLAB_BEAM_CONTACT_DEDUCT: "引く（土間は基礎梁と同時か先に打つ・接続部）",
+        SLAB_BEAM_CONTACT_KEEP: "引かない（土間は基礎梁の後に打つ・後打ち）",
+    },
 }
 # 不正値の 422 の文言（PUT /api/projects/{id}）
 QUANTITY_OPTION_ERRORS = {
@@ -368,17 +391,19 @@ QUANTITY_OPTION_ERRORS = {
     "cross_floor_contacts": "別の階の部材との重なりの判定は true か false を指定してください",
     "lowest_column_bottom": ("最下階の柱と基礎柱は standard（基準どおり）・beam_top（基礎柱は数えない）・"
                              "floor（階の床から）のどれかを指定してください"),
+    "slab_beam_contact": "土間が接する基礎梁の側面は deduct（引く）か keep（引かない・後打ち）を指定してください",
 }
 
 
 def resolve_calculation_options(settings) -> dict:
-    """5 つの積算の設定の、計算に使う値（未設定・不正値は既定）"""
+    """6 つの積算の設定の、計算に使う値（未設定・不正値は既定）"""
     return {
         "structure_type": resolve_structure_type(settings),
         "same_type_order": resolve_same_type_order(settings),
         "foundation_beam_column": resolve_foundation_beam_column(settings),
         "cross_floor_contacts": resolve_cross_floor(settings),
         "lowest_column_bottom": resolve_lowest_column_bottom(settings),
+        "slab_beam_contact": resolve_slab_beam_contact(settings),
     }
 
 

@@ -122,9 +122,15 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 # 2026-11-19（第 17 回・上の 2 つの統合）翔さんの答え（開口の空きは接続でない＝(a) 数える）で feat/wall-opening-voids を
 #   feat/wall-bands へ統合した。2 つの直しは別の関数（_apply_concrete_geometry と接続の範囲）で、手で直した所は無い（自動の統合）。
 #   部材の式・しきい値・丸めは変えていない。孤立した直方体の照合の結果は変わらない。
+# 2026-11-24（第 105 回・決定 16・問 C-008）calculation_constants.py を見直して更新: 足したのは案件の設定
+#   「土間が接する基礎梁の側面」（SLAB_BEAM_CONTACT_*・resolve_slab_beam_contact）と、積算の設定の表 4 つ・
+#   resolve_calculation_options への 1 項目だけ（git diff の削除行は docstring の「5 つ」→「6 つ」の 1 行）。
+#   積算式 A（estimation_service・bottom_formwork・formwork_result・jis_round）はどれも使わない。効くのは形の計算 B の
+#   補正層（spatial_calculation_service_v2）で、既定（引く）の数量は変わらない。孤立した直方体の照合の結果は変わらない。
+#   仕様書 formwork_calculation_explanation.md は 2.3d（この設定の 1 節）を足しただけ（RULE_DOCUMENTS の指紋を更新）。
 _CODE = {
     "services/estimation_service.py": "3a668ba2ccb5fd38265444e92672194f888b54296a8f45359a443297c474b6d7",
-    "services/calculation_constants.py": "ca98636416bce50d7babc3916198f9ddb678308c1037a2756a00d4d84a574712",
+    "services/calculation_constants.py": "4c9937c7815fe14da106d26e267dfaf9b159be50695bdad8a9ac491ca535db19",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
@@ -134,7 +140,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "2498a1bc34a41a969525ca587144123017c6610f6e5a4f93d91b70e06b6f797c"},
+     "sha256": "bbd039ac156e1395dba81affa78138f491f8a8ee7645819814edb7b15e6c74c0"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]
