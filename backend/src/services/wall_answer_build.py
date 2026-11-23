@@ -10,6 +10,10 @@
 - 上下の面の切れ端のうち、端の柱の際の何も無い空きで、その柱の壁の向きの大きさより短い物は、面が柱の面まで続く
   とみなして作り、``bridged`` に ``end_gap`` を付けて残す（2026-11-22・優先表 C5。梁・床板が柱の面の手前で止まって
   読まれた所。計画 §10・§20）。区間の途中の空き・別の高さの部材が入る空き・柱の無い端の空きは今までどおり聞く。
+- 下の天端が区間の中で段になる時（床板の天端 FL と FL−10 など）は、段の上の部材が一番低い天端まで届いて壁の下に
+  空きが残らなければ、一番低い天端から 1 枚で立て、``bottom_steps`` に残す（2026-11-23 第 89 回・計画 §28）。段の上の
+  部材は壁より先の部分なので重なりは壁から引かれ（形の計算 B・独立の手計算）、側面は段どおりに測られる。重なりは
+  壁の下端にあり、腰壁の上の開口と交わらない（交わる時の体積の守りは `estimation_service._overlap_inside_openings`）。
 - 端の柱が壁の下端まで届くかは、柱の下端から、柱の平面に重なり上下につながる下の部材（柱と梁の仕口）の下端までを
   柱のコンクリートとみなして測る（``_joint_bottom``・2026-11-23 第 80 回）。直交する梁の天端が FL で柱がそこに立ち、
   壁の下の梁・床板が FL−10・FL−100 の時、壁の端の面は仕口のコンクリートに当たる。閉じた所は ``joint_closed`` に残す。
@@ -136,8 +140,17 @@ def _face_level(boxes: list[Box], footprint, upper: bool, axis: str = "x",
     level = min(b.z0 for b in hits) if upper else max(b.z1 for b in hits)
     same = [b for b in hits if abs((b.z0 if upper else b.z1) - level) <= TOL]
     pieces = _gaps(footprint.difference(unary_union([_plan_of(b) for b in same])), footprint, axis, with_parts=True)
+    gaps, opened = _bridge(pieces, hits, _along_length(footprint, axis), ends)
+    if opened:
+        return None, "uneven", _levels(hits, footprint, upper), gaps
+    return level, None, [], gaps
+
+
+def _bridge(pieces: list[Any], hits: list[Box], length: float,
+            ends: tuple[float, float] | None) -> tuple[list[dict[str, Any]], bool]:
+    """切れ端（``_gaps`` の with_parts）のうち、細い物・端の柱の際の何も無い空き（``end_gap``）・区間の途中の何も無い
+    継ぎ目（``seam``）をつなぐ（決めは ``_face_level``）。戻り値は切れ端の一覧と、つながない切れ端が残るか"""
     gaps = [g for g, _part in pieces]
-    length = _along_length(footprint, axis)
     for gap, part in pieces:
         if gap["thin"] or any(_plan_of(b).intersection(part).area > TOL * TOL for b in hits):
             continue                                   # 細い（もうつなぐ）・何かの部材が入っている（段差）
@@ -147,9 +160,29 @@ def _face_level(boxes: list[Box], footprint, upper: bool, axis: str = "x",
                 gap["end_gap"] = side
         elif _mid(gap, length) and gap["length"] < INTENDED_GAP_MIN_M - TOL * TOL:
             gap["seam"] = True
-    if any(not g["thin"] and "end_gap" not in g and "seam" not in g for g in gaps):
-        return None, "uneven", _levels(hits, footprint, upper), gaps
-    return level, None, [], gaps
+    return gaps, any(not g["thin"] and "end_gap" not in g and "seam" not in g for g in gaps)
+
+
+def _stepped_bottom(boxes: list[Box], footprint, axis: str,
+                    ends: tuple[float, float] | None) -> tuple[float, list[dict[str, Any]]] | None:
+    """下の天端が区間の中で段になる時に、一番低い天端から壁を立てられるか（2026-11-23 第 89 回・計画 §28）。
+
+    段の上の部材（床板・梁・基礎梁・基礎）は、躯体の区分の順序で壁より先の部分なので、壁の箱が一番低い天端まで
+    下りて段の上の部材に重なっても、重なりは壁から引かれる（形の計算 B と独立の手計算は、壁の側面を段どおりに測る）。
+    立てられるのは、壁の平面の矩形の真下を、一番低い天端まで届く部材（下端が一番低い天端以下）が覆う時だけ
+    （覆わない所が残ると、壁が何も無い所へ下りる）。切れ端のつなぎは ``_face_level`` と同じ（``_bridge``）。
+    戻り値: (一番低い天端, 切れ端) か None"""
+    hits = [b for b in boxes if _plan_of(b).intersection(footprint).area > TOL * TOL]
+    # 一番低い天端は、上から見える面（``_levels``）の中で一番低い高さ。ほかの部材の真下に隠れた部材の天端
+    # （基礎梁の下の基礎など）までは下りない
+    seen = [level["z"] for level in _levels(hits, footprint, upper=False) if level["z"] is not None]
+    if not seen:
+        return None
+    low = min(seen)
+    filled = [b for b in hits if b.z0 <= low + TOL]
+    pieces = _gaps(footprint.difference(unary_union([_plan_of(b) for b in filled])), footprint, axis, with_parts=True)
+    gaps, opened = _bridge(pieces, hits, _along_length(footprint, axis), ends)
+    return None if opened else (low, gaps)
 
 
 def _mid(gap: dict[str, Any], length: float) -> bool:
@@ -597,6 +630,15 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
     # 端の柱の際の何も無い空き（柱の大きさより短い）は、面が柱の面まで続くとみなす（``_face_level`` の ends）
     ends = (_column_size(start_cols, axis), _column_size(end_cols, axis))
     z0, why0, levels0, gaps0 = _face_level(below, footprint, upper=False, axis=axis, ends=ends)
+    steps: dict[str, Any] | None = None
+    if z0 is None and why0 == "uneven" and answer.kind in STEPPED_BOTTOM_KINDS and (
+            answer.kind == "full" or answer.koshi_from == "floor"):
+        # 下の天端の段: 段の上の部材が一番低い天端まで届けば、一番低い天端から 1 枚で立てる（``_stepped_bottom``）。
+        # 腰壁を壁の下端から測る答えは、どの天端から測るかが決まらないので聞く。垂壁は垂壁だけの形で作る
+        stepped = _stepped_bottom(below, footprint, axis, ends)
+        if stepped is not None:
+            steps = {"from": round(stepped[0], ROUND), "levels": levels0}
+            z0, gaps0 = stepped
     if z0 is None:
         return _ask("no_bottom" if why0 == "none" else "uneven_bottom",
                     "壁の下に床板・梁の天端が無い" if why0 == "none"
@@ -674,6 +716,8 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
         extra["joint_closed"] = joint_closed      # 端の柱の下端から仕口の下端まで閉じた所（根拠・作る値は変えない）
     if alone is not None:
         extra["koshi_only"] = alone["koshi_only"]  # 腰壁の部分だけで作った（上の開口・一番低い下端）
+    if steps is not None:
+        extra["bottom_steps"] = steps              # 下の天端の段の上に、一番低い天端から立てた（高さごとの割合）
     wall = {
         "pos_x": round((wall_box.x0 + wall_box.x1) / 2, ROUND), "pos_y": round((wall_box.y0 + wall_box.y1) / 2, ROUND),
         "pos_z": round((z0 + z1) / 2, ROUND), "width": round(wall_box.x1 - wall_box.x0, ROUND),
@@ -697,6 +741,11 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
                  "hi": {"face": round(hi - a1, ROUND), "column": bool(end_cols)}},
         **extra,
     }
+
+
+# 下の天端の段の上に一番低い天端から立てる壁の種類（``_stepped_bottom``）。垂壁は下の天端が数量に効かないので、
+# 垂壁だけの形（``_build_tare_only``）で作る（開口の中に段の上の部材との重なりを作らない）
+STEPPED_BOTTOM_KINDS = frozenset({"full", "koshi", "koshi_tare"})
 
 
 # 床から梁の下までの 1 枚が作れない時に、腰壁の答えなら腰壁の部分だけで作り直す理由（上の面の高さが変わる）。

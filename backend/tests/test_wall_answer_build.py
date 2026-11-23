@@ -89,8 +89,9 @@ def test_slab_and_beam_with_the_same_top_cover_the_bottom_together():
     ({"above": (Box(0.3, 4.3, -0.05, 0.05, 3.0, 3.6),)}, "uneven_top"),
     ({"above": ()}, "no_top"),
     ({"below": ()}, "no_bottom"),
-    # 床の天端が区間の中で変わる（段差）
-    ({"below": (Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0), Box(2.0, 5.6, -2.0, 2.0, -0.2, 0.15))}, "uneven_bottom"),
+    # 床の天端が区間の中で変わり、高い方の部材が低い天端まで届かない（壁の下に空きが残る段差。届く段差は 1 枚で
+    # 立てる・2026-11-23 第 89 回の試験 test_stepped_bottom_*）
+    ({"below": (Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0), Box(2.0, 5.6, -2.0, 2.0, 0.05, 0.15))}, "uneven_bottom"),
     # 端の柱が梁の下端まで無い
     ({"columns": [COLS[0], Box(4.3, 4.9, -0.3, 0.3, 0.0, 2.5)]}, "short_column"),
     # 既にある壁と重なる（再回答で作り直す時は、呼ぶ側が自分の壁を外して渡す）
@@ -645,8 +646,8 @@ def test_gaps_within_the_contact_reach_are_bridged(below, above, bridged):
     # 同じ高さの 2 本の梁の継ぎ目が 20mm 以上（意図して空けるすき間＝構造スリットの大きさ。下の継ぎ目の試験の境目）
     ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.02, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 20mm"),
     ((Y_SLAB,), (Box(-0.2, 0.2, 0.3, 2.0, 3.0, 3.6), Box(-0.2, 0.2, 2.025, 4.3, 3.0, 3.6)), "uneven_top", "継ぎ目の 25mm"),
-    # 細い切れ端と太い切れ端が両方ある時は聞く（細い方もつながない）
-    ((Box(-2.0, 2.0, 0.4, 4.299, -0.2, 0.0), Box(-2.0, 2.0, -1.0, 0.4, -0.4, -0.2)), (Y_BEAM,), "uneven_bottom",
+    # 細い切れ端と太い切れ端が両方ある時は聞く（細い方もつながない。高い方の床板は低い天端 −0.2 まで届かない）
+    ((Box(-2.0, 2.0, 0.4, 4.299, -0.1, 0.0), Box(-2.0, 2.0, -1.0, 0.4, -0.4, -0.2)), (Y_BEAM,), "uneven_bottom",
      "端の 1mm と始めの 100mm"),
 ])
 def test_gaps_wider_than_the_contact_reach_are_asked(below, above, code, why):
@@ -683,8 +684,8 @@ def test_empty_seams_shorter_than_an_intended_gap_are_bridged(below, above, brid
     # 継ぎ目の下に別の高さの部材がある（段差。何も無い空きではない）
     ({"below": (Box(-2.0, 2.0, -1.0, 2.0, -0.2, 0.0), Box(-2.0, 2.0, 2.01, 5.6, -0.2, 0.0),
                 Box(-2.0, 2.0, 1.99, 2.02, -0.5, -0.3))}, "uneven_bottom", "10mm の継ぎ目の下に天端 −0.3 の部材"),
-    # 継ぎ目の両側の高さが違う（一番近い面が片側だけ）
-    ({"below": (Box(-2.0, 2.0, -1.0, 2.0, -0.2, 0.0), Box(-2.0, 2.0, 2.004, 5.6, -0.25, -0.05))}, "uneven_bottom",
+    # 継ぎ目の両側の高さが違う（一番近い面が片側だけ）で、高い方の床板が低い天端 −0.05 まで届かない
+    ({"below": (Box(-2.0, 2.0, -1.0, 2.0, -0.03, 0.0), Box(-2.0, 2.0, 2.004, 5.6, -0.25, -0.05))}, "uneven_bottom",
      "4mm の継ぎ目の先が 50mm 低い"),
     # 細い継ぎ目と途中の 100mm の空きが両方ある時は聞く
     ({"above": (Box(-0.2, 0.2, 0.3, 1.0, 3.0, 3.6), Box(-0.2, 0.2, 1.004, 2.0, 3.0, 3.6),
@@ -731,8 +732,8 @@ def test_empty_gaps_against_an_end_column_shorter_than_the_column_are_bridged(be
     # 空きが区間の途中（柱の際でない）
     ({"below": (Box(-2.0, 2.0, -1.0, 2.0, -0.2, 0.0), Box(-2.0, 2.0, 2.1, 5.6, -0.2, 0.0))}, "uneven_bottom",
      "途中の 100mm"),
-    # 柱の際の空きの下に別の高さの部材がある（段差。何も無い空きではない）
-    ({"below": (Box(-2.0, 2.0, 0.4, 5.6, -0.2, 0.0), Box(-2.0, 2.0, -1.0, 0.4, -0.4, -0.2))}, "uneven_bottom",
+    # 柱の際の空きの下に別の高さの部材がある（段差。何も無い空きではない。高い方の床板は −0.2 まで届かない）
+    ({"below": (Box(-2.0, 2.0, 0.4, 5.6, -0.1, 0.0), Box(-2.0, 2.0, -1.0, 0.4, -0.4, -0.2))}, "uneven_bottom",
      "始めの 100mm の下に天端 −0.2 の部材"),
     # 壁の長さいっぱいの片側の帯（両端に届く・柱の大きさより長い）
     ({"above": (Box(-0.0975, 0.2, 0.3, 4.3, 3.0, 3.6),)}, "uneven_top", "片側の 2.5mm の帯"),
@@ -909,9 +910,16 @@ def test_tare_that_cannot_be_the_hanging_part_alone_keeps_the_first_question(kwa
 
 
 def test_only_tare_answers_fall_back_and_tare_with_one_inner_box_keeps_the_opening_form():
+    # 腰壁・腰壁＋垂壁は垂壁だけの形へ回らない。STEP_SLABS の高い方の床板（下端 −0.05）は低い天端 0 まで届くので、
+    # 段の上に一番低い天端から 1 枚で立てる（2026-11-23 第 89 回）。届かない段は聞く（下の 2 行）
     koshi = _build(WallAnswer("koshi", koshi=0.9), below=STEP_SLABS)
-    assert koshi["code"] == "uneven_bottom" and "tare_only" not in koshi
+    assert koshi["status"] == "build" and koshi["bottom_steps"]["from"] == 0.0 and "tare_only" not in koshi
     both = _build(WallAnswer("koshi_tare", koshi=0.9, tare=0.6), below=STEP_SLABS)
+    assert both["status"] == "build" and both["bottom_steps"]["from"] == 0.0 and "tare_only" not in both
+    floating = (STEP_SLABS[0], Box(2.0, 5.6, -2.0, 2.0, 0.05, 0.15))
+    koshi = _build(WallAnswer("koshi", koshi=0.9), below=floating)
+    assert koshi["code"] == "uneven_bottom" and "tare_only" not in koshi
+    both = _build(WallAnswer("koshi_tare", koshi=0.9, tare=0.6), below=floating)
     assert both["code"] == "uneven_bottom" and "tare_only" not in both
     plain = _build(WallAnswer("tare", tare=0.6))
     assert plain["opening"] is not None and "tare_only" not in plain
@@ -1093,9 +1101,14 @@ def test_only_koshi_answers_fall_back_to_the_low_part_and_the_bottom_still_has_t
     for answer in (WallAnswer("full"), WallAnswer("koshi_tare", koshi=0.9, tare=0.6)):
         got = _build(answer, above=STEP_BEAMS)
         assert got["code"] == "uneven_top" and "koshi_only" not in got, got
-    # 下の天端が変わる腰壁は前のまま聞く（腰壁の高さが下で決まる）
-    uneven = _build(WallAnswer("koshi", koshi=0.9), below=STEP_SLABS, above=STEP_BEAMS)
+    # 下の天端の段で、高い方の部材が低い天端まで届かない腰壁は前のまま聞く（腰壁の高さが下で決まる）
+    floating = (STEP_SLABS[0], Box(2.0, 5.6, -2.0, 2.0, 0.05, 0.15))
+    uneven = _build(WallAnswer("koshi", koshi=0.9), below=floating, above=STEP_BEAMS)
     assert uneven["code"] == "uneven_bottom" and "koshi_only" not in uneven
+    # 届く段（STEP_SLABS）は、一番低い天端 0 から腰壁の上端 0.9 までの腰壁だけの形で作る（2026-11-23 第 89 回）
+    stepped = _build(WallAnswer("koshi", koshi=0.9), below=STEP_SLABS, above=STEP_BEAMS)
+    assert stepped["status"] == "build" and stepped["box"] == Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9), stepped
+    assert stepped["bottom_steps"]["from"] == 0.0 and stepped["koshi_only"]["full_code"] == "uneven_top"
     # 上が 1 つの高さなら前のまま 1 枚＋開口
     plain = _build(WallAnswer("koshi", koshi=0.9))
     assert plain["opening"] is not None and "koshi_only" not in plain
@@ -1146,3 +1159,80 @@ async def test_low_part_alone_calculates_like_the_wall_with_the_opening_for_ever
     form, volume = 2 * 4.0 * 0.9, 0.2 * 4.0 * 0.9
     assert alone["W"] == (pytest.approx(round(form, 2)), pytest.approx(form, abs=1e-6),
                           pytest.approx(round(volume, 3)))
+
+
+# --- 下の天端の段（2026-11-23 第 89 回・優先表 C5 の ② 地上の壁の残り・計画 §28）---------------------------------------
+# 岐阜の腰壁の答えで、壁の下の床板の天端が FL と FL−10 で区間の中で分かれ「下が変わる」で聞いていた（5 区間）。
+# 段の上の部材（床板・梁・基礎梁・基礎）は躯体の区分の順序で壁より先の部分なので、壁を一番低い天端から立てて重ねても
+# 重なりは壁から引かれ、側面は段どおりに測られる。段の上の部材が一番低い天端まで届く（壁の下に空きが残らない）時だけ。
+# 独立期待値: 柱の面 0.3〜4.3。床板 S1 の天端 0（0.3〜2.0 の 1.7m）・床板 S2 の天端 −0.01（2.0〜4.3 の 2.3m）。
+STEP_COLS = [Box(-0.3, 0.3, -0.3, 0.3, -0.2, 3.6), Box(4.3, 4.9, -0.3, 0.3, -0.2, 3.6)]
+STEP_S1 = Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0)
+STEP_S2 = Box(2.0, 5.6, -2.0, 2.0, -0.2, -0.01)
+
+
+@pytest.mark.parametrize("answer, opening", [
+    # 腰壁 0.9（FL 0 から）: 壁の下端 −0.01 から 0.91 の所に開口（高さ 3.0 − 0.9 = 2.1）
+    (WallAnswer("koshi", koshi=0.9), {"offset_x": 0.0, "offset_z": 0.91, "width": 4.0, "height": 2.1}),
+    (WallAnswer("koshi_tare", koshi=0.9, tare=0.6), {"offset_x": 0.0, "offset_z": 0.91, "width": 4.0, "height": 1.5}),
+    (WallAnswer("full"), None),
+])
+def test_stepped_bottom_builds_one_wall_from_the_lowest_top(answer, opening):
+    got = _build(answer, columns=STEP_COLS, below=(STEP_S1, STEP_S2))
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, -0.01, 3.0)
+    assert got["inner"] == {"length": 4.0, "height": 3.01, "bottom": -0.01, "top": 3.0}
+    assert got["opening"] == opening
+    # 段の高さごとの割合（近い順＝高い方から）を根拠に残す
+    assert got["bottom_steps"] == {"from": -0.01, "levels": [{"z": 0.0, "share": 0.425}, {"z": -0.01, "share": 0.575}]}
+
+
+@pytest.mark.parametrize("kwargs, answer, why", [
+    # 高い方の床板の下端が低い天端より上（壁の下の 2.0〜4.3 でなく 0.3〜2.0 に空きが残る）
+    ({"below": (Box(-1.0, 2.0, -2.0, 2.0, 0.005, 0.15), STEP_S2)}, WallAnswer("full"), "高い方が −0.01 まで届かない"),
+    # 低い方の部材が区間の一部だけで、残りは何も無い
+    ({"below": (Box(-1.0, 2.0, -2.0, 2.0, -0.2, 0.0), Box(3.0, 5.6, -2.0, 2.0, -0.2, -0.01))}, WallAnswer("full"),
+     "2.0〜3.0 に何も無い"),
+    # 低い方の床板の真下に隠れた基礎（天端 −0.5）の天端までは下りない（見える面は 0 と −0.01）。高い方の床板は
+    # −0.01 までしか届かないので空きが残るとみなさず、見える一番低い天端 −0.01 から立てる → この形は作る（下の試験）
+    # 腰壁を壁の下端から測る答え（どちらの天端から測るかが決まらない）
+    ({}, WallAnswer("koshi", koshi=0.9, koshi_from="bottom"), "壁の下端から"),
+])
+def test_stepped_bottom_that_leaves_a_void_or_an_unclear_datum_is_still_asked(kwargs, answer, why):
+    args = {"columns": STEP_COLS, "below": (STEP_S1, STEP_S2), **kwargs}
+    got = _build(answer, **args)
+    assert got["status"] == "ask" and got["code"] == "uneven_bottom", why
+    assert "bottom_steps" not in got
+
+
+def test_stepped_bottom_is_not_used_for_a_hanging_wall():
+    # 垂壁は下の天端が数量に効かないので、段の上に 1 枚＋開口を立てず、垂壁だけの形で作る（開口の中に重なりを作らない）
+    got = _build(WallAnswer("tare", tare=0.6), columns=STEP_COLS, below=(STEP_S1, STEP_S2))
+    assert got["status"] == "build", got
+    assert "bottom_steps" not in got and got["tare_only"]["full_code"] == "uneven_bottom"
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, 2.4, 3.0)
+
+
+async def test_stepped_bottom_wall_is_measured_along_the_steps(async_db_session, test_organization, test_user):
+    """一番低い天端から立てた腰壁を全計算に通す。形の計算 B（採用値）は、先の部分の床板 S1 との重なりを引いて側面を
+    段どおりに測る（手計算: 片面 1.7×0.9 + 2.3×0.91 = 3.623・両面 7.246）。体積も段どおり（0.2×3.623）で計算の誤りにならない。
+    積算式 A は箱の高さで測るので、重なりの側面 2×1.7×0.01 = 0.034 だけ多い（A の壁の式の限り・参考の値）"""
+    got = _build(WallAnswer("koshi", koshi=0.9), columns=STEP_COLS, below=(STEP_S1, STEP_S2))
+    assert got["status"] == "build", got
+    frame = [(f"C{i}", "COL", c, None) for i, c in enumerate(STEP_COLS)] + [
+        ("S1", "SLB", STEP_S1, None), ("S2", "SLB", STEP_S2, None), ("G", "GIR", BEAM, None)]
+    out = await _calculated(async_db_session, test_organization, test_user, "段の上の腰壁",
+                            frame + [("W", "WAL", got["box"], got["opening"])])
+    a, b, volume = out["W"]
+    side = 1.7 * 0.9 + 2.3 * 0.91
+    assert b == pytest.approx(round(2 * side, 2))
+    assert volume == pytest.approx(round(0.2 * side, 3))
+    assert a == pytest.approx(round(2 * side + 2 * 1.7 * 0.01, 2))
+
+
+def test_stepped_bottom_starts_at_the_lowest_visible_top_not_a_hidden_member():
+    # 低い方の床板 S2 の真下に基礎（天端 −0.5）が隠れている。壁は見える一番低い天端 −0.01 から立てる
+    footing = Box(2.5, 4.0, -1.0, 1.0, -1.0, -0.5)
+    got = _build(WallAnswer("full"), columns=STEP_COLS, below=(STEP_S1, STEP_S2, footing))
+    assert got["status"] == "build", got
+    assert got["bottom_steps"]["from"] == -0.01 and got["inner"]["bottom"] == -0.01

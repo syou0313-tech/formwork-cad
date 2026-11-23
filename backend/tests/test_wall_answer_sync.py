@@ -540,6 +540,18 @@ def test_tare_that_cannot_be_the_hanging_part_keeps_the_question_and_says_why():
     assert ask["code"] == "uneven_bottom" and ask["tare_only"]["code"] == "no_top"
 
 
+def test_koshi_over_a_stepped_bottom_is_created_from_the_lowest_top_with_the_steps_on_the_mark():
+    # 2026-11-23 第 89 回: 下の基礎梁の天端 4.0（b1）と 4.1（b2）。b2 の下端 3.5 は 4.0 まで届くので、4.0 から大梁の下端 7.3 まで
+    # 1 枚で立てる（b2 との重なりは先の部分の基礎梁が壁から引く）。根拠に段の高さごとの割合を残す
+    got = _plan({KEY: _answer("koshi", koshi_mm=900.0)}, members=STEP_MEMBERS)
+    assert got["asks"] == [], got["asks"]
+    (made,) = got["create"]
+    assert made["values"]["height"] == pytest.approx(3.3)
+    assert made["mark"]["inner"]["bottom"] == pytest.approx(4.0)
+    steps = made["mark"]["bottom_steps"]
+    assert steps["from"] == pytest.approx(4.0) and [round(level["z"], 4) for level in steps["levels"]] == [4.1, 4.0]
+
+
 # 腰壁の部分だけで作る（2026-11-23 第 88 回）: 上の大梁の下端が区間の中で 7.3 と 7.0 に分かれる（1 枚は uneven_top）
 STEP_TOP_MEMBERS = [FRAME_MEMBERS[0], FRAME_MEMBERS[1], FRAME_MEMBERS[2],
                     _m("g1", "GIR", "f3", 2.7, 0.4, 0.7, 1.65, 0.0, -0.35),

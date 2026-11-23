@@ -378,6 +378,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             mark["tare_only"] = got["tare_only"]        # 垂壁の部分だけで作った（下の開口・端の種類・もとの聞く理由）
         if got.get("koshi_only"):
             mark["koshi_only"] = got["koshi_only"]      # 腰壁の部分だけで作った（上の開口・一番低い下端・もとの聞く理由）
+        if got.get("bottom_steps"):
+            mark["bottom_steps"] = got["bottom_steps"]  # 下の天端の段の上に一番低い天端から立てた（2026-11-23 第 89 回）
         if got.get("free_end"):
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
         if got.get("range"):
