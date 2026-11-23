@@ -15,6 +15,11 @@
    "source": "/home/syou/backups/formwork-cad/reread-20261121/reread-db-after-import.sql.gz",
    "sha256": "34acad4d0b20d2816738bc954afb92ff3dc1ade4076162732f29a9d1d04ec9f8",
    "what": "同じ構造図一式（岐阜薬科大学）の構造図 14 頁を、2026-11-21 に今の製品（3850820）と実際の AI で隔離環境の新しい案件へ一括取込した直後の退避（優先表 C2 (2)）。人の答え・型枠の区分の決まり・元請の実績は入っていない"
+  },
+  "public-20261123T1726": {
+   "source": "/home/syou/backups/formwork-cad/answer-shelf/dumps/public-20261123T1726-yellowhat.sql.gz",
+   "sha256": "e375fc75b103488515a4cf9ddf08407fa9d95223e6dad8da4c4dfbc403a5e1a4",
+   "what": "公開環境の DB の読むだけの退避（2026-11-23 17:26 JST・秘書室）。檀社長が 2026-11-23 14:37 に公開の製品（0cafd25）で取り込んだ、初めての図面のイエローハット（基礎伏図 1 頁・65 部材・人の確認なし）を含む"
   }
  },
  "cases": [
@@ -126,6 +131,34 @@
    "optional": true,
    "confirm_as_read": {"default_level": true, "set_aside": true},
    "note": "2026-11-21 優先表 C2 (3): 人の答えを入れない率を測る案件。製品は人が確認していない読取の部材を計算しない（1 回目の流し 20261121T040508Z は全部材が未計算で 0%）ので、人の訂正なしの最小の操作として、読取確認の「まとめて確認」と同じ要求で読取をそのまま確認済みにする（2026-11-11 の実測 2 と同じ仮の扱い: 高さの決まりが読めなかった部材は製品の既定の高さ・寸法が足りない部材は外す。件数は記録に残る）。そのほかは人が何も入れない（見張りの「直す」・部材の更新・図面を読んだ答え・壁の答え・型枠の区分の決まり・実績のどれも入れない）。区分の決まりが無いので、区分ごとの比は既定の区分に寄る。人の答えを入れた率は前の読みの structural-set-2093 で測る（その答えは部材 ID・図面 ID で書かれていて、この読みの部材に当たらない）"
+  },
+  {
+   "id": "yellowhat-no-answers",
+   "title": "初めての図面のイエローハット（基礎伏図 1 頁・人の答えなし・内訳明細書あり）",
+   "dump": "public-20261123T1726",
+   "drawings": {"source": "/home/syou/backups/formwork-cad/answer-shelf/drawings/yellowhat", "match": "sha256", "what": "檀社長が公開の製品に取り込んだ図面の写し（中身の指紋が同じ・非公開）"},
+   "project": "4bee60ce-8077-4e9d-ad3d-c154b332ccec",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": {"path": "answers/yellowhat/bill.json", "source": "/home/syou/backups/formwork-cad/answer-shelf/answers/yellowhat/bill.json", "sha256": "a90d45bb088dd41f4de39773d854bf8da14186f26fe555f63e544c198ee37432"},
+   "baseline": null,
+   "confirm_as_read": {"default_level": true, "set_aside": true},
+   "note": "2026-11-23 優先表 決定 16: 初めての図面で人の答えなしにどこまで出るかの物差し（岐阜で直した事がほかの図面に効くか）。structural-set-reread-no-answers と同じ最小の操作（読取をそのまま確認済みにする・高さの決まりが読めない部材は製品の既定の高さ・寸法が足りない部材は外す）だけで、そのほかは人が何も入れない。正解は檀社長の会社の内訳明細書（基礎 327.8・1F 腰壁 133.5・1F 内部立上り 19.2・計 480.5㎡）。取込は公開の製品の版（0cafd25）のまま（読み直していない）"
+  },
+  {
+   "id": "yellowhat-as-imported",
+   "title": "初めての図面のイエローハットを、檀社長が取り込んだまま（人の確認 0 件・名前を挙げた時だけ流す）",
+   "dump": "public-20261123T1726",
+   "drawings": {"source": "/home/syou/backups/formwork-cad/answer-shelf/drawings/yellowhat", "match": "sha256", "what": "檀社長が公開の製品に取り込んだ図面の写し（中身の指紋が同じ・非公開）"},
+   "project": "4bee60ce-8077-4e9d-ad3d-c154b332ccec",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": {"path": "answers/yellowhat/bill.json", "source": "/home/syou/backups/formwork-cad/answer-shelf/answers/yellowhat/bill.json", "sha256": "a90d45bb088dd41f4de39773d854bf8da14186f26fe555f63e544c198ee37432"},
+   "baseline": null,
+   "optional": true,
+   "note": "2026-11-23 優先表 決定 16: 顧客の画面と同じ状態（65 部材すべて未確認）で今の版を当てる。秘書室の測り（de369b1・0㎡）を棚で再現し、計算されない理由を帳票の状態で残す"
   }
  ]
 }
