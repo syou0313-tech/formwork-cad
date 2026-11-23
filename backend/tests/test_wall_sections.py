@@ -174,7 +174,7 @@ def test_build_section_wall_face_thickens_columns_and_along_beams_but_not_upstan
     got = build_section(story, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
                         face_mm=730)
     assert got["status"] == "build"
-    assert got["used"]["thickened"] == {"columns": 2, "below": 1, "above": 1}
+    assert got["used"]["thickened"] == {"columns": 2, "below": 1, "above": 1, "below_off_line": 0, "above_off_line": 0}
     assert got["inner"]["length"] == pytest.approx(5.4) and got["inner"]["height"] == pytest.approx(3.3)
     # 立上りは延ばさない（延ばす選び方の時だけ延ばす）
     story_u = story_boxes(COLS + [upstand, GIR], FLOORS, 4.0)
@@ -184,6 +184,25 @@ def test_build_section_wall_face_thickens_columns_and_along_beams_but_not_upstan
     thick = build_section(story_u, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
                           face_mm=730, thicken_upstand=True)
     assert thick["used"]["thickened"]["below"] == 1 and thick["status"] == "build"
+
+
+def test_build_section_wall_face_finds_perimeter_beams_read_off_the_grid_line():
+    # 外周の基礎梁・大梁の芯が通り芯 0 から内へ 0.3 寄って読まれた（-0.5〜-0.1・通り芯をまたがない）。端の柱（-0.3〜0.3）に
+    # 重なるので、その通りの梁として腰壁面まで延ばして上下の面にする（計画 §26・2026-11-23 第 86 回）
+    section = WallSection("x", 0.63, 0.0, 6.0, 0.2)
+    fgb = ("FGB", Box(0.3, 5.7, -0.5, -0.1, 3.4, 4.0))
+    gir = ("GIR", Box(0.3, 5.7, -0.5, -0.1, 7.3, 8.0))
+    story = story_boxes(COLS + [fgb, gir], FLOORS, 4.0)
+    got = build_section(story, section, WallAnswer("koshi", koshi=0.65), place="wall_face", grid_line=0.0,
+                        face_mm=730)
+    assert got["status"] == "build", got
+    assert got["used"]["thickened"] == {"columns": 2, "below": 1, "above": 1, "below_off_line": 1, "above_off_line": 1}
+    # 手計算: 柱の面 0.3〜5.7（5.4）・基礎梁の天端 4.0〜大梁の下端 7.3（3.3）。梁が通り芯の上の時と同じ
+    assert got["inner"]["length"] == pytest.approx(5.4) and got["inner"]["height"] == pytest.approx(3.3)
+    # 腰壁面の帯でない（通り芯の上の壁）時は延ばさない（寄った梁の位置を推測で動かさない）
+    on_line = build_section(story, WallSection("x", 0.0, 0.0, 6.0, 0.2), WallAnswer("koshi", koshi=0.65),
+                            place="on_line", grid_line=0.0, face_mm=730)
+    assert on_line["status"] == "ask" and on_line["code"] == "no_bottom"
 
 
 # 区間の鍵（段A の A-2 の前段・2026-11-19）。頁の割合 → 図の座標: x = 100 × 割合、y = 10 − 100 × 割合

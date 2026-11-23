@@ -30,8 +30,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
 from src.services.calculation_constants import SMALL_OPENING_THRESHOLD
-from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, members_in_story,
-                                          stand_columns_on_feet, story_bounds, thicken_to_wall_face)
+from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, end_column_spans,
+                                          members_in_story, stand_columns_on_feet, story_bounds, thicken_to_wall_face)
 
 COLUMN_TYPES = ("COL",)
 WALL_TYPES = ("WAL",)
@@ -259,16 +259,27 @@ def boxes_for_section(story: StoryBoxes, section: WallSection, *, place: str | N
     out["columns"], n_cols = thicken_to_wall_face(columns, section, grid_line=grid_line, face=face)
     counts = {"columns": n_cols}
     beam_types = BEAM_TYPES + ((UPSTAND_TYPE,) if thicken_upstand else ())
+    # 通り芯から寄って読まれた外周の梁も、区間の端のその通りの柱に重なれば延ばす（§26・2026-11-23 第 86 回）
+    framing = end_column_spans(columns, section, grid_line=grid_line)
     for name, typed in (("below", below), ("above", above)):
         beam_typed = [(t, b) for t, b in typed if t in beam_types]
         beams, n = thicken_to_wall_face([b for _, b in beam_typed], section, grid_line=grid_line, face=face,
-                                        along_only=True)
+                                        along_only=True, framing=framing)
         counts[name] = n
+        # そのうち通り芯をまたがない（寄って読まれた）梁の数（根拠。延ばした箱は探すためだけ）
+        counts[f"{name}_off_line"] = sum(1 for (_, b), nb in zip(beam_typed, beams)
+                                         if nb != b and not _crosses_line(b, section.axis, grid_line))
         # thicken_to_wall_face は渡した順に 1 本ずつ返す。延ばした箱にも種類を付けて残す
         out[name] = [(t, nb) for (t, _), nb in zip(beam_typed, beams)] + [(t, b) for t, b in typed
                                                                           if t not in beam_types]
     out["thickened"] = counts
     return out
+
+
+def _crosses_line(box: Box, axis: str, line: float) -> bool:
+    """箱が厚さの向きに通り芯の位置をまたぐか（区間の向き x なら Y の範囲で見る）"""
+    lo, hi = (box.y0, box.y1) if axis == "x" else (box.x0, box.x1)
+    return lo <= line <= hi
 
 
 def build_section(story: StoryBoxes, section: WallSection, answer: WallAnswer, *, place: str | None,

@@ -122,3 +122,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-23T01:49:39	wq84red(画面の試験)	6e681d7(HEAD の製品・新しい試験)	dirty	1		3 failed, 16 passed (19)
 2026-11-23T01:50:19	wq84(画面の試験)	99cac3b	dirty(commit 前・同じ中身)	0		19 passed (19)・型の検査 0・静的検査 0
 2026-11-23T01:57:14	wq84part(実画面・隔離)	99cac3b	clean	0		15/15 合格・page error 0・意図しない書込 0
+2026-11-23T03:01:46	w86red	ac7365d	dirty	1	8.3	2 warnings, 1 error in 0.43s
+2026-11-23T03:03:03	w86t	ac7365d	dirty	0	55.4	368 passed, 2 warnings in 49.53s

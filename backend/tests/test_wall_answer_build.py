@@ -17,7 +17,8 @@ from src.services.calculation_constants import CalculationMode
 from src.services.estimation_service import EstimationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
 from src.services.wall_answer_build import (Box, WallAnswer, WallSection, build_wall_from_answer, members_in_story,
-                                          stand_columns_on_feet, story_bounds, thicken_to_wall_face)
+                                          stand_columns_on_feet, story_bounds, thicken_to_wall_face,
+                                          end_column_spans)
 
 # 通り 0 と 4.6 に 0.6 角の柱（面は 0.3 と 4.3 → 内法の長さ 4.0）。床板の天端 0・梁の下端 3.0（内法の高さ 3.0）
 COLS = [Box(-0.3, 0.3, -0.3, 0.3, 0.0, 3.6), Box(4.3, 4.9, -0.3, 0.3, 0.0, 3.6)]
@@ -513,6 +514,49 @@ def test_members_off_the_grid_line_are_not_thickened():
     inner_beam = Box(0.5, 7.5, -3.2, -2.8, 3.0, 3.6)
     got, n = thicken_to_wall_face([inner_beam], PERIM_SECTION, grid_line=0.0, face=FACE)
     assert (got, n) == ([inner_beam], 0)
+
+
+# 通り芯から内側へ寄って読まれた外周の梁（描き方の知識 33・反省の台帳 27・計画 §26・2026-11-23 第 86 回）。
+# 梁の幅 0.65 の芯が通り芯 0 から内へ 0.54 寄った（-0.865〜-0.215）。通り芯をまたがないが、端の柱（-0.5〜0.5）に重なる
+OFF_BEAM_BELOW = Box(0.5, 7.5, -0.865, -0.215, -0.8, 0.0)
+OFF_BEAM_ABOVE = Box(0.5, 7.5, -0.865, -0.215, 3.0, 3.8)
+
+
+def test_end_column_spans_are_the_columns_on_the_grid_line_at_the_section_ends():
+    # 通り芯をまたぐ端の柱だけ。隣の通り（y=-8）の柱・区間の途中の柱は入らない
+    other = [Box(-0.5, 0.5, -8.5, -7.5, -0.8, 3.8), Box(3.5, 4.5, -0.5, 0.5, -0.8, 3.8)]
+    assert end_column_spans(PERIM_COLS + other, PERIM_SECTION, grid_line=0.0) == [(-0.5, 0.5), (-0.5, 0.5)]
+
+
+def test_beam_read_off_the_grid_line_is_thickened_when_it_frames_into_the_end_columns():
+    spans = end_column_spans(PERIM_COLS, PERIM_SECTION, grid_line=0.0)
+    # 柱の範囲を渡さない時は今までどおり延ばさない（通り芯をまたがない）
+    assert thicken_to_wall_face([OFF_BEAM_BELOW], PERIM_SECTION, grid_line=0.0, face=FACE, along_only=True) == \
+        ([OFF_BEAM_BELOW], 0)
+    got, n = thicken_to_wall_face([OFF_BEAM_BELOW, OFF_BEAM_ABOVE], PERIM_SECTION, grid_line=0.0, face=FACE,
+                                  along_only=True, framing=spans)
+    assert n == 2
+    # 読んだ梁の面（-0.865）から壁の外の面（0.73）まで。長さの向き・高さは変わらない
+    assert tuple(got[0].__dict__.values()) == pytest.approx((0.5, 7.5, -0.865, 0.73, -0.8, 0.0))
+    assert tuple(got[1].__dict__.values()) == pytest.approx((0.5, 7.5, -0.865, 0.73, 3.0, 3.8))
+    built = _build(WallAnswer("koshi", koshi=0.65), PERIM_SECTION,
+                   columns=thicken_to_wall_face(PERIM_COLS, PERIM_SECTION, grid_line=0.0, face=FACE)[0],
+                   below=(got[0], INNER_SLAB), above=(got[1],))
+    assert built["status"] == "build", built
+    # 手計算: 柱の面 0.5〜7.5・下の梁の天端 0.0〜上の梁の下端 3.0・厚さ 0.58〜0.73（梁が通り芯の上の時と同じ壁）
+    assert built["box"] == Box(0.5, 7.5, 0.58, 0.73, 0.0, 3.0)
+
+
+@pytest.mark.parametrize("beam, along_only, why", [
+    (Box(0.5, 7.5, -3.2, -2.8, 3.0, 3.6), True, "端の柱に重ならない内側の小梁"),
+    (Box(3.9, 4.1, -6.0, -0.2, 3.2, 3.8), True, "壁に直交して柱の範囲に入る梁（壁の向きに走らない）"),
+    (Box(0.5, 7.5, -0.865, -0.215, 3.0, 3.8), False, "柱を延ばす呼び方（梁でない）では柱の範囲を使わない"),
+])
+def test_column_spans_do_not_thicken_other_members(beam, along_only, why):
+    spans = end_column_spans(PERIM_COLS, PERIM_SECTION, grid_line=0.0)
+    got, n = thicken_to_wall_face([beam], PERIM_SECTION, grid_line=0.0, face=FACE, along_only=along_only,
+                                  framing=spans)
+    assert (got, n) == ([beam], 0), why
 
 
 def test_member_already_reaching_the_wall_face_is_left_as_is():

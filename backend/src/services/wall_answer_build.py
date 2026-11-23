@@ -254,8 +254,22 @@ def _valid_height(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and value > TOL
 
 
+def end_column_spans(columns: Iterable[Box], section: WallSection, *, grid_line: float) -> list[tuple[float, float]]:
+    """区間の端の柱のうち、通り芯をまたぐ物（その通りの柱）の厚さの向きの範囲（``thicken_to_wall_face`` の framing）"""
+    axis = section.axis
+    lo, hi = sorted((section.start, section.end))
+    out: list[tuple[float, float]] = []
+    for c in columns:
+        c_lo, c_hi = _across(c, axis)
+        a_lo, a_hi = _along(c, axis)
+        if c_lo - TOL <= grid_line <= c_hi + TOL and (a_lo - TOL <= lo <= a_hi + TOL or a_lo - TOL <= hi <= a_hi + TOL):
+            out.append((c_lo, c_hi))
+    return out
+
+
 def thicken_to_wall_face(boxes: Iterable[Box], section: WallSection, *, grid_line: float,
-                         face: float, along_only: bool = False) -> tuple[list[Box], int]:
+                         face: float, along_only: bool = False,
+                         framing: Iterable[tuple[float, float]] = ()) -> tuple[list[Box], int]:
     """注記「外周部の柱梁は、腰壁面まで増打ち」「腰壁面は、柱芯より 730」の増打ちを、端の柱の面・上下の面を探すためだけに
     箱へ足す（描き方の知識 32・2026-11-18）。戻り値は (箱の列, 延ばした数)。
 
@@ -265,9 +279,16 @@ def thicken_to_wall_face(boxes: Iterable[Box], section: WallSection, *, grid_lin
       （外周の梁）だけにする。壁に直交して通り芯で止まる梁を延ばすと、その梁の天端・下端が壁の上下の面に混ざる。
     - 壁が注記の距離の中にある時だけ（壁の中心が通り芯から face 以内・壁が通り芯の片側にある）。
       壁の外の面は注記の腰壁面に当たる。帯の位置の読みの誤差は、壁の厚さの半分まで（帯を腰壁面の帯と見分ける窓と同じ）。
+    - framing（区間の端のその通りの柱の厚さの向きの範囲・``end_column_spans``）を渡すと、梁（``along_only``）は通り芯を
+      またがなくても、その柱の範囲に平面で重なれば、その通りの梁として延ばす（2026-11-23 第 86 回・計画
+      `2026-11-18-wall03-decisions.md` §26）。両端が柱に付く外周の梁は芯が通り芯の上に描かれるが、読んだ芯が通り芯から
+      内側へ寄って取り込まれることがある（描き方の知識 33・反省の台帳 27・見張り「梁の芯と通り芯」が聞く）。梁の天端・下端の
+      高さは寄っても正しいので、壁の上下の面を探すのに使う。閾値は新しく決めず、その通りの柱の大きさで測る。延ばした箱は
+      読んだ梁の面から壁の外の面まで（梁の位置そのものは直さない）。
     - 増打ちそのものの数量（柱・梁の型枠の面が外へ動く・体積が増える）はここでは変えない。返す箱は探すためだけに使う。
     """
     boxes = list(boxes)
+    spans = list(framing) if along_only else []
     t = section.thickness
     offset = section.line - grid_line
     if not (math.isfinite(face) and face > TOL and math.isfinite(t) and t > TOL):
@@ -281,7 +302,8 @@ def thicken_to_wall_face(boxes: Iterable[Box], section: WallSection, *, grid_lin
     for b in boxes:
         lo, hi = _across(b, section.axis)
         a_lo, a_hi = _along(b, section.axis)
-        if not (lo - TOL <= grid_line <= hi + TOL) or (along_only and a_hi - a_lo <= hi - lo):
+        on_line = lo - TOL <= grid_line <= hi + TOL or any(_overlap(lo, hi, s0, s1) > TOL for s0, s1 in spans)
+        if not on_line or (along_only and a_hi - a_lo <= hi - lo):
             out.append(b)
             continue
         if (w1 <= hi + TOL) if offset > 0 else (w0 >= lo - TOL):
