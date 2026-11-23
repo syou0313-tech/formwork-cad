@@ -65,6 +65,7 @@ import collections
 import gzip
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -425,6 +426,43 @@ ANSWER_FIELDS_USED = frozenset({"line", "bays", "kind", "height_mm", "partial_mm
 ANSWER_FIELDS_NOTE = frozenset({"page", "note", "pages", "source"})
 
 
+_NAME = r"[XY][A-Z]*\d+(?:[+-]\d+|[a-z])?"
+
+
+def answer_end(note: str, start: str, end: str) -> str | None:
+    """人の答えの文から、一部だけの壁を測る端（区間の端の通りの名前）を読む（棚だけの読み・2026-11-23 第 85 回）。
+    「◯◯ 側」のうち、区間の端の名前の物だけを数える。「◯◯ 側は」は反対の端の説明（「Y5 側は床までの開き」）なので除く。
+    残る名前が 1 つの時だけ返す（両方・無しは None＝製品が柱の面で決めるか聞く）"""
+    names = {m for m in re.findall(rf"(?<![A-Za-z0-9])({_NAME})\s*側(?!\s*は)", note or "") if m in (start, end)}
+    return next(iter(names)) if len(names) == 1 else None
+
+
+def answer_offset(note: str, start: str, end: str) -> tuple[str, float] | None:
+    """文の「◯◯ から 約 a〜b m」（区間の端の名前から a m の所から b m まで）を、端と端からの空き（mm）にする（第 85 回）。
+    区間の端の名前でなければ None"""
+    m = re.search(rf"(?<![A-Za-z0-9])({_NAME})\s*から\s*約?\s*([\d.]+)\s*〜\s*[\d.]+\s*m", note or "")
+    if not m or m.group(1) not in (start, end):
+        return None
+    return m.group(1), round(float(m.group(2)) * 1000.0, 1)
+
+
+def carry_thickness(new: dict, old: dict) -> dict:
+    """作り直した答え（鍵 → 値）に、前の答えのファイルの人の厚さ（thickness_mm）を同じ鍵で引き継ぐ（その場で書き換える）。
+    新しい答えに厚さがあればそちら。数を返す（引き継いだ・新しい方を残した・前の鍵が新しい答えに無い）"""
+    counts = collections.Counter()
+    for key, value in old.items():
+        if value.get("thickness_mm") is None:
+            continue
+        if key not in new:
+            counts["old_key_missing"] += 1
+        elif new[key].get("thickness_mm") is not None:
+            counts["kept_new"] += 1
+        else:
+            new[key]["thickness_mm"] = value["thickness_mm"]
+            counts["carried"] += 1
+    return dict(counts)
+
+
 def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tuple[dict, dict]:
     """人の答え（要確認を除く）を、製品の答えの置き場の形（`wall_answers.normalized` を通す）にする（段A の A-3 の前半・
     2026-11-19）。腰壁の高さが無い区間は --default-koshi-mm。同じ区間に腰壁と垂壁の両方の答えがあれば 1 つの koshi_tare
@@ -442,7 +480,8 @@ def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tu
             continue
         for bay in entry["bays"]:
             a, b = bay.split("-")
-            got = bays.setdefault((entry["line"], *sorted((a, b))), {"start": a, "end": b, "parts": {}, "partial": {}})
+            got = bays.setdefault((entry["line"], *sorted((a, b))),
+                                  {"start": a, "end": b, "parts": {}, "partial": {}, "ends": {}, "offsets": {}})
             if kind == "tare" and not entry.get("height_mm"):
                 skipped["tare_without_height"] += 1
                 continue
@@ -450,6 +489,10 @@ def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tu
             # 一部だけの壁の幅（2026-11-23 第 82 回から製品の答えの壁の長さ length_mm に渡す。どちらの端からは答えに無いので
             # 渡さない＝柱の面のある端が 1 つなら製品がその端から測り、両端にあれば聞く）
             got["partial"][kind] = entry.get("partial_mm")
+            # 一部だけの壁の端と空き（2026-11-23 第 85 回）: 文の「◯◯ 側」「◯◯ から 約 a〜b m」から（無ければ渡さない）
+            offset = answer_offset(entry.get("note") or "", a, b)
+            got["ends"][kind] = offset[0] if offset else answer_end(entry.get("note") or "", a, b)
+            got["offsets"][kind] = offset[1] if offset else None
     out = {}
     for (line, _a, _b), bay in bays.items():
         parts = bay["parts"]
@@ -474,6 +517,16 @@ def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tu
         if partial:
             item["length_mm"] = float(partial)
             skipped["part_walls"] += 1         # 入れた数（外した数ではない・数えるだけ）
+            ends = {e for e in bay["ends"].values() if e}
+            offsets = {o for o in bay["offsets"].values() if o is not None}
+            if len(ends) > 1 or len(offsets) > 1:
+                skipped["part_end_differs"] += 1   # 腰壁と垂壁で端・空きが違う → 端は入れない（製品が柱の面で決めるか聞く）
+            elif ends:
+                item["range_from"] = next(iter(ends))
+                skipped["part_end_from_note"] += 1
+                if offsets:
+                    item["offset_mm"] = next(iter(offsets))
+                    skipped["part_offset_from_note"] += 1
         try:
             key, value = normalized(item)
         except WallAnswerError:
@@ -567,6 +620,9 @@ def main():
     parser.add_argument("--answers-out", default=None,
                         help="製品の答えの入口（PUT /api/projects/{id}/wall-answers）へ入れる形の答えの一覧を書く（非公開の置き場へ。"
                              "棚の全部の再計算の wall_answers_file・2026-11-19 段A の測り）")
+    parser.add_argument("--carry-from", default=None,
+                        help="前の答えのファイル（--answers-out の出力）。人が後から足した壁の厚さ（thickness_mm）を同じ区間の鍵で"
+                             "引き継ぐ（作り直しで落とさない・2026-11-23 第 85 回）。数は plan の answers_carried に出す")
     parser.add_argument("--accept-slab-fixes", default=None,
                         help="棚の流しの記録（runs/<時刻>/<案件>.json）の見張り「床板の天端が凡例と違う」の直しを、人が「凡例の値に直す」"
                              "を選んだとして写しの床板に当ててから数える（2026-11-23 第 79 回・答えれば消える区間を測る）")
@@ -624,9 +680,18 @@ def main():
                        "section_keys": key_counts(answer, wall_record, frame, args.reach_mm),
                        "wall_face": (wall_record.get("measures") or {}).get("wall_face"),
                        "summary": summarize(page_rows)}
+    carried = None
+    if args.carry_from:
+        from src.services.wall_answers import answer_key
+
+        before = json.loads(Path(args.carry_from).read_text(encoding="utf-8"))
+        carried = carry_thickness(plan_answers, {answer_key(i["floor_id"], i["line"], i["start"], i["end"]): i
+                                                 for i in before.get("answers") or []})
     plan = plan_check(plan_answers, rows, elevations, member_rows(data["members"]), shifts, record, frames,
                       drawing["id"], page_floor)
     plan["answers_skipped"] = dict(plan_skipped)
+    if carried is not None:
+        plan["answers_carried"] = carried
     result = {
         "inputs": {"dump": dump_path.name, "dump_sha256": hashlib.sha256(dump_path.read_bytes()).hexdigest(),
                    "pdf_sha256": pdf_sha, "project": args.project, "drawing": drawing["id"],
@@ -646,7 +711,10 @@ def main():
     Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     if args.answers_out:
         items = [{k: v for k, v in value.items() if k not in ("by", "at")} for _key, value in sorted(plan_answers.items())]
-        Path(args.answers_out).write_text(json.dumps({"inputs": result["inputs"], "answers": items},
+        inputs = dict(result["inputs"])
+        if carried is not None:
+            inputs["thickness_carried_from"] = {"file": Path(args.carry_from).name, **carried}
+        Path(args.answers_out).write_text(json.dumps({"inputs": inputs, "answers": items},
                                                      ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("inputs", "members_without_size", "columns_extended", "summary")}, ensure_ascii=False, indent=1))
     print("plan", json.dumps({k: v for k, v in plan.items() if k != "rows"}, ensure_ascii=False))

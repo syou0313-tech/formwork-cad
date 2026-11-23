@@ -76,5 +76,84 @@ class AnswersForPlan(unittest.TestCase):
         self.assertNotIn("unused_field:note", skipped)
 
 
+class AnswerEndFromNote(unittest.TestCase):
+    """人の答えの文の「◯◯ 側」（「◯◯ 側は」は反対の端の説明なので除く）から、一部だけの壁を測る端を読む（2026-11-23 第 85 回）。
+    わざと作った文だけで確かめる（製品の依存は要らない）"""
+
+    def test_one_named_end(self):
+        self.assertEqual(W.answer_end("柱 sP1 より X3 側だけ・X4 側は床までの開き", "X4", "X3"), "X3")
+        self.assertEqual(W.answer_end("Y6 側・Y5 側は床までの開き", "Y6", "Y5"), "Y6")
+        self.assertEqual(W.answer_end("X10 側・右は ×", "X10", "X9"), "X10")
+
+    def test_only_names_of_this_bay_count(self):
+        note = "CB1 の下・X8 側と X5 側"
+        self.assertEqual(W.answer_end(note, "X8", "X7"), "X8")
+        self.assertEqual(W.answer_end(note, "X6", "X5"), "X5")
+        self.assertIsNone(W.answer_end("X8 側", "X5", "X4"))
+
+    def test_both_ends_or_none_is_unknown(self):
+        self.assertIsNone(W.answer_end("X1 側と X2 側", "X1", "X2"))
+        self.assertIsNone(W.answer_end("階段の脇", "X1", "X2"))
+        self.assertIsNone(W.answer_end("", "X1", "X2"))
+        self.assertIsNone(W.answer_end("Y2a 側", "Y2", "Y1"))      # 名前の一部だけが合う物は端にしない
+
+    def test_offset_from_a_range_in_metres(self):
+        self.assertEqual(W.answer_offset("CPG1 の下・Y4 から 約 3.4〜5.5m", "Y4", "Y3"), ("Y4", 3400.0))
+        self.assertIsNone(W.answer_offset("Y4 から 約 3.4〜5.5m", "Y5", "Y6"))
+        self.assertIsNone(W.answer_offset("Y4 側", "Y4", "Y3"))
+
+
+@unittest.skipUnless(HAS_PRODUCT, "製品の入れ物の中で流す（PYTHONPATH=/app）")
+class AnswersForPlanEnds(unittest.TestCase):
+    """一部だけの壁の答えに、文の端（range_from）と空き（offset_mm）を写す（2026-11-23 第 85 回）"""
+
+    def test_end_and_offset_are_carried(self):
+        answer = {"walls": [
+            {"line": "Y1", "bays": ["X2-X1"], "kind": "腰壁", "partial_mm": 2600, "note": "X2 側・X1 側は床までの窓"},
+            {"line": "Y2", "bays": ["X8-X7", "X6-X5"], "kind": "垂壁", "height_mm": 490, "partial_mm": 2500,
+             "note": "CB1 の下・X8 側と X5 側"},
+            {"line": "X3", "bays": ["Y4-Y3"], "kind": "垂壁", "height_mm": 490, "partial_mm": 2170,
+             "note": "CPG1 の下・Y4 から 約 3.4〜5.5m"},
+            {"line": "Y4", "bays": ["X2-X1"], "kind": "垂壁", "height_mm": 490, "partial_mm": 1850},
+            {"line": "Y5", "bays": ["X2-X1"], "kind": "全高", "note": "X2 側"},
+        ]}
+        got, skipped = W.answers_for_plan(answer, "f2", 650.0)
+        by = {(v["line"], v["start"]): v for v in got.values()}
+        self.assertEqual(by[("Y1", "X2")]["range_from"], "X2")
+        self.assertEqual(by[("Y2", "X8")]["range_from"], "X8")
+        self.assertEqual(by[("Y2", "X6")]["range_from"], "X5")
+        self.assertEqual((by[("X3", "Y4")]["range_from"], by[("X3", "Y4")]["offset_mm"]), ("Y4", 3400.0))
+        self.assertNotIn("range_from", by[("Y4", "X2")])
+        self.assertNotIn("range_from", by[("Y5", "X2")])     # 一部だけでない壁には端を入れない（製品が断る）
+        self.assertEqual(skipped["part_end_from_note"], 4)
+        self.assertEqual(skipped["part_offset_from_note"], 1)
+
+    def test_koshi_and_tare_ends_merge_or_are_left_out(self):
+        answer = {"walls": [
+            {"line": "Y1", "bays": ["X2-X1"], "kind": "腰壁", "partial_mm": 2600, "note": "X2 側"},
+            {"line": "Y1", "bays": ["X2-X1"], "kind": "垂壁", "height_mm": 490, "partial_mm": 2600},
+            {"line": "Y2", "bays": ["X2-X1"], "kind": "腰壁", "partial_mm": 2600, "note": "X2 側"},
+            {"line": "Y2", "bays": ["X2-X1"], "kind": "垂壁", "height_mm": 490, "partial_mm": 2600, "note": "X1 側"},
+        ]}
+        got, skipped = W.answers_for_plan(answer, "f2", 650.0)
+        by = {v["line"]: v for v in got.values()}
+        self.assertEqual(by["Y1"]["range_from"], "X2")
+        self.assertNotIn("range_from", by["Y2"])            # 腰壁と垂壁で端が違う → 端は入れない（数える）
+        self.assertEqual(skipped["part_end_differs"], 1)
+
+
+class CarryThickness(unittest.TestCase):
+    """作り直した答えに、前の答えのファイルの人の厚さ（thickness_mm）を同じ区間の鍵で引き継ぐ（2026-11-23 第 85 回）"""
+
+    def test_carries_by_key_and_counts(self):
+        new = {"k1": {"line": "Y1"}, "k2": {"line": "Y2", "thickness_mm": 200.0}, "k3": {"line": "Y3"}}
+        old = {"k1": {"thickness_mm": 180.0}, "k2": {"thickness_mm": 180.0}, "k9": {"thickness_mm": 180.0}}
+        counts = W.carry_thickness(new, old)
+        self.assertEqual(new["k1"]["thickness_mm"], 180.0)
+        self.assertEqual(new["k2"]["thickness_mm"], 200.0)   # 新しい答えに厚さがあればそちら
+        self.assertNotIn("thickness_mm", new["k3"])
+        self.assertEqual(counts, {"carried": 1, "kept_new": 1, "old_key_missing": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
