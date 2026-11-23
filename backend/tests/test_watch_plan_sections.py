@@ -1,0 +1,113 @@
+"""見張り「伏図の頁の断面の図」（2026-11-23・決定 16・反省の台帳 42・描き方の知識 49）。合成の語と部材で確かめる。
+
+小さな建物は、基礎伏図の頁の余白に断面 A-A〜C-C を描き、基礎梁の上の腰壁・立上りをそこにだけ描く。取込は断面の図を
+読まないので、腰壁・立上りが 1 枚も無いまま見張りが黙った（初めての図面の照合用の案件）。守りたいこと:
+- 図面の文字の記録に、断面の図の題（「A-A断面」「断面図 C-C」・縦書きで「A-」が落ちた「A断面」）を「A-A」の形で残す。
+  「断面リスト」「柱断面リスト」（部材の寸法の表）・ただの「断面」は題にしない
+- 伏図の頁（頁の役割が FLOOR_PLAN か、図名に「伏図」）に断面の図の題があり、その頁から作った部材の階に壁が 0 枚なら聞く。
+  図名の文字が無い頁でも、頁の役割で伏図と分かれば聞く
+- 同じ階に壁が 1 枚でもあれば聞かない。断面図の頁・部材の無い頁・前の版の記録は比べない（理由を確かめた項目に残す）
+- 量は付けない（読んでいない）。推奨の答えも付けない
+顧客の図面は使わない（実の図面での確かめは docs/verification の記録）。
+"""
+from src.services.watches.drawing_words import SECTION_VIEWS_READER, page_record, read_drawing, section_views
+from src.services.watches.plan_sections import KIND, plan_sections
+
+H = 0.01
+
+
+def word(text, x, y, w=0.04):
+    return {"text": text, "bbox_2d": [x, y, x + w, y + H]}
+
+
+def test_section_view_titles_are_read_in_one_shape_and_tables_are_not():
+    lines = ["B-B断面4,000200土間", "A断面", "C-C断面X520,0001,600", "断面図D-D", "E-E'断面", "B-B断面",
+             "断面リスト", "柱断面リスト", "S断面表", "梁断面", "断面寸法", "FG1-80(-200)"]
+    assert section_views(lines) == ["B-B", "A-A", "C-C", "D-D", "E-E"]
+
+
+def test_the_page_record_keeps_the_titles_only_when_found():
+    record = page_record([word("B-B断", 0.26, 0.16), word("面", 0.30, 0.16, 0.01), word("FG1", 0.5, 0.5)])
+    plain = page_record([word("柱断面リスト", 0.1, 0.1, 0.1), word("FG1", 0.5, 0.5)])
+    assert record is not None and plain is not None
+    assert record["section_views"] == ["B-B"]
+    assert "section_views" not in plain
+
+
+def test_the_drawing_record_carries_the_reader_mark(monkeypatch):
+    from src.services.watches import drawing_words
+
+    monkeypatch.setattr(drawing_words, "document_words", lambda content, count: {1: [word("A断面", 0.1, 0.1)]})
+    record = read_drawing(b"%PDF", 1)
+    assert record["section_views_reader"] == SECTION_VIEWS_READER
+    assert record["pages"]["1"]["section_views"] == ["A-A"]
+
+
+FLOORS = [dict(id="1F", name="1F", elevation=0.0), dict(id="2F", name="2F", elevation=4.0)]
+
+
+def drawing(id_="d1", roles=(("FLOOR_PLAN", 1),)):
+    return dict(id=id_, filename=f"{id_}.pdf", content_sha256=f"sha-{id_}",
+                page_roles=[{"page": page, "role": role, "title": None} for role, page in roles])
+
+
+def record(pages, reader=True):
+    out = {"pages": pages}
+    if reader:
+        out["section_views_reader"] = SECTION_VIEWS_READER
+    return out
+
+
+def member(id_, type_, floor="1F", drawing_id="d1", page=1):
+    return dict(id=id_, type=type_, floor_id=floor, source_drawing_id=drawing_id, source_page=page)
+
+
+FOUNDATION = [member("fg1", "FGB"), member("fg2", "FGB"), member("f1", "FND"), member("c1", "COL")]
+
+
+def test_a_plan_page_with_section_views_and_no_walls_is_asked_without_an_amount():
+    found, checks = plan_sections([drawing()], {"d1": record({"1": {"section_views": ["A-A", "B-B", "C-C"]}})},
+                                  FOUNDATION, FLOORS)
+    assert [row.key for row in found] == [f"{KIND}:d1:1"]
+    row = found[0]
+    assert row.kind == KIND and row.handling == "ask" and row.recommended is None and row.convention == 49
+    assert row.low_m2 is None and row.high_m2 is None
+    assert "A-A・B-B・C-C" in row.title and "1F" in row.title
+    assert "部材 4 個" in row.evidence
+    assert {o.value: o.resolves for o in row.options} == {"add": False, "none": True, "separate": True}
+    assert [c["result"] for c in checks] == ["suspect"]
+
+
+def test_a_wall_on_the_same_floor_silences_it_but_a_wall_on_another_floor_does_not():
+    rec = {"d1": record({"1": {"section_views": ["A-A"]}})}
+    found, checks = plan_sections([drawing()], rec, FOUNDATION + [member("w1", "WAL", drawing_id="other", page=3)],
+                                  FLOORS)
+    assert found == [] and checks[0]["result"] == "ok" and "壁 1 枚" in checks[0]["detail"]
+    found, _ = plan_sections([drawing()], rec, FOUNDATION + [member("w2", "WAL", floor="2F", drawing_id="other")], FLOORS)
+    assert len(found) == 1
+
+
+def test_a_titled_plan_page_counts_even_without_a_role_and_section_drawing_pages_do_not():
+    rec = {"d1": record({"1": {"section_views": ["A-A"], "title": "基礎伏図"},
+                         "2": {"section_views": ["A-A"], "title": "断面図"}})}
+    members = FOUNDATION + [member("fg9", "FGB", page=2)]
+    found, checks = plan_sections([drawing(roles=())], rec, members, FLOORS)
+    assert [row.key for row in found] == [f"{KIND}:d1:1"]
+    assert [c["result"] for c in checks] == ["suspect", "skipped"]
+
+
+def test_pages_without_titles_members_or_a_fresh_record_are_not_compared():
+    rec = {"d1": record({"1": {"cues": ["dirt"]}, "2": {"section_views": ["A-A"]}}),
+           "d2": record({"1": {"section_views": ["A-A"]}}, reader=False)}
+    found, checks = plan_sections([drawing(roles=(("FLOOR_PLAN", 1), ("FLOOR_PLAN", 2))), drawing("d2")], rec,
+                                  FOUNDATION, FLOORS)
+    assert found == []
+    assert [(c["target"], c["result"]) for c in checks] == [("d1.pdf の 2 頁", "skipped"), ("前の版の記録", "skipped")]
+    assert "部材が無い" in checks[0]["detail"]
+
+
+def test_the_fingerprint_does_not_move_when_members_are_added_on_the_page():
+    rec = {"d1": record({"1": {"section_views": ["A-A"]}})}
+    first, _ = plan_sections([drawing()], rec, FOUNDATION, FLOORS)
+    second, _ = plan_sections([drawing()], rec, FOUNDATION + [member("f2", "FND")], FLOORS)
+    assert first[0].fingerprint == second[0].fingerprint

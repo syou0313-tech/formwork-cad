@@ -213,6 +213,12 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     # 48（2026-11-22 第 75 回・C5 の設備基礎を岐阜で人の答えとして数えた時）。製品の扱いは無い（注記の読みは「設備基礎」の語だけ）
     DrawingConvention(48, "屋上の基礎は「設備基礎」の語のほかに、「避雷針基礎 600x600xh600」（高さが小文字の h）・「基礎 600x600xH1565」（点検歩廊の柱の下。語は「基礎」だけ）・「階段基礎 1200x450」（高さなし）と別の語で書かれる。R 階を分けた平面詳細図（(1)(2)）も頁の範囲が重なり（2 枚目の上の約 3 割が 1 枚目の下と同じ）、同じ基礎の群と注記が 2 頁に出る", False, (), (),
                       found_in="実務の意匠図（4 階建て）の R 階平面詳細図"),
+    # 49（2026-11-23・決定 16・反省の台帳 42）。断面の図の題を図面の文字の記録に残し、見張りが「壁が 0 枚」を聞く。
+    # 断面の図そのもの（壁の高さ・厚さ）はまだ読まない（人が答えて壁を足す）
+    DrawingConvention(49, "小さな建物は、基礎伏図の頁の余白に断面の図（「A-A断面」〜「C-C断面」・縦書きでは「A断面」）を描き、基礎梁の上の腰壁・内部の立上りをその断面の図にだけ描く。壁の符号・壁リスト・断面リストが無く、伏図に図名の文字が無いこともある", True,
+                      ("watches.drawing_words.section_views", "watches.plan_sections.plan_sections"),
+                      ("test_watch_plan_sections.py",),
+                      found_in="実務の構造図（平屋の店舗・基礎伏図 1 頁）"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

@@ -1,0 +1,103 @@
+"""見張り「伏図の頁の断面の図」（2026-11-23・決定 16・反省の台帳 42・描き方の知識 49）。AI を使わない（費用 0）。
+
+小さな建物は、基礎伏図の頁の余白に断面 A-A〜C-C を描き、基礎梁の上の腰壁・立上りをそこにだけ描く（壁の符号も壁リストも
+無い）。取込は頁の中の断面の図を読まないので、腰壁・立上りは部材にならず、符号の表も無いので読み忘れの突き合わせも働かない。
+初めての図面（基礎伏図 1 頁）で、内訳の 3 割の腰壁・立上りが 1 枚も無いまま見張りが黙った（台帳 42）。
+
+決め方（建物の名前・符号・座標に合わせない）:
+- 図面の文字の記録（drawing_words）に、伏図の頁の断面の図の題（「A-A断面」など）が残っている頁だけを見る。伏図の頁は、
+  取込の頁の役割（FLOOR_PLAN）か、図名に「伏図」がある頁（図名の無い頁でも役割で分かる）。断面図・軸組図の頁は別の読み
+- その頁から作った部材（source_drawing_id・source_page）のある階に、壁（WAL・RWL）が 1 枚も無ければ聞く。壁が 1 枚でも
+  あれば聞かない（断面の壁を入れたか、ほかの図面から入っている）。その頁から部材を作っていなければ比べない
+- 量は分からない（断面の壁の高さ・長さを読んでいない）。不足の側の印として聞く（推奨の答えは付けない＝描かれているかは
+  図面を見ないと分からない）
+- 前の版の記録（section_views_reader の無い記録）は、断面の図の題を読んでいないので比べない（図面の文字を読み直すと入る）
+"""
+from __future__ import annotations
+
+from collections import Counter
+from .core import Option, Suspicion, fingerprint_of
+from .drawing_words import SECTION_VIEWS_READER
+
+KIND = "plan_sections"
+LABEL = "伏図の頁の断面の図"
+WALL_TYPES = ("WAL", "RWL")
+ROLE_PLAN = "FLOOR_PLAN"
+
+
+def _plan_pages(drawing: dict) -> set[int]:
+    pages = set()
+    for entry in drawing.get("page_roles") or []:
+        if isinstance(entry, dict) and entry.get("role") == ROLE_PLAN:
+            page = entry.get("page")
+            if isinstance(page, int) or (isinstance(page, str) and page.isdigit()):
+                pages.add(int(page))
+    return pages
+
+
+def plan_sections(drawings: list[dict], records: dict[str, dict], members: list[dict],
+                  floors: list[dict]) -> tuple[list[Suspicion], list[dict]]:
+    """伏図の頁の断面の図があり、その頁の部材の階に壁が 0 枚の頁を聞く。疑いと、確かめた項目の一覧を返す"""
+    checks: list[dict] = []
+    suspicions: list[Suspicion] = []
+    floor_names = {str(f.get("id")): str(f.get("name") or "") for f in floors}
+    walls_by_floor = Counter(str(m.get("floor_id")) for m in members if m.get("type") in WALL_TYPES)
+    old = 0
+    for drawing in drawings:
+        drawing_id = str(drawing.get("id"))
+        record = records.get(drawing_id)
+        if record is None:
+            continue   # 未読・読めない図面は「図面の文字の手がかり」の見張りが出す
+        if record.get("section_views_reader") != SECTION_VIEWS_READER:
+            old += 1
+            continue
+        name = str(drawing.get("filename") or "")
+        plan_pages = _plan_pages(drawing)
+        for page_key, entry in sorted((record.get("pages") or {}).items(), key=lambda kv: int(kv[0])):
+            views = entry.get("section_views") if isinstance(entry, dict) else None
+            if not views:
+                continue
+            page = int(page_key)
+            target = f"{name} の {page} 頁"
+            if page not in plan_pages and "伏図" not in str(entry.get("title") or ""):
+                checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
+                                   detail="伏図の頁でない（断面図・軸組図の頁は別の読みで壁を拾う）"))
+                continue
+            shown = "・".join(views) + (f" ほか {entry['section_views_omitted']} 個" if entry.get("section_views_omitted")
+                                        else "")
+            page_members = [m for m in members if str(m.get("source_drawing_id")) == drawing_id
+                            and str(m.get("source_page")) == str(page)]
+            if not page_members:
+                checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
+                                   detail=f"断面の図 {shown} があるが、この頁から作った部材が無い（階が決まらない）"))
+                continue
+            floor_ids = sorted({str(m.get("floor_id")) for m in page_members})
+            walls = sum(walls_by_floor[f] for f in floor_ids)
+            floors_text = "・".join(floor_names.get(f) or f for f in floor_ids)
+            if walls:
+                checks.append(dict(watch=KIND, label=LABEL, target=target, result="ok",
+                                   detail=f"断面の図 {shown}・同じ階（{floors_text}）の壁 {walls} 枚"))
+                continue
+            suspicions.append(Suspicion(
+                key=f"{KIND}:{drawing_id}:{page}", kind=KIND,
+                title=f"伏図の頁に断面の図（{shown}）があるのに、壁が 1 枚もありません（{floors_text}）",
+                location={"drawing": name, "page": page, "floors": [floor_names.get(f) or f for f in floor_ids]},
+                evidence=(f"{target}（伏図）に断面の図の題 {shown} があります。ソフトは頁の中の断面の図を読んでいません。"
+                          f"この頁から作った部材 {len(page_members)} 個の階（{floors_text}）に、壁が 0 枚です。"
+                          "小さな建物では、基礎梁の上の腰壁・立上りを、この断面の図にだけ描くことがあります（描き方 49）"),
+                low_m2=None, high_m2=None, handling="ask",
+                question="断面の図に、基礎梁・基礎の上に立つ腰壁や立上り（鉄筋コンクリートの壁）は描かれていますか",
+                options=(Option("add", "描かれている（壁を足す）", resolves=False),
+                         Option("none", "描かれていない（断面は基礎梁・基礎だけ）", resolves=True,
+                                condition="伏図の頁の断面の図に、型枠の要る腰壁・立上りは無いものとした"),
+                         Option("separate", "別途（この見積に含めない）", resolves=True,
+                                condition="伏図の頁の断面の図に描かれた腰壁・立上りは別途")),
+                recommended=None, convention=49,
+                fingerprint=fingerprint_of([KIND, drawing.get("content_sha256") or drawing_id, page, list(views),
+                                            floor_ids])))
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect",
+                               detail=f"断面の図 {shown}・同じ階（{floors_text}）の壁 0 枚"))
+    if old:
+        checks.append(dict(watch=KIND, label=LABEL, target="前の版の記録", result="skipped",
+                           detail=f"図面 {old} 件の文字の記録は断面の図の題を読んでいない（「図面の文字を読む」で読み直すと確かめる）"))
+    return suspicions, checks

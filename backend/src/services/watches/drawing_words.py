@@ -93,6 +93,17 @@ EQUIPMENT_NOTE_LINES = 2.5      # 語の下の何行分までを同じ注記の�
 EQUIPMENT_HEAD_MAX = 12         # これより長い語（「屋内設備機械基礎(ベタ基礎)」の見出しや注記の文）は頭にしない
 MAX_EQUIPMENT_NOTES = 60        # 頁ごとに残す注記の数の上限（超えた数は equipment_omitted に残す）
 
+# 頁の中に描かれた断面の図の題（2026-11-23 決定 16・反省の台帳 42）。小さな建物は、基礎伏図の頁の余白に断面 A-A〜C-C を描き、
+# 基礎梁の上の腰壁・立上りをそこにだけ描く（描き方の知識 49）。取込は断面の図を読まないので、見張り（plan_sections）が
+# 「断面の図があるのに壁が 0 枚」を聞く材料に、題の名前だけを残す。「A-A断面」「B-B 断面図」「断面 C-C」と、縦書きで
+# 「A-」が落ちた「A断面」を読む（記号 1 文字＋断面）。「断面リスト」「断面表」（部材の寸法の表）は図ではないので読まない。
+# 読んだ印は記録の section_views_reader（無い記録は、図面の文字を読み直すと題が入る。版は上げない）
+SECTION_VIEWS_READER = 1
+SECTION_VIEW_TITLE = re.compile(
+    r"(?<![A-Z0-9])([A-Z])(?:[-‐−―ー~～]\1'?)?断面(?!リスト|表|欠損|寸法|形状|性能)"
+    r"|断面図?([A-Z])[-‐−―ー~～]\2(?![A-Z0-9])")
+MAX_SECTION_VIEWS = 12
+
 
 def _norm(text: Any) -> str:
     return unicodedata.normalize("NFKC", str(text or ""))
@@ -145,6 +156,11 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         record["equipment"] = equipment[:MAX_EQUIPMENT_NOTES]
         if len(equipment) > MAX_EQUIPMENT_NOTES:
             record["equipment_omitted"] = len(equipment) - MAX_EQUIPMENT_NOTES   # 黙って捨てない
+    views = section_views(lines)
+    if views:
+        record["section_views"] = views[:MAX_SECTION_VIEWS]
+        if len(views) > MAX_SECTION_VIEWS:
+            record["section_views_omitted"] = len(views) - MAX_SECTION_VIEWS   # 黙って捨てない
     record.update(plan_page_extras(words, title))
     return record
 
@@ -194,6 +210,18 @@ def plan_page_extras(words: list[dict[str, Any]], title: str | None) -> dict[str
         extras["callouts"] = callouts[:MAX_CALLOUTS]
     extras["plan_extras"] = 1
     return extras
+
+
+def section_views(lines: Iterable[str]) -> list[str]:
+    """頁の中の断面の図の題の名前（「A-A」の形にそろえ、重ねない・行の順）。lines は NFKC にそろえて空白を除いた行"""
+    found: list[str] = []
+    for line in lines:
+        for match in SECTION_VIEW_TITLE.finditer(line):
+            letter = match.group(1) or match.group(2)
+            name = f"{letter}-{letter}"
+            if name not in found:
+                found.append(name)
+    return found
 
 
 def floor_cue_marks(words: list[dict[str, Any]]) -> list[list[Any]]:
@@ -341,7 +369,8 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
     from src.services.elevation_walls import READER_VERSION as ELEVATION_READER
 
     record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule),
-                              "elevation_reader": ELEVATION_READER, "equipment_reader": EQUIPMENT_READER}
+                              "elevation_reader": ELEVATION_READER, "equipment_reader": EQUIPMENT_READER,
+                              "section_views_reader": SECTION_VIEWS_READER}
     wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
         # 読まなかった伏図の頁と理由（黙って捨てない・見張りの段で、読まなかった頁の壁を聞く材料）

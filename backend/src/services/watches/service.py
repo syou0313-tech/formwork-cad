@@ -32,6 +32,7 @@ from .overcount import summarize_overcount
 from .underfloor_beams import underfloor_beams
 from .void_slabs import void_slabs
 from .pickup import pickup
+from .plan_sections import plan_sections
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
 from .slab_tops import slab_tops
@@ -243,6 +244,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         "drawing_set", "図面のそろい",
         lambda: drawing_set(drawings, floors, members, records, unread, schedules, boxes,
                             thresholds["slab_level_tolerance_m"], discards), ([], []), needs=levels)
+    # 伏図の頁の断面の図（2026-11-23・決定 16・台帳 42）: 頁の中の断面の図があるのに、その頁の部材の階に壁が 0 枚の頁を聞く。
+    # 床の高さごとの範囲を使わない（その見張りが落ちても流す）
+    section_found, section_checks = await steps.run(
+        "plan_sections", "伏図の頁の断面の図", lambda: plan_sections(drawings, records, members, floors), ([], []))
     # 図面の文字で比べる物は、図面を 1 件でも読んでいれば、読んだ分で比べる（全部未読なら比べない）
     expected, expected_checks = await steps.run(
         "expected_items", "有るはずの物",
@@ -328,10 +333,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                                    lambda: pickup(members, floors, drawings, records, settings),
                                                    (None, []))
     others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
-              + column_found + wall_asks + void_found + under_found)
+              + column_found + wall_asks + void_found + under_found + section_found)
     all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks + gap_checks
                   + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
-                  + void_checks + under_checks
+                  + void_checks + under_checks + section_checks
                   + column_checks + wall_ask_checks + pickup_checks + (words_state["checks"] if words_state else []))
 
     # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）。量は最後の計算の値

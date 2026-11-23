@@ -62,6 +62,8 @@ MARKS = {
     "expected_walls": dict(groups=(f"conv:{ABOVE}",), direction=SHORT, overlap="walls_above"),
     "wall_answer_asks": dict(groups=(f"conv:{ABOVE}",), direction=SHORT, overlap="walls_above"),
     "expected_parapet": dict(groups=(f"conv:{ABOVE}",), direction=SHORT),
+    # 伏図の頁の断面の図に壁が 0 枚（2026-11-23 決定 16・台帳 42）: 腰壁・立上り（壁は種類で地上部）。地上の壁の不足と同じ組
+    "plan_sections": dict(groups=(f"conv:{ABOVE}",), direction=SHORT, overlap="walls_above"),
     "expected_stairs": dict(groups=(f"conv:{ABOVE}",), direction=SHORT),
     "expected_elevator": dict(groups=(f"conv:{FOUNDATION}",), direction=SHORT),   # EV のピット（PIT は基礎部）
     "expected_equipment": dict(groups=(f"conv:{EQUIPMENT}",), direction=SHORT),

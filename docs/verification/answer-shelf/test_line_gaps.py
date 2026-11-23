@@ -65,6 +65,14 @@ class MarksTest(unittest.TestCase):
         g = group(r, ABOVE)
         self.assertEqual((g["covered_m2"], g["unknown_only_m2"], g["unmarked_m2"]), (120.0, 180.0, 0.0))
 
+    def test_plan_section_walls_mark_only_the_above_ground_shortage(self):
+        """伏図の頁の断面の図に壁が 0 枚の質問（量の分からない印）は、地上部の不足だけに付き、基礎部の不足には付かない"""
+        r = L.measure(bill(("DECORATIVE", "ABOVE_GROUND", 130.0), ("NORMAL", "FOUNDATION", 300.0)),
+                      product(("普通型枠 基礎部", 250.0)), [watch("plan_sections", key="plan_sections:d:1")])
+        above, found = group(r, ABOVE), group(r, FOUND)
+        self.assertEqual((above["unknown_only_m2"], above["unmarked_m2"]), (130.0, 0.0))
+        self.assertEqual((found["unknown_only_m2"], found["unmarked_m2"]), (0.0, 50.0))
+
     def test_one_mark_is_spent_once_across_groups_in_preferred_order(self):
         # 床の不足の印 100㎡ は、デッキ（決めの先頭）から配り、同じ量を 2 つの群で使わない
         r = L.measure(bill(("FERRO_DECK", None, 200.0), ("FLAT_DECK", None, 100.0)),
