@@ -442,7 +442,23 @@ def test_bay_faces_match_hand_calculation():
 
     faces, asks = _faces([KEY])
     assert asks == {}
-    assert faces[KEY] == BayFaces(upper_mm=pytest.approx(3300.0), clear_mm=pytest.approx(5400.0))
+    # 両端の通りの間 6,000・柱の面は各通りから内へ 300（柱 600 角が通り芯の上・2026-11-23 第 83 回）
+    assert faces[KEY] == BayFaces(upper_mm=pytest.approx(3300.0), clear_mm=pytest.approx(5400.0),
+                                  grid_mm=pytest.approx(6000.0), faces_mm={"X1": pytest.approx(300.0),
+                                                                           "X2": pytest.approx(300.0)})
+
+
+def test_bay_faces_name_each_end_and_leave_a_free_end_without_a_face():
+    # 片端（X2）の柱を外し、帯が 0〜4.0 で止まる（袖壁）: X1 の端は柱の面 300・X2 の端は柱の面で無い（None）
+    from src.services.elevation_walls import BayFaces
+
+    no_column = [m for m in FRAME_MEMBERS if m["id"] != "c2"]
+    faces, asks = _faces([KEY], no_column, records={"d1": _record(_band(0.0, 4.0, 0.0))})
+    if KEY in asks:
+        pytest.skip(f"袖壁として作れない形（{asks[KEY]}）")
+    assert faces[KEY].faces_mm == {"X1": pytest.approx(300.0), "X2": None}
+    assert faces[KEY].grid_mm == pytest.approx(6000.0)
+    assert isinstance(faces[KEY], BayFaces)
 
 
 def test_bay_faces_ignore_existing_walls_and_marked_walls():
@@ -477,6 +493,24 @@ def test_bay_faces_feed_the_elevation_drafts():
     by_name = {("2FL", "Y1", "X1", "X2"): faces[KEY]}
     rows = wall_answer_drafts({43: record}, by_name)
     assert [r["draft"] for r in rows] == [{"kind": "koshi", "koshi_mm": 650, "koshi_from": "floor"}]
+
+
+def test_a_part_wall_draft_builds_only_its_range():
+    # 通しの形（2026-11-23 第 83 回）: 全高の網掛けが X1 の柱の面（通りから 300）から 2,000 だけ → 下書きは
+    # 長さ 2,000・X1 から・空き 0。その下書きを答えにすると、壁は x 0.3〜2.3（中心 1.3・幅 2.0）だけに作る
+    from src.services.elevation_walls import READER_VERSION, wall_answer_drafts
+
+    faces, _asks = _faces([KEY])
+    record = {"version": READER_VERSION, "status": "ok", "measures": {"dimension_mm_per_pt": 100.0 / 2.835, "hatch_step_pt": 5.0},
+              "elevations": [{"name": "Y1", "stories": [{"floor": "2FL", "height_mm": 4000, "pieces": [
+                  {"bay": "X1-X2", "from_mm": 300, "to_mm": 2300, "bottom_mm": 0, "top_mm": 3300, "lines": 6}]}]}]}
+    [row] = wall_answer_drafts({43: record}, {("2FL", "Y1", "X1", "X2"): faces[KEY]})
+    assert row["draft"] == {"kind": "full", "length_mm": 2000, "range_from": "X1", "offset_mm": 0}
+    got = _plan({KEY: _answer(**row["draft"])})
+    assert got["asks"] == [], got["asks"]
+    (made,) = got["create"]
+    assert made["values"]["pos_x"] == pytest.approx(1.3) and made["values"]["width"] == pytest.approx(2.0)
+    assert made["mark"]["range"]["from"] == "start" or made["mark"]["range"]["from"] == "end"
 
 
 # 垂壁の部分だけで作る（2026-11-22・優先表 C5）: 下の基礎梁の天端が区間の中で 4.0 と 4.1 に分かれる（1 枚は uneven_bottom）

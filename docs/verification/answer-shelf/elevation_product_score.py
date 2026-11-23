@@ -202,7 +202,7 @@ def drafts(args):
     members = member_rows(data["members"])
     shifts = column_shifts(reason_rows(data["column_reasons"]))
 
-    floor_ids, answers, answered_any, unsure_keys = {}, {}, set(), set()
+    floor_ids, answers, answered_any, unsure_keys, notes = {}, {}, set(), set(), {}
     for spec in args.specs:
         page_text, answer_name = spec.split(":")
         answer = json.loads((Path(args.answers) / answer_name).read_text(encoding="utf-8"))
@@ -219,6 +219,8 @@ def drafts(args):
             for bay in wall["bays"]:
                 key = answer_key(floor_id, wall["line"], *bay.split("-"))
                 answered_any.add(key)
+                if wall.get("partial_mm"):
+                    notes[key] = wall.get("note") or ""
                 if wall.get("confidence") == "要確認":
                     unsure_keys.add(key)
 
@@ -267,9 +269,30 @@ def drafts(args):
         floor_id = floor_ids[name]
         counts = collections.Counter()
         asks, koshi, tare, wrong = collections.Counter(), [], [], collections.Counter()
+        part, part_lengths = collections.Counter(), []
         for key, want in sorted(got.items()):
             row = row_of.get(key)
-            item = {"key": key, "answer": {k: want.get(k) for k in ("kind", "koshi_mm", "tare_mm")}}
+            item = {"key": key, "answer": {k: want.get(k) for k in ("kind", "koshi_mm", "tare_mm", "length_mm")}}
+            if want.get("length_mm") is not None:
+                # 一部だけの壁の答え（2026-11-23 第 83 回）: 下書きの範囲（長さ・どちらの端から）を答えの幅と文の端と比べる。
+                # 答えの端は文の「◯◯ 側」（区間の端の通りの名前）だけを読む（棚だけの読み・無ければ「端が文に無い」）
+                ends = [m for m in re.findall(r"([XY][A-Z]*\d+)\s*側", notes.get(key, "")) if m in key.split("|")[2:]]
+                want_end = ends[0] if len(set(ends)) == 1 else None
+                item["answer_end"] = want_end
+                part["answers"] += 1
+                draft = row["draft"] if row else None
+                if row is None:
+                    part["no_row"] += 1
+                elif draft is None:
+                    part["ask:" + row["ask"]["code"]] += 1
+                elif draft.get("length_mm") is None:
+                    part["draft_whole_bay"] += 1          # 網掛けは区間いっぱいに見えた（答えは一部だけ）
+                else:
+                    part["range_draft"] += 1
+                    part_lengths.append((draft["length_mm"], want["length_mm"]))
+                    part["offset_0" if draft.get("offset_mm") == 0 else "offset_more"] += 1
+                    part["end_" + ("unknown" if want_end is None else "ok" if draft["range_from"] == want_end
+                                   else "wrong")] += 1
             if row is None:
                 counts["no_row"] += 1
                 item["result"] = "no_row"
@@ -303,6 +326,7 @@ def drafts(args):
                                    "kind_wrong": dict(sorted(wrong.items())), "no_row": counts["no_row"],
                                    "asks": dict(sorted(asks.items())),
                                    "koshi_mm": _height_rows(koshi), "tare_mm": _height_rows(tare),
+                                   "part": dict(sorted(part.items())), "part_length_mm": _height_rows(part_lengths),
                                    "outside": dict(sorted(outside.items()))}
     Path(args.out).write_text(json.dumps({"summary": summary, "rows": out_rows}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=1))

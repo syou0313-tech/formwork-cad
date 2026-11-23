@@ -87,6 +87,28 @@ describe('壁の質問の決め', () => {
         expect(shapeText({ kind: 'tare', tare_mm: 490, thickness_mm: 180 })).toBe('垂壁（垂壁 490mm・厚さ 180mm）');
     });
 
+    it('一部だけの壁の範囲（長さ・どちらの端から・空き）を言葉にし、推奨を受ける時も直す時も落とさない', () => {
+        // 2026-11-23 第 83 回: 軸組図の下書きが一部だけの網掛けから範囲を推奨する。落とすと区間いっぱいの壁になる
+        const part = { kind: 'koshi' as const, koshi_mm: 650, koshi_from: 'floor' as const,
+            length_mm: 3701, range_from: 'X2', offset_mm: 0 };
+        expect(shapeText(part)).toBe('腰壁（腰壁 650mm（その階の床（FL）から）・一部だけ 長さ 3,701mm〈X2 の端から〉）');
+        expect(shapeText({ kind: 'full', length_mm: 2000, range_from: 'X1', offset_mm: 2000 }))
+            .toBe('全高の壁（一部だけ 長さ 2,000mm〈X1 の端から 2,000mm 空けて〉）');
+        expect(shapeText({ kind: 'full', length_mm: 2000 })).toBe('全高の壁（一部だけ 長さ 2,000mm）');
+        expect(acceptItem(row({ recommended: part }))).toEqual({
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'koshi', koshi_mm: 650, koshi_from: 'floor',
+            length_mm: 3701, range_from: 'X2', offset_mm: 0, reason: '軸組図の下書き（推奨の答え）を受けた',
+        });
+        const answered = row({ answer: { ...part, reason: '人' } });
+        const draft = initialDraft(answered);
+        expect(draftItem(answered, { ...draft, koshiMm: '700' })).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'koshi', koshi_mm: 700, koshi_from: 'floor',
+            length_mm: 3701, range_from: 'X2', offset_mm: 0, reason: '人' } });
+        // 範囲の無い答えには足さない
+        expect(draftItem(row({ recommended: null }), initialDraft(row({ recommended: null })))).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full', reason: '' } });
+    });
+
     it('まとめて受けるのは未回答で推奨のある区間だけ・200 件ごとに分ける', () => {
         const rows = [row(), row({ key: 'b', answer: { kind: 'full' } }), row({ key: 'c', recommended: null })];
         expect(acceptable(rows).map(r => r.key)).toEqual(['f2|Y1|X1|X2']);

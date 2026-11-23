@@ -59,7 +59,7 @@ export function shapeText(shape: WallAnswerShape | null | undefined): string {
         ? `腰壁 ${mm(shape.koshi_mm)}（${KOSHI_FROM_LABELS[shape.koshi_from ?? 'floor']}）` : '';
     const tare = NEEDS[shape.kind]?.includes('tare_mm') ? `垂壁 ${mm(shape.tare_mm)}` : '';
     const thickness = shape.thickness_mm ? `厚さ ${mm(shape.thickness_mm)}` : '';
-    const heights = [koshi, tare, thickness].filter(Boolean).join('・');
+    const heights = [koshi, tare, thickness, partText(shape)].filter(Boolean).join('・');
     return heights ? `${label}（${heights}）` : label;
 }
 
@@ -79,16 +79,37 @@ export function removeItem(row: WallQuestionRow): WallAnswerItem {
     return { ...base(row), kind: null };
 }
 
+/** 一部だけの壁の範囲の言葉。例「一部だけ 長さ 3,701mm〈X2 の端から〉」 */
+function partText(shape: WallAnswerShape): string {
+    if (shape.length_mm === null || shape.length_mm === undefined) return '';
+    const offset = shape.offset_mm ? ` ${mm(shape.offset_mm)} 空けて` : '';
+    const from = shape.range_from ? `〈${shape.range_from} の端から${offset}〉` : '';
+    return `一部だけ 長さ ${mm(shape.length_mm)}${from}`;
+}
+
+/** 一部だけの壁の範囲の欄（あれば送る・落とすと区間いっぱいの壁になる・2026-11-23 第 83 回） */
+type WallPart = Pick<WallAnswerItem, 'length_mm' | 'range_from' | 'offset_mm'>;
+
+function partFields(shape: WallAnswerShape | null | undefined): WallPart {
+    if (!shape || shape.length_mm === null || shape.length_mm === undefined) return {};
+    return {
+        length_mm: shape.length_mm,
+        ...(shape.range_from ? { range_from: shape.range_from } : {}),
+        ...(shape.offset_mm !== null && shape.offset_mm !== undefined ? { offset_mm: shape.offset_mm } : {}),
+    };
+}
+
 function base(row: WallQuestionRow) {
     return { floor_id: row.floor_id, line: row.line, start: row.start, end: row.end };
 }
 
-function shapeFields(shape: WallAnswerShape): Pick<WallAnswerItem, 'kind' | 'koshi_mm' | 'tare_mm' | 'koshi_from'> {
+function shapeFields(shape: WallAnswerShape): Pick<WallAnswerItem, 'kind' | 'koshi_mm' | 'tare_mm' | 'koshi_from'> & WallPart {
     const needs = NEEDS[shape.kind];
     return {
         kind: shape.kind,
         ...(needs.includes('koshi_mm') ? { koshi_mm: shape.koshi_mm ?? null, koshi_from: shape.koshi_from ?? 'floor' } : {}),
         ...(needs.includes('tare_mm') ? { tare_mm: shape.tare_mm ?? null } : {}),
+        ...partFields(shape),
     };
 }
 
@@ -101,6 +122,8 @@ export interface WallAnswerDraft {
     /** 壁の厚さ（任意・空なら答えない） */
     thicknessMm: string;
     reason: string;
+    /** 一部だけの壁の範囲（答え → 推奨から引き継ぐ。入力の欄はまだ無い） */
+    part?: WallPart;
 }
 
 /** 入力の初期値: 人の答え → 推奨 → 全高の順 */
@@ -114,6 +137,7 @@ export function initialDraft(row: WallQuestionRow): WallAnswerDraft {
         koshiFrom: shape?.koshi_from ?? 'floor',
         thicknessMm: text(row.answer?.thickness_mm),
         reason: row.answer?.reason ?? '',
+        part: partFields(shape),
     };
 }
 
@@ -144,6 +168,7 @@ export function draftItem(row: WallQuestionRow, draft: WallAnswerDraft): { item:
         if (typeof value === 'string') return { error: value };
         item.thickness_mm = value;
     }
+    Object.assign(item, draft.part ?? {});
     const reason = draft.reason.trim();
     if (reason.length > MAX_REASON) return { error: `理由は ${MAX_REASON} 文字までにしてください` };
     item.reason = reason;

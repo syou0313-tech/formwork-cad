@@ -36,8 +36,9 @@ from src.services.wall_answer_sync import MARK, bay_faces, mark_of, plan_answere
 from src.services.wall_answers import SEP, answer_key, saved_answers
 from src.services.watches.drawing_set import floor_key
 
-ANSWER_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from", "thickness_mm", "reason", "by", "at")
-DRAFT_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from")
+ANSWER_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from", "thickness_mm", "length_mm", "range_from", "offset_mm",
+                 "reason", "by", "at")
+DRAFT_FIELDS = ("kind", "koshi_mm", "tare_mm", "koshi_from", "length_mm", "range_from", "offset_mm")
 STATES = ("unanswered", "will_build", "built", "ask", "covered", "unmatched", "stale", "held")
 # 下書きの物差しが取れなかった符号（bay_faces）の利用者の言葉。無い符号は答えから壁を作る段取りの理由の符号のまま
 FACE_REASONS = {

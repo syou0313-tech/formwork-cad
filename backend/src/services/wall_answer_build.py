@@ -647,6 +647,12 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
         "bridged": {"bottom": gaps0, "top": gaps1},
         "koshi_datum": {"from": answer.koshi_from,
                         "bottom_from_floor": None if floor_level is None else round(z0 - floor_level, ROUND)},
+        # 区間の両端（小さい側 lo・大きい側 hi）の通りから壁の端までの内向きの長さ（m）と、その端が柱の面か
+        # （False＝袖壁の帯の端・一部だけの答えの空いた端）。軸組図の下書きが一部だけの壁の範囲を出す物差し
+        # （`wall_answer_sync.bay_faces`・2026-11-23 第 83 回）。作る値と根拠の印には入れない
+        "ends": {"grid": round(hi - lo, ROUND),
+                 "lo": {"face": round(a0 - lo, ROUND), "column": bool(start_cols)},
+                 "hi": {"face": round(hi - a1, ROUND), "column": bool(end_cols)}},
         **extra,
     }
 

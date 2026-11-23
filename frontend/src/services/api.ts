@@ -855,6 +855,12 @@ export interface WallAnswerShape {
     koshi_from?: WallKoshiFrom | null;
     /** 壁の厚さ（mm・任意。伏図に帯が無い区間・厚さが決められない区間で使う。入れると帯の厚さより優先） */
     thickness_mm?: number | null;
+    /** 一部だけの壁の長さ（mm・任意。端の柱の面から〈柱が無い端は通り芯から〉測る。無ければ区間いっぱい） */
+    length_mm?: number | null;
+    /** 一部だけの壁が始まる端（区間の端の通りの名前・任意） */
+    range_from?: string | null;
+    /** その端からの空き（mm・任意・既定 0） */
+    offset_mm?: number | null;
 }
 /** 保存した人の答え（誰が・いつ） */
 export interface WallSavedAnswer extends WallAnswerShape {
@@ -908,6 +914,9 @@ export interface WallAnswerItem {
     tare_mm?: number | null;
     koshi_from?: WallKoshiFrom | null;
     thickness_mm?: number | null;
+    length_mm?: number | null;
+    range_from?: string | null;
+    offset_mm?: number | null;
     reason?: string;
 }
 /** 1 回に送れる答えの数（サーバーの WallAnswersBody と同じ） */

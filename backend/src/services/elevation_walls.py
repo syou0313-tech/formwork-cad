@@ -25,7 +25,7 @@ import statistics
 import subprocess
 import tempfile
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -549,6 +549,10 @@ class BayFaces:
     """区間の上の部材の下端（FL から mm）と、両端の柱の面の間の長さ（mm）。呼ぶ側が製品の部材から作る"""
     upper_mm: float
     clear_mm: float
+    # 一部だけの壁の範囲の物差し（2026-11-23 第 83 回）: 両端の通りの間（mm）と、端の通りの名前ごとの、その通りから
+    # 柱の面までの内向きの長さ（mm。柱の面で無い端は None＝答えの長さ・空きを通り芯から測る端）。無ければ範囲を出さない
+    grid_mm: float | None = None
+    faces_mm: dict[str, float | None] | None = field(default=None, hash=False)
 
 
 def _record_pieces(record: dict[str, Any]) -> list[tuple[str, str, str, int, list[dict[str, Any]]]]:
@@ -571,8 +575,37 @@ def _ask_row(code: str, reason: str) -> dict[str, str]:
     return {"code": code, "reason": reason}
 
 
+def _part_range(kinds: list[tuple[str, float, float, float, float, float, float]], faces: BayFaces, near_name: str,
+                far_name: str) -> tuple[dict[str, Any] | None, str | None]:
+    """一部だけの網掛けの組から、一部だけの壁の答えの範囲（length_mm・range_from・offset_mm）を出す（2026-11-23 第 83 回）。
+
+    組の位置（from_mm・to_mm）は軸組図の区間の左の通り（near_name）から。柱の面（無い端は通り芯）から近い方の端を
+    range_from にし、組の端がその面から片側の許し（横の間隔 − 高さ ÷ tan 角度＋紙の 1mm）以内なら空き 0、外なら
+    空き＝面から組の端まで。長さ＝その面（空きの後）から組の遠い端まで（網掛けの線は壁の外形の中に引かれる・
+    `wall_answer_build._answer_span` と同じ測り方）。決まらない時は (None, 理由)"""
+    ends = faces.faces_mm or {}
+    if faces.grid_mm is None or near_name not in ends or far_name not in ends:
+        return None, "柱の面の位置が分からない"
+    spread = (max(k[5] for k in kinds) - min(k[5] for k in kinds)) + (max(k[6] for k in kinds) - min(k[6] for k in kinds))
+    if spread > max(k[4] for k in kinds):                     # 腰壁と垂壁の組が違う範囲（答えは 1 つの範囲しか持てない）
+        return None, "組ごとに範囲が違う"
+    start, stop = min(k[5] for k in kinds), max(k[6] for k in kinds)
+    slack = max(k[4] for k in kinds) / 2                       # 片側の許し
+    face_a = ends[near_name] or 0.0
+    face_b = faces.grid_mm - (ends[far_name] or 0.0)
+    gap_a, gap_b = start - face_a, face_b - stop
+    if min(gap_a, gap_b) < -slack:
+        return None, "網掛けが柱の面（柱が無ければ通り芯）の外へ出る"
+    side, gap, reach = (near_name, gap_a, stop - face_a) if gap_a <= gap_b else (far_name, gap_b, face_b - start)
+    offset = 0.0 if gap <= slack else gap
+    length = reach - offset
+    if length <= slack:
+        return None, "壁の長さが残らない"
+    return {"length_mm": round(length), "range_from": side, "offset_mm": round(offset)}, None
+
+
 def _bay_draft(pieces: list[dict[str, Any]], faces: BayFaces | None, tolerance: float, step_mm: float,
-               cot: float) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+               cot: float, bay_names: tuple[str, str] | None = None) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
     groups = [p for p in pieces if int(p.get("lines") or 0) >= DRAFT_MIN_LINES]
     stray = len(pieces) - len(groups)
     if not groups:
@@ -591,16 +624,25 @@ def _bay_draft(pieces: list[dict[str, Any]], faces: BayFaces | None, tolerance: 
         kind = "full" if low and high else "koshi" if low else "tare"
         allowance = 2 * (max(0.0, step_mm - (top - bottom) * cot) + tolerance)
         width = float(p["to_mm"]) - float(p["from_mm"])
-        kinds.append((kind, bottom, top, width, allowance))
+        kinds.append((kind, bottom, top, width, allowance, float(p["from_mm"]), float(p["to_mm"])))
     names = sorted(k[0] for k in kinds)
     if len(set(names)) != len(names) or ("full" in names and len(names) > 1):
         return None, _ask_row("mixed", f"組が 1 つの種類にならない（{'・'.join(names)}）")
-    for kind, _bottom, _top, width, allowance in kinds:
-        if width < faces.clear_mm - allowance:
-            return None, _ask_row("partial", f"組の幅 {width:.0f}mm が柱の面の間 {faces.clear_mm:.0f}mm に足りない（区間の一部だけの疑い）")
+    part: dict[str, Any] = {}
+    short = [k for k in kinds if k[3] < faces.clear_mm - k[4]]
+    if short:
+        # 一部だけの網掛け: 範囲（長さ・どちらの端から・空き）を推奨の答えに添える。決まらなければ前のとおり聞く
+        why = "区間の両端の通りの名前が無い"
+        if bay_names is not None:
+            got, why = _part_range(kinds, faces, *bay_names)
+            part = got or {}
+        if not part:
+            width = short[0][3]
+            return None, _ask_row("partial", f"組の幅 {width:.0f}mm が柱の面の間 {faces.clear_mm:.0f}mm に足りない"
+                                             f"（区間の一部だけの疑い・範囲を出せない: {why}）")
     by_kind = {k[0]: k for k in kinds}
     if names == ["full"]:
-        return {"kind": "full"}, None
+        return {"kind": "full", **part}, None
     draft: dict[str, Any] = {}
     if "koshi" in by_kind:
         draft.update({"kind": "koshi", "koshi_mm": round(by_kind["koshi"][2]), "koshi_from": "floor"})
@@ -612,7 +654,7 @@ def _bay_draft(pieces: list[dict[str, Any]], faces: BayFaces | None, tolerance: 
             return None, _ask_row("mixed", "腰壁の組の上端が垂壁の組の下端より上にある")
     if any(draft.get(f, 1) <= 0 for f in ("koshi_mm", "tare_mm")):
         return None, _ask_row("mixed", "高さが 0 以下になる")
-    return draft, None
+    return {**draft, **part}, None
 
 
 def wall_answer_drafts(records: dict[Any, Any], faces: dict[tuple[str, str, str, str], BayFaces]) -> list[dict[str, Any]]:
@@ -640,7 +682,7 @@ def wall_answer_drafts(records: dict[Any, Any], faces: dict[tuple[str, str, str,
                 continue
             first, second = sorted(names)
             key = (floor, line, first, second)
-            draft, ask = _bay_draft(pieces, faces.get(key), tolerance, step_mm, cot)
+            draft, ask = _bay_draft(pieces, faces.get(key), tolerance, step_mm, cot, (names[0], names[1]))
             row = {"floor": floor, "line": line, "start": first, "end": second, "page": page, "pages": [page],
                    "draft": draft, "ask": ask, "tolerance_mm": round(tolerance), "pieces": len(pieces)}
             before = rows.get(key)

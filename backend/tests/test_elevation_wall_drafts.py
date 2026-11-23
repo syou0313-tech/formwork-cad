@@ -88,6 +88,67 @@ def test_partial_width_asks_with_the_hatch_step_allowance():
     assert one(tall)["ask"]["code"] == "partial"
 
 
+# 一部だけの壁の範囲（2026-11-23 第 83 回）: 通り XA1・XA2 の間 8,000、柱の面は各通りから内へ 400（柱の面の間 7,200）。
+# 片側の許し＝max(0, 横の間隔 705.6 − 高さ ÷ tan 45°)＋紙の 1mm 100（腰壁 650: 155.6・全高 3,300: 100）
+PART_FACES = {("2FL", "YA7", "XA1", "XA2"): E.BayFaces(upper_mm=3300, clear_mm=7200, grid_mm=8000,
+                                                        faces_mm={"XA1": 400, "XA2": 400})}
+
+
+@pytest.mark.parametrize("piece, faces_mm, want", [
+    # 腰壁が XA1 の柱の面から: 組の左端 456 は面 400 から 56（≤ 155.6）→ 空き 0・長さ 3,000 − 400 ＝ 2,600
+    ((5, 456, 3000, 0, 650), None, {"kind": "koshi", "koshi_mm": 650, "koshi_from": "floor",
+                                    "length_mm": 2600, "range_from": "XA1", "offset_mm": 0}),
+    # 全高が XA2 の柱の面（8,000 − 400 ＝ 7,600）まで: 長さ 7,600 − 4,000 ＝ 3,600
+    ((5, 4000, 7600, 0, 3300), None, {"kind": "full", "length_mm": 3600, "range_from": "XA2", "offset_mm": 0}),
+    # どちらの面にも付かない: 近い XA1 の面から空き 2,400 − 400 ＝ 2,000・長さ 4,400 − 2,400 ＝ 2,000
+    ((5, 2400, 4400, 0, 3300), None, {"kind": "full", "length_mm": 2000, "range_from": "XA1", "offset_mm": 2000}),
+    # 端ごとに柱の面の位置が違う（XA1 は 300・XA2 は 500）: XA2 の面 7,500 まで → 長さ 7,500 − 6,000 ＝ 1,500
+    ((5, 6000, 7500, 0, 3300), {"XA1": 300, "XA2": 500},
+     {"kind": "full", "length_mm": 1500, "range_from": "XA2", "offset_mm": 0}),
+    # XA1 に柱が無い（None）: 通り芯（0）から測る → 長さ 2,000
+    ((5, 0, 2000, 0, 3300), {"XA1": None, "XA2": 400},
+     {"kind": "full", "length_mm": 2000, "range_from": "XA1", "offset_mm": 0}),
+])
+def test_part_hatch_gives_the_range_of_a_part_wall(piece, faces_mm, want):
+    faces = dict(PART_FACES)
+    if faces_mm is not None:
+        key = ("2FL", "YA7", "XA1", "XA2")
+        faces[key] = E.BayFaces(upper_mm=3300, clear_mm=8000 - sum(v or 0 for v in faces_mm.values()),
+                                grid_mm=8000, faces_mm=faces_mm)
+    drafts = E.wall_answer_drafts({1: record({"XA1-XA2": [piece]})}, faces)
+    assert one(drafts)["ask"] is None
+    assert one(drafts)["draft"] == want
+    # 人の答えと同じ形（保存の検査を通る・どちらの端からは区間の端の通りの名前）
+    _key, value = normalized({"floor_id": "f-2", "line": "YA7", "start": "XA1", "end": "XA2", **want})
+    assert value["length_mm"] == want["length_mm"] and value["range_from"] == want["range_from"]
+
+
+def test_part_range_measures_from_the_grid_named_first_in_the_drawing():
+    """組の位置は軸組図の区間の左の通りから。区間が「XA2-XA1」の順に描かれていれば、左は XA2"""
+    faces = {("2FL", "YA7", "XA1", "XA2"): E.BayFaces(upper_mm=3300, clear_mm=7200, grid_mm=8000,
+                                                       faces_mm={"XA1": 300, "XA2": 500})}
+    drafts = E.wall_answer_drafts({1: record({"XA2-XA1": [(5, 500, 2500, 0, 3300)]})}, faces)
+    assert one(drafts)["draft"] == {"kind": "full", "length_mm": 2000, "range_from": "XA2", "offset_mm": 0}
+
+
+@pytest.mark.parametrize("pieces, why", [
+    # 腰壁と垂壁の組が違う範囲（答えは 1 つの範囲しか持てない）
+    ([(5, 456, 3000, 0, 650), (5, 4000, 7600, 2810, 3300)], "組ごとに範囲が違う"),
+    # 網掛けが柱の面の外へ（面 400 から 300 外・許し 100）
+    ([(5, 100, 3000, 0, 3300)], "外へ出る"),
+])
+def test_part_range_asks_when_it_cannot_be_decided(pieces, why):
+    drafts = E.wall_answer_drafts({1: record({"XA1-XA2": pieces})}, PART_FACES)
+    assert one(drafts)["draft"] is None and one(drafts)["ask"]["code"] == "partial"
+    assert why in one(drafts)["ask"]["reason"]
+
+
+def test_part_range_is_not_given_without_the_face_positions():
+    """物差しに柱の面の位置が無い（前の形の BayFaces）時は、前のとおり範囲を出さずに聞く"""
+    drafts = E.wall_answer_drafts({1: record({"XA1-XA2": [(5, 456, 3000, 0, 650)]})}, FACES)
+    assert one(drafts)["draft"] is None and "範囲を出せない" in one(drafts)["ask"]["reason"]
+
+
 def test_stray_single_lines_ask_as_stair_suspects():
     """網掛けと同じ向きの 1 本だけの線（岐阜の階段の脇・XA6/XA7 の垂壁）が同じ区間にあれば下書きにしない"""
     rec = record({"XA1-XA2": [(4, 550, 4513, -104, 844), (1, 4716, 4919, 997, 1149), (1, 6274, 6477, 2233, 2402)],

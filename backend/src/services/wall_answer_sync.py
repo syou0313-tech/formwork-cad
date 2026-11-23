@@ -389,6 +389,11 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             mark["thickness_from"] = "answer_on_grid" if hit.get("source") == "grid" else "answer"
         desired[key] = {"key": key, "floor_id": floor_id, "values": values, "opening": opening, "mark": mark,
                         "name": f"壁 {answer.get('line')} {answer.get('start')}-{answer.get('end')}"}
+        if got.get("ends"):
+            # 端の通りの名前ごとの物差し（`bay_faces` だけが読む。作る値・印には入れない）
+            other = str(answer.get("end")) if start_name == str(answer.get("start")) else str(answer.get("start"))
+            low, high = (start_name, other) if made["section"].start <= made["section"].end else (other, start_name)
+            desired[key]["ends"] = {"grid": got["ends"]["grid"], low: got["ends"]["lo"], high: got["ends"]["hi"]}
 
     for key in sorted(marked):
         if key in held_keys:
@@ -449,8 +454,13 @@ def bay_faces(keys: Iterable[str], *, elevations: Mapping[str, float], members: 
     faces: dict[str, Any] = {}
     for item in plan["create"]:
         inner = item["mark"]["inner"]
+        ends = item.get("ends") or {}
         faces[item["key"]] = BayFaces(upper_mm=round((float(inner["top"]) - elevations[item["floor_id"]]) * 1000.0, 1),
-                                      clear_mm=round(float(inner["length"]) * 1000.0, 1))
+                                      clear_mm=round(float(inner["length"]) * 1000.0, 1),
+                                      grid_mm=round(float(ends["grid"]) * 1000.0, 1) if "grid" in ends else None,
+                                      # 端の通りの名前 → その通りから柱の面までの内向きの長さ（mm）。柱の面で無い端は None
+                                      faces_mm={name: (round(float(end["face"]) * 1000.0, 1) if end["column"] else None)
+                                                for name, end in ends.items() if name != "grid"} or None)
     asks = {a["key"]: str(a["code"]) for a in plan["asks"]}
     asks.update({key: "unmatched" for key in plan["unmatched"]})
     for item in plan["covered"]:                 # 壁を渡さないので起きない。起きたら黙らずに符号で残す

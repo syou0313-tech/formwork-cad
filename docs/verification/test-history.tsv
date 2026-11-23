@@ -116,3 +116,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-23T00:56:21	dw81t	bcceb2c	dirty	0	79.4	289 passed, 2 warnings in 74.59s (0:01:14)
 2026-11-23T01:18:48	pw82t	599dbaf	dirty	0	52.8	341 passed, 2 warnings in 46.75s
 2026-11-23T01:27:06	pw82t2	599dbaf	dirty	0	51.8	342 passed, 2 warnings in 47.34s
+2026-11-23T01:34:39	dw83red	4526369(HEAD の製品・新しい試験)	clean	1	7.8	2 warnings, 1 error in 0.20s
+2026-11-23T01:35:52	dw83t	4526369	dirty	0	54.7	353 passed, 2 warnings in 48.62s
+2026-11-23T01:46:18	dw83x	4526369	dirty	0	41.0	77 passed, 2 warnings in 35.37s
