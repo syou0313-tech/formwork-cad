@@ -362,6 +362,15 @@ async def post_watch_fix(
             if abs(float(member.height or 0.0) - float(item["from_m"])) > 1e-6:
                 return _changed("直す前に部材のせいが変わりました。見落としの疑いを開き直してください")
             entry["before_height"], entry["after_height"] = float(member.height), float(item["to_m"])
+        elif item.get("change") == "column_base":
+            # 高さ 0 の柱を基礎柱の区間にする（高さの無い柱の下の基礎柱・2026-11-24）。天端を基礎梁の上面（採用の高さの
+            # 記録）に、高さを独立基礎の上面までにする。中心は保存の処理が採用の高さの記録から換算し直す
+            if abs(float(member.height or 0.0) - float(item["from_height_m"])) > 1e-6:
+                return _changed("直す前に柱の高さが変わりました。見落としの疑いを開き直してください")
+            after = fixed_review(before, item, now.isoformat())
+            change = {"height": float(item["to_height_m"])}
+            expected = {"height": member.height}
+            entry["before_height"], entry["after_height"] = float(member.height or 0.0), float(item["to_height_m"])
         else:
             after = fixed_review(before, item, now.isoformat())
             change, expected = {}, {}

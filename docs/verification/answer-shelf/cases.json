@@ -239,6 +239,24 @@
    "note": "2026-11-24 第 101 回・決定 16: 実画面の流れの帳票の基礎部 303.34㎡（92.5%）の不足を分ける。土台は人の答えが入った実画面の写し（基礎の天端・梁のせいの和・腰壁と立上り）。寸法を直した部材は確認の印が外れるので、答えの後にもう一度「読取をそのまま確認済みにする」（confirm_after_changes）"
   },
   {
+   "id": "yellowhat-screen-s3",
+   "title": "イエローハットの実画面の流れの写し（S1＋見張り「高さの無い柱の下の基礎柱」の直すで基礎柱 18 か所・名前を挙げた時だけ流す）",
+   "dump": "yellowhat-screen-20261124",
+   "drawings": {"source": "/home/syou/backups/formwork-cad/answer-shelf/drawings/yellowhat", "match": "sha256", "what": "イエローハットの基礎伏図（公開の取込と中身の指紋が同じ・非公開）"},
+   "project": "5f1fcbd8-6935-46d8-a0ee-e9aa6f52ed39",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": {"path": "answers/yellowhat/bill.json", "source": "/home/syou/backups/formwork-cad/answer-shelf/answers/yellowhat/bill.json", "sha256": "a90d45bb088dd41f4de39773d854bf8da14186f26fe555f63e544c198ee37432"},
+   "baseline": null,
+   "optional": true,
+   "confirm_as_read": {"default_level": true, "set_aside": false},
+   "confirm_after_changes": true,
+   "handcalc_skip_types": ["HRW"],
+   "member_changes_file": {"path": "answers/yellowhat/member-changes-yellowhat-screen-s3.json", "sha256": "dc5f1ae3fd2b33b318d06706a369b60c0e0921895b99e1943876a826a70e5a2e", "what": "人の答え（第 102 回・見張りの直すと同じ値）。値を含むので非公開の棚"},
+   "note": "2026-11-24 第 102 回・決定 16: 見張り「高さの無い柱の下の基礎柱」の「直す」で入る基礎柱の量を測る。S2 の基礎柱 20 か所（高さ 0.01 の柱を延ばす作り）を、見張りの直すの値（天端＝基礎梁の一番高い上面・高さ＝独立基礎の上面まで）の 18 か所に替えた。梁の途中の FP12 2 か所は独立基礎が重ならず見張りが聞かないので入れない"
+  },
+  {
    "id": "yellowhat-screen-s2-no-slab",
    "title": "イエローハットの実画面の流れの写し（S2 から土間を外す（土間の取り合いを引かない比べ）・名前を挙げた時だけ流す）",
    "dump": "yellowhat-screen-20261124",
