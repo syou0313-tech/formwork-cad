@@ -364,6 +364,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                 ask["cover"] = got["cover"]
             if "tare_only" in got:
                 ask["tare_only"] = got["tare_only"]      # 垂壁の部分だけでも作れなかった理由（聞く符号はもとのまま）
+            if "koshi_only" in got:
+                ask["koshi_only"] = got["koshi_only"]    # 腰壁の部分だけでも作れなかった理由（聞く符号はもとのまま）
             out["asks"].append(ask)
             continue
         values = {**{k: float(got["wall"][k]) for k in VALUE_FIELDS}}
@@ -374,6 +376,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                 "koshi_datum": got["koshi_datum"], "openings_read": got["openings_read"]}
         if got.get("tare_only"):
             mark["tare_only"] = got["tare_only"]        # 垂壁の部分だけで作った（下の開口・端の種類・もとの聞く理由）
+        if got.get("koshi_only"):
+            mark["koshi_only"] = got["koshi_only"]      # 腰壁の部分だけで作った（上の開口・一番低い下端・もとの聞く理由）
         if got.get("free_end"):
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
         if got.get("range"):

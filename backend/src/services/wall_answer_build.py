@@ -498,10 +498,19 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
     """答えから 1 枚の壁＋開口の作る値を返す（``_build_full``）。垂壁の答えで、床から梁の下までの 1 枚が作れない時
     （``TARE_ONLY_CODES``）は、垂壁の部分だけの壁を試す（``_build_tare_only``・2026-11-22）。それも作れない時は、
     もとの聞く理由に ``tare_only``（垂壁だけで作れなかった理由）を添えて返す（聞く符号と文は変えない）。
-    opening_threshold: 案件の開口の下限（m²・``resolve_small_opening_threshold``）。垂壁だけで作るのは、下の開口が
-    下限を超える（もとの 1 枚＋開口でも開口を引く）時だけ"""
+    腰壁の答えで、上の梁・床板の下端が区間の中で変わる時（``KOSHI_ONLY_CODES``）は、腰壁の部分だけの壁（下の天端から
+    腰壁の上端まで・開口なし）を試す（``_build_full`` の ``koshi_alone``・2026-11-23 第 88 回）。作れない時は同じく
+    ``koshi_only`` を添えて、もとの理由で聞く。
+    opening_threshold: 案件の開口の下限（m²・``resolve_small_opening_threshold``）。垂壁・腰壁だけで作るのは、下・上の
+    開口が下限を超える（もとの 1 枚＋開口でも開口を引く）時だけ"""
     columns, below, above, walls = list(columns), list(below), list(above), list(walls)
     got = _build_full(section, answer, columns=columns, below=below, above=above, walls=walls, floor_level=floor_level)
+    if got["status"] == "ask" and got.get("code") in KOSHI_ONLY_CODES and answer.kind == "koshi":
+        koshi = _build_full(section, answer, columns=columns, below=below, above=above, walls=walls,
+                            floor_level=floor_level, koshi_alone=opening_threshold)
+        if koshi["status"] == "ask":
+            return {**got, "koshi_only": {k: v for k, v in koshi.items() if k != "status"}}
+        return {**koshi, "koshi_only": {**koshi["koshi_only"], "full_code": got["code"]}}
     if got["status"] != "ask" or got.get("code") not in TARE_ONLY_CODES or answer.kind != "tare":
         return got
     tare = _build_tare_only(section, answer, columns=columns, below=below, above=above, walls=walls,
@@ -512,7 +521,7 @@ def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns:
 
 
 def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box], below: list[Box], above: list[Box],
-                walls: list[Box], floor_level: float | None) -> dict[str, Any]:
+                walls: list[Box], floor_level: float | None, koshi_alone: float | None = None) -> dict[str, Any]:
     """答えから 1 枚の壁＋開口の作る値を返す。作れない時は ``{"status": "ask", "code", "reason"}``。
 
     columns: 柱の箱。below: 壁の下にある部材（床板・梁・基礎梁・基礎）の箱。above: 壁の上にある部材（梁・床板）の箱。
@@ -525,6 +534,8 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
     ``wall`` は部材の列の形（width は X の幅・depth は Y の幅）。開口は区間の幅いっぱい（offset_x=0）なので、
     壁のどちらの端を基準に測っても同じ位置になる。``koshi_datum`` は腰壁の高さの基準と、壁の下端の FL からの差
     （``bottom_from_floor``・m・負が FL より下。FL が無ければ None）。開口の offset_z は常に壁の下端から。
+    koshi_alone: 案件の開口の下限（m²）を渡すと、上の面の高さが変わる時に腰壁の部分だけで作る（``_koshi_alone``・
+    ``build_wall_from_answer`` が腰壁の答えの時だけ渡す）。作った時は ``koshi_only`` に上の開口を残す。
     """
     if answer.kind not in KINDS:
         return _ask("unknown_kind", f"壁の種類「{answer.kind}」を作れない")
@@ -590,8 +601,15 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
         return _ask("no_bottom" if why0 == "none" else "uneven_bottom",
                     "壁の下に床板・梁の天端が無い" if why0 == "none"
                     else "壁の下の天端の高さが区間の中で変わる（高さで分けて聞く）", levels=levels0, gaps=gaps0)
-    z1, why1, levels1, gaps1 = _face_level([b for b in above if b.z0 > z0 + TOL], footprint, upper=True, axis=axis,
-                                           ends=ends)
+    uppers = [b for b in above if b.z0 > z0 + TOL]
+    z1, why1, levels1, gaps1 = _face_level(uppers, footprint, upper=True, axis=axis, ends=ends)
+    alone: dict[str, Any] | None = None
+    if koshi_alone is not None and why1 == "uneven":
+        # 腰壁の部分だけ（``_koshi_alone``）: 壁の上端を腰壁の上端にする。端の柱はその高さまで見る
+        alone = _koshi_alone(answer, z0, floor_level, uppers, footprint, a1 - a0, koshi_alone)
+        if alone["status"] == "ask":
+            return alone
+        z1, gaps1 = alone["top"], []
     if z1 is None:
         return _ask("no_top" if why1 == "none" else "uneven_top",
                     "壁の上に梁・床板の下端が無い" if why1 == "none"
@@ -615,7 +633,7 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
     # 3. 開口（区間の幅いっぱい）
     length = a1 - a0
     opening: dict[str, float] | None = None
-    if answer.kind != "full":
+    if answer.kind != "full" and alone is None:
         heights: dict[str, float] = {}
         for name in {"koshi": ("koshi",), "tare": ("tare",), "koshi_tare": ("koshi", "tare")}[answer.kind]:
             value = answer.koshi if name == "koshi" else answer.tare
@@ -654,6 +672,8 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
         extra["range"] = span["mark"]           # 一部だけの壁の答えで作った範囲（根拠）
     if joint_closed:
         extra["joint_closed"] = joint_closed      # 端の柱の下端から仕口の下端まで閉じた所（根拠・作る値は変えない）
+    if alone is not None:
+        extra["koshi_only"] = alone["koshi_only"]  # 腰壁の部分だけで作った（上の開口・一番低い下端）
     wall = {
         "pos_x": round((wall_box.x0 + wall_box.x1) / 2, ROUND), "pos_y": round((wall_box.y0 + wall_box.y1) / 2, ROUND),
         "pos_z": round((z0 + z1) / 2, ROUND), "width": round(wall_box.x1 - wall_box.x0, ROUND),
@@ -677,6 +697,51 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
                  "hi": {"face": round(hi - a1, ROUND), "column": bool(end_cols)}},
         **extra,
     }
+
+
+# 床から梁の下までの 1 枚が作れない時に、腰壁の答えなら腰壁の部分だけで作り直す理由（上の面の高さが変わる）。
+# 上に何も無い（no_top）は、上の開口の大きさが分からないので入れない
+KOSHI_ONLY_CODES = frozenset({"uneven_top"})
+
+
+def _koshi_alone(answer: WallAnswer, z0: float, floor_level: float | None, uppers: list[Box], footprint,
+                 length: float, opening_threshold: float) -> dict[str, Any]:
+    """腰壁の部分だけの壁（下の天端から腰壁の上端まで・開口なし）の上端（2026-11-23 第 88 回・垂壁だけの形の逆）。
+
+    数量は、床から梁の下までの 1 枚＋その上の開口と同じになる時だけ作る:
+    - 型枠: 1 枚＋開口は、両面から開口（下限を超える）を引いて 2 × 長さ × 腰壁の高さ。開口の見込は加算しない（通則(2)3)）。
+      壁の上面は積算式 A・形の計算 B のどちらも数えない（A は壁に上面の式が無い・B は上面を除く）。上の梁・床板の底と
+      端の柱の面の接続は、A・B とも壁の開口の空きを除いて測るので、腰壁だけの箱と同じ。体積も 長さ × 腰壁 × 厚さ。
+    - そのため、上の開口（長さ × 腰壁の上端から上の部材の下端まで）が案件の開口の下限以下の時は作らない。上の下端の
+      高さが区間の中で変わっても、開口は 1 か所の空きなので、一番低い下端で測る。
+    - 腰壁の高さに入る上の部材（区間の途中の深い梁など）があれば聞く（一番低い下端が腰壁の上端以下＝開口の高さが無い）。
+    戻り値: ``{"status": "top", "top", "koshi_only": {...}}`` か聞く理由"""
+    if answer.koshi is None or not _valid_height(answer.koshi):
+        return _ask("bad_height", "腰壁・垂壁の高さの答えが正の数でない", field="koshi")
+    if answer.koshi_from == "floor":
+        if floor_level is None:
+            return _ask("no_floor_level", "腰壁の高さを床（FL）から測るが、その階の床の高さが分からない")
+        top = floor_level + float(answer.koshi)
+    else:
+        top = z0 + float(answer.koshi)
+    if top - z0 <= TOL:
+        return _ask("koshi_below_bottom", "FL から測った腰壁の上端が、壁の下端（下の部材の天端）以下",
+                    bottom_from_floor=None if floor_level is None else round(z0 - floor_level, ROUND))
+    hits = [b for b in uppers if _plan_of(b).intersection(footprint).area > TOL * TOL]
+    if not hits:
+        return _ask("no_top", "壁の上に梁・床板の下端が無い（上の開口の大きさが分からない）")
+    lowest = min(b.z0 for b in hits)
+    opening_height = lowest - top
+    if opening_height <= TOL:
+        # 腰壁の答えが高すぎる・区間の途中の深い梁が腰壁の高さに入る（どちらも面ごとに分けて聞く）
+        return _ask("no_opening_height", "腰壁の上端が、上の梁・床板の一番低い下端以上",
+                    inner_height=round(lowest - z0, ROUND), inside=sum(1 for b in hits if b.z0 < top - TOL))
+    if length * opening_height <= opening_threshold + 1e-9:
+        return _ask("small_opening", "腰壁の上の開口が開口の下限以下（1 枚＋開口では開口を引かないので、壁の形を聞く）",
+                    opening_m2=round(length * opening_height, 2))
+    return {"status": "top", "top": top,
+            "koshi_only": {"opening_above_m": round(opening_height, ROUND),
+                           "opening_m2": round(length * opening_height, 2), "above_bottom": round(lowest, ROUND)}}
 
 
 # 床から梁の下までの 1 枚が作れない時に、垂壁の答えなら垂壁の部分だけで作り直す理由（端の柱・下の面・上の面）

@@ -97,10 +97,16 @@ def test_slab_and_beam_with_the_same_top_cover_the_bottom_together():
     ({"walls": (Box(1.0, 2.0, -0.1, 0.1, 0.0, 3.0),)}, "existing_wall"),
 ])
 def test_sections_that_are_not_one_inner_box_are_asked_not_built(kwargs, code):
-    got = _build(WallAnswer("koshi", koshi=0.9), **kwargs)
+    # 上の下端が変わる形は、腰壁の答えなら腰壁の部分だけで作る（2026-11-23 第 88 回）ので、1 枚を聞くことは全高の答えで見る
+    answer = WallAnswer("full") if code == "uneven_top" else WallAnswer("koshi", koshi=0.9)
+    got = _build(answer, **kwargs)
     assert got["status"] == "ask", got
     assert got["code"] == code, got
     assert got["reason"]
+    if code == "uneven_top":
+        koshi = _build(WallAnswer("koshi", koshi=0.9), **kwargs)
+        assert koshi["status"] == "build" and koshi["box"] == Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9), koshi
+        assert koshi["koshi_only"]["full_code"] == "uneven_top"
 
 
 # 段A の A-4 AI の壁と二重に数えない（計画 `docs/plans/2026-11-19-rules-first-plan.md` A-4・2026-11-19）
@@ -1021,3 +1027,122 @@ def test_part_tare_picks_the_column_end_even_when_a_crossing_beam_meets_the_othe
     assert got["status"] == "build", got
     assert got["box"] == Box(0.3, 2.15, -0.1, 0.1, 2.8, 3.0)
     assert got["range"]["from"] == "start" and got["tare_only"]["ends"]["end"] == "free"
+
+
+# --- 腰壁の部分だけで作る（2026-11-23 第 88 回・優先表 C5 の ②。上の梁・床板の下端が区間の中で変わる腰壁） ----------------
+# 垂壁だけの形（上）の逆。1 枚＋上の開口と同じ数量になる時だけ作る: 型枠 2 × 長さ × 腰壁の高さ（開口の見込は加算しない・
+# 壁の上面は A・B のどちらも数えない）。上の開口は一番低い下端から測る（一番小さい開口でも下限を超えれば、どの高さでも引く）
+STEP_BEAMS = (Box(0.3, 2.0, -0.2, 0.2, 3.0, 3.6), Box(2.0, 4.3, -0.2, 0.2, 2.6, 3.6))   # 梁の下端 3.0 と 2.6
+
+
+def test_koshi_under_an_uneven_top_is_built_as_the_low_part_only():
+    got = _build(WallAnswer("koshi", koshi=0.9), above=STEP_BEAMS)
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9)
+    assert got["wall"] == {"pos_x": 2.3, "pos_y": 0.0, "pos_z": 0.45, "width": 4.0, "depth": 0.2, "height": 0.9}
+    assert got["opening"] is None and got["openings_read"] is True
+    assert got["inner"] == {"length": 4.0, "height": 0.9, "bottom": 0.0, "top": 0.9}
+    # 上の開口は一番低い下端（2.6）から測る: 4.0 × 1.7 = 6.8㎡
+    assert got["koshi_only"] == {"opening_above_m": 1.7, "opening_m2": 6.8, "above_bottom": 2.6,
+                                 "full_code": "uneven_top"}
+    # 腰壁の高さを壁の下端から測る答え（FL が 0.4 上でも、下端 0 から 0.9）
+    bottom = _build(WallAnswer("koshi", koshi=0.9, koshi_from="bottom"), above=STEP_BEAMS, floor_level=0.4)
+    assert bottom["box"] == Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9), bottom
+    # FL から測る答えは FL から（FL 0.4 → 上端 1.3）
+    floor = _build(WallAnswer("koshi", koshi=0.9), above=STEP_BEAMS, floor_level=0.4)
+    assert floor["box"] == Box(0.3, 4.3, -0.1, 0.1, 0.0, 1.3), floor
+
+
+def test_koshi_alone_stands_against_columns_that_stop_below_the_beams():
+    # 終わりの端の柱が 2.0 まで（梁の下まで届かない）。腰壁（0〜0.9）は柱が覆うので作る
+    got = _build(WallAnswer("koshi", koshi=0.9), columns=[COLS[0], Box(4.3, 4.9, -0.3, 0.3, 0.0, 2.0)],
+                 above=STEP_BEAMS)
+    assert got["status"] == "build" and got["box"].z1 == 0.9, got
+    # 柱が腰壁の上端に届かない → もとの理由で聞き、腰壁だけの理由を添える
+    short = _build(WallAnswer("koshi", koshi=0.9), columns=[COLS[0], Box(4.3, 4.9, -0.3, 0.3, 0.0, 0.5)],
+                   above=STEP_BEAMS)
+    assert (short["status"], short["code"], short["koshi_only"]["code"]) == ("ask", "uneven_top", "short_column")
+
+
+def test_koshi_with_a_small_opening_above_is_asked_unless_the_project_threshold_is_lower():
+    # 腰壁 2.5 → 上の開口 4.0 × 0.1 = 0.4㎡ ≤ 0.5（1 枚＋開口では開口を引かない）
+    got = _build(WallAnswer("koshi", koshi=2.5), above=STEP_BEAMS)
+    assert (got["status"], got["code"], got["koshi_only"]["code"]) == ("ask", "uneven_top", "small_opening"), got
+    assert got["koshi_only"]["opening_m2"] == 0.4
+    lower = build_wall_from_answer(X_SECTION, WallAnswer("koshi", koshi=2.5), columns=COLS, below=(SLAB,),
+                                   above=STEP_BEAMS, floor_level=0.0, opening_threshold=0.3)
+    assert lower["status"] == "build" and lower["box"].z1 == 2.5, lower
+    # 腰壁の上端が一番低い下端以上 → 開口が無い
+    none = _build(WallAnswer("koshi", koshi=2.7), above=STEP_BEAMS)
+    assert none["koshi_only"]["code"] == "no_opening_height"
+
+
+@pytest.mark.parametrize("kwargs, koshi_code", [
+    # 区間の途中に、腰壁の高さに入る梁（下端 0.6）→ 一番低い下端が腰壁の上端より下（開口の高さが無い）
+    ({"above": [*STEP_BEAMS, Box(1.0, 1.4, -0.2, 0.2, 0.6, 3.6)]}, "no_opening_height"),
+    # FL から測る腰壁で、その階の FL が分からない
+    ({"above": STEP_BEAMS, "floor_level": None}, "no_floor_level"),
+])
+def test_koshi_that_cannot_be_the_low_part_alone_keeps_the_first_question(kwargs, koshi_code):
+    got = _build(WallAnswer("koshi", koshi=0.9), **kwargs)
+    assert (got["status"], got["code"]) == ("ask", "uneven_top"), got
+    assert got["koshi_only"]["code"] == koshi_code, got
+
+
+def test_only_koshi_answers_fall_back_to_the_low_part_and_the_bottom_still_has_to_be_one_level():
+    for answer in (WallAnswer("full"), WallAnswer("koshi_tare", koshi=0.9, tare=0.6)):
+        got = _build(answer, above=STEP_BEAMS)
+        assert got["code"] == "uneven_top" and "koshi_only" not in got, got
+    # 下の天端が変わる腰壁は前のまま聞く（腰壁の高さが下で決まる）
+    uneven = _build(WallAnswer("koshi", koshi=0.9), below=STEP_SLABS, above=STEP_BEAMS)
+    assert uneven["code"] == "uneven_bottom" and "koshi_only" not in uneven
+    # 上が 1 つの高さなら前のまま 1 枚＋開口
+    plain = _build(WallAnswer("koshi", koshi=0.9))
+    assert plain["opening"] is not None and "koshi_only" not in plain
+
+
+async def _calculated(db, test_organization, test_user, name, members):
+    project = Project(id=uuid4(), name=name, organization_id=test_organization.id, created_by=test_user.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
+    db.add_all([project, floor])
+    await db.flush()
+    made = []
+    for label, mtype, box_, opening in members:
+        member = _member(floor, label, mtype, box_)
+        db.add(member)
+        made.append((label, member, opening))
+    await db.flush()
+    for _label, member, opening in made:
+        if opening:
+            db.add(Opening(id=uuid4(), member_id=member.id, type="AW", name="答えの開口", shape="rect",
+                           area=round(opening["width"] * opening["height"], 6), **opening))
+    await db.commit()
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.run_optimized_pipeline(db, project.id, force_recalc=True)
+    areas, _ = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    result = await EstimationService.calculate_project(db, project.id)
+    rows = {r["member_id"]: r for r in result["results"]}
+    out = {}
+    for label, member, _opening in made:
+        row = rows[str(member.id)]
+        assert row["has_error"] is False, (label, row["reasons"])
+        out[label] = (row["net_area"], round(areas.get(member.id, 0.0), 6), row["concrete_volume"])
+    return out
+
+
+async def test_low_part_alone_calculates_like_the_wall_with_the_opening_for_every_member(
+    async_db_session, test_organization, test_user,
+):
+    """上の梁が 1 つの高さの形で、1 枚＋上の開口（腰壁 0.9）と、腰壁だけの箱（0〜0.9）を A・B で計算し、壁だけでなく
+    柱・床板・梁の数量も全部同じになる（梁の底・柱の面の接続を、開口の空きを除いて測る）。壁は手計算とも合わせる"""
+    plain = _build(WallAnswer("koshi", koshi=0.9))
+    assert plain["status"] == "build" and plain["opening"] is not None, plain
+    frame = [(f"C{i}", "COL", c, None) for i, c in enumerate(COLS)] + [("S", "SLB", SLAB, None), ("G", "GIR", BEAM, None)]
+    whole = await _calculated(async_db_session, test_organization, test_user, "腰壁 1 枚＋開口",
+                              frame + [("W", "WAL", plain["box"], plain["opening"])])
+    alone = await _calculated(async_db_session, test_organization, test_user, "腰壁だけ",
+                              frame + [("W", "WAL", Box(0.3, 4.3, -0.1, 0.1, 0.0, 0.9), None)])
+    assert alone == whole
+    form, volume = 2 * 4.0 * 0.9, 0.2 * 4.0 * 0.9
+    assert alone["W"] == (pytest.approx(round(form, 2)), pytest.approx(form, abs=1e-6),
+                          pytest.approx(round(volume, 3)))

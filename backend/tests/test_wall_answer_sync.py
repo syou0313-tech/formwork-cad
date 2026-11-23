@@ -538,3 +538,31 @@ def test_tare_that_cannot_be_the_hanging_part_keeps_the_question_and_says_why():
     assert not got["create"]
     (ask,) = got["asks"]
     assert ask["code"] == "uneven_bottom" and ask["tare_only"]["code"] == "no_top"
+
+
+# 腰壁の部分だけで作る（2026-11-23 第 88 回）: 上の大梁の下端が区間の中で 7.3 と 7.0 に分かれる（1 枚は uneven_top）
+STEP_TOP_MEMBERS = [FRAME_MEMBERS[0], FRAME_MEMBERS[1], FRAME_MEMBERS[2],
+                    _m("g1", "GIR", "f3", 2.7, 0.4, 0.7, 1.65, 0.0, -0.35),
+                    _m("g2", "GIR", "f3", 2.7, 0.4, 1.0, 4.35, 0.0, -0.5)]
+
+
+def test_koshi_under_an_uneven_top_is_created_as_the_low_part_with_the_reason_on_the_mark():
+    got = _plan({KEY: _answer("koshi")}, members=STEP_TOP_MEMBERS)
+    assert got["asks"] == [], got["asks"]
+    (made,) = got["create"]
+    # 腰壁 4.0〜4.65（FL 4.0 から 650）→ 階の高さからの中心 0.325・開口なし
+    assert made["values"] == pytest.approx({"pos_x": 3.0, "pos_y": 0.0, "pos_z": 0.325, "width": 5.4, "depth": 0.2,
+                                            "height": 0.65})
+    assert made["opening"] is None and made["mark"]["openings_read"] is True
+    koshi = made["mark"]["koshi_only"]
+    # 上の開口は一番低い下端 7.0 から: 5.4 × 2.35 = 12.69㎡
+    assert koshi["full_code"] == "uneven_top" and koshi["opening_above_m"] == pytest.approx(2.35)
+    assert koshi["opening_m2"] == pytest.approx(12.69) and koshi["above_bottom"] == pytest.approx(7.0)
+
+
+def test_koshi_that_cannot_be_the_low_part_keeps_the_question_and_says_why():
+    # 腰壁 6.8m（FL から）→ 上端 10.8 が一番低い下端 7.0 より上
+    got = _plan({KEY: _answer("koshi", koshi_mm=6800.0)}, members=STEP_TOP_MEMBERS)
+    assert not got["create"]
+    (ask,) = got["asks"]
+    assert ask["code"] == "uneven_top" and ask["koshi_only"]["code"] == "no_opening_height"
