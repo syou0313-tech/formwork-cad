@@ -421,6 +421,10 @@ def key_counts(answer: dict, record: dict, frame: dict, reach_mm: float) -> dict
             "dropped_labels": frame.get("dropped_labels") or []}
 
 
+ANSWER_FIELDS_USED = frozenset({"line", "bays", "kind", "height_mm", "partial_mm", "confidence"})
+ANSWER_FIELDS_NOTE = frozenset({"page", "note", "pages", "source"})
+
+
 def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tuple[dict, dict]:
     """人の答え（要確認を除く）を、製品の答えの置き場の形（`wall_answers.normalized` を通す）にする（段A の A-3 の前半・
     2026-11-19）。腰壁の高さが無い区間は --default-koshi-mm。同じ区間に腰壁と垂壁の両方の答えがあれば 1 つの koshi_tare
@@ -429,17 +433,23 @@ def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tu
 
     bays, skipped = {}, collections.Counter()
     for entry in answer.get("walls") or []:
+        # 製品の答えの形へ写さない欄を数える（黙って捨てない・反省 36 の追記 2026-11-23。頁・文・確かさは根拠の欄）
+        for field in sorted(set(entry) - ANSWER_FIELDS_USED - ANSWER_FIELDS_NOTE):
+            skipped[f"unused_field:{field}"] += len(entry.get("bays") or [])
         kind = KIND_MAP.get(entry.get("kind"))
         if entry.get("confidence") == "要確認" or kind is None:
             skipped["uncertain_or_kind"] += len(entry.get("bays") or [])
             continue
         for bay in entry["bays"]:
             a, b = bay.split("-")
-            got = bays.setdefault((entry["line"], *sorted((a, b))), {"start": a, "end": b, "parts": {}})
+            got = bays.setdefault((entry["line"], *sorted((a, b))), {"start": a, "end": b, "parts": {}, "partial": {}})
             if kind == "tare" and not entry.get("height_mm"):
                 skipped["tare_without_height"] += 1
                 continue
             got["parts"][kind] = float(entry.get("height_mm") or default_koshi_mm) if kind != "full" else None
+            # 一部だけの壁の幅（2026-11-23 第 82 回から製品の答えの壁の長さ length_mm に渡す。どちらの端からは答えに無いので
+            # 渡さない＝柱の面のある端が 1 つなら製品がその端から測り、両端にあれば聞く）
+            got["partial"][kind] = entry.get("partial_mm")
     out = {}
     for (line, _a, _b), bay in bays.items():
         parts = bay["parts"]
@@ -447,6 +457,10 @@ def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tu
             continue
         if "full" in parts and len(parts) > 1:
             skipped["full_with_other"] += 1
+            continue
+        partials = set(bay["partial"].values())
+        if len(partials) > 1:          # 腰壁と垂壁で一部だけの幅が違う → 1 枚＋開口にできない（入れない）
+            skipped["partial_differs"] += 1
             continue
         kind = "full" if "full" in parts else ("koshi_tare" if len(parts) == 2 else next(iter(parts)))
         item = {"floor_id": floor_id, "line": line, "start": bay["start"], "end": bay["end"], "kind": kind}
@@ -456,6 +470,10 @@ def answers_for_plan(answer: dict, floor_id: str, default_koshi_mm: float) -> tu
             item["tare_mm"] = parts["tare"]
         if len(parts) == 2:
             skipped["merged_koshi_tare"] += 1
+        partial = next(iter(partials), None)
+        if partial:
+            item["length_mm"] = float(partial)
+            skipped["part_walls"] += 1         # 入れた数（外した数ではない・数えるだけ）
         try:
             key, value = normalized(item)
         except WallAnswerError:

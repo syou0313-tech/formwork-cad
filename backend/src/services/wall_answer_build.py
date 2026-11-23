@@ -27,7 +27,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Literal
 
 from shapely.geometry import box as _rect
@@ -81,6 +81,11 @@ class WallAnswer:
     koshi: float | None = None    # 腰壁の高さ（m・koshi_from から）
     tare: float | None = None     # 垂壁の高さ（m・上端から）
     koshi_from: KoshiFrom = "floor"   # 腰壁の高さの基準: "floor"＝その階の FL・"bottom"＝壁の下端（下の部材の天端）
+    # 一部だけの壁（2026-11-23 第 82 回）: 壁の長さ（m）・その端からの空き（m）・どちらの端から（区間の start・end。
+    # None は柱の面のある端が 1 つだけならその端）。長さが None なら区間いっぱい（柱の面の間）
+    length: float | None = None
+    offset: float = 0.0
+    from_end: Literal["start", "end"] | None = None
 
 
 def _ask(code: str, reason: str, **detail: Any) -> dict[str, Any]:
@@ -419,6 +424,51 @@ def _free_end(section: WallSection, lo: float, hi: float, start_cols: list[Box],
     return {"free_end": out}
 
 
+def _answer_span(section: WallSection, answer: WallAnswer, lo: float, hi: float,
+                 face_lo: float | None, face_hi: float | None) -> dict[str, Any] | None:
+    """一部だけの壁の答え（長さ・空き・どちらの端から）から、壁の向きの範囲を決める（2026-11-23 第 82 回）。
+
+    face_lo・face_hi: 区間の小さい側・大きい側の端の面（柱など。無ければ None）。長さと空きは、答えの端の面から
+    （面が無い端は通り芯から）区間の内へ測る。範囲は両端の面（無い端は通り芯）の間に収まらなければ聞く。
+    長さの答えが無ければ None。作れる時 ``{"a0", "a1", "free_lo", "free_hi", "mark"}``（free は端の面に届かない＝
+    空いた端。小口は計算が壁の端の面として数える）。作れない時は聞く形（``status: ask``）"""
+    if answer.length is None:
+        return None
+    offset = answer.offset
+    if not _valid_height(answer.length) or not (isinstance(offset, (int, float)) and math.isfinite(offset)
+                                                and offset >= 0):
+        return _ask("bad_range", "一部だけの壁の長さ・端からの空きが正しい数でない")
+    start_is_lo = section.start <= section.end
+    sides = {"start": face_lo if start_is_lo else face_hi, "end": face_hi if start_is_lo else face_lo}
+    side = answer.from_end
+    if side is None:
+        with_face = [name for name, face in sides.items() if face is not None]
+        if len(with_face) != 1:
+            return _ask("range_side", "一部だけの壁が、区間のどちらの端から始まるかを聞く（柱の面が両端にある・どちらにも無い）")
+        side = with_face[0]
+    if side not in sides:
+        return _ask("range_side", "一部だけの壁が、区間のどちらの端から始まるかを聞く")
+    limit_lo = face_lo if face_lo is not None else lo
+    limit_hi = face_hi if face_hi is not None else hi
+    length = float(answer.length)  # type: ignore[arg-type]
+    if (side == "start") == start_is_lo:
+        a0 = limit_lo + offset
+        a1 = a0 + length
+    else:
+        a1 = limit_hi - offset
+        a0 = a1 - length
+    if a0 < limit_lo - TOL or a1 > limit_hi + TOL:
+        return _ask("range_outside", "答えた一部だけの壁が、区間の端（柱の面・柱が無ければ通り芯）の間に収まらない",
+                    clear_length=round(limit_hi - limit_lo, ROUND))
+    a0, a1 = max(a0, limit_lo), min(a1, limit_hi)
+    free_lo = face_lo is None or a0 - face_lo > TOL
+    free_hi = face_hi is None or face_hi - a1 > TOL
+    free = {"start": free_lo if start_is_lo else free_hi, "end": free_hi if start_is_lo else free_lo}
+    return {"a0": a0, "a1": a1, "free_lo": free_lo, "free_hi": free_hi,
+            "mark": {"from": side, "offset": round(offset, ROUND), "length": round(length, ROUND),
+                     "free": [name for name in ("start", "end") if free[name]]}}
+
+
 def build_wall_from_answer(section: WallSection, answer: WallAnswer, *, columns: Iterable[Box],
                            below: Iterable[Box], above: Iterable[Box],
                            walls: Iterable[Box] = (), floor_level: float | None = None,
@@ -475,19 +525,33 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
     start_cols = [c for c in crossing if _along(c, axis)[0] - TOL <= lo <= _along(c, axis)[1] + TOL]
     end_cols = [c for c in crossing if _along(c, axis)[0] - TOL <= hi <= _along(c, axis)[1] + TOL]
     free_end: dict[str, Any] | None = None
-    if not start_cols or not end_cols:
-        missing = [name for name, cols in (("start", start_cols), ("end", end_cols)) if not cols]
-        free = _free_end(section, lo, hi, start_cols, end_cols, crossing, walls, across) if len(missing) == 1 else None
-        if free is None or "why" in free:
-            detail: dict[str, Any] = {"missing": missing}
-            if free is not None:
-                detail["free_end"] = free
-            return _ask("no_column_face", "区間の端に柱の面が無い（壁の端をどこまでにするかを聞く）", **detail)
-        if free.get("clear") is False:
-            return _ask("no_clear_length", "柱の面と帯の端の間に壁の長さが残らない", free_end=free["free_end"])
-        free_end = free["free_end"]
-    a0 = max(_along(c, axis)[1] for c in start_cols) if start_cols else free_end["at"]  # type: ignore[index]
-    a1 = min(_along(c, axis)[0] for c in end_cols) if end_cols else free_end["at"]  # type: ignore[index]
+    span = _answer_span(section, answer, lo, hi,
+                        max(_along(c, axis)[1] for c in start_cols) if start_cols else None,
+                        min(_along(c, axis)[0] for c in end_cols) if end_cols else None)
+    if span is not None:
+        # 一部だけの壁の答え: 答えの範囲で作る。柱の面に届かない端は空いた端（その端の柱は端にしない）
+        if span.get("status") == "ask":
+            return span
+        if span["free_lo"]:
+            start_cols = []
+        if span["free_hi"]:
+            end_cols = []
+        a0, a1 = span["a0"], span["a1"]
+    else:
+        if not start_cols or not end_cols:
+            missing = [name for name, cols in (("start", start_cols), ("end", end_cols)) if not cols]
+            free = _free_end(section, lo, hi, start_cols, end_cols, crossing, walls, across) \
+                if len(missing) == 1 else None
+            if free is None or "why" in free:
+                detail: dict[str, Any] = {"missing": missing}
+                if free is not None:
+                    detail["free_end"] = free
+                return _ask("no_column_face", "区間の端に柱の面が無い（壁の端をどこまでにするかを聞く）", **detail)
+            if free.get("clear") is False:
+                return _ask("no_clear_length", "柱の面と帯の端の間に壁の長さが残らない", free_end=free["free_end"])
+            free_end = free["free_end"]
+        a0 = max(_along(c, axis)[1] for c in start_cols) if start_cols else free_end["at"]  # type: ignore[index]
+        a1 = min(_along(c, axis)[0] for c in end_cols) if end_cols else free_end["at"]  # type: ignore[index]
     if a1 - a0 <= TOL:
         return _ask("no_clear_length", "柱の面の間に壁の長さが残らない")
     middle = [c for c in crossing if c not in start_cols and c not in end_cols
@@ -564,6 +628,8 @@ def _build_full(section: WallSection, answer: WallAnswer, *, columns: list[Box],
     values = (a0, a1, *across) if axis == "x" else (*across, a0, a1)
     wall_box = Box(*(round(v, ROUND) for v in (*values, z0, z1)))
     extra: dict[str, Any] = {} if free_end is None else {"free_end": free_end}
+    if span is not None:
+        extra["range"] = span["mark"]           # 一部だけの壁の答えで作った範囲（根拠）
     if joint_closed:
         extra["joint_closed"] = joint_closed      # 端の柱の下端から仕口の下端まで閉じた所（根拠・作る値は変えない）
     wall = {
@@ -635,12 +701,27 @@ def _build_tare_only(section: WallSection, answer: WallAnswer, *, columns: list[
     across = (section.line - t / 2, section.line + t / 2)
     candidates = columns + above + walls
     ends = {side: _end_members(candidates, axis, across, lo, hi, side) for side in ("start", "end")}
-    if not ends["start"] or not ends["end"]:
+    # 一部だけの壁の答え（2026-11-23 第 82 回）: 答えの範囲で作り、端の面に届かない端は空いた端（端の部材を見ない）。
+    # どちらの端からを省いた答えは、1 枚の形（``_build_full``）と同じく柱のある端で決める（直交する梁の面では決めない）
+    if answer.length is not None and answer.from_end is None:
+        with_column = [s for s in ("start", "end") if _end_members(columns, axis, across, lo, hi, s)]
+        if len(with_column) == 1:
+            start_is_lo = section.start <= section.end
+            answer = replace(answer, from_end="start" if (with_column[0] == "start") == start_is_lo else "end")
+    span = _answer_span(section, answer, lo, hi,
+                        _inner_face(ends["start"], axis, "start") if ends["start"] else None,
+                        _inner_face(ends["end"], axis, "end") if ends["end"] else None)
+    if span is not None and span.get("status") == "ask":
+        return span
+    free = {"start": bool(span and span["free_lo"]), "end": bool(span and span["free_hi"])}
+    ends = {s: ([] if free[s] else ends[s]) for s in ends}
+    if any(not ends[s] and not free[s] for s in ends):
         return _ask("no_end_face", "垂壁の端に柱・直交する梁の面が無い",
-                    missing=[s for s in ("start", "end") if not ends[s]])
+                    missing=[s for s in ("start", "end") if not ends[s] and not free[s]])
     top = None
     for _ in range(2):          # 垂壁の高さを覆わない端の部材を外したら、上の面を測り直す（1 回だけ）
-        a0, a1 = _inner_face(ends["start"], axis, "start"), _inner_face(ends["end"], axis, "end")
+        a0 = span["a0"] if free["start"] else _inner_face(ends["start"], axis, "start")  # type: ignore[index]
+        a1 = span["a1"] if free["end"] else _inner_face(ends["end"], axis, "end")  # type: ignore[index]
         if a1 - a0 <= TOL:
             return _ask("no_clear_length", "端の面の間に壁の長さが残らない")
         footprint = _plan(axis, (a0, a1), across)
@@ -652,9 +733,9 @@ def _build_tare_only(section: WallSection, answer: WallAnswer, *, columns: list[
                         else "壁の上の梁・床板の下端の高さが区間の中で変わる（高さで分けて聞く）", levels=levels, gaps=gaps)
         z0 = top - tare
         covering = {s: [b for b in ends[s] if b.z0 <= z0 + TOL and b.z1 >= top - TOL] for s in ends}
-        if not covering["start"] or not covering["end"]:
+        if any(not covering[s] and not free[s] for s in ends):
             return _ask("end_not_covering", "垂壁の端の柱・梁が垂壁の高さの全体に無い",
-                        missing=[s for s in ("start", "end") if not covering[s]])
+                        missing=[s for s in ("start", "end") if not covering[s] and not free[s]])
         # 垂壁の高さに掛からない端の部材（下だけの短い柱など）は端の面にしない
         apart = {s: [b for b in ends[s] if _overlap(b.z0, b.z1, z0, top) > TOL] for s in ends}
         if all(len(apart[s]) == len(ends[s]) for s in ends):
@@ -662,7 +743,8 @@ def _build_tare_only(section: WallSection, answer: WallAnswer, *, columns: list[
         ends = apart
     else:
         return _ask("no_end_face", "垂壁の端の面が決まらない")
-    a0, a1 = _inner_face(ends["start"], axis, "start"), _inner_face(ends["end"], axis, "end")
+    a0 = span["a0"] if free["start"] else _inner_face(ends["start"], axis, "start")  # type: ignore[index]
+    a1 = span["a1"] if free["end"] else _inner_face(ends["end"], axis, "end")  # type: ignore[index]
     footprint = _plan(axis, (a0, a1), across)
     end_ids, wall_ids = {id(b) for s in ends for b in ends[s]}, {id(w) for w in walls}
     middle = [b for b in candidates if id(b) not in end_ids and _overlap(*_across(b, axis), *across) > TOL
@@ -697,7 +779,9 @@ def _build_tare_only(section: WallSection, answer: WallAnswer, *, columns: list[
         "depth": round(wall_box.y1 - wall_box.y0, ROUND), "height": round(height, ROUND),
     }
     column_ids = {id(c) for c in columns}
-    kinds = {s: ("column" if any(id(b) in column_ids for b in ends[s]) else "member") for s in ends}
+    kinds = {s: ("free" if free[s] else "column" if any(id(b) in column_ids for b in ends[s]) else "member")
+             for s in ends}
+    extra: dict[str, Any] = {} if span is None else {"range": span["mark"]}
     return {
         "status": "build", "box": wall_box, "wall": wall, "opening": None, "openings_read": True,
         "inner": {"length": round(length, ROUND), "height": round(height, ROUND),
@@ -708,4 +792,5 @@ def _build_tare_only(section: WallSection, answer: WallAnswer, *, columns: list[
         "tare_only": {"opening_below_m": round(opening_height, ROUND), "opening_m2": round(length * opening_height, 2),
                       "below_top": round(bottom, ROUND), "below_from": "member" if hits else "floor_level",
                       "ends": kinds},
+        **extra,
     }

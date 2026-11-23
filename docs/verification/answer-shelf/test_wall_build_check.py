@@ -46,5 +46,35 @@ class AcceptSlabFixes(unittest.TestCase):
         self.assertEqual(rows[2]["pos_z"], "-0.075")      # 消した部材は触らない
 
 
+try:                                   # 製品の答えの検査（src）を通すので、製品の入れ物の中だけで流す
+    import src.services.wall_answers  # noqa: F401
+    HAS_PRODUCT = True
+except Exception:                      # pragma: no cover - ホストの python3 には製品の依存が無い
+    HAS_PRODUCT = False
+
+
+@unittest.skipUnless(HAS_PRODUCT, "製品の入れ物の中で流す（PYTHONPATH=/app）")
+class AnswersForPlan(unittest.TestCase):
+    """人の答えの一部だけの壁の幅（partial_mm）を製品の答えの壁の長さ（length_mm）に渡す。写さない欄は数える（2026-11-23 第 82 回）"""
+
+    def test_partial_width_becomes_the_length_and_unused_fields_are_counted(self):
+        answer = {"walls": [
+            {"line": "Y1", "bays": ["X2-X1"], "kind": "垂壁", "height_mm": 490, "partial_mm": 1850, "page": 44},
+            {"line": "Y2", "bays": ["X2-X1"], "kind": "全高", "thickness": "W46", "openings": [1], "note": "文"},
+            {"line": "Y3", "bays": ["X2-X1"], "kind": "腰壁", "partial_mm": 2600},
+            {"line": "Y3", "bays": ["X2-X1"], "kind": "垂壁", "height_mm": 490, "partial_mm": 2000},
+        ]}
+        got, skipped = W.answers_for_plan(answer, "f2", 650.0)
+        by_line = {v["line"]: v for v in got.values()}
+        self.assertEqual(by_line["Y1"]["length_mm"], 1850.0)
+        self.assertNotIn("range_from", by_line["Y1"])
+        self.assertNotIn("length_mm", by_line["Y2"])
+        self.assertNotIn("Y3", by_line)            # 腰壁と垂壁で幅が違う → 1 枚＋開口にできない（入れない・数える）
+        self.assertEqual(skipped["partial_differs"], 1)
+        self.assertEqual(skipped["part_walls"], 1)
+        self.assertEqual((skipped["unused_field:thickness"], skipped["unused_field:openings"]), (1, 1))
+        self.assertNotIn("unused_field:note", skipped)
+
+
 if __name__ == "__main__":
     unittest.main()

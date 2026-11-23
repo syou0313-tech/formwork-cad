@@ -12,6 +12,10 @@
   種類に要らない高さを送ったら断る（使われない値が保存されて、画面と計算が食い違うのを防ぐ）。
 - 壁の厚さ ``thickness_mm`` は種類によらず任意（2026-11-22 C5）。入れた時は帯の幅・壁リストの厚さより優先する。
   伏図に壁の帯が無い区間（垂壁など・軸組図にだけ描かれた壁）は、厚さの答えがあれば通り芯の上に作る（`wall_answer_sync`）。
+- 一部だけの壁（2026-11-23 第 82 回）は、壁の長さ ``length_mm``・どちらの端から ``range_from``（区間の端の通りの名前・
+  任意）・その端からの空き ``offset_mm``（任意・既定 0）で答える。長さは端の柱の面から（柱が無い端は通り芯から）測る。
+  入れなければ前の形のまま（区間いっぱいの壁）。``range_from`` を省くと、柱の面のある端が 1 つだけの時はその端から測り、
+  両端・どちらにも柱の面がある・無い時は計算が聞く（`wall_answer_build._answer_span`）。
 - 今の図面の区間の一覧に無い鍵も受ける（取り込み直しで区間が変わっても答えを消さない）。一覧に無い答えは、計算の流れに
   つなぐ段（A-3）で「答えたが今の区間に無い」として件数を残す（黙って捨てない）。
 """
@@ -29,6 +33,7 @@ MAX_NAME = 40
 MAX_REASON = 500
 MAX_HEIGHT_MM = 20000.0      # 1 つの階の高さを超える値は打ち間違いとみなす（20m）
 MAX_THICKNESS_MM = 3000.0    # 壁の厚さの上限（3m を超える値は打ち間違いとみなす）
+MAX_LENGTH_MM = 100000.0     # 一部だけの壁の長さ・端からの空きの上限（100m を超える値は打ち間違いとみなす）
 SEP = "|"
 STALE_REASON = "壁の答え"
 
@@ -100,11 +105,33 @@ def normalized(item: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None]:
         raise WallAnswerError(f"この種類（{kind}）には腰壁の測り始めを入れません")
     if item.get("thickness_mm") is not None:
         value["thickness_mm"] = _height(item.get("thickness_mm"), "壁の厚さ", MAX_THICKNESS_MM)
+    value.update(_part_wall(item, start, end))
     reason = str(item.get("reason") or "").strip()
     if len(reason) > MAX_REASON:
         raise WallAnswerError(f"理由は {MAX_REASON} 文字までにしてください")
     value["reason"] = reason
     return key, value
+
+
+def _part_wall(item: Mapping[str, Any], start: str, end: str) -> dict[str, Any]:
+    """一部だけの壁の答え（長さ・どちらの端から・端からの空き）。長さが無ければ空（端・空きだけは断る）"""
+    length, offset, side = item.get("length_mm"), item.get("offset_mm"), item.get("range_from")
+    if length is None:
+        if offset is not None or side is not None:
+            raise WallAnswerError("どちらの端から・端からの空きは、壁の長さと一緒に入れてください")
+        return {}
+    out: dict[str, Any] = {"length_mm": _height(length, "壁の長さ", MAX_LENGTH_MM)}
+    if offset is not None:
+        if isinstance(offset, bool) or not isinstance(offset, (int, float)) or not math.isfinite(float(offset)) \
+                or not 0 <= float(offset) <= MAX_LENGTH_MM:
+            raise WallAnswerError(f"端からの空きは 0 以上 {MAX_LENGTH_MM:.0f} mm 以下の数で入れてください")
+        out["offset_mm"] = round(float(offset), 1)
+    if side is not None:
+        side = str(side).strip()
+        if side not in (start, end):
+            raise WallAnswerError("どちらの端からは、区間の端の通りの名前で入れてください")
+        out["range_from"] = side
+    return out
 
 
 def saved_answers(settings: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -145,10 +172,19 @@ def answer_thickness_m(entry: Mapping[str, Any]) -> float | None:
     return float(value) / 1000.0
 
 
-def to_wall_answer(entry: Mapping[str, Any]) -> WallAnswer:
-    """保存した答えを計算の形（m）にする（A-3 で `build_section` に渡す）"""
+def to_wall_answer(entry: Mapping[str, Any], start_name: str | None = None) -> WallAnswer:
+    """保存した答えを計算の形（m）にする（A-3 で `build_section` に渡す）。start_name: 区間（`WallSection`）の start の
+    通りの名前（帯から作った区間は帯の順で、答えの送った順と違うことがある）。省くと答えの送った順"""
     koshi, tare = entry.get("koshi_mm"), entry.get("tare_mm")
+    length, offset, side = entry.get("length_mm"), entry.get("offset_mm"), entry.get("range_from")
+    # どちらの端からは、区間の start の通りの名前と比べて計算に渡す
+    first = start_name if start_name is not None else entry.get("start")
+    from_end = None if side is None or side not in (entry.get("start"), entry.get("end")) else \
+        ("start" if side == first else "end")
     return WallAnswer(kind=entry["kind"],
                       koshi=None if koshi is None else float(koshi) / 1000.0,
                       tare=None if tare is None else float(tare) / 1000.0,
-                      koshi_from=entry.get("koshi_from") or "floor")
+                      koshi_from=entry.get("koshi_from") or "floor",
+                      length=None if length is None else float(length) / 1000.0,
+                      offset=0.0 if offset is None else float(offset) / 1000.0,
+                      from_end=from_end)

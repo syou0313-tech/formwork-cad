@@ -106,6 +106,40 @@ def test_thickness_is_optional_for_every_kind_and_checked(thickness, ok):
     assert answer_thickness_m(normalized(_item(kind="full"))[1]) is None
 
 
+def test_part_wall_length_side_and_offset_are_optional_and_checked():
+    """一部だけの壁（2026-11-23 第 82 回）: 壁の長さ（mm）・どちらの端から（端の通りの名前）・その端からの空き（mm）。
+    長さは端の柱の面から（柱が無い端は通り芯から）測る。入れなければ前の形のまま（区間いっぱいの壁）"""
+    value = normalized(_item(kind="tare", tare_mm=490, length_mm=1850, range_from="XA4"))[1]
+    assert (value["length_mm"], value["range_from"]) == (1850.0, "XA4") and "offset_mm" not in value
+    both = normalized(_item(kind="full", length_mm=2170, offset_mm=3400, range_from="XA3"))[1]
+    assert (both["length_mm"], both["offset_mm"], both["range_from"]) == (2170.0, 3400.0, "XA3")
+    assert normalized(_item(kind="full", length_mm=1000, offset_mm=0))[1]["offset_mm"] == 0.0
+    assert "range_from" not in normalized(_item(kind="full", length_mm=1000))[1]     # どちらの端からは任意
+    plain = normalized(_item(kind="full"))[1]
+    assert not {"length_mm", "offset_mm", "range_from"} & set(plain)
+    for bad in ({"length_mm": 0}, {"length_mm": -1}, {"length_mm": float("nan")}, {"length_mm": "1850"},
+                {"length_mm": True}, {"length_mm": 100000.1},
+                {"length_mm": 1000, "range_from": "XA5"},             # 区間の端の通りでない
+                {"length_mm": 1000, "range_from": "YA2"},
+                {"offset_mm": 300}, {"range_from": "XA3"},             # 長さが無いのに空き・端だけ
+                {"length_mm": 1000, "offset_mm": -1}, {"length_mm": 1000, "offset_mm": float("inf")},
+                {"length_mm": 1000, "offset_mm": "0"}):
+        with pytest.raises(WallAnswerError):
+            normalized(_item(kind="full", **bad))
+
+
+def test_part_wall_answer_reaches_the_calculation_with_the_end_it_starts_from():
+    answer = to_wall_answer({"kind": "tare", "tare_mm": 490.0, "start": "XA3", "end": "XA4", "length_mm": 1850.0,
+                             "offset_mm": 300.0, "range_from": "XA4"})
+    assert (answer.length, answer.offset, answer.from_end) == (1.85, 0.3, "end")
+    first = to_wall_answer({"kind": "full", "start": "XA3", "end": "XA4", "length_mm": 1000.0, "range_from": "XA3"})
+    assert (first.length, first.offset, first.from_end) == (1.0, 0.0, "start")
+    unsided = to_wall_answer({"kind": "full", "start": "XA3", "end": "XA4", "length_mm": 1000.0})
+    assert unsided.from_end is None
+    whole = to_wall_answer({"kind": "full"})
+    assert (whole.length, whole.offset, whole.from_end) == (None, 0.0, None)
+
+
 def test_to_wall_answer_is_in_metres():
     answer = to_wall_answer({"kind": "koshi_tare", "koshi_mm": 650.0, "tare_mm": 490.0, "koshi_from": "bottom"})
     assert (answer.kind, answer.koshi, answer.tare, answer.koshi_from) == ("koshi_tare", 0.65, 0.49, "bottom")
@@ -158,6 +192,22 @@ async def test_put_saves_marks_stale_and_logs(client, async_db_session, test_org
     await db.refresh(project)
     assert project.calculation_stale_reason is None
     assert len((await db.execute(select(OperationLog).where(OperationLog.project_id == project.id))).scalars().all()) == 1
+
+
+async def test_put_saves_a_part_wall_and_refuses_an_end_outside_the_section(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """一部だけの壁の答え（2026-11-23 第 82 回）が API の入口を通って保存される。区間の端でない通りは 422"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user)
+    response = await client.put(_url(project), cookies=auth_cookies, json={"answers": [
+        _answer(floor, kind="tare", tare_mm=490, length_mm=1850, range_from="XA4", reason="軸組図 44 頁")]})
+    assert response.status_code == 200, response.text
+    await db.refresh(project)
+    entry = project.settings[SETTING_KEY][answer_key(str(floor.id), "YA2", "XA3", "XA4")]
+    assert (entry["length_mm"], entry["range_from"]) == (1850.0, "XA4") and "offset_mm" not in entry
+    bad = await client.put(_url(project), cookies=auth_cookies, json={"answers": [
+        _answer(floor, kind="tare", tare_mm=490, length_mm=1850, range_from="XA9")]})
+    assert bad.status_code == 422, bad.text
 
 
 async def test_put_refuses_bad_shapes_and_other_floors(

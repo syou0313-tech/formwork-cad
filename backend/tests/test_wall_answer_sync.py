@@ -298,6 +298,27 @@ def test_default_wall_note_is_not_used_for_a_part_band_or_while_the_drawing_is_w
     assert waiting["unmatched"] == [KEY] and not waiting["create"]
 
 
+def test_part_wall_answer_builds_only_the_answered_length_and_a_part_band_takes_the_default_wall_note():
+    """一部だけの壁の答え（2026-11-23 第 82 回）: 帯が一部だけ（short_band）でも、人が壁の長さを答えれば一部だけの壁と
+    決まるので、頁の注記の既定の壁の厚さで作る。壁は答えの端（X1・柱の面 0.3）から 2.0m"""
+    rec = {"d1": _noted_record(bands=[_band(0.0, 2.0, 0.0)])}
+    got = _plan({KEY: _answer("tare", tare_mm=500.0, length_mm=2000.0, range_from="X1")}, records=rec)
+    assert got["asks"] == [] and got["unmatched"] == []
+    (made,) = got["create"]
+    assert made["values"]["width"] == pytest.approx(2.0) and made["values"]["pos_x"] == pytest.approx(1.3)
+    assert made["values"]["depth"] == pytest.approx(0.18)
+    # 端の名前は答えの送った順（X2→X1）で言う: X1 から測り、X2 の側が空いた端
+    assert made["mark"]["range"] == {"from": "end", "offset": 0.0, "length": 2.0, "free": ["start"]}
+    assert made["mark"]["thickness_from"] == "default_wall_on_grid"
+    # 帯が区間いっぱいでも、長さの答えがあれば答えの長さだけ（送った順 X2→X1 の終わりの端 X1 から）
+    full_band = _plan({KEY: _answer("koshi", length_mm=1500.0, range_from="X1")})
+    (part,) = full_band["create"]
+    assert part["values"]["width"] == pytest.approx(1.5) and part["values"]["pos_x"] == pytest.approx(1.05)
+    # 長さの答えが変われば作り直す（指紋が変わる）
+    assert fingerprint(_answer("koshi", length_mm=1500.0, range_from="X1"), WANT_VALUES, None) != \
+        fingerprint(_answer("koshi", length_mm=1600.0, range_from="X1"), WANT_VALUES, None)
+
+
 def test_band_covering_only_part_of_the_section_is_asked_as_a_part_wall_not_built_over_the_whole_section():
     # 帯は X1 0 → X2 6 のうち 0〜2.0（33%）だけ → 区間全体の壁と決めつけない（short_band・覆う割合を添える）
     part = {"d1": _record(_band(0.0, 2.0, 0.0))}

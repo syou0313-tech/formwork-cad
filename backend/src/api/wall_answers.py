@@ -45,6 +45,10 @@ class WallAnswerItem(BaseModel):
     koshi_from: str | None = None
     # 壁の厚さ（任意・帯が無い区間・厚さが決められない区間で使う）
     thickness_mm: float | None = None
+    # 一部だけの壁（任意・2026-11-23）: 壁の長さ・どちらの端から（区間の端の通りの名前）・その端からの空き（mm）
+    length_mm: float | None = None
+    offset_mm: float | None = None
+    range_from: str | None = Field(default=None, max_length=wall_answers.MAX_NAME)
     reason: str = Field(default="", max_length=wall_answers.MAX_REASON)
 
 

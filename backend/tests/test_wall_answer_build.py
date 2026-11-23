@@ -903,3 +903,77 @@ async def test_hanging_part_alone_calculates_like_the_wall_with_the_opening(
     assert areas.get(wall.id) == pytest.approx(form, abs=1e-6)
     assert row["concrete_volume"] == pytest.approx(round(volume, 3)), row["reasons"]
     assert b_volume == pytest.approx(volume, abs=1e-6)
+
+
+# --- 一部だけの壁（2026-11-23 第 82 回）: 壁の長さ・どちらの端から・その端からの空きの答え ----------------------------------
+# 長さは端の柱の面から（柱が無い端は通り芯から）。柱の面に届かない端は空いた端（小口は計算が数える）
+
+
+def test_part_wall_runs_the_answered_length_from_the_column_face_of_the_chosen_end():
+    got = _build(WallAnswer("koshi", koshi=0.9, length=1.5, from_end="start"))
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 1.8, -0.1, 0.1, 0.0, 3.0)
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.9, "width": 1.5, "height": 2.1}
+    assert got["inner"]["length"] == 1.5
+    assert got["range"] == {"from": "start", "offset": 0.0, "length": 1.5, "free": ["end"]}
+    end = _build(WallAnswer("koshi", koshi=0.9, length=1.0, offset=0.5, from_end="end"))
+    assert end["status"] == "build" and end["box"] == Box(2.8, 3.8, -0.1, 0.1, 0.0, 3.0), end
+    assert end["range"]["free"] == ["start", "end"]
+    # 区間の始めの通りが大きい側（送った順のまま）でも、答えの端の名前の側から測る
+    flipped = _build(WallAnswer("koshi", koshi=0.9, length=1.5, from_end="start"),
+                     WallSection("x", line=0.0, start=4.6, end=0.0, thickness=0.2))
+    assert flipped["box"] == Box(2.8, 4.3, -0.1, 0.1, 0.0, 3.0), flipped
+    # 柱の面から柱の面までの長さなら、区間いっぱいの壁と同じ
+    whole = _build(WallAnswer("koshi", koshi=0.9, length=4.0, from_end="start"))
+    plain = _build(WallAnswer("koshi", koshi=0.9))
+    assert (whole["box"], whole["opening"], whole["range"]["free"]) == (plain["box"], plain["opening"], [])
+
+
+def test_part_wall_ends_free_where_the_end_has_no_column():
+    # 終わりの端に柱が無い（吹抜の際の垂壁）。長さの答えが無ければ前のまま聞く。答えがあれば、柱のある端から作る
+    cols = [COLS[0]]
+    assert _build(WallAnswer("tare", tare=0.6), columns=cols)["code"] == "no_column_face"
+    got = _build(WallAnswer("tare", tare=0.6, length=1.85), columns=cols)
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 2.15, -0.1, 0.1, 0.0, 3.0)
+    assert got["opening"] == {"offset_x": 0.0, "offset_z": 0.0, "width": 1.85, "height": 2.4}
+    assert got["range"] == {"from": "start", "offset": 0.0, "length": 1.85, "free": ["end"]}
+
+
+def test_part_tare_without_a_floor_below_is_the_hanging_part_from_the_column():
+    # 下に床が無い（吹抜）→ 1 枚は no_bottom。垂壁だけで作る（下の開口は FL 0 から 1.85 × 2.4）
+    got = _build(WallAnswer("tare", tare=0.6, length=1.85), columns=[COLS[0]], below=())
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 2.15, -0.1, 0.1, 2.4, 3.0)
+    assert got["tare_only"]["ends"] == {"start": "column", "end": "free"}
+    assert got["tare_only"]["full_code"] == "no_bottom"
+    assert got["range"]["free"] == ["end"]
+
+
+def test_part_wall_offset_is_measured_from_the_grid_where_the_end_has_no_column():
+    got = _build(WallAnswer("full", length=1.0, offset=0.5, from_end="start"), columns=[COLS[1]])
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.5, 1.5, -0.1, 0.1, 0.0, 3.0)
+    assert got["range"]["free"] == ["start", "end"]
+
+
+@pytest.mark.parametrize("answer, columns, code", [
+    (WallAnswer("koshi", koshi=0.9, length=4.5, from_end="start"), COLS, "range_outside"),     # 内法 4.0 を超える
+    (WallAnswer("koshi", koshi=0.9, length=1.0, offset=3.5, from_end="end"), COLS, "range_outside"),
+    (WallAnswer("koshi", koshi=0.9, length=1.5), COLS, "range_side"),          # 両端に柱 → どちらの端からかを聞く
+    (WallAnswer("full", length=1.5), [], "range_side"),                        # どちらにも柱が無い
+    (WallAnswer("koshi", koshi=0.9, length=0.0, from_end="start"), COLS, "bad_range"),
+    (WallAnswer("koshi", koshi=0.9, length=1.0, offset=-0.1, from_end="start"), COLS, "bad_range"),
+])
+def test_part_wall_answers_that_do_not_fit_are_asked(answer, columns, code):
+    got = _build(answer, columns=columns)
+    assert (got["status"], got["code"]) == ("ask", code), got
+
+
+def test_part_tare_picks_the_column_end_even_when_a_crossing_beam_meets_the_other_end():
+    # 柱の無い終わりの端に直交する梁がある（吹抜の際）。どちらの端からを省いた答えは、1 枚の形と同じく柱のある端から測る
+    got = _build(WallAnswer("tare", tare=0.2, length=1.85), columns=[COLS[0]], below=(),
+                 above=[BEAM, CROSS_BEAMS[1]])
+    assert got["status"] == "build", got
+    assert got["box"] == Box(0.3, 2.15, -0.1, 0.1, 2.8, 3.0)
+    assert got["range"]["from"] == "start" and got["tare_only"]["ends"]["end"] == "free"

@@ -305,9 +305,10 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                                     "story_m": story_m})
                 continue
             noted = None
-            if thickness is None and key not in shorts:
+            if thickness is None and (key not in shorts or answer.get("length_mm") is not None):
                 # 厚さの答えが無くても、同じ頁の注記の既定の壁（「壁は、W18とする」と壁リストの厚さ）があれば、その厚さで
-                # 作る（2026-11-23 第 81 回・決定 14。帯の一部だけの区間は一部だけの壁かもしれないので使わない）
+                # 作る（2026-11-23 第 81 回・決定 14。帯の一部だけの区間は一部だけの壁かもしれないので使わない。
+                # 人が一部だけの壁の長さを答えた区間は、どこまでの壁かが決まったので使う・第 82 回）
                 noted = _page_default_wall(records, located[0]["drawing_id"], located[0]["page"])
                 if noted is not None:
                     thickness = float(noted["thickness_mm"]) / 1000.0
@@ -346,7 +347,10 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             continue
         if floor_id not in stories:
             stories[floor_id] = story_boxes(boxes, levels, elevation)
-        got = build_section(stories[floor_id], made["section"], to_wall_answer(answer), place=hit["band"].get("place"),
+        # 区間の start の通り: 帯から作った区間は帯の順・通り芯の上に作った区間は答えの送った順（一部だけの壁の端に使う）
+        start_name = str(hit["start"]) if hit.get("source") != "grid" else str(answer.get("start"))
+        got = build_section(stories[floor_id], made["section"], to_wall_answer(answer, start_name),
+                            place=hit["band"].get("place"),
                             grid_line=made["grid_line"], face_mm=hit["face_mm"], opening_threshold=opening_threshold)
         if got["status"] == "covered":
             # 既にある壁（印の無い壁）が答えの形を覆う → 作らない（二重に数えない・段A の A-4）
@@ -372,6 +376,8 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             mark["tare_only"] = got["tare_only"]        # 垂壁の部分だけで作った（下の開口・端の種類・もとの聞く理由）
         if got.get("free_end"):
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
+        if got.get("range"):
+            mark["range"] = got["range"]                # 一部だけの壁の答えの範囲で作った（2026-11-23 第 82 回）
         if got.get("joint_closed"):
             mark["joint_closed"] = got["joint_closed"]  # 端の柱の下を仕口の下端まで閉じた（2026-11-23 第 80 回）
         if hit.get("default_wall"):
