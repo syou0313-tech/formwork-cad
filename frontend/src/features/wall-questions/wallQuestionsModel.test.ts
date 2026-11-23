@@ -55,7 +55,7 @@ describe('壁の質問の決め', () => {
 
     it('直して答える入力を、サーバーと同じ範囲で確かめる', () => {
         const draft = { kind: 'koshi_tare' as const, koshiMm: '1150', tareMm: '', koshiFrom: 'floor' as const, thicknessMm: '',
-            reason: ' 図面 ' };
+            reason: ' 図面 ', lengthMm: '', rangeFrom: '', offsetMm: '' };
         expect(draftItem(row(), draft)).toEqual({ error: '垂壁の高さは 0 より大きく 20,000mm 以下で入れてください' });
         expect(draftItem(row(), { ...draft, tareMm: '0' })).toHaveProperty('error');
         expect(draftItem(row(), { ...draft, tareMm: '20001' })).toHaveProperty('error');
@@ -73,7 +73,7 @@ describe('壁の質問の決め', () => {
 
     it('壁の厚さは任意で、入れた時だけサーバーと同じ範囲で確かめて送る（伏図に帯が無い区間・2026-11-22）', () => {
         const draft = { kind: 'tare' as const, koshiMm: '', tareMm: '490', koshiFrom: 'floor' as const, thicknessMm: '180',
-            reason: '' };
+            reason: '', lengthMm: '', rangeFrom: '', offsetMm: '' };
         expect(draftItem(row(), draft)).toEqual({ item: {
             floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'tare', tare_mm: 490, thickness_mm: 180, reason: '' } });
         expect(draftItem(row(), { ...draft, thicknessMm: '0' })).toEqual(
@@ -104,8 +104,38 @@ describe('壁の質問の決め', () => {
         expect(draftItem(answered, { ...draft, koshiMm: '700' })).toEqual({ item: {
             floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'koshi', koshi_mm: 700, koshi_from: 'floor',
             length_mm: 3701, range_from: 'X2', offset_mm: 0, reason: '人' } });
+        expect(draft).toMatchObject({ lengthMm: '3701', rangeFrom: 'X2', offsetMm: '0' });
         // 範囲の無い答えには足さない
         expect(draftItem(row({ recommended: null }), initialDraft(row({ recommended: null })))).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full', reason: '' } });
+    });
+
+    it('一部だけの壁の長さ・測る端・空きを入力から送り、サーバーと同じ範囲で確かめる', () => {
+        // 2026-11-23 第 84 回: 入力の欄を足した。長さを空にすると区間いっぱいの壁（端と空きは送らない）
+        const r = row({ recommended: null });
+        const draft = initialDraft(r);
+        expect(draft).toMatchObject({ lengthMm: '', rangeFrom: '', offsetMm: '' });
+        expect(draftItem(r, { ...draft, lengthMm: '2400', rangeFrom: 'X2', offsetMm: '500' })).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full',
+            length_mm: 2400, range_from: 'X2', offset_mm: 500, reason: '' } });
+        // 端を選ばなければ送らない（柱の面のある端が 1 つだけならサーバーがその端から測る）・空きの空欄は送らない
+        expect(draftItem(r, { ...draft, lengthMm: '2400' })).toEqual({ item: {
+            floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full', length_mm: 2400, reason: '' } });
+        expect(draftItem(r, { ...draft, offsetMm: '500' }))
+            .toEqual({ error: 'どちらの端から・端からの空きは、壁の長さと一緒に入れてください' });
+        expect(draftItem(r, { ...draft, rangeFrom: 'X1' }))
+            .toEqual({ error: 'どちらの端から・端からの空きは、壁の長さと一緒に入れてください' });
+        expect(draftItem(r, { ...draft, lengthMm: '0' }))
+            .toEqual({ error: '壁の長さは 0 より大きく 100,000mm 以下で入れてください' });
+        expect(draftItem(r, { ...draft, lengthMm: '100001' }))
+            .toEqual({ error: '壁の長さは 0 より大きく 100,000mm 以下で入れてください' });
+        expect(draftItem(r, { ...draft, lengthMm: '2400', offsetMm: '-1' }))
+            .toEqual({ error: '端からの空きは 0 以上 100,000mm 以下で入れてください' });
+        expect(draftItem(r, { ...draft, lengthMm: '2400', rangeFrom: 'X9' }))
+            .toEqual({ error: 'どちらの端からは、区間の端の通り（X1 か X2）で選んでください' });
+        // 答えの範囲を消すと区間いっぱいに戻る
+        const answered = row({ answer: { kind: 'full', length_mm: 3701, range_from: 'X2', offset_mm: 0 } });
+        expect(draftItem(answered, { ...initialDraft(answered), lengthMm: '', rangeFrom: '', offsetMm: '' })).toEqual({ item: {
             floor_id: 'f2', line: 'Y1', start: 'X1', end: 'X2', kind: 'full', reason: '' } });
     });
 

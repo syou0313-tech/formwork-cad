@@ -8,6 +8,10 @@
  *   after : 再計算の後、受けた区間が「答えから壁を作った」・見落としの疑いの壁の項目から壁の質問へ移れる
  *   stale : 読み直しの前（写しは読みの後に頁の部材が外され、壁の帯の鍵が今と違う）に、見張りの「壁の帯の読み直しが
  *           要る図面 N 件」と、壁の質問の読み直しの知らせ。run_check.py はこの後に製品の流れで読み直してから answer
+ *   part  : 一部だけの壁の入力の欄（2026-11-23 第 84 回）。1366×900 で直して答える欄に長さ・測る端・空きを入れて送り、
+ *           長さの無い空きを断る・PUT の中身・GET の答え・行の言葉。推奨の範囲がある区間は受けて範囲が送られるか。
+ *           1920×1080・2560×1440 で欄を開いてはみ出さない（やめるで閉じ、送らない）。run_check.py は FW_WQ_PART=1 で
+ *           読み直しの後にこの段だけを流す（再計算をしない）
  * どの段も page error 0・意図しない書込 0（許すのはログイン・更新と、answer の壁の答えの PUT だけ）。
  * 画面写真と結果は案件の名前が写るので、リポジトリの外（結果 JSON の置き場）に出す。
  */
@@ -25,7 +29,7 @@ assert(!['3800', '8800', '4041'].includes(ui.port), '公開中の環境には送
 const cred = JSON.parse(fs.readFileSync(path.join(credDir, 'credentials.json'), 'utf8'));
 const outDir = path.dirname(path.resolve(outPath));
 const WALL_PUT = /^\/api\/projects\/[0-9a-f-]{36}\/wall-answers$/;
-const ALLOWED = [[/^\/api\/auth\/(login|refresh)$/, 'POST']].concat(phase === 'answer' ? [[WALL_PUT, 'PUT']] : []);
+const ALLOWED = [[/^\/api\/auth\/(login|refresh)$/, 'POST']].concat(['answer', 'part'].includes(phase) ? [[WALL_PUT, 'PUT']] : []);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { phase, started_at: new Date().toISOString(), checks: [], page_errors: [], console_errors: [],
     non_get_requests: [], unexpected_writes: [], put_bodies: [], screenshots: [], public_measure: null };
@@ -111,6 +115,18 @@ async function overflow(page) {
     });
 }
 
+async function editorFit(page) {
+    return page.evaluate(() => {
+        const editor = document.querySelector('[data-testid="wall-answer-editor"]');
+        const box = editor.getBoundingClientRect();
+        const fields = [...editor.querySelectorAll('input, select, button')].map(el => el.getBoundingClientRect());
+        return { doc: document.documentElement.scrollWidth <= window.innerWidth,
+            inside: box.left >= 0 && box.right <= window.innerWidth + 1,
+            fields: fields.every(f => f.left >= box.left - 1 && f.right <= box.right + 1),
+            width: Math.round(box.width), height: Math.round(box.height) };
+    });
+}
+
 function rowOf(dialog, key) {
     return dialog.locator(`[data-testid="wall-question-row"][data-key="${key}"]`);
 }
@@ -162,7 +178,74 @@ const short = row => row && { key: row.key.replace(/^[0-9a-f-]{36}/, '{floor}'),
         executablePath: path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell'),
     });
     try {
-        if (phase === 'answer') {
+        if (phase === 'part') {
+            const free = data.rows.filter(r => r.answer === null && r.state === 'unanswered');
+            const P = free.find(r => r.sources.includes('band'));
+            const Q = free.find(r => r !== P);
+            const R = data.rows.find(r => r !== P && r.answer === null && r.recommended && r.recommended.length_mm != null);
+            report.picks = { P: short(P), Q: short(Q), R: short(R) };
+            report.recommended_ranges = data.rows.filter(r => r.recommended && r.recommended.length_mm != null).length;
+            record('区間を選べた（P 直して一部だけ・Q 欄を開くだけ）', P && Q, { P: !!P, Q: !!Q, R: !!R });
+
+            const { context, page } = await open(browser, 1366, 900);
+            const dialog = await openWallQuestions(page);
+            await dialog.getByRole('button', { name: /^全部（/ }).click();
+            await rowOf(dialog, P.key).getByRole('button', { name: '直して答える' }).click();
+            const editor = dialog.getByTestId('wall-answer-editor');
+            const fit = await editorFit(page);
+            record('1366×900 で答えの欄（一部だけの壁を含む）がはみ出さない', fit.doc && fit.inside && fit.fields, fit);
+            await editor.getByLabel('壁の長さ（mm）').scrollIntoViewIfNeeded();
+            await shot(page, 'editor-1366');
+            const from = editor.getByLabel('長さを測る端');
+            const options = await from.locator('option').evaluateAll(list => list.map(o => o.value));
+            record('測る端の選択肢は「指定しない」と区間の両端', JSON.stringify(options) === JSON.stringify(['', P.start, P.end]), options);
+            await editor.getByLabel('壁の種類').selectOption('full');
+            await editor.getByLabel('端からの空き（mm）').fill('300');
+            await editor.getByRole('button', { name: 'この答えを保存' }).click();
+            const alert = await editor.getByRole('alert').innerText();
+            record('長さの無い空きは送らずに断る', alert.includes('壁の長さと一緒に入れてください') && report.put_bodies.length === 0, alert);
+            await editor.getByLabel('壁の長さ（mm）').fill('1800');
+            await from.selectOption(P.end);
+            await editor.getByLabel('理由').fill('画面の確かめ（一部だけの壁・合成の答え）');
+            const statuses = { P: await save(page, () => editor.getByRole('button', { name: 'この答えを保存' }).click()) };
+            const bodyP = report.put_bodies[0]?.answers?.[0] ?? {};
+            record('一部だけの PUT は長さ 1800・測る端・空き 300', bodyP.kind === 'full' && bodyP.length_mm === 1800
+                && bodyP.range_from === P.end && bodyP.offset_mm === 300 && bodyP.line === P.line, { ...bodyP, floor_id: '{floor}' });
+            let after = (await call('GET', `/api/projects/${pid}/wall-questions`)).json;
+            let saved = after.rows.find(r => r.key === P.key);
+            report.after_states = { P: short(saved) };
+            record('保存した答えに長さ・測る端・空きが残り、状態が付く', saved?.answer?.length_mm === 1800 && saved?.answer?.range_from === P.end
+                && saved?.answer?.offset_mm === 300 && saved?.state !== 'unanswered', saved?.state);
+            const answerText = await rowOf(dialog, P.key).getByTestId('wall-answer').innerText();
+            record('行の答えに「一部だけ 長さ 1,800mm〈端 の端から 300mm 空けて〉」',
+                answerText.includes(`一部だけ 長さ 1,800mm〈${P.end} の端から 300mm 空けて〉`), answerText);
+            if (R) {
+                statuses.R = await save(page, () => rowOf(dialog, R.key).getByRole('button', { name: '推奨を受ける' }).click());
+                const bodyR = report.put_bodies[1]?.answers?.[0] ?? {};
+                record('推奨の範囲を受けた PUT に長さが入る', bodyR.length_mm === R.recommended.length_mm
+                    && (bodyR.range_from ?? null) === (R.recommended.range_from ?? null), { ...bodyR, floor_id: '{floor}' });
+            } else {
+                report.note = '写しに推奨の範囲がある未回答の区間が無い（推奨を受けて範囲が送られることは画面の試験で確かめる）';
+            }
+            record('PUT がすべて 200', Object.values(statuses).every(s => s === 200), statuses);
+            await shot(page, 'part-answered-1366');
+            await context.close();
+
+            for (const [width, height] of [[1920, 1080], [2560, 1440]]) {
+                const view = await open(browser, width, height);
+                const d = await openWallQuestions(view.page);
+                await d.getByRole('button', { name: /^全部（/ }).click();
+                await rowOf(d, Q.key).getByRole('button', { name: '直して答える' }).click();
+                const f = await editorFit(view.page);
+                const o = await overflow(view.page);
+                record(`${width}×${height} で答えの欄がはみ出さない`, f.doc && f.inside && f.fields && o.inside, { editor: f, dialog: o });
+                await shot(view.page, `editor-${width}`);
+                const before = report.put_bodies.length;
+                await d.getByTestId('wall-answer-editor').getByRole('button', { name: 'やめる' }).click();
+                record(`${width}×${height} でやめると送らない`, report.put_bodies.length === before);
+                await view.context.close();
+            }
+        } else if (phase === 'answer') {
             const free = data.rows.filter(r => r.answer === null && r.state === 'unanswered');
             const A = free.find(r => r.recommended && r.sources.includes('band'));
             const B = free.find(r => r !== A && r.sources.includes('band') && !r.recommended);

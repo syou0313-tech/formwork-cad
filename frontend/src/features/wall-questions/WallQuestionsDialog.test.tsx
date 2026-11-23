@@ -143,6 +143,31 @@ describe('壁の質問の画面', () => {
         await waitFor(() => expect(screen.queryByTestId('wall-answer-editor')).toBeNull());
     });
 
+    it('直して答える: 一部だけの壁の長さ・測る端・空きを入れて送る', async () => {
+        // 2026-11-23 第 84 回: 入力の欄。端は区間の両端の通りから選ぶ（選ばなければ送らない）
+        mocks.questions.mockResolvedValue(table(ROWS()));
+        mocks.put.mockResolvedValue({ answers: {}, changed: ['f2|Y1|X2|X3'] });
+        openFor();
+        render(<WallQuestionsDialog />);
+        const rows = await screen.findAllByTestId('wall-question-row');
+        fireEvent.click(within(rows[1]).getByRole('button', { name: '直して答える' }));
+        const editor = screen.getByTestId('wall-answer-editor');
+        fireEvent.change(within(editor).getByLabelText('壁の種類'), { target: { value: 'full' } });
+        const from = within(editor).getByLabelText('長さを測る端');
+        expect(within(from).getAllByRole('option').map(o => o.getAttribute('value'))).toEqual(['', 'X2', 'X3']);
+        fireEvent.change(within(editor).getByLabelText('端からの空き（mm）'), { target: { value: '300' } });
+        fireEvent.click(within(editor).getByRole('button', { name: 'この答えを保存' }));
+        expect(await within(editor).findByRole('alert')).toHaveTextContent('壁の長さと一緒に入れてください');
+        expect(mocks.put).not.toHaveBeenCalled();
+        fireEvent.change(within(editor).getByLabelText('壁の長さ（mm）'), { target: { value: '1800' } });
+        fireEvent.change(from, { target: { value: 'X3' } });
+        fireEvent.click(within(editor).getByRole('button', { name: 'この答えを保存' }));
+        await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('p1', [{
+            floor_id: 'f2', line: 'Y1', start: 'X2', end: 'X3', kind: 'full',
+            length_mm: 1800, range_from: 'X3', offset_mm: 300, reason: '',
+        }]));
+    });
+
     it('答えを外すと kind を null で送る', async () => {
         mocks.questions.mockResolvedValue(table(ROWS()));
         mocks.put.mockResolvedValue({ answers: {}, changed: ['f3|Y2|X1|X2'] });

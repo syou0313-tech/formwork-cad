@@ -38,6 +38,7 @@ UI_PORT = 3846
 UI_NAME, UI_NET = "fwwq-ui", "fwwq-ui-net"
 MODULES = os.environ.get("FW_FRONT_MODULES") or "/tmp/fw-c4ui/frontend"
 LOGS = Path.home() / ".claude/autorun/state/formwork/logs"
+PART_ONLY = bool(os.environ.get("FW_WQ_PART"))   # 一部だけの壁の入力の欄の段だけ（再計算をしない）
 
 spec = importlib.util.spec_from_file_location("c1engine", ROOT / "docs/verification/completion-condition-1/run_condition1.py")
 E = importlib.util.module_from_spec(spec)
@@ -191,11 +192,16 @@ def main():
         private(SCRATCH / "credentials.json", {"email": email, "password": password})
         log("ui up")
         assert ui_up(tag, api_ip), "画面のコンテナが起きない"
-        log("stale phase")
-        result["steps"]["stale_exit"] = cjs("stale", SCRATCH, OUT / "ui-stale.json")
+        if not PART_ONLY:
+            log("stale phase")
+            result["steps"]["stale_exit"] = cjs("stale", SCRATCH, OUT / "ui-stale.json")
         token = authenticate()
         log("read words")
         result["steps"]["read_words"] = SHELF.read_words(state["api_url"], token, PID)
+        if PART_ONLY:   # 一部だけの壁の入力の欄だけ（2026-11-23 第 84 回・再計算をしない）
+            log("part phase")
+            result["steps"]["part_exit"] = cjs("part", SCRATCH, OUT / "ui-part.json")
+            raise StopIteration("part のみ")
         result["steps"]["walls_before"] = json.loads(E.psql(WALL_TOTAL_SQL.format(pid=PID)))
         if os.environ.get("FW_WQ_HOLD"):   # 調べ物用: 読み直しの後の状態で最大 15 分止めておく（stop の印で片付けへ）
             stop = SCRATCH / "hold-stop"
@@ -220,11 +226,13 @@ def main():
         private_result["wall_answer_asks"] = json.loads(asks)
         log("after phase")
         result["steps"]["after_exit"] = cjs("after", SCRATCH, OUT / "ui-after.json")
+    except StopIteration:
+        pass
     except Exception as exc:  # 片付けは必ず行う
         result["error"] = f"{type(exc).__name__}: {exc}"[:600]
         log(result["error"])
     finally:
-        for phase in ("stale", "answer", "after"):
+        for phase in (("part",) if PART_ONLY else ("stale", "answer", "after")):
             path = OUT / f"ui-{phase}.json"
             if path.exists():
                 data = json.loads(path.read_text())
@@ -249,8 +257,8 @@ def main():
         if E.STATE.exists():
             E.STATE.rename(SCRATCH / f"state-{time.strftime('%Y%m%dT%H%M%S')}.json")
         result["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-        private(OUT / "private-result.json", private_result)
-        (HERE / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+        private(OUT / ("private-result-part.json" if PART_ONLY else "private-result.json"), private_result)
+        (HERE / ("result-part.json" if PART_ONLY else "result.json")).write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str))
         log("done")
 
 

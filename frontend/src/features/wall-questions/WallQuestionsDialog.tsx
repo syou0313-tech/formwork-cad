@@ -369,6 +369,32 @@ function AnswerEditor({ row, disabled, onSave, onCancel }: {
                     onChange={e => update({ thicknessMm: e.target.value })}
                     className="w-24 rounded border border-gray-600 bg-gray-800 px-1 py-1" />
             </label>
+            <fieldset className="flex items-end gap-2 rounded border border-gray-700 px-2 pb-1"
+                title="区間の一部だけにある壁は、長さを入れるとその範囲だけに作ります。長さは端の柱の面から（柱が無い端は通り芯から）測ります。空のままなら区間いっぱいの壁です">
+                <legend className="px-1 text-gray-400">一部だけの壁（任意）</legend>
+                <label className="flex flex-col gap-0.5">
+                    <span className="text-gray-400">壁の長さ（mm）</span>
+                    <input type="number" inputMode="numeric" value={draft.lengthMm} disabled={disabled} aria-label="壁の長さ（mm）"
+                        onChange={e => update({ lengthMm: e.target.value })}
+                        className="w-24 rounded border border-gray-600 bg-gray-800 px-1 py-1" />
+                </label>
+                <label className="flex flex-col gap-0.5">
+                    <span className="text-gray-400">長さを測る端</span>
+                    <select value={draft.rangeFrom} disabled={disabled} aria-label="長さを測る端"
+                        onChange={e => update({ rangeFrom: e.target.value })}
+                        className="rounded border border-gray-600 bg-gray-800 px-1 py-1">
+                        <option value="">指定しない（柱の面のある端）</option>
+                        <option value={row.start}>{row.start} の端から</option>
+                        <option value={row.end}>{row.end} の端から</option>
+                    </select>
+                </label>
+                <label className="flex flex-col gap-0.5">
+                    <span className="text-gray-400">端からの空き（mm）</span>
+                    <input type="number" inputMode="numeric" value={draft.offsetMm} disabled={disabled} aria-label="端からの空き（mm）"
+                        onChange={e => update({ offsetMm: e.target.value })}
+                        className="w-20 rounded border border-gray-600 bg-gray-800 px-1 py-1" />
+                </label>
+            </fieldset>
             <label className="flex min-w-[16rem] flex-1 flex-col gap-0.5">
                 <span className="text-gray-400">理由（任意・操作の記録に残ります）</span>
                 <input type="text" value={draft.reason} disabled={disabled} aria-label="理由" maxLength={500}

@@ -37,6 +37,9 @@ export const SOURCE_LABELS: Record<WallQuestionRow['sources'][number], string> =
 export const MAX_HEIGHT_MM = 20000;
 export const MAX_THICKNESS_MM = 3000;
 export const MAX_REASON = 500;
+/** 一部だけの壁の長さ・端からの空きの上限（wall_answers.MAX_LENGTH_MM） */
+export const MAX_LENGTH_MM = 100000;
+export const PART_WITHOUT_LENGTH = 'どちらの端から・端からの空きは、壁の長さと一緒に入れてください';
 /** 種類ごとに要る高さ（サーバーの wall_answers.NEEDS） */
 export const NEEDS: Record<WallAnswerKind, Array<'koshi_mm' | 'tare_mm'>> = {
     full: [], koshi: ['koshi_mm'], tare: ['tare_mm'], koshi_tare: ['koshi_mm', 'tare_mm'],
@@ -122,8 +125,11 @@ export interface WallAnswerDraft {
     /** 壁の厚さ（任意・空なら答えない） */
     thicknessMm: string;
     reason: string;
-    /** 一部だけの壁の範囲（答え → 推奨から引き継ぐ。入力の欄はまだ無い） */
-    part?: WallPart;
+    /** 一部だけの壁の長さ（空なら区間いっぱい）・測る端（空なら柱の面のある端）・端からの空き（空なら 0）。
+     *  初期値は答え → 推奨から引き継ぐ（落とすと区間いっぱいの壁になる・2026-11-23 第 83〜84 回） */
+    lengthMm: string;
+    rangeFrom: string;
+    offsetMm: string;
 }
 
 /** 入力の初期値: 人の答え → 推奨 → 全高の順 */
@@ -137,7 +143,9 @@ export function initialDraft(row: WallQuestionRow): WallAnswerDraft {
         koshiFrom: shape?.koshi_from ?? 'floor',
         thicknessMm: text(row.answer?.thickness_mm),
         reason: row.answer?.reason ?? '',
-        part: partFields(shape),
+        lengthMm: text(shape?.length_mm),
+        rangeFrom: shape?.length_mm === null || shape?.length_mm === undefined ? '' : shape?.range_from ?? '',
+        offsetMm: shape?.length_mm === null || shape?.length_mm === undefined ? '' : text(shape?.offset_mm),
     };
 }
 
@@ -168,11 +176,42 @@ export function draftItem(row: WallQuestionRow, draft: WallAnswerDraft): { item:
         if (typeof value === 'string') return { error: value };
         item.thickness_mm = value;
     }
-    Object.assign(item, draft.part ?? {});
+    const part = partItem(row, draft);
+    if ('error' in part) return part;
+    Object.assign(item, part.part);
     const reason = draft.reason.trim();
     if (reason.length > MAX_REASON) return { error: `理由は ${MAX_REASON} 文字までにしてください` };
     item.reason = reason;
     return { item };
+}
+
+/** 一部だけの壁の入力を確かめる（サーバーの wall_answers._part_wall と同じ範囲） */
+function partItem(row: WallQuestionRow, draft: WallAnswerDraft): { part: WallPart } | { error: string } {
+    const lengthText = draft.lengthMm.trim();
+    const offsetText = draft.offsetMm.trim();
+    const from = draft.rangeFrom.trim();
+    if (lengthText === '') {
+        return offsetText !== '' || from !== '' ? { error: PART_WITHOUT_LENGTH } : { part: {} };
+    }
+    const length = Number(lengthText);
+    if (!Number.isFinite(length) || length <= 0 || length > MAX_LENGTH_MM) {
+        return { error: `壁の長さは 0 より大きく ${MAX_LENGTH_MM.toLocaleString('ja-JP')}mm 以下で入れてください` };
+    }
+    const part: WallPart = { length_mm: length };
+    if (from !== '') {
+        if (from !== row.start && from !== row.end) {
+            return { error: `どちらの端からは、区間の端の通り（${row.start} か ${row.end}）で選んでください` };
+        }
+        part.range_from = from;
+    }
+    if (offsetText !== '') {
+        const offset = Number(offsetText);
+        if (!Number.isFinite(offset) || offset < 0 || offset > MAX_LENGTH_MM) {
+            return { error: `端からの空きは 0 以上 ${MAX_LENGTH_MM.toLocaleString('ja-JP')}mm 以下で入れてください` };
+        }
+        part.offset_mm = offset;
+    }
+    return { part };
 }
 
 /** まとめて受けられる行: 未回答で推奨がある */
