@@ -10,7 +10,9 @@
 - 量は付けない（読んでいない）。推奨の答えも付けない
 顧客の図面は使わない（実の図面での確かめは docs/verification の記録）。
 """
-from src.services.watches.drawing_words import SECTION_VIEWS_READER, page_record, read_drawing, section_views
+from src.services.watches.drawing_words import (
+    SECTION_VIEWS_READER, page_record, read_drawing, section_views, section_views_stale,
+)
 from src.services.watches.plan_sections import KIND, plan_sections
 
 H = 0.01
@@ -41,6 +43,8 @@ def test_the_drawing_record_carries_the_reader_mark(monkeypatch):
     record = read_drawing(b"%PDF", 1)
     assert record["section_views_reader"] == SECTION_VIEWS_READER
     assert record["pages"]["1"]["section_views"] == ["A-A"]
+    # 印の無い記録（前の版）は読み直す対象。印のある記録は読み直さない
+    assert section_views_stale({"pages": {}}) and not section_views_stale(record)
 
 
 FLOORS = [dict(id="1F", name="1F", elevation=0.0), dict(id="2F", name="2F", elevation=4.0)]

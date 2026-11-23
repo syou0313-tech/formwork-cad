@@ -49,20 +49,23 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                     drawings = (await db.execute(query)).scalars().all()
                     # 壁の候補の帯の幅の窓に使う壁リストの厚さ（案件の符号表・2026-11-15・W1 の読み）と、取込の頁と図の
                     # 対応（取り込んだ部材から取り戻す・2026-11-15 直し 1）と、読む頁（直し 3）の材料。見張りと同じ入口
-                    from src.services.watches.drawing_words import elevation_stale, wall_materials, wall_stale
+                    from src.services.watches.drawing_words import (
+                        elevation_stale, section_views_stale, wall_materials, wall_stale,
+                    )
 
                     frames_by_drawing, wall_schedule = await wall_materials(db, UUID(project_id))
                     if not drawing_ids:
                         # 全部を読む仕事は、今の記録が無い図面（未読・中身が変わった・読めなかった）と、壁の帯を読んだ時の
                         # 材料（取込の対応・壁リスト・読みの版）が今と違う図面を読む（図面を上げた直後に読んだ記録には取込の
-                        # 部材が無い・2026-11-15 レビュー）と、軸組図の読みの版が今と違う図面（2026-11-20）
+                        # 部材が無い・2026-11-15 レビュー）と、軸組図の読みの版が今と違う図面（2026-11-20）と、頁の中の断面の図の題を読む前の図面（2026-11-23）
                         settings = (await db.execute(select(Project.settings).where(
                             Project.id == UUID(project_id)))).scalar_one_or_none()
                         rows = [{"id": str(d.id), "content_sha256": d.content_sha256} for d in drawings]
                         current, _unread, _failed = current_records(rows, settings)
                         drawings = [d for d in drawings if str(d.id) not in current
                                     or wall_stale(current[str(d.id)], frames_by_drawing.get(str(d.id)), wall_schedule)
-                                    or elevation_stale(current[str(d.id)])]
+                                    or elevation_stale(current[str(d.id)])
+                                    or section_views_stale(current[str(d.id)])]
                     done, failed, pages, handed = 0, 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),

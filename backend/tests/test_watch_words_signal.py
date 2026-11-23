@@ -19,7 +19,7 @@ from src.services.elevation_walls import READER_VERSION as ELEVATION_READER
 from src.services.wall_bands import schedule_from_rows
 from src.services.watches import drawing_words
 from src.services.watches.drawing_words import (
-    SETTING_OWNERS, record_drawing, request_rereading, start_reading, wall_basis,
+    SECTION_VIEWS_READER, SETTING_OWNERS, record_drawing, request_rereading, start_reading, wall_basis,
 )
 
 
@@ -63,15 +63,19 @@ async def _tasks(db, project):
                              .where(BackgroundTask.name.like(f"%{project.id}%")))).scalar_one()
 
 
-async def _read_all_with_current_materials(db, project, rows, elevation_reader=ELEVATION_READER):
+async def _read_all_with_current_materials(db, project, rows, elevation_reader=ELEVATION_READER,
+                                           section_views_reader=SECTION_VIEWS_READER):
     """全部の図面に、今の材料（取込の部材なし・今の符号表・今の軸組図の読みの版）で読んだ記録を残す。
-    elevation_reader=None は軸組図の読みの前（2026-11-20 より前）の記録"""
+    elevation_reader=None は軸組図の読みの前（2026-11-20 より前）の記録、section_views_reader=None は頁の中の断面の図の
+    題を読む前（2026-11-23 より前）の記録"""
     schedule = schedule_from_rows((await db.execute(
         select(MemberSchedule).where(MemberSchedule.project_id == project.id))).scalars().all())
     for name, drawing in rows.items():
         record = {"pages": {"1": {"title": name}}, "unreadable": [], "wall_basis": wall_basis(None, schedule)}
         if elevation_reader is not None:
             record["elevation_reader"] = elevation_reader
+        if section_views_reader is not None:
+            record["section_views_reader"] = section_views_reader
         assert await record_drawing(db, project.id, drawing.id, f"sha-{name}", record)
     await db.commit()
 
@@ -83,6 +87,17 @@ async def test_signal_reads_records_from_before_the_elevation_reader(
     sent = _capture(monkeypatch)
     project, rows = await _project(db, test_organization, test_user)
     await _read_all_with_current_materials(db, project, rows, elevation_reader=None)
+    task = await request_rereading(db, project.id, test_organization.id)
+    assert task is not None and sent == [(str(project.id), str(task.id), None)]
+
+
+async def test_signal_reads_records_from_before_the_section_view_titles(
+        async_db_session, test_organization, test_user, monkeypatch):
+    """頁の中の断面の図の題を読む前の記録（ほかの材料は今と同じ）も、全部を読む仕事を 1 回頼む（2026-11-23 決定 16）"""
+    db = async_db_session
+    sent = _capture(monkeypatch)
+    project, rows = await _project(db, test_organization, test_user)
+    await _read_all_with_current_materials(db, project, rows, section_views_reader=None)
     task = await request_rereading(db, project.id, test_organization.id)
     assert task is not None and sent == [(str(project.id), str(task.id), None)]
 

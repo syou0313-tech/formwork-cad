@@ -462,6 +462,12 @@ def elevation_stale(record: dict[str, Any]) -> bool:
     return record.get("elevation_reader") != READER_VERSION
 
 
+def section_views_stale(record: dict[str, Any]) -> bool:
+    """記録が頁の中の断面の図の題を読む前の物か（2026-11-23 決定 16）。全部を読む仕事と読み直しの合図が、軸組図の読みの版と
+    同じく読み直す（AI を使わない。読まないと、見張り「伏図の頁の断面の図」が前の版の記録として比べないまま残る）"""
+    return record.get("section_views_reader") != SECTION_VIEWS_READER
+
+
 # 取込の部材の無い図面で、壁の帯を読まない伏図の図名（2026-11-15 壁打ちの直し 3）。根伐図・杭伏図は躯体の壁の
 # 切り口ではなく掘削・杭の線、詳細図は図の中の拡大、鉄骨の伏図は鉄骨の部材の線（排水処理棟の文字のある版の根伐図で
 # 25 本 107m を壁の候補と読んだ）。取込の部材がある図面は、部材のある頁だけを読むので、この決まりは使わない
@@ -944,7 +950,7 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
     - 今の記録が無い図面（未読・中身が変わった・読みの版が古い）がある（読めなかった図面だけなら頼まない。合図の
       たびに同じ失敗を繰り返さない。見張りのボタンで読み直せる）
     - 今の記録のどれかが、今の壁の帯の材料（取込の対応・符号表）と違う鍵で読まれている（wall_stale）か、今の軸組図の
-      読みの版で読まれていない（elevation_stale）
+      読みの版で読まれていない（elevation_stale）か、頁の中の断面の図の題を読む前の記録（section_views_stale）
     - 同じ案件の図面の文字を読む仕事が実行中（始めた時の材料で読んでいるので、今の変更の前の材料かもしれない）
     図面が無い案件は頼まない"""
     from datetime import timedelta
@@ -966,7 +972,7 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
     if current:
         frames_by_drawing, wall_schedule = await wall_materials(db, pid)
         if any(wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule) or elevation_stale(record)
-               for drawing_id, record in current.items()):
+               or section_views_stale(record) for drawing_id, record in current.items()):
             return True
     name = f"{TASK_NAME_PREFIX}{project_id}"
     fresh = datetime.now(timezone.utc) - timedelta(minutes=STUCK_MINUTES)
