@@ -230,6 +230,8 @@ def case_digest(meta, case):
         material["what_if"] = case["what_if"]
     if case.get("confirm_as_read"):   # 読取をそのまま確認済みにする（2026-11-21 C2 (3)）
         material["confirm_as_read"] = case["confirm_as_read"]
+    if case.get("confirm_after_changes"):   # 答えの後の確認（2026-11-24 第 101 回）。有無で計算後の DB が変わる
+        material["confirm_after_changes"] = True
     if case.get("equipment_answers_file"):   # 設備基礎の質問への人の答え（2026-11-22 C5）。答えを変えたら写しを使わない
         material["equipment_answers_file"] = case["equipment_answers_file"]["sha256"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -1541,6 +1543,10 @@ def handcalc(case, pid):
     """独立の手計算。入力（部材の入力の形）・手計算のコード・設定が前と同じなら、前の出力を使う"""
     rows = json.loads(E.psql(HAND_ROWS_SQL.format(pid=pid), timeout=600) or "[]")
     options = case["handcalc"]
+    # 手計算が扱わない種類（例: 答えで作った両面の壁 HRW）は手計算に渡さず、部材の一致では「手計算に無い」として
+    # 件数を残す（2026-11-24 第 101 回・実画面の流れの写しを土台にした比べ）。黙って一致にしない
+    skip = set(case.get("handcalc_skip_types") or [])
+    rows = [r for r in rows if r.get("type") not in skip]
     key = hashlib.sha256(json.dumps(rows, sort_keys=True).encode() + HC_SHA256.encode()
                          + json.dumps(options, sort_keys=True).encode()).hexdigest()
     path = SHELF / "handcalc" / f"{case['id']}-{key[:16]}.json"
@@ -1844,6 +1850,10 @@ def run_case(meta, case, fast, commit, stamp, note):
             if case.get("confirm_as_read"):   # 人の訂正なしで読取を確認済みにする（人の答えより先）
                 record["confirm_as_read"] = confirm_as_read(case, url, token, pid)
             apply_changes(case, url, token, record)
+            if case.get("confirm_as_read") and case.get("confirm_after_changes"):
+                # 人の答えで寸法を直した部材は確認の印が外れる（画面では読取確認で確かめ直す）。人が確認済みの写しを
+                # 土台にした比べでも、確認の操作は「読取をそのまま確認済みにする」と同じ最小に保つ（2026-11-24 第 101 回）
+                record["confirm_after_changes"] = confirm_as_read(case, url, token, pid)
             if case.get("watch_fixes"):
                 # 見張りの「直す」は図面の文字の手がかりで決まるので、先に読ませてから答える（計算の前）
                 record["words"] = read_words(url, token, pid)
@@ -2043,7 +2053,9 @@ def print_table(records):
             mine = ((f"自分で指摘 約 {numbers}㎡" if numbers else "自分で指摘 量の分かる不足は無し")
                     + f"（{flagged['watches']} 件{unknown}"
                     + (f"・不足の {flagged['share_low'] * 100:.0f}〜{flagged['share_high'] * 100:.0f}%"
-                       f"・幅が不足を{'含む' if flagged['contains_shortfall'] else '含まない'}" if answer else "")
+                       f"・幅が不足を{'含む' if flagged['contains_shortfall'] else '含まない'}"
+                       if answer and flagged.get("share_low") is not None else
+                       "・合計が正解を超える（不足の割合は出さない）" if answer else "")
                     + "）")
         match = f"部材 {members['match']}/{members['n']}"
         if members["not_in_handcalc"]:
