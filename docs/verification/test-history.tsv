@@ -153,3 +153,7 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-23T16:05:53	r98unit2	25b5e3f	dirty	0	42.7	19 passed, 2 warnings in 30.90s
 2026-11-23T16:09:51	r98watch	25b5e3f	dirty	0	207.3	432 passed, 2 warnings in 202.09s (0:03:22)
 2026-11-23T17:15:52	r99smoke	de5166b	clean	0	12.6	2 passed, 2 warnings in 3.24s
+2026-11-23T18:41:56	r102watch1	f44e16c	dirty	0	13.6	23 passed, 2 warnings in 5.85s
+2026-11-23T18:45:20	r102watch2	f44e16c	dirty	1	188.5	1 failed, 279 passed, 2 warnings in 180.64s (0:03:00)
+2026-11-23T18:48:50	r102watch3	f44e16c	dirty	1	190.0	1 failed, 279 passed, 2 warnings in 181.98s (0:03:01)
+2026-11-23T18:52:46	r102watch4	f44e16c	dirty	0	213.5	433 passed, 2 warnings in 205.52s (0:03:25)
