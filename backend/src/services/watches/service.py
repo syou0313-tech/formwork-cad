@@ -33,6 +33,7 @@ from .underfloor_beams import underfloor_beams
 from .void_slabs import void_slabs
 from .pickup import pickup
 from .plan_sections import plan_sections
+from .beam_depth_sums import beam_depth_sums
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
 from .slab_tops import slab_tops
@@ -76,7 +77,15 @@ _MEMBERS = text("""
                -- 梁の芯と通り芯の離れ（2026-11-18・台帳 27）: 取込が残した通り芯の名前と、人が通り芯を指したか
                'placement', COALESCE(m.ai_extracted #> '{input_evidence,placement}',
                                      m.ai_extracted #> '{plan_read,input_evidence,placement}'),
-               'on_grid', (m.grid_id_x IS NOT NULL OR m.grid_id_y IS NOT NULL)) END AS beam_reading
+               'on_grid', (m.grid_id_x IS NOT NULL OR m.grid_id_y IS NOT NULL),
+               -- せいの和の書き方（2026-11-23・決定 16・台帳 43）: 符号の文字・寸法の候補・せいの読みの文字
+               'source_text', m.ai_extracted #> '{input_evidence,source_text}',
+               'plan_source_text', m.ai_extracted #> '{plan_read,input_evidence,source_text}',
+               'candidates', m.ai_extracted #> '{input_evidence,dimension_candidates}',
+               'plan_candidates', m.ai_extracted #> '{plan_read,input_evidence,dimension_candidates}',
+               'field_readings', m.ai_extracted #> '{input_evidence,field_readings}',
+               'plan_field_readings', m.ai_extracted #> '{plan_read,input_evidence,field_readings}'
+               ) END AS beam_reading
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
@@ -248,6 +257,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     # 床の高さごとの範囲を使わない（その見張りが落ちても流す）
     section_found, section_checks = await steps.run(
         "plan_sections", "伏図の頁の断面の図", lambda: plan_sections(drawings, records, members, floors), ([], []))
+    # 梁のせいの和の書き方（2026-11-23・決定 16・台帳 43）: 符号の「150+600」を後ろの数で読んだ梁を、階ごとに量つきで聞く。
+    # 取込の読みの文字だけを使う（ほかの見張りが落ちても流す）
+    sum_found, sum_checks = await steps.run(
+        "beam_depth_sums", "梁のせいの和の書き方", lambda: beam_depth_sums(members, floors), ([], []))
     # 図面の文字で比べる物は、図面を 1 件でも読んでいれば、読んだ分で比べる（全部未読なら比べない）
     expected, expected_checks = await steps.run(
         "expected_items", "有るはずの物",
@@ -333,10 +346,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                                    lambda: pickup(members, floors, drawings, records, settings),
                                                    (None, []))
     others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
-              + column_found + wall_asks + void_found + under_found + section_found)
+              + column_found + wall_asks + void_found + under_found + section_found + sum_found)
     all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks + gap_checks
                   + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
-                  + void_checks + under_checks + section_checks
+                  + void_checks + under_checks + section_checks + sum_checks
                   + column_checks + wall_ask_checks + pickup_checks + (words_state["checks"] if words_state else []))
 
     # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）。量は最後の計算の値

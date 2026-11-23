@@ -73,6 +73,8 @@ MARKS = {
     "slab_tops": dict(groups=SLAB_GROUPS, direction=BOTH),
     # 梁の天端・位置の質問は梁の側面（在来）に当てる。床板の底（デッキ・断熱兼用）は梁との取り合いの控除でしか変わらない
     "beam_tops": dict(groups=CONV_ALL, direction=BOTH),
+    # 梁のせいの和の書き方（2026-11-23 第 96 回）: 和を後ろの数で読んだ梁の側面の不足（大梁・小梁は地上部・基礎梁は基礎部）
+    "beam_depth_sums": dict(groups=CONV_ALL, direction=SHORT),
     "off_grid_beams": dict(groups=CONV_ALL, direction=BOTH),
     "connectivity": dict(groups=CONV_ALL, direction=BOTH),
     "position_drift": dict(groups=CONV_ALL + SLAB_GROUPS, direction=BOTH),
