@@ -322,6 +322,10 @@ export interface WatchSuspicion {
          *  specs は図面の注記から読んだ推奨の寸法（注記の多い順・mm。高さだけの注記は幅と奥行が null） */
         equipment?: boolean;
         specs?: WatchEquipmentSpec[];
+        /** 伏図の頁の断面の図の質問（決定 16・2026-11-24）: 別の図面で数えた腰壁・立上りの階・長さ・高さ・厚さを答えて、
+         *  両面の型枠の壁を作る。floors は答えの欄の階の初めの選び（この頁の部材の階） */
+        walls?: boolean;
+        floors?: string[];
     } | null;
 }
 /** 設備基礎の注記の寸法（推奨の答え）。notes は注記の数（基礎の数とは限らない） */
@@ -339,6 +343,15 @@ export interface WatchEquipmentAnswer {
     height_m: number;
     count: number;
     name?: string;
+}
+/** 腰壁・立上りの答えの 1 行（m）。side_class は側面の区分（案件の区分の一覧のコード・省くと区分なし） */
+export interface WatchWallAnswer {
+    floor_id: string;
+    length_m: number;
+    height_m: number;
+    thickness_m: number;
+    name?: string;
+    side_class?: string;
 }
 /** 見張りの「直す」で作る部材 1 つ（床の候補の区画・増打ち） */
 export interface WatchCreateItem {
@@ -445,14 +458,17 @@ export const watchApi = {
     },
     /** 見張りの「直す」。画面が見ていた疑いの指紋を付ける（中身が変わっていたら 409）。
      *  valueM は「その他の値」（階の床からの天端・m）。値を入れて直せる疑いだけが受ける。
-     *  extra.equipment は設備基礎の質問の答え（階ごとの寸法と個数・設備基礎の質問だけが受ける） */
+     *  extra.equipment は設備基礎の質問の答え（階ごとの寸法と個数・設備基礎の質問だけが受ける）。
+     *  extra.walls は伏図の頁の断面の図の質問の答え（腰壁・立上りの階・長さ・高さ・厚さ・その質問だけが受ける） */
     fix: async (projectId: string, key: string, fingerprint: string, valueM?: number,
-        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[] }): Promise<WatchResult> => {
+        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[]; walls?: WatchWallAnswer[] },
+    ): Promise<WatchResult> => {
         const body: Record<string, unknown> = { key, fingerprint };
         if (valueM !== undefined) body.value_m = valueM;
         if (extra?.skip && extra.skip.length > 0) body.skip = extra.skip;
         if (extra?.thicknessM !== undefined) body.thickness_m = extra.thicknessM;
         if (extra?.equipment && extra.equipment.length > 0) body.equipment = extra.equipment;
+        if (extra?.walls && extra.walls.length > 0) body.walls = extra.walls;
         const res = await api.post(`/api/projects/${projectId}/watch/fixes`, body);
         return res.data;
     },

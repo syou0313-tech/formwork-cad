@@ -14,6 +14,8 @@
   床板だけを描き、1 階に壁がある時に聞かない）。その頁から部材を作っていなければ比べない
 - 量は分からない（断面の壁の高さ・長さを読んでいない）。不足の側の印として聞く（推奨の答えは付けない＝描かれているかは
   図面を見ないと分からない）
+- 人が別の図面で数えた階・長さ・高さ・厚さを答えると、両面の型枠の壁（型 HRW）を作る（2026-11-24・watches/section_walls_fix.py）。
+  作った壁も壁として数えるので、作れば聞かなくなる
 - 前の版の記録（section_views_reader の無い記録）は、断面の図の題を読んでいないので比べない（図面の文字を読み直すと入る）
 """
 from __future__ import annotations
@@ -24,7 +26,7 @@ from .drawing_words import SECTION_VIEWS_READER
 
 KIND = "plan_sections"
 LABEL = "伏図の頁の断面の図"
-WALL_TYPES = ("WAL", "RWL")
+WALL_TYPES = ("WAL", "RWL", "HRW")   # HRW は答えで作った腰壁・立上り（両面の壁）も数える
 ROLE_PLAN = "FLOOR_PLAN"
 
 
@@ -96,13 +98,17 @@ def plan_sections(drawings: list[dict], records: dict[str, dict], members: list[
                 low_m2=None, high_m2=None, handling="ask",
                 question=("断面の図か、別の図面（矩計図・意匠図）に、基礎梁・基礎の上に立つ腰壁や立上り（鉄筋コンクリートの壁）"
                           "はありますか"),
-                options=(Option("add", "描かれている（壁を足す）", resolves=False),
-                         Option("elsewhere", "この頁には無いが、別の図面にある（壁を足す・図面を足す）", resolves=False),
+                options=(Option("add", "描かれている（下の欄に長さと高さを入れて壁を作る）", resolves=False),
+                         Option("elsewhere", "この頁には無いが、別の図面にある（下の欄に長さと高さを入れて壁を作る）",
+                                resolves=False),
                          Option("none", "どの図面にも無い（腰壁・立上りの無い建物）", resolves=True,
                                 condition="伏図の頁の断面の図とほかの図面に、型枠の要る腰壁・立上りは無いものとした"),
                          Option("separate", "別途（この見積に含めない）", resolves=True,
                                 condition="伏図の頁の断面の図に描かれた腰壁・立上りは別途")),
                 recommended=None, convention=49,
+                # 階・長さ・高さ・厚さを答えて腰壁・立上りを作る口（api/watch.py・watches/section_walls_fix.py）。
+                # floors は答えの欄の階の初めの選び（この頁の部材の階）
+                fix={"walls": True, "floors": floor_ids},
                 fingerprint=fingerprint_of([KIND, drawing.get("content_sha256") or drawing_id, page, list(views),
                                             floor_ids])))
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect",

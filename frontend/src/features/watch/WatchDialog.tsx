@@ -24,8 +24,9 @@ import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import {
     spatialCalcApi, watchApi, type WatchCheck, type WatchEquipmentAnswer, type WatchEquipmentSpec, type WatchFixRecord,
-    type WatchOvercount, type WatchResult, type WatchSuspicion,
+    type WatchOvercount, type WatchResult, type WatchSuspicion, type WatchWallAnswer,
 } from '@/services/api';
+import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { useProjectStore } from '@/store/useProjectStore';
 import { amountNumber, amountRange, amountText, flaggedText, unresolvedText } from './amounts';
 
@@ -43,6 +44,7 @@ export const VALUE_LIMIT_MM = 10000;
 /** 直す部材の数え方（床板の質問＝梁と床板の上下・床板の天端の凡例・床の候補は「枚」・梁と増打ちは「本」） */
 export function unitOf(key: string | null | undefined): string {
     if (key === EQUIPMENT_KEY) return '個';
+    if (key?.startsWith(`${SECTIONS_KIND}:`)) return '枚';
     if (key?.startsWith('floor_fill:relation:')) return '本';
     return key?.startsWith('slab_tops:') || key?.startsWith('slab_legend:') || key?.startsWith('floor_fill:') ? '枚' : '本';
 }
@@ -59,6 +61,13 @@ export const EQUIPMENT_SIDE_MM = { min: 100, max: 30000 } as const;
 export const EQUIPMENT_HEIGHT_MM = { min: 50, max: 3000 } as const;
 export const EQUIPMENT_MAX_BLOCKS = 300;
 export const EQUIPMENT_MAX_ROWS = 50;
+/** 伏図の頁の断面の図の質問（決定 16・2026-11-24）の鍵の頭と、腰壁・立上りの答えの範囲（サーバーの範囲と同じ:
+ *  長さ 0.1〜2,000m・高さ 50〜6,000mm・厚さ 50〜1,000mm・50 行） */
+export const SECTIONS_KIND = 'plan_sections';
+export const WALL_LENGTH_M = { min: 0.1, max: 2000 } as const;
+export const WALL_HEIGHT_MM = { min: 50, max: 6000 } as const;
+export const WALL_THICKNESS_MM = { min: 50, max: 1000 } as const;
+export const WALL_MAX_ROWS = 50;
 export const NOTHING_FIXED = '直す部材はありませんでした（ほかの操作で、もう直っていました）';
 export const NOTHING_UNDONE = '部材はもう直す前の値でした（直した記録だけ取り消しました）';
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
@@ -237,7 +246,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         () => (extra !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM, extra)
             : valueM !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM)
                 : watchApi.fix(projectId, row.key, row.fingerprint)),
-        result => (row.fix?.create || row.fix?.equipment ? CREATED : FIXED)(result.fixed?.count ?? 0, unitOf(row.key)),
+        result => (row.fix?.create || row.fix?.equipment || row.fix?.walls ? CREATED : FIXED)(
+            result.fixed?.count ?? 0, unitOf(row.key)),
         NOTHING_FIXED,
         '直せませんでした');
     const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
@@ -395,7 +405,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     );
 }
 
-type FixExtra = { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[] };
+type FixExtra = { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[]; walls?: WatchWallAnswer[] };
 
 /** 数えすぎの恐れの側の欄（2026-11-14 決め 2）。不足の見込みの下に、別の欄として出す。項目が無ければ何も出さない */
 export function OvercountSummary({ overcount }: { overcount?: WatchOvercount }) {
@@ -484,6 +494,10 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
             {row.fix?.equipment && !row.resolved && (
                 <EquipmentAnswerForm specs={row.fix.specs ?? []} disabled={disabled}
                     onCreate={equipment => onFix(undefined, { equipment })} />
+            )}
+            {row.fix?.walls && !row.resolved && (
+                <WallAnswerForm floorIds={row.fix.floors ?? []} disabled={disabled}
+                    onCreate={walls => onFix(undefined, { walls })} />
             )}
             {row.fix?.choose && creates.length > 0 && (
                 <details className="mt-1 rounded border border-gray-700 px-2 py-1" data-testid="watch-create-choose">
@@ -709,6 +723,135 @@ function EquipmentAnswerForm({ specs, disabled, onCreate }: {
             </div>
             <p className="mt-1 leading-snug text-gray-400">
                 作った設備基礎は未確認です。位置は図面から読まずに、ほかの部材に接しない所へ仮に置きます（型枠は周長×高さで位置によりません）。読取確認で位置と寸法を確かめてください
+            </p>
+        </div>
+    );
+}
+
+/** 腰壁・立上りの答えの 1 行（画面の入力のまま。長さは m・高さと厚さは mm の文字） */
+type WallRow = { id: number; floorId: string; name: string; length: string; height: string; thickness: string;
+    sideClass: string };
+
+/** 1 行が送れる形か（階あり・長さ・高さ・厚さがサーバーの範囲） */
+export function wallRowValid(row: Omit<WallRow, 'id'>): boolean {
+    return row.floorId !== '' && inRange(mm(row.length), WALL_LENGTH_M) && inRange(mm(row.height), WALL_HEIGHT_MM)
+        && inRange(mm(row.thickness), WALL_THICKNESS_MM);
+}
+
+/** 両面の型枠の面積（㎡・長さ×高さ×2 面。入れた途中の行は 0） */
+function wallArea(row: WallRow): number {
+    return wallRowValid(row) ? (mm(row.length) * mm(row.height) / 1000) * 2 : 0;
+}
+
+/** 伏図の頁の断面の図の質問の答えの欄（決定 16・2026-11-24）。別の図面（矩計図・意匠図）で数えた腰壁・立上りの
+ *  階・名前・長さ（m）・高さ・厚さ（mm）・側面の区分を入れて、両面の型枠の壁を作る。位置はサーバーが仮に置く
+ *  （型枠は長さ×高さ×2 面で位置によらない。読取確認で確かめる） */
+function WallAnswerForm({ floorIds, disabled, onCreate }: {
+    floorIds: string[]; disabled: boolean; onCreate: (walls: WatchWallAnswer[]) => void;
+}) {
+    const projectId = useProjectStore(s => s.currentProject?.id);
+    const floors = useProjectStore(s => s.currentProject?.floors) ?? [];
+    const faceClasses = useFaceClasses(projectId);
+    const firstFloor = floorIds.find(id => floors.some(floor => floor.id === id)) ?? '';
+    const nextId = useRef(1);
+    const blank = (id: number, name: string): WallRow => ({
+        id, floorId: firstFloor, name, length: '', height: '', thickness: '', sideClass: '' });
+    const [rows, setRows] = useState<WallRow[]>(() => [blank(0, '腰壁')]);
+    const update = (id: number, field: keyof Omit<WallRow, 'id'>, value: string) =>
+        setRows(cur => cur.map(row => (row.id === id ? { ...row, [field]: value } : row)));
+    const addRow = () => setRows(cur => (cur.length >= WALL_MAX_ROWS ? cur : [...cur, blank(nextId.current++, '立上り')]));
+    const allValid = rows.length > 0 && rows.every(wallRowValid);
+    const total = Math.round(rows.reduce((sum, row) => sum + wallArea(row), 0) * 100) / 100;
+    const submit = () => onCreate(rows.map(row => ({
+        floor_id: row.floorId, length_m: mm(row.length), height_m: mm(row.height) / 1000,
+        thickness_m: mm(row.thickness) / 1000,
+        ...(row.name.trim() ? { name: row.name.trim() } : {}),
+        ...(row.sideClass ? { side_class: row.sideClass } : {}),
+    })));
+    const input = 'w-16 rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-right text-gray-100';
+    return (
+        <div className="mt-1.5 rounded border border-gray-700 px-2 py-1.5" data-testid="watch-walls">
+            <p className="leading-snug text-gray-200">
+                別の図面（矩計図・意匠図）で数えた腰壁・立上りを入れて作る（長さは m・高さと厚さは mm。型枠は長さ×高さ×2 面）
+            </p>
+            <table className="mt-1 border-separate border-spacing-x-1 border-spacing-y-0.5">
+                <thead className="text-gray-400">
+                    <tr><th className="text-left font-normal">階</th><th className="text-left font-normal">名前</th>
+                        <th className="font-normal">長さ m</th><th className="font-normal">高さ mm</th>
+                        <th className="font-normal">厚さ mm</th><th className="text-left font-normal">側面の区分</th>
+                        <th className="font-normal">型枠</th><th /></tr>
+                </thead>
+                <tbody>
+                    {rows.map((row, index) => (
+                        <tr key={row.id} data-testid="watch-wall-row" className={wallRowValid(row) ? '' : 'text-amber-200'}>
+                            <td>
+                                <select value={row.floorId} disabled={disabled} aria-label={`${index + 1} 行目の階`}
+                                    onChange={event => update(row.id, 'floorId', event.target.value)}
+                                    className="rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-gray-100">
+                                    <option value="">階を選ぶ</option>
+                                    {floors.map(floor => <option key={floor.id} value={floor.id}>{floor.name}</option>)}
+                                </select>
+                            </td>
+                            <td>
+                                <input type="text" value={row.name} maxLength={40} disabled={disabled}
+                                    aria-label={`${index + 1} 行目の名前`}
+                                    onChange={event => update(row.id, 'name', event.target.value)}
+                                    className="w-24 rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-gray-100" />
+                            </td>
+                            <td>
+                                <input type="number" inputMode="decimal" step={0.01} value={row.length} disabled={disabled}
+                                    min={WALL_LENGTH_M.min} max={WALL_LENGTH_M.max} aria-label={`${index + 1} 行目の長さ（m）`}
+                                    onChange={event => update(row.id, 'length', event.target.value)} className={input} />
+                            </td>
+                            {(['height', 'thickness'] as const).map(field => (
+                                <td key={field}>
+                                    <input type="number" inputMode="numeric" step={1} value={row[field]} disabled={disabled}
+                                        aria-label={`${index + 1} 行目の${field === 'height' ? '高さ' : '厚さ'}（mm）`}
+                                        min={field === 'height' ? WALL_HEIGHT_MM.min : WALL_THICKNESS_MM.min}
+                                        max={field === 'height' ? WALL_HEIGHT_MM.max : WALL_THICKNESS_MM.max}
+                                        onChange={event => update(row.id, field, event.target.value)} className={input} />
+                                </td>
+                            ))}
+                            <td>
+                                <select value={row.sideClass} disabled={disabled} aria-label={`${index + 1} 行目の側面の区分`}
+                                    onChange={event => update(row.id, 'sideClass', event.target.value)}
+                                    className="rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-gray-100">
+                                    <option value="">指定なし（普通型枠）</option>
+                                    {faceClasses.classes.map(item => (
+                                        <option key={item.code} value={item.code}>{item.name}</option>
+                                    ))}
+                                </select>
+                            </td>
+                            <td className="text-right tabular-nums">{wallArea(row) ? `${wallArea(row).toLocaleString('ja-JP')}㎡` : '—'}</td>
+                            <td>
+                                {rows.length > 1 && (
+                                    <button type="button" disabled={disabled} aria-label={`${index + 1} 行目を消す`}
+                                        onClick={() => setRows(cur => cur.filter(other => other.id !== row.id))}
+                                        className="px-1 text-gray-400 underline hover:text-gray-100 disabled:opacity-50">消す</button>
+                                )}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+                <button type="button" disabled={disabled || rows.length >= WALL_MAX_ROWS} onClick={addRow}
+                    className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
+                    行を足す
+                </button>
+                <button type="button" disabled={disabled || !allValid} onClick={submit} data-testid="watch-walls-create"
+                    className="rounded border border-amber-500 bg-amber-500/15 px-2 py-0.5 text-gray-50 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50">
+                    この寸法で壁を作る（{rows.length} 枚・型枠 {total.toLocaleString('ja-JP')}㎡）
+                </button>
+                {!allValid && (
+                    <span className="text-gray-400" data-testid="watch-walls-hint">
+                        どの行も、階・長さ {WALL_LENGTH_M.min}〜{WALL_LENGTH_M.max.toLocaleString('ja-JP')}m・高さ {WALL_HEIGHT_MM.min}〜{WALL_HEIGHT_MM.max.toLocaleString('ja-JP')}mm・厚さ {WALL_THICKNESS_MM.min}〜{WALL_THICKNESS_MM.max.toLocaleString('ja-JP')}mm を入れてください
+                    </span>
+                )}
+            </div>
+            <p className="mt-1 leading-snug text-gray-400">
+                作った壁は未確認です。位置は図面から読まずに、ほかの部材に接しない所へ仮に置きます（下端は階の床）。
+                化粧打放などの区分が一覧に無い時は「型枠の区分と範囲」で足すと選べます。読取確認で位置と寸法を確かめてください
             </p>
         </div>
     );

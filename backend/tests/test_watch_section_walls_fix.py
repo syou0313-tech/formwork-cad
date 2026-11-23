@@ -1,0 +1,160 @@
+"""見張り「伏図の頁の断面の図」の答えで腰壁・立上りを作る（決定 16・2026-11-24・描き方の知識 49）。
+
+わざと作った小さな図（顧客の図面は使わない）: 1 階に基礎梁 2 本と基礎 1 個（伏図の頁 1 から作った部材）。頁の文字に
+「A-A断面」。腰壁・立上りは渡された図面に描かれていない（別の図面にある）。守りたいこと:
+- 質問は「長さと高さを入れて壁を作る」口（fix.walls）を持ち、初めの階はこの頁の部材の階
+- 人が別の図面で数えた階・長さ・高さ・厚さ・区分を答えると、両面の型枠の壁（HRW）ができる（未確認・印 watch_fill つき・
+  下端は階の床・ほかの部材に接しない仮の位置）。型枠は長さ×高さ×2 面。疑いは消える（作った壁も壁として数える）。
+  もとからある部材の数量は 1 つも変わらない。取り消すと消え、疑いが戻る
+- 違う疑いへの壁の寸法・寸法の無い答え・ほかの直し方を混ぜた答え・案件に無い階・範囲の外・古い画面は断る
+"""
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from src.db.models import Drawing, Floor, Member, Project
+from src.services.estimation_service import EstimationService
+from src.services.watches.drawing_words import SECTION_VIEWS_READER, page_record, record_drawing
+from src.services.watches.equipment_fix import GAP_M
+from src.services.watches.plan_sections import KIND
+from src.services.watches.section_walls_fix import wall_name, wall_size_text
+
+
+def test_names_and_sizes_are_written_in_mm():
+    assert wall_size_text(66.75, 1.0, 0.15) == "L66750×H1000×t150"
+    assert wall_name(None, 66.75, 1.0, 0.15) == "腰壁 L66750×H1000×t150"
+    assert wall_name("  内部立上り ", 9.6, 1.0, 0.15) == "内部立上り"
+    assert len(wall_name("あ" * 60, 1.0, 1.0, 0.15)) == 40
+
+
+def _word(text, x, y, w=0.04):
+    return {"text": text, "bbox_2d": [x, y, x + w, y + 0.01]}
+
+
+async def _project(db, organization, user):
+    project = Project(id=uuid4(), name="腰壁", organization_id=organization.id, created_by=user.id)
+    first = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="基礎伏図.pdf", mime="application/pdf", size_bytes=1,
+                      page_count=1, path="/nonexistent", content_sha256="abc",
+                      page_roles=[{"page": 1, "role": "FLOOR_PLAN", "title": "基礎伏図"}])
+    db.add(project)
+    await db.commit()
+    db.add_all([first, drawing])
+    await db.commit()
+    common = dict(floor_id=first.id, source_drawing_id=drawing.id, source_page=1)
+    beams = [Member(id=uuid4(), name="FG1", type="FGB", width=10.0, depth=0.4, height=0.6, pos_x=5.0, pos_y=0.0,
+                    pos_z=-0.3, **common),
+             Member(id=uuid4(), name="FG1", type="FGB", width=0.4, depth=8.0, height=0.6, pos_x=0.0, pos_y=4.0,
+                    pos_z=-0.3, **common),
+             Member(id=uuid4(), name="F1", type="FND", width=1.6, depth=1.6, height=0.45, pos_x=0.0, pos_y=0.0,
+                    pos_z=-0.675, **common)]
+    db.add_all(beams)
+    await db.commit()
+    words = [_word("A-A断面", 0.80, 0.10), _word("FG1", 0.5, 0.5)]
+    await record_drawing(db, project.id, drawing.id, "abc", {"pages": {"1": page_record(words)}, "unreadable": [],
+                                                              "section_views_reader": SECTION_VIEWS_READER})
+    await db.commit()
+    return project, first.id, [m.id for m in beams]
+
+
+def _url(project, tail=""):
+    return f"/api/projects/{project.id}/watch{tail}"
+
+
+def _row(data):
+    found = [row for row in data["suspicions"] if row["kind"] == KIND]
+    return found[0] if found else None
+
+
+async def _areas(db, project_id):
+    result = await EstimationService.calculate_project(db, project_id)
+    return {row["member_id"]: row["net_area"] for row in result["results"]}
+
+
+async def _walls(db, floor_id):
+    return list((await db.execute(select(Member).where(Member.floor_id == floor_id, Member.type == "HRW")
+                                  .execution_options(populate_existing=True))).scalars().all())
+
+
+async def test_answer_creates_two_sided_walls_without_changing_the_others_and_undo(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project, floor_id, _beams = await _project(async_db_session, test_organization, test_user)
+    row = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    assert row is not None and row["recommended"] is None
+    assert row["fix"] == {"walls": True, "floors": [str(floor_id)]}
+    before = await _areas(async_db_session, project.id)
+
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies, json={
+        "key": row["key"], "fingerprint": row["fingerprint"], "walls": [
+            {"floor_id": str(floor_id), "length_m": 66.75, "height_m": 1.0, "thickness_m": 0.15,
+             "side_class": "EXPOSED"},
+            {"floor_id": str(floor_id), "length_m": 4.0, "height_m": 0.6, "thickness_m": 0.15, "name": "内部立上り"}]})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["fixed"]["count"] == 2 and body["fixed"]["floor_ids"] == [str(floor_id)]
+    assert _row(body) is None                                   # 作った壁も壁として数える
+    made = {m.name: m for m in await _walls(async_db_session, floor_id)}
+    assert sorted(made) == ["内部立上り", "腰壁 L66750×H1000×t150"]
+    long_wall, upstand = made["腰壁 L66750×H1000×t150"], made["内部立上り"]
+    assert long_wall.side_class == "EXPOSED" and upstand.side_class is None
+    assert long_wall.location_type == "ABOVE_GROUND"
+    for m in made.values():
+        assert m.type == "HRW" and not m.is_confirmed
+        assert m.properties["watch_fill"]["part"] == "section_wall"
+        assert m.properties["input_review"]["position_checked"] is False
+        assert "仮の位置" in m.properties["input_review"]["note"]
+        assert abs(m.pos_z - m.height / 2) < 1e-6                # 下端は階の床
+    a, b = ((m.pos_x - m.width / 2, m.pos_y - m.depth / 2, m.pos_x + m.width / 2, m.pos_y + m.depth / 2)
+            for m in made.values())
+    assert a[2] + GAP_M <= b[0] + 1e-3 or b[2] + GAP_M <= a[0] + 1e-3 or a[3] + GAP_M <= b[1] + 1e-3 \
+        or b[3] + GAP_M <= a[1] + 1e-3                         # 作った壁どうしは接しない
+
+    after = await _areas(async_db_session, project.id)
+    assert {k: v for k, v in after.items() if k in before} == before   # もとからある部材の数量は変わらない
+    assert after[str(long_wall.id)] == 133.5                           # 66.75 × 1.0 × 2 面
+    assert after[str(upstand.id)] == 4.8                               # 4.0 × 0.6 × 2 面
+
+
+async def test_undo_removes_the_walls_and_brings_the_question_back(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project, floor_id, _beams = await _project(async_db_session, test_organization, test_user)
+    row = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies, json={
+        "key": row["key"], "fingerprint": row["fingerprint"],
+        "walls": [{"floor_id": str(floor_id), "length_m": 12.0, "height_m": 1.0, "thickness_m": 0.15}]})
+    assert response.status_code == 200, response.text
+    record_id = response.json()["fixed"]["id"]
+    undone = await client.post(_url(project, f"/fixes/{record_id}/undo"), cookies=auth_cookies)
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["undone"]["count"] == 1
+    assert await _walls(async_db_session, floor_id) == []
+    assert _row(undone.json()) is not None
+
+
+async def test_wrong_wall_answers_are_refused(client, async_db_session, test_organization, test_user, auth_cookies):
+    project, floor_id, _beams = await _project(async_db_session, test_organization, test_user)
+    row = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    one = {"floor_id": str(floor_id), "length_m": 10.0, "height_m": 1.0, "thickness_m": 0.15}
+    url = _url(project, "/fixes")
+
+    async def post(**body):
+        return await client.post(url, cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"], **body})
+
+    assert (await post()).status_code == 422                                       # 寸法が無い
+    assert (await post(walls=[one], thickness_m=0.15)).status_code == 422          # ほかの直し方を混ぜない
+    assert (await post(walls=[one], skip=["x"])).status_code == 422
+    assert (await post(walls=[{**one, "floor_id": str(uuid4())}])).status_code == 422   # 案件に無い階
+    assert (await post(walls=[{**one, "height_m": 0}])).status_code == 422          # 範囲の外
+    assert (await post(walls=[{k: v for k, v in one.items() if k != "thickness_m"}])).status_code == 422  # 厚さは要る
+    assert (await post(walls=[{**one, "side_class": "NOT_A_CLASS"}])).status_code == 422   # 区分の一覧に無い
+    other = await client.post(url, cookies=auth_cookies,
+                              json={"key": "expected_equipment", "fingerprint": "x", "walls": [one]})
+    assert other.status_code == 422                                                # 違う疑いへの壁の寸法
+    other = await client.post(url, cookies=auth_cookies,
+                              json={"key": "floor_fill:0.000", "fingerprint": "x", "walls": [one]})
+    assert other.status_code == 422
+    stale = await client.post(url, cookies=auth_cookies,
+                              json={"key": row["key"], "fingerprint": "0" * 16, "walls": [one]})
+    assert stale.status_code == 409                                                # 古い画面
+    assert await _walls(async_db_session, floor_id) == []

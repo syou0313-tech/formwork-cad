@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     listMembers: vi.fn(),
     getProject: vi.fn(),
     toastInfo: vi.fn(),
+    getFaceClasses: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
@@ -32,6 +33,7 @@ vi.mock('@/services/api', () => ({
     watchApi: { get: mocks.get, answer: mocks.answer, readWords: mocks.readWords, fix: mocks.fix, undoFix: mocks.undoFix },
     spatialCalcApi: { getTaskStatus: mocks.taskStatus },
     projectsApi: { get: mocks.getProject }, readinessApi: {}, calculationApi: {}, membersApi: { list: mocks.listMembers },
+    faceClassesApi: { get: mocks.getFaceClasses },
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
@@ -473,6 +475,57 @@ describe('見落としの疑いの画面', () => {
         expect(form.textContent).toContain('300 個まで');
         fireEvent.change(within(form).getByLabelText('1 行目の個数'), { target: { value: '300' } });
         expect((within(form).getByTestId('watch-equipment-create') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('伏図の頁の断面の図の質問（決定 16）: 頁の階を初めに選び、長さ・高さ・厚さを入れるまで作れない。区分は案件の一覧から', async () => {
+        const row = suspicion('plan_sections:d1:1', {
+            kind: 'plan_sections', title: '伏図の頁に断面の図（A-A）があるのに、壁が 1 枚もありません（1F）',
+            low_m2: null, high_m2: null,
+            options: [{ value: 'add', label: '描かれている（下の欄に長さと高さを入れて壁を作る）', resolves: false },
+                      { value: 'none', label: 'どの図面にも無い', resolves: true }],
+            recommended: null, fingerprint: 'fp-walls', fix: { count: 0, walls: true, floors: ['f1'] },
+        });
+        mocks.get.mockResolvedValue(result([row]));
+        mocks.getFaceClasses.mockResolvedValue({ classes: [{ code: 'NORMAL', name: '普通型枠' },
+                                                           { code: 'DECORATIVE', name: '化粧打放型枠' }] });
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [], fixed: { id: 'w1', count: 2, floor_ids: ['f1'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: null } });
+        useProjectStore.setState({
+            currentProject: { id: 'p1', name: '案件1', settings: {}, calculation_stale_at: null, calculation_stale_reason: null,
+                              floors: [{ id: 'f0', project_id: 'p1', name: '基礎', elevation: -1 },
+                                       { id: 'f1', project_id: 'p1', name: '1F', elevation: 0 }] },
+            watchOpen: true, readinessRevision: 0,
+        } as never);
+        render(<WatchDialog />);
+        const form = await screen.findByTestId('watch-walls');
+        const create = within(form).getByTestId('watch-walls-create') as HTMLButtonElement;
+        expect((within(form).getByLabelText('1 行目の階') as HTMLSelectElement).value).toBe('f1');
+        expect((within(form).getByLabelText('1 行目の名前') as HTMLInputElement).value).toBe('腰壁');
+        expect(create.disabled).toBe(true);
+        fireEvent.change(within(form).getByLabelText('1 行目の長さ（m）'), { target: { value: '66.75' } });
+        fireEvent.change(within(form).getByLabelText('1 行目の高さ（mm）'), { target: { value: '1000' } });
+        expect(create.disabled).toBe(true);                         // 厚さが無い（推定で埋めない）
+        fireEvent.change(within(form).getByLabelText('1 行目の厚さ（mm）'), { target: { value: '150' } });
+        expect(create.disabled).toBe(false);
+        await waitFor(() => expect(within(form).getAllByRole('option', { name: '化粧打放型枠' })).toHaveLength(1));
+        fireEvent.change(within(form).getByLabelText('1 行目の側面の区分'), { target: { value: 'DECORATIVE' } });
+        fireEvent.click(within(form).getByRole('button', { name: '行を足す' }));
+        expect((within(form).getByLabelText('2 行目の名前') as HTMLInputElement).value).toBe('立上り');
+        fireEvent.change(within(form).getByLabelText('2 行目の長さ（m）'), { target: { value: '9.6' } });
+        fireEvent.change(within(form).getByLabelText('2 行目の高さ（mm）'), { target: { value: '7000' } });
+        fireEvent.change(within(form).getByLabelText('2 行目の厚さ（mm）'), { target: { value: '150' } });
+        expect(create.disabled).toBe(true);                         // 高さ 6,000mm を超える
+        fireEvent.change(within(form).getByLabelText('2 行目の高さ（mm）'), { target: { value: '1000' } });
+        expect(create.textContent).toContain('2 枚・型枠 152.7㎡');   // 66.75×1.0×2 ＋ 9.6×1.0×2
+        fireEvent.click(create);
+        await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'plan_sections:d1:1', 'fp-walls', undefined, {
+            walls: [
+                { floor_id: 'f1', length_m: 66.75, height_m: 1, thickness_m: 0.15, name: '腰壁', side_class: 'DECORATIVE' },
+                { floor_id: 'f1', length_m: 9.6, height_m: 1, thickness_m: 0.15, name: '立上り' },
+            ],
+        }));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(CREATED(2, '枚')));
     });
 
     it('数え方: 床板の質問（梁と床板の上下・床板の天端の凡例）は「枚」・梁は「本」', () => {
