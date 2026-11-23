@@ -1,0 +1,230 @@
+{
+ "commit": "99cac3b49241ffcbca991b00a820d43a472c5e86",
+ "snapshot": "after-calc-20261121T073107Z-d94c148.sql.gz",
+ "started": "2026-11-23T10:52:42+0900",
+ "steps": {
+  "stack": {
+   "restore": {
+    "returncode": 0,
+    "seconds": 4.2
+   },
+   "alembic": "20261112_reasons_member_index",
+   "api_url_internal": true
+  },
+  "read_words": {
+   "status": "COMPLETED",
+   "seconds": 20.1,
+   "drawings": 1,
+   "failed": 0,
+   "pages": 71,
+   "message": "図面の文字を読みました（1 件・71 頁）"
+  },
+  "part_exit": 0
+ },
+ "frontend_image": {
+  "tag": "formwork-cad-frontend:wq-99cac3b",
+  "id": "sha256:4df72c724fdb43dfaa5c128987531c1710a0516235aac497e3eed8130caf9983"
+ },
+ "ui": {
+  "part": {
+   "checks": [
+    {
+     "name": "区間を選べた（P 直して一部だけ・Q 欄を開くだけ）",
+     "passed": true,
+     "detail": {
+      "P": true,
+      "Q": true,
+      "R": true
+     }
+    },
+    {
+     "name": "1366×900 で答えの欄（一部だけの壁を含む）がはみ出さない",
+     "passed": true,
+     "detail": {
+      "doc": true,
+      "inside": true,
+      "fields": true,
+      "width": 1222,
+      "height": 139
+     }
+    },
+    {
+     "name": "測る端の選択肢は「指定しない」と区間の両端",
+     "passed": true,
+     "detail": [
+      "",
+      "YA5",
+      "YA6"
+     ]
+    },
+    {
+     "name": "長さの無い空きは送らずに断る",
+     "passed": true,
+     "detail": "どちらの端から・端からの空きは、壁の長さと一緒に入れてください"
+    },
+    {
+     "name": "一部だけの PUT は長さ 1800・測る端・空き 300",
+     "passed": true,
+     "detail": {
+      "floor_id": "{floor}",
+      "line": "XA1",
+      "start": "YA5",
+      "end": "YA6",
+      "kind": "full",
+      "length_mm": 1800,
+      "range_from": "YA6",
+      "offset_mm": 300,
+      "reason": "画面の確かめ（一部だけの壁・合成の答え）"
+     }
+    },
+    {
+     "name": "保存した答えに長さ・測る端・空きが残り、状態が付く",
+     "passed": true,
+     "detail": "will_build"
+    },
+    {
+     "name": "行の答えに「一部だけ 長さ 1,800mm〈端 の端から 300mm 空けて〉」",
+     "passed": true,
+     "detail": "全高の壁（一部だけ 長さ 1,800mm〈YA6 の端から 300mm 空けて〉）推奨と違う\n理由: 画面の確かめ（一部だけの壁・合成の答え）"
+    },
+    {
+     "name": "推奨の範囲を受けた PUT に長さが入る",
+     "passed": true,
+     "detail": {
+      "floor_id": "{floor}",
+      "line": "XA13",
+      "start": "YA5",
+      "end": "YA6",
+      "kind": "koshi",
+      "koshi_mm": 646,
+      "koshi_from": "floor",
+      "length_mm": 3701,
+      "range_from": "YA6",
+      "offset_mm": 0,
+      "reason": "軸組図の下書き（推奨の答え）を受けた"
+     }
+    },
+    {
+     "name": "PUT がすべて 200",
+     "passed": true,
+     "detail": {
+      "P": 200,
+      "R": 200
+     }
+    },
+    {
+     "name": "1920×1080 で答えの欄がはみ出さない",
+     "passed": true,
+     "detail": {
+      "editor": {
+       "doc": true,
+       "inside": true,
+       "fields": true,
+       "width": 1222,
+       "height": 76
+      },
+      "dialog": {
+       "doc": true,
+       "inside": true,
+       "list": true,
+       "width": 1280,
+       "height": 972
+      }
+     }
+    },
+    {
+     "name": "1920×1080 でやめると送らない",
+     "passed": true,
+     "detail": null
+    },
+    {
+     "name": "2560×1440 で答えの欄がはみ出さない",
+     "passed": true,
+     "detail": {
+      "editor": {
+       "doc": true,
+       "inside": true,
+       "fields": true,
+       "width": 1222,
+       "height": 76
+      },
+      "dialog": {
+       "doc": true,
+       "inside": true,
+       "list": true,
+       "width": 1280,
+       "height": 1296
+      }
+     }
+    },
+    {
+     "name": "2560×1440 でやめると送らない",
+     "passed": true,
+     "detail": null
+    },
+    {
+     "name": "page error 0",
+     "passed": true,
+     "detail": []
+    },
+    {
+     "name": "意図しない書込 0",
+     "passed": true,
+     "detail": []
+    }
+   ],
+   "page_errors": 0,
+   "unexpected_writes": [],
+   "measure": {
+    "seconds": 11.131,
+    "rows": 274,
+    "summary": {
+     "rows": 274,
+     "answered": 0,
+     "recommended": 85,
+     "differs": 0,
+     "by_state": {
+      "unanswered": 274,
+      "will_build": 0,
+      "built": 0,
+      "ask": 0,
+      "covered": 0,
+      "unmatched": 0,
+      "stale": 0,
+      "held": 0
+     },
+     "elevation_pages": 5,
+     "pending_drawings": 0
+    },
+    "unmapped_floors": [],
+    "by_sources": {
+     "band+elevation": 139,
+     "elevation": 102,
+     "band": 33
+    },
+    "recommended_asks": {
+     "no_faces:uneven_bottom": 36,
+     "stray_lines": 31,
+     "no_group": 43,
+     "no_faces:short_band": 2,
+     "no_faces:no_column_face": 11,
+     "no_faces:unmatched": 11,
+     "no_faces:uneven_top": 6,
+     "no_faces:no_top": 14,
+     "partial": 1,
+     "no_faces:no_bottom": 1
+    }
+   }
+  }
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-23T01:57:14.842467+00:00"
+ },
+ "finished": "2026-11-23T10:57:14+0900"
+}
