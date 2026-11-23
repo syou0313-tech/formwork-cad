@@ -117,6 +117,11 @@ class MarksTest(unittest.TestCase):
                       product(("普通型枠 地上部", 80.0), ("普通型枠 基礎部", 50.0)), [row], overcount=[over_item])
         self.assertEqual(group(r, ABOVE)["unmarked_m2"], 20.0)
         self.assertEqual(group(r, FOUND)["covered_m2"], 40.0)
+        # 棚の記録の見張りの行は量を持たない: 同じ鍵の数えすぎの項目の量で基礎部を説明する
+        bare = watch("underfloor_beams", key="underfloor_beams:1F")
+        r = L.measure(bill(("NORMAL", "ABOVE_GROUND", 100.0), ("NORMAL", "FOUNDATION", 100.0)),
+                      product(("普通型枠 地上部", 150.0), ("普通型枠 基礎部", 50.0)), [bare], overcount=[over_item])
+        self.assertEqual((group(r, FOUND)["covered_m2"], group(r, FOUND)["unmarked_m2"]), (40.0, 10.0))
 
     def test_answered_marks_do_not_explain_a_gap(self):
         r = L.measure(bill(("NORMAL", "ABOVE_GROUND", 100.0)), product(("普通型枠 地上部", 80.0)),

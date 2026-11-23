@@ -160,6 +160,7 @@ def marks_from(detail: list[dict], overcount: list[dict] | None, wall_asks: dict
         asks_high.setdefault((g.get("floor"), g.get("code")), [0.0, 0])
         asks_high[(g.get("floor"), g.get("code"))][0] += float(g.get("high_m2") or 0)
         asks_high[(g.get("floor"), g.get("code"))][1] += int(g.get("count") or 0) - int(g.get("sized") or 0)
+    over_by_key = {item.get("key"): item for item in overcount or [] if item.get("key")}
     out = []
     for row in detail or []:
         if row.get("state") in ("answered", "resolved", "dismissed"):
@@ -167,8 +168,10 @@ def marks_from(detail: list[dict], overcount: list[dict] | None, wall_asks: dict
         mark = dict(kind=row.get("kind"), key=row.get("key"), title=row.get("title"), low=_num(row.get("low_m2")),
                     high=_num(row.get("high_m2")), direction=None, from_="watch")
         if mark["kind"] in TRANSFER_KINDS:
+            # 棚の記録の見張りの行は数えすぎの量を持たないことがあるので、同じ鍵の数えすぎの項目から量を取る
+            source = row if row.get("over_high_m2") is not None else over_by_key.get(row.get("key"), {})
             mark.update(kind=TRANSFER_KINDS[mark["kind"]], key=f"{mark['key']}#to",
-                        low=_num(row.get("over_low_m2")), high=_num(row.get("over_high_m2")))
+                        low=_num(source.get("over_low_m2")), high=_num(source.get("over_high_m2")))
         if mark["kind"] == "wall_answer_asks" and mark["high"] is None and asks_high:
             code = str(mark["key"]).rsplit(":", 1)[-1]
             floor = str(mark["title"]).split("の壁の答え", 1)[0]
