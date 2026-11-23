@@ -10,7 +10,9 @@
   推測せずに聞く（``many_pages``）。
 - 今の区間の一覧に無い答えは ``unmatched`` に残す（取り込み直しで区間が変わっても答えは消さない・黙って捨てない）。
   ただし伏図に帯が無くても、答えの階の頁の製品の通りで区間が分かる時（2026-11-22 C5・軸組図にだけ描かれた垂壁など）は、
-  答えに壁の厚さ（``thickness_mm``）があれば通り芯を厚さの中心にして作り、無ければ厚さを聞く（``no_band``。帯が区間の
+  答えに壁の厚さ（``thickness_mm``）があれば通り芯を厚さの中心にして作る。答えに厚さが無くても、その頁の注記の既定の壁
+  （「壁は、W18とする」と壁リストの厚さ・2026-11-23 第 81 回）があればその厚さで作り、印に注記を残す。どちらも無ければ
+  厚さを聞く（``no_band``。帯が区間の
   半分未満だけを覆う区間は、一部だけの壁かもしれないので ``short_band`` として覆う割合を添えて聞く）。
   図面の読み直し待ちの間で厚さの答えも無い時は、帯が読めていないだけかもしれないので前のまま ``unmatched``。
 - 答えに壁の厚さがあれば、帯の区間でも帯の幅・壁リストの厚さより答えを優先する（厚さが決められない帯も作れる）。
@@ -173,6 +175,22 @@ SHORT_BAND_REASON = ("伏図の壁の帯が区間の {share}% しか覆わない
                      "壁の厚さを答えれば通り芯の上に作る。一部だけの壁は手で置く")
 
 
+def _page_default_wall(records: Mapping[str, Mapping[str, Any]], drawing_id: str, page: Any) -> dict[str, Any] | None:
+    """頁の図面の記録の注記の既定の壁（`wall_bands._default_wall`・{symbol, thickness_mm, source_text}）。厚さが正の数で
+    なければ None（符号が壁リストに無い等・推測で埋めない）"""
+    pages = (records.get(str(drawing_id)) or {}).get("pages") or {}
+    entry = pages.get(str(page)) if isinstance(pages, Mapping) else None
+    wall_record = entry.get("wall_bands") if isinstance(entry, Mapping) else None
+    measures = wall_record.get("measures") if isinstance(wall_record, Mapping) else None
+    default = measures.get("default_wall") if isinstance(measures, Mapping) else None
+    if not isinstance(default, Mapping):
+        return None
+    value = default.get("thickness_mm")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value <= 0:
+        return None
+    return {"symbol": default.get("symbol"), "thickness_mm": float(value), "source_text": default.get("source_text")}
+
+
 def _grid_located(frames: Mapping[str, Mapping[int, Mapping[str, Any]]], floor_id: str,
                   answer: Mapping[str, Any]) -> list[dict[str, Any]]:
     """答えの階を取込の対応に持つ頁ごとに、製品の通りだけで区間を作る（厚さは仮の 1m・位置を見るだけ）。
@@ -286,6 +304,13 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                                     "span_m": max(_span(g["made"]["section"]) or 0.0 for g in located) or None,
                                     "story_m": story_m})
                 continue
+            noted = None
+            if thickness is None and key not in shorts:
+                # 厚さの答えが無くても、同じ頁の注記の既定の壁（「壁は、W18とする」と壁リストの厚さ）があれば、その厚さで
+                # 作る（2026-11-23 第 81 回・決定 14。帯の一部だけの区間は一部だけの壁かもしれないので使わない）
+                noted = _page_default_wall(records, located[0]["drawing_id"], located[0]["page"])
+                if noted is not None:
+                    thickness = float(noted["thickness_mm"]) / 1000.0
             if thickness is None:
                 ask = {"key": key, "floor_id": floor_id, "code": NO_BAND, "reason": NO_BAND_REASON,
                        "span_m": _span(located[0]["made"]["section"]), "story_m": story_m}
@@ -296,7 +321,7 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
                 out["asks"].append(ask)
                 continue
             hit = {"drawing_id": located[0]["drawing_id"], "page": located[0]["page"], "band": {}, "face_mm": None,
-                   "source": "grid"}
+                   "source": "grid", "default_wall": noted}
             made = grid_section(located[0]["frame"], line_name=str(answer.get("line")),
                                 start_name=str(answer.get("start")), end_name=str(answer.get("end")),
                                 thickness_m=thickness)
@@ -349,7 +374,11 @@ def plan_answered_walls(*, answers: Mapping[str, Mapping[str, Any]], elevations:
             mark["free_end"] = got["free_end"]          # 袖壁: 柱の無い端を帯の端で止めた（段A の 6）
         if got.get("joint_closed"):
             mark["joint_closed"] = got["joint_closed"]  # 端の柱の下を仕口の下端まで閉じた（2026-11-23 第 80 回）
-        if made.get("thickness_source") == "answer":
+        if hit.get("default_wall"):
+            # 帯が無く、頁の注記の既定の壁の厚さで通り芯の上に作った（2026-11-23 第 81 回）
+            mark["thickness_from"] = "default_wall_on_grid"
+            mark["default_wall"] = hit["default_wall"]
+        elif made.get("thickness_source") == "answer":
             # 帯が無く通り芯の上に作った（grid）・帯はあるが厚さは答えの値で作った（band）
             mark["thickness_from"] = "answer_on_grid" if hit.get("source") == "grid" else "answer"
         desired[key] = {"key": key, "floor_id": floor_id, "values": values, "opening": opening, "mark": mark,

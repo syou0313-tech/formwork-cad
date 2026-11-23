@@ -255,6 +255,49 @@ def test_no_band_without_thickness_is_asked_with_the_span_not_left_unmatched():
     assert len(built["create"]) == 1
 
 
+def _noted_record(thickness_mm=180.0, page=3, bands=()):
+    record = _record(*bands, page=page)
+    record["pages"][str(page)]["wall_bands"]["measures"]["default_wall"] = {
+        "symbol": "W18", "thickness_mm": thickness_mm, "source_text": "壁は、W18とする"}
+    return record
+
+
+def test_no_band_takes_the_thickness_of_the_default_wall_note_on_the_page():
+    """伏図に帯が無く厚さの答えも無い区間は、同じ頁の注記の既定の壁（「壁は、W18とする」と壁リストの厚さ）で作る
+    （2026-11-23 第 81 回・決定 14。人は岐阜で同じ注記から 180 を答えていた）。作った壁の印に注記の文を残す"""
+    got = _plan({KEY: _answer("tare", tare_mm=500.0)}, records={"d1": _noted_record()})
+    assert got["asks"] == [] and got["unmatched"] == []
+    (made,) = got["create"]
+    assert made["values"]["depth"] == pytest.approx(0.18) and made["values"]["width"] == pytest.approx(5.4)
+    assert made["values"]["pos_y"] == pytest.approx(0.0)
+    assert made["mark"]["thickness_from"] == "default_wall_on_grid"
+    assert made["mark"]["default_wall"] == {"symbol": "W18", "thickness_mm": 180.0, "source_text": "壁は、W18とする"}
+    # 答えの厚さがあれば答えが先（注記は使わない）
+    answered = _plan({KEY: _answer("tare", tare_mm=500.0, thickness_mm=250.0)}, records={"d1": _noted_record()})
+    assert answered["create"][0]["values"]["depth"] == pytest.approx(0.25)
+    assert answered["create"][0]["mark"]["thickness_from"] == "answer_on_grid"
+    assert "default_wall" not in answered["create"][0]["mark"]
+
+
+def test_default_wall_note_without_a_usable_thickness_still_asks():
+    # 注記の符号が壁リストに無い（厚さ None）・0 以下・数でない → 推測で埋めずに前のまま厚さを聞く
+    for bad in (None, 0.0, -180.0, float("nan"), "180"):
+        got = _plan({KEY: _answer("tare", tare_mm=500.0)}, records={"d1": _noted_record(bad)})
+        assert not got["create"] and [a["code"] for a in got["asks"]] == ["no_band"], bad
+    # 注記が別の頁（この階の対応が無い頁）にあるだけ → 使わない
+    elsewhere = _plan({KEY: _answer("tare", tare_mm=500.0)}, records={"d1": _noted_record(page=9)})
+    assert not elsewhere["create"] and [a["code"] for a in elsewhere["asks"]] == ["no_band"]
+
+
+def test_default_wall_note_is_not_used_for_a_part_band_or_while_the_drawing_is_waiting():
+    # 帯が区間の一部だけ（short_band）は、一部だけの壁かもしれないので注記があっても聞く
+    part = _plan({KEY: _answer("tare", tare_mm=500.0)}, records={"d1": _noted_record(bands=[_band(0.0, 2.0, 0.0)])})
+    assert not part["create"] and [a["code"] for a in part["asks"]] == ["short_band"]
+    # 読み直し待ちの間は、帯が読めていないだけかもしれないので前のまま unmatched
+    waiting = _plan({KEY: _answer("tare", tare_mm=500.0)}, records={"d1": _noted_record()}, pending=["d1"])
+    assert waiting["unmatched"] == [KEY] and not waiting["create"]
+
+
 def test_band_covering_only_part_of_the_section_is_asked_as_a_part_wall_not_built_over_the_whole_section():
     # 帯は X1 0 → X2 6 のうち 0〜2.0（33%）だけ → 区間全体の壁と決めつけない（short_band・覆う割合を添える）
     part = {"d1": _record(_band(0.0, 2.0, 0.0))}
