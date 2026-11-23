@@ -159,7 +159,25 @@
    "baseline": null,
    "confirm_as_read": {"default_level": true, "set_aside": true},
    "watch_fixes": ["beam_depth_sums:bf86ac6c-809c-45eb-9f54-31e77dd2d87b"],
+   "member_changes_file": {"path": "answers/yellowhat/member-changes-yellowhat.json", "sha256": "fe66df31705db07bacbc1f921aec57a528095ee116baa461ce76005bd6455a9c", "what": "人の答え（部材の更新・2026-11-24 第 99 回）: 読取確認で寸法が足りずに外した部材のうち伏図で確かめられる物＝F1 5 個の 800×800・斜めの基礎梁 FG12B の長さ 10.4m とせい 0.75（回せないので仮の向き）・土間 2 枚の厚さ 0.15（南棟は通り芯の範囲へ置き直し）。符号未読の基礎梁 2 本は伏図に外形線が無いので外したまま。値を含むので非公開の棚"},
    "note": "2026-11-24 優先表 決定 16 の ②: yellowhat-no-answers と同じ最小の確認に、見張りの質問への人の答えを足した写し（答えた質問を足していく）。今は「梁のせいの和の書き方」に「直す」（せいを和に・下端を括弧の高さ − 後ろの数にそろえる）と答えた。直すと確認の印が外れるので、答えの後にもう一度「読取をそのまま確認済みにする」。腰壁・立上りの答え（別の図面の長さと高さ）は、決定 16 の ③ の実画面の流れで入れる"
+  },
+  {
+   "id": "yellowhat-answers-no-slab",
+   "title": "初めての図面のイエローハット（人の答えを入れた写しから土間の厚さの答えだけ除く・名前を挙げた時だけ流す）",
+   "dump": "public-20261123T1726",
+   "drawings": {"source": "/home/syou/backups/formwork-cad/answer-shelf/drawings/yellowhat", "match": "sha256", "what": "檀社長が公開の製品に取り込んだ図面の写し（中身の指紋が同じ・非公開）"},
+   "project": "4bee60ce-8077-4e9d-ad3d-c154b332ccec",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": {"path": "answers/yellowhat/bill.json", "source": "/home/syou/backups/formwork-cad/answer-shelf/answers/yellowhat/bill.json", "sha256": "a90d45bb088dd41f4de39773d854bf8da14186f26fe555f63e544c198ee37432"},
+   "baseline": null,
+   "optional": true,
+   "confirm_as_read": {"default_level": true, "set_aside": true},
+   "watch_fixes": ["beam_depth_sums:bf86ac6c-809c-45eb-9f54-31e77dd2d87b"],
+   "member_changes_file": {"path": "answers/yellowhat/member-changes-yellowhat-no-slab.json", "sha256": "5958896f5f2440ef8e1443bddf22c1adab9d63afa191a273cadfaa49b16db47f", "what": "yellowhat-answers の人の答えから土間 2 枚の厚さを除いた物（F1 5 個・FG12B）。値を含むので非公開の棚"},
+   "note": "2026-11-24 第 99 回・決定 16 の ②: 土間を外したまま（基礎梁の側面を土間との取り合いで引かない数え方）の量を測る比べ用。製品は基準の順序（基礎梁が先・床板が後・接続部を引く）どおり土間の取り合いを引くので、元請の 327.8㎡ がどちらの数え方に近いかを並べる（問 C-008）"
   },
   {
    "id": "yellowhat-as-imported",
