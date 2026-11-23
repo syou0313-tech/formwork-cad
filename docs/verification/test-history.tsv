@@ -138,3 +138,7 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-23T07:03:59	w89t4	d5bb38f	dirty	0	100.7	386 passed, 2 warnings in 94.64s (0:01:34)
 2026-11-23T07:07:53	w89t5	d5bb38f	dirty	0	75.5	387 passed, 2 warnings in 69.63s (0:01:09)
 2026-11-23T09:10:02	light91	e6a740d	clean	0	80.7	240 passed, 2 warnings in 74.57s (0:01:14)
+2026-11-23T13:10:38	light93	cc93516	dirty	1	12.8	1 failed, 2 warnings in 3.82s
+2026-11-23T13:14:12	light93b	cc93516	dirty	1	47.0	1 failed, 167 passed, 2 warnings in 40.39s
+2026-11-23T13:14:38	light93c	cc93516	dirty	4	7.1	
+2026-11-23T13:15:55	light93c	cc93516	dirty	0	62.6	317 passed, 2 warnings in 56.33s
