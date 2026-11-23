@@ -161,3 +161,64 @@ async def test_formula_b_slab_bottom_over_a_sill_wall_keeps_the_whole_bottom(asy
     wall = _db_member(floor, "WAL", 4, .3, 3, 0, 0, 1.5)
     areas, _breakdown_ = await _breakdown(async_db_session, project, [slab, wall], wall, [(0, 1, 4, 2)])
     assert areas[slab.id] == pytest.approx(36.0)
+
+
+# ---- 差し込みの切り欠きと開口の空き（2026-11-23 第 87 回・岐阜 4 階 壁 XA9 YA3-YA2 の手計算との不一致 +0.52㎡）----
+# 壁 a（X の向き・先）の端が壁 b（Y の向き・後）へ 0.161m 差し込む（T の取り合い・v18）。開口は長さいっぱい
+# 7.3×2.85（下端から 0.66）。b の切り欠き（a に切られた面）は 1.0㎡ 以下なら面に戻すが、戻すのは a が本当に b の面を
+# 切った所だけ。a・b どちらかの開口の空きの高さでは、a は面を切っていない（a が無いか、b の面が無い）。
+# 期待値は寸法からの手計算（製品のコードを使わない・handcalc_general.py の notch と同じ読み）:
+#   空きの外の切り欠き 0.18×(0.66＋0.45)＝0.1998㎡（a の高さ 3.96 のうち開口の 2.85 を除く）。空きが無ければ 0.18×3.96＝0.7128。
+#   b の開口あり: 側 2×(7.3×4.21 − 20.805)＝19.856＋端 2×(0.18×4.21 − 0.18×2.85)＝0.4896 ＝ 20.3456（切り欠きは戻すので引かない）
+#   b の開口なし: 側 2×7.3×4.21＝61.466＋端 2×0.18×4.21＝1.5156 ＝ 62.9816
+FULL_OPENING = (0, .66, 7.3, 2.85)
+
+
+# 差し込む壁だけに開口がある形（b の面積）は、別の既知の誤り: 後の部材の立体を先の部材の開口を抜く前の箱で切るので
+# （calculate_net_geometries_batch）、b に a の開口の高さの空洞ができ、その両側の面 2×0.161×2.85＝0.918㎡ を数える（63.90）。
+# 照合用 3 案件には無い形（2026-11-23 第 87 回）。直すまで strict な xfail で正しい期待値を持つ
+INSERTING_WALL_OPEN_POCKET = pytest.mark.xfail(
+    strict=True, reason="後の部材の立体を先の壁の開口を抜く前の箱で切る（空洞の面 0.918㎡）・HANDOFF 第 87 回")
+
+
+@pytest.mark.parametrize("a_open,b_open,b_area,notch", [
+    (False, False, 62.98, .713),
+    (True, True, 20.35, .2),
+    (True, False, None, .2),
+    (False, True, 20.35, .2),
+], ids=["no-openings", "both-open", "inserting-wall-open", "notched-wall-open"])
+async def test_formula_b_insertion_notch_leaves_out_the_opening_voids(
+    async_db_session, frame_project, a_open, b_open, b_area, notch,
+):
+    areas, b, notches = await _insertion_walls(async_db_session, frame_project, a_open, b_open)
+    assert [c["contact_area"] for c in notches] == [pytest.approx(notch)]
+    assert not notches[0]["deducted"]
+    if b_area is not None:
+        assert areas[b.id] == pytest.approx(b_area, abs=.005)
+
+
+@INSERTING_WALL_OPEN_POCKET
+async def test_formula_b_inserting_wall_opening_leaves_the_notched_wall_whole(async_db_session, frame_project):
+    areas, b, _notches = await _insertion_walls(async_db_session, frame_project, True, False)
+    assert areas[b.id] == pytest.approx(62.98, abs=.005)
+
+
+async def _insertion_walls(async_db_session, frame_project, a_open, b_open):
+    project, floor = frame_project
+    b = _db_member(floor, "WAL", .18, 7.3, 4.21, 0, 0, 2.105)
+    a = _db_member(floor, "WAL", 7.3, .18, 3.96, .071 - 3.65, -3.557, 1.98)
+    db = async_db_session
+    db.add_all([a, b])
+    await db.flush()
+    for wall, is_open in ((a, a_open), (b, b_open)):
+        if is_open:
+            offset_x, offset_z, width, height = FULL_OPENING
+            db.add(Opening(id=uuid4(), member_id=wall.id, type="AW", name="synthetic", width=width, height=height,
+                           area=width * height, offset_x=offset_x, offset_z=offset_z, is_deducted=True))
+    await db.commit()
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.generate_solids(db, project.id)
+    await Spatial.calculate_net_geometries_batch(db, project.id)
+    areas, breakdown = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    notches = [c for c in breakdown[str(b.id)]["contacts"] if c.get("deduction_rule") == "mlit_insertion_notch"]
+    return areas, b, notches

@@ -36,8 +36,11 @@ from decimal import ROUND_HALF_UP, Decimal
 # (1) 差し込む側の面の相手の外形の中の所（v18 で数えない所）を、同じ面のほかの相手との 1.0㎡ の判定の面積から除く（取り付く
 # 側は相手の面までの内法。小梁の底と耐圧盤の接続 1.019㎡ → 0.966㎡ で引かない）。(2) 同一幅の柱と梁の接続（面積によらず引く）
 # から、梁を先に切った部材（同じ種類の位置の順を含む）が柱の面に接する所を除く（手計算の読み 2）。保存済みの hash をすべて外す。
+# v22（2026-11-23・岐阜 4 階 壁 XA9 YA3-YA2 の手計算との不一致 +0.52㎡）: 差し込みの切り欠き（v18。1.0㎡ 以下なら面に
+# 戻す）を、差し込む壁・差し込まれる壁の開口の空き（下限を超える開口）を除いた範囲で測る。開口の高さでは差し込む壁は
+# 面を切っていないので、戻す面積・1.0㎡ の判定に入れない。保存済みの hash をすべて外す。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v21-connection-rest-of-face"
+    "geometry-v22-insertion-notch-without-opening-voids"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

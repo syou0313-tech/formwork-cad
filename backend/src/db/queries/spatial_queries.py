@@ -2964,6 +2964,8 @@ insertion_pairs AS MATERIALIZED (
 # 手計算の notch と同じ）。a より先の部材（柱など）が占める所は、その部材に切られた所なので切り欠きに入れない。
 # 面は b の長い側面（a の長さの向きに垂直な 2 面）と、底面（大梁・小梁と、底面を「計上する」の基礎梁だけ。壁は底面を数えない）。
 # 2 次元の矩形の軸は接触の矩形と同じ（X の面は (Y, Z)・Y の面は (X, Z)・Z の面は (X, Y)）。
+# 範囲（region・GeoJSON）と面の向き・平面の位置も返す。a・b の壁の開口の空きは箱の外形では見えないので、補正層が
+# 範囲から除く（開口の空きの高さでは a は面を切っていない・2026-11-23 第 87 回・v22）。
 INSERTION_NOTCHES = text(f"""
 WITH box_flags AS MATERIALIZED (
     SELECT m.id, m.floor_id, {floor_elevation_sql("f")} AS floor_elevation, TRUE AS is_own,
@@ -3006,9 +3008,9 @@ notch_faces AS (
     ) f(plane_key, normal_axis, inside_at, u0, v0, u1, v1, crosses)
     WHERE f.crosses AND f.u1 - f.u0 > 1e-9 AND f.v1 - f.v0 > 1e-9
 )
-SELECT n.b_id, n.a_id, n.a_name, n.a_type, n.plane_key,
-       ST_Area(CASE WHEN cut.geom IS NULL THEN n.rect
-                    ELSE ST_CollectionExtract(ST_Difference(n.rect, cut.geom), 3) END) AS area
+SELECT n.b_id, n.a_id, n.a_name, n.a_type, n.plane_key, n.normal_axis, n.inside_at,
+       ST_Area(r.region) AS area,
+       ST_AsGeoJSON(r.region, 15) AS region
 FROM notch_faces n
 LEFT JOIN LATERAL (
     -- a より先の部材（箱の形）が面のすぐ内側を占める所は、その部材に切られた所（手計算の owner_in が a でない所）
@@ -3036,6 +3038,10 @@ LEFT JOIN LATERAL (
               ELSE ST_ZMin(e.solid_geometry) < n.inside_at AND ST_ZMax(e.solid_geometry) > n.inside_at
           END
 ) cut ON true
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN cut.geom IS NULL THEN n.rect
+                ELSE ST_CollectionExtract(ST_Difference(n.rect, cut.geom), 3) END AS region
+) r
 """)
 
 

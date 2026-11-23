@@ -107,6 +107,22 @@ def remove_wall_opening_voids(faces: dict, wall_voids: dict) -> None:
             contact["opening_void_area"] = removed
 
 
+def notch_without_opening_voids(row, wall_voids: dict) -> float:
+    """差し込みの切り欠きの範囲のうち、差し込む壁 a・差し込まれる壁 b の開口の空きに入る面積（2026-11-23・v22）。
+
+    切り欠きは a と b の元の外形（箱）で測るが、開口の空きの高さでは a は b の面を切っていない（a の空きでは a が無く、
+    b の空きでは b の面が無い）。岐阜 4 階の壁 XA9 YA3-YA2 で、長さいっぱいの開口の高さ 0.18×2.85＝0.513㎡ を
+    切り欠きとして面に戻し、手計算より多かった。範囲（GeoJSON）や面の向きが無い行は 0（今までどおり）。
+    """
+    voids = [v for key in (str(row.a_id), str(row.b_id)) for v in (wall_voids or {}).get(key, {}).get("voids", ())]
+    region = getattr(row, "region", None)
+    if not voids or region is None or getattr(row, "normal_axis", None) is None or row.inside_at is None:
+        return 0.0
+    shape_ = shape(json.loads(region) if isinstance(region, str) else region)
+    _rest, removed = without_voids(shape_, row.normal_axis, float(row.inside_at), voids)
+    return min(removed, float(row.area or 0.0))
+
+
 def _order_key(value):
     """SQL の other_order_key（JSON の配列）を比べられる tuple にする。無ければ None"""
     if value is None:
@@ -1201,6 +1217,8 @@ class SpatialCalculationServiceV2:
         # 相手の壁の開口（下限を超えるもの）の空きは接していない（基準 第4編第2章第2節 1(2)2)・opening_voids.py・
         # 2026-11-19）。腰壁の上の梁・床板の底面などで、相手の壁の箱で測った接続の範囲から空きを除く。
         # 1.0㎡ の判定・面の和集合・同じ平面の合算は、除いた後の範囲で行う（下の処理はこの値を読む）
+        # 差し込みの切り欠き（下）も同じ空きを除く（v22）
+        wall_voids: dict = {}
         if standard:
             wall_voids = await load_large_opening_voids(db, project_id, opening_threshold)
             if wall_voids:
@@ -1484,6 +1502,10 @@ class SpatialCalculationServiceV2:
             })).all()
             for row in notch_rows:
                 notch = float(row.area or 0.0)
+                # 差し込む壁 a・差し込まれる壁 b の開口の空き（下限を超える開口）では、a は b の面を切っていない
+                # （a が無いか、b の面が無い）。範囲から除いてから戻す・判定する（手計算の notch と同じ・v22）
+                notch_void = notch_without_opening_voids(row, wall_voids)
+                notch -= notch_void
                 if notch <= 1e-9:
                     continue
                 notch_deducted = jis_round(notch, 2) > contact_threshold
@@ -1506,6 +1528,7 @@ class SpatialCalculationServiceV2:
                     "method": "insertion",
                     "deduction_rule": "mlit_insertion_notch",
                     "contact_plane": row.plane_key,
+                    **({"opening_void_area": jis_round(notch_void, 3)} if notch_void > 1e-9 else {}),
                 })
                 if row.plane_key == "z:min":
                     bottom_acc = bottom_raw.setdefault(row.b_id, {"gross": 0.0, "contact": 0.0, "unknown": False})
