@@ -35,6 +35,7 @@ from .pickup import pickup
 from .plan_sections import plan_sections
 from .beam_depth_sums import beam_depth_sums
 from .column_stubs import column_stubs
+from .footing_dims import footing_dims
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
 from .slab_tops import slab_tops
@@ -64,6 +65,8 @@ _MEMBERS = text("""
            ST_ZMin(m.solid_geometry) AS solid_z0, ST_ZMax(m.solid_geometry) AS solid_z1,
            -- 梁の天端の見張り（2026-11-13・括弧つきの梁）: 図面の頁と、取込が残した符号の文字の位置・読んだ高さ・人の確認
            m.source_drawing_id::text AS source_drawing_id, m.source_page,
+           -- 独立基礎の縦横と伏図の寸法線（2026-11-24）: 取込の頁の箱（独立基礎だけ読む）
+           CASE WHEN m.type::text = 'FND' THEN m.source_bbox END AS source_bbox,
            -- 見張りの床の候補で作った部材の印（2026-11-13・1 階の床の段）。作った床板を「梁と床板の上下」に重ねない
            m.properties -> 'watch_fill' AS watch_fill,
            CASE WHEN m.type::text IN ('GIR', 'BEM', 'FGB') AND m.source_drawing_id IS NOT NULL THEN jsonb_build_object(
@@ -327,6 +330,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     # 数えるかを階ごとに量つきで聞く（直すと天端を基礎梁の上面・高さを独立基礎の上面までにする）
     stub_found, stub_checks = await steps.run(
         "column_stubs", "高さの無い柱の下の基礎柱", lambda: column_stubs(members, floors, boxes), ([], []), needs=levels)
+    # 独立基礎の縦横と伏図の寸法線（2026-11-24・決定 16・台帳 45）: 読んだ縦横が伏図の寸法線の組と違う独立基礎を、階ごとに
+    # 量つきで聞く（直すと幅と奥行を寸法線の値にする）。図面の文字の記録だけを使う（ほかの見張りが落ちても流す）
+    dims_found, dims_checks = await steps.run(
+        "footing_dims", "独立基礎の縦横と伏図の寸法線", lambda: footing_dims(members, floors, drawings, records), ([], []))
     # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す。凡例が答えを持つ
     # 床板と、床の候補で作った床板（基礎梁と床板の間の質問にまとめる）は外す。外す物が分からない時は流さない（二重に聞かない）
     slab_found, slab_checks = await steps.run(
@@ -351,10 +358,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                                    lambda: pickup(members, floors, drawings, records, settings),
                                                    (None, []))
     others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
-              + column_found + wall_asks + void_found + under_found + section_found + sum_found + stub_found)
+              + column_found + wall_asks + void_found + under_found + section_found + sum_found + stub_found + dims_found)
     all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks + gap_checks
                   + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
-                  + void_checks + under_checks + section_checks + sum_checks + stub_checks
+                  + void_checks + under_checks + section_checks + sum_checks + stub_checks + dims_checks
                   + column_checks + wall_ask_checks + pickup_checks + (words_state["checks"] if words_state else []))
 
     # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）。量は最後の計算の値

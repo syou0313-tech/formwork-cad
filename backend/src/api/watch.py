@@ -37,7 +37,7 @@ from src.db.models import Member, Project, User
 from src.services.operation_log_service import build_entry, log_operations
 from src.services.watches import SETTING_ANSWERS, THRESHOLD_BOUNDS, THRESHOLD_PREFIX
 from src.services.watches.fixes import (
-    SETTING_FIXES, fixed_height_review, fixed_review, height_change, new_record, saved_fixes, with_record, with_undone,
+    SETTING_FIXES, fixed_height_review, fixed_review, fixed_size_review, height_change, new_record, saved_fixes, with_record, with_undone,
 )
 from src.services.watches.floor_fill import KIND as FILL_KIND
 from src.services.watches.equipment_fix import KEY as EQUIPMENT_KEY
@@ -371,6 +371,16 @@ async def post_watch_fix(
             change = {"height": float(item["to_height_m"])}
             expected = {"height": member.height}
             entry["before_height"], entry["after_height"] = float(member.height or 0.0), float(item["to_height_m"])
+        elif item.get("change") == "size":
+            # 独立基礎の幅と奥行を伏図の寸法線の値にする（2026-11-24）。中心と高さは動かさない
+            if (abs(float(member.width or 0.0) - float(item["from_w_m"])) > 1e-6
+                    or abs(float(member.depth or 0.0) - float(item["from_d_m"])) > 1e-6):
+                return _changed("直す前に基礎の縦横が変わりました。見落としの疑いを開き直してください")
+            after = fixed_size_review(before, item, now.isoformat())
+            change = {"width": float(item["to_w_m"]), "depth": float(item["to_d_m"])}
+            expected = {"width": member.width, "depth": member.depth}
+            entry["before_dims"] = {"width": float(member.width), "depth": float(member.depth)}
+            entry["after_dims"] = dict(change)
         else:
             after = fixed_review(before, item, now.isoformat())
             change, expected = {}, {}
@@ -829,6 +839,10 @@ async def undo_watch_fix(
             # せいを直した記録（梁のせいの和の書き方）は、せいも戻す
             changes["height"] = entry["before_height"]
             expected["height"] = entry["after_height"]
+        if entry.get("before_dims") and entry.get("after_dims"):
+            # 縦横を直した記録（独立基礎の縦横と伏図の寸法線）は、縦横も戻す
+            changes.update(entry["before_dims"])
+            expected.update(entry["after_dims"])
         if entry.get("before_z") and entry.get("after_z"):
             # 直す前に採用の高さの記録が無かった部材は、input_review を外しても中心の高さが戻らないので、高さも戻す
             changes.update(entry["before_z"])

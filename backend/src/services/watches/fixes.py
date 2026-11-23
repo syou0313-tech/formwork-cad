@@ -52,6 +52,16 @@ def fixed_height_review(review: dict | None, item: dict[str, Any], when: str) ->
     return {**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
 
 
+def fixed_size_review(review: dict | None, item: dict[str, Any], when: str) -> dict[str, Any]:
+    """幅と奥行を直した後の input_review（独立基礎の縦横と伏図の寸法線・2026-11-24）。根拠の文に「縦横は◯◯による」を
+    足すだけで、高さの基準は変えない（入力の指紋が変わるので、確認の印は保存の処理が外す）"""
+    before = dict(review or {})
+    note = str(before.get("note") or "").strip()
+    addition = (f"縦横 {float(item['to_w_m']) * 1000:.0f}×{float(item['to_d_m']) * 1000:.0f}mm は"
+                f"{item.get('because') or '見張りの答え'}による（{when[:10]} 見張りで直した）")
+    return {**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
+
+
 def height_change(member: Any, review_after: dict[str, Any], to_m: float) -> tuple[dict[str, Any], dict[str, Any]]:
     """せいを to_m にする部材の変更と、変更前に期待する値。天端は動かさない: 採用の高さ（天端・下端・中心）の記録が
     あれば保存の処理が中心を換算し直す。記録が無い部材は、中心をせいの差の半分だけ下げる（下へ延ばす）"""

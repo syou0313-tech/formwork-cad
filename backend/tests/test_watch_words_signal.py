@@ -19,7 +19,7 @@ from src.services.elevation_walls import READER_VERSION as ELEVATION_READER
 from src.services.wall_bands import schedule_from_rows
 from src.services.watches import drawing_words
 from src.services.watches.drawing_words import (
-    SECTION_VIEWS_READER, SETTING_OWNERS, record_drawing, request_rereading, start_reading, wall_basis,
+    DIM_PAIRS_READER, SECTION_VIEWS_READER, SETTING_OWNERS, record_drawing, request_rereading, start_reading, wall_basis,
 )
 
 
@@ -64,10 +64,11 @@ async def _tasks(db, project):
 
 
 async def _read_all_with_current_materials(db, project, rows, elevation_reader=ELEVATION_READER,
-                                           section_views_reader=SECTION_VIEWS_READER):
+                                           section_views_reader=SECTION_VIEWS_READER,
+                                           dim_pairs_reader=DIM_PAIRS_READER):
     """全部の図面に、今の材料（取込の部材なし・今の符号表・今の軸組図の読みの版）で読んだ記録を残す。
     elevation_reader=None は軸組図の読みの前（2026-11-20 より前）の記録、section_views_reader=None は頁の中の断面の図の
-    題を読む前（2026-11-23 より前）の記録"""
+    題を読む前（2026-11-23 より前）の記録、dim_pairs_reader=None は寸法線の組を読む前（2026-11-24 より前）の記録"""
     schedule = schedule_from_rows((await db.execute(
         select(MemberSchedule).where(MemberSchedule.project_id == project.id))).scalars().all())
     for name, drawing in rows.items():
@@ -76,6 +77,8 @@ async def _read_all_with_current_materials(db, project, rows, elevation_reader=E
             record["elevation_reader"] = elevation_reader
         if section_views_reader is not None:
             record["section_views_reader"] = section_views_reader
+        if dim_pairs_reader is not None:
+            record["dim_pairs_reader"] = dim_pairs_reader
         assert await record_drawing(db, project.id, drawing.id, f"sha-{name}", record)
     await db.commit()
 
@@ -98,6 +101,18 @@ async def test_signal_reads_records_from_before_the_section_view_titles(
     sent = _capture(monkeypatch)
     project, rows = await _project(db, test_organization, test_user)
     await _read_all_with_current_materials(db, project, rows, section_views_reader=None)
+    task = await request_rereading(db, project.id, test_organization.id)
+    assert task is not None and sent == [(str(project.id), str(task.id), None)]
+
+
+async def test_signal_reads_records_from_before_the_dimension_pairs(
+        async_db_session, test_organization, test_user, monkeypatch):
+    """寸法線の組を読む前の記録（2026-11-24 より前）は、読み直しの合図で全部の図面の文字を読み直す（AI を使わない。
+    見張り「独立基礎の縦横と伏図の寸法線」が比べられるように）"""
+    db = async_db_session
+    sent = _capture(monkeypatch)
+    project, rows = await _project(db, test_organization, test_user)
+    await _read_all_with_current_materials(db, project, rows, dim_pairs_reader=None)
     task = await request_rereading(db, project.id, test_organization.id)
     assert task is not None and sent == [(str(project.id), str(task.id), None)]
 

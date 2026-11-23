@@ -99,6 +99,7 @@ MAX_EQUIPMENT_NOTES = 60        # 頁ごとに残す注記の数の上限（超�
 # 「A-」が落ちた「A断面」を読む（記号 1 文字＋断面）。「断面リスト」「断面表」（部材の寸法の表）は図ではないので読まない。
 # 読んだ印は記録の section_views_reader（無い記録は、図面の文字を読み直すと題が入る。版は上げない）
 SECTION_VIEWS_READER = 1
+from .footing_dims import DIM_PAIRS_READER, dim_pairs_stale  # noqa: E402 — 寸法線の組の読んだ印（読みの部品と同じ所に置く）
 SECTION_VIEW_TITLE = re.compile(
     r"(?<![A-Z0-9])([A-Z])(?:[-‐−―ー~～]\1'?)?断面(?!リスト|表|欠損|寸法|形状|性能)"
     r"|断面図?([A-Z])[-‐−―ー~～]\2(?![A-Z0-9])")
@@ -161,6 +162,12 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         record["section_views"] = views[:MAX_SECTION_VIEWS]
         if len(views) > MAX_SECTION_VIEWS:
             record["section_views_omitted"] = len(views) - MAX_SECTION_VIEWS   # 黙って捨てない
+    # 寸法線の 2 つの数の組（2026-11-24・決定 16・描き方の知識 52）。見張り「独立基礎の縦横と伏図の寸法線」が使う。
+    # 図名の文字が無い伏図の頁（小さな建物の基礎伏図）もあるので、伏図かどうかに関わらず全部の頁で残す（頁の役割と
+    # 部材の頁は見張りの側で合わせる）
+    from .footing_dims import dimension_pairs
+
+    record.update(dimension_pairs(words))
     record.update(plan_page_extras(words, title))
     return record
 
@@ -370,7 +377,7 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
 
     record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule),
                               "elevation_reader": ELEVATION_READER, "equipment_reader": EQUIPMENT_READER,
-                              "section_views_reader": SECTION_VIEWS_READER}
+                              "section_views_reader": SECTION_VIEWS_READER, "dim_pairs_reader": DIM_PAIRS_READER}
     wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
         # 読まなかった伏図の頁と理由（黙って捨てない・見張りの段で、読まなかった頁の壁を聞く材料）
@@ -464,8 +471,9 @@ def elevation_stale(record: dict[str, Any]) -> bool:
 
 def section_views_stale(record: dict[str, Any]) -> bool:
     """記録が頁の中の断面の図の題を読む前の物か（2026-11-23 決定 16）。全部を読む仕事と読み直しの合図が、軸組図の読みの版と
-    同じく読み直す（AI を使わない。読まないと、見張り「伏図の頁の断面の図」が前の版の記録として比べないまま残る）"""
-    return record.get("section_views_reader") != SECTION_VIEWS_READER
+    同じく読み直す（AI を使わない。読まないと、見張り「伏図の頁の断面の図」が前の版の記録として比べないまま残る）。
+    寸法線の組を読む前の記録（2026-11-24・見張り「独立基礎の縦横と伏図の寸法線」）も同じく読み直す"""
+    return record.get("section_views_reader") != SECTION_VIEWS_READER or dim_pairs_stale(record)
 
 
 # 取込の部材の無い図面で、壁の帯を読まない伏図の図名（2026-11-15 壁打ちの直し 3）。根伐図・杭伏図は躯体の壁の
