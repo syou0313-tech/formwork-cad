@@ -2,7 +2,7 @@
  "note": "作業指示書 W2-b（AI の費用の上限）と、統合待ち 2（退避の写しを WSL の外へ・安全のための応答の設定）の反映の段の値（第 124 回）。公開中は e63660a（2026-11-25 01:17 に反映）。DB の移行・依存・compose の定義 0",
  "STAGE": "w2b",
  "BASE_COMMIT": "e63660a",
- "CODE_SAME_AS": "f024195",
+ "CODE_SAME_AS": "d6d75fe",
  "FRONT_SOURCE": "f024195",
  "SCHEMA": "20261112_reasons_member_index",
  "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",

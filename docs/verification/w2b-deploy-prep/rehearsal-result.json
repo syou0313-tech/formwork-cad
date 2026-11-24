@@ -1,8 +1,8 @@
 {
  "old": "e63660a",
- "new": "f024195",
+ "new": "d6d75fe",
  "dump": "formwork_dev_20261124_013447.sql.gz",
- "started_at_utc": "2026-11-24T18:18:48.594982+00:00",
+ "started_at_utc": "2026-11-24T19:14:03.887301+00:00",
  "steps": {
   "old": {
    "start": "E.up",
@@ -11,12 +11,12 @@
    "tables_changed_by_exports": []
   },
   "new": {
-   "commit": "f02419553d0913a4de0747cde8b947c4535edb60",
+   "commit": "d6d75fe460e73162f0b81b3131689ced7c17d15a",
    "alembic_before": "20261112_reasons_member_index",
    "alembic_after": "20261112_reasons_member_index",
    "migration_ran": false,
-   "api_healthy_seconds": 6.1,
-   "worker_ready_seconds": 10.6,
+   "api_healthy_seconds": 6.2,
+   "worker_ready_seconds": 10.7,
    "worker_ping_ok": true,
    "tables_changed_by_start": [],
    "export_status_not_200": [],
@@ -487,19 +487,19 @@
    }
   },
   "new_again": {
-   "commit": "f02419553d0913a4de0747cde8b947c4535edb60",
+   "commit": "d6d75fe460e73162f0b81b3131689ced7c17d15a",
    "alembic_before": "20261112_reasons_member_index",
    "alembic_after": "20261112_reasons_member_index",
    "migration_ran": false,
-   "api_healthy_seconds": 6.1,
-   "worker_ready_seconds": 10.5,
+   "api_healthy_seconds": 5.8,
+   "worker_ready_seconds": 10.3,
    "worker_ping_ok": true,
    "tables_changed_by_start": [],
    "round_trip": {
     "post_status": 202,
     "final_status": "COMPLETED",
     "has_error": false,
-    "seconds": 64.4,
+    "seconds": 66.4,
     "members": 157,
     "members_changed": 117
    }
@@ -527,8 +527,8 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-24T18:23:08.725376+00:00"
+  "finished_at_utc": "2026-11-24T19:18:29.908730+00:00"
  },
- "finished_at_utc": "2026-11-24T18:23:08.725859+00:00",
+ "finished_at_utc": "2026-11-24T19:18:29.909308+00:00",
  "passed": true
 }
