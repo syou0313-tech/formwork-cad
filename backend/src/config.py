@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass
 from typing import Callable, Literal
 
-from pydantic import ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings
 
 # 開発用の既定値。「未設定＝既定値のまま」を検出するために定数として持つ
@@ -176,6 +176,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60  # 1時間に延長（長時間計算対応）
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # 管理者が本人へ手渡す、再設定の印。短い期限と永続する回数制限。
+    PASSWORD_RESET_TTL_MINUTES: int = Field(default=15, ge=1, le=60)
+    PASSWORD_RESET_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=20)
+    PASSWORD_RESET_ISSUE_LIMIT_PER_HOUR: int = Field(default=5, ge=1, le=100)
 
     # Invitation
     INVITATION_EXPIRE_HOURS: int = 24

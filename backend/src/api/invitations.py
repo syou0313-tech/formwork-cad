@@ -70,6 +70,7 @@ from src.core.security import (
     create_access_token,
     create_refresh_token,
     token_digest,
+    password_policy_error,
 )
 from src.core.permissions import Role, can_assign_role, has_permission
 from src.db.models import User, Invitation, Organization, RefreshToken
@@ -565,10 +566,10 @@ async def accept_invitation(
         )
 
     # パスワード検証
-    if len(data.password) < 8:
+    if error := password_policy_error(data.password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="パスワードは8文字以上である必要があります",
+            detail=error,
         )
 
     # 既存アカウントの二重作成を防ぐ（users.email は全体で一意）。

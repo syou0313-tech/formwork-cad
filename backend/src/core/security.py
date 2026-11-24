@@ -16,6 +16,29 @@ from src.config import settings
 # JWT設定は settings から取得する
 ALGORITHM = "HS256"
 
+# 新たに設定する時だけ適用する。既存のパスワードでのログインは維持する。
+_COMMON_PASSWORDS = frozenset({
+    "password", "password1", "password123", "password1234", "password!",
+    "12345678", "123456789", "1234567890", "12345678910", "87654321",
+    "qwerty123", "qwertyuiop", "asdfghjk", "abcdefgh", "abc12345",
+    "11111111", "00000000", "aaaaaaaa", "iloveyou", "letmein123",
+    "welcome1", "welcome123", "admin123", "admin1234", "changeme",
+})
+
+
+def password_policy_error(password: str) -> str | None:
+    if len(password) < 8:
+        return "パスワードは8文字以上である必要があります"
+    try:
+        byte_length = len(password.encode('utf-8'))
+    except UnicodeEncodeError:
+        return "パスワードに使用できない文字が含まれています"
+    if byte_length > 72:
+        return "パスワードが長すぎます（半角72文字、日本語はおおむね24文字まで）"
+    if password.strip().casefold() in _COMMON_PASSWORDS:
+        return "よく使われるパスワードは設定できません。別のパスワードを選んでください"
+    return None
+
 
 class TokenPayload(BaseModel):
     """JWTペイロード"""

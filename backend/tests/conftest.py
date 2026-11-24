@@ -230,11 +230,15 @@ async def async_db_engine(exclusive_test_database):
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis_sfcgal"))
         await conn.run_sync(Base.metadata.create_all)
         # create_allは移行のトリガを作らない。認証のDB側の守りも公開と同じ物を使う。
-        migration_path = Path(__file__).parents[1] / 'alembic/versions/20261125_auth_generation.py'
-        spec = importlib.util.spec_from_file_location('auth_generation_migration', migration_path)
-        migration = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(migration)
-        await conn.run_sync(migration.install_generation_trigger)
+        for filename, installer in (
+            ('20261125_auth_generation', 'install_generation_trigger'),
+            ('20261125_password_resets', 'install_reset_trigger'),
+        ):
+            migration_path = Path(__file__).parents[1] / f'alembic/versions/{filename}.py'
+            spec = importlib.util.spec_from_file_location(filename, migration_path)
+            migration = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(migration)
+            await conn.run_sync(getattr(migration, installer))
         print("DEBUG_FIXTURE: Tables created.", flush=True)
 
     yield engine

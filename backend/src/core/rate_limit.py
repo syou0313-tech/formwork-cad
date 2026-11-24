@@ -87,6 +87,7 @@ LOGIN_RATE_LIMIT = "10/minute"
 # 接続元の枠（10 回/分）より大きくして、1 つの接続元だけでは本人を締め出せないようにする
 LOGIN_EMAIL_FAILURE_LIMIT = "20/minute"
 REFRESH_RATE_LIMIT = "30/minute"
+PASSWORD_RATE_LIMIT = "5/minute"
 
 # 転籍受諾（POST /api/invitations/accept-transfer・2026-08-04 段階5-確定）。
 # 認証不要でパスワードを検証する経路なので、ログインと同格以上に絞る。
