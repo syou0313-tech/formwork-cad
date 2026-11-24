@@ -34,3 +34,7 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 段 3 の試験 | 新しい 23 件（`flatDrawing2D.test.ts` 15・`FabricCanvas.test.tsx` 8。8 件は前の版に当てて全部落ちることを確かめた） |
 | 実画面（反映するイメージそのもの・Windows の Chrome・隔離環境） | 2 案件とも終了値 0・ページの誤り 0・書込の要求 0・片付け済み・公開の入れ物は前後で同じ。数は `docs/verification/visual-quality/README.md` の段 3 |
 | 事前の確かめ（`--check`・`bbe3a33`・12:12） | 問題は「1 時間以内の退避が無い」だけ（`--backup` で消える） |
+
+## 反映した（2026-11-24 12:38・翔さんが秘書室の会話で実行・答 C-015）
+
+`8ed6b37`・API の停止 23.6 秒・終了値 0（`~/backups/formwork-cad/vq3-deploy/vq3-result.json`）。画面は `vq3-bbe3a33`（`docker inspect` で 13:4x に確かめた）。C-012〜C-014 の中身を含む。

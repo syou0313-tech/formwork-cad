@@ -1,0 +1,14 @@
+{
+ "note": "見た目の段 4（図面の画像の解像度）の反映の段の値（2026-11-24・第 112 回）。公開中は 8ed6b37（問 C-015 で 12:38 に反映）。API のコードと画面が変わる。DB の移行・依存・compose の定義 0",
+ "STAGE": "vq4",
+ "BASE_COMMIT": "8ed6b37",
+ "CODE_SAME_AS": "b36ecc1",
+ "FRONT_SOURCE": "b36ecc1",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:9861162096f8e86217c95635d3bf715f375ce01c24766bcb7a9c1781e22809db",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:vq3-bbe3a33",
+ "NEW_FRONT_ID": "sha256:a6cb1fdcab7bc2a00f1753555efbf28bb4ee6695efe5af94957a00dff32b5fc7",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの事前の許可（priorities.md 2026-11-24 00:3x「全部載せて問題ないです。本番環境に載せて下さい」・04:3x「区切りの直しが試験で緑になったら溜めずに反映する」・05:1x「試験が緑なら溜めずに反映する」〈見た目〉）。全体試験が緑・予行が合格の時だけ"
+}
