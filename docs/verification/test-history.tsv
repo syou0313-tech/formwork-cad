@@ -197,3 +197,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T21:59:28	first-run	596aa00	clean	1	207.8	初回の通し clicks=3 inputs=2
 2026-11-24T13:05:27	w1h	3d79238	clean	0	53.9	251 passed, 2 warnings in 46.70s
 2026-11-24T22:05:27	first-run	3d79238	clean	0	204.4	初回の通し clicks=18 inputs=4
+2026-11-24T14:00:40	w1full	8b79c0d	clean	0	3084.7	6632 passed, 2 skipped, 1 xfailed, 2 warnings in 3072.16s (0:51:12)

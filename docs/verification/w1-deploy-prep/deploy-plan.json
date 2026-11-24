@@ -1,0 +1,14 @@
+{
+ "note": "作業指示書 W1（次の一手・読み取りの失敗・小計に入っていない部材・階と読み取りの 1 操作・開発中の文言）と W2 の 1（SQL の記録を切る・codex/guard 9ef3390）の反映の段の値（第 122 回）。公開中は eee05d0（2026-11-24 20:54 に反映）。DB の移行・依存・compose の定義 0",
+ "STAGE": "w1",
+ "BASE_COMMIT": "eee05d0",
+ "CODE_SAME_AS": "8b79c0d",
+ "FRONT_SOURCE": "8b79c0d",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:1fa868aaa9d54b7806d5fee2c5ea0277b3972b6c643fdf1b10ac1f76f4e171b5",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:is1-1d5fb81",
+ "NEW_FRONT_ID": "sha256:f03066cc30afef992542400c36cffd36843f35c258d5594b1b3aceb7470b8fc7",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」・2026-11-24 13:2x「認証待ちしない」）と作業指示書 0.2 の 6「緑なら溜めずに自分で反映」"
+}
