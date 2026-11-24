@@ -32,3 +32,7 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 予行（公開の退避 `formwork_dev_20261124_013447.sql.gz`・15 案件・3,398 部材・`8ed6b37` → `b36ecc1`） | **合格**: 移行の版不変・移行 0・表の変化 0・帳票すべて 200・処理担当の応答・帳票の数量が変わらない・戻すと帳票が同じ・往復 合格（`rehearsal-result.json`。退避は 01:34 の物で、公開の部材は今 3,333） |
 | 段 4 の試験 | 新しい API の 29 件・画面の 18 件。1 枚だけの版の時に、API の 20 件を前の版に当てて落ちることを確かめた（3 段にした後の試験は前の版に当てていない） |
 | 実画面（反映するイメージそのもの・Windows の Chrome・隔離環境） | 2 案件とも終了値 0・ページの誤り 0・書込の要求 0・片付け済み・公開の入れ物は前後で同じ。数は `docs/verification/visual-quality/README.md` の段 4 |
+
+## 反映した（2026-11-24 16:46・自走ループ第 117 回が実行・答 C-016）
+
+`e5d9e21`・API の停止 27.8 秒・終了値 0・事後の確かめ 17/17 合格（`~/backups/formwork-cad/vq4-deploy/vq4-result.json`）。直前の退避 `pre-deploy-20261124-164241.sql.gz`。画面は `vq4-b36ecc1`（`docker inspect` で確かめた）。

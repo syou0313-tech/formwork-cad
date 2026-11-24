@@ -1,0 +1,14 @@
+{
+ "note": "根拠の計画の段 1・段 2（値の出どころ・帳票の根拠）と見張りの質問の文の反映の段の値（2026-11-24・第 117 回）。公開中は e5d9e21（16:46 に反映）。DB の移行・依存・compose の定義 0",
+ "STAGE": "ev1",
+ "BASE_COMMIT": "e5d9e21",
+ "CODE_SAME_AS": "3347281",
+ "FRONT_SOURCE": "3347281",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:a6cb1fdcab7bc2a00f1753555efbf28bb4ee6695efe5af94957a00dff32b5fc7",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:vq4-b36ecc1",
+ "NEW_FRONT_ID": "sha256:31e3cbd0fe101a229a91c099181af448e5f66755bf667111328408850184e322",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 2026-11-24 04:3x「試験が緑なら溜めずに反映する」・13:2x「反映はループが自分で行う」）と答 C-016。予行の 1 項目の読み方は問 C-018 の答えの後"
+}
