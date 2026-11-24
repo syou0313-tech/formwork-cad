@@ -1,0 +1,9 @@
+{
+  "PublicUrl": "https://replace-with-public-host.invalid",
+  "Distribution": "Ubuntu",
+  "AlertDirectory": "C:\\Users\\YOUR_WINDOWS_USER\\Downloads",
+  "StateDirectory": "C:\\Users\\YOUR_WINDOWS_USER\\AppData\\Local\\formwork-cad-watch\\state",
+  "AutoStartWsl": false,
+  "FailureThreshold": 2,
+  "TimeoutSeconds": 10
+}

@@ -9,6 +9,9 @@
 反映手順を先に予行し、翔さんが保守時間内に実行する。以下の旧本番構成の一括起動例を
 公開中の開発構成へ転用しない。
 
+**WSL 停止を Windows 側から見張る準備・登録・解除・停止訓練は第9節。**
+道具の試験と、実際の登録・立ち会い訓練を分けて記録する。
+
 ---
 
 ## 0. 先に読む: この構成で何が変わったか
@@ -447,3 +450,183 @@ G7より前のコードへの降格はこの暗号交換の戻しとは別の判
 - 停止時間は暫定で3〜5分に、実DBの予行で測った交換時間を加える（推測）。G6の以前の記録では
   隔離の再起動から認証確認まで約16〜17秒。G7では公開の再作成時間や実DBの暗号交換時間を測っていない。
   合成4行の自動試験の所要時間を公開の停止時間には使わず、幹の隔離予行で保守枠を確定する。
+
+## 9. WSL 停止を Windows 側から見張る（登録は翔さん・秘書室の実行用）
+
+`scripts/windows_watch.ps1` は1回確認して終了する Windows PowerShell 5.1 用の道具。
+この手順の作成時にはタスクを登録していない。実行試験と残る制約は
+[検証記録](verification/c7-deploy-prep/windows-watch/README.md)を参照する。
+WSL 内の既存の `scripts/ngrok_url_check.sh`（15分毎・処理担当も確認）は残す。
+
+### 9.1 どこまで気づけるか
+
+| 止まり方 | WSL 内の既存の見張り | 今回の Windows 側の道具 |
+|---|---|---|
+| WSL が停止、Windows は動作中・対象利用者はログイン中 | 見張り自身も止まる | WSL の稼働一覧と公開先への応答で検知 |
+| PC の電源断・スリープ中 | 実行できない | 実行できない。復帰・対象利用者のログイン後から確認 |
+| Windows 再起動後、対象利用者が未ログイン | 実行できない場合がある | この登録方法では実行しない |
+| 中継だけ、画面だけ、API・DB のいずれかが停止 | 公開先の失敗を検知 | 公開先の画面 HTTP 200 と `/api/health` の正常な本文で検知 |
+| 処理担当・仲介だけ停止、画面と健康確認は正常 | 処理担当への応答確認で検知 | 判定できない。既存の見張りで補う |
+
+間隔の推奨は5分、不調が連続2回で通知。Windows とタスクが動いている前提で、
+停止から概ね5〜10分と通信の待ち時間がかかる（設計値。実際の停止では未測定）。
+PC ごとの停止を停止中に知るには別の機械が必要で、今回の対象に含めない。
+
+### 9.2 Windows のローカルドライブに置いて設定する
+
+**道具・設定・状態は `C:\Users\…` のような Windows のローカルドライブに置く。**
+`\\wsl.localhost\…`・`\\wsl$\…` をタスクの参照先・作業フォルダにしない。
+WSL の共有へのアクセス自体が WSL を起こし得るうえ、今回の PC の
+`CurrentUser = RemoteSigned` では、共有上の署名なしスクリプトが実行を拒否された。
+ローカルの一時フォルダで試験するのも同じ理由。日本語を含む `.ps1` は
+**BOM 付き UTF-8** を保つ。実行ポリシーの変更・`-ExecutionPolicy Bypass`・
+`Unblock-File` はこの手順では使わない。ローカルでも拒否されたら登録せず記録する。
+
+対象の WSL を所有する利用者の **Windows PowerShell** で、承認された登録時に実行する。
+管理者への昇格、SYSTEM での実行、パスワードの保存は不要な構成とする。
+以下の `$source` は、承認された版を Windows ローカルへ受け渡したフォルダに置き換える。
+既存の配置は上書きしない。更新時は先に第9.4節でタスクを無効にし、設定と状態を控える。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$source = 'C:\PATH\TO\APPROVED\scripts'
+$watchRoot = Join-Path $env:LOCALAPPDATA 'formwork-cad-watch'
+if (Test-Path -LiteralPath $watchRoot) { throw '既存の配置を確認してください。自動では上書きしません。' }
+New-Item -ItemType Directory -Path $watchRoot | Out-Null
+Copy-Item -LiteralPath (Join-Path $source 'windows_watch.ps1') -Destination $watchRoot
+Copy-Item -LiteralPath (Join-Path $source 'windows_watch.example.json') -Destination (Join-Path $watchRoot 'config.json')
+notepad.exe (Join-Path $watchRoot 'config.json')
+```
+
+[設定例](../scripts/windows_watch.example.json)の仮の値を実際の値へ替える。
+実際の公開 URL をリポジトリ、タスクの引数、報告書へ書かない。
+
+| 設定 | 意味・既定 |
+|---|---|
+| `PublicUrl` | 公開先の `https://ホスト名`。認証情報・パス・問い合わせ文字列を入れない。試験だけ `http://127.0.0.1:ポート` を許す |
+| `Distribution` | `wsl.exe --list --quiet` で確かめた登録名。例の `Ubuntu` が自分の登録名と同じか確認 |
+| `AlertDirectory` | 実際のダウンロードフォルダの絶対パス。既存のローカルフォルダを指定。移動済みならその場所を指定 |
+| `StateDirectory` | 見張り専用の状態保存先。ローカルの `formwork-cad-watch\state` を推奨。別の設定と共有しない |
+| `AutoStartWsl` | `false` が既定。`true` は、停止を確かめた時だけ一連の不調につき1回起動を試す |
+| `FailureThreshold` | 既定2、整数1〜12。WSL・画面・健康確認のどれかの不調が連続した回数 |
+| `TimeoutSeconds` | HTTP 1要求の待ち時間。既定10、整数1〜30。画面と健康確認の2要求 |
+
+JSON のパス区切りは `\\` と書く。環境変数は展開しない。
+WSL やネットワークへのリンク・割り当てドライブは置き場に使わない。
+自動起動は最初は `false` のままにする。WSL の登録名が無い・照会できない時は「不明」とし、
+`true` でも起動しない。意図的な保守停止では先にタスクを無効にする。
+
+任意起動が行うのは `wsl.exe --distribution <登録名> --exec /bin/true` だけ。
+`docker compose up` やコンテナの作り直しは行わない。
+G8 の読取では systemd と Docker 自動起動が有効で、6サービスは `restart: unless-stopped`。
+実際の WSL 再起動後の稼働継続・順序は第9.5節の訓練で確認する。
+意図して止めたコンテナは自動で戻るとみなさない。起動命令の成功だけでは通知を消さない。
+
+### 9.3 手動で確認してから登録する
+
+公開先への手動確認は、登録が承認された時に実施する。このステップの開発試験では行わない。
+設定を保存後、同じ Windows PowerShell で次を実行する。
+
+```powershell
+$watchRoot = Join-Path $env:LOCALAPPDATA 'formwork-cad-watch'
+$watchScript = Join-Path $watchRoot 'windows_watch.ps1'
+$watchConfig = Join-Path $watchRoot 'config.json'
+$powerShell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+& $powerShell -NoProfile -NonInteractive -File $watchScript -ConfigPath $watchConfig
+$LASTEXITCODE
+```
+
+終了値 **0＝正常、1＝不調（通知の連続回数に達する前も1）、2＝見張り自体を実行できない**。
+標準出力の JSON に `WslState`・HTTP応答・`AlertAction`・`WakeResult` を出す。
+2の場合は設定、状態ファイル、通知先の書込権限、二重実行を調べる。
+状態が壊れた時は通知を消さず停止する。控えを取って原因を確認してから状態を作り直す。
+状態を消すと通知履歴と自動起動の1回制限もリセットされるので、無断で消さない。
+
+正常に確認できてから次を実行する。5分毎とログオン時に同じ1回確認を行う。
+他のタスクと同名なら停止し、`-Force` で上書きしない。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$taskName = 'FormworkCadWindowsWatch'
+$watchRoot = Join-Path $env:LOCALAPPDATA 'formwork-cad-watch'
+$watchScript = Join-Path $watchRoot 'windows_watch.ps1'
+$watchConfig = Join-Path $watchRoot 'config.json'
+$powerShell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+if (Get-ScheduledTask | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -eq $taskName }) {
+    throw '同名のタスクがあります。内容を確認してください。'
+}
+$arguments = '-NoProfile -NonInteractive -File "{0}" -ConfigPath "{1}"' -f $watchScript, $watchConfig
+$action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments -WorkingDirectory $watchRoot
+$repeat = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 3) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$definition = New-ScheduledTask -Action $action -Trigger @($repeat, $logon) -Principal $principal -Settings $settings
+Register-ScheduledTask -TaskName $taskName -TaskPath '\' -InputObject $definition | Out-Null
+Get-ScheduledTaskInfo -TaskName $taskName -TaskPath '\' | Select-Object LastRunTime,LastTaskResult,NextRunTime
+```
+
+登録後に実行日時が進むこと、結果が0であることを確認する。
+ログアウト中は実行せず、スリープを解除する設定も付けない。
+起動時の PowerShell のウィンドウ表示や通知への気づきやすさは実機訓練で確かめる。
+
+通知はダウンロードフォルダの **`【要対応】型枠CADのWindows見張り.txt`** 1枚。
+WSL の状態、画面・健康確認の応答、連続回数、自動起動の有無、検知日時を書く。
+ネットワーク障害とサービス停止はこの確認だけでは区別できない。
+同じ不調の組合せは復旧まで書き直さず、新しい組合せを検知した時だけ同じ1枚を更新する。
+手で通知を削除しても同じ不調では再作成しない。通知は最新の観測一覧ではなく検知の記録。
+WSL・画面・健康確認の全てが正常になった回に、この通知だけを削除する。
+既存の公開先・処理担当の通知は消さない。
+
+### 9.4 無効化・解除
+
+保守で WSL を止める前は、Windows PowerShell でこのタスクだけを無効にする。
+実行中なら終了まで待つ（設定上は最長3分）。無効化は動いている回を中断しない。
+
+```powershell
+Disable-ScheduledTask -TaskName 'FormworkCadWindowsWatch' -TaskPath '\' | Out-Null
+Get-ScheduledTask -TaskName 'FormworkCadWindowsWatch' -TaskPath '\' | Select-Object TaskName,State
+```
+
+保守が終わり、手動確認が正常になった時にだけ再開する。
+
+```powershell
+Enable-ScheduledTask -TaskName 'FormworkCadWindowsWatch' -TaskPath '\' | Out-Null
+```
+
+恒久的に外す場合は、無効化して実行中でないことを確かめてから登録だけを解除する。
+
+```powershell
+Unregister-ScheduledTask -TaskName 'FormworkCadWindowsWatch' -TaskPath '\' -Confirm:$false
+```
+
+設定・状態・この通知は残る。必要な記録を控えてから、専用フォルダ
+`$env:LOCALAPPDATA\formwork-cad-watch` とこの道具の通知1枚だけを手動で片付ける。
+ほかの監視ファイル・タスク・WSL 内の cron は削除しない。
+
+### 9.5 翔さん立ち会いの停止訓練（ここには手順だけを置く）
+
+1. 翔さん・秘書室が保守時間、公開停止と復旧方法を承認する。利用者の直近操作と処理担当の
+   実行中・予約・予定が0であること、復旧に必要な退避を担当者が確認する。
+   他の WSL 作業も止まるため、他担当を含めて停止を告知する。
+2. 自動起動は `false`、通知回数は2のままにする。Windows ローカルの道具・設定・作業場所と
+   タスクが正常なことを確かめ、開始時刻、通知の有無、公開先の状態を記録する。
+3. **Windows の PowerShell から** `wsl.exe --shutdown` を実行する。
+   WSL ターミナル、エディタの WSL 接続、エクスプローラの WSL 共有参照を閉じたままにする。
+   観測は `wsl.exe --list --running --quiet` だけ。共有を読んで自分で起こさない。
+4. 2回の定期確認後、対象の登録名が停止中として通知1枚に出ることを確認する。
+   次の回でもその内容と更新日時が変わらないことを記録する。Windows 側の通信失敗も併記される。
+5. 翔さんが対象 WSL を通常の方法で起動する。WSL 内の担当者が Docker・6サービスの状態、
+   公開先、処理担当の応答を確認する。意図して停止した物や起動失敗は既存の復旧手順で扱い、
+   安易に `up -d` で作り直さない。
+6. 次の Windows 側の確認が正常となり、この通知だけが消えることを記録する。
+   起動に要した時間、処理担当も戻ったこと、残った通知、タスクの終了値を残す。
+7. 自動起動を使いたい場合だけ、別の承認された訓練で `AutoStartWsl=true` として同じ停止を試す。
+   1回の起動要求、サービスの稼働継続、次回確認での復旧を区別して記録する。
+   戻らない時は反復起動しない。原因を調べ、通常は `false` に戻す。
+
+訓練が済むまでは「WSL 停止を含む条件4が済」としない。
+PC の電源断・スリープ・ログアウトの間は知らせられない制約と、
+Windows 再起動後の対象利用者ログインから実際に動くかの未確認を残す。
