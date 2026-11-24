@@ -36,7 +36,7 @@ _API_CONNECT_ARGS = {
 
 engine = create_async_engine(
     DATABASE_URL,
-    echo=settings.DEBUG,
+    echo=settings.SQL_ECHO,
     pool_size=POOL_SIZE,
     max_overflow=MAX_OVERFLOW,
     # 枯渇時は 30 秒待たせず、早めに 503 を返す（core/error_handlers.py）
@@ -50,7 +50,7 @@ engine = create_async_engine(
 # Heavy Lane Engine (Limited Concurrency) — SERIALIZABLE で計算値の競合を防止
 heavy_engine = create_async_engine(
     DATABASE_URL,
-    echo=settings.DEBUG,
+    echo=settings.SQL_ECHO,
     pool_size=5,
     max_overflow=2,
     pool_timeout=30,
@@ -69,7 +69,7 @@ heavy_session_maker = async_sessionmaker(heavy_engine, class_=AsyncSession, expi
 BACKGROUND_POOL_SIZE = 2
 background_engine = create_async_engine(
     DATABASE_URL,
-    echo=settings.DEBUG,
+    echo=settings.SQL_ECHO,
     pool_size=BACKGROUND_POOL_SIZE,
     max_overflow=0,
     pool_timeout=30,

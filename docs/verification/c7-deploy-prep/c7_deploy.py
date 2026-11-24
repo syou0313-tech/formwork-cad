@@ -286,15 +286,24 @@ def postcheck(report):
     report["queue_after"] = D.queue_state()
     checks["idle_after"] = (state["active"] == state["reserved"] == state["scheduled"] == 0
                             and report["queue_after"]["queued"] == 0 and report["queue_after"]["db_tasks"] == 0)
-    since = {n: after[n]["started_at"][:19] + "Z" for n in ("backend", "celery")}
+    since = {n: after[n]["started_at"] for n in ("backend", "celery")}
     text = {}
+    report["log_scan_since_start"] = {}
     for n in ("backend", "celery"):
         item = subprocess.run(["docker", "logs", "--since", since[n], "formwork-" + n + "-dev"], capture_output=True, text=True)
         text[n] = item.stdout + item.stderr
-    report["log_scan_since_start"] = {n: {"tracebacks": body.count("Traceback (most recent call last)")} for n, body in text.items()}
+        report["log_scan_since_start"][n] = {
+            "exit_code": item.returncode,
+            "tracebacks": text[n].count("Traceback (most recent call last)"),
+        }
+    # 束縛値を含み得るため、記録の本文は報告へ写さず行数だけ残す。
+    api_logs = report["log_scan_since_start"]["backend"]
+    api_logs["sqlalchemy_engine_lines"] = sum("sqlalchemy.engine" in line for line in text["backend"].splitlines())
+    checks["api_sql_logging_disabled"] = api_logs["exit_code"] == 0 and api_logs["sqlalchemy_engine_lines"] == 0
     report["log_scan_since_start"]["celery"]["ready"] = " ready." in text["celery"]
     checks["logs_clean_since_start"] = (report["log_scan_since_start"]["celery"]["ready"]
-                                        and all(v["tracebacks"] == 0 for v in report["log_scan_since_start"].values()))
+                                        and all(v["exit_code"] == 0 and v["tracebacks"] == 0
+                                                for v in report["log_scan_since_start"].values()))
     report["table_counts_after"] = table_counts()
     checks["table_counts_unchanged"] = report["table_counts_after"] == pre["table_counts_before"]
     report["watch_after"] = watch_all_projects()
