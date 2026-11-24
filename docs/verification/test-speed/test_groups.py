@@ -2,15 +2,18 @@
 import importlib.util
 import contextlib
 import io
+import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
     "groups", Path(__file__).parents[1] / "completion-condition-1/run_ci_backend_groups.py")
 groups = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(groups)
+with patch.object(sys, "path", [str(Path(SPEC.origin).parent), *sys.path]):
+    SPEC.loader.exec_module(groups)
 
 
 def item(file, name):

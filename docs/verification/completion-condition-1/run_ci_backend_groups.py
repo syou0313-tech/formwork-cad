@@ -1,8 +1,8 @@
 """Optional file groups, each with an isolated DB, Redis, network and source copy.
 
 Default: one group. Run under the shared heavy.lock; the parent holds it while
-all groups finish. No changes to conftest, dependencies, the original runner or
-the repository's test-history.tsv. See ../test-speed/README.md.
+all groups finish. No changes to conftest, dependencies or the repository's
+test-history.tsv. See ../test-speed/README.md.
 """
 import argparse
 import collections
@@ -25,10 +25,14 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
+from ci_backend_inputs import (
+    DOC_INPUTS, INPUT_CHANGED_EXIT_CODE, REPO_INPUTS, InputChangedError,
+    changed_inputs, freeze_inputs, input_hashes,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 PLUGIN = ROOT / "docs/verification/test-speed/group_evidence.py"
-INPUTS = ("docs/DRAWING_CONVENTIONS.md", "docs/PICKUP_LIST.md", "docker-compose.prod.yml",
-          ".env.prod.example", "docs/production-deploy.md", "scripts/db_backup.sh")
+INPUTS = DOC_INPUTS + REPO_INPUTS
 IMAGES = {"backend": "formwork-cad-backend:constraints-check-20261110",
           "db": "postgis/postgis:17-3.5", "redis": "redis:7-alpine"}
 
@@ -289,6 +293,10 @@ def run_group(plan, *, prefix, snapshot, workspace, output, observer, images):
     report = {"group": plan["group"], "prefix": name, "exit_code": 1, "cleaned": False}
     source = workspace / f"group-{plan['group']}"
     try:
+        repo_hashes = input_hashes(snapshot, INPUTS)
+        report["repo_inputs_missing"] = [name for name, digest in repo_hashes.items() if digest is None]
+        original_hashes = {str(p.relative_to(snapshot)): sha(p) for p in snapshot.rglob("*") if p.is_file()}
+        original_hashes.update(repo_hashes)
         shutil.copytree(snapshot, source)
         run(["docker", "network", "create", "--internal", network])
         run(["docker", "run", "-d", "--rm", "--pull", "never", "--name", db, "--network", network,
@@ -324,20 +332,23 @@ def run_group(plan, *, prefix, snapshot, workspace, output, observer, images):
             raise ValueError("group collection or within-file order changed")
         if recorded["exit_code"] != process.returncode:
             raise ValueError("pytest and container exit codes differ")
-        original_files = [p for p in snapshot.rglob("*") if p.is_file()]
-        report["input_files_unchanged"] = all(sha(p) == sha(source / p.relative_to(snapshot)) for p in original_files)
+        changed = changed_inputs(original_hashes, snapshot, source)
+        report["input_files_unchanged"] = not changed
         if not report["input_files_unchanged"]:
-            raise ValueError("input changed during test execution")
+            outcome = "試験は通ったが" if process.returncode == 0 else "試験の失敗に加え"
+            raise InputChangedError(f"{outcome}、試験入力が実行中に変わった: {', '.join(changed)}")
         report["exit_code"] = process.returncode
     except Exception as error:
         report["error"] = safe_error(error)
+        if isinstance(error, InputChangedError):
+            report["exit_code"] = INPUT_CHANGED_EXIT_CODE
     finally:
         try:
             report["cleanup_errors"] = cleanup([test, db, redis], network)
             report["cleaned"] = not report["cleanup_errors"]
         except Exception as error:
             report["cleanup_errors"] = [safe_error(error)]
-        if not report["cleaned"]:
+        if not report["cleaned"] and report["exit_code"] == 0:
             report["exit_code"] = 1
         report["total_seconds"] = time.monotonic() - start
         save(output / f"group-{plan['group']}-result.json", report)
@@ -405,12 +416,10 @@ def main(argv=None):
         shutil.copytree(ROOT / "backend", snapshot / "backend",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", "uploads", ".env*"))
         (snapshot / "backend/uploads").mkdir()
-        for name in INPUTS:
-            destination = snapshot / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / name, destination)
+        repo_hashes = freeze_inputs(ROOT, snapshot, INPUTS)
         report["source_tree_sha256"] = tree_hash(snapshot / "backend")
-        report["repo_input_sha256"] = {name: sha(snapshot / name) for name in INPUTS}
+        report["repo_input_sha256"] = repo_hashes
+        report["repo_inputs_missing"] = [name for name, digest in repo_hashes.items() if digest is None]
         if args.baseline_result:
             shutil.copy2(args.baseline_result, output / "baseline-result.json")
             previous = json.loads((output / "baseline-result.json").read_text())
@@ -418,7 +427,8 @@ def main(argv=None):
                     or previous["source_tree_sha256"] != report["source_tree_sha256"]
                     or previous["conventions_doc_sha256"] != report["repo_input_sha256"][INPUTS[0]]
                     or previous["pickup_doc_sha256"] != report["repo_input_sha256"][INPUTS[1]]
-                    or any(previous["repo_input_sha256"][name] != report["repo_input_sha256"][name] for name in INPUTS[2:])):
+                    or any(name not in previous["repo_input_sha256"]
+                           or previous["repo_input_sha256"][name] != repo_hashes[name] for name in REPO_INPUTS)):
                 raise ValueError("baseline input or backend image differs")
             report["baseline_inputs_match"] = True
         observer = workspace / "observer"
@@ -450,6 +460,8 @@ def main(argv=None):
         results = wait_for_groups(lambda p: run_group(p, prefix=prefix, snapshot=snapshot, workspace=workspace,
                                   output=output, observer=observer, images=images), plans)
         report["group_results"] = results
+        if any(r["exit_code"] == INPUT_CHANGED_EXIT_CODE for r in results):
+            raise InputChangedError("組の試験入力が実行中に変わった。各組の結果を確認すること")
         merged = ET.Element("testsuites")
         evidences = []
         for plan in plans:
@@ -465,11 +477,15 @@ def main(argv=None):
             raise ValueError("one or more groups failed, or baseline names/outcomes differ")
         if args.baseline_commit:
             run(["git", "-C", str(ROOT), "diff", "--exit-code", args.baseline_commit, "--", "backend"])
-        if any(sha(ROOT / name) != digest for name, digest in report["repo_input_sha256"].items()):
-            raise ValueError("repository inputs changed")
+        changed = changed_inputs(repo_hashes, ROOT, snapshot)
+        report["repo_inputs_unchanged"] = not changed
+        if changed:
+            raise InputChangedError(f"試験は通ったが、試験入力が実行中に変わった: {', '.join(changed)}")
         report["exit_code"] = 0
     except Exception as error:
         report["error"] = safe_error(error)
+        if isinstance(error, InputChangedError):
+            report["exit_code"] = INPUT_CHANGED_EXIT_CODE
     finally:
         errors = []
         try:
@@ -498,7 +514,7 @@ def main(argv=None):
                 raise ValueError("public container inventory changed")
         except Exception as error:
             report["error"] = report.get("error") or safe_error(error)
-        if errors or report.get("error"):
+        if (errors or report.get("error")) and report["exit_code"] == 0:
             report["exit_code"] = 1
         report["total_seconds"] = time.monotonic() - started
         report["finished_at_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()

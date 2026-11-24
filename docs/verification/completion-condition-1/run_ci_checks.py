@@ -21,6 +21,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from ci_backend_inputs import INPUT_CHANGED_EXIT_CODE
+
 ROOT = Path(__file__).resolve().parents[3]
 BACKEND = Path(__file__).with_name("run_ci_backend_groups.py")
 FRONTEND = ROOT / "docs/verification/2026-11-15-after-v19/run_frontend_checks.py"
@@ -88,8 +90,12 @@ class HealthSampler:
 
 
 def validated_exit_code(process_code, result_path):
+    if process_code == INPUT_CHANGED_EXIT_CODE:
+        return INPUT_CHANGED_EXIT_CODE
     try:
         result = json.loads(result_path.read_text())
+        if result["exit_code"] == INPUT_CHANGED_EXIT_CODE:
+            return INPUT_CHANGED_EXIT_CODE
         return 0 if process_code == 0 and result["exit_code"] == 0 else 1
     except (OSError, ValueError, KeyError, TypeError):
         return 1
@@ -115,6 +121,8 @@ def execute_checks(backend, frontend, mode):
 
 
 def checks_exit_code(results):
+    if any(r["exit_code"] == INPUT_CHANGED_EXIT_CODE for r in results.values()):
+        return INPUT_CHANGED_EXIT_CODE
     return int(any(r["exit_code"] != 0 for r in results.values()))
 
 

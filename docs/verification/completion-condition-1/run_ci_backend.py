@@ -28,6 +28,10 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
+from ci_backend_inputs import (
+    INPUT_CHANGED_EXIT_CODE, REPO_INPUTS, InputChangedError, changed_inputs, freeze_inputs,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 OUT = Path(__file__).resolve().parent / "test-runs"
 IMAGE = "formwork-cad-backend:constraints-check-20261110"
@@ -37,9 +41,7 @@ LABEL = sys.argv[1] if len(sys.argv) > 1 else "ci"
 TARGETS = sys.argv[2:] or ["tests/"]
 assert all(t.startswith("tests/") and all(c.isalnum() or c in "/_.-:[]" for c in t) for t in TARGETS)
 assert LABEL.replace("-", "").isalnum()
-# 本番構成を読む16件もCIと同じく実行する。実際の.envや顧客データは複製しない。
-REPO_INPUTS = ("docker-compose.prod.yml", ".env.prod.example",
-               "docs/production-deploy.md", "scripts/db_backup.sh")
+# 試験が読む構成・道具だけを凍結する。実際の.envや顧客データは複製しない。
 CREATE_FIXTURE_DB = """
 import psycopg2
 connection = psycopg2.connect(host="{db}", user="postgres", password="postgres", dbname="formwork_ci")
@@ -80,12 +82,7 @@ def main():
     # 拾う物の一覧（2026-11-20・試験 test_watch_pickup が番号と名前のずれを見る）も同じく凍結して見せる
     pickup_list = workspace / "docs" / "PICKUP_LIST.md"
     shutil.copy2(ROOT / "docs" / "PICKUP_LIST.md", pickup_list)
-    repo_input_hashes = {}
-    for name in REPO_INPUTS:
-        destination = workspace / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / name, destination)
-        repo_input_hashes[name] = hashlib.sha256(destination.read_bytes()).hexdigest()
+    repo_input_hashes = freeze_inputs(ROOT, workspace, REPO_INPUTS)
     prefix = "fwc1-ci-" + LABEL + "-" + uuid.uuid4().hex[:6]
     network, db, redis, test = prefix + "-net", prefix + "-db", prefix + "-redis", prefix + "-test"
     report: dict = dict(started_at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), label=LABEL, targets=TARGETS,
@@ -98,7 +95,9 @@ def main():
                   source_tree_sha256=tree_hash(source),
                   conventions_doc_sha256=hashlib.sha256(conventions.read_bytes()).hexdigest(),
                   pickup_doc_sha256=hashlib.sha256(pickup_list.read_bytes()).hexdigest(),
-                  repo_input_sha256=repo_input_hashes, steps=[])
+                  repo_input_sha256=repo_input_hashes,
+                  repo_inputs_missing=[name for name, digest in repo_input_hashes.items() if digest is None],
+                  exit_code=1, steps=[])
     log_path = OUT / f"ci-{LABEL}.log"
     try:
         run(["docker", "network", "create", "--internal", network])
@@ -131,11 +130,13 @@ def main():
             cmd += ["-e", value]
         cmd += ["--entrypoint", "sh", IMAGE, "-c", script]
         report["env_names"] = [value.split("=", 1)[0] for value in env]
-        print(json.dumps({"event": "started", "label": LABEL, "log": str(log_path)}), flush=True)
+        print(json.dumps({"event": "started", "label": LABEL, "log": str(log_path),
+                          "repo_inputs_missing": report["repo_inputs_missing"]}), flush=True)
         start = time.monotonic()
         with log_path.open("w") as log:
             process = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, text=True, timeout=7200)
         report["exit_code"] = process.returncode
+        report["test_exit_code"] = process.returncode
         report["seconds"] = round(time.monotonic() - start, 1)
         text = log_path.read_text(errors="replace")
         report["alembic_ran"] = "Running upgrade" in text
@@ -146,13 +147,15 @@ def main():
             report["test_suites"] = [dict(s.attrib) for s in ET.parse(junit).getroot().iter("testsuite")]
         report["source_unchanged_in_worktree"] = tree_hash(ROOT / "backend") == report["source_tree_sha256"] \
             if not report["git_dirty"] else None
-        report["repo_inputs_unchanged"] = all(
-            hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == value
-            and hashlib.sha256((workspace / name).read_bytes()).hexdigest() == value
-            for name, value in repo_input_hashes.items())
-        assert report["repo_inputs_unchanged"], "本番構成の試験入力が変わった"
+        changed = changed_inputs(repo_input_hashes, ROOT, workspace)
+        report["repo_inputs_unchanged"] = not changed
+        if changed:
+            outcome = "試験は通ったが" if process.returncode == 0 else "試験の失敗に加え"
+            raise InputChangedError(f"{outcome}、試験入力が実行中に変わった: {', '.join(changed)}")
     except Exception as error:  # noqa: BLE001
         report["error"] = f"{type(error).__name__}: {error}"
+        report["exit_code"] = (INPUT_CHANGED_EXIT_CODE if isinstance(error, InputChangedError)
+                               else report.get("exit_code") or 1)
     finally:
         for name in (test, db, redis):
             subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
@@ -169,9 +172,11 @@ def main():
             (report.get("error") or report.get("summary_line") or "").strip("= ")))
         with history.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
-        print(json.dumps({k: report.get(k) for k in ("exit_code", "seconds", "summary_line", "cleaned", "error")},
+        print(json.dumps({k: report.get(k) for k in ("exit_code", "test_exit_code", "seconds", "summary_line",
+                                                    "repo_inputs_missing", "cleaned", "error")},
                          ensure_ascii=False), flush=True)
+    return report["exit_code"]
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

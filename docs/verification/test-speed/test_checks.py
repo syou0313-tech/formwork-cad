@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import time
@@ -11,7 +12,8 @@ from unittest.mock import MagicMock, patch
 SPEC = importlib.util.spec_from_file_location(
     "checks", Path(__file__).parents[1] / "completion-condition-1/run_ci_checks.py")
 checks = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(checks)
+with patch.object(sys, "path", [str(Path(SPEC.origin).parent), *sys.path]):
+    SPEC.loader.exec_module(checks)
 
 
 class CheckContract(unittest.TestCase):
