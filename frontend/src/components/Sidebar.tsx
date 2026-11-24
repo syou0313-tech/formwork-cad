@@ -64,7 +64,6 @@ export default function Sidebar() {
     const [isDimensionOracleOpen, setIsDimensionOracleOpen] = useState(false);
     const [isApprovalOpen, setIsApprovalOpen] = useState(false);
     const [isVisionImportPanelOpen, setIsVisionImportPanelOpen] = useState(false);
-    const [isImportWizardOpen, setIsImportWizardOpen] = useState(false);
     const [isCalcDetailPanelOpen, setIsCalcDetailPanelOpen] = useState(false);
     const [calculationResult, setCalculationResult] = useState<CalculationResult | null>(null);
     const [isCalculating, setIsCalculating] = useState(false);
@@ -79,6 +78,10 @@ export default function Sidebar() {
         selectedMemberIds,
         showAllFloors,
         toggleShowAllFloors,
+        importWizardOpen,
+        importWizardDrawingId,
+        openImportWizard,
+        closeImportWizard,
     } = useProjectStore();
 
 
@@ -442,7 +445,7 @@ export default function Sidebar() {
                 既存のヘッダーチップとは併存＝熟練者の直接操作を奪わない */}
             <NextActionGuide
                 onRunCalculation={handleCalculate}
-                onOpenImportWizard={() => setIsImportWizardOpen(true)}
+                onOpenImportWizard={openImportWizard}
                 isCalculating={isCalculating}
                 refreshKey={readinessRefreshKey}
             />
@@ -772,7 +775,7 @@ export default function Sidebar() {
                         <span>📊</span> 計算詳細
                     </button>
                     <button
-                        onClick={() => setIsImportWizardOpen(true)}
+                        onClick={() => openImportWizard()}
                         aria-label="図面ファイル取込を開く（JWW・PDF・画像・DXF）"
                         className="col-span-2 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-emerald-900/20 font-bold"
                     >
@@ -891,9 +894,10 @@ export default function Sidebar() {
                         />
                     )}
 
-                    {isImportWizardOpen && (
+                    {importWizardOpen && (
                         <ImportWizard
-                            onClose={() => setIsImportWizardOpen(false)}
+                            initialDrawingId={importWizardDrawingId}
+                            onClose={closeImportWizard}
                         />
                     )}
 

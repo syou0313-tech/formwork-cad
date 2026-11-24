@@ -23,6 +23,7 @@ from src.services.calculation_constants import (
 from src.services.calculation_staleness import staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
 from src.services.calculation_scope_review import project_calculation_scope
+from src.services.import_start import import_start_state
 from src.services.watches.core import amount_number, amount_range, watch_down_text
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,8 @@ def derive_next_action(items: list[dict]) -> dict:
     純関数（DBを見ない）: 6状態の分岐はテストで固定する。
 
     target はフロントの遷移先の語彙:
-        import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）
+        import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）。drawing_id があればその図面の続きから
+        wait          = 処理が動いている（情報のみ・押す所を出さない）
         calculate     = 積算を実行する
         warnings      = 警告一覧をその場で見せる（遷移なし＝1画面内で完結）
         export        = 出力できる状態（情報のみ・強制遷移しない）
@@ -59,14 +61,30 @@ def derive_next_action(items: list[dict]) -> dict:
                     "元図面（JWW・PDF・画像・DXF）を選ぶと、"
                     "読み取り・部材取込・検算を始められます"
                 )}
-    if level("schedule") == "warning":
-        return {"key": "read_schedule", "target": "import_wizard",
+    stored = by.get("drawing_stored", {})
+    pending = stored.get("pending_import")
+    resume = {"drawing_id": pending["drawing_id"]} if pending else {}
+    if level("members") == "error" and stored.get("import_running"):
+        return {"key": "import_running", "target": "wait",
+                "label_ja": "図面を読み取っています",
+                "hint_ja": "終わると部材が入ります。この画面を閉じても読み取りは続きます"}
+    # 符号表を先に読む案内は、断面リストの頁がある図面だけ。頁が無い案件（基礎伏図 1 枚など）に無い図面を求めない
+    if level("schedule") == "warning" and by["schedule"].get("schedule_pages"):
+        return {"key": "read_schedule", "target": "import_wizard", **resume,
                 "label_ja": "断面リスト（符号表）を読み取る",
                 "hint_ja": "寸法の正しさは符号表が土台です。伏図より先に読み取ります"}
     if level("members") == "error":
+        if pending:
+            readable = pending["plan_pages"] + pending["schedule_pages"] + pending["column_key_pages"]
+            return {"key": "resume_import", "target": "import_wizard", **resume,
+                    "label_ja": "図面の読み取りを始める（頁の判定は済み）",
+                    "hint_ja": f"「{pending['filename']}」の頁の判定は済んでいます。" + (
+                        "続きを開いて、読み取りを始めてください" if readable
+                        else "伏図と判定できた頁がないので、続きを開いて頁の種類を選んでください")}
         return {"key": "import_plan", "target": "import_wizard",
                 "label_ja": "伏図を取り込む",
-                "hint_ja": "伏図から部材を取り込むと積算できるようになります"}
+                "hint_ja": "伏図から部材を取り込むと積算できるようになります。"
+                           "断面リスト（符号表）の頁もあれば、同じ図面の中で先に読み取ります"}
     if level("calculation_stale") == "warning":
         return {"key": "run_calculation", "target": "calculate",
                 "label_ja": "積算を実行する",
@@ -356,9 +374,14 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
     schedule_count = (await db.execute(
         select(func.count()).select_from(MemberSchedule)
         .where(MemberSchedule.project_id == project_id))).scalar_one()
+    import_start = await import_start_state(db, project_id)
     if schedule_count == 0:
         add("schedule", "warning", "符号表（断面リスト）が未読込です",
-            0, "寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を推奨します")
+            0, "寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を推奨します"
+            if import_start["schedule_pages"] else
+            "寸法は伏図のAI読取値だけで決まります。断面リスト（符号表）の図面があれば先に取り込んでください。"
+            "無ければ、伏図から進められます")
+        items[-1]["schedule_pages"] = import_start["schedule_pages"]
     else:
         add("schedule", "ok", f"符号表 {schedule_count} 符号", schedule_count)
 
@@ -371,6 +394,9 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
             0, "「図面を保管」を使うと再取込・読み取り結果の検算・失敗時の調査ができます")
     else:
         add("drawing_stored", "ok", f"保管図面 {drawing_count} 件", drawing_count)
+        # 頁の判定だけ済んだ図面（続きから再開する所）と、取込が動いているか（2026-11-24）
+        items[-1]["pending_import"] = import_start["pending_import"]
+        items[-1]["import_running"] = import_start["import_running"]
 
     # --- 直近のAI取込の警告（取り込んだが要確認のまま、を消さない） ---
     last = (await db.execute(text("""

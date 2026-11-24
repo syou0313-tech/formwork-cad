@@ -15,14 +15,16 @@ import { ReadinessItemDetails } from './ReadinessItemDetails';
 export function useReadiness(projectId: string | null) {
     const [items, setItems] = useState<ReadinessItem[]>([]);
     // 次の一手（U1・2026-08-10）。判定はサーバが持ち、フロントは表示だけ
-    const [nextAction, setNextAction] = useState<NextAction | null>(null);
+    const [loaded, setLoaded] = useState<{ projectId: string; nextAction: NextAction | null } | null>(null);
+    // 別の案件の答え（案件を移った直後・遅れて届いた応答）を、この案件の次の一手として出さない
+    const nextAction = loaded?.projectId === projectId ? loaded.nextAction : null;
     const [summary, setSummary] = useState<{ errors: number; warnings: number; can_calculate: boolean } | null>(null);
     const refresh = useCallback(async () => {
         if (!projectId) return;
         try {
             const data = await readinessApi.get(projectId);
             setItems(data.items);
-            setNextAction(data.next_action ?? null);
+            setLoaded({ projectId, nextAction: data.next_action ?? null });
             setSummary(data.summary);
         } catch { /* 取得失敗時は表示を変えない（チップは古いまま＝嘘の「OK」を新規に出さない） */ }
     }, [projectId]);

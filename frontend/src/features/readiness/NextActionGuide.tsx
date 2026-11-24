@@ -15,6 +15,7 @@
  *   calculate     = 積算を実行（Sidebar の既存ハンドラをそのまま呼ぶ）
  *   warnings      = その場で警告一覧を展開（遷移なし＝1画面内で完結）
  *   export        = 出力できる状態（情報のみ・ボタンにしない）
+ *   wait          = 読み取りなどが動いている（情報のみ・ボタンにしない）
  */
 'use client';
 
@@ -29,8 +30,8 @@ const COLLAPSE_KEY = 'formwork.nextActionGuide.collapsed';
 interface NextActionGuideProps {
     /** 積算実行（Sidebar の handleCalculate をそのまま渡す） */
     onRunCalculation: () => void;
-    /** 図面一括取込ウィザードを開く */
-    onOpenImportWizard: () => void;
+    /** 図面一括取込ウィザードを開く（図面の id があれば、その図面の続きから） */
+    onOpenImportWizard: (drawingId?: string | null) => void;
     /** 積算実行中（実行中はボタンを無効化） */
     isCalculating: boolean;
     /** 値が変わるたびに readiness を再取得する（積算完了後の更新用） */
@@ -67,9 +68,25 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
         prevKey.current = refreshKey;
     }, [refreshKey, refresh]);
 
+    // 部材 0 件の案内（EmptyProjectGuide）へ同じ結果を渡す（積算準備を取り直さない）
+    const setNextStep = useProjectStore(s => s.setNextStep);
+    const projectId = currentProject?.id ?? null;
+    useEffect(() => {
+        if (!projectId || !nextAction) return;
+        setNextStep({
+            projectId, action: nextAction,
+            noMembers: items.some(i => i.key === 'members' && i.level === 'error'),
+        });
+    }, [projectId, nextAction, items, setNextStep]);
+
     if (!nextAction) return null;
 
     const isReady = nextAction.target === 'export';
+    const isWaiting = nextAction.target === 'wait';
+    // 頁の判定だけ済んだ別の図面（部材がある案件）。次の一手は押しのけず、続きの目印だけ出す
+    const pending = items.find(i => i.key === 'drawing_stored')?.pending_import ?? null;
+    const showPending = pending && !nextAction.drawing_id
+        && pending.plan_pages + pending.schedule_pages + pending.column_key_pages > 0;
     const warnings = items.filter(i => i.level === 'warning');
     // 積算の設定で既定（基準どおり）と違う扱いを選んでいる時は、ここでも名指しする
     // （数量が基準の既定と違う数え方で出ていることを、設定の画面を開かなくても分かるように）
@@ -81,7 +98,7 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
     const openSettings = () => setCalculationSettingsOpen(true);
 
     const handleClick = () => {
-        if (nextAction.target === 'import_wizard') onOpenImportWizard();
+        if (nextAction.target === 'import_wizard') onOpenImportWizard(nextAction.drawing_id ?? null);
         else if (nextAction.target === 'calculate') onRunCalculation();
         else if (nextAction.target === 'warnings') setShowWarnings(prev => !prev);
     };
@@ -137,9 +154,9 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                         .map(d => `${d.title}（${choiceText(d, settingsState[d.key].value, 'short')}）`).join('・')}
                 </button>
             )}
-            {isReady ? (
-                // 出力できる状態は「情報」であって操作ではない（強制遷移しない）
-                <div className="text-sm font-semibold text-emerald-300">
+            {isReady || isWaiting ? (
+                // 出力できる状態・処理中は「情報」であって操作ではない（強制遷移しない）
+                <div className={`text-sm font-semibold ${isReady ? 'text-emerald-300' : 'text-blue-200'}`}>
                     {nextAction.label_ja}
                     {nextAction.hint_ja && (
                         <div className="mt-1 text-xs font-normal text-gray-300 leading-snug">{nextAction.hint_ja}</div>
@@ -185,6 +202,14 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                         </ul>
                     )}
                 </>
+            )}
+            {showPending && (
+                <button
+                    type="button"
+                    data-testid="resume-import"
+                    onClick={() => onOpenImportWizard(pending.drawing_id)}
+                    className="mt-2 w-full text-left text-xs leading-snug text-blue-200 hover:text-blue-100 underline decoration-dotted"
+                >取込の途中の図面があります：{pending.filename}（続きを開く）</button>
             )}
         </div>
     );

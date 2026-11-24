@@ -4,7 +4,7 @@
  */
 import { confirmationReview, needsEvidenceRegistration } from '@/features/reading-review/readingReviewModel';
 import { create } from 'zustand';
-import { membersApi, calculationApi, projectsApi } from '@/services/api';
+import { membersApi, calculationApi, projectsApi, type NextAction } from '@/services/api';
 import { toast } from 'sonner';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { memberFieldLabel } from '@/constants/memberFieldLabels';
@@ -283,6 +283,14 @@ interface ProjectState {
     // 質問の一覧（C4・2026-11-22）。ヘッダーの「その他」から開き、行から今ある画面へ移る
     questionListOpen: boolean;
     setQuestionListOpen: (open: boolean) => void;
+    // 図面一括取込の画面（2026-11-24）。サイドバー・次の一手・部材 0 件の案内から開く。drawingId はその図面の続きから
+    importWizardOpen: boolean;
+    importWizardDrawingId: string | null;
+    openImportWizard: (drawingId?: string | null) => void;
+    closeImportWizard: () => void;
+    /** 次の一手（サイドバーの案内が取った結果）。部材 0 件の案内が同じ物を使う（積算準備を取り直さない） */
+    nextStep: NextStep | null;
+    setNextStep: (step: NextStep | null) => void;
     /** 積算準備を取り直す合図。値の変化だけに意味がある（チップと次の一手の両方が取り直す） */
     readinessRevision: number;
     bumpReadiness: () => void;
@@ -295,6 +303,13 @@ interface ProjectState {
     applyBottomFacePolicy: (
         targets: BottomFacePolicyTarget[], policy: BottomFacePolicy | null,
     ) => Promise<BottomFacePolicyResult>;
+}
+
+export interface NextStep {
+    projectId: string;
+    action: NextAction;
+    /** 積算準備が「部材がありません」と答えた（読み込み中の空の一覧と取り違えない） */
+    noMembers: boolean;
 }
 
 export type BottomFacePolicy = 'exclude' | 'include' | 'base';
@@ -1036,7 +1051,10 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             if (project?.id !== get().currentProject?.id) {
                 clearHistory();
                 // 別の案件へ移ったら、前の案件の積算の設定・見落としの疑いの画面を開いたままにしない
-                set({ calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, questionListOpen: false });
+                set({
+                    calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, questionListOpen: false,
+                    importWizardOpen: false, importWizardDrawingId: null, nextStep: null,
+                });
             }
             set({ currentProject: project });
             // Reset calculation state when project changes
@@ -1413,6 +1431,15 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         setWallQuestionsOpen: (open) => set({ wallQuestionsOpen: open }),
         questionListOpen: false,
         setQuestionListOpen: (open) => set({ questionListOpen: open }),
+        importWizardOpen: false,
+        importWizardDrawingId: null,
+        openImportWizard: (drawingId) => set({ importWizardOpen: true, importWizardDrawingId: drawingId ?? null }),
+        // 閉じたら積算準備を取り直す（図面の保管・頁の判定が済んだ分を、次の一手と続きの目印に出す）
+        closeImportWizard: () => set(s => ({
+            importWizardOpen: false, importWizardDrawingId: null, readinessRevision: s.readinessRevision + 1,
+        })),
+        nextStep: null,
+        setNextStep: (step) => set({ nextStep: step }),
         readinessRevision: 0,
         bumpReadiness: () => set(s => ({ readinessRevision: s.readinessRevision + 1 })),
         reloadFloorMembers: async (floorIds) => {

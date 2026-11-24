@@ -18,6 +18,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from src.api.deps import APPROVED_STATUS, get_current_org_id, get_current_user, get_db, require_floor_editable
 from src.api.members import verify_floor_access
+from src.config import settings as app_settings
 from src.core.permissions import Role, has_permission
 from src.db.models import FLOOR_SCOPE_COMMON, Drawing, Floor, Member, MemberSchedule, Project, User
 from src.services.drawing_service import DrawingService
@@ -215,7 +216,9 @@ async def reading_review(
             "missing_summary": unplaced_labels.summary(
                 open_items, dismissed, checked=bool(words) and overlay is not None and bool(members)),
             "dismiss_reasons": unplaced_labels.DEFAULT_DISMISS_REASON,
-            "page_member_ids": [str(member["id"]) for member in page_members]}
+            "page_member_ids": [str(member["id"]) for member in page_members],
+            # 「AI で試す範囲を選ぶ」を使える環境か。使えない環境では画面に出さない（開発中の文言を見せない・2026-11-24）
+            "local_trial_available": app_settings.LOCAL_TRIAL_LIVE_ENABLED}
 
 
 class DismissLabelBody(BaseModel):

@@ -214,11 +214,22 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
 });
 
 describe('ReadingReview local trial size boundary', () => {
+    // 試す範囲の欄は、使えるようにした環境（サーバの設定）だけに出る（2026-11-24）
+    beforeEach(() => { mocks.review.mockResolvedValue({ ...review('current'), local_trial_available: true }); });
+    it.each([false, undefined])('使えない環境（%s）では欄も開発中の文言も出さない', async available => {
+        mocks.review.mockResolvedValue({ ...review('current'), local_trial_available: available });
+        render(<ReadingReview projectId="p1" />); await tick();
+        expect(screen.queryByLabelText('AI局所試験の準備情報')).toBeNull();
+        expect(document.body.textContent).not.toMatch(/実送信不可|実承認未取得|費用上限未検証|局所試験/);
+    });
     function chooseLarge() {
         fireEvent.click(screen.getByRole('radio', { name: /^大 / }));
         expect(screen.getByLabelText('選択内容の確認')).toHaveTextContent('選択：大');
     }
-    function expectUnset() {
+    // 欄は読取の答えが届くまで出ない。切り替えた直後に前の選択が見えず、届いた後も未選択のままであること
+    async function expectUnset() {
+        expect(screen.queryByText(/選択：大/)).toBeNull();
+        await tick();
         expect(screen.getByLabelText('選択内容の確認')).toHaveTextContent('選択：未選択');
         screen.getAllByRole('radio').forEach(radio => expect(radio).not.toBeChecked());
     }
@@ -226,16 +237,16 @@ describe('ReadingReview local trial size boundary', () => {
         const ui = render(<ReadingReview projectId="p1" />); await tick(); chooseLarge();
         const original = mocks.user;
         mocks.user = { ...mocks.user, [field]: 'new-identity' };
-        ui.rerender(<ReadingReview projectId="p1" />); expectUnset(); await tick();
+        ui.rerender(<ReadingReview projectId="p1" />); await expectUnset();
         mocks.user = original;
-        ui.rerender(<ReadingReview projectId="p1" />); expectUnset(); await tick();
+        ui.rerender(<ReadingReview projectId="p1" />); await expectUnset();
     });
     it('drops the choice on project, floor and input-only changes', async () => {
         const ui = render(<ReadingReview projectId="p1" />); await tick(); chooseLarge();
-        state('p2'); ui.rerender(<ReadingReview projectId="p2" />); expectUnset(); await tick(); chooseLarge();
-        state('p2', 'f2'); ui.rerender(<ReadingReview projectId="p2" />); expectUnset(); await tick(); chooseLarge();
+        state('p2'); ui.rerender(<ReadingReview projectId="p2" />); await expectUnset(); chooseLarge();
+        state('p2', 'f2'); ui.rerender(<ReadingReview projectId="p2" />); await expectUnset(); chooseLarge();
         state('p2', 'f2', [{ ...member, properties: { source_drawing_id: 'new' } }]);
-        ui.rerender(<ReadingReview projectId="p2" />); expectUnset(); await tick();
+        ui.rerender(<ReadingReview projectId="p2" />); await expectUnset();
     });
     it('does not issue reads, writes or quantity actions when switching size', async () => {
         const ui = render(<ReadingReview projectId="p1" />); await tick();

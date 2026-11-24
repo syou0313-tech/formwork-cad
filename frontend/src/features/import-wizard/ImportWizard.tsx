@@ -1,7 +1,9 @@
 /**
  * 図面一括取込ウィザード（WS-F・2026-07-31 import-trust プラン）
  *
- * 4ステップ: ①図面選択 → ②頁の役割（AI判定を人間が修正） → ③実行確認 → ④進捗
+ * 3ステップ: ①図面選択 → ②頁の確認と読み取りの開始 → ③進捗
+ * - 2026-11-24: 頁の役割と実行の確認を 1 つの画面にまとめた（判定の後に押す所は「読み取りを始める」の 1 つ）。
+ *   判定が済んだ図面は、AI を使わずに続きから開ける（窓を閉じても始めからにならない）
  * - 全画面幅モーダル（max-w-6xl）・横並びレイアウト（縦スタック禁止ルール準拠）
  * - AI判定は初期値であって固定でない（人間の修正が常に勝つ）
  * - 2026-11-11: 頁の役割と階を最初から入れておく（図名・階の表記から）。案件に無い階は、
@@ -36,6 +38,7 @@ import {
 import {
     type Role, matchFloor, missingFloors, parseElevation, toRole, unassignedPlanPages,
 } from './pagePlan';
+import { clearPageEdits, loadPageEdits, readingMinutes, savePageEdits } from './importDraft';
 
 // 頁判定の待ち方。通常は数十秒で終わる
 const CLASSIFY_POLL_INTERVAL_MS = 2000;
@@ -76,7 +79,7 @@ interface PageRow {
 }
 
 interface WizardState {
-    step: 1 | 2 | 3 | 4;
+    step: 1 | 2 | 3;
     drawingId: string | null;
     pages: PageRow[];
     mode: 'replace' | 'append';
@@ -135,7 +138,11 @@ const verticalSuggestionOf = (settings: Record<string, unknown> | undefined): { 
         ? { value: suggested.value, reason: typeof suggested.reason === 'string' ? suggested.reason : '' } : null;
 };
 
-export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+export const ImportWizard: React.FC<{
+    onClose: () => void;
+    /** 続きから始める図面（頁の判定が済んでいれば、頁の確認の画面から開く） */
+    initialDrawingId?: string | null;
+}> = ({ onClose, initialDrawingId = null }) => {
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
 
@@ -148,6 +155,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     useEffect(() => { latestFloors.current = projectFloors; }, [projectFloors]);
     const aiStatus = useAiStatus();
     const activeImportTask = useProjectStore(s => s.activeImportTask);
+    const nextStep = useProjectStore(s => s.nextStep);
     const importInProgress = !!activeImportTask
         && activeImportTask.projectId === currentProject?.id
         && activeImportTask.status !== 'COMPLETED'
@@ -157,21 +165,39 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     });
     useEffect(() => { latestPages.current = state.pages; }, [state.pages]);
     // 開き直し・通信断の間も、既存の取込を追跡し新しい取込を重ねない。
-    const visibleStep = importInProgress ? 4 : state.step;
+    const visibleStep = importInProgress ? 3 : state.step;
 
     // ---- 図面一覧（Step1） ----
-    type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number };
+    type DrawingRow = {
+        id: string; filename: string; page_count: number; size_bytes: number;
+        /** 頁の判定の結果（済んでいなければ null） */
+        page_roles?: unknown[] | null;
+    };
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [uploading, setUploading] = useState(false);
     const [draggingFile, setDraggingFile] = useState(false);
     const [scheduleTotal, setScheduleTotal] = useState<number | null>(null);
     const selectedDrawing = drawings.find(d => d.id === state.drawingId) ?? null;
+    const selectedRoles = selectedDrawing?.page_roles ?? null;
+
+    // 開いた時に 1 回だけ: 続きから始める図面（指定が無ければ、1 件だけの図面）を選んでおく
+    const opened = useRef(false);
+    const openAt = (rows: DrawingRow[]) => {
+        if (opened.current) return;
+        opened.current = true;
+        const target = rows.find(d => d.id === initialDrawingId) ?? (rows.length === 1 ? rows[0] : null);
+        if (!target) return;
+        dispatch({ type: 'SET_DRAWING', drawingId: target.id });
+        if (target.id === initialDrawingId && target.page_roles) showSavedRoles(target);
+    };
 
     const refresh = async () => {
         if (!currentProject) return;
         try {
             const data = await drawingsApi.list(currentProject.id);
-            setDrawings(data.drawings ?? []);
+            const rows: DrawingRow[] = data.drawings ?? [];
+            setDrawings(rows);
+            openAt(rows);
         } catch (e) { notifyApiError(e, { fallback: '保管済み図面の一覧を取得できませんでした' }); }
         try {
             const s = await schedulesApi.list(currentProject.id);
@@ -232,6 +258,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         const toastId = toast.loading(`図面を保管中…（${(file.size / 1024 / 1024).toFixed(1)}MB）`);
         try {
             const res = await drawingsApi.upload(currentProject.id, file);
+            opened.current = true;
             await refresh();
             dispatch({ type: 'SET_DRAWING', drawingId: res.id });
             toast.success(res.message ?? '図面を保管しました', { id: toastId });
@@ -243,7 +270,11 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     };
 
     // ---- 頁分類（Step2 遷移時） ----
-    const [classifying, setClassifying] = useState(false);
+    // 判定している図面。待っている間に別の図面を選んだら、届いた判定をその図面へ入れない
+    const [classifyingId, setClassifyingId] = useState<string | null>(null);
+    const classifying = classifyingId !== null && classifyingId === state.drawingId;
+    const latestDrawingId = useRef<string | null>(null);
+    useEffect(() => { latestDrawingId.current = state.drawingId; }, [state.drawingId]);
 
     const startClassify = async () => {
         if (!currentProject) {
@@ -258,8 +289,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             toast.error('図面を選択してください');
             return;
         }
+        const drawing = selectedDrawing;
+        const applyClassification = (aiPages: any[] | null) => {
+            if (latestDrawingId.current === drawing.id) applyRoles(drawing, aiPages);
+        };
         dispatch({ type: 'GO', step: 2 });
-        setClassifying(true);
+        setClassifyingId(drawing.id);
         try {
             const res = await drawingsApi.classifyPages(currentProject.id, state.drawingId);
             // 過去の判定キャッシュがあれば即時表示し、新判定は完了後に上書き
@@ -312,13 +347,20 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             toast.warning(`AI判定を実行できませんでした（${formatApiError(e)}）。全頁を手動で選択してください`);
             applyClassification(null);
         } finally {
-            setClassifying(false);
+            setClassifyingId(id => (id === drawing.id ? null : id));
         }
     };
 
-    const applyClassification = (aiPages: any[] | null) => {
-        if (!selectedDrawing) return;
-        const count = selectedDrawing.page_count;
+    // 判定が済んだ図面を、AI を使わずに開く（前に開いた時の判定の結果と、人の直しの控えから）
+    const showSavedRoles = (drawing: DrawingRow) => {
+        if (!drawing.page_roles) return;
+        applyRoles(drawing, drawing.page_roles as any[]);
+        dispatch({ type: 'GO', step: 2 });
+    };
+
+    const applyRoles = (drawing: DrawingRow, aiPages: any[] | null) => {
+        const count = drawing.page_count;
+        const edits = loadPageEdits(drawing.id, latestFloors.current);
         const byPage = new Map<number, any>((aiPages ?? []).map(p => [p.page, p]));
         // 伏図が 1 枚だけの図面（基礎伏図 1 枚など）は、これまでどおり今見ている階を初期値にする。
         // 伏図が複数ある図面で階が合わない頁を今見ている階へ入れると、別の階の部材が重なって入る
@@ -327,10 +369,11 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             const p = i + 1;
             const ai = byPage.get(p);
             const prev = latestPages.current.find(r => r.page === p);
+            const edit = prev ? undefined : edits.get(p);   // 前に開いた時の人の直し（この画面で直した物が勝つ）
             // 新しい判定が届かなかった時（失敗・停止）は、いま表示している頁をそのまま残す
             // （前回の判定の控えを表示していた場合に、70 頁ぶんの仕分けを白紙に戻さない）
             if (aiPages === null && prev) return prev;
-            const kept = prev?.touched ? prev : null;   // 人が直した頁だけ、前の値を残す
+            const kept = prev?.touched ? prev : edit ?? null;   // 人が直した頁だけ、前の値を残す
             const floorLabel: string | null = ai?.floor_label ?? null;
             // 伏図の階: 図面の階の表記（2階・R階）に合う案件の階を最初から入れる。合う階が無い時は未選択
             // （今見ている階へ黙って入れない）。階の表記が無い頁と、伏図が 1 枚だけの図面は、今見ている階を初期値にする
@@ -358,7 +401,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         dispatch({ type: 'SET_PAGES', pages: rows });
     };
 
-    // ---- 実行（Step3 → Step4） ----
+    // 人の直しを控える（窓を閉じても、続きを開いた時に戻せるように）
+    useEffect(() => {
+        if (state.drawingId) savePageEdits(state.drawingId, state.pages);
+    }, [state.drawingId, state.pages]);
+
+    // ---- 実行（Step2 → Step3） ----
     const plan = useMemo(() => ({
         schedules: state.pages.filter(p => p.role === 'SCHEDULE'),
         columnKeys: state.pages.filter(p => p.role === 'COLUMN_KEY'),
@@ -441,7 +489,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             toast.error('図面を選択してください');
             return;
         }
-        const toastId = toast.loading('一括取込を開始しています…');
+        const toastId = toast.loading('図面の読み取りを始めています…');
         try {
             if (unassigned.length > 0) {
                 toast.error(`階が決まっていない伏図の頁があります（p${unassigned.join(', p')}）`, { id: toastId });
@@ -469,7 +517,8 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 taskId: res.task_id, projectId: currentProject.id,
                 floorId: currentFloorId, toastId,
             });
-            dispatch({ type: 'GO', step: 4 });
+            clearPageEdits(state.drawingId);
+            dispatch({ type: 'GO', step: 3 });
         } catch (e: any) {
             notifyApiError(e, { id: toastId });
         }
@@ -478,6 +527,18 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     if (!currentProject) return null;
     if (typeof document === 'undefined') return null;
     const floors = projectFloors;
+
+    // 既にある部材（置き換え・追記を選ぶ必要があるか）。部材が 1 つも無い案件では選ばせない
+    // （「無い」は積算準備の答えで確かめる。部材の一覧を読み込む前の空と取り違えない）
+    const hasMembers = !(nextStep?.projectId === currentProject.id && nextStep.noMembers)
+        || floors.some(f => f.members?.some(m => !m.is_deleted));
+    const readCount = plan.plans.length + plan.schedules.length + plan.columnKeys.length;
+    const [minMinutes, maxMinutes] = readingMinutes(plan.plans.length, plan.schedules.length, plan.columnKeys.length);
+    // 押せない理由は 1 つだけ、直す順に出す
+    const blockedReason = classifying ? '頁の判定が終わると押せます'
+        : unassigned.length > 0 ? `階が決まっていない伏図の頁があります（p${unassigned.join(', p')}）`
+        : readCount === 0 ? '読み取る頁がありません。頁の種類で「伏図」を選んでください'
+        : aiStatus.blocked ? 'AI の読み取りは今使えません' : null;
 
     const stepChip = (n: WizardState['step'], label: string) => (
         <div className={`flex items-center gap-1.5 ${visibleStep === n ? 'text-indigo-300 font-bold' : 'text-gray-500'}`}>
@@ -499,23 +560,22 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 <div className="flex items-center gap-6 px-5 py-3 border-b border-gray-700 shrink-0">
                     <h2 className="text-lg font-bold shrink-0">📚 図面一括取込</h2>
                     <div className="flex items-center gap-4 flex-1">
-                        {stepChip(1, '図面選択')}
+                        {stepChip(1, '図面を選ぶ')}
                         <div className="h-px w-6 bg-gray-600" />
-                        {stepChip(2, '頁の役割')}
+                        {stepChip(2, '頁を確かめて読み取りを始める')}
                         <div className="h-px w-6 bg-gray-600" />
-                        {stepChip(3, '実行確認')}
-                        <div className="h-px w-6 bg-gray-600" />
-                        {stepChip(4, '進捗')}
+                        {stepChip(3, '進み具合')}
                     </div>
                     <button onClick={onClose}
-                        title="閉じる（実行中の取込は右下カードで追えます）"
+                        aria-label="図面一括取込を閉じる"
+                        title="閉じる（読み取り中は右下のカードで追えます。始める前なら、案件の画面の「次にすること」から続きを開けます）"
                         className="text-gray-400 hover:text-white text-xl">✕</button>
                 </div>
 
                 {/* 本体: 左カラム + メイン領域（スクロールはメイン内のみ） */}
                 <div className="flex flex-1 min-h-0">
-                    {/* 左カラム */}
-                    {visibleStep !== 4 && <div className="w-64 shrink-0 border-r border-gray-700 p-4 space-y-3 overflow-y-auto">
+                    {/* 左カラム（図面を選ぶ時だけ。頁の確認では右に読み取りの内容を出す） */}
+                    {visibleStep === 1 && <div className="w-64 shrink-0 border-r border-gray-700 p-4 space-y-3 overflow-y-auto">
                         <div className="text-xs text-gray-400">保管済み図面</div>
                         {drawings.length === 0 && (
                             <div className="text-xs text-gray-500">まだ保管された図面がありません</div>
@@ -529,7 +589,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         : 'border-gray-700 hover:bg-gray-800 text-gray-300'}`}>
                                 📁 {d.filename}
                                 <span className="block text-gray-500">
-                                    全{d.page_count}頁・{(d.size_bytes / 1024 / 1024).toFixed(1)}MB
+                                    全{d.page_count}頁・{(d.size_bytes / 1024 / 1024).toFixed(1)}MB{d.page_roles ? '・頁の判定済み' : ''}
                                 </span>
                             </button>
                         ))}
@@ -573,12 +633,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         </div>
                         <div className="pt-2 border-t border-gray-700 text-xs text-gray-400">
                             断面リスト（符号表）の登録:{' '}
-                            <span className={scheduleTotal === 0 ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
+                            <span className={scheduleTotal ? 'text-emerald-400' : 'text-gray-300'}>
                                 {scheduleTotal ?? '—'} 符号
                             </span>
                             {scheduleTotal === 0 && (
-                                <div className="text-amber-400/80 mt-1">
-                                    断面リストの頁を「断面リスト（符号表）」に指定すると先に読み取ります
+                                <div className="text-gray-400 mt-1">
+                                    断面リストの頁があれば先に読み取ります。無い図面は、伏図だけで読み取れます
                                 </div>
                             )}
                         </div>
@@ -597,19 +657,37 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         JWWは原本のままAI読取できます。DWGはDXFまたはPDFへ書き出してください。
                                     </span>
                                 </div>
-                                <button
-                                    disabled={!state.drawingId || aiStatus.blocked}
-                                    onClick={startClassify}
-                                    className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
-                                    選択した図面の頁を判定する →
-                                </button>
+                                {selectedDrawing && selectedRoles ? (
+                                    <div className="flex items-center gap-4">
+                                        <button
+                                            onClick={() => showSavedRoles(selectedDrawing)}
+                                            className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 text-sm font-bold">
+                                            頁の確認へ進む（判定済み）→
+                                        </button>
+                                        <button
+                                            disabled={aiStatus.blocked}
+                                            onClick={startClassify}
+                                            className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-40">
+                                            頁をもう一度判定する
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <button
+                                        disabled={!state.drawingId || aiStatus.blocked}
+                                        onClick={startClassify}
+                                        className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
+                                        選択した図面の頁を判定する →
+                                    </button>
+                                )}
                             </div>
                         )}
 
                         {visibleStep === 2 && (
                             <div className="space-y-3">
                                 <div className="flex items-center gap-3 text-sm">
-                                    <span className="font-bold text-indigo-300">頁の役割を確認・修正してください</span>
+                                    <span className="font-bold text-indigo-300">
+                                        頁の種類と階を確かめて、右下の「読み取りを始める」を押してください
+                                    </span>
                                     {classifying && (
                                         <span className="text-xs text-gray-400 flex items-center gap-1.5">
                                             <span className="animate-spin h-3 w-3 border-2 border-indigo-400 border-t-transparent rounded-full" />
@@ -672,7 +750,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         )}
                                     </div>
                                 )}
-                                <div className="grid grid-cols-4 xl:grid-cols-5 gap-3">
+                                <div className="grid grid-cols-3 xl:grid-cols-4 gap-3">
                                     {visiblePages.map(p => (
                                         <div key={p.page}
                                             className={`rounded border p-2 space-y-1.5
@@ -764,138 +842,10 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         </div>
                                     ))}
                                 </div>
-                                <div className="flex justify-between pt-2">
-                                    <button onClick={() => dispatch({ type: 'GO', step: 1 })}
-                                        className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
-                                    <div className="flex items-center gap-3">
-                                        {unassigned.length > 0 && (
-                                            <span className="text-xs text-amber-300">
-                                                階が決まっていない伏図の頁があります（p{unassigned.join(', p')}）
-                                            </span>
-                                        )}
-                                        <button
-                                            disabled={(classifying && state.pages.length === 0) || unassigned.length > 0}
-                                            onClick={() => dispatch({ type: 'GO', step: 3 })}
-                                            className="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
-                                            実行内容の確認 →
-                                        </button>
-                                    </div>
-                                </div>
                             </div>
                         )}
 
                         {visibleStep === 3 && (
-                            <div className="space-y-4 max-w-3xl">
-                                <div className="text-sm font-bold text-indigo-300">この内容で実行します</div>
-
-                                {/* AIが判定できなかった頁は、対象外へ黙って流さず必ず名指しで見せる。
-                                    伏図が1頁落ちるとその階の数量がまるごとゼロになる */}
-                                {unclassified.length > 0 && (
-                                    <div className="rounded border border-red-500 bg-red-900/20 p-3 text-sm">
-                                        <div className="font-bold text-red-300">
-                                            ⚠ AIが種類を判定できなかった頁が {unclassified.length} 件あります
-                                            （p{unclassified.map(p => p.page).join(', p')}）
-                                        </div>
-                                        <div className="text-xs text-gray-300 mt-1">
-                                            この頁が伏図だった場合、その階の数量はゼロのままになります。
-                                            前の手順に戻って種類を選ぶか、対象外でよいか確認してください。
-                                        </div>
-                                        {unclassified[0].aiError && (
-                                            <div className="text-xs text-gray-400 mt-1">理由: {unclassified[0].aiError}</div>
-                                        )}
-                                    </div>
-                                )}
-                                <div className="grid grid-cols-3 gap-3 text-sm">
-                                    <div className="rounded border border-amber-600/50 bg-amber-900/10 p-3">
-                                        <div className="font-bold text-amber-300 mb-1">① 断面リスト（符号表）を先に読取</div>
-                                        {plan.schedules.length === 0
-                                            ? <div className="text-xs text-gray-500">なし{(scheduleTotal ?? 0) === 0 && '（⚠ 符号表未登録のまま伏図を拾います）'}</div>
-                                            : plan.schedules.map(p => (
-                                                <div key={p.page} className="text-xs">
-                                                    p{p.page} → 断面の階:{' '}
-                                                    {floors.find(f => f.id === p.scheduleFloorId)?.name ?? '共通'}
-                                                    {p.title ? ` ${p.title}` : ''}
-                                                </div>
-                                            ))}
-                                        {plan.columnKeys.length > 0 && (
-                                            <div className="mt-2 pt-2 border-t border-amber-600/30 text-xs">
-                                                <span className="text-amber-200">続けて、柱の符号の図から柱の符号を読取: </span>
-                                                p{plan.columnKeys.map(p => p.page).join(', p')}
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="rounded border border-indigo-600/50 bg-indigo-900/10 p-3">
-                                        <div className="font-bold text-indigo-300 mb-1">② 伏図を順に取込</div>
-                                        {plan.plans.length === 0
-                                            ? <div className="text-xs text-red-400">なし（1頁も取り込みません）</div>
-                                            : plan.plans.map(p => (
-                                                <div key={p.page} className="text-xs">
-                                                    p{p.page} → {floors.find(f => f.id === p.floorId)?.name ?? '?'}
-                                                </div>
-                                            ))}
-                                    </div>
-                                    <div className="rounded border border-gray-700 p-3">
-                                        <div className="font-bold text-gray-400 mb-1">対象外</div>
-                                        {plan.skips.map(p => <div key={p.page} className="text-xs text-gray-500">p{p.page}</div>)}
-                                    </div>
-                                </div>
-
-                                <div className="rounded border border-gray-700 p-3 space-y-1.5 text-sm">
-                                    <div className="text-xs text-gray-400">既存部材の扱い（各階の最初の伏図頁に適用・2頁目以降は自動で追記）</div>
-                                    <label className="flex items-center gap-2 cursor-pointer">
-                                        <input type="radio" checked={state.mode === 'replace'}
-                                            onChange={() => dispatch({ type: 'SET_MODE', mode: 'replace' })} />
-                                        <span>置き換え <span className="text-xs text-gray-500">（未確定部材を置換・確定/ロック済みは保持・直前状態は自動保存）</span></span>
-                                    </label>
-                                    <label className="flex items-center gap-2 cursor-pointer">
-                                        <input type="radio" checked={state.mode === 'append'}
-                                            onChange={() => dispatch({ type: 'SET_MODE', mode: 'append' })} />
-                                        <span>追記 <span className="text-xs text-gray-500">（既存部材を残したまま追加）</span></span>
-                                    </label>
-                                </div>
-
-                                {plan.plans.length > 0 && (
-                                    <div className="rounded border border-gray-700 p-3 space-y-1.5 text-sm">
-                                        <label htmlFor="plan-vertical-members" className="block text-xs text-gray-400">
-                                            伏図の柱・壁の階（図面の描き方で変わります）
-                                        </label>
-                                        <select id="plan-vertical-members" aria-label="伏図の柱・壁の階"
-                                            value={vertical}
-                                            onChange={e => setVertical(e.target.value as VerticalChoice)}
-                                            className="w-full rounded border border-gray-600 bg-gray-900 px-2 py-1 text-sm">
-                                            {VERTICAL_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                                        </select>
-                                        <div className="text-xs text-gray-500">
-                                            {verticalFromSuggestion
-                                                ? `前回の取込の結果から「${verticalLabel(vertical)}」を入れてあります`
-                                                    + (verticalSuggestion!.reason ? `（${verticalSuggestion!.reason}）` : '')
-                                                    + '。図面を確かめて、違う時は選び直してください。'
-                                                : vertical === 'below'
-                                                    ? '伏図から読んだ柱・壁を、1 つ下の階の部材として登録します。'
-                                                    : 'その階の伏図の柱・壁を、その階の部材として登録します。伏図が下の階の柱を描いている図面では「1 つ下の階」を選んでください。'}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="text-xs text-gray-500">
-                                    立体計算は全頁の登録後に1回だけ実行されます（頁ごとには走りません）。
-                                </div>
-
-                                <div className="flex justify-between">
-                                    <button onClick={() => dispatch({ type: 'GO', step: 2 })}
-                                        className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
-                                    <button
-                                        disabled={(plan.plans.length === 0 && plan.schedules.length === 0 && plan.columnKeys.length === 0)
-                                            || unassigned.length > 0 || aiStatus.blocked}
-                                        onClick={handleRun}
-                                        className="px-5 py-2 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-sm font-bold">
-                                        🚀 一括取込を実行
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
-                        {visibleStep === 4 && (
                             <div className="max-w-3xl space-y-3">
                                 {activeImportTask
                                     ? <ImportProgressCard />
@@ -910,6 +860,140 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                             </div>
                         )}
                     </div>
+
+                    {/* 右カラム: 読み取りの内容と、始めるボタン（判定の後に押す所はここの 1 つ） */}
+                    {visibleStep === 2 && (
+                        <aside aria-label="読み取りの内容"
+                            className="w-80 shrink-0 border-l border-gray-700 flex flex-col min-h-0">
+                            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 text-sm">
+                                <div className="font-bold text-indigo-300">この内容で読み取ります</div>
+                                <AiStatusNotice state={aiStatus} />
+
+                                {/* AIが判定できなかった頁は、対象外へ黙って流さず必ず名指しで見せる。
+                                    伏図が1頁落ちるとその階の数量がまるごとゼロになる */}
+                                {unclassified.length > 0 && (
+                                    <div className="rounded border border-red-500 bg-red-900/20 p-2 text-xs">
+                                        <div className="font-bold text-red-300">
+                                            ⚠ AIが種類を判定できなかった頁が {unclassified.length} 件あります
+                                            （p{unclassified.map(p => p.page).join(', p')}）
+                                        </div>
+                                        <div className="text-gray-300 mt-1">
+                                            この頁が伏図だった場合、その階の数量はゼロのままになります。
+                                            左で種類を選ぶか、対象外でよいか確認してください。
+                                        </div>
+                                        {unclassified[0].aiError && (
+                                            <div className="text-gray-400 mt-1">理由: {unclassified[0].aiError}</div>
+                                        )}
+                                    </div>
+                                )}
+
+                                <dl className="space-y-1.5">
+                                    {(plan.schedules.length > 0 || plan.columnKeys.length > 0) && (
+                                        <div className="rounded border border-amber-600/50 bg-amber-900/10 p-2">
+                                            <dt className="font-bold text-amber-300">先に、断面リスト・柱の符号の図</dt>
+                                            {plan.schedules.map(p => (
+                                                <dd key={p.page} className="text-xs">
+                                                    p{p.page} → 断面の階:{' '}
+                                                    {floors.find(f => f.id === p.scheduleFloorId)?.name ?? '共通'}
+                                                    {p.title ? ` ${p.title}` : ''}
+                                                </dd>
+                                            ))}
+                                            {plan.columnKeys.length > 0 && (
+                                                <dd className="text-xs">
+                                                    <span className="text-amber-200">柱の符号の図から柱の符号を読取: </span>
+                                                    p{plan.columnKeys.map(p => p.page).join(', p')}
+                                                </dd>
+                                            )}
+                                        </div>
+                                    )}
+                                    <div className="rounded border border-indigo-600/50 bg-indigo-900/10 p-2">
+                                        <dt className="font-bold text-indigo-300">伏図から部材を拾う</dt>
+                                        {plan.plans.length === 0
+                                            ? <dd className="text-xs text-amber-300">なし（部材は入りません）</dd>
+                                            : plan.plans.map(p => (
+                                                <dd key={p.page} className="text-xs">
+                                                    p{p.page} → {floors.find(f => f.id === p.floorId)?.name
+                                                        ?? (p.floorLabel ? `${p.floorLabel}（未選択）` : '未選択')}
+                                                </dd>
+                                            ))}
+                                        {plan.plans.length > 0 && plan.schedules.length === 0 && scheduleTotal === 0 && (
+                                            <dd className="mt-1 text-xs text-gray-400">
+                                                断面リスト（符号表）は無いので、寸法は伏図に書かれた値だけで読みます
+                                            </dd>
+                                        )}
+                                    </div>
+                                    {plan.skips.length > 0 && (
+                                        <div className="text-xs text-gray-400">読まない頁: {plan.skips.length} 頁</div>
+                                    )}
+                                </dl>
+
+                                {hasMembers && plan.plans.length > 0 && (
+                                    <fieldset className="rounded border border-gray-700 p-2 space-y-1.5">
+                                        <legend className="px-1 text-xs text-gray-400">今ある部材の扱い（階ごと）</legend>
+                                        <label className="flex items-start gap-2 cursor-pointer">
+                                            <input type="radio" className="mt-1" checked={state.mode === 'replace'}
+                                                onChange={() => dispatch({ type: 'SET_MODE', mode: 'replace' })} />
+                                            <span>置き換え <span className="block text-xs text-gray-400">
+                                                未確定の部材を入れ替え。確定・ロック済みは残す。直前の状態は自動保存</span></span>
+                                        </label>
+                                        <label className="flex items-start gap-2 cursor-pointer">
+                                            <input type="radio" className="mt-1" checked={state.mode === 'append'}
+                                                onChange={() => dispatch({ type: 'SET_MODE', mode: 'append' })} />
+                                            <span>追記 <span className="block text-xs text-gray-400">今ある部材を残したまま追加</span></span>
+                                        </label>
+                                    </fieldset>
+                                )}
+
+                                {plan.plans.length > 0 && (
+                                    <div className="rounded border border-gray-700 p-2 space-y-1">
+                                        <label htmlFor="plan-vertical-members" className="block text-xs text-gray-400">
+                                            伏図の柱・壁の階（ふつうはこのまま）
+                                        </label>
+                                        <select id="plan-vertical-members" aria-label="伏図の柱・壁の階"
+                                            value={vertical}
+                                            onChange={e => setVertical(e.target.value as VerticalChoice)}
+                                            className="w-full rounded border border-gray-600 bg-gray-900 px-2 py-1 text-xs">
+                                            {VERTICAL_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                                        </select>
+                                        <div className="text-xs text-gray-400">
+                                            {verticalFromSuggestion
+                                                ? `前回の取込の結果から「${verticalLabel(vertical)}」を入れてあります`
+                                                    + (verticalSuggestion!.reason ? `（${verticalSuggestion!.reason}）` : '')
+                                                    + '。図面を確かめて、違う時は選び直してください。'
+                                                : vertical === 'below'
+                                                    ? '伏図から読んだ柱・壁を、1 つ下の階の部材として登録します。'
+                                                    : 'その階の伏図の柱・壁を、その階の部材として登録します。伏図が下の階の柱を描いている図面では「1 つ下の階」を選んでください。'}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="shrink-0 border-t border-gray-700 p-4 space-y-2">
+                                {readCount > 0 && (
+                                    <p className="text-xs text-gray-300" data-testid="reading-estimate">
+                                        AI が図面を読んで部材を入れ、続けて計算します。
+                                        かかる時間の目安は <b className="text-white">約 {minMinutes}〜{maxMinutes} 分</b>。
+                                        この窓を閉じても続きます。
+                                    </p>
+                                )}
+                                <button
+                                    disabled={blockedReason !== null}
+                                    onClick={handleRun}
+                                    className="w-full px-4 py-2.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-base font-bold">
+                                    読み取りを始める ▶
+                                </button>
+                                {blockedReason && (
+                                    <p className="text-xs text-amber-300" role="status">{blockedReason}</p>
+                                )}
+                                <div className="flex items-center justify-between">
+                                    <button onClick={() => dispatch({ type: 'GO', step: 1 })}
+                                        className="px-2 py-1 rounded border border-gray-600 text-xs text-gray-300 hover:bg-gray-800">← 図面を選び直す</button>
+                                    <button disabled={classifying || aiStatus.blocked} onClick={startClassify}
+                                        className="px-2 py-1 rounded border border-gray-600 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-40">頁をもう一度判定する</button>
+                                </div>
+                            </div>
+                        </aside>
+                    )}
                 </div>
             </div>
         </div>,

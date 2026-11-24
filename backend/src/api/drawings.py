@@ -102,7 +102,8 @@ async def list_drawings(
         select(Drawing).where(Drawing.project_id == project_id)
         .order_by(Drawing.created_at.desc())
     )).scalars().all()
-    return {"total": len(rows), "drawings": [_row(r) for r in rows]}
+    # page_roles: 頁の判定の結果。取込の画面が、AI を使わずに続きから開く（2026-11-24）
+    return {"total": len(rows), "drawings": [{**_row(r), "page_roles": r.page_roles} for r in rows]}
 
 
 @router.get("/projects/{project_id}/drawings/{drawing_id}/pages/{page}/thumbnail")

@@ -269,6 +269,17 @@ export interface ReadinessItem {
     floors?: SharedElevationFloor[];
     /** watch_suspicions の項目だけが持つ（見落としの疑いの合計） */
     totals?: WatchTotals;
+    /** drawing_stored の項目だけが持つ: 頁の判定だけ済んで取り込んでいない図面（続きから始める所） */
+    pending_import?: PendingImport | null;
+    import_running?: boolean;
+}
+
+export interface PendingImport {
+    drawing_id: string;
+    filename: string;
+    plan_pages: number;
+    schedule_pages: number;
+    column_key_pages: number;
 }
 
 // 見張り（見落としの疑い・2026-11-12・計画の追記 9）。判定はサーバー（AI を使わない純関数）が持つ
@@ -486,13 +497,15 @@ export const watchApi = {
 };
 // 次の一手（U1・操作簡素化 2026-08-10）。判定はサーバ（derive_next_action）が持つ。
 // target はフロントの遷移先の語彙: import_wizard=一括取込を開く / calculate=積算実行 /
-// warnings=警告一覧をその場で見せる / export=出力できる状態（情報のみ）
+// warnings=警告一覧をその場で見せる / export=出力できる状態（情報のみ） / wait=処理が動いている（情報のみ）
 export interface NextAction {
     key: string;
-    target: 'import_wizard' | 'calculate' | 'warnings' | 'export';
+    target: 'import_wizard' | 'calculate' | 'warnings' | 'export' | 'wait';
     label_ja: string;
     hint_ja?: string | null;
     count?: number;
+    /** 図面一括取込を開く時に、続きから始める図面 */
+    drawing_id?: string;
 }
 export const readinessApi = {
     get: async (projectId: string): Promise<{
@@ -1260,6 +1273,8 @@ export interface ReadingReviewData {
     /** 理由の種類 →「対象外にする」の理由の既定の文 */
     dismiss_reasons?: Partial<Record<MissingSymbolReason, string>>;
     page_member_ids: string[];
+    /** 「AI で試す範囲を選ぶ」を使える環境か。使えない環境では出さない */
+    local_trial_available?: boolean;
 }
 
 /** 部材になっていない符号を「対象外にする」本文。理由は必須（空は 422） */

@@ -1,0 +1,57 @@
+/**
+ * 図面一括取込の「途中の直し」の控えと、読み取りの時間の目安（2026-11-24）。
+ *
+ * 頁の判定の結果はサーバに残る（Drawing.page_roles）。人が直した役割と階は画面の中だけにあったので、
+ * 窓を閉じると消えていた。同じブラウザで続きを開いた時に戻せるよう、図面ごとに控える。
+ */
+import { type FloorRef, type Role } from './pagePlan';
+
+export interface PageEdit {
+    role: Role;
+    floorId: string | null;
+    scheduleFloorId: string | null;
+}
+
+const PREFIX = 'formwork.importWizard.';
+const ROLES: readonly Role[] = ['FLOOR_PLAN', 'SCHEDULE', 'COLUMN_KEY', 'SKIP'];
+
+/** 控えを読む。壊れた控え・案件に無くなった階は使わない */
+export function loadPageEdits(drawingId: string, floors: readonly FloorRef[]): Map<number, PageEdit> {
+    const edits = new Map<number, PageEdit>();
+    try {
+        const saved = JSON.parse(localStorage.getItem(PREFIX + drawingId) ?? '{}') as Record<string, Partial<PageEdit>>;
+        const known = (id: unknown) => typeof id === 'string' && floors.some(floor => floor.id === id) ? id : null;
+        for (const [page, edit] of Object.entries(saved ?? {})) {
+            if (!edit || !ROLES.includes(edit.role as Role)) continue;
+            edits.set(Number(page), {
+                role: edit.role as Role, floorId: known(edit.floorId), scheduleFloorId: known(edit.scheduleFloorId),
+            });
+        }
+    } catch { /* 控えが無い・読めない時は、判定の結果から始める */ }
+    return edits;
+}
+
+export function savePageEdits(
+    drawingId: string, pages: readonly (PageEdit & { page: number; touched: boolean })[],
+): void {
+    const edited = pages.filter(page => page.touched);
+    if (edited.length === 0) return;
+    try {
+        localStorage.setItem(PREFIX + drawingId, JSON.stringify(Object.fromEntries(edited.map(page => [
+            page.page, { role: page.role, floorId: page.floorId, scheduleFloorId: page.scheduleFloorId },
+        ]))));
+    } catch { /* 控えられなくても取込は続けられる */ }
+}
+
+export function clearPageEdits(drawingId: string): void {
+    try { localStorage.removeItem(PREFIX + drawingId); } catch { /* 無視 */ }
+}
+
+// 実測（2026-11-24・docs/verification/2026-11-24-reading-harness/README.md）: 伏図 1 頁の取込 5.5〜9 分、
+// 伏図 6 頁＋柱の符号の図 1 頁＋断面リスト 7 頁で 82 分
+const PLAN_MINUTES = [6, 10] as const;
+const OTHER_MINUTES = [1, 3] as const;
+
+export function readingMinutes(planPages: number, schedulePages: number, columnKeyPages: number): [number, number] {
+    return [0, 1].map(i => (planPages + columnKeyPages) * PLAN_MINUTES[i] + schedulePages * OTHER_MINUTES[i]) as [number, number];
+}

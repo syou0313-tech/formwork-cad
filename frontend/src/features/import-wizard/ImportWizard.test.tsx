@@ -54,6 +54,7 @@ const storeState = {
     },
     currentFloorId: 'floor-1',
     activeImportTask: null as ActiveImportTask | null,
+    nextStep: null as unknown,
     fetchProject: mocks.fetchProject,
 };
 
@@ -72,6 +73,7 @@ import { ImportWizard } from './ImportWizard';
 
 beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mocks.aiStatus.mockResolvedValue({
         available: true, reason: 'valid', message: '', source: 'environment', expires_at: null, expires_soon: false,
     });
@@ -155,6 +157,13 @@ describe('ImportWizardの頁判定の待ち方', () => {
         fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
         await waitFor(() => expect(mocks.classifyPages).toHaveBeenCalledOnce());
     };
+    // 手動の選択: 全頁が対象外の間は始められず、伏図を選べば始められる
+    const manualChoiceStarts = () => {
+        expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('p1 の役割'), { target: { value: 'FLOOR_PLAN' } });
+        fireEvent.change(screen.getByLabelText('p1 の階'), { target: { value: 'floor-1' } });
+        expect(screen.getByText('読み取りを始める ▶')).toBeEnabled();
+    };
     const advancePolls = (count: number) => act(async () => {
         await vi.advanceTimersByTimeAsync(POLL_MS * count);
     });
@@ -180,12 +189,13 @@ describe('ImportWizardの頁判定の待ち方', () => {
         await advancePolls(9);
         expect(mocks.toastWarning).not.toHaveBeenCalled();
         expect(screen.getByText(/AIが頁の種類を判定中/)).toBeInTheDocument();
-        expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
+        expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
+        expect(screen.getByText('頁の判定が終わると押せます')).toBeInTheDocument();
 
         await advancePolls(1);
         expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
         expect(screen.queryByText(/AIが頁の種類を判定中/)).toBeNull();
-        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+        manualChoiceStarts();
 
         const calls = mocks.getTaskStatus.mock.calls.length;
         await advancePolls(5);
@@ -223,7 +233,7 @@ describe('ImportWizardの頁判定の待ち方', () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(61 * 1000 + 2 * POLL_MS); });
         expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('5分間進んでいない'));
         expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
-        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+        manualChoiceStarts();
     });
 
     it('頁数の多い図面は、進んでいる限り 10 分を超えても待つ', async () => {
@@ -298,7 +308,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(value('2F の高さ（m）')).toBe('5');
         expect(value('基礎 の高さ（m）')).toBe('');
 
-        expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
+        expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
         expect(screen.getByText('階が決まっていない伏図の頁があります（p2, p5）')).toBeInTheDocument();
     });
 
@@ -320,9 +330,8 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(value('p2 の階')).toBe('floor-2F');
         expect(value('p5 の階')).toBe('floor-基礎');
 
-        fireEvent.click(screen.getByText('実行内容の確認 →'));
-        expect(screen.getByText(/続けて、柱の符号の図から柱の符号を読取/).parentElement!.textContent).toContain('p3');
-        fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+        expect(screen.getByText(/柱の符号の図から柱の符号を読取/).parentElement!.textContent).toContain('p3');
+        fireEvent.click(screen.getByText('読み取りを始める ▶'));
         await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
         expect(mocks.batchStart).toHaveBeenCalledWith('project-1', 'floor-1', 'drawing-1', 'replace', [
             { page: 4, role: 'SCHEDULE', floor_id: null },
@@ -342,7 +351,6 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         const toConfirm = async () => {
             storeState.currentProject.floors = ALL_FLOORS;
             await classify();
-            fireEvent.click(screen.getByText('実行内容の確認 →'));
             return screen.getByLabelText('伏図の柱・壁の階') as HTMLSelectElement;
         };
 
@@ -351,7 +359,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             expect(select.value).toBe('above');
             expect(screen.getByText(/その階の伏図の柱・壁を、その階の部材として登録します/)).toBeInTheDocument();
 
-            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            fireEvent.click(screen.getByText('読み取りを始める ▶'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
             expect(mocks.projectUpdate).not.toHaveBeenCalled();
         });
@@ -361,7 +369,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             fireEvent.change(select, { target: { value: 'below' } });
             expect(screen.getByText(/1 つ下の階の部材として登録します/)).toBeInTheDocument();
 
-            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            fireEvent.click(screen.getByText('読み取りを始める ▶'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
             expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: 'below' } });
             expect(mocks.projectUpdate.mock.invocationCallOrder[0])
@@ -373,7 +381,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             const select = await toConfirm();
             fireEvent.change(select, { target: { value: 'below' } });
 
-            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            fireEvent.click(screen.getByText('読み取りを始める ▶'));
             await waitFor(() => expect(mocks.projectUpdate).toHaveBeenCalledOnce());
             expect(mocks.batchStart).not.toHaveBeenCalled();
         });
@@ -383,7 +391,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             const select = await toConfirm();
             expect(select.value).toBe('below');
 
-            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            fireEvent.click(screen.getByText('読み取りを始める ▶'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
             expect(mocks.projectUpdate).not.toHaveBeenCalled();
         });
@@ -397,7 +405,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
                 /前回の取込の結果から「1 つ下の階の柱・壁（その階の床を支える）」を入れてあります（SC1（柱リストで 2F から始まる）は 2F の伏図に無く、3F の伏図に 1 本あります）。図面を確かめて/,
             )).toBeInTheDocument();
 
-            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            fireEvent.click(screen.getByText('読み取りを始める ▶'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
             expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: 'below' } });
         });
@@ -407,7 +415,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             const select = await toConfirm();
             fireEvent.change(select, { target: { value: 'above' } });
 
-            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            fireEvent.click(screen.getByText('読み取りを始める ▶'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
             expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: 'above' } });
         });
@@ -428,7 +436,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
         expect(screen.getByLabelText('案件に無い階').textContent).toContain('案件にまだ 1 件ありません');
         expect(value('p5 の階')).toBe('');
-        expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
+        expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
     });
 
     it('伏図が 1 枚だけの図面は、これまでどおり今見ている階が初期値（階の一覧も出さない）', async () => {
@@ -441,7 +449,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(value('p1 の役割')).toBe('FLOOR_PLAN');
         expect(value('p1 の階')).toBe('floor-1');
         expect(screen.queryByLabelText('案件に無い階')).toBeNull();
-        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+        expect(screen.getByText('読み取りを始める ▶')).toBeEnabled();
     });
 
     it('既にある階を人が選べば、階を作らずに進める', async () => {
@@ -449,7 +457,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         fireEvent.change(screen.getByLabelText('p2 の階'), { target: { value: 'floor-1' } });
         fireEvent.change(screen.getByLabelText('p5 の役割'), { target: { value: 'SKIP' } });
         expect(screen.queryByLabelText('案件に無い階')).toBeNull();
-        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+        expect(screen.getByText('読み取りを始める ▶')).toBeEnabled();
     });
 
     it('頁の多い図面では、対象外の頁を畳んで内訳を 1 行で示す（人が役割を変えた頁は畳まない）', async () => {
@@ -531,5 +539,112 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         await waitFor(() => expect(value('p3 の役割')).toBe('COLUMN_KEY'));   // 人が触っていない頁は新しい判定に従う
         expect(value('p6 の役割')).toBe('FLOOR_PLAN');                          // 人が直した頁はそのまま
         expect(value('p6 の階')).toBe('floor-1');
+    });
+});
+
+describe('ImportWizardの続きから（2026-11-24・窓を閉じても始めからにならない）', () => {
+    const FOUNDATION = [{ page: 1, role: 'FLOOR_PLAN', title: '基礎伏図', floor_label: '基礎', confidence: 0.95, ok: true, source: 'title_text' }];
+    const value = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement).value;
+    beforeEach(() => {
+        storeState.nextStep = null;
+        mocks.drawingsList.mockResolvedValue({ drawings: [
+            { id: 'drawing-1', filename: '基礎伏図.pdf', page_count: 1, size_bytes: 1024, page_roles: FOUNDATION },
+        ] });
+        mocks.batchStart.mockResolvedValue({ task_id: 'batch-1' });
+    });
+
+    it('頁の判定が済んだ図面を指定すると、AI を使わずに頁の確認から開き、1 回押せば始まる', async () => {
+        render(<ImportWizard onClose={mocks.onClose} initialDrawingId="drawing-1" />);
+        await screen.findByLabelText('p1 の役割');
+        expect(value('p1 の役割')).toBe('FLOOR_PLAN');
+        expect(value('p1 の階')).toBe('floor-1');
+        expect(screen.getByTestId('reading-estimate').textContent).toContain('約 6〜10 分');
+
+        await waitFor(() => expect(screen.getByText('読み取りを始める ▶')).toBeEnabled());
+        fireEvent.click(screen.getByText('読み取りを始める ▶'));
+        await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledWith(
+            'project-1', 'floor-1', 'drawing-1', 'replace', [{ page: 1, role: 'FLOOR_PLAN', floor_id: 'floor-1' }]));
+        expect(mocks.classifyPages).not.toHaveBeenCalled();
+    });
+
+    it('指定が無くても 1 件だけの図面は選んであり、判定済みなら判定をやり直さずに進める', async () => {
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText('頁の確認へ進む（判定済み）→'));
+        await screen.findByLabelText('p1 の役割');
+        expect(mocks.classifyPages).not.toHaveBeenCalled();
+    });
+
+    it('図面が 2 件以上ある時は、指定が無ければ勝手に選ばない', async () => {
+        mocks.drawingsList.mockResolvedValue({ drawings: [
+            { id: 'drawing-1', filename: 'a.pdf', page_count: 1, size_bytes: 1024, page_roles: FOUNDATION },
+            { id: 'drawing-2', filename: 'b.pdf', page_count: 1, size_bytes: 1024 },
+        ] });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        await screen.findByText(/b\.pdf/);
+        expect(screen.getByText('選択した図面の頁を判定する →')).toBeDisabled();
+    });
+
+    it('人が直した役割は、閉じて開き直しても残る。始めた後は控えを消す', async () => {
+        const first = render(<ImportWizard onClose={mocks.onClose} initialDrawingId="drawing-1" />);
+        await screen.findByLabelText('p1 の役割');
+        fireEvent.change(screen.getByLabelText('p1 の役割'), { target: { value: 'SCHEDULE' } });
+        first.unmount();
+
+        render(<ImportWizard onClose={mocks.onClose} initialDrawingId="drawing-1" />);
+        await screen.findByLabelText('p1 の役割');
+        expect(value('p1 の役割')).toBe('SCHEDULE');
+        await waitFor(() => expect(screen.getByText('読み取りを始める ▶')).toBeEnabled());
+        fireEvent.click(screen.getByText('読み取りを始める ▶'));
+        await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+        await waitFor(() => expect(localStorage.getItem('formwork.importWizard.drawing-1')).toBeNull());
+    });
+
+    it('控えの階が案件に無くなっていたら、その階へ入れない（未選択に戻す）', async () => {
+        localStorage.setItem('formwork.importWizard.drawing-1', JSON.stringify({
+            1: { role: 'FLOOR_PLAN', floorId: 'floor-gone', scheduleFloorId: null } }));
+        render(<ImportWizard onClose={mocks.onClose} initialDrawingId="drawing-1" />);
+        await screen.findByLabelText('p1 の役割');
+        expect(value('p1 の階')).toBe('');
+        expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
+        expect(screen.getByText('階が決まっていない伏図の頁があります（p1）')).toBeInTheDocument();
+    });
+
+    it('部材が無いと確かめた案件では「置き換え・追記」を選ばせない。それ以外は選ばせる', async () => {
+        storeState.nextStep = { projectId: 'project-1', noMembers: true, action: { key: 'resume_import' } };
+        const first = render(<ImportWizard onClose={mocks.onClose} initialDrawingId="drawing-1" />);
+        await screen.findByLabelText('p1 の役割');
+        expect(screen.queryByText(/今ある部材の扱い/)).toBeNull();
+        first.unmount();
+
+        storeState.nextStep = null;   // 積算準備の答えが無い間は、一覧が空でも選ばせる
+        render(<ImportWizard onClose={mocks.onClose} initialDrawingId="drawing-1" />);
+        await screen.findByLabelText('p1 の役割');
+        expect(screen.getByText(/今ある部材の扱い/)).toBeInTheDocument();
+    });
+
+    it('判定を待つ間に別の図面を選んだら、届いた判定をその図面へ入れない', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            mocks.drawingsList.mockResolvedValue({ drawings: [
+                { id: 'drawing-1', filename: 'a.pdf', page_count: 1, size_bytes: 1024 },
+                { id: 'drawing-2', filename: 'b.pdf', page_count: 1, size_bytes: 1024,
+                  page_roles: [{ page: 1, role: 'SCHEDULE', ok: true }] },
+            ] });
+            mocks.classifyPages.mockResolvedValue({ task_id: 'task-1' });
+            mocks.getTaskStatus.mockResolvedValue({ status: 'COMPLETED', result: { pages: FOUNDATION } });
+            render(<ImportWizard onClose={mocks.onClose} />);
+            fireEvent.click(await screen.findByText(/a\.pdf/));
+            fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+            await waitFor(() => expect(mocks.classifyPages).toHaveBeenCalledOnce());
+            fireEvent.click(screen.getByText('← 図面を選び直す'));
+            fireEvent.click(screen.getByText(/b\.pdf/));
+            fireEvent.click(screen.getByText('頁の確認へ進む（判定済み）→'));
+            await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+            expect(value('p1 の役割')).toBe('SCHEDULE');
+            expect(screen.getByText('読み取りを始める ▶')).toBeEnabled();
+        } finally {
+            vi.clearAllTimers();
+            vi.useRealTimers();
+        }
     });
 });

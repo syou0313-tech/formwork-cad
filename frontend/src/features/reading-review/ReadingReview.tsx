@@ -172,6 +172,9 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     // 積算準備を読むのは、案件が読み込めてから。指定の後はストアの合図で取り直す
     const readinessProjectId = isProjectReady && project?.id === projectId ? projectId : null;
     const { items: readinessItems } = useReadiness(readinessProjectId);
+    // 「AI で試す範囲を選ぶ」は、使えるようにした環境（サーバの設定）だけに出す。使えない環境の画面に開発中の文言を出さない
+    const [trialAvailable, setTrialAvailable] = useState(false);
+    useEffect(() => { if (data) setTrialAvailable(data.local_trial_available === true); }, [data]);
     const baseSlabCandidates = useMemo<BaseSlabCandidate[]>(
         () => readinessItems.find(item => item.key === 'base_slab_candidates')?.members ?? [], [readinessItems]);
     const floorBaseSlabs = useMemo(
@@ -538,7 +541,7 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                     className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
             </span>
         </header>
-        <LocalTrialPreparation projectId={projectId} floorId={floorId ?? undefined} scopeKey={JSON.stringify([identityKey, scope])} data={data} imageState={imageState} />
+        {trialAvailable && <LocalTrialPreparation projectId={projectId} floorId={floorId ?? undefined} scopeKey={JSON.stringify([identityKey, scope])} data={data} imageState={imageState} />}
         <div className="flex min-h-0 flex-1">
             <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} shrink-0 border-r border-zinc-800`}>
                 <ReadingDrawing onImageStateChange={onImageStateChange} imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}

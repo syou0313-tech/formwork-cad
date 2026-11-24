@@ -22,6 +22,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
+import { EmptyProjectGuide } from '@/features/readiness/EmptyProjectGuide';
 import { CalculationSettingsDialog } from '@/features/calculation-settings/CalculationSettingsDialog';
 import { WatchDialog } from '@/features/watch/WatchDialog';
 import { WallQuestionsDialog } from '@/features/wall-questions/WallQuestionsDialog';
@@ -337,6 +338,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     <div className={`flex-1 relative ${isTableFocused ? 'hidden' : ''}`}>
                         {viewMode === '2d' && <Canvas2D />}
                         {viewMode === '3d' && <Canvas3D />}
+
+                        {isHydrated && <EmptyProjectGuide />}
 
                         {isMeasurementMode && (
                             <div className="absolute top-4 left-4 bg-black/70 text-white px-3 py-1 rounded text-sm pointer-events-none">
