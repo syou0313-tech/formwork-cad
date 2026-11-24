@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.permissions import Role, has_permission
-from src.core.security import verify_token
+from src.core.security import token_matches_user, verify_token
 from src.db.models import Floor, Grid, Member, Opening, Project, User
 from src.db.session import async_session_maker
 
@@ -60,10 +60,10 @@ async def get_current_user(
             detail="ユーザーが見つかりません",
         )
 
-    if not user.is_active:
+    if not token_matches_user(payload, user):
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="アカウントが無効化されています",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="認証が無効になりました。もう一度ログインしてください",
         )
 
     return user
@@ -89,7 +89,7 @@ async def get_current_user_optional(
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
 
-    if user and user.is_active:
+    if token_matches_user(payload, user):
         return user
 
     return None

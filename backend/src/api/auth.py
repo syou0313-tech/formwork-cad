@@ -3,10 +3,12 @@
 ログイン/ログアウト/トークン更新
 """
 from datetime import datetime, timedelta
+import secrets
+from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
@@ -23,6 +25,8 @@ from src.core.security import (
     create_refresh_token,
     verify_password,
     verify_token,
+    token_digest,
+    token_matches_user,
 )
 from src.db.models import RefreshToken, User
 
@@ -116,6 +120,7 @@ async def login_access_token(
     #     「どちらか」を機械が勝手に選ばない）。
     result = await db.execute(
         select(User).where(func.lower(User.email) == login_data.email.strip().lower())
+        .with_for_update().execution_options(populate_existing=True)
     )
     matched_users = list(result.scalars().all())
     if len(matched_users) > 1:
@@ -157,11 +162,13 @@ async def login_access_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
     refresh_token = create_refresh_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
 
     # 期限切れリフレッシュトークンの掃除（同一ユーザー分のみ・蓄積防止）
@@ -175,7 +182,7 @@ async def login_access_token(
     # リフレッシュトークンをDBに保存
     refresh_token_record = RefreshToken(
         user_id=user.id,
-        token=refresh_token,
+        token_hash=token_digest(refresh_token),
         expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     )
     db.add(refresh_token_record)
@@ -219,18 +226,16 @@ async def logout(
     response: Response,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-    refresh_token: str | None = Cookie(default=None),
 ):
     """ログアウト
 
-    Cookieを削除し、提示されたリフレッシュトークンを DB からも失効させる
-    （旧実装は Cookie 削除のみで、盗まれたトークンが期限まで有効だった）
+    利用者の世代を原子的に進め、全端末の通行証を失効させる。
+    更新用Cookieが無い場合も失効する。更新処理と同じく利用者行を先にロックする。
     """
-    if refresh_token:
-        await db.execute(
-            delete(RefreshToken).where(RefreshToken.token == refresh_token)
-        )
-        await db.commit()
+    await db.execute(update(User).where(User.id == current_user.id).values(
+        token_version=func.coalesce(User.token_version, 0) + 1))
+    await db.execute(delete(RefreshToken).where(RefreshToken.user_id == current_user.id))
+    await db.commit()
 
     response.delete_cookie("access_token")
     response.delete_cookie("refresh_token")
@@ -269,28 +274,30 @@ async def refresh_access_token(
             detail="無効なリフレッシュトークンです",
         )
 
-    # DBでトークン確認
+    # 署名済みの利用者を先にロックし、logout/変更との順序をそろえる。
     result = await db.execute(
-        select(RefreshToken).where(RefreshToken.token == refresh_token)
+        select(User).where(User.id == UUID(payload.sub)).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    user = result.scalar_one_or_none()
+    if not token_matches_user(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="認証が無効になりました。もう一度ログインしてください",
+        )
+
+    digest = token_digest(refresh_token)
+    result = await db.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == digest,
+                                   RefreshToken.user_id == user.id).with_for_update()
+        .execution_options(populate_existing=True)
     )
     token_record = result.scalar_one_or_none()
-
-    if not token_record or token_record.expires_at < datetime.utcnow():
+    matches = secrets.compare_digest(digest, token_record.token_hash if token_record else '0' * 64)
+    if not token_record or not matches or token_record.expires_at <= datetime.utcnow():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="リフレッシュトークンが無効または期限切れです",
-        )
-
-    # ユーザー取得
-    result = await db.execute(
-        select(User).where(User.id == token_record.user_id)
-    )
-    user = result.scalar_one_or_none()
-
-    if not user or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="ユーザーが見つからないか無効化されています",
         )
 
     # 新しいトークン生成（リフレッシュトークンはローテーション）
@@ -298,20 +305,22 @@ async def refresh_access_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
     new_refresh_token = create_refresh_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
 
     # 旧トークンを失効させ、新トークンを保存（使い回し検知の最小実装）
     await db.execute(
-        delete(RefreshToken).where(RefreshToken.token == refresh_token)
+        delete(RefreshToken).where(RefreshToken.id == token_record.id)
     )
     db.add(RefreshToken(
         user_id=user.id,
-        token=new_refresh_token,
+        token_hash=token_digest(new_refresh_token),
         expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     ))
     await db.commit()

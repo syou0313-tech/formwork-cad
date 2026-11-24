@@ -705,9 +705,9 @@ class TestOrgScopeDependency:
              "引くのは users 1行だけで、案件データには触らない",
              "func.lower(User.email)"),
         "POST /api/auth/refresh":
-            ("認証。リフレッシュトークン本体（推測不能な秘密値）から利用者と組織を決める側。"
-             "引くのは refresh_tokens 1行だけ",
-             "RefreshToken.token == refresh_token"),
+            ("認証。署名と世代を確認した利用者で絞り、通行証のハッシュから保存行を決める側。"
+             "利用者と更新用通行証だけを引く",
+             "RefreshToken.user_id == user.id"),
         "POST /api/auth/logout":
             ("自分のリフレッシュトークンを失効させるだけで案件データを触らない",
              "current_user"),
@@ -1216,11 +1216,14 @@ class TestRawSqlWritesAreScoped:
         "src/api/auth.py::login_access_token::688a3ac1cf":
             "RefreshToken は組織ではなく利用者に属する。WHERE は user_id = 本人 + "
             "期限切れのみで、他人の行にも他組織の業務データにも届かない",
-        "src/api/auth.py::refresh_access_token::7f45493075":
-            "WHERE は Cookie で送られてきたリフレッシュトークン文字列そのもの"
-            "（推測不能な秘密値）。ローテーション時の旧トークン失効",
-        "src/api/auth.py::logout::7f45493075":
-            "同上。ログアウト時に、提示された自分のトークン1本だけを消す",
+        "src/api/auth.py::refresh_access_token::38b894e64e":
+            "token_record は署名・世代を検証した user.id と Cookie のSHA-256で絞った行。"
+            "その主キーだけを回転時に削除し、他の利用者の通行証には届かない",
+        "src/api/auth.py::logout::2dc02e79b1":
+            "get_current_user で認証した current_user.id に属する更新用通行証だけを失効させる",
+        "src/api/auth.py::logout::e10e8adc11":
+            "get_current_user で認証した current_user.id の世代だけを原子的に進める。"
+            "要求から他人の利用者IDを指定することはできない",
         "src/api/calculation.py::recalculate::71022bd457":
             "old_autos は直前の SELECT（Snapshot.project_id == project_id かつ "
             "name='自動保存 (再計算前)' を 5世代残して offset）の結果。"

@@ -3,6 +3,7 @@
 JWT生成/検証、パスワードハッシュ
 """
 import secrets
+import hashlib
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -23,6 +24,20 @@ class TokenPayload(BaseModel):
     role: str
     exp: datetime
     type: str  # "access" or "refresh"
+    ver: int = 0  # 世代の無い移行前の通行証は、失効させるまで世代0
+
+
+def token_digest(token: str) -> str:
+    """十分な乱数を含む通行証を、再利用できない照合値にする。"""
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def token_matches_user(payload: TokenPayload, user) -> bool:
+    """既存の利用者読み込みに相乗りし、追加のDB問い合わせをしない。"""
+    return bool(user and user.is_active
+                and payload.sub == str(user.id)
+                and payload.org_id == str(user.organization_id)
+                and payload.ver == (user.token_version or 0))
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -52,7 +67,8 @@ def create_access_token(
     user_id: UUID,
     organization_id: UUID,
     role: str,
-    expires_delta: timedelta | None = None
+    expires_delta: timedelta | None = None,
+    *, token_version: int = 0,
 ) -> str:
     """アクセストークン生成"""
     if expires_delta:
@@ -65,7 +81,8 @@ def create_access_token(
         "org_id": str(organization_id),
         "role": role,
         "exp": expire,
-        "type": "access"
+        "type": "access",
+        "ver": token_version,
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=ALGORITHM)
 
@@ -74,7 +91,8 @@ def create_refresh_token(
     user_id: UUID,
     organization_id: UUID,
     role: str,
-    expires_delta: timedelta | None = None
+    expires_delta: timedelta | None = None,
+    *, token_version: int = 0,
 ) -> str:
     """リフレッシュトークン生成"""
     if expires_delta:
@@ -88,6 +106,7 @@ def create_refresh_token(
         "role": role,
         "exp": expire,
         "type": "refresh",
+        "ver": token_version,
         # jti: トークン一意化。exp は秒精度のため、同一秒内の発行・ローテーションで
         # 同一文字列となり「旧トークン失効」が機能しなくなるのを防ぐ
         "jti": secrets.token_hex(8),
@@ -112,12 +131,20 @@ def verify_token(token: str, expected_type: str = "access") -> TokenPayload | No
         if payload.get("type") != expected_type:
             return None
 
+        version = payload.get('ver', 0)
+        if type(version) is not int or version < 0:
+            return None
+        # 署名済みでも不正なIDは認証失敗とし、依存先で500にしない。
+        UUID(payload['sub'])
+        UUID(payload['org_id'])
+
         return TokenPayload(
             sub=payload["sub"],
             org_id=payload["org_id"],
             role=payload["role"],
             exp=datetime.fromtimestamp(payload["exp"]),
-            type=payload["type"]
+            type=payload["type"],
+            ver=version,
         )
     except JWTError as e:
         import logging
