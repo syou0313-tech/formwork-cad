@@ -3,7 +3,7 @@
 完成条件4の検証基盤。TRUNCATE の実験は撤回し、conftest・製品・個々の試験・依存は変えない。
 既存 `completion-condition-1/run_ci_backend.py` と `c7-deploy-prep/run_all.sh` は変更しない。
 隣の `run_ci_backend_groups.py` は既定1組。`--groups 2` または `--groups 3` で選ぶ。
-今回測るのは2組だけで、3組は実測していない。
+S3では2組だけを測定した。S4の追加測定は末尾と報告書を参照。
 
 ## 呼び方
 
@@ -77,3 +77,64 @@ python3 -m unittest discover -s docs/verification/test-speed -p 'test_groups.py'
 49件の起動確認（46成功・2省略・1想定失敗）も終了値0。
 独立した読み直しは報告フォルダの `S3-proof/independent-audit.json`、
 元の記録は `S3-proof/full-1/` に保存した。
+
+## S4: 画面検査との同時実行と公開APIの観測（任意）
+
+`completion-condition-1/run_ci_checks.py` は上の実行器を呼ぶ追加の道具。
+既存の実行器・`run_all.sh`・既定の組数は変更していない。
+既定はbackendのみ。`--frontend-mode parallel` で同時、`sequential` で順番に実行する。
+画面は既存の `run_frontend_checks.py` の全7検査をそのまま呼び、
+一意の `speed-check-<印>-<commit>` タグへビルドする（公開タグを付け替えない）。
+片方の失敗や例外でも他方の終了まで待ち、プロセスの終了値と結果JSONの両方を確かめる。
+
+```bash
+flock /home/syou/.claude/autorun/heavy.lock \
+  python3 docs/verification/completion-condition-1/run_ci_checks.py \
+  --frontend-mode parallel --sample-public-health --output /absolute/path/new-result \
+  -- predeploy --groups 2 --baseline-junit /absolute/path/approved-junit.xml \
+  --expected-count 6613
+```
+
+`--` より後は組分け実行器の引数。`--output` は親の指定先の `backend/` に固定する。
+親がすでに鍵を持つ時は `flock` を重ねない。呼び元は非0で止める（`|| exit $?`）。
+同時実行を選んだ呼び元では、従来の画面検査を重ねて呼ばない。
+反映の予行へ渡す候補タグは `frontend/frontend-result.json` の `frontend_tag` で確認する。
+既存の反映手順へ自動接続する変更は含まない。
+画面の検査用コピー・候補イメージは従来の画面実行器と同じく残す。
+必要な実画面確認・反映の予行・反映後確認の代わりにはならない。
+
+`--sample-public-health` を指定した時だけ、localhost:8800/api/health をGETする。
+開始前は5回（1秒間隔）の比較用記録、その後は単調時計で60秒間隔。
+応答本文は保存せず、時刻・終了状態・所要秒だけを保存する。
+比較用5回は短い観測であり、利用中のAPI全体の応答性能を保証するものではない。
+200以外・観測失敗は全体を非0にする。遅延の閾値で自動合格とは判定しない。
+
+- `checks-result.json`: backend・画面それぞれのプロセス時間、同時または順番に流した時間。
+  `work_seconds` は開始前の応答観測を除いた両検査の時間、`total_seconds` は観測準備込み。
+- `backend/result.json`: S3と同じ定義のbackend総時間・メモリ・全件一致。
+- `frontend/frontend-result.json`: 画面7検査の時間・結果・ソース指紋・候補イメージ。
+- `health-before.json`・`health-samples.jsonl`: 比較用と実行中の応答。95%点は最近順位法。
+
+追加の道具の検査も含める命令:
+`python3 -m unittest discover -s docs/verification/test-speed -p 'test_*.py' -v`。
+
+## 2026-11-25 の追加測定（S4）
+
+同じbackend・依存イメージ・基準6,613件で、2組1,717.168秒、3組1,353.120秒。
+各6,610成功・2省略・1想定失敗、名前と判定が完全一致し、終了値0。
+2組はS3比−1.36%。3組は2組比21.20%短いが、公開API応答の95%点が
+74.19→152.50ミリ秒となったため、**幹の既定は2組を推奨する**。
+メモリ同時合計の観測最大は1.795／2.425 GiB、ホスト利用可能最小10.084／9.711 GiB。
+
+2組と画面の同時実行は1,703.870秒、backendは1,703.784秒（単独比−0.78%）。
+画面7段も成功（1,460成功・5省略）。キャッシュが効く画面単独124.972秒と
+2組単独を合算した1,842.140秒に対し、138.269秒（7.51%）短い。
+画面単独と同時のビルドは両方キャッシュが効く条件。キャッシュの効かなかった
+最初の画面単独322.422秒は、この短縮率には使っていない。
+今回の1回ではbackend総時間の延長は観測していないが、再現性までは断定しない。
+同時実行は選択肢とし、既定は変更しない。3組＋画面は未測定。
+
+最初の2組の再測定は、途中の公開frontend入替を検知して終了値1となった。
+試験の6,613件は一致したが成功には数えず、鍵を譲って測り直した。
+有効な3回は公開6コンテナが前後・測定間で同じ。道具の検査24件成功。
+詳しい報告と原記録: `/home/syou/reports/autorun/formwork-cad/lanes/test-speed/S4.md`。
