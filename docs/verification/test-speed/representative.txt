@@ -1,0 +1,14 @@
+tests/test_real_client_commits.py
+tests/test_invitations.py
+tests/test_commit_order.py
+tests/test_active_calculation_task_migration.py
+tests/test_calculation_reasons_member_index.py
+tests/test_human_input_review.py
+tests/test_explicit_shape_confirmation.py
+tests/test_input_evidence_integration.py
+tests/test_background_geometry_refresh.py
+tests/test_member_patch_retry.py
+tests/test_wall_planar_quantity.py
+tests/test_operation_log.py
+tests/test_org_audit_logs.py
+tests/test_projects.py
