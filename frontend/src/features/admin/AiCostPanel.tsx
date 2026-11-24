@@ -75,14 +75,14 @@ export const AiCostPanel: React.FC = () => {
             <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
                 {FIELDS.map(field => (
                     <label key={field.key} className="block text-sm">
-                        <span className="font-medium">{field.label}</span>
-                        <span className="ml-2 text-xs text-gray-400">既定 {summary ? summary.defaults[field.key] : '—'}・{field.note}</span>
+                        <span className="block font-medium">{field.label}</span>
+                        <span className="block text-xs text-gray-400">既定 {summary ? summary.defaults[field.key] : '—'}・{field.note}</span>
                         <span className="mt-1 flex items-center gap-2">
                             <input inputMode="decimal" aria-label={`${field.label}の上限（米ドル）`} value={values[field.key]}
                                 onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
                                 placeholder={summary ? String(summary.defaults[field.key]) : ''}
                                 className="w-full rounded border border-gray-600 bg-gray-700 px-3 py-2 text-right tabular-nums" />
-                            <span className="text-gray-400">米ドル</span>
+                            <span className="whitespace-nowrap text-gray-400">米ドル</span>
                         </span>
                     </label>
                 ))}

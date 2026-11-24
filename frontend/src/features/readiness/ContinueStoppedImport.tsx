@@ -6,7 +6,7 @@
  */
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { notifyApiError } from '@/constants/errorMessages';
 import { batchImportApi } from '@/services/api';
@@ -22,12 +22,15 @@ export const ContinueStoppedImport: React.FC<{
     drawingId?: string;
 }> = ({ projectId, taskId, label, primary = false, testId, drawingId }) => {
     const role = useAuthStore(s => s.user?.role);
+    const checkAuth = useAuthStore(s => s.checkAuth);
+    // 案件の画面を開き直した時は、役割がまだ読まれていない。読めるまでは押せる形にする（断るのはサーバ）
+    useEffect(() => { if (!role) void checkAuth(); }, [role, checkAuth]);
     const openImportWizard = useProjectStore(s => s.openImportWizard);
     const currentFloorId = useProjectStore(s => s.currentFloorId);
     const running = useProjectStore(s => !!s.activeImportTask
         && s.activeImportTask.status !== 'COMPLETED' && s.activeImportTask.status !== 'FAILED');
     const [starting, setStarting] = useState(false);
-    const allowed = ADMIN_ROLES.has(role ?? '');
+    const allowed = !role || ADMIN_ROLES.has(role);
 
     const start = async () => {
         if (starting || running) return;

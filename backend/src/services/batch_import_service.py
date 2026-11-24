@@ -410,7 +410,9 @@ class BatchImportService:
             cost_limit = await stopped_import(
                 db, spend, drawing_id=drawing_id, mode=mode, default_floor_id=default_floor_id,
                 pages=cost_pages, stops=cost_stops, replaced_floors=replaced_floors)
-            message += f"。{len(cost_pages)}頁は、AIの費用の上限で止めました"
+            message = (f"AIの費用の上限で、{len(cost_pages)}頁の読み取りを止めました（続きから読み取れます）"
+                       if len(cost_pages) == len(page_results) else
+                       message + f"。{len(cost_pages)}頁は、AIの費用の上限で止めました")
 
         return {
             "task_status": task_status,

@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ readiness: vi.fn(), go: vi.fn(), watch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readiness: vi.fn(), go: vi.fn(), watch: vi.fn(), me: vi.fn() }));
 vi.mock('sonner', () => ({
     toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn(), loading: vi.fn(() => 'toast') },
 }));
 vi.mock('@/services/api', () => ({
     readinessApi: { get: mocks.readiness }, batchImportApi: { continueStopped: mocks.go },
-    membersApi: {}, projectsApi: {}, calculationApi: { get: vi.fn() },
+    api: { get: mocks.me }, membersApi: {}, projectsApi: {}, calculationApi: { get: vi.fn() },
 }));
 vi.mock('@/services/importTaskWatcher', () => ({ importTaskWatcher: { start: mocks.watch } }));
 
@@ -80,6 +80,20 @@ describe('費用の上限で止めた取込の続き', () => {
         fireEvent.click(screen.getAllByRole('button', { name: '読み取る頁を選び直す' })[0]);
         expect(useProjectStore.getState().importWizardDrawingId).toBe('d1');
         expect(mocks.go).not.toHaveBeenCalled();
+    });
+
+    it('開き直した直後（役割がまだ読まれていない）も押せて、読めたら役割に合わせる', async () => {
+        useAuthStore.setState({ user: null });
+        let answerMe: (value: unknown) => void = () => undefined;
+        mocks.me.mockReturnValue(new Promise(resolve => { answerMe = resolve; }));
+        mocks.readiness.mockResolvedValue(answer(ACTION, true));
+        show();
+        await waitFor(() => expect(screen.getAllByRole('button', { name: '止めた頁の続きを読み取る（2頁） ▶' })).toHaveLength(2));
+        expect(screen.getAllByRole('button', { name: '止めた頁の続きを読み取る（2頁） ▶' })[0]).toBeEnabled();
+        expect(screen.queryByText(/会社の管理者に、この案件/)).toBeNull();
+        expect(mocks.me).toHaveBeenCalledWith('/api/auth/me');
+        answerMe({ data: { role: 'member' } });
+        expect((await screen.findAllByText(/会社の管理者に、この案件/)).length).toBeGreaterThan(0);
     });
 
     it('取込が動いている間と、断られた後（積算準備を取り直す）', async () => {

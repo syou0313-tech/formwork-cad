@@ -219,3 +219,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T17:10:59	w2bmut	ed0e91f	dirty	1	16.0	1 failed, 2 warnings in 2.55s
 2026-11-24T17:11:39	w2brel	ed0e91f	dirty	1	25.2	1 failed, 64 passed, 2 warnings in 13.60s
 2026-11-24T17:13:39	w2brel	ed0e91f	dirty	0	93.9	300 passed, 1 skipped, 2 warnings in 82.51s (0:01:22)
+2026-11-25T02:35:06	first-run	2e8aac1	clean	1	117.3	初回の通し clicks=8 inputs=2
+2026-11-24T17:38:57	w2bnew	2e8aac1	dirty	0	40.3	44 passed, 2 warnings in 32.10s
