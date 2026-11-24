@@ -295,7 +295,18 @@ describe('importTaskWatcher', () => {
         expect(warning).toContain('部材 66 件');
         expect(warning).toContain('通り芯参照');
         expect(warning).toContain('次にすること');
-        expect(warning).not.toMatch(/復元|再計算/);
+        expect(warning).not.toMatch(/復元|再計算|読めなかった頁/);
+
+        // 読めなかった頁があれば、警告があっても必ず伝える
+        mocks.toastWarning.mockClear();
+        mocks.getTaskStatus.mockResolvedValue({
+            status: 'COMPLETED',
+            result: { status: 'warning', members_created: 9, data_committed: true, calculation_completed: true,
+                pages: [{ page: 1, status: 'done' }, { page: 2, status: 'failed' }], warning: '柱を1本も検出できませんでした' },
+        });
+        importTaskWatcher.start({ taskId: 'task-f', projectId: 'project-1', floorId: 'floor-1', toastId: 'toast-f' });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(mocks.toastWarning.mock.calls[0][0]).toContain('読めなかった頁が 1 頁あります（入った部材はそのままです）。柱を1本も検出できませんでした。次に');
     });
 
     it('失敗の通知は表示用の文だけを使い、生の例外文を出さない', async () => {

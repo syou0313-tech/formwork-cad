@@ -345,7 +345,7 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
 def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str], *, stale: bool = False) -> dict | None:
     """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
-    from src.services.member_evidence_review import SETTLED_IN_REVIEW
+    from src.services.member_evidence_review import PLACEHOLDER_NAMES, SETTLED_IN_REVIEW
     from src.services.quantity_validation import calculation_row_errors, evidence_quantity_errors, skipped_for_evidence
 
     evidence = evidence_quantity_errors(rows, statuses)
@@ -355,9 +355,11 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
         return None
     # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。同じ階の部材が未解決のために計算を
     # 見送っただけの部材は、直す物が無い（数えると、無関係の部材を開いて行き止まりになる・2026-11-24 W1-e）
-    # 寸法の無い部材は計算の失敗でなく寸法の不足。積算のやり直しが要る間（stale）は、保存値が無いだけの部材は積算すれば入る
+    # 寸法の無い部材は計算の失敗でなく寸法の不足。積算のやり直しが要る間（stale）は、保存値が無いだけ・
+    # 前の積算が見送っただけの部材は、直した後の積算で決まる（前の積算の理由を今の失敗に数えない）
     broken = {str(row["id"]) for row in rows if str(row["id"]) in failed - without_dimensions and not skipped_for_evidence(row)
-              and not (stale and row["a_reason_type"] != "error" and row["b_error_reason"] is None)}
+              and not (stale and not row["is_locked"] and row["b_error_reason"] is None and (
+                  row["a_reason_type"] != "error" or (row["a_reason"] or "").startswith("計算スキップ: ")))}
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
            or statuses[str(row["id"])].get("quantity_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る
@@ -368,10 +370,14 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
         # 読取確認で直せるのは、寸法・位置・天端と、その照合の印、寸法の候補の食い違い（今の値で確かめる）だけ（階段の段数・
         # ほかの読みの食い違いの根拠・ロックの解除・計算の失敗は、部材のプロパティ欄で直す）
         state = statuses[str(row["id"])]
-        pending = [i for i in state.get("evidence_review", {}).get("issues", []) if not i.get("resolved")]
-        return (not row["is_locked"] and row["type"] != "STR" and str(row["id"]) not in broken
+        # 根拠を登録する項目は、登録済みでも読取確認の「確認」では通らない（画面の needsEvidenceRegistration と同じ）
+        issues = state.get("evidence_review", {}).get("issues", [])
+        unnamed = (str(row["name"] or "").strip() in PLACEHOLDER_NAMES       # 読取確認に符号の欄は無い
+                   and any(i.get("code") == "name" and not i.get("resolved") for i in issues))
+        return (not row["is_locked"] and row["type"] != "STR" and str(row["id"]) not in broken and not unnamed
                 and all(i.get("resolution_kind") == "typed_input"
-                        or (i.get("code") in SETTLED_IN_REVIEW and row["source_drawing_id"] and row["source_page"]) for i in pending))
+                        or (i.get("code") in SETTLED_IN_REVIEW and row["source_drawing_id"] and row["source_page"])
+                        for i in issues))
 
     own.sort(key=lambda row: (float(row.get("elevation") or 0), str(row.get("floor_name")), str(row["id"])))
     in_review = [row for row in own if fixable_in_review(row)]

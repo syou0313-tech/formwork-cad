@@ -2,7 +2,7 @@
  * プロジェクト状態管理ストア
  * Zustandを使用
  */
-import { canSettleInReview, confirmationReview, needsEvidenceRegistration, pendingEvidence, settleNote } from '@/features/reading-review/readingReviewModel';
+import { canSettleInReview, confirmationReview, needsEvidenceRegistration, pendingEvidence, settleNote, settleReview } from '@/features/reading-review/readingReviewModel';
 import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi, type NextAction } from '@/services/api';
 import { toast } from 'sonner';
@@ -1562,8 +1562,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             const basis = get().currentProject?.quantity_basis ?? 'design';
             if (!found || found.member.is_locked || found.member.is_deleted || !canSettleInReview(found.member)
                 || (found.member.input_status?.missing_fields ?? []).length > 0) return false;
-            const review = confirmationReview(found.member, basis);
-            if (!review) return false;
+            const review = settleReview(found.member, basis);
+            if (!review || get().currentProject?.settings?.status === 'approved') return false;
             // 根拠は、保存済みの入力に対して別の要求で登録する（resolveMemberEvidence の決まり）。途中で失敗したら確認まで進めない。
             // 見ていた入力の指紋を添えるので、他の人が直していれば止まる
             const seen = reviewSeenOf(found.member);

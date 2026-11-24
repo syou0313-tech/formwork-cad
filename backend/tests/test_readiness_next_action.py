@@ -375,6 +375,40 @@ class TestNotInTotalInApi:
         data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
         assert data["next_action"]["key"] == "run_calculation"
 
+    def test_where_a_member_is_fixed(self):
+        """直す所の判定（レビューの指摘・2026-11-25）。読取確認の画面で片付けられない部材を、読取確認へ送らない"""
+        from src.services.calculation_scope_review import _not_in_total
+        from src.services.quantity_validation import FLOOR_EVIDENCE_PENDING
+
+        def target(*, stale=False, issues=(("typed_input", "depth", False),), **patch):
+            row = {"id": "m", "name": "F1", "type": "FND", "floor_id": "f", "floor_name": "1F", "elevation": 0.0,
+                   "is_locked": False, "is_locked_by_approval": False, "a_reason_type": None, "a_reason": None,
+                   "b_error_reason": None, "formwork_area": 3.6, "concrete_volume": 1.0, "source_drawing_id": "d",
+                   "source_page": 1, **patch}
+            pending = any(not done for _, _, done in issues)
+            found = _not_in_total([row], {"m": {"quantity_blocking": pending, "evidence_review": {"issues": [
+                {"resolution_kind": kind, "code": code, "resolved": done, "message": code} for kind, code, done in issues]}}},
+                set(), stale=stale)
+            return found and found["target"]
+
+        assert target() == "review"
+        # 前の積算が見送った理由は、直した後（要再計算）は今の失敗ではない。計算の失敗は、要再計算でもプロパティ欄
+        skipped = dict(a_reason_type="error", formwork_area=None, concrete_volume=None)
+        assert target(stale=True, a_reason="計算スキップ: 高さが未入力です", **skipped) == "review"
+        assert target(a_reason="計算スキップ: 高さが未入力です", **skipped) == "member"
+        assert target(stale=True, a_reason="計算エラー", **skipped) == "member"
+        # ほかの記録の問題は、登録済みでも読取確認の確認では通らない
+        assert target(issues=(("drawing_evidence", "tile.width", True), ("typed_input", "depth", False))) == "member"
+        assert target(issues=(("drawing_evidence", "dimensions.same_basis_conflict", False),)) == "review"
+        assert target(issues=(("drawing_evidence", "dimensions.same_basis_conflict", False),), source_page=None) == "member"
+        # 符号の無い部材（読取確認に符号の欄は無い）
+        unnamed = (("typed_input", "name", False),)
+        assert target(issues=unnamed, name="符号未入力") == "member"
+        assert target(issues=unnamed, name="F1") == "review"
+        # 凍結した部材は積算し直しても入らない（「積算を実行する」を繰り返させない）
+        assert target(issues=(), a_reason=f"計算スキップ: {FLOOR_EVIDENCE_PENDING}", **skipped) == "calculate"
+        assert target(issues=(), a_reason=f"計算スキップ: {FLOOR_EVIDENCE_PENDING}", **{**skipped, "is_locked": True}) == "member"
+
     async def test_members_skipped_with_the_floor_are_not_members_to_fix(
             self, client: AsyncClient, auth_cookies: dict, async_db_session,
             test_organization: Organization, test_user: User):

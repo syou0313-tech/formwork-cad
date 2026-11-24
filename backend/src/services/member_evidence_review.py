@@ -26,7 +26,7 @@ _TYPED_LEVEL = {"level.reference", "level.datum", "level.value_m", "level.floor_
 _ASSUMED_LEVEL = {"level.assumed", "level.special"}
 # 符号が読めなかった部材に入れる仮の名前（label_anchored_extraction_service の UNNAMED_*）。
 # 人が符号を入れれば解決する（従来の読み方の部材は、2026-11-12 から下の「確認 C」の扱い: 人が原図と照合した印も要る）
-_PLACEHOLDER_NAMES = {"", "符号未入力"}
+PLACEHOLDER_NAMES = {"", "符号未入力"}
 # 高さが決まらなかった部材に取込が付ける「中心の高さ」の項目（import_pipeline_service）。
 # 符号の一覧を使う伏図の読取で読んだ部材では、上の高さの項目と同じく、人が読取確認で高さを入れて
 # 保存済みの中心と一致した時に解決する。2026-11-11: 高さの決まりが読めなかった梁（level.special）に
@@ -104,11 +104,19 @@ def _positive(raw):
     )
 
 
-def _candidates_text(variants) -> str:
-    """寸法の候補の組（_json([幅, 奥行, 高さ, 天端])）を、画面に出す文にする"""
+def _candidates_text(variants, kind: str) -> str:
+    """寸法の候補の組（_json([幅, 奥行, 高さ, 天端])）を、読取確認の欄の名前で画面に出す文にする。
+    梁の候補の奥行は断面のせい（取込の指示の決まり）なので、長さと取り違えない名前にする"""
+    beam = kind in ("GIR", "BEM", "FGB")
     shown = []
     for variant in sorted(variants):
-        parts = [f"{label} {value:g}" for label, value in zip(("幅", "奥行", "高さ", "天端"), json.loads(variant))
+        width, depth, height, top = json.loads(variant)
+        if beam:    # 梁の候補は、奥行と高さの両方にせいを書く。片方だけ・違う値の時は両方を見せる
+            pairs = [("幅", width), ("せい", height if depth is None else depth),
+                     ("高さ", None if depth in (None, height) else height), ("天端", top)]
+        else:
+            pairs = [("幅", width), ("長さ", depth), ("高さ", height), ("天端", top)]
+        parts = [f"{label} {value:g}" for label, value in pairs
                  if isinstance(value, (int, float)) and not isinstance(value, bool)]
         shown.append("・".join(parts) or "数値なし")
     return " ／ ".join(shown)
@@ -118,6 +126,7 @@ def evidence_issues(member) -> list[dict]:
     """Stable IDs include the original issue and its origin, never the adopted values."""
     ai = _dict(_value(member, "ai_extracted"))
     review = _dict(_dict(_value(member, "properties")).get("input_review"))
+    kind = str(getattr(_value(member, "type"), "value", _value(member, "type")))
     issues = {}
     all_candidates = {}
     candidate_paths = {}
@@ -183,7 +192,7 @@ def evidence_issues(member) -> list[dict]:
             # 従来の読み方では、AI が読めなかった符号に仮の符号を入れていることがある。符号が入っているだけでは通さず、
             # 人が原図と照合した印を求める（符号の一覧を使う読取は、読めなかった時に決まった仮の名前を入れるので別）
             name = _value(member, "name")
-            return True, both_checked and isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
+            return True, both_checked and isinstance(name, str) and name.strip() not in PLACEHOLDER_NAMES
         # AI の申し送り（寸法の読み方・基準・位置・軸の向き・存在の確認など）
         return True, both_checked
 
@@ -195,7 +204,7 @@ def evidence_issues(member) -> list[dict]:
             return True, checked and all(_positive(_value(member, key)) for key in keys)
         if label_reading and code == "name":
             name = _value(member, "name")
-            return True, isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
+            return True, isinstance(name, str) and name.strip() not in PLACEHOLDER_NAMES
         if code in _TYPED_LEVEL or code in _ASSUMED_LEVEL or code == _CENTER_LEVEL:
             from src.services.member_input_review import review_center_z
 
@@ -310,7 +319,7 @@ def evidence_issues(member) -> list[dict]:
         for basis, variants in groups.items():
             if len(variants) > 1:
                 add(path, "dimensions.same_basis_conflict", [basis, sorted(variants)],
-                    message=f"同じ採用区分に異なる寸法候補があります（{_candidates_text(variants)}）")
+                    message=f"同じ採用区分に異なる寸法候補があります（{_candidates_text(variants, kind)}）")
         unresolved = raw.get("unresolved_fields", [])
         if not isinstance(unresolved, list):
             add(path, "unresolved_fields.malformed", unresolved)
@@ -350,7 +359,7 @@ def evidence_issues(member) -> list[dict]:
     for basis, variants in all_candidates.items():
         if len(variants) > 1 and len(candidate_paths[basis]) > 1:
             add("all_references", "dimensions.same_basis_conflict", [basis, sorted(variants)],
-                message=f"同じ採用区分に異なる寸法候補があります（{_candidates_text(variants)}）")
+                message=f"同じ採用区分に異なる寸法候補があります（{_candidates_text(variants, kind)}）")
     return list(issues.values())
 
 

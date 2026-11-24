@@ -286,7 +286,19 @@ class EvidenceReviewCoreTests(unittest.TestCase):
         conflict = next(i for i in evidence_issues(m) if i["code"] == "dimensions.same_basis_conflict")
         # 候補の中身を文に出す（どれとどれが食い違っているか分からずに確かめさせない・2026-11-24）。まとめての印では片付かない
         self.assertEqual(conflict["message"], "同じ採用区分に異なる寸法候補があります"
-                                              "（幅 0.8・奥行 1.6・高さ 0.45 ／ 幅 1.6・奥行 0.8・高さ 0.45）")
+                                              "（幅 0.8・長さ 1.6・高さ 0.45 ／ 幅 1.6・長さ 0.8・高さ 0.45）")
+        # 梁の候補の奥行は断面のせい（長さと取り違えない）
+        m.type = "FGB"
+        m.ai_extracted["input_evidence"]["dimension_candidates"] = [
+            {"basis": "design", "width": 0.4, "depth": 0.75, "height": 0.75, "top_m": -0.08},
+            {"basis": "design", "width": 0.4, "depth": None, "height": 0.8}]
+        self.assertIn("（幅 0.4・せい 0.75・天端 -0.08 ／ 幅 0.4・せい 0.8）", [
+            i["message"] for i in evidence_issues(m) if i["code"] == "dimensions.same_basis_conflict"][0])
+        m = fixture(["dimensions.basis"])
+        m.ai_extracted["input_evidence"]["dimension_candidates"] = [
+            {"basis": "design", "width": 0.8, "depth": 1.6, "height": 0.45},
+            {"basis": "design", "width": 1.6, "depth": 0.8, "height": 0.45},
+        ]
         self.assertEqual((conflict["resolution_kind"], conflict["resolved"]), ("drawing_evidence", False))
         submit(m)
         self.assertFalse(build_input_status(m)["quantity_blocking"])

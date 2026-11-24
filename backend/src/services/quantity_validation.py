@@ -65,6 +65,8 @@ MEMBER_EVIDENCE_PENDING = "原図との対応根拠が未解決です: "
 
 def skipped_for_evidence(row) -> bool:
     """図面との対応が未解決のために計算を見送った部材か（その部材自身の計算の失敗ではない。片付けて積算すれば入る）"""
+    if row.get("is_locked") or row.get("is_locked_by_approval"):
+        return False        # 凍結した部材は計算し直さない（片付けても入らない）
     reason = row.get("a_reason") or ""
     return (row.get("a_reason_type") == "error" and row.get("b_error_reason") is None
             and (FLOOR_EVIDENCE_PENDING in reason or MEMBER_EVIDENCE_PENDING in reason))

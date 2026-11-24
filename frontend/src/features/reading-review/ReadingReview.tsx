@@ -352,7 +352,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         setBusy(true);
         try {
             if (await settleReading(member.id)) toast.success(`${member.name} を今の値で確かめました`, TOAST_AT);
-            else toast.warning(`${member.name} を確かめられませんでした。寸法と天端が入っているか確かめてください`, TOAST_AT);
+            else toast.warning(`${member.name} はまだ確かめ終わっていません。寸法と天端が入っているか、ほかの知らせが出ていないかを見てください`, TOAST_AT);
         } finally {
             setBusy(false);
         }
@@ -506,7 +506,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                 </td>
                 <td className="px-1 py-0.5 whitespace-nowrap text-right">
                     {!row.isGroup && !row.confirmed && canSettleInReview(row.members[0]) && <button type="button"
-                        disabled={busy || checksBlockConfirm || row.severity === 0}
+                        disabled={busy || checksBlockConfirm || approved || row.severity === 0}
                         aria-label={`${row.name} を今の値で確かめた`}
                         title={row.severity === 0 ? '足りない値を入れると確かめられます' : '図面と見比べて、今の値でよければ押します。採った値と食い違いの中身を根拠に残します'}
                         className="rounded bg-amber-700 px-2 py-0.5 text-xs disabled:opacity-30"

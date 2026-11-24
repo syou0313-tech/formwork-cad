@@ -252,7 +252,7 @@ export function pendingEvidence(member: Member) {
 /** 根拠の登録が要る項目が、全部この画面で片付けられる部材（候補の食い違いだけ・原図の頁が保存済み） */
 export function canSettleInReview(member: Member): boolean {
     const issues = (member.input_status?.evidence_review?.issues ?? []).filter(issue => issue.resolution_kind !== 'typed_input');
-    return issues.length > 0 && issues.every(issue => SETTLED_IN_REVIEW.has(issue.code))
+    return !member.is_locked && !member.is_deleted && issues.length > 0 && issues.every(issue => SETTLED_IN_REVIEW.has(issue.code))
         && !!member.source_drawing_id && Number.isInteger(member.source_page) && Number(member.source_page) > 0;
 }
 
@@ -269,6 +269,21 @@ function evidenceFlags(member: Member): ReviewFlag[] {
 /** 行の中に、ここで確認できる部材（根拠の登録の要らない、まだ確認していない部材）があるか */
 export function hasConfirmable(row: ReviewRow): boolean {
     return row.members.some(member => !member.input_status?.is_confirmed && !needsEvidenceRegistration(member));
+}
+
+/** 「今の値で確かめた」の採用の記録。人がプロパティ欄で書いた根拠・基準・高さがあれば、書き換えない（登録済みの根拠を失効させない） */
+export function settleReview(member: Member, basis: string): Dict | null {
+    const base = confirmationReview(member, basis);
+    if (!base) return null;
+    const current = reviewOf(member);
+    const kept: Dict = {};
+    if (typeof current.note === 'string' && current.note.trim()) {
+        for (const key of ['basis', 'note']) if (current[key]) kept[key] = current[key];
+    }
+    if (current.level_reference && typeof current.level_value_m === 'number') {
+        for (const key of ['level_reference', 'level_value_m', 'level_datum']) if (current[key] !== undefined) kept[key] = current[key];
+    }
+    return { ...base, ...kept };
 }
 
 /** 「今の値で確かめた」の根拠の文。食い違いの中身と、採った値を残す */

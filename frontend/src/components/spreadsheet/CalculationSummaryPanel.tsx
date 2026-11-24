@@ -55,6 +55,7 @@ export const CalculationSummaryPanel = () => {
                             </div>
                             {calculationResult.completion?.status === 'partial' && <div role="status" className="text-xs text-amber-300">
                                 {calculationResult.completion.excluded_count || calculationResult.completion.unconfirmed_count
+                                    || !calculationResult.completion.calculated_count || currentProject?.calculation_stale_at
                                     ? `未完了：計算済み ${calculationResult.completion.calculated_count}件 / 計算対象外 ${calculationResult.completion.excluded_count}件 / 入力未確認 ${calculationResult.completion.unconfirmed_count}件。原図照合で不足を補い、確認後に再計算してください。`
                                     : `未完了：${calculationResult.completion.calculated_count}件は全部、小計に入っています。残りの確認（拾い漏れ・重複など）は、左の「次にすること」に出ます。`}
                             </div>}

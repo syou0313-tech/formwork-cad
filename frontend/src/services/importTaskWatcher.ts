@@ -74,12 +74,15 @@ async function finish(task: any, ctx: StartCtx) {
 
         if (savedWithWarning) {
             const detail = r.warning || r.message;
+            const failedPages = ((r.pages ?? []) as Array<{ status?: string }>).filter(entry => entry.status === 'failed').length;
             // 保存の後の計算まで済んでいる時の警告（一部の部材が要確認など）で、復元や再計算を求めない
             toast.warning(
                 resultStatus === 'partial' || r.calculation_completed !== true
                     ? '取込データは保存済みです。' + (detail ? `${detail} ` : '')
                         + '同じ図面を再取込せず、案件を再読み込みして再計算または取込前スナップショットから復元してください。'
-                    : `図面を取り込みました（部材 ${extracted} 件）。` + (detail ?? '')
+                    : `図面を取り込みました（部材 ${extracted} 件）。`
+                        + (failedPages ? `読めなかった頁が ${failedPages} 頁あります（入った部材はそのままです）。` : '')
+                        + (r.warning ? `${String(r.warning).replace(/。$/, '')}。` : '')
                         + '次に行うことは、画面左の「次にすること」に出ています。',
                 { id: ctx.toastId, duration: 15000 },
             );

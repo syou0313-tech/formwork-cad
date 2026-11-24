@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Member } from '@/store/useProjectStore';
 import {
     buildRows, canSettleInReview, changesFor, changesForAll, confirmationReview, hasConfirmable, needsEvidenceRegistration, pendingEvidence,
-    settleNote, topOf, valuesOf,
+    settleNote, settleReview, topOf, valuesOf,
 } from './readingReviewModel';
 
 function member(partial: Record<string, unknown>): Member {
@@ -184,6 +184,13 @@ describe('寸法の候補が食い違う部材を、読取確認の行で確か�
         expect(other.flags[0].message).toContain('プロパティ欄');
         const [confirmed] = buildRows([beam([conflict], { input_status: { is_confirmed: true, evidence_review: { issues: [conflict] } } })], {});
         expect(confirmed.flags).toEqual([]);
+    });
+    it('人がプロパティ欄で書いた根拠・基準・高さは書き換えない。書いていなければ読取の文を入れる。ロック中は片付けられない', () => {
+        const written = { basis: 'custom', note: '断面図 A で確認', level_reference: 'bottom', level_value_m: -0.83, level_datum: 'floor',
+            dimensions_checked: true, position_checked: true };
+        expect(settleReview(beam([conflict], { properties: { input_review: written } }), 'design')).toEqual(written);
+        expect(settleReview(beam([conflict]), 'design')).toMatchObject({ basis: 'design', level_reference: 'top', level_value_m: -0.08, dimensions_checked: true });
+        expect(canSettleInReview(beam([conflict], { is_locked: true }))).toBe(false);
     });
     it('根拠の文に、採った値と食い違いの中身を残す', () => {
         expect(settleNote(beam([conflict]), conflict.message)).toBe(
