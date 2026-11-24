@@ -20,7 +20,8 @@ export const MEMBER_COLORS: Record<string, string> = {
 };
 
 // グリッド線の色
-export const GRID_LINE_COLOR = '#1a1a1f';
+export const GRID_LINE_COLOR = '#24272f';
+export const GRID_MAJOR_LINE_COLOR = '#3a3f4c';
 export const GRID_AXIS_COLOR_X = '#ef4444'; // Red (X軸)
 export const GRID_AXIS_COLOR_Y = '#3b82f6'; // Blue (Y軸)
 

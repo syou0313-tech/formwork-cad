@@ -7,7 +7,6 @@
 import { notifyApiError } from '@/constants/errorMessages';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import {
-    Canvas,
     Rect,
     Line,
     FabricObject,
@@ -22,20 +21,31 @@ import { persistMemberPosition } from '@/utils/persistMemberPosition';
 import { toast } from 'sonner';
 import { membersApi } from '@/services/api';
 import { useFabricCanvas } from '@/hooks/useFabricCanvas';
-import { MEMBER_COLORS, SELECTION_STROKE_COLOR, SELECTION_STROKE_WIDTH } from '@/components/canvas/constants';
+import { CANVAS_BACKGROUND_COLOR, MEMBER_COLORS } from '@/components/canvas/constants';
+import type { PlanObject } from '@/components/canvas/PlanCanvas';
+import { MEASURE_FONT_PX, applyScreenStyle, drawOrder, memberStyle, screenFont } from '@/utils/flatDrawing2D';
 
 interface FabricCanvasProps {
     width: number;
     height: number;
 }
 
-// Type for Fabric objects with custom properties
-interface CustomFabricObject extends FabricObject {
-    memberId?: string;
-    memberType?: string;
-    isGridLine?: boolean;
-    isEditing?: boolean;
+/** 部材の塗りと線を、今の選択・印（基準・警告・対象外）から決めて入れる */
+function styleMember(shape: PlanObject, member: Member, selected: boolean, opaque: boolean, zoom: number) {
+    const { px, ...style } = memberStyle({
+        color: MEMBER_COLORS[member.type] || MEMBER_COLORS.OTH, type: member.type, selected, opaque,
+        isAnchor: member.is_anchor, integrity: member.integrity_status,
+    });
+    shape.set(style);
+    shape.px = px;
+    shape.isSelectedMember = selected;
+    applyScreenStyle(shape, zoom);
 }
+
+/** 開口の印（赤い破線）と、四角の部材に共通の置き方: 中心で置く（線の太さが変わっても位置がずれない） */
+const CENTERED = { originX: 'center', originY: 'center' } as const;
+const SHAPE_DEFAULTS = { strokeUniform: true, objectCaching: false } as const;
+const OPENING_STYLE = { fill: 'rgba(239, 68, 68, 0.15)', stroke: '#ef4444', selectable: false, evented: false, ...CENTERED, ...SHAPE_DEFAULTS } as const;
 
 interface AIAnalysisItem {
     type: string;
@@ -61,7 +71,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         drawMode
     } = useProjectStore();
 
-    const { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef, measureModeRef, drawModeRef } = useFabricCanvas({
+    const { canvasRef, fabricRef, autoFit, suspendSelectionRef, measureModeRef, drawModeRef } = useFabricCanvas({
         width,
         height,
         onSetSelection: setSelection,
@@ -75,6 +85,9 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
 
     // データ描画
     const hasAutoFittedRef = useRef(false);
+    // 今描いている部材と塗り方（選択が変わった時に、作り直さず塗りと線だけ直すため）
+    const membersRef = useRef(new Map<string, Member>());
+    const opaqueRef = useRef(true);
 
     useEffect(() => {
         const canvas = fabricRef.current;
@@ -83,7 +96,8 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         // 再構築中の clear は selection:cleared を発火させ選択が勝手に解除されるため抑止する
         suspendSelectionRef.current = true;
         canvas.clear();
-        canvas.backgroundColor = '#0a0a0f';
+        canvas.backgroundColor = CANVAS_BACKGROUND_COLOR;
+        canvas.axes = [];
 
         if (isAiPreviewMode && aiBackgroundImage) {
             FabricImage.fromURL(aiBackgroundImage).then(img => {
@@ -170,7 +184,18 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 });
             }
 
-            const gridsToDraw = currentFloor ? currentFloor.grids : [];
+            canvas.axes = currentFloor?.grids ?? [];
+            const opaque = !showAllFloors && !(floorImages && currentFloorId && floorImages[currentFloorId]);
+            opaqueRef.current = opaque;
+            membersRef.current = new Map();
+            const zoomNow = canvas.getZoom();
+            const shapes: PlanObject[] = [], openingMarks: PlanObject[] = [];
+            const addOpening = (mark: PlanObject) => {
+                mark.isOpening = true;
+                mark.px = { strokeWidth: 2, dash: [6, 4] };
+                applyScreenStyle(mark, zoomNow);
+                openingMarks.push(mark);
+            };
 
             // Simple WKT Parser
             const parsePolygonWKT = (wkt: string) => {
@@ -197,10 +222,9 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             members.forEach(member => {
                 if (hiddenTypes.includes(member.type)) return;
 
-                const color = MEMBER_COLORS[member.type] || '#ccc';
                 const isSelected = selectedIdsRef.current.includes(member.id);
 
-                let shape: CustomFabricObject | null = null;
+                let shape: PlanObject | null = null;
 
                 // 移動のみ許可（リサイズ・回転ハンドルは未永続の偽UIだったため無効化。
                 // 寸法変更は部材一覧表/プロパティパネルから行う）
@@ -216,16 +240,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 if (member.geometry && member.geometry.startsWith('POLYGON')) {
                     const points = parsePolygonWKT(member.geometry);
                     if (points && points.length > 0) {
-                        shape = new Polygon(points, {
-                            fill: isSelected ? `${color}80` : `${color}40`,
-                            stroke: isSelected ? '#fff' : color,
-                            strokeWidth: 2,
-                            strokeUniform: true,
-                            selectable: true,
-                            ...moveOnlyProps,
-                        }) as CustomFabricObject;
-                        shape.memberId = member.id;
-                        shape.memberType = member.type;
+                        shape = new Polygon(points, { selectable: true, ...CENTERED, ...SHAPE_DEFAULTS, ...moveOnlyProps }) as PlanObject;
                     }
                 }
 
@@ -237,32 +252,23 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                     const hPx = coordinateService.metersToPixels(member.depth || 0.6);
 
                     shape = new Rect({
-                        left: sPos.x - wPx / 2,
-                        top: sPos.y - hPx / 2,
+                        left: sPos.x,
+                        top: sPos.y,
                         width: wPx,
                         height: hPx,
-                        fill: isSelected ? `${color}80` : `${color}40`,
-                        stroke: isSelected ? '#fff' : color,
-                        strokeWidth: 2,
-                        strokeUniform: true,
                         selectable: true,
+                        ...CENTERED,
+                        ...SHAPE_DEFAULTS,
                         ...moveOnlyProps,
-                    }) as CustomFabricObject;
-                    shape.memberId = member.id;
-                    shape.memberType = member.type;
+                    }) as PlanObject;
                 }
 
-                if (shape) {
-                    if (member.is_anchor) {
-                        shape.set({ stroke: '#f59e0b', strokeWidth: 4 });
-                    }
-                    if (member.integrity_status === 'WARNING') {
-                        shape.set({ stroke: '#ef4444', strokeWidth: 3, strokeDashArray: [5, 5] });
-                    } else if (member.integrity_status === 'IGNORED') {
-                        shape.set({ opacity: 0.3, stroke: '#555' });
-                    }
-                    canvas.add(shape);
-                }
+                shape.memberId = member.id;
+                shape.memberType = member.type;
+                shape.label = member.name;
+                membersRef.current.set(member.id, member);
+                styleMember(shape, member, isSelected, opaque, zoomNow);
+                shapes.push(shape);
 
                 // S1-5: 開口部描画（壁部材の開口を赤破線で表示）
                 // S9: MemberResponse に openings が同梱されるようになり配線が生きた。
@@ -278,36 +284,16 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         if (opening.geometry_2d && opening.geometry_2d.startsWith('POLYGON')) {
                             const pts = parsePolygonWKT(opening.geometry_2d);
                             if (pts && pts.length > 0) {
-                                const openingShape = new Polygon(pts, {
-                                    fill: 'rgba(239, 68, 68, 0.15)',
-                                    stroke: '#ef4444',
-                                    strokeWidth: 2,
-                                    strokeDashArray: [6, 4],
-                                    strokeUniform: true,
-                                    selectable: false,
-                                    evented: false,
-                                });
-                                canvas.add(openingShape);
+                                addOpening(new Polygon(pts, OPENING_STYLE));
                             }
                         } else if (opening.shape === 'circle') {
                             // 円形（マンホール等）: 平面図では直径の円で描く
                             const cx = member.pos_x + (opening.offset_x || 0);
                             const cy = member.pos_y;
                             const oPos = coordinateService.worldToScreen({ x: cx, y: cy, z: 0 });
-                            const radiusPx = coordinateService.metersToPixels(
+                            const radius = coordinateService.metersToPixels(
                                 (opening.diameter || opening.width || 0) / 2);
-                            canvas.add(new Circle({
-                                left: oPos.x - radiusPx,
-                                top: oPos.y - radiusPx,
-                                radius: radiusPx,
-                                fill: 'rgba(239, 68, 68, 0.15)',
-                                stroke: '#ef4444',
-                                strokeWidth: 2,
-                                strokeDashArray: [6, 4],
-                                strokeUniform: true,
-                                selectable: false,
-                                evented: false,
-                            }));
+                            addOpening(new Circle({ left: oPos.x, top: oPos.y, radius, ...OPENING_STYLE }));
                         } else {
                             // 簡易描画: offset + size
                             const cx = member.pos_x + (opening.offset_x || 0);
@@ -315,82 +301,29 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                             const oPos = coordinateService.worldToScreen({ x: cx, y: cy, z: 0 });
                             const oW = coordinateService.metersToPixels(opening.width || 0);
                             const oH = coordinateService.metersToPixels(opening.height || 0);
-
-                            const openingRect = new Rect({
-                                left: oPos.x - oW / 2,
-                                top: oPos.y - oH / 2,
-                                width: oW,
-                                height: oH,
-                                fill: 'rgba(239, 68, 68, 0.15)',
-                                stroke: '#ef4444',
-                                strokeWidth: 2,
-                                strokeDashArray: [6, 4],
-                                strokeUniform: true,
-                                selectable: false,
-                                evented: false,
-                            });
-                            canvas.add(openingRect);
+                            addOpening(new Rect({ left: oPos.x, top: oPos.y, width: oW, height: oH, ...OPENING_STYLE }));
                         }
                     });
                 }
             });
 
+            canvas.add(...drawOrder(shapes.map(shape => ({ shape, type: shape.memberType ?? '' })),
+                ({ shape }) => shape.width * shape.height).map(({ shape }) => shape), ...openingMarks);
             canvas.requestRenderAll();
-
-            if (gridsToDraw) {
-                gridsToDraw.forEach(grid => {
-                    const isVertical = grid.axis_type === 'X';
-                    const pos = coordinateService.worldToScreen({
-                        x: (isVertical ? grid.coordinate : 0),
-                        y: (isVertical ? 0 : grid.coordinate),
-                        z: 0
-                    });
-
-                    let points: [number, number, number, number];
-                    if (isVertical) {
-                        points = [pos.x, -50000, pos.x, 50000];
-                    } else {
-                        points = [-50000, pos.y, 50000, pos.y];
-                    }
-
-                    const line = new Line(points, {
-                        stroke: '#475569',
-                        strokeWidth: 1,
-                        strokeDashArray: [10, 5],
-                        selectable: false,
-                        evented: false
-                    }) as Line & CustomFabricObject;
-                    // ±50000px の参照線。isGridLine を立てないと autoFit のバウンディングが
-                    // 10万px に汚染され、ズームが下限10%に張り付いて図面が見えなくなる
-                    line.isGridLine = true;
-                    canvas.add(line);
-
-                    const text = new Text(grid.label, {
-                        left: isVertical ? pos.x + 5 : -40,
-                        top: isVertical ? -40 : pos.y - 20,
-                        fontSize: 14,
-                        fill: '#94a3b8',
-                        selectable: false,
-                        evented: false
-                    }) as Text & CustomFabricObject;
-                    text.isGridLine = true;
-                    canvas.add(text);
-                });
-            }
 
             // 部材のドラッグ移動を永続化する（旧実装は見かけだけ動いて保存されない偽UIだった）
             // 再構築ごとにハンドラが蓄積し1回のドラッグでN回PUTされる問題の防止
             canvas.off('object:modified');
             canvas.off('mouse:dblclick');
             canvas.on('object:modified', async (opt) => {
-                const obj = opt.target as CustomFabricObject;
+                const obj = opt.target as PlanObject;
                 if (!obj?.memberId || obj.isEditing) return;
 
                 try {
                     let updates: Partial<Member>;
                     if (obj.type === 'polygon') {
                         // ポリゴン形状: 変換行列で全頂点をスクリーン→ワールドへ変換し WKT を再構築
-                        const poly = obj as Polygon & CustomFabricObject;
+                        const poly = obj as Polygon & PlanObject;
                         const matrix = poly.calcTransformMatrix() as unknown as number[];
                         const wPts = poly.points!.map((p) => {
                             const px = (p.x - poly.pathOffset.x) * matrix[0] + (p.y - poly.pathOffset.y) * matrix[2] + matrix[4];
@@ -425,7 +358,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 }
             });
 
-            const enableVertexEditing = (poly: Polygon & CustomFabricObject) => {
+            const enableVertexEditing = (poly: Polygon & PlanObject) => {
                 if (poly.isEditing) return;
                 poly.isEditing = true;
                 poly.selectable = false;
@@ -444,17 +377,14 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                     const circle = new Circle({
                         left: absP.x,
                         top: absP.y,
-                        radius: 5,
                         fill: '#ffffff',
                         stroke: '#3b82f6',
-                        strokeWidth: 2,
-                        originX: 'center',
-                        originY: 'center',
+                        ...CENTERED,
                         hasControls: false,
                         hasBorders: false,
                         selectable: true,
                         hoverCursor: 'crosshair'
-                    }) as CustomFabricObject;
+                    }) as PlanObject;
 
                     circle.on('moving', (e) => {
                         const target = e.transform.target;
@@ -508,6 +438,8 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         }
                     });
 
+                    circle.px = { radius: 5, strokeWidth: 2 };
+                    applyScreenStyle(circle, canvas.getZoom());
                     canvas.add(circle);
                     return circle;
                 });
@@ -516,15 +448,13 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             };
         }
 
-        drawGrid(canvas);
-
         if (!hasAutoFittedRef.current) {
             autoFit();
             hasAutoFittedRef.current = true;
         }
 
         suspendSelectionRef.current = false;
-    }, [currentProject, currentFloorId, width, height, isAiPreviewMode, hiddenTypes, drawGrid, autoFit, showAllFloors, aiAnalysisResult, aiBackgroundImage, fabricRef, suspendSelectionRef]);
+    }, [currentProject, currentFloorId, width, height, isAiPreviewMode, hiddenTypes, autoFit, showAllFloors, aiAnalysisResult, aiBackgroundImage, fabricRef, suspendSelectionRef]);
 
     // Reset AutoFit flag when floor changes
     useEffect(() => {
@@ -542,7 +472,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
 
         const removeArtifacts = () => {
             canvas.getObjects()
-                .filter((o) => (o as CustomFabricObject & { isMeasurement?: boolean }).isMeasurement)
+                .filter((o) => (o as PlanObject).isMeasurement)
                 .forEach((o) => canvas.remove(o));
         };
 
@@ -560,7 +490,16 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         canvas.selection = false;
         canvas.defaultCursor = 'crosshair';
 
-        const markerProps = { selectable: false, evented: false, isMeasurement: true } as Record<string, unknown>;
+        // 測った印は、後で拡大しても画面で同じ大きさ（px は画面の画素）
+        const addMark = (mark: PlanObject, px: PlanObject['px']) => {
+            mark.set({ selectable: false, evented: false });
+            mark.isMeasurement = true;
+            mark.px = px;
+            applyScreenStyle(mark, canvas.getZoom());
+            canvas.add(mark);
+        };
+        const addPoint = (p: { x: number; y: number }) =>
+            addMark(new Circle({ left: p.x, top: p.y, fill: '#fbbf24', strokeWidth: 0, ...CENTERED }), { radius: 4 });
         const onDown = (opt: { e: Event }) => {
             const evt = opt.e;
             if (evt instanceof MouseEvent && (evt.altKey || evt.button !== 0)) return;  // パン操作は素通し
@@ -568,30 +507,19 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             if (!measureStartRef.current) {
                 removeArtifacts();
                 measureStartRef.current = { x: p.x, y: p.y };
-                canvas.add(new Circle({
-                    left: p.x - 4 / zoom, top: p.y - 4 / zoom, radius: 4 / zoom,
-                    fill: '#fbbf24', ...markerProps,
-                }));
+                addPoint(p);
             } else {
                 const s0 = measureStartRef.current;
                 measureStartRef.current = null;
                 const distM = coordinateService.pixelsToMeters(Math.hypot(p.x - s0.x, p.y - s0.y));
-                canvas.add(new Line([s0.x, s0.y, p.x, p.y], {
-                    stroke: '#fbbf24', strokeWidth: 2 / zoom, strokeDashArray: [6 / zoom, 4 / zoom],
-                    ...markerProps,
-                }));
-                canvas.add(new Circle({
-                    left: p.x - 4 / zoom, top: p.y - 4 / zoom, radius: 4 / zoom,
-                    fill: '#fbbf24', ...markerProps,
-                }));
-                canvas.add(new Text(`${distM.toFixed(2)} m`, {
-                    left: (s0.x + p.x) / 2 + 8 / zoom,
-                    top: (s0.y + p.y) / 2 - 10 / zoom,
-                    fontSize: 16 / zoom,
+                addMark(new Line([s0.x, s0.y, p.x, p.y], { stroke: '#fbbf24', ...CENTERED, objectCaching: false }), { strokeWidth: 2, dash: [6, 4] });
+                addPoint(p);
+                addMark(new Text(`${distM.toFixed(2)} m`, {
+                    fontFamily: screenFont(),
+                    fontWeight: 600,
                     fill: '#fbbf24',
                     backgroundColor: 'rgba(10,10,15,0.85)',
-                    ...markerProps,
-                }));
+                }), { fontSize: MEASURE_FONT_PX, anchor: { x: (s0.x + p.x) / 2, y: (s0.y + p.y) / 2, dx: 8, dy: -10 } });
             }
             canvas.requestRenderAll();
         };
@@ -599,7 +527,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         return () => {
             canvas.off('mouse:down', onDown);
         };
-    }, [isMeasurementMode, zoom, fabricRef, measureModeRef]);
+    }, [isMeasurementMode, fabricRef, measureModeRef]);
 
 
     // 作図モード（2026-07-29 フェーズ2-5: キャンバス上のドラッグで部材を新規作成）
@@ -641,9 +569,10 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             const preview = new Rect({
                 left: pnt.x, top: pnt.y, width: 1, height: 1,
                 fill: 'rgba(96,165,250,0.2)', stroke: '#60a5fa',
-                strokeWidth: 1.5 / zoom, strokeDashArray: [6 / zoom, 4 / zoom],
-                selectable: false, evented: false,
-            });
+                selectable: false, evented: false, objectCaching: false,
+            }) as Rect & PlanObject;
+            preview.px = { strokeWidth: 1.5, dash: [6, 4] };
+            applyScreenStyle(preview, canvas.getZoom());
             drawPreviewRef.current = preview;
             canvas.add(preview);
         };
@@ -705,7 +634,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             canvas.off('mouse:move', onMove);
             canvas.off('mouse:up', onUp);
         };
-    }, [drawMode, isMeasurementMode, zoom, fabricRef, drawModeRef, currentProject, currentFloorId]);
+    }, [drawMode, isMeasurementMode, fabricRef, drawModeRef, currentProject, currentFloorId]);
 
     // Selection style & Auto-Zoom
     const autoFitCallback = useCallback(() => autoFit(), [autoFit]);
@@ -714,33 +643,11 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         const canvas = fabricRef.current;
         if (!canvas) return;
 
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        let hasSelection = false;
-
         canvas.getObjects().forEach((obj: FabricObject) => {
-            const customObj = obj as CustomFabricObject;
-            if (!(obj instanceof Rect) && !(customObj.type === 'polygon')) return;
-
-            const memberId = customObj.memberId;
-            if (!memberId) return;
-
-            const isSelected = selectedMemberIds.includes(memberId);
-            const memberType = customObj.memberType || 'OTH';
-
-            obj.set({
-                stroke: isSelected ? SELECTION_STROKE_COLOR : (MEMBER_COLORS[memberType] || MEMBER_COLORS.OTH),
-                strokeWidth: isSelected ? SELECTION_STROKE_WIDTH / zoom : 1 / zoom,
-                strokeDashArray: (isSelected) ? undefined : obj.strokeDashArray
-            });
-
-            if (obj.left === undefined || obj.top === undefined || obj.width === undefined || obj.height === undefined) return;
-            if (isSelected) {
-                hasSelection = true;
-                if (obj.left < minX) minX = obj.left;
-                if (obj.top < minY) minY = obj.top;
-                if (obj.left + obj.width * (obj.scaleX || 1) > maxX) maxX = obj.left + obj.width * (obj.scaleX || 1);
-                if (obj.top + obj.height * (obj.scaleY || 1) > maxY) maxY = obj.top + obj.height * (obj.scaleY || 1);
-            }
+            const shape = obj as PlanObject;
+            const member = shape.memberId && membersRef.current.get(shape.memberId);
+            if (!member) return;
+            styleMember(shape, member, selectedMemberIds.includes(member.id), opaqueRef.current, canvas.getZoom());
         });
 
         canvas.requestRenderAll();
@@ -748,7 +655,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         // 強制オートズーム（部材を選ぶたびに視点ジャンプ）は 2026-07-28 廃止。
         // 図面の文脈を保ったまま選択できる。全体表示はツールバーの autoFit ボタンで明示実行
 
-    }, [selectedMemberIds, zoom, width, height, fabricRef]);
+    }, [selectedMemberIds, width, height, fabricRef]);
 
     return (
         <div className="relative w-full h-full group">

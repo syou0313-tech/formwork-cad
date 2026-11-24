@@ -48,6 +48,77 @@ await section('2d', async () => {
     await page.mouse.up({ button: 'middle' });
 });
 
+// 段 3 から: 部材を押した時／計測／動かした時の描く時間／合成の通り芯（2 案件とも通り芯が 0 本なので、応答に足して撮る。DB には書かない）
+await section('2d-extra', async () => {
+    const fit = async () => { await page.getByRole('button', { name: '画面にフィット' }).click(); await sleep(1200); };
+    await fit();
+    await page.mouse.click(...views.flat_point); await sleep(1200);
+    await clip('2d-picked');
+    // 中ボタンで動かし、1 コマの時間を測る（合成のマウスは実際の入力として送る）
+    const drag = async name => {
+        await page.mouse.move(700, 200); await page.mouse.down({ button: 'middle' });
+        await page.evaluate(() => {
+            window.__pan = []; let last = performance.now();
+            const step = () => { if (!window.__pan) return; const now = performance.now(); window.__pan.push(now - last); last = now; requestAnimationFrame(step); };
+            requestAnimationFrame(step);
+        });
+        for (let i = 0; i < 120; i += 1) await page.mouse.move(700 + (i % 40) * 4, 200 + (i % 30) * 4);
+        report.measures[name] = await page.evaluate(() => {
+            const f = window.__pan.slice(2); window.__pan = null; const sorted = [...f].sort((a, b) => a - b);
+            return { frames: f.length, fps: +(1000 * f.length / f.reduce((a, b) => a + b, 0)).toFixed(1), p95_ms: +sorted[Math.floor(f.length * 0.95)].toFixed(1), worst_ms: Math.round(sorted.at(-1)) };
+        });
+        await page.mouse.up({ button: 'middle' });
+    };
+    await drag('flat_drag');
+    await fit();
+    const measure = async () => {
+        await page.locator('summary[aria-label="その他の操作"]').click();
+        await page.getByRole('button', { name: /長さをはかる/ }).first().click();
+        const menu = page.locator('details:has(> summary[aria-label="その他の操作"])');
+        if (await menu.evaluate(node => node.open)) await page.locator('summary[aria-label="その他の操作"]').click();
+        await sleep(800);
+    };
+    await measure();
+    await page.mouse.click(700, 300); await page.mouse.click(1100, 520); await sleep(800);
+    await clip('2d-measure');
+    await page.mouse.move(900, 410);
+    for (let i = 0; i < 10; i += 1) { await page.mouse.wheel(0, -100); await sleep(120); }
+    await sleep(800);
+    await clip('2d-measure-zoomed');
+    await measure();
+    await fit();
+    const floors = page.getByRole('button', { name: /全階層表示/ });
+    await floors.click(); await sleep(2500); await fit();
+    await clip('2d-all-floors'); await drag('flat_drag_all_floors');
+    await floors.click(); await sleep(1500); await fit();
+    // 画面の大きさを変えた時（視点が残るか）
+    await page.setViewportSize({ width: 1600, height: 900 }); await sleep(2000);
+    await clip('2d-resized', { x: 256, y: 48, width: 1024, height: 480 });
+    report.measures.flat_resized = await page.evaluate(() => (document.body.innerText.match(/Zoom: \d+%/) || [null])[0]);
+    await page.setViewportSize({ width: 1920, height: 1080 }); await sleep(2000);
+
+    const project = url => /^\/api\/projects\/[0-9a-f-]{36}$/.test(url.pathname);
+    await page.route(project, async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        const body = await response.json();
+        const boxes = body.floors.flatMap(f => f.members ?? []);
+        const xs = boxes.map(m => m.pos_x), ys = boxes.map(m => m.pos_y);
+        const axes = (type, values, name) => { const a = Math.min(...values), b = Math.max(...values);
+            return Array.from({ length: Math.floor((b - a) / 8) + 1 }, (_, i) => ({ id: `${type}${i}`, axis_type: type, label: name(i), coordinate: a + i * 8 })); };
+        for (const f of body.floors) f.grids = [...axes('X', xs, i => `X${i + 1}`), ...axes('Y', ys, i => `Y${i + 1}`)];
+        return route.fulfill({ response, json: body });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.spreadsheet-body', { timeout: 300000 }); await sleep(6000);
+    await clip('2d-axes');
+    await page.mouse.move(...views.flat_point);
+    for (let i = 0; i < 15; i += 1) { await page.mouse.wheel(0, -100); await sleep(120); }
+    await sleep(1200);
+    await clip('2d-axes-x4');
+    await page.unroute(project);
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.spreadsheet-body', { timeout: 300000 }); await sleep(6000);
+});
+
 await section('3d', async () => {
     await openThree(page);
     report.measures.three = await page.evaluate(() => {
