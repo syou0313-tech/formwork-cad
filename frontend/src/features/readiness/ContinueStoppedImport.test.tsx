@@ -17,10 +17,10 @@ import { EmptyProjectGuide } from './EmptyProjectGuide';
 import { NextActionGuide } from './NextActionGuide';
 
 const ACTION = {
-    key: 'continue_import', target: 'continue_import', task_id: 't1', label_ja: '止めた頁の続きを読み取る（2頁）',
+    key: 'continue_import', target: 'continue_import', task_id: 't1', drawing_id: 'd1', label_ja: '止めた頁の続きを読み取る（2頁）',
     hint_ja: 'AI の費用の上限（1 回の取込 70 米ドル）で、読み取りを止めました。会社の管理者が押せます',
 };
-const STOP = { task_id: 't1', pages: [3, 4], schedule: false, limit: 'import', limit_name: '1 回の取込', limit_usd: '70', used_usd: '68' };
+const STOP = { task_id: 't1', drawing_id: 'd1', pages: [3, 4], schedule: false, limit: 'import', limit_name: '1 回の取込', limit_usd: '70', used_usd: '68' };
 const answer = (action: unknown, empty: boolean, stop: unknown = STOP) => ({
     items: [{ key: 'members', level: empty ? 'error' : 'ok', label_ja: '部材', count: 0 },
         { key: 'drawing_stored', level: 'ok', label_ja: '保管図面 1 件', count: 1, cost_stop: stop }],
@@ -76,6 +76,9 @@ describe('費用の上限で止めた取込の続き', () => {
             expect(button).toBeDisabled();
         }
         expect(screen.getAllByText(/会社の管理者に/).length).toBeGreaterThan(0);
+        // 頼まずに、読み取る頁を選び直す道は残っている
+        fireEvent.click(screen.getAllByRole('button', { name: '読み取る頁を選び直す' })[0]);
+        expect(useProjectStore.getState().importWizardDrawingId).toBe('d1');
         expect(mocks.go).not.toHaveBeenCalled();
     });
 

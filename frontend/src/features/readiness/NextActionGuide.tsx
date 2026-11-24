@@ -180,7 +180,7 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
             ) : nextAction.target === 'continue_import' && projectId && nextAction.task_id ? (
                 <>
                     <ContinueStoppedImport projectId={projectId} taskId={nextAction.task_id} label={nextAction.label_ja}
-                        primary testId="next-action-primary" />
+                        drawingId={nextAction.drawing_id} primary testId="next-action-primary" />
                     {nextAction.hint_ja && <div className="mt-1 text-xs text-gray-300 leading-snug">{nextAction.hint_ja}</div>}
                 </>
             ) : nextAction.target === 'review' && projectId ? (

@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import literal, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import settings
 from src.core.error_codes import user_message
@@ -164,7 +165,7 @@ async def day_extension(db, organization_id: UUID, start: datetime) -> Decimal:
 
 async def grant(db, organization_id: UUID, *, user_id: UUID, day_extra_usd: Decimal = Decimal(0),
                 detail: dict | None = None) -> UUID:
-    """管理者が上限を増やした記録（誰が・いつ・いくら）。確定は呼び出し側"""
+    """管理者が上限を増やした記録（誰が・いつ・どの段を・いくら）。確定は呼び出し側"""
     row = BackgroundTask(id=uuid4(), organization_id=organization_id, name=_grant_name(organization_id),
                          status=TaskStatus.COMPLETED,
                          result={"kind": "ai_spend_grant", "user_id": str(user_id),
@@ -172,6 +173,16 @@ async def grant(db, organization_id: UUID, *, user_id: UUID, day_extra_usd: Deci
     db.add(row)
     await db.flush()
     return row.id
+
+
+async def day_extended_for(db, organization_id: UUID, stopped_task_id: UUID) -> bool:
+    """この取込の続きのために、今日の上限をもう増やしたか（依頼を出せずに押し直した時、二重に増やさない）"""
+    return (await db.execute(text("""
+        SELECT count(*) FROM background_tasks
+        WHERE organization_id = :org AND name = :name AND created_at >= :start
+          AND result->>'stopped_task_id' = :task AND (result->>'day_extra_usd')::numeric > 0
+    """), {"org": organization_id, "name": _grant_name(organization_id), "start": day_start(),
+           "task": str(stopped_task_id)})).scalar_one() > 0
 
 
 async def extend_day(db, organization_id: UUID, *, user_id: UUID, detail: dict | None = None) -> Decimal:
@@ -277,7 +288,7 @@ class AISpendGuard:
                     raise (CostRecordFailed if self.refusal["code"] == RECORD_ERROR_CODE else CostLimitReached)(self.refusal)
                 try:
                     row_id, refused = await self._try(model, bound)
-                except Exception as exc:
+                except (SQLAlchemyError, OSError) as exc:
                     logger.exception("AI の費用の記録に失敗（要求は送らない）")
                     self.refusal = {"code": RECORD_ERROR_CODE, "message": user_message(RECORD_ERROR_CODE)}
                     raise CostRecordFailed(self.refusal) from exc
@@ -302,6 +313,9 @@ class AISpendGuard:
 
     async def _try(self, model: str, bound: Decimal) -> tuple[UUID | None, dict]:
         async with self._session_factory() as db, db.begin():
+            # 組織の鍵を待った後に、待っている間に確定した予約が見えなければならない（API の接続の既定は REPEATABLE READ で、
+            # 待つ前の写しを見てしまう）
+            await db.connection(execution_options={"isolation_level": "READ COMMITTED"})
             await _lock(db, self.organization_id)
             start = day_start()
             limits, _, _ = await organization_limits(db, self.organization_id)

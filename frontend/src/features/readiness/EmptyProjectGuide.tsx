@@ -69,7 +69,8 @@ export const EmptyProjectGuide: React.FC = () => {
                 )}
                 {!waiting && continuing && (
                     <div className="mt-4">
-                        <ContinueStoppedImport projectId={currentProject.id} taskId={action.task_id!} label={action.label_ja} primary />
+                        <ContinueStoppedImport projectId={currentProject.id} taskId={action.task_id!} label={action.label_ja} primary
+                            drawingId={action.drawing_id} />
                     </div>
                 )}
                 {!waiting && !continuing && (

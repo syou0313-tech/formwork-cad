@@ -85,6 +85,7 @@ def derive_next_action(items: list[dict]) -> dict:
     stopped = stored.get("cost_stop")
     if stopped and (level("members") == "error" or (stopped["schedule"] and level("schedule") == "warning")):
         return {"key": "continue_import", "target": "continue_import", "task_id": stopped["task_id"],
+                "drawing_id": stopped["drawing_id"],
                 "label_ja": f"止めた頁の続きを読み取る（{len(stopped['pages'])}頁）",
                 "hint_ja": cost_stop_note(stopped)}
     # 符号表を先に読む案内は、断面リストの頁がある図面だけ。頁が無い案件（基礎伏図 1 枚など）に無い図面を求めない

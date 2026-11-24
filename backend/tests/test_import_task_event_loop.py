@@ -188,7 +188,9 @@ def test_legacy_delivery_without_task_record_still_closes_business_pool(worker, 
     result = tasks.import_ai_layout_task.run(str(uuid4()), str(uuid4()), str(path))
     assert result["status"] == "success"
     assert state.pipeline_calls == 1
-    assert len(engines) == 1 and "claim" not in engines[0].operations
+    # 進捗の行が無い呼出しでも、費用の記録（ai_spend）の接続を別に持つ（2026-11-25）。進捗は書かず、必ず閉じる
+    assert len(engines) == 2 and "claim" not in engines[0].operations
+    assert engines[1].operations in ([], ["dispose"])
     assert "complete" not in engines[0].operations
     assert not path.exists()
     assert_same_loop_cleanup(engines)

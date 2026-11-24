@@ -119,9 +119,11 @@ class BatchImportService:
         cost_stops: list[dict] = []
         cost_pages: list[dict] = []
 
-        def mark_cost_stop(entry: dict, plan_entry: dict) -> None:
+        schedule_stop: dict | None = None
+
+        def mark_cost_stop(entry: dict, plan_entry: dict, info: dict | None = None) -> None:
             """費用の上限で止めた頁の印（失敗と同じ扱いのまま、続きから読める頁として残す）"""
-            info = spend.stop_info() if spend is not None else None
+            info = info or (spend.stop_info() if spend is not None else None)
             if info is None or all(error.get("code") != COST_LIMIT for error in entry.get("errors") or []):
                 return
             entry["stop_reason"] = "cost_limit"
@@ -175,6 +177,8 @@ class BatchImportService:
                         "code": res.get("error_code") or "E_AI_PARSE",
                         "message": res.get("error")}])
                     mark_cost_stop(entry, p)
+                    if entry.get("stop_reason") and schedule_stop is None:
+                        schedule_stop = {"errors": entry["errors"], "info": spend.stop_info()}
                 else:
                     await reporter.ensure_active()
                     stats = await MemberScheduleService.save_extracted(
@@ -241,6 +245,14 @@ class BatchImportService:
                        "pages": page_results})
             entry = {"page": page_no, "role": "FLOOR_PLAN", "status": "running",
                      "floor_id": floor_id}
+            if schedule_stop is not None:
+                # 断面リストを費用の上限で止めた時は、伏図も読まずに残す（寸法の無いまま入れると、続きで断面リストを
+                # 読んでも入った部材の断面は埋まらない）。続きは断面リストから
+                entry.update(status="failed", errors=schedule_stop["errors"])
+                mark_cost_stop(entry, p, schedule_stop["info"])
+                page_results.append(entry)
+                done += 1
+                continue
             page_mode = ("append" if (mode == "append" or floor_id in replaced_floors)
                          else "replace")
             try:

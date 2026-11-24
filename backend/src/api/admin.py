@@ -3,6 +3,7 @@
 ユーザー管理・統計・システム設定
 """
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -63,10 +64,10 @@ class UsageStats(BaseModel):
 
 class AiCostLimitsUpdate(BaseModel):
     """AI の費用の上限（米ドル）。空・None は会社の値を外して既定へ戻す"""
-    request: float | str | None = None
-    page: float | str | None = None
-    import_: float | str | None = Field(default=None, alias="import")
-    org_day: float | str | None = None
+    request: Any = None
+    page: Any = None
+    import_: Any = Field(default=None, alias="import")
+    org_day: Any = None
 
 
 class MasterDataItem(BaseModel):

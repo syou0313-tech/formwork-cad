@@ -284,6 +284,7 @@ export interface ReadinessItem {
 
 export interface CostStop {
     task_id: string;
+    drawing_id: string;
     pages: number[];
     schedule: boolean;
     limit: AiCostLimitKey;

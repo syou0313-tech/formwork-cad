@@ -14,8 +14,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -45,6 +46,17 @@ def limits(monkeypatch):
 
 
 @pytest_asyncio.fixture
+async def test_user(test_user):
+    """要求の中の rollback で期限切れになる ORM の行でなく、素の値で持つ"""
+    return SimpleNamespace(id=test_user.id, organization_id=test_user.organization_id, role=test_user.role)
+
+
+@pytest_asyncio.fixture
+async def test_organization(test_organization):
+    return SimpleNamespace(id=test_organization.id)
+
+
+@pytest_asyncio.fixture
 async def factory(async_db_session):
     engine = create_async_engine(async_db_session.bind.url, poolclass=NullPool)
     yield async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -59,10 +71,9 @@ async def guard(factory, test_organization):
 
 
 async def rows(db, org, name=None):
-    db.expire_all()
-    found = (await db.execute(select(BackgroundTask).where(
+    found = (await db.execute(select(BackgroundTask.result).where(
         BackgroundTask.name == (name or f"ai-spend-{org.id}")).order_by(BackgroundTask.created_at))).scalars().all()
-    return [row.result for row in found]
+    return list(found)
 
 
 def cookies(user):
@@ -208,6 +219,25 @@ async def test_concurrent_imports_never_exceed_the_day(factory, async_db_session
     assert sum(D(r["charged_usd"]) for r in await rows(async_db_session, test_organization)) == 28
 
 
+async def test_concurrent_reservations_on_the_api_connection(async_db_session, test_organization):
+    """API の接続（既定は REPEATABLE READ）でも、鍵を待っている間に確定した予約を見落とさない"""
+    engine = create_async_engine(async_db_session.bind.url, isolation_level="REPEATABLE READ", pool_size=12)
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        async with engine.connect() as holder:
+            # 全員が鍵を待つ形にしてから放す
+            await holder.begin()
+            await ai_spend._lock(holder, test_organization.id)
+            guards = [AISpendGuard(factory, test_organization.id) for _ in range(10)]
+            waiting = [asyncio.create_task(g.reserve(MODEL, D("4"))) for g in guards]
+            await asyncio.sleep(0.7)
+            await holder.rollback()
+        outcomes = await asyncio.gather(*waiting, return_exceptions=True)
+        assert sum(not isinstance(o, Exception) for o in outcomes) == 7, outcomes
+    finally:
+        await engine.dispose()
+
+
 async def test_no_record_no_request(test_organization):
     def broken():
         raise OSError("db down")
@@ -346,7 +376,8 @@ async def make_project(db, org, user, tmp_path, floors=2):
                       size_bytes=path.stat().st_size, page_count=6, path=str(path))
     db.add(drawing)
     await db.commit()
-    return project, made, drawing
+    plain = SimpleNamespace(id=project.id), [SimpleNamespace(id=floor.id) for floor in made], SimpleNamespace(id=drawing.id)
+    return plain
 
 
 async def test_page_fails_when_only_the_recheck_was_stopped(
@@ -406,21 +437,21 @@ def stub_batch(monkeypatch, guard, calls, stop_at=frozenset(), amount="4"):
 class ScheduleAI:
     """断面リストの読取は、費用の番を通して上限で断られた形を返す"""
 
-    def __init__(self, guard):
-        self.guard = guard
+    def __init__(self, guard, amount="99"):
+        self.guard, self.amount = guard, amount
 
     async def extract_member_schedule(self, *_args, **_kwargs):
         try:
-            await self.guard.reserve(MODEL, D("99"))
+            await self.guard.reserve(MODEL, D(self.amount))
         except CostLimitReached as exc:
             return {"success": False, "error_code": exc.info["code"], "error": str(exc), "schedules": []}
 
 
-async def run_batch(db, guard, project, floors, drawing, pages, mode="replace", replaced=None):
+async def run_batch(db, guard, project, floors, drawing, pages, mode="replace", replaced=None, schedule="99"):
     from src.services.batch_import_service import BatchImportService
     from src.services.task_progress import NullProgressReporter
     return await BatchImportService.run(
-        db=db, ai=ScheduleAI(guard), content=b"", project_id=project.id, default_floor_id=floors[0].id,
+        db=db, ai=ScheduleAI(guard, schedule), content=b"", project_id=project.id, default_floor_id=floors[0].id,
         drawing_id=drawing.id, mode=mode, pages_plan=pages, reporter=NullProgressReporter(),
         spend=guard, already_replaced_floors=replaced)
 
@@ -434,7 +465,7 @@ async def stopped_task(db, org, project, outcome):
                           status=TaskStatus[outcome["task_status"]], result=json.loads(json.dumps(outcome["result"])))
     db.add(task)
     await db.commit()
-    return task
+    return SimpleNamespace(id=task.id)
 
 
 async def test_stopped_import_can_be_continued_from_the_stopped_pages(
@@ -449,13 +480,15 @@ async def test_stopped_import_can_be_continued_from_the_stopped_pages(
     assert [p.get("stop_reason") for p in outcome["result"]["pages"]] == [None, "cost_limit", "cost_limit"]
     stop = outcome["result"]["cost_limit"]
     assert stop["pages"] == pages[1:] and stop["replaced_floors"] == [str(floors[0].id)]
-    assert stop["floor_members"] == {str(floors[1].id): 0} and "上限で止めました" in outcome["result"]["message"]
+    assert list(stop["floor_members"]) == [str(floors[1].id)] and stop["floor_members"][str(floors[1].id)].startswith("0:")
+    assert stop["run_id"] == guard.run_id and stop["limits"] == ["request"] and "上限で止めました" in outcome["result"]["message"]
     task = await stopped_task(async_db_session, test_organization, project, outcome)
 
     member = User(id=uuid4(), organization_id=test_organization.id, email=f"m-{uuid4()}@test.com",
                   hashed_password="x", full_name="一般", role="member")
     async_db_session.add(member)
     await async_db_session.commit()
+    member = SimpleNamespace(id=member.id, organization_id=member.organization_id, role="member")
     url = f"/api/projects/{project.id}/imports/{task.id}/continue"
     assert (await client.post(url, cookies=cookies(member))).status_code == 403
     readiness = (await client.get(f"/api/projects/{project.id}/readiness", cookies=cookies(test_user))).json()
@@ -467,17 +500,19 @@ async def test_stopped_import_can_be_continued_from_the_stopped_pages(
         assert res.status_code == 202, res.text
         args = queued.apply_async.call_args.kwargs["args"]
         assert args[2] == str(drawing.id) and args[3] == "replace" and args[4] == pages[1:]
-        assert args[6] == {"replaced_floors": [str(floors[0].id)], "multiplier": 2}
+        assert args[6] == {"replaced_floors": [str(floors[0].id)], "multiplier": 2, "run_id": guard.run_id}
         again = await client.post(url, cookies=cookies(test_user))
         assert again.status_code == 409
     grants = await rows(async_db_session, test_organization, f"ai-spend-grant-{test_organization.id}")
     assert grants == [{"kind": "ai_spend_grant", "user_id": str(test_user.id), "day_extra_usd": "0",
                        "project_id": str(project.id), "stopped_task_id": str(task.id),
-                       "continued_task_id": res.json()["task_id"], "limit": "request", "multiplier": 2}]
+                       "continued_task_id": res.json()["task_id"], "limits": ["request"], "multiplier": 2,
+                       "added_usd": {"request": "4"}}]
     # 続きが走る: 置き換え済みの階は足し、済んだ頁は読まない
     calls.clear()
     stub_batch(monkeypatch, guard, calls)
-    second = AISpendGuard(guard._session_factory, test_organization.id, multiplier=args[6]["multiplier"])
+    second = AISpendGuard(guard._session_factory, test_organization.id, run_id=args[6]["run_id"],
+                          multiplier=args[6]["multiplier"])
     done = await run_batch(async_db_session, second, project, floors, drawing, args[4],
                            mode=args[3], replaced=set(args[6]["replaced_floors"]))
     assert calls == [(3, str(floors[0].id), "append"), (4, str(floors[1].id), "replace")]
@@ -500,17 +535,26 @@ async def test_day_stop_extends_the_day_and_schedule_pages_continue_too(
     calls: list = []
     stub_batch(monkeypatch, guard, calls)
     outcome = await run_batch(async_db_session, guard, project, floors, drawing,
-                              [{"page": 1, "role": "SCHEDULE", "floor_id": None}, *plans((2, floors[0]))])
+                              [{"page": 1, "role": "SCHEDULE", "floor_id": None}, *plans((2, floors[0]))], schedule="3")
     stop = outcome["result"]["cost_limit"]
-    assert outcome["task_status"] == "FAILED"
+    # 断面リストを止めたら、伏図も読まない（寸法の無いまま入れると、後から断面が埋まらない）
+    assert outcome["task_status"] == "FAILED" and calls == []
+    assert [p["stop_reason"] for p in outcome["result"]["pages"]] == ["cost_limit", "cost_limit"]
     assert stop["limit"] == "org_day" and [p["page"] for p in stop["pages"]] == [1, 2]
     task = await stopped_task(async_db_session, test_organization, project, outcome)
     with patch("src.tasks.calculation_tasks.import_ai_batch_task") as queued:
         res = await client.post(f"/api/projects/{project.id}/imports/{task.id}/continue", cookies=cookies(test_user))
         assert res.status_code == 202, res.text
         assert queued.apply_async.call_args.kwargs["args"][6]["multiplier"] == 1
+        # 依頼を出せずに押し直しても、今日の上限は 1 回分しか増えない
+        new_task = await async_db_session.get(BackgroundTask, UUID(res.json()["task_id"]))
+        new_task.status, new_task.result = TaskStatus.FAILED, {"error_code": "E_TASK_DISPATCH", "status": "failed"}
+        await async_db_session.commit()
+        assert (await client.post(f"/api/projects/{project.id}/imports/{task.id}/continue",
+                                  cookies=cookies(test_user))).status_code == 202
     late = AISpendGuard(factory, test_organization.id)
     await spend(late, "4", page=1)  # 28 + 4 は、増やす前の 30 では入らない
+    await async_db_session.rollback()
     summary = (await client.get("/api/admin/ai-cost", cookies=cookies(test_user))).json()
     assert summary["today_limit_usd"] == 60 and summary["today_usd"] == 32
     # 増やした分は今日だけ
@@ -528,6 +572,11 @@ async def test_continue_refuses_when_the_project_moved_on(
     outcome = await run_batch(async_db_session, guard, project, floors, drawing, plans((2, floors[0]), (4, floors[1])))
     task = await stopped_task(async_db_session, test_organization, project, outcome)
     url = f"/api/projects/{project.id}/imports/{task.id}/continue"
+
+    async def offered():
+        body = (await client.get(f"/api/projects/{project.id}/readiness", cookies=cookies(test_user))).json()
+        return next(i for i in body["items"] if i["key"] == "drawing_stored")["cost_stop"]
+    assert (await offered())["pages"] == [4]
     # 止めた後に人がまだ読んでいない階へ足した部材を、置き換えで消さない
     async_db_session.add(Member(id=uuid4(), floor_id=floors[1].id, type="COLUMN", name="手入力"))
     await async_db_session.commit()
@@ -535,21 +584,25 @@ async def test_continue_refuses_when_the_project_moved_on(
         res = await client.post(url, cookies=cookies(test_user))
         assert res.status_code == 409 and "部材が変わって" in res.json()["error"]["message"]
         assert not queued.apply_async.called
+    assert await offered() is None  # 続けられない物は、案内にも出さない
     await async_db_session.execute(update(Member).where(Member.floor_id == floors[1].id).values(is_deleted=True))
     later = BackgroundTask(id=uuid4(), organization_id=test_organization.id, name=f"ai-import-{project.id}",
                            status=TaskStatus.COMPLETED, result={"status": "success"},
                            created_at=datetime.now(timezone.utc) + timedelta(seconds=5))
+    later_id = later.id
     async_db_session.add(later)
     await async_db_session.commit()
     res = await client.post(url, cookies=cookies(test_user))
     assert res.status_code == 409 and "別の取込" in res.json()["error"]["message"]
+    assert await offered() is None
     # 承認済みの案件・他の組織の取込・止めていない取込
     other = User(id=uuid4(), organization_id=(await _other_org(async_db_session)).id, email=f"o-{uuid4()}@test.com",
                  hashed_password="x", full_name="他社", role="owner")
     async_db_session.add(other)
     await async_db_session.commit()
+    other = SimpleNamespace(id=other.id, organization_id=other.organization_id, role="owner")
     assert (await client.post(url, cookies=cookies(other))).status_code == 404
-    assert (await client.post(f"/api/projects/{project.id}/imports/{later.id}/continue",
+    assert (await client.post(f"/api/projects/{project.id}/imports/{later_id}/continue",
                               cookies=cookies(test_user))).status_code == 404
 
 
@@ -576,6 +629,79 @@ async def test_failed_dispatch_can_be_retried(
         assert (await client.post(url, cookies=cookies(test_user))).status_code == 202
 
 
+@pytest.mark.parametrize("result, again", [
+    ({"status": "failed", "pages": [{"page": 4, "status": "failed"}]}, 202),
+    ({"status": "cancelled", "data_may_be_partial": False}, 202),
+    # 部材を残したかもしれない終わり方は、続きを使ったとみなす（同じ頁を二重に入れない）
+    ({"status": "cancelled", "data_may_be_partial": True}, 409),
+    ({"status": "failed", "progress": 0}, 409),
+    ({"status": "warning", "pages": [{"page": 4, "status": "done"}]}, 409),
+])
+async def test_a_continuation_that_left_nothing_can_be_retried(
+        client, guard, async_db_session, test_organization, test_user, tmp_path, monkeypatch, result, again):
+    project, floors, drawing = await make_project(async_db_session, test_organization, test_user, tmp_path)
+    stub_batch(monkeypatch, guard, [], stop_at={4})
+    outcome = await run_batch(async_db_session, guard, project, floors, drawing, plans((4, floors[1])))
+    task = await stopped_task(async_db_session, test_organization, project, outcome)
+    url = f"/api/projects/{project.id}/imports/{task.id}/continue"
+    with patch("src.tasks.calculation_tasks.import_ai_batch_task"):
+        first = await client.post(url, cookies=cookies(test_user))
+        child = await async_db_session.get(BackgroundTask, UUID(first.json()["task_id"]))
+        assert (await client.post(url, cookies=cookies(test_user))).status_code == 409  # 動いている間
+        child.status, child.result = (TaskStatus.COMPLETED if result["status"] == "warning" else TaskStatus.FAILED), result
+        await async_db_session.commit()
+        assert (await client.post(url, cookies=cookies(test_user))).status_code == again
+
+
+async def test_every_stopped_limit_is_raised(guard, async_db_session, test_organization, test_user, tmp_path, client):
+    """頁の上限と 1 日の上限の両方で止めた取込は、両方を増やす（片方だけだと、続けてもまた同じ所で止まる）"""
+    from src.services.import_resume import stopped_import
+    project, floors, drawing = await make_project(async_db_session, test_organization, test_user, tmp_path)
+    info = {"limit_name": "x", "limit_usd": "1", "used_usd": "1"}
+    stop = await stopped_import(async_db_session, guard, drawing_id=drawing.id, mode="append", default_floor_id=floors[0].id,
+                                pages=plans((2, floors[0])), stops=[{**info, "limit": "org_day"}, {**info, "limit": "page"}])
+    assert stop["limit"] == "org_day" and stop["limits"] == ["page", "org_day"] and stop["floor_members"] == {}
+    task = await stopped_task(async_db_session, test_organization, project, {
+        "task_status": "FAILED", "result": {"status": "failed", "cost_limit": stop}})
+    with patch("src.tasks.calculation_tasks.import_ai_batch_task") as queued:
+        res = await client.post(f"/api/projects/{project.id}/imports/{task.id}/continue", cookies=cookies(test_user))
+        assert res.status_code == 202, res.text
+        assert queued.apply_async.call_args.kwargs["args"][6]["multiplier"] == 2
+    [grant] = await rows(async_db_session, test_organization, f"ai-spend-grant-{test_organization.id}")
+    assert grant["day_extra_usd"] == "30" and grant["added_usd"] == {"page": "10"}
+
+
+async def test_worker_passes_the_resume_to_the_guard(
+        async_db_session, test_organization, test_user, tmp_path, monkeypatch):
+    """処理担当の依頼（import_ai_batch）が、続きの倍率・取込の番号・置き換え済みの階を、費用の番と読取へ渡す"""
+    from src.services.batch_import_service import BatchImportService
+    from src.tasks.calculation_tasks import import_ai_batch_task
+    project, floors, drawing = await make_project(async_db_session, test_organization, test_user, tmp_path)
+    task = BackgroundTask(id=uuid4(), organization_id=test_organization.id, name=f"ai-import-batch-{project.id}",
+                          status=TaskStatus.PENDING, result={})
+    async_db_session.add(task)
+    await async_db_session.commit()
+    seen: dict = {}
+
+    async def run(**kwargs):
+        seen.update(kwargs)
+        await spend(kwargs["spend"], "7", page=1)  # 倍率 2 でだけ入る額
+        return {"task_status": "COMPLETED", "result": {"status": "success"}}
+
+    monkeypatch.setattr(BatchImportService, "run", staticmethod(run))
+    monkeypatch.setattr(settings, "DATABASE_URL", async_db_session.bind.url.render_as_string(
+        hide_password=False).replace("+asyncpg", ""))
+    run_id = str(uuid4())
+    await asyncio.to_thread(import_ai_batch_task.run, str(project.id), str(floors[0].id), str(drawing.id), "replace",
+                            plans((1, floors[0])), str(task.id),
+                            {"replaced_floors": [str(floors[0].id)], "multiplier": 2, "run_id": run_id})
+    assert seen["already_replaced_floors"] == {str(floors[0].id)}
+    assert seen["spend"].run_id == run_id and seen["spend"].multiplier == 2
+    assert seen["ai"].gemini.spend is seen["spend"]
+    [row] = await rows(async_db_session, test_organization)
+    assert row["run_id"] == run_id and row["project_id"] == str(project.id) and row["charged_usd"] == "7"
+
+
 async def test_project_with_members_keeps_its_next_action(
         client, guard, async_db_session, test_organization, test_user, tmp_path, monkeypatch):
     """部材が入っている案件では、次の一手を押しのけず、続きの目印だけを出す"""
@@ -588,7 +714,7 @@ async def test_project_with_members_keeps_its_next_action(
     body = (await client.get(f"/api/projects/{project.id}/readiness", cookies=cookies(test_user))).json()
     assert body["next_action"]["key"] != "continue_import"
     stored = next(i for i in body["items"] if i["key"] == "drawing_stored")
-    assert stored["cost_stop"] == {"task_id": str(task.id), "pages": [4], "schedule": False, "limit": "request",
+    assert stored["cost_stop"] == {"task_id": str(task.id), "drawing_id": str(drawing.id), "pages": [4], "schedule": False, "limit": "request",
                                    "limit_name": "1 回の要求", "limit_usd": "4", "used_usd": "0"}
 
 
@@ -607,13 +733,14 @@ async def test_admin_limits(client, factory, async_db_session, test_organization
                   hashed_password="x", full_name="一般", role="member")
     async_db_session.add(member)
     await async_db_session.commit()
+    member = SimpleNamespace(id=member.id, organization_id=member.organization_id, role="member")
     for method, url in (("GET", "/api/admin/ai-cost"), ("PUT", "/api/admin/ai-cost/limits"),
                         ("POST", "/api/admin/ai-cost/extend-today")):
         res = await client.request(method, url, cookies=cookies(member), **({"json": {}} if method == "PUT" else {}))
         assert res.status_code == 403, url
     start = (await client.get("/api/admin/ai-cost", cookies=cookies(test_user))).json()
     assert start["limits"] == {"request": 4, "page": 10, "import": 20, "org_day": 30} and start["overrides"] == {}
-    for bad in ({"page": "0"}, {"page": "abc"}, {"org_day": "10000.01"}, {"page": "1.005"}, {"page": True}, {"page": "NaN"},
+    for bad in ({"page": "0"}, {"page": "abc"}, {"org_day": "10000.01"}, {"page": "1.005"}, {"page": True}, {"page": [12]}, {"page": "NaN"},
                 {"page": "3"}, {"import": "31"}):  # 最後の 2 つは、段の順が逆になる
         res = await client.put("/api/admin/ai-cost/limits", json=bad, cookies=cookies(test_user))
         assert res.status_code in (400, 422), bad
@@ -644,10 +771,16 @@ async def test_normal_import_stays_under_the_shipped_defaults():
     fresh = type(settings)(_env_file=None)
     request, page, whole, day = (fresh.AI_COST_LIMIT_REQUEST_USD, fresh.AI_COST_LIMIT_PAGE_USD,
                                  fresh.AI_COST_LIMIT_IMPORT_USD, fresh.AI_COST_LIMIT_ORG_DAY_USD)
-    assert (request, page, whole, day) == (D(10), D(15), D(70), D(100))
-    # 8000×8000 の画像・48KB の文字・出力の上限いっぱいでも、1 要求の上限に入る
-    largest = ai_spend.request_upper_bound(MODEL, text_bytes=200_000, image_size=(8000, 8000),
+    assert (request, page, whole, day) == (D(12), D(25), D(70), D(100))
+    # 8000×8000 の画像・文字の候補の上限（2,000 語・約 300KB の JSON）・出力の上限いっぱいでも、1 要求の上限に入る
+    largest = ai_spend.request_upper_bound(MODEL, text_bytes=340_000, image_size=(8000, 8000),
                                            max_output_tokens=fresh.ANTHROPIC_MAX_OUTPUT_TOKENS)
     assert largest <= request
-    # 1 頁 5 米ドル使った後でも次の要求が入り、岐阜 14 頁の最後の要求も入る
-    assert D(5) + largest <= page and D("22.2") * 2 + largest <= whole and whole + largest <= day
+    # 出力の上限で切れた 1 回（約 7.1）の後、通り芯（0.2）と符号の一覧 2 つ（並べて 1 つ 約 7）での読み直しまで、1 頁に入る
+    labels = ai_spend.request_upper_bound(MODEL, text_bytes=15_000, image_size=(6622, 4677),
+                                          max_output_tokens=fresh.ANTHROPIC_MAX_OUTPUT_TOKENS)
+    assert D("7.1") + D("0.2") + labels * 2 <= page
+    # その 2 つが実額（1 つ 2.5）に下がった後、読み直しと区画の確かめも入る
+    assert D("7.1") + D("0.2") + D("2.5") * 3 + labels <= page
+    # 岐阜の 2 倍を読んだ後の要求も、1 日の中の 1 回の取込の残りも入る
+    assert D("22.2") * 2 + largest <= whole and whole + largest <= day

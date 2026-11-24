@@ -87,9 +87,10 @@ class Settings(BaseSettings):
 
     # AI の費用の上限（米ドル・通常の取込。組織ごとに管理画面で変えられる・2026-11-25 W2-b・services/ai_spend.py）。
     # 既定は実測の 3 倍程度: 伏図 1 要求 最大 3.3、伏図 1 頁 平均 3.4（符号の多い頁 4〜5）、岐阜の構造図 14 頁 1 回 22.2、
-    # 1 日は 2 案件を 1 回ずつ読む額（約 33）。送る前に「最大の額」（1 要求 約 7）を取り置くので、頁は少し広く取る
-    AI_COST_LIMIT_REQUEST_USD: Decimal = Field(default=Decimal("10"), gt=0)
-    AI_COST_LIMIT_PAGE_USD: Decimal = Field(default=Decimal("15"), gt=0)
+    # 1 日は 2 案件を 1 回ずつ読む額（約 33）。送る前に「最大の額」（出力の上限いっぱい＋入力・1 要求 約 7〜10）を取り置くので、
+    # 要求と頁はその分広い: 頁は、出力の上限で切れた 1 回（約 7）の後に符号の一覧で読み直す（2 つ並べて 約 14）ところまで入る額
+    AI_COST_LIMIT_REQUEST_USD: Decimal = Field(default=Decimal("12"), gt=0)
+    AI_COST_LIMIT_PAGE_USD: Decimal = Field(default=Decimal("25"), gt=0)
     AI_COST_LIMIT_IMPORT_USD: Decimal = Field(default=Decimal("70"), gt=0)
     AI_COST_LIMIT_ORG_DAY_USD: Decimal = Field(default=Decimal("100"), gt=0)
 

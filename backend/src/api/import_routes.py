@@ -670,7 +670,6 @@ async def continue_stopped_import(
     済んだ頁は読み直さない。すでに置き換えた階の部材は消さない。
     """
     from src.services import ai_spend
-    from src.services.drawing_service import DrawingService
     from src.services.import_resume import ResumeConflict, resume_plan
     try:
         stopped_task, stop = await resume_plan(db, project_id, org_id, task_id)
@@ -678,16 +677,18 @@ async def continue_stopped_import(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ResumeConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    drawing = await DrawingService.get_for_project(db, UUID(stop["drawing_id"]), project_id)
-    if drawing is None:
-        raise HTTPException(status_code=404, detail="止めた取込の図面が見つかりません。図面を保管し直してください")
-    by_day = stop["limit"] == "org_day"
-    multiplier = int(stop.get("multiplier") or 1) + (0 if by_day else 1)
+    inner = [key for key in stop["limits"] if key != "org_day"]
+    multiplier = int(stop.get("multiplier") or 1) + (1 if inner else 0)
+    # 1 日の上限で止めた取込だけ、今日の上限を増やす。止めたのが昨日まで・押し直しの時は増やさない
+    extend_day = ("org_day" in stop["limits"] and stopped_task.updated_at >= ai_spend.day_start()
+                  and not await ai_spend.day_extended_for(db, org_id, task_id))
 
     async def record(new_task: BackgroundTask) -> None:
-        detail = {"project_id": str(project_id), "stopped_task_id": str(task_id),
-                  "continued_task_id": str(new_task.id), "limit": stop["limit"], "multiplier": multiplier}
-        if by_day:
+        limits, _, _ = await ai_spend.organization_limits(db, org_id)
+        detail = {"project_id": str(project_id), "stopped_task_id": str(task_id), "continued_task_id": str(new_task.id),
+                  "limits": stop["limits"], "multiplier": multiplier,
+                  "added_usd": {key: ai_spend.usd(limits[key]) for key in inner}}
+        if extend_day:
             await ai_spend.extend_day(db, org_id, user_id=admin.id, detail=detail)
         else:
             await ai_spend.grant(db, org_id, user_id=admin.id, detail=detail)
@@ -697,4 +698,5 @@ async def continue_stopped_import(
     return await _start_batch(
         db, project_id=project_id, org_id=org_id, default_floor_id=stop["default_floor_id"],
         drawing_id=stop["drawing_id"], mode=stop["mode"], pages=stop["pages"],
-        resume={"replaced_floors": stop["replaced_floors"], "multiplier": multiplier}, before_commit=record)
+        resume={"replaced_floors": stop["replaced_floors"], "multiplier": multiplier, "run_id": stop["run_id"]},
+        before_commit=record)

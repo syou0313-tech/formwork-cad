@@ -55,12 +55,12 @@ docker exec formwork-backend-dev python scripts/verify_anthropic_connection.py
 
 | 段 | 設定 | 既定（米ドル） | 実測 |
 |---|---|---|---|
-| 1 回の要求 | `AI_COST_LIMIT_REQUEST_USD` | 10 | 伏図の 1 要求 最大 3.3（最大の額は出力の上限いっぱいで約 7） |
-| 1 頁 | `AI_COST_LIMIT_PAGE_USD` | 15 | 伏図 1 頁 2〜5 |
+| 1 回の要求 | `AI_COST_LIMIT_REQUEST_USD` | 12 | 伏図の 1 要求 最大 3.3（最大の額は出力の上限いっぱいと入力で 7〜11） |
+| 1 頁 | `AI_COST_LIMIT_PAGE_USD` | 25 | 伏図 1 頁 2〜5（切れた 1 回の後の読み直しまで入る額） |
 | 1 回の取込 | `AI_COST_LIMIT_IMPORT_USD` | 70 | 構造図 14 頁 22.2 |
 | 1 日（会社全体・日本時間） | `AI_COST_LIMIT_ORG_DAY_USD` | 100 | 2 案件を 1 回ずつ 約 33 |
 
 - 会社ごとの値は管理画面「AI」の「AI の費用と上限」（`/api/admin/ai-cost`・管理者だけ）。「今日の上限を 1 日分増やす」は今日だけ。
-- 止めた頁は失敗（`E_AI_COST_LIMIT`・`stop_reason=cost_limit`）として残り、管理者が「止めた頁の続きを読み取る」を押すと、止めた段の上限を 1 回分増やして、止めた頁だけを新しい一括取込で読む（`POST /api/projects/{id}/imports/{task}/continue`）。都度読み込んだ図面（保管していない）は続けられない。
+- 止めた頁は失敗（`E_AI_COST_LIMIT`・`stop_reason=cost_limit`）として残り、管理者が「止めた頁の続きを読み取る」を押すと、止めた段の上限を 1 回分増やして、止めた頁だけを新しい一括取込で読む（費用は同じ取込の合計として数える。断面リストを止めた時は伏図も読まずに止める。止めた後に図面・階・まだの階の部材が変わった時は、続けずに選び直す。`POST /api/projects/{id}/imports/{task}/continue`）。都度読み込んだ図面（保管していない）は続けられない。
 - 記録は `background_tasks` に 1 要求 1 行（名前 `ai-spend-<組織>`）、増やした記録は `ai-spend-grant-<組織>`。案件を消しても残る。額は使用量 × 定価（`RATES`・2026-11-24 の公式の料金）の計算値で、請求書の額ではない。表に無いモデルは一番高い単価で数える。
 - 働かない所: Gemini（単価の表が無い。画面に出る）・承認つきの試読（別の台帳）・`docs/verification` の道具が直に呼ぶ時。

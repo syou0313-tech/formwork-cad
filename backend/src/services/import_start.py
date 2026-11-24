@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.error_codes import user_message
 from src.db.models import BackgroundTask, Drawing, Floor, Member, TaskStatus
-from src.services.import_resume import dispatched
+from src.services.import_resume import find_stop, resume_problem
 
 # 動いたままの記録が残った時（処理担当が落ちた等）に、案内を止め続けない長さ。伏図 1 頁の読み取りは最長でも 10 分ほど
 RUNNING_SILENCE_LIMIT = timedelta(minutes=15)
@@ -53,22 +53,14 @@ def failure_reason(result) -> str:
     return user_message("E_INTERNAL")
 
 
-async def _cost_stop(db: AsyncSession, project_id: UUID, names: list[str]) -> dict | None:
-    """直近の取込が AI の費用の上限で止まったままなら、続ける時に要る事（止めた頁の数・段・額）"""
-    row = (await db.execute(
-        select(BackgroundTask.id, BackgroundTask.result).where(
-            BackgroundTask.name.in_(names), dispatched())
-        .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id).limit(1))).first()
-    stop = (row.result or {}).get("cost_limit") if row is not None else None
-    if not stop:
+async def _cost_stop(db: AsyncSession, project_id: UUID) -> dict | None:
+    """直近の取込が AI の費用の上限で止まったままで、続けられるなら、続ける時に要る事（止めた頁・段・額）"""
+    found = await find_stop(db, project_id, None)
+    if found is None or await resume_problem(db, project_id, found[1]):
         return None
-    pages = stop.get("pages") or []
-    continued = stop.get("continued_task_id")
-    if continued and continued != str(row.id) and (await db.execute(select(BackgroundTask.id).where(
-            BackgroundTask.id == UUID(continued), dispatched()))).scalar_one_or_none() is not None:
-        return None
-    return {"task_id": str(row.id), "pages": [page["page"] for page in pages],
-            "schedule": any(page.get("role") == "SCHEDULE" for page in pages),
+    task, stop = found
+    return {"task_id": str(task.id), "drawing_id": stop["drawing_id"], "pages": [page["page"] for page in stop["pages"]],
+            "schedule": any(page.get("role") == "SCHEDULE" for page in stop["pages"]),
             "limit": stop["limit"], "limit_name": stop["limit_name"], "limit_usd": stop["limit_usd"],
             "used_usd": stop["used_usd"]}
 
@@ -115,7 +107,7 @@ async def import_start_state(db: AsyncSession, project_id: UUID) -> dict:
                 "at": last.updated_at.isoformat() if last.updated_at else None,
                 "schedule_failed": any(page.get("role") == "SCHEDULE" for page in pages)}
                if last is not None and (last.status == TaskStatus.FAILED or pages) else None)
-    cost_stop = None if running else await _cost_stop(db, project_id, names)
+    cost_stop = None if running else await _cost_stop(db, project_id)
     counts = [role_counts(d.page_roles) for d in drawings]
     totals = {key: sum(c[key] for c in counts) for key in ("plan_pages", "schedule_pages", "column_key_pages")}
     totals["unclassified_drawings"] = sum(1 for d in drawings if not d.page_roles)

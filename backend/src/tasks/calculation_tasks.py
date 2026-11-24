@@ -1317,7 +1317,8 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             ai = AIVisionService(api_key=api_key, model_pro=model_pro,
                                  model_flash=model_flash, on_status=reporter.note)
             resume_from = resume or {}
-            spend = AISpendGuard(progress_sessions, org_row[0], project_id=UUID(project_id), run_id=task_db_id,
+            spend = AISpendGuard(progress_sessions, org_row[0], project_id=UUID(project_id),
+                                 run_id=resume_from.get("run_id") or task_db_id,
                                  multiplier=resume_from.get("multiplier", 1)) if org_row else None
             bind_spend(ai, spend)
 

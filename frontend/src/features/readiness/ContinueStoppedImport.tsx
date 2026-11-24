@@ -18,8 +18,11 @@ const ADMIN_ROLES = new Set(['owner', 'admin']);
 
 export const ContinueStoppedImport: React.FC<{
     projectId: string; taskId: string; label: string; primary?: boolean; testId?: string;
-}> = ({ projectId, taskId, label, primary = false, testId }) => {
+    /** 続けずに頁を選び直す時に開く図面 */
+    drawingId?: string;
+}> = ({ projectId, taskId, label, primary = false, testId, drawingId }) => {
     const role = useAuthStore(s => s.user?.role);
+    const openImportWizard = useProjectStore(s => s.openImportWizard);
     const currentFloorId = useProjectStore(s => s.currentFloorId);
     const running = useProjectStore(s => !!s.activeImportTask
         && s.activeImportTask.status !== 'COMPLETED' && s.activeImportTask.status !== 'FAILED');
@@ -51,6 +54,12 @@ export const ContinueStoppedImport: React.FC<{
             </button>
             {!allowed && (
                 <p className="mt-1 text-xs leading-snug text-amber-200">会社の管理者に、この案件を開いて続けるよう頼んでください。</p>
+            )}
+            {drawingId && (
+                <button type="button" onClick={() => openImportWizard(drawingId)}
+                    className="mt-1 block text-xs text-blue-200 underline decoration-dotted hover:text-blue-100">
+                    読み取る頁を選び直す
+                </button>
             )}
         </>
     );
