@@ -200,6 +200,7 @@ class Settings(BaseSettings):
         env_file = ".env"
         case_sensitive = True
         extra = "ignore"  # ngrok など他コンテナ専用の環境変数を許容
+        hide_input_in_errors = True  # 起動失敗の例外文へ環境変数の値を含めない
 
     @model_validator(mode="after")
     def validate_task_recovery_settings(self) -> "Settings":
