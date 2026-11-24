@@ -1,0 +1,14 @@
+{
+ "note": "作業指示書 W1-e（実際の AI での通しで見つけた行き止まりの直し）の反映の段の値（第 123 回）。公開中は d65fe9a（2026-11-24 23:08 に反映）。DB の移行・依存・compose の定義 0",
+ "STAGE": "w1e",
+ "BASE_COMMIT": "d65fe9a",
+ "CODE_SAME_AS": "1402a22",
+ "FRONT_SOURCE": "1402a22",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:f03066cc30afef992542400c36cffd36843f35c258d5594b1b3aceb7470b8fc7",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:w1-8b79c0d",
+ "NEW_FRONT_ID": "sha256:598e4189531c2e30b531ca9dddf9c4b662880177bd13975a33f9f460e176eb69",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」・2026-11-24 13:2x「認証待ちしない」）と作業指示書 0.2 の 6「緑なら溜めずに自分で反映」"
+}

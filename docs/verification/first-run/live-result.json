@@ -1,0 +1,13 @@
+{
+ "what": "W1-e: 基礎伏図 1 枚だけの新しい案件を、実際の AI で、案内だけに従って内訳書の Excel まで（2026-11-24 23:13〜23:55・隔離環境・Windows の Chrome 1920x1080）",
+ "commit": {"読み取り〜行き止まり": "d65fe9a（公開中と同じ）", "続き（同じ案件の DB に直したコードを載せた）": "b824502＋56056e9・画面 b3586d0"},
+ "ai": {"requests": 2, "usd_estimate": 3.2644, "read_seconds": 519.8, "note": "トークン × 定価。請求書では未確認"},
+ "import_seconds": 552,
+ "members_imported": 66,
+ "before_fix": {"clicks": 49, "inputs": 9, "subtotal_m2": 0.0, "end": "行き止まり（案内が無関係の 44 件を指す）"},
+ "after_fix": {"clicks_total": 53, "inputs_total": 9, "subtotal_m2": 303.24, "counted": 44, "excluded": 0, "unconfirmed": 0, "excel_bytes": 34108,
+  "note": "53 = 直す前の 49 − 要らなくなった最初の積算 2 − 行き止まりまでの積算・戻る・案内 3 ＋ 直した後の 9。通しで 1 回には流していない（読み直しの費用を避けた）",
+  "of_clicks_deletes": 22},
+ "questions_after_calculation": {"total": 16, "open": 15, "open_without_recommended": 10},
+ "page_errors": 0, "bad_responses": 0
+}
