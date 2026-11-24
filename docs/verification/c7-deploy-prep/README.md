@@ -2,6 +2,17 @@
 
 反映の実行は秘書室（翔さんの許可の後）。ループは隔離環境の予行と、この 1 枚まで。問いは `decisions.md` の `### 問 C-001`。
 
+## 2026-11-24 W2-a: SQL の記録を DEBUG から分離（条件 4・未反映）
+
+- `codex/guard`（起点 `e513320`）。`Settings.SQL_ECHO` の既定を `False` にし、`session.py` の 3 エンジンはこの設定だけを `echo` に渡す。環境変数 `SQL_ECHO=true` で有効化できる。DEBUG の定義・ほかの用途は変更しない。
+- `c7_deploy.py` の事後確認に `api_sql_logging_disabled` を追加（17 → 18 項目）。API の今回の起動時刻以降の標準出力・標準エラーで `sqlalchemy.engine` を含む行が 0 の場合だけ合格。取得失敗も不合格にし、報告には終了値と行数だけを保存する。
+- 変更前: 隔離の `run_ci_backend.py guardsqlred tests/test_sql_echo.py` は **終了値 1・1 failed**（最初の失敗で停止）。事後確認の試験は **終了値 1・6 tests、4 failures / 1 error**（副試験を含む）。
+- 変更後: 同じ隔離の道具で `tests/test_sql_echo.py`、`test_ai_config.py` の `TestProductionSettingsValidation` と `TestProductionEnvCoverage`、`tests/test_health_and_conflicts.py` を実行し **終了値 0・49 passed・15.44 秒**。設定 9 組 × 3 エンジンで実際に SQL を実行し、記録と束縛値が有効時だけ出ることを確認。
+- 事後確認の `test_c7_deploy.py` は外へ接続できない隔離コンテナで **終了値 0・6 tests OK**。実 Docker の補足確認も **終了値 0**（SQL の行が 2 行の起動は不合格、同じコンテナを起動し直した後は 0 行で合格。古い SQL の記録は残っていても今回の検査から除かれる）。
+- 重い実行は `flock /home/syou/.claude/autorun/heavy.lock` 内。共通の履歴は持ち場外のため書き換えず、実行器の履歴出力だけを報告フォルダへ転送した。生の試験記録は `test-runs/`（git 対象外）。判断は [decided.md](decided.md)。
+- 未検証: 公開環境への反映・反映後の実際の API 記録・全体試験。これらは幹の担当が統合後に行う。全体の反映手順の予行を今回済ませたという意味ではない。
+- 報告・再実行の命令: `/home/syou/reports/autorun/formwork-cad/lanes/guard/W2-a.md`。以下の節は以前の C7 の記録。
+
 ## 反映する物
 
 - 枝 `feat/wall-bands` の、この README を含む commit（`git log -1`）。製品のコードは `fa65217` と同じ（それ以後の commit は記録と検証の道具だけ。`git diff --stat fa65217..<反映する commit> -- backend frontend scripts` が空であることを反映の前に確かめる）。

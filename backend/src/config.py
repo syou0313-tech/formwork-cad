@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = DEFAULT_DATABASE_URL
+    # SQL と束縛値の記録は明示した時だけ有効にする。DEBUG には連動させない。
+    SQL_ECHO: bool = False
 
     # Redis（進捗共有・Celery と同一インスタンス。コンテナ環境では compose の
     # REDIS_URL=redis://redis:6379/0 が注入される。このフィールドが無いと
