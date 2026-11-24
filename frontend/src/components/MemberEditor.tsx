@@ -189,13 +189,13 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
             className="p-4 border-b border-gray-700 bg-slate-800/50"
         >
             <h3 id="member-editor-title" className="text-sm font-bold text-gray-300 mb-3 flex items-center gap-2">
-                <span>📐</span> 寸法・ツラ調整 (Dimensions)
+                <span>📐</span> 寸法・ツラ調整
             </h3>
 
             <div className="space-y-4 mb-4">
                 {/* Name */}
                 <div>
-                    <label htmlFor="member-name" className="text-xs text-gray-500 block mb-1">名称 (Name)</label>
+                    <label htmlFor="member-name" className="text-xs text-gray-500 block mb-1">名称</label>
                     <input
                         id="member-name"
                         type="text"
@@ -210,7 +210,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 {/* Width Control */}
                 <div>
                     <div className="flex justify-between items-center mb-1">
-                        <label htmlFor="member-width" className="text-xs text-gray-500">幅 (Width) [m]</label>
+                        <label htmlFor="member-width" className="text-xs text-gray-500">幅 [m]</label>
                         <div className="flex gap-0.5" title="幅を変更したときに動かさない端">
                             <LocalAnchorButton active={anchorX === 'left'} label="◀ 左" onClick={() => setAnchorX('left')} />
                             <LocalAnchorButton active={anchorX === 'center'} label="●" onClick={() => setAnchorX('center')} />
@@ -232,7 +232,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 {/* Depth Control */}
                 <div>
                     <div className="flex justify-between items-center mb-1">
-                        <label htmlFor="member-depth" className="text-xs text-gray-500">奥行 (Depth) [m]</label>
+                        <label htmlFor="member-depth" className="text-xs text-gray-500">奥行 [m]</label>
                         <div className="flex gap-0.5">
                             <LocalAnchorButton active={anchorY === 'top'} label="▲ 上" onClick={() => setAnchorY('top')} />
                             <LocalAnchorButton active={anchorY === 'center'} label="●" onClick={() => setAnchorY('center')} />
@@ -254,7 +254,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 {/* Height Control */}
                 <div>
                     <div className="flex justify-between items-center mb-1">
-                        <label htmlFor="member-height" className="text-xs text-gray-500">高さ (Height) [m]</label>
+                        <label htmlFor="member-height" className="text-xs text-gray-500">高さ [m]</label>
                         <div className="flex gap-0.5" title="高さを変更したときに動かさない端。原図の標高基準の指定は原図照合で行います">
                             <LocalAnchorButton active={anchorZ === 'top'} label="▲ 天" onClick={() => setAnchorZ('top')} />
                             <LocalAnchorButton active={anchorZ === 'center'} label="●" onClick={() => setAnchorZ('center')} />
@@ -295,7 +295,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                     <span className="animate-spin h-3 w-3 border-2 border-white border-t-transparent rounded-full"></span>
                 ) : (
                     <>
-                        <span>💾</span> 更新 (Apply)
+                        <span>💾</span> 更新
                     </>
                 )}
             </button>

@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.error_codes import user_message
 from src.db.models import BackgroundTask, Drawing, Floor, Member, TaskStatus
 
 # 動いたままの記録が残った時（処理担当が落ちた等）に、案内を止め続けない長さ。伏図 1 頁の読み取りは最長でも 10 分ほど
@@ -23,8 +24,23 @@ def role_counts(page_roles) -> dict[str, int]:
             "column_key_pages": roles.count("COLUMN_KEY")}
 
 
+def failure_reason(result) -> str:
+    """失敗した取込の記録 → 利用者に見せる理由（1 つ）。頁ごとの理由が先。内部の例外の文は見せない"""
+    result = result if isinstance(result, dict) else {}
+    if result.get("status") == "cancelled":
+        return "読み取りを中止しました"
+    for page in result.get("pages") or []:
+        for error in (page.get("errors") or []) if isinstance(page, dict) else []:
+            if not isinstance(error, dict) or not error.get("message"):
+                continue
+            return user_message("E_INTERNAL") if error.get("code") in (None, "E_INTERNAL") else error["message"]
+    if result.get("error_code"):
+        return user_message(result["error_code"])
+    return user_message("E_INTERNAL")
+
+
 async def import_start_state(db: AsyncSession, project_id: UUID) -> dict:
-    """{"schedule_pages", "pending_import", "import_running"}。
+    """{"schedule_pages", "page_counts", "pending_import", "import_running", "last_failure"}。
 
     取り込んだ図面とみなすのは、その図面から作った部材がある時か、図面を保管した後に済んだ取込がある時。
     どの図面の取込かは処理の記録に残っていないので、別の図面の取込が後から済んだ時は「途中」と言わない
@@ -52,5 +68,17 @@ async def import_start_state(db: AsyncSession, project_id: UUID) -> dict:
                     if d.page_roles and d.id not in with_members and not d.imported_after), None)
         if row is not None:
             pending = {"drawing_id": str(row.id), "filename": row.filename, **role_counts(row.page_roles)}
-    return {"schedule_pages": sum(role_counts(d.page_roles)["schedule_pages"] for d in drawings),
+    # 直近の取込が失敗で終わっていれば、その理由（その後に済んだ取込・動いている取込があれば None）
+    last = None if running else (await db.execute(
+        select(BackgroundTask.status, BackgroundTask.result, BackgroundTask.updated_at)
+        .where(BackgroundTask.name.in_(names),
+               BackgroundTask.status.in_([TaskStatus.COMPLETED, TaskStatus.FAILED]))
+        .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id).limit(1))).first()
+    failure = ({"reason_ja": failure_reason(last.result),
+                "at": last.updated_at.isoformat() if last.updated_at else None}
+               if last is not None and last.status == TaskStatus.FAILED else None)
+    counts = [role_counts(d.page_roles) for d in drawings]
+    totals = {key: sum(c[key] for c in counts) for key in ("plan_pages", "schedule_pages", "column_key_pages")}
+    totals["unclassified_drawings"] = sum(1 for d in drawings if not d.page_roles)
+    return {"schedule_pages": totals["schedule_pages"], "page_counts": totals, "last_failure": failure,
             "pending_import": pending, "import_running": bool(running)}

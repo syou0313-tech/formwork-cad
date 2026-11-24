@@ -309,7 +309,41 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(value('基礎 の高さ（m）')).toBe('');
 
         expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
-        expect(screen.getByText('階が決まっていない伏図の頁があります（p2, p5）')).toBeInTheDocument();
+        expect(screen.getByText(/高さが入っていない階があります（基礎）/)).toBeInTheDocument();
+    });
+
+    it('「読み取りを始める」1 回で、案件に無い階を作ってから取込へ送る（高さは画面に出ている値のまま）', async () => {
+        await classify();
+        fireEvent.change(screen.getByLabelText('基礎 の高さ（m）'), { target: { value: '-1.5' } });
+        expect(screen.getByTestId('reading-estimate').textContent).toContain('階を 2 件（2F・基礎）作ってから');
+        fireEvent.click(screen.getByText('読み取りを始める ▶'));
+        await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+        expect(mocks.floorsCreate.mock.calls).toEqual([
+            ['project-1', { name: '2F', elevation: 5 }],
+            ['project-1', { name: '基礎', elevation: -1.5 }],
+        ]);
+        expect(mocks.batchStart.mock.calls[0][4]).toEqual([
+            { page: 4, role: 'SCHEDULE', floor_id: null },
+            { page: 3, role: 'COLUMN_KEY', floor_id: null },
+            { page: 1, role: 'FLOOR_PLAN', floor_id: 'floor-1' },
+            { page: 2, role: 'FLOOR_PLAN', floor_id: 'floor-2F' },
+            { page: 5, role: 'FLOOR_PLAN', floor_id: 'floor-基礎' },
+        ]);
+    });
+
+    it('階を作れなかった時は、読み取りを始めない（もう一度押せる）', async () => {
+        mocks.floorsCreate.mockRejectedValueOnce({ response: { status: 400, data: { detail: '階の高さが不正です' } } });
+        await classify();
+        fireEvent.change(screen.getByLabelText('基礎 の高さ（m）'), { target: { value: '-1.5' } });
+        fireEvent.click(screen.getByText('読み取りを始める ▶'));
+        await waitFor(() => expect(mocks.floorsCreate).toHaveBeenCalledOnce());
+        await waitFor(() => expect(screen.getByText('読み取りを始める ▶')).toBeEnabled());
+        expect(mocks.batchStart).not.toHaveBeenCalled();
+    });
+
+    it('時間と AI の費用の目安を、押す前に出す', async () => {
+        await classify();
+        expect(screen.getByTestId('reading-estimate').textContent).toMatch(/約 25〜43 分.*AI の費用の目安は 8〜17 米ドル/);
     });
 
     it('高さが入っていない階があれば作らない。入れれば作って割り当て、柱の符号の図も一括取込へ送る', async () => {
@@ -436,7 +470,9 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
         expect(screen.getByLabelText('案件に無い階').textContent).toContain('案件にまだ 1 件ありません');
         expect(value('p5 の階')).toBe('');
-        expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
+        // 読み取りは始まっていない。残りの階は「読み取りを始める」で作り直せる
+        expect(mocks.batchStart).not.toHaveBeenCalled();
+        expect(screen.getByText('読み取りを始める ▶')).toBeEnabled();
     });
 
     it('伏図が 1 枚だけの図面は、これまでどおり今見ている階が初期値（階の一覧も出さない）', async () => {
@@ -606,7 +642,7 @@ describe('ImportWizardの続きから（2026-11-24・窓を閉じても始めか
         await screen.findByLabelText('p1 の役割');
         expect(value('p1 の階')).toBe('');
         expect(screen.getByText('読み取りを始める ▶')).toBeDisabled();
-        expect(screen.getByText('階が決まっていない伏図の頁があります（p1）')).toBeInTheDocument();
+        expect(screen.getByText(/高さが入っていない階があります/)).toBeInTheDocument();
     });
 
     it('部材が無いと確かめた案件では「置き換え・追記」を選ばせない。それ以外は選ばせる', async () => {

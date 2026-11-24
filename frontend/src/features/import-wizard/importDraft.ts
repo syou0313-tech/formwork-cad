@@ -1,5 +1,5 @@
 /**
- * 図面一括取込の「途中の直し」の控えと、読み取りの時間の目安（2026-11-24）。
+ * 図面一括取込の「途中の直し」の控えと、読み取りの時間と AI の費用の目安（2026-11-24）。
  *
  * 頁の判定の結果はサーバに残る（Drawing.page_roles）。人が直した役割と階は画面の中だけにあったので、
  * 窓を閉じると消えていた。同じブラウザで続きを開いた時に戻せるよう、図面ごとに控える。
@@ -54,4 +54,14 @@ const OTHER_MINUTES = [1, 3] as const;
 
 export function readingMinutes(planPages: number, schedulePages: number, columnKeyPages: number): [number, number] {
     return [0, 1].map(i => (planPages + columnKeyPages) * PLAN_MINUTES[i] + schedulePages * OTHER_MINUTES[i]) as [number, number];
+}
+
+// 実測（同じ README）: 伏図 1 頁 2.2〜3.4 米ドル、断面リスト 1 頁 0.25 米ドル（記録の使用量 × 定価）
+const PLAN_DOLLARS = [2, 4] as const;
+const SCHEDULE_DOLLARS = [0.2, 0.5] as const;
+
+/** AI の費用の目安（米ドル・1 ドル単位に外側へ丸める） */
+export function readingDollars(planPages: number, schedulePages: number, columnKeyPages: number): [number, number] {
+    const [low, high] = [0, 1].map(i => (planPages + columnKeyPages) * PLAN_DOLLARS[i] + schedulePages * SCHEDULE_DOLLARS[i]);
+    return [Math.floor(low), Math.ceil(high)];
 }

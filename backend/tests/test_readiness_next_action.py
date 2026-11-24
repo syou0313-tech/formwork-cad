@@ -8,13 +8,18 @@
 - 判定の材料は readiness の items だけ（derive_next_action は純関数・物差しを2本にしない）
 - API 応答に next_action が必ず1つ入る
 """
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from httpx import AsyncClient
 from sqlalchemy import text
 
 from src.api.readiness import derive_next_action
-from src.db.models import BackgroundTask, Drawing, Floor, Member, Organization, Project, TaskStatus, User
+from src.core.error_codes import user_message
+from src.db.models import (
+    BackgroundTask, Drawing, Floor, Member, MemberSchedule, Organization, Project, TaskStatus, User,
+)
+from src.services.import_start import failure_reason
 
 
 def _item(key: str, level: str, hint: str | None = None, **extra) -> dict:
@@ -126,6 +131,13 @@ class TestDeriveNextAction:
         assert action["target"] == "calculate"
         assert "再計算していません" in action["hint_ja"]
 
+    def test_members_that_cannot_be_calculated_are_fixed_instead_of_calculating_again(self):
+        """積算し終えても寸法が決まらず数量に入らない部材 → もう一度積算させず、直す所（読取確認）へ"""
+        stale = _item("calculation_stale", "warning", "古い", uncalculated={"count": 7, "names": ["F1", "FG1"]})
+        action = derive_next_action([_item("drawing_stored", "ok"), _item("schedule", "ok"), _item("members", "ok"), stale])
+        assert (action["key"], action["target"], action["count"]) == ("fix_members", "review", 7)
+        assert "F1・FG1ほか" in action["hint_ja"] and "7件" in action["label_ja"]
+
     def test_other_warnings_prompt_check(self):
         """積算は最新だが警告あり → 「警告を確認する（N件）」"""
         items = [_item("drawing_stored", "ok"),
@@ -146,6 +158,31 @@ class TestDeriveNextAction:
         action = derive_next_action(items)
         assert action["key"] == "ready"
         assert action["target"] == "export"
+
+
+class TestImportFailure:
+    """部材が入らないまま前の読み取りが失敗した案件は、理由を次の一手に付ける（2026-11-24 W1-c）"""
+
+    def test_reason_is_on_the_next_action_only_without_members(self):
+        failed = {"reason_ja": "AIの利用上限に達しました。", "at": None}
+        stored = _item("drawing_stored", "ok", pending_import=PENDING, last_failure=failed)
+        schedule = _item("schedule", "warning", schedule_pages=0)
+        assert derive_next_action([stored, schedule, _item("members", "error")])["failed_ja"] == failed["reason_ja"]
+        other = _item("drawing_stored", "ok", pending_import=None, last_failure=failed)
+        assert derive_next_action([other, schedule, _item("members", "error")])["failed_ja"] == failed["reason_ja"]
+        assert "failed_ja" not in derive_next_action([stored, schedule, _item("members", "ok")])
+
+    def test_reason_text(self):
+        page = lambda code, message: {"status": "failed", "pages": [
+            {"page": 1, "errors": []}, {"page": 2, "errors": [{"code": code, "message": message}]}]}
+        assert failure_reason(page("E_AI_RATE_LIMIT", "混み合っています")) == "混み合っています"
+        # 内部の例外の文（英語・経路など）は見せない
+        for code in ("E_INTERNAL", None):
+            assert failure_reason(page(code, "KeyError: 'x'")) == user_message("E_INTERNAL")
+        assert failure_reason({"status": "cancelled", "message": "x"}) == "読み取りを中止しました"
+        assert failure_reason({"error_code": "E_AI_AUTH"}) == user_message("E_AI_AUTH")
+        for broken in (None, {}, [], {"pages": [None, {"errors": ["x"]}]}):
+            assert failure_reason(broken) == user_message("E_INTERNAL")
 
 
 class TestNextActionInApi:
@@ -188,6 +225,48 @@ class TestNextActionInApi:
         action = resp.json()["next_action"]
         # 図面未保管が仕事の順の先頭
         assert action["key"] == "store_drawing"
+
+
+class TestUncalculatedInApi:
+    async def test_calculate_then_fix_then_calculate(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """寸法の無い部材: 1 回目は積算 → 積算の後は直す → 直した（印が新しい）後はまた積算"""
+        project = Project(id=uuid4(), name="直す", organization_id=test_organization.id, created_by=test_user.id,
+                          calculation_stale_at=datetime.utcnow() - timedelta(minutes=5), calculation_stale_reason="取込")
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        drawing = Drawing(id=uuid4(), project_id=project.id, filename="基礎伏図.pdf", mime="application/pdf",
+                          size_bytes=10, page_count=1, path="none")
+        member = lambda name, height: Member(id=uuid4(), floor_id=floor.id, type="FND", name=name, width=1.5, depth=1.5,
+                                             height=height, pos_x=0.0, pos_y=0.0, pos_z=0.0)
+        async_db_session.add_all([project, floor])
+        await async_db_session.flush()
+        async_db_session.add_all([drawing, member("F1", None), member("F2", None)])
+        await async_db_session.commit()
+
+        async def action():
+            response = await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)
+            return response.json()["next_action"]
+
+        assert (await action())["key"] == "run_calculation"      # まだ積算していない
+        task = BackgroundTask(id=uuid4(), organization_id=test_organization.id, status=TaskStatus.COMPLETED,
+                              name=f"Calculate Quantities for Project {project.id}",
+                              result={"status": "success", "stale_cleared": False, "cache_ineligible_count": 0})
+        async_db_session.add(task)
+        await async_db_session.commit()
+        assert (await action())["key"] == "run_calculation"      # 決まらない形は無いと言っている
+        task.result = {"status": "warning", "stale_cleared": False, "cache_ineligible_count": 2}
+        await async_db_session.commit()
+        found = await action()
+        assert (found["key"], found["count"]) == ("fix_members", 2)
+        assert "F1・F2は" in found["hint_ja"]
+        project.calculation_stale_at = datetime.utcnow() + timedelta(minutes=1)   # 部材を直した
+        await async_db_session.commit()
+        assert (await action())["key"] == "run_calculation"
+        task.status = TaskStatus.FAILED                           # 落ちた積算は「し終えた」ではない
+        project.calculation_stale_at = datetime.utcnow() - timedelta(minutes=5)
+        await async_db_session.commit()
+        assert (await action())["key"] == "run_calculation"
 
 
 class TestImportStartInApi:
@@ -291,3 +370,38 @@ class TestImportStartInApi:
         project, _ = await self._project(async_db_session, test_organization, test_user, roles=roles)
         resp = await client.get(f"/api/projects/{project.id}/drawings", cookies=auth_cookies)
         assert resp.json()["drawings"][0]["page_roles"] == roles
+
+    async def test_failure_reason_and_page_counts_are_returned(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """失敗の理由は、最後に終わった取込が失敗の時だけ。後から済んだ取込があれば出さない"""
+        roles = [{"page": 1, "role": "FLOOR_PLAN", "ok": True}, {"page": 2, "role": "COLUMN_KEY", "ok": True},
+                 {"page": 3, "role": "OTHER", "ok": True}]
+        project, _ = await self._project(async_db_session, test_organization, test_user, roles=roles,
+                                         task=TaskStatus.FAILED)
+        data = await self._readiness(client, auth_cookies, project)
+        stored = next(i for i in data["items"] if i["key"] == "drawing_stored")
+        assert stored["page_counts"] == {
+            "plan_pages": 1, "schedule_pages": 0, "column_key_pages": 1, "unclassified_drawings": 0}
+        assert data["next_action"]["failed_ja"] == user_message("E_INTERNAL") == stored["last_failure"]["reason_ja"]
+        done = BackgroundTask(id=uuid4(), organization_id=test_organization.id, status=TaskStatus.COMPLETED,
+                              name=f"ai-import-{project.id}", result={})
+        async_db_session.add(done)
+        await async_db_session.flush()
+        await async_db_session.execute(text(
+            "UPDATE background_tasks SET created_at = now() + interval '1 second' WHERE id = :i"), {"i": str(done.id)})
+        await async_db_session.commit()
+        data = await self._readiness(client, auth_cookies, project)
+        assert next(i for i in data["items"] if i["key"] == "drawing_stored")["last_failure"] is None
+        assert "failed_ja" not in data["next_action"]
+
+    async def test_schedule_already_read_goes_to_the_plan(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """断面リストを読み終えた案件（部材 0）は、伏図の読み取りへ"""
+        project, _ = await self._project(
+            async_db_session, test_organization, test_user,
+            roles=[{"page": 1, "role": "SCHEDULE", "ok": True}, {"page": 2, "role": "FLOOR_PLAN", "ok": True}])
+        async_db_session.add(MemberSchedule(id=uuid4(), project_id=project.id, symbol="C1", member_type="COL"))
+        await async_db_session.commit()
+        assert (await self._readiness(client, auth_cookies, project))["next_action"]["key"] == "resume_import"

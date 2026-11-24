@@ -14,12 +14,14 @@
  *   import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）
  *   calculate     = 積算を実行（Sidebar の既存ハンドラをそのまま呼ぶ）
  *   warnings      = その場で警告一覧を展開（遷移なし＝1画面内で完結）
- *   export        = 出力できる状態（情報のみ・ボタンにしない）
+ *   review        = 読取確認を開く（数量に入っていない部材を直す）
+ *   export        = 出力できる状態（内訳書の表を開く）
  *   wait          = 読み取りなどが動いている（情報のみ・ボタンにしない）
  */
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useProjectStore } from '@/store/useProjectStore';
 import { resolveCalculationSettings, settingsDifferentFromDefault, choiceText } from '@/features/calculation-settings/calculationSettings';
 import { useReadiness } from './ReadinessChips';
@@ -45,6 +47,7 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
     refreshKey = 0,
 }) => {
     const currentProject = useProjectStore(s => s.currentProject);
+    const openBreakdown = useProjectStore(s => s.openBreakdown);
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const { items, nextAction, refresh } = useReadiness(currentProject?.id ?? null);
     const [showWarnings, setShowWarnings] = useState(false);
@@ -101,6 +104,7 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
         if (nextAction.target === 'import_wizard') onOpenImportWizard(nextAction.drawing_id ?? null);
         else if (nextAction.target === 'calculate') onRunCalculation();
         else if (nextAction.target === 'warnings') setShowWarnings(prev => !prev);
+        else if (nextAction.target === 'export') openBreakdown();
     };
 
     // 畳んだ状態: ラベル1行だけ（クリックで展開。誤って実行しないよう展開専用）
@@ -154,17 +158,26 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                         .map(d => `${d.title}（${choiceText(d, settingsState[d.key].value, 'short')}）`).join('・')}
                 </button>
             )}
-            {isReady || isWaiting ? (
-                // 出力できる状態・処理中は「情報」であって操作ではない（強制遷移しない）
-                <div className={`text-sm font-semibold ${isReady ? 'text-emerald-300' : 'text-blue-200'}`}>
+            {isWaiting ? (
+                // 処理中は「情報」であって操作ではない
+                <div className="text-sm font-semibold text-blue-200">
                     {nextAction.label_ja}
                     {nextAction.hint_ja && (
                         <div className="mt-1 text-xs font-normal text-gray-300 leading-snug">{nextAction.hint_ja}</div>
                     )}
                 </div>
+            ) : nextAction.target === 'review' && projectId ? (
+                <>
+                    <Link href={`/projects/${projectId}/review`} data-testid="next-action-primary"
+                        className="w-full py-2 px-3 rounded text-sm font-bold text-white text-left flex items-center justify-between gap-2 bg-amber-700 hover:bg-amber-600">
+                        <span>{nextAction.label_ja}</span><span aria-hidden="true">▶</span>
+                    </Link>
+                    {nextAction.hint_ja && <div className="mt-1 text-xs text-gray-300 leading-snug">{nextAction.hint_ja}</div>}
+                </>
             ) : (
                 <>
                     <button
+                        data-testid="next-action-primary"
                         onClick={handleClick}
                         disabled={isCalculating && nextAction.target === 'calculate'}
                         aria-label={nextAction.label_ja}
@@ -176,6 +189,7 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                                     // 警告の確認は注意喚起＝琥珀（視覚検証 2026-08-10 指摘#2。
                                     // 既存の警告リンク（階高未設定等）と同系色で一貫させる）
                                     ? 'bg-amber-700 hover:bg-amber-600 shadow-amber-900/20'
+                                    : isReady ? 'bg-emerald-700 hover:bg-emerald-600 shadow-emerald-900/20'
                                     : 'bg-blue-600 hover:bg-blue-500 shadow-blue-900/20'}
                             ${isCalculating && nextAction.target === 'calculate'
                                 ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -185,6 +199,9 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                     </button>
                     {nextAction.hint_ja && (
                         <div className="mt-1 text-xs text-gray-300 leading-snug">{nextAction.hint_ja}</div>
+                    )}
+                    {nextAction.failed_ja && (
+                        <div className="mt-1 text-xs text-amber-300 leading-snug">前の読み取りは失敗しました：{nextAction.failed_ja}</div>
                     )}
                     {/* 警告確認はその場で展開（1画面内で完結・遷移で迷子にしない） */}
                     {nextAction.target === 'warnings' && showWarnings && (
@@ -202,6 +219,13 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                         </ul>
                     )}
                 </>
+            )}
+            {/* 積算が済んでいれば、警告が残っていても・直す部材が残っていても内訳書へ進める（止めない） */}
+            {(nextAction.target === 'warnings' || nextAction.target === 'review') && (
+                <button type="button" data-testid="next-action-breakdown" onClick={openBreakdown}
+                    className="mt-2 w-full rounded border border-gray-600 px-3 py-1.5 text-left text-xs text-gray-200 hover:bg-gray-800">
+                    このまま内訳書を見る ▶
+                </button>
             )}
             {showPending && (
                 <button

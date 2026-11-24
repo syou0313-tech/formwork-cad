@@ -83,7 +83,7 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
     return (
         <div className="p-4 border-b border-border">
             <h4 className="text-xs text-gray-400 mb-2 font-bold flex items-center gap-2">
-                型枠区分 (Classification)
+                型枠区分
             </h4>
             <div className="grid grid-cols-1 gap-2">
                 <div>

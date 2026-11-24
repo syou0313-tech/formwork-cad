@@ -38,7 +38,7 @@ import {
 import {
     type Role, matchFloor, missingFloors, parseElevation, toRole, unassignedPlanPages,
 } from './pagePlan';
-import { clearPageEdits, loadPageEdits, readingMinutes, savePageEdits } from './importDraft';
+import { clearPageEdits, loadPageEdits, readingDollars, readingMinutes, savePageEdits } from './importDraft';
 
 // 頁判定の待ち方。通常は数十秒で終わる
 const CLASSIFY_POLL_INTERVAL_MS = 2000;
@@ -418,6 +418,11 @@ export const ImportWizard: React.FC<{
     const floorsToCreate = useMemo(
         () => missingFloors(state.pages, projectFloors), [state.pages, projectFloors]);
     const unassigned = useMemo(() => unassignedPlanPages(state.pages), [state.pages]);
+    // 「読み取りを始める」で一緒に作る階に入る頁は、決まっていない頁に数えない
+    const undecided = useMemo(() => {
+        const toCreate = new Set(floorsToCreate.flatMap(floor => floor.pages));
+        return unassigned.filter(page => !toCreate.has(page));
+    }, [unassigned, floorsToCreate]);
     // 作る階の高さの入力（階の名前 → 文字）。候補がある階は最初から入れておき、人が直した値を優先する
     const [elevationInputs, setElevationInputs] = useState<Record<string, string>>({});
     const [creatingFloors, setCreatingFloors] = useState(false);
@@ -434,24 +439,25 @@ export const ImportWizard: React.FC<{
     const elevationText = (name: string, candidate: number | null) =>
         elevationInputs[name] ?? (candidate != null ? String(candidate) : '');
 
-    const handleCreateFloors = async () => {
-        if (!currentProject || creatingFloors) return;
-        const targets = floorsToCreate.map(floor => ({
-            ...floor, value: parseElevation(elevationText(floor.name, floor.elevation)),
-        }));
-        if (targets.some(target => target.value == null)) {
-            toast.error('高さが入っていない階があります。図面で確かめて m で入力してください');
-            return;
-        }
-        setCreatingFloors(true);
+    const floorTargets = floorsToCreate.map(floor => ({
+        ...floor, value: parseElevation(elevationText(floor.name, floor.elevation)),
+    }));
+    const floorsWithoutHeight = floorTargets.filter(target => target.value == null).map(target => target.name);
+
+    /** 案件に無い階を作って割り当てる。戻り値は 頁 → 作った階。途中で失敗したら null（作れた階までは割り当てる） */
+    const createFloors = async (): Promise<Map<number, string> | null> => {
+        if (!currentProject) return null;
         const created: { name: string; id: string; pages: number[] }[] = [];
+        let failed = false;
+        setCreatingFloors(true);
         try {
-            for (const target of targets) {
+            for (const target of floorTargets) {
                 const floor = await floorsApi.create(currentProject.id, { name: target.name, elevation: target.value! });
                 created.push({ name: target.name, id: floor.id, pages: target.pages });
             }
             toast.success(`階を ${created.length} 件作りました（${created.map(c => c.name).join('・')}）`);
         } catch (e) {
+            failed = true;
             notifyApiError(e, { fallback: '階を作れませんでした' });
         } finally {
             // 途中で失敗しても、作れた階までは割り当てる（作った階を宙に浮かせない）
@@ -463,6 +469,16 @@ export const ImportWizard: React.FC<{
             if (created.length > 0) await fetchProject(currentProject.id, { onlyIfCurrent: true });
             setCreatingFloors(false);
         }
+        return failed ? null : new Map(created.flatMap(item => item.pages.map(page => [page, item.id] as const)));
+    };
+
+    const handleCreateFloors = async () => {
+        if (!currentProject || creatingFloors) return;
+        if (floorsWithoutHeight.length > 0) {
+            toast.error('高さが入っていない階があります。図面で確かめて m で入力してください');
+            return;
+        }
+        await createFloors();
     };
 
     // AIが判定できなかった頁（「その他と判定した頁」とは別物）
@@ -480,8 +496,8 @@ export const ImportWizard: React.FC<{
         && vertical === verticalSuggestion.value;
 
     const handleRun = async () => {
-        if (importInProgress) return;
-        if (!currentProject || !currentFloorId) {
+        if (importInProgress || creatingFloors) return;
+        if (!currentProject || (!currentFloorId && floorTargets.length === 0)) {
             toast.error('プロジェクトまたは取込先の階が選択されていません');
             return;
         }
@@ -489,19 +505,20 @@ export const ImportWizard: React.FC<{
             toast.error('図面を選択してください');
             return;
         }
+        if (undecided.length > 0 || floorsWithoutHeight.length > 0) return; // ボタンは理由を出して押せない
+        // 案件に無い階は、読み取りと同じ 1 回で作る（画面に出ている名前と高さのまま）。作れなければ読み取りを始めない
+        const newFloors = floorTargets.length > 0 ? await createFloors() : new Map<number, string>();
+        if (newFloors === null) return;
+        const defaultFloorId = currentFloorId ?? [...newFloors.values()][0];
         const toastId = toast.loading('図面の読み取りを始めています…');
         try {
-            if (unassigned.length > 0) {
-                toast.error(`階が決まっていない伏図の頁があります（p${unassigned.join(', p')}）`, { id: toastId });
-                return;
-            }
             const entries = [...plan.schedules, ...plan.columnKeys, ...plan.plans].map(p => ({
                 page: p.page,
                 role: p.role as 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY',
                 // 符号表頁も階を送る（段階2-3）。実図面の柱リストは同一符号C1が
                 // 階ごとに違う断面を持つため、その階の断面として保存する。
                 // 未選択（null）は「共通」＝階の断面が無いときのフォールバック。柱の符号の図は階を持たない
-                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : p.role === 'SCHEDULE' ? p.scheduleFloorId : null,
+                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId ?? newFloors.get(p.page) ?? null : p.role === 'SCHEDULE' ? p.scheduleFloorId : null,
             }));
             // 今の扱い（未設定なら「その階の床から上」）と違う時と、候補と違う値を人が選んだ時に保存する
             // （候補を採らなかったことも残す。次に開いた時に、同じ候補をまた入れないため）。失敗したら取込を始めない
@@ -512,10 +529,10 @@ export const ImportWizard: React.FC<{
                 await fetchProject(currentProject.id, { onlyIfCurrent: true });
             }
             const res = await batchImportApi.start(
-                currentProject.id, currentFloorId, state.drawingId, state.mode, entries);
+                currentProject.id, defaultFloorId, state.drawingId, state.mode, entries);
             importTaskWatcher.start({
                 taskId: res.task_id, projectId: currentProject.id,
-                floorId: currentFloorId, toastId,
+                floorId: defaultFloorId, toastId,
             });
             clearPageEdits(state.drawingId);
             dispatch({ type: 'GO', step: 3 });
@@ -534,9 +551,12 @@ export const ImportWizard: React.FC<{
         || floors.some(f => f.members?.some(m => !m.is_deleted));
     const readCount = plan.plans.length + plan.schedules.length + plan.columnKeys.length;
     const [minMinutes, maxMinutes] = readingMinutes(plan.plans.length, plan.schedules.length, plan.columnKeys.length);
+    const [minDollars, maxDollars] = readingDollars(plan.plans.length, plan.schedules.length, plan.columnKeys.length);
     // 押せない理由は 1 つだけ、直す順に出す
     const blockedReason = classifying ? '頁の判定が終わると押せます'
-        : unassigned.length > 0 ? `階が決まっていない伏図の頁があります（p${unassigned.join(', p')}）`
+        : creatingFloors ? '階を作っています'
+        : undecided.length > 0 ? `階が決まっていない伏図の頁があります（p${undecided.join(', p')}）`
+        : floorsWithoutHeight.length > 0 ? `高さが入っていない階があります（${floorsWithoutHeight.join('・')}）。図面で確かめて m で入力してください`
         : readCount === 0 ? '読み取る頁がありません。頁の種類で「伏図」を選んでください'
         : aiStatus.blocked ? 'AI の読み取りは今使えません' : null;
 
@@ -728,7 +748,8 @@ export const ImportWizard: React.FC<{
                                         </div>
                                         <div className="mt-1 text-xs text-gray-400">
                                             高さは 1 階の床を 0 とした m です。伏図の注記（例: 2FL=1FL+5,000）から読めた階は最初から入れてあります。
-                                            図面と違う時は直してください。作らずに、下の各頁で既にある階を選ぶこともできます。
+                                            図面と違う時は直してください。「読み取りを始める」を押すと、この階も一緒に作ります。
+                                            作らずに、下の各頁で既にある階を選ぶこともできます。
                                         </div>
                                     </div>
                                 )}
@@ -971,8 +992,11 @@ export const ImportWizard: React.FC<{
                             <div className="shrink-0 border-t border-gray-700 p-4 space-y-2">
                                 {readCount > 0 && (
                                     <p className="text-xs text-gray-300" data-testid="reading-estimate">
+                                        {floorTargets.length > 0 && floorsWithoutHeight.length === 0
+                                            && `階を ${floorTargets.length} 件（${floorTargets.map(f => f.name).join('・')}）作ってから、`}
                                         AI が図面を読んで部材を入れ、続けて計算します。
-                                        かかる時間の目安は <b className="text-white">約 {minMinutes}〜{maxMinutes} 分</b>。
+                                        かかる時間の目安は <b className="text-white">約 {minMinutes}〜{maxMinutes} 分</b>、
+                                        AI の費用の目安は {minDollars}〜{maxDollars} 米ドル。
                                         この窓を閉じても続きます。
                                     </p>
                                 )}

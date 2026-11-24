@@ -293,6 +293,9 @@ interface ProjectState {
     setNextStep: (step: NextStep | null) => void;
     /** 積算準備を取り直す合図。値の変化だけに意味がある（チップと次の一手の両方が取り直す） */
     readinessRevision: number;
+    /** 案内から内訳書の表を開く合図（増えるたびに開く） */
+    breakdownRequest: number;
+    openBreakdown: () => void;
     bumpReadiness: () => void;
     /** サーバーが部材を変えた後（見張りの「直す」など）に、その階の部材と案件の状態を読み直す */
     reloadFloorMembers: (floorIds: string[]) => Promise<void>;
@@ -1441,6 +1444,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         nextStep: null,
         setNextStep: (step) => set({ nextStep: step }),
         readinessRevision: 0,
+        breakdownRequest: 0,
+        openBreakdown: () => set(s => ({ breakdownRequest: s.breakdownRequest + 1 })),
         bumpReadiness: () => set(s => ({ readinessRevision: s.readinessRevision + 1 })),
         reloadFloorMembers: async (floorIds) => {
             const projectId = get().currentProject?.id;

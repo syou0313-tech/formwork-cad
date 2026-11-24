@@ -60,6 +60,15 @@ describe('部材 0 件の案件の案内', () => {
         await waitFor(() => expect(mocks.readiness).toHaveBeenCalledTimes(2));
     });
 
+    it('前の読み取りが失敗していれば、理由と、もう一度始める所を出す', async () => {
+        mocks.readiness.mockResolvedValue(answer({ ...RESUME, failed_ja: 'AIの利用上限に達しました。' }));
+        screenOf();
+        const box = await guide();
+        expect(box.textContent).toContain('前の読み取りは、部材が入らないまま終わりました：AIの利用上限に達しました。');
+        expect(screen.getByTestId('next-action-guide').textContent).toContain('AIの利用上限に達しました。');
+        expect(screen.getByRole('button', { name: '図面の読み取りを始める（頁の判定は済み） ▶' })).toBeEnabled();
+    });
+
     it('読み取り中は押す所を出さない', async () => {
         mocks.readiness.mockResolvedValue(answer({ key: 'import_running', target: 'wait', label_ja: '図面を読み取っています' }));
         screenOf();
@@ -116,5 +125,42 @@ describe('取込の途中の図面の目印（部材がある案件）', () => {
         screenOf();
         await screen.findByRole('button', { name: '積算を実行する' });
         expect(screen.queryByTestId('resume-import')).toBeNull();
+    });
+});
+
+describe('部材が入った後の次の一手', () => {
+    const withMembers = (action: unknown) => answer(action, { members: 'ok' });
+
+    it('数量に入っていない部材があれば、読取確認へ送る（内訳書へも進める）', async () => {
+        mocks.readiness.mockResolvedValue(withMembers({
+            key: 'fix_members', target: 'review', count: 2, label_ja: '数量に入っていない部材を直す（2件）', hint_ja: 'F1・F2は、…' }));
+        screenOf();
+        expect((await screen.findByTestId('next-action-primary')).getAttribute('href')).toBe('/projects/p1/review');
+        const before = useProjectStore.getState().breakdownRequest;
+        fireEvent.click(screen.getByTestId('next-action-breakdown'));
+        expect(useProjectStore.getState().breakdownRequest).toBe(before + 1);
+    });
+
+    it('警告が残っていても、内訳書へ進める', async () => {
+        mocks.readiness.mockResolvedValue(withMembers({
+            key: 'check_warnings', target: 'warnings', count: 1, label_ja: '警告を確認する（1件）' }));
+        screenOf();
+        fireEvent.click(await screen.findByTestId('next-action-breakdown'));
+        expect(useProjectStore.getState().breakdownRequest).toBeGreaterThan(0);
+    });
+
+    it('準備完了なら、押すと内訳書を開く', async () => {
+        mocks.readiness.mockResolvedValue(withMembers({ key: 'ready', target: 'export', label_ja: '準備完了：内訳書を出力できます' }));
+        screenOf();
+        const before = useProjectStore.getState().breakdownRequest;
+        fireEvent.click(await screen.findByTestId('next-action-primary'));
+        expect(useProjectStore.getState().breakdownRequest).toBe(before + 1);
+    });
+
+    it('積算の前（積算を実行する）は、内訳書へは送らない', async () => {
+        mocks.readiness.mockResolvedValue(withMembers({ key: 'run_calculation', target: 'calculate', label_ja: '積算を実行する' }));
+        screenOf();
+        await screen.findByTestId('next-action-primary');
+        expect(screen.queryByTestId('next-action-breakdown')).toBeNull();
     });
 });

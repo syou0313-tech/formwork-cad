@@ -484,7 +484,7 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                         <div className="text-gray-300 mb-2">{MODE_LABELS[currentMode].description}</div>
                                         {currentMode === 'standard' && <div className="text-blue-400">標準では、案件の控除下限以下の開口は控除しません（既定0.5㎡）。</div>}
                                         {currentMode === 'net' && <div className="text-emerald-400">開口・接続部の控除下限を適用しない計算です。部材ごとの面方向条件は残ります。開口見込の全面積や実施工の型枠面積を表すものではありません。施工条件と照合して採用してください。</div>}
-                                        {currentMode === 'diff' && <div className="text-purple-400">※標準(Standard)と実質(Net)の差分を表示します。</div>}
+                                        {currentMode === 'diff' && <div className="text-purple-400">※標準と実質の差分を表示します。</div>}
                                     </div>
                                 </div>
                             </div>

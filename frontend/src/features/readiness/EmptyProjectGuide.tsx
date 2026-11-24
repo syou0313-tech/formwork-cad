@@ -60,6 +60,11 @@ export const EmptyProjectGuide: React.FC = () => {
                     <button type="button" onClick={() => setClosedFor(currentProject.id)} aria-label="この案内を閉じる"
                         className="text-gray-400 hover:text-white">✕</button>
                 </div>
+                {!waiting && action.failed_ja && (
+                    <p role="status" className="mt-3 rounded border border-amber-600/70 bg-amber-900/20 p-2 text-sm text-amber-200">
+                        前の読み取りは、部材が入らないまま終わりました：{action.failed_ja}
+                    </p>
+                )}
                 {!waiting && (
                     <button type="button" onClick={() => openImportWizard(action.drawing_id ?? null)}
                         className="mt-4 w-full rounded bg-blue-600 px-4 py-3 text-base font-bold hover:bg-blue-500">

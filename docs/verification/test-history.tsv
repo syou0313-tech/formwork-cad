@@ -184,3 +184,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T07:34:37	ev1full	3347281	clean	0	2997.4	6596 passed, 2 skipped, 1 xfailed, 2 warnings in 2985.99s (0:49:45)
 2026-11-24T10:12:36	uxa	7f51a3e	dirty	0	68.9	107 passed, 2 warnings in 60.09s (0:01:00)
 2026-11-24T11:36:43	is1full	1d5fb81	clean	0	3220.3	6610 passed, 2 skipped, 1 xfailed, 2 warnings in 3207.17s (0:53:27)
+2026-11-24T12:06:25	w1a	2cc2ac5	dirty	4	6.4	
+2026-11-24T12:14:40	w1b	2cc2ac5	dirty	1	11.3	1 failed, 18 passed, 2 warnings in 3.48s
+2026-11-24T12:15:38	w1c	2cc2ac5	dirty	0	31.8	68 passed, 2 warnings in 24.18s

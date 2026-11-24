@@ -272,6 +272,9 @@ export interface ReadinessItem {
     /** drawing_stored の項目だけが持つ: 頁の判定だけ済んで取り込んでいない図面（続きから始める所） */
     pending_import?: PendingImport | null;
     import_running?: boolean;
+    /** 次の一手を決めた事実: 判定した頁の役割の件数・直近の取込の失敗の理由 */
+    page_counts?: { plan_pages: number; schedule_pages: number; column_key_pages: number; unclassified_drawings: number };
+    last_failure?: { reason_ja: string; at: string | null } | null;
 }
 
 export interface PendingImport {
@@ -500,12 +503,14 @@ export const watchApi = {
 // warnings=警告一覧をその場で見せる / export=出力できる状態（情報のみ） / wait=処理が動いている（情報のみ）
 export interface NextAction {
     key: string;
-    target: 'import_wizard' | 'calculate' | 'warnings' | 'export' | 'wait';
+    target: 'import_wizard' | 'calculate' | 'review' | 'warnings' | 'export' | 'wait';
     label_ja: string;
     hint_ja?: string | null;
     count?: number;
     /** 図面一括取込を開く時に、続きから始める図面 */
     drawing_id?: string;
+    /** 部材が入らないまま前の読み取りが失敗した時の理由 */
+    failed_ja?: string;
 }
 export const readinessApi = {
     get: async (projectId: string): Promise<{

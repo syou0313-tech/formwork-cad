@@ -38,7 +38,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
     return (
         <div className="p-4 border-b border-border bg-yellow-900/10">
             <h4 className="text-xs text-yellow-500 mb-2 font-bold flex items-center gap-2">
-                階段詳細 (Stair Details)
+                階段詳細
             </h4>
 
             {/*
@@ -65,7 +65,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
 
             <div className="grid grid-cols-3 gap-2">
                 <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">段数 (Steps)</label>
+                    <label className="text-[10px] text-gray-500 block mb-1">段数</label>
                     <CommitField
                         key={member.id}
                         kind="integer"

@@ -5,7 +5,7 @@ import { MemberInputEvidence } from './MemberInputEvidence';
 afterEach(cleanup);
 const baseMember: Member = { id: 'm1', type: 'FGB', name: 'FG1', pos_x: 0, pos_y: 0, pos_z: 0 };
 
-describe('原読取の候補を採用入力と分けて表示する', () => {
+describe('原読取の候補を使う値と分けて表示する', () => {
     it('構造/施工/不明、天端と起点、可変高、別候補、PDF文字の証拠を保持して表示する', () => {
         const evidence = { source_text: 'FG1 (600) 800 / H2400 / h-350',
             dimension_candidates: [
@@ -29,10 +29,10 @@ describe('原読取の候補を採用入力と分けて表示する', () => {
         expect(screen.getByText('寸法候補 2: 施工・増打寸法')).toBeVisible();
         expect(screen.getByText('寸法候補 3: 基準不明')).toBeVisible();
         expect(screen.getByText(/標高候補: 天端 \/ -0.35 m \/ 絶対標高/)).toBeVisible();
-        expect(screen.getAllByText(/読取高さ \(height\): 未読 m/)).toHaveLength(2);
+        expect(screen.getAllByText(/読取高さ: 未読 m/)).toHaveLength(2);
         expect(screen.getByText(/区間 1: 位置 0 ～ 4 m/)).toBeVisible();
         expect(screen.getByText(/分割画像間で読取候補が不一致/)).toBeVisible();
-        expect(screen.getByText(/梁の depth は断面せい/)).toBeVisible();
+        expect(screen.getByText(/梁の「読取奥行・せい」は断面のせい/)).toBeVisible();
         expect(screen.getByText(/m 単位の寸法・座標ではありません/)).toBeVisible();
         expect(screen.getByText('原文: 別タイルで中心と読取')).toBeInTheDocument();
         expect(screen.getByText('標高候補: 中心 / 0 m / 当該階の基準から')).toBeInTheDocument();

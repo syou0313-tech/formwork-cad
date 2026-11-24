@@ -170,14 +170,14 @@ export const CalculationSummaryPanel = () => {
             {calculationResult && calculationMode === 'diff' && calculationResult.difference && (
                 <div className="grid grid-cols-2 gap-4 text-xs mt-2 p-2 bg-zinc-950 rounded">
                     <div>
-                        <div className="text-zinc-500 mb-1">標準モード (Standard)</div>
+                        <div className="text-zinc-500 mb-1">標準モード</div>
                         <div className="flex justify-between">
                             <span>面積:</span>
                             <span>{calculationResult.standard?.total_formwork_area?.toFixed(2)} m²</span>
                         </div>
                     </div>
                     <div>
-                        <div className="text-zinc-500 mb-1">実質モード (Net)</div>
+                        <div className="text-zinc-500 mb-1">実質モード</div>
                         <div className="flex justify-between">
                             <span>面積:</span>
                             <span>{calculationResult.net?.total_formwork_area?.toFixed(2)} m²</span>

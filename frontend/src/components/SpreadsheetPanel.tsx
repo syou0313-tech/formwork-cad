@@ -156,6 +156,13 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
     const [filterLocationType, setFilterLocationType] = React.useState<string>('');
     // 3-3 視覚トレーサビリティ: 内訳書タブと、内訳書の行から辿ってきた絞り込み
     const [activeTab, setActiveTab] = React.useState<'members' | 'breakdown' | 'bottom'>('members');
+    // 「次にすること」から内訳書を開く合図
+    const breakdownRequest = useProjectStore(s => s.breakdownRequest);
+    const seenBreakdownRequest = React.useRef(breakdownRequest);
+    React.useEffect(() => {
+        if (breakdownRequest !== seenBreakdownRequest.current) setActiveTab('breakdown');
+        seenBreakdownRequest.current = breakdownRequest;
+    }, [breakdownRequest]);
     const [showSelectedOnly, setShowSelectedOnly] = React.useState(false);
     const [breakdownMemberIds, setBreakdownMemberIds] = React.useState<string[]>([]);
     // S8: 表の行数を超えた貼り付け行を「新しい部材」として追加する確認待ち

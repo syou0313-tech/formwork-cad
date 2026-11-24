@@ -124,6 +124,19 @@ async def test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["extract_anchor_layout", "classify_page", "extract_member_schedule"])
+async def test_plain_calls_keep_the_error_code(call):
+    """理由の種類を落とすと、切れた頁の読み直しが動かず、画面の失敗の理由も「内部エラー」になる（2026-11-24）"""
+    service = AIVisionService(api_key=None)
+    service.gemini.analyze_with_prompt = AsyncMock(return_value={
+        "success": False, "error": "応答が途中で切れました", "error_code": "E_AI_TRUNCATED"})
+    method = getattr(service, call)
+    result = await (method(b"page") if call == "classify_page" else method(b"page", "project-1"))
+    assert result["success"] is False
+    assert (result["error"], result["error_code"]) == ("応答が途中で切れました", "E_AI_TRUNCATED")
+
+
+@pytest.mark.asyncio
 async def test_tile_call_preserves_gemini_error_and_error_code():
     service = AIVisionService(api_key=None)
     expected = {

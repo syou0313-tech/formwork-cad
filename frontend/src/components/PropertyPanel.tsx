@@ -73,7 +73,7 @@ export function PropertyPanel() {
                     {/* Name Input */}
                     <div className="flex items-center gap-2">
                         <div className="flex-1">
-                            <label className="text-[10px] text-gray-500 block mb-0.5">符号 (Name)</label>
+                            <label className="text-[10px] text-gray-500 block mb-0.5">符号</label>
                             <CommitField
                                 key={selectedMember.id}
                                 kind="text"
@@ -90,7 +90,7 @@ export function PropertyPanel() {
                     {/* Type Select */}
                     <div className="flex justify-between items-end">
                         <div className="flex-1">
-                            <label className="text-[10px] text-gray-500 block mb-0.5">部材種別 (Type)</label>
+                            <label className="text-[10px] text-gray-500 block mb-0.5">部材種別</label>
                             <select
                                 className="w-full bg-secondary border border-transparent hover:border-border focus:border-primary rounded px-2 py-1 text-sm focus:outline-none transition-colors appearance-none cursor-pointer"
                                 value={selectedMember.type}
@@ -140,8 +140,8 @@ export function PropertyPanel() {
             {/* 打込み金物手間 (S1-E: プロジェクト設定) */}
             <EmbeddedHardwareSection />
 
-            {/* S2-6: 座標系検証 */}
-            <CoordinateDebugSection member={selectedMember} />
+            {/* S2-6: 座標系検証（開発の時だけ。利用者の画面には出さない・2026-11-24） */}
+            {process.env.NODE_ENV !== 'production' && <CoordinateDebugSection member={selectedMember} />}
 
             {/* 要確認（計算エラー等の理由表示） */}
             {selectedMember.needs_review && (

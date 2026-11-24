@@ -199,7 +199,7 @@ function ReviewForm({ member, drawings = [] }: Props) {
         if (actionPending.current || readOnly) return;
         setMessage('');
         if (confirm && hasEvidenceIssues && (dirty || hasPendingEvidence || !evidenceContextReady)) {
-            setMessage('まず採用入力を保存し、保存済みの原図・頁に対して未解決項目ごとの根拠を登録してください。');
+            setMessage('まず使う値を保存し、保存済みの原図・頁に対して未解決項目ごとの根拠を登録してください。');
             return;
         }
         const requiredPositions = [member.grid_id_x ? 'offset_x' : 'pos_x', member.grid_id_y ? 'offset_y' : 'pos_y'] as const;
@@ -336,8 +336,8 @@ function ReviewForm({ member, drawings = [] }: Props) {
     </div>;
     const confirmButton = <button type="button" className="rounded bg-blue-700 px-3 py-2 disabled:opacity-50" disabled={hasEvidenceIssues && (dirty || hasPendingEvidence || !evidenceContextReady)} onClick={() => void submit(true)}>照合して確認済みにする</button>;
 
-    return <section className="border-t border-zinc-700 p-3 space-y-3 text-xs" aria-label="採用入力と原図確認">
-        <h3 className="text-sm font-semibold">採用入力と原図確認</h3>
+    return <section className="border-t border-zinc-700 p-3 space-y-3 text-xs" aria-label="使う値と図面の確認">
+        <h3 className="text-sm font-semibold">使う値と図面の確認</h3>
         <p className="text-zinc-400">AIの読取記録は保持します。未読・不足は原図や追加資料で補い、保存後に照合を明示確認してください。寸法・位置は m 単位です。</p>
         <p className="text-zinc-400">幅・奥行は平面上の X・Y 方向です。梁・壁は平面の長辺と短辺を方向に合わせ、梁のせい・床の厚さは Z 寸法へ入力してください。</p>
         {savedMember.input_status && <div className="rounded border border-amber-800 p-2" role="status">
@@ -348,7 +348,7 @@ function ReviewForm({ member, drawings = [] }: Props) {
         </div>}
         {hasEvidenceIssues && <div className="rounded border border-sky-900 p-2 space-y-1" role="status">
             <p>1. 寸法・位置・採用根拠を保存 → 2. 原図を確認し、項目別根拠を登録 → 照合して確認済みにする</p>
-            <p>{dirty ? '未保存の入力があります。項目別根拠の登録と確認は保存後に行ってください。' : '表示中の採用入力は保存済みです。'}</p>
+            <p>{dirty ? '未保存の入力があります。項目別根拠の登録と確認は保存後に行ってください。' : '表示中の使う値は保存済みです。'}</p>
             <p>保存済みの出典: {sourceName} / {savedMember.source_page ?? '未指定'} 頁</p>
             <p>保存済みの寸法: X {savedMember.width ?? '未入力'} / Y {savedMember.depth ?? '未入力'} / Z {savedMember.height ?? '未入力'} m</p>
             <p>寸法・位置・部材・出典・採用根拠を変更して保存すると、登録済みの項目別根拠は失効します。</p>

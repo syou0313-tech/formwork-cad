@@ -328,7 +328,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
 
             if not result.get("success"):
                 logger.error(f"AI Extraction Failed: {result.get('error')}")
-                return {"success": False, "error": result.get("error")}
+                return {"success": False, "error": result.get("error"), "error_code": result.get("error_code")}
 
             return result
 
@@ -579,7 +579,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             )
             if not result.get("success"):
                 logger.warning(f"Page classification failed: {result.get('error')}")
-                return {"success": False, "error": result.get("error"),
+                return {"success": False, "error": result.get("error"), "error_code": result.get("error_code"),
                         "page_type": "OTHER", "confidence": 0.0}
             return result
         except Exception as e:
@@ -800,7 +800,8 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             )
             if not result.get("success"):
                 logger.error(f"Schedule Extraction Failed: {result.get('error')}")
-                return {"success": False, "error": result.get("error"), "schedules": []}
+                return {"success": False, "error": result.get("error"), "error_code": result.get("error_code"),
+                        "schedules": []}
             return result
         except Exception as e:
             logger.exception(f"Unexpected error in extract_member_schedule: {e}")

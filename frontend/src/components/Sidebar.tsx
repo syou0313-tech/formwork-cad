@@ -576,7 +576,7 @@ export default function Sidebar() {
                             : 'bg-secondary hover:bg-gray-700 text-gray-400'
                             }`}
                     >
-                        <span>🏢</span> 全階層表示 (Global View)
+                        <span>🏢</span> 全階層表示
                     </button>
                 </div>
             </nav>

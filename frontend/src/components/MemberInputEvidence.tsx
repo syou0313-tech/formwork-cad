@@ -22,7 +22,7 @@ function Evidence({ evidence, label }: { evidence: RecordValue; label: string })
         <p className="whitespace-pre-wrap break-words">原文: {text(evidence.source_text)}</p>
         {rows(evidence.dimension_candidates).map((candidate, index) => <div key={index} className="border-l-2 border-sky-800 pl-2">
             <p>寸法候補 {index + 1}: {basis(candidate.basis)}</p>
-            <p>読取幅 (width): {number(candidate.width)} m / 読取奥行・せい (depth): {number(candidate.depth)} m / 読取高さ (height): {number(candidate.height)} m</p>
+            <p>読取幅: {number(candidate.width)} m / 読取奥行・せい: {number(candidate.depth)} m / 読取高さ: {number(candidate.height)} m</p>
             <p className="whitespace-pre-wrap break-words">候補の原文: {text(candidate.source_text)}</p>
         </div>)}
         <p>標高候補: {reference(level.reference)} / {number(level.value_m)} m / {datum(level.datum)}</p>
@@ -40,7 +40,7 @@ function Evidence({ evidence, label }: { evidence: RecordValue; label: string })
     </div>;
 }
 
-/** AIとPDFの候補は読むだけ。採用入力へ自動転記したり原記録を変更したりしない。 */
+/** AIとPDFの候補は読むだけ。使う値へ自動転記したり原記録を変更したりしない。 */
 export function MemberInputEvidence({ member }: { member: Member }) {
     const ai = member.ai_extracted;
     if (!ai) return null;
@@ -48,8 +48,8 @@ export function MemberInputEvidence({ member }: { member: Member }) {
     if (Object.keys(ai).length === 0) return null;
     return <section className="space-y-2 border-t border-zinc-700 p-3 text-xs" aria-label="AIとPDFの読取根拠">
         <h3 className="text-sm font-semibold">AIとPDFの読取根拠（未確定の候補）</h3>
-        <p className="text-zinc-400">以下は原文と読取候補です。括弧内外の意味は凡例と照合し、別候補を混ぜずに採用入力へ記入してください。候補は自動適用しません。</p>
-        <p className="text-zinc-400">候補は読取時の項目です。梁の depth は断面せいで、採用入力の奥行（Y寸法）とは異なります。断面寸法・平面スパン・高さの対応を原図で確認してください。</p>
+        <p className="text-zinc-400">以下は原文と読取候補です。括弧内外の意味は凡例と照合し、別候補を混ぜずに「使う値と図面の確認」へ記入してください。候補は自動適用しません。</p>
+        <p className="text-zinc-400">候補は読取時の項目です。梁の「読取奥行・せい」は断面のせいで、使う値の奥行（Y寸法）とは異なります。断面寸法・平面スパン・高さの対応を原図で確認してください。</p>
         <p className="text-zinc-400">図面の赤枠やPDF文字の位置は頁内の 0〜1 の比率です。部材の m 単位の寸法・座標ではありません。</p>
         {Object.keys(evidence).length > 0 && <Evidence evidence={evidence} label="主な読取候補" />}
         {alternatives.length > 0 && <details><summary className="cursor-pointer text-sky-300">分割画像ごとの別候補（{alternatives.length}件）</summary><div className="mt-2 space-y-2">{alternatives.map((item, index) => <Evidence key={index} evidence={item} label={`別候補 ${index + 1}`} />)}</div></details>}

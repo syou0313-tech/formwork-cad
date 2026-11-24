@@ -27,7 +27,7 @@ export const SafetySection: React.FC<SafetySectionProps> = ({ member }) => {
     return (
         <div className="p-4 border-b border-border bg-card/50">
             <h4 className="text-xs text-gray-400 mb-2 font-bold flex items-center gap-2">
-                安全管理 (Safety Control)
+                安全管理
             </h4>
 
             <div className="flex items-center gap-3">

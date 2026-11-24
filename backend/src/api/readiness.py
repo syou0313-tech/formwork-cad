@@ -6,6 +6,7 @@
 物理的に成立しない」場合のみ。それ以外は warning ＝確認の上で実行可。
 """
 import logging
+from datetime import timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,7 +14,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
-from src.db.models import Drawing, MemberSchedule, Project, User
+from src.db.models import BackgroundTask, Drawing, MemberSchedule, Project, TaskStatus, User
+from src.db.queries.spatial_queries import COUNT_GEOMETRY_HASH_INELIGIBLE, solid_dimensions_valid_sql
 from src.services.calculation_constants import (
     OPENING_AWARE_TYPES,
     QUANTITY_OPTION_DEFAULTS,
@@ -24,6 +26,7 @@ from src.services.calculation_staleness import staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
 from src.services.calculation_scope_review import project_calculation_scope
 from src.services.import_start import import_start_state
+from src.services.special_formwork_service import SPECIAL_TYPES
 from src.services.watches.core import amount_number, amount_range, watch_down_text
 
 logger = logging.getLogger(__name__)
@@ -46,6 +49,7 @@ def derive_next_action(items: list[dict]) -> dict:
         import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）。drawing_id があればその図面の続きから
         wait          = 処理が動いている（情報のみ・押す所を出さない）
         calculate     = 積算を実行する
+        review        = 読取確認を開く（寸法の足りない部材を直す）
         warnings      = 警告一覧をその場で見せる（遷移なし＝1画面内で完結）
         export        = 出力できる状態（情報のみ・強制遷移しない）
     """
@@ -64,27 +68,39 @@ def derive_next_action(items: list[dict]) -> dict:
     stored = by.get("drawing_stored", {})
     pending = stored.get("pending_import")
     resume = {"drawing_id": pending["drawing_id"]} if pending else {}
+    # 部材が 1 つも入らないまま前の読み取りが失敗していれば、理由を次の一手に付ける（何が起きたか分からず止まらないように）
+    failed = stored.get("last_failure") if level("members") == "error" else None
+    extra = {"failed_ja": failed["reason_ja"]} if failed else {}
     if level("members") == "error" and stored.get("import_running"):
         return {"key": "import_running", "target": "wait",
                 "label_ja": "図面を読み取っています",
                 "hint_ja": "終わると部材が入ります。この画面を閉じても読み取りは続きます"}
     # 符号表を先に読む案内は、断面リストの頁がある図面だけ。頁が無い案件（基礎伏図 1 枚など）に無い図面を求めない
     if level("schedule") == "warning" and by["schedule"].get("schedule_pages"):
-        return {"key": "read_schedule", "target": "import_wizard", **resume,
+        return {"key": "read_schedule", "target": "import_wizard", **resume, **extra,
                 "label_ja": "断面リスト（符号表）を読み取る",
                 "hint_ja": "寸法の正しさは符号表が土台です。伏図より先に読み取ります"}
     if level("members") == "error":
         if pending:
             readable = pending["plan_pages"] + pending["schedule_pages"] + pending["column_key_pages"]
-            return {"key": "resume_import", "target": "import_wizard", **resume,
+            return {"key": "resume_import", "target": "import_wizard", **resume, **extra,
                     "label_ja": "図面の読み取りを始める（頁の判定は済み）" if readable else "頁の種類を選んで、図面を読み取る",
                     "hint_ja": f"「{pending['filename']}」の頁の判定は済んでいます。続きを開いて、読み取りを始めてください"
                     if readable else f"「{pending['filename']}」に、伏図と判定できた頁がありません。"
                                      "続きを開いて、頁の種類を選んでください"}
-        return {"key": "import_plan", "target": "import_wizard",
+        return {"key": "import_plan", "target": "import_wizard", **extra,
                 "label_ja": "伏図を取り込む",
                 "hint_ja": "伏図から部材を取り込むと積算できるようになります。"
                            "断面リスト（符号表）の頁もあれば、同じ図面の中で先に読み取ります"}
+    uncalculated = by.get("calculation_stale", {}).get("uncalculated")
+    if uncalculated:
+        # 積算し終えても数量に入らない部材が残っている。もう一度積算しても同じなので、直す所へ送る
+        names = "・".join(uncalculated["names"])
+        return {"key": "fix_members", "target": "review", "count": uncalculated["count"],
+                "label_ja": f"数量に入っていない部材を直す（{uncalculated['count']}件）",
+                "hint_ja": (f"{names}{'ほか' if uncalculated['count'] > len(uncalculated['names']) else ''}は、"
+                            if names else "") + "寸法や形が決まらず、積算しても数量に入りませんでした。"
+                                                "読取確認で図面と見比べて直すと、次の積算で入ります"}
     if level("calculation_stale") == "warning":
         return {"key": "run_calculation", "target": "calculate",
                 "label_ja": "積算を実行する",
@@ -109,6 +125,33 @@ async def _org_project(db: AsyncSession, project_id: UUID, org_id: UUID) -> Proj
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
+
+
+async def _uncalculated_members(db: AsyncSession, project: Project) -> dict | None:
+    """積算し終えた後も、寸法・形が決まらず数量に入らない部材（件数と名前 5 つまで）。無ければ None。
+
+    要再計算の印の後に済んだ積算が「決まらない形が残る」と言い、今も残っている時だけ答える（1 回目の積算・
+    部材を直した後は None＝積算を実行する）。印だけを見ると、積算しても消えない案件で「積算を実行する」が続く。
+    """
+    last = (await db.execute(
+        select(BackgroundTask.status, BackgroundTask.result, BackgroundTask.updated_at)
+        .where(BackgroundTask.name == f"Calculate Quantities for Project {project.id}")
+        .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id).limit(1))).first()
+    if last is None or last.status != TaskStatus.COMPLETED or not (last.result or {}).get("cache_ineligible_count"):
+        return None
+    finished = last.updated_at.astimezone(timezone.utc).replace(tzinfo=None) if last.updated_at.tzinfo else last.updated_at
+    if finished < project.calculation_stale_at:
+        return None
+    count = (await db.execute(COUNT_GEOMETRY_HASH_INELIGIBLE, {"project_id": str(project.id)})).scalar_one()
+    if not count:
+        return None
+    names = (await db.execute(text(f"""
+        SELECT DISTINCT m.name FROM members m JOIN floors f ON m.floor_id = f.id
+        WHERE f.project_id = :pid AND NOT COALESCE(m.is_deleted, false)
+          AND NOT COALESCE(({solid_dimensions_valid_sql()}), FALSE) AND COALESCE(m.name, '') <> ''
+          AND NOT (m.type = ANY(:special))
+        ORDER BY m.name LIMIT 5"""), {"pid": str(project.id), "special": list(SPECIAL_TYPES)})).scalars().all()
+    return {"count": int(count), "names": list(names)}
 
 
 async def _slab_beam_contact_members(db: AsyncSession, project_id: UUID) -> dict | None:
@@ -161,6 +204,9 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
     if stale:
         add("calculation_stale", "warning", "再計算が必要です", None,
             f"{stale['reason_ja'] or '計算の未完了'}。{stale['message_ja']}")
+        uncalculated = await _uncalculated_members(db, project)
+        if uncalculated:
+            items[-1]["uncalculated"] = uncalculated
 
     # --- 部材（積算の物理的前提） ---
     row = (await db.execute(text("""
@@ -397,6 +443,9 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
         # 頁の判定だけ済んだ図面（続きから再開する所）と、取込が動いているか（2026-11-24）
         items[-1]["pending_import"] = import_start["pending_import"]
         items[-1]["import_running"] = import_start["import_running"]
+        # 次の一手を決めた事実（判定した頁の役割の件数・直近の取込の失敗の理由）
+        items[-1]["page_counts"] = import_start["page_counts"]
+        items[-1]["last_failure"] = import_start["last_failure"]
 
     # --- 直近のAI取込の警告（取り込んだが要確認のまま、を消さない） ---
     last = (await db.execute(text("""
