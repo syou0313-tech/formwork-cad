@@ -37,6 +37,9 @@ def _layout():
         add(type="FGB", name="FG1", width=0.4, depth=0.8, height=0.8, from_grid=frm, to_grid=to, direction=direction,
             relative_x=x, relative_y=y, bbox_2d=box, **at,
             input_evidence=_evidence(0.4, None, 0.8, "top", -0.1, from_grid=frm, to_grid=to, direction=direction, **at))
+    # 最後の基礎梁は、同じ区分の寸法の候補を 2 つ書く（実際の AI で出た形・W1-e）。まとめての確認では片付かない
+    members[-1]["input_evidence"]["dimension_candidates"].append(
+        {"basis": "design", "width": 0.4, "depth": None, "height": 0.75, "source_text": "断面図 750"})
     # 図面に厚さの書かれていない基礎（読めない値は null）。積算では数量に入らず、読取確認で人が入れる
     add(type="FND", name="F2", width=1.0, depth=1.0, height=None, relative_x=-3.5, relative_y=3.0,
         bbox_2d=[0.48, 0.42, 0.52, 0.50], input_evidence=_evidence(1.0, 1.0, None, "top", -0.6))

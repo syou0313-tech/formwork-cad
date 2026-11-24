@@ -165,6 +165,14 @@ try {
                 const button = page.getByRole('button', { name });
                 if (await button.isEnabled()) { await press(button); await sleep(5000); }
             }
+            // 寸法の候補が食い違う部材は、まとめての確認に入らない。群を開いて 1 つずつ確かめる
+            const openSettle = page.getByRole('button', { name: /を開いて確かめる$/ });
+            for (let k = 0; k < 5 && await openSettle.count(); k += 1) { await press(openSettle.first()); await sleep(800); }
+            const settle = page.getByRole('button', { name: /を今の値で確かめた$/ });
+            report.seen.settled = await settle.count();
+            if (report.seen.settled !== 1) throw new Error(`食い違いの部材の数が違う: ${report.seen.settled}`);
+            await press(settle.first());
+            await waitFor(async () => !(await settle.count()), '食い違いの部材を確かめる', 60);
             await shot('review-confirmed');
             await press(page.getByRole('button', { name: '積算を実行' }));
             await waitFor(async () => (await page.getByRole('button', { name: '積算を実行' }).count()) === 1, '積算', 180);
