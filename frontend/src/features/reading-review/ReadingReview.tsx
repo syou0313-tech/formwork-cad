@@ -435,6 +435,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         const reason = row.flags.filter(flag => flag.severity !== 'info');
         const notes = row.flags.filter(flag => flag.severity === 'info');
         const isSelected = selectedKey === row.id;
+        const toSettle = row.members.filter(member => !member.input_status?.is_confirmed && canSettleInReview(member)).length;
         const baseSlabTargets = baseSlabTargetsOf(row);
         const baseSlabReasons = Array.from(new Set(row.members.flatMap(member => baseSlabById.get(member.id)?.reasons ?? [])));
         return <React.Fragment key={row.id}>
@@ -510,6 +511,12 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                         title={row.severity === 0 ? '足りない値を入れると確かめられます' : '図面と見比べて、今の値でよければ押します。採った値と食い違いの中身を根拠に残します'}
                         className="rounded bg-amber-700 px-2 py-0.5 text-xs disabled:opacity-30"
                         onClick={event => { event.stopPropagation(); void settleRow(row.members[0]); }}>今の値で確かめた</button>}
+                    {row.isGroup && !open && toSettle > 0 && <button type="button"
+                        aria-label={`${row.name} を開いて確かめる`} title="寸法の候補が食い違う部材を、1 つずつ確かめます"
+                        className="mr-1 rounded border border-amber-600 px-2 py-0.5 text-xs text-amber-200"
+                        onClick={event => { event.stopPropagation(); setExpanded(current => new Set(current).add(row.id)); }}>
+                        開いて確かめる（{toSettle}）
+                    </button>}
                     {!row.confirmed && hasConfirmable(row) && <button type="button" disabled={busy || checksBlockConfirm || row.severity === 0}
                         title={checksBlockConfirm ? checksTitle : row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
                         className="rounded bg-emerald-800 px-2 py-0.5 text-xs disabled:opacity-30"

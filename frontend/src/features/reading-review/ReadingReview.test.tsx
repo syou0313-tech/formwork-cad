@@ -315,4 +315,13 @@ describe('寸法の候補が食い違う部材の行（2026-11-24 W1-e）', () =
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'C1 を今の値で確かめた' })); });
         expect(settle).toHaveBeenCalledWith('m1');
     });
+    it('群の行では、開いて 1 つずつ確かめる。同じ群の確認できる部材は今までどおり確認できる', async () => {
+        state('p1', 'f1', [split, { ...member, id: 'm2', input_status: { is_confirmed: false, missing_fields: [] } }]);
+        render(<ReadingReview projectId="p1" />); await tick();
+        expect(screen.getByRole('button', { name: '注意の 1 符号も確認' })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'C1 を今の値で確かめた' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'C1 を開いて確かめる' }));
+        expect(screen.getAllByRole('button', { name: 'C1 を今の値で確かめた' })).toHaveLength(1);
+        expect(screen.queryByRole('button', { name: 'C1 を開いて確かめる' })).toBeNull();
+    });
 });

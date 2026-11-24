@@ -54,7 +54,9 @@ export const CalculationSummaryPanel = () => {
                                 {calculationResult.completion?.status === 'partial' ? '計算済み小計' : '型枠総面積'}: <span className="text-xl font-bold text-accent">{calculationResult.total_formwork_area?.toFixed(2) ?? '-'} m²</span>
                             </div>
                             {calculationResult.completion?.status === 'partial' && <div role="status" className="text-xs text-amber-300">
-                                未完了：計算済み {calculationResult.completion.calculated_count}件 / 計算対象外 {calculationResult.completion.excluded_count}件 / 入力未確認 {calculationResult.completion.unconfirmed_count}件。原図照合で不足を補い、確認後に再計算してください。
+                                {calculationResult.completion.excluded_count || calculationResult.completion.unconfirmed_count
+                                    ? `未完了：計算済み ${calculationResult.completion.calculated_count}件 / 計算対象外 ${calculationResult.completion.excluded_count}件 / 入力未確認 ${calculationResult.completion.unconfirmed_count}件。原図照合で不足を補い、確認後に再計算してください。`
+                                    : `未完了：${calculationResult.completion.calculated_count}件は全部、小計に入っています。残りの確認（拾い漏れ・重複など）は、左の「次にすること」に出ます。`}
                             </div>}
                             {/* 4-6: 「この数字は古い」を **数字のすぐ隣**に出す（2026-08-03）。
                                 ヘッダーではなくここに置く理由は2つ:
