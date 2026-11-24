@@ -226,3 +226,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T18:45:57	w2bscope	f024195	dirty	0	205.5	293 passed, 2 warnings in 196.86s (0:03:16)
 2026-11-25T04:22:34	first-run	d6d75fe	clean	0	119.2	初回の通し clicks=19 inputs=4
 2026-11-24T19:14:03	w2bfull	d6d75fe	clean	0	1674.0	6689 passed, 2 skipped, 1 xfailed（2 組・基準と一致）
+2026-11-24T19:39:49	w2cred	9415791	dirty	1	6.6	1 failed, 17 passed, 2 warnings in 0.41s
+2026-11-24T19:40:18	w2cnew	9415791	dirty	1	17.7	1 failed, 33 passed, 2 warnings in 11.06s
+2026-11-24T19:41:51	w2cnew	9415791	dirty	0	76.3	65 passed, 2 warnings in 69.98s (0:01:09)

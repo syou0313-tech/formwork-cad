@@ -20,6 +20,7 @@ from src.db.models import (
     BackgroundTask, Drawing, Floor, Member, MemberSchedule, Organization, Project, TaskStatus, User,
 )
 from src.services.import_start import failure_reason
+from src.tasks.task_recovery import INTERRUPTED_MESSAGE
 
 
 def _item(key: str, level: str, hint: str | None = None, **extra) -> dict:
@@ -208,6 +209,9 @@ class TestImportFailure:
         for code in ("E_INTERNAL", None):
             assert failure_reason(page(code, "KeyError: 'x'")) == user_message("E_INTERNAL")
         assert failure_reason({"status": "cancelled", "message": "x"}) == "読み取りを中止しました"
+        # 処理担当が止まって中断した取込: 先に失敗した頁の理由より、中断と「途中まで保存されているかもしれない」を出す
+        assert failure_reason({**page("E_AI_RATE_LIMIT", "混み合っています"), "status": "interrupted",
+                               "error_code": "E_TASK_INTERRUPTED", "message": "処理が中断しました"}) == "処理が中断しました"
         # 単頁の取込: 埋める値の要るコードは、組み立て済みの文を使う
         assert failure_reason({"error_code": "E_TASK_DISPATCH", "message": "エラー: 時間を置いて再実行してください"}) == "時間を置いて再実行してください"
         assert failure_reason({"status": "rejected", "error_code": "E_X", "message": "取り込みを中止しました: 伏図ではありません",
@@ -585,6 +589,22 @@ class TestImportStartInApi:
         data = await self._readiness(client, auth_cookies, project)
         assert next(i for i in data["items"] if i["key"] == "drawing_stored")["last_failure"] is None
         assert "failed_ja" not in data["next_action"]
+
+    async def test_interrupted_import_is_told_in_both_places(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """処理担当が止まって中断した取込（tasks/task_recovery）→ 次の一手にも、直近の取込の項目にも理由が出る"""
+        project, _ = await self._project(async_db_session, test_organization, test_user, task=TaskStatus.FAILED,
+                                         roles=[{"page": 1, "role": "FLOOR_PLAN", "ok": True}])
+        task = (await async_db_session.execute(select(BackgroundTask).where(
+            BackgroundTask.name == f"ai-import-batch-{project.id}"))).scalar_one()
+        task.result = {"status": "interrupted", "error_code": "E_TASK_INTERRUPTED", "message": INTERRUPTED_MESSAGE,
+                       "retryable": True, "data_may_be_partial": True}
+        await async_db_session.commit()
+        data = await self._readiness(client, auth_cookies, project)
+        assert (data["next_action"]["key"], data["next_action"]["failed_ja"]) == ("resume_import", INTERRUPTED_MESSAGE)
+        item = next(i for i in data["items"] if i["key"] == "last_import")
+        assert item["hint_ja"] == INTERRUPTED_MESSAGE
 
     async def test_schedule_read_but_every_plan_failed(
             self, client: AsyncClient, auth_cookies: dict, async_db_session,

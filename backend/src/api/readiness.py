@@ -497,7 +497,7 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
             add("last_import", "warning",
                 f"直近の取込に警告 {len(r['warnings'])} 件",
                 len(r["warnings"]), r["warnings"][0].get("message"))
-        elif r.get("status") in ("rejected", "failed"):
+        elif r.get("status") in ("rejected", "failed", "interrupted"):
             add("last_import", "warning", "直近の取込が失敗しています",
                 None, r.get("message"))
 

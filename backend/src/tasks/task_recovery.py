@@ -305,6 +305,8 @@ class RecoveryLoop:
         self.thread = Thread(target=self.run, name="background-task-recovery", daemon=True)
 
     def run(self):
+        # 反映の後の確かめ（c7_deploy.py）が、この行で回収が動き始めたことを見る
+        logger.info("停止した仕事の回収を始めます（%d 秒ごと）", settings.TASK_RECOVERY_INTERVAL_SECONDS)
         while not self.stop.is_set():
             try:
                 recover_stopped_tasks()

@@ -55,9 +55,10 @@ class Postcheck(unittest.TestCase):
                        "active": 0, "reserved": 0, "scheduled": 0}
         self.logs = {
             "backend": subprocess.CompletedProcess([], 0, "Application startup complete.\n", ""),
-            "celery": subprocess.CompletedProcess([], 0, "worker ready.\n", ""),
+            "celery": subprocess.CompletedProcess([], 0, "worker ready.\n停止した仕事の回収を始めます（30 秒ごと）\n", ""),
         }
         self.commands = []
+        self.slept = []
 
         def run(command, **kwargs):
             self.commands.append((command, kwargs))
@@ -79,7 +80,8 @@ class Postcheck(unittest.TestCase):
         space = {
             "D": helper, "SERVICES": self.services, "SCHEMA": "schema",
             "BACKEND_IMAGE": "image", "NEW_FRONT_ID": "image", "TARGET": "target",
-            "subprocess": SimpleNamespace(run=run), "table_counts": lambda: {"projects": 1},
+            "subprocess": SimpleNamespace(run=run), "time": SimpleNamespace(sleep=lambda seconds: self.slept.append(seconds)),
+            "table_counts": lambda: {"projects": 1},
             "watch_all_projects": lambda: {"projects": 1, "errors": 0},
             "public_security_headers": self.header_probe,
         }
@@ -126,6 +128,15 @@ class Postcheck(unittest.TestCase):
         self.logs["backend"].stderr = "Traceback (most recent call last)\n"
         with self.assertRaisesRegex(AssertionError, "logs_clean_since_start"):
             self.postcheck(self.report)
+
+    def test_task_recovery_must_have_started_and_never_failed(self):
+        for body, waited in (("worker ready.\n", 45), ("worker ready.\n停止した仕事の回収を始めます\n停止した仕事の回収に失敗しました: OperationalError\n", 45)):
+            with self.subTest(body=body):
+                self.slept.clear()
+                self.logs["celery"].stdout = body
+                with self.assertRaisesRegex(AssertionError, "task_recovery_running"):
+                    self.postcheck(self.report)
+                self.assertEqual(self.slept, [waited])
 
     def test_worker_without_ready_line_is_still_rejected(self):
         self.logs["celery"].stdout = ""

@@ -40,6 +40,8 @@ def failure_reason(result) -> str:
     result = result if isinstance(result, dict) else {}
     if result.get("status") == "cancelled":
         return "読み取りを中止しました"
+    if result.get("status") == "interrupted" and isinstance(result.get("message"), str):
+        return result["message"]  # 処理担当が止まった取込。頁の失敗より先（途中まで保存されているかもしれない）
     errors = [error for source in (*failed_pages(result), result) for error in source.get("errors") or []
               if isinstance(error, dict) and error.get("message")]
     if errors:

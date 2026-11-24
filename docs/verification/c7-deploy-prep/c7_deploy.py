@@ -341,6 +341,7 @@ def postcheck(report):
     checks["idle_after"] = (state["active"] == state["reserved"] == state["scheduled"] == 0
                             and report["queue_after"]["queued"] == 0 and report["queue_after"]["db_tasks"] == 0)
     since = {n: after[n]["started_at"] for n in ("backend", "celery")}
+    time.sleep(45)  # 止まった仕事の回収（30 秒ごと）が少なくとも 2 回回ってから記録を読む
     text = {}
     report["log_scan_since_start"] = {}
     for n in ("backend", "celery"):
@@ -354,6 +355,11 @@ def postcheck(report):
     api_logs = report["log_scan_since_start"]["backend"]
     api_logs["sqlalchemy_engine_lines"] = sum("sqlalchemy.engine" in line for line in text["backend"].splitlines())
     checks["api_sql_logging_disabled"] = api_logs["exit_code"] == 0 and api_logs["sqlalchemy_engine_lines"] == 0
+    report["task_recovery"] = {"started": text["celery"].count("停止した仕事の回収を始めます"),
+                               "failed": text["celery"].count("停止した仕事の回収に失敗しました"),
+                               "interrupted": text["celery"].count("停止した仕事を中断にしました")}
+    checks["task_recovery_running"] = (report["task_recovery"]["started"] == 1
+                                       and report["task_recovery"]["failed"] == 0)
     report["log_scan_since_start"]["celery"]["ready"] = " ready." in text["celery"]
     checks["logs_clean_since_start"] = (report["log_scan_since_start"]["celery"]["ready"]
                                         and all(v["exit_code"] == 0 and v["tracebacks"] == 0
