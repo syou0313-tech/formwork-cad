@@ -3,10 +3,6 @@
 """
 import os
 import time
-import json
-import platform
-from contextlib import contextmanager
-from importlib.metadata import version
 from typing import AsyncGenerator
 from uuid import uuid4
 
@@ -21,8 +17,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool, StaticPool
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import text
 
 from src.api.deps import get_db
 from src.config import settings
@@ -44,187 +39,6 @@ if "formwork_test" in settings.DATABASE_URL:
     TEST_DATABASE_URL = settings.DATABASE_URL
 else:
     TEST_DATABASE_URL = settings.DATABASE_URL.replace("formwork", "formwork_test")
-
-
-# 既定は従来方式。採用は同一入力での比較結果を見て幹が決める。
-def _test_reset_mode():
-    mode = os.environ.get("FW_TEST_DB_RESET_MODE", "recreate")
-    if mode not in {"recreate", "truncate"}:
-        raise ValueError("FW_TEST_DB_RESET_MODE must be recreate or truncate")
-    return mode
-
-
-_SCHEMA_RESET_MODULES = frozenset({
-    "test_invitations.py", "test_active_calculation_task_migration.py",
-    "test_calculation_reasons_member_index.py", "test_human_input_review.py",
-    "test_explicit_shape_confirmation.py", "test_input_evidence_integration.py",
-})
-
-
-def _needs_recreate(node):
-    return node.path.name in _SCHEMA_RESET_MODULES or node.get_closest_marker("db_schema") is not None
-
-
-_EVIDENCE = {}
-
-
-def pytest_configure(config):
-    config.addinivalue_line("markers", "db_schema: model table definitions change; recreate for this test")
-    _test_reset_mode()  # タイプミスを旧方式への黙った復帰にしない。
-    _EVIDENCE.clear()
-    _EVIDENCE.update(collected=[], reports=[], collection_errors=[], db_metrics=[],
-                     db_modes={}, schema_events=[], started=time.monotonic())
-
-
-def pytest_collection_finish(session):
-    _EVIDENCE["collected"] = [item.nodeid for item in session.items]
-
-
-def pytest_collectreport(report):
-    if report.failed:
-        _EVIDENCE["collection_errors"].append(report.nodeid)
-
-
-def pytest_runtest_logreport(report):
-    row = dict(nodeid=report.nodeid, when=report.when, outcome=report.outcome, duration=report.duration)
-    if hasattr(report, "wasxfail"):
-        row["wasxfail"] = str(report.wasxfail)
-    if report.skipped and not hasattr(report, "wasxfail"):
-        row["skip_reason"] = str(report.longrepr[2]) if isinstance(report.longrepr, tuple) else str(report.longrepr)
-    _EVIDENCE["reports"].append(row)
-
-
-def pytest_sessionfinish(session, exitstatus):
-    destination = os.environ.get("FW_TEST_DB_EVIDENCE")
-    if destination:
-        payload = {key: value for key, value in _EVIDENCE.items() if key != "started"}
-        payload.update(exit_code=int(exitstatus), seconds=time.monotonic() - _EVIDENCE["started"],
-                       reset_mode=_test_reset_mode(), versions={"python": platform.python_version(),
-                       **{name.replace('-', '_'): version(name) for name in
-                          ("pytest", "pytest-asyncio", "sqlalchemy", "asyncpg")}})
-        path = Path(destination)
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-        temporary.replace(path)
-
-
-@contextmanager
-def _db_timing(nodeid, operation):
-    start = time.monotonic()
-    try:
-        yield
-    finally:
-        _EVIDENCE["db_metrics"].append(dict(nodeid=nodeid, operation=operation,
-                                           seconds=time.monotonic() - start))
-
-
-# 物理ID、統計、行数、採番の現在値、一時スキーマを含めない。
-# 拡張の所有物は除外。関数は drop_all では消えないので独立した項目として記録する。
-_RESET_SCHEMA_SQL = text("""
-WITH relations AS (
-    SELECT c.*, n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
-      AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_class'::regclass
-                      AND d.objid=c.oid AND d.deptype='e')
-), types AS (
-    SELECT t.*, n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
-    WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
-      AND t.typrelid=0 AND t.typelem=0
-      AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_type'::regclass
-                      AND d.objid=t.oid AND d.deptype='e')
-), parts AS (
-    SELECT 'schemas' kind, jsonb_build_array(nspname) value FROM pg_namespace
-        WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema'
-    UNION ALL
-    SELECT 'relations', jsonb_build_array(nspname,relname,relkind,relpersistence,
-        reloptions,relrowsecurity,relforcerowsecurity,relreplident,
-        CASE WHEN relkind IN ('v','m') THEN pg_get_viewdef(oid) ELSE NULL END,
-        pg_get_expr(relpartbound,oid)) value FROM relations
-    UNION ALL
-    SELECT 'columns', jsonb_build_array(c.nspname,c.relname,a.attnum,a.attname,
-        format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated,
-        a.attisdropped,a.attcollation::regcollation::text,pg_get_expr(d.adbin,d.adrelid))
-        FROM relations c JOIN pg_attribute a ON a.attrelid=c.oid
-        LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
-        WHERE c.relkind IN ('r','p','v','m','f','c') AND a.attnum>0
-    UNION ALL
-    SELECT 'constraints', jsonb_build_array(n.nspname,c.conname,c.conrelid::regclass::text,
-        c.contypid::regtype::text,pg_get_constraintdef(c.oid),c.convalidated,c.condeferrable,c.condeferred)
-        FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace
-        WHERE c.conrelid IN (SELECT oid FROM relations) OR c.contypid IN (SELECT oid FROM types)
-    UNION ALL
-    SELECT 'indexes', jsonb_build_array(c.nspname,c.relname,pg_get_indexdef(i.indexrelid),
-        i.indisvalid,i.indisready,i.indisunique,i.indisprimary,i.indisreplident)
-        FROM relations c JOIN pg_index i ON i.indexrelid=c.oid
-    UNION ALL
-    SELECT 'triggers', jsonb_build_array(c.nspname,c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid))
-        FROM relations c JOIN pg_trigger t ON t.tgrelid=c.oid WHERE NOT t.tgisinternal
-    UNION ALL
-    SELECT 'sequences', jsonb_build_array(c.nspname,c.relname,s.seqtypid::regtype::text,
-        s.seqstart,s.seqincrement,s.seqmax,s.seqmin,s.seqcache,s.seqcycle,
-        d.refobjid::regclass::text,d.refobjsubid,d.deptype)
-        FROM relations c JOIN pg_sequence s ON s.seqrelid=c.oid
-        LEFT JOIN pg_depend d ON d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype IN ('a','i')
-    UNION ALL
-    SELECT 'types', jsonb_build_array(t.nspname,t.typname,t.typtype,t.typnotnull,t.typdefault,
-        t.typbasetype::regtype::text,t.typtypmod,
-        (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid=t.oid))
-        FROM types t
-    UNION ALL
-    SELECT 'functions', jsonb_build_array(n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),
-        pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-        WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' AND p.prokind IN ('f','p')
-          AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')
-)
-SELECT kind, jsonb_agg(value ORDER BY value) FROM parts GROUP BY kind ORDER BY kind
-""")
-
-
-async def _schema_snapshot(connection):
-    return dict((await connection.execute(_RESET_SCHEMA_SQL)).all())
-
-
-def _schema_difference(before, after):
-    return {key: {"before": before.get(key, []), "after": after.get(key, [])}
-            for key in before.keys() | after.keys() if before.get(key, []) != after.get(key, [])}
-
-
-async def _assert_reset_connection(connection):
-    expected = make_url(TEST_DATABASE_URL).database
-    if not expected or not (expected == "formwork_test" or expected.startswith("formwork_test_")):
-        raise RuntimeError("DB reset requires a formwork_test database")
-    actual = (await connection.execute(text("SELECT current_database()"))).scalar_one()
-    if actual != expected:
-        raise RuntimeError("DB reset connected to an unexpected database")
-    # 消去を待たせたり、後から書き戻したりする接続を黙って終了させない。
-    sessions = (await connection.execute(text("""
-        SELECT pid, state FROM pg_stat_activity WHERE datname=current_database()
-          AND pid <> pg_backend_pid() AND application_name <> :lock_name
-          AND backend_type='client backend'
-    """), {"lock_name": f"{_TEST_DB_LOCK_APP_PREFIX}{os.getpid()}"})).all()
-    if sessions:
-        raise RuntimeError(f"DB reset found {len(sessions)} unclosed connections")
-    await connection.execute(text("SET LOCAL lock_timeout='5s'"))
-
-
-async def _truncate_models(connection):
-    preparer = connection.dialect.identifier_preparer
-    tables = ", ".join(preparer.format_table(table) for table in Base.metadata.sorted_tables)
-    await connection.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY RESTRICT"))
-
-
-@pytest.fixture(scope="session")
-def _db_reset_state(exclusive_test_database):
-    state = {"ready": False, "extensions": False, "snapshot": None, "poisoned": False}
-    yield state
-    if state["ready"] and not state["poisoned"]:
-        # 関数ごとの非同期イベントループを持ち越さず、最後の表も片付ける。
-        engine = create_engine(TEST_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://"), poolclass=NullPool)
-        try:
-            with _db_timing("<session>", "drop_all"), engine.begin() as connection:
-                Base.metadata.drop_all(connection)
-        finally:
-            engine.dispose()
 
 
 # ============================================================
@@ -329,7 +143,6 @@ def exclusive_test_database():
         return
 
     conn.autocommit = True
-    lock_wait_started = time.monotonic()
     deadline = time.monotonic() + _TEST_DB_LOCK_WAIT_SECONDS
     next_report = 0.0
     try:
@@ -340,8 +153,6 @@ def exclusive_test_database():
             while True:
                 cur.execute("SELECT pg_try_advisory_lock(%s)", (_TEST_DB_LOCK_KEY,))
                 if cur.fetchone()[0]:
-                    _EVIDENCE["db_metrics"].append(dict(nodeid="<session>", operation="db_lock_wait",
-                                                       seconds=time.monotonic() - lock_wait_started))
                     break
 
                 holder = _lock_holder(cur)
@@ -401,99 +212,32 @@ def _background_refresh_uses_test_database():
 
 
 @pytest_asyncio.fixture(scope="function")
-async def async_db_engine(exclusive_test_database, _db_reset_state, request):
-    """エンジンとループは関数単位。表の再利用だけを明示設定で選べる。"""
-    mode = _test_reset_mode()
-    state = _db_reset_state
-    nodeid = request.node.nodeid
-    recreate = mode == "recreate" or _needs_recreate(request.node)
-    _EVIDENCE["db_modes"][nodeid] = "recreate" if recreate else "truncate"
-    if state["poisoned"]:
-        raise RuntimeError("DB reset failed in an earlier test")
+async def async_db_engine(exclusive_test_database):
+    """テスト用非同期DBエンジン"""
+    print("DEBUG_FIXTURE: Setting up async_db_engine...", flush=True)
     async_url = TEST_DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
-    with _db_timing(nodeid, "engine_create"):
-        engine = create_async_engine(async_url, echo=False)
-    if mode == "recreate":
-        try:
-            async with engine.begin() as connection:
-                with _db_timing(nodeid, "extensions"):
-                    await connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
-                    await connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis_sfcgal"))
-                with _db_timing(nodeid, "create_all"):
-                    await connection.run_sync(Base.metadata.create_all)
-            try:
-                yield engine
-            finally:
-                with _db_timing(nodeid, "drop_all"):
-                    async with engine.begin() as connection:
-                        await connection.run_sync(Base.metadata.drop_all)
-        finally:
-            with _db_timing(nodeid, "engine_dispose"):
-                await engine.dispose()
-        return
+    
+    # Remove StaticPool to prevent connection starvation/deadlocks
+    engine = create_async_engine(
+        async_url,
+        echo=False,
+    )
 
-    # この接続は試験へ渡さない。失敗した取引・SET・一時表を引き継がない。
-    cleanup_engine = create_async_engine(async_url, poolclass=NullPool)
-    try:
-        async with cleanup_engine.begin() as connection:
-            with _db_timing(nodeid, "schema_check"):
-                await _assert_reset_connection(connection)
-                if state["ready"]:
-                    difference = _schema_difference(state["snapshot"], await _schema_snapshot(connection))
-                    if difference:
-                        _EVIDENCE["schema_events"].append(dict(nodeid=nodeid, unexpected=True, difference=difference))
-                        raise RuntimeError("DB schema changed between tests")
-            if recreate and state["ready"]:
-                with _db_timing(nodeid, "drop_all"):
-                    await connection.run_sync(Base.metadata.drop_all)
-                state["ready"] = False
-            if not state["extensions"]:
-                with _db_timing(nodeid, "extensions"):
-                    await connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
-                    await connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis_sfcgal"))
-                state["extensions"] = True
-            if not state["ready"]:
-                with _db_timing(nodeid, "schema_check"):
-                    before = await _schema_snapshot(connection)
-                    leftover = [row[:2] for row in before.get("relations", []) if row[2] in {"r", "p", "f", "v", "m"}]
-                    if leftover:
-                        raise RuntimeError(f"DB reset found unexpected tables: {leftover}")
-                with _db_timing(nodeid, "create_all"):
-                    await connection.run_sync(Base.metadata.create_all)
-                with _db_timing(nodeid, "schema_check"):
-                    state["snapshot"] = await _schema_snapshot(connection)
-                state["ready"] = True
-        try:
-            yield engine
-        finally:
-            # 依存するfixtureの後始末が済み、プールも閉じてから消去する。
-            with _db_timing(nodeid, "engine_dispose"):
-                await engine.dispose()
-            async with cleanup_engine.begin() as connection:
-                with _db_timing(nodeid, "schema_check"):
-                    await _assert_reset_connection(connection)
-                    difference = _schema_difference(state["snapshot"], await _schema_snapshot(connection))
-                    if difference:
-                        _EVIDENCE["schema_events"].append(dict(nodeid=nodeid, unexpected=not recreate,
-                                                              difference=difference))
-                    if difference and not recreate:
-                        raise RuntimeError(f"Undeclared DB schema change in {nodeid}: {sorted(difference)}")
-                if recreate:
-                    with _db_timing(nodeid, "drop_all"):
-                        await connection.run_sync(Base.metadata.drop_all)
-                    state["ready"] = False
-                    state["snapshot"] = None
-                else:
-                    with _db_timing(nodeid, "truncate"):
-                        await _truncate_models(connection)
-    except Exception:
-        state["poisoned"] = True
-        request.session.shouldstop = "DB reset failed; refusing to continue with an uncertain database"
-        raise
-    finally:
-        # setup途中の例外でも接続を残さない。
-        await engine.dispose()
-        await cleanup_engine.dispose()
+    async with engine.begin() as conn:
+        print("DEBUG_FIXTURE: Creating extensions/tables...", flush=True)
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis_sfcgal"))
+        await conn.run_sync(Base.metadata.create_all)
+        print("DEBUG_FIXTURE: Tables created.", flush=True)
+
+    yield engine
+
+    print("DEBUG_FIXTURE: Tearing down async_db_engine...", flush=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    
+    await engine.dispose()
+    print("DEBUG_FIXTURE: Engine disposed.", flush=True)
 
 
 @pytest_asyncio.fixture(scope="function")
