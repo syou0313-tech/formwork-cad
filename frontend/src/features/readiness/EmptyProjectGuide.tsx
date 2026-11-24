@@ -71,7 +71,7 @@ export const EmptyProjectGuide: React.FC = () => {
                         <li key={step} aria-current={index === current ? 'step' : undefined}
                             className={index === current ? 'font-bold text-blue-200'
                                 : index < current ? 'text-gray-500' : 'text-gray-300'}>
-                            {index < current ? '✓' : index + 1}. {step}
+                            {index < current ? '✓ ' : `${index + 1}. `}{step}
                         </li>
                     ))}
                 </ol>
