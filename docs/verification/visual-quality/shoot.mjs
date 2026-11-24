@@ -6,7 +6,7 @@ import { launch, shot, openThree, closeThree, sleep } from './lib.mjs';
 const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const views = JSON.parse(fs.readFileSync(job.views, 'utf8'))[job.case];
 const CANVAS = { x: 256, y: 48, width: 1344, height: 642 };
-const { browser, page, report } = await launch(job);
+const { browser, context, page, report } = await launch(job);
 
 const clip = async (name, area = CANVAS) => {
     const file = path.join(job.out, `${job.case}-${name}.png`);
@@ -19,6 +19,12 @@ const images = () => page.evaluate(() => [...document.querySelectorAll('img')].f
     const r = i.getBoundingClientRect();
     return { natural: [i.naturalWidth, i.naturalHeight], shown: [Math.round(r.width), Math.round(r.height)], stretch: +(r.width / i.naturalWidth).toFixed(2) };
 }));
+// 拡大に合う細かい段が、読めて上に重なるまで待つ（段 4 から。細かい段を使わない表示では、すぐ戻る）
+const settled = async () => {
+    await sleep(600);
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-drawing-level]')].every(i => i.style.visibility !== 'hidden'), null, { timeout: 30000 });
+    await sleep(400);
+};
 const section = async (name, run) => {
     try { await run(); } catch (error) { (report.failed ??= []).push(`${name}: ${String(error.message).slice(0, 300)}`); console.log('FAILED', name, error.message); }
 };
@@ -187,27 +193,51 @@ await section('trace', async () => {
     await clip('property', { x: 1600, y: 48, width: 320, height: 1032 });
     await page.getByRole('button', { name: /原図と照合/ }).first().click();
     await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] img')].some(i => i.complete && i.naturalWidth > 0), null, { timeout: 60000 });
-    await sleep(1500);
+    await sleep(1500); await settled();
     report.measures.trace_zoomed = await images();
     await shot(page, job, report, 'trace-zoomed');
     const box = page.getByLabel('読取箇所を拡大');
-    if (await box.count()) { await box.uncheck(); await sleep(1200); report.measures.trace_whole = await images(); await shot(page, job, report, 'trace-whole'); }
+    if (await box.count()) { await box.uncheck(); await sleep(1200); await settled(); report.measures.trace_whole = await images(); await shot(page, job, report, 'trace-whole'); }
     await page.getByRole('button', { name: '閉じる' }).first().click();
 });
 
 await section('review', async () => {
     await page.goto(`${job.origin}/projects/${job.pid}/review`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => [...document.querySelectorAll('img')].some(i => /\/pages\/\d+\/image/.test(i.src) && i.complete && i.naturalWidth > 0), null, { timeout: 120000 });
-    await sleep(3000);
+    await sleep(3000); await settled();
     report.measures.review_fit = await images();
     await shot(page, job, report, 'review-fit');
     const row = page.locator('tr[data-review-row]').first();
-    if (await row.count()) { await row.click(); await sleep(2500); report.measures.review_row = await images(); await shot(page, job, report, 'review-row'); }
+    if (await row.count()) { await row.click(); await sleep(2500); await settled(); report.measures.review_row = await images(); await shot(page, job, report, 'review-row'); }
     await page.mouse.move(...views.review_point);
     for (let i = 0; i < 8; i += 1) { await page.mouse.wheel(0, -120); await sleep(150); }
-    await sleep(1000);
+    await sleep(1000); await settled();
     report.measures.review_wheel = await images();
     await shot(page, job, report, 'review-wheel');
+});
+
+// 同じ図面を開き直した時に、画像を送り直していないか（書込を止める仕組みは画面の持ち越しを切るので、止めない別の窓で GET だけを測る）
+await section('image-cache', async () => {
+    const url = await page.evaluate(() => [...document.querySelectorAll('img')].map(i => i.src).filter(s => /\/pages\/\d+\/image/.test(s)).pop());
+    const other = await browser.newContext({ storageState: await context.storageState(), viewport: { width: 1920, height: 1080 } });
+    const tab = await other.newPage();
+    const cdp = await other.newCDPSession(tab);
+    await cdp.send('Network.enable');
+    const seen = {}; const rows = [];
+    cdp.on('Network.requestWillBeSent', e => { if (e.request.url === url) seen[e.requestId] = {}; });
+    cdp.on('Network.responseReceivedExtraInfo', e => { if (seen[e.requestId]) Object.assign(seen[e.requestId], { status: e.statusCode, cache: e.headers['cache-control'] ?? e.headers['Cache-Control'] }); });
+    cdp.on('Network.loadingFinished', e => { if (seen[e.requestId]) { seen[e.requestId].bytes = e.encodedDataLength; rows.push(seen[e.requestId]); } });
+    for (let i = 0; i < 2; i += 1) {
+        await tab.goto(`${job.origin}/api/health`).catch(() => {});
+        const ms = await tab.evaluate(src => new Promise((done, fail) => {
+            const t = performance.now(); const i = new Image();
+            i.onload = () => done(Math.round(performance.now() - t)); i.onerror = () => fail(new Error('image')); i.src = src; document.body.append(i);
+        }), url);
+        await sleep(800);
+        if (rows[i]) rows[i].ms = ms;
+    }
+    report.measures.image_cache = rows;
+    await other.close();
 });
 
 report.finished = new Date().toISOString();
