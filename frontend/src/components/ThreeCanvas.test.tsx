@@ -4,17 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasRegistry } from '@/services/CanvasRegistry';
 import { useProjectStore } from '@/store/useProjectStore';
 
+const environment = vi.hoisted(() => ({ disposed: vi.fn() }));
 vi.mock('three', async importOriginal => {
     const actual = await importOriginal<typeof import('three')>();
     class FakeRenderer {
         domElement = document.createElement('canvas');
+        pixelRatio = 0;
         setSize() {}
-        setPixelRatio() {}
+        setPixelRatio(value: number) { this.pixelRatio = value; }
         render() {}
         dispose() {}
         forceContextLoss() {}
     }
-    return { ...actual, WebGLRenderer: FakeRenderer };
+    class FakePMREM {
+        fromScene() { return { texture: new actual.Texture(), dispose: environment.disposed }; }
+        dispose() {}
+    }
+    return { ...actual, WebGLRenderer: FakeRenderer, PMREMGenerator: FakePMREM };
 });
 
 import ThreeCanvas from './ThreeCanvas';
@@ -102,5 +108,35 @@ describe('ThreeCanvas の部材の描き方', () => {
         render(<ThreeCanvas width={800} height={600} />);
         const grid = all(THREE.GridHelper as unknown as new () => THREE.GridHelper)[0];
         expect(grid.position.y).toBeLessThan(-3.5);
+    });
+
+    it('光と色の設定が入り、画面を閉じると環境を捨てる', () => {
+        vi.stubGlobal('devicePixelRatio', 3);
+        environment.disposed.mockClear();
+        const { unmount } = render(<ThreeCanvas width={800} height={600} />);
+        const renderer = CanvasRegistry.getThreeInstances()!.renderer as THREE.WebGLRenderer & { pixelRatio: number };
+        expect(renderer.toneMapping).toBe(THREE.NeutralToneMapping);
+        expect(renderer.pixelRatio).toBe(2);
+        expect(scene().environment).toBeInstanceOf(THREE.Texture);
+        expect(all(THREE.HemisphereLight as unknown as new () => THREE.HemisphereLight).length).toBe(1);
+        unmount();
+        expect(environment.disposed).toHaveBeenCalledTimes(1);
+        vi.unstubAllGlobals();
+    });
+
+    it('画面の印（方眼・軸・通りの線と名前）は、明るさの調整で色が変わらない', () => {
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            measureText: () => ({ width: 10 }), fillText: () => {},
+        } as never);
+        const project = useProjectStore.getState().currentProject!;
+        useProjectStore.setState({ currentProject: { ...project, floors: project.floors.map(f => ({
+            ...f, grids: [{ id: 'g', label: 'X1', axis_type: 'X', coordinate: 0 }] })) } } as never);
+        render(<ThreeCanvas width={800} height={600} />);
+        const marks: THREE.Material[] = [];
+        scene().traverse(o => {
+            if (o instanceof THREE.Line || o instanceof THREE.Sprite) marks.push(...[o.material].flat());
+        });
+        expect(marks.length).toBeGreaterThanOrEqual(6); // 方眼・軸・辺の線・通りの線と名前
+        marks.forEach(material => expect(material.toneMapped).toBe(false));
     });
 });

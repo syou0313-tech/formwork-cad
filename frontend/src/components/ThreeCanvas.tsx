@@ -14,6 +14,7 @@ import {
     MEMBER_COLORS, MemberBox, buildBoxMeshes, buildEdgeLines, buildOpenings, buildSelection,
     disposeObject, gridLevel, memberColor, setInstanceHidden, toMemberBox,
 } from '@/utils/memberBoxes3D';
+import { addLights, applyEnvironment, configureRenderer } from '@/utils/sceneLighting3D';
 
 interface ThreeCanvasProps {
     width: number;
@@ -83,7 +84,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
         // レンダラー
         const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setPixelRatio(window.devicePixelRatio);
+        configureRenderer(renderer, window.devicePixelRatio);
         container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
 
@@ -99,22 +100,20 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         controls.rotateSpeed = 0.8;  // 回転感度
         controlsRef.current = controls;
 
-        // ライト
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
-
-        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        directionalLight.position.set(10, 20, 10);
-        scene.add(directionalLight);
+        // 光と環境
+        addLights(scene);
+        const removeEnvironment = applyEnvironment(new THREE.PMREMGenerator(renderer), scene);
 
         // グリッド
         const gridHelper = new THREE.GridHelper(50, 50, 0x3b82f6, 0x1a1a1f);
         (gridHelper.material as THREE.Material).depthWrite = false;
+        (gridHelper.material as THREE.Material).toneMapped = false;
         scene.add(gridHelper);
         gridHelperRef.current = gridHelper;
 
         // 軸
         const axesHelper = new THREE.AxesHelper(5);
+        (axesHelper.material as THREE.Material).toneMapped = false;
         scene.add(axesHelper);
 
         // CanvasRegistryに登録
@@ -163,6 +162,8 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             if (animationIdRef.current) {
                 cancelAnimationFrame(animationIdRef.current);
             }
+
+            removeEnvironment();
 
             // 重要: WebGLコンテキストの明示的な破棄
             // コンテキスト制限（通常16個）に達しないように必ず解放する
@@ -252,8 +253,10 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
     const createEffectiveMesh = useCallback((member: Member, shape: THREE.BufferGeometry): THREE.Mesh => {
         const geometry = shape.clone();
         geometry.rotateX(-Math.PI / 2);
-        const material = new THREE.MeshPhongMaterial({
+        const material = new THREE.MeshStandardMaterial({
             color: memberColor(member),
+            roughness: 0.9,
+            metalness: 0,
             side: THREE.DoubleSide,
             depthWrite: true,
         });
@@ -333,7 +336,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         context.fillText(text, canvas.width / 2, canvas.height / 2);
 
         const texture = new THREE.CanvasTexture(canvas);
-        const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false });
+        const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false });
         const sprite = new THREE.Sprite(material);
 
         // スケール調整 (文字サイズ)
@@ -350,7 +353,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         const selected = useProjectStore.getState().selectedMemberIds;
 
         memberMeshesRef.current.forEach((mesh, memberId) => {
-            const material = mesh.material as THREE.MeshPhongMaterial;
+            const material = mesh.material as THREE.MeshStandardMaterial;
             const isSelected = selected.includes(memberId);
             if (material.transparent !== isSelected) {
                 material.transparent = isSelected;
@@ -497,6 +500,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                         color: 0x00ffff,
                         transparent: true,
                         opacity: 0.3,
+                        toneMapped: false,
                     });
 
                     const points = [];

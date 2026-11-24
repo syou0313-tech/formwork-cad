@@ -162,7 +162,7 @@ function fadeWithDistance(material: THREE.LineBasicMaterial): THREE.LineBasicMat
 
 export function buildEdgeLines(boxes: MemberBox[]): THREE.LineSegments | null {
     if (boxes.length === 0) return null;
-    const lines = edgeSegments(boxes, fadeWithDistance(new THREE.LineBasicMaterial({ color: EDGE_COLOR })));
+    const lines = edgeSegments(boxes, fadeWithDistance(new THREE.LineBasicMaterial({ color: EDGE_COLOR, toneMapped: false })));
     lines.userData = { isMemberEdges: true };
     return lines;
 }
@@ -182,7 +182,7 @@ export function buildSelection(boxes: MemberBox[]): THREE.Group {
     });
     if (boxes.length > 0) {
         const outline = edgeSegments(boxes, new THREE.LineBasicMaterial({
-            color: SELECTED_EDGE_COLOR, transparent: true, depthTest: false, depthWrite: false,
+            color: SELECTED_EDGE_COLOR, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
         }));
         outline.renderOrder = 3;
         group.add(outline);
