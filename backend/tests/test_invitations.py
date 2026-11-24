@@ -894,7 +894,7 @@ class TestEmailIsStoredNormalized:
 
         token = created.json()["invitation_link"].rsplit("/", 1)[-1]
         accepted = await client.post("/api/invitations/accept",
-                                     json={"token": token, "password": "password123",
+                                     json={"token": token, "password": "Synthetic-invited-password-53",
                                            "full_name": "山田太郎"})
         assert accepted.status_code == 200, accepted.text
 
@@ -906,7 +906,7 @@ class TestEmailIsStoredNormalized:
         for spelling in (invited.lower(), invited, invited.upper()):
             resp = await client.post("/api/auth/login",
                                      json={"email": spelling,
-                                           "password": "password123"})
+                                           "password": "Synthetic-invited-password-53"})
             assert resp.status_code == 200, (
                 f"{spelling!r} でログインできません（{resp.status_code}）。"
                 "本人にも管理者にも原因が分からない締め出しです")

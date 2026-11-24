@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
+from src.api.auth_passwords import router as password_router
 from src.config import settings
 from src.core.rate_limit import (
     LOGIN_RATE_LIMIT,
@@ -31,6 +32,7 @@ from src.core.security import (
 from src.db.models import RefreshToken, User
 
 router = APIRouter()
+router.include_router(password_router)
 
 
 # ============================================================

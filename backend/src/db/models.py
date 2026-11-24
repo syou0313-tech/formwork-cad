@@ -303,6 +303,27 @@ class RefreshToken(Base):
     user = relationship("User", back_populates="refresh_tokens")
 
 
+class PasswordResetToken(Base):
+    """管理者が本人へ手渡す印。原文は保存せず、使い切り・失敗・発行回数を残す。"""
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        Index('ix_password_reset_issuer_created', 'issued_by', 'created_at'),
+        Index('ix_password_reset_user_created', 'user_id', 'created_at'),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey('organizations.id', ondelete='CASCADE'), nullable=False)
+    issued_by = Column(UUID(as_uuid=True), ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    token_hash = Column(String(64), nullable=False)
+    token_version = Column(Integer, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    failed_attempts = Column(Integer, nullable=False, default=0, server_default='0')
+    created_at = Column(DateTime, nullable=False, server_default=func.now())
+    used_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+
+
 # ============================================================
 # ビジネスモデル
 # ============================================================

@@ -563,6 +563,10 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
                    "refresh_token_expire_days": 7}}, OWN_ONLY),
         ("PUT /api/admin/ai-prompt", "PUT", "/api/admin/ai-prompt?prompt=x", {},
          OWN_ONLY),
+        ("POST /api/auth/password-reset/issue", "POST", "/api/auth/password-reset/issue",
+         {"json": {"user_id": v["user_id"], "current_password": "password123"}}, DENIED),
+        ("POST /api/auth/password/change", "POST", "/api/auth/password/change",
+         {"json": {"current_password": "password123", "new_password": "Synthetic-changed-password-53"}}, OWN_ONLY),
         ("POST /api/auth/logout", "POST", "/api/auth/logout", {}, OWN_ONLY),
     ]
 
@@ -628,6 +632,9 @@ class TestWriteRouteCoverage:
             "認証。トークンを持たない入口で、組織スコープの対象になる資源を取らない",
         "POST /api/auth/refresh":
             "認証。リフレッシュトークン本体が資格情報で、他社の資源を指すIDを取らない",
+        "POST /api/auth/password/reset":
+            "再設定の印そのものが資格情報。他社の利用者IDだけでは使用できない。"
+            "tests/test_password_management.pyで組織・発行者権限・一回限りを確認する",
         "POST /api/invitations/accept":
             "招待の受諾。招待トークンが資格情報そのもので、"
             "他社トークンを持っている時点で招待されている。tests/test_invitations.py が担当",
@@ -711,6 +718,10 @@ class TestOrgScopeDependency:
         "POST /api/auth/logout":
             ("自分のリフレッシュトークンを失効させるだけで案件データを触らない",
              "current_user"),
+        "POST /api/auth/password/reset":
+            ("再設定の印が組織を決める資格情報。発行時に組織を縛り、使用時にも"
+             "同じ組織の発行者と対象者を引き、ハッシュ・世代・権限を照合する",
+             "record.organization_id"),
         "GET /api/auth/me": ("認証済みの自分自身を返すだけで、他の行を一切引かない",
                              "current_user"),
         "GET /api/invitations/verify/{token}":
@@ -1203,6 +1214,9 @@ class TestRawSqlWritesAreScoped:
     # ORM の一括書込（bulk update / delete）で WHERE にテナントの縛りが無いもの。
     # 生SQL と同じ規律で1件ずつ理由を書かせる（2026-08-04 に走査を新設）。
     REVIEWED_BULK: dict[str, str] = {
+        "src/api/auth_passwords.py::_set_password::c281583e6e":
+            "RefreshTokenは利用者に属する。本人認証と現在のパスワード、または管理者が"
+            "同じ組織へ発行した一回限りの印を検証してロックしたuser.idだけを失効させる",
         "src/tasks/task_recovery.py::_mark_interrupted::3092af65ba":
             "処理担当の内部回収。_recover_stopped_tasks / _fail_pending_start がDBから"
             "状態と時刻を再検査し、行ロックと所有ロックを得たBackgroundTask主キーだけを更新する。"
