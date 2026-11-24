@@ -6,8 +6,12 @@
   python3 c7_deploy.py --check      読むだけ（事前の確かめ）
   python3 c7_deploy.py --backup     データベースの退避だけ
   python3 c7_deploy.py --apply      反映（利用が無いことを確かめてから止める）
+  python3 c7_deploy.py --rollback   戻す（反映の後の確かめが不合格の時。待ち・実行中の依頼が無いことを確かめてから止める）
 2026-11-22（C4）: 段ごとに写しを作らず、この 1 本を使う。別の段は --plan <段の deploy-plan.json> --target <反映する commit> を
 足す（例 docs/verification/c4-deploy-prep/deploy-plan.json）。省くと C7 の値のまま。
+2026-11-25（守りのまとめ）: DB の移行は、plan の MIGRATIONS に名指しした「足しただけのファイル」で、同じ置き場の予行
+（rehearsal-result.json）が合格した時だけ通す。API と処理担当を止めた状態でコードと移行を一緒に切り替える（API の起動が移行を
+実行し、健全になってから処理担当を起こす）。戻す時は、移行のファイルを残して前の版を起こし、DB を下げてから外す。
 """
 import argparse
 import importlib.util
@@ -18,6 +22,9 @@ import time
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from migration_plan import fingerprint  # noqa: E402
 
 BASE_TOOL = Path("/home/syou/worktrees/formwork-cad/wall-bands/docs/verification/2026-11-11-quantity-options/deploy.py")
 spec = importlib.util.spec_from_file_location("deploy_base", BASE_TOOL)
@@ -43,19 +50,34 @@ STAGE = "c7"
 AUTHORIZATION = "翔さんの許可 2026-11-21（準備の 1 枚 c7-deploy-prep の手順）"
 PLAN_KEYS = ("STAGE", "BASE_COMMIT", "CODE_SAME_AS", "FRONT_SOURCE", "SCHEMA", "BACKEND_IMAGE", "OLD_FRONT_ID",
              "OLD_FRONT_TAG", "NEW_FRONT_ID", "ALGORITHM", "AUTHORIZATION")
+OPTIONAL_KEYS = ("note", "ALLOWED_SCRIPTS", "MIGRATIONS", "NEW_SCHEMA", "SAME_SQL", "POST_SQL", "MIGRATION_TABLES", "PROBE")
+MIGRATIONS = []         # 足す移行のファイル（backend/alembic/versions の下だけ）
+NEW_SCHEMA = None       # 移行の後の DB の版（移行が無い段は None＝SCHEMA のまま）
+SAME_SQL = []           # [名前, 移行の前の SELECT, 移行の後の SELECT]。2 つの答えが同じであること（予行でも使う）
+POST_SQL = []           # [名前, 移行の後の SELECT, 期待する答え]（予行でも使う）
+PLAN_DIR = HERE
+PLAN = {}
 ALLOWED_SCRIPTS = []    # 段の plan が名指しした scripts のファイルだけ（cron が呼ぶ退避など。書いていない変更は止める）
 
 
 def use_plan(path, target):
     """段の deploy-plan.json の値で、上の C7 の値を置き換える（鍵は PLAN_KEYS と同じ名前。足りない・余分な鍵は止める）"""
-    global TARGET, PRIVATE
+    global TARGET, PRIVATE, PLAN_DIR, PLAN
     plan = json.loads(Path(path).read_text())
-    missing, extra = set(PLAN_KEYS) - set(plan), set(plan) - set(PLAN_KEYS) - {"note", "ALLOWED_SCRIPTS"}
+    missing, extra = set(PLAN_KEYS) - set(plan), set(plan) - set(PLAN_KEYS) - set(OPTIONAL_KEYS)
     assert not missing and not extra, f"plan の鍵が違う: 足りない {sorted(missing)} 余分 {sorted(extra)}"
     module = sys.modules[__name__]
     for key in PLAN_KEYS:
         setattr(module, key, plan[key])
     module.ALLOWED_SCRIPTS = plan.get("ALLOWED_SCRIPTS", [])
+    for key in ("MIGRATIONS", "SAME_SQL", "POST_SQL"):
+        setattr(module, key, plan.get(key, []))
+    module.NEW_SCHEMA = plan.get("NEW_SCHEMA")
+    assert bool(MIGRATIONS) == bool(NEW_SCHEMA), "MIGRATIONS と NEW_SCHEMA は一緒に書く"
+    assert all(item[1].lstrip().lower().startswith("select ") for item in POST_SQL) and all(
+        part.lstrip().lower().startswith("select ") for item in SAME_SQL for part in item[1:]), "確かめの SQL は SELECT だけ"
+    assert not any(";" in part for item in POST_SQL + SAME_SQL for part in item[1:]), "確かめの SQL は 1 文だけ"
+    PLAN_DIR, PLAN = Path(path).resolve().parent, plan
     D.BASE_COMMIT = plan["BASE_COMMIT"]
     # 本体の作業ツリーで解くので、HEAD や枝の名前は公開中の main を指す。commit の名前（hash）で渡す
     assert all(c in "0123456789abcdef" for c in target) and len(target) >= 7, "--target は commit の hash で渡す"
@@ -119,10 +141,51 @@ def backup():
     return {"file": path.name, "bytes": path.stat().st_size}
 
 
-def blocked_files(touched, allowed_scripts):
-    """この手順で反映しないファイル（DB の移行・依存・起動の定義・scripts）。scripts は plan が名指しした物だけ通す"""
+def expected_schema():
+    return NEW_SCHEMA or SCHEMA
+
+
+def migration_problems(added, target_tree, base_commit):
+    """名指しした移行を反映してよいか。足しただけのファイルで、同じ backend の中身の予行が合格していること"""
+    if not MIGRATIONS:
+        return []
+    problems = []
+    if set(MIGRATIONS) - set(added):
+        problems.append("plan の MIGRATIONS に、足したのではないファイルがある")
+    try:
+        record = json.loads((PLAN_DIR / "rehearsal-result.json").read_text())
+    except (OSError, ValueError):
+        return problems + ["移行の予行の記録（rehearsal-result.json）が無い"]
+    rehearsed = record.get("migration") or {}
+    if rehearsed.get("old_commit") != base_commit:
+        problems.append("移行の予行の「前の版」が、公開中の版ではない")
+    if rehearsed.get("plan_fingerprint") != fingerprint(PLAN, PLAN_DIR):
+        problems.append("移行の予行の後に、段の値か試しが変わっている")
+    if not (record.get("passed") is True and rehearsed.get("files") == sorted(MIGRATIONS)
+            and rehearsed.get("old_schema") == SCHEMA and rehearsed.get("new_schema") == NEW_SCHEMA
+            and rehearsed.get("new_backend_tree") == target_tree):
+        problems.append("移行の予行が合格していないか、反映する版のものではない")
+    return problems
+
+
+def dirty_files():
+    """本体の未コミットの変更（名前の頭を削らないよう、-z の生の出力を読む。名前の変更は新旧の両方）"""
+    raw = subprocess.run(["git", "-C", str(D.ROOT), "status", "--porcelain", "-z"], capture_output=True, text=True, check=True).stdout
+    out, parts = [], iter(raw.split("\0"))
+    for item in parts:
+        if item:
+            out.append((item[:2], item[3:]))
+            if item[0] in "RC":
+                out.append((item[:2], next(parts)))
+    return out
+
+
+def blocked_files(touched, allowed_scripts, allowed_migrations=()):
+    """この手順で反映しないファイル（DB の移行・依存・起動の定義・scripts）。scripts と移行は plan が名指しした物だけ通す"""
     assert all(name.startswith("scripts/") for name in allowed_scripts), "ALLOWED_SCRIPTS は scripts/ のファイルだけ"
-    return sorted(name for name in touched if name not in allowed_scripts and (
+    assert all(name.startswith("backend/alembic/versions/") and name.endswith(".py") and ".." not in name
+               for name in allowed_migrations), "MIGRATIONS は backend/alembic/versions/ の .py だけ"
+    return sorted(name for name in touched if name not in allowed_scripts and name not in allowed_migrations and (
         name.startswith("backend/alembic/") or name.startswith("scripts/") or name in (
             "backend/requirements.txt", "backend/constraints.txt", "backend/Dockerfile", "backend/entrypoint.sh",
             "frontend/package.json", "frontend/package-lock.json", "frontend/Dockerfile", "docker-compose.dev.yml")))
@@ -141,12 +204,15 @@ def preflight(ignore_activity=False):
     facts["live_head"] = git("rev-parse", "HEAD")
     expect(facts["live_head"] == git("rev-parse", BASE_COMMIT), f"本体の HEAD が {BASE_COMMIT} ではない")
     expect(git("merge-base", "HEAD", TARGET) == facts["live_head"], "早送りで統合できない")
-    dirty = [line for line in git("status", "--porcelain").splitlines() if line]
-    facts["live_dirty"] = dirty
+    dirty = dirty_files()
+    facts["live_dirty"] = [" ".join(item) for item in dirty]
     touched = set(git("diff", "--name-only", f"{BASE_COMMIT}..{TARGET}").splitlines())
-    expect(not [line for line in dirty if line[3:] in touched], "未コミットの変更が、統合で書き換わるファイルにある")
+    expect(not [name for _, name in dirty if name in touched], "未コミットの変更が、統合で書き換わるファイルにある")
     facts["changed_files"] = len(touched)
-    blocked = blocked_files(touched, ALLOWED_SCRIPTS)
+    blocked = blocked_files(touched, ALLOWED_SCRIPTS, MIGRATIONS)
+    added = git("diff", "--name-only", "--diff-filter=A", f"{BASE_COMMIT}..{TARGET}").splitlines()
+    problems += migration_problems(added, git("rev-parse", f"{TARGET}:backend"),
+                                   git("rev-parse", f"{BASE_COMMIT}^{{commit}}"))
     facts["allowed_scripts_changed"] = sorted(touched & set(ALLOWED_SCRIPTS))
     expect(facts["allowed_scripts_changed"] == sorted(ALLOWED_SCRIPTS), "plan の ALLOWED_SCRIPTS に、変わっていないファイルがある")
     facts["schema_dependency_compose_files_changed"] = blocked
@@ -204,7 +270,77 @@ def preflight(ignore_activity=False):
 
 
 def rollback_code(report):
-    D.rollback_code(report)
+    """止めてから前の版へ戻す。移行が済んでいた時は、移行のファイルだけ残して前の版を起こし（残さないと前の版の入口の
+    `alembic upgrade head` が DB の版を知らずに落ちる）、DB を下げてから、残したファイルを外す。
+    コードを戻せなかった時は、止めたままにせず、今の版（今の DB の版と合う）を起こす"""
+    info = report.setdefault("rollback", {})
+    kept, reset = {}, False
+    try:
+        info["started_before"] = {n: D.service(n)["started_at"] for n in ("backend", "celery")}
+        for name in ("backend", "celery-worker"):
+            D.dc("stop", name, report=report, step="rollback-stop-" + name)
+        info["schema_at_rollback"] = D.query("SELECT version_num FROM alembic_version")
+        if info["schema_at_rollback"] != SCHEMA:
+            assert MIGRATIONS, "DB の版が想定と違う"
+            kept = {name: subprocess.run(["git", "-C", str(D.ROOT), "show", f"{TARGET}:{name}"], capture_output=True,
+                                         check=True).stdout for name in MIGRATIONS}
+        D.git("reset", "--keep", BASE_COMMIT)
+        reset = True
+        report["rollback_head"] = D.git("rev-parse", "HEAD")
+        for name, body in kept.items():
+            (Path(D.ROOT) / name).write_bytes(body)
+        info["kept_migration_files"] = sorted(kept)
+        D.dc("start", "backend", report=report, step="rollback-start-backend")
+        info["api_healthy"] = D.wait(lambda: D.service("backend")["health"] == "healthy" and D.ok(D.LOCAL_API)
+                                     and D.ok(D.LOCAL_PROXY), 240)
+        if kept and info["api_healthy"]:
+            down = subprocess.run(["docker", "exec", "formwork-backend-dev", "timeout", "120", "alembic", "downgrade", SCHEMA],
+                                  capture_output=True, text=True, timeout=180)
+            info["downgrade"] = {"exit_code": down.returncode, "output_tail": (down.stdout + down.stderr)[-400:]}
+            info["schema_after_downgrade"] = D.query("SELECT version_num FROM alembic_version")
+            if down.returncode == 0 and info["schema_after_downgrade"] == SCHEMA:
+                for name in kept:
+                    (Path(D.ROOT) / name).unlink()
+                info["kept_migration_files_removed"] = True
+    except Exception as error:  # noqa: BLE001
+        info["error"] = f"{type(error).__name__}: {error}"
+        if not reset:
+            subprocess.run(D.DC + ["start", "backend"], capture_output=True, text=True, cwd=D.ROOT)
+            info["restarted_without_reset"] = True
+    # 処理担当の入口も移行を流すので、DB を下げてファイルを外した後に起こす（先に起こすと上げ直すことがある）
+    subprocess.run(D.DC + ["start", "celery-worker"], capture_output=True, text=True, cwd=D.ROOT)
+    try:
+        info["worker_pong"] = D.wait(lambda: "pong" in D.command(D.PING, timeout=15), 150)
+        info["restarted"] = all(D.service(n)["started_at"] != at for n, at in info["started_before"].items())
+        report["rollback_healthy"] = bool(reset and "error" not in info and info["api_healthy"] and info["worker_pong"]
+                                          and info["restarted"] and D.ok(D.LOCAL_API) and D.ok(D.LOCAL_PROXY)
+                                          and (not kept or info.get("kept_migration_files_removed")))
+    except Exception as error:  # noqa: BLE001
+        info.setdefault("error", f"{type(error).__name__}: {error}")
+        report["rollback_healthy"] = False
+    if not report["rollback_healthy"]:
+        report["manual_recovery"] = ("準備の 1 枚の「戻し方」を人が続ける。DB の版が " + SCHEMA + " でない間は、"
+                                     "移行のファイルを本体の backend/alembic/versions/ に残す: " + ", ".join(MIGRATIONS))
+
+
+def rollback_all(report):
+    """反映の後の確かめが不合格の時に、画面とコードと DB を前の版へ戻す（退避の復元はしない）。
+    不良の版の上の操作が続くと戻せなくなるので、直近の利用は数えるだけで止めない。待ち・実行中の依頼がある時は止まる"""
+    assert D.only_live_containers()
+    assert D.git("rev-parse", "HEAD") == TARGET, "本体が、戻す対象の版ではない"
+    touched = set(D.git("diff", "--name-only", f"{BASE_COMMIT}..{TARGET}").splitlines())
+    assert not [name for _, name in dirty_files() if name in touched], "未コミットの変更が、戻しで書き換わるファイルにある"
+    report["api_requests_last_10_minutes"] = D.recent_api_requests(10)
+    queue = D.queue_state()
+    assert not (queue["queued"] or queue["unacked"] or queue["db_tasks"]), "処理担当に待ち・実行中の依頼がある"
+    assert D.image_id(OLD_FRONT_TAG) == OLD_FRONT_ID, "戻し先の画面のタグが想定と違う"
+    rollback_code(report)
+    assert report["rollback_healthy"], "コードと DB の戻しが終わっていない（画面は替えていない）"
+    D.command(["docker", "tag", OLD_FRONT_TAG, "formwork-cad-frontend:latest"])
+    D.dc("up", "-d", "--no-deps", "--no-build", "frontend", report=report, step="rollback-frontend")
+    report["frontend_rollback_ok"] = D.wait(lambda: D.service("frontend")["image"] == OLD_FRONT_ID and D.login_ok()
+                                            and D.ok(D.LOCAL_PROXY), 150)
+    assert report["frontend_rollback_ok"], "画面の戻しが終わっていない"
 
 
 def apply(report):
@@ -223,10 +359,18 @@ def apply(report):
         raise RuntimeError("API を止めた時点で依頼が残っていた（処理担当は止めずに中止）")
     D.dc("stop", "celery-worker", report=report, step="stop-worker")
     try:
+        report["same_sql_before"] = {name: D.query(before) for name, before, _ in SAME_SQL}
         D.git("merge", "--ff-only", TARGET)
         report["live_head_after"] = D.git("rev-parse", "HEAD")
         assert report["live_head_after"] == TARGET, "統合後の HEAD が想定と違う"
         assert not D.git("status", "--porcelain", "--", "backend", "frontend", "scripts"), "本体の製品のコードが commit と一致しない"
+        if MIGRATIONS:
+            # 移行は API の起動（入口の alembic upgrade head）が行う。健全になってから処理担当を起こす
+            D.dc("start", "backend", report=report, step="start-backend-migrate")
+            if not D.wait(lambda: D.service("backend")["health"] == "healthy", 240):
+                raise RuntimeError("移行の後の API が健全にならない")
+            report["schema_after_migration"] = D.query("SELECT version_num FROM alembic_version")
+            report["same_sql_after"] = {name: D.query(after) for name, _, after in SAME_SQL}
         D.dc("start", "celery-worker", report=report, step="start-worker")
         if not D.wait(lambda: "pong" in D.command(D.PING, timeout=15), 150):
             raise RuntimeError("処理担当が応答しない")
@@ -235,8 +379,8 @@ def apply(report):
                          and D.ok(D.PUBLIC_HEALTH))
         if not D.wait(ready, 180):
             raise RuntimeError("API が健全にならない")
-        if D.query("SELECT version_num FROM alembic_version") != SCHEMA:
-            raise RuntimeError("データベースの版が変わった")
+        if D.query("SELECT version_num FROM alembic_version") != expected_schema():
+            raise RuntimeError("データベースの版が想定と違う")
         loaded = {name: loaded_code("formwork-" + name + "-dev") for name in ("backend", "celery")}
         report["loaded_code_after"] = loaded
         if not all(ALGORITHM in item["algorithm"] for item in loaded.values()):
@@ -310,7 +454,12 @@ def postcheck(report):
     before = pre["before"]
     after = report["after"] = {name: D.service(name) for name in SERVICES}
     checks = {}
-    checks["schema_unchanged"] = D.query("SELECT version_num FROM alembic_version") == SCHEMA
+    checks["schema_as_planned"] = D.query("SELECT version_num FROM alembic_version") == expected_schema()
+    if MIGRATIONS:
+        report["post_sql"] = {name: D.query(sql) for name, sql, _ in POST_SQL}
+        checks["migrated_data_same"] = (set(report["same_sql_after"]) == {name for name, _, _ in SAME_SQL}
+                                        and report["same_sql_before"] == report["same_sql_after"])
+        checks["post_sql_as_planned"] = all(report["post_sql"][name] == expected for name, _, expected in POST_SQL)
     keep = lambda item: {k: item[k] for k in ("id", "image", "started_at")}
     checks["db_redis_ngrok_unchanged"] = all(keep(before[n]) == keep(after[n]) for n in ("db", "redis", "ngrok"))
     checks["api_and_worker_same_container_and_image"] = all(
@@ -384,6 +533,7 @@ def main():
     action.add_argument("--check", action="store_true")
     action.add_argument("--backup", action="store_true")
     action.add_argument("--apply", action="store_true")
+    action.add_argument("--rollback", action="store_true")
     parser.add_argument("--plan", help="段の deploy-plan.json（省くと C7 の値）")
     parser.add_argument("--target", help="反映する commit（--plan と一緒に必須）")
     arguments = parser.parse_args()
@@ -393,6 +543,18 @@ def main():
     PRIVATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if arguments.backup:
         print(json.dumps(backup(), ensure_ascii=False))
+        return
+    if arguments.rollback:
+        assert arguments.plan, "--rollback は --plan と --target を渡す"
+        report = {"started_at_utc": D.now(), "mode": "rollback", "steps": [], "target": TARGET, "stage": STAGE}
+        try:
+            rollback_all(report)
+        finally:
+            report["finished_at_utc"] = D.now()
+            target = PRIVATE / f"{STAGE}-rollback.json"
+            target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            target.chmod(0o600)
+            D.say(rollback_healthy=report.get("rollback_healthy"), result=str(target))
         return
     report = {"started_at_utc": D.now(), "mode": "check" if arguments.check else "apply", "steps": [], "target": TARGET,
               "stage": STAGE, "authorization": AUTHORIZATION}

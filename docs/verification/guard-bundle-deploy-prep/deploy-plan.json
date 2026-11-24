@@ -1,0 +1,63 @@
+{
+ "note": "守りのまとめ（止まった仕事の回収・通行証の失効とハッシュ保存・パスワードの変更と再設定の API・本番の設定の検査）と、画面の文の直し・W4 の (1) 値の契約の反映の段の値（第 128 回）。公開中は 33e77c4（2026-11-25 04:35 に反映）。DB の移行 2 つ（足しただけのファイル）・依存・compose の定義・scripts 0",
+ "STAGE": "guard-bundle",
+ "BASE_COMMIT": "33e77c4",
+ "CODE_SAME_AS": "",
+ "FRONT_SOURCE": "",
+ "SCHEMA": "20261112_reasons_member_index",
+ "NEW_SCHEMA": "20261125_password_resets",
+ "MIGRATIONS": [
+  "backend/alembic/versions/20261125_auth_generation.py",
+  "backend/alembic/versions/20261125_password_resets.py"
+ ],
+ "MIGRATION_TABLES": {
+  "changed": {
+   "public.users": [
+    "token_version"
+   ],
+   "public.refresh_tokens": [
+    "token",
+    "token_hash"
+   ]
+  },
+  "new": [
+   "public.password_reset_tokens"
+  ]
+ },
+ "SAME_SQL": [
+  [
+   "refresh_hashes",
+   "select count(*) || ':' || md5(coalesce(string_agg(id::text || ':' || encode(sha256(convert_to(token, 'UTF8')), 'hex'), ',' order by id::text), '')) from refresh_tokens",
+   "select count(*) || ':' || md5(coalesce(string_agg(id::text || ':' || token_hash, ',' order by id::text), '')) from refresh_tokens"
+  ],
+  [
+   "users_other_columns",
+   "select count(*) || ':' || md5(coalesce(string_agg((to_jsonb(u) - 'token_version')::text, ',' order by u.id::text), '')) from users u",
+   "select count(*) || ':' || md5(coalesce(string_agg((to_jsonb(u) - 'token_version')::text, ',' order by u.id::text), '')) from users u"
+  ]
+ ],
+ "POST_SQL": [
+  [
+   "no_plaintext_left",
+   "select count(*) from refresh_tokens where token is not null or token_hash is null",
+   "0"
+  ],
+  [
+   "password_resets_empty",
+   "select count(*) from password_reset_tokens",
+   "0"
+  ],
+  [
+   "triggers_installed",
+   "select count(*) from pg_trigger where tgname in ('users_token_generation', 'users_revoke_issued_resets') and not tgisinternal",
+   "2"
+  ]
+ ],
+ "PROBE": "session_probe.py",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:3a28d0dc89ca06e1a699ebb0730ab290a20933dc59d516d66f0c24fb00a15764",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:w2b-f024195",
+ "NEW_FRONT_ID": "",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」）と、優先表 2026-11-25 05:4x「統合待ちの枝 1 守りのまとめ」（DB の移行 2 つ・1 回で反映・顧客の操作が無い時間に）、翔さん承認済みの作業指示書 W2・W3・W10 の項目"
+}
