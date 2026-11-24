@@ -28,6 +28,7 @@ COMMITTING_PARTS = {
     "delete_record_and_files": "図面の行を消して commit し、失敗なら原本を戻す（DrawingService）",
     "save_extracted": "断面リストの行を保存して commit する（MemberScheduleService）",
     "execute_action": "AI 窓口の操作を行い、成功なら commit・失敗なら rollback（AIAgentService）",
+    "_set_password": "新しいパスワードを置き、その人の更新用の通行証を消し、呼ぶ側の変更ごと commit する（auth_passwords）",
 }
 
 _LOG = "操作の記録（log_operations）が、部材・設定の変更と記録を同じ取引で確定する"
@@ -194,3 +195,29 @@ async def test_part_commits__execute_action(async_db_session, read_back, test_or
     assert result["success"], result
     async with read_back() as other:
         assert (await other.get(Member, member.id)).width == 0.7
+
+
+async def test_part_commits___set_password(async_db_session, read_back, test_organization, test_user):
+    """呼ぶ側が立てた再設定の印の used_at も、パスワードの変更・通行証の失効と同じ取引で残る"""
+    from datetime import datetime, timedelta
+
+    from fastapi import Response
+
+    from src.api.auth_passwords import _set_password
+    from src.core.security import verify_password
+    from src.db.models import PasswordResetToken, User
+
+    db = async_db_session
+    version = test_user.token_version or 0
+    now = datetime.utcnow()
+    record = PasswordResetToken(
+        id=uuid4(), organization_id=test_organization.id, user_id=test_user.id, issued_by=test_user.id,
+        token_hash="0" * 64, token_version=version, expires_at=now + timedelta(minutes=30), created_at=now)
+    db.add(record)
+    await db.commit()
+    record.used_at = now
+    await _set_password(db, test_user, "New-Password-2026", Response())
+    async with read_back() as other:
+        assert (await other.get(PasswordResetToken, record.id)).used_at is not None
+        user = await other.get(User, test_user.id)
+        assert verify_password("New-Password-2026", user.hashed_password)
