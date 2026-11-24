@@ -75,6 +75,10 @@ MARKS = {
     "beam_tops": dict(groups=CONV_ALL, direction=BOTH),
     # 梁のせいの和の書き方（2026-11-23 第 96 回）: 和を後ろの数で読んだ梁の側面の不足（大梁・小梁は地上部・基礎梁は基礎部）
     "beam_depth_sums": dict(groups=CONV_ALL, direction=SHORT),
+    # 独立基礎の縦横と寸法線（2026-11-24 第 103 回）・高さ 0 の柱の下の基礎柱（第 102 回。既定で基礎部の行に数える）: 基礎部。
+    # 当て先が無いまま「当て先の無い印」に落ちていたのを、第 120 回に足した（試験は見張りを足した時から不合格だった）
+    "footing_dims": dict(groups=(f"conv:{FOUNDATION}",), direction=BOTH),
+    "column_stubs": dict(groups=(f"conv:{FOUNDATION}",), direction=SHORT),
     "off_grid_beams": dict(groups=CONV_ALL, direction=BOTH),
     "connectivity": dict(groups=CONV_ALL, direction=BOTH),
     "position_drift": dict(groups=CONV_ALL + SLAB_GROUPS, direction=BOTH),

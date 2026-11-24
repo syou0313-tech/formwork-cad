@@ -1444,6 +1444,20 @@ def readiness(url, token, pid):
             "base_slab_candidate_ids": [m.get("id") for m in base.get("members") or [] if m.get("id")]}
 
 
+def question_counts(url, token, pid):
+    """質問の一覧（GET /questions）の数（2026-11-24・決定 14 の (3)・読取のハーネス段 0 の 5）。中身は残さない（件数だけ）。
+
+    この案件の写しは計算まで済んだ状態なので、取込の直後の数ではない（取込の直後は reading-harness/import_runs.sh で測る）
+    """
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/questions", timeout=600)
+    if status == 404:
+        return None   # 質問の一覧の無い版
+    assert status == 200, body[:400]
+    got = json.loads(body)
+    return {**got["summary"], "by_stage": {str(s["stage"]): [s["open"], s["total"]] for s in got["stages"]},
+            "failed_sources": len(got.get("failed_sources") or [])}
+
+
 CLASS_LOCATION_SQL = """
 with latest as (
   select distinct on (r.member_id) r.member_id, r.input_values
@@ -1943,6 +1957,7 @@ def run_case(meta, case, fast, commit, stamp, note):
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer, keys)
         record["summary"] = dict(answer=answer, self_flagged=flagged, members=members, previous=previous)
         record["evidence"] = evidence(url, token, pid, rows)
+        record["questions"] = question_counts(url, token, pid)
         record["adopted"] = adopted
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
         record["error"] = f"{type(exc).__name__}: {exc}"[:1500]
@@ -2031,6 +2046,8 @@ def public_summary(record):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
                                                               "skipped")} for p in record["slab_hatch"]["pages"]]}
+    if record.get("questions"):
+        out["questions"] = record["questions"]   # 問いの数だけ
     if record.get("evidence"):   # 根拠の組ごとの部材の数と㎡・出どころの数（部材の名前と値は持たない）
         out["evidence"] = {k: v for k, v in record["evidence"].items() if k != "detail"}
         out["evidence"]["values"] = {v["kind"]: [v[f] for f in evidence_coverage.FIELDS] for v in out["evidence"]["values"]
@@ -2123,6 +2140,11 @@ def print_table(records):
             if reports:   # 2026-11-24（段 2）: 実際に出した Excel・PDF の根拠の行を、独立の数え方と比べる
                 print(f"    帳票の根拠: 内訳書 {reports['breakdown_seconds']} 秒・Excel {reports['excel_seconds']} 秒・根拠書 "
                       f"{reports['pdf_seconds']} 秒 ／ 違い {reports['differs'] or '0'}")
+        ask = r.get("questions")
+        if ask:   # 2026-11-24（決定 14 の (3)）: 計算の後に残っている問いの数
+            print(f"    問いの一覧: 答えが要る {ask['open']} 件（推奨なし {ask['open_without_recommended']}）・全部 {ask['total']} 件 ／ 段ごとの答えが要る／全部 "
+                  + "・".join(f"{stage}: {v[0]}/{v[1]}" for stage, v in ask["by_stage"].items() if v[1])
+                  + (f" ／ 読めなかった入口 {ask['failed_sources']}" if ask["failed_sources"] else ""))
         asks = r.get("wall_answer_asks")
         if asks:   # 段A の A-5（2026-11-19 第 21 回）: 作れなかった区間の上限と、同じ不足を数える地上の壁の見張りを並べる
             walls = [d for d in (flagged.get("detail") or []) if d.get("kind") == "expected_walls"]
