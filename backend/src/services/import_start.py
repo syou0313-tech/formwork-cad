@@ -24,18 +24,31 @@ def role_counts(page_roles) -> dict[str, int]:
             "column_key_pages": roles.count("COLUMN_KEY")}
 
 
+_PREFIXES = ("エラー: ", "取り込みを中止しました: ")
+
+
+def failed_pages(result) -> list[dict]:
+    """読めなかった頁（失敗・却下）。伏図が先"""
+    pages = result.get("pages") if isinstance(result, dict) else None
+    found = [page for page in pages or [] if isinstance(page, dict) and page.get("status") in ("failed", "rejected")]
+    return sorted(found, key=lambda page: page.get("role") != "FLOOR_PLAN")
+
+
 def failure_reason(result) -> str:
     """失敗した取込の記録 → 利用者に見せる理由（1 つ）。頁ごとの理由が先。内部の例外の文は見せない"""
     result = result if isinstance(result, dict) else {}
     if result.get("status") == "cancelled":
         return "読み取りを中止しました"
-    for page in result.get("pages") or []:
-        for error in (page.get("errors") or []) if isinstance(page, dict) else []:
-            if not isinstance(error, dict) or not error.get("message"):
-                continue
-            return user_message("E_INTERNAL") if error.get("code") in (None, "E_INTERNAL") else error["message"]
-    if result.get("error_code"):
-        return user_message(result["error_code"])
+    errors = [error for source in (*failed_pages(result), result) for error in source.get("errors") or []
+              if isinstance(error, dict) and error.get("message")]
+    if errors:
+        return user_message("E_INTERNAL") if errors[0].get("code") in (None, "E_INTERNAL") else errors[0]["message"]
+    message = result.get("message")
+    if isinstance(message, str) and result.get("error_code") not in (None, "E_INTERNAL"):
+        # 記録の文は組み立て済み（コードの文は埋める値が要る物がある）
+        for prefix in _PREFIXES:
+            message = message.removeprefix(prefix)
+        return message
     return user_message("E_INTERNAL")
 
 
@@ -49,9 +62,9 @@ async def import_start_state(db: AsyncSession, project_id: UUID) -> dict:
     names = [f"ai-import-{project_id}", f"ai-import-batch-{project_id}"]
     drawings = (await db.execute(
         select(Drawing.id, Drawing.filename, Drawing.page_roles,
-               select(BackgroundTask.id).where(
+               select(func.max(func.coalesce(BackgroundTask.result["members_created"].as_integer(), 1))).where(
                    BackgroundTask.name.in_(names), BackgroundTask.status == TaskStatus.COMPLETED,
-                   BackgroundTask.created_at >= Drawing.created_at).exists().label("imported_after"))
+                   BackgroundTask.created_at >= Drawing.created_at).scalar_subquery().label("created_after"))
         .where(Drawing.project_id == project_id)
         .order_by(Drawing.created_at.desc(), Drawing.id))).all()
     with_members = set((await db.execute(
@@ -65,18 +78,22 @@ async def import_start_state(db: AsyncSession, project_id: UUID) -> dict:
     pending = None
     if not running:
         row = next((d for d in drawings
-                    if d.page_roles and d.id not in with_members and not d.imported_after), None)
+                    if d.page_roles and d.id not in with_members and not d.created_after
+                    # 断面リストだけ読めて伏図が全部失敗した取込（部材 0）は、伏図がまだ途中
+                    and (d.created_after is None or role_counts(d.page_roles)["plan_pages"])), None)
         if row is not None:
             pending = {"drawing_id": str(row.id), "filename": row.filename, **role_counts(row.page_roles)}
-    # 直近の取込が失敗で終わっていれば、その理由（その後に済んだ取込・動いている取込があれば None）
+    # 直近の取込が失敗で終わった・読めなかった頁が残ったなら、その理由（その後に済んだ取込・動いている取込があれば None）
     last = None if running else (await db.execute(
         select(BackgroundTask.status, BackgroundTask.result, BackgroundTask.updated_at)
         .where(BackgroundTask.name.in_(names),
                BackgroundTask.status.in_([TaskStatus.COMPLETED, TaskStatus.FAILED]))
         .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id).limit(1))).first()
+    pages = failed_pages(last.result) if last is not None else []
     failure = ({"reason_ja": failure_reason(last.result),
-                "at": last.updated_at.isoformat() if last.updated_at else None}
-               if last is not None and last.status == TaskStatus.FAILED else None)
+                "at": last.updated_at.isoformat() if last.updated_at else None,
+                "schedule_failed": any(page.get("role") == "SCHEDULE" for page in pages)}
+               if last is not None and (last.status == TaskStatus.FAILED or pages) else None)
     counts = [role_counts(d.page_roles) for d in drawings]
     totals = {key: sum(c[key] for c in counts) for key in ("plan_pages", "schedule_pages", "column_key_pages")}
     totals["unclassified_drawings"] = sum(1 for d in drawings if not d.page_roles)

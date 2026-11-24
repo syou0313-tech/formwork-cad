@@ -466,7 +466,8 @@ export const ImportWizard: React.FC<{
                     dispatch({ type: 'PATCH_PAGE', page, patch: { floorId: item.id } });
                 }
             }
-            if (created.length > 0) await fetchProject(currentProject.id, { onlyIfCurrent: true });
+            // 失敗した時も取り直す（応答だけ失われた・ほかの人が先に作った同じ名前の階を、次に開いた時に使えるように）
+            if (created.length > 0 || failed) await fetchProject(currentProject.id, { onlyIfCurrent: true });
             setCreatingFloors(false);
         }
         return failed ? null : new Map(created.flatMap(item => item.pages.map(page => [page, item.id] as const)));

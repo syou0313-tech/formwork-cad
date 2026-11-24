@@ -58,15 +58,15 @@ function membersOfRowId(rowId: string, rows: ReviewRow[]): Member[] {
     return [];
 }
 
-export function ReadingReview({ projectId }: { projectId: string }) {
+export function ReadingReview({ projectId, initialFloorId = null }: { projectId: string; initialFloorId?: string | null }) {
     const user = useAuthStore(s => s.user);
     // Auth changes invalidate outstanding requests even when project/floor IDs are reused.
     const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null]);
-    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity} />;
+    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity} initialFloorId={initialFloorId} />;
 }
 
-function ReadingReviewScope({ projectId, identityKey }: { projectId: string; identityKey: string }) {
-    const { isProjectReady } = useProjectLoading({ projectId, scopeKey: identityKey });
+function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projectId: string; identityKey: string; initialFloorId: string | null }) {
+    const { isProjectReady } = useProjectLoading({ projectId, scopeKey: identityKey, initialFloorId });
     useUndoRedo();
     const project = useProjectStore(s => s.currentProject);
     const floorId = useProjectStore(s => s.currentFloorId);

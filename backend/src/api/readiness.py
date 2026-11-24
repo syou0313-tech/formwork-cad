@@ -22,7 +22,7 @@ from src.services.calculation_constants import (
     calculation_settings_summary,
     resolve_calculation_options,
 )
-from src.services.calculation_staleness import staleness_of
+from src.services.calculation_staleness import CALCULATION_START_REASONS, staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
 from src.services.calculation_scope_review import project_calculation_scope
 from src.services.import_start import import_start_state
@@ -49,7 +49,8 @@ def derive_next_action(items: list[dict]) -> dict:
         import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）。drawing_id があればその図面の続きから
         wait          = 処理が動いている（情報のみ・押す所を出さない）
         calculate     = 積算を実行する
-        review        = 読取確認を開く（寸法の足りない部材を直す）
+        review        = 読取確認を開く（寸法の足りない部材を直す）。floor_id があればその階
+        member        = 部材を選ぶ（読取確認では直せない部材をプロパティ欄で直す）
         warnings      = 警告一覧をその場で見せる（遷移なし＝1画面内で完結）
         export        = 出力できる状態（情報のみ・強制遷移しない）
     """
@@ -69,14 +70,17 @@ def derive_next_action(items: list[dict]) -> dict:
     pending = stored.get("pending_import")
     resume = {"drawing_id": pending["drawing_id"]} if pending else {}
     # 部材が 1 つも入らないまま前の読み取りが失敗していれば、理由を次の一手に付ける（何が起きたか分からず止まらないように）
-    failed = stored.get("last_failure") if level("members") == "error" else None
-    extra = {"failed_ja": failed["reason_ja"]} if failed else {}
+    failed = stored.get("last_failure")
+    extra = {"failed_ja": failed["reason_ja"]} if failed and level("members") == "error" else {}
     if level("members") == "error" and stored.get("import_running"):
         return {"key": "import_running", "target": "wait",
                 "label_ja": "図面を読み取っています",
                 "hint_ja": "終わると部材が入ります。この画面を閉じても読み取りは続きます"}
     # 符号表を先に読む案内は、断面リストの頁がある図面だけ。頁が無い案件（基礎伏図 1 枚など）に無い図面を求めない
     if level("schedule") == "warning" and by["schedule"].get("schedule_pages"):
+        # 断面リストの頁だけ読めなかった時は、部材があっても理由を付ける（理由なしで同じ案内が続かないように）
+        if failed and failed.get("schedule_failed"):
+            extra = {"failed_ja": failed["reason_ja"]}
         return {"key": "read_schedule", "target": "import_wizard", **resume, **extra,
                 "label_ja": "断面リスト（符号表）を読み取る",
                 "hint_ja": "寸法の正しさは符号表が土台です。伏図より先に読み取ります"}
@@ -97,6 +101,7 @@ def derive_next_action(items: list[dict]) -> dict:
         # 積算し終えても数量に入らない部材が残っている。もう一度積算しても同じなので、直す所へ送る
         names = "・".join(uncalculated["names"])
         return {"key": "fix_members", "target": "review", "count": uncalculated["count"],
+                "floor_id": uncalculated.get("floor_id"),
                 "label_ja": f"数量に入っていない部材を直す（{uncalculated['count']}件）",
                 "hint_ja": (f"{names}などは、" if names else "") + "寸法や形が決まらず、積算しても数量に入りませんでした。"
                                                                 "読取確認で図面と見比べて直すと、次の積算で入ります"}
@@ -107,7 +112,8 @@ def derive_next_action(items: list[dict]) -> dict:
                 or "入力が変わっています。積算を実行して数量を最新にしてください"}
     outside = by.get("not_in_total")
     if outside:
-        return {"key": "fix_members", "target": "review", "count": outside["to_fix"],
+        return {"key": "fix_members", "target": outside["target"], "count": outside["to_fix"],
+                "floor_id": outside["floor_id"], "member_id": outside["member_id"],
                 "label_ja": f"図面と見比べて直す（{outside['to_fix']}件）", "hint_ja": outside["hint_ja"]}
     warnings = [i for i in items if i["level"] == "warning"]
     if warnings:
@@ -140,21 +146,27 @@ async def _uncalculated_members(db: AsyncSession, project: Project) -> dict | No
         select(BackgroundTask.status, BackgroundTask.result, BackgroundTask.updated_at)
         .where(BackgroundTask.name == f"Calculate Quantities for Project {project.id}")
         .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id).limit(1))).first()
-    if last is None or last.status != TaskStatus.COMPLETED or not (last.result or {}).get("cache_ineligible_count"):
+    result = (last.result or {}) if last is not None else {}
+    if last is None or last.status != TaskStatus.COMPLETED or not result.get("cache_ineligible_count"):
         return None
-    finished = last.updated_at.astimezone(timezone.utc).replace(tzinfo=None) if last.updated_at.tzinfo else last.updated_at
-    if finished < project.calculation_stale_at:
+    # 積算式・壁の答えの失敗は、直す部材でなく積算のやり直しで片付く
+    if (result.get("estimation_a") or {}).get("error") or (result.get("wall_answers") or {}).get("status") == "error":
+        return None
+    # 頼んだ後に立った印は、積算の間に入力が変わったということ（積算をやり直す）。積算が自分で立てた印は除く
+    asked = last.created_at.astimezone(timezone.utc).replace(tzinfo=None) if last.created_at.tzinfo else last.created_at
+    if project.calculation_stale_at > asked and project.calculation_stale_reason not in CALCULATION_START_REASONS:
         return None
     count = (await db.execute(COUNT_GEOMETRY_HASH_INELIGIBLE, {"project_id": str(project.id)})).scalar_one()
     if not count:
         return None
-    names = (await db.execute(text(f"""
-        SELECT DISTINCT m.name FROM members m JOIN floors f ON m.floor_id = f.id
+    missing = (await db.execute(text(f"""
+        SELECT m.name, f.id AS floor_id FROM members m JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :pid AND NOT COALESCE(m.is_deleted, false)
-          AND NOT COALESCE(({solid_dimensions_valid_sql()}), FALSE) AND COALESCE(m.name, '') <> ''
+          AND NOT COALESCE(({solid_dimensions_valid_sql()}), FALSE)
           AND NOT (m.type = ANY(:special))
-        ORDER BY m.name LIMIT 5"""), {"pid": str(project.id), "special": list(SPECIAL_TYPES)})).scalars().all()
-    return {"count": int(count), "names": list(names)}
+        ORDER BY f.elevation, m.name"""), {"pid": str(project.id), "special": list(SPECIAL_TYPES)})).all()
+    return {"count": int(count), "names": sorted({row.name for row in missing if row.name})[:5],
+            "floor_id": str(missing[0].floor_id) if missing else None}
 
 
 async def _slab_beam_contact_members(db: AsyncSession, project_id: UUID) -> dict | None:
@@ -476,10 +488,15 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
         names = "・".join(outside["names"])
         add("not_in_total", "warning", f"数量に入っていない部材 {outside['excluded']} 件", outside["excluded"],
             (f"{names}など、" if names else "")
-            + f"{outside['to_fix']} 件の寸法・天端などを読取確認で図面と見比べて確かめると、"
+            + f"{outside['to_fix']} 件の寸法・天端などを"
+            + (f"読取確認（{outside['floor_name']}から）で" if outside["target"] == "review" else "、部材を選んで右のプロパティ欄で")
+            + "図面と見比べて確かめると、"
               + (f"同じ階の部材も合わせて {outside['excluded']} 件が小計に入ります"
                  if outside["excluded"] > outside["to_fix"] else "小計に入ります"))
-        items[-1]["to_fix"] = outside["to_fix"]
+        if outside["target"] == "review" and outside["elsewhere"]:
+            items[-1]["hint_ja"] += (f"。うち {outside['elsewhere']} 件は、案件の画面で部材を選び、右のプロパティ欄で直します"
+                                     "（階段の段数・読みの食い違い・ロックの解除など）")
+        items[-1].update({key: outside[key] for key in ("to_fix", "target", "floor_id", "member_id")})
 
     # --- 高さが同じ階（2026-11-11） ---
     # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。

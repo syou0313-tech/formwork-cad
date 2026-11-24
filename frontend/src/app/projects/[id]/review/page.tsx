@@ -8,5 +8,6 @@ export default function ReadingReviewPage({ params }: { params: Promise<{ id: st
     const [hydrated, setHydrated] = useState(false);
     useEffect(() => { setHydrated(true); }, []);
     if (!hydrated) return null;
-    return <ReadingReview projectId={id} />;
+    // 「次にすること」から来た時は、直す部材のある階から開く
+    return <ReadingReview projectId={id} initialFloorId={new URLSearchParams(window.location.search).get('floor')} />;
 }

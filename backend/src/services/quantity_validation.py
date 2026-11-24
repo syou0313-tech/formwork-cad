@@ -57,6 +57,22 @@ def stored_quantity_errors(area, concrete_volume) -> list[str]:
     return errors
 
 
+def calculation_row_errors(row) -> list[str]:
+    """部材 1 つの計算の誤りと、保存値の欠け・不正（集計と積算準備が同じ判定を使う）。
+
+    row は formwork_area（採用した面積）・concrete_volume・a_reason_type・a_reason・b_error_reason・
+    is_locked・is_locked_by_approval を持つ辞書。ロック・承認済みの部材は、凍結した値を使うので計算の誤りを見ない。
+    """
+    errors = []
+    if not (row.get("is_locked") or row.get("is_locked_by_approval")):
+        if row.get("a_reason_type") == "error":
+            errors.append(row.get("a_reason") or "部材の計算が失敗しています")
+        if row.get("b_error_reason") is not None:
+            errors.append(row["b_error_reason"] or "立体計算が失敗しています。入力形状を確認して再計算してください")
+    errors.extend(stored_quantity_errors(row.get("formwork_area"), row.get("concrete_volume")))
+    return errors
+
+
 def evidence_quantity_errors(rows, statuses: dict) -> dict[str, list[str]]:
     """Unresolved geometry cannot contribute itself or certify dependent floor quantities.
 

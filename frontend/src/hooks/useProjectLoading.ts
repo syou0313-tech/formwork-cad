@@ -10,9 +10,11 @@ interface UseProjectLoadingOptions {
     projectId: string;
     /** An auth/view boundary; old requests must not populate the new view. */
     scopeKey?: string;
+    /** 最初に開く階（案件に無ければ一番下の階） */
+    initialFloorId?: string | null;
 }
 
-export function useProjectLoading({ projectId, scopeKey = '' }: UseProjectLoadingOptions) {
+export function useProjectLoading({ projectId, scopeKey = '', initialFloorId = null }: UseProjectLoadingOptions) {
     const {
         setProject,
         setCurrentFloor,
@@ -37,7 +39,7 @@ export function useProjectLoading({ projectId, scopeKey = '' }: UseProjectLoadin
                 if (projectData.id !== projectId) throw new Error('Project response does not match request');
                 setProject(projectData as unknown as Project);
                 if (projectData.floors.length > 0) {
-                    setCurrentFloor(projectData.floors[0].id);
+                    setCurrentFloor((projectData.floors.find(floor => floor.id === initialFloorId) ?? projectData.floors[0]).id);
                 }
                 setReadyScope(scope);
             } catch {
@@ -46,7 +48,7 @@ export function useProjectLoading({ projectId, scopeKey = '' }: UseProjectLoadin
         };
         void loadProject();
         return () => { cancelled = true; };
-    }, [projectId, scope, setProject, setCurrentFloor, setError]);
+    }, [projectId, scope, initialFloorId, setProject, setCurrentFloor, setError]);
 
     useEffect(() => {
         let cancelled = false;

@@ -805,7 +805,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             return result
         except Exception as e:
             logger.exception(f"Unexpected error in extract_member_schedule: {e}")
-            return {"success": False, "error": str(e), "schedules": []}
+            return {"success": False, "error": str(e), "error_code": "E_INTERNAL", "schedules": []}
 
     def mock_extraction(self) -> dict[str, Any]:
         """テスト用モックデータ — 2x2スパンの小規模建物"""

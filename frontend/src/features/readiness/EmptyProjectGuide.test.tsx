@@ -133,12 +133,23 @@ describe('部材が入った後の次の一手', () => {
 
     it('数量に入っていない部材があれば、読取確認へ送る（内訳書へも進める）', async () => {
         mocks.readiness.mockResolvedValue(withMembers({
-            key: 'fix_members', target: 'review', count: 2, label_ja: '数量に入っていない部材を直す（2件）', hint_ja: 'F1・F2は、…' }));
+            key: 'fix_members', target: 'review', count: 2, floor_id: 'f2',
+            label_ja: '数量に入っていない部材を直す（2件）', hint_ja: 'F1・F2は、…' }));
         screenOf();
-        expect((await screen.findByTestId('next-action-primary')).getAttribute('href')).toBe('/projects/p1/review');
+        expect((await screen.findByTestId('next-action-primary')).getAttribute('href')).toBe('/projects/p1/review?floor=f2');
         const before = useProjectStore.getState().breakdownRequest;
         fireEvent.click(screen.getByTestId('next-action-breakdown'));
         expect(useProjectStore.getState().breakdownRequest).toBe(before + 1);
+    });
+
+    it('読取確認で直せない部材は、その階に切り替えて部材を選ぶ', async () => {
+        mocks.readiness.mockResolvedValue(withMembers({
+            key: 'fix_members', target: 'member', count: 1, floor_id: 'f9', member_id: 'm9', label_ja: '図面と見比べて直す（1件）' }));
+        screenOf();
+        fireEvent.click(await screen.findByTestId('next-action-primary'));
+        expect(useProjectStore.getState().currentFloorId).toBe('f9');
+        expect(useProjectStore.getState().selectedMemberIds).toEqual(['m9']);
+        expect(screen.getByTestId('next-action-breakdown')).toBeEnabled();
     });
 
     it('警告が残っていても、内訳書へ進める', async () => {

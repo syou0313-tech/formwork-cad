@@ -149,11 +149,11 @@ try {
             const row = page.locator('tr[data-review-row]').filter({ hasText: 'F2' }).first();
             for (const [column, value] of [[2, '0.5'], [3, '-0.6']]) {
                 const cell = row.locator('td[data-ss-cell]').nth(column);
-                await cell.click();
+                await cell.locator('[data-editable-cell]').click();
                 report.clicks += 1;
-                if (await cell.locator('input').count() === 0) await cell.dblclick();
-                await cell.locator('input').first().fill(value);
-                await cell.locator('input').first().press('Enter');
+                await cell.locator('input').waitFor({ timeout: 10000 });
+                await page.keyboard.type(value);
+                await page.keyboard.press('Tab');
                 report.inputs += 1;
                 await sleep(3000);
             }

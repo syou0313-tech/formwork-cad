@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from httpx import AsyncClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from src.api.readiness import derive_next_action
 from src.core.error_codes import user_message
@@ -140,10 +140,11 @@ class TestDeriveNextAction:
 
     def test_members_left_out_of_the_total_come_before_warnings(self):
         """積算が済んでいても小計に入っていない部材があれば、警告より先に読取確認へ"""
-        items = [_item("drawing_stored", "ok"), _item("schedule", "warning", schedule_pages=0), _item("members", "ok"),
-                 _item("not_in_total", "warning", "確かめると入ります", to_fix=1)]
+        outside = _item("not_in_total", "warning", "確かめると入ります", to_fix=1, target="member", floor_id="f", member_id="m")
+        items = [_item("drawing_stored", "ok"), _item("schedule", "warning", schedule_pages=0), _item("members", "ok"), outside]
         action = derive_next_action(items)
-        assert (action["key"], action["target"], action["count"]) == ("fix_members", "review", 1)
+        assert (action["key"], action["target"], action["count"]) == ("fix_members", "member", 1)
+        assert (action["floor_id"], action["member_id"]) == ("f", "m")
         items.insert(0, _item("calculation_stale", "warning", "古い"))
         assert derive_next_action(items)["key"] == "run_calculation"
 
@@ -183,13 +184,19 @@ class TestImportFailure:
 
     def test_reason_text(self):
         page = lambda code, message: {"status": "failed", "pages": [
-            {"page": 1, "errors": []}, {"page": 2, "errors": [{"code": code, "message": message}]}]}
+            {"page": 1, "role": "SCHEDULE", "status": "failed", "errors": [{"code": "E_AI_PARSE", "message": "表"}]},
+            {"page": 2, "role": "FLOOR_PLAN", "status": "failed", "errors": [{"code": code, "message": message}]},
+            {"page": 3, "role": "FLOOR_PLAN", "status": "success", "errors": [{"code": "E_X", "message": "済んだ頁"}]}]}
         assert failure_reason(page("E_AI_RATE_LIMIT", "混み合っています")) == "混み合っています"
         # 内部の例外の文（英語・経路など）は見せない
         for code in ("E_INTERNAL", None):
             assert failure_reason(page(code, "KeyError: 'x'")) == user_message("E_INTERNAL")
         assert failure_reason({"status": "cancelled", "message": "x"}) == "読み取りを中止しました"
-        assert failure_reason({"error_code": "E_AI_AUTH"}) == user_message("E_AI_AUTH")
+        # 単頁の取込: 埋める値の要るコードは、組み立て済みの文を使う
+        assert failure_reason({"error_code": "E_TASK_DISPATCH", "message": "エラー: 時間を置いて再実行してください"}) == "時間を置いて再実行してください"
+        assert failure_reason({"status": "rejected", "error_code": "E_X", "message": "取り込みを中止しました: 伏図ではありません",
+                               "errors": [{"code": "E_X", "message": "AI判定: COVER"}]}) == "AI判定: COVER"
+        assert failure_reason({"error_code": "E_INTERNAL", "message": "エラー: KeyError"}) == user_message("E_INTERNAL")
         for broken in (None, {}, [], {"pages": [None, {"errors": ["x"]}]}):
             assert failure_reason(broken) == user_message("E_INTERNAL")
 
@@ -269,9 +276,19 @@ class TestUncalculatedInApi:
         found = await action()
         assert (found["key"], found["count"]) == ("fix_members", 2)
         assert "F1・F2などは" in found["hint_ja"]
-        project.calculation_stale_at = datetime.utcnow() + timedelta(minutes=1)   # 部材を直した
+        assert found["floor_id"] == str(floor.id)
+        project.calculation_stale_at = datetime.utcnow() + timedelta(minutes=1)   # 部材を直した（積算の途中を含む）
         await async_db_session.commit()
         assert (await action())["key"] == "run_calculation"
+        project.calculation_stale_reason = "強制再計算の開始"                      # 積算が始まる時に自分で立てた印
+        await async_db_session.commit()
+        assert (await action())["key"] == "fix_members"
+        # 積算式・壁の答えの失敗は、積算のやり直し
+        for broken in ({"estimation_a": {"error": "x"}}, {"wall_answers": {"status": "error"}}):
+            task.result = {"cache_ineligible_count": 2, **broken}
+            await async_db_session.commit()
+            assert (await action())["key"] == "run_calculation", broken
+        task.result = {"cache_ineligible_count": 2}
         task.status = TaskStatus.FAILED                           # 落ちた積算は「し終えた」ではない
         project.calculation_stale_at = datetime.utcnow() - timedelta(minutes=5)
         await async_db_session.commit()
@@ -298,8 +315,20 @@ class TestNotInTotalInApi:
         item = next(i for i in data["items"] if i["key"] == "not_in_total")
         assert (item["count"], item["to_fix"]) == (2, 1)
         assert "F1など、1 件" in item["hint_ja"] and "合わせて 2 件" in item["hint_ja"]
+        assert item["floor_id"] == str(floors[0].id)
         summary = (await client.get(f"/api/projects/{project.id}/calculation", cookies=auth_cookies)).json()
         assert summary["completion"]["excluded_count"] == 2
+        # 計算の失敗・数量の無い部材も、集計と同じ件数で数える（プロパティ欄で直す）
+        async_db_session.add(Member(id=uuid4(), floor_id=floors[1].id, name="S9", **{**size, "concrete_volume": None}))
+        locked = Member(id=uuid4(), floor_id=floors[1].id, name="F8", is_locked=True, **{**size, "height": None})
+        async_db_session.add(locked)
+        await async_db_session.commit()
+        data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
+        item = next(i for i in data["items"] if i["key"] == "not_in_total")
+        summary = (await client.get(f"/api/projects/{project.id}/calculation", cookies=auth_cookies)).json()
+        assert item["count"] == summary["completion"]["excluded_count"] == 4
+        assert item["to_fix"] == 3
+        assert "プロパティ欄" in item["hint_ja"]
 
 
 class TestImportStartInApi:
@@ -427,6 +456,42 @@ class TestImportStartInApi:
         data = await self._readiness(client, auth_cookies, project)
         assert next(i for i in data["items"] if i["key"] == "drawing_stored")["last_failure"] is None
         assert "failed_ja" not in data["next_action"]
+
+    async def test_schedule_read_but_every_plan_failed(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """断面リストだけ読めて伏図が全部失敗（記録は完了・部材 0）→ 理由を付けて、伏図の続きから"""
+        project, drawing = await self._project(
+            async_db_session, test_organization, test_user, task=TaskStatus.COMPLETED,
+            roles=[{"page": 1, "role": "SCHEDULE", "ok": True}, {"page": 2, "role": "FLOOR_PLAN", "ok": True}])
+        async_db_session.add(MemberSchedule(id=uuid4(), project_id=project.id, symbol="C1", member_type="COL"))
+        task = (await async_db_session.execute(select(BackgroundTask).where(
+            BackgroundTask.name == f"ai-import-batch-{project.id}"))).scalar_one()
+        task.result = {"status": "warning", "members_created": 0, "pages": [
+            {"page": 1, "role": "SCHEDULE", "status": "success", "errors": []},
+            {"page": 2, "role": "FLOOR_PLAN", "status": "failed", "errors": [{"code": "E_AI_RATE_LIMIT", "message": "混み合っています"}]}]}
+        await async_db_session.commit()
+        action = (await self._readiness(client, auth_cookies, project))["next_action"]
+        assert (action["key"], action["drawing_id"], action["failed_ja"]) == ("resume_import", str(drawing.id), "混み合っています")
+
+    async def test_plan_read_but_the_schedule_failed(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """伏図は読めて断面リストが失敗 → 断面リストの案内に理由を付ける。伏図だけの失敗の理由は部材がある案件に出さない"""
+        project, _ = await self._project(
+            async_db_session, test_organization, test_user, task=TaskStatus.COMPLETED, member=True,
+            roles=[{"page": 1, "role": "SCHEDULE", "ok": True}, {"page": 2, "role": "FLOOR_PLAN", "ok": True}])
+        task = (await async_db_session.execute(select(BackgroundTask).where(
+            BackgroundTask.name == f"ai-import-batch-{project.id}"))).scalar_one()
+        failed = lambda role: {"members_created": 1, "pages": [
+            {"page": 1, "role": role, "status": "failed", "errors": [{"code": "E_AI_RATE_LIMIT", "message": "混み合っています"}]}]}
+        task.result = failed("SCHEDULE")
+        await async_db_session.commit()
+        action = (await self._readiness(client, auth_cookies, project))["next_action"]
+        assert (action["key"], action["failed_ja"]) == ("read_schedule", "混み合っています")
+        task.result = failed("FLOOR_PLAN")
+        await async_db_session.commit()
+        assert "failed_ja" not in (await self._readiness(client, auth_cookies, project))["next_action"]
 
     async def test_schedule_already_read_goes_to_the_plan(
             self, client: AsyncClient, auth_cookies: dict, async_db_session,

@@ -48,7 +48,7 @@ _KIND_M = member_order_kind_sql("m")
 _MEMBERS = text(f"""
     SELECT m.id::text AS id, m.floor_id, f.name AS floor_name, m.name, m.type, m.width, m.height, m.depth,
            m.pos_x, m.pos_y, m.pos_z, f.elevation,
-           m.is_locked, m.is_confirmed, m.needs_review, m.review_reason, m.review_source,
+           m.is_locked, m.is_locked_by_approval, m.is_confirmed, m.needs_review, m.review_reason, m.review_source,
            m.confidence_score, m.ai_extracted, m.properties,
            m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
            m.formwork_type, m.location_type, m.bottom_face_policy,
@@ -205,7 +205,7 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             "部材どうしの重なり・接続を判定できません。各階の高さを入力して再計算するか、"
             "外した重なりを別途検算して根拠を記録してください")
 
-    statuses, without_dimensions = {}, set()
+    statuses, without_dimensions, adopted_rows = {}, set(), []
     for row in rows:
         locked = bool(row["is_locked"])
         input_status = build_input_status(row, quantity_basis=project.quantity_basis)
@@ -214,11 +214,12 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             row["type"], row["width"], row["depth"], row["height"], row["properties"])
         if missing:
             without_dimensions.add(str(row["id"]))
+        uses_b = not locked and row["type"] in HYBRID_B_TYPES and row["formwork_area_sfcgal"] is not None
+        adopted_rows.append({**row, "formwork_area": row["formwork_area_sfcgal"] if uses_b else row["formwork_area"]})
         if missing:
             add("MISSING_REQUIRED_DIMENSIONS", "blocker", "積算に必要な寸法が不足しています",
                 dimension_issue_message(missing) + "。寸法を訂正して再計算してください", row)
-        uses_b = not locked and row["type"] in HYBRID_B_TYPES and row["formwork_area_sfcgal"] is not None
-        adopted = row["formwork_area_sfcgal"] if uses_b else row["formwork_area"]
+        adopted = adopted_rows[-1]["formwork_area"]
         if (not _finite(adopted) or float(adopted) < 0
                 or not _finite(row["concrete_volume"]) or float(row["concrete_volume"]) < 0):
             add("QUANTITY_UNAVAILABLE", "blocker", "採用数量が未計算または不正です",
@@ -335,23 +336,39 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             "floors_share_elevation": (_floors_sharing_elevation_list(rows)
                                        if resolve_cross_floor(project.settings) else []),
             # 指紋の外（表示用）。寸法の不足・図面との対応の未解決で、小計に入っていない部材（積算準備が使う）
-            "not_in_total": _not_in_total(rows, statuses, without_dimensions),
+            "not_in_total": _not_in_total(adopted_rows, statuses, without_dimensions),
             # 指紋の外。見張りの合計・区切りの値・疑いごとの状態（積算準備と承認の記録が使う）
             "watch": _watch_record(watch)}
 
 
 def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]) -> dict | None:
-    """小計に入っていない部材の件数と、直せば入る部材の名前（5 つまで）。集計（calculation_service）と同じ判定。無ければ None"""
-    from src.services.quantity_validation import evidence_quantity_errors
+    """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
+    同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
+    from src.services.quantity_validation import calculation_row_errors, evidence_quantity_errors
 
     evidence = evidence_quantity_errors(rows, statuses)
-    excluded = {str(row["id"]) for row in rows} & (without_dimensions | set(evidence))
+    failed = {str(row["id"]) for row in rows if calculation_row_errors(row)}
+    own = [row for row in rows if str(row["id"]) in without_dimensions | failed
+           or statuses[str(row["id"])].get("quantity_blocking")]
+    excluded = without_dimensions | failed | set(evidence)
     if not excluded:
         return None
-    to_fix = [row for row in rows if str(row["id"]) in without_dimensions
-              or statuses[str(row["id"])].get("quantity_blocking")]
-    return {"excluded": len(excluded), "to_fix": len(to_fix),
-            "names": sorted({str(row["name"]) for row in to_fix if row.get("name")})[:5]}
+
+    def fixable_in_review(row) -> bool:
+        # 読取確認で直せるのは、寸法・位置・天端と、その照合の印だけ（階段の段数・読みの食い違いの根拠・ロックの解除・
+        # 計算の失敗は、部材のプロパティ欄で直す）
+        state = statuses[str(row["id"])]
+        pending = [i for i in state.get("evidence_review", {}).get("issues", []) if not i.get("resolved")]
+        return (not row["is_locked"] and row["type"] != "STR" and str(row["id"]) not in failed
+                and all(i.get("resolution_kind") == "typed_input" for i in pending))
+
+    own.sort(key=lambda row: (float(row.get("elevation") or 0), str(row.get("floor_name")), str(row["id"])))
+    in_review = [row for row in own if fixable_in_review(row)]
+    first = (in_review or own)[0]
+    return {"excluded": len(excluded), "to_fix": len(own), "elsewhere": len(own) - len(in_review),
+            "names": sorted({str(row["name"]) for row in own if row.get("name")})[:5],
+            "target": "review" if in_review else "member", "member_id": str(first["id"]),
+            "floor_id": str(first["floor_id"]) if first.get("floor_id") else None, "floor_name": first.get("floor_name")}
 
 
 def _watch_record(watch: dict | None) -> dict | None:

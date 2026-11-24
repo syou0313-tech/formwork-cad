@@ -120,7 +120,7 @@ class CalculationService:
         excluded_count = 0
         unconfirmed_count = 0
         from .member_input_review import build_input_status
-        from .quantity_validation import evidence_quantity_errors, quantity_review_notes, stored_quantity_errors
+        from .quantity_validation import calculation_row_errors, evidence_quantity_errors, quantity_review_notes
         from .member_evidence_review import attach_evidence_source_contexts
 
         inputs = [dict(row._mapping) for row in rows]
@@ -136,11 +136,7 @@ class CalculationService:
             errors = list(evidence_errors.get(str(row.id), []))
             if missing:
                 errors.append(dimension_issue_message(missing))
-            if row.a_reason_type == "error" and not (row.is_locked or row.is_locked_by_approval):
-                errors.append(row.a_reason or "部材の計算が失敗しています")
-            if row.b_error_reason is not None and not (row.is_locked or row.is_locked_by_approval):
-                errors.append(row.b_error_reason or "立体計算が失敗しています。入力形状を確認して再計算してください")
-            errors.extend(stored_quantity_errors(row.formwork_area, row.concrete_volume))
+            errors.extend(calculation_row_errors(row._mapping))
             excluded = bool(errors)
             excluded_count += excluded
             fw_area = 0.0 if excluded else float(row.formwork_area)

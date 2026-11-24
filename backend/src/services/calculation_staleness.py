@@ -115,6 +115,10 @@ STALE_EXPORT_MESSAGE = (
 )
 
 
+# 積算が始まる時に自分で立てる印の理由（入力の変更ではない）。spatial_calculation_service_v2・calculation_tasks と同じ文
+CALCULATION_START_REASONS = ("強制再計算の開始", "形状計算アルゴリズム・入力差分の再計算開始", "フォールバック形状再計算の開始")
+
+
 def _is_lock_only(entry: dict) -> bool:
     """部材をロックしただけの記録か。
 
