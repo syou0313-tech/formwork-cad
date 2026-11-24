@@ -1,0 +1,14 @@
+{
+ "note": "基礎伏図 1 枚の案件が取込を始められない不具合の直し（優先表 2026-11-24 18:24）の反映の段の値（第 121 回）。公開中は 42375b5（17:46 に反映）。DB の移行・依存・compose の定義 0",
+ "STAGE": "is1",
+ "BASE_COMMIT": "42375b5",
+ "CODE_SAME_AS": "1d5fb81",
+ "FRONT_SOURCE": "1d5fb81",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:31e3cbd0fe101a229a91c099181af448e5f66755bf667111328408850184e322",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:ev1-3347281",
+ "NEW_FRONT_ID": "sha256:1fa868aaa9d54b7806d5fee2c5ea0277b3972b6c643fdf1b10ac1f76f4e171b5",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 2026-11-24 04:3x「試験が緑なら溜めずに反映する」・13:2x「反映はループが自分で行う」）と優先表 18:24「緑なら自分で反映」"
+}
