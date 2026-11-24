@@ -2,6 +2,16 @@
 
 反映の実行は秘書室（翔さんの許可の後）。ループは隔離環境の予行と、この 1 枚まで。問いは `decisions.md` の `### 問 C-001`。
 
+## 2026-11-24 W3-c: 退避の写し（条件 4・未反映）
+
+- `codex/guard`（着手時 `c3e1e8c`）。日次のDB・図面原本の成功後、指定先へ一組で写す。SHA-256照合後に世代を確定し、自分の完成した組だけ14世代を保持。失敗は理由と既存と同じ形式の通知を残し、本体の成功を維持する。
+- 設定担当が `/home/syou/.config/formwork-cad/backup.env` に `FORMWORK_BACKUP_MIRROR_DIR="/mnt/c/Users/<Windows の利用者>/formwork-cad-backups"` を1行追加する。環境変数を優先し、未指定は1行記録。cron は変更しない。設定・復元手順と同じPC内である制約は [backup-restore.md](../../backup-restore.md#2-1-wsl-の外への写し任意設定cron-の行は変更不要)。
+- 同日再試行は、内容検査の直後に保存した成功確認の指紋を必要とする。名前だけある途中停止の退避は写さない。旧版の退避に印が無ければ、次の正常取得まで写さない。通知の削除だけの失敗は警告として区別する（レビューの2指摘を現物と照合し修正）。
+- 先行試験: `test_backup_mirror.py` は **終了値1・9件実行、4 failures / 5 errors**（副試験を含む）。実装後は **終了値0・14 tests OK・1.934秒**。成功、同日再試行、未指定、設定優先、転送不一致、権限・容量不足、通知失敗、14世代、リンク・他の物の保持、途中停止、成功印との不一致、既存破損の保全を確認。
+- 命令: `flock /home/syou/.claude/autorun/heavy.lock docker run --rm --pull never --network none --name fwguard-w3-mirror-green --mount type=bind,source=/home/syou/worktrees/formwork-cad/guard,target=/repo,readonly --entrypoint python formwork-cad-backend:constraints-check-20261110 -B -m unittest discover -s /repo/docs/verification/c7-deploy-prep -p test_backup_mirror.py`。`bash -n scripts/db_backup.sh` と `git diff --check` も終了値0。
+- 退避本体は合成応答の代役、書込先は一時フォルダ。実物の退避・公開DB・`/mnt/c` は使用していない。実際の写しから隔離DBへ戻す件数照合と所要時間、公開環境の設定・反映は未検証。依存・移行・composeの変更なし。
+- 報告・生の記録: `/home/syou/reports/autorun/formwork-cad/lanes/guard/W3-cd.md` と同じフォルダ。引き継ぎと共通試験履歴への転記は幹へ依頼。
+
 ## 2026-11-24 W2-c: 止まった仕事の回収（条件 4・未反映）
 
 - `codex/guard`（着手時 `9ef3390`）。取込・積算・頁判定・図面文字読取の実行境界に所有ロックと心拍を追加。処理担当の起動時と30秒ごとに停止した仕事を回収する。業務サービスの中身・数量・計算根拠・図面・費用予約は変更しない。
