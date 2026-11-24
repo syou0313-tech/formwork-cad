@@ -1,0 +1,14 @@
+{
+ "note": "見た目の段 1（3D の箱を不透明に・辺の線）と、反省の台帳 47 の直し（8f2afc2・問 C-012）をまとめた反映の段の値（2026-11-24・第 109 回・priorities.md 00:3x・04:3x・05:1x の翔さんの事前の許可）。API・処理担当のコードは 8f2afc2 と同じ（全体試験と予行は c5yh3 のもの）。問 C-012 を先に流した時は BASE_COMMIT を 3349f09 に変える",
+ "STAGE": "vq1",
+ "BASE_COMMIT": "2d70e6b",
+ "CODE_SAME_AS": "9eb912d",
+ "FRONT_SOURCE": "9eb912d",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:c9f872464b4c899123f1823f28a8cf10eea52aa3f928476f97e7f4ed078e1cf2",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:c5yh2-cac307f",
+ "NEW_FRONT_ID": "sha256:ce278c65d2a495afe990cf8facbcb781a7f87c4c403a2ad35bec975fd8b12d65",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの事前の許可（priorities.md 2026-11-24 00:3x「全部載せて問題ないです。本番環境に載せて下さい」・04:3x「区切りの直しが試験で緑になったら溜めずに反映する」・05:1x「試験が緑なら溜めずに反映する」〈見た目〉）。全体試験が緑・予行が合格の時だけ"
+}
