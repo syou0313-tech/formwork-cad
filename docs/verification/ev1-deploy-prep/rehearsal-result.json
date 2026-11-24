@@ -1,8 +1,8 @@
 {
- "old": "8ed6b37",
- "new": "3347281",
+ "old": "e5d9e21",
+ "new": "42375b5d1807d02afc76619bfb67d6e96cced000",
  "dump": "formwork_dev_20261124_013447.sql.gz",
- "started_at_utc": "2026-11-24T07:37:44.666091+00:00",
+ "started_at_utc": "2026-11-24T08:36:40.415574+00:00",
  "steps": {
   "old": {
    "start": "E.up",
@@ -11,12 +11,12 @@
    "tables_changed_by_exports": []
   },
   "new": {
-   "commit": "334728173e1cb35b8de855f427fa5922454a3865",
+   "commit": "42375b5d1807d02afc76619bfb67d6e96cced000",
    "alembic_before": "20261112_reasons_member_index",
    "alembic_after": "20261112_reasons_member_index",
    "migration_ran": false,
-   "api_healthy_seconds": 6.1,
-   "worker_ready_seconds": 10.5,
+   "api_healthy_seconds": 6.2,
+   "worker_ready_seconds": 10.6,
    "worker_ping_ok": true,
    "tables_changed_by_start": [],
    "export_status_not_200": [],
@@ -246,15 +246,139 @@
      "decimals_lost": 0,
      "decimals_gained": 12727
     }
+   },
+   "sheets_vs_old": {
+    "expected_added_sheets": [
+     "根拠の弱い数量",
+     "人の答えと既定の値",
+     "根拠の一覧",
+     "控除の相手"
+    ],
+    "files": 14,
+    "passed": true,
+    "detail": {
+     "05cb8240.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "1b833a18.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "32b3b896.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "3fdb2949.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "45e3180f.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "462a2e57.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "4bee60ce.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "675d1261.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "84553c9e.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "a356218a.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "b4491018.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "bb491873.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "c615783c.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     },
+     "cd781ad8.xlsx": {
+      "passed": true,
+      "old_sheets": 3,
+      "old_sheets_missing": 0,
+      "order_kept": true,
+      "added_sheets_are_expected": true,
+      "different_cells_in_old_sheets": 0
+     }
+    }
    }
   },
   "rollback": {
-   "commit": "8ed6b3713c6f1cf6090c3d602ef02a472a68e918",
+   "commit": "e5d9e21dac71c76d874a6939d60139de32c2d435",
    "alembic_before": "20261112_reasons_member_index",
    "alembic_after": "20261112_reasons_member_index",
    "migration_ran": false,
-   "api_healthy_seconds": 6.0,
-   "worker_ready_seconds": 10.5,
+   "api_healthy_seconds": 5.9,
+   "worker_ready_seconds": 10.3,
    "worker_ping_ok": true,
    "tables_changed_by_start": [],
    "export_status_not_200": [],
@@ -487,11 +611,11 @@
    }
   },
   "new_again": {
-   "commit": "334728173e1cb35b8de855f427fa5922454a3865",
+   "commit": "42375b5d1807d02afc76619bfb67d6e96cced000",
    "alembic_before": "20261112_reasons_member_index",
    "alembic_after": "20261112_reasons_member_index",
    "migration_ran": false,
-   "api_healthy_seconds": 6.0,
+   "api_healthy_seconds": 6.1,
    "worker_ready_seconds": 10.5,
    "worker_ping_ok": true,
    "tables_changed_by_start": [],
@@ -499,7 +623,7 @@
     "post_status": 202,
     "final_status": "COMPLETED",
     "has_error": false,
-    "seconds": 64.4,
+    "seconds": 62.4,
     "members": 157,
     "members_changed": 117
    }
@@ -516,7 +640,7 @@
   "tables_unchanged_by_start_and_exports": true,
   "exports_all_200": true,
   "worker_ping": true,
-  "export_quantities_unchanged_by_deploy": false,
+  "export_quantities_unchanged_by_deploy": true,
   "rollback_exports_identical": true,
   "round_trip_completed": true
  },
@@ -527,8 +651,8 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-24T07:41:49.761924+00:00"
+  "finished_at_utc": "2026-11-24T08:40:45.075616+00:00"
  },
- "finished_at_utc": "2026-11-24T07:41:49.762550+00:00",
- "passed": false
+ "finished_at_utc": "2026-11-24T08:40:45.076127+00:00",
+ "passed": true
 }

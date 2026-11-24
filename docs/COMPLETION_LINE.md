@@ -141,7 +141,8 @@
 - **2026-11-22 07:47 JST 時点の公開中は本体の `main` の `523437b`（製品のコードは `9cc37f3`・計算の版 `geometry-v21-connection-rest-of-face`）**。翔さんの許可（答 C-003 (a)）で対話のセッションが `3850820` から早送りで反映した（API の停止 34.4 秒・事後の確かめ 17/17 合格）。証拠は `docs/verification/c4-deploy-prep/README.md`「反映した」。それ以後の枝の変更は、次の反映の準備（`docs/verification/c5eq-deploy-prep/README.md`）で出す。
 - **2026-11-23 11:48 JST 時点の公開中は本体の `main` の `0cafd25`（C5 の ① 設備基礎まで・計算の版は v21 のまま）**。翔さんの許可（答 C-006 (a)）で対話のセッションが `523437b` から早送りで反映した（API の停止 43.0 秒・事後の確かめ 17/17 合格）。証拠は `docs/verification/c5eq-deploy-prep/README.md`「反映した」。`66baab3` 以後は次の反映で出す。
 - **2026-11-24 05:49 JST 時点の公開中は本体の `main` の `361c0be`（決定 16 までの見張りと直す口・計算の版 `geometry-v22-insertion-notch-without-opening-voids`）**。翔さんの事前の許可（priorities.md 2026-11-24 00:3x・04:3x）と問 C-010 で秘書室が `0cafd25` から早送りで反映した（API の停止 32.9 秒・事後の確かめ 17/17 合格）。証拠は `docs/verification/c5yh-deploy-prep/README.md`「反映した」。`cac307f`（土間の取り合いの設定・基礎柱の行）以後は次の反映で出す。
-- **2026-11-24 16:46 JST 時点の公開中は本体の `main` の `e5d9e21`（見た目の段 4 まで・計算の版 v22 のまま）**。間に `2d70e6b`・`8ed6b37`（12:38・答 C-015）を反映した。`e5d9e21` は答 C-016 で自走ループが実行した（API の停止 27.8 秒・事後の確かめ 17/17 合格）。証拠は `docs/verification/vq4-deploy-prep/README.md`「反映した」。根拠の計画の段 1・段 2 は次の反映（`docs/verification/ev1-deploy-prep/README.md`・問 C-018）。
+- **2026-11-24 16:46 JST 時点の公開中は本体の `main` の `e5d9e21`（見た目の段 4 まで・計算の版 v22 のまま）**。間に `2d70e6b`・`8ed6b37`（12:38・答 C-015）を反映した。`e5d9e21` は答 C-016 で自走ループが実行した（API の停止 27.8 秒・事後の確かめ 17/17 合格）。証拠は `docs/verification/vq4-deploy-prep/README.md`「反映した」。根拠の計画の段 1・段 2 は次の行で反映した。
+- **2026-11-24 17:46 JST 時点の公開中は本体の `main` の `42375b5`（帳票の根拠＝根拠の計画の段 2 まで・計算の版 v22 のまま）**。答 C-018 で自走ループが `e5d9e21` から早送りで反映した（API の停止 20.2 秒・事後の確かめ 17/17 合格）。証拠は `docs/verification/ev1-deploy-prep/README.md`「反映した」。
 
 ## 追記（決定の写し・2026-11-22 01:39 JST 翔さん・答 C-002 (a)）: 条件 1 の合格の線の数字
 
