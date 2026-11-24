@@ -16,7 +16,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: formwork_dev
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - formwork_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -30,7 +30,7 @@ services:
     container_name: formwork-redis-dev
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
@@ -49,7 +49,7 @@ services:
     container_name: formwork-backend-dev
     restart: unless-stopped
     ports:
-      - "8800:8000"
+      - "127.0.0.1:8800:8000"
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_dev
       - REDIS_URL=redis://redis:6379/0
@@ -110,7 +110,7 @@ services:
     # （超えたら画面だけが再起動する）。普段の使用量は 200MiB 前後
     mem_limit: 1536m
     ports:
-      - "3800:3000"
+      - "127.0.0.1:3800:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8800
       - BACKEND_URL=http://backend:8000
