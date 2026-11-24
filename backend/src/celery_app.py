@@ -1,7 +1,7 @@
 # Celery 設定ファイル
 # 翔理論: 非同期ジョブ処理でUIフリーズを防止
 
-from celery import Celery
+from celery import Celery, signals
 
 from src.config import settings
 
@@ -31,8 +31,7 @@ celery_app = Celery(
 # 走っている最中に配り直される。2026-11-11 に取込と積算の時間の上限を実質なし（24 時間）にしたので、
 # 上限より長くしておく。配り直された処理は、先頭の「受付中の行だけを実行中にする」守りで無視されるが、
 # 配り直しのたびに処理担当の枠を使い、処理の状態の記録（結果の置き場）も上書きする。
-# 長くする代わりに、処理担当が強制終了された時の配り直しは遅くなる。ただし実行中のまま残った行は
-# 配り直しでは回復しない作りなので（calculation_tasks の claim の注記）、失うものは無い。
+# 強制終了後の行はtask_recoveryが中断にする。遅い再配送は終端行を再実行しない。
 # Celery の文書どおり、3 つの設定を同じ値にそろえる。
 TASK_VISIBILITY_TIMEOUT_SECONDS = max(
     int(settings.IMPORT_TASK_TIME_LIMIT_SECONDS), int(settings.CALCULATION_TASK_TIME_LIMIT_SECONDS),
@@ -61,3 +60,9 @@ celery_app.conf.update(
     task_soft_time_limit=300,  # 5分（ソフトリミット）
     task_time_limit=600,  # 10分（ハードリミット）
 )
+
+# 親プロセスの専用スレッドで回収する。全実行枠が長い仕事で埋まっていても動く。
+from src.tasks.task_recovery import start_task_recovery, stop_task_recovery
+
+signals.worker_ready.connect(start_task_recovery, weak=False)
+signals.worker_shutdown.connect(stop_task_recovery, weak=False)

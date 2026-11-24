@@ -108,6 +108,11 @@ class Settings(BaseSettings):
     # 積算の間、この秒数ごとに経過を進捗（result.ai_note）へ書く。1 つの段が何分も続く間も、
     # 画面が「止まっていない」と分かるようにする（処理担当が止まれば、この書込も止まる）
     CALCULATION_PROGRESS_NOTE_INTERVAL_SECONDS: int = 30
+    # 処理担当の強制終了を検出する。心拍10回分の猶予を持ち、24時間の仕事の上限を待たない。
+    # 生きている仕事は別接続の所有ロックでも保護する（tasks/task_recovery.py）。
+    TASK_HEARTBEAT_INTERVAL_SECONDS: int = 30
+    TASK_RECOVERY_INTERVAL_SECONDS: int = 30
+    TASK_RECOVERY_STALE_SECONDS: int = 300
     # 符号の一覧を使う伏図の読取（2026-11-11・label_anchored_extraction_service.py）。
     # 文字の層がある PDF で、符号の候補がこの数以上ある頁だけに使う。従来の読取は 80 部材前後で
     # 応答が上限に達する（66 部材で上限の 82%・実測）。少ない頁は従来の読取のまま（独立基礎・土間も 1 回で読める）
@@ -190,6 +195,18 @@ class Settings(BaseSettings):
         env_file = ".env"
         case_sensitive = True
         extra = "ignore"  # ngrok など他コンテナ専用の環境変数を許容
+
+    @model_validator(mode="after")
+    def validate_task_recovery_settings(self) -> "Settings":
+        if not 0 < self.TASK_HEARTBEAT_INTERVAL_SECONDS < self.TASK_RECOVERY_STALE_SECONDS:
+            raise ValueError("TASK_HEARTBEAT_INTERVAL_SECONDS must be positive and below TASK_RECOVERY_STALE_SECONDS")
+        if not 0 < self.TASK_RECOVERY_INTERVAL_SECONDS <= self.TASK_RECOVERY_STALE_SECONDS:
+            raise ValueError("TASK_RECOVERY_INTERVAL_SECONDS must be positive and at most TASK_RECOVERY_STALE_SECONDS")
+        if self.TASK_RECOVERY_STALE_SECONDS > min(
+            self.IMPORT_TASK_TIME_LIMIT_SECONDS, self.CALCULATION_TASK_TIME_LIMIT_SECONDS, 3500,
+        ):
+            raise ValueError("TASK_RECOVERY_STALE_SECONDS must not exceed the shortest tracked task time limit")
+        return self
 
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":

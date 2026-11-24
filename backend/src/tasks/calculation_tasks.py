@@ -9,6 +9,7 @@ from uuid import UUID
 
 from src.celery_app import celery_app
 from src.config import settings
+from src.tasks.task_recovery import RecoverableTask
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -411,7 +412,7 @@ async def run_legacy_geometry_fallback(
 #    画面（Sidebar.tsx）は 35 分での打ち切りをやめ、進捗が変わらなくなった時だけ知らせる。
 #    人が止める手段は画面の「積算を中止」（cancelTask。2026-08 の S10 で追加済み）。
 #    計算の間は CALCULATION_PROGRESS_NOTE_INTERVAL_SECONDS ごとに経過を進捗へ書く（下の keep_noting）。
-@celery_app.task(bind=True, name="calculate_project_geometries",
+@celery_app.task(bind=True, name="calculate_project_geometries", base=RecoverableTask,
                  soft_time_limit=settings.CALCULATION_TASK_TIME_LIMIT_SECONDS,
                  time_limit=settings.CALCULATION_TASK_TIME_LIMIT_SECONDS + 60)
 def calculate_project_geometries(
@@ -708,8 +709,8 @@ def calculate_project_geometries(
                         )
                         return {"status": "ignored", "project_id": project_id}
 
-                # claimは重複配送だけを防ぐ。acks_late hard-kill後のRUNNING lease回収は
-                # この実装の保証外で、別watchdogを導入するまで自動復旧を約束しない。
+                # claimは重複配送を防ぐ。強制終了後の回収はRecoverableTaskの所有ロックと
+                # 心拍を使い、処理担当の起動時・定期のtask_recoveryが中断にする。
                 update_celery_state(
                     state="PROGRESS",
                     meta={"status": "計算開始", "progress": 0},
@@ -829,7 +830,7 @@ def export_project_excel(self, project_id: str, output_path: str):
 # AI単頁は大判JWWでoverview＋最大12タイルを逐次解析する。通常図面にも同じtaskを使う。
 # 上限は単頁・一括・頁の判定とも設定 IMPORT_TASK_TIME_LIMIT_SECONDS（既定 24 時間＝実質なし）。
 # 2026-11-11 までは 60 分（頁の判定は 15 分）で、1 頁 8〜10 分の読取が 7 頁目あたりで打ち切られていた。
-@celery_app.task(bind=True, name="import_ai_layout",
+@celery_app.task(bind=True, name="import_ai_layout", base=RecoverableTask,
                  soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
                  time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def import_ai_layout_task(
@@ -1048,7 +1049,7 @@ def import_ai_layout_task(
                 pass
 
 
-@celery_app.task(bind=True, name="classify_drawing_pages",
+@celery_app.task(bind=True, name="classify_drawing_pages", base=RecoverableTask,
                  soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
                  time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_id: str):
@@ -1248,7 +1249,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             pass
 
 
-@celery_app.task(bind=True, name="import_ai_batch",
+@celery_app.task(bind=True, name="import_ai_batch", base=RecoverableTask,
                  soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
                  time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_id: str,

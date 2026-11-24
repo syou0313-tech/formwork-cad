@@ -10,11 +10,12 @@ from uuid import UUID
 
 from src.celery_app import celery_app
 from src.config import settings
+from src.tasks.task_recovery import RecoverableTask
 
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(bind=True, name="read_drawing_words", autoretry_for=(), max_retries=0,
+@celery_app.task(bind=True, name="read_drawing_words", base=RecoverableTask, autoretry_for=(), max_retries=0,
                  soft_time_limit=3500, time_limit=3600)
 def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids: list[str] | None = None):
     from sqlalchemy import select
