@@ -428,6 +428,11 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("POST /api/projects/{project_id}/floors/{floor_id}/import/ai/batch", "POST",
          f"/api/projects/{p}/floors/{f}/import/ai/batch",
          {"json": {"drawing_id": v["drawing_id"], "pages": [{"page": 1}]}}, DENIED),
+        # 費用の上限で止めた取込の続き（他社の案件・自社の案件に他社の取込の番号を混ぜる）
+        ("POST /api/projects/{project_id}/imports/{task_id}/continue", "POST",
+         f"/api/projects/{p}/imports/{v['task_id']}/continue", {}, DENIED),
+        ("POST /api/projects/{project_id}/imports/{task_id}/continue", "POST",
+         f"/api/projects/{ap}/imports/{v['task_id']}/continue", {}, DENIED),
         ("POST /api/projects/{project_id}/floors/{floor_id}/import/ai/inspect", "POST",
          f"/api/projects/{p}/floors/{f}/import/ai/inspect", {"files": pdf}, DENIED),
         ("POST /api/projects/{project_id}/floors/{floor_id}/import/dxf", "POST",
@@ -547,6 +552,10 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("PUT /api/admin/ai-config/models", "PUT", "/api/admin/ai-config/models",
          {"json": {"model_pro": "attacker-model"}}, OWN_ONLY),
         ("DELETE /api/admin/ai-config", "DELETE", "/api/admin/ai-config", {}, OWN_ONLY),
+        # AI の費用の上限と、今日だけの増額（自組織の設定・記録にしか書けない）
+        ("PUT /api/admin/ai-cost/limits", "PUT", "/api/admin/ai-cost/limits",
+         {"json": {"org_day": "9999"}}, OWN_ONLY),
+        ("POST /api/admin/ai-cost/extend-today", "POST", "/api/admin/ai-cost/extend-today", {}, OWN_ONLY),
         ("POST /api/admin/master-data", "POST", "/api/admin/master-data",
          {"json": {"key": "K", "value": "V", "category": "member_types"}}, OWN_ONLY),
         ("PUT /api/admin/settings", "PUT", "/api/admin/settings",
@@ -730,6 +739,15 @@ class TestOrgScopeDependency:
              "admin.organization_id"),
         "PUT /api/admin/ai-config/models":
             ("自組織のモデル名上書きだけを書く（organization_settings の主キーに組織が入る）",
+             "admin.organization_id"),
+        "GET /api/admin/ai-cost":
+            ("自組織の AI の費用の記録と上限だけを読む（金額と回数。案件名は返さない）",
+             "admin.organization_id"),
+        "PUT /api/admin/ai-cost/limits":
+            ("自組織の上限だけを書く（organization_settings の主キーに組織が入る）",
+             "admin.organization_id"),
+        "POST /api/admin/ai-cost/extend-today":
+            ("自組織の今日の上限だけを増やす（記録の組織と名前に admin の組織が入る）",
              "admin.organization_id"),
         "POST /api/admin/ai-config/test":
             ("自組織の鍵を読んで Gemini へ疎通確認するだけ。案件データを書かない",
@@ -1788,6 +1806,7 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
         ("GET /api/admin/users", "/api/admin/users", OWN_ONLY),
         ("GET /api/admin/unit-prices", "/api/admin/unit-prices", OWN_ONLY),
         ("GET /api/admin/ai-config", "/api/admin/ai-config", OWN_ONLY),
+        ("GET /api/admin/ai-cost", "/api/admin/ai-cost", OWN_ONLY),
         ("GET /api/auth/me", "/api/auth/me", OWN_ONLY),
         # 組織監査証跡（S6）。実データ入りの分離検証は
         # tests/test_org_audit_logs.py::TestOrgAuditEventsApi が担当

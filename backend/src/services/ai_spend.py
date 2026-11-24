@@ -340,7 +340,8 @@ class AISpendGuard:
         try:
             patch = {"state": state, "charged_usd": _money(charged), **({"usage": usage} if usage is not None else {})}
             async with self._session_factory() as db, db.begin():
-                await db.execute(update(BackgroundTask).where(BackgroundTask.id == row_id).values(
+                await db.execute(update(BackgroundTask).where(
+                    BackgroundTask.id == row_id, BackgroundTask.organization_id == self.organization_id).values(
                     result=BackgroundTask.result.op("||")(literal(patch, type_=JSONB))))
         except Exception:
             # 書けなければ最大の額のまま残る（少なく数えない）。取込は止めない

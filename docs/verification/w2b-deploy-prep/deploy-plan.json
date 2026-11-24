@@ -1,0 +1,15 @@
+{
+ "note": "作業指示書 W2-b（AI の費用の上限）と、統合待ち 2（退避の写しを WSL の外へ・安全のための応答の設定）の反映の段の値（第 124 回）。公開中は e63660a（2026-11-25 01:17 に反映）。DB の移行・依存・compose の定義 0",
+ "STAGE": "w2b",
+ "BASE_COMMIT": "e63660a",
+ "CODE_SAME_AS": "f024195",
+ "FRONT_SOURCE": "f024195",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:598e4189531c2e30b531ca9dddf9c4b662880177bd13975a33f9f460e176eb69",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:w1e-1402a22",
+ "NEW_FRONT_ID": "sha256:3a28d0dc89ca06e1a699ebb0730ab290a20933dc59d516d66f0c24fb00a15764",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "ALLOWED_SCRIPTS": ["scripts/backup_mirror.py", "scripts/db_backup.sh"],
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」・2026-11-24 13:2x「認証待ちしない」）と作業指示書 0.2 の 6「緑なら溜めずに自分で反映」"
+}
