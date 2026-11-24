@@ -13,6 +13,10 @@
 部材を作る「直す」（2026-11-13・1 階の床の段・床の候補）: 記録の created に、作った部材の番号と作った時の値
 （取り消しで消す前に、人が変えていないかを比べる）を残す。取り消しは作った部材を消す（人が変えた部材があれば断る）。
 
+直した値の印（2026-11-24 第 107 回）: 寸法を直す「直す」（せい・縦横・柱の高さ）は、input_review の watch_fixed_values に
+{項目: 直した値} を残す。取込で付いた「採用の値が AI の読みと合わない」の印（field_readings.<項目>.declared_value_mismatch）は、
+今の値がこの値と合えば、人の照合の印で解ける（member_evidence_review）。取り消しは input_review を直す前に戻すので、印も消える。
+
 ここには記録の形と、直す前後の値の作り方だけを置く（純関数）。DB と取引は api/watch.py が持つ。
 """
 from __future__ import annotations
@@ -22,6 +26,7 @@ from typing import Any
 import uuid
 
 SETTING_FIXES = "watch_fixes"
+FIXED_VALUES = "watch_fixed_values"
 MAX_FIXES = 100            # 残す記録の数の上限（超えたら、取り消し済みの古い物から外す。取り消していない物は外さない）
 MAX_NOTE = 1000
 
@@ -29,6 +34,13 @@ MAX_NOTE = 1000
 def saved_fixes(settings: dict | None) -> list[dict[str, Any]]:
     raw = (settings or {}).get(SETTING_FIXES)
     return [entry for entry in raw if isinstance(entry, dict) and entry.get("id")] if isinstance(raw, list) else []
+
+
+def with_fixed_values(review: dict[str, Any], **values: float) -> dict[str, Any]:
+    """input_review に、見張りの「直す」で入れた寸法（m）を残す（前に直した項目は残し、同じ項目は上書き）"""
+    kept = review.get(FIXED_VALUES)
+    kept = dict(kept) if isinstance(kept, dict) else {}
+    return {**review, FIXED_VALUES: {**kept, **{key: float(value) for key, value in values.items()}}}
 
 
 def fixed_review(review: dict | None, item: dict[str, Any], when: str) -> dict[str, Any]:
@@ -49,7 +61,8 @@ def fixed_height_review(review: dict | None, item: dict[str, Any], when: str) ->
     before = dict(review or {})
     note = str(before.get("note") or "").strip()
     addition = f"せい {float(item['to_m']) * 1000:.0f}mm は{item.get('because') or '見張りの答え'}による（{when[:10]} 見張りで直した）"
-    return {**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
+    return with_fixed_values({**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]},
+                             height=item["to_m"])
 
 
 def fixed_size_review(review: dict | None, item: dict[str, Any], when: str) -> dict[str, Any]:
@@ -59,7 +72,8 @@ def fixed_size_review(review: dict | None, item: dict[str, Any], when: str) -> d
     note = str(before.get("note") or "").strip()
     addition = (f"縦横 {float(item['to_w_m']) * 1000:.0f}×{float(item['to_d_m']) * 1000:.0f}mm は"
                 f"{item.get('because') or '見張りの答え'}による（{when[:10]} 見張りで直した）")
-    return {**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
+    return with_fixed_values({**before, "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]},
+                             width=item["to_w_m"], depth=item["to_d_m"])
 
 
 def height_change(member: Any, review_after: dict[str, Any], to_m: float) -> tuple[dict[str, Any], dict[str, Any]]:

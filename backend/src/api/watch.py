@@ -37,7 +37,8 @@ from src.db.models import Member, Project, User
 from src.services.operation_log_service import build_entry, log_operations
 from src.services.watches import SETTING_ANSWERS, THRESHOLD_BOUNDS, THRESHOLD_PREFIX
 from src.services.watches.fixes import (
-    SETTING_FIXES, fixed_height_review, fixed_review, fixed_size_review, height_change, new_record, saved_fixes, with_record, with_undone,
+    SETTING_FIXES, fixed_height_review, fixed_review, fixed_size_review, height_change, new_record, saved_fixes, with_fixed_values,
+    with_record, with_undone,
 )
 from src.services.watches.floor_fill import KIND as FILL_KIND
 from src.services.watches.equipment_fix import KEY as EQUIPMENT_KEY
@@ -368,7 +369,7 @@ async def post_watch_fix(
             # 記録）に、高さを独立基礎の上面までにする。中心は保存の処理が採用の高さの記録から換算し直す
             if abs(float(member.height or 0.0) - float(item["from_height_m"])) > 1e-6:
                 return _changed("直す前に柱の高さが変わりました。見落としの疑いを開き直してください")
-            after = fixed_review(before, item, now.isoformat())
+            after = with_fixed_values(fixed_review(before, item, now.isoformat()), height=item["to_height_m"])
             change = {"height": float(item["to_height_m"])}
             expected = {"height": member.height}
             entry["before_height"], entry["after_height"] = float(member.height or 0.0), float(item["to_height_m"])

@@ -223,6 +223,8 @@ async def test_fix_sets_the_dimension_line_sizes_and_undo_puts_them_back(
     assert (footing.pos_x, footing.pos_y) == (0.0, 0.0)
     review = footing.properties["input_review"]
     assert "縦横 800×1600mm は伏図の寸法線" in review["note"] and footing.is_confirmed is False
+    # 直した値の印（取込の「採用の値が読みと合わない」を、照合の印で解けるようにする・第 107 回）
+    assert review["watch_fixed_values"] == {"width": 0.8, "depth": 1.6}
     await async_db_session.refresh(project)
     assert project.calculation_stale_at is not None
     (record,) = project.settings[SETTING_FIXES]

@@ -63,6 +63,13 @@ _RECORD_PROBLEMS = {
 # 読取のどれとも合わない・入りきらなかった（field_reading_evidence.py）。ほかの印（原文・範囲・軸・値が読めなかった・
 # 候補が複数ある＝ambiguous）は、読めなかった・決まらない項目として照合の印で解決する（2026-11-12 のレビューで足した）
 _FIELD_READING_PROBLEMS = {"conflict", "declared_value_mismatch", "truncated"}
+# 2026-11-24 第 107 回（反省の台帳 47）: 「採用の値が AI の読みと合わない」（declared_value_mismatch）は取込の時の記録に
+# 残るので、人が値を読みどおりに直した後も記録の問題のまま残り、部材ごとに根拠を登録するまで階の積算が止まった
+# （イエローハットで 12 部材・約 121 手）。今の値が、その項目の AI の読み（同じ記録の field_readings）のどれか、または
+# 見張りの「直す」で入れた値（input_review の watch_fixed_values・watches/fixes.py）と合う時は、食い違いはもう無いので、
+# 人が原図と照合した印（dimensions_checked）で解決する。どれとも合わない・読みの記録が無い時は、今までどおり 1 件ずつ。
+_MISMATCH = re.compile(r"field_readings\.(width|depth|height)\.declared_value_mismatch")
+_FIXED_VALUES = "watch_fixed_values"
 
 
 def is_record_problem(code: str) -> bool:
@@ -102,7 +109,7 @@ def evidence_issues(member) -> list[dict]:
     all_candidates = {}
     candidate_paths = {}
 
-    def add(path, code, original=None, *, resolved=False, typed=False):
+    def add(path, code, original=None, *, resolved=False, typed=False, message=None):
         identity = _json([path, code, original])
         issue_id = "evidence_" + hashlib.sha256(identity.encode()).hexdigest()[:24]
         labels = {
@@ -124,8 +131,8 @@ def evidence_issues(member) -> list[dict]:
             "input_evidence.malformed": "原読取根拠の記録形式が不正です",
             "dimension_candidates.malformed": "寸法候補の記録形式が不正です",
         }
-        text = labels.get(code, str(code))
-        if typed and not label_reading and code not in _OWN_INPUT_CODES:
+        text = message or labels.get(code, str(code))
+        if message is None and typed and not label_reading and code not in _OWN_INPUT_CODES:
             # 従来の読み方の部材で、人が原図と照合した印で解決する項目（確認 C）。何をすれば解決するかを添える
             if code == "name":
                 text = "AI が符号を読めていません。図面で確かめて、違えば直してください"
@@ -228,6 +235,26 @@ def evidence_issues(member) -> list[dict]:
             return checked_by_person(code)
         return False, False
 
+    def mismatch_settled(code, raw):
+        """declared_value_mismatch の印で、今の値が読みか見張りの答えと合う時は (解決したか, 文)。合わなければ None"""
+        found = _MISMATCH.fullmatch(code)
+        current = _value(member, found.group(1)) if found else None
+        if not _positive(current):
+            return None
+        field = found.group(1)
+        from src.services.field_reading_evidence import normalize_field_readings
+
+        readings, _ = normalize_field_readings(raw.get("field_readings"))
+        read = [r["canonical_value"] for r in readings if r["field"] == field and _positive(r["canonical_value"])]
+        fixed = _dict(review.get(_FIXED_VALUES)).get(field)
+        if not any(math.isclose(float(current), float(v), rel_tol=0, abs_tol=1e-9)
+                   for v in read + ([fixed] if _positive(fixed) else [])):
+            return None
+        label = {"width": "幅", "depth": "奥行", "height": "高さ"}[field]
+        return review.get("dimensions_checked") is True, (
+            f"AI が書いた{label}は自分の読みと合っていませんでした。今の{label} {float(current):g}m は読みか見張りの答えと"
+            "合うので、原図と照合して確認すると解決します")
+
     def inspect(raw, path):
         if raw is None:
             return
@@ -285,6 +312,10 @@ def evidence_issues(member) -> list[dict]:
                 len(values) > 1 for values in groups.values()
             ):
                 continue  # The structured candidate conflict already identifies this item.
+            settled = mismatch_settled(code, raw)
+            if settled is not None:
+                add(path, code, entry, resolved=settled[0], typed=True, message=settled[1])
+                continue
             typed, resolved = typed_resolution(code, candidates)
             add(path, code, entry, resolved=resolved, typed=typed)
 
