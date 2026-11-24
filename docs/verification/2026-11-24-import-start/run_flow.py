@@ -29,13 +29,16 @@ import asyncio, json
 from uuid import UUID
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from src.config import settings
-from src.db.models import Project
+from sqlalchemy import select
+from src.db.models import Project, User
 from src.services.settings_service import SettingsService
 async def main():
     engine = create_async_engine(settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://"))
     async with async_sessionmaker(engine, expire_on_commit=False)() as db:
         project = await db.get(Project, UUID(PID_))
-        await SettingsService.set_secret(db, project.organization_id, SettingsService.ai_setting_keys()[0], "synthetic-not-a-key")
+        user = (await db.scalars(select(User).where(User.email == EMAIL_))).one()
+        await SettingsService.set_secret(
+            db, project.organization_id, SettingsService.ai_setting_keys()[0], "synthetic-not-a-key", user.id)
         await db.commit()
     await engine.dispose()
 asyncio.run(main())
@@ -62,7 +65,10 @@ def main():
     folder = uploads / "drawings" / case["pid"]
     folder.mkdir(mode=0o700, parents=True)
     shutil.copyfile(case["drawing"][0], folder / case["drawing"][1])
-    shutil.copyfile(case["drawing"][0], V.SCRATCH / "foundation-plan.pdf")
+    # 取り込む図面: 構造図一式の基礎伏図の 1 頁だけを抜いた PDF（図名の文字で伏図と決まる。イエローハットの頁は図名の文字が
+    # 無く AI の判定が要るので、外へ出ない網では「判定できず」になる）
+    subprocess.run(["pdfseparate", "-f", "37", "-l", "37", str(V.CASES["gifu"]["drawing"][0]),
+                    str(V.SCRATCH / "foundation-plan.pdf")], check=True)
     E.UPLOADS = uploads
     try:
         with open(W.LOGS / f"is-{args.stage}-up.log", "w") as handle, contextlib.redirect_stdout(handle):
@@ -72,7 +78,8 @@ def main():
         code = (W.USER_CODE.replace("PID_", json.dumps(case["pid"])).replace("EMAIL_", json.dumps(email))
                 .replace("PASSWORD_", json.dumps(password)))
         E.sh(["docker", "exec", "-i", E.N["api"], "python", "-B", "-"], stdin=code)
-        E.sh(["docker", "exec", "-i", E.N["api"], "python", "-B", "-"], stdin=KEY_CODE.replace("PID_", json.dumps(case["pid"])))
+        E.sh(["docker", "exec", "-i", E.N["api"], "python", "-B", "-"], stdin=(KEY_CODE.replace("PID_", json.dumps(case["pid"]))
+                                                                               .replace("EMAIL_", json.dumps(email))))
         W.private(V.SCRATCH / "credentials.json", {"email": email, "password": password})
         assert W.ui_up(tag, api_ip), "画面のコンテナが起きない"
         job = {"stage": args.stage, "pid": case["pid"], "origin": f"http://localhost:{W.UI_PORT}",

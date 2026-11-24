@@ -77,10 +77,10 @@ def derive_next_action(items: list[dict]) -> dict:
         if pending:
             readable = pending["plan_pages"] + pending["schedule_pages"] + pending["column_key_pages"]
             return {"key": "resume_import", "target": "import_wizard", **resume,
-                    "label_ja": "図面の読み取りを始める（頁の判定は済み）",
-                    "hint_ja": f"「{pending['filename']}」の頁の判定は済んでいます。" + (
-                        "続きを開いて、読み取りを始めてください" if readable
-                        else "伏図と判定できた頁がないので、続きを開いて頁の種類を選んでください")}
+                    "label_ja": "図面の読み取りを始める（頁の判定は済み）" if readable else "頁の種類を選んで、図面を読み取る",
+                    "hint_ja": f"「{pending['filename']}」の頁の判定は済んでいます。続きを開いて、読み取りを始めてください"
+                    if readable else f"「{pending['filename']}」に、伏図と判定できた頁がありません。"
+                                     "続きを開いて、頁の種類を選んでください"}
         return {"key": "import_plan", "target": "import_wizard",
                 "label_ja": "伏図を取り込む",
                 "hint_ja": "伏図から部材を取り込むと積算できるようになります。"

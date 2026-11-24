@@ -84,6 +84,14 @@ class TestDeriveNextAction:
         assert action["drawing_id"] == "d-1"
         assert "読み取り" in action["label_ja"] and "基礎伏図.pdf" in action["hint_ja"]
 
+    def test_resume_without_readable_pages_asks_for_page_roles(self):
+        """伏図と判定できた頁が無い（判定できなかった）図面は「判定は済み」と言わず、頁の種類を選ぶ所へ"""
+        items = [_item("drawing_stored", "ok", pending_import={**PENDING, "plan_pages": 0}),
+                 _item("schedule", "warning", schedule_pages=0), _item("members", "error")]
+        action = derive_next_action(items)
+        assert action["key"] == "resume_import" and action["drawing_id"] == "d-1"
+        assert "済み" not in action["label_ja"] and "頁の種類" in action["hint_ja"]
+
     def test_resume_is_not_the_next_action_once_members_exist(self):
         """部材がある案件では、別の図面の途中の目印が積算を押しのけない"""
         items = [_item("drawing_stored", "ok", pending_import=PENDING),
