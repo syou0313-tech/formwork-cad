@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
@@ -47,6 +47,28 @@ from src.api import (
 setup_logging()
 logger = get_logger(__name__)
 
+SECURITY_HEADERS = {
+    # 公開のこのホストだけに適用する。HTTP のローカル接続はリダイレクトしない。
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+
+def secure_response(response: Response) -> Response:
+    for name, value in SECURITY_HEADERS.items():
+        response.headers[name] = value
+    if "x-powered-by" in response.headers:
+        del response.headers["x-powered-by"]
+    return response
+
+
+async def secure_unhandled_exception_handler(request: Request, exc: Exception):
+    # 予期しない 500 は HTTP ミドルウェアの外側で作られるので、ここでも付ける。
+    return secure_response(await unhandled_exception_handler(request, exc))
+
+
 # App Setup
 app = FastAPI(
     title="Formwork CAD API",
@@ -68,7 +90,7 @@ app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(DBAPIError, db_api_error_handler)
 app.add_exception_handler(PoolTimeoutError, pool_timeout_handler)
-app.add_exception_handler(Exception, unhandled_exception_handler)
+app.add_exception_handler(Exception, secure_unhandled_exception_handler)
 
 
 # CORS Middleware
@@ -125,7 +147,9 @@ async def log_requests(request: Request, call_next):
             extra=log_data
         )
         
-        return response
+        # CORS の事前確認・通常のエラー・ストリームもこの経路を通る。
+        # 応答本文や複数の Set-Cookie を作り直さず、対象ヘッダだけを更新する。
+        return secure_response(response)
     except Exception as e:
         process_time = (time.time() - start_time) * 1000
         logger.error(f"Request failed: {str(e)}", extra={

@@ -2,6 +2,17 @@
 
 反映の実行は秘書室（翔さんの許可の後）。ループは隔離環境の予行と、この 1 枚まで。問いは `decisions.md` の `### 問 C-001`。
 
+## 2026-11-24 W3-d: 安全のための応答ヘッダ（条件 4・未反映）
+
+- `codex/guard`。画面とAPIに HSTS（`max-age=31536000`）・`X-Content-Type-Options: nosniff`・`X-Frame-Options: DENY`・`Referrer-Policy: strict-origin-when-cross-origin` を追加し、`x-powered-by` を除去。APIの通常応答・CORSの事前確認・500・ストリームも対象。既存のCORS・Cookieの設定は維持。
+- 先行試験はAPIが **終了値1・1 failed**（最初で停止）、画面設定が **終了値1・1 failed / 1 passed**、事後確認が **終了値1・12件、1 failure / 5 errors**。実装後はAPI関連4対象 **終了値0・60 passed・12.43秒**、画面設定 **終了値0・2 passed**、事後確認 **終了値0・12 tests OK**。
+- APIの命令: `flock /home/syou/.claude/autorun/heavy.lock python3 /home/syou/reports/autorun/formwork-cad/lanes/guard/W3-cd-run-tests.py guardheadersgreen tests/test_security_headers.py tests/test_auth.py tests/test_health_and_conflicts.py tests/test_error_handling.py`。既存の `run_ci_backend.py` を使い、共通試験履歴の書込先だけ報告先へ転送した。
+- 画面の命令: `node --test frontend/next.config.test.mjs`（Node 22.23.4・依存導入不要）。事後確認: 共通ロック下の外部接続なしコンテナで `python -B -m unittest discover -s /repo/docs/verification/c7-deploy-prep -p 'test_*deploy.py'`。この2つは既存の自動試験収集の外なので、幹でも明示実行する。
+- `rg -n -i '\biframe\b|\bframeElement\b' frontend/src` は **終了値1・一致0件**。CORSの許可/拒否、複数Cookie、既存ログイン・ログアウト、200/401/404/405/422/500、ストリームの応答を試験した。公開6コンテナの識別子・イメージID・起動時刻・状態は前後一致、今回の隔離コンテナ・ネットワークの残り0。
+- `c7_deploy.py` の事後確認は **18→19項目**。追加は `public_security_headers`。公開の `/login` と `/api/health` にHEADを送り、対象ヘッダだけを記録する。GET専用のAPIは405＋`Allow: GET`を許すが、既存のGETの200確認も必須。転送・欠落・重複・誤値・通信失敗・`x-powered-by`の残存は不合格。
+- 未検証: 公開URLでの実際のHEAD、統合した画面のビルドと実画面、幹の全体試験・予行・反映。今回は画面設定を読む試験を指定された範囲で実施。公開操作・外部AI送信・課金は行っていない。
+- 報告・命令・生の記録: `/home/syou/reports/autorun/formwork-cad/lanes/guard/W3-cd.md` と同じフォルダ。引き継ぎと共通試験履歴への転記は幹へ依頼。
+
 ## 2026-11-24 W3-c: 退避の写し（条件 4・未反映）
 
 - `codex/guard`（着手時 `c3e1e8c`）。日次のDB・図面原本の成功後、指定先へ一組で写す。SHA-256照合後に世代を確定し、自分の完成した組だけ14世代を保持。失敗は理由と既存と同じ形式の通知を残し、本体の成功を維持する。

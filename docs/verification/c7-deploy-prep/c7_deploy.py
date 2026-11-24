@@ -15,7 +15,9 @@ import json
 import subprocess
 import sys
 import time
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
+from urllib.parse import urlsplit
 
 BASE_TOOL = Path("/home/syou/worktrees/formwork-cad/wall-bands/docs/verification/2026-11-11-quantity-options/deploy.py")
 spec = importlib.util.spec_from_file_location("deploy_base", BASE_TOOL)
@@ -256,6 +258,42 @@ def apply(report):
     D.say(step="frontend", ready=True)
 
 
+def public_security_headers(url, statuses):
+    """公開入口へ HEAD。転送を追わず、Cookie 等は報告へ残さない。"""
+    expected = {
+        "strict-transport-security": "max-age=31536000",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "referrer-policy": "strict-origin-when-cross-origin",
+    }
+    connection = None
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("HTTPS URL required")
+        connection = HTTPSConnection(parsed.hostname, parsed.port or 443, timeout=25)
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        connection.request("HEAD", path, headers={"ngrok-skip-browser-warning": "true"})
+        response = connection.getresponse()
+        headers = {}
+        for key, value in response.getheaders():
+            key = key.lower()
+            if key in {*expected, "x-powered-by", "allow"}:
+                headers.setdefault(key, []).append(value)
+        # FastAPI の GET 専用経路は HEAD に 405 を返す。GET の健全性は別項目で検査済み。
+        allowed = response.status != 405 or "GET" in ",".join(headers.get("allow", [])).replace(" ", "").split(",")
+        return {"status": response.status, "headers": headers,
+                "ok": response.status in statuses and allowed and "x-powered-by" not in headers
+                and all(headers.get(key) == [value] for key, value in expected.items())}
+    except (OSError, ValueError, HTTPException) as error:
+        return {"ok": False, "error": type(error).__name__}
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 def postcheck(report):
     pre = report["preflight"]
     before = pre["before"]
@@ -279,6 +317,11 @@ def postcheck(report):
                         "public": D.http(D.PUBLIC_HEALTH)["status"], "login_page": D.login_ok()}
     checks["health_all_200"] = (report["health"]["backend"] == report["health"]["frontend_proxy"]
                                 == report["health"]["public"] == 200 and report["health"]["login_page"])
+    report["public_security_headers"] = {
+        "frontend": public_security_headers(D.PUBLIC_HEALTH.removesuffix("/api/health") + "/login", (200,)),
+        "api": public_security_headers(D.PUBLIC_HEALTH, (200, 405)),
+    }
+    checks["public_security_headers"] = all(item["ok"] for item in report["public_security_headers"].values())
     report["celery"] = state = D.celery_state()
     checks["api_reaches_worker"] = state["nodes"] == 1 and state["pong"]
     checks["worker_tasks_kept"] = set(pre["celery_before"]["registered"]) <= set(state["registered"])

@@ -4,6 +4,8 @@ import copy
 import json
 import subprocess
 import unittest
+from http.client import HTTPException
+from urllib.parse import urlsplit
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -48,11 +50,14 @@ class Postcheck(unittest.TestCase):
         helper.login_ok.return_value = True
         helper.celery_state.return_value = self.worker
         helper.queue_state.return_value = {"queued": 0, "db_tasks": 0}
+        helper.PUBLIC_HEALTH = "https://example.invalid/api/health"
+        self.header_probe = Mock(return_value={"ok": True})
         space = {
             "D": helper, "SERVICES": self.services, "SCHEMA": "schema",
             "BACKEND_IMAGE": "image", "NEW_FRONT_ID": "image", "TARGET": "target",
             "subprocess": SimpleNamespace(run=run), "table_counts": lambda: {"projects": 1},
             "watch_all_projects": lambda: {"projects": 1, "errors": 0},
+            "public_security_headers": self.header_probe,
         }
         exec(compile(ast.Module(body=body, type_ignores=[]), "c7_deploy", "exec"), space)
         self.postcheck = space["postcheck"]
@@ -102,6 +107,72 @@ class Postcheck(unittest.TestCase):
         self.logs["celery"].stdout = ""
         with self.assertRaisesRegex(AssertionError, "logs_clean_since_start"):
             self.postcheck(self.report)
+
+    def test_public_headers_are_checked_for_frontend_and_api(self):
+        self.postcheck(self.report)
+        self.assertTrue(self.report["checks"]["public_security_headers"])
+        self.assertEqual(self.header_probe.call_args_list, [
+            unittest.mock.call("https://example.invalid/login", (200,)),
+            unittest.mock.call("https://example.invalid/api/health", (200, 405)),
+        ])
+
+    def test_failed_header_check_rejects_postcheck(self):
+        self.header_probe.side_effect = [{"ok": True}, {"ok": False}]
+        with self.assertRaisesRegex(AssertionError, "public_security_headers"):
+            self.postcheck(self.report)
+
+
+class PublicSecurityHeadersTests(unittest.TestCase):
+    def setUp(self):
+        tree = ast.parse(Path(__file__).with_name("c7_deploy.py").read_text())
+        body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                and node.name == "public_security_headers"]
+        self.connection = Mock()
+        self.factory = Mock(return_value=self.connection)
+        self.response = self.connection.getresponse.return_value
+        self.response.status = 200
+        self.headers = [
+            ("Strict-Transport-Security", "max-age=31536000"),
+            ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "strict-origin-when-cross-origin"),
+            ("Set-Cookie", "must-never-be-reported"),
+        ]
+        self.response.getheaders.side_effect = lambda: self.headers
+        space = {"HTTPSConnection": self.factory, "urlsplit": urlsplit, "HTTPException": HTTPException}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "c7_deploy", "exec"), space)
+        self.probe = space["public_security_headers"]
+
+    def test_head_request_and_allowlisted_report(self):
+        result = self.probe("https://example.invalid/login", (200,))
+        self.assertTrue(result["ok"])
+        self.connection.request.assert_called_once_with(
+            "HEAD", "/login", headers={"ngrok-skip-browser-warning": "true"})
+        self.connection.close.assert_called_once()
+        self.assertNotIn("must-never-be-reported", json.dumps(result))
+
+    def test_missing_wrong_duplicate_and_powered_headers_fail(self):
+        good = list(self.headers)
+        for headers in (good[1:], good + [("X-Powered-By", "")],
+                        good + [("X-Frame-Options", "SAMEORIGIN")],
+                        [(key, "max-age=0" if key == "Strict-Transport-Security" else value)
+                         for key, value in good]):
+            with self.subTest(headers=headers):
+                self.headers = headers
+                self.assertFalse(self.probe("https://example.invalid/login", (200,))["ok"])
+
+    def test_api_head_405_requires_get_allow_and_headers(self):
+        self.response.status = 405
+        self.assertFalse(self.probe("https://example.invalid/api/health", (200, 405))["ok"])
+        self.headers.append(("Allow", "GET"))
+        self.assertTrue(self.probe("https://example.invalid/api/health", (200, 405))["ok"])
+
+    def test_redirect_or_network_failure_is_not_success(self):
+        self.response.status = 302
+        self.assertFalse(self.probe("https://example.invalid/login", (200,))["ok"])
+        self.connection.request.side_effect = OSError("private network detail")
+        result = self.probe("https://example.invalid/login", (200,))
+        self.assertFalse(result["ok"])
+        self.assertNotIn("private network detail", json.dumps(result))
 
 
 if __name__ == "__main__":
