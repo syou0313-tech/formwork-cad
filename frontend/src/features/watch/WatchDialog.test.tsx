@@ -499,6 +499,7 @@ describe('見落としの疑いの画面', () => {
         } as never);
         render(<WatchDialog />);
         const form = await screen.findByTestId('watch-walls');
+        expect(form.textContent).toContain('断面の図か、別の図面（矩計図・意匠図）で数えた腰壁・立上りを入れて作る');
         const create = within(form).getByTestId('watch-walls-create') as HTMLButtonElement;
         expect((within(form).getByLabelText('1 行目の階') as HTMLSelectElement).value).toBe('f1');
         expect((within(form).getByLabelText('1 行目の名前') as HTMLInputElement).value).toBe('腰壁');

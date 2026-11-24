@@ -79,6 +79,9 @@ def test_a_plan_page_with_section_views_and_no_walls_is_asked_without_an_amount(
     assert row.low_m2 is None and row.high_m2 is None
     assert "A-A・B-B・C-C" in row.title and "1F" in row.title
     assert "部材 4 個" in row.evidence
+    # 断面の図に描かれていることを先に案内する（「描かれていない」と言い切らない・反省の台帳 52）
+    assert "断面の図に「土間の上に立つ細い四角と高さの寸法」だけで描かれ" in row.evidence
+    assert "この断面の図にも伏図にも描かれず" not in row.evidence
     assert {o.value: o.resolves for o in row.options} == {"add": False, "elsewhere": False, "none": True, "separate": True}
     assert [c["result"] for c in checks] == ["suspect"]
 

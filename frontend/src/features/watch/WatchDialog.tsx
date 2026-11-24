@@ -743,7 +743,7 @@ function wallArea(row: WallRow): number {
     return wallRowValid(row) ? (mm(row.length) * mm(row.height) / 1000) * 2 : 0;
 }
 
-/** 伏図の頁の断面の図の質問の答えの欄（決定 16・2026-11-24）。別の図面（矩計図・意匠図）で数えた腰壁・立上りの
+/** 伏図の頁の断面の図の質問の答えの欄（決定 16・2026-11-24）。断面の図か別の図面（矩計図・意匠図）で数えた腰壁・立上りの
  *  階・名前・長さ（m）・高さ・厚さ（mm）・側面の区分を入れて、両面の型枠の壁を作る。位置はサーバーが仮に置く
  *  （型枠は長さ×高さ×2 面で位置によらない。読取確認で確かめる） */
 function WallAnswerForm({ floorIds, disabled, onCreate }: {
@@ -772,7 +772,7 @@ function WallAnswerForm({ floorIds, disabled, onCreate }: {
     return (
         <div className="mt-1.5 rounded border border-gray-700 px-2 py-1.5" data-testid="watch-walls">
             <p className="leading-snug text-gray-200">
-                別の図面（矩計図・意匠図）で数えた腰壁・立上りを入れて作る（長さは m・高さと厚さは mm。型枠は長さ×高さ×2 面）
+                断面の図か、別の図面（矩計図・意匠図）で数えた腰壁・立上りを入れて作る（長さは m・高さと厚さは mm。型枠は長さ×高さ×2 面）
             </p>
             <table className="mt-1 border-separate border-spacing-x-1 border-spacing-y-0.5">
                 <thead className="text-gray-400">
