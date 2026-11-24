@@ -74,8 +74,10 @@ FAST_SAFE = (
     "backend/src/services/slab_legend.py",
     # 手で動かす道具（backend/scripts。製品の API・処理担当からは呼ばれない。起動は src/scripts を使う）
     "backend/scripts/",
-    # 部材の値の出どころ（読むだけ・2026-11-24 根拠の計画の段 1）。数量・入力の列を書き換えない
-    "backend/src/services/value_sources.py", "backend/src/api/value_sources.py",
+    # 部材の値の出どころ（読むだけ・2026-11-24 根拠の計画の段 1・段 2）。数量・入力の列を書き換えない
+    "backend/src/services/value_sources.py", "backend/src/api/value_sources.py", "backend/src/services/evidence_report.py",
+    # 保存された控除の内訳を読み出すだけの部品（画面の控除の内訳と、帳票の「控除の相手」。計算からは呼ばれない）
+    "backend/src/services/audit_service.py",
     # 質問の一覧（2026-11-22 C4・読むだけの入口の段の表。見張りの種類を段へ写すだけで数量の列を書き換えない）
     "backend/src/services/question_list.py",
 )
@@ -84,6 +86,7 @@ sys.path.insert(0, str(HERE))
 import face_class_answers  # noqa: E402
 import evidence_coverage  # noqa: E402
 import line_gaps  # noqa: E402
+import report_evidence  # noqa: E402
 from line_gaps import CLASS_NAMES, CONVENTIONAL, LOCATION_NAMES  # noqa: E402
 CLASS_ORDER = list(CLASS_NAMES)
 # 手計算の入力: 部材の入力の形（製品が計算に使うのと同じ列）と開口の入力（2026-11-19・手計算が壁の開口を読む）。製品の計算の結果は使わない
@@ -1688,8 +1691,10 @@ def evidence(url, token, pid, rows):
     theirs = {g["group"]: {"members": g["members"], "area_m2": f"{g['area_m2']:.2f}"} for g in body["summary"]["groups"]}
     totals = [g for g in mine if mine[g]["members"] != theirs[g]["members"]
               or abs(Decimal(mine[g]["area_m2"]) - Decimal(theirs[g]["area_m2"])) > Decimal("0.05")]
+    reports = report_evidence.measure(lambda path: E.call(url, token, "GET", path, timeout=600), pid, found, mine,
+                                      {r["id"]: r["adopted"] for r in rows})
     return dict(groups=mine, product_groups=theirs, values=body["summary"]["values"], differ=len(differs), totals_differ=totals,
-                detail=differs[:50])
+                reports=reports, detail=differs[:50])
 
 
 def self_flagged(url, token, pid, answer):
@@ -2050,7 +2055,7 @@ def failed(record):
         return True
     # 値の出どころが、製品の部品と製品のコードを使わない数え方で違う（2026-11-24）
     proof = record.get("evidence") or {}
-    if proof.get("differ") or proof.get("totals_differ"):
+    if proof.get("differ") or proof.get("totals_differ") or (proof.get("reports") or {}).get("differs"):
         return True
     return bool(members["mismatch"] or members["no_value"] or members["not_in_handcalc"])
 
@@ -2114,6 +2119,10 @@ def print_table(records):
                               for code, label in zip(evidence_coverage.GROUP, evidence_coverage.GROUP_JA))
             print(f"    値の根拠: {parts} ／ 製品の部品と独立の数え方の違い {proof['differ']} 部材"
                   + (f"・組の合計の違い {proof['totals_differ']}" if proof["totals_differ"] else ""))
+            reports = proof.get("reports")
+            if reports:   # 2026-11-24（段 2）: 実際に出した Excel・PDF の根拠の行を、独立の数え方と比べる
+                print(f"    帳票の根拠: 内訳書 {reports['breakdown_seconds']} 秒・Excel {reports['excel_seconds']} 秒・根拠書 "
+                      f"{reports['pdf_seconds']} 秒 ／ 違い {reports['differs'] or '0'}")
         asks = r.get("wall_answer_asks")
         if asks:   # 段A の A-5（2026-11-19 第 21 回）: 作れなかった区間の上限と、同じ不足を数える地上の壁の見張りを並べる
             walls = [d for d in (flagged.get("detail") or []) if d.get("kind") == "expected_walls"]

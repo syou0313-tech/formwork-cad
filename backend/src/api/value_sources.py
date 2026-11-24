@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Project, User
+from src.services.calculation_service import CalculationService
+from src.services.evidence_report import report_areas, with_areas
 from src.services.value_sources import load_rows, summarize
 
 router = APIRouter()
@@ -44,5 +46,7 @@ async def get_value_sources(
         if len(rows) != len(set(member_id)):
             raise HTTPException(status_code=404, detail="部材が見つかりません")
         return {"summary": None, "members": rows}
-    rows = await load_rows(db, project_id, project.settings)
+    # 面積は帳票と同じ採用値（未計算の部材は None）。保存された古い値を数量として数えない
+    calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False)
+    rows = with_areas(await load_rows(db, project_id, project.settings), report_areas(calculation))
     return {"summary": summarize(rows, weak_limit), "members": rows if all_members else []}

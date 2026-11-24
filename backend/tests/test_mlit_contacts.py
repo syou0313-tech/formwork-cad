@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from src.db import geometry_hash
 from src.db.models import Floor, Member, Opening, Project
-from src.services.audit_service import _contact_consistency, _contact_rows
+from src.services.audit_service import contact_consistency, contact_rows
 from src.services.calculation_constants import CalculationMode
 from src.services.calculation_scope_review import project_calculation_scope
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
@@ -361,8 +361,8 @@ async def test_overlapping_slabs_deduct_the_union_not_the_sum(
     bd = breakdown[str(beam.id)]
     assert bd["contact_deduction"] == .4
     assert bd["overlap_removed_amount"] == .2
-    rows = _contact_rows(bd, 1.0)
-    _, matches, note = _contact_consistency(rows, bd["contact_deduction"], bd)
+    rows = contact_rows(bd, 1.0)
+    _, matches, note = contact_consistency(rows, bd["contact_deduction"], bd)
     assert matches is False  # 元の各接触面積を隠さず重複分の説明を返す。
     assert "和集合" in note
     assert all("1㎡免除の対象外" in r["judgement"] for r in rows if r["deducted"])
@@ -387,8 +387,8 @@ async def test_overlapping_slabs_of_one_type_keep_the_overlap_in_the_first_slab(
     bd = breakdown[str(beam.id)]
     assert bd["contact_deduction"] == .4
     assert bd["overlap_removed_amount"] == 0
-    rows = _contact_rows(bd, 1.0)
-    total, matches, _ = _contact_consistency(rows, bd["contact_deduction"], bd)
+    rows = contact_rows(bd, 1.0)
+    total, matches, _ = contact_consistency(rows, bd["contact_deduction"], bd)
     assert matches is True and total == .4
     assert sorted(c["contact_area"] for c in bd["contacts"]
                   if c["deduction_rule"] == "mlit_beam_slab_first") == [.1, .3]
@@ -408,7 +408,7 @@ async def test_later_part_is_not_deducted_again_in_standard_mode(
     areas, breakdown = await _calculate(async_db_session, project, [beam, slab], mode)
     assert areas[beam.id] == expected_beam
     assert areas[slab.id] == expected_slab
-    rows = _contact_rows(breakdown[str(slab.id)], 1.0)
+    rows = contact_rows(breakdown[str(slab.id)], 1.0)
     if mode == CalculationMode.STANDARD:
         assert any(c.get("deduction_rule") == "mlit_beam_slab_first" and c["deducted"]
                    for c in breakdown[str(beam.id)]["contacts"])

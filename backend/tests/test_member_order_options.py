@@ -479,8 +479,8 @@ async def test_formula_a_reads_the_two_new_settings(async_db_session, test_organ
 
 def test_deduction_review_names_the_wall_structure_rules():
     """控除内訳（AuditService）の判定の文も、壁式構造の 2 つの規則を名指しする"""
-    from src.services.audit_service import _contact_rows
-    rows = _contact_rows({"contacts": [
+    from src.services.audit_service import contact_rows
+    rows = contact_rows({"contacts": [
         {"other_name": "S1", "contact_area": 0.84, "deducted": True, "deduction_rule": "mlit_wall_slab_first"},
         {"other_name": "W1", "contact_area": 0.8, "deducted": True, "deduction_rule": "mlit_wall_slab_inner"},
     ]}, 1.0)

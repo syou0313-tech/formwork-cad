@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
+from src.services.evidence_report import attach_evidence, member_lines, summary_lines
 from src.services.export_notice import report_notice, row_is_excluded, row_review_note, watch_report_lines
 from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.utils.jis_round import jis_round
@@ -156,6 +157,9 @@ class AuditReportService:
         # 書き換わっていた（＝提出した数量の証跡が出力のたびに変わる）。
         # 未計算なら QuantityReadService が 409 を上げる（黙って計算しない）。
         calc_result = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
+        calc_result = await attach_evidence(db, project_id, calc_result)
+        evidence = calc_result.get("evidence") or {}
+        evidence_lines = {row["id"]: member_lines(row) for row in evidence.get("rows") or []}
         results = calc_result.get("results", []) or []
         summary = calc_result.get("summary", {}) or {}
 
@@ -301,6 +305,8 @@ class AuditReportService:
                 "deduction": deduction,
                 "net_area": net_area,
                 "basis_lines": basis,
+                # 部材の値の出どころ（2026-11-24・根拠の計画の段 2）。数量とは別の欄で、数量を変えない
+                "evidence_lines": evidence_lines.get(member_id, []),
                 "reference_lines": reference,
             })
 
@@ -361,6 +367,8 @@ class AuditReportService:
             "report_notice": notice,
             # 見張りの結果（確かめた項目と見落としの疑い・2026-11-12）
             "watch": calc_result.get("watch"),
+            # 値の根拠のまとめ（組ごとの部材の数と㎡・2026-11-24）
+            "evidence_summary": summary_lines(evidence),
             "members": members,
             "cover_total": cover_total,
             "detail_total": detail_total,
@@ -607,6 +615,25 @@ class AuditReportService:
                     c.setFont(FONT_GOTHIC, 9)  # 改ページでフォント指定が戻るため再設定
             y -= 4 * mm
 
+        # 値の根拠（組ごとの部材の数と㎡・2026-11-24）。数量の内訳でなく、値を資料まで辿れるかの内訳
+        if data.get("evidence_summary"):
+            if y < 45 * mm:
+                y = new_page()
+            c.setFont(FONT_GOTHIC, 11)
+            c.drawString(margin_left, y, "値の根拠（部材の値を資料・記載・人の答えまで辿れるか）:")
+            y -= 6 * mm
+            c.setFont(FONT_GOTHIC, 9)
+            for line in data["evidence_summary"]:
+                for chunk in _wrap(line, 44):
+                    if y < 20 * mm:
+                        y = new_page()
+                        c.setFont(FONT_GOTHIC, 9)
+                    c.drawString(margin_left + 10 * mm, y, chunk)
+                    y -= line_height
+            y -= 4 * mm
+            if y < 30 * mm:
+                y = new_page()
+
         # 型枠区分別。特殊型枠7種は by_classification から除外されているため、
         # ここだけを刷ると表紙合計と合わない集計ブロックが同じPDFに残る。
         # 特殊型枠を続けて刷り、最後に両者の和と表紙合計の一致を明記する
@@ -710,6 +737,14 @@ class AuditReportService:
             y -= line_height
 
             for line in m["basis_lines"]:
+                for chunk in _wrap(f"  {line}"):
+                    if y < 20 * mm:
+                        y = new_page()
+                        c.setFont(FONT_GOTHIC, 9)
+                    c.drawString(margin_left + 5 * mm, y, chunk)
+                    y -= line_height
+
+            for line in m["evidence_lines"]:
                 for chunk in _wrap(f"  {line}"):
                     if y < 20 * mm:
                         y = new_page()

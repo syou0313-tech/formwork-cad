@@ -17,6 +17,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -346,6 +347,9 @@ async def export_calculation(
         result["watch"] = await run_watches(db, project)
         result["calculation_rule_notes"] = with_watch_conditions(report_rule_notes(project), result["watch"],
                                                                  approved=result["report_status"] == "approved")
+        if format == "excel":   # 値の根拠と控除の相手の別紙（2026-11-24・根拠の計画の段 2）
+            from src.services.evidence_report import attach_evidence
+            await attach_evidence(db, project_id, result, contacts=True)
     except AppError:
         raise
     except Exception:
@@ -363,7 +367,8 @@ async def export_calculation(
                      **stale_headers}
         )
     elif format == 'excel':
-        output = ExportService.export_excel(result)
+        # 根拠の別紙は部材が多いと数秒かかる。書き出しの間、ほかの要求を止めない（2026-11-24）
+        output = await run_in_threadpool(ExportService.export_excel, result)
         return StreamingResponse(
             iter([output.getvalue()]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

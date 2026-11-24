@@ -145,8 +145,8 @@ async def test_upstand_where_an_earlier_member_occupies_the_gap_band(async_db_se
 def test_an_insertion_partner_contact_without_an_area_is_not_shown_as_undetermined():
     """差し込みの相手との接触は、接触の面積が解けなくても（SFCGAL の判定不能）相手の中の範囲で数えない。
     監査の画面は「判定不能」と出さず、規則の文を出す（2026-11-14 レビュー）。ほかの面積の無い接触は今までどおり判定不能"""
-    from src.services.audit_service import _contact_rows
-    rows = _contact_rows({"contacts": [
+    from src.services.audit_service import contact_rows
+    rows = contact_rows({"contacts": [
         {"other_name": "G1", "contact_area": None, "deducted": False, "undetermined": False,
          "deduction_rule": "mlit_insertion_covered"},
         {"other_name": "S1", "contact_area": None, "deducted": False, "undetermined": True},

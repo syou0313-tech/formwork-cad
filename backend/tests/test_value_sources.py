@@ -297,10 +297,10 @@ async def _seed(db, org, user):
     ai = {**base["ai"], "plan_read": {"input_evidence": base["ai"]["plan_evidence"]}}
     ai.pop("plan_evidence")
     read = Member(id=uuid4(), floor_id=floor.id, type="FGB", name="FG1", width=9.5, depth=0.4, height=0.75, pos_x=0, pos_y=0,
-                  pos_z=-0.575, offset_z=-0.575, formwork_area=14.25, formwork_area_sfcgal=13.5, source_drawing_id=drawing.id,
+                  pos_z=-0.575, offset_z=-0.575, formwork_area=14.25, formwork_area_sfcgal=13.5, concrete_volume=2.85, source_drawing_id=drawing.id,
                   source_page=1, source_bbox=[0.1, 0.1, 0.3, 0.2], ai_extracted=ai)
     bare = Member(id=uuid4(), floor_id=floor.id, type="WAL", name="W1", width=3.0, depth=0.2, height=2.5, pos_x=0, pos_y=0,
-                  pos_z=1.25, offset_z=1.25, formwork_area=15.0)
+                  pos_z=1.25, offset_z=1.25, formwork_area=15.0, concrete_volume=1.5)
     gone = Member(id=uuid4(), floor_id=floor.id, type="WAL", name="W9", width=3.0, depth=0.2, height=2.5, pos_x=0, pos_y=0,
                   pos_z=1.25, formwork_area=15.0, is_deleted=True)
     for rows in ([project], [floor, drawing], [read, bare, gone]):

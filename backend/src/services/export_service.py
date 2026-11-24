@@ -9,6 +9,7 @@ from shapely import wkt
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from src.services.calculation_constants import calculation_rule_notes
+from src.services.evidence_report import append_evidence_sheets
 from src.services.export_notice import (
     append_watch_sheet, report_notice, row_is_excluded, row_review_note, watch_report_lines,
 )
@@ -76,6 +77,7 @@ class ExportService:
                     ws.column_dimensions[letter].width = min(70, max(18, max(len(str(c.value or "")) for c in col) * 1.6))
                     for cell in col:
                         cell.alignment = Alignment(vertical="top", wrap_text=True)
+            append_evidence_sheets(writer.book, result_data)   # 値の根拠と控除の相手（2026-11-24・根拠の計画の段 2）
         output.seek(0)
         return output
 

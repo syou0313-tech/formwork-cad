@@ -58,8 +58,10 @@
   - スタイル定義は mlit_export_service.py の流儀を踏襲
 """
 
+import asyncio
 import io
 import logging
+from src.services.evidence_report import append_evidence_sheets, attach_evidence
 from src.services.export_notice import (
     append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_review_note,
 )
@@ -793,6 +795,7 @@ class InternalBreakdownExportService:
         # members と calculation_reasons が書き換わっていた。
         # 未計算なら 409（ProjectNotCalculatedError）＝黙って計算しない。
         calc_result = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
+        calc_result = await attach_evidence(db, project_id, calc_result)
         report_state = report_notice(calc_result)
         excluded_members = [r for r in calc_result.get("results", []) if row_is_excluded(r)]
 
@@ -1658,11 +1661,14 @@ class InternalBreakdownExportService:
         append_quantity_review_sheet(wb, calc_result)
         append_watch_sheet(wb, calc_result)   # 確かめた項目と見落としの疑い（2026-11-12）
 
-        # BytesIO へ保存
-        output = io.BytesIO()
-        wb.save(output)
-        output.seek(0)
-        return output.getvalue()
+        def finish() -> bytes:
+            append_evidence_sheets(wb, calc_result)   # 値の根拠（2026-11-24・根拠の計画の段 2）
+            output = io.BytesIO()
+            wb.save(output)
+            return output.getvalue()
+
+        # 根拠の別紙は部材が多いと数秒かかる。書き出しの間、ほかの要求を止めない
+        return await asyncio.to_thread(finish)
 
     @staticmethod
     async def rows(db: AsyncSession, project_id: UUID) -> dict:

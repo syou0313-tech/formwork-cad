@@ -117,7 +117,7 @@ def _adopted_area(row) -> tuple[float, str]:
     return jis_round(float(row.formwork_area or 0.0), 2), "estimation_a"
 
 
-def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str, Any]]:
+def contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str, Any]]:
     """接触1件ごとの判定。控除されなかった接触も**必ず**返す。
 
     「引かなかった」も判定結果であり、人が確かめる対象。落とすと
@@ -185,7 +185,7 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
     return out
 
 
-def _contact_consistency(contacts: List[Dict[str, Any]],
+def contact_consistency(contacts: List[Dict[str, Any]],
                          contact_deduction: Any,
                          breakdown: Dict[str, Any]) -> tuple[Any, bool | None, str | None]:
     """控除行の合計と『接続部控除』が一致するか（2026-08-03 段階3 是正）
@@ -324,9 +324,9 @@ class AuditService:
         bd = _as_dict(reason.input_values)
         threshold = bd.get("contact_threshold", CONNECTION_THRESHOLD)
         mode = bd.get("mode")
-        contacts = _contact_rows(bd, threshold)
+        contacts = contact_rows(bd, threshold)
         reason_area = jis_round(float(reason.output_value), 2)
-        contacts_sum, sum_matches, sum_note = _contact_consistency(
+        contacts_sum, sum_matches, sum_note = contact_consistency(
             contacts, bd.get("contact_deduction"), bd)
 
         base.update({
