@@ -9,29 +9,16 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CanvasRegistry } from '@/services/CanvasRegistry';
-import { coordinateService } from '@/services/CoordinateService';
 import { useProjectStore, Member } from '@/store/useProjectStore';
+import {
+    MEMBER_COLORS, MemberBox, buildBoxMeshes, buildEdgeLines, buildOpenings, buildSelection,
+    disposeObject, gridLevel, memberColor, setInstanceHidden, toMemberBox,
+} from '@/utils/memberBoxes3D';
 
 interface ThreeCanvasProps {
     width: number;
     height: number;
 }
-
-// 部材タイプ別の色
-const MEMBER_COLORS: Record<string, number> = {
-    COL: 0xf59e0b, // 柱 - オレンジ
-    GIR: 0x3b82f6, // 大梁 - 青
-    BEM: 0x6366f1, // 小梁 - インディゴ
-    WAL: 0x10b981, // 壁 - 緑
-    SLB: 0x8b5cf6, // スラブ - 紫
-    STR: 0xec4899, // 階段 - ピンク
-    FND: 0x78716c, // 基礎 - グレー
-    FGB: 0x0ea5e9, // 地中梁 - 水色
-    RWL: 0x84cc16, // 擁壁 - ライム
-    PAR: 0xf43f5e, // パラペット - ローズ
-    PIT: 0xa855f7, // ピット - フューシャ
-    OTH: 0x737373, // その他 - グレー
-};
 
 /**
  * LegendColor component to avoid inline styles
@@ -54,7 +41,15 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
     const controlsRef = useRef<OrbitControls | null>(null);
     const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
     const mouseRef = useRef<THREE.Vector2>(new THREE.Vector2());
+    // 実質形状（SFCGAL）の部材だけ 1 つずつ描く
     const memberMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
+    // 箱の部材（まとめ描き・辺の線・開口の印）と、選んだ部材の重ね描き
+    const boxMeshesRef = useRef<THREE.InstancedMesh[]>([]);
+    const boxExtrasRef = useRef<THREE.Object3D[]>([]);
+    const boxesRef = useRef<Map<string, { box: MemberBox; mesh: THREE.InstancedMesh; index: number }>>(new Map());
+    const selectionRef = useRef<THREE.Group | null>(null);
+    const hiddenBoxIdsRef = useRef<string[]>([]);
+    const gridHelperRef = useRef<THREE.GridHelper | null>(null);
     const animationIdRef = useRef<number | null>(null);
 
     // シーン初期化完了フラグ
@@ -70,7 +65,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
     console.log('[3D] Component Rendered. Project Rev:', currentProject?.name);
 
-    // シーン初期化
+    // シーン初期化（1 回だけ。大きさの変化は下の「サイズ変更」が受け持つ＝部材とカメラの位置を残す）
     useEffect(() => {
         const container = containerRef.current; // Capture ref for cleanup
         if (!container || rendererRef.current) return;
@@ -81,14 +76,13 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         sceneRef.current = scene;
 
         // カメラ (建物を斜め上から見下ろす)
-        const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
+        const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
         camera.position.set(15, 12, 10); // 右手前上方から
         camera.lookAt(3.5, 1.5, -2);
         cameraRef.current = camera;
 
         // レンダラー
         const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(width, height);
         renderer.setPixelRatio(window.devicePixelRatio);
         container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
@@ -115,7 +109,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
         // グリッド
         const gridHelper = new THREE.GridHelper(50, 50, 0x3b82f6, 0x1a1a1f);
+        (gridHelper.material as THREE.Material).depthWrite = false;
         scene.add(gridHelper);
+        gridHelperRef.current = gridHelper;
 
         // 軸
         const axesHelper = new THREE.AxesHelper(5);
@@ -137,40 +133,24 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             if (!container) return; // Use captured ref
 
             const rect = container.getBoundingClientRect();
-            mouseRef.current.x = ((event.clientX - rect.left) / width) * 2 - 1;
-            mouseRef.current.y = -((event.clientY - rect.top) / height) * 2 + 1;
+            mouseRef.current.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouseRef.current.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
             raycasterRef.current.setFromCamera(mouseRef.current, camera);
 
-            const meshes = Array.from(memberMeshesRef.current.values());
-            if (instancedMeshRef.current) {
-                meshes.push(instancedMeshRef.current);
-            }
+            const targets: THREE.Object3D[] = [...memberMeshesRef.current.values(), ...boxMeshesRef.current];
+            selectionRef.current?.children.forEach(child => {
+                if (child.userData.memberId) targets.push(child);
+            });
 
-            const intersects = raycasterRef.current.intersectObjects(meshes);
+            const intersect = raycasterRef.current.intersectObjects(targets, false)[0];
+            const memberId: string | undefined = intersect && (
+                intersect.object.userData.isInstanced && intersect.instanceId !== undefined
+                    ? intersect.object.userData.memberIds[intersect.instanceId]
+                    : intersect.object.userData.memberId);
 
-            if (intersects.length > 0) {
-                // InstancedMesh判定
-                const intersect = intersects[0];
-                const object = intersect.object;
-
-                if (object.userData.isInstanced && intersect.instanceId !== undefined) {
-                    const memberId = instanceIdMapRef.current.get(intersect.instanceId);
-                    if (memberId) {
-                        clearSelection();
-                        selectMember(memberId);
-                    }
-                } else if (object instanceof THREE.Mesh) {
-                    // Individual Mesh
-                    const memberId = object.userData.memberId;
-                    if (memberId) {
-                        clearSelection();
-                        selectMember(memberId);
-                    }
-                }
-            } else {
-                clearSelection();
-            }
+            clearSelection();
+            if (memberId) selectMember(memberId);
         };
 
         renderer.domElement.addEventListener('click', handleClick);
@@ -195,23 +175,14 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             }
 
             // シーン内の全オブジェクトを破棄
-            scene.traverse((object) => {
-                if (object instanceof THREE.Mesh) {
-                    object.geometry.dispose();
-                    if (Array.isArray(object.material)) {
-                        object.material.forEach(m => m.dispose());
-                    } else {
-                        object.material.dispose();
-                    }
-                }
-            });
+            disposeObject(scene);
             scene.clear();
 
             CanvasRegistry.disposeThree();
             rendererRef.current = null;
             setSceneReady(false);
         };
-    }, [width, height, selectMember, clearSelection]);
+    }, [selectMember, clearSelection]);
 
     // SFCGALジオメトリのロード
     useEffect(() => {
@@ -275,141 +246,21 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         rendererRef.current.setSize(width, height);
         cameraRef.current.aspect = width / height;
         cameraRef.current.updateProjectionMatrix();
-    }, [width, height]);
+    }, [width, height, sceneReady]);
 
-    // 部材を3Dメッシュとして作成
-    const createMemberMesh = useCallback((member: Member, elevation: number = 0): THREE.Mesh => {
-        let color = MEMBER_COLORS[member.type] || MEMBER_COLORS.OTH;
-
-        // Phase 5: Structural Integrity Highlight
-        if (member.integrity_status === 'INVALID') {
-            color = 0xff0000; // Red for warning
-        } else if (member.integrity_status === 'HEALED') {
-            color = 0x22c55e; // Green for healed (Auto-fixed)
-        }
-
-        const isSelected = selectedMemberIds.includes(member.id);
-
-        const pos = coordinateService.worldToThree({
-            x: member.pos_x,
-            y: member.pos_y,
-            z: member.pos_z,
-        });
-
-        let geometry: THREE.BufferGeometry;
-        const w = member.width || 0.5;
-        const h = member.height || 3;
-        const d = member.depth || 0.5;
-
-        // SFCGAL (Effective Geometry) モードかつデータがあればそれを使う
-        if (showEffectiveGeometry && netGeometries.has(member.id)) {
-            geometry = netGeometries.get(member.id)!.clone();
-            geometry.rotateX(-Math.PI / 2);
-        } else {
-            // Phase 2: 全部材を BoxGeometry で描画
-            geometry = new THREE.BoxGeometry(w, h, d);
-        }
-
-        // 深度を書き込む（2026-07-31）。
-        // 旧実装は transparent + depthWrite:false だったため深度バッファが更新されず、
-        // 描画順だけで前後が決まっていた。結果、スラブの下にある柱がスラブの上に
-        // 描かれるなど「部材の位置が物理的におかしい」見え方になっていた。
-        // 部材同士は貫入しない前提の立体なので、不透明＋深度書込みが正しい。
-        // 選択部材のみ半透明にして内部の視認性を残す。
+    // 実質形状（SFCGAL）の部材を 1 つのメッシュにする（座標は実質形状が持っている）
+    const createEffectiveMesh = useCallback((member: Member, shape: THREE.BufferGeometry): THREE.Mesh => {
+        const geometry = shape.clone();
+        geometry.rotateX(-Math.PI / 2);
         const material = new THREE.MeshPhongMaterial({
-            color: color,
-            transparent: isSelected,
-            opacity: isSelected ? 0.75 : 1.0,
-            // 面の裏表を正しく扱う（DoubleSide は法線が裏返った面まで描き、前後判定を乱す）
-            side: showEffectiveGeometry ? THREE.DoubleSide : THREE.FrontSide,
+            color: memberColor(member),
+            side: THREE.DoubleSide,
             depthWrite: true,
-            emissive: isSelected ? 0xffffff : 0x000000,
-            emissiveIntensity: isSelected ? 0.25 : 0,
-            wireframe: showEffectiveGeometry && !netGeometries.has(member.id)
         });
-
         const mesh = new THREE.Mesh(geometry, material);
-
-        if (showEffectiveGeometry && netGeometries.has(member.id)) {
-            // SFCGAL has absolute coordinates
-            mesh.position.set(0, 0, 0);
-        } else {
-            // BoxGeometry: 中心座標で配置。
-            // pos_z は階内相対のため、全階層ビュー用に階の登録高さを足す（表示専用・積算に影響なし）
-            mesh.position.set(pos.x, pos.y + elevation, pos.z);
-        }
-
-        // Sho Theory Task 3 - Rebar Visualization
-        // 鉄筋サイズが指定されている場合、部材中央に鉄筋（シリンダー）を表示
-        if (member.rebar_size && !showEffectiveGeometry) {
-            // サイズ解析 (D10 -> 0.010)
-            let diameter = 0.01;
-            const match = member.rebar_size.match(/D(\d+)/);
-            if (match) {
-                diameter = parseInt(match[1], 10) / 1000;
-            }
-
-            // 鉄筋ジオメトリ (長さは部材高さ、太さは実際の径の5倍で強調表示)
-            const rebarGeo = new THREE.CylinderGeometry(diameter * 5, diameter * 5, h * 0.9, 8);
-            const rebarMat = new THREE.MeshBasicMaterial({
-                color: 0xff0000, // 赤色
-                transparent: true,
-                opacity: 0.6,
-                depthTest: false // 常に手前に表示（あるいは内部が見えるように）
-            });
-            const rebarMesh = new THREE.Mesh(rebarGeo, rebarMat);
-
-            // 親メッシュに追加
-            mesh.add(rebarMesh);
-        }
-
         mesh.userData = { memberId: member.id, type: member.type };
-
-        // S1-5: 開口部を半透明赤ボックスで描画（壁部材の子要素）
-        // S9: MemberResponse に openings が同梱されるようになり配線が生きた。
-        // 円形（マンホール等）は円筒で描く
-        const memberOpenings = (member as unknown as { openings?: Array<{
-            width: number; height: number;
-            offset_x: number; offset_z: number;
-            shape?: string | null; diameter?: number | null;
-        }> }).openings;
-        if (memberOpenings && memberOpenings.length > 0 && !showEffectiveGeometry) {
-            const wallThickness = member.depth || member.width || 0.2;
-            memberOpenings.forEach(opening => {
-                let oGeo: THREE.BufferGeometry;
-                if (opening.shape === 'circle') {
-                    const radius = (opening.diameter || opening.width || 0.5) / 2;
-                    // 円筒はY軸向きが既定。壁/スラブを貫通して見えるよう少し厚く
-                    oGeo = new THREE.CylinderGeometry(
-                        radius, radius, wallThickness + 0.02, 24);
-                    oGeo.rotateX(Math.PI / 2);
-                } else {
-                    oGeo = new THREE.BoxGeometry(
-                        opening.width || 0.5,
-                        opening.height || 0.5,
-                        wallThickness + 0.02  // 壁を貫通して見えるように少し厚く
-                    );
-                }
-                const oMat = new THREE.MeshPhongMaterial({
-                    color: 0xef4444,
-                    transparent: true,
-                    opacity: 0.35,
-                    side: THREE.DoubleSide,
-                    depthWrite: false,
-                });
-                const oMesh = new THREE.Mesh(oGeo, oMat);
-                // 壁のローカル座標系で配置
-                oMesh.position.set(
-                    opening.offset_x || 0,
-                    opening.offset_z || 0,
-                    0
-                );
-                mesh.add(oMesh);
-            });
-        }
-
         return mesh;
-    }, [selectedMemberIds, showEffectiveGeometry, netGeometries]);
+    }, []);
 
     // カメラフィット関数
     const fitCamera = useCallback(() => {
@@ -423,22 +274,11 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         // Individual Meshes
         memberMeshesRef.current.forEach(mesh => box.expandByObject(mesh));
 
-        // Instanced Mesh
-        if (instancedMeshRef.current) {
-            const im = instancedMeshRef.current;
-            const matrix = new THREE.Matrix4();
-            const dummyBox = new THREE.Box3();
-            if (!im.geometry.boundingBox) im.geometry.computeBoundingBox();
-            const baseBox = im.geometry.boundingBox;
-
-            if (baseBox) {
-                for (let i = 0; i < im.count; i++) {
-                    im.getMatrixAt(i, matrix);
-                    dummyBox.copy(baseBox).applyMatrix4(matrix);
-                    box.union(dummyBox);
-                }
-            }
-        }
+        // 箱の部材
+        boxesRef.current.forEach(({ box: member }) => {
+            box.expandByPoint(member.center.clone().addScaledVector(member.size, 0.5));
+            box.expandByPoint(member.center.clone().addScaledVector(member.size, -0.5));
+        });
 
         if (!box.isEmpty()) {
             const center = box.getCenter(new THREE.Vector3());
@@ -460,7 +300,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             }
 
             controlsRef.current.update();
-            console.log(`[3D] Manual Fit: Center(${center.toArray()}) Size(${size.toArray()}) Members: ${memberMeshesRef.current.size + (instancedMeshRef.current?.count || 0)}`);
+            console.log(`[3D] Manual Fit: Center(${center.toArray()}) Size(${size.toArray()}) Members: ${memberMeshesRef.current.size + boxesRef.current.size}`);
         }
     }, []);
 
@@ -503,10 +343,41 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         return sprite;
     };
 
-    // InstancedMeshとIndexMapのRefを追加
-    const instancedMeshRef = useRef<THREE.InstancedMesh | null>(null);
-    const instanceIdMapRef = useRef<Map<number, string>>(new Map()); // instanceId -> memberId
-    const memberIdToInstanceIdMapRef = useRef<Map<string, number>>(new Map()); // memberId -> instanceId
+    // 選んだ部材を半透明で重ねる（箱の部材は、まとめ描きの側の 1 本を隠す）。部材は作り直さない
+    const applySelection = useCallback(() => {
+        const scene = sceneRef.current;
+        if (!scene) return;
+        const selected = useProjectStore.getState().selectedMemberIds;
+
+        memberMeshesRef.current.forEach((mesh, memberId) => {
+            const material = mesh.material as THREE.MeshPhongMaterial;
+            const isSelected = selected.includes(memberId);
+            if (material.transparent !== isSelected) {
+                material.transparent = isSelected;
+                material.needsUpdate = true;
+            }
+            material.opacity = isSelected ? 0.75 : 1;
+            material.emissive.setHex(isSelected ? 0xffffff : 0x000000);
+            material.emissiveIntensity = isSelected ? 0.25 : 0;
+        });
+
+        hiddenBoxIdsRef.current.forEach(id => {
+            const entry = boxesRef.current.get(id);
+            if (entry) setInstanceHidden(entry.mesh, entry.index, entry.box, false);
+        });
+        if (selectionRef.current) {
+            scene.remove(selectionRef.current);
+            disposeObject(selectionRef.current);
+            selectionRef.current = null;
+        }
+        const picked = selected.flatMap(id => boxesRef.current.get(id) ?? []);
+        picked.forEach(({ mesh, index, box }) => setInstanceHidden(mesh, index, box, true));
+        hiddenBoxIdsRef.current = picked.map(({ box }) => box.id);
+        if (picked.length > 0) {
+            selectionRef.current = buildSelection(picked.map(({ box }) => box));
+            scene.add(selectionRef.current);
+        }
+    }, []);
 
     // プロジェクトデータが変更されたら再描画
     useEffect(() => {
@@ -528,14 +399,15 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         });
         memberMeshesRef.current.clear();
 
-        // Cleanup InstancedMesh
-        if (instancedMeshRef.current) {
-            scene.remove(instancedMeshRef.current);
-            instancedMeshRef.current.dispose();
-            instancedMeshRef.current = null;
-        }
-        instanceIdMapRef.current.clear();
-        memberIdToInstanceIdMapRef.current.clear();
+        // 箱の部材の後片付け
+        [...boxMeshesRef.current, ...boxExtrasRef.current].forEach(object => {
+            scene.remove(object);
+            disposeObject(object);
+        });
+        boxMeshesRef.current = [];
+        boxExtrasRef.current = [];
+        boxesRef.current.clear();
+        hiddenBoxIdsRef.current = [];
 
         // Cleanup existing grids/labels
         const objectsToRemove: THREE.Object3D[] = [];
@@ -558,8 +430,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         let minX = Infinity, maxX = -Infinity;
         let minY = Infinity, maxY = -Infinity;
 
-        const boxMembers: { member: Member; elevation: number }[] = [];
-        const complexMembers: Member[] = [];
+        const boxes: MemberBox[] = [];
 
         // 部材振り分け & Bounding Box計算
         targetFloors.forEach(floor => {
@@ -572,16 +443,14 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                 if (m.pos_y < minY) minY = m.pos_y;
                 if (m.pos_y + (m.depth || 0) > maxY) maxY = m.pos_y + (m.depth || 0);
 
-                // Classification: Box vs Complex (Hybrid Rendering Strategy)
-                // Phase 2: WKT POLYGON は使わない。SFCGAL or 鉄筋表示のみ Complex
-                const isComplex =
-                    (showEffectiveGeometry && netGeometries.has(m.id)) ||
-                    (!!m.rebar_size && !showEffectiveGeometry);
-
-                if (isComplex) {
-                    complexMembers.push(m);
+                // 実質形状がある部材だけ 1 つずつ、ほかは箱のまとめ描き
+                const shape = showEffectiveGeometry ? netGeometries.get(m.id) : undefined;
+                if (shape) {
+                    const mesh = createEffectiveMesh(m, shape);
+                    scene.add(mesh);
+                    memberMeshesRef.current.set(m.id, mesh);
                 } else {
-                    boxMembers.push({ member: m, elevation: floor.elevation || 0 });
+                    boxes.push(toMemberBox(m, floor.elevation || 0));
                 }
             });
 
@@ -605,83 +474,20 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         minY -= margin; maxY += margin;
 
 
-        // 2-A. Render Complex Members (Individual Meshes)
-        // pos_z は階内相対。全階層ビューで階が重ならないよう Floor.elevation を足す
-        targetFloors.forEach(floor => {
-            complexMembers.filter(m => floor.members.some(fm => fm.id === m.id)).forEach(member => {
-                const mesh = createMemberMesh(member, floor.elevation || 0);
-                scene.add(mesh);
-                memberMeshesRef.current.set(member.id, mesh);
+        // 2. 箱の部材: 層ごとのまとめ描き＋全部材の辺の線 1 本＋開口の印
+        const byId = new Map(boxes.map(box => [box.id, box]));
+        boxMeshesRef.current = buildBoxMeshes(boxes);
+        boxMeshesRef.current.forEach(mesh => {
+            (mesh.userData.memberIds as string[]).forEach((id, index) => {
+                boxesRef.current.set(id, { box: byId.get(id)!, mesh, index });
             });
         });
-
-        // 2-B. Render Box Members (InstancedMesh)
-        if (boxMembers.length > 0) {
-            const baseGeometry = new THREE.BoxGeometry(1, 1, 1); // Normalized Box
-            const baseMaterial = new THREE.MeshPhongMaterial({
-                color: 0xffffff, // Vertex Colors will override
-                transparent: true,
-                opacity: 0.7,
-                side: THREE.DoubleSide,   // 内側からも面が見える
-                depthWrite: false,        // 半透明の重なり表示を改善
-            });
-
-            const instancedMesh = new THREE.InstancedMesh(baseGeometry, baseMaterial, boxMembers.length);
-            instancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // Staticの方が良いが、とりあえずDynamic
-            instancedMesh.userData = { isInstanced: true };
-
-            const dummy = new THREE.Object3D();
-            const color = new THREE.Color();
-
-            boxMembers.forEach((item, i) => {
-                const { member, elevation } = item;
-                const defaultColorHex = MEMBER_COLORS[member.type] || MEMBER_COLORS.OTH;
-
-                // Integrity Check Override
-                let finalColorHex = defaultColorHex;
-                if (member.integrity_status === 'INVALID') finalColorHex = 0xff0000;
-                else if (member.integrity_status === 'HEALED') finalColorHex = 0x22c55e;
-
-                const w = member.width || 0.5;
-                const h = member.height || 3.0;
-                const d = member.depth || 0.5;
-
-                // InstancedMesh Logic:
-                const pos = coordinateService.worldToThree({
-                    x: member.pos_x,
-                    y: member.pos_y,
-                    z: member.pos_z,
-                });
-
-                // pos_z は「その階の床からの高さ」（AI取込も伏図の FL+1000 等を階内相対で入れる）。
-                // 全階層ビューでは階の登録高さ（Floor.elevation）を足さないと、全ての階が
-                // 同じ高さに重なり「柱や梁の位置が物理的におかしい」見え方になる（2026-07-31 実測）。
-                // 数量計算は階内スコープ（c.floor_id = w.floor_id）なので、この加算は表示専用で
-                // 積算値には影響しない。
-                const finalY = pos.y + (item.elevation || 0);
-
-                dummy.position.set(pos.x, finalY, pos.z);
-                dummy.scale.set(w, h, d);
-                dummy.rotation.set(0, 0, 0); // Rotation handling if needed
-                dummy.updateMatrix();
-
-                instancedMesh.setMatrixAt(i, dummy.matrix);
-
-                // Color Logic
-                color.setHex(finalColorHex);
-                instancedMesh.setColorAt(i, color);
-
-                // Mapping
-                instanceIdMapRef.current.set(i, member.id);
-                memberIdToInstanceIdMapRef.current.set(member.id, i);
-            });
-
-            instancedMesh.instanceMatrix.needsUpdate = true;
-            if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
-
-            scene.add(instancedMesh);
-            instancedMeshRef.current = instancedMesh;
-        }
+        const edges = buildEdgeLines(boxes);
+        if (edges) boxExtrasRef.current.push(edges);
+        if (!showEffectiveGeometry) boxExtrasRef.current.push(buildOpenings(boxes));
+        [...boxMeshesRef.current, ...boxExtrasRef.current].forEach(object => scene.add(object));
+        if (gridHelperRef.current) gridHelperRef.current.position.y = gridLevel(boxes);
+        applySelection();
 
         // 3. Render Grids（基準面 Y=0.05 に描画）
         targetFloors.forEach(floor => {
@@ -730,93 +536,16 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         });
 
         // Auto-Center & Zoom Fit Logic
-        if (shouldFitCameraRef.current && (memberMeshesRef.current.size > 0 || instancedMeshRef.current)) {
+        if (shouldFitCameraRef.current && (memberMeshesRef.current.size > 0 || boxesRef.current.size > 0)) {
             setTimeout(fitCamera, 100);
             shouldFitCameraRef.current = false;
         }
-    }, [sceneReady, currentProject, currentFloorId, createMemberMesh, fitCamera, showAllFloors, visibleFloorIds, hiddenTypes, showEffectiveGeometry, netGeometries]);
+    }, [sceneReady, currentProject, currentFloorId, createEffectiveMesh, applySelection, fitCamera, showAllFloors, visibleFloorIds, hiddenTypes, showEffectiveGeometry, netGeometries]);
 
-    // 選択状態が変わったらマテリアル/色を更新
+    // 選択状態が変わったら、選んだ部材の見え方だけを変える
     useEffect(() => {
-        // 1. Update Individual Meshes
-        memberMeshesRef.current.forEach((mesh, memberId) => {
-            const material = mesh.material as THREE.MeshPhongMaterial;
-            const isSelected = selectedMemberIds.includes(memberId);
-            material.opacity = isSelected ? 1.0 : 0.8;
-            material.emissive.setHex(isSelected ? 0xffffff : 0x000000);
-            material.emissiveIntensity = isSelected ? 0.2 : 0;
-        });
-
-        // 2. Update Instanced Mesh
-        const instancedMesh = instancedMeshRef.current;
-        if (instancedMesh) {
-            const tempColor = new THREE.Color();
-
-            // Unused 'boxMembers' removed.
-            // BoxMembers logic is implicit via memberIdToInstanceIdMapRef.
-
-            // 全てリセットするか、選択されたものだけ変更するか
-            // シンプルに「MemberID -> InstanceID」が分かっているので、
-            // 全インスタンスの色を再計算しつつ、選択されているものはハイライト色にするアプローチが堅実。
-            // そもそも描画ループではないので全件ループでも早いはず。
-            // memberIdToInstanceIdMapRef.keys() は BoxMembers の ID だけ。
-
-            // Re-apply colors
-            // Note: We need access to Member Type to restore original color.
-            // We can assume `boxMembers` structure is consistent or look it up.
-            // Lookup via `boxMembers` array above is slow (loop inside loop).
-            // Better: Store original color in userData or separate map? No, map is ID->Index.
-
-            // Optimize: Only loop through 'instanceIdMapRef' (Index -> ID)
-            // And use `useProjectStore` or pass data?
-            // Actually, we can just fetch member from store using ID, but store is flat or hierarchical?
-            // `currentProject.floors.members` structure.
-
-            // To be ultra fast:
-            // Just iterate `memberIdToInstanceIdMapRef`.
-            // But how to get Type?
-            // Maybe we just loop ALL members in current scope?
-
-            // Let's iterate `memberIdToInstanceIdMapRef` entries.
-            // We still need the Member Object to know its Type Color.
-            // Map<ID, Member> cache would be great but we don't have it easily here without building it.
-
-            // Compromise:
-            // Iterate `currentProject` loops again (Cost: O(N)). 10,000 items is negligible (1-2ms).
-
-            const targetFloors = showAllFloors
-                ? (visibleFloorIds.length > 0
-                    ? (currentProject?.floors || []).filter(f => visibleFloorIds.includes(f.id))
-                    : currentProject?.floors || [])
-                : currentProject?.floors.filter(f => f.id === currentFloorId) || [];
-
-            targetFloors.forEach(floor => {
-                floor.members.forEach(member => {
-                    const instanceId = memberIdToInstanceIdMapRef.current.get(member.id);
-                    if (instanceId === undefined) return; // Not an instanced member
-
-                    const isSelected = selectedMemberIds.includes(member.id);
-
-                    let colorHex = MEMBER_COLORS[member.type] || MEMBER_COLORS.OTH;
-                    if (member.integrity_status === 'INVALID') colorHex = 0xff0000;
-                    else if (member.integrity_status === 'HEALED') colorHex = 0x22c55e;
-
-                    tempColor.setHex(colorHex);
-
-                    if (isSelected) {
-                        // Emissive effect simulation via brightening
-                        // InstancedMesh doesn't support emissive per instance easily (unless custom shader).
-                        // Simple approach: Verify specific color or lerp white.
-                        tempColor.lerp(new THREE.Color(0xffffff), 0.5);
-                    }
-
-                    instancedMesh.setColorAt(instanceId, tempColor);
-                });
-            });
-
-            if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
-        }
-    }, [selectedMemberIds, currentProject, currentFloorId, showAllFloors, visibleFloorIds]);
+        applySelection();
+    }, [selectedMemberIds, applySelection]);
 
     return (
         <>

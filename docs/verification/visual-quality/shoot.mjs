@@ -68,6 +68,20 @@ await section('3d', async () => {
         await sleep(1500);
         await clip(`3d-${name}`);
     }
+    // 部材を 1 つ選んだ時（段 1 から。選んだ部材だけが半透明＋白い輪郭になる）
+    if (views.three_pick) {
+        await page.mouse.click(CANVAS.x + views.three_pick[0], CANVAS.y + views.three_pick[1]);
+        await sleep(1500);
+        await clip('3d-picked');
+        report.measures.three_picked = await page.evaluate(() => {
+            const out = [];
+            window.__vq.scene.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.userData.memberId) out.push({ type: o.userData.type, transparent: o.material.transparent }); });
+            return out;
+        });
+        await page.mouse.click(CANVAS.x + 200, CANVAS.y + 20);  // 何も無い所を押すと選びが外れる
+        await sleep(500);
+        report.measures.three_unpicked = await page.evaluate(() => { let n = 0; window.__vq.scene.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.userData.memberId) n += 1; }); return n; });
+    }
     // 回した時の速さ（建物のまわりを 4 秒で 1 周。1 コマごとに描くので、画面の更新の数＝描けた数）
     report.measures.three_orbit = await page.evaluate(v => new Promise(resolve => {
         const r = Math.hypot(v.position[0] - v.target[0], v.position[2] - v.target[2]);
@@ -82,6 +96,15 @@ await section('3d', async () => {
         requestAnimationFrame(step);
     }), views.three.whole);
     await page.evaluate(() => { window.__vq.view = null; });
+    // 画面の大きさを変えても部材が消えないか（段 1 で直した）
+    await page.setViewportSize({ width: 1600, height: 900 }); await sleep(2000);
+    report.measures.three_after_resize = await page.evaluate(() => {
+        let instanced = 0; window.__vq.scene.traverse(o => { if (o.isInstancedMesh) instanced += o.count; });
+        const c = window.__vq.renderer.domElement;
+        return { instanced, canvas: [c.clientWidth, c.clientHeight], aspect: +window.__vq.camera.aspect.toFixed(3) };
+    });
+    await clip('3d-resized', { x: 256, y: 48, width: 1024, height: 480 });
+    await page.setViewportSize({ width: 1920, height: 1080 }); await sleep(2000);
     await closeThree(page);
 });
 

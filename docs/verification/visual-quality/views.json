@@ -35,6 +35,10 @@
   "review_point": [
    290,
    832
+  ],
+  "three_pick": [
+   640,
+   430
   ]
  },
  "gifu": {
@@ -72,6 +76,10 @@
   "review_point": [
    384,
    660
+  ],
+  "three_pick": [
+   650,
+   250
   ]
  }
 }
