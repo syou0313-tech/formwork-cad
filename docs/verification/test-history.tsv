@@ -232,3 +232,8 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-25T05:53:40	first-run	5af5bd7	clean	0	118.8	初回の通し clicks=19 inputs=4
 2026-11-24T20:57:25	w2crest	5af5bd7	dirty	0	20.9	170 passed, 2 warnings in 14.27s
 2026-11-24T21:18:31	w2crest2	5af5bd7	dirty	0	609.7	1135 passed, 2 warnings in 601.97s (0:10:01)
+2026-11-24T21:26:22	w4anew	28c852d	dirty	1	9.9	1 failed, 84 passed, 2 warnings in 3.59s
+2026-11-24T21:27:07	w4anew	28c852d	dirty	1	6.8	1 failed, 73 passed, 2 warnings in 0.57s
+2026-11-24T21:27:34	w4anew	28c852d	dirty	4	6.4	
+2026-11-24T21:28:40	w4anew	28c852d	dirty	0	44.7	179 passed, 2 warnings in 38.15s
+2026-11-24T21:29:50	w4anew	28c852d	dirty	0	21.8	137 passed, 2 warnings in 15.40s

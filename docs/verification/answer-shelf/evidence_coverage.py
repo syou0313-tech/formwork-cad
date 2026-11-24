@@ -190,8 +190,15 @@ def measure(ask, pid):
     found = {}
     for member in rows(MEMBERS_SQL):
         got = classify(member, fixes.get(member["id"], []), created, settings.get("wall_answers") or {}, logs.get(member["id"], []))
-        found[member["id"]] = {**got, "group": worst(got), "name": member["name"], "type": member["type"]}
+        found[member["id"]] = {**got, "group": worst(got), "name": member["name"], "type": member["type"],
+                               "placed_zero": left_at_zero(member, got)}
     return found
+
+
+def left_at_zero(member, got):
+    """天端が読めないまま 0 で置かれ、人の答えも無い部材（印の無い既定・読取のハーネスの合格の線は 0）"""
+    return (got.get("level") in ("none", "box_only") and member.get("pos_z") is not None and float(member["pos_z"]) == 0.0
+            and (member.get("ai") or {}).get("level_source") in (None, "unresolved"))
 
 
 def summary(found, areas):

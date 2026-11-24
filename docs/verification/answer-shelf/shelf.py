@@ -76,6 +76,8 @@ FAST_SAFE = (
     "backend/scripts/",
     # 部材の値の出どころ（読むだけ・2026-11-24 根拠の計画の段 1・段 2）。数量・入力の列を書き換えない
     "backend/src/services/value_sources.py", "backend/src/api/value_sources.py", "backend/src/services/evidence_report.py",
+    # 値の契約の型と検査（2026-11-25 読取のハーネス 段 1 の (1)）。出どころの部品だけが使う。取込・計算が使い始めたら、ここから外す
+    "backend/src/services/value_contract.py",
     # 保存された控除の内訳を読み出すだけの部品（画面の控除の内訳と、帳票の「控除の相手」。計算からは呼ばれない）
     "backend/src/services/audit_service.py",
     # 質問の一覧（2026-11-22 C4・読むだけの入口の段の表。見張りの種類を段へ写すだけで数量の列を書き換えない）
@@ -1705,10 +1707,15 @@ def evidence(url, token, pid, rows):
     theirs = {g["group"]: {"members": g["members"], "area_m2": f"{g['area_m2']:.2f}"} for g in body["summary"]["groups"]}
     totals = [g for g in mine if mine[g]["members"] != theirs[g]["members"]
               or abs(Decimal(mine[g]["area_m2"]) - Decimal(theirs[g]["area_m2"])) > Decimal("0.05")]
+    unknown = body["summary"].get("unknown")      # 値の契約の「不明」（2026-11-25 より前の版には無い）
+    zeros = dict(independent=sum(row["placed_zero"] for row in found.values()),
+                 product=unknown and next(r["values"] for r in unknown["reasons"] if r["reason"] == "placed_zero"))
+    if unknown and zeros["independent"] != zeros["product"]:
+        totals.append({"placed_zero": zeros})
     reports = report_evidence.measure(lambda path: E.call(url, token, "GET", path, timeout=600), pid, found, mine,
                                       {r["id"]: r["adopted"] for r in rows})
     return dict(groups=mine, product_groups=theirs, values=body["summary"]["values"], differ=len(differs), totals_differ=totals,
-                reports=reports, detail=differs[:50])
+                states=body["summary"].get("states"), unknown=unknown, placed_zero=zeros, reports=reports, detail=differs[:50])
 
 
 def self_flagged(url, token, pid, answer):
@@ -2136,6 +2143,10 @@ def print_table(records):
                               for code, label in zip(evidence_coverage.GROUP, evidence_coverage.GROUP_JA))
             print(f"    値の根拠: {parts} ／ 製品の部品と独立の数え方の違い {proof['differ']} 部材"
                   + (f"・組の合計の違い {proof['totals_differ']}" if proof["totals_differ"] else ""))
+            if proof.get("unknown"):   # 2026-11-25（読取のハーネス 段 1）: 読めないまま 0 で置いた天端（印の無い既定）を 0 にする
+                print(f"    値の状態: 不明 {proof['unknown']['members']} 部材・{proof['unknown']['values']} 値（"
+                      + "・".join(f"{r['label']} {r['values']}" for r in proof["unknown"]["reasons"])
+                      + f"） ／ 0 で置いた天端の独立の数え {proof['placed_zero']['independent']}")
             reports = proof.get("reports")
             if reports:   # 2026-11-24（段 2）: 実際に出した Excel・PDF の根拠の行を、独立の数え方と比べる
                 print(f"    帳票の根拠: 内訳書 {reports['breakdown_seconds']} 秒・Excel {reports['excel_seconds']} 秒・根拠書 "

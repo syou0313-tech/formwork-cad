@@ -29,7 +29,7 @@ EVIDENCE_SHEETS = ["根拠の弱い数量", "人の答えと既定の値", "根�
 
 
 def source(kind="none", group="weak", value=1.0, **over):
-    found = {"value_m": value, "group": group, "kind": kind, "kind_label": f"札 {kind}", "drawing_id": None, "drawing_name": None,
+    found = {"value_m": value, "group": group, "kind": kind, "kind_label": f"札 {kind}", "state": "unknown", "state_reason": "no_evidence", "drawing_id": None, "drawing_name": None,
              "page": None, "bbox": None, "text": None, "rule": None, "user_id": None, "user_name": None, "at": None, "note": None}
     return {**found, **over}
 

@@ -11,6 +11,9 @@
   default 既定   … 製品が「既定: …」の文で置き、既定と分かる
   weak    弱い   … 上のどれにも当たらない。**これを 0 にする**
 
+値の契約の状態（2026-11-25・読取のハーネス 段 1 の (1)・services/value_contract.py）は、組とは別に持つ（組は根拠の強さ、状態は値の
+種類）。出どころの無い値と、読めないまま 0 で置いた天端は「不明」。列の値は書き換えない（計算の入口で外すのは段 1 の (3)）。
+
 気を付ける事（第 114・115 回に取り違えた所。docs/LESSONS.md 53）
 - 天端が既定かどうかは level_source では決まらない（floor_top は「床基準で天端」というだけ）。plan_read の文を読む
 - 弱い組は、既定より弱い。既定を一番弱いと数えると、弱い値を持つ部材が既定の側に隠れる
@@ -30,6 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.value_contract import STATE_LABELS, STATES, ContractValue, accept, readable_source
 from src.services.watches.fixes import saved_fixes
 
 # 強い順。部材の組は、値の組のうち一番後ろの物
@@ -54,6 +58,18 @@ KINDS: dict[str, tuple[str, str]] = {
     "human_auto": ("weak", "人の入力（理由なし）"),
     "made_unrecorded": ("weak", "答えから作った部材（答えの記録が無い）"),
     "none": ("weak", "出どころなし"),
+}
+# 符号 → 値の契約の状態。出どころの無い値は「不明」（値は候補として残る）
+KIND_STATES: dict[str, str] = {
+    "reading": "stated", "reading_text": "stated", "level_text": "stated", "schedule": "stated",
+    "grid_span": "derived", "beam_bay": "derived", "storey_height": "derived",
+    "watch_fix": "answer", "human_reason": "answer", "made_from_answer": "answer", "schedule_manual": "answer",
+    "human_auto": "answer", "made_unrecorded": "answer",
+    "default": "default", "box_only": "unknown", "none": "unknown",
+}
+UNKNOWN_REASONS: dict[str, str] = {
+    "empty": "値が入っていない", "placed_zero": "読めないまま 0 で置いている", "no_evidence": "値はあるが出どころが無い",
+    "invalid": "値の形か範囲が契約に合わない",
 }
 DIMENSIONS = ("width", "depth", "height")
 FIELDS = (*DIMENSIONS, "level")
@@ -351,6 +367,48 @@ def _level(member: Mapping[str, Any], records: Records, ai: Mapping[str, Any]) -
     return entered
 
 
+def _unknown_reason(member: Mapping[str, Any], ai: Mapping[str, Any], field: str, item: Mapping[str, Any]) -> str | None:
+    """不明の理由（不明でなければ None）"""
+    if KIND_STATES[item["kind"]] != "unknown":
+        return None
+    if item["value_m"] is None or (field != "level" and item["value_m"] <= 0):
+        return "empty"
+    if field == "level" and _number(member.get("pos_z")) == 0 and ai.get("level_source") in (None, "unresolved"):
+        return "placed_zero"       # 読取の検査「天端が読めていません」（reading_checks）と同じ見分け
+    return "no_evidence"
+
+
+def _words(value: Any) -> str | None:
+    return None if value is None else str(value)
+
+
+def contract_of(member: Mapping[str, Any], field: str, item: Mapping[str, Any]) -> ContractValue:
+    """出どころの 1 行を、値の契約の形にする（契約より前の記録なので、欠けた根拠は gaps に残して受ける）"""
+    reason = _unknown_reason(member, _dict(member.get("ai")), field, item)
+    box = item.get("bbox")
+    if isinstance(box, (list, tuple)) and len(box) == 4:
+        box = dict(zip(("left", "top", "right", "bottom"), box), space="page_ratio")
+    shared = {"field": field, "unit": "m", "rule": _words(item.get("rule")),
+              # 古い記録の壊れた枠・頁は、値を落とさずに「欠け」とする
+              "source": readable_source({"drawing_id": _words(item.get("drawing_id")), "page": item.get("page"), "box": box or None,
+                                         "text": str(item["text"])[:1024] if item.get("text") else None}),
+              **({"reference": "top", "datum": "floor"} if field == "level" else {})}
+    if reason:
+        # 読めないまま置いた 0 は読みではないので、候補にもしない
+        held = [{"value": item["value_m"], "note": item.get("kind_label")}] if reason == "no_evidence" else []
+        return accept({**shared, "state": "unknown", "reasons": [UNKNOWN_REASONS[reason]], "candidates": held}, strict=False)
+    state = KIND_STATES[item["kind"]]
+    more: dict[str, Any] = {}
+    if state == "derived":
+        more["derived_from"] = ([{"name": str(item.get("rule") or item["kind_label"])[:256], "text": str(item["text"])[:1024]}]
+                                if item.get("text") else [])
+    elif state == "answer":
+        more.update(answered_by=_words(item.get("user_id")), answered_at=_words(item.get("at")))
+    elif state == "default":
+        more["default_name"] = _words(item.get("text"))
+    return accept({**shared, "state": state, "value": item["value_m"], **more}, strict=False)
+
+
 def member_sources(member: Mapping[str, Any], records: Records) -> dict[str, dict[str, Any]]:
     """部材 1 つの、値ごとの出どころ（値の無い項目は入れない。天端は必ず入れる）"""
     ai = _dict(member.get("ai"))
@@ -360,8 +418,12 @@ def member_sources(member: Mapping[str, Any], records: Records) -> dict[str, dic
         if value is not None:
             found[field] = _dimension(member, records, ai, field, value)
     found["level"] = _level(member, records, ai)
-    for item in found.values():
+    for field, item in found.items():
         item["drawing_name"] = records.drawings.get(str(item["drawing_id"])) if item.get("drawing_id") else None
+        contract = contract_of(member, field, item)
+        item.update(state=contract.state, state_label=STATE_LABELS[contract.state], gaps=contract.gaps,
+                    state_notes=contract.reasons,
+                    state_reason=_unknown_reason(member, ai, field, item) or (None if contract.known else "invalid"))
     return found
 
 
@@ -456,11 +518,16 @@ def summarize(rows: list[Mapping[str, Any]], weak_limit: int | None = None) -> d
     count: Counter = Counter()
     amount: dict[str, Decimal] = defaultdict(Decimal)
     values: dict[str, Counter] = {field: Counter() for field in FIELDS}
+    states: dict[str, Counter] = {field: Counter() for field in FIELDS}
+    reasons: Counter = Counter()
+    unknown = [row for row in rows if any(item["state"] == "unknown" for item in row["sources"].values())]
     for row in rows:
         count[row["group"]] += 1
         amount[row["group"]] += area(row)
         for field, item in row["sources"].items():
             values[field][item["kind"]] += 1
+            states[field][item["state"]] += 1
+            reasons[item["state_reason"] or ""] += 1
     total = sum(amount.values(), Decimal(0))
     weak = sorted((row for row in rows if row["group"] == "weak"), key=lambda row: (-area(row), str(row["id"])))
     listed = weak if weak_limit is None else weak[:weak_limit]
@@ -473,6 +540,11 @@ def summarize(rows: list[Mapping[str, Any]], weak_limit: int | None = None) -> d
                    for code, label in GROUPS],
         "values": [{"kind": kind, "label": label, "group": group, **{field: values[field][kind] for field in FIELDS}}
                    for kind, (group, label) in KINDS.items()],
+        "states": [{"state": code, "label": label, **{field: states[field][code] for field in FIELDS}} for code, label in STATES],
+        "unknown": {"members": len(unknown), "area_m2": float(sum(map(area, unknown), Decimal(0)).quantize(cent)),
+                    "values": sum(states[field]["unknown"] for field in FIELDS),
+                    "reasons": [{"reason": code, "label": label, "values": reasons[code]}
+                                for code, label in UNKNOWN_REASONS.items()]},
         "weak": {"members": len(weak), "area_m2": float(amount["weak"].quantize(cent)), "truncated": len(listed) < len(weak),
                  "rows": [{"id": row["id"], "name": row["name"], "type": row["type"], "floor_id": row["floor_id"],
                            "floor_name": row["floor_name"], "area_m2": row["area_m2"],

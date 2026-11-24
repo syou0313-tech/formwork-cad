@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import select
 
 from src.db.models import Drawing, Floor, Member, OperationLog, Project
-from src.services.value_sources import GROUPS, KINDS, Records, manual_note, member_sources, summarize, weakest
+from src.services.value_sources import GROUPS, KIND_STATES, KINDS, Records, contract_of, manual_note, member_sources, summarize, weakest
 
 DRAWING = "11111111-1111-4111-8111-111111111111"
 
@@ -261,6 +261,120 @@ class TestWatch:
             records = Records(settings={"wall_answers": {"k": {**answer, key: None}}})
             assert set(kinds(member, records).values()) == {"made_unrecorded"}
         assert set(kinds(member).values()) == {"made_unrecorded"}
+
+
+class TestState:
+    """値の契約の状態（読取のハーネス 段 1 の (1)・services/value_contract.py）"""
+
+    def test_state_goes_with_each_value(self):
+        sources = member_sources(beam(), Records())
+        assert {f: s["state"] for f, s in sources.items()} == {
+            "width": "derived", "depth": "stated", "height": "stated", "level": "stated"}
+        assert (sources["height"]["state_label"], sources["height"]["state_reason"]) == ("記載", None)
+        assert sources["height"]["gaps"] == []
+        assert sources["level"]["gaps"] == ["box"]          # 注記の文までで、位置が無い
+
+    def test_level_left_at_zero_is_unknown_not_zero(self):
+        """天端が読めず 0 で置かれた部材（無言の既定）は「不明」。図面に書かれた 0 は「記載」のまま"""
+        member = beam(pos_z=0.0)
+        member["ai"].update(level_source="unresolved", plan_evidence={})
+        member["ai"]["derived"]["pos_z"] = 0.0
+        level = member_sources(member, Records())["level"]
+        assert (level["state"], level["state_reason"], level["kind"], level["group"]) == (
+            "unknown", "placed_zero", "none", "weak")
+        stated = beam(height=0.0, pos_z=0.0)
+        stated["ai"]["derived"].update(height=0.0, pos_z=0.0)
+        stated["ai"]["plan_evidence"]["level"]["source_text"] = "1FL±0"
+        assert member_sources(stated, Records())["level"]["state"] == "stated"
+
+    def test_level_answered_by_a_person_is_not_unknown(self):
+        member = beam(pos_z=-0.375, properties={
+            "input_review": {"level_reference": "top", "level_value_m": 0.0, "note": "基礎リスト 4 頁"},
+            "input_confirmation": {"user_id": "u1", "confirmed_at": "2026-11-24T10:00:00"}})
+        member["ai"].update(level_source="unresolved", plan_evidence={})
+        member["ai"]["derived"]["pos_z"] = 0.0
+        assert member_sources(member, Records())["level"]["state"] == "answer"
+
+    def test_member_without_a_reading_left_at_zero(self):
+        level = member_sources(beam(ai=None, pos_z=0.0), Records())["level"]
+        assert (level["state"], level["state_reason"]) == ("unknown", "placed_zero")
+
+    def test_default_keeps_its_name(self):
+        member = beam()
+        member["ai"]["plan_evidence"]["level"]["source_text"] = "既定: 梁の天端は、階の床の高さ"
+        level = member_sources(member, Records())["level"]
+        assert (level["state"], level["text"]) == ("default", "既定: 梁の天端は、階の床の高さ")
+
+    def test_value_without_evidence_and_empty_value(self):
+        member = beam(depth=0.0)
+        member["ai"]["input_evidence"]["field_readings"] = []
+        sources = member_sources(member, Records())
+        assert (sources["height"]["state"], sources["height"]["state_reason"]) == ("unknown", "no_evidence")
+        assert (sources["depth"]["state"], sources["depth"]["state_reason"]) == ("unknown", "empty")
+        assert sources["height"]["value_m"] == 0.75         # 今の列の値は消さない（計算の入口で外すのは (3)）
+
+    def test_broken_old_records_lose_their_place_not_their_value(self):
+        member = beam()
+        member["ai"]["input_evidence"]["field_readings"][1]["bbox_2d"] = [0.9, 0.1, 0.2, 5]
+        height = member_sources(member, Records())["height"]
+        assert (height["state"], height["gaps"]) == ("stated", ["box"])
+        member["source_page"], member["source_drawing_id"] = 0, None
+        assert member_sources(member, Records())["height"]["gaps"] == ["drawing_id", "page", "box"]
+
+    def test_value_out_of_range_is_unknown(self):
+        member = beam(height=750.0)          # ミリをメートルとして入れた値
+        member["ai"]["derived"]["height"] = 750.0
+        member["ai"]["input_evidence"]["field_readings"][1]["canonical_value"] = 750.0
+        height = member_sources(member, Records())["height"]
+        assert (height["state"], height["state_reason"], height["value_m"]) == ("unknown", "invalid", 750.0)
+        assert "100 以下ではない" in height["state_notes"][0]       # 合わない中身を残す
+
+    def test_ids_and_times_of_any_type_keep_their_place(self):
+        member = beam()
+        item = {**member_sources(member, Records())["height"], "drawing_id": uuid4()}
+        assert contract_of(member, "height", item).gaps == []
+        answer = {**item, "kind": "human_reason", "user_id": uuid4(), "at": datetime(2026, 11, 25, 6, 0)}
+        assert contract_of(member, "height", answer).state == "answer"
+
+    def test_the_contract_of_a_value(self):
+        member = beam()
+        sources = member_sources(member, Records())
+        contract = contract_of(member, "height", sources["height"])
+        assert (contract.value, contract.source.text, contract.source.box.space) == (0.75, "150+600", "page_ratio")
+        assert contract_of(member, "width", sources["width"]).derived_from[0].text == "X1〜X2"
+        level = contract_of(member, "level", sources["level"])
+        assert (round(level.value, 9), level.reference, level.datum) == (-0.2, "top", "floor")
+        member["ai"]["input_evidence"]["field_readings"] = []
+        weak = contract_of(member, "height", member_sources(member, Records())["height"])
+        assert (weak.value, [item.value for item in weak.candidates]) == (None, [0.75])      # 値は候補に残る
+        member.update(pos_z=0.0)
+        member["ai"].update(level_source="unresolved", plan_evidence={})
+        zero = contract_of(member, "level", member_sources(member, Records())["level"])
+        assert (zero.value, zero.candidates) == (None, [])         # 置いただけの 0 は読みではない
+
+    def test_every_kind_has_a_state(self):
+        assert set(KIND_STATES) == set(KINDS)
+        assert set(KIND_STATES.values()) == {"stated", "derived", "answer", "default", "unknown"}
+
+    def test_summary_counts_states_and_unknowns(self):
+        zero = beam(id="m2", pos_z=0.0)
+        zero["ai"].update(level_source="unresolved", plan_evidence={})
+        zero["ai"]["derived"]["pos_z"] = 0.0
+        rows = []
+        for member, area in ((beam(), 10.0), (zero, 2.5)):
+            sources = member_sources(member, Records())
+            rows.append({"id": member["id"], "name": "n", "type": "FGB", "floor_id": "f", "floor_name": "1F",
+                         "area_m2": area, "sources": sources, "group": weakest(sources)})
+        found = summarize(rows)
+        states = {item["state"]: item for item in found["states"]}
+        assert [item["state"] for item in found["states"]] == ["stated", "derived", "answer", "default", "unknown"]
+        assert (states["unknown"]["label"], states["unknown"]["level"], states["unknown"]["height"]) == ("不明", 1, 0)
+        assert (states["stated"]["level"], states["derived"]["width"]) == (1, 2)
+        assert found["unknown"] == {"members": 1, "area_m2": 2.5, "values": 1,
+                                    "reasons": [{"reason": "empty", "label": "値が入っていない", "values": 0},
+                                                {"reason": "placed_zero", "label": "読めないまま 0 で置いている", "values": 1},
+                                                {"reason": "no_evidence", "label": "値はあるが出どころが無い", "values": 0},
+                                                {"reason": "invalid", "label": "値の形か範囲が契約に合わない", "values": 0}]}
 
 
 class TestSummary:

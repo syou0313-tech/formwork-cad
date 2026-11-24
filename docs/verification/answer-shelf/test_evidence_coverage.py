@@ -80,6 +80,23 @@ class EvidenceCoverage(unittest.TestCase):
         self.assertEqual(set(kinds(wall, answers={"k": record}).values()), {"made_from_answer"})
         self.assertEqual(set(kinds(wall).values()), {"made_unrecorded"})
 
+    def test_level_left_at_zero(self):
+        """読めないまま 0 で置いた天端だけを数える（図面の 0・人の答え・0 でない置き方は数えない）"""
+        member = beam(pos_z=0.0)
+        member["ai"].update(level_source="unresolved")
+        member["ai"]["derived"]["pos_z"] = 0.0
+        self.assertTrue(V.left_at_zero(member, kinds(member)))
+        self.assertTrue(V.left_at_zero(beam(pos_z=0.0, ai=None), kinds(beam(pos_z=0.0, ai=None))))
+        self.assertFalse(V.left_at_zero(beam(), kinds(beam())))
+        stated = beam(pos_z=0.0)
+        stated["ai"]["derived"]["pos_z"] = 0.0
+        self.assertFalse(V.left_at_zero(stated, kinds(stated)))
+        moved = beam(pos_z=-0.5)
+        moved["ai"].update(level_source="unresolved")
+        self.assertFalse(V.left_at_zero(moved, kinds(moved)))
+        answered = {**member, "props": {"input_review": {"level_reference": "top", "level_value_m": 0.375}}}
+        self.assertFalse(V.left_at_zero(answered, {**kinds(answered), "level": "human_auto"}))
+
     def test_compare_and_summary(self):
         found = {"m": {**kinds(beam()), "group": "partial", "name": "FG1", "type": "FGB"}}
         product = [{"id": "m", "group": "partial", "sources": {f: {"kind": k} for f, k in kinds(beam()).items()}}]
