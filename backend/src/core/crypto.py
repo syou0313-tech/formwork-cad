@@ -3,23 +3,19 @@
 2026-06-12 追加: 組織別の Gemini APIキー等を DB に保存する際、平文を置かず
 Fernet で暗号化する（feedback_api_key_management: 管理画面UI→DB暗号化）。
 
-鍵の導出: 専用の暗号鍵 env を増やさず、既存の JWT_SECRET_KEY から
-SHA-256 で 32 バイト鍵を導出して Fernet 鍵（urlsafe base64）にする。
-→ JWT_SECRET_KEY を本番値に変えれば暗号鍵も連動する。
-注意: JWT_SECRET_KEY をローテーションすると既存の暗号文は復号できなくなる
-（その場合は APIキーを再入力する運用。秘密情報なので失効＝安全側）。
+SECRET_ENCRYPTION_KEY から鍵を導出する。空の場合だけ従来どおり
+JWT_SECRET_KEY を使う。署名を替える前に、暗号用設定へ旧値を固定するか、
+保存値を新しい暗号鍵で暗号化し直す（docs/production-deploy.md 第8節）。
+明示した鍵で読めない時に署名鍵を試すことはしない。
 """
-import base64
-import hashlib
-
 from cryptography.fernet import Fernet, InvalidToken
 
 from src.config import settings
+from src.core.secret_cipher import fernet_from_secret
 
 
 def _fernet() -> Fernet:
-    digest = hashlib.sha256(settings.JWT_SECRET_KEY.encode("utf-8")).digest()
-    return Fernet(base64.urlsafe_b64encode(digest))
+    return fernet_from_secret(settings.SECRET_ENCRYPTION_KEY or settings.JWT_SECRET_KEY)
 
 
 def encrypt_secret(plaintext: str) -> str:

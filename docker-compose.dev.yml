@@ -41,6 +41,8 @@ services:
     env_file:
       - path: ./backend/.env.anthropic
         required: false
+      - path: ./backend/.env.keys.local
+        required: false
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -73,6 +75,8 @@ services:
   celery-worker:
     env_file:
       - path: ./backend/.env.anthropic
+        required: false
+      - path: ./backend/.env.keys.local
         required: false
     build:
       context: ./backend

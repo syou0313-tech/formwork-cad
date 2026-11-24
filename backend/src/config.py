@@ -13,6 +13,8 @@ from typing import Callable, Literal
 from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings
 
+from src.core.secret_cipher import encryption_key_problem
+
 # 開発用の既定値。「未設定＝既定値のまま」を検出するために定数として持つ
 # （検証側にリテラルを二重に書くと、既定値を変えたとき検証だけ古くなる）
 DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/formwork_db"
@@ -173,6 +175,8 @@ class Settings(BaseSettings):
 
     # JWT Authentication
     JWT_SECRET_KEY: str = DEFAULT_JWT_SECRET_KEY
+    # 空の間だけ従来の署名鍵から導出する。署名の交換前に旧値を固定する。
+    SECRET_ENCRYPTION_KEY: str = Field(default="", repr=False)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60  # 1時間に延長（長時間計算対応）
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -286,10 +290,9 @@ REQUIRED_PRODUCTION_SETTINGS: tuple[RequiredProductionSetting, ...] = (
     ),
     RequiredProductionSetting(
         name="JWT_SECRET_KEY",
-        purpose="ログイントークンの署名鍵。組織別 Gemini APIキーの暗号鍵もこれから導出する"
-                "（src/core/crypto.py）",
+        purpose="ログイントークンの署名鍵。交換すると発行済みの通行証は無効になる",
         how_to_set="openssl rand -hex 32 の出力をそのまま設定する"
-                   "（変更すると保存済みAPIキーは復号できなくなり再入力が必要）",
+                   "（先に SECRET_ENCRYPTION_KEY を分離する。docs/production-deploy.md 第8節）",
         check=_check_jwt_secret_key,
     ),
     RequiredProductionSetting(
@@ -316,6 +319,17 @@ def production_setting_problems(values: "Settings") -> list[str]:
                 f"  - {spec.name}: {reason}\n"
                 f"      用途: {spec.purpose}\n"
                 f"      設定値: {spec.how_to_set}"
+            )
+    # 移行前は空を許す。明示済みの場合は署名鍵とは別に検査する。
+    # 一時的に旧署名鍵と同じ値へ固定する段を許すため、同値は拒否しない。
+    if values.SECRET_ENCRYPTION_KEY != "":
+        reason = encryption_key_problem(values.SECRET_ENCRYPTION_KEY)
+        if reason:
+            problems.append(
+                f"  - SECRET_ENCRYPTION_KEY: {reason}\n"
+                "      用途: DB に保存した組織別の秘密情報の暗号化\n"
+                "      設定値: 署名鍵とは別の32文字以上の乱数。既存値の移行は "
+                "docs/production-deploy.md 第8節に従う"
             )
     return problems
 
