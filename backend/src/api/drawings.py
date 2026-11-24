@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -138,6 +138,7 @@ async def page_image(
     drawing_id: UUID,
     page: int,
     source_sha256: str | None = None,
+    level: int = Query(default=1, ge=1, le=3),
     if_none_match: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -147,6 +148,7 @@ async def page_image(
 
     2026-07-30 フェーズ3-3: 内訳書の数量を図面上で目視検算するために使う。
     サムネイル(280px)は判読できないため別系統にしている。
+    level は解像度の段（1 が全体の表示用・3 が一番細かい）。画面が表示の大きさに合わせて選ぶ。
     """
     await _verify_project(db, project_id, org_id)
     drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
@@ -161,11 +163,11 @@ async def page_image(
         # 画面は毎回ここへ確かめに来る（権限・原図の変更・実体の有無は上で確かめ済み）。
         # 同じ画像を持っていれば、作り直しも送り直しもしない
         headers = {"Cache-Control": "private, no-cache",
-                   "ETag": DrawingService.view_etag(drawing.content_sha256, page)}
+                   "ETag": DrawingService.view_etag(drawing.content_sha256, page, level)}
         if 1 <= page <= page_count and _etag_matches(if_none_match, headers["ETag"]):
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
         data = await run_in_threadpool(
-            DrawingService.page_png, drawing, page, content, page_count,
+            DrawingService.page_png, drawing, page, content, page_count, level,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

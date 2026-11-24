@@ -20,7 +20,7 @@ from src.db.models import Project
 from src.services import drawing_service
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.drawing_service import DrawingService
-from src.services.jww_preprocess_service import JWW_MAGIC, JwwPreprocessService
+from src.services.jww_preprocess_service import JWW_MAGIC
 from tests.test_jww_preprocess import FakeDrawing
 
 MM = 72 / 25.4
@@ -60,8 +60,8 @@ def drawing_for(tmp_path, content, name="synthetic.pdf"):
     return SimpleNamespace(path=str(path), page_count=1)
 
 
-def view(tmp_path, content, name="synthetic.pdf"):
-    data = DrawingService.page_png(drawing_for(tmp_path, content, name), 1, content, 1)
+def view(tmp_path, content, name="synthetic.pdf", level=3):
+    data = DrawingService.page_png(drawing_for(tmp_path, content, name), 1, content, 1, level)
     image = Image.open(io.BytesIO(data))
     assert image.format == "PNG" and image.mode == "RGB"
     return image
@@ -136,10 +136,10 @@ def test_image_within_the_budget_is_not_resampled(tmp_path):
 
 
 def test_photo_like_page_is_shrunk_to_the_byte_budget(tmp_path):
-    noise = Image.effect_noise((1600, 1100), 120).convert("RGB")
+    noise = Image.effect_noise((4800, 3400), 120).convert("RGB")
     scan = pdf(A3, lambda page: page.drawImage(ImageReader(noise), 0, 0, *A3))
     drawing = drawing_for(tmp_path, scan)
-    data = DrawingService.page_png(drawing, 1, scan, 1)
+    data = DrawingService.page_png(drawing, 1, scan, 1, 3)
     size = Image.open(io.BytesIO(data)).size
     assert len(data) <= 12 * 1024 * 1024 and 2600 <= max(size) < 6800
 
@@ -151,17 +151,46 @@ def test_byte_budget_never_goes_below_the_previous_resolution(tmp_path, monkeypa
     assert view(tmp_path, png(tiny), "tiny.png").size == (300, 200)
 
 
-def test_jww_view_is_larger_with_thicker_lines_and_leaves_the_reading_image_alone(tmp_path):
+@pytest.mark.parametrize("size,expected", [(A4, [1800, 3077, 5261]), (A3, [1800, 3507, 6833])])
+def test_levels_are_evenly_spaced_from_the_whole_page_size(tmp_path, size, expected):
+    widest = [max(view(tmp_path, pdf(size), level=level).size) for level in (1, 2, 3)]
+    assert all(abs(got - want) <= 2 for got, want in zip(widest, expected))
+    # 隣の段との比は 2 倍まで（画面の選び方の試験 drawingImageLevel.test.ts と同じ値）
+    assert all(fine / coarse < 2 for coarse, fine in zip(widest, widest[1:]))
+
+
+@pytest.mark.parametrize("level", [1, 2, 3])
+def test_hairlines_stay_dark_at_every_level(tmp_path, level):
+    """幅 0 の線は、どの段でも 1 画素の濃い線（細かい 1 枚を縮めると薄い灰色になる）。"""
+    def hairline(page):
+        page.setLineWidth(0)
+        page.line(50 * MM, 100 * MM, 150 * MM, 100 * MM)
+    image = view(tmp_path, pdf(A4, hairline), level=level).convert("L")
+    x = image.width // 2
+    assert min(image.getpixel((x, y)) for y in range(image.height)) < 90
+
+
+def test_default_level_is_the_coarsest_and_unknown_level_is_rejected(tmp_path):
+    content = pdf(A4)
+    drawing = drawing_for(tmp_path, content)
+    default = DrawingService.page_png(drawing, 1, content, 1)
+    assert default == DrawingService.page_png(drawing, 1, content, 1, 1)
+    assert default != DrawingService.page_png(drawing, 1, content, 1, 2)
+    for level in (0, 4):
+        with pytest.raises(ValueError, match="段"):
+            DrawingService.page_png(drawing, 1, content, 1, level)
+
+
+def test_small_image_is_the_same_at_every_level(tmp_path):
+    source = Image.effect_noise((1700, 900), 80).convert("RGB")
+    for level in (1, 2, 3):
+        assert view(tmp_path, png(source), "small.png", level).tobytes() == source.tobytes()
+
+
+def test_jww_levels(tmp_path):
     content = JWW_MAGIC + b"fixture"
     with patch("src.services.jww_preprocess_service._read_jww", side_effect=lambda *_a, **_k: FakeDrawing()):
-        assert max(view(tmp_path, content, "plan.jww").size) == 5700
-        reading, _meta = JwwPreprocessService.render_png(content, long_side=1024)
-        same, _meta = JwwPreprocessService.render_png(content, long_side=1024, line_width=1)
-        thick, _meta = JwwPreprocessService.render_png(content, long_side=1024, line_width=2)
-    assert reading == same           # 取込が AI に渡す画像は 1 画素も変わらない
-    def dark(data):
-        return sum(Image.open(io.BytesIO(data)).convert("L").histogram()[:128])
-    assert dark(thick) > dark(reading) * 1.3
+        assert [max(view(tmp_path, content, "plan.jww", level).size) for level in (1, 2, 3)] == [1800, 3203, 5700]
 
 
 def test_old_cache_is_not_returned_and_the_new_one_is_reused(tmp_path):
@@ -171,7 +200,7 @@ def test_old_cache_is_not_returned_and_the_new_one_is_reused(tmp_path):
     old = Path(f"{drawing.path}.p1.{digest}.view-v2.png")
     old.write_bytes(png(Image.new("RGB", (1241, 1754), "black")))
     first = DrawingService.page_png(drawing, 1, content, 1)
-    assert Image.open(io.BytesIO(first)).height > 5000
+    assert Image.open(io.BytesIO(first)).height == 1800
     with patch.object(DrawingService, "_render_view", side_effect=AssertionError("作り直した")):
         assert DrawingService.page_png(drawing, 1, content, 1) == first
     assert not [name for name in os.listdir(tmp_path) if name.endswith(".tmp")]
@@ -236,6 +265,9 @@ async def test_browser_revalidates_and_is_not_sent_the_same_image_again(client, 
             again = await client.get(url, cookies=auth_cookies, headers={"If-None-Match": value})
             assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
             assert again.headers["cache-control"] == "private, no-cache"
+        # 段が違えば別の画像。粗い段の印で、細かい段を「同じ」と言わない
+        with pytest.raises(AssertionError, match="作り直した"):
+            await client.get(f"{url}?level=3", cookies=auth_cookies, headers={"If-None-Match": etag})
     other = await client.get(url, cookies=auth_cookies, headers={"If-None-Match": '"other"'})
     assert other.status_code == 200 and other.content == first.content
 
@@ -261,6 +293,8 @@ async def test_browser_copy_does_not_bypass_login_or_page_range(client, auth_coo
     client.cookies.clear()
     assert (await client.get(url, headers={"If-None-Match": etag})).status_code == 401
     forged = DrawingService.view_etag(drawing.content_sha256, 2)
+    for level in (0, 4, "x"):
+        assert (await client.get(f"{url}?level={level}", cookies=auth_cookies)).status_code == 422
     beyond = await client.get(url.replace("/pages/1/", "/pages/2/"), cookies=auth_cookies,
                               headers={"If-None-Match": forged})
     assert beyond.status_code == 400

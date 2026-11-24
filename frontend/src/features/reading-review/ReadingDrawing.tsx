@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { DrawingImage } from '@/components/DrawingImage';
 import type { MissingSymbol, ReadingOverlay } from '@/services/api';
 import type { Member } from '@/store/useProjectStore';
 import { positionKey, type UnplacedView } from './unplacedSymbols';
@@ -145,10 +146,9 @@ function ReadingDrawingSource({
         onPointerUp={() => { drag.current = null; }}
         onPointerLeave={() => { drag.current = null; }}>
         <div className="absolute left-0 top-0" style={{ transform: `translate(${view.x}px, ${view.y}px)`, width, height }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={imageUrl} alt="原図" draggable={false} className="block h-full w-full"
+            <DrawingImage src={imageUrl} alt="原図" draggable={false} className="block h-full w-full" viewKey={view.zoom}
                 onError={() => { setNatural(null); setFailed(true); }}
-                onLoad={event => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />
+                onLoad={image => setNatural({ w: image.naturalWidth, h: image.naturalHeight })} />
             {natural && overlay && showMarks && <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="部材の枠">
                 {marks.filter(mark => (mark.member.width ?? 0) > 0 && (mark.member.depth ?? 0) > 0).map(mark => {
                     const rect = rectOf(mark.member, overlay);

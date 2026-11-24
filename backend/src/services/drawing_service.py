@@ -28,14 +28,17 @@ THUMB_WIDTH = 280   # ページ選択用サムネイルの幅（px）
 THUMB_DPI = 40      # サムネイル変換の解像度（軽量・全文判読は目的でない）
 # 照合表示用（3-3 視覚トレーサビリティ）: 図面の寸法文字を人間が読める解像度。
 # サムネイル(280px)では符号も寸法も読めず「目で検算する」目的を満たさない。
-# 450dpi を目標に、1 枚の画素数の上限に収まる解像度を頁の大きさから選ぶ（A4=450・A3=約 413。
-# 画素数の上限は pdf.js の既定と同じ考え方）。画面は部材に寄って拡大するので、頁の幅で切らない。
+# 一番細かい段は 450dpi を目標に、1 枚の画素数の上限に収まる解像度を頁の大きさから選ぶ
+# （A4=450・A3=約 413。画素数の上限は pdf.js の既定と同じ考え方）。
+# 細い線は 1 画素で描かれるので、細かい 1 枚を縮めて見せると線が薄くなる。段ごとに描き直し、
+# 画面が表示の大きさに合う段を選ぶ（frontend/src/utils/drawingImageLevel.ts と対）
 VIEW_DPI = 450
 VIEW_MAX_PIXELS = 33_000_000
+VIEW_LEVELS = (1, 2, 3)
+VIEW_BASE_LONG_SIDE = 1800       # 全体の表示用（前の版の幅）
 VIEW_MAX_LONG_SIDE = 10_000      # 極端に細長い頁
 VIEW_FALLBACK_LONG_SIDE = 4000   # 頁の大きさを読めない PDF
 VIEW_JWW_LONG_SIDE = 5700        # 正方形でも画素数の上限に収まる
-VIEW_JWW_LINE_WIDTH = 2          # 全体を表示した時に線が消えない太さ
 # 写真のような頁（色の付いたスキャンなど）は PNG が大きくなるので、この大きさまで縮める。
 # 前の版（幅 1800）より粗くはしない
 VIEW_MAX_BYTES = 12 * 1024 * 1024
@@ -120,6 +123,12 @@ def pdf_view_long_side(width: float, height: float) -> int:
     """頁の大きさ（ポイント）から、表示用の画像の長い辺（画素）を決める。"""
     dpi = min(VIEW_DPI, math.sqrt(VIEW_MAX_PIXELS / (width * height)) * 72)
     return max(1, min(VIEW_MAX_LONG_SIDE, int(max(width, height) * dpi / 72)))
+
+
+def _level_long_side(full: int, level: int) -> int:
+    """段の長い辺（画素）。粗い段は全体の表示用、細かい段は full、間の段はその相乗平均。"""
+    base = min(full, VIEW_BASE_LONG_SIDE)
+    return {1: base, 2: round(math.sqrt(base * full)), 3: full}[level]
 
 
 def _sha256_hex(content: bytes) -> str:
@@ -349,11 +358,12 @@ class DrawingService:
         page: int,
         content: bytes | None = None,
         validated_page_count: int | None = None,
+        level: int = 1,
     ) -> bytes:
         """照合表示用のページ画像（3-3 視覚トレーサビリティ・ディスクキャッシュ付き）
 
         サムネイルと違い「図面の寸法・符号を人間が読める」ことが目的なので
-        解像度を上げる。202頁級でも指定1頁だけを変換するため全体コストは増えない。
+        解像度を上げる（level 1 が全体の表示用・3 が一番細かい）。202頁級でも指定1頁だけを変換するため全体コストは増えない。
         """
         content = content if content is not None else DrawingService.read_bytes(drawing)
         page_count = (
@@ -364,40 +374,45 @@ class DrawingService:
         if page < 1 or page > page_count:
             raise ValueError(f"ページ番号が範囲外です: {page}（全{page_count}頁）")
 
+        if level not in VIEW_LEVELS:
+            raise ValueError(f"図面の画像の段が範囲外です: {level}")
         # 作り方（向き・透過の扱い・解像度）の版を名前に入れる。前の版の作り置きは
         # 別の表示座標・別の解像度なので使わない
-        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view-{VIEW_VERSION}.png"
+        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view-{VIEW_VERSION}-l{level}.png"
         data = _read_cache(cache_path)
         if data is not None:
             return data
         with _view_render_lock:
             data = _read_cache(cache_path)   # 待っている間に、同じ頁ができていることがある
             if data is None:
-                data = DrawingService._render_view(content, page)
+                data = DrawingService._render_view(content, page, level)
                 _write_cache(cache_path, data)
         return data
 
     @staticmethod
-    def _render_view(content: bytes, page: int) -> bytes:
+    def _render_view(content: bytes, page: int, level: int) -> bytes:
         mime = DrawingPreprocessService.detect_mime(content)
         if mime == "application/pdf":
             box = DrawingPreprocessService.pdf_page_box(content, page)
+            full = pdf_view_long_side(*box) if box else VIEW_FALLBACK_LONG_SIDE
             img = DrawingPreprocessService.pdf_page_to_image(
-                content, page, pdf_view_long_side(*box) if box else VIEW_FALLBACK_LONG_SIDE)
+                content, page, _level_long_side(full, level)).convert("RGB")
         elif mime == JWW_MIME:
             png, _meta = JwwPreprocessService.render_png(
-                content, long_side=VIEW_JWW_LONG_SIDE, line_width=VIEW_JWW_LINE_WIDTH)
-            img = Image.open(io.BytesIO(png))
+                content, long_side=_level_long_side(VIEW_JWW_LONG_SIDE, level))
+            img = Image.open(io.BytesIO(png)).convert("RGB")
         elif mime in SUPPORTED_IMAGE_MIMES:
             img = Image.open(io.BytesIO(
-                DrawingPreprocessService.image_page_to_png_bytes(content, page)))
+                DrawingPreprocessService.image_page_to_png_bytes(content, page))).convert("RGB")
+            # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する
+            longest = max(img.size)
+            full = int(longest * min(1.0, math.sqrt(VIEW_MAX_PIXELS / (img.width * img.height))))
+            target = _level_long_side(full, level)
+            if target < longest:
+                img = _shrink(img, target / longest)
         else:
             raise ValueError(DrawingPreprocessService.unsupported_format_message())
-        img = img.convert("RGB")
 
-        # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する
-        if img.width * img.height > VIEW_MAX_PIXELS:
-            img = _shrink(img, math.sqrt(VIEW_MAX_PIXELS / (img.width * img.height)))
         data = _png(img)
         while len(data) > VIEW_MAX_BYTES and max(img.size) > VIEW_MIN_LONG_SIDE:
             ratio = min(0.9, math.sqrt(VIEW_MAX_BYTES / len(data)))
@@ -406,9 +421,9 @@ class DrawingService:
         return data
 
     @staticmethod
-    def view_etag(content_sha256: str, page: int) -> str:
-        """表示用の画像の版（原図の中身・頁・作り方）。"""
-        return f'"{content_sha256}-p{page}-{VIEW_VERSION}"'
+    def view_etag(content_sha256: str, page: int, level: int = 1) -> str:
+        """表示用の画像の版（原図の中身・頁・作り方・段）。"""
+        return f'"{content_sha256}-p{page}-{VIEW_VERSION}-l{level}"'
 
     @staticmethod
     def delete_files(drawing: Drawing) -> None:

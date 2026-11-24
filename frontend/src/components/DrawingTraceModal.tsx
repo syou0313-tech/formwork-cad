@@ -14,6 +14,7 @@ import { HYBRID_B_TYPES } from '@/constants/calculation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Member, useProjectStore } from '@/store/useProjectStore';
 import { drawingsApi } from '@/services/api';
+import { DrawingImage } from './DrawingImage';
 import { MemberInputReviewForm } from './MemberInputReviewForm';
 import { MemberInputEvidence } from './MemberInputEvidence';
 
@@ -174,11 +175,11 @@ export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onCl
                                     別々に transform を掛けると transform-origin の % が
                                     各要素の大きさに対して解決され、枠だけ位置がずれる */}
                                 <div className="relative inline-block" style={zoomStyle}>
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={imageUrl} alt={`${member.name} の読み取り元図面`}
+                                    <DrawingImage src={imageUrl} alt={`${member.name} の読み取り元図面`}
+                                        className="max-w-full max-h-[76vh] object-contain block"
+                                        viewKey={zoomStyle ? String(zoomStyle.transform) : 'fit'}
                                         onLoad={() => setImage({ url: imageUrl, state: 'loaded' })}
-                                        onError={() => setImage({ url: imageUrl, state: 'failed' })}
-                                        className="max-w-full max-h-[76vh] object-contain block" />
+                                        onError={() => setImage({ url: imageUrl, state: 'failed' })} />
                                     {bbox && (
                                         <div
                                             className="absolute border-2 border-red-500 bg-red-500/10 pointer-events-none"
