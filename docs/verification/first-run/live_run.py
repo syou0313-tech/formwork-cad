@@ -8,7 +8,7 @@
   python3 live_run.py down --out <置き場>
 
 run_first_run.py（合成の図面・代役の AI・自動試験）と違い、図面の頁が外部の AI へ送られ、費用が出る。送ってよい図面だけを使う。
-環境は ../2026-11-11-real-reading/live_stack.py（空の DB・処理担当だけ外へ出る）。画面は 127.0.0.1:3849 だけに出す。
+環境は ../2026-11-11-real-reading/live_stack.py（空の DB・処理担当だけ外へ出る）。画面は 127.0.0.1:3850 だけに出す。
 段の道具・写真・帳票は値を含むので <置き場>（リポジトリの外・権限 700）にだけ置く。
 """
 import argparse
@@ -23,7 +23,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 RR = HERE.parent / "2026-11-11-real-reading"
-UI_NAME, UI_PORT = "fwlive-ui", 3849
+UI_NAME, UI_PORT = "fwlive-ui", 3850
 WIN_NODE = "/mnt/c/Program Files/nodejs/node.exe"
 
 

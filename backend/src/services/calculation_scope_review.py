@@ -341,6 +341,11 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             "watch": _watch_record(watch)}
 
 
+def _never_calculated(row: dict) -> bool:
+    return (row["a_reason_type"] is None and row["b_error_reason"] is None
+            and row["formwork_area"] is None and row["concrete_volume"] is None)
+
+
 def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]) -> dict | None:
     """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
@@ -354,11 +359,13 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
         return None
     # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。同じ階の部材が未解決のために計算を
     # 見送っただけの部材は、直す物が無い（数えると、無関係の部材を開いて行き止まりになる・2026-11-24 W1-e）
-    broken = {str(row["id"]) for row in rows if str(row["id"]) in failed and not skipped_for_evidence(row)}
+    # 寸法の無い部材は計算の失敗でなく寸法の不足、まだ 1 度も計算していない部材は積算すれば入る
+    broken = {str(row["id"]) for row in rows if str(row["id"]) in failed - without_dimensions
+              and not skipped_for_evidence(row) and not _never_calculated(row)}
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
            or statuses[str(row["id"])].get("quantity_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る
-        return {"excluded": len(excluded), "to_fix": 0, "elsewhere": 0, "names": [], "target": "calculate",
+        return {"excluded": len(excluded), "to_fix": 0, "elsewhere": 0, "names": [], "target": "calculate", "blocks_floor": False,
                 "member_id": None, "floor_id": None, "floor_name": None}
 
     def fixable_in_review(row) -> bool:
@@ -375,6 +382,8 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     first = (in_review or own)[0]
     return {"excluded": len(excluded), "to_fix": len(own), "elsewhere": len(own) - len(in_review),
             "names": sorted({str(row["name"]) for row in own if row.get("name")})[:5],
+            # 図面との対応が未解決の部材は、同じ階の全部を小計から外す（寸法の無い部材は、その部材だけが外れる）
+            "blocks_floor": any(statuses[str(row["id"])].get("quantity_blocking") for row in in_review),
             "target": "review" if in_review else "member", "member_id": str(first["id"]),
             "floor_id": str(first["floor_id"]) if first.get("floor_id") else None, "floor_name": first.get("floor_name")}
 

@@ -1,7 +1,7 @@
 {
- "commit": "3d79238da88f953cb6d3a0a10c1fd90c31dae4e6",
- "frontend_image": "formwork-cad-frontend:wq-3d79238",
- "started": "2026-11-24T22:05:27",
+ "commit": "b3586d05eb0a64555b81815a239275090b0772e2",
+ "frontend_image": "formwork-cad-frontend:wq-b3586d0",
+ "started": "2026-11-24T23:42:23",
  "flow_exit": 0,
  "flow": {
   "steps": [
@@ -25,9 +25,7 @@
   "inputs": 4,
   "failure": null,
   "page_errors": [],
-  "bad_responses": [
-   "net::ERR_ABORTED GET /api/projects/{id}/calculation/stream"
-  ],
+  "bad_responses": [],
   "seen": {
    "new_project": "🧭 次にすること 積算の設定 ▾ 図面を保管する ▶ 元図面（JWW・PDF・画像・DXF）を選ぶと、読み取り・部材取込・検算を始められます",
    "page_role": "FLOOR_PLAN",
@@ -45,10 +43,10 @@
    "review_status": "要修正 0 ／ 注意 0 ／ 確認待ち 0 ／ 確認済み 3",
    "at_breakdown": "🧭 次にすること 積算の設定 ▾ 警告を確認する（5件） ▼ 積算はできますが、確認した方がよい点があります このまま内訳書を見る ▶",
    "warnings": "柱が0本です 壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください 符号表（断面リスト）が未読込です 寸法は伏図のAI読取値だけで決まります。断面リスト（符号表）の図面があれば先に取り込んでください。無ければ、伏図から進められます 直近の取込に警告 3 件 柱を1本も検出できませんでした。壁式構造でなければ拾い漏れの可能性があります。 見落としの疑い 2 件 量の分からない疑い 2 件。見落としの疑いの一覧で、部材を足すか答えてください ソフトが自分で見つけた疑い 2 件: 量の分かる不足はありません（量の分からない疑い 2 件） 見落としの疑いを開く 確定前の確認 6 件（未解決 1 件） 図面全体の拾い範囲の確認が未完了です。拾い漏れ・重複・対象外領域を原図全体と照合し、確認結果を記録してください。承認画面で対象を確認してください",
-   "excel_bytes": 18629,
+   "excel_bytes": 18640,
    "total": "計算済み小計: 54.80 m² 未完了：計算済み 9件 / 計算対象外 0件 / 入力未確認 0件。原図照合で不足を補い、確認後に再計算してください。 📥 DXFインポート 出力: 📑 内訳書Excelを保存 🧾 根拠書PDF 📄 CSV 📊 Excel 📐 JWW(DXF) 🔄"
   },
-  "seconds": 94
+  "seconds": 93
  },
  "ai_requests": {
   "extract_anchor_layout": 2
@@ -77,7 +75,7 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-24T13:08:51.562310+00:00"
+  "finished_at_utc": "2026-11-24T14:44:25.239079+00:00"
  },
- "seconds": 204.4
+ "seconds": 121.7
 }

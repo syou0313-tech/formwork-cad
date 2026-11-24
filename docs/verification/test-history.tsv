@@ -202,3 +202,8 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T14:38:10	w1eb	3d5e2b5	dirty	1	10.9	1 failed, 22 passed, 2 warnings in 4.61s
 2026-11-24T14:38:35	w1ec	3d5e2b5	dirty	4	6.2	
 2026-11-24T14:40:17	w1ed	3d5e2b5	dirty	0	87.4	320 passed, 2 warnings in 80.67s (0:01:20)
+2026-11-24T23:40:30	first-run	b3586d0	clean	1	104.6	初回の通し clicks=None inputs=None
+2026-11-24T23:42:23	first-run	b3586d0	clean	0	121.7	初回の通し clicks=18 inputs=4
+2026-11-24T14:45:08	w1ee	b3586d0	dirty	1	9.4	1 failed, 20 passed, 2 warnings in 2.74s
+2026-11-24T14:45:43	w1ef	b3586d0	dirty	1	11.2	1 failed, 22 passed, 2 warnings in 4.95s
+2026-11-24T14:47:24	w1eg	b3586d0	dirty	0	84.2	172 passed, 2 warnings in 77.40s (0:01:17)

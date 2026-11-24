@@ -150,11 +150,15 @@ class TestDeriveNextAction:
 
     def test_members_to_compare_come_before_calculation(self):
         """読取確認で直す部材が残っている間は、積算しても入らない → 積算より先に読取確認へ（2026-11-24 W1-e）"""
-        outside = _item("not_in_total", "warning", "確かめると入ります", to_fix=3, target="review", floor_id="f", member_id="m")
+        outside = _item("not_in_total", "warning", "確かめると入ります", to_fix=3, target="review", blocks_floor=True,
+                        floor_id="f", member_id="m")
         items = [_item("drawing_stored", "ok"), _item("schedule", "ok"), _item("members", "ok"),
                  _item("calculation_stale", "warning", "古い"), outside]
         action = derive_next_action(items)
         assert (action["key"], action["target"], action["count"], action["floor_id"]) == ("fix_members", "review", 3, "f")
+        # 寸法の無い部材だけなら、ほかの部材は入るので積算へ
+        outside["blocks_floor"] = False
+        assert derive_next_action(items)["key"] == "run_calculation"
         # 直す部材が無く、積算のやり直しだけが残る
         outside.update(to_fix=0, target="calculate", floor_id=None, member_id=None)
         assert derive_next_action(items)["key"] == "run_calculation"
@@ -341,6 +345,34 @@ class TestNotInTotalInApi:
         assert item["count"] == summary["completion"]["excluded_count"] == 4
         assert item["to_fix"] == 3
         assert "プロパティ欄" in item["hint_ja"]
+
+    async def test_just_imported_members_go_to_the_reading_review_before_calculation(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """取り込んだ直後（計算前・寸法の無い部材と図面との対応が未解決の部材）は、読取確認で直す。計算していないだけの
+        部材は直す部材に数えず、その部材だけなら積算へ送る（2026-11-24 W1-e）"""
+        project = Project(id=uuid4(), name="取込の直後", organization_id=test_organization.id, created_by=test_user.id,
+                          calculation_stale_at=datetime.utcnow(), calculation_stale_reason="図面の取込")
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        async_db_session.add_all([project, floor])
+        await async_db_session.flush()
+        size = dict(type="FND", width=1.5, depth=1.5, height=0.6, pos_x=0.0, pos_y=0.0)
+        reading = {"input_evidence": {"version": 1, "unresolved_fields": ["relative_x"]}}
+        fresh = Member(id=uuid4(), floor_id=floor.id, name="F1", **size)
+        short = Member(id=uuid4(), floor_id=floor.id, name="F2", ai_extracted=reading, needs_review=True, **{**size, "height": 0.0})
+        unsure = Member(id=uuid4(), floor_id=floor.id, name="F3", ai_extracted=reading, needs_review=True, **size)
+        async_db_session.add(Drawing(id=uuid4(), project_id=project.id, filename="基礎伏図.pdf", mime="application/pdf",
+                                     size_bytes=10, page_count=1, path="none"))
+        async_db_session.add_all([fresh, short, unsure])
+        await async_db_session.commit()
+        data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
+        item = next(i for i in data["items"] if i["key"] == "not_in_total")
+        assert (item["count"], item["to_fix"], item["target"]) == (3, 2, "review")
+        assert (data["next_action"]["key"], data["next_action"]["target"]) == ("fix_members", "review")
+        unsure.is_deleted, short.ai_extracted = True, None
+        await async_db_session.commit()
+        data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
+        assert data["next_action"]["key"] == "run_calculation"
 
     async def test_members_skipped_with_the_floor_are_not_members_to_fix(
             self, client: AsyncClient, auth_cookies: dict, async_db_session,

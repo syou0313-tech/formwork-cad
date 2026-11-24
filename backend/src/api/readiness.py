@@ -113,8 +113,8 @@ def derive_next_action(items: list[dict]) -> dict:
                 "label_ja": f"図面と見比べて直す（{outside['to_fix']}件）", "hint_ja": outside["hint_ja"]}
 
     if level("calculation_stale") == "warning":
-        # 読取確認で直す部材が残っている間は、積算しても入らない。積算より先に読取確認へ（読取確認から積算できる）
-        if outside and outside["target"] == "review":
+        # 図面との対応が未解決の部材が残る階は、積算しても 1 つも入らない。積算より先に読取確認へ（読取確認から積算できる）
+        if outside and outside["target"] == "review" and outside["blocks_floor"]:
             return fix_outside()
         return {"key": "run_calculation", "target": "calculate",
                 "label_ja": "積算を実行する",
@@ -506,7 +506,7 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
         if outside["target"] == "review" and outside["elsewhere"]:
             items[-1]["hint_ja"] += (f"。うち {outside['elsewhere']} 件は、案件の画面で部材を選び、右のプロパティ欄で直します"
                                      "（階段の段数・読みの食い違い・ロックの解除など）")
-        items[-1].update({key: outside[key] for key in ("to_fix", "target", "floor_id", "member_id")})
+        items[-1].update({key: outside[key] for key in ("to_fix", "target", "blocks_floor", "floor_id", "member_id")})
 
     # --- 高さが同じ階（2026-11-11） ---
     # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。
