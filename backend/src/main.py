@@ -216,6 +216,10 @@ app.include_router(watch.router, prefix="/api", tags=["Watch"])
 from src.api import wall_answers as wall_answers_api
 app.include_router(wall_answers_api.router, prefix="/api", tags=["Walls"])
 
+# 部材の値の出どころ（読むだけ・2026-11-24・根拠の計画の段 1）
+from src.api import value_sources
+app.include_router(value_sources.router, prefix="/api", tags=["Value Sources"])
+
 
 @app.get("/")
 def read_root():

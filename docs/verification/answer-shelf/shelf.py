@@ -74,12 +74,15 @@ FAST_SAFE = (
     "backend/src/services/slab_legend.py",
     # 手で動かす道具（backend/scripts。製品の API・処理担当からは呼ばれない。起動は src/scripts を使う）
     "backend/scripts/",
+    # 部材の値の出どころ（読むだけ・2026-11-24 根拠の計画の段 1）。数量・入力の列を書き換えない
+    "backend/src/services/value_sources.py", "backend/src/api/value_sources.py",
     # 質問の一覧（2026-11-22 C4・読むだけの入口の段の表。見張りの種類を段へ写すだけで数量の列を書き換えない）
     "backend/src/services/question_list.py",
 )
 # 区分の名前・在来の区分・部位の名前は、内訳の行ごとの差の道具（line_gaps.py）と同じ物を使う（写しを持たない）
 sys.path.insert(0, str(HERE))
 import face_class_answers  # noqa: E402
+import evidence_coverage  # noqa: E402
 import line_gaps  # noqa: E402
 from line_gaps import CLASS_NAMES, CONVENTIONAL, LOCATION_NAMES  # noqa: E402
 CLASS_ORDER = list(CLASS_NAMES)
@@ -1673,6 +1676,22 @@ def aligned_classes(bill, accuracy_rows):
     return out
 
 
+def evidence(url, token, pid, rows):
+    """値の出どころ（根拠の弱い数量の件数と㎡）。製品の部品と、製品のコードを使わない数え方を値ごとに突き合わせる"""
+    found = evidence_coverage.measure(E.psql, pid)
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/value-sources?all_members=true", timeout=600)
+    if status != 200:
+        raise RuntimeError(f"値の出どころの API が {status}")
+    body = json.loads(body)
+    differs = evidence_coverage.compare(found, body["members"])
+    mine = evidence_coverage.summary(found, {r["id"]: r["adopted"] for r in rows})
+    theirs = {g["group"]: {"members": g["members"], "area_m2": f"{g['area_m2']:.2f}"} for g in body["summary"]["groups"]}
+    totals = [g for g in mine if mine[g]["members"] != theirs[g]["members"]
+              or abs(Decimal(mine[g]["area_m2"]) - Decimal(theirs[g]["area_m2"])) > Decimal("0.05")]
+    return dict(groups=mine, product_groups=theirs, values=body["summary"]["values"], differ=len(differs), totals_differ=totals,
+                detail=differs[:50])
+
+
 def self_flagged(url, token, pid, answer):
     """ソフトが正解を見ずに出した「見落としの疑い」の見込みの合計（見張りの API・計画の追記 9）。
 
@@ -1918,6 +1937,7 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["member_keys"] = keys
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer, keys)
         record["summary"] = dict(answer=answer, self_flagged=flagged, members=members, previous=previous)
+        record["evidence"] = evidence(url, token, pid, rows)
         record["adopted"] = adopted
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
         record["error"] = f"{type(exc).__name__}: {exc}"[:1500]
@@ -2006,6 +2026,10 @@ def public_summary(record):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
                                                               "skipped")} for p in record["slab_hatch"]["pages"]]}
+    if record.get("evidence"):   # 根拠の組ごとの部材の数と㎡・出どころの数（部材の名前と値は持たない）
+        out["evidence"] = {k: v for k, v in record["evidence"].items() if k != "detail"}
+        out["evidence"]["values"] = {v["kind"]: [v[f] for f in evidence_coverage.FIELDS] for v in out["evidence"]["values"]
+                                     if any(v[f] for f in evidence_coverage.FIELDS)}
     if record.get("line_gaps"):   # 合計と群ごとの比だけ（群ごとの元請の㎡・印の題は非公開の詳細にだけ）
         lg = record["line_gaps"]
         out["line_gaps"] = dict(totals={k: v for k, v in lg["totals"].items() if k not in ("bill", "product")},
@@ -2023,6 +2047,10 @@ def failed(record):
     members = record["summary"]["members"]
     # 製品と製品のコードを使わない数え方で、括弧つきの梁の符号の数が違う頁がある（2026-11-13）
     if (record.get("brackets") or {}).get("pages_differ"):
+        return True
+    # 値の出どころが、製品の部品と製品のコードを使わない数え方で違う（2026-11-24）
+    proof = record.get("evidence") or {}
+    if proof.get("differ") or proof.get("totals_differ"):
         return True
     return bool(members["mismatch"] or members["no_value"] or members["not_in_handcalc"])
 
@@ -2080,6 +2108,12 @@ def print_table(records):
                   f"{lg['unknown_only_m2']:,.1f}㎡ ＋ 印の付かない差 {lg['unmarked_m2']:,.1f}㎡（少ない "
                   f"{lg['unmarked_short_m2']:,.1f}・多い {lg['unmarked_over_m2']:,.1f}） ／ 区分の振り分けの差 "
                   f"{lg['split_m2']:,.1f}㎡（うち印なし {lg['split_unmarked_m2']:,.1f}） ／ 当て先の無い印 {lg['unmapped']} 件")
+        proof = r.get("evidence")
+        if proof:   # 2026-11-24（根拠の計画の段 1）: 弱い物の件数と㎡を 0 にする
+            parts = "・".join(f"{label} {proof['groups'][code]['members']} 部材 {Decimal(proof['groups'][code]['area_m2']):,.2f}㎡"
+                              for code, label in zip(evidence_coverage.GROUP, evidence_coverage.GROUP_JA))
+            print(f"    値の根拠: {parts} ／ 製品の部品と独立の数え方の違い {proof['differ']} 部材"
+                  + (f"・組の合計の違い {proof['totals_differ']}" if proof["totals_differ"] else ""))
         asks = r.get("wall_answer_asks")
         if asks:   # 段A の A-5（2026-11-19 第 21 回）: 作れなかった区間の上限と、同じ不足を数える地上の壁の見張りを並べる
             walls = [d for d in (flagged.get("detail") or []) if d.get("kind") == "expected_walls"]
