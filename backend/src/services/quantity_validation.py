@@ -57,6 +57,19 @@ def stored_quantity_errors(area, concrete_volume) -> list[str]:
     return errors
 
 
+# 同じ階に図面との対応が未解決の部材があるため、計算を見送った部材の文（estimation_service が保存する）
+FLOOR_EVIDENCE_PENDING = ("同じ階の部材に原図との対応が未解決の入力があります。"
+                          "接触・重複控除への影響を確定できないため、根拠確認後に再計算してください")
+MEMBER_EVIDENCE_PENDING = "原図との対応根拠が未解決です: "
+
+
+def skipped_for_evidence(row) -> bool:
+    """図面との対応が未解決のために計算を見送った部材か（その部材自身の計算の失敗ではない。片付けて積算すれば入る）"""
+    reason = row.get("a_reason") or ""
+    return (row.get("a_reason_type") == "error" and row.get("b_error_reason") is None
+            and (FLOOR_EVIDENCE_PENDING in reason or MEMBER_EVIDENCE_PENDING in reason))
+
+
 def calculation_row_errors(row) -> list[str]:
     """部材 1 つの計算の誤りと、保存値の欠け・不正（集計と積算準備が同じ判定を使う）。
 
@@ -90,10 +103,9 @@ def evidence_quantity_errors(rows, statuses: dict) -> dict[str, list[str]]:
         blocked_floors.add(str(row.get("floor_id")))
         pending = [issue["message"] for issue in state.get("evidence_review", {}).get("issues", [])
                    if not issue.get("resolved")]
-        errors[mid] = ["原図との対応根拠が未解決です: " + " / ".join(pending)]
+        errors[mid] = [MEMBER_EVIDENCE_PENDING + " / ".join(pending)]
     for row in rows:
         mid = str(row["id"])
         if mid not in errors and str(row.get("floor_id")) in blocked_floors:
-            errors[mid] = ["同じ階の部材に原図との対応が未解決の入力があります。"
-                           "接触・重複控除への影響を確定できないため、根拠確認後に再計算してください"]
+            errors[mid] = [FLOOR_EVIDENCE_PENDING]
     return errors

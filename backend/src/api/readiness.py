@@ -105,16 +105,25 @@ def derive_next_action(items: list[dict]) -> dict:
                 "label_ja": f"数量に入っていない部材を直す（{uncalculated['count']}件）",
                 "hint_ja": (f"{names}などは、" if names else "") + "寸法や形が決まらず、積算しても数量に入りませんでした。"
                                                                 "読取確認で図面と見比べて直すと、次の積算で入ります"}
+    outside = by.get("not_in_total")
+
+    def fix_outside() -> dict:
+        return {"key": "fix_members", "target": outside["target"], "count": outside["to_fix"],
+                "floor_id": outside["floor_id"], "member_id": outside["member_id"],
+                "label_ja": f"図面と見比べて直す（{outside['to_fix']}件）", "hint_ja": outside["hint_ja"]}
+
     if level("calculation_stale") == "warning":
+        # 読取確認で直す部材が残っている間は、積算しても入らない。積算より先に読取確認へ（読取確認から積算できる）
+        if outside and outside["target"] == "review":
+            return fix_outside()
         return {"key": "run_calculation", "target": "calculate",
                 "label_ja": "積算を実行する",
                 "hint_ja": by["calculation_stale"].get("hint_ja")
                 or "入力が変わっています。積算を実行して数量を最新にしてください"}
-    outside = by.get("not_in_total")
+    if outside and outside["target"] == "calculate":
+        return {"key": "run_calculation", "target": "calculate", "label_ja": "積算を実行する", "hint_ja": outside["hint_ja"]}
     if outside:
-        return {"key": "fix_members", "target": outside["target"], "count": outside["to_fix"],
-                "floor_id": outside["floor_id"], "member_id": outside["member_id"],
-                "label_ja": f"図面と見比べて直す（{outside['to_fix']}件）", "hint_ja": outside["hint_ja"]}
+        return fix_outside()
     warnings = [i for i in items if i["level"] == "warning"]
     if warnings:
         return {"key": "check_warnings", "target": "warnings",
@@ -487,6 +496,7 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
     if outside:
         names = "・".join(outside["names"])
         add("not_in_total", "warning", f"数量に入っていない部材 {outside['excluded']} 件", outside["excluded"],
+            "直す部材はもうありません。積算を実行すると小計に入ります" if outside["target"] == "calculate" else
             (f"{names}など、" if names else "")
             + f"{outside['to_fix']} 件の寸法・天端などを"
             + (f"読取確認（{outside['floor_name']}から）で" if outside["target"] == "review" else "、部材を選んで右のプロパティ欄で")

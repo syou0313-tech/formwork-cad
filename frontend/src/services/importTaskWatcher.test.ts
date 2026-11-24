@@ -282,6 +282,22 @@ describe('importTaskWatcher', () => {
         },
     );
 
+    it('計算まで済んだ取込の警告（一部の部材が要確認）は、復元や再計算を求めず、次にすることへ送る', async () => {
+        mocks.fetchProject.mockResolvedValue(true);
+        mocks.getTaskStatus.mockResolvedValue({
+            status: 'COMPLETED',
+            result: { status: 'warning', members_created: 66, data_committed: true, calculation_completed: true,
+                warning: '一部の部材（1件）の通り芯参照を解決できませんでした。該当部材は要確認にしました。' },
+        });
+        importTaskWatcher.start({ taskId: 'task-w', projectId: 'project-1', floorId: 'floor-1', toastId: 'toast-w' });
+        await vi.advanceTimersByTimeAsync(2000);
+        const warning = mocks.toastWarning.mock.calls[0][0];
+        expect(warning).toContain('部材 66 件');
+        expect(warning).toContain('通り芯参照');
+        expect(warning).toContain('次にすること');
+        expect(warning).not.toMatch(/復元|再計算/);
+    });
+
     it('失敗の通知は表示用の文だけを使い、生の例外文を出さない', async () => {
         mocks.getTaskStatus.mockResolvedValue({
             status: 'FAILED',

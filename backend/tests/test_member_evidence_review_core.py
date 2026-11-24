@@ -283,7 +283,11 @@ class EvidenceReviewCoreTests(unittest.TestCase):
             {"basis": "design", "width": 1.6, "depth": 0.8, "height": 0.45},
         ]
         self.assertTrue(build_input_status(m)["quantity_blocking"])
-        self.assertIn("dimensions.same_basis_conflict", [i["code"] for i in evidence_issues(m)])
+        conflict = next(i for i in evidence_issues(m) if i["code"] == "dimensions.same_basis_conflict")
+        # 候補の中身を文に出す（どれとどれが食い違っているか分からずに確かめさせない・2026-11-24）。まとめての印では片付かない
+        self.assertEqual(conflict["message"], "同じ採用区分に異なる寸法候補があります"
+                                              "（幅 0.8・奥行 1.6・高さ 0.45 ／ 幅 1.6・奥行 0.8・高さ 0.45）")
+        self.assertEqual((conflict["resolution_kind"], conflict["resolved"]), ("drawing_evidence", False))
         submit(m)
         self.assertFalse(build_input_status(m)["quantity_blocking"])
 

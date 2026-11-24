@@ -344,23 +344,31 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
 def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]) -> dict | None:
     """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
-    from src.services.quantity_validation import calculation_row_errors, evidence_quantity_errors
+    from src.services.member_evidence_review import SETTLED_IN_REVIEW
+    from src.services.quantity_validation import calculation_row_errors, evidence_quantity_errors, skipped_for_evidence
 
     evidence = evidence_quantity_errors(rows, statuses)
     failed = {str(row["id"]) for row in rows if calculation_row_errors(row)}
-    own = [row for row in rows if str(row["id"]) in without_dimensions | failed
-           or statuses[str(row["id"])].get("quantity_blocking")]
     excluded = without_dimensions | failed | set(evidence)
     if not excluded:
         return None
+    # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。同じ階の部材が未解決のために計算を
+    # 見送っただけの部材は、直す物が無い（数えると、無関係の部材を開いて行き止まりになる・2026-11-24 W1-e）
+    broken = {str(row["id"]) for row in rows if str(row["id"]) in failed and not skipped_for_evidence(row)}
+    own = [row for row in rows if str(row["id"]) in without_dimensions | broken
+           or statuses[str(row["id"])].get("quantity_blocking")]
+    if not own:     # 全部片付いていて、積算のやり直しだけが残る
+        return {"excluded": len(excluded), "to_fix": 0, "elsewhere": 0, "names": [], "target": "calculate",
+                "member_id": None, "floor_id": None, "floor_name": None}
 
     def fixable_in_review(row) -> bool:
-        # 読取確認で直せるのは、寸法・位置・天端と、その照合の印だけ（階段の段数・読みの食い違いの根拠・ロックの解除・
-        # 計算の失敗は、部材のプロパティ欄で直す）
+        # 読取確認で直せるのは、寸法・位置・天端と、その照合の印、寸法の候補の食い違い（今の値で確かめる）だけ（階段の段数・
+        # ほかの読みの食い違いの根拠・ロックの解除・計算の失敗は、部材のプロパティ欄で直す）
         state = statuses[str(row["id"])]
         pending = [i for i in state.get("evidence_review", {}).get("issues", []) if not i.get("resolved")]
-        return (not row["is_locked"] and row["type"] != "STR" and str(row["id"]) not in failed
-                and all(i.get("resolution_kind") == "typed_input" for i in pending))
+        return (not row["is_locked"] and row["type"] != "STR" and str(row["id"]) not in broken
+                and all(i.get("resolution_kind") == "typed_input"
+                        or (i.get("code") in SETTLED_IN_REVIEW and row["source_drawing_id"] and row["source_page"]) for i in pending))
 
     own.sort(key=lambda row: (float(row.get("elevation") or 0), str(row.get("floor_name")), str(row["id"])))
     in_review = [row for row in own if fixable_in_review(row)]

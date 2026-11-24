@@ -1134,7 +1134,7 @@ class ImportPipelineService:
                 else:
                     await progress.report(
                         "AI_EXTRACT", 15,
-                        "AIが図面を解析しています（1頁に10〜20分かかることがあります）",
+                        "AIが図面を解析しています（1頁 6〜10分が目安です）",
                     )
                     extra = {"pdf_text_evidence": pdf_text_evidence} if pdf_text_evidence else {}
                     extraction_result = await ai_service.extract_anchor_layout(

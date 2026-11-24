@@ -21,7 +21,7 @@ import { BASE_SLAB_ACTION_LABEL, GROUND_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, us
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
 import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
-    buildRows, changesFor, changesForAll, displayNumber, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
+    buildRows, canSettleInReview, changesFor, changesForAll, displayNumber, hasConfirmable, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
 } from './readingReviewModel';
 import { UnplacedSymbolsBand } from './UnplacedSymbolsBand';
 import { CLOSED_UNPLACED_UI, shownView, unplacedLists, type UnplacedUi, type UnplacedView } from './unplacedSymbols';
@@ -74,6 +74,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
     const setFloorMembers = useProjectStore(s => s.setFloorMembers);
     const updateMembersBatch = useProjectStore(s => s.updateMembersBatch);
     const confirmReadings = useProjectStore(s => s.confirmReadings);
+    const settleReading = useProjectStore(s => s.settleReading);
     const softDeleteMember = useProjectStore(s => s.softDeleteMember);
     const { isCalculating, calculationProgress, handleCalculate } = useCalculation({ projectId });
 
@@ -347,6 +348,16 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         }
     }, [confirmReadings]);
 
+    const settleRow = useCallback(async (member: ReviewRow['members'][number]) => {
+        setBusy(true);
+        try {
+            if (await settleReading(member.id)) toast.success(`${member.name} を今の値で確かめました`, TOAST_AT);
+            else toast.warning(`${member.name} を確かめられませんでした。寸法と天端が入っているか確かめてください`, TOAST_AT);
+        } finally {
+            setBusy(false);
+        }
+    }, [settleReading]);
+
     // 表の部材を選ぶ・部材になっていない符号を選ぶ。原図が寄せる先は 1 つなので、片方を選んだらもう片方の選択を外す
     const selectMemberRow = useCallback((rowId: string) => {
         setSelectedKey(rowId);
@@ -404,8 +415,9 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         : reviewLoading ? 'loading' : data === null ? 'failed' : 'shown';
     const checksBlockConfirm = checksState === 'loading' || checksState === 'failed';
     const checksTitle = checksState === 'failed' ? CHECKS_FAILED : CHECKS_LOADING;
-    const cleanRows = rows.filter(row => row.severity === 2);
-    const warnRows = rows.filter(row => row.severity === 1);
+    // 押しても確認できない行（根拠の登録が要る部材だけが残る行）は、まとめての確認に数えない
+    const cleanRows = rows.filter(row => row.severity === 2 && hasConfirmable(row));
+    const warnRows = rows.filter(row => row.severity === 1 && hasConfirmable(row));
     const totalArea = rows.reduce((total, row) => total + (row.area ?? 0), 0);
     const totalVolume = rows.reduce((total, row) => total + (row.volume ?? 0), 0);
 
@@ -492,7 +504,13 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     {isSelected && notes.map(flag => <p key={flag.message} className="text-zinc-400">{flag.message}</p>)}
                 </td>
                 <td className="px-1 py-0.5 whitespace-nowrap text-right">
-                    {!row.confirmed && <button type="button" disabled={busy || checksBlockConfirm || row.severity === 0}
+                    {!row.isGroup && !row.confirmed && canSettleInReview(row.members[0]) && <button type="button"
+                        disabled={busy || checksBlockConfirm || row.severity === 0}
+                        aria-label={`${row.name} を今の値で確かめた`}
+                        title={row.severity === 0 ? '足りない値を入れると確かめられます' : '図面と見比べて、今の値でよければ押します。採った値と食い違いの中身を根拠に残します'}
+                        className="rounded bg-amber-700 px-2 py-0.5 text-xs disabled:opacity-30"
+                        onClick={event => { event.stopPropagation(); void settleRow(row.members[0]); }}>今の値で確かめた</button>}
+                    {!row.confirmed && hasConfirmable(row) && <button type="button" disabled={busy || checksBlockConfirm || row.severity === 0}
                         title={checksBlockConfirm ? checksTitle : row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
                         className="rounded bg-emerald-800 px-2 py-0.5 text-xs disabled:opacity-30"
                         onClick={event => { event.stopPropagation(); void confirmRows([row]); }}>確認</button>}

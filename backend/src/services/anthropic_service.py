@@ -25,7 +25,7 @@ def _waiting_note(elapsed_seconds: float) -> str:
     """AI の応答を受け取っている間の実況（処理は進んでいることと、経過した時間だけを伝える）"""
     minutes, seconds = divmod(int(elapsed_seconds), 60)
     elapsed = f"{minutes}分{seconds:02d}秒" if minutes else f"{seconds}秒"
-    return f"AIが図面を読んでいます（{elapsed}経過）。1頁に10〜20分かかることがあります。このままお待ちください"
+    return f"AIが図面を読んでいます（{elapsed}経過）。1頁 6〜10分が目安です。このままお待ちください"
 
 
 def _merge_usage(usage: dict[str, int], reported: Any) -> None:

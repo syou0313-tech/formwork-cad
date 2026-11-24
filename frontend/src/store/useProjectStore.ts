@@ -2,7 +2,7 @@
  * プロジェクト状態管理ストア
  * Zustandを使用
  */
-import { confirmationReview, needsEvidenceRegistration } from '@/features/reading-review/readingReviewModel';
+import { canSettleInReview, confirmationReview, needsEvidenceRegistration, pendingEvidence, settleNote } from '@/features/reading-review/readingReviewModel';
 import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi, type NextAction } from '@/services/api';
 import { toast } from 'sonner';
@@ -247,6 +247,8 @@ interface ProjectState {
     bulkConfirmMembers: (memberIds: string[]) => Promise<{ confirmed: number; failed: number; skipped: number }>;
     /** 読取確認の画面から、AI の原文を根拠にまとめて確認する。全部か無か */
     confirmReadings: (memberIds: string[]) => Promise<{ confirmed: number; skipped: number; needsEvidence: number }>;
+    /** 寸法の候補が食い違う部材を 1 つ、今の値で確かめる（採用の記録 → 項目ごとの根拠の登録 → 確認）。確認まで済めば true */
+    settleReading: (memberId: string) => Promise<boolean>;
 
     // 保存の状態
     /** 未送信または応答待ちの部材の保存がある */
@@ -441,6 +443,12 @@ export interface MemberReviewSeen {
     values?: Record<string, unknown>;
     properties?: Record<string, unknown>;
     inputFingerprint?: string | null;
+}
+
+/** 読取確認の行が見せている採用の記録と入力の指紋 */
+function reviewSeenOf(member: Member): MemberReviewSeen {
+    return { properties: { input_review: member.properties?.input_review ?? null },
+        inputFingerprint: member.input_status?.input_fingerprint ?? null };
 }
 
 /** フォームが見せていた値があれば、基準の代わりにそれを見ていた値として送る */
@@ -1547,6 +1555,30 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 );
             });
             return { confirmed: outcome.ok ? confirmed : 0, skipped: memberIds.length - items.length - needsEvidence, needsEvidence };
+        },
+
+        settleReading: async (memberId) => {
+            const found = locate(memberId);
+            const basis = get().currentProject?.quantity_basis ?? 'design';
+            if (!found || found.member.is_locked || found.member.is_deleted || !canSettleInReview(found.member)
+                || (found.member.input_status?.missing_fields ?? []).length > 0) return false;
+            const review = confirmationReview(found.member, basis);
+            if (!review) return false;
+            // 根拠は、保存済みの入力に対して別の要求で登録する（resolveMemberEvidence の決まり）。途中で失敗したら確認まで進めない。
+            // 見ていた入力の指紋を添えるので、他の人が直していれば止まる
+            const seen = reviewSeenOf(found.member);
+            const saved = await saveReviewedInput(memberId, {
+                properties: { ...(found.member.properties ?? {}), input_review: review },
+            } as Partial<Member>, { confirm: false, seen });
+            const context = saved?.input_status?.evidence_review?.context_fingerprint;
+            if (!saved || !context || !canSettleInReview(saved)) return false;
+            const pending = pendingEvidence(saved);
+            const registered = pending.length === 0 ? saved : await resolveMemberEvidence(memberId, pending.map(issue => ({
+                issue_id: issue.id, note: settleNote(saved, issue.message),
+                source_drawing_id: saved.source_drawing_id as string, source_page: saved.source_page as number,
+            })), context);
+            if (!registered) return false;
+            return (await saveReviewedInput(memberId, {}, { confirm: true, seen: reviewSeenOf(registered) })) !== null;
         },
 
     };

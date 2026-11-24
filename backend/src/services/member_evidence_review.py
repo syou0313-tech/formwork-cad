@@ -59,6 +59,9 @@ _RECORD_PROBLEMS = {
     "dimension_candidates.malformed", "unresolved_fields.malformed", "unresolved_fields.truncated",
     "input_evidence.malformed", "field_readings.malformed", "field_readings.truncated",
 }
+# 読取確認の行で、候補を見せて「今の値で確かめた」を押すと 1 件ずつ根拠として登録できる項目（2026-11-24 W1-e）。
+# まとめての確認では片付かないのは今までどおり。ほかの記録の問題は、部材のプロパティ欄で根拠を書いて登録する
+SETTLED_IN_REVIEW = {"dimensions.same_basis_conflict"}
 # 値ごとの読取の記録（field_readings.<項目>.<印>）のうち、記録の問題にあたる印。同じ区分で値が食い違う・採用した値が
 # 読取のどれとも合わない・入りきらなかった（field_reading_evidence.py）。ほかの印（原文・範囲・軸・値が読めなかった・
 # 候補が複数ある＝ambiguous）は、読めなかった・決まらない項目として照合の印で解決する（2026-11-12 のレビューで足した）
@@ -99,6 +102,16 @@ def _positive(raw):
         and math.isfinite(raw)
         and raw > 0
     )
+
+
+def _candidates_text(variants) -> str:
+    """寸法の候補の組（_json([幅, 奥行, 高さ, 天端])）を、画面に出す文にする"""
+    shown = []
+    for variant in sorted(variants):
+        parts = [f"{label} {value:g}" for label, value in zip(("幅", "奥行", "高さ", "天端"), json.loads(variant))
+                 if isinstance(value, (int, float)) and not isinstance(value, bool)]
+        shown.append("・".join(parts) or "数値なし")
+    return " ／ ".join(shown)
 
 
 def evidence_issues(member) -> list[dict]:
@@ -296,7 +309,8 @@ def evidence_issues(member) -> list[dict]:
             add(path, "dimensions.basis", "dimensions.basis", resolved=resolved, typed=typed)
         for basis, variants in groups.items():
             if len(variants) > 1:
-                add(path, "dimensions.same_basis_conflict", [basis, sorted(variants)])
+                add(path, "dimensions.same_basis_conflict", [basis, sorted(variants)],
+                    message=f"同じ採用区分に異なる寸法候補があります（{_candidates_text(variants)}）")
         unresolved = raw.get("unresolved_fields", [])
         if not isinstance(unresolved, list):
             add(path, "unresolved_fields.malformed", unresolved)
@@ -335,7 +349,8 @@ def evidence_issues(member) -> list[dict]:
                 inspect(source, name)
     for basis, variants in all_candidates.items():
         if len(variants) > 1 and len(candidate_paths[basis]) > 1:
-            add("all_references", "dimensions.same_basis_conflict", [basis, sorted(variants)])
+            add("all_references", "dimensions.same_basis_conflict", [basis, sorted(variants)],
+                message=f"同じ採用区分に異なる寸法候補があります（{_candidates_text(variants)}）")
     return list(issues.values())
 
 

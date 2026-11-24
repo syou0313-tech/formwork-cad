@@ -148,6 +148,18 @@ class TestDeriveNextAction:
         items.insert(0, _item("calculation_stale", "warning", "古い"))
         assert derive_next_action(items)["key"] == "run_calculation"
 
+    def test_members_to_compare_come_before_calculation(self):
+        """読取確認で直す部材が残っている間は、積算しても入らない → 積算より先に読取確認へ（2026-11-24 W1-e）"""
+        outside = _item("not_in_total", "warning", "確かめると入ります", to_fix=3, target="review", floor_id="f", member_id="m")
+        items = [_item("drawing_stored", "ok"), _item("schedule", "ok"), _item("members", "ok"),
+                 _item("calculation_stale", "warning", "古い"), outside]
+        action = derive_next_action(items)
+        assert (action["key"], action["target"], action["count"], action["floor_id"]) == ("fix_members", "review", 3, "f")
+        # 直す部材が無く、積算のやり直しだけが残る
+        outside.update(to_fix=0, target="calculate", floor_id=None, member_id=None)
+        assert derive_next_action(items)["key"] == "run_calculation"
+        assert derive_next_action(items[:3] + [outside])["key"] == "run_calculation"
+
     def test_other_warnings_prompt_check(self):
         """積算は最新だが警告あり → 「警告を確認する（N件）」"""
         items = [_item("drawing_stored", "ok"),
@@ -329,6 +341,56 @@ class TestNotInTotalInApi:
         assert item["count"] == summary["completion"]["excluded_count"] == 4
         assert item["to_fix"] == 3
         assert "プロパティ欄" in item["hint_ja"]
+
+    async def test_members_skipped_with_the_floor_are_not_members_to_fix(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """積算した後も、直す部材は図面との対応が未解決の部材だけ。同じ階の巻き添え（計算スキップ）を直す部材に数えない。
+        寸法の候補の食い違いは読取確認へ送る（原図の頁がある時）。片付けたら「積算を実行する」（2026-11-24 W1-e）"""
+        from src.db.models import CalculationReason
+        from src.services.quantity_validation import FLOOR_EVIDENCE_PENDING
+
+        project = Project(id=uuid4(), name="巻き添え", organization_id=test_organization.id, created_by=test_user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        async_db_session.add_all([project, floor])
+        await async_db_session.flush()
+        drawing = Drawing(id=uuid4(), project_id=project.id, filename="基礎伏図.pdf", mime="application/pdf", size_bytes=10,
+                          page_count=1, path="none", content_sha256="a" * 64)
+        async_db_session.add(drawing)
+        await async_db_session.flush()
+        size = dict(type="FND", width=1.5, depth=1.5, height=0.6, pos_x=0.0, pos_y=0.0)
+        evidence = {"input_evidence": {"version": 1, "dimension_candidates": [
+            {"basis": "design", "width": 1.5, "depth": 1.5, "height": 0.6}, {"basis": "design", "width": 1.5, "depth": 1.5, "height": 0.8}]}}
+        members = [Member(id=uuid4(), floor_id=floor.id, name="F1", ai_extracted=evidence, needs_review=True,
+                          source_drawing_id=drawing.id, source_page=1, **size),
+                   *(Member(id=uuid4(), floor_id=floor.id, name=f"F{n}", **size) for n in (2, 3))]
+        async_db_session.add_all(members)
+        await async_db_session.flush()
+        async_db_session.add_all([CalculationReason(
+            id=uuid4(), project_id=project.id, member_id=m.id, calculation_type="error", rule_applied="skip",
+            reasoning=f"計算スキップ: {FLOOR_EVIDENCE_PENDING if m.name != 'F1' else '原図との対応根拠が未解決です: x'}",
+            input_values={}, output_value=0.0) for m in members])
+        await async_db_session.commit()
+
+        async def item():
+            data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
+            return next(i for i in data["items"] if i["key"] == "not_in_total"), data["next_action"]
+
+        row, action = await item()
+        assert (row["count"], row["to_fix"], row["target"], row["member_id"]) == (3, 1, "review", str(members[0].id))
+        assert row["hint_ja"].startswith("F1など、1 件")
+        assert action["key"] == "fix_members"
+        # 原図の頁が無ければ、読取確認では片付けられない
+        members[0].source_drawing_id = None
+        await async_db_session.commit()
+        row, _ = await item()
+        assert (row["to_fix"], row["target"]) == (1, "member")
+        # 食い違いが無くなれば、残るのは積算のやり直しだけ
+        members[0].ai_extracted, members[0].is_confirmed, members[0].needs_review = None, True, False
+        await async_db_session.commit()
+        row, action = await item()
+        assert (row["count"], row["to_fix"], row["target"]) == (3, 0, "calculate")
+        assert action["key"] == "run_calculation"
 
 
 class TestImportStartInApi:

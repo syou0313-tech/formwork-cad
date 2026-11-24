@@ -300,3 +300,19 @@ describe('検査を読めるまで確認させない（2026-11-12）', () => {
         await act(async () => pending.resolve(review('current'))); expect(bulk()).toBeEnabled();
     });
 });
+
+describe('寸法の候補が食い違う部材の行（2026-11-24 W1-e）', () => {
+    const conflict = { id: 'c', code: 'dimensions.same_basis_conflict', message: '同じ採用区分に異なる寸法候補があります（高さ 0.75 ／ 高さ 0.8）',
+        resolved: false, state: 'pending', resolution_kind: 'drawing_evidence' };
+    const split = { ...member, source_drawing_id: 'd1', source_page: 1, input_status: { is_confirmed: false, missing_fields: [], evidence_review: { issues: [conflict] } } };
+    it('まとめての確認に数えず、行で 1 つずつ確かめる', async () => {
+        state('p1', 'f1', [split]);
+        const settle = vi.fn().mockResolvedValue(true); mocks.state.settleReading = settle;
+        render(<ReadingReview projectId="p1" />); await tick();
+        expect(screen.getByRole('button', { name: '注意の 0 符号も確認' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: '確認' })).toBeNull();
+        expect(screen.getByText(/高さ 0.75 ／ 高さ 0.8/)).toBeVisible();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'C1 を今の値で確かめた' })); });
+        expect(settle).toHaveBeenCalledWith('m1');
+    });
+});

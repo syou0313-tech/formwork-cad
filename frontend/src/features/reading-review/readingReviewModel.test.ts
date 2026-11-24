@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Member } from '@/store/useProjectStore';
 import {
-    buildRows, changesFor, changesForAll, confirmationReview, needsEvidenceRegistration, topOf, valuesOf,
+    buildRows, canSettleInReview, changesFor, changesForAll, confirmationReview, hasConfirmable, needsEvidenceRegistration, pendingEvidence,
+    settleNote, topOf, valuesOf,
 } from './readingReviewModel';
 
 function member(partial: Record<string, unknown>): Member {
@@ -149,5 +150,43 @@ describe('天端を直す保存は、照合の印を送らない（2026-11-12）
         expect(review).not.toHaveProperty('position_checked');
         expect(review).toMatchObject({ basis: 'design', note: '読取確認', level_reference: 'top', level_value_m: -0.1 });
         expect(sent.stairs).toBe(3);
+    });
+});
+
+describe('寸法の候補が食い違う部材を、読取確認の行で確かめる（2026-11-24 W1-e）', () => {
+    const conflict = { id: 'c', code: 'dimensions.same_basis_conflict', message: '同じ採用区分に異なる寸法候補があります（高さ 0.75 ／ 高さ 0.8）',
+        resolved: false, state: 'pending', resolution_kind: 'drawing_evidence' };
+    const beam = (issues: unknown[], extra: Record<string, unknown> = {}) => member({
+        width: 0.4, depth: 9, height: 0.75, pos_z: -0.455, source_drawing_id: 'd1', source_page: 1,
+        ai_extracted: { level_source: 'read' }, input_status: { is_confirmed: false, evidence_review: { issues } }, ...extra });
+
+    it('候補の食い違いだけの部材は片付けられる。ほかの記録の問題・原図の頁が無い部材は片付けられない', () => {
+        expect(canSettleInReview(beam([conflict]))).toBe(true);
+        expect(canSettleInReview(beam([conflict, { ...conflict, id: 't', code: 'tile.width' }]))).toBe(false);
+        expect(canSettleInReview(beam([conflict], { source_drawing_id: null }))).toBe(false);
+        expect(canSettleInReview(beam([]))).toBe(false);
+        // 根拠を登録し終えて確認だけが残った部材も、ここで確認まで進められる
+        const done = beam([{ ...conflict, resolved: true, state: 'resolved' }]);
+        expect([canSettleInReview(done), pendingEvidence(done).length]).toEqual([true, 0]);
+        // 失効した根拠は、片付いていない
+        expect(pendingEvidence(beam([{ ...conflict, resolved: true, state: 'stale' }])).length).toBe(1);
+    });
+    it('行に食い違いの中身と直し方を出し、まとめての確認の対象から外す（同じ群の確認できる部材は残す）', () => {
+        const [row] = buildRows([beam([conflict])], {});
+        expect(row.severity).toBe(1);
+        expect(row.flags[0]).toMatchObject({ code: 'EVIDENCE', severity: 'warn' });
+        expect(row.flags[0].message).toContain('高さ 0.75 ／ 高さ 0.8');
+        expect(row.flags[0].message).toContain('今の値で確かめた');
+        expect(hasConfirmable(row)).toBe(false);
+        const [group] = buildRows([beam([conflict]), member({ id: 'm2', width: 0.4, depth: 5, height: 0.75 })], {});
+        expect(hasConfirmable(group)).toBe(true);
+        const [other] = buildRows([beam([{ ...conflict, code: 'tile.width' }])], {});
+        expect(other.flags[0].message).toContain('プロパティ欄');
+        const [confirmed] = buildRows([beam([conflict], { input_status: { is_confirmed: true, evidence_review: { issues: [conflict] } } })], {});
+        expect(confirmed.flags).toEqual([]);
+    });
+    it('根拠の文に、採った値と食い違いの中身を残す', () => {
+        expect(settleNote(beam([conflict]), conflict.message)).toBe(
+            '読取確認で図面と見比べ、今の値（幅 0.4・長さ 9・高さ 0.75・天端 -0.08）を採用。' + conflict.message);
     });
 });

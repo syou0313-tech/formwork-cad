@@ -193,7 +193,7 @@ function rowOf(id: string, members: Member[], isGroup: boolean, flags: Record<st
         mixed[field] = result.mixed;
     }
     const seen = new Set<string>();
-    const rowFlags = members.flatMap(member => flags[member.id] ?? [])
+    const rowFlags = members.flatMap(member => [...(flags[member.id] ?? []), ...evidenceFlags(member)])
         .filter(flag => { const key = flag.code + flag.message; if (seen.has(key)) return false; seen.add(key); return true; })
         .sort((x, y) => SEVERITY_RANK[x.severity] - SEVERITY_RANK[y.severity]);
     const confirmed = members.every(member => member.input_status?.is_confirmed);
@@ -238,6 +238,45 @@ export function memberRows(row: ReviewRow, flags: Record<string, ReviewFlag[]>,
 export function needsEvidenceRegistration(member: Member): boolean {
     return (member.input_status?.evidence_review?.issues ?? [])
         .some(issue => issue.resolution_kind !== 'typed_input');
+}
+
+/** 読取確認の行で「今の値で確かめた」を押すと根拠として登録できる項目（backend の SETTLED_IN_REVIEW と同じ） */
+const SETTLED_IN_REVIEW = new Set(['dimensions.same_basis_conflict']);
+
+/** 1 件ずつ根拠の登録が要る項目のうち、まだ片付いていない物 */
+export function pendingEvidence(member: Member) {
+    return (member.input_status?.evidence_review?.issues ?? [])
+        .filter(issue => issue.resolution_kind !== 'typed_input' && !(issue.resolved && issue.state === 'resolved'));
+}
+
+/** 根拠の登録が要る項目が、全部この画面で片付けられる部材（候補の食い違いだけ・原図の頁が保存済み） */
+export function canSettleInReview(member: Member): boolean {
+    const issues = (member.input_status?.evidence_review?.issues ?? []).filter(issue => issue.resolution_kind !== 'typed_input');
+    return issues.length > 0 && issues.every(issue => SETTLED_IN_REVIEW.has(issue.code))
+        && !!member.source_drawing_id && Number.isInteger(member.source_page) && Number(member.source_page) > 0;
+}
+
+/** 根拠の登録が要る部材の行に出す知らせ（確認済みの部材には出さない） */
+function evidenceFlags(member: Member): ReviewFlag[] {
+    if (member.input_status?.is_confirmed || !needsEvidenceRegistration(member)) return [];
+    const pending = pendingEvidence(member);
+    const how = canSettleInReview(member) ? '図面と見比べて、今の値でよければ「今の値で確かめた」を押してください（違えば直してから）'
+        : '案件の画面でこの部材を選び、右のプロパティ欄で根拠を登録して確認してください';
+    const what = [...new Set(pending.map(issue => issue.message))].join('、') || '原図の根拠を登録した部材です';
+    return [{ code: 'EVIDENCE', severity: 'warn', message: `${what}。${how}`, field: null }];
+}
+
+/** 行の中に、ここで確認できる部材（根拠の登録の要らない、まだ確認していない部材）があるか */
+export function hasConfirmable(row: ReviewRow): boolean {
+    return row.members.some(member => !member.input_status?.is_confirmed && !needsEvidenceRegistration(member));
+}
+
+/** 「今の値で確かめた」の根拠の文。食い違いの中身と、採った値を残す */
+export function settleNote(member: Member, message: string): string {
+    const values = valuesOf(member);
+    const shown = ([['幅', values.a], ['長さ', values.b], ['高さ', values.h], ['天端', values.top]] as const)
+        .map(([label, value]) => `${label} ${value === null ? '未入力' : displayNumber(value)}`).join('・');
+    return `読取確認で図面と見比べ、今の値（${shown}）を採用。${message}`.slice(0, 4000);
 }
 
 /** 人の確認の記録。AI の原文を根拠にする。値を変えていれば保存の履歴に別に残る */

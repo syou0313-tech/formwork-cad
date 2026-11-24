@@ -123,3 +123,46 @@ describe('項目別根拠の独立した保存要求', () => {
         expect(mocks.patch).not.toHaveBeenCalled();
     });
 });
+
+describe('読取確認の「今の値で確かめた」（2026-11-24 W1-e）', () => {
+    const conflict = { id: 'c1', code: 'dimensions.same_basis_conflict', message: '候補が 2 つ', resolved: false,
+        state: 'pending' as const, resolution_kind: 'drawing_evidence' as const };
+    const status = (context: string, patch: Record<string, unknown> = {}, issueOf: object = conflict) => ({
+        ...member().input_status!, input_fingerprint: context,
+        evidence_review: { context_fingerprint: context, issues: [issueOf], pending_count: 1, quantity_blocking: true }, ...patch });
+    const read = { ...member(), pos_z: -0.675, input_status: status('before') } as unknown as Member;
+    const saved = { ...read, input_status: status('after') } as unknown as Member;
+    const withProof = (note: string, patch: Record<string, unknown> = {}) => ({ ...saved, input_status: status('after', patch, {
+        ...conflict, resolved: true, state: 'resolved',
+        resolution: { note, source_drawing_id: 'd1', source_page: 2, user_id: 'u1', registered_at: 'x' } }) });
+
+    it('採用の記録 → 項目ごとの根拠 → 確認 を別々の要求で送る', async () => {
+        useProjectStore.setState({ currentProject: project('p1', [read]) });
+        mocks.patch.mockResolvedValueOnce({ data: saved })
+            .mockImplementationOnce(async (_id, body) => ({ data: withProof(body.evidence_resolutions[0].note) }))
+            .mockImplementationOnce(async () => ({ data: withProof('n', { is_confirmed: true }) }));
+        await expect(useProjectStore.getState().settleReading('m1')).resolves.toBe(true);
+        const [record, proof, confirm] = mocks.patch.mock.calls.map(call => call[1]);
+        expect(record.changes.properties.input_review).toMatchObject({ dimensions_checked: true, position_checked: true, level_value_m: -0.45 });
+        expect([record.confirm_input, record.evidence_resolutions, record.expected_input_fingerprint]).toEqual([undefined, undefined, 'before']);
+        expect(proof.evidence_resolutions[0]).toMatchObject({ issue_id: 'c1', source_drawing_id: 'd1', source_page: 2 });
+        expect(proof.evidence_resolutions[0].note).toContain('候補が 2 つ');
+        expect(proof.expected_input_fingerprint).toBe('after');
+        expect(confirm).toEqual({ changes: {}, expected: {}, confirm_input: true, expected_input_fingerprint: 'after' });
+    });
+    it('根拠を登録できなければ、確認まで進めない', async () => {
+        useProjectStore.setState({ currentProject: project('p1', [read]) });
+        mocks.patch.mockResolvedValueOnce({ data: saved }).mockRejectedValueOnce(new Error('offline'));
+        await expect(useProjectStore.getState().settleReading('m1')).resolves.toBe(false);
+        expect(mocks.patch).toHaveBeenCalledTimes(2);
+    });
+    it('ほかの記録の問題がある・寸法が足りない部材は、何も送らない', async () => {
+        const tile = { ...read, input_status: status('before', {}, { ...conflict, code: 'tile.width' }) } as unknown as Member;
+        useProjectStore.setState({ currentProject: project('p1', [tile]) });
+        await expect(useProjectStore.getState().settleReading('m1')).resolves.toBe(false);
+        const short = { ...read, input_status: status('before', { missing_fields: ['height'] }) } as unknown as Member;
+        useProjectStore.setState({ currentProject: project('p1', [short]) });
+        await expect(useProjectStore.getState().settleReading('m1')).resolves.toBe(false);
+        expect(mocks.patch).not.toHaveBeenCalled();
+    });
+});
