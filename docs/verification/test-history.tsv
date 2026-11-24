@@ -187,3 +187,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T12:06:25	w1a	2cc2ac5	dirty	4	6.4	
 2026-11-24T12:14:40	w1b	2cc2ac5	dirty	1	11.3	1 failed, 18 passed, 2 warnings in 3.48s
 2026-11-24T12:15:38	w1c	2cc2ac5	dirty	0	31.8	68 passed, 2 warnings in 24.18s
+2026-11-24T21:17:20	first-run	dbaac16	clean	0	232.8	初回の通し clicks=17 inputs=3
+2026-11-24T12:22:42	w1d	dbaac16	dirty	1	10.8	1 failed, 20 passed, 2 warnings in 3.88s

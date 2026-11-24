@@ -228,7 +228,7 @@ class AnthropicService:
                         if response.status_code != 200:
                             # APIのエラー本文・request headersには秘密値や図面が含まれ得る。
                             return self._failure("E_AI_AUTH" if response.status_code in {401, 403} else "E_AI_PARSE",
-                                                 f"Anthropic API接続に失敗しました（HTTP {response.status_code}）")
+                                                 f"AIへの接続に失敗しました（HTTP {response.status_code}）。時間をおいて、もう一度読み取ってください")
                         async for line in response.aiter_lines():
                             # 応答は数分〜十数分続く。受け取っている間は経過を進捗へ書き、
                             # 画面が「5分間更新なし＝詰まった可能性」と誤って知らせないようにする。

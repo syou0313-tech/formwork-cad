@@ -145,18 +145,19 @@ try {
             await sleep(4000);
             report.seen.review_rows = await page.locator('tr[data-review-row]').count();
             await shot('review');
-            const empty = page.locator('tr[data-review-row] td[data-ss-cell] input').filter({ visible: true });
-            report.seen.review_inputs = await empty.count();
+            // 図面に無かった値（高さ 0.5・天端 -0.6）を、F2 の行に入れる
             const row = page.locator('tr[data-review-row]').filter({ hasText: 'F2' }).first();
-            const cell = row.locator('td[data-ss-cell]').nth(2);
-            await cell.click();
-            report.clicks += 1;
-            const input = cell.locator('input');
-            if (await input.count() === 0) await cell.dblclick();
-            await input.first().fill('0.5');
-            await input.first().press('Enter');
-            report.inputs += 1;
-            await sleep(3000);
+            for (const [column, value] of [[2, '0.5'], [3, '-0.6']]) {
+                const cell = row.locator('td[data-ss-cell]').nth(column);
+                await cell.click();
+                report.clicks += 1;
+                if (await cell.locator('input').count() === 0) await cell.dblclick();
+                await cell.locator('input').first().fill(value);
+                await cell.locator('input').first().press('Enter');
+                report.inputs += 1;
+                await sleep(3000);
+            }
+            report.seen.review_after_fill = (await page.locator('header [role=status]').first().innerText()).replace(/\s+/g, ' ');
             await shot('review-filled');
             for (const name of [/符号を確認$/, /符号も確認$/]) {
                 const button = page.getByRole('button', { name });
@@ -195,6 +196,7 @@ try {
     const file = path.join(job.out, 'breakdown.xlsx');
     await (await download).saveAs(file);
     report.seen.excel_bytes = fs.statSync(file).size;
+    report.seen.total = (await page.getByText(/計算済み小計/).first().locator('..').innerText()).replace(/\s+/g, ' ').slice(0, 160);
     if (report.seen.excel_bytes < 4000) throw new Error('内訳書の Excel が空');
     await shot('done');
 } catch (error) {

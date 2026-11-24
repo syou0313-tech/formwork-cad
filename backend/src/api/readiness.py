@@ -98,14 +98,17 @@ def derive_next_action(items: list[dict]) -> dict:
         names = "・".join(uncalculated["names"])
         return {"key": "fix_members", "target": "review", "count": uncalculated["count"],
                 "label_ja": f"数量に入っていない部材を直す（{uncalculated['count']}件）",
-                "hint_ja": (f"{names}{'ほか' if uncalculated['count'] > len(uncalculated['names']) else ''}は、"
-                            if names else "") + "寸法や形が決まらず、積算しても数量に入りませんでした。"
-                                                "読取確認で図面と見比べて直すと、次の積算で入ります"}
+                "hint_ja": (f"{names}などは、" if names else "") + "寸法や形が決まらず、積算しても数量に入りませんでした。"
+                                                                "読取確認で図面と見比べて直すと、次の積算で入ります"}
     if level("calculation_stale") == "warning":
         return {"key": "run_calculation", "target": "calculate",
                 "label_ja": "積算を実行する",
                 "hint_ja": by["calculation_stale"].get("hint_ja")
                 or "入力が変わっています。積算を実行して数量を最新にしてください"}
+    outside = by.get("not_in_total")
+    if outside:
+        return {"key": "fix_members", "target": "review", "count": outside["to_fix"],
+                "label_ja": f"図面と見比べて直す（{outside['to_fix']}件）", "hint_ja": outside["hint_ja"]}
     warnings = [i for i in items if i["level"] == "warning"]
     if warnings:
         return {"key": "check_warnings", "target": "warnings",
@@ -464,6 +467,19 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
                 None, r.get("message"))
 
     scope = await project_calculation_scope(db, project, coverage=coverage, watch=watch)
+
+    # --- 小計に入っていない部材（2026-11-24 W1） ---
+    # 寸法の不足・図面との対応の未解決がある部材と、同じ階の部材は、集計から外れる（calculation_service と同じ判定）。
+    # 積算が済んでいても 0㎡ のままなので、「警告」に混ぜず、次の一手で読取確認へ送る
+    outside = scope.get("not_in_total")
+    if outside:
+        names = "・".join(outside["names"])
+        add("not_in_total", "warning", f"数量に入っていない部材 {outside['excluded']} 件", outside["excluded"],
+            (f"{names}など、" if names else "")
+            + f"{outside['to_fix']} 件の寸法・天端などを読取確認で図面と見比べて確かめると、"
+              + (f"同じ階の部材も合わせて {outside['excluded']} 件が小計に入ります"
+                 if outside["excluded"] > outside["to_fix"] else "小計に入ります"))
+        items[-1]["to_fix"] = outside["to_fix"]
 
     # --- 高さが同じ階（2026-11-11） ---
     # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。

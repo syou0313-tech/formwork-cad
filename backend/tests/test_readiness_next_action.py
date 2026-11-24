@@ -136,7 +136,16 @@ class TestDeriveNextAction:
         stale = _item("calculation_stale", "warning", "古い", uncalculated={"count": 7, "names": ["F1", "FG1"]})
         action = derive_next_action([_item("drawing_stored", "ok"), _item("schedule", "ok"), _item("members", "ok"), stale])
         assert (action["key"], action["target"], action["count"]) == ("fix_members", "review", 7)
-        assert "F1・FG1ほか" in action["hint_ja"] and "7件" in action["label_ja"]
+        assert "F1・FG1など" in action["hint_ja"] and "7件" in action["label_ja"]
+
+    def test_members_left_out_of_the_total_come_before_warnings(self):
+        """積算が済んでいても小計に入っていない部材があれば、警告より先に読取確認へ"""
+        items = [_item("drawing_stored", "ok"), _item("schedule", "warning", schedule_pages=0), _item("members", "ok"),
+                 _item("not_in_total", "warning", "確かめると入ります", to_fix=1)]
+        action = derive_next_action(items)
+        assert (action["key"], action["target"], action["count"]) == ("fix_members", "review", 1)
+        items.insert(0, _item("calculation_stale", "warning", "古い"))
+        assert derive_next_action(items)["key"] == "run_calculation"
 
     def test_other_warnings_prompt_check(self):
         """積算は最新だが警告あり → 「警告を確認する（N件）」"""
@@ -259,7 +268,7 @@ class TestUncalculatedInApi:
         await async_db_session.commit()
         found = await action()
         assert (found["key"], found["count"]) == ("fix_members", 2)
-        assert "F1・F2は" in found["hint_ja"]
+        assert "F1・F2などは" in found["hint_ja"]
         project.calculation_stale_at = datetime.utcnow() + timedelta(minutes=1)   # 部材を直した
         await async_db_session.commit()
         assert (await action())["key"] == "run_calculation"
@@ -267,6 +276,30 @@ class TestUncalculatedInApi:
         project.calculation_stale_at = datetime.utcnow() - timedelta(minutes=5)
         await async_db_session.commit()
         assert (await action())["key"] == "run_calculation"
+
+
+class TestNotInTotalInApi:
+    async def test_floor_is_left_out_until_the_member_is_confirmed(
+            self, client: AsyncClient, auth_cookies: dict, async_db_session,
+            test_organization: Organization, test_user: User):
+        """図面との対応が未解決の部材が 1 つあると、その階の部材は小計に入らない。別の階は入る（集計の件数と同じ）"""
+        project = Project(id=uuid4(), name="小計", organization_id=test_organization.id, created_by=test_user.id)
+        floors = [Floor(id=uuid4(), project_id=project.id, name=name, elevation=z) for name, z in (("1F", 0.0), ("2F", 4.0))]
+        async_db_session.add_all([project, *floors])
+        await async_db_session.flush()
+        size = dict(type="FND", width=1.5, depth=1.5, height=0.6, pos_x=0.0, pos_y=0.0, formwork_area=3.6, concrete_volume=1.35)
+        evidence = {"input_evidence": {"version": 1, "unresolved_fields": ["relative_x"]}}
+        async_db_session.add_all([
+            Member(id=uuid4(), floor_id=floors[0].id, name="F1", ai_extracted=evidence, needs_review=True, **size),
+            Member(id=uuid4(), floor_id=floors[0].id, name="F2", **size),
+            Member(id=uuid4(), floor_id=floors[1].id, name="F3", **size)])
+        await async_db_session.commit()
+        data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
+        item = next(i for i in data["items"] if i["key"] == "not_in_total")
+        assert (item["count"], item["to_fix"]) == (2, 1)
+        assert "F1など、1 件" in item["hint_ja"] and "合わせて 2 件" in item["hint_ja"]
+        summary = (await client.get(f"/api/projects/{project.id}/calculation", cookies=auth_cookies)).json()
+        assert summary["completion"]["excluded_count"] == 2
 
 
 class TestImportStartInApi:
