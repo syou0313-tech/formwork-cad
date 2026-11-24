@@ -69,6 +69,7 @@ from src.core.security import (
     verify_password,
     create_access_token,
     create_refresh_token,
+    token_digest,
 )
 from src.core.permissions import Role, can_assign_role, has_permission
 from src.db.models import User, Invitation, Organization, RefreshToken
@@ -618,17 +619,19 @@ async def accept_invitation(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
     refresh_token = create_refresh_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
 
     # リフレッシュトークンをDBに保存
     refresh_token_record = RefreshToken(
         user_id=user.id,
-        token=refresh_token,
+        token_hash=token_digest(refresh_token),
         expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     )
     db.add(refresh_token_record)
@@ -744,7 +747,10 @@ async def accept_transfer_invitation(
                    "「所属を移す招待」を作成してもらってください。",
         )
 
-    existing = await _find_users_by_email(db, invitation.email)
+    existing = list((await db.execute(
+        select(User).where(func.lower(User.email) == normalize_email(invitation.email))
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalars().all())
     if not existing:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -849,33 +855,35 @@ async def accept_transfer_invitation(
     #   SELECT * FROM invitations WHERE transferred_from_organization_id = <自組織>
     invitation.transferred_from_organization_id = previous_org_id
 
-    await db.commit()
+    await db.flush()
     await db.refresh(user)
-
-    # 一覧に出ない種類の変更なので、ログにも1行残す（DBを引かずに気づけるように）
-    logger.warning(
-        "所属の移動が成立: user=%s email=%s %s(role=%s) → %s(role=%s) invitation=%s",
-        user.id, user.email, previous_org_id, previous_role,
-        user.organization_id, user.role, invitation.id,
-    )
 
     # 新しい所属でトークンを発行し直す
     access_token = create_access_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
     refresh_token = create_refresh_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+        token_version=user.token_version or 0,
     )
     db.add(RefreshToken(
         user_id=user.id,
-        token=refresh_token,
+        token_hash=token_digest(refresh_token),
         expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     ))
     await db.commit()
+
+    # 通行証の保存まで確定してから、成立を記録する。
+    logger.warning(
+        "所属の移動が成立: user=%s email=%s %s(role=%s) → %s(role=%s) invitation=%s",
+        user.id, user.email, previous_org_id, previous_role,
+        user.organization_id, user.role, invitation.id,
+    )
 
     response.set_cookie(
         key="access_token",

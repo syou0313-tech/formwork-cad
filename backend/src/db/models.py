@@ -206,6 +206,8 @@ class User(Base):
                              ForeignKey("organizations.id"), nullable=False)
     email = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
+    # NULLは移行前の世代0。変更・無効化時はAlembicのDBトリガで進める。
+    token_version = Column(Integer, nullable=True)
     full_name = Column(String(255), nullable=True)
     role = Column(String(50), nullable=False, default="member")
     is_active = Column(Boolean, default=True)
@@ -286,10 +288,13 @@ class Invitation(Base):
 class RefreshToken(Base):
     """リフレッシュトークン"""
     __tablename__ = "refresh_tokens"
+    __table_args__ = (UniqueConstraint('token_hash', name='uq_refresh_tokens_token_hash'),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    token = Column(String(512), unique=True, nullable=False)
+    # 旧列は移行の入口として残す。製品は平文を書かない。
+    token = Column(String(512), unique=True, nullable=True)
+    token_hash = Column(String(64), nullable=True)
     device_info = Column(String(255), nullable=True)
     expires_at = Column(DateTime, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
