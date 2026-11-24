@@ -87,7 +87,7 @@ async def test_word_cache_remains_bounded_and_separates_drawings(tmp_path):
 
 
 @pytest.mark.parametrize("endpoint", ["image", "thumbnail"])
-async def test_image_get_rechecks_changed_and_missing_bytes_without_browser_cache(
+async def test_image_get_rechecks_changed_and_missing_bytes_on_every_request(
     client, async_db_session, test_organization, test_user, auth_cookies,
     monkeypatch, tmp_path, endpoint,
 ):
@@ -102,10 +102,12 @@ async def test_image_get_rechecks_changed_and_missing_bytes_without_browser_cach
         return buf.getvalue()
     drawing = await DrawingService.save_upload(async_db_session, project.id, "synthetic.png", png("white"))
     path = Path(drawing.path)
+    # 図面の画像は、画面が持っていてよいが毎回サーバーに確かめる（2026-11-24。サムネイルは持たない）
+    cache_control = "private, no-cache" if endpoint == "image" else "private, no-store"
     url = f"/api/projects/{project.id}/drawings/{drawing.id}/pages/1/{endpoint}"
     first = await client.get(url, cookies=auth_cookies)
     assert first.status_code == 200
-    assert first.headers["cache-control"] == "private, no-store"
+    assert first.headers["cache-control"] == cache_control
     assert Image.open(io.BytesIO(first.content)).getpixel((0, 0)) == (255, 255, 255)
     first_digest = drawing.content_sha256
     if endpoint == "image":
@@ -117,7 +119,7 @@ async def test_image_get_rechecks_changed_and_missing_bytes_without_browser_cach
         assert stale.status_code == 409
     second = await client.get(url, cookies=auth_cookies)
     assert second.status_code == 200
-    assert second.headers["cache-control"] == "private, no-store"
+    assert second.headers["cache-control"] == cache_control
     assert Image.open(io.BytesIO(second.content)).getpixel((0, 0)) == (0, 0, 0)
     path.unlink()
     missing = await client.get(url, cookies=auth_cookies)

@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -45,6 +45,11 @@ def _require_member(current_user: User) -> None:
     if not has_permission(current_user.role, Role.MEMBER):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="図面を操作する権限がありません")
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """中継が弱い印（W/）を付けても、同じ画像なら同じと見る。"""
+    return etag in [value.strip().removeprefix("W/") for value in (if_none_match or "").split(",")]
 
 
 def _row(d: Drawing) -> dict:
@@ -133,6 +138,7 @@ async def page_image(
     drawing_id: UUID,
     page: int,
     source_sha256: str | None = None,
+    if_none_match: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -152,6 +158,12 @@ async def page_image(
             digest = await run_in_threadpool(lambda: hashlib.sha256(content).hexdigest())
             if source_sha256 != digest:
                 raise HTTPException(status_code=409, detail="原図が変更されました。読取確認を再読み込みしてください")
+        # 画面は毎回ここへ確かめに来る（権限・原図の変更・実体の有無は上で確かめ済み）。
+        # 同じ画像を持っていれば、作り直しも送り直しもしない
+        headers = {"Cache-Control": "private, no-cache",
+                   "ETag": DrawingService.view_etag(drawing.content_sha256, page)}
+        if 1 <= page <= page_count and _etag_matches(if_none_match, headers["ETag"]):
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
         data = await run_in_threadpool(
             DrawingService.page_png, drawing, page, content, page_count,
         )
@@ -159,8 +171,7 @@ async def page_image(
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=410, detail=str(e))
-    return Response(content=data, media_type="image/png",
-                    headers={"Cache-Control": "private, no-store"})
+    return Response(content=data, media_type="image/png", headers=headers)
 
 
 @router.delete("/projects/{project_id}/drawings/{drawing_id}")

@@ -15,3 +15,7 @@ it('hides overlays on image failure and recovers with a new source', () => {
     const ui = render(<ReadingDrawing {...props} />); fireEvent.error(screen.getByAltText('原図')); expect(screen.getByRole('alert')).toHaveTextContent('原図を読み込めませんでした'); expect(screen.queryByLabelText('部材の枠')).toBeNull();
     ui.rerender(<ReadingDrawing {...props} imageUrl="/a?sha=new" />); expect(screen.queryByRole('alert')).toBeNull(); expect(screen.getByAltText('原図')).toHaveAttribute('src', '/a?sha=new');
 });
+it('shows that the drawing is loading until its size is known', () => {
+    render(<ReadingDrawing {...props} />); expect(screen.getByRole('status')).toHaveTextContent('図面を読み込んでいます');
+    fireEvent.load(screen.getByAltText('原図')); expect(screen.queryByRole('status')).toBeNull();
+});

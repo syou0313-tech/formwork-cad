@@ -7,7 +7,9 @@ import asyncio
 import hashlib
 import io
 import logging
+import math
 import os
+import threading
 from uuid import UUID, uuid4
 
 from PIL import Image
@@ -16,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Drawing
 from src.services.drawing_preprocess_service import DrawingPreprocessService, SUPPORTED_IMAGE_MIMES
+from src.services.jww_preprocess_service import JWW_MIME, JwwPreprocessService
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +28,22 @@ THUMB_WIDTH = 280   # ページ選択用サムネイルの幅（px）
 THUMB_DPI = 40      # サムネイル変換の解像度（軽量・全文判読は目的でない）
 # 照合表示用（3-3 視覚トレーサビリティ）: 図面の寸法文字を人間が読める解像度。
 # サムネイル(280px)では符号も寸法も読めず「目で検算する」目的を満たさない。
-VIEW_WIDTH = 1800
-VIEW_DPI = 150
+# 450dpi を目標に、1 枚の画素数の上限に収まる解像度を頁の大きさから選ぶ（A4=450・A3=約 413。
+# 画素数の上限は pdf.js の既定と同じ考え方）。画面は部材に寄って拡大するので、頁の幅で切らない。
+VIEW_DPI = 450
+VIEW_MAX_PIXELS = 33_000_000
+VIEW_MAX_LONG_SIDE = 10_000      # 極端に細長い頁
+VIEW_FALLBACK_LONG_SIDE = 4000   # 頁の大きさを読めない PDF
+VIEW_JWW_LONG_SIDE = 5700        # 正方形でも画素数の上限に収まる
+VIEW_JWW_LINE_WIDTH = 2          # 全体を表示した時に線が消えない太さ
+# 写真のような頁（色の付いたスキャンなど）は PNG が大きくなるので、この大きさまで縮める。
+# 前の版（幅 1800）より粗くはしない
+VIEW_MAX_BYTES = 12 * 1024 * 1024
+VIEW_MIN_LONG_SIDE = 2600
+# 表示用の画像の作り方を変えたら上げる（置き場の名前と ETag に入る。前の版の作り置きを返さない）
+VIEW_VERSION = "v3"
+# 1 枚が約 100MB の画素になる。同時に何枚も作って API を落とさない
+_view_render_lock = threading.Lock()
 
 # この値を変えた版は、保存済み行を初回利用時にもう一度完全検証する。
 # page_count だけでは旧validatorを通ったか判定できないため、必ず実体SHAと対にする。
@@ -62,6 +79,47 @@ def _write_atomic(path: str, content: bytes) -> None:
             os.unlink(temporary_path)
         except FileNotFoundError:
             pass
+
+
+def _write_cache(path: str, content: bytes) -> None:
+    """作りかけの画像を、ほかの要求に読ませない（名前の先頭が原本と同じなので、残っても原本と一緒に消える）。"""
+    temporary_path = f"{path}.{uuid4().hex}.tmp"
+    try:
+        with open(temporary_path, "xb") as stream:
+            stream.write(content)
+        os.replace(temporary_path, path)
+    finally:
+        try:
+            os.unlink(temporary_path)
+        except FileNotFoundError:
+            pass
+
+
+def _read_cache(path: str) -> bytes | None:
+    try:
+        with open(path, "rb") as stream:
+            return stream.read()
+    except FileNotFoundError:
+        return None
+
+
+def _shrink(image: Image.Image, ratio: float) -> Image.Image:
+    return image.resize(
+        (max(1, int(image.width * ratio)), max(1, int(image.height * ratio))),
+        Image.Resampling.LANCZOS,
+    )
+
+
+def _png(image: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def pdf_view_long_side(width: float, height: float) -> int:
+    """頁の大きさ（ポイント）から、表示用の画像の長い辺（画素）を決める。"""
+    dpi = min(VIEW_DPI, math.sqrt(VIEW_MAX_PIXELS / (width * height)) * 72)
+    return max(1, min(VIEW_MAX_LONG_SIDE, int(max(width, height) * dpi / 72)))
 
 
 def _sha256_hex(content: bytes) -> str:
@@ -306,34 +364,51 @@ class DrawingService:
         if page < 1 or page > page_count:
             raise ValueError(f"ページ番号が範囲外です: {page}（全{page_count}頁）")
 
-        # v2 normalizes PNG/JPEG orientation and transparency as well as TIFF etc.
-        # Old view cache bytes can refer to a different display coordinate frame.
-        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view-v2.png"
-        if os.path.exists(cache_path):
-            with open(cache_path, "rb") as f:
-                return f.read()
+        # 作り方（向き・透過の扱い・解像度）の版を名前に入れる。前の版の作り置きは
+        # 別の表示座標・別の解像度なので使わない
+        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view-{VIEW_VERSION}.png"
+        data = _read_cache(cache_path)
+        if data is not None:
+            return data
+        with _view_render_lock:
+            data = _read_cache(cache_path)   # 待っている間に、同じ頁ができていることがある
+            if data is None:
+                data = DrawingService._render_view(content, page)
+                _write_cache(cache_path, data)
+        return data
 
-        if DrawingPreprocessService.detect_mime(content) in SUPPORTED_IMAGE_MIMES:
-            png = DrawingPreprocessService.image_page_to_png_bytes(content, page)
+    @staticmethod
+    def _render_view(content: bytes, page: int) -> bytes:
+        mime = DrawingPreprocessService.detect_mime(content)
+        if mime == "application/pdf":
+            box = DrawingPreprocessService.pdf_page_box(content, page)
+            img = DrawingPreprocessService.pdf_page_to_image(
+                content, page, pdf_view_long_side(*box) if box else VIEW_FALLBACK_LONG_SIDE)
+        elif mime == JWW_MIME:
+            png, _meta = JwwPreprocessService.render_png(
+                content, long_side=VIEW_JWW_LONG_SIDE, line_width=VIEW_JWW_LINE_WIDTH)
+            img = Image.open(io.BytesIO(png))
+        elif mime in SUPPORTED_IMAGE_MIMES:
+            img = Image.open(io.BytesIO(
+                DrawingPreprocessService.image_page_to_png_bytes(content, page)))
         else:
-            png, _mime, _meta = DrawingPreprocessService.prepare_image(
-                content, page=page, dpi=VIEW_DPI,
-                validated_page_count=page_count,
-            )
-        img = Image.open(io.BytesIO(png))
-
-        # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する
-        if img.width > VIEW_WIDTH:
-            ratio = VIEW_WIDTH / img.width
-            img = img.resize((VIEW_WIDTH, max(1, int(img.height * ratio))))
+            raise ValueError(DrawingPreprocessService.unsupported_format_message())
         img = img.convert("RGB")
 
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        data = buf.getvalue()
-        with open(cache_path, "wb") as f:
-            f.write(data)
+        # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する
+        if img.width * img.height > VIEW_MAX_PIXELS:
+            img = _shrink(img, math.sqrt(VIEW_MAX_PIXELS / (img.width * img.height)))
+        data = _png(img)
+        while len(data) > VIEW_MAX_BYTES and max(img.size) > VIEW_MIN_LONG_SIDE:
+            ratio = min(0.9, math.sqrt(VIEW_MAX_BYTES / len(data)))
+            img = _shrink(img, max(ratio, VIEW_MIN_LONG_SIDE / max(img.size)))
+            data = _png(img)
         return data
+
+    @staticmethod
+    def view_etag(content_sha256: str, page: int) -> str:
+        """表示用の画像の版（原図の中身・頁・作り方）。"""
+        return f'"{content_sha256}-p{page}-{VIEW_VERSION}"'
 
     @staticmethod
     def delete_files(drawing: Drawing) -> None:

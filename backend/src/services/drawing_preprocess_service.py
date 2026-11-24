@@ -13,9 +13,12 @@ PDF 取込は構造的に壊れていた。本サービスが入口で必ず画�
 """
 import io
 import logging
+import re
+import subprocess
 import warnings
 
 from pdf2image import convert_from_bytes, pdfinfo_from_bytes
+from pdf2image.exceptions import PDFPageCountError, PDFPopplerTimeoutError
 from PIL import Image, ImageOps
 
 from src.services.jww_preprocess_service import (
@@ -33,6 +36,8 @@ logger = logging.getLogger(__name__)
 # Gemini Vision へ渡す際の解像度。図面の寸法文字が読める実用下限と
 # ペイロードサイズのバランス（A1 図面で概ね 3000px 級）
 DEFAULT_DPI = 200
+# 1 頁を画像にする時間の上限（秒）。実図面の 33 メガ画素で 1 秒以内
+RENDER_TIMEOUT_SECONDS = 60
 # At most 12 full-resolution tiles; this bounds summary metadata, not a resize.
 # The tiler rejects a larger plan rather than silently shrinking the page.
 MAX_PDF_TILED_LONG_SIDE = DEFAULT_TILE_SIZE + (DEFAULT_MAX_TILES - 1) * (DEFAULT_TILE_SIZE - DEFAULT_TILE_OVERLAP)
@@ -197,6 +202,41 @@ class DrawingPreprocessService:
         buf = io.BytesIO()
         images[0].save(buf, format="PNG")
         return buf.getvalue()
+
+    @staticmethod
+    def pdf_page_box(data: bytes, page: int) -> tuple[float, float] | None:
+        """描画に使う範囲（MediaBox）の幅と高さ（ポイント）。読めなければ None。"""
+        try:
+            result = subprocess.run(
+                ["pdfinfo", "-f", str(page), "-l", str(page), "-box", "-"],
+                input=data, capture_output=True, timeout=RENDER_TIMEOUT_SECONDS, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        found = re.search(
+            rb"MediaBox:\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", result.stdout)
+        if found is None:
+            return None
+        try:
+            x0, y0, x1, y1 = (float(value) for value in found.groups())
+        except ValueError:
+            return None
+        width, height = abs(x1 - x0), abs(y1 - y0)
+        return (width, height) if width > 0 and height > 0 else None
+
+    @staticmethod
+    def pdf_page_to_image(data: bytes, page: int, long_side: int) -> Image.Image:
+        """指定した1ページを、長い辺が long_side 画素の画像にする（頁番号は呼ぶ側で確かめる）。"""
+        try:
+            images = convert_from_bytes(
+                data, size=long_side, first_page=page, last_page=page,
+                timeout=RENDER_TIMEOUT_SECONDS,
+            )
+        except (PDFPopplerTimeoutError, PDFPageCountError) as exc:
+            raise ValueError(f"PDF のページ {page} を画像化できませんでした") from exc
+        if not images:
+            raise ValueError(f"PDF のページ {page} を画像化できませんでした")
+        return images[0]
 
     @staticmethod
     def image_page_to_png_bytes(data: bytes, page: int = 1) -> bytes:

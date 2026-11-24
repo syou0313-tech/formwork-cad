@@ -43,6 +43,8 @@ export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onCl
     const member = currentProject?.floors?.flatMap(floor => floor.members).find(item => item.id === initialMember.id) ?? initialMember;
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [zoomToBox, setZoomToBox] = useState(true);
+    // 図面の画像の状態。高い解像度の初回は数秒かかるので、待っていることを画面に出す
+    const [image, setImage] = useState<{ url: string; state: 'loaded' | 'failed' } | null>(null);
 
     useEffect(() => {
         if (!currentProject) return;
@@ -77,6 +79,8 @@ export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onCl
     const imageUrl = currentProject && member.source_drawing_id && member.source_page
         ? `/api/projects/${currentProject.id}/drawings/${member.source_drawing_id}/pages/${member.source_page}/image`
         : null;
+
+    const imageState = image && image.url === imageUrl ? image.state : 'loading';
 
     /** bbox 周辺だけを拡大表示するためのスタイル（周囲の文脈が要るので余白を付ける） */
     const zoomStyle = useMemo(() => {
@@ -155,7 +159,15 @@ export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onCl
 
                 {/* 図面と数値を左右に並べる（縦積みだと見比べられない） */}
                 <div className="flex-1 flex min-h-0">
-                    <div className="flex-1 bg-zinc-950 overflow-auto flex items-center justify-center p-2">
+                    <div className="relative flex-1 bg-zinc-950 overflow-auto flex items-center justify-center p-2">
+                        {imageUrl && imageState !== 'loaded' && (
+                            <div role={imageState === 'failed' ? 'alert' : 'status'}
+                                className="absolute inset-0 z-10 flex items-center justify-center text-sm text-zinc-300 pointer-events-none">
+                                <span className="rounded bg-zinc-900/90 px-3 py-1.5">
+                                    {imageState === 'failed' ? '図面を読み込めませんでした' : '図面を読み込んでいます…'}
+                                </span>
+                            </div>
+                        )}
                         {imageUrl ? (
                             <div className="relative overflow-hidden max-h-full">
                                 {/* 拡大は画像と枠をまとめた入れ物に掛ける。
@@ -164,6 +176,8 @@ export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onCl
                                 <div className="relative inline-block" style={zoomStyle}>
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img src={imageUrl} alt={`${member.name} の読み取り元図面`}
+                                        onLoad={() => setImage({ url: imageUrl, state: 'loaded' })}
+                                        onError={() => setImage({ url: imageUrl, state: 'failed' })}
                                         className="max-w-full max-h-[76vh] object-contain block" />
                                     {bbox && (
                                         <div

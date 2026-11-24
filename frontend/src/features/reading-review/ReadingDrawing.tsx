@@ -178,6 +178,7 @@ function ReadingDrawingSource({
             <button type="button" className="rounded bg-zinc-800 px-2 py-1 text-zinc-100" aria-pressed={showMarks}
                 onClick={() => setShowMarks(value => !value)}>{showMarks ? '枠を隠す' : '枠を出す'}</button>
         </div>
+        {!natural && <p role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-zinc-600">図面を読み込んでいます…</p>}
         {!overlay && <p className="absolute bottom-2 left-2 rounded bg-zinc-900/90 px-2 py-1 text-xs text-zinc-200">
             図面と部材の位置を対応付けられないので、枠は出ていません</p>}
     </div>;

@@ -419,6 +419,7 @@ class JwwPreprocessService:
         *,
         long_side: int = DEFAULT_JWW_LONG_SIDE,
         enable_large_jww_tiling: bool = False,
+        line_width: int = 1,
     ) -> tuple[bytes, dict[str, Any]]:
         """JWWを白地・黒線のPNGへ描画し、画像バイトと検証情報を返す。"""
         long_side = int(long_side)
@@ -478,7 +479,7 @@ class JwwPreprocessService:
                         point(entity.get("x2"), entity.get("y2")),
                     ),
                     fill=(24, 24, 24),
-                    width=1,
+                    width=line_width,
                 )
             elif kind == "POINT":
                 x, y = point(entity.get("x"), entity.get("y"))
@@ -489,7 +490,7 @@ class JwwPreprocessService:
                 radius = abs(_number(entity.get("radius"), field="円半径"))
                 left, top = point(cx - radius, cy + radius)
                 right, bottom = point(cx + radius, cy - radius)
-                draw.ellipse((left, top, right, bottom), outline=(24, 24, 24), width=1)
+                draw.ellipse((left, top, right, bottom), outline=(24, 24, 24), width=line_width)
             elif kind == "TEXT":
                 text_entities.append(entity)
 
