@@ -1,0 +1,1029 @@
+{
+ "1回目": [
+  {
+   "way": "切り出し",
+   "model": "claude-fable-5-1",
+   "run": 1,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "2/5",
+    "right_height": "2/5",
+    "left_bottom": "2/5",
+    "right_bottom": "2/5",
+    "outer_side": "2/5"
+   },
+   "余分": 0,
+   "対照": "23/35",
+   "梁の符号": "9/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 1.335,
+   "秒": 303,
+   "入力": 16988,
+   "出力": 23306
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-fable-5-1",
+   "run": 2,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "1/5",
+    "right_height": "1/5",
+    "left_bottom": "2/5",
+    "right_bottom": "2/5",
+    "outer_side": "2/5"
+   },
+   "余分": 0,
+   "対照": "25/35",
+   "梁の符号": "9/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 1.31,
+   "秒": 298,
+   "入力": 16988,
+   "出力": 22809
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-fable-5-1",
+   "run": 3,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "1/5",
+    "right_height": "1/5",
+    "left_bottom": "1/5",
+    "right_bottom": "1/5",
+    "outer_side": "2/5"
+   },
+   "余分": 0,
+   "対照": "21/35",
+   "梁の符号": "9/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 1.394,
+   "秒": 317,
+   "入力": 16988,
+   "出力": 24486
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-opus-5-5",
+   "run": 1,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "1/5",
+    "right_height": "1/5",
+    "left_bottom": "1/5",
+    "right_bottom": "1/5",
+    "outer_side": "4/5"
+   },
+   "余分": 0,
+   "対照": "17/35",
+   "梁の符号": "9/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 0.369,
+   "秒": 153,
+   "入力": 16988,
+   "出力": 15043
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-opus-5-5",
+   "run": 2,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "1/5",
+    "right_height": "1/5",
+    "left_bottom": "1/5",
+    "right_bottom": "1/5",
+    "outer_side": "2/5"
+   },
+   "余分": 0,
+   "対照": "25/35",
+   "梁の符号": "9/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 0.408,
+   "秒": 167,
+   "入力": 16988,
+   "出力": 17029
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-opus-5-5",
+   "run": 3,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "1/5",
+    "right_height": "1/5",
+    "left_bottom": "1/5",
+    "right_bottom": "1/5",
+    "outer_side": "4/5"
+   },
+   "余分": 0,
+   "対照": "29/35",
+   "梁の符号": "9/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 0.362,
+   "秒": 140,
+   "入力": 16988,
+   "出力": 14710
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-sonnet-5-5",
+   "run": 1,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "4/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "0/5",
+    "left_height": "0/5",
+    "right_height": "0/5",
+    "left_bottom": "0/5",
+    "right_bottom": "0/5",
+    "outer_side": "0/5"
+   },
+   "余分": 0,
+   "対照": "12/35",
+   "梁の符号": "5/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 0.118,
+   "秒": 61,
+   "入力": 16988,
+   "出力": 8361
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-sonnet-5-5",
+   "run": 2,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "4/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "0/5",
+    "left_height": "0/5",
+    "right_height": "0/5",
+    "left_bottom": "0/5",
+    "right_bottom": "0/5",
+    "outer_side": "0/5"
+   },
+   "余分": 0,
+   "対照": "10/35",
+   "梁の符号": "5/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 0.114,
+   "秒": 55,
+   "入力": 16988,
+   "出力": 8003
+  },
+  {
+   "way": "切り出し",
+   "model": "claude-sonnet-5-5",
+   "run": 3,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "4/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "0/5",
+    "left_height": "0/5",
+    "right_height": "0/5",
+    "left_bottom": "0/5",
+    "right_bottom": "0/5",
+    "outer_side": "0/5"
+   },
+   "余分": 0,
+   "対照": "10/35",
+   "梁の符号": "5/9",
+   "内訳": "0/9",
+   "偽の記載": {},
+   "usd": 0.138,
+   "秒": 75,
+   "入力": 16988,
+   "出力": 10447
+  },
+  {
+   "way": "頁の全体",
+   "model": "claude-fable-5-1",
+   "run": 1,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "4/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "0/5",
+    "left_height": "0/5",
+    "right_height": "0/5",
+    "left_bottom": "0/5",
+    "right_bottom": "0/5",
+    "outer_side": "0/5"
+   },
+   "余分": 0,
+   "対照": "35/35",
+   "梁の符号": "9/9",
+   "内訳": "9/9",
+   "偽の記載": {},
+   "usd": 1.316,
+   "秒": 276,
+   "入力": 19632,
+   "出力": 22390
+  },
+  {
+   "way": "頁の全体",
+   "model": "claude-fable-5-1",
+   "run": 2,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "4/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "0/5",
+    "left_height": "0/5",
+    "right_height": "0/5",
+    "left_bottom": "0/5",
+    "right_bottom": "0/5",
+    "outer_side": "0/5"
+   },
+   "余分": 0,
+   "対照": "26/35",
+   "梁の符号": "9/9",
+   "内訳": "9/9",
+   "偽の記載": {},
+   "usd": 1.193,
+   "秒": 244,
+   "入力": 19632,
+   "出力": 19935
+  },
+  {
+   "way": "頁の全体",
+   "model": "claude-fable-5-1",
+   "run": 3,
+   "sections": "ABC",
+   "読めた": false,
+   "点": {
+    "有無": "6/9",
+    "wall_thickness": "0/5",
+    "top_above_floor": "2/5",
+    "left_height": "0/5",
+    "right_height": "0/5",
+    "left_bottom": "0/5",
+    "right_bottom": "0/5",
+    "outer_side": "0/5"
+   },
+   "余分": 0,
+   "対照": "26/35",
+   "梁の符号": "9/9",
+   "内訳": "9/9",
+   "偽の記載": {},
+   "usd": 1.493,
+   "秒": 329,
+   "入力": 19632,
+   "出力": 25939
+  }
+ ],
+ "2回目": [
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-fable-5-1",
+   "run": 1,
+   "読めた": false,
+   "有無": "4/9",
+   "厚さ": "0/5",
+   "上端": "0/5",
+   "左の面": "0/5",
+   "右の面": "0/5",
+   "余分": 0,
+   "黙った見落とし": 1,
+   "質問になる": 4,
+   "誤差の最大mm": {},
+   "usd": 0.426,
+   "秒": 84
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-fable-5-1",
+   "run": 2,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "1/5",
+   "上端": "0/5",
+   "左の面": "1/5",
+   "右の面": "1/5",
+   "余分": 0,
+   "黙った見落とし": 3,
+   "質問になる": 0,
+   "誤差の最大mm": {
+    "wall_thickness": 37,
+    "top_above_floor": 32,
+    "left_height": 133,
+    "right_height": 133
+   },
+   "usd": 0.386,
+   "秒": 72
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-fable-5-1",
+   "run": 3,
+   "読めた": false,
+   "有無": "4/9",
+   "厚さ": "0/5",
+   "上端": "0/5",
+   "左の面": "0/5",
+   "右の面": "0/5",
+   "余分": 0,
+   "黙った見落とし": 1,
+   "質問になる": 4,
+   "誤差の最大mm": {},
+   "usd": 0.432,
+   "秒": 87
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-opus-5-5",
+   "run": 1,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "0/5",
+   "右の面": "0/5",
+   "余分": 0,
+   "黙った見落とし": 1,
+   "質問になる": 2,
+   "誤差の最大mm": {
+    "wall_thickness": 0,
+    "top_above_floor": 22,
+    "left_height": 124,
+    "right_height": 124
+   },
+   "usd": 0.13,
+   "秒": 42
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-opus-5-5",
+   "run": 2,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "1/5",
+   "右の面": "1/5",
+   "余分": 0,
+   "黙った見落とし": 1,
+   "質問になる": 2,
+   "誤差の最大mm": {
+    "wall_thickness": 0,
+    "top_above_floor": 4,
+    "left_height": 54,
+    "right_height": 54
+   },
+   "usd": 0.148,
+   "秒": 52
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-opus-5-5",
+   "run": 3,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "1/5",
+   "右の面": "1/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 3,
+   "誤差の最大mm": {
+    "wall_thickness": 9,
+    "top_above_floor": 13,
+    "left_height": 151,
+    "right_height": 151
+   },
+   "usd": 0.131,
+   "秒": 44
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-sonnet-5-5",
+   "run": 1,
+   "読めた": false,
+   "有無": "4/9",
+   "厚さ": "0/5",
+   "上端": "0/5",
+   "左の面": "0/5",
+   "右の面": "0/5",
+   "余分": 0,
+   "黙った見落とし": 1,
+   "質問になる": 4,
+   "誤差の最大mm": {},
+   "usd": 0.061,
+   "秒": 31
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-sonnet-5-5",
+   "run": 2,
+   "読めた": false,
+   "有無": "4/9",
+   "厚さ": "0/5",
+   "上端": "0/5",
+   "左の面": "0/5",
+   "右の面": "0/5",
+   "余分": 0,
+   "黙った見落とし": 3,
+   "質問になる": 2,
+   "誤差の最大mm": {},
+   "usd": 0.066,
+   "秒": 37
+  },
+  {
+   "way": "図 1 枚・先に見る問い",
+   "model": "claude-sonnet-5-5",
+   "run": 3,
+   "読めた": false,
+   "有無": "4/9",
+   "厚さ": "0/5",
+   "上端": "0/5",
+   "左の面": "0/5",
+   "右の面": "0/5",
+   "余分": 0,
+   "黙った見落とし": 1,
+   "質問になる": 4,
+   "誤差の最大mm": {},
+   "usd": 0.071,
+   "秒": 40
+  },
+  {
+   "way": "拡大・1 回目の問い",
+   "model": "claude-opus-5-5",
+   "run": 1,
+   "読めた": false,
+   "有無": "7/9",
+   "厚さ": "3/5",
+   "上端": "3/5",
+   "左の面": "3/5",
+   "右の面": "3/5",
+   "余分": 0,
+   "黙った見落とし": 2,
+   "質問になる": 0,
+   "誤差の最大mm": {
+    "wall_thickness": 0,
+    "top_above_floor": 0,
+    "left_height": 0,
+    "right_height": 0
+   },
+   "usd": 0.707,
+   "秒": 274
+  },
+  {
+   "way": "拡大・1 回目の問い",
+   "model": "claude-opus-5-5",
+   "run": 2,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "2/5",
+   "右の面": "1/5",
+   "余分": 0,
+   "黙った見落とし": 2,
+   "質問になる": 1,
+   "誤差の最大mm": {
+    "wall_thickness": 0,
+    "top_above_floor": 0,
+    "left_height": 0,
+    "right_height": 0
+   },
+   "usd": 0.673,
+   "秒": 250
+  },
+  {
+   "way": "拡大・1 回目の問い",
+   "model": "claude-opus-5-5",
+   "run": 3,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "2/5",
+   "右の面": "2/5",
+   "余分": 0,
+   "黙った見落とし": 2,
+   "質問になる": 1,
+   "誤差の最大mm": {
+    "wall_thickness": 0,
+    "top_above_floor": 0,
+    "left_height": 0,
+    "right_height": 0
+   },
+   "usd": 0.666,
+   "秒": 246
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-fable-5-1",
+   "run": 1,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "2/5",
+   "右の面": "1/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 3,
+   "誤差の最大mm": {
+    "wall_thickness": 4,
+    "top_above_floor": 7,
+    "left_height": 3,
+    "right_height": 995
+   },
+   "usd": 1.005,
+   "秒": 191
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-fable-5-1",
+   "run": 2,
+   "読めた": false,
+   "有無": "8/9",
+   "厚さ": "4/5",
+   "上端": "4/5",
+   "左の面": "4/5",
+   "右の面": "4/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 1,
+   "誤差の最大mm": {
+    "wall_thickness": 6,
+    "top_above_floor": 8,
+    "left_height": 8,
+    "right_height": 7
+   },
+   "usd": 0.998,
+   "秒": 188
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-fable-5-1",
+   "run": 3,
+   "読めた": false,
+   "有無": "7/9",
+   "厚さ": "3/5",
+   "上端": "3/5",
+   "左の面": "3/5",
+   "右の面": "3/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 2,
+   "誤差の最大mm": {
+    "wall_thickness": 6,
+    "top_above_floor": 7,
+    "left_height": 7,
+    "right_height": 7
+   },
+   "usd": 0.931,
+   "秒": 167
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-opus-5-5",
+   "run": 1,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "2/5",
+   "右の面": "2/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 3,
+   "誤差の最大mm": {
+    "wall_thickness": 4,
+    "top_above_floor": 5,
+    "left_height": 5,
+    "right_height": 5
+   },
+   "usd": 0.314,
+   "秒": 106
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-opus-5-5",
+   "run": 2,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "2/5",
+   "右の面": "2/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 3,
+   "誤差の最大mm": {
+    "wall_thickness": 2,
+    "top_above_floor": 5,
+    "left_height": 5,
+    "right_height": 5
+   },
+   "usd": 0.306,
+   "秒": 100
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-opus-5-5",
+   "run": 3,
+   "読めた": false,
+   "有無": "6/9",
+   "厚さ": "2/5",
+   "上端": "2/5",
+   "左の面": "2/5",
+   "右の面": "2/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 3,
+   "誤差の最大mm": {
+    "wall_thickness": 2,
+    "top_above_floor": 5,
+    "left_height": 5,
+    "right_height": 3
+   },
+   "usd": 0.31,
+   "秒": 100
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-sonnet-5-5",
+   "run": 1,
+   "読めた": false,
+   "有無": "8/9",
+   "厚さ": "4/5",
+   "上端": "4/5",
+   "左の面": "4/5",
+   "右の面": "4/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 1,
+   "誤差の最大mm": {
+    "wall_thickness": 2,
+    "top_above_floor": 5,
+    "left_height": 3,
+    "right_height": 5
+   },
+   "usd": 0.155,
+   "秒": 90
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-sonnet-5-5",
+   "run": 2,
+   "読めた": false,
+   "有無": "8/9",
+   "厚さ": "4/5",
+   "上端": "4/5",
+   "左の面": "4/5",
+   "右の面": "4/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 1,
+   "誤差の最大mm": {
+    "wall_thickness": 2,
+    "top_above_floor": 5,
+    "left_height": 5,
+    "right_height": 5
+   },
+   "usd": 0.155,
+   "秒": 87
+  },
+  {
+   "way": "拡大・先に見る問い",
+   "model": "claude-sonnet-5-5",
+   "run": 3,
+   "読めた": false,
+   "有無": "7/9",
+   "厚さ": "3/5",
+   "上端": "3/5",
+   "左の面": "3/5",
+   "右の面": "3/5",
+   "余分": 0,
+   "黙った見落とし": 0,
+   "質問になる": 2,
+   "誤差の最大mm": {
+    "wall_thickness": 2,
+    "top_above_floor": 5,
+    "left_height": 3,
+    "right_height": 5
+   },
+   "usd": 0.148,
+   "秒": 81
+  }
+ ],
+ "形と線の裏付け": {
+  "claude-fable-5-1": {
+   "壁のある通り・分からない・形が正解・線の裏付けあり": 6,
+   "柱でない物（柱）": 27,
+   "壁のある通り・RC の壁・形が正解・線の裏付けあり": 7,
+   "壁のある通り・RC の壁・形が違う・線の裏付けなし": 1,
+   "壁のある通り・RC の壁・形が正解・線の裏付けなし": 1
+  },
+  "claude-opus-5-5": {
+   "壁のある通り・分からない・形が正解・線の裏付けあり": 9,
+   "柱でない物（柱）": 27,
+   "壁のある通り・RC の壁・形が正解・線の裏付けあり": 6
+  },
+  "claude-sonnet-5-5": {
+   "壁のある通り・分からない・形が正解・線の裏付けあり": 4,
+   "柱でない物（柱）": 25,
+   "壁のある通り・RC の壁・形が正解・線の裏付けあり": 11,
+   "そのほかでない物（そのほか）": 1
+  }
+ },
+ "画像のトークン": [
+  {
+   "model": "claude-fable-5-1",
+   "image": "A",
+   "size": [
+    2575,
+    379
+   ],
+   "image_tokens": 1291
+  },
+  {
+   "model": "claude-fable-5-1",
+   "image": "B",
+   "size": [
+    2418,
+    785
+   ],
+   "image_tokens": 2526
+  },
+  {
+   "model": "claude-fable-5-1",
+   "image": "C",
+   "size": [
+    2574,
+    531
+   ],
+   "image_tokens": 1751
+  },
+  {
+   "model": "claude-fable-5-1",
+   "image": "page200",
+   "size": [
+    1653,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-fable-5-1",
+   "image": "白紙 A3 200dpi",
+   "size": [
+    3307,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-fable-5-1",
+   "image": "白紙 A1 200dpi（製品は長辺 8000 に縮めて送る）",
+   "size": [
+    8000,
+    5656
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-fable-5-1",
+   "image": "白紙 2576×1822",
+   "size": [
+    2576,
+    1822
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "A",
+   "size": [
+    2575,
+    379
+   ],
+   "image_tokens": 1291
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "B",
+   "size": [
+    2418,
+    785
+   ],
+   "image_tokens": 2526
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "C",
+   "size": [
+    2574,
+    531
+   ],
+   "image_tokens": 1751
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "page200",
+   "size": [
+    1653,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "白紙 A3 200dpi",
+   "size": [
+    3307,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "白紙 A1 200dpi（製品は長辺 8000 に縮めて送る）",
+   "size": [
+    8000,
+    5656
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-opus-5-5",
+   "image": "白紙 2576×1822",
+   "size": [
+    2576,
+    1822
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "A",
+   "size": [
+    2575,
+    379
+   ],
+   "image_tokens": 1291
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "B",
+   "size": [
+    2418,
+    785
+   ],
+   "image_tokens": 2526
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "C",
+   "size": [
+    2574,
+    531
+   ],
+   "image_tokens": 1751
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "page200",
+   "size": [
+    1653,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "白紙 A3 200dpi",
+   "size": [
+    3307,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "白紙 A1 200dpi（製品は長辺 8000 に縮めて送る）",
+   "size": [
+    8000,
+    5656
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-sonnet-5-5",
+   "image": "白紙 2576×1822",
+   "size": [
+    2576,
+    1822
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "A",
+   "size": [
+    2575,
+    379
+   ],
+   "image_tokens": 1291
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "B",
+   "size": [
+    2418,
+    785
+   ],
+   "image_tokens": 2526
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "C",
+   "size": [
+    2574,
+    531
+   ],
+   "image_tokens": 1751
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "page200",
+   "size": [
+    1653,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "白紙 A3 200dpi",
+   "size": [
+    3307,
+    2339
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "白紙 A1 200dpi（製品は長辺 8000 に縮めて送る）",
+   "size": [
+    8000,
+    5656
+   ],
+   "image_tokens": 4759
+  },
+  {
+   "model": "claude-haiku-5-5",
+   "image": "白紙 2576×1822",
+   "size": [
+    2576,
+    1822
+   ],
+   "image_tokens": 4759
+  }
+ ]
+}
