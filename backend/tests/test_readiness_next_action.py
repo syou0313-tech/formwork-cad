@@ -360,7 +360,7 @@ class TestNotInTotalInApi:
         reading = {"input_evidence": {"version": 1, "unresolved_fields": ["relative_x"]}}
         fresh = Member(id=uuid4(), floor_id=floor.id, name="F1", **size)
         short = Member(id=uuid4(), floor_id=floor.id, name="F2", ai_extracted=reading, needs_review=True, **{**size, "height": 0.0})
-        unsure = Member(id=uuid4(), floor_id=floor.id, name="F3", ai_extracted=reading, needs_review=True, **size)
+        unsure = Member(id=uuid4(), floor_id=floor.id, name="F3", ai_extracted=reading, needs_review=True, concrete_volume=1.35, **size)
         async_db_session.add(Drawing(id=uuid4(), project_id=project.id, filename="基礎伏図.pdf", mime="application/pdf",
                                      size_bytes=10, page_count=1, path="none"))
         async_db_session.add_all([fresh, short, unsure])
@@ -368,6 +368,7 @@ class TestNotInTotalInApi:
         data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
         item = next(i for i in data["items"] if i["key"] == "not_in_total")
         assert (item["count"], item["to_fix"], item["target"]) == (3, 2, "review")
+        assert "プロパティ欄" not in item["hint_ja"]                # 計算前の部材を「読取確認では直せない」に数えない
         assert (data["next_action"]["key"], data["next_action"]["target"]) == ("fix_members", "review")
         unsure.is_deleted, short.ai_extracted = True, None
         await async_db_session.commit()

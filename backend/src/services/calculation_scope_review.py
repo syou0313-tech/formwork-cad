@@ -336,17 +336,13 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             "floors_share_elevation": (_floors_sharing_elevation_list(rows)
                                        if resolve_cross_floor(project.settings) else []),
             # 指紋の外（表示用）。寸法の不足・図面との対応の未解決で、小計に入っていない部材（積算準備が使う）
-            "not_in_total": _not_in_total(adopted_rows, statuses, without_dimensions),
+            "not_in_total": _not_in_total(adopted_rows, statuses, without_dimensions,
+                                          stale=staleness_of(project) is not None),
             # 指紋の外。見張りの合計・区切りの値・疑いごとの状態（積算準備と承認の記録が使う）
             "watch": _watch_record(watch)}
 
 
-def _never_calculated(row: dict) -> bool:
-    return (row["a_reason_type"] is None and row["b_error_reason"] is None
-            and row["formwork_area"] is None and row["concrete_volume"] is None)
-
-
-def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]) -> dict | None:
+def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str], *, stale: bool = False) -> dict | None:
     """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
     from src.services.member_evidence_review import SETTLED_IN_REVIEW
@@ -359,9 +355,9 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
         return None
     # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。同じ階の部材が未解決のために計算を
     # 見送っただけの部材は、直す物が無い（数えると、無関係の部材を開いて行き止まりになる・2026-11-24 W1-e）
-    # 寸法の無い部材は計算の失敗でなく寸法の不足、まだ 1 度も計算していない部材は積算すれば入る
-    broken = {str(row["id"]) for row in rows if str(row["id"]) in failed - without_dimensions
-              and not skipped_for_evidence(row) and not _never_calculated(row)}
+    # 寸法の無い部材は計算の失敗でなく寸法の不足。積算のやり直しが要る間（stale）は、保存値が無いだけの部材は積算すれば入る
+    broken = {str(row["id"]) for row in rows if str(row["id"]) in failed - without_dimensions and not skipped_for_evidence(row)
+              and not (stale and row["a_reason_type"] != "error" and row["b_error_reason"] is None)}
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
            or statuses[str(row["id"])].get("quantity_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る
