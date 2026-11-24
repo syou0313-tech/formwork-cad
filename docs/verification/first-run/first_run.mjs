@@ -11,7 +11,7 @@ const { chromium } = createRequire(import.meta.url)(job.playwright);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const origin = new URL(job.origin);
 if (origin.hostname !== 'localhost' || ['3800', '8800', '4041'].includes(origin.port)) throw new Error('手元の隔離環境だけ');
-const report = { page_errors: [], writes: [], steps: [], clicks: 0, inputs: 0, seen: {} };
+const report = { page_errors: [], bad_responses: [], writes: [], steps: [], clicks: 0, inputs: 0, seen: {} };
 const started = Date.now();
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--force-device-scale-factor=1'] });
 const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', acceptDownloads: true });
@@ -23,6 +23,8 @@ await context.route('**/*', route => {
 });
 const page = await context.newPage();
 page.setDefaultTimeout(60000);
+page.on('response', response => { if (response.status() >= 400) report.bad_responses.push(`${response.status()} ${new URL(response.url()).pathname.replace(/[0-9a-f-]{36}/g, '{id}')}`); });
+page.on('requestfailed', request => { const url = new URL(request.url()); if (url.origin === origin.origin) report.bad_responses.push(`${request.failure()?.errorText} ${request.method()} ${url.pathname.replace(/[0-9a-f-]{36}/g, '{id}')}`); });
 page.on('pageerror', error => report.page_errors.push(String(error.message).slice(0, 300)));
 page.on('dialog', async dialog => { report.clicks += 1; report.steps.push(`確認の窓: ${dialog.message().split('\n')[0]}`); await dialog.accept(); });
 let photo = 0;
@@ -197,6 +199,9 @@ try {
     await (await download).saveAs(file);
     report.seen.excel_bytes = fs.statSync(file).size;
     report.seen.total = (await page.getByText(/計算済み小計/).first().locator('..').innerText()).replace(/\s+/g, ' ').slice(0, 160);
+    // 案内のとおりに進んで着いた小計が 0 なら不合格（除外された部材を案内が拾えていない）
+    const total = Number((report.seen.total.match(/小計[:：]?\s*([\d.,]+)/) ?? [])[1]?.replace(/,/g, ''));
+    if (!(total > 0)) throw new Error(`内訳書に着いたが小計が 0 か読めない: ${report.seen.total}`);
     if (report.seen.excel_bytes < 4000) throw new Error('内訳書の Excel が空');
     await shot('done');
 } catch (error) {

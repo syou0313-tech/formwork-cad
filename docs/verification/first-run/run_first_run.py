@@ -155,7 +155,7 @@ def main():
             ["timeout", "1200", WIN_NODE, win(HERE / "first_run.mjs"), win(SCRATCH / "job.json")],
             stdout=log, stderr=subprocess.STDOUT).returncode
         flow = json.loads((out / "flow.json").read_text())
-        result["flow"] = {k: flow.get(k) for k in ("steps", "clicks", "inputs", "failure", "page_errors", "seen", "seconds")}
+        result["flow"] = {k: flow.get(k) for k in ("steps", "clicks", "inputs", "failure", "page_errors", "bad_responses", "seen", "seconds")}
         kinds = [json.loads(line)["kind"] for line in (log_dir / "requests.jsonl").read_text().splitlines()]
         result["ai_requests"] = {k: kinds.count(k) for k in sorted(set(kinds))}
         result["db"] = {

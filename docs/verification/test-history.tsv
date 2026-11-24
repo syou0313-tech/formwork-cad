@@ -193,3 +193,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T21:23:06	first-run	7c4cf02	clean	1	159.9	初回の通し clicks=13 inputs=3
 2026-11-24T12:28:19	w1f	7c4cf02	clean	0	50.9	249 passed, 2 warnings in 43.61s
 2026-11-24T21:28:20	first-run	7c4cf02	clean	1	104.2	初回の通し clicks=13 inputs=3
+2026-11-24T12:59:28	w1g	596aa00	clean	1	11.1	1 failed, 19 passed, 2 warnings in 3.82s
+2026-11-24T21:59:28	first-run	596aa00	clean	1	207.8	初回の通し clicks=3 inputs=2

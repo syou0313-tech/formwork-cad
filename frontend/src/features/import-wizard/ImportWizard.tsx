@@ -191,10 +191,14 @@ export const ImportWizard: React.FC<{
         if (target.id === initialDrawingId && target.page_roles) showSavedRoles(target);
     };
 
+    // 開いた時の一覧の答えが、保管の後の一覧より遅れて届くことがある。最後に頼んだ答えだけを使う
+    const refreshRequest = useRef(0);
     const refresh = async () => {
         if (!currentProject) return;
+        const request = ++refreshRequest.current;
         try {
             const data = await drawingsApi.list(currentProject.id);
+            if (request !== refreshRequest.current) return;
             const rows: DrawingRow[] = data.drawings ?? [];
             setDrawings(rows);
             openAt(rows);
@@ -260,6 +264,8 @@ export const ImportWizard: React.FC<{
             const res = await drawingsApi.upload(currentProject.id, file);
             opened.current = true;
             await refresh();
+            // 一覧を取り直せなかった時も、保管した図面は選べる（選んだのに一覧に無いと、判定が始まらず止まる）
+            setDrawings(rows => rows.some(row => row.id === res.id) ? rows : [res as DrawingRow, ...rows]);
             dispatch({ type: 'SET_DRAWING', drawingId: res.id });
             toast.success(res.message ?? '図面を保管しました', { id: toastId });
         } catch (e: any) {
@@ -694,7 +700,7 @@ export const ImportWizard: React.FC<{
                                     </div>
                                 ) : (
                                     <button
-                                        disabled={!state.drawingId || aiStatus.blocked}
+                                        disabled={!selectedDrawing || uploading || aiStatus.blocked}
                                         onClick={startClassify}
                                         className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
                                         選択した図面の頁を判定する →

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     fetchProject: vi.fn(),
     onClose: vi.fn(),
     drawingsList: vi.fn(),
+    drawingUpload: vi.fn(),
     schedulesList: vi.fn(),
     toastLoading: vi.fn(() => 'toast-id'),
     toastSuccess: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock('@/services/api', () => ({
     projectsApi: { importDxf: mocks.importDxf, update: mocks.projectUpdate },
     drawingsApi: {
         list: mocks.drawingsList,
-        upload: vi.fn(),
+        upload: mocks.drawingUpload,
         classifyPages: mocks.classifyPages,
         thumbnailUrl: vi.fn(),
     },
@@ -98,6 +99,37 @@ describe('ImportWizardの初期ファイル取込', () => {
         await screen.findByText(/このウィザードを閉じても取込は続き/);
         expect(screen.queryByText('＋ 選択またはドロップ')).toBeNull();
         expect(mocks.importDxf).not.toHaveBeenCalled();
+    });
+
+    const drop = (name: string) => fireEvent.drop(screen.getByText('＋ 選択またはドロップ').parentElement!, {
+        dataTransfer: { files: [new File(['%PDF'], name, { type: 'application/pdf' })] } });
+    const uploaded = { id: 'drawing-9', filename: 'plan.pdf', page_count: 1, size_bytes: 2048, message: '保管しました' };
+
+    it('保管の後に一覧を取り直せなくても、保管した図面の判定を始められる', async () => {
+        mocks.drawingsList.mockResolvedValueOnce({ drawings: [] }).mockRejectedValue(new Error('network'));
+        mocks.drawingUpload.mockResolvedValue(uploaded);
+        mocks.classifyPages.mockResolvedValue({ task_id: 'task-1' });
+        mocks.getTaskStatus.mockResolvedValue({ status: 'RUNNING', result: {} });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        await screen.findByText('まだ保管された図面がありません');
+        drop('plan.pdf');
+        await screen.findByText(/plan\.pdf/);
+        await waitFor(() => expect(screen.getByText('選択した図面の頁を判定する →')).toBeEnabled());
+        fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+        await waitFor(() => expect(mocks.classifyPages).toHaveBeenCalledWith('project-1', 'drawing-9'));
+    });
+
+    it('開いた時の一覧が保管の後に遅れて届いても、保管した図面が消えない', async () => {
+        let late: (value: unknown) => void = () => undefined;
+        mocks.drawingsList.mockReturnValueOnce(new Promise(resolve => { late = resolve; }))
+            .mockResolvedValue({ drawings: [uploaded] });
+        mocks.drawingUpload.mockResolvedValue(uploaded);
+        render(<ImportWizard onClose={mocks.onClose} />);
+        drop('plan.pdf');
+        await screen.findByText(/plan\.pdf/);
+        await act(async () => late({ drawings: [] }));
+        expect(screen.getByText(/plan\.pdf/)).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('選択した図面の頁を判定する →')).toBeEnabled());
     });
 
     it('ドロップされたDXFを現在の階のCAD直接取込へ送る', async () => {

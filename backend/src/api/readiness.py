@@ -143,7 +143,7 @@ async def _uncalculated_members(db: AsyncSession, project: Project) -> dict | No
     部材を直した後は None＝積算を実行する）。印だけを見ると、積算しても消えない案件で「積算を実行する」が続く。
     """
     last = (await db.execute(
-        select(BackgroundTask.status, BackgroundTask.result, BackgroundTask.updated_at)
+        select(BackgroundTask.status, BackgroundTask.result, BackgroundTask.created_at)
         .where(BackgroundTask.name == f"Calculate Quantities for Project {project.id}")
         .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id).limit(1))).first()
     result = (last.result or {}) if last is not None else {}
