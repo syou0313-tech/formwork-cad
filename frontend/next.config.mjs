@@ -4,6 +4,19 @@ import { fileURLToPath } from 'node:url';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: 'standalone',
+    poweredByHeader: false,
+    async headers() {
+        return [{
+            source: '/:path*',
+            headers: [
+                // このホストだけを対象にする（共有ドメインの子や preload は対象にしない）。
+                { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+                { key: 'X-Content-Type-Options', value: 'nosniff' },
+                { key: 'X-Frame-Options', value: 'DENY' },
+                { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+            ],
+        }];
+    },
     outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
     eslint: {
         // 既存のlint負債は別途検査し、型検査はビルドで必須とする。
