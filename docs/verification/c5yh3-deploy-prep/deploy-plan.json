@@ -1,0 +1,14 @@
+{
+ "note": "反省の台帳 47（取込の「採用の値が読みと合わない」の印を、今の値が読みか見張りの答えと合えば照合の印で解く）の反映の段の値（2026-11-24・第 107 回・priorities.md 00:3x・04:3x の翔さんの事前の許可）。画面のコードは cac307f から変わらないので、画面のイメージは公開中のまま（NEW_FRONT_ID＝OLD_FRONT_ID）。使い方は README の「手順」",
+ "STAGE": "c5yh3",
+ "BASE_COMMIT": "2d70e6b",
+ "CODE_SAME_AS": "8f2afc2",
+ "FRONT_SOURCE": "cac307f",
+ "SCHEMA": "20261112_reasons_member_index",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:c9f872464b4c899123f1823f28a8cf10eea52aa3f928476f97e7f4ed078e1cf2",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:c5yh2-cac307f",
+ "NEW_FRONT_ID": "sha256:c9f872464b4c899123f1823f28a8cf10eea52aa3f928476f97e7f4ed078e1cf2",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの事前の許可（priorities.md 2026-11-24 00:3x「全部載せて問題ないです。本番環境に載せて下さい」・04:3x「区切りの直しが試験で緑になったら溜めずに反映する」・04:4x「試験が緑なら再び反映」）。全体試験が緑・予行が合格の時だけ"
+}

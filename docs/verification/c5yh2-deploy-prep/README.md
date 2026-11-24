@@ -57,3 +57,9 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 - 公開中の本体 `main` は `2d70e6b`（`361c0be` から早送り・製品のコードは `cac307f`）。API の停止 **32.0 秒**。
 - 事後の確かめ 17 項目すべて合格（記録の `checks` 17／17）・`/api/health` 200・公開 URL 200・処理担当の往復 SUCCESS・待ち 0・ログの例外 0。記録: `~/backups/formwork-cad/c5yh2-deploy/c5yh2-result.json`（非公開）。
 - 反映した製品と同じ製品のコードで、隔離環境の実画面の流れを測った（第 106 回・`docs/verification/2026-11-24-yellowhat-screen-flow/README.md` の最後の節）。
+
+## 反映した（2026-11-24 08:32〜08:34 JST・秘書室が問 C-011 の手順で実行）
+
+- 公開中の本体 `main` は `2d70e6b`（`361c0be` から早送り・製品のコードは `cac307f`）。道具の記録の API の停止 **32.0 秒**。
+- 事後の確かめ 17 項目すべて合格（移行の版不変・db/redis/ngrok 不変・画面は確かめたイメージ・処理担当の往復・ログに例外 0・表の件数不変〈案件 15・部材 3,398〉・15 案件すべてで見張りが動く〈疑い 37・未回答 31・エラー 0〉）。終了値 0。
+- 記録: `~/backups/formwork-cad/c5yh2-deploy/c5yh2-result.json`（非公開）。
