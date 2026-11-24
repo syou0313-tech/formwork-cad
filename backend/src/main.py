@@ -8,6 +8,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
 from src.core.rate_limit import limiter
+from src.config import settings as _settings
 
 import time
 from src.core.logger import setup_logging, get_logger
@@ -74,6 +75,9 @@ app = FastAPI(
     title="Formwork CAD API",
     description="Backend API for Formwork CAD System",
     version="1.0.0",
+    docs_url="/docs" if _settings.DEBUG else None,
+    openapi_url="/openapi.json" if _settings.DEBUG else None,
+    redoc_url="/redoc" if _settings.DEBUG else None,
 )
 
 # Rate Limiter統合（src/core/rate_limit.py で一元管理）
@@ -94,14 +98,13 @@ app.add_exception_handler(Exception, secure_unhandled_exception_handler)
 
 
 # CORS Middleware
-origins = [
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:3001",
-]
-
-from src.config import settings as _settings
+origins = [origin.strip() for origin in _settings.CORS_ORIGINS.split(",") if origin.strip()]
+if _settings.DEBUG:
+    # 開発で使ってきた入口は保つ。本番では設定した配信元だけに限定する。
+    origins = list(dict.fromkeys(origins + [
+        "http://localhost:3000", "http://localhost:3001",
+        "http://127.0.0.1:3000", "http://127.0.0.1:3001",
+    ]))
 
 # ngrok用: 開発環境のみ許可（本番では無効）。
 # 実トンネルは .ngrok-free.dev を払い出す（旧 .app のみの正規表現は実環境に不一致・2026-07-28 是正）
