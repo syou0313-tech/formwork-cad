@@ -43,7 +43,7 @@ def sheets(content):
                         found["formula"] = True
                     if inline is not None:
                         item = "".join(t.text or "" for t in inline.iter(_NS + "t"))
-                    elif value is None:
+                    elif value is None or value.text is None:
                         continue
                     else:
                         item = shared[int(value.text)] if kind == "s" else (value.text if kind in ("str", "b", "e")

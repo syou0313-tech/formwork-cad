@@ -295,9 +295,9 @@ def append_evidence_sheets(workbook, data: Mapping[str, Any]) -> None:
     _append(sheet, ["根拠の組", "部材の数", "面積（㎡）", "面積の割合（%）"])
     for group in found["groups"]:
         _append(sheet, [group["label"], group["members"], group["area_m2"], group["percent"]])
-    _append(sheet, ["合計", found["members"], found["area_m2"], ""])
+    _append(sheet, ["合計", found["members"], found["area_m2"], None])
     if found["without_quantity"]:
-        _append(sheet, ["うち数量の無い（未計算の）部材", found["without_quantity"], "未計算", ""])
+        _append(sheet, ["うち数量の無い（未計算の）部材", found["without_quantity"], "未計算", None])
     _append(sheet, [NOTE])
     _append(sheet, [])
     _append(sheet, WEAK_HEADER)
