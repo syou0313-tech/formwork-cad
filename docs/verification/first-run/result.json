@@ -1,7 +1,7 @@
 {
- "commit": "d6d75fe460e73162f0b81b3131689ced7c17d15a",
+ "commit": "5af5bd7bdfce1d4c8522d9f734eb5363938a071c",
  "frontend_image": "formwork-cad-frontend:w2b-f024195",
- "started": "2026-11-25T04:22:34",
+ "started": "2026-11-25T05:53:40",
  "flow_exit": 0,
  "flow": {
   "steps": [
@@ -49,7 +49,7 @@
    "review_status": "要修正 0 ／ 注意 0 ／ 確認待ち 0 ／ 確認済み 3",
    "at_breakdown": "🧭 次にすること 積算の設定 ▾ 警告を確認する（5件） ▼ 積算はできますが、確認した方がよい点があります このまま内訳書を見る ▶",
    "warnings": "柱が0本です 壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください 符号表（断面リスト）が未読込です 寸法は伏図のAI読取値だけで決まります。断面リスト（符号表）の図面があれば先に取り込んでください。無ければ、伏図から進められます 直近の取込に警告 3 件 柱を1本も検出できませんでした。壁式構造でなければ拾い漏れの可能性があります。 見落としの疑い 2 件 量の分からない疑い 2 件。見落としの疑いの一覧で、部材を足すか答えてください ソフトが自分で見つけた疑い 2 件: 量の分かる不足はありません（量の分からない疑い 2 件） 見落としの疑いを開く 確定前の確認 6 件（未解決 1 件） 図面全体の拾い範囲の確認が未完了です。拾い漏れ・重複・対象外領域を原図全体と照合し、確認結果を記録してください。承認画面で対象を確認してください",
-   "excel_bytes": 18650,
+   "excel_bytes": 18634,
    "total": "計算済み小計: 54.80 m² 未完了：9件は全部、小計に入っています。残りの確認（拾い漏れ・重複など）は、左の「次にすること」に出ます。 📥 DXFインポート 出力: 📑 内訳書Excelを保存 🧾 根拠書PDF 📄 CSV 📊 Excel 📐 JWW(DXF) 🔄"
   },
   "seconds": 90
@@ -69,8 +69,8 @@
    "f|FAILED|failed",
    "f|COMPLETED|",
    "f|FAILED|failed",
-   "f|COMPLETED|warning",
    "f|COMPLETED|",
+   "f|COMPLETED|warning",
    "f|COMPLETED|",
    "f|COMPLETED|success",
    "t|COMPLETED|success"
@@ -84,7 +84,7 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-24T19:24:33.235003+00:00"
+  "finished_at_utc": "2026-11-24T20:55:39.790406+00:00"
  },
- "seconds": 119.2
+ "seconds": 118.8
 }

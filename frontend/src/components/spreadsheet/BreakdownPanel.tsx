@@ -847,7 +847,7 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                                             className="ml-2 font-normal text-zinc-500"
                                             title={'部位グループは部材種別から機械的に決めています'
                                                 + '（大梁・小梁のみ「梁」にまとめ、パラペット・手摺壁・擁壁は壁と分けています）。'
-                                                + 'まとめ方は檀社長の単価表ヒアリング待ちの暫定です'}
+                                                + 'まとめ方は仮のものです'}
                                         >
                                             部位の分け方は仮（要確認）
                                         </span>
@@ -856,7 +856,7 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                                         <span
                                             className="ml-2 font-normal text-zinc-500"
                                             title={'支保工の手間は階高で変わるため、階高区分ごとに単価を登録できます。'
-                                                + '刻みは檀社長の単価表ヒアリング待ちの暫定で、設定で変更できます。'
+                                                + '刻みは仮の値で、システムの設定で変更できます。'
                                                 + '階高が未入力の階は区分を推測せず「階高未設定」として別掲します'}
                                         >
                                             {bandsNote}
@@ -867,7 +867,7 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                                             className="ml-2 font-normal text-zinc-500"
                                             title={'補助項目の数量は係数 暫定1.0（面積・延長をそのまま計上）です。'
                                                 + '打継目地棒と誘発目地棒はどちらも壁の水平延長のため必ず同値になります。'
-                                                + '正しい係数は檀社長の単価表ヒアリング待ちのため、'
+                                                + '係数は仮の値なので、'
                                                 + '実際の数量は ✎ から理由付きで上書きしてください'}
                                         >
                                             数量は仮（✎ で上書きできます）

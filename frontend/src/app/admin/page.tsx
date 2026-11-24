@@ -516,8 +516,7 @@ export default function AdminPage() {
                             ここに数値を書き写さない（設定を変えたとき文言だけ古くなる） */}
                         <p className="text-sm text-amber-300/90">
                             ⚠ 「階高〜◯m（仮）」の行は支保工の階高区分です。
-                            <span className="font-bold">刻みは暫定</span>で、檀社長の単価表ヒアリング（G-4）の回答後に確定します。
-                            刻みの変更は設定 <code className="px-1 bg-gray-700 rounded">SUPPORT_HEIGHT_BANDS_M</code> で行います（下の行の名前が現在の刻みです）。
+                            <span className="font-bold">刻みは仮の値</span>です。下の行の名前が今の刻みで、システムの設定で変更できます。
                             入れなければ部位別 → 部位共通の単価が使われ、内訳書の備考にどの単価を適用したかが出ます。
                             階高が未入力の階は区分を推測せず「階高未設定」として警告します。
                         </p>
@@ -534,7 +533,7 @@ export default function AdminPage() {
                             「（部位共通）」に入れた比率は効きません。
                             <span className="font-bold">どの行に入れれば直るかは内訳書の画面と Excel が名指しで表示します</span>
                             （「単価マスタの次の行に労務比率を入力してください: …」）。その行をこの表で絞り込んで入力してください。
-                            実値は檀社長の単価表ヒアリング（G-4）の回答後に確定する<span className="font-bold">未確定項目</span>です。
+                            <span className="font-bold">既定の値は入れていません</span>。自社の値を入力してください。
                         </p>
                         {/* 歩掛（2026-08-12 G-3 訂正3）。制度が基本とする算出式なので、
                             「あると良い列」ではないことを先に言い切る */}
@@ -550,7 +549,7 @@ export default function AdminPage() {
                             <span className="font-bold">「労務単価」（円/人日）</span>も入れてください。
                             そこが空だと歩掛のある行の労務費は出ません（0 円で合計に入れないため）。
                             内訳書には歩掛と延べ人工（歩掛 × 数量）の列が出ます。
-                            実値は檀社長のヒアリング待ちの<span className="font-bold">未確定項目</span>です。
+                            <span className="font-bold">既定の値は入れていません</span>。自社の値を入力してください。
                         </p>
                         {priceMessage && (
                             <div className="text-sm px-3 py-2 rounded bg-gray-700/70 border border-gray-600">{priceMessage}</div>

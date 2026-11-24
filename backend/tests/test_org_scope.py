@@ -1203,6 +1203,16 @@ class TestRawSqlWritesAreScoped:
     # ORM の一括書込（bulk update / delete）で WHERE にテナントの縛りが無いもの。
     # 生SQL と同じ規律で1件ずつ理由を書かせる（2026-08-04 に走査を新設）。
     REVIEWED_BULK: dict[str, str] = {
+        "src/tasks/task_recovery.py::_mark_interrupted::3092af65ba":
+            "処理担当の内部回収。_recover_stopped_tasks / _fail_pending_start がDBから"
+            "状態と時刻を再検査し、行ロックと所有ロックを得たBackgroundTask主キーだけを更新する。"
+            "利用者が任意の組織を指定するAPIではなく、全組織の停止した仕事を回収する",
+        "src/tasks/task_recovery.py::_heartbeat::b25e54ad1f":
+            "RecoverableTaskが配送されたtask_record_id / task_db_idをBackgroundTaskLeaseへ渡す。"
+            "__enter__で所有ロックを得た同じself.task_idのRUNNING行だけへ心拍を書く",
+        "src/tasks/task_recovery.py::__enter__::67c779c824":
+            "RecoverableTaskの配送引数から決めたself.task_idについて所有ロックを得た後、"
+            "同じ主キーのPENDING行だけを取得する。別の主キーを推測せず他の配送と排他する",
         "src/api/auth.py::login_access_token::688a3ac1cf":
             "RefreshToken は組織ではなく利用者に属する。WHERE は user_id = 本人 + "
             "期限切れのみで、他人の行にも他組織の業務データにも届かない",
