@@ -6,6 +6,9 @@
 2. 反映しただけ（再計算しない）では、DB の全部の表の中身が変わらない（起動・帳票の出力が何も書かない）。
 3. 反映しただけでは、全部の案件の帳票（Excel・PDF）の数量が変わらない。変わった文の行は非公開の置き場に残し、
    ここでは案件ごとの件数と、数字を含む行の件数だけを出す（文の差は「反映後に顧客の画面で変わる所」として読む）。
+   Excel に別紙を足す版は、段の置き場（結果と同じ場所）の added-sheets.json に増える別紙の名前を反映の前に書き、準備の 1 枚
+   （README.md）にも書く。その時の Excel は「前からある別紙は全セル同じ・並びも同じ・増えたのは書いた別紙だけ」で判定する
+   （2026-11-24 答 C-018。PDF と、戻した後の Excel の判定は変えない）。
 4. 戻す（公開中の版のコードに戻して起動し直す）と、表も帳票も最初と同じになる。
 5. 今の枝の API → Redis → 処理担当の往復（基準の 157 部材の案件の再計算を HTTP で頼み、終わるまで待つ）。
    これは写しの数量を変える（今の計算の版で数え直す）ので、最後に行う。変わった部材の数は C8 の材料として残す。
@@ -165,9 +168,44 @@ def compare_exports(label, old, new):
     return summary
 
 
+def added_sheets():
+    """反映の前に書いた「増える別紙」の名前。準備の 1 枚にも書かれていなければ止める（書かずに足した別紙を通さない）"""
+    path = RESULT.parent / "added-sheets.json"
+    if not path.exists():
+        return []
+    names = json.loads(path.read_text())
+    readme = (RESULT.parent / "README.md").read_text()
+    assert names and all(isinstance(n, str) and n in readme for n in names), "増える別紙が準備の 1 枚に書かれていない"
+    return names
+
+
+def compare_sheets(label, names):
+    """前の版と新しい版の Excel の実ファイルを、別紙ごとに全セル比べる（openpyxl のある入れ物の中・読むだけ）"""
+    done = subprocess.run(
+        ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only", "--tmpfs", "/tmp",
+         "-v", f"{PRIVATE}:/d:ro", "-v", f"{HERE}/compare_sheets.py:/compare_sheets.py:ro", "--entrypoint", "python", E.IMAGE,
+         "/compare_sheets.py", "/d/exports-old", f"/d/exports-{label}", json.dumps(names, ensure_ascii=False)],
+        capture_output=True, text=True, check=True)
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+def quantities_unchanged(steps):
+    """増える別紙を書いた版の Excel は別紙ごとの全セルの比べ、それ以外（PDF・戻した後・書いていない版）は小数の数えで判定する"""
+    sheets = steps["new"].get("sheets_vs_old")
+    ok = True
+    for label in ("new", "rollback"):
+        for name, item in steps[label]["exports_vs_old"].items():
+            if item.get("missing_in"):
+                ok = False
+            elif sheets and label == "new" and name.endswith(".xlsx"):
+                ok = ok and sheets["passed"] and sheets["detail"].get(name, {}).get("passed") is True
+            else:
+                ok = ok and not (item.get("decimals_lost") or item.get("decimals_gained"))
+    return bool(ok)
+
+
 def judge(result):
     steps = result["steps"]
-    files = [v for k in ("new", "rollback") for v in steps[k]["exports_vs_old"].values()]
     return {
         "alembic_unchanged": all(s.get("alembic_before", result["alembic_restored"]) == s.get("alembic_after",
                                  result["alembic_restored"]) == result["alembic_restored"] for s in steps.values()),
@@ -176,8 +214,7 @@ def judge(result):
             s.get("tables_changed_by_start") or s.get("tables_changed_by_exports") for s in steps.values()),
         "exports_all_200": not any(s.get("export_status_not_200") for s in steps.values()),
         "worker_ping": all(s.get("worker_ping_ok") for k, s in steps.items() if k != "old"),
-        "export_quantities_unchanged_by_deploy": not any(v.get("missing_in") or v.get("decimals_lost")
-                                                         or v.get("decimals_gained") for v in files),
+        "export_quantities_unchanged_by_deploy": quantities_unchanged(steps),
         "rollback_exports_identical": all(not (v.get("removed") or v.get("added") or v.get("missing_in"))
                                           for v in steps["rollback"]["exports_vs_old"].values()),
         "round_trip_completed": str(steps["new_again"]["round_trip"].get("final_status", "")).upper()
@@ -192,6 +229,10 @@ def recheck():
     for label in ("new", "rollback"):
         texts = json.loads((PRIVATE / f"exports-{label}" / "texts.json").read_text())
         result["steps"][label]["exports_vs_old"] = compare_exports(label, old, texts)
+    names = added_sheets()
+    result["steps"]["new"].pop("sheets_vs_old", None)
+    if names:
+        result["steps"]["new"]["sheets_vs_old"] = compare_sheets("new", names)
     result["checks"] = judge(result)
     result["passed"] = all(result["checks"].values()) and not result.get("error")
     result["rechecked_at_utc"] = E.now()
@@ -229,6 +270,7 @@ def round_trip(url, key):
 
 
 def main(old, new, dump=None):
+    names = added_sheets()  # 流す前に読む（流した後に書き足した名前では合格にしない）
     E.DUMP = Path(dump) if dump else sorted((Path.home() / "backups/formwork-cad").glob("formwork_dev_*.sql.gz"))[-1]
     E.SCRATCH.mkdir(mode=0o700, parents=True, exist_ok=True)
     result = {"old": old, "new": new, "dump": E.DUMP.name, "started_at_utc": E.now(), "steps": {}}
@@ -255,8 +297,10 @@ def main(old, new, dump=None):
                 step["export_status_not_200"] = sorted(k for k, v in status.items() if v != 200)
                 step["tables_changed_by_exports"] = table_diff(after_old_exports, table_digests())
                 step["exports_vs_old"] = compare_exports(label, old_texts, texts)
+                if label == "new" and names:
+                    step["sheets_vs_old"] = compare_sheets(label, names)
             steps[label] = step
-            print(label, json.dumps({k: v for k, v in step.items() if k != "exports_vs_old"}, ensure_ascii=False),
+            print(label, json.dumps({k: v for k, v in step.items() if k not in ("exports_vs_old", "sheets_vs_old")}, ensure_ascii=False),
                   flush=True)
         steps["new_again"]["round_trip"] = round_trip(state["api_url"], keys[BASE_PROJECT])
         result["checks"] = judge(result)
