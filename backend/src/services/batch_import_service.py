@@ -101,6 +101,8 @@ class BatchImportService:
         pages_plan: list[dict],
         reporter,                 # TaskProgressReporter / NullProgressReporter
         validated_page_count: int | None = None,
+        spend=None,               # AISpendGuard（費用の上限の番）。全頁で 1 つ
+        already_replaced_floors: set[str] | None = None,  # 続きの取込: 前の取込で置き換え済みの階（足していく）
     ) -> dict:
         """実行計画を処理し、background_tasks へ書くべき結果を返す。
 
@@ -111,7 +113,21 @@ class BatchImportService:
         from src.services.import_pipeline_service import ImportPipelineService
         from src.services.member_schedule_service import MemberScheduleService
         from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+        from src.services.ai_spend import ERROR_CODE as COST_LIMIT
         from src.services.task_progress import TaskInactiveError
+
+        cost_stops: list[dict] = []
+        cost_pages: list[dict] = []
+
+        def mark_cost_stop(entry: dict, plan_entry: dict) -> None:
+            """費用の上限で止めた頁の印（失敗と同じ扱いのまま、続きから読める頁として残す）"""
+            info = spend.stop_info() if spend is not None else None
+            if info is None or all(error.get("code") != COST_LIMIT for error in entry.get("errors") or []):
+                return
+            entry["stop_reason"] = "cost_limit"
+            cost_stops.append(info)
+            cost_pages.append({"page": entry["page"], "role": entry["role"],
+                               "floor_id": str(plan_entry["floor_id"]) if plan_entry.get("floor_id") else None})
 
         schedule_pages = [p for p in pages_plan if p.get("role") == "SCHEDULE"]
         column_key_pages = [p for p in pages_plan if p.get("role") == "COLUMN_KEY"]
@@ -150,12 +166,15 @@ class BatchImportService:
                 image_bytes, image_mime, _ = await asyncio.to_thread(
                     DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
                 )
+                if spend is not None:
+                    spend.start_page(page_no)
                 res = await ai.extract_member_schedule(
                     image_bytes, mime_type=image_mime, floor_names=floor_names or None)
                 if not res.get("success"):
                     entry.update(status="failed", errors=[{
                         "code": res.get("error_code") or "E_AI_PARSE",
                         "message": res.get("error")}])
+                    mark_cost_stop(entry, p)
                 else:
                     await reporter.ensure_active()
                     stats = await MemberScheduleService.save_extracted(
@@ -211,7 +230,7 @@ class BatchImportService:
             done += 1
 
         # --- 2. 伏図頁を順に取り込む（階ごとに初回のみ指定 mode・以降 append） ---
-        replaced_floors: set[str] = set()
+        replaced_floors: set[str] = set(already_replaced_floors or ())
         for p in plan_pages:
             page_no = int(p["page"])
             floor_id = str(p.get("floor_id") or default_floor_id)
@@ -239,6 +258,8 @@ class BatchImportService:
                 }
                 if validated_page_count is not None:
                     pipeline_kwargs["validated_page_count"] = validated_page_count
+                if spend is not None:
+                    pipeline_kwargs["spend"] = spend
                 result = await ImportPipelineService.run_import_pipeline(**pipeline_kwargs)
                 pipeline_status = str(result.get("status") or "").upper()
                 if pipeline_status == "REJECTED":
@@ -260,6 +281,7 @@ class BatchImportService:
                         tiled_import=result.get("tiled_import"),
                         tile_findings=result.get("tile_findings") or [],
                     )
+                    mark_cost_stop(entry, p)
                 else:
                     if page_mode == "replace":
                         replaced_floors.add(floor_id)
@@ -370,6 +392,14 @@ class BatchImportService:
             result_status = "success"
             message = f"一括取込完了（全{len(page_results)}頁）"
 
+        cost_limit = None
+        if cost_pages:
+            from src.services.import_resume import stopped_import
+            cost_limit = await stopped_import(
+                db, spend, drawing_id=drawing_id, mode=mode, default_floor_id=default_floor_id,
+                pages=cost_pages, stops=cost_stops, replaced_floors=replaced_floors)
+            message += f"。{len(cost_pages)}頁は、AIの費用の上限で止めました"
+
         return {
             "task_status": task_status,
             "result": {
@@ -390,5 +420,7 @@ class BatchImportService:
                     else (all_warnings[0]["message"] if all_warnings else None)
                 ),
                 "error_code": "E_BATCH_FINAL_CALC" if calc_error else None,
+                # 費用の上限で止めた頁（続きから読む材料）。止めていなければ None
+                "cost_limit": cost_limit,
             },
         }

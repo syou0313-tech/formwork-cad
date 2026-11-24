@@ -137,6 +137,7 @@ def build_ai_import_task_completion(result: dict) -> tuple[object, str | None, d
         "snapshot_id": result.get("snapshot_id"),
         "tiled_import": result.get("tiled_import"),
         "tile_findings": result.get("tile_findings") or [],
+        "cost_limit": result.get("cost_limit"),
     }
     task_error = (
         result.get("error_detail") or result.get("error")
@@ -853,12 +854,12 @@ def import_ai_layout_task(
     import asyncio
     import os
 
-    from sqlalchemy import update
+    from sqlalchemy import select, update
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
     from sqlalchemy.orm import sessionmaker
 
     from src.config import settings
-    from src.db.models import BackgroundTask, TaskStatus
+    from src.db.models import BackgroundTask, Project, TaskStatus
     from src.services.import_pipeline_service import ImportPipelineService
 
     logger.info(f"Starting AI import for project: {project_id}, floor: {floor_id}")
@@ -905,7 +906,9 @@ def import_ai_layout_task(
         # レポーターが同じプールのコネクションを奪うとパイプラインの後続文が
         # 別コネクションに載り替わり「schema "pg_temp" does not exist」で死ぬ
         from src.services.task_progress import TaskProgressReporter
-        progress_engine = create_async_engine(async_db_url) if task_db_id else None
+        # 費用の記録（ai_spend）も同じ専用 engine に書く。進捗の行が無い呼出しでも要るので、必ず作る
+        progress_engine = create_async_engine(async_db_url)
+        spend_sessions = sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False)
         reporter = (
             TaskProgressReporter(
                 sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False),
@@ -924,6 +927,9 @@ def import_ai_layout_task(
                     meta={'status': 'パイプライン実行中', 'progress': 30},
                 )
 
+                from src.services.ai_spend import AISpendGuard
+                org_id = None if use_mock else (await db.execute(
+                    select(Project.organization_id).where(Project.id == UUID(project_id)))).scalar_one_or_none()
                 result = await ImportPipelineService.run_import_pipeline(
                     db=db,
                     project_id=UUID(project_id),
@@ -934,6 +940,9 @@ def import_ai_layout_task(
                     mode=mode,
                     drawing_id=UUID(drawing_id) if drawing_id else None,
                     progress=reporter,
+                    spend=AISpendGuard(
+                        spend_sessions, org_id, project_id=UUID(project_id), run_id=task_db_id,
+                    ) if org_id is not None else None,
                 )
 
                 # BackgroundTask テーブルを更新
@@ -1058,6 +1067,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
 
     from src.config import settings
     from src.db.models import BackgroundTask, Drawing, TaskStatus
+    from src.services.ai_spend import AISpendGuard, bind_spend
     from src.services.ai_vision_service import AIVisionService
     from src.services.drawing_preprocess_service import DrawingPreprocessService
     from src.services.drawing_service import DrawingService
@@ -1074,9 +1084,8 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
     engine = create_async_engine(async_db_url)
     session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     progress_engine = create_async_engine(async_db_url)
-    reporter = TaskProgressReporter(
-        sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False),
-        UUID(task_db_id))
+    progress_sessions = sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False)
+    reporter = TaskProgressReporter(progress_sessions, UUID(task_db_id))
 
     async def run() -> dict:
         async with session_factory() as db:
@@ -1108,6 +1117,9 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
             ai = AIVisionService(api_key=api_key, model_pro=model_pro,
                                  model_flash=model_flash, on_status=reporter.note)
+            spend = AISpendGuard(progress_sessions, org_row[0], project_id=UUID(project_id),
+                                 run_id=task_db_id, purpose="classify") if org_row else None
+            bind_spend(ai, spend)
 
             # TIFF も複数ページを持てるため、MIME ではなく保管時に検証した
             # Drawing.page_count を正典にする。
@@ -1143,6 +1155,8 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                     dpi=100,
                     validated_page_count=page_count,
                 )
+                if spend is not None:
+                    spend.start_page(p)
                 res = await ai.classify_page(png, mime_type=mime)
                 ok = bool(res.get("success"))
                 entry = {
@@ -1159,6 +1173,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                     # 数量から消える（実測: 無料枠の 429 で 8頁中3頁が判定不能になった）
                     # gemini_service 側で日本語化済みの文言がそのまま入る
                     entry["error"] = res.get("error") or "AIが頁の種類を判定できませんでした"
+                    entry["error_code"] = res.get("error_code")
                     logger.warning(f"頁{p}の種類を判定できませんでした: {res.get('error')}")
                 pages.append(entry)
 
@@ -1237,7 +1252,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                  soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
                  time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_id: str,
-                         mode: str, pages_plan: list, task_db_id: str):
+                         mode: str, pages_plan: list, task_db_id: str, resume: dict | None = None):
     """複数ページ一括取込（WS-E・2026-07-31）。
 
     人間確認済みの実行計画 pages_plan（[{page, role, floor_id?}]）を1タスク直列で処理する:
@@ -1256,6 +1271,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
 
     from src.config import settings
     from src.db.models import BackgroundTask, Drawing, TaskStatus
+    from src.services.ai_spend import AISpendGuard, bind_spend
     from src.services.ai_vision_service import AIVisionService
     from src.services.batch_import_service import BatchImportService
     from src.services.drawing_service import DrawingService
@@ -1268,9 +1284,8 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
     engine = create_async_engine(async_db_url)
     session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     progress_engine = create_async_engine(async_db_url)
-    reporter = TaskProgressReporter(
-        sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False),
-        UUID(task_db_id))
+    progress_sessions = sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False)
+    reporter = TaskProgressReporter(progress_sessions, UUID(task_db_id))
 
     async def run() -> dict:
         async with session_factory() as db:
@@ -1301,6 +1316,10 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
             ai = AIVisionService(api_key=api_key, model_pro=model_pro,
                                  model_flash=model_flash, on_status=reporter.note)
+            resume_from = resume or {}
+            spend = AISpendGuard(progress_sessions, org_row[0], project_id=UUID(project_id), run_id=task_db_id,
+                                 multiplier=resume_from.get("multiplier", 1)) if org_row else None
+            bind_spend(ai, spend)
 
             # 中核ループはサービス側（順序・mode決定・失敗継続・計算1回をテスト可能に分離）
             outcome = await BatchImportService.run(
@@ -1309,6 +1328,8 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                 drawing_id=UUID(drawing_id), mode=mode,
                 pages_plan=pages_plan, reporter=reporter,
                 validated_page_count=page_count,
+                spend=spend,
+                already_replaced_floors=set(resume_from.get("replaced_floors") or ()),
             )
 
             await db.execute(

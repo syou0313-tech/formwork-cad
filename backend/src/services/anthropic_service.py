@@ -14,6 +14,7 @@ from PIL import Image
 
 from src.config import settings
 from src.core.error_codes import user_message
+from src.services.ai_spend import CostLimitReached, request_upper_bound
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,8 @@ class AnthropicService:
         self.model_flash_name = model_flash or settings.ANTHROPIC_MODEL_FLASH
         self.enabled = bool(self._api_key)
         self._on_status = on_status
+        # 費用の上限の番（services/ai_spend.py）。製品の読取は bind_spend で必ず付ける
+        self.spend = None
         # 期限は環境キーにのみ適用。組織で更新した別キーには持ち越さない。
         self._expires_at = settings.ANTHROPIC_API_KEY_EXPIRES_AT if not api_key else ""
 
@@ -166,6 +169,7 @@ class AnthropicService:
         if mime_type not in {"image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"}:
             return self._failure("E_AI_PARSE", "この画像形式はAI解析に対応していません")
         model = self.model_pro_name if use_pro else self.model_flash_name
+        image_size: tuple[int, int] | None = None
         if mime_type.startswith("image/"):
             try:
                 # Claudeは8000pxを超える画像を拒否する。正規化bboxは同比率縮小で不変。
@@ -175,6 +179,7 @@ class AnthropicService:
                         output = io.BytesIO()
                         image.save(output, format="PNG")
                         image_data, mime_type = output.getvalue(), "image/png"
+                    image_size = image.size
             except (OSError, ValueError, Image.DecompressionBombError):
                 return self._failure("E_PREPROCESS", "画像を読み込めません。図面ファイルを確認してください")
             if len(image_data) * 4 / 3 > 10 * 1024 * 1024:
@@ -208,6 +213,16 @@ class AnthropicService:
             except ValueError:
                 return self._failure("E_AI_PARSE")
         headers = {"x-api-key": self._api_key, "anthropic-version": "2023-06-01"}
+        bound = None
+        if self.spend is not None:
+            # 画像のほか（指示・文字・スキーマ）は、送る JSON のバイト数をそのまま上限にする
+            source = payload["messages"][0]["content"][0]["source"]
+            text_bytes = len(json.dumps({**payload, "messages": [{**payload["messages"][0], "content": [
+                {"source": {**source, "data": ""}}, *payload["messages"][0]["content"][1:]]}]},
+                ensure_ascii=False).encode("utf-8"))
+            bound = request_upper_bound(model, text_bytes=text_bytes, image_size=image_size,
+                                        max_output_tokens=settings.ANTHROPIC_MAX_OUTPUT_TOKENS)
+        spent = None
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=20)) as client:
                 for attempt in range(4):
@@ -215,10 +230,17 @@ class AnthropicService:
                     stop_reason = None
                     message_complete = False
                     usage: dict[str, int] = {}
+                    usage_final = False  # 出力の累計が届いた（届かないまま切れた要求の実額は分からない）
                     started = time.monotonic()
                     noted_at = started
+                    spent = None
+                    if self.spend is not None:
+                        # 送る前に、この要求の最大の費用を取り置く（上限に達するなら送らない）
+                        spent = await self.spend.reserve(model, bound)
                     async with client.stream("POST", "https://api.anthropic.com/v1/messages",
                                              headers=headers, json=payload) as response:
+                        if response.status_code != 200 and spent is not None:
+                            await spent.release()  # 断られた要求は課金されない
                         if response.status_code in {429, 529}:
                             if attempt == 3:
                                 return self._failure("E_AI_RATE_LIMIT")
@@ -261,14 +283,18 @@ class AnthropicService:
                                 elif kind == "message_delta":
                                     stop_reason = delta.get("stop_reason")
                                     _merge_usage(usage, event.get("usage"))
+                                    usage_final = isinstance(event.get("usage"), dict) and (
+                                        "output_tokens" in event["usage"])
                             elif kind == "message_stop":
                                 message_complete = True
-                    # 通常の取込には費用の歯止めが無い。少なくとも 1 要求ごとの使用量と所要時間を残す
+                    # 1 要求ごとの使用量と所要時間を残す（費用の記録と上限は ai_spend）
                     # （図面の中身・指示文・キーは書かない）。途中で切れた要求も課金されるので、判定の前に書く。
                     logger.info(
                         "AI usage: model=%s stop_reason=%s complete=%s elapsed=%.1fs image_bytes=%d usage=%s",
                         model, stop_reason, message_complete, time.monotonic() - started, len(image_data),
                         json.dumps(usage, sort_keys=True))
+                    if spent is not None and usage_final:
+                        await spent.settle(usage)
                     if stop_reason == "max_tokens":
                         return self._failure("E_AI_TRUNCATED")
                     if not message_complete or stop_reason != "end_turn":
@@ -286,6 +312,16 @@ class AnthropicService:
                     result.update(success=True, raw_response=text, model_used=model, model_fallback=False)
                     await self._notify(None)
                     return result
+        except CostLimitReached as exc:
+            return self._failure(exc.info["code"], str(exc))
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if spent is not None:
+                await spent.release()  # つながらなかった要求は送っていない
+            return self._failure("E_AI_PARSE", "AIへの接続または応答の読み取りに失敗しました。再試行してください")
         except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             return self._failure("E_AI_PARSE", "AIへの接続または応答の読み取りに失敗しました。再試行してください")
+        finally:
+            if spent is not None:
+                # 使用量が分からないまま終わった要求（途中で切れた・中止）は、最大の額のまま数える
+                await spent.unknown()
         return self._failure("E_AI_PARSE")

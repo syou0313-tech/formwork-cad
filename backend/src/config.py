@@ -8,9 +8,10 @@
 """
 import sys
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Callable, Literal
 
-from pydantic import ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings
 
 # 開発用の既定値。「未設定＝既定値のまま」を検出するために定数として持つ
@@ -83,6 +84,14 @@ class Settings(BaseSettings):
     # モデルを変える時は、そのモデルの最大を確かめて合わせる（最大を超えると、提供元が要求を断る）
     ANTHROPIC_MAX_OUTPUT_TOKENS: int = 128000
     ANTHROPIC_API_KEY_EXPIRES_AT: str = ""
+
+    # AI の費用の上限（米ドル・通常の取込。組織ごとに管理画面で変えられる・2026-11-25 W2-b・services/ai_spend.py）。
+    # 既定は実測の 3 倍程度: 伏図 1 要求 最大 3.3、伏図 1 頁 平均 3.4（符号の多い頁 4〜5）、岐阜の構造図 14 頁 1 回 22.2、
+    # 1 日は 2 案件を 1 回ずつ読む額（約 33）。送る前に「最大の額」（1 要求 約 7）を取り置くので、頁は少し広く取る
+    AI_COST_LIMIT_REQUEST_USD: Decimal = Field(default=Decimal("10"), gt=0)
+    AI_COST_LIMIT_PAGE_USD: Decimal = Field(default=Decimal("15"), gt=0)
+    AI_COST_LIMIT_IMPORT_USD: Decimal = Field(default=Decimal("70"), gt=0)
+    AI_COST_LIMIT_ORG_DAY_USD: Decimal = Field(default=Decimal("100"), gt=0)
 
     # AI を使う取込（単頁・一括・頁の判定）の時間の上限（秒）。
     # 2026-11-11 翔さん「今の所は時間の制限は設けません」。図面 1 頁の読取に 8〜10 分かかり、

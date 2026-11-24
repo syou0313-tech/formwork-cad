@@ -4,6 +4,7 @@ import { notifyApiError } from '@/constants/errorMessages';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { adminApi, apiErrorMessage, apiErrorStatus } from '@/services/api';
+import { AiCostPanel } from '@/features/admin/AiCostPanel';
 
 interface UsageStats {
     total_users: number;
@@ -738,6 +739,8 @@ export default function AdminPage() {
                                 うまくいかない場合は担当者までご連絡ください。お電話・ご訪問でお手伝いします。
                             </div>
                         </div>
+
+                        <AiCostPanel />
 
                         {/* S11: モデル設定（運用レバー・上級者向けに格納）。
                             「無料枠の上限日は pro を外して flash 固定」をデプロイ無しで行う */}

@@ -157,7 +157,12 @@ async def import_schedule(
                               if org_row else (None, None))
 
     from src.services.ai_vision_service import AIVisionService
+    from src.db.session import async_session_maker
+    from src.services.ai_spend import AISpendGuard, bind_spend
     ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+    spend = AISpendGuard(async_session_maker, org_id, project_id=project_id, purpose="schedule")
+    spend.start_page(page)
+    bind_spend(ai, spend)
     # 断面リストの「階」を、この案件の階の名前から選ばせる（図面の「2階」「R階」を階の名前へ寄せる）
     floor_names = await MemberScheduleService.project_floor_names(db, project_id)
     # AI の応答待ち（最長 5 分）の間は取引を閉じ、接続をプールへ返す。読取しかしていない。

@@ -37,6 +37,11 @@ from src.services.base_slab_candidates import (  # noqa: E402,F401 — 2026-11-1
 )
 
 
+def cost_stop_note(stopped: dict) -> str:
+    return (f"AI の費用の上限（{stopped['limit_name']} {stopped['limit_usd']} 米ドル）で、読み取りを止めました。"
+            "続けると、上限を 1 回分増やして、止めた頁だけを読みます。会社の管理者が押せます")
+
+
 def derive_next_action(items: list[dict]) -> dict:
     """readiness の項目一覧から「次の一手」を1つだけ導く（U1・2026-08-10）。
 
@@ -76,6 +81,12 @@ def derive_next_action(items: list[dict]) -> dict:
         return {"key": "import_running", "target": "wait",
                 "label_ja": "図面を読み取っています",
                 "hint_ja": "終わると部材が入ります。この画面を閉じても読み取りは続きます"}
+    # AI の費用の上限で止めた取込は、最初からでなく止めた頁から続ける（部材が入っている案件では、次の一手を押しのけず目印だけ）
+    stopped = stored.get("cost_stop")
+    if stopped and (level("members") == "error" or (stopped["schedule"] and level("schedule") == "warning")):
+        return {"key": "continue_import", "target": "continue_import", "task_id": stopped["task_id"],
+                "label_ja": f"止めた頁の続きを読み取る（{len(stopped['pages'])}頁）",
+                "hint_ja": cost_stop_note(stopped)}
     # 符号表を先に読む案内は、断面リストの頁がある図面だけ。頁が無い案件（基礎伏図 1 枚など）に無い図面を求めない
     if level("schedule") == "warning" and by["schedule"].get("schedule_pages"):
         # 断面リストの頁だけ読めなかった時は、部材があっても理由を付ける（理由なしで同じ案内が続かないように）
@@ -470,6 +481,8 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
         # 次の一手を決めた事実（判定した頁の役割の件数・直近の取込の失敗の理由）
         items[-1]["page_counts"] = import_start["page_counts"]
         items[-1]["last_failure"] = import_start["last_failure"]
+        # AI の費用の上限で止めた取込（続きから読める）
+        items[-1]["cost_stop"] = import_start["cost_stop"]
 
     # --- 直近のAI取込の警告（取り込んだが要確認のまま、を消さない） ---
     last = (await db.execute(text("""

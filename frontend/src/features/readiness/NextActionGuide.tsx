@@ -17,6 +17,7 @@
  *   review        = 読取確認を開く（数量に入っていない部材を直す。その階から）
  *   member        = 部材を選ぶ（読取確認では直せない部材をプロパティ欄で直す）
  *   export        = 出力できる状態（内訳書の表を開く）
+ *   continue_import = AI の費用の上限で止めた取込を、止めた頁から続ける（管理者だけ）
  *   wait          = 読み取りなどが動いている（情報のみ・ボタンにしない）
  */
 'use client';
@@ -26,6 +27,7 @@ import Link from 'next/link';
 import { useProjectStore } from '@/store/useProjectStore';
 import { resolveCalculationSettings, settingsDifferentFromDefault, choiceText } from '@/features/calculation-settings/calculationSettings';
 import { useReadiness } from './ReadinessChips';
+import { ContinueStoppedImport } from './ContinueStoppedImport';
 import { ReadinessItemDetails } from './ReadinessItemDetails';
 
 const COLLAPSE_KEY = 'formwork.nextActionGuide.collapsed';
@@ -93,6 +95,8 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
     const pending = items.find(i => i.key === 'drawing_stored')?.pending_import ?? null;
     const showPending = pending && !nextAction.drawing_id
         && pending.plan_pages + pending.schedule_pages + pending.column_key_pages > 0;
+    // AI の費用の上限で止めた頁（部材がある案件）。同じく押しのけず、続ける所だけ出す
+    const stopped = items.find(i => i.key === 'drawing_stored')?.cost_stop ?? null;
     const warnings = items.filter(i => i.level === 'warning');
     // 積算の設定で既定（基準どおり）と違う扱いを選んでいる時は、ここでも名指しする
     // （数量が基準の既定と違う数え方で出ていることを、設定の画面を開かなくても分かるように）
@@ -173,6 +177,12 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                         <div className="mt-1 text-xs font-normal text-gray-300 leading-snug">{nextAction.hint_ja}</div>
                     )}
                 </div>
+            ) : nextAction.target === 'continue_import' && projectId && nextAction.task_id ? (
+                <>
+                    <ContinueStoppedImport projectId={projectId} taskId={nextAction.task_id} label={nextAction.label_ja}
+                        primary testId="next-action-primary" />
+                    {nextAction.hint_ja && <div className="mt-1 text-xs text-gray-300 leading-snug">{nextAction.hint_ja}</div>}
+                </>
             ) : nextAction.target === 'review' && projectId ? (
                 <>
                     <Link href={`/projects/${projectId}/review${nextAction.floor_id ? `?floor=${nextAction.floor_id}` : ''}`} data-testid="next-action-primary"
@@ -233,6 +243,13 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                     className="mt-2 w-full rounded border border-gray-600 px-3 py-1.5 text-left text-xs text-gray-200 hover:bg-gray-800">
                     このまま内訳書を見る ▶
                 </button>
+            )}
+            {stopped && nextAction.key !== 'continue_import' && !isWaiting && projectId && (
+                <div data-testid="cost-stop" className="mt-2 rounded border border-amber-600/60 bg-amber-900/20 p-2 text-xs leading-snug text-amber-200">
+                    {stopped.pages.length} 頁（{stopped.pages.map(page => `${page}頁目`).join('・')}）は、AI の費用の上限（{stopped.limit_name} {stopped.limit_usd} 米ドル）で止めました。
+                    <ContinueStoppedImport projectId={projectId} taskId={stopped.task_id}
+                        label="上限を 1 回分増やして、止めた頁の続きを読み取る" testId="cost-stop-continue" />
+                </div>
             )}
             {showPending && (
                 <button

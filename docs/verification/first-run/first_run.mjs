@@ -115,12 +115,32 @@ try {
     // 2. もう一度（今度は読める）
     fs.unlinkSync(job.fail_flag);
     report.seen.retry_from = report.clicks;
+    // 会社の上限を、伏図の 1 要求が入らない額に下げておく（管理画面の操作は、初回の通しの手数に数えない）
+    const admin = await context.newPage();
+    await admin.goto(`${job.origin}/admin?tab=ai`, { waitUntil: 'domcontentloaded' });
+    const cost = admin.getByRole('region', { name: 'AI の費用と上限' });
+    await cost.getByText(/今月/).first().waitFor({ timeout: 60000 });
+    await cost.getByLabel('1 回の要求の上限（米ドル）').fill('4');
+    await cost.getByRole('button', { name: '上限を保存' }).click();
+    await cost.getByText('上限を保存しました').waitFor({ timeout: 30000 });
+    report.seen.admin_cost = (await cost.innerText()).replace(/\s+/g, ' ');
+    await admin.screenshot({ path: path.join(job.out, '00-admin-cost.png') });
+    await admin.close();
     await pressGuide();
     await page.getByLabel('p1 の役割').waitFor();
     await pressWizard();
     await page.waitForTimeout(2500);
     if (await wizard.count()) await page.getByRole('button', { name: '図面一括取込を閉じる' }).click();
+    // 費用の上限で止まる → 案内から、止めた頁の続きを読み取る（取込の画面は開かない）
+    await waitFor(async () => /止めた頁の続きを読み取る（1頁）/.test(await guideText().catch(() => '')), '費用の上限で止めた案内', 120);
+    report.seen.cost_stop = await guideText();
+    report.seen.cost_stop_big = (await region.innerText()).replace(/\s+/g, ' ');
+    if (!/1 回の要求 4 米ドル/.test(report.seen.cost_stop)) throw new Error('止めた段と額が案内に出ていない');
+    await shot('cost-stopped');
+    await pressGuide();
     await sleep(1500);
+    if (await wizard.count()) throw new Error('続きの読み取りで取込の画面が開いた');
+    if (!report.writes.some(item => item === 'POST /api/projects/{id}/imports/{id}/continue')) throw new Error('続きの要求が出ていない');
     report.seen.running = await guideText();
     await shot('reading');
     await waitReading();

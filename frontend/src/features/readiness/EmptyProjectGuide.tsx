@@ -9,6 +9,7 @@
 
 import React, { useState } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
+import { ContinueStoppedImport } from './ContinueStoppedImport';
 
 const STEPS = [
     '図面を選ぶ（PDF・画像・JWW）',
@@ -18,7 +19,7 @@ const STEPS = [
 ];
 // 次の一手が、上のどの段か（読み取り中は 2 段目）
 const STEP_OF: Record<string, number> = {
-    store_drawing: 0, import_plan: 1, read_schedule: 1, resume_import: 1, import_running: 1,
+    store_drawing: 0, import_plan: 1, read_schedule: 1, resume_import: 1, continue_import: 1, import_running: 1,
 };
 
 export const EmptyProjectGuide: React.FC = () => {
@@ -39,7 +40,8 @@ export const EmptyProjectGuide: React.FC = () => {
     const importing = !!activeImportTask && activeImportTask.projectId === currentProject.id
         && activeImportTask.status !== 'COMPLETED' && activeImportTask.status !== 'FAILED';
     const waiting = importing || action.target === 'wait';
-    if (!waiting && action.target !== 'import_wizard') return null;
+    const continuing = action.target === 'continue_import' && !!action.task_id;
+    if (!waiting && !continuing && action.target !== 'import_wizard') return null;
     const current = importing ? 1 : STEP_OF[action.key] ?? 0;
 
     return (
@@ -65,7 +67,12 @@ export const EmptyProjectGuide: React.FC = () => {
                         前の読み取りは、部材が入らないまま終わりました：{action.failed_ja}
                     </p>
                 )}
-                {!waiting && (
+                {!waiting && continuing && (
+                    <div className="mt-4">
+                        <ContinueStoppedImport projectId={currentProject.id} taskId={action.task_id!} label={action.label_ja} primary />
+                    </div>
+                )}
+                {!waiting && !continuing && (
                     <button type="button" onClick={() => openImportWizard(action.drawing_id ?? null)}
                         className="mt-4 w-full rounded bg-blue-600 px-4 py-3 text-base font-bold hover:bg-blue-500">
                         {action.label_ja} ▶

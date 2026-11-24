@@ -412,7 +412,9 @@ export interface ActiveImportTask {
         current_page?: number;
         total_pages?: number;
         pages?: Array<{ page: number; role: string; status: string;
-                        members_created?: number; saved?: number }>;
+                        members_created?: number; saved?: number;
+                        /** 費用の上限で止めた頁 */
+                        stop_reason?: string }>;
         // 429待機・モデル切替の実況（2026-08-06 S5・TaskProgressReporter.note）
         ai_note?: string;
     } | null;

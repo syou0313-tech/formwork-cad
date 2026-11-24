@@ -1003,6 +1003,7 @@ class ImportPipelineService:
         progress=None,
         run_calculation: bool = True,
         enable_pdf_tiling: bool = False,
+        spend=None,
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
@@ -1019,6 +1020,8 @@ class ImportPipelineService:
               全頁登録後に1回だけ計算するための分離。既定 True＝単頁経路は従来どおり）
         enable_pdf_tiling: 実験的なPDF分割読取。明示True時のみ。既定は既存単一画像方式。
               API/Celery公開前に実モデルの精度・費用と頁coverageの受入が必要。
+        spend: 費用の上限の番（AISpendGuard）。一括取込は全頁で同じ番を渡す（1 回の取込の上限）。
+              渡されない呼出し（単頁の同期経路など）は、ここで 1 回分の番を作る
         """
         from src.services.task_progress import NullProgressReporter, TaskInactiveError
         progress = progress or NullProgressReporter()
@@ -1045,6 +1048,14 @@ class ImportPipelineService:
         ai_service = AIVisionService(api_key=api_key, model_pro=model_pro,
                                      model_flash=model_flash,
                                      on_status=getattr(progress, "note", None))
+        if not use_mock:
+            from src.services.ai_spend import AISpendGuard, bind_spend
+            if spend is None and org_row:
+                from src.db.session import async_session_maker
+                spend = AISpendGuard(async_session_maker, org_row[0], project_id=project_id)
+            if spend is not None:
+                spend.start_page(page)
+                bind_spend(ai_service, spend)
 
         # 1. AI抽出
         preprocess_meta: dict[str, Any] = {}
@@ -1150,6 +1161,10 @@ class ImportPipelineService:
                             use_label_reading = True
                             extraction_result = await read_by_labels(retry_plan)
 
+        # 費用の上限で要求を 1 つでも止めた頁は、頁ごと失敗にする（読み直し・区画の確かめだけが止まった時も、質を落として通さない）
+        stopped = spend.page_failure() if spend is not None else None
+        if stopped is not None:
+            extraction_result = {**extraction_result, **stopped}
         if not extraction_result.get("success"):
             failure = {
                 "status": "FAILED",
@@ -1162,6 +1177,11 @@ class ImportPipelineService:
                 "members_created": 0,
                 "snapshot_id": None,
             }
+            if stopped is not None:
+                from src.services.import_resume import stopped_import
+                failure["cost_limit"] = await stopped_import(
+                    db, spend, drawing_id=drawing_id, mode=mode, default_floor_id=floor_id,
+                    pages=[{"page": page, "role": "FLOOR_PLAN", "floor_id": str(floor_id)}])
             if use_tiled_extraction:
                 failure["tile_findings"] = _safe_tile_findings(
                     extraction_result.get("tile_findings")

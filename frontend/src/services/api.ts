@@ -215,6 +215,9 @@ export const batchImportApi = {
             { drawing_id: drawingId, mode, pages });
         return res.data;  // 202 { task_id }
     },
+    /** AI の費用の上限で止めた取込を、止めた頁から続ける（管理者だけ） */
+    continueStopped: async (projectId: string, taskId: string): Promise<{ task_id: string }> =>
+        (await api.post(`/api/projects/${projectId}/imports/${taskId}/continue`)).data,
 };
 
 // 積算の設定（2026-11-11）。案件ごとに選ぶ 6 つの扱い。既定は公共建築数量積算基準どおり。
@@ -275,6 +278,18 @@ export interface ReadinessItem {
     /** 次の一手を決めた事実: 判定した頁の役割の件数・直近の取込の失敗の理由 */
     page_counts?: { plan_pages: number; schedule_pages: number; column_key_pages: number; unclassified_drawings: number };
     last_failure?: { reason_ja: string; at: string | null; schedule_failed?: boolean } | null;
+    /** 直近の取込が AI の費用の上限で止まったまま（続きから読める） */
+    cost_stop?: CostStop | null;
+}
+
+export interface CostStop {
+    task_id: string;
+    pages: number[];
+    schedule: boolean;
+    limit: AiCostLimitKey;
+    limit_name: string;
+    limit_usd: string;
+    used_usd: string;
 }
 
 export interface PendingImport {
@@ -498,12 +513,27 @@ export const watchApi = {
         return res.data;
     },
 };
+export type AiCostLimitKey = 'request' | 'page' | 'import' | 'org_day';
+/** AI の費用（使用量 × 定価の計算値・米ドル）と上限 */
+export interface AiCostSummary {
+    enforced: boolean;
+    today_usd: number;
+    today_limit_usd: number;
+    today_extension_usd: number;
+    month_usd: number;
+    month_requests: number;
+    month_unconfirmed_requests: number;
+    limits: Record<AiCostLimitKey, number>;
+    defaults: Record<AiCostLimitKey, number>;
+    overrides: Partial<Record<AiCostLimitKey, number>>;
+    overrides_unreadable: boolean;
+}
 // 次の一手（U1・操作簡素化 2026-08-10）。判定はサーバ（derive_next_action）が持つ。
 // target はフロントの遷移先の語彙: import_wizard=一括取込を開く / calculate=積算実行 /
 // warnings=警告一覧をその場で見せる / export=出力できる状態（情報のみ） / wait=処理が動いている（情報のみ）
 export interface NextAction {
     key: string;
-    target: 'import_wizard' | 'calculate' | 'review' | 'member' | 'warnings' | 'export' | 'wait';
+    target: 'import_wizard' | 'calculate' | 'review' | 'member' | 'warnings' | 'export' | 'wait' | 'continue_import';
     label_ja: string;
     hint_ja?: string | null;
     count?: number;
@@ -512,6 +542,8 @@ export interface NextAction {
     /** 直す部材のある階・部材（review は階、member は部材を開く） */
     floor_id?: string | null;
     member_id?: string | null;
+    /** 費用の上限で止めた取込（continue_import） */
+    task_id?: string;
     /** 部材が入らないまま前の読み取りが失敗した時の理由 */
     failed_ja?: string;
 }
@@ -1651,6 +1683,11 @@ export const adminApi = {
     saveAiConfig: async (apiKey: string) =>
         (await api.put('/api/admin/ai-config', { api_key: apiKey })).data,
     deleteAiConfig: async () => (await api.delete('/api/admin/ai-config')).data,
+    getAiCost: async (): Promise<AiCostSummary> => (await api.get('/api/admin/ai-cost')).data,
+    /** 空欄は既定へ戻す */
+    saveAiCostLimits: async (limits: Record<AiCostLimitKey, string>): Promise<AiCostSummary> =>
+        (await api.put('/api/admin/ai-cost/limits', limits)).data,
+    extendAiCostToday: async (): Promise<AiCostSummary> => (await api.post('/api/admin/ai-cost/extend-today')).data,
     testAiConfig: async <T = unknown>() => (await api.post<T>('/api/admin/ai-config/test')).data,
     getUnitPrices: async <T = unknown>() => (await api.get<T>('/api/admin/unit-prices')).data,
     saveUnitPrices: async <T = unknown>(items: unknown[]) =>

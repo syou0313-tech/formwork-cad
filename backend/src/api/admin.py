@@ -6,18 +6,20 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
 from src.db.models import User, Project, Organization, Member, CalculationHistory, Floor
 from src.config import settings
+from src.services import ai_spend
 from src.services.ai_status import evaluate_ai_status
 from src.services.settings_service import (
     SettingsService, GEMINI_API_KEY, GEMINI_MODEL_FLASH, GEMINI_MODEL_PRO,
 )
 
+import json
 import logging
 import re
 
@@ -57,6 +59,14 @@ class UsageStats(BaseModel):
     total_members: int
     total_calculations: int
     calculations_today: int
+
+
+class AiCostLimitsUpdate(BaseModel):
+    """AI の費用の上限（米ドル）。空・None は会社の値を外して既定へ戻す"""
+    request: float | str | None = None
+    page: float | str | None = None
+    import_: float | str | None = Field(default=None, alias="import")
+    org_day: float | str | None = None
 
 
 class MasterDataItem(BaseModel):
@@ -428,6 +438,45 @@ async def delete_ai_config(
 
 
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,64}$")
+
+
+@router.get("/ai-cost")
+async def get_ai_cost(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    """自組織の AI の費用（今日・今月）と上限"""
+    return await ai_spend.summary(db, admin.organization_id)
+
+
+@router.put("/ai-cost/limits")
+async def update_ai_cost_limits(
+    body: AiCostLimitsUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """自組織の AI の費用の上限を保存する（空は既定へ戻す）"""
+    raw = {"request": body.request, "page": body.page, "import": body.import_, "org_day": body.org_day}
+    try:
+        values = {key: ai_spend.parse_limit(value) for key, value in raw.items() if value not in (None, "")}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    limits = {**ai_spend.default_limits(), **values}
+    ordered = [limits[key] for key in ai_spend.LIMIT_NAMES]
+    if ordered != sorted(ordered):
+        raise HTTPException(status_code=400, detail="上限は、1 回の要求 ≦ 1 頁 ≦ 1 回の取込 ≦ 1 日 の順になるように入力してください")
+    if values:
+        await SettingsService.set_secret(db, admin.organization_id, ai_spend.SETTING_KEY,
+                                         json.dumps({key: str(value) for key, value in values.items()}), admin.id)
+    else:
+        await SettingsService.delete_secret(db, admin.organization_id, ai_spend.SETTING_KEY)
+    await db.commit()
+    return await ai_spend.summary(db, admin.organization_id)
+
+
+@router.post("/ai-cost/extend-today")
+async def extend_ai_cost_today(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    """今日の上限を、1 日の上限 1 回分増やす（誰が増やしたかを残す。明日は元に戻る）"""
+    await ai_spend.extend_day(db, admin.organization_id, user_id=admin.id)
+    await db.commit()
+    return await ai_spend.summary(db, admin.organization_id)
 
 
 @router.put("/ai-config/models")

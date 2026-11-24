@@ -11,6 +11,30 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 
+class BlockedFiles(unittest.TestCase):
+    """scripts は plan が名指しした物だけ。移行・依存・起動の定義は、名指ししても通さない"""
+
+    def setUp(self):
+        tree = ast.parse(Path(__file__).with_name("c7_deploy.py").read_text())
+        body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "blocked_files"]
+        scope = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "c7_deploy.py", "exec"), scope)
+        self.blocked = scope["blocked_files"]
+
+    def test_only_the_named_scripts_pass(self):
+        touched = {"scripts/db_backup.sh", "scripts/backup_mirror.py", "scripts/other.sh", "backend/src/main.py",
+                   "backend/alembic/versions/x.py", "docker-compose.dev.yml"}
+        self.assertEqual(self.blocked(touched, []), [
+            "backend/alembic/versions/x.py", "docker-compose.dev.yml", "scripts/backup_mirror.py",
+            "scripts/db_backup.sh", "scripts/other.sh"])
+        self.assertEqual(self.blocked(touched, ["scripts/db_backup.sh", "scripts/backup_mirror.py"]), [
+            "backend/alembic/versions/x.py", "docker-compose.dev.yml", "scripts/other.sh"])
+
+    def test_nothing_but_scripts_can_be_named(self):
+        with self.assertRaises(AssertionError):
+            self.blocked({"docker-compose.dev.yml"}, ["docker-compose.dev.yml"])
+
+
 class Postcheck(unittest.TestCase):
     def setUp(self):
         # 同じ置き場の test_compare_sheets.py と同様に、外部操作を持つ

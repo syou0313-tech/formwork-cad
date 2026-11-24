@@ -110,14 +110,16 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
                 <div className="mt-2 flex flex-wrap gap-1">
                     {r.pages.map(p => (
                         <span key={p.page}
-                            title={`p${p.page} ${p.role}`}
+                            title={p.stop_reason === 'cost_limit' ? `p${p.page}：AIの費用の上限で止めました` : `p${p.page} ${p.role}`}
                             className={`px-1.5 py-0.5 rounded text-[10px] border
                                 ${p.status === 'done' ? 'border-emerald-600 text-emerald-300'
+                                : p.stop_reason === 'cost_limit' ? 'border-amber-500 text-amber-200'
                                 : p.status === 'rejected' || p.status === 'failed' ? 'border-red-600 text-red-300'
                                 : p.status === 'running' ? 'border-indigo-500 text-indigo-300 animate-pulse'
                                 : 'border-gray-600 text-gray-400'}`}>
                             p{p.page} {p.status === 'done' ? `✓${p.members_created ?? p.saved ?? ''}` :
-                                p.status === 'rejected' || p.status === 'failed' ? '✕' : ''}
+                                p.stop_reason === 'cost_limit' ? '費用の上限で停止'
+                                : p.status === 'rejected' || p.status === 'failed' ? '✕' : ''}
                         </span>
                     ))}
                 </div>

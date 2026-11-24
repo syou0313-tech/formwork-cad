@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from src.api.admin import require_admin
 from src.api.deps import (
     get_current_org_id,
     get_current_user,
@@ -530,6 +531,67 @@ async def classify_drawing_pages(
     })
 
 
+async def _start_batch(db: AsyncSession, *, project_id: UUID, org_id: UUID, default_floor_id: str, drawing_id: str,
+                       mode: str, pages: list[dict], resume: dict | None = None, before_commit=None) -> JSONResponse:
+    """一括取込の依頼を 1 件作る（取込の開始と、費用の上限で止めた取込の続きで同じ道を使う）"""
+    celery_task_id = str(uuid.uuid4())
+    task_record = BackgroundTask(
+        # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
+        organization_id=org_id,
+        name=f"ai-import-batch-{project_id}",
+        status=TaskStatus.PENDING,
+        result={"progress": 0, "message": "キュー投入済み",
+                "celery_task_id": celery_task_id,
+                "total_pages": len(pages)},
+    )
+    db.add(task_record)
+    if before_commit is not None:
+        await db.flush()
+        await before_commit(task_record)
+    await db.commit()
+    await db.refresh(task_record)
+
+    try:
+        from src.tasks.calculation_tasks import import_ai_batch_task
+        import_ai_batch_task.apply_async(
+            args=(
+                str(project_id), default_floor_id, drawing_id, mode, pages,
+                str(task_record.id), *([resume] if resume else []),
+            ),
+            task_id=celery_task_id,
+        )
+    except Exception as exc:
+        failed_by_api, current_status = await _resolve_dispatch_failure(
+            db,
+            task_id=task_record.id,
+            organization_id=org_id,
+            celery_task_id=celery_task_id,
+            exc=exc,
+            message="一括取込をキューへ投入できませんでした。時間を置いて再実行してください",
+            result_extra={"total_pages": len(pages)},
+        )
+        if failed_by_api:
+            raise HTTPException(
+                status_code=503,
+                detail="一括取込キューを利用できません。時間を置いて再実行してください",
+            ) from exc
+        if current_status in (TaskStatus.RUNNING, TaskStatus.COMPLETED):
+            return JSONResponse(status_code=202, content={
+                "task_id": str(task_record.id),
+                "status": current_status.value,
+                "message": f"一括取込を開始しました（全{len(pages)}頁）",
+            })
+        raise HTTPException(
+            status_code=503,
+            detail="一括取込キューの状態を確認できません。タスク履歴を確認してください",
+        ) from exc
+    return JSONResponse(status_code=202, content={
+        "task_id": str(task_record.id),
+        "status": "PENDING",
+        "message": f"一括取込を開始しました（全{len(pages)}頁）",
+    })
+
+
 @router.post("/projects/{project_id}/floors/{floor_id}/import/ai/batch")
 async def import_ai_batch(
     project_id: UUID,
@@ -587,59 +649,52 @@ async def import_ai_batch(
                     status_code=400,
                     detail=f"ページ{entry.page} の階がこのプロジェクトにありません")
 
-    celery_task_id = str(uuid.uuid4())
-    task_record = BackgroundTask(
-        # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
-        organization_id=org_id,
-        name=f"ai-import-batch-{project_id}",
-        status=TaskStatus.PENDING,
-        result={"progress": 0, "message": "キュー投入済み",
-                "celery_task_id": celery_task_id,
-                "total_pages": len(body.pages)},
-    )
-    db.add(task_record)
-    await db.commit()
-    await db.refresh(task_record)
+    return await _start_batch(
+        db, project_id=project_id, org_id=org_id, default_floor_id=str(floor_id), drawing_id=str(body.drawing_id),
+        mode=body.mode, pages=[{"page": e.page, "role": e.role,
+                                "floor_id": str(e.floor_id) if e.floor_id else None} for e in body.pages])
 
+
+@router.post("/projects/{project_id}/imports/{task_id}/continue")
+async def continue_stopped_import(
+    project_id: UUID,
+    task_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
+    admin: User = Depends(require_admin),
+):
+    """AI の費用の上限で止めた取込を、止めた頁から続ける（管理者だけ・2026-11-25 W2-b）。
+
+    押した人・増やした額を記録し、止めた段の上限を 1 回分増やして、止めた頁だけの一括取込を始める。
+    済んだ頁は読み直さない。すでに置き換えた階の部材は消さない。
+    """
+    from src.services import ai_spend
+    from src.services.drawing_service import DrawingService
+    from src.services.import_resume import ResumeConflict, resume_plan
     try:
-        from src.tasks.calculation_tasks import import_ai_batch_task
-        import_ai_batch_task.apply_async(
-            args=(
-                str(project_id), str(floor_id), str(body.drawing_id), body.mode,
-                [{"page": e.page, "role": e.role,
-                  "floor_id": str(e.floor_id) if e.floor_id else None}
-                 for e in body.pages],
-                str(task_record.id),
-            ),
-            task_id=celery_task_id,
-        )
-    except Exception as exc:
-        failed_by_api, current_status = await _resolve_dispatch_failure(
-            db,
-            task_id=task_record.id,
-            organization_id=org_id,
-            celery_task_id=celery_task_id,
-            exc=exc,
-            message="一括取込をキューへ投入できませんでした。時間を置いて再実行してください",
-            result_extra={"total_pages": len(body.pages)},
-        )
-        if failed_by_api:
-            raise HTTPException(
-                status_code=503,
-                detail="一括取込キューを利用できません。時間を置いて再実行してください",
-            ) from exc
-        if current_status in (TaskStatus.RUNNING, TaskStatus.COMPLETED):
-            return JSONResponse(status_code=202, content={
-                "task_id": str(task_record.id),
-                "status": current_status.value,
-                "message": f"一括取込を開始しました（全{len(body.pages)}頁）",
-            })
-        raise HTTPException(
-            status_code=503,
-            detail="一括取込キューの状態を確認できません。タスク履歴を確認してください",
-        ) from exc
-    return JSONResponse(status_code=202, content={
-        "task_id": str(task_record.id),
-        "status": "PENDING",
-        "message": f"一括取込を開始しました（全{len(body.pages)}頁）",
-    })
+        stopped_task, stop = await resume_plan(db, project_id, org_id, task_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ResumeConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    drawing = await DrawingService.get_for_project(db, UUID(stop["drawing_id"]), project_id)
+    if drawing is None:
+        raise HTTPException(status_code=404, detail="止めた取込の図面が見つかりません。図面を保管し直してください")
+    by_day = stop["limit"] == "org_day"
+    multiplier = int(stop.get("multiplier") or 1) + (0 if by_day else 1)
+
+    async def record(new_task: BackgroundTask) -> None:
+        detail = {"project_id": str(project_id), "stopped_task_id": str(task_id),
+                  "continued_task_id": str(new_task.id), "limit": stop["limit"], "multiplier": multiplier}
+        if by_day:
+            await ai_spend.extend_day(db, org_id, user_id=admin.id, detail=detail)
+        else:
+            await ai_spend.grant(db, org_id, user_id=admin.id, detail=detail)
+        stopped_task.result = {**stopped_task.result,
+                               "cost_limit": {**stop, "continued_task_id": str(new_task.id)}}
+
+    return await _start_batch(
+        db, project_id=project_id, org_id=org_id, default_floor_id=stop["default_floor_id"],
+        drawing_id=stop["drawing_id"], mode=stop["mode"], pages=stop["pages"],
+        resume={"replaced_floors": stop["replaced_floors"], "multiplier": multiplier}, before_commit=record)

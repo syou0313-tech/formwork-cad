@@ -43,17 +43,19 @@ STAGE = "c7"
 AUTHORIZATION = "翔さんの許可 2026-11-21（準備の 1 枚 c7-deploy-prep の手順）"
 PLAN_KEYS = ("STAGE", "BASE_COMMIT", "CODE_SAME_AS", "FRONT_SOURCE", "SCHEMA", "BACKEND_IMAGE", "OLD_FRONT_ID",
              "OLD_FRONT_TAG", "NEW_FRONT_ID", "ALGORITHM", "AUTHORIZATION")
+ALLOWED_SCRIPTS = []    # 段の plan が名指しした scripts のファイルだけ（cron が呼ぶ退避など。書いていない変更は止める）
 
 
 def use_plan(path, target):
     """段の deploy-plan.json の値で、上の C7 の値を置き換える（鍵は PLAN_KEYS と同じ名前。足りない・余分な鍵は止める）"""
     global TARGET, PRIVATE
     plan = json.loads(Path(path).read_text())
-    missing, extra = set(PLAN_KEYS) - set(plan), set(plan) - set(PLAN_KEYS) - {"note"}
+    missing, extra = set(PLAN_KEYS) - set(plan), set(plan) - set(PLAN_KEYS) - {"note", "ALLOWED_SCRIPTS"}
     assert not missing and not extra, f"plan の鍵が違う: 足りない {sorted(missing)} 余分 {sorted(extra)}"
     module = sys.modules[__name__]
     for key in PLAN_KEYS:
         setattr(module, key, plan[key])
+    module.ALLOWED_SCRIPTS = plan.get("ALLOWED_SCRIPTS", [])
     D.BASE_COMMIT = plan["BASE_COMMIT"]
     # 本体の作業ツリーで解くので、HEAD や枝の名前は公開中の main を指す。commit の名前（hash）で渡す
     assert all(c in "0123456789abcdef" for c in target) and len(target) >= 7, "--target は commit の hash で渡す"
@@ -117,6 +119,15 @@ def backup():
     return {"file": path.name, "bytes": path.stat().st_size}
 
 
+def blocked_files(touched, allowed_scripts):
+    """この手順で反映しないファイル（DB の移行・依存・起動の定義・scripts）。scripts は plan が名指しした物だけ通す"""
+    assert all(name.startswith("scripts/") for name in allowed_scripts), "ALLOWED_SCRIPTS は scripts/ のファイルだけ"
+    return sorted(name for name in touched if name not in allowed_scripts and (
+        name.startswith("backend/alembic/") or name.startswith("scripts/") or name in (
+            "backend/requirements.txt", "backend/constraints.txt", "backend/Dockerfile", "backend/entrypoint.sh",
+            "frontend/package.json", "frontend/package-lock.json", "frontend/Dockerfile", "docker-compose.dev.yml")))
+
+
 def preflight(ignore_activity=False):
     problems, facts = [], {}
 
@@ -135,9 +146,9 @@ def preflight(ignore_activity=False):
     touched = set(git("diff", "--name-only", f"{BASE_COMMIT}..{TARGET}").splitlines())
     expect(not [line for line in dirty if line[3:] in touched], "未コミットの変更が、統合で書き換わるファイルにある")
     facts["changed_files"] = len(touched)
-    blocked = sorted(name for name in touched if name.startswith("backend/alembic/") or name.startswith("scripts/") or name in (
-        "backend/requirements.txt", "backend/constraints.txt", "backend/Dockerfile", "backend/entrypoint.sh",
-        "frontend/package.json", "frontend/package-lock.json", "frontend/Dockerfile", "docker-compose.dev.yml"))
+    blocked = blocked_files(touched, ALLOWED_SCRIPTS)
+    facts["allowed_scripts_changed"] = sorted(touched & set(ALLOWED_SCRIPTS))
+    expect(facts["allowed_scripts_changed"] == sorted(ALLOWED_SCRIPTS), "plan の ALLOWED_SCRIPTS に、変わっていないファイルがある")
     facts["schema_dependency_compose_files_changed"] = blocked
     expect(not blocked, "移行・依存・起動の定義・scripts が変わっている（この手順の想定外）")
     facts["product_code_changed_since_tests"] = git("diff", "--name-only", f"{CODE_SAME_AS}..{TARGET}", "--",

@@ -76,3 +76,22 @@ describe('ImportProgressCard monitoring failures', () => {
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 });
+
+describe('費用の上限で止めた頁', () => {
+    afterEach(cleanup);
+
+    it('読めなかった頁（✕）と区別して、理由を出す', () => {
+        mocks.activeImportTask = {
+            taskId: 'task-1', projectId: 'project-1', floorId: 'floor-1', startedAt: Date.now(), status: 'COMPLETED', stalledSince: null,
+            lastResult: { progress: 100, pages: [
+                { page: 2, role: 'FLOOR_PLAN', status: 'done', members_created: 12 },
+                { page: 3, role: 'FLOOR_PLAN', status: 'failed' },
+                { page: 4, role: 'FLOOR_PLAN', status: 'failed', stop_reason: 'cost_limit' },
+            ] },
+        };
+        render(<ImportProgressCard />);
+        expect(screen.getByText('p2 ✓12')).toBeInTheDocument();
+        expect(screen.getByText('p3 ✕')).toBeInTheDocument();
+        expect(screen.getByText('p4 費用の上限で停止')).toHaveAttribute('title', 'p4：AIの費用の上限で止めました');
+    });
+});
