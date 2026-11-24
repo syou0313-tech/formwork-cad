@@ -51,3 +51,9 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 
 - 反映した製品での実画面の測り（priorities.md 04:4x の (3)）は未。イエローハットの基礎部が「引く／引かない」の間（309.2〜347.3㎡）に元請 327.8㎡ が入るかは、隔離の取込で測る。
 - 一般の最下階の柱の中の基礎柱の区間は地上部の行のまま（第 2 版の一覧）。
+
+## 反映した（2026-11-24 08:32〜08:33 JST・翔さんが秘書室の会話で問 C-011 の 2 行を実行）
+
+- 公開中の本体 `main` は `2d70e6b`（`361c0be` から早送り・製品のコードは `cac307f`）。API の停止 **32.0 秒**。
+- 事後の確かめ 17 項目すべて合格（記録の `checks` 17／17）・`/api/health` 200・公開 URL 200・処理担当の往復 SUCCESS・待ち 0・ログの例外 0。記録: `~/backups/formwork-cad/c5yh2-deploy/c5yh2-result.json`（非公開）。
+- 反映した製品と同じ製品のコードで、隔離環境の実画面の流れを測った（第 106 回・`docs/verification/2026-11-24-yellowhat-screen-flow/README.md` の最後の節）。
