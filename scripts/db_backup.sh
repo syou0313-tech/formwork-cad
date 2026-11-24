@@ -76,6 +76,23 @@ dc() { docker compose "${DC_ARGS[@]}" "$@"; }
 log() { echo "$(date '+%F %T') $*"; }
 err() { echo "$(date '+%F %T') $*" >&2; }
 
+# 名前があるだけでは、途中停止で残った退避と成功済みを区別できない。
+# 内容の検査に通った直後の指紋を種類ごとに1つ記録する（同日スキップの写し用）。
+# 記録の失敗も本体の終了値には混ぜず、写し側が成功確認なしとして知らせる。
+mark_mirror_ready() {
+    local file="$1" kind="$2" temp
+    if ! temp="$(mktemp "${BACKUP_DIR}/.mirror-ready.XXXXXX")"; then
+        err "backup mirror FAILED: 成功確認の印を作れません（本体の退避の成功は維持）"
+        return 0
+    fi
+    if (cd "${BACKUP_DIR}" && sha256sum -- "$(basename "${file}")") > "${temp}" \
+        && mv -f -- "${temp}" "${BACKUP_DIR}/.${DB_NAME}-${kind}-mirror-ready"; then
+        return 0
+    fi
+    rm -f -- "${temp}"
+    err "backup mirror FAILED: 成功確認の印を保存できません（本体の退避の成功は維持）"
+}
+
 # 不良物を隔離する。BACKUP_DIR に残すと
 #   (a) has_today が「本日分は取得済み」と誤判定して再取得されない
 #   (b) 14世代の枠を食って正常な最古世代が消える
@@ -157,6 +174,7 @@ else
             STATUS=1
         else
             log "backup ok(DB): $(basename "${DB_OUT}") ($(du -h "${DB_OUT}" | cut -f1) / 展開後 ${DUMP_BYTES} バイト)"
+            mark_mirror_ready "${DB_OUT}" db
             # 14世代を超えた分を削除（隔離済みの不良物はこの glob に入らない）
             ls -1t "${BACKUP_DIR}"/"${DB_NAME}"_*.sql.gz | tail -n +$((KEEP + 1)) | xargs -r rm -f
         fi
@@ -267,6 +285,9 @@ else
         STATUS=1
     else
         log "backup ok(図面): $(basename "${FILES_OUT}") ($(du -h "${FILES_OUT}" | cut -f1) / 原本${ARCHIVED}件 / 台帳${DB_DRAWINGS}件すべて収録)"
+        if [ "${TAR_RC}" -eq 0 ]; then
+            mark_mirror_ready "${FILES_OUT}" uploads
+        fi
         # 14世代を超えた分を削除（隔離済みの不良物はこの glob に入らない）
         ls -1t "${BACKUP_DIR}"/formwork_uploads_*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm -f
     fi
@@ -275,6 +296,13 @@ fi
 # 隔離した不良世代も14世代で頭打ちにする（無限に溜めない）
 if [ -d "${QUARANTINE_DIR}" ]; then
     ls -1t "${QUARANTINE_DIR}"/* 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
+fi
+
+# 本体の DB・図面の両方が成功した時だけ写す。同日スキップでも写しは再試行する。
+# 設定は専用ファイルか環境変数。失敗を本体の退避の終了値に混ぜない。
+if [ "${STATUS}" -eq 0 ]; then
+    python3 "${PROJECT_DIR}/scripts/backup_mirror.py" "${BACKUP_DIR}" "${DB_NAME}" "${TODAY}" \
+        || err "backup mirror FAILED: 写しの処理を実行できません（本体の退避の成功は維持）"
 fi
 
 exit "${STATUS}"
