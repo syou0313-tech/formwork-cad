@@ -30,3 +30,13 @@ GitHubからこの候補と試験を読み戻す。次回、隔離したスク�
 - タイムアウト124はスタブの終了値を注入。実際に45秒待つ試験ではない。通知は一時ファイル生成/解除まで、実通知到達・cron・実Celery出力/対象ノード特定・WSL停止中の外部監視・独立AIレビューは未確認。URL変更通知は既存仕様どおり残る。次の候補は対象workerの識別とCLI応答契約の読み取りレビュー（既存の監視へ実接続はしない）。
 - 6完成条件は全て未、保存済み数量85.2%・不足6491.2㎡・自己指摘約2712〜9184㎡の再測定なし。数量の棚・台帳・描き方変更なし。今回の守りは合成回帰試験に保存。
 再現: `timeout -k 2 25 /usr/bin/python3 docs/verification/2026-11-26-cloud-worker-ping/check_monitor_lifecycle.py scripts/ngrok_url_check.sh`
+
+## 2026-11-26 05:57 JST 開始: 対象workerの識別レビュー（第4回）
+- 実行主体: ChatGPT。残作業20/完成条件4。main dffb1873ccfc8538dd647d1382a83fe6d41fe909 / 基点 8dfea0d8f95780b0d2a03eed56072b172b6337e9、先行4・遅延0。STOP指定2箇所404。AGENTS/HANDOFF/COMPLETION_LINE/PILOT/LESSONS/DRAWING_CONVENTIONS/残作業を取得。完成6条件は全て未。既存棚85.2%・不足6,491.2㎡・自己指摘約2,712〜9,184㎡は再測定なし。
+- 現行の専用枝 scripts/ngrok_url_check.sh (blob 11b0122d51c2acf569333664a8c8a73b04f5cd7f) は終了0と独立pong行を要求するが、送信先を指定しない。別ノードだけの応答でも正常扱いとなり得る。docker-compose.dev.yml (blob 864bbfa535a459135a2a11adf0111041a874f004) のworkerには明示的なhostname/-n指定がなく、WORKER_CONTAINERは障害時のinspectにのみ使う。固定依存celery==5.3.6。実運用で複数workerが同一brokerへ接続している事実は未確認。
+- 固定版一次資料: https://docs.celeryq.dev/en/v5.3.6/reference/cli.html#inspect 、https://github.com/celery/celery/blob/v5.3.6/celery/bin/control.py 、https://docs.celeryq.dev/en/v5.3.6/_modules/celery/app/control.html 、https://docs.celeryq.dev/en/v5.3.6/_modules/celery/utils/nodenames.html 。対象指定なしは全workerへの問い合わせ、destinationで指定可能、inspect JSONはノード名をキーとする応答。応答なしは非0。既定名はcelery@実ホスト名。コンテナ名とノード名を同一と仮定しない。
+- 今回の実測: Bashの現行判定3行をそのまま切り出し、timeoutを関数スタブ化し合成応答を注入。GitHubの現行ソースに同じ3行が含まれることを確認。構文検査0、全体timeout 10秒（kill猶予1秒）。対象のみ正常、別ノードのみ誤正常、両方正常、応答なし非正常、別ノード+終了124非正常。4/5合格・1不一致・終了1。前回14/14の試験は対象の識別を含まない。今回の5件は合成判定試験で、実Celeryや全スクリプトの再実行ではない。
+- 実行環境: cgroup上限4294967296 bytes、開始時518324224 bytes、終了時519548928 bytes、CPU4コア相当、空き約30GiB、Docker/Codex/Claude/Celery CLIなし。実サービス・実DB・顧客図面・本番通信なし。製品コード変更なし。数量の棚・台帳・描き方変更なし。
+- 次: 対象コンテナの実ホスト名に基づくノード名取得（読取専用docker inspect等、実コンテナでの一致は別途確認）または明示ノード名の契約を検討。取得不能・空・不正はbroadcastへフォールバックせず異常/未確認にする。destinationを指定し、終了0かつ構造化応答に対象ノードのok=pongがある場合だけ正常とする。stdout/stderr分離、出力上限、コンテナ再作成時の名前更新、同名衝突、timeout/通知2回/復旧を検証。worker pingはタスク完遂を保証しない。今回の候補修正・実サービス試験・独立AIレビュー・通知到達・WSL停止中の外部監視は未実施。壁/実退避は保留。main/本番は変更しない。
+
+再現: `timeout -k 1 10 bash docs/verification/2026-11-26-cloud-worker-ping/check_worker_identity_review.sh`（今回の未修正判定で終了1が再現されることが目的。実測スクリプトSHA256 92e3f23039628ff1e36e895e52f966a6eae88a32954284a71fd27c21547c54c9）。

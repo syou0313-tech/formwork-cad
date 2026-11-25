@@ -1,0 +1,7 @@
+target_only expected=0 actual=0 PASS
+unrelated_only expected=1 actual=0 FAIL
+target_and_other expected=0 actual=0 PASS
+no_reply expected=1 actual=1 PASS
+wrong_node_nonzero expected=1 actual=1 PASS
+total=5 mismatch=1
+exit=1
