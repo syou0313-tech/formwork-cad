@@ -40,3 +40,12 @@ GitHubからこの候補と試験を読み戻す。次回、隔離したスク�
 - 次: 対象コンテナの実ホスト名に基づくノード名取得（読取専用docker inspect等、実コンテナでの一致は別途確認）または明示ノード名の契約を検討。取得不能・空・不正はbroadcastへフォールバックせず異常/未確認にする。destinationを指定し、終了0かつ構造化応答に対象ノードのok=pongがある場合だけ正常とする。stdout/stderr分離、出力上限、コンテナ再作成時の名前更新、同名衝突、timeout/通知2回/復旧を検証。worker pingはタスク完遂を保証しない。今回の候補修正・実サービス試験・独立AIレビュー・通知到達・WSL停止中の外部監視は未実施。壁/実退避は保留。main/本番は変更しない。
 
 再現: `timeout -k 1 10 bash docs/verification/2026-11-26-cloud-worker-ping/check_worker_identity_review.sh`（今回の未修正判定で終了1が再現されることが目的。実測スクリプトSHA256 92e3f23039628ff1e36e895e52f966a6eae88a32954284a71fd27c21547c54c9）。
+
+## 2026-11-26 06:58 JST 開始: 対象workerの応答照合候補（第5回）
+- ChatGPTの定期ジョブ。条件4/残作業20。main dffb1873ccfc8538dd647d1382a83fe6d41fe909、基点 ba88c4625b53be3bbbe7682e1287e2083bf75c4d、先行5・遅延0。STOP指定2箇所404。共通文書・残作業・前回結果取得。完成6条件は全て未。既存棚85.2%・不足6,491.2㎡・自己指摘約2,712〜9,184㎡は再測定なし。
+- scripts/ngrok_url_check.sh に worker_identity/probe_worker を追加。docker inspectで対象の稼働・ホスト名・ID・起動時刻を取得。Celery既定ノード名に対し control.ping(destination=[node], timeout=5, limit=2) を呼び、未flattenの応答が対象のok=pong一件のみ、終了0、前後のコンテナ情報一致の場合だけ正常。CLIのJSON flattenによる同名応答の消失を避けるため構造化Python APIを使用。取得不能時にbroadcastしない。通知の連続回数・解除・URL判定は維持。ping失敗詳細は固定文で、応答生ログは通知に載せない。
+- 根拠: dev composeはworker名指定なし。Celery 5.3.6の Control.ping の戻り値listと flatten_reply/default_nodename: https://docs.celeryq.dev/en/v5.3.6/_modules/celery/app/control.html と https://docs.celeryq.dev/en/v5.3.6/_modules/celery/utils/nodenames.html 。
+- 実測: 候補helperをBashで実行、timeout/dockerを模擬、内側Pythonを実行してCelery APIだけスタブ化。17/17・終了0、構文検査0（helperのみ）。対象のみ正常、別/混在/重複応答・応答なし/不正・broker例外・終了124・識別不能・再作成/再起動を非正常とする。各試験3秒・全体25秒上限。helper Git blob 897ebde23d58560e0906abf6ac9921e36f6957ca、SHA256 0cf2b02aa574732812ae9736cfb8d76ccfdfda2b7ba2899bd532d8a626342961。試験blob 4ce8a6b6f5e51a7780bce06989b1957e948ff3f4。実行時の入力はhelperのみで全監視スクリプトは今回未実行。固定版Celery/Redis/Docker実接続なし。limit=2での実broker応答収集や同名ノード片方のみ応答を完全排除できるかは未確認。pingはタスク完遂を保証しない。
+- cgroup 4GiB、開始517332992 bytes、終了518283264 bytes、CPU4コア、ディスク空き約30GiB、標準Python 3.13.5。Docker/Codex/Claude CLIなし。顧客データ・実サービス通信・本番・main・課金は未変更。壁/実退避保留。学びは合成回帰試験に保存、数量棚・台帳・描き方は未変更。
+- 次: 旧14ステップの監視ライフサイクル試験を新しい呼出契約へ適応し全体を検証する。旧check_worker_ping.pyとcheck_worker_identity_review.shは当時の判定の履歴であり新候補の合格根拠にしない。実Celery/通知到達/cron/WSL停止中の外部監視/独立レビュー/ローカル同期/Codex・Claude実セッションは未確認。
+- 再現: timeout -k 2 25 /usr/bin/python3 docs/verification/2026-11-26-cloud-worker-ping/check_targeted_worker.py scripts/ngrok_url_check.sh （今回の実測は同一helperの切り出しに対して行った）。

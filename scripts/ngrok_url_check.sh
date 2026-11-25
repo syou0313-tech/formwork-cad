@@ -47,16 +47,44 @@ now() { date '+%Y-%m-%d %H:%M'; }
 #     仲介（Redis）へつながらない状態（当日の kombu / redis-py の不整合）も同じ確認で分かる。
 #     (A)(B) は途中で exit するので、先にこの確認を済ませる。
 # ------------------------------------------------------------
+worker_identity() {
+    local identity
+    identity=$(timeout -k 2 15 docker inspect -f '{{.State.Running}} {{.Config.Hostname}} {{.Id}} {{.State.StartedAt}}' "${WORKER_CONTAINER}" 2>/dev/null) || return 1
+    [[ "${identity}" =~ ^true\ ([a-zA-Z0-9][a-zA-Z0-9.-]{0,252})\ ([0-9a-f]{64})\ ([0-9TZ:.+-]+)$ ]] || return 1
+    printf '%s\n' "${identity}"
+}
+
+probe_worker() {
+    local before after node result
+    before=$(worker_identity) || return 1
+    node="celery@${before#true }"
+    node=${node%% *}
+    # Use the unflattened replies: inspect/CLI can collapse duplicate node names.
+    result=$(timeout -k 5 45 docker exec -i "${BACKEND_CONTAINER}" \
+        timeout -k 5 30 python - "${node}" 2>/dev/null <<'PY'
+import sys
+from src.celery_app import celery_app
+
+node = sys.argv[1]
+replies = celery_app.control.ping(destination=[node], timeout=5, limit=2)
+if replies != [{node: {"ok": "pong"}}]:
+    sys.exit(1)
+print("pong")
+PY
+    ) || return 1
+    [[ "${result}" == pong ]] || return 1
+    after=$(worker_identity) || return 1
+    [[ "${before}" == "${after}" ]]
+}
+
 check_worker() {
     local ping state api_state fails
-    # コンテナの中でも打ち切る（Redis が固まると celery の確認は戻らず、外側の timeout だけでは
-    # API のコンテナ内にプロセスが残り続ける）。docker 自体が固まった時は外側の timeout で戻る。
-    if ping=$(timeout 45 docker exec "${BACKEND_CONTAINER}" \
-        timeout -k 5 30 celery -A src.celery_app:celery_app inspect ping --timeout 5 2>&1 | tail -n 5) &&
-        printf '%s\n' "${ping}" | grep -Eq '^[[:space:]]*pong[[:space:]]*$'; then
+    # 対象コンテナの実ホスト名を毎回取得し、対象だけに応答を要求する。
+    if probe_worker; then
         rm -f "${WORKER_FAILSTATE}" "${ALERT_WORKER}"
         return 0
     fi
+    ping="対象workerの応答または識別を確認できません"
     fails=0
     [ -f "${WORKER_FAILSTATE}" ] && fails=$(cat "${WORKER_FAILSTATE}")
     fails=$((fails + 1))

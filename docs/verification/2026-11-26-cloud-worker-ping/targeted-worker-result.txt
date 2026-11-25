@@ -1,0 +1,20 @@
+helper_sha256=0cf2b02aa574732812ae9736cfb8d76ccfdfda2b7ba2899bd532d8a626342961
+target: PASS rc=0
+other_only: PASS rc=1
+target_and_other: PASS rc=1
+duplicate_name: PASS rc=1
+no_reply: PASS rc=1
+null_reply: PASS rc=1
+wrong_payload: PASS rc=1
+wrong_status: PASS rc=1
+broker_error: PASS rc=1
+timeout_with_pong: PASS rc=1
+inspect_failed: PASS rc=1
+stopped: PASS rc=1
+invalid_hostname: PASS rc=1
+empty_identity: PASS rc=1
+recreated: PASS rc=1
+restarted: PASS rc=1
+post_inspect_failed: PASS rc=1
+17/17 passed
+exit=0

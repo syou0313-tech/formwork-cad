@@ -48,3 +48,9 @@ CONTEXT_MARKER: cad-20261126-cloud-pilot-7f3c91
 - 残作業20/条件4: 対象worker識別のレビュー。基点 8dfea0d8f95780b0d2a03eed56072b172b6337e9。固定版Celery 5.3.6の一次資料と既存compose/monitorを照合。合成判定5件中4件合格、別workerのみ応答で誤正常1件・終了1。製品コード未変更。実Celery/同一brokerの複数worker/cron/通知到達/WSL停止中監視/Codex・Claude実セッション/ローカル同期未確認。
 - 次: ノード名の取得とdestination指定・JSON応答の対象照合を設計し、取得不能時はbroadcastへ戻さず保留/異常とする。証拠 docs/verification/2026-11-26-cloud-worker-ping/README.md、check_worker_identity_review.sh、worker-identity-review-result.txt。壁/実退避は保留。main・本番は変更しない。
 
+
+## 2026-11-26 06:58 JST 開始: クラウド実証第5回（専用枝限定）
+- 完成6条件: 全て未。既存棚85.2%・不足6,491.2㎡・自己指摘約2,712〜9,184㎡は再測定なし。
+- 条件4/残作業20: 対象workerを特定し、構造化ping応答と前後のコンテナ情報を照合する候補修正。基点 ba88c4625b53be3bbbe7682e1287e2083bf75c4d。合成helper試験17/17・終了0、構文0（helperのみ）。監視全体・実Celery/Redis・通知到達・cron・WSL停止中監視・Codex/Claude実セッション・ローカル同期は未確認。
+- 次: 全スクリプトのライフサイクル試験を新契約へ適応。詳細 docs/verification/2026-11-26-cloud-worker-ping/README.md。main・本番・実データ変更なし。壁/実退避保留。
+
