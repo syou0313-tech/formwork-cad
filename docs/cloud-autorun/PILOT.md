@@ -34,3 +34,5 @@ CONTEXT_MARKER: cad-20261126-cloud-pilot-7f3c91
 ## 2026-11-26 04時台 JST の引継ぎ
 - 完成6条件: 全て未。残作業20/条件4のworker ping判定のみ候補修正。基点 61837a8b767fbbf164e54f24bb75b5f8b0a2edce、main dffb1873ccfc8538dd647d1382a83fe6d41fe909。合成判定: 旧4/8・終了1、候補8/8・終了0。証拠と再現試験: docs/verification/2026-11-26-cloud-worker-ping/README.md。
 - 実Celery、通知・cron、WSL停止中監視、独立AIレビュー、全スクリプト試験は未確認。main/本番/数量は変更しない。次は全スクリプトの隔離検証。壁・実退避の作業は保留。Codex/Claude実行は未確認。
+
+- 保存時の初回読戻し不一致を検出し訂正コミットを作成。初回は不合格、訂正の読戻しを要する。詳細は同README。
