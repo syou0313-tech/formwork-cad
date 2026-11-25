@@ -1,0 +1,5 @@
+helper_sha256=0cf2b02aa574732812ae9736cfb8d76ccfdfda2b7ba2899bd532d8a626342961
+actual_target_only: expected=0 actual=0
+same_name_other_only: expected=1 actual=0
+FAIL: indistinguishable reply accepted
+exit=1

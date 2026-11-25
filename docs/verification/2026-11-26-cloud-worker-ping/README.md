@@ -59,3 +59,13 @@ GitHubからこの候補と試験を読み戻す。次回、隔離したスク�
 - 次: 実Celery/Redisなしで確認可能な範囲で監視契約のレビュー（同名ノードの片方だけが応答する場合・実コンテナのノード名契約を整理）。実通知到達、cron、WSL停止中の外部監視、実サービス接続、独立AIレビュー、Codex/Claude実セッション、ローカル同期は未確認。壁/実退避は保留。証拠 docs/verification/2026-11-26-cloud-worker-ping/README.md。
 
 再現: `timeout -k 2 25 /usr/bin/python3 docs/verification/2026-11-26-cloud-worker-ping/check_targeted_lifecycle.py scripts/ngrok_url_check.sh`。結果は同ディレクトリ targeted-lifecycle-result.txt。前回の14ステップ試験は旧契約の履歴として残す。今回は新規の20ステップ試験であり、独立20件の単体試験や実運用の成功を意味しない。タイムアウトは終了値124の注入で、実45秒待機の検証ではない。
+
+
+## 2026-11-26 08:58 JST 開始: クラウド実証第7回・同名worker単独応答の識別限界
+- 正解との差: 保存済み棚85.2%・不足6,491.2㎡・自己指摘約2,712〜9,184㎡。再測定なし。完成6条件: 1〜6全て未。
+- 実行主体ChatGPT定期ジョブ。条件4/残作業20の読み取りレビューと局所再現のみ。main dffb1873ccfc8538dd647d1382a83fe6d41fe909、基点 682264aea0d50cd08d4561a03c0f8181b9a940c1、先行7・遅延0。STOP指定2箇所404。共通文書取得、壁/実退避保留。別担当のローカル未push状態は確認不能。
+- 現行監視はDocker inspectの稼働/hostname/ID/起動時刻の前後一致と、指定ノード名の未flattenのpong一件を確認する。composeは明示ノード名なし。対象コンテナがrunningのままCeleryの応答不能になり、別workerだけが同じノード名で応答すると観測情報が同一になる。2件応答の検出は単独応答の実体認証ではない。
+- 実測: GitHubの監視blob 0ed2b6e9a9a62f230eb60fbcd4489a87998a6108 から表示されたhelperを切り出し、前回保存済みSHA256 0cf2b02aa574732812ae9736cfb8d76ccfdfda2b7ba2899bd532d8a626342961 およびblob 897ebde23d58560e0906abf6ac9921e36f6957ca と一致。helper構文0。Bashと内側Python本体を実行しDocker/timeout/Celeryをスタブ。外部の正解ラベルだけ異なる2ケースで同じ入力と出力を比較。対象のみは期待0・実0、同名の別workerのみは期待1・実0。1/2、終了1（意図した識別限界の再現）。実brokerでこの状況が発生したという証拠ではない。
+- 試験 check_same_name_limit.py の実測blob b39aad27f309eea933392f1fef43646c2e404fab。結果 same-name-limit-result.txt。実測コマンドは timeout -k 1 10 /usr/bin/python3 check_same_name_limit.py helper.sh（helperのみ）。全体版での再現は同ディレクトリのスクリプトへ scripts/ngrok_url_check.sh を引数指定。現時点の終了1は期待するレビュー結果であり合格テストとして数えない。
+- 実行前メモリ555331584 bytes、後555610112 bytes、上限4294967296 bytes、CPU4コア相当、空き約30GiB、Python 3.13.5。各子3秒、全体10秒/kill猶予1秒。Docker/Celery/Codex/Claude CLIなし。製品コード、main、本番、課金、顧客データ変更なし。数量棚・台帳・描き方変更なし。学びは再現試験に保存。
+- 次: 同名衝突の実運用リスクと固定版の隔離検証の要件を評価。コンテナ単位の一意なノード名を起動時に保証する案、broker分離の確認、必要ならインスタンス固有の応答識別情報をローカルの期待値と照合する案を比較する。単なるping追加・再試行・応答数上限増加では観測同一性を解けない。既存compose・起動規則変更は未着手。実Celery/Redis、実通知到達、cron、WSL停止中監視、独立AIレビュー、Codex/Claude実セッション、ローカル同期は未確認。
