@@ -1,0 +1,23 @@
+source_blob=0ed2b6e9a9a62f230eb60fbcd4489a87998a6108
+healthy_initial: PASS
+wrong_worker_first_failure: PASS
+timeout_second_failure: PASS
+duplicate_third_failure: PASS
+worker_recovery: PASS
+identity_missing_first_failure: PASS
+restart_second_failure: PASS
+worker_recovery_after_restart: PASS
+broker_error: PASS
+bad_reply: PASS
+worker_recovery_after_bad_reply: PASS
+health_failure_1: PASS
+health_failure_2: PASS
+health_recovery: PASS
+url_change: PASS
+saved_origin_failure: PASS
+both_fail: PASS
+both_recover: PASS
+no_url_worker_failure: PASS
+no_url_worker_recovery: PASS
+20/20 passed; 0 failed
+exit=0

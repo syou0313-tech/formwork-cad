@@ -49,3 +49,13 @@ GitHubからこの候補と試験を読み戻す。次回、隔離したスク�
 - cgroup 4GiB、開始517332992 bytes、終了518283264 bytes、CPU4コア、ディスク空き約30GiB、標準Python 3.13.5。Docker/Codex/Claude CLIなし。顧客データ・実サービス通信・本番・main・課金は未変更。壁/実退避保留。学びは合成回帰試験に保存、数量棚・台帳・描き方は未変更。
 - 次: 旧14ステップの監視ライフサイクル試験を新しい呼出契約へ適応し全体を検証する。旧check_worker_ping.pyとcheck_worker_identity_review.shは当時の判定の履歴であり新候補の合格根拠にしない。実Celery/通知到達/cron/WSL停止中の外部監視/独立レビュー/ローカル同期/Codex・Claude実セッションは未確認。
 - 再現: timeout -k 2 25 /usr/bin/python3 docs/verification/2026-11-26-cloud-worker-ping/check_targeted_worker.py scripts/ngrok_url_check.sh （今回の実測は同一helperの切り出しに対して行った）。
+
+
+## 2026-11-26 07:57 JST 開始: クラウド実証第6回（専用枝限定）
+- 完成6条件: 1〜6全て未。保存済み棚85.2%・不足6,491.2㎡・自己指摘約2,712〜9,184㎡は再測定なし。
+- 条件4/残作業20: 前回の対象worker監視候補を全スクリプトで合成検証。main dffb1873ccfc8538dd647d1382a83fe6d41fe909、基点 4b48abda10bcb5bb47802545ca9c8d04aefd487c（先行6・遅延0）。STOP指定2箇所404、共通指示を取得。実行主体はChatGPT定期ジョブ。製品コード追加変更なし。
+- GitHub取得の監視スクリプトblob 0ed2b6e9a9a62f230eb60fbcd4489a87998a6108 と一時環境の実行ソースのblobが一致。構文検査0、状態を引き継ぐ20ステップ全て合格・終了0。別workerのみ、timeout124、重複応答、識別不能、再起動、broker例外、不正応答で正常とせず、連続2回で通知生成、復旧で解除。API503/000・URL変更/保存URL再利用・URL不明時のworker監視も確認。実Docker/Celery/Redis/HTTPの代わりに合成コマンドとAPIを使用し、監視内のPython本体は実行。実サービス通信なし。試験blob 554692028bbd2265a36fdd3c7418f5ed5775f013。各実行4秒、全体25秒・kill猶予2秒。
+- リソース実測: cgroup上限4294967296 bytes、開始518148096 bytes、終了518213632 bytes、CPU4コア相当、空き約30GiB、Python 3.13.5。Docker/Codex/Claude CLIなし。重い処理・顧客データ・本番・main・課金への変更なし。学びは既存検証ディレクトリの回帰試験に保存、数量棚・台帳・描き方変更なし。
+- 次: 実Celery/Redisなしで確認可能な範囲で監視契約のレビュー（同名ノードの片方だけが応答する場合・実コンテナのノード名契約を整理）。実通知到達、cron、WSL停止中の外部監視、実サービス接続、独立AIレビュー、Codex/Claude実セッション、ローカル同期は未確認。壁/実退避は保留。証拠 docs/verification/2026-11-26-cloud-worker-ping/README.md。
+
+再現: `timeout -k 2 25 /usr/bin/python3 docs/verification/2026-11-26-cloud-worker-ping/check_targeted_lifecycle.py scripts/ngrok_url_check.sh`。結果は同ディレクトリ targeted-lifecycle-result.txt。前回の14ステップ試験は旧契約の履歴として残す。今回は新規の20ステップ試験であり、独立20件の単体試験や実運用の成功を意味しない。タイムアウトは終了値124の注入で、実45秒待機の検証ではない。
