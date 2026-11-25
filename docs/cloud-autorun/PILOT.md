@@ -36,3 +36,9 @@ CONTEXT_MARKER: cad-20261126-cloud-pilot-7f3c91
 - 実Celery、通知・cron、WSL停止中監視、独立AIレビュー、全スクリプト試験は未確認。main/本番/数量は変更しない。次は全スクリプトの隔離検証。壁・実退避の作業は保留。Codex/Claude実行は未確認。
 
 - 保存時の初回読戻し不一致を検出し訂正コミットを作成。初回は不合格、訂正の読戻しを要する。詳細は同README。
+
+## 2026-11-26 04:56 JST 開始: クラウド実証第3回（専用枝限定）
+- 完成6条件: 1〜6全て未。既存棚85.2%・不足6,491.2㎡・自己指摘約2,712〜9,184㎡は再測定なし。
+- ChatGPTによる残作業20/条件4の全スクリプト合成試験。基点 32c1c84a51efed7db17dc2c61c59633ff4853c2f、main dffb1873ccfc8538dd647d1382a83fe6d41fe909。旧11/14・終了1、候補14/14・終了0。製品コードは変更なし。初回試験の4秒タイムアウトも記録。実Celery・cron・通知到達・WSL停止中監視、Codex/Claude実セッション、ローカル同期未確認。
+- 次: 対象worker識別とCLI契約のレビュー。壁/実退避は保留。詳細は docs/verification/2026-11-26-cloud-worker-ping/README.md、docs/cloud-autorun/PILOT.md。main・本番は変更しない。
+
