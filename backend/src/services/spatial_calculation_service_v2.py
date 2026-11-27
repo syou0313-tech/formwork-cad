@@ -70,6 +70,7 @@ from src.services.calculation_constants import (
 from src.services.calculation_staleness import (
     clear_stale,
     is_stale,
+    mark_stale,
     mark_stale_if_clear,
 )
 
@@ -271,34 +272,36 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     async def apply_auto_healing(db: AsyncSession, project_id: UUID) -> dict:
-        """Phase 2 Task 1: Auto-Healing (通り芯アンカー・ヒーリング)
+        """座標補正ボタン: 通り芯から 10mm 以内の部材を通り芯へ寄せる（X/Y だけ。**Z は一切触らない**）
 
-        X/Y の通り芯スナップだけを行う。**Z は一切触らない**（2026-08-02 段階2）。
-        旧実装は「f.elevation > 1.0 かつ pos_z < elevation - 1.0 なら pos_z に elevation を
-        足す」という推測的なZ自動治癒を含んでいた。Z基準が未定義だった時代の名残で、
-        実行のたびに一部の部材だけ絶対Zへ化ける＝二重加算の発生源だった。
-        pos_z は階内相対で格納する（spatial_queries.py 冒頭の規約）と決めたため、
-        座標を推測で書き換える処理は不要かつ有害なので削除した。
+        寄せない部材（偏心・固定・確定済みなど）は sq.SNAP_TO_GRID_X / Y の注記。2026-11-28（決定 15 の ①）に、
+        (1) 寄せる部材をその条件で絞り、(2) 寄せた後の 2D の形を通常の再計算と同じ同期
+        （refresh_derived_polygons_for_algorithm）で作り直し（旧版の generate_polygons_from_params は
+        案件の全部材の形を矩形に置き換え、固定した L 形の床も四角にした）、(3) 部材を動かしたら
+        積算の保存値が古いと示すようにした（旧版は動かしても印を立てず、古い数量が新しい位置の物に見えた）。
+
+        Z の旧実装（「f.elevation > 1.0 かつ pos_z < elevation - 1.0 なら pos_z に elevation を足す」推測の
+        Z 自動治癒）は 2026-08-02 に削除した。pos_z は階内相対（spatial_queries.py 冒頭の規約）。
         """
-        logger.info(f"Applying Auto-Healing (grid snap X/Y only) for project {project_id}")
-
-        # Grid Snapping (X, Y)
-        await db.execute(sq.SNAP_TO_GRID_X, {"project_id": project_id})
-
-        await db.execute(sq.SNAP_TO_GRID_Y, {"project_id": project_id})
-        await db.commit()
-
-        # Regenerate geometry
-        await SpatialCalculationServiceV2.generate_polygons_from_params(db, project_id)
-        await SpatialCalculationServiceV2.generate_solids(db, project_id)
-
-        return {"healed": True}
+        logger.info(f"Applying grid snap X/Y for project {project_id}")
+        moved: set[str] = set()
+        for statement in (sq.SNAP_TO_GRID_X, sq.SNAP_TO_GRID_Y):
+            result = await db.execute(statement, {"project_id": project_id})
+            moved.update(str(row[0]) for row in result.fetchall())
+        if moved:
+            await mark_stale(db, project_id, f"座標補正で {len(moved)} 個の部材を通り芯へ寄せた")
+            # 形の同期と立体は同じ取引で確定する（generate_solids が commit する）
+            await SpatialCalculationServiceV2.refresh_derived_polygons_for_algorithm(db, project_id)
+            await SpatialCalculationServiceV2.generate_solids(db, project_id)
+        else:
+            await db.commit()
+        return {"healed": bool(moved), "snapped_count": len(moved)}
 
     @staticmethod
     async def apply_nudge(db: AsyncSession, project_id: UUID) -> int:
-        """Alias for apply_auto_healing (Router compatibility)"""
+        """座標補正ボタンの入口。寄せた部材の数を返す（画面の「N 個の部材をスナップしました」）"""
         res = await SpatialCalculationServiceV2.apply_auto_healing(db, project_id)
-        return 1 if res.get("healed") else 0
+        return int(res["snapped_count"])
 
     @staticmethod
     async def apply_auto_snap(db: AsyncSession, project_id: UUID) -> dict:

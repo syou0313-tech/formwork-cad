@@ -270,3 +270,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-27T20:24:51	w4d11	31c56bc	dirty	0	25.2	240 passed, 2 warnings in 17.51s
 2026-11-27T21:03:17	w4d12	fea829e	dirty	0	58.1	171 passed, 2 warnings in 49.33s
 2026-11-28T06:43:14	first-run	0743f81	clean	0	128.8	初回の通し clicks=19 inputs=4
+2026-11-27T23:08:01	nudge1	a2502f8	dirty	1	7.4	1 failed, 2 warnings in 1.36s
+2026-11-27T23:10:29	nudge2	a2502f8	dirty	0	71.8	64 passed, 2 warnings in 65.57s (0:01:05)

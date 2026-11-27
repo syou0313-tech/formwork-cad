@@ -795,19 +795,12 @@ def precedes_sql(first: str, second: str) -> str:
 # 「f.elevation > 1.0 かつ pos_z < elevation - 1.0 なら pos_z に elevation を足す」という
 # 推測的な条件付き加算で、Z基準が未定義だったことの証拠そのもの。
 # pos_z は階内相対（モジュール冒頭の規約）と決めたので、座標を推測で書き換える必要はない。
-SNAP_TO_GRID_X = text("""
-    UPDATE members SET pos_x = g.coordinate, grid_id_x = g.id, is_snapped = true
-    FROM floors f JOIN grids g ON f.id = g.floor_id
-    WHERE members.floor_id = f.id AND f.project_id = :project_id AND g.axis_type = 'X'
-      AND ABS(members.pos_x - g.coordinate) <= 0.100 AND ABS(members.pos_x - g.coordinate) > 0.000001
-""")
+# 座標補正ボタン（/api/spatial-calc/nudge）が寄せる幅。画面の確認の文「通り芯から10mm以内」と同じ。
+# 旧版は 0.100（100mm）で、文と食い違い、50mm の偏心も黙って消した（2026-11-28・決定 15 の ①）。
+SNAP_TOLERANCE_M = 0.010
 
-SNAP_TO_GRID_Y = text("""
-    UPDATE members SET pos_y = g.coordinate, grid_id_y = g.id, is_snapped = true
-    FROM floors f JOIN grids g ON f.id = g.floor_id
-    WHERE members.floor_id = f.id AND f.project_id = :project_id AND g.axis_type = 'Y'
-      AND ABS(members.pos_y - g.coordinate) <= 0.100 AND ABS(members.pos_y - g.coordinate) > 0.000001
-""")
+
+# 寄せる SQL（SNAP_TO_GRID_X / SNAP_TO_GRID_Y）は MEMBER_WRITABLE_PREDICATE の後に置く。
 
 # === Geometry Generation ===
 # 寸法入力は1mm単位でも、中心座標は奇数mm寸法の半分（0.5mm）になり得る。
@@ -1196,6 +1189,51 @@ MEMBER_WRITABLE_PREDICATE_M = (
     "COALESCE(m.is_locked, false) = false"
     " AND COALESCE(m.is_locked_by_approval, false) = false"
 )
+
+# === 座標補正ボタン（/api/spatial-calc/nudge）: 通り芯から SNAP_TOLERANCE_M 以内の部材を通り芯へ寄せる ===
+# 寄せない部材（2026-11-28・決定 15 の ①・決定 14 (a)「読めた寄りの寸法つき」の偏心は正しい位置）:
+#   - 読めた偏心がある（offset_x / offset_y が 0 でない。取込が図面の寄りの寸法をここへ写す）
+#   - 人の固定・承認の固定（MEMBER_WRITABLE_PREDICATE_M）・確定済み・削除済み
+#   - 別の通り芯に結び付いている（grid_id が別の通り芯）
+#   - 幅の中に同じ向きの通り芯が 2 本以上ある（どちらへ寄せるか決まらない）
+# 旧版はどれも見ず、100mm 以内の全部材を寄せていた。寄せた部材の id を返す（画面の「N 個」）。
+SNAP_TO_GRID_X = text(f"""
+    UPDATE members m SET pos_x = g.coordinate, grid_id_x = g.id, is_snapped = true
+    FROM floors f JOIN grids g ON f.id = g.floor_id
+    WHERE m.floor_id = f.id AND f.project_id = :project_id AND g.axis_type = 'X'
+      AND ABS(m.pos_x - g.coordinate) <= {SNAP_TOLERANCE_M}
+      AND ABS(m.pos_x - g.coordinate) > 0.000001
+      AND {MEMBER_WRITABLE_PREDICATE_M}
+      AND COALESCE(m.is_confirmed, false) = false
+      AND COALESCE(m.is_deleted, false) = false
+      AND ABS(COALESCE(m.offset_x, 0.0)) <= 0.000001
+      AND (m.grid_id_x IS NULL OR m.grid_id_x = g.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM grids other
+          WHERE other.floor_id = g.floor_id AND other.axis_type = g.axis_type AND other.id <> g.id
+            AND ABS(m.pos_x - other.coordinate) <= {SNAP_TOLERANCE_M}
+      )
+    RETURNING m.id
+""")
+
+SNAP_TO_GRID_Y = text(f"""
+    UPDATE members m SET pos_y = g.coordinate, grid_id_y = g.id, is_snapped = true
+    FROM floors f JOIN grids g ON f.id = g.floor_id
+    WHERE m.floor_id = f.id AND f.project_id = :project_id AND g.axis_type = 'Y'
+      AND ABS(m.pos_y - g.coordinate) <= {SNAP_TOLERANCE_M}
+      AND ABS(m.pos_y - g.coordinate) > 0.000001
+      AND {MEMBER_WRITABLE_PREDICATE_M}
+      AND COALESCE(m.is_confirmed, false) = false
+      AND COALESCE(m.is_deleted, false) = false
+      AND ABS(COALESCE(m.offset_y, 0.0)) <= 0.000001
+      AND (m.grid_id_y IS NULL OR m.grid_id_y = g.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM grids other
+          WHERE other.floor_id = g.floor_id AND other.axis_type = g.axis_type AND other.id <> g.id
+            AND ABS(m.pos_y - other.coordinate) <= {SNAP_TOLERANCE_M}
+      )
+    RETURNING m.id
+""")
 
 # === Update Formwork Results ===
 UPDATE_FORMWORK_RESULT = text(f"""
