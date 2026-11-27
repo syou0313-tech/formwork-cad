@@ -128,8 +128,13 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   積算式 A（estimation_service・bottom_formwork・formwork_result・jis_round）はどれも使わない。効くのは形の計算 B の
 #   補正層（spatial_calculation_service_v2）で、既定（引く）の数量は変わらない。孤立した直方体の照合の結果は変わらない。
 #   仕様書 formwork_calculation_explanation.md は 2.3d（この設定の 1 節）を足しただけ（RULE_DOCUMENTS の指紋を更新）。
+# 2026-11-28（読取のハーネスの段 1 の (3)・W4）estimation_service.py を見直して更新: calculate_project の入口で、
+#   天端を読めないまま 0 で置いた部材（value_sources.placed_zero_tops）を、図面との対応が未解決の部材と同じ見送りの
+#   一覧（evidence_errors）に足す数行と、その部材の下面の理由の記号を「図面との対応が未解決」でなく計算の入力の不足にする
+#   1 行だけ（階ごとには外さない）。部材の式・しきい値・丸めは変えていない。
+#   この照合は読みの記録の無い孤立した直方体を測るので（候補にならない）結果は変わらない。
 _CODE = {
-    "services/estimation_service.py": "3a668ba2ccb5fd38265444e92672194f888b54296a8f45359a443297c474b6d7",
+    "services/estimation_service.py": "5e5a95759fb994d424367358d5a3a1e7efd4b151d80b1b711efe7ffcfa9a2c78",
     "services/calculation_constants.py": "4c9937c7815fe14da106d26e267dfaf9b159be50695bdad8a9ac491ca535db19",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

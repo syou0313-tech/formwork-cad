@@ -346,7 +346,8 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
     from src.services.member_evidence_review import PLACEHOLDER_NAMES, SETTLED_IN_REVIEW
-    from src.services.quantity_validation import calculation_row_errors, evidence_quantity_errors, skipped_for_evidence
+    from src.services.quantity_validation import (calculation_row_errors, evidence_quantity_errors, skipped_for_evidence,
+                                                  skipped_for_unknown_top)
 
     evidence = evidence_quantity_errors(rows, statuses)
     failed = {str(row["id"]) for row in rows if calculation_row_errors(row)}
@@ -360,6 +361,11 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     broken = {str(row["id"]) for row in rows if str(row["id"]) in failed - without_dimensions and not skipped_for_evidence(row)
               and not (stale and not row["is_locked"] and row["b_error_reason"] is None and (
                   row["a_reason_type"] != "error" or (row["a_reason"] or "").startswith("計算スキップ: ")))}
+    # 天端が不明で外した部材は、要再計算の間も、今も天端が 0 のまま（読取確認で入れていない）なら直す所に数える
+    # （前の積算の理由だけで外すと、ほかの部材を直した後に「積算するだけ」と案内し、1 本ずつ積算が要る・2026-11-28 レビュー）
+    from src.services.value_sources import left_at_zero_now
+    broken |= {str(row["id"]) for row in rows if str(row["id"]) in failed and skipped_for_unknown_top(row)
+               and left_at_zero_now(row)}
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
            or statuses[str(row["id"])].get("quantity_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る
@@ -374,7 +380,9 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
         issues = state.get("evidence_review", {}).get("issues", [])
         unnamed = (str(row["name"] or "").strip() in PLACEHOLDER_NAMES       # 読取確認に符号の欄は無い
                    and any(i.get("code") == "name" and not i.get("resolved") for i in issues))
-        return (not row["is_locked"] and row["type"] != "STR" and str(row["id"]) not in broken and not unnamed
+        # 天端が不明で外した部材は、読取確認で天端を入れれば入る（その部材自身の計算の失敗ではない・W4 の (3)）
+        return (not row["is_locked"] and row["type"] != "STR"
+                and (str(row["id"]) not in broken or skipped_for_unknown_top(row)) and not unnamed
                 and all(i.get("resolution_kind") == "typed_input"
                         or (i.get("code") in SETTLED_IN_REVIEW and row["source_drawing_id"] and row["source_page"])
                         for i in issues))

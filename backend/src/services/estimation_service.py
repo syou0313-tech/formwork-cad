@@ -1032,6 +1032,15 @@ class EstimationService:
             for item in inputs
         }
         evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
+        # 天端を読めないまま 0 で置いた部材（値の契約の「不明」）は、その部材だけ計算から外し、理由を残す
+        # （2026-11-28・読取のハーネスの段 1 の (3)）。同じ階のほかの部材は止めない。積算式 A の隣としても使わない
+        # （未解決の仮形状と同じ）。形の計算 B の隣の扱いは変えない（依存する部材の絞り込みは段 1 の (4)）
+        from src.services.quantity_validation import UNKNOWN_TOP_PENDING
+        from src.services.value_sources import placed_zero_tops
+        unknown_tops = await placed_zero_tops(db, project_id, settings_row.settings if settings_row else None, inputs)
+        floor_pending = set(evidence_errors)
+        for unknown_id in unknown_tops:
+            evidence_errors.setdefault(unknown_id, []).append(UNKNOWN_TOP_PENDING)
 
         # 最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで（2026-11-14・基準 第4編第1章第2節(2)）。
         # 形の計算（B）と同じ部品で柱の下端を決め、計算の時だけ高さを差し替えた写しで測る（部材の値は書き換えない）。
@@ -1094,7 +1103,7 @@ class EstimationService:
                         reasons=[f"計算スキップ: {guidance}"], has_error=True,
                         bottom_formwork=bottom_formwork('formula_a', unavailable=(
                             'DIMENSIONS_MISSING' if missing else
-                            'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
+                            'INPUT_EVIDENCE_UNRESOLVED' if mid in floor_pending else 'CALCULATION_ERROR')),
                     )
                     # 型枠区分を反映
                     ft = getattr(m, "formwork_type", None)

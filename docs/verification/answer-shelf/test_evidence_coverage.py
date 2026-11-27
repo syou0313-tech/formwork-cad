@@ -86,7 +86,9 @@ class EvidenceCoverage(unittest.TestCase):
         member["ai"].update(level_source="unresolved")
         member["ai"]["derived"]["pos_z"] = 0.0
         self.assertTrue(V.left_at_zero(member, kinds(member)))
-        self.assertTrue(V.left_at_zero(beam(pos_z=0.0, ai=None), kinds(beam(pos_z=0.0, ai=None))))
+        # 読みの記録が何も無い部材（値だけで入れた部材）の 0 は「読めないまま」ではない（2026-11-28・W4 の (3)）
+        self.assertFalse(V.left_at_zero(beam(pos_z=0.0, ai=None), kinds(beam(pos_z=0.0, ai=None))))
+        self.assertFalse(V.left_at_zero(beam(pos_z=0.0, ai={}), kinds(beam(pos_z=0.0, ai={}))))
         self.assertFalse(V.left_at_zero(beam(), kinds(beam())))
         stated = beam(pos_z=0.0)
         stated["ai"]["derived"]["pos_z"] = 0.0

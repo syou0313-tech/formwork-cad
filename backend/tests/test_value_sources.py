@@ -296,8 +296,12 @@ class TestState:
         assert member_sources(member, Records())["level"]["state"] == "answer"
 
     def test_member_without_a_reading_left_at_zero(self):
-        level = member_sources(beam(ai=None, pos_z=0.0), Records())["level"]
-        assert (level["state"], level["state_reason"]) == ("unknown", "placed_zero")
+        """読みの無い部材（値だけで入れた部材）の 0 は、不明のまま。ただし「読めないまま置いた 0」ではなく出どころが無い値
+        （2026-11-28・W4 の (3)。計算から外すのは読めないまま置いた 0 だけ）。ai_extracted が {} の部材も同じ"""
+        for ai in (None, {}):
+            from src.services.value_sources import ai_view
+            level = member_sources(beam(ai=ai_view(ai), pos_z=0.0), Records())["level"]
+            assert (level["state"], level["state_reason"]) == ("unknown", "no_evidence")
 
     def test_default_keeps_its_name(self):
         member = beam()

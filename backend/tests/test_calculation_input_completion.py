@@ -31,8 +31,8 @@ async def seed(db, organization, user, specifications):
     project = Project(id=uuid4(), organization_id=organization.id, created_by=user.id,
                       name="input completion", settings={"edge_face_policy": "exclude"})
     floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
-    members = [Member(id=uuid4(), floor_id=floor.id, pos_x=20*i, pos_y=0, pos_z=0,
-                      **spec) for i, spec in enumerate(specifications)]
+    members = [Member(**{"id": uuid4(), "floor_id": floor.id, "pos_x": 20*i, "pos_y": 0, "pos_z": 0, **spec})
+               for i, spec in enumerate(specifications)]
     db.add_all([project, floor, *members])
     await db.commit()
     return project, members
@@ -111,7 +111,9 @@ async def test_high_confidence_ai_is_reported_as_unconfirmed_candidate(
 ):
     db = async_db_session
     project, _ = await seed(db, test_organization, test_user, [dict(
-        type="COL", name="AI C1", width=1, depth=1, height=3,
+        # 床から立つ柱（中心 1.5）。読みのある部材の中心を 0 のまま置くと「天端を読めないまま 0」で計算から外れる
+        # （2026-11-28・W4 の (3)・tests/test_unknown_top_gate.py）。この試験が見るのは未確認の候補の数え方
+        type="COL", name="AI C1", width=1, depth=1, height=3, pos_z=1.5,
         confidence_score=.99, is_confirmed=True,
         ai_extracted={"plan_read":{"name":"AI C1","type":"COL"},"height_source":"declared"})])
     result = await EstimationService.calculate_project(db, project.id)

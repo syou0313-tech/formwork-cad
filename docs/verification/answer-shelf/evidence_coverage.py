@@ -195,10 +195,25 @@ def measure(ask, pid):
     return found
 
 
+def read_from_drawing(ai):
+    """図面から読んだ部材か（製品の value_sources.was_read と同じ項目を見る: 高さ・寸法の読み・断面リスト・伏図の根拠・
+    符号の文字・位置・寸法の読み。名前・確からしさ・図面の文字の候補だけの記録は読みに数えない）"""
+    def filled(value):
+        return value not in (None, "", {}, [])
+    evidence = ai.get("input_evidence") if isinstance(ai.get("input_evidence"), dict) else {}
+    plan = ai.get("plan_read") if isinstance(ai.get("plan_read"), dict) else {}
+    return (any(filled(ai.get(key)) for key in ("derived", "level_source", "height_source", "schedule_evidence"))
+            or filled(plan.get("input_evidence"))
+            or any(filled(evidence.get(key)) for key in ("field_readings", "placement", "source_text")))
+
+
 def left_at_zero(member, got):
-    """天端が読めないまま 0 で置かれ、人の答えも無い部材（印の無い既定・読取のハーネスの合格の線は 0）"""
+    """天端が読めないまま 0 で置かれ、人の答えも無い部材（印の無い既定・読取のハーネスの合格の線は 0）。
+    読みの記録が何も無い部材（値だけで入れた部材）の 0 は数えない（2026-11-28・W4 の (3)。製品はこの部材を計算から外す）"""
+    ai = member.get("ai") or {}
     return (got.get("level") in ("none", "box_only") and member.get("pos_z") is not None and float(member["pos_z"]) == 0.0
-            and (member.get("ai") or {}).get("level_source") in (None, "unresolved"))
+            and ai.get("level_source") in (None, "unresolved")
+            and read_from_drawing(ai))
 
 
 def summary(found, areas):

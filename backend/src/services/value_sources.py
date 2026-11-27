@@ -367,13 +367,25 @@ def _level(member: Mapping[str, Any], records: Records, ai: Mapping[str, Any]) -
     return entered
 
 
+_READ_KEYS = ("derived", "level_source", "height_source", "schedule_evidence", "plan_evidence")
+
+
+def was_read(ai: Any) -> bool:
+    """図面から読んだ部材か（取込の読みの記録がある）。値だけで入れた部材（人・道具が数字を入れた部材）の 0 は、
+    「読めないまま置いた 0」ではない（2026-11-28・W4 の (3)。ai_extracted が {} でも ai_view は鍵だけの形を返すので、中身で見る）"""
+    ai = _dict(ai)
+    return any(ai.get(key) not in (None, "", {}, []) for key in _READ_KEYS) or any(
+        item not in (None, "", {}, []) for item in _dict(ai.get("input_evidence")).values())
+
+
 def _unknown_reason(member: Mapping[str, Any], ai: Mapping[str, Any], field: str, item: Mapping[str, Any]) -> str | None:
     """不明の理由（不明でなければ None）"""
     if KIND_STATES[item["kind"]] != "unknown":
         return None
     if item["value_m"] is None or (field != "level" and item["value_m"] <= 0):
         return "empty"
-    if field == "level" and _number(member.get("pos_z")) == 0 and ai.get("level_source") in (None, "unresolved"):
+    if (field == "level" and _number(member.get("pos_z")) == 0 and ai.get("level_source") in (None, "unresolved")
+            and was_read(ai)):
         return "placed_zero"       # 読取の検査「天端が読めていません」（reading_checks）と同じ見分け
     return "no_evidence"
 
@@ -424,6 +436,46 @@ def member_sources(member: Mapping[str, Any], records: Records) -> dict[str, dic
         item.update(state=contract.state, state_label=STATE_LABELS[contract.state], gaps=contract.gaps,
                     state_notes=contract.reasons,
                     state_reason=_unknown_reason(member, ai, field, item) or (None if contract.known else "invalid"))
+    return found
+
+
+def _zero_top_view(member: Any) -> dict[str, Any] | None:
+    """天端を読めないまま 0 で置いた候補（操作の記録を見る前の判定）なら、出どころの判定に渡す形。違えば None"""
+    def get(key: str) -> Any:
+        return member.get(key) if isinstance(member, Mapping) else getattr(member, key, None)
+    if get("is_locked") or get("is_locked_by_approval"):
+        return None
+    view = member_view(member)
+    ai = _dict(view["ai"])
+    if _number(view.get("pos_z")) == 0 and ai.get("level_source") in (None, "unresolved") and was_read(ai):
+        return view
+    return None
+
+
+def left_at_zero_now(member: Any) -> bool:
+    """今も天端が読めないまま 0 か（DB を読まない・積算準備の案内が、要再計算の間に使う。人が 0 に直した操作の記録は見ない）"""
+    view = _zero_top_view(member)
+    return view is not None and _unknown_reason(view, _dict(view["ai"]), "level", _level(view, Records(), _dict(view["ai"]))) == "placed_zero"
+
+
+async def placed_zero_tops(db: AsyncSession, project_id: UUID, settings: Mapping[str, Any] | None,
+                           members: Iterable[Any]) -> set[str]:
+    """計算の入口（2026-11-28・読取のハーネスの段 1 の (3)）: 天端を読めないまま 0 で置いた部材の番号。
+
+    判定は上の出どころ（_level と _unknown_reason の placed_zero）と同じ。人が数量を固定した部材（手動・承認の凍結）は、
+    人の答えとして外さない。候補（0 の天端・図面から読んだ部材・高さの読みが無い）が無ければ DB を読まない。
+    人が天端を 0 に直した操作の記録・見張りの直しがあれば、人の答えとして外さない（操作の記録は候補の部材だけ読む）
+    """
+    candidates = {str(view["id"]): view for view in map(_zero_top_view, members) if view is not None}
+    if not candidates:
+        return set()
+    params = {"pid": project_id, "ids": [UUID(key) for key in candidates]}
+    records = Records(settings, [_plain(row, ("old", "new")) for row in (await db.execute(_LOGS_SQL, params)).mappings()])
+    found = set()
+    for key, view in candidates.items():
+        item = _level(view, records, _dict(view["ai"]))
+        if _unknown_reason(view, _dict(view["ai"]), "level", item) == "placed_zero":
+            found.add(key)
     return found
 
 

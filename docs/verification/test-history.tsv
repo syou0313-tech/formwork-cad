@@ -255,3 +255,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-27T17:36:46	bf8	95b28ec	dirty	0	10.9	58 passed, 2 warnings in 4.56s
 2026-11-27T17:37:09	bf9	732267b	clean	0	6.4	11 passed, 2 warnings in 0.10s
 2026-11-28T03:11:28	first-run	732267b	clean	0	121.1	初回の通し clicks=19 inputs=4
+2026-11-27T18:52:06	w4cnew	1fa2561	dirty	0	7.6	7 passed, 2 warnings in 0.34s
+2026-11-27T19:05:30	w4cnew2	1fa2561	dirty	0	6.4	10 passed, 2 warnings in 0.31s

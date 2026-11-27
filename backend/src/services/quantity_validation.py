@@ -61,6 +61,18 @@ def stored_quantity_errors(area, concrete_volume) -> list[str]:
 FLOOR_EVIDENCE_PENDING = ("同じ階の部材に原図との対応が未解決の入力があります。"
                           "接触・重複控除への影響を確定できないため、根拠確認後に再計算してください")
 MEMBER_EVIDENCE_PENDING = "原図との対応根拠が未解決です: "
+# 天端を読めないまま 0 で置いた部材（値の契約の「不明」・2026-11-28・読取のハーネスの段 1 の (3)）。その部材だけを計算から外す
+# （同じ階のほかの部材は止めない。依存する部材だけに絞る作りは段 1 の (4)）。判定は value_sources.placed_zero_tops
+UNKNOWN_TOP_PENDING = ("天端の高さが図面から読めていません（読めないまま 0 で置いた値は数量に使いません）。"
+                       "読取確認で天端の高さを入れてください")
+
+
+def skipped_for_unknown_top(row) -> bool:
+    """天端が不明のために計算から外した部材か（読取確認で天端を入れて積算すれば入る）"""
+    if row.get("is_locked") or row.get("is_locked_by_approval"):
+        return False      # 凍結した部材は計算し直さない
+    return (row.get("a_reason_type") == "error" and row.get("b_error_reason") is None   # 形の計算の失敗は部材の欄で直す
+            and UNKNOWN_TOP_PENDING in (row.get("a_reason") or ""))
 
 
 def skipped_for_evidence(row) -> bool:
