@@ -11,6 +11,8 @@ from src.db.models import Floor, Member, Project
 from src.services.ai_vision_service import AIVisionService
 from src.services.extraction_validation_service import ExtractionValidationService
 from src.services.import_pipeline_service import ImportPipelineService
+from src.services.value_contract import VALUE_CONTRACT_KEY
+from src.services.value_sources import load_rows
 
 
 def _foundation(**changes):
@@ -142,6 +144,13 @@ async def test_new_ai_import_is_reviewable_and_preserves_raw_and_derived_values(
     assert unknown.height == 0 and unknown.pos_z == 0
     assert unknown.ai_extracted["plan_read"]["height"] is None
     assert "height" in unknown.ai_extracted["input_evidence"]["unresolved_fields"]
+    # 値の契約（読取のハーネス 段 1 の (2)）: 状態は画面の値の出どころと同じ・読めないまま 0 の天端は不明
+    sources = {row["id"]: row["sources"] for row in await load_rows(async_db_session, project.id, None)}
+    for member in rows:
+        saved = member.properties[VALUE_CONTRACT_KEY]["fields"]
+        assert {f: c["state"] for f, c in saved.items()} == {f: s["state"] for f, s in sources[str(member.id)].items()}
+    assert unknown.properties[VALUE_CONTRACT_KEY]["fields"]["level"]["state"] == "unknown"
+    assert "value" not in unknown.properties[VALUE_CONTRACT_KEY]["fields"]["level"]
 
 
 def test_pdf_embedded_text_is_positioned_and_optional():

@@ -30,6 +30,7 @@ from src.services.drawing_preprocess_service import (
 )
 from src.services.formwork_classification_service import FormworkClassificationService
 from src.services.image_tiling_service import DEFAULT_MAX_TILES
+from src.services.import_value_contract import with_import_contract
 from src.services.import_reading_adoption import (
     adopt_basis_candidate,
     anchor_grid_position,
@@ -45,6 +46,7 @@ from src.services.jww_preprocess_service import (
 )
 from src.services.operation_log_service import build_entry, log_operations
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+from src.services.value_contract import VALUE_CONTRACT_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -955,9 +957,9 @@ class ImportPipelineService:
         """
         if not isinstance(value, dict):
             return None
-        # 人の採用・編集履歴をAI応答から偽装できないよう、この入口では受け取らない。
+        # 人の採用・編集履歴と値の契約をAI応答から偽装できないよう、この入口では受け取らない。
         cleaned = {k: v for k, v in value.items()
-                   if v is not None and k not in {"human_modified", "input_review"}}
+                   if v is not None and k not in {"human_modified", "input_review", VALUE_CONTRACT_KEY}}
         return cleaned or None
 
     @staticmethod
@@ -1731,6 +1733,8 @@ class ImportPipelineService:
                         "schedule_floor_requested": schedule_floor_scope,
                     },
                 )
+                # 値の契約（読取のハーネス 段 1 の (2)）。2 系統の読みとも、ここで同じ形にして properties に置く
+                new_member.properties = with_import_contract(new_member)
                 db.add(new_member)
                 new_members.append(new_member)
 

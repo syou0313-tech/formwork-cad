@@ -439,6 +439,36 @@ def adopted_area(member: Mapping[str, Any]) -> float | None:
     return _number(member.get("formwork_area"))
 
 
+_VIEW_PROPERTIES = ("input_review", "input_confirmation", "wall_answer", "watch_fill", "dxf_import")
+
+
+def ai_view(ai_extracted: Any) -> dict[str, Any] | None:
+    """ai_extracted のうち判定に使う所（下の _MEMBERS_SQL の ai と同じ形。取込の時に DB を経ずに使う）。
+
+    無い（None）は SQL の NULL と同じ None。dict でない値（配列・文字）は、SQL と同じく中身の無い形にする
+    """
+    if ai_extracted is None:
+        return None
+    ai_extracted = _dict(ai_extracted)
+    evidence = _dict(ai_extracted.get("input_evidence"))
+    return {"derived": ai_extracted.get("derived"), "level_source": ai_extracted.get("level_source"),
+            "height_source": ai_extracted.get("height_source"), "schedule_evidence": ai_extracted.get("schedule_evidence"),
+            "plan_evidence": _dict(ai_extracted.get("plan_read")).get("input_evidence"),
+            "input_evidence": {key: evidence.get(key) for key in ("field_readings", "placement", "source_text")}}
+
+
+def member_view(member: Any) -> dict[str, Any]:
+    """部材（ORM か dict）を、_MEMBERS_SQL の 1 行と同じ形にする"""
+    def get(key: str) -> Any:
+        return member.get(key) if isinstance(member, Mapping) else getattr(member, key, None)
+
+    properties = _dict(get("properties"))
+    return {"id": None if get("id") is None else str(get("id")), "type": get("type"), "name": get("name"),
+            **{key: get(key) for key in ("width", "depth", "height", "pos_z", "source_page", "source_bbox")},
+            "source_drawing_id": None if get("source_drawing_id") is None else str(get("source_drawing_id")),
+            "properties": {key: properties.get(key) for key in _VIEW_PROPERTIES}, "ai": ai_view(get("ai_extracted"))}
+
+
 # ai_extracted は大きい（図面の文字の候補を含む）ので、判定に使う所だけを取る
 _MEMBERS_SQL = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, f.name AS floor_name, m.type, m.name,

@@ -74,10 +74,11 @@ FAST_SAFE = (
     "backend/src/services/slab_legend.py",
     # 手で動かす道具（backend/scripts。製品の API・処理担当からは呼ばれない。起動は src/scripts を使う）
     "backend/scripts/",
-    # 部材の値の出どころ（読むだけ・2026-11-24 根拠の計画の段 1・段 2）。数量・入力の列を書き換えない
+    # 部材の値の出どころ（読むだけ・2026-11-24 根拠の計画の段 1・段 2）。数量・入力の列を書き換えない。
+    # 2026-11-28 から取込が契約（properties の value_contract）を作るのにも使うが、契約は数量の列に効かない。
+    # 計算の入口が契約を読み始めたら（読取のハーネス 段 1 の (3)）、ここから外す
     "backend/src/services/value_sources.py", "backend/src/api/value_sources.py", "backend/src/services/evidence_report.py",
-    # 値の契約の型と検査（2026-11-25 読取のハーネス 段 1 の (1)）。出どころの部品だけが使う。取込・計算が使い始めたら、ここから外す
-    "backend/src/services/value_contract.py",
+    # 値の契約の型と検査（services/value_contract.py）は、2026-11-28 に取込が使い始めたので外した（段 1 の (2)）
     # 保存された控除の内訳を読み出すだけの部品（画面の控除の内訳と、帳票の「控除の相手」。計算からは呼ばれない）
     "backend/src/services/audit_service.py",
     # 質問の一覧（2026-11-22 C4・読むだけの入口の段の表。見張りの種類を段へ写すだけで数量の列を書き換えない）

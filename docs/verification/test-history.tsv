@@ -242,3 +242,9 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-24T22:09:40	gborder	16f8047	dirty	0	172.9	177 passed, 2 warnings in 165.46s (0:02:45)
 2026-11-27T15:24:55	gbinv	87c85d9	dirty	0	210.6	200 passed, 2 warnings in 199.56s (0:03:19)
 2026-11-28T01:02:01	first-run	7a9dbb6	clean	0	126.3	初回の通し clicks=19 inputs=4
+2026-11-27T16:15:50	w4b1	a8c93ea	dirty	0	27.8	239 passed, 2 warnings in 18.99s
+2026-11-27T16:20:47	w4b2	a8c93ea	dirty	1	273.0	1 failed, 339 passed, 1 skipped, 2 warnings in 264.84s (0:04:24)
+2026-11-27T16:22:17	w4b31	a8c93ea	dirty	0	67.2	28 passed, 2 warnings in 60.17s (0:01:00)
+2026-11-27T16:23:35	w4b32	a8c93ea	dirty	0	67.3	28 passed, 2 warnings in 60.00s (0:01:00)
+2026-11-27T16:25:35	w4b4	a8c93ea	dirty	4	6.7	
+2026-11-27T16:27:54	w4b5	a8c93ea	dirty	0	122.6	489 passed, 2 warnings in 114.76s (0:01:54)

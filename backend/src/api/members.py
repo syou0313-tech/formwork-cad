@@ -50,7 +50,7 @@ from src.services.formwork_classification_service import (
 from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONLY_KEY
 from src.services.calculation_constants import BASE_SLAB_POLICY, base_slab_policy_error
 from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
-from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
+from src.services.member_change_rules import changed_values, client_property_changes, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
     RESOLUTIONS_KEY, REVISION_KEY, attach_evidence_source_contexts, clear_reviewer_checks, evidence_issues,
     invalidate_evidence_resolutions, invalidate_source_input, reviewer_checks_sent,
@@ -1687,7 +1687,9 @@ def _put_changes_quantity_input(member: Member, member_in: MemberCreate, outline
         return True
     if str(member_in.grid_id_y or "") != str(member.grid_id_y or ""):
         return True
-    if member_in.properties is not None and member_in.properties != (member.properties or {}):
+    # サーバーだけが書く鍵（確認印・見張りの印・値の契約）は、送り返されなくても入力の変更ではない
+    if member_in.properties is not None and (client_property_changes(member_in.properties)
+                                             != client_property_changes(member.properties or {})):
         return True
     return (member_in.bottom_face_policy is not None
             and member_in.bottom_face_policy != member.bottom_face_policy)

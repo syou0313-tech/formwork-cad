@@ -19,6 +19,8 @@ from typing import Any, Literal, Mapping
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 CONTRACT_VERSION = 1
+# 取込の時に部材の properties へ置く鍵（services/import_value_contract.py が書く。画面からは書けない・消せない）
+VALUE_CONTRACT_KEY = "value_contract"
 STATES: tuple[tuple[str, str], ...] = (
     ("stated", "記載"), ("derived", "導出"), ("answer", "答え"), ("default", "既定"), ("unknown", "不明"),
 )

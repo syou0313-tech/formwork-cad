@@ -23,7 +23,8 @@ _NUMERIC_TOLERANCE = 1e-9
 _OUTLINE_TOLERANCE_M = 0.001
 # 確認印と人の編集の印・見張りで作った部材の印（member_input_review.WATCH_FILL_KEY）は画面から書けない
 # （member_input_review.human_properties）
-_SERVER_PROPERTY_KEYS = frozenset({"input_confirmation", "human_modified", "watch_fill"})
+# 取込の時の値の契約（value_contract.VALUE_CONTRACT_KEY）も同じ（2026-11-28）
+_SERVER_PROPERTY_KEYS = frozenset({"input_confirmation", "human_modified", "watch_fill", "value_contract"})
 
 
 def plain(value: Any) -> Any:

@@ -493,3 +493,37 @@ def test_project_settings_accept_only_the_defined_choices(value, accepted):
     else:
         with pytest.raises(ValidationError, match="伏図の柱・壁の階"):
             ProjectUpdate(**payload)
+
+
+async def test_moving_down_remakes_the_import_value_contract(async_db_session, test_organization, test_user):
+    """取込の時の値の契約（読取のハーネス 段 1 の (2)）は、下の階へ移した後の値と出どころで作り直す。契約の無い部材には作らない"""
+    from sqlalchemy import select
+
+    from src.services.import_value_contract import with_import_contract
+    from src.services.value_contract import VALUE_CONTRACT_KEY
+    from src.services.value_sources import load_rows
+
+    db = async_db_session
+    project, floors, ids = await _building(db, test_organization, test_user)
+    for key in ("p39_c1", "p41_c9"):
+        member = await db.get(Member, ids[key])
+        member.properties = with_import_contract(member)
+    await db.commit()
+    before = (await db.get(Member, ids["p41_c9"])).properties[VALUE_CONTRACT_KEY]["fields"]
+
+    await _choose_below_and_move(db, project, floors)
+
+    sources = {row["id"]: row["sources"] for row in await load_rows(db, project.id, None)}
+    for key in ("p39_c1", "p41_c9"):
+        member = (await db.execute(select(Member).where(Member.id == ids[key]).execution_options(
+            populate_existing=True))).scalar_one()
+        saved = member.properties[VALUE_CONTRACT_KEY]["fields"]
+        assert {f: c["state"] for f, c in saved.items()} == {f: s["state"] for f, s in sources[str(member.id)].items()}, key
+        for field in ("width", "depth", "height"):
+            if "value" in saved[field]:
+                assert saved[field]["value"] == pytest.approx(getattr(member, field)), (key, field)
+    # 屋上伏図で高さが 0 だった柱は、移した後（3 階の階高 4.5）の契約に替わる
+    after = (await db.get(Member, ids["p41_c9"])).properties[VALUE_CONTRACT_KEY]["fields"]
+    assert after["height"] != before["height"] and after["height"].get("value") == pytest.approx(4.5)
+    other = (await db.execute(select(Member).where(Member.id == ids["p40_c1"]))).scalar_one()
+    assert VALUE_CONTRACT_KEY not in (other.properties or {})

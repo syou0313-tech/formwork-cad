@@ -40,6 +40,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Floor, Member, MemberSchedule
+from src.services.import_value_contract import with_import_contract
+from src.services.value_contract import VALUE_CONTRACT_KEY
 from src.services.member_schedule_service import (
     FLOOR_SCOPE_COMMON, MemberScheduleService, normalize_floor_scope, normalize_symbol,
 )
@@ -316,6 +318,9 @@ async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_i
             member.needs_review = True
             member.review_reason = (reason or "")[:255] or None
             member.ai_extracted = extracted
+            if VALUE_CONTRACT_KEY in (member.properties or {}):
+                # 取込の時の値の契約を、移した後の値と出どころで作り直す（読取のハーネス 段 1 の (2)）
+                member.properties = with_import_contract(member)
             summary["moved"] += 1
         summary["from_floors"].append(page_floor.name)
         summary["to_floors"].append(lower.name)

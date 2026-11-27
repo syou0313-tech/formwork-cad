@@ -1049,6 +1049,15 @@ class TestPipelineUsesLabelReading:
         observation = girder.ai_extracted["reading_observation"]
         assert observation["source"]["mode"] == "label" and observation["source"]["page"] == 39
         assert observation["fields"]["relative_x"]["origin"] == "derived"
+        # 値の契約（読取のハーネス 段 1 の (2)）: 符号の一覧を使う読みも、同じ形で置き、状態は画面の値の出どころと同じ
+        from src.services.value_contract import VALUE_CONTRACT_KEY
+        from src.services.value_sources import load_rows
+        sources = {row["id"]: row["sources"] for row in await load_rows(async_db_session, pid, None)}
+        for member in rows:
+            saved = member.properties[VALUE_CONTRACT_KEY]["fields"]
+            assert {f: c["state"] for f, c in saved.items()} == {f: s["state"] for f, s in sources[str(member.id)].items()}
+        assert girder.properties[VALUE_CONTRACT_KEY]["fields"]["height"]["state"] == "stated"
+        assert slab.properties[VALUE_CONTRACT_KEY]["fields"]["level"]["state"] == "default"
 
     async def test_sparse_page_keeps_the_previous_reading(
             self, async_db_session, test_organization, test_user, monkeypatch):
