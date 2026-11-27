@@ -1,6 +1,6 @@
 # 守りのまとめの反映の 1 枚（2026-11-25・第 128 回・完成の条件 4・6）
 
-**状態: 準備中。**
+**状態: 準備済み（2026-11-28 第 130 回）。** 試験・予行・初回の通しは `7a9dbb6`（製品のコードは `c00f6c3` と同じ。違いは書込み経路の分類表に、パスワードの 3 経路を理由付きで足した試験だけ）。
 
 ## 反映する物
 
@@ -39,3 +39,7 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 
 ## 証拠
 
+- 全体試験（2 組・`run_ci_backend_groups.py gbfull3`・`7a9dbb6`）: **6,846 passed・2 skipped・1 xfailed・終了値 0**（組 1 3,621 passed・1 skipped／組 2 3,225 passed・1 skipped・1 xfailed）。基準 `predeploy-backend-guard-bundle/b3.xml`（6,849 件）と件数・名前が一致。前の回（第 129 回・`87c85d9`）は組 1 の `test_every_write_route_is_classified` 1 件が落ちた（パスワードの 3 経路が分類表に無い）。直した後、関係の試験 7 ファイル 200 passed。
+- 予行（`rehearsal.py 33e77c4 7a9dbb6`・公開中の DB の写し・隔離）: 11 項目すべて合格（帳票の全部 200・処理担当の応答・反映で帳票の数量が変わらない・戻しの帳票が同じ・往復・alembic と戻しの版が計画どおり・計画した表だけ変わる・移した値が同じ・移行後の SQL・通行証の確かめ）。片付け: 残った入れ物 0・公開側の変化 0。
+- 初回の通し（`run_first_run.py 7a9dbb6`・画面 `guard-bundle-c00f6c3`）: 19 手・終了値 0・126.3 秒。
+- 画面の 7 段（第 128 回・`run_frontend_checks.py`・`c00f6c3` から画面のコードは不変）: 終了値 0。

@@ -2,8 +2,8 @@
  "note": "守りのまとめ（止まった仕事の回収・通行証の失効とハッシュ保存・パスワードの変更と再設定の API・本番の設定の検査）と、画面の文の直し・W4 の (1) 値の契約の反映の段の値（第 128 回）。公開中は 33e77c4（2026-11-25 04:35 に反映）。DB の移行 2 つ（足しただけのファイル）・依存・compose の定義・scripts 0",
  "STAGE": "guard-bundle",
  "BASE_COMMIT": "33e77c4",
- "CODE_SAME_AS": "",
- "FRONT_SOURCE": "",
+ "CODE_SAME_AS": "7a9dbb6",
+ "FRONT_SOURCE": "c00f6c3",
  "SCHEMA": "20261112_reasons_member_index",
  "NEW_SCHEMA": "20261125_password_resets",
  "MIGRATIONS": [
@@ -57,7 +57,7 @@
  "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
  "OLD_FRONT_ID": "sha256:3a28d0dc89ca06e1a699ebb0730ab290a20933dc59d516d66f0c24fb00a15764",
  "OLD_FRONT_TAG": "formwork-cad-frontend:w2b-f024195",
- "NEW_FRONT_ID": "",
+ "NEW_FRONT_ID": "sha256:213b9dd10a907138918badfae72362793668332e7d0ddceb53516c6ec53ded72",
  "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
  "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」）と、優先表 2026-11-25 05:4x「統合待ちの枝 1 守りのまとめ」（DB の移行 2 つ・1 回で反映・顧客の操作が無い時間に）、翔さん承認済みの作業指示書 W2・W3・W10 の項目"
 }
