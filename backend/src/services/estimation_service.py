@@ -965,6 +965,8 @@ class EstimationService:
                    -- 面ごとの区分（2026-11-11）。内訳の行を組む所（build_breakdown_rows）が読む
                    m.side_class, m.bottom_class,
                    m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+                   -- 位置を読めないまま仮に置いた部材の判定に使う（value_sources.unplaced_positions・2026-11-28）
+                   m.relative_x, m.relative_y, m.is_anchor,
                    m.source_drawing_id, m.source_page, m.source_bbox,
                    m.ai_extracted, m.is_confirmed, m.needs_review,
                    m.review_reason, m.review_source, m.confidence_score,
@@ -1041,11 +1043,16 @@ class EstimationService:
         # 未解決の部材と天端が不明の部材に依存する部材を見送る（2026-11-28・段 1 の (4)・quantity_validation の注記。
         # 未解決の部材は同じ階の全部と別の階で接する部材・柱、天端が不明の部材は平面で重なる部材。それまでは天端が
         # 不明な部材の隣は見送らず、未解決の部材の別の階の隣も見送らなかった）
-        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member, provisional=unknown_tops)
+        # 位置を読めないまま仮に置いた部材は、その部材を外し、原図との対応が未解決の部材と同じく同じ階と接する部材を
+        # 見送る（2026-11-28・優先表 順 0 の ②。それまでは仮の位置〈原点〉の箱のまま数量と控除に入っていた）
+        from src.services.value_sources import unplaced_positions
+        unplaced = await unplaced_positions(db, project_id, settings_row.settings if settings_row else None, inputs)
+        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member, provisional=unknown_tops,
+                                                   unplaced=unplaced)
         # 仮の形（隣の控除に使わない）は、未解決の部材と天端が不明の部材だけ。依存して見送る部材は隣に使う（外すと、
         # その先の部材の控除が抜けて多く出る）。延び方が未解決の部材で決まる柱の延びた所に接する部材は、上で見送り済み
         provisional_shapes = {mid for mid, state in input_status_by_member.items() if state.get("quantity_blocking")}
-        provisional_shapes |= set(unknown_tops)
+        provisional_shapes |= set(unknown_tops) | set(unplaced)
         floor_pending = set(evidence_errors)
         for unknown_id in unknown_tops:
             evidence_errors.setdefault(unknown_id, []).append(UNKNOWN_TOP_PENDING)

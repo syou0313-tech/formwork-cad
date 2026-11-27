@@ -38,6 +38,7 @@ from src.services.import_reading_adoption import (
     center_from_adopted_top,
     placement_offsets,
     relative_from_grid,
+    unplaced_mark,
     split_variable_members,
 )
 from src.services.jww_preprocess_service import (
@@ -1638,6 +1639,10 @@ class ImportPipelineService:
                     )[:255]
                 _review_reason = _review_reason[:255]
                 _source_bbox = ImportPipelineService._normalize_bbox(m.get("bbox_2d"))
+                # 位置を読めなかった向きは仮の位置（原点か通り芯の座標系の中心）で置き、印を残す（計算の入口が外す・
+                # 2026-11-28・優先表 順 0 の ②。それまでは仮の位置の箱のまま接触・重複の控除と数量に入っていた）
+                _pos_x, _pos_y = _num(m.get("_center_x"), 0.0), _num(m.get("_center_y"), 0.0)
+                _unplaced = unplaced_mark(m, _pos_x, _pos_y)
 
                 new_member = Member(
                     floor_id=floor_id,
@@ -1656,8 +1661,8 @@ class ImportPipelineService:
                     # 確信度なし＝「AIが自信を示していない」。1.0既定はレビュー網から
                     # 抜ける逆転バグのため、要レビュー側(0.5)に倒す
                     confidence_score=_conf,
-                    pos_x=_num(m.get("_center_x"), 0.0),
-                    pos_y=_num(m.get("_center_y"), 0.0),
+                    pos_x=_pos_x,
+                    pos_y=_pos_y,
                     pos_z=_z,
                     offset_x=_offset_x,
                     offset_y=_offset_y,
@@ -1704,6 +1709,8 @@ class ImportPipelineService:
                         "input_evidence": evidence,
                         "input_evidence_alternatives": m.get("_input_evidence_alternatives"),
                         "level_source": _z_source,
+                        # 位置を読めなかった向きと仮の位置（無ければ鍵ごと無い）
+                        **({"position_unresolved": _unplaced} if _unplaced else {}),
                         "pdf_text_candidates": [word for word in (pdf_words if use_label_reading else pdf_text_evidence)
                             if _source_bbox
                             and _source_bbox[0] <= (word["bbox_2d"][0] + word["bbox_2d"][2]) / 2 <= _source_bbox[2]

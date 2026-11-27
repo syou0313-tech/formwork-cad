@@ -224,3 +224,16 @@ def _split_one(member: dict, grid_position: Callable[[Any, Any], float | None]) 
             piece["bbox_2d"] = piece_box
         pieces.append(piece)
     return pieces
+
+
+def unplaced_mark(member: dict, pos_x: float, pos_y: float) -> dict | None:
+    """位置を読めないまま仮に置いた部材の印（2026-11-28・優先表 順 0 の ②）。読めなかった向きと、仮に置いた位置。
+
+    アンカー以外で、アンカーからの相対の位置（relative_x・relative_y）が通り芯でも AI の読みでも決まらなかった向きを残す。
+    取込は列を 0（または通り芯の座標系の中心）で埋めるので、列の値だけでは「読めた 0」と見分けられない。計算の入口
+    （value_sources.unplaced_positions）がこの印を読んで、その部材を計算から外す。両方読めた・アンカーなら None
+    """
+    if member.get("is_anchor"):
+        return None
+    axes = [axis for axis in ("x", "y") if member.get(f"relative_{axis}") is None]
+    return {"axes": axes, "pos_x": pos_x, "pos_y": pos_y} if axes else None

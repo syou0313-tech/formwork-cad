@@ -48,7 +48,7 @@ _KIND_M = member_order_kind_sql("m")
 # （相手が先の部分）だけを載せる。同じ順位の別の種類の組（壁×手摺壁など）は順序を付けないので別に出す。
 _MEMBERS = text(f"""
     SELECT m.id::text AS id, m.floor_id, f.name AS floor_name, m.name, m.type, m.width, m.height, m.depth,
-           m.pos_x, m.pos_y, m.pos_z, f.elevation,
+           m.pos_x, m.pos_y, m.pos_z, f.elevation, m.relative_x, m.relative_y, m.is_anchor,
            m.is_locked, m.is_locked_by_approval, m.is_confirmed, m.needs_review, m.review_reason, m.review_source,
            m.confidence_score, m.ai_extracted, m.properties,
            m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
@@ -350,7 +350,7 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
     from src.services.member_evidence_review import PLACEHOLDER_NAMES, SETTLED_IN_REVIEW
     from src.services.quantity_validation import (calculation_row_errors, evidence_quantity_errors, skipped_for_evidence,
-                                                  skipped_for_unknown_top)
+                                                  skipped_for_unknown_top, skipped_for_unplaced)
 
     evidence = evidence_quantity_errors(rows, statuses)
     failed = {str(row["id"]) for row in rows if calculation_row_errors(row)}
@@ -369,6 +369,10 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     from src.services.value_sources import left_at_zero_now
     broken |= {str(row["id"]) for row in rows if str(row["id"]) in failed and skipped_for_unknown_top(row)
                and left_at_zero_now(row)}
+    # 位置が読めないまま仮に置いた部材も同じ（今も仮の位置のままなら直す所。動かしていれば積算で決まる・2026-11-28 順 0 の ②）
+    from src.services.value_sources import unplaced_now
+    broken |= {str(row["id"]) for row in rows if str(row["id"]) in failed and skipped_for_unplaced(row)
+               and unplaced_now(row)}
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
            or statuses[str(row["id"])].get("quantity_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る

@@ -479,6 +479,58 @@ async def placed_zero_tops(db: AsyncSession, project_id: UUID, settings: Mapping
     return found
 
 
+# 位置を読めないまま仮に置いた部材（2026-11-28・優先表 順 0 の ②・取込の印は import_reading_adoption.unplaced_mark）
+_PLAN_AXES = {"x": ("relative_x", "pos_x"), "y": ("relative_y", "pos_y")}
+
+
+def _unplaced_axes(member: Any) -> tuple[dict[str, Any], list[str]]:
+    """取込が位置を読めなかった向きのうち、今も相対の位置が無い向き（凍結・アンカー・削除の部材は無し）"""
+    def get(key: str) -> Any:
+        return member.get(key) if isinstance(member, Mapping) else getattr(member, key, None)
+    if get("is_anchor") or get("is_locked") or get("is_locked_by_approval") or get("is_deleted"):
+        return {}, []
+    mark = _dict(_dict(get("ai_extracted")).get("position_unresolved"))
+    axes = [axis for axis in mark.get("axes") or [] if axis in _PLAN_AXES and _number(get(_PLAN_AXES[axis][0])) is None]
+    return mark, axes
+
+
+def unplaced_now(member: Any) -> bool:
+    """今も仮の位置のままか（DB を読まない・積算準備の案内が、要再計算の間に使う）。読めなかった向きのどれかが、
+    取込が仮に置いた位置のままなら True（人が動かした操作の記録は見ない。動いていれば外さない側）"""
+    mark, axes = _unplaced_axes(member)
+    get = member.get if isinstance(member, Mapping) else (lambda key: getattr(member, key, None))
+    return any(_same(get(_PLAN_AXES[axis][1]), mark.get(_PLAN_AXES[axis][1])) for axis in axes)
+
+
+async def unplaced_positions(db: AsyncSession, project_id: UUID, settings: Mapping[str, Any] | None,
+                             members: Iterable[Any]) -> set[str]:
+    """計算の入口（2026-11-28・優先表 順 0 の ②）: 位置を読めないまま仮に置いた部材の番号。
+
+    取込の印（読めなかった向き）があり、その向きの相対の位置が今も無く、人がその向きに部材を動かした操作（取り消して
+    いない UPDATE で、前と後の位置が違う）も無い部材。読めなかった向きを全部動かすまで外す。仮の位置と今の位置の
+    一致では見ない（取込の階の位置合わせ〈floor_origin_alignment〉が仮の位置ごと平行に動かす。人の操作ではない）。
+    人が数量を固定した部材（手動・承認の凍結）は外さない。候補が無ければ DB を読まない
+    """
+    candidates = {}
+    for member in members:
+        _mark, axes = _unplaced_axes(member)
+        if axes:
+            key = member.get("id") if isinstance(member, Mapping) else getattr(member, "id", None)
+            candidates[str(key)] = axes
+    if not candidates:
+        return set()
+    params = {"pid": project_id, "ids": [UUID(key) for key in candidates]}
+    records = Records(settings, [_plain(row, ("old", "new")) for row in (await db.execute(_LOGS_SQL, params)).mappings()])
+
+    def moved(key: str, field: str) -> bool:
+        return any(row.get("action_type") == "UPDATE" and _number(_dict(row.get("new")).get(field)) is not None
+                   and not _same(_dict(row.get("new")).get(field), _dict(row.get("old")).get(field))
+                   for row in records.logs.get(key, []))
+
+    return {key for key, axes in candidates.items()
+            if not all(moved(key, _PLAN_AXES[axis][1]) for axis in axes)}
+
+
 def weakest(sources: Mapping[str, Mapping[str, Any]]) -> str:
     """部材の組＝値の組のうち一番弱い物"""
     return max((item["group"] for item in sources.values()), key=GROUP_RANK.__getitem__, default="weak")
@@ -548,9 +600,11 @@ _LOGS_SQL = text("""
     SELECT id::text AS id, target_id::text AS target_id, action_type, user_id::text AS user_id, created_at,
            undone_log_id::text AS undone_log_id,
            jsonb_build_object('width', old_value -> 'width', 'depth', old_value -> 'depth', 'height', old_value -> 'height',
-                              'pos_z', old_value -> 'pos_z') AS old,
+                              'pos_z', old_value -> 'pos_z', 'pos_x', old_value -> 'pos_x',
+                              'pos_y', old_value -> 'pos_y') AS old,
            jsonb_build_object('width', new_value -> 'width', 'depth', new_value -> 'depth', 'height', new_value -> 'height',
-                              'pos_z', new_value -> 'pos_z') AS new
+                              'pos_z', new_value -> 'pos_z', 'pos_x', new_value -> 'pos_x',
+                              'pos_y', new_value -> 'pos_y') AS new
     FROM operation_logs
     WHERE project_id = :pid AND target_table = 'members'
       AND (CAST(:ids AS uuid[]) IS NULL OR target_id = ANY(CAST(:ids AS uuid[])))

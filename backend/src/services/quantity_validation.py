@@ -73,6 +73,21 @@ UNKNOWN_TOP_PENDING = ("天端の高さが図面から読めていません（�
                        "読取確認で天端の高さを入れてください")
 
 
+# 位置を読めないまま仮に置いた部材（2026-11-28・優先表 順 0 の ②・決定 15）。判定は value_sources.unplaced_positions。
+# 本当の位置が分からず、どの部材に接するかも分からないので、原図との対応が未解決の部材と同じく同じ階の全部と仮の箱に
+# 接する部材・柱の下端の決めに効く時の柱を見送る（evidence_quantity_errors の unplaced）
+UNPLACED_PENDING = ("位置が図面から読めていません（読めないまま仮に置いた位置は数量に使いません）。"
+                    "部材を図面の位置へ動かしてください")
+
+
+def skipped_for_unplaced(row) -> bool:
+    """位置が読めないために計算から外した部材か（部材を図面の位置へ動かして積算すれば入る）"""
+    if row.get("is_locked") or row.get("is_locked_by_approval"):
+        return False
+    return (row.get("a_reason_type") == "error" and row.get("b_error_reason") is None
+            and UNPLACED_PENDING in (row.get("a_reason") or ""))
+
+
 def skipped_for_unknown_top(row) -> bool:
     """天端が不明のために計算から外した部材か（読取確認で天端を入れて積算すれば入る）"""
     if row.get("is_locked") or row.get("is_locked_by_approval"):
@@ -235,13 +250,15 @@ def _names(rows_by_id, ids) -> str:
     return "・".join(names[:3]) + (f" ほか {len(names) - 3} 件" if len(names) > 3 else "")
 
 
-def evidence_quantity_errors(rows, statuses: dict, provisional=()) -> dict[str, list[str]]:
+def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) -> dict[str, list[str]]:
     """未解決の部材と、それに依存する部材の計算を見送る理由（部材の id → 文の一覧）。考え方は上の注記。
 
     原図との対応が未解決（statuses の quantity_blocking）の部材自身に MEMBER_EVIDENCE_PENDING、同じ階の部材に
     FLOOR_EVIDENCE_PENDING、別の階で仮の形に接する部材に DEPENDENT_EVIDENCE_PENDING。provisional（天端だけが不明。
     理由は呼び出し元が付ける）は、平面で重なる・接する部材に DEPENDENT_EVIDENCE_PENDING。柱の下端の決めに効く種類が
     未解決の時の柱に COLUMN_EVIDENCE_PENDING、その柱の延びた所に接する部材に DEPENDENT_EVIDENCE_PENDING。
+    unplaced（位置を読めないまま仮に置いた部材・value_sources.unplaced_positions）は、自身に UNPLACED_PENDING、
+    ほかは原図との対応が未解決の部材と同じ（2026-11-28・優先表 順 0 の ②）。
     """
     rows_by_id = {str(row["id"]): row for row in rows}
     errors: dict[str, list[str]] = {}
@@ -254,6 +271,11 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=()) -> dict[str, 
         pending = [issue["message"] for issue in state.get("evidence_review", {}).get("issues", [])
                    if not issue.get("resolved")]
         errors[mid] = [MEMBER_EVIDENCE_PENDING + " / ".join(pending)]
+    # 位置を読めないまま仮に置いた部材（unplaced）も、未解決の部材として扱う（その部材に UNPLACED_PENDING）
+    for mid in (str(item) for item in unplaced):
+        if mid in rows_by_id and mid not in errors:
+            unresolved.append(mid)
+            errors[mid] = [UNPLACED_PENDING]
     tops = [str(mid) for mid in provisional if str(mid) in rows_by_id and str(mid) not in errors]
     sources = set(unresolved) | set(tops)
     if not sources:

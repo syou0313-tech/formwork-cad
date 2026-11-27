@@ -137,8 +137,12 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   箱の列（quantity_validation.EXTENT_COLUMNS）を足し、見送りの一覧を evidence_quantity_errors(..., provisional=天端が
 #   不明の部材) で作る数行と、積算式 A の隣から外す部材を「見送りの一覧」から「未解決の部材と天端が不明の部材」に変える
 #   1 行だけ。部材の式・しきい値・丸めは変えていない。この照合は読みの記録の無い孤立した直方体を測るので結果は変わらない。
+# 2026-11-28（優先表 順 0 の ②・決定 15）estimation_service.py を見直して更新: 部材を読む SQL に relative_x・relative_y・
+#   is_anchor を足し、位置を読めないまま仮に置いた部材（value_sources.unplaced_positions）を見送りの一覧
+#   （evidence_quantity_errors(..., unplaced=...)）と積算式 A の隣から外す部材に足す数行だけ。部材の式・しきい値・丸めは
+#   変えていない。この照合は読みの記録の無い孤立した直方体を測るので（取込の印が無く候補にならない）結果は変わらない。
 _CODE = {
-    "services/estimation_service.py": "7f6ad10e7bb6a734ff20e2a371e6de0b045f005a1940477b1374f210c297d015",
+    "services/estimation_service.py": "17590c50e19c2c52fc57c32934c039c59957a78c53578507d21d0a48fba9784d",
     "services/calculation_constants.py": "4c9937c7815fe14da106d26e267dfaf9b159be50695bdad8a9ac491ca535db19",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
