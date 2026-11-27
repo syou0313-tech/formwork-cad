@@ -401,4 +401,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--config-change"]:
+        from config_change import main as config_main
+
+        sys.exit(config_main(sys.argv[2:], c7_base=D))
     main()
