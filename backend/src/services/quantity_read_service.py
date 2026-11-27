@@ -91,7 +91,7 @@ class ProjectNotCalculatedError(ConflictError):
         self.code = "PROJECT_NOT_CALCULATED"
 
 
-_MEMBERS_SQL = text("""
+_MEMBERS_SQL = text(f"""
     SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
            m.pos_x, m.pos_y, m.pos_z,
            f.name as floor_name, f.elevation, f.story_height,
@@ -116,7 +116,7 @@ _MEMBERS_SQL = text("""
       AND COALESCE(m.is_deleted, false) = false
     -- 並び順は calculate_project と同一（帳票の行順を変えない）
     ORDER BY f.elevation, m.type, m.name
-""".replace("{EXTENT_COLUMNS}", EXTENT_COLUMNS))
+""")
 
 _REASONS_SQL = text("""
     SELECT member_id::text AS member_id, calculation_type, reasoning, input_values

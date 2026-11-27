@@ -50,7 +50,7 @@ class CalculationService:
         # ※ net/diff モードはこの基底値を呼び出し側(get_formwork_report)で
         #   SpatialCalculationServiceV2.compute_formwork_areas(幾何/SFCGAL)に差し替える。
 
-        sql = text("""
+        sql = text(f"""
         SELECT
             m.id,
             m.floor_id,
@@ -106,7 +106,7 @@ class CalculationService:
         WHERE f.project_id = :project_id
         AND COALESCE(m.is_deleted, false) = false
         ORDER BY f.elevation, m.type, m.name
-        """.replace("{EXTENT_COLUMNS}", EXTENT_COLUMNS)).bindparams(bindparam("b_types", expanding=True))
+        """).bindparams(bindparam("b_types", expanding=True))
 
         result = await db.execute(
             sql,

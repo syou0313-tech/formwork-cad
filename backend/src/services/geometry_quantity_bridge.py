@@ -138,7 +138,7 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   不明の部材) で作る数行と、積算式 A の隣から外す部材を「見送りの一覧」から「未解決の部材と天端が不明の部材」に変える
 #   1 行だけ。部材の式・しきい値・丸めは変えていない。この照合は読みの記録の無い孤立した直方体を測るので結果は変わらない。
 _CODE = {
-    "services/estimation_service.py": "f462697655ab7c7522c631fcb22707b6d5f53ef05587411176c86ce243eb0cdb",
+    "services/estimation_service.py": "7f6ad10e7bb6a734ff20e2a371e6de0b045f005a1940477b1374f210c297d015",
     "services/calculation_constants.py": "4c9937c7815fe14da106d26e267dfaf9b159be50695bdad8a9ac491ca535db19",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

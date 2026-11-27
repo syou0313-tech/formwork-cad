@@ -922,7 +922,7 @@ class EstimationService:
             }
         """
         # 全部材を取得（階・部材種別でソート）
-        sql = text("""
+        sql = text(f"""
             SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
                    m.pos_x, m.pos_y, m.pos_z,
                    f.name as floor_name, f.elevation,
@@ -975,7 +975,7 @@ class EstimationService:
             WHERE f.project_id = :pid
               AND COALESCE(m.is_deleted, false) = false
             ORDER BY f.elevation, m.type, m.name
-        """.replace("{EXTENT_COLUMNS}", EXTENT_COLUMNS))
+        """)
         result = await db.execute(sql, {"pid": project_id})
         members = result.fetchall()
 
