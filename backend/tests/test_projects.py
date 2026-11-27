@@ -509,7 +509,10 @@ class TestWriteRouteGuardCoverage:
         "POST /api/auth/login": "認証。プロジェクトデータではない",
         "POST /api/auth/logout": "認証。プロジェクトデータではない",
         "POST /api/auth/refresh": "認証。プロジェクトデータではない",
-        "POST /api/invitations": "組織の招待。プロジェクトデータではない",
+        "POST /api/auth/password/change": "本人のパスワードの変更。利用者の行だけを書き、プロジェクトデータではない",
+        "POST /api/auth/password-reset/issue": "管理者が再設定の印を発行する。印と利用者の行だけで、プロジェクトデータではない",
+        "POST /api/auth/password/reset": "印を使ったパスワードの再設定。利用者の行だけで、プロジェクトデータではない",
+        "POST /api/invitations":"組織の招待。プロジェクトデータではない",
         "DELETE /api/invitations/{invitation_id}": "組織の招待。プロジェクトデータではない",
         "POST /api/invitations/accept": "組織の招待。プロジェクトデータではない",
         "POST /api/invitations/accept-transfer":
