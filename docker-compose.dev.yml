@@ -131,7 +131,7 @@ services:
     volumes:
       - ./ngrok.yml:/etc/ngrok/ngrok.yml:ro
     ports:
-      - "4041:4040"
+      - "127.0.0.1:4041:4040"
     depends_on:
       - frontend
       - backend

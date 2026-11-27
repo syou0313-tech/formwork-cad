@@ -26,6 +26,12 @@ class ComposePorts(unittest.TestCase):
                 self.assertEqual(config["services"][service]["ports"], ["127.0.0.1:" + ports])
         self.assertFalse(config["services"]["celery-worker"].get("ports"))
 
+    def test_ngrok_management_is_loopback_only_and_opt_in_for_rehearsal(self):
+        config = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())
+        self.assertNotIn("ngrok", rehearsal.selected_ports(config))
+        self.assertEqual(rehearsal.selected_ports(config, include_ngrok=True)["ngrok"],
+                         (4041, 4040))
+
 
 class FixtureSafety(unittest.TestCase):
     def setUp(self):
