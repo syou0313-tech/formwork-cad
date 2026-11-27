@@ -18,6 +18,7 @@ from .drawing_words import (
     cue_pages, current_records, equipment_suggestions, split_wall_stale, wall_materials, without_wall_bands,
 )
 from .expected_items import expected_items
+from .beam_framing import beam_framing
 from .connectivity import connectivity
 from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
@@ -301,6 +302,17 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         return off_grid_beams(members, floors, await load_grids(db, project.id))
 
     off_grid, off_grid_checks = await steps.run("off_grid_beams", "梁の芯と通り芯", _off_grid, ([], []), uses_db=True)
+
+    # 大梁・基礎梁の架かり方（2026-11-28・決定 14 の (a)）: 通り芯の上で柱・壁・基礎から架かっていない大梁・基礎梁は、
+    # 両端が通りに付いているかに関係なく階ごとに聞く（上の見張りとつながりの見張りの穴をふさぐ）
+    async def _framing():
+        from src.services.grid_positions import load_grids
+
+        return beam_framing(members, floors, boxes, await load_grids(db, project.id),
+                            thresholds["connectivity_min_span_m"])
+
+    framing, framing_checks = await steps.run("beam_framing", "大梁・基礎梁の架かり方", _framing, ([], []),
+                                              needs=levels, uses_db=True)
     # 梁の天端（2026-11-13・括弧つきの梁）: 伏図の注記の決まりと部材の天端を頁ごとに比べる（直す・聞く）。
     # 直すと床板を受けなくなる梁があれば、その数を出して推奨を外す（反省の台帳 12）
     tops, top_checks = await steps.run("beam_tops", "梁の天端",
@@ -357,10 +369,10 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     pickup_result, pickup_checks = await steps.run("pickup", "拾う物の一覧",
                                                    lambda: pickup(members, floors, drawings, records, settings),
                                                    (None, []))
-    others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + tops + legend_found
+    others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + framing + tops + legend_found
               + column_found + wall_asks + void_found + under_found + section_found + sum_found + stub_found + dims_found)
     all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks + gap_checks
-                  + fallback_checks + link_checks + off_grid_checks + top_checks + legend_checks + fill_checks + slab_checks
+                  + fallback_checks + link_checks + off_grid_checks + framing_checks + top_checks + legend_checks + fill_checks + slab_checks
                   + void_checks + under_checks + section_checks + sum_checks + stub_checks + dims_checks
                   + column_checks + wall_ask_checks + pickup_checks + (words_state["checks"] if words_state else []))
 

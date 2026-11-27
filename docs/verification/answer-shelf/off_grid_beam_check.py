@@ -19,6 +19,9 @@
   --ends を付けると、芯は通り芯に付くのに両端が通りに付かない大梁・基礎梁（取込が読んだ端の位置のまま置いた物）の数と、
   両端の一番近い通り芯からの離れ、同じ階に見張り「梁の芯と通り芯」の疑いがあるかも出す（2026-11-19・計画 §20。
   直交する梁が通り芯から外れて読まれた階では、壁の向きの梁の端も同じ量ずれる。部材の名前は出さない）。
+  --framing を付けると、見張り「大梁・基礎梁の架かり方」（`watches/beam_framing`・2026-11-28・決定 14 の (a)）の数と、
+  そのうち見張り「梁の芯と通り芯」にもつながりの見張り（両端とも乗らない・片端だけ）にも出ない本数（今まで印の付かなかった
+  穴）を、階 × 種類 × 理由で出す（部材の名前は出さない。--rows と一緒なら名前と理由も出す）。
 """
 from __future__ import annotations
 
@@ -93,6 +96,7 @@ def check_project(path: Path, data: dict) -> dict:
     placement_rows, members = [], []
     for m in data["members"]:
         extracted = json.loads(m["ai_extracted"]) if m.get("ai_extracted") else {}
+        extracted = extracted if isinstance(extracted, dict) else {}   # 記録が JSON の null の部材（2026-11-28）
         deleted = m.get("is_deleted") == "t"
         placement = _dig(extracted, "input_evidence", "placement")
         if isinstance(placement, dict):
@@ -108,6 +112,7 @@ def check_project(path: Path, data: dict) -> dict:
         members.append(dict(id=m["id"], floor_id=m["floor_id"], type=m["type"], name=m.get("name"),
                             pos_x=_num(m["pos_x"]), pos_y=_num(m["pos_y"]), beam_reading=reading,
                             width=_num(m.get("width")), depth=_num(m.get("depth")),
+                            height=_num(m.get("height")), pos_z=_num(m.get("pos_z")),
                             drawing=m.get("source_drawing_id"),
                             label=_dig(extracted, "input_evidence", "label") or _dig(extracted, "plan_read", "input_evidence", "label"),
                             bbox=extracted.get("bbox_2d") or _dig(extracted, "plan_read", "bbox_2d")))
@@ -135,7 +140,56 @@ def check_project(path: Path, data: dict) -> dict:
         summary["label_reach"] = label_reach(members, grids, names)
     if ENDS:
         summary["loose_ends"] = loose_ends(members, grids, names, {r["floor_id"] for r in rows})
+    if FRAMING:
+        summary["framing"] = framing(members, floors, grids, names, {r["id"] for r in rows})
     return summary
+
+
+def framing(members: list[dict], floors: list[dict], grids: dict, names: dict, off_grid_ids: set) -> dict:
+    """見張り「大梁・基礎梁の架かり方」を製品と同じ関数で当て、今までの 2 つの見張りに出ない本数を数える（2026-11-28）"""
+    from src.services.watches.beam_framing import beam_framing, framing_rows
+    from src.services.watches.core import DEFAULT_THRESHOLDS
+    from src.services.watches.floor_coverage import boxes_from
+
+    min_span = DEFAULT_THRESHOLDS["connectivity_min_span_m"]
+    boxes = boxes_from(members, floors)
+    suspicions, checks = beam_framing(members, floors, boxes, grids, min_span)
+    rows, counts = framing_rows(members, boxes, grids, min_span)
+    flagged = {i for key in ("connectivity_floating", "connectivity_one_end")
+               for i in _connectivity_ids(boxes, key, min_span)}
+    def why(r):
+        return "+".join(k for k, on in (("off_line", r["distance_m"] is not None), ("on_beam", r["beam_ends"]),
+                                        ("short_free", r["none_ends"])) if on)
+    new = [r for r in rows if r["id"] not in off_grid_ids and r["id"] not in flagged]
+    out = dict(counts=counts, suspicions=len(suspicions), check=checks[0], rows=len(rows), new_rows=len(new),
+               per_floor=dict(sorted(collections.Counter(f"{names.get(r['floor_id'])}:{r['type']}:{why(r)}"
+                                                         for r in rows).items())),
+               new_per_floor=dict(sorted(collections.Counter(f"{names.get(r['floor_id'])}:{r['type']}:{why(r)}"
+                                                             for r in new).items())),
+               off_line_m=dict(sorted(collections.Counter(f"{int(r['distance_m'] * 2) / 2:.1f}" for r in rows
+                                                          if r["distance_m"] is not None).items())))
+    if DETAIL:
+        out["detail"] = [dict(floor=names.get(r["floor_id"]), name=r["name"], type=r["type"], why=why(r),
+                              distance_m=r["distance_m"], nearest=r["nearest"], new=r in new) for r in rows]
+    return out
+
+
+def _connectivity_ids(boxes, key, min_span) -> list[str]:
+    """つながりの見張りが key の疑いに入れた梁の id（見張りは名前しか出さないので、同じ判定をここで流す）"""
+    from shapely import STRtree, box as shape_box
+
+    from src.services.watches.connectivity import BEAM_TYPES, END_TOUCH_M, _ends, _supported
+
+    beams = [b for b in boxes if b.type in BEAM_TYPES and max(b.x1 - b.x0, b.y1 - b.y0) >= min_span]
+    tree = STRtree([shape_box(b.x0 - END_TOUCH_M, b.y0 - END_TOUCH_M, b.x1 + END_TOUCH_M, b.y1 + END_TOUCH_M)
+                    for b in boxes])
+    out = []
+    for beam in beams:
+        near = [boxes[i] for i in tree.query(shape_box(beam.x0, beam.y0, beam.x1, beam.y1)).tolist()]
+        free = sum(1 for axis, end in _ends(beam) if not _supported(beam, axis, end, near))
+        if (key == "connectivity_floating" and free == 2) or (key == "connectivity_one_end" and free == 1):
+            out.append(beam.id)
+    return out
 
 
 def loose_ends(members: list[dict], grids: dict, names: dict, off_grid_floors: set) -> dict:
@@ -192,6 +246,7 @@ def loose_ends(members: list[dict], grids: dict, names: dict, off_grid_floors: s
 
 LABEL_REACH = False
 ENDS = False
+FRAMING = False
 REACHES_M = (0.5, 1.0, 1.5, 2.0, 3.0)
 
 
@@ -341,14 +396,16 @@ def detail_row(row: dict, members: list[dict], grids: dict, names: dict) -> dict
 
 
 def main():
-    global DETAIL, LABEL_REACH, ENDS
+    global DETAIL, LABEL_REACH, ENDS, FRAMING
     out = []
     args = sys.argv[1:]
-    while args and args[0] in ("--rows", "--label-reach", "--ends"):
+    while args and args[0] in ("--rows", "--label-reach", "--ends", "--framing"):
         if args[0] == "--rows":
             DETAIL = True
         elif args[0] == "--ends":
             ENDS = True
+        elif args[0] == "--framing":
+            FRAMING = True
         else:
             LABEL_REACH = True
         args = args[1:]

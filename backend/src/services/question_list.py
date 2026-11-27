@@ -71,6 +71,7 @@ SCOPE_SKIP = {"WATCH_SUSPICIONS_UNRESOLVED", "FLOORS_SHARE_ELEVATION", "RECALCUL
 WATCH_STAGE: dict[str, tuple[int, str | None]] = {
     "drawing_set": (3, None),
     "off_grid_beams": (2, "beam"),
+    "beam_framing": (2, "beam"),
     "discard_symbols": (4, None),
     "discard_steel": (4, None),
     "discard_columns": (4, "column"),
