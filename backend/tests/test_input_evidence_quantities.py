@@ -38,7 +38,8 @@ async def test_unresolved_source_and_same_floor_dependencies_are_not_known_quant
 ):
     row = ambiguous(is_locked=locked, is_locked_by_approval=frozen)
     dependent = member(name="SAME-FLOOR", floor_id=row.floor_id)
-    other = member(name="OTHER-FLOOR", concrete_volume=0.001)
+    # 別の階の部材は壁にする（柱なら、基礎が未解決の時は柱の下端の決めのために待つ・test_evidence_dependents）
+    other = member(name="OTHER-FLOOR", type="WAL", concrete_volume=0.001)
     db = AsyncMock()
     db.execute.return_value = SimpleNamespace(fetchall=lambda: [row, dependent, other])
     result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
@@ -88,7 +89,8 @@ async def test_bottom_formwork_is_unknown_for_unresolved_and_dependent_members()
 
     row = ambiguous()
     neighbor = member(floor_id=row.floor_id)
-    independent = member()
+    # 別の階の部材は壁にする（柱なら、基礎が未解決の時は柱の下端の決めのために待つ・test_evidence_dependents）
+    independent = member(type="WAL")
     rows = [row, neighbor, independent]
     saved = bottom_formwork("geometry_b", gross=2)
     db = AsyncMock()

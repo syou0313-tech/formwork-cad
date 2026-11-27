@@ -64,7 +64,7 @@ from src.db.queries.spatial_queries import (
     SCHEDULE_GAP_REASON,
 )
 from src.services.formwork_result import FormworkResult
-from src.services.quantity_validation import stored_quantity_errors, valid_quantity_value
+from src.services.quantity_validation import EXTENT_COLUMNS, stored_quantity_errors, valid_quantity_value
 from src.services.member_input_requirements import (
     calculation_completion,
     dimension_issue_message,
@@ -967,13 +967,15 @@ class EstimationService:
                    m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
                    m.source_drawing_id, m.source_page, m.source_bbox,
                    m.ai_extracted, m.is_confirmed, m.needs_review,
-                   m.review_reason, m.review_source, m.confidence_score
+                   m.review_reason, m.review_source, m.confidence_score,
+                   -- 未解決の部材に依存する部材の判定に使う箱（quantity_validation.EXTENT_COLUMNS・2026-11-28）
+                   {EXTENT_COLUMNS}
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
               AND COALESCE(m.is_deleted, false) = false
             ORDER BY f.elevation, m.type, m.name
-        """)
+        """.replace("{EXTENT_COLUMNS}", EXTENT_COLUMNS))
         result = await db.execute(sql, {"pid": project_id})
         members = result.fetchall()
 
@@ -1031,13 +1033,19 @@ class EstimationService:
                 item, quantity_basis=settings_row.quantity_basis if settings_row else None)
             for item in inputs
         }
-        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
         # 天端を読めないまま 0 で置いた部材（値の契約の「不明」）は、その部材だけ計算から外し、理由を残す
-        # （2026-11-28・読取のハーネスの段 1 の (3)）。同じ階のほかの部材は止めない。積算式 A の隣としても使わない
-        # （未解決の仮形状と同じ）。形の計算 B の隣の扱いは変えない（依存する部材の絞り込みは段 1 の (4)）
+        # （2026-11-28・読取のハーネスの段 1 の (3)）。積算式 A の隣としても使わない（未解決の仮形状と同じ）
         from src.services.quantity_validation import UNKNOWN_TOP_PENDING
         from src.services.value_sources import placed_zero_tops
         unknown_tops = await placed_zero_tops(db, project_id, settings_row.settings if settings_row else None, inputs)
+        # 未解決の部材と天端が不明の部材に依存する部材を見送る（2026-11-28・段 1 の (4)・quantity_validation の注記。
+        # 未解決の部材は同じ階の全部と別の階で接する部材・柱、天端が不明の部材は平面で重なる部材。それまでは天端が
+        # 不明な部材の隣は見送らず、未解決の部材の別の階の隣も見送らなかった）
+        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member, provisional=unknown_tops)
+        # 仮の形（隣の控除に使わない）は、未解決の部材と天端が不明の部材だけ。依存して見送る部材は隣に使う（外すと、
+        # その先の部材の控除が抜けて多く出る）。延び方が未解決の部材で決まる柱の延びた所に接する部材は、上で見送り済み
+        provisional_shapes = {mid for mid, state in input_status_by_member.items() if state.get("quantity_blocking")}
+        provisional_shapes |= set(unknown_tops)
         floor_pending = set(evidence_errors)
         for unknown_id in unknown_tops:
             evidence_errors.setdefault(unknown_id, []).append(UNKNOWN_TOP_PENDING)
@@ -1058,11 +1066,11 @@ class EstimationService:
                     if view is not m:
                         column_views[str(m.id)] = (view, view_h)
 
-        # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
+        # 未解決の仮形状を隣接部材の控除へ使わない（依存する部材の採用は上で保留した）。
         floor_members = {}
         usable_rows = []
         for m in members:
-            if (str(m.id) in evidence_errors or
+            if (str(m.id) in provisional_shapes or
                     missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
                 continue
             usable_rows.append(m)

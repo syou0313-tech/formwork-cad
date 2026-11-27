@@ -59,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.exceptions import ConflictError
 from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.quantity_validation import EXTENT_COLUMNS
 from src.services.calculation_service import CalculationService
 from src.services.calculation_staleness import report_rule_notes, stale_export_warning
 from src.services.estimation_service import build_summary
@@ -106,14 +107,16 @@ _MEMBERS_SQL = text("""
            m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
            m.bottom_face_policy, m.source_drawing_id, m.source_page, m.source_bbox,
            -- 面ごとの区分（2026-11-11）。内訳の行を組む所（build_breakdown_rows）が読む
-           m.side_class, m.bottom_class
+           m.side_class, m.bottom_class,
+           -- 未解決の部材に依存する部材の判定に使う箱（quantity_validation.EXTENT_COLUMNS・2026-11-28）
+           {EXTENT_COLUMNS}
     FROM members m
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :pid
       AND COALESCE(m.is_deleted, false) = false
     -- 並び順は calculate_project と同一（帳票の行順を変えない）
     ORDER BY f.elevation, m.type, m.name
-""")
+""".replace("{EXTENT_COLUMNS}", EXTENT_COLUMNS))
 
 _REASONS_SQL = text("""
     SELECT member_id::text AS member_id, calculation_type, reasoning, input_values

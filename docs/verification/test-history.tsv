@@ -258,3 +258,13 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-27T18:52:06	w4cnew	1fa2561	dirty	0	7.6	7 passed, 2 warnings in 0.34s
 2026-11-27T19:05:30	w4cnew2	1fa2561	dirty	0	6.4	10 passed, 2 warnings in 0.31s
 2026-11-28T04:40:26	first-run	4d8f724	clean	0	125.8	初回の通し clicks=19 inputs=4
+2026-11-27T20:01:20	w4d1	31c56bc	dirty	1	7.6	1 failed, 11 passed, 2 warnings in 0.80s
+2026-11-27T20:02:11	w4d2	31c56bc	dirty	1	8.8	1 failed, 18 passed, 2 warnings in 0.92s
+2026-11-27T20:03:49	w4d3	31c56bc	dirty	1	73.5	1 failed, 119 passed, 2 warnings in 64.77s (0:01:04)
+2026-11-27T20:05:24	w4d4	31c56bc	dirty	1	8.6	1 failed, 7 passed, 2 warnings in 0.55s
+2026-11-27T20:05:54	w4d5	31c56bc	dirty	1	8.8	1 failed, 16 passed, 2 warnings in 0.60s
+2026-11-27T20:06:32	w4d6	31c56bc	dirty	1	8.4	1 failed, 10 passed, 2 warnings in 0.52s
+2026-11-27T20:08:04	w4d7	31c56bc	dirty	0	70.5	126 passed, 2 warnings in 62.63s (0:01:02)
+2026-11-27T20:08:32	w4d8	31c56bc	dirty	1	11.2	2 warnings, 1 error in 3.17s
+2026-11-27T20:23:43	w4d10	31c56bc	dirty	0	71.2	127 passed, 2 warnings in 62.76s (0:01:02)
+2026-11-27T20:24:51	w4d11	31c56bc	dirty	0	25.2	240 passed, 2 warnings in 17.51s

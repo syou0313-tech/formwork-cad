@@ -27,6 +27,7 @@ from src.services.calculation_constants import (
     resolve_cross_floor,
 )
 from src.services.calculation_staleness import QUANTITY_SETTING_KEYS, staleness_of
+from src.services.quantity_validation import EXTENT_COLUMNS
 from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
 
 SCOPE_VERSION = "1"
@@ -109,7 +110,9 @@ _MEMBERS = text(f"""
               FROM openings o WHERE o.member_id=m.id) AS openings_digest,
            (SELECT md5(COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id)::text, '[]'))
               FROM calculation_reasons r WHERE r.member_id=m.id
-                AND r.project_id=f.project_id) AS reasons_digest
+                AND r.project_id=f.project_id) AS reasons_digest,
+           -- 未解決の部材に依存する部材の判定に使う箱（quantity_validation.EXTENT_COLUMNS・2026-11-28）
+           {EXTENT_COLUMNS}
     FROM members m JOIN floors f ON f.id=m.floor_id
     LEFT JOIN LATERAL (
         SELECT calculation_type, reasoning FROM calculation_reasons r
@@ -354,7 +357,7 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     excluded = without_dimensions | failed | set(evidence)
     if not excluded:
         return None
-    # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。同じ階の部材が未解決のために計算を
+    # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。関係する部材が未解決のために計算を
     # 見送っただけの部材は、直す物が無い（数えると、無関係の部材を開いて行き止まりになる・2026-11-24 W1-e）
     # 寸法の無い部材は計算の失敗でなく寸法の不足。積算のやり直しが要る間（stale）は、保存値が無いだけ・
     # 前の積算が見送っただけの部材は、直した後の積算で決まる（前の積算の理由を今の失敗に数えない）
@@ -392,7 +395,8 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     first = (in_review or own)[0]
     return {"excluded": len(excluded), "to_fix": len(own), "elsewhere": len(own) - len(in_review),
             "names": sorted({str(row["name"]) for row in own if row.get("name")})[:5],
-            # 図面との対応が未解決の部材は、同じ階の全部を小計から外す（寸法の無い部材は、その部材だけが外れる）
+            # 図面との対応が未解決の部材は、同じ階の全部と、別の階で接する部材・柱の下端の決めに効く時の柱を小計から外す
+            # （寸法の無い部材は、その部材だけが外れる・quantity_validation.evidence_quantity_errors）
             "blocks_floor": any(statuses[str(row["id"])].get("quantity_blocking") for row in in_review),
             "target": "review" if in_review else "member", "member_id": str(first["id"]),
             "floor_id": str(first["floor_id"]) if first.get("floor_id") else None, "floor_name": first.get("floor_name")}

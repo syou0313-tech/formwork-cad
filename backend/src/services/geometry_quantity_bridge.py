@@ -133,8 +133,12 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   一覧（evidence_errors）に足す数行と、その部材の下面の理由の記号を「図面との対応が未解決」でなく計算の入力の不足にする
 #   1 行だけ（階ごとには外さない）。部材の式・しきい値・丸めは変えていない。
 #   この照合は読みの記録の無い孤立した直方体を測るので（候補にならない）結果は変わらない。
+# 2026-11-28（読取のハーネスの段 1 の (4)・W4）estimation_service.py を見直して更新: 部材を読む SQL に、依存の判定に使う
+#   箱の列（quantity_validation.EXTENT_COLUMNS）を足し、見送りの一覧を evidence_quantity_errors(..., provisional=天端が
+#   不明の部材) で作る数行と、積算式 A の隣から外す部材を「見送りの一覧」から「未解決の部材と天端が不明の部材」に変える
+#   1 行だけ。部材の式・しきい値・丸めは変えていない。この照合は読みの記録の無い孤立した直方体を測るので結果は変わらない。
 _CODE = {
-    "services/estimation_service.py": "5e5a95759fb994d424367358d5a3a1e7efd4b151d80b1b711efe7ffcfa9a2c78",
+    "services/estimation_service.py": "f462697655ab7c7522c631fcb22707b6d5f53ef05587411176c86ce243eb0cdb",
     "services/calculation_constants.py": "4c9937c7815fe14da106d26e267dfaf9b159be50695bdad8a9ac491ca535db19",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

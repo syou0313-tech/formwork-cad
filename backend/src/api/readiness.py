@@ -125,7 +125,7 @@ def derive_next_action(items: list[dict]) -> dict:
                 "label_ja": f"図面と見比べて直す（{outside['to_fix']}件）", "hint_ja": outside["hint_ja"]}
 
     if level("calculation_stale") == "warning":
-        # 図面との対応が未解決の部材が残る階は、積算しても 1 つも入らない。積算より先に読取確認へ（読取確認から積算できる）
+        # 図面との対応が未解決の部材が残ると、その階の部材と関係する部材は積算しても入らない。積算より先に読取確認へ（読取確認から積算できる）
         if outside and outside["target"] == "review" and outside["blocks_floor"]:
             return fix_outside()
         return {"key": "run_calculation", "target": "calculate",
@@ -504,7 +504,7 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
     scope = await project_calculation_scope(db, project, coverage=coverage, watch=watch)
 
     # --- 小計に入っていない部材（2026-11-24 W1） ---
-    # 寸法の不足・図面との対応の未解決がある部材と、同じ階の部材は、集計から外れる（calculation_service と同じ判定）。
+    # 寸法の不足・図面との対応の未解決がある部材と、それに関係する部材（同じ階・接する部材・柱）は、集計から外れる（calculation_service と同じ判定）。
     # 積算が済んでいても 0㎡ のままなので、「警告」に混ぜず、次の一手で読取確認へ送る
     outside = scope.get("not_in_total")
     if outside:
@@ -515,7 +515,7 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
             + f"{outside['to_fix']} 件の寸法・天端などを"
             + (f"読取確認（{outside['floor_name']}から）で" if outside["target"] == "review" else "、部材を選んで右のプロパティ欄で")
             + "図面と見比べて確かめると、"
-              + (f"同じ階の部材も合わせて {outside['excluded']} 件が小計に入ります"
+              + (f"関係する部材も合わせて {outside['excluded']} 件が小計に入ります"
                  if outside["excluded"] > outside["to_fix"] else "小計に入ります"))
         if outside["target"] == "review" and outside["elsewhere"]:
             items[-1]["hint_ja"] += (f"。うち {outside['elsewhere']} 件は、案件の画面で部材を選び、右のプロパティ欄で直します"

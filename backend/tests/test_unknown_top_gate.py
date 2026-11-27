@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 from test_quantity_safety_gate import member
 
-from src.services.quantity_validation import UNKNOWN_TOP_PENDING, skipped_for_unknown_top
+from src.services.quantity_validation import DEPENDENT_EVIDENCE_PENDING, UNKNOWN_TOP_PENDING, skipped_for_unknown_top
 from src.services.value_sources import placed_zero_tops
 
 # 読取が天端を決められなかった部材（取込の読みの記録はある・level_source が unresolved・中心 0 のまま）
@@ -103,21 +103,64 @@ def estimation_db(rows):
     return db
 
 
+def boxed(row, elevation=0.0):
+    """積算の SQL が返す部材の箱の列（quantity_validation.EXTENT_COLUMNS）を、中心と寸法から付ける（立体は無し）"""
+    box = {"ext_gx0": row.pos_x - row.width / 2, "ext_gx1": row.pos_x + row.width / 2,
+           "ext_gy0": row.pos_y - row.depth / 2, "ext_gy1": row.pos_y + row.depth / 2,
+           "ext_elevation": elevation, "ext_pos_z": row.pos_z, "ext_height": row.height}
+    for key, value in box.items():
+        setattr(row, key, value)
+    row._mapping.update(box)
+    return row
+
+
 async def test_estimation_excludes_only_the_member_left_at_zero(estimation):
-    left = unknown()
-    neighbor = member(name="C2", floor_id=left.floor_id, pos_x=5.0, pos_z=1.5, height=3.0)
+    left = boxed(unknown())
+    neighbor = boxed(member(name="C2", floor_id=left.floor_id, pos_x=5.0, pos_z=1.5, height=3.0))
     db = estimation_db([left, neighbor])
     result = await estimation.EstimationService.calculate_project(db, uuid4())
     by_name = {r["member_name"]: r for r in result["results"]}
     assert by_name["C1"]["calculation_status"] == "excluded" and by_name["C1"]["has_error"]
     assert any(UNKNOWN_TOP_PENDING in reason for reason in by_name["C1"]["reasons"])
-    # 同じ階のほかの部材は止めない（図面との対応が未解決の部材と違い、階ごとには外さない）
+    # 同じ階の接しない部材は止めない（2026-11-28 の (4) から、接する部材だけを待たせる・下の試験）
     assert by_name["C2"]["calculation_status"] != "excluded" and not by_name["C2"]["has_error"]
     assert by_name["C2"]["net_area"] > 0
     assert result["completion"]["excluded_count"] == 1
     # 外した部材の保存値は「未計算」（0 で置かない）
     updates = [str(c.args[0]) for c in db.execute.call_args_list if "UPDATE members SET" in str(c.args[0])]
     assert any("formwork_area = NULL" in sql for sql in updates)
+
+
+async def test_members_touching_the_unknown_top_wait_and_still_count_as_neighbors(estimation):
+    """天端が不明な柱 C1 に接する壁 W1 は待つ（C1 の仮の高さとの控除で少なく出得る）。W1 に突き当たる壁 W2 は C1 に
+    接しないので計算し、W1 との接続の控除は C1 の天端が分かった時と同じに引く（待つ部材の形は確かなので隣として使う。
+    外すと W2 の端が接続部でなくなり多く出る・2026-11-28 (4)）"""
+    def walls(floor_id):
+        w1 = boxed(member(type="WAL", name="W1", floor_id=floor_id, width=5.0, depth=0.2, height=3.0,
+                          pos_x=2.8, pos_y=0.0, pos_z=1.5))
+        w2 = boxed(member(type="WAL", name="W2", floor_id=floor_id, width=0.2, depth=5.0, height=3.0,
+                          pos_x=2.8, pos_y=2.6, pos_z=1.5))
+        return w1, w2
+
+    def project(top_answered: bool):
+        changes = ({"pos_z": -1.5, "properties": {"input_review": {
+            "level_reference": "top", "level_value_m": 0.0, "level_datum": "floor"}}} if top_answered else {})
+        c1 = boxed(unknown(**changes))
+        return [c1, *walls(c1.floor_id)]
+
+    async def by_name(rows):
+        result = await estimation.EstimationService.calculate_project(estimation_db(rows), uuid4())
+        return result, {r["member_name"]: r for r in result["results"]}
+
+    waiting, waiting_by = await by_name(project(False))
+    _known, known_by = await by_name(project(True))
+    _alone, alone_by = await by_name([walls(uuid4())[1]])
+    assert waiting_by["W1"]["calculation_status"] == "excluded"
+    assert any(DEPENDENT_EVIDENCE_PENDING + "C1" in reason for reason in waiting_by["W1"]["reasons"])
+    assert known_by["W1"]["calculation_status"] != "excluded"
+    assert waiting_by["W2"]["calculation_status"] != "excluded" and not waiting_by["W2"]["has_error"]
+    assert waiting_by["W2"]["net_area"] == known_by["W2"]["net_area"] < alone_by["W2"]["net_area"]
+    assert waiting["completion"]["excluded_count"] == 2
 
 
 async def test_estimation_keeps_a_member_whose_top_was_answered(estimation):

@@ -10,6 +10,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .calculation_constants import HYBRID_B_TYPES
+from .quantity_validation import EXTENT_COLUMNS
 from .member_input_requirements import (
     calculation_completion,
     dimension_issue_message,
@@ -84,7 +85,9 @@ class CalculationService:
                 ELSE 'estimation_a'
             END as area_source,
             -- 書込時に実輪郭・部材重複・基準上の開口を反映した採用体積。帳票側では再計算しない。
-            m.concrete_volume as concrete_volume
+            m.concrete_volume as concrete_volume,
+            -- 未解決の部材に依存する部材の判定に使う箱（quantity_validation.EXTENT_COLUMNS・2026-11-28）
+            {EXTENT_COLUMNS}
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         JOIN projects p ON p.id = f.project_id
@@ -103,7 +106,7 @@ class CalculationService:
         WHERE f.project_id = :project_id
         AND COALESCE(m.is_deleted, false) = false
         ORDER BY f.elevation, m.type, m.name
-        """).bindparams(bindparam("b_types", expanding=True))
+        """.replace("{EXTENT_COLUMNS}", EXTENT_COLUMNS)).bindparams(bindparam("b_types", expanding=True))
 
         result = await db.execute(
             sql,

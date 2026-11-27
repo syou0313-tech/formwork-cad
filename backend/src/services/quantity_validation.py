@@ -62,7 +62,13 @@ FLOOR_EVIDENCE_PENDING = ("同じ階の部材に原図との対応が未解決�
                           "接触・重複控除への影響を確定できないため、根拠確認後に再計算してください")
 MEMBER_EVIDENCE_PENDING = "原図との対応根拠が未解決です: "
 # 天端を読めないまま 0 で置いた部材（値の契約の「不明」・2026-11-28・読取のハーネスの段 1 の (3)）。その部材だけを計算から外す
-# （同じ階のほかの部材は止めない。依存する部材だけに絞る作りは段 1 の (4)）。判定は value_sources.placed_zero_tops
+# （同じ階のほかの部材は止めない。接する部材は evidence_quantity_errors の provisional で待たせる）。判定は value_sources.placed_zero_tops
+# 未解決の部材（原図との対応が未解決・天端が不明）に接する部材と、柱の下端の決めに効く部材が未解決の時の柱
+# （2026-11-28・読取のハーネスの段 1 の (4)・下の evidence_quantity_errors）。文は保存され、積算準備が読む
+DEPENDENT_EVIDENCE_PENDING = ("接する部材の入力が未確定です（原図との対応・天端の高さ）。"
+                              "接触・重複控除への影響を確定できないため、その部材を直してから再計算してください: ")
+COLUMN_EVIDENCE_PENDING = ("柱の下端を決める部材（基礎・基礎梁・梁・床板・柱）の入力が未確定です。"
+                           "柱の高さを確定できないため、その部材を直してから再計算してください: ")
 UNKNOWN_TOP_PENDING = ("天端の高さが図面から読めていません（読めないまま 0 で置いた値は数量に使いません）。"
                        "読取確認で天端の高さを入れてください")
 
@@ -81,7 +87,8 @@ def skipped_for_evidence(row) -> bool:
         return False        # 凍結した部材は計算し直さない（片付けても入らない）
     reason = row.get("a_reason") or ""
     return (row.get("a_reason_type") == "error" and row.get("b_error_reason") is None
-            and (FLOOR_EVIDENCE_PENDING in reason or MEMBER_EVIDENCE_PENDING in reason))
+            and any(text in reason for text in (FLOOR_EVIDENCE_PENDING, MEMBER_EVIDENCE_PENDING,
+                                                DEPENDENT_EVIDENCE_PENDING, COLUMN_EVIDENCE_PENDING)))
 
 
 def calculation_row_errors(row) -> list[str]:
@@ -100,26 +107,217 @@ def calculation_row_errors(row) -> list[str]:
     return errors
 
 
-def evidence_quantity_errors(rows, statuses: dict) -> dict[str, list[str]]:
-    """Unresolved geometry cannot contribute itself or certify dependent floor quantities.
+# --- 未解決の部材に依存する部材（2026-11-28・読取のハーネスの段 1 の (4)） ---
+# 未解決の部材（仮の形）の真の形は分からない。調べた結果（作業指示書 W4 の (4)・decided.md）:
+#   接触・重複の控除と区分の順序の切り取りは、相手がある時だけ減らす。ただし相手が増えると多くなる経路が 2 つある。
+#   (1) 柱の下端の決め（lowest_column.decide_columns）: 下の基礎・基礎梁・梁・床板・柱で柱が延び、基礎柱が足される。
+#   (2) 梁と床板の接続の帯（spatial_queries の mlit_verified_contacts）: 床板を切る先の部材が梁の面のすぐ外にあると、
+#       接続の帯から除かれ、梁・床板の控除が減る。
+#   どちらも相手の真の位置で決まるので、仮の形からの距離では独立を言えない。
+# そのため、部材ごとに確かな事が違う 2 つで扱いを分ける:
+#   原図との対応が未解決（quantity_blocking。位置も寸法も確かでない）… 今までどおり同じ階の全部を待たせる
+#     （FLOOR_EVIDENCE_PENDING）。加えて、今まで漏れていた別の階で仮の形に接する部材と、柱の下端の決めに効く種類なら
+#     同じ階と上の階の柱を待たせる。
+#   天端だけが不明（provisional・value_sources.placed_zero_tops。平面の形は確か）… 平面で重なる・接する部材を、
+#     階と高さによらず待たせる（真の高さがどこでも、接触・帯の切り取り・柱の下端は平面で重なる部材にしか効かない）。
+#     人が固定・承認で凍結した部材は待たせない（凍結した値を使う。読む側の集計と同じ）。
+# 待たせた柱が延びている所（形の計算の立体の下端が、柱の中心と高さの下端より下）に接する部材も待たせる（延び方が
+# 未解決の部材で決まるため。柱の下端の決めに効く種類が未解決の時）。
+# 部材の箱（立体・平面の形・中心と高さの和）が読めない部材が絡む時は同じ階の全部を待たせる。
+# 箱の読み方は、呼び出し元の SQL に EXTENT_COLUMNS を足して渡す（DB を読まない純粋な関数のまま）。
+EXTENT_COLUMNS = """
+    ST_XMin(Box3D(m.solid_geometry)) AS ext_sx0, ST_XMax(Box3D(m.solid_geometry)) AS ext_sx1,
+    ST_YMin(Box3D(m.solid_geometry)) AS ext_sy0, ST_YMax(Box3D(m.solid_geometry)) AS ext_sy1,
+    ST_ZMin(Box3D(m.solid_geometry)) AS ext_sz0, ST_ZMax(Box3D(m.solid_geometry)) AS ext_sz1,
+    ST_XMin(Box2D(m.geometry)) AS ext_gx0, ST_XMax(Box2D(m.geometry)) AS ext_gx1,
+    ST_YMin(Box2D(m.geometry)) AS ext_gy0, ST_YMax(Box2D(m.geometry)) AS ext_gy1,
+    f.elevation AS ext_elevation, m.pos_z AS ext_pos_z, m.height AS ext_height"""
+# 接するとみる隙間。形の計算の接触の届く距離（面の外 2.25mm）・すき間の扱い（2mm）・別の階の柱の平面の許し（2mm）より
+# 十分大きくとった余裕
+DEPENDENCY_GAP_M = 0.02
+# 柱の下端の決めが読む種類（lowest_column_records._PLACEMENT_TYPES と同じ。試験で一致を守る）
+COLUMN_BOTTOM_TYPES = frozenset(("COL", "FGB", "FND", "SLB", "SLA", "DOM", "GIR", "BEM"))
+_CELL_M = 4.0
+_MAX_CELLS = 2500       # これより広い部材（座標の単位の取り違えなど）は格子に入れず、全部と比べる
 
-    Saved contact/overlap deductions do not retain a complete dependency graph. Until
-    the source correspondence is resolved, no member on that floor is a known subtotal.
-    This is deliberately conservative; distance from a provisional position is not proof.
+
+def _finite(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _get(row, key):
+    return row.get(key) if hasattr(row, "get") else getattr(row, key, None)
+
+
+def member_extent(row) -> tuple | None:
+    """部材の絶対座標の箱 (x0, x1, y0, y1, z0, z1)。形の計算の立体の箱と、平面の形 × 中心と高さの箱の和（どちらかで
+    控除に使われ得る範囲を全部覆う）。平面か高さが読めなければ None"""
+    solid = [_finite(_get(row, f"ext_s{axis}{end}")) for axis in "xyz" for end in "01"]
+    plan = [_finite(_get(row, f"ext_g{axis}{end}")) for axis in "xy" for end in "01"]
+    boxes_xy, ranges_z = [], []
+    if None not in solid:
+        boxes_xy.append(solid[:4])
+        ranges_z.append(solid[4:])
+    if None not in plan:
+        boxes_xy.append(plan)
+    own = _own_range(row)
+    if own is not None:
+        ranges_z.append(own)
+    if not boxes_xy or not ranges_z:
+        return None
+    return (min(b[0] for b in boxes_xy), max(b[1] for b in boxes_xy), min(b[2] for b in boxes_xy),
+            max(b[3] for b in boxes_xy), min(r[0] for r in ranges_z), max(r[1] for r in ranges_z))
+
+
+def _own_range(row):
+    """中心と高さの高さの範囲（絶対）。読めなければ None"""
+    elevation, center, height = (_finite(_get(row, key)) for key in ("ext_elevation", "ext_pos_z", "ext_height"))
+    if None in (elevation, center, height) or height < 0:
+        return None
+    return [elevation + center - height / 2, elevation + center + height / 2]
+
+
+def _extension(row, extent):
+    """柱の立体が、中心と高さの下端より下へ延びている所の箱（延びていなければ None）"""
+    own, bottom = _own_range(row), _finite(_get(row, "ext_sz0"))
+    if extent is None or own is None or bottom is None or bottom >= own[0] - 1e-6:
+        return None
+    return (extent[0], extent[1], extent[2], extent[3], bottom, own[0])
+
+
+def _touch(a, b, gap: float, *, plan_only: bool = False) -> bool:
+    axes = 2 if plan_only else 3
+    return all(a[2 * i] - gap <= b[2 * i + 1] and b[2 * i] - gap <= a[2 * i + 1] for i in range(axes))
+
+
+def _cells(extent, gap: float):
+    i0, i1 = math.floor((extent[0] - gap) / _CELL_M), math.floor((extent[1] + gap) / _CELL_M)
+    j0, j1 = math.floor((extent[2] - gap) / _CELL_M), math.floor((extent[3] + gap) / _CELL_M)
+    if (i1 - i0 + 1) * (j1 - j0 + 1) > _MAX_CELLS:
+        return None
+    return [(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)]
+
+
+class _Index:
+    """平面の格子で、箱の近い部材の候補を引く"""
+
+    def __init__(self, extents: dict, skip: set):
+        self.grid: dict[tuple, list[str]] = {}
+        self.wide: list[str] = []
+        for mid, extent in extents.items():
+            if extent is None or mid in skip:
+                continue
+            cells = _cells(extent, DEPENDENCY_GAP_M)
+            if cells is None:
+                self.wide.append(mid)
+                continue
+            for cell in cells:
+                self.grid.setdefault(cell, []).append(mid)
+
+    def near(self, extent):
+        cells = _cells(extent, DEPENDENCY_GAP_M)
+        if cells is None:
+            return list({mid for ids in self.grid.values() for mid in ids} | set(self.wide))
+        found = set(self.wide)
+        for cell in cells:
+            found.update(self.grid.get(cell, ()))
+        return found
+
+
+def _names(rows_by_id, ids) -> str:
+    names = sorted({str(rows_by_id[i].get("name") or "符号なし") for i in ids})
+    return "・".join(names[:3]) + (f" ほか {len(names) - 3} 件" if len(names) > 3 else "")
+
+
+def evidence_quantity_errors(rows, statuses: dict, provisional=()) -> dict[str, list[str]]:
+    """未解決の部材と、それに依存する部材の計算を見送る理由（部材の id → 文の一覧）。考え方は上の注記。
+
+    原図との対応が未解決（statuses の quantity_blocking）の部材自身に MEMBER_EVIDENCE_PENDING、同じ階の部材に
+    FLOOR_EVIDENCE_PENDING、別の階で仮の形に接する部材に DEPENDENT_EVIDENCE_PENDING。provisional（天端だけが不明。
+    理由は呼び出し元が付ける）は、平面で重なる・接する部材に DEPENDENT_EVIDENCE_PENDING。柱の下端の決めに効く種類が
+    未解決の時の柱に COLUMN_EVIDENCE_PENDING、その柱の延びた所に接する部材に DEPENDENT_EVIDENCE_PENDING。
     """
-    blocked_floors = set()
-    errors = {}
-    for row in rows:
-        mid = str(row["id"])
+    rows_by_id = {str(row["id"]): row for row in rows}
+    errors: dict[str, list[str]] = {}
+    unresolved = []
+    for mid, row in rows_by_id.items():
         state = statuses[mid]
         if not state.get("quantity_blocking"):
             continue
-        blocked_floors.add(str(row.get("floor_id")))
+        unresolved.append(mid)
         pending = [issue["message"] for issue in state.get("evidence_review", {}).get("issues", [])
                    if not issue.get("resolved")]
         errors[mid] = [MEMBER_EVIDENCE_PENDING + " / ".join(pending)]
-    for row in rows:
-        mid = str(row["id"])
-        if mid not in errors and str(row.get("floor_id")) in blocked_floors:
-            errors[mid] = [FLOOR_EVIDENCE_PENDING]
+    tops = [str(mid) for mid in provisional if str(mid) in rows_by_id and str(mid) not in errors]
+    sources = set(unresolved) | set(tops)
+    if not sources:
+        return errors
+    extents = {mid: member_extent(row) for mid, row in rows_by_id.items()}
+    floor_of = {mid: str(row.get("floor_id")) for mid, row in rows_by_id.items()}
+    index = _Index(extents, sources)
+
+    def kind(mid):
+        return str(rows_by_id[mid].get("type") or "")
+
+    def level(mid):
+        value = _finite(rows_by_id[mid].get("ext_elevation"))
+        return -math.inf if value is None else value
+
+    def frozen(mid):
+        row = rows_by_id[mid]
+        return bool(row.get("is_locked") or row.get("is_locked_by_approval"))
+
+    held: dict[str, list[str]] = {}
+
+    def hold(mid, text, *, top_only=False):
+        # 天端だけ不明の部材のための見送りは、凍結した部材にしない（読む側は provisional を渡さず凍結値を数えるので、
+        # 積算と集計の合計が食い違う・2026-11-28 レビュー）
+        if mid not in errors and mid not in sources and mid not in held and not (top_only and frozen(mid)):
+            held[mid] = [text]
+
+    # 1. 原図との対応が未解決の部材の階は全部（位置も確かでない）。箱の読めない天端だけ不明の部材の階も全部
+    evidence_floors = {floor_of[s] for s in unresolved}
+    blind_top_floors = {floor_of[s] for s in tops if extents[s] is None}
+    for mid in rows_by_id:
+        if floor_of[mid] in evidence_floors | blind_top_floors:
+            hold(mid, FLOOR_EVIDENCE_PENDING, top_only=floor_of[mid] not in evidence_floors)
+    # 2. 仮の形に接する部材（未解決は 3 次元で・天端だけ不明は平面で）。箱の読めない部材は未解決の部材の階で 1. が拾う
+    touching: dict[str, set[str]] = {}
+    for source in sources:
+        extent = extents[source]
+        if extent is None:
+            continue
+        plan_only = source not in errors
+        for other in index.near(extent):
+            if _touch(extent, extents[other], DEPENDENCY_GAP_M, plan_only=plan_only):
+                touching.setdefault(other, set()).add(source)
+    for mid in sorted(touching):
+        hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, touching[mid]),
+             top_only=not (touching[mid] & set(unresolved)))
+    # 3. 柱の下端の決めに効く種類が未解決なら、その階の高さ以上の階の柱（天端だけ不明は 2. の平面で重なる柱で足りる）
+    column_sources = [mid for mid in unresolved if kind(mid) in COLUMN_BOTTOM_TYPES]
+    lowest = min((level(mid) for mid in column_sources), default=None)
+    if lowest is not None:
+        for mid in rows_by_id:
+            if kind(mid) == "COL" and level(mid) >= lowest:
+                hold(mid, COLUMN_EVIDENCE_PENDING + _names(rows_by_id, column_sources))
+    # 4. 待たせた柱の延びた所に接する部材（延び方が未解決の部材で決まる）。柱の下端に効く種類が未解決の時だけ
+    if column_sources or any(kind(mid) in COLUMN_BOTTOM_TYPES for mid in tops):
+        extended: dict[str, set[str]] = {}
+        for column in [mid for mid in held if kind(mid) == "COL"]:
+            region = _extension(rows_by_id[column], extents[column])
+            if region is None:
+                continue
+            for other in index.near(region):
+                if other != column and _touch(region, extents[other], DEPENDENCY_GAP_M):
+                    extended.setdefault(other, set()).add(column)
+        for mid in sorted(extended):
+            hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, extended[mid]), top_only=not column_sources)
+    errors.update(held)
     return errors
