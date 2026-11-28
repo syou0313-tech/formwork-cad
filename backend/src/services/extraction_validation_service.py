@@ -249,6 +249,59 @@ class ExtractionValidationService:
             detail={"fields": invalid},
         )])
 
+    # 根拠のうち「どこで読んだか」だけを表す鍵（同じ値を別の所で読んだかの比べでは見ない）
+    _LOCATION_KEYS = frozenset(("x", "y", "bbox_2d", "bbox", "local_bbox_2d", "tile_id", "item_index",
+                                "tile_sources", "field_reading_index", "bbox_coordinate_space",
+                                "duplicate_labels"))
+    _QUANTITY_FIELDS = ("width", "depth", "height", "length_m", "properties",
+                        "from_grid", "to_grid", "grid_x", "grid_y", "direction")
+
+    @staticmethod
+    def _value_leaves(value, key=None, out=None) -> set:
+        """根拠の中の値（読んだ数値・文字・高さの基準など）の集まり。位置の鍵と入れ子の深さは見ない"""
+        out = set() if out is None else out
+        if isinstance(value, dict):
+            for name, item in value.items():
+                if name not in ExtractionValidationService._LOCATION_KEYS:
+                    ExtractionValidationService._value_leaves(item, name, out)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                ExtractionValidationService._value_leaves(item, key, out)
+        elif value is not None:
+            out.add((key, json.dumps(value, ensure_ascii=False, sort_keys=True)))
+        return out
+
+    @staticmethod
+    def _same_range_other_label(kept: dict, other: dict) -> bool:
+        """同じ範囲を、同じ符号の別の文字から読んだだけか（2026-11-29・判断表 ER-SLB-07）。
+
+        床板は梁等の内法の範囲で 1 枚に拾う（基準 第4編第1章第2節(4)）。1 つの区画に同じ符号が何か所も書かれ、
+        AI が文字ごとに同じ範囲を答えると、同じ部材が文字の数だけできる。範囲（頁の上の枠）・寸法・読んだ値が
+        すべて同じで、両方の文字がその範囲の中にある時だけ同じ部材とみる。文字が範囲の外にある・値が 1 つでも違う・
+        文字の位置か範囲の無い読みは、今までどおり食い違いとして残す。
+        """
+        box = kept.get("bbox_2d")
+        if not isinstance(box, (list, tuple)) or len(box) != 4 or list(other.get("bbox_2d") or []) != list(box):
+            return False
+        if any(kept.get(name) != other.get(name) for name in ExtractionValidationService._QUANTITY_FIELDS):
+            return False
+        evidences = [e for e in (kept.get("input_evidence"), other.get("input_evidence")) if isinstance(e, dict)]
+        if len(evidences) != 2:
+            return False
+        labels = [e.get("label") for e in evidences]
+        try:
+            x0, y0, x1, y1 = (float(v) for v in box)
+            for label in labels:
+                if not isinstance(label, dict) or not label.get("text"):
+                    return False
+                x, y = float(label["x"]), float(label["y"])
+                if not (math.isfinite(x) and math.isfinite(y) and x0 <= x <= x1 and y0 <= y <= y1):
+                    return False
+        except (KeyError, TypeError, ValueError):
+            return False
+        leaves = ExtractionValidationService._value_leaves
+        return leaves(evidences[0]) == leaves(evidences[1])
+
     @staticmethod
     def _member_position_key(member: dict) -> tuple | None:
         """位置不明を原点と同一視せず、高さ・通り芯・向きを部材同定へ含める。"""
@@ -382,6 +435,15 @@ class ExtractionValidationService:
             )
             candidates = seen.setdefault(key, {}) if key is not None else {}
             if signature in candidates:
+                dropped.append(str(m.get("name")))
+                continue
+            # 同じ範囲を同じ符号の別の文字から読んだだけの物（根拠の文字の位置だけが違う）は 1 つにまとめ、
+            # 文字は残す（2026-11-29・判断表 ER-SLB-07）
+            same = next((c for c in candidates.values()
+                         if ExtractionValidationService._same_range_other_label(c, m)), None)
+            if same is not None:
+                same["input_evidence"].setdefault("duplicate_labels", []).append(
+                    dict(m["input_evidence"]["label"]))
                 dropped.append(str(m.get("name")))
                 continue
             if candidates:

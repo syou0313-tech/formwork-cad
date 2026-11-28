@@ -338,3 +338,12 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T23:28:37	tq0schema4	03808ec	dirty	1	7.6	1 failed, 1 passed, 2 warnings in 1.49s
 2026-11-28T23:29:36	tq0schema5	03808ec	dirty	0	42.1	50 passed, 2 warnings in 36.56s
 2026-11-28T23:30:00	tq0mutant	03808ec	dirty	1	7.2	1 failed, 1 passed, 2 warnings in 1.01s
+2026-11-28T23:36:09	tq0api1	1e1d3bc	dirty	1	8.1	1 failed, 2 warnings in 1.99s
+2026-11-28T23:36:36	tq0api2	1e1d3bc	dirty	1	7.8	1 failed, 2 warnings in 1.68s
+2026-11-28T23:37:06	tq0api3	1e1d3bc	dirty	0	10.9	6 passed, 2 warnings in 5.31s
+2026-11-28T23:37:29	tq0mut4	1e1d3bc	dirty	1	7.5	1 failed, 2 warnings in 1.34s
+2026-11-28T23:38:23	tq0api4	1e1d3bc	dirty	1	39.6	1 failed, 37 passed, 2 warnings in 33.91s
+2026-11-28T23:39:39	tq0api5	1e1d3bc	dirty	0	57.3	78 passed, 2 warnings in 51.47s
+2026-11-28T23:41:09	tq0api7	1e1d3bc	dirty	0	67.1	103 passed, 2 warnings in 61.85s (0:01:01)
+2026-11-28T23:50:23	dup167a	c60327d	dirty	0	21.6	125 passed, 2 warnings in 15.88s
+2026-11-28T23:50:46	dup167mut	c60327d	dirty	1	6.4	1 failed, 2 warnings in 0.19s
