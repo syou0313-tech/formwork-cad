@@ -19,4 +19,5 @@ for n in $(seq 1 "$RUNS"); do
   python3 "$RR/read_trial.py" usage | tail -1
 done
 DB=$(docker ps --format '{{.Names}}' | grep -E '^fwrr-stack-[0-9a-f]{8}-db$')
-docker exec "$DB" sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > "$OUT/after-import.sql.gz"; sha256sum "$OUT/after-import.sql.gz"
+# 製品の DB は formwork_rr（容器の既定の postgres を写すと空の退避になる・2026-11-29 に golden-figures/reimport.sh で見つけた）
+docker exec "$DB" pg_dump -U postgres formwork_rr | gzip > "$OUT/after-import.sql.gz"; sha256sum "$OUT/after-import.sql.gz"

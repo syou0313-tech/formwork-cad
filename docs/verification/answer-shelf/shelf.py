@@ -561,6 +561,14 @@ class _ConfirmApi:
         return E.call(self.url, self.token, method, path, body, timeout=timeout)
 
 
+def _readable(text):
+    """断られた応答の文（b'…' の形で 16 進に崩れた日本語）を読める文に戻す。途中で切れていても読める所まで"""
+    if not text.startswith("b'"):
+        return text
+    raw = re.sub(rb"\\x([0-9a-f]{2})", lambda m: bytes([int(m.group(1), 16)]), text[2:].encode("latin-1", "replace"))
+    return raw.decode("utf-8", "replace")
+
+
 def confirm_as_read(case, url, token, pid):
     """読取をそのまま確認済みにする（2026-11-21 C2 (3)・人の答えを入れない率）。製品は人が確認していない読取の部材を
     計算しない（積算の前の点検の INPUT_REVIEW_REQUIRED）ので、人の訂正なしの最小の操作＝読取確認の「まとめて確認」と同じ要求
@@ -594,6 +602,9 @@ def confirm_as_read(case, url, token, pid):
             out["confirmed"] += CT.send(api, floor["id"], items[start:start + CT.BATCH], failures)
         out["requested"] += len(items)
         out["failed"] += len(failures)
+        out.setdefault("failures", []).extend({"type": next((m.get("type") for m in floor.get("members") or []
+                                                         if m["id"] == f["member_id"]), None),
+                                               "status": f["status"], "detail": _readable(f["detail"])[:300]} for f in failures)
         for start in range(0, len(aside), CT.BATCH):
             chunk = aside[start:start + CT.BATCH]
             status, body = E.call(url, token, "PATCH", f"/api/floors/{floor['id']}/members/bulk-update",
@@ -601,7 +612,7 @@ def confirm_as_read(case, url, token, pid):
             assert status == 200, f"外す要求が {status}: {body[:300]}"
             out["set_aside_count"] += int(json.loads(body).get("updated_count") or 0)
             out["set_aside_by_type"].update(m.get("type") for m in chunk)
-    assert out["failed"] == 0, f"まとめて確認で断られた部材が {out['failed']} 件"
+    assert out["failed"] == 0, f"まとめて確認で断られた部材が {out['failed']} 件: {json.dumps(out.get('failures'), ensure_ascii=False)[:900]}"
     out["verdicts"], out["set_aside_by_type"] = dict(out["verdicts"]), dict(out["set_aside_by_type"])
     return out
 

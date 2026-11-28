@@ -3,6 +3,16 @@
 `HANDOFF.md` から移した古い項目（2026-11-20 優先表 C-準備 (2)）。中身は移す前のまま。必要な項だけ grep で引く（全文を読まない）。
 `CURRENT_PLAN` のブロックは 2026-11-20 第 40 回（優先表 C-準備 (4)）に下の節へ移した（履歴。今の順番の正は `~/.claude/autorun/state/formwork/priorities.md`）。
 
+## 2026-11-28 22:2x〜23:xx JST Claude（自走ループ・第 152 回）: **板 T-W5 の (6) の 2・一括取込で断面図・詳細図の頁を図ごとに読み、頁の行き先の台帳に「図ごとに読んだ」を足した（未反映）**
+
+- 対象 `feat/wall-bands`（`a5102a7` 製品・この節を含む commit）。公開中は `ec2dcda` のまま。AI 0 円。部材・数量・指紋は変えない。
+- 正解との差: 読み直していないので 2 案件の数字は前回のまま（岐阜の答えあり 正解の 89.8%）。人の答えを入れない率・区分ごとの比・印の付かない差・断面図の頁の読みの正しさ・頁の行き先の無い頁（岐阜 71 頁中 47）の減り方は未測定（実際の AI で取り込んでいない）。
+- やったこと: `reading/sections.py` に `read_figure_import_page`・`figure_page_result`（`FIGURE_PAGE_ROLES`）。`batch_import_service` が伏図の後・計算の前に読む（失敗・費用の上限で止めた頁の扱いは伏図と同じ）。`api/import_routes.py` の BatchPageEntry が SECTION・DETAIL を受け付ける。`reading/page_ledger.py` に行き先 `figures_read`（`watches/pickup.py` が記録を渡す）。画面の取込の手順に 2 つの役割・内訳・目安。
+- 検証: 新しい試験 `test_reading_figure_pages_import.py`（15 件）を含む対象の 10 ファイル **180 passed・終了値 0**（`w6bfiles1`）／画面 取込の手順 **79 passed**・型検査 終了値 0・lint 0 errors（警告 8 は前から）／全体試験 2 組 **7,082 passed・2 skipped・16 xfailed・終了値 0・基準 7,100 件と一致**（`w6bfull`・1,933 秒・`a5102a7`・結果 `~/reports/autorun/formwork-cad/predeploy-backend-w6b/full1/`）
+- 未確認: 実際の図面（岐阜の断面図・詳細図の頁）での図の検出と切り出し・実際の AI での読み（板が許していない）。画面の実画面の確かめは反映の準備で行う（未）。
+- 学び: 答えの棚・反省の台帳・描き方の知識に足した物は無い（使った費用は学びになっていない・費用は 0）。第 2 版の一覧に 1 行（読みの記録の 60 頁の上限・進みの札の英字の役割）。
+- 次の一手: 現在地のとおり（反映の準備 → (7)）。
+
 ## 2026-11-28 21:1x〜22:1x JST Claude（自走ループ・第 150 回）: **板 T-W5 の (5) の 3・取込の残した断面の読みを見張りの質問に出した（全体試験 緑・予行 合格・反映は道具が断った）**
 
 - 対象 `feat/wall-bands`（`405eaf9` 製品・`cb2122d`・`8ff016c` 準備の 1 枚・この節を含む commit）。公開中は `ec2dcda` のまま。AI 0 円。部材・数量は変えない。
