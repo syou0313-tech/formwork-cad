@@ -30,11 +30,13 @@
    "conditions": [
     5
    ],
-   "status": "running",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh deleted206",
    "assigned_at": "2026-11-28 12:09:06",
-   "queue_file": "(第 14 回・priorities.md の順 0)"
+   "queue_file": "(第 14 回・priorities.md の順 0)",
+   "done_at": "2026-11-28 14:50:03",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh deleted206 → 削除候補 206 件のうち main に残る物 11 件（残してよい上限 11 件）"
   },
   {
    "id": "T-W5",
@@ -61,9 +63,11 @@
     1,
     2
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W5"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W5",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-28 14:50:03"
   },
   {
    "id": "T-W6",
