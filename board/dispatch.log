@@ -13,3 +13,7 @@
 2026-11-28 14:45:02 ASSIGN S11 → formwork-test-speed（11-S11.md）優先 P0
 2026-11-28 14:50:03 DONE T-P0-clean（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh deleted206 → 削除候補 206 件のうち main に残る物 11 件（残してよい上限 11 件）
 2026-11-28 14:50:03 ASSIGN T-W5 → trunk（NEXT-trunk.md）優先 P1
+2026-11-28 14:55:01 DONE S11（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端 375a5cccd
+2026-11-28 14:55:01 DONE G11b（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G11b.md／枝 codex/guard の先端 4ac38afe4
+2026-11-28 14:55:01 ASSIGN G14 → formwork-guard（16-G14.md）優先 P2
+2026-11-28 14:55:01 ASSIGN S12 → formwork-test-speed（12-S12.md）優先 P1

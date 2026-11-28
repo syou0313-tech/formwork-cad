@@ -357,10 +357,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/test-speed",
    "queue_file": "11-S11.md",
-   "assigned_at": "2026-11-28 14:45:02"
+   "assigned_at": "2026-11-28 14:45:02",
+   "done_at": "2026-11-28 14:55:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端 375a5cccd"
   },
   {
    "id": "S12",
@@ -384,8 +386,10 @@
     1,
     2
    ],
-   "status": "ready",
-   "branch": "codex/test-speed"
+   "status": "assigned",
+   "branch": "codex/test-speed",
+   "queue_file": "12-S12.md",
+   "assigned_at": "2026-11-28 14:55:01"
   },
   {
    "id": "S13",
@@ -520,10 +524,12 @@
    "conditions": [
     4
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/guard",
    "queue_file": "15-G11b.md",
-   "assigned_at": "2026-11-28 14:40:02"
+   "assigned_at": "2026-11-28 14:40:02",
+   "done_at": "2026-11-28 14:55:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G11b.md／枝 codex/guard の先端 4ac38afe4"
   },
   {
    "id": "G12",
@@ -606,8 +612,10 @@
    "conditions": [
     4
    ],
-   "status": "ready",
-   "branch": "codex/guard"
+   "status": "assigned",
+   "branch": "codex/guard",
+   "queue_file": "16-G14.md",
+   "assigned_at": "2026-11-28 14:55:01"
   },
   {
    "id": "G16",
