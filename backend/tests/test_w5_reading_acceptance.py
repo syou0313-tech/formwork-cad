@@ -20,7 +20,11 @@ class W5EntryPointMissing(AssertionError):
 
 # Entry points that exist in the product. Others still resolve to the provisional
 # module and stay strict expected failures until their W5 step lands.
-IMPLEMENTED = {"detect_figures": "src.services.reading.figures"}  # W5 (3), 2026-11-28
+IMPLEMENTED = {
+    "detect_figures": "src.services.reading.figures",  # W5 (3), 2026-11-28
+    "crop_pixel_to_page": "src.services.reading.figure_reading",  # W5 (5), 2026-11-28
+    "read_section": "src.services.reading.figure_reading",  # W5 (5), 2026-11-28
+}
 
 
 def _pending(item):
@@ -196,14 +200,12 @@ def test_shared_knowledge_reaches_both_readers_and_is_versioned(w5_entry, framed
 
 
 # (5) An offset crop rendered at twice the page pixel density.
-@_pending
 @pytest.mark.parametrize("local,expected", [((0, 0), (280, 15)), ((64, 40), (312, 35))])
 def test_crop_pixel_coordinates_return_to_original_page(w5_entry, local, expected):
     to_page = w5_entry("crop_pixel_to_page")
     assert to_page(local, crop_origin=(280, 15), render_scale=2) == pytest.approx(expected)
 
 
-@_pending
 def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(w5_entry):
     requests = []
 
@@ -236,7 +238,8 @@ def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(
     result = w5_entry("read_section")(
         pdf, page=1, figure_bbox=(280, 15, 480, 85),
         grid_crops={"X1": (280, 15, 380, 85), "X2": (380, 15, 480, 85)},
-        mm_per_crop_pixel=10, visual_reader=reader,
+        # The crop is rendered at 1 px/pt, so 10 mm per page point is 10 mm per crop pixel.
+        mm_per_page_point=10, render_scale=1, visual_reader=reader,
     )
     for grid in ("X1", "X2"):
         steps = [r for r in requests if r["grid"] == grid]

@@ -307,3 +307,8 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T09:41:58	w5dfiles2	ce75cad	dirty	1	36.0	1 failed, 223 passed, 22 xfailed, 2 warnings in 26.67s
 2026-11-28T09:46:30	w5dfiles3	ce75cad	dirty	0	218.6	803 passed, 22 xfailed, 2 warnings in 207.65s (0:03:27)
 2026-11-28T10:29:58	w5dfull	d858e8f	clean	0	2542.8	7002 passed, 2 skipped, 23 xfailed (2 groups, baseline 7027 matched)
+2026-11-28T10:46:50	w5efiles1	220cceb	dirty	0	10.6	18 passed, 19 xfailed, 2 warnings in 1.45s
+2026-11-28T10:52:15	w5efiles2	220cceb	dirty	1	10.7	1 failed, 14 passed, 2 warnings in 1.18s
+2026-11-28T10:53:00	w5efiles3	220cceb	dirty	1	10.9	1 failed, 17 passed, 2 warnings in 0.85s
+2026-11-28T10:53:30	w5efiles4	220cceb	dirty	1	9.6	1 failed, 18 passed, 2 warnings in 1.24s
+2026-11-28T10:54:03	w5efiles5	220cceb	dirty	0	12.2	62 passed, 19 xfailed, 2 warnings in 3.83s
