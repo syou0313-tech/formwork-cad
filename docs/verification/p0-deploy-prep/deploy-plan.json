@@ -1,0 +1,14 @@
+{
+ "note": "優先表 順 0（決定 15）の ①〜⑥ の反映の段の値（第 142 回）。公開中は 0c546fa（2026-11-28 08:01 に反映・製品のコードは 0743f81）。DB の移行・依存・compose の定義・scripts 0。画面は ④ で変わる（新しいイメージ）",
+ "STAGE": "p0",
+ "BASE_COMMIT": "0c546fa",
+ "CODE_SAME_AS": "a2c5e01",
+ "FRONT_SOURCE": "a2c5e01",
+ "SCHEMA": "20261125_password_resets",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:213b9dd10a907138918badfae72362793668332e7d0ddceb53516c6ec53ded72",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:guard-bundle-c00f6c3",
+ "NEW_FRONT_ID": "sha256:b4bb7ef12405ded66d15cca7763d130a3563d970b2ebf57b86fd6738d4e9802d",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」・2026-11-24 13:2x「認証待ちしない」）と作業指示書 0.2 の 6「緑なら溜めずに自分で反映」"
+}
