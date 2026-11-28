@@ -1,6 +1,6 @@
 # 読取のハーネスの段 2 の B（W5 の (3)・頁の中の図の検出）の反映の 1 枚（2026-11-28・第 146 回・完成の条件 1・2）
 
-**状態: 全検証の結果を下の表に書く（第 146 回）。**
+**状態: 全検証が緑・予行が合格（第 146 回に反映）。**
 
 ## 反映する物
 
@@ -44,4 +44,4 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 |---|---|
 | 対象の試験（隔離・DB つき・`w5cfiles`・10 ファイル） | 180 passed・22 xfailed（S12 の未実装の段）・終了値 0 |
 | 全体試験（隔離・2 組・`w5cfull`・`266229c`・基準 7,020 件＝前の 6,963 件に 3 ファイルを足し替えた物） | **6,995 passed・2 skipped・23 xfailed・終了値 0・名前と判定が基準と一致**（2,338 秒・`~/reports/autorun/formwork-cad/predeploy-backend-w5c/full1/`） |
-| 予行 | （下に書き足す） |
+| 予行（`997ee28` → `94855d1` → 戻し・毎日 12:00 の退避 `formwork_dev_20261128_120001.sql.gz`・`rehearsal-result.json`） | **8 項目すべて合格**（後片付けも公開側の不変も確かめた） |
