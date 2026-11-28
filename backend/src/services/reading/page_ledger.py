@@ -15,6 +15,8 @@
 | figures_read | 断面図・軸組図・詳細図の頁を図ごとに読んだ（取込の記録 section_readings・W5 の (6) の 2） | 決まっている |
 | pending_reader | 断面図・軸組図・詳細図・特記（図ごとの読みの段 2 D でこれから読む。読もうとして読めなかった頁は理由つき） | 決まっていない |
 | architectural | 図名が意匠図（平面詳細・矩計・立面・展開…）の頁（意匠図を読む段はこれから） | 決まっていない |
+|   | 図面が意匠図（`reading/architectural.py` の document_kind・板 T-A1 の (1)）の時は、頁ごとに図名で意匠図の種類 | |
+|   | （architectural_kind）を付け、型枠を読まない図名（表紙・特記・サイン…）は not_for_members にする | |
 | not_for_members | その他（スリーブ・杭など）。型枠の部材を読まない頁 | 決まっている（理由つき） |
 | ask_role | 文字はあるが役割が図名で決まらない頁 | 決まっていない（人に確かめる） |
 | no_text | 文字の層が無く、仕分けもされていない頁 | 決まっていない |
@@ -27,11 +29,24 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+# 意匠図の図面の頁の役割（台帳の中だけの役割。取込の頁の役割の判定〈AI〉は付けない・板 T-A1 の (1)）
+ARCHITECTURAL_ROLE = "ARCHITECTURAL"
+# 意匠図の種類ごとの、型枠で使う物と、読む段（行き先の理由の文）
+ARCHITECTURAL_USES = {
+    "stair_detail": ("階段の段・踊場・ささら", "read"),
+    "plan_detail": ("RC の壁・開口・設備基礎・書架架台基礎", "read"),
+    "wall_section": ("腰壁・立上り・パラペット・梁のふかし", "read"),
+    "finish_schedule": ("普通・打放・化粧打放の区分", "read"),
+    "interior_elevation": ("内壁の高さ・開口", "match"),
+    "elevation": ("外壁・パラペットの高さ", "match"),
+    "fittings": ("開口の大きさ", "match"),
+}
 # 取込が部材を読む頁の役割（`batch_import_service`。`api/import_routes.py` の BatchPageEntry が受け付ける 3 つ）
 READ_ROLES = ("FLOOR_PLAN", "SCHEDULE", "COLUMN_KEY")
 ROLE_LABELS = {"FLOOR_PLAN": "伏図", "SCHEDULE": "断面リスト", "COLUMN_KEY": "柱の符号の図",
                "SECTION": "軸組図・断面図・矩計", "DETAIL": "詳細図・配筋図・架構図",
-               "COVER_OR_NOTES": "表紙・特記・標準図", "OTHER": "その他（スリーブ・杭など）"}
+               "COVER_OR_NOTES": "表紙・特記・標準図", "OTHER": "その他（スリーブ・杭など）",
+               ARCHITECTURAL_ROLE: "意匠図"}
 # 図ごとの読み（段 2 の D）でこれから読む役割
 PENDING_ROLES = ("SECTION", "DETAIL", "COVER_OR_NOTES")
 
@@ -120,6 +135,7 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
     （2026-11-20 第 31 回）。軸組図の網掛けは今の読みの版で読めた頁だけを読んだ頁にする（古い版は読み直し待ち）。"""
     from src.services.drawing_text_reading import classify_title
     from src.services.elevation_walls import READER_VERSION, page_read
+    from src.services.reading.architectural import document_kind
     from src.services.reading.sections import find_reading
     from src.services.watches.drawing_set import ARCHITECTURAL_TITLE
 
@@ -136,11 +152,18 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
         record_pages = (record or {}).get("pages") or {}
         no_text = {int(p) for p in (record or {}).get("unreadable") or [] if str(p).isdigit()}
         first = len(ledger)
+        titles = {page: (saved.get(page) or {}).get("title") or _record_title(record_pages, page)
+                  for page in range(1, page_count + 1)}
+        # 図面が意匠図か（図名の印から推す）。意匠図なら、図名のある頁を構造図の役割の顔で数えない
+        architectural = document_kind(titles.values())["kind"] == "architectural"
         for page in range(1, page_count + 1):
             entry = record_pages.get(str(page))
             entry = entry if isinstance(entry, Mapping) else {}
             figures = figure_summary(record, page)
-            title = (saved.get(page) or {}).get("title") or entry.get("title")
+            title = titles[page]
+            if architectural and title and not member_pages.get((drawing_id, page)):
+                ledger.append(_architectural_entry(drawing, page, title, figures))
+                continue
             role, role_from = (saved[page]["role"], "saved") if page in saved else (None, None)
             if role is None:
                 if record is None:
@@ -204,6 +227,31 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
     return ledger
 
 
+def _record_title(record_pages: Mapping[str, Any], page: int) -> str | None:
+    entry = record_pages.get(str(page))
+    return entry.get("title") if isinstance(entry, Mapping) else None
+
+
+def _architectural_entry(drawing: Mapping[str, Any], page: int, title: str,
+                         figures: Mapping[str, Any] | None) -> dict[str, Any]:
+    """意匠図の図面の、図名のある頁の行（種類と行き先）。部材を作った頁は呼ばない（部材を読んだ頁のまま数える）"""
+    from src.services.reading.architectural import KINDS, architectural_kind, not_for_formwork
+
+    kind = architectural_kind(title) or "other"
+    label = KINDS[kind]
+    extra = {"architectural_kind": kind, "architectural_label": label, "read": False, "figures": figures}
+    if kind == "other" and not_for_formwork(title):
+        return _entry(drawing, page, ARCHITECTURAL_ROLE, "architectural_title", title, "not_for_members",
+                      "意匠図の型枠を読まない頁（表紙・特記・サイン・法令などの図名）", **extra)
+    if kind == "other":
+        reason = "意匠図のその他の図（平面図・断面図・部分詳細など）。構造図と通り芯で重ねる段で、読むかを決める"
+    else:
+        uses, step = ARCHITECTURAL_USES[kind]
+        reason = (f"意匠図の{label}（{uses}）。"
+                  + ("意匠図を図ごとに読む段でこれから読む" if step == "read" else "構造図と通り芯で重ねる段で使う"))
+    return _entry(drawing, page, ARCHITECTURAL_ROLE, "architectural_title", title, "architectural", reason, **extra)
+
+
 def _figures_read(entry: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """図ごとの読みの記録 1 頁の数え（記録が無ければ None）。読めた図の数は、記録が ok の時だけ数える"""
     if not isinstance(entry, Mapping):
@@ -227,8 +275,11 @@ def summarize(ledger: list[Mapping[str, Any]]) -> dict[str, Any]:
     figure_kinds: Counter = Counter()
     figure_pages = unplaced = omitted = 0
     figure_failed: Counter = Counter()
+    architectural: Counter = Counter()
     for entry in ledger:
         destinations[entry["destination"]] += 1
+        if entry.get("architectural_kind"):
+            architectural[entry["architectural_kind"]] += 1
         figures = entry.get("figures")
         if figures:
             if figures.get("status") != "ok":
@@ -251,6 +302,8 @@ def summarize(ledger: list[Mapping[str, Any]]) -> dict[str, Any]:
             "untitled": destinations["ask_role"], "unreadable": destinations["no_text"],
             "unread_drawing_pages": destinations["text_not_read"], "elevation_unread": dict(elevation_unread),
             "destinations": dict(destinations),
+            # 意匠図の図面の頁の種類ごとの数（板 T-A1 の (1)。意匠図と推した図面の、図名のある頁だけ）
+            "architectural": dict(architectural),
             # 頁の中の図（W5 の (3)）: 図を検出した頁の数・種類ごとの図の数・範囲の分からない図（近くに塊の無い題）の数
             "figures": {"pages": figure_pages, "kinds": dict(figure_kinds), "count": sum(figure_kinds.values()),
                         "unplaced": unplaced, "omitted": omitted, "failed_pages": dict(figure_failed)},

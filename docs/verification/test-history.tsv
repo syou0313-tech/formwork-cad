@@ -328,3 +328,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T14:09:59	w5g7files1	41f0683	dirty	0	38.8	117 passed, 15 xfailed, 2 warnings in 22.60s
 2026-11-28T16:33:32	w5g7full2	0009248	clean	0	4749.6	2 groups: 7085 passed, 2 skipped, 16 xfailed (baseline 7103 matched)
 2026-11-29T01:40:14	first-run	b27f956	clean	0	137.0	初回の通し clicks=19 inputs=4
+2026-11-28T17:06:50	ta1files1	ff2cffe	dirty	0	15.5	63 passed, 15 xfailed, 2 warnings in 6.47s
+2026-11-28T17:07:25	ta1files2	ff2cffe	dirty	0	17.0	76 passed, 2 warnings in 8.15s
