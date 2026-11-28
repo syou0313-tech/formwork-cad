@@ -133,6 +133,8 @@ async def test_estimation_skips_uncertain_floor_before_any_formula(lock, monkeyp
             return SimpleNamespace(fetchall=lambda: rows)
         if "SELECT o.member_id" in query:
             return SimpleNamespace(fetchall=lambda: [])
+        if "AS plan_wkt" in query:  # 壁付きの梁の上面の読み（2026-11-28）。この形に壁付きの梁は無い
+            return SimpleNamespace(fetchall=lambda: [])
         if "SELECT settings, quantity_basis" in query:
             return SimpleNamespace(
                 fetchone=lambda: SimpleNamespace(

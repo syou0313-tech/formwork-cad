@@ -410,6 +410,8 @@ async def test_recalculation_response_cannot_invent_held_volume(
             return SimpleNamespace(fetchall=lambda: [row])
         if "SELECT o.member_id" in query:
             return SimpleNamespace(fetchall=lambda: [])
+        if "AS plan_wkt" in query:  # 壁付きの梁の上面の読み（2026-11-28）。この形に壁付きの梁は無い
+            return SimpleNamespace(fetchall=lambda: [])
         if "SELECT settings, quantity_basis" in query:
             return SimpleNamespace(fetchone=lambda: settings)
         return SimpleNamespace(scalar=lambda: True)
@@ -496,6 +498,8 @@ async def test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate(are
         if "SELECT m.id, m.name" in query:
             return SimpleNamespace(fetchall=lambda: [row])
         if "SELECT o.member_id" in query:
+            return SimpleNamespace(fetchall=lambda: [])
+        if "AS plan_wkt" in query:  # 壁付きの梁の上面の読み（2026-11-28）。この形に壁付きの梁は無い
             return SimpleNamespace(fetchall=lambda: [])
         if "SELECT settings, quantity_basis" in query:
             return SimpleNamespace(fetchone=lambda: settings)
