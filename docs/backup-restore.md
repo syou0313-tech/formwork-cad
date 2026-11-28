@@ -1,8 +1,8 @@
 # バックアップと復旧手順（DB＋図面原本）
 
 対象: `scripts/db_backup.sh`（cron で日次実行）
-最終実 DB 復元確認: 2026-08-04（段階5-確定。§4 は当時の実走記録）。
-2026-11-24 に Windows 側への写しを追加。今回の隔離試験は合成入力と退避本体の代役を使用し、実 DB の復元時間は測っていない（§2-1）。
+最終実 DB 復元確認は 2026-11-28 の隔離実演（§3-0）。§4 は過去の実走記録。
+2026-11-24 に Windows 側への写しを追加。Windows への写しを追加した際の試験では、合成入力と退避本体の代役を使用した（§2-1）。
 
 WSL 自体が止まると日次退避と WSL 内の見張りも動きません。
 Windows 側の見張りの配置・登録・解除・立ち会い停止訓練は
@@ -190,8 +190,27 @@ WSL の仮想ディスクを失った場合に Windows 側の写しが残る範�
 
 ## 3. 復旧手順
 
-**DB → 図面の順**で戻します。世代は **同じ日付のもの同士を組**にしてください
-（同一実行で取れた組はタイムスタンプまで一致します）。
+**DB → 図面の順**で戻します。世代は **タイムスタンプが秒まで一致するものを組**にしてください。
+
+### 3-0. 公開環境へ接続せずに復元を実演する
+
+作業ツリーのルートで実行します。退避時刻は保管先から同じ時刻の組を選びます。
+ホストに Python 3.12 以上と Docker、ローカルに `postgis/postgis:17-3.5`、
+`redis:7-alpine`、`formwork-cad-backend:latest` が必要です。
+
+```bash
+flock -w 1800 -E 75 ~/.claude/autorun/heavy.lock \
+  bash docs/verification/restore-drill/run.sh 20261128_120001
+```
+
+権限を絞った一時領域へ退避をコピーし、外へ接続できない専用ネットワーク内で復元します。
+`template0` から空のデータベースを作り、展開・復元のどちらが失敗しても停止します。
+ダンプの `COPY` にある行数を表ごとに照合し、原本を展開してアーカイブとの内容一致と台帳との対応を確認します。
+続いて作業ツリーのコミットの API を起動し、データベースの版、検証専用アカウントのログイン、
+発行された Cookie で本人情報を取得できることを確認します。終了時に隔離環境と一時ファイルを片付けます。
+実測結果は [2026-11-28 の復元実演](verification/restore-drill/README.md) を参照してください。
+
+以下の §3-1 以降は障害時に対象環境を戻すための運用手順です。
 
 ```bash
 cd ~/Projects/formwork-cad
@@ -225,12 +244,13 @@ $DC stop backend celery-worker frontend
 
 # (3) 復元先を作り直す
 $DC exec -T db psql -U postgres -c "DROP DATABASE IF EXISTS $DB"
-$DC exec -T db psql -U postgres -c "CREATE DATABASE $DB"
+$DC exec -T db psql -U postgres -c "CREATE DATABASE $DB TEMPLATE template0"
 
-# (4) 流し込む。ON_ERROR_STOP=1 が無いと「エラーが流れて exit 0」になる
+# (4) 展開と書き込みの両方を検査する
+set -o pipefail
 gunzip -c $BK/${DB}_<日時>.sql.gz \
-  | $DC exec -T db psql -v ON_ERROR_STOP=1 -U postgres $DB
-echo "psql EXIT=$?"     # ← 0 以外なら復元は失敗。この時点で止まって原因を読む
+  | $DC exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U postgres -d "$DB" -f -
+# パイプラインの終了値が 0 以外なら、ここで止まって原因を調べる。
 
 # (5) 起こす
 $DC start backend celery-worker frontend
