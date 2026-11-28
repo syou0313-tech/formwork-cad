@@ -195,8 +195,8 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "approval": "公開環境で実際の AI を使う（費用の上限の範囲）ことの確認",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C9"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C9",
+   "approved": "2026-11-28 13:08:40 翔さん「承認します」（前提: 公開環境で実際の AI を使う（費用の上限の範囲）ことの確認）"
   },
   {
    "id": "T-C8",
@@ -208,7 +208,8 @@
    "steps": [
     "隔離の写しで再計算し差を出す",
     "翔さんの承認の後に公開環境で再計算",
-    "お知らせの文案（送信は翔さん）"
+    "お知らせの文案（送信は翔さん）",
+    "お知らせの送信は翔さん（ループは文案まで）"
    ],
    "done_criteria": "15 案件が新しい式・お知らせ送付済み",
    "verify": "board-done",
@@ -221,8 +222,8 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "approval": "実データの再計算とお知らせの送信（送信は翔さん）",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C8"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C8",
+   "approved": "2026-11-28 13:08:40 翔さん「承認します」（前提: 実データの再計算とお知らせの送信（送信は翔さん））"
   },
   {
    "id": "T-C10",
@@ -233,7 +234,8 @@
    "purpose": "署名鍵の交換・公開環境での復旧の実演。G13・G14 の準備を使う。",
    "steps": [
     "G13・G14 を取り込む",
-    "鍵の値は翔さん"
+    "鍵の値は翔さん",
+    "鍵の値は Plan A：翔さんが自分の端末で G11b の生成の命令を実行する。ループは値を見ない・出さない"
    ],
    "done_criteria": "鍵の交換済み・復旧の実演 1 回の記録",
    "verify": "board-done",
@@ -248,8 +250,8 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "approval": "署名鍵の交換（値は翔さん）と公開環境での復旧の実演",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C10"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C10",
+   "approved": "2026-11-28 13:08:40 翔さん「承認します」（前提: 署名鍵の交換（値は翔さん）と公開環境での復旧の実演）"
   },
   {
    "id": "T-C11",
@@ -259,7 +261,8 @@
    "title": "C11 檀社長の通し（条件 6）",
    "purpose": "条件 6。",
    "steps": [
-    "翔さんが社長に依頼"
+    "翔さんが社長に依頼",
+    "社長への依頼と連絡は翔さん（ループは送らない）。準備ができたら問いで止まる"
    ],
    "done_criteria": "操作記録と本人の申告",
    "verify": "board-done",
@@ -274,8 +277,8 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "approval": "檀社長への依頼（翔さん）",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C11"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C11",
+   "approved": "2026-11-28 13:08:40 翔さん「承認します」（前提: 檀社長への依頼（翔さん））"
   },
   {
    "id": "T-W8W9",
@@ -292,9 +295,9 @@
    "files": [],
    "deps": [],
    "conditions": [],
-   "status": "ready",
+   "status": "deferred",
    "branch": "feat/wall-bands",
-   "approval": "初版の後へ延期するか（決定 3・4 に関わる・翔さんの判断）"
+   "approved": "2026-11-28 13:08:40 翔さん承認: 初版の後へ延期"
   },
   {
    "id": "S10",
@@ -473,11 +476,44 @@
    "conditions": [
     4
    ],
-   "status": "blocked",
+   "status": "done",
    "branch": "codex/guard",
    "queue_file": "12-G11.md",
    "assigned_at": "2026-11-28 12:40:02",
-   "blocked_reason": "問い: 公開用の署名鍵 JWT_SECRET_KEY を誰がどこで用意し API と処理担当へ渡すか（報告 lanes/guard/G11.md・鍵の値は翔さん）"
+   "blocked_reason": "問い: 公開用の署名鍵 JWT_SECRET_KEY を誰がどこで用意し API と処理担当へ渡すか（報告 lanes/guard/G11.md・鍵の値は翔さん）",
+   "done_at": "2026-11-28 13:08:40",
+   "evidence": "問いは答えた（2026-11-28 翔さん承認・Plan A）。準備の続きは G11b"
+  },
+  {
+   "id": "G11b",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "order": 2,
+   "title": "署名の鍵を Plan A で入れる仕組みの準備（G11 の答え）",
+   "purpose": "G11 の答え（2026-11-28 翔さん承認）: 鍵は翔さんが自分の端末で作る。AI は値を見ない・会話にもログにも出さない（Plan A）。そのための置き場・渡し方・生成の命令・事後の確かめを準備する。",
+   "steps": [
+    "鍵の置き場を決める（git の対象外・権限 600・退避の扱い）。API と処理担当に同じ値が渡る compose の env_file の形（G10 の設定の切り替えの段で入れる）",
+    "翔さんが `!` で 1 回実行するだけの生成の命令（値を画面に出さずにファイルへ直接書く・既にあれば上書きしない）",
+    "値を出さずに確かめる命令（長さ 32 文字以上・既定値でない・両方の容器で同じ。ハッシュの比べで）",
+    "隔離環境で試験用の鍵を使い、生成→設定の切り替え→事後の確かめ→戻し、を予行",
+    "翔さん向けの手順（3 行以内）を報告の先頭に"
+   ],
+   "done_criteria": "隔離の予行の合格と、翔さんが実行するだけの手順",
+   "verify": "予行の結果のファイル・値が出ていない事の確かめ（grep）",
+   "files": [
+    "scripts/secrets/**",
+    "docker-compose.dev.yml",
+    "docs/verification/c7-deploy-prep/**",
+    "docs/ops/key-rotation*"
+   ],
+   "deps": [
+    "G11"
+   ],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
   },
   {
    "id": "G12",
@@ -553,7 +589,7 @@
     "docs/verification/c7-deploy-prep/**"
    ],
    "deps": [
-    "G11"
+    "G11b"
    ],
    "conditions": [
     4

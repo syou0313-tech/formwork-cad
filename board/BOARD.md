@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-28 13:05:02　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-28 13:10:02　幹: 動いている・formwork-guard: running・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
@@ -9,7 +9,7 @@
 | 1 数量が正しい | ― | S10 | T-W5・T-W6・S11・S12 |
 | 2 質問に答えるだけで帳票まで通る | ― | ― | T-W5・T-W7・T-C6・T-C9・S12・S13 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
-| 4 止まらない・失わない | G12 | G13 | T-W3・T-C10・G11・G14・G16・G17 |
+| 4 止まらない・失わない | G11・G12 | G13 | T-W3・T-C10・G11b・G14・G16・G17 |
 | 5 枝が 1 本 | ― | T-P0-clean | S14 |
 | 6 顧客が自力で使えた | ― | ― | T-W7・T-C11 |
 
@@ -26,21 +26,18 @@
 | T-W7 | P1 | trunk | ready | W7 段 4（質問の作り直し・名前の統一） | T-W6 | ― |  |
 | S13 | P1 | formwork-test-speed | ready | 2 枚の図面での通しの検証の準備 | ― | ― |  |
 | T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | T-W7, S13 | ― |  |
-| T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6 | 要 |  |
+| T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6 | ― |  |
 | G15 | P2 | formwork-guard | done | GitHub への自動の同期が正しく動いているかの確かめ | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G15.md／枝 codex/guard の先端 06da403bc |
-| G11 | P2 | formwork-guard | blocked | W3 の準備（DEBUG を切る・口を閉じる・応答の設定） | ― | ― |  |
+| G11 | P2 | formwork-guard | done | W3 の準備（DEBUG を切る・口を閉じる・応答の設定） | ― | ― | 問いは答えた（2026-11-28 翔さん承認・Plan A）。準備の続きは G11b |
+| G11b | P2 | formwork-guard | ready | 署名の鍵を Plan A で入れる仕組みの準備（G11 の答え） | G11 | ― |  |
 | G12 | P2 | formwork-guard | done | 退避の写しを WSL の外へ（W3-c） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G12.md／枝 codex/guard の先端 06da403bc |
 | G13 | P2 | formwork-guard | assigned | 隔離環境でのバックアップからの復旧の実演 | G12 | ― |  |
 | T-W3 | P2 | trunk | ready | W3 守りの設定（保守の窓 1 回・夜間） | G11, G12 | ― |  |
 | S14 | P2 | formwork-test-speed | ready | 全体試験の時間を品質を落とさず縮める | ― | ― |  |
-| G14 | P2 | formwork-guard | ready | 署名の鍵・暗号の鍵の交換の手順の準備 | G11 | ― |  |
-| T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3 | 要 |  |
+| G14 | P2 | formwork-guard | ready | 署名の鍵・暗号の鍵の交換の手順の準備 | G11b | ― |  |
+| T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3 | ― |  |
 | G16 | P3 | formwork-guard | ready | W10 の依存と脆弱性の調べと更新の計画 | ― | ― |  |
 | G17 | P3 | formwork-guard | ready | PC を止めると全部止まる問題の対策の検討 | ― | ― |  |
-| T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | 要 |  |
-| T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | 要 |  |
-| T-W8W9 | P4 | trunk | ready | W8・W9（学習・どんな資料でも） | ― | 要 |  |
-
-## 要対応
-
-- G11 W3 の準備（DEBUG を切る・口を閉じる・応答の設定）: 問い: 公開用の署名鍵 JWT_SECRET_KEY を誰がどこで用意し API と処理担当へ渡すか（報告 lanes/guard/G11.md・鍵の値は翔さん）
+| T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
+| T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
+| T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
