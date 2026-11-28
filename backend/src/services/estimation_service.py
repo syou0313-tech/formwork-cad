@@ -51,6 +51,7 @@ from src.services.calculation_constants import (
     resolve_small_opening_threshold,
     resolve_structure_type,
 )
+from src.services.wall_carried_beam_top import load_wall_carried_beam_tops
 from src.services.slope_formwork import (
     SLOPE_AWARE_TYPES,
     resolve_slope_n,
@@ -1017,6 +1018,8 @@ class EstimationService:
         # 傾斜上面の勾配閾値 n（n/10 超で上面型枠を計測・建築数量積算基準 n=3）。
         # 小開口と同じく案件設定で上書きでき、B式も同じ resolve を通す＝A/B対称
         slope_n = resolve_slope_n(settings_row.settings if settings_row else None)
+        # 階の中間にある壁付きの梁の上面の型枠（通則(2)5)）。B 式と同じ 1 つの関数で読む
+        wall_tops = await load_wall_carried_beam_tops(db, project_id)
 
         # 部材別計算
         results = []
@@ -1199,6 +1202,15 @@ class EstimationService:
                         r.gross_area += slope_area
                         r.net_area += slope_area
                     r.reasons.extend(slope_reasons)
+
+                # 階の中間にある壁付きの梁の上面（通則(2)5)・2026-11-28・優先表 順 0 の ⑥）。傾斜上面と同じく合流点で
+                # 1 回だけ足し、形の計算 B も同じ関数の値を足す（wall_carried_beam_top が唯一の情報源）
+                if mid in wall_tops and not r.has_error:
+                    top_area, top_reasons = wall_tops[mid]
+                    if top_area > 0:
+                        r.gross_area += top_area
+                        r.net_area += top_area
+                    r.reasons.extend(top_reasons)
 
                 # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
                 # それ以外の部材型に登録された開口を黙って捨てると、入力した人には

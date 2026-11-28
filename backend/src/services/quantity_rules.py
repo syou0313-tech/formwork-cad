@@ -83,6 +83,13 @@ QUANTITY_RULES: tuple[QuantityRule, ...] = (
         article="基準の既定 3/10（条文の箇所は未記入）", effects=(EFFECT_FORMULA, EFFECT_GEOMETRY),
     ),
     QuantityRule(
+        # 既定の 0.15 は wall_carried_beam_top.FLOOR_BAND_DEFAULT（同じ値であることは試験で守る）
+        key="wall_carried_top_floor_band_m", title="壁付きの梁の上面を数えない床の高さの帯",
+        kind=KIND_NUMBER, default=0.15,
+        article="第4編第2章第2節1(2)5)（「階の中間」の範囲の定めは無い・判断した既定）",
+        effects=(EFFECT_FORMULA, EFFECT_GEOMETRY),
+    ),
+    QuantityRule(
         key="same_type_order", title="同じ種類の部材が交わる所の順序", kind=KIND_CHOICE,
         default=QUANTITY_OPTION_DEFAULTS["same_type_order"],
         choices=tuple(QUANTITY_OPTION_CHOICES["same_type_order"]),

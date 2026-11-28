@@ -33,6 +33,7 @@ from ..db.queries import spatial_queries as sq
 from src.utils.jis_round import jis_round
 from src.services.opening_voids import load_large_opening_voids, without_voids
 from src.services.bottom_formwork import bottom_formwork
+from src.services.wall_carried_beam_top import WALL_CARRIED_BEAM_TYPES, load_wall_carried_beam_tops
 from src.services.slope_formwork import (
     SLOPE_AWARE_TYPES,
     resolve_slope_n,
@@ -1641,6 +1642,10 @@ class SpatialCalculationServiceV2:
             logger.warning(f"傾斜上面型枠の加算をスキップ: {e}")
             slope_area_map = {}
 
+        # 階の中間にある壁付きの梁の上面の型枠（通則(2)5)・2026-11-28）。面の計算は上面を数えないので、傾斜上面と同じく
+        # 足す面として、積算式 A と同じ 1 つの関数（wall_carried_beam_top）の値を足す
+        wall_top_map = await load_wall_carried_beam_tops(db, project_id)
+
         area_map = {}
         breakdown = {}
         for mid, acc in raw.items():
@@ -1654,7 +1659,8 @@ class SpatialCalculationServiceV2:
             # 控除・クランプの後に足す（控除の対象にすると、接続部が
             # 傾斜面を食ったことになり実態と合わない）
             slope_add = slope_area_map.get(mid, 0.0)
-            net = acc["gross"] - acc["deduction"] + addback - slab_opn + slope_add
+            wall_top_add = wall_top_map.get(str(mid), (0.0, []))[0]
+            net = acc["gross"] - acc["deduction"] + addback - slab_opn + slope_add + wall_top_add
             # スラブ開口を控除した部材は net=0 でも必ず書き込む（0 = 開口が計上面を
             # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）。
             # 底面除外（耐圧盤指定）の部材も同じ理由で net=0 を必ず書き込む
@@ -1677,6 +1683,10 @@ class SpatialCalculationServiceV2:
                     # 傾斜上面（勾配 n/10 超・ハンチ）。0 でも欄を出す
                     # ＝「足されていない」ことが検算で見える
                     "slope_top_addition": jis_round(slope_add, 2),
+                    # 階の中間にある壁付きの梁の上面（通則(2)5)）。梁だけ欄を出す（0 でも＝足していないことが見える）
+                    **({"wall_carried_top_addition": jis_round(wall_top_add, 2),
+                        "wall_carried_top_reasons": wall_top_map.get(str(mid), (0.0, []))[1]}
+                       if member_types.get(mid) in WALL_CARRIED_BEAM_TYPES else {}),
                     "contacts": acc["contacts"],
                     "undetermined_contacts": acc["unknown"],
                     # 面積上限クランプが効いた面の数と、切り捨てた量（2026-08-03 段階3 是正）。
@@ -1858,7 +1868,9 @@ class SpatialCalculationServiceV2:
                     f" − 接続部控除 {bd.get('contact_deduction', 0)}"
                     f" ＋ 小開口戻し {bd.get('small_opening_addback', 0)}"
                     f"{slab_opn_part}"
-                    f"（{bd.get('face_count', 0)}面・{note}）"
+                    + (f" ＋ 階の中間にある壁付きの梁の上面 {bd['wall_carried_top_addition']}（通則(2)5)）"
+                       if bd.get("wall_carried_top_addition") else "")
+                    + f"（{bd.get('face_count', 0)}面・{note}）"
                 )
                 reason_rows.append({
                     "project_id": str(project_id),

@@ -68,6 +68,14 @@
     ので、全幅でない開口が切られた所や接続に掛かる時は位置の読みが食い違い得る＝不一致として棚に出る）。
     空きの箱の面が壁の外形の面と同じ所では、空きを 2mm（--gap-mm）外へ広げる（すき間で接するとみなす読みと揃える）。
     円形の開口・壁でない部材の開口は手計算の対象外（期待値を出さない）。--opening-min-m2 0 以下で前の読み（開口を読まない）。
+  階の中間にある壁付きの梁の上面（2026-11-28・通則(2)5)「…階の中間にある壁付きの梁の上面は、その部分の上面型枠を
+  計測・計算の対象とする」。製品の wall_carried_beam_top と同じ読みを、箱と 10 進の数で別に書く）:
+    大梁・小梁の上面の矩形から、同じ高さの上面で交わる梁のうち順序が先の梁の矩形を除いた所を「その梁の上面」とする。
+    上面のすぐ上（上面 + 0 の点を含む高さの範囲）にある壁がその上面と平面で重なる時だけ数える。ただし、上面が
+    どれかの階の床の高さ（入力の行の階の高さ）から --wall-top-band（既定 0.15m）の内なら床の梁、上面の高さが床板・
+    土間の厚さの範囲にあってその床板が平面で 2mm（--gap-mm）以内に接するなら床の打ち上がりで、数えない。
+    数える面積 = その梁の上面 − 上面のすぐ上にある部材（開口・その他・特殊型枠を除く）の矩形の和集合。
+    --wall-top-band off で前の読み（上面は拾わない）。
 使い方: python3 -I handcalc_general.py <rows.json> <out.json> [--structure rahmen|wall] [--order ew_first|ns_first]
                                         [--fgb-column column_through|beam_through]
                                         [--types WAL,SLB,...] [--samefloor] [--precision mm|exact]
@@ -90,6 +98,8 @@ GAP = D("0.002")  # 接しているとみなすすき間（読取の誤差・202
 TJUNCTION = True  # 差し込み（T の取り合い）を基準の内法で数える（2026-11-14 v18）。False＝前の読み
 T_TYPES = ("GIR", "BEM", "FGB", "WAL")
 OPENING_MIN = D("0.5")  # 1 か所当たり見付面積がこれ以下の開口は差し引かない。0 以下＝開口を読まない（前の読み）
+WALL_TOP_BAND = D("0.15")  # 壁付きの梁の上面を数えない床の高さの帯（m）。None＝前の読み（上面は拾わない）
+NOT_ON_TOP = ("OPN", "OTH", "MIZ", "KMB", "JTK", "YDS", "LAS", "UCH", "SUC")
 
 
 def q(v):
@@ -524,14 +534,71 @@ def apply_lowest_columns(mems, setting=None):
     return changed
 
 
+def _plan_overlap(a, b):
+    """平面の矩形の重なり (x0, x1, y0, y1)。無ければ None"""
+    x0, x1 = max(a.lo[0], b.lo[0]), min(a.hi[0], b.hi[0])
+    y0, y1 = max(a.lo[1], b.lo[1]), min(a.hi[1], b.hi[1])
+    return (x0, x1, y0, y1) if x1 - x0 > EPS and y1 - y0 > EPS else None
+
+
+def _union_area(rects):
+    """矩形の和集合の面積（座標の格子で数える）"""
+    xs = sorted({v for r in rects for v in r[:2]})
+    ys = sorted({v for r in rects for v in r[2:]})
+    total = D(0)
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+            if any(r[0] < cx < r[1] and r[2] < cy < r[3] for r in rects):
+                total += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j])
+    return total
+
+
+def wall_top(m, members, levels, keyf):
+    """階の中間にある壁付きの梁の上面（㎡）と記録。対象でなければ (0, None)"""
+    if WALL_TOP_BAND is None or m.type not in BEAMS:
+        return D(0), None
+    top = m.hi[2]
+    mine = (m.lo[0], m.hi[0], m.lo[1], m.hi[1])
+    crossing = [r for o in members if o is not m and o.type in BEAMS and abs(o.hi[2] - top) <= EPS
+                and keyf(o) < keyf(m) for r in [_plan_overlap(m, o)] if r]
+
+    def outside_crossing(rect):
+        """矩形のうち、先の梁との交わりの外にある面積が 0 でない"""
+        return _union_area([rect] + crossing) - _union_area(crossing) > EPS
+
+    above = lambda o: o.lo[2] <= top + EPS and o.hi[2] > top + EPS  # noqa: E731
+    walls = [o for o in members if o is not m and o.type == "WAL" and above(o)
+             for r in [_plan_overlap(m, o)] if r and outside_crossing(r)]
+    if not walls:
+        return D(0), None
+    note = {"walls": sorted({w.label() for w in walls}), "top": f(top)}
+    if any(abs(lv - top) <= WALL_TOP_BAND for lv in levels):
+        return D(0), {**note, "not_counted": "階の床の高さの帯の内"}
+    for o in members:
+        if o.type in ("SLB", "SLA", "DOM") and o.lo[2] - EPS <= top <= o.hi[2] + EPS:
+            gx = max(o.lo[0] - m.hi[0], m.lo[0] - o.hi[0], D(0))
+            gy = max(o.lo[1] - m.hi[1], m.lo[1] - o.hi[1], D(0))
+            if gx <= GAP + EPS and gy <= GAP + EPS:
+                return D(0), {**note, "not_counted": f"床の打ち上がり（{o.label()}）"}
+    cover = [r for o in members if o is not m and o.type not in NOT_ON_TOP and above(o)
+             for r in [_plan_overlap(m, o)] if r]
+    own = _union_area([mine] + crossing) - _union_area(crossing)  # 交わる梁の矩形は自分の矩形の内
+    own_covered = _union_area(crossing + cover) - _union_area(crossing) if cover else D(0)
+    area = max(own - own_covered, D(0))
+    return area, {**note, "own_top": f(own), "covered": f(own_covered), "counted": f(area)}
+
+
 def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_floor_only=False):
     by_project = {}
     for r in rows:
         by_project.setdefault(r.get("project_id"), []).append(r)
+    levels = {}
     out = []
     for pid, prow in by_project.items():
         mems = [Mem(r) for r in prow if not r.get("is_deleted")]
         lowered = apply_lowest_columns(mems)
+        levels.setdefault(pid, sorted({dim(r["elevation"] or 0) for r in prow}))
         valid = [m for m in mems if m.valid]
         keyf = lambda o: order_key(o, structure, same_type_order)  # noqa: E731
         tees = insertions(valid, keyf)
@@ -555,6 +622,10 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
                 continue
             pool = [o for o in valid if o.floor == m.floor] if same_floor_only else valid
             raw, steps = measure(m, pool, keyf, structure, tees)
+            top_area, top_note = wall_top(m, pool, levels.get(pid, ()), keyf)
+            if top_note:
+                raw += top_area
+                steps.append({"face": "top（階の中間にある壁付きの梁の上面・通則(2)5)）", **top_note})
             rec.update({"raw": f(raw), "expected": str(r2(raw)), "faces": steps})
             out.append(rec)
     return out
@@ -576,8 +647,11 @@ def main():
                     help="1 か所当たり見付面積がこれ以下の開口は差し引かない（2026-11-19）。0 で前の読み（開口を読まない）")
     ap.add_argument("--lowest-column", default="standard", choices=("standard", "beam_top", "floor", "off"),
                     help="最下階の柱（基礎梁上面から）と基礎柱（2026-11-14）")
+    ap.add_argument("--wall-top-band", default="0.15",
+                    help="壁付きの梁の上面を数えない床の高さの帯（m・2026-11-28）。off で前の読み（上面は拾わない）")
     a = ap.parse_args()
-    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION, LOWEST_COLUMN, OPENING_MIN
+    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION, LOWEST_COLUMN, OPENING_MIN, WALL_TOP_BAND
+    WALL_TOP_BAND = None if a.wall_top_band == "off" else D(a.wall_top_band)
     LOWEST_COLUMN = a.lowest_column
     OPENING_MIN = D(a.opening_min_m2)
     PRECISION = a.precision
@@ -590,7 +664,8 @@ def main():
     with open(a.out, "w") as fh:
         json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
                    "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "tjunction": a.tjunction,
-                   "lowest_column": a.lowest_column, "opening_min_m2": a.opening_min_m2, "members": res}, fh,
+                   "lowest_column": a.lowest_column, "opening_min_m2": a.opening_min_m2,
+                   "wall_top_band": a.wall_top_band, "members": res}, fh,
                   ensure_ascii=False, indent=1)
     print(a.out, len(res))
 

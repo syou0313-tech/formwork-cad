@@ -149,8 +149,12 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   階段（STR 9 → 8）とパラペット・庇（PAR・EVE 8 → 9）を入れ替えた（基準 第1章第2節「…壁、階段及びその他」）と注記だけ。
 #   積算式 A（estimation_service）は区分の順序の表を使わず、変えていない（sha256 が元のまま）。しきい値・丸めは不変。
 #   この照合は隣の無い孤立した直方体を測るので結果は変わらない。仕様書は 2.3b に 1 項を足しただけ。
+# 2026-11-28（優先表 順 0 の ⑥・決定 15）estimation_service.py と仕様書を見直して更新: 計算の入口で
+#   wall_carried_beam_top.load_wall_carried_beam_tops を 1 回読み、合流点（傾斜上面の後）で、階の中間にある壁付きの梁の
+#   上面（通則(2)5)）の面積を梁の gross・net に足す数行だけ。梁の式（_calc_beam）・しきい値・丸めは変えていない。
+#   足すのは上に壁が続く梁だけなので、隣の無い孤立した直方体を測るこの照合の結果は変わらない。仕様書は 2.5.2 を足した。
 _CODE = {
-    "services/estimation_service.py": "7fd4aec3af4798733d776fdd1abf8f608e76f8b49d0c80097510abfd9f507b1f",
+    "services/estimation_service.py": "3144ffca13a3c459ffdc22cf921e49d817b2d146c0b18a5ef166b9696d389f02",
     "services/calculation_constants.py": "050bd5bd6553d383a0854d589a210be407d0af0b60910e78e1af7d5eb68b6595",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
@@ -161,7 +165,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "128e7e8c18cbf5ad95b041124f51ccae457f81ae2f89af38175f76d1f722a9d7"},
+     "sha256": "a8d78910bdcb50a127e5c1b447fc6d64f34ec6c228c2a6d07c4658826047f5dd"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

@@ -312,7 +312,8 @@ class ProjectUpdate(BaseModel):
             return value
         value = dict(value)
         for key, label in (("small_opening_threshold_m2", "小開口の控除下限"),
-                           ("slope_top_n", "傾斜上面の勾配閾値")):
+                           ("slope_top_n", "傾斜上面の勾配閾値"),
+                           ("wall_carried_top_floor_band_m", "壁付きの梁の上面を数えない床の高さの帯")):
             threshold = value.get(key)
             if threshold is not None:
                 try:

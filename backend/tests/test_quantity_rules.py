@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from src.db.models import Project
-from src.services import face_classes, slope_formwork
+from src.services import face_classes, slope_formwork, wall_carried_beam_top
 from src.services.calculation_constants import (
     QUANTITY_OPTION_CHOICES,
     QUANTITY_OPTION_DEFAULTS,
@@ -83,6 +83,8 @@ def test_choice_rules_match_the_options_used_by_the_report_and_the_calculation()
 def test_number_rule_defaults_match_the_resolvers():
     assert RULES_BY_KEY["small_opening_threshold_m2"].default == resolve_small_opening_threshold({})
     assert RULES_BY_KEY["slope_top_n"].default == slope_formwork.resolve_slope_n({}) == slope_formwork.SLOPE_TOP_N_DEFAULT
+    assert (RULES_BY_KEY["wall_carried_top_floor_band_m"].default == wall_carried_beam_top.resolve_floor_band({})
+            == wall_carried_beam_top.FLOOR_BAND_DEFAULT)
 
 
 async def _project(db, organization, user, settings=None):
