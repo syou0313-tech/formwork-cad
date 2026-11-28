@@ -72,6 +72,34 @@
    "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-W5.txt の commit 3560410 が公開中の main に入っている"
   },
   {
+   "id": "T-G0",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.2,
+   "title": "黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す",
+   "purpose": "2026-11-29 翔さん決定 18。ループの物差しを、commit と反映から「図面を正しく読めたか」へ替える。以後の板の作業はこの数で済を判定する。",
+   "steps": [
+    "(1) 3 案件（岐阜・イエローハット・排水処理棟）の受領資料から、構造図（伏図の中の断面・断面図・軸組図・符号表）と意匠図（矩計図・平面詳細図・階段詳細図・仕上表）の図を 30〜50 枚選び、頁と枠（頁の絶対画素）で記録する。種類と案件が偏らないように選ぶ。置き場は答えの棚の非公開の場所（顧客の図面をリポジトリに入れない）",
+    "(2) 正解を付ける。図面の文字層の文字と線の座標から規則で取れる値だけを正解にする。それで決まらない値は「翔さんの確認待ち」の印を付け、別に数える。ループが目で読んで決めた値を正解にしない",
+    "(3) 製品の読取（今の reading/ の部品）をこの組に実際の AI で流す道具を作る（隔離環境・費用の実額を記録・失敗 2 回で止めて問い）。出す数: 正しく読めた値の割合・黙って落とした数・誤って言い切った数（図の種類ごとと合計）",
+    "(4) 基準の数字を HANDOFF・STATUS と ~/reports/autorun/formwork-cad/ の 1 枚（HTML）に出す。合わせて、今の製品で岐阜とイエローハットを取り込み直した人の答えを入れない率・行き先の無い頁・図面の頁と位置までたどれる部材の割合も測る",
+    "済んだら board-done-T-G0.txt の 1 行目に commit、2 行目に「測定: 」で始まる 1 行（上の数字）を書く。"
+   ],
+   "done_criteria": "黄金の図の組と、それを流す道具がある。基準の数字（3 つの数・2 案件の数字）が HANDOFF にある",
+   "verify": "board-done の commit が main に入っていて、2 行目に測定の行がある",
+   "files": [
+    "backend/src/services/reading/**",
+    "docs/verification/**"
+   ],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G0"
+  },
+  {
    "id": "T-A1",
    "lane": "trunk",
    "priority": "P1",
@@ -85,7 +113,7 @@
     "(4) 物差しを毎まとまりの後に 2 案件（岐阜・イエローハット）で更新：部材の 4 つの値（縦・横・高さ・天端）が図面の頁と位置までたどれる部材の割合（岐阜 2026-11-28 は 0 部材）・行き先の無い頁・印（指摘か質問）の付かない差・人の答えを入れない率／入れた率。片方だけ良くなる直しはしない",
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-A1.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
-   "done_criteria": "(1)〜(4) が反映済み。岐阜の意匠図の頁の行き先の無い頁が 0（または理由つき）。図面の頁と位置までたどれる部材の割合を 2 案件で測って HANDOFF と STATUS に書いた",
+   "done_criteria": "(1)〜(4) が反映済み。岐阜の意匠図の頁の行き先の無い頁が 0（または理由つき）。図面の頁と位置までたどれる部材の割合を 2 案件で測って HANDOFF と STATUS に書いた。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
    "verify": "board-done の commit が main に入っている",
    "files": [
     "backend/src/services/reading/**",
@@ -96,7 +124,8 @@
     "frontend/src/features/import-wizard/**"
    ],
    "deps": [
-    "T-W5"
+    "T-W5",
+    "T-G0"
    ],
    "conditions": [
     1,
@@ -104,7 +133,7 @@
    ],
    "status": "assigned",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-A1",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-A1",
    "queue_file": "NEXT-trunk.md",
    "assigned_at": "2026-11-29 01:55:01"
   },
@@ -114,12 +143,12 @@
    "priority": "P1",
    "order": 3,
    "title": "W6 段 3（消し込み・自己検証・読みの揺れの守り）",
-   "purpose": "作業指示書 W6。",
+   "purpose": "作業指示書 W6。 突き合わせの相手に構造図×意匠図を含める（決定 18 の 5）。",
    "steps": [
     "作業指示書 W6 のとおり",
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
-   "done_criteria": "W6 が反映済み・2 案件の数字を更新",
+   "done_criteria": "W6 が反映済み・2 案件の数字を更新。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
    "verify": "board-done の commit が main に入っている",
    "files": [
     "backend/src/services/reading/**"
@@ -133,7 +162,7 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W6"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-W6"
   },
   {
    "id": "T-W7",
@@ -146,7 +175,7 @@
     "作業指示書 W7 のとおり",
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W7.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
-   "done_criteria": "W7 が反映済み・通しの手数と質問の数を前後で出した",
+   "done_criteria": "W7 が反映済み・通しの手数と質問の数を前後で出した。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
    "verify": "board-done の commit が main に入っている",
    "files": [
     "frontend/src/**",
@@ -161,7 +190,7 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W7"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-W7"
   },
   {
    "id": "T-W3",
@@ -204,7 +233,7 @@
     "priorities.md が許した範囲の実際の AI（2 枚の通しの予行・費用の実額を記録）",
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-C6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
-   "done_criteria": "隔離環境で 2 枚の通しが帳票まで通った記録",
+   "done_criteria": "隔離環境で 2 枚の通しが帳票まで通った記録。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
    "verify": "board-done の commit が main に入っている",
    "files": [],
    "deps": [
@@ -216,7 +245,7 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C6"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-C6"
   },
   {
    "id": "T-C9",
