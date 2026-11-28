@@ -115,6 +115,49 @@ def follow_dxf_floor_z(member, explicit_z: bool) -> None:
     member.pos_z = member.offset_z = float(height) / 2 if valid else 0.0
 
 
+def contract_unknowns(member) -> list[dict]:
+    """取込の時に保存した値の契約（properties.value_contract）のうち、計算に使えない「不明」の値（2026-11-28・優先表 順 0 の ③）。
+
+    計算の入口（estimation_service・calculation_service・quantity_read_service・積算準備）は、どれもこの関数を
+    build_input_status から読む。不明の値は、その値が取込の時のまま（人が直していない）の時だけ数える。
+    次の 3 つの理由は、ここで数えない（決めた範囲は decided.md 2026-11-28 第 133 回・第 138 回）:
+      「値はあるが出どころが無い」… 値は図面の部材の枠から来ている。根拠の枠は読取のハーネスの段 2 で付ける
+      「読めないまま 0 で置いている」… 人が 0 を答えにした操作の記録を見る value_sources.placed_zero_tops が外す
+      「値が入っていない」… 寸法の不足（missing_required_dimensions）が、その部材だけを外す（階を止めない今の決まり）
+    人が数量を固定した部材（手動・承認の凍結）は数えない（人の答え）。人が原図と照合して確定すると解ける。ただし今の値が
+    契約の型・範囲に合わない時（problem）は、確定では解けない（入力確認の課題にして、値を直すまで確定させない）。
+    """
+    if value(member, "is_locked") or value(member, "is_locked_by_approval"):
+        return []
+    from src.services.import_value_contract import stored_contract
+    from src.services.value_contract import value_problem
+    from src.services.value_sources import FIELD_LABELS, FIELDS, UNKNOWN_REASONS, _number, _same, top_of
+
+    elsewhere = {UNKNOWN_REASONS[key] for key in ("no_evidence", "placed_zero", "empty")}
+    properties = _dict(value(member, "properties"))
+    found = []
+    for field in FIELDS:
+        contract = stored_contract(properties, field)
+        if contract is None or contract.known:
+            continue
+        reasons = [reason for reason in contract.reasons if reason not in elsewhere]
+        if not reasons:
+            continue
+        row = {"pos_z": value(member, "pos_z"), "height": value(member, "height")}
+        now = top_of(row) if field == "level" else _number(value(member, field))
+        # 取込の時の値は、不明にした時に候補の先頭へ残る（値の無い不明は、今も値が無ければ同じ）
+        imported = contract.candidates[0].value if contract.candidates else None
+        if imported is None:
+            same = now is None or (field != "level" and now <= 0)
+        else:
+            same = _number(imported) is not None and now is not None and _same(now, imported)
+        if same:
+            # 今の値が契約の型・範囲に合わない時は、確定でなく値を直す（入力確認の課題にする・build_input_status）
+            problem = value_problem(field, "m", now) if now is not None else None
+            found.append({"field": field, "label": FIELD_LABELS[field], "reasons": reasons, "problem": problem})
+    return found
+
+
 def build_input_status(member, quantity_basis=None) -> dict:
     properties = _dict(value(member, "properties"))
     review = _dict(properties.get("input_review"))
@@ -152,13 +195,20 @@ def build_input_status(member, quantity_basis=None) -> dict:
                                    or _legacy_manual_confirmation_matches(member, confirmation))
         if quantity_basis:
             confirmed = confirmed and confirmation.get("quantity_basis") == quantity_basis
+    # 取込の値の契約で「不明」の値（人が値を直すか、原図と照合して確定すると解ける・優先表 順 0 の ③）
+    unknown_values = contract_unknowns(member)
+    issues.extend(f"{item['label']}の値が使えません（{item['problem']}）。読取確認で値を直してください"
+                  for item in unknown_values if item["problem"])
+    value_blocking = bool(unknown_values) and not (required and confirmed and not any(i["problem"] for i in unknown_values))
     confirmed = bool(confirmed and not issues)
     return {"required_fields": list(required_dimension_fields(kind, properties)),
             "missing_fields": missing, "issues": issues, "confirmation_required": required,
             "can_confirm": not issues, "is_confirmed": confirmed,
             # 画面が入力確認の時に expected_input_fingerprint として送り返す
             "input_fingerprint": fingerprint, "evidence_review": evidence_review,
-            "quantity_blocking": evidence_review["quantity_blocking"]}
+            "quantity_blocking": evidence_review["quantity_blocking"],
+            # 値の契約の不明（quantity_validation.evidence_quantity_errors が、その部材と依存する部材を外す）
+            "value_unknowns": unknown_values, "value_blocking": value_blocking}
 
 
 def confirm_input(member, user_id, quantity_basis) -> None:

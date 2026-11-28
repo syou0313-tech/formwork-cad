@@ -373,8 +373,9 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     from src.services.value_sources import unplaced_now
     broken |= {str(row["id"]) for row in rows if str(row["id"]) in failed and skipped_for_unplaced(row)
                and unplaced_now(row)}
+    # 値の契約で不明の値がある部材は、要再計算の間も、今も不明のまま（build_input_status が今の値で見る）なら直す所
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
-           or statuses[str(row["id"])].get("quantity_blocking")]
+           or statuses[str(row["id"])].get("quantity_blocking") or statuses[str(row["id"])].get("value_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る
         return {"excluded": len(excluded), "to_fix": 0, "elsewhere": 0, "names": [], "target": "calculate", "blocks_floor": False,
                 "member_id": None, "floor_id": None, "floor_name": None}
@@ -401,9 +402,15 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
             "names": sorted({str(row["name"]) for row in own if row.get("name")})[:5],
             # 図面との対応が未解決の部材は、同じ階の全部と、別の階で接する部材・柱の下端の決めに効く時の柱を小計から外す
             # （寸法の無い部材は、その部材だけが外れる・quantity_validation.evidence_quantity_errors）
-            "blocks_floor": any(statuses[str(row["id"])].get("quantity_blocking") for row in in_review),
+            "blocks_floor": any(_holds_floor(statuses[str(row["id"])]) for row in in_review),
             "target": "review" if in_review else "member", "member_id": str(first["id"]),
             "floor_id": str(first["floor_id"]) if first.get("floor_id") else None, "floor_name": first.get("floor_name")}
+
+
+def _holds_floor(state: dict) -> bool:
+    """同じ階の部材も小計から外す未解決か（原図との対応が未解決・値の契約で寸法が不明。天端だけの不明は階を止めない）"""
+    return bool(state.get("quantity_blocking")) or (bool(state.get("value_blocking")) and any(
+        item["field"] != "level" for item in state.get("value_unknowns") or []))
 
 
 def _watch_record(watch: dict | None) -> dict | None:

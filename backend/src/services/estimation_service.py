@@ -1051,7 +1051,9 @@ class EstimationService:
                                                    unplaced=unplaced)
         # 仮の形（隣の控除に使わない）は、未解決の部材と天端が不明の部材だけ。依存して見送る部材は隣に使う（外すと、
         # その先の部材の控除が抜けて多く出る）。延び方が未解決の部材で決まる柱の延びた所に接する部材は、上で見送り済み
-        provisional_shapes = {mid for mid, state in input_status_by_member.items() if state.get("quantity_blocking")}
+        # 値の契約で不明の値がある部材（優先表 順 0 の ③・build_input_status の value_blocking）も、形が確かでないので隣に使わない
+        provisional_shapes = {mid for mid, state in input_status_by_member.items()
+                              if state.get("quantity_blocking") or state.get("value_blocking")}
         provisional_shapes |= set(unknown_tops) | set(unplaced)
         floor_pending = set(evidence_errors)
         for unknown_id in unknown_tops:

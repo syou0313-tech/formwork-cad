@@ -80,6 +80,19 @@ UNPLACED_PENDING = ("位置が図面から読めていません（読めない�
                     "部材を図面の位置へ動かしてください")
 
 
+# 取込の値の契約で「不明」の値（2026-11-28・優先表 順 0 の ③・決定 15）。判定は member_input_review.contract_unknowns
+# （build_input_status の value_unknowns・value_blocking）。寸法が不明なら箱が確かでないので、原図との対応が未解決の
+# 部材と同じく同じ階の全部と接する部材を見送る。天端だけが不明なら平面は確かなので、天端を読めないまま 0 の部材と同じ
+VALUE_UNKNOWN_PENDING = ("取込の値の契約で値が不明です（不明の値は数量に使いません）。"
+                         "読取確認で値を入れるか、原図と照合して確定してください: ")
+
+
+def value_unknown_message(state) -> str:
+    """値の契約の不明の文（どの値が・なぜ）"""
+    items = state.get("value_unknowns") or []
+    return VALUE_UNKNOWN_PENDING + " / ".join(f"{item['label']}（{'・'.join(item['reasons'])}）" for item in items)
+
+
 def skipped_for_unplaced(row) -> bool:
     """位置が読めないために計算から外した部材か（部材を図面の位置へ動かして積算すれば入る）"""
     if row.get("is_locked") or row.get("is_locked_by_approval"):
@@ -276,7 +289,19 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
         if mid in rows_by_id and mid not in errors:
             unresolved.append(mid)
             errors[mid] = [UNPLACED_PENDING]
+    # 値の契約で不明の値がある部材（優先表 順 0 の ③）。寸法が不明なら未解決の部材と同じ、天端だけなら天端が不明の部材と同じ
+    value_tops: dict[str, str] = {}
+    for mid, row in rows_by_id.items():
+        state = statuses[mid]
+        if not state.get("value_blocking") or mid in errors:
+            continue
+        if any(item["field"] != "level" for item in state.get("value_unknowns") or []):
+            unresolved.append(mid)
+            errors[mid] = [value_unknown_message(state)]
+        else:
+            value_tops[mid] = value_unknown_message(state)
     tops = [str(mid) for mid in provisional if str(mid) in rows_by_id and str(mid) not in errors]
+    tops += [mid for mid in value_tops if mid not in tops]
     sources = set(unresolved) | set(tops)
     if not sources:
         return errors
@@ -342,4 +367,7 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
         for mid in sorted(extended):
             hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, extended[mid]), top_only=not column_sources)
     errors.update(held)
+    # 天端だけが不明な値の契約の部材は、自身の文をここで付ける（天端を読めないまま 0 の部材の文は呼び出し元が付ける）
+    for mid, message in value_tops.items():
+        errors.setdefault(mid, []).append(message)
     return errors
