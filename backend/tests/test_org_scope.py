@@ -381,6 +381,11 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("PUT /api/projects/{project_id}/watch/answers", "PUT",
          f"/api/projects/{p}/watch/answers",
          {"json": {"answers": [{"key": "threshold:flag_min_m2", "answer": 1, "reason": "HACKED"}]}}, DENIED),
+        # 確かめ（2026-11-29・板 T-Q0 の (4)）。他社の案件の確かめを作り直せない・答えられない
+        ("POST /api/projects/{project_id}/confirmations/sync", "POST",
+         f"/api/projects/{p}/confirmations/sync", {}, DENIED),
+        ("PUT /api/projects/{project_id}/confirmations/{confirmation_id}/answer", "PUT",
+         f"/api/projects/{p}/confirmations/{uuid4()}/answer", {"json": {"value": "yes", "basis_digest": None}}, DENIED),
         # 壁の区間への答え（2026-11-19・段A の A-2）
         ("PUT /api/projects/{project_id}/wall-answers", "PUT",
          f"/api/projects/{p}/wall-answers",
@@ -1767,6 +1772,11 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/face-classes/members", DENIED),
         ("GET /api/projects/{project_id}/watch",
          f"/api/projects/{p}/watch", DENIED),
+        # 確かめの一覧と図面の質疑の一覧（2026-11-29・板 T-Q0 の (4)）
+        ("GET /api/projects/{project_id}/confirmations",
+         f"/api/projects/{p}/confirmations", DENIED),
+        ("GET /api/projects/{project_id}/confirmations/drawing-queries",
+         f"/api/projects/{p}/confirmations/drawing-queries", DENIED),
         ("GET /api/projects/{project_id}/value-sources",
          f"/api/projects/{p}/value-sources", DENIED),
         ("GET /api/projects/{project_id}/auxiliary-items",
