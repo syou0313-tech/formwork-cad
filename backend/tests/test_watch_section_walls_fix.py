@@ -158,3 +158,38 @@ async def test_wrong_wall_answers_are_refused(client, async_db_session, test_org
                               json={"key": row["key"], "fingerprint": "0" * 16, "walls": [one]})
     assert stale.status_code == 409                                                # 古い画面
     assert await _walls(async_db_session, floor_id) == []
+
+
+async def test_the_import_reading_reaches_the_question_and_the_answer_still_makes_the_walls(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """取込が残した断面の読み（案件の設定 section_readings・W5 の (5)）が、質問の根拠・内訳・推奨に出る。
+    候補は確定前なので部材にはならず、人が長さと高さを答えた時だけ壁ができる（数量は読みで変わらない）"""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    project, floor_id, _beams = await _project(async_db_session, test_organization, test_user)
+    drawing_id = (await async_db_session.execute(select(Drawing.id).where(Drawing.project_id == project.id))).scalar_one()
+    plain = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    before = await _areas(async_db_session, project.id)
+    saved = (await async_db_session.execute(select(Project).where(Project.id == project.id))).scalar_one()
+    saved.settings = {**(saved.settings or {}), "section_readings": [{
+        "drawing_id": str(drawing_id), "floor_id": str(floor_id), "page": 1, "at": "2026-11-28T12:00:00+00:00",
+        "version": 1, "reader": 1, "knowledge": "reading-knowledge-1", "status": "ok",
+        "figures": [{"title": "A-A断面", "status": "read"}],
+        "candidates": [{"grid": "Y1", "shape_id": "s1", "kind": "upstand", "state": "derived", "thickness_mm": 150.0,
+                        "height_mm": 600.0, "figure_title": "A-A断面", "evidence": {"page": 1}}],
+        "questions": [], "excluded": []}]}
+    flag_modified(saved, "settings")
+    await async_db_session.commit()
+
+    row = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    assert row["recommended"] == "add" and row["fingerprint"] == plain["fingerprint"]
+    assert "1 つのうち 1 つを通りごとに読みました" in row["evidence"]
+    assert row["details"] == ["候補（確定前）: A-A断面の通り Y1 に立上り 高さ 600・厚さ 150mm"]
+    assert await _walls(async_db_session, floor_id) == []                    # 読みだけでは部材を作らない
+    assert await _areas(async_db_session, project.id) == before              # 数量も変わらない
+
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies, json={
+        "key": row["key"], "fingerprint": row["fingerprint"], "walls": [
+            {"floor_id": str(floor_id), "length_m": 10.0, "height_m": 0.6, "thickness_m": 0.15}]})
+    assert response.status_code == 200, response.text
+    assert [m.name for m in await _walls(async_db_session, floor_id)] == ["腰壁 L10000×H600×t150"]

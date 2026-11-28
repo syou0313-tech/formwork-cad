@@ -261,7 +261,8 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     # 伏図の頁の断面の図（2026-11-23・決定 16・台帳 42）: 頁の中の断面の図があるのに、その頁の部材の階に壁が 0 枚の頁を聞く。
     # 床の高さごとの範囲を使わない（その見張りが落ちても流す）
     section_found, section_checks = await steps.run(
-        "plan_sections", "伏図の頁の断面の図", lambda: plan_sections(drawings, records, members, floors), ([], []))
+        "plan_sections", "伏図の頁の断面の図",
+        lambda: plan_sections(drawings, records, members, floors, settings.get("section_readings")), ([], []))
     # 梁のせいの和の書き方（2026-11-23・決定 16・台帳 43）: 符号の「150+600」を後ろの数で読んだ梁を、階ごとに量つきで聞く。
     # 取込の読みの文字だけを使う（ほかの見張りが落ちても流す）
     sum_found, sum_checks = await steps.run(

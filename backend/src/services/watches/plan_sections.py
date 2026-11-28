@@ -18,10 +18,14 @@
 - 人が断面の図か別の図面で数えた階・長さ・高さ・厚さを答えると、両面の型枠の壁（型 HRW）を作る（2026-11-24・watches/section_walls_fix.py）。
   作った壁も壁として数えるので、作れば聞かなくなる
 - 前の版の記録（section_views_reader の無い記録）は、断面の図の題を読んでいないので比べない（図面の文字を読み直すと入る）
+- 取込が頁の中の断面の図を通りごとに読んだ記録（案件の設定 section_readings・2026-11-28 W5 の (5)）があれば、候補（確定前）と
+  確かめが要る形を根拠と内訳に出し、候補があれば「描かれている」を推奨にする。数量は変えない（人が長さを答えた時だけ壁を作る）
 """
 from __future__ import annotations
 
 from collections import Counter
+from src.services.reading.sections import find_reading, reading_lines
+
 from .core import Option, Suspicion, fingerprint_of
 from .drawing_words import SECTION_VIEWS_READER
 
@@ -42,8 +46,11 @@ def _plan_pages(drawing: dict) -> set[int]:
 
 
 def plan_sections(drawings: list[dict], records: dict[str, dict], members: list[dict],
-                  floors: list[dict]) -> tuple[list[Suspicion], list[dict]]:
-    """伏図の頁の断面の図があり、その頁の部材の階と 1 つ上の階に壁が 0 枚の頁を聞く。疑いと、確かめた項目の一覧を返す"""
+                  floors: list[dict], section_readings: list[dict] | None = None) -> tuple[list[Suspicion], list[dict]]:
+    """伏図の頁の断面の図があり、その頁の部材の階と 1 つ上の階に壁が 0 枚の頁を聞く。疑いと、確かめた項目の一覧を返す。
+    section_readings は取込が断面の図を通りごとに読んだ記録（案件の設定・reading/sections.py）。その頁の読みがあれば、
+    候補（確定前）と確かめが要る形を根拠と内訳に出し、候補があれば「描かれている」を推奨にする（数量は変えない・
+    部材になるのは人が長さと高さを答えた時だけ。指紋は読みで変えない＝答えた問いを読み直しで開き直さない）"""
     checks: list[dict] = []
     suspicions: list[Suspicion] = []
     floor_names = {str(f.get("id")): str(f.get("name") or "") for f in floors}
@@ -84,15 +91,19 @@ def plan_sections(drawings: list[dict], records: dict[str, dict], members: list[
             walls = sum(walls_by_floor[f] for f in looked)
             floors_text = "・".join(floor_names.get(f) or f for f in floor_ids)
             looked_text = "・".join(floor_names.get(f) or f for f in looked)
+            reading = find_reading(section_readings, drawing_id, page)
+            said = reading_lines(reading) if reading else None
+            read_text = (f"・断面の読みの候補 {said['candidates']}・確かめが要る形 {said['questions']}" if said else "")
             if walls:
                 checks.append(dict(watch=KIND, label=LABEL, target=target, result="ok",
-                                   detail=f"断面の図 {shown}・同じ階と 1 つ上の階（{looked_text}）の壁 {walls} 枚"))
+                                   detail=f"断面の図 {shown}・同じ階と 1 つ上の階（{looked_text}）の壁 {walls} 枚{read_text}"))
                 continue
+            read_evidence = said["evidence"] if said else "ソフトは頁の中の断面の図を読んでいません。"
             suspicions.append(Suspicion(
                 key=f"{KIND}:{drawing_id}:{page}", kind=KIND,
                 title=f"伏図の頁に断面の図（{shown}）があるのに、壁が 1 枚もありません（{floors_text}）",
                 location={"drawing": name, "page": page, "floors": [floor_names.get(f) or f for f in floor_ids]},
-                evidence=(f"{target}（伏図）に断面の図の題 {shown} があります。ソフトは頁の中の断面の図を読んでいません。"
+                evidence=(f"{target}（伏図）に断面の図の題 {shown} があります。{read_evidence}"
                           f"この頁から作った部材 {len(page_members)} 個の階と 1 つ上の階（{looked_text}）に、壁が 0 枚です。"
                           "小さな建物では、基礎梁の上の腰壁・立上りが、断面の図に「土間の上に立つ細い四角と高さの寸法」だけで"
                           "描かれ、伏図には線も符号も無いことがあります（高さは断面から、長さは伏図の通りの長さから数えます）。"
@@ -107,14 +118,17 @@ def plan_sections(drawings: list[dict], records: dict[str, dict], members: list[
                                 condition="伏図の頁の断面の図とほかの図面に、型枠の要る腰壁・立上りは無いものとした"),
                          Option("separate", "別途（この見積に含めない）", resolves=True,
                                 condition="伏図の頁の断面の図に描かれた腰壁・立上りは別途")),
-                recommended=None, convention=49,
+                # 読みに候補（線で裏付けた腰壁・立上りの形）があれば「描かれている」を推奨にする。無ければ推奨なし
+                # （描かれているかは図面を見ないと分からない）
+                recommended="add" if said and said["candidates"] else None, convention=49,
+                details=said["details"] if said else (),
                 # 階・長さ・高さ・厚さを答えて腰壁・立上りを作る口（api/watch.py・watches/section_walls_fix.py）。
                 # floors は答えの欄の階の初めの選び（この頁の部材の階）
                 fix={"walls": True, "floors": floor_ids},
                 fingerprint=fingerprint_of([KIND, drawing.get("content_sha256") or drawing_id, page, list(views),
                                             floor_ids])))
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect",
-                               detail=f"断面の図 {shown}・同じ階と 1 つ上の階（{looked_text}）の壁 0 枚"))
+                               detail=f"断面の図 {shown}・同じ階と 1 つ上の階（{looked_text}）の壁 0 枚{read_text}"))
     if old:
         checks.append(dict(watch=KIND, label=LABEL, target="前の版の記録", result="skipped",
                            detail=f"図面 {old} 件の文字の記録は断面の図の題を読んでいない（「図面の文字を読む」で読み直すと確かめる）"))

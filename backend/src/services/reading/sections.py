@@ -481,3 +481,83 @@ async def read_import_page(db, project_id, drawing_id, floor_id, page: int, cont
     await record_sections(db, project_id, _compact(read, drawing_id, floor_id,
                                                    datetime.now(timezone.utc).isoformat()))
     return summary_warning(read)
+
+
+# ---- 人に見せる（W5 の (5) の残り・2026-11-28 第 150 回） ----
+# 取込が残した読み（section_readings）を、見張り「伏図の頁の断面の図」の根拠と内訳の文にする。AI を使わない・
+# 数量の列を変えない。候補は確定前（導出）の読みなので、人が答えた時だけ部材になる（watches/section_walls_fix.py）。
+
+QUESTION_REASONS = {
+    "kind_unknown": "種類（腰壁・立上り・柱など）を決められない",
+    "missing_line_support": "左右の縦の線が図に見つからない（読み違いの恐れ）",
+    "too_narrow_to_verify": "細すぎて線で確かめられない",
+    "scale_unknown": "縮尺が分からず寸法を出せない",
+    "scale_from_other_figure": "縮尺を同じ頁のほかの断面の図から借りた（寸法は推奨）",
+    "not_measured": "形を挙げたが寸法を答えなかった",
+    "invalid_bbox": "答えた枠が画像の外",
+    "invalid_crop": "通りの切り出しを作れない",
+    "reader_failed": "通りを読めなかった",
+    "missing_id": "どの形の答えか決められない",
+    "duplicate_answer": "同じ形に答えが 2 つある",
+    "figure_not_read": "図を読まなかった",
+}
+MAX_DETAIL_LINES = 12          # 内訳に並べる行の上限（超えた分は数だけ）
+
+
+def find_reading(readings: list[dict[str, Any]] | None, drawing_id, page: int) -> dict[str, Any] | None:
+    """案件の設定の読み（section_readings）から、図面と頁の読みを返す（同じ頁が 2 つあれば新しい方）"""
+    found = None
+    for entry in readings or []:
+        if (isinstance(entry, dict) and entry.get("drawing_id") is not None
+                and str(entry.get("drawing_id")) == str(drawing_id) and str(entry.get("page")) == str(page)):
+            found = entry
+    return found
+
+
+def _mm(value) -> str:
+    return f"{round(float(value)):d}" if isinstance(value, (int, float)) else "?"
+
+
+def _where(item: dict[str, Any]) -> str:
+    title = item.get("figure_title") or "断面の図"
+    return f"{title}の通り {item['grid']}" if item.get("grid") else str(title)
+
+
+def reading_lines(entry: dict[str, Any]) -> dict[str, Any]:
+    """1 頁の読みを、根拠の文（evidence）・内訳の行（details）・候補の数にする。
+    候補は「どの図のどの通りに、何が、高さ×厚さ（mm）」。質問は「どこで、何が、なぜ確かめが要るか（推奨の寸法）」"""
+    if entry.get("status") != "ok":
+        return {"evidence": (f"ソフトはこの頁の断面の図を読もうとしましたが、読めませんでした"
+                             f"（{entry.get('reason') or '理由不明'}）。"),
+                "details": (), "candidates": 0, "questions": 0}
+    candidates = [c for c in entry.get("candidates") or [] if isinstance(c, dict)]
+    questions = [q for q in entry.get("questions") or [] if isinstance(q, dict)]
+    excluded = [e for e in entry.get("excluded") or [] if isinstance(e, dict)]
+    n_candidates = len(candidates) + int(entry.get("candidates_omitted") or 0)
+    n_questions = len(questions) + int(entry.get("questions_omitted") or 0)
+    n_excluded = len(excluded) + int(entry.get("excluded_omitted") or 0)
+    figures = [f for f in entry.get("figures") or [] if isinstance(f, dict)]
+    read = sum(1 for f in figures if f.get("status") == "read")
+    lines: list[str] = []
+    for c in candidates:
+        name = figure_reading.KIND_NAMES.get(c.get("kind"), "壁")
+        lines.append(f"候補（確定前）: {_where(c)} に{name} 高さ {_mm(c.get('height_mm'))}・厚さ {_mm(c.get('thickness_mm'))}mm")
+    for q in questions:
+        reason = QUESTION_REASONS.get(q.get("reason"), str(q.get("reason") or "理由不明"))
+        kind = figure_reading.KIND_NAMES.get(q.get("kind")) if q.get("kind") else None
+        size = ""
+        if q.get("suggested_height_mm") is not None or q.get("suggested_thickness_mm") is not None:
+            size = (f"（推奨 高さ {_mm(q.get('suggested_height_mm'))}・"
+                    f"厚さ {_mm(q.get('suggested_thickness_mm'))}mm）")
+        detail = f"・{q['detail']}" if q.get("detail") and q.get("reason") == "figure_not_read" else ""
+        lines.append(f"確かめが要る形: {_where(q)}{'の' + kind if kind else ''}・{reason}{detail}{size}")
+    shown = lines[:MAX_DETAIL_LINES]
+    rest = len(lines) - len(shown) + (n_candidates - len(candidates)) + (n_questions - len(questions))
+    if rest > 0:
+        shown.append(f"ほか {rest} 件（読取の記録 section_readings に残っています）")
+    evidence = (f"ソフトはこの頁の断面の図 {len(figures)} つのうち {read} つを通りごとに読みました"
+                f"（読取 {entry.get('reader') or '?'}・{str(entry.get('at') or '')[:10]}）: 腰壁・立上りなどの候補 "
+                f"{n_candidates}・確かめが要る形 {n_questions}・型枠の壁でないと外した形 {n_excluded}。"
+                "候補はソフトの確定前の読みで、数量には入れていません。下の内訳を断面の図で確かめ、"
+                "長さ（伏図の通りの長さ）を入れて壁を作ってください。")
+    return {"evidence": evidence, "details": tuple(shown), "candidates": n_candidates, "questions": n_questions}

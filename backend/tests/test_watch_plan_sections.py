@@ -123,3 +123,74 @@ def test_the_fingerprint_does_not_move_when_members_are_added_on_the_page():
     first, _ = plan_sections([drawing()], rec, FOUNDATION, FLOORS)
     second, _ = plan_sections([drawing()], rec, FOUNDATION + [member("f2", "FND")], FLOORS)
     assert first[0].fingerprint == second[0].fingerprint
+
+
+# ---- 取込の断面の読み（section_readings・W5 の (5) の残り・2026-11-28）を人に見せる ----
+
+def reading(drawing_id="d1", page=1, status="ok", candidates=(), questions=(), **extra):
+    return dict(drawing_id=drawing_id, floor_id="1F", page=page, at="2026-11-28T12:00:00+00:00", version=1, reader=1,
+                knowledge="reading-knowledge-1", status=status,
+                figures=[{"title": "A-A断面", "status": "read"}, {"title": "B-B断面", "status": "read"}],
+                candidates=list(candidates), questions=list(questions), excluded=[], **extra)
+
+
+CANDIDATE = {"grid": "X1", "shape_id": "s1", "kind": "low_wall", "state": "derived", "thickness_mm": 150.0,
+             "height_mm": 1000.0, "figure_title": "A-A断面", "evidence": {"page": 1}}
+QUESTION = {"grid": "X2", "shape_id": "s2", "reason": "kind_unknown", "kind": None, "suggested_thickness_mm": 120.0,
+            "suggested_height_mm": 400.0, "figure_title": "B-B断面", "evidence": {"page": 1}}
+UNREAD = {"grid": None, "shape_id": None, "reason": "figure_not_read", "detail": "図の範囲が分からない",
+          "figure_title": "C-C断面", "evidence": {"page": 1}}
+
+
+def _ask(readings):
+    return plan_sections([drawing()], {"d1": record({"1": {"section_views": ["A-A", "B-B", "C-C"]}})},
+                         FOUNDATION, FLOORS, readings)
+
+
+def test_the_reading_candidates_and_questions_are_shown_and_recommend_add():
+    found, checks = _ask([reading(candidates=[CANDIDATE], questions=[QUESTION, UNREAD])])
+    row = found[0]
+    assert row.recommended == "add"
+    assert "読んでいません" not in row.evidence
+    assert "2 つのうち 2 つを通りごとに読みました" in row.evidence
+    assert "候補 1・確かめが要る形 2" in row.evidence and "数量には入れていません" in row.evidence
+    assert row.details[0] == "候補（確定前）: A-A断面の通り X1 に腰壁 高さ 1000・厚さ 150mm"
+    assert "B-B断面の通り X2・種類（腰壁・立上り・柱など）を決められない（推奨 高さ 400・厚さ 120mm）" in row.details[1]
+    assert row.details[2] == "確かめが要る形: C-C断面・図を読まなかった・図の範囲が分からない"
+    # 数量は付けない・答えの欄（壁を作る口）はそのまま・量は人が答えるまで入れない
+    assert row.low_m2 is None and row.high_m2 is None and row.fix == {"walls": True, "floors": ["1F"]}
+    assert "候補 1・確かめが要る形 2" in checks[-1]["detail"]
+
+
+def test_the_reading_does_not_change_the_fingerprint_so_answers_stay():
+    plain, _ = _ask(None)
+    read, _ = _ask([reading(candidates=[CANDIDATE])])
+    assert plain[0].fingerprint == read[0].fingerprint and plain[0].key == read[0].key
+
+
+def test_only_questions_do_not_recommend_and_failures_say_why():
+    only, _ = _ask([reading(questions=[QUESTION])])
+    assert only[0].recommended is None and "候補 0・確かめが要る形 1" in only[0].evidence
+    failed, _ = _ask([reading(status="error", reason="頁の大きさを読めない")])
+    assert failed[0].recommended is None and failed[0].details == ()
+    assert "読めませんでした（頁の大きさを読めない）" in failed[0].evidence
+
+
+def test_a_reading_of_another_drawing_or_page_is_not_used():
+    found, _ = _ask([reading(drawing_id="d2", candidates=[CANDIDATE]), reading(page=2, candidates=[CANDIDATE]),
+                     reading(drawing_id=None, candidates=[CANDIDATE])])
+    assert found[0].recommended is None and "読んでいません" in found[0].evidence and found[0].details == ()
+
+
+def test_many_reading_lines_are_capped_with_the_rest_counted():
+    many = [dict(CANDIDATE, grid=f"X{i}") for i in range(15)]
+    found, _ = _ask([reading(candidates=many, candidates_omitted=5)])
+    assert len(found[0].details) == 13 and found[0].details[-1].startswith("ほか 8 件")
+    assert "候補 20" in found[0].evidence
+
+
+def test_a_page_with_walls_keeps_quiet_but_records_the_reading_counts():
+    walls = FOUNDATION + [member("w1", "WAL")]
+    found, checks = plan_sections([drawing()], {"d1": record({"1": {"section_views": ["A-A"]}})}, walls, FLOORS,
+                                  [reading(candidates=[CANDIDATE])])
+    assert found == [] and checks[-1]["result"] == "ok" and "断面の読みの候補 1" in checks[-1]["detail"]
