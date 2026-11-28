@@ -1,16 +1,16 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-28 16:35:01　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-28 16:40:01　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
 | 1 数量が正しい | S10・S11・S12 | T-W5 | T-W6 |
-| 2 質問に答えるだけで帳票まで通る | S12 | T-W5・S13 | T-W7・T-C6・T-C9 |
+| 2 質問に答えるだけで帳票まで通る | S12・S13 | T-W5 | T-W7・T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
-| 4 止まらない・失わない | G11・G11b・G12・G13・G14 | G16 | T-W3・T-C10・G17 |
-| 5 枝が 1 本 | T-P0-clean | ― | S14 |
+| 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16 | G17 | T-W3・T-C10 |
+| 5 枝が 1 本 | T-P0-clean | S14 | ― |
 | 6 顧客が自力で使えた | ― | ― | T-W7・T-C11 |
 
 ## 一覧
@@ -24,7 +24,7 @@
 | T-W6 | P1 | trunk | ready | W6 段 3（消し込み・自己検証・読みの揺れの守り） | T-W5 | ― |  |
 | S12 | P1 | formwork-test-speed | done | W5 の試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端  |
 | T-W7 | P1 | trunk | ready | W7 段 4（質問の作り直し・名前の統一） | T-W6 | ― |  |
-| S13 | P1 | formwork-test-speed | assigned | 2 枚の図面での通しの検証の準備 | ― | ― |  |
+| S13 | P1 | formwork-test-speed | done | 2 枚の図面での通しの検証の準備 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S13.md／枝 codex/test-speed の先端  |
 | T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | T-W7, S13 | ― |  |
 | T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6 | ― |  |
 | G15 | P2 | formwork-guard | done | GitHub への自動の同期が正しく動いているかの確かめ | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G15.md／枝 codex/guard の先端 06da403bc |
@@ -33,11 +33,11 @@
 | G12 | P2 | formwork-guard | done | 退避の写しを WSL の外へ（W3-c） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G12.md／枝 codex/guard の先端 06da403bc |
 | G13 | P2 | formwork-guard | done | 隔離環境でのバックアップからの復旧の実演 | G12 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G13.md／枝 codex/guard の先端 43801e5b3 |
 | T-W3 | P2 | trunk | ready | W3 守りの設定（保守の窓 1 回・夜間） | G11, G12 | ― |  |
-| S14 | P2 | formwork-test-speed | ready | 全体試験の時間を品質を落とさず縮める | ― | ― |  |
+| S14 | P2 | formwork-test-speed | assigned | 全体試験の時間を品質を落とさず縮める | ― | ― |  |
 | G14 | P2 | formwork-guard | done | 署名の鍵・暗号の鍵の交換の手順の準備 | G11b | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G14.md／枝 codex/guard の先端 fec0b0ad3 |
 | T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3 | ― |  |
-| G16 | P3 | formwork-guard | assigned | W10 の依存と脆弱性の調べと更新の計画 | ― | ― |  |
-| G17 | P3 | formwork-guard | ready | PC を止めると全部止まる問題の対策の検討 | ― | ― |  |
+| G16 | P3 | formwork-guard | done | W10 の依存と脆弱性の調べと更新の計画 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G16.md／枝 codex/guard の先端 fec0b0ad3 |
+| G17 | P3 | formwork-guard | assigned | PC を止めると全部止まる問題の対策の検討 | ― | ― |  |
 | T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
 | T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
