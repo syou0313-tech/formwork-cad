@@ -300,3 +300,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T02:11:49	p0fix2	0e82ed2	dirty	0	78.0	193 passed, 2 warnings in 71.65s (0:01:11)
 2026-11-28T11:48:34	first-run	a2c5e01	clean	0	130.6	初回の通し clicks=19 inputs=4
 2026-11-28T12:51:49	p0clean	c84219f	dirty	0	2385.1	6953 passed, 2 skipped, 1 xfailed (2 組・基準 6,956 件と一致・旧版 195 件の削除)
+2026-11-28T05:56:21	ledger1	f71c0b4	dirty	0	70.4	185 passed, 2 warnings in 62.05s (0:01:02)

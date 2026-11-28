@@ -78,6 +78,9 @@ FAST_SAFE = (
     # 2026-11-28 から取込が契約（properties の value_contract）を作るのにも使うが、契約は数量の列に効かない。
     # 計算の入口が契約を読み始めたら（読取のハーネス 段 1 の (3)）、ここから外す
     "backend/src/services/value_sources.py", "backend/src/api/value_sources.py", "backend/src/services/evidence_report.py",
+    # 頁の行き先の台帳（読取のハーネス 段 2 の A・2026-11-28 W5 の (2)）。見張り「拾う物」の頁の数えに使う・読むだけ。
+    # 取込が台帳で読む頁を選び始めたら（段 2 の D）、ここから外す
+    "backend/src/services/reading/page_ledger.py", "backend/src/services/reading/__init__.py",
     # 値の契約の型と検査（services/value_contract.py）は、2026-11-28 に取込が使い始めたので外した（段 1 の (2)）
     # 保存された控除の内訳を読み出すだけの部品（画面の控除の内訳と、帳票の「控除の相手」。計算からは呼ばれない）
     "backend/src/services/audit_service.py",

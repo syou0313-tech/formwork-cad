@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Mapping
 
+from src.services.reading.page_ledger import READ_ROLES, ROLE_LABELS  # noqa: F401  取込が部材を読む頁の役割・役割の言葉（台帳が持つ）
+
 from .core import amount_number
 from .wall_answer_asks import STALE as WALL_ASK_STALE
 from .wall_answer_asks import saved_record as saved_wall_asks
@@ -101,12 +103,6 @@ WALL_ASK_ROWS: dict[str, str] = {
     "no_floor_level": "P-L1",
 }
 
-# 取込が部材を読む頁の役割（`batch_import_service`）。ほかの役割の頁は、分けた上で何も読まない
-READ_ROLES = ("FLOOR_PLAN", "SCHEDULE", "COLUMN_KEY")
-ROLE_LABELS = {"FLOOR_PLAN": "伏図", "SCHEDULE": "断面リスト", "COLUMN_KEY": "柱の符号の図",
-               "SECTION": "軸組図・断面図・矩計", "DETAIL": "詳細図・配筋図・架構図",
-               "COVER_OR_NOTES": "表紙・特記・標準図", "OTHER": "その他（スリーブ・杭など）"}
-
 # 軸組図の網掛けを読めなかった理由（elevation_walls の status）の言葉
 ELEVATION_STATUS_LABELS = {"no_text": "文字の層が無い", "no_legend": "RC壁の凡例が無い", "no_elevation": "軸組図の題と通り芯が無い",
                            "no_scale": "縮尺が決まらない", "time_budget": "読む時間の上限を超えた",
@@ -167,55 +163,15 @@ def member_states(member: Mapping[str, Any]) -> dict[str, str]:
     return out
 
 
-def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """頁を役割ごとに数える。部材を読む役割（READ_ROLES）は read、ほかは skipped。役割は保存した仕分けを先に、
-    無ければ図面の文字の記録の図名で決める。文字の無い頁（unreadable）・役割が図名で決まらない頁（untitled）・
-    文字を読んでいない図面の頁（unread_drawing_pages）は別に数える。
-    軸組図の RC 壁の網掛けを今の読みの版で読めた頁（2026-11-20）は read に、その役割で数える（壁の種類・高さの読み）。
-    読めなかった頁は skipped のまま、読めない理由（status）ごとに elevation_unread に数える（古い版の読みは数えない＝読み直し待ち）。
-    文字の層の無い軸組図の頁（読みに回らない）は no_text で数える。仕分けに失敗した頁（ok が False・役割 OTHER のまま保存
-    される）の役割は数えず、図名で決める（2026-11-20 第 31 回・照合用のほかの案件で見つけた）"""
-    from src.services.drawing_text_reading import classify_title
-    from src.services.elevation_walls import READER_VERSION, page_read
+def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, Any]],
+                     members: list[dict] | None = None) -> dict[str, Any]:
+    """頁を役割ごとに数える（頁の行き先の台帳 `reading/page_ledger.py` の数え）。部材を読む役割（READ_ROLES）と
+    軸組図の壁の網掛けを今の読みの版で読めた頁は read、ほかは skipped。文字の無い頁（unreadable）・役割が図名で決まらない頁
+    （untitled）・文字を読んでいない図面の頁（unread_drawing_pages）・網掛けを読めなかった理由（elevation_unread）は別に数え、
+    行き先ごとの数（destinations）と行き先の決まっていない頁の数（unsettled）を添える（2026-11-28 W5 の (2)）"""
+    from src.services.reading.page_ledger import page_ledger, summarize
 
-    read: Counter = Counter()
-    skipped: Counter = Counter()
-    elevation_unread: Counter = Counter()
-    untitled = unreadable = unread_pages = pages_total = 0
-    for drawing in drawings:
-        page_count = int(drawing.get("page_count") or 0)
-        pages_total += page_count
-        saved = {int(e["page"]): e.get("role") for e in drawing.get("page_roles") or []
-                 if isinstance(e, Mapping) and isinstance(e.get("page"), int) and e.get("role") and e.get("ok") is not False}
-        record = records.get(str(drawing.get("id")))
-        record_pages = (record or {}).get("pages") or {}
-        no_text = {int(p) for p in (record or {}).get("unreadable") or [] if str(p).isdigit()}
-        for page in range(1, page_count + 1):
-            role = saved.get(page)
-            if role is None:
-                if record is None:
-                    unread_pages += 1
-                    continue
-                if page in no_text:
-                    unreadable += 1
-                    continue
-                entry = record_pages.get(str(page))
-                title = entry.get("title") if isinstance(entry, Mapping) else None
-                role = classify_title(title)[0] if title else None
-            entry = record_pages.get(str(page))
-            elevation = entry.get("elevation_walls") if isinstance(entry, Mapping) else None
-            if role is None:
-                untitled += 1
-            elif role in READ_ROLES or page_read(elevation):
-                read[role] += 1
-            else:
-                skipped[role] += 1
-                if isinstance(elevation, Mapping) and elevation.get("version") == READER_VERSION:
-                    elevation_unread[str(elevation.get("status") or "error")] += 1
-                elif role == "SECTION" and elevation is None and page in no_text:
-                    elevation_unread["no_text"] += 1      # 文字の層が無いので網掛けを読みに回していない
-    return {"pages": pages_total, "read": dict(read), "skipped": dict(skipped), "untitled": untitled,
-            "unreadable": unreadable, "unread_drawing_pages": unread_pages, "elevation_unread": dict(elevation_unread)}
+    return summarize(page_ledger(drawings, records, members))
 
 
 def _floor_sort(floors: list[dict]) -> dict[str, tuple]:
@@ -296,7 +252,7 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
         "missing_high_m2": (round(sum(r["high_m2"] for r in sized_rows), 2) if sized_rows
                             else (None if sections else 0.0)),
     }
-    pages = page_roles_count(drawings, records)
+    pages = page_roles_count(drawings, records, members)
     result = {"rows": rows, "totals": totals, "pages": pages}
     return result, [_check(totals, pages)]
 
@@ -335,6 +291,12 @@ def _check(totals: Mapping[str, Any], pages: Mapping[str, Any]) -> dict[str, Any
               if pages.get(key)]
     if others:
         said.append("・".join(others))
+    if pages.get("unsettled"):
+        from src.services.reading.page_ledger import DESTINATIONS
+
+        said.append(f"行き先の決まっていない頁 {pages['unsettled']} 頁（" + "・".join(
+            f"{DESTINATIONS[d][0]} {n} 頁" for d, n in sorted((pages.get("destinations") or {}).items(), key=lambda kv: -kv[1])
+            if not DESTINATIONS[d][1]) + "）")
     suspect = bool(totals[DEFAULT] or totals[MISSING] or totals["missing_sections"])
     return dict(watch=KIND, label=LABEL,
                 target=f"部材 {totals['members']} 本・数字 {sum(totals[s] for s in (READ, ANSWER, DEFAULT, MISSING))} 件"
