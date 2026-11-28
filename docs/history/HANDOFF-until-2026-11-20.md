@@ -3,6 +3,16 @@
 `HANDOFF.md` から移した古い項目（2026-11-20 優先表 C-準備 (2)）。中身は移す前のまま。必要な項だけ grep で引く（全文を読まない）。
 `CURRENT_PLAN` のブロックは 2026-11-20 第 40 回（優先表 C-準備 (4)）に下の節へ移した（履歴。今の順番の正は `~/.claude/autorun/state/formwork/priorities.md`）。
 
+## 2026-11-28 12:2x〜14:xx JST Claude（自走ループ・第 143 回）: **優先表 順 0 の片付け・旧版の削除候補 206 件のうち 195 件を消した（11 件は今も使われているので残した・第 144 回に反映）**
+
+- 対象 `feat/wall-bands`（この節を含む commit・削除だけ。製品の変更と混ぜていない）。AI 0 円。数量は変わらない（消した物はどこからも呼ばれていない）。
+- やったこと: `~/reports/autorun/formwork-cad/inventory-2026-11-28/out/削除候補_旧版と機能重複.csv` の各ファイルの道筋・名前・import の名前を、候補以外の追跡ファイルで grep。**残した 11 件**: cron が呼ぶ `scripts/db_backup.sh`・`ngrok_url_check.sh`／復旧の手順（`docs/backup-restore.md`）の `scripts/backup_mirror.py`／**取込と計算が import する `backend/src/services/coordinate_resolver.py`（候補の「参照 0」は誤り）**／試験のある `column_height_service.py`／守りの担当の持ち場 `src/core/exec_env.py`（`backend/scripts/debug_sandbox.py` が使う）・`src/db/migrate_safety.py`・`migrate_snapshot.py`（`test_org_scope.py` が名指し）／包みの `src/__init__.py`・`core/__init__.py`・`tasks/__init__.py`。消した 195 件: ルートの旧版（`docker-compose.yml`・`Dockerfile`・`requirements.txt`・`DOCKER_GUIDE.md`・`alembic/`・`tests/`・`scripts/` の 32 本）、`.agent/`、`docs/archive/` の 39 件、`frontend/js`・`css`・`src/core`・`src/modules` などの旧画面、`backend/src/prompts/` 11 本と、それを使う `backend/scripts/` 3 本など。README の構成図と案内の 7 番（DOCKER_GUIDE → AGENTS.md「起動と環境」）と AGENTS.md:83 の一文を直した。
+- 検証: 全体試験 2 組 **6,953 passed・2 skipped・1 xfailed・終了値 0・基準 6,956 件と一致**（`p0clean`・2,385 秒・`~/reports/autorun/formwork-cad/predeploy-backend-p0clean/full1/`）。**画面の build は未（全検証待ち）**: 重い処理の鍵が 2 回とも 30 分で取れず（終了値 75＝動いていない・試験の担当の答えの棚の流しが鍵を持っていた）。代わりに、消した `frontend/src` の ts・js を import する所が 0 件なのを grep で確かめた（`@/services` の包みの import も 0）。
+- 未確認: 公開環境への反映（単独ではしない・`decided.md`）。範囲外で残した物（`frontend/` 直下の旧 HTML 7 本・`docs/SYSTEM_OVERVIEW.md` の消した文書への案内・e2e の `-f` 無しの compose・AGENTS.md「起動と環境」の legacy の文）は第 2 版の一覧へ 1 行。
+- 学び: 削除候補の台帳の「参照 0」は、`from src.services.coordinate_resolver import` のような import を見落としていた（1 件）。答えの棚・反省の台帳・描き方の知識に足した物は無い（使った費用は学びになっていない）。
+- **第 144 回（14:0x〜14:5x）に検証と反映を書き足す**: 画面の 7 段（`b8b1441`）すべて終了値 0（型検査・audit・lint・試験 1,495 passed／5 skipped・イメージ `p0clean-b8b1441`＝`sha256:9436bdb8…`）／予行 `d9e370d` → `b8b1441` → 戻し **8 項目すべて合格**（`docs/verification/p0clean-deploy-prep/`）→ 準備の commit `d37c261` → `c7_deploy.py --backup`（`pre-deploy-20261128-144025.sql.gz`）→ `--apply`: 事前の問題 0・**API の停止 30.2 秒・事後の確かめ 20 項目すべて合格**。自分で: `/api/health` 200・`alembic current` 不変・処理担当の応答 1・イメージ（API と処理担当 `e5638468…`・画面 `9436bdb8…`）・ngrok 作り直しなし。公開中の main に残る削除候補は残した 11 件だけ。顧客に見える変化は無い。全体試験は第 143 回の 1 回（`c84219f` に削除を足した commit 前の作業ツリー・`b8b1441` との差は製品の場所で削除だけ）を使った。
+- 次の一手: 現在地のとおり。
+
 ## 2026-11-28 10:0x〜12:1x JST Claude（自走ループ・第 142 回）: **優先表 順 0 の ①〜⑥ を全体試験 1 回・予行・反映 1 回で公開した（全体試験で見つけた試験と SQL の 2 つも直した）**
 
 - 対象 `feat/wall-bands`（`0e82ed2` 試験・`a2c5e01` 製品・`d9e370d` 準備の 1 枚）。公開中は `0c546fa` → **`d9e370d`（2026-11-28 12:06）**。AI 0 円。
