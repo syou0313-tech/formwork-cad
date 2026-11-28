@@ -302,3 +302,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T12:51:49	p0clean	c84219f	dirty	0	2385.1	6953 passed, 2 skipped, 1 xfailed (2 組・基準 6,956 件と一致・旧版 195 件の削除)
 2026-11-28T05:56:21	ledger1	f71c0b4	dirty	0	70.4	185 passed, 2 warnings in 62.05s (0:01:02)
 2026-11-28T05:59:38	ledger2	5fbc7ba	dirty	0	23.1	65 passed, 2 warnings in 15.06s
+2026-11-28T08:18:38	w5cfiles	266229c	clean	0	13.3	180 passed, 22 xfailed, 2 warnings in 6.55s
