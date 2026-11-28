@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -44,13 +45,19 @@ DESTINATIONS: dict[str, tuple[str, bool]] = {
 }
 
 
-def _member_pages(members: Iterable[Mapping[str, Any]] | None) -> Counter:
+def _member_pages(members: Iterable[Mapping[str, Any]] | None) -> tuple[Counter, set[str]]:
+    """図面・頁ごとの部材の数と、頁の分からない部材（source_page が空）を持つ図面"""
     counts: Counter = Counter()
+    pageless: set[str] = set()
     for member in members or []:
         drawing, page = member.get("source_drawing_id"), member.get("source_page")
-        if drawing is not None and isinstance(page, int) and not member.get("is_deleted"):
+        if drawing is None or member.get("is_deleted"):
+            continue
+        if isinstance(page, int) and not isinstance(page, bool):
             counts[(str(drawing), page)] += 1
-    return counts
+        else:
+            pageless.add(str(drawing))
+    return counts, pageless
 
 
 def _entry(drawing: Mapping[str, Any], page: int, role: str | None, role_from: str | None, title: str | None,
@@ -73,8 +80,9 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
     from src.services.elevation_walls import READER_VERSION, page_read
     from src.services.watches.drawing_set import ARCHITECTURAL_TITLE
 
-    member_pages = _member_pages(members)
-    imported = {drawing for drawing, _page in member_pages}
+    member_pages, pageless = _member_pages(members)
+    # 部材を作った図面。頁の分からない部材がある図面は、どの頁から作ったか分からないので伏図の部材 0 の疑いを出さない
+    imported = {drawing for drawing, _page in member_pages} - pageless
     ledger: list[dict[str, Any]] = []
     for drawing in drawings:
         drawing_id = str(drawing.get("id"))
@@ -127,7 +135,7 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
                 ledger.append(_entry(drawing, page, role, role_from, title, "pending_reader",
                                      f"{label}は、図ごとに切り出して読む段でこれから読む",
                                      elevation_status=elevation_status, read=False))
-            elif title and ARCHITECTURAL_TITLE.search(str(title)):
+            elif title and ARCHITECTURAL_TITLE.search(unicodedata.normalize("NFKC", str(title)).replace(" ", "")):
                 ledger.append(_entry(drawing, page, role, role_from, title, "architectural",
                                      "図名が意匠図。腰壁・立上り・パラペット・階段・開口を読む段でこれから読む",
                                      elevation_status=elevation_status, read=False))

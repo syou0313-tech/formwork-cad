@@ -79,3 +79,18 @@ def test_pickup_check_says_how_many_pages_have_no_destination():
     _result, [check] = pickup(_members(), [], _drawings(), _records(), {})
     assert "行き先の決まっていない頁 8 頁" in check["detail"]
     assert "伏図なのに部材が 1 つも無い 1 頁" in check["detail"]
+
+
+def test_architectural_title_is_normalized_like_the_drawing_set_watch():
+    """図名の全角の空白・字間の空白は、見張り「図面のそろい」と同じく NFKC にして空白を除いてから意匠図か見る"""
+    drawings = [{"id": "d", "filename": "x.pdf", "page_count": 2,
+                 "page_roles": [{"page": 1, "role": "OTHER", "title": "立　面　図"}, {"page": 2, "role": "OTHER", "title": "立 面 図"}]}]
+    assert [e["destination"] for e in page_ledger(drawings, {}, [])] == ["architectural", "architectural"]
+
+
+def test_drawing_with_pageless_members_does_not_flag_plan_pages():
+    """頁の分からない部材（source_page が空・手で足した部材や頁の無い写しの戻し）がある図面は、どの頁から作ったか
+    分からないので、伏図の頁の部材 0 を疑いにしない"""
+    members = _members() + [{"id": "m3", "source_drawing_id": "d1", "source_page": None}]
+    by = {(e["drawing_id"], e["page"]): e for e in page_ledger(_drawings(), _records(), members)}
+    assert by[("d1", 2)]["destination"] == "members"
