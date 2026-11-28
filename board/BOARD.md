@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-28 16:20:01　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-28 16:25:01　幹: 動いている・formwork-guard: running・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | S10・S11 | T-W5・S12 | T-W6 |
-| 2 質問に答えるだけで帳票まで通る | ― | T-W5・S12 | T-W7・T-C6・T-C9・S13 |
+| 1 数量が正しい | S10・S11・S12 | T-W5 | T-W6 |
+| 2 質問に答えるだけで帳票まで通る | S12 | T-W5・S13 | T-W7・T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13 | G14 | T-W3・T-C10・G16・G17 |
 | 5 枝が 1 本 | T-P0-clean | ― | S14 |
@@ -22,9 +22,9 @@
 | S11 | P0 | formwork-test-speed | done | 部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡） | S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端  |
 | T-W5 | P1 | trunk | assigned | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― |  |
 | T-W6 | P1 | trunk | ready | W6 段 3（消し込み・自己検証・読みの揺れの守り） | T-W5 | ― |  |
-| S12 | P1 | formwork-test-speed | assigned | W5 の試験を先に書く | ― | ― |  |
+| S12 | P1 | formwork-test-speed | done | W5 の試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端  |
 | T-W7 | P1 | trunk | ready | W7 段 4（質問の作り直し・名前の統一） | T-W6 | ― |  |
-| S13 | P1 | formwork-test-speed | ready | 2 枚の図面での通しの検証の準備 | ― | ― |  |
+| S13 | P1 | formwork-test-speed | assigned | 2 枚の図面での通しの検証の準備 | ― | ― |  |
 | T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | T-W7, S13 | ― |  |
 | T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6 | ― |  |
 | G15 | P2 | formwork-guard | done | GitHub への自動の同期が正しく動いているかの確かめ | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G15.md／枝 codex/guard の先端 06da403bc |

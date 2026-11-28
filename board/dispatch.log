@@ -17,3 +17,5 @@
 2026-11-28 14:55:01 DONE G11b（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G11b.md／枝 codex/guard の先端 4ac38afe4
 2026-11-28 14:55:01 ASSIGN G14 → formwork-guard（16-G14.md）優先 P2
 2026-11-28 14:55:01 ASSIGN S12 → formwork-test-speed（12-S12.md）優先 P1
+2026-11-28 16:25:01 DONE S12（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端 b1e2b92db
+2026-11-28 16:25:01 ASSIGN S13 → formwork-test-speed（13-S13.md）優先 P1

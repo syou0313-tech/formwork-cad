@@ -386,10 +386,12 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/test-speed",
    "queue_file": "12-S12.md",
-   "assigned_at": "2026-11-28 14:55:01"
+   "assigned_at": "2026-11-28 14:55:01",
+   "done_at": "2026-11-28 16:25:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端 b1e2b92db"
   },
   {
    "id": "S13",
@@ -412,8 +414,10 @@
    "conditions": [
     2
    ],
-   "status": "ready",
-   "branch": "codex/test-speed"
+   "status": "assigned",
+   "branch": "codex/test-speed",
+   "queue_file": "13-S13.md",
+   "assigned_at": "2026-11-28 16:25:01"
   },
   {
    "id": "S14",
