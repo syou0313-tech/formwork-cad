@@ -204,9 +204,11 @@ export const dimensionOracleApi = {
 export interface BatchPageEntry {
     page: number;
     // COLUMN_KEY は柱の符号の図（柱芯線図）。図面の文字から柱の符号を読む（AI を使わない・階を持たない）
-    role: 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY';
+    // SECTION（断面図・軸組図・矩計）・DETAIL（詳細図）は図ごとに読む頁。部材は作らず、候補と質問を残す（2026-11-28）
+    role: BatchPageRole;
     floor_id?: string | null;
 }
+export type BatchPageRole = 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY' | 'SECTION' | 'DETAIL';
 export const batchImportApi = {
     start: async (projectId: string, floorId: string, drawingId: string,
                   mode: 'replace' | 'append', pages: BatchPageEntry[]) => {

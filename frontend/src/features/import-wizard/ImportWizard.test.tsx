@@ -330,7 +330,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
     it('役割と階を最初から入れる。図面の階が案件に無い伏図は未選択にし、今見ている階へ入れない', async () => {
         await classify();
         expect([1, 2, 3, 4, 5, 6].map(n => value(`p${n} の役割`))).toEqual(
-            ['FLOOR_PLAN', 'FLOOR_PLAN', 'COLUMN_KEY', 'SCHEDULE', 'FLOOR_PLAN', 'SKIP']);
+            ['FLOOR_PLAN', 'FLOOR_PLAN', 'COLUMN_KEY', 'SCHEDULE', 'FLOOR_PLAN', 'DETAIL']);
         expect(value('p1 の階')).toBe('floor-1');
         expect(value('p2 の階')).toBe('');
         expect(screen.getByLabelText('p2 の階').textContent).toContain('未選択（図面は 2F）');
@@ -360,6 +360,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             { page: 1, role: 'FLOOR_PLAN', floor_id: 'floor-1' },
             { page: 2, role: 'FLOOR_PLAN', floor_id: 'floor-2F' },
             { page: 5, role: 'FLOOR_PLAN', floor_id: 'floor-基礎' },
+            { page: 6, role: 'DETAIL', floor_id: null },   // 詳細図は伏図の後に図ごとに読む（2026-11-28 W5 の (6) の 2）
         ]);
     });
 
@@ -375,7 +376,8 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
 
     it('時間と AI の費用の目安を、押す前に出す', async () => {
         await classify();
-        expect(screen.getByTestId('reading-estimate').textContent).toMatch(/約 25〜43 分.*AI の費用の目安は 8〜17 米ドル/);
+        // 伏図 3・柱の符号の図 1・断面リスト 1 と、図ごとに読む詳細図 1（1〜7 分・0.1〜0.5 米ドル）
+        expect(screen.getByTestId('reading-estimate').textContent).toMatch(/約 26〜50 分.*AI の費用の目安は 8〜17 米ドル/);
     });
 
     it('高さが入っていない階があれば作らない。入れれば作って割り当て、柱の符号の図も一括取込へ送る', async () => {
@@ -405,6 +407,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             { page: 1, role: 'FLOOR_PLAN', floor_id: 'floor-1' },
             { page: 2, role: 'FLOOR_PLAN', floor_id: 'floor-2F' },
             { page: 5, role: 'FLOOR_PLAN', floor_id: 'floor-基礎' },
+            { page: 6, role: 'DETAIL', floor_id: null },   // 詳細図は伏図の後に図ごとに読む（2026-11-28 W5 の (6) の 2）
         ]);
     });
 
@@ -548,9 +551,11 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(summary).toContain('伏図 3 頁（1F・2F（未選択）・基礎（未選択））');
         expect(summary).toContain('断面リスト 1 頁');
         expect(summary).toContain('柱の符号の図 1 頁');
-        expect(summary).toContain('対象外 22 頁');
-        // 対象外の頁は畳む。判定できなかった頁（p27）は畳まない
-        expect(screen.queryByLabelText('p6 の役割')).toBeNull();
+        expect(summary).toContain('断面図・詳細図 1 頁');
+        expect(summary).toContain('対象外 21 頁');
+        // 対象外の頁は畳む。判定できなかった頁（p27）と図ごとに読む頁（p6 の詳細図）は畳まない
+        expect(screen.getByLabelText('p6 の役割')).toBeInTheDocument();
+        expect(screen.queryByLabelText('p7 の役割')).toBeNull();
         expect(screen.queryByLabelText('p10 の役割')).toBeNull();
         expect(screen.getByLabelText('p27 の役割')).toBeInTheDocument();
 
@@ -574,7 +579,7 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith(
             expect.stringContaining('全頁を手動で選択してください')));
         // 控えの役割と階は残っている（すべて「対象外」に戻らない）
-        expect([1, 3, 4, 6].map(n => value(`p${n} の役割`))).toEqual(['FLOOR_PLAN', 'COLUMN_KEY', 'SCHEDULE', 'SKIP']);
+        expect([1, 3, 4, 6].map(n => value(`p${n} の役割`))).toEqual(['FLOOR_PLAN', 'COLUMN_KEY', 'SCHEDULE', 'DETAIL']);
         expect(value('p1 の階')).toBe('floor-1');
     });
 

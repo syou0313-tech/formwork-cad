@@ -19,6 +19,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import {
+    type BatchPageRole,
     apiErrorStatus, batchImportApi, drawingsApi, floorsApi, projectsApi, schedulesApi, spatialCalcApi,
 } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
@@ -36,7 +37,7 @@ import {
     DXF_REFRESH_FAILED_MESSAGE,
 } from '@/lib/drawing-file-formats';
 import {
-    type Role, matchFloor, missingFloors, parseElevation, toRole, unassignedPlanPages,
+    type Role, FIGURE_ROLES, matchFloor, missingFloors, parseElevation, toRole, unassignedPlanPages,
 } from './pagePlan';
 import { clearPageEdits, loadPageEdits, readingDollars, readingMinutes, savePageEdits } from './importDraft';
 
@@ -116,9 +117,13 @@ const ROLE_LABEL: Record<string, string> = {
     FLOOR_PLAN: '伏図（部材を拾う）',
     SCHEDULE: '断面リスト（符号表・寸法を読む）',
     COLUMN_KEY: '柱の符号の図（柱芯線図）',
+    SECTION: '断面図・軸組図（図ごとに読む）',
+    DETAIL: '詳細図（図ごとに読む）',
     SKIP: '対象外',
 };
-const ROLE_SHORT: Record<string, string> = { FLOOR_PLAN: '伏図', SCHEDULE: '符号表', COLUMN_KEY: '柱の符号' };
+const ROLE_SHORT: Record<string, string> = {
+    FLOOR_PLAN: '伏図', SCHEDULE: '符号表', COLUMN_KEY: '柱の符号', SECTION: '断面図', DETAIL: '詳細図',
+};
 
 // 伏図の柱・壁が、どの階のものか（案件の設定 plan_vertical_members）。図面の描き方で変わる扱い。
 // 既定は「その階の床から上」。一括取込は、柱リストの階と読んだ柱の符号を突き合わせて候補を残すので
@@ -417,6 +422,7 @@ export const ImportWizard: React.FC<{
         schedules: state.pages.filter(p => p.role === 'SCHEDULE'),
         columnKeys: state.pages.filter(p => p.role === 'COLUMN_KEY'),
         plans: state.pages.filter(p => p.role === 'FLOOR_PLAN'),
+        figures: state.pages.filter(p => FIGURE_ROLES.includes(p.role)),
         skips: state.pages.filter(p => p.role === 'SKIP'),
     }), [state.pages]);
 
@@ -519,9 +525,9 @@ export const ImportWizard: React.FC<{
         const defaultFloorId = currentFloorId ?? [...newFloors.values()][0];
         const toastId = toast.loading('図面の読み取りを始めています…');
         try {
-            const entries = [...plan.schedules, ...plan.columnKeys, ...plan.plans].map(p => ({
+            const entries = [...plan.schedules, ...plan.columnKeys, ...plan.plans, ...plan.figures].map(p => ({
                 page: p.page,
-                role: p.role as 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY',
+                role: p.role as BatchPageRole,
                 // 符号表頁も階を送る（段階2-3）。実図面の柱リストは同一符号C1が
                 // 階ごとに違う断面を持つため、その階の断面として保存する。
                 // 未選択（null）は「共通」＝階の断面が無いときのフォールバック。柱の符号の図は階を持たない
@@ -556,9 +562,11 @@ export const ImportWizard: React.FC<{
     // （「無い」は積算準備の答えで確かめる。部材の一覧を読み込む前の空と取り違えない）
     const hasMembers = !(nextStep?.projectId === currentProject.id && nextStep.noMembers)
         || floors.some(f => f.members?.some(m => !m.is_deleted));
-    const readCount = plan.plans.length + plan.schedules.length + plan.columnKeys.length;
-    const [minMinutes, maxMinutes] = readingMinutes(plan.plans.length, plan.schedules.length, plan.columnKeys.length);
-    const [minDollars, maxDollars] = readingDollars(plan.plans.length, plan.schedules.length, plan.columnKeys.length);
+    const readCount = plan.plans.length + plan.schedules.length + plan.columnKeys.length + plan.figures.length;
+    const [minMinutes, maxMinutes] = readingMinutes(
+        plan.plans.length, plan.schedules.length, plan.columnKeys.length, plan.figures.length);
+    const [minDollars, maxDollars] = readingDollars(
+        plan.plans.length, plan.schedules.length, plan.columnKeys.length, plan.figures.length);
     // 押せない理由は 1 つだけ、直す順に出す
     const blockedReason = classifying ? '頁の判定が終わると押せます'
         : creatingFloors ? '階を作っています'
@@ -768,6 +776,9 @@ export const ImportWizard: React.FC<{
                                         </span>
                                         <span>断面リスト <b className="text-amber-300">{plan.schedules.length}</b> 頁</span>
                                         <span>柱の符号の図 <b className="text-amber-300">{plan.columnKeys.length}</b> 頁</span>
+                                        <span title="部材は作らず、腰壁・立上り・壁の候補と確かめが要る形を残します（数量には人が確かめてから入ります）">
+                                            断面図・詳細図 <b className="text-amber-300">{plan.figures.length}</b> 頁
+                                        </span>
                                         <span>対象外 <b>{plan.skips.length}</b> 頁</span>
                                         {collapsible && plan.skips.length > 0 && (
                                             <button
@@ -828,6 +839,8 @@ export const ImportWizard: React.FC<{
                                                 <option value="FLOOR_PLAN">{ROLE_LABEL.FLOOR_PLAN}</option>
                                                 <option value="SCHEDULE">{ROLE_LABEL.SCHEDULE}</option>
                                                 <option value="COLUMN_KEY">{ROLE_LABEL.COLUMN_KEY}</option>
+                                                <option value="SECTION">{ROLE_LABEL.SECTION}</option>
+                                                <option value="DETAIL">{ROLE_LABEL.DETAIL}</option>
                                                 <option value="SKIP">{ROLE_LABEL.SKIP}</option>
                                             </select>
                                             {p.role === 'FLOOR_PLAN' && (
@@ -950,6 +963,17 @@ export const ImportWizard: React.FC<{
                                             </dd>
                                         )}
                                     </div>
+                                    {plan.figures.length > 0 && (
+                                        <div className="rounded border border-gray-600 p-2">
+                                            <dt className="font-bold text-gray-200">伏図の後に、断面図・詳細図を図ごとに読む</dt>
+                                            <dd className="text-xs">
+                                                p{plan.figures.map(p => p.page).join(', p')}
+                                                <span className="block text-gray-400">
+                                                    部材は作りません。腰壁・立上り・壁の候補と、確かめが要る形を見落としの確認に出します
+                                                </span>
+                                            </dd>
+                                        </div>
+                                    )}
                                     {plan.skips.length > 0 && (
                                         <div className="text-xs text-gray-400">読まない頁: {plan.skips.length} 頁</div>
                                     )}

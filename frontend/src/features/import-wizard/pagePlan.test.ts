@@ -8,9 +8,9 @@ const page = (patch: Partial<PlanPage> & { page: number }): PlanPage => ({
 });
 
 describe('頁の計画の決まり', () => {
-    it('頁の判定の答えを一括取込の役割へ寄せる（伏図・断面リスト・柱の符号の図のほかは対象外）', () => {
+    it('頁の判定の答えを一括取込の役割へ寄せる（伏図・断面リスト・柱の符号の図・断面図・詳細図のほかは対象外）', () => {
         expect(['FLOOR_PLAN', 'SCHEDULE', 'COLUMN_KEY', 'SECTION', 'DETAIL', 'COVER_OR_NOTES', 'OTHER', null, undefined]
-            .map(toRole)).toEqual(['FLOOR_PLAN', 'SCHEDULE', 'COLUMN_KEY', 'SKIP', 'SKIP', 'SKIP', 'SKIP', 'SKIP', 'SKIP']);
+            .map(toRole)).toEqual(['FLOOR_PLAN', 'SCHEDULE', 'COLUMN_KEY', 'SECTION', 'DETAIL', 'SKIP', 'SKIP', 'SKIP', 'SKIP']);
     });
 
     it.each([

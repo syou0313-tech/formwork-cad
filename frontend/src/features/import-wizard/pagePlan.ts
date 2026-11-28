@@ -7,7 +7,10 @@
  * - 案件にまだ無い階は一覧にして、階の高さの候補（伏図の注記「2FL=1FL+5,000」から）と一緒に示す
  */
 
-export type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY' | 'SKIP';
+export type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY' | 'SECTION' | 'DETAIL' | 'SKIP';
+
+/** 図ごとに読む頁の役割（断面図・軸組図・矩計／詳細図。部材は作らず、腰壁・立上り・壁の候補と質問を残す・2026-11-28） */
+export const FIGURE_ROLES: readonly Role[] = ['SECTION', 'DETAIL'];
 
 export interface FloorRef {
     id: string;
@@ -33,9 +36,10 @@ export interface MissingFloor {
     pages: number[];
 }
 
-/** 頁の判定の答え → 一括取込の役割。伏図・断面リスト・柱の符号の図のほかは対象外 */
+/** 頁の判定の答え → 一括取込の役割。伏図・断面リスト・柱の符号の図・断面図・詳細図のほか（表紙・特記・その他）は対象外 */
 export function toRole(aiRole: string | null | undefined): Role {
-    if (aiRole === 'FLOOR_PLAN' || aiRole === 'SCHEDULE' || aiRole === 'COLUMN_KEY') return aiRole;
+    if (aiRole === 'FLOOR_PLAN' || aiRole === 'SCHEDULE' || aiRole === 'COLUMN_KEY'
+        || aiRole === 'SECTION' || aiRole === 'DETAIL') return aiRole;
     return 'SKIP';
 }
 

@@ -12,7 +12,8 @@
 | members | 部材を読む役割（伏図・断面リスト・柱の符号の図）の頁 | 決まっている |
 | plan_without_members | 部材を作った図面の伏図の頁なのに、その頁から部材が 1 つも無い | 決まっていない（拾いこぼしの疑い） |
 | elevation_walls | 軸組図の RC 壁の網掛けを今の読みの版で読めた頁 | 決まっている |
-| pending_reader | 断面図・軸組図・詳細図・特記（図ごとの読みの段 2 D でこれから読む） | 決まっていない |
+| figures_read | 断面図・軸組図・詳細図の頁を図ごとに読んだ（取込の記録 section_readings・W5 の (6) の 2） | 決まっている |
+| pending_reader | 断面図・軸組図・詳細図・特記（図ごとの読みの段 2 D でこれから読む。読もうとして読めなかった頁は理由つき） | 決まっていない |
 | architectural | 図名が意匠図（平面詳細・矩計・立面・展開…）の頁（意匠図を読む段はこれから） | 決まっていない |
 | not_for_members | その他（スリーブ・杭など）。型枠の部材を読まない頁 | 決まっている（理由つき） |
 | ask_role | 文字はあるが役割が図名で決まらない頁 | 決まっていない（人に確かめる） |
@@ -38,6 +39,7 @@ DESTINATIONS: dict[str, tuple[str, bool]] = {
     "members": ("部材を読んだ", True),
     "plan_without_members": ("伏図なのに部材が 1 つも無い", False),
     "elevation_walls": ("軸組図の壁の網掛けを読んだ", True),
+    "figures_read": ("図ごとに読んだ", True),
     "pending_reader": ("読む段の準備中", False),
     "architectural": ("意匠図（読む段の準備中）", False),
     "not_for_members": ("型枠の部材を読まない頁", True),
@@ -107,14 +109,18 @@ def _entry(drawing: Mapping[str, Any], page: int, role: str | None, role_from: s
 
 
 def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping[str, Any]],
-                members: Iterable[Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
+                members: Iterable[Mapping[str, Any]] | None = None,
+                section_readings: list[Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     """全部の頁の台帳（図面の順・頁の順）。`records` は図面の文字の記録（案件の設定 drawing_words の図面ごと）、
     `members` は部材（`source_drawing_id`・`source_page` を見る。None なら部材との突き合わせをしない）。
+    `section_readings` は取込が図ごとに読んだ記録（案件の設定 section_readings・`reading/sections.py`）。部材を読む役割で
+    ない頁に、図を 1 つ以上読めた記録があれば「図ごとに読んだ」、読めなかった記録なら理由つきで読む段の準備中のまま。
 
     仕分けに失敗した頁（ok が False・役割 OTHER のまま保存される）の保存した役割は信じず、図名で決める
     （2026-11-20 第 31 回）。軸組図の網掛けは今の読みの版で読めた頁だけを読んだ頁にする（古い版は読み直し待ち）。"""
     from src.services.drawing_text_reading import classify_title
     from src.services.elevation_walls import READER_VERSION, page_read
+    from src.services.reading.sections import find_reading
     from src.services.watches.drawing_set import ARCHITECTURAL_TITLE
 
     member_pages, pageless = _member_pages(members)
@@ -173,10 +179,19 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
             elif page_read(elevation):
                 ledger.append(_entry(drawing, page, role, role_from, title, "elevation_walls",
                                      "軸組図の RC 壁の網掛けを読んだ（壁の種類・高さ）", read=True))
+            elif (figure_read := _figures_read(find_reading(section_readings, drawing_id, page))) is not None \
+                    and figure_read["read"]:
+                ledger.append(_entry(drawing, page, role, role_from, title, "figures_read",
+                                     f"図 {figure_read['figures']} つのうち {figure_read['read']} つを図ごとに読んだ"
+                                     f"（候補 {figure_read['candidates']}・確かめが要る形 {figure_read['questions']}）",
+                                     figure_reading=figure_read, read=True))
             elif role in PENDING_ROLES:
-                ledger.append(_entry(drawing, page, role, role_from, title, "pending_reader",
-                                     f"{label}は、図ごとに切り出して読む段でこれから読む",
-                                     elevation_status=elevation_status, read=False))
+                reason = f"{label}は、図ごとに切り出して読む段でこれから読む"
+                if figure_read is not None:
+                    reason = f"{label}を図ごとに読もうとしたが読めなかった（{figure_read['reason'] or '理由不明'}）"
+                ledger.append(_entry(drawing, page, role, role_from, title, "pending_reader", reason,
+                                     elevation_status=elevation_status, read=False,
+                                     **({"figure_reading": figure_read} if figure_read is not None else {})))
             elif title and ARCHITECTURAL_TITLE.search(unicodedata.normalize("NFKC", str(title)).replace(" ", "")):
                 ledger.append(_entry(drawing, page, role, role_from, title, "architectural",
                                      "図名が意匠図。腰壁・立上り・パラペット・階段・開口を読む段でこれから読む",
@@ -187,6 +202,19 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
         for row in ledger[first:]:
             row.setdefault("figures", figure_summary(record, row["page"]))
     return ledger
+
+
+def _figures_read(entry: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """図ごとの読みの記録 1 頁の数え（記録が無ければ None）。読めた図の数は、記録が ok の時だけ数える"""
+    if not isinstance(entry, Mapping):
+        return None
+    figures = [f for f in entry.get("figures") or [] if isinstance(f, Mapping)]
+    ok = entry.get("status") == "ok"
+    return {"status": entry.get("status"), "reason": None if ok else entry.get("reason"), "figures": len(figures),
+            "read": sum(1 for f in figures if f.get("status") == "read") if ok else 0,
+            "candidates": len(entry.get("candidates") or []) + int(entry.get("candidates_omitted") or 0),
+            "questions": len(entry.get("questions") or []) + int(entry.get("questions_omitted") or 0),
+            "at": entry.get("at")}
 
 
 def summarize(ledger: list[Mapping[str, Any]]) -> dict[str, Any]:

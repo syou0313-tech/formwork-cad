@@ -138,7 +138,10 @@ class BatchImportService:
         if schedule_pages:
             floor_names = await MemberScheduleService.project_floor_names(db, project_id)
         plan_pages = [p for p in pages_plan if p.get("role") == "FLOOR_PLAN"]
-        total = len(schedule_pages) + len(column_key_pages) + len(plan_pages)
+        # 断面図・詳細図の頁（W5 の (6) の 2・2026-11-28）: 伏図の後に、図ごとに読む。部材と数量の列は変えない
+        from src.services.reading.sections import FIGURE_PAGE_ROLES
+        figure_pages = [p for p in pages_plan if p.get("role") in FIGURE_PAGE_ROLES]
+        total = len(schedule_pages) + len(column_key_pages) + len(plan_pages) + len(figure_pages)
         page_results: list[dict] = []
         all_warnings: list[dict] = []
         done = 0
@@ -317,6 +320,45 @@ class BatchImportService:
                 await db.rollback()
                 entry.update(status="failed",
                              errors=[{"code": "E_INTERNAL", "message": str(e)}])
+            page_results.append(entry)
+            done += 1
+
+        # --- 2b. 断面図・詳細図の頁を図ごとに読む（読取のハーネス 段 2・W5 の (6) の 2・2026-11-28） ---
+        # 伏図の後に読む（費用の上限で止まる時に、部材を作る頁を先に済ませる）。読んだ候補と質問は案件の設定
+        # section_readings に残す（部材・数量は変えない。見張りと頁の行き先の台帳が読む）。失敗しても続ける
+        for p in figure_pages:
+            page_no = int(p["page"])
+            await reporter.report(
+                "PAGE_IMPORT", 5 + int(done / max(total, 1) * 70),
+                f"{page_no}頁目（断面図・詳細図）の図を読んでいます",
+                extra={"current_page": page_no, "total_pages": total, "pages": page_results})
+            entry = {"page": page_no, "role": p["role"], "status": "running"}
+            try:
+                from src.services.reading.sections import read_figure_import_page
+                await reporter.ensure_active()
+                if spend is not None:
+                    spend.start_page(page_no)
+                entry.update(await read_figure_import_page(
+                    db, project_id, drawing_id, p.get("floor_id"), page_no, content, ai, progress=reporter))
+                stopped = spend.page_failure() if spend is not None else None
+                if stopped is not None:
+                    # 費用の上限で要求を止めた頁は、頁ごと失敗にする（途中まで読んだ図を「読んだ」と見せない）
+                    entry = {"page": page_no, "role": p["role"], "status": "failed",
+                             "errors": [{"code": stopped["error_code"], "message": stopped["error"]}]}
+                    mark_cost_stop(entry, p)
+                else:
+                    all_warnings.extend(entry.get("warnings") or [])
+            except TaskInactiveError:
+                await db.rollback()
+                raise
+            except Exception as e:
+                logger.exception(f"断面図・詳細図 {page_no} 頁の読みに失敗")
+                await db.rollback()
+                stopped = spend.page_failure() if spend is not None else None
+                entry.update(status="failed", errors=[
+                    {"code": stopped["error_code"], "message": stopped["error"]} if stopped is not None
+                    else {"code": "E_INTERNAL", "message": str(e)}])
+                mark_cost_stop(entry, p)
             page_results.append(entry)
             done += 1
 

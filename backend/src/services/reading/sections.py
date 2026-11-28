@@ -594,6 +594,83 @@ async def read_import_page(db, project_id, drawing_id, floor_id, page: int, cont
     return summary_warning(read)
 
 
+# ---- 一括取込の断面図・詳細図の頁（W5 の (6) の 2・2026-11-28） ----
+# 仕分けが「軸組図・断面図・矩計（SECTION）」「詳細図・配筋図・架構図（DETAIL）」とした頁を、一括取込の実行計画に
+# 載せて、頁の全部の断面・詳細・軸組の図を図ごとに読む（`read_document` と同じ読み方・独立した頁は頁の全体でも読む）。
+# 部材と数量の列は変えない。読めなかった時も理由を記録に残す（頁の行き先の台帳が「読んだ」と「読めなかった理由」を分ける）。
+
+FIGURE_PAGE_ROLES = ("SECTION", "DETAIL")     # 一括取込で図ごとに読む頁の役割（`api/import_routes.py` の BatchPageEntry）
+
+
+def _not_read(page: int, reason: str) -> dict[str, Any]:
+    return {"version": ROUTER_VERSION, "page": page, "status": "error", "reason": reason, "knowledge": _knowledge.stamp(),
+            "figures": [], "candidates": [], "questions": [], "excluded": []}
+
+
+def figure_page_result(read: dict[str, Any]) -> dict[str, Any]:
+    """一括取込の頁ごとの結果の欄（status は done。読めなかった時も、理由を記録して警告に出す）"""
+    figures = read.get("figures") or []
+    read_count = sum(1 for figure in figures if figure.get("status") == "read")
+    counts = {"figures": len(figures), "read": read_count, "candidates": len(read.get("candidates") or []),
+              "questions": len(read.get("questions") or []), "excluded": len(read.get("excluded") or [])}
+    if read.get("status") != "ok":
+        warning = {"code": "W_FIGURE_PAGE_NOT_READ", "severity": "review",
+                   "message": f"{read['page']}頁目の断面図・詳細図を読めませんでした（{read.get('reason') or '理由不明'}）。"
+                              "この頁の腰壁・立上り・壁は読取確認で確かめてください",
+                   "detail": {"page": read["page"], "reason": read.get("reason")}}
+        return {"status": "done", "reason": read.get("reason"), **counts, "warnings": [warning]}
+    reasons: dict[str, int] = {}
+    for question in read.get("questions") or []:
+        reasons[question["reason"]] = reasons.get(question["reason"], 0) + 1
+    warning = {"code": "W_FIGURE_PAGE_READING", "severity": "review" if counts["questions"] else "info",
+               "message": (f"{read['page']}頁目の図 {counts['figures']} つのうち {read_count} つを図ごとに読みました"
+                           f"（腰壁・立上り・壁などの候補 {counts['candidates']}・確かめが要る形 {counts['questions']}）。"
+                           "候補は確定前の読みで、数量にはまだ入れていません"),
+               "detail": {"page": read["page"], **counts, "question_reasons": dict(sorted(reasons.items()))}}
+    return {"status": "done", **counts, "warnings": [warning]}
+
+
+async def read_figure_import_page(db, project_id, drawing_id, floor_id, page: int, content: bytes, ai_service,
+                                  progress=None) -> dict[str, Any]:
+    """一括取込の 1 頁（役割 SECTION・DETAIL）の断面・詳細・軸組の図を、図ごとに実際の AI で読み、案件の設定
+    section_readings に記録して、頁ごとの結果の欄を返す。案件の設定 `section_reading_off` が true なら読まない
+    （status skipped・記録しない）。読取の AI が Anthropic でない時（費用の上限の番が付かない）と、文字の層の無い頁
+    （画像だけの図面の図の検出は後の段）は読まずに、理由を記録する。費用の上限の番は ai_service に付いている物を使う"""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from src.db.models import Project
+    from src.services.anthropic_service import AnthropicService
+    from src.services.import_pipeline_service import ImportPipelineService
+
+    settings = (await db.execute(select(Project.settings).where(Project.id == project_id))).scalar_one_or_none() or {}
+    await db.commit()          # AI を待つ間、取引（projects の共有の鍵）を開いたままにしない
+    if settings.get(SETTING_SECTIONS_OFF) is True:
+        return {"status": "skipped", "reason": "案件の設定で、断面の図の読みを止めている",
+                "warnings": [{"code": "W_FIGURE_PAGE_OFF", "severity": "info",
+                              "message": f"{page}頁目の断面図・詳細図は、案件の設定で読みを止めているので読みませんでした",
+                              "detail": {"page": page}}]}
+    words = await asyncio.to_thread(ImportPipelineService._extract_pdf_text_evidence, content, int(page), True)
+    provider = getattr(ai_service, "gemini", None)
+    if not words:
+        read = _not_read(int(page), "文字の層が無い頁（画像だけの図面の図の検出は後の段）")
+    elif not isinstance(provider, AnthropicService):
+        read = _not_read(int(page), "読取の AI が図ごとの読みに対応していない（費用の上限の番が付く AI だけで読む）")
+    else:
+        reader = figure_reading.SectionReader(provider)
+        with tempfile.TemporaryDirectory(prefix="cad-figures-import-") as directory:
+            path = Path(directory) / "source.pdf"
+            path.write_bytes(bytes(content))
+            read = await read_page_sections(path, int(page), words, visual_reader=reader,
+                                            ensure_active=getattr(progress, "ensure_active", None),
+                                            kinds=READ_KINDS, whole_page=True)
+        if read.get("status") == "ok" and not read.get("figures"):
+            read.update(status="error", reason="頁の中に断面・詳細・軸組の図が見つからない（図の題も頁の題も読む種類でない）")
+    await record_sections(db, project_id, _compact(read, drawing_id, floor_id, datetime.now(timezone.utc).isoformat()))
+    return figure_page_result(read)
+
+
 # ---- 人に見せる（W5 の (5) の残り・2026-11-28 第 150 回） ----
 # 取込が残した読み（section_readings）を、見張り「伏図の頁の断面の図」の根拠と内訳の文にする。AI を使わない・
 # 数量の列を変えない。候補は確定前（導出）の読みなので、人が答えた時だけ部材になる（watches/section_walls_fix.py）。

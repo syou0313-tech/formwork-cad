@@ -164,14 +164,15 @@ def member_states(member: Mapping[str, Any]) -> dict[str, str]:
 
 
 def page_roles_count(drawings: list[dict], records: Mapping[str, Mapping[str, Any]],
-                     members: list[dict] | None = None) -> dict[str, Any]:
+                     members: list[dict] | None = None,
+                     section_readings: list[dict] | None = None) -> dict[str, Any]:
     """頁を役割ごとに数える（頁の行き先の台帳 `reading/page_ledger.py` の数え）。部材を読む役割（READ_ROLES）と
     軸組図の壁の網掛けを今の読みの版で読めた頁は read、ほかは skipped。文字の無い頁（unreadable）・役割が図名で決まらない頁
     （untitled）・文字を読んでいない図面の頁（unread_drawing_pages）・網掛けを読めなかった理由（elevation_unread）は別に数え、
     行き先ごとの数（destinations）と行き先の決まっていない頁の数（unsettled）を添える（2026-11-28 W5 の (2)）"""
     from src.services.reading.page_ledger import page_ledger, summarize
 
-    return summarize(page_ledger(drawings, records, members))
+    return summarize(page_ledger(drawings, records, members, section_readings))
 
 
 def _floor_sort(floors: list[dict]) -> dict[str, tuple]:
@@ -252,7 +253,7 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
         "missing_high_m2": (round(sum(r["high_m2"] for r in sized_rows), 2) if sized_rows
                             else (None if sections else 0.0)),
     }
-    pages = page_roles_count(drawings, records, members)
+    pages = page_roles_count(drawings, records, members, (settings or {}).get("section_readings"))
     result = {"rows": rows, "totals": totals, "pages": pages}
     return result, [_check(totals, pages)]
 
