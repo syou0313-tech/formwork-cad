@@ -63,11 +63,13 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W5",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-28 14:50:03"
+   "assigned_at": "2026-11-28 14:50:03",
+   "done_at": "2026-11-29 01:55:01",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-W5.txt の commit 3560410 が公開中の main に入っている"
   },
   {
    "id": "T-A1",
@@ -100,9 +102,11 @@
     1,
     2
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-A1"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-A1",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-29 01:55:01"
   },
   {
    "id": "T-W6",
