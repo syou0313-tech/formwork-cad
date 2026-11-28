@@ -533,3 +533,48 @@ def test_formula_a_column_keeps_the_threshold_for_a_foundation_beam_of_another_w
     result = EstimationService._calc_column(col, column, column_height, column, [col, beam],
                                             column_through=column_through)
     assert result.net_area == pytest.approx(expected)
+
+
+# ---------------------------------------------------------------------------------------------
+# 区分の順序の末尾: 階段 → その他（2026-11-28・決定 15 の ⑤）
+#   基準 第4編第1章第2節「躯体は、積算上一般に基礎、柱、梁、床板、壁、階段及びその他の各部分に区分する。
+#   ただし、壁式構造の場合は、基礎、壁（壁梁を含む）、小梁、床板、階段及びその他の各部分に区分」。
+#   庇・パラペットは「その他」。それまでの製品は パラペット・庇 → 階段 の順で、重なりが庇の側に属していた。
+# ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("settings", COMBOS)
+def test_stairs_precede_the_other_parts(settings):
+    """どちらの構造でも、階段は壁のあと・パラペットと庇（その他）の先。パラペットと庇は同じ区分"""
+    for other in ("PAR", "EVE"):
+        assert member_precedes("STR", other, settings) and not member_precedes(other, "STR", settings), other
+        assert member_precedes("WAL", other, settings) and member_precedes("HRW", other, settings), other
+    assert member_precedes("WAL", "STR", settings) and member_precedes("SLB", "STR", settings)
+    assert not member_precedes("PAR", "EVE", settings) and not member_precedes("EVE", "PAR", settings)
+    chain = dict(sq.build_priority_chain(settings))
+    assert "STR" in chain["PAR"] and "STR" in chain["EVE"]
+    assert not {"PAR", "EVE"} & set(chain.get("STR", []))
+
+
+async def test_stair_overlap_belongs_to_the_stair_and_its_box_is_not_a_contact(
+    async_db_session, test_organization, test_user,
+):
+    """階段 1.2（東西）×3.0（南北）×高さ 1.5（x −0.6〜0.6・y −1.5〜1.5・z 0〜1.5）、
+    東に庇 1.0×1.0×厚さ 0.15（x 0.4〜1.4・y −0.5〜0.5・z 1.35〜1.5。階段に 0.2 食い込む）、
+    西にパラペット 0.2×3.0×高さ 1.0（x −0.8〜−0.6・z 0〜1.0。階段の西の面に 3.0×1.0 = 3.0㎡ で接する）。
+
+    体積: 重なり 0.2×1.0×0.15 = 0.030 は、さきの部分の階段に属する。
+      階段 1.2×3.0×1.5 = 5.400（引かない）、庇 1.0×1.0×0.15 − 0.030 = 0.120、パラペット 0.2×3.0×1.0 = 0.600。
+    パラペットの面積（形の計算の採用値）: 両面 3.0×1.0×2 + 両端 0.2×1.0×2 = 6.40。階段の箱は実際の階段の形でないので、
+      さきの部分でも面の接触の相手にしない（接する 3.0㎡ を引かない。引くと箱の面の分だけ拾い漏れる）。
+    """
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user)
+    stair = _member(floor, "STR", 1.2, 3.0, 1.5, 0, 0, 0.75, "S1")
+    eave = _member(floor, "EVE", 1.0, 1.0, 0.15, 0.9, 0, 1.425, "E1")
+    parapet = _member(floor, "PAR", 0.2, 3.0, 1.0, -0.7, 0, 0.5, "P1")
+    areas, breakdown = await _calculate(db, project, [stair, eave, parapet])
+    assert await _volume(db, stair.id) == pytest.approx(5.400)
+    assert await _volume(db, eave.id) == pytest.approx(0.120)
+    assert await _volume(db, parapet.id) == pytest.approx(0.600)
+    assert areas[parapet.id] == pytest.approx(6.40)
+    for member in (eave, parapet):
+        assert not [c for c in breakdown[str(member.id)]["contacts"] if c["other_id"] == str(stair.id)], member.name

@@ -2902,7 +2902,9 @@ LEFT JOIN LATERAL (
       -- 特殊型枠（面積や延長だけの部材）と「その他」は躯体の接続部ではない。階段は実際の形を持たず
       -- 箱で接触を測るので、相手にすると段スラブの帯でなく箱の面積を引いてしまう（2026-11-06 反証）。
       -- NET/DIFF は従来どおり優先順位の高い相手（さきの部分。区分の順序と案件の設定）だけ。
-      AND ({m2_precedes_sf}
+      -- 階段は区分の順序で「その他」（パラペット・庇等）より先だが（第1章第2節・2026-11-28）、箱の面は
+      -- 実際の階段の形でないので、さきの部分としても面の接触の相手にしない（重なりの体積は減算で引く）。
+      AND (({m2_precedes_sf} AND m2.type <> 'STR')
            OR (:include_mlit_contacts AND m2.type NOT IN ({special_types_sql}, 'OPN', 'OTH', 'STR')))
 ) m2 ON true
 LEFT JOIN LATERAL (

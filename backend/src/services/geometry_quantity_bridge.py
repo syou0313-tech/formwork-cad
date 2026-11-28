@@ -145,9 +145,13 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   不明の値がある部材（member_input_review.build_input_status の value_blocking）を足す 1 行だけ（見送りの一覧は
 #   evidence_quantity_errors が statuses から作る）。部材の式・しきい値・丸めは変えていない。この照合は読みの記録も
 #   値の契約も無い孤立した直方体を測るので結果は変わらない。
+# 2026-11-28（優先表 順 0 の ⑤・決定 15）calculation_constants.py と仕様書を見直して更新: 区分の順序の表 PRIORITY_MAP の
+#   階段（STR 9 → 8）とパラペット・庇（PAR・EVE 8 → 9）を入れ替えた（基準 第1章第2節「…壁、階段及びその他」）と注記だけ。
+#   積算式 A（estimation_service）は区分の順序の表を使わず、変えていない（sha256 が元のまま）。しきい値・丸めは不変。
+#   この照合は隣の無い孤立した直方体を測るので結果は変わらない。仕様書は 2.3b に 1 項を足しただけ。
 _CODE = {
     "services/estimation_service.py": "7fd4aec3af4798733d776fdd1abf8f608e76f8b49d0c80097510abfd9f507b1f",
-    "services/calculation_constants.py": "4c9937c7815fe14da106d26e267dfaf9b159be50695bdad8a9ac491ca535db19",
+    "services/calculation_constants.py": "050bd5bd6553d383a0854d589a210be407d0af0b60910e78e1af7d5eb68b6595",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
@@ -157,7 +161,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "bbd039ac156e1395dba81affa78138f491f8a8ee7645819814edb7b15e6c74c0"},
+     "sha256": "128e7e8c18cbf5ad95b041124f51ccae457f81ae2f89af38175f76d1f722a9d7"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

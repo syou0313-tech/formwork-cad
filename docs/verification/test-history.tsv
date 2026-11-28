@@ -283,3 +283,9 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T00:14:32	integ1	933579b	dirty	1	8.0	1 failed, 2 warnings in 1.42s
 2026-11-28T00:16:10	integ2	933579b	dirty	4	6.4	
 2026-11-28T00:17:10	integ3	933579b	dirty	0	42.8	74 passed, 2 warnings in 36.60s
+2026-11-28T00:21:00	probe5a	f109db2	dirty	0	10.6	1 passed, 2 warnings in 4.55s
+2026-11-28T00:21:27	probe5b	f109db2	dirty	1	10.8	1 failed, 2 warnings in 4.70s
+2026-11-28T00:21:57	probe5c	f109db2	dirty	1	10.0	1 failed, 2 warnings in 3.95s
+2026-11-28T00:22:32	probe5d	f109db2	dirty	1	10.1	1 failed, 2 warnings in 3.93s
+2026-11-28T00:24:23	probe5e	f109db2	dirty	1	10.2	1 failed, 2 warnings in 3.96s
+2026-11-28T00:33:02	order5a	f109db2	dirty	0	430.5	1093 passed, 2 warnings in 423.54s (0:07:03)
