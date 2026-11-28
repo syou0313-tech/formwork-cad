@@ -1,0 +1,594 @@
+{
+ "note": "作業の板。dispatch.py が 5 分おきに状態を更新する。足す・直すのは秘書室（翔さんの決定は priorities.md が正）。",
+ "conditions": {
+  "1": "数量が正しい",
+  "2": "質問に答えるだけで帳票まで通る",
+  "3": "既存の案件が新しい式",
+  "4": "止まらない・失わない",
+  "5": "枝が 1 本",
+  "6": "顧客が自力で使えた"
+ },
+ "tasks": [
+  {
+   "id": "T-P0-clean",
+   "lane": "trunk",
+   "priority": "P0",
+   "order": 1,
+   "title": "順 0 の片付け：旧版 206 件の削除",
+   "purpose": "決定 15 の片付け。削除候補 206 件を 1 回の commit で消して反映する（実行中の第 14 回）。",
+   "steps": [
+    "削除候補の CSV の 206 件を参照の確かめの上で git rm（cron が呼ぶ scripts などは残す）",
+    "全体試験 1 回と画面の build 1 回",
+    "反映"
+   ],
+   "done_criteria": "公開中の main に 206 件が 1 つも残っていない",
+   "verify": "checks.sh deleted206",
+   "files": [
+    "(旧版 206 件)"
+   ],
+   "deps": [],
+   "conditions": [
+    5
+   ],
+   "status": "running",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh deleted206",
+   "assigned_at": "2026-11-28 12:09:06",
+   "queue_file": "(第 14 回・priorities.md の順 0)"
+  },
+  {
+   "id": "T-W5",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2,
+   "title": "W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み）",
+   "purpose": "作業指示書 W5 の (1)〜(7)。読めない所を作らないための段。条件 1・2 の核。",
+   "steps": [
+    "作業指示書 W5 と読取の設計の段 2 を読み、1 回に 1 まとまり（表の (1) から）",
+    "Codex の S12（W5 の試験）が統合待ちにあれば先に取り込む",
+    "各まとまりの後に答えの棚・2 案件の数字を更新",
+    "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W5.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
+   ],
+   "done_criteria": "W5 の (1)〜(7) が反映済みで、合格の線の表（ハーネスの計画 第 2 節）を 2 案件で更新した",
+   "verify": "board-done の commit が main に入っている",
+   "files": [
+    "backend/src/services/reading/**",
+    "backend/src/services/import_pipeline_service.py",
+    "frontend/src/app/projects/**"
+   ],
+   "deps": [],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W5"
+  },
+  {
+   "id": "T-W6",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 3,
+   "title": "W6 段 3（消し込み・自己検証・読みの揺れの守り）",
+   "purpose": "作業指示書 W6。",
+   "steps": [
+    "作業指示書 W6 のとおり",
+    "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
+   ],
+   "done_criteria": "W6 が反映済み・2 案件の数字を更新",
+   "verify": "board-done の commit が main に入っている",
+   "files": [
+    "backend/src/services/reading/**"
+   ],
+   "deps": [
+    "T-W5"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W6"
+  },
+  {
+   "id": "T-W7",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 4,
+   "title": "W7 段 4（質問の作り直し・名前の統一）",
+   "purpose": "作業指示書 W7。条件 2・6（顧客が自力で使える）に効く。",
+   "steps": [
+    "作業指示書 W7 のとおり",
+    "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W7.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
+   ],
+   "done_criteria": "W7 が反映済み・通しの手数と質問の数を前後で出した",
+   "verify": "board-done の commit が main に入っている",
+   "files": [
+    "frontend/src/**",
+    "backend/src/services/questions/**"
+   ],
+   "deps": [
+    "T-W6"
+   ],
+   "conditions": [
+    2,
+    6
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W7"
+  },
+  {
+   "id": "T-W3",
+   "lane": "trunk",
+   "priority": "P2",
+   "order": 5,
+   "title": "W3 守りの設定（保守の窓 1 回・夜間）",
+   "purpose": "作業指示書 W3 a〜d を c7_deploy.py の設定の変更の段で 1 回に。Codex の G11・G12 の準備を取り込む。",
+   "steps": [
+    "G11・G12 の報告と差分を読み取り込む",
+    "隔離の予行→夜間（顧客の操作が無い時）に反映",
+    "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W3.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
+   ],
+   "done_criteria": "W3 a〜d が公開環境で有効（事後の確かめに入っている）",
+   "verify": "board-done の commit が main に入っている",
+   "files": [
+    "docker-compose.dev.yml",
+    "scripts/db_backup.sh"
+   ],
+   "deps": [
+    "G11",
+    "G12"
+   ],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-W3"
+  },
+  {
+   "id": "T-C6",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 6,
+   "title": "C6 質問から帳票まで（隔離環境・2 枚）",
+   "purpose": "条件 2 の前の段。S13 の準備を使い、隔離環境で 2 枚を取込→質問→積算→Excel・PDF まで。",
+   "steps": [
+    "S13 の道具と手順を取り込む",
+    "priorities.md が許した範囲の実際の AI（2 枚の通しの予行・費用の実額を記録）",
+    "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-C6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
+   ],
+   "done_criteria": "隔離環境で 2 枚の通しが帳票まで通った記録",
+   "verify": "board-done の commit が main に入っている",
+   "files": [],
+   "deps": [
+    "T-W7",
+    "S13"
+   ],
+   "conditions": [
+    2
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C6"
+  },
+  {
+   "id": "T-C9",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 7,
+   "title": "C9 公開環境で実際の AI の通し（条件 2）",
+   "purpose": "条件 2 そのもの。",
+   "steps": [
+    "公開環境で 2 枚を通す"
+   ],
+   "done_criteria": "条件 2 の確かめ方どおり 1 回通った記録",
+   "verify": "board-done",
+   "files": [],
+   "deps": [
+    "T-C6"
+   ],
+   "conditions": [
+    2
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "approval": "公開環境で実際の AI を使う（費用の上限の範囲）ことの確認",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C9"
+  },
+  {
+   "id": "T-C8",
+   "lane": "trunk",
+   "priority": "P3",
+   "order": 8,
+   "title": "C8 公開中の 15 案件の再計算とお知らせ（条件 3）",
+   "purpose": "条件 3。",
+   "steps": [
+    "隔離の写しで再計算し差を出す",
+    "翔さんの承認の後に公開環境で再計算",
+    "お知らせの文案（送信は翔さん）"
+   ],
+   "done_criteria": "15 案件が新しい式・お知らせ送付済み",
+   "verify": "board-done",
+   "files": [],
+   "deps": [
+    "T-C6"
+   ],
+   "conditions": [
+    3
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "approval": "実データの再計算とお知らせの送信（送信は翔さん）",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C8"
+  },
+  {
+   "id": "T-C10",
+   "lane": "trunk",
+   "priority": "P2",
+   "order": 9,
+   "title": "C10 止まらない・失わないの残り（条件 4）",
+   "purpose": "署名鍵の交換・公開環境での復旧の実演。G13・G14 の準備を使う。",
+   "steps": [
+    "G13・G14 を取り込む",
+    "鍵の値は翔さん"
+   ],
+   "done_criteria": "鍵の交換済み・復旧の実演 1 回の記録",
+   "verify": "board-done",
+   "files": [],
+   "deps": [
+    "G13",
+    "G14",
+    "T-W3"
+   ],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "approval": "署名鍵の交換（値は翔さん）と公開環境での復旧の実演",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C10"
+  },
+  {
+   "id": "T-C11",
+   "lane": "trunk",
+   "priority": "P3",
+   "order": 10,
+   "title": "C11 檀社長の通し（条件 6）",
+   "purpose": "条件 6。",
+   "steps": [
+    "翔さんが社長に依頼"
+   ],
+   "done_criteria": "操作記録と本人の申告",
+   "verify": "board-done",
+   "files": [],
+   "deps": [
+    "T-C9",
+    "T-C8",
+    "T-C10"
+   ],
+   "conditions": [
+    6
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "approval": "檀社長への依頼（翔さん）",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-C11"
+  },
+  {
+   "id": "T-W8W9",
+   "lane": "trunk",
+   "priority": "P4",
+   "order": 11,
+   "title": "W8・W9（学習・どんな資料でも）",
+   "purpose": "第 1 版の後へ延期する案（推奨）。決定 3・4 に関わる。",
+   "steps": [
+    "作業指示書 W8・W9"
+   ],
+   "done_criteria": "―",
+   "verify": "―",
+   "files": [],
+   "deps": [],
+   "conditions": [],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "approval": "初版の後へ延期するか（決定 3・4 に関わる・翔さんの判断）"
+  },
+  {
+   "id": "S10",
+   "lane": "formwork-test-speed",
+   "priority": "P0",
+   "order": 1,
+   "title": "順 0 の後の積算の精度の測り直し（2 案件・4 つの数字）",
+   "purpose": "公開中の main（d9e370d 以降）で、決定 14 の 4 つの数字を測り直す。前の値（第 106〜120 回）との比べ。",
+   "steps": [
+    "HANDOFF.md の第 106・113・115・120 回の項から、測った道具と手順を探す（docs/verification/answer-shelf/・2026-11-24-reading-harness/ など）",
+    "作業ツリーを公開中の main の commit で測る（自分の枝で main を取り込むか、隔離の写しで）。重い処理は heavy.lock",
+    "イエローハット・岐阜で (1) 人の答えを入れない率 (2) 入れた率〈不足と超過を分ける〉(3) 質問の数 (4) 根拠の弱い数量、と区分ごとの比、印の付かない差",
+    "前の値と並べる。測れなかった物は未測定と書く",
+    "結果の 1 枚（HTML・~/reports/autorun/formwork-cad/lanes/test-speed/S10.html）と報告"
+   ],
+   "done_criteria": "4 つの数字を 2 案件で、前の値と並べた報告がある（測れない物は理由つきで未測定）",
+   "verify": "報告の数字に、流した命令・commit・結果のファイルの場所が付いている",
+   "files": [
+    "docs/verification/2026-11-28-remeasure/**"
+   ],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed"
+  },
+  {
+   "id": "S11",
+   "lane": "formwork-test-speed",
+   "priority": "P0",
+   "order": 2,
+   "title": "部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡）",
+   "purpose": "S10 の結果から、手計算（照合用 3 案件の独立の期待値）と CAD の部材別の差と原因を分ける。",
+   "steps": [
+    "照合用 3 案件（基準の 157・岐阜・排水処理棟）で、製品コードを使わない手計算の期待値と CAD の部材別の差",
+    "岐阜の不足 4,518.7㎡ が順 0 の後にどうなったか",
+    "差ごとに原因を「図面に記載なし／AI の読み落とし／計算の式／人の答え待ち」に分ける（決定 14 (b)）",
+    "正解を CAD の結果から逆算して作らない"
+   ],
+   "done_criteria": "部材別の差の表と原因の分類がある",
+   "verify": "表の各行に根拠（期待値の出どころ・CAD の値の取り方）",
+   "files": [
+    "docs/verification/2026-11-28-remeasure/**"
+   ],
+   "deps": [
+    "S10"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed"
+  },
+  {
+   "id": "S12",
+   "lane": "formwork-test-speed",
+   "priority": "P1",
+   "order": 3,
+   "title": "W5 の試験を先に書く",
+   "purpose": "幹の W5（仕分け・図の検出・図ごとの読み）の受け入れの試験を先に書く（今は失敗する・strict な xfail）。",
+   "steps": [
+    "作業指示書 W5 と読取の設計の段 2 を読む",
+    "受け入れ条件ごとに試験（新しいファイルだけ・既存の試験は変えない）",
+    "今の製品で xfail(strict) になる事を確かめる"
+   ],
+   "done_criteria": "W5 の (1)〜(7) の受け入れ試験が新しいファイルにあり、今の製品で期待どおり xfail",
+   "verify": "対象の試験を流した終了値と件数",
+   "files": [
+    "backend/tests/test_w5_*.py"
+   ],
+   "deps": [],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed"
+  },
+  {
+   "id": "S13",
+   "lane": "formwork-test-speed",
+   "priority": "P1",
+   "order": 4,
+   "title": "2 枚の図面での通しの検証の準備",
+   "purpose": "条件 2 の前の C6 で使う、2 枚（基礎伏図・土間伏図）の通しを隔離環境で流す道具と手順を準備する。実際の AI は使わない（読みの結果の写しで代える）。",
+   "steps": [
+    "今の初回の通し（docs/verification/first-run/）を 2 枚へ広げる案",
+    "読みの結果の写しを使う空運転で、取込→質問→積算→Excel・PDF までの確かめ",
+    "幹が実際の AI で流す時の手順と、費用の見積もり（前回 1 枚 3.26 米ドルの実績から）"
+   ],
+   "done_criteria": "空運転で 2 枚の通しが帳票まで通る道具と手順",
+   "verify": "空運転の終了値・帳票の出力の有無",
+   "files": [
+    "docs/verification/two-sheet-run/**"
+   ],
+   "deps": [],
+   "conditions": [
+    2
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed"
+  },
+  {
+   "id": "S14",
+   "lane": "formwork-test-speed",
+   "priority": "P2",
+   "order": 5,
+   "title": "全体試験の時間を品質を落とさず縮める",
+   "purpose": "全体試験 1 回 約 28 分（2 組）が幹の最大の待ち。件数と検出力を変えずに縮める案を検証する。",
+   "steps": [
+    "遅い試験の上位と、隔離の準備の時間の内訳",
+    "案ごとに同じ件数・同じ結果で時間を測る（既定は変えない）"
+   ],
+   "done_criteria": "案と測った時間、件数と結果が同じ事の証拠",
+   "verify": "2 回の流しの比べ",
+   "files": [
+    "backend/tests/conftest.py",
+    "backend/pytest.ini",
+    "docs/verification/test-speed/**"
+   ],
+   "deps": [],
+   "conditions": [
+    5
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed"
+  },
+  {
+   "id": "G15",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "order": 1,
+   "title": "GitHub への自動の同期が正しく動いているかの確かめ",
+   "purpose": "今日入れた ~/.claude/autorun/sync/git-sync.sh の稼働の確かめ（読むだけ）。",
+   "steps": [
+    "sync.log・STATUS.md・crontab を読む",
+    "5 本の枝と main・mirror/main について、手元と GitHub（git ls-remote）の番号の一致",
+    "Gitleaks の設定（sync/gitleaks.toml）の除外が広すぎないか"
+   ],
+   "done_criteria": "一致の表と、見つけた問題（無ければ無し）",
+   "verify": "git ls-remote の結果を報告に貼る",
+   "files": [],
+   "deps": [],
+   "conditions": [],
+   "status": "ready",
+   "branch": "codex/guard"
+  },
+  {
+   "id": "G11",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "order": 2,
+   "title": "W3 の準備（DEBUG を切る・口を閉じる・応答の設定）",
+   "purpose": "作業指示書 W3 a・b・d を、G10 の設定の切り替えの段で流せるように準備する（公開環境は変えない）。",
+   "steps": [
+    "隔離環境で DEBUG=false で起動し、求められる設定を全部出す（値は作らない。鍵の値が要るなら問い）",
+    "docker-compose.dev.yml の口を 127.0.0.1 付きにした時に壊れる物を grep で洗う",
+    "応答の設定を足し、事後の確かめの項目を足す",
+    "幹が取り込む手順と予行の結果"
+   ],
+   "done_criteria": "隔離環境の予行で W3 a・b・d が合格",
+   "verify": "予行の結果のファイル",
+   "files": [
+    "docker-compose.dev.yml",
+    "docs/verification/c7-deploy-prep/**",
+    "frontend/next.config.mjs"
+   ],
+   "deps": [],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
+  },
+  {
+   "id": "G12",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "order": 3,
+   "title": "退避の写しを WSL の外へ（W3-c）",
+   "purpose": "WSL の仮想ディスクが壊れても DB と図面の原本が残るように。",
+   "steps": [
+    "scripts/db_backup.sh の最後に Windows 側への写し（14 世代・書けなければ失敗を記録して知らせ）",
+    "試験の場所で流して確かめる"
+   ],
+   "done_criteria": "写しが Windows 側にでき、古い世代が消える事を試験で確かめた",
+   "verify": "試験の終了値",
+   "files": [
+    "scripts/db_backup.sh"
+   ],
+   "deps": [],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
+  },
+  {
+   "id": "G13",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "order": 4,
+   "title": "隔離環境でのバックアップからの復旧の実演",
+   "purpose": "条件 4「バックアップからの復旧を 1 回実演」の準備（隔離環境で）。",
+   "steps": [
+    "今の退避（~/backups/formwork-cad/）の写しを隔離環境に戻す",
+    "件数・版・ログインまでの確かめ",
+    "手順書（docs/backup-restore.md）を実際の手順に合わせる"
+   ],
+   "done_criteria": "隔離環境で復旧でき、件数が一致した記録",
+   "verify": "確かめの結果",
+   "files": [
+    "docs/backup-restore.md",
+    "docs/verification/restore-drill/**"
+   ],
+   "deps": [
+    "G12"
+   ],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
+  },
+  {
+   "id": "G14",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "order": 5,
+   "title": "署名の鍵・暗号の鍵の交換の手順の準備",
+   "purpose": "条件 4「署名鍵を交換済み」の準備。値は扱わない。",
+   "steps": [
+    "G7（edbe5b5）の道具と G10 の段を使い、交換の手順と戻し方",
+    "隔離環境で、試験用の鍵で交換の予行"
+   ],
+   "done_criteria": "隔離の予行の合格と、翔さんが値を入れるだけの手順",
+   "verify": "予行の結果",
+   "files": [
+    "docs/ops/key-rotation*",
+    "docs/verification/c7-deploy-prep/**"
+   ],
+   "deps": [
+    "G11"
+   ],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
+  },
+  {
+   "id": "G16",
+   "lane": "formwork-guard",
+   "priority": "P3",
+   "order": 6,
+   "title": "W10 の依存と脆弱性の調べと更新の計画",
+   "purpose": "古い依存（FastAPI・Starlette・python-multipart・Pillow など）の調べ。実際の更新は W6 の後（幹が判断）。",
+   "steps": [
+    "今の版と既知の脆弱性",
+    "公開の口から届く物の優先",
+    "更新の順番と試験の計画"
+   ],
+   "done_criteria": "更新の計画（更新はしない）",
+   "verify": "調べに使った命令の結果",
+   "files": [],
+   "deps": [],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
+  },
+  {
+   "id": "G17",
+   "lane": "formwork-guard",
+   "priority": "P3",
+   "order": 7,
+   "title": "PC を止めると全部止まる問題の対策の検討",
+   "purpose": "費用の要る案（貸しサーバー等）は決定 1 で今は検討しない。費用の要らない範囲の対策と、費用が要る案の比べを分けて出す。",
+   "steps": [
+    "今の構成（WSL・cron・ngrok）で止まる物の一覧",
+    "費用の要らない対策（自動の起動・停止の検知・知らせ）",
+    "費用が要る案は案と概算だけ（翔さんの判断用）"
+   ],
+   "done_criteria": "対策の一覧と推奨",
+   "verify": "―",
+   "files": [],
+   "deps": [],
+   "conditions": [
+    4
+   ],
+   "status": "ready",
+   "branch": "codex/guard"
+  }
+ ]
+}
