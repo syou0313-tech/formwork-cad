@@ -70,6 +70,41 @@
    "assigned_at": "2026-11-28 14:50:03"
   },
   {
+   "id": "T-A1",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.5,
+   "title": "読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる",
+   "purpose": "2026-11-29 翔さん決定。図面にある情報を読めないまま答え合わせを続けない。どの現場にも効く読む土台を先に作り、その後にループの答え合わせへ戻る。意匠図の読みを段 6（W9・延期）から第 1 版へ戻す（2026-11-22 の答 C-004/C-005 の決定どおり）。岐阜だけに効く直しは入れない。",
+   "steps": [
+    "(1) 取込で資料の種類「意匠図」を受け付け、頁の仕分けで意匠図の頁を図名で分ける（平面詳細図・矩計図・階段詳細図・仕上表・展開図・立面図・建具・その他）。AI の費用なしで、岐阜の受領資料の意匠図（01_意匠図_260916.pdf・128 頁・~/backups/formwork-cad/intake-20261111/src）を隔離環境の岐阜の写しに取り込み、頁の行き先の台帳で「行き先の無い頁」を数える",
+    "(2) W5 の図ごとの読み（reading/figure_reading.py）を意匠図へ広げる。順番は差の大きい物から：矩計図・断面詳細（腰壁・立上り・パラペット・梁のふかし）→ 平面詳細図（RC の壁・開口・設備基礎・書架架台基礎）→ 階段詳細図 → 仕上表（普通・打放・化粧打放の区分）。読めない物は推測で埋めず、理由つきの質問にする",
+    "(3) 構造図と意匠図を通り芯で重ね、同じ部材の値（寸法・天端・有無）が両方の図で合うかを確かめる。食い違いは「図面どうしの食い違い」として質問にする（どちらかに合わせない）",
+    "(4) 物差しを毎まとまりの後に 2 案件（岐阜・イエローハット）で更新：部材の 4 つの値（縦・横・高さ・天端）が図面の頁と位置までたどれる部材の割合（岐阜 2026-11-28 は 0 部材）・行き先の無い頁・印（指摘か質問）の付かない差・人の答えを入れない率／入れた率。片方だけ良くなる直しはしない",
+    "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-A1.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
+   ],
+   "done_criteria": "(1)〜(4) が反映済み。岐阜の意匠図の頁の行き先の無い頁が 0（または理由つき）。図面の頁と位置までたどれる部材の割合を 2 案件で測って HANDOFF と STATUS に書いた",
+   "verify": "board-done の commit が main に入っている",
+   "files": [
+    "backend/src/services/reading/**",
+    "backend/src/services/import_pipeline_service.py",
+    "backend/src/services/batch_import_service.py",
+    "backend/src/api/import_routes.py",
+    "backend/src/services/watches/**",
+    "frontend/src/features/import-wizard/**"
+   ],
+   "deps": [
+    "T-W5"
+   ],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunk T-A1"
+  },
+  {
    "id": "T-W6",
    "lane": "trunk",
    "priority": "P1",
@@ -86,7 +121,8 @@
     "backend/src/services/reading/**"
    ],
    "deps": [
-    "T-W5"
+    "T-W5",
+    "T-A1"
    ],
    "conditions": [
     1

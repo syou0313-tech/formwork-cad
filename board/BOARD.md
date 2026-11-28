@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-29 01:40:01　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
+最終確認: 2026-11-29 01:45:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | S10・S11・S12 | T-W5 | T-W6 |
-| 2 質問に答えるだけで帳票まで通る | S12・S13 | T-W5 | T-W7・T-C6・T-C9 |
+| 1 数量が正しい | S10・S11・S12 | T-W5 | T-A1・T-W6 |
+| 2 質問に答えるだけで帳票まで通る | S12・S13 | T-W5 | T-A1・T-W7・T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14 | ― | ― |
@@ -21,7 +21,8 @@
 | S10 | P0 | formwork-test-speed | done | 順 0 の後の積算の精度の測り直し（2 案件・4 つの数字） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S10.md／枝 codex/test-speed の先端  |
 | S11 | P0 | formwork-test-speed | done | 部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡） | S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端  |
 | T-W5 | P1 | trunk | assigned | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― |  |
-| T-W6 | P1 | trunk | ready | W6 段 3（消し込み・自己検証・読みの揺れの守り） | T-W5 | ― |  |
+| T-A1 | P1 | trunk | ready | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5 | ― |  |
+| T-W6 | P1 | trunk | ready | W6 段 3（消し込み・自己検証・読みの揺れの守り） | T-W5, T-A1 | ― |  |
 | S12 | P1 | formwork-test-speed | done | W5 の試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端  |
 | T-W7 | P1 | trunk | ready | W7 段 4（質問の作り直し・名前の統一） | T-W6 | ― |  |
 | S13 | P1 | formwork-test-speed | done | 2 枚の図面での通しの検証の準備 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S13.md／枝 codex/test-speed の先端  |
