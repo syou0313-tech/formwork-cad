@@ -29,3 +29,4 @@
 2026-11-28 17:50:01 DONE S14（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S14.md／枝 codex/test-speed の先端 e67a3caf3
 2026-11-29 01:55:01 DONE T-W5（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-W5.txt の commit 3560410 が公開中の main に入っている
 2026-11-29 01:55:01 ASSIGN T-A1 → trunk（NEXT-trunk.md）優先 P1
+2026-11-29 02:12:29 ASSIGN T-E0 → trunk（NEXT-trunk.md）優先 P1

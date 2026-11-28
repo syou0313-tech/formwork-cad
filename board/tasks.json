@@ -72,6 +72,36 @@
    "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-W5.txt の commit 3560410 が公開中の main に入っている"
   },
   {
+   "id": "T-E0",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.1,
+   "title": "積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする",
+   "purpose": "2026-11-29 翔さん決定 19。役を固定した積算士 AI のよりどころを作る。ループの判断を、AI の思いつきでなく出典のある基準に結びつける。",
+   "steps": [
+    "(1) ~/.claude/autorun/state/formwork/roles.md を読み、判断表の形に合わせて ~/.claude/autorun/state/formwork/estimator-rules.md を作る",
+    "(2) 公共建築数量積算基準（国交省・令和5年改定。https://www.mlit.go.jp/common/001178206.pdf）の第4編第2章第2節の型枠の条文と、docs/formwork_calculation_explanation.md の判断を、部位（基礎・基礎梁・柱・梁・床板・壁・階段・その他）ごとの判断の行にする。条文の番号を出典に書く",
+    "(3) 受領資料の元請の拾い範囲の Excel（~/backups/formwork-cad/intake-20261111/src の xlsx）の躯体拾いルールを、どの図（伏図・矩計図・展開図・平面詳細図など）で拾うかの行にする。顧客名と数量は表に書かない（判断の形だけ）",
+    "(4) 描き方の知識（docs/DRAWING_CONVENTIONS.md・reading/knowledge.py）と反省の台帳のうち、積算士の判断に当たる物を行にする",
+    "(5) 製品が今その判断どおりに動いているかを、行ごとに 確かめ済み／未実装／食い違い で印を付ける（コードを読むだけ）。食い違いは作業の板に足す案として HANDOFF に書く",
+    "済んだら board-done-T-E0.txt の 1 行目に commit（判断表の置き場が repo の外なら HANDOFF を更新した commit）、2 行目に「測定: 判断表 N 行・確かめ済み N・未実装 N・食い違い N」と書く。"
+   ],
+   "done_criteria": "判断表があり、全部の行に出典がある。製品との突き合わせの印が全部の行に付いている",
+   "verify": "board-done の commit が main に入っていて、2 行目に測定の行がある",
+   "files": [
+    "docs/**"
+   ],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "assigned",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-E0",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-29 02:12:29"
+  },
+  {
    "id": "T-G0",
    "lane": "trunk",
    "priority": "P1",
@@ -131,11 +161,12 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "ready",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-A1",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-29 01:55:01"
+   "assigned_at": "2026-11-29 01:55:01",
+   "note": "2026-11-29 02:1x 決定 19 の順（T-E0 → T-G0 → T-A1）に戻すため assigned から ready へ。(1) の前半は枝にあり、続きは T-G0 の後に行う"
   },
   {
    "id": "T-W6",
