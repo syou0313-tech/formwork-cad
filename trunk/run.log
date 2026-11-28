@@ -1161,3 +1161,5 @@
 2026-11-28 21:05:10   次: T-W5 の (5) の残り：断面の読みの候補と質問（section_readings）を読取確認・見張りの質問の一覧に出し、その後 (6) 断面図・詳細図・軸組図の頁へ広げる。
 2026-11-28 21:05:10 最大回数（20 回）に届きました。見張り（supervise.sh）が起こし直します
 2026-11-28 21:05:10 === 終了 formwork（maxiter）===
+2026-11-28 21:10:02 === 開始 formwork（最大 20 回・標準 claude-opus-5-5・high／進まない時は xhigh → claude-fable-5-2、4 回続いたら停止）作業場所 /home/syou/worktrees/formwork-cad/wall-bands ===
+2026-11-28 21:10:02 --- 第 1 回 開始（claude-opus-5-5・high・標準）
