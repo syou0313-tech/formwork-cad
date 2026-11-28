@@ -1,6 +1,6 @@
 # 読取のハーネスの段 2 の D（W5 の (5) の残り・断面の読みを人に見せる）の反映の 1 枚（2026-11-28・第 150 回・完成の条件 1・2）
 
-**状態: 全体試験と予行の結果を下の「証拠」に書く。**
+**状態: 全体試験が緑・予行が合格（第 150 回に反映）。**
 
 ## 反映する物
 
@@ -38,3 +38,6 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 
 | 確かめ | 結果 |
 |---|---|
+| 対象の試験（隔離・DB つき・`w5gfiles2`・7 ファイル） | 59 passed・18 xfailed（S12 の未実装の段）・終了値 0 |
+| 全体試験（隔離・2 組・`w5gfull`・`405eaf9`・基準 7,073 件＝公開中の版の 7,066 件に `test_watch_plan_sections.py`・`test_watch_section_walls_fix.py` を足し替えた物） | **7,052 passed・2 skipped・19 xfailed・終了値 0・名前と判定が基準と一致**（2,729 秒・`~/reports/autorun/formwork-cad/predeploy-backend-w5g/full1/`） |
+| 予行（`ec2dcda` → `cb2122d` → 戻し・反映の前の退避 `pre-deploy-20261128-220150.sql.gz`・15 案件 3,333 部材・`rehearsal-result.json`） | **8 項目すべて合格**（移行が走らない・起動と帳票で表が変わらない・帳票 200・処理担当の応答・帳票の数量が変わらない・戻すと同じ・往復の再計算） |
