@@ -1,12 +1,12 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-28 15:00:03
+見張りの最終確認: 2026-11-28 15:05:02
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | running | 14 時間 39 分前 | 動いている | - | 11-28 14:50 第 16 回 | 0 件 | 順 0 の片付け（旧版 195 件の削除）を、画面の 7 段（試験 1,495 件が通過）と予行 8 項目の合格の後に公開環境へ反映した（d37c261・API の停止 30.2 秒・事後の確かめ … |
-| restaurant | paused | 109 時間 0 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
-| instagram | paused | 109 時間 0 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 14 時間 44 分前 | 動いている | - | 11-28 14:50 第 16 回 | 0 件 | 順 0 の片付け（旧版 195 件の削除）を、画面の 7 段（試験 1,495 件が通過）と予行 8 項目の合格の後に公開環境へ反映した（d37c261・API の停止 30.2 秒・事後の確かめ … |
+| restaurant | paused | 109 時間 5 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
+| instagram | paused | 109 時間 5 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -16,7 +16,7 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-28 15:00:02
+走らせ役の最終確認: 2026-11-28 15:00:04
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
@@ -29,14 +29,14 @@
 
 ## GitHub への同期（formwork-cad）
 
-最終確認: 2026-11-28 14:50:17　GitHub に無い commit: **0 件**（一番古い物 0 時間前）　main と GitHub の main の差: 3 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
+最終確認: 2026-11-28 15:00:38　GitHub に無い commit: **0 件**（一番古い物 0 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
 
 | 枝 | 手元 | GitHub | 状態 |
 |---|---|---|---|
-| feat/wall-bands → feat/wall-bands | f71c0b49c | f71c0b49c | 一致 |
-| codex/guard → codex/guard | 43801e5b3 | 43801e5b3 | 一致 |
-| codex/test-speed → codex/test-speed | 835b09b75 | 835b09b75 | 一致 |
-| ops/board → ops/board | 84fda0393 | 84fda0393 | 一致 |
-| main → mirror/main | d37c261fd | d9e370dba | 未同期 |
+| feat/wall-bands → feat/wall-bands | 1e3fa569b | 1e3fa569b | 一致 |
+| codex/guard → codex/guard | 4ac38afe4 | 4ac38afe4 | 一致 |
+| codex/test-speed → codex/test-speed | 375a5cccd | 375a5cccd | 一致 |
+| ops/board → ops/board | 563ff394a | 563ff394a | 一致 |
+| main → mirror/main | d37c261fd | d37c261fd | 一致 |
 
 記録: /home/syou/.claude/autorun/sync/sync.log　止める: touch /home/syou/.claude/autorun/sync/STOP
