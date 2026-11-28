@@ -25,6 +25,11 @@ IMPLEMENTED = {
     "crop_pixel_to_page": "src.services.reading.figure_reading",  # W5 (5), 2026-11-28
     "read_section": "src.services.reading.figure_reading",  # W5 (5), 2026-11-28
 }
+# Entry points that exist for some steps only. Tests still marked pending keep
+# failing as "missing" until their own step lands (strict, as before).
+PARTIAL = {
+    "read_document": "src.services.reading.sections",  # W5 (5) embedded sections, 2026-11-28
+}
 
 
 def _pending(item):
@@ -34,9 +39,13 @@ def _pending(item):
 
 
 @pytest.fixture
-def w5_entry():
+def w5_entry(request):
+    pending = request.node.get_closest_marker("xfail") is not None
+
     def entry(name):
-        module = IMPLEMENTED.get(name, "src.services.drawing_reading")
+        if name in PARTIAL and pending:
+            raise W5EntryPointMissing(f"{PARTIAL[name]}.{name} for this W5 step")
+        module = PARTIAL.get(name) or IMPLEMENTED.get(name, "src.services.drawing_reading")
         try:
             service = import_module(module)
         except ModuleNotFoundError as exc:
@@ -267,7 +276,6 @@ def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(
         assert unsupported["reason"] == "missing_line_support"
 
 
-@_pending
 def test_read_document_routes_embedded_section(w5_entry, framed_plan):
     requests = []
 

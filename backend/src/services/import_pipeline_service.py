@@ -1891,6 +1891,25 @@ class ImportPipelineService:
                 warnings.append({"code": "W_IMPORT_DISCARDS_NOT_RECORDED", "severity": "review",
                                  "message": user_message("W_IMPORT_DISCARDS_NOT_RECORDED"), "detail": {}})
 
+            # 5d. 頁の中の断面の図を通りごとに読む（読取のハーネス 段 2・W5 の (5)・2026-11-28）。読むだけで、部材と
+            #     数量の列は変えない（候補と質問を案件の設定 section_readings に残す）。失敗しても取込は止めず、知らせる
+            if not use_mock and pdf_words and preprocess_meta.get("source") == "pdf":
+                try:
+                    from src.services.reading.sections import read_import_page
+                    await progress.report("RESOLVE", 72, "図面の中の断面の図を通りごとに読んでいます")
+                    section_warning = await read_import_page(db, project_id, drawing_id, floor_id, page,
+                                                             image_data, pdf_words, ai_service, progress)
+                except Exception as exc:  # noqa: BLE001 — 断面の読みは補いの読み。取込の結果は守る
+                    if isinstance(exc, TaskInactiveError):
+                        raise
+                    logger.exception("断面の図の読みに失敗しました")
+                    await db.rollback()
+                    section_warning = {"code": "W_SECTION_READING_FAILED", "severity": "review",
+                                       "message": "図面の中の断面の図を読めませんでした。断面の腰壁・立上りは読取確認で確かめてください",
+                                       "detail": {"page": page, "reason": type(exc).__name__}}
+                if section_warning:
+                    warnings.append(section_warning)
+
             # 6. 積算実行（一括取込では最終頁の後に1回だけ実行される）
             if run_calculation:
                 logger.info("Running Spatial Calculation...")

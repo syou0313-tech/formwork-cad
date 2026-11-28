@@ -45,6 +45,8 @@ from src.services.watches.wall_answer_asks import SETTING_ASKS as WALL_ANSWER_AS
 from src.services.watches.drawing_words import SETTING_OWNERS as DRAWING_WORDS_OWNER
 from src.services.watches.drawing_words import SETTING_WORDS as DRAWING_WORDS
 from src.services.watches.fixes import SETTING_FIXES as WATCH_FIXES
+from src.services.reading.sections import SETTING_SECTIONS as SECTION_READINGS
+from src.services.reading.sections import SETTING_SECTIONS_OMITTED as SECTION_READINGS_OMITTED
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -64,7 +66,8 @@ router = APIRouter()
 # 岐阜で約 141KB（うち壁の帯 90KB）あり、案件を開く度・設定を保存する度に丸ごと送っていた。画面はこの記録を使わない
 # （frontend に参照 0）。見張り・答えの棚は DB から読む。保存は保護するキーとして前の値を残すので、応答から外しても記録は
 # 失われない（DB の移行なし）。図面ごとの最新の読む依頼（drawing_words_owner・同日 §4 の 3）も画面は使わない。
-RESPONSE_OMITTED_SETTINGS = (DRAWING_WORDS, DRAWING_WORDS_OWNER)
+# 断面の図の読み（section_readings・2026-11-28 W5 の (5)）も同じ（画面は使わない・取込だけが書く・頁 60 まで）
+RESPONSE_OMITTED_SETTINGS = (DRAWING_WORDS, DRAWING_WORDS_OWNER, SECTION_READINGS, SECTION_READINGS_OMITTED)
 
 
 def _settings_for_response(settings: dict | None) -> dict | None:
@@ -723,7 +726,8 @@ async def update_project(
         for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES,
                               unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS, IMPORT_DISCARDS,
                               IMPORT_DISCARDS_OMITTED, DRAWING_WORDS,
-                              DRAWING_WORDS_OWNER, WATCH_FIXES, WALL_ANSWERS, WALL_ANSWER_ASKS):
+                              DRAWING_WORDS_OWNER, WATCH_FIXES, WALL_ANSWERS, WALL_ANSWER_ASKS,
+                              SECTION_READINGS, SECTION_READINGS_OMITTED):
             if protected_key in before:
                 merged[protected_key] = before[protected_key]
             else:

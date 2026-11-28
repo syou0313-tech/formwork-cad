@@ -79,6 +79,43 @@ def crop_box_to_page(box: tuple[float, float, float, float], crop_origin: tuple[
     return (round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2))
 
 
+ROTATIONS = (0, 90, 270)
+
+
+def rotate_image(gray, rotation: int) -> tuple[bytes, Any]:
+    """濃淡の画像を反時計回りに rotation 度回す。(PNG のバイト列, 回した配列)"""
+    import cv2
+    import numpy as np
+
+    turned = np.ascontiguousarray(np.rot90(gray, 1 if rotation == 90 else -1))
+    ok, encoded = cv2.imencode(".png", turned)
+    if not ok:
+        raise ValueError("図の画像を PNG にできない")
+    return encoded.tobytes(), turned
+
+
+def unrotate_box(box, rotation: int, flat_size: tuple[int, int]) -> tuple[float, float, float, float]:
+    """回した画像の画素の枠 → 回す前の画像の画素の枠（flat_size は回す前の幅・高さ）"""
+    if not rotation:
+        return tuple(box)
+    u0, v0, u1, v1 = box
+    width, height = flat_size
+    if rotation == 90:           # 反時計回り: (x, y) → (y, W − x)
+        return (width - v1, u0, width - v0, u1)
+    return (v0, height - u1, v1, height - u0)    # 時計回り: (x, y) → (H − y, x)
+
+
+def rotate_word(word: list[Any], rotation: int, flat_size: tuple[int, int]) -> list[Any]:
+    """切り出しの画素の語 [文字, x0, y0, x1, y1] を、回した画像の画素にする"""
+    if not rotation:
+        return word
+    text, x0, y0, x1, y1 = word
+    width, height = flat_size
+    if rotation == 90:
+        return [text, y0, width - x1, y1, width - x0]
+    return [text, height - y1, x0, height - y0, x1]
+
+
 def image_tokens(width: int, height: int) -> int:
     return math.ceil(width / TOKEN_PATCH_PX) * math.ceil(height / TOKEN_PATCH_PX)
 
@@ -200,11 +237,24 @@ def line_support(gray, pixel_bbox: tuple[int, int, int, int], render_scale: floa
     }
 
 
-def _supporting_lines(coverage: dict[str, float], page_bbox: tuple[float, float, float, float]) -> list[dict[str, Any]]:
+# 回した画像の縁 → 頁の縁（反時計回り 90 度: 画像の左は頁の上。270 度はその逆）
+PAGE_EDGES = {0: {"left": "left", "right": "right", "top": "top", "bottom": "bottom"},
+              90: {"left": "top", "right": "bottom", "top": "right", "bottom": "left"},
+              270: {"left": "bottom", "right": "top", "top": "left", "bottom": "right"}}
+
+
+def _supporting_lines(coverage: dict[str, float], page_bbox: tuple[float, float, float, float],
+                      rotation: int = 0) -> list[dict[str, Any]]:
+    """裏付けのある縁（edge は送った画像の縁・page_edge と page_line は頁の縁）"""
     x0, y0, x1, y1 = page_bbox
     lines = {"left": (x0, y0, x0, y1), "right": (x1, y0, x1, y1), "top": (x0, y0, x1, y0), "bottom": (x0, y1, x1, y1)}
-    return [{"edge": edge, "page_line": lines[edge], "coverage": round(value, 3)}
-            for edge, value in coverage.items() if value >= LINE_COVERAGE]
+    out = []
+    for edge, value in coverage.items():
+        if value >= LINE_COVERAGE:
+            page_edge = PAGE_EDGES[rotation][edge]
+            out.append({"edge": edge, "page_edge": page_edge, "page_line": lines[page_edge],
+                        "coverage": round(value, 3)})
+    return out
 
 
 # ---- 読み ----
@@ -247,21 +297,29 @@ async def read_section_async(
     pdf: bytes | str | Path, page: int, figure_bbox: tuple[float, float, float, float],
     grid_crops: dict[str, tuple[float, float, float, float]], *, visual_reader: Reader,
     mm_per_page_point: float, render_scale: float | None = None, words: list[dict[str, Any]] | None = None,
-    figure_kind: str = "section",
+    figure_kind: str = "section", rotation: int = 0, scale_confirmed: bool = True,
 ) -> dict[str, Any]:
     """断面の図 1 つを、通りごとの切り出しで読む（本文はモジュールの説明）。
 
-    grid_crops: 通り芯の名前 → 頁の枠（pt）。名前と枠は文字の層と規則で決めた物。
-    mm_per_page_point: 図の縮尺（頁の 1pt が実物の何 mm か）。render_scale を渡さなければ通りごとに縮めない最大にする。
+    grid_crops: 通り芯の名前 → 頁の枠（pt）。名前と枠は文字の層と規則で決めた物（名前の読めない図は None → 図全体）。
+    mm_per_page_point: 図の縮尺（頁の 1pt が実物の何 mm か）。None は縮尺が決まらない図: 読むが寸法は出さず、
+    測った形は全部 `scale_unknown` の質問にする（黙って捨てない）。scale_confirmed=False は、縮尺をこの図でなく
+    同じ頁のほかの図から借りた時: 寸法は推奨にとどめ、候補にせず `scale_from_other_figure` の質問にする。
+    rotation: 送る画像を反時計回りに回す角度（0・90・270）。縦に描いた図を、文字が立つ向きにして送る
+    （描き方の知識 54）。答えの画素は回した画像の物として受け、頁の pt へ戻す時に回し戻す。
+    render_scale を渡さなければ通りごとに縮めない最大にする。
     words: 頁の文字の層（{"text","bbox_2d"}・割合）。切り出しの中の語を画素に直して読取担当へ渡す。
     visual_reader(**request) は形の一覧を返す（同期でも async でもよい）。
     """
-    if not mm_per_page_point or mm_per_page_point <= 0:
-        raise ValueError("mm_per_page_point は正の数")
+    if mm_per_page_point is not None and not (mm_per_page_point > 0):
+        raise ValueError("mm_per_page_point は正の数か None")
+    if rotation not in ROTATIONS:
+        raise ValueError(f"rotation は {ROTATIONS} のどれか")
     figure_bbox = _box4(figure_bbox)
     result: dict[str, Any] = {
         "version": READER_VERSION, "page": page, "figure_kind": figure_kind, "figure_bbox": figure_bbox,
-        "mm_per_page_point": mm_per_page_point, "knowledge": _knowledge.stamp(),
+        "mm_per_page_point": mm_per_page_point, "scale_confirmed": bool(scale_confirmed and mm_per_page_point),
+        "rotation": rotation, "knowledge": _knowledge.stamp(),
         "grids": [], "candidates": [], "questions": [], "excluded": [],
     }
     with tempfile.TemporaryDirectory(prefix="cad-figure-read-src-") as directory:
@@ -290,7 +348,9 @@ async def read_section_async(
             entry["crop_bbox"] = crop
             try:
                 scale = render_scale or fit_render_scale(crop[2] - crop[0], crop[3] - crop[1])
-                image, gray = await asyncio.to_thread(render_crop, path, page, crop, scale)
+                image, flat = await asyncio.to_thread(render_crop, path, page, crop, scale)
+                flat_size = (int(flat.shape[1]), int(flat.shape[0]))
+                image, gray = (image, flat) if not rotation else rotate_image(flat, rotation)
                 image_size = (int(gray.shape[1]), int(gray.shape[0]))
                 if max(image_size) > MAX_EDGE_PX or image_tokens(*image_size) > MAX_IMAGE_TOKENS:
                     # API が縮めると、AI は縮めた絵の画素で答え、手元の絵（寸法・線の裏付け）と食い違う
@@ -306,7 +366,8 @@ async def read_section_async(
                 "page": page, "figure_kind": figure_kind, "figure_bbox": figure_bbox, "grid": grid,
                 "crop_bbox": crop, "render_scale": scale, "image": image, "image_size": image_size,
                 "mime_type": "image/png",
-                "words": crop_words(words, size, crop, scale, origin=origin) if size else [],
+                "words": [rotate_word(w, rotation, flat_size) for w in crop_words(words, size, crop, scale, origin=origin)]
+                if size else [], "rotation": rotation,
                 "knowledge": _knowledge.COMMON_KNOWLEDGE, "knowledge_version": _knowledge.VERSION,
             }
             shapes: list[dict[str, Any]] = []
@@ -325,7 +386,9 @@ async def read_section_async(
                                                          **({"seen": shape["seen"]} if shape.get("seen") else {})))
                 continue
             entry["measured"] = len(measured)
-            _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_page_point / scale)
+            mm_per_pixel = mm_per_page_point / scale if mm_per_page_point else None
+            _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel,
+                  rotation=rotation, flat_size=flat_size, scale_confirmed=bool(scale_confirmed))
     return result
 
 
@@ -362,8 +425,10 @@ def _unique_shapes(listed: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
     return shapes, renamed
 
 
-def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel) -> None:
-    """測った形を、候補・質問・外した物に分ける（黙って捨てない）"""
+def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel, *, rotation: int = 0,
+          flat_size: tuple[int, int] | None = None, scale_confirmed: bool = True) -> None:
+    """測った形を、候補・質問・外した物に分ける（黙って捨てない）。gray は送った（回した）画像。
+    mm_per_pixel が None（縮尺が決まらない）なら寸法を出さず質問、scale_confirmed=False なら寸法は推奨の質問"""
     listed = {shape["id"] for shape in shapes}
     answered = set()
     size = (int(gray.shape[1]), int(gray.shape[0]))
@@ -391,24 +456,31 @@ def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_pe
             result["questions"].append(_question(grid, shape_id, "invalid_bbox", page, None, kind=kind,
                                                  crop_bbox=crop, **seen, **extra))
             continue
-        page_bbox = crop_box_to_page(box, origin, scale)
-        thickness = int(round((box[2] - box[0]) * mm_per_pixel))
-        height = int(round((box[3] - box[1]) * mm_per_pixel))
+        page_bbox = crop_box_to_page(unrotate_box(box, rotation, flat_size or size), origin, scale)
+        thickness = int(round((box[2] - box[0]) * mm_per_pixel)) if mm_per_pixel else None
+        height = int(round((box[3] - box[1]) * mm_per_pixel)) if mm_per_pixel else None
         if box[2] - box[0] < MIN_VERIFY_PX or box[3] - box[1] < MIN_VERIFY_PX:
             # 細すぎて、左右の縁を別々の線で裏付けられない（1 本の線で両方の縁を裏付けない）
             result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "too_narrow_to_verify",
                                         "kind": kind, "suggested_thickness_mm": thickness,
                                         "suggested_height_mm": height,
                                         "evidence": {"page": page, "page_bbox": page_bbox, "crop_bbox": crop,
-                                                     "pixel_bbox": box, **seen}, **extra})
+                                                     "pixel_bbox": box, **({"rotation": rotation} if rotation else {}),
+                                                     **seen}, **extra})
             continue
         coverage = line_support(gray, box, scale)
-        lines = _supporting_lines(coverage, page_bbox)
+        lines = _supporting_lines(coverage, page_bbox, rotation)
         supported = coverage["left"] >= LINE_COVERAGE and coverage["right"] >= LINE_COVERAGE
         evidence = {"page": page, "page_bbox": page_bbox, "crop_bbox": crop, "pixel_bbox": box,
                     "render_scale": round(scale, 4), "supporting_lines": lines,
-                    "height_basis": "drawn_shape", **seen}
-        if not supported:
+                    "height_basis": "drawn_shape", **({"rotation": rotation} if rotation else {}), **seen}
+        wall_like = kind is not None and kind not in EXCLUDED_KINDS
+        if mm_per_pixel is None and wall_like:
+            # 縮尺が決まらない図: 形と根拠の枠は残し、寸法は人に聞く
+            result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "scale_unknown",
+                                        "kind": kind, "suggested_thickness_mm": None, "suggested_height_mm": None,
+                                        "line_supported": supported, "evidence": evidence, **extra})
+        elif not supported:
             result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "missing_line_support",
                                         "kind": kind, "suggested_thickness_mm": thickness,
                                         "suggested_height_mm": height, "evidence": evidence, **extra})
@@ -419,6 +491,10 @@ def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_pe
         elif kind in EXCLUDED_KINDS:
             result["excluded"].append({"grid": grid, "shape_id": shape_id, "kind": kind,
                                        "reason": f"{KIND_NAMES[kind]}と読んだ（型枠の壁でない）", "evidence": evidence})
+        elif not scale_confirmed:
+            result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "scale_from_other_figure",
+                                        "kind": kind, "suggested_thickness_mm": thickness,
+                                        "suggested_height_mm": height, "evidence": evidence, **extra})
         else:
             result["candidates"].append({"grid": grid, "shape_id": shape_id, "kind": kind, "state": "derived",
                                          "thickness_mm": thickness, "height_mm": height, "evidence": evidence,
@@ -487,7 +563,9 @@ class SectionReader:
         else:
             raise ValueError(f"知らない段: {stage}")
         width, height = request.get("image_size") or (0, 0)
-        user_prompt = (f"通り: {request.get('grid')}（名前は文字の層から決めた物）。画像の大きさ: 幅 {width}・高さ {height} 画素。\n"
+        grid = request.get("grid")
+        place = f"通り: {grid}（名前は文字の層から決めた物）" if grid else "通り: 読めない（図の全体を渡す）"
+        user_prompt = (f"{place}。画像の大きさ: 幅 {width}・高さ {height} 画素。\n"
                        + task + WORDS_NOTE + words)
         self.requests.append({"stage": stage, "grid": request.get("grid"), "page": request.get("page"),
                               "knowledge_version": request.get("knowledge_version")})

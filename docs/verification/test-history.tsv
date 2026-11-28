@@ -312,3 +312,8 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T10:53:00	w5efiles3	220cceb	dirty	1	10.9	1 failed, 17 passed, 2 warnings in 0.85s
 2026-11-28T10:53:30	w5efiles4	220cceb	dirty	1	9.6	1 failed, 18 passed, 2 warnings in 1.24s
 2026-11-28T10:54:03	w5efiles5	220cceb	dirty	0	12.2	62 passed, 19 xfailed, 2 warnings in 3.83s
+2026-11-28T11:03:16	w5ffiles1	f04e9cb	dirty	0	13.6	74 passed, 18 xfailed, 2 warnings in 4.87s
+2026-11-28T11:06:23	w5ffiles2	f04e9cb	dirty	1	13.3	1 failed, 11 passed, 2 warnings in 2.78s
+2026-11-28T11:07:38	w5ffiles3	f04e9cb	dirty	0	19.3	78 passed, 18 xfailed, 2 warnings in 9.71s
+2026-11-28T11:15:55	w5fimport1	f04e9cb	dirty	0	465.2	538 passed, 1 skipped, 2 warnings in 454.63s (0:07:34)
+2026-11-28T11:18:59	w5ffiles4	f04e9cb	dirty	0	61.5	146 passed, 18 xfailed, 2 warnings in 53.46s
