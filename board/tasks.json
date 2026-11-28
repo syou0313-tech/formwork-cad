@@ -616,10 +616,12 @@
    "conditions": [
     4
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/guard",
    "queue_file": "16-G14.md",
-   "assigned_at": "2026-11-28 14:55:01"
+   "assigned_at": "2026-11-28 14:55:01",
+   "done_at": "2026-11-28 16:30:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G14.md／枝 codex/guard の先端 fec0b0ad3"
   },
   {
    "id": "G16",
@@ -640,8 +642,10 @@
    "conditions": [
     4
    ],
-   "status": "ready",
-   "branch": "codex/guard"
+   "status": "assigned",
+   "branch": "codex/guard",
+   "queue_file": "17-G16.md",
+   "assigned_at": "2026-11-28 16:30:02"
   },
   {
    "id": "G17",
