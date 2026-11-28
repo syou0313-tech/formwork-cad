@@ -672,10 +672,12 @@
    "conditions": [
     4
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/guard",
    "queue_file": "18-G17.md",
-   "assigned_at": "2026-11-28 16:40:01"
+   "assigned_at": "2026-11-28 16:40:01",
+   "done_at": "2026-11-28 16:50:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G17.md／枝 codex/guard の先端 fec0b0ad3"
   }
  ]
 }

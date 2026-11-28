@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-28 16:45:01　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-28 16:50:01　幹: 動いている・formwork-guard: empty・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
@@ -9,7 +9,7 @@
 | 1 数量が正しい | S10・S11・S12 | T-W5 | T-W6 |
 | 2 質問に答えるだけで帳票まで通る | S12・S13 | T-W5 | T-W7・T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
-| 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16 | G17 | T-W3・T-C10 |
+| 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean | S14 | ― |
 | 6 顧客が自力で使えた | ― | ― | T-W7・T-C11 |
 
@@ -37,7 +37,11 @@
 | G14 | P2 | formwork-guard | done | 署名の鍵・暗号の鍵の交換の手順の準備 | G11b | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G14.md／枝 codex/guard の先端 fec0b0ad3 |
 | T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3 | ― |  |
 | G16 | P3 | formwork-guard | done | W10 の依存と脆弱性の調べと更新の計画 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G16.md／枝 codex/guard の先端 fec0b0ad3 |
-| G17 | P3 | formwork-guard | assigned | PC を止めると全部止まる問題の対策の検討 | ― | ― |  |
+| G17 | P3 | formwork-guard | done | PC を止めると全部止まる問題の対策の検討 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G17.md／枝 codex/guard の先端 fec0b0ad3 |
 | T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
 | T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
+
+## 渡さなかった理由
+
+- formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
