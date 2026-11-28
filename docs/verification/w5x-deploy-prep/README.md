@@ -1,6 +1,6 @@
 # 読取のハーネスの段 2（W5 の (5) の 3・(6)・(7)）の反映の 1 枚（2026-11-29・第 155 回・完成の条件 1・2）
 
-**状態: 全体試験が緑・画面の 7 段が緑・初回の通しが合格・予行（予定）。**
+**状態: 全体試験が緑・画面の 7 段が緑・初回の通しが合格・予行が合格。**
 
 ## 反映する物
 
@@ -44,3 +44,4 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 全体試験（隔離・2 組・`w5g7full2`・`0009248`・基準 7,103 件） | **7,085 passed・2 skipped・16 xfailed・終了値 0・名前と判定が基準と一致**（79 分・`~/reports/autorun/formwork-cad/predeploy-backend-w5g7/full2/junit.xml`）。`0009248` の後の差は `AGENTS.md`・`CLAUDE.md`・`HANDOFF.md`・`test-history.tsv` だけ |
 | 画面の 7 段（install〜build・`b27f956`・Node 22・`run_frontend_checks.py`） | すべて終了値 0（型検査・audit・lint・試験 1,495 passed／5 skipped・build `formwork-cad-frontend:w5x-b27f956` = `sha256:55047300…`） |
 | 初回の通し（隔離・AI は代役・`b27f956`＋上のイメージ・`first-run/result.json`） | **合格**（16 段・押した数 19・入れた数 4・画面の誤り 0・失敗した応答 0・知らない AI の要求 0・137 秒・隔離の入れ物と網の残り 0・公開側は不変） |
+| 予行（`ec2dcda` → `2eb1388` → 戻し・反映の前の退避 `pre-deploy-20261129-014334.sql.gz`・15 案件 3,333 部材・`rehearsal-result.json`） | **8 項目すべて合格**（移行が走らない・起動と帳票で表が変わらない・帳票 200・処理担当の応答・帳票の数量が変わらない・戻すと同じ・往復の再計算） |
