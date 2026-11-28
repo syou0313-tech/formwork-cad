@@ -1549,3 +1549,106 @@ class SyntheticDispatchApproval(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     revoked_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+# ============================================================
+# 確かめの土台（板 T-Q0・2026-11-29 翔さん「イレギュラーがあった時の仕組みのデータベースと裏の部分」）
+# 対応表と状態の移り方は docs/confirmations-foundation.md。移行は alembic/versions/20261129_confirmations.py
+# ============================================================
+
+# 確かめの種類。reading＝読みの確かめ（AI の読み違いの恐れ・使う人へ）、drawing_query＝図面の質疑（図面そのものが
+# 食い違う・支えが無いなど・案件の責任者へ）。2 つを混ぜない（図面の不備を読みの誤りとして黙って直さない・決定 21）
+CONFIRMATION_KINDS = ("reading", "drawing_query")
+# 状態。open＝未回答、answered＝答えた、stale＝答えた後に図面・部材が変わった（聞き直す）、withdrawn＝取り下げ
+# （疑いが消えた・人が外した。行は消さずに残す）
+CONFIRMATION_STATUSES = ("open", "answered", "stale", "withdrawn")
+# 現場ごとの決めごとの範囲。organization＝組織全体、contractor＝元請ごと、project＝案件ごと（狭い方が勝つ）
+CONVENTION_SCOPES = ("organization", "contractor", "project")
+
+
+def _in_list(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN (" + ", ".join(f"'{value}'" for value in values) + ")"
+
+
+class Confirmation(Base):
+    """確かめ 1 件（読みの確かめ・図面の質疑）。見張り・読取が作り、画面が段ごとに出し、人の答えが値の契約の
+    状態「答え」になって計算に渡る。
+
+    - fingerprint は図面の版が変わっても同じ物に付く鍵（梁なら階・種類・符号・通りの区間＝revision_match の鍵）。
+      同じ案件・種類・出どころ・指紋の行は 1 つだけ（同じ確かめを重ねない）。
+    - basis_digest は聞いた時の材料（部材・読んだ文字）の指紋。答えた後に変わったら状態を stale にして聞き直す。
+    - proposal は AI の案（ContractValue の JSON）。answer は人の答え（選んだ値・直した値）。
+    """
+    __tablename__ = "confirmations"
+    __table_args__ = (
+        UniqueConstraint("project_id", "kind", "source", "fingerprint", name="uq_confirmations_identity"),
+        CheckConstraint(_in_list("kind", CONFIRMATION_KINDS), name="ck_confirmations_kind"),
+        CheckConstraint(_in_list("status", CONFIRMATION_STATUSES), name="ck_confirmations_status"),
+        CheckConstraint("stage IS NULL OR stage BETWEEN 1 AND 7", name="ck_confirmations_stage"),
+        # 答えた行には答えと答えた時刻がある（答えの無い「答えた」を作らない）
+        CheckConstraint("status <> 'answered' OR (answer IS NOT NULL AND answered_at IS NOT NULL)",
+                        name="ck_confirmations_answered"),
+        Index("ix_confirmations_project_status", "project_id", "status"),
+        Index("ix_confirmations_member", "member_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(16), nullable=False)
+    source = Column(String(64), nullable=False)        # 出どころ（"watch:beam_framing"・"reading:section" など）
+    stage = Column(Integer, nullable=True)             # 質問の一覧の段（question_list.STAGES の 1〜7）
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id", ondelete="SET NULL"), nullable=True)
+    value_key = Column(String(64), nullable=True)      # 値の契約の項目（level・width など）。部材に寄らない確かめは None
+    # 鍵は長さに上限を置かない（図面の割り当ての疑いの鍵は階の数だけ伸びる・watches/drawing_set.py）
+    target_key = Column(Text, nullable=False)          # 今の答えの置き場の鍵（見張りの key・壁の区間の鍵など）
+    fingerprint = Column(Text, nullable=False)
+    basis_digest = Column(String(64), nullable=True)
+    question = Column(Text, nullable=False)            # 使う人の言葉の質問
+    proposal = Column(JSONB, nullable=True)
+    options = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    evidence = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    status = Column(String(16), nullable=False, default="open", server_default="open")
+    answer = Column(JSONB, nullable=True)
+    answered_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    answered_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class EstimatingConvention(Base):
+    """現場ごとの決めごと（例: 土間と基礎梁の取り合いを引くか・内訳書の数量の丸め）。
+
+    既定は積算基準どおりでコードが持つ（この表に行が無ければ既定）。人が一度答えた決めごとは、同じ範囲の次の案件で
+    既定になり、同じ質問を繰り返さない。狭い範囲が勝つ（案件 → 元請 → 組織 → 基準の既定）。
+    standard_value は答えた時の基準の既定（画面で「基準どおりと違う」を出すため）、confirmation_id は根拠の答え。
+    """
+    __tablename__ = "estimating_conventions"
+    __table_args__ = (
+        CheckConstraint(_in_list("scope", CONVENTION_SCOPES), name="ck_estimating_conventions_scope"),
+        # 範囲ごとに要る相手だけを持つ（元請の範囲は元請の名前、案件の範囲は案件）
+        CheckConstraint(
+            "(scope = 'organization' AND contractor IS NULL AND project_id IS NULL)"
+            " OR (scope = 'contractor' AND contractor IS NOT NULL AND project_id IS NULL)"
+            " OR (scope = 'project' AND contractor IS NULL AND project_id IS NOT NULL)",
+            name="ck_estimating_conventions_target"),
+        Index("uq_estimating_conventions_org", "organization_id", "key", unique=True,
+              postgresql_where=text("scope = 'organization'")),
+        Index("uq_estimating_conventions_contractor", "organization_id", "contractor", "key", unique=True,
+              postgresql_where=text("scope = 'contractor'")),
+        Index("uq_estimating_conventions_project", "project_id", "key", unique=True,
+              postgresql_where=text("scope = 'project'")),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    scope = Column(String(16), nullable=False)
+    contractor = Column(String(200), nullable=True)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True)
+    key = Column(String(64), nullable=False)
+    value = Column(JSONB, nullable=False)
+    standard_value = Column(JSONB, nullable=True)
+    reason = Column(Text, nullable=True)
+    confirmation_id = Column(UUID(as_uuid=True), ForeignKey("confirmations.id", ondelete="SET NULL"), nullable=True)
+    decided_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

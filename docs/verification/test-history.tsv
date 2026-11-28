@@ -332,3 +332,9 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T17:07:25	ta1files2	ff2cffe	dirty	0	17.0	76 passed, 2 warnings in 8.15s
 2026-11-28T17:44:51	te0pick1	e2e6968	dirty	0	14.1	115 passed, 2 warnings in 3.57s
 2026-11-28T17:45:28	te0pick2	e2e6968	dirty	0	15.5	16 passed, 2 warnings in 5.39s
+2026-11-28T23:24:27	tq0schema	03808ec	dirty	1	8.6	1 failed, 2 passed, 2 warnings in 3.04s
+2026-11-28T23:25:14	tq0schema2	03808ec	dirty	1	8.1	1 failed, 2 passed, 2 warnings in 1.88s
+2026-11-28T23:26:15	tq0schema3	03808ec	dirty	0	42.0	50 passed, 2 warnings in 36.47s
+2026-11-28T23:28:37	tq0schema4	03808ec	dirty	1	7.6	1 failed, 1 passed, 2 warnings in 1.49s
+2026-11-28T23:29:36	tq0schema5	03808ec	dirty	0	42.1	50 passed, 2 warnings in 36.56s
+2026-11-28T23:30:00	tq0mutant	03808ec	dirty	1	7.2	1 failed, 1 passed, 2 warnings in 1.01s
