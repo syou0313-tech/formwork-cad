@@ -1,12 +1,12 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-28 21:10:02
+見張りの最終確認: 2026-11-28 21:15:01
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | maxiter | 4 分前 | 最大 20 回 | 起こし直した | 11-28 19:55 第 20 回 | 0 件 | 板 T-W5 の (5) の 2／2：伏図の頁の中の断面の図を、通り芯の記号と寸法の文字から規則で通りごとに切り出して読む処理を取込の入口へ結び、全体試験 7,045 passed・予行 8 項目合… |
-| restaurant | paused | 115 時間 10 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
-| instagram | paused | 115 時間 10 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 4 分前 | 動いている | - | 11-28 21:10 第 1 回 | 0 件 | 板 T-W5 の (5) の 2／2：伏図の頁の中の断面の図を、通り芯の記号と寸法の文字から規則で通りごとに切り出して読む処理を取込の入口へ結び、全体試験 7,045 passed・予行 8 項目合… |
+| restaurant | paused | 115 時間 15 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
+| instagram | paused | 115 時間 15 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -16,12 +16,12 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-28 21:10:01
+走らせ役の最終確認: 2026-11-28 21:15:01
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-guard | empty | 4 時間 23 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | G17 |
-| formwork-test-speed | empty | 3 時間 22 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S14 |
+| formwork-guard | empty | 4 時間 28 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | G17 |
+| formwork-test-speed | empty | 3 時間 27 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S14 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
@@ -29,14 +29,14 @@
 
 ## GitHub への同期（formwork-cad）
 
-最終確認: 2026-11-28 21:00:16　GitHub に無い commit: **0 件**（一番古い物 0 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
+最終確認: 2026-11-28 21:10:17　GitHub に無い commit: **0 件**（一番古い物 0 時間前）　main と GitHub の main の差: 5 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
 
 | 枝 | 手元 | GitHub | 状態 |
 |---|---|---|---|
-| feat/wall-bands → feat/wall-bands | ec2dcda2f | ec2dcda2f | 一致 |
+| feat/wall-bands → feat/wall-bands | 62aea9946 | 62aea9946 | 一致 |
 | codex/guard → codex/guard | fec0b0ad3 | fec0b0ad3 | 一致 |
 | codex/test-speed → codex/test-speed | e67a3caf3 | e67a3caf3 | 一致 |
-| ops/board → ops/board | 7cada7460 | 7cada7460 | 一致 |
-| main → mirror/main | 3d9b5fd4e | 3d9b5fd4e | 一致 |
+| ops/board → ops/board | b1de6a005 | b1de6a005 | 一致 |
+| main → mirror/main | ec2dcda2f | 3d9b5fd4e | 未同期 |
 
 記録: /home/syou/.claude/autorun/sync/sync.log　止める: touch /home/syou/.claude/autorun/sync/STOP
