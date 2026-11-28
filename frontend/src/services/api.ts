@@ -1351,6 +1351,28 @@ export interface LocalTrialPreview extends LocalTrialPreviewRequest {
     render_geometry_verified: false;
 }
 
+/** 整合性検証のボタンの応答（backend/src/services/watches/integrity.py の integrity_summary） */
+export interface IntegrityCheckItem {
+    key: string;
+    kind: string;
+    title: string;
+    evidence: string;
+    state: string;
+    resolved: boolean;
+    handling: string;
+    question: string;
+}
+export interface IntegrityCheckResult {
+    items: IntegrityCheckItem[];
+    /** 片付いていない疑いの数 */
+    open: number;
+    total: number;
+    checks: { watch: string; label: string; target: string; result: string; detail: string }[];
+    /** 流せなかった見張り（1 つでもあれば「正常」と言わない） */
+    not_checked: { watch: string; label: string; error: string | null; skipped_by: string | null }[];
+    cleared_old_marks: number;
+}
+
 export type LocalTrialPreparationStatus = 'prepared' | 'approved' | 'running' | 'review_ready' | 'revoked' | 'invalidated' | 'unknown' | 'failed';
 export interface LocalTrialPreparationData extends LocalTrialPreviewRequest {
     id: string;
@@ -1529,11 +1551,12 @@ export const spatialCalcApi = {
         return res.data; // { message: string, snapped_count: number }
     },
     // Validate Integrity - Sync
-    validate: async (projectId: string) => {
+    // 見張り「つながり」「大梁・基礎梁の架かり方」の結果（2026-11-28・決定 15 の ④）
+    validate: async (projectId: string): Promise<IntegrityCheckResult> => {
         const res = await api.post(`/api/spatial-calc/validate`, null, {
             params: { project_id: projectId } // Use Query Param
         });
-        return res.data; // { validated_count: number, isolated_count: number }
+        return res.data;
     },
 };
 

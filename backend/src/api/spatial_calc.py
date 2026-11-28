@@ -90,16 +90,18 @@ async def validate_integrity(
     _role=Depends(require_member_role)
 ):
     """
-    [SYNC] Validates structural integrity (Sho Protocol Phase 5).
-    Checks beam supports and floating members.
+    [SYNC] 整合性検証のボタン: 見張り「つながり」「大梁・基礎梁の架かり方」の結果を返す（2026-11-28・決定 15 の ④）。
 
-    走査テストの EXEMPT に「整合性の検査のみ（読み取り）」と書かれていたが事実と違う。
-    このルートは members.integrity_status / integrity_message を UPDATE して commit する
-    （2026-08-03 段階4 実測）。書込ルートとして扱い、承認済み案件では 409 で止める。
+    戻り: items（疑い）・open（片付いていない疑いの数）・total・checks（確かめた項目）・not_checked（流せなかった見張り）・
+    cleared_old_marks（旧版のボタンが付けた「Insufficient supports」の印を外した部材の数）。
+    旧版は {"validated": 件数} を返し、画面は isolated_count を読んでいたので、常に「正常」と出ていた。
+    旧版の印を外すので書込ルートのまま扱い、承認済み案件では 409 で止める（2026-08-03 段階4）。
     """
+    from src.services.watches.integrity import check_integrity
+
     await _verify_project_org(db, project_id, org_id)
-    result = await SpatialCalculationServiceV2.validate_structural_integrity(db, project_id)
-    return result
+    project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one()
+    return await check_integrity(db, project)
 
 
 @router.post("/calculate/quantities", status_code=202)

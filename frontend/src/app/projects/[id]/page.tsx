@@ -25,6 +25,7 @@ import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { EmptyProjectGuide } from '@/features/readiness/EmptyProjectGuide';
 import { CalculationSettingsDialog } from '@/features/calculation-settings/CalculationSettingsDialog';
 import { WatchDialog } from '@/features/watch/WatchDialog';
+import { integrityMessage } from '@/features/watch/integrity';
 import { WallQuestionsDialog } from '@/features/wall-questions/WallQuestionsDialog';
 import { QuestionListDialog } from '@/features/question-list/QuestionListDialog';
 import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
@@ -77,6 +78,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
     const setQuestionListOpen = useProjectStore(s => s.setQuestionListOpen);
+    const setWatchOpen = useProjectStore(s => s.setWatchOpen);
     const { logout, user } = useAuthStore();
 
     const openCalculationSettings = () => {
@@ -133,11 +135,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         try {
             const res = await spatialCalcApi.validate(currentProject.id);
             toast.dismiss(toastId);
-            if (res.isolated_count > 0) {
-                toast.warning(`検証完了: ${res.isolated_count}個の部材が支持不足です`);
-            } else {
-                toast.success('検証完了: 全ての部材が正常です');
-            }
+            // 見張りの結果を読む（2026-11-28・決定 15 の ④）。流せなかった見張りがあれば「正常」と言わない
+            const result = integrityMessage(res);
+            toast[result.level](result.message, result.showWatch
+                ? { action: { label: '見張りで見る', onClick: () => setWatchOpen(true) }, duration: 12000 }
+                : undefined);
             if (currentFloorId) {
                 const membersRes = await membersApi.list(currentFloorId);
                 setFloorMembers(currentFloorId, membersRes.data.members);
@@ -278,7 +280,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                                 className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
                                 🧲 通り芯にぴったり合わせる（吸着）
                             </button>
-                            <button onClick={handleValidate} title="構造整合性チェック（支持不足部材を検出）"
+                            <button onClick={handleValidate} title="梁の両端の支え・柱の上下・大梁と基礎梁の架かり方を見張りで確かめる"
                                 className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
                                 🛡️ 支えの過不足をしらべる（整合性の検証）
                             </button>

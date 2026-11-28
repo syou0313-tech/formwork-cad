@@ -69,6 +69,7 @@ const projectState = {
     setFloorMembers: vi.fn(),
     calculationSettingsOpen: false,
     setCalculationSettingsOpen: vi.fn(),
+    setWatchOpen: vi.fn(),
 };
 
 vi.mock('@/store/useProjectStore', () => ({
@@ -87,6 +88,8 @@ vi.mock('@/hooks/useCalculation', () => ({
     }),
 }));
 
+import { toast } from 'sonner';
+import { spatialCalcApi } from '@/services/api';
 import ProjectPage from './page';
 
 describe('ProjectPage 積算buttonの多重起動防止', () => {
@@ -147,5 +150,31 @@ describe('プロパティ欄の置き場所', () => {
         await renderPage();
         expect(screen.getAllByTestId('property-panel')).toHaveLength(1);
         expect(screen.getByTestId('sheet')).toContainElement(screen.getByTestId('property-panel'));
+    });
+});
+
+describe('整合性検証のボタン（2026-11-28・決定 15 の ④）', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.isCalculating = false;
+    });
+
+    it('見張りの疑いを警告に出し、見張りの画面を開ける（旧版は常に「正常」と出した）', async () => {
+        vi.mocked(spatialCalcApi.validate).mockResolvedValue({
+            items: [{ key: 'connectivity_floating', kind: 'connectivity', title: '両端が柱・壁・梁に乗っていない梁 1 本',
+                evidence: '', state: 'unanswered', resolved: false, handling: 'ask', question: '' }],
+            open: 1, total: 1, checks: [], not_checked: [], cleared_old_marks: 0,
+        });
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: '🛡️ 支えの過不足をしらべる（整合性の検証）' }));
+        });
+        expect(spatialCalcApi.validate).toHaveBeenCalledWith('project-1');
+        expect(toast.success).not.toHaveBeenCalled();
+        const [message, options] = vi.mocked(toast.warning).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
+        expect(message).toContain('両端が柱・壁・梁に乗っていない梁 1 本');
+        options.action.onClick();
+        expect(projectState.setWatchOpen).toHaveBeenCalledWith(true);
     });
 });

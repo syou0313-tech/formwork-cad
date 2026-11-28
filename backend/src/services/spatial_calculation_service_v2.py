@@ -2167,54 +2167,6 @@ class SpatialCalculationServiceV2:
         }
 
     @staticmethod
-    async def validate_structural_integrity(db: AsyncSession, project_id: UUID) -> dict:
-        """Phase 5: 構造整合性検証（対象は指定プロジェクトの部材だけ）
-
-        ## 2026-08-03 段階4 是正: スコープ欠落とロック無視
-        旧実装の1文目は
-            UPDATE members SET integrity_status = 'VALID' WHERE type IN ('GIR','BEM')
-        で **project_id も organization_id も条件に無かった**。実測で
-        (a) 承認（確定）済み案件の members 行が書き換わり、
-        (b) 引数と無関係な他プロジェクト・他組織の部材まで同時に書き換わった。
-        判定用の列（integrity_status / integrity_message）で提出数量そのものは
-        動かないが、「検査を1回押すと全社の行が書き換わる」は検査ではない。
-
-        ロックガード（MEMBER_WRITABLE_PREDICATE）も付ける。確定した部材の
-        判定結果を後から機械が書き換えない（人が確定させた状態を保つ）。
-        入口（api/spatial_calc.py）でも承認済みは 409 で止める（二重の防波堤）。
-        """
-        reset_sql = text(f"""
-            UPDATE members m
-            SET integrity_status = 'VALID'
-            FROM floors f
-            WHERE m.floor_id = f.id
-              AND f.project_id = CAST(:pid AS uuid)
-              AND m.type IN ('GIR', 'BEM')
-              AND {sq.MEMBER_WRITABLE_PREDICATE_M}
-        """)
-        await db.execute(reset_sql, {"pid": str(project_id)})
-
-        sql = text(f"""
-            WITH support_counts AS (
-                SELECT m.id, COUNT(DISTINCT s.id) as cnt
-                FROM members m
-                JOIN floors f ON m.floor_id = f.id
-                JOIN members s ON s.floor_id = m.floor_id
-                WHERE f.project_id = CAST(:pid AS uuid)
-                  AND m.type IN ('GIR', 'BEM') AND s.type IN ('COL', 'WAL', 'GIR') AND m.id != s.id
-                  AND m.solid_geometry && s.solid_geometry AND ST_3DIntersects(m.solid_geometry, s.solid_geometry)
-                GROUP BY m.id
-            )
-            UPDATE members m SET integrity_status = 'INVALID', integrity_message = 'Insufficient supports'
-            FROM support_counts sc
-            WHERE m.id = sc.id AND sc.cnt < 2
-              AND {sq.MEMBER_WRITABLE_PREDICATE_M}
-        """)
-        result = await db.execute(sql, {"pid": str(project_id)})
-        await db.commit()
-        return {"validated": result.rowcount}
-
-    @staticmethod
     async def apply_approval_lock(
         db: AsyncSession,
         project_id: UUID,
