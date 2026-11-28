@@ -1,0 +1,14 @@
+{
+ "note": "読取のハーネスの段 2（W5 の (5) の 3・(6) の 1・(6) の 2・(7)）の反映の段の値（第 155 回）。公開中は ec2dcda（2026-11-28 21:01・製品のコードは 7116d8d）。DB の移行・依存・compose の定義・scripts 0。画面は取込の窓が変わる（新しいイメージ）。数量の計算は変えない",
+ "STAGE": "w5x",
+ "BASE_COMMIT": "ec2dcda",
+ "CODE_SAME_AS": "0009248",
+ "FRONT_SOURCE": "b27f956",
+ "SCHEMA": "20261125_password_resets",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:9436bdb8908547600d319045bb787b186c092c2eb058543caafe76842d411507",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:p0clean-b8b1441",
+ "NEW_FRONT_ID": "sha256:55047300f900f252b263634eb85e3de7a6ed4259f33d29596cc7c023f5899f31",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」・2026-11-24 13:2x「認証待ちしない」）と作業指示書 0.2 の 6「緑なら溜めずに自分で反映」。問 C-021 の答え (b)（溜まっている 4 つを決まりどおり反映してよい）"
+}
