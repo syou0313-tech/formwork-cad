@@ -40,6 +40,7 @@ from shapely import wkt as shapely_wkt
 from shapely.geometry import box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
+from sqlalchemy import text
 
 from src.services.calculation_constants import CONTACT_GAP_M, member_precedes, resolve_same_type_order
 from src.utils.jis_round import jis_round
@@ -164,7 +165,8 @@ def _plan(row):
 
 
 # 立体を作る式（spatial_queries.generated_solid_sql）と同じ丸めの下端と高さ
-_ROWS_SQL = """
+# 組織の範囲の検査（tests/test_org_scope.py）が WHERE の project_id の縛りを読めるよう、text() に文字のまま渡す
+_ROWS_SQL = text("""
     SELECT m.id::text AS id, m.type, m.name, m.width, m.depth, m.pos_x, m.pos_y,
            ST_AsText(m.geometry, 17) AS plan_wkt,
            (ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
@@ -175,7 +177,7 @@ _ROWS_SQL = """
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = CAST(:pid AS uuid)
       AND COALESCE(m.is_deleted, false) = false
-"""
+""")
 
 
 async def load_wall_carried_beam_tops(db, project_id) -> dict[str, tuple[float, list[str]]]:
@@ -183,8 +185,7 @@ async def load_wall_carried_beam_tops(db, project_id) -> dict[str, tuple[float, 
 
     積算式 A（estimation_service.calculate_project）と形の計算 B（compute_formwork_breakdown）が同じこの関数を通る。
     """
-    from sqlalchemy import text
-    rows = (await db.execute(text(_ROWS_SQL), {"pid": str(project_id)})).fetchall()
+    rows = (await db.execute(_ROWS_SQL, {"pid": str(project_id)})).fetchall()
     if not any(r.type in WALL_CARRIED_BEAM_TYPES for r in rows) or not any(r.type in CARRIED_WALL_TYPES for r in rows):
         return {}
     settings = (await db.execute(text("SELECT settings FROM projects WHERE id = CAST(:pid AS uuid)"),
