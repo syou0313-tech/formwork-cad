@@ -1,2 +1,4 @@
 2026-11-28 12:32:49 ASSIGN G15 → formwork-guard（11-G15.md）優先 P2
 2026-11-28 12:32:49 ASSIGN S10 → formwork-test-speed（10-S10.md）優先 P0
+2026-11-28 12:40:02 DONE G15（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G15.md／枝 codex/guard の先端 06da403bc
+2026-11-28 12:40:02 ASSIGN G11 → formwork-guard（12-G11.md）優先 P2
