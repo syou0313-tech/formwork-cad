@@ -1,6 +1,6 @@
 # 読取のハーネスの段 2 の D（W5 の (5)・伏図の頁の中の断面の図を通りごとに読む）の反映の 1 枚（2026-11-28・第 149 回・完成の条件 1・2）
 
-**状態: 全体試験・予行の結果待ち（下の「証拠」を埋めてから反映する）。**
+**状態: 全体試験が緑・予行が合格（第 149 回に反映）。**
 
 ## 反映する物
 
@@ -45,4 +45,4 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 対象の試験（隔離・DB つき・`w5ffiles4`・8 ファイル） | 146 passed・18 xfailed（S12 の未実装の段）・終了値 0 |
 | 取込の試験（隔離・`w5fimport1`・取込を呼ぶ 20 ファイルと組織の範囲の試験） | 538 passed・1 skipped・終了値 0 |
 | 全体試験（隔離・2 組・`w5ffull`・`7116d8d`・基準 7,066 件＝公開中の版の 7,027 件に `test_reading_figure_reading.py`・`test_reading_sections.py`・`test_reading_sections_import.py`・`test_w5_reading_acceptance.py` を足し替えた物） | **7,045 passed・2 skipped・19 xfailed・終了値 0・名前と判定が基準と一致**（1,905 秒・`~/reports/autorun/formwork-cad/predeploy-backend-w5f/full1/`） |
-| 予行（`3d9b5fd` → この commit → 戻し） | （待ち） |
+| 予行（`3d9b5fd` → `7b5f18e` → 戻し・反映の前の退避 `pre-deploy-20261128-193610.sql.gz`・15 案件 3,333 部材・`rehearsal-result.json`） | **8 項目すべて合格**（移行が走らない・起動と帳票で表が変わらない・帳票 200・処理担当の応答・帳票の数量が変わらない・戻すと同じ・往復の再計算。後片付けと公開側の不変も合格） |
