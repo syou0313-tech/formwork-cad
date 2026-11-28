@@ -81,6 +81,9 @@ FAST_SAFE = (
     # 頁の行き先の台帳（読取のハーネス 段 2 の A・2026-11-28 W5 の (2)）。見張り「拾う物」の頁の数えに使う・読むだけ。
     # 取込が台帳で読む頁を選び始めたら（段 2 の D）、ここから外す
     "backend/src/services/reading/page_ledger.py", "backend/src/services/reading/__init__.py",
+    # 頁の中の図の検出（段 2 の B・2026-11-28 W5 の (3)）。図面の文字を読む処理（watches/drawing_words.py）と台帳が使う・
+    # 読むだけ。図ごとの読み（W5 の (5)(6)）が取込で使い始めたら、ここから外す
+    "backend/src/services/reading/figures.py",
     # 値の契約の型と検査（services/value_contract.py）は、2026-11-28 に取込が使い始めたので外した（段 1 の (2)）
     # 保存された控除の内訳を読み出すだけの部品（画面の控除の内訳と、帳票の「控除の相手」。計算からは呼ばれない）
     "backend/src/services/audit_service.py",

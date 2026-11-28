@@ -94,3 +94,54 @@ def test_drawing_with_pageless_members_does_not_flag_plan_pages():
     members = _members() + [{"id": "m3", "source_drawing_id": "d1", "source_page": None}]
     by = {(e["drawing_id"], e["page"]): e for e in page_ledger(_drawings(), _records(), members)}
     assert by[("d1", 2)]["destination"] == "members"
+
+
+# ---- 頁の中の図（W5 の (3)・reading/figures.py の記録） ----
+
+def _figure_record(rows_by_page, reader=1):
+    return {"pages": {"1": {"cues": ["stair"]}, "2": {"cues": ["stair"]}}, "unreadable": [],
+            "figures_reader": reader,
+            "figures": {str(page): {"version": 1, "status": "ok", "rows": rows} for page, rows in rows_by_page.items()}}
+
+
+def test_untitled_page_takes_its_role_from_the_figure_titles():
+    """図名で役割が決まらない頁は、頁の中の図の題がそろって 1 つの役割を示せば、その役割（読む段の準備中）にする"""
+    drawings = [{"id": "d", "filename": "s.pdf", "page_count": 2, "page_roles": None}]
+    record = _figure_record({
+        1: [["elevation", "YA1通り軸組図", [0.1, 0.1, 0.5, 0.4]], ["elevation", "YA2通り軸組図", [0.1, 0.5, 0.5, 0.8]],
+            ["untitled", None, [0.8, 0.8, 0.9, 0.9]], ["notes", None, [0.8, 0.1, 0.9, 0.2]]],
+        2: [["plan", "基礎伏図", [0.1, 0.1, 0.7, 0.7]], ["section", "A-A断面図", [0.75, 0.1, 0.9, 0.3]]],
+    })
+    ledger = page_ledger(drawings, {"d": record}, [])
+    first, second = ledger
+    assert (first["role"], first["role_from"], first["destination"]) == ("SECTION", "figures", "pending_reader")
+    # 注記の箱はどの頁にもあるので、ほかの種類の題があれば役割の判定に使わない
+    assert first["figures"] == {"status": "ok", "count": 4, "kinds": {"elevation": 2, "untitled": 1, "notes": 1},
+                                "unplaced": 0, "omitted": 0}
+    # 伏図の題がある頁は、取込が読む頁を決めるので図の題からは役割を付けない（人に確かめる）
+    assert (second["role"], second["destination"]) == (None, "ask_role")
+    assert second["figures"]["kinds"] == {"plan": 1, "section": 1}
+    figures = summarize(ledger)["figures"]
+    assert figures == {"pages": 2, "kinds": {"elevation": 2, "untitled": 1, "notes": 1, "plan": 1, "section": 1},
+                       "count": 6, "unplaced": 0, "omitted": 0, "failed_pages": {}}
+
+
+def test_record_without_the_figure_reader_mark_has_no_figures():
+    """図の検出を読んでいない記録（前の版）は図の数えを持たない（None）。役割も図からは決めない"""
+    drawings = [{"id": "d", "filename": "s.pdf", "page_count": 1, "page_roles": None}]
+    record = _figure_record({1: [["elevation", "YA1通り軸組図", [0.1, 0.1, 0.5, 0.4]]]}, reader=None)
+    entry, = page_ledger(drawings, {"d": record}, [])
+    assert entry["figures"] is None and entry["destination"] == "ask_role"
+    assert summarize([entry])["figures"]["pages"] == 0
+
+
+def test_other_figure_title_does_not_close_the_page_and_failures_are_counted():
+    """図の題が「杭伏図」だけの頁は「部材を読まない頁」に閉じない（題の無い図に伏図があり得る・人に確かめる）。
+    図の検出に失敗した頁は、まとめで失敗として数える（図を検出した頁に入れない）"""
+    drawings = [{"id": "d", "filename": "s.pdf", "page_count": 2, "page_roles": None}]
+    record = _figure_record({1: [["other", "杭伏図", [0.1, 0.1, 0.5, 0.4]], ["untitled", None, [0.5, 0.5, 0.9, 0.9]]]})
+    record["figures"]["2"] = {"version": 1, "status": "error", "reason": "r", "rows": []}
+    ledger = page_ledger(drawings, {"d": record}, [])
+    assert [(e["role"], e["destination"]) for e in ledger] == [(None, "ask_role"), (None, "ask_role")]
+    figures = summarize(ledger)["figures"]
+    assert figures["pages"] == 1 and figures["failed_pages"] == {"error": 1}

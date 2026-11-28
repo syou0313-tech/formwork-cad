@@ -1,6 +1,8 @@
 """頁の行き先の台帳（読取のハーネス 段 2 の A・作業指示書 W5 の (2)・2026-11-28）。
 
-案件の図面の全部の頁を 1 行ずつ並べ、役割（保存した仕分けを先に、無ければ図面の文字の記録の図名）と行き先を付ける。
+案件の図面の全部の頁を 1 行ずつ並べ、役割（保存した仕分けを先に、無ければ図面の文字の記録の図名、それでも決まらなければ
+頁の中の図の題〈W5 の (3)・`reading/figures.py`。部材を読む役割と「その他」は付けない〉）と行き先を付ける。行ごとに頁の中の図の数え
+（`figures`。図の検出を読んでいない記録は None）を持つ。
 合格の線「行き先の無い頁 0」（ハーネスの計画 第 2 節）の物差しで、見張り「拾う物」（`watches/pickup.py`）の頁の数えも
 この台帳から作る。読むだけで、部材と数量の列を書き換えない。
 
@@ -60,6 +62,41 @@ def _member_pages(members: Iterable[Mapping[str, Any]] | None) -> tuple[Counter,
     return counts, pageless
 
 
+# 図の題の種類 → 頁の役割（図名で役割が決まらない頁を、頁の中の図の題で決める・W5 の (3)）。部材を読む役割（伏図・
+# 断面リスト・柱の符号の図）は取込が読む頁を決めるので、図の題からは付けない（人に確かめる）
+FIGURE_ROLES = {"section": "SECTION", "elevation": "SECTION", "detail": "DETAIL", "notes": "COVER_OR_NOTES",
+                "legend": "COVER_OR_NOTES"}
+# 「その他」（杭・スリーブ・地盤改良の伏図など）は付けない: 部材を読まない頁（決まった扱い）になり、題の無い図に本当の伏図が
+# あっても人に聞かずに閉じてしまう
+
+
+def figure_summary(record: Mapping[str, Any] | None, page: int) -> dict[str, Any] | None:
+    """頁の中の図の数え（図の検出の記録から）。{count, kinds, unplaced}。図の検出を読んでいない記録は None"""
+    from src.services.reading.figures import READER_VERSION, figure_rows
+
+    if not record or record.get("figures_reader") != READER_VERSION:
+        return None
+    entry = (record.get("figures") or {}).get(str(page))
+    if not isinstance(entry, Mapping):
+        return None
+    rows = figure_rows(entry)
+    kinds = Counter(row["kind"] for row in rows)
+    return {"status": entry.get("status"), "count": len(rows), "kinds": dict(kinds),
+            "unplaced": sum(1 for row in rows if row["page_bbox"] is None),
+            "omitted": int(entry.get("figures_omitted") or 0)}
+
+
+def role_from_figures(summary: Mapping[str, Any] | None) -> str | None:
+    """題のある図がそろって 1 つの役割（部材を読む役割以外）を示す時だけ、その役割。混ざる・部材を読む種類があれば None"""
+    if not summary or summary.get("status") != "ok":
+        return None
+    titled = {kind for kind in summary["kinds"] if kind not in ("untitled", "mixed")}
+    if titled - {"notes", "legend"}:
+        titled -= {"notes", "legend"}          # 注記・凡例の箱はどの頁にもある。ほかの種類の題があればそちらで決める
+    roles = {FIGURE_ROLES.get(kind) for kind in titled}
+    return roles.pop() if len(roles) == 1 and None not in roles else None
+
+
 def _entry(drawing: Mapping[str, Any], page: int, role: str | None, role_from: str | None, title: str | None,
            destination: str, reason: str, **extra: Any) -> dict[str, Any]:
     label, settled = DESTINATIONS[destination]
@@ -92,9 +129,11 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
         record = records.get(drawing_id)
         record_pages = (record or {}).get("pages") or {}
         no_text = {int(p) for p in (record or {}).get("unreadable") or [] if str(p).isdigit()}
+        first = len(ledger)
         for page in range(1, page_count + 1):
             entry = record_pages.get(str(page))
             entry = entry if isinstance(entry, Mapping) else {}
+            figures = figure_summary(record, page)
             title = (saved.get(page) or {}).get("title") or entry.get("title")
             role, role_from = (saved[page]["role"], "saved") if page in saved else (None, None)
             if role is None:
@@ -108,9 +147,12 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
                     continue
                 role = classify_title(entry.get("title"))[0] if entry.get("title") else None
                 role_from = "title" if role else None
+                if role is None:
+                    role = role_from_figures(figures)
+                    role_from = "figures" if role else None
             if role is None:
                 ledger.append(_entry(drawing, page, None, None, title, "ask_role",
-                                     "図名から役割が決まらない（頁の役割を確かめる）"))
+                                     "図名からも頁の中の図の題からも役割が決まらない（頁の役割を確かめる）", figures=figures))
                 continue
             elevation = entry.get("elevation_walls")
             elevation_status = None
@@ -142,6 +184,8 @@ def page_ledger(drawings: list[Mapping[str, Any]], records: Mapping[str, Mapping
             else:
                 ledger.append(_entry(drawing, page, role, role_from, title, "not_for_members",
                                      f"{label}の頁。型枠の部材を読まない", elevation_status=elevation_status, read=False))
+        for row in ledger[first:]:
+            row.setdefault("figures", figure_summary(record, row["page"]))
     return ledger
 
 
@@ -152,8 +196,20 @@ def summarize(ledger: list[Mapping[str, Any]]) -> dict[str, Any]:
     skipped: Counter = Counter()
     elevation_unread: Counter = Counter()
     destinations: Counter = Counter()
+    figure_kinds: Counter = Counter()
+    figure_pages = unplaced = omitted = 0
+    figure_failed: Counter = Counter()
     for entry in ledger:
         destinations[entry["destination"]] += 1
+        figures = entry.get("figures")
+        if figures:
+            if figures.get("status") != "ok":
+                figure_failed[str(figures.get("status"))] += 1     # 失敗・時間切れの頁（黙って数に入れない）
+                continue
+            figure_pages += 1
+            figure_kinds.update(figures["kinds"])
+            unplaced += figures["unplaced"]
+            omitted += figures.get("omitted", 0)
         role = entry.get("role")
         if role is None:
             continue
@@ -167,4 +223,7 @@ def summarize(ledger: list[Mapping[str, Any]]) -> dict[str, Any]:
             "untitled": destinations["ask_role"], "unreadable": destinations["no_text"],
             "unread_drawing_pages": destinations["text_not_read"], "elevation_unread": dict(elevation_unread),
             "destinations": dict(destinations),
+            # 頁の中の図（W5 の (3)）: 図を検出した頁の数・種類ごとの図の数・範囲の分からない図（近くに塊の無い題）の数
+            "figures": {"pages": figure_pages, "kinds": dict(figure_kinds), "count": sum(figure_kinds.values()),
+                        "unplaced": unplaced, "omitted": omitted, "failed_pages": dict(figure_failed)},
             "unsettled": sum(n for d, n in destinations.items() if not DESTINATIONS[d][1])}

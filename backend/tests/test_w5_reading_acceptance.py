@@ -18,15 +18,21 @@ class W5EntryPointMissing(AssertionError):
     """An expected W5 entry point has yet to be implemented."""
 
 
-pytestmark = pytest.mark.xfail(
-    strict=True, raises=W5EntryPointMissing, reason="W5: production entry point pending"
-)
+# Entry points that exist in the product. Others still resolve to the provisional
+# module and stay strict expected failures until their W5 step lands.
+IMPLEMENTED = {"detect_figures": "src.services.reading.figures"}  # W5 (3), 2026-11-28
+
+
+def _pending(item):
+    return pytest.mark.xfail(
+        strict=True, raises=W5EntryPointMissing, reason="W5: production entry point pending"
+    )(item)
 
 
 @pytest.fixture
 def w5_entry():
     def entry(name):
-        module = "src.services.drawing_reading"
+        module = IMPLEMENTED.get(name, "src.services.drawing_reading")
         try:
             service = import_module(module)
         except ModuleNotFoundError as exc:
@@ -62,6 +68,7 @@ def make_pdf(*titles):
 
 
 # (1) Registration, overridable recommendation and routing policy.
+@_pending
 @pytest.mark.parametrize(
     "filename,title,kind,send,split,detect,questions,evidence",
     [
@@ -89,6 +96,7 @@ def test_material_recommendation_and_workflow(
     assert {"photograph", "other", "unknown"} <= set(registration["available_kinds"])
 
 
+@_pending
 def test_registration_keeps_human_choice_and_forbids_visual_reader(w5_entry):
     def forbidden_reader(**request):
         pytest.fail("読ませないと指定した資料が読取担当に渡った")
@@ -103,6 +111,7 @@ def test_registration_keeps_human_choice_and_forbids_visual_reader(w5_entry):
 
 
 # (2) Account for every page of one mixed PDF, including the unknown page.
+@_pending
 def test_all_pages_have_a_role_and_destination(w5_entry):
     titles = (
         "基礎伏図", "A-A断面図", "X1軸組図", "基礎詳細図", "部材符号表",
@@ -152,6 +161,7 @@ def test_detects_separate_figures_and_matches_positioned_titles(w5_entry, framed
 
 # (4) Inspect the requests actually sent down both reading paths and the
 # resulting provenance. A shared structured block avoids prompt wording tests.
+@_pending
 @pytest.mark.parametrize("path", ["whole_page", "tiled"])
 def test_shared_knowledge_reaches_both_readers_and_is_versioned(w5_entry, framed_plan, path):
     requests = []
@@ -186,12 +196,14 @@ def test_shared_knowledge_reaches_both_readers_and_is_versioned(w5_entry, framed
 
 
 # (5) An offset crop rendered at twice the page pixel density.
+@_pending
 @pytest.mark.parametrize("local,expected", [((0, 0), (280, 15)), ((64, 40), (312, 35))])
 def test_crop_pixel_coordinates_return_to_original_page(w5_entry, local, expected):
     to_page = w5_entry("crop_pixel_to_page")
     assert to_page(local, crop_origin=(280, 15), render_scale=2) == pytest.approx(expected)
 
 
+@_pending
 def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(w5_entry):
     requests = []
 
@@ -252,6 +264,7 @@ def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(
         assert unsupported["reason"] == "missing_line_support"
 
 
+@_pending
 def test_read_document_routes_embedded_section(w5_entry, framed_plan):
     requests = []
 
@@ -269,6 +282,7 @@ def test_read_document_routes_embedded_section(w5_entry, framed_plan):
 
 
 # (6) Route standalone pages to figure-specific reading instead of ignoring them.
+@_pending
 @pytest.mark.parametrize(
     "title,role", [("A-A断面図", "section"), ("基礎詳細図", "detail"), ("X1軸組図", "elevation")]
 )
@@ -288,6 +302,7 @@ def test_standalone_drawing_reaches_figure_reader(w5_entry, title, role):
 
 # (7) Require actionable instructions to reach the readers. Existing watches
 # remain independently covered by their own tests.
+@_pending
 @pytest.mark.parametrize("path", ["whole_page", "tiled"])
 def test_watch_lessons_are_delivered_to_the_reader(w5_entry, framed_plan, path):
     requests = []

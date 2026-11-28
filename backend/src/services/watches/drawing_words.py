@@ -378,7 +378,8 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
     record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule),
                               "elevation_reader": ELEVATION_READER, "equipment_reader": EQUIPMENT_READER,
                               "section_views_reader": SECTION_VIEWS_READER, "dim_pairs_reader": DIM_PAIRS_READER}
-    wall_pages, skipped = wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
+    record.update(read_figures(content, words_by_page, unreadable, int(page_count)))
+    wall_pages, skipped =wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
         # 読まなかった伏図の頁と理由（黙って捨てない・見張りの段で、読まなかった頁の壁を聞く材料）
         record["wall_pages_skipped"] = {str(page): reason for page, reason in sorted(skipped.items())}
@@ -406,6 +407,44 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
             for page, walls in read_elevations(chosen, source).items():
                 pages.setdefault(str(page), {})["elevation_walls"] = walls
     return record
+
+
+# 1 つの図面の図の検出の時間の上限（秒）。超えた頁は読まずに理由を残す。岐阜の構造図 71 頁で約 100 秒（2026-11-28）。
+# 処理担当の仕事の時間の上限（soft 3500 秒）は案件の全部の図面に掛かるので、図面が多い案件では足りなくなり得る
+# （壁の帯・網掛け・軸組図の上限も図面ごと・既知。HANDOFF の未確認に書いた）
+FIGURES_BUDGET_SECONDS = 300
+
+
+def read_figures(content: bytes, words_by_page: dict[int, list[dict[str, Any]]], unreadable: Iterable[int],
+                 page_count: int) -> dict[str, Any]:
+    """頁の中の図の検出（読取のハーネス 段 2 の B・W5 の (3)・services/reading/figures.py）。記録の鍵 figures（頁 → 図の行）
+    と、読んだ印 figures_reader。頁の記録（pages）の形は変えない。文字の層の無い頁は読まず、頁の番号を figures_no_text に
+    残す（題を文字で探すため。画像の頁の図の検出は図ごとの読みの段で）。頁ごとの失敗は status と reason に残す"""
+    import tempfile
+    from pathlib import Path
+
+    from src.services.reading.figures import READER_VERSION, compact_figures, figures_on_page
+
+    import time
+
+    no_text = set(unreadable)
+    found: dict[str, Any] = {}
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="cad-figures-src-") as directory:
+        source = Path(directory) / "source.pdf"
+        source.write_bytes(content)
+        for page in range(1, page_count + 1):
+            if page in no_text:
+                continue
+            if time.monotonic() - started > FIGURES_BUDGET_SECONDS:
+                found[str(page)] = {"version": READER_VERSION, "status": "skipped",
+                                    "reason": f"図面 1 つの図の検出の時間（{FIGURES_BUDGET_SECONDS} 秒）を超えた", "rows": []}
+                continue
+            found[str(page)] = compact_figures(figures_on_page(source, page, words_by_page.get(page)))
+    out: dict[str, Any] = {"figures": found, "figures_reader": READER_VERSION}
+    if no_text:
+        out["figures_no_text"] = sorted(no_text)
+    return out
 
 
 def elevation_pages(pages: dict[str, dict], page_roles: list | None, unreadable: Iterable[int], page_count: int) -> list[int]:
