@@ -5,3 +5,5 @@
 2026-11-28 12:46:17 DONE G11（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G11.md／枝 codex/guard の先端 06da403bc
 2026-11-28 12:46:38 FIX G11 を済から blocked に戻した（問いで止まった物を済と誤判定した不具合を直した）
 2026-11-28 12:46:39 ASSIGN G12 → formwork-guard（13-G12.md）優先 P2
+2026-11-28 13:00:03 DONE G12（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G12.md／枝 codex/guard の先端 06da403bc
+2026-11-28 13:00:03 ASSIGN G13 → formwork-guard（14-G13.md）優先 P2
