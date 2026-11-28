@@ -10,6 +10,9 @@
 - 描き方の知識は、`drawing_conventions` の一覧の文をそのまま送らない（ソフトの扱いの記録・照合の経緯・具体の値が混ざる）。
   読取に効く一般の書き方だけを、番号つきで書き直して送る（`CONVENTION_TEXTS`）。送らない番号は理由を `NOT_SENT` に書く。
   一覧に番号を足したら、どちらかに入れる（入れ忘れは試験で落ちる）。
+- 見張りの学び（W5 の (7)・2026-11-28）: 見張りが図面の読み落としとして聞く物のうち、図面を読めば済む物を、読取の指示
+  として送る（`WATCH_LESSONS`）。見張りはそのまま残す（読取が読んでも、見張りが確かめとして同じ量を測る）。
+  学びは、元の見張りの種類（`watches` の KIND）と描き方の知識の番号を `WATCH_LESSON_SOURCES` に持つ（試験で確かめる）。
 - 顧客名・案件名・建物名・図面の具体の値は書かない（共通の契約 0.5）。
 """
 from __future__ import annotations
@@ -24,7 +27,7 @@ from src.services.calculation_constants import (
     SMALL_OPENING_THRESHOLD,
 )
 
-VERSION = "reading-knowledge-1"
+VERSION = "reading-knowledge-2"
 
 # 共通の指示（全部の読取に効く。個々の要求の指示〈答える範囲・形〉が先で、食い違う時はそちらに従う）
 INSTRUCTIONS: tuple[str, ...] = (
@@ -135,6 +138,33 @@ NOT_SENT: dict[int, str] = {
 }
 
 
+# 見張りの学び（見張りが読み落としとして聞く物のうち、図面を読めば済む物 → 読取の指示）。
+# 見張りは残す（確かめ）。数の例は描き方の一般の例で、特定の図面の値ではない
+WATCH_LESSONS: dict[str, str] = {
+    "embedded_sections":
+        "伏図の頁の余白に断面の図（「A-A断面」など）がある時、基礎梁の上の腰壁・立上りは、伏図に線も符号も無く、断面の図にだけ"
+        "描かれることがある。伏図に描かれていないことを、腰壁・立上りが無い理由にしないでください。答えの形に断面の図の"
+        "形を答える欄がある時は、断面の図から腰壁・立上りの高さと厚さを読んでください。",
+    "beam_depth_sum":
+        "梁・基礎梁の符号の脇のせいが、2 つの数の和（「150+600」）で書かれていたら、せいは和（この例では 750）です。"
+        "後ろの数だけをせいにしないでください。読んだ文字（和の式）も、そのまま答えてください。",
+    "footing_dimensions":
+        "独立基礎の縦と横は、符号の脇の注記でなく、絵の脇の寸法線（通り芯からの 2 つの数の和）から、縦と横を別々に読んでください。"
+        "注記に 1 つの大きさしか無くても、縦と横を同じ（正方形）と決めないでください。",
+    "foundation_columns":
+        "鉄骨造の基礎伏図で、鉄骨の柱の記号の下に重ねて描かれた鉄筋コンクリートの基礎柱の台（符号の例 FP1）は、型枠の対象です。"
+        "鉄骨の柱を対象外として外す時も、基礎柱の台は外さず、台の符号と大きさを答えてください。",
+}
+
+# 学びの元（見張りの種類 = watches の KIND・描き方の知識の番号）
+WATCH_LESSON_SOURCES: dict[str, dict[str, Any]] = {
+    "embedded_sections": {"watch": "plan_sections", "convention": 49},
+    "beam_depth_sum": {"watch": "beam_depth_sums", "convention": 50},
+    "footing_dimensions": {"watch": "footing_dims", "convention": 52},
+    "foundation_columns": {"watch": "column_stubs", "convention": 51},
+}
+
+
 def _drawing_conventions() -> list[dict[str, Any]]:
     return [{"number": number, "text": text} for number, text in sorted(CONVENTION_TEXTS.items())]
 
@@ -143,6 +173,7 @@ COMMON_KNOWLEDGE: dict[str, Any] = {
     "instructions": list(INSTRUCTIONS),
     "formwork_rules": _formwork_rules(),
     "drawing_conventions": _drawing_conventions(),
+    "watch_lessons": dict(WATCH_LESSONS),
 }
 
 
@@ -164,6 +195,8 @@ def prompt_block() -> str:
         f"- 開口は 1 か所 {rules['opening_threshold_m2']}㎡ 以下なら引きません（案件の設定で変わります。開口は大きさに関係なく答えてください）",
         "### 図面の描き方の知識（番号は知識の一覧の番号）",
         *(f"- [{item['number']}] {item['text']}" for item in COMMON_KNOWLEDGE["drawing_conventions"]),
+        "### 読み落としやすい所（読み落とすと、ソフトが後で人に聞きます。読める時は読んで答えてください）",
+        *(f"- {text}" for text in COMMON_KNOWLEDGE["watch_lessons"].values()),
     ]
     return "\n".join(lines)
 

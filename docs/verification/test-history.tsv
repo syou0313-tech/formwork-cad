@@ -325,3 +325,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T13:18:00	w6afiles3	d823372	dirty	0	15.5	82 passed, 15 xfailed, 2 warnings in 9.08s
 2026-11-28T13:30:57	w6bfiles1	0007f22	dirty	0	187.0	180 passed, 2 warnings in 180.15s (0:03:00)
 2026-11-28T14:05:22	w6bfull	a5102a7	clean	0	1933.0	2 groups: 7082 passed, 2 skipped, 16 xfailed (baseline 7100 matched)
+2026-11-28T14:09:59	w5g7files1	41f0683	dirty	0	38.8	117 passed, 15 xfailed, 2 warnings in 22.60s

@@ -5,7 +5,9 @@
 - 描き方の知識の一覧の全部の番号が、送るか・送らない理由があるかのどちらか
 - 中身を変えたら版を上げる（指紋の固定）
 - 取込が、実際に送った版を部材の読取の記録に残す（代役の読取では None）
+- 見張りの学びのうち読めば済む物（W5 の (7)）が、全部の読取（伏図の 6 つ・図ごとの読み）に届き、元の見張りが残っている
 """
+from importlib import import_module
 from copy import deepcopy
 from uuid import uuid4
 
@@ -18,7 +20,10 @@ from src.services.drawing_conventions import CONVENTIONS
 from src.services.reading import knowledge
 
 # 中身（指示・決まり・描き方の文）を変えたら VERSION を上げ、ここを新しい指紋に直す
-PINNED = {"reading-knowledge-1": "782c18f6468ed6ee3faa57dfe8f5f9103e1cec3271af8288e5844c9b8c418bc0"}
+PINNED = {
+    "reading-knowledge-1": "782c18f6468ed6ee3faa57dfe8f5f9103e1cec3271af8288e5844c9b8c418bc0",
+    "reading-knowledge-2": "80f20198167396fbda0360725c2dd968f31273c56b59e5436656950bc8c58b10",
+}
 
 
 class _Recorder:
@@ -151,3 +156,57 @@ async def test_import_records_the_knowledge_actually_sent(
     else:
         assert len(sent) == 1 and sent[0].endswith(knowledge.prompt_block())
         assert records == [knowledge.stamp()] * len(rows)
+
+
+# W5 の (7): 学びの名前 → 読取の指示に要る言葉（受け入れ試験 test_w5_reading_acceptance の (7) と同じ組）
+LESSON_CONCEPTS = {
+    "embedded_sections": ("断面", "腰壁", "立上り"),
+    "beam_depth_sum": ("せい", "和"),
+    "footing_dimensions": ("独立基礎", "縦", "横"),
+    "foundation_columns": ("鉄骨", "基礎柱"),
+}
+
+
+def test_watch_lessons_name_the_reading_and_keep_their_watch():
+    lessons = knowledge.COMMON_KNOWLEDGE["watch_lessons"]
+    assert set(lessons) == set(LESSON_CONCEPTS) == set(knowledge.WATCH_LESSON_SOURCES)
+    for key, concepts in LESSON_CONCEPTS.items():
+        assert all(concept in lessons[key] for concept in concepts), key
+    for key, source in knowledge.WATCH_LESSON_SOURCES.items():
+        # 見張りは確かめとして残す（消すと学びの元が無くなる）・描き方の知識も同じ物を送る
+        watch = import_module(f"src.services.watches.{source['watch']}")
+        assert watch.KIND == source["watch"], key
+        assert source["convention"] in knowledge.CONVENTION_TEXTS, key
+    block = knowledge.prompt_block()
+    assert all(text in block for text in lessons.values())
+    # 図面の具体の値（寸法の例は一般の例だけ）・顧客の符号に合わせた閾値を持たない
+    assert block.count("読み落としやすい所") == 1
+
+
+@pytest.mark.asyncio
+async def test_watch_lessons_reach_every_plan_reader():
+    service, recorder = _service()
+    image = b"synthetic"
+    await service.extract_anchor_layout(image, uuid4())
+    await service.extract_anchor_tile(image, {}, {"tile_id": "t0"}, uuid4())
+    await service.read_plan_labels(image, [{"i": 0, "s": "G1", "x": .5, "y": .5}])
+    assert len(recorder.system_prompts) == 3
+    for prompt in recorder.system_prompts:
+        assert all(text in prompt for text in knowledge.WATCH_LESSONS.values())
+
+
+@pytest.mark.asyncio
+async def test_watch_lessons_reach_the_figure_reader():
+    from src.services.reading.figure_reading import SectionReader
+
+    calls = []
+
+    class _Provider:
+        async def analyze_with_prompt(self, **request):
+            calls.append(request)
+            return {"success": True, "shapes": []}
+
+    reader = SectionReader(_Provider())
+    await reader(image=b"synthetic", stage="enumerate", figure_kind="section", grid="X1",
+                 knowledge=knowledge.COMMON_KNOWLEDGE, knowledge_version=knowledge.VERSION)
+    assert calls and all(text in calls[0]["system_prompt"] for text in knowledge.WATCH_LESSONS.values())
