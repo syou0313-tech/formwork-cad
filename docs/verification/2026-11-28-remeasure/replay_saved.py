@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import sys
 
@@ -37,6 +38,11 @@ def main():
     metadata["cases"].append(case)
     shelf.load_cases = lambda: metadata
     shelf.input_dump = lambda _metadata, _case: args.dump
+    shelf.prepare_drawings(metadata, case)
+    manifest_path = shelf.SHELF / "drawings" / args.case_id / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    if any(digest is None for digest in manifest.values()):
+        parser.error("a drawing in the saved review is missing from the shelf")
     return shelf.run([args.case_id], False, args.commit, "S10 saved review replay")
 
 
