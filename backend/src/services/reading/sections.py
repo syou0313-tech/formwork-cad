@@ -13,6 +13,16 @@
 4. 通り芯の記号が読めない図は、図の全体を 1 つの切り出し（通りの名前は無し）として読む（黙って落とさない）。
 
 読んだ結果は観察と導出だけで、部材の数量の列は書き換えない（`record_sections` が案件の設定に残すだけ）。
+
+断面図・詳細図・軸組図の頁へ広げる（W5 の (6) の 1・2026-11-28）。読む種類は呼び出し側が `kinds` で選ぶ
+（取込の伏図の頁は今まで通り断面だけ＝`EMBEDDED_KINDS`。図面全体を読む `read_document` は 3 種類＝`READ_KINDS`）:
+- 詳細図: 部分を大きく描いた図で、通り芯の記号が無いか、あっても局所の物なので、図の全体を 1 つで読む。縮尺は
+  詳細図ごとに違うので、ほかの図から借りない（図の中で決まらなければ寸法は人に聞く）。
+- 軸組図: 通りを正面から見た図で、壁は通り芯の間を埋めるので、隣り合う通り芯の記号の間（「X1-X2」）ごとに切り出す。
+  形の横の幅は通りに沿った長さ。縮尺は同じ頁のほかの軸組図からだけ借りる。
+- 独立した頁（頁の題が断面図・詳細図・軸組図、または題の欄が無く図がその種類の題だけ）で、題に結べる図の塊が
+  1 つも無い時は、表題欄を除いた頁の全体を 1 つの図として読む（`whole_page`。題だけ拾えて範囲の決まらない図を
+  黙って落とさない）。伏図の頁では使わない（伏図を断面として読まない）。
 """
 from __future__ import annotations
 
@@ -41,6 +51,9 @@ SINGLE_WINDOW_PT = 14.0       # 記号が 1 つで縮尺も無い時の片側の
 MAX_CROPS_PER_PAGE = 24       # 1 頁で送る切り出しの上限（超えた図は読まずに理由を残す・費用と時間の守り）
 PAGE_BUDGET_SECONDS = 420     # 1 頁の断面の読みの時間の上限（超えた図は読まずに理由を残す）
 GRID_HEADS = ("X", "Y")       # 頭の文字のある通り芯の書き方（部材の符号 C・F・FG・G などは通り芯にしない）
+SPAN_MARGIN_SHARE = 0.05      # 軸組図の通りの間の切り出しの余白（通りの間の距離に対する割合・柱の面を入れる）
+READ_KINDS = ("section", "detail", "elevation")   # 図ごとに読む図の種類（W5 の (6)）
+EMBEDDED_KINDS = ("section",)  # 取込の伏図の頁で読む種類（W5 の (5)・費用を今のままにする）
 PLAIN_MIN_LABELS = 3          # 頭の文字の無い書き方（数字だけ・英字・いろは）は 3 つ以上並ぶ時だけ（「FG1」が割れた「F」などと分ける）
 
 _NUMBER = re.compile(r"^\d{1,3}(?:,\d{3})+$|^\d{3,6}$")
@@ -175,7 +188,7 @@ def plan_section(figure: dict[str, Any], words: list[tuple[str, float, float]]) 
     """断面の図 1 つの読み方（通りの切り出し・縮尺・回す角度）。縮尺は図の中から決まらなければ None（呼び出し側が
     同じ頁のほかの図から借りるか決める）"""
     bbox = tuple(float(v) for v in figure["bbox"])
-    plan: dict[str, Any] = {"figure_bbox": bbox, "title": figure.get("title"), "rotation": 0,
+    plan: dict[str, Any] = {"kind": "section", "figure_bbox": bbox, "title": figure.get("title"), "rotation": 0,
                             "grid_crops": {None: bbox}, "grid_basis": "none", "scale": None, "notes": []}
     labels = grid_labels(bbox, words)
     if labels is None:
@@ -212,17 +225,69 @@ def plan_section(figure: dict[str, Any], words: list[tuple[str, float, float]]) 
     return plan
 
 
+def plan_detail(figure: dict[str, Any]) -> dict[str, Any]:
+    """詳細図 1 つの読み方: 図の全体を 1 つで読む（通り芯で切らない・縮尺は図の中の通りの寸法でしか決めない）"""
+    bbox = tuple(float(v) for v in figure["bbox"])
+    return {"kind": "detail", "figure_bbox": bbox, "title": figure.get("title"), "rotation": 0,
+            "grid_crops": {None: bbox}, "grid_basis": "none", "scale": None,
+            "notes": ["詳細図は図の全体を 1 つで読む"]}
+
+
+def plan_elevation(figure: dict[str, Any], words: list[tuple[str, float, float]]) -> dict[str, Any]:
+    """軸組図 1 つの読み方: 横に並ぶ通り芯の記号の、隣り合う 2 つの間（「X1-X2」）ごとに切り出す（壁は通りの間を
+    埋める）。記号が横に 2 つ以上並ばない図は、図の全体を 1 つで読む"""
+    bbox = tuple(float(v) for v in figure["bbox"])
+    plan: dict[str, Any] = {"kind": "elevation", "figure_bbox": bbox, "title": figure.get("title"), "rotation": 0,
+                            "grid_crops": {None: bbox}, "grid_basis": "none", "scale": None, "notes": []}
+    labels = grid_labels(bbox, words)
+    if labels is None or labels["axis"] != "x" or len(labels["labels"]) < 2:
+        plan["notes"].append("通り芯の記号が横に 2 つ以上並ばない（図の全体を 1 つで読む）")
+        return plan
+    plan["grid_basis"] = "pdf_text"
+    plan["labels"] = labels["labels"]
+    scale = figure_scale(bbox, labels, words)
+    if scale is not None:
+        plan["scale"] = scale
+    crops = {}
+    for (left, x0), (right, x1) in zip(labels["labels"], labels["labels"][1:]):
+        if x1 <= x0:
+            continue
+        margin = (x1 - x0) * SPAN_MARGIN_SHARE
+        crops[f"{left}-{right}"] = (round(max(x0 - margin, bbox[0] - LABEL_MARGIN_PT), 2), bbox[1],
+                                    round(min(x1 + margin, bbox[2] + LABEL_MARGIN_PT), 2), bbox[3])
+    if crops:
+        plan["grid_crops"] = crops
+    else:
+        plan["grid_basis"] = "none"
+        plan["notes"].append("通り芯の記号の並びから通りの間を作れない（図の全体を 1 つで読む）")
+    return plan
+
+
+def plan_figure(figure: dict[str, Any], words: list[tuple[str, float, float]]) -> dict[str, Any]:
+    """図の種類ごとの読み方"""
+    kind = figure.get("kind")
+    if kind == "detail":
+        return plan_detail(figure)
+    if kind == "elevation":
+        return plan_elevation(figure, words)
+    return plan_section(figure, words)
+
+
 def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
-              size: tuple[float, float]) -> list[dict[str, Any]]:
-    """頁の断面の図ごとの読み方。図の中で縮尺が決まらない図は、同じ頁のほかの断面の縮尺が 3% の中でそろえば借りる"""
+              size: tuple[float, float], kinds: tuple[str, ...] = EMBEDDED_KINDS) -> list[dict[str, Any]]:
+    """頁の図ごとの読み方（kinds の種類の、範囲の分かる図）。図の中で縮尺が決まらない図は、同じ頁の同じ種類の
+    ほかの図の縮尺が 3% の中でそろえば借りる（詳細図は図ごとに縮尺が違うので借りない）"""
     points = _page_words(words, size)
-    plans = [plan_section(figure, points) for figure in figures if figure.get("kind") == "section" and figure.get("bbox")]
-    own = [p["scale"]["mm_per_page_point"] for p in plans if p["scale"] and p["scale"].get("mm_per_page_point")]
-    borrowed = None
-    if own:
-        middle = statistics.median(own)
-        if all(abs(v - middle) <= middle * SCALE_AGREEMENT for v in own):
-            borrowed = round(middle, 4)
+    plans = [plan_figure(figure, points) for figure in figures
+             if figure.get("kind") in kinds and figure.get("kind") in READ_KINDS and figure.get("bbox")]
+    borrowed: dict[str, float] = {}
+    for kind in ("section", "elevation"):
+        own = [p["scale"]["mm_per_page_point"] for p in plans if p["kind"] == kind and p["scale"]
+               and p["scale"].get("mm_per_page_point")]
+        if own:
+            middle = statistics.median(own)
+            if all(abs(v - middle) <= middle * SCALE_AGREEMENT for v in own):
+                borrowed[kind] = round(middle, 4)
     for index, plan in enumerate(plans):
         own_scale = plan["scale"].get("mm_per_page_point") if plan["scale"] else None
         if own_scale and len(plan["scale"]["spans"]) >= 2:
@@ -230,31 +295,65 @@ def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
         elif own_scale:
             # 通りの間が 1 つだけ: 拾った文字が通りの間の寸法か突き合わせられない。ほかの図の縮尺と 3% の中で合う時だけ確定
             others = [p["scale"]["mm_per_page_point"] for i, p in enumerate(plans) if i != index and p["scale"]
-                      and p["scale"].get("mm_per_page_point")]
+                      and p["kind"] == plan["kind"] and p["scale"].get("mm_per_page_point")]
             agreed = any(abs(own_scale - v) <= v * SCALE_AGREEMENT for v in others)
             plan.update(mm_per_page_point=own_scale, scale_basis="figure_grid_dimensions", scale_confirmed=agreed)
             if not agreed:
                 plan["notes"].append("通りの間の寸法が 1 つだけで、ほかの図と突き合わせられない（寸法は推奨にとどめる）")
-        elif borrowed:
-            plan.update(mm_per_page_point=borrowed, scale_basis="other_figures_on_page", scale_confirmed=False)
-            plan["notes"].append("縮尺は同じ頁のほかの断面の図から借りた（寸法は推奨にとどめる）")
+        elif borrowed.get(plan["kind"]):
+            plan.update(mm_per_page_point=borrowed[plan["kind"]], scale_basis="other_figures_on_page",
+                        scale_confirmed=False)
+            plan["notes"].append("縮尺は同じ頁の同じ種類のほかの図から借りた（寸法は推奨にとどめる）")
         else:
             plan.update(mm_per_page_point=None, scale_basis=None, scale_confirmed=False)
             plan["notes"].append("縮尺が決まらない（形は読むが寸法は人に聞く）")
     return plans
 
 
-def unread_sections(figures: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """断面と分かるのに読めない図（範囲の分からない断面・断面の題を含む種類の違う題の塊）。黙って落とさず質問にする"""
+def unread_sections(figures: list[dict[str, Any]], kinds: tuple[str, ...] = EMBEDDED_KINDS) -> list[dict[str, Any]]:
+    """読む種類と分かるのに読めない図（範囲の分からない図・読む種類の題を含む種類の違う題の塊）。黙って落とさず質問にする"""
     from src.services.reading.figures import figure_kind
 
     out = []
     for figure in figures:
-        if figure.get("kind") == "section" and not figure.get("bbox"):
+        if figure.get("kind") in kinds and not figure.get("bbox"):
             out.append(figure)
-        elif figure.get("kind") == "mixed" and any(figure_kind(t) == "section" for t in figure.get("titles") or []):
+        elif figure.get("kind") == "mixed" and any(figure_kind(t) in kinds for t in figure.get("titles") or []):
             out.append(figure)
     return out
+
+
+def whole_page_figure(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
+                      size: tuple[float, float], kinds: tuple[str, ...] = READ_KINDS) -> dict[str, Any] | None:
+    """独立した頁（断面図・詳細図・軸組図の頁）で、読む種類の図の範囲が 1 つも決まらない時に、表題欄を除いた頁の全体を
+    1 つの図にする。頁の種類は、図名の欄の文字（頁の題）の種類。題の欄が無い頁は、頁の図が全部同じ種類の範囲の
+    分からない図の時だけ（題の無い塊・伏図などがある頁では決めない＝伏図を断面として読まない）。決まらなければ None"""
+    from src.services.drawing_text_reading import page_title
+    from src.services.reading.figures import figure_kind, title_block_area
+
+    if any(f.get("kind") in kinds and f.get("bbox") for f in figures):
+        return None
+    missing = [f for f in figures if f.get("kind") in kinds and not f.get("bbox")]
+    title = page_title(words) if words else None
+    page_kind = figure_kind(title) if title else None
+    if page_kind in kinds:
+        kind = page_kind
+    elif title is None and missing and len(missing) == len(figures) and len({f["kind"] for f in missing}) == 1:
+        kind = missing[0]["kind"]
+    else:
+        return None
+    width, height = size
+    box = (0.0, 0.0, float(width), float(height))
+    area = title_block_area(words, size)
+    if area is not None:
+        if area[1] >= height / 2:
+            box = (0.0, 0.0, float(width), float(area[1]))
+        elif area[0] >= width / 2:
+            box = (0.0, 0.0, float(area[0]), float(height))
+    names = [f.get("title") for f in missing if f.get("title")]
+    return {"kind": kind, "title": title or "・".join(names) or None, "titles": names or None, "bbox": box,
+            "bbox_source": "whole_page", "title_source": "title_block" if title else "pdf_text",
+            "covers": len(missing)}
 
 
 def _crop_count(plan: dict[str, Any]) -> int:
@@ -264,9 +363,11 @@ def _crop_count(plan: dict[str, Any]) -> int:
 async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, Any]] | None, *,
                              visual_reader, figures: list[dict[str, Any]] | None = None,
                              max_crops: int = MAX_CROPS_PER_PAGE,
-                             budget_seconds: float = PAGE_BUDGET_SECONDS, ensure_active=None) -> dict[str, Any]:
-    """頁 1 枚の断面の図を全部読む。図の検出の結果（figures）を渡さなければ検出する。
-    返す形: {"page", "status", "figures": [読み方と結果], "candidates", "questions", "excluded"}（平らな一覧は図の題つき）"""
+                             budget_seconds: float = PAGE_BUDGET_SECONDS, ensure_active=None,
+                             kinds: tuple[str, ...] = EMBEDDED_KINDS, whole_page: bool = False) -> dict[str, Any]:
+    """頁 1 枚の kinds の種類の図を全部読む。図の検出の結果（figures）を渡さなければ検出する。whole_page が真なら、
+    独立した頁で範囲の決まらない図を、頁の全体で読む（`whole_page_figure`）。
+    返す形: {"page", "status", "figures": [読み方と結果], "candidates", "questions", "excluded"}（平らな一覧は図の題と種類つき）"""
     from src.services.reading.figures import figures_on_page
 
     out: dict[str, Any] = {"version": ROUTER_VERSION, "page": page, "status": "ok", "knowledge": _knowledge.stamp(),
@@ -282,8 +383,15 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
     except ValueError as exc:
         out.update(status="error", reason=str(exc))
         return out
-    plans = plan_page(figures, words, size)
-    for figure in unread_sections(figures):
+    whole = whole_page_figure(figures, words, size, kinds) if whole_page else None
+    if whole is not None:
+        figures = [f for f in figures if not (f.get("kind") in kinds and not f.get("bbox"))] + [whole]
+    plans = plan_page(figures, words, size, kinds)
+    if whole is not None:
+        for plan in plans:
+            if plan["figure_bbox"] == whole["bbox"]:
+                plan["notes"].append("図の範囲が決まらないので、表題欄を除いた頁の全体を 1 つの図として読む")
+    for figure in unread_sections(figures, kinds):
         reason = figure.get("reason") or ("種類の違う題が 1 つの塊に入った図（断面の範囲が分からない）"
                                           if figure.get("kind") == "mixed" else "図の範囲が分からない")
         out["figures"].append({"title": figure.get("title"), "titles": figure.get("titles"),
@@ -295,7 +403,7 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
                                               else None}})
     started, sent = time.monotonic(), 0
     for plan in plans:
-        entry = {key: plan[key] for key in ("title", "figure_bbox", "rotation", "grid_basis", "scale_basis",
+        entry = {key: plan[key] for key in ("kind", "title", "figure_bbox", "rotation", "grid_basis", "scale_basis",
                                             "mm_per_page_point", "scale_confirmed", "notes")}
         entry["scale"] = plan["scale"]
         entry["grids"] = [name for name in plan["grid_crops"]]
@@ -317,18 +425,20 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
         reading = await figure_reading.read_section_async(
             pdf_path, page, plan["figure_bbox"], plan["grid_crops"], visual_reader=visual_reader,
             mm_per_page_point=plan["mm_per_page_point"], words=words, rotation=plan["rotation"],
-            scale_confirmed=plan["scale_confirmed"])
+            scale_confirmed=plan["scale_confirmed"], figure_kind=plan["kind"])
         entry.update(status="read", grid_status=reading["grids"])
         for key in ("candidates", "questions", "excluded"):
             for item in reading[key]:
-                out[key].append({**item, "figure_title": plan["title"]})
+                out[key].append({**item, "figure_title": plan["title"], "figure_kind": plan["kind"]})
     return out
 
 
 async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: list[int] | None = None,
-                              words_by_page: dict[int, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
-    """図面 1 つの全頁（pages を渡せばその頁）の断面の図を読む（試験・道具・後の段の入口）。
-    文字の層の無い頁は読まずに理由を残す（画像だけの図面の図の検出は後の段）"""
+                              words_by_page: dict[int, list[dict[str, Any]]] | None = None,
+                              kinds: tuple[str, ...] = READ_KINDS) -> dict[str, Any]:
+    """図面 1 つの全頁（pages を渡せばその頁）の断面・詳細・軸組の図を読む（試験・道具・後の段の入口）。
+    独立した頁で図の範囲が決まらない時は頁の全体で読む。文字の層の無い頁は読まずに理由を残す（画像だけの図面の
+    図の検出は後の段）"""
     from src.services.watches.drawing_words import document_words
 
     with tempfile.TemporaryDirectory(prefix="cad-sections-src-") as directory:
@@ -347,11 +457,12 @@ async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: 
             if not words:
                 result["pages"][str(page)] = {"status": "skipped", "reason": "文字の層が無い頁"}
                 continue
-            read = await read_page_sections(path, page, words, visual_reader=visual_reader)
+            read = await read_page_sections(path, page, words, visual_reader=visual_reader, kinds=kinds,
+                                            whole_page=True)
             result["pages"][str(page)] = {k: read[k] for k in ("status", "figures") if k in read}
             for figure in read["figures"]:
                 if figure.get("status") == "read":
-                    result["readings"].append({"page": page, "title": figure["title"],
+                    result["readings"].append({"page": page, "title": figure["title"], "kind": figure["kind"],
                                                "knowledge_version": _knowledge.VERSION})
             for key in ("candidates", "questions", "excluded"):
                 result[key].extend({**item, "page": page} for item in read[key])
@@ -518,6 +629,13 @@ def _mm(value) -> str:
     return f"{round(float(value)):d}" if isinstance(value, (int, float)) else "?"
 
 
+def _across(item: dict[str, Any], prefix: str = "") -> str:
+    """形の横の幅の文（軸組図は通りに沿った長さ・断面図と詳細図は厚さ）"""
+    if f"{prefix}length_mm" in item:
+        return f"長さ {_mm(item.get(prefix + 'length_mm'))}"
+    return f"厚さ {_mm(item.get(prefix + 'thickness_mm'))}"
+
+
 def _where(item: dict[str, Any]) -> str:
     title = item.get("figure_title") or "断面の図"
     return f"{title}の通り {item['grid']}" if item.get("grid") else str(title)
@@ -541,14 +659,14 @@ def reading_lines(entry: dict[str, Any]) -> dict[str, Any]:
     lines: list[str] = []
     for c in candidates:
         name = figure_reading.KIND_NAMES.get(c.get("kind"), "壁")
-        lines.append(f"候補（確定前）: {_where(c)} に{name} 高さ {_mm(c.get('height_mm'))}・厚さ {_mm(c.get('thickness_mm'))}mm")
+        lines.append(f"候補（確定前）: {_where(c)} に{name} 高さ {_mm(c.get('height_mm'))}・{_across(c)}mm")
     for q in questions:
         reason = QUESTION_REASONS.get(q.get("reason"), str(q.get("reason") or "理由不明"))
         kind = figure_reading.KIND_NAMES.get(q.get("kind")) if q.get("kind") else None
         size = ""
-        if q.get("suggested_height_mm") is not None or q.get("suggested_thickness_mm") is not None:
-            size = (f"（推奨 高さ {_mm(q.get('suggested_height_mm'))}・"
-                    f"厚さ {_mm(q.get('suggested_thickness_mm'))}mm）")
+        if q.get("suggested_height_mm") is not None or q.get("suggested_thickness_mm") is not None \
+                or q.get("suggested_length_mm") is not None:
+            size = f"（推奨 高さ {_mm(q.get('suggested_height_mm'))}・{_across(q, 'suggested_')}mm）"
         detail = f"・{q['detail']}" if q.get("detail") and q.get("reason") == "figure_not_read" else ""
         lines.append(f"確かめが要る形: {_where(q)}{'の' + kind if kind else ''}・{reason}{detail}{size}")
     shown = lines[:MAX_DETAIL_LINES]

@@ -28,7 +28,7 @@ IMPLEMENTED = {
 # Entry points that exist for some steps only. Tests still marked pending keep
 # failing as "missing" until their own step lands (strict, as before).
 PARTIAL = {
-    "read_document": "src.services.reading.sections",  # W5 (5) embedded sections, 2026-11-28
+    "read_document": "src.services.reading.sections",  # W5 (5) embedded sections and (6) standalone pages, 2026-11-28
 }
 
 
@@ -293,7 +293,7 @@ def test_read_document_routes_embedded_section(w5_entry, framed_plan):
 
 
 # (6) Route standalone pages to figure-specific reading instead of ignoring them.
-@_pending
+# Landed 2026-11-28 (W5 (6), part 1: read_document routes section, detail and elevation pages).
 @pytest.mark.parametrize(
     "title,role", [("A-A断面図", "section"), ("基礎詳細図", "detail"), ("X1軸組図", "elevation")]
 )
