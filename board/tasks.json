@@ -443,10 +443,12 @@
    "conditions": [
     5
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/test-speed",
    "queue_file": "14-S14.md",
-   "assigned_at": "2026-11-28 16:40:01"
+   "assigned_at": "2026-11-28 16:40:01",
+   "done_at": "2026-11-28 17:50:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S14.md／枝 codex/test-speed の先端 e67a3caf3"
   },
   {
    "id": "G15",

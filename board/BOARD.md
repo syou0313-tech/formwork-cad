@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-28 17:45:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: running
+最終確認: 2026-11-28 17:50:01　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
@@ -10,7 +10,7 @@
 | 2 質問に答えるだけで帳票まで通る | S12・S13 | T-W5 | T-W7・T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
-| 5 枝が 1 本 | T-P0-clean | S14 | ― |
+| 5 枝が 1 本 | T-P0-clean・S14 | ― | ― |
 | 6 顧客が自力で使えた | ― | ― | T-W7・T-C11 |
 
 ## 一覧
@@ -33,7 +33,7 @@
 | G12 | P2 | formwork-guard | done | 退避の写しを WSL の外へ（W3-c） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G12.md／枝 codex/guard の先端 06da403bc |
 | G13 | P2 | formwork-guard | done | 隔離環境でのバックアップからの復旧の実演 | G12 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G13.md／枝 codex/guard の先端 43801e5b3 |
 | T-W3 | P2 | trunk | ready | W3 守りの設定（保守の窓 1 回・夜間） | G11, G12 | ― |  |
-| S14 | P2 | formwork-test-speed | assigned | 全体試験の時間を品質を落とさず縮める | ― | ― |  |
+| S14 | P2 | formwork-test-speed | done | 全体試験の時間を品質を落とさず縮める | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S14.md／枝 codex/test-speed の先端  |
 | G14 | P2 | formwork-guard | done | 署名の鍵・暗号の鍵の交換の手順の準備 | G11b | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G14.md／枝 codex/guard の先端 fec0b0ad3 |
 | T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3 | ― |  |
 | G16 | P3 | formwork-guard | done | W10 の依存と脆弱性の調べと更新の計画 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G16.md／枝 codex/guard の先端 fec0b0ad3 |
@@ -45,3 +45,4 @@
 ## 渡さなかった理由
 
 - formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
+- formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
