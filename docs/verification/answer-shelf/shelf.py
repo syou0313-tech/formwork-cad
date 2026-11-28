@@ -569,6 +569,12 @@ def _readable(text):
     return raw.decode("utf-8", "replace")
 
 
+def needs_evidence_registration(member):
+    """1 件ずつ根拠の登録が要る項目がある部材（frontend の readingReviewModel.ts の needsEvidenceRegistration と同じ）。"""
+    issues = (((member.get("input_status") or {}).get("evidence_review") or {}).get("issues") or [])
+    return any(issue.get("resolution_kind") != "typed_input" for issue in issues)
+
+
 def confirm_as_read(case, url, token, pid):
     """読取をそのまま確認済みにする（2026-11-21 C2 (3)・人の答えを入れない率）。製品は人が確認していない読取の部材を
     計算しない（積算の前の点検の INPUT_REVIEW_REQUIRED）ので、人の訂正なしの最小の操作＝読取確認の「まとめて確認」と同じ要求
@@ -583,7 +589,8 @@ def confirm_as_read(case, url, token, pid):
     project = json.loads(body)
     basis = project.get("quantity_basis") or "design"
     out = dict(default_level=default_level, set_aside=set_aside, verdicts=collections.Counter(),
-               requested=0, confirmed=0, failed=0, set_aside_count=0, set_aside_by_type=collections.Counter())
+               requested=0, confirmed=0, failed=0, set_aside_count=0, set_aside_by_type=collections.Counter(),
+               needs_evidence_by_type=collections.Counter())
     for floor in project.get("floors") or []:
         items, aside = [], []
         for member in floor.get("members") or []:
@@ -592,6 +599,13 @@ def confirm_as_read(case, url, token, pid):
             if verdict == "missing_dimensions" and set_aside:
                 aside.append(member)
             if verdict not in ("confirm", "confirm_with_default_level"):
+                continue
+            if needs_evidence_registration(member):
+                # 画面の「まとめて確認」（useProjectStore の confirmReadings）と同じく、1 件ずつ根拠の登録が要る部材は外して数える。
+                # 製品はこの部材の確認を断る（api/members.py の「…原図を確認してから確定してください」）ので、送ると階の一括が止まる
+                out["verdicts"]["needs_evidence"] += 1
+                out["verdicts"][verdict] -= 1
+                out["needs_evidence_by_type"][member.get("type")] += 1
                 continue
             review, seen = CT.review_for(member, basis, top)
             items.append({"member_id": member["id"], "changes": {"properties": {"input_review": review}},
@@ -613,7 +627,8 @@ def confirm_as_read(case, url, token, pid):
             out["set_aside_count"] += int(json.loads(body).get("updated_count") or 0)
             out["set_aside_by_type"].update(m.get("type") for m in chunk)
     assert out["failed"] == 0, f"まとめて確認で断られた部材が {out['failed']} 件: {json.dumps(out.get('failures'), ensure_ascii=False)[:900]}"
-    out["verdicts"], out["set_aside_by_type"] = dict(out["verdicts"]), dict(out["set_aside_by_type"])
+    out["verdicts"], out["set_aside_by_type"] = dict(+out["verdicts"]), dict(out["set_aside_by_type"])
+    out["needs_evidence_by_type"] = dict(out["needs_evidence_by_type"])
     return out
 
 

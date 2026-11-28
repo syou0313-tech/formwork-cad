@@ -22,12 +22,17 @@
 近い: 製品の形の枠を max(30pt, 形の長い辺の半分) だけ広げた中に、正解の文字の枠の中心がある。
 図への割り当て: 製品の図・形・質問の枠の中心が、黄金の図の枠の中にある（同じ図面・同じ頁）。
 
-使い方: python3 -I golden_score.py <truth-v1.json> <read-v1.json> <出力.json>
+使い方: python3 -I golden_score.py <truth-v1.json> <read-v1.json> <出力.json> [--history <読んだ製品の commit> [--note <文>]]
+  --history を付けると、3 つの数を答えの棚の記録（answer-shelf の results の履歴）へ 1 行足す（門が数を追う・板 T-G0 の (G)。
+  手で書かない）。形: {"at_utc","stamp","commit","mode":"golden","note","cases":[],"golden":{"correct_ratio","silent_drop",
+  "false_assert","targets"}}
 """
 from __future__ import annotations
 
+import datetime
 import json
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -240,12 +245,49 @@ def score(truth: dict[str, Any], reads: dict[str, Any]) -> dict[str, Any]:
             "figures": rows, "run": reads.get("run")}
 
 
+HISTORY = Path(__file__).resolve().parent.parent / "answer-shelf" / "results" / "history.jsonl"
+
+
+def history_line(result: dict[str, Any], commit: str, note: str | None, at: datetime.datetime) -> dict[str, Any]:
+    """答えの棚の履歴の 1 行（shelf.py の行と同じ at_utc・stamp・commit・mode・note・cases を持つ）。"""
+    total = result["total"]
+    return {"at_utc": at.isoformat(timespec="seconds"), "stamp": at.strftime("%Y%m%dT%H%M%SZ"), "commit": commit,
+            "mode": "golden", "note": note, "cases": [],
+            "golden": {"correct_ratio": total["correct_share"], "silent_drop": total["silently_dropped"],
+                       "false_assert": total["wrongly_asserted_upper"], "targets": total["values"],
+                       "score_version": result["score_version"]}}
+
+
+def append_history(path: Path, line: dict[str, Any]) -> None:
+    path.parent.mkdir(exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
 def main() -> int:
-    truth = json.loads(Path(sys.argv[1]).read_text())
-    reads = json.loads(Path(sys.argv[2]).read_text())
+    args = sys.argv[1:]
+    commit = note = None
+    if "--history" in args:
+        i = args.index("--history")
+        commit = args[i + 1]
+        del args[i:i + 2]
+        full = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], capture_output=True, text=True,
+                              cwd=Path(__file__).resolve().parent)
+        if full.returncode != 0:
+            raise SystemExit(f"知らない commit: {commit}")
+        commit = full.stdout.strip()
+    if "--note" in args:
+        i = args.index("--note")
+        note = args[i + 1]
+        del args[i:i + 2]
+    truth = json.loads(Path(args[0]).read_text())
+    reads = json.loads(Path(args[1]).read_text())
     result = score(truth, reads)
-    Path(sys.argv[3]).write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    Path(args[2]).write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print(json.dumps({"total": result["total"], "pages_not_read": result["pages_not_read"]}, ensure_ascii=False))
+    if commit:
+        append_history(HISTORY, history_line(result, commit, note, datetime.datetime.now(datetime.timezone.utc)))
+        print(f"記録: {HISTORY.name} に 1 行（mode golden）")
     return 0
 
 

@@ -122,6 +122,25 @@ class ScoreTest(unittest.TestCase):
         truth = {"pickup": PICKUP, "figures": [golden([t("寸法", 150, 1, 1)], status="確認待ち")]}
         self.assertEqual(gs.score(truth, {"reads": {}})["total"]["figures"], 0)
 
+    def test_history_line_has_the_gate_shape(self):
+        import datetime
+        import json
+        import tempfile
+        result = {"score_version": 1, "total": {"correct_share": 0.0055, "silently_dropped": 1608,
+                                                "wrongly_asserted_upper": 3, "values": 3269}}
+        at = datetime.datetime(2026, 11, 29, 0, 0, tzinfo=datetime.timezone.utc)
+        line = gs.history_line(result, "abc", "note", at)
+        self.assertEqual(set(line), {"at_utc", "stamp", "commit", "mode", "note", "cases", "golden"})
+        self.assertEqual((line["mode"], line["cases"], line["stamp"]), ("golden", [], "20261129T000000Z"))
+        self.assertEqual(line["golden"], {"correct_ratio": 0.0055, "silent_drop": 1608, "false_assert": 3,
+                                          "targets": 3269, "score_version": 1})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results" / "h.jsonl"
+            gs.append_history(path, line)
+            gs.append_history(path, line)
+            rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows, [line, line])
+
 
 if __name__ == "__main__":
     unittest.main()
