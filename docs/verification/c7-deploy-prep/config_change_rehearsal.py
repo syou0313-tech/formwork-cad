@@ -2,6 +2,7 @@
 import argparse
 import copy
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -10,7 +11,7 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-from config_change import Stack, run
+from config_change import KEY_FILE, Stack, read_key, run
 from production_rehearsal import fixture_values, require_lock
 
 HERE = Path(__file__).resolve().parent
@@ -85,7 +86,7 @@ def models(root):
     return previous, candidate
 
 
-def scenario(force_failure):
+def scenario(force_failure, install_signing_key=False):
     project = "fwguard10-" + uuid4().hex[:12]
     with tempfile.TemporaryDirectory(prefix=project + "-") as directory:
         root = Path(directory)
@@ -93,7 +94,21 @@ def scenario(force_failure):
                         ignore=shutil.ignore_patterns(".env*", "uploads", "__pycache__", ".pytest_cache"))
         (root / "app/uploads").mkdir()
         previous, candidate = models(root)
-        old = root / "active.json"
+        key_command = [sys.executable, str(ROOT / "scripts/secrets/signing_key.py")]
+        generation = []
+        if install_signing_key:
+            (root / KEY_FILE.parent).mkdir()
+            for expected in (0, 1):
+                result = subprocess.run(key_command + ["generate", "--root", str(root)], capture_output=True)
+                assert result.returncode == expected
+                generation.extend((result.stdout, result.stderr))
+            key = read_key(root / KEY_FILE)
+            for service in ("backend", "celery-worker"):
+                candidate["services"][service]["env_file"] = [
+                    *candidate["services"][service]["env_file"],
+                    {"path": "./" + KEY_FILE.as_posix(), "required": True},
+                ]
+        old = root / "docker-compose.dev.yml"
         new = root / "candidate.json"
         old_raw = json.dumps(previous)
         old.write_text(old_raw)
@@ -105,6 +120,8 @@ def scenario(force_failure):
         }))
         stack = Stack(root, old, project)
         base = [sys.executable, str(HERE / "c7_deploy.py"), "--config-change", "--plan", str(plan), "--isolated"]
+        if install_signing_key:
+            base.append("--install-signing-key")
         volume_names = set()
         try:
             for names in (("db", "redis"), ("backend",), ("celery-worker", "frontend", "ngrok")):
@@ -127,6 +144,35 @@ def scenario(force_failure):
             execution = subprocess.run(base + ["--execute"] + (["--fail-check"] if force_failure else []),
                                        capture_output=True, text=True)
             result = json.loads(execution.stdout)
+            if install_signing_key:
+                assert result["checks"]["signing_key_matches_local_file"]
+                assert read_key(root / KEY_FILE) == key
+                verify_result = subprocess.run(
+                    key_command + ["verify", "--root", str(root), "--project", project], capture_output=True
+                )
+                assert verify_result.returncode == int(force_failure)
+                runtime_logs = stack.compose(old, "logs", "--no-color", "backend", "celery-worker",
+                                             stderr=subprocess.STDOUT)
+                named_backup = Path(result["backup_directory"])
+                outputs = [*generation, planned.stdout.encode(), planned.stderr.encode(),
+                           execution.stdout.encode(), execution.stderr.encode(), runtime_logs,
+                           verify_result.stdout, verify_result.stderr, old.read_bytes(), new.read_bytes(),
+                           (named_backup / "compose.before").read_bytes(),
+                           (named_backup / "environment-names.json").read_bytes()]
+                # Keep the pattern and inspected output out of files and arguments.
+                for output in outputs:
+                    read_fd, write_fd = os.pipe()
+                    with os.fdopen(read_fd, "rb") as pattern, os.fdopen(write_fd, "wb") as writer:
+                        writer.write((key + "\n").encode())
+                        writer.close()
+                        leak = subprocess.run(
+                            ["rg", "-a", "-F", "-q", "-f", f"/proc/self/fd/{pattern.fileno()}"],
+                            input=output, pass_fds=(pattern.fileno(),), capture_output=True,
+                        )
+                    assert leak.returncode == 1
+                print(json.dumps({"scenario": "signing_key", "generation_exit": [0, 1],
+                                  "standalone_verify_exit": verify_result.returncode,
+                                  "rg_exit": 1, "scanned_outputs": len(outputs)}), flush=True)
             print(json.dumps({"scenario": "rollback" if force_failure else "success", "exit": execution.returncode,
                               **{k: v for k, v in result.items() if k != "backup_directory"}}, ensure_ascii=False),
                   flush=True)
@@ -165,10 +211,14 @@ def scenario(force_failure):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument("--install-signing-key", choices=("apply", "rollback"))
+    args = parser.parse_args()
     require_lock()
-    scenario(False)
-    scenario(True)
+    if args.install_signing_key:
+        scenario(args.install_signing_key == "rollback", install_signing_key=True)
+    else:
+        scenario(False)
+        scenario(True)
 
 
 if __name__ == "__main__":

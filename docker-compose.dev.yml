@@ -43,6 +43,8 @@ services:
         required: false
       - path: ./backend/.env.keys.local
         required: false
+      - path: ./backend/.env.jwt.local
+        required: true
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -78,6 +80,8 @@ services:
         required: false
       - path: ./backend/.env.keys.local
         required: false
+      - path: ./backend/.env.jwt.local
+        required: true
     build:
       context: ./backend
       dockerfile: Dockerfile

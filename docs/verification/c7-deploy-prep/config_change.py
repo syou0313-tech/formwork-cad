@@ -8,6 +8,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from email.message import Message
@@ -15,6 +16,9 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/secrets"))
+from signing_key import KEY_FILE, read_key, verify as verify_signing_key
 
 REQUIRED = {"DATABASE_URL", "REDIS_URL", "JWT_SECRET_KEY", "CORS_ORIGINS"}
 ORDER = ("db", "redis", "backend", "celery-worker", "frontend")
@@ -52,8 +56,8 @@ def atomic_write(path, data, mode):
             pending.unlink(missing_ok=True)
 
 
-def transition(before, after, dotenv_names=None):
-    """Only tighten existing ports and switch the two Python services to production mode."""
+def transition(before, after, dotenv_names=None, *, signing_key=None):
+    """Allow the planned loopback, production mode and optional signing key changes."""
     old, new = copy.deepcopy(before), copy.deepcopy(after)
     touched = set()
     dotenv_names = dotenv_names or {}
@@ -68,9 +72,13 @@ def transition(before, after, dotenv_names=None):
             missing = {name for name in REQUIRED if not (env.get(name) if name in env else name in provided)}
             require(not missing, service + " requires environment names: " + ", ".join(sorted(missing)))
             require(str(env.get("DEBUG")).lower() == "false", service + " requires DEBUG=false")
-            if env != previous["environment"]:
+            if signing_key is not None or env != previous["environment"]:
                 touched.add(service)
+            if signing_key is not None:
+                require(env.get("JWT_SECRET_KEY") == signing_key, service + " signing key differs from local file")
             for definition in (previous, candidate):
+                if signing_key is not None:
+                    definition["environment"].pop("JWT_SECRET_KEY", None)
                 definition["environment"].pop("DEBUG", None)
                 definition["environment"].pop("CORS_ORIGINS", None)
         if service in PORT_SERVICES:
@@ -83,7 +91,7 @@ def transition(before, after, dotenv_names=None):
             for port in (old_port, new_port):
                 port.pop("host_ip", None)
             require(old_port == new_port, service + " port number or protocol changed")
-    require(old == new, "definitions differ outside DEBUG, CORS_ORIGINS and the four port bindings")
+    require(old == new, "definitions differ outside the permitted configuration changes")
     require(touched, "no configuration changes")
     return [name for name in ORDER if name in touched], names
 
@@ -148,6 +156,17 @@ class Stack:
                         or (name == "POSTGRES_PASSWORD" and value == "postgres"),
                         "use an external environment file for " + name)
 
+
+    def check_signing_key_source(self, active, candidate, key_path):
+        before, after = [self.model(path, "--no-interpolate", "--no-env-resolution")["services"]
+                         for path in (active, candidate)]
+        entry = {"path": str(key_path), "required": True}
+        for service in before:
+            old = before[service].get("env_file", [])
+            new = after[service].get("env_file", [])
+            expected = old + [entry] if service in APP else old
+            require(not any(item["path"] == str(key_path) for item in old) and new == expected,
+                    service + " has an unexpected signing key file definition")
 
     def exec(self, service, *args, **kwargs):
         return self.compose(self.active, "exec", "-T", service, *args, **kwargs)
@@ -219,7 +238,7 @@ import hashlib, json
 from src.config import settings
 fields = ('DATABASE_URL', 'REDIS_URL', 'JWT_SECRET_KEY', 'SECRET_ENCRYPTION_KEY',
           'ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY_EXPIRES_AT', 'GEMINI_API_KEY', 'AI_PROVIDER', 'SQL_ECHO')
-print(json.dumps([hashlib.sha256(str(getattr(settings, name)).encode()).hexdigest() for name in fields]))
+print(json.dumps({name: hashlib.sha256(str(getattr(settings, name)).encode()).hexdigest() for name in fields}))
 """
         return [json.loads(self.exec(name, "python", "-c", code).splitlines()[-1]) for name in APP]
 
@@ -307,12 +326,19 @@ def storage_signature(row):
     return row["image"], mounts
 
 
-def checks(stack, model, previous, touched, baseline, production, c7_base):
+def checks(stack, model, previous, touched, baseline, production, c7_base, *, signing_key=None):
     state = stack.state()
     ports = port_matches(model, state) and (stack.isolated or port_matches(model, state, effective=True))
     http = status_map(stack, model)
     idle, roundtrip = worker(stack)
     target_settings = [stack.settings(name) for name in APP]
+    current = stack.fingerprints()
+    expected = baseline["fingerprints"]
+    if signing_key is not None:
+        current, expected = [
+            [{name: value for name, value in row.items() if name != "JWT_SECRET_KEY"} for row in fingerprints]
+            for fingerprints in (current, expected)
+        ]
     output = {
         "ports": ports,
         "running": set(state) == set(previous) and all(row["running"] for row in state.values()),
@@ -323,7 +349,7 @@ def checks(stack, model, previous, touched, baseline, production, c7_base):
         "table_counts_and_schema": stack.database() == baseline["database"],
         "redis_ping_and_keys": stack.redis("PING") == "PONG" and stack.persistent_redis_counts() == baseline["redis"],
         "worker_idle": idle,
-        "credentials_and_endpoints_unchanged": stack.fingerprints() == baseline["fingerprints"],
+        "credentials_and_endpoints_unchanged": current == expected,
         "worker_roundtrip": roundtrip,
         "effective_debug_and_required_names": (
             all(row == [False, sorted(REQUIRED), True] for row in target_settings) if production
@@ -331,6 +357,10 @@ def checks(stack, model, previous, touched, baseline, production, c7_base):
         "health_and_api_docs": (http == {"/api/health": 200, "/docs": 404, "/openapi.json": 404, "/redoc": 404}
                                 if production else http == baseline["http"]),
     }
+    if signing_key is not None:
+        output["signing_key_matches_local_file"] = verify_signing_key(
+            [*stack.base, "-f", str(stack.active)], signing_key
+        )
     if production:
         output["secure_cookie_policy"] = stack.exec(
             "backend", "python", "-c",
@@ -359,6 +389,11 @@ def checks(stack, model, previous, touched, baseline, production, c7_base):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def shared_encryption_key(fingerprints):
+    api, worker = (row["SECRET_ENCRYPTION_KEY"] for row in fingerprints)
+    return api == worker and api != digest(b"")
 
 
 def mounted_dotenv(model):
@@ -396,6 +431,14 @@ def execute(args, c7_base, report):
     stack.check_source_credentials(active)
     stack.check_source_credentials(candidate)
     before_raw, after_raw = active.read_bytes(), candidate.read_bytes()
+    signing_key = None
+    if args.install_signing_key:
+        key_path = root / KEY_FILE
+        stack.check_signing_key_source(active, candidate, key_path)
+        try:
+            signing_key = read_key(key_path)
+        except (OSError, ValueError):
+            raise Refused("signing key file is missing or invalid") from None
     before, after = stack.model(active), stack.model(candidate)
     if args.isolated:
         require(all(network.get("internal") and not network.get("external")
@@ -408,7 +451,7 @@ def execute(args, c7_base, report):
                         for definition in before["services"].values()),
                 "isolated Compose requires internal networks and its own containers and volumes")
     dotenv_names, dotenv_digests = mounted_dotenv(before)
-    touched, names = transition(before, after, dotenv_names)
+    touched, names = transition(before, after, dotenv_names, signing_key=signing_key)
     report.update(recreate=touched, stop=list(APP),
                   estimated_stop_seconds=plan["estimated_stop_seconds"],
                   definition_sha256={"before": digest(before_raw), "after": digest(after_raw)},
@@ -452,6 +495,13 @@ def execute(args, c7_base, report):
                 "fingerprints": stack.fingerprints()}
     require(len(baseline["database"][1]) == 1 and baseline["http"]["/api/health"] == 200
             and stack.redis("PING") == "PONG", "baseline is unhealthy")
+
+    def check_encryption_dependency():
+        if signing_key is not None and not shared_encryption_key(baseline["fingerprints"]):
+            require(stack.sql("-c", "SELECT count(*) FROM organization_settings") == ["0"],
+                    "saved settings require a separate shared encryption key before signing key cutover")
+
+    check_encryption_dependency()
     report["baseline_counts"] = baseline["database"][0]
     mode = active.stat().st_mode & 0o777
     folder = Path(tempfile.mkdtemp(prefix="config-change-", dir=Path(plan["backup_directory"]).resolve(strict=True)))
@@ -487,6 +537,7 @@ def execute(args, c7_base, report):
         require(worker(stack, "celery-worker", roundtrip=False)[0], "worker became busy during shutdown")
         stack.compose(active, "stop", "celery-worker", timeout=90)
         require(stack.database() == baseline["database"], "database changed since baseline")
+        check_encryption_dependency()
         require(stack.model(active) == before and stack.model(candidate) == after
                 and mounted_dotenv(before)[1] == dotenv_digests, "configuration inputs changed before cutover")
         if "redis" in touched:
@@ -496,9 +547,11 @@ def execute(args, c7_base, report):
         stack.restart(touched)
 
     def verify():
+        if signing_key is not None:
+            require(read_key(key_path) == signing_key, "signing key file changed during cutover")
         require(stack.model(active) == after and mounted_dotenv(before)[1] == dotenv_digests,
                 "configuration inputs changed during cutover")
-        results = checks(stack, after, previous, touched, baseline, True, public)
+        results = checks(stack, after, previous, touched, baseline, True, public, signing_key=signing_key)
         if args.fail_check:
             results["health_and_api_docs"] = False
         return results
@@ -522,6 +575,7 @@ def main(argv, c7_base):
     parser = argparse.ArgumentParser(description="Plan or apply a configuration-only Compose change")
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--execute", action="store_true", help="perform the planned change")
+    parser.add_argument("--install-signing-key", action="store_true", help="verify the planned local signing key change")
     parser.add_argument("--isolated", action="store_true", help="use a fwguard10-* Compose project")
     parser.add_argument("--fail-check", action="store_true", help="force one postcheck failure in isolation")
     args = parser.parse_args(argv)
