@@ -1,0 +1,470 @@
+[
+  {
+    "members": [
+      {
+        "is_anchor": true,
+        "pickup_order": 1,
+        "confidence": 0.95,
+        "type": "FND",
+        "name": "F1",
+        "width": 1.5,
+        "depth": 1.5,
+        "height": 0.6,
+        "relative_x": 0.0,
+        "relative_y": 0.0,
+        "grid_x": "X2",
+        "grid_y": "Y1",
+        "grid_location": "X2-Y1",
+        "bbox_2d": [
+          0.69,
+          0.62,
+          0.75,
+          0.7
+        ],
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.6,
+            "datum": "floor"
+          },
+          "placement": {
+            "grid_x": "X2",
+            "grid_y": "Y1"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 1.5,
+              "depth": 1.5,
+              "height": 0.6
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 2,
+        "confidence": 0.95,
+        "type": "FND",
+        "name": "F1",
+        "width": 1.5,
+        "depth": 1.5,
+        "height": 0.6,
+        "relative_x": -7.0,
+        "relative_y": 0.0,
+        "grid_x": "X1",
+        "grid_y": "Y1",
+        "grid_location": "X1-Y1",
+        "bbox_2d": [
+          0.25,
+          0.62,
+          0.31,
+          0.7
+        ],
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.6,
+            "datum": "floor"
+          },
+          "placement": {
+            "grid_x": "X1",
+            "grid_y": "Y1"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 1.5,
+              "depth": 1.5,
+              "height": 0.6
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 3,
+        "confidence": 0.95,
+        "type": "FND",
+        "name": "F1",
+        "width": 1.5,
+        "depth": 1.5,
+        "height": 0.6,
+        "relative_x": 0.0,
+        "relative_y": 6.0,
+        "grid_x": "X2",
+        "grid_y": "Y2",
+        "grid_location": "X2-Y2",
+        "bbox_2d": [
+          0.69,
+          0.22,
+          0.75,
+          0.3
+        ],
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.6,
+            "datum": "floor"
+          },
+          "placement": {
+            "grid_x": "X2",
+            "grid_y": "Y2"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 1.5,
+              "depth": 1.5,
+              "height": 0.6
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 4,
+        "confidence": 0.95,
+        "type": "FND",
+        "name": "F1",
+        "width": 1.5,
+        "depth": 1.5,
+        "height": 0.6,
+        "relative_x": -7.0,
+        "relative_y": 6.0,
+        "grid_x": "X1",
+        "grid_y": "Y2",
+        "grid_location": "X1-Y2",
+        "bbox_2d": [
+          0.25,
+          0.22,
+          0.31,
+          0.3
+        ],
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.6,
+            "datum": "floor"
+          },
+          "placement": {
+            "grid_x": "X1",
+            "grid_y": "Y2"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 1.5,
+              "depth": 1.5,
+              "height": 0.6
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 5,
+        "confidence": 0.95,
+        "type": "FGB",
+        "name": "FG1",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 0.8,
+        "from_grid": "X1",
+        "to_grid": "X2",
+        "direction": "X",
+        "relative_x": -3.5,
+        "relative_y": 0.0,
+        "bbox_2d": [
+          0.31,
+          0.64,
+          0.69,
+          0.68
+        ],
+        "grid_y": "Y1",
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.1,
+            "datum": "floor"
+          },
+          "placement": {
+            "from_grid": "X1",
+            "to_grid": "X2",
+            "direction": "X",
+            "grid_y": "Y1"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 0.4,
+              "depth": null,
+              "height": 0.8
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 6,
+        "confidence": 0.95,
+        "type": "FGB",
+        "name": "FG1",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 0.8,
+        "from_grid": "X1",
+        "to_grid": "X2",
+        "direction": "X",
+        "relative_x": -3.5,
+        "relative_y": 6.0,
+        "bbox_2d": [
+          0.31,
+          0.24,
+          0.69,
+          0.28
+        ],
+        "grid_y": "Y2",
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.1,
+            "datum": "floor"
+          },
+          "placement": {
+            "from_grid": "X1",
+            "to_grid": "X2",
+            "direction": "X",
+            "grid_y": "Y2"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 0.4,
+              "depth": null,
+              "height": 0.8
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 7,
+        "confidence": 0.95,
+        "type": "FGB",
+        "name": "FG1",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 0.8,
+        "from_grid": "Y1",
+        "to_grid": "Y2",
+        "direction": "Y",
+        "relative_x": -7.0,
+        "relative_y": 3.0,
+        "bbox_2d": [
+          0.26,
+          0.3,
+          0.3,
+          0.62
+        ],
+        "grid_x": "X1",
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.1,
+            "datum": "floor"
+          },
+          "placement": {
+            "from_grid": "Y1",
+            "to_grid": "Y2",
+            "direction": "Y",
+            "grid_x": "X1"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 0.4,
+              "depth": null,
+              "height": 0.8
+            }
+          ],
+          "unresolved_fields": []
+        }
+      },
+      {
+        "is_anchor": false,
+        "pickup_order": 8,
+        "confidence": 0.95,
+        "type": "FGB",
+        "name": "FG1",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 0.8,
+        "from_grid": "Y1",
+        "to_grid": "Y2",
+        "direction": "Y",
+        "relative_x": 0.0,
+        "relative_y": 3.0,
+        "bbox_2d": [
+          0.7,
+          0.3,
+          0.74,
+          0.62
+        ],
+        "grid_x": "X2",
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.1,
+            "datum": "floor"
+          },
+          "placement": {
+            "from_grid": "Y1",
+            "to_grid": "Y2",
+            "direction": "Y",
+            "grid_x": "X2"
+          },
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 0.4,
+              "depth": null,
+              "height": 0.8,
+              "top_m": -0.1
+            }
+          ],
+          "unresolved_fields": []
+        }
+      }
+    ],
+    "page_type": "FLOOR_PLAN",
+    "page_type_reason": "基礎伏図",
+    "building_dimensions": {
+      "width": 7.0,
+      "depth": 6.0,
+      "grid_spacings_x": [
+        7.0
+      ],
+      "grid_spacings_y": [
+        6.0
+      ],
+      "grid_labels_x": [
+        {
+          "label": "X1",
+          "position": 0.0
+        },
+        {
+          "label": "X2",
+          "position": 7.0
+        }
+      ],
+      "grid_labels_y": [
+        {
+          "label": "Y1",
+          "position": 0.0
+        },
+        {
+          "label": "Y2",
+          "position": 6.0
+        }
+      ]
+    },
+    "scale_info": {
+      "unit": "mm",
+      "scale": "1/100"
+    }
+  },
+  {
+    "members": [
+      {
+        "type": "SLB",
+        "name": "S1",
+        "is_anchor": true,
+        "pickup_order": 1,
+        "confidence": 0.95,
+        "width": 4.0,
+        "depth": 3.0,
+        "height": 0.15,
+        "relative_x": 0.0,
+        "relative_y": 0.0,
+        "bbox_2d": [
+          0.32,
+          0.32,
+          0.68,
+          0.6
+        ],
+        "properties": {
+          "on_ground": true
+        },
+        "input_evidence": {
+          "version": 1,
+          "level": {
+            "reference": "top",
+            "value_m": -0.1,
+            "datum": "floor"
+          },
+          "placement": {},
+          "dimension_candidates": [
+            {
+              "basis": "design",
+              "width": 4.0,
+              "depth": 3.0,
+              "height": 0.15
+            }
+          ],
+          "unresolved_fields": []
+        }
+      }
+    ],
+    "page_type": "FLOOR_PLAN",
+    "page_type_reason": "土間伏図",
+    "building_dimensions": {
+      "width": 7.0,
+      "depth": 6.0,
+      "grid_spacings_x": [
+        7.0
+      ],
+      "grid_spacings_y": [
+        6.0
+      ],
+      "grid_labels_x": [
+        {
+          "label": "X1",
+          "position": 0.0
+        },
+        {
+          "label": "X2",
+          "position": 7.0
+        }
+      ],
+      "grid_labels_y": [
+        {
+          "label": "Y1",
+          "position": 0.0
+        },
+        {
+          "label": "Y2",
+          "position": 6.0
+        }
+      ]
+    },
+    "scale_info": {
+      "unit": "mm",
+      "scale": "1/100"
+    }
+  }
+]
