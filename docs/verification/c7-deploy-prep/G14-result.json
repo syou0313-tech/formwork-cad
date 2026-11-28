@@ -1,0 +1,128 @@
+{
+  "scope": "isolated internal network with synthetic settings and keys",
+  "runs": {
+    "encryption-apply": {
+      "rehearsal_exit": 0,
+      "cutover_exit": 0,
+      "maintenance_seconds": 38.7,
+      "recreated_services": [
+        "backend",
+        "celery-worker"
+      ],
+      "checks": {
+        "ports": true,
+        "running": true,
+        "images_and_mounts": true,
+        "unaffected_containers": true,
+        "table_counts_and_schema": true,
+        "redis_ping_and_keys": true,
+        "worker_idle": true,
+        "credentials_and_endpoints_unchanged": true,
+        "worker_roundtrip": true,
+        "effective_debug_and_required_names": true,
+        "health_and_api_docs": true,
+        "encryption_key_matches_local_file": true,
+        "frontend_proxy_and_login": true
+      },
+      "owned_docker_resources_remaining": 0,
+      "rotation_counts": {
+        "changed": 2,
+        "verified": 2
+      },
+      "settings_readable_per_service": 2,
+      "scanned_without_generated_key": 10
+    },
+    "encryption-rollback": {
+      "rehearsal_exit": 0,
+      "cutover_exit": 1,
+      "maintenance_seconds": 65.64,
+      "recreated_services": [
+        "backend",
+        "celery-worker"
+      ],
+      "checks": {
+        "ports": true,
+        "running": true,
+        "images_and_mounts": true,
+        "unaffected_containers": true,
+        "table_counts_and_schema": true,
+        "redis_ping_and_keys": true,
+        "worker_idle": true,
+        "credentials_and_endpoints_unchanged": true,
+        "worker_roundtrip": true,
+        "effective_debug_and_required_names": true,
+        "health_and_api_docs": false,
+        "encryption_key_matches_local_file": true,
+        "frontend_proxy_and_login": true
+      },
+      "owned_docker_resources_remaining": 0,
+      "rotation_counts": {
+        "changed": 2,
+        "verified": 2
+      },
+      "settings_readable_per_service": 2,
+      "scanned_without_generated_key": 10,
+      "rollback_counts": {
+        "changed": 2,
+        "verified": 2
+      },
+      "rollback_checks": {
+        "ports": true,
+        "running": true,
+        "images_and_mounts": true,
+        "unaffected_containers": true,
+        "table_counts_and_schema": true,
+        "redis_ping_and_keys": true,
+        "worker_idle": true,
+        "credentials_and_endpoints_unchanged": true,
+        "worker_roundtrip": true,
+        "effective_debug_and_required_names": true,
+        "health_and_api_docs": true,
+        "frontend_proxy_and_login": true
+      }
+    },
+    "signing-apply": {
+      "rehearsal_exit": 0,
+      "cutover_exit": 0,
+      "maintenance_seconds": 39.3,
+      "recreated_services": [
+        "backend",
+        "celery-worker"
+      ],
+      "checks": {
+        "ports": true,
+        "running": true,
+        "images_and_mounts": true,
+        "unaffected_containers": true,
+        "table_counts_and_schema": true,
+        "redis_ping_and_keys": true,
+        "worker_idle": true,
+        "credentials_and_endpoints_unchanged": true,
+        "worker_roundtrip": true,
+        "effective_debug_and_required_names": true,
+        "health_and_api_docs": true,
+        "signing_key_matches_local_file": true,
+        "secure_cookie_policy": true,
+        "cors_allowed": true,
+        "cors_unlisted_rejected": true,
+        "frontend_proxy_and_login": true
+      },
+      "owned_docker_resources_remaining": 0,
+      "old_access_status": 401,
+      "old_refresh_status": 401,
+      "new_login_status": 200,
+      "new_projects_status": 200,
+      "settings_readable_per_service": 2,
+      "scanned_without_generated_key": 15
+    }
+  },
+  "backend_tests": {
+    "exit": 0,
+    "targets": [
+      "tests/test_key_rotation.py",
+      "tests/test_auth_revocation.py"
+    ],
+    "summary": "45 passed, 2 warnings in 31.36s",
+    "cleaned": true
+  }
+}

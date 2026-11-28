@@ -7,6 +7,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,9 +17,12 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/secrets"))
 from signing_key import KEY_FILE, read_key, verify as verify_signing_key
+
+ENCRYPTION_FILE = Path("backend/.env.encryption.local")
 
 REQUIRED = {"DATABASE_URL", "REDIS_URL", "JWT_SECRET_KEY", "CORS_ORIGINS"}
 ORDER = ("db", "redis", "backend", "celery-worker", "frontend")
@@ -56,8 +60,8 @@ def atomic_write(path, data, mode):
             pending.unlink(missing_ok=True)
 
 
-def transition(before, after, dotenv_names=None, *, signing_key=None):
-    """Allow the planned loopback, production mode and optional signing key changes."""
+def transition(before, after, dotenv_names=None, *, signing_key=None, encryption_key=None):
+    """Allow either the planned configuration cutover or an encryption-only change."""
     old, new = copy.deepcopy(before), copy.deepcopy(after)
     touched = set()
     dotenv_names = dotenv_names or {}
@@ -69,19 +73,26 @@ def transition(before, after, dotenv_names=None, *, signing_key=None):
         provided = dotenv_names.get(service, set())
         if service in APP:
             env = candidate["environment"]
-            missing = {name for name in REQUIRED if not (env.get(name) if name in env else name in provided)}
-            require(not missing, service + " requires environment names: " + ", ".join(sorted(missing)))
-            require(str(env.get("DEBUG")).lower() == "false", service + " requires DEBUG=false")
-            if signing_key is not None or env != previous["environment"]:
+            if encryption_key is None:
+                missing = {name for name in REQUIRED if not (env.get(name) if name in env else name in provided)}
+                require(not missing, service + " requires environment names: " + ", ".join(sorted(missing)))
+                require(str(env.get("DEBUG")).lower() == "false", service + " requires DEBUG=false")
+            if signing_key is not None or encryption_key is not None or env != previous["environment"]:
                 touched.add(service)
             if signing_key is not None:
                 require(env.get("JWT_SECRET_KEY") == signing_key, service + " signing key differs from local file")
+            if encryption_key is not None:
+                require(env.get("SECRET_ENCRYPTION_KEY") == encryption_key,
+                        service + " encryption key differs from local file")
             for definition in (previous, candidate):
+                if encryption_key is not None:
+                    definition["environment"].pop("SECRET_ENCRYPTION_KEY", None)
                 if signing_key is not None:
                     definition["environment"].pop("JWT_SECRET_KEY", None)
-                definition["environment"].pop("DEBUG", None)
-                definition["environment"].pop("CORS_ORIGINS", None)
-        if service in PORT_SERVICES:
+                if encryption_key is None:
+                    definition["environment"].pop("DEBUG", None)
+                    definition["environment"].pop("CORS_ORIGINS", None)
+        if service in PORT_SERVICES and encryption_key is None:
             old_ports, new_ports = previous.pop("ports", []), candidate.pop("ports", [])
             require(len(old_ports) == len(new_ports) == 1, service + " requires one existing port")
             old_port, new_port = old_ports[0], new_ports[0]
@@ -157,7 +168,7 @@ class Stack:
                         "use an external environment file for " + name)
 
 
-    def check_signing_key_source(self, active, candidate, key_path):
+    def check_key_source(self, active, candidate, key_path):
         before, after = [self.model(path, "--no-interpolate", "--no-env-resolution")["services"]
                          for path in (active, candidate)]
         entry = {"path": str(key_path), "required": True}
@@ -166,7 +177,7 @@ class Stack:
             new = after[service].get("env_file", [])
             expected = old + [entry] if service in APP else old
             require(not any(item["path"] == str(key_path) for item in old) and new == expected,
-                    service + " has an unexpected signing key file definition")
+                    service + " has an unexpected key file definition")
 
     def exec(self, service, *args, **kwargs):
         return self.compose(self.active, "exec", "-T", service, *args, **kwargs)
@@ -326,7 +337,7 @@ def storage_signature(row):
     return row["image"], mounts
 
 
-def checks(stack, model, previous, touched, baseline, production, c7_base, *, signing_key=None):
+def checks(stack, model, previous, touched, baseline, production, c7_base, *, signing_key=None, encryption_key=None):
     state = stack.state()
     ports = port_matches(model, state) and (stack.isolated or port_matches(model, state, effective=True))
     http = status_map(stack, model)
@@ -334,9 +345,12 @@ def checks(stack, model, previous, touched, baseline, production, c7_base, *, si
     target_settings = [stack.settings(name) for name in APP]
     current = stack.fingerprints()
     expected = baseline["fingerprints"]
-    if signing_key is not None:
+    changed_key = ("JWT_SECRET_KEY" if signing_key is not None else
+                   "SECRET_ENCRYPTION_KEY" if encryption_key is not None else None)
+    running_fingerprints = current
+    if changed_key:
         current, expected = [
-            [{name: value for name, value in row.items() if name != "JWT_SECRET_KEY"} for row in fingerprints]
+            [{name: value for name, value in row.items() if name != changed_key} for row in fingerprints]
             for fingerprints in (current, expected)
         ]
     output = {
@@ -360,6 +374,11 @@ def checks(stack, model, previous, touched, baseline, production, c7_base, *, si
     if signing_key is not None:
         output["signing_key_matches_local_file"] = verify_signing_key(
             [*stack.base, "-f", str(stack.active)], signing_key
+        )
+    if encryption_key is not None:
+        expected_digest = digest(encryption_key.encode())
+        output["encryption_key_matches_local_file"] = all(
+            row["SECRET_ENCRYPTION_KEY"] == expected_digest for row in running_fingerprints
         )
     if production:
         output["secure_cookie_policy"] = stack.exec(
@@ -394,6 +413,73 @@ def digest(data):
 def shared_encryption_key(fingerprints):
     api, worker = (row["SECRET_ENCRYPTION_KEY"] for row in fingerprints)
     return api == worker and api != digest(b"")
+
+
+def read_encryption_key(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        require(stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+                and info.st_uid == os.getuid(), "encryption key file must be private")
+        match = re.fullmatch(rb"SECRET_ENCRYPTION_KEY=([0-9a-f]{64})\n", handle.read(256))
+    require(match is not None, "encryption key file must contain only the new encryption setting")
+    return match[1].decode("ascii")
+
+
+# Run with the old definition, including its application image and effective settings.
+# The new key and expected fingerprints arrive only on stdin.
+ROTATION_PROBE = """
+import hashlib, json, os, sys
+from urllib.parse import urlsplit
+from src.config import settings
+from src.core.key_rotation import main
+
+new, old_digest, url_digest, database = json.load(sys.stdin)
+old = settings.SECRET_ENCRYPTION_KEY or settings.JWT_SECRET_KEY
+url = settings.DATABASE_URL
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+target = urlsplit(url)
+if (digest(old) != old_digest or digest(url) != url_digest or
+        target.hostname != 'db' or target.port != 5432 or target.path != '/' + database or
+        target.query or target.fragment):
+    raise SystemExit(2)
+os.environ.update(ROTATION_OLD_KEY=old, ROTATION_NEW_KEY=new, ROTATION_DATABASE_URL=url)
+raise SystemExit(main())
+"""
+
+
+class RotationCleanupFailed(RuntimeError):
+    pass
+
+
+def encryption_rotation(stack, definition, key, old_digest, url_digest, database, expected_count, *flags):
+    name = "fw-key-rotation-" + uuid4().hex
+    try:
+        output = stack.compose(
+            definition, "run", "--rm", "--no-deps", "-T", "--interactive", "--pull", "never",
+            "--name", name, "--entrypoint", "python", "backend", "-c", ROTATION_PROBE,
+            "--expected-count", str(expected_count), *flags,
+            input=json.dumps([key, old_digest, url_digest, database]).encode(), timeout=150,
+        )
+    except (Exception, KeyboardInterrupt):
+        # A terminated Compose client can leave its container running. Confirm removal
+        # before the transaction may attempt the reverse operation.
+        try:
+            listed = run(["docker", "ps", "-aq", "--filter", f"name=^/{name}$"]).strip()
+            if listed:
+                run(["docker", "rm", "-f", name])
+        except (Exception, KeyboardInterrupt):
+            raise RotationCleanupFailed from None
+        raise
+    return json.loads(output)
+
+
+def require_rotation_state(result, count, *, rotated):
+    require(result["total"] == result["verified"] == count
+            and result["source_count"] == (0 if rotated else count)
+            and result["target_count"] == (count if rotated else 0),
+            "saved setting rotation counts did not match the expected state")
 
 
 def mounted_dotenv(model):
@@ -434,11 +520,19 @@ def execute(args, c7_base, report):
     signing_key = None
     if args.install_signing_key:
         key_path = root / KEY_FILE
-        stack.check_signing_key_source(active, candidate, key_path)
+        stack.check_key_source(active, candidate, key_path)
         try:
             signing_key = read_key(key_path)
         except (OSError, ValueError):
             raise Refused("signing key file is missing or invalid") from None
+    encryption_key = None
+    if args.rotate_encryption_key:
+        encryption_path = root / ENCRYPTION_FILE
+        stack.check_key_source(active, candidate, encryption_path)
+        try:
+            encryption_key = read_encryption_key(encryption_path)
+        except OSError:
+            raise Refused("encryption key file cannot be read") from None
     before, after = stack.model(active), stack.model(candidate)
     if args.isolated:
         require(all(network.get("internal") and not network.get("external")
@@ -451,13 +545,16 @@ def execute(args, c7_base, report):
                         for definition in before["services"].values()),
                 "isolated Compose requires internal networks and its own containers and volumes")
     dotenv_names, dotenv_digests = mounted_dotenv(before)
-    touched, names = transition(before, after, dotenv_names, signing_key=signing_key)
+    touched, names = transition(before, after, dotenv_names, signing_key=signing_key,
+                                encryption_key=encryption_key)
     report.update(recreate=touched, stop=list(APP),
                   estimated_stop_seconds=plan["estimated_stop_seconds"],
                   definition_sha256={"before": digest(before_raw), "after": digest(after_raw)},
                   required_environment_names=sorted(REQUIRED))
     require(type(plan["estimated_stop_seconds"]) in (int, float) and 0 < plan["estimated_stop_seconds"] < 3600,
             "measured maintenance estimate is required in plan")
+    if encryption_key is not None:
+        report["encryption_rotation"] = True
     if not args.execute:
         return 0
     if not args.isolated:
@@ -465,6 +562,9 @@ def execute(args, c7_base, report):
         require(evidence["definition_sha256"] == report["definition_sha256"]
                 and all(evidence[name] is True for name in ("restored_copy", "apply_verified", "rollback_verified")),
                 "matching restored-copy rehearsal evidence is required")
+        if encryption_key is not None:
+            require(evidence.get("encryption_rotation_verified") is True,
+                    "restored-copy evidence must verify encryption rotation and reversal")
         c7_base.avoid_watchdog_window()
 
     previous = stack.state()
@@ -485,8 +585,9 @@ def execute(args, c7_base, report):
         require(c7_base.ok(c7_base.PUBLIC_HEALTH) and c7_base.ok(c7_base.LOCAL_PROXY) and c7_base.login_ok(),
                 "public entrance is unhealthy before change")
     origin = after["services"]["backend"]["environment"].get("CORS_ORIGINS", "").split(",")[0].strip()
-    require(origin.startswith("https://"), "CORS_ORIGINS requires an HTTPS origin")
-    if not args.isolated:
+    if encryption_key is None:
+        require(origin.startswith("https://"), "CORS_ORIGINS requires an HTTPS origin")
+    if not args.isolated and encryption_key is None:
         public_url = urlsplit(c7_base.PUBLIC_HEALTH)
         require(origin == f"{public_url.scheme}://{public_url.netloc}", "first CORS origin must match public HTTPS")
     require(all(worker(stack)), "worker is busy or failed its roundtrip")
@@ -502,12 +603,42 @@ def execute(args, c7_base, report):
                     "saved settings require a separate shared encryption key before signing key cutover")
 
     check_encryption_dependency()
+    if signing_key is not None:
+        signing_digest = digest(signing_key.encode())
+        require(all(signing_digest not in (row["JWT_SECRET_KEY"], row["SECRET_ENCRYPTION_KEY"])
+                    for row in baseline["fingerprints"]), "new signing key must differ from current keys")
+    rotation_count = None
+    rotation_started = False
+    rotation_uncertain = False
+    if encryption_key is not None:
+        effective_old = [row["SECRET_ENCRYPTION_KEY"] if row["SECRET_ENCRYPTION_KEY"] != digest(b"")
+                         else row["JWT_SECRET_KEY"] for row in baseline["fingerprints"]]
+        database_urls = [row["DATABASE_URL"] for row in baseline["fingerprints"]]
+        require(len(set(effective_old)) == len(set(database_urls)) == 1,
+                "application services disagree on the previous encryption key or database")
+        candidate_digest = digest(encryption_key.encode())
+        require(candidate_digest != effective_old[0], "new encryption key must differ from the old key")
+        require(all(row["JWT_SECRET_KEY"] != candidate_digest for row in baseline["fingerprints"]),
+                "encryption key must differ from the signing key")
+        rotation_count = int(stack.sql("-c", "SELECT count(*) FROM organization_settings")[0])
+        report["encryption_expected_count"] = rotation_count
+        database = stack.sql("-c", "SELECT current_database()")[0]
     report["baseline_counts"] = baseline["database"][0]
     mode = active.stat().st_mode & 0o777
     folder = Path(tempfile.mkdtemp(prefix="config-change-", dir=Path(plan["backup_directory"]).resolve(strict=True)))
     report["backup_directory"] = str(folder)
     public = None if args.isolated else c7_base
     replaced = False
+    signing_may_have_started = False
+
+    def rotate_saved_settings(*flags):
+        nonlocal rotation_uncertain
+        try:
+            return encryption_rotation(stack, folder / "compose.before", encryption_key,
+                                       effective_old[0], database_urls[0], database, rotation_count, *flags)
+        except RotationCleanupFailed:
+            rotation_uncertain = True
+            raise
 
     def backup():
         # Copy source definition only. Compose's expanded configuration contains env_file values.
@@ -529,7 +660,7 @@ def execute(args, c7_base, report):
                     "public queue is not empty")
 
     def apply():
-        nonlocal replaced
+        nonlocal replaced, rotation_started, signing_may_have_started
         stack.compose(active, "stop", "backend", timeout=90)
         if public:
             queue = public.queue_state()
@@ -542,24 +673,47 @@ def execute(args, c7_base, report):
                 and mounted_dotenv(before)[1] == dotenv_digests, "configuration inputs changed before cutover")
         if "redis" in touched:
             require(stack.redis("SAVE") == "OK", "Redis snapshot failed")
+        if rotation_count is not None:
+            require_rotation_state(rotate_saved_settings("--dry-run"), rotation_count, rotated=False)
+            rotation_started = True
+            result = rotate_saved_settings("--apply")
+            require(result["changed"] == rotation_count, "forward encryption write count differed")
+            checked = rotate_saved_settings("--dry-run")
+            require_rotation_state(checked, rotation_count, rotated=True)
+            require(read_encryption_key(encryption_path) == encryption_key and stack.model(candidate) == after,
+                    "encryption candidate changed before restart")
+            report["encryption_apply"] = {"changed": result["changed"], "verified": checked["verified"]}
         replaced = True
         atomic_write(active, after_raw, mode)
+        signing_may_have_started = signing_key is not None
         stack.restart(touched)
 
     def verify():
         if signing_key is not None:
             require(read_key(key_path) == signing_key, "signing key file changed during cutover")
+        if encryption_key is not None:
+            require(read_encryption_key(encryption_path) == encryption_key, "encryption key file changed during cutover")
         require(stack.model(active) == after and mounted_dotenv(before)[1] == dotenv_digests,
                 "configuration inputs changed during cutover")
-        results = checks(stack, after, previous, touched, baseline, True, public, signing_key=signing_key)
+        results = checks(stack, after, previous, touched, baseline, encryption_key is None, public,
+                         signing_key=signing_key, encryption_key=encryption_key)
         if args.fail_check:
             results["health_and_api_docs"] = False
         return results
 
     def restore():
-        if replaced:
-            atomic_write(active, (folder / "compose.before").read_bytes(), mode)
+        if signing_may_have_started and public:
             stack.compose(active, "stop", *APP, timeout=90)
+            raise Refused("signing cutover stopped for recovery without restoring the previous signing key")
+        if replaced or rotation_started or rotation_uncertain:
+            stack.compose(active, "stop", *APP, timeout=90)
+            require(not rotation_uncertain, "rotation container cleanup could not be confirmed")
+            if rotation_started:
+                result = rotate_saved_settings("--rollback", "--apply")
+                checked = rotate_saved_settings("--rollback", "--dry-run")
+                require_rotation_state(checked, rotation_count, rotated=True)
+                report["encryption_rollback"] = {"changed": result["changed"], "verified": checked["verified"]}
+            atomic_write(active, (folder / "compose.before").read_bytes(), mode)
             require(stack.model(active) == before and mounted_dotenv(before)[1] == dotenv_digests,
                     "external configuration changed during maintenance")
             stack.restart(touched)
@@ -575,7 +729,9 @@ def main(argv, c7_base):
     parser = argparse.ArgumentParser(description="Plan or apply a configuration-only Compose change")
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--execute", action="store_true", help="perform the planned change")
-    parser.add_argument("--install-signing-key", action="store_true", help="verify the planned local signing key change")
+    key_stage = parser.add_mutually_exclusive_group()
+    key_stage.add_argument("--rotate-encryption-key", action="store_true", help="rotate saved settings before recreating services")
+    key_stage.add_argument("--install-signing-key", action="store_true", help="verify the planned local signing key change")
     parser.add_argument("--isolated", action="store_true", help="use a fwguard10-* Compose project")
     parser.add_argument("--fail-check", action="store_true", help="force one postcheck failure in isolation")
     args = parser.parse_args(argv)
