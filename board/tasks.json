@@ -473,10 +473,11 @@
    "conditions": [
     4
    ],
-   "status": "assigned",
+   "status": "blocked",
    "branch": "codex/guard",
    "queue_file": "12-G11.md",
-   "assigned_at": "2026-11-28 12:40:02"
+   "assigned_at": "2026-11-28 12:40:02",
+   "blocked_reason": "問い: 公開用の署名鍵 JWT_SECRET_KEY を誰がどこで用意し API と処理担当へ渡すか（報告 lanes/guard/G11.md・鍵の値は翔さん）"
   },
   {
    "id": "G12",
@@ -498,8 +499,10 @@
    "conditions": [
     4
    ],
-   "status": "ready",
-   "branch": "codex/guard"
+   "status": "assigned",
+   "branch": "codex/guard",
+   "queue_file": "13-G12.md",
+   "assigned_at": "2026-11-28 12:46:39"
   },
   {
    "id": "G13",
