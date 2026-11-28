@@ -79,6 +79,7 @@
    "title": "積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする",
    "purpose": "2026-11-29 翔さん決定 19。役を固定した積算士 AI のよりどころを作る。ループの判断を、AI の思いつきでなく出典のある基準に結びつける。",
    "steps": [
+    "(0) 公共建築数量積算基準（令和5年改定）の PDF を国交省の公式ページから ~/backups/formwork-cad/standards/ に取り、pdftotext で kouji-suuryou-r5.txt にする（門が出典の引用を照合する原文。repo に入れない）",
     "(1) ~/.claude/autorun/state/formwork/roles.md を読み、判断表の形に合わせて ~/.claude/autorun/state/formwork/estimator-rules.md を作る",
     "(2) 公共建築数量積算基準（国交省・令和5年改定。https://www.mlit.go.jp/common/001178206.pdf）の第4編第2章第2節の型枠の条文と、docs/formwork_calculation_explanation.md の判断を、部位（基礎・基礎梁・柱・梁・床板・壁・階段・その他）ごとの判断の行にする。条文の番号を出典に書く",
     "(3) 受領資料の元請の拾い範囲の Excel（~/backups/formwork-cad/intake-20261111/src の xlsx）の躯体拾いルールを、どの図（伏図・矩計図・展開図・平面詳細図など）で拾うかの行にする。顧客名と数量は表に書かない（判断の形だけ）",
@@ -88,7 +89,7 @@
     "(7) 前提の値をたどって輪（循環）が無いことと、全部の行が上流（P-L 案件全体）までたどれることを試験にする",
     "済んだら board-done-T-E0.txt の 1 行目に commit（判断表の置き場が repo の外なら HANDOFF を更新した commit）、2 行目に「測定: 判断表 N 行・確かめ済み N・未実装 N・食い違い N」と書く。"
    ],
-   "done_criteria": "判断表があり、全部の行に出典がある。製品との突き合わせの印が全部の行に付いている。pickup.py の ROWS に載る図の種類と前提の値が全部の行にあり、輪が無いことの試験が緑",
+   "done_criteria": "判断表があり、全部の行に出典がある。製品との突き合わせの印が全部の行に付いている。pickup.py の ROWS に載る図の種類と前提の値が全部の行にあり、輪が無いことの試験が緑。判断表は 20 行以上で、門（formwork_gate.py --check-rules）が全部の出典を照合できる",
    "verify": "board-done の commit が main に入っていて、2 行目に測定の行がある",
    "files": [
     "docs/**"
@@ -99,7 +100,7 @@
    ],
    "status": "assigned",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-E0",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunke0 T-E0",
    "queue_file": "NEXT-trunk.md",
    "assigned_at": "2026-11-29 02:12:29"
   },
