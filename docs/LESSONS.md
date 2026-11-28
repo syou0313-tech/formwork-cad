@@ -738,3 +738,11 @@
 - 守り: まねの DB 2 つに新しい読み出しの応答（行 0）を足し、SQL は `text()` に文字のまま渡す（`_ROWS_SQL = text("""…""")`）。
 - 次から自分で見つけられるか: SQL を足した時は `test_org_scope.py` を、計算の入口（`calculate_project`・`compute_formwork_breakdown`）に読み出しを足した時は `grep -ln "calculate_project(\|compute_formwork_breakdown"` の試験を、全体試験の前の対象の試験に必ず入れる（今回 17 ファイル 533 passed で確かめた）。
 - 状態: 閉じた（全体試験は第 142 回の 3 回目で確かめる）。
+
+## 66. 描き方の知識 56 を文書にだけ足し、一覧のコードに足さずに commit した（見つけたのは 2026-11-28 第 147 回の対象の試験）
+
+- 何が起きたか: 第 146 回は全体試験を製品の commit（`266229c`）で流して緑にした後、記録だけの commit（`ce75cad`）で `docs/DRAWING_CONVENTIONS.md` に 56 を足した。一覧の正本（`drawing_conventions.py`）に 56 が無く、文書と一覧を突き合わせる `test_drawing_conventions.py` が枝の先で落ちていた（公開中の main には文書の 56 が入っていない＝公開の試験は緑のまま）。
+- なぜ: 「記録だけの commit は試験に効かない」とみなしたが、描き方の知識の文書は試験が読む文書だった。
+- 守り: 一覧のコードに 56 を足した（扱いあり・`reading.figures.detect_figures`）。読取の知識（`reading/knowledge.py`）の試験も、一覧の全部の番号が「送る」か「送らない理由がある」かを確かめるので、番号の足し忘れはここでも落ちる。
+- 次から自分で見つけられるか: 描き方の知識の文書（`docs/DRAWING_CONVENTIONS.md`）を変えた commit では、記録だけでも `test_drawing_conventions.py` と `test_reading_knowledge.py` を流す（今回 29 ファイルの対象の試験で確かめた）。
+- 状態: 閉じた。
