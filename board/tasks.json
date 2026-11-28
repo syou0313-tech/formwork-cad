@@ -319,8 +319,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
-   "branch": "codex/test-speed"
+   "status": "assigned",
+   "branch": "codex/test-speed",
+   "queue_file": "10-S10.md",
+   "assigned_at": "2026-11-28 12:32:49"
   },
   {
    "id": "S11",
@@ -440,8 +442,10 @@
    "files": [],
    "deps": [],
    "conditions": [],
-   "status": "ready",
-   "branch": "codex/guard"
+   "status": "assigned",
+   "branch": "codex/guard",
+   "queue_file": "11-G15.md",
+   "assigned_at": "2026-11-28 12:32:49"
   },
   {
    "id": "G11",
