@@ -96,8 +96,7 @@ formwork-cad/
 ├── HANDOFF.md                   # 現状とフェーズ進捗（**作業開始時の必読**）
 ├── CLAUDE.md                    # Claude Code 用プロジェクトルール
 ├── AGENTS.md                    # AI エージェント向けプロジェクトコンテキスト
-├── REPORT.md                    # セッション記録（秘書室連携用）
-└── DOCKER_GUIDE.md              # Docker 環境の詳細
+└── REPORT.md                    # セッション記録（秘書室連携用）
 ```
 
 ## 計算エンジン
@@ -132,7 +131,7 @@ formwork-cad/
 4. `docs/formwork_calculation_explanation.md` — 計算ルールの詳細
 5. `docs/anchor-system-design.md` — Anchor（基準寸法線）設計
 6. `AGENTS.md` — AI エージェント向けコンテキスト
-7. `DOCKER_GUIDE.md` — Docker 環境
+7. `AGENTS.md`「起動と環境」 — Docker 環境（必ず `-f docker-compose.dev.yml` を付ける・公開中の反映の注意）
 
 ## 開発時の注意
 

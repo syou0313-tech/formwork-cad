@@ -153,3 +153,4 @@
 - 2026-11-28（第 140 回・順 0 の ⑤）: 区分の順序の表（PRIORITY_MAP・壁式の表）の全種類を、条文 第4編第1章第2節の列挙から作った期待値と比べる試験（今は末尾の 階段・その他 と、柱・梁・床板・壁 の組だけ）。
 - 2026-11-28（第 141 回・順 0 の ⑥）: 形の計算 B の根拠の文（`formwork_b` の reasoning「面合計 − 接続部控除 ＋ 小開口戻し」）に、傾斜上面の加算（`slope_top_addition`）が出ていない（ハンチ・勾配を入れた部材は文の式が足して合わない。内訳の欄には出る）。壁付きの梁の上面は今回この文に足した。
 - 2026-11-28（同）: 型枠の通則 (2) の 1)〜6) の各項（踏面・壁付きの梁の上面・大面木・目地など）と実装の場所の対応の表を作り、項ごとに試験の有無を出す（今回の抜けは表があれば見えた）。
+- 2026-11-28（第 143 回・順 0 の片付け）: 旧版の削除で残った物の片付け: `frontend/` 直下の旧画面の HTML 7 本（`index.html`・`index_new.html`・`test*.html` など。消した `frontend/js`・`css` を指す）、`docs/SYSTEM_OVERVIEW.md` の消した旧文書への案内、`frontend/e2e/release_verification.spec.ts` の `-f` 無しの `docker-compose exec`、AGENTS.md「起動と環境」の「`-f` を省くと legacy を拾う」の文。削除候補から外して残した 11 件（`coordinate_resolver.py` は取込と計算が使う・`column_height_service.py` は試験がある・`src/db`・`src/core` は守りの担当の持ち場・`__init__.py` 3 本）の要否の見直し。

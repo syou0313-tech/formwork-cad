@@ -80,5 +80,5 @@
 
 ## 読まなくていいもの
 
-- `DOCKER_GUIDE.md`、ルートの `docker-compose.yml`/`Dockerfile`/`requirements.txt`/`alembic/`/`tests/`/`scripts/*.py`（2025-12 SQLite PoC 期の legacy）、`docs/archive/`、`.agent/`（存在しない project_state.md を参照）。
+- `docs/archive/` に残る 1 件。2025-12 SQLite PoC 期の legacy（`DOCKER_GUIDE.md`、ルートの `docker-compose.yml`/`Dockerfile`/`requirements.txt`/`alembic/`/`tests/`、`.agent/`、ルートの `scripts/*.py` の大半）は 2026-11-28 に消した（ルートの `scripts/` に残るのは cron と復旧の手順が呼ぶ `db_backup.sh`・`ngrok_url_check.sh`・`backup_mirror.py`）。
 - `docs/history/` の古い引き継ぎ（必要な項だけ grep で引く。Sprint 0〜2 の履歴を含む）、`REPORT.md` 全文、`docs/2026-07-31-product-audit.md`、旧 Architect OS（`~/.claude/docs/architect-os-reference.md`）全文。

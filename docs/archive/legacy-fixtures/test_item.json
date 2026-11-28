@@ -1,9 +1,0 @@
-{
-    "item_type": "material",
-    "name": "C1柱",
-    "quantity": 10.5,
-    "unit": "m3",
-    "unit_price": 50000,
-    "amount": 525000,
-    "remarks": "テスト柱"
-}
