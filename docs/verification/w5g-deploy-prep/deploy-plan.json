@@ -1,0 +1,14 @@
+{
+ "note": "読取のハーネスの段 2 の D（W5 の (5) の残り・取込が残した断面の読みを見張り「伏図の頁の断面の図」の根拠・内訳・推奨に出す）の反映の段の値（第 150 回）。公開中は ec2dcda（2026-11-28 21:01・製品のコードは 7116d8d）。DB の移行・依存・compose の定義・scripts・画面 0。数量の計算は変えない",
+ "STAGE": "w5g",
+ "BASE_COMMIT": "ec2dcda",
+ "CODE_SAME_AS": "405eaf9",
+ "FRONT_SOURCE": "b8b1441",
+ "SCHEMA": "20261125_password_resets",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:9436bdb8908547600d319045bb787b186c092c2eb058543caafe76842d411507",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:p0clean-b8b1441",
+ "NEW_FRONT_ID": "sha256:9436bdb8908547600d319045bb787b186c092c2eb058543caafe76842d411507",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定（priorities.md 効いている決定 5「反映はループが自分で行う」・2026-11-24 13:2x「認証待ちしない」）と作業指示書 0.2 の 6「緑なら溜めずに自分で反映」"
+}
