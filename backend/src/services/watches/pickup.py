@@ -19,9 +19,10 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any, Mapping
+from graphlib import TopologicalSorter
+from typing import Any, Mapping, NamedTuple
 
-from src.services.reading.page_ledger import READ_ROLES, ROLE_LABELS  # noqa: F401  取込が部材を読む頁の役割・役割の言葉（台帳が持つ）
+from src.services.reading.page_ledger import ARCHITECTURAL_ROLE, READ_ROLES, ROLE_LABELS  # noqa: F401  取込が部材を読む頁の役割・役割の言葉（台帳が持つ）
 
 from .core import amount_number
 from .wall_answer_asks import STALE as WALL_ASK_STALE
@@ -32,47 +33,85 @@ LABEL = "拾いこぼし（拾う物の一覧）"
 READ, ANSWER, DEFAULT, MISSING = "read", "answer", "default", "missing"
 STATE_LABELS = {READ: "図面から読んだ", ANSWER: "人が答えた・入れた", DEFAULT: "既定値で埋めた", MISSING: "不明"}
 
-# 拾う物の一覧の番号と数字の名前（正本はこの定数。`docs/PICKUP_LIST.md` は人が読む写しで、試験でずれを見る）。
-# 番号は使い回さない
-ROWS: dict[str, str] = {
-    "P-F1": "平面の位置（通り芯からの寄り）",
-    "P-F2": "平面の大きさ（幅×奥行）",
-    "P-F3": "高さ（成）",
-    "P-F4": "天端・下端の高さ（基礎の天端 GL±・1FL−）",
-    "P-F5": "斜面（ハンチ）の有無と寸法",
-    "P-G1": "平面の位置・長さ（通り芯の上か寄り）",
-    "P-G2": "幅 b・せい D",
-    "P-G3": "天端の高さ（1FL−400 など）",
-    "P-G4": "底盤（耐圧盤）の範囲・厚さ・天端",
-    "P-C1": "平面の位置",
-    "P-C2": "幅 b×せい D（円柱は径）",
-    "P-C3": "下端（最下階は基礎梁の上面、基礎柱は独立基礎の上面）",
-    "P-C4": "上端（直上階の床板の上面）",
-    "P-B1": "平面の位置・長さ（芯と寄り）",
-    "P-B2": "幅 b・せい D",
-    "P-B3": "天端の高さ（FL−、括弧の符号、小梁は床板の下端）",
-    "P-B4": "片持ちの先の形・長さ",
-    "P-S1": "区画の範囲（梁で囲まれた区画・吹抜け）",
-    "P-S2": "厚さ t",
-    "P-S3": "天端の高さ（段差・下がり）",
-    "P-S4": "型枠の区分（デッキ・断熱兼用・打放）",
-    "P-W1": "平面の位置・長さ（通り芯の区間・柱の面から柱の面まで）",
-    "P-W2": "厚さ t",
-    "P-W3": "種類（全高／腰壁／垂壁／腰壁＋垂壁）",
-    "P-W4": "下端（下の部材の天端＝床板・梁・基礎梁）",
-    "P-W5": "上端（上の部材の下端＝梁・床板）",
-    "P-W6": "腰壁の高さ（FL から・下の部材の天端から）",
-    "P-W7": "垂壁の高さ（上端から）",
-    "P-W8": "地上の壁（意匠の壁・パラペット・立上り）",
-    "P-O1": "開口の位置（壁の中の横の位置・下端の高さ）",
-    "P-O2": "開口の幅・高さ（建具の内法）",
-    "P-O3": "開口の種類（窓・扉・設備の孔）",
-    "P-O4": "梁の貫通孔（スリーブ）",
-    "P-L1": "階の高さ（各 FL）",
-    "P-L2": "階ごとの図面の原点のずれ",
-    "P-L3": "縮尺",
-    "P-L4": "構造の種類（RC・S・SRC・壁式）",
+# 載る図の種類（拾う物の一覧の「載る所」を機械で読める形にした鍵）→ 言葉・頁の行き先の台帳の役割・意匠図の種類。
+# 役割の無い物（図枠は全部の頁・設備図と元請の範囲図は構造図一式の外）は None
+DRAWING_KINDS: dict[str, tuple[str, str | None, str | None]] = {
+    "plan": ("伏図", "FLOOR_PLAN", None),
+    "schedule": ("断面リスト", "SCHEDULE", None),
+    "column_key": ("柱の符号の図", "COLUMN_KEY", None),
+    "framing": ("軸組図", "SECTION", None),
+    "section": ("断面図", "SECTION", None),
+    "detail": ("詳細図", "DETAIL", None),
+    "notes": ("特記・標準図", "COVER_OR_NOTES", None),
+    "sleeve": ("スリーブ図", "OTHER", None),
+    "wall_section": ("矩計図・断面詳細", ARCHITECTURAL_ROLE, "wall_section"),
+    "plan_detail": ("平面詳細図", ARCHITECTURAL_ROLE, "plan_detail"),
+    "elevation": ("立面図", ARCHITECTURAL_ROLE, "elevation"),
+    "fittings": ("建具表", ARCHITECTURAL_ROLE, "fittings"),
+    "finish": ("仕上表", ARCHITECTURAL_ROLE, "finish_schedule"),
+    "stair_detail": ("階段詳細図", ARCHITECTURAL_ROLE, "stair_detail"),
+    "title_block": ("図枠", None, None),
+    "equipment": ("設備図", None, None),
+    "range": ("元請の範囲図", None, None),
 }
+
+
+class PickupRow(NamedTuple):
+    """拾う物の一覧の 1 行。drawings: 載る図の種類（`DRAWING_KINDS` の鍵・主な物から）。needs: 前提の値＝この値を決める前に
+    分かっている必要がある行の番号（直接の物だけ。たどると輪が無く、案件全体の行 P-L に着く・試験で見る）"""
+    title: str
+    drawings: tuple[str, ...]
+    needs: tuple[str, ...]
+
+
+# 拾う物の一覧（正本はこの定数。`docs/PICKUP_LIST.md` は人が読む写しで、試験でずれを見る）。番号は使い回さない。
+# 載る図の種類と前提の値は積算士の判断（出典は `docs/PICKUP_LIST.md` の第 5 節・2026-11-29 板 T-E0 の (6)）
+ROWS: dict[str, PickupRow] = {
+    "P-F1": PickupRow("平面の位置（通り芯からの寄り）", ("plan",), ("P-L2",)),
+    "P-F2": PickupRow("平面の大きさ（幅×奥行）", ("schedule", "plan"), ("P-L4",)),
+    "P-F3": PickupRow("高さ（成）", ("schedule", "plan"), ("P-L4",)),
+    "P-F4": PickupRow("天端・下端の高さ（基礎の天端 GL±・1FL−）", ("schedule", "plan", "framing", "section"), ("P-L1", "P-F3")),
+    "P-F5": PickupRow("斜面（ハンチ）の有無と寸法", ("schedule", "detail"), ("P-F2", "P-F3")),
+    "P-G1": PickupRow("平面の位置・長さ（通り芯の上か寄り）", ("plan",), ("P-F1", "P-F2", "P-C1", "P-C2")),
+    "P-G2": PickupRow("幅 b・せい D", ("schedule", "plan"), ("P-L4",)),
+    "P-G3": PickupRow("天端の高さ（1FL−400 など）", ("plan", "framing", "section"), ("P-L1",)),
+    "P-G4": PickupRow("底盤（耐圧盤）の範囲・厚さ・天端", ("plan", "schedule"), ("P-G1", "P-G2", "P-L1")),
+    "P-C1": PickupRow("平面の位置", ("plan", "column_key"), ("P-L2",)),
+    "P-C2": PickupRow("幅 b×せい D（円柱は径）", ("schedule",), ("P-L4",)),
+    "P-C3": PickupRow("下端（最下階は基礎梁の上面、基礎柱は独立基礎の上面）", ("plan", "framing"), ("P-F4", "P-G3", "P-G4")),
+    "P-C4": PickupRow("上端（直上階の床板の上面）", ("plan", "section"), ("P-S3",)),
+    "P-B1": PickupRow("平面の位置・長さ（芯と寄り）", ("plan",), ("P-C1", "P-C2")),
+    "P-B2": PickupRow("幅 b・せい D", ("schedule",), ("P-L4",)),
+    "P-B3": PickupRow("天端の高さ（FL−、括弧の符号、小梁は床板の下端）", ("plan", "framing"), ("P-S2", "P-S3")),
+    "P-B4": PickupRow("片持ちの先の形・長さ", ("plan", "detail"), ("P-B1", "P-B2")),
+    "P-S1": PickupRow("区画の範囲（梁で囲まれた区画・吹抜け）", ("plan",), ("P-B1", "P-B2", "P-G1", "P-G2")),
+    "P-S2": PickupRow("厚さ t", ("schedule", "plan"), ("P-L4",)),
+    "P-S3": PickupRow("天端の高さ（段差・下がり）", ("plan", "section"), ("P-S1", "P-L1")),
+    "P-S4": PickupRow("型枠の区分（デッキ・断熱兼用・打放）", ("range", "notes", "finish", "wall_section", "elevation"), ("P-S1",)),
+    "P-W1": PickupRow("平面の位置・長さ（通り芯の区間・柱の面から柱の面まで）", ("plan", "framing"), ("P-C1", "P-C2")),
+    "P-W2": PickupRow("厚さ t", ("schedule", "plan"), ("P-L4",)),
+    "P-W3": PickupRow("種類（全高／腰壁／垂壁／腰壁＋垂壁）", ("framing", "plan", "wall_section", "elevation"), ("P-W1",)),
+    "P-W4": PickupRow("下端（下の部材の天端＝床板・梁・基礎梁）", ("framing", "section"), ("P-W1", "P-B3", "P-G3", "P-G4", "P-F4")),
+    "P-W5": PickupRow("上端（上の部材の下端＝梁・床板）", ("framing", "section"), ("P-W1", "P-B3")),
+    "P-W6": PickupRow("腰壁の高さ（FL から・下の部材の天端から）", ("framing", "wall_section", "elevation"), ("P-W3", "P-W4")),
+    "P-W7": PickupRow("垂壁の高さ（上端から）", ("framing", "wall_section", "plan"), ("P-W3", "P-W5")),
+    "P-W8": PickupRow("地上の壁（意匠の壁・パラペット・立上り）", ("plan_detail", "wall_section", "elevation", "stair_detail", "framing"), ("P-W1", "P-L1")),
+    "P-O1": PickupRow("開口の位置（壁の中の横の位置・下端の高さ）", ("framing", "elevation", "plan_detail"), ("P-W4", "P-W5")),
+    "P-O2": PickupRow("開口の幅・高さ（建具の内法）", ("fittings", "framing", "elevation"), ("P-O1",)),
+    "P-O3": PickupRow("開口の種類（窓・扉・設備の孔）", ("fittings", "equipment"), ("P-O1",)),
+    "P-O4": PickupRow("梁の貫通孔（スリーブ）", ("sleeve",), ("P-B1",)),
+    "P-L1": PickupRow("階の高さ（各 FL）", ("plan", "section", "framing", "wall_section"), ()),
+    "P-L2": PickupRow("階ごとの図面の原点のずれ", ("plan",), ("P-L3",)),
+    "P-L3": PickupRow("縮尺", ("title_block",), ()),
+    "P-L4": PickupRow("構造の種類（RC・S・SRC・壁式）", ("notes", "schedule", "plan"), ()),
+}
+
+
+def prerequisite_order() -> list[str]:
+    """前提の値の順（前提が先）。輪があれば graphlib.CycleError"""
+    return list(TopologicalSorter({code: row.needs for code, row in ROWS.items()}).static_order())
+
+
 PARTS = {"F": "基礎", "G": "基礎梁", "C": "柱", "B": "梁", "S": "床板", "W": "壁", "O": "開口", "L": "案件全体"}
 PART_ORDER = list(PARTS)
 
@@ -198,7 +237,7 @@ def pickup(members: list[dict], floors: list[dict], drawings: list[dict],
 
     def group(code: str, floor_id: str, state: str) -> dict[str, Any]:
         return groups.setdefault((code, floor_id, state), {
-            "code": code, "title": ROWS[code], "part": PARTS[code[2]], "floor_id": floor_id,
+            "code": code, "title": ROWS[code].title, "part": PARTS[code[2]], "floor_id": floor_id,
             "floor": names.get(floor_id) or "（今は無い階）", "state": state, "state_label": STATE_LABELS[state],
             "count": 0, "members_m2": 0.0, "sections": 0, "sized": 0, "high_m2": None})
 

@@ -5,13 +5,17 @@
 見張りの合計（不足の見込み）にも足さない。
 """
 import re
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import pytest
 
 from src.services.watches.pickup import (
-    ANSWER, DEFAULT, MISSING, READ, ROWS, member_states, page_roles_count, pickup,
+    ANSWER, DEFAULT, DRAWING_KINDS, MISSING, READ, ROWS, member_states, page_roles_count,
+    prerequisite_order, pickup,
 )
+from src.services.reading.architectural import KINDS as ARCHITECTURAL_KINDS
+from src.services.reading.page_ledger import ROLE_LABELS
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "PICKUP_LIST.md"
 FLOORS = [{"id": "f1", "name": "1F", "elevation": 0.0}, {"id": "f2", "name": "2F", "elevation": 4.0}]
@@ -29,7 +33,70 @@ def _doc_rows() -> dict[str, str]:
 @pytest.mark.skipif(not DOC.exists(), reason="docs が無い環境（公開中の dev のコンテナ）。CI と手元の CI と同じ手順では読む")
 def test_rows_match_the_document():
     """番号と数字の名前は文書と同じ（番号は使い回さない・文書を直したらコードも直す）"""
-    assert _doc_rows() == ROWS
+    assert _doc_rows() == {code: row.title for code, row in ROWS.items()}
+
+
+def _doc_dependencies() -> dict[str, tuple[tuple[str, ...], tuple[str, ...], str]]:
+    """第 5 節の表: 番号 → (載る図の種類, 前提の値, 出典)"""
+    text = DOC.read_text(encoding="utf-8")
+    out = {}
+    for line in text[text.index("## 5."):].splitlines():
+        match = re.match(r"^\| `(P-[A-Z]\d+)` \| ([^|]+) \| ([^|]+) \| ([^|]*) \|", line)
+        if match:
+            needs = match.group(3).strip()
+            out[match.group(1)] = (tuple(re.findall(r"`([a-z_]+)`", match.group(2))),
+                                   () if needs == "—" else tuple(needs.split("・")), match.group(4).strip())
+    return out
+
+
+@pytest.mark.skipif(not DOC.exists(), reason="docs が無い環境（公開中の dev のコンテナ）")
+def test_drawings_and_prerequisites_match_the_document_and_every_row_has_a_source():
+    """載る図の種類と前提の値は正本（ROWS）と文書の第 5 節が同じ。全部の行に出典がある（2026-11-29 板 T-E0 の (6)）"""
+    doc = _doc_dependencies()
+    assert {code: (drawings, needs) for code, (drawings, needs, _source) in doc.items()} == {
+        code: (row.drawings, row.needs) for code, row in ROWS.items()}
+    assert all(source for _drawings, _needs, source in doc.values())
+
+
+def test_every_row_names_known_drawing_kinds_and_known_prerequisites():
+    for code, row in ROWS.items():
+        assert row.drawings, code
+        assert len(set(row.drawings)) == len(row.drawings), code
+        assert set(row.drawings) <= set(DRAWING_KINDS), code
+        assert set(row.needs) <= set(ROWS) and code not in row.needs, code
+        assert len(set(row.needs)) == len(row.needs), code
+    for key, (_label, role, architectural) in DRAWING_KINDS.items():
+        assert role is None or role in ROLE_LABELS, key
+        assert architectural is None or architectural in ARCHITECTURAL_KINDS, key
+
+
+def test_prerequisites_have_no_cycle_and_every_row_reaches_the_whole_project_rows():
+    """前提の値をたどって輪が無い。案件全体（P-L）の前提は P-L の中だけで、ほかの行はたどると必ず P-L に着く（T-E0 の (7)）"""
+    order = prerequisite_order()          # 輪があれば CycleError
+    assert sorted(order) == sorted(ROWS)
+    position = {code: i for i, code in enumerate(order)}
+    for code, row in ROWS.items():
+        assert all(position[need] < position[code] for need in row.needs), code
+        if code.startswith("P-L"):
+            assert all(need.startswith("P-L") for need in row.needs), code
+            continue
+        seen, stack = set(), list(row.needs)
+        while stack:
+            need = stack.pop()
+            if need not in seen:
+                seen.add(need)
+                stack.extend(ROWS[need].needs)
+        assert any(need.startswith("P-L") for need in seen), code
+
+
+def test_a_cycle_in_the_prerequisites_is_caught():
+    """わざと輪を作ると、順を決める道具が止める（試験の守りが効くこと）"""
+    import graphlib
+
+    graph = {code: row.needs for code, row in ROWS.items()}
+    graph["P-L1"] = ("P-B3",)             # 階の高さが梁の天端を待つ＝輪
+    with pytest.raises(graphlib.CycleError):
+        list(TopologicalSorter(graph).static_order())
 
 
 def _ai(*marks, review=None):
