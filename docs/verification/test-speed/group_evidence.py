@@ -30,7 +30,8 @@ def pytest_runtest_makereport(item, call):
     result = yield
     report = result.get_result()
     _reports.append({"nodeid": report.nodeid, "when": report.when,
-                     "outcome": report.outcome, "wasxfail": hasattr(report, "wasxfail")})
+                     "outcome": report.outcome, "wasxfail": hasattr(report, "wasxfail"),
+                     "seconds": report.duration})
 
 
 def pytest_sessionfinish(session, exitstatus):
