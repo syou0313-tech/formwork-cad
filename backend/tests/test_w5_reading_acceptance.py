@@ -172,7 +172,7 @@ def test_shared_knowledge_reaches_both_readers_and_is_versioned(w5_entry, framed
 
     pdf, _ = framed_plan
     result = w5_entry("read_document")(pdf, reading_path=path, visual_reader=reader)
-    knowledge = import_module("src.services.reading_knowledge")
+    knowledge = import_module("src.services.reading.knowledge")  # W5 (4), 2026-11-28
     assert requests
     assert result["readings"]
     assert all(reading["knowledge_version"] == knowledge.VERSION for reading in result["readings"])

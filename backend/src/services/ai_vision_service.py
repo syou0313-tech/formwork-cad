@@ -4,6 +4,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from src.services.reading import knowledge as _knowledge
 from src.services.gemini_service import GeminiService
 from src.config import settings
 from src.services.anthropic_service import AnthropicService
@@ -101,6 +102,8 @@ class AIVisionService:
         # タイル列は逐次処理する。同じ取込でpro→flashへ切り替わった後に
         # 各タイルで再びpro失敗を待たない。単一画像経路は常に従来どおりpro開始。
         self._tiled_use_pro = True
+        # 伏図を読む要求に実際に送った読取の知識の版（送る前は None）
+        self.reading_knowledge: dict[str, str] | None = None
 
     async def _analyze_tiled(self, **kwargs) -> dict[str, Any]:
         use_pro = self._tiled_use_pro
@@ -111,6 +114,14 @@ class AIVisionService:
         if isinstance(result, dict) and result.get("model_fallback") is True:
             self._tiled_use_pro = False
         return result
+
+    def _with_knowledge(self, system_prompt: str) -> str:
+        """伏図を読む要求の指示の末尾に、読取の共通の知識（`reading/knowledge.py`）を足し、送った版を覚える。
+
+        取込は `reading_knowledge` を部材の読取の記録に残す（AI の自己申告でなく、送った側の記録）。
+        """
+        self.reading_knowledge = _knowledge.stamp()
+        return system_prompt + _knowledge.prompt_block()
 
     async def extract_anchor_layout(
         self, image_data: bytes, project_id: UUID, mime_type: str = "image/png",
@@ -319,7 +330,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         try:
             result = await self.gemini.analyze_with_prompt(
                 image_data=image_data,
-                system_prompt=system_prompt,
+                system_prompt=self._with_knowledge(system_prompt),
                 user_prompt=user_prompt,
                 use_pro=True,
                 response_schema=response_schema,
@@ -422,7 +433,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         try:
             return await self._analyze_tiled(
                 image_data=image_data,
-                system_prompt=system_prompt,
+                system_prompt=self._with_knowledge(system_prompt),
                 user_prompt="全タイル共通の頁文脈だけを抽出してください。",
                 response_schema=response_schema,
                 mime_type=mime_type,
@@ -513,7 +524,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             )
             return await self._analyze_tiled(
                 image_data=image_data,
-                system_prompt=system_prompt,
+                system_prompt=self._with_knowledge(system_prompt),
                 user_prompt=user_prompt,
                 response_schema=response_schema,
                 mime_type=mime_type,
@@ -615,7 +626,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         }
         try:
             return await self.gemini.analyze_with_prompt(
-                image_data=image_data, system_prompt=system_prompt,
+                image_data=image_data, system_prompt=self._with_knowledge(system_prompt),
                 user_prompt="この伏図の通り芯と柱の位置を答えてください。",
                 use_pro=True, response_schema=response_schema, mime_type=mime_type)
         except Exception as e:
@@ -664,7 +675,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                             "そばに部材が無ければ t を \"NOT\"、判断できなければ \"UNK\" にしてください。")
         try:
             return await self.gemini.analyze_with_prompt(
-                image_data=image_data, system_prompt=system_prompt, user_prompt=user_prompt,
+                image_data=image_data, system_prompt=self._with_knowledge(system_prompt), user_prompt=user_prompt,
                 use_pro=True, response_schema=response_schema, mime_type=mime_type)
         except Exception as e:
             logger.exception(f"Unexpected error in read_plan_labels: {e}")
@@ -708,7 +719,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                        + "\nこの一覧の全部の番号について床板の有無を答え、符号の書かれていない壁を挙げてください。")
         try:
             return await self.gemini.analyze_with_prompt(
-                image_data=image_data, system_prompt=system_prompt, user_prompt=user_prompt,
+                image_data=image_data, system_prompt=self._with_knowledge(system_prompt), user_prompt=user_prompt,
                 use_pro=True, response_schema=response_schema, mime_type=mime_type)
         except Exception as e:
             logger.exception(f"Unexpected error in read_plan_regions: {e}")

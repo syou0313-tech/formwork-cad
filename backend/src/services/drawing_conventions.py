@@ -250,6 +250,12 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("wall_carried_beam_top.resolve_floor_band", "wall_carried_beam_top.wall_carried_top_area"),
                       ("test_wall_carried_beam_top.py",),
                       found_in="照合用の構造図一式（5 階建て・計算後の写し）"),
+    # 56（2026-11-28 第 146 回・W5 の (3)）。頁の中の図は枠でなく墨の塊で決め、題の語をつなぎ、題の近くの白い帯で分ける
+    # （第 146 回は文書にだけ足し、この一覧に足し忘れて試験が落ちていた。2026-11-28 第 147 回に足した）
+    DrawingConvention(56, "構造図の図は枠で囲まない。図の題は図の下（縦書きは脇）の小さな札で、題の文字は「YA1通り」「軸組図」・「B-B断」「面」のように語が分かれて入る。小さな建物は伏図の脇・上に断面を描き、通り芯の一点鎖線が伏図と断面を貫いて 1 つにつながる。標準図・参考図の頁の小さな図の題は「◯◯要領」など、種類の語で終わらない", True,
+                      ("reading.figures.detect_figures",),
+                      ("test_reading_figures.py",),
+                      found_in="実務の構造図（平屋の店舗・基礎伏図 1 頁）・実務の構造図一式（4 階建て）"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

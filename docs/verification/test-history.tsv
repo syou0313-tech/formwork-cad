@@ -303,3 +303,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T05:56:21	ledger1	f71c0b4	dirty	0	70.4	185 passed, 2 warnings in 62.05s (0:01:02)
 2026-11-28T05:59:38	ledger2	5fbc7ba	dirty	0	23.1	65 passed, 2 warnings in 15.06s
 2026-11-28T08:18:38	w5cfiles	266229c	clean	0	13.3	180 passed, 22 xfailed, 2 warnings in 6.55s
+2026-11-28T09:41:00	w5dfiles1	ce75cad	dirty	1	10.0	1 failed, 4 passed, 2 warnings in 1.32s
+2026-11-28T09:41:58	w5dfiles2	ce75cad	dirty	1	36.0	1 failed, 223 passed, 22 xfailed, 2 warnings in 26.67s
+2026-11-28T09:46:30	w5dfiles3	ce75cad	dirty	0	218.6	803 passed, 22 xfailed, 2 warnings in 207.65s (0:03:27)

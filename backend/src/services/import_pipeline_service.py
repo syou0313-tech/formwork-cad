@@ -1274,6 +1274,9 @@ class ImportPipelineService:
                 extraction_mode=("tiled" if use_tiled_extraction
                                  else "label" if use_label_reading else "single"),
             )
+            # 伏図を読む要求に実際に送った読取の知識の版（`reading/knowledge.py`）。代役の読取では送らないので None
+            sent_knowledge = getattr(ai_service, "reading_knowledge", None)
+            member_data["_reading_observation"]["knowledge"] = dict(sent_knowledge) if sent_knowledge else None
             member_data["input_evidence"] = ExtractionValidationService.normalize_input_evidence(member_data)
         # AIの確信度と人の原図確認は独立。後段の計算で成功しても確定入力にはしない。
         gate_verdict = "NEEDS_REVIEW"
