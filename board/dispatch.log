@@ -46,3 +46,4 @@
 2026-11-29 14:35:04 DONE S15（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md／枝 codex/test-speed の先端 b06953abd
 2026-11-29 17:25:03 DONE T-X0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-X0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-X0.txt の commit 3d2e813 が作業の枝に入っていて、割り当て後の道具の測定がある
 2026-11-29 17:25:03 ASSIGN T-K0 → trunk（NEXT-trunk.md）優先 P1
+2026-11-29 18:21:57 ASSIGN G20 → formwork-guard（21-G20.md）優先 P1

@@ -1326,6 +1326,33 @@
    "status": "ready",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G2"
+  },
+  {
+   "id": "G20",
+   "lane": "formwork-guard",
+   "priority": "P1",
+   "order": 2.32,
+   "deps": [],
+   "title": "幹の T-X0（階全体を見送らない）の済を、作った役と別に確かめる",
+   "purpose": "2026-11-29 17:25 に T-X0 が済。幹の記録ではイエローハットの取り直し 0% → 60.4%、岐阜の取り直し 70.3% → 82.0%。G18 の道具で、commit・対象の試験・測定の記録が合うかを確かめ、数字が本当に道具の記録どおりかを見る。",
+   "steps": [
+    "docs/verification/independent-check/check_done.py T-X0 を流す（割り当て 2026-11-29 10:38:23）",
+    "イエローハットと岐阜の測定（answer-shelf/results/history.jsonl の 2026-11-29T04:47・08:21 の行）が、済の記録の数と同じ桁で合うかを表にする",
+    "仮の値で計算した部材が帳票で未確定として出ているか（候補の幅）を、試験か棚の出力で確かめる",
+    "合わない所を報告に書く（幹の枝や板は変えない）"
+   ],
+   "done_criteria": "T-X0 の照合結果の表が報告にある",
+   "verify": "道具の流しの結果",
+   "files": [
+    "docs/verification/independent-check/**"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "assigned",
+   "branch": "codex/guard",
+   "queue_file": "21-G20.md",
+   "assigned_at": "2026-11-29 18:21:57"
   }
  ]
 }
