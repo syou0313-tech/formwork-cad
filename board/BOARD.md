@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 04:00:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
+最終確認: 2026-11-30 04:05:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・S18 | T-D0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-N0・T-V1 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・S18 | T-D0・G24 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-N0・T-V1・T-V2 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・T-K0・G22・S16 | T-D0 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -28,9 +28,11 @@
 | G23 | P1 | formwork-guard | done | 岐阜の基礎梁の期待値 129 行を、作った役と別に原図で確かめる（物差しが、作った会話の思い込みでないか） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G23.md／枝 codex/guard の先端 c25c517a5 |
 | S18 | P1 | formwork-test-speed | done | T-D0（底盤の既定）と T-B1（両端をコードで決める）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S18.md／枝 codex/test-speed の先端  |
 | T-D0 | P1 | trunk | assigned | 確定の判断を既定にする。最初は底盤: 記号 FS・耐圧スラブは、人の答えを待たずに底盤として扱う | T-V0 | ― |  |
+| T-V2 | P1 | trunk | ready | 物差しを 2 棟目へ: イエローハットの基礎梁・独立基礎・柱の台を、期待値と部材ごとに測る | T-V0 | ― |  |
 | T-B1 | P1 | trunk | ready | 大梁・基礎梁の両端を、符号の文字の位置と向き・通り芯の寸法・支えからコードで決める。AI は決まらない物の判断だけ | T-V0, T-D0 | ― |  |
 | T-V1 | P1 | trunk | ready | 区分 2: 基礎柱 75 か所と基礎小梁（区画を通す 13 本）を、部材別の期待値の関門に通す | T-B1 | ― |  |
 | T-X0 | P1 | trunk | done | 積算士の判断（2026-11-29 09:3x）: 1 つの部材の読みの食い違いで、その階の全部を見送らない | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-X0 → 幹の記録 /home/syou/.claude/aut |
+| G24 | P1 | formwork-guard | assigned | イエローハットの期待値を、作った役と別に原図で確かめる（G23 と同じ進め方） | ― | ― |  |
 | T-K0 | P1 | trunk | done | 決定 24: 工区（施工の範囲）を最初に決めてから読む。AI が工区の境を読み、人が自分の工区を選び、コードが部材を範囲で切る | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-K0 → 幹の記録 /home/syou/.claude/aut |
 | T-P1 | P1 | trunk | ready | AI への指示を「積算士として、型枠を拾うために読む」にする（2026-11-29 翔さん「プロンプトが弱かったのでは」） | T-E0 | ― |  |
 | T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
@@ -73,5 +75,4 @@
 
 ## 渡さなかった理由
 
-- formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）

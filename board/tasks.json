@@ -1695,6 +1695,68 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V1",
    "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）"
+  },
+  {
+   "id": "T-V2",
+   "lane": "trunk",
+   "priority": "P1",
+   "title": "物差しを 2 棟目へ: イエローハットの基礎梁・独立基礎・柱の台を、期待値と部材ごとに測る",
+   "purpose": "2026-11-30 資料作りの会話がイエローハットの期待値を棚に置いた（翔さん「岐阜はシステムを作るための題材」「2 棟目の題材にイエローハット」）。T-V0 の道具は岐阜しか測らないので、イエローハットは今も元請比だけで見られている。底盤の既定（T-D0）などの正しい直しでイエローハットの比が動くと、門が悪化と数える。イエローハットも部材ごとに合った数で見られるようにする。",
+   "steps": [
+    "(0) 司令塔が済ませてある事: 期待値を答えの棚 ~/backups/formwork-cad/answer-shelf/expectations/yellowhat/kiso-v1/ に置いた（yh_kisobari_rows.csv 24 本・yh_kiso_rows.csv 18 か所・yh_dai_rows.csv 18 か所・summary.json。列「許す差(㎡)」「値の状態」あり）。読み物は ~/reports/autorun/formwork-cad/handoff-20261130/09_イエローハットの期待値.md",
+    "(1) T-V0 の道具（member_expectations.py）に案件 yellowhat を足す。区分は 基礎梁・独立基礎・柱の台。この図面は X 通りが横の線・Y 通りが縦の線で、X5 から 4,000 の所に符号の無い支え（09 では Xd）がある。製品の部材との突き合わせは、通りの名前でなく位置（通り芯の座標と区間）で行う",
+    "(2) 関門は T-V0 と同じ考え方（本数・符号・せい・面積は行の「許す差」・合計）。「値の状態」が仮の行（斜めの梁 FG12B）は、合った数と別に数える",
+    "(3) 試験を足す（作った小さな格子で。顧客の図面と値を試験に入れない）",
+    "(4) 今の製品のイエローハットの測定に当て、区分ごとの合った数を出す。合わない時は、道具か期待値のどちらが違うかを図面で確かめて書く（期待値は直さない。直すのは司令塔で、版を上げる）",
+    "済んだら board-done-T-V2.txt の 1 行目に commit、2 行目に「測定: イエローハット 基礎梁 本数 x／24・符号 x・せい x・面積 x／独立基礎 x／18／柱の台 x／18・イエローハット 比 x」"
+   ],
+   "done_criteria": "道具と試験が作業の枝に入り、history.jsonl のイエローハットの記録に expectations がある。製品の数量は変えていない（測るだけの区切り）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある",
+   "files": [
+    "docs/verification/answer-shelf/member_expectations.py",
+    "docs/verification/answer-shelf/test_member_expectations.py",
+    "docs/verification/answer-shelf/shelf.py",
+    "docs/verification/answer-shelf/README.md",
+    "docs/verification/answer-shelf/results/**"
+   ],
+   "deps": [
+    "T-V0"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2",
+   "added": "2026-11-30 資料作りの会話（翔さん「指示を待たずに、決まっている事はループのように進めて」）",
+   "order": 2.2060250000000003
+  },
+  {
+   "id": "G24",
+   "lane": "formwork-guard",
+   "priority": "P1",
+   "title": "イエローハットの期待値を、作った役と別に原図で確かめる（G23 と同じ進め方）",
+   "purpose": "イエローハットの期待値は資料作りの会話 1 つの目しか通っていない。岐阜の v1 には誤りと漏れがあった。別の役が原図と照合する。",
+   "steps": [
+    "(1) ~/backups/formwork-cad/answer-shelf/expectations/yellowhat/kiso-v1/ から、基礎梁 8 本（FG12B と FG1A と、天端 -80 と -50 を両方入れる）・独立基礎 4 か所（F1・F2・F2A を入れる）・柱の台 4 か所（FP1・FP1A・FP11 を入れる）を選ぶ。原図は ~/backups/formwork-cad/answer-shelf/drawings/yellowhat/基礎伏図.pdf（1 頁）",
+    "(2) 1 行ずつ、符号・天端・せい（梁の札と断面 B-B・C-C）・梁の面の通り芯からの片寄り・基礎と台の大きさと位置（寸法の文字）・基礎の下端と厚さ（札）を原図で読み、行と比べる。一致・不一致・保留を数える",
+    "(3) 次の 2 つを、図の根拠つきで書く: 台の天端は GL-200 か／Y1 通りの X5 から 4,000 の支え（Xd）の位置",
+    "(4) 不一致は、期待値の誤りか読みの違いかを分けて書く。期待値は書き換えない",
+    "報告は ~/reports/autorun/formwork-cad/lanes/guard/G24.md。部材の名前と値は repo に入れない"
+   ],
+   "done_criteria": "16 行の一致・不一致・保留の数と、(3) の 2 つの根拠が報告にある",
+   "verify": "報告 G24.md があり、枝 codex/guard に記録の commit がある",
+   "files": [],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "assigned",
+   "branch": "codex/guard",
+   "added": "2026-11-30 資料作りの会話",
+   "order": 2.2061100000000002,
+   "queue_file": "25-G24.md",
+   "assigned_at": "2026-11-30 04:05:02"
   }
  ]
 }
