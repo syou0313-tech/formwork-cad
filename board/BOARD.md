@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-29 10:35:03　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-29 10:40:03　幹: 動いている・formwork-guard: running・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12・T-G1 | G18・T-K0 | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W6・T-M0・G19・T-R0・T-F0・T-P1 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13・T-G1 | T-K0 | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12・T-G1 | T-X0・G18 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・G19・T-R0・T-F0・T-P1・T-K0 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13・T-G1 | T-X0 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・T-K0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14 | S15 | T-I0 |
@@ -23,9 +23,9 @@
 | T-W5 | P1 | trunk | done | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/auto |
 | T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
-| T-K0 | P1 | trunk | assigned | 決定 24: 工区（施工の範囲）を最初に決めてから読む。AI が工区の境を読み、人が自分の工区を選び、コードが部材を範囲で切る | ― | ― |  |
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
-| T-X0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 1 つの部材の読みの食い違いで、その階の全部を見送らない | T-G0 | ― |  |
+| T-X0 | P1 | trunk | assigned | 積算士の判断（2026-11-29 09:3x）: 1 つの部材の読みの食い違いで、その階の全部を見送らない | T-G0 | ― |  |
+| T-K0 | P1 | trunk | ready | 決定 24: 工区（施工の範囲）を最初に決めてから読む。AI が工区の境を読み、人が自分の工区を選び、コードが部材を範囲で切る | ― | ― |  |
 | T-P1 | P1 | trunk | ready | AI への指示を「積算士として、型枠を拾うために読む」にする（2026-11-29 翔さん「プロンプトが弱かったのでは」） | T-E0 | ― |  |
 | T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
 | T-Q0 | P1 | trunk | ready | 確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ | T-E0 | ― |  |
