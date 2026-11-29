@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 03:30:04　幹: 動いている・formwork-guard: empty・formwork-test-speed: running
+最終確認: 2026-11-30 03:35:03　幹: 動いている・formwork-guard: running・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・G20・G21・S16・S17・G23 | G22・T-V0・S18 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・T-D0・T-N0・T-V1 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・G20・G21・S16・S17・G23・S18 | G22・T-V0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・T-D0・T-N0・T-V1 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・T-K0・S16 | G22 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・T-D0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -26,7 +26,7 @@
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
 | T-V0 | P1 | trunk | assigned | 物差しを足す: 独立の拾い（部材別の期待値）との関門。最初は岐阜の基礎梁 129 本 | T-K0 | ― |  |
 | G23 | P1 | formwork-guard | done | 岐阜の基礎梁の期待値 129 行を、作った役と別に原図で確かめる（物差しが、作った会話の思い込みでないか） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G23.md／枝 codex/guard の先端 c25c517a5 |
-| S18 | P1 | formwork-test-speed | assigned | T-D0（底盤の既定）と T-B1（両端をコードで決める）の受け入れ試験を先に書く | ― | ― |  |
+| S18 | P1 | formwork-test-speed | done | T-D0（底盤の既定）と T-B1（両端をコードで決める）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S18.md／枝 codex/test-speed の先端  |
 | T-D0 | P1 | trunk | ready | 確定の判断を既定にする。最初は底盤: 記号 FS・耐圧スラブは、人の答えを待たずに底盤として扱う | T-V0 | ― |  |
 | T-B1 | P1 | trunk | ready | 大梁・基礎梁の両端を、符号の文字の位置と向き・通り芯の寸法・支えからコードで決める。AI は決まらない物の判断だけ | T-V0, T-D0 | ― |  |
 | T-V1 | P1 | trunk | ready | 区分 2: 基礎柱 75 か所と基礎小梁（区画を通す 13 本）を、部材別の期待値の関門に通す | T-B1 | ― |  |
@@ -70,3 +70,7 @@
 | T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
 | T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
+
+## 渡さなかった理由
+
+- formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
