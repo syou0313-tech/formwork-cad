@@ -39,7 +39,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-SCORE_VERSION = 1
+SCORE_VERSION = 2
+# 版 2（2026-11-30・板 T-G2）: 採点の決まりは版 1 と同じ。正解を truth-v2（golden_truth.py の規則の版 4・Codex の独立照合 G19 の
+# 型ごとに直した）に替えた。版 1 の数（truth-v1）とは対象の数と中身が違うので、前の行と並べる時は版をそろえる。結果と記録の行に
+# 正解の規則の版（truth_rules_version）を書く
 DIM_ABS_TOL_MM = 10
 DIM_REL_TOL = 0.03
 SCALE_REL_TOL = 0.03
@@ -245,7 +248,8 @@ def score(truth: dict[str, Any], reads: dict[str, Any]) -> dict[str, Any]:
         _add(by_case[row["case"]], row)
         for k, v in row["by_value_kind"].items():
             by_value_kind[k].update(v)
-    return {"score_version": SCORE_VERSION, "in_scope_kinds": sorted(in_scope), "pages_not_read": missing,
+    return {"score_version": SCORE_VERSION, "truth_rules_version": truth.get("rules_version"),
+            "in_scope_kinds": sorted(in_scope), "pages_not_read": missing,
             "total": _finish(total), "by_figure_kind": {k: _finish(v) for k, v in sorted(by_kind.items())},
             "by_case": {k: _finish(v) for k, v in sorted(by_case.items())},
             "by_value_kind": {k: {o: v.get(o, 0) for o in OUTCOMES} for k, v in sorted(by_value_kind.items())},
@@ -268,6 +272,8 @@ def history_line(result: dict[str, Any], commit: str, note: str | None, at: date
     golden = {"correct_ratio": total["correct_share"], "silent_drop": total["silently_dropped"],
               "false_assert": total["wrongly_asserted_upper"], "targets": total["values"],
               "score_version": result["score_version"]}
+    if result.get("truth_rules_version") is not None:
+        golden["truth_rules_version"] = result["truth_rules_version"]
     if "provisional_wrong" in total:
         golden["harness"] = {"correct": total["correct"], "correct_ratio": total["correct_share"],
                              "provisional_correct": total["provisional_correct"],
@@ -283,6 +289,8 @@ def history_line(result: dict[str, Any], commit: str, note: str | None, at: date
                             "silent_drop": it["silently_dropped"], "page_only": it["page_only_matches"],
                             "targets": it["values"], "import_score_version": imported["import_score_version"],
                             "sources": imported.get("sources")}
+        if imported.get("truth_rules_version") is not None:
+            golden["import"]["truth_rules_version"] = imported["truth_rules_version"]
     return {"at_utc": at.isoformat(timespec="seconds"), "stamp": at.strftime("%Y%m%dT%H%M%SZ"), "commit": commit,
             "mode": "golden", "note": note, "cases": [], "golden": golden}
 

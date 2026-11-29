@@ -122,6 +122,74 @@ def test_words_without_ink_are_held():
     assert kinds(r) == {("部材の符号", "G1")} and "見えない" in held(r)["G2"]
 
 
+# ---- 規則の版 4（板 T-G2・Codex の独立照合 G19 の型ごと） ----
+
+def test_v4_codes_defined_in_the_list_of_members_and_beam_like_codes():
+    words = [("PG1A", 10.0, 10.0, 25.0, 16.0), ("EB100", 40.0, 10.0, 60.0, 16.0), ("SC1", 80.0, 10.0, 90.0, 16.0)]
+    r = g.figure_truth(words, FRAME, g.geometry(), defined_prefixes={"PG"})
+    assert kinds(r) == {("部材の符号", "PG1A"), ("そのほかの符号", "SC1")}   # (a) 符号表に出る頭は部材の符号
+    assert "符号表" in held(r)["EB100"]                                        # 梁の名前の形で符号表に無い → 確認待ち
+    r = g.figure_truth(words, FRAME, g.geometry())
+    assert "符号表" in held(r)["PG1A"]                                         # 符号表が無ければ決めない
+    r = g.figure_truth(words, FRAME, g.geometry(), document="意匠図")
+    assert kinds(r) == {("そのほかの符号", "PG1A"), ("そのほかの符号", "EB100"), ("そのほかの符号", "SC1")}
+
+
+def test_v4_length_names_materials_and_grid_with_capital_suffix():
+    words = [("L2", 10.0, 10.0, 18.0, 16.0), ("ALC100", 30.0, 10.0, 50.0, 16.0), ("H150", 60.0, 10.0, 75.0, 16.0),
+             ("Y7A", 10.0, 30.0, 22.0, 36.0)]
+    geo = g.geometry(rings=[(8.0, 26.0, 24.0, 40.0)])
+    r = g.figure_truth(words, FRAME, geo)
+    assert kinds(r) == {("通り芯", "Y7A")}                                     # (f)
+    assert "長さの名前" in held(r)["L2"] and set(held(r)) == {"L2"}            # (b)・(c) 材料と仕様は値にも確認待ちにもしない
+    r = g.figure_truth(words, FRAME, geo, document="意匠図")
+    assert ("そのほかの符号", "L2") in kinds(r)                                # 意匠図の L# は区間の名前と決めない
+
+
+def test_v4_consecutive_small_numbers_are_held():
+    words = [("12", 100.0, 100.0, 106.0, 104.0), ("13", 120.0, 96.0, 126.0, 100.0), ("40", 300.0, 100.0, 306.0, 104.0)]
+    geo = g.geometry(axis=[("h", 105.0, 80.0, 140.0), ("h", 101.0, 110.0, 140.0), ("h", 105.0, 290.0, 320.0)],
+                     lines=[(98.0, 103.0, 98.0, 107.0), (108.0, 103.0, 108.0, 107.0),
+                            (118.0, 99.0, 118.0, 103.0), (128.0, 99.0, 128.0, 103.0),
+                            (298.0, 103.0, 298.0, 107.0), (308.0, 103.0, 308.0, 107.0)])
+    r = g.figure_truth(words, FRAME, geo)
+    assert kinds(r) == {("寸法", "40")}                                       # (g) 1 違いが近くに無い数字は寸法のまま
+    assert "1 違い" in held(r)["12"] and "1 違い" in held(r)["13"]
+
+
+def test_v4_titles_of_other_figures():
+    frame = (0.0, 0.0, 300.0, 100.0)
+    words = [("A通軸組図", 100.0, 40.0, 130.0, 46.0), ("1/200", 135.0, 40.0, 150.0, 46.0),     # この図の題
+             ("B通軸組図", 200.0, 85.0, 230.0, 91.0), ("1/200", 235.0, 85.0, 250.0, 91.0),     # 別の図の題（枠の中）
+             ("XA10", 50.0, 92.0, 58.0, 98.0),                                                 # 枠の下端の帯
+             ("G1", 50.0, 20.0, 56.0, 26.0),
+             ("鉄骨伏図", 40.0, 104.0, 60.0, 110.0), ("1/100", 65.0, 104.0, 80.0, 110.0)]      # 枠のすぐ下の別の図の題
+    r = g.figure_truth(words, frame, g.geometry(), title_bbox=[100.0, 40.0, 130.0, 46.0])
+    assert kinds(r) == {("縮尺", "1/200"), ("部材の符号", "G1")}
+    h = {(p["text"], p["bbox"][0]): p["reason"] for p in r["pending"]}
+    assert "別の図の題" in h[("1/200", 235.0)] and "帯" in h[("XA10", 50.0)]
+    r = g.figure_truth(words, frame, g.geometry())                             # 題の箱が無ければ見ない（版 3 と同じ）
+    assert "2 つ以上" not in str(r["pending"]) and ("部材の符号", "G1") in kinds(r)
+
+
+def test_v4_ink_of_a_line_through_the_word_is_not_a_glyph():
+    # 20×20 画素・1 画素＝1pt。語の箱 (5,5)-(15,15)。横の線が箱を貫く頁と、箱の中で終わる短い画の頁
+    def page(marks):
+        px = bytearray([255] * 400)
+        for x, y in marks:
+            px[y * 20 + x] = 0
+        return {"width": 20, "height": 20, "scale": 1.0, "pixels": bytes(px)}
+    line = page([(x, 10) for x in range(0, 20)])
+    corner = page([(x, 8) for x in range(0, 10)] + [(9, y) for y in range(8, 20)])
+    glyph = page([(x, 10) for x in range(0, 20)] + [(8, 7), (8, 8), (9, 7), (9, 8)])
+    word = [("L6a", 5.0, 5.0, 15.0, 15.0)]
+    assert "見えない" in held(g.figure_truth(word, FRAME, g.geometry(), document="意匠図", ink=line))["L6a"]
+    assert "見えない" in held(g.figure_truth(word, FRAME, g.geometry(), document="意匠図", ink=corner))["L6a"]
+    assert kinds(g.figure_truth(word, FRAME, g.geometry(), document="意匠図", ink=glyph)) == {("そのほかの符号", "L6a")}
+    tiny = [("C1", 9.0, 9.0, 11.0, 11.0)]                                     # 小さな字は墨が 1 つでもあれば見える
+    assert kinds(g.figure_truth(tiny, FRAME, g.geometry(), ink=line)) == {("部材の符号", "C1")}
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

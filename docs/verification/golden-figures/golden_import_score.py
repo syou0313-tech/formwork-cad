@@ -45,7 +45,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from golden_score import _center, _inside, dim_matches, near_margin  # noqa: E402
 
-IMPORT_SCORE_VERSION = 1
+IMPORT_SCORE_VERSION = 2       # 版 2（2026-11-30・板 T-G2）: 決まりは版 1 と同じ・正解を truth-v2（規則の版 4）に替えた
 ASSERTED_STATES = ("stated", "derived", "answer", "answered", "confirmed")
 OUTCOMES = ("正しく読めた", "仮で正しかった", "頁だけで合う", "黙って落とした")
 LABEL_HALF_PT = 3.0          # 符号の文字の位置（点）を小さな枠にする半幅
@@ -256,7 +256,8 @@ def score(truth: dict[str, Any], cases: dict[str, dict[str, Any]], sizes: dict[s
         _add(by_case[row["case"]], row)
         for k, v in row["by_value_kind"].items():
             by_value_kind[k].update(v)
-    return {"import_score_version": IMPORT_SCORE_VERSION, "in_scope_kinds": sorted(in_scope),
+    return {"import_score_version": IMPORT_SCORE_VERSION, "truth_rules_version": truth.get("rules_version"),
+            "in_scope_kinds": sorted(in_scope),
             "sources": sorted(cases), "imported_pages": {s: sorted(c["pages"]) for s, c in claims.items()},
             "total": _finish(total), "by_figure_kind": {k: _finish(v) for k, v in sorted(by_kind.items())},
             "by_case": {k: _finish(v) for k, v in sorted(by_case.items())},

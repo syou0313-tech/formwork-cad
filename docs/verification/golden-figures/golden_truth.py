@@ -26,7 +26,7 @@ poppler の pdftotext・pdftocairo だけ）。AI を使わない。ループが
 座標: 語（pdftotext -bbox）と線（pdftocairo -svg）は、どちらも回した後の頁の pt（左上が原点・y は下向き）。回した頁では
 words の html の page の width・height は回す前の値なので使わない（2026-11-29 の照合で、語と字形の位置が一致する事を確かめた）。
 
-使い方:  python3 -I golden_truth.py <棚の golden の場所> <出力 truth-v1.json>
+使い方:  python3 -I golden_truth.py <棚の golden の場所> <出力 truth-v2.json>（版 3 の出力は truth-v1.json）
   <棚>/figures-v1.json（golden_select.py）・<棚>/words/<図面>.html・<棚>/pdf/<図面>.pdf を読む。線は頁ごとに pdftocairo -svg。
 出力（非公開の棚）: 図ごとの値（種類・文字・正規化した値・頁の枠 pt・規則）と、確認待ち（文字・理由）。標準出力には数だけ。
 """
@@ -46,7 +46,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from golden_select import PENDING, read_words  # noqa: E402  （同じ棚の道具・製品のコードではない）
 
-RULES_VERSION = 3
+RULES_VERSION = 4
+# 版 4（2026-11-30・板 T-G2）: Codex の独立照合 G19（正解 100 値を原図と 1 値ずつ照合・一致 78・不一致 19・保留 3）の型ごとに直した。
+#   (a) 符号表の見出しに出る符号の頭（PG・CPG 等）は、同じ図面の部材の符号。頭が G・B で終わり（梁の名前の形）符号表に無い物は確認待ち
+#   (b) 構造図の L＋数字（L1・L2＝寸法線の区間・定着や継手の長さの名前）は、数値の寸法に置き換えられないので確認待ち
+#   (c) 材料・仕様の書き方（ALC100・H150）は符号にしない
+#   (d) 枠が別の図にまたがる: 図の題（「…図」＋縮尺）のうち、この図の題（figures-v1 の title_bbox）でない題の縮尺は確認待ち。
+#       枠のすぐ下（枠の外）に別の図の題がある時は、枠の下端の帯（その題の字の高さの BAND_SHARE 倍）の値を確認待ち
+#   (e) 線だけで字の形の墨が無い語は、描いた図に字が見えない（隠れた文字）
+#   (f) 通り芯の名前の終わりの大文字（Y7A）も通り芯の形
+#   (g) すぐ近くに 1 違いの数字がある 2 桁の数字（階段の段の番号など）は確認待ち
 
 # 値の種類 → 拾う物の一覧の番号（積算士がどこに使うか）
 PICKUP = {
@@ -70,12 +79,12 @@ LEVEL_HEAD = r"(?:[BR]?\d{0,2}[FS]L|GL|BL|FH|CH|FL|SL)"
 LEVEL = re.compile(rf"^▽?({LEVEL_HEAD})([±+\-−－](?:{NUM}))?$")
 SIGNED = re.compile(rf"^[±+\-−－]({NUM})$")
 SCALE = re.compile(r"^(?:S=|S＝)?1[/:：]({0})$".format(r"\d{1,4}"))
-GRID = re.compile(r"^[XY][A-Z]?\d{1,2}[a-z']?$")
+GRID = re.compile(r"^[XY][A-Z]?\d{1,2}[A-Za-z']?$")
 CODE = re.compile(r"^\d?([A-Z]{1,3})\d{1,3}[A-Za-z]?$")
 # 構造図の部材の符号の頭（一般の書き方: 基礎 F・基礎梁 FG・基礎の小梁 FB・基礎の床板 FS・大梁 G・小梁 B・片持ち CG/CB・
 # 柱 C・壁 W/EW・床板 S/CS/DS・屋根の梁 RG/RB・壁梁 WG）。ほかの頭（杭 P・意匠の記号など）は「そのほかの符号」
 MEMBER_PREFIXES = {"F", "FG", "FB", "FS", "G", "B", "CG", "CB", "C", "W", "EW", "S", "CS", "DS", "RG", "RB", "WG", "SB"}
-NOT_CODE = re.compile(r"^(D\d{2}|SD\d{3}|SR\d{3}|Fc\d+|FC\d+|PL\d+|M\d{2}|HD\d+|SS\d{3}|SN\d{3}|SM\d{3}|BCR\d+|STK\d+|LGS\d+)$")
+NOT_CODE = re.compile(r"^(D\d{2}|SD\d{3}|SR\d{3}|Fc\d+|FC\d+|PL\d+|M\d{2}|HD\d+|SS\d{3}|SN\d{3}|SM\d{3}|BCR\d+|STK\d+|LGS\d+|ALC\d+|H\d{3,4})$")
 DIMENSION = re.compile(rf"^\(?({NUM})\)?$")
 FINISH = re.compile(r"(化粧打放|打放し?|打ち放し)")
 SLOPE = re.compile(r"勾配")
@@ -106,6 +115,17 @@ RING_ASPECT = 1.35              # 丸の縦横の比の上限
 INK_DPI = 150                   # 墨を確かめる頁の画像の細かさ
 INK_LEVEL = 200                 # これより暗い画素を墨とする
 CELL_PT = 10.0                  # 線を探す格子の目
+GLYPH_RUN_SHARE = 1.5           # 墨の画素を通る縦か横の連なりが語の長い辺のこの倍以上なら、字でなく線の墨
+GLYPH_MIN_SIDE_PX = 6           # 語の箱の短い辺がこれ未満の小さな字は、画素で字の形を見分けられないので墨が 1 つでもあれば見える
+GLYPH_EXIT_PX = 2               # 連なりが語の箱の外へこの画素以上続けば、語に重なる線の墨（字の画は箱の中で終わる）
+GLYPH_MIN_PX = 3                # 線でない墨の画素がこれ以上あれば、字が見える
+BEAM_ENDINGS = ("G", "B")       # 梁の名前の形（Girder・Beam）。部材の頭に無く符号表にも無い物は確認待ち
+TITLE_REACH_SHARE = 4.0         # 図の題の「…図」から縮尺までの隙間（字の高さの倍）
+TITLE_BELOW_SHARE = 3.0         # 枠のすぐ下の題: 枠の下端から字の高さのこの倍まで
+BAND_SHARE = 1.5                # 枠のすぐ下に別の図の題がある時、枠の下端からこの倍（題の字の高さ）までの値は確認待ち
+LENGTH_NAMES = ("L",)           # 構造図で区間・長さの名前に使う頭（L1・L2）。部材の符号でない
+STEP_REACH_SHARE = 8.0          # 1 違いの数字を探す距離（字の高さの倍・段の番号の連なり）
+STEP_MAX = 99                   # 段の番号の疑いを見る数字の上限
 
 
 def norm(text: str) -> str:
@@ -264,10 +284,39 @@ def has_ink(box, ink) -> bool:
     k, w, h, px = ink["scale"], ink["width"], ink["height"], ink["pixels"]
     x0, y0 = max(0, int(box[0] * k)), max(0, int(box[1] * k))
     x1, y1 = min(w, int(math.ceil(box[2] * k)) + 1), min(h, int(math.ceil(box[3] * k)) + 1)
+    small = min(x1 - x0, y1 - y0) < GLYPH_MIN_SIDE_PX
+    run = max(3, int(GLYPH_RUN_SHARE * max(x1 - x0, y1 - y0)))
+    glyph = 0
     for y in range(y0, y1):
         row = px[y * w + x0: y * w + x1]
-        if row and min(row) < INK_LEVEL:
-            return True
+        if not row or min(row) >= INK_LEVEL:
+            continue
+        for dx, value in enumerate(row):
+            if value >= INK_LEVEL:
+                continue
+            x = x0 + dx
+            if small:
+                return True             # 小さな字（版 3 までと同じ判定）
+            box_px = (x0, y0, x1 - 1, y1 - 1)
+            if _line(px, w, h, x, y, 1, 0, run, box_px) or _line(px, w, h, x, y, 0, 1, run, box_px):
+                continue                # 語に重なる縦か横の線の墨（罫線・寸法線・壁の線）
+            glyph += 1
+            if glyph >= GLYPH_MIN_PX:
+                return True
+    return False
+
+
+def _line(px, w, h, x, y, dx, dy, need, box) -> bool:
+    """(x, y) を通る dx・dy の向きの墨の連なりが need 画素以上か、語の箱の外へ GLYPH_EXIT_PX 以上続くか（版 4 の (e)）"""
+    count = 1
+    for sign in (1, -1):
+        a, b = x + sign * dx, y + sign * dy
+        while 0 <= a < w and 0 <= b < h and px[b * w + a] < INK_LEVEL:
+            count += 1
+            outside = max(box[0] - a, a - box[2], box[1] - b, b - box[3])
+            if count >= need or outside >= GLYPH_EXIT_PX:
+                return True
+            a, b = a + sign * dx, b + sign * dy
     return False
 
 
@@ -416,18 +465,74 @@ def _distance(a, b) -> float:
     return math.hypot(gap_x, gap_y)
 
 
-def figure_truth(words, frame, geo, *, document: str = STRUCTURAL, table: bool = False, ink=None) -> dict:
+def figure_titles(words, frame) -> list[dict]:
+    """枠の中と枠のすぐ下の図の題（「…図」の語と、同じ行の右の縮尺）。版 4 の (d)。
+    below は枠の外（すぐ下）の題、box は「…図」の語の箱、scale は縮尺の語"""
+    titles = []
+    for i, (t, x0, y0, x1, y1) in enumerate(words):
+        if not SCALE.match(norm(t)):
+            continue
+        h = y1 - y0
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        within = frame[0] <= cx <= frame[2] and frame[1] <= cy <= frame[3] + TITLE_BELOW_SHARE * h
+        if not within:
+            continue
+        heads = [j for j in _same_line(words, i, TITLE_REACH_SHARE, side="left") if norm(words[j][0]).endswith("図")]
+        if heads:
+            head = words[heads[0]]
+            titles.append({"text": f"{head[0]} {t}", "box": list(head[1:]), "scale": words[i], "height": h,
+                           "below": cy > frame[3]})
+    return titles
+
+
+def _overlaps(a, b, pad: float = 1.0) -> bool:
+    return a[0] - pad <= b[2] and b[0] - pad <= a[2] and a[1] - pad <= b[3] and b[1] - pad <= a[3]
+
+
+def _step_neighbour(index: int, words, numeric: set[int], texts) -> bool:
+    """すぐ近くに 1 違いの数字がある（階段の段の番号などの連番の疑い）。版 4 の (g)"""
+    value = to_int(DIMENSION.match(texts[index]).group(1))
+    if value > STEP_MAX:
+        return False
+    box = words[index][1:]
+    reach = STEP_REACH_SHARE * min(box[2] - box[0], box[3] - box[1])
+    for j in numeric:
+        if j != index and abs(to_int(DIMENSION.match(texts[j]).group(1)) - value) == 1 \
+                and _distance(box, words[j][1:]) <= reach:
+            return True
+    return False
+
+
+def code_prefix(text: str) -> str | None:
+    t = norm(text)
+    m = CODE.match(t)
+    return m.group(1) if m and not NOT_CODE.match(t) else None
+
+
+def figure_truth(words, frame, geo, *, document: str = STRUCTURAL, table: bool = False, ink=None,
+                 defined_prefixes=frozenset(), title_bbox=None) -> dict:
     """図の枠の中の語 → 正解の値と確認待ち（規則だけ）。geo は page_geometry（試験は geometry() で作る）。
-    document は資料の種類（構造図／意匠図）。table=True（仕上表・符号表）は、罫線の上の数字を寸法でなく「表の数字」にする"""
+    document は資料の種類（構造図／意匠図）。table=True（仕上表・符号表）は、罫線の上の数字を寸法でなく「表の数字」にする。
+    defined_prefixes は同じ図面の符号表に出る符号の頭（版 4 の (a)）。title_bbox はこの図の題の箱（版 4 の (d)・無ければ見ない）"""
     if isinstance(geo, list):
         geo = geometry(axis=geo)
     inside = [w for w in words if _inside(w, frame)]
+    other_scales, band_top = set(), None   # 版 4 の (d)
+    if title_bbox is not None:
+        for title in figure_titles(words, frame):
+            if _overlaps(title["box"], title_bbox):
+                continue                # この図の題
+            other_scales.add(tuple(title["scale"]))
+            if title["below"]:
+                top = frame[3] - BAND_SHARE * title["height"]
+                band_top = top if band_top is None else min(band_top, top)
     texts = [norm(w[0]) for w in inside]
     structural = document == STRUCTURAL
     items, pending, used = [], [], set()
     numeric = {i for i, t in enumerate(texts) if DIMENSION.match(t)}
+    members = MEMBER_PREFIXES | set(defined_prefixes)
     member_codes = [i for i, t in enumerate(texts)
-                    if structural and (m := CODE.match(t)) and not NOT_CODE.match(t) and m.group(1) in MEMBER_PREFIXES]
+                    if structural and (m := CODE.match(t)) and not NOT_CODE.match(t) and m.group(1) in members]
 
     def add(kind, i, value, rule, joined=None):
         box, text = list(inside[i][1:]), inside[i][0]
@@ -446,6 +551,12 @@ def figure_truth(words, frame, geo, *, document: str = STRUCTURAL, table: bool =
 
     for i, t in enumerate(texts):
         if i in used:
+            continue
+        if tuple(inside[i]) in other_scales:
+            hold(i, "別の図の題の縮尺（枠が別の図にまたがる・この図の縮尺でない）", "縮尺")
+            continue
+        if band_top is not None and (inside[i][2] + inside[i][4]) / 2 >= band_top:
+            hold(i, "枠のすぐ下に別の図の題があり、枠の下端の帯の値（どの図の値か決まらない）")
             continue
         if not has_ink(inside[i][1:], ink):
             hold(i, "文字の層にあるが、描いた図に字が見えない（隠れた文字・白い字）")
@@ -486,8 +597,15 @@ def figure_truth(words, frame, geo, *, document: str = STRUCTURAL, table: bool =
             else:
                 hold(i, "通り芯の名前の形だが、丸に囲まれていない（通り芯か記号か決まらない）", "通り芯")
         elif (m := CODE.match(t)) and not NOT_CODE.match(t):
-            member = structural and m.group(1) in MEMBER_PREFIXES
-            add("部材の符号" if member else "そのほかの符号", i, t, "CODE")
+            member = structural and m.group(1) in members
+            if member:
+                add("部材の符号", i, t, "CODE")
+            elif structural and m.group(1).endswith(BEAM_ENDINGS):
+                hold(i, "梁の名前の形だが、部材の頭にも同じ図面の符号表にも無い（部材の符号か決まらない）", "部材の符号")
+            elif structural and m.group(1) in LENGTH_NAMES:
+                hold(i, "区間・長さの名前（L1・L2 など。数値の寸法に置き換えられない）", "寸法")
+            else:
+                add("そのほかの符号", i, t, "CODE")
         elif m := FINISH.search(t):
             add("型枠の区分", i, m.group(1), "FINISH")
         elif i in numeric:
@@ -496,6 +614,8 @@ def figure_truth(words, frame, geo, *, document: str = STRUCTURAL, table: bool =
                 hold(i, "1 桁の数字（番号か寸法か決まらない）")
             elif _split_neighbour(i, inside, numeric):
                 hold(i, "数字が語に分かれて入った疑い（つないで良いかを規則で決められない）")
+            elif _step_neighbour(i, inside, numeric, texts):
+                hold(i, "すぐ近くに 1 違いの数字がある（階段の段の番号などの連番か、寸法か決まらない）")
             elif (reason := dimension_line(inside[i][1:], geo)) is None:
                 add("表の数字" if table else "寸法", i, value, "TABLE_RULE" if table else "DIMENSION_LINE")
             else:
@@ -520,12 +640,21 @@ def counts_of(entries, key="kind") -> dict[str, int]:
 def label(golden: Path) -> dict:
     figures_doc = json.loads((golden / "figures-v1.json").read_text(encoding="utf-8"))
     words_by_source, geo_cache, figures = {}, {}, []
-    for f in figures_doc["figures"]:
-        source = f["source"]
+
+    def page_words(source, page):
         if source not in words_by_source:
             words_by_source[source] = read_words((golden / "words" / f"{source}.html").read_text(
                 encoding="utf-8", errors="ignore"))
-        words = words_by_source[source].get(f["page"]) or []
+        return words_by_source[source].get(page) or []
+
+    defined: dict[str, set[str]] = {}   # 版 4 の (a): 図面ごとの、符号表の枠の中の符号の頭
+    for f in figures_doc["figures"]:
+        if f["kind"] in ("符号表",) and f["document"] == STRUCTURAL:
+            defined.setdefault(f["source"], set()).update(
+                p for w in page_words(f["source"], f["page"]) if _inside(w, f["frame"]) and (p := code_prefix(w[0])))
+    for f in figures_doc["figures"]:
+        source = f["source"]
+        words = page_words(source, f["page"])
         entry = {"id": f["id"], "source": source, "case": f["case"], "document": f["document"],
                  "kind": f["kind"], "page": f["page"], "frame": f["frame"]}
         if f["kind"] == PENDING or not words:
@@ -540,7 +669,9 @@ def label(golden: Path) -> dict:
             geo, ink = geo_cache[key]
             entry.update(status="規則で付けた", lines_on_page=len(geo["lines"]), rings_on_page=len(geo["rings"]),
                          **figure_truth(words, f["frame"], geo, document=f["document"],
-                                        table=f["kind"] in TABLE_KINDS, ink=ink))
+                                        table=f["kind"] in TABLE_KINDS, ink=ink,
+                                        defined_prefixes=defined.get(source, frozenset()),
+                                        title_bbox=f.get("title_bbox")))
             if not entry["items"]:
                 entry.update(status=PENDING, reason="規則で決まる値が 1 つも無い")
         entry["counts"] = counts_of(entry["items"])
@@ -549,6 +680,7 @@ def label(golden: Path) -> dict:
     ok = [e for e in figures if e["status"] != PENDING]
     total = counts_of([i for e in figures for i in e["items"]])
     return {"version": 1, "rules_version": RULES_VERSION, "pickup": PICKUP,
+            "defined_prefixes": {k: sorted(v) for k, v in sorted(defined.items())},
             "figures_sha256": hashlib.sha256((golden / "figures-v1.json").read_bytes()).hexdigest(),
             "summary": {"figures": len(figures), "labelled": len(ok), "pending_figures": len(figures) - len(ok),
                         "values": sum(total.values()), "by_kind": total,

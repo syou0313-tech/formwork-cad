@@ -165,6 +165,10 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(g["import"], {"commit": "def", "correct": 2, "correct_ratio": 0.5, "provisional_correct": 1,
                                        "provisional_wrong": 0, "false_assert": 1, "silent_drop": 1, "page_only": 0,
                                        "targets": 4, "import_score_version": 1, "sources": ["s"]})
+        # 版 2（板 T-G2）: 正解の規則の版を、図ごとの読みと取込の道の両方に書く
+        r["truth_rules_version"] = 4
+        line = gs.history_line(r, "abc", None, at, {**imported, "truth_rules_version": 4}, "def")
+        self.assertEqual((line["golden"]["truth_rules_version"], line["golden"]["import"]["truth_rules_version"]), (4, 4))
 
 
 if __name__ == "__main__":
