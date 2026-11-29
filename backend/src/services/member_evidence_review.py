@@ -104,6 +104,56 @@ def _positive(raw):
     )
 
 
+# 部材の置き場所は確かで、候補の値だけが割れている項目（2026-11-29 板 T-X0・判断表 ER-GEN-17）。同じ位置・符号で寸法の
+# 違う読みが重なった（取込の重複の判定）・同じ採用区分に別の寸法候補がある・値ごとの読取で大きさが割れた。
+# これだけが未解決の部材は、同じ階の全部でなく、候補の大きさまで広げた箱に接する部材だけを待たせる（quantity_validation）
+VALUE_CONFLICT_CODES = frozenset((
+    "member.duplicate_conflict", "dimensions.same_basis_conflict",
+    *(f"field_readings.{field}.conflict" for field in ("width", "depth", "height", "length_m"))))
+# 高さ（中心の高さ）だけが割れている項目。平面は確かなので、平面で重なる・接する部材を待たせる（天端が不明の部材と同じ）
+LEVEL_CONFLICT_CODES = frozenset(("field_readings.pos_z.conflict",))
+_SPREAD_FIELDS = ("width", "depth", "height", "length_m")
+
+
+def conflict_spread_m(member) -> float | None:
+    """候補の大きさの広がり（m）。寸法候補と値ごとの読取の大きさのうち、今の値を含めた最大と最小の差の、項目ごとの最大。
+    候補が 1 つも読めなければ None（広がりが分からないので、呼び出し元は同じ階の全部を待たせる）"""
+    from src.services.field_reading_evidence import normalize_field_readings
+
+    ai = _dict(_value(member, "ai_extracted"))
+    sources = [ai.get("input_evidence")]
+    alternatives = ai.get("input_evidence_alternatives")
+    if isinstance(alternatives, list):
+        sources.extend(alternatives)
+    for name in ("plan_read", "schedule_evidence"):
+        source = _dict(ai.get(name))
+        sources.extend((source.get("input_evidence"), source))
+    values = {field: [] for field in _SPREAD_FIELDS}
+    for raw in sources:
+        if not isinstance(raw, dict):
+            continue
+        for candidate in raw.get("dimension_candidates") or []:
+            if isinstance(candidate, dict):
+                for field in ("width", "depth", "height"):
+                    if _positive(candidate.get(field)):
+                        values[field].append(float(candidate[field]))
+        readings, _issues = normalize_field_readings(raw.get("field_readings"))
+        for reading in readings:
+            if reading["field"] in values and _positive(reading["canonical_value"]):
+                values[reading["field"]].append(float(reading["canonical_value"]))
+    if not any(values.values()):
+        return None
+    spread = 0.0
+    for field, found in values.items():
+        if not found:
+            continue
+        current = _value(member, field)
+        if _positive(current):
+            found = [*found, float(current)]
+        spread = max(spread, max(found) - min(found))
+    return spread
+
+
 def _candidates_text(variants, kind: str) -> str:
     """寸法の候補の組（_json([幅, 奥行, 高さ, 天端])）を、読取確認の欄の名前で画面に出す文にする。
     梁の候補の奥行は断面のせい（取込の指示の決まり）なので、長さと取り違えない名前にする"""

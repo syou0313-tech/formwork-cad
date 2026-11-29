@@ -149,6 +149,11 @@ def calculation_row_errors(row) -> list[str]:
 #   天端だけが不明（provisional・value_sources.placed_zero_tops。平面の形は確か）… 平面で重なる・接する部材を、
 #     階と高さによらず待たせる（真の高さがどこでも、接触・帯の切り取り・柱の下端は平面で重なる部材にしか効かない）。
 #     人が固定・承認で凍結した部材は待たせない（凍結した値を使う。読む側の集計と同じ）。
+#   値だけが割れている（同じ位置・符号の重なり・寸法の候補の食い違い。未解決の項目がこれだけ・2026-11-29 板 T-X0・
+#     判断表 ER-GEN-17）… 置き場所は確か。候補の大きさの広がりまで箱を広げ、それに接する部材（高さだけが割れている時は
+#     平面で）だけを待たせる。同じ階のほかの部材と、接しない柱は計算する（イエローハットは土間の厚さの割れ 1 枚で 1 階の
+#     43 部材、岐阜は RF の S15 の重なり 5 枚で 398 部材を見送っていた）。上の 2 つの経路は、相手が候補の箱に接する時
+#     だけ働く（柱の下端は柱が、接続の帯は帯を切る部材が、候補の箱に接する）。
 # 待たせた柱が延びている所（形の計算の立体の下端が、柱の中心と高さの下端より下）に接する部材も待たせる（延び方が
 # 未解決の部材で決まるため。柱の下端の決めに効く種類が未解決の時）。
 # 部材の箱（立体・平面の形・中心と高さの和）が読めない部材が絡む時は同じ階の全部を待たせる。
@@ -258,6 +263,44 @@ class _Index:
         return found
 
 
+def _grow(extent, by: float):
+    """箱を各方向に by（m）だけ広げる（候補の大きさがどちらへ延びるか分からないので、全部の向きへ）"""
+    x0, x1, y0, y1, z0, z1 = extent
+    return (x0 - by, x1 + by, y0 - by, y1 + by, z0 - by, z1 + by)
+
+
+def value_conflict(row, pending_issues) -> tuple[float, bool] | None:
+    """未解決の項目が「値だけが割れている」物だけなら (候補の広がり m, 高さだけが割れているか)。ほかは None
+    （置き場所も確かでないかもしれないので、今までどおり同じ階の全部を待たせる・2026-11-29 板 T-X0・判断表 ER-GEN-17）。
+    同じ位置・符号の重なりだけなら、重なった読みのそれぞれが仮の形なので、候補が無くても広がり 0 とする"""
+    from src.services.member_evidence_review import LEVEL_CONFLICT_CODES, VALUE_CONFLICT_CODES, conflict_spread_m
+
+    codes = {issue.get("code") for issue in pending_issues}
+    if not codes or not codes <= VALUE_CONFLICT_CODES | LEVEL_CONFLICT_CODES:
+        return None
+    spread = conflict_spread_m(row)
+    if spread is None:
+        if codes != {"member.duplicate_conflict"}:
+            return None
+        spread = 0.0
+    return spread, bool(codes & LEVEL_CONFLICT_CODES)
+
+
+def _size_unknown(state: dict) -> bool:
+    """値の契約で寸法（天端以外）が不明か（箱が確かでない）"""
+    return bool(state.get("value_blocking")) and any(
+        item["field"] != "level" for item in state.get("value_unknowns") or [])
+
+
+def holds_whole_floor(row, state: dict) -> bool:
+    """同じ階の部材も小計から外す未解決か（原図との対応が未解決・値の契約で寸法が不明。天端だけの不明と、値だけが割れて
+    いて箱の読める部材は階を止めない）。画面の案内（calculation_scope_review）と evidence_quantity_errors で同じ判定"""
+    if state.get("quantity_blocking"):
+        pending = [issue for issue in state.get("evidence_review", {}).get("issues", []) if not issue.get("resolved")]
+        return value_conflict(row, pending) is None or member_extent(row) is None or _size_unknown(state)
+    return _size_unknown(state)
+
+
 def _names(rows_by_id, ids) -> str:
     names = sorted({str(rows_by_id[i].get("name") or "符号なし") for i in ids})
     return "・".join(names[:3]) + (f" ほか {len(names) - 3} 件" if len(names) > 3 else "")
@@ -272,18 +315,24 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
     未解決の時の柱に COLUMN_EVIDENCE_PENDING、その柱の延びた所に接する部材に DEPENDENT_EVIDENCE_PENDING。
     unplaced（位置を読めないまま仮に置いた部材・value_sources.unplaced_positions）は、自身に UNPLACED_PENDING、
     ほかは原図との対応が未解決の部材と同じ（2026-11-28・優先表 順 0 の ②）。
+    未解決の項目が値の割れだけの部材（value_conflict）は、同じ階の全部でなく、候補の広がりまで広げた箱に接する部材と、
+    その先の延びた柱に接する部材だけ（2026-11-29 板 T-X0）。
     """
     rows_by_id = {str(row["id"]): row for row in rows}
     errors: dict[str, list[str]] = {}
     unresolved = []
+    conflicts: dict[str, tuple[float, bool]] = {}     # 値だけが割れている部材 → (候補の広がり m, 平面で見るか)
     for mid, row in rows_by_id.items():
         state = statuses[mid]
         if not state.get("quantity_blocking"):
             continue
         unresolved.append(mid)
-        pending = [issue["message"] for issue in state.get("evidence_review", {}).get("issues", [])
-                   if not issue.get("resolved")]
-        errors[mid] = [MEMBER_EVIDENCE_PENDING + " / ".join(pending)]
+        pending_issues = [issue for issue in state.get("evidence_review", {}).get("issues", [])
+                          if not issue.get("resolved")]
+        errors[mid] = [MEMBER_EVIDENCE_PENDING + " / ".join(issue["message"] for issue in pending_issues)]
+        conflict = value_conflict(row, pending_issues)
+        if conflict is not None and not _size_unknown(state):
+            conflicts[mid] = conflict
     # 位置を読めないまま仮に置いた部材（unplaced）も、未解決の部材として扱う（その部材に UNPLACED_PENDING）
     for mid in (str(item) for item in unplaced):
         if mid in rows_by_id and mid not in errors:
@@ -328,8 +377,12 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
         if mid not in errors and mid not in sources and mid not in held and not (top_only and frozen(mid)):
             held[mid] = [text]
 
-    # 1. 原図との対応が未解決の部材の階は全部（位置も確かでない）。箱の読めない天端だけ不明の部材の階も全部
-    evidence_floors = {floor_of[s] for s in unresolved}
+    # 値だけが割れている部材（箱の読める物）は、候補の大きさまで広げた箱を仮の形にする（2026-11-29 板 T-X0・ER-GEN-17）
+    boxed = {s: _grow(extents[s], conflicts[s][0]) for s in conflicts if extents[s] is not None}
+    # 1. 原図との対応が未解決の部材の階は全部（位置も確かでない）。箱の読めない天端だけ不明の部材の階も全部。
+    #    値だけが割れている部材は、階の全部でなく 2. の接する部材だけ（置き場所は確かで、候補の箱に接しない部材の型枠は
+    #    その値で変わらない。条文で他の部材の値が効くのは接続部の控除・内法・最下階の柱の下端だけ）
+    evidence_floors = {floor_of[s] for s in unresolved if s not in boxed}
     blind_top_floors = {floor_of[s] for s in tops if extents[s] is None}
     for mid in rows_by_id:
         if floor_of[mid] in evidence_floors | blind_top_floors:
@@ -337,10 +390,10 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
     # 2. 仮の形に接する部材（未解決は 3 次元で・天端だけ不明は平面で）。箱の読めない部材は未解決の部材の階で 1. が拾う
     touching: dict[str, set[str]] = {}
     for source in sources:
-        extent = extents[source]
+        extent = boxed.get(source, extents[source])
         if extent is None:
             continue
-        plan_only = source not in errors
+        plan_only = source not in errors or (source in boxed and conflicts[source][1])
         for other in index.near(extent):
             if _touch(extent, extents[other], DEPENDENCY_GAP_M, plan_only=plan_only):
                 touching.setdefault(other, set()).add(source)
@@ -348,14 +401,16 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
         hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, touching[mid]),
              top_only=not (touching[mid] & set(unresolved)))
     # 3. 柱の下端の決めに効く種類が未解決なら、その階の高さ以上の階の柱（天端だけ不明は 2. の平面で重なる柱で足りる）
-    column_sources = [mid for mid in unresolved if kind(mid) in COLUMN_BOTTOM_TYPES]
+    # 値だけが割れている部材は、柱の下端に効くのは接する柱だけ（2. で待たせた。延びた所は 4.）
+    column_sources = [mid for mid in unresolved if kind(mid) in COLUMN_BOTTOM_TYPES and mid not in boxed]
+    boxed_columns = any(kind(mid) in COLUMN_BOTTOM_TYPES for mid in boxed)
     lowest = min((level(mid) for mid in column_sources), default=None)
     if lowest is not None:
         for mid in rows_by_id:
             if kind(mid) == "COL" and level(mid) >= lowest:
                 hold(mid, COLUMN_EVIDENCE_PENDING + _names(rows_by_id, column_sources))
     # 4. 待たせた柱の延びた所に接する部材（延び方が未解決の部材で決まる）。柱の下端に効く種類が未解決の時だけ
-    if column_sources or any(kind(mid) in COLUMN_BOTTOM_TYPES for mid in tops):
+    if column_sources or boxed_columns or any(kind(mid) in COLUMN_BOTTOM_TYPES for mid in tops):
         extended: dict[str, set[str]] = {}
         for column in [mid for mid in held if kind(mid) == "COL"]:
             region = _extension(rows_by_id[column], extents[column])
@@ -365,7 +420,8 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
                 if other != column and _touch(region, extents[other], DEPENDENCY_GAP_M):
                     extended.setdefault(other, set()).add(column)
         for mid in sorted(extended):
-            hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, extended[mid]), top_only=not column_sources)
+            hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, extended[mid]),
+                 top_only=not (column_sources or boxed_columns))
     errors.update(held)
     # 天端だけが不明な値の契約の部材は、自身の文をここで付ける（天端を読めないまま 0 の部材の文は呼び出し元が付ける）
     for mid, message in value_tops.items():

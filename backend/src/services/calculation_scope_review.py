@@ -27,7 +27,7 @@ from src.services.calculation_constants import (
     resolve_cross_floor,
 )
 from src.services.calculation_staleness import QUANTITY_SETTING_KEYS, staleness_of
-from src.services.quantity_validation import EXTENT_COLUMNS
+from src.services.quantity_validation import EXTENT_COLUMNS, holds_whole_floor
 from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
 
 SCOPE_VERSION = "1"
@@ -401,16 +401,11 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     return {"excluded": len(excluded), "to_fix": len(own), "elsewhere": len(own) - len(in_review),
             "names": sorted({str(row["name"]) for row in own if row.get("name")})[:5],
             # 図面との対応が未解決の部材は、同じ階の全部と、別の階で接する部材・柱の下端の決めに効く時の柱を小計から外す
-            # （寸法の無い部材は、その部材だけが外れる・quantity_validation.evidence_quantity_errors）
-            "blocks_floor": any(_holds_floor(statuses[str(row["id"])]) for row in in_review),
+            # （寸法の無い部材は、その部材だけが外れる。値だけが割れている部材は、接する部材だけ・
+            # quantity_validation.evidence_quantity_errors と holds_whole_floor）
+            "blocks_floor": any(holds_whole_floor(row, statuses[str(row["id"])]) for row in in_review),
             "target": "review" if in_review else "member", "member_id": str(first["id"]),
             "floor_id": str(first["floor_id"]) if first.get("floor_id") else None, "floor_name": first.get("floor_name")}
-
-
-def _holds_floor(state: dict) -> bool:
-    """同じ階の部材も小計から外す未解決か（原図との対応が未解決・値の契約で寸法が不明。天端だけの不明は階を止めない）"""
-    return bool(state.get("quantity_blocking")) or (bool(state.get("value_blocking")) and any(
-        item["field"] != "level" for item in state.get("value_unknowns") or []))
 
 
 def _watch_record(watch: dict | None) -> dict | None:
