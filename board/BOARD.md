@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 03:20:03　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
+最終確認: 2026-11-30 03:25:04　幹: 動いている・formwork-guard: running・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・G20・G21・S16・S17 | T-G2・G23・S18 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・G22・T-V0・T-D0・T-N0・T-V1 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・G20・G21・S16・S17 | T-V0・G23・S18 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・G22・T-D0・T-N0・T-V1 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・T-K0・S16 | ― | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・G22・T-D0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -24,7 +24,7 @@
 | T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
-| T-V0 | P1 | trunk | ready | 物差しを足す: 独立の拾い（部材別の期待値）との関門。最初は岐阜の基礎梁 129 本 | T-K0 | ― |  |
+| T-V0 | P1 | trunk | assigned | 物差しを足す: 独立の拾い（部材別の期待値）との関門。最初は岐阜の基礎梁 129 本 | T-K0 | ― |  |
 | G23 | P1 | formwork-guard | assigned | 岐阜の基礎梁の期待値 129 行を、作った役と別に原図で確かめる（物差しが、作った会話の思い込みでないか） | ― | ― |  |
 | S18 | P1 | formwork-test-speed | assigned | T-D0（底盤の既定）と T-B1（両端をコードで決める）の受け入れ試験を先に書く | ― | ― |  |
 | T-D0 | P1 | trunk | ready | 確定の判断を既定にする。最初は底盤: 記号 FS・耐圧スラブは、人の答えを待たずに底盤として扱う | T-V0 | ― |  |
@@ -34,7 +34,7 @@
 | T-K0 | P1 | trunk | done | 決定 24: 工区（施工の範囲）を最初に決めてから読む。AI が工区の境を読み、人が自分の工区を選び、コードが部材を範囲で切る | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-K0 → 幹の記録 /home/syou/.claude/aut |
 | T-P1 | P1 | trunk | ready | AI への指示を「積算士として、型枠を拾うために読む」にする（2026-11-29 翔さん「プロンプトが弱かったのでは」） | T-E0 | ― |  |
 | T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
-| T-G2 | P1 | trunk | assigned | 物差しを直す: Codex の独立照合（G19）で黄金の図の組の正解 100 値のうち 19 が不一致・3 が保留。正解の規則を直して版を上げ、測り直す | T-G1 | ― |  |
+| T-G2 | P1 | trunk | ready | 物差しを直す: Codex の独立照合（G19）で黄金の図の組の正解 100 値のうち 19 が不一致・3 が保留。正解の規則を直して版を上げ、測り直す | T-G1 | ― |  |
 | T-Q0 | P1 | trunk | ready | 確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ | T-E0 | ― |  |
 | T-M0 | P1 | trunk | ready | 決定 23: 取込の道を土台にして、図ごとの読みの寸法・通り芯・縮尺を足し、1 本の読みの道にする | T-S0 | ― |  |
 | T-R0 | P1 | trunk | ready | 幾何の計算の結果を読み返す段（2026-11-29 翔さん「仮置きで幾何へ → 結果をもう一度 AI に戻して読みに行く仕組みも要る」） | T-Q0 | ― |  |
@@ -77,4 +77,3 @@
 - T-Q0: 実行中の作業とファイルが重なるので待つ
 - T-I0: 実行中の作業とファイルが重なるので待つ
 - T-P1: 実行中の作業とファイルが重なるので待つ
-- T-V0: 実行中の作業とファイルが重なるので待つ

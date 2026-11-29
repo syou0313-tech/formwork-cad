@@ -1328,11 +1328,10 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "ready",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G2",
-   "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-30 03:20:03"
+   "note": "2026-11-30 03:2x 資料作りの会話: G23 の触るファイルが T-V0 と重なり、T-V0 が飛ばされて渡った。決定 26 の順（T-V0 → T-D0 → T-B1）に戻すため ready へ。途中の作業があれば HANDOFF から続ける"
   },
   {
    "id": "G20",
@@ -1507,10 +1506,12 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V0",
-   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）"
+   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-30 03:25:04"
   },
   {
    "id": "G23",
@@ -1528,9 +1529,7 @@
    ],
    "done_criteria": "20 行の一致・不一致・保留の数と、XA3a 通りの台の大きさの出典が報告にある",
    "verify": "報告 G23.md があり、枝 codex/guard に記録の commit がある",
-   "files": [
-    "docs/verification/answer-shelf/README.md"
-   ],
+   "files": [],
    "deps": [],
    "conditions": [
     1
