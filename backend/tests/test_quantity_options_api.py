@@ -198,7 +198,10 @@ def _slab(floor, name, z, *, policy=None, properties=None, height=.2, x=0.0, wid
 async def test_readiness_lists_base_slab_candidates_with_reasons(
     client, async_db_session, test_organization, test_user, auth_cookies,
 ):
-    """底盤の可能性: 最も低い・名前（FS・耐圧・底盤・基礎スラブ）・地盤上のどれか。データは変えない。
+    """底盤の可能性: 最も低い・地盤上のどれか。データは変えない。
+
+    名前に手がかり（記号 FS・耐圧・底盤・基礎スラブ）のある床板は、2026-11-30 から候補（答えが要る問い）でなく、
+    「既定で底盤として扱う床板」の確かめの 1 行に出る（決定 27・判断表 ER-DRW-18・test_base_slab_defaults.py）。
 
     「上に壁が立つ」は候補になった床板の理由に添えるだけ（上の階の床板がほぼ全部並ぶのを防ぐ）。
     土間（DOM）は計算が底面を数えないので候補にしない。人が選んだ床板（計上する／しない）は出さない。
@@ -226,21 +229,28 @@ async def test_readiness_lists_base_slab_candidates_with_reasons(
     slabs = (lowest, named, pressure, on_ground, walled, plain, decided, doma)
     before = {m.id: m.bottom_face_policy for m in slabs}
 
-    item = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
+    readiness = await _readiness(client, auth_cookies, project.id)
+    item = readiness["base_slab_candidates"]
     assert item["level"] == "warning" and item["label_ja"] == "底盤の可能性がある床板"
     assert item["hint_ja"] == ("地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」に"
                                "すると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）")
     members = {m["name"]: m for m in item["members"]}
-    assert set(members) == {"S0", "ｆｓ１", "耐圧盤A", "S3"}
-    assert item["count"] == 4
+    assert set(members) == {"S0", "S3"}
+    assert item["count"] == 2
     # 未計算で量の分かる床板が無い時は、底面を 0㎡ と出さず「分からない」のまま（2026-11-14 レビュー）
-    assert item["bottom_m2"] is None and item["bottom_unknown_count"] == 4
-    assert "4 枚とも底面の量が分かりません" in item["overcount_ja"] and "約0㎡" not in item["overcount_ja"]
+    assert item["bottom_m2"] is None and item["bottom_unknown_count"] == 2
+    assert "2 枚とも底面の量が分かりません" in item["overcount_ja"] and "約0㎡" not in item["overcount_ja"]
     assert members["S0"]["reasons"] == ["案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります"
                                         "（下端 -0.300m）", "上に壁が立っています（W0）"]
-    assert members["ｆｓ１"]["reasons"] == ["名前に「FS」を含みます"]
-    assert members["耐圧盤A"]["reasons"] == ["名前に「耐圧」を含みます"]
     assert members["S3"]["reasons"] == ["取込で地盤上の床と判定されています"]
+    # 名前に手がかりのある床板は既定の 1 行へ（全角小文字の ｆｓ１ も FS とみなす・人が選んだ FS9・土間は出さない）
+    defaults = readiness["base_slab_defaults"]
+    assert defaults["level"] == "info" and defaults["state"] == "default"
+    named_defaults = {m["name"]: m for m in defaults["members"]}
+    assert set(named_defaults) == {"ｆｓ１", "耐圧盤A"} and defaults["count"] == 2
+    assert named_defaults["ｆｓ１"]["reasons"][0].startswith("記号・名前に「FS」があります")
+    assert named_defaults["耐圧盤A"]["reasons"][0].startswith("記号・名前に「耐圧」があります")
+    assert all(m["pending"] for m in defaults["members"])   # 計算の前なので「次の計算から」
     assert members["S0"]["id"] == str(lowest.id)
     assert members["S0"]["floor_id"] == str(floor.id) and members["S0"]["floor_name"] == "1F"
     for member in slabs:

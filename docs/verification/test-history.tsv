@@ -405,3 +405,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T00:47:48	first-run	d9f3da3	clean	0	137.2	初回の通し clicks=19 inputs=4
 2026-11-29T19:04:56	td0target1	40e49a3	dirty	1	16.0	1 failed, 21 passed, 2 warnings in 6.87s
 2026-11-29T19:29:34	td0target3	40e49a3	dirty	1	133.2	1 failed, 112 passed, 2 warnings in 127.39s (0:02:07)
+2026-11-29T20:51:50	td0target5	cc23409	clean	1	185.9	1 failed, 119 passed, 2 warnings in 181.69s (0:03:01)
+2026-11-29T20:57:40	td0target6	710ac24	clean	1	258.9	1 failed, 67 passed, 2 warnings in 258.88s (0:04:18)
+2026-11-29T21:57:32	td0target7	710ac24	dirty	0	168.8	72 passed, 2 warnings in 166.24s (0:02:46)
