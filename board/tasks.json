@@ -194,7 +194,7 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-X0",
@@ -215,7 +215,9 @@
    "done_criteria": "階の全部を見送る作りが無くなり、保留は依存する部材だけ。戻った部材が食い違いの値に依存しない事を依存の表と試験で確かめた（戻った数だけでは済にしない）。試験が緑。割り当て後に道具の測定があり、誤って言い切った数と印の付かない差が悪くなっていない",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-X0",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-29 10:38:23"
+   "assigned_at": "2026-11-29 10:38:23",
+   "done_at": "2026-11-29 17:25:03",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-X0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-X0.txt の commit 3d2e813 が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "id": "T-Q0",
@@ -1290,9 +1292,11 @@
     1,
     2
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-K0"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-K0",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-29 17:25:03"
   },
   {
    "id": "T-G2",
