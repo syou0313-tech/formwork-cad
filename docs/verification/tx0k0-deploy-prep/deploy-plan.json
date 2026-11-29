@@ -1,0 +1,49 @@
+{
+ "note": "板 T-X0（1 部材の食い違いで階の全部を見送らない・仮の計算と候補の幅）・板 T-Q0 の (1)〜(4) の 1（確かめと現場ごとの決めごとの表と API）・板 T-K0 の 1・2 まとまり目（工区の決めごと・拾う工区の合計）・T-A1 の (1) の前半・T-E0・T-G0・T-G1 の道具の反映の段の値（第 175 回）。公開中は 3560410（2026-11-29 01:51・製品のコードは 0009248）。DB の移行 1 つ（表を 2 つ足すだけ）・依存・compose の定義・scripts 0。画面のイメージは替えない（frontend の差分 0）",
+ "STAGE": "tx0k0",
+ "BASE_COMMIT": "3560410",
+ "CODE_SAME_AS": "6e6e6d3",
+ "FRONT_SOURCE": "b27f956",
+ "SCHEMA": "20261125_password_resets",
+ "NEW_SCHEMA": "20261129_confirmations",
+ "MIGRATIONS": [
+  "backend/alembic/versions/20261129_confirmations.py"
+ ],
+ "MIGRATION_TABLES": {
+  "changed": {},
+  "new": [
+   "public.confirmations",
+   "public.estimating_conventions"
+  ]
+ },
+ "SAME_SQL": [
+  [
+   "projects_rows",
+   "select count(*) || ':' || md5(coalesce(string_agg(p::text, ',' order by p.id::text), '')) from projects p",
+   "select count(*) || ':' || md5(coalesce(string_agg(p::text, ',' order by p.id::text), '')) from projects p"
+  ],
+  [
+   "members_rows",
+   "select count(*) || ':' || md5(coalesce(string_agg(m::text, ',' order by m.id::text), '')) from members m",
+   "select count(*) || ':' || md5(coalesce(string_agg(m::text, ',' order by m.id::text), '')) from members m"
+  ]
+ ],
+ "POST_SQL": [
+  [
+   "confirmations_empty",
+   "select count(*) from confirmations",
+   "0"
+  ],
+  [
+   "conventions_empty",
+   "select count(*) from estimating_conventions",
+   "0"
+  ]
+ ],
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:55047300f900f252b263634eb85e3de7a6ed4259f33d29596cc7c023f5899f31",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:w5x-b27f956",
+ "NEW_FRONT_ID": "sha256:55047300f900f252b263634eb85e3de7a6ed4259f33d29596cc7c023f5899f31",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定 23（current-decisions.md 3 節「反映はその都度」）と 2026-11-29 18:2x の対話の会話（T-X0 が済で数字が上がったので、全体試験が緑なら反映する）。formwork.env の決まり（c7_deploy.py の --backup → --apply・全体試験・予行・準備の 1 枚）"
+}

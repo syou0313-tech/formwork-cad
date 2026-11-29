@@ -1,0 +1,606 @@
+{
+ "old": "3560410",
+ "new": "6e6e6d3",
+ "dump": "pre-deploy-20261129-194702.sql.gz",
+ "started_at_utc": "2026-11-29T10:48:27.061021+00:00",
+ "steps": {
+  "old": {
+   "start": "E.up",
+   "export_status_not_200": [],
+   "tables": 72,
+   "tables_changed_by_exports": []
+  },
+  "new": {
+   "commit": "6e6e6d3f1e810f3b36a707d2535bf8804bd31c62",
+   "alembic_before": "20261125_password_resets",
+   "alembic_after": "20261129_confirmations",
+   "migration_ran": true,
+   "api_healthy_seconds": 6.0,
+   "worker_ready_seconds": 10.5,
+   "worker_ping_ok": true,
+   "same_sql": {
+    "names": [
+     "members_rows",
+     "projects_rows"
+    ],
+    "passed": true
+   },
+   "post_sql": {
+    "confirmations_empty": true,
+    "conventions_empty": true
+   },
+   "tables_changed_by_start": [
+    "public.alembic_version",
+    "public.confirmations",
+    "public.estimating_conventions"
+   ],
+   "export_status_not_200": [],
+   "tables_changed_by_exports": [
+    "public.alembic_version",
+    "public.confirmations",
+    "public.estimating_conventions"
+   ],
+   "exports_vs_old": {
+    "05cb8240.pdf": {
+     "lines_old": 940,
+     "lines_new": 940,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "05cb8240.xlsx": {
+     "lines_old": 1702,
+     "lines_new": 1702,
+     "removed": 158,
+     "added": 158,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "1b833a18.pdf": {
+     "lines_old": 2684,
+     "lines_new": 2684,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "1b833a18.xlsx": {
+     "lines_old": 5009,
+     "lines_new": 5009,
+     "removed": 472,
+     "added": 472,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "32b3b896.pdf": {
+     "lines_old": 84,
+     "lines_new": 84,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "32b3b896.xlsx": {
+     "lines_old": 55,
+     "lines_new": 55,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "3fdb2949.pdf": {
+     "lines_old": 402,
+     "lines_new": 402,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "3fdb2949.xlsx": {
+     "lines_old": 332,
+     "lines_new": 332,
+     "removed": 42,
+     "added": 42,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "45e3180f.pdf": {
+     "lines_old": 957,
+     "lines_new": 957,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "45e3180f.xlsx": {
+     "lines_old": 1710,
+     "lines_new": 1710,
+     "removed": 158,
+     "added": 158,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "462a2e57.pdf": {
+     "lines_old": 385,
+     "lines_new": 385,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "462a2e57.xlsx": {
+     "lines_old": 401,
+     "lines_new": 401,
+     "removed": 50,
+     "added": 50,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "667e32f7.pdf": {
+     "lines_old": 63,
+     "lines_new": 63,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "667e32f7.xlsx": {
+     "lines_old": 54,
+     "lines_new": 54,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "675d1261.pdf": {
+     "lines_old": 3039,
+     "lines_new": 3039,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "675d1261.xlsx": {
+     "lines_old": 2594,
+     "lines_new": 2594,
+     "removed": 365,
+     "added": 365,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "84553c9e.pdf": {
+     "lines_old": 60,
+     "lines_new": 60,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "84553c9e.xlsx": {
+     "lines_old": 51,
+     "lines_new": 51,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "a356218a.pdf": {
+     "lines_old": 150,
+     "lines_new": 150,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "a356218a.xlsx": {
+     "lines_old": 122,
+     "lines_new": 122,
+     "removed": 10,
+     "added": 10,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "b4491018.pdf": {
+     "lines_old": 431,
+     "lines_new": 431,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "b4491018.xlsx": {
+     "lines_old": 500,
+     "lines_new": 500,
+     "removed": 44,
+     "added": 44,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "bb491873.pdf": {
+     "lines_old": 4432,
+     "lines_new": 4432,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "bb491873.xlsx": {
+     "lines_old": 4776,
+     "lines_new": 4776,
+     "removed": 786,
+     "added": 786,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "c615783c.pdf": {
+     "lines_old": 2684,
+     "lines_new": 2684,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "c615783c.xlsx": {
+     "lines_old": 5009,
+     "lines_new": 5009,
+     "removed": 472,
+     "added": 472,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "cd781ad8.pdf": {
+     "lines_old": 4426,
+     "lines_new": 4426,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "cd781ad8.xlsx": {
+     "lines_old": 8315,
+     "lines_new": 8315,
+     "removed": 786,
+     "added": 786,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    }
+   }
+  },
+  "rollback": {
+   "commit": "356041044007baa5be3eef45b532d65c70ca948d",
+   "alembic_before": "20261125_password_resets",
+   "alembic_after": "20261125_password_resets",
+   "migration_ran": false,
+   "api_healthy_seconds": 6.1,
+   "worker_ready_seconds": 10.5,
+   "worker_ping_ok": true,
+   "kept_start": {
+    "commit": "356041044007baa5be3eef45b532d65c70ca948d",
+    "alembic_before": "20261129_confirmations",
+    "alembic_after": "20261129_confirmations",
+    "migration_ran": false,
+    "api_healthy_seconds": 5.9,
+    "worker_ready_seconds": 10.4,
+    "worker_ping_ok": true,
+    "tables_changed_by_start": [
+     "public.alembic_version",
+     "public.confirmations",
+     "public.estimating_conventions"
+    ],
+    "probe": null
+   },
+   "downgrade": {
+    "exit_code": 0,
+    "schema_after": "20261125_password_resets",
+    "tables_changed": [
+     "public.alembic_version",
+     "public.confirmations",
+     "public.estimating_conventions"
+    ],
+    "probe": null
+   },
+   "tables_changed_by_start": [],
+   "export_status_not_200": [],
+   "tables_changed_by_exports": [],
+   "exports_vs_old": {
+    "05cb8240.pdf": {
+     "lines_old": 940,
+     "lines_new": 940,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "05cb8240.xlsx": {
+     "lines_old": 1702,
+     "lines_new": 1702,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "1b833a18.pdf": {
+     "lines_old": 2684,
+     "lines_new": 2684,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "1b833a18.xlsx": {
+     "lines_old": 5009,
+     "lines_new": 5009,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "32b3b896.pdf": {
+     "lines_old": 84,
+     "lines_new": 84,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "32b3b896.xlsx": {
+     "lines_old": 55,
+     "lines_new": 55,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "3fdb2949.pdf": {
+     "lines_old": 402,
+     "lines_new": 402,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "3fdb2949.xlsx": {
+     "lines_old": 332,
+     "lines_new": 332,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "45e3180f.pdf": {
+     "lines_old": 957,
+     "lines_new": 957,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "45e3180f.xlsx": {
+     "lines_old": 1710,
+     "lines_new": 1710,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "462a2e57.pdf": {
+     "lines_old": 385,
+     "lines_new": 385,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "462a2e57.xlsx": {
+     "lines_old": 401,
+     "lines_new": 401,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "667e32f7.pdf": {
+     "lines_old": 63,
+     "lines_new": 63,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "667e32f7.xlsx": {
+     "lines_old": 54,
+     "lines_new": 54,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "675d1261.pdf": {
+     "lines_old": 3039,
+     "lines_new": 3039,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "675d1261.xlsx": {
+     "lines_old": 2594,
+     "lines_new": 2594,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "84553c9e.pdf": {
+     "lines_old": 60,
+     "lines_new": 60,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "84553c9e.xlsx": {
+     "lines_old": 51,
+     "lines_new": 51,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "a356218a.pdf": {
+     "lines_old": 150,
+     "lines_new": 150,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "a356218a.xlsx": {
+     "lines_old": 122,
+     "lines_new": 122,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "b4491018.pdf": {
+     "lines_old": 431,
+     "lines_new": 431,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "b4491018.xlsx": {
+     "lines_old": 500,
+     "lines_new": 500,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "bb491873.pdf": {
+     "lines_old": 4432,
+     "lines_new": 4432,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "bb491873.xlsx": {
+     "lines_old": 4776,
+     "lines_new": 4776,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "c615783c.pdf": {
+     "lines_old": 2684,
+     "lines_new": 2684,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "c615783c.xlsx": {
+     "lines_old": 5009,
+     "lines_new": 5009,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "cd781ad8.pdf": {
+     "lines_old": 4426,
+     "lines_new": 4426,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    },
+    "cd781ad8.xlsx": {
+     "lines_old": 8315,
+     "lines_new": 8315,
+     "removed": 0,
+     "added": 0,
+     "decimals_lost": 0,
+     "decimals_gained": 0
+    }
+   }
+  },
+  "new_again": {
+   "commit": "6e6e6d3f1e810f3b36a707d2535bf8804bd31c62",
+   "alembic_before": "20261125_password_resets",
+   "alembic_after": "20261129_confirmations",
+   "migration_ran": true,
+   "api_healthy_seconds": 6.2,
+   "worker_ready_seconds": 10.6,
+   "worker_ping_ok": true,
+   "same_sql": {
+    "names": [
+     "members_rows",
+     "projects_rows"
+    ],
+    "passed": true
+   },
+   "post_sql": {
+    "confirmations_empty": true,
+    "conventions_empty": true
+   },
+   "tables_changed_by_start": [
+    "public.alembic_version",
+    "public.confirmations",
+    "public.estimating_conventions"
+   ],
+   "round_trip": {
+    "post_status": 202,
+    "final_status": "COMPLETED",
+    "has_error": false,
+    "seconds": 64.3,
+    "members": 157,
+    "members_changed": 117
+   }
+  }
+ },
+ "migration": {
+  "files": [
+   "backend/alembic/versions/20261129_confirmations.py"
+  ],
+  "old_schema": "20261125_password_resets",
+  "new_schema": "20261129_confirmations",
+  "plan_fingerprint": "04ccf21fcc978e3a90a260624db5cb037f24e692466940acad54cf1aa3e46c64",
+  "old_commit": "356041044007baa5be3eef45b532d65c70ca948d",
+  "new_backend_tree": "74de4bee5e856ff7618c3a01e677b8d8de294813"
+ },
+ "dump_sha256": "6e1cf662befe8eb1ad2085c6e458550261e515f51c7c539aa9912e9f23a4e2eb",
+ "alembic_restored": "20261125_password_resets",
+ "projects": 15,
+ "members": 3333,
+ "projects_with_org": 14,
+ "checks": {
+  "exports_all_200": true,
+  "worker_ping": true,
+  "export_quantities_unchanged_by_deploy": true,
+  "rollback_exports_identical": true,
+  "round_trip_completed": true,
+  "alembic_as_planned": true,
+  "rollback_schema_as_planned": true,
+  "only_planned_tables_changed": true,
+  "migrated_data_same": true,
+  "post_sql_as_planned": true,
+  "probe_passed": true
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-29T10:53:21.466287+00:00"
+ },
+ "finished_at_utc": "2026-11-29T10:53:21.466755+00:00",
+ "passed": true
+}
