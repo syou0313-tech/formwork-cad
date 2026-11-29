@@ -71,7 +71,9 @@ export const BottomFormworkPanel: React.FC = () => {
     const visible = useMemo(() => (data?.rows ?? []).filter(row =>
         (!floorId || row.floor_id === floorId) && (!memberType || row.member_type === memberType)),
     [data, floorId, memberType]);
-    const known = visible.reduce((sum, row) => sum + (row.bottom_formwork.net_area_m2 ?? 0), 0);
+    // 境をまたぐ部材は拾う工区の側の面積（案件全体の合計と同じ取り分）
+    const known = visible.reduce((sum, row) => sum + (row.zone_net_area_m2 ?? row.bottom_formwork.net_area_m2 ?? 0), 0);
+    const zone = data?.work_zone;
     const missing = visible.filter(row => row.bottom_formwork.net_area_m2 === null).length;
     const stale = Boolean(data?.stale_warning || currentProject?.calculation_stale_at);
     const coverageIncomplete = data?.drawing_coverage?.status === 'partial';
@@ -97,6 +99,13 @@ export const BottomFormworkPanel: React.FC = () => {
                     {data.drawing_coverage.issues.map((issue, index) => <li key={index}>{issue}</li>)}
                 </ul>}
             </div>}
+            {zone && (zone.errors?.length ?? 0) > 0 && <p role="alert" className="text-amber-300 mb-2" aria-label="底受けの拾う範囲">
+                工区の決めごとが読めません。両工区の合計のまま表示しています（画面「拾う工区」で決め直してください）。
+            </p>}
+            {zone && zone.selected && zone.selected !== 'both' && <p className="text-zinc-300 mb-2" aria-label="底受けの拾う範囲">
+                拾う範囲：{zone.selected_label ?? zone.selected}。範囲外の部材 {zone.outside_count ?? 0}件は載せていません。境をまたぐ部材は拾う側の面積で数えます。
+                {!zone.answered && <span className="text-amber-300">（確かめ待ち・仮の範囲）</span>}
+            </p>}
             {data.summary.member_count === 0 ? <p>部材がありません。図面を取り込むか部材を登録してください。</p> : <>
                 <div className="flex flex-wrap gap-4 mb-2" aria-live="polite">
                     <span>案件全体{data.summary.total_area_m2 === null || stale || coverageIncomplete ? 'の既知分小計' : '合計'}：
@@ -137,7 +146,8 @@ export const BottomFormworkPanel: React.FC = () => {
                             <td><button className="text-blue-300 underline" onClick={() => {
                                 setCurrentFloor(row.floor_id); setSelection([row.member_id]);
                             }}>{row.member_name}</button></td>
-                            <td className="text-right tabular-nums">{bottom.net_area_m2 === null ? '—' : area(bottom.net_area_m2)}</td>
+                            <td className="text-right tabular-nums">{bottom.net_area_m2 === null ? '—' : area(row.zone_net_area_m2 ?? bottom.net_area_m2)}
+                                {row.zone_net_area_m2 != null && <p className="text-zinc-400">境をまたぐ（部材全体 {area(bottom.net_area_m2 ?? 0)}）</p>}</td>
                             <td className="p-2">
                                 <span>{bottom.status === 'unavailable' ? '要確認・未計算' : stale ? '要再計算' : bottom.status === 'excluded' ? '計算済み・対象外' : '計算済み'}</span>
                                 {bottom.reason_codes.map(code => <p key={code} className="text-amber-200">{REASONS[code] ?? '計算根拠を確認してください'}</p>)}

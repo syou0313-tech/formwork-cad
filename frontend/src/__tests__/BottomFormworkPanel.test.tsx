@@ -65,6 +65,34 @@ describe('底受けの保存値表示', () => {
         expect(screen.getByText(/案件全体の既知分小計/)).toHaveTextContent('未確定 1件');
     });
 
+    it('拾う工区を選んだ案件は範囲を示し、境をまたぐ部材は拾う側の面積で絞込合計に入れる', async () => {
+        const data = response();
+        data.rows[0] = { ...data.rows[0], work_zone: 'straddle', zone_net_area_m2: 0.3 };
+        data.work_zone = { selected: 'B', selected_label: 'B 工区（境 X2 より X3 側）', answered: false, outside_count: 2 };
+        mocks.get.mockResolvedValue(data);
+        render(<BottomFormworkPanel />);
+        const beam = await screen.findByRole('button', { name: 'B1' });
+        expect(within(beam.closest('tr')!).getByText('境をまたぐ（部材全体 1.20）')).toBeVisible();
+        expect(screen.getByLabelText('底受けの拾う範囲')).toHaveTextContent(
+            '拾う範囲：B 工区（境 X2 より X3 側）。範囲外の部材 2件は載せていません。');
+        expect(screen.getByLabelText('底受けの拾う範囲')).toHaveTextContent('（確かめ待ち・仮の範囲）');
+        fireEvent.change(screen.getByLabelText('底受けの階で絞込'), { target: { value: '1F' } });
+        expect(screen.getByText(/絞込合計/)).toHaveTextContent('0.30 ㎡');
+    });
+
+    it('工区の決めごとが読めない案件は、両工区のままだと示す', async () => {
+        mocks.get.mockResolvedValue({ ...response(), work_zone: { selected: null, errors: ['境の通り芯がありません'] } });
+        render(<BottomFormworkPanel />);
+        await screen.findByRole('button', { name: 'B1' });
+        expect(screen.getByLabelText('底受けの拾う範囲')).toHaveTextContent('工区の決めごとが読めません');
+    });
+
+    it('工区の決めごとが無い案件は範囲を出さない', async () => {
+        render(<BottomFormworkPanel />);
+        await screen.findByRole('button', { name: 'B1' });
+        expect(screen.queryByLabelText('底受けの拾う範囲')).toBeNull();
+    });
+
     it('部材ボタンで階を切り替えて図面の部材を選択する', async () => {
         render(<BottomFormworkPanel />);
         fireEvent.click(await screen.findByRole('button', { name: 'B2' }));

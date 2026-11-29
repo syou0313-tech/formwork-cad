@@ -42,6 +42,9 @@ class BottomFormworkRow(BaseModel):
     bottom_formwork: BottomFormwork
     # 仮の値（見送りの理由が残る部材を今の値で計算した。確定ではない・2026-11-29 板 T-X0）
     provisional: bool = False
+    # 拾う工区（板 T-K0）: inside・straddle・unplaced（工区の決めごとが無い案件は None）。またぐ部材は拾う側の底面の面積
+    work_zone: str | None = None
+    zone_net_area_m2: float | None = None
 
 
 class BottomFormworkSummary(BaseModel):
@@ -64,6 +67,8 @@ class BottomFormworkResponse(BaseModel):
     by_floor: list[BottomFormworkFloor]
     stale_warning: dict | None = None
     drawing_coverage: dict | None = None
+    # 拾う工区の扱い（範囲外の部材の数を含む・工区の決めごとが無い案件は None）
+    work_zone: dict | None = None
 
 
 def bottom_formwork(

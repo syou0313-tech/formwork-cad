@@ -377,3 +377,149 @@ async def test_proposed_zone_is_asked_first_and_the_answer_changes_the_total(
     assert report["answered"] is True and report["split"]["selected_area_m2"] == 13.5
     first = (await client.get(f"/api/projects/{project.id}/questions", cookies=auth_cookies)).json()["questions"][0]
     assert (first["source"], first["state"]) == ("work_zone", "done")
+
+
+# --- 帳票に拾う範囲と工区ごとの小計を刷る・底受けと補助の項目も範囲で絞る（板 T-K0 の 4 まとまり目） ---
+# 守りたいこと:
+# - 工区の決めごとが無い案件の帳票は今までと同じ（注記も別紙も足さない）
+# - 拾う範囲を全部の帳票の注記に刷る。人がまだ確かめていない範囲・読めない決めごと・位置の読めない部材がある間は確定にしない
+# - 工区ごとの小計（両工区・またぐ・位置が読めない・両方）を Excel の別紙と PDF の別頁に刷る
+# - 底受けの読み出しと補助の項目の壁の延長も、合計と同じ取り分（範囲外は外す・またぐ部材は同じ丸めで按分）
+
+def test_selected_length_splits_a_wall_without_drift():
+    part_first, part_second = (0.37, True, 0.0), (0.37, False, 0.0)
+    assert wz.selected_length(4.0, None) == 4.0
+    assert wz.selected_length(4.0, (0.25, True, 0.0)) == 1.0 and wz.selected_length(4.0, (0.25, False, 0.0)) == 3.0
+    for length in (3.333, 7.019, 12.5):
+        assert abs(wz.selected_length(length, part_first) + wz.selected_length(length, part_second) - length) < 1e-9
+
+
+def _notice(zone, status="approved"):
+    from src.services.export_notice import report_notice
+
+    return report_notice({"completion": {"status": "complete"}, "report_status": status, "results": [],
+                          **({"work_zone": zone} if zone is not None else {})})
+
+
+def report_notice_with(zone, zone_report):
+    from src.services.export_notice import report_notice
+
+    return report_notice({"completion": {"status": "complete"}, "report_status": "approved", "results": [],
+                          "work_zone": zone, "work_zone_report": zone_report})
+
+
+def test_report_notice_prints_the_range_and_stays_draft_until_answered():
+    assert _notice(None)["label"] == "承認済み" and "拾う範囲" not in _notice(None)["notice"]
+    labels = wz.question_texts(_spec(selected="A"))
+    picked = {"selected": "A", "selected_label": labels["selected"], "straddle_label": labels["straddle"],
+              "answered": True, "errors": [], "outside_count": 3,
+              "counts": {"inside": 4, "outside": 3, "straddle": 2, "unplaced": 0}}
+    settled = _notice(picked)
+    assert settled["label"] == "承認済み"
+    assert ("拾う範囲: A 工区（境 XA7 より XA8 側）・範囲外の部材 3件は合計に入れない・境をまたぐ部材 2件は境で切って"
+            in settled["notice"])
+    # 人がまだ確かめていない（AI の読み・既定のまま）間は確定にしない
+    waiting = _notice({**picked, "answered": False})
+    assert waiting["is_draft"] and "（確かめ待ち・仮の範囲）" in waiting["notice"]
+    # 位置の読めない部材がある間も確定にしない（全部を仮で入れている）
+    unplaced = _notice({**picked, "counts": {**picked["counts"], "unplaced": 1}})
+    assert unplaced["is_draft"] and "位置が読めない部材 1件は全部を仮で入れる" in unplaced["notice"]
+    broken = _notice({"selected": None, "errors": ["境の通り芯がありません"], "answered": False})
+    assert broken["is_draft"] and "工区の決めごとが読めません" in broken["notice"]
+    failed = report_notice_with({**picked}, {"error": "OperationalError"})
+    assert failed["is_draft"] and "工区ごとの小計を読めませんでした" in failed["notice"]
+    both = _notice({"selected": "both", "selected_label": "両方（A 工区・B 工区）", "answered": True, "errors": []})
+    assert both["label"] == "承認済み" and "拾う範囲: 両方（A 工区・B 工区）" in both["notice"]
+    assert "範囲外" not in both["notice"]
+
+
+def test_zone_subtotal_sheet_and_lines_carry_every_bucket():
+    from openpyxl import Workbook
+
+    from src.services.export_notice import append_work_zone_sheet, work_zone_report_lines
+
+    split = wz.split_members([_row("m1", -60.0, -55.0, 10.0), _row("m2", -48.0, -44.0, 6.0),
+                              _row("m3", -52.0, -48.0, 4.0), _row("m4", None, None, 2.0)],
+                             _spec(selected="B"), GRIDS)
+    split.pop("members")
+    data = {"work_zone_report": {"split": split}}
+    lines = work_zone_report_lines(data)
+    # m3（-52〜-48）は境 -50.4 の A 側（XA8 側＝小さい側）に 1.6/4＝0.4 → A＝10＋1.6、B＝6＋2.4
+    assert lines[1].startswith("A 工区: 11.6㎡") and lines[2].startswith("B 工区（拾う範囲）: 8.4㎡")
+    assert "境をまたぐ部材: 1件" in lines[3] and "位置が読めない部材: 1件・2.0㎡" in lines[4]
+    assert "両工区の合計: 22.0㎡（工区に分けた和との差 0.0㎡）" == lines[5]
+    workbook = Workbook()
+    append_work_zone_sheet(workbook, data)
+    rows = [[cell.value for cell in row] for row in workbook["工区ごとの小計"].iter_rows()]
+    assert rows[1][:4] == ["A 工区", 11.6, 0.0, 2] and rows[2][6] == "拾う範囲"
+    assert rows[5][:2] == ["両工区の合計", 22.0]
+    # 決めごとが無い案件は足さない。小計が読めなかった時は読めなかったと刷る
+    empty = Workbook()
+    append_work_zone_sheet(empty, {})
+    assert empty.sheetnames == ["Sheet"] and work_zone_report_lines({}) == []
+    assert work_zone_report_lines({"work_zone_report": {"error": "OperationalError"}})[1] == \
+        "工区ごとの小計を読めませんでした（OperationalError）"
+
+
+async def test_reports_bottom_formwork_and_wall_length_follow_the_selected_zone(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    from src.db.models import CalculationReason
+    from src.services.export_notice import report_notice, work_zone_report_lines
+    from src.services.quantity_read_service import QuantityReadService, attach_watch
+
+    project = await _zoned_project(async_db_session, test_organization, test_user)
+    floor = (await async_db_session.execute(select(Floor).where(Floor.project_id == project.id))).scalar_one()
+    # 境 X2（x=6）をまたぐ壁（A 側 1m／4m）
+    async_db_session.add(Member(id=uuid4(), floor_id=floor.id, name="W1", type="WAL", width=4.0, depth=0.2, height=3.0,
+                                pos_x=7.0, pos_y=0.1, pos_z=1.5, formwork_area=24.0, concrete_volume=2.4,
+                                geometry="POLYGON((5 0, 9 0, 9 0.2, 5 0.2, 5 0))"))
+    members = {m.name: m for m in (await async_db_session.execute(select(Member).where(
+        Member.floor_id == floor.id))).scalars()}
+    for name, net in (("S1", 10.0), ("S2", 8.0), ("S3", 3.0)):   # 底受けの内訳（S3 は境をまたぐ）
+        async_db_session.add(CalculationReason(
+            project_id=project.id, member_id=members[name].id, calculation_type="formwork", rule_applied="試験",
+            output_value=0.0, input_values={"bottom_formwork": {
+                "source": "formula_a", "gross_area_m2": net, "net_area_m2": net, "status": "complete",
+                "calculation_run": "run-1"}}))
+    await async_db_session.commit()
+
+    async def read():
+        report = await attach_watch(async_db_session, project.id,
+                                    await QuantityReadService.read_project_quantities(async_db_session, project.id))
+        joint = next(i for i in report["summary"]["auxiliary_items"] if i["name"] == "打継目地棒")
+        bottom = await QuantityReadService.read_bottom_formwork(async_db_session, project.id)
+        return report, joint["auto_quantity"], bottom
+
+    plain, plain_length, plain_bottom = await read()
+    assert "work_zone_report" not in plain and "拾う範囲" not in report_notice(plain)["notice"]
+    assert plain_length == 4.0 and plain_bottom["summary"]["known_area_m2"] == 21.0
+    assert "work_zone" not in plain_bottom
+    lengths, bottoms = {}, {}
+    for selected in ("both", "A", "B"):
+        await _put_zone(client, auth_cookies, project, selected)
+        report, lengths[selected], bottom = await read()
+        bottoms[selected] = bottom["summary"]["known_area_m2"]
+        assert report["work_zone_report"]["split"]["selected"] == selected
+        notice = report_notice(report)["notice"]
+        assert "拾う範囲: " + report["work_zone"]["selected_label"] in notice and "確かめ待ち" not in notice
+        assert work_zone_report_lines(report)[0].startswith("工区ごとの小計")
+    assert lengths == {"both": 4.0, "A": 1.0, "B": 3.0}
+    # S3 の底面 3.0㎡ は A 側 1/4＝0.75（1 つ目の側を丸め）、B 側は残り 2.25
+    assert bottoms == {"both": 21.0, "A": 10.75, "B": 10.25}
+    bottom = (await read())[2]   # B を選んだまま
+    assert {r["member_name"]: (r["work_zone"], r.get("zone_net_area_m2")) for r in bottom["rows"]} == {
+        "S2": ("inside", None), "S3": ("straddle", 2.25), "W1": ("straddle", None)}
+    assert bottom["work_zone"]["outside_count"] == 1
+    api = await client.get(f"/api/projects/{project.id}/quantities/bottom-formwork", cookies=auth_cookies)
+    assert api.status_code == 200, api.text
+    assert api.json()["summary"]["known_area_m2"] == 10.25 and api.json()["work_zone"]["selected"] == "B"
+    # Excel と PDF の帳票が通る（工区ごとの小計の別紙・別頁つき）
+    for fmt in ("excel", "pdf"):
+        response = await client.get(f"/api/projects/{project.id}/export/{fmt}", cookies=auth_cookies)
+        assert response.status_code == 200, (fmt, response.text[:300])
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+    response = await client.get(f"/api/projects/{project.id}/export/internal-breakdown", cookies=auth_cookies)
+    assert response.status_code == 200, response.text[:300]
+    assert "工区ごとの小計" in load_workbook(BytesIO(response.content)).sheetnames

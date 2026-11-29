@@ -63,7 +63,7 @@ import io
 import logging
 from src.services.evidence_report import append_evidence_sheets, attach_evidence
 from src.services.export_notice import (
-    append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_review_note,
+    append_quantity_review_sheet, append_watch_sheet, append_work_zone_sheet, report_notice, row_is_excluded, row_review_note,
 )
 from datetime import datetime
 from uuid import UUID
@@ -1660,6 +1660,7 @@ class InternalBreakdownExportService:
 
         append_quantity_review_sheet(wb, calc_result)
         append_watch_sheet(wb, calc_result)   # 確かめた項目と見落としの疑い（2026-11-12）
+        append_work_zone_sheet(wb, calc_result)   # 工区ごとの小計（工区の決めごとがある案件だけ・板 T-K0）
 
         def finish() -> bytes:
             append_evidence_sheets(wb, calc_result)   # 値の根拠（2026-11-24・根拠の計画の段 2）

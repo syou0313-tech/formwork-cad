@@ -245,7 +245,9 @@ async def attach_watch(db: AsyncSession, project_id: UUID, report: dict) -> dict
     report["watch"] = watch
     report["calculation_rule_notes"] = with_watch_conditions(report.get("calculation_rule_notes"), watch,
                                                              approved=report.get("report_status") == "approved")
-    return report
+    # 工区ごとの小計の別紙・別頁の元（工区の決めごとがある案件だけ・板 T-K0）
+    from src.services.work_zones import attach_report
+    return await attach_report(db, project_id, report)
 
 
 class QuantityReadService:
@@ -308,16 +310,47 @@ class QuantityReadService:
             })
             group['rows'].append(entry)
 
+        # 拾う工区（板 T-K0・決定 24）: 合計と同じ work_zones.Selection で、範囲外の部材は行から外し（どれを外したかは
+        # work_zone.outside_ids）、またぐ部材は底面の面積を合計と同じ丸めで拾う側だけにする（zone_net_area_m2）
+        from .work_zones import OUTSIDE as ZONE_OUTSIDE, STRADDLE as ZONE_STRADDLE
+        from .work_zones import UNPLACED as ZONE_UNPLACED, load_selection, selected_part
+        selection, zone_info = await load_selection(db, project_id)
+        outside_ids: list[str] = []
+        if selection is not None:
+            kept = []
+            for entry in result_rows:
+                zone = selection.zone(entry['member_id'])
+                if zone == ZONE_OUTSIDE:
+                    outside_ids.append(entry['member_id'])
+                    continue
+                entry['work_zone'] = zone
+                net = entry['bottom_formwork']['net_area_m2']
+                if zone == ZONE_STRADDLE and net is not None:
+                    entry['zone_net_area_m2'] = selected_part(
+                        net, 0.0, selection.shares[entry['member_id']], selection.take_first)[0]
+                elif zone == ZONE_UNPLACED and net is not None:
+                    entry['provisional'] = True   # どちらの工区か読めない部材は全部を仮で入れる（合計と同じ）
+                kept.append(entry)
+            result_rows = kept
+            for group in floors.values():
+                group['rows'] = [entry for entry in group['rows'] if entry['member_id'] not in outside_ids]
+
+        def taken(item: dict):
+            return item.get('zone_net_area_m2', item['bottom_formwork']['net_area_m2'])
+
         def summary(items: list) -> dict:
-            known = sum(item['bottom_formwork']['net_area_m2'] or 0 for item in items)
+            known = sum(taken(item) or 0 for item in items)
             missing = sum(item['bottom_formwork']['net_area_m2'] is None for item in items)
             return {'known_area_m2': known, 'total_area_m2': None if missing or stale else known,
                     'unavailable_count': missing, 'member_count': len(items),
                     'provisional_count': sum(item['provisional'] for item in items)}
 
-        return {'project_id': str(project_id), 'rows': result_rows, 'summary': summary(result_rows),
-                'by_floor': [{**summary(f['rows']), 'floor_id': f['floor_id'], 'floor_name': f['floor_name']}
-                             for f in floors.values()]}
+        result = {'project_id': str(project_id), 'rows': result_rows, 'summary': summary(result_rows),
+                  'by_floor': [{**summary(f['rows']), 'floor_id': f['floor_id'], 'floor_name': f['floor_name']}
+                               for f in floors.values()]}
+        if zone_info is not None:
+            result['work_zone'] = {**zone_info, 'outside_count': len(outside_ids), 'outside_ids': outside_ids}
+        return result
 
     @staticmethod
     async def read_face_parts(db: AsyncSession, project_id: UUID) -> dict:

@@ -11,7 +11,8 @@ from reportlab.pdfgen import canvas
 from src.services.calculation_constants import calculation_rule_notes
 from src.services.evidence_report import append_evidence_sheets
 from src.services.export_notice import (
-    append_watch_sheet, report_notice, row_is_excluded, row_review_note, watch_report_lines,
+    append_watch_sheet, append_work_zone_sheet, report_notice, row_is_excluded, row_review_note, watch_report_lines,
+    work_zone_report_lines,
 )
 
 def rule_notes(result_data: dict) -> list[str]:
@@ -70,6 +71,7 @@ class ExportService:
             pd.DataFrame(summary_data).to_excel(writer, sheet_name="Summary", index=False)
             df.to_excel(writer, sheet_name="Details", index=False)
             append_watch_sheet(writer.book, result_data)   # 確かめた項目と見落としの疑い（2026-11-12）
+            append_work_zone_sheet(writer.book, result_data)   # 工区ごとの小計（板 T-K0）
             for ws in writer.book.worksheets:
                 from openpyxl.styles import Alignment
                 for col in ws.columns:
@@ -152,8 +154,9 @@ class ExportService:
                 c.drawString(60, y, line)
                 y -= 12
         # 確かめた項目と見落としの疑い（2026-11-12・計画の追記 9）。別の頁にまとめる
-        watch_lines = watch_report_lines(result_data)
-        if watch_lines:
+        for watch_lines in (watch_report_lines(result_data), work_zone_report_lines(result_data)):
+            if not watch_lines:
+                continue
             c.showPage()
             y = page_header()
             for line in watch_lines:

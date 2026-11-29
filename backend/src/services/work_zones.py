@@ -293,6 +293,16 @@ def selected_part(area: float, volume: float, share_first: float, take_first: bo
     return jis_round(area - first_area, 2), jis_round(volume - first_volume, 3)
 
 
+def selected_length(length: float, part: tuple[float, bool, float] | None) -> float:
+    """壁の延長（補助の項目の母数）のうち、拾う工区の側。part は zone_parts_of の 1 件（またぐ部材だけ・無ければ全部）。
+    面積と同じく 1 つ目の側を 0.01m で丸め、もう一方は残り（両工区の延長の和が分けない時とずれない）"""
+    if part is None:
+        return length
+    share_first, take_first, _ = part
+    first = jis_round(length * share_first, 2)
+    return first if take_first else length - first
+
+
 @dataclass(frozen=True)
 class Selection:
     """拾う工区が 1 つに決まっている時の、部材ごとの 1 つ目の工区の側の割合（None は位置が読めない）"""
@@ -387,13 +397,18 @@ async def load_selection(db, project_id) -> tuple[Selection | None, dict | None]
 
     from src.services.grid_positions import load_grids
 
-    spec, errors, raw = await load_spec(db, project_id)
-    if raw is None:
+    row = await load_row(db, project_id)
+    if row is None:
         return None, None
+    spec, errors = parse_spec(row.value)
+    # 人が画面で答えたか（decided_by あり）。答えるまでは AI の読み・既定の範囲＝仮で、帳票を確定にしない
+    answered = spec is not None and row.decided_by is not None
     if spec is None:
-        return None, {"selected": None, "errors": errors}
+        return None, {"selected": None, "errors": errors, "answered": False}
+    labels = question_texts(spec)
+    named = {"selected_label": labels["selected"], "straddle_label": labels["straddle"], "answered": answered}
     if spec.selected == SELECT_BOTH:
-        return None, {"selected": SELECT_BOTH, "spec": spec.to_json(), "errors": []}
+        return None, {"selected": SELECT_BOTH, "spec": spec.to_json(), "errors": [], **named}
     rows = [{"id": r.id, "floor_id": r.floor_id, "box": wkt_box(r.geometry_wkt)}
             for r in (await db.execute(text(
                 "SELECT m.id, m.floor_id, ST_AsText(m.geometry) AS geometry_wkt FROM members m "
@@ -401,7 +416,7 @@ async def load_selection(db, project_id) -> tuple[Selection | None, dict | None]
                 "AND COALESCE(m.is_deleted, false) = false"), {"pid": project_id})).fetchall()]
     shares, reasons = member_shares(rows, spec, await load_grids(db, project_id))
     selection = Selection(spec=spec, shares=shares, reasons=reasons)
-    return selection, {**selection.summary(), "errors": []}
+    return selection, {**selection.summary(), "errors": [], **named}
 
 
 # --- 取込の最初の 1 問（板 T-K0 の (3) の 3 まとまり目・決定 24 の例外・2026-11-29） ---
@@ -498,3 +513,20 @@ async def zone_report(db, project_id) -> dict:
     return {"configured": True, "spec": spec.to_json(), "errors": [], "split": split, **asked,
             "total_formwork_area": calculation.get("total_formwork_area"),
             "completion": calculation.get("completion")}
+
+
+async def attach_report(db, project_id, report: dict) -> dict:
+    """帳票を作る時だけ、工区ごとの小計（zone_report）を report["work_zone_report"] に足す（板 T-K0 の 4 まとまり目）。
+    工区の決めごとが無い案件は足さない（今までの帳票と同じ）。小計が読めなくても帳票は出し、読めなかったことを刷る"""
+    import logging
+
+    if report.get("work_zone") is None:
+        return report
+    try:
+        # DB の誤りでも同じ要求の後の読み出し（根拠・見張り）が止まらないよう、小さな区切り（savepoint）の中で読む
+        async with db.begin_nested():
+            report["work_zone_report"] = await zone_report(db, project_id)
+    except Exception as exc:  # noqa: BLE001 — 小計が読めなくても帳票は出す（読めなかったことは別紙に刷る）
+        logging.getLogger(__name__).exception("帳票に工区ごとの小計を足せませんでした: project=%s", project_id)
+        report["work_zone_report"] = {"error": type(exc).__name__}
+    return report

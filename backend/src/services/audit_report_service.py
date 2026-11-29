@@ -34,6 +34,7 @@ from src.services.export_notice import (
     row_is_provisional,
     row_review_note,
     watch_report_lines,
+    work_zone_report_lines,
 )
 from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.utils.jis_round import jis_round
@@ -382,6 +383,9 @@ class AuditReportService:
             "report_notice": notice,
             # 見張りの結果（確かめた項目と見落としの疑い・2026-11-12）
             "watch": calc_result.get("watch"),
+            # 拾う範囲と工区ごとの小計（工区の決めごとがある案件だけ・板 T-K0）
+            "work_zone": calc_result.get("work_zone"),
+            "work_zone_report": calc_result.get("work_zone_report"),
             # 値の根拠のまとめ（組ごとの部材の数と㎡・2026-11-24）
             "evidence_summary": summary_lines(evidence),
             "members": members,
@@ -777,9 +781,10 @@ class AuditReportService:
 
             y -= 3 * mm  # 部材間のスペース
 
-        # === 見張り（確かめた項目と見落としの疑い・2026-11-12・計画の追記 9） ===
-        watch_lines = watch_report_lines(data)
-        if watch_lines:
+        # === 見張り（確かめた項目と見落としの疑い・2026-11-12・計画の追記 9）と工区ごとの小計（板 T-K0） ===
+        for watch_lines in (watch_report_lines(data), work_zone_report_lines(data)):
+            if not watch_lines:
+                continue
             y = new_page()
             c.setFont(FONT_GOTHIC, 11)
             c.drawString(margin_left, y, watch_lines[0])

@@ -707,6 +707,10 @@ export interface BottomFormworkRow {
     floor_id: string;
     floor_name: string;
     bottom_formwork: BottomFormwork;
+    /** 拾う工区（inside・straddle・unplaced。工区の決めごとが無い案件は無し） */
+    work_zone?: string | null;
+    /** 境をまたぐ部材の、拾う工区の側の底受け面積（合計に入れる値） */
+    zone_net_area_m2?: number | null;
 }
 
 export interface BottomFormworkSummary {
@@ -723,6 +727,9 @@ export interface BottomFormworkResponse {
     by_floor: (BottomFormworkSummary & { floor_id: string; floor_name: string })[];
     stale_warning: { message_ja?: string; reason_ja?: string } | null;
     drawing_coverage?: DrawingCoverageCompletion;
+    /** 拾う工区の扱い（工区の決めごとが無い案件は無し） */
+    work_zone?: { selected?: string | null; selected_label?: string; answered?: boolean;
+        outside_count?: number; errors?: string[] } | null;
 }
 
 export const bottomFormworkApi = {

@@ -739,12 +739,14 @@ async def build_summary(
     # 目地棒・止水板の母数=壁/基礎壁の水平延長（m）。
     # 長手の判定は _calc_wall / _calc_foundation_beam と同じ契約 max(width, depth)
     # （Y方向部材はスパンが depth に入るため width 固定だと壁厚を延長と誤認し桁違いに過小）
+    # 拾う工区で境をまたぐ壁は、延長も面積と同じ割合・同じ丸めで拾う側だけにする（板 T-K0 の 4 まとまり目）
+    from src.services.work_zones import selected_length
     wall_length = sum(
-        _horizontal_length(m) for m in member_by_id.values()
+        selected_length(_horizontal_length(m), face.zone_parts.get(str(m.id))) for m in member_by_id.values()
         if m.type == "WAL" and not getattr(m, "is_deleted", False)
     )
     foundation_length = sum(
-        _horizontal_length(m) for m in member_by_id.values()
+        selected_length(_horizontal_length(m), face.zone_parts.get(str(m.id))) for m in member_by_id.values()
         if m.type in ("FND", "FGB") and not getattr(m, "is_deleted", False)
     )
     summary_for_aux = {

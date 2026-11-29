@@ -380,3 +380,8 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-29T11:08:39	tk0q	831b5d0	dirty	0	11.5	34 passed, 2 warnings in 4.97s
 2026-11-29T11:15:21	tk0q2	831b5d0	dirty	4	6.4	
 2026-11-29T11:16:42	tk0q3	831b5d0	dirty	0	58.5	111 passed, 2 warnings in 52.97s
+2026-11-29T11:24:36	tk0r	b76f685	dirty	1	10.6	1 failed, 24 passed, 2 warnings in 4.07s
+2026-11-29T11:25:20	tk0r2	b76f685	dirty	1	11.6	1 failed, 25 passed, 2 warnings in 4.94s
+2026-11-29T11:25:55	tk0r3	b76f685	dirty	0	11.7	26 passed, 2 warnings in 5.23s
+2026-11-29T11:33:51	tk0r4	b76f685	dirty	0	443.7	1057 passed, 2 warnings in 446.30s (0:07:26)
+2026-11-29T11:42:10	tk0r5	b76f685	dirty	0	116.1	401 passed, 2 warnings in 112.01s (0:01:52)

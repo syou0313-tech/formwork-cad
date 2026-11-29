@@ -347,6 +347,9 @@ async def export_calculation(
         result["watch"] = await run_watches(db, project)
         result["calculation_rule_notes"] = with_watch_conditions(report_rule_notes(project), result["watch"],
                                                                  approved=result["report_status"] == "approved")
+        if format in ("excel", "pdf"):   # 工区ごとの小計の別紙・別頁（工区の決めごとがある案件だけ・板 T-K0）
+            from src.services.work_zones import attach_report
+            await attach_report(db, project_id, result)
         if format == "excel":   # 値の根拠と控除の相手の別紙（2026-11-24・根拠の計画の段 2）
             from src.services.evidence_report import attach_evidence
             await attach_evidence(db, project_id, result, contacts=True)

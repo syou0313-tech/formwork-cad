@@ -268,6 +268,96 @@ def append_watch_sheet(workbook, data: dict) -> None:
     sheet.page_setup.fitToHeight = 0
 
 
+def work_zone_notice(data: dict) -> tuple[str | None, bool]:
+    """拾う範囲（工区）の文と、確定にしない理由があるか（板 T-K0 の 4 まとまり目・決定 24）。
+
+    工区の決めごとが無い案件は (None, False)＝今までの帳票と同じ。決めごとが読めない・人がまだ確かめていない
+    （AI の読み・既定のまま）・境に対する位置が読めない部材がある時は、帳票を確定にしない（黙って既定にしない）"""
+    zone = data.get("work_zone")
+    if not zone:
+        return None, False
+    if zone.get("errors"):
+        return ("拾う範囲: 工区の決めごとが読めません（両工区の合計のまま・画面「拾う工区」で決め直してください）",
+                True)
+    text = f"拾う範囲: {zone.get('selected_label') or zone.get('selected')}"
+    counts = zone.get("counts") or {}
+    if zone.get("selected") not in (None, "both"):
+        text += f"・範囲外の部材 {zone.get('outside_count', counts.get('outside', 0))}件は合計に入れない"
+        if counts.get("straddle"):
+            text += f"・境をまたぐ部材 {counts['straddle']}件は{zone.get('straddle_label') or '按分'}"
+        if counts.get("unplaced"):
+            text += f"・境に対する位置が読めない部材 {counts['unplaced']}件は全部を仮で入れる"
+    unsettled = not zone.get("answered") or bool(counts.get("unplaced"))
+    if not zone.get("answered"):
+        text += "（確かめ待ち・仮の範囲）"
+    if (data.get("work_zone_report") or {}).get("error"):
+        # 別紙・別頁の小計が読めなかった帳票は確定にしない（小計と合計を照らし合わせられない）
+        text += "・工区ごとの小計を読めませんでした"
+        unsettled = True
+    return text, unsettled
+
+
+def work_zone_report_lines(data: dict) -> list[str]:
+    """工区ごとの小計の行（PDF の別頁・Excel の別紙と同じ中身）。工区の決めごとが無ければ空"""
+    report = data.get("work_zone_report")
+    if not report:
+        return []
+    lines = ["工区ごとの小計（拾う範囲に関わらず、両工区を同じ計算で分けた値）"]
+    if report.get("error"):
+        return lines + [f"工区ごとの小計を読めませんでした（{report['error']}）"]
+    split = report.get("split")
+    if not split:
+        return lines + ["工区の決めごとが読めません（" + "、".join(str(e) for e in report.get("errors") or []) + "）"]
+    for zone in split.get("zones") or []:
+        mark = "（拾う範囲）" if zone.get("name") == split.get("selected") else ""
+        lines.append(f"{zone.get('name')} 工区{mark}: {zone.get('area_m2')}㎡・{zone.get('volume_m3')}m³・"
+                     f"部材 {zone.get('members')}件（うち境をまたいで按分した面積 {zone.get('share_area_m2')}㎡・"
+                     f"仮の面積 {zone.get('provisional_area_m2')}㎡）")
+    straddle, unplaced, both = split.get("straddle") or {}, split.get("unplaced") or {}, split.get("both") or {}
+    lines.append(f"境をまたぐ部材: {straddle.get('members', 0)}件・按分の前の面積 {straddle.get('area_m2', 0)}㎡")
+    lines.append(f"境に対する位置が読めない部材: {unplaced.get('members', 0)}件・{unplaced.get('area_m2', 0)}㎡"
+                 + "".join(f"（{why} {n}件）" for why, n in (unplaced.get("reasons") or {}).items()))
+    lines.append(f"両工区の合計: {both.get('area_m2', 0)}㎡（工区に分けた和との差 {split.get('sum_minus_both_m2')}㎡）")
+    return lines
+
+
+def append_work_zone_sheet(workbook, data: dict) -> None:
+    """工区ごとの小計の別紙（板 T-K0 の 4 まとまり目）。工区の決めごとが無ければ足さない"""
+    report = data.get("work_zone_report")
+    if not report:
+        return
+    from openpyxl.styles import Alignment, Font
+
+    sheet = workbook.create_sheet("工区ごとの小計")
+    sheet.append(["区分", "型枠面積（㎡）", "コンクリート体積（m³）", "部材数", "うち按分した面積（㎡）",
+                  "うち仮の面積（㎡）", "注記"])
+    split = report.get("split")
+    if report.get("error") or not split:
+        sheet.append(["読めない", None, None, None, None, None,
+                      report.get("error") or "、".join(str(e) for e in report.get("errors") or [])])
+    else:
+        for zone in split.get("zones") or []:
+            sheet.append([f"{zone.get('name')} 工区", zone.get("area_m2"), zone.get("volume_m3"), zone.get("members"),
+                          zone.get("share_area_m2"), zone.get("provisional_area_m2"),
+                          "拾う範囲" if zone.get("name") == split.get("selected") else ""])
+        straddle, unplaced, both = split.get("straddle") or {}, split.get("unplaced") or {}, split.get("both") or {}
+        sheet.append(["境をまたぐ部材（按分の前）", straddle.get("area_m2"), straddle.get("volume_m3"),
+                      straddle.get("members"), None, None, "上の 2 つの工区に按分して入れた"])
+        sheet.append(["境に対する位置が読めない部材", unplaced.get("area_m2"), unplaced.get("volume_m3"),
+                      unplaced.get("members"), None, None,
+                      "／".join(f"{why} {n}件" for why, n in (unplaced.get("reasons") or {}).items())])
+        sheet.append(["両工区の合計", both.get("area_m2"), both.get("volume_m3"), both.get("members"), None, None,
+                      f"工区に分けた和との差 {split.get('sum_minus_both_m2')}㎡"])
+    for letter, width in {"A": 30, "B": 16, "C": 20, "D": 10, "E": 22, "F": 18, "G": 50}.items():
+        sheet.column_dimensions[letter].width = width
+    for cells in sheet.iter_rows():
+        for cell in cells:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    sheet.page_setup.orientation = "landscape"
+
+
 def report_notice(data: dict) -> dict:
     completion = data.get("completion") or {}
     excluded = int(completion.get("excluded_count") or 0)
@@ -276,11 +366,15 @@ def report_notice(data: dict) -> dict:
     partial = completion.get("status") == "partial" or excluded > 0 or provisional > 0
     stale = data.get("stale_warning") is not None
     watch_text = watch_notice(data)
-    draft = data.get("report_status") != "approved" or partial or unconfirmed > 0 or stale or bool(watch_text)
+    zone_text, zone_unsettled = work_zone_notice(data)
+    draft = (data.get("report_status") != "approved" or partial or unconfirmed > 0 or stale or bool(watch_text)
+             or zone_unsettled)
     label = "未確定" if draft else "承認済み"
     if partial:
         label += "／計算済み小計"
     notice = f"未計算 {excluded}件／未確認 {unconfirmed}件"
+    if zone_text:
+        notice += "／" + zone_text
     if provisional:
         # 仮の値で小計に入れた部材（確かめ待ち）。確定の数量と取り違えないよう件数を刷る
         notice += f"／仮の数量を含む部材 {provisional}件（確かめ待ち・確定ではありません）"

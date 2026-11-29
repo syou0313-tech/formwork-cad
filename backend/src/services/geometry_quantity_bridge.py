@@ -172,10 +172,14 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   決めた後に、拾う工区の取り分（work_zones.Selection・範囲外は合計に入れず、またぐ部材は按分）を当てる数行と、build_summary に
 #   zone_parts の引数（面の区分の按分）を足しただけ。git diff に _calc_* の定義・呼び出し・しきい値・丸めの行は無い。部材の保存値は
 #   変えない。工区の決めごとが無い案件（この照合を含む）は前と同じ結果。試験: tests/test_work_zones.py
+# 2026-11-29（第 177 回・板 T-K0 の 4 まとまり目・拾う工区）estimation_service.py と bottom_formwork.py を見直して更新:
+#   build_summary の補助の項目の母数（壁・基礎の水平延長）に、境をまたぐ壁の延長を拾う側だけにする work_zones.selected_length を
+#   当てた 2 行と、底受けの応答の型に工区の欄（work_zone・zone_net_area_m2）を足しただけ。git diff に _calc_* の定義・呼び出し・
+#   しきい値・丸めの行は無い。工区の決めごとが無い案件（この照合を含む）は前と同じ結果。試験: tests/test_work_zones.py
 _CODE = {
-    "services/estimation_service.py": "335ff4287872a899b9aefa8c80760fb0db11afbc48c8f36f0732418447ed556e",
+    "services/estimation_service.py": "4740914206618ca171551b06675f4c0e75e342a132afd7c0a123c21ae35f4a62",
     "services/calculation_constants.py": "050bd5bd6553d383a0854d589a210be407d0af0b60910e78e1af7d5eb68b6595",
-    "services/bottom_formwork.py": "eb5436800d6e05ef8fabb43123f2641f7ff7c7a3cd0f641e1cc84654a874292d",
+    "services/bottom_formwork.py": "5abb6743e9af1dd0de5df3925eebeedaeb5e8ffa932d228fc0b2fe353f695c64",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
 }

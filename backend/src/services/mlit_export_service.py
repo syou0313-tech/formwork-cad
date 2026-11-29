@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.services.export_notice import (
-    append_quantity_review_sheet, append_watch_sheet, provisional_floor_lines, report_notice, row_candidate_cells,
+    append_quantity_review_sheet, append_watch_sheet, append_work_zone_sheet, provisional_floor_lines, report_notice, row_candidate_cells,
     row_is_excluded, row_is_provisional, row_range_note, row_review_note,
 )
 from src.services.spatial_calculation_service_v2 import jis_round
@@ -51,6 +51,7 @@ def _report_notice(wb, ws, report: dict, basis_cell: str, last_column: str) -> N
     """原票の行番号を変えず、状態を本体へ刷る。対象外は理由付き別紙で残す。"""
     append_quantity_review_sheet(wb, report)
     append_watch_sheet(wb, report)
+    append_work_zone_sheet(wb, report)   # 工区ごとの小計（工区の決めごとがある案件だけ・板 T-K0）
     notice = report_notice(report)
     ws["A1"] = f"{ws['A1'].value} — {notice['label']}"
     row = ws[basis_cell].row
