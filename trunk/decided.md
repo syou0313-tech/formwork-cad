@@ -263,3 +263,4 @@
 
 - 2026-11-30 資料作りの会話（翔さんの指示）: 板に T-V0・G23・S18・T-D0・T-N0 を足し、T-B1 を「両端をコードで決める」に書き換え、順を T-V0 → T-D0 → T-B1 にした（決定 25〜28・current-decisions.md の 11 節）。門の案件の数を「期待値のある案件は部材別の一致の数」に直し、答えの棚の expectations/ を守る物に足した（--rebaseline 済み）。期待値は answer-shelf/expectations/structural-set/kisobari-v2。戻し方: 各ファイルの .bak-20261130-handoff。
 - 2026-11-30 資料作りの会話（翔さんの指示）: 板に T-V1（区分 2: 基礎柱 75 か所・基礎小梁 13 本の関門）を足した（T-B1 の後）。期待値は answer-shelf/expectations/structural-set/kiso2-v1。
+-  資料作りの会話（翔さん「まずは渡して開発を進める」）: 幹の STOP を外して RESUME、守りと試験の 2 担当の PAUSED を外した。次は T-V0・G23・S18。

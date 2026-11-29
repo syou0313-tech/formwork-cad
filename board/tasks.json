@@ -1328,9 +1328,11 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G2"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G2",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-30 03:20:03"
   },
   {
    "id": "G20",
@@ -1533,9 +1535,11 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/guard",
-   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）"
+   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）",
+   "queue_file": "23-G23.md",
+   "assigned_at": "2026-11-30 03:20:03"
   },
   {
    "id": "T-D0",
@@ -1597,9 +1601,11 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/test-speed",
-   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）"
+   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）",
+   "queue_file": "18-S18.md",
+   "assigned_at": "2026-11-30 03:20:03"
   },
   {
    "id": "T-N0",
