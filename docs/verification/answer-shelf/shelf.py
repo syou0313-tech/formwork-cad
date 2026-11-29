@@ -95,6 +95,7 @@ sys.path.insert(0, str(HERE))
 import face_class_answers  # noqa: E402
 import evidence_coverage  # noqa: E402
 import line_gaps  # noqa: E402
+import member_expectations  # noqa: E402
 import report_evidence  # noqa: E402
 from line_gaps import CLASS_NAMES, CONVENTIONAL, LOCATION_NAMES  # noqa: E402
 CLASS_ORDER = list(CLASS_NAMES)
@@ -1999,6 +2000,10 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["evidence"] = evidence(url, token, pid, rows)
         record["questions"] = question_counts(url, token, pid)
         record["adopted"] = adopted
+        # 部材別の期待値との関門（2026-11-30 板 T-V0・決定 25）: 棚の expectations/ に期待値のある案件・区分だけ。製品の座標の
+        # 向きは、取込が部材に残した通り芯の位置（placement_grid）と期待値の通り芯の mm を名前で合わせて決める
+        record["placement_grid"] = placement_lines(json.loads(E.psql(WHAT_IF_ROWS_SQL.format(pid=pid)) or "[]"))[1]
+        record["expectations"], detail["expectations"] = member_expectations.measure_record(record, SHELF)
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
         record["error"] = f"{type(exc).__name__}: {exc}"[:1500]
     finally:
@@ -2086,6 +2091,8 @@ def public_summary(record):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
                                                               "skipped")} for p in record["slab_hatch"]["pages"]]}
+    if record.get("expectations"):   # 区分ごとの合った数と合計の㎡だけ（部材の名前と区間は非公開の詳細にだけ）
+        out["expectations"] = record["expectations"]
     if record.get("questions"):
         out["questions"] = record["questions"]   # 問いの数だけ
     if record.get("evidence"):   # 根拠の組ごとの部材の数と㎡・出どころの数（部材の名前と値は持たない）
@@ -2324,6 +2331,9 @@ def run(case_ids, fast, commit_arg, note, accept_ab_gap=None):
     with open(HISTORY, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(line, ensure_ascii=False) + "\n")
     print_table(records)
+    for r in records:   # 部材別の期待値との関門（期待値のある案件だけ・合否は区切りの合否の材料で、この流しの終了値には入れない）
+        if r.get("expectations"):
+            member_expectations.print_summary(r["case"], r["expectations"])
     bad = [r["case"] for r in records if failed(r)]
     # 採用値でない系統（積算式 A）と採用値（形の計算 B）の差が前回から増えた案件は、理由を書かないと通さない（台帳 20）
     grown = [r["case"] for r in records if (r.get("ab_gap") or {}).get("increase")]
