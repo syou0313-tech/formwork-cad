@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-29 09:30:04
+見張りの最終確認: 2026-11-29 09:35:03
 
-**⚠ C ドライブの空きが 27GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
+**⚠ C ドライブの空きが 26GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | running | 5 分前 | 動いている | - | 11-29 09:25 第 1 回 | 0 件 | 板 T-Q0 の (4) の 1 として、見張りの疑いから確かめを作る書く入口（重ねない・材料が変われば聞き直す・消えたら取り下げ・答え・値の契約の答え）と API 4 本を足し、対象の試験 78＋… |
-| restaurant | paused | 127 時間 30 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
-| instagram | paused | 127 時間 30 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 9 分前 | 動いている | - | 11-29 09:25 第 1 回 | 0 件 | 板 T-Q0 の (4) の 1 として、見張りの疑いから確かめを作る書く入口（重ねない・材料が変われば聞き直す・消えたら取り下げ・答え・値の契約の答え）と API 4 本を足し、対象の試験 78＋… |
+| restaurant | paused | 127 時間 35 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
+| instagram | paused | 127 時間 35 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,7 +18,7 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-29 09:30:03
+走らせ役の最終確認: 2026-11-29 09:30:06
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
@@ -31,14 +31,14 @@
 
 ## GitHub への同期（formwork-cad）
 
-最終確認: 2026-11-29 09:20:12　GitHub に無い commit: **1 件**（一番古い物 8 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
+最終確認: 2026-11-29 09:30:18　GitHub に無い commit: **1 件**（一番古い物 8 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
 
 | 枝 | 手元 | GitHub | 状態 |
 |---|---|---|---|
-| feat/wall-bands → feat/wall-bands | f710ed4e7 | f710ed4e7 | 一致 |
+| feat/wall-bands → feat/wall-bands | 143bbfd2c | 143bbfd2c | 一致 |
 | codex/guard → codex/guard | fec0b0ad3 | fec0b0ad3 | 一致 |
 | codex/test-speed → codex/test-speed | e67a3caf3 | e67a3caf3 | 一致 |
-| ops/board → ops/board | 18e81a099 | 18e81a099 | 一致 |
+| ops/board → ops/board | a68f3e83b | a68f3e83b | 一致 |
 | main → mirror/main | 356041044 | 356041044 | 一致 |
 
 記録: /home/syou/.claude/autorun/sync/sync.log　止める: touch /home/syou/.claude/autorun/sync/STOP

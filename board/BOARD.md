@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-29 09:35:02　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-29 09:40:02　幹: 動いている・formwork-guard: running・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12 | T-G1・G18 | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W6・T-M0・G19・T-R0 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13 | T-G1 | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12・T-G1 | T-A1・G18 | T-S0・T-X0・T-Q0・T-B1・T-W6・T-M0・G19・T-R0 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13・T-G1 | T-A1 | T-S0・T-X0・T-Q0・T-B1・T-W7・T-C6・T-C9・T-M0・T-R0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14 | S15 | T-I0 |
@@ -23,18 +23,18 @@
 | T-W5 | P1 | trunk | done | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/auto |
 | T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
-| T-G1 | P1 | trunk | assigned | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― |  |
-| T-I0 | P1 | trunk | ready | Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し） | ― | ― |  |
-| T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
+| T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
 | T-X0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 1 つの部材の読みの食い違いで、その階の全部を見送らない | T-G0 | ― |  |
-| T-M0 | P1 | trunk | ready | 見直し（2026-11-29）: 読みの道を 1 本にする。図ごとの読みを値の契約へ通し、部材の値として数量に効かせる | T-G1, T-S0 | ― |  |
+| T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
 | T-Q0 | P1 | trunk | ready | 確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ | T-E0 | ― |  |
+| T-M0 | P1 | trunk | ready | 見直し（2026-11-29）: 読みの道を 1 本にする。図ごとの読みを値の契約へ通し、部材の値として数量に効かせる | T-S0 | ― |  |
 | T-R0 | P1 | trunk | ready | 幾何の計算の結果を読み返す段（2026-11-29 翔さん「仮置きで幾何へ → 結果をもう一度 AI に戻して読みに行く仕組みも要る」） | T-Q0 | ― |  |
+| T-I0 | P1 | trunk | ready | Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し） | ― | ― |  |
 | T-B1 | P1 | trunk | ready | 積算士の判断（2026-11-29 対話の会話）: 大梁・基礎梁は支えから支えへ架ける。端が届かない梁を製品の AI が直し、直せない物だけ画面で確かめる | T-E0, T-Q0 | ― |  |
 | S15 | P1 | formwork-test-speed | assigned | 答えの棚の岐阜の全部の流し（約 44 分）を、結果を変えずに縮める | ― | ― |  |
 | G18 | P1 | formwork-guard | assigned | 幹の「済」を、作った役と別に確かめる道具（測る役・2026-11-29 決定 19 の作る役と測る役を分ける） | ― | ― |  |
 | G19 | P1 | formwork-guard | ready | 黄金の図の組の正解を、作った役と別に確かめる（物差しが自分で作った物でないか） | G18 | ― |  |
-| T-A1 | P1 | trunk | ready | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5, T-G0 | ― |  |
+| T-A1 | P1 | trunk | assigned | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5, T-G0 | ― |  |
 | T-W6 | P1 | trunk | ready | W6 段 3（消し込み・自己検証・読みの揺れの守り） | T-W5, T-A1 | ― |  |
 | S12 | P1 | formwork-test-speed | done | W5 の試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端  |
 | T-W7 | P1 | trunk | ready | W7 段 4（質問の作り直し・名前の統一） | T-W6 | ― |  |
@@ -55,3 +55,10 @@
 | T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
 | T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
+
+## 渡さなかった理由
+
+- T-S0: 実行中の作業とファイルが重なるので待つ
+- T-X0: 実行中の作業とファイルが重なるので待つ
+- T-Q0: 実行中の作業とファイルが重なるので待つ
+- T-I0: 実行中の作業とファイルが重なるので待つ

@@ -153,7 +153,7 @@
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "id": "T-S0",
-   "order": 2.21,
+   "order": 2.2062,
    "deps": [
     "T-G0"
    ],
@@ -186,7 +186,7 @@
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "id": "T-X0",
-   "order": 2.22,
+   "order": 2.2061,
    "deps": [
     "T-G0"
    ],
@@ -206,7 +206,7 @@
    "id": "T-Q0",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.25,
+   "order": 2.2063,
    "title": "確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ",
    "purpose": "2026-11-29 翔さん「イレギュラーがあった時の仕組みのデータベースと裏の部分は作っておくべき」。今は人の答えが案件の設定の JSON に散らばっている（watch_answers・wall_answers・discard_answers・section_readings）。見張りの疑いはその場で計算するだけで、確かめの表は DB に無い。値の契約（value_contract.py）も DB には無い。決定 21（AI が判断し、決まらない所だけ画面で確かめる）と図面の質疑を、全部の作業（T-B1・T-A1 以降）が同じ土台で使えるようにする。",
    "steps": [
@@ -214,6 +214,7 @@
     "(2) 表 confirmations（確かめ）を足す（移行のファイルは試験用・隔離した DB で up と down を確かめる。本番には触れない）: 案件・種類（読みの確かめ／図面の質疑）・出どころ（見張りの種類・読取の段）・対象（部材・値の鍵）・指紋（図面の版が変わっても同じ物に付く鍵。claude/revision-match 枝の revision_match.py の梁の鍵を使う）・質問文（使う人の言葉）・AI の案（ContractValue の JSON）・選択肢・根拠（図面・頁・枠・読んだ文字）・状態（未回答／答えた／古くなった／取り下げ）・答え・答えた人と時刻",
     "(3) 表 estimating_conventions（現場ごとの決めごと）を足す: 範囲（組織／元請／案件）・鍵（例: 土間と基礎梁の取り合いを引くか・梁の側面を内法か梁成か・内訳書の数量の丸め）・値・既定（基準どおり）・根拠の答え。同じ元請の前の現場の答えは、次の現場では「仮」（状態は候補・出どころは前の現場の答え）として置くだけで、確定にしない。現場ごとに条件が違うので、最後の確かめで「前の現場（〇〇）ではこうでした。この現場も同じですか」と聞き直す（決定 22・2026-11-29 翔さん）",
     "(4) 裏の仕組み（決定 22）: 読み・見張りは確かめを作るが、計算は止めない（仮の値で最後まで幾何の計算をする）→ 全部読み終えた後に、確かめの一覧を 1 回にまとめて画面に出す（読みの確かめと図面の質疑を分け、数量に効く大きさの順）→ 人の返事を値の契約の「答え」にして、幾何の計算をもう一度流す → 図面を読み直しても指紋で答えが付き直る。図面の質疑は根拠つきの一覧を帳票で出す（外へは送らない）",
+    "(4c) つなぐ所（2026-11-29 の突き合わせで未）: 今の表と API は、見張り・取込・計算のどこからも呼ばれておらず、画面も無い。見張りの疑い・取込の質問・仮の値を confirmations に書く所と、画面（frontend）の確かめの一覧（はい／いいえ／直す・根拠の切り出し・効きの順）を作り、答えで計算し直す所までつなぐ",
     "(5) 今の JSON の答えを新しい表へ移す（読む側は両方を読めるようにしてから切り替え）。移す前と後で、全部の案件の数量の差が 0 であることを試験と答えの棚で確かめる",
     "(6) 試験: 確かめが出る → 答える → 数量が変わる → 読み直しても答えが残る・決めごとが次の案件の既定になる・移行の up/down",
     "(7) 測る: 道具の測定（history.jsonl）で 2 案件の数字が変わらない（移しただけで変わったら誤り）こと、確かめの件数（未回答・答えた）",
@@ -307,11 +308,11 @@
     1,
     2
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-A1",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-29 01:55:01",
+   "assigned_at": "2026-11-29 09:40:02",
    "note": "2026-11-29 02:1x 決定 19 の順（T-E0 → T-G0 → T-A1）に戻すため assigned から ready へ。(1) の前半は枝にあり、続きは T-G0 の後に行う"
   },
   {
@@ -940,7 +941,7 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "id": "T-G1",
@@ -959,7 +960,9 @@
    "done_criteria": "取込の道の点数が history.jsonl に道具で書かれ、門の台帳で追える",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G1",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-29 09:20:08"
+   "assigned_at": "2026-11-29 09:20:08",
+   "done_at": "2026-11-29 09:40:02",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-G1.txt の commit 35b8711 が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "lane": "trunk",
@@ -977,9 +980,8 @@
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "id": "T-M0",
-   "order": 2.24,
+   "order": 2.2064,
    "deps": [
-    "T-G1",
     "T-S0"
    ],
    "title": "見直し（2026-11-29）: 読みの道を 1 本にする。図ごとの読みを値の契約へ通し、部材の値として数量に効かせる",
@@ -1052,7 +1054,7 @@
    "id": "T-I0",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.207,
+   "order": 2.27,
    "deps": [],
    "title": "Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し）",
    "purpose": "Codex の 2 担当（守り・試験の速さ）は 11-28 に 13 件を済ませたが、どれも main にも作業の枝にも入っていない。効く物は取り込まないと無駄になる。",
@@ -1108,7 +1110,7 @@
    "id": "T-R0",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.26,
+   "order": 2.2065,
    "deps": [
     "T-Q0"
    ],
