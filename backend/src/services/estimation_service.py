@@ -654,6 +654,7 @@ async def build_summary(
     member_by_id: dict,
     results,
     adopted_by_member: dict,
+    zone_parts: dict | None = None,
 ) -> dict:
     """採用値から summary（集計ブロック）を組む唯一の関数
 
@@ -670,6 +671,8 @@ async def build_summary(
         member_by_id: member_id(str) → 上記の行
         results: FormworkResult 相当（member_type / formwork_type / location_type / reasons）
         adopted_by_member: member_id(str) → (採用面積, 採用体積, 出所)。採用値のSSoT
+        zone_parts: 拾う工区で按分した部材の member_id(str) → (1 つ目の工区の側の割合, 1 つ目の側を拾うか,
+            按分の前の面積)（板 T-K0）。面の区分は按分の前の面積で分けてから底面を按分する
 
     Returns:
         dict: by_type / by_breakdown / by_classification / special_formwork /
@@ -700,6 +703,7 @@ async def build_summary(
     # （旧実装は両方に計上され、内訳書の総合計が特殊型枠分だけ過大だった）
     # 面ごとの区分（2026-11-11）: 案件の区分の一覧・決まり・保存済みの底受けの内訳を読む（読むだけ）
     face = await load_face_context(db, project_id)
+    face.zone_parts = dict(zone_parts or {})
     by_breakdown = build_breakdown_rows(
         results,
         member_by_id=member_by_id,
@@ -1617,16 +1621,40 @@ class EstimationService:
                 _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
             adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
 
+        # 拾う工区（板 T-K0・決定 24）。読む側（calculation_service）と同じ work_zones.Selection で、範囲外の部材は
+        # 合計と未計算・未確認の数に入れず、またぐ部材は按分した拾う側だけを入れる（部材の保存値は上で書いたまま）
+        from .work_zones import OUTSIDE as ZONE_OUTSIDE, STRADDLE as ZONE_STRADDLE
+        from .work_zones import UNPLACED as ZONE_UNPLACED, load_selection
+        selection, zone_info = await load_selection(db, project_id)
+        outside_ids: set = set()
+        zone_parts: dict = {}
+        zone_by_member: dict = {}
+        if selection is not None:
+            for r in results:
+                zone = selection.zone(r.member_id)
+                zone_by_member[r.member_id] = zone
+                area, volume, source = adopted_by_member[r.member_id]
+                if zone == ZONE_OUTSIDE:
+                    outside_ids.add(r.member_id)
+                elif zone == ZONE_STRADDLE and r.member_id not in excluded_ids:
+                    zone_parts[r.member_id] = (selection.shares[r.member_id], selection.take_first, area)
+                elif zone == ZONE_UNPLACED and status_by_member[r.member_id] == "calculated":
+                    status_by_member[r.member_id] = "provisional"
+                part_area, part_volume, _ = selection.take(r.member_id, area, volume)
+                adopted_by_member[r.member_id] = (part_area, part_volume, source)
+        uncounted = excluded_ids | outside_ids
+
         # サマリー（集計は build_summary ただ1本。帳票の読み取り専用経路
         # （quantity_read_service）も同じ関数を通すため、画面と提出帳票で
         # 合計が食い違うことが構造的に起きない・2026-08-03 段階4-2）
         summary = await build_summary(
             db=db,
             project_id=project_id,
-            members=[m for m in members if str(m.id) not in excluded_ids],
-            member_by_id={mid: m for mid, m in member_by_id.items() if mid not in excluded_ids},
-            results=[r for r in results if r.member_id not in excluded_ids],
+            members=[m for m in members if str(m.id) not in uncounted],
+            member_by_id={mid: m for mid, m in member_by_id.items() if mid not in uncounted},
+            results=[r for r in results if r.member_id not in uncounted],
             adopted_by_member=adopted_by_member,
+            zone_parts=zone_parts,
         )
 
         response = {
@@ -1649,20 +1677,29 @@ class EstimationService:
                     "calculation_status": status_by_member[r.member_id],
                     "missing_fields": missing_by_member[r.member_id],
                     "input_status": input_status_by_member[r.member_id],
+                    **({"work_zone": zone_by_member[r.member_id]} if r.member_id in zone_by_member else {}),
                 }
-                for r in results
+                # 拾う工区の外の部材は一覧に載せない（読む側と同じ・どれを外したかは work_zone.outside_ids）
+                for r in results if r.member_id not in outside_ids
             ],
             "summary": summary,
             "completion": calculation_completion(
-                len(results) - len(excluded_ids), len(excluded_ids),
+                len(results) - len(excluded_ids - outside_ids) - len(outside_ids),
+                len(excluded_ids - outside_ids),
                 sum(bool(s["confirmation_required"]) and not s["is_confirmed"]
-                    for s in input_status_by_member.values()),
+                    for mid, s in input_status_by_member.items() if mid not in outside_ids),
                 stale=bool(settings_row and settings_row.calculation_stale_at is not None),
-                provisional_count=sum(status == "provisional" for status in status_by_member.values()),
+                provisional_count=sum(status == "provisional" for mid, status in status_by_member.items()
+                                      if mid not in outside_ids),
             ),
             "mode": "estimation_standard",
             "standard": "公共建築数量積算基準（令和5年改定）",
         }
+        if zone_info is not None:
+            response["work_zone"] = {**zone_info, "outside_count": len(outside_ids),
+                                     "outside_ids": sorted(outside_ids)}
+            if zone_info.get("errors"):
+                response["completion"]["status"] = "partial"
         from .drawing_coverage_review import apply_project_coverage
         response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
         return response

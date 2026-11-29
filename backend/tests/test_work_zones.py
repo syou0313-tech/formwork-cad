@@ -181,3 +181,110 @@ async def test_api_writes_the_convention_and_reports_subtotals(
     await async_db_session.commit()
     response = await client.put(url, cookies=auth_cookies, json={**ZONE_BODY, "selected": "B"})
     assert response.status_code in (403, 409), response.text
+
+
+# --- 拾う工区を選んだ時の合計（板 T-K0 の (4) の 2 まとまり目） ---
+# 守りたいこと:
+# - 範囲外の部材は合計・未計算の数に入らない。またぐ部材は按分した拾う側だけが入る（部材の保存値は変えない）
+# - 両方を選んだ時の合計は、工区の決めごとが無い時と 1 桁も変わらない
+# - A を選んだ合計＋B を選んだ合計＝両方（按分の丸めは小計と同じ）
+# - 位置の読めない部材は、片方を選んでも全部を仮で入れる（黙って落とさない・確定にしない）
+# - 画面（積算の実行）と帳票（保存値の読み出し）が同じ合計になる
+
+def test_selection_takes_inside_outside_straddle_and_unplaced():
+    rows = [{"id": "in", "floor_id": "f1", "box": (-60.0, -55.0, 0, 1)},
+            {"id": "out", "floor_id": "f1", "box": (-45.0, -43.0, 0, 1)},
+            {"id": "cross", "floor_id": "f1", "box": (-52.4, -48.4, 0, 1)},   # A 側 2m／4m
+            {"id": "nowhere", "floor_id": "f1", "box": None}]
+    for selected, inside, outside in (("A", "in", "out"), ("B", "out", "in")):
+        spec = _spec(selected=selected)
+        shares, reasons = wz.member_shares(rows, spec, GRIDS)
+        selection = wz.Selection(spec=spec, shares=shares, reasons=reasons)
+        assert selection.zone(inside) == wz.INSIDE and selection.zone(outside) == wz.OUTSIDE
+        assert selection.take(outside, 10.0, 1.0) == (0.0, 0.0, wz.OUTSIDE)
+        assert selection.take(inside, 10.0, 1.0) == (10.0, 1.0, wz.INSIDE)
+        assert selection.zone("cross") == wz.STRADDLE and selection.fraction("cross") == pytest.approx(0.5)
+        assert selection.take("nowhere", 3.0, 0.3) == (3.0, 0.3, wz.UNPLACED)
+        assert selection.fraction("nowhere") == 1.0 and reasons == {"nowhere": "平面の位置が読めていません"}
+    # A の取り分と B の取り分の和は、部材の数量と 1 桁もずれない（1 つ目の側を丸め、もう一方は残り）
+    for area, volume, share in ((10.01, 1.003, 1 / 3), (0.07, 0.001, 0.5), (123.45, 6.789, 0.123456)):
+        a = wz.selected_part(area, volume, share, True)
+        b = wz.selected_part(area, volume, share, False)
+        assert round(a[0] + b[0], 2) == area and round(a[1] + b[1], 3) == volume
+
+
+def test_other_area_columns_take_the_same_share():
+    """正味の方式など、基準の値以外の面積も、またぐ部材だけを基準の側と同じ丸めで按分する"""
+    straddle = {"work_zone": wz.STRADDLE, "zone_share_first": 0.25, "zone_take_first": False}
+    assert wz.detail_zone_area(straddle, 8.0) == 6.0
+    assert wz.detail_zone_area({**straddle, "zone_take_first": True}, 8.0) == 2.0
+    assert wz.detail_zone_area({"work_zone": wz.INSIDE}, 8.0) == 8.0 and wz.detail_zone_area({}, 8.0) == 8.0
+
+
+async def _put_zone(client, cookies, project, selected):
+    response = await client.put(f"/api/projects/{project.id}/work-zones", cookies=cookies,
+                                json={**ZONE_BODY, "selected": selected})
+    assert response.status_code == 200, response.text
+
+
+async def test_selected_zone_changes_screen_and_report_totals(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    from src.services.calculation_service import CalculationService
+    from src.services.quantity_read_service import QuantityReadService
+
+    project = await _zoned_project(async_db_session, test_organization, test_user)
+
+    async def totals():
+        screen = await CalculationService.calculate_project_formwork(async_db_session, project.id,
+                                                                      save_history=False)
+        report = await QuantityReadService.read_project_quantities(async_db_session, project.id)
+        return screen, report
+
+    plain, plain_report = await totals()
+    assert plain["total_formwork_area"] == 26.5 and "work_zone" not in plain
+    assert plain_report["work_zone"] is None and plain_report["summary"]["total_formwork"] == 26.5
+    sums = {}
+    for selected in ("both", "A", "B"):
+        await _put_zone(client, auth_cookies, project, selected)
+        screen, report = await totals()
+        sums[selected] = screen["total_formwork_area"]
+        # 画面と帳票が同じ合計（内訳の行の和も同じ）
+        assert report["summary"]["total_formwork"] == screen["total_formwork_area"], selected
+        assert round(sum(row["formwork_area"] for row in report["summary"]["by_breakdown"]), 2) == sums[selected]
+        assert screen["work_zone"]["selected"] == selected
+    assert sums == {"both": 26.5, "A": 13.5, "B": 13.0}   # A＝S1 12.5＋S3 の 1/4、B＝S2 10.0＋S3 の 3/4
+    screen, report = await totals()   # B を選んだまま
+    zones = {d["name"]: (d["work_zone"], d["formwork_area"], d["full_formwork_area"])
+             for d in screen["details"]}
+    # 範囲外の S1 は部材の一覧（画面・帳票・汎用の出力）に載せず、どれを外したかを残す
+    assert zones == {"S2": ("inside", 10.0, 10.0), "S3": ("straddle", 3.0, 4.0)}
+    s1 = (await async_db_session.execute(select(Member.id).where(Member.name == "S1"))).scalar_one()
+    assert screen["work_zone"]["outside_ids"] == [str(s1)] and screen["work_zone"]["outside_count"] == 1
+    assert screen["work_zone"]["counts"]["straddle"] == 1
+    assert screen["completion"]["calculated_count"] == 2   # 範囲外の S1 は数えない
+    assert {r["member_name"] for r in report["results"]} == {"S2", "S3"}
+    assert report["work_zone"]["outside_ids"] == [str(s1)]
+    faces = await QuantityReadService.read_face_parts(async_db_session, project.id)
+    assert {m["member_name"]: m["adopted_area"] for m in faces["members"]} == {"S2": 10.0, "S3": 3.0}
+    # 部材の保存値は変えない
+    saved = {m.name: m.formwork_area for m in (await async_db_session.execute(select(Member).where(
+        Member.floor_id.in_(select(Floor.id).where(Floor.project_id == project.id))))).scalars()}
+    assert saved == {"S1": 12.5, "S2": 10.0, "S3": 4.0}
+
+
+async def test_unplaced_member_is_kept_in_full_as_provisional(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    from src.services.calculation_service import CalculationService
+
+    project = await _zoned_project(async_db_session, test_organization, test_user)
+    floor = (await async_db_session.execute(select(Floor).where(Floor.project_id == project.id))).scalar_one()
+    async_db_session.add(Member(id=uuid4(), floor_id=floor.id, name="S4", type="SLB", width=1.0, depth=1.0,
+                                height=0.15, pos_x=0.5, pos_y=0.5, pos_z=-0.075, formwork_area=2.0,
+                                concrete_volume=0.15, geometry=None))
+    await async_db_session.commit()
+    await _put_zone(client, auth_cookies, project, "B")
+    screen = await CalculationService.calculate_project_formwork(async_db_session, project.id, save_history=False)
+    s4 = next(d for d in screen["details"] if d["name"] == "S4")
+    assert s4["work_zone"] == "unplaced" and s4["formwork_area"] == 2.0
+    assert s4["calculation_status"] == "provisional" and s4["provisional_reasons"] == [wz.UNPLACED_REASON]
+    assert screen["total_formwork_area"] == 15.0 and screen["completion"]["status"] == "partial"

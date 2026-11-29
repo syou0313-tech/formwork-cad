@@ -14,12 +14,15 @@
     1 つ目の側）にする。だから両工区の合計は、工区を分けない時の総量と 1 桁もずれない。
   - 平面の外形が読めない部材は、どちらの工区とも言わず「位置が読めない」に数える（黙って落とさない）。
 
-この版は小計を出すまで。範囲外を計算しない・読む頁を範囲に絞る・最初の 1 問は板 T-K0 の次のまとまり。
+拾う工区を 1 つ選んだ時は、合計に入れる所（calculation_service・quantity_read_service・estimation_service）が
+Selection の取り分を使う（範囲外は 0・またぐ部材は按分・位置が読めない部材は全部を仮で入れる）。
+読む頁を範囲に絞る・最初の 1 問・AI が工区の図を読むは板 T-K0 の次のまとまり。
 """
 from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
@@ -271,6 +274,135 @@ def split_members(rows: Iterable[Mapping[str, Any]], spec: ZoneSpec, grids: Grid
     }
 
 
+# --- 拾う工区を選んだ時の、部材ごとの取り分（板 T-K0 の (4) の 2 まとまり目・2026-11-29） ---
+# 部材の数量（面積・体積）は工区に関係なく全部計算する（範囲外の部材も、範囲内の部材の取り合いの控除に効くため）。
+# 合計に入れる所（calculation_service・quantity_read_service・estimation_service の集計）だけが、ここで決めた取り分を使う。
+INSIDE = "inside"
+OUTSIDE = "outside"
+UNPLACED_REASON = ("工区の境に対する位置が読めないので、工区を決めずに部材の全部を合計に入れています"
+                   "（仮・どちらの工区か確かめてください）")
+
+
+def selected_part(area: float, volume: float, share_first: float, take_first: bool) -> tuple[float, float]:
+    """按分した数量のうち、拾う工区の側（split_members と同じ丸め: 1 つ目の側を丸め、もう一方は残り）"""
+    first_area = jis_round(area * share_first, 2)
+    first_volume = jis_round(volume * share_first, 3)
+    if take_first:
+        return first_area, first_volume
+    return jis_round(area - first_area, 2), jis_round(volume - first_volume, 3)
+
+
+@dataclass(frozen=True)
+class Selection:
+    """拾う工区が 1 つに決まっている時の、部材ごとの 1 つ目の工区の側の割合（None は位置が読めない）"""
+    spec: ZoneSpec
+    shares: Mapping[str, float | None]
+    reasons: Mapping[str, str]
+
+    @property
+    def take_first(self) -> bool:
+        return self.spec.selected == self.spec.zones[0][0]
+
+    def zone(self, member_id: str) -> str:
+        """inside（拾う工区の中）・outside（もう一方）・straddle（またぐ）・unplaced（位置が読めない）"""
+        if member_id not in self.shares or self.shares[member_id] is None:
+            return UNPLACED
+        selected = self.shares[member_id] if self.take_first else 1.0 - self.shares[member_id]
+        return INSIDE if selected >= 1.0 else OUTSIDE if selected <= 0.0 else STRADDLE
+
+    def fraction(self, member_id: str) -> float:
+        """拾う工区の側の割合（位置が読めない部材は 1＝全部を入れる・仮）"""
+        share = self.shares.get(member_id)
+        if share is None:
+            return 1.0
+        return share if self.take_first else 1.0 - share
+
+    def take(self, member_id: str, area: float, volume: float) -> tuple[float, float, str]:
+        """合計に入れる (面積, 体積, 工区の扱い)"""
+        zone = self.zone(member_id)
+        if zone == OUTSIDE:
+            return 0.0, 0.0, zone
+        if zone == STRADDLE:
+            return (*selected_part(area, volume, self.shares[member_id], self.take_first), zone)
+        return area, volume, zone
+
+    def detail_fields(self, member_id: str) -> dict:
+        """部材の一覧の行に載せる工区の扱い（detail_zone_area・zone_parts_of が読む）"""
+        return {"work_zone": self.zone(member_id), "zone_fraction": self.fraction(member_id),
+                "zone_share_first": self.shares.get(member_id), "zone_take_first": self.take_first}
+
+    def summary(self) -> dict:
+        counts = {INSIDE: 0, OUTSIDE: 0, STRADDLE: 0, UNPLACED: 0}
+        for member_id in self.shares:
+            counts[self.zone(member_id)] += 1
+        return {"selected": self.spec.selected, "spec": self.spec.to_json(), "counts": counts,
+                "unplaced_reasons": dict(sorted(Counter(self.reasons.values()).items()))}
+
+
+def zone_parts_of(details: Iterable[Mapping[str, Any]]) -> dict[str, tuple[float, bool, float]]:
+    """按分した部材の (1 つ目の工区の側の割合, 1 つ目の側を拾うか, 按分の前の面積)。面の区分（側面と底面）を
+    按分の前の面積で分けてから、底面を同じ丸め（selected_part）で按分するのに使う（face_classes.FaceContext.parts）"""
+    return {str(d["id"]): (float(d["zone_share_first"]), bool(d["zone_take_first"]), float(d["full_formwork_area"]))
+            for d in details if d.get("work_zone") == STRADDLE}
+
+
+def detail_zone_area(detail: Mapping[str, Any], area: float) -> float:
+    """部材の一覧の行の面積を、拾う工区の側にする（またぐ部材だけ按分。ほかはそのまま）。
+    基準の値以外の面積（正味の方式など）を、基準の側と同じ取り分にそろえるのに使う"""
+    if detail.get("work_zone") != STRADDLE:
+        return area
+    return selected_part(area, 0.0, float(detail["zone_share_first"]), bool(detail["zone_take_first"]))[0]
+
+
+def member_shares(rows: Iterable[Mapping[str, Any]], spec: ZoneSpec, grids: Grids
+                  ) -> tuple[dict[str, float | None], dict[str, str]]:
+    """部材ごとの 1 つ目の工区の側の割合（split_members と同じ判定）と、位置が読めない部材の理由。
+    rows の 1 行: id・floor_id・box（平面の外形の箱か None）"""
+    boundaries: dict[str, tuple[Boundary | None, str | None]] = {}
+    shares: dict[str, float | None] = {}
+    reasons: dict[str, str] = {}
+    for row in rows:
+        floor_id = str(row.get("floor_id"))
+        if floor_id not in boundaries:
+            boundaries[floor_id] = resolve_boundary(spec, grids, floor_id)
+        boundary, reason = boundaries[floor_id]
+        box = row.get("box")
+        axis_range = None
+        if box is not None and len(box) == 4:
+            axis_range = (box[0], box[1]) if spec.axis == "X" else (box[2], box[3])
+        share = None if boundary is None or axis_range is None else first_share(
+            _number(axis_range[0]), _number(axis_range[1]), boundary)
+        member_id = str(row.get("id"))
+        shares[member_id] = share
+        if share is None:
+            reasons[member_id] = reason or "平面の位置が読めていません"
+    return shares, reasons
+
+
+async def load_selection(db, project_id) -> tuple[Selection | None, dict | None]:
+    """拾う工区が 1 つに決まっていれば Selection。両方・決めごとが無い時は (None, None)。
+    決めごとが読めない時は (None, {"errors": [...]})＝合計は両方のままで、確定にしない（黙って既定にしない）"""
+    from sqlalchemy import text
+
+    from src.services.grid_positions import load_grids
+
+    spec, errors, raw = await load_spec(db, project_id)
+    if raw is None:
+        return None, None
+    if spec is None:
+        return None, {"selected": None, "errors": errors}
+    if spec.selected == SELECT_BOTH:
+        return None, {"selected": SELECT_BOTH, "spec": spec.to_json(), "errors": []}
+    rows = [{"id": r.id, "floor_id": r.floor_id, "box": wkt_box(r.geometry_wkt)}
+            for r in (await db.execute(text(
+                "SELECT m.id, m.floor_id, ST_AsText(m.geometry) AS geometry_wkt FROM members m "
+                "JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid "
+                "AND COALESCE(m.is_deleted, false) = false"), {"pid": project_id})).fetchall()]
+    shares, reasons = member_shares(rows, spec, await load_grids(db, project_id))
+    selection = Selection(spec=spec, shares=shares, reasons=reasons)
+    return selection, {**selection.summary(), "errors": []}
+
+
 # --- DB を読む所（読むだけ。sqlalchemy は呼ぶ時に読み込む＝上の関数は道具からも製品と同じ物を使える） ---
 
 async def load_spec(db, project_id) -> tuple[ZoneSpec | None, list[str], dict | None]:
@@ -298,7 +430,9 @@ async def zone_report(db, project_id) -> dict:
     spec, errors, raw = await load_spec(db, project_id)
     if spec is None:
         return {"configured": raw is not None, "spec": raw, "errors": errors, "split": None}
-    calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False)
+    # 小計は工区で切る前の全部の部材から作る（拾う工区を選んでいても、両工区の小計を見せる）
+    calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False,
+                                                                      apply_work_zone=False)
     floors = {str(r.id): str(r.floor_id) for r in (await db.execute(text(
         "SELECT m.id, m.floor_id FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid"),
         {"pid": project_id})).fetchall()}

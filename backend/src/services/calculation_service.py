@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .calculation_constants import HYBRID_B_TYPES
 from .quantity_validation import EXTENT_COLUMNS
+from .work_zones import detail_zone_area
 from .member_input_requirements import (
     calculation_completion,
     dimension_issue_message,
@@ -24,7 +25,8 @@ class CalculationService:
     async def calculate_project_formwork(
         db: AsyncSession,
         project_id: UUID,
-        save_history: bool = True
+        save_history: bool = True,
+        apply_work_zone: bool = True,
     ) -> dict:
         """
         プロジェクト全体の型枠数量を計算する
@@ -138,22 +140,34 @@ class CalculationService:
                     for item in inputs}
         # 見送りの理由と値を持たない部材は積算と同じ判定（quantity_validation.saved_evidence_errors・2026-11-29 板 T-X0）
         evidence_errors, no_value = saved_evidence_errors(inputs, statuses)
+        # 拾う工区（板 T-K0・決定 24）。1 つに決まっていれば、範囲外の部材は合計・未計算・未確認の数に入れず、
+        # またぐ部材は按分した拾う側だけを入れる（部材の保存値は変えない・work_zones.Selection）
+        from .work_zones import UNPLACED as ZONE_UNPLACED, UNPLACED_REASON, OUTSIDE as ZONE_OUTSIDE
+        from .work_zones import load_selection
+        selection, zone_info = (await load_selection(db, project_id)) if apply_work_zone else (None, None)
+        outside_ids: list[str] = []
 
         for row in rows:
+            zone = selection.zone(str(row.id)) if selection is not None else None
+            outside = zone == ZONE_OUTSIDE
             missing = missing_required_dimensions(row.type, row.width, row.depth, row.height, row.properties)
             input_status = statuses[str(row.id)]
-            unconfirmed_count += bool(input_status["confirmation_required"]) and not input_status["is_confirmed"]
+            unconfirmed_count += (bool(input_status["confirmation_required"]) and not input_status["is_confirmed"]
+                                  and not outside)
             evidence = list(evidence_errors.get(str(row.id), []))
             row_errors = calculation_row_errors(row._mapping)
             # 仮（見送りの理由はあるが、今の値で計算した値が保存されている）は合計に入れ、仮の印を付ける。
             # 値が無い・値を持たない種類の部材は今までどおり外す
             status = quantity_status(evidence, missing, row_errors, no_value=str(row.id) in no_value)
+            if zone == ZONE_UNPLACED and status == "calculated":
+                # 拾う工区が決まっているのに、どちらの工区か読めない部材は、全部を仮で入れる（黙って落とさない）
+                status, evidence = "provisional", [UNPLACED_REASON]
             provisional = status == "provisional"
             errors = [] if provisional else evidence + (
                 [dimension_issue_message(missing)] if missing else []) + row_errors
             excluded = status == "excluded"
-            excluded_count += excluded
-            provisional_count += provisional
+            excluded_count += excluded and not outside
+            provisional_count += provisional and not outside
             fw_area = 0.0 if excluded else float(row.formwork_area)
             vol = 0.0 if excluded else float(row.concrete_volume)
 
@@ -162,6 +176,9 @@ class CalculationService:
             # 体積: 小数第3位 (0.001m³単位)
             fw_area = jis_round(fw_area, 2)
             vol = jis_round(vol, 3)
+            full_area = fw_area
+            if selection is not None:
+                fw_area, vol, _ = selection.take(str(row.id), fw_area, vol)
 
             total_formwork_area += fw_area
             total_concrete_volume += vol
@@ -189,6 +206,14 @@ class CalculationService:
                 "input_status": input_status,
                 "quantity_notes": quantity_review_notes(row.properties, row.type),
             }
+            if outside:
+                # 範囲外の部材は「うちの工事」ではないので、部材の一覧（帳票・汎用の出力・正味の方式）に載せない。
+                # どの部材を外したかは work_zone.outside_ids に残す（黙って落とさない）
+                outside_ids.append(str(row.id))
+                continue
+            if selection is not None:
+                # 工区の扱い（inside・straddle・unplaced）と、按分の割合・按分の前の部材の面積
+                detail.update(selection.detail_fields(str(row.id)), full_formwork_area=full_area)
             details.append(detail)
 
             # 階別・タイプ別集計
@@ -211,11 +236,16 @@ class CalculationService:
             "by_type": by_type,
             "details": details,
             "completion": calculation_completion(
-                len(rows) - excluded_count, excluded_count, unconfirmed_count,
+                len(rows) - excluded_count - len(outside_ids), excluded_count, unconfirmed_count,
                 stale=any(row.calculation_stale_at is not None for row in rows),
                 provisional_count=provisional_count,
             ),
         }
+        if zone_info is not None:
+            # 拾う工区の扱い（範囲外の部材の数を含む）。決めごとが読めない時は確定にしない
+            result_dict["work_zone"] = {**zone_info, "outside_count": len(outside_ids), "outside_ids": outside_ids}
+            if zone_info.get("errors"):
+                result_dict["completion"]["status"] = "partial"
 
         from .drawing_coverage_review import apply_project_coverage
         result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
@@ -322,6 +352,7 @@ class CalculationService:
             for detail in net_result["details"]:
                 mid = detail["id"] # str
                 net_area = 0.0 if detail["calculation_status"] == "excluded" else net_map_str.get(mid, 0.0)
+                net_area = detail_zone_area(detail, net_area)   # 拾う工区の按分（基準の側と同じ・板 T-K0）
                 detail["formwork_area"] = net_area
                 net_total += net_area
 
@@ -374,6 +405,7 @@ class CalculationService:
             net_total = 0.0
             for detail in standard_result["details"]:
                 net_area = 0.0 if detail["calculation_status"] == "excluded" else net_map_str.get(detail["id"], 0.0)
+                net_area = detail_zone_area(detail, net_area)   # 拾う工区の按分（基準の側と同じ・板 T-K0）
                 detail["formwork_area"] = net_area
                 net_total += net_area
 

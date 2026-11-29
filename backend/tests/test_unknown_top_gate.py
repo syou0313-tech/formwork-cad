@@ -233,3 +233,9 @@ async def test_bottom_formwork_reason_is_not_the_floor_evidence_code(estimation)
     logged = estimation.OpeningProcessingService.log_calculation_reason.call_args_list
     assert logged and all(call.kwargs["input_values"]["bottom_formwork"]["reason_codes"] == ["CALCULATION_ERROR"]
                           for call in logged)
+
+
+@pytest.fixture(autouse=True)
+def _no_work_zone(monkeypatch):
+    """偽の DB は現場の決めごとの表を読めないので、工区を分けない案件として流す（板 T-K0・工区の試験は test_work_zones）"""
+    monkeypatch.setattr("src.services.work_zones.load_selection", AsyncMock(return_value=(None, None)))

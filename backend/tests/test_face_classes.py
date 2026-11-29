@@ -283,6 +283,31 @@ def test_parts_split_only_members_whose_bottom_class_differs():
     assert face.split_members == ["beam", "slab"] and face.unsplit_members == []
 
 
+def test_parts_of_a_zone_prorated_member_split_the_full_area_then_take_the_share():
+    """拾う工区で按分した部材（板 T-K0）は、按分の前の面積で側面と底面に分けてから、底面に拾う側の割合を掛ける。
+    按分した面積だけで分けると、底面（按分の前の値）が面積より大きく見えて分けられなくなる"""
+    face = context(rules_settings({"id": "r1", "face": "bottom", "class": "FERRO_DECK", "types": ["SLB", "GIR"]}),
+                   {("beam", "formwork_b"): bottom_json(2.0), ("slab", "formwork_b"): bottom_json(12.0)})
+    face.zone_parts = {"beam": (0.25, True, 8.48), "slab": (0.75, True, 12.0)}
+    beam = face.parts(member(id="beam", type="GIR", name="G1"), "NORMAL", (2.12, 0.3, "geometry_b"))
+    assert beam == [{"class": "NORMAL", "area": 1.62, "volume": 0.3, "face": "side"},
+                    {"class": "FERRO_DECK", "area": 0.5, "volume": 0.0, "face": "bottom"}]
+    slab = face.parts(member(id="slab"), "NORMAL", (9.0, 1.8, "geometry_b"))
+    assert slab == [{"class": "FERRO_DECK", "area": 9.0, "volume": 1.8, "face": "bottom"}]
+    assert face.unsplit_members == []
+    # 底面も 1 つ目の側を丸め、もう一方は残り（底面 0.05㎡ を半分ずつ: 0.03＋0.02。別々に丸めると 0.03＋0.03）
+    small = context(rules_settings({"id": "r1", "face": "bottom", "class": "FERRO_DECK", "types": ["GIR"]}),
+                    {("g", "formwork_b"): bottom_json(0.05)})
+    bottoms = []
+    for take_first in (True, False):
+        small.zone_parts = {"g": (0.5, take_first, 1.05)}
+        area = 0.53 if take_first else 0.52
+        parts = small.parts(member(id="g", type="GIR", name="G2"), "NORMAL", (area, 0.0, "geometry_b"))
+        bottoms.append(next(p["area"] for p in parts if p["face"] == "bottom"))
+        assert round(sum(p["area"] for p in parts), 2) == area
+    assert bottoms == [0.03, 0.02]
+
+
 def test_parts_do_not_guess_when_the_bottom_is_unknown():
     face = context(rules_settings({"id": "r1", "face": "bottom", "class": "FERRO_DECK"}),
                    {("locked", "formwork"): bottom_json(2.0, source="formula_a"),

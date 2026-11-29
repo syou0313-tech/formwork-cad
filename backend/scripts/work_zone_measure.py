@@ -64,14 +64,31 @@ def main(argv=None) -> int:
                      "concrete_volume": _float(member.get("concrete_volume")),
                      "calculation_status": "excluded" if adopted.get(mid) is None else status,
                      "box": None if box is None else (box[0], box[3], box[1], box[4])})
-    split = work_zones.split_members(rows, spec, grids_from_placements(placements))
+    grids = grids_from_placements(placements)
+    split = work_zones.split_members(rows, spec, grids)
     split.pop("members")
+    # 拾う工区を 1 つ選んだ時の合計（製品の集計が使う Selection.take と同じ取り分・板 T-K0 の (4) の 2 まとまり目）
+    shares, reasons = work_zones.member_shares(rows, spec, grids)
+    selected_totals = {}
+    for name, _ in spec.zones:
+        selection = work_zones.Selection(spec=work_zones.ZoneSpec(
+            axis=spec.axis, grid=spec.grid, zones=spec.zones, selected=name), shares=shares, reasons=reasons)
+        area = 0.0
+        for row in rows:
+            if row["calculation_status"] == "excluded":
+                continue
+            area += selection.take(row["id"], work_zones.jis_round(row["formwork_area"] or 0.0, 2), 0.0)[0]
+        selected_totals[name] = {"area_m2": work_zones.jis_round(area, 2), **selection.summary()["counts"]}
+    selected_sum = work_zones.jis_round(sum(item["area_m2"] for item in selected_totals.values()), 2)
     shelf_total = (detail.get("summary") or {}).get("answer", {}).get("product_total_members")
     out = {"case": detail.get("case"), "commit": detail.get("commit"),
-           "shelf_product_total_members": shelf_total, **split}
+           "shelf_product_total_members": shelf_total, **split, "selected_totals": selected_totals,
+           # 片方ずつ選んだ合計の和 − 両方（位置が読めない部材は片方を選んでも全部を入れるので、その分だけ正になる）
+           "selected_sum_minus_both_m2": work_zones.jis_round(selected_sum - split["both"]["area_m2"], 2)}
     print(json.dumps(out, ensure_ascii=False, indent=1))
     ok = split["sum_minus_both_m2"] == 0 and (
-        shelf_total is None or abs(float(shelf_total) - split["both"]["area_m2"]) < 0.005)
+        shelf_total is None or abs(float(shelf_total) - split["both"]["area_m2"]) < 0.005) and (
+        abs(out["selected_sum_minus_both_m2"] - split["unplaced"]["area_m2"]) < 0.005)
     return 0 if ok else 1
 
 

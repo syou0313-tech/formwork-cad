@@ -167,3 +167,9 @@ def test_logs_carry_the_plan_position(field):
     from src.services.value_sources import _LOGS_SQL
 
     assert f"'{field}', old_value -> '{field}'" in str(_LOGS_SQL) and f"'{field}', new_value -> '{field}'" in str(_LOGS_SQL)
+
+
+@pytest.fixture(autouse=True)
+def _no_work_zone(monkeypatch):
+    """偽の DB は現場の決めごとの表を読めないので、工区を分けない案件として流す（板 T-K0・工区の試験は test_work_zones）"""
+    monkeypatch.setattr("src.services.work_zones.load_selection", AsyncMock(return_value=(None, None)))

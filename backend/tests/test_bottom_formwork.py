@@ -306,3 +306,9 @@ async def test_org_scope_and_empty_project(client, auth_cookies, other_auth_cook
     assert (await client.get(url)).status_code == 401
     assert (await client.get(url, cookies=other_auth_cookies)).status_code == 404
     assert (await client.get(url, cookies=auth_cookies)).status_code == 200
+
+
+@pytest.fixture(autouse=True)
+def _no_work_zone(monkeypatch):
+    """偽の DB は現場の決めごとの表を読めないので、工区を分けない案件として流す（板 T-K0・工区の試験は test_work_zones）"""
+    monkeypatch.setattr("src.services.work_zones.load_selection", AsyncMock(return_value=(None, None)))

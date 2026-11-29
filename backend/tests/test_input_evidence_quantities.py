@@ -265,3 +265,9 @@ def test_bottom_sql_projects_all_evidence_fingerprint_inputs():
     sql = str(_MEMBERS_SQL)
     for field in (*INPUT_FIELDS, "ai_extracted", "properties", "is_confirmed"):
         assert f"m.{field}" in sql, field
+
+
+@pytest.fixture(autouse=True)
+def _no_work_zone(monkeypatch):
+    """偽の DB は現場の決めごとの表を読めないので、工区を分けない案件として流す（板 T-K0・工区の試験は test_work_zones）"""
+    monkeypatch.setattr("src.services.work_zones.load_selection", AsyncMock(return_value=(None, None)))

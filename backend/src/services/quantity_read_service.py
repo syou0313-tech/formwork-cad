@@ -68,6 +68,7 @@ from src.services.formwork_result import FormworkResult
 from src.services.bottom_formwork import BottomFormwork, bottom_formwork
 from pydantic import ValidationError
 from src.utils.jis_round import jis_round
+from src.services.work_zones import zone_parts_of
 
 logger = logging.getLogger(__name__)
 
@@ -330,8 +331,13 @@ class QuantityReadService:
         calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False)
         detail_by_id = {item["id"]: item for item in calculation["details"]}
         face = await load_face_context(db, project_id)
+        # 拾う工区（板 T-K0）: 範囲外の部材は載せず、またぐ部材は内訳の行と同じ分け方（build_summary と同じ）
+        face.zone_parts = zone_parts_of(calculation["details"])
+        outside_ids = set((calculation.get("work_zone") or {}).get("outside_ids") or [])
         members = []
         for row in rows:
+            if str(row.id) in outside_ids:
+                continue
             formwork_type = _enum_value(row.formwork_type, "NORMAL")
             classes = face.resolver.resolve(row, formwork_type)
             detail = detail_by_id.get(str(row.id)) or {}
@@ -385,6 +391,9 @@ class QuantityReadService:
             db, project_id, save_history=False,
         )
         detail_by_id = {item["id"]: item for item in calculation["details"]}
+        # 拾う工区の外の部材は帳票に載せない（板 T-K0。どれを外したかは work_zone.outside_ids）
+        outside_ids = set((calculation.get("work_zone") or {}).get("outside_ids") or [])
+        rows = [row for row in rows if str(row.id) not in outside_ids]
         project = (await db.execute(text("""
             SELECT settings, calculation_stale_at, calculation_stale_reason
             FROM projects WHERE id = :pid
@@ -458,15 +467,18 @@ class QuantityReadService:
                 location_type=_enum_value(row.location_type, "ABOVE_GROUND"),
             ))
 
-        # 集計は calculate_project と共有（別集計を書かない）
+        # 集計は calculate_project と共有（別集計を書かない）。拾う工区の外の部材は合計に入れない（板 T-K0）
+        def counted(mid: str) -> bool:
+            return detail_by_id[mid]["calculation_status"] != "excluded"
+
         summary = await build_summary(
             db=db,
             project_id=project_id,
-            members=[row for row in rows if detail_by_id[str(row.id)]["calculation_status"] != "excluded"],
-            member_by_id={mid: row for mid, row in member_by_id.items()
-                          if detail_by_id[mid]["calculation_status"] != "excluded"},
-            results=[r for r in results if not r.has_error],
+            members=[row for row in rows if counted(str(row.id))],
+            member_by_id={mid: row for mid, row in member_by_id.items() if counted(mid)},
+            results=[r for r in results if not r.has_error and counted(r.member_id)],
             adopted_by_member=adopted_by_member,
+            zone_parts=zone_parts_of(calculation["details"]),
         )
 
         return {
@@ -496,6 +508,9 @@ class QuantityReadService:
                     "missing_fields": detail_by_id[r.member_id]["missing_fields"],
                     "input_status": detail_by_id[r.member_id]["input_status"],
                     "quantity_notes": detail_by_id[r.member_id].get("quantity_notes", []),
+                    **({"work_zone": detail_by_id[r.member_id]["work_zone"],
+                        "zone_fraction": detail_by_id[r.member_id]["zone_fraction"]}
+                       if "work_zone" in detail_by_id[r.member_id] else {}),
                     # 候補の幅（2026-11-29 第 171 回）。仮の部材だけ、最後の積算が根拠に残した値を同じ根拠の読み出しから
                     # 出す（再計算しない）。根拠に無ければ読めないと書く
                     **({"candidate_range": candidate_range_of(inputs_by_member.get(r.member_id))}
@@ -505,6 +520,8 @@ class QuantityReadService:
             ],
             "summary": summary,
             "completion": calculation["completion"],
+            # 拾う工区（決めごとが無ければ None＝工区を分けない）
+            "work_zone": calculation.get("work_zone"),
             "stale_warning": stale_export_warning(project),
             "report_status": "approved" if (project.settings or {}).get("status") == "approved" else "draft",
             # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。

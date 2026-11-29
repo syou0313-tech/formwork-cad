@@ -411,6 +411,9 @@ class FaceContext:
         self.factor = factor             # 承認の時に保存値へ掛かった係数（未承認は 1）
         self.split_members: list[str] = []
         self.unsplit_members: list[str] = []
+        # 拾う工区で按分した部材の (1 つ目の工区の側の割合, 1 つ目の側を拾うか, 按分の前の面積)
+        #（板 T-K0・build_summary と read_face_parts が渡す）
+        self.zone_parts: dict[str, tuple[float, bool, float]] = {}
 
     def class_name(self, code: str) -> str:
         return class_name(self.catalog, code)
@@ -444,7 +447,16 @@ class FaceContext:
         side, bottom = classes["side"], classes["bottom"]
         if bottom == side:
             return [{"class": side, "area": area, "volume": volume, "face": "all"}]
-        side_part, bottom_part, known = split_adopted(area, self.bottom_net_area(member_id, source), self.factor)
+        if member_id in self.zone_parts:
+            # 按分した部材は、按分の前の面積で側面と底面に分け、底面を面積と同じ丸めで按分する（1 つ目の側を
+            # 丸め、もう一方は残り＝両工区の区分の小計の和が、分けない時と 1 桁もずれない）。側面は残り
+            from src.services.work_zones import selected_part
+            share_first, take_first, full_area = self.zone_parts[member_id]
+            _, full_bottom, known = split_adopted(full_area, self.bottom_net_area(member_id, source), self.factor)
+            bottom_part = min(selected_part(full_bottom, 0.0, share_first, take_first)[0], area) if known else 0.0
+            side_part = jis_round(area - bottom_part, 2)
+        else:
+            side_part, bottom_part, known = split_adopted(area, self.bottom_net_area(member_id, source), self.factor)
         if not known:
             self.unsplit_members.append(member_id)
             return [{"class": side, "area": area, "volume": volume, "face": "all"}]

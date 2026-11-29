@@ -368,3 +368,9 @@ async def test_answering_the_unresolved_items_turns_provisional_into_calculated(
     reasons = (await async_db_session.execute(text(
         "SELECT review_reason FROM members WHERE floor_id = :fid"), {"fid": c.floor.id})).scalars().all()
     assert not any((reason or "").startswith(PROVISIONAL_PENDING) for reason in reasons)
+
+
+@pytest.fixture(autouse=True)
+def _no_work_zone(monkeypatch):
+    """偽の DB は現場の決めごとの表を読めないので、工区を分けない案件として流す（板 T-K0・工区の試験は test_work_zones）"""
+    monkeypatch.setattr("src.services.work_zones.load_selection", AsyncMock(return_value=(None, None)))
