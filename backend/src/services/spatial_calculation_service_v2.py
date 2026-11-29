@@ -2123,6 +2123,12 @@ class SpatialCalculationServiceV2:
         if on_progress:
             await on_progress(0, "計算を初期化中...")
 
+        # 記号 FS・耐圧スラブの床板に底盤の既定を当てる（決定 27・板 T-D0）。形を作る前に（区分の順序が変わる）。
+        # 取引は呼び手（取込）のもの。ここでは flush だけ
+        from src.services.base_slab_defaults import apply_base_slab_defaults
+
+        await apply_base_slab_defaults(db, project_id)
+
         # await SpatialCalculationServiceV2.apply_auto_healing(db, project_id)
 
         # 取込は新規部材だけを座標解決済み。通常再計算で相対座標を再適用すると、

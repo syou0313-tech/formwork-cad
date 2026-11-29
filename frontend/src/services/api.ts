@@ -258,13 +258,14 @@ export interface SharedElevationFloor {
 // WS-F: 積算準備チェックリスト
 export interface ReadinessItem {
     key: string;
-    level: 'ok' | 'warning' | 'error';
+    /** info は知らせるだけ（既定で進んでいる項目・答えは要らない。2026-11-30） */
+    level: 'ok' | 'info' | 'warning' | 'error';
     label_ja: string;
     count: number | null;
     hint_ja?: string | null;
     /** calculation_settings の項目だけが持つ */
     settings?: CalculationSettingsReport;
-    /** base_slab_candidates の項目だけが持つ */
+    /** base_slab_candidates と base_slab_defaults（既定で底盤として扱う床板）の項目だけが持つ */
     members?: BaseSlabCandidate[];
     /** base_slab_candidates の項目だけが持つ: 答えるまで型枠に数えている底面の合計（㎡）・量の分からない枚数・文（数えすぎの恐れの側） */
     bottom_m2?: number | null;

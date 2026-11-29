@@ -72,7 +72,8 @@ export const ReadinessChips: React.FC = () => {
     }, [open]);
 
     if (!currentProject || !summary) return null;
-    const problems = items.filter(i => i.level !== 'ok');
+    // info（既定で進んでいる項目）は知らせるだけで、準備の問題に数えない
+    const problems = items.filter(i => i.level !== 'ok' && i.level !== 'info');
 
     return (
         <div className="relative" ref={rootRef}>
@@ -111,7 +112,7 @@ export const ReadinessChips: React.FC = () => {
                             : i.level === 'warning' ? 'border-amber-700 bg-amber-900/10'
                             : 'border-gray-700'}`}>
                             <div className="flex items-center gap-1.5">
-                                <span>{i.level === 'error' ? '⛔' : i.level === 'warning' ? '⚠' : '✓'}</span>
+                                <span>{i.level === 'error' ? '⛔' : i.level === 'warning' ? '⚠' : i.level === 'info' ? 'ℹ' : '✓'}</span>
                                 <span className={i.level === 'ok' ? 'text-gray-400' : 'font-bold'}>{i.label_ja}</span>
                             </div>
                             {i.hint_ja && i.level !== 'ok' && (

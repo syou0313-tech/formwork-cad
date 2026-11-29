@@ -34,6 +34,7 @@ router = APIRouter()
 
 from src.services.base_slab_candidates import (  # noqa: E402,F401 — 2026-11-14 にサービスへ移した（試験・ほかの読み手の名前は残す）
     BASE_SLAB_NAME_MARKERS, GROUND_LEVEL_TOLERANCE, base_slab_candidates, base_slab_candidates_with_bottoms,
+    base_slab_default_rows,
 )
 
 
@@ -307,6 +308,22 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
                              f"答えるまで床板として底面も型枠に数えますが、"
                              f"{f'{len(candidates)} 枚とも' if len(candidates) > 1 else ''}底面の量が分かりません"
                              "（未計算など。底盤なら型枠ではありません）"),
+        })
+
+    # --- 既定で底盤として扱う床板（2026-11-30・決定 27・板 T-D0） ---
+    # 記号 FS・耐圧スラブは判断表の確定の行（ER-DRW-18・ER-BAS-01・ER-FBM-03）どおり、人の答えを待たずに底盤にする。
+    # 答えは要らないので確かめの 1 行（質問の一覧では「既定で進んでいる」）。人は「計上する」などで変えられる
+    defaults = await base_slab_default_rows(db, project_id)
+    if defaults:
+        pending = sum(1 for row in defaults if row["pending"])
+        items.append({
+            "key": "base_slab_defaults", "level": "info", "state": "default",
+            "label_ja": "既定で底盤として扱う床板", "count": len(defaults),
+            "hint_ja": (f"記号 FS・耐圧スラブの床板 {len(defaults)} 枚を底盤として扱い、底面を型枠に数えません"
+                        "（基準 第4編第2章第2節 2(1)4)②）。接する基礎梁の側面からは盤の厚みの分を引きます"
+                        + (f"。うち {pending} 枚は次の計算から" if pending else "")
+                        + "。床板として数える時は「計上する」を選んでください"),
+            "members": defaults,
         })
 
     # --- 通り芯ラベルの重複 ---

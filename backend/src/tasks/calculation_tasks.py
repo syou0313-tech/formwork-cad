@@ -221,6 +221,24 @@ async def sync_walls_before_calculation(db, project_id: str) -> dict:
         return {"status": "error", "changed": False, "error": type(exc).__name__}
 
 
+async def apply_base_slab_defaults_before_calculation(db, project_id: str) -> dict:
+    """記号 FS・耐圧スラブの床板に底盤の既定を当てて確定する（`base_slab_defaults`・決定 27）。失敗は計算を止めずに
+    ``{"status": "error"}`` で返す（取引は捨てる。部材は前のまま＝今までどおり確かめに回る）"""
+    from src.services.base_slab_defaults import apply_base_slab_defaults
+
+    try:
+        result = await apply_base_slab_defaults(db, project_id)
+        if result.get("changed"):
+            await db.commit()
+        else:
+            await db.rollback()      # 鍵を放す
+        return result
+    except Exception as exc:  # noqa: BLE001 — 計算は続け、結果に残す
+        logger.error("底盤の既定を当てられませんでした: %s", exc, exc_info=True)
+        await db.rollback()
+        return {"status": "error", "changed": False, "error": type(exc).__name__}
+
+
 def geometry_failure_message(failed_members: list[dict] | None) -> str | None:
     """立体計算できなかった部材がある時の、結果の文（無ければ None）。
 
@@ -463,6 +481,7 @@ def calculate_project_geometries(
         calculation_started_at: datetime,
         reporter,
         wall_sync: dict,
+        base_defaults: dict | None = None,
     ) -> dict:
         wall_error = wall_sync.get("status") == "error"
         try:
@@ -471,7 +490,9 @@ def calculate_project_geometries(
                 project_id=UUID(project_id),
                 task_id=task_id,
                 # 壁の答えで部材を変えた時は、幾何のキャッシュで素通りさせない
-                force_recalc=force_recalc or bool(wall_sync.get("changed")),
+                # 底盤の既定を当てた時も同じ（区分の順序が変わり、隣の梁・壁の切り方が変わる）
+                force_recalc=(force_recalc or bool(wall_sync.get("changed"))
+                              or bool((base_defaults or {}).get("changed"))),
                 calculation_started_at=calculation_started_at,
                 # B系統だけでmarkerを下ろさず、A系統成功後にだけ下ろす。
                 defer_stale_clear=True,
@@ -510,6 +531,7 @@ def calculate_project_geometries(
                 result["estimation_a"] = {"error": str(estimation_error)}
 
             result["wall_answers"] = wall_sync
+            result["base_slab_defaults"] = base_defaults
             estimation_error = (result.get("estimation_a") or {}).get("error")
             if estimation_error:
                 result["stale_cleared"] = False
@@ -747,13 +769,16 @@ def calculate_project_geometries(
                 # （段A の A-3・2026-11-19）。開始の時刻より前に確定するので、ここで立った要再計算の印は
                 # この計算が成功すれば下りる。失敗は計算を止めずに結果へ残し、印を下ろさない（答えが効いていない）
                 await reporter.report("WALL_ANSWERS", 1, "壁の答えから壁を作っています...")
+                # 記号 FS・耐圧スラブの床板は、人の答えを待たずに底盤の既定を当てる（決定 27・板 T-D0）
+                base_defaults = await apply_base_slab_defaults_before_calculation(db, project_id)
                 wall_sync = await sync_walls_before_calculation(db, project_id)
                 calculation_started_at = datetime.utcnow()
                 await reporter.report("STARTED", 1, "計算を開始しています...")
                 noting = asyncio.create_task(keep_noting())
                 try:
                     with ProgressService.observe(task_id, report_geometry):
-                        return await run_optimized_calculation(db, calculation_started_at, reporter, wall_sync)
+                        return await run_optimized_calculation(db, calculation_started_at, reporter, wall_sync,
+                                                               base_defaults)
                 finally:
                     noting.cancel()
                     try:

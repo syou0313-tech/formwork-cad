@@ -3,6 +3,7 @@
  *
  *   base_slab_candidates   … 底盤とみられる床板。1 件ずつ／まとめて「底面型枠：計上しない」を付ける。
  *                            床板と確かめたものは 1 件ずつ「計上する」を付けて候補から外す
+ *   base_slab_defaults     … 記号 FS・耐圧スラブで既定で底盤として扱う床板（2026-11-30・決定 27）。同じ一覧と操作で変えられる
  *   floors_share_elevation … 高さが同じ階。階をまたぐ判定から外したことを、階の名前で示す
  *   calculation_settings   … 積算の設定の今の扱い。既定と違うものを目立たせ、設定の画面を開く
  *   watch_suspicions       … 見落としの疑いの見込みの合計。疑いの画面を開く（2026-11-12）
@@ -211,6 +212,8 @@ export function ReadinessItemDetails({ item, onOpenSettings, onClose }: {
             return <WatchSuspicionsSummary item={item} onClose={onClose} />;
         case 'base_slab_candidates':
             return <BaseSlabCandidateList candidates={item.members ?? []} overcount={item.overcount_ja} />;
+        case 'base_slab_defaults':
+            return <BaseSlabCandidateList candidates={item.members ?? []} />;
         case 'floors_share_elevation':
             return <SharedElevationFloorList floors={item.floors ?? []} />;
         case 'calculation_settings':

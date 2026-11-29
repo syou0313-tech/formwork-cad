@@ -24,7 +24,9 @@ _OUTLINE_TOLERANCE_M = 0.001
 # 確認印と人の編集の印・見張りで作った部材の印（member_input_review.WATCH_FILL_KEY）は画面から書けない
 # （member_input_review.human_properties）
 # 取込の時の値の契約（value_contract.VALUE_CONTRACT_KEY）も同じ（2026-11-28）
-_SERVER_PROPERTY_KEYS = frozenset({"input_confirmation", "human_modified", "watch_fill", "value_contract"})
+# 底盤の既定の出どころ（base_slab_defaults.BASE_SLAB_DEFAULT_KEY・2026-11-30）も同じ
+_SERVER_PROPERTY_KEYS = frozenset({"input_confirmation", "human_modified", "watch_fill", "value_contract",
+                                   "bottom_face_policy_default"})
 
 
 def plain(value: Any) -> Any:

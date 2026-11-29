@@ -49,6 +49,7 @@ from src.services.formwork_classification_service import (
 )
 from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONLY_KEY
 from src.services.calculation_constants import BASE_SLAB_POLICY, base_slab_policy_error
+from src.services.base_slab_defaults import without_default
 from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
 from src.services.member_change_rules import changed_values, client_property_changes, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
@@ -1293,8 +1294,9 @@ async def update_member(
 
     # 底面型枠ポリシー（2026-08-06 S3）。None=触っていない＝保存値を残す。
     # 自動へ戻す操作（NULL 化）は一括更新 API だけが持つ（この経路の None と衝突するため）
-    if (member_in.bottom_face_policy is not None
-            and member_in.bottom_face_policy != member.bottom_face_policy):
+    policy_chosen = (member_in.bottom_face_policy is not None
+                     and member_in.bottom_face_policy != member.bottom_face_policy)
+    if policy_chosen:
         member.bottom_face_policy = member_in.bottom_face_policy
     # 種類だけを変えて保存済みの「底盤」が床板以外に残らないようにする（2026-11-12）
     _reject_base_slab_on_non_slab(member.type, member.bottom_face_policy)
@@ -1311,6 +1313,9 @@ async def update_member(
         member_in.properties if member_in.properties is not None else saved_properties,
         saved_properties,
     )
+    if policy_chosen:
+        # 人が底面の扱いを選んだら、底盤の既定の出どころを外す（答えになる・base_slab_defaults・2026-11-30）
+        member.properties = without_default(member.properties)
     for field in ("source_drawing_id", "source_page", "source_bbox"):
         if field in member_in.model_fields_set:
             setattr(member, field, getattr(member_in, field))
@@ -1796,6 +1801,9 @@ async def _apply_member_patch(
         else saved_properties,
         saved_properties,
     )
+    if "bottom_face_policy" in effective:
+        # 人が底面の扱いを選んだら、底盤の既定の出どころを外す（答えになる・base_slab_defaults・2026-11-30）
+        member.properties = without_default(member.properties)
 
     # 要確認。人がこの経路で立てた/書いたら出所 'human' を刻み、閉じたら理由と出所を下ろす（PUT と同じ規則）。
     # 変えていない要確認を送り返しても 'human' にしない（システム由来の要確認が消えなくなるため）
@@ -2240,6 +2248,9 @@ async def bulk_update_members(
             if key not in ("confirm_input", "is_confirmed"):
                 setattr(member, key, value)
         member.properties = human_properties(member.properties, member.properties)
+        if "bottom_face_policy" in safe_updates:
+            # 人が底面の扱いを選んだ（自動へ戻すも含む）。底盤の既定の出どころを外す（2026-11-30）
+            member.properties = without_default(member.properties)
         if previous != input_fingerprint(member):
             invalidate_evidence_resolutions(member)
             # 一括更新は照合の印を送れない。値が変わった従来の読み方の部材は、照合の印を外す（確認 C）

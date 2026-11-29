@@ -10,6 +10,7 @@ from src.services.member_evidence_review import (
     RESOLUTIONS_KEY, REVISION_KEY, build_evidence_review, reject_evidence_property_write,
 )
 from src.services.value_contract import VALUE_CONTRACT_KEY
+from src.services.base_slab_defaults import BASE_SLAB_DEFAULT_KEY
 from src.services.member_input_requirements import DIMENSION_LABELS_JA, missing_required_dimensions, required_dimension_fields
 
 INPUT_FIELDS = (
@@ -232,7 +233,7 @@ def human_properties(incoming, saved=None) -> dict:
     """確認印はクライアントから作成・改ざんできない。編集保護とは別の情報。"""
     reject_evidence_property_write(incoming, saved)
     result = dict(_dict(incoming))
-    for key in (RESOLUTIONS_KEY, REVISION_KEY, WATCH_FILL_KEY, VALUE_CONTRACT_KEY):
+    for key in (RESOLUTIONS_KEY, REVISION_KEY, WATCH_FILL_KEY, VALUE_CONTRACT_KEY, BASE_SLAB_DEFAULT_KEY):
         result.pop(key, None)
         if key in _dict(saved):
             result[key] = saved[key]

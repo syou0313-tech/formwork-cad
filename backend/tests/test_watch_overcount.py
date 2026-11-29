@@ -143,10 +143,14 @@ async def test_candidate_bottoms_come_from_the_adopted_calculation(async_db_sess
         return Member(id=uuid4(), floor_id=floor.id, type="SLB", name=name, width=6.0, depth=5.0, height=0.2,
                       pos_x=x, pos_y=0.0, pos_z=0.9, **extra)
 
-    calculated = slab("FS1", 0, formwork_area_sfcgal=30.0)
-    locked = slab("FS2", 20, formwork_area=30.0, is_locked=True)          # 手で固定: 底面は分からない
-    uncalculated = slab("FS3", 40)                                        # 未計算: 分からない
-    decided = slab("FS4", 60, formwork_area_sfcgal=30.0, bottom_face_policy="include")   # 人が選んだ: 候補でない
+    # 候補の理由は「取込で地盤上と判定」。記号 FS の床板は 2026-11-30 から既定で底盤になり候補に出ない（決定 27・
+    # test_base_slab_defaults.py）ので、名前は手がかりの無い G1〜G4 にした（試すことは同じ）
+    ground = {"on_ground": True}
+    calculated = slab("G1", 0, formwork_area_sfcgal=30.0, properties=ground)
+    locked = slab("G2", 20, formwork_area=30.0, is_locked=True, properties=ground)   # 手で固定: 底面は分からない
+    uncalculated = slab("G3", 40, properties=ground)                                 # 未計算: 分からない
+    decided = slab("G4", 60, formwork_area_sfcgal=30.0, bottom_face_policy="include",
+                   properties=ground)                                                # 人が選んだ: 候補でない
     plain = slab("S5", 80, formwork_area_sfcgal=30.0)                     # 候補の条件に当たらない
     db.add_all([calculated, locked, uncalculated, decided, plain])
     await db.flush()
@@ -158,8 +162,8 @@ async def test_candidate_bottoms_come_from_the_adopted_calculation(async_db_sess
     await db.commit()
 
     rows = {c["name"]: c for c in await base_slab_candidates_with_bottoms(db, project.id)}
-    assert set(rows) == {"FS1", "FS2", "FS3"}
-    assert rows["FS1"]["bottom_m2"] == 27.5 and rows["FS2"]["bottom_m2"] is None and rows["FS3"]["bottom_m2"] is None
+    assert set(rows) == {"G1", "G2", "G3"}
+    assert rows["G1"]["bottom_m2"] == 27.5 and rows["G2"]["bottom_m2"] is None and rows["G3"]["bottom_m2"] is None
 
     result = await run_watches(db, project)
     (item,) = [i for i in result["overcount"]["items"] if i["kind"] == "base_slab_candidates"]

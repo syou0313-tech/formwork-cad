@@ -47,6 +47,7 @@ READINESS_STAGE: dict[str, tuple[int, str | None, str]] = {
     "members": (5, None, "import_wizard"),
     "needs_review": (5, None, "readiness"),
     "base_slab_candidates": (5, "slab", "readiness"),
+    "base_slab_defaults": (5, "slab", "readiness"),
     "unreflected_openings": (5, "wall", "readiness"),
     "opening_placement": (5, "wall", "readiness"),
     "openings_missing": (5, "wall", "readiness"),
@@ -174,7 +175,9 @@ def _readiness_rows(readiness: dict) -> list[dict]:
         if key in READINESS_SKIP or item.get("level") == "ok":
             continue
         stage, member, target = READINESS_STAGE.get(key, (6, None, "readiness"))
-        rows.append(_row(stage, "readiness", key, item.get("label_ja") or key, member=member,
+        # 既定で進んでいる項目（底盤の既定など・決定 27）は答えを求めない
+        state = DEFAULT if item.get("state") == DEFAULT else OPEN
+        rows.append(_row(stage, "readiness", key, item.get("label_ja") or key, member=member, state=state,
                          detail=item.get("overcount_ja") or item.get("hint_ja"), count=item.get("count"),
                          target=target, target_key=key, level=item.get("level")))
     return rows

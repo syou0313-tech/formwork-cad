@@ -12,6 +12,8 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.base_slab_defaults import base_slab_marker, default_reasons, is_rule_default
+
 # 底盤（基礎スラブ・耐圧盤・土間など地面に打つ床板）とみられる名前（大文字・全角半角をそろえて含むか）
 BASE_SLAB_NAME_MARKERS = ("FS", "耐圧", "底盤", "基礎スラブ")
 # 「最も低い」床板を底盤の候補にするのは、下端が高さ 0m（階の高さの基準＝ふつう 1 階の床）以下の時だけ（1mm の余裕）
@@ -80,6 +82,8 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
     for row in rows:
         if row["bottom_face_policy"] is not None:
             continue  # 人が「計上しない／計上する」を選んだ床板は問わない
+        if base_slab_marker(row["name"]):
+            continue  # 記号 FS・耐圧スラブは計算の前に既定で底盤にする（base_slab_defaults・決定 27）。確かめは別の 1 行
         reasons = []
         if (row["lowest_bottom"] is not None and row["bottom"] == row["lowest_bottom"]
                 and row["bottom"] <= GROUND_LEVEL_TOLERANCE):
@@ -140,6 +144,20 @@ async def candidate_bottom_areas(db: AsyncSession, project_id: UUID, ids: list[s
                 net = None
         areas[row.id] = None if net is None else float(net)
     return areas
+
+
+async def base_slab_default_rows(db: AsyncSession, project_id: UUID) -> list[dict]:
+    """既定で底盤として扱う床板（既定を当てた床板と、次の計算で当てる床板）。積算準備の確かめの 1 行に出す"""
+    rows = (await db.execute(_SLAB_CANDIDATE_ROWS, {"pid": str(project_id)})).mappings().all()
+    found = []
+    for row in rows:
+        marker = base_slab_marker(row["name"])
+        pending = row["bottom_face_policy"] is None and marker is not None
+        if pending or is_rule_default(row["bottom_face_policy"], row["properties"]):
+            found.append({"id": str(row["id"]), "floor_id": str(row["floor_id"]),
+                          "floor_name": row["floor_name"], "name": row["name"],
+                          "reasons": default_reasons(marker), "pending": pending})
+    return found
 
 
 async def base_slab_candidates_with_bottoms(db: AsyncSession, project_id: UUID) -> list[dict]:
