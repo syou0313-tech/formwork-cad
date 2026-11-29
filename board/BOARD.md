@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-29 14:30:03　幹: 動いている・formwork-guard: empty・formwork-test-speed: running
+最終確認: 2026-11-29 14:35:04　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
@@ -10,7 +10,7 @@
 | 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13・T-G1 | T-X0 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・T-K0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
-| 5 枝が 1 本 | T-P0-clean・S14 | S15 | T-I0 |
+| 5 枝が 1 本 | T-P0-clean・S14・S15 | ― | T-I0 |
 | 6 顧客が自力で使えた | ― | ― | T-W7・T-C11 |
 
 ## 一覧
@@ -35,7 +35,7 @@
 | T-F0 | P1 | trunk | ready | 決定 23: 取込の道が取り込まない構造の図（軸組図 4・詳細図 1・構造図の断面 1）を取り込む。意匠図 14 はその次（T-A1） | T-S0, T-X0 | ― |  |
 | T-I0 | P1 | trunk | ready | Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し） | ― | ― |  |
 | T-B1 | P1 | trunk | ready | 積算士の判断（2026-11-29 対話の会話）: 大梁・基礎梁は支えから支えへ架ける。端が届かない梁を製品の AI が直し、直せない物だけ画面で確かめる | T-E0, T-Q0 | ― |  |
-| S15 | P1 | formwork-test-speed | assigned | 答えの棚の岐阜の全部の流し（約 44 分）を、結果を変えずに縮める | ― | ― |  |
+| S15 | P1 | formwork-test-speed | done | 答えの棚の岐阜の全部の流し（約 44 分）を、結果を変えずに縮める | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md／枝 codex/test-speed の先端  |
 | G18 | P1 | formwork-guard | done | 幹の「済」を、作った役と別に確かめる道具（測る役・2026-11-29 決定 19 の作る役と測る役を分ける） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md／枝 codex/guard の先端 22df08eaf |
 | G19 | P1 | formwork-guard | done | 黄金の図の組の正解を、作った役と別に確かめる（物差しが自分で作った物でないか） | G18 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G19.md／枝 codex/guard の先端 e8a349889 |
 | T-A1 | P1 | trunk | ready | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5, T-G0, T-F0 | ― |  |
@@ -63,3 +63,4 @@
 ## 渡さなかった理由
 
 - formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
+- formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）

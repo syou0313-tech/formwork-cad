@@ -1051,10 +1051,12 @@
    "conditions": [
     5
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/test-speed",
    "queue_file": "15-S15.md",
-   "assigned_at": "2026-11-29 09:27:58"
+   "assigned_at": "2026-11-29 09:27:58",
+   "done_at": "2026-11-29 14:35:04",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md／枝 codex/test-speed の先端 b06953abd"
   },
   {
    "id": "G18",
