@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 01:25:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
+最終確認: 2026-11-30 01:30:04　幹: 動いている（PAUSED/STOP）・formwork-guard: paused・formwork-test-speed: paused
 
 ## 完成の条件ごとの作業
 
@@ -67,5 +67,5 @@
 
 ## 渡さなかった理由
 
-- formwork-guard: 安全に渡せる作業が無い（未済の依存か承認待ち: G22）
-- formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
+- formwork-guard: paused のため渡さない
+- formwork-test-speed: paused のため渡さない
