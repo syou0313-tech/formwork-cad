@@ -31,8 +31,10 @@ MAX_ENTRIES = 300
 MAX_NAMES = 20
 # 符号の語の行き先（取込の記録 symbol_fates）: AI が部材でないと答えた（理由つきの記録）・置けなかった（質問）・
 # 通り芯と同じ綴りで AI に聞かなかった（理由つきの記録）
-FATES = ("not_member", "unplaced", "grid_named")
-RECORDED_FATES = ("not_member", "grid_named")   # 部材でない理由の付いた行き先（本数の突き合わせで「行き先あり」に数える）
+# ・人が選んだ拾う工区の外として AI に聞かなかった（板 T-K0 の (4)・ER-SRC-28・理由つきの記録）
+FATES = ("not_member", "unplaced", "grid_named", "out_of_zone")
+REASON_FATES = ("not_member", "grid_named")     # 部材でない理由の付いた行き先
+RECORDED_FATES = (*REASON_FATES, "out_of_zone")  # 本数の突き合わせで「行き先あり」に数える行き先
 MAX_FATE_SYMBOLS = 60
 
 
@@ -96,6 +98,14 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
         "answers_outside_request": _int(r.get("answers_outside_request")),
     }
     entry.update({key: value for key, value in extra.items() if value})
+    zone = r.get("work_zone_read") if isinstance(r.get("work_zone_read"), dict) else None
+    if zone and (_int(zone.get("labels_skipped")) or _int(zone.get("columns_skipped"))):
+        # 人が選んだ拾う工区の外として AI に聞かなかった符号の語と柱の交点（板 T-K0 の (4)・黙って捨てない）
+        entry["work_zone_skipped"] = {
+            "zone": str(zone.get("zone") or ""), "boundary": str(zone.get("boundary") or ""),
+            "edge": str(zone.get("edge") or ""), "labels": _int(zone.get("labels_skipped")),
+            "columns": _int(zone.get("columns_skipped")),
+            "symbols": [str(t) for t in zone.get("symbols_skipped") or []][:MAX_NAMES]}
     fates = r.get("symbol_fates")
     if isinstance(fates, dict):
         # 符号ごとの行き先の本数（2026-11-20 C0 (2)）。この印のある頁は、捨てた物が無くても記録に残す（見張りが
@@ -104,6 +114,8 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
         kept: dict[str, dict[str, int]] = {}
         omitted = 0
         for fate in FATES:
+            if fate == "out_of_zone" and not fates.get(fate):
+                continue        # 拾う工区で読む範囲を絞らなかった頁は今までと同じ形
             counts = {str(k): _int(v) for k, v in (fates.get(fate) or {}).items() if _int(v) > 0}
             omitted += max(0, len(counts) - MAX_FATE_SYMBOLS)
             kept[fate] = dict(sorted(counts.items())[:MAX_FATE_SYMBOLS])
@@ -114,7 +126,7 @@ def entry_from(floor_id, drawing_id, page, reading: dict | None, warnings: list 
     has_content = any(entry.get(key) for key in ("open_regions", "void_bays", "conflict_bays", "unplaced_symbols",
                                                  "steel", "columns_removed", "skipped_floors", "odd_symbols",
                                                  "no_box_words", "column_answers_off_grid", "walls_answer_cut",
-                                                 "answers_outside_request"))
+                                                 "answers_outside_request", "work_zone_skipped"))
     return entry if has_content else None
 
 
@@ -411,6 +423,12 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
             by_floor.setdefault(entry["floor_id"], []).append(entry)
     shortfalls = symbol_shortfalls(entries, floors, members, dismissed_keys, page_symbols, lowest, above_lowest,
                                    verticals_below)
+    # 人が選んだ拾う工区の外として AI に聞かなかった符号（階ごと）。部材が 0 本でも読み落としとして聞かない（知らせは別）
+    zone_skipped: dict[str, set[str]] = {}
+    for entry in entries:
+        fates = entry.get("symbol_fates") if isinstance(entry.get("symbol_fates"), dict) else {}
+        zone_skipped.setdefault(str(entry.get("floor_id")), set()).update(
+            _key(str(s)) for s, n in (fates.get("out_of_zone") or {}).items() if _int(n) > 0)
     # 図面の文字の符号で、その階に部材が 0 本の物（取込の記録の無い階も）
     words_missing: dict[str, dict[str, dict]] = {}
     for floor_id, symbols in (page_symbols or {}).items():
@@ -420,6 +438,8 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
             key = _key(symbol)
             if key in present.get(floor_id, set()) or key in dismissed_keys.get(floor_id, set()):
                 continue
+            if key in zone_skipped.get(floor_id, set()):
+                continue   # 拾う工区の外として聞かなかった（取込の記録の work_zone_skipped で知らせる）
             if item.get("type") in VERTICAL_TYPES and key in vertical_present.get(below.get(floor_id, ""), set()):
                 continue
             if any(key in present.get(other, set()) for other in item.get("also_floor_ids") or []):
@@ -557,6 +577,24 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                          Option("restore", "この階にも柱がある（部材の一覧で復元する）", resolves=False)),
                 recommended="ok", convention=6,
                 fingerprint=fingerprint_of(["discard_columns", floor_id, symbols, total["columns_removed"]])))
+        zone_items = [e["work_zone_skipped"] for e in items if isinstance(e.get("work_zone_skipped"), dict)]
+        if zone_items:
+            labels = sum(_int(z.get("labels")) for z in zone_items)
+            cols = sum(_int(z.get("columns")) for z in zone_items)
+            first = zone_items[0]
+            symbols = sorted({s for z in zone_items for s in z.get("symbols") or []})
+            suspicions.append(Suspicion(
+                key=f"discard_zone:{floor_id}", kind="discard_zone", title=f"{name}で拾う工区の外として読まなかった所",
+                location={"floors": [name], "floor_id": floor_id},
+                evidence=(f"拾う工区 {first.get('zone')}（境 {first.get('boundary')}）を選んで取り込んだので、境の向こうの"
+                          f"通り芯 {first.get('edge')} より先の符号 {labels} 個・柱の交点 {cols} か所を AI に読ませていません"
+                          + (f"（{'・'.join(symbols[:10])}{' ほか' if len(symbols) > 10 else ''}）" if symbols else "")
+                          + "。境の向こうの 1 スパンは、取り合いの控除と按分のために読んでいます"),
+                low_m2=None, high_m2=None, handling="notify", question="拾う工区はこのままで正しいですか",
+                options=(Option("ok", "このままで正しい（拾う工区の外は拾わない）", resolves=True),
+                         Option("reimport", "両方を拾う（拾う工区を両方にして、この階を取り込み直す）", resolves=False)),
+                recommended="ok",
+                fingerprint=fingerprint_of(["discard_zone", floor_id, str(first.get("zone")), labels, cols])))
         off_grid = sum(_int(e.get("column_answers_off_grid")) for e in items)
         walls_cut = sum(_int(e.get("walls_answer_cut")) for e in items)
         if off_grid or walls_cut:
@@ -583,7 +621,7 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
                                             sorted({p for e in items for p in e.get("column_answers_off_grid_at") or []}),
                                             walls_cut])))
         flagged = [s for s in suspicions if s.location.get("floor_id") == floor_id]
-        not_member = sum(_int(n) for e in items for fate in RECORDED_FATES
+        not_member = sum(_int(n) for e in items for fate in REASON_FATES
                          for n in ((e.get("symbol_fates") or {}).get(fate) or {}).values())
         detail = notes.get(floor_id) or ("知らせ " + "・".join(s.title for s in flagged) if flagged
                                          else "捨てた物の記録なし")

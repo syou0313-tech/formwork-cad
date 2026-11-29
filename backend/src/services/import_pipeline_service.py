@@ -570,7 +570,8 @@ class ImportPipelineService:
 
         選ぶ時は {"labels": 符号の候補, "stats": 件数の内訳, "column_marks": 柱の符号の図から取り出した
         「通り芯の交点 → 柱の符号」（無ければ None）, "steel_symbols": 符号表で鉄骨になっている符号,
-        "plan_notes": 伏図の注記の決まり, "floor_name": 取り込む階の名前}
+        "plan_notes": 伏図の注記の決まり, "floor_name": 取り込む階の名前,
+        "work_zone": 人が 1 つ選んだ拾う工区の決めごと（無ければ None＝全部を読む）}
         """
         from src.db.models import MemberSchedule
         from src.services.label_anchored_extraction_service import (
@@ -592,9 +593,12 @@ class ImportPipelineService:
         marks = ((project_settings or {}).get("column_marks") or {}).get("marks")
         floor_name = (await db.execute(
             text("SELECT name FROM floors WHERE id = :fid"), {"fid": str(floor_id)})).scalar() if floor_id else None
+        # 人が拾う工区を 1 つ選んだ案件は、境の向こうの次の通り芯より先の符号を AI に聞かない（板 T-K0 の (4)・ER-SRC-28）
+        from src.services.work_zones import load_read_spec
         return {"labels": labels, "stats": stats, "column_marks": marks if isinstance(marks, dict) else None,
                 "steel_symbols": {symbol for symbol, types in schedule_types.items() if types <= {STEEL_TYPE}},
-                "plan_notes": plan_notes(words), "floor_name": floor_name}
+                "plan_notes": plan_notes(words), "floor_name": floor_name,
+                "work_zone": await load_read_spec(db, project_id)}
 
     @staticmethod
     def _reanchor(members_data: list[dict[str, Any]]) -> bool:
@@ -1140,7 +1144,8 @@ class ImportPipelineService:
                         image_bytes, image_size, pdf_words, labels, label_stats,
                         ai_service, project_id, progress=progress,
                         column_marks=plan["column_marks"], steel_symbols=plan["steel_symbols"],
-                        plan_notes=plan["plan_notes"], floor_name=plan["floor_name"])
+                        plan_notes=plan["plan_notes"], floor_name=plan["floor_name"],
+                        work_zone=plan.get("work_zone"))
 
                 if label_plan is not None:
                     use_label_reading = True

@@ -1465,3 +1465,42 @@ class TestDroppedInputsAreCounted:
         # 数の無い前の読取の記録は一覧の数のまま
         old = {w["code"]: w for w in ImportPipelineService._label_reading_warnings({"not_member_in_schedule": listed})}
         assert old["W_LABEL_READING_NOT_MEMBER"]["detail"]["count"] == 100
+
+
+class TestWorkZoneWindow:
+    """人が拾う工区を 1 つ選んだ後の取込（板 T-K0 の (4)・ER-SRC-28）: 境の向こうの次の通り芯より先の符号は AI に聞かない"""
+
+    @staticmethod
+    def _spec(selected):
+        from src.services.work_zones import parse_spec
+        # 境 X3（右端）。A は X3 の右（頁に無い X4 側）、B は X2 側。A を選ぶと、境の向こうは X2 までを読む
+        spec, errors = parse_spec({"axis": "X", "grid": "X3", "selected": selected,
+                                   "zones": [{"name": "A", "toward": "X4"}, {"name": "B", "toward": "X2"}]})
+        assert errors == []
+        return spec
+
+    async def test_labels_and_columns_beyond_the_next_grid_are_not_asked(self):
+        whole = FakeAI()
+        before = await _extract(whole)
+        ai = FakeAI()
+        result = await _extract(ai, work_zone=self._spec("A"))
+        reading = result["label_reading"]
+        zone = reading["work_zone_read"]
+        # X1〜X2 の間の G1・【S1】（x=200 画素）は聞かない。X2 より右（250 画素から）の b1・Z9 は聞く
+        assert (zone["narrowed"], zone["edge"], zone["labels_skipped"]) == (True, "X2", 2)
+        assert zone["symbols_skipped"] == ["G1", "【S1】"]
+        assert (zone["columns_skipped"], zone["columns_skipped_at"]) == (2, ["X1-Y1", "X1-Y2"])
+        asked = [i for call in ai.label_calls for i in call]
+        assert len(asked) == len([i for call in whole.label_calls for i in call]) - 2
+        assert sum(reading["symbol_fates"]["out_of_zone"].values()) == 2
+        assert reading["grid_labels_dropped"] == before["label_reading"]["grid_labels_dropped"], "通り芯の数は変わらない"
+        assert {m["name"] for m in result["members"] if m["type"] != "COL"} == {"b1"}, "範囲の外の G1・S1 は部材にしない"
+        assert [(c["grid_x"], c["grid_y"]) for c in result["members"] if c["type"] == "COL"] == [("X3", "Y1")]
+
+    async def test_both_zones_read_the_same_as_before(self):
+        whole, both = FakeAI(), FakeAI()
+        before = await _extract(whole)
+        after = await _extract(both, work_zone=self._spec("both"))
+        assert both.label_calls == whole.label_calls and "work_zone_read" not in before["label_reading"]
+        assert after["label_reading"]["work_zone_read"]["narrowed"] is False
+        assert [m["name"] for m in after["members"]] == [m["name"] for m in before["members"]]

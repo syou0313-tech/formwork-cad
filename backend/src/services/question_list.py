@@ -76,6 +76,7 @@ WATCH_STAGE: dict[str, tuple[int, str | None]] = {
     "discard_steel": (4, None),
     "discard_columns": (4, "column"),
     "discard_answers": (4, None),
+    "discard_zone": (4, None),      # 拾う工区の外として読まなかった所（板 T-K0 の (4)）
     "expected_equipment": (5, "foundation"),
     "floor_fill": (5, "foundation_beam"),
     "lowest_columns": (5, "column"),

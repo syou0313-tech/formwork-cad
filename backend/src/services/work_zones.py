@@ -16,8 +16,9 @@
 
 拾う工区を 1 つ選んだ時は、合計に入れる所（calculation_service・quantity_read_service・estimation_service）が
 Selection の取り分を使う（範囲外は 0・またぐ部材は按分・位置が読めない部材は全部を仮で入れる）。
-最初の 1 問は question_texts・question_state（質問の一覧の段 1 の先頭）。読む頁を範囲に絞る・AI が工区の図を読むは
-板 T-K0 の次のまとまり。
+最初の 1 問は question_texts・question_state（質問の一覧の段 1 の先頭）。AI が工区の図を読むのは
+reading/work_zone_figure.py。人が拾う工区を 1 つ選んだ後の取込は、伏図の符号のうち境の向こうの次の通り芯より先の物を
+AI に聞かない（read_window・load_read_spec・判断表 ER-SRC-28）。
 """
 from __future__ import annotations
 
@@ -348,6 +349,84 @@ class Selection:
             counts[self.zone(member_id)] += 1
         return {"selected": self.spec.selected, "spec": self.spec.to_json(), "counts": counts,
                 "unplaced_reasons": dict(sorted(Counter(self.reasons.values()).items()))}
+
+
+# --- 取込で AI に読ませる範囲（板 T-K0 の (4)・判断表 ER-SRC-28・2026-11-29） ---
+# 人が拾う工区を 1 つ選んだ後の取込だけ、伏図の符号のうち「境の向こう側の次の通り芯」より先の物を AI に聞かない。
+# 境の向こうの 1 スパンは読む（範囲の中の部材の接続部の控除と、境をまたぐ部材の按分の相手になる）。2 スパン目より先は
+# 範囲の中の部材に直に接しないので数量が変わらない。読まなかった符号は取込の記録に件数を残す（黙って捨てない）。
+READ_SPANS_BEYOND = 1          # 境の向こう側で読む通り芯の間の数（変える時はここ）
+READ_EDGE_SLACK = 0.25         # 最後の通り芯の外へ、そのスパンの何割まで読むか（線に沿う梁の符号の文字は線から少し離れる）
+
+
+def _grid_key(name: str) -> str:
+    import unicodedata
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(name or ""))).upper()
+
+
+@dataclass(frozen=True)
+class ReadWindow:
+    """1 頁の上で、AI に読ませる向き（axis）の画素の範囲。low / high の片方だけが決まる（もう片方は頁の端まで）"""
+    axis: str
+    low: float | None
+    high: float | None
+    zone: str
+    boundary: str
+    edge: str
+
+    def keeps(self, pixel: float) -> bool:
+        return (self.low is None or pixel >= self.low) and (self.high is None or pixel <= self.high)
+
+    def to_json(self) -> dict:
+        return {"zone": self.zone, "boundary": self.boundary, "edge": self.edge, "axis": self.axis,
+                "spans_beyond": READ_SPANS_BEYOND}
+
+
+def read_window(spec: ZoneSpec | None, lines: Iterable[tuple[str, float]],
+                spans: int = READ_SPANS_BEYOND) -> tuple[ReadWindow | None, str | None]:
+    """頁の通り芯（spec.axis の向きの (名前, 画素)）から、AI に読ませる範囲を決める。
+
+    読む範囲を絞らない時は (None, 理由)。理由が None なのは、工区を分けない・両方を拾う時（いつもどおり）。
+    向きは通り芯の名前どうしの画素の大小で決める（頁の上下・左右の向きに依らない）。境・工区の側の通り芯が頁に
+    読めない頁、境の向こうに通り芯が spans 本ない頁は絞らない（全部を読む＝今までどおり）。"""
+    if spec is None or spec.selected == SELECT_BOTH:
+        return None, None
+    lines = list(lines)
+    pixels: dict[str, float] = {}
+    for name, pixel in lines:
+        if isinstance(pixel, (int, float)) and math.isfinite(pixel):
+            pixels.setdefault(_grid_key(name), float(pixel))
+    boundary = pixels.get(_grid_key(spec.grid))
+    if boundary is None:
+        return None, f"境の通り芯 {spec.grid} がこの頁に読めないので、全部を読みました"
+    chosen = next(toward for name, toward in spec.zones if name == spec.selected)
+    other = next(toward for name, toward in spec.zones if name != spec.selected)
+    if _grid_key(chosen) in pixels and pixels[_grid_key(chosen)] != boundary:
+        chosen_high = pixels[_grid_key(chosen)] > boundary
+    elif _grid_key(other) in pixels and pixels[_grid_key(other)] != boundary:
+        chosen_high = pixels[_grid_key(other)] < boundary
+    else:
+        return None, f"工区の側の通り芯 {chosen}・{other} がこの頁に読めないので、全部を読みました"
+    beyond = sorted((p for p in set(pixels.values()) if (p < boundary if chosen_high else p > boundary)),
+                    key=lambda p: abs(p - boundary))
+    if len(beyond) <= spans:
+        return None, f"境 {spec.grid} の向こうの通り芯が {spans} 本より少ないので、全部を読みました"
+    edge, inner = beyond[spans - 1], (beyond[spans - 2] if spans >= 2 else boundary)
+    slack = abs(edge - inner) * READ_EDGE_SLACK
+    edge_name = next(name for name, _ in lines if _grid_key(name) in pixels and pixels[_grid_key(name)] == edge)
+    window = ReadWindow(axis=spec.axis, low=edge - slack if chosen_high else None,
+                        high=None if chosen_high else edge + slack,
+                        zone=spec.selected, boundary=spec.grid, edge=str(edge_name))
+    return window, None
+
+
+async def load_read_spec(db, project_id) -> ZoneSpec | None:
+    """取込で読む範囲を絞る決めごと。人が拾う工区を 1 つ選んだ時だけ（AI の読み・既定のまま・両方なら None）"""
+    row = await load_row(db, project_id)
+    if row is None or row.decided_by is None:
+        return None
+    spec, _ = parse_spec(row.value)
+    return spec if spec is not None and spec.selected != SELECT_BOTH else None
 
 
 def zone_parts_of(details: Iterable[Mapping[str, Any]]) -> dict[str, tuple[float, bool, float]]:

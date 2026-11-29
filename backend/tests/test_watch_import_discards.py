@@ -543,3 +543,30 @@ async def test_project_settings_update_cannot_write_the_dropped_page_counts(
     assert response.status_code == 200, response.text
     await async_db_session.refresh(project)
     assert SETTING_DISCARDS_OMITTED not in (project.settings or {})
+
+
+def test_symbols_skipped_outside_the_chosen_zone_are_recorded_and_notified_not_asked():
+    """拾う工区を 1 つ選んだ取込（板 T-K0 の (4)）: 範囲の外として聞かなかった語は「行き先あり」に数え、読み落としとして
+    聞かない。代わりに、読まなかった符号と柱の交点の数を知らせる（両方を拾うなら取り込み直す）"""
+    floors = _plan_floors()
+    symbols = page_symbol_candidates(PLAN_DRAWINGS, COUNT_RECORDS, floors, SCHEDULE)
+    reading = {"symbol_fates": {"not_member": {}, "unplaced": {}, "grid_named": {}, "out_of_zone": {"B1": 2, "CB1": 2}},
+               "work_zone_read": {"zone": "A", "boundary": "XA7", "edge": "XA6", "narrowed": True,
+                                  "labels_skipped": 4, "symbols_skipped": ["B1", "CB1"], "columns_skipped": 3}}
+    entry = entry_from("f4", "d1", 41, reading, [], "now")
+    assert entry["symbol_fates"]["out_of_zone"] == {"B1": 2, "CB1": 2}
+    assert entry["work_zone_skipped"] == {"zone": "A", "boundary": "XA7", "edge": "XA6", "labels": 4, "columns": 3,
+                                          "symbols": ["B1", "CB1"]}
+    # 図面の B1 5 本＝部材 3 本＋範囲の外 2 本。CB1 は 2 本とも範囲の外（部材 0 本でも聞かない）
+    found, checks, _e, _n = discard_findings([entry], floors, _beams(3), [], symbols)
+    (notice,) = found
+    assert notice.kind == "discard_zone" and notice.handling == "notify" and notice.recommended == "ok"
+    assert "拾う工区 A（境 XA7）" in notice.evidence and "XA6 より先の符号 4 個・柱の交点 3 か所" in notice.evidence
+    assert "部材でない理由の付いた符号の語" not in checks[0]["detail"], "範囲の外は「部材でない理由」に数えない"
+    # わざと抜く: 範囲の中の B1 を 1 本消すと、範囲の外の 2 本を足しても足りないので気づく
+    found, _c, _e, _n = discard_findings([entry], floors, _beams(2), [], symbols)
+    assert {s.kind for s in found} == {"discard_zone", "discard_symbols"}
+    # 絞らなかった頁の記録は今までと同じ形（out_of_zone の鍵も work_zone_skipped も無い）
+    plain = entry_from("f4", "d1", 41, {"symbol_fates": {"not_member": {}, "unplaced": {}, "grid_named": {}},
+                                        "work_zone_read": {"narrowed": False, "labels_skipped": 0}}, [], "now")
+    assert "out_of_zone" not in plain["symbol_fates"] and "work_zone_skipped" not in plain

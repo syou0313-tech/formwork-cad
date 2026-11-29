@@ -523,3 +523,81 @@ async def test_reports_bottom_formwork_and_wall_length_follow_the_selected_zone(
     response = await client.get(f"/api/projects/{project.id}/export/internal-breakdown", cookies=auth_cookies)
     assert response.status_code == 200, response.text[:300]
     assert "工区ごとの小計" in load_workbook(BytesIO(response.content)).sheetnames
+
+
+# --- 取込で AI に読ませる範囲（板 T-K0 の (4)・判断表 ER-SRC-28） ---
+# 守りたいこと:
+# - 工区を分けない・両方を拾う・人がまだ選んでいない（AI の読み・既定のまま）時は絞らない（今までどおり全部を読む）
+# - 人が 1 つ選んだ時は、境の向こう側の次の通り芯（1 スパン）までを読み、その先は読まない。向きは名前で決まる
+# - 境や工区の側の通り芯が頁に無い・境の向こうに通り芯が足りない頁は、理由つきで全部を読む
+
+# 頁の画素: 左から XA8・XA7・XA6・XA5（岐阜と同じ並び。A は XA8 側＝画素の小さい側）
+PAGE_X = [("XA8", 100.0), ("XA7", 300.0), ("XA6", 500.0), ("XA5", 700.0)]
+
+
+def test_read_window_is_off_for_both_or_no_zone():
+    assert wz.read_window(None, PAGE_X) == (None, None)
+    assert wz.read_window(_spec(), PAGE_X) == (None, None)
+
+
+def test_read_window_keeps_one_span_beyond_the_boundary():
+    window, note = wz.read_window(_spec(selected="A"), PAGE_X)
+    assert note is None and (window.edge, window.low) == ("XA6", None)
+    assert window.high == pytest.approx(500.0 + 0.25 * 200.0)
+    assert [window.keeps(p) for p in (50.0, 300.0, 499.0, 548.0, 560.0, 700.0)] == [True] * 4 + [False] * 2
+    # B を選ぶと向きが逆（境の向こうは XA8 だけ＝1 スパンしかないので絞らない）
+    window, note = wz.read_window(_spec(selected="B"), PAGE_X)
+    assert window is None and "少ない" in note
+    window, note = wz.read_window(_spec(selected="B"), [("XA9", -100.0), *PAGE_X])
+    assert (window.edge, window.high) == ("XA8", None) and window.low == pytest.approx(100.0 - 50.0)
+    # 工区の側の通り芯の片方だけが頁にあっても向きが決まる（全角・空白の違いは同じ名前）
+    window, _ = wz.read_window(_spec(selected="A"), [("ＸＡ７", 300.0), ("XA6", 500.0), (" XA5", 700.0)])
+    assert window is not None and window.edge == "XA6" and window.high == pytest.approx(550.0)
+    # 読む幅の先に通り芯が 1 本も無い頁は絞らない（切っても読まない所が無い）
+    assert wz.read_window(_spec(selected="A"), PAGE_X, spans=2)[0] is None
+    assert wz.read_window(_spec(selected="A"), [*PAGE_X, ("XA4", 900.0)], spans=2)[0].edge == "XA5"
+
+
+def test_read_window_reads_everything_when_the_page_cannot_tell():
+    assert "XA7" in wz.read_window(_spec(selected="A"), [("XA6", 500.0), ("XA5", 700.0)])[1]
+    assert "工区の側" in wz.read_window(_spec(selected="A"), [("XA7", 300.0), ("XA4", 900.0)])[1]
+
+
+async def test_read_spec_waits_for_a_person_to_choose_one_zone(async_db_session, test_organization, test_user):
+    project = await _zoned_project(async_db_session, test_organization, test_user)
+    assert await wz.load_read_spec(async_db_session, project.id) is None
+    value = {key: val for key, val in ZONE_BODY.items() if key != "reason"}
+    row = EstimatingConvention(organization_id=test_organization.id, scope="project", project_id=project.id,
+                               key="work_zone", value={**value, "selected": "A"}, standard_value={"selected": "both"})
+    async_db_session.add(row)
+    await async_db_session.commit()
+    assert await wz.load_read_spec(async_db_session, project.id) is None, "AI の読み・既定のまま（人の答えが無い）"
+    row.decided_by = test_user.id
+    await async_db_session.commit()
+    assert (await wz.load_read_spec(async_db_session, project.id)).selected == "A"
+    row.value = {**value, "selected": "both"}
+    await async_db_session.commit()
+    assert await wz.load_read_spec(async_db_session, project.id) is None, "両方を拾う時は全部を読む"
+
+
+async def test_import_plan_carries_the_chosen_zone_to_the_label_reading(
+        async_db_session, test_organization, test_user, monkeypatch):
+    """取込の入口（符号の一覧を使う読取の計画）が、人の選んだ拾う工区を読取へ渡す。選ぶ前は渡さない（全部を読む）"""
+    from src.config import settings
+    from src.services.import_pipeline_service import ImportPipelineService
+
+    monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 1)
+    project = await _zoned_project(async_db_session, test_organization, test_user)
+    words = [{"text": text, "bbox_2d": [x, 0.5, x + 0.02, 0.52]} for text, x in (("G1", 0.1), ("B1", 0.4), ("S1", 0.7))]
+
+    async def plan():
+        return await ImportPipelineService._plan_label_reading(async_db_session, project.id, words, fallback=True)
+
+    assert (await plan())["work_zone"] is None
+    value = {key: val for key, val in ZONE_BODY.items() if key != "reason"}
+    async_db_session.add(EstimatingConvention(
+        organization_id=test_organization.id, scope="project", project_id=project.id, key="work_zone",
+        value={**value, "selected": "A"}, standard_value={"selected": "both"}, decided_by=test_user.id))
+    await async_db_session.commit()
+    chosen = (await plan())["work_zone"]
+    assert (chosen.grid, chosen.selected) == ("X2", "A")

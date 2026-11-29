@@ -131,10 +131,14 @@ class GridLine:
 
 
 def symbol_fates(not_member: list[PlanLabel], unplaced: list[PlanLabel],
-                 grid_named: list[PlanLabel]) -> dict[str, dict[str, int]]:
-    """部材にならなかった符号の語の、行き先ごと・符号（括弧と天端の数を外した形）ごとの本数"""
+                 grid_named: list[PlanLabel], out_of_zone: list[PlanLabel] | None = None) -> dict[str, dict[str, int]]:
+    """部材にならなかった符号の語の、行き先ごと・符号（括弧と天端の数を外した形）ごとの本数。
+    out_of_zone は、人が選んだ拾う工区の外として AI に聞かなかった語（板 T-K0 の (4)・その時だけ鍵を書く）"""
     out: dict[str, dict[str, int]] = {}
-    for fate, items in (("not_member", not_member), ("unplaced", unplaced), ("grid_named", grid_named)):
+    groups = [("not_member", not_member), ("unplaced", unplaced), ("grid_named", grid_named)]
+    if out_of_zone:
+        groups.append(("out_of_zone", out_of_zone))
+    for fate, items in groups:
         counts: dict[str, int] = {}
         for label in items:
             counts[label.symbol] = counts.get(label.symbol, 0) + 1
@@ -739,9 +743,12 @@ class LabelAnchoredExtractionService:
         labels: list[PlanLabel], label_stats: dict[str, Any], ai_service: Any, project_id: UUID,
         progress: Any | None = None, column_marks: dict[str, str] | None = None,
         steel_symbols: set[str] | None = None, plan_notes: dict[str, Any] | None = None,
-        floor_name: str | None = None,
+        floor_name: str | None = None, work_zone: Any | None = None,
     ) -> dict[str, Any]:
         """1 頁を読み、従来の読取と同じ形で返す（DB には触らない）
+
+        work_zone: 人が拾う工区を 1 つ選んだ時の工区の決めごと（work_zones.ZoneSpec・load_read_spec）。境の向こう側の
+          次の通り芯より先の符号は AI に聞かず、その先の通り芯の交点の柱も部材にしない（件数は記録に残す・ER-SRC-28）。
 
         column_marks: 柱の符号の図から取り出した「通り芯の交点 → 柱の符号」。あれば柱の名前に使う。
         steel_symbols: 符号表で鉄骨の部材になっている符号（正規化済み）。その符号の柱は型枠の対象外として部材にしない。
@@ -775,7 +782,22 @@ class LabelAnchoredExtractionService:
         # 符号表にある符号は、通り芯と同じ文字でも残す（どちらかは AI が見分ける）
         labels = [label for label in all_labels
                   if label.schedule_type is not None or normalize_symbol(label.symbol) not in grid_names]
+        # 拾う工区の外（境の向こうの次の通り芯より先）の符号は聞かない（板 T-K0 の (4)・ER-SRC-28）
+        from src.services.work_zones import read_window
+        zone_lines = x_lines if getattr(work_zone, "axis", None) == "X" else y_lines
+        window, window_note = read_window(work_zone, [(line.label, line.pixel) for line in zone_lines])
+
+        def zone_pixel(x_px: float, y_px: float) -> float:
+            return x_px if window is not None and window.axis == "X" else y_px
+
+        out_of_zone: list[PlanLabel] = []
+        if window is not None:
+            kept = []
+            for label in labels:
+                (kept if window.keeps(zone_pixel(label.x * width_px, label.y * height_px)) else out_of_zone).append(label)
+            labels = kept
         asked = {label.index for label in labels}
+        skipped_indexes = {label.index for label in out_of_zone}
         done = [0]
         stray = [0]
         if progress is not None:
@@ -819,6 +841,7 @@ class LabelAnchoredExtractionService:
         steel_symbols = steel_symbols or set()
         # AI が答えた柱のうち、通り芯の名前がこの頁の通り芯に無く柱にしなかった物（C0 (3)。黙って捨てない）
         columns_off_grid: list[str] = []
+        columns_out_of_zone: list[str] = []
         for item in layout.get("columns") or []:
             if not isinstance(item, dict):
                 columns_off_grid.append("?")
@@ -831,6 +854,9 @@ class LabelAnchoredExtractionService:
             if (gx.label, gy.label) in seen_columns:
                 continue        # 同じ交点の 2 つ目の答え（柱は 1 本）
             seen_columns.add((gx.label, gy.label))
+            if window is not None and not window.keeps(zone_pixel(gx.pixel, gy.pixel)):
+                columns_out_of_zone.append(f"{gx.label}-{gy.label}")     # 拾う工区の外の交点（件数を残す）
+                continue
             half = 0.006
             mark = column_mark(column_marks, gx.label, gy.label)
             if mark and normalize_symbol(mark) in steel_symbols:
@@ -901,6 +927,8 @@ class LabelAnchoredExtractionService:
             gx, gy = x_by_label.get(normalize_symbol(key_x)), y_by_label.get(normalize_symbol(key_y))
             if gx is None or gy is None or (gx.label, gy.label) in seen_columns:
                 continue
+            if window is not None and not window.keeps(zone_pixel(gx.pixel, gy.pixel)):
+                continue        # 拾う工区の外の交点（読まなかった。columns_skipped に数えた交点と同じ所）
             mark = column_marks[key]
             if normalize_symbol(mark) in steel_symbols:
                 # 鉄骨の柱は AI に柱として答えさせていない（読み落としではない）。型枠の対象外として数える
@@ -1127,7 +1155,7 @@ class LabelAnchoredExtractionService:
         y_sorted = sorted(y_lines, key=lambda line: line.position)
         reading = {
             **label_stats,
-            "labels": len(labels), "grid_labels_dropped": len(all_labels) - len(labels),
+            "labels": len(labels), "grid_labels_dropped": len(all_labels) - len(labels) - len(out_of_zone),
             "answered": len(answers), "members": len(members), "columns": len(columns),
             "columns_without_symbol": len(unnamed_columns), "columns_without_symbol_at": unnamed_columns[:50],
             "column_key_used": bool(column_marks),
@@ -1159,13 +1187,24 @@ class LabelAnchoredExtractionService:
             # 本数を突き合わせる（1 本でも部材があれば済みとしない）。AI が部材でないと答えた（凡例・表・別の図の文字）・
             # 置けなかった（読めない・位置の食い違い）・通り芯と同じ綴りで AI に聞かなかった符号
             "symbol_fates": symbol_fates(not_member_labels, unplaced,
-                                         [label for label in all_labels if label.index not in asked]),
+                                         [label for label in all_labels
+                                          if label.index not in asked and label.index not in skipped_indexes],
+                                         out_of_zone),
             **slab_info, **wall_info,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
             "symbols_not_in_schedule_count": len(unknown_symbols),
             "requests": 1 + label_requests + wall_info["region_requests"],
             **grid_info,
         }
+        if work_zone is not None:
+            # 拾う工区で読む範囲を絞った頁（絞らなかった時はその理由）。取込の記録と見張りが読む（黙って捨てない）
+            reading["work_zone_read"] = {
+                **(window.to_json() if window is not None else {"zone": work_zone.selected,
+                                                                "boundary": work_zone.grid}),
+                "narrowed": window is not None, "note": window_note,
+                "labels_skipped": len(out_of_zone),
+                "symbols_skipped": sorted({label.text for label in out_of_zone})[:MAX_LISTED],
+                "columns_skipped": len(columns_out_of_zone), "columns_skipped_at": columns_out_of_zone[:MAX_LISTED]}
         logger.info("符号の一覧を使う読取の結果: %s", {k: v for k, v in reading.items() if not isinstance(v, list)})
         return {
             "success": True, "page_type": "FLOOR_PLAN",
