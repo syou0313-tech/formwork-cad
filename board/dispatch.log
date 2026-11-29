@@ -33,3 +33,5 @@
 2026-11-29 09:20:08 DONE T-E0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-E0.txt の commit 06f4180 が作業の枝に入り、判断表の出典が全部照合でき、一覧に前提の値と
 2026-11-29 09:20:08 DONE T-G0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-G0.txt の commit 03808ec が作業の枝に入っていて、割り当て後の道具の測定がある
 2026-11-29 09:20:08 ASSIGN T-G1 → trunk（NEXT-trunk.md）優先 P1
+2026-11-29 09:27:58 ASSIGN G18 → formwork-guard（19-G18.md）優先 P1
+2026-11-29 09:27:58 ASSIGN S15 → formwork-test-speed（15-S15.md）優先 P1

@@ -932,8 +932,9 @@
    "priority": "P1",
    "files": [
     "backend/**",
-    "frontend/**",
-    "docs/**"
+    "docs/verification/golden-figures/**",
+    "docs/verification/answer-shelf/results/**",
+    "docs/ESTIMATOR_RULES.md"
    ],
    "conditions": [
     1,
@@ -992,6 +993,90 @@
    ],
    "done_criteria": "図ごとの読みの値が部材の値になり、数量に効く。割り当て後の道具の測定がある",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M0"
+  },
+  {
+   "id": "S15",
+   "lane": "formwork-test-speed",
+   "priority": "P1",
+   "order": 2.3,
+   "title": "答えの棚の岐阜の全部の流し（約 44 分）を、結果を変えずに縮める",
+   "purpose": "2026-11-29 ループの見直し: 幹は区切りごとに 2 案件を測って済を決める（門）。岐阜の全部の流しが 1 回 約 44 分（2,615 秒）で、測る回数と区切りの速さを決めている。結果（数量・比・印）を 1 つも変えずに時間を縮める。",
+   "steps": [
+    "岐阜の流し（docs/verification/answer-shelf/shelf.py run structural-set-2093 の full）の時間の内訳を測る（DB の戻し・再計算・見張り・帳票・手計算の照合のどれが重いか）",
+    "案ごとに、同じ入力で 2 回流し、結果の JSON（runs/*/structural-set-2093.json の数量・比・印の欄）が全部同じで時間が短い事を確かめる（既定は変えず、案はフラグで足す）",
+    "一番効く案と、測った時間・同じ結果の証拠を報告に書く"
+   ],
+   "done_criteria": "結果の JSON が同じまま時間が縮む案と、その証拠",
+   "verify": "2 回の流しの比べ",
+   "files": [
+    "docs/verification/answer-shelf/shelf.py",
+    "docs/verification/answer-shelf/test_*.py",
+    "docs/verification/test-speed/**"
+   ],
+   "deps": [],
+   "conditions": [
+    5
+   ],
+   "status": "assigned",
+   "branch": "codex/test-speed",
+   "queue_file": "15-S15.md",
+   "assigned_at": "2026-11-29 09:27:58"
+  },
+  {
+   "id": "G18",
+   "lane": "formwork-guard",
+   "priority": "P1",
+   "order": 2.3,
+   "title": "幹の「済」を、作った役と別に確かめる道具（測る役・2026-11-29 決定 19 の作る役と測る役を分ける）",
+   "purpose": "2026-11-29 ループの見直し: 幹（Claude）が済にした作業を、同じ文脈で採点しない。別の担当（Codex）が、済の記録（state/formwork/logs/board-done-*.txt）に書かれた commit と測定の行が、実際の commit・試験・道具の記録（answer-shelf/results/history.jsonl）と合うかを確かめる。",
+   "steps": [
+    "道具 docs/verification/independent-check/check_done.py を作る: 引数の作業 ID の board-done の commit が feat/wall-bands にあるか・その commit で触った試験が通るか（heavy-yield で対象の試験だけ）・測定の行の数（比・正しく読めた割合など）が history.jsonl の割り当て後の記録と合うかを確かめ、合わない所を表で出す（読むだけ。幹の枝や板は変えない）",
+    "今までに済になった T-E0・T-G0 に流して、結果を報告に書く",
+    "使い方を docs/verification/independent-check/README.md に書く（毎日 1 回、済になった作業に流す前提）"
+   ],
+   "done_criteria": "道具と試験があり、T-E0・T-G0 の確かめの結果が報告にある",
+   "verify": "道具の試験と 2 件の流し",
+   "files": [
+    "docs/verification/independent-check/**"
+   ],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "assigned",
+   "branch": "codex/guard",
+   "queue_file": "19-G18.md",
+   "assigned_at": "2026-11-29 09:27:58"
+  },
+  {
+   "id": "T-I0",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.207,
+   "deps": [],
+   "title": "Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し）",
+   "purpose": "Codex の 2 担当（守り・試験の速さ）は 11-28 に 13 件を済ませたが、どれも main にも作業の枝にも入っていない。効く物は取り込まないと無駄になる。",
+   "steps": [
+    "(1) S14（全体試験の試験用 DB を一時メモリに置く・32 分 → 26 分・6,636 件の結果が同じ）を codex/test-speed の 1c7af68 から取り込み、作業の枝で全体試験を 1 回流して件数と結果が同じことを確かめる",
+    "(2) G13（隔離環境でのバックアップからの復旧の道具と手順書）を取り込む",
+    "(3) 残り（S10〜S13・G11b・G12・G14〜G17）は、取り込む・報告だけ残す・捨てるを 1 件 1 行で decided.md に書く（G17 の Windows 側の見張りは、翔さんに聞く 6 つに当たらないので、効くなら取り込む）",
+    "済んだら board-done-T-I0.txt に commit と「測定: 全体試験 x 分 → y 分・件数と結果が同じ・取り込んだ N 件」"
+   ],
+   "done_criteria": "S14 と G13 が作業の枝に入り、全体試験の件数と結果が同じで時間が縮んでいる",
+   "verify": "board-done の commit が作業の枝にあり、割り当て後に道具の測定がある",
+   "files": [
+    "backend/tests/conftest.py",
+    "backend/pytest.ini",
+    "docs/verification/test-speed/**",
+    "docs/verification/restore/**",
+    "scripts/**"
+   ],
+   "conditions": [
+    5
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-I0"
   }
  ]
 }

@@ -1256,3 +1256,6 @@
 2026-11-29 08:42:40   ⚠ 値が古いです。対話中の Claude Code で何か操作すると更新されます
 2026-11-29 08:42:40 --- 第 9 回 開始（claude-opus-5-5・high・標準）
 2026-11-29 09:22:59 === 終了 formwork（killed）===
+2026-11-29 09:25:03 === 開始 formwork（最大 20 回・標準 claude-opus-5-5・high／進まない時は xhigh → claude-fable-5-2、4 回続いたら停止）作業場所 /home/syou/worktrees/formwork-cad/wall-bands ===
+2026-11-29 09:25:03 週の使用率 18%（9 分前の値）／止める値 95%
+2026-11-29 09:25:03 --- 第 1 回 開始（claude-opus-5-5・high・標準）
