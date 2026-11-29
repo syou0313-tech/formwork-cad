@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 00:55:05　幹: 動いている・formwork-guard: empty・formwork-test-speed: running
+最終確認: 2026-11-30 01:00:03　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・G20・G21・S16 | T-K0・S17 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・G22 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・G20・G21・S16・S17 | T-K0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・G22 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・S16 | T-K0 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・G22 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -42,7 +42,7 @@
 | G21 | P1 | formwork-guard | done | 済の独立照合の道具を、前後の測定行と依存の確認試験まで自動で扱えるようにする | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G21.md／枝 codex/guard の先端 1b0a7a471 |
 | S16 | P1 | formwork-test-speed | done | T-S0（縮尺を図面から必ず決める）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S16.md／枝 codex/test-speed の先端  |
 | G22 | P1 | formwork-guard | ready | 幹の T-K0（工区を最初に決めて読む）の済を、作った役と別に確かめる | T-K0, G21 | ― |  |
-| S17 | P1 | formwork-test-speed | assigned | T-B1（大梁・基礎梁は支えから支えへ架ける）の受け入れ試験を先に書く | ― | ― |  |
+| S17 | P1 | formwork-test-speed | done | T-B1（大梁・基礎梁は支えから支えへ架ける）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S17.md／枝 codex/test-speed の先端  |
 | T-A1 | P1 | trunk | ready | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5, T-G0, T-F0 | ― |  |
 | T-W6 | P1 | trunk | ready | W6 段 3（消し込み・自己検証・読みの揺れの守り） | T-W5, T-A1 | ― |  |
 | S12 | P1 | formwork-test-speed | done | W5 の試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S12.md／枝 codex/test-speed の先端  |
@@ -68,3 +68,4 @@
 ## 渡さなかった理由
 
 - formwork-guard: 安全に渡せる作業が無い（未済の依存か承認待ち: G22）
+- formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）

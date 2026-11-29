@@ -1444,7 +1444,7 @@
   },
   {
    "priority": "P1",
-   "status": "assigned",
+   "status": "done",
    "approval": false,
    "id": "S17",
    "lane": "formwork-test-speed",
@@ -1466,7 +1466,9 @@
     "docs/verification/tests-first/b1/**"
    ],
    "queue_file": "17-S17.md",
-   "assigned_at": "2026-11-30 00:45:04"
+   "assigned_at": "2026-11-30 00:45:04",
+   "done_at": "2026-11-30 01:00:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S17.md／枝 codex/test-speed の先端 3d6df3009"
   }
  ]
 }
