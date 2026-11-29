@@ -1137,10 +1137,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/guard",
    "queue_file": "20-G19.md",
-   "assigned_at": "2026-11-29 12:05:03"
+   "assigned_at": "2026-11-29 12:05:03",
+   "done_at": "2026-11-29 12:15:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G19.md／枝 codex/guard の先端 e8a349889"
   },
   {
    "id": "T-R0",
