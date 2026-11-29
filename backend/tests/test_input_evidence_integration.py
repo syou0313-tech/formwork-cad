@@ -558,36 +558,40 @@ async def test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolutio
     assert await _state(async_db_session, c.project.id) == before
 
 
-async def _assert_excluded_surfaces(client, cookies, c):
+async def _assert_provisional_surfaces(client, cookies, c, *, stale=False):
+    """未解決の部材と同じ階の部材は、保存された値を仮の値として合計に入れ、仮の印を付けて確定にしない
+    （2026-11-29 板 T-X0 の (2)。前は合計 0・全部が対象外だった）"""
     base = f"/api/projects/{c.project.id}"
     detail = await _get(client, cookies, base + "/calculation")
     listing = await _get(client, cookies, "/api/projects")
     listed = next(p for p in listing["projects"] if p["id"] == str(c.project.id))
     preview = await _get(client, cookies, base + "/export/internal-breakdown/rows")
     bottom = await _get(client, cookies, base + "/quantities/bottom-formwork")
-    assert detail["total_formwork_area"] == preview["total_formwork"] == 0
-    assert listed["total_formwork_area"] in (None, 0)
-    assert detail["total_concrete_volume"] == 0
-    assert listed["total_concrete_volume"] in (None, 0)
+    assert detail["total_formwork_area"] == preview["total_formwork"] == listed["total_formwork_area"] == 4.32
+    assert detail["total_concrete_volume"] == listed["total_concrete_volume"] == 1.152
     assert detail["completion"]["status"] == "partial"
-    assert listed["calculation_status"] == "not_calculated"
-    assert detail["completion"]["excluded_count"] == 2
+    # 答えを登録した後は入力が変わったので「要再計算」が先に出る（どちらも確定ではない）
+    assert listed["calculation_status"] == ("outdated" if stale else "partial")
+    assert detail["completion"]["excluded_count"] == 0
+    assert detail["completion"]["provisional_count"] == 2
     assert detail["completion"] == listed["completion"] == preview["completion"]
-    assert preview["report_notice"]["is_partial"]
+    assert preview["report_notice"]["is_partial"] and preview["report_notice"]["is_draft"]
+    assert "仮の数量を含む部材 2件（確かめ待ち・確定ではありません）" in preview["report_notice"]["notice"]
     assert all(
-        r["calculation_status"] == "excluded" and r["calculation_errors"] for r in detail["details"]
+        r["calculation_status"] == "provisional" and not r["calculation_errors"] and r["provisional_reasons"]
+        for r in detail["details"]
     )
-    assert bottom["summary"]["total_area_m2"] is None
-    assert bottom["summary"]["known_area_m2"] == 0 and bottom["summary"]["unavailable_count"] == 2
-    assert all(r["bottom_formwork"]["net_area_m2"] is None for r in bottom["rows"])
+    # 底受けは未解決として外さない（この合成の案件には形の計算の底の内訳が無いので、値は内訳の無い行として出る）
+    assert bottom["summary"]["member_count"] == 2
     assert all(
-        "INPUT_EVIDENCE_UNRESOLVED" in r["bottom_formwork"]["reason_codes"] for r in bottom["rows"]
+        "INPUT_EVIDENCE_UNRESOLVED" not in r["bottom_formwork"]["reason_codes"] for r in bottom["rows"]
     )
+    assert bottom["summary"]["provisional_count"] == sum(r["provisional"] for r in bottom["rows"])
     return detail
 
 
 @pytest.mark.parametrize("held", ["none", "locked", "frozen"])
-async def test_common_reads_exclude_unresolved_and_preserve_held_database_rows(
+async def test_common_reads_mark_unresolved_as_provisional_and_preserve_held_database_rows(
     client,
     auth_cookies,
     evidence_project,
@@ -603,12 +607,12 @@ async def test_common_reads_exclude_unresolved_and_preserve_held_database_rows(
             m.db_member.pre_approval_formwork_area_sfcgal = 1.23
         await async_db_session.commit()
     before = await _state(async_db_session, c.project.id)
-    await _assert_excluded_surfaces(client, auth_cookies, c)
+    await _assert_provisional_surfaces(client, auth_cookies, c)
     assert await _state(async_db_session, c.project.id) == before
 
 
 @pytest.mark.parametrize("held", ["locked", "frozen"])
-async def test_recalculation_excludes_unresolved_without_rewriting_locked_or_frozen_values(
+async def test_recalculation_keeps_locked_or_frozen_values_as_provisional_without_rewriting_them(
     client,
     auth_cookies,
     evidence_project,
@@ -628,14 +632,17 @@ async def test_recalculation_excludes_unresolved_without_rewriting_locked_or_fro
     )
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["summary"]["total_formwork"] == data["summary"]["total_concrete"] == 0
-    assert data["completion"]["status"] == "partial" and data["completion"]["excluded_count"] == 2
+    # 固定・凍結した値を仮の値として合計に入れる（2026-11-29 板 T-X0 の (2)。前は合計 0・2 件とも対象外）
+    assert (data["summary"]["total_formwork"], data["summary"]["total_concrete"]) == (4.32, 1.152)
+    assert data["completion"]["status"] == "partial" and data["completion"]["excluded_count"] == 0
+    assert data["completion"]["provisional_count"] == 2
+    assert all(row["calculation_status"] == "provisional" and row["adopted_area"] == 2.16 for row in data["results"])
     after = await _state(async_db_session, c.project.id)
     assert after["members"] == before["members"]
     assert after["reasons"] == before["reasons"]
 
 
-async def test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal(
+async def test_resolving_one_member_keeps_the_same_floor_contact_dependent_provisional(
     client,
     auth_cookies,
     evidence_project,
@@ -644,7 +651,7 @@ async def test_resolving_one_member_does_not_restore_same_floor_contact_dependen
     c = evidence_project
     await _resolve(client, auth_cookies, c.members[0])
     before = await _state(async_db_session, c.project.id)
-    await _assert_excluded_surfaces(client, auth_cookies, c)
+    await _assert_provisional_surfaces(client, auth_cookies, c, stale=True)
     assert await _state(async_db_session, c.project.id) == before
 
 
@@ -664,8 +671,10 @@ async def test_all_resolved_opposite_axes_recalculate_to_independent_values(
     assert data["summary"]["total_formwork"] == 4.32
     assert data["summary"]["total_concrete"] == 1.152
     assert data["completion"]["excluded_count"] == data["completion"]["unconfirmed_count"] == 0
+    assert data["completion"]["provisional_count"] == 0
     for row in data["results"]:
         assert row["adopted_area"] == 2.16 and row["concrete_volume"] == 0.576
+        assert row["calculation_status"] == "calculated"
     first, second = [await _member(client, auth_cookies, m) for m in c.members]
     assert (first["width"], first["depth"]) == (0.8, 1.6)
     assert (second["width"], second["depth"]) == (1.6, 0.8)
@@ -684,7 +693,7 @@ async def test_all_resolved_opposite_axes_recalculate_to_independent_values(
         "audit-report",
     ],
 )
-async def test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes(
+async def test_actual_exports_carry_provisional_quantities_with_partial_notice_without_db_writes(
     client,
     auth_cookies,
     evidence_project,
@@ -698,8 +707,9 @@ async def test_actual_exports_exclude_unresolved_with_partial_notice_without_db_
     if kind == "csv":
         rows = list(csv.DictReader(StringIO(r.content.decode("utf-8-sig"))))
         assert len(rows) == 2
-        assert all(row["formwork_area"] in ("", "0", "0.0") for row in rows)
-        assert all(row["concrete_volume"] in ("", "0", "0.0") for row in rows)
+        # 仮の値を刷る（2026-11-29 板 T-X0 の (2)。前は空欄）
+        assert all(float(row["formwork_area"]) == 2.16 for row in rows)
+        assert all(float(row["concrete_volume"]) == 0.576 for row in rows)
         content = "\n".join(" ".join(row.values()) for row in rows)
     elif kind in ("pdf", "audit-report"):
         assert r.content.startswith(b"%PDF-")
@@ -711,10 +721,10 @@ async def test_actual_exports_exclude_unresolved_with_partial_notice_without_db_
             str(v) for sheet in book for row in sheet.values for v in row if v is not None
         )
         if kind == "excel":
-            assert book["Summary"]["B2"].value == book["Summary"]["B3"].value == 0
+            assert (book["Summary"]["B2"].value, book["Summary"]["B3"].value) == (4.32, 1.152)
     assert "未確定" in content or "計算済み小計" in content, content
     assert "SYNTHETIC-F2" in content, content
-    assert "未計算" in content or "対象外" in content, content
+    assert "仮の数量" in content.replace("\n", ""), content
     assert await _state(async_db_session, c.project.id) == before
 
 

@@ -5,10 +5,20 @@ def row_is_excluded(row: dict) -> bool:
     return row.get("calculation_status") == "excluded" or bool(row.get("has_error"))
 
 
+def row_is_provisional(row: dict) -> bool:
+    """仮の値で小計に入れた行（見送りの理由が残る部材を今の値で計算した・確定ではない。2026-11-29 板 T-X0）"""
+    return row.get("calculation_status") == "provisional" and not row_is_excluded(row)
+
+
 def row_review_note(row: dict) -> str:
+    from src.services.quantity_validation import PROVISIONAL_NOTE
+
     parts = []
     if row_is_excluded(row):
         parts.append("未計算（小計対象外）")
+    elif row_is_provisional(row):
+        parts.append(PROVISIONAL_NOTE)
+        parts.extend(str(v) for v in row.get("provisional_reasons", []) if v)
     fields = row.get("missing_fields") or []
     if fields:
         labels = {"width": "幅", "depth": "奥行", "height": "高さ・厚さ",
@@ -181,7 +191,8 @@ def report_notice(data: dict) -> dict:
     completion = data.get("completion") or {}
     excluded = int(completion.get("excluded_count") or 0)
     unconfirmed = int(completion.get("unconfirmed_count") or 0)
-    partial = completion.get("status") == "partial" or excluded > 0
+    provisional = int(completion.get("provisional_count") or 0)
+    partial = completion.get("status") == "partial" or excluded > 0 or provisional > 0
     stale = data.get("stale_warning") is not None
     watch_text = watch_notice(data)
     draft = data.get("report_status") != "approved" or partial or unconfirmed > 0 or stale or bool(watch_text)
@@ -189,6 +200,9 @@ def report_notice(data: dict) -> dict:
     if partial:
         label += "／計算済み小計"
     notice = f"未計算 {excluded}件／未確認 {unconfirmed}件"
+    if provisional:
+        # 仮の値で小計に入れた部材（確かめ待ち）。確定の数量と取り違えないよう件数を刷る
+        notice += f"／仮の数量を含む部材 {provisional}件（確かめ待ち・確定ではありません）"
     review_count = sum(bool(row.get("quantity_notes"))
                        for row in data.get("results", data.get("details", [])))
     if review_count:

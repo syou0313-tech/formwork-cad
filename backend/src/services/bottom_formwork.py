@@ -40,6 +40,8 @@ class BottomFormworkRow(BaseModel):
     floor_id: str
     floor_name: str
     bottom_formwork: BottomFormwork
+    # 仮の値（見送りの理由が残る部材を今の値で計算した。確定ではない・2026-11-29 板 T-X0）
+    provisional: bool = False
 
 
 class BottomFormworkSummary(BaseModel):
@@ -47,6 +49,7 @@ class BottomFormworkSummary(BaseModel):
     total_area_m2: float | None
     unavailable_count: int
     member_count: int
+    provisional_count: int = 0
 
 
 class BottomFormworkFloor(BottomFormworkSummary):

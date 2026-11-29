@@ -66,11 +66,16 @@ def dimension_issue_message(fields: list[str]) -> str:
 
 def calculation_completion(
     calculated_count: int, excluded_count: int, unconfirmed_count: int, *, stale: bool = False,
+    provisional_count: int = 0,
 ) -> dict:
-    """既存合計は計算できた部材の小計。候補が残る状態を完了と呼ばない。"""
+    """既存合計は計算できた部材の小計。候補が残る状態を完了と呼ばない。
+
+    provisional_count は、仮の値で合計に入れた部材の数（calculated_count の内数・quantity_validation.quantity_status の
+    "provisional"）。仮が残る間は完了と呼ばない（2026-11-29 板 T-X0 の (2)）"""
     return {
-        "status": "partial" if stale or excluded_count or unconfirmed_count else "complete",
+        "status": "partial" if stale or excluded_count or unconfirmed_count or provisional_count else "complete",
         "calculated_count": calculated_count,
         "excluded_count": excluded_count,
         "unconfirmed_count": unconfirmed_count,
+        "provisional_count": provisional_count,
     }

@@ -301,6 +301,53 @@ def holds_whole_floor(row, state: dict) -> bool:
     return _size_unknown(state)
 
 
+# --- 分からない値は仮で進める（2026-11-29 板 T-X0 の (2)・決定 22・判断表 ER-GEN-17） ---
+# 見送りの理由（evidence_quantity_errors）がある部材も、その部材自身が値を持たない種類でなければ、今の値で仮に計算し、
+# 仮の印を付けて合計に入れる（仮が残る間は帳票を確定にしない）。値を持たない種類は今までどおり外す:
+#   天端を読めないまま 0（UNKNOWN_TOP_PENDING）・位置を読めないまま仮に置いた（UNPLACED_PENDING）・値の契約で寸法
+#   （天端以外）が不明（_size_unknown）。
+# 積算（estimation_service）と保存値を読む側（集計・底受け・帳票・積算準備）は、下の quantity_status 1 つで分ける
+PROVISIONAL_PENDING = "仮の計算（確かめ待ち）: "
+PROVISIONAL_NOTE = "仮の数量（確かめ待ち・確定ではありません）"
+
+
+def no_value_members(statuses: dict, unknown_tops=(), unplaced=()) -> set[str]:
+    """部材自身が値を持たない種類の部材（天端を読めないまま 0・位置を読めないまま仮に置いた・値の契約で寸法が不明）"""
+    ids = {str(mid) for mid in unknown_tops} | {str(mid) for mid in unplaced}
+    return ids | {str(mid) for mid, state in statuses.items() if _size_unknown(state)}
+
+
+def quantity_status(evidence, missing, row_errors, *, no_value: bool = False) -> str:
+    """部材 1 つの数量の扱い: "calculated"（合計に入る）・"provisional"（仮の値で合計に入る・確定にしない）・
+    "excluded"（合計から外す）。
+
+    evidence は見送りの理由（evidence_quantity_errors の値）、missing は必要寸法の不足、row_errors は保存値の欠け・不正と
+    計算の失敗（読む側は calculation_row_errors、積算は保存値の不正と計算の失敗）。積算と読む側で同じ判定に使う"""
+    if missing or row_errors:
+        return "excluded"
+    if evidence:
+        return "excluded" if no_value else "provisional"
+    return "calculated"
+
+
+def saved_evidence_errors(rows, statuses: dict) -> tuple[dict[str, list[str]], set[str]]:
+    """保存値を読む側の見送りの理由と、値を持たない部材（積算と同じ判定）。
+
+    天端を読めないまま 0 の部材と位置を読めないまま仮に置いた部材は、最後の積算が残した理由（a_reason）から拾う
+    （積算は DB の操作の記録まで読んで決める。読む側は積算の決めをそのまま使う・要再計算の間は帳票が確定にならない）"""
+    tops = [str(row["id"]) for row in rows if skipped_for_unknown_top(row)]
+    unplaced = [str(row["id"]) for row in rows if skipped_for_unplaced(row)]
+    errors = evidence_quantity_errors(rows, statuses, provisional=tops, unplaced=unplaced)
+    return errors, no_value_members(statuses, tops, unplaced)
+
+
+def saved_quantity_status(row, evidence: dict, no_value: set, missing) -> str:
+    """保存値を読む側の 1 部材の扱い（row は採用した面積を formwork_area に持つ辞書。quantity_status に保存値の検査
+    calculation_row_errors を渡す）"""
+    mid = str(row["id"])
+    return quantity_status(evidence.get(mid), missing, calculation_row_errors(row), no_value=mid in no_value)
+
+
 def _names(rows_by_id, ids) -> str:
     names = sorted({str(rows_by_id[i].get("name") or "符号なし") for i in ids})
     return "・".join(names[:3]) + (f" ほか {len(names) - 3} 件" if len(names) > 3 else "")

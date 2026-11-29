@@ -1061,6 +1061,12 @@ class EstimationService:
         floor_pending = set(evidence_errors)
         for unknown_id in unknown_tops:
             evidence_errors.setdefault(unknown_id, []).append(UNKNOWN_TOP_PENDING)
+        # 分からない値は仮で進める（2026-11-29 板 T-X0 の (2)・決定 22・quantity_validation の注記）。見送りの理由がある
+        # 部材も、その部材自身が値を持たない種類（天端が 0 のまま・位置が仮のまま・値の契約で寸法が不明）でなければ、
+        # 今の値で仮に計算して合計に入れる（仮の印を付け、確定にしない）
+        from src.services.quantity_validation import PROVISIONAL_PENDING, no_value_members, quantity_status
+        no_value_ids = no_value_members(input_status_by_member, unknown_tops, unplaced)
+        provisional_ids = set(evidence_errors) - no_value_ids
 
         # 最下階の柱は基礎梁上面から、基礎柱は独立基礎上面か基礎梁の下端まで（2026-11-14・基準 第4編第1章第2節(2)）。
         # 形の計算（B）と同じ部品で柱の下端を決め、計算の時だけ高さを差し替えた写しで測る（部材の値は書き換えない）。
@@ -1091,6 +1097,21 @@ class EstimationService:
         # 見る（形の計算は別の階の立体とも接続を測る。A が同じ階だけを見ると、延ばした柱の側面の基礎梁との接続を引かず、
         # 参考の積算式の値が採用値より大きくずれた・岐阜の 1 階の柱 72 本で A − B 計 +385.78㎡・2026-11-14 壁打ち）
         cross_neighbors = _cross_floor_neighbors(usable_rows, column_views)
+        # 仮に計算する部材の隣（2026-11-29 板 T-X0 の (2)）: 今の値の一番確からしい形として、原図との対応が未解決の部材の
+        # 形も隣に含める（値を持たない種類の形は含めない）。仮でない部材は上の隣のままで計算する（値が変わらない）
+        provisional_floor_members, provisional_cross = floor_members, cross_neighbors
+        restored = {mid for mid, state in input_status_by_member.items()
+                    if state.get("quantity_blocking")} - no_value_ids
+        if provisional_ids and restored:
+            provisional_floor_members, provisional_rows = {}, []
+            for m in members:
+                if ((str(m.id) in provisional_shapes and str(m.id) not in restored) or
+                        missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
+                    continue
+                provisional_rows.append(m)
+                provisional_floor_members.setdefault(str(m.floor_id), []).append(
+                    column_views.get(str(m.id), (m, None))[0])
+            provisional_cross = _cross_floor_neighbors(provisional_rows, column_views)
 
         # 相手の壁の開口の空き（下限を超える開口）。形の計算 B が先に開口の立体を作っている（opening_voids.py・2026-11-19）
         opening_voids = _relative_voids(await load_large_opening_voids(db, project_id, opening_threshold))
@@ -1114,7 +1135,7 @@ class EstimationService:
                     # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
                     saved_errors = ["保存された面積が不正です"]
                 saved_errors_by_member[mid] = saved_errors
-                if missing or saved_errors or mid in evidence_errors:
+                if missing or saved_errors or (mid in evidence_errors and mid not in provisional_ids):
                     guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
                                 if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
                     r = FormworkResult(
@@ -1134,7 +1155,10 @@ class EstimationService:
                     continue
 
                 openings = openings_by_member.get(mid, [])
-                adjacent = floor_members.get(fid, []) + cross_neighbors.get(mid, [])
+                if mid in provisional_ids:
+                    adjacent = provisional_floor_members.get(fid, []) + provisional_cross.get(mid, [])
+                else:
+                    adjacent = floor_members.get(fid, []) + cross_neighbors.get(mid, [])
 
                 if m.type == 'COL':
                     column_view, column_h = column_views.get(mid, (m, h))
@@ -1251,6 +1275,9 @@ class EstimationService:
                 lt = getattr(m, "location_type", None)
                 r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
                 r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+                # 仮に計算した部材は、今の見送りの文を根拠の先頭に残す（根拠なしで仮の値を保存しない）
+                if mid in provisional_ids:
+                    r.reasons.insert(0, PROVISIONAL_PENDING + " / ".join(evidence_errors[mid]))
 
                 results.append(r)
 
@@ -1291,6 +1318,26 @@ class EstimationService:
                       AND {MEMBER_WRITABLE_PREDICATE}
                 """), {
                     "reason": error_reason[:255],  # members.review_reason の保存上限
+                    "mid": r.member_id,
+                })
+            elif r.member_id in provisional_ids:
+                # 仮に計算した部材（2026-11-29 板 T-X0 の (2)）: 値は保存し、確かめ待ちの印を立てる。人が書いた理由文は
+                # 上書きしない（HUMAN_REVIEW_PREDICATE）。形の計算 B の値（formwork_area_sfcgal）は触らない（採用は adopt の決まり）
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = :fw,
+                        concrete_volume = :cv,
+                        effective_area = :ea,
+                        needs_review = TRUE,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                             THEN review_reason ELSE :reason END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "fw": jis_round(r.net_area, 2),
+                    "cv": jis_round(r.concrete_volume, 3),
+                    "ea": jis_round(r.net_area, 2),
+                    "reason": r.reasons[0][:255],  # 仮の計算の文（上で先頭に入れた）。members.review_reason の保存上限
                     "mid": r.member_id,
                 })
             else:
@@ -1371,6 +1418,7 @@ class EstimationService:
         # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
         adopted_by_member: dict = {}
         excluded_ids = set()
+        status_by_member: dict[str, str] = {}
         for r in results:
             _m = member_by_id.get(r.member_id)
             _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
@@ -1378,9 +1426,13 @@ class EstimationService:
             # 凍結中の部材の保存値は「この関数が今計算した値」ではない
             _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
             _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
-            if (r.member_id in evidence_errors
-                    or missing_by_member[r.member_id] or saved_errors_by_member[r.member_id]
-                    or (r.has_error and not (_locked or _frozen))):
+            # 合計に入るか・仮か・外すかは、読む側（calculation_service ほか）と同じ quantity_status で決める
+            status_by_member[r.member_id] = quantity_status(
+                evidence_errors.get(r.member_id), missing_by_member[r.member_id],
+                saved_errors_by_member[r.member_id] + (
+                    ["計算の失敗"] if r.has_error and not (_locked or _frozen) else []),
+                no_value=r.member_id in no_value_ids)
+            if status_by_member[r.member_id] == "excluded":
                 # 不足入力や失敗結果を、前回のB数量で成功に見せない。手動保存値は変更しない。
                 _fw, _cv, _src = 0.0, 0.0, "excluded"
                 excluded_ids.add(r.member_id)
@@ -1437,7 +1489,7 @@ class EstimationService:
                     "concrete_volume": adopted_by_member[r.member_id][1],
                     "reasons": r.reasons,
                     "has_error": r.has_error,
-                    "calculation_status": "excluded" if r.member_id in excluded_ids else "calculated",
+                    "calculation_status": status_by_member[r.member_id],
                     "missing_fields": missing_by_member[r.member_id],
                     "input_status": input_status_by_member[r.member_id],
                 }
@@ -1449,6 +1501,7 @@ class EstimationService:
                 sum(bool(s["confirmation_required"]) and not s["is_confirmed"]
                     for s in input_status_by_member.values()),
                 stale=bool(settings_row and settings_row.calculation_stale_at is not None),
+                provisional_count=sum(status == "provisional" for status in status_by_member.values()),
             ),
             "mode": "estimation_standard",
             "standard": "公共建築数量積算基準（令和5年改定）",

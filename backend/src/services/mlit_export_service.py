@@ -28,7 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.services.export_notice import (
-    append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_review_note,
+    append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_is_provisional,
+    row_review_note,
 )
 from src.services.spatial_calculation_service_v2 import jis_round
 
@@ -62,12 +63,17 @@ def _report_notice(wb, ws, report: dict, basis_cell: str, last_column: str) -> N
     notice_lines = sum(max(1, (len(line) + 49) // 50) for line in str(ws[basis_cell].value).split("\n"))
     ws.row_dimensions[row].height = max(60, notice_lines * 16)
     excluded = [item for item in report["results"] if row_is_excluded(item)]
-    if excluded:
-        sheet = wb.create_sheet("計算対象外")
+    # 仮の数量で小計に入れた部材も、どの部材かを別の頁に出す（確かめ待ち・確定ではない・2026-11-29 板 T-X0 の (2)）
+    provisional = [item for item in report["results"] if row_is_provisional(item)]
+    for title, state, items in (("計算対象外", "計算対象外（数量未確定）", excluded),
+                                ("仮の数量", "仮の数量（小計に含む・確かめ待ち）", provisional)):
+        if not items:
+            continue
+        sheet = wb.create_sheet(title)
         sheet.append(["符号", "種別", "階", "状態", "理由"])
-        for item in excluded:
+        for item in items:
             sheet.append([item["member_name"], item["member_type"], item["floor_name"],
-                          "計算対象外（数量未確定）", row_review_note(item)])
+                          state, row_review_note(item)])
         for column in "ABCD":
             sheet.column_dimensions[column].width = 24
         sheet.column_dimensions["E"].width = 80

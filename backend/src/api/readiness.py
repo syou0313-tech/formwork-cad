@@ -509,13 +509,22 @@ async def readiness_of(db: AsyncSession, project: Project, threshold: float = 0.
     outside = scope.get("not_in_total")
     if outside:
         names = "・".join(outside["names"])
-        add("not_in_total", "warning", f"数量に入っていない部材 {outside['excluded']} 件", outside["excluded"],
-            "直す部材はもうありません。積算を実行すると小計に入ります" if outside["target"] == "calculate" else
+        # 外れた部材が無く、仮の値で小計に入れた部材だけが残る時は、仮の件数を出す（2026-11-29 板 T-X0）
+        provisional = outside.get("provisional") or 0
+        only_provisional = not outside["excluded"] and provisional
+        add("not_in_total", "warning",
+            f"仮の数量で小計に入れた部材 {provisional} 件（確かめ待ち）" if only_provisional
+            else f"数量に入っていない部材 {outside['excluded']} 件"
+            + (f"・仮の数量で小計に入れた部材 {provisional} 件" if provisional else ""),
+            outside["excluded"] or provisional,
+            ("直す部材はもうありません。積算を実行すると仮が外れます" if only_provisional else
+             "直す部材はもうありません。積算を実行すると小計に入ります") if outside["target"] == "calculate" else
             (f"{names}など、" if names else "")
             + f"{outside['to_fix']} 件の寸法・天端などを"
             + (f"読取確認（{outside['floor_name']}から）で" if outside["target"] == "review" else "、部材を選んで右のプロパティ欄で")
             + "図面と見比べて確かめると、"
-              + (f"関係する部材も合わせて {outside['excluded']} 件が小計に入ります"
+              + ("仮の数量が確かめた数量になります" if only_provisional else
+                 f"関係する部材も合わせて {outside['excluded']} 件が小計に入ります"
                  if outside["excluded"] > outside["to_fix"] else "小計に入ります"))
         if outside["target"] == "review" and outside["elsewhere"]:
             items[-1]["hint_ja"] += (f"。うち {outside['elsewhere']} 件は、案件の画面で部材を選び、右のプロパティ欄で直します"

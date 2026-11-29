@@ -121,27 +121,39 @@ class CalculationService:
         by_floor = {}
         by_type = {}
         excluded_count = 0
+        provisional_count = 0
         unconfirmed_count = 0
         from .member_input_review import build_input_status
-        from .quantity_validation import calculation_row_errors, evidence_quantity_errors, quantity_review_notes
+        from .quantity_validation import (
+            calculation_row_errors,
+            quantity_review_notes,
+            quantity_status,
+            saved_evidence_errors,
+        )
         from .member_evidence_review import attach_evidence_source_contexts
 
         inputs = [dict(row._mapping) for row in rows]
         await attach_evidence_source_contexts(db, inputs, project_id)
         statuses = {str(item["id"]): build_input_status(item, quantity_basis=item["quantity_basis"])
                     for item in inputs}
-        evidence_errors = evidence_quantity_errors(inputs, statuses)
+        # 見送りの理由と値を持たない部材は積算と同じ判定（quantity_validation.saved_evidence_errors・2026-11-29 板 T-X0）
+        evidence_errors, no_value = saved_evidence_errors(inputs, statuses)
 
         for row in rows:
             missing = missing_required_dimensions(row.type, row.width, row.depth, row.height, row.properties)
             input_status = statuses[str(row.id)]
             unconfirmed_count += bool(input_status["confirmation_required"]) and not input_status["is_confirmed"]
-            errors = list(evidence_errors.get(str(row.id), []))
-            if missing:
-                errors.append(dimension_issue_message(missing))
-            errors.extend(calculation_row_errors(row._mapping))
-            excluded = bool(errors)
+            evidence = list(evidence_errors.get(str(row.id), []))
+            row_errors = calculation_row_errors(row._mapping)
+            # 仮（見送りの理由はあるが、今の値で計算した値が保存されている）は合計に入れ、仮の印を付ける。
+            # 値が無い・値を持たない種類の部材は今までどおり外す
+            status = quantity_status(evidence, missing, row_errors, no_value=str(row.id) in no_value)
+            provisional = status == "provisional"
+            errors = [] if provisional else evidence + (
+                [dimension_issue_message(missing)] if missing else []) + row_errors
+            excluded = status == "excluded"
             excluded_count += excluded
+            provisional_count += provisional
             fw_area = 0.0 if excluded else float(row.formwork_area)
             vol = 0.0 if excluded else float(row.concrete_volume)
 
@@ -169,9 +181,11 @@ class CalculationService:
                 "geometry_wkt": row.geometry_wkt,
                 # 採用系統: locked=人間確定値 / geometry_b=幾何計算 / estimation_a=積算式
                 "area_source": "excluded" if excluded else row.area_source,
-                "calculation_status": "excluded" if excluded else "calculated",
+                "calculation_status": status,
                 "missing_fields": missing,
                 "calculation_errors": errors,
+                # 仮の数量の理由（見送りの文。calculation_status が "provisional" の時だけ）
+                "provisional_reasons": evidence if provisional else [],
                 "input_status": input_status,
                 "quantity_notes": quantity_review_notes(row.properties, row.type),
             }
@@ -199,6 +213,7 @@ class CalculationService:
             "completion": calculation_completion(
                 len(rows) - excluded_count, excluded_count, unconfirmed_count,
                 stale=any(row.calculation_stale_at is not None for row in rows),
+                provisional_count=provisional_count,
             ),
         }
 

@@ -153,10 +153,19 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   wall_carried_beam_top.load_wall_carried_beam_tops を 1 回読み、合流点（傾斜上面の後）で、階の中間にある壁付きの梁の
 #   上面（通則(2)5)）の面積を梁の gross・net に足す数行だけ。梁の式（_calc_beam）・しきい値・丸めは変えていない。
 #   足すのは上に壁が続く梁だけなので、隣の無い孤立した直方体を測るこの照合の結果は変わらない。仕様書は 2.5.2 を足した。
+# 2026-11-29（板 T-X0 の (2)・決定 22「分からない値は仮で進める」）estimation_service.py と bottom_formwork.py を見直して
+#   更新: calculate_project の中だけを変えた。見送りの理由がある部材のうち、値を持たない種類（天端が 0 のまま・位置が
+#   仮のまま・値の契約で寸法が不明・quantity_validation.no_value_members）でない部材を、同じ部材の式（_calc_* は呼び方も
+#   引数も同じ）で仮に計算し、仮の印（needs_review・根拠の先頭の文・calculation_status "provisional"）を付けて保存する
+#   数行と、その部材にだけ渡す隣の一覧（原図との対応が未解決の部材の形も含める写し）を作る数行、採用の判定を
+#   quantity_validation.quantity_status に寄せた数行だけ。仮でない部材の隣は前と同じ一覧で、式・しきい値・丸めは
+#   変えていない（git diff に _calc_* の定義・呼び出しの行は無い）。bottom_formwork.py は応答の型（BottomFormworkRow・
+#   BottomFormworkSummary）に仮の印と件数の欄を足しただけで、底の面積の式は変えていない。この照合は読みの記録の無い
+#   孤立した直方体を測るので（見送りの理由が無く仮にならない）結果は変わらない。試験: tests/test_provisional_hold.py
 _CODE = {
-    "services/estimation_service.py": "3144ffca13a3c459ffdc22cf921e49d817b2d146c0b18a5ef166b9696d389f02",
+    "services/estimation_service.py": "4c44592843b5425970a1faa5ea3340351cc871c9359588fa779e9cc7ee862bc6",
     "services/calculation_constants.py": "050bd5bd6553d383a0854d589a210be407d0af0b60910e78e1af7d5eb68b6595",
-    "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
+    "services/bottom_formwork.py": "eb5436800d6e05ef8fabb43123f2641f7ff7c7a3cd0f641e1cc84654a874292d",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
 }

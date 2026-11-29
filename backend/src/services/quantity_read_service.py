@@ -109,9 +109,24 @@ _MEMBERS_SQL = text(f"""
            -- 面ごとの区分（2026-11-11）。内訳の行を組む所（build_breakdown_rows）が読む
            m.side_class, m.bottom_class,
            -- 未解決の部材に依存する部材の判定に使う箱（quantity_validation.EXTENT_COLUMNS・2026-11-28）
-           {EXTENT_COLUMNS}
+           {EXTENT_COLUMNS},
+           -- 最後の積算の理由（天端・位置が読めずに外した部材の判定と保存値の検査・calculation_service と同じ）
+           a.calculation_type AS a_reason_type, a.reasoning AS a_reason,
+           b_error.reasoning AS b_error_reason
     FROM members m
     JOIN floors f ON m.floor_id = f.id
+    LEFT JOIN LATERAL (
+        SELECT calculation_type, reasoning FROM calculation_reasons r
+        WHERE r.member_id = m.id AND r.project_id = f.project_id
+          AND calculation_type IN ('formwork', 'error')
+        ORDER BY created_at DESC, id DESC LIMIT 1
+    ) a ON true
+    LEFT JOIN LATERAL (
+        SELECT reasoning FROM calculation_reasons r
+        WHERE r.member_id = m.id AND r.project_id = f.project_id
+          AND calculation_type = 'formwork_b_error'
+        ORDER BY created_at DESC, id DESC LIMIT 1
+    ) b_error ON true
     WHERE f.project_id = :pid
       AND COALESCE(m.is_deleted, false) = false
     -- 並び順は calculate_project と同一（帳票の行順を変えない）
@@ -245,19 +260,25 @@ class QuantityReadService:
             saved[(str(reason.member_id), reason.calculation_type)] = reason.bottom_formwork
         from .member_evidence_review import attach_evidence_source_contexts
         from .member_input_review import build_input_status
-        from .quantity_validation import evidence_quantity_errors
+        from .member_input_requirements import missing_required_dimensions
+        from .quantity_validation import saved_evidence_errors, saved_quantity_status
 
         inputs = [dict(row._mapping) for row in rows]
         await attach_evidence_source_contexts(db, inputs, project_id)
         statuses = {str(item["id"]): build_input_status(item) for item in inputs}
-        evidence_errors = evidence_quantity_errors(inputs, statuses)
+        # 見送りの理由のある部材は、仮の値が保存されていれば仮として底受けも出す（集計と同じ判定・2026-11-29 板 T-X0）
+        evidence_errors, no_value = saved_evidence_errors(inputs, statuses)
         result_rows = []
         floors: dict = {}
-        for row in rows:
+        for row, item in zip(rows, inputs):
             quantity, _, source = adopt(row)
             family = "formwork_b" if source == "geometry_b" else "formwork"
             raw = saved.get((str(row.id), family))
-            issue = ('INPUT_EVIDENCE_UNRESOLVED' if str(row.id) in evidence_errors
+            status = None
+            if str(row.id) in evidence_errors:
+                missing = missing_required_dimensions(row.type, row.width, row.depth, row.height, row.properties)
+                status = saved_quantity_status({**item, "formwork_area": quantity}, evidence_errors, no_value, missing)
+            issue = ('INPUT_EVIDENCE_UNRESOLVED' if status == "excluded"
                      else 'MANUAL_LOCK' if source == 'locked' else 'NOT_CALCULATED' if quantity is None
                      else 'CALCULATION_ERROR' if not math.isfinite(quantity) or quantity < 0 else None)
             try:
@@ -273,22 +294,25 @@ class QuantityReadService:
                                        unavailable=issue or 'BOTTOM_BREAKDOWN_MISSING')
                 # 未計算の応答を計算時刻として見せない。
                 data['calculation_run'] = ''
-            item = {
+            entry = {
                 'member_id': str(row.id), 'member_name': row.name or '',
                 'member_type': row.type, 'floor_id': str(row.floor_id),
                 'floor_name': row.floor_name or '', 'bottom_formwork': data,
+                # 仮の値（見送りの理由が残る部材を今の値で計算した。確定ではない）
+                'provisional': status == "provisional" and data['net_area_m2'] is not None,
             }
-            result_rows.append(item)
+            result_rows.append(entry)
             group = floors.setdefault(str(row.floor_id), {
                 'floor_id': str(row.floor_id), 'floor_name': row.floor_name or '', 'rows': [],
             })
-            group['rows'].append(item)
+            group['rows'].append(entry)
 
         def summary(items: list) -> dict:
             known = sum(item['bottom_formwork']['net_area_m2'] or 0 for item in items)
             missing = sum(item['bottom_formwork']['net_area_m2'] is None for item in items)
             return {'known_area_m2': known, 'total_area_m2': None if missing or stale else known,
-                    'unavailable_count': missing, 'member_count': len(items)}
+                    'unavailable_count': missing, 'member_count': len(items),
+                    'provisional_count': sum(item['provisional'] for item in items)}
 
         return {'project_id': str(project_id), 'rows': result_rows, 'summary': summary(result_rows),
                 'by_floor': [{**summary(f['rows']), 'floor_id': f['floor_id'], 'floor_name': f['floor_name']}
@@ -468,6 +492,7 @@ class QuantityReadService:
                     "has_error": r.has_error,
                     "calculation_status": detail_by_id[r.member_id]["calculation_status"],
                     "calculation_errors": detail_by_id[r.member_id]["calculation_errors"],
+                    "provisional_reasons": detail_by_id[r.member_id].get("provisional_reasons", []),
                     "missing_fields": detail_by_id[r.member_id]["missing_fields"],
                     "input_status": detail_by_id[r.member_id]["input_status"],
                     "quantity_notes": detail_by_id[r.member_id].get("quantity_notes", []),

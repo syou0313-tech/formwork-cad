@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.audit_service import contact_consistency, contact_rows
 from src.services.calculation_constants import CONNECTION_THRESHOLD
-from src.services.export_notice import row_is_excluded
+from src.services.export_notice import row_is_excluded, row_is_provisional
 from src.services.value_sources import DIMENSIONS, FIELD_LABELS, GROUPS, load_rows, summarize
 
 logger = logging.getLogger(__name__)
@@ -36,8 +36,9 @@ _FORMULA_WORDS = ("取り合い", "控除")
 
 def is_excluded(row: Mapping[str, Any]) -> bool:
     """帳票で小計の対象外にする行（根拠書 PDF と同じ決まり）"""
+    # 原図との対応が未解決の部材も、仮の値で小計に入れた行（calculation_status "provisional"）は外さない（2026-11-29 板 T-X0）
     return (row_is_excluded(dict(row)) or row.get("area_source") == "excluded"
-            or bool((row.get("input_status") or {}).get("quantity_blocking")))
+            or (bool((row.get("input_status") or {}).get("quantity_blocking")) and not row_is_provisional(dict(row))))
 
 
 def report_areas(report: Mapping[str, Any]) -> dict[str, float | None]:

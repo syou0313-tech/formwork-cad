@@ -28,7 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
 from src.services.evidence_report import attach_evidence, member_lines, summary_lines
-from src.services.export_notice import report_notice, row_is_excluded, row_review_note, watch_report_lines
+from src.services.export_notice import (
+    report_notice,
+    row_is_excluded,
+    row_is_provisional,
+    row_review_note,
+    watch_report_lines,
+)
 from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.utils.jis_round import jis_round
 
@@ -205,8 +211,10 @@ class AuditReportService:
             member_id = str(r.get("member_id", ""))
             # 読取サービスの 0 は除外行を集計しないための内部値であり、
             # 確定したゼロ数量ではない。旧参考値へのフォールバックもしない。
+            # 原図との対応が未解決の部材も、仮の値で小計に入れた行は外さない（集計と同じ判定・2026-11-29 板 T-X0）
+            provisional = row_is_provisional(r)
             excluded = (row_is_excluded(r) or r.get("area_source") == "excluded"
-                        or bool((r.get("input_status") or {}).get("quantity_blocking")))
+                        or (bool((r.get("input_status") or {}).get("quantity_blocking")) and not provisional))
             adopted = r.get("adopted_area")
             source = r.get("area_source")
             if excluded:
@@ -288,6 +296,9 @@ class AuditReportService:
                 _factor_line = _safety_factor_line(adopted, safety_factor)
                 if _factor_line:
                     basis.insert(0, _factor_line)
+            # 仮の値は、採用の系統によらず根拠の先頭に「仮・確定ではない」と理由を出す（形の計算 B の採用でも同じ）
+            if provisional and not excluded:
+                basis.insert(0, row_review_note(r))
 
             if not excluded:
                 basis.extend(f"数量の検証範囲: {note}" for note in r.get("quantity_notes", []) if note)
@@ -320,6 +331,10 @@ class AuditReportService:
         excluded_count = source_counts.get("excluded", {}).get("count", 0)
         if excluded_count:
             completion["excluded_count"] = max(excluded_count, completion.get("excluded_count") or 0)
+            completion["status"] = "partial"
+        provisional_count = sum(member["calculation_status"] == "provisional" for member in members)
+        if provisional_count:
+            completion["provisional_count"] = max(provisional_count, completion.get("provisional_count") or 0)
             completion["status"] = "partial"
         notice = report_notice({
             **calc_result,

@@ -47,9 +47,11 @@ class CalculationDetailItem(BaseModel):
     formwork_area: float
     concrete_volume: float
     effective_area: float | None = None
-    calculation_status: Literal["calculated", "excluded"] = "calculated"
+    # provisional: 見送りの理由が残るが、今の値で仮に計算して合計に入れた部材（確定ではない・2026-11-29 板 T-X0）
+    calculation_status: Literal["calculated", "provisional", "excluded"] = "calculated"
     missing_fields: list[str] = Field(default_factory=list)
     calculation_errors: list[str] = Field(default_factory=list)
+    provisional_reasons: list[str] = Field(default_factory=list)
     input_status: dict | None = None
     area_source: str | None = None
 
@@ -61,6 +63,7 @@ class CalculationCompletion(BaseModel):
     calculated_count: int
     excluded_count: int
     unconfirmed_count: int
+    provisional_count: int = 0
     drawing_coverage: dict | None = None
 
 

@@ -78,7 +78,8 @@ async def test_missing_or_invalid_saved_volume_cannot_be_calculated(volume, lock
     db.execute.return_value = SimpleNamespace(fetchall=lambda: [row])
     result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
     assert result["completion"] == dict(
-        status="partial", calculated_count=0, excluded_count=1, unconfirmed_count=0
+        status="partial", calculated_count=0, excluded_count=1, unconfirmed_count=0,
+        provisional_count=0,
     )
     detail = result["details"][0]
     assert detail["calculation_status"] == detail["area_source"] == "excluded"

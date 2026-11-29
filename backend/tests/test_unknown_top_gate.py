@@ -11,7 +11,12 @@ from uuid import uuid4
 import pytest
 from test_quantity_safety_gate import member
 
-from src.services.quantity_validation import DEPENDENT_EVIDENCE_PENDING, UNKNOWN_TOP_PENDING, skipped_for_unknown_top
+from src.services.quantity_validation import (
+    DEPENDENT_EVIDENCE_PENDING,
+    PROVISIONAL_PENDING,
+    UNKNOWN_TOP_PENDING,
+    skipped_for_unknown_top,
+)
 from src.services.value_sources import placed_zero_tops
 
 # 読取が天端を決められなかった部材（取込の読みの記録はある・level_source が unresolved・中心 0 のまま）
@@ -131,7 +136,7 @@ async def test_estimation_excludes_only_the_member_left_at_zero(estimation):
     assert any("formwork_area = NULL" in sql for sql in updates)
 
 
-async def test_members_touching_the_unknown_top_wait_and_still_count_as_neighbors(estimation):
+async def test_members_touching_the_unknown_top_are_provisional_and_still_count_as_neighbors(estimation):
     """天端が不明な柱 C1 に接する壁 W1 は待つ（C1 の仮の高さとの控除で少なく出得る）。W1 に突き当たる壁 W2 は C1 に
     接しないので計算し、W1 との接続の控除は C1 の天端が分かった時と同じに引く（待つ部材の形は確かなので隣として使う。
     外すと W2 の端が接続部でなくなり多く出る・2026-11-28 (4)）"""
@@ -155,12 +160,19 @@ async def test_members_touching_the_unknown_top_wait_and_still_count_as_neighbor
     waiting, waiting_by = await by_name(project(False))
     _known, known_by = await by_name(project(True))
     _alone, alone_by = await by_name([walls(uuid4())[1]])
-    assert waiting_by["W1"]["calculation_status"] == "excluded"
-    assert any(DEPENDENT_EVIDENCE_PENDING + "C1" in reason for reason in waiting_by["W1"]["reasons"])
-    assert known_by["W1"]["calculation_status"] != "excluded"
-    assert waiting_by["W2"]["calculation_status"] != "excluded" and not waiting_by["W2"]["has_error"]
+    _walls, walls_by = await by_name(list(walls(uuid4())))
+    # 待つ W1 は、今の値で仮に計算する（2026-11-29 板 T-X0 の (2)）。天端の分からない C1 の形は隣に使わない
+    # （値を持たない種類）ので、C1 の無い計算と同じ値。仮の印と見送りの文を残し、確定にしない
+    assert waiting_by["W1"]["calculation_status"] == "provisional" and not waiting_by["W1"]["has_error"]
+    assert waiting_by["W1"]["reasons"][0].startswith(PROVISIONAL_PENDING)
+    assert DEPENDENT_EVIDENCE_PENDING + "C1" in waiting_by["W1"]["reasons"][0]
+    assert waiting_by["W1"]["net_area"] == walls_by["W1"]["net_area"] > 0
+    assert waiting_by["C1"]["calculation_status"] == "excluded"
+    assert known_by["W1"]["calculation_status"] == "calculated"
+    assert waiting_by["W2"]["calculation_status"] == "calculated" and not waiting_by["W2"]["has_error"]
     assert waiting_by["W2"]["net_area"] == known_by["W2"]["net_area"] < alone_by["W2"]["net_area"]
-    assert waiting["completion"]["excluded_count"] == 2
+    assert waiting["completion"]["excluded_count"] == 1
+    assert waiting["completion"]["provisional_count"] == 1 and waiting["completion"]["status"] == "partial"
 
 
 async def test_estimation_keeps_a_member_whose_top_was_answered(estimation):

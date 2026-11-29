@@ -316,10 +316,11 @@ class TestUncalculatedInApi:
 
 
 class TestNotInTotalInApi:
-    async def test_floor_is_left_out_until_the_member_is_confirmed(
+    async def test_floor_is_provisional_until_the_member_is_confirmed(
             self, client: AsyncClient, auth_cookies: dict, async_db_session,
             test_organization: Organization, test_user: User):
-        """図面との対応が未解決の部材が 1 つあると、その階の部材は小計に入らない。別の階は入る（集計の件数と同じ）"""
+        """図面との対応が未解決の部材が 1 つあると、その階の部材は仮の数量で小計に入る（確かめ待ち・確定ではない。
+        2026-11-29 板 T-X0 の (2)。前は小計に入らなかった）。別の階は普通に入る（集計の件数と同じ）"""
         project = Project(id=uuid4(), name="小計", organization_id=test_organization.id, created_by=test_user.id)
         floors = [Floor(id=uuid4(), project_id=project.id, name=name, elevation=z) for name, z in (("1F", 0.0), ("2F", 4.0))]
         async_db_session.add_all([project, *floors])
@@ -334,10 +335,14 @@ class TestNotInTotalInApi:
         data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
         item = next(i for i in data["items"] if i["key"] == "not_in_total")
         assert (item["count"], item["to_fix"]) == (2, 1)
-        assert "F1など、1 件" in item["hint_ja"] and "合わせて 2 件" in item["hint_ja"]
+        assert item["label_ja"] == "仮の数量で小計に入れた部材 2 件（確かめ待ち）"
+        assert "F1など、1 件" in item["hint_ja"] and "仮の数量が確かめた数量になります" in item["hint_ja"]
         assert item["floor_id"] == str(floors[0].id)
         summary = (await client.get(f"/api/projects/{project.id}/calculation", cookies=auth_cookies)).json()
-        assert summary["completion"]["excluded_count"] == 2
+        assert summary["completion"]["excluded_count"] == 0
+        assert summary["completion"]["provisional_count"] == item["count"] == 2
+        assert summary["completion"]["status"] == "partial"
+        assert summary["total_formwork_area"] == 10.8
         # 計算の失敗・数量の無い部材も、集計と同じ件数で数える（プロパティ欄で直す）
         async_db_session.add(Member(id=uuid4(), floor_id=floors[1].id, name="S9", **{**size, "concrete_volume": None}))
         locked = Member(id=uuid4(), floor_id=floors[1].id, name="F8", is_locked=True, **{**size, "height": None})
@@ -346,7 +351,9 @@ class TestNotInTotalInApi:
         data = (await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
         item = next(i for i in data["items"] if i["key"] == "not_in_total")
         summary = (await client.get(f"/api/projects/{project.id}/calculation", cookies=auth_cookies)).json()
-        assert item["count"] == summary["completion"]["excluded_count"] == 4
+        assert item["count"] == summary["completion"]["excluded_count"] == 2
+        assert summary["completion"]["provisional_count"] == 2
+        assert item["label_ja"] == "数量に入っていない部材 2 件・仮の数量で小計に入れた部材 2 件"
         assert item["to_fix"] == 3
         assert "プロパティ欄" in item["hint_ja"]
 

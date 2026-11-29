@@ -1102,6 +1102,9 @@ class TestRawSqlWritesAreScoped:
         "src/services/estimation_service.py::calculate_project::23acbbf17c":
             "同上（積算結果の書き戻し）。対象は :pid で引いた部材だけ"
             "（2026-10-06 入力確認理由の生存CASEを追加。WHERE id=:midと書込ロック条件は維持）",
+        "src/services/estimation_service.py::calculate_project::421626a863":
+            "同上（仮に計算した部材の書き戻し・2026-11-29 板 T-X0 の (2)）。mid は :pid で引いた部材だけ"
+            "（WHERE id=:mid と書込ロック条件 MEMBER_WRITABLE_PREDICATE は他の 2 つと同じ）",
         "src/services/opening_service.py::process_openings::fb37903c79":
             "opening.id は『SELECT ... FROM openings WHERE member_id = :member_id』から取る。"
             "member_id は API 側（openings/members）で組織検証済み",

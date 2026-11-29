@@ -349,13 +349,16 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     """小計に入っていない部材の件数と、直す部材（名前 5 つまで・最初に開く階・直す所）。集計（calculation_service）と
     同じ判定。無ければ None。rows の formwork_area は採用した面積にして渡す"""
     from src.services.member_evidence_review import PLACEHOLDER_NAMES, SETTLED_IN_REVIEW
-    from src.services.quantity_validation import (calculation_row_errors, evidence_quantity_errors, skipped_for_evidence,
+    from src.services.quantity_validation import (calculation_row_errors, saved_evidence_errors, skipped_for_evidence,
                                                   skipped_for_unknown_top, skipped_for_unplaced)
 
-    evidence = evidence_quantity_errors(rows, statuses)
+    evidence, no_value = saved_evidence_errors(rows, statuses)
     failed = {str(row["id"]) for row in rows if calculation_row_errors(row)}
-    excluded = without_dimensions | failed | set(evidence)
-    if not excluded:
+    # 見送りの理由が残っても、値を持つ種類で仮の値が保存されている部材は小計に入っている（仮・quantity_status と同じ判定・
+    # 2026-11-29 板 T-X0）。直す部材の案内は同じに出す（確かめると仮が外れる）
+    excluded = without_dimensions | failed | (set(evidence) & no_value)
+    provisional = set(evidence) - excluded
+    if not excluded and not provisional:
         return None
     # 直す部材: 寸法が無い・図面との対応が未解決・その部材自身の計算の失敗。関係する部材が未解決のために計算を
     # 見送っただけの部材は、直す物が無い（数えると、無関係の部材を開いて行き止まりになる・2026-11-24 W1-e）
@@ -377,8 +380,8 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     own = [row for row in rows if str(row["id"]) in without_dimensions | broken
            or statuses[str(row["id"])].get("quantity_blocking") or statuses[str(row["id"])].get("value_blocking")]
     if not own:     # 全部片付いていて、積算のやり直しだけが残る
-        return {"excluded": len(excluded), "to_fix": 0, "elsewhere": 0, "names": [], "target": "calculate", "blocks_floor": False,
-                "member_id": None, "floor_id": None, "floor_name": None}
+        return {"excluded": len(excluded), "provisional": len(provisional), "to_fix": 0, "elsewhere": 0, "names": [],
+                "target": "calculate", "blocks_floor": False, "member_id": None, "floor_id": None, "floor_name": None}
 
     def fixable_in_review(row) -> bool:
         # 読取確認で直せるのは、寸法・位置・天端と、その照合の印、寸法の候補の食い違い（今の値で確かめる）だけ（階段の段数・
@@ -398,7 +401,8 @@ def _not_in_total(rows: list[dict], statuses: dict, without_dimensions: set[str]
     own.sort(key=lambda row: (float(row.get("elevation") or 0), str(row.get("floor_name")), str(row["id"])))
     in_review = [row for row in own if fixable_in_review(row)]
     first = (in_review or own)[0]
-    return {"excluded": len(excluded), "to_fix": len(own), "elsewhere": len(own) - len(in_review),
+    return {"excluded": len(excluded), "provisional": len(provisional), "to_fix": len(own),
+            "elsewhere": len(own) - len(in_review),
             "names": sorted({str(row["name"]) for row in own if row.get("name")})[:5],
             # 図面との対応が未解決の部材は、同じ階の全部と、別の階で接する部材・柱の下端の決めに効く時の柱を小計から外す
             # （寸法の無い部材は、その部材だけが外れる。値だけが割れている部材は、接する部材だけ・

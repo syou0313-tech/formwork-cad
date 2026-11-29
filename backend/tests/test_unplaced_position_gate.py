@@ -16,7 +16,12 @@ from test_quantity_safety_gate import member
 from test_unknown_top_gate import boxed, estimation, estimation_db, logs_db  # noqa: F401  (estimation は fixture)
 
 from src.services.import_reading_adoption import unplaced_mark
-from src.services.quantity_validation import FLOOR_EVIDENCE_PENDING, UNPLACED_PENDING, skipped_for_unplaced
+from src.services.quantity_validation import (
+    FLOOR_EVIDENCE_PENDING,
+    PROVISIONAL_PENDING,
+    UNPLACED_PENDING,
+    skipped_for_unplaced,
+)
 from src.services.value_sources import unplaced_now, unplaced_positions
 
 READ = {"input_evidence": {"source_text": "G1"}, "derived": {"width": 6.0, "depth": 0.4, "height": 0.7}}
@@ -89,7 +94,7 @@ class TestUnplacedPositions:
         assert not unplaced_now(as_input(member()))
 
 
-async def test_estimation_excludes_the_unplaced_member_and_holds_its_floor(estimation):  # noqa: F811
+async def test_estimation_excludes_the_unplaced_member_and_its_floor_is_provisional(estimation):  # noqa: F811
     left = boxed(unplaced())
     same_floor = boxed(member(name="C2", floor_id=left.floor_id, pos_x=20.0, pos_y=20.0, pos_z=1.5, height=3.0))
     other_floor = boxed(member(type="WAL", name="W9", width=5.0, depth=0.2, pos_x=40.0, pos_y=40.0, pos_z=1.5,
@@ -99,12 +104,15 @@ async def test_estimation_excludes_the_unplaced_member_and_holds_its_floor(estim
     by_name = {r["member_name"]: r for r in result["results"]}
     assert by_name["G1"]["calculation_status"] == "excluded" and by_name["G1"]["has_error"]
     assert any(UNPLACED_PENDING in reason for reason in by_name["G1"]["reasons"])
-    # 本当の位置が分からないので、同じ階の部材は接触・重複の控除を確定できない（原図との対応が未解決と同じ）
-    assert by_name["C2"]["calculation_status"] == "excluded"
-    assert any(FLOOR_EVIDENCE_PENDING in reason for reason in by_name["C2"]["reasons"])
+    # 本当の位置が分からないので、同じ階の部材は接触・重複の控除を確定できない（原図との対応が未解決と同じ）。
+    # 今の値で仮に計算し、仮の印と見送りの文を残して確定にしない（2026-11-29 板 T-X0 の (2)）
+    assert by_name["C2"]["calculation_status"] == "provisional" and not by_name["C2"]["has_error"]
+    assert by_name["C2"]["reasons"][0].startswith(PROVISIONAL_PENDING + FLOOR_EVIDENCE_PENDING)
+    assert by_name["C2"]["net_area"] > 0
     # 別の階の接しない部材は止めない（柱なら、梁が柱の下端を決め得るので待つ・quantity_validation の 3.）
-    assert by_name["W9"]["calculation_status"] != "excluded" and by_name["W9"]["net_area"] > 0
-    assert result["completion"]["excluded_count"] == 2
+    assert by_name["W9"]["calculation_status"] == "calculated" and by_name["W9"]["net_area"] > 0
+    assert result["completion"]["excluded_count"] == 1
+    assert result["completion"]["provisional_count"] == 1 and result["completion"]["status"] == "partial"
     # 外した部材の保存値は「未計算」（0 で置かない）
     updates = [str(c.args[0]) for c in db.execute.call_args_list if "UPDATE members SET" in str(c.args[0])]
     assert any("formwork_area = NULL" in sql for sql in updates)

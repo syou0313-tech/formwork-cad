@@ -108,7 +108,7 @@ async def test_report_read_excludes_missing_or_latest_error_and_preserves_db(
     member_completion = {key: value for key, value in report["completion"].items()
                          if key != "drawing_coverage"}
     assert member_completion == dict(status="partial", calculated_count=2,
-                                     excluded_count=1, unconfirmed_count=1)
+                                     excluded_count=1, unconfirmed_count=1, provisional_count=0)
     assert report["completion"]["drawing_coverage"]["status"] == "partial"
     assert any("出典" in issue for issue in report["completion"]["drawing_coverage"]["issues"])
     excluded = next(row for row in report["results"] if row["member_name"] == "MISSING")

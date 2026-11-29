@@ -49,7 +49,8 @@ async def test_missing_beam_axis_excludes_old_b_then_corrected_dimensions_calcul
     pid, mid = project.id, members[0].id
     before = await CalculationService.calculate_project_formwork(db, pid, save_history=False)
     assert before["total_formwork_area"] == before["total_concrete_volume"] == 0
-    assert before["completion"] == dict(status="partial", calculated_count=0, excluded_count=1, unconfirmed_count=0)
+    assert before["completion"] == dict(status="partial", calculated_count=0, excluded_count=1, unconfirmed_count=0,
+                                        provisional_count=0)
 
     calculated = await EstimationService.calculate_project(db, pid)
     row = calculated["results"][0]
@@ -65,7 +66,8 @@ async def test_missing_beam_axis_excludes_old_b_then_corrected_dimensions_calcul
     # 基礎梁は側面（基準 (1)3)②）。両側面3×7.4×2=44.4＋空いた両端.3×3×2=1.8。体積0.3×7.4×3=6.66。
     assert fixed["results"][0]["adopted_area"] == 46.2
     assert fixed["results"][0]["concrete_volume"] == 6.66
-    assert fixed["completion"] == dict(status="complete", calculated_count=1, excluded_count=0, unconfirmed_count=0)
+    assert fixed["completion"] == dict(status="complete", calculated_count=1, excluded_count=0, unconfirmed_count=0,
+                                       provisional_count=0)
     read = await CalculationService.calculate_project_formwork(db, pid, save_history=False)
     assert read["total_formwork_area"] == 46.2
     assert read["completion"] == fixed["completion"]
@@ -99,7 +101,8 @@ async def test_special_zero_axes_still_count_in_partial_subtotal(
         dict(type="FGB", name="incomplete", width=7.4, depth=0, height=3),
     ])
     result = await EstimationService.calculate_project(db, project.id)
-    assert result["completion"] == dict(status="partial", calculated_count=3, excluded_count=1, unconfirmed_count=0)
+    assert result["completion"] == dict(status="partial", calculated_count=3, excluded_count=1, unconfirmed_count=0,
+                                        provisional_count=0)
     assert sum(r["adopted_area"] for r in result["results"]) == pytest.approx(9.28, abs=1e-12)
     read = await CalculationService.calculate_project_formwork(db, project.id, save_history=False)
     assert read["total_formwork_area"] == 9.28
@@ -119,7 +122,8 @@ async def test_high_confidence_ai_is_reported_as_unconfirmed_candidate(
     result = await EstimationService.calculate_project(db, project.id)
     member_completion = {key: value for key, value in result["completion"].items()
                          if key != "drawing_coverage"}
-    assert member_completion == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=1)
+    assert member_completion == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=1,
+                                 provisional_count=0)
     assert result["completion"]["drawing_coverage"]["status"] == "partial"
     assert any("出典" in issue for issue in result["completion"]["drawing_coverage"]["issues"])
     read = await CalculationService.calculate_project_formwork(db, project.id, save_history=False)
@@ -168,7 +172,8 @@ async def test_stale_manual_project_is_partial_without_inventing_unconfirmed_mem
     project.calculation_stale_at = datetime.utcnow()
     await db.commit()
     read = await CalculationService.calculate_project_formwork(db, project.id, save_history=False)
-    assert read["completion"] == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=0)
+    assert read["completion"] == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=0,
+                                      provisional_count=0)
     calculated = await EstimationService.calculate_project(db, project.id)
     assert calculated["completion"] == read["completion"]
 
