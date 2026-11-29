@@ -1328,10 +1328,12 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G2",
-   "note": "2026-11-30 03:2x 資料作りの会話: G23 の触るファイルが T-V0 と重なり、T-V0 が飛ばされて渡った。決定 26 の順（T-V0 → T-D0 → T-B1）に戻すため ready へ。途中の作業があれば HANDOFF から続ける"
+   "note": "2026-11-30 03:2x 資料作りの会話: G23 の触るファイルが T-V0 と重なり、T-V0 が飛ばされて渡った。決定 26 の順（T-V0 → T-D0 → T-B1）に戻すため ready へ。途中の作業があれば HANDOFF から続ける",
+   "done_at": "2026-11-30 03:40:03",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G2 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-G2.txt の commit ffde699 が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "id": "G20",
@@ -1393,7 +1395,7 @@
   },
   {
    "priority": "P1",
-   "status": "assigned",
+   "status": "done",
    "approval": false,
    "id": "G22",
    "lane": "formwork-guard",
@@ -1419,7 +1421,9 @@
     "docs/verification/independent-check/**"
    ],
    "queue_file": "24-G22.md",
-   "assigned_at": "2026-11-30 03:30:04"
+   "assigned_at": "2026-11-30 03:30:04",
+   "done_at": "2026-11-30 03:40:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G22.md／枝 codex/guard の先端 c25c517a5"
   },
   {
    "priority": "P1",

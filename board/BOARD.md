@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 03:35:03　幹: 動いている・formwork-guard: running・formwork-test-speed: empty
+最終確認: 2026-11-30 03:40:03　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・G20・G21・S16・S17・G23・S18 | G22・T-V0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・T-D0・T-N0・T-V1 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・T-K0・S16 | G22 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・T-D0 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・T-G2・G20・G21・G22・S16・S17・G23・S18 | T-V0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-D0・T-N0・T-V1 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・T-K0・G22・S16 | ― | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・T-D0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14・S15 | ― | T-I0 |
@@ -34,7 +34,7 @@
 | T-K0 | P1 | trunk | done | 決定 24: 工区（施工の範囲）を最初に決めてから読む。AI が工区の境を読み、人が自分の工区を選び、コードが部材を範囲で切る | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-K0 → 幹の記録 /home/syou/.claude/aut |
 | T-P1 | P1 | trunk | ready | AI への指示を「積算士として、型枠を拾うために読む」にする（2026-11-29 翔さん「プロンプトが弱かったのでは」） | T-E0 | ― |  |
 | T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
-| T-G2 | P1 | trunk | ready | 物差しを直す: Codex の独立照合（G19）で黄金の図の組の正解 100 値のうち 19 が不一致・3 が保留。正解の規則を直して版を上げ、測り直す | T-G1 | ― |  |
+| T-G2 | P1 | trunk | done | 物差しを直す: Codex の独立照合（G19）で黄金の図の組の正解 100 値のうち 19 が不一致・3 が保留。正解の規則を直して版を上げ、測り直す | T-G1 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G2 → 幹の記録 /home/syou/.claude/aut |
 | T-Q0 | P1 | trunk | ready | 確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ | T-E0 | ― |  |
 | T-M0 | P1 | trunk | ready | 決定 23: 取込の道を土台にして、図ごとの読みの寸法・通り芯・縮尺を足し、1 本の読みの道にする | T-S0 | ― |  |
 | T-R0 | P1 | trunk | ready | 幾何の計算の結果を読み返す段（2026-11-29 翔さん「仮置きで幾何へ → 結果をもう一度 AI に戻して読みに行く仕組みも要る」） | T-Q0 | ― |  |
@@ -46,7 +46,7 @@
 | G20 | P1 | formwork-guard | done | 幹の T-X0（階全体を見送らない）の済を、作った役と別に確かめる | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G20.md／枝 codex/guard の先端 e8a349889 |
 | G21 | P1 | formwork-guard | done | 済の独立照合の道具を、前後の測定行と依存の確認試験まで自動で扱えるようにする | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G21.md／枝 codex/guard の先端 1b0a7a471 |
 | S16 | P1 | formwork-test-speed | done | T-S0（縮尺を図面から必ず決める）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S16.md／枝 codex/test-speed の先端  |
-| G22 | P1 | formwork-guard | assigned | 幹の T-K0（工区を最初に決めて読む）の済を、作った役と別に確かめる | T-K0, G21 | ― |  |
+| G22 | P1 | formwork-guard | done | 幹の T-K0（工区を最初に決めて読む）の済を、作った役と別に確かめる | T-K0, G21 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G22.md／枝 codex/guard の先端 c25c517a5 |
 | S17 | P1 | formwork-test-speed | done | T-B1（大梁・基礎梁は支えから支えへ架ける）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S17.md／枝 codex/test-speed の先端  |
 | T-A1 | P1 | trunk | ready | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5, T-G0, T-F0 | ― |  |
 | T-N0 | P1 | trunk | ready | 種類と式を足す: 増打ち（ふかし）を親の部材の面に付く物として持つ。設備基礎を部材の種類にする | T-V0 | ― |  |
@@ -73,4 +73,5 @@
 
 ## 渡さなかった理由
 
+- formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）

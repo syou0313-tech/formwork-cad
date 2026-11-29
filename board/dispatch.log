@@ -62,3 +62,5 @@
 2026-11-30 03:30:04 DONE G23（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G23.md／枝 codex/guard の先端 c25c517a5
 2026-11-30 03:30:04 ASSIGN G22 → formwork-guard（24-G22.md）優先 P1
 2026-11-30 03:35:03 DONE S18（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S18.md／枝 codex/test-speed の先端 7c1112af2
+2026-11-30 03:40:03 DONE T-G2（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G2 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-G2.txt の commit ffde699 が作業の枝に入っていて、割り当て後の道具の測定がある
+2026-11-30 03:40:03 DONE G22（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G22.md／枝 codex/guard の先端 c25c517a5
