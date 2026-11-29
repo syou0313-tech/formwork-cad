@@ -164,6 +164,13 @@ def _patch_batch(monkeypatch, calls, figure_result=None, figure_error=None):
     monkeypatch.setattr(plan_vertical_members, "suggest_for_project", no_suggestion)
     monkeypatch.setattr(sections, "read_figure_import_page", fake_figures)
 
+    # 取込の最初の工区の図の読み（DB の代役では読めないので「工区の資料なし」。tests/test_work_zone_figure.py が確かめる）
+    from src.services.reading import work_zone_figure
+
+    async def no_zone_document(db, project_id, ai, spend=None, progress=None):
+        return None
+    monkeypatch.setattr(work_zone_figure, "read_for_import", no_zone_document)
+
 
 @pytest.mark.asyncio
 async def test_batch_reads_figure_pages_after_the_plans_and_before_the_calculation(monkeypatch):

@@ -3,6 +3,17 @@
 `HANDOFF.md` から移した古い項目（2026-11-20 優先表 C-準備 (2)）。中身は移す前のまま。必要な項だけ grep で引く（全文を読まない）。
 `CURRENT_PLAN` のブロックは 2026-11-20 第 40 回（優先表 C-準備 (4)）に下の節へ移した（履歴。今の順番の正は `~/.claude/autorun/state/formwork/priorities.md`）。
 
+## 2026-11-29 08:3x〜09:2x JST Claude（自走ループ・第 166 回）: **板 T-Q0 の (4) の 1・確かめの書く入口と状態の移り方（見張りの疑い → 確かめ・答え・聞き直し・取り下げ）と API 4 本を足した（未反映）**
+
+- 対象 `feat/wall-bands`（この節を含む commit）。公開中は `3560410` のまま。AI 0 米ドル。サブエージェント 0。
+- 物差しの 1 行: 2026-11-29・黄金の図の組 正しく 18／3,269・黙って 1,608・言い切り 3・人の答えを入れない率 イエローハット 0.0%・岐阜 70.3%（第 164 回のまま・測り直していない。読取と計算のコードは不変で、確かめの表へ書く入口を足しただけ）。**伸びなかった**（3 区切りの数えの 2 つ目）。
+- やったこと: `backend/src/services/confirmations.py`（`drafts_from_watch`・`sync_confirmations`・`sync_from_watch`・`answer_confirmation`・`contract_answer`・`member_belongs`・`listing`・`drawing_queries`）・`backend/src/api/confirmations.py`（一覧・図面の質疑の一覧・作り直し・答える）・`main.py` に登録・`test_org_scope.py` の書く行列と読む行列に 4 本。決まりは `docs/confirmations-foundation.md` 第 6 節。
+- 自分で決めた事（decided.md）: 見張りの疑いのうち知らせるだけの物は確かめにしない・一部の見張りが落ちた時は取り下げない・答えに答えた時の材料の指紋を残す・今の見張りはどれも読みの確かめ（図面の質疑を作る見張りは無い）。
+- 検証: 隔離環境（`run_ci_backend.py`）で `test_confirmations.py` 6 件＋`test_org_scope.py`・`test_confirmations_schema.py`・`test_watch_api.py`・`test_question_list.py` 計 78 passed（`tq0api5`）。ルートを総なめする `test_production_mode.py`・`test_security_hardening.py`・`test_projects.py` 103 passed（`tq0api7`）。聞き直しの判定を外した版で `test_confirmations.py` が落ちる（`tq0mut4`・戻した）。全体試験は反映の前に 1 回（未）。
+- 未確認: 画面からは未接続（確かめを出す画面は (4) の 2）。作り直しを処理担当の中で自動に走らせるのも (4) の 2。
+- 学び: 試験で `expire_all` の後に案件の属性を読むと非同期の遅延の読込で落ちる（`populate_existing` で読み直す）。反省の台帳・答えの棚・描き方の知識には足していない（図面から分かった事は無い）。**使った費用は学びになっていない**。
+- 次の一手: 現在地のとおり。
+
 ## 2026-11-29 08:2x〜09:0x JST Claude（自走ループ・第 165 回）: **板 T-Q0 の (1)〜(3)・今の答えの置き場の対応表と、確かめ・現場ごとの決めごとの 2 つの表（モデル・移行・試験）を足した（未反映）**
 
 - 対象 `feat/wall-bands`（この節を含む commit）。公開中は `3560410` のまま。AI 0 米ドル。サブエージェント 1（レビュー役・表の設計だけ）。

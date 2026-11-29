@@ -63,6 +63,20 @@ beforeEach(() => { mocks.get.mockReset(); mocks.put.mockReset(); fetchCalculatio
 afterEach(() => { useProjectStore.setState({ workZoneOpen: false }); });
 
 describe('拾う工区の画面', () => {
+    it('AI が工区の図から読んだ仮の境は、出どころの文を問いの下に出す（人が答えるまで）', async () => {
+        const source = 'AI が 工区わけ説明.pdf の 1 頁の図から読んだ仮の境です（見た所: 赤線が XA7 の上）';
+        mocks.get.mockResolvedValue(report({ source, spec: { ...SPEC, source: { by: 'ai', page: 1 } } }));
+        await openDialog();
+        expect(screen.getByTestId('work-zone-source').textContent).toBe(source);
+        expect(screen.getByTestId('work-zone-status').textContent).toContain('答えが要ります');
+    });
+
+    it('出どころが無い時は出どころの文を出さない', async () => {
+        mocks.get.mockResolvedValue(report());
+        await openDialog();
+        expect(screen.queryByTestId('work-zone-source')).toBeNull();
+    });
+
     it('問いの文・選択肢・小計を出し、選んだ範囲を送ると答え済みになる', async () => {
         mocks.get.mockResolvedValue(report());
         mocks.put.mockResolvedValue(report({ answered: true, spec: { ...SPEC, selected: 'A' } }));

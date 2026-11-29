@@ -156,6 +156,9 @@ function WorkZoneBody({ projectId }: { projectId: string }) {
                                 右の欄に工区わけの図の境を入れてください。
                             </p>
                         ))}
+                        {report?.source && (
+                            <p className="text-gray-300" data-testid="work-zone-source">{report.source}</p>
+                        )}
                         <fieldset disabled={readOnly || busy} className="flex flex-col gap-1">
                             <legend className="mb-1 font-bold">拾うのはどちらですか</legend>
                             {options.map(o => (

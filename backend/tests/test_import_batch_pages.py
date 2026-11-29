@@ -266,6 +266,14 @@ class TestBatchOrdering:
             return None
         monkeypatch.setattr(plan_vertical_members, "suggest_for_project", no_suggestion)
 
+        # 2026-11-29: 取込の最初の工区の図の読み（DB の代役では読めないので「工区の資料なし＝何もしない」に差し替える。
+        # 読み方は tests/test_work_zone_figure.py が実際の DB で確かめる）
+        from src.services.reading import work_zone_figure
+
+        async def no_zone_document(db, project_id, ai, spend=None, progress=None):
+            return None
+        monkeypatch.setattr(work_zone_figure, "read_for_import", no_zone_document)
+
         # 2026-11-11: 断面リストの階を選ばせるため、案件の階の名前を読む（DB の代役には無いので差し替える）
         async def fake_floor_names(db, project_id):
             return ["1F", "2F"]

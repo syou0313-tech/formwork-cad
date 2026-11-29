@@ -151,7 +151,7 @@ async def test_api_writes_the_convention_and_reports_subtotals(
     url = f"/api/projects/{project.id}/work-zones"
     before = (await client.get(url, cookies=auth_cookies)).json()
     assert before == {"configured": False, "spec": None, "errors": [], "split": None, "answered": False,
-                      "texts": None}
+                      "texts": None, "source": None}
     bad = await client.put(url, cookies=auth_cookies, json={**ZONE_BODY, "selected": "C"})
     assert bad.status_code == 422
     for method, kwargs in (("GET", {}), ("PUT", {"json": ZONE_BODY})):

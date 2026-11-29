@@ -146,6 +146,24 @@ class BatchImportService:
         all_warnings: list[dict] = []
         done = 0
 
+        # --- 0. 工区の図を先に読む（板 T-K0 の (2)・決定 24: 範囲を最初に決める）。案件に工区わけ・施工範囲の資料が
+        # あり、まだ読んでいない時だけ AI を呼び、人の答えの無い工区の決めごとの行を書く（最初の 1 問が出る）。
+        # 拾う工区は「両方」のまま書く（人が選ぶまで数量は変わらない）。失敗しても取込は続ける（理由は警告に残す）
+        work_zone_reading = None
+        try:
+            from src.services.reading.work_zone_figure import read_for_import as read_work_zones
+            await reporter.ensure_active()
+            work_zone_reading = await read_work_zones(db, project_id, ai, spend=spend, progress=reporter)
+        except TaskInactiveError:
+            await db.rollback()
+            raise
+        except Exception as e:  # noqa: BLE001 — 工区の図が読めなくても部材の取込は止めない
+            logger.exception("工区の図の読みに失敗")
+            await db.rollback()
+            all_warnings.append({"code": "W_WORK_ZONE_UNREAD", "severity": "review",
+                                 "message": f"工区の図を読めませんでした（{type(e).__name__}）。拾う工区の画面で"
+                                            "境を入れてください", "detail": {}})
+
         # --- 1. 符号表頁を先に読む（符号表ファーストの構造的保証） ---
         for p in schedule_pages:
             page_no = int(p["page"])
@@ -478,5 +496,9 @@ class BatchImportService:
                 "error_code": "E_BATCH_FINAL_CALC" if calc_error else None,
                 # 費用の上限で止めた頁（続きから読む材料）。止めていなければ None
                 "cost_limit": cost_limit,
+                # 取込の最初に読んだ工区の図（読まなかった時は None。全文は案件の設定 work_zone_reading）
+                "work_zone_reading": None if work_zone_reading is None else {
+                    "written": work_zone_reading.get("written"), "reason": work_zone_reading.get("reason"),
+                    "requests": sum(d.get("requests") or 0 for d in work_zone_reading.get("drawings") or [])},
             },
         }

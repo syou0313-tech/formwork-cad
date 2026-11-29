@@ -288,9 +288,11 @@ def _zone_rows(zone: dict | None, approved: bool = False) -> list[dict]:
     if not zone:
         return []
     texts = zone.get("texts") or {}
+    source = zone.get("source")       # AI が工区の図から読んだ仮の境の出どころ（人が答えるまで）
     if zone.get("errors") or not texts:
+        detail = "・".join(zone.get("errors") or []) or None
         return [_row(1, "work_zone", "scope", "工区の決めごとが読めません（拾う範囲を決め直してください）",
-                     detail="・".join(zone.get("errors") or []) or None, target="work_zone")]
+                     detail="。".join(t for t in (source, detail) if t) or None, target="work_zone")]
     if approved and not zone.get("answered"):
         # 確定済みの案件は答えられない（画面は 409 で断る）。答えの要る問いに数えず、今の範囲を知らせる
         return [_row(1, "work_zone", "scope", "拾う工区（施工の範囲）", state=INFO,
@@ -300,7 +302,8 @@ def _zone_rows(zone: dict | None, approved: bool = False) -> list[dict]:
                      detail=f"拾う範囲: {texts['selected']}・境をまたぐ部材: {texts['straddle']}",
                      target="work_zone")]
     return [_row(1, "work_zone", "scope", texts["question"],
-                 detail="答えるまでは、今の値で合計を出しています（仮）。範囲の外の部材は合計に入れません",
+                 detail="。".join(t for t in (source, "答えるまでは、今の値で合計を出しています（仮）。範囲の外の部材は"
+                                              "合計に入れません") if t),
                  recommended=f"{texts['selected']}・境をまたぐ部材は{texts['straddle']}", target="work_zone")]
 
 

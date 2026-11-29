@@ -1091,6 +1091,8 @@ export interface WorkZoneReport {
     /** 人が画面で答えた（無い＝読みや既定のまま。質問の一覧で「答えが要る」） */
     answered: boolean;
     texts: { question: string; selected: string; straddle: string } | null;
+    /** AI が工区の図から読んだ仮の境の出どころ（人が答えるまで。無ければ null） */
+    source?: string | null;
     total_formwork_area?: number | null;
 }
 export interface WorkZoneBody extends Omit<WorkZoneSpec, 'straddle'> { straddle?: string; reason?: string }

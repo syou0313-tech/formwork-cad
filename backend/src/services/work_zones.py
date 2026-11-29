@@ -456,8 +456,25 @@ def question_state(row) -> dict | None:
     if row is None:
         return None
     spec, errors = parse_spec(row.value)
-    return {"answered": spec is not None and row.decided_by is not None, "errors": errors,
-            "texts": question_texts(spec) if spec is not None else None}
+    answered = spec is not None and row.decided_by is not None
+    return {"answered": answered, "errors": errors,
+            "texts": question_texts(spec) if spec is not None else None,
+            "source": None if row.decided_by is not None else source_text(row.value)}
+
+
+def source_text(value: Any) -> str | None:
+    """AI が工区の図から読んだ仮の境の出どころの文（`reading/work_zone_figure.py` が書いた source。無ければ None）"""
+    source = value.get("source") if isinstance(value, Mapping) else None
+    if not isinstance(source, Mapping) or source.get("by") != "ai":
+        return None
+    text = f"AI が {source.get('filename') or '工区の資料'} の {source.get('page')} 頁の図から読んだ仮の境です"
+    if source.get("evidence"):
+        text += f"（見た所: {str(source['evidence'])[:120]}）"
+    if source.get("candidates"):
+        text += f"。ほかの頁に違う読みが {len(source['candidates'])} つあります"
+    if source.get("on_line"):
+        text += f"。図の境の線の上の部材の書き方: {str(source['on_line'])[:120]}"
+    return text
 
 
 # --- DB を読む所（読むだけ。sqlalchemy は呼ぶ時に読み込む＝上の関数は道具からも製品と同じ物を使える） ---
@@ -497,7 +514,8 @@ async def zone_report(db, project_id) -> dict:
     state = question_state(row)
     raw = row.value if row is not None else None
     spec, errors = parse_spec(raw) if row is not None else (None, [])
-    asked = {"answered": bool(state and state["answered"]), "texts": state["texts"] if state else None}
+    asked = {"answered": bool(state and state["answered"]), "texts": state["texts"] if state else None,
+             "source": state["source"] if state else None}
     if spec is None:
         return {"configured": raw is not None, "spec": raw, "errors": errors, "split": None, **asked}
     # 小計は工区で切る前の全部の部材から作る（拾う工区を選んでいても、両工区の小計を見せる）
