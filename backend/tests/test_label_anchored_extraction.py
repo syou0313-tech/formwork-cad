@@ -1555,3 +1555,98 @@ class TestWorkZoneWindow:
         assert both.label_calls == whole.label_calls and "work_zone_read" not in before["label_reading"]
         assert after["label_reading"]["work_zone_read"]["narrowed"] is False
         assert [m["name"] for m in after["members"]] == [m["name"] for m in before["members"]]
+
+
+class TestBeamEndsFromLabel:
+    """大梁・基礎梁の両端は、符号の文字の向きと位置・通り芯・支え（柱）からコードが決める（ER-DRW-36・決定 28）。
+
+    AI の答えた線の端は、どの区間かの手がかりにだけ使う。岐阜の基礎伏図では、Y 方向の基礎梁の両端を AI が直交する
+    梁の位置（通り芯から 1.0〜3.2m）に答え、画素から実寸に直されて長さが外れていた（描き方の知識 58）。
+    決まらない物（向きの食い違い・片側に支えが無い・同じ区間に符号が 2 つ・AI の端が別の通り芯に付く）は旗を立て、
+    今の AI の読みのまま置く"""
+
+    SCHEDULE = [*SCHEDULE, Row("G2", "GIR")]
+    ALL_COLUMNS = [{"x": x, "y": y} for x in ("X1", "X2", "X3") for y in ("Y1", "Y2")]
+
+    @staticmethod
+    def layout(columns):
+        return {"success": True, "model_used": "fake-model",
+                "grid_x": [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5}],
+                "grid_y": [{"label": "Y1", "py": Y1_PX / HEIGHT}, {"label": "Y2", "py": Y2_PX / HEIGHT}],
+                "columns": columns}
+
+    @staticmethod
+    def words(*extra):
+        return [w for w in plan_words() if w["text"] not in ("G1", "b1", "【S1】")] + list(extra)
+
+    async def extract(self, columns, words, answers):
+        ai = FakeAI(layout=self.layout(columns), answers=answers)
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(
+            words, schedule_types_by_symbol(self.SCHEDULE))
+        service = LabelAnchoredExtractionService(labels_per_request=150, concurrency=2)
+        result = await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats, ai, uuid4())
+        assert result["success"] is True
+        return {m["name"]: m for m in result["members"] if m["type"] == "GIR"}, result["label_reading"]
+
+    async def test_y_girder_whose_read_ends_miss_the_grid_takes_the_supports_on_both_sides(self):
+        # 縦書きの符号が X1 のすぐ脇。AI は両端を通り芯から 30 画素（1.26m）内側に答えた（吸着の幅 6 画素の外）
+        words = self.words(word("G1", 92, 528, w_px=10, h_px=30))
+        answers = {"G1": {"t": "GIR", "d": "Y", "a": [0.1, (Y1_PX - 30) / HEIGHT], "b": [0.1, (Y2_PX + 30) / HEIGHT]}}
+        girders, reading = await self.extract(self.ALL_COLUMNS, words, answers)
+        girder = girders["G1"]
+        # 端の並びは今までどおり画像の上から（Y2 が上）
+        assert (girder["direction"], girder["grid_x"], girder["from_grid"], girder["to_grid"]) == ("Y", "X1", "Y2", "Y1")
+        assert "length_m" not in girder, "長さは通り芯の寸法の差から（画素からの長さを入れない）"
+        evidence = girder["input_evidence"]
+        assert evidence["ends_from_label"] == {"grid": "X1", "from": "Y2", "to": "Y1", "read_ends_m": [4.74, 1.26]}
+        assert "end_check" not in evidence
+        assert reading["beam_ends_by_label"] == {"decided": 1, "changed": 1, "flags": {}}
+
+    async def test_intersection_without_a_column_is_not_a_beam_end(self):
+        # Y1 の X2 に柱が無い。符号は X1〜X2 の間だが、梁は柱のある X1〜X3 に架かる（通り芯の交点でも支えが無ければ切らない）
+        columns = [c for c in self.ALL_COLUMNS if c != {"x": "X2", "y": "Y1"}]
+        words = self.words(word("G1", 200, Y1_PX - 8))
+        answers = {"G1": {"t": "GIR", "d": "X", "a": [0.13, Y1_PX / HEIGHT], "b": [0.27, Y1_PX / HEIGHT]}}
+        girders, reading = await self.extract(columns, words, answers)
+        girder = girders["G1"]
+        assert (girder["grid_y"], girder["from_grid"], girder["to_grid"]) == ("Y1", "X1", "X3")
+        assert girder["relative_x"] == pytest.approx(-8.4) and "length_m" not in girder
+        assert reading["beam_ends_by_label"]["changed"] == 1
+
+    async def test_read_ends_on_the_supports_are_kept_and_counted_as_decided(self):
+        words = self.words(word("G1", 200, Y1_PX - 8))
+        answers = {"G1": {"t": "GIR", "d": "X", "a": [0.101, Y1_PX / HEIGHT], "b": [0.299, Y1_PX / HEIGHT]}}
+        girders, reading = await self.extract(self.ALL_COLUMNS, words, answers)
+        assert (girders["G1"]["from_grid"], girders["G1"]["to_grid"]) == ("X1", "X2")
+        assert "ends_from_label" not in girders["G1"]["input_evidence"]
+        assert reading["beam_ends_by_label"] == {"decided": 1, "changed": 0, "flags": {}}
+
+    @pytest.mark.parametrize(("columns", "extra", "answers", "flags"), [
+        # 片側に支えが無い（Y2 の X2・X3 に柱が無い）
+        ([{"x": "X1", "y": "Y1"}, {"x": "X3", "y": "Y1"}, {"x": "X1", "y": "Y2"}],
+         [word("G1", 400, Y2_PX - 8)],
+         {"G1": {"t": "GIR", "d": "X", "a": [0.33, Y2_PX / HEIGHT], "b": [0.47, Y2_PX / HEIGHT]}},
+         {"G1": "no_support_side"}),
+        # 符号は横書き（X 方向・Y1 から 0.84m）なのに、AI は縦の線に答えた
+        (None, [word("G1", 108, Y1_PX - 20)],
+         {"G1": {"t": "GIR", "d": "Y", "a": [0.1, (Y1_PX - 30) / HEIGHT], "b": [0.1, (Y2_PX + 30) / HEIGHT]}},
+         {"G1": "direction_disagrees"}),
+        # 柱の無い X2 をはさんで、同じ区間 X1〜X3 に符号が 2 つ（どちらの梁かを決めない）
+        ([c for c in ALL_COLUMNS if c != {"x": "X2", "y": "Y1"}],
+         [word("G1", 200, Y1_PX - 8), word("G2", 400, Y1_PX - 8)],
+         {"G1": {"t": "GIR", "d": "X", "a": [0.13, Y1_PX / HEIGHT], "b": [0.27, Y1_PX / HEIGHT]},
+          "G2": {"t": "GIR", "d": "X", "a": [0.33, Y1_PX / HEIGHT], "b": [0.47, Y1_PX / HEIGHT]}},
+         {"G1": "two_labels_in_span", "G2": "two_labels_in_span"}),
+        # AI の端は通り芯 X2 に付いているが、X2 に柱が無い（柱の読み落としか、受ける梁の疑い）
+        ([c for c in ALL_COLUMNS if c != {"x": "X2", "y": "Y1"}],
+         [word("G1", 200, Y1_PX - 8)],
+         {"G1": {"t": "GIR", "d": "X", "a": [0.101, Y1_PX / HEIGHT], "b": [0.299, Y1_PX / HEIGHT]}},
+         {"G1": "ends_disagree"}),
+    ])
+    async def test_beams_that_cannot_be_decided_keep_the_read_ends_and_are_flagged(
+            self, columns, extra, answers, flags):
+        girders, reading = await self.extract(columns or self.ALL_COLUMNS, self.words(*extra), answers)
+        assert {name: girders[name]["input_evidence"].get("end_check") for name in flags} == flags
+        assert all("ends_from_label" not in girders[name]["input_evidence"] for name in flags)
+        counted = reading["beam_ends_by_label"]
+        assert counted["decided"] == 0 and sum(counted["flags"].values()) == len(flags)

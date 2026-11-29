@@ -107,6 +107,9 @@ LABEL_NEAR_MEMBER = 0.018
 LABEL_GRID_REACH = 0.010
 # 符号の文字から芯の通りを決める梁の種類（大梁・基礎梁。小梁は通り芯の間を走るのが普通）
 LABEL_SNAP_TYPES = ("GIR", "FGB")
+# 大梁・基礎梁の両端を符号の文字から決める時の、文字から載る通り芯までの距離の上限（実寸 m。ER-DRW-36・決定 28）。
+# これより離れた符号は、どの通りの梁かを決めずに今の AI の読みと確かめへ回す
+LABEL_END_REACH_M = 2.5
 
 
 def _provisional_default_slab(candidates: list[dict[str, str]] | None,
@@ -980,13 +983,79 @@ class LabelAnchoredExtractionService:
         pad = 0.004
         label_reach = LABEL_GRID_REACH * max(width_px, height_px)
         beams_on_grid_by_label = 0
+        # 大梁・基礎梁の両端を符号の文字・通り芯・支え（柱）から決める（ER-DRW-36・決定 28）。決めた本数と、
+        # 決めずに今の AI の読みに回した本数（旗の種類ごと）
+        beam_ends_decided = 0
+        beam_ends_changed = 0
+        beam_end_flags: dict[str, int] = {}
+        supports = set(seen_columns)    # 柱の答えがある交点（鉄骨の柱・工区の外の柱も支え）
+
+        def label_span(label: PlanLabel) -> tuple[str, GridLine, GridLine, GridLine] | str:
+            """符号の文字から、梁の向き・載る通り芯・両端の支えの通り芯を返す。決まらない時は旗の種類（文字）を返す。
+
+            向きは文字の向き（縦書き＝Y 方向）。載る通り芯は、文字に一番近い向きの合う通り芯（LABEL_END_REACH_M 以内）。
+            両端は、その通りの上で文字をはさむ隣どうしの、柱のある交点（柱の無い交点は越える）"""
+            direction = "Y" if label.vertical else "X"
+            if direction == "X":
+                runs, alongs, run_px, along_px, to_world = y_lines, x_lines, label.y * height_px, label.x * width_px, world_y
+            else:
+                runs, alongs, run_px, along_px, to_world = x_lines, y_lines, label.x * width_px, label.y * height_px, world_x
+            run = min(runs, key=lambda line: (abs(line.pixel - run_px), line.label), default=None)
+            if run is None or abs(to_world(run_px) - run.position) > LABEL_END_REACH_M:
+                return "label_far_from_grid"
+
+            def held(line: GridLine) -> bool:
+                return ((line.label, run.label) if direction == "X" else (run.label, line.label)) in supports
+
+            lower = [line for line in alongs if line.pixel < along_px and held(line)]
+            upper = [line for line in alongs if line.pixel > along_px and held(line)]
+            if not lower or not upper:
+                return "no_support_side"
+            return (direction, run, max(lower, key=lambda line: line.pixel), min(upper, key=lambda line: line.pixel))
+
+        # 同じ区間に大梁・基礎梁の符号が 2 つある時は、どちらの梁かを決めない（両方に旗）
+        span_labels: dict[tuple[str, str, str, str], int] = {}
+        label_spans: dict[int, tuple[str, GridLine, GridLine, GridLine] | str] = {}
+        for label in labels:
+            if label.index in column_labels or is_small_beam_symbol(label.symbol):
+                continue
+            answer = answers.get(label.index)
+            if self._answer_state(label, answer, image_size) != "member":
+                continue
+            if self._member_type(label, str(answer.get("t") or "").upper()) not in LABEL_SNAP_TYPES:
+                continue
+            span = label_span(label)
+            label_spans[label.index] = span
+            if not isinstance(span, str):
+                key = (span[0], span[1].label, span[2].label, span[3].label)
+                span_labels[key] = span_labels.get(key, 0) + 1
+
+        def ends_by_label(label: PlanLabel, direction: str, on_line: GridLine | None, line_px: float,
+                          across_lines: list[GridLine], first: GridLine | None,
+                          last: GridLine | None) -> tuple[GridLine, GridLine, GridLine] | str:
+            """符号から決めた通りと両端。AI の読みと食い違う・決まらない時は旗の種類を返す（今の AI の読みのまま置く）"""
+            span = label_spans.get(label.index, "label_far_from_grid")
+            if isinstance(span, str):
+                return span
+            label_direction, run, low, high = span
+            if label_direction != direction:
+                return "direction_disagrees"
+            if span_labels.get((label_direction, run.label, low.label, high.label), 0) > 1:
+                return "two_labels_in_span"
+            nearest_to_line = min(across_lines, key=lambda line: (abs(line.pixel - line_px), line.label), default=None)
+            if (on_line or nearest_to_line) is None or (on_line or nearest_to_line).label != run.label:
+                return "line_disagrees"
+            # AI の端が通り芯に付いていて、それが支えと違う（柱の読み落とし・受ける梁の疑い）時は決めない
+            if (first is not None and first.label != low.label) or (last is not None and last.label != high.label):
+                return "ends_disagree"
+            return run, low, high
 
         def place_line(base: dict[str, Any], a: tuple[float, float], b: tuple[float, float],
                        label: PlanLabel | None = None) -> bool:
             """梁・壁の両端（画像上の位置）から、通り芯上の位置・長さ・図面の上の枠を base に入れる。短すぎれば False。
 
             label を渡すと（両端が通りに付いた大梁・基礎梁）、線が吸着の幅で通り芯に付かない時に符号の文字から芯の通りを決める"""
-            nonlocal beams_on_grid_by_label
+            nonlocal beams_on_grid_by_label, beam_ends_decided, beam_ends_changed
             ax, ay, bx, by = a[0] * width_px, a[1] * height_px, b[0] * width_px, b[1] * height_px
             direction = "X" if abs(ax - bx) >= abs(ay - by) else "Y"
             if direction == "X":
@@ -1001,6 +1070,25 @@ class LabelAnchoredExtractionService:
                 return False
             on_line = self._snap(across, across_lines, tolerance)
             first, last = self._snap(start, along_lines, tolerance), self._snap(end, along_lines, tolerance)
+            if label is not None:
+                decided = ends_by_label(label, direction, on_line, across, across_lines, first, last)
+                if isinstance(decided, str):
+                    beam_end_flags[decided] = beam_end_flags.get(decided, 0) + 1
+                    base["input_evidence"]["end_check"] = decided
+                else:
+                    run, low, high = decided
+                    beam_ends_decided += 1
+                    if first is None or last is None:
+                        # AI の端の位置は区間の手がかりだけにし、両端は支えの通り芯にする（AI の読んだ端は残す）
+                        beam_ends_changed += 1
+                        base["input_evidence"]["ends_from_label"] = {
+                            "grid": run.label, "from": low.label, "to": high.label,
+                            "read_ends_m": [round(to_world_along(start), 3), round(to_world_along(end), 3)]}
+                    if on_line is None:
+                        beams_on_grid_by_label += 1
+                        base["input_evidence"]["grid_from_label"] = {
+                            "grid": run.label, "read_offset_m": round(to_world_across(across) - run.position, 3)}
+                    on_line, first, last = run, low, high
             if (on_line is None and label is not None and first is not None and last is not None
                     and first.label != last.label):
                 label_px = label.y * height_px if direction == "X" else label.x * width_px
@@ -1212,6 +1300,10 @@ class LabelAnchoredExtractionService:
             "beam_tops_from_notes": beam_tops_from_notes, "beam_tops_special": beam_tops_special,
             # 線が吸着の幅で通り芯に付かず、符号の文字から芯の通りを決めた大梁・基礎梁の本数（計画 §17）
             "beams_on_grid_by_label": beams_on_grid_by_label,
+            # 両端を符号の文字・通り芯・柱から決めた大梁・基礎梁（ER-DRW-36）。changed は AI の端が通り芯に付かず、
+            # 支えの通り芯にした本数。flags は決めずに今の AI の読みのまま置いた本数（旗の種類ごと）
+            "beam_ends_by_label": {"decided": beam_ends_decided, "changed": beam_ends_changed,
+                                   "flags": dict(sorted(beam_end_flags.items()))},
             "default_levels": default_levels,
             # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
             "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}
