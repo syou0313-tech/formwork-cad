@@ -387,7 +387,9 @@ async def test_quantity_answer_response_carries_the_stale_note(
     beams = _ring(floor)
     east = next(b for b in beams if b.name == "FG-E")
     east.pos_z, east.height = (-0.65 - 1.5 / 2), 1.5
-    candidate = _box(floor, "SLB", "FS1", 10.0, 14.0, 10.0, 14.0, -0.6, -0.4)   # 離れた底盤の候補（底面が未回答）
+    # 離れた底盤の候補（底面が未回答・候補の理由は「最も低い床板」）。記号 FS の床板は 2026-11-30 から既定で底盤になり
+    # 候補に出ない（決定 27・test_base_slab_defaults.py）ので、名前は手がかりの無い S1 にした（試すことは同じ）
+    candidate = _box(floor, "SLB", "S1", 10.0, 14.0, 10.0, 14.0, -0.6, -0.4)
     await _geometry(db, project, [column, candidate] + beams)
     watch = (await client.get(f"/api/projects/{project.id}/watch", cookies=auth_cookies)).json()
     assert watch["overcount"]["items"] and watch["overcount"]["stale"] is False
