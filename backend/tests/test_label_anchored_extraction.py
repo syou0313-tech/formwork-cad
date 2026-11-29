@@ -656,6 +656,57 @@ class TestSlabsFromBays:
         assert unnamed[0]["confidence"] == 0.4
         assert result["label_reading"]["slabs_without_symbol"] == 1
 
+    @staticmethod
+    def _two_notes(other):
+        """既定の床板の注記が 2 通りある頁（本体の注記 S1 と、別の小さな図の注記）"""
+        words = [w for w in frame_words() if "スラブは" not in w["text"]]
+        return words + [word("6.耐圧スラブはS1とする。", 800, 760, w_px=200),
+                        word(f"3.耐圧スラブは、{other}とする。", 800, 40, w_px=200)]
+
+    async def test_two_default_notes_take_the_one_of_the_bay_labels_provisionally(self):
+        """2 通りの既定の注記は決めないが、区画の中の床板の符号（【S1】）と同じ系統の注記を仮に採る（決定 22・ER-DRW-04）"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = self._two_notes("FS30")
+        notes = plan_notes(words)
+        assert notes["default_slab"] is None
+        assert [c["symbol"] for c in notes["default_slab_candidates"]] == ["FS30", "S1"], "頁の上から読んだ順"
+        result = await _extract(FakeAI(answers=FRAME_ANSWERS), words=words, plan_notes=notes)
+        right = max((m for m in result["members"] if m["type"] == "SLB"), key=lambda m: m["relative_x"])
+        assert right["name"] == "S1" and right["confidence"] == 0.4, "仮の既定は確からしさを下げる"
+        assert "name" not in right["input_evidence"]["unresolved_fields"]
+        mark = right["input_evidence"]["default_slab"]
+        assert mark["provisional"] is True and mark["candidates"] == ["FS30", "S1"]
+        assert mark["source_text"] == "耐圧スラブはS1とする" and right["input_evidence"]["source_text"] == mark["source_text"]
+        reading = result["label_reading"]
+        assert reading["default_slab_symbol"] == "S1" and reading["default_slab_provisional"]["symbol"] == "S1"
+        assert reading["slabs_default_symbol"] == 1
+
+    async def test_two_default_notes_with_no_matching_label_stay_unnamed(self):
+        """区画の符号と同じ系統の注記が無い時は採らない（今までどおり符号未入力で人が決める）"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = [w for w in self._two_notes("S9") if w["text"] != "6.耐圧スラブはS1とする。"] + [
+            word("6.耐圧スラブはS7とする。", 800, 760, w_px=200)]
+        result = await _extract(FakeAI(answers=FRAME_ANSWERS), words=words, plan_notes=plan_notes(words))
+        right = max((m for m in result["members"] if m["type"] == "SLB"), key=lambda m: m["relative_x"])
+        assert right["name"] == "符号未入力" and "default_slab" not in right["input_evidence"]
+        assert "default_slab_provisional" not in result["label_reading"]
+
+    def test_provisional_default_needs_exactly_one_matching_note(self):
+        from types import SimpleNamespace
+
+        from src.services.label_anchored_extraction_service import _provisional_default_slab
+
+        notes = [{"symbol": "FS30", "source_text": "a"}, {"symbol": "FS65", "source_text": "b"}]
+        labelled = {0: [(SimpleNamespace(symbol="FS65A"), None)], 1: [(SimpleNamespace(symbol="FS45"), None)]}
+        assert _provisional_default_slab(notes, labelled)[0]["symbol"] == "FS65", "FS65A は FS65 の系統"
+        both = [{"symbol": "FS65", "source_text": "a"}, {"symbol": "FS65A", "source_text": "b"}]
+        assert _provisional_default_slab(both, labelled) == (None, None), "2 つとも合えば決めない"
+        assert _provisional_default_slab([{"symbol": "FS6", "source_text": "a"}, notes[0]], labelled) == (None, None), \
+            "後ろが英字だけの時だけ同じ系統（FS6 と FS65A は違う）"
+        assert _provisional_default_slab(notes[:1], labelled) == (None, None), "候補が 1 つなら注記の既定のまま（ここは通らない）"
+
     async def test_bay_with_stair_or_void_text_is_not_a_slab(self):
         from src.services.drawing_text_reading import plan_notes
 

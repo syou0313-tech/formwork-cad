@@ -109,6 +109,32 @@ LABEL_GRID_REACH = 0.010
 LABEL_SNAP_TYPES = ("GIR", "FGB")
 
 
+def _provisional_default_slab(candidates: list[dict[str, str]] | None,
+                              labelled: dict[int, list[tuple[Any, Any]]]) -> tuple[dict[str, str] | None, dict[str, Any] | None]:
+    """既定の床板の注記が頁に 2 通りある時（別の小さな図の注記・ER-DRW-04）に、この伏図の既定として仮に採る 1 つ（決定 22）。
+
+    この伏図の区画の中に書かれた床板の符号と同じ系統（同じ符号か、後ろに英字だけが付いた符号。FS65 と FS65A）の
+    注記が 1 つだけの時、それを仮に採る。区画の外（別の小さな図）の符号は見ない。合う注記が 0 か 2 つ以上なら採らない
+    （今までどおり符号の無い床板にして人が決める）。戻り値は (採った既定, 部材と取込の記録に残す仮の印)。
+    """
+    if not candidates or len(candidates) < 2:
+        return None, None
+    symbols = {str(label.symbol).upper() for found in labelled.values() for label, _ in found if label.symbol}
+
+    def same_family(symbol: str) -> bool:
+        head = symbol.upper()
+        return any(text == head or (text.startswith(head) and text[len(head):].isalpha()) for text in symbols)
+
+    matched = [item for item in candidates if same_family(item["symbol"])]
+    if len(matched) != 1:
+        return None, None
+    chosen = matched[0]
+    return chosen, {
+        "provisional": True, "symbol": chosen["symbol"], "source_text": chosen["source_text"],
+        "candidates": [item["symbol"] for item in candidates],
+        "reason": "注記が 2 通りあり、区画の中の床板の符号と同じ系統の注記を仮に採った（確かめ待ち）"}
+
+
 @dataclass(frozen=True)
 class PlanLabel:
     """図面に書かれた部材の符号 1 つ（PDF の文字から）"""
@@ -679,7 +705,12 @@ class LabelAnchoredExtractionService:
                 void_texts.setdefault(region, set()).add(text)
 
         default = (plan_notes or {}).get("default_slab") or None
+        provisional = None
+        if default is None:
+            default, provisional = _provisional_default_slab((plan_notes or {}).get("default_slab_candidates"), labelled)
         info["default_slab_symbol"] = default["symbol"] if default else None
+        if provisional is not None:
+            info["default_slab_provisional"] = provisional
         for region, parts in sorted(regions.items()):
             found = labelled.get(region, [])
             symbols = {label.symbol for label, _ in found}
@@ -704,6 +735,9 @@ class LabelAnchoredExtractionService:
             elif default:
                 name, source, unresolved, confidence = default["symbol"], default["source_text"], [], 0.5
                 extra = {}
+                if provisional is not None:
+                    # 仮に採った既定（決定 22）: 出どころ・理由・候補を部材に残し、確からしさを下げる
+                    confidence, extra = 0.4, {"default_slab": provisional}
             else:
                 name, source, unresolved, confidence = UNNAMED_SLAB, None, ["name"], 0.4
                 extra = {}

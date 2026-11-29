@@ -335,7 +335,9 @@ def page_symbols(words: list[dict[str, Any]] | None) -> tuple[dict[str, int], li
 
 # ---------------------------------------------------------------------------- 伏図の注記の既定
 _SYMBOL_IN_NOTE = r"([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})"
-_DEFAULT_SLAB = re.compile(r"(?<![A-Za-z一-龥ぁ-んァ-ヶ])スラブは、?" + _SYMBOL_IN_NOTE + r"とする")
+# 「耐圧スラブは、FS65とする」「基礎スラブはFS45とする」も基礎伏図の既定（ER-DRW-04・ER-DRW-18。2026-11-30 まで
+# 直前の漢字で読まず、岐阜の基礎伏図の符号の無い 32 区画が厚さ無しで外れていた）。片持・デッキ・土間のスラブは既定でない
+_DEFAULT_SLAB = re.compile(r"(?<![A-Za-z一-龥ぁ-んァ-ヶ])(?:基礎耐圧|耐圧|基礎)?スラブは、?" + _SYMBOL_IN_NOTE + r"とする")
 _DEFAULT_WALL = re.compile(r"(?<![A-Za-z一-龥ぁ-んァ-ヶ])壁は、?" + _SYMBOL_IN_NOTE + r"とする")
 _FL_OFFSET = r"([0-9A-Z]{1,3})FL([+\-±]\d[\d,]*)?"
 # 「3.大梁および小梁天端は、2FL-10とする。」。鉄骨梁の天端は RC の梁の決まりではないので読まない
@@ -374,6 +376,7 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
     by_value は符号の後ろの丸括弧の数（「B1(-100)」）の基準。注記がある時だけ入る（floor: "" はその階の FL、
     None は FL でない基準〈SGL など〉）。
     同じ決まりが 2 通りに書かれている時（別の小さな図の注記など）は、その決まりを None にする（どちらか決められない）。
+    既定の床板が 2 通りの時だけ、候補を "default_slab_candidates" に入れる（書かれた順）。
     """
     slabs: dict[str, str] = {}
     walls: dict[str, str] = {}
@@ -418,7 +421,11 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
         datum, source = next(iter(values.items()))
         fl = _FL_DATUM.fullmatch(datum)
         beam_top["by_value"] = {"floor": _floor_of(fl), "source_text": source}
-    return {"default_slab": single(slabs), "default_wall": single(walls), "beam_top": beam_top}
+    notes: dict[str, Any] = {"default_slab": single(slabs), "default_wall": single(walls), "beam_top": beam_top}
+    if len(slabs) > 1:
+        # 2 通りに書かれた既定の床板（別の小さな図の注記など）は決めない。候補は残し、読取が仮に採るかを決める（決定 22）
+        notes["default_slab_candidates"] = [{"symbol": symbol, "source_text": source} for symbol, source in slabs.items()]
+    return notes
 
 
 def beam_top_for(notes: dict[str, Any] | None, label_text: str, floor_name: str | None) -> dict[str, Any] | None:

@@ -206,6 +206,25 @@ class TestPlanNotes:
         assert notes["default_slab"] is None and notes["beam_top"]["default"] is None
         assert notes["default_wall"]["symbol"] == "W18" and notes["beam_top"]["by_bracket"]["】"]["value_m"] == -0.5
 
+    @pytest.mark.parametrize("text, symbol", [
+        ("6.耐圧スラブはFS65とする。", "FS65"), ("3.耐圧スラブは、FS30とする。", "FS30"),
+        ("基礎スラブは、FS45とする。", "FS45"),
+    ])
+    def test_pressure_slab_note_is_the_default_of_a_foundation_plan(self, text, symbol):
+        """基礎伏図の「耐圧スラブは〜とする」も既定の床板（ER-DRW-04・ER-DRW-18。2026-11-30 まで読まなかった）"""
+        assert plan_notes([note(text, 0.5, 0.5)])["default_slab"]["symbol"] == symbol
+
+    def test_slab_on_grade_note_is_not_a_default(self):
+        assert plan_notes([note("土間スラブは、DS15とする。", 0.5, 0.5)])["default_slab"] is None
+
+    def test_two_default_slab_notes_keep_both_candidates(self):
+        """2 通りに書かれた既定の床板は決めないが、候補を書かれた順に残す（読取が仮に採るか決める・決定 22）"""
+        notes = plan_notes([note("3.耐圧スラブは、FS30とする。", 0.9, 0.4), note("6.耐圧スラブはFS65とする。", 0.9, 0.6)])
+        assert notes["default_slab"] is None
+        assert notes["default_slab_candidates"] == [
+            {"symbol": "FS30", "source_text": "耐圧スラブは、FS30とする"},
+            {"symbol": "FS65", "source_text": "耐圧スラブはFS65とする"}]
+
     def test_same_rule_repeated_is_still_one_rule(self):
         notes = plan_notes(plan_note_words([note("5.スラブは、S15とする。", 0.3, 0.3)]))
         assert notes["default_slab"]["symbol"] == "S15"
