@@ -16,7 +16,8 @@
 
 拾う工区を 1 つ選んだ時は、合計に入れる所（calculation_service・quantity_read_service・estimation_service）が
 Selection の取り分を使う（範囲外は 0・またぐ部材は按分・位置が読めない部材は全部を仮で入れる）。
-読む頁を範囲に絞る・最初の 1 問・AI が工区の図を読むは板 T-K0 の次のまとまり。
+最初の 1 問は question_texts・question_state（質問の一覧の段 1 の先頭）。読む頁を範囲に絞る・AI が工区の図を読むは
+板 T-K0 の次のまとまり。
 """
 from __future__ import annotations
 
@@ -403,17 +404,67 @@ async def load_selection(db, project_id) -> tuple[Selection | None, dict | None]
     return selection, {**selection.summary(), "errors": []}
 
 
+# --- 取込の最初の 1 問（板 T-K0 の (3) の 3 まとまり目・決定 24 の例外・2026-11-29） ---
+# 工区の決めごとがある現場だけで聞く（行が無い＝工区の図が無い現場では聞かない）。人が画面で答えるまで（decided_by が
+# 無い＝AI の読み・既定のまま）は「答えが要る」。答えは同じ決めごとの行に残り、合計（Selection）に効く。
+STRADDLE_LABELS = {STRADDLE_PRORATE: "境で切って、境に直交する長さで分ける（境の線の上の柱・梁は半分ずつ）"}
+SELECT_BOTH_LABEL = "両方"
+
+
+def zone_label(name: str) -> str:
+    """画面と帳票の工区の呼び名（「A」→「A 工区」。名前に工区が入っていればそのまま）"""
+    return name if "工区" in name else f"{name} 工区"
+
+
+def selected_label(spec: ZoneSpec) -> str:
+    if spec.selected == SELECT_BOTH:
+        return f"{SELECT_BOTH_LABEL}（{'・'.join(zone_label(name) for name, _ in spec.zones)}）"
+    toward = dict(spec.zones)[spec.selected]
+    return f"{zone_label(spec.selected)}（境 {spec.grid} より {toward} 側）"
+
+
+def question_texts(spec: ZoneSpec) -> dict:
+    """使う人への問いの文（画面・質問の一覧で同じ文を使う）"""
+    names = [name for name, _ in spec.zones]
+    sides = "・".join(f"{zone_label(name)}は {spec.grid} より {toward} 側" for name, toward in spec.zones)
+    return {
+        "question": (f"この現場は {zone_label(names[0])}・{zone_label(names[1])}に分かれています（境は {spec.grid}・"
+                     f"{sides}）。拾うのはどちらですか（{names[0]}・{names[1]}・{SELECT_BOTH_LABEL}）。"
+                     "境の線の上の部材はどう扱いますか"),
+        "selected": selected_label(spec),
+        "straddle": STRADDLE_LABELS.get(spec.straddle, spec.straddle),
+    }
+
+
+def question_state(row) -> dict | None:
+    """質問の一覧の 1 行の材料。row は現場の決めごとの行（無ければ None＝聞かない）"""
+    if row is None:
+        return None
+    spec, errors = parse_spec(row.value)
+    return {"answered": spec is not None and row.decided_by is not None, "errors": errors,
+            "texts": question_texts(spec) if spec is not None else None}
+
+
 # --- DB を読む所（読むだけ。sqlalchemy は呼ぶ時に読み込む＝上の関数は道具からも製品と同じ物を使える） ---
 
-async def load_spec(db, project_id) -> tuple[ZoneSpec | None, list[str], dict | None]:
-    """案件の工区の決めごと（現場の決めごとの鍵 work_zone）。行が無ければ (None, [], None)＝工区を分けない"""
+async def load_row(db, project_id):
+    """案件の工区の決めごとの行（現場の決めごとの鍵 work_zone）。無ければ None"""
     from sqlalchemy import select
 
     from src.db.models import EstimatingConvention
 
-    row = (await db.execute(select(EstimatingConvention).where(
+    return (await db.execute(select(EstimatingConvention).where(
         EstimatingConvention.project_id == project_id, EstimatingConvention.scope == "project",
         EstimatingConvention.key == CONVENTION_KEY))).scalar_one_or_none()
+
+
+async def load_question(db, project_id) -> dict | None:
+    return question_state(await load_row(db, project_id))
+
+
+async def load_spec(db, project_id) -> tuple[ZoneSpec | None, list[str], dict | None]:
+    """案件の工区の決めごと。行が無ければ (None, [], None)＝工区を分けない"""
+    row = await load_row(db, project_id)
     if row is None:
         return None, [], None
     spec, errors = parse_spec(row.value)
@@ -427,9 +478,13 @@ async def zone_report(db, project_id) -> dict:
     from src.services.calculation_service import CalculationService
     from src.services.grid_positions import load_grids
 
-    spec, errors, raw = await load_spec(db, project_id)
+    row = await load_row(db, project_id)
+    state = question_state(row)
+    raw = row.value if row is not None else None
+    spec, errors = parse_spec(raw) if row is not None else (None, [])
+    asked = {"answered": bool(state and state["answered"]), "texts": state["texts"] if state else None}
     if spec is None:
-        return {"configured": raw is not None, "spec": raw, "errors": errors, "split": None}
+        return {"configured": raw is not None, "spec": raw, "errors": errors, "split": None, **asked}
     # 小計は工区で切る前の全部の部材から作る（拾う工区を選んでいても、両工区の小計を見せる）
     calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False,
                                                                       apply_work_zone=False)
@@ -440,6 +495,6 @@ async def zone_report(db, project_id) -> dict:
              "box": wkt_box(detail.get("geometry_wkt"))} for detail in calculation.get("details") or []]
     split = split_members(rows, spec, await load_grids(db, project_id))
     split.pop("members")
-    return {"configured": True, "spec": spec.to_json(), "errors": [], "split": split,
+    return {"configured": True, "spec": spec.to_json(), "errors": [], "split": split, **asked,
             "total_formwork_area": calculation.get("total_formwork_area"),
             "completion": calculation.get("completion")}

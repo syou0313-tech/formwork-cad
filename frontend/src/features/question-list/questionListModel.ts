@@ -13,11 +13,13 @@ export const STATE_LABELS: Record<QuestionState, string> = {
 };
 
 /** この一覧から直接開ける画面（ストアが開閉を持つ物と、読取の確認の頁） */
-export type DirectTarget = 'calculation_settings' | 'watch' | 'wall_questions' | 'reading_review' | 'calculate';
+export type DirectTarget =
+    'work_zone' | 'calculation_settings' | 'watch' | 'wall_questions' | 'reading_review' | 'calculate';
 export const DIRECT_TARGETS: ReadonlySet<QuestionTarget> = new Set<QuestionTarget>(
-    ['calculation_settings', 'watch', 'wall_questions', 'reading_review', 'calculate']);
+    ['work_zone', 'calculation_settings', 'watch', 'wall_questions', 'reading_review', 'calculate']);
 
 export const OPEN_LABELS: Record<DirectTarget, string> = {
+    work_zone: '拾う工区を選ぶ',
     calculation_settings: '積算の設定を開く',
     watch: '見落としの疑いを開く',
     wall_questions: '壁の質問を開く',

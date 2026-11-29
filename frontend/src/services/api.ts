@@ -1011,14 +1011,15 @@ export const wallAnswersApi = {
 export type QuestionState = 'open' | 'default' | 'done' | 'info';
 export type QuestionTarget =
     | 'calculation_settings' | 'watch' | 'wall_questions' | 'reading_review' | 'readiness' | 'import_wizard'
-    | 'calculate' | 'approval' | 'drawing_coverage' | 'floor_settings';
+    | 'calculate' | 'approval' | 'drawing_coverage' | 'floor_settings' | 'work_zone';
 export interface QuestionRow {
     id: string;
     stage: number;
     stage_title: string;
     member: string | null;
     member_title: string | null;
-    source: 'settings' | 'floors' | 'readiness' | 'scope' | 'watch' | 'walls' | 'coverage' | 'reading' | 'approval';
+    source: 'work_zone' | 'settings' | 'floors' | 'readiness' | 'scope' | 'watch' | 'walls' | 'coverage' | 'reading'
+        | 'approval';
     key: string;
     title: string;
     detail: string | null;
@@ -1045,6 +1046,53 @@ export interface QuestionList {
 export const questionListApi = {
     get: async (projectId: string): Promise<QuestionList> =>
         (await api.get<QuestionList>(`/api/projects/${projectId}/questions`)).data,
+};
+
+// 工区（施工の範囲・板 T-K0・決定 24・2026-11-29）。境の通り芯と、工区ごとの側の通り芯・拾う工区・境をまたぐ部材の扱い。
+// 決めごとは案件の現場の決めごと（鍵 work_zone）に残る。拾う工区を選ぶと、画面と帳票の合計が範囲だけになる（計算し直さない）
+export type WorkZoneAxis = 'X' | 'Y';
+export interface WorkZoneSide { name: string; toward: string }
+export interface WorkZoneSpec {
+    axis: WorkZoneAxis;
+    grid: string;
+    zones: [WorkZoneSide, WorkZoneSide];
+    /** 拾う工区の名前か 'both' */
+    selected: string;
+    straddle: string;
+}
+export interface WorkZoneSubtotal {
+    name: string; area_m2: number; volume_m3: number; members: number; inside_members: number;
+    share_area_m2: number; provisional_area_m2: number;
+}
+export interface WorkZoneSplit {
+    both: { area_m2: number; volume_m3: number; members: number };
+    zones: WorkZoneSubtotal[];
+    straddle: { members: number; area_m2: number; volume_m3: number };
+    unplaced: { members: number; area_m2: number; volume_m3: number; reasons: Record<string, number> };
+    sum_minus_both_m2: number;
+    selected: string;
+    selected_area_m2: number;
+    selected_settled: boolean;
+}
+export interface WorkZoneReport {
+    /** 工区の決めごとがある（無い＝工区を分けない現場） */
+    configured: boolean;
+    spec: WorkZoneSpec | Record<string, unknown> | null;
+    /** 決めごとが読めない理由（読めない時は合計を両方のままにしている） */
+    errors: string[];
+    split: WorkZoneSplit | null;
+    /** 人が画面で答えた（無い＝読みや既定のまま。質問の一覧で「答えが要る」） */
+    answered: boolean;
+    texts: { question: string; selected: string; straddle: string } | null;
+    total_formwork_area?: number | null;
+}
+export interface WorkZoneBody extends Omit<WorkZoneSpec, 'straddle'> { straddle?: string; reason?: string }
+export const workZonesApi = {
+    get: async (projectId: string): Promise<WorkZoneReport> =>
+        (await api.get<WorkZoneReport>(`/api/projects/${projectId}/work-zones`)).data,
+    /** 形の誤りは 422 と日本語の理由（「／」区切り）。承認済みの案件は 409 */
+    put: async (projectId: string, body: WorkZoneBody): Promise<WorkZoneReport> =>
+        (await api.put<WorkZoneReport>(`/api/projects/${projectId}/work-zones`, body)).data,
 };
 
 // 補助項目の上書き API（2026-08-03 段階3-3）

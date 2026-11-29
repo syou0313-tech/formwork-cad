@@ -285,6 +285,9 @@ interface ProjectState {
     // 質問の一覧（C4・2026-11-22）。ヘッダーの「その他」から開き、行から今ある画面へ移る
     questionListOpen: boolean;
     setQuestionListOpen: (open: boolean) => void;
+    // 工区（施工の範囲）の画面（板 T-K0・2026-11-29）。質問の一覧の最初の問いとヘッダーの「その他」から開く
+    workZoneOpen: boolean;
+    setWorkZoneOpen: (open: boolean) => void;
     // 図面一括取込の画面（2026-11-24）。サイドバー・次の一手・部材 0 件の案内から開く。drawingId はその図面の続きから
     importWizardOpen: boolean;
     importWizardDrawingId: string | null;
@@ -1066,6 +1069,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 // 別の案件へ移ったら、前の案件の積算の設定・見落としの疑いの画面を開いたままにしない
                 set({
                     calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, questionListOpen: false,
+                    workZoneOpen: false,
                     importWizardOpen: false, importWizardDrawingId: null, nextStep: null,
                 });
             }
@@ -1444,6 +1448,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         setWallQuestionsOpen: (open) => set({ wallQuestionsOpen: open }),
         questionListOpen: false,
         setQuestionListOpen: (open) => set({ questionListOpen: open }),
+        workZoneOpen: false,
+        setWorkZoneOpen: (open) => set({ workZoneOpen: open }),
         importWizardOpen: false,
         importWizardDrawingId: null,
         openImportWizard: (drawingId) => set({ importWizardOpen: true, importWizardDrawingId: drawingId ?? null }),

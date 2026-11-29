@@ -42,6 +42,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const setWatchOpen = useProjectStore(s => s.setWatchOpen);
     const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
+    const setWorkZoneOpen = useProjectStore(s => s.setWorkZoneOpen);
     const [data, setData] = useState<QuestionList | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -72,7 +73,8 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
 
     /** 今ある画面へ移る（一覧は閉じる。戻る時は「その他」から開き直す） */
     const go = (row: QuestionRow) => {
-        if (row.target === 'calculation_settings') setCalculationSettingsOpen(true);
+        if (row.target === 'work_zone') setWorkZoneOpen(true);
+        else if (row.target === 'calculation_settings') setCalculationSettingsOpen(true);
         else if (row.target === 'watch') setWatchOpen(true);
         else if (row.target === 'wall_questions') setWallQuestionsOpen(true);
         else if (row.target === 'calculate') onRunCalculation?.();

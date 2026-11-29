@@ -282,6 +282,28 @@ def _approval_row(readiness: dict, approved: bool) -> dict:
                 detail=f"承認の前に解決が要る項目 {blockers} 件", target="approval", level="blocker")
 
 
+def _zone_rows(zone: dict | None, approved: bool = False) -> list[dict]:
+    """工区（施工の範囲・決定 24）。工区の決めごとがある現場だけで、段 1 の最初に聞く（範囲で拾う物が変わるため・
+    「質問は最後」の例外）。行が無い現場（工区の図が無い）では聞かない"""
+    if not zone:
+        return []
+    texts = zone.get("texts") or {}
+    if zone.get("errors") or not texts:
+        return [_row(1, "work_zone", "scope", "工区の決めごとが読めません（拾う範囲を決め直してください）",
+                     detail="・".join(zone.get("errors") or []) or None, target="work_zone")]
+    if approved and not zone.get("answered"):
+        # 確定済みの案件は答えられない（画面は 409 で断る）。答えの要る問いに数えず、今の範囲を知らせる
+        return [_row(1, "work_zone", "scope", "拾う工区（施工の範囲）", state=INFO,
+                     detail=f"確定済みのため、今の範囲（{texts['selected']}）のままです", target="work_zone")]
+    if zone.get("answered"):
+        return [_row(1, "work_zone", "scope", "拾う工区（施工の範囲）", state=DONE,
+                     detail=f"拾う範囲: {texts['selected']}・境をまたぐ部材: {texts['straddle']}",
+                     target="work_zone")]
+    return [_row(1, "work_zone", "scope", texts["question"],
+                 detail="答えるまでは、今の値で合計を出しています（仮）。範囲の外の部材は合計に入れません",
+                 recommended=f"{texts['selected']}・境をまたぐ部材は{texts['straddle']}", target="work_zone")]
+
+
 def _reading_row() -> dict:
     # 読取の確認は階ごとの画面にしか無い。全階を数える重さは未測定なので、件数は出さず画面への入口だけ置く
     return _row(5, "reading", "floors", "階ごとの読取の確認（読み忘れ・符号表に無い符号・同じ符号）",
@@ -291,7 +313,9 @@ def _reading_row() -> dict:
 
 def _sort_key(row: dict) -> tuple:
     high = row.get("high_m2")
-    return (row["stage"], MEMBER_ORDER.get(row.get("member"), len(MEMBER_ORDER)),
+    # 工区は段 1 の中でも最初（範囲が決まらないと、ほかの問いの数量の見込みが変わる）
+    return (row["stage"], 0 if row["source"] == "work_zone" else 1,
+            MEMBER_ORDER.get(row.get("member"), len(MEMBER_ORDER)),
             0 if row["state"] in (OPEN, DEFAULT) else 1,
             -(math.inf if high is None else high), row["title"], row["id"])
 
@@ -300,10 +324,10 @@ def build_question_list(readiness: dict, *, watch: dict | None = None, coverage:
                         walls: dict | None = None, floors_without_height: list[str] | None = None,
                         explicit_settings: set[str] | None = None, approved: bool = False,
                         option_titles: dict | None = None, option_labels: dict | None = None,
-                        failed_sources: list[dict] | None = None) -> dict[str, Any]:
+                        failed_sources: list[dict] | None = None, work_zone: dict | None = None) -> dict[str, Any]:
     """各入口の結果から質問の一覧を作る。watch は見張りの全部の結果（推奨の答えの名前を使う）"""
     unmapped: set[str] = set()
-    rows = (_settings_rows(readiness, explicit_settings or set(), option_titles or {}, option_labels or {})
+    rows = (_zone_rows(work_zone, approved) + _settings_rows(readiness, explicit_settings or set(), option_titles or {}, option_labels or {})
             + _floor_rows(floors_without_height) + _readiness_rows(readiness)
             + _scope_rows(readiness.get("calculation_scope")) + _watch_rows(watch, unmapped)
             + _wall_rows(walls) + _coverage_rows(coverage) + [_reading_row(), _approval_row(readiness, approved)])

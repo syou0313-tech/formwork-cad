@@ -28,6 +28,7 @@ import { WatchDialog } from '@/features/watch/WatchDialog';
 import { integrityMessage } from '@/features/watch/integrity';
 import { WallQuestionsDialog } from '@/features/wall-questions/WallQuestionsDialog';
 import { QuestionListDialog } from '@/features/question-list/QuestionListDialog';
+import { WorkZoneDialog } from '@/features/work-zone/WorkZoneDialog';
 import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
 import { SaveStatusIndicator } from '@/components/SaveStatusIndicator';
 import { MemberConflictDialog } from '@/components/MemberConflictDialog';
@@ -78,6 +79,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
     const setQuestionListOpen = useProjectStore(s => s.setQuestionListOpen);
+    const setWorkZoneOpen = useProjectStore(s => s.setWorkZoneOpen);
     const setWatchOpen = useProjectStore(s => s.setWatchOpen);
     const { logout, user } = useAuthStore();
 
@@ -92,6 +94,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const openQuestionList = () => {
         if (toolsMenuRef.current) toolsMenuRef.current.open = false;
         setQuestionListOpen(true);
+    };
+    const openWorkZone = () => {
+        if (toolsMenuRef.current) toolsMenuRef.current.open = false;
+        setWorkZoneOpen(true);
     };
 
     // データ読み込み（プロジェクト + 部材）
@@ -260,6 +266,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                                 className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
                                 📋 質問の一覧（聞く順）
                             </button>
+                            {/* 工区（板 T-K0・2026-11-29）。施工業者が分かれる現場で、拾う範囲（工区）と境の通り芯を決める */}
+                            <button onClick={openWorkZone}
+                                title="施工業者が分かれる現場で、境の通り芯と拾う工区（どちらか・両方）を決める"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                🗂 拾う工区（施工の範囲）
+                            </button>
                             {/* 積算の設定（2026-11-11）。既定は基準どおり。建物の条件で変わる扱いだけ選ぶ */}
                             <button onClick={openCalculationSettings}
                                 title="構造の種類・同じ種類の部材が交わる所・基礎梁と柱の取り合い・別の階の部材との重なりを選ぶ"
@@ -389,6 +401,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             {isHydrated && <WatchDialog />}
             {isHydrated && <WallQuestionsDialog />}
             {isHydrated && <QuestionListDialog onRunCalculation={() => { void onCalculateClick(); }} />}
+            {isHydrated && <WorkZoneDialog />}
 
             {/* エラーモーダル（ストアの error state を監視） */}
             <ErrorModal />

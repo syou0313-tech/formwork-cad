@@ -150,7 +150,8 @@ async def test_api_writes_the_convention_and_reports_subtotals(
     project = await _zoned_project(async_db_session, test_organization, test_user)
     url = f"/api/projects/{project.id}/work-zones"
     before = (await client.get(url, cookies=auth_cookies)).json()
-    assert before == {"configured": False, "spec": None, "errors": [], "split": None}
+    assert before == {"configured": False, "spec": None, "errors": [], "split": None, "answered": False,
+                      "texts": None}
     bad = await client.put(url, cookies=auth_cookies, json={**ZONE_BODY, "selected": "C"})
     assert bad.status_code == 422
     for method, kwargs in (("GET", {}), ("PUT", {"json": ZONE_BODY})):
@@ -288,3 +289,91 @@ async def test_unplaced_member_is_kept_in_full_as_provisional(
     assert s4["work_zone"] == "unplaced" and s4["formwork_area"] == 2.0
     assert s4["calculation_status"] == "provisional" and s4["provisional_reasons"] == [wz.UNPLACED_REASON]
     assert screen["total_formwork_area"] == 15.0 and screen["completion"]["status"] == "partial"
+
+
+# --- 取込の最初の 1 問（板 T-K0 の (3) の 3 まとまり目・決定 24 の例外） ---
+# 守りたいこと:
+# - 工区の決めごとがある現場だけで聞く（行が無い＝工区の図が無い現場では聞かない）
+# - 人が答えるまで（decided_by が無い＝AI の読み・既定のまま）は「答えが要る」で、質問の一覧の段 1 の最初に出る
+# - 人が画面で答えると「済」になり、答えた範囲が合計に効く（選び直すと合計が変わる）
+# - 決めごとが読めない時は、黙って既定にせず「決め直して」と聞く
+
+class _ConventionRow:
+    def __init__(self, value, decided_by=None):
+        self.value = value
+        self.decided_by = decided_by
+
+
+def test_question_texts_name_both_zones_the_boundary_and_the_current_choice():
+    texts = wz.question_texts(_spec())
+    assert texts["question"] == (
+        "この現場は A 工区・B 工区に分かれています（境は XA7・A 工区は XA7 より XA8 側・B 工区は XA7 より XA6 側）。"
+        "拾うのはどちらですか（A・B・両方）。境の線の上の部材はどう扱いますか")
+    assert texts["selected"] == "両方（A 工区・B 工区）"
+    assert texts["straddle"].startswith("境で切って")
+    assert wz.question_texts(_spec(selected="B"))["selected"] == "B 工区（境 XA7 より XA6 側）"
+    # 名前に工区が入っていれば重ねない
+    named = wz.parse_spec({**SPEC, "zones": [{"name": "1工区", "toward": "XA8"}, {"name": "2工区", "toward": "XA6"}]})[0]
+    assert "1工区・2工区に分かれています" in wz.question_texts(named)["question"]
+
+
+def test_question_state_is_open_until_a_person_answers():
+    assert wz.question_state(None) is None
+    proposed = wz.question_state(_ConventionRow({**SPEC, "selected": "both"}))
+    assert proposed["answered"] is False and proposed["errors"] == [] and proposed["texts"]["question"]
+    answered = wz.question_state(_ConventionRow({**SPEC, "selected": "A"}, decided_by=uuid4()))
+    assert answered["answered"] is True
+    broken = wz.question_state(_ConventionRow({"axis": "Z"}, decided_by=uuid4()))
+    assert broken["answered"] is False and broken["errors"] and broken["texts"] is None
+
+
+def _questions(zone):
+    from src.services.question_list import build_question_list
+    readiness = {"items": [], "calculation_scope": {"issues": [], "summary": {"blockers": 0}},
+                 "summary": {"can_approve": True}}
+    return build_question_list(readiness, floors_without_height=["2F"], work_zone=zone)["questions"]
+
+
+def test_question_list_asks_the_zone_first_only_where_zones_exist():
+    assert not [q for q in _questions(None) if q["source"] == "work_zone"]
+    proposed = _questions(wz.question_state(_ConventionRow(SPEC)))
+    first = proposed[0]
+    assert first["source"] == "work_zone" and first["stage"] == 1 and first["state"] == "open"
+    assert first["target"] == "work_zone" and first["title"].startswith("この現場は A 工区・B 工区に")
+    assert first["recommended"].startswith("両方（A 工区・B 工区）・境をまたぐ部材は境で切って")
+    # 同じ段 1 のほかの問い（階高）より先
+    assert [q["source"] for q in proposed if q["stage"] == 1][:2] == ["work_zone", "floors"]
+    done = _questions(wz.question_state(_ConventionRow({**SPEC, "selected": "A"}, decided_by=uuid4())))[0]
+    assert done["state"] == "done" and done["detail"].startswith("拾う範囲: A 工区（境 XA7 より XA8 側）")
+    from src.services.question_list import build_question_list
+    readiness = {"items": [], "calculation_scope": {"issues": [], "summary": {"blockers": 0}},
+                 "summary": {"can_approve": True}}
+    locked = build_question_list(readiness, approved=True, work_zone=wz.question_state(_ConventionRow(SPEC)))
+    locked_row = locked["questions"][0]
+    assert locked_row["source"] == "work_zone" and locked_row["state"] == "info"
+    broken = _questions(wz.question_state(_ConventionRow({"axis": "Z"})))[0]
+    assert broken["state"] == "open" and "決め直して" in broken["title"] and broken["detail"]
+
+
+async def test_proposed_zone_is_asked_first_and_the_answer_changes_the_total(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """AI の読み（人の答えの無い決めごと）→ 質問の一覧の最初に出る → 画面で答える → 済になり、合計が範囲だけになる"""
+    project = await _zoned_project(async_db_session, test_organization, test_user)
+    value = {key: val for key, val in ZONE_BODY.items() if key != "reason"}
+    async_db_session.add(EstimatingConvention(
+        organization_id=test_organization.id, scope="project", project_id=project.id, key="work_zone",
+        value={**value, "selected": "both", "straddle": wz.STRADDLE_PRORATE}, standard_value={"selected": "both"}))
+    await async_db_session.commit()
+    url = f"/api/projects/{project.id}/work-zones"
+    report = (await client.get(url, cookies=auth_cookies)).json()
+    assert report["answered"] is False and report["texts"]["selected"] == "両方（A 工区・B 工区）"
+    assert report["split"]["selected_area_m2"] == report["split"]["both"]["area_m2"] == 26.5
+    questions = await client.get(f"/api/projects/{project.id}/questions", cookies=auth_cookies)
+    assert questions.status_code == 200, questions.text
+    first = questions.json()["questions"][0]
+    assert (first["source"], first["state"], first["target"]) == ("work_zone", "open", "work_zone")
+    await _put_zone(client, auth_cookies, project, "A")
+    report = (await client.get(url, cookies=auth_cookies)).json()
+    assert report["answered"] is True and report["split"]["selected_area_m2"] == 13.5
+    first = (await client.get(f"/api/projects/{project.id}/questions", cookies=auth_cookies)).json()["questions"][0]
+    assert (first["source"], first["state"]) == ("work_zone", "done")

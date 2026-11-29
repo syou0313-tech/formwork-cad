@@ -631,6 +631,7 @@ async def get_questions(
     from src.services.question_list import build_question_list
     from src.services.wall_questions import wall_questions
     from src.services.watches.service import run_watches
+    from src.services.work_zones import load_question as load_work_zone_question
 
     project = await _org_project(db, project_id, org_id)
     coverage = await project_drawing_coverage(db, project)
@@ -646,9 +647,16 @@ async def get_questions(
     except Exception as exc:  # noqa: BLE001 — 1 つの入口の失敗で一覧全体を止めない
         logger.exception("質問の一覧: 壁の質問を読めませんでした project=%s", project_id)
         failed.append({"source": "walls", "label_ja": "壁の質問", "error": type(exc).__name__})
+    zone = None
+    try:
+        zone = await load_work_zone_question(db, project_id)
+    except Exception as exc:  # noqa: BLE001 — 1 つの入口の失敗で一覧全体を止めない
+        logger.exception("質問の一覧: 工区の決めごとを読めませんでした project=%s", project_id)
+        failed.append({"source": "work_zone", "label_ja": "工区（施工の範囲）", "error": type(exc).__name__})
     settings = project.settings or {}
     return build_question_list(
         readiness, watch=watch, coverage=coverage, walls=walls, floors_without_height=list(floors),
         explicit_settings={key for key in QUANTITY_OPTION_DEFAULTS if key in settings},
         approved=settings.get("status") == "approved",
-        option_titles=QUANTITY_OPTION_TITLES, option_labels=QUANTITY_OPTION_LABELS, failed_sources=failed)
+        option_titles=QUANTITY_OPTION_TITLES, option_labels=QUANTITY_OPTION_LABELS, failed_sources=failed,
+        work_zone=zone)

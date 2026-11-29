@@ -377,3 +377,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-29T09:42:22	tk0h	61c5517	dirty	0	7.9	113 passed, 2 warnings in 1.23s
 2026-11-29T10:40:10	tk0full3	6e6e6d3	clean	0	3360.0	7196 passed, 2 skipped, 16 xfailed, 2 warnings in 3435.47s (0:57:15)
 2026-11-29T19:54:05	first-run	6e6e6d3	clean	0	119.6	初回の通し clicks=19 inputs=4
+2026-11-29T11:08:39	tk0q	831b5d0	dirty	0	11.5	34 passed, 2 warnings in 4.97s
+2026-11-29T11:15:21	tk0q2	831b5d0	dirty	4	6.4	
+2026-11-29T11:16:42	tk0q3	831b5d0	dirty	0	58.5	111 passed, 2 warnings in 52.97s
