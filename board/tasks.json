@@ -1291,6 +1291,35 @@
    "status": "ready",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-K0"
+  },
+  {
+   "id": "T-G2",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.2062,
+   "deps": [
+    "T-G1"
+   ],
+   "title": "物差しを直す: Codex の独立照合（G19）で黄金の図の組の正解 100 値のうち 19 が不一致・3 が保留。正解の規則を直して版を上げ、測り直す",
+   "purpose": "2026-11-29 Codex 守り担当 G19（~/reports/autorun/formwork-cad/lanes/guard/G19.md）: 正解 100 値を原図と 1 値ずつ照合して一致 78・不一致 19・保留 3。型は (1) 梁の符号・符号表の見出しを部材の符号から外す 7 件 (2) 寸法線の区間の変数を「その他の符号」にする 5 件 ほか。物差しが 2 割違うと、点数の上下を正しく読めない。",
+   "steps": [
+    "(1) G19.md の不一致・保留の型ごとに golden_truth.py の規則を直す（正解は規則で付けたまま。目で読んだ値を入れない）。規則の版を上げ、truth-v2 を作る",
+    "(2) G19 の 100 値（sample.json）で、直した規則が原図と合うかを試験にする（一致の数を測る）",
+    "(3) 前の読み（read-v1）と取込の道を truth-v2 で採点し直し、history.jsonl に score_version を上げて書く。v1 の点数と並べて README に書く",
+    "済んだら board-done-T-G2.txt に commit と「測定: G19 の 100 値で一致 78 → N・図ごとの読み 正しく x・取込の道 正しく x（truth-v2）」"
+   ],
+   "done_criteria": "truth-v2 で G19 の 100 値の一致が上がり、2 つの道の点数が truth-v2 で history.jsonl にある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
+   "files": [
+    "docs/verification/golden-figures/**",
+    "docs/verification/answer-shelf/results/**"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G2"
   }
  ]
 }
