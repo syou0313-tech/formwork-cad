@@ -115,11 +115,8 @@ LEVEL_CONFLICT_CODES = frozenset(("field_readings.pos_z.conflict",))
 _SPREAD_FIELDS = ("width", "depth", "height", "length_m")
 
 
-def conflict_spread_m(member) -> float | None:
-    """候補の大きさの広がり（m）。寸法候補と値ごとの読取の大きさのうち、今の値を含めた最大と最小の差の、項目ごとの最大。
-    候補が 1 つも読めなければ None（広がりが分からないので、呼び出し元は同じ階の全部を待たせる）"""
-    from src.services.field_reading_evidence import normalize_field_readings
-
+def _candidate_sources(member) -> list[dict]:
+    """候補の値の出どころ（conflict_spread_m と candidate_scenarios で同じ）: 読取の根拠・別の読み・平面の読み・符号表の根拠"""
     ai = _dict(_value(member, "ai_extracted"))
     sources = [ai.get("input_evidence")]
     alternatives = ai.get("input_evidence_alternatives")
@@ -128,10 +125,16 @@ def conflict_spread_m(member) -> float | None:
     for name in ("plan_read", "schedule_evidence"):
         source = _dict(ai.get(name))
         sources.extend((source.get("input_evidence"), source))
+    return [raw for raw in sources if isinstance(raw, dict)]
+
+
+def conflict_spread_m(member) -> float | None:
+    """候補の大きさの広がり（m）。寸法候補と値ごとの読取の大きさのうち、今の値を含めた最大と最小の差の、項目ごとの最大。
+    候補が 1 つも読めなければ None（広がりが分からないので、呼び出し元は同じ階の全部を待たせる）"""
+    from src.services.field_reading_evidence import normalize_field_readings
+
     values = {field: [] for field in _SPREAD_FIELDS}
-    for raw in sources:
-        if not isinstance(raw, dict):
-            continue
+    for raw in _candidate_sources(member):
         for candidate in raw.get("dimension_candidates") or []:
             if isinstance(candidate, dict):
                 for field in ("width", "depth", "height"):
@@ -152,6 +155,62 @@ def conflict_spread_m(member) -> float | None:
             found = [*found, float(current)]
         spread = max(spread, max(found) - min(found))
     return spread
+
+
+LENGTH_NOT_IN_RANGE = "長さの候補は幅に入れていない（長さは部材の平面の寸法に素直に入らないため）"
+_BEAM_TYPES = ("GIR", "BEM", "FGB")
+
+
+def candidate_scenarios(member) -> tuple[list[dict], list[str]]:
+    """値だけが割れている部材の候補の場合（2026-11-29 第 171 回・判断表 ER-GEN-17 の候補の幅）。
+
+    出どころは conflict_spread_m と同じ。寸法候補（dimension_candidates）の 1 組が 1 つの場合、値ごとの読取
+    （field_readings）の幅・奥行・高さの値はその項目だけを差し替えた 1 つの場合。返すのは差し替える項目の辞書
+    （{"width"|"depth"|"height": m}）の一覧と、幅に入れなかった物の注記。今の値と同じ場合・重複は除く。
+    梁（大梁・小梁・基礎梁）の寸法候補は、幅が断面の幅（平面の短い方）、高さ（無ければ奥行）が断面のせい
+    （取込の指示の決まり・_candidates_text と同じ読み方）。長さ（length_m）は部材の平面の寸法に素直に入らないので
+    幅に入れず、注記に書く"""
+    from src.services.field_reading_evidence import normalize_field_readings
+
+    kind = str(getattr(_value(member, "type"), "value", _value(member, "type")))
+    current = {field: float(_value(member, field)) if _positive(_value(member, field)) else None
+               for field in ("width", "depth", "height")}
+    found: list[dict] = []
+    notes: list[str] = []
+    for raw in _candidate_sources(member):
+        for candidate in raw.get("dimension_candidates") or []:
+            if not isinstance(candidate, dict):
+                continue
+            change = {}
+            if kind in _BEAM_TYPES:
+                section = "width" if (current["width"] or 0) <= (current["depth"] or 0) else "depth"
+                if _positive(candidate.get("width")):
+                    change[section] = float(candidate["width"])
+                rise = candidate.get("height") if _positive(candidate.get("height")) else candidate.get("depth")
+                if _positive(rise):
+                    change["height"] = float(rise)
+            else:
+                change = {field: float(candidate[field]) for field in ("width", "depth", "height")
+                          if _positive(candidate.get(field))}
+            found.append(change)
+        readings, _issues = normalize_field_readings(raw.get("field_readings"))
+        for reading in readings:
+            if not _positive(reading["canonical_value"]):
+                continue
+            if reading["field"] in current:
+                found.append({reading["field"]: float(reading["canonical_value"])})
+            elif reading["field"] == "length_m" and LENGTH_NOT_IN_RANGE not in notes:
+                notes.append(LENGTH_NOT_IN_RANGE)
+    scenarios, seen = [], set()
+    for change in found:
+        key = tuple(sorted((field, round(value, 9)) for field, value in change.items()))
+        same = all(current[field] is not None and math.isclose(value, current[field], rel_tol=0, abs_tol=1e-9)
+                   for field, value in change.items())
+        if not change or same or key in seen:
+            continue
+        seen.add(key)
+        scenarios.append(dict(change))
+    return scenarios, notes
 
 
 def _candidates_text(variants, kind: str) -> str:

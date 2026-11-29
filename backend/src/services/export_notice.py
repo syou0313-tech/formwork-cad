@@ -32,6 +32,87 @@ def row_review_note(row: dict) -> str:
     return "／".join(parts)
 
 
+UNREADABLE_CELL = "読めない"
+
+
+def _range_numbers(row: dict) -> dict | None:
+    """行の候補の幅（数の揃った物だけ）。読めない・記録が無ければ None"""
+    entry = row.get("candidate_range")
+    if not isinstance(entry, dict) or "unavailable" in entry:
+        return None
+    if not all(isinstance(entry.get(key), (int, float)) for key in ("area_min", "area_max")):
+        return None
+    return entry
+
+
+def _current_area(row: dict) -> float:
+    return float(row.get("adopted_area", row.get("formwork_area")) or 0)
+
+
+def row_candidate_cells(row: dict) -> tuple:
+    """仮の数量の頁の「今の面積」「候補の小さい方」「候補の大きい方」（2026-11-29 第 171 回）。読めない時は空欄でなく
+    「読めない」"""
+    entry = _range_numbers(row)
+    if entry is None:
+        return _current_area(row), UNREADABLE_CELL, UNREADABLE_CELL
+    return _current_area(row), entry["area_min"], entry["area_max"]
+
+
+def row_range_note(row: dict) -> str:
+    """仮の行の幅の文（読めない理由・幅の出し方の注記）"""
+    from src.services.quantity_validation import RANGE_NOT_RECORDED, candidate_range_text
+
+    entry = row.get("candidate_range")
+    return candidate_range_text(entry if isinstance(entry, dict) else {"unavailable": RANGE_NOT_RECORDED})
+
+
+def _range_totals(rows: list[dict]) -> dict:
+    from src.utils.jis_round import jis_round
+
+    readable = [entry for entry in (_range_numbers(row) for row in rows) if entry is not None]
+    unreadable = [row for row in rows if _range_numbers(row) is None]
+    return {"count": len(rows), "current": jis_round(sum(_current_area(row) for row in rows), 2),
+            "low": jis_round(sum(float(e["area_min"]) for e in readable), 2) if readable else None,
+            "high": jis_round(sum(float(e["area_max"]) for e in readable), 2) if readable else None,
+            "unreadable": len(unreadable), "unreadable_current": jis_round(sum(_current_area(r) for r in unreadable), 2)}
+
+
+def _range_words(totals: dict) -> str:
+    if totals["low"] is None:
+        return "候補の幅 読めない"
+    return f"候補の幅 {totals['low']:.2f}〜{totals['high']:.2f}㎡"
+
+
+def provisional_floor_lines(rows: list[dict]) -> list[str]:
+    """仮の数量の頁の、階ごとの 1 行（保留の部材の数・今の面積・候補の幅・幅の読めない部材）。候補の幅は幅の読める
+    部材だけの和（幅の読めない部材の今の面積は幅に入れない。0 や今の値で埋めない）"""
+    floors: dict[str, list[dict]] = {}
+    for row in rows:
+        if row_is_provisional(row):
+            floors.setdefault(str(row.get("floor_name") or "階なし"), []).append(row)
+    lines = []
+    for floor, items in floors.items():
+        totals = _range_totals(items)
+        unreadable = f"幅の読めない部材 {totals['unreadable']}"
+        if totals["unreadable"]:
+            unreadable += f"（今 {totals['unreadable_current']:.2f}㎡・幅に入れていない）"
+        lines.append(f"{floor} 保留 {totals['count']} 部材・保留の面積 今 {totals['current']:.2f}㎡"
+                     f"（{_range_words(totals)}・{unreadable}）")
+    return lines
+
+
+def provisional_range_notice(rows: list[dict]) -> str:
+    """注記の「仮の数量を含む部材 N件」に続ける全体の候補の幅（仮の行が無ければ空）"""
+    items = [row for row in rows if row_is_provisional(row)]
+    if not items:
+        return ""
+    totals = _range_totals(items)
+    text = f"・{_range_words(totals)}（保留の面積 今 {totals['current']:.2f}㎡"
+    if totals["unreadable"]:
+        text += f"・幅の読めない部材 {totals['unreadable']}件は幅に入れていない"
+    return text + "）"
+
+
 WATCH_RESULT_LABELS = {"ok": "問題なし", "suspect": "疑い", "skipped": "対象外"}
 WATCH_STATE_LABELS = {"unanswered": "未回答", "stale": "答え直し", "auto": "推奨で進めた", "notified": "知らせ",
                       "answered": "答えた"}
@@ -203,6 +284,8 @@ def report_notice(data: dict) -> dict:
     if provisional:
         # 仮の値で小計に入れた部材（確かめ待ち）。確定の数量と取り違えないよう件数を刷る
         notice += f"／仮の数量を含む部材 {provisional}件（確かめ待ち・確定ではありません）"
+        # 全体の候補の幅（2026-11-29 第 171 回）。合計には入れない（合計は今の値のまま）
+        notice += provisional_range_notice(data.get("results", data.get("details", [])))
     review_count = sum(bool(row.get("quantity_notes"))
                        for row in data.get("results", data.get("details", [])))
     if review_count:

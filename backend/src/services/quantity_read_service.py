@@ -59,7 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.exceptions import ConflictError
 from src.services.calculation_constants import HYBRID_B_TYPES
-from src.services.quantity_validation import EXTENT_COLUMNS
+from src.services.quantity_validation import EXTENT_COLUMNS, candidate_range_of
 from src.services.calculation_service import CalculationService
 from src.services.calculation_staleness import report_rule_notes, stale_export_warning
 from src.services.estimation_service import build_summary
@@ -496,6 +496,10 @@ class QuantityReadService:
                     "missing_fields": detail_by_id[r.member_id]["missing_fields"],
                     "input_status": detail_by_id[r.member_id]["input_status"],
                     "quantity_notes": detail_by_id[r.member_id].get("quantity_notes", []),
+                    # 候補の幅（2026-11-29 第 171 回）。仮の部材だけ、最後の積算が根拠に残した値を同じ根拠の読み出しから
+                    # 出す（再計算しない）。根拠に無ければ読めないと書く
+                    **({"candidate_range": candidate_range_of(inputs_by_member.get(r.member_id))}
+                       if detail_by_id[r.member_id]["calculation_status"] == "provisional" else {}),
                 }
                 for r in results
             ],

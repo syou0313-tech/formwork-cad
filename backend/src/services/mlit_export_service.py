@@ -28,8 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.services.export_notice import (
-    append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_is_provisional,
-    row_review_note,
+    append_quantity_review_sheet, append_watch_sheet, provisional_floor_lines, report_notice, row_candidate_cells,
+    row_is_excluded, row_is_provisional, row_range_note, row_review_note,
 )
 from src.services.spatial_calculation_service_v2 import jis_round
 
@@ -70,13 +70,26 @@ def _report_notice(wb, ws, report: dict, basis_cell: str, last_column: str) -> N
         if not items:
             continue
         sheet = wb.create_sheet(title)
-        sheet.append(["符号", "種別", "階", "状態", "理由"])
-        for item in items:
-            sheet.append([item["member_name"], item["member_type"], item["floor_name"],
-                          state, row_review_note(item)])
-        for column in "ABCD":
-            sheet.column_dimensions[column].width = 24
-        sheet.column_dimensions["E"].width = 80
+        if title == "仮の数量":
+            # 今の面積と候補の幅（2026-11-29 第 171 回・判断表 ER-GEN-17）。幅の読めない部材は空欄でなく「読めない」。
+            # 末尾に階ごとの 1 行（保留の部材の数・今の面積・候補の幅・幅の読めない部材）
+            sheet.append(["符号", "種別", "階", "状態", "今の面積（㎡）", "候補の小さい方（㎡）", "候補の大きい方（㎡）",
+                          "理由"])
+            for item in items:
+                sheet.append([item["member_name"], item["member_type"], item["floor_name"], state,
+                              *row_candidate_cells(item), row_review_note(item) + "／" + row_range_note(item)])
+            sheet.append([])
+            for line in provisional_floor_lines(items):
+                sheet.append([line])
+            widths = {"A": 24, "B": 24, "C": 24, "D": 24, "E": 14, "F": 14, "G": 14, "H": 80}
+        else:
+            sheet.append(["符号", "種別", "階", "状態", "理由"])
+            for item in items:
+                sheet.append([item["member_name"], item["member_type"], item["floor_name"],
+                              state, row_review_note(item)])
+            widths = {"A": 24, "B": 24, "C": 24, "D": 24, "E": 80}
+        for column, width in widths.items():
+            sheet.column_dimensions[column].width = width
         for cells in sheet.iter_rows():
             for cell in cells:
                 cell.alignment = Alignment(wrap_text=True, vertical="top")

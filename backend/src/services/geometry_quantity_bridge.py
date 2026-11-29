@@ -162,8 +162,14 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   変えていない（git diff に _calc_* の定義・呼び出しの行は無い）。bottom_formwork.py は応答の型（BottomFormworkRow・
 #   BottomFormworkSummary）に仮の印と件数の欄を足しただけで、底の面積の式は変えていない。この照合は読みの記録の無い
 #   孤立した直方体を測るので（見送りの理由が無く仮にならない）結果は変わらない。試験: tests/test_provisional_hold.py
+# 2026-11-29（第 171 回・候補の幅・判断表 ER-GEN-17）estimation_service.py を見直して更新: calculate_project の部材の式の
+#   振り分け（_calc_* の呼び出し・傾斜上面・壁付きの梁の上面）を、引数も順も同じまま閉じた関数 formula に移し（git diff -w で
+#   _calc_* の定義と呼び出しの引数は不変）、仮の部材の候補の幅を測る _candidate_ranges・_CandidateView を足し、幅を根拠の
+#   input_values（candidate_range）と根拠の文の 2 行目に足しただけ。保存の数量・採用・合計は今の値のまま。式・しきい値・丸めは
+#   変えていない。この照合は読みの記録の無い孤立した直方体を測るので（仮にならず幅も作らない）結果は変わらない。
+#   試験: tests/test_provisional_range.py
 _CODE = {
-    "services/estimation_service.py": "4c44592843b5425970a1faa5ea3340351cc871c9359588fa779e9cc7ee862bc6",
+    "services/estimation_service.py": "02983b9fffafd2d9df22183b388bf011c4ff3f42ef03a1310745420396c29bd7",
     "services/calculation_constants.py": "050bd5bd6553d383a0854d589a210be407d0af0b60910e78e1af7d5eb68b6595",
     "services/bottom_formwork.py": "eb5436800d6e05ef8fabb43123f2641f7ff7c7a3cd0f641e1cc84654a874292d",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",

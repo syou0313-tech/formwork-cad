@@ -837,6 +837,139 @@ class _ColumnView:
         return getattr(self._row, name)
 
 
+class _CandidateView:
+    """候補の場合の写し（2026-11-29 第 171 回）。幅・奥行・高さと、高さを替えた時の中心の高さ（今の天端を保つ）だけを
+    差し替える（部材の値は書き換えない・_ColumnView と同じ作り）"""
+
+    def __init__(self, row, **values):
+        self._row = row
+        self.__dict__.update(values)
+
+    def __getattr__(self, name):
+        return getattr(self._row, name)
+
+
+def _with_candidate(row, change: dict):
+    values = dict(change)
+    if "height" in change and row.pos_z is not None:
+        values["pos_z"] = float(row.pos_z) + float(row.height or 0) / 2 - change["height"] / 2
+    return _CandidateView(row, **values)
+
+
+def _swap_neighbor(adjacent: list, source_id: str, view) -> list:
+    """隣の一覧の、割れている部材の所だけを候補の写しに替える（別の階の写しは同じ高さの差で写し直す）"""
+    out = []
+    for adj in adjacent:
+        if str(adj.id) != source_id:
+            out.append(adj)
+        elif isinstance(adj, _ColumnView):
+            shift = float(adj.pos_z) - float(adj._row.pos_z or 0)
+            out.append(_ColumnView(view, float(view.pos_z or 0) + shift, float(view.height or 0)))
+        else:
+            out.append(view)
+    return out
+
+
+def _candidate_ranges(results, rows_by_id: dict, inputs_by_id: dict, provisional_ids: set, causes: dict,
+                      formula, column_views: dict, neighbors) -> dict[str, dict]:
+    """仮の部材ごとの候補の幅（calculation_reasons.input_values の candidate_range）。
+
+    値だけが割れている部材 C（quantity_validation.RANGE_VALUE の元）ごとに候補の場合（candidate_scenarios）を作り、C と、
+    C の候補の箱に接して待つ部材を、今と同じ式（formula）・同じ隣（neighbors。C の所だけ写し）で計算し直す。幅は、
+    {今の値}∪{場合ごとの値} の最小と最大を部材ごとに丸めた値（面積 0.01㎡・体積 0.001m³）。採用値が形の計算 B の部材は
+    採用値＋（積算式の場合の値 − 積算式の今の値）。効く C が複数なら C ごとに独立に変え、差の最小どうし・最大どうしを足す。
+    ほかの理由で待つ部材は {"unavailable": 理由}（0 や今の値で埋めない）"""
+    from src.services.member_evidence_review import candidate_scenarios
+    from src.services.quantity_validation import (
+        COLUMN_BOTTOM_TYPES, RANGE_COLUMN, RANGE_FAILED, RANGE_FIXED, RANGE_NO_CANDIDATE, RANGE_POSITION,
+        RANGE_UNREADABLE, RANGE_VALUE,
+    )
+
+    by_id = {r.member_id: r for r in results}
+    scenarios: dict[str, tuple[list, list]] = {}
+
+    def scenarios_of(source):
+        if source not in scenarios:
+            scenarios[source] = candidate_scenarios(inputs_by_id.get(source) or {})
+        return scenarios[source]
+
+    out: dict[str, dict] = {}
+    for mid in sorted(provisional_ids):
+        r, row = by_id.get(mid), rows_by_id.get(mid)
+        if r is None or row is None or r.has_error:
+            continue
+        if row.is_locked or row.is_locked_by_approval:
+            out[mid] = {"unavailable": RANGE_FIXED}
+            continue
+        found = causes.get(mid, set())
+        unreadable = sorted(value for kind, value in found if kind == RANGE_UNREADABLE)
+        sources = sorted(value for kind, value in found if kind == RANGE_VALUE)
+        if unreadable or not sources:
+            out[mid] = {"unavailable": unreadable[0] if unreadable else RANGE_POSITION}
+            continue
+        if any(source not in provisional_ids or source not in rows_by_id for source in sources):
+            out[mid] = {"unavailable": RANGE_POSITION}     # 割れている部材自身が値を持たない（隣に入らない）
+            continue
+        # 下端を決めで延ばした柱は、候補の値で決めが変わり得るが、決めは今のままでしか測れない
+        if any(source in column_views for source in sources) or (row.type == 'COL' and mid in column_views and any(
+                rows_by_id[source].type in COLUMN_BOTTOM_TYPES for source in sources)):
+            out[mid] = {"unavailable": RANGE_COLUMN}
+            continue
+        empty = [source for source in sources if not scenarios_of(source)[0]]
+        if empty:
+            notes = [note for source in empty for note in scenarios_of(source)[1]]
+            out[mid] = {"unavailable": notes[0] if notes else RANGE_NO_CANDIDATE}
+            continue
+        base = formula(row, neighbors(row))
+        low_area = high_area = low_volume = high_volume = 0.0
+        count, notes, failed, height_changed = 0, [], False, False
+        for source in sources:
+            changes, source_notes = scenarios_of(source)
+            notes.extend(note for note in source_notes if note not in notes)
+            area_deltas, volume_deltas = [0.0], [0.0]
+            for change in changes:
+                view = _with_candidate(rows_by_id[source], change)
+                height_changed |= "height" in change
+                own = view if source == mid else row
+                trial = formula(own, _swap_neighbor(neighbors(row), source, view))
+                if trial.has_error:
+                    failed = True
+                    break
+                area_deltas.append(trial.net_area - base.net_area)
+                volume_deltas.append(trial.concrete_volume - base.concrete_volume)
+            if failed:
+                break
+            count += len(changes)
+            low_area += min(area_deltas)
+            high_area += max(area_deltas)
+            low_volume += min(volume_deltas)
+            high_volume += max(volume_deltas)
+        if failed:
+            out[mid] = {"unavailable": RANGE_FAILED}
+            continue
+        sfcgal = getattr(row, "formwork_area_sfcgal", None)
+        geometry = row.type in HYBRID_B_TYPES and sfcgal is not None
+        area = float(sfcgal) if geometry else r.net_area
+        volume = r.concrete_volume
+        if geometry:
+            notes.append("面積は形の計算の採用値に、積算式の候補の値と今の値の差を足して示した（積算式の差で示した）")
+        if abs(volume - base.concrete_volume) > 1e-9:
+            notes.append("体積は保存の体積に、積算式の候補の値と今の値の差を足して示した（積算式の差で示した）")
+        if height_changed:
+            notes.append("高さの候補は今の天端を保って当てた")
+        if len(sources) > 1:
+            notes.append("割れている部材が複数あるので、部材ごとに独立に変えた差の最小どうし・最大どうしを足した"
+                         "（控えめな近似）")
+        out[mid] = {
+            "area_min": jis_round(area + low_area, 2), "area_max": jis_round(area + high_area, 2),
+            "volume_min": jis_round(volume + low_volume, 3), "volume_max": jis_round(volume + high_volume, 3),
+            "area_current": jis_round(area, 2), "volume_current": jis_round(volume, 3),
+            "sources": sorted({str(rows_by_id[source].name or "符号なし") for source in sources}),
+            "scenarios": count, "note": "。".join(notes),
+        }
+    return out
+
+
 def _column_with_decided_bottom(m, h: float, decision):
     """決めの下端で柱を延ばした写しと高さ。変わらなければ元の行と高さを返す。
 
@@ -1050,8 +1183,10 @@ class EstimationService:
         # 見送る（2026-11-28・優先表 順 0 の ②。それまでは仮の位置〈原点〉の箱のまま数量と控除に入っていた）
         from src.services.value_sources import unplaced_positions
         unplaced = await unplaced_positions(db, project_id, settings_row.settings if settings_row else None, inputs)
+        # 部材ごとの待つ理由（候補の幅を出せるか・2026-11-29 第 171 回）。見送りの文と数量は変えない
+        range_causes: dict[str, set] = {}
         evidence_errors = evidence_quantity_errors(inputs, input_status_by_member, provisional=unknown_tops,
-                                                   unplaced=unplaced)
+                                                   unplaced=unplaced, causes=range_causes)
         # 仮の形（隣の控除に使わない）は、未解決の部材と天端が不明の部材だけ。依存して見送る部材は隣に使う（外すと、
         # その先の部材の控除が抜けて多く出る）。延び方が未解決の部材で決まる柱の延びた所に接する部材は、上で見送り済み
         # 値の契約で不明の値がある部材（優先表 順 0 の ③・build_input_status の value_blocking）も、形が確かでないので隣に使わない
@@ -1113,6 +1248,89 @@ class EstimationService:
                     column_views.get(str(m.id), (m, None))[0])
             provisional_cross = _cross_floor_neighbors(provisional_rows, column_views)
 
+        def formula(m, adjacent):
+            """部材 1 つの積算式 A（種類ごとの振り分け・傾斜上面・階の中間にある壁付きの梁の上面）。今の値の計算と、候補の
+            幅の場合ごとの計算（_candidate_ranges・2026-11-29 第 171 回）が同じ関数を通る。m は部材の行か候補の写し"""
+            mid = str(m.id)
+            w, h, d = m.width or 0, m.height or 0, m.depth or 0
+            openings = openings_by_member.get(mid, [])
+            if m.type == 'COL':
+                column_view, column_h = column_views.get(mid, (m, h))
+                r = EstimationService._calc_column(column_view, w, column_h, d, adjacent, column_through=column_through)
+                if column_view is not m:
+                    r.reasons.insert(0, _column_decision_note(column_decisions[mid], h, column_h))
+            elif m.type in ('GIR', 'BEM'):
+                r = EstimationService._calc_beam(m, w, h, d, adjacent)
+            elif m.type == 'WAL':
+                r = EstimationService._calc_wall(m, w, h, d, openings,
+                                                 opening_threshold, adjacent,
+                                                 wall_structure=wall_structure)
+            elif m.type == 'SLB':
+                r = EstimationService._calc_slab(m, w, h, d, openings,
+                                                 opening_threshold, adjacent,
+                                                 wall_structure=wall_structure)
+            elif m.type in ('FND',):
+                r = EstimationService._calc_foundation(m, w, h, d)
+            elif m.type in ('FGB',):
+                r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
+            elif m.type == 'PAR':
+                r = EstimationService._calc_parapet(m, w, h, d)
+            elif m.type == 'STR':
+                r = EstimationService._calc_stairs(m, w, h, d)
+            # S2: 追加5部材型
+            elif m.type == 'RWL':
+                r = EstimationService._calc_retaining_wall(m, w, h, d)
+            elif m.type == 'PIT':
+                r = EstimationService._calc_pit(m, w, h, d)
+            elif m.type == 'DOM':
+                r = EstimationService._calc_doma(m, w, h, d)
+            elif m.type == 'EVE':
+                r = EstimationService._calc_eave(m, w, h, d)
+            elif m.type == 'HRW':
+                r = EstimationService._calc_handrail_wall(m, w, h, d)
+            # S1-C: 特殊型枠
+            elif m.type == 'MIZ':
+                r = SpecialFormworkService._calc_miz(m, w, h, d)
+            elif m.type == 'KMB':
+                r = SpecialFormworkService._calc_kmb(m, w, h, d)
+            elif m.type == 'JTK':
+                r = SpecialFormworkService._calc_jtk(m, w, h, d)
+            elif m.type == 'YDS':
+                r = SpecialFormworkService._calc_yds(m, w, h, d)
+            elif m.type == 'LAS':
+                r = SpecialFormworkService._calc_las(m, w, h, d)
+            elif m.type == 'UCH':
+                r = SpecialFormworkService._calc_uch(m, w, h, d)
+            elif m.type == 'SUC':
+                r = SpecialFormworkService._calc_suc(m, w, h, d)
+            else:
+                r = EstimationService._calc_generic(m, w, h, d)
+
+            # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+            # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
+            # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
+            # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
+            #
+            # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
+            #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
+            if m.type in SLOPE_AWARE_TYPES:
+                slope_area, slope_reasons = slope_top_area(
+                    m.type, getattr(m, "properties", None), w, h, d, slope_n)
+                if slope_area > 0:
+                    r.gross_area += slope_area
+                    r.net_area += slope_area
+                r.reasons.extend(slope_reasons)
+
+            # 階の中間にある壁付きの梁の上面（通則(2)5)・2026-11-28・優先表 順 0 の ⑥）。傾斜上面と同じく合流点で
+            # 1 回だけ足し、形の計算 B も同じ関数の値を足す（wall_carried_beam_top が唯一の情報源）
+            if mid in wall_tops and not r.has_error:
+                top_area, top_reasons = wall_tops[mid]
+                if top_area > 0:
+                    r.gross_area += top_area
+                    r.net_area += top_area
+                r.reasons.extend(top_reasons)
+            return r
+
         # 相手の壁の開口の空き（下限を超える開口）。形の計算 B が先に開口の立体を作っている（opening_voids.py・2026-11-19）
         opening_voids = _relative_voids(await load_large_opening_voids(db, project_id, opening_threshold))
         with opening_voids_scope(opening_voids):
@@ -1159,82 +1377,7 @@ class EstimationService:
                     adjacent = provisional_floor_members.get(fid, []) + provisional_cross.get(mid, [])
                 else:
                     adjacent = floor_members.get(fid, []) + cross_neighbors.get(mid, [])
-
-                if m.type == 'COL':
-                    column_view, column_h = column_views.get(mid, (m, h))
-                    r = EstimationService._calc_column(column_view, w, column_h, d, adjacent, column_through=column_through)
-                    if column_view is not m:
-                        r.reasons.insert(0, _column_decision_note(column_decisions[mid], h, column_h))
-                elif m.type in ('GIR', 'BEM'):
-                    r = EstimationService._calc_beam(m, w, h, d, adjacent)
-                elif m.type == 'WAL':
-                    r = EstimationService._calc_wall(m, w, h, d, openings,
-                                                     opening_threshold, adjacent,
-                                                     wall_structure=wall_structure)
-                elif m.type == 'SLB':
-                    r = EstimationService._calc_slab(m, w, h, d, openings,
-                                                     opening_threshold, adjacent,
-                                                     wall_structure=wall_structure)
-                elif m.type in ('FND',):
-                    r = EstimationService._calc_foundation(m, w, h, d)
-                elif m.type in ('FGB',):
-                    r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
-                elif m.type == 'PAR':
-                    r = EstimationService._calc_parapet(m, w, h, d)
-                elif m.type == 'STR':
-                    r = EstimationService._calc_stairs(m, w, h, d)
-                # S2: 追加5部材型
-                elif m.type == 'RWL':
-                    r = EstimationService._calc_retaining_wall(m, w, h, d)
-                elif m.type == 'PIT':
-                    r = EstimationService._calc_pit(m, w, h, d)
-                elif m.type == 'DOM':
-                    r = EstimationService._calc_doma(m, w, h, d)
-                elif m.type == 'EVE':
-                    r = EstimationService._calc_eave(m, w, h, d)
-                elif m.type == 'HRW':
-                    r = EstimationService._calc_handrail_wall(m, w, h, d)
-                # S1-C: 特殊型枠
-                elif m.type == 'MIZ':
-                    r = SpecialFormworkService._calc_miz(m, w, h, d)
-                elif m.type == 'KMB':
-                    r = SpecialFormworkService._calc_kmb(m, w, h, d)
-                elif m.type == 'JTK':
-                    r = SpecialFormworkService._calc_jtk(m, w, h, d)
-                elif m.type == 'YDS':
-                    r = SpecialFormworkService._calc_yds(m, w, h, d)
-                elif m.type == 'LAS':
-                    r = SpecialFormworkService._calc_las(m, w, h, d)
-                elif m.type == 'UCH':
-                    r = SpecialFormworkService._calc_uch(m, w, h, d)
-                elif m.type == 'SUC':
-                    r = SpecialFormworkService._calc_suc(m, w, h, d)
-                else:
-                    r = EstimationService._calc_generic(m, w, h, d)
-
-                # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
-                # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
-                # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
-                # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
-                #
-                # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
-                #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
-                if m.type in SLOPE_AWARE_TYPES:
-                    slope_area, slope_reasons = slope_top_area(
-                        m.type, getattr(m, "properties", None), w, h, d, slope_n)
-                    if slope_area > 0:
-                        r.gross_area += slope_area
-                        r.net_area += slope_area
-                    r.reasons.extend(slope_reasons)
-
-                # 階の中間にある壁付きの梁の上面（通則(2)5)・2026-11-28・優先表 順 0 の ⑥）。傾斜上面と同じく合流点で
-                # 1 回だけ足し、形の計算 B も同じ関数の値を足す（wall_carried_beam_top が唯一の情報源）
-                if mid in wall_tops and not r.has_error:
-                    top_area, top_reasons = wall_tops[mid]
-                    if top_area > 0:
-                        r.gross_area += top_area
-                        r.net_area += top_area
-                    r.reasons.extend(top_reasons)
+                r = formula(m, adjacent)
 
                 # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
                 # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
@@ -1280,6 +1423,18 @@ class EstimationService:
                     r.reasons.insert(0, PROVISIONAL_PENDING + " / ".join(evidence_errors[mid]))
 
                 results.append(r)
+
+            # 候補の幅（2026-11-29 第 171 回・判断表 ER-GEN-17）。値だけが割れている部材の候補の場合ごとに、その部材と、
+            # その候補の箱に接して待つ部材を、同じ式・同じ隣（割れている部材の所だけ写しに替える）で計算し直す。保存する
+            # 数量と合計は今の値のまま（幅は根拠の input_values と文にだけ残す）
+            from src.services.quantity_validation import candidate_range_text
+            candidate_ranges = _candidate_ranges(
+                results, {str(m.id): m for m in members}, {str(item["id"]): item for item in inputs},
+                provisional_ids, range_causes, formula, column_views,
+                lambda m: provisional_floor_members.get(str(m.floor_id), []) + provisional_cross.get(str(m.id), []))
+            for r in results:
+                if r.member_id in candidate_ranges:
+                    r.reasons.insert(1, candidate_range_text(candidate_ranges[r.member_id]))
 
         # 計算根拠の冪等化: 同一プロジェクトの A系統（積算式・calculation_type='formwork'）のみ削除。
         # B系統（幾何・'formwork_b'）の根拠は SpatialCalculationServiceV2 側が自系統で管理するため消さない
@@ -1395,6 +1550,8 @@ class EstimationService:
                 "bottom_formwork": r.bottom_formwork or bottom_formwork(
                     'formula_a', unavailable='CALCULATION_ERROR'),
             }
+            if r.member_id in candidate_ranges:
+                input_values["candidate_range"] = candidate_ranges[r.member_id]
             for reason_text in r.reasons:
                 await OpeningProcessingService.log_calculation_reason(
                     db=db,

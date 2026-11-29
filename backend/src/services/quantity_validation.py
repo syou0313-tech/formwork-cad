@@ -353,7 +353,53 @@ def _names(rows_by_id, ids) -> str:
     return "・".join(names[:3]) + (f" ほか {len(names) - 3} 件" if len(names) > 3 else "")
 
 
-def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) -> dict[str, list[str]]:
+# --- 候補の幅（2026-11-29 第 171 回・判断表 ER-GEN-17） ---
+# 仮の部材のうち、値だけが割れている部材（箱の読める物）とその候補の箱に接して待つ部材だけは、候補の場合ごとに計算し直して
+# 幅を出せる。ほかの理由で待つ部材（位置・天端が読めない部材に依存する・柱の下端の決めが変わり得る等）は幅を出さない。
+# evidence_quantity_errors の causes に、部材ごとの待つ理由を (RANGE_VALUE, 割れている部材の id) か
+# (RANGE_UNREADABLE, 読めない理由) の組で集める（見送りの文と数量は変えない）
+RANGE_VALUE = "value"
+RANGE_UNREADABLE = "unreadable"
+RANGE_POSITION = "位置・天端が図面から読めていないため"
+RANGE_LEVEL = "中心の高さの候補が割れていて、高さの位置の候補は測っていないため"
+RANGE_COLUMN = "柱の下端の決めが候補の値で変わり得るため"
+RANGE_FIXED = "数量を人が固定した部材のため"
+RANGE_FAILED = "候補の値では計算できなかったため"
+RANGE_NO_CANDIDATE = "今の値と違う候補の値が読めないため"
+CANDIDATE_RANGE_PREFIX = "候補の幅: "
+RANGE_UNREADABLE_PREFIX = "幅は読めません"
+
+
+RANGE_NOT_RECORDED = "候補の幅が記録されていないため（積算をやり直すと出ます）"
+_RANGE_KEYS = ("area_min", "area_max", "volume_min", "volume_max")
+
+
+def candidate_range_of(input_values) -> dict:
+    """保存の根拠（calculation_reasons.input_values）から候補の幅を読む。無い・壊れている時は読めないと返す"""
+    entry = input_values.get("candidate_range") if isinstance(input_values, dict) else None
+    if isinstance(entry, dict) and (isinstance(entry.get("unavailable"), str) or all(
+            isinstance(entry.get(key), (int, float)) and not isinstance(entry.get(key), bool) for key in _RANGE_KEYS)):
+        return entry
+    return {"unavailable": RANGE_NOT_RECORDED}
+
+
+def candidate_range_text(entry: dict) -> str:
+    """根拠の文の 1 行（calculation_reasons の candidate_range から）。読めない時は理由を書く（0 や今の値で埋めない）"""
+    if "unavailable" in entry:
+        return f"{RANGE_UNREADABLE_PREFIX}（{entry['unavailable']}）"
+    text = (f"{CANDIDATE_RANGE_PREFIX}面積 {entry['area_min']:.2f}〜{entry['area_max']:.2f}㎡・体積 "
+            f"{entry['volume_min']:.3f}〜{entry['volume_max']:.3f} m³（候補 {entry['scenarios']} 通り・"
+            f"{'・'.join(entry['sources'])} の候補）")
+    return text + (f"。{entry['note']}" if entry.get("note") else "")
+
+
+def _cause(causes, mid, kind, value):
+    if causes is not None:
+        causes.setdefault(mid, set()).add((kind, value))
+
+
+def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=(),
+                             causes: dict | None = None) -> dict[str, list[str]]:
     """未解決の部材と、それに依存する部材の計算を見送る理由（部材の id → 文の一覧）。考え方は上の注記。
 
     原図との対応が未解決（statuses の quantity_blocking）の部材自身に MEMBER_EVIDENCE_PENDING、同じ階の部材に
@@ -364,6 +410,7 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
     ほかは原図との対応が未解決の部材と同じ（2026-11-28・優先表 順 0 の ②）。
     未解決の項目が値の割れだけの部材（value_conflict）は、同じ階の全部でなく、候補の広がりまで広げた箱に接する部材と、
     その先の延びた柱に接する部材だけ（2026-11-29 板 T-X0）。
+    causes に辞書を渡すと、部材ごとの待つ理由（候補の幅を出せるか）を足す（上の「候補の幅」の注記・返す文は同じ）。
     """
     rows_by_id = {str(row["id"]): row for row in rows}
     errors: dict[str, list[str]] = {}
@@ -399,6 +446,9 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
     tops = [str(mid) for mid in provisional if str(mid) in rows_by_id and str(mid) not in errors]
     tops += [mid for mid in value_tops if mid not in tops]
     sources = set(unresolved) | set(tops)
+    for mid in sources:
+        if mid not in conflicts:
+            _cause(causes, mid, RANGE_UNREADABLE, RANGE_POSITION)
     if not sources:
         return errors
     extents = {mid: member_extent(row) for mid, row in rows_by_id.items()}
@@ -426,6 +476,21 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
 
     # 値だけが割れている部材（箱の読める物）は、候補の大きさまで広げた箱を仮の形にする（2026-11-29 板 T-X0・ER-GEN-17）
     boxed = {s: _grow(extents[s], conflicts[s][0]) for s in conflicts if extents[s] is not None}
+    for source in conflicts:
+        if source not in boxed:
+            _cause(causes, source, RANGE_UNREADABLE, RANGE_POSITION)
+        elif conflicts[source][1]:
+            _cause(causes, source, RANGE_UNREADABLE, RANGE_LEVEL)
+        else:
+            _cause(causes, source, RANGE_VALUE, source)
+    if causes is not None:
+        # 割れている部材どうし（見送りの元どうしは下の 2. で拾わない）も、候補の箱に接すれば幅に効く
+        for source, extent in boxed.items():
+            for other in sources:
+                if other != source and extents[other] is not None and \
+                        _touch(extent, extents[other], DEPENDENCY_GAP_M, plan_only=conflicts[source][1]):
+                    _cause(causes, other, *((RANGE_UNREADABLE, RANGE_LEVEL) if conflicts[source][1]
+                                            else (RANGE_VALUE, source)))
     # 1. 原図との対応が未解決の部材の階は全部（位置も確かでない）。箱の読めない天端だけ不明の部材の階も全部。
     #    値だけが割れている部材は、階の全部でなく 2. の接する部材だけ（置き場所は確かで、候補の箱に接しない部材の型枠は
     #    その値で変わらない。条文で他の部材の値が効くのは接続部の控除・内法・最下階の柱の下端だけ）
@@ -434,6 +499,7 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
     for mid in rows_by_id:
         if floor_of[mid] in evidence_floors | blind_top_floors:
             hold(mid, FLOOR_EVIDENCE_PENDING, top_only=floor_of[mid] not in evidence_floors)
+            _cause(causes, mid, RANGE_UNREADABLE, RANGE_POSITION)
     # 2. 仮の形に接する部材（未解決は 3 次元で・天端だけ不明は平面で）。箱の読めない部材は未解決の部材の階で 1. が拾う
     touching: dict[str, set[str]] = {}
     for source in sources:
@@ -447,6 +513,11 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
     for mid in sorted(touching):
         hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, touching[mid]),
              top_only=not (touching[mid] & set(unresolved)))
+        for source in touching[mid]:
+            if source in boxed and not conflicts[source][1]:
+                _cause(causes, mid, RANGE_VALUE, source)
+            else:
+                _cause(causes, mid, RANGE_UNREADABLE, RANGE_LEVEL if source in boxed else RANGE_POSITION)
     # 3. 柱の下端の決めに効く種類が未解決なら、その階の高さ以上の階の柱（天端だけ不明は 2. の平面で重なる柱で足りる）
     # 値だけが割れている部材は、柱の下端に効くのは接する柱だけ（2. で待たせた。延びた所は 4.）
     column_sources = [mid for mid in unresolved if kind(mid) in COLUMN_BOTTOM_TYPES and mid not in boxed]
@@ -456,6 +527,7 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
         for mid in rows_by_id:
             if kind(mid) == "COL" and level(mid) >= lowest:
                 hold(mid, COLUMN_EVIDENCE_PENDING + _names(rows_by_id, column_sources))
+                _cause(causes, mid, RANGE_UNREADABLE, RANGE_POSITION)
     # 4. 待たせた柱の延びた所に接する部材（延び方が未解決の部材で決まる）。柱の下端に効く種類が未解決の時だけ
     if column_sources or boxed_columns or any(kind(mid) in COLUMN_BOTTOM_TYPES for mid in tops):
         extended: dict[str, set[str]] = {}
@@ -469,6 +541,8 @@ def evidence_quantity_errors(rows, statuses: dict, provisional=(), unplaced=()) 
         for mid in sorted(extended):
             hold(mid, DEPENDENT_EVIDENCE_PENDING + _names(rows_by_id, extended[mid]),
                  top_only=not (column_sources or boxed_columns))
+            _cause(causes, mid, RANGE_UNREADABLE, RANGE_COLUMN if boxed_columns and not column_sources
+                   else RANGE_POSITION)
     errors.update(held)
     # 天端だけが不明な値の契約の部材は、自身の文をここで付ける（天端を読めないまま 0 の部材の文は呼び出し元が付ける）
     for mid, message in value_tops.items():
