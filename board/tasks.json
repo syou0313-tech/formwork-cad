@@ -90,7 +90,7 @@
     "済んだら board-done-T-E0.txt の 1 行目に commit（判断表の置き場が repo の外なら HANDOFF を更新した commit）、2 行目に「測定: 判断表 N 行・確かめ済み N・未実装 N・食い違い N」と書く。"
    ],
    "done_criteria": "判断表があり、全部の行に出典がある。製品との突き合わせの印が全部の行に付いている。pickup.py の ROWS に載る図の種類と前提の値が全部の行にあり、輪が無いことの試験が緑。判断表は 20 行以上で、門（formwork_gate.py --check-rules）が全部の出典を照合できる",
-   "verify": "board-done の commit が main に入っていて、2 行目に測定の行がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "docs/**"
    ],
@@ -98,11 +98,13 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunke0 T-E0",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-29 02:12:29"
+   "assigned_at": "2026-11-29 02:12:29",
+   "done_at": "2026-11-29 09:20:08",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-E0.txt の commit 06f4180 が作業の枝に入り、判断表の出典が全部照合でき、一覧に前提の値と"
   },
   {
    "id": "T-G0",
@@ -120,7 +122,7 @@
     "済んだら board-done-T-G0.txt の 1 行目に commit、2 行目に「測定: 」で始まる 1 行（上の数字）を書く。"
    ],
    "done_criteria": "黄金の図の組と、それを流す道具がある。基準の数字（3 つの数・2 案件の数字）が HANDOFF にある",
-   "verify": "board-done の commit が main に入っていて、2 行目に測定の行がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "backend/src/services/reading/**",
     "docs/verification/**"
@@ -129,9 +131,11 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "done",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G0"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G0",
+   "done_at": "2026-11-29 09:20:08",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-G0.txt の commit 03808ec が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "lane": "trunk",
@@ -147,7 +151,7 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "verify": "board-done の commit が main に入り、割り当て後に道具の測定がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "id": "T-S0",
    "order": 2.21,
    "deps": [
@@ -158,7 +162,7 @@
    "steps": [
     "(1) 積算士の判断を判断表に足す（出典つき）: 縮尺は 2 つの道で決める。(a) 図の題・表題欄の文字（S=1/100・1:100・A1 1/100 A3 1/200 など。文字の層から読む） (b) 通り芯の間の寸法の文字（例 7,200）と、その 2 本の通り芯の線の間の長さ（pt）の比。2 つが 3% 以内で合えば確定（値の契約の状態は導出・出どころは両方）",
     "(2) (a) と (b) が合わない時は、印刷の大きさ違い（A1 の縮尺を A3 に縮めた図）を先に疑い、比が 2 倍・√2 倍などで合えば (b) を正とし、出どころに理由を書く。それでも合わなければ図面の質疑（責任者へ「この図の縮尺は 1/〇〇 で正しいですか」・根拠の切り出しつき）",
-    "(3) (a) が無く (b) だけの図は (b) で確定。(b) が取れない図（通りの寸法が図の中に無い）は、同じ頁・同じ図面の隣の図で確定した縮尺を候補にして読みの確かめ",
+    "(3) (a) が無く (b) だけの図は (b) で確定。(b) も取れない図は、同じ頁・同じ図面の隣の図の縮尺や表題欄の既定を「仮の縮尺」として置き、寸法の読みと計算を止めずに続ける。仮の縮尺は最後の確かめの一覧に入れる（決定 22）",
     "(4) 試験: 題に縮尺がある図・題が無く通りの寸法だけの図・A1/A3 の縮み・2 つが食い違う図",
     "(5) 測る: 黄金の図の組（golden の correct_ratio・縮尺の決まった図の数）と 2 案件。イエローハットか図の組が悪くなるなら入れない",
     "済んだら board-done-T-S0.txt の 1 行目に commit、2 行目に「測定: 縮尺の決まった図 N／29（岐阜）・正しく読めた割合 x → y・黙って落とした x → y・岐阜 比・イエローハット 比」"
@@ -180,7 +184,7 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "verify": "board-done の commit が main に入り、割り当て後に道具の測定がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "id": "T-X0",
    "order": 2.22,
    "deps": [
@@ -190,7 +194,7 @@
    "purpose": "図の組 (4) の結果: 2 案件とも数を一番止めているのは、1 部材の読みの食い違いで製品が階の全部を見送る作り（estimation_service.py の evidence_errors）。イエローハットは 1F の土間の厚さが 2 つに割れて 43 部材が外れ、岐阜は RF の S15 の重なり 5 枚で 398 部材が外れた。積算士は食い違った部材だけを保留にして、残りは拾う。",
    "steps": [
     "(1) 積算士の判断を判断表に足す: 食い違いは、その部材と、その値に依存する下流の部材だけを保留にする（拾う物の一覧の前提の値でたどる）。ほかの部材は計算する。帳票は階ごとに「保留 N 部材・保留の面積の幅（候補の小さい方〜大きい方）」を出す",
-    "(2) 保留の部材は、食い違った候補 2 つを並べて読みの確かめ（どちらも図面に書いてある時は図面の質疑）にする。返事で保留が解ける",
+    "(2) 食い違った部材も止めない: 候補のうち積算士の判断表で確からしい方を仮の値にして計算し、もう一方との差を幅として帳票に出す。部材は最後の確かめの一覧に入れ、返事で仮が解けて再計算する（決定 22）",
     "(3) 試験: 1 部材の食い違いで階の他の部材が計算される・依存する下流だけが保留になる・返事で保留が解けて数量が入る・保留の幅が帳票に出る",
     "(4) 測る: 2 案件の外れた部材の数（イエローハット 43・岐阜 398 から）・元請比・黄金の図の組。悪くなるなら入れない",
     "済んだら board-done-T-X0.txt の 1 行目に commit、2 行目に「測定: 外れた部材 イエローハット 43 → N・岐阜 398 → N・岐阜 比 x → y・イエローハット 比 x → y」"
@@ -209,14 +213,14 @@
     "(1) 突き合わせ: 今ある答えの置き場（案件の設定の *_answers・section_readings・watches の fingerprint・question_list.py の段・value_contract.py）と、画面の確かめの部品を読み、どれを新しい表へ移すかの対応表を docs に書く（コードを読むだけ）",
     "(2) 表 confirmations（確かめ）を足す（移行のファイルは試験用・隔離した DB で up と down を確かめる。本番には触れない）: 案件・種類（読みの確かめ／図面の質疑）・出どころ（見張りの種類・読取の段）・対象（部材・値の鍵）・指紋（図面の版が変わっても同じ物に付く鍵。claude/revision-match 枝の revision_match.py の梁の鍵を使う）・質問文（使う人の言葉）・AI の案（ContractValue の JSON）・選択肢・根拠（図面・頁・枠・読んだ文字）・状態（未回答／答えた／古くなった／取り下げ）・答え・答えた人と時刻",
     "(3) 表 estimating_conventions（現場ごとの決めごと）を足す: 範囲（組織／元請／案件）・鍵（例: 土間と基礎梁の取り合いを引くか・内訳書の数量の丸め）・値・既定（基準どおり）・根拠の答え。一度答えた決めごとは同じ範囲の次の案件で既定になり、同じ質問を繰り返さない",
-    "(4) 裏の仕組み: 見張り・読取が確かめを作る（同じ指紋は重ねない）→ 画面が未回答を段ごとに出す → 答えが値の契約の状態「答え」になって計算に渡る → 図面を読み直しても指紋で答えが付き直る（付かない物は「古くなった」にして聞き直す）。図面の質疑は根拠つきの一覧を帳票として出す（外へは送らない）",
+    "(4) 裏の仕組み（決定 22）: 読み・見張りは確かめを作るが、計算は止めない（仮の値で最後まで幾何の計算をする）→ 全部読み終えた後に、確かめの一覧を 1 回にまとめて画面に出す（読みの確かめと図面の質疑を分け、数量に効く大きさの順）→ 人の返事を値の契約の「答え」にして、幾何の計算をもう一度流す → 図面を読み直しても指紋で答えが付き直る。図面の質疑は根拠つきの一覧を帳票で出す（外へは送らない）",
     "(5) 今の JSON の答えを新しい表へ移す（読む側は両方を読めるようにしてから切り替え）。移す前と後で、全部の案件の数量の差が 0 であることを試験と答えの棚で確かめる",
     "(6) 試験: 確かめが出る → 答える → 数量が変わる → 読み直しても答えが残る・決めごとが次の案件の既定になる・移行の up/down",
     "(7) 測る: 道具の測定（history.jsonl）で 2 案件の数字が変わらない（移しただけで変わったら誤り）こと、確かめの件数（未回答・答えた）",
     "済んだら board-done-T-Q0.txt の 1 行目に commit、2 行目に「測定: 移した答え N 件・数量の差 0・確かめ 未回答 N／答えた N・岐阜 比 x・イエローハット 比 x」"
    ],
    "done_criteria": "2 つの表と裏の仕組みが製品に入り、試験が緑。今の答えを移しても数量の差が 0。割り当て後に道具の測定がある",
-   "verify": "board-done の commit が main に入り、割り当て後に道具の測定がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "backend/**",
     "frontend/**",
@@ -251,7 +255,7 @@
     "済んだら board-done-T-B1.txt の 1 行目に commit、2 行目に「測定: 疑い N → N 本・直した N・確かめ N・岐阜 比 x → y・イエローハット 比 x → y」"
    ],
    "done_criteria": "判断表に出典つきの行がある。直しと確かめが製品に入り、試験が緑。割り当て後の道具の測定があり、疑いの本数が減っている",
-   "verify": "board-done の commit が main に入り、割り当て後に道具の測定がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "backend/**",
     "frontend/**",
@@ -281,12 +285,12 @@
     "(2) W5 の図ごとの読み（reading/figure_reading.py）を意匠図へ広げる。順番は差の大きい物から：矩計図・断面詳細（腰壁・立上り・パラペット・梁のふかし）→ 平面詳細図（RC の壁・開口・設備基礎・書架架台基礎）→ 階段詳細図 → 仕上表（普通・打放・化粧打放の区分）。読めない物は推測で埋めず、理由つきの質問にする",
     "(3) 構造図と意匠図を通り芯で重ね、同じ部材の値（寸法・天端・有無）が両方の図で合うかを確かめる。食い違いは「図面どうしの食い違い」として質問にする（どちらかに合わせない）",
     "(4) 物差しを毎まとまりの後に 2 案件（岐阜・イエローハット）で更新：部材の 4 つの値（縦・横・高さ・天端）が図面の頁と位置までたどれる部材の割合（岐阜 2026-11-28 は 0 部材）・行き先の無い頁・印（指摘か質問）の付かない差・人の答えを入れない率／入れた率。片方だけ良くなる直しはしない",
-    "(5) 読む順番は (6) の表から決める。前提の値が揃った行から、その行の載る図を読みに行く（上流から）。前提が取れない時は、その値と、それに依存する下流の値をまとめて「不明」とし、question_list.py の段（建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図 → 積算）の上流の段の質問にする",
+    "(5) 読む順番は (6) の表から決める（上流から）。前提の値が取れない時も止めない: AI が一番確からしい値を「仮」（値の契約の状態は候補・理由と候補つき）として置き、下流はその仮の値で読み・計算を続ける。怪しい値は確かめの一覧に溜め、最後にまとめて人に聞く（決定 22）",
     "(6) 図ごとに読んだ値（今は案件の設定 section_readings に残して質問にするだけで、部材・数量を変えない作り）を、出どころ（資料・頁・枠・読んだ文字）つきで値の契約（value_contract.py の ContractValue・状態は記載か導出）に入れ、部材の値として計算に渡す。入れる前と後で黄金の図の組の 3 つの数と 2 案件の数字を測り、イエローハットと黄金の図の組が悪くなる時は入れない。人が画面で入れた値は状態「答え」で分けて残す",
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-A1.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "(1)〜(4) が反映済み。岐阜の意匠図の頁の行き先の無い頁が 0（または理由つき）。図面の頁と位置までたどれる部材の割合を 2 案件で測って HANDOFF と STATUS に書いた。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）。図ごとに読んだ値が値の契約を通って部材の値になり、図面の頁と位置までたどれる部材の割合が測られている",
-   "verify": "board-done の commit が main に入っている",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "backend/src/services/reading/**",
     "backend/src/services/import_pipeline_service.py",
@@ -322,7 +326,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "W6 が反映済み・2 案件の数字を更新。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
-   "verify": "board-done の commit が main に入っている",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "backend/src/services/reading/**"
    ],
@@ -349,7 +353,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W7.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "W7 が反映済み・通しの手数と質問の数を前後で出した。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
-   "verify": "board-done の commit が main に入っている",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [
     "frontend/src/**",
     "backend/src/services/questions/**"
@@ -407,7 +411,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-C6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "隔離環境で 2 枚の通しが帳票まで通った記録。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
-   "verify": "board-done の commit が main に入っている",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
    "files": [],
    "deps": [
     "T-W7",
@@ -922,6 +926,72 @@
    "assigned_at": "2026-11-28 16:40:01",
    "done_at": "2026-11-28 16:50:01",
    "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G17.md／枝 codex/guard の先端 fec0b0ad3"
+  },
+  {
+   "lane": "trunk",
+   "priority": "P1",
+   "files": [
+    "backend/**",
+    "frontend/**",
+    "docs/**"
+   ],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "assigned",
+   "branch": "feat/wall-bands",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "id": "T-G1",
+   "order": 2.205,
+   "deps": [
+    "T-G0"
+   ],
+   "title": "見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する",
+   "purpose": "図の組の点数（0.55%）は、図ごとの読み（reading/sections.py）の点数。この読みは取込で呼ばれるが、数量の列は変えない作り（import_pipeline_service.py・section_readings に候補と質問を残すだけ）。数量（岐阜 82〜90%）を作っているのは取込の別の道（符号の読み・伏図の文字）。測っている道と数量を作る道が違うので、点数が上がっても数量は動かず、数量が動いても点数は動かない。",
+   "steps": [
+    "(1) 取込のあとの部材（DB の members と取込の読みの記録）から、図の組の同じ値（部材の符号・大きさ・寸法・通り芯・天端）を取り出し、truth-v1 と同じ決まりで採点する道具を足す（golden_score.py の形に合わせる）",
+    "(2) history.jsonl の golden に、道ごとの数を分けて書く: golden.harness と golden.import。仮の値も採点する（仮で正しかった・仮で違った を分ける。人に回して何も値を出さなかった数は「黙って落とした」と同じ側に数える）。門は両方を追う",
+    "(3) 2 つの道の点数の差を値の種類ごとに表にして README に書く（どちらの道が何を読めているか）",
+    "済んだら board-done-T-G1.txt に commit と「測定: 取込の道 正しく x・黙って x・誤って x／図ごとの読み 正しく x」"
+   ],
+   "done_criteria": "取込の道の点数が history.jsonl に道具で書かれ、門の台帳で追える",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-G1",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-29 09:20:08"
+  },
+  {
+   "lane": "trunk",
+   "priority": "P1",
+   "files": [
+    "backend/**",
+    "frontend/**",
+    "docs/**"
+   ],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "id": "T-M0",
+   "order": 2.24,
+   "deps": [
+    "T-G1",
+    "T-S0"
+   ],
+   "title": "見直し（2026-11-29）: 読みの道を 1 本にする。図ごとの読みを値の契約へ通し、部材の値として数量に効かせる",
+   "purpose": "2 本の道が並ぶ限り、読む力を上げても数量に出ない（T-A1 の (6) を前へ出して独立させた）。図ごとの読みが確かな値（出どころつき・縮尺の決まった図）から、取込の道の値を置き換える。",
+   "steps": [
+    "(1) 値の種類ごとに、T-G1 の 2 つの道の点数で良い方を選ぶ表を作る（決定 7 どおり案件ごとの分岐は持たない）",
+    "(2) 図ごとの読みの値を ContractValue（出どころ・候補）にし、選んだ値の種類だけ部材の値に渡す。選ばなかった種類は今の道のまま",
+    "(3) 2 つの道が食い違う値は T-X0 の保留と読みの確かめに回す（黙ってどちらかを選ばない）",
+    "(4) 測る: 2 案件の元請比と部位ごとの差・図の組の 2 つの道の点数。イエローハットか図の組が悪くなるなら入れない",
+    "済んだら board-done-T-M0.txt に commit と「測定: 置き換えた値の種類 N・岐阜 比 x → y・イエローハット 比 x → y・取込の道 正しく x → y」"
+   ],
+   "done_criteria": "図ごとの読みの値が部材の値になり、数量に効く。割り当て後の道具の測定がある",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M0"
   }
  ]
 }

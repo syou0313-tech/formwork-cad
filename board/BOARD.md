@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-29 09:20:03　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
+最終確認: 2026-11-29 09:25:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・S10・S11・S12 | T-E0 | T-G0・T-S0・T-X0・T-Q0・T-B1・T-A1・T-W6 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13 | ― | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12 | T-G1 | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W6・T-M0 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13 | T-G1 | T-S0・T-X0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14 | ― | ― |
@@ -21,10 +21,12 @@
 | S10 | P0 | formwork-test-speed | done | 順 0 の後の積算の精度の測り直し（2 案件・4 つの数字） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S10.md／枝 codex/test-speed の先端  |
 | S11 | P0 | formwork-test-speed | done | 部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡） | S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端  |
 | T-W5 | P1 | trunk | done | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/auto |
-| T-E0 | P1 | trunk | assigned | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― |  |
-| T-G0 | P1 | trunk | ready | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― |  |
+| T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |
+| T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
+| T-G1 | P1 | trunk | assigned | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― |  |
 | T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
 | T-X0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 1 つの部材の読みの食い違いで、その階の全部を見送らない | T-G0 | ― |  |
+| T-M0 | P1 | trunk | ready | 見直し（2026-11-29）: 読みの道を 1 本にする。図ごとの読みを値の契約へ通し、部材の値として数量に効かせる | T-G1, T-S0 | ― |  |
 | T-Q0 | P1 | trunk | ready | 確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ | T-E0 | ― |  |
 | T-B1 | P1 | trunk | ready | 積算士の判断（2026-11-29 対話の会話）: 大梁・基礎梁は支えから支えへ架ける。端が届かない梁を製品の AI が直し、直せない物だけ画面で確かめる | T-E0, T-Q0 | ― |  |
 | T-A1 | P1 | trunk | ready | 読む土台：構造図（伏図・断面図・軸組図）と意匠図（平面詳細図・矩計図・階段詳細図・仕上表）を読み、通り芯で突き合わせる | T-W5, T-G0 | ― |  |
