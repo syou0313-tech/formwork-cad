@@ -1,0 +1,14 @@
+{
+ "note": "板 T-K0 の 3〜6 まとまり目と (4)（第 176〜181 回）の反映の段の値（第 182 回）。最初の 1 問『拾う工区』の画面と質問の一覧・全部の帳票に拾う範囲と工区ごとの小計・底受けと補助の項目の壁の延長を範囲で絞る・取込の最初に AI が工区の図を読む・工区を 1 つ選んだ後は境の向こうの次の通り芯より先を AI に聞かない。公開中は dd14509（2026-11-29 20:01・製品のコードは 6e6e6d3）。DB の移行 0・依存・compose の定義・scripts 0。画面のイメージは作り直す",
+ "STAGE": "tk0b",
+ "BASE_COMMIT": "dd14509",
+ "CODE_SAME_AS": "0cd867d",
+ "FRONT_SOURCE": "7158908",
+ "SCHEMA": "20261129_confirmations",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:55047300f900f252b263634eb85e3de7a6ed4259f33d29596cc7c023f5899f31",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:w5x-b27f956",
+ "NEW_FRONT_ID": "sha256:a71c61a477c7040ae37a585b59e0d5429c2acf799872a3fa8d5a036052f09137",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定 23（current-decisions.md 3 節「反映はその都度」・区切りの試験が緑で 2 案件と黄金の図の組が悪くならない時）。formwork.env の決まり（c7_deploy.py の --backup → --apply・全体試験・画面の検査・予行・準備の 1 枚）"
+}
