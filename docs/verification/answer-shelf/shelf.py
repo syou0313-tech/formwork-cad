@@ -30,6 +30,7 @@ formwork-*-dev には触れない・網は --internal・AI のキーは空・イ
 には件数・割合・合計だけを書く。新しい照合の道具を回ごとに作らず、この棚に案件と比べ方を足す（AGENTS.md）。
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import collections
 import contextlib
 from decimal import Decimal
@@ -243,10 +244,10 @@ def case_digest(meta, case):
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def quiet(scratch, function, *args):
+def quiet(scratch, function, *args, **kwargs):
     """隔離環境の部品の出力（設定の写しなど）は、画面でなく作業場所の記録へ"""
     with open(scratch / "engine.log", "a") as log, contextlib.redirect_stdout(log):
-        return function(*args)
+        return function(*args, **kwargs)
 
 
 def configure(case, dump, scratch):
@@ -446,11 +447,7 @@ def pick_snapshot(case, commit, digest):
                      f"（{'／'.join(reasons[:3]) if reasons else '写しが 1 つも無い'}）")
 
 
-def save_snapshot(case, commit, state, stamp, input_sha, digest):
-    """全部の再計算を確かめた後だけ呼ぶ"""
-    folder = private_dir(SHELF / "snapshots" / case["id"])
-    name = f"after-calc-{stamp}-{commit[:7]}"
-    path = folder / f"{name}.sql.gz"
+def dump_database(path):
     with gzip.open(path, "wb", compresslevel=6) as out:
         process = subprocess.Popen(["docker", "exec", E.N["db"], "pg_dump", "-U", "postgres", "-d", E.DB_NAME,
                                     "--no-owner", "--no-privileges"], stdout=subprocess.PIPE)
@@ -460,12 +457,51 @@ def save_snapshot(case, commit, state, stamp, input_sha, digest):
         returncode = process.wait(timeout=900)
     path.chmod(0o600)
     assert returncode == 0, "pg_dump failed"
+
+
+def save_snapshot(case, commit, state, stamp, input_sha, digest):
+    """全部の再計算を確かめた後だけ呼ぶ"""
+    folder = private_dir(SHELF / "snapshots" / case["id"])
+    name = f"after-calc-{stamp}-{commit[:7]}"
+    path = folder / f"{name}.sql.gz"
+    dump_database(path)
     meta = dict(case=case["id"], file=path.name, sha256=sha256(path), commit=commit, case_digest=digest,
                 full_recalc_confirmed=True, backend_tree=state.get("backend_tree"),
                 image_id=state["image_ids"][E.IMAGE], alembic=state.get("alembic_after_entrypoint"),
                 input_dump_sha256=input_sha, created_at_utc=now())
     write_private(folder / f"{name}.json", meta)
     return {k: meta[k] for k in ("file", "sha256", "commit", "created_at_utc")}
+
+
+def preparation_identity(case, commit, input_sha):
+    files = {"shelf": sha256(Path(__file__)), "engine": sha256(CONDITION1 / "run_condition1.py"),
+             "confirmation": sha256(Path(CT.__file__)),
+             "face_classes": sha256(Path(face_class_answers.__file__))}
+    if case.get("drawings"):
+        files["drawing_manifest"] = sha256(SHELF / "drawings" / case["id"] / "manifest.json")
+    for name, reference in case.items():
+        if name.endswith("_file") and reference:
+            files[name] = sha256(SHELF / reference["path"])
+    images = {image: E.sh(["docker", "image", "inspect", "-f", "{{.Id}}", image])
+              for image in (E.IMAGE, E.DB_IMAGE, E.REDIS_IMAGE)}
+    return dict(case=case, commit=commit, input_sha=input_sha, files=files, images=images)
+
+
+def load_prepared(folder, identity):
+    manifest = json.loads((folder / "before-recalc.json").read_text())
+    dump = folder / "before-recalc.sql.gz"
+    if manifest["identity"] != identity:
+        raise RuntimeError("再計算前の写しの入力・版・実行環境が一致しない")
+    if manifest["dump_sha256"] != sha256(dump):
+        raise RuntimeError("再計算前の写しの指紋が一致しない")
+    return dump, manifest
+
+
+def save_prepared(folder, identity, validated):
+    folder.mkdir(mode=0o700, exist_ok=False)
+    path = folder / "before-recalc.sql.gz"
+    dump_database(path)
+    return dict(identity=identity, dump_sha256=sha256(path), validated=validated)
 
 
 def authenticate(pid):
@@ -1855,7 +1891,45 @@ def _amount_range(low, high):
     return high_text if low_text == high_text else f"{low_text}〜{high_text}"
 
 
-def run_case(meta, case, fast, commit, stamp, note):
+def start_engine(commit, *, db_jit_off, parallel_api_workers=False, db_tmpfs=False):
+    if not (db_jit_off or parallel_api_workers or db_tmpfs):
+        return E.up(commit)
+    original_sh = E.sh
+
+    def sh(args, *positional, **kwargs):
+        if args[:2] == ["docker", "run"] and "--name" in args:
+            name = args[args.index("--name") + 1]
+            if db_jit_off and name == E.N["db"] and args[-1] == E.DB_IMAGE:
+                args = [*args, "postgres", "-c", "jit=off"]
+            if db_tmpfs and name == E.N["db"] and args[-1] == E.DB_IMAGE:
+                args = [*args[:-1], "--tmpfs", "/var/lib/postgresql/data:rw,size=2g", args[-1]]
+            if parallel_api_workers and name == E.N["api"] and "uvicorn" in args:
+                args = [*args, "--workers", "2"]
+        return original_sh(args, *positional, **kwargs)
+
+    # 起動の間だけ、棚の使い捨てのコンテナに実験用の設定を渡す。
+    E.sh = sh
+    try:
+        return E.up(commit)
+    finally:
+        E.sh = original_sh
+
+
+def final_checks(record, url, token, pid, rows, *, parallel):
+    if not parallel:
+        record["evidence"] = evidence(url, token, pid, rows)
+        record["questions"] = question_counts(url, token, pid)
+        return
+    # どちらも再計算と図面の文字読みが済んだ時点の、読み取り専用の検査。
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        evidence_result = executor.submit(evidence, url, token, pid, rows)
+        question_result = executor.submit(question_counts, url, token, pid)
+        record["evidence"] = evidence_result.result()
+        record["questions"] = question_result.result()
+
+
+def run_case(meta, case, fast, commit, stamp, note, *, db_jit_off=False, parallel_checks=False,
+             parallel_api_workers=False, db_tmpfs=False, save_preparation=None, prepared=None):
     pid = case["project"]
     # 全部の再計算の体積の照合を、覚えた箱の差の体積と ST_Volume の両方で測る（隔離の処理担当に印を渡す・2026-11-14 壁打ち）
     os.environ["FWC1_VERIFY_BOTH"] = "1"
@@ -1866,6 +1940,10 @@ def run_case(meta, case, fast, commit, stamp, note):
     digest = case_digest(meta, case)
     snapshot = pick_snapshot(case, commit, digest) if fast else None  # 使えない時は、ここで止める
     dump = Path(snapshot["path"]) if fast else input_dump(meta, case)
+    identity = preparation_identity(case, commit, sha256(dump)) if save_preparation or prepared else None
+    manifest = None
+    if prepared:
+        dump, manifest = load_prepared(prepared, identity)
     private_dir(scratch)
     configure(case, dump, scratch)
     E.UPLOADS = stage_drawings(case, scratch)
@@ -1876,13 +1954,27 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["snapshot"] = {k: snapshot[k] for k in ("file", "commit", "created_at_utc", "changed_since")}
     detail = {}
     try:
-        quiet(scratch, E.up, commit)
+        quiet(scratch, start_engine, commit, db_jit_off=db_jit_off,
+              parallel_api_workers=parallel_api_workers, db_tmpfs=db_tmpfs)
         state = E.load_state()
         record["engine"] = {k: state.get(k) for k in ("backend_tree", "source_digest", "image_ids",
                                                        "alembic_after_entrypoint", "restore")}
+        if db_jit_off:
+            record["engine"]["db_jit"] = E.psql("SHOW jit")
+            if record["engine"]["db_jit"] != "off":
+                raise RuntimeError("隔離 DB で jit=off を確かめられない")
+        if db_tmpfs:
+            mounts = json.loads(E.sh(["docker", "inspect", "-f", "{{json .HostConfig.Tmpfs}}", E.N["db"]]))
+            if (mounts or {}).get("/var/lib/postgresql/data") != "rw,size=2g":
+                raise RuntimeError("隔離 DB の一時メモリを確かめられない")
+            record["engine"]["db_tmpfs"] = True
         token, auth = authenticate(pid)
         url = state["api_url"]
-        if not fast:
+        before_preparation = set(record)
+        if manifest:
+            record.update(manifest["validated"])
+            record["prepared_input"] = manifest["dump_sha256"]
+        if not fast and manifest is None:
             if case.get("what_if"):   # 仮定の写し: 人の答えを入れる前に、読取の後の写しを仮定どおりに直す
                 record["what_if"] = apply_what_if(case, pid)
             if case.get("confirm_as_read"):   # 人の訂正なしで読取を確認済みにする（人の答えより先）
@@ -1902,10 +1994,14 @@ def run_case(meta, case, fast, commit, stamp, note):
                     record["confirm_after_fixes"] = confirm_as_read(case, url, token, pid)
             if case.get("wall_answers_file"):   # 壁の区間への人の答え（2026-11-19 段A）。計算の処理が答えから壁を作る
                 record["wall_answers"] = apply_wall_answers(case, url, token, pid)
-        if case.get("face_classes_file"):   # 区分の決まりの答え（2026-11-22 C5）。面積を変えないので速い流し方でも入れる
+        if manifest is None and case.get("face_classes_file"):   # 区分の決まりの答え（2026-11-22 C5）。面積を変えないので速い流し方でも入れる
             record["face_classes"] = apply_face_classes(case, url, token, pid)
         record["readiness"] = readiness(url, token, pid)
         check_settings(case, record["readiness"]["calculation_settings"])
+        if save_preparation:
+            validated = {key: record[key] for key in record.keys() - before_preparation if key != "readiness"}
+            record["preparation_manifest"] = save_prepared(save_preparation, identity, validated)
+            return record  # この計測は準備だけ。全部の再計算の実行記録・写しは作らない。
         if not fast:
             record["recalc"] = recalc(url, token, pid)
             assert record["recalc"]["status"].upper().endswith("COMPLETED"), record["recalc"]
@@ -1956,8 +2052,7 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["member_keys"] = keys
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer, keys)
         record["summary"] = dict(answer=answer, self_flagged=flagged, members=members, previous=previous)
-        record["evidence"] = evidence(url, token, pid, rows)
-        record["questions"] = question_counts(url, token, pid)
+        final_checks(record, url, token, pid, rows, parallel=parallel_checks or parallel_api_workers)
         record["adopted"] = adopted
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
         record["error"] = f"{type(exc).__name__}: {exc}"[:1500]
@@ -2253,7 +2348,8 @@ def print_table(records):
                       f"（割合はこの状態の帳票の数字）")
 
 
-def run(case_ids, fast, commit_arg, note, accept_ab_gap=None):
+def run(case_ids, fast, commit_arg, note, accept_ab_gap=None, *, db_jit_off=False, parallel_checks=False,
+        parallel_api_workers=False, db_tmpfs=False, prepared=None):
     meta = load_cases()
     # 仮定の写し（optional）は、名前を挙げた時だけ流す（いつもの全部の流しを長くしない）
     cases = [c for c in meta["cases"] if (c["id"] in case_ids if case_ids else not c.get("optional"))]
@@ -2269,7 +2365,9 @@ def run(case_ids, fast, commit_arg, note, accept_ab_gap=None):
     records = []
     for case in cases:
         print(f"{case['id']}: {'速い流し方' if fast else '全部の再計算'}を始める", flush=True)
-        record = run_case(meta, case, fast, commit, stamp, note)
+        record = run_case(meta, case, fast, commit, stamp, note,
+                          db_jit_off=db_jit_off, parallel_checks=parallel_checks,
+                          parallel_api_workers=parallel_api_workers, db_tmpfs=db_tmpfs, prepared=prepared)
         records.append(record)
         print(f"{case['id']}: 終わり（{record['seconds']:.0f} 秒）{' 失敗: ' + record['error'][:200] if record.get('error') else ''}",
               flush=True)
@@ -2277,6 +2375,16 @@ def run(case_ids, fast, commit_arg, note, accept_ab_gap=None):
     line = dict(at_utc=now(), stamp=stamp, commit=commit, mode="fast" if fast else "full", note=note,
                 dependencies=dependencies, cases=[public_summary(r) for r in records],
                 private=str(SHELF / "runs" / stamp), ab_gap_accepted=accept_ab_gap)
+    if db_jit_off:
+        line["db_jit_off"] = True
+    if parallel_checks:
+        line["parallel_checks"] = True
+    if parallel_api_workers:
+        line["parallel_api_workers"] = True
+    if db_tmpfs:
+        line["db_tmpfs"] = True
+    if prepared:
+        line["prepared_input"] = True
     with open(HISTORY, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(line, ensure_ascii=False) + "\n")
     print_table(records)
@@ -2301,6 +2409,12 @@ def main():
     runner = sub.add_parser("run")
     runner.add_argument("cases", nargs="*")
     runner.add_argument("--fast", action="store_true")
+    experiments = runner.add_mutually_exclusive_group()
+    experiments.add_argument("--db-jit-off", action="store_true", help="隔離 DB の実行時計画の機械語生成を無効にする（全部の再計算用）")
+    experiments.add_argument("--parallel-checks", action="store_true", help="最後の帳票と根拠の照合、質問の集計を並行する")
+    experiments.add_argument("--parallel-api-workers", action="store_true", help="隔離 API を 2 プロセスにして最後の検査を並行する")
+    experiments.add_argument("--db-tmpfs", action="store_true", help="隔離 DB の保存先を上限 2 GiB の一時メモリにする")
+    experiments.add_argument("--prepared", type=Path, help="同じ版と入力で照合済みの再計算前の写しを使う")
     runner.add_argument("--commit", default="HEAD")
     runner.add_argument("--note", default=None)
     runner.add_argument("--accept-ab-gap", default=None,
@@ -2310,7 +2424,13 @@ def main():
     if args.command == "prepare":
         prepare(load_cases())
     elif args.command == "run":
-        sys.exit(run(args.cases, args.fast, args.commit, args.note, args.accept_ab_gap))
+        if args.fast and args.db_jit_off:
+            runner.error("--db-jit-off は全部の再計算で指定する")
+        if args.prepared and (args.fast or len(args.cases) != 1):
+            runner.error("--prepared は案件を 1 つ指定して全部の再計算で使う")
+        sys.exit(run(args.cases, args.fast, args.commit, args.note, args.accept_ab_gap,
+                     db_jit_off=args.db_jit_off, parallel_checks=args.parallel_checks,
+                     parallel_api_workers=args.parallel_api_workers, db_tmpfs=args.db_tmpfs, prepared=args.prepared))
     else:
         scratch = private_dir(SCRATCH_ROOT / "down")
         E.SCRATCH, E.STATE, E.RESULT = scratch, scratch / "state.json", scratch / "engine-result.json"

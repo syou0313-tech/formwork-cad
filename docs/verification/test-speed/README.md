@@ -208,3 +208,45 @@ S14の実測では通常ボリューム1,932.90秒、一時メモリ1,558.19秒�
 6,636件の名前・判定・試験段階ごとの結果が一致した。観測した隔離コンテナの
 同時メモリ最大は1.95→2.96 GiB、ホストの利用可能メモリ最小は12.31→11.27 GiB。
 各条件1回の実測なので、繰り返した場合の揺れと公開応答への影響は未測定。
+
+## 答えの棚の全部の再計算を計測する
+
+同じリポジトリ版、案件、元の棚で次の順に流す。出力先は未作成の非公開ディレクトリを指定する。
+各回は同じ入力の写しを読み、別の作業場所、履歴、手計算キャッシュと計算後の写しを持つ。
+既定の棚にある過去の個別結果は取り込まず、両回とも案件定義の比較基準を使う。
+帳票と手計算を含む棚の判定を各回で実行し、鍵待ちを除いた壁時計を `timing.json` に保存する。
+
+```bash
+bash ~/.claude/autorun/heavy-yield.sh python3 -B docs/verification/test-speed/measure_shelf.py "$CASE" "$COMMIT" "$BASELINE"
+bash ~/.claude/autorun/heavy-yield.sh python3 -B docs/verification/test-speed/measure_shelf.py "$CASE" "$COMMIT" "$CANDIDATE" --db-jit-off
+python3 -B docs/verification/test-speed/compare_shelf.py "$BASELINE" "$CANDIDATE"
+```
+
+候補のフラグは棚の `run` にも指定できる。
+
+- `--db-jit-off` は隔離データベースの機械語生成を無効にする。
+- `--parallel-checks` は帳票と根拠の照合、質問集計を並行する。
+- `--parallel-api-workers` は最後の検査を並行し、隔離サーバーを2プロセスで動かす。
+- `--db-tmpfs` は隔離データベースの保存先を上限2 GiBの一時メモリにする。
+
+比較器は各回の結果を読み、再計算の完了、数量・割合・印の一致と総時間の短縮を照合する。
+結果の時刻、帳票のファイルサイズ、写しの指紋、生成した部材識別子の揺れを除いて照合し、
+比較の指紋と差のある欄名を出力する。接触の全件数と面積は照合し、
+最大10件の接触例の選ばれ方と床板図面への座標当てはめの残差は診断に記録する。
+
+### 同じ版と入力で再計算を繰り返す
+
+次の1回目は準備だけを計測する。元の退避を隔離データベースに戻し、図面の文字読み、
+人の回答の適用、積算設定の照合まで通した写しを非公開の出力先に作る。
+別の呼び出しで写しを復元し、全件の再計算と結果の照合を実行する。
+
+```bash
+bash ~/.claude/autorun/heavy-yield.sh python3 -B docs/verification/test-speed/measure_shelf.py "$CASE" "$COMMIT" "$PREPARATION" --save-prepared
+bash ~/.claude/autorun/heavy-yield.sh python3 -B docs/verification/test-speed/measure_shelf.py "$CASE" "$COMMIT" "$CANDIDATE" --prepared "$PREPARATION/checkpoint"
+python3 -B docs/verification/test-speed/compare_shelf.py "$BASELINE" "$CANDIDATE"
+```
+
+`shelf.py run "$CASE" --commit "$COMMIT" --prepared "$PREPARATION/checkpoint"` でも使える。
+照合する対象は元の退避、案件定義、回答ファイル、図面の一覧とその内容、棚と準備の道具、
+製品コミット、依存イメージと再計算前の写し。変化があれば通常の流しから準備し直す。
+準備時間は最初に別途かかるため、初回を含む通算と2回目以降の単独時間を分けて評価する。
