@@ -256,6 +256,13 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("reading.figures.detect_figures",),
                       ("test_reading_figures.py",),
                       found_in="実務の構造図（平屋の店舗・基礎伏図 1 頁）・実務の構造図一式（4 階建て）"),
+    # 57（2026-11-29 第 178 回・板 T-K0 の 5 まとまり目）。工区わけの別紙は資料の名前で見つけ、画像を AI に読ませて境の通り芯を決めごとへ
+    # （第 178 回は文書にだけ足し、この一覧に足し忘れて反映の前の全体試験が落ちた。2026-11-29 第 182 回に足した。56 と同じ落ち方）
+    DrawingConvention(57, "型枠の業者が 2 社入る現場は、受領資料に「工区わけの説明」の別紙が付く。中身は伏図・軸組図の写しに手書きの赤い線（境）と「A工区」「B工区」の文字を足した物で、文字の層が無い（画像でしか読めない）。境の線は通り芯の 1 本に重ね、どの頁でも同じ通りに引く。資料の名前（ファイル名）に「工区」が入る", True,
+                      ("reading.work_zone_figure.is_zone_document", "reading.work_zone_figure.interpret",
+                       "reading.work_zone_figure.read_for_import"),
+                      ("test_work_zone_figure.py",),
+                      found_in="実務の構造図一式（4 階建て）の別紙「工区わけ説明」7 頁"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
