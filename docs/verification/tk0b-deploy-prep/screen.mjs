@@ -1,6 +1,6 @@
 // 工区の反映の前の実画面の確かめ（第 183 回）。visual-quality/shoot.py --hold が起こした隔離環境（fwvq-）に、
 // Windows の node（Chrome）から入り、質問の一覧の最初の 1 問 → 拾う工区の窓を 1366×900 と 1920×1080 で撮る。
-// 1920 の回だけ A 工区を選んで「この範囲で拾う」を押す（許す書込は PUT /work-zones だけ・ほかは止めて数える）。
+// 1920 の回だけ 2 つ目の選択肢（B 工区だけ）を選んで「この範囲で拾う」を押す（許す書込は PUT /work-zones だけ・ほかは止めて数える）。
 //   node.exe screen.mjs <job.json>   （job は shoot.py が scratch に書いた物）
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,10 +35,18 @@ async function pass(width, height, choose) {
         await page.screenshot({ path: file });
         r.shots.push(path.basename(file));
     };
-    const menu = async label => {
-        await page.locator('summary[aria-label="その他の操作"]').click();
-        await page.getByRole('button', { name: label }).first().click();
-        await sleep(1500);
+    // メニューの項目を押して、開くはずの窓（dialogName）が出るまで待つ。15 秒で出なければメニューの写真を撮って 1 回だけ押し直し、押し直した事を記録する
+    const menu = async (label, dialogName) => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+            await page.locator('summary[aria-label="その他の操作"]').click();
+            await sleep(500);
+            if (attempt > 0) await shot(`menu-retry-${dialogName}`);
+            await page.getByRole('button', { name: label }).first().click();
+            const opened = await page.getByRole('dialog', { name: dialogName }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+            if (opened) { await sleep(1500); return; }
+            (r.checks.menu_retries ??= []).push(dialogName);
+        }
+        throw new Error(`メニューから ${dialogName} が開かない`);
     };
     try {
         await page.goto(`${job.origin}/login?redirect=${encodeURIComponent('/projects/' + job.pid)}`, { waitUntil: 'domcontentloaded' });
@@ -48,7 +56,7 @@ async function pass(width, height, choose) {
         await page.waitForURL(`${job.origin}/projects/${job.pid}`, { timeout: 180000 });
         await page.waitForSelector('.spreadsheet-body', { timeout: 300000 });
         await sleep(5000);
-        await menu(/質問の一覧（聞く順）/);
+        await menu(/質問の一覧（聞く順）/, '質問の一覧（聞く順）');
         const stage1 = page.locator('[data-testid="question-stage-1"] li').first();
         await stage1.waitFor();
         r.checks.first_question = (await stage1.innerText()).replace(/\s+/g, ' ').slice(0, 300);
@@ -78,7 +86,7 @@ async function pass(width, height, choose) {
             await shot('3-after-save');
             await page.getByRole('button', { name: '拾う工区の画面を閉じる' }).click();
             await sleep(1000);
-            await menu(/質問の一覧（聞く順）/);
+            await menu(/質問の一覧（聞く順）/, '質問の一覧（聞く順）');
             const again = page.locator('[data-testid="question-stage-1"] li').first();
             await again.waitFor();
             r.checks.first_question_after = (await again.innerText()).replace(/\s+/g, ' ').slice(0, 300);

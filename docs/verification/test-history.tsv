@@ -402,3 +402,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-29T14:17:00	tk0full5	7016802	clean	1	2802.5	1 failed, 5515 passed, 2 skipped, 2 warnings in 2867.21s (0:47:47)
 2026-11-29T14:27:50	r182kn	0cd867d	clean	0	21.6	43 passed, 15 xfailed, 2 warnings in 13.46s
 2026-11-29T15:41:57	tk0full6	d7a2889	clean	0	4256.7	7231 passed, 2 skipped, 16 xfailed, 2 warnings in 4355.75s (1:12:35)
+2026-11-30T00:47:48	first-run	d9f3da3	clean	0	137.2	初回の通し clicks=19 inputs=4

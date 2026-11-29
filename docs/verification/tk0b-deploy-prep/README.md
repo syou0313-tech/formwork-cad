@@ -1,6 +1,6 @@
 # 板 T-K0 の 3〜6 まとまり目と (4)（工区）の反映の 1 枚（2026-11-29・第 182 回・完成の条件 1・2）
 
-**状態: 準備中（全体試験・画面の検査・予行・初回の通しの結果を下の証拠に書く）。**
+**状態: 全体試験が緑・画面の 7 段が緑・実画面 1366／1920 合格・予行が合格（8 項目）・初回の通しが合格（第 183 回・2026-11-30 00:4x）。反映は下の手順の `--apply`（結果は HANDOFF）。**
 
 ## 反映する物
 
@@ -45,8 +45,9 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 確かめ | 結果 |
 |---|---|
 | 全体試験（隔離・`tk0full4`・`7158908`・clean） | **1 failed・1,114 passed で止まった**（`test_drawing_conventions.py::test_document_lists_the_same_numbers_and_titles`＝第 178 回に描き方の知識 57 を文書にだけ足した）。`7016802` で直し、対象 `r182dc` 25 passed |
-| 全体試験（隔離・`tk0full5`・`7016802`・clean） | 未 |
-| 画面の 7 段（`7158908`・Node 22・`run_frontend_checks.py`） | **すべて終了値 0**（型検査・audit・lint・試験 1,506 passed／5 skipped・build `formwork-cad-frontend:tk0b-7158908` = `sha256:a71c61a4…`） |
-| 実画面（拾う工区の窓・質問の一覧の最初の 1 問・底受けの工区の欄・1366／1920） | 未 |
-| 予行 | 未 |
-| 初回の通し | 未 |
+| 全体試験（隔離・`tk0full5`・`7016802`・clean） | **1 failed・5,515 passed で止まった**（`test_reading_knowledge.py::test_every_drawing_convention_is_sent_or_has_a_reason`＝同じ 57 の足し忘れ）。`0cd867d` で直し、対象 `r182kn` 43 passed・15 xfailed |
+| 全体試験（隔離・`tk0full6`・`0cd867d`・clean・第 183 回） | **7,231 passed・2 skipped・16 xfailed・終了値 0**（72 分・`test-history.tsv` の 1 行）。xfail 16 は前回の反映と同じ 2 ファイル。`0cd867d` の後の差は記録と確かめの道具だけ |
+| 画面の 7 段（`7158908`・Node 22・`run_frontend_checks.py`） | **すべて終了値 0**（型検査・audit・lint・試験 1,506 passed／5 skipped・build `formwork-cad-frontend:tk0b-7158908` = `sha256:a71c61a4…`）。`7158908` の後の frontend の差 0 |
+| 実画面（`screen.sh`・岐阜の計算後の写し＋AI が読んだ形の仮の工区の決めごと・`d9f3da3`＋画面 `tk0b-7158908`・写真は `~/reports/autorun/formwork-cad/visual/tk0b-screen/`） | **1366×900 と 1920×1080 とも合格**: 質問の一覧の段 1 の先頭に「この現場は A 工区・B 工区に分かれています（境は XA7…）。拾うのはどちらですか…」・行のボタンから拾う工区の窓（窓は画面の中・縦の送り無し）・小計 A 16,809.80／B 19,338.16／またぐ 73 部材 1,522.36／両方 36,147.96㎡（A＋B＝両方）。1920 で 2 つ目の選択肢を選んで保存 → 「拾う工区を保存しました…」・保存後の一覧の先頭は次の問い（構造の種類）。ページの誤り 0・書込は PUT /work-zones の 1 件だけ（意図した物）。**1366 の最初の 1 回だけ、読み込み直後のメニューの押下で質問の一覧が開かず、押し直しで開いた**（2 回の流しとも同じ・1920 は 1 回で開いた。推測: 読み込み直後の「次にすること」の描き直しと重なる。今回変えていないメニューの動き） |
+| 予行（`rehearsal.py dd14509 0cd867d`・反映の前の退避 `pre-deploy-20261130-004254.sql.gz`・`rehearsal-result.json`） | **8 項目すべて合格**（alembic 不変・移行なし・起動と帳票で表が変わらない・帳票の全部 200・処理担当の応答・反映で帳票の数量が変わらない・戻すと帳票が同じ・往復）。片付け済み・公開側は不変 |
+| 初回の通し（取込と質問の一覧に触ったので・隔離・AI は代役・`d9f3da3`＋画面 `tk0b-7158908`・`first-run/result.json`） | **合格**（終了値 0・押した数 19・入れた数 4・知らない AI の要求 0・137 秒・入れ物の残り 0） |
