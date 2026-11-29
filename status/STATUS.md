@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-29 10:35:05
+見張りの最終確認: 2026-11-29 10:40:03
 
-**⚠ C ドライブの空きが 24GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
+**⚠ C ドライブの空きが 23GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | running | 1 時間 9 分前 | 動いている | - | 11-29 09:38 第 2 回 | 0 件 | 板 T-G1: 黄金の図の組を取込の道でも採点する道具を足し、門の記録に道ごとの数を書いた（取込の道 正しく 256／3,269＝7.83%・黙って 2,871・言い切り 178〈上限〉／図ごとの読… |
-| restaurant | paused | 128 時間 35 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
-| instagram | paused | 128 時間 35 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 1 時間 14 分前 | 動いている | - | 11-29 09:38 第 2 回 | 0 件 | 板 T-G1: 黄金の図の組を取込の道でも採点する道具を足し、門の記録に道ごとの数を書いた（取込の道 正しく 256／3,269＝7.83%・黙って 2,871・言い切り 178〈上限〉／図ごとの読… |
+| restaurant | paused | 128 時間 40 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
+| instagram | paused | 128 時間 40 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,12 +18,12 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-29 10:30:06
+走らせ役の最終確認: 2026-11-29 10:35:05
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-guard | running | 1 時間 0 分前 | G18（報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md） | G18  | G17 |
-| formwork-test-speed | running | 1 時間 0 分前 | S15（報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md） | S15  | S14 |
+| formwork-guard | running | 1 時間 5 分前 | G18（報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md） | G18  | G17 |
+| formwork-test-speed | running | 1 時間 5 分前 | S15（報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md） | S15  | S14 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
