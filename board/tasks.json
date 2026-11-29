@@ -1751,12 +1751,14 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/guard",
    "added": "2026-11-30 資料作りの会話",
    "order": 2.2061100000000002,
    "queue_file": "25-G24.md",
-   "assigned_at": "2026-11-30 04:05:02"
+   "assigned_at": "2026-11-30 04:05:02",
+   "done_at": "2026-11-30 04:15:02",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G24.md／枝 codex/guard の先端 2cab5d565"
   }
  ]
 }
