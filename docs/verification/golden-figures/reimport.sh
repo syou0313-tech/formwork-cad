@@ -18,7 +18,9 @@ GIFU_PAGES=${GIFU_PAGES:-"48:SCHEDULE 50:SCHEDULE 52:SCHEDULE 53:SCHEDULE 54:SCH
 #   ZONE_PDF      … 岐阜の案件へ、取り込む前に足す資料（名前で工区の図と分かる物。取込の最初に AI が読む）
 #   SECOND_PAGES  … 1 回目の後に同じ案件へ append で取り込む頁（通り芯が読めた後の、工区の図の 1 回だけの読み直しを測る）
 #   SKIP_CLASSIFY … 1 なら頁の判定（全頁を AI に送る）を飛ばす（頁の役割は GIFU_PAGES で渡すので取り込みには要らない）
-ZONE_PDF=${ZONE_PDF:-}; SECOND_PAGES=${SECOND_PAGES:-}; SKIP_CLASSIFY=${SKIP_CLASSIFY:-}
+#   ZONE_SELECT   … 取り込んだ後に人の答えとして拾う工区（例 A）を選び、GIFU_PAGES を replace で取り込み直す
+#                   （板 T-K0 の (6) の後半・選ぶ前と後の AI の要求の数と額と、工区ごとの部材の数を比べる）
+ZONE_PDF=${ZONE_PDF:-}; SECOND_PAGES=${SECOND_PAGES:-}; SKIP_CLASSIFY=${SKIP_CLASSIFY:-}; ZONE_SELECT=${ZONE_SELECT:-}
 mkdir -p "$OUT"; chmod 700 "$OUT"
 export FWQO_STATE_DIR=$OUT/stack; mkdir -p "$FWQO_STATE_DIR"; chmod 700 "$FWQO_STATE_DIR"
 finish() { python3 "$RR/live_stack.py" down --record "$OUT/stack-down.json" > "$OUT/down.out" 2>&1; echo "down=$?"; }
@@ -61,6 +63,46 @@ api, state = rt.Api(), rt.load_state()
 print(json.dumps(api.must("GET", f"/api/projects/{state['project_id']}/work-zones"), ensure_ascii=False, indent=1))
 PY2
 }
+select_zone() {  # select_zone <工区>: AI が読んだ境のまま、拾う工区を人の答えとして選ぶ（PUT /work-zones）
+  python3 - "$RR" "$1" <<'PY2'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import read_trial as rt
+api, state = rt.Api(), rt.load_state()
+path = f"/api/projects/{state['project_id']}/work-zones"
+spec = api.must("GET", path).get("spec") or {}
+body = {key: spec[key] for key in ("axis", "grid", "zones", "straddle") if key in spec}
+body.update(selected=sys.argv[2], reason="隔離環境の測り（板 T-K0 の (6)）: 人の答えとして拾う工区を選んだ")
+print(json.dumps(api.must("PUT", path, body=body), ensure_ascii=False, indent=1))
+PY2
+}
+zone_summary() {  # zone_summary <置き場>: 選ぶ前と後の AI の要求と額、工区ごとの部材の数、聞かなかった符号と柱を 1 つにまとめる
+  python3 - "$1" <<'PY2'
+import json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+def usage(name):
+    rows = [line for line in (d / name).read_text().splitlines() if line.startswith("{")]
+    return json.loads(rows[-1]) if rows else {}
+def split(name):
+    s = (json.loads((d / name).read_text()).get("split") or {})
+    return {"both": (s.get("both") or {}).get("members"), "straddle": (s.get("straddle") or {}).get("members"),
+            "unplaced": (s.get("unplaced") or {}).get("members"),
+            **{z["name"]: {"members": z.get("members"), "inside": z.get("inside_members")} for z in s.get("zones") or []}}
+before, after = usage("usage-1.out"), usage("usage.out")
+settings = (json.loads((d / "project.json").read_text()).get("payload") or {}).get("settings") or {}
+skipped = [{"page": e.get("page"), **(e.get("work_zone_skipped") or {})}
+           for e in settings.get("import_discards") or [] if e.get("work_zone_skipped")]
+out = {"before_select": {"requests": before.get("requests"), "usd": before.get("usd_estimate_total"),
+                         "zones": split("work-zones-1.json")},
+       "after_select_import": {"requests": (after.get("requests") or 0) - (before.get("requests") or 0),
+                               "usd": round((after.get("usd_estimate_total") or 0) - (before.get("usd_estimate_total") or 0), 4),
+                               "zones": split("work-zones-3.json")},
+       "work_zone_skipped": skipped}
+(d / "zone-summary.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+print(json.dumps(out, ensure_ascii=False))
+PY2
+}
 
 one() {  # one <名前> <setup の引数…> -- <import の引数…>
   local name=$1; shift
@@ -81,8 +123,19 @@ one() {  # one <名前> <setup の引数…> -- <import の引数…>
     echo "$name import 2=$rc 秒=$((SECONDS - t0))"
     [ -n "$ZONE_PDF" ] && { work_zones > "$FWRR_PRIVATE_DIR/work-zones-2.json" 2>&1; echo "$name 工区の読み 2=$?"; }
   fi
+  if [ "$rc" = 0 ] && [ "$name" = gifu ] && [ -n "$ZONE_PDF" ] && [ -n "$ZONE_SELECT" ]; then
+    python3 "$RR/read_trial.py" usage > "$FWRR_PRIVATE_DIR/usage-1.out" 2>&1; echo "$name 選ぶ前の使用量=$?"
+    select_zone "$ZONE_SELECT" > "$FWRR_PRIVATE_DIR/work-zones-selected.json" 2>&1 || { echo "$name 工区を選ぶ 失敗"; return 2; }
+    echo "$name 工区を選ぶ=0（$ZONE_SELECT）"
+    t0=$SECONDS
+    # shellcheck disable=SC2086
+    python3 "$RR/read_trial.py" import --mode replace --pages $GIFU_PAGES > "$FWRR_PRIVATE_DIR/import-zone.out" 2>&1; rc=$?
+    echo "$name 選んだ後の取込=$rc 秒=$((SECONDS - t0))"
+    work_zones > "$FWRR_PRIVATE_DIR/work-zones-3.json" 2>&1; echo "$name 工区の読み 3=$?"
+  fi
   python3 "$RH/collect_state.py" "$FWRR_PRIVATE_DIR" > "$FWRR_PRIVATE_DIR/collect.out" 2>&1; echo "$name collect=$?"
   python3 "$RR/read_trial.py" usage > "$FWRR_PRIVATE_DIR/usage.out" 2>&1; tail -1 "$FWRR_PRIVATE_DIR/usage.out"
+  [ -f "$FWRR_PRIVATE_DIR/work-zones-3.json" ] && { zone_summary "$FWRR_PRIVATE_DIR"; echo "$name 選ぶ前後のまとめ=$?"; }
   return $rc
 }
 
