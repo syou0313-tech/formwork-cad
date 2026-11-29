@@ -22,10 +22,11 @@
 近い: 製品の形の枠を max(30pt, 形の長い辺の半分) だけ広げた中に、正解の文字の枠の中心がある。
 図への割り当て: 製品の図・形・質問の枠の中心が、黄金の図の枠の中にある（同じ図面・同じ頁）。
 
-使い方: python3 -I golden_score.py <truth-v1.json> <read-v1.json> <出力.json> [--history <読んだ製品の commit> [--note <文>]]
+使い方: python3 -I golden_score.py <truth-v1.json> <read-v1.json> <出力.json> [--history <読んだ製品の commit> [--note <文>]
+        [--import <golden_import_score.py の出力> <取り込んだ製品の commit>]]
   --history を付けると、3 つの数を答えの棚の記録（answer-shelf の results の履歴）へ 1 行足す（門が数を追う・板 T-G0 の (G)。
   手で書かない）。形: {"at_utc","stamp","commit","mode":"golden","note","cases":[],"golden":{"correct_ratio","silent_drop",
-  "false_assert","targets"}}
+  "false_assert","targets","harness"?,"import"?}}。harness・import は道ごとの数（板 T-G1・history_line の説明）
 """
 from __future__ import annotations
 
@@ -147,6 +148,8 @@ def score_figure(golden: dict[str, Any], layer: dict[str, Any], in_scope: set[st
                 verdict = "照合できない"
             if is_claim:
                 claims[f"寸法:{verdict}"] += 1
+            elif verdict == "誤って言い切った":
+                claims["寸法:仮で違った"] += 1      # 推奨（仮の値）が近くの正解のどれとも合わない（板 T-G1・決定 22）
     scales = [(i, s) for i, t in enumerate(truth) if t["kind"] == "縮尺"
               for s in [scale_mm_per_pt(t.get("value"))] if s is not None]
     for figure in read:
@@ -212,6 +215,10 @@ def _finish(total: dict[str, Any]) -> dict[str, Any]:
             "dropped_in_unread_figures": c["黙って落とした"] - total["dropped_in_read_figures"],
             "wrongly_asserted_upper": wrong, "to_people": c["人に回した"] + c["推奨が合う"],
             "suggestion_matches": c["推奨が合う"], "excluded_with_reason": c["理由つきで外した"],
+            # 板 T-G1 の (2): 仮の値（推奨）も採点し、人に回して値を出さなかった数は黙って落としたと同じ側に数える
+            "provisional_correct": c["推奨が合う"],
+            "provisional_wrong": sum(v for k, v in total["claims"].items() if k.endswith("仮で違った")),
+            "silent_with_no_value_to_people": c["黙って落とした"] + c["人に回した"],
             "claims": dict(sorted(total["claims"].items()))}
 
 
@@ -248,14 +255,36 @@ def score(truth: dict[str, Any], reads: dict[str, Any]) -> dict[str, Any]:
 HISTORY = Path(__file__).resolve().parent.parent / "answer-shelf" / "results" / "history.jsonl"
 
 
-def history_line(result: dict[str, Any], commit: str, note: str | None, at: datetime.datetime) -> dict[str, Any]:
-    """答えの棚の履歴の 1 行（shelf.py の行と同じ at_utc・stamp・commit・mode・note・cases を持つ）。"""
+def history_line(result: dict[str, Any], commit: str, note: str | None, at: datetime.datetime,
+                 imported: dict[str, Any] | None = None, import_commit: str | None = None) -> dict[str, Any]:
+    """答えの棚の履歴の 1 行（shelf.py の行と同じ at_utc・stamp・commit・mode・note・cases を持つ）。
+
+    golden の上の 4 つ（correct_ratio・silent_drop・false_assert・targets）は、採点の版 1 の図ごとの読みの数のまま
+    （門が前の行と比べ続けられるように意味を変えない）。板 T-G1 の (2) の道ごとの数は golden.harness（図ごとの読み・
+    commit は行の commit）と golden.import（取込の道・golden_import_score.py の出力・commit は取り込んだ製品）に書く。
+    どちらも 仮で正しかった・仮で違った を分け、人に回して値を出さなかった数は silent_drop に入れる。
+    """
     total = result["total"]
+    golden = {"correct_ratio": total["correct_share"], "silent_drop": total["silently_dropped"],
+              "false_assert": total["wrongly_asserted_upper"], "targets": total["values"],
+              "score_version": result["score_version"]}
+    if "provisional_wrong" in total:
+        golden["harness"] = {"correct": total["correct"], "correct_ratio": total["correct_share"],
+                             "provisional_correct": total["provisional_correct"],
+                             "provisional_wrong": total["provisional_wrong"],
+                             "false_assert": total["wrongly_asserted_upper"],
+                             "silent_drop": total["silent_with_no_value_to_people"],
+                             "excluded_with_reason": total["excluded_with_reason"], "targets": total["values"]}
+    if imported is not None:
+        it = imported["total"]
+        golden["import"] = {"commit": import_commit, "correct": it["correct"], "correct_ratio": it["correct_share"],
+                            "provisional_correct": it["provisional_correct"],
+                            "provisional_wrong": it["provisional_wrong"], "false_assert": it["wrongly_asserted_upper"],
+                            "silent_drop": it["silently_dropped"], "page_only": it["page_only_matches"],
+                            "targets": it["values"], "import_score_version": imported["import_score_version"],
+                            "sources": imported.get("sources")}
     return {"at_utc": at.isoformat(timespec="seconds"), "stamp": at.strftime("%Y%m%dT%H%M%SZ"), "commit": commit,
-            "mode": "golden", "note": note, "cases": [],
-            "golden": {"correct_ratio": total["correct_share"], "silent_drop": total["silently_dropped"],
-                       "false_assert": total["wrongly_asserted_upper"], "targets": total["values"],
-                       "score_version": result["score_version"]}}
+            "mode": "golden", "note": note, "cases": [], "golden": golden}
 
 
 def append_history(path: Path, line: dict[str, Any]) -> None:
@@ -264,18 +293,26 @@ def append_history(path: Path, line: dict[str, Any]) -> None:
         handle.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
+def _full_commit(commit: str) -> str:
+    full = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], capture_output=True, text=True,
+                          cwd=Path(__file__).resolve().parent)
+    if full.returncode != 0:
+        raise SystemExit(f"知らない commit: {commit}")
+    return full.stdout.strip()
+
+
 def main() -> int:
     args = sys.argv[1:]
-    commit = note = None
+    commit = note = imported = import_commit = None
     if "--history" in args:
         i = args.index("--history")
-        commit = args[i + 1]
+        commit = _full_commit(args[i + 1])
         del args[i:i + 2]
-        full = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], capture_output=True, text=True,
-                              cwd=Path(__file__).resolve().parent)
-        if full.returncode != 0:
-            raise SystemExit(f"知らない commit: {commit}")
-        commit = full.stdout.strip()
+    if "--import" in args:      # --import <golden_import_score.py の出力> <取り込んだ製品の commit>
+        i = args.index("--import")
+        imported = json.loads(Path(args[i + 1]).read_text(encoding="utf-8"))
+        import_commit = _full_commit(args[i + 2])
+        del args[i:i + 3]
     if "--note" in args:
         i = args.index("--note")
         note = args[i + 1]
@@ -286,7 +323,8 @@ def main() -> int:
     Path(args[2]).write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print(json.dumps({"total": result["total"], "pages_not_read": result["pages_not_read"]}, ensure_ascii=False))
     if commit:
-        append_history(HISTORY, history_line(result, commit, note, datetime.datetime.now(datetime.timezone.utc)))
+        append_history(HISTORY, history_line(result, commit, note, datetime.datetime.now(datetime.timezone.utc),
+                                             imported, import_commit))
         print(f"記録: {HISTORY.name} に 1 行（mode golden）")
     return 0
 

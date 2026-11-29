@@ -141,6 +141,31 @@ class ScoreTest(unittest.TestCase):
             rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(rows, [line, line])
 
+    def test_wrong_suggestion_is_provisional_wrong_and_questions_count_as_silent(self):
+        q = {"reason": "missing_line_support", "suggested_thickness_mm": 300,
+             "evidence": {"page": 1, "page_bbox": [100, 100, 120, 160]}}
+        r = self.run_one([t("寸法", 150, 110, 95)], figures=[{**FIG, "grids": []}], questions=[q])
+        c = r["total"]
+        self.assertEqual((c["provisional_correct"], c["provisional_wrong"]), (0, 1))
+        self.assertEqual(c["wrongly_asserted_upper"], 0)          # 仮の値の違いは言い切りに数えない
+        self.assertEqual(c["silent_with_no_value_to_people"], 1)  # 人に回して値を出さなかった
+
+    def test_history_line_keeps_the_top_numbers_and_adds_both_paths(self):
+        import datetime
+        r = self.run_one([t("寸法", 150, 100, 100)], candidates=[cand([95, 95, 105, 105], 150, None)],
+                         figures=[{**FIG, "grids": []}])
+        imported = {"import_score_version": 1, "sources": ["s"],
+                    "total": {"correct": 2, "correct_share": 0.5, "provisional_correct": 1, "provisional_wrong": 0,
+                              "wrongly_asserted_upper": 1, "silently_dropped": 1, "page_only_matches": 0, "values": 4}}
+        at = datetime.datetime(2026, 11, 29, 0, 0, tzinfo=datetime.timezone.utc)
+        line = gs.history_line(r, "abc", None, at, imported, "def")
+        g = line["golden"]
+        self.assertEqual((g["correct_ratio"], g["silent_drop"], g["false_assert"], g["targets"]), (1.0, 0, 0, 1))
+        self.assertEqual(g["harness"]["correct"], 1)
+        self.assertEqual(g["import"], {"commit": "def", "correct": 2, "correct_ratio": 0.5, "provisional_correct": 1,
+                                       "provisional_wrong": 0, "false_assert": 1, "silent_drop": 1, "page_only": 0,
+                                       "targets": 4, "import_score_version": 1, "sources": ["s"]})
+
 
 if __name__ == "__main__":
     unittest.main()
