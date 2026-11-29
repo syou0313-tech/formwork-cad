@@ -1213,6 +1213,39 @@
    "status": "ready",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-F0"
+  },
+  {
+   "id": "T-P1",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.20615,
+   "deps": [
+    "T-E0"
+   ],
+   "title": "AI への指示を「積算士として、型枠を拾うために読む」にする（2026-11-29 翔さん「プロンプトが弱かったのでは」）",
+   "purpose": "2026-11-29 の突き合わせ: 図ごとの読みの指示は「あなたは建築の構造図を読む専門家です」で、積算士の役・型枠を拾う目的・判断表（docs/ESTIMATOR_RULES.md）の知識を渡していない。しかも「縮尺の計算はしません（こちらで行います）」と AI の範囲を形と画素だけに絞り、縮尺はコードが通りの文字から決め、決まらないと全部止まる。AI を目として使うのは良いが、積算士の判断（どの図が積算に関係するか・縮尺の手がかり・図面の約束）を AI にもコードにも持たせていない。",
+   "steps": [
+    "(1) 製品が AI に送る指示を全部挙げる（ai_vision_service.py・gemini_service.py・anthropic_service.py・import_stage_prompts.py・reading/figure_reading.py・reading/knowledge.py）。役・目的・渡している知識・AI に任せている範囲を表にする（コードを読むだけ）",
+    "(2) 役と目的をそろえる: 「あなたは型枠の積算士です。型枠の数量を拾うために、この図を読みます」。図の種類ごとに、判断表の関係する行（部位・場面・判断。出典の文は渡さず番号だけ）を知識として足す。指示の版を上げ、版を読みの記録に残す",
+    "(3) AI の範囲を広げる所: 縮尺の手がかり（表題欄の縮尺の文字・通りの寸法の文字）を候補として返させる（決めるのはコードの照合・T-S0）。読めない物は「分からない」で止めず、一番確からしい案を仮として理由つきで返させる（決定 22）。頁と図が積算に関係するか（型枠に関係しない設備図・外構など）を理由つきで返させ、関係しない物は読まない（頁の台帳と合わせる）",
+    "(4) 費用: 知識を足した分の入力の量と額を測る。図の種類ごとに要る行だけ渡す",
+    "(5) 測る: 黄金の図の組を、前の指示と新しい指示で同じ図に流して比べる（図ごとの読み・取込の道の両方。実際の AI・隔離・額を記録）。悪くなる種類の図には入れない",
+    "済んだら board-done-T-P1.txt に commit と「測定: 指示の版 x → y・正しく x → y・仮で正しかった x → y・黙って落とした x → y・1 図あたりの額 x → y」"
+   ],
+   "done_criteria": "製品の AI への指示が積算士の役・目的・判断表の知識を持ち、図の組で前の指示より悪くならない。割り当て後に golden の測定がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
+   "files": [
+    "backend/**",
+    "docs/ESTIMATOR_RULES.md",
+    "docs/verification/golden-figures/**",
+    "docs/verification/answer-shelf/results/**"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-P1"
   }
  ]
 }

@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-29 09:50:02　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-29 09:55:02　幹: 動いている・formwork-guard: running・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12・T-G1 | T-X0・G18 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・G19・T-R0・T-F0 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・S10・S11・S12・T-G1 | T-X0・G18 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・G19・T-R0・T-F0・T-P1 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・S12・S13・T-G1 | T-X0 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -25,6 +25,7 @@
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
 | T-X0 | P1 | trunk | assigned | 積算士の判断（2026-11-29 09:3x）: 1 つの部材の読みの食い違いで、その階の全部を見送らない | T-G0 | ― |  |
+| T-P1 | P1 | trunk | ready | AI への指示を「積算士として、型枠を拾うために読む」にする（2026-11-29 翔さん「プロンプトが弱かったのでは」） | T-E0 | ― |  |
 | T-S0 | P1 | trunk | ready | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
 | T-Q0 | P1 | trunk | ready | 確かめの土台（イレギュラーの DB と裏の仕組み）: 読みの確かめ・図面の質疑・人の答え・現場ごとの決めごとを 1 つの表で持つ | T-E0 | ― |  |
 | T-M0 | P1 | trunk | ready | 決定 23: 取込の道を土台にして、図ごとの読みの寸法・通り芯・縮尺を足し、1 本の読みの道にする | T-S0 | ― |  |
