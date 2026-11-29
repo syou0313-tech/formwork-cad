@@ -1355,6 +1355,112 @@
    "assigned_at": "2026-11-29 18:21:57",
    "done_at": "2026-11-29 18:30:02",
    "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G20.md／枝 codex/guard の先端 e8a349889"
+  },
+  {
+   "priority": "P1",
+   "status": "assigned",
+   "approval": false,
+   "id": "G21",
+   "lane": "formwork-guard",
+   "order": 2.4,
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "title": "済の独立照合の道具を、前後の測定行と依存の確認試験まで自動で扱えるようにする",
+   "purpose": "G20 で check_done.py が扱えず手で照合した 2 点（区切りの前後の測定行の対応づけ・依存先を含む一時コピーでの対象試験の実行）を道具に入れ、次の済（T-K0 など）を手作業なしで照合できるようにする。",
+   "steps": [
+    "G20 の報告の「扱えなかった測定行」「依存の確認試験」の節を読む",
+    "check_done.py に、割り当て時刻の前後の history.jsonl の行を対にして差を出す機能と、依存先のファイルを含めた一時コピーで対象試験を流す機能を足す（既定の動きは変えない）",
+    "T-X0 で流して G20 の手の照合と同じ結果になる事を確かめる",
+    "道具の試験を足して流す"
+   ],
+   "done_criteria": "T-X0 を道具だけで照合し、G20 の表と同じ数になる。道具の試験が緑",
+   "verify": "check_done.py T-X0 の出力と G20 の表の比べ・道具の試験の終了値と件数",
+   "files": [
+    "docs/verification/independent-check/**"
+   ],
+   "queue_file": "22-G21.md",
+   "assigned_at": "2026-11-30 00:20:02"
+  },
+  {
+   "priority": "P1",
+   "status": "ready",
+   "approval": false,
+   "id": "G22",
+   "lane": "formwork-guard",
+   "order": 2.41,
+   "deps": [
+    "T-K0",
+    "G21"
+   ],
+   "conditions": [
+    1,
+    2
+   ],
+   "title": "幹の T-K0（工区を最初に決めて読む）の済を、作った役と別に確かめる",
+   "purpose": "T-K0 の済の基準（両工区を選ぶと区切りの最初の総量から変わらない・片方だと範囲の分だけ・試験が緑・割り当て後の測定がある）を、G21 で直した道具で確かめる。",
+   "steps": [
+    "check_done.py T-K0 を流す",
+    "両工区と A 工区だけの測定の数を、幹の記録と同じ桁で表にする（XA7 をまたぐ部材の扱いも）",
+    "合わない所を報告に書く（幹の枝や板は変えない）"
+   ],
+   "done_criteria": "T-K0 の照合結果の表が報告にある",
+   "verify": "道具の流しの結果",
+   "files": [
+    "docs/verification/independent-check/**"
+   ]
+  },
+  {
+   "priority": "P1",
+   "status": "assigned",
+   "approval": false,
+   "id": "S16",
+   "lane": "formwork-test-speed",
+   "order": 2.4,
+   "deps": [],
+   "conditions": [
+    1,
+    2
+   ],
+   "title": "T-S0（縮尺を図面から必ず決める）の受け入れ試験を先に書く",
+   "purpose": "幹の T-S0 の前に、縮尺の決め方の受け入れ試験を先に用意する（今の製品で strict な xfail）。幹が T-K0 で backend を使っているので、試験は docs/verification/tests-first/s0/ に置き、幹が T-S0 の時に backend/tests へ移す。",
+   "steps": [
+    "板の T-S0 の目的と済の基準・判断表（docs/ESTIMATOR_RULES.md）の縮尺の行・黄金の図の組の岐阜の縮尺の不明 28 図を読む",
+    "縮尺の書き込み・寸法と図上の長さの比・図の種類の既定から縮尺を決める各場合と、決まらない時に質問になる場合の試験を書く（新しいファイルだけ）",
+    "今の製品で xfail(strict) になる事を確かめる（実際の AI は呼ばない）"
+   ],
+   "done_criteria": "T-S0 の受け入れ試験が docs/verification/tests-first/s0/ にあり、今の製品で期待どおり xfail",
+   "verify": "対象の試験を流した終了値と件数",
+   "files": [
+    "docs/verification/tests-first/s0/**"
+   ],
+   "queue_file": "16-S16.md",
+   "assigned_at": "2026-11-30 00:20:02"
+  },
+  {
+   "priority": "P1",
+   "status": "ready",
+   "approval": false,
+   "id": "S17",
+   "lane": "formwork-test-speed",
+   "order": 2.41,
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "title": "T-B1（大梁・基礎梁は支えから支えへ架ける）の受け入れ試験を先に書く",
+   "purpose": "幹の T-B1 の前に、梁の端が柱・壁に届かない・芯が通り芯から外れる場合の直しと、直せない物だけ確かめに回す動きの受け入れ試験を用意する（strict な xfail）。置き場所は S16 と同じ考え。",
+   "steps": [
+    "板の T-B1 の目的（岐阜 581 本のうち疑い 214 本）と判断表の梁の行を読む",
+    "端の延長・通り芯への寄せ・直せない時に確かめになる各場合の小さな模擬の試験を書く（新しいファイルだけ）",
+    "今の製品で xfail(strict) になる事を確かめる"
+   ],
+   "done_criteria": "T-B1 の受け入れ試験が docs/verification/tests-first/b1/ にあり、今の製品で期待どおり xfail",
+   "verify": "対象の試験を流した終了値と件数",
+   "files": [
+    "docs/verification/tests-first/b1/**"
+   ]
   }
  ]
 }
