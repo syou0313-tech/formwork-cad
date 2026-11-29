@@ -168,8 +168,12 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   input_values（candidate_range）と根拠の文の 2 行目に足しただけ。保存の数量・採用・合計は今の値のまま。式・しきい値・丸めは
 #   変えていない。この照合は読みの記録の無い孤立した直方体を測るので（仮にならず幅も作らない）結果は変わらない。
 #   試験: tests/test_provisional_range.py
+# 2026-11-29（第 174 回・板 T-K0 の 2 まとまり目・拾う工区）estimation_service.py を見直して更新: calculate_project の採用値を
+#   決めた後に、拾う工区の取り分（work_zones.Selection・範囲外は合計に入れず、またぐ部材は按分）を当てる数行と、build_summary に
+#   zone_parts の引数（面の区分の按分）を足しただけ。git diff に _calc_* の定義・呼び出し・しきい値・丸めの行は無い。部材の保存値は
+#   変えない。工区の決めごとが無い案件（この照合を含む）は前と同じ結果。試験: tests/test_work_zones.py
 _CODE = {
-    "services/estimation_service.py": "02983b9fffafd2d9df22183b388bf011c4ff3f42ef03a1310745420396c29bd7",
+    "services/estimation_service.py": "335ff4287872a899b9aefa8c80760fb0db11afbc48c8f36f0732418447ed556e",
     "services/calculation_constants.py": "050bd5bd6553d383a0854d589a210be407d0af0b60910e78e1af7d5eb68b6595",
     "services/bottom_formwork.py": "eb5436800d6e05ef8fabb43123f2641f7ff7c7a3cd0f641e1cc84654a874292d",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
