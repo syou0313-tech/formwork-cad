@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 00:25:03　幹: 動いている・formwork-guard: running・formwork-test-speed: running
+最終確認: 2026-11-30 00:30:03　幹: 動いている・formwork-guard: empty・formwork-test-speed: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・G20 | T-K0・G21・S16 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・G22・S17 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・G20・G21 | T-K0・S16 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-G2・G22・S17 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1 | T-K0・S16 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0・G22 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -39,7 +39,7 @@
 | G18 | P1 | formwork-guard | done | 幹の「済」を、作った役と別に確かめる道具（測る役・2026-11-29 決定 19 の作る役と測る役を分ける） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md／枝 codex/guard の先端 22df08eaf |
 | G19 | P1 | formwork-guard | done | 黄金の図の組の正解を、作った役と別に確かめる（物差しが自分で作った物でないか） | G18 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G19.md／枝 codex/guard の先端 e8a349889 |
 | G20 | P1 | formwork-guard | done | 幹の T-X0（階全体を見送らない）の済を、作った役と別に確かめる | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G20.md／枝 codex/guard の先端 e8a349889 |
-| G21 | P1 | formwork-guard | assigned | 済の独立照合の道具を、前後の測定行と依存の確認試験まで自動で扱えるようにする | ― | ― |  |
+| G21 | P1 | formwork-guard | done | 済の独立照合の道具を、前後の測定行と依存の確認試験まで自動で扱えるようにする | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G21.md／枝 codex/guard の先端 1b0a7a471 |
 | S16 | P1 | formwork-test-speed | assigned | T-S0（縮尺を図面から必ず決める）の受け入れ試験を先に書く | ― | ― |  |
 | G22 | P1 | formwork-guard | ready | 幹の T-K0（工区を最初に決めて読む）の済を、作った役と別に確かめる | T-K0, G21 | ― |  |
 | S17 | P1 | formwork-test-speed | ready | T-B1（大梁・基礎梁は支えから支えへ架ける）の受け入れ試験を先に書く | ― | ― |  |
@@ -64,3 +64,7 @@
 | T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
 | T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
+
+## 渡さなかった理由
+
+- formwork-guard: 安全に渡せる作業が無い（未済の依存か承認待ち: G22）
