@@ -32,7 +32,7 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     DrawingConvention(2, "階の高さは注記に「2FL=1FL+5,000」の形で書かれる", True,
                       ("drawing_text_reading.level_notes", "drawing_text_reading.floor_elevations"),
                       ("test_drawing_text_reading.py",)),
-    DrawingConvention(3, "伏図の注記に既定が書かれる（「特記なき限りスラブは S15」「壁は W18」・梁の天端）", True,
+    DrawingConvention(3, "伏図の注記に既定が書かれる（「特記なき限りスラブは S15」「壁は W18」・梁の天端。基礎伏図は「耐圧スラブは FS65 とする」「基礎スラブは〜」と書かれる。1 枚に本体と別の小さな基礎伏図が載り、注記が 2 通りあることがある）", True,
                       ("drawing_text_reading.plan_notes",), ("test_drawing_text_reading.py",)),
     DrawingConvention(4, "括弧つきの梁の符号（【】・<>）は梁の天端が違うことを表す", True,
                       ("drawing_text_reading.beam_top_for", "drawing_text_reading.beam_top_is_special"),
@@ -263,6 +263,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                        "reading.work_zone_figure.read_for_import"),
                       ("test_work_zone_figure.py",),
                       found_in="実務の構造図一式（4 階建て）の別紙「工区わけ説明」7 頁"),
+    # 58（2026-11-30 第 191 回・板 T-B1 の (1)(2)）。両端をコードで決める扱いは T-B1 の (3)。それまでは扱い無し
+    DrawingConvention(58, '大梁・基礎梁の符号は梁の向きに書かれ（Y 方向の梁は縦書き）、両端の支えの間に置かれる。だから「符号の向き・符号に一番近い通り芯・符号をはさむ隣の支え」で、どの通りのどこからどこまでかが図の文字だけで決まる。通り芯の寸法は縦書き（6,000・8,400・12,800）も通り芯の間隔に使える。一方、AI が答える画像の上の位置は、図の縦の向きに通りごとに決まった量だけずれることがあり（実例で 1.0〜3.2m・図の下の通りに近いほど大きい）、吸着の幅に入らない端は長さが 6.54・8.56・13.19m のように通り芯の間隔と食い違う', False,
+                      (), (),
+                      found_in="実務の構造図一式（4 階建て）の基礎伏図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

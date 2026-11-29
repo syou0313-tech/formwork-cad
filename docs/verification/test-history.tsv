@@ -412,3 +412,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-29T22:08:55	td0notes2	a4f25f7	dirty	1	10.2	1 failed, 160 passed, 2 warnings in 1.86s
 2026-11-29T22:09:30	td0notes3	a4f25f7	dirty	1	8.7	1 failed, 161 passed, 2 warnings in 1.82s
 2026-11-29T22:10:38	td0notes4	a4f25f7	dirty	0	37.8	337 passed, 2 warnings in 32.30s
+2026-11-29T22:32:44	tb1rules1	7d77287	dirty	1	6.5	1 failed, 1 passed, 2 warnings in 0.24s
+2026-11-29T22:33:46	tb1rules2	7d77287	dirty	0	17.6	232 passed, 2 warnings in 10.85s
