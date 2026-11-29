@@ -54,3 +54,4 @@
 2026-11-30 00:45:04 DONE S16（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S16.md／枝 codex/test-speed の先端 ecee318f0
 2026-11-30 00:45:04 ASSIGN S17 → formwork-test-speed（17-S17.md）優先 P1
 2026-11-30 01:00:03 DONE S17（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S17.md／枝 codex/test-speed の先端 3d6df3009
+2026-11-30 02:20:02 DONE T-K0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-K0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-K0.txt の commit 767db57 が作業の枝に入っていて、割り当て後の道具の測定がある

@@ -1292,11 +1292,13 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-K0",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-29 17:25:03"
+   "assigned_at": "2026-11-29 17:25:03",
+   "done_at": "2026-11-30 02:20:02",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-K0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-K0.txt の commit 767db57 が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "id": "T-G2",
