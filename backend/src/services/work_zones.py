@@ -1,0 +1,311 @@
+"""工区（施工の範囲）で部材を切る（板 T-K0 の (4)(5)・決定 24・判断表 ER-SRC-25・2026-11-29）
+
+型枠の業者が 2 社入る現場では、工区の境の通り芯（例: 岐阜の XA7）で「うちの工事」が決まる。積算士は最初に範囲を
+決めてから拾う。ここは範囲の決めごと（案件の現場の決めごと `estimating_conventions` の鍵 `work_zone`）と、
+保存された部材の数量から、工区ごとの小計を出す所（読むだけ・DB を書かない）。
+
+  - 境は通り芯の名前と、それぞれの工区の側にある通り芯の名前で持つ（「XA7 より XA8 側が A 工区」）。座標の
+    向き（正負）は図面の座標系で変わるので、名前どうしの座標の大小から決める。
+  - 部材は平面の外形の箱（境に直交する向きの範囲）で 工区の中・もう一方・またぐ に分ける。2mm 以内の
+    はみ出しは接するとみる（計算の根拠と同じ）。
+  - またぐ部材の既定（仮）は「境で切って、境に直交する向きの長さで按分」。境の線の上に芯がある柱・梁は半分ずつ。
+    取り決めは現場で違うので、人に確かめる（判断表 ER-SRC-25）。
+  - 按分した数量は 1 つ目の工区の側を部材単位で丸め（面積 0.01㎡・体積 0.001m³）、もう一方は残り（部材の数量 −
+    1 つ目の側）にする。だから両工区の合計は、工区を分けない時の総量と 1 桁もずれない。
+  - 平面の外形が読めない部材は、どちらの工区とも言わず「位置が読めない」に数える（黙って落とさない）。
+
+この版は小計を出すまで。範囲外を計算しない・読む頁を範囲に絞る・最初の 1 問は板 T-K0 の次のまとまり。
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from typing import Any, Iterable, Mapping
+
+from src.services.grid_positions import Grids, project_lines
+from src.utils.jis_round import jis_round
+
+CONVENTION_KEY = "work_zone"
+SELECT_BOTH = "both"
+STRADDLE_PRORATE = "prorate_length"
+STRADDLE_RULES = (STRADDLE_PRORATE,)
+AXES = ("X", "Y")
+TOUCH_M = 0.002
+UNPLACED = "unplaced"
+STRADDLE = "straddle"
+_NAME_RE = re.compile(r"^[^\s]{1,40}$")
+
+
+@dataclass(frozen=True)
+class ZoneSpec:
+    """工区の決めごと。axis は境の通り芯の向き（"X"＝X 通り＝x 座標が一定の線）、grid は境の通り芯の名前、
+    zones は (工区の名前, その工区の側にある通り芯の名前) の 2 つ、selected は拾う工区の名前か "both"。"""
+    axis: str
+    grid: str
+    zones: tuple[tuple[str, str], tuple[str, str]]
+    selected: str = SELECT_BOTH
+    straddle: str = STRADDLE_PRORATE
+
+    def to_json(self) -> dict:
+        return {"axis": self.axis, "grid": self.grid,
+                "zones": [{"name": name, "toward": toward} for name, toward in self.zones],
+                "selected": self.selected, "straddle": self.straddle}
+
+
+@dataclass(frozen=True)
+class Boundary:
+    """1 つの階の境の座標と、1 つ目の工区がその座標より大きい側か（first_positive）"""
+    coordinate: float
+    first_positive: bool
+
+
+def _text(value) -> str | None:
+    return value.strip() if isinstance(value, str) and _NAME_RE.match(value.strip()) else None
+
+
+def parse_spec(value: Any) -> tuple[ZoneSpec | None, list[str]]:
+    """決めごとの値を読む。読めない所は理由の文を返す（黙って既定にしない）"""
+    if not isinstance(value, Mapping):
+        return None, ["工区の決めごとが辞書ではありません"]
+    errors: list[str] = []
+    axis = value.get("axis")
+    if axis not in AXES:
+        errors.append("境の通り芯の向き（X か Y）がありません")
+    grid = _text(value.get("grid"))
+    if grid is None:
+        errors.append("境の通り芯の名前がありません")
+    zones = value.get("zones")
+    pairs: list[tuple[str, str]] = []
+    if isinstance(zones, list) and len(zones) == 2:
+        for zone in zones:
+            name = _text(zone.get("name")) if isinstance(zone, Mapping) else None
+            toward = _text(zone.get("toward")) if isinstance(zone, Mapping) else None
+            if name is None or toward is None:
+                errors.append("工区の名前と、その側にある通り芯の名前が要ります")
+            else:
+                pairs.append((name, toward))
+    else:
+        errors.append("工区は 2 つで書きます")
+    if len(pairs) == 2:
+        if pairs[0][0] == pairs[1][0] or pairs[0][0] == SELECT_BOTH or pairs[1][0] == SELECT_BOTH:
+            errors.append("工区の名前が重なっています")
+        if pairs[0][1] == pairs[1][1] or grid in (pairs[0][1], pairs[1][1]):
+            errors.append("工区の側の通り芯は、境と違う 2 本にします")
+    selected = value.get("selected", SELECT_BOTH)
+    if selected != SELECT_BOTH and selected not in [name for name, _ in pairs]:
+        errors.append("拾う工区が工区の名前にも「両方」にも当たりません")
+    straddle = value.get("straddle", STRADDLE_PRORATE)
+    if straddle not in STRADDLE_RULES:
+        errors.append("境をまたぐ部材の扱いが分かりません")
+    if errors:
+        return None, errors
+    return ZoneSpec(axis=axis, grid=grid, zones=(pairs[0], pairs[1]), selected=selected,
+                    straddle=straddle), []
+
+
+def _lines(grids: Grids, floor_id: str | None, axis: str) -> dict[str, float]:
+    """その階の通り芯（無い名前は案件の通り芯の位置で補う）"""
+    table = dict(project_lines(grids).get(axis) or {})
+    table.update((grids.get(str(floor_id)) or {}).get(axis) or {})
+    return table
+
+
+def resolve_boundary(spec: ZoneSpec, grids: Grids, floor_id: str | None) -> tuple[Boundary | None, str | None]:
+    """階の境の座標と向き。通り芯が無い・向きが決まらない時は理由を返す"""
+    lines = _lines(grids, floor_id, spec.axis)
+    coordinate = lines.get(spec.grid)
+    if coordinate is None:
+        return None, f"境の通り芯 {spec.grid} の位置が読めていません"
+    sides = []
+    for _, toward in spec.zones:
+        value = lines.get(toward)
+        if value is None:
+            return None, f"工区の側の通り芯 {toward} の位置が読めていません"
+        if abs(value - coordinate) <= TOUCH_M:
+            return None, f"工区の側の通り芯 {toward} が境の通り芯 {spec.grid} と同じ位置です"
+        sides.append(value > coordinate)
+    if sides[0] == sides[1]:
+        return None, f"工区の側の通り芯が 2 本とも {spec.grid} の同じ側にあります"
+    return Boundary(coordinate=coordinate, first_positive=sides[0]), None
+
+
+def first_share(low: float | None, high: float | None, boundary: Boundary) -> float | None:
+    """部材の境に直交する向きの範囲 [low, high] のうち、1 つ目の工区の側にある割合（0〜1）。読めなければ None"""
+    if low is None or high is None or not (math.isfinite(low) and math.isfinite(high)) or high < low:
+        return None
+    c = boundary.coordinate
+    if low >= c - TOUCH_M:
+        positive = 1.0
+    elif high <= c + TOUCH_M:
+        positive = 0.0
+    else:
+        positive = (high - c) / (high - low)
+    return positive if boundary.first_positive else 1.0 - positive
+
+
+_NUMBER_PAIR = re.compile(r"(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s+(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)")
+
+
+def wkt_box(wkt: str | None) -> tuple[float, float, float, float] | None:
+    """平面の形（WKT）の外形の箱 (x0, x1, y0, y1)。読めなければ None"""
+    if not isinstance(wkt, str) or not wkt.strip() or "EMPTY" in wkt.upper():
+        return None
+    pairs = [(float(a), float(b)) for a, b in _NUMBER_PAIR.findall(wkt)]
+    if not pairs:
+        return None
+    xs, ys = zip(*pairs)
+    return (min(xs), max(xs), min(ys), max(ys))
+
+
+def _number(value) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def split_members(rows: Iterable[Mapping[str, Any]], spec: ZoneSpec, grids: Grids) -> dict:
+    """部材ごとの工区と按分、工区ごとの小計。
+
+    rows の 1 行: id・floor_id・floor_name・type・formwork_area（合計に入れる面積・部材単位で丸め済み）・
+    concrete_volume・calculation_status（"calculated" | "provisional" | "excluded"）・box（平面の外形の箱
+    (x0, x1, y0, y1) か None）。合計に入らない部材（excluded）は工区に分けても数量 0 で数える。
+    """
+    (first, _), (second, _) = spec.zones
+    totals = {name: {"area_m2": 0.0, "volume_m3": 0.0, "members": 0, "inside_members": 0,
+                     "share_area_m2": 0.0, "provisional_area_m2": 0.0}
+              for name in (first, second)}
+    both = {"area_m2": 0.0, "volume_m3": 0.0, "members": 0}
+    straddle = {"members": 0, "area_m2": 0.0, "volume_m3": 0.0}
+    unplaced = {"members": 0, "area_m2": 0.0, "volume_m3": 0.0, "reasons": {}}
+    members: list[dict] = []
+    boundaries: dict[str, tuple[Boundary | None, str | None]] = {}
+    by_floor: dict[str, dict] = {}
+    for row in rows:
+        floor_id = str(row.get("floor_id"))
+        if floor_id not in boundaries:
+            boundaries[floor_id] = resolve_boundary(spec, grids, floor_id)
+        boundary, reason = boundaries[floor_id]
+        counted = row.get("calculation_status") != "excluded"
+        area = jis_round(_number(row.get("formwork_area")) or 0.0, 2) if counted else 0.0
+        volume = jis_round(_number(row.get("concrete_volume")) or 0.0, 3) if counted else 0.0
+        both["area_m2"] += area
+        both["volume_m3"] += volume
+        both["members"] += 1
+        box = row.get("box")
+        axis_range = None
+        if box is not None and len(box) == 4:
+            axis_range = (box[0], box[1]) if spec.axis == "X" else (box[2], box[3])
+        share = None if boundary is None or axis_range is None else first_share(
+            _number(axis_range[0]), _number(axis_range[1]), boundary)
+        floor = by_floor.setdefault(floor_id, {
+            "floor_id": floor_id, "floor_name": row.get("floor_name") or "", "boundary": None,
+            "boundary_reason": reason, first: 0.0, second: 0.0, STRADDLE: 0, UNPLACED: 0})
+        if boundary is not None:
+            floor["boundary"] = boundary.coordinate
+        entry = {"id": str(row.get("id")), "floor_id": floor_id, "type": row.get("type"),
+                 "area_m2": area, "volume_m3": volume}
+        if share is None:
+            unplaced["members"] += 1
+            unplaced["area_m2"] += area
+            unplaced["volume_m3"] += volume
+            why = reason or "平面の位置が読めていません"
+            unplaced["reasons"][why] = unplaced["reasons"].get(why, 0) + 1
+            floor[UNPLACED] += 1
+            members.append({**entry, "zone": UNPLACED, "share": None, "reason": why})
+            continue
+        first_area = jis_round(area * share, 2)
+        first_volume = jis_round(volume * share, 3)
+        parts = ((first, first_area, first_volume, share), (second, area - first_area, volume - first_volume, 1 - share))
+        zone = first if share >= 1.0 else second if share <= 0.0 else STRADDLE
+        if zone == STRADDLE:
+            straddle["members"] += 1
+            straddle["area_m2"] += area
+            straddle["volume_m3"] += volume
+            floor[STRADDLE] += 1
+        for name, part_area, part_volume, part_share in parts:
+            if part_share <= 0.0:
+                continue
+            bucket = totals[name]
+            bucket["area_m2"] += part_area
+            bucket["volume_m3"] += part_volume
+            bucket["members"] += 1
+            bucket["inside_members"] += zone == name
+            if zone == STRADDLE:
+                bucket["share_area_m2"] += part_area
+            if row.get("calculation_status") == "provisional":
+                bucket["provisional_area_m2"] += part_area
+            floor[name] += part_area
+        members.append({**entry, "zone": zone, "share": round(share, 6),
+                        "first_area_m2": first_area, "second_area_m2": jis_round(area - first_area, 2)})
+
+    def finish(bucket: dict) -> dict:
+        return {key: (jis_round(value, 3) if key.startswith("volume") else jis_round(value, 2))
+                if isinstance(value, float) else value for key, value in bucket.items()}
+
+    zone_totals = {name: finish(bucket) for name, bucket in totals.items()}
+    both_total = finish(both)
+    placed_sum = jis_round(zone_totals[first]["area_m2"] + zone_totals[second]["area_m2"]
+                           + unplaced["area_m2"], 2)
+    selected_area = both_total["area_m2"] if spec.selected == SELECT_BOTH else zone_totals[spec.selected]["area_m2"]
+    return {
+        "spec": spec.to_json(),
+        "both": both_total,
+        "zones": [{"name": name, **zone_totals[name]} for name in (first, second)],
+        "straddle": finish(straddle),
+        "unplaced": {**finish({k: v for k, v in unplaced.items() if k != "reasons"}),
+                     "reasons": unplaced["reasons"]},
+        # 両工区＋位置が読めない部材の合計 − 工区を分けない総量（按分の丸めでずれないこと。0 のはず）
+        "sum_minus_both_m2": jis_round(placed_sum - both_total["area_m2"], 2),
+        "selected": spec.selected,
+        # 拾う範囲の面積。位置が読めない部材があれば、片方の工区を選んだ時は確定にしない
+        "selected_area_m2": selected_area,
+        "selected_settled": spec.selected == SELECT_BOTH or unplaced["members"] == 0,
+        "by_floor": [{**f, first: jis_round(f[first], 2), second: jis_round(f[second], 2)}
+                     for f in by_floor.values()],
+        "members": members,
+    }
+
+
+# --- DB を読む所（読むだけ。sqlalchemy は呼ぶ時に読み込む＝上の関数は道具からも製品と同じ物を使える） ---
+
+async def load_spec(db, project_id) -> tuple[ZoneSpec | None, list[str], dict | None]:
+    """案件の工区の決めごと（現場の決めごとの鍵 work_zone）。行が無ければ (None, [], None)＝工区を分けない"""
+    from sqlalchemy import select
+
+    from src.db.models import EstimatingConvention
+
+    row = (await db.execute(select(EstimatingConvention).where(
+        EstimatingConvention.project_id == project_id, EstimatingConvention.scope == "project",
+        EstimatingConvention.key == CONVENTION_KEY))).scalar_one_or_none()
+    if row is None:
+        return None, [], None
+    spec, errors = parse_spec(row.value)
+    return spec, errors, row.value
+
+
+async def zone_report(db, project_id) -> dict:
+    """工区ごとの小計（保存値を読むだけ・帳票の合計と同じ計算の読み出しを使う）"""
+    from sqlalchemy import text
+
+    from src.services.calculation_service import CalculationService
+    from src.services.grid_positions import load_grids
+
+    spec, errors, raw = await load_spec(db, project_id)
+    if spec is None:
+        return {"configured": raw is not None, "spec": raw, "errors": errors, "split": None}
+    calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False)
+    floors = {str(r.id): str(r.floor_id) for r in (await db.execute(text(
+        "SELECT m.id, m.floor_id FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid"),
+        {"pid": project_id})).fetchall()}
+    rows = [{**detail, "floor_id": floors.get(str(detail.get("id"))),
+             "box": wkt_box(detail.get("geometry_wkt"))} for detail in calculation.get("details") or []]
+    split = split_members(rows, spec, await load_grids(db, project_id))
+    split.pop("members")
+    return {"configured": True, "spec": spec.to_json(), "errors": [], "split": split,
+            "total_formwork_area": calculation.get("total_formwork_area"),
+            "completion": calculation.get("completion")}

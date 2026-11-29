@@ -242,6 +242,9 @@ from src.api import watch
 app.include_router(watch.router, prefix="/api", tags=["Watch"])
 from src.api import confirmations as confirmations_api
 app.include_router(confirmations_api.router, prefix="/api", tags=["Confirmations"])
+# 工区（施工の範囲・2026-11-29 板 T-K0）
+from src.api import work_zones as work_zones_api
+app.include_router(work_zones_api.router, prefix="/api", tags=["Work Zones"])
 from src.api import wall_answers as wall_answers_api
 app.include_router(wall_answers_api.router, prefix="/api", tags=["Walls"])
 
