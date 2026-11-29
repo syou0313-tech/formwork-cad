@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 06:40:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
+最終確認: 2026-11-30 06:45:02　幹: 動いている・formwork-guard: empty・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・S18・G24 | T-D0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-N0・T-V1・T-V2 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・S10・S11・S12・T-G1・G18・G19・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・S18・G24 | T-D0 | T-S0・T-Q0・T-B1・T-A1・T-W6・T-M0・T-R0・T-F0・T-P1・T-N0・T-V1・T-V2・T-R1 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・S12・S13・T-G1・T-K0・G22・S16 | T-D0 | T-S0・T-Q0・T-B1・T-A1・T-W7・T-C6・T-C9・T-M0・T-R0 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17 | ― | T-W3・T-C10 |
@@ -61,6 +61,7 @@
 | G15 | P2 | formwork-guard | done | GitHub への自動の同期が正しく動いているかの確かめ | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G15.md／枝 codex/guard の先端 06da403bc |
 | G11 | P2 | formwork-guard | done | W3 の準備（DEBUG を切る・口を閉じる・応答の設定） | ― | ― | 問いは答えた（2026-11-28 翔さん承認・Plan A）。準備の続きは G11b |
 | G11b | P2 | formwork-guard | done | 署名の鍵を Plan A で入れる仕組みの準備（G11 の答え） | G11 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G11b.md／枝 codex/guard の先端 4ac38afe4 |
+| T-R1 | P2 | trunk | ready | 判断表の候補 2 件を決めて ESTIMATOR_RULES に入れる（梁の端の小口・柱より広い梁の小口の帯） | T-V2 | ― |  |
 | G12 | P2 | formwork-guard | done | 退避の写しを WSL の外へ（W3-c） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G12.md／枝 codex/guard の先端 06da403bc |
 | G13 | P2 | formwork-guard | done | 隔離環境でのバックアップからの復旧の実演 | G12 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G13.md／枝 codex/guard の先端 43801e5b3 |
 | T-W3 | P2 | trunk | ready | W3 守りの設定（保守の窓 1 回・夜間） | G11, G12 | ― |  |

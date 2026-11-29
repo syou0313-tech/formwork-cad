@@ -1759,6 +1759,35 @@
    "assigned_at": "2026-11-30 04:05:02",
    "done_at": "2026-11-30 04:15:02",
    "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G24.md／枝 codex/guard の先端 2cab5d565"
+  },
+  {
+   "id": "T-R1",
+   "lane": "trunk",
+   "priority": "P2",
+   "title": "判断表の候補 2 件を決めて ESTIMATOR_RULES に入れる（梁の端の小口・柱より広い梁の小口の帯）",
+   "purpose": "2026-11-30 翔さんが「開発側に任せてよい」とした。どちらも基準の条文では決まらない所で、期待値には入れていない。製品の判断表で決め、期待値の側は資料作りの会話が版を上げて合わせる。",
+   "steps": [
+    "(1) 候補 A 梁の端の小口: 梁の幅が違う所の段・梁が終わる所で、台・基礎・ほかの梁の面と重ならない梁の端の面。イエローハットで約 1.28㎡（handoff-20261130/09 の 8 節。形の計算 yh_ifc_test.py で見つけた）",
+    "(2) 候補 B 柱より広い梁の小口の帯: 岐阜の幅 1,250 の梁（FG4・FG4B・FG4A）が柱の面 1,100 より片側 75 mm 広く、柱の面の外に残る帯。44 か所・見込み +10.39㎡（handoff-20261130/08 の 3 節。ER-FBM-05 の候補「どこにも接していない端だけ拾う」）",
+    "(3) 2 つとも、型枠が要る面か（どこにも接していないか）を判断表の文で決める。既存の ER との食い違いがあれば書く。決めた文を docs/ESTIMATOR_RULES.md に入れる（ER 番号を振る）",
+    "(4) 決めた結果を board-done-T-R1.txt に書く（候補ごとに 拾う／拾わない と理由）。期待値は直さない（資料作りの会話が版を上げる）"
+   ],
+   "done_criteria": "ESTIMATOR_RULES.md に 2 件の決まりが入り、board-done に結論がある",
+   "verify": "board-done の commit が作業の枝に入っている",
+   "files": [
+    "docs/ESTIMATOR_RULES.md"
+   ],
+   "deps": [
+    "T-V2"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-R1",
+   "added": "2026-11-30 資料作りの会話（翔さん「質問したものは全部進めてもらって大丈夫」）",
+   "order": 2.206031
   }
  ]
 }
