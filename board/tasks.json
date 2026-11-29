@@ -1638,6 +1638,43 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-N0",
    "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）"
+  },
+  {
+   "id": "T-V1",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.206035,
+   "title": "区分 2: 基礎柱 75 か所と基礎小梁（区画を通す 13 本）を、部材別の期待値の関門に通す",
+   "purpose": "決定 26（区分を端から端まで通す）の 2 つ目。期待値は答えの棚 expectations/structural-set/kiso2-v1（読み物は ~/reports/autorun/formwork-cad/handoff-20261130/08_基礎柱と基礎小梁の期待値.md）。基礎柱は、上端＝1 階の柱の下端・下端＝取り付く基礎梁の一番低い下端（ER-COL-05）、梁の断面は柱の面の幅と柱の高さの範囲で切って 1.0㎡ 超を引く（ER-COL-03・ER-GEN-06）、支えの大きさは図の四角から（鉄骨柱 SC1 の下の RC の台 3 か所を含む・ER-DRW-08）。基礎小梁は、支えの無い通り芯を越えて両端の基礎梁の面の間の内法、取り付く基礎梁の側面から 1.0㎡ 超を引く。",
+   "steps": [
+    "(1) T-V0 の道具に、区分 kisochu（位置＝通り芯の交点で 1 か所ずつ）と kisokobari（向き|区画で 1 本ずつ）を足す。関門は基礎梁と同じ考え（か所・高さ・控除・面積 丸める前の差 0.011㎡）",
+    "(2) 測る: 今の製品の岐阜の基礎柱（最下階の柱を下へ延ばす作り・lowest_column）と基礎小梁が、期待値とどれだけ合うかを数える。製品が基礎柱を 1 階の柱の延長で持つなら、延ばした分を基礎柱として比べる対応を道具に書く",
+    "(3) 合わない所を、決まり（判断表の行）ごとに直す。岐阜だけに効く分岐を入れない。XA3a 通りの台のように、鉄骨柱の下の RC の台を外さない（ER-DRW-08）",
+    "(4) 区画を通さない基礎小梁（短い Fb210・縦の Fb210A・片持ち FCG・放流施設）は、この区切りでは数だけ測り、旗の付いた物として残す（期待値はまだ無い）",
+    "済んだら board-done-T-V1.txt に commit と「測定: 岐阜 基礎柱 合った数 x／75・面積 x／75・基礎小梁 x／13・基礎梁 x／129・岐阜 比 x・イエローハット 比 x」"
+   ],
+   "done_criteria": "基礎柱と基礎小梁の関門が道具にあり、製品の合った数が測られている。基礎梁の合った数が下がっていない",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある",
+   "files": [
+    "backend/**",
+    "frontend/**",
+    "docs/ESTIMATOR_RULES.md",
+    "docs/DRAWING_CONVENTIONS.md",
+    "docs/verification/answer-shelf/member_expectations.py",
+    "docs/verification/answer-shelf/test_member_expectations.py",
+    "docs/verification/answer-shelf/shelf.py",
+    "docs/verification/answer-shelf/results/**"
+   ],
+   "deps": [
+    "T-B1"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V1",
+   "added": "2026-11-30 資料作りの会話（翔さん「4 つは進めよう」）"
   }
  ]
 }

@@ -262,3 +262,4 @@
 - 2026-11-30 02:1x 第 184 回（板 T-K0）: NEXT-trunk が T-K0 のままで、済の確かめが「割り当て後の道具の測定 0 件」で落ちていたため、この回は新しい作業に入らず、答えの棚の全部の再計算（2 案件・58de7e4）で T-K0 の済の測定を取り、board-done-T-K0.txt を書き直した（checks.sh trunkm T-K0 合格）。理由: 済は割り当て後の道具の測定が要る（current-decisions 3 節）。イエローハットの道具の終了値 1 は第 171 回からの未計算 1 部材で変化なし（--accept-ab-gap は不要だった＝A と B の差の増え 0）。
 
 - 2026-11-30 資料作りの会話（翔さんの指示）: 板に T-V0・G23・S18・T-D0・T-N0 を足し、T-B1 を「両端をコードで決める」に書き換え、順を T-V0 → T-D0 → T-B1 にした（決定 25〜28・current-decisions.md の 11 節）。門の案件の数を「期待値のある案件は部材別の一致の数」に直し、答えの棚の expectations/ を守る物に足した（--rebaseline 済み）。期待値は answer-shelf/expectations/structural-set/kisobari-v2。戻し方: 各ファイルの .bak-20261130-handoff。
+- 2026-11-30 資料作りの会話（翔さんの指示）: 板に T-V1（区分 2: 基礎柱 75 か所・基礎小梁 13 本の関門）を足した（T-B1 の後）。期待値は answer-shelf/expectations/structural-set/kiso2-v1。
