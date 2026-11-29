@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-29 10:20:03
+見張りの最終確認: 2026-11-29 10:25:02
 
 **⚠ C ドライブの空きが 25GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | running | 54 分前 | 動いている | - | 11-29 09:38 第 2 回 | 0 件 | 板 T-G1: 黄金の図の組を取込の道でも採点する道具を足し、門の記録に道ごとの数を書いた（取込の道 正しく 256／3,269＝7.83%・黙って 2,871・言い切り 178〈上限〉／図ごとの読… |
-| restaurant | paused | 128 時間 20 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
-| instagram | paused | 128 時間 20 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 59 分前 | 動いている | - | 11-29 09:38 第 2 回 | 0 件 | 板 T-G1: 黄金の図の組を取込の道でも採点する道具を足し、門の記録に道ごとの数を書いた（取込の道 正しく 256／3,269＝7.83%・黙って 2,871・言い切り 178〈上限〉／図ごとの読… |
+| restaurant | paused | 128 時間 25 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
+| instagram | paused | 128 時間 25 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,12 +18,12 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-29 10:15:06
+走らせ役の最終確認: 2026-11-29 10:20:05
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-guard | running | 45 分前 | G18（報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md） | G18  | G17 |
-| formwork-test-speed | running | 45 分前 | S15（報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md） | S15  | S14 |
+| formwork-guard | running | 50 分前 | G18（報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md） | G18  | G17 |
+| formwork-test-speed | running | 50 分前 | S15（報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md） | S15  | S14 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
@@ -31,14 +31,14 @@
 
 ## GitHub への同期（formwork-cad）
 
-最終確認: 2026-11-29 10:10:11　GitHub に無い commit: **1 件**（一番古い物 9 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
+最終確認: 2026-11-29 10:20:12　GitHub に無い commit: **1 件**（一番古い物 9 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
 
 | 枝 | 手元 | GitHub | 状態 |
 |---|---|---|---|
 | feat/wall-bands → feat/wall-bands | 35b871119 | 35b871119 | 一致 |
 | codex/guard → codex/guard | fec0b0ad3 | fec0b0ad3 | 一致 |
 | codex/test-speed → codex/test-speed | e67a3caf3 | e67a3caf3 | 一致 |
-| ops/board → ops/board | 90890487c | 90890487c | 一致 |
+| ops/board → ops/board | 4b1992b39 | 4b1992b39 | 一致 |
 | main → mirror/main | 356041044 | 356041044 | 一致 |
 
 記録: /home/syou/.claude/autorun/sync/sync.log　止める: touch /home/syou/.claude/autorun/sync/STOP
