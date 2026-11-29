@@ -102,3 +102,19 @@ def test_a_third_differing_read_marks_the_merged_member_too():
     result = _gate(_slab(0.42174, 0.26672), _slab(0.44531, 0.25888), _slab(0.43423, 0.26672, height=0.2))
     assert len(result.members_data) == 2
     assert len(_conflicted(result)) == 2
+
+
+def test_only_slabs_are_merged():
+    # 柱・基礎は、近くの同じ符号の 2 本に AI が同じ枠を答えると 1 本が消えるので、まとめずに食い違いのまま確かめる
+    a = _slab(0.42174, 0.26672, type="FND", name="F1")
+    b = _slab(0.44531, 0.25888, type="FND", name="F1")
+    result = _gate(a, b)
+    assert len(result.members_data) == 2
+    assert len(_conflicted(result)) == 2
+
+
+def test_the_same_label_read_twice_is_kept_once():
+    first, second = _slab(0.42174, 0.26672), _slab(0.44531, 0.25888)
+    result = _gate(first, second, deepcopy(second))
+    assert len(result.members_data) == 1
+    assert result.members_data[0]["input_evidence"]["duplicate_labels"] == [{"text": "S15", "x": 0.44531, "y": 0.25888}]

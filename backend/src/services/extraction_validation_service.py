@@ -280,6 +280,9 @@ class ExtractionValidationService:
         すべて同じで、両方の文字がその範囲の中にある時だけ同じ部材とみる。文字が範囲の外にある・値が 1 つでも違う・
         文字の位置か範囲の無い読みは、今までどおり食い違いとして残す。
         """
+        # 床板だけ（柱・基礎は、近くの同じ符号の 2 本に AI が同じ枠を答えると 1 本が消えるので、食い違いのまま確かめる）
+        if kept.get("type") != "SLB" or other.get("type") != "SLB":
+            return False
         box = kept.get("bbox_2d")
         if not isinstance(box, (list, tuple)) or len(box) != 4 or list(other.get("bbox_2d") or []) != list(box):
             return False
@@ -444,6 +447,7 @@ class ExtractionValidationService:
             if same is not None:
                 same["input_evidence"].setdefault("duplicate_labels", []).append(
                     dict(m["input_evidence"]["label"]))
+                candidates[signature] = same     # 同じ中身の読みがまた来たら、ただの重複として落とす（文字を 2 回残さない）
                 dropped.append(str(m.get("name")))
                 continue
             if candidates:

@@ -347,3 +347,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-28T23:41:09	tq0api7	1e1d3bc	dirty	0	67.1	103 passed, 2 warnings in 61.85s (0:01:01)
 2026-11-28T23:50:23	dup167a	c60327d	dirty	0	21.6	125 passed, 2 warnings in 15.88s
 2026-11-28T23:50:46	dup167mut	c60327d	dirty	1	6.4	1 failed, 2 warnings in 0.19s
+2026-11-29T00:25:54	dup168a	f710ed4	dirty	4	7.8	
+2026-11-29T00:26:21	dup168b	f710ed4	dirty	0	12.9	27 passed, 2 warnings in 5.08s
