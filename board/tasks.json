@@ -90,7 +90,7 @@
     "済んだら board-done-T-E0.txt の 1 行目に commit（判断表の置き場が repo の外なら HANDOFF を更新した commit）、2 行目に「測定: 判断表 N 行・確かめ済み N・未実装 N・食い違い N」と書く。"
    ],
    "done_criteria": "判断表があり、全部の行に出典がある。製品との突き合わせの印が全部の行に付いている。pickup.py の ROWS に載る図の種類と前提の値が全部の行にあり、輪が無いことの試験が緑。判断表は 20 行以上で、門（formwork_gate.py --check-rules）が全部の出典を照合できる",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "docs/**"
    ],
@@ -122,7 +122,7 @@
     "済んだら board-done-T-G0.txt の 1 行目に commit、2 行目に「測定: 」で始まる 1 行（上の数字）を書く。"
    ],
    "done_criteria": "黄金の図の組と、それを流す道具がある。基準の数字（3 つの数・2 案件の数字）が HANDOFF にある",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "backend/src/services/reading/**",
     "docs/verification/**"
@@ -157,7 +157,7 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-S0",
    "order": 2.2062,
    "deps": [
@@ -196,7 +196,7 @@
    ],
    "status": "assigned",
    "branch": "feat/wall-bands",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-X0",
    "order": 2.2061,
    "deps": [
@@ -235,7 +235,7 @@
     "済んだら board-done-T-Q0.txt の 1 行目に commit、2 行目に「測定: 移した答え N 件・数量の差 0・確かめ 未回答 N／答えた N・岐阜 比 x・イエローハット 比 x」"
    ],
    "done_criteria": "2 つの表と裏の仕組みが製品に入り、試験が緑。今の答えを移しても数量の差が 0。割り当て後に道具の測定がある",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "backend/**",
     "frontend/**",
@@ -276,7 +276,7 @@
     "済んだら board-done-T-B1.txt の 1 行目に commit、2 行目に「測定: 疑い N → N 本・直した N・確かめ N・岐阜 比 x → y・イエローハット 比 x → y」"
    ],
    "done_criteria": "判断表に出典つきの行がある。直しと確かめが製品に入り、試験が緑。割り当て後の道具の測定があり、疑いの本数が減っている",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "backend/**",
     "frontend/**",
@@ -317,7 +317,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-A1.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "(1)〜(4) が反映済み。岐阜の意匠図の頁の行き先の無い頁が 0（または理由つき）。図面の頁と位置までたどれる部材の割合を 2 案件で測って HANDOFF と STATUS に書いた。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）。図ごとに読んだ値が値の契約を通って部材の値になり、図面の頁と位置までたどれる部材の割合が測られている",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "backend/src/services/reading/**",
     "backend/src/services/import_pipeline_service.py",
@@ -328,7 +328,8 @@
    ],
    "deps": [
     "T-W5",
-    "T-G0"
+    "T-G0",
+    "T-F0"
    ],
    "conditions": [
     1,
@@ -351,7 +352,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "W6 が反映済み・2 案件の数字を更新。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "backend/src/services/reading/**"
    ],
@@ -378,7 +379,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W7.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "W7 が反映済み・通しの手数と質問の数を前後で出した。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "frontend/src/**",
     "backend/src/services/questions/**"
@@ -436,7 +437,7 @@
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-C6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
    ],
    "done_criteria": "隔離環境で 2 枚の通しが帳票まで通った記録。黄金の図の組の 3 つの数と 2 案件の数字を測り、board-done の 2 行目に「測定: 」の行で書いた（未測定では済にしない）",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [],
    "deps": [
     "T-W7",
@@ -967,7 +968,7 @@
    ],
    "status": "done",
    "branch": "feat/wall-bands",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-G1",
    "order": 2.205,
    "deps": [
@@ -1008,16 +1009,16 @@
    ],
    "status": "ready",
    "branch": "feat/wall-bands",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-M0",
    "order": 2.2064,
    "deps": [
     "T-S0"
    ],
-   "title": "見直し（2026-11-29）: 読みの道を 1 本にする。図ごとの読みを値の契約へ通し、部材の値として数量に効かせる",
+   "title": "決定 23: 取込の道を土台にして、図ごとの読みの寸法・通り芯・縮尺を足し、1 本の読みの道にする",
    "purpose": "2 本の道が並ぶ限り、読む力を上げても数量に出ない（T-A1 の (6) を前へ出して独立させた）。図ごとの読みが確かな値（出どころつき・縮尺の決まった図）から、取込の道の値を置き換える。",
    "steps": [
-    "(1) 値の種類ごとに、T-G1 の 2 つの道の点数で良い方を選ぶ表を作る（決定 7 どおり案件ごとの分岐は持たない）",
+    "(1) 土台は取込の道（符号の位置・断面リストの大きさ・通り間の寸法）。図ごとの読みからは、取込の道が持たない寸法の位置・通り芯の名前・縮尺だけを値の契約（出どころつき）で足す。値の種類ごとに T-G1 の 2 つの道の点数を表にして根拠にする（決定 7 どおり案件ごとの分岐は持たない）",
     "(2) 図ごとの読みの値を ContractValue（出どころ・候補）にし、選んだ値の種類だけ部材の値に渡す。選ばなかった種類は今の道のまま",
     "(3) 2 つの道が食い違う値は T-X0 の保留と読みの確かめに回す（黙ってどちらかを選ばない）",
     "(4) 測る: 2 案件の元請比と部位ごとの差・図の組の 2 つの道の点数。イエローハットか図の組が悪くなるなら入れない",
@@ -1156,7 +1157,7 @@
     "済んだら board-done-T-R0.txt に commit と「測定: 確かめ N → N・AI が直した N・岐阜 比 x → y・イエローハット 比 x → y・AI の額」"
    ],
    "done_criteria": "計算の後に、効きの順の読み返し・AI の振り分け・計算し直しの回しが製品に入り、試験が緑。割り当て後に道具の測定がある",
-   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は 1 日 1 回で別）",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "files": [
     "backend/**",
     "frontend/**",
@@ -1175,6 +1176,43 @@
    "status": "ready",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-R0"
+  },
+  {
+   "id": "T-F0",
+   "lane": "trunk",
+   "priority": "P1",
+   "order": 2.2066,
+   "deps": [
+    "T-S0",
+    "T-X0"
+   ],
+   "title": "決定 23: 取込の道が取り込まない構造の図（軸組図 4・詳細図 1・構造図の断面 1）を取り込む。意匠図 14 はその次（T-A1）",
+   "purpose": "図の組の採点（T-G1）で、取込の道は 30 図のうち 10 図しか取り込まず、20 図は頁ごと読まれていない（黙って 2,528 値）。縮尺と階の見送りが直った後に、構造の図から増やす。",
+   "steps": [
+    "(1) 頁の台帳（W5 の (2)）で行き先が決まっていて取込に入らない頁を、図の種類ごとに数える（岐阜・イエローハット）",
+    "(2) 軸組図: 通り芯ごとの梁の天端・階高・梁成を、取込の部材（符号の位置で付く梁）へ値の契約で足す（拾う物の一覧の前提の値の順）。詳細図・構造図の断面も同じ",
+    "(3) 読めない値は決定 22 どおり仮で置き、最後の確かめに回す（止めない）",
+    "(4) 試験と測る: 図の組の取込の道の点数（取り込んだ図の数・正しく・誤って言い切った）・2 案件の比。悪くなるなら入れない",
+    "済んだら board-done-T-F0.txt に commit と「測定: 取り込んだ図 10 → N／30・取込の道 正しく x → y・誤って言い切った x → y・岐阜 比・イエローハット 比」"
+   ],
+   "done_criteria": "構造の 6 図が取込に入り、図の組の取込の道の点数が上がる。割り当て後に道具の測定がある",
+   "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
+   "files": [
+    "backend/**",
+    "frontend/**",
+    "docs/ESTIMATOR_RULES.md",
+    "docs/plans/**",
+    "docs/verification/golden-figures/**",
+    "docs/verification/answer-shelf/results/**",
+    "docs/PICKUP_LIST.md",
+    "docs/DRAWING_CONVENTIONS.md"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-F0"
   }
  ]
 }
