@@ -99,3 +99,5 @@
 2026-12-01 00:50:04 ASSIGN T-V2-S0 → trunk（NEXT-trunk.md）優先 P0
 2026-12-01 01:35:04 DONE T-V2-S0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-V2-S0.txt の commit 67433f2f が作業の枝に入っていて、割り当て後の道具の測定がある
 2026-12-01 01:35:04 ASSIGN T-V2-S1 → trunk（NEXT-trunk.md）優先 P0
+2026-12-01 03:11:36 DONE T-V2-S1（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-V2-S1.txt の commit ad65c19d が作業の枝に入っていて、割り当て後の道具の測定がある
+2026-12-01 03:11:37 ASSIGN T-V2-S0b → trunk（NEXT-trunk.md）優先 P0
