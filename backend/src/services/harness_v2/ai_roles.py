@@ -254,6 +254,8 @@ def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役�
             json.dumps(request.get("表") or [], ensure_ascii=False),
             "出口の門の数:",
             json.dumps(request.get("門の数") or {}, ensure_ascii=False),
+            "プログラムの検算（数で確かめた、ありえない所）:",
+            json.dumps(request.get("検算") or [], ensure_ascii=False),
             "答えは JSON で {\"ありえない\": [{\"行\", \"数字\", \"合わない相手\", \"理由\"}]}。",
         ])
         answer = _run(ledger.ask(service, "Q12", None, None, system, user, use_pro))

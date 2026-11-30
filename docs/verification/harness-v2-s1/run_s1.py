@@ -4,6 +4,7 @@
   python3 run_s1.py <出力の置き場> <名札>=<PDF>=<S0 の唯一の正 .json.gz> [...]
   python3 run_s1.py --ai <出力の置き場> ...   # Q2（判断する役）・Q12（審査役）を実際の AI で呼ぶ（隔離の容器・網あり・
                                              #   キーは env-file・実額は <名札>/ai_calls.json。続けて 2 回失敗で止める）
+  --min-ratio 0.95 --max-open 20             # 出口の門の割合の下限と件数の上限（既定は s1.EXIT_MIN_RATIO・EXIT_MAX_OPEN）
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
 questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
 """
@@ -21,9 +22,15 @@ from src.services.watches.drawing_words import document_words  # noqa: E402
 
 def main() -> int:
     args = sys.argv[1:]
-    use_ai = args[:1] == ["--ai"]
+    use_ai = "--ai" in args
+    args = [a for a in args if a != "--ai"]
+    limits = {"exit_min_ratio": s1.EXIT_MIN_RATIO, "exit_max_open": s1.EXIT_MAX_OPEN}
+    for flag, key, cast in (("--min-ratio", "exit_min_ratio", float), ("--max-open", "exit_max_open", int)):
+        if flag in args:
+            i = args.index(flag)
+            limits[key] = cast(args[i + 1])
+            del args[i:i + 2]
     if use_ai:
-        args = args[1:]
         from src.services.anthropic_service import AnthropicService
         service = AnthropicService()
         ledger = ai_roles.AiLedger()   # 流し全体で 1 つ（続けての失敗と実額の上限は案件をまたいで数える）
@@ -50,7 +57,7 @@ def main() -> int:
             judge = ai_roles.make_judge(service, ledger, render, sizes)
             reviewer = ai_roles.make_reviewer(service, ledger)
         result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer,
-                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth)
+                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth, **limits)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}

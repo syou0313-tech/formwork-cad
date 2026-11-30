@@ -109,13 +109,15 @@ def test_cost_cap_stops_before_sending():
 def test_reviewer_sends_text_only_with_the_table_and_gate_numbers():
     service, ledger = _service([{"ありえない": [{"行": "p3", "数字": "伏図 0", "合わない相手": "伏図の無い階", "理由": "2 階の伏図が無い"}]}])
     reviewer = ai_roles.make_reviewer(service, ledger)
-    answer = reviewer({"表": [{"page": 3, "役目": "基礎伏図"}], "門の数": {"決まった": 1, "全部": 1}})
+    answer = reviewer({"表": [{"page": 3, "役目": "基礎伏図"}], "門の数": {"決まった": 1, "全部": 1},
+                       "検算": [{"何": "リストの頁が無い", "行": "全体", "数字": "リスト 0 枚", "理由": "x"}]})
     call = service.calls[0]
     assert call["image"] is None                         # 審査役に図面の画像は見せない
     assert call["system"].startswith("あなたは型枠の積算士です。\n\n")
     assert call["user"].startswith("次の表は、頁の役目 の段の結果です。")
     assert "頁の役目 の段の結果" in call["user"] and "{段の名前}" not in call["user"]
     assert '"役目": "基礎伏図"' in call["user"] and '"決まった": 1' in call["user"]
+    assert '"何": "リストの頁が無い"' in call["user"]                 # プログラムの検算も見せる（監査 T-V2-S1-A 10）
     assert answer["ありえない"][0]["合わない相手"] == "伏図の無い階"
 
 

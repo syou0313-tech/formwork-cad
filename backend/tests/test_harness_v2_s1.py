@@ -140,9 +140,61 @@ def test_versions_keep_newest_and_record_the_dropped():
              {"page": 5, "図番": "S-3", "日付": None, "版": None}, {"page": 6, "図番": "S-3", "日付": None, "版": None},
              {"page": 7, "図番": "S-4", "日付": None, "版": None}]
     out = s1.choose_versions(pages)
-    assert out["使う"] == {2, 4, 5, 6, 7}            # 比べられない組は答えが来るまで外さない
+    assert out["使う"] == {2, 4, 7}
+    assert out["保留"] == {5, 6}                      # 比べられない組は答えが来るまで保留（使う頁にも外した頁にも入れない）
     assert {d["page"] for d in out["外した"]} == {1, 3}
     assert [a["図番"] for a in out["聞く"]] == ["S-3"]
+
+
+def test_versions_use_the_revision_column_date_before_the_design_date():
+    """監査 T-V2-S1-A 7: 改訂の欄の日付と設計年月日を混ぜない。改訂の欄の日付が先"""
+    pages = [{"page": 1, "図番": "S-1", "日付": "2026年12月1日", "版": "△1 2026.10.1"},
+             {"page": 2, "図番": "S-1", "日付": "2026年9月1日", "版": "△2 2026.11.3"}]
+    out = s1.choose_versions(pages)
+    assert out["使う"] == {2} and out["外した"][0]["道"] == "改訂の欄の日付が一番新しい"
+
+
+def test_versions_ask_when_revision_date_and_symbol_disagree():
+    pages = [{"page": 1, "図番": "S-1", "日付": None, "版": "△2 2026.10.1"},
+             {"page": 2, "図番": "S-1", "日付": None, "版": "△1 2026.11.3"}]
+    out = s1.choose_versions(pages)
+    assert out["使う"] == set() and out["保留"] == {1, 2} and "食い違う" in out["聞く"][0]["理由"]
+
+
+def test_versions_a_tie_among_older_sheets_does_not_hide_a_single_newest():
+    pages = [{"page": 1, "図番": "S-1", "日付": "2026年10月1日", "版": None},
+             {"page": 2, "図番": "S-1", "日付": "2026年10月1日", "版": None},
+             {"page": 3, "図番": "S-1", "日付": "2026年11月3日", "版": None}]
+    out = s1.choose_versions(pages)
+    assert out["使う"] == {3} and {d["page"] for d in out["外した"]} == {1, 2}
+    # 一番新しい日付が 2 枚なら比べられない
+    pages[0]["日付"] = "2026年11月3日"
+    assert s1.choose_versions(pages)["保留"] == {1, 2, 3}
+    # 細かさの違う日付（月だけと日まで）で前の桁が同じなら比べられない
+    month = [{"page": 1, "図番": "S-1", "日付": "2026年10月", "版": None},
+             {"page": 2, "図番": "S-1", "日付": "2026年10月3日", "版": None}]
+    assert s1.choose_versions(month)["保留"] == {1, 2}
+
+
+def test_old_and_undecided_versions_are_not_sent_to_q2_and_not_read():
+    """監査 T-V2-S1-A 7: 版を選んでから Q2。古い版と答え待ちの版の頁に判断する役を呼ばない・後の段へ渡さない"""
+    pages = {1: block(name="謎の図", number="S-9", date="2026年10月1日"),
+             2: block(name="謎の図", number="S-9", date="2026年11月3日"),
+             3: block(name="別の謎の図", number="S-8", date=None),
+             4: block(name="別の謎の図", number="S-8", date=None)}
+    calls = []
+    result = s1.run_pages("v.pdf", "abcdef123456", pages, {p: SIZE for p in pages},
+                          judge=lambda req: calls.append(req["頁"]) or {"役目": "不明", "図名の文字": req["図名"], "根拠": ""})
+    by = {p["page"]: p for p in result["pages"]}
+    assert calls == [2]
+    assert by[1]["使う"] is False and by[1]["版の保留"] is False
+    assert by[3]["使う"] is False and by[3]["版の保留"] is True and by[4]["版の保留"] is True
+    kinds = [q["種類"] for q in result["questions"]]
+    assert kinds.count("版") == 1 and kinds.count("頁の役目") == 1       # 答え待ちの頁に役目の問いを重ねない
+    gate = result["gate"]
+    assert gate["全部"] == 3 and gate["人に聞く 内訳"]["版"] == 1        # 古い版は分母に入れない
+    held = next(r for r in result["records"] if r["番号"].endswith("p3-role"))
+    assert held["問いの番号"] == next(q["番号"] for q in result["questions"] if q["種類"] == "版")
 
 
 # ---------------------------------------------------------------- 1-6 Q2・1-7 審査・1-8 記録（全体）
@@ -201,6 +253,7 @@ def test_q2_answer_becomes_candidate_row_and_provisional_role():
     assert s1.lookup_role("PC梁キープラン", confirmed)["状態"] == "確定"
     record = next(r for r in result["records"] if r["番号"].endswith("p4-role"))
     assert record["状態"] == "仮" and record["出どころ"] == "AI:Q2" and record["AI の答え"]["役目"] == "柱・梁・基礎リスト"
+    assert record["問いの番号"] == "Q2-S1-abcdef123456-p4"           # 判断する役の問いの番号で答えを引ける（監査 11）
 
 
 def test_q2_answer_against_the_number_sequence_is_not_taken():
@@ -226,13 +279,45 @@ def test_reviewer_points_are_checked_by_the_program():
     assert any(q["種類"] == "審査" and "気分" in q["問い"] for q in result["questions"])
 
 
+def test_reviewer_point_of_a_known_kind_with_the_wrong_row_or_number_does_not_pass():
+    """監査 T-V2-S1-A 10: 同じ種類の事実が 1 つあるだけで通さない。行と数字まで数え直す"""
+    seen = []
+
+    def reviewer(request):
+        seen.append(request)
+        return {"ありえない": [{"行": "3階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "3階が無い"},
+                               {"行": "2階", "数字": "伏図 5 枚", "合わない相手": "伏図の無い階", "理由": "数が違う"},
+                               {"行": "2階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "階が飛ぶ"},
+                               {"行": "全体", "数字": "", "合わない相手": "リストの頁が無い", "理由": "数字なし"}]}
+
+    result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, reviewer=reviewer)
+    verdicts = [p["確かめ"] for p in result["review_ai"]]
+    assert verdicts == ["通らない", "通らない", "通った", "未"]
+    assert result["review_ai"][2]["当たった検算"].startswith("Q-S1-") and result["review_ai"][0]["当たった検算"] is None
+    asked = [q for q in result["questions"] if q["種類"] == "審査" and "審査役の指摘" in q["問い"]]
+    assert len(asked) == 1 and "数字なし" in asked[0]["問い"]               # 数え直して違う指摘は問いにしない
+    # 審査役に見せるのは表の数字と検算だけ（図名・図番は見せない）
+    assert all("図名" not in row and "図番" not in row for row in seen[0]["表"])
+    assert {f["何"] for f in seen[0]["検算"]} == {"伏図の無い階", "リストの頁が無い"}
+    # 審査役の答えと指摘ごとの確かめを結ぶ記録（監査 11）
+    rec = next(r for r in result["records"] if r["番号"].endswith("-review-ai"))
+    assert rec["出どころ"] == "AI:Q12" and rec["AI の答え"]["ありえない"] and rec["問いの番号"].startswith("Q12-S1-")
+    assert [p["確かめ"] for p in rec["値"]] == verdicts and rec["確かめ"] == "未"
+    # プログラムの事実の問いには止める範囲がある
+    fact_q = next(q for q in result["questions"] if q["番号"].endswith("review-f1"))
+    assert "2階 の部材" in fact_q["止める範囲"]
+
+
 # ---------------------------------------------------------------- 1-門 出口の門（D55）
 def test_exit_gate_stops_when_too_few_pages_have_a_role():
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})
     gate = result["gate"]
-    assert (gate["決まった"], gate["全部"], gate["人に聞く"]) == (3, 5, 2) and gate["進める"] is False
+    # 人に聞く＝役目の無い頁 2 と、審査の問い 2（2 階の伏図が無い・リストが無い）（監査 T-V2-S1-A 13）
+    assert (gate["決まった"], gate["全部"], gate["人に聞く"]) == (3, 5, 4) and gate["進める"] is False
+    assert gate["人に聞く 内訳"] == {"頁の役目": 2, "審査": 2} and gate["図名あり"] == 4
     assert dict(gate["原因の候補"]) == {"図名が辞書に無い（Q2 を呼んでいない）": 1,
-                                       "図名が見つからない（表題欄の形が辞書の見出しに無いか、図名が文字で無い）": 1}
+                                       "図名が見つからない（表題欄の形が辞書の見出しに無いか、図名が文字で無い）": 1,
+                                       "開いている問い（審査）": 2}
     record = next(r for r in result["records"] if r["番号"].endswith("-gate"))
     assert record["確かめ"] == "通らない" and "D55" in record["決まり"]
     # 全部の頁に役目があり、仮と人に聞く頁が上限以下なら進める
@@ -241,6 +326,41 @@ def test_exit_gate_stops_when_too_few_pages_have_a_role():
     rows[0].update(役目=None)
     assert s1.exit_gate(rows)["進める"] is True and s1.exit_gate(rows, min_ratio=0.99)["進める"] is False
     assert s1.exit_gate([dict(r, 役目の状態="仮") for r in rows[1:]], max_open=5)["進める"] is False
+
+
+def test_exit_gate_counts_open_questions_hand_picks_and_empty_input():
+    """監査 T-V2-S1-A 13: 役目が埋まっても階・版・境目の問いが上限を超えれば止める。入力 0 頁は進めない。
+    手拾いは証明の 4 欄（D50）が欠ければ止める"""
+    rows = [{"page": i, "役目": "床伏図・梁伏図", "役目の状態": "確定"} for i in range(30)]
+    assert s1.exit_gate(rows)["進める"] is True
+    floors = [{"種類": "階", "状態": "開いている"} for _ in range(21)]
+    gate = s1.exit_gate(rows, questions=floors)
+    assert gate["進める"] is False and gate["人に聞く 内訳"] == {"頁の役目": 0, "階": 21}
+    assert s1.exit_gate(rows, questions=[dict(q, 状態="閉じた") for q in floors])["進める"] is True
+    empty = s1.exit_gate([])
+    assert empty["進める"] is False and empty["割合"] == 0.0 and any("読む頁が 0" in key for key, _ in empty["原因の候補"])
+    # 古い版で外した頁は分母に入れない
+    assert s1.exit_gate(rows + [{"page": 99, "役目": None, "使う": False}])["全部"] == 30
+    proof = {"場所": "S-1", "手": "1-1", "試した道": ["表題欄", "図面リスト"], "問いと答え": "聞いていない（画像だけ）"}
+    good = {"番号": "a", "状態": "手拾い", "手拾いの証明": proof}
+    bad = {"番号": "b", "状態": "手拾い", "手拾いの証明": {**proof, "試した道": []}}
+    assert s1.exit_gate(rows, records=[good])["手拾い"] == 1 and s1.exit_gate(rows, records=[good])["進める"] is True
+    gate = s1.exit_gate(rows, records=[good, bad])
+    assert gate["進める"] is False and gate["手拾いの証明の欠け"] == ["b"]
+
+
+def test_records_carry_the_title_block_position_and_the_real_source():
+    """監査 T-V2-S1-A 11: 表題の記録に根拠の位置・中の空の欄は不明・Q2 の失敗の出どころは AI:Q2"""
+    result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)},
+                          judge=lambda req: {"役目": "不明", "図名の文字": req["図名"], "根拠": ""})
+    title = next(r for r in result["records"] if r["番号"].endswith("p1-title"))
+    box = title["根拠の位置"]["bbox_mm"]
+    assert isinstance(box, list) and len(box) == 4 and box[0] < box[2] and box[1] < box[3]
+    assert title["値"]["版"] == "不明" and title["値"]["図名"] == "基礎伏図"
+    failed = next(r for r in result["records"] if r["番号"].endswith("p4-role"))
+    assert failed["出どころ"] == "AI:Q2" and failed["AI の答え"]["役目"] == "不明"
+    human = next(q for q in result["questions"] if q["番号"] == failed["問いの番号"])
+    assert human["前の問い"].startswith("Q2-S1-")
 
 
 def test_reviewer_sees_the_gate_numbers():
