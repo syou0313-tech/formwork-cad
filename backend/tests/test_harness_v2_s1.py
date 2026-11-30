@@ -203,6 +203,108 @@ def test_supporting_columns_are_one_floor_below():
     assert s1.supporting_columns("1階", top) == "基礎の柱（頭）"
 
 
+def test_level_marks_count_floor_marks_inside_the_area_only():
+    """1-4 の ②: 図の中の高さの記号（語の頭）を階ごとに数える。表題欄と範囲の外は数えない（監査 T-V2-S1-A 6）"""
+    db = s1.load_synonyms()
+    words = [w("3FL+50", 0.2, 0.2), w("3SL-30", 0.3, 0.3), w("3FL", 0.4, 0.4), w("1FL", 0.25, 0.5),
+             w("B1FL", 0.3, 0.6), w("RSL", 0.7, 0.2), w("3FL", 0.95, 0.95), w("FG3", 0.3, 0.35)]
+    marks = s1.level_marks(words, db, area=[0.1, 0.1, 0.6, 0.7], skip_area=[0.9, 0.9, 1.0, 1.0])
+    assert marks[0] == ("3階", 3) and dict(marks) == {"3階": 3, "1階": 1, "B1階": 1}
+
+
+def test_floor_candidates_come_with_reasons_from_numbers_marks_and_page_order():
+    """図名に階が無い伏図: 図番の連番・高さの記号・頁の並びから根拠つきの候補（仮にしない・監査 T-V2-S1-A 6）"""
+    plans = [{"page": 3, "図番": "S-03", "階": ["基礎"]}, {"page": 4, "図番": "S-04", "階": ["1階"]},
+             {"page": 5, "図番": "S-05", "階": []}, {"page": 6, "図番": "S-06", "階": ["3階"]},
+             {"page": 9, "図番": "A-07", "階": ["R階"]}]
+    out = s1.floor_candidates(plans[2], plans, 3, [("2階", 5), ("1階", 1)])
+    by = {c["階"]: c["根拠"] for c in out}
+    assert out[0]["階"] == "2階" and len(by["2階"]) == 5          # 前後の図番・高さの記号・頁の並びの前後がそろって 2 階
+    assert any("S-04" in r for r in by["2階"]) and any("S-06" in r for r in by["2階"]) and any("5 個" in r for r in by["2階"])
+    assert "1階" not in by                                          # 記号 1 つは基準の高さの注記とみる
+    assert not any("A-07" in r for rs in by.values() for r in rs)  # 組の違う図番は使わない
+    assert any("頁の並び" in r for r in by["2階"])
+    # 一番上の数の階の次は、上の数の階か R 階（両方を候補）
+    assert s1.step_floor("3階", 1, 3) == ["4階", "R階"] and s1.step_floor("R階", -1, 3) == ["3階"]
+    assert s1.step_floor("1階", -1, 3) == ["基礎"] and s1.step_floor("B1階", 1, 3) == ["1階"]
+
+
+def _floor_truth(page, figures):
+    return {"pages": [{"page": page, "size_pt": list(SIZE), "figures": figures}]}
+
+
+def _ffig(i, bbox, title=None):
+    return {"number": f"S0-abcdef123456-p2-f{i}", "bbox_pt": list(bbox), "kind": "plan" if title else "untitled", "title": title,
+            "mm_per_pt": None, "scale_on_page": None, "state": "不明", "basis": None, "figure_range": "図の検出",
+            "clusters": [], "own_notes": [], "data": {"lines": [], "texts": []}}
+
+
+def test_floors_are_per_figure_on_a_page_with_plans_of_two_floors():
+    """同じ頁に階の違う伏図: 図ごとに図の題で階と支える柱を持つ。題に階の無い伏図の図は、頁の階と図の中の高さの記号を
+    候補に人に聞き（I3）、答えまで読まない。答えで確定し、記録は差し替えを残す（監査 T-V2-S1-A 6）"""
+    words = {1: block(name="基礎伏図", number="S-1") + members(),
+             2: block(name="2階・3階床伏図", number="S-2") + members()
+             + [w("3SL", 0.75, 0.30), w("3SL-50", 0.78, 0.35), w("2SL", 0.2, 0.3), w("2SL+10", 0.22, 0.4), w("2FL", 0.25, 0.5)]}
+    figures = [_ffig(1, (60, 60, 400, 700), "2階床伏図"), _ffig(2, (420, 60, 780, 700), "3階床伏図"),
+               _ffig(3, (800, 60, 1100, 700), "床伏図（参考）")]
+    result = s1.run_pages("set.pdf", "abcdef123456", words, {1: SIZE, 2: SIZE}, s0_truth=_floor_truth(2, figures))
+    page = next(p for p in result["pages"] if p["page"] == 2)
+    assert page["階"] == ["2階", "3階"] and page["支える柱"] == ["1階の柱（頭）", "2階の柱（頭）"]
+    by = {f["number"][-1]: f for f in page["図"]}
+    assert by["1"]["階"] == ["2階"] and by["1"]["支える柱"] == ["1階の柱（頭）"]
+    assert by["2"]["階"] == ["3階"] and by["2"]["支える柱"] == ["2階の柱（頭）"]
+    assert by["3"]["階"] == [] and by["3"]["読む"] is False
+    assert all("S2 の後" in by[k]["柱の位置の確かめ"] for k in "123")
+    q = next(q for q in result["questions"] if q["種類"] == "階")
+    assert q["入力の型"] == "I3" and q["図"] == [by["3"]["number"]] and by["3"]["答え待ち"] == q["番号"]
+    cands = {c["階"]: c["根拠"] for c in q["根拠"]}
+    assert set(cands) == {"2階", "3階"} and any("高さの記号（2 個）" in r for r in cands["3階"])
+    assert not any("高さの記号" in r for r in cands["2階"])        # 図 1 の中の 2SL・2FL は図 3 の根拠にしない（図の範囲だけ）
+    assert by["3"]["bbox_pt"] == [800, 60, 1100, 700]
+    assert "どれでもない（階を打ち込む）" in q["候補"]
+    recs = {r["番号"]: r for r in result["records"]}
+    assert recs[f"{by['1']['number']}-floor"]["値"]["床の階"] == ["2階"] and recs[f"{by['1']['number']}-floor"]["確かめ"] == "未"
+    assert recs[f"{by['3']['number']}-floor"]["状態"] == "不明" and recs[f"{by['3']['number']}-floor"]["問いの番号"] == q["番号"]
+    with pytest.raises(ValueError):
+        s1.answer_floor(result, q["番号"], ["三階くらい"])
+    assert q["状態"] == "開いている"
+    s1.answer_floor(result, q["番号"], ["3階"], who="積算の担当")
+    assert q["状態"] == "閉じた" and q["答え"] == ["3階"]
+    assert by["3"]["階"] == ["3階"] and by["3"]["階の状態"] == "確定" and by["3"]["読む"] is True and by["3"]["答え待ち"] is None
+    rec = recs[f"{by['3']['number']}-floor"]
+    assert rec["状態"] == "確定" and rec["出どころ"] == "人" and rec["差し替え"]["前の状態"] == "不明"
+    assert rec["値"]["支える柱"] == ["2階の柱（頭）"]
+
+
+def test_page_without_floor_asks_with_reasons_and_the_answer_closes_it():
+    """図名に階が無い伏図の頁: 図番の連番から根拠つきの候補で聞き（仮にしない）、答えで頁と図の階が決まる"""
+    words = {1: block(name="2階伏図", number="S-1") + members(),
+             2: block(name="梁伏図", number="S-2") + members(),
+             3: block(name="4階伏図", number="S-3") + members()}
+    figures = [_ffig(1, (60, 60, 1100, 700), "梁伏図")]
+    result = s1.run_pages("set.pdf", "abcdef123456", words, {p: SIZE for p in words}, s0_truth=_floor_truth(2, figures))
+    page = next(p for p in result["pages"] if p["page"] == 2)
+    assert page["階"] == [] and page["図"][0]["読む"] is False
+    q = next(q for q in result["questions"] if q["種類"] == "階")
+    assert q["候補"][0] == "3階" and len(q["根拠"][0]["根拠"]) >= 2      # 前の図番 S-1（2階）の次・後の図番 S-3（4階）の前
+    assert result["summary"]["floor_questions"] == 1 and result["summary"]["gate"]["人に聞く 内訳"].get("階") == 1
+    s1.answer_floor(result, q["番号"], ["3階"])
+    assert page["階"] == ["3階"] and page["支える柱"] == ["2階の柱（頭）"] and page["図"][0]["階"] == ["3階"]
+    assert page["図"][0]["読む"] is True
+    rec = next(r for r in result["records"] if r["番号"].endswith("-p2-floor"))
+    assert rec["状態"] == "確定" and rec["値"]["床の階"] == ["3階"]
+
+
+def test_untitled_part_of_a_single_floor_page_takes_the_page_floor():
+    """図の題に階が無くても、頁の階が 1 つなら頁の階（問いにしない）"""
+    words = {2: block(name="3階伏図", number="S-2") + members()}
+    figures = [_ffig(1, (60, 60, 1100, 700), "伏図")]
+    result = s1.run_pages("set.pdf", "abcdef123456", words, {2: SIZE}, s0_truth=_floor_truth(2, figures))
+    item = result["pages"][0]["図"][0]
+    assert item["階"] == ["3階"] and "頁の階" in item["階の出どころ"] and item["読む"] is True
+    assert not [q for q in result["questions"] if q["種類"] == "階"]
+
+
 # ---------------------------------------------------------------- 1-5 版
 def test_versions_keep_newest_and_record_the_dropped():
     pages = [{"page": 1, "図番": "S-1", "日付": "2026年10月1日", "版": None},

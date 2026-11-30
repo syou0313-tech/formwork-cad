@@ -7,7 +7,7 @@
 | 1-1 表題欄 | 欄の見出し（図名・図面番号・設計年月日・縮尺・改訂）の右と下の文字を値にする | — | 図名の欄が空なら図面リストを図番で引く（下の注）→ 頁の端の帯の一番大きい図名らしい文字 → 頁全体の一番大きい図名らしい文字／図名なしで 1-6 へ |
 | 1-2 図名の辞書 | 同義語のデータベース（`s1_synonyms.json`）で役目を引き、図の中身の形（伏図・リスト・軸組図は符号らしい語の数）で確かめる | D24 | 引けない・中身と食い違う頁は 1-6 |
 | 1-3 図の分け方の確かめ | 設計書 v2.51 の 1-3（分けるのは S0 の 0-4c・キープランも S0 の ④ で塊にした）。図ごとに図名と役目を付ける（図の題を辞書で引く・題の無い図は頁の役目を仮に）。1 枚の図の中に、一番強い組の半分以上の数字の種類がある 2 つ目の寸法の組があり、縮尺が 15% 以上離れれば分け方が違うとみて人に「1 枚の図ですか」。図を検出できない頁は頁ごとに 1 問。題の無い図は、線の端が図名の付いた図の線とつながれば隣の図の一部（その図名と役目）、近くの図名の付いた図と縮尺が違えば別の図、近くに図名の付いた図が無ければ別の図（仮）、どれでも決まらなければ頁ごとに 1 問（図名の数だけの候補と「別の図」） | D25・D2 | 違う時と図を検出できない頁は人に「ここで分かれていますか」 |
-| 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階 | D26・D24 | 伏図に階が無い時は図番の並びから候補を出して人に聞く（仮にしない） |
+| 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階。1-3 の図がある時は図ごと（図の題の階 → 頁の階が 1 つならその階）。柱の位置の照らしは S2 の後（確かめ「未」） | D26・D24 | 伏図・伏図の図に階が無い時は、図番の連番・図の中の高さの記号（辞書の種類「高さの記号」）・頁の並びから根拠つきの候補を出して人に聞く（I3・仮にしない・答え `answer_floor` まで読まない）。AI の候補は設計書の問いの型（prompts/）に階の型が無いので呼ばない |
 | 1-5 版 | 同じ図番が 2 枚以上なら改訂の欄の日付の新しい物、無ければ版の記号の並び、それも無ければ設計年月日。Q2 より先 | D27 | 比べられない・日付と記号が食い違う時は人に聞き、答えまで読まない |
 | 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮。図名の文字は切り出しの文字データと照らし（照合と受理を分ける）、図番は組と番号で前後の頁と照らす。同じ言い回しの行と違う答えは、その行の見直しの候補（履歴つき） | D14・D18・D24・D54 | 「不明」・図名の文字が合わない・図番の前後（同じ組で同じ役目）や同じ図名の並びと食い違う答えは人に聞く |
 | 1-7 審査 | 伏図の無い階・リストの無い組・同じ階の伏図が 2 枚をプログラムが数で挙げる（止める範囲つき）。Q12（reviewer・実際の AI は ai_roles.make_reviewer）には表の数字と検算だけを見せ、指摘は種類・行・数字でプログラムが確かめる | D6・D38 | 確かめられない指摘は捨てずに人への問い・数え直して違う指摘は記録だけ |
@@ -26,13 +26,13 @@ import json
 import re
 import unicodedata
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-7"   # 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-8"   # 8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -603,6 +603,260 @@ def supporting_columns(floor: str, top: int | None) -> str:
     return "不明"
 
 
+LEVEL_MARK_MIN = 2   # 図の中の高さの記号（2FL・3SL）を階の候補にする、同じ階の記号の数の下限（1 つだけの記号は基準の高さの注記とみる）
+
+
+def floor_rank(floor: str) -> float | None:
+    """階の並びの位置（基礎 → B 階 → 1 階 → … → R 階 → PH 階）。知らない形は None"""
+    if floor == "基礎":
+        return -100.0
+    if m := re.fullmatch(r"B(\d+)階", floor):
+        return -float(m.group(1))
+    if m := re.fullmatch(r"(\d+)階", floor):
+        return float(m.group(1))
+    if m := re.fullmatch(r"PH(\d+)階", floor):
+        return 1000.0 + int(m.group(1))
+    return {"R階": 1000.0, "PH階": 1000.5, "PHR階": 1099.0}.get(floor)
+
+
+def step_floor(floor: str, step: int, top: int | None) -> list[str]:
+    """図番・頁の並びで隣の伏図の階から、この伏図の階の候補（step=+1 は次の階・-1 は前の階）。
+    一番上の数の階の次は、その上の数の階か R 階（どちらとも決められないので両方を候補）"""
+    if step > 0:
+        if floor == "基礎":
+            return ["1階"]
+        if m := re.fullmatch(r"B(\d+)階", floor):
+            n = int(m.group(1))
+            return [f"B{n - 1}階"] if n > 1 else ["1階"]
+        if m := re.fullmatch(r"(\d+)階", floor):
+            n = int(m.group(1))
+            return [f"{n + 1}階", "R階"] if top is None or n >= top else [f"{n + 1}階"]
+        return {"R階": ["PH階"], "PH階": ["PHR階"]}.get(floor, [])
+    if floor == "1階":
+        return ["基礎"]
+    if m := re.fullmatch(r"(\d+)階", floor):
+        return [f"{int(m.group(1)) - 1}階"]
+    if m := re.fullmatch(r"B(\d+)階", floor):
+        return [f"B{int(m.group(1)) + 1}階"]
+    if floor == "R階":
+        return [f"{top}階"] if top else []
+    return {"PH階": ["R階"], "PHR階": ["PH階"]}.get(floor, [])
+
+
+def level_marks(words: list[dict[str, Any]] | None, db: list[dict[str, Any]], area: list[float] | None = None,
+                skip_area: list[float] | None = None) -> list[tuple[str, int]]:
+    """図の中の高さの記号（辞書の種類「高さの記号」・語の頭で照らす。「2FL+50」「RSL」）を階ごとに数える。
+    area・skip_area は頁に対する割合の箱（area の中だけ・skip_area〈表題欄〉の外だけ）。多い順"""
+    rows = sorted((r for r in db if r["種類"] == "高さの記号"), key=lambda r: -len(r["言い回し"]))
+    counts: dict[str, int] = {}
+    for word in words or []:
+        box = word.get("bbox_2d")
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        cx, cy = (float(box[0]) + float(box[2])) / 2, (float(box[1]) + float(box[3])) / 2
+        if area and not (area[0] <= cx <= area[2] and area[1] <= cy <= area[3]):
+            continue
+        if skip_area and skip_area[0] <= cx <= skip_area[2] and skip_area[1] <= cy <= skip_area[3]:
+            continue
+        text = norm(word.get("text")).upper()
+        for row in rows:
+            match = _floor_regex(row["言い回し"]).match(text)
+            if match:
+                value = row["役目"]
+                if "{N}" in value:
+                    value = value.replace("{N}", str(_number(match.group("n"))))
+                counts[value] = counts.get(value, 0) + 1
+                break
+    return sorted(counts.items(), key=lambda kv: (-kv[1], floor_rank(kv[0]) or 0))
+
+
+def _add_candidate(out: list[dict[str, Any]], floor: str, why: str) -> None:
+    for c in out:
+        if c["階"] == floor:
+            if why not in c["根拠"]:
+                c["根拠"].append(why)
+            return
+    out.append({"階": floor, "根拠": [why]})
+
+
+def floor_candidates(row: dict[str, Any], plans: list[dict[str, Any]], top: int | None,
+                     marks: list[tuple[str, int]]) -> list[dict[str, Any]]:
+    """1-4 の ②（図名に階が無い伏図）: 根拠つきの階の候補。① 同じ組の図番の一つ前・一つ後の伏図の階から
+    ② 図の中の高さの記号（LEVEL_MARK_MIN 以上）③ 頁の並びの前後の伏図の階から。仮にはせず人に確かめる（D26）"""
+    out: list[dict[str, Any]] = []
+    key = drawing_number_key(row.get("図番"))
+    known = [r for r in plans if r is not row and r.get("階")]
+    if key:
+        for r in known:
+            k = drawing_number_key(r.get("図番"))
+            if not k or k[0] != key[0] or abs(k[1] - key[1]) != 1:
+                continue
+            step = 1 if k[1] < key[1] else -1
+            floor = r["階"][-1] if step > 0 else r["階"][0]
+            for f in step_floor(floor, step, top):
+                _add_candidate(out, f, f"図番 {r['図番']}（{floor}）の{'次' if step > 0 else '前'}の図番")
+    for floor, count in marks:
+        if count >= LEVEL_MARK_MIN:
+            _add_candidate(out, floor, f"図の中の高さの記号が {floor} を指す（{count} 個）")
+    before = max((r for r in known if r["page"] < row["page"]), key=lambda r: r["page"], default=None)
+    after = min((r for r in known if r["page"] > row["page"]), key=lambda r: r["page"], default=None)
+    for r, step in ((before, 1), (after, -1)):
+        if r is None:
+            continue
+        floor = r["階"][-1] if step > 0 else r["階"][0]
+        for f in step_floor(floor, step, top):
+            _add_candidate(out, f, f"頁の並びで{'前' if step > 0 else '後'}の伏図 p{r['page']}（{floor}）")
+    return out
+
+
+def _ratio_box(bbox_pt: Iterable[float] | None, size: tuple[float, float] | None) -> list[float] | None:
+    box = list(bbox_pt or [])
+    if len(box) != 4 or not size:
+        return None
+    return [box[0] / size[0], box[1] / size[1], box[2] / size[0], box[3] / size[1]]
+
+
+COLUMN_CHECK = "未（伏図の柱の位置と N−1 階の柱の照らしは、柱の位置の値がそろう S2 の後）"
+
+
+def decide_floors(pages: list[dict[str, Any]], name: str, tag: str, words_by_page: dict[int, list[dict[str, Any]]],
+                  sizes: dict[int, tuple[float, float]], db: list[dict[str, Any]],
+                  title_areas: dict[int, list[float] | None] | None = None) -> dict[str, Any]:
+    """1-4 の図ごとの階（監査 T-V2-S1-A 6）。頁の階（図名を辞書で）は先に row["階"] に入っている事。
+    伏図の図は、図の題の階 → （図の題に階が無く頁の階が 1 つなら）頁の階 → （役目が基礎伏図なら）基礎。
+    頁に階が無く、伏図の図の全部に図の題の階があれば、頁の階はその並び。決まらない図・頁は根拠つきの候補で人に聞く
+    （I3・仮にしない・答えまでその図は読まない）。柱の位置の照らしは S2 の後（確かめ「未」）。
+    戻り値 {questions, records}"""
+    title_areas = title_areas or {}
+    questions: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    plans = [row for row in pages if row["役目"] in PLAN_ROLES and row.get("使う", True)]
+    for row in plans:
+        row.setdefault("階の出どころ", None)
+        row["階の状態"] = ("確定" if row["役目の状態"] == "確定" else "仮") if row["階"] else "不明"
+        figs = [i for i in row.get("図") or [] if i.get("役目") in PLAN_ROLES]
+        for item in figs:
+            own = floors_of(item.get("図名"), db)
+            if own:
+                item.update({"階": own, "階の出どころ": f"図名「{item['図名']}」を辞書で（{item.get('図名の出どころ') or '図名'}）"})
+            elif len(row["階"]) == 1:
+                item.update({"階": list(row["階"]), "階の出どころ": "頁の階（図の題に階が無く、頁の階は 1 つ）"})
+            elif item["役目"] == "基礎伏図":
+                item.update({"階": ["基礎"], "階の出どころ": "役目が基礎伏図"})
+            else:
+                item.update({"階": [], "階の出どころ": None})
+            item["階の状態"] = ("確定" if item.get("役目の状態") == "確定" and row["階の状態"] != "仮" else "仮") \
+                if item["階"] else "不明"
+            item["柱の位置の確かめ"] = COLUMN_CHECK
+        if not row["階"] and figs and all(i["階"] for i in figs):
+            row["階"] = list(dict.fromkeys(f for i in figs for f in i["階"]))
+            row["階の出どころ"] = "頁の伏図の図ごとの図名"
+            row["階の状態"] = "確定" if all(i["階の状態"] == "確定" for i in figs) else "仮"
+    numbers = [int(m.group(1)) for row in plans for f in row["階"] if (m := re.fullmatch(r"(\d+)階", f))]
+    top = max(numbers) if numbers else None
+    for row in plans:
+        p = row["page"]
+        label = f"{name}#p{p}"
+        base = f"S1-{tag}-p{p}"
+        figs = [i for i in row.get("図") or [] if i.get("役目") in PLAN_ROLES]
+        missing = [i for i in figs if not i["階"]]
+        q = None
+        if not row["階"] or missing:
+            skip = _ratio_box(title_areas.get(p), sizes.get(p))
+            if row["階"]:
+                # 頁の階が 2 つ以上で、どの階か決まらない図がある（同じ頁に階の違う伏図）: 頁の階と図の中の高さの記号から
+                cands: list[dict[str, Any]] = [{"階": f, "根拠": [f"頁の図名「{row['図名']}」の階"]} for f in row["階"]]
+                for item in missing:
+                    for floor, count in level_marks(words_by_page.get(p), db, _ratio_box(item.get("bbox_pt"), sizes.get(p)), skip):
+                        if count >= LEVEL_MARK_MIN:
+                            _add_candidate(cands, floor, f"図 {item['number'].rsplit('-f', 1)[-1]} の中の高さの記号（{count} 個）")
+                target = f"{label} の図 " + "・".join(i["number"].rsplit("-f", 1)[-1] for i in missing)
+                ask = (f"{target}（頁の図名「{row['図名']}」に階が {len(row['階'])} つ）は、それぞれ何階の床の伏図ですか")
+                why = "同じ頁に階の違う伏図があり、この図の題に階が無い（取り違えると柱の高さと梁の控除が 1 階ずつずれるので仮にしない）"
+                number = f"Q-{base}-figfloor"
+            else:
+                marks = level_marks(words_by_page.get(p), db, None, skip)
+                cands = floor_candidates(row, plans, top, marks)
+                target = label
+                ask = f"{label}（{row['図名']}）は何階の床の伏図ですか"
+                why = "図名に階の言い回しが無い（取り違えると柱の高さと梁の控除が 1 階ずつずれるので仮にしない）"
+                number = f"Q-{base}-floor"
+            q = question(number, "階", target, ask, why,
+                         candidates=[c["階"] for c in cands] + ["どれでもない（階を打ち込む）"],
+                         stops="この頁の部材" if not row["階"] else "この図の部材（ほかの図は進める）", form="I3")
+            q.update({"根拠": cands, "頁": p, "図": [i["number"] for i in (missing or figs)]})
+            questions.append(q)
+            for item in missing or figs:
+                if not item.get("答え待ち"):
+                    item.update({"読む": False, "答え待ち": q["番号"]})
+        if row["階"]:
+            row["支える柱"] = [supporting_columns(f, top) for f in row["階"]]
+            records.append(record(f"{base}-floor", f"{label} の階", {"床の階": row["階"], "支える柱": row["支える柱"],
+                                                                   "柱の位置の確かめ": COLUMN_CHECK},
+                                  row["階の状態"], "文字", ["D26", "D24"],
+                                  f"{row['階の出どころ'] or '図名'}で決めた（柱の位置との照らしは S2 の後）",
+                                  label, check="未", depends=[f"{base}-role"]))
+        else:
+            records.append(record(f"{base}-floor", f"{label} の階", None, "不明", "文字", ["D26"],
+                                  "図名に階の言い回しが無い（根拠つきの候補 " + ("・".join(c["階"] for c in (q or {}).get("根拠", [])) or "なし")
+                                  + " で人に聞く）", label, check="通らない", depends=[f"{base}-role"],
+                                  question=(q or {}).get("番号")))
+        for item in figs:
+            target = f"{label} の図 {item['number'].rsplit('-f', 1)[-1]}"
+            if item["階"]:
+                item["支える柱"] = [supporting_columns(f, top) for f in item["階"]]
+                records.append(record(f"{item['number']}-floor", f"{target} の階",
+                                      {"床の階": item["階"], "支える柱": item["支える柱"], "柱の位置の確かめ": COLUMN_CHECK},
+                                      item["階の状態"], "文字", ["D26", "D24"], f"{item['階の出どころ']}（柱の位置との照らしは S2 の後）",
+                                      label, check="未", depends=[f"{item['number']}-split", f"{base}-floor"]))
+            else:
+                item["支える柱"] = []
+                records.append(record(f"{item['number']}-floor", f"{target} の階", None, "不明", "文字", ["D26"],
+                                      "図の題にも頁の図名にも、この図の階が決まる言い回しが無い（人に聞く）", label,
+                                      check="通らない", depends=[f"{item['number']}-split"], question=q["番号"] if q else None))
+    return {"questions": questions, "records": records}
+
+
+def answer_floor(result: dict[str, Any], question_number: str, floors: list[str], who: str = "人") -> dict[str, Any]:
+    """1-4 の答え（I3・D26）: 階の問いを閉じ、その頁・図の階を人の答えで確定にする（記録は差し替えを残す）。
+    答え待ちだった図は読む（その問いだけを待っていた図だけ）。知らない形の階は何も変えずに ValueError"""
+    q = next((x for x in result["questions"] if x["番号"] == question_number), None)
+    if q is None or q["種類"] != "階":
+        raise KeyError(f"階の問いが無い: {question_number}")
+    if q["状態"] == "閉じた":
+        return result
+    floors = [norm(f) for f in floors]
+    if not floors or any(floor_rank(f) is None for f in floors):
+        raise ValueError(f"階は 基礎・B1階・1階…・R階・PH階 の形: {floors}")
+    row = next(r for r in result["pages"] if r["page"] == q["頁"])
+    targets = set(q.get("図") or [])
+    source = f"人の答え（問い {question_number}）"
+    if not row["階"]:
+        row.update({"階": list(floors), "階の出どころ": source, "階の状態": "確定"})
+    numbers = [int(m.group(1)) for r in result["pages"] for f in (r.get("階") or []) if (m := re.fullmatch(r"(\d+)階", f))]
+    top = max(numbers) if numbers else None
+    row["支える柱"] = [supporting_columns(f, top) for f in row["階"]]
+    changed: set[str] = set()
+    for item in row.get("図") or []:
+        if item["number"] in targets:
+            item.update({"階": list(floors), "階の出どころ": source, "階の状態": "確定",
+                         "支える柱": [supporting_columns(f, top) for f in floors]})
+            changed.add(f"{item['number']}-floor")
+            if item.get("答え待ち") == question_number:
+                item.update({"読む": True, "答え待ち": None})
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for rec in result["records"]:
+        if (rec.get("問いの番号") == question_number and str(rec.get("番号", "")).endswith("-floor")) or rec.get("番号") in changed:
+            is_page = rec.get("番号") not in changed
+            value_floors = row["階"] if is_page else list(floors)
+            rec["差し替え"] = {"前の値": rec["値"], "前の状態": rec["状態"], "時刻": now}
+            rec.update({"値": {"床の階": value_floors, "支える柱": [supporting_columns(f, top) for f in value_floors],
+                              "柱の位置の確かめ": COLUMN_CHECK},
+                        "状態": "確定", "出どころ": "人", "理由": source, "確かめ": "未", "問いの番号": question_number})
+    q.update({"状態": "閉じた", "答え": list(floors), "答えた人": who})
+    return result
+
+
 # ---------------------------------------------------------------------------------------------
 # 1-5 版（D27）
 # ---------------------------------------------------------------------------------------------
@@ -1027,7 +1281,7 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
         else:
             title_source = None
         item = {"number": number, "s0": figure["number"], "図名": title, "図名の出どころ": title_source,
-                "種類": figure.get("kind"),
+                "種類": figure.get("kind"), "bbox_pt": figure.get("bbox_pt"),
                 "分け方": "図の検出（図枠の線を除いた線のかたまり・図名・すき間）" if figure.get("figure_range") == "図の検出"
                 else f"頁全体を 1 枚（{figure.get('figure_range')}）",
                 **figure_role(title, row, db),
@@ -1271,34 +1525,15 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         if row["図名"]:
             decided_by_stem.setdefault(stem(row["図名"]), []).append(str(role))
             add_candidate(db, row["図名"], str(role), name)
-    # 1-4: 階（伏図だけ）
-    top = None
+    # 1-4: 階（伏図だけ）。頁の図名で引いた階をここで置き、図ごとの階・人への問い・記録は 1-3 の後の decide_floors
+    # （同じ頁に階の違う伏図・図名に階が無い伏図の根拠つきの候補・監査 T-V2-S1-A 6）
     for row in pages:
         if row["役目"] in PLAN_ROLES:
             row["階"] = floors_of(row["図名"], db)
+            row["階の出どころ"] = f"図名「{row['図名']}」を辞書で" if row["階"] else None
             if row["役目"] == "基礎伏図" and not row["階"]:
-                row["階"] = ["基礎"]
-    numbers = [int(m.group(1)) for row in pages for f in row["階"] if (m := re.fullmatch(r"(\d+)階", f))]
-    top = max(numbers) if numbers else None
+                row.update({"階": ["基礎"], "階の出どころ": "役目が基礎伏図"})
     plan_rows = [row for row in pages if row["役目"] in PLAN_ROLES]
-    for index, row in enumerate(plan_rows):
-        label = f"{name}#p{row['page']}"
-        base = f"S1-{tag}-p{row['page']}"
-        if row["階"]:
-            row["支える柱"] = [supporting_columns(f, top) for f in row["階"]]
-            records.append(record(f"{base}-floor", f"{label} の階", {"床の階": row["階"], "支える柱": row["支える柱"]},
-                                  "確定" if row["役目の状態"] == "確定" else "仮", "文字", ["D26", "D24"],
-                                  f"図名「{row['図名']}」の階の言い回しを辞書で引いた（柱の位置との照らしは S2 の後）",
-                                  label, check="未", depends=[f"{base}-role"]))
-            continue
-        neighbors = [r["階"][-1] for r in plan_rows[max(index - 1, 0):index + 2] if r is not row and r["階"]]
-        q = question(f"Q-{base}-floor", "階", label, f"{label}（{row['図名']}）は何階の床の伏図ですか",
-                     "図名に階の言い回しが無い（階を取り違えると柱の高さと梁の控除が 1 階ずつずれるので仮にしない）",
-                     candidates=neighbors, stops="この頁の部材")
-        questions.append(q)
-        records.append(record(f"{base}-floor", f"{label} の階", None, "不明", "文字", ["D26"],
-                              "図名に階の言い回しが無い（図番の並びの前後の階を候補にして人に聞く）", label, check="通らない",
-                              depends=[f"{base}-role"], question=q["番号"]))
     # 役目の記録と人への問い（1-6 の ③）。出どころは実際に値を出した物（Q2 を呼んだ頁は AI:Q2・監査 T-V2-S1-A 11）
     for row in pages:
         label = f"{name}#p{row['page']}"
@@ -1400,6 +1635,11 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                 ("役目 隣の図から" if item["一部とみた図"] else "役目 図の題から")))] += 1
                 if item["役目"] and row["役目"] and item["役目"] != row["役目"]:
                     figure_counts["頁と違う役目の図"] += 1
+    # 1-4 の続き: 図ごとの階と、決まらない頁・図の根拠つきの問い（1-3 の図がある時は図ごと）
+    floor_out = decide_floors(pages, name, tag, words_by_page, sizes, db,
+                              title_areas={p: titles[p].get("表題欄の範囲") for p in page_numbers})
+    questions.extend(floor_out["questions"])
+    records.extend(floor_out["records"])
     # 1-7: 審査（1-門 の数も見せる）。審査役には表の数字とプログラムの検算（facts）だけを見せ、図名・図番は見せない
     facts = review_facts(pages)
     for index, fact in enumerate(facts, 1):
@@ -1466,6 +1706,10 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "q2_number_conflict": sum(1 for row in pages if (row.get("図番の並び") or {}).get("矛盾")),
                "synonyms_to_review": sum(1 for r in db if r.get("見直しの候補")),
                "plans": len(plan_rows), "plans_with_floor": sum(1 for row in plan_rows if row["階"]),
+               "plan_figures": sum(1 for row in plan_rows for i in row.get("図") or [] if i.get("役目") in PLAN_ROLES),
+               "plan_figures_with_floor": sum(1 for row in plan_rows for i in row.get("図") or []
+                                              if i.get("役目") in PLAN_ROLES and i.get("階")),
+               "floor_questions": sum(1 for q in questions if q["種類"] == "階"),
                "versions_dropped": len(versions["外した"]), "versions_asked": len(versions["聞く"]),
                "review_findings": len(facts), "review_ai_points": len(review_ai), "review_ai_error": review_error,
                "questions": len(questions),
