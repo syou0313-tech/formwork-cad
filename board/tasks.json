@@ -2213,7 +2213,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
    "order": 2.2050300000000003,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S3",
@@ -2241,7 +2241,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S3",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20504,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S4",
@@ -2269,7 +2269,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S4",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20505,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S5",
@@ -2297,7 +2297,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S5",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20506,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S6",
@@ -2325,7 +2325,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S6",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20507,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S7",
@@ -2353,7 +2353,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S7",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20508,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S8",
@@ -2381,7 +2381,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S8",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20509,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S9",
@@ -2409,7 +2409,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S9",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.2051000000000003,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S10",
@@ -2437,7 +2437,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S10",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20511,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S11",
@@ -2465,7 +2465,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S11",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20512,
-   "updated": "2026-12-01 設計書 v2.47 に合わせた"
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   },
   {
    "id": "T-V2-S0b",
@@ -2492,7 +2492,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0b",
    "added": "資料作りの会話（設計書 v2.47・D56）",
-   "order": 2.20502
+   "order": 2.20502,
+   "updated": "2026-12-01 設計書 v2.48 に合わせた"
   }
  ]
 }
