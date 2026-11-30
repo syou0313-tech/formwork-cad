@@ -123,10 +123,10 @@ def _bay_key(r: dict, grid: dict) -> str:
     """基礎小梁の行（向き・区画「YA4-YA5 / XA9-XA8」）→ 向き|区画の通り（小-大）|から|まで（mm の小さい順）"""
     dr = _name(r["向き"])
     pairs = [[_name(x) for x in part.split("-")] for part in unicodedata.normalize("NFKC", r["区画"]).split("/")]
-    span = next((p for p in pairs if len(p) == 2 and all(x.startswith(dr) for x in p)), None)
-    bay = next((p for p in pairs if len(p) == 2 and p is not span), None)
     other = "Y" if dr == "X" else "X"
     mm, omm = dict(grid.get(dr, [])), dict(grid.get(other, []))
+    span = next((p for p in pairs if len(p) == 2 and all(x in mm for x in p)), None)   # 組は通り芯の名前で決める
+    bay = next((p for p in pairs if len(p) == 2 and p is not span), None)
     if not span or not bay or not all(x in mm for x in span) or not all(x in omm for x in bay):
         return f"区画|{r['区画']}"
     a, b = sorted(span, key=lambda e: mm[e]); lo, hi = sorted(bay, key=lambda e: omm[e])
@@ -161,7 +161,10 @@ def load_rows(path: Path, grid: dict | None = None) -> dict[str, dict]:
             r["丸める前の控除後"] = r.get("控除後") or "0"
         elif "位置" in r:
             xs = [_name(x) for x in re.split(r"[・,]", unicodedata.normalize("NFKC", r["位置"]))]
-            xl = next((x for x in xs if x.startswith("X")), ""); yl = next((y for y in xs if y.startswith("Y")), "")
+            gx = {n for n, _ in (grid or {}).get("X", [])}; gy = {n for n, _ in (grid or {}).get("Y", [])}
+            # 組は通り芯の名前で決める（名前の頭が X・Y でない図面もある）。格子に無い名前だけ頭の字で決める
+            xl = next((x for x in xs if x in gx), "") or next((x for x in xs if x.startswith("X") and x not in gy), "")
+            yl = next((y for y in xs if y in gy), "") or next((y for y in xs if y.startswith("Y") and y not in gx), "")
             r["key"] = f"P|{xl}|{yl}"
             r["せいD"] = r.get("厚さ") or r.get("高さ") or "0"
             r["丸める前の控除後"] = r.get("側面4面") or r.get("控除後") or "0"   # 控除後＝基礎柱（丸めた値）

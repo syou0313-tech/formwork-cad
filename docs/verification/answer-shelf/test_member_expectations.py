@@ -250,5 +250,95 @@ class SecondShapeTest(unittest.TestCase):
         self.assertNotIn("swap", M.parse_frame('{"x": [1, 0], "y": [1, 0]}'))
 
 
+# ---------------------------------------------------------------- 区分 2（基礎柱・基礎小梁・板 T-V1）
+KISOCHU_HEAD = ["位置", "幅B", "幅D", "上端(mm)", "下端(mm)", "高さ", "控除後", "許す差(㎡)", "値の状態"]
+KOBARI_HEAD = ["符号", "向き", "区画", "幅B", "せいD", "控除後"]
+
+
+def write_kiso2(root: Path):
+    """通り芯の無い置き場（同じ組の beams-v1 の通り芯を使う）に、基礎柱 2 か所と区画を通す小梁 1 本・区画を通さない 2 行"""
+    d = root / "expectations" / "demo" / "kiso2-v1"
+    d.mkdir(parents=True)
+    with open(d / "kisochu_rows.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f); w.writerow(KISOCHU_HEAD)
+        w.writerow(["C2・R1", 1100, 1100, -250, -2600, 2350, 7.17, 0.011, "確定"])
+        w.writerow(["C1・R2", 810, 800, -250, -2050, 1800, 4.75, 0.06, "仮（図の四角を計った）"])
+    with open(d / "kisokobari_rows.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f); w.writerow(KOBARI_HEAD)
+        w.writerow(["Fb235", "X", "R1-R2 / C2-C3", 600, 2350, 24.31])   # 区画の書き方は大きい方から（から・までは道具が並べる）
+    with open(d / "kisokobari_lines_rows.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f); w.writerow(["符号", "位置"]); w.writerow(["FCG1", "片持ち"]); w.writerow(["Fb210", "短い"])
+
+
+def kiso2_record(height=2.35, area=7.17, no_zones=False, kobari_area=24.31, kobari_shift_mm=0.0):
+    record = product_record()
+    x, y = to_product(6000, 0); x2, y2 = to_product(12000, 5000)
+    record["member_keys"]["c1"] = f"1F|COL|C1|{x:.3f}|{y:.3f}|2.500|1.100|1.100|5.000"
+    record["member_keys"]["c2"] = f"1F|COL|C2|{x2:.3f}|{y2:.3f}|2.500|0.800|0.810|5.000"
+    record["member_keys"]["c3"] = f"1F|COL|C3|{to_product(0, 0)[0]:.3f}|{y:.3f}|2.500|1.100|1.100|5.000"  # 区間なし
+    if not no_zones:
+        record["foundation_columns"] = {
+            "c1": {"z_to": -0.4, "z_from": -0.4 - height, "area_m2": area},
+            "c2": {"z_to": -0.4, "z_from": -2.2, "area_m2": 4.75}}
+    bx, by = to_product(3000 + kobari_shift_mm, 2500)        # 区画 R1〜R2 の中ほど・C3〜C2 を通す
+    record["member_keys"]["b1"] = f"基礎|FGB|Fb235|{bx:.3f}|{by:.3f}|-1.175|6.000|0.600|2.350"
+    record["adopted"]["b1"] = kobari_area
+    lx, ly = to_product(9000, 2500)
+    record["member_keys"]["b2"] = f"基礎|FGB|FCG1|{lx:.3f}|{ly:.3f}|-1.175|3.000|0.600|1.500"   # 区画を通さない
+    return record
+
+
+class Kiso2Test(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.shelf = write_shelf(Path(self.tmp.name))
+        write_kiso2(self.shelf)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_found_with_borrowed_grid_and_old_shape_kept_out(self):
+        sets = M.find_sets("demo-run", self.shelf)
+        self.assertEqual(sorted(sets), ["kisobari", "kisochu", "kisokobari"])
+        self.assertEqual(sets["kisochu"]["grid"].parent.name, "beams-v1")
+        self.assertEqual(sets["kisochu"]["version"], "demo/kiso2-v1")
+
+    def test_expected_input_passes_without_symbol_gate(self):
+        result, _ = M.measure_record(kiso2_record(), self.shelf)
+        v = result["kisochu"]
+        self.assertTrue(v["passed"], v)
+        self.assertIsNone(v["symbol_ok"])
+        self.assertEqual((v["count_ok"], v["depth_ok"], v["ends_ok"], v["area_ok"], v["extra"]), (2, 2, 2, 2, 0))
+        self.assertEqual(v["datum_mm"], -150.0)
+        self.assertEqual(v["provisional"]["expected"], 1)
+        self.assertIsNone(v["provisional"]["symbol_ok"])
+
+    def test_height_and_area_are_their_own_gates(self):
+        result, detail = M.measure_record(kiso2_record(height=2.40, area=7.10), self.shelf)
+        v = result["kisochu"]
+        self.assertEqual((v["count_ok"], v["depth_ok"], v["area_ok"]), (2, 1, 1))
+        self.assertEqual(next(r for r in detail["kisochu"] if r["key"] == "P|C2|R1")["failed"], ["高さ", "面積"])
+
+    def test_record_without_zones_is_not_counted(self):
+        result, _ = M.measure_record(kiso2_record(no_zones=True), self.shelf)
+        self.assertIn("error", result["kisochu"])
+        self.assertNotIn("count_ok", result["kisochu"])
+
+    def test_bay_beam_passes_and_outside_rows_are_only_counted(self):
+        result, _ = M.measure_record(kiso2_record(), self.shelf)
+        v = result["kisokobari"]
+        self.assertTrue(v["passed"], v)
+        for gate in M.GATES:
+            self.assertEqual(v[gate], 1, gate)
+        self.assertEqual(v["outside_bays"]["expected"], 2)
+        self.assertEqual(v["outside_bays"]["by_symbol"]["FCG1"], [1, 1])
+        self.assertEqual(result["kisobari"]["extra"], 0)     # 区画の中の梁を基礎梁の区分に数えない
+
+    def test_bay_beam_shifted_ends_fail_end_gate(self):
+        result, _ = M.measure_record(kiso2_record(kobari_shift_mm=100.0, kobari_area=24.0), self.shelf)
+        v = result["kisokobari"]
+        self.assertEqual((v["count_ok"], v["ends_ok"], v["area_ok"]), (1, 0, 0))
+
+
 if __name__ == "__main__":
     unittest.main()
