@@ -483,3 +483,60 @@ def test_odd_symbol_forms_are_named_with_a_reason_and_the_symbols_inside():
     assert odd_symbol_form("B1A2") == (ODD_COMPOUND, ["B1A", "B1", "A2"]), "続けて読んだ形と、分けた形の両方"
     for text in ["B1", "【B1】", "B1(-100)", "8,400", "特記なき限り", "", "D13@200", "2階伏図", "F1-F1", "A1〜A1"]:
         assert odd_symbol_form(text) is None, text
+
+
+from src.services.drawing_text_reading import figure_note_blocks  # noqa: E402
+
+
+def left_line(text, left, y):
+    """行の頭を left にそろえた注記の 1 行"""
+    width = 0.011 * len(text)
+    return word(text, left + width / 2, y, w=width)
+
+
+class TestFigureNoteBlocks:
+    """1 枚の伏図に本体と別の小さな図が載り、題の下に自分の特記の組が付く（描き方の知識 59・ER-DRW-40）。
+
+    形は岐阜の基礎伏図（37 頁）と同じ: 右の欄の上に「放流施設（西） 基礎伏図」の題と FS30 の組、その下に題の無い本体の組。
+    """
+
+    @staticmethod
+    def words():
+        return [
+            left_line("放流施設(西)", 0.872, 0.620), left_line("基礎伏図", 0.925, 0.620),
+            left_line("特記なき限り、下記による。", 0.865, 0.640),
+            left_line("1.基礎底は、S-036雑詳細図(2)による。", 0.865, 0.650),
+            left_line("3.耐圧スラブは、FS30とする。", 0.865, 0.660),
+            left_line("特記なき限り、下記による。", 0.850, 0.758),
+            left_line("3.基礎底は、SGL-2600とする。", 0.850, 0.768),
+            left_line("】付き符号の梁天端は、SGL-500とする。", 0.864, 0.778),
+            left_line("6.耐圧スラブはFS65とする。", 0.850, 0.788),
+            # 図の中の文字（組の外）。題を探す高さにあっても、組の幅に重ならないので題にしない
+            left_line("FG5", 0.80, 0.745),
+        ]
+
+    def test_each_block_keeps_its_own_slab_and_only_the_small_figure_has_a_title(self):
+        small, main = figure_note_blocks(self.words())
+        assert small["title"] == "放流施設(西)基礎伏図" and small["default_slab"]["symbol"] == "FS30"
+        assert small["lines"][1] == "1.基礎底は、S-036雑詳細図(2)による。", "組の特記を部材の根拠に残す"
+        assert small["title_box"][1] < 0.62 < small["title_box"][3]
+        assert main["title"] is None and main["default_slab"]["symbol"] == "FS65"
+        assert len(main["lines"]) == 4, "字下げした行も組に入る"
+
+    def test_plan_notes_names_the_note_of_the_small_figure(self):
+        notes = plan_notes(self.words())
+        assert notes["default_slab"] is None, "2 通りの既定は頁全体では決めない（今までどおり）"
+        assert [c["symbol"] for c in notes["default_slab_candidates"]] == ["FS30", "FS65"]
+        (figure,) = notes["figure_slab_notes"]
+        assert (figure["symbol"], figure["title"]) == ("FS30", "放流施設(西)基礎伏図")
+
+    def test_a_line_above_without_a_figure_word_is_not_a_title(self):
+        words = [w for w in self.words() if w["text"] not in ("放流施設(西)", "基礎伏図")]
+        words.append(left_line("※ 増打ちの範囲", 0.872, 0.620))
+        assert all(block["title"] is None for block in figure_note_blocks(words))
+        assert "figure_slab_notes" not in plan_notes(words), "題が無ければどちらの図か決めない"
+
+    def test_one_slab_note_has_no_figure_notes(self):
+        words = [w for w in self.words() if "FS30" not in w["text"]]
+        notes = plan_notes(words)
+        assert notes["default_slab"]["symbol"] == "FS65" and "figure_slab_notes" not in notes

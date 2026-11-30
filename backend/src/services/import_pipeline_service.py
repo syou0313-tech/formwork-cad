@@ -725,7 +725,11 @@ class ImportPipelineService:
         if reading.get("slabs_default_symbol"):
             add("W_LABEL_READING_BAY_SLABS", "review",
                 {"count": reading["slabs_default_symbol"], "symbol": reading.get("default_slab_symbol"),
-                 "area_m2": reading.get("slab_area_from_bays")},
+                 "area_m2": reading.get("slab_area_from_bays"),
+                 # 1 枚に載る小さな図の特記を当てた区画の数と、当てられなかった図（ER-DRW-40）
+                 **({"figure_slab_notes": reading["figure_slab_notes"],
+                     "figure_slab_unplaced": reading.get("figure_slab_unplaced") or []}
+                    if reading.get("figure_slab_notes") else {})},
                 count=reading["slabs_default_symbol"], symbol=reading.get("default_slab_symbol") or "?")
         if reading.get("slabs_without_symbol"):
             add("W_LABEL_READING_BAY_SLABS_UNNAMED", "review", {"count": reading["slabs_without_symbol"]},

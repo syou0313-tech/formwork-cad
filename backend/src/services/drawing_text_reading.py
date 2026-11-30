@@ -216,8 +216,8 @@ def floor_label(text: str) -> str:
     return value.replace("階", "F")
 
 
-def _lines(tokens) -> list[str]:
-    """同じ行で隣り合う文字を、左から順につなぐ（注記は語ごとに分かれて入っているので、行に戻してから読む）。
+def _line_boxes(tokens) -> list[tuple[str, float, float, float]]:
+    """同じ行で隣り合う文字を左から順につないだ行と、その位置（文字, 左端, 右端, 中心 y）。座標は頁に対する割合。
 
     同じ高さでも離れている文字（別の段の注記・図の中の文字）はつながない。
     """
@@ -228,19 +228,24 @@ def _lines(tokens) -> list[str]:
             rows[-1].append(entry)
         else:
             rows.append([entry])
-    lines: list[str] = []
+    lines: list[tuple[str, float, float, float]] = []
     for row in rows:
         row.sort()
-        current, right = row[0][3], row[0][1]
-        for left, end, _, text in row[1:]:
+        current, start, right, y = row[0][3], row[0][0], row[0][1], row[0][2]
+        for left, end, row_y, text in row[1:]:
             if left - right > 0.012:
-                lines.append(current)
-                current = text
+                lines.append((current, start, right, y))
+                current, start, y = text, left, row_y
             else:
                 current += text
             right = end
-        lines.append(current)
+        lines.append((current, start, right, y))
     return lines
+
+
+def _lines(tokens) -> list[str]:
+    """同じ行で隣り合う文字を、左から順につなぐ（注記は語ごとに分かれて入っているので、行に戻してから読む）"""
+    return [text for text, *_ in _line_boxes(tokens)]
 
 
 def level_notes(words: list[dict[str, Any]]) -> dict[str, tuple[str, float, str]]:
@@ -363,6 +368,68 @@ def _offset_m(sign_and_digits: str | None) -> float:
     return -digits if sign_and_digits[0] == "-" else digits
 
 
+# 特記の組の見出し（「特記なき限り、下記による。」）
+_NOTE_HEADER = re.compile(r"特記な[きけ]れ?限り")
+# 特記の組の行どうしの縦のすき間の上限と、行の頭の位置のずれ（頁に対する割合。A1 で紙の上の約 9mm と 3〜4cm）。
+# 岐阜の基礎伏図（37 頁）は行の間 0.010・字下げ 0.014
+NOTE_LINE_GAP = 0.016
+NOTE_INDENT = 0.04
+# 見出しの上で、その組の題（「放流施設（西） 基礎伏図」）を探す高さ（岐阜は見出しの 0.020 上。見出しの行が次の行と
+# 1 行にまとまって入ると 0.029 上）
+NOTE_TITLE_REACH = 0.04
+
+
+def figure_note_blocks(words: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """頁の特記の組（「特記なき限り、下記による。」で始まる行のまとまり）と、組のすぐ上に書かれた図の題（描き方の知識 59）。
+
+    1 枚の伏図に本体と別の小さな図（「放流施設（西） 基礎伏図」）が載る時、小さな図の特記は、その図の題のすぐ下に
+    自分の組として書かれる。本体の特記の組には題が付かない（本体の題は図の下か図枠にある）。
+    戻り値: [{"title": 題の文字 | None, "title_box": [x0, y0, x1, y1] | None, "header_box": [...],
+              "lines": [行の文字], "default_slab": {"symbol", "source_text"} | None}]（座標は頁に対する割合）
+    """
+    lines = _line_boxes(_tokens(words or []))
+    rows = sorted(((_note_text(unicodedata.normalize("NFKC", text)), left, right, y)
+                   for text, left, right, y in lines), key=lambda item: (item[3], item[1]))
+    headers = [row for row in rows if _NOTE_HEADER.search(row[0])]
+    blocks: list[dict[str, Any]] = []
+    for header, left, right, y in headers:
+        # 組の行: 見出しの下に続き、行の頭が見出しの頭からずれすぎない行（次の見出しか、すき間で終わる）
+        body: list[tuple[str, float, float, float]] = []
+        last_y = y
+        for row in rows:
+            if row[3] <= y:
+                continue
+            if row[3] - last_y > NOTE_LINE_GAP or (_NOTE_HEADER.search(row[0]) and abs(row[1] - left) <= NOTE_INDENT):
+                break
+            if left - 0.01 <= row[1] <= left + NOTE_INDENT:
+                body.append(row)
+                last_y = row[3]
+        block_right = max([right] + [row[2] for row in body])
+        # 題: 見出しのすぐ上の行（同じ高さに分かれて入った文字はつなぐ）で、組の幅に重なり「図」を含む物
+        above = [row for row in rows if y - NOTE_TITLE_REACH <= row[3] < y - 0.002
+                 and row[2] > left and row[1] < block_right and not _NOTE_HEADER.search(row[0])]
+        title = title_box = None
+        if above:
+            nearest = max(row[3] for row in above)
+            parts = sorted((row for row in above if abs(row[3] - nearest) <= 0.004), key=lambda row: row[1])
+            joined = "".join(row[0] for row in parts)
+            if "図" in joined and len(joined) <= MAX_PLAN_TITLE_LINE + 8:
+                title = joined
+                title_box = [round(min(row[1] for row in parts), 4), round(nearest - 0.004, 4),
+                             round(max(row[2] for row in parts), 4), round(nearest + 0.004, 4)]
+        slab = None
+        for row in [(header, left, right, y)] + body:
+            match = _DEFAULT_SLAB.search(row[0])
+            if match:
+                slab = {"symbol": match.group(1), "source_text": match.group(0)}
+                break
+        blocks.append({"title": title, "title_box": title_box,
+                       "header_box": [round(left, 4), round(y - 0.004, 4), round(right, 4), round(y + 0.004, 4)],
+                       # 見出しの行は次の行と 1 行にまとまって入ることがある（岐阜 37 頁）ので、組の行に含める
+                       "lines": [row[0][:60] for row in [(header, left, right, y)] + body][:12], "default_slab": slab})
+    return blocks
+
+
 def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
     """伏図の注記から、符号の無い床板・壁の符号と、梁の天端の高さの決まりを読む。
 
@@ -376,7 +443,8 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
     by_value は符号の後ろの丸括弧の数（「B1(-100)」）の基準。注記がある時だけ入る（floor: "" はその階の FL、
     None は FL でない基準〈SGL など〉）。
     同じ決まりが 2 通りに書かれている時（別の小さな図の注記など）は、その決まりを None にする（どちらか決められない）。
-    既定の床板が 2 通りの時だけ、候補を "default_slab_candidates" に入れる（書かれた順）。
+    既定の床板が 2 通りの時だけ、候補を "default_slab_candidates" に入れる（書かれた順）。そのうち題の付いた小さな図の
+    特記の組にある物は "figure_slab_notes"（題・題の位置・組の行・符号）にも入れる（描き方の知識 59）。
     """
     slabs: dict[str, str] = {}
     walls: dict[str, str] = {}
@@ -425,6 +493,12 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
     if len(slabs) > 1:
         # 2 通りに書かれた既定の床板（別の小さな図の注記など）は決めない。候補は残し、読取が仮に採るかを決める（決定 22）
         notes["default_slab_candidates"] = [{"symbol": symbol, "source_text": source} for symbol, source in slabs.items()]
+        # 2 通りのうち、題の付いた小さな図の特記の組にある物（描き方の知識 59・ER-DRW-40）。読取が、その図の区画にだけ当てる
+        figures = [{"title": block["title"], "title_box": block["title_box"], "lines": block["lines"],
+                    **block["default_slab"]}
+                   for block in figure_note_blocks(words) if block["title"] and block["default_slab"]]
+        if figures:
+            notes["figure_slab_notes"] = figures
     return notes
 
 

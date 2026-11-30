@@ -1719,3 +1719,60 @@ class TestBeamEndsFromLabel:
         assert all("ends_from_label" not in girders[name]["input_evidence"] for name in flags)
         counted = reading["beam_ends_by_label"]
         assert counted["decided"] == 0 and sum(counted["flags"].values()) == len(flags)
+
+
+class TestFigureSlabNotes:
+    """1 枚の伏図に載る小さな図（題つきの特記の組）の床板の符号は、その図の区画にだけ当てる（描き方の知識 59・ER-DRW-40）。
+
+    区画は実寸 m。通り芯は x 0〜10・y 0〜6。右の通り芯の外に小さな図の 2 区画（接して続く）、左の外に片持ちの 1 区画。
+    頁の割合 f は実寸 20f（to_world は画素 / 50・頁は 1000 画素）。題は右の外（14, 3）。
+    """
+
+    @staticmethod
+    def bays():
+        from src.services.slab_bays import Bay
+
+        return [Bay(0, 0, 5, 6, 0), Bay(5, 0, 10, 6, 1), Bay(10, 1, 12, 3, 2), Bay(10, 3, 12, 5, 3),
+                Bay(-2, 0, 0, 6, 4)]
+
+    @staticmethod
+    def notes(title_box=(0.69, 0.14, 0.71, 0.16)):
+        figure = {"title": "放流施設(西)基礎伏図", "title_box": list(title_box), "symbol": "FS30",
+                  "source_text": "耐圧スラブは、FS30とする", "lines": ["1.基礎底は、S-036雑詳細図(2)による。"]}
+        return {"default_slab": None, "beam_top": {},
+                "default_slab_candidates": [{"symbol": "FS30", "source_text": "耐圧スラブは、FS30とする"},
+                                            {"symbol": "FS65", "source_text": "耐圧スラブはFS65とする"}],
+                "figure_slab_notes": [figure]}
+
+    def run(self, notes, grid_extent=(0.0, 10.0, 0.0, 6.0)):
+        bays = self.bays()
+        members: list = []
+        info = LabelAnchoredExtractionService._slabs_from_bays(
+            bays, [[0.0, 0.0, 0.1, 0.1]] * len(bays), None, [], members, [], [], notes,
+            to_world=(lambda px: px / 50.0, lambda py: py / 50.0), size=(1000, 1000), grid_extent=grid_extent)
+        by_region = {m["input_evidence"]["bay"]["region"]: m for m in members}
+        return info, by_region
+
+    def test_small_figure_bays_take_its_note_and_the_rest_take_the_main_note(self):
+        info, slabs = self.run(self.notes())
+        assert {region: slabs[region]["name"] for region in slabs} == {
+            0: "FS65", 1: "FS65", 2: "FS30", 3: "FS30", 4: "FS65"}, "左の外の片持ちは題から遠いので本体"
+        mark = slabs[2]["input_evidence"]["default_slab"]
+        assert mark["provisional"] is True and mark["figure_title"] == "放流施設(西)基礎伏図"
+        assert mark["figure_notes"] == ["1.基礎底は、S-036雑詳細図(2)による。"] and slabs[2]["confidence"] == 0.4
+        assert slabs[0]["confidence"] == 0.5 and "default_slab" not in slabs[0]["input_evidence"], \
+            "小さな図を当てきれたので、残る 1 つは本体の読んだ既定（仮ではない）"
+        assert info["default_slab_symbol"] == "FS65" and "default_slab_provisional" not in info
+        assert info["figure_slab_notes"] == [{"title": "放流施設(西)基礎伏図", "symbol": "FS30", "regions": 2}]
+        assert (info["slabs_figure_symbol"], info["slabs_default_symbol"], info["figure_slab_unplaced"]) == (2, 5, [])
+
+    def test_title_nearest_to_a_bay_inside_the_grid_is_not_placed(self):
+        """題に一番近い区画が通り芯の中なら、どの区画の図か決めない（今までどおり 2 通りの既定は決めない）"""
+        info, slabs = self.run(self.notes(title_box=(0.24, 0.14, 0.26, 0.16)))
+        assert all(m["name"] == "符号未入力" for m in slabs.values())
+        assert info["figure_slab_unplaced"] == ["放流施設(西)基礎伏図"] and info["slabs_figure_symbol"] == 0
+
+    def test_without_grid_lines_the_small_figure_is_not_placed(self):
+        info, slabs = self.run(self.notes(), grid_extent=None)
+        assert "FS30" not in {m["name"] for m in slabs.values()}
+        assert info["figure_slab_unplaced"] == ["放流施設(西)基礎伏図"]

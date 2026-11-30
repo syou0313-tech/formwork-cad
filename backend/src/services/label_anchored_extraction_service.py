@@ -141,6 +141,65 @@ def _provisional_default_slab(candidates: list[dict[str, str]] | None,
         "reason": "注記が 2 通りあり、区画の中の床板の符号と同じ系統の注記を仮に採った（確かめ待ち）"}
 
 
+# 区画が通り芯の外にあるとみなす、外側の通り芯からの入り込みの許容（m）
+FIGURE_GRID_TOLERANCE_M = 0.05
+# 通り芯の外の区画どうしを 1 つの図のまとまりとみなす、すき間の上限（m。梁 1 本の幅より小さい）
+FIGURE_BAY_GAP_M = 0.05
+
+
+def _figure_slab_regions(figure_notes: list[dict[str, Any]] | None, bays: list[Bay],
+                         title_at: Any, grid_extent: tuple[float, float, float, float] | None) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
+    """1 枚の伏図に載る小さな図の特記（描き方の知識 59・ER-DRW-40）を当てる区画。
+
+    小さな図は本体の通り芯の外に描かれ、題はその図のそばに置かれる。題に一番近い区画が通り芯の外にあれば、その区画と、
+    通り芯の外で接して続く区画をその図の区画にする。一番近い区画が通り芯の中なら、どの区画の図か決めない（当てない）。
+    戻り値は (区画の番号 → 当てる特記, 当てられなかった特記の一覧)。title_at は題の枠（頁の割合）→ 実寸の点。
+    """
+    if not figure_notes or not bays or grid_extent is None:
+        return {}, list(figure_notes or [])
+    x_min, x_max, y_min, y_max = grid_extent
+    tol = FIGURE_GRID_TOLERANCE_M
+
+    def outside(bay: Bay) -> bool:
+        return bay.x0 >= x_max - tol or bay.x1 <= x_min + tol or bay.y0 >= y_max - tol or bay.y1 <= y_min + tol
+
+    def distance(bay: Bay, x: float, y: float) -> float:
+        dx = max(bay.x0 - x, 0.0, x - bay.x1)
+        dy = max(bay.y0 - y, 0.0, y - bay.y1)
+        return (dx * dx + dy * dy) ** 0.5
+
+    def touching(a: Bay, b: Bay) -> bool:
+        return (a.x0 - FIGURE_BAY_GAP_M <= b.x1 and b.x0 - FIGURE_BAY_GAP_M <= a.x1
+                and a.y0 - FIGURE_BAY_GAP_M <= b.y1 and b.y0 - FIGURE_BAY_GAP_M <= a.y1)
+
+    # 区画の番号ごとの長方形（L 字の区画は同じ番号で複数）。区画の一部でも通り芯の中なら本体の区画
+    by_region: dict[int, list[Bay]] = {}
+    for bay in bays:
+        by_region.setdefault(bay.region, []).append(bay)
+    outer = {region for region, parts in by_region.items() if all(outside(bay) for bay in parts)}
+    assigned: dict[int, dict[str, Any]] = {}
+    unplaced: list[dict[str, Any]] = []
+    for note in figure_notes:
+        point = title_at(note.get("title_box"))
+        if point is None:
+            unplaced.append(note)
+            continue
+        nearest = min(bays, key=lambda bay: distance(bay, *point))
+        if nearest.region not in outer:
+            unplaced.append(note)
+            continue
+        group, queue = {nearest.region}, [nearest.region]
+        while queue:
+            current = queue.pop()
+            for region in outer - group:
+                if any(touching(a, b) for a in by_region[current] for b in by_region[region]):
+                    group.add(region)
+                    queue.append(region)
+        for region in group:
+            assigned.setdefault(region, note)     # 2 つの図が同じ区画を取り合う時は、先に書かれた図
+    return assigned, unplaced
+
+
 @dataclass(frozen=True)
 class PlanLabel:
     """図面に書かれた部材の符号 1 つ（PDF の文字から）"""
@@ -664,11 +723,14 @@ class LabelAnchoredExtractionService:
         slab_labels: list[tuple[PlanLabel, dict[str, Any] | None]],
         members: list[dict[str, Any]], unplaced: list[PlanLabel], words: list[dict[str, Any]],
         plan_notes: dict[str, Any] | None, to_world: tuple[Any, Any], size: tuple[int, int],
+        grid_extent: tuple[float, float, float, float] | None = None,
     ) -> dict[str, Any]:
         """梁で閉じられた区画を床板にする。members と unplaced を書き換え、件数の内訳を返す。
 
         - 区画の中に床板の符号の文字があれば、その符号の床板（形は区画の形。AI が答えた範囲は使わない）
         - 符号の文字が無い区画は、注記の既定の符号（「スラブは、S15とする」）。注記が無ければ符号は未入力
+        - 1 枚に載る小さな図（題つきの特記の組）の区画は、その図の特記の符号（ER-DRW-40）。grid_extent は通り芯の
+          外側の位置（x の最小・最大、y の最小・最大。m）で、無ければ小さな図の区画を決めない
         - 階段・吹抜けなどの文字がある区画は床板にしない（件数と文字を返す）
         - 1 つの区画に違う符号が 2 つ以上ある時（間の梁が読めていない）は、区画から作らず、AI が答えた範囲のままにする
         - 区画の外に書かれた床板の符号（片持ちの床板など）は、AI が答えた範囲のまま
@@ -712,8 +774,31 @@ class LabelAnchoredExtractionService:
 
         default = (plan_notes or {}).get("default_slab") or None
         provisional = None
+        candidates = (plan_notes or {}).get("default_slab_candidates")
         if default is None:
-            default, provisional = _provisional_default_slab((plan_notes or {}).get("default_slab_candidates"), labelled)
+            default, provisional = _provisional_default_slab(candidates, labelled)
+        # 小さな図の特記は、その図の区画にだけ当てる（描き方の知識 59・ER-DRW-40）
+        figure_notes = [note for note in (plan_notes or {}).get("figure_slab_notes") or [] if note.get("symbol")]
+
+        def title_at(box: Any) -> tuple[float, float] | None:
+            if not isinstance(box, (list, tuple)) or len(box) != 4:
+                return None
+            return (world_x((float(box[0]) + float(box[2])) / 2 * width_px),
+                    world_y((float(box[1]) + float(box[3])) / 2 * height_px))
+
+        figure_regions, figure_unplaced = _figure_slab_regions(figure_notes, bays, title_at, grid_extent)
+        if figure_notes:
+            info["figure_slab_notes"] = [
+                {"title": note.get("title"), "symbol": note["symbol"],
+                 "regions": sum(1 for chosen in figure_regions.values() if chosen is note)} for note in figure_notes]
+            info["figure_slab_unplaced"] = [note.get("title") for note in figure_unplaced]
+            info["slabs_figure_symbol"] = 0
+            if not figure_unplaced and candidates:
+                # 小さな図の特記をその図に当てきれた時は、残る 1 つが本体の特記（読んだ既定・仮ではない）
+                figure_symbols = {note["symbol"] for note in figure_notes}
+                rest = [item for item in candidates if item["symbol"] not in figure_symbols]
+                if len(rest) == 1:
+                    default, provisional = rest[0], None
         info["default_slab_symbol"] = default["symbol"] if default else None
         if provisional is not None:
             info["default_slab_provisional"] = provisional
@@ -738,6 +823,14 @@ class LabelAnchoredExtractionService:
                 label = found[0][0]
                 name, source, unresolved, confidence = label.symbol, label.text, [], 0.6
                 extra = {"label": {"text": label.text, "x": label.x, "y": label.y}}
+            elif region in figure_regions:
+                note = figure_regions[region]
+                name, source, unresolved, confidence = note["symbol"], note["source_text"], [], 0.4
+                # どの区画が小さな図かは題の位置から推した（決定 22 の仮）。題・組の特記・理由を部材に残す
+                extra = {"default_slab": {
+                    "provisional": True, "symbol": note["symbol"], "source_text": note["source_text"],
+                    "figure_title": note.get("title"), "figure_notes": list(note.get("lines") or [])[:6],
+                    "reason": "1 枚の伏図に載る小さな図の特記を、題に一番近い通り芯の外の区画に当てた（確かめ待ち）"}}
             elif default:
                 name, source, unresolved, confidence = default["symbol"], default["source_text"], [], 0.5
                 extra = {}
@@ -769,7 +862,10 @@ class LabelAnchoredExtractionService:
                 info["slabs_from_bays"] += 1
                 info["slab_area_from_bays"] += bay.area
             if not found:
-                info["slabs_default_symbol" if default else "slabs_without_symbol"] += info["slabs_from_bays"] - before
+                added = info["slabs_from_bays"] - before
+                if region in figure_regions:
+                    info["slabs_figure_symbol"] += added
+                info["slabs_default_symbol" if default or region in figure_regions else "slabs_without_symbol"] += added
         info["slab_area_from_bays"] = round(info["slab_area_from_bays"], 2)
         info["bay_void_area_by_ai"] = round(info["bay_void_area_by_ai"], 2)
         info["bay_void_area"] = round(info["bay_void_area"], 2)
@@ -1293,7 +1389,9 @@ class LabelAnchoredExtractionService:
             member.pop("_kind", None)
         slab_info = self._slabs_from_bays(
             bays, bay_boxes, bay_kinds, slab_labels, members, unplaced, words, plan_notes,
-            to_world=(world_x, world_y), size=image_size)
+            to_world=(world_x, world_y), size=image_size,
+            grid_extent=(min(line.position for line in x_lines), max(line.position for line in x_lines),
+                         min(line.position for line in y_lines), max(line.position for line in y_lines)))
         slab_info.update(bay_open_regions=open_regions["regions"], bay_open_area=open_regions["area_m2"],
                          bay_grid_too_small=open_regions["grid_too_small"])
         mismatched = sum(1 for label in unplaced if label.index in mismatch_indexes)

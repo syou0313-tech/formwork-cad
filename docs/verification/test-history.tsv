@@ -448,3 +448,6 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T04:57:46	td2pedcol3	9ae956f	dirty	0	22.7	124 passed, 2 warnings in 13.80s
 2026-11-30T04:59:00	td2pedcol4	9ae956f	dirty	1	9.7	1 failed, 1 passed, 2 warnings in 0.57s
 2026-11-30T04:59:30	td2pedcol4	9ae956f	dirty	0	11.2	52 passed, 1 skipped, 2 warnings in 2.68s
+2026-11-30T05:10:05	td2fig1	d030316	dirty	0	32.9	234 passed, 2 warnings in 17.02s
+2026-11-30T05:11:35	td2fig2	d030316	dirty	4	15.3	
+2026-11-30T05:13:08	td2fig3	d030316	dirty	0	68.0	543 passed, 15 xfailed, 2 warnings in 56.92s
