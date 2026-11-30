@@ -2065,11 +2065,13 @@
     1,
     2
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M1",
    "added": "2026-11-30 資料作りの会話（翔さんの決定「フェーブル 5.2 でいいよ」）",
-   "order": 2.20528
+   "order": 2.20528,
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-12-01 06:55:05"
   },
   {
    "id": "T-X1",
@@ -3018,7 +3020,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S0c",
    "added": "資料作りの会話（設計書 v2.56・D66）",
@@ -3028,7 +3030,9 @@
    "order": 2.20504,
    "queue_file": "NEXT-trunk.md",
    "assigned_at": "2026-12-01 04:45:06",
-   "updated": "2026-12-01 設計書 v2.58（作業中に D67 を足した）"
+   "updated": "2026-12-01 設計書 v2.58（作業中に D67 を足した）",
+   "done_at": "2026-12-01 06:55:05",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S0c → T-V2-S0c は済: commit・測定・門＝進める・設計書 v2.61・S0 の手 15 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "id": "T-V2-S0c-A",
@@ -3052,7 +3056,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/audit",
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S0c-A",
    "added": "資料作りの会話（設計書 v2.56・D61・D62）",
@@ -3060,7 +3064,9 @@
     "T-V2-S1-A"
    ],
    "order": 2.20505,
-   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
+   "queue_file": "02-T-V2-S0c-A.md",
+   "assigned_at": "2026-12-01 06:55:05"
   },
   {
    "id": "T-V2-P3",
@@ -3084,12 +3090,13 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "blocked",
    "branch": "codex/v2-prep",
    "added": "資料作りの会話（設計書 v2.61・D70）",
    "order": 2.20502,
    "queue_file": "01-T-V2-P3.md",
-   "assigned_at": "2026-12-01 06:45:06"
+   "assigned_at": "2026-12-01 06:45:06",
+   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
   }
  ]
 }
