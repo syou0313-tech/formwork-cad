@@ -435,6 +435,9 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
                          scale_basis="ai_scale_cues")
         if (reading.get("scale_cues") or {}).get("asked"):
             entry["scale_cues"] = reading["scale_cues"]
+        if (reading.get("relevance") or {}).get("asked"):
+            # 型枠に関係しないと AI が答えて測らなかった切り出し（板 T-P1 の (3)・reading/relevance.py・黙って捨てない）
+            entry["relevance"] = reading["relevance"]
         for key in ("candidates", "questions", "excluded"):
             for item in reading[key]:
                 out[key].append({**item, "figure_title": plan["title"], "figure_kind": plan["kind"]})

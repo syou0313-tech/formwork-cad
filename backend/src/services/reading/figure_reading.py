@@ -36,6 +36,7 @@ from typing import Any, Callable
 from src.services.reading import knowledge as _knowledge
 from src.services.reading import estimator_role as _role
 from src.services.reading import provisional as _prov
+from src.services.reading import relevance as _rel
 from src.services.reading import scale_cues as _cues
 
 READER_VERSION = 1
@@ -353,6 +354,9 @@ async def read_section_async(
     # 読んでから照合して縮尺を決めるので、寸法に直す段（_sort）は最後にまとめて行う
     ask_cues = mm_per_page_point is None and _cues.applies(figure_kind)
     result["scale_cues"] = _cues.stamp(figure_kind, ask_cues)
+    # 型枠に関係するか（板 T-P1 の (3)・reading/relevance.py）: 関係しないと答えた切り出しは測らず、理由を残す
+    ask_relevance = _rel.applies(figure_kind)
+    result["relevance"] = _rel.stamp(figure_kind, ask_relevance)
     cues: list[dict[str, Any]] = []
     deferred: list[tuple[Any, ...]] = []
     with tempfile.TemporaryDirectory(prefix="cad-figure-read-src-") as directory:
@@ -406,7 +410,8 @@ async def read_section_async(
             shapes: list[dict[str, Any]] = []
             try:
                 answer = await _answer(visual_reader, {**base, "stage": "enumerate",
-                                                        **({"scale_cues": True} if ask_cues else {})})
+                                                        **({"scale_cues": True} if ask_cues else {}),
+                                                        **({"relevance": True} if ask_relevance else {})})
                 if ask_cues and isinstance(answer, dict):
                     cues.extend(_cues.parse(answer.get("scale_cues"), scale, grid))
                 listed = _shapes(answer.get("shapes") if isinstance(answer, dict) else answer)
@@ -414,6 +419,12 @@ async def read_section_async(
                 entry["enumerated"] = len(shapes)
                 if renamed:
                     entry["renamed_ids"] = renamed            # 同じ id・空の id を付け直した事を残す
+                relevant, why = _rel.verdict(answer) if ask_relevance else (True, None)
+                if not relevant:
+                    entry.update(status="not_relevant", reason=why)
+                    result["relevance"]["skipped"].append({"grid": grid, "crop_bbox": crop, "reason": why,
+                                                           "enumerated": len(shapes)})
+                    continue
                 measured = await _ask(visual_reader, {**base, "stage": "measure", "shapes": shapes}) if shapes else []
             except Exception as exc:  # noqa: BLE001 — 通りごとの失敗は理由つきの質問に残し、ほかの通りは続ける
                 entry.update(status="error", reason=f"読めなかった（{type(exc).__name__}）")
@@ -668,10 +679,13 @@ class SectionReader:
         system, enumerate_task, measure_task = PROMPTS[figure_kind]
         words = json.dumps(request.get("words") or [], ensure_ascii=False, separators=(",", ":"))
         want_cues = bool(request.get("scale_cues")) and stage == "enumerate"
+        want_relevance = bool(request.get("relevance")) and stage == "enumerate"
         if stage == "enumerate":
             task, schema = enumerate_task, ENUMERATE_SCHEMA
             if want_cues:
                 task, schema = _cues.enumerate_task(task), _cues.enumerate_schema(schema)
+            if want_relevance:
+                task, schema = _rel.enumerate_task(task), _rel.enumerate_schema(schema)
         elif stage == "measure":
             listed = [{"id": s["id"], "seen": s.get("seen", "")} for s in request.get("shapes") or []]
             task = (_prov.measure_task(measure_task, figure_kind)
@@ -692,7 +706,8 @@ class SectionReader:
                               "figure_kind": figure_kind, "knowledge_version": request.get("knowledge_version"),
                               "prompt_version": _role.sent_version(figure_kind),
                               "provisional": _prov.applies(figure_kind),
-                              **({"scale_cues": _cues.VERSION} if want_cues else {})})
+                              **({"scale_cues": _cues.VERSION} if want_cues else {}),
+                              **({"relevance": _rel.VERSION} if want_relevance else {})})
         answer = await self.service.analyze_with_prompt(
             image_data=request["image"], system_prompt=(_role.head(figure_kind) + system + _role.system_block(figure_kind)
                                          + _knowledge.prompt_block(_prov.applies(figure_kind))),
@@ -706,8 +721,13 @@ class SectionReader:
             raise ValueError("AI の答えに shapes が無い")
         if stage == "enumerate":
             listed = [{"id": str(s.get("id") or ""), "seen": str(s.get("seen") or "")} for s in shapes if isinstance(s, dict)]
-            if want_cues:
-                return {"shapes": listed, "scale_cues": answer.get("scale_cues") or []}
+            if want_cues or want_relevance:
+                extended: dict[str, Any] = {"shapes": listed}
+                if want_cues:
+                    extended["scale_cues"] = answer.get("scale_cues") or []
+                if want_relevance:
+                    extended.update({k: answer.get(k) for k in _rel.SCHEMA_PROPERTIES})
+                return extended
             return listed
         out = []
         for s in shapes:
