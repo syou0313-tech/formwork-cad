@@ -155,11 +155,11 @@
     1,
     2
    ],
-   "status": "deferred",
+   "status": "ready",
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-S0",
-   "order": 2.2062,
+   "order": 2.20601,
    "deps": [
     "T-G0"
    ],
@@ -174,8 +174,7 @@
     "済んだら board-done-T-S0.txt の 1 行目に commit、2 行目に「測定: 縮尺の決まった図 N／29（岐阜）・正しく読めた割合 x → y・黙って落とした x → y・岐阜 比・イエローハット 比」"
    ],
    "done_criteria": "判断表に行があり、縮尺の決め方が製品に入り試験が緑。割り当て後に golden の測定があり、岐阜で縮尺の決まる図が増えている",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-S0",
-   "deferred_by": "決定 29（2026-11-30）"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-S0"
   },
   {
    "lane": "trunk",
@@ -357,9 +356,9 @@
    "id": "T-W6",
    "lane": "trunk",
    "priority": "P1",
-   "order": 3,
+   "order": 2.20604,
    "title": "W6 段 3（消し込み・自己検証・読みの揺れの守り）",
-   "purpose": "作業指示書 W6。 突き合わせの相手に構造図×意匠図を含める（決定 18 の 5）。",
+   "purpose": "作業指示書 W6。 突き合わせの相手に構造図×意匠図を含める（決定 18 の 5）。 決定 29 の直し: E 突き合わせ（消し込み。符号表と伏図の符号の過不足・全ての符号に行き先）と F 自己検証（寸法の和・通り芯の合計）を、全区分の考え方を入れた直後に入れる。読み落としを黙らせないための段（今日の EV ピット脇の Fb210A のような落ち）。",
    "steps": [
     "作業指示書 W6 のとおり",
     "済んだら `~/.claude/autorun/state/formwork/logs/board-done-T-W6.txt` の 1 行目に、反映した commit の番号と試験の件数を書く（板はこの commit が公開中の main に入った事で済と判定する）。"
@@ -376,10 +375,9 @@
    "conditions": [
     1
    ],
-   "status": "deferred",
+   "status": "ready",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-W6",
-   "deferred_by": "決定 29（2026-11-30）"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-W6"
   },
   {
    "id": "T-W7",
@@ -414,7 +412,7 @@
    "id": "T-W3",
    "lane": "trunk",
    "priority": "P2",
-   "order": 2.20607,
+   "order": 2.2061,
    "title": "W3 守りの設定（保守の窓 1 回・夜間）",
    "purpose": "作業指示書 W3 a〜d を c7_deploy.py の設定の変更の段で 1 回に。Codex の G11・G12 の準備を取り込む。",
    "steps": [
@@ -443,7 +441,7 @@
    "id": "T-C6",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20604,
+   "order": 2.20607,
    "title": "C6 質問から帳票まで（隔離環境・2 枚）",
    "purpose": "条件 2 の前の段。S13 の準備を使い、隔離環境で 2 枚を取込→質問→積算→Excel・PDF まで。",
    "steps": [
@@ -468,7 +466,7 @@
    "id": "T-C9",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20605,
+   "order": 2.20608,
    "title": "C9 公開環境で実際の AI の通し（条件 2）",
    "purpose": "条件 2 そのもの。",
    "steps": [
@@ -492,7 +490,7 @@
    "id": "T-C8",
    "lane": "trunk",
    "priority": "P3",
-   "order": 2.20609,
+   "order": 2.20612,
    "title": "C8 公開中の 15 案件の再計算とお知らせ（条件 3）",
    "purpose": "条件 3。",
    "steps": [
@@ -519,7 +517,7 @@
    "id": "T-C10",
    "lane": "trunk",
    "priority": "P2",
-   "order": 2.20608,
+   "order": 2.20611,
    "title": "C10 止まらない・失わないの残り（条件 4）",
    "purpose": "署名鍵の交換・公開環境での復旧の実演。G13・G14 の準備を使う。",
    "steps": [
@@ -547,7 +545,7 @@
    "id": "T-C11",
    "lane": "trunk",
    "priority": "P3",
-   "order": 2.2061,
+   "order": 2.20613,
    "title": "C11 檀社長の通し（条件 6）",
    "purpose": "条件 6。",
    "steps": [
@@ -1021,11 +1019,11 @@
     1,
     2
    ],
-   "status": "deferred",
+   "status": "ready",
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-M0",
-   "order": 2.2064,
+   "order": 2.20602,
    "deps": [
     "T-S0"
    ],
@@ -1039,8 +1037,7 @@
     "済んだら board-done-T-M0.txt に commit と「測定: 置き換えた値の種類 N・岐阜 比 x → y・イエローハット 比 x → y・取込の道 正しく x → y」"
    ],
    "done_criteria": "図ごとの読みの値が部材の値になり、数量に効く。割り当て後の道具の測定がある",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M0",
-   "deferred_by": "決定 29（2026-11-30）"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M0"
   },
   {
    "id": "S15",
@@ -1104,7 +1101,7 @@
    "id": "T-I0",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20606,
+   "order": 2.20609,
    "deps": [],
    "title": "Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し）",
    "purpose": "Codex の 2 担当（守り・試験の速さ）は 11-28 に 13 件を済ませたが、どれも main にも作業の枝にも入っていない。効く物は取り込まないと無駄になる。",
@@ -1813,7 +1810,7 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-R1",
    "added": "2026-11-30 資料作りの会話（翔さん「質問したものは全部進めてもらって大丈夫」）",
-   "order": 2.20603
+   "order": 2.20606
   },
   {
    "id": "T-D1",
@@ -2015,12 +2012,14 @@
     4,
     5
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/guard",
    "added": "2026-11-30 資料作りの会話（翔さん「並行してこれもやってほしい」・秘書室の候補）",
    "order": 2.303,
    "queue_file": "27-G26.md",
-   "assigned_at": "2026-11-30 13:05:04"
+   "assigned_at": "2026-11-30 13:05:04",
+   "done_at": "2026-11-30 13:25:04",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G26.md／枝 codex/guard の先端 13c868e68"
   },
   {
    "id": "T-M1",
@@ -2053,14 +2052,14 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M1",
    "added": "2026-11-30 資料作りの会話（翔さんの決定「フェーブル 5.2 でいいよ」）",
-   "order": 2.20602
+   "order": 2.20605
   },
   {
    "id": "T-X1",
    "lane": "trunk",
    "priority": "P1",
    "title": "決定 29: 基礎で確かめた考え方を、柱・大梁・小梁・床・壁にまとめて入れる",
-   "purpose": "翔さん「2〜3 日で製品として使えるように。考え方をシステムに組み込む」。区分を 1 つずつ通す進め方（決定 26）をやめ、今日までに基礎で確かめた考え方を全区分に一度に入れる。",
+   "purpose": "翔さん「2〜3 日で製品として使えるように。考え方をシステムに組み込む」。区分を 1 つずつ通す進め方（決定 26）をやめ、今日までに基礎で確かめた考え方を全区分に一度に入れる。 翔さん「ハーネスが決まりきっていない」（2026-11-30）: 読取のハーネス（計画 ~/.claude/plans/formwork-reading-harness-2026-11-24.md の段取り A〜H）の C 土台（縮尺・通り芯・注記・凡例・符号表を先に固める＝T-S0）と、一本の読みの道（T-M0）を先に済ませ、その上に考え方を載せる。支え（柱・台）を決める段と、梁の面の片寄りを決める段は、C の次の段としてハーネスに置く（図ごとの特別扱いではなく段として）。",
    "steps": [
     "(1) 考え方の一覧（current-decisions 12 節）ごとに、製品のどの区分にもう効いていて、どこに効いていないかを表にする（コードの場所つき）",
     "(2) 効いていない所に入れる。判断表の ER の行を根拠に書き、試験を足す。区分ごとの特別扱いではなく、決まりとして入れる（岐阜だけに効く直しはしない）",
@@ -2079,7 +2078,7 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-X1",
    "added": "2026-11-30 資料作りの会話（決定 29）",
-   "order": 2.20601
+   "order": 2.20603
   },
   {
    "id": "G27",
@@ -2100,10 +2099,12 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/guard",
    "added": "2026-11-30 資料作りの会話（決定 29）",
-   "order": 2.2905
+   "order": 2.2905,
+   "queue_file": "28-G27.md",
+   "assigned_at": "2026-11-30 13:25:04"
   }
  ]
 }

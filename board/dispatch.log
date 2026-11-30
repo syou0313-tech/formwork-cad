@@ -84,3 +84,5 @@
 2026-11-30 12:55:04 ASSIGN T-D2 → trunk（NEXT-trunk.md）優先 P1
 2026-11-30 13:05:04 DONE G25（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G25.md／枝 codex/guard の先端 7dac28b49
 2026-11-30 13:05:04 ASSIGN G26 → formwork-guard（27-G26.md）優先 P2
+2026-11-30 13:25:04 DONE G26（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G26.md／枝 codex/guard の先端 13c868e68
+2026-11-30 13:25:04 ASSIGN G27 → formwork-guard（28-G27.md）優先 P1
