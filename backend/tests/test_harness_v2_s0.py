@@ -675,36 +675,143 @@ def test_run_document_does_not_call_the_figure_finder(tmp_path, monkeypatch):
     assert result["summary"]["figures"] >= 1
 
 
-# ---------------------------------------------------------------- 0-門 出口の門（D55・D56: 線の図だけを数える）
-def _figure_truth(number, state, pairs=0, own=False, sheet=False, question=None):
+# ---------------------------------------------------------------- 0-門 出口の門（D55・D66・D67・D69: 数量に使う線の図だけを数える）
+_REASONS = {"寸法の対": "対が無い", "①": "対が無い", "②": "表記が無い", "③": "表題欄に縮尺が無い"}
+
+
+def _figure_truth(number, state, pairs=0, own=False, sheet=False, question=None, deferred=None, quantity=True):
     return {"number": number, "state": state, "route": "寸法の対" if state == "確定" else None,
             "clusters": [{"mm_per_pt": 35.3, "values": pairs, "pairs": pairs}] if pairs else [],
             "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}] if own else [], "question": question,
-            "sheet_note": sheet}
+            "sheet_note": sheet, "deferred": deferred, "数量に使う": quantity}
 
 
-def test_exit_gate_counts_line_figures_and_names_the_causes():
+def _deferred(reasons=_REASONS):
+    return {"決め直す手": s0.DEFER_STEP, "道ごとの理由": dict(reasons)}
+
+
+def test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowhere_to_go():
     pages = [{"page": 1, "kind": "cad_pdf", "sheet_notes": [], "figures":
               [_figure_truth(f"S0-x-p1-f{i}", "確定", pairs=5) for i in range(1, 20)]
-              + [_figure_truth("S0-x-p1-f20", "不明", question="Q-1")],
+              + [_figure_truth("S0-x-p1-f20", "不明", deferred=_deferred())],
               "blocks": [{"block_kind": "文字だけ"}] * 5}]
-    gate = s0.exit_gate(pages, questions=1)
+    gate = s0.exit_gate(pages, questions=0)
     assert gate["全部"] == 20 and gate["決まった"] == 19 and gate["割合"] == 0.95 and gate["進める"] is True
-    assert gate["条件を満たす"] == 20 and gate["人に聞く"] == 1 and gate["手拾い"] == 0
-    # 文・表の塊は数えない。割合が 95% 未満なら進めない（原因の候補つき）
-    pages[0]["figures"] += [_figure_truth("S0-x-p1-f21", "不明", question="Q-1"),
-                            _figure_truth("S0-x-p1-f22", "不明", pairs=1, question="Q-1"),
+    assert gate["条件を満たす"] == 20 and gate["後回し"] == 1 and gate["後回しの道ごとの理由"] == "全部に道ごとの理由つき"
+    # D67 ③: 割合が低くても、全部が 決まった／後回し（道ごとの理由つき）／人に聞く なら進める（割合は数えて出す）
+    pages[0]["figures"] += [_figure_truth("S0-x-p1-f21", "不明", deferred=_deferred()),
+                            _figure_truth("S0-x-p1-f22", "不明", pairs=1, deferred=_deferred()),
                             _figure_truth("S0-x-p1-f23", "不明", own=True, question="Q-1")]
     gate = s0.exit_gate(pages, questions=1)
-    assert gate["進める"] is False and gate["全部"] == 23 and gate["原因の候補"]
+    assert gate["進める"] is True and gate["全部"] == 23 and gate["割合"] < 0.95 and gate["原因の候補"]
+    assert gate["後回し"] == 3 and gate["人に聞く"] == 1 and gate["行き先の無い図"] == []
     causes = dict(gate["原因の候補"])
     assert causes["寸法の対も図の中の表記も無い"] == 2 and causes["図の中の表記はあるが寸法の対で照らせない"] == 1
-    # 人に聞く印の無い決まらない図は、条件を満たさない（黙って落とした）
-    pages[0]["figures"].append(_figure_truth("S0-x-p1-f24", "不明"))
+    # D66: 縮尺不要の図は、決まらなくても分母に入れない（決まった縮尺は数えて出す）
+    pages[0]["figures"] += [_figure_truth("S0-x-p1-f30", "不明", quantity=False),
+                            _figure_truth("S0-x-p1-f31", "確定", pairs=5, quantity=False)]
     gate = s0.exit_gate(pages, questions=1)
-    assert gate["全部"] == 24 and gate["条件を満たす"] == 23 and gate["印の無い図"] == ["S0-x-p1-f24"]
-    # 画像だけの頁は手拾いの印で数え、問いが EXIT_MAX_OPEN を超えれば進めない
+    assert gate["全部"] == 23 and gate["縮尺不要"] == 2 and gate["縮尺不要で決まった"] == 1 and gate["進める"] is True
+    # D69 ①: 道ごとの理由の無い後回しは、行き先の無い図（全部を後回しにして門を通せない）
+    pages[0]["figures"].append(_figure_truth("S0-x-p1-f24", "不明", deferred=_deferred({**_REASONS, "③": ""})))
+    gate = s0.exit_gate(pages, questions=1)
+    assert gate["進める"] is False and gate["行き先の無い図"] == ["S0-x-p1-f24"] and gate["条件を満たす"] == 23
+    assert gate["後回しの道ごとの理由"] == "1 図に理由が無い"
+    # 後回しの印も問いも無い決まらない図は、行き先の無い図（黙って落とした）
+    pages[0]["figures"][-1] = _figure_truth("S0-x-p1-f24", "不明")
+    gate = s0.exit_gate(pages, questions=1)
+    assert gate["進める"] is False and gate["印の無い図"] == ["S0-x-p1-f24"]
+    # 画像だけの頁は手拾いの印で数える。印の無い画像の頁があれば進めない
+    pages[0]["figures"].pop()
     scan = {"page": 2, "kind": "image_only", "unread": True, "figures": []}
     gate = s0.exit_gate([pages[0], scan], questions=25)
-    assert gate["手拾い"] == 1 and gate["進める"] is False
+    assert gate["手拾い"] == 1 and gate["進める"] is True
+    gate = s0.exit_gate([pages[0], dict(scan, unread=False)], questions=1)
+    assert gate["印の無い画像の頁"] == [2] and gate["進める"] is False
+
+
+# ---------------------------------------------------------------- 0-4d 縮尺の要らない図（D66・D41）
+_DB = [{"言い回し": "標準図", "照らし方": "含む", "役目": "縮尺不要", "種類": "縮尺不要", "状態": "確定"},
+       {"言い回し": "N.S.", "照らし方": "含む", "役目": "縮尺不要", "種類": "縮尺不要", "状態": "確定"},
+       {"言い回し": "模式図", "照らし方": "含む", "役目": "縮尺不要", "種類": "縮尺不要", "状態": "候補"}]
+
+
+def _no_scale_page(page_title="1階伏図", first_title="配筋標準図", first_note=None):
+    raw, figures = _mixed_page()
+    for w in raw.words:
+        if w["text"] == "1階伏図" and w["bbox"][0] > 1000:
+            w["text"] = page_title
+    figures[4] = {**figures[4], "title": first_title}                  # E（図 5・図の中に表記が無い）
+    figures[5] = {**figures[5], "title": "参考 模式図"}                 # F（図 6）: 候補の行は使わない
+    if first_note:
+        raw.words.append(_word(first_note, 850, 600, 9))
+    return raw, figures
+
+
+def test_no_scale_figures_are_marked_by_the_phrase_database_and_keep_their_scale():
+    raw, figures = _no_scale_page()
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    by_index = {f["index"]: f for f in page["figures"]}
+    e = by_index[5]
+    assert e["no_scale"]["縮尺不要"] is True and e["no_scale"]["言い回し"] == "標準図" and e["no_scale"]["当たった所"] == "図名"
+    # 0-5 は流す: 縮尺不要でも決まった縮尺は捨てない（③ で 1/100）。後回しにしない
+    assert e["decision"]["state"] == "確定" and e["deferred"] is None
+    assert by_index[6]["no_scale"] is None                             # 候補の言い回し（模式図）では印を付けない
+    assert by_index[1]["no_scale"] is None                             # 伏図は外さない
+    # 言い回しはコードに書かない: 辞書に無ければ印は付かない
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=[])
+    assert all(f["no_scale"] is None for f in page["figures"])
+    # 既定の辞書（s1_synonyms.json）に 0-4d の言い回しがある
+    assert {"標準図", "参考図", "特記仕様", "凡例", "N.S.", "NTS"} <= {r["言い回し"] for r in s0.no_scale_rows()}
+
+
+def test_no_scale_is_not_given_to_figures_with_their_own_scale_and_reads_the_page_title():
+    raw, figures = _no_scale_page(first_note="1/30")
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert e["own_notes"] and e["no_scale"]["縮尺不要"] is False and "0-5 に回す" in e["no_scale"]["理由"]
+    # 頁の表題（表題欄の図名）に言い回しがあれば、図の中に表記の無い図に印。表記のある図（図 4・6・7）には付けない
+    raw, figures = _no_scale_page(page_title="鉄骨構造標準図(2)", first_title=None)
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    marked = {f["index"]: f["no_scale"] for f in page["figures"] if f["no_scale"]}
+    assert marked[5]["縮尺不要"] is True and marked[5]["当たった所"] == "頁の表題" and marked[1]["縮尺不要"] is False
+    assert all(m["縮尺不要"] is (not next(f for f in page["figures"] if f["index"] == i)["own_notes"])
+               for i, m in marked.items())
+
+
+def test_deferred_figures_carry_a_reason_for_every_route():
+    raw, figures = _mixed_page()
+    raw.words = [w for w in raw.words if w["text"] not in ("図名", "縮尺", "1階伏図")]   # 表題欄を無くし ③ を通さない
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert e["decision"]["state"] == "不明" and e["deferred"]["決め直す手"] == s0.DEFER_STEP
+    reasons = e["deferred"]["道ごとの理由"]
+    assert set(reasons) == set(s0.ROUTES) and all(reasons.values())
+    assert "表題欄" in reasons["③"] and "表記" in reasons["②"]
+    assert all(f["deferred"] is None for f in page["figures"] if f["decision"]["state"] == "確定")
+
+
+def test_run_document_defers_instead_of_asking_and_shelves_what_it_did_not_use(tmp_path):
+    def page(pdf, number, size):
+        _plan_page(pdf, number, size)
+        pdf.drawString(900, 760, "NOTE 40 50")                          # 図の外の文字と数（棚へ）
+        pdf.rect(700, 300, 120, 80)                                     # 寸法も表記も無い小さな図
+        pdf.line(700, 300, 820, 380)
+    content = _pdf(page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path)
+    summary = result["summary"]
+    assert not [q for q in result["questions"] if q["種類"] == "縮尺"]  # D67: 縮尺はすぐ聞かない
+    figures = [f for p in result["truth"]["pages"] for f in p["figures"]]
+    for f in figures:
+        if f["state"] != "確定" and f["数量に使う"]:
+            assert f["deferred"] and all(f["deferred"]["道ごとの理由"][r] for r in s0.ROUTES)
+    shelf = [r for r in result["records"] if r.get("仮置き")]
+    assert summary["shelf"] == len(shelf) and shelf
+    assert all(r["状態"] == "仮" and set(r["仮置き"]) == {"読んだ段と手", "最初の読み", "使う段の手", "後の読み", "行き先",
+                                                          "出どころが別か"} for r in shelf)
+    assert all(r["仮置き"]["最初の読み"] == r["値"] for r in shelf)
+    assert summary["shelf_check"]["どちらでもない"] == []
+    assert summary["shelf_check"]["使った"] + summary["shelf_check"]["棚"] == summary["shelf_check"]["図と塊"]
+    gate = summary["gate"]
+    assert gate["行き先の無い図"] == [] and gate["進める"] is True and gate["後回し"] == summary["deferred"]
 
