@@ -37,7 +37,8 @@ def block(name=None, number="S-011", date="2026年12月", rev=None, scale="1/200
 
 
 def members(n=6):
-    return [w(f"FG{i}", 0.1 + 0.05 * i, 0.3) for i in range(1, n + 1)]
+    """伏図の符号: 面に散らばる（行も列も 3 以上・監査 T-V2-S1-A 2 の中身の確かめ）"""
+    return [w(f"FG{i}", 0.1 + 0.07 * i, 0.2 + 0.09 * ((i * 2) % 5)) for i in range(1, n + 1)]
 
 
 # ---------------------------------------------------------------- 1-1 表題欄
@@ -68,6 +69,47 @@ def test_drawing_list_rows():
     listing = s1.parse_drawing_list(rows, SIZE)
     assert listing == {"ST-001": "一般共通事項", "S-023": "PC大梁断面リスト(1)", "S-101": "溶媒庫構造図"}
 
+
+
+def test_title_block_is_searched_bottom_right_first_then_corners_and_edges():
+    """監査 T-V2-S1-A 1: 頁の全体から種類ごとに別の場所を選ばない。右下 → 四隅 → 下端・右端 の順に 1 つの欄"""
+    right_bottom = [w("図名", 0.80, 0.90), w("基礎伏図", 0.84, 0.90), w("図番", 0.80, 0.94), w("S-10", 0.84, 0.94)]
+    left_top = [w("図名", 0.05, 0.05), w("A部詳細図", 0.09, 0.05), w("図番", 0.05, 0.09), w("D-99", 0.09, 0.09)]
+    title = s1.read_title_block(left_top + right_bottom, SIZE)
+    assert (title["図名"], title["図番"]) == ("基礎伏図", "S-10")              # 右下の欄の値だけ（左上の図番を混ぜない）
+    title = s1.read_title_block(left_top, SIZE)
+    assert (title["図名"], title["図番"]) == ("A部詳細図", "D-99")              # 右下に無ければ隅を順に
+    # 頁の真ん中の見出し（図の中の表など）は表題欄とみない → 頁の端の一番大きい図名の道へ
+    middle = [w("図名", 0.45, 0.45), w("何々", 0.49, 0.45), w("図番", 0.45, 0.49), w("X-1", 0.49, 0.49)]
+    title = s1.read_title_block(middle + [w("2階伏図", 0.85, 0.96, h=0.02)], SIZE)
+    assert title["図名"] == "2階伏図" and title["図名の出どころ"] == "頁の端の一番大きい図名" and title["図番"] is None
+
+
+def test_drawing_list_conflict_is_asked_not_overwritten():
+    """監査 T-V2-S1-A 1: 同じ図番に別の図名が 2 つのリストにある → どちらも採らず根拠つきで人に（I3）"""
+    table, conflicts = s1.merge_drawing_lists({1: [("S-019", "軸組図(5)"), ("S-020", "雑詳細図")],
+                                               2: [("S-019", "軸組図(6)"), ("S-020", "雑詳細図")]})
+    assert table == {"S-020": "雑詳細図"} and conflicts == {"S-019": {"軸組図(5)": [1], "軸組図(6)": [2]}}
+    listing = [w("1", 0.044, 0.079), w("S-", 0.054, 0.079), w("019", 0.065, 0.078), w("軸組図（5）", 0.084, 0.079)]
+    listing2 = [w("1", 0.044, 0.079), w("S-", 0.054, 0.079), w("019", 0.065, 0.078), w("軸組図（6）", 0.084, 0.079)]
+    pages = {1: block(name="図面リスト（1）", number="L-1") + listing, 2: block(name="図面リスト（2）", number="L-2") + listing2,
+             3: block(name=None, number="S-019") + members()}
+    calls = []
+    result = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages},
+                          judge=lambda req: calls.append(req) or {"役目": "軸組図", "図名の文字": "", "根拠": ""})
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[3]["図名"] is None and by[3]["役目"] is None and not calls          # 答え待ちの頁に判断する役を呼ばない
+    q = next(q for q in result["questions"] if q["種類"] == "図名")
+    assert q["入力の型"] == "I3" and q["候補"][:2] == ["軸組図(5)", "軸組図(6)"] and q["根拠"]["図名ごとの頁"]
+    assert not [x for x in result["questions"] if x["種類"] == "頁の役目" and x["対象"].endswith("#p3")]
+    assert result["gate"]["人に聞く 内訳"].get("図名") == 1 and result["gate"]["人に聞く 内訳"]["頁の役目"] == 0
+
+
+def test_role_question_for_a_page_without_any_title_offers_pointing_at_the_title_block():
+    """監査 T-V2-S1-A 1・12: 図名がどこにも無い頁の問いは I3（役目）と I2（表題欄を指す）"""
+    result = s1.run_pages("set.pdf", "abcdef123456", {1: [w("FG1", 0.2, 0.2), w("450", 0.3, 0.3)]}, {1: SIZE})
+    q = next(q for q in result["questions"] if q["種類"] == "頁の役目")
+    assert q["入力の型"] == "I3" and q["ほかの入力"]["入力の型"] == "I2" and "表題欄" in q["ほかの入力"]["問い"]
 
 # ---------------------------------------------------------------- 1-2 図名の辞書
 def test_synonym_db_has_sources_and_states():
@@ -101,6 +143,35 @@ def test_content_check_sends_mismatch_to_q2():
     assert s1.content_check("床伏図・梁伏図", [w("注記の文", 0.1, 0.1)])["通った"] is False
     assert s1.content_check("断面図", [])["通った"] is None          # 中身の形の確かめの無い役目
     assert s1.content_check("特記仕様", [])["通った"] is None        # 文字の層の量は図面で違う（文が線で描かれる）
+
+
+def test_content_check_tells_a_plan_from_a_table_with_the_same_number_of_symbols():
+    """監査 T-V2-S1-A 2: 符号の数が同じでも、面に散らばる（伏図）か表の 1 本に並ぶ（リスト）かで分ける"""
+    scattered = members(6)
+    in_a_row = [w(f"C{i}", 0.1 + 0.08 * i, 0.3) for i in range(1, 7)]
+    assert s1.content_check("床伏図・梁伏図", scattered)["通った"] is True
+    assert s1.content_check("床伏図・梁伏図", in_a_row)["通った"] is False
+    assert s1.content_check("柱・梁・基礎リスト", in_a_row)["通った"] is True
+    assert s1.content_check("柱・梁・基礎リスト", scattered)["通った"] is None          # 未確認のまま（食い違いにしない）
+    # 通り芯の名前（X1・Y2・XA7）と表題欄の中の図番は数えない
+    grid = [w(t, 0.1 + 0.08 * i, 0.1 + 0.1 * (i % 4)) for i, t in enumerate(("X1", "X2", "Y1", "Y2", "XA7", "Y3"))]
+    assert s1.content_check("床伏図・梁伏図", grid)["並び"]["符号"] == 0
+    number = [w("S011", 0.95, 0.95)]
+    assert s1.content_check("床伏図・梁伏図", number, skip_area=[0.9, 0.9, 1.0, 1.0])["並び"]["符号"] == 0
+
+
+def test_not_read_by_a_partial_word_is_checked_against_a_longer_read_phrase():
+    """監査 T-V2-S1-A 2: 「型枠に関係しない」の部分一致（地質）より長い読む言い回し（基礎伏図）にも合い、中身が伏図の形なら
+    黙って外さず 1-6 へ。中身がその形でなければ外したまま（理由に残す）"""
+    db = s1.load_synonyms()
+    assert s1.shadowed_role("地質対策基礎伏図", db)["役目"] == "基礎伏図"
+    assert s1.shadowed_role("2階梁スリーブ伏図", db) is None             # 「スリーブ」の方が「伏図」より長い
+    plan = {1: block(name="地質対策基礎伏図", number="S-1") + members()}
+    by = {p["page"]: p for p in s1.run_pages("set.pdf", "abcdef123456", plan, {1: SIZE})["pages"]}
+    assert by[1]["役目"] is None and "食い違う" in by[1]["役目の理由"]
+    text = {1: block(name="地質対策基礎伏図", number="S-1") + [w("注記", 0.3, 0.3)]}
+    by = {p["page"]: p for p in s1.run_pages("set.pdf", "abcdef123456", text, {1: SIZE})["pages"]}
+    assert by[1]["役目"] == s1.NOT_READ and "基礎伏図にも合う" in by[1]["役目の理由"]
 
 
 def test_table_headers_are_not_the_title_block():
@@ -407,7 +478,15 @@ def test_split_untitled_figure_whose_lines_join_a_titled_figure_is_part_of_it():
     assert by["2"]["題の無い図"] == "隣の図の一部" and by["2"]["一部とみた図"].endswith("-f1")
     assert (by["2"]["図名"], by["2"]["役目"], by["2"]["役目の状態"]) == ("基礎伏図", "基礎伏図", "確定")
     rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
-    assert rec["状態"] == "確定" and rec["値"]["題の無い図"] == "隣の図の一部" and not out["questions"]
+    # 縮尺が決まらない図どうしを結んだ分け方は、そろいを確かめられないので仮（監査 T-V2-S1-A 3）
+    assert rec["状態"] == "仮" and rec["確かめ"] == "未" and rec["値"]["題の無い図"] == "隣の図の一部" and not out["questions"]
+    # 両方の縮尺が決まって同じなら確定（線のつながりと縮尺の両方で確かめた）
+    known = truth_page([fig(1, (50, 50, 400, 700), title="基礎伏図", kind="plan", state="確定", scale=200, clusters=[(200, 6)],
+                            lines=[(60, 300, 400, 300), (60, 320, 400, 320)]),
+                        fig(2, (400, 50, 800, 700), state="確定", scale=200, clusters=[(200, 4)], lines=joined)])
+    rec = next(r for r in s1.split_figures(known, row("基礎伏図"), "set.pdf", "abcdef123456")["records"]
+               if r["番号"].endswith("f2-split"))
+    assert rec["状態"] == "確定" and rec["確かめ"] == "通った"
     # 線の端の重なりが 1 か所だけなら、つながるとみない（近くて縮尺でも分けられない → 頁ごとに 1 問）
     page = truth_page([fig(1, (50, 50, 400, 700), title="基礎伏図", kind="plan", lines=[(60, 300, 400, 300)]),
                        fig(2, (400, 50, 800, 700), lines=[(400, 300, 401, 300)])])
@@ -435,8 +514,9 @@ def test_split_untitled_figures_that_cannot_be_decided_ask_once_per_page():
     assert len(q) == 1 and q[0]["候補"] == ["図「基礎伏図」の一部", "図「A-A断面」の一部", "別の図（図名を教える）"]
     for n in ("f2", "f3"):
         rec = next(r for r in out["records"] if r["番号"].endswith(f"{n}-split"))
-        assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"]
-    assert next(r for r in out["records"] if r["番号"].endswith("f1-split"))["状態"] == "確定"
+        assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"] and rec["値"]["読む"] is False
+    assert next(r for r in out["records"] if r["番号"].endswith("f1-split"))["状態"] == "仮"     # 寸法の組が無い
+    assert [f["読む"] for f in out["figures"]] == [True, False, False, True]
     # 頁の役目が決まらない頁は、題の無い図を聞かず（頁の役目の問いが先）、記録は不明のまま残す
     none = s1.split_figures(page, row(None), "set.pdf", "abcdef123456")
     assert not none["questions"]
@@ -452,9 +532,15 @@ def test_split_untitled_figure_far_from_titled_figures_is_another_figure_provisi
     assert item["題の無い図"] == "別の図（仮）" and item["役目の状態"] == "仮" and not out["questions"]
     rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
     assert rec["状態"] == "仮" and "図名の読み落とし" in rec["理由"]
-    # 図が 1 枚だけの頁は確かめない
-    single = s1.split_figures(truth_page([fig(1, (50, 50, 300, 300))]), row("基礎伏図"), "set.pdf", "abcdef123456")
-    assert single["figures"][0]["題の無い図"] is None
+    # 図が 1 枚だけの頁の題の無い図は、頁の図名の図（監査 T-V2-S1-A 3: 確かめの外に置かない）
+    single = s1.split_figures(truth_page([fig(1, (50, 50, 300, 300))]), dict(row("基礎伏図"), 図名="基礎伏図"),
+                              "set.pdf", "abcdef123456")
+    item = single["figures"][0]
+    assert item["題の無い図"] == "頁の図（1 枚）" and item["図名"] == "基礎伏図"
+    assert item["図名の出どころ"] == "頁の図名（頁の図は 1 枚）" and item["役目の出どころ"].startswith("頁の図名")
+    # 寸法の組が無いので、そろいは確かめられない → 仮（「通った」にしない）
+    rec = next(r for r in single["records"] if r["番号"].endswith("f1-split"))
+    assert rec["状態"] == "仮" and rec["確かめ"] == "未"
 
 
 def test_split_scales_that_do_not_agree_ask_where_the_figure_splits():
@@ -466,6 +552,7 @@ def test_split_scales_that_do_not_agree_ask_where_the_figure_splits():
     assert len(q) == 1 and "1/200" in q[0]["問い"] and "1/50" in q[0]["問い"]
     rec = next(r for r in out["records"] if r["番号"].endswith("f1-split"))
     assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"]
+    assert item["読む"] is False and item["答え待ち"] == q[0]["番号"]        # 答えが来るまで読まない（監査 3）
     # 弱い組（MIN_PAIRS 種未満）や 3% の中の組はそろいを崩さない
     # 一番強い組の半分に届かない組（読み違えた対の残り）・縮尺が 15% より近い組（線の長さの読みの誤差）も同じ
     for clusters in ([(200, 5), (50, 2)], [(200, 5), (202, 4)], [(250, 16), (357, 4)], [(400, 5), (383, 3)]):
@@ -506,6 +593,24 @@ def test_split_page_without_detected_figures_asks_once():
     assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"]
     # 役目の決まらない頁は境目を聞かない（先に役目の問い）
     assert not s1.split_figures(page, row(None), "set.pdf", "abcdef123456")["questions"]
+    assert q[0]["入力の型"] == "I2"
+
+
+def test_split_page_with_no_figures_asks_instead_of_passing():
+    """監査 T-V2-S1-A 3: 図の一覧が空の読む頁を、問い無しで抜けさせない"""
+    out = s1.split_figures(truth_page([]), row("断面図"), "set.pdf", "abcdef123456")
+    assert [q["番号"].rsplit("-", 1)[-1] for q in out["questions"]] == ["split"]
+    rec = next(r for r in out["records"] if r["番号"].endswith("p1-split"))
+    assert rec["状態"] == "不明" and rec["確かめ"] == "通らない" and rec["値"]["図"] == 0
+
+
+def test_touches_counts_distinct_contacts_by_real_distance():
+    """監査 T-V2-S1-A 3: 同じ接点に集まる線の端は 1 つ。格子の隣のます（CONNECT_PT より遠い）はつながらない"""
+    a = fig(1, (0, 0, 100, 100), lines=[(10, 50, 100, 50), (10, 60, 100, 50), (10, 70, 100, 50)])
+    b = fig(2, (100, 0, 200, 100), lines=[(100, 50, 190, 50)])
+    assert s1._touches(a, b) == 1
+    far = fig(3, (100, 0, 200, 100), lines=[(100 + 2.5 * s1.CONNECT_PT, 50, 190, 50)])
+    assert s1._touches(a, far) == 0
 
 
 def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
@@ -518,7 +623,8 @@ def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
     by = {p["page"]: p for p in result["pages"]}
     counts = result["summary"]["figures"]
     assert counts["全部"] == 2 and counts["外したキープラン"] == 1 and "縮尺 仮（表題欄）" not in counts
-    assert counts["役目 頁から（仮）"] == 1 and counts["題の無い図"] == 0
+    # 頁 1 の図は 1 枚（題が無い）→ 頁の図名の図。頁 6（仮設計画図）は辞書に無いので役目は頁から仮
+    assert counts["題の無い図 頁の図（1 枚）"] >= 1 and counts["題の無い図"] == 0
     assert [f["読む"] for f in by[1]["図"]] == [True]
     if by[6]["役目"] == s1.NOT_READ:
         assert by[6]["図"] == [] and counts["読む頁の図"] == 1
