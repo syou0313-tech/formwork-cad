@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 06:55:05　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: halt
+最終確認: 2026-12-01 07:00:03　幹: 動いている・formwork-audit: running・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: empty
 
 ## 完成の条件ごとの作業
 
@@ -53,7 +53,7 @@
 | T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
-| T-V2-P3 | P1 | formwork-v2prep | blocked | 先回り（Codex）: S3 のリストの読みの部品を別の枝で先に作る（3-1〜3-5） | T-V2-S1 | ― |  |
+| T-V2-P3 | P1 | formwork-v2prep | ready | 先回り（Codex）: S3 のリストの読みの部品を別の枝で先に作る（3-1〜3-5） | T-V2-S1 | ― |  |
 | T-M1 | P1 | trunk | assigned | 図面を読む AI を Claude Fable 5.1 → 5.2 に替える（翔さんの決定・約 2 割安い） | ― | ― |  |
 | T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | S13 | ― |  |
 | T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6 | ― |  |
@@ -114,12 +114,9 @@
 | S21 | P3 | formwork-test-speed | deferred | promptfoo（AI への指示文の試験道具）を、今の黄金の図の組の採点と重ねずに使えるかの試し | ― | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
 
-## 要対応
-
-- T-V2-P3 先回り（Codex）: S3 のリストの読みの部品を別の枝で先に作る（3-1〜3-5）: 問いで止まった（報告の先頭の問いを読む）
-
 ## 渡さなかった理由
 
 - formwork-guard: halt のため渡さない
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
-- formwork-v2prep: halt のため渡さない
+- T-V2-P3: 実行中の作業とファイルが重なるので待つ
+- formwork-v2prep: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-P3）
