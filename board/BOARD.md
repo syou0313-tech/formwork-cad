@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 01:30:05　幹: 動いている・formwork-guard: halt・formwork-test-speed: empty
+最終確認: 2026-12-01 01:35:04　幹: 動いている・formwork-guard: halt・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2 | T-V2-S0 | T-R1・T-M1・T-V2-S1・T-V2-S2 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-V2-S0 | T-V2-S1 | T-R1・T-M1・T-V2-S2 |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20 | ― | T-C6・T-C9・T-M1 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
@@ -20,8 +20,8 @@
 | T-P0-clean | P0 | trunk | done | 順 0 の片付け：旧版 206 件の削除 | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh deleted206 → 削除候補 206 件のうち main に残る物 11 件 |
 | S10 | P0 | formwork-test-speed | done | 順 0 の後の積算の精度の測り直し（2 案件・4 つの数字） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S10.md／枝 codex/test-speed の先端  |
 | S11 | P0 | formwork-test-speed | done | 部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡） | S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端  |
-| T-V2-S0 | P0 | trunk | assigned | 読取のハーネス v2: S0 受付と実寸化（AI なし） | ― | ― |  |
-| T-V2-S1 | P0 | trunk | ready | 読取のハーネス v2: S1 頁の役目（図名の同義語データベース・図の分け方・階・版） | T-V2-S0 | ― |  |
+| T-V2-S0 | P0 | trunk | done | 読取のハーネス v2: S0 受付と実寸化（AI なし） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0 → 幹の記録 /home/syou/.claude/ |
+| T-V2-S1 | P0 | trunk | assigned | 読取のハーネス v2: S1 頁の役目（図名の同義語データベース・図の分け方・階・版） | T-V2-S0 | ― |  |
 | T-V2-S2 | P0 | trunk | ready | 読取のハーネス v2: S2 土台（通り芯 → 工区 → 高さの基準・凡例）を AI なしで | T-V2-S1 | ― |  |
 | T-W5 | P1 | trunk | done | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/auto |
 | T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |

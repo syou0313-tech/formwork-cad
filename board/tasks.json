@@ -2147,13 +2147,15 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0",
    "added": "2026-12-01 資料作りの会話（決定 30）",
    "order": 2.205,
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-12-01 00:50:04"
+   "assigned_at": "2026-12-01 00:50:04",
+   "done_at": "2026-12-01 01:35:04",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-V2-S0.txt の commit 67433f2f が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "id": "T-V2-S1",
@@ -2176,11 +2178,13 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S1",
    "added": "2026-12-01 資料作りの会話（決定 30）",
-   "order": 2.20501
+   "order": 2.20501,
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-12-01 01:35:04"
   },
   {
    "id": "T-V2-S2",
