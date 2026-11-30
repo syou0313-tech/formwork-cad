@@ -7,6 +7,7 @@ import pytest
 from reportlab.pdfgen import canvas
 
 from src.services.reading import figure_reading as fr
+from src.services.reading import estimator_role as role
 from src.services.reading import sections
 
 PAGE = (595.0, 842.0)
@@ -172,7 +173,7 @@ def test_reader_asks_in_the_figures_own_terms(kind, system, expected):
     base = {"figure_kind": kind, "image": b"png", "image_size": (10, 10), "grid": "X1-X2", "page": 1}
     asyncio.run(reader(stage="enumerate", **base))
     asyncio.run(reader(stage="measure", shapes=[{"id": "s1", "seen": "x"}], **base))
-    assert all(call["system_prompt"].startswith(system) for call in service.calls)
+    assert all(call["system_prompt"].startswith(role.head(kind) + system) for call in service.calls)
     enum = set(service.calls[1]["response_schema"]["properties"]["shapes"]["items"]["properties"]["kind"]["enum"])
     assert expected <= enum and {"column", "other", "unknown"} <= enum
     assert not (enum - expected - {"column", "other", "unknown"})

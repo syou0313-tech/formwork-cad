@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     # 梁で囲まれた区画ごとの床の有無（吹抜け・階段）と、符号の書かれていない壁を、AI に 1 回で聞く。
     # 止めると、区画はすべて床板になり、符号の無い壁は読まない
     LABEL_READING_REGION_CHECK: bool = True
+    # 図ごとの読み（断面・詳細図・軸組図）の指示に、積算士の役と判断表の行を入れる図の種類（板 T-P1・reading/estimator_role.py）。
+    # カンマ区切り（section,detail,elevation）・all・空。2026-11-30 に黄金の図の組で前の指示と比べ、3 種類とも
+    # 良くならなかった（正しく 21→20・黙って落とした 1,615→1,664・誤って言い切った 2→7）ので、既定は入れない
+    READING_ESTIMATOR_ROLE_KINDS: str = ""
     # AI の応答を受け取っている間、この秒数ごとに経過を進捗へ書く。
     # 画面は進捗が 5 分変わらないと「詰まっている可能性」と表示するので、それより十分短くする。0 以下で止める
     AI_PROGRESS_NOTE_INTERVAL_SECONDS: int = 30

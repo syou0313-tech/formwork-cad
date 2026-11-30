@@ -465,7 +465,7 @@ async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: 
                 if figure.get("status") == "read":
                     result["readings"].append({"page": page, "title": figure["title"], "kind": figure["kind"],
                                                "knowledge_version": _knowledge.VERSION,
-                                               "prompt_version": _role.VERSION})
+                                               "prompt_version": _role.sent_version(figure["kind"])})
             for key in ("candidates", "questions", "excluded"):
                 result[key].extend({**item, "page": page} for item in read[key])
     return result
@@ -499,7 +499,7 @@ def _compact(read: dict[str, Any], drawing_id, floor_id, at: str) -> dict[str, A
     entry: dict[str, Any] = {
         "drawing_id": str(drawing_id) if drawing_id else None, "floor_id": str(floor_id) if floor_id else None,
         "page": read["page"], "at": at, "version": read["version"], "reader": figure_reading.READER_VERSION,
-        "knowledge": read["knowledge"], "prompt_version": _role.VERSION, "status": read["status"],
+        "knowledge": read["knowledge"], "prompt_version": _role.sent_versions(), "status": read["status"],
         **({"reason": read["reason"]} if read.get("reason") else {}),
         "figures": [{key: value for key, value in figure.items() if key != "grid_status"}
                     for figure in read["figures"]],

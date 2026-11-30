@@ -418,3 +418,7 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-29T22:40:27	tb1ends2	c97c6cb	dirty	4	6.2	
 2026-11-29T22:41:05	tb1ends3	c97c6cb	dirty	1	16.7	1 failed, 117 passed, 2 warnings in 10.18s
 2026-11-29T22:41:42	tb1ends4	c97c6cb	dirty	0	16.5	268 passed, 2 warnings in 10.04s
+2026-11-30T02:49:22	tp1-role	0b4231b	dirty	0	17.2	130 passed, 1 skipped, 2 warnings in 12.02s
+2026-11-30T03:03:43	tp1-off	0f0008c	dirty	4	6.2	
+2026-11-30T03:04:10	tp1-off	0f0008c	dirty	1	6.9	1 failed, 11 passed, 1 skipped, 2 warnings in 0.68s
+2026-11-30T03:04:53	tp1-off	0f0008c	dirty	0	17.7	100 passed, 1 skipped, 15 xfailed, 2 warnings in 12.60s
