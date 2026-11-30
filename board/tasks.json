@@ -1837,6 +1837,33 @@
    "assigned_at": "2026-11-30 10:40:02",
    "done_at": "2026-11-30 10:55:02",
    "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-D1.txt の commit 4ba2d3d8 が作業の枝に入っていて、割り当て後の道具の測定がある"
+  },
+  {
+   "id": "T-D2",
+   "lane": "trunk",
+   "priority": "P1",
+   "title": "岐阜の基礎梁の残り 15 本: 製品の読みを直す（XA3a の台・小さな伏図の特記・小梁の端・EV ピット脇の Fb210A）",
+   "purpose": "T-D1（第 196 回）の判断を受けて、資料作りの会話が期待値を v3.2（ER-FBM-07・08）・基礎柱 v2 にした。T-D0 の記録で比べ直すと面積の合う本数は 114／129。残り 15 本は製品の読みの直しで合う見込み（T-D1 の README の「製品の直し」3 件と、v3.2 で出た 1 件）。",
+   "steps": [
+    "(0) 比べ方は T-D1 と同じ（product_vs_expected.py・棚の kisobari-v2/kisobari_rows.csv は v3.2）",
+    "(1) 型 C（5 本・+1.77〜+2.97）: XA3a の塗りの四角（寸法の無い RC の台）を、図から計った大きさの仮の支えとして読む",
+    "(2) 型 D-1（FG5 XA1・−1.09）: 1 枚の伏図に載る小さな伏図（放流施設（西））の特記を、その図の区画にだけ当てる（描き方の知識 59）",
+    "(3) 型 D-2（FB2 YA5 XA9〜XA8・+0.52）: 基礎小梁の端を、当たる梁の面で止める（FB235A が FB2 を突き抜けている）",
+    "(4) 型 E（新・6 本）: Fb210A（0.60×2.10＝1.26㎡＞1.0）の端が取り付く FB2 の 6 行（YA3・YA4 の XA9〜XA8・XA5〜XA4 は EV ピット脇の 4 本、YA5・YA6 の XA3〜XA2 は FX-05）で、製品は欠除していない（+0.87／+1.74）。製品がこの Fb210A を部材として読んでいるかを確かめ、読んでいなければ読む（ER-FBM-08 は確定）。FG4 XA10・XA9 の +0.09（T-D1 の未確認）も同じ時に",
+    "(5) board-done-T-D2.txt の 2 行目に「測定: 岐阜 基礎梁 面積 114 → x／129」"
+   ],
+   "done_criteria": "4 つの型の製品の直しが試験つきで入り、取り込み直しの測定がある",
+   "verify": "board-done の commit が作業の枝に入り、割り当て後の測定がある",
+   "files": [],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-D2",
+   "added": "2026-11-30 資料作りの会話",
+   "order": 2.2060305
   }
  ]
 }
