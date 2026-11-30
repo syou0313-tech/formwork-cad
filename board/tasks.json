@@ -2012,6 +2012,39 @@
    "order": 2.303,
    "queue_file": "27-G26.md",
    "assigned_at": "2026-11-30 13:05:04"
+  },
+  {
+   "id": "T-M1",
+   "lane": "trunk",
+   "priority": "P1",
+   "title": "図面を読む AI を Claude Fable 5.1 → 5.2 に替える（翔さんの決定・約 2 割安い）",
+   "purpose": "2026-11-30 翔さん「フェーブル 5.2 でいいよ」。製品の読みは ANTHROPIC_MODEL_PRO＝claude-fable-5-1（入力 10・出力 50 米ドル／100 万トークン）。5.2 は 8・40 で約 2 割安い（製品の料金表 ai_spend.py にある単価）。今日の AI の実費は約 37 米ドル／日。切り替えは決定で、比べて採否を決める作業ではない。",
+   "steps": [
+    "(1) claude-fable-5-1 を使っている所を全部 claude-fable-5-2 にする: backend/src/config.py の ANTHROPIC_MODEL_PRO と出力トークンの上限の注記、local_trial_contract.py・local_trial_policy.py の固定の名前、料金の表の参照。環境変数（.env・docker-compose・公開環境の設定）で上書きしていないかも確かめる（キーの値は見ない・出さない）",
+    "(2) 5.2 の出力トークンの上限など、5.1 と違う所を公式の文書で確かめて合わせる",
+    "(3) 対象の試験を通し、黄金の図の組（truth-v3）と岐阜・イエローハットを 1 回ずつ実際の AI で流して、切り替えの後の基準を記録する（費用の実額も）。前の記録と比べる時は同じ正解の版どうし",
+    "(4) 読みが大きく悪くなった時（正しく読めた数が半分以下など）は、戻さずに記録して翔さんに知らせる（決定は翔さん）",
+    "済んだら board-done-T-M1.txt の 1 行目に commit、2 行目に「測定: 黄金の図の組（truth-v3）正しく x・黙って x・誤って x・1 回の費用 x 米ドル／岐阜 基礎梁 面積 x／129」"
+   ],
+   "done_criteria": "製品の既定のモデルが claude-fable-5-2 で、切り替えの後の基準の測定がある",
+   "verify": "board-done の commit が作業の枝に入り、割り当て後の測定がある",
+   "files": [
+    "backend/src/config.py",
+    "backend/src/services/local_trial_contract.py",
+    "backend/src/services/local_trial_policy.py",
+    "backend/src/services/ai_spend.py",
+    "backend/tests/**"
+   ],
+   "deps": [],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M1",
+   "added": "2026-11-30 資料作りの会話（翔さんの決定「フェーブル 5.2 でいいよ」）",
+   "order": 2.2060307999999997
   }
  ]
 }
