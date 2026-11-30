@@ -37,6 +37,7 @@ from src.services.drawing_text_reading import (
     beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets,
     WORD_PUNCT, odd_symbol_form, split_top_value, strip_brackets, symbol_word,
 )
+from src.services.beam_end_trim import trim_dangling_ends
 from src.services.member_schedule_service import STEEL_TYPE, is_small_beam_symbol, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
@@ -1116,6 +1117,11 @@ class LabelAnchoredExtractionService:
                 base["length_m"] = round(high_w - low_w, 2)
                 along_world = (low_w + high_w) / 2
                 base["confidence"] = min(base["confidence"], 0.5)
+                # 通り芯に付かなかった端（実寸の低い側・高い側。Y は画像の上が実寸の高い側）。支えを越えた端を止めるのに使う
+                # （ER-DRW-37）。両端が同じ通り芯に付いた時は、どちらも付いていないとみなす
+                same = first is not None and last is not None
+                free = (first is None or same, last is None or same)
+                base["_free_ends"] = free if to_world_along(start) <= to_world_along(end) else free[::-1]
             # 梁・壁の芯の線分（実寸）。床板の区画を求めるのに使う
             base["_segment"] = Segment(direction, across_world, low_w, high_w)
             if direction == "X":
@@ -1201,6 +1207,7 @@ class LabelAnchoredExtractionService:
                 continue
             snap_label = (label if member_type in LABEL_SNAP_TYPES and not is_small_beam_symbol(label.symbol)
                           else None)
+            base["_kind"] = kind
             if not place_line(base, a, b, snap_label):
                 unplaced.append(label)
                 continue
@@ -1218,6 +1225,9 @@ class LabelAnchoredExtractionService:
                     base["input_evidence"]["unresolved_fields"].append("level.special")
                     beam_tops_special += 1
             members.append(base)
+
+        # 通り芯に付かなかった梁の端が何にも載らず支えを越えていれば、最後に横切った支えで止める（ER-DRW-37）
+        beam_ends_trimmed = trim_dangling_ends(members, columns)
 
         # --- 床板: 梁で囲まれた区画から作る（符号の無い区画は注記の既定の符号） ---
         # 区画を仕切るのは梁だけ（壁は床板の下にあり、梁の無い所では床板を切らない）
@@ -1250,6 +1260,8 @@ class LabelAnchoredExtractionService:
                                      else "failed" if wall_info["region_requests"] else "off")
         for member in members:
             member.pop("_segment", None)
+            member.pop("_free_ends", None)
+            member.pop("_kind", None)
         slab_info = self._slabs_from_bays(
             bays, bay_boxes, bay_kinds, slab_labels, members, unplaced, words, plan_notes,
             to_world=(world_x, world_y), size=image_size)
@@ -1304,6 +1316,8 @@ class LabelAnchoredExtractionService:
             # 支えの通り芯にした本数。flags は決めずに今の AI の読みのまま置いた本数（旗の種類ごと）
             "beam_ends_by_label": {"decided": beam_ends_decided, "changed": beam_ends_changed,
                                    "flags": dict(sorted(beam_end_flags.items()))},
+            # 通り芯に付かなかった端が何にも載らず、最後に横切った支えの芯で止めた梁の端（ER-DRW-37・読んだ端を残す）
+            "beam_ends_trimmed": {"count": len(beam_ends_trimmed), "ends": beam_ends_trimmed[:100]},
             "default_levels": default_levels,
             # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
             "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}

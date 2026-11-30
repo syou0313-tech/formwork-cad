@@ -1445,6 +1445,31 @@ class TestBeamCoreFromLabel:
         assert beams["FB1"]["grid_y"] == "Y1" and beams["FB1"]["relative_y"] == 0.0, "大文字の B の基礎梁は置く"
         assert result["label_reading"]["beams_on_grid_by_label"] == 1
 
+    async def test_small_beam_read_past_the_girder_it_meets_stops_at_that_girder(self):
+        # ER-DRW-37（板 T-D2 の (3)・岐阜の FB235A と同じ種類）: 通り芯の間の小梁 b1 を、AI が Y1 から Y2 の大梁 G1 を
+        # 越えて 37 画素（1.55m）上まで読んだ。上の端は何にも載らないので、横切った G1（Y2）の芯で止める
+        words = [w for w in plan_words() if w["text"] != "G1"] + [word("G1", 400, Y2_PX - 8)]
+        ai = FakeAI(answers={"G1": {"t": "GIR", "d": "X", "a": [0.3, Y2_PX / HEIGHT], "b": [0.5, Y2_PX / HEIGHT]},
+                             "b1": {"t": "BEM", "d": "Y", "a": [0.4, Y1_PX / HEIGHT], "b": [0.4, 420 / HEIGHT]}})
+        result = await self.extract(ai, words, SCHEDULE)
+        small = next(m for m in result["members"] if m["name"] == "b1")
+        assert small["length_m"] == 6.0, "Y1 から Y2 の大梁の芯まで（読んだ長さ 7.56m）"
+        trimmed = small["input_evidence"]["end_trimmed"]
+        assert trimmed["rule"] == "ER-DRW-37" and [e["end"] for e in trimmed["ends"]] == ["end"]
+        assert trimmed["ends"][0]["read_m"] - trimmed["ends"][0]["to_m"] == pytest.approx((Y2_PX - 420) * MM_PER_PIXEL / 1000, abs=1e-3)
+        assert result["label_reading"]["beam_ends_trimmed"]["count"] == 1
+        assert not any(key.startswith("_") for m in result["members"] for key in m), "途中の印を残さない"
+
+    async def test_small_beam_read_to_the_face_of_the_girder_is_kept(self):
+        # 同じ形で、AI が G1 の面（芯の 7 画素＝0.29m 手前・通り芯の吸着の幅 6 画素の外）で端を読んだ時は読みどおり（止めない）
+        words = [w for w in plan_words() if w["text"] != "G1"] + [word("G1", 400, Y2_PX - 8)]
+        ai = FakeAI(answers={"G1": {"t": "GIR", "d": "X", "a": [0.3, Y2_PX / HEIGHT], "b": [0.5, Y2_PX / HEIGHT]},
+                             "b1": {"t": "BEM", "d": "Y", "a": [0.4, Y1_PX / HEIGHT], "b": [0.4, (Y2_PX + 7) / HEIGHT]}})
+        result = await self.extract(ai, words, SCHEDULE)
+        small = next(m for m in result["members"] if m["name"] == "b1")
+        assert "end_trimmed" not in small["input_evidence"]
+        assert result["label_reading"]["beam_ends_trimmed"] == {"count": 0, "ends": []}
+
 
 GRID_PAIR = [GridLine("Y1", 100.0, 0.0, True), GridLine("Y2", 130.0, 1.26, True)]
 

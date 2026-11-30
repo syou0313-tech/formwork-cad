@@ -428,3 +428,11 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T03:35:36	tp1-cues	f0e6d38	dirty	0	16.4	95 passed, 1 skipped, 2 warnings in 8.89s
 2026-11-30T03:46:14	tp1rel	ee74dcb	dirty	1	10.6	1 failed, 6 passed, 2 warnings in 1.30s
 2026-11-30T03:46:55	tp1rel	ee74dcb	dirty	0	18.3	106 passed, 1 skipped, 2 warnings in 10.27s
+2026-11-30T03:56:41	gate9fade	757996b	clean	4	8.9	
+2026-11-30T03:57:12	gate9fade	757996b	clean	0	12.6	95 passed, 2 warnings in 4.76s
+2026-11-30T04:05:04	td2trim	757996b	dirty	1	20.6	1 failed, 109 passed, 2 warnings in 13.10s
+2026-11-30T04:12:32	td2trim	757996b	dirty	4	8.8	
+2026-11-30T04:13:22	td2trim	757996b	dirty	0	23.9	311 passed, 2 warnings in 13.97s
+2026-11-30T04:15:58	td2rules	757996b	dirty	1	10.9	1 failed, 27 passed, 1 skipped, 2 warnings in 2.80s
+2026-11-30T04:16:57	td2rules	757996b	dirty	1	9.0	1 failed, 19 passed, 1 skipped, 2 warnings in 0.43s
+2026-11-30T04:18:17	td2rules	757996b	dirty	0	24.3	173 passed, 1 skipped, 2 warnings in 14.90s
