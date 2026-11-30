@@ -9,8 +9,8 @@
 | 1-3 図の分け方の確かめ | 設計書 v2.51 の 1-3（分けるのは S0 の 0-4c・キープランも S0 の ④ で塊にした）。図ごとに図名と役目を付ける（図の題を辞書で引く・題の無い図は頁の役目を仮に）。1 枚の図の中に、一番強い組の半分以上の数字の種類がある 2 つ目の寸法の組があり、縮尺が 15% 以上離れれば分け方が違うとみて人に「1 枚の図ですか」。図を検出できない頁は頁ごとに 1 問。題の無い図は、線の端が図名の付いた図の線とつながれば隣の図の一部（その図名と役目）、近くの図名の付いた図と縮尺が違えば別の図、近くに図名の付いた図が無ければ別の図（仮）、どれでも決まらなければ頁ごとに 1 問（図名の数だけの候補と「別の図」） | D25・D2 | 違う時と図を検出できない頁は人に「ここで分かれていますか」 |
 | 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階 | D26・D24 | 伏図に階が無い時は図番の並びから候補を出して人に聞く（仮にしない） |
 | 1-5 版 | 同じ図番が 2 枚以上なら日付の新しい物、無ければ版の記号の並び。外した版は記録 | D27 | 比べられない時だけ人に聞く |
-| 1-6 辞書に無い図名 | Q2（judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮 | D14・D18・D24 | 「不明」・図番の並びと食い違う答えは人に聞く |
-| 1-7 審査 | 伏図の無い階・リストの無い組・同じ階の伏図が 2 枚をプログラムが数で挙げる。Q12（reviewer）の指摘はプログラムが数で確かめる | D6・D38 | 確かめられない指摘は捨てずに人への問い |
+| 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮 | D14・D18・D24 | 「不明」・図番の並びと食い違う答えは人に聞く |
+| 1-7 審査 | 伏図の無い階・リストの無い組・同じ階の伏図が 2 枚をプログラムが数で挙げる。Q12（reviewer・実際の AI は ai_roles.make_reviewer）の指摘はプログラムが数で確かめる | D6・D38 | 確かめられない指摘は捨てずに人への問い |
 | 1-8 記録 | 1 件ごとに record_schema.json の形（段 S1） | D16 | 埋まらない欄は「不明」 |
 | 1-門 出口の門 | 行き先の無い頁 0 を x／y で測り、割合が EXIT_MIN_RATIO 未満か、仮と人に聞く頁が EXIT_MAX_OPEN を超えたら「進めない」。決まらない理由ごとの数を原因の候補に。Q12 には門の数も見せる | D55・D38・D6・D16・D20 | 進めない時は上流から原因を調べる |
 
@@ -32,17 +32,16 @@ from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-2"   # 2: 1-3 図の分け方の確かめ（設計書 v2.48）
+VERSION = "harness-v2-s1-3"   # 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 STAGE = "S1"
 SYNONYMS_PATH = Path(__file__).with_name("s1_synonyms.json")
 
-# 設計書 prompts/Q2.json・Q12.json の写し（版 v2.43）。型に無い問いは作らない（D14）
-Q2_CHOICES = ["基礎伏図", "床伏図・梁伏図", "柱・梁・基礎リスト", "断面図", "軸組図", "詳細図", "工区図", "特記仕様",
-              "型枠に関係しない", "不明"]
-Q2_PROMPT = "この頁は次のどれですか。表題欄の図名と、頁全体の描かれ方から 1 つ選んでください。"
-Q12_PROMPT = ("あなたは型枠の積算士です。次の表は、頁の役目 の段の結果です。\n積算として「ありえない」所を挙げてください。"
-              "挙げる時は、どの行のどの数字が、どの決まりか検算とどう合わないかを書きます。\n理由を数字で示せない物は挙げないでください。"
-              "ありえない所が無ければ空の一覧を返します。")
+# 設計書 prompts/Q2.json・Q12.json の写し（この置き場の prompts/・版 v2.51）。型に無い問いは作らない（D14）
+_Q2 = json.loads((Path(__file__).with_name("prompts") / "Q2.json").read_text(encoding="utf-8"))
+_Q12 = json.loads((Path(__file__).with_name("prompts") / "Q12.json").read_text(encoding="utf-8"))
+Q2_CHOICES = list(_Q2["choices"])
+Q2_PROMPT = _Q2["prompt"]
+Q12_PROMPT = _Q12["prompt"].replace("{段の名前}", "頁の役目")
 PLAN_ROLES = ("基礎伏図", "床伏図・梁伏図")
 NOT_READ = "型枠に関係しない"
 
@@ -940,11 +939,17 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
     facts = review_facts(pages)
     gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open)
     review_ai: list[dict[str, Any]] = []
+    review_error = None
     if reviewer is not None:
         table = [{k: row[k] for k in ("page", "図名", "図番", "役目", "役目の状態", "階", "使う")} for row in pages]
         answer = reviewer({"型": "Q12", "役": "審査役", "問い": Q12_PROMPT, "表": table,
                            "門の数": {k: gate[k] for k in ("条件", "決まった", "全部", "割合", "仮", "人に聞く", "手拾い")}})
         ai_calls += 1
+        review_error = (answer or {}).get("失敗")
+        if review_error:
+            # 審査役が答えなかった（AI の失敗・止めた）。審査が無かった事を捨てずに記録に残す（D16）
+            records.append(record(f"S1-{tag}-review-ai", f"{name} の審査役（Q12）", None, "不明", "AI:Q12", ["D38", "D16"],
+                                  f"審査役の答えが得られない（{review_error}）", f"{name}（全体）", check="通らない"))
         kinds = {f["何"] for f in facts}
         for point in (answer or {}).get("ありえない", []):
             ok = point.get("合わない相手") in kinds
@@ -974,7 +979,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                               for k in ("表題欄", "図面リスト", "頁の端の一番大きい図名", "頁の中の一番大きい図名", None)},
                "plans": len(plan_rows), "plans_with_floor": sum(1 for row in plan_rows if row["階"]),
                "versions_dropped": len(versions["外した"]), "versions_asked": len(versions["聞く"]),
-               "review_findings": len(facts), "questions": len(questions),
+               "review_findings": len(facts), "review_ai_points": len(review_ai), "review_ai_error": review_error,
+               "questions": len(questions),
                "gate": {k: gate[k] for k in ("決まった", "全部", "割合", "仮", "人に聞く", "進める", "原因の候補")},
                "roles": {role: sum(1 for row in decided if row["役目"] == role) for role in Q2_CHOICES[:-1]},
                "figures": figure_counts}

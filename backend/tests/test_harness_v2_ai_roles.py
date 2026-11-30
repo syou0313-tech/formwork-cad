@@ -1,0 +1,154 @@
+"""読取のハーネス v2 の AI の口（Q2 判断する役・Q12 審査役・板 T-V2-S1 の 1-6・1-7）。外の AI は使わない（偽の AI）。"""
+import io
+import json
+from decimal import Decimal
+
+import httpx
+import pytest
+from PIL import Image
+
+from src.services.anthropic_service import AnthropicService
+from src.services.harness_v2 import ai_roles
+from src.services.harness_v2 import s1_page_roles as s1
+
+SIZE = (1000.0, 700.0)
+
+
+class FakeService:
+    """AnthropicService と同じ口。spend（台帳）があれば取り置きと使用量の精算をする"""
+
+    def __init__(self, answers, model="claude-fable-5-1"):
+        self.answers = list(answers)
+        self.calls = []
+        self.spend = None
+        self.model = model
+
+    async def analyze_with_prompt(self, image_data, system_prompt, user_prompt, use_pro=True, response_schema=None,
+                                  mime_type="image/png"):
+        self.calls.append({"image": image_data, "system": system_prompt, "user": user_prompt, "schema": response_schema})
+        answer = self.answers.pop(0)
+        if answer is None:
+            return {"success": False, "error_code": "E_AI_PARSE", "error": "壊れた答え"}
+        attempt = await self.spend.reserve(self.model, Decimal(1))
+        await attempt.settle({"input_tokens": 10_000, "output_tokens": 1_000})
+        return {**answer, "success": True, "model_used": self.model, "raw_response": "x", "model_fallback": False}
+
+
+def _service(answers):
+    service = FakeService(answers)
+    ledger = ai_roles.AiLedger()
+    service.spend = ledger
+    return service, ledger
+
+
+def _page_image(page):
+    return Image.new("RGB", (2000, 1400), "white")
+
+
+def _request(page=3, area=(800.0, 600.0, 990.0, 690.0)):
+    return {"型": "Q2", "頁": page, "図名": "構造概要", "表題欄の範囲": list(area) if area else None}
+
+
+def test_judge_sends_the_spec_prompt_with_thumbnail_and_title_block():
+    service, ledger = _service([{"役目": "特記仕様", "図名の文字": "構造概要", "根拠": "右の表題欄 (120,40)"}])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    answer = judge(_request())
+    assert answer["役目"] == "特記仕様"
+    call = service.calls[0]
+    # 役の頭 → COMMON → 積算の考え方（D44）
+    assert call["system"].startswith("あなたの役は「判断する役」です。")
+    assert "決めるのはプログラムで" in call["system"] and "積算の考え方" not in call["system"].split("\n")[0]
+    assert "符号は、同じ形" in call["system"]
+    assert s1.Q2_PROMPT in call["user"] and "左が頁全体の縮小図、右が表題欄の切り出し" in call["user"]
+    assert call["schema"]["properties"]["役目"]["enum"] == s1.Q2_CHOICES
+    with Image.open(io.BytesIO(call["image"])) as image:
+        assert image.width > ai_roles.THUMB_LONG_SIDE   # 縮小図の右に切り出しが付いた
+        assert max(image.size) <= ai_roles.THUMB_LONG_SIDE + 16 + ai_roles.CROP_LONG_SIDE
+    # 実額: 1 万 + 千 トークン × fable-5-1（10・50 米ドル／100 万）= 0.15
+    assert ledger.spent == Decimal("0.15")
+    assert ledger.calls[0]["成功"] and ledger.calls[0]["米ドル"] == "0.15" and ledger.calls[0]["モデル"] == "claude-fable-5-1"
+
+
+def test_judge_without_title_block_sends_only_the_thumbnail_and_says_so():
+    service, ledger = _service([{"役目": "不明", "図名の文字": "", "根拠": "読めない"}])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    judge(_request(area=None))
+    call = service.calls[0]
+    assert "切り出しはありません" in call["user"]
+    with Image.open(io.BytesIO(call["image"])) as image:
+        assert max(image.size) == ai_roles.THUMB_LONG_SIDE
+
+
+def test_two_failures_in_a_row_stop_the_calls_and_answer_unknown():
+    service, ledger = _service([None, None, {"役目": "詳細図", "図名の文字": "", "根拠": ""}])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {p: SIZE for p in (1, 2, 3)})
+    answers = [judge(_request(page=p)) for p in (1, 2, 3)]
+    assert [a["役目"] for a in answers] == ["不明", "不明", "不明"]
+    assert len(service.calls) == 2                     # 3 つ目は呼んでいない
+    assert ledger.stopped and "続けて 2 回失敗" in ledger.stopped
+    assert ledger.summary()["呼ばなかった問い"] == 1 and ledger.summary()["失敗"] == 3
+
+
+def test_one_failure_then_success_does_not_stop():
+    service, ledger = _service([None, {"役目": "詳細図", "図名の文字": "", "根拠": ""}, None])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {p: SIZE for p in (1, 2, 3)})
+    assert [judge(_request(page=p))["役目"] for p in (1, 2, 3)] == ["不明", "詳細図", "不明"]
+    assert ledger.stopped is None and len(service.calls) == 3
+
+
+def test_cost_cap_stops_before_sending():
+    service = AnthropicService(api_key="test-secret", model_pro="claude-fable-5-1", model_flash="claude-sonnet-5-5")
+    ledger = ai_roles.AiLedger(cap_usd=Decimal("0.01"))
+    ledger.spent = Decimal("0.01")
+    service.spend = ledger
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    assert judge(_request())["役目"] == "不明"           # 網に出る前に上限で止まる（送っていない）
+    assert ledger.stopped and "上限" in ledger.stopped
+
+
+def test_reviewer_sends_text_only_with_the_table_and_gate_numbers():
+    service, ledger = _service([{"ありえない": [{"行": "p3", "数字": "伏図 0", "合わない相手": "伏図の無い階", "理由": "2 階の伏図が無い"}]}])
+    reviewer = ai_roles.make_reviewer(service, ledger)
+    answer = reviewer({"表": [{"page": 3, "役目": "基礎伏図"}], "門の数": {"決まった": 1, "全部": 1}})
+    call = service.calls[0]
+    assert call["image"] is None                         # 審査役に図面の画像は見せない
+    assert call["system"].startswith("あなたは型枠の積算士です。\n\n")
+    assert call["user"].startswith("次の表は、頁の役目 の段の結果です。")
+    assert "頁の役目 の段の結果" in call["user"] and "{段の名前}" not in call["user"]
+    assert '"役目": "基礎伏図"' in call["user"] and '"決まった": 1' in call["user"]
+    assert answer["ありえない"][0]["合わない相手"] == "伏図の無い階"
+
+
+def test_reviewer_failure_is_recorded_by_s1_not_dropped():
+    service, ledger = _service([None])
+    reviewer = ai_roles.make_reviewer(service, ledger)
+    words = {1: [{"text": "FG1", "bbox_2d": [0.2, 0.2, 0.22, 0.21]}]}
+    result = s1.run_pages("set.pdf", "abcdef123456", words, {1: SIZE}, reviewer=reviewer)
+    assert result["summary"]["review_ai_error"] and "E_AI_PARSE" in result["summary"]["review_ai_error"]
+    failed = [r for r in result["records"] if r["番号"].endswith("-review-ai")]
+    assert len(failed) == 1 and failed[0]["状態"] == "不明" and "審査役の答えが得られない" in failed[0]["理由"]
+
+
+@pytest.mark.asyncio
+async def test_anthropic_service_sends_text_only_when_no_image(monkeypatch):
+    original = httpx.AsyncClient
+    requests = []
+    events = [{"type": "message_start", "message": {"usage": {"input_tokens": 100}}},
+              {"type": "content_block_delta", "delta": {"type": "text_delta", "text": '{"ありえない": []}'}},
+              {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}},
+              {"type": "message_stop"}]
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, text="".join("data: " + json.dumps(e) + "\n\n" for e in events))
+
+    monkeypatch.setattr("src.services.anthropic_service.httpx.AsyncClient",
+                        lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs))
+    service = AnthropicService(api_key="test-secret", model_pro="claude-fable-5-1", model_flash="claude-sonnet-5-5")
+    ledger = ai_roles.AiLedger()
+    service.spend = ledger
+    result = await service.analyze_with_prompt(None, "system", "user")
+    content = json.loads(requests[0].content)["messages"][0]["content"]
+    assert result["success"] is True and result["ありえない"] == []
+    assert [c["type"] for c in content] == ["text"]
+    assert ledger.last_usage["米ドル"] is not None      # 使用量が台帳に届いた

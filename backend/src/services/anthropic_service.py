@@ -151,7 +151,7 @@ class AnthropicService:
                 "members": [], "openings": [], "rebars": []}
 
     async def analyze_with_prompt(
-        self, image_data: bytes, system_prompt: str, user_prompt: str,
+        self, image_data: bytes | None, system_prompt: str, user_prompt: str,
         few_shot_examples: list[dict] | None = None, use_pro: bool = True,
         response_schema: Any = None, mime_type: str = "image/png",
     ) -> dict[str, Any]:
@@ -166,11 +166,12 @@ class AnthropicService:
                     return self._failure("E_AI_AUTH", "Anthropic APIキーの有効期限が切れています。キーを更新してください")
             except ValueError:
                 return self._failure("E_AI_AUTH", "APIキー有効期限の設定が正しくありません")
-        if mime_type not in {"image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"}:
+        # image_data=None は文字だけの問い（読取のハーネス v2 の審査役 Q12 は図面の画像を見せない）
+        if image_data is not None and mime_type not in {"image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"}:
             return self._failure("E_AI_PARSE", "この画像形式はAI解析に対応していません")
         model = self.model_pro_name if use_pro else self.model_flash_name
         image_size: tuple[int, int] | None = None
-        if mime_type.startswith("image/"):
+        if image_data is not None and mime_type.startswith("image/"):
             try:
                 # Claudeは8000pxを超える画像を拒否する。正規化bboxは同比率縮小で不変。
                 with Image.open(io.BytesIO(image_data)) as image:
@@ -192,12 +193,11 @@ class AnthropicService:
             "model": model, "max_tokens": settings.ANTHROPIC_MAX_OUTPUT_TOKENS,
             "stream": True, "system": system_prompt,
             "output_config": {"effort": "high" if use_pro else "medium"},
-            "messages": [{"role": "user", "content": [
+            "messages": [{"role": "user", "content": ([] if image_data is None else [
                 {"type": "document" if mime_type == "application/pdf" else "image",
                  "source": {"type": "base64", "media_type": mime_type,
                             "data": base64.b64encode(image_data).decode("ascii")}},
-                {"type": "text", "text": prompt},
-            ]}],
+            ]) + [{"type": "text", "text": prompt}]}],
         }
         normalized_schema = None
         if response_schema:
@@ -216,10 +216,13 @@ class AnthropicService:
         bound = None
         if self.spend is not None:
             # 画像のほか（指示・文字・スキーマ）は、送る JSON のバイト数をそのまま上限にする
-            source = payload["messages"][0]["content"][0]["source"]
-            text_bytes = len(json.dumps({**payload, "messages": [{**payload["messages"][0], "content": [
-                {"source": {**source, "data": ""}}, *payload["messages"][0]["content"][1:]]}]},
-                ensure_ascii=False).encode("utf-8"))
+            content = payload["messages"][0]["content"]
+            if image_data is not None:
+                content = [{"source": {**content[0]["source"], "data": ""}}, *content[1:]]
+            else:
+                image_size = (0, 0)  # 画像を送らない
+            text_bytes = len(json.dumps({**payload, "messages": [{**payload["messages"][0], "content": content}]},
+                                        ensure_ascii=False).encode("utf-8"))
             bound = request_upper_bound(model, text_bytes=text_bytes, image_size=image_size,
                                         max_output_tokens=settings.ANTHROPIC_MAX_OUTPUT_TOKENS)
         spent = None
@@ -291,7 +294,7 @@ class AnthropicService:
                     # （図面の中身・指示文・キーは書かない）。途中で切れた要求も課金されるので、判定の前に書く。
                     logger.info(
                         "AI usage: model=%s stop_reason=%s complete=%s elapsed=%.1fs image_bytes=%d usage=%s",
-                        model, stop_reason, message_complete, time.monotonic() - started, len(image_data),
+                        model, stop_reason, message_complete, time.monotonic() - started, len(image_data or b""),
                         json.dumps(usage, sort_keys=True))
                     if spent is not None and usage_final:
                         await spent.settle(usage)

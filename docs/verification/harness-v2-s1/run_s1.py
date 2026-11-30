@@ -2,8 +2,10 @@
 
 使い方（使い捨ての容器の中・網なし）:
   python3 run_s1.py <出力の置き場> <名札>=<PDF>=<S0 の唯一の正 .json.gz> [...]
+  python3 run_s1.py --ai <出力の置き場> ...   # Q2（判断する役）・Q12（審査役）を実際の AI で呼ぶ（隔離の容器・網あり・
+                                             #   キーは env-file・実額は <名札>/ai_calls.json。続けて 2 回失敗で止める）
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
-questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。Q2・Q12 は呼ばない。
+questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
 """
 import gzip
 import json
@@ -12,13 +14,25 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, "/app")
+from src.services.harness_v2 import ai_roles  # noqa: E402
 from src.services.harness_v2 import s1_page_roles as s1  # noqa: E402
 from src.services.watches.drawing_words import document_words  # noqa: E402
 
 
 def main() -> int:
-    out = Path(sys.argv[1])
-    for item in sys.argv[2:]:
+    args = sys.argv[1:]
+    use_ai = args[:1] == ["--ai"]
+    if use_ai:
+        args = args[1:]
+        from src.services.anthropic_service import AnthropicService
+        service = AnthropicService()
+        ledger = ai_roles.AiLedger()   # 流し全体で 1 つ（続けての失敗と実額の上限は案件をまたいで数える）
+        service.spend = ledger
+        if not service.is_ready:
+            print(json.dumps({"error": "AI のキーが無い"}, ensure_ascii=False), flush=True)
+            return 2
+    out = Path(args[0])
+    for item in args[1:]:
         label, pdf, truth_path = item.split("=", 2)
         started = time.time()
         truth = json.loads(gzip.decompress(Path(truth_path).read_bytes()))
@@ -27,15 +41,33 @@ def main() -> int:
         skip = [p["page"] for p in truth["pages"] if p.get("unread") or p.get("error")]
         words = document_words(Path(pdf).read_bytes(), len(truth["pages"]))
         words = {p: words.get(p, []) for p in sizes}
-        result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip,
+        judge = reviewer = None
+        first_call = 0
+        if use_ai:
+            pdf_bytes = Path(pdf).read_bytes()
+            first_call = len(ledger.calls)
+            render = lambda page, data=pdf_bytes: ai_roles.render_pdf_page(data, sizes[page])(page)  # noqa: E731
+            judge = ai_roles.make_judge(service, ledger, render, sizes)
+            reviewer = ai_roles.make_reviewer(service, ledger)
+        result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer,
                               s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}
+        if use_ai:
+            calls = ledger.calls[first_call:]
+            spent = sum(float(c["米ドル"]) for c in calls if c.get("米ドル") is not None)
+            summary["ai"] = {"model": service.model_pro_name, "calls": len(calls),
+                             "ok": sum(1 for c in calls if c["成功"]), "usd": round(spent, 4),
+                             "usd_unknown": sum(1 for c in calls if not c.get("呼ばなかった") and c.get("米ドル") is None),
+                             "stopped": ledger.stopped}
         (target / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "pages.json").write_text(json.dumps(result["pages"], ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         (target / "questions.json").write_text(json.dumps(result["questions"], ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "synonyms.json").write_text(json.dumps(result["synonyms"], ensure_ascii=False, indent=1), encoding="utf-8")
+        if use_ai:
+            (target / "ai_calls.json").write_text(json.dumps(ledger.calls[first_call:], ensure_ascii=False, indent=1,
+                                                             default=str), encoding="utf-8")
         with (target / "records.jsonl").open("w", encoding="utf-8") as handle:
             for record in result["records"]:
                 handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
