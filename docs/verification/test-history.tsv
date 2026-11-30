@@ -425,3 +425,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T03:13:53	tp1-prov	d6c0ee6	dirty	0	9.5	73 passed, 1 skipped, 2 warnings in 3.13s
 2026-11-30T03:22:24	tp1-prov2	7435c73	dirty	0	12.0	88 passed, 2 warnings in 5.75s
 2026-11-30T03:28:20	tp1-prov1-back	6fc089a	dirty	0	11.9	87 passed, 2 warnings in 5.61s
+2026-11-30T03:35:36	tp1-cues	f0e6d38	dirty	0	16.4	95 passed, 1 skipped, 2 warnings in 8.89s

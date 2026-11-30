@@ -36,6 +36,7 @@ from typing import Any, Callable
 from src.services.reading import knowledge as _knowledge
 from src.services.reading import estimator_role as _role
 from src.services.reading import provisional as _prov
+from src.services.reading import scale_cues as _cues
 
 READER_VERSION = 1
 
@@ -297,9 +298,20 @@ def _pixel_bbox(value: Any, size: tuple[int, int]) -> tuple[int, int, int, int] 
 
 
 async def _ask(reader: Reader, request: dict[str, Any]) -> list[dict[str, Any]]:
+    answer = await _answer(reader, request)
+    if isinstance(answer, dict):
+        answer = answer.get("shapes")
+    return _shapes(answer)
+
+
+async def _answer(reader: Reader, request: dict[str, Any]) -> Any:
     answer = reader(**request)
     if inspect.isawaitable(answer):
         answer = await answer
+    return answer
+
+
+def _shapes(answer: Any) -> list[dict[str, Any]]:
     if not isinstance(answer, list) or not all(isinstance(item, dict) for item in answer):
         raise ValueError("読取担当の答えの形が違う（形の一覧でない）")
     return answer
@@ -337,6 +349,12 @@ async def read_section_async(
         "provisional": _prov.stamp(figure_kind),
         "grids": [], "candidates": [], "questions": [], "excluded": [],
     }
+    # 縮尺の手がかり（板 T-P1 の (3)・reading/scale_cues.py）: 図の中から縮尺が決まらない時だけ聞き、全部の通りを
+    # 読んでから照合して縮尺を決めるので、寸法に直す段（_sort）は最後にまとめて行う
+    ask_cues = mm_per_page_point is None and _cues.applies(figure_kind)
+    result["scale_cues"] = _cues.stamp(figure_kind, ask_cues)
+    cues: list[dict[str, Any]] = []
+    deferred: list[tuple[Any, ...]] = []
     with tempfile.TemporaryDirectory(prefix="cad-figure-read-src-") as directory:
         if isinstance(pdf, (str, Path)):
             path = Path(pdf)
@@ -387,7 +405,11 @@ async def read_section_async(
             }
             shapes: list[dict[str, Any]] = []
             try:
-                listed = await _ask(visual_reader, {**base, "stage": "enumerate"})
+                answer = await _answer(visual_reader, {**base, "stage": "enumerate",
+                                                        **({"scale_cues": True} if ask_cues else {})})
+                if ask_cues and isinstance(answer, dict):
+                    cues.extend(_cues.parse(answer.get("scale_cues"), scale, grid))
+                listed = _shapes(answer.get("shapes") if isinstance(answer, dict) else answer)
                 shapes, renamed = _unique_shapes(listed)
                 entry["enumerated"] = len(shapes)
                 if renamed:
@@ -401,10 +423,24 @@ async def read_section_async(
                                                          **({"seen": shape["seen"]} if shape.get("seen") else {})))
                 continue
             entry["measured"] = len(measured)
+            if ask_cues:
+                deferred.append((grid, crop, origin, scale, gray, shapes, measured, flat_size))
+                continue
             mm_per_pixel = mm_per_page_point / scale if mm_per_page_point else None
             _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel,
                   rotation=rotation, flat_size=flat_size, scale_confirmed=bool(scale_confirmed),
                   figure_kind=figure_kind)
+    if ask_cues:
+        decision = _cues.decide(cues)
+        result["scale_cues"].update(cues=cues, decision=decision)
+        mm = decision["mm_per_page_point"]
+        if mm:
+            result.update(mm_per_page_point=mm, scale_confirmed=bool(decision["confirmed"]),
+                          scale_basis="ai_scale_cues")
+        for grid, crop, origin, scale, gray, shapes, measured, flat_size in deferred:
+            _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm / scale if mm else None,
+                  rotation=rotation, flat_size=flat_size, scale_confirmed=bool(decision["confirmed"]),
+                  figure_kind=figure_kind, unconfirmed_reason="scale_from_cue")
     return result
 
 
@@ -443,7 +479,7 @@ def _unique_shapes(listed: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
 
 def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel, *, rotation: int = 0,
           flat_size: tuple[int, int] | None = None, scale_confirmed: bool = True,
-          figure_kind: str = "section") -> None:
+          figure_kind: str = "section", unconfirmed_reason: str = "scale_from_other_figure") -> None:
     """測った形を、候補・質問・外した物に分ける（黙って捨てない）。gray は送った（回した）画像。
     mm_per_pixel が None（縮尺が決まらない）なら寸法を出さず質問、scale_confirmed=False なら寸法は推奨の質問。
     形の横の幅は、断面図・詳細図では厚さ（thickness_mm）、軸組図では通りに沿った長さ（length_mm）として残す"""
@@ -518,7 +554,7 @@ def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_pe
             result["excluded"].append({"grid": grid, "shape_id": shape_id, "kind": kind,
                                        "reason": f"{KIND_NAMES[kind]}と読んだ（型枠の壁でない）", "evidence": evidence})
         elif not scale_confirmed:
-            result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "scale_from_other_figure",
+            result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": unconfirmed_reason,
                                         "kind": kind, suggested_width: across,
                                         "suggested_height_mm": height, "evidence": evidence, **extra})
         else:
@@ -631,8 +667,11 @@ class SectionReader:
             raise ValueError(f"知らない図の種類: {figure_kind}")
         system, enumerate_task, measure_task = PROMPTS[figure_kind]
         words = json.dumps(request.get("words") or [], ensure_ascii=False, separators=(",", ":"))
+        want_cues = bool(request.get("scale_cues")) and stage == "enumerate"
         if stage == "enumerate":
             task, schema = enumerate_task, ENUMERATE_SCHEMA
+            if want_cues:
+                task, schema = _cues.enumerate_task(task), _cues.enumerate_schema(schema)
         elif stage == "measure":
             listed = [{"id": s["id"], "seen": s.get("seen", "")} for s in request.get("shapes") or []]
             task = (_prov.measure_task(measure_task, figure_kind)
@@ -652,7 +691,8 @@ class SectionReader:
         self.requests.append({"stage": stage, "grid": request.get("grid"), "page": request.get("page"),
                               "figure_kind": figure_kind, "knowledge_version": request.get("knowledge_version"),
                               "prompt_version": _role.sent_version(figure_kind),
-                              "provisional": _prov.applies(figure_kind)})
+                              "provisional": _prov.applies(figure_kind),
+                              **({"scale_cues": _cues.VERSION} if want_cues else {})})
         answer = await self.service.analyze_with_prompt(
             image_data=request["image"], system_prompt=(_role.head(figure_kind) + system + _role.system_block(figure_kind)
                                          + _knowledge.prompt_block(_prov.applies(figure_kind))),
@@ -665,7 +705,10 @@ class SectionReader:
         if not isinstance(shapes, list):
             raise ValueError("AI の答えに shapes が無い")
         if stage == "enumerate":
-            return [{"id": str(s.get("id") or ""), "seen": str(s.get("seen") or "")} for s in shapes if isinstance(s, dict)]
+            listed = [{"id": str(s.get("id") or ""), "seen": str(s.get("seen") or "")} for s in shapes if isinstance(s, dict)]
+            if want_cues:
+                return {"shapes": listed, "scale_cues": answer.get("scale_cues") or []}
+            return listed
         out = []
         for s in shapes:
             if not isinstance(s, dict):

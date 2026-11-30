@@ -429,6 +429,12 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
             mm_per_page_point=plan["mm_per_page_point"], words=words, rotation=plan["rotation"],
             scale_confirmed=plan["scale_confirmed"], figure_kind=plan["kind"])
         entry.update(status="read", grid_status=reading["grids"])
+        if reading.get("scale_basis") == "ai_scale_cues":
+            # 図の中の通りから縮尺が決まらず、AI の手がかりをコードが照合して決めた（板 T-P1 の (3)）
+            entry.update(mm_per_page_point=reading["mm_per_page_point"], scale_confirmed=reading["scale_confirmed"],
+                         scale_basis="ai_scale_cues")
+        if (reading.get("scale_cues") or {}).get("asked"):
+            entry["scale_cues"] = reading["scale_cues"]
         for key in ("candidates", "questions", "excluded"):
             for item in reading[key]:
                 out[key].append({**item, "figure_title": plan["title"], "figure_kind": plan["kind"]})
@@ -686,6 +692,7 @@ QUESTION_REASONS = {
     "too_narrow_to_verify": "細すぎて線で確かめられない",
     "scale_unknown": "縮尺が分からず寸法を出せない",
     "scale_from_other_figure": "縮尺を同じ頁のほかの断面の図から借りた（寸法は推奨）",
+    "scale_from_cue": "縮尺を図の縮尺の文字・寸法の文字から仮に決めた（寸法は推奨）",
     "not_measured": "形を挙げたが寸法を答えなかった",
     "invalid_bbox": "答えた枠が画像の外",
     "invalid_crop": "通りの切り出しを作れない",
