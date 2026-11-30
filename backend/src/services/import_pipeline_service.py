@@ -1251,7 +1251,9 @@ class ImportPipelineService:
                                 logger.warning("断面リストの無い伏図の読み直しが失敗したため、従来の読取のまま: %s",
                                                relabelled.get("error_code"))
                                 extraction_result["label_reading_without_schedule"] = {
-                                    "error_code": relabelled.get("error_code"), "error": relabelled.get("error")}
+                                    "error_code": relabelled.get("error_code"), "error": relabelled.get("error"),
+                                    # 通り芯の段で止まった時の AI の答えの数（ER-DRW-48）。無い段の失敗では None
+                                    "grid_answer": relabelled.get("grid_answer")}
 
         # 費用の上限で要求を 1 つでも止めた頁は、頁ごと失敗にする（読み直し・区画の確かめだけが止まった時も、質を落として通さない）
         stopped = spend.page_failure() if spend is not None else None

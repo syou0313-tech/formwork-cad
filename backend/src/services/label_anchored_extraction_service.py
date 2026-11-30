@@ -237,6 +237,29 @@ def symbol_fates(not_member: list[PlanLabel], unplaced: list[PlanLabel],
     return out
 
 
+# 符号の頭の文字で種類を直してよい仲間。AI の答えた形（線か点か面か）が同じ仲間の中でだけ直す（ER-DRW-48）
+_PREFIX_FAMILIES = ({"GIR", "BEM", "FGB"}, {"COL", "FND"})
+
+
+def type_by_symbol_prefix(symbol: str, ai_type: str | None) -> str | None:
+    """符号表に無い符号の種類: AI の答えた種類を、符号の頭の文字の決まり（FG・FB→基礎梁、G→大梁、B→小梁、F→基礎、
+    C→柱。`unplaced_labels.TYPE_BY_PREFIX`＝受け皿が種類を勧める時と同じ表）に合わせる（ER-DRW-48）。
+
+    直すのは、AI の種類と頭の文字の種類が同じ仲間（梁の仲間・柱と基礎の仲間）の時だけ。仲間が違う（AI が床板と
+    答えた FG など）・頭の文字が表に無い（FP など）時は AI の種類のまま（答えた位置の形を種類に合わせて使うため）。
+    2026-11-30 第 222 回: 断面リストの無い基礎伏図で AI が FG を大梁と答え、基礎梁 24 本が地上部に数えられた。
+    """
+    if ai_type is None:
+        return None
+    from src.services.unplaced_labels import _PREFIX, TYPE_BY_PREFIX
+    head = _PREFIX.match(normalize_symbol(strip_brackets(symbol or "")))
+    by_prefix = TYPE_BY_PREFIX.get(head.group(1).upper()) if head else None
+    if by_prefix and by_prefix != ai_type and any(ai_type in family and by_prefix in family
+                                                   for family in _PREFIX_FAMILIES):
+        return by_prefix
+    return ai_type
+
+
 def _failure(code: str, message: str | None = None, **extra: Any) -> dict[str, Any]:
     return {"success": False, "step": "AI_VISION", "error_code": code,
             "error": message or user_message(code), "members": [], **extra}
@@ -586,6 +609,44 @@ class LabelAnchoredExtractionService:
         return x_pixels, y_pixels, False
 
     @staticmethod
+    def grid_answer_summary(
+        layout: dict[str, Any], names_from_drawing: dict[str, Any],
+        x_pixels: list[tuple[str, float]], y_pixels: list[tuple[str, float]], axes_swapped: bool,
+    ) -> dict[str, Any]:
+        """通り芯の段で読みをやめた時に残す、AI の通り芯の答えの数（黙って捨てない・ER-DRW-48）。
+
+        向きごとに、答えた線の数・使えた数・形の合わない答えの数（名前が無い・位置が数でない・位置が 0〜1 の外）と、
+        0〜1 の外の位置の最大（画素で答えた疑いを見分ける）、答えた名前（30 まで）。当て直した後に残った線の数、
+        向きの入れ替え（ER-DRW-46）、名前の直し（ER-DRW-47）も並べる。2026-11-30 第 223 回: 実際の AI の読み直しが
+        E_GRID_NONE で止まり、AI の答えが記録に無く原因を確かめられなかった。
+        """
+        answered: dict[str, Any] = {}
+        for field, key in (("grid_x", "px"), ("grid_y", "py")):
+            raw = layout.get(field)
+            items = raw if isinstance(raw, list) else []
+            counts = {"answered": len(items), "usable": 0, "no_label": 0, "not_number": 0, "out_of_range": 0}
+            largest: float | None = None
+            labels: list[str] = []
+            for item in items:
+                if not isinstance(item, dict) or not str(item.get("label") or "").strip():
+                    counts["no_label"] += 1
+                    continue
+                labels.append(str(item.get("label")).strip())
+                value = item.get(key)
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                    counts["not_number"] += 1
+                elif not 0.0 <= float(value) <= 1.0:
+                    counts["out_of_range"] += 1
+                    largest = float(value) if largest is None else max(largest, float(value))
+                else:
+                    counts["usable"] += 1
+            answered[field] = {**counts, "not_a_list": raw is not None and not isinstance(raw, list),
+                               "largest_out_of_range": largest, "labels": labels[:30]}
+        return {"answered": answered, "kept": {"X": len(x_pixels), "Y": len(y_pixels)},
+                "columns_answered": len(layout.get("columns") or []) if isinstance(layout.get("columns"), list) else 0,
+                "axes_swapped": axes_swapped, "names_from_drawing": names_from_drawing}
+
+    @staticmethod
     def column_lines(item: dict[str, Any], x_by_label: dict[str, Any], y_by_label: dict[str, Any]) -> tuple[Any, Any]:
         """AI が答えた柱の交点 (x, y) の線。x に横の線・y に縦の線の名前を書いた答え（名前どおりの答え）も受ける"""
         first = normalize_symbol(str(item.get("x") or ""))
@@ -747,10 +808,10 @@ class LabelAnchoredExtractionService:
 
     @classmethod
     def _member_type(cls, label: PlanLabel, kind: str) -> str | None:
-        """部材の種類。符号表にある符号は符号表の種類、無い符号は AI の読み"""
+        """部材の種類。符号表にある符号は符号表の種類、無い符号は AI の読みを符号の頭の文字の決まりで直した種類（ER-DRW-48）"""
         if label.schedule_type in _TYPES_FROM_SCHEDULE:
             return label.schedule_type
-        return _AI_KIND_TO_TYPE.get(kind)
+        return type_by_symbol_prefix(label.symbol, _AI_KIND_TO_TYPE.get(kind))
 
     @classmethod
     def _answer_state(cls, label: PlanLabel, answer: dict[str, Any] | None, size: tuple[int, int]) -> str:
@@ -1087,14 +1148,18 @@ class LabelAnchoredExtractionService:
             return _failure(layout.get("error_code") or "E_AI_PARSE", layout.get("error"))
         width_px, height_px = image_size
         # AI が通り芯の名前を図面と違えた時は、図面の記号の文字の名前に直す（柱の交点の答えも。ER-DRW-47）
+        answered_layout = layout
         layout, names_from_drawing = self.named_from_drawing(layout, words, image_size)
         x_pixels, y_pixels, axes_swapped = self.line_pixels(layout, words, image_size)
         if len(x_pixels) < 2 or len(y_pixels) < 2:
-            return _failure("E_GRID_NONE")
+            # AI の通り芯の答えの数を残す（取込の警告 W_LABEL_REREAD_FALLBACK の detail に載る・ER-DRW-48）
+            return _failure("E_GRID_NONE", grid_answer=self.grid_answer_summary(
+                answered_layout, names_from_drawing, x_pixels, y_pixels, axes_swapped))
         # 通り芯の実寸（縮尺）は、符号の位置を聞く前に決める。決められない頁で、符号の読取の費用をかけない
         grid = self.grid_lines(x_pixels, y_pixels, words, image_size)
         if grid is None:
-            return _failure("E_LABEL_READING_SCALE")
+            return _failure("E_LABEL_READING_SCALE", grid_answer=self.grid_answer_summary(
+                answered_layout, names_from_drawing, x_pixels, y_pixels, axes_swapped))
         x_lines, y_lines, grid_info = grid
         grid_info["axes_swapped"] = axes_swapped     # AI が名前どおりに答えた組を、図の向きで当て直したか
         if names_from_drawing:
@@ -1220,14 +1285,24 @@ class LabelAnchoredExtractionService:
         # 伏図に柱の符号が書かれている図面（小さな建物に多い）: その符号を、そばの柱の名前にする。
         # 通り芯の交点に柱が読まれていなければ、符号の位置に柱を足す
         unknown_symbols: set[str] = set()
+        # 符号表に無い符号で、AI の種類を符号の頭の文字の決まりで直した物（ER-DRW-48）。符号 → "AI の種類→直した種類"
+        types_from_prefix: dict[str, str] = {}
+
+        def note_prefix_type(label: PlanLabel, kind: str, member_type: str | None) -> None:
+            ai_type = _AI_KIND_TO_TYPE.get(kind)
+            if label.schedule_type not in _TYPES_FROM_SCHEDULE and member_type != ai_type:
+                types_from_prefix[label.symbol] = f"{ai_type}→{member_type}"
+
         column_labels: set[int] = set()
         column_name_conflicts: list[str] = []
         for label in labels:
             answer = answers.get(label.index)
             if self._answer_state(label, answer, image_size) != "member":
                 continue
-            if self._member_type(label, str(answer.get("t") or "").upper()) != "COL":
+            column_kind = str(answer.get("t") or "").upper()
+            if self._member_type(label, column_kind) != "COL":
                 continue
+            note_prefix_type(label, column_kind, "COL")
             a, b = self._point(answer.get("a")), self._point(answer.get("b"))
             cx, cy = (a[0] + b[0]) / 2 * width_px, (a[1] + b[1]) / 2 * height_px
             gx, gy = self._snap(cx, x_lines, tolerance * 2), self._snap(cy, y_lines, tolerance * 2)
@@ -1472,6 +1547,7 @@ class LabelAnchoredExtractionService:
                 continue
             kind = str(answer.get("t") or "").upper()
             member_type = self._member_type(label, kind)
+            note_prefix_type(label, kind, member_type)
             if label.schedule_type is None:
                 unknown_symbols.add(label.symbol)
             a, b = self._point(answer.get("a")), self._point(answer.get("b"))
@@ -1651,6 +1727,8 @@ class LabelAnchoredExtractionService:
             **slab_info, **wall_info,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
             "symbols_not_in_schedule_count": len(unknown_symbols),
+            "types_from_symbol_prefix": dict(sorted(types_from_prefix.items())[:100]),
+            "types_from_symbol_prefix_count": len(types_from_prefix),
             "requests": 1 + label_requests + wall_info["region_requests"],
             **grid_info,
         }

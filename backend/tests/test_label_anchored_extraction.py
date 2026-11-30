@@ -2009,3 +2009,85 @@ class TestFigureSlabNotes:
         info, slabs = self.run(self.notes(), grid_extent=None)
         assert "FS30" not in {m["name"] for m in slabs.values()}
         assert info["figure_slab_unplaced"] == ["放流施設(西)基礎伏図"]
+
+
+class TestNoListPageGridRecordAndSymbolTypes:
+    """断面リストの無い伏図の読み直しの続き（T-X1 の (2)・ER-DRW-48）。
+
+    - 読み直しが通り芯の段で止まった時は、AI の通り芯の答えの数（向きごと・形の合わない答え・0〜1 の外の位置）を
+      取込の警告 W_LABEL_REREAD_FALLBACK の detail に残す（2026-11-30 第 223 回: E_GRID_NONE で止まった理由が記録から
+      追えず、AI の費用 4.96 米ドルが原因の材料にならなかった）
+    - 符号表に無い符号の種類は、AI の答えた種類を、同じ仲間の中でだけ符号の頭の文字の決まりに合わせる（第 222 回:
+      AI が FG を大梁と答え、基礎梁 24 本が地上部に数えられた）
+    """
+
+    PIXEL_LAYOUT = {"success": True,
+                    # 位置を 0〜1 でなく画素で答えた（px=100）・位置の無い線（Y2）・名前の無い線
+                    "grid_x": [{"label": "X1", "px": 100}, {"label": "X2", "px": 300}, {"label": "X3", "px": 500}],
+                    "grid_y": [{"label": "Y1", "py": (Y1_PX + 6) / HEIGHT}, {"label": "Y2"}, {"py": 0.4}],
+                    "columns": [{"x": "X1", "y": "Y1"}]}
+
+    async def test_grid_step_failure_keeps_the_ai_answer_counts(self):
+        result = await _extract(FakeAI(layout=self.PIXEL_LAYOUT))
+        assert result["success"] is False and result["error_code"] == "E_GRID_NONE"
+        answer = result["grid_answer"]
+        assert answer["answered"]["grid_x"] == {
+            "answered": 3, "usable": 0, "no_label": 0, "not_number": 0, "out_of_range": 3,
+            "not_a_list": False, "largest_out_of_range": 500.0, "labels": ["X1", "X2", "X3"]}
+        assert answer["answered"]["grid_y"] == {
+            "answered": 3, "usable": 1, "no_label": 1, "not_number": 1, "out_of_range": 0,
+            "not_a_list": False, "largest_out_of_range": None, "labels": ["Y1", "Y2"]}
+        assert answer["kept"] == {"X": 0, "Y": 1} and answer["columns_answered"] == 1
+        assert answer["axes_swapped"] is False and answer["names_from_drawing"] == {}
+
+    async def test_grid_answer_that_is_not_a_list_is_counted(self):
+        layout = {"success": True, "grid_x": {"X1": 0.1}, "grid_y": None, "columns": None}
+        result = await _extract(FakeAI(layout=layout))
+        answer = result["grid_answer"]
+        assert result["error_code"] == "E_GRID_NONE"
+        assert answer["answered"]["grid_x"]["not_a_list"] is True and answer["answered"]["grid_x"]["answered"] == 0
+        assert answer["answered"]["grid_y"]["not_a_list"] is False, "答えが無いのは形の誤りと分ける"
+        assert answer["columns_answered"] == 0
+
+    async def test_fallback_warning_carries_the_grid_answer(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        result, rows, calls, ai = await TestPageWithoutSectionList()._run(
+            async_db_session, test_organization, test_user, monkeypatch, TestPageWithoutSectionList.LEGACY,
+            ai=FakeAI(layout=self.PIXEL_LAYOUT))
+        assert result["status"] != "FAILED" and calls == ["legacy"]
+        warning = next(w for w in result["warnings"] if w["code"] == "W_LABEL_REREAD_FALLBACK")
+        assert warning["detail"]["error_code"] == "E_GRID_NONE"
+        grid = warning["detail"]["grid_answer"]
+        assert grid["answered"]["grid_x"]["out_of_range"] == 3 and grid["kept"] == {"X": 0, "Y": 1}
+
+    @pytest.mark.parametrize("symbol, ai_type, expected", [
+        ("FG12B", "GIR", "FGB"), ("FG1", "BEM", "FGB"), ("FB3", "GIR", "FGB"), ("【FG2】", "GIR", "FGB"),
+        ("G1", "BEM", "GIR"), ("b1", "GIR", "BEM"), ("CG1", "BEM", "GIR"),
+        ("F1", "COL", "FND"), ("C2", "FND", "COL"),
+        # 仲間が違う・表に無い頭の文字・AI が種類を答えない時は AI のまま
+        ("FG1", "SLB", "SLB"), ("FS1", "FGB", "FGB"), ("W1", "GIR", "GIR"),
+        ("FP1", "COL", "COL"), ("FP12", "FND", "FND"), ("Q1", "GIR", "GIR"), ("FG1", None, None),
+    ])
+    def test_symbol_prefix_corrects_the_ai_type_within_the_same_family(self, symbol, ai_type, expected):
+        from src.services.label_anchored_extraction_service import type_by_symbol_prefix
+        assert type_by_symbol_prefix(symbol, ai_type) == expected
+
+    async def test_no_list_page_takes_the_foundation_beam_type_from_the_symbol(self):
+        words = [w if w["text"] != "G1" else {**w, "text": "FG1"} for w in plan_words()]
+        g1 = {"t": "GIR", "d": "X", "a": [0.103, (Y1_PX + 3) / HEIGHT], "b": [0.297, (Y1_PX - 2) / HEIGHT]}
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, {})
+        service = LabelAnchoredExtractionService(labels_per_request=150, concurrency=2)
+        result = await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats,
+                                       FakeAI(answers={"FG1": g1}), uuid4())
+        assert result["success"], result
+        types = {m["name"]: m["type"] for m in result["members"] if m["type"] != "COL"}
+        assert types["FG1"] == "FGB" and types["b1"] == "BEM" and types["S1"] == "SLB"
+        reading = result["label_reading"]
+        assert reading["types_from_symbol_prefix"] == {"FG1": "GIR→FGB"}
+        assert reading["types_from_symbol_prefix_count"] == 1
+
+    async def test_schedule_type_still_wins_over_the_symbol_prefix(self):
+        """符号表に種類がある符号は、今までどおり符号表の種類（頭の文字の決まりは符号表に無い符号だけ）"""
+        result = await _extract(FakeAI())
+        types = {m["name"]: m["type"] for m in result["members"]}
+        assert types["G1"] == "GIR" and result["label_reading"]["types_from_symbol_prefix"] == {}
