@@ -117,8 +117,35 @@ def _jsonable(value):
     return value
 
 
+def import_grids(spec: str | None) -> dict[str, dict]:
+    """環境の GOLDEN_IMPORT_TRIALS（「岐阜=/trial-gifu,イエローハット=/trial-yh」・reimport.sh の置き場の案件の段）の
+    取込の記録（trial-p*.json の部材が残した通り芯の名前と位置）から、案件ごとの通り芯の位置を作る（板 T-M0）。
+    決め方は製品の取込の入口（sections.import_grid_lines）と同じ grid_positions（人の登録した通り芯の表は記録に無い）"""
+    import glob
+
+    from src.services.grid_positions import grids_from_placements, project_lines, with_borrowed_lines
+
+    out: dict[str, dict] = {}
+    for part in (spec or "").split(","):
+        if "=" not in part:
+            continue
+        case, directory = (x.strip() for x in part.split("=", 1))
+        rows = []
+        for trial in sorted(glob.glob(str(Path(directory) / "trial-p*.json"))):
+            for floor, members in (json.loads(Path(trial).read_text()).get("members") or {}).items():
+                for m in members:
+                    placement = ((m.get("ai_extracted") or {}).get("input_evidence") or {}).get("placement")
+                    rows.append({**m, "floor_id": floor, "placement": placement})
+        lines = project_lines(with_borrowed_lines(grids_from_placements(rows)))
+        if any(lines.values()):
+            out[case] = lines
+    return out
+
+
 async def run(truth_path: Path, pdf_dir: Path, out: Path) -> dict:
     truth = json.loads(truth_path.read_text())
+    case_of = {f["source"]: f.get("case") for f in truth["figures"]}
+    grids = import_grids(os.environ.get("GOLDEN_IMPORT_TRIALS"))
     pages: dict[str, set[int]] = {}
     for figure in truth["figures"]:
         if figure.get("status") == "規則で付けた":
@@ -146,7 +173,8 @@ async def run(truth_path: Path, pdf_dir: Path, out: Path) -> dict:
                 return
             t0 = time.monotonic()
             try:
-                result = await read_document_async(path, visual_reader=reader, pages=[page], words_by_page=words)
+                result = await read_document_async(path, visual_reader=reader, pages=[page], words_by_page=words,
+                                                   known_grids=grids.get(case_of.get(source)))
             except Exception as exc:  # noqa: BLE001
                 result = {"error": f"{type(exc).__name__}: {exc}"[:300]}
             reads[source][str(page)] = _jsonable(result)
@@ -175,6 +203,8 @@ async def run(truth_path: Path, pdf_dir: Path, out: Path) -> dict:
         "usage_total": usage_total, "reader_calls": reader.calls, "failures": reader.failures,
         "stopped": reader.stopped, "pages": {s: sorted(int(p) for p in v) for s, v in reads.items()},
         "page_seconds": timings, "concurrency": PAGE_CONCURRENCY,
+        "import_grids": {case: {axis: len(v) for axis, v in lines.items()} for case, lines in grids.items()},
+        "import_trials": os.environ.get("GOLDEN_IMPORT_TRIALS"),
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"run": run_info, "reads": reads}, ensure_ascii=False, indent=1))

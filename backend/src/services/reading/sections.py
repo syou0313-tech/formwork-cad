@@ -55,6 +55,8 @@ SINGLE_WINDOW_PT = 14.0       # 記号が 1 つで縮尺も無い時の片側の
 MAX_CROPS_PER_PAGE = 24       # 1 頁で送る切り出しの上限（超えた図は読まずに理由を残す・費用と時間の守り）
 PAGE_BUDGET_SECONDS = 420     # 1 頁の断面の読みの時間の上限（超えた図は読まずに理由を残す）
 GRID_HEADS = ("X", "Y")       # 頭の文字のある通り芯の書き方（部材の符号 C・F・FG・G などは通り芯にしない）
+# 頭の文字が X・Y に英字 1 字の続く書き方（XA1・YB2＝建物・工区ごとの通りの組）も通り芯（判断表 ER-DRW-42・描き方の知識 63）
+_GRID_HEAD = re.compile(r"^[XY][A-Z]?$")
 SPAN_MARGIN_SHARE = 0.05      # 軸組図の通りの間の切り出しの余白（通りの間の距離に対する割合・柱の面を入れる）
 READ_KINDS = ("section", "detail", "elevation")   # 図ごとに読む図の種類（W5 の (6)）
 EMBEDDED_KINDS = ("section",)  # 取込の伏図の頁で読む種類（W5 の (5)・費用を今のままにする）
@@ -103,12 +105,12 @@ def grid_labels(figure_bbox, words: list[tuple[str, float, float]]) -> dict[str,
         if not _near(figure_bbox, LABEL_MARGIN_PT, x, y):
             continue
         key = _label_key(_norm(text))
-        if key is None or not (key[0] in GRID_HEADS or key[0].startswith("#")):
+        if key is None or not (_grid_head(key[0]) or key[0].startswith("#")):
             continue
         groups.setdefault(key[0], []).append((_norm(text), key[1], x, y))
     found = []
     for head, items in groups.items():
-        named = head in GRID_HEADS
+        named = _grid_head(head)
         for axis, along, across in (("x", 2, 3), ("y", 3, 2)):
             # 同じ書き方でも、別の図の記号（伏図の脇の X1〜X7 など）が近くにあるので、一列ごとに分けて見る
             for line in _lines(items, across):
@@ -138,6 +140,11 @@ def grid_labels(figure_bbox, words: list[tuple[str, float, float]]) -> dict[str,
     _named, _count, head, axis, ordered, along, across = max(found, key=lambda f: (f[0], f[1]))
     return {"head": head, "axis": axis, "labels": [(i[0], round(i[along], 2)) for i in ordered],
             "across": round(statistics.median(i[across] for i in ordered), 2)}
+
+
+def _grid_head(head: str) -> bool:
+    """頭の文字のある通り芯の書き方か（X・Y・XA・YB など）"""
+    return head in GRID_HEADS or bool(_GRID_HEAD.match(head))
 
 
 def _plain_ok(head: str, ordered, steps: list[int]) -> bool:
@@ -191,7 +198,57 @@ def figure_scale(figure_bbox, labels: dict[str, Any], words: list[tuple[str, flo
     return {"mm_per_page_point": round(middle, 4), "spans": spans}
 
 
-def plan_section(figure: dict[str, Any], words: list[tuple[str, float, float]]) -> dict[str, Any]:
+def known_grid_scale(labels: dict[str, Any], known_grids: dict[str, dict[str, float]] | None) -> dict[str, Any] | None:
+    """取込の道が伏図から決めた通り芯の位置（名前 → m・`grid_positions.project_lines`）の間 ÷ 図の記号の間の距離から
+    縮尺（mm/pt）。図の中に通りの寸法の文字が無い図の (b)（判断表 ER-DRW-42・板 T-M0）。通りの間ごとに求め、3% の中で
+    そろう間が 2 つ以上で、比べられた間の半分を超える時だけ使う（途中を省略して詰めて描いた図の間は外して残す）。
+    比べられる間が無ければ None"""
+    if not known_grids:
+        return None
+    positions = labels["labels"]
+    spans = []
+    for (a, pa), (b, pb) in zip(positions, positions[1:]):
+        axes = [axis for axis, lines in known_grids.items() if a in (lines or {}) and b in (lines or {})]
+        distance = abs(pb - pa)
+        if len(axes) != 1 or distance <= 0:
+            continue
+        mm = abs(known_grids[axes[0]][b] - known_grids[axes[0]][a]) * 1000
+        ratio = mm / distance if mm > 0 else 0
+        if MM_PER_PT_RANGE[0] <= ratio <= MM_PER_PT_RANGE[1]:
+            spans.append({"from": a, "to": b, "mm": round(mm, 1), "pt": round(distance, 2), "mm_per_pt": round(ratio, 4)})
+    if not spans:
+        return None
+    groups = [[s for s in spans if abs(s["mm_per_pt"] - r["mm_per_pt"]) <= r["mm_per_pt"] * SCALE_AGREEMENT]
+              for r in spans]
+    group = max(groups, key=len)
+    out: dict[str, Any] = {"basis": "import_grid_positions", "spans": group if len(group) >= 2 else spans}
+    if len(group) < 2 or len(group) * 2 <= len(spans):
+        out.update(mm_per_page_point=None,
+                   reason="取込の通り芯の位置から求めた縮尺が、通りの間の半分を超えてそろわない")
+        return out
+    out["mm_per_page_point"] = round(statistics.median(s["mm_per_pt"] for s in group), 4)
+    skipped = [s for s in spans if s not in group]
+    if skipped:
+        out["skipped_spans"] = skipped        # 省略して詰めた間など（縮尺に使わない）
+    return out
+
+
+def _with_known_scale(plan: dict[str, Any], labels: dict[str, Any], known_grids) -> None:
+    """図の中の通りの寸法で縮尺が決まらない時、取込の道の通り芯の位置で決める（決まれば plan["scale"] を置き換える）"""
+    if plan.get("scale") and plan["scale"].get("mm_per_page_point"):
+        return
+    known = known_grid_scale(labels, known_grids)
+    if known is None:
+        return
+    if known.get("mm_per_page_point"):
+        plan["scale"] = known
+        plan["notes"].append("縮尺は取込の通り芯の位置（伏図の通りの間の寸法）と図の記号の間の距離から求めた")
+    else:
+        plan["import_grid_scale"] = known      # そろわなかった事も残す（黙って捨てない）
+
+
+def plan_section(figure: dict[str, Any], words: list[tuple[str, float, float]],
+                 known_grids: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
     """断面の図 1 つの読み方（通りの切り出し・縮尺・回す角度）。縮尺は図の中から決まらなければ None（呼び出し側が
     同じ頁のほかの図から借りるか決める）"""
     bbox = tuple(float(v) for v in figure["bbox"])
@@ -206,6 +263,8 @@ def plan_section(figure: dict[str, Any], words: list[tuple[str, float, float]]) 
     scale = figure_scale(bbox, labels, words)
     if scale is not None:
         plan["scale"] = scale
+    _with_known_scale(plan, labels, known_grids)
+    scale = plan["scale"]
     mm_per_pt = scale.get("mm_per_page_point") if scale else None
     positions = [p for _, p in labels["labels"]]
     gaps = [b - a for a, b in zip(positions, positions[1:]) if b > a]
@@ -240,7 +299,8 @@ def plan_detail(figure: dict[str, Any]) -> dict[str, Any]:
             "notes": ["詳細図は図の全体を 1 つで読む"]}
 
 
-def plan_elevation(figure: dict[str, Any], words: list[tuple[str, float, float]]) -> dict[str, Any]:
+def plan_elevation(figure: dict[str, Any], words: list[tuple[str, float, float]],
+                   known_grids: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
     """軸組図 1 つの読み方: 横に並ぶ通り芯の記号の、隣り合う 2 つの間（「X1-X2」）ごとに切り出す（壁は通りの間を
     埋める）。記号が横に 2 つ以上並ばない図は、図の全体を 1 つで読む"""
     bbox = tuple(float(v) for v in figure["bbox"])
@@ -255,6 +315,7 @@ def plan_elevation(figure: dict[str, Any], words: list[tuple[str, float, float]]
     scale = figure_scale(bbox, labels, words)
     if scale is not None:
         plan["scale"] = scale
+    _with_known_scale(plan, labels, known_grids)
     crops = {}
     for (left, x0), (right, x1) in zip(labels["labels"], labels["labels"][1:]):
         if x1 <= x0:
@@ -270,14 +331,15 @@ def plan_elevation(figure: dict[str, Any], words: list[tuple[str, float, float]]
     return plan
 
 
-def plan_figure(figure: dict[str, Any], words: list[tuple[str, float, float]]) -> dict[str, Any]:
-    """図の種類ごとの読み方"""
+def plan_figure(figure: dict[str, Any], words: list[tuple[str, float, float]],
+                known_grids: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
+    """図の種類ごとの読み方。known_grids は取込の道の通り芯の位置（{"X"|"Y": {名前: m}}・無ければ None）"""
     kind = figure.get("kind")
     if kind == "detail":
         return plan_detail(figure)
     if kind == "elevation":
-        return plan_elevation(figure, words)
-    return plan_section(figure, words)
+        return plan_elevation(figure, words, known_grids)
+    return plan_section(figure, words, known_grids)
 
 
 # ---- 縮尺を図面から決める（板 T-S0・判断表 ER-DRW-41） ----
@@ -416,6 +478,16 @@ def _print_ratio(a: float, b: float) -> float | None:
     return None
 
 
+def _grid_basis(plan: dict[str, Any]) -> str:
+    """(b) の出どころの名前: 図の中の通りの寸法の文字か、取込の道の通り芯の位置か"""
+    return "import_grid_positions" if (plan.get("scale") or {}).get("basis") == "import_grid_positions" \
+        else "grid_dimensions"
+
+
+def _own_basis(plan: dict[str, Any]) -> str:
+    return "import_grid_positions" if _grid_basis(plan) == "import_grid_positions" else "figure_grid_dimensions"
+
+
 def reconcile_scale(plan: dict[str, Any], written: dict[str, Any] | None) -> bool:
     """(a) 題の縮尺と (b) 通りの寸法の縮尺を照らす。決めた時は plan を書き換えて True（決まらなければ何もしない）"""
     if written is None:
@@ -423,6 +495,7 @@ def reconcile_scale(plan: dict[str, Any], written: dict[str, Any] | None) -> boo
     plan["written_scale"] = written
     written_basis = "title_block" if written.get("source") == "title_block" else "figure_title_text"
     grid = plan["scale"].get("mm_per_page_point") if plan.get("scale") else None
+    grid_basis = _grid_basis(plan)
     title = written["mm_per_page_point"]
     if grid is None:
         if written.get("source") == "title_block":
@@ -432,12 +505,12 @@ def reconcile_scale(plan: dict[str, Any], written: dict[str, Any] | None) -> boo
         plan["notes"].append(f"縮尺は図の題の「{written['text']}」から仮に決めた（{written['note']}・通りの寸法で確かめられない）")
         return True
     if abs(grid - title) <= title * SCALE_AGREEMENT:
-        plan.update(mm_per_page_point=grid, scale_basis=f"{written_basis}_and_grid_dimensions", scale_confirmed=True)
+        plan.update(mm_per_page_point=grid, scale_basis=f"{written_basis}_and_{grid_basis}", scale_confirmed=True)
         plan["notes"].append(f"縮尺は「{written['text']}」（{written['note']}）と通りの寸法が合うので確定")
         return True
     ratio = _print_ratio(grid, written["raw_mm_per_page_point"]) or _print_ratio(grid, title)
     if ratio:
-        plan.update(mm_per_page_point=grid, scale_basis="grid_dimensions_over_printed_title", scale_confirmed=True)
+        plan.update(mm_per_page_point=grid, scale_basis=f"{grid_basis}_over_printed_title", scale_confirmed=True)
         plan["notes"].append(f"「{written['text']}」と通りの寸法の縮尺の比が {ratio} で、印刷の大きさ違いなので"
                              "通りの寸法を正とした")
         return True
@@ -445,7 +518,7 @@ def reconcile_scale(plan: dict[str, Any], written: dict[str, Any] | None) -> boo
     # 文字の縮尺を仮にする）。どちらが正しいかは図面の質疑で責任者へ（読みの確かめと混ぜない・決定 21）
     by_grid = len(plan["scale"].get("spans") or []) >= 2
     plan.update(mm_per_page_point=grid if by_grid else title,
-                scale_basis="figure_grid_dimensions" if by_grid else written_basis, scale_confirmed=False,
+                scale_basis=_own_basis(plan) if by_grid else written_basis, scale_confirmed=False,
                 unconfirmed_reason="scale_conflict")
     plan["scale_query"] = {"title_text": written["text"], "title_mm_per_page_point": title,
                            "grid_mm_per_page_point": grid, "title_bbox": plan.get("title_bbox")}
@@ -455,7 +528,8 @@ def reconcile_scale(plan: dict[str, Any], written: dict[str, Any] | None) -> boo
 
 
 def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
-              size: tuple[float, float], kinds: tuple[str, ...] = EMBEDDED_KINDS) -> list[dict[str, Any]]:
+              size: tuple[float, float], kinds: tuple[str, ...] = EMBEDDED_KINDS,
+              known_grids: dict[str, dict[str, float]] | None = None) -> list[dict[str, Any]]:
     """頁の図ごとの読み方（kinds の種類の、範囲の分かる図）。図の中で縮尺が決まらない図は、同じ頁の同じ種類の
     ほかの図の縮尺が 3% の中でそろえば借りる（詳細図は図ごとに縮尺が違うので借りない）"""
     from src.services.wall_bands import title_scales
@@ -463,7 +537,7 @@ def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
     points = _page_words(words, size)
     chosen = [figure for figure in figures
               if figure.get("kind") in kinds and figure.get("kind") in READ_KINDS and figure.get("bbox")]
-    plans = [plan_figure(figure, points) for figure in chosen]
+    plans = [plan_figure(figure, points, known_grids) for figure in chosen]
     from src.services.wall_bands import paper_size
 
     papers = paper_scales(words, size)
@@ -499,7 +573,7 @@ def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
             continue
         own_scale = plan["scale"].get("mm_per_page_point") if plan["scale"] else None
         if own_scale and len(plan["scale"]["spans"]) >= 2:
-            plan.update(mm_per_page_point=own_scale, scale_basis="figure_grid_dimensions", scale_confirmed=True)
+            plan.update(mm_per_page_point=own_scale, scale_basis=_own_basis(plan), scale_confirmed=True)
         elif own_scale:
             # 通りの間が 1 つだけ: 拾った文字が通りの間の寸法か突き合わせられない。ほかの図の縮尺と 3% の中で合う時だけ確定
             others = [p["scale"]["mm_per_page_point"] for i, p in enumerate(plans) if i != index and p["scale"]
@@ -577,7 +651,8 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
                              visual_reader, figures: list[dict[str, Any]] | None = None,
                              max_crops: int = MAX_CROPS_PER_PAGE,
                              budget_seconds: float = PAGE_BUDGET_SECONDS, ensure_active=None,
-                             kinds: tuple[str, ...] = EMBEDDED_KINDS, whole_page: bool = False) -> dict[str, Any]:
+                             kinds: tuple[str, ...] = EMBEDDED_KINDS, whole_page: bool = False,
+                             known_grids: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
     """頁 1 枚の kinds の種類の図を全部読む。図の検出の結果（figures）を渡さなければ検出する。whole_page が真なら、
     独立した頁で範囲の決まらない図を、頁の全体で読む（`whole_page_figure`）。
     返す形: {"page", "status", "figures": [読み方と結果], "candidates", "questions", "excluded"}（平らな一覧は図の題と種類つき）"""
@@ -599,7 +674,7 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
     whole = whole_page_figure(figures, words, size, kinds) if whole_page else None
     if whole is not None:
         figures = [f for f in figures if not (f.get("kind") in kinds and not f.get("bbox"))] + [whole]
-    plans = plan_page(figures, words, size, kinds)
+    plans = plan_page(figures, words, size, kinds, known_grids)
     if whole is not None:
         for plan in plans:
             if plan["figure_bbox"] == whole["bbox"]:
@@ -672,8 +747,10 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
 
 async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: list[int] | None = None,
                               words_by_page: dict[int, list[dict[str, Any]]] | None = None,
-                              kinds: tuple[str, ...] = READ_KINDS) -> dict[str, Any]:
+                              kinds: tuple[str, ...] = READ_KINDS,
+                              known_grids: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
     """図面 1 つの全頁（pages を渡せばその頁）の断面・詳細・軸組の図を読む（試験・道具・後の段の入口）。
+    known_grids は取込の道の通り芯の位置（{"X"|"Y": {名前: m}}。図の中に通りの寸法が無い図の縮尺に使う）。
     独立した頁で図の範囲が決まらない時は頁の全体で読む。文字の層の無い頁は読まずに理由を残す（画像だけの図面の
     図の検出は後の段）"""
     from src.services.watches.drawing_words import document_words
@@ -695,7 +772,7 @@ async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: 
                 result["pages"][str(page)] = {"status": "skipped", "reason": "文字の層が無い頁"}
                 continue
             read = await read_page_sections(path, page, words, visual_reader=visual_reader, kinds=kinds,
-                                            whole_page=True)
+                                            whole_page=True, known_grids=known_grids)
             result["pages"][str(page)] = {k: read[k] for k in ("status", "figures") if k in read}
             for figure in read["figures"]:
                 if figure.get("status") == "read":
@@ -798,6 +875,16 @@ def summary_warning(read: dict[str, Any]) -> dict[str, Any] | None:
                        "excluded": len(read["excluded"]), "question_reasons": dict(sorted(reasons.items()))}}
 
 
+async def import_grid_lines(db, project_id) -> dict[str, dict[str, float]] | None:
+    """取込の道が部材に残した通り芯の位置（階をまたいだ中央値・{"X"|"Y": {名前: m}}）。図ごとの読みの縮尺の
+    手がかりに渡す（板 T-M0・読むだけ）。通り芯が 1 本も無ければ None。この後で AI を待つので取引を閉じる"""
+    from src.services.grid_positions import load_grids, project_lines
+
+    lines = project_lines(await load_grids(db, project_id))
+    await db.commit()
+    return lines if any(lines.values()) else None
+
+
 async def read_import_page(db, project_id, drawing_id, floor_id, page: int, content: bytes,
                            words: list[dict[str, Any]] | None, ai_service, progress=None) -> dict[str, Any] | None:
     """取込の 1 頁の中の断面の図を、通りごとに実際の AI で読み、案件の設定に記録して、取込の警告を返す。
@@ -819,12 +906,14 @@ async def read_import_page(db, project_id, drawing_id, floor_id, page: int, cont
     await db.commit()          # AI を待つ間、取引（projects の共有の鍵）を開いたままにしない
     if settings.get(SETTING_SECTIONS_OFF) is True:
         return None
+    known_grids = await import_grid_lines(db, project_id)
     reader = figure_reading.SectionReader(provider)
     with tempfile.TemporaryDirectory(prefix="cad-sections-import-") as directory:
         path = Path(directory) / "source.pdf"
         path.write_bytes(bytes(content))
         read = await read_page_sections(path, int(page), words, visual_reader=reader,
-                                        ensure_active=getattr(progress, "ensure_active", None))
+                                        ensure_active=getattr(progress, "ensure_active", None),
+                                        known_grids=known_grids)
     figures = read.get("figures") or []
     if read.get("status") == "ok" and not figures:
         return None                                   # 断面の図の無い頁は記録しない
@@ -897,13 +986,14 @@ async def read_figure_import_page(db, project_id, drawing_id, floor_id, page: in
     elif not isinstance(provider, AnthropicService):
         read = _not_read(int(page), "読取の AI が図ごとの読みに対応していない（費用の上限の番が付く AI だけで読む）")
     else:
+        known_grids = await import_grid_lines(db, project_id)
         reader = figure_reading.SectionReader(provider)
         with tempfile.TemporaryDirectory(prefix="cad-figures-import-") as directory:
             path = Path(directory) / "source.pdf"
             path.write_bytes(bytes(content))
             read = await read_page_sections(path, int(page), words, visual_reader=reader,
                                             ensure_active=getattr(progress, "ensure_active", None),
-                                            kinds=READ_KINDS, whole_page=True)
+                                            kinds=READ_KINDS, whole_page=True, known_grids=known_grids)
         if read.get("status") == "ok" and not read.get("figures"):
             read.update(status="error", reason="頁の中に断面・詳細・軸組の図が見つからない（図の題も頁の題も読む種類でない）")
     await record_sections(db, project_id, _compact(read, drawing_id, floor_id, datetime.now(timezone.utc).isoformat()))
