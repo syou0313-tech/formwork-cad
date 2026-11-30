@@ -38,6 +38,7 @@ from typing import Any
 from src.services.reading import figure_reading
 from src.services.reading import knowledge as _knowledge
 from src.services.reading import estimator_role as _role
+from src.services.reading import provisional as _prov
 
 ROUTER_VERSION = 1
 
@@ -499,7 +500,8 @@ def _compact(read: dict[str, Any], drawing_id, floor_id, at: str) -> dict[str, A
     entry: dict[str, Any] = {
         "drawing_id": str(drawing_id) if drawing_id else None, "floor_id": str(floor_id) if floor_id else None,
         "page": read["page"], "at": at, "version": read["version"], "reader": figure_reading.READER_VERSION,
-        "knowledge": read["knowledge"], "prompt_version": _role.sent_versions(), "status": read["status"],
+        "knowledge": read["knowledge"], "prompt_version": _role.sent_versions(),
+        "provisional_kinds": sorted(_prov.enabled_kinds()), "status": read["status"],
         **({"reason": read["reason"]} if read.get("reason") else {}),
         "figures": [{key: value for key, value in figure.items() if key != "grid_status"}
                     for figure in read["figures"]],
@@ -679,6 +681,7 @@ async def read_figure_import_page(db, project_id, drawing_id, floor_id, page: in
 
 QUESTION_REASONS = {
     "kind_unknown": "種類（腰壁・立上り・柱など）を決められない",
+    "kind_provisional": "種類を仮に決めた（確かめ待ち）",
     "missing_line_support": "左右の縦の線が図に見つからない（読み違いの恐れ）",
     "too_narrow_to_verify": "細すぎて線で確かめられない",
     "scale_unknown": "縮尺が分からず寸法を出せない",

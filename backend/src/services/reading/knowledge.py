@@ -179,8 +179,24 @@ COMMON_KNOWLEDGE: dict[str, Any] = {
 }
 
 
-def prompt_block() -> str:
-    """指示の末尾に足す文（全部の伏図の読取で同じ）。"""
+# 共通の指示の 2 つ目（読めない値）を、決定 22 の「仮」に替えた文（板 T-P1 の (3)・reading/provisional.py が図の種類ごとに選ぶ）
+PROVISIONAL_INSTRUCTION = (
+    "図に描かれ、書かれている物を答えてください。読みにくい値・決めきれない種類も空にせず、一番確からしい案を答え、"
+    "仮であることを示して（決められた形の provisional）、理由と次の候補を短く書いてください。"
+    "図に手がかりが何も無い物だけを、読めないと答えてください（決められた形の「不明」「null」「UNK」）。"
+)
+
+
+def instructions(provisional: bool = False) -> list[str]:
+    """送る共通の指示（provisional=True は 2 つ目を仮の文に替える）。"""
+    texts = list(COMMON_KNOWLEDGE["instructions"])
+    if provisional:
+        texts[1] = PROVISIONAL_INSTRUCTION
+    return texts
+
+
+def prompt_block(provisional: bool = False) -> str:
+    """指示の末尾に足す文（全部の伏図の読取で同じ。provisional=True は図ごとの読みで仮を許す図の種類だけ）。"""
     rules = COMMON_KNOWLEDGE["formwork_rules"]
     order = "・".join(_ORDER_JA[name] for name in [*rules["order"], *rules["order_tail"]])
     pairs = "、".join(f"{_PAIR_JA[a]}と{_PAIR_JA[b]}" for a, b in rules["always_deduct"])
@@ -189,7 +205,7 @@ def prompt_block() -> str:
         f"## 共通の知識（版 {VERSION}）",
         "全部の読取に共通の知識です。上の指示（答える範囲と形）と食い違う時は、上の指示に従ってください。",
         "### 共通の指示",
-        *(f"- {text}" for text in COMMON_KNOWLEDGE["instructions"]),
+        *(f"- {text}" for text in instructions(provisional)),
         "### 積算の決まり（参考。ソフトが計算に使います。読取で値を省く理由にしないでください）",
         f"- 基準: {rules['basis']}",
         f"- 区分の順序: {order}。あとの部分から、さきの部分との接続部を引きます",
@@ -203,13 +219,14 @@ def prompt_block() -> str:
     return "\n".join(lines)
 
 
-def fingerprint() -> str:
+def fingerprint(provisional: bool = False) -> str:
     """知識の中身と、送る文の指紋（版の上げ忘れの検出・読んだ結果の記録）。"""
-    payload = json.dumps({"knowledge": COMMON_KNOWLEDGE, "block": prompt_block()},
+    knowledge = COMMON_KNOWLEDGE if not provisional else {**COMMON_KNOWLEDGE, "instructions": instructions(True)}
+    payload = json.dumps({"knowledge": knowledge, "block": prompt_block(provisional)},
                          ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def stamp() -> dict[str, str]:
-    """読んだ結果に残す版（実際に送った側が付ける）。"""
-    return {"version": VERSION, "sha256": fingerprint()}
+def stamp(provisional: bool = False) -> dict[str, str]:
+    """読んだ結果に残す版（実際に送った側が付ける）。仮の文を送った時は版に `+provisional` を付ける。"""
+    return {"version": VERSION + ("+provisional" if provisional else ""), "sha256": fingerprint(provisional)}

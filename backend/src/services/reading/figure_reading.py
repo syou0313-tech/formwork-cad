@@ -35,6 +35,7 @@ from typing import Any, Callable
 
 from src.services.reading import knowledge as _knowledge
 from src.services.reading import estimator_role as _role
+from src.services.reading import provisional as _prov
 
 READER_VERSION = 1
 
@@ -332,7 +333,8 @@ async def read_section_async(
     result: dict[str, Any] = {
         "version": READER_VERSION, "page": page, "figure_kind": figure_kind, "figure_bbox": figure_bbox,
         "mm_per_page_point": mm_per_page_point, "scale_confirmed": bool(scale_confirmed and mm_per_page_point),
-        "rotation": rotation, "knowledge": _knowledge.stamp(), "prompt": _role.stamp(figure_kind),
+        "rotation": rotation, "knowledge": _knowledge.stamp(_prov.applies(figure_kind)), "prompt": _role.stamp(figure_kind),
+        "provisional": _prov.stamp(figure_kind),
         "grids": [], "candidates": [], "questions": [], "excluded": [],
     }
     with tempfile.TemporaryDirectory(prefix="cad-figure-read-src-") as directory:
@@ -503,6 +505,11 @@ def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_pe
             result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "missing_line_support",
                                         "kind": kind, suggested_width: across,
                                         "suggested_height_mm": height, "evidence": evidence, **extra})
+        elif item.get("provisional") is True and kind is not None:
+            # 仮の種類（決定 22・板 T-P1 の (3)）: 部材の候補にせず、仮の種類と推奨の寸法つきで確かめる
+            result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "kind_provisional",
+                                        "kind": kind, "provisional": True, suggested_width: across,
+                                        "suggested_height_mm": height, "evidence": evidence, **extra})
         elif kind is None or kind not in (*candidate_kinds, *EXCLUDED_KINDS):
             result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "kind_unknown",
                                         "kind": kind, suggested_width: across,
@@ -583,14 +590,18 @@ ENUMERATE_SCHEMA = {"type": "OBJECT", "properties": {"shapes": {"type": "ARRAY",
     "required": ["id", "seen"]}}}, "required": ["shapes"]}
 
 
-def measure_schema(figure_kind: str = "section") -> dict[str, Any]:
-    """測る段の答えの形（種類の選択肢は図の種類で変わる）"""
+def measure_schema(figure_kind: str = "section", provisional: bool = False) -> dict[str, Any]:
+    """測る段の答えの形（種類の選択肢は図の種類で変わる。provisional=True は仮の印を足す・reading/provisional.py）"""
+    properties: dict[str, Any] = {
+        "id": {"type": "STRING"}, "left": _PIX, "top": _PIX, "right": _PIX, "bottom": _PIX,
+        "kind": {"type": "STRING", "enum": [*CANDIDATE_KINDS[figure_kind], *EXCLUDED_KINDS, "unknown"]},
+        "symbol": {"type": "STRING"}, "seen": {"type": "STRING"}}
+    required = ["id", "left", "top", "right", "bottom", "kind", "symbol", "seen"]
+    if provisional:
+        properties["provisional"] = {"type": "BOOLEAN"}
+        required.append("provisional")
     return {"type": "OBJECT", "properties": {"shapes": {"type": "ARRAY", "items": {
-        "type": "OBJECT", "properties": {
-            "id": {"type": "STRING"}, "left": _PIX, "top": _PIX, "right": _PIX, "bottom": _PIX,
-            "kind": {"type": "STRING", "enum": [*CANDIDATE_KINDS[figure_kind], *EXCLUDED_KINDS, "unknown"]},
-            "symbol": {"type": "STRING"}, "seen": {"type": "STRING"}},
-        "required": ["id", "left", "top", "right", "bottom", "kind", "symbol", "seen"]}}}, "required": ["shapes"]}
+        "type": "OBJECT", "properties": properties, "required": required}}}, "required": ["shapes"]}
 
 
 MEASURE_SCHEMA = measure_schema("section")
@@ -624,8 +635,9 @@ class SectionReader:
             task, schema = enumerate_task, ENUMERATE_SCHEMA
         elif stage == "measure":
             listed = [{"id": s["id"], "seen": s.get("seen", "")} for s in request.get("shapes") or []]
-            task = measure_task + json.dumps(listed, ensure_ascii=False, separators=(",", ":"))
-            schema = measure_schema(figure_kind)
+            task = (_prov.measure_task(measure_task, figure_kind)
+                    + json.dumps(listed, ensure_ascii=False, separators=(",", ":")))
+            schema = measure_schema(figure_kind, provisional=_prov.applies(figure_kind))
         else:
             raise ValueError(f"知らない段: {stage}")
         width, height = request.get("image_size") or (0, 0)
@@ -639,10 +651,11 @@ class SectionReader:
                        + task + WORDS_NOTE + words)
         self.requests.append({"stage": stage, "grid": request.get("grid"), "page": request.get("page"),
                               "figure_kind": figure_kind, "knowledge_version": request.get("knowledge_version"),
-                              "prompt_version": _role.sent_version(figure_kind)})
+                              "prompt_version": _role.sent_version(figure_kind),
+                              "provisional": _prov.applies(figure_kind)})
         answer = await self.service.analyze_with_prompt(
             image_data=request["image"], system_prompt=(_role.head(figure_kind) + system + _role.system_block(figure_kind)
-                                         + _knowledge.prompt_block()),
+                                         + _knowledge.prompt_block(_prov.applies(figure_kind))),
             user_prompt=user_prompt, use_pro=self.use_pro, response_schema=schema,
             mime_type=request.get("mime_type", "image/png"))
         if not isinstance(answer, dict) or answer.get("success") is False:
@@ -660,5 +673,6 @@ class SectionReader:
             kind = s.get("kind")
             out.append({"id": str(s.get("id") or ""), "kind": None if kind in (None, "unknown") else kind,
                         "pixel_bbox": (s.get("left"), s.get("top"), s.get("right"), s.get("bottom")),
-                        "symbol": s.get("symbol") or "", "seen": s.get("seen") or ""})
+                        "symbol": s.get("symbol") or "", "seen": s.get("seen") or "",
+                        **({"provisional": True} if s.get("provisional") is True else {})})
         return out
