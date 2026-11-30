@@ -1,0 +1,1025 @@
+"""読取のハーネス v2 の S0「受付と実寸化」（決定 30・2026-12-01・板 T-V2-S0）。AI を呼ばない（費用 0）。
+
+設計書 `harness_v2/steps.json` の S0 の手と、当てる決まり:
+| 手 | すること | 決まり | 通常でない時（②）／それも無い時（③） |
+|---|---|---|---|
+| 0-1 受付 | ファイルごとの指紋（sha256）・頁数・頁の紙の大きさ（mm）を頁の台帳へ。同じ指紋は 1 つに | D3・D16 | 頁数の読めないファイルは壊れた印／止めて人に聞く |
+| 0-2 種類 | 頁ごとに ① CAD から出した PDF ② JWW ③ 画像だけ（読まない） | D22 | 線と画像が混ざる頁は線の部分だけ本線、画像の部分は 0-4 |
+| 0-3 取り出し | 線（端・太さ・線の種類・色）・塗りの形・文字（中身・位置・向き・大きさ） | D1・D22 | 文字の取れない頁は印（文字を読む AI の型 Q5 は S0 では呼ばない） |
+| 0-4 画像だけ | 読まない。CAD の PDF を頼む問いと、帳票の「読んでいない頁」の印 | D22・D20 | 来なければ手拾い |
+| 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い |
+| 0-5 縮尺 | 図ごとに寸法線と数字の対の 数字 ÷ 線の長さ。一番多い比を、表記の 1/N と 3% で照らす | D2 | 対の少ない図は寸法 1 つと表記、表記も無ければ同じ頁のほかの図／止めて人に聞く |
+| 0-6 決まらない図 | その図の縮尺の問い。その図だけ止め、ほかは進める | D9・D19・D20 | 人の答えで決まる（`answer_scale`） |
+| 0-7 実寸化 | 図の線と文字を実寸 mm へ。直した寸法線の長さ＝数字（20mm 以内） | D1 | 合わない 1〜2 か所は印。半分以上合わない図は 0-6 へ戻す |
+| 0-8 原点 | 図に入っている原点は使わない。S2 まで図ごとの座標（頁の左上が仮の原点） | D23 | — |
+| 0-9 唯一の正 | 実寸のデータを 1 つだけ保存し、確認用の PDF はそこから書き出す | D3 | 保存し直す／できなければ全体を止める（`S0Stop`） |
+| 0-10 記録 | 1 件ごとに record_schema.json の形 | D16 | 埋まらない欄は「不明」 |
+
+決めた数（設計書に無い物。初めの値・2 現場目で見直す。理由は decided.md 2026-12-01）:
+- `MIN_PAIRS` 3: 「多数の対」とみる、比のそろう寸法の数（違う数字の数で数える。表の同じ数字の繰り返しを多数にしない）
+- `PAGE_DATA_MIN` 20・`IMAGE_SHARE_SCAN` 0.5: 線が 20 本未満で画像が頁の半分以上を覆う頁を「画像だけ」とみる
+  （文字の層があっても、線の無い頁は読み取りの文字の付いたスキャン）
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import subprocess
+import tempfile
+import unicodedata
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable
+from xml.etree import ElementTree as ET
+
+VERSION = "harness-v2-s0-1"
+STAGE = "S0"
+PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
+SCALE_AGREEMENT = 0.03              # D2: 2 つの道が合うとみる差
+ACTUAL_TOLERANCE_MM = 20.0          # 0-7: 直した寸法線の長さと数字の差の上限
+MIN_PAIRS = 3                       # 0-5: 多数とみる、比のそろう寸法の数字の数
+MIN_DIMENSION_MM = 100              # これより小さい寸法の数字は対にしない（線の長さの誤差が大きい）
+MM_PER_PT_RANGE = (0.3, 200.0)      # 1/1〜1/560 程度。外れた比は対にしない
+PAGE_DATA_MIN = 20                  # 線がこれ以上ある頁はデータ入り
+IMAGE_SHARE_SCAN = 0.5              # 画像が頁のこの割合以上を覆い、線が少ない頁は画像だけ
+IMAGE_SHARE_MIXED = 0.02            # データ入りの頁で、画像がこの割合以上を覆えば「混ざる頁」
+MARK_MERGE_PT = 1.0                 # これより近い交わりは 1 つの印（pt）
+MARK_MERGE_SHARE = 0.3              # または字の高さのこの割合より近い交わり
+SPAN_PRECISION_PT = 0.5            # 寸法線の長さを読む精度（紙の上の印の太さ・pt）。これより細かい差は線から言えない
+AXIS_SLOPE = 0.02                   # 軸に平行とみる傾き
+MAX_SEGMENTS = 600_000              # 1 頁で取り出す線分の上限（超えたら頁を止めて理由を残す）
+SVG_TIMEOUT_SECONDS = 300
+NO_SCALE_KINDS = ("notes", "legend")   # 特記・注記・凡例の塊（寸法の対が無ければ縮尺の要らない図）
+PAPER_LONG_SIDE_MM = {"A4": 297.0, "A3": 420.0, "A2": 594.0, "A1": 841.0, "A0": 1189.0}
+
+RECORD_KEYS = ("段", "対象", "値", "状態", "出どころ", "決まり", "理由", "根拠の位置", "AI の答え", "確かめ", "差し替え",
+               "辺ごとの接する物", "頼った値", "問いの番号")
+REQUIRED_KEYS = ("段", "対象", "値", "状態", "出どころ", "決まり", "理由", "根拠の位置", "確かめ", "頼った値")
+STATES = ("確定", "仮", "不明")
+
+_DIM = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
+SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：=]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
+SLOPE_WORDS = re.compile(r"勾配")
+_NUM = r"-?\d+(?:\.\d+)?(?:e-?\d+)?"
+
+
+class S0Stop(Exception):
+    """S0 を全体として止める（唯一の正が保存できない時など・0-9 の ③）"""
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-10 記録（D16）
+# ---------------------------------------------------------------------------------------------
+def make_record(number: str, target: str, value: Any, state: str, source: str, rules: Iterable[str], reason: str,
+                page: str | None = None, bbox_mm: list[float] | None = None, check: str = "未",
+                depends: Iterable[str] = (), question: str | None = None) -> dict[str, Any]:
+    """record_schema.json の形の 1 件（番号は「頼った値」で引くための鍵）"""
+    if state not in STATES:
+        raise ValueError(f"状態は {STATES} のどれか: {state}")
+    return {"番号": number, "段": STAGE, "対象": target, "値": value, "状態": state, "出どころ": source,
+            "決まり": list(rules), "理由": reason, "根拠の位置": {"頁": page, "bbox_mm": bbox_mm},
+            "AI の答え": None, "確かめ": check, "差し替え": None, "辺ごとの接する物": [], "頼った値": list(depends),
+            "問いの番号": question}
+
+
+def complete_record(record: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """欄のそろいを確かめ、埋まらない欄を「不明」にして返す（0-10 の ②）。戻り値 (記録, 埋めた欄)"""
+    out = dict(record)
+    filled = []
+    for key in RECORD_KEYS:
+        if key not in out:
+            out[key] = None
+    for key in REQUIRED_KEYS:
+        value = out.get(key)
+        if value is None or value == "" or (key == "決まり" and not value):
+            out[key] = "不明" if key != "決まり" else ["不明"]
+            filled.append(key)
+    location = out.get("根拠の位置")
+    if not isinstance(location, dict) or location.get("頁") in (None, ""):
+        out["根拠の位置"] = {"頁": "不明", "bbox_mm": (location or {}).get("bbox_mm") if isinstance(location, dict) else None}
+        filled.append("根拠の位置")
+    if out.get("状態") not in STATES:
+        out["状態"] = "不明"
+        filled.append("状態")
+    return out, filled
+
+
+def question(number: str, kind: str, target: str, ask: str, reason: str, candidates: Iterable[Any] = (),
+             stops: str = "") -> dict[str, Any]:
+    """人への問い（0-1・0-4・0-4b・0-6）。答えが来たら `answer_scale` などで閉じる（D19）"""
+    return {"番号": number, "段": STAGE, "種類": kind, "対象": target, "問い": ask, "理由": reason,
+            "候補": list(candidates), "止める範囲": stops, "状態": "開いている", "答え": None}
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-1 受付
+# ---------------------------------------------------------------------------------------------
+def input_kind(name: str, content: bytes) -> str:
+    """ファイルの種類（pdf・jww・other）。中身の頭の印を先に見て、無ければ拡張子"""
+    head = content[:1024].lstrip()
+    if head.startswith(b"%PDF"):
+        return "pdf"
+    if content[:8] == b"JwwData." or Path(name).suffix.lower() in (".jww", ".jwc", ".jws"):
+        return "jww"
+    return "other"
+
+
+def paper_name(width_mm: float, height_mm: float) -> str | None:
+    """紙の名前（長い辺が 2% の中で合う物）"""
+    long_side = max(width_mm, height_mm)
+    return next((name for name, side in PAPER_LONG_SIDE_MM.items() if abs(long_side - side) <= 0.02 * side), None)
+
+
+def ledger_entry(name: str, content: bytes) -> dict[str, Any]:
+    """1 ファイルの頁の台帳（指紋・頁数・頁ごとの紙の大きさ mm と回転）。読めないファイルは broken と理由"""
+    entry: dict[str, Any] = {"file": name, "sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content),
+                             "kind": input_kind(name, content), "pages": None, "paper_mm": [], "broken": False,
+                             "reason": None}
+    if entry["kind"] == "jww":
+        entry["pages"] = 1
+        return entry
+    if entry["kind"] != "pdf":
+        entry.update(broken=True, reason="PDF でも JWW でもない")
+        return entry
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(content))
+        sizes = []
+        for page in reader.pages:
+            box = page.mediabox
+            width, height = float(box.width), float(box.height)
+            rotation = int(page.get("/Rotate", 0) or 0) % 360
+            if rotation in (90, 270):
+                width, height = height, width
+            sizes.append({"width": round(width * PT_MM, 1), "height": round(height * PT_MM, 1), "rotate": rotation,
+                          "paper": paper_name(width * PT_MM, height * PT_MM)})
+    except Exception as exc:  # noqa: BLE001 — 壊れたファイルは印を付けて残す（0-1 の ②）
+        entry.update(broken=True, reason=f"頁数が読めない（{type(exc).__name__}）")
+        return entry
+    entry["pages"], entry["paper_mm"] = len(sizes), sizes
+    if not sizes:
+        entry.update(broken=True, reason="頁数が 0")
+    return entry
+
+
+def receive(files: Iterable[tuple[str, bytes]]) -> dict[str, Any]:
+    """0-1: 頁の台帳。同じ指紋で同じ頁数のファイルは 1 つにまとめる（頁数が違えば別物）。壊れたファイルは問い"""
+    entries: list[dict[str, Any]] = []
+    duplicates: list[dict[str, str]] = []
+    seen: dict[tuple[str, Any], str] = {}
+    questions: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    for name, content in files:
+        entry = ledger_entry(name, content)
+        key = (entry["sha256"], entry["pages"])
+        if key in seen:
+            duplicates.append({"file": name, "same_as": seen[key]})
+            records.append(make_record(f"S0-file-{entry['sha256'][:12]}-dup-{len(duplicates)}", f"ファイル {name}",
+                                       {"同じ物": seen[key]}, "確定", "線", ["D3", "D16"],
+                                       "中身の指紋と頁数が同じファイルが先にあるので 1 つにまとめた", page="ファイル全体",
+                                       check="通った"))
+            continue
+        seen[key] = name
+        entries.append(entry)
+        number = f"S0-file-{entry['sha256'][:12]}"
+        if entry["broken"]:
+            q = question(f"Q-{number}", "壊れたファイル", f"ファイル {name}",
+                         f"「{name}」が読めません。図面のファイルをもう一度ください",
+                         entry["reason"], stops="このファイルの全部の頁")
+            questions.append(q)
+            records.append(make_record(number, f"ファイル {name}", None, "不明", "線", ["D3", "D16"],
+                                       f"読めない: {entry['reason']}", page="ファイル全体", check="通らない",
+                                       question=q["番号"]))
+        else:
+            records.append(make_record(number, f"ファイル {name}",
+                                       {"sha256": entry["sha256"], "頁数": entry["pages"], "種類": entry["kind"],
+                                        "紙": [p.get("paper") for p in entry["paper_mm"]]},
+                                       "確定", "線", ["D3", "D16"], "ファイルの中身から指紋・頁数・紙の大きさを読んだ",
+                                       page="ファイル全体", check="通った"))
+    return {"files": entries, "duplicates": duplicates, "questions": questions, "records": records}
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-2 入力の種類・0-3 取り出し
+# ---------------------------------------------------------------------------------------------
+def classify_page(lines: int, chars: int, image_share: float) -> dict[str, Any]:
+    """0-2: 頁の種類（cad_pdf・image_only）と、線と画像の混ざり（mixed）。種類は必ず 1 つ"""
+    if lines == 0 and chars == 0:
+        return {"kind": "image_only", "mixed": False,
+                "reason": "線も文字のデータも無い" + ("（画像だけ）" if image_share > 0 else "（白紙）")}
+    if lines < PAGE_DATA_MIN and image_share >= IMAGE_SHARE_SCAN:
+        return {"kind": "image_only", "mixed": False,
+                "reason": f"線が {lines} 本で、画像が頁の {image_share:.0%} を覆う（スキャン。文字の層は読み取りの文字とみる）"}
+    return {"kind": "cad_pdf", "mixed": image_share >= IMAGE_SHARE_MIXED,
+            "reason": "線・文字のデータ入り" + (f"（画像が頁の {image_share:.0%} に混ざる）" if image_share >= IMAGE_SHARE_MIXED else "")}
+
+
+@dataclass
+class PageRaw:
+    """0-3 の頁ごとの生のデータ（pt・頁の左上が原点・表示の向き）"""
+    page: int
+    size: tuple[float, float]
+    segments: list[tuple[float, float, float, float, float, bool, str]] = field(default_factory=list)
+    fills: list[tuple[tuple[float, float, float, float], str, list[tuple[float, float]]]] = field(default_factory=list)
+    images: list[tuple[float, float, float, float]] = field(default_factory=list)
+    words: list[dict[str, Any]] = field(default_factory=list)   # {"text", "bbox": [pt], "dir": h|v, "size": pt}
+    error: str | None = None
+
+    def image_share(self) -> float:
+        area = self.size[0] * self.size[1]
+        if area <= 0 or not self.images:
+            return 0.0
+        covered = sum(max(0.0, min(b[2], self.size[0]) - max(b[0], 0.0)) * max(0.0, min(b[3], self.size[1]) - max(b[1], 0.0))
+                      for b in self.images)
+        return min(covered / area, 1.0)
+
+
+def _matrix(text: str | None) -> tuple[float, ...]:
+    match = re.match(r"\s*matrix\(([^)]*)\)", text or "")
+    if not match:
+        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    values = [float(v) for v in re.split(r"[ ,]+", match.group(1).strip()) if v]
+    return tuple(values) if len(values) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _compose(outer: tuple[float, ...], inner: tuple[float, ...]) -> tuple[float, ...]:
+    a, b, c, d, e, f = outer
+    A, B, C, D, E, F = inner
+    return (a * A + c * B, b * A + d * B, a * C + c * D, b * C + d * D, a * E + c * F + e, b * E + d * F + f)
+
+
+def _apply(m: tuple[float, ...], x: float, y: float) -> tuple[float, float]:
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+def _is_white(color: str) -> bool:
+    text = color.strip().lower()
+    if text in ("white", "#fff", "#ffffff"):
+        return True
+    parts = re.findall(r"([\d.]+)%", text)
+    return len(parts) == 3 and all(float(v) >= 95.0 for v in parts)
+
+
+def _path_points(d: str, m: tuple[float, ...]) -> list[tuple[str, tuple[float, float]]]:
+    """path の d を (命令, 点) の並びにする（曲線は端点だけ。Z は始点に戻る）"""
+    tokens = re.findall(r"[MLCZ]|" + _NUM, d)
+    out: list[tuple[str, tuple[float, float]]] = []
+    i, start = 0, None
+    while i < len(tokens):
+        token = tokens[i]
+        if token in ("M", "L") and i + 2 < len(tokens):
+            point = _apply(m, float(tokens[i + 1]), float(tokens[i + 2]))
+            if token == "M":
+                start = point
+            out.append((token, point))
+            i += 3
+        elif token == "C" and i + 6 < len(tokens):
+            out.append(("C", _apply(m, float(tokens[i + 5]), float(tokens[i + 6]))))
+            i += 7
+        elif token == "Z":
+            if start is not None:
+                out.append(("Z", start))
+            i += 1
+        else:
+            i += 1
+    return out
+
+
+def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
+    """pdftocairo の SVG から、線（端・太さ・破線・色）・塗りの形・画像の範囲を取り出す（文字の形の定め defs は読まない）"""
+    stack: list[tuple[float, ...]] = [(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)]
+    dash_stack: list[str | None] = [None]
+    raw = PageRaw(page=page, size=(0.0, 0.0))
+    in_defs = 0
+    for event, element in ET.iterparse(str(svg_path), events=("start", "end")):
+        tag = element.tag.rsplit("}", 1)[-1]
+        if event == "start":
+            stack.append(_compose(stack[-1], _matrix(element.attrib.get("transform"))))
+            dash_stack.append(element.attrib.get("stroke-dasharray", dash_stack[-1]))
+            if tag == "defs":
+                in_defs += 1
+            elif tag == "svg" and raw.size == (0.0, 0.0):
+                view = [float(v) for v in re.split(r"[ ,]+", element.attrib.get("viewBox", "0 0 0 0").strip()) if v]
+                if len(view) == 4:
+                    raw.size = (view[2], view[3])
+            elif tag == "image" and not in_defs:
+                m = stack[-1]
+                w, h = float(element.attrib.get("width") or 0), float(element.attrib.get("height") or 0)
+                x, y = float(element.attrib.get("x") or 0), float(element.attrib.get("y") or 0)
+                corners = [_apply(m, x, y), _apply(m, x + w, y), _apply(m, x, y + h), _apply(m, x + w, y + h)]
+                xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+                raw.images.append((min(xs), min(ys), max(xs), max(ys)))
+            elif tag == "path" and not in_defs:
+                m = stack[-1]
+                points = _path_points(element.attrib.get("d", ""), m)
+                fill = element.attrib.get("fill", "none")
+                stroke = element.attrib.get("stroke", "none")
+                if fill not in ("none", "") and not _is_white(fill) and len(points) >= 3:
+                    shape: list[tuple[float, float]] = []
+                    for command, point in points + [("M", (0.0, 0.0))]:
+                        if command == "M" and shape:
+                            if len(shape) >= 3:
+                                xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+                                raw.fills.append(((min(xs), min(ys), max(xs), max(ys)), fill, shape))
+                            shape = []
+                        shape.append(point)
+                if stroke not in ("none", ""):
+                    scale = math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
+                    width = round(float(element.attrib.get("stroke-width") or 1.0) * scale, 3)
+                    dash = dash_stack[-1]
+                    dashed = bool(dash) and dash != "none"
+                    previous = None
+                    for command, point in points:
+                        if command != "M" and previous is not None and point != previous:
+                            raw.segments.append((previous[0], previous[1], point[0], point[1], width, dashed, stroke))
+                        previous = point
+                    if len(raw.segments) > MAX_SEGMENTS:
+                        raise S0PageError(f"頁の線が {MAX_SEGMENTS:,} 本を超える")
+        else:
+            if tag == "defs":
+                in_defs -= 1
+            stack.pop()
+            dash_stack.pop()
+            element.clear()
+    return raw
+
+
+class S0PageError(Exception):
+    """1 頁の取り出しの失敗（その頁だけ止めて理由を残す）"""
+
+
+def word_direction(bbox: list[float], text: str) -> str:
+    """文字の向き（h 横書き・v 縦書き）。2 文字以上で高さが幅より大きい語を縦書きとみる"""
+    width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    return "v" if len(text) >= 2 and height > width * 1.2 else "h"
+
+
+def words_in_pt(words: list[dict[str, Any]], size: tuple[float, float]) -> list[dict[str, Any]]:
+    """取込と同じ形の語（頁に対する割合の bbox_2d）を pt の bbox と向き・大きさにする"""
+    out = []
+    for word in words:
+        box = word.get("bbox_2d")
+        text = str(word.get("text") or "")
+        if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        bbox = [box[0] * size[0], box[1] * size[1], box[2] * size[0], box[3] * size[1]]
+        direction = word_direction(bbox, text)
+        out.append({"text": text, "bbox": bbox, "dir": direction,
+                    "size": (bbox[3] - bbox[1]) if direction == "h" else (bbox[2] - bbox[0])})
+    return out
+
+
+def extract_pages(content: bytes, pages: Iterable[int], words_by_page: dict[int, list[dict[str, Any]]]) -> dict[int, PageRaw]:
+    """0-3: 頁ごとに pdftocairo で線・塗り・画像を、文字は pdftotext の語（words_by_page）を取り出す。頁の失敗は error に残す"""
+    out: dict[int, PageRaw] = {}
+    with tempfile.TemporaryDirectory(prefix="harness-v2-s0-") as directory:
+        source = Path(directory) / "source.pdf"
+        source.write_bytes(content)
+        for page in pages:
+            target = Path(directory) / f"page-{page}.svg"
+            try:
+                subprocess.run(["pdftocairo", "-svg", "-f", str(page), "-l", str(page), str(source), str(target)],
+                               check=True, timeout=SVG_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+                raw = scan_page_svg(target, page)
+            except subprocess.TimeoutExpired:
+                raw = PageRaw(page=page, size=(0.0, 0.0), error=f"頁を {SVG_TIMEOUT_SECONDS} 秒で線にできない")
+            except (OSError, subprocess.SubprocessError, ET.ParseError, S0PageError) as exc:
+                raw = PageRaw(page=page, size=(0.0, 0.0), error=f"頁の線を取り出せない（{exc}）")
+            finally:
+                target.unlink(missing_ok=True)
+            raw.words = words_in_pt(words_by_page.get(page) or [], raw.size) if raw.size[0] else []
+            out[page] = raw
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-5 縮尺（D2）
+# ---------------------------------------------------------------------------------------------
+def dimension_value(text: str) -> int | None:
+    """寸法の数字（mm）。「3,600」「7200」。MIN_DIMENSION_MM 未満・寸法の形でない文字は None"""
+    value = unicodedata.normalize("NFKC", text or "").strip()
+    if not _DIM.match(value):
+        return None
+    number = int(value.replace(",", ""))
+    return number if number >= MIN_DIMENSION_MM else None
+
+
+def _swap(points: tuple[float, ...]) -> tuple[float, ...]:
+    return tuple(points[i ^ 1] for i in range(len(points)))
+
+
+def dimension_pairs(raw: PageRaw) -> list[dict[str, Any]]:
+    """寸法線（両端に印のある線）と数字の対。数字の脇（字の高さの 2.5 倍の中）の数字と同じ向きの線の、数字の両側で
+    いちばん近い「交わる印」（線を横切る線・印の塗り・線の端）の間を寸法線の長さとする。
+    戻り値は {value, span_pt, mm_per_pt, axis, text_bbox, line[x0,y0,x1,y1]} の一覧（pt）"""
+    out: list[dict[str, Any]] = []
+    for axis in ("h", "v"):
+        numbers = []
+        for word in raw.words:
+            if word["dir"] != axis:
+                continue
+            value = dimension_value(word["text"])
+            if value is None:
+                continue
+            box = word["bbox"] if axis == "h" else list(_swap(tuple(word["bbox"])))
+            numbers.append((value, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box[2] - box[0], box[3] - box[1], word))
+        if not numbers:
+            continue
+        segs = [s[:4] if axis == "h" else _swap(s[:4]) for s in raw.segments]
+        fills = [f[0] if axis == "h" else _swap(f[0]) for f in raw.fills]
+        out.extend(_pairs_on_axis(numbers, segs, fills, axis))
+    return out
+
+
+def _pairs_on_axis(numbers, segs, fills, axis: str) -> list[dict[str, Any]]:
+    rows: dict[int, list[tuple[float, float, float]]] = defaultdict(list)
+    cells: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
+    for x0, y0, x1, y1 in segs:
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        if dx > 0 and dy <= AXIS_SLOPE * dx:
+            y = (y0 + y1) / 2
+            rows[int(math.floor(y))].append((min(x0, x1), max(x0, x1), y))
+        elif dx + dy > 0:
+            for cell in range(int(math.floor(min(x0, x1) / 4)), int(math.floor(max(x0, x1) / 4)) + 1):
+                cells[cell].append((x0, y0, x1, y1))
+    fill_cells: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
+    for box in fills:
+        if box[2] - box[0] <= 20 and box[3] - box[1] <= 20:          # 印になる小さな塗り（黒丸・矢じり）だけ
+            for cell in range(int(math.floor(box[0] / 4)), int(math.floor(box[2] / 4)) + 1):
+                fill_cells[cell].append(box)
+    out = []
+    for value, cx, cy, tw, th, word in numbers:
+        th = max(th, 0.5)
+        best = None
+        for row in range(int(math.floor(cy - 2.5 * th)), int(math.floor(cy + 2.5 * th)) + 1):
+            for xa, xb, y in rows.get(row, ()):
+                offset = abs(y - cy)
+                if xa <= cx <= xb and offset <= 2.5 * th and (best is None or offset < best[0]):
+                    best = (offset, xa, xb, y)
+        if best is None:
+            continue
+        _offset, a, b, y = best
+        changed = True
+        while changed:                       # 同じ高さに続く線（寸法の連なり）を伸ばす
+            changed = False
+            for row in (int(math.floor(y)) - 1, int(math.floor(y)), int(math.floor(y)) + 1):
+                for xa, xb, yy in rows.get(row, ()):
+                    if abs(yy - y) <= 0.15 and xa <= b + th and xb >= a - th and (xa < a or xb > b):
+                        a, b, changed = min(a, xa), max(b, xb), True
+        tol = max(0.3 * th, 0.6)
+        marks = {a, b}
+        seen = set()
+        for cell in range(int(math.floor((a - tol) / 4)), int(math.floor((b + tol) / 4)) + 1):
+            for seg in cells.get(cell, ()):
+                if seg in seen:
+                    continue
+                seen.add(seg)
+                x0, y0, x1, y1 = seg
+                low, high = min(y0, y1), max(y0, y1)
+                if high < y - tol or low > y + tol:
+                    continue
+                if abs(y1 - y0) < 1e-9:
+                    x = (x0 + x1) / 2
+                elif low <= y <= high:
+                    x = x0 + (x1 - x0) * (y - y0) / (y1 - y0)
+                else:                                  # 線の手前で止まる印（端が線から tol の中）
+                    x = x0 if abs(y0 - y) <= abs(y1 - y) else x1
+                if a - tol <= x <= b + tol:
+                    marks.add(x)
+            for box in fill_cells.get(cell, ()):
+                if box[1] - tol <= y <= box[3] + tol:
+                    marks.add((box[0] + box[2]) / 2)
+        marks = merge_marks(marks, max(MARK_MERGE_PT, MARK_MERGE_SHARE * th))
+        left = [x for x in marks if x < cx - 0.25 * tw]
+        right = [x for x in marks if x > cx + 0.25 * tw]
+        if not left or not right:
+            continue
+        x0, x1 = max(left), min(right)
+        span = x1 - x0
+        if span < 0.6 * tw or span <= 0:
+            continue
+        ratio = value / span
+        if not (MM_PER_PT_RANGE[0] <= ratio <= MM_PER_PT_RANGE[1]):
+            continue
+        line = (x0, y, x1, y) if axis == "h" else (y, x0, y, x1)
+        out.append({"value": value, "span_pt": round(span, 3), "mm_per_pt": ratio, "axis": axis,
+                    "text_bbox": [round(v, 2) for v in word["bbox"]], "line": [round(v, 3) for v in line]})
+    return out
+
+
+def merge_marks(marks: Iterable[float], gap: float) -> list[float]:
+    """近い交わり（1 つの印が 2 本の線で描かれた形・印の太さ）を、その中ほどの 1 つの印にまとめる"""
+    out: list[list[float]] = []
+    for x in sorted(marks):
+        if out and x - out[-1][-1] <= gap:
+            out[-1].append(x)
+        else:
+            out.append([x])
+    return [(group[0] + group[-1]) / 2 for group in out]
+
+
+def _agree(value: float, reference: float) -> bool:
+    return abs(value - reference) <= SCALE_AGREEMENT * reference
+
+
+def fits(pair: dict[str, Any], mm_per_pt: float, tolerance_mm: float | None = None) -> bool:
+    """寸法の数字が、その比で直した線の長さと合うか。差の上限は数字の 3%（D2）か、指定の mm（0-7 の 20mm）の大きい方と、
+    線の長さを読む精度（SPAN_PRECISION_PT・紙の上の線の端の太さ）の大きい方"""
+    limit = SCALE_AGREEMENT * pair["value"] if tolerance_mm is None else tolerance_mm
+    return abs(pair["value"] - pair["span_pt"] * mm_per_pt) <= max(limit, mm_per_pt * SPAN_PRECISION_PT)
+
+
+def fitted_ratio(pairs: list[dict[str, Any]]) -> float:
+    """数字 ＝ 比 × 線の長さ の原点を通る最小二乗（Σ数字×長さ ÷ Σ長さ²）。線の長さの読みの誤りは長さによらず
+    ほぼ一定（印の太さ）なので、長い寸法線ほど比を正しく言える"""
+    return sum(p["value"] * p["span_pt"] for p in pairs) / sum(p["span_pt"] ** 2 for p in pairs)
+
+
+def scale_clusters(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """比のそろう対の群。比は群の最小二乗（fitted_ratio・長い寸法線ほど効く）。強さは違う数字の数・対の数の順
+    （表の同じ数字の繰り返しを多数にしない）"""
+    seeds = sorted({round(p["mm_per_pt"], 3) for p in pairs})
+    candidates = []
+    for seed in seeds:
+        ratio = seed
+        members: list[int] = []
+        for _round in range(3):
+            members = [i for i, p in enumerate(pairs) if fits(p, ratio)]
+            if not members:
+                break
+            ratio = fitted_ratio([pairs[i] for i in members])
+        if members:
+            candidates.append((len({pairs[i]["value"] for i in members}), len(members), ratio, members))
+    candidates.sort(key=lambda c: (-c[0], -c[1], c[2]))
+    groups: list[dict[str, Any]] = []
+    used: set[int] = set()
+    for _values, _count, ratio, members in candidates:
+        free = [i for i in members if i not in used]
+        if not free or any(_agree(ratio, g["mm_per_pt"]) for g in groups):
+            continue
+        used.update(free)
+        ratio = fitted_ratio([pairs[i] for i in free])
+        groups.append({"mm_per_pt": round(ratio, 5), "pairs": len(free),
+                       "values": len({pairs[i]["value"] for i in free}), "members": free,
+                       "longest_pt": round(max(pairs[i]["span_pt"] for i in free), 2)})
+    groups.sort(key=lambda g: (-g["values"], -g["pairs"]))
+    return groups
+
+
+def notation_values(words: list[dict[str, Any]], page_paper: str | None, page_long_mm: float,
+                    original_paper: str | None) -> list[dict[str, Any]]:
+    """表記の 1/N（「1/50」「S=1:30」「A3：1/400」）を、この頁の mm/pt にする。紙の名前つきはその紙の上の縮尺
+    （頁より大きい紙の縮尺は縮めた倍で直す）。紙の名前の無い表記は、図枠が元の紙を書いていれば元の紙の縮尺とみる"""
+    found: dict[float, dict[str, Any]] = {}
+    for word in words:
+        text = unicodedata.normalize("NFKC", str(word.get("text") or "")).replace(" ", "")
+        for match in SCALE_TEXT.finditer(text):
+            if SLOPE_WORDS.search(text[max(0, match.start() - 6):match.start()]):
+                continue
+            paper = match.group(1) or original_paper or page_paper
+            factor = (PAPER_LONG_SIDE_MM[paper] / page_long_mm) if paper in PAPER_LONG_SIDE_MM and page_long_mm else 1.0
+            denominator = int(match.group(2))
+            value = round(denominator * PT_MM * factor, 5)
+            found.setdefault(value, {"mm_per_pt": value, "text": match.group(0), "paper": paper,
+                                     "bbox": word.get("bbox")})
+    return list(found.values())
+
+
+def original_paper_of(words: list[dict[str, Any]], page_paper: str | None) -> str | None:
+    """図枠に書かれた、頁と違う紙の名前（「A1：1/200 A3：1/400」の A1）。いちばん多い物"""
+    from collections import Counter
+
+    papers: Counter = Counter()
+    for word in words:
+        text = unicodedata.normalize("NFKC", str(word.get("text") or "")).replace(" ", "")
+        for match in SCALE_TEXT.finditer(text):
+            if match.group(1) and match.group(1) != page_paper:
+                papers[match.group(1)] += 1
+        for match in re.finditer(r"^(A[0-4])\s*[:：=]?$", text):      # 紙の名前だけの語（通り芯の YA2 などは除く）
+            if match.group(1) != page_paper:
+                papers[match.group(1)] += 1
+    return papers.most_common(1)[0][0] if papers else None
+
+
+def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
+                 neighbours: Iterable[float] = ()) -> dict[str, Any]:
+    neighbours = list(neighbours)
+    """0-5 の決め方（純な関数）。戻り値 {state 確定|不明, mm_per_pt, basis, reason, candidates, cluster}
+    - 多数の対（MIN_PAIRS 以上の数字）の一番多い比が、表記と 3% で合う → 確定
+    - 表記が無ければ同じ頁のほかの図（neighbours）と照らす → 合えば確定
+    - 対が少ない（・同じ強さの群が 2 つ）図は、表記と合う群があれば確定（寸法 1 つと表記）
+    - それ以外は不明（候補つき・人に聞く 0-6）。表記だけでは決めない（D2）"""
+    clusters = scale_clusters(pairs)
+    note_values = [n["mm_per_pt"] for n in notes]
+    candidates = [{"mm_per_pt": c["mm_per_pt"], "from": "寸法の対", "values": c["values"], "pairs": c["pairs"]}
+                  for c in clusters[:3]] + [{"mm_per_pt": n["mm_per_pt"], "from": "表記", "text": n["text"]} for n in notes]
+    out: dict[str, Any] = {"state": "不明", "mm_per_pt": None, "basis": None, "candidates": candidates, "cluster": None}
+    top = clusters[0] if clusters else None
+    tied = top is not None and len(clusters) > 1 and (clusters[1]["values"], clusters[1]["pairs"]) == (top["values"], top["pairs"])
+    if top and top["values"] >= MIN_PAIRS and not tied:
+        hits = [n for n in note_values if _agree(top["mm_per_pt"], n)]
+        if hits:
+            return {**out, "state": "確定", "mm_per_pt": top["mm_per_pt"], "basis": "寸法の対と表記", "cluster": top,
+                    "reason": f"寸法の数字 {top['values']} 種・{top['pairs']} 対の比が表記と 3% の中で合う"}
+        if note_values:
+            return {**out, "cluster": top,
+                    "reason": f"寸法の対の比 {top['mm_per_pt']:.4g}mm/pt と表記が 3% より離れる（縮尺の取り違えの恐れ）"}
+        near = [v for v in neighbours if _agree(top["mm_per_pt"], v)]
+        if near:
+            return {**out, "state": "確定", "mm_per_pt": top["mm_per_pt"], "basis": "寸法の対と同じ頁のほかの図",
+                    "cluster": top, "reason": f"表記が無く、寸法の対 {top['values']} 種の比が同じ頁のほかの図と 3% の中で合う"}
+        return {**out, "cluster": top, "reason": "表記が無く、同じ頁に照らせる図も無い（寸法の対の道だけ）"}
+    if clusters and note_values:
+        hits = [c for c in clusters if any(_agree(c["mm_per_pt"], n) for n in note_values)]
+        if hits:
+            hit = hits[0]
+            return {**out, "state": "確定", "mm_per_pt": hit["mm_per_pt"], "basis": "寸法の対（少ない）と表記",
+                    "cluster": hit, "reason": f"寸法の数字 {hit['values']} 種の比が表記と 3% の中で合う（対が少ない図）"}
+        return {**out, "reason": "寸法の対が少なく、表記とも合わない"}
+    if clusters:
+        for cluster in clusters:
+            if any(_agree(cluster["mm_per_pt"], v) for v in neighbours):
+                return {**out, "state": "確定", "mm_per_pt": cluster["mm_per_pt"], "basis": "寸法の対（少ない）と同じ頁のほかの図",
+                        "cluster": cluster, "reason": "表記が無く、寸法の対の比が同じ頁のほかの図と 3% の中で合う"}
+        return {**out, "reason": "寸法の対が少なく、表記も照らせる図も無い"}
+    if note_values:
+        return {**out, "reason": "寸法線と数字の対が無い（表記だけでは決めない・D2）"}
+    return {**out, "reason": "寸法線と数字の対も、縮尺の表記も無い"}
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-7 実寸化
+# ---------------------------------------------------------------------------------------------
+def check_actual(pairs: list[dict[str, Any]], mm_per_pt: float) -> dict[str, Any]:
+    """直した寸法線の長さ＝寸法の数字（ACTUAL_TOLERANCE_MM 以内）か。半分以上合わなければ取り違え（0-6 へ戻す）。
+    比べるのは、選んだ群に入った寸法線（ほかの文字と線の取り違えの対は寸法線とみない）"""
+    mismatched = [p for p in pairs if not fits(p, mm_per_pt, ACTUAL_TOLERANCE_MM)]
+    back = bool(pairs) and len(mismatched) * 2 >= len(pairs)
+    return {"checked": len(pairs), "mismatched": len(mismatched), "back_to_question": back,
+            "marks": [{"value": p["value"], "actual_mm": round(p["span_pt"] * mm_per_pt, 1), "line": p["line"]}
+                      for p in mismatched]}
+
+
+def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_per_pt: float) -> dict[str, Any]:
+    """図の範囲（pt）の中の線・塗り・文字を実寸 mm にする（原点は頁の左上・仮置き 0-8）"""
+    def inside(x: float, y: float) -> bool:
+        return box is None or (box[0] <= x <= box[2] and box[1] <= y <= box[3])
+
+    k = mm_per_pt
+    lines = [[round(s[0] * k, 1), round(s[1] * k, 1), round(s[2] * k, 1), round(s[3] * k, 1),
+              round(s[4] * PT_MM, 3), s[5], s[6]]
+             for s in raw.segments if inside((s[0] + s[2]) / 2, (s[1] + s[3]) / 2)]
+    fills = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
+             for f in raw.fills if inside((f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
+    texts = [{"text": w["text"], "bbox_mm": [round(v * k, 1) for v in w["bbox"]], "dir": w["dir"],
+              "size_mm": round(w["size"] * PT_MM, 2)}
+             for w in raw.words if inside((w["bbox"][0] + w["bbox"][2]) / 2, (w["bbox"][1] + w["bbox"][3]) / 2)]
+    return {"lines": lines, "fills": fills, "texts": texts}
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-9 唯一の正（D3）
+# ---------------------------------------------------------------------------------------------
+def save_truth(truth: dict[str, Any], directory: Path, writer: Callable[[Path, bytes], None] | None = None) -> dict[str, Any]:
+    """実寸のデータを 1 つだけ保存する（指紋ごとの名前・置き換えは一時のファイルから入れ替え）。
+    失敗したら同じデータで 1 度だけ保存し直し、それでも失敗したら S0Stop（全体を止める）"""
+    payload = gzip.compress(json.dumps(truth, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), mtime=0)
+    digest = hashlib.sha256(payload).hexdigest()
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"s0-truth-{truth['source_sha256'][:16]}.json.gz"
+
+    def write(path: Path, data: bytes) -> None:
+        temp = path.with_suffix(path.suffix + ".tmp")
+        temp.write_bytes(data)
+        os.replace(temp, path)
+
+    write_once = writer or write
+    last: Exception | None = None
+    for _attempt in range(2):
+        try:
+            write_once(target, payload)
+            if hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+                return {"path": str(target), "sha256": digest, "bytes": len(payload)}
+            last = OSError("保存した中身の指紋が合わない")
+        except OSError as exc:
+            last = exc
+    raise S0Stop(f"唯一の正を保存できない（{last}）")
+
+
+def load_truth(path: Path) -> dict[str, Any]:
+    return json.loads(gzip.decompress(Path(path).read_bytes()).decode("utf-8"))
+
+
+def export_check_pdf(truth: dict[str, Any], page: int, out_path: Path, background_png: bytes | None = None) -> Path:
+    """確認用の PDF（D3）。唯一の正の実寸の線を、図ごとの縮尺で頁の上に戻して描く（元の頁の画像があれば下に敷く）。
+    PDF は書き出す物で、直すのは唯一の正の側"""
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    entry = next(p for p in truth["pages"] if p["page"] == page)
+    width, height = entry["size_pt"]
+    pdf = canvas.Canvas(str(out_path), pagesize=(width, height))
+    if background_png:
+        pdf.drawImage(ImageReader(io.BytesIO(background_png)), 0, 0, width=width, height=height)
+    for figure in entry.get("figures") or []:
+        k = figure.get("mm_per_pt")
+        if not k:
+            continue
+        pdf.setStrokeColorRGB(0.85, 0.1, 0.1)
+        for x0, y0, x1, y1, *_rest in figure["data"]["lines"]:
+            pdf.line(x0 / k, height - y0 / k, x1 / k, height - y1 / k)
+        if figure.get("bbox_pt"):
+            bx = figure["bbox_pt"]
+            pdf.setFillColorRGB(0.85, 0.1, 0.1)
+            pdf.drawString(bx[0] + 2, height - bx[1] - 9, f"{figure['number']} 1/{figure.get('scale_on_page')}")
+    pdf.showPage()
+    pdf.save()
+    return out_path
+
+
+# ---------------------------------------------------------------------------------------------
+# 図の範囲（頁の中の図の検出を使う）・S0 の全体
+# ---------------------------------------------------------------------------------------------
+def default_figure_finder(pdf_path: Path, page: int, words: list[dict[str, Any]]) -> dict[str, Any]:
+    from src.services.reading.figures import figures_on_page
+
+    return figures_on_page(pdf_path, page, words)
+
+
+def default_word_reader(content: bytes, pages: int) -> dict[int, list[dict[str, Any]]]:
+    from src.services.watches.drawing_words import document_words
+
+    return document_words(content, pages)
+
+
+def _figure_boxes(found: dict[str, Any], size: tuple[float, float]) -> tuple[list[dict[str, Any]], str | None]:
+    """図の検出の結果から、範囲の分かる図（pt）。検出できない頁は頁全体を 1 つの図にする（理由つき）"""
+    figures = [f for f in (found.get("figures") or []) if f.get("bbox")]
+    if found.get("status") == "ok" and figures:
+        return [{"bbox": tuple(f["bbox"]), "kind": f.get("kind"), "title": f.get("title"),
+                 "title_bbox": f.get("title_bbox")} for f in figures], None
+    reason = found.get("reason") or "頁の中に図の塊が見つからない"
+    return [{"bbox": (0.0, 0.0, size[0], size[1]), "kind": "page", "title": None, "title_bbox": None}], reason
+
+
+def _words_in(words: list[dict[str, Any]], box: tuple[float, float, float, float], margin: float = 0.0):
+    return [w for w in words if box[0] - margin <= (w["bbox"][0] + w["bbox"][2]) / 2 <= box[2] + margin
+            and box[1] - margin <= (w["bbox"][1] + w["bbox"][3]) / 2 <= box[3] + margin]
+
+
+def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None, number_prefix: str) -> list[dict[str, Any]]:
+    """0-5〜0-7 の 1 頁分。図ごとの縮尺（決まった・決まらない）と実寸化の確かめ"""
+    pairs = dimension_pairs(raw)
+    page_long_mm = max(raw.size) * PT_MM
+    original = original_paper_of(raw.words, paper)
+    inside_any = set()
+    out = []
+    for index, figure in enumerate(figures, 1):
+        box = figure["bbox"]
+        mine = [p for p in pairs if box[0] <= (p["text_bbox"][0] + p["text_bbox"][2]) / 2 <= box[2]
+                and box[1] <= (p["text_bbox"][1] + p["text_bbox"][3]) / 2 <= box[3]]
+        own_words = _words_in(raw.words, box)
+        if figure.get("title_bbox"):
+            tb = figure["title_bbox"]
+            own_words += _words_in(raw.words, (tb[0], tb[1], tb[2] + (tb[3] - tb[1]) * 12, tb[3]), margin=2.0)
+        inside_any.update(id(w) for w in own_words)
+        out.append({"number": f"{number_prefix}-f{index}", "index": index, "bbox_pt": [round(v, 2) for v in box],
+                    "kind": figure.get("kind"), "title": figure.get("title"), "pairs": mine,
+                    "notes": notation_values(own_words, paper, page_long_mm, original)})
+    sheet_words = [w for w in raw.words if id(w) not in inside_any]
+    sheet_notes = notation_values(sheet_words, paper, page_long_mm, original)
+    for figure in out:
+        if not figure["notes"]:
+            figure["notes"], figure["notes_from"] = sheet_notes, "図枠"
+        else:
+            figure["notes_from"] = "図の中"
+        figure["no_scale"] = figure["kind"] in NO_SCALE_KINDS and not figure["pairs"]
+        figure["decision"] = decide_scale(figure["pairs"], figure["notes"])
+    # 表記で照らせない図は、同じ頁のほかの図の縮尺と照らす（0-5 の ②）。ほかの図の値は、決まった縮尺か、
+    # その図の寸法の対だけで多数（MIN_PAIRS 以上の数字）にそろった比（別の寸法の組なので、合えば 2 つの道になる）
+    def own_value(figure: dict[str, Any]) -> float | None:
+        decision = figure["decision"]
+        if decision["state"] == "確定":
+            return decision["mm_per_pt"]
+        cluster = decision.get("cluster")
+        clusters = scale_clusters(figure["pairs"])
+        tied = len(clusters) > 1 and (clusters[1]["values"], clusters[1]["pairs"]) == (clusters[0]["values"], clusters[0]["pairs"])
+        if cluster and cluster["values"] >= MIN_PAIRS and not tied and not figure["notes"]:
+            return cluster["mm_per_pt"]
+        return None
+
+    values = {id(f): own_value(f) for f in out}
+    for figure in out:
+        if figure["decision"]["state"] == "確定":
+            continue
+        others = [v for f in out if f is not figure and (v := values[id(f)])]
+        if others:
+            again = decide_scale(figure["pairs"], figure["notes"], others)
+            if again["state"] == "確定":
+                figure["decision"] = again
+    for figure in out:
+        decision = figure["decision"]
+        if decision["state"] == "確定":
+            members = [figure["pairs"][i] for i in decision["cluster"]["members"]]
+            check = check_actual(members, decision["mm_per_pt"])
+            figure["check"] = check
+            if check["back_to_question"]:
+                figure["decision"] = {**decision, "state": "不明",
+                                      "reason": f"直した寸法線の {check['mismatched']}／{check['checked']} が数字と合わない"
+                                                f"（縮尺の取り違えの恐れ・0-7 から 0-6 へ戻した）"}
+    return out
+
+
+def run_document(name: str, content: bytes, out_dir: Path | None = None,
+                 figure_finder: Callable[[Path, int, list[dict[str, Any]]], dict[str, Any]] | None = None,
+                 word_reader: Callable[[bytes, int], dict[int, list[dict[str, Any]]]] | None = None,
+                 entry: dict[str, Any] | None = None) -> dict[str, Any]:
+    """1 ファイルの S0（0-2〜0-10）。戻り値は {ledger, pages, questions, records, truth, summary}。AI は呼ばない"""
+    entry = entry or ledger_entry(name, content)
+    sha = entry["sha256"]
+    questions: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    truth: dict[str, Any] = {"version": VERSION, "source": name, "source_sha256": sha,
+                             "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                             "origin": "頁の左上（仮置き・D23 で S2 の後に置き直す）", "pages": []}
+    summary = {"file": name, "pages": entry.get("pages") or 0, "cad_pdf": 0, "image_only": 0, "mixed": 0, "jww": 0,
+               "page_errors": 0, "figures": 0, "decided": 0, "undecided": 0, "no_scale": 0, "no_text_pages": 0, "ai_calls": 0,
+               "scales": []}
+    file_number = f"S0-file-{sha[:12]}"
+    if entry["kind"] == "jww":
+        q = question(f"Q-S0-{sha[:12]}-jww", "JWW", f"ファイル {name}",
+                     f"「{name}」は JWW です。JWW から書き出した PDF をください（JWW を読む処理はまだありません）",
+                     "JWW は分岐（0-4b）。読む処理ができるまでは PDF に書き出してもらって本線に乗せる",
+                     stops="このファイル")
+        questions.append(q)
+        records.append(make_record(f"S0-{sha[:12]}-kind", f"ファイル {name} の種類", "jww", "確定", "線", ["D22"],
+                                   "JWW のファイル（分岐・縮尺と実寸化を飛ばす）", page="ファイル全体", check="通った",
+                                   depends=[file_number], question=q["番号"]))
+        summary["jww"] = 1
+        return {"ledger": entry, "pages": [], "questions": questions, "records": records, "truth": None, "summary": summary}
+    if entry.get("broken"):
+        return {"ledger": entry, "pages": [], "questions": questions, "records": records, "truth": None, "summary": summary}
+    finder = figure_finder or default_figure_finder
+    reader = word_reader or default_word_reader
+    words_by_page = reader(content, entry["pages"])
+    page_numbers = list(range(1, entry["pages"] + 1))
+    raws = extract_pages(content, page_numbers, words_by_page)
+    pages_out = []
+    with tempfile.TemporaryDirectory(prefix="harness-v2-s0-fig-") as directory:
+        pdf_path = Path(directory) / "source.pdf"
+        pdf_path.write_bytes(content)
+        for page in page_numbers:
+            raw = raws[page]
+            paper = (entry["paper_mm"][page - 1] or {}).get("paper") if page - 1 < len(entry["paper_mm"]) else None
+            page_label = f"{name}#p{page}"
+            base = f"S0-{sha[:12]}-p{page}"
+            if raw.error:
+                summary["page_errors"] += 1
+                q = question(f"Q-{base}", "取り出せない頁", page_label, f"{page_label} の線を取り出せません。図面を確かめてください",
+                             raw.error, stops="この頁")
+                questions.append(q)
+                records.append(make_record(f"{base}-raw", f"{page_label} の生のデータ", None, "不明", "線", ["D1", "D22"],
+                                           raw.error, page=page_label, check="通らない", depends=[file_number],
+                                           question=q["番号"]))
+                truth["pages"].append({"page": page, "size_pt": list(raw.size), "kind": None, "error": raw.error,
+                                       "figures": []})
+                continue
+            kind = classify_page(len(raw.segments), sum(len(w["text"]) for w in raw.words), raw.image_share())
+            summary["mixed" if kind["mixed"] else kind["kind"]] += 1
+            if kind["mixed"]:
+                summary["cad_pdf"] += 1
+            records.append(make_record(f"{base}-kind", f"{page_label} の種類", kind["kind"], "確定", "線", ["D22"],
+                                       kind["reason"], page=page_label, check="通った", depends=[file_number]))
+            page_truth: dict[str, Any] = {"page": page, "size_pt": [round(v, 3) for v in raw.size], "paper": paper,
+                                          "kind": kind["kind"], "mixed": kind["mixed"], "figures": [],
+                                          "counts": {"lines": len(raw.segments), "fills": len(raw.fills),
+                                                     "words": len(raw.words), "images": len(raw.images)}}
+            records.append(make_record(f"{base}-raw", f"{page_label} の生のデータ", page_truth["counts"], "確定", "線",
+                                       ["D1", "D22"], "頁の線・塗り・文字・画像を取り出した数", page=page_label,
+                                       check="通った", depends=[f"{base}-kind"]))
+            if kind["kind"] == "image_only":
+                q = question(f"Q-{base}-scan", "画像だけの頁", page_label,
+                             f"{page_label} は画像だけ（スキャン）の頁です。CAD から出した PDF（か JWW）をください。"
+                             "来なければこの頁は手拾いにし、帳票に「読んでいない頁」と出します",
+                             kind["reason"], stops="この頁（手拾いの印）")
+                questions.append(q)
+                records.append(make_record(f"{base}-unread", f"{page_label} の読み", "読んでいない頁（手拾い）", "確定", "線",
+                                           ["D22", "D20"], "画像だけの頁は読まない（D22）", page=page_label,
+                                           check="通った", depends=[f"{base}-kind"], question=q["番号"]))
+                page_truth["unread"] = True
+                truth["pages"].append(page_truth)
+                continue
+            if not raw.words:
+                summary["no_text_pages"] += 1
+                records.append(make_record(f"{base}-text", f"{page_label} の文字", None, "不明", "文字", ["D22"],
+                                           "線は取れたが文字のデータが無い（文字が線で描かれている PDF。文字を読む型 Q5 は"
+                                           " S0 では呼ばない）", page=page_label, check="未", depends=[f"{base}-raw"]))
+            normalized = words_by_page.get(page) or []
+            found = finder(pdf_path, page, normalized)
+            boxes, fallback = _figure_boxes(found, raw.size)
+            figures = page_figures(raw, boxes, paper, base)
+            for figure in figures:
+                summary["figures"] += 1
+                decision = figure["decision"]
+                k = decision["mm_per_pt"]
+                bbox_mm = [round(v * (k or PT_MM), 1) for v in figure["bbox_pt"]]
+                label = f"{page_label} の図 {figure['index']}" + (f"「{figure['title']}」" if figure.get("title") else "")
+                figure_truth = {"number": figure["number"], "bbox_pt": figure["bbox_pt"], "kind": figure["kind"],
+                                "title": figure["title"], "mm_per_pt": k,
+                                "scale_on_page": round(k / PT_MM) if k else None, "state": decision["state"],
+                                "basis": decision["basis"], "figure_range": fallback or "図の検出"}
+                if figure.get("no_scale"):
+                    summary["no_scale"] += 1
+                    figure_truth.update(state="確定", basis="縮尺の要らない図（特記・凡例）")
+                    figure_truth["data"] = to_actual(raw, tuple(figure["bbox_pt"]), PT_MM)
+                    figure_truth["data_unit"] = "紙の上の mm（縮尺の要らない図）"
+                    records.append(make_record(f"{figure['number']}-scale", f"{label} の縮尺", "縮尺なし（文と表）", "確定",
+                                               "文字", ["D2"], "特記・凡例の塊で、寸法線と数字の対が無い",
+                                               page=page_label, bbox_mm=bbox_mm, check="通った", depends=[f"{base}-raw"]))
+                elif decision["state"] == "確定":
+                    summary["decided"] += 1
+                    summary["scales"].append({"page": page, "figure": figure["index"], "scale_on_page": round(k / PT_MM),
+                                              "basis": decision["basis"]})
+                    figure_truth["data"] = to_actual(raw, tuple(figure["bbox_pt"]), k)
+                    check = figure.get("check") or {}
+                    records.append(make_record(f"{figure['number']}-scale", f"{label} の縮尺",
+                                               {"mm_per_pt": k, "頁の上の縮尺": f"1/{round(k / PT_MM)}"}, "確定",
+                                               "線" if "表記" not in (decision["basis"] or "") else "線+文字", ["D2"],
+                                               decision["reason"], page=page_label, bbox_mm=bbox_mm,
+                                               check="通った", depends=[f"{base}-raw"]))
+                    records.append(make_record(f"{figure['number']}-actual", f"{label} の実寸化",
+                                               {"線": len(figure_truth["data"]["lines"]),
+                                                "文字": len(figure_truth["data"]["texts"]),
+                                                "印を付けた寸法線": check.get("marks", [])},
+                                               "確定", "線", ["D1", "D23"],
+                                               f"寸法線 {check.get('checked', 0)} 本のうち {check.get('mismatched', 0)} 本が"
+                                               f" 数字と {ACTUAL_TOLERANCE_MM:.0f}mm より離れる（印を付けて 9-1 の検算へ）"
+                                               if check.get("mismatched") else
+                                               f"寸法線 {check.get('checked', 0)} 本が数字と {ACTUAL_TOLERANCE_MM:.0f}mm の中で合う",
+                                               page=page_label, bbox_mm=bbox_mm,
+                                               check="通った" if not check.get("mismatched") else "通らない",
+                                               depends=[f"{figure['number']}-scale"]))
+                else:
+                    summary["undecided"] += 1
+                    q = question(f"Q-{figure['number']}-scale", "縮尺", label,
+                                 f"{label} の縮尺を教えてください（この頁の上で 1/いくつか）",
+                                 decision["reason"],
+                                 candidates=[f"1/{round(c['mm_per_pt'] / PT_MM)}（{c['from']}）"
+                                             for c in decision["candidates"]],
+                                 stops="この図と、この図に頼る値（ほかの図は進める）")
+                    questions.append(q)
+                    figure_truth["data"] = to_actual(raw, tuple(figure["bbox_pt"]), PT_MM)
+                    figure_truth["data_unit"] = "紙の上の mm（縮尺が決まるまで）"
+                    figure_truth["pairs"] = figure["pairs"]
+                    records.append(make_record(f"{figure['number']}-scale", f"{label} の縮尺", None, "不明", "線", ["D2", "D9"],
+                                               decision["reason"], page=page_label, bbox_mm=bbox_mm, check="通らない",
+                                               depends=[f"{base}-raw"], question=q["番号"]))
+                page_truth["figures"].append(figure_truth)
+            truth["pages"].append(page_truth)
+    records = [complete_record(r)[0] for r in records]
+    saved = save_truth(truth, out_dir) if out_dir is not None else None
+    if saved:
+        records.append(complete_record(make_record(f"S0-{sha[:12]}-truth", f"ファイル {name} の唯一の正", saved, "確定", "線",
+                                                   ["D3"], "実寸のデータを 1 つだけ保存した（確認用の PDF はここから書き出す）",
+                                                   page="ファイル全体", check="通った", depends=[file_number]))[0])
+    summary["questions"] = len(questions)
+    return {"ledger": entry, "questions": questions, "records": records, "truth": truth, "saved": saved,
+            "summary": summary}
+
+
+def answer_scale(result: dict[str, Any], question_number: str, denominator: int, raw: PageRaw | None = None) -> dict[str, Any]:
+    """0-6 の答え（D19）: 縮尺の問いを閉じ、その図の縮尺の記録を人の答えで差し替える（その図に頼る値だけ流し直す）。
+    raw（その頁の生のデータ）を渡せば、その図の実寸化をやり直す"""
+    q = next((x for x in result["questions"] if x["番号"] == question_number), None)
+    if q is None or q["種類"] != "縮尺":
+        raise KeyError(f"縮尺の問いが無い: {question_number}")
+    if q["状態"] == "閉じた":
+        return result
+    if denominator <= 0:
+        raise ValueError("縮尺の分母は正の数")
+    k = round(denominator * PT_MM, 5)
+    figure_number = question_number[len("Q-"):-len("-scale")]
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for record in result["records"]:
+        if record.get("番号") == f"{figure_number}-scale":
+            record["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
+            record.update({"値": {"mm_per_pt": k, "頁の上の縮尺": f"1/{denominator}"}, "状態": "確定", "出どころ": "人",
+                           "理由": f"人の答え（問い {question_number}）", "確かめ": "通った"})
+    for page in (result.get("truth") or {}).get("pages", []):
+        for figure in page.get("figures", []):
+            if figure["number"] == figure_number:
+                figure.update(mm_per_pt=k, scale_on_page=denominator, state="確定", basis="人の答え")
+                if raw is not None:
+                    figure["data"] = to_actual(raw, tuple(figure["bbox_pt"]), k)
+                    figure.pop("data_unit", None)
+    q.update({"状態": "閉じた", "答え": f"1/{denominator}"})
+    return result
