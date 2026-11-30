@@ -791,6 +791,22 @@ def test_deferred_figures_carry_a_reason_for_every_route():
     assert all(f["deferred"] is None for f in page["figures"] if f["decision"]["state"] == "確定")
 
 
+
+def test_no_scale_figure_that_is_not_decided_keeps_the_route_reasons_for_1_3b():
+    # 1-3b（D66）: 縮尺不要の図は後回しにしないが、数量に使う図に戻った時のために道ごとの理由を残す（D69）
+    raw, figures = _no_scale_page()
+    raw.words = [w for w in raw.words if w["text"] not in ("図名", "縮尺", "1階伏図")]   # 表題欄を無くし ③ を通さない
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert e["no_scale"]["縮尺不要"] is True and e["decision"]["state"] == "不明" and e["deferred"] is None
+    back = e["no_scale"]["戻した時の後回し"]
+    assert back["決め直す手"] == s0.DEFER_STEP and set(back["道ごとの理由"]) == set(s0.ROUTES)
+    assert all(back["道ごとの理由"].values())
+    # 決まった縮尺不要の図には後回しの案を付けない
+    raw, figures = _no_scale_page()
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    assert "戻した時の後回し" not in next(f for f in page["figures"] if f["index"] == 5)["no_scale"]
+
 def test_run_document_defers_instead_of_asking_and_shelves_what_it_did_not_use(tmp_path):
     def page(pdf, number, size):
         _plan_page(pdf, number, size)

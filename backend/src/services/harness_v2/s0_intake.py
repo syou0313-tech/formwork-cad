@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from xml.etree import ElementTree as ET
 
-VERSION = "harness-v2-s0-7"   # 7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-8"   # 8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
 SCALE_AGREEMENT = 0.03              # D2: 2 つの道が合うとみる差
@@ -1149,8 +1149,12 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     for figure in out:
         figure["no_scale"] = no_scale_mark(figure, title_block, rows)
         skip = bool(figure["no_scale"] and figure["no_scale"]["縮尺不要"])
-        figure["deferred"] = None if figure["decision"]["state"] == "確定" or skip else {
+        plan = None if figure["decision"]["state"] == "確定" else {
             "決め直す手": DEFER_STEP, "道ごとの理由": defer_reasons(figure, title_block, decided_here)}
+        figure["deferred"] = None if skip else plan
+        if skip and plan:
+            # 縮尺不要の図で決まらない図も、道ごとの足りなかった物を残す（S1 の 1-3b で数量に使う図に戻った時の後回し）
+            figure["no_scale"]["戻した時の後回し"] = plan
     return {"figures": out, "blocks": blocks, "outside": outside, "titles": titles, "oversplit": oversplit,
             "sheet_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in sheet_notes],
             "title_block": {k: v for k, v in title_block.items() if k != "notes"}

@@ -7,6 +7,7 @@
 | 1-1 表題欄 | 欄の見出し（図名・図面番号・設計年月日・縮尺・改訂）の右と下の文字を値にする | — | 図名の欄が空なら図面リストを図番で引く（下の注）→ 頁の端の帯の一番大きい図名らしい文字 → 頁全体の一番大きい図名らしい文字／図名なしで 1-6 へ |
 | 1-2 図名の辞書 | 同義語のデータベース（`s1_synonyms.json`）で役目を引き、図の中身の形（伏図・リスト・軸組図は符号らしい語の数）で確かめる | D24 | 引けない・中身と食い違う頁は 1-6 |
 | 1-3 図の分け方の確かめ | 設計書 v2.51 の 1-3（分けるのは S0 の 0-4c・キープランも S0 の ④ で塊にした）。図ごとに図名と役目を付ける（図の題を辞書で引く・題の無い図は頁の役目を仮に）。1 枚の図の中に、一番強い組の半分以上の数字の種類がある 2 つ目の寸法の組があり、縮尺が 15% 以上離れれば分け方が違うとみて人に「1 枚の図ですか」。図を検出できない頁は頁ごとに 1 問。題の無い図は、線の端が図名の付いた図の線とつながれば隣の図の一部（その図名と役目）、近くの図名の付いた図と縮尺が違えば別の図、近くに図名の付いた図が無ければ別の図（仮）、どれでも決まらなければ頁ごとに 1 問（図名の数だけの候補と「別の図」） | D25・D2 | 違う時と図を検出できない頁は人に「ここで分かれていますか」 |
+| 1-3b 縮尺不要の確かめ | S0 の 0-4d で縮尺不要にした図の役目（図の役目・無ければ頁の役目）が数量に使う図（`QUANTITY_ROLES`）なら縮尺不要を外す。S0 で決まった縮尺はそのまま使い、決まらなければ S0 が残した道ごとの理由で 0-6 の後回し（2-4b）。数量に使わない役目なら縮尺不要のまま | D66・D56 | 役目の決まらない頁（1-6 で人に回った頁）の図は縮尺不要のまま仮にし、役目が決まった流し直しで確かめ直す |
 | 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階。1-3 の図がある時は図ごと（図の題の階 → 頁の階が 1 つならその階）。柱の位置の照らしは S2 の後（確かめ「未」） | D26・D24 | 伏図・伏図の図に階が無い時は、図番の連番・図の中の高さの記号（辞書の種類「高さの記号」）・頁の並びから根拠つきの候補を出して人に聞く（I3・仮にしない・答え `answer_floor` まで読まない）。AI の候補は設計書の問いの型（prompts/）に階の型が無いので呼ばない |
 | 1-5 版 | 同じ図番が 2 枚以上なら改訂の欄の日付の新しい物、無ければ版の記号の並び、それも無ければ設計年月日。Q2 より先 | D27 | 比べられない・日付と記号が食い違う時は人に聞き、答えまで読まない |
 | 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮。図名の文字は切り出しの文字データと照らし（照合と受理を分ける）、図番は組と番号で前後の頁と照らす。同じ言い回しの行と違う答えは、その行の見直しの候補（履歴つき） | D14・D18・D24・D54 | 「不明」・図名の文字が合わない・図番の前後（同じ組で同じ役目）や同じ図名の並びと食い違う答えは人に聞く |
@@ -32,7 +33,7 @@ from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-8"   # 8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-9"   # 9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -47,6 +48,9 @@ Q2_PROMPT = _Q2["prompt"]
 Q12_PROMPT = _Q12["prompt"].replace("{段の名前}", "頁の役目")
 PLAN_ROLES = ("基礎伏図", "床伏図・梁伏図")
 NOT_READ = "型枠に関係しない"
+# 1-3b（D66）: 数量に使う図の役目（設計書の「伏図・軸組図・断面リスト・詳細図」を Q2 の選択肢に当てた物。
+# 断面図は寸法を測る図なので入れる。工区図・特記仕様・型枠に関係しない は数量を測らない・decided.md 2026-12-01）
+QUANTITY_ROLES = ("基礎伏図", "床伏図・梁伏図", "柱・梁・基礎リスト", "断面図", "軸組図", "詳細図")
 
 # 表題欄の見出し（NFKC・空白なし・大文字）。「その他」は値にしない見出し
 LABELS = {
@@ -1481,6 +1485,55 @@ def untitled_check(figures: list[dict[str, Any]], size: Iterable[float]) -> dict
     return out
 
 
+def no_scale_recheck(item: dict[str, Any], figure: dict[str, Any], row: dict[str, Any], number: str, target: str,
+                     label: str) -> dict[str, Any] | None:
+    """1-3b 縮尺不要の確かめ（D66・D56）。S0 の 0-4d で縮尺不要にした図の役目（図の役目・無ければ頁の役目）が
+    数量に使う図なら縮尺不要を外す: S0 で決まった縮尺はそのまま使い、決まらなければ 0-6 の後回し（S0 が残した
+    道ごとの理由つき・D67・D69）。数量に使わない役目なら縮尺不要のまま。役目が決まらない（1-6 で人に回った）頁の図は
+    縮尺不要のまま仮（役目が決まった流し直しで確かめ直す）。item に「縮尺不要」を付け、記録を返す（印の無い図は None）"""
+    mark = figure.get("no_scale") or {}
+    if not mark.get("縮尺不要"):
+        item["縮尺不要"] = None
+        return None
+    role, role_state = item.get("役目"), item.get("役目の状態")
+    why = f"S0 の 0-4d で縮尺不要（{mark.get('当たった所')}「{mark.get('文字')}」に「{mark.get('言い回し')}」）"
+    deferred = None
+    if not role or role_state == "不明":
+        verdict, keep, state = "役目待ち", True, "仮"
+        reason = (f"{why}。役目がまだ決まらない（頁の役目は人の答え待ち）ので、縮尺不要のまま仮にする。"
+                  "役目が決まった流し直しで確かめ直す（1-3b の ②）")
+    elif role in QUANTITY_ROLES:
+        verdict, keep = "外した", False
+        state = "確定" if role_state == "確定" else "仮"
+        if item.get("縮尺の状態") == "確定":
+            reason = (f"{why}。図の役目が数量に使う図（{role}・{item.get('役目の出どころ')}）なので縮尺不要を外し、"
+                      f"S0 で決まった縮尺 1/{item.get('縮尺')} をそのまま使う")
+        else:
+            deferred = mark.get("戻した時の後回し")
+            routes = (deferred or {}).get("道ごとの理由") or {}
+            if deferred and all(routes.get(r) for r in s0.ROUTES):
+                reason = (f"{why}。図の役目が数量に使う図（{role}・{item.get('役目の出どころ')}）なので縮尺不要を外す。"
+                          f"S0 の 0-5 の道で縮尺が決まらないので、すぐ聞かず後回し（{deferred['決め直す手']}・D67）")
+            else:
+                deferred, state = None, "不明"
+                reason = (f"{why}。図の役目が数量に使う図（{role}）なので縮尺不要を外すが、縮尺が決まらず、"
+                          "S0 の道ごとの理由も無い（行き先の無い図・S0 を版 8 以降で流し直す）")
+    else:
+        verdict, keep = "縮尺不要のまま", True
+        state = "確定" if role_state == "確定" else "仮"
+        reason = f"{why}。図の役目（{role}・{item.get('役目の出どころ')}）は数量を測らない図なので、縮尺不要のまま"
+    item["縮尺不要"] = {"判定": verdict, "縮尺不要": keep, "状態": state, "言い回し": mark.get("言い回し"),
+                       "後回し": deferred, "理由": reason}
+    if deferred:
+        item["後回し"] = deferred
+    return record(f"{number}-noscale", f"{target} の縮尺不要の確かめ",
+                  {"判定": verdict, "縮尺不要": keep, "役目": role, "縮尺": item.get("縮尺") if not keep else None,
+                   "後回し": (deferred or {}).get("決め直す手")},
+                  state, "文字", ["D66", "D56"], reason, label,
+                  check="通った" if state == "確定" else ("通らない" if state == "不明" else "未"),
+                  depends=[f"{figure['number']}-scale", f"{number}-split"])
+
+
 def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, tag: str,
                   db: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """1-3 の 1 頁分（AI なし）。戻り値 {figures, questions, records}。figures の 1 件は
@@ -1579,6 +1632,9 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                 "縮尺": figure.get("scale_on_page"), "縮尺の状態": figure.get("state"), "縮尺の出どころ": figure.get("basis")}
         if title_source == "頁の図名（頁の図は 1 枚）" and str(item["役目の出どころ"]).startswith("図の題"):
             item["役目の出どころ"] = item["役目の出どころ"].replace("図の題", "頁の図名", 1) + "（頁の図は 1 枚）"
+        recheck = no_scale_recheck(item, figure, row, number, target, label)   # 1-3b（D66）
+        if recheck:
+            records.append(recheck)
         # そろい（D25: 1 枚の図の中で縮尺がそろわなければ分け方が違う）
         strong = [c for c in (figure.get("clusters") or []) if c["values"] >= s0.MIN_PAIRS]
         apart = [c for c in strong[1:] if c["values"] >= SPLIT_SECOND_SHARE * strong[0]["values"]
@@ -2017,6 +2073,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                               bbox_pt=bbox))
     # 1-3: 図の分け方（S0 の唯一の正がある時。型枠に関係しない頁と古い版の頁の図は読まないので確かめない）
     figure_counts: dict[str, int] | None = None
+    no_scale_removed: list[dict[str, Any]] = []      # 1-3b の出口: 縮尺不要を外した図の一覧（理由つき）
     if s0_truth is not None:
         truth_pages = {pt["page"]: pt for pt in s0_truth.get("pages") or []}
         figure_counts = {"全部": 0, "読む頁の図": 0, "外したキープラン": 0, "そろう": 0, "そろわない": 0,
@@ -2025,14 +2082,22 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                          "頁と違う役目の図": 0, "境目を聞く頁": 0, "題の無い図": 0, "題の無い図 隣の図の一部": 0,
                          "題の無い図 別の図": 0, "題の無い図 別の図（仮）": 0, "題の無い図 聞く": 0, "題の無い図 頁の図（1 枚）": 0,
                          "題の無い図を聞く頁": 0, "答え待ちの図": 0, "図の無い読む頁": 0, "キープランの疑い": 0,
-                         "キープランを聞く頁": 0}
+                         "キープランを聞く頁": 0,
+                         "1-3b 縮尺不要の図": 0, "1-3b 外した": 0, "1-3b 外した 縮尺が決まった": 0, "1-3b 外した 後回し": 0,
+                         "1-3b 外した 行き先の無い図": 0, "1-3b 縮尺不要のまま": 0, "1-3b 縮尺不要のまま 読まない頁": 0,
+                         "1-3b 役目待ち（仮）": 0, "1-3b 数量に使う役目に残った": 0}
         for row in pages:
             page_truth = truth_pages.get(row["page"])
             if not page_truth or page_truth.get("unread") or page_truth.get("error"):
                 row["図"] = []
                 continue
             figure_counts["全部"] += len(page_truth.get("figures") or [])
+            marked = sum(1 for f in page_truth.get("figures") or [] if (f.get("no_scale") or {}).get("縮尺不要"))
+            figure_counts["1-3b 縮尺不要の図"] += marked
             if row["役目"] == NOT_READ or not row["使う"]:
+                # 頁の役目が型枠に関係しない・使わない頁の縮尺不要の図は、数量に使わないので縮尺不要のまま（1-3b）
+                figure_counts["1-3b 縮尺不要のまま"] += marked
+                figure_counts["1-3b 縮尺不要のまま 読まない頁"] += marked
                 row["図"] = []
                 continue
             figure_counts["外したキープラン"] += sum(1 for b in page_truth.get("blocks") or [] if b.get("block_kind") == "キープラン")
@@ -2049,6 +2114,20 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                 figure_counts["図の無い読む頁"] += 1
             for item in split["figures"]:
                 figure_counts["読む頁の図"] += 1
+                check = item.get("縮尺不要")
+                if check:
+                    key = {"外した": "1-3b 外した", "縮尺不要のまま": "1-3b 縮尺不要のまま",
+                           "役目待ち": "1-3b 役目待ち（仮）"}[check["判定"]]
+                    figure_counts[key] += 1
+                    if check["判定"] == "外した":
+                        figure_counts["1-3b 外した 縮尺が決まった" if item.get("縮尺の状態") == "確定" else
+                                      ("1-3b 外した 後回し" if check.get("後回し") else "1-3b 外した 行き先の無い図")] += 1
+                        no_scale_removed.append({"図": item["number"], "頁": row["page"], "役目": item.get("役目"),
+                                                 "役目の状態": item.get("役目の状態"), "縮尺": item.get("縮尺"),
+                                                 "後回し": (check.get("後回し") or {}).get("決め直す手"),
+                                                 "状態": check["状態"], "理由": check["理由"]})
+                    if check["縮尺不要"] and item.get("役目") in QUANTITY_ROLES:
+                        figure_counts["1-3b 数量に使う役目に残った"] += 1   # 確かめ（設計書 1-3b の check）: 0 のはず
                 if item["答え待ち"]:
                     figure_counts["答え待ちの図"] += 1
                 if item["題の無い図"]:
@@ -2158,6 +2237,15 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             ledger["受けない"].append({"番号": number, "答え": raw, "理由": "この流しに、その番号の問いが無い"})
     for q in questions:
         attach_contract(q, sizes)
+    if figure_counts is not None and figure_counts["1-3b 縮尺不要の図"]:
+        left = figure_counts["1-3b 数量に使う役目に残った"]
+        records.append(record(f"S1-{tag}-noscale", f"{name} の 1-3b 縮尺不要の確かめ",
+                              {k.removeprefix("1-3b "): v for k, v in figure_counts.items() if k.startswith("1-3b ")},
+                              "確定" if not left else "不明", "文字", ["D66", "D56"],
+                              f"縮尺不要の図 {figure_counts['1-3b 縮尺不要の図']} のうち、数量に使う役目で外した図 "
+                              f"{figure_counts['1-3b 外した']}・縮尺不要のまま {figure_counts['1-3b 縮尺不要のまま']}・"
+                              f"役目待ちで仮 {figure_counts['1-3b 役目待ち（仮）']}。数量に使う役目に残った縮尺不要 {left}",
+                              f"{name}（全体）", check="通った" if not left else "通らない"))
     # 1-門: 審査の問いまで入れて数える
     gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open, questions=questions, records=records)
     records.append(record(f"S1-{tag}-gate", f"{name} の S1 の出口の門", {k: v for k, v in gate.items() if k != "理由"},
@@ -2190,8 +2278,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "gate": {k: gate[k] for k in ("決まった", "全部", "割合", "図名あり", "仮", "人に聞く", "人に聞く 内訳", "手拾い", "進める",
                                 "原因の候補")},
                "roles": {role: sum(1 for row in decided if row["役目"] == role) for role in Q2_CHOICES[:-1]},
-               "figures": figure_counts}
+               "figures": figure_counts, "no_scale_removed": len(no_scale_removed)}
     summary["names_from"] = {str(k): v for k, v in summary["names_from"].items()}
     return {"version": VERSION, "pages": pages, "questions": questions, "records": records, "review": facts, "gate": gate,
-            "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "answers": ledger, "summary": summary}
+            "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "answers": ledger,
+            "no_scale_removed": no_scale_removed, "summary": summary}
 

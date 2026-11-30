@@ -14,7 +14,8 @@
   --who <答えた人>                           # 答えた人の名前（既定「人」）
   python3 run_s1.py --confirm <synonyms.json> <図名の言い回し> <役目> [<確かめた人>]   # 人の答えを育った辞書に書き戻す
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
-questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
+questions.json・records.jsonl・synonyms.json（育った辞書）・
+no_scale_removed.json（1-3b で縮尺不要を外した図・理由つき）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
 """
 import gzip
 import json
@@ -121,6 +122,8 @@ def main() -> int:
         (target / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "pages.json").write_text(json.dumps(result["pages"], ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         (target / "questions.json").write_text(json.dumps(result["questions"], ensure_ascii=False, indent=1), encoding="utf-8")
+        (target / "no_scale_removed.json").write_text(json.dumps(result["no_scale_removed"], ensure_ascii=False, indent=1,
+                                                                 default=str), encoding="utf-8")   # 1-3b の出口
         s1.save_synonyms(result["synonyms"], target / "synonyms.json")
         if use_ai:
             (target / "ai_calls.json").write_text(json.dumps(ledger.calls[first_call:], ensure_ascii=False, indent=1,

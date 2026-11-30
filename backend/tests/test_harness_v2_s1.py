@@ -710,6 +710,55 @@ def test_split_figures_get_a_title_and_a_role():
     assert s1.split_figures(page, row(None), "set.pdf", "abcdef123456")["figures"][2]["役目の状態"] == "不明"
 
 
+
+_NO_SCALE_DB = [{"言い回し": "伏図", "照らし方": "末尾", "役目": "基礎伏図", "種類": "図名", "状態": "確定"},
+                {"言い回し": "断面", "照らし方": "末尾", "役目": "断面図", "種類": "図名", "状態": "確定"},
+                {"言い回し": "特記仕様", "照らし方": "含む", "役目": "特記仕様", "種類": "図名", "状態": "確定"}]
+
+
+def _no_scale(fig_, phrase="標準図", back=True):
+    reasons = {r: f"{r} で足りない物" for r in s1.s0.ROUTES}
+    mark = {"言い回し": phrase, "当たった所": "図名", "文字": fig_.get("title"), "縮尺不要": True, "理由": "…"}
+    if back and fig_["state"] != "確定":
+        mark["戻した時の後回し"] = {"決め直す手": s1.s0.DEFER_STEP, "道ごとの理由": reasons}
+    return {**fig_, "no_scale": mark, "数量に使う": False}
+
+
+def test_no_scale_figures_of_quantity_roles_are_released_and_others_stay():
+    # 1-3b（D66・D56）: 縮尺不要の図の役目が数量に使う図なら外す（決まった縮尺はそのまま・決まらなければ後回し）。
+    # 数量に使わない役目なら縮尺不要のまま。印の無い図には何もしない
+    page = truth_page([
+        _no_scale(fig(1, (50, 50, 500, 400), title="A-A断面", state="確定", scale=50)),       # 断面図・縮尺が決まった
+        _no_scale(fig(2, (550, 50, 1100, 400), title="B-B断面")),                               # 断面図・決まらない
+        _no_scale(fig(3, (50, 450, 500, 800), title="特記仕様")),                               # 特記仕様のまま
+        fig(4, (550, 450, 1100, 800), title="基礎伏図", state="確定", scale=200)])              # 印の無い図
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456", db=_NO_SCALE_DB)
+    by = {f["s0"][-1]: f for f in out["figures"]}
+    one, two, three = by["1"]["縮尺不要"], by["2"]["縮尺不要"], by["3"]["縮尺不要"]
+    assert (one["判定"], one["縮尺不要"], one["後回し"]) == ("外した", False, None) and by["1"]["縮尺"] == 50
+    assert "そのまま使う" in one["理由"]
+    assert (two["判定"], two["縮尺不要"]) == ("外した", False) and two["後回し"]["決め直す手"] == s1.s0.DEFER_STEP
+    assert by["2"]["後回し"]["道ごとの理由"] and by["2"]["縮尺の状態"] == "不明"
+    assert (three["判定"], three["縮尺不要"], three["状態"]) == ("縮尺不要のまま", True, "確定")
+    assert by["4"]["縮尺不要"] is None
+    recs = {r["番号"].rsplit("-", 2)[-2]: r for r in out["records"] if r["番号"].endswith("-noscale")}
+    assert set(recs) == {"f1", "f2", "f3"} and recs["f1"]["値"]["判定"] == "外した"
+    # 確かめ（設計書の check）: 数量に使う役目の図に縮尺不要が 1 つも残らない
+    assert not any(f["縮尺不要"] and f["縮尺不要"]["縮尺不要"] and f["役目"] in s1.QUANTITY_ROLES for f in out["figures"])
+
+
+def test_no_scale_figures_wait_for_the_page_role_and_lack_of_reasons_is_nowhere_to_go():
+    # 役目が決まらない頁（1-6 で人に回った頁）の図は縮尺不要のまま仮（fb）
+    page = truth_page([_no_scale(fig(1, (50, 50, 500, 400), title="配筋標準図"))])
+    item = s1.split_figures(page, row(None), "set.pdf", "abcdef123456", db=_NO_SCALE_DB)["figures"][0]
+    assert (item["縮尺不要"]["判定"], item["縮尺不要"]["縮尺不要"], item["縮尺不要"]["状態"]) == ("役目待ち", True, "仮")
+    # 頁の役目（伏図）を仮に当てた図は外す（仮）。S0 が道ごとの理由を残していなければ行き先の無い図（不明）
+    item = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456", db=_NO_SCALE_DB)["figures"][0]
+    assert (item["縮尺不要"]["判定"], item["縮尺不要"]["状態"]) == ("外した", "仮")
+    page = truth_page([_no_scale(fig(1, (50, 50, 500, 400), title="配筋標準図"), back=False)])
+    item = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456", db=_NO_SCALE_DB)["figures"][0]
+    assert item["縮尺不要"]["状態"] == "不明" and item["縮尺不要"]["後回し"] is None and "行き先の無い図" in item["縮尺不要"]["理由"]
+
 def test_split_does_not_give_a_scale_from_the_title_block_alone():
     # 設計書 v2.48 の 0-5 ③（D56・D2）: 表題欄の縮尺だけでは決めない（同じ頁の決まった図と合う時だけ・それは S0 の仕事）
     page = truth_page([fig(1, (50, 50, 500, 700)), fig(2, (550, 50, 1100, 700), title="A部詳細", kind="detail")])
@@ -766,6 +815,27 @@ def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
     # 渡さなければ 1-3 はしない（前の形のまま）
     assert s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})["summary"]["figures"] is None
 
+
+
+def test_run_pages_rechecks_no_scale_figures_and_lists_the_released_ones():
+    # 1-3b の出口: 縮尺不要を外した図の一覧（理由つき）と数。基礎伏図の頁の題の無い縮尺不要の図は頁の役目で外す（仮）、
+    # 型枠に関係しない頁（スリーブ図）の縮尺不要の図は読まずに縮尺不要のまま、役目の決まらない頁（頁 4）の図は役目待ち（仮）
+    pages = _pages()
+    pages[6] = block(name="スリーブ図", number="S-9") + members()
+    truth = {"pages": [truth_page([_no_scale(fig(1, (50, 50, 900, 700), state="確定", scale=100, clusters=[(100, 6)]))], page=1),
+                       truth_page([_no_scale(fig(1, (50, 50, 900, 700)))], page=4),
+                       truth_page([_no_scale(fig(1, (50, 50, 900, 700)))], page=6)]}
+    result = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages}, s0_truth=truth)
+    counts = result["summary"]["figures"]
+    assert counts["1-3b 縮尺不要の図"] == 3 and counts["1-3b 外した"] == 1 and counts["1-3b 外した 縮尺が決まった"] == 1
+    assert counts["1-3b 縮尺不要のまま"] == counts["1-3b 縮尺不要のまま 読まない頁"] == 1
+    assert counts["1-3b 役目待ち（仮）"] == 1
+    assert counts["1-3b 数量に使う役目に残った"] == 0
+    assert result["summary"]["no_scale_removed"] == 1
+    removed = result["no_scale_removed"][0]
+    assert removed["頁"] == 1 and removed["役目"] == "基礎伏図" and removed["縮尺"] == 100 and removed["理由"]
+    gate = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-noscale")
+    assert gate["確かめ"] == "通った" and gate["値"]["外した"] == 1
 
 # ---------------------------------------------------------------- 1-6 監査 T-V2-S1-A 8（図番の並び・図名の文字の照合・辞書の見直し）
 @pytest.mark.parametrize("text, key", [
