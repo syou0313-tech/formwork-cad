@@ -980,3 +980,128 @@ def test_merge_keeps_new_base_rows_and_takes_the_learned_version_of_the_same_row
     merged = s1.merge_synonyms(base, learned)
     assert [r["言い回し"] for r in merged] == ["軸組図", "新しい図", "柱芯線図"]
     assert merged[0]["履歴"] == [{"役目": "x"}]
+
+
+# ---------------------------------------------------------------- 人の答え（D59・監査 T-V2-S1-A 12）
+def _run(answers=None, words=None, truth=None, **kw):
+    words = words or _pages()
+    return s1.run_pages("set.pdf", "abcdef123456", words, {p: SIZE for p in words}, answers=answers, s0_truth=truth, **kw)
+
+
+def test_every_question_carries_its_input_form_figure_and_answer_contract():
+    """問いのデータに 打ち込む形（I2・I3・I6）・見せる図（頁と範囲）・受ける答えの形・答えの入口がある"""
+    result = _run()
+    assert result["questions"]
+    for q in result["questions"]:
+        assert q["入力の型"] in ("I2", "I3", "I6") and q["受ける形"] and "answers" in q["答えの入口"]
+    role = next(q for q in result["questions"] if q["種類"] == "頁の役目")
+    assert role["位置を指す図"]["頁"] == role["頁"] and len(role["位置を指す図"]["範囲_pt"]) == 4
+    assert s1.ROLE_NONE in role["候補"] and s1.ROLE_NONE in role["受ける形"]["文字が要る候補"]      # I3 の どれでもない → I4
+    review = next(q for q in result["questions"] if q["種類"] == "審査")
+    assert review["入力の型"] == "I6" and review["受ける形"]["選んだ"] == ["直す", "このままでよい"]
+
+
+def test_role_answers_close_the_question_and_recompute_downstream():
+    """役目を選ぶ（I3）→ 人の答えで確定・辞書の確定の行・下流の 1-4（階の問い）と 1-門が計算し直される。
+    どれでもない＝図名を打ち込む（I4）→ 辞書で引き直して役目と階が決まる"""
+    before = _run()
+    q4 = next(q for q in before["questions"] if q["種類"] == "頁の役目" and q["頁"] == 4)
+    q5 = next(q for q in before["questions"] if q["種類"] == "頁の役目" and q["頁"] == 5)
+    db = s1.load_synonyms()
+    after = _run({q4["番号"]: {"選んだ": "床伏図・梁伏図"}, q5["番号"]: {"選んだ": s1.ROLE_NONE, "文字": "2階伏図"}},
+                 synonyms=db, who="積算の担当")
+    by = {p["page"]: p for p in after["pages"]}
+    assert by[4]["役目"] == "床伏図・梁伏図" and by[4]["役目の状態"] == "確定" and by[4]["役目の出どころ"] == "人の答え"
+    assert by[5]["図名"] == "2階伏図" and by[5]["役目"] == "床伏図・梁伏図" and by[5]["階"] == ["2階"]
+    row = next(r for r in db if r["言い回し"] == s1.stem("PC梁キープラン"))
+    assert row["状態"] == "確定" and row["確かめた人"] == "積算の担当" and row["役目"] == "床伏図・梁伏図"
+    closed = {q["番号"]: q for q in after["questions"]}
+    assert closed[q4["番号"]]["状態"] == "閉じた" and closed[q4["番号"]]["答えた人"] == "積算の担当"
+    floor_q = [q for q in after["questions"] if q["種類"] == "階" and q["頁"] == 4]
+    assert len(floor_q) == 1                                         # 伏図になった頁の階を聞く（下流の 1-4 が流れた）
+    recs = {r["番号"]: r for r in after["records"]}
+    assert recs["S1-abcdef123456-p4-role"]["出どころ"] == "人" and recs[f"{q4['番号']}-answer"]["状態"] == "確定"
+    assert after["gate"]["人に聞く 内訳"]["頁の役目"] == 0 and before["gate"]["人に聞く 内訳"]["頁の役目"] == 2
+    assert after["summary"]["answers"] == {"受けた": 2, "受けない": []}
+
+
+def test_answers_that_fail_the_check_change_nothing_and_are_listed():
+    before = _run()
+    role = next(q for q in before["questions"] if q["種類"] == "頁の役目")
+    review = next(q for q in before["questions"] if q["種類"] == "審査")
+    bad = {role["番号"]: {"選んだ": "知らない役目"}, review["番号"]: {"選んだ": "このままでよい", "理由": " "},
+           "Q-無い問い": {"選んだ": "x"}}
+    after = _run(bad)
+    assert [p["役目"] for p in after["pages"]] == [p["役目"] for p in before["pages"]]
+    assert after["gate"]["人に聞く"] == before["gate"]["人に聞く"]
+    rejected = {r["番号"]: r["理由"] for r in after["summary"]["answers"]["受けない"]}
+    assert set(rejected) == set(bad) and "候補に無い" in rejected[role["番号"]] and "理由の欄が空" in rejected[review["番号"]]
+    assert all(q["状態"] == "開いている" for q in after["questions"] if q["番号"] in bad)
+    with pytest.raises(ValueError):                                  # 文字の要る候補は文字が要る
+        s1.check_answer(s1.attach_contract(dict(role), {1: SIZE}), {"選んだ": s1.ROLE_NONE})
+
+
+def test_review_answers_pass_or_stay_open_until_fixed():
+    """I6: このままでよい＝理由つきで検算が通った・直す＝直す待ちで門の開いた問いに残る（管理宛て）"""
+    before = _run()
+    reviews = [q for q in before["questions"] if q["種類"] == "審査"]
+    assert len(reviews) >= 2
+    after = _run({reviews[0]["番号"]: {"選んだ": "このままでよい", "理由": "2 階は吹き抜けで床が無い"},
+                  reviews[1]["番号"]: {"選んだ": "直す", "理由": "リストの頁が抜けている（受領を確かめる）"}})
+    by = {q["番号"]: q for q in after["questions"]}
+    assert by[reviews[0]["番号"]]["状態"] == "閉じた" and by[reviews[1]["番号"]]["状態"] == "直す待ち"
+    rec = next(r for r in after["records"] if r["問いの番号"] == reviews[0]["番号"] and not r["番号"].endswith("-answer"))
+    assert rec["確かめ"] == "通った" and rec["人の確かめ"]["理由"] == "2 階は吹き抜けで床が無い"
+    assert after["gate"]["人に聞く 内訳"]["審査"] == before["gate"]["人に聞く 内訳"]["審査"] - 1
+
+
+def test_version_answer_picks_the_page_and_drops_the_other():
+    pages = {3: block(name="1階伏図", number="S-8", date=None) + members(),
+             4: block(name="1階伏図", number="S-8", date=None) + members()}
+    before = _run(words=pages)
+    q = next(q for q in before["questions"] if q["種類"] == "版")
+    assert q["入力の型"] == "I3" and q["位置を指す図"]["頁"] == [3, 4]
+    after = _run({q["番号"]: {"選んだ": "4"}}, words=pages)
+    by = {p["page"]: p for p in after["pages"]}
+    assert by[4]["使う"] is True and by[4]["役目"] == "床伏図・梁伏図" and by[3]["使う"] is False and not by[3]["版の保留"]
+    assert after["gate"]["人に聞く 内訳"].get("版", 0) == 0 and after["gate"]["全部"] == 1
+    dropped = next(r for r in after["records"] if r["番号"] == "S1-abcdef123456-p3-version")
+    assert "人の答え" in dropped["理由"]
+
+
+def test_floor_answer_through_the_answers_entry():
+    words = {1: block(name="基礎伏図", number="S-1") + members(),
+             2: block(name="2階・3階床伏図", number="S-2") + members()}
+    figures = [_ffig(1, (60, 60, 400, 700), "2階床伏図"), _ffig(2, (420, 60, 780, 700), "3階床伏図"),
+               _ffig(3, (800, 60, 1100, 700), "床伏図（参考）")]
+    truth = _floor_truth(2, figures)
+    q = next(q for q in _run(words=words, truth=truth)["questions"] if q["種類"] == "階")
+    assert q["位置を指す図"]["範囲_pt"] == [800.0, 60.0, 1100.0, 700.0]
+    after = _run({q["番号"]: {"選んだ": "どれでもない（階を打ち込む）", "文字": "PH階"}}, words=words, truth=truth)
+    fig = next(f for p in after["pages"] if p["page"] == 2 for f in p["図"] if f["number"].endswith("f3"))
+    assert fig["階"] == ["PH階"] and fig["読む"] is True and fig["階の状態"] == "確定"
+    assert after["summary"]["answers"]["受けた"] == 1
+
+
+def test_split_answers_point_at_figures_and_release_or_drop_them():
+    """I2: 図の無い読む頁は人が指した箱が図になり（範囲の外は受けない）、キープランの疑いは「無い」で読むに戻る"""
+    words = {2: block(name="3階伏図", number="S-2") + members()}
+    before = _run(words=words, truth=_floor_truth(2, []))
+    q = next(q for q in before["questions"] if q["番号"].endswith("p2-split"))
+    assert q["入力の型"] == "I2" and q["位置を指す図"]["範囲_pt"] == [0.0, 0.0, 1191.0, 842.0]
+    outside = _run({q["番号"]: {"指した": [[60, 60, 1300, 700]]}}, words=words, truth=_floor_truth(2, []))
+    assert "範囲" in outside["summary"]["answers"]["受けない"][0]["理由"]
+    after = _run({q["番号"]: {"指した": [[60, 60, 500, 700], [520, 60, 1100, 700]]}}, words=words, truth=_floor_truth(2, []))
+    figs = next(p for p in after["pages"] if p["page"] == 2)["図"]
+    assert [f["bbox_pt"] for f in figs] == [[60.0, 60.0, 500.0, 700.0], [520.0, 60.0, 1100.0, 700.0]]
+    assert all(f["読む"] and f["階"] == ["3階"] and f["縮尺の状態"] == "不明" for f in figs)
+    assert not [x for x in after["questions"] if x["状態"] == "開いている" and x["種類"] == "図の分け方"]
+    keyfig = {**_ffig(1, (60, 60, 1100, 700), "3階伏図"),
+              "keyplan_suspect": {"語": "KEY PLAN", "位置_pt": [900, 600, 960, 610], "理由": "キープランの語"}}
+    kq = next(x for x in _run(words=words, truth=_floor_truth(2, [keyfig]))["questions"] if x["番号"].endswith("-keyplan"))
+    assert kq["位置を指す図"]["範囲_pt"] == [60.0, 60.0, 1100.0, 700.0]
+    kept = _run({kq["番号"]: {"選んだ": "無い（図を読む）"}}, words=words, truth=_floor_truth(2, [keyfig]))
+    item = next(p for p in kept["pages"] if p["page"] == 2)["図"][0]
+    assert item["読む"] is True and item["答え待ち"] is None
+    rec = next(r for r in kept["records"] if r["番号"] == f"{item['number']}-split")
+    assert rec["出どころ"] == "人" and rec["差し替え"]["前の状態"] == "不明"

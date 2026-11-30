@@ -818,7 +818,8 @@ def decide_floors(pages: list[dict[str, Any]], name: str, tag: str, words_by_pag
             q = question(number, "階", target, ask, why,
                          candidates=[c["階"] for c in cands] + ["どれでもない（階を打ち込む）"],
                          stops="この頁の部材" if not row["階"] else "この図の部材（ほかの図は進める）", form="I3")
-            q.update({"根拠": cands, "頁": p, "図": [i["number"] for i in (missing or figs)]})
+            q.update({"根拠": cands, "頁": p, "図": [i["number"] for i in (missing or figs)],
+                      "範囲_pt": union_box(i.get("bbox_pt") for i in missing) if missing else None})
             questions.append(q)
             for item in missing or figs:
                 if not item.get("答え待ち"):
@@ -1048,7 +1049,7 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
     role_less = sum(1 for row in targets if not row.get("役目") and not row.get("版の保留") and not row.get("図名の問い"))
     other_open: dict[str, int] = {}
     for q in questions:
-        if q.get("状態", "開いている") == "開いている" and q.get("種類") != "頁の役目":
+        if q.get("状態", "開いている") in OPEN_STATES and q.get("種類") != "頁の役目":
             other_open[q.get("種類") or "不明"] = other_open.get(q.get("種類") or "不明", 0) + 1
     ask = role_less + sum(other_open.values())
     hand = [r for r in records if r.get("状態") == "手拾い"]
@@ -1084,6 +1085,257 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
             "仮": provisional, "人に聞く": ask, "人に聞く 内訳": {"頁の役目": role_less, **other_open},
             "手拾い": len(hand), "手拾いの証明の欠け": hand_missing, "上限": {"割合": min_ratio, "件数": max_open},
             "進める": go, "理由": reason, "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1])}
+
+
+# ---------------------------------------------------------------------------------------------
+# 人の答え（D59・inputs.json・監査 T-V2-S1-A 12）。問いごとに打ち込む形（I2 図の上で指す・I3 候補から選ぶ＋どれでもない
+# なら I4 の文字・I6 指摘を確かめる）と、見せる図（頁と範囲）と、受ける答えの形（回答の契約）を問いのデータに持たせる。
+# 答えは run_pages(answers={問いの番号: 答え}) で受け、確かめ（check_answer）を通った物だけを、その問いが止めていた所に
+# 入れて S1 を流し直す（下流の 1-3・1-4・1-7・1-門 も答えで計算し直す）。通らない答えは何も変えずに「受けない」に理由つき
+# ---------------------------------------------------------------------------------------------
+# 問いの種類 → 打ち込む形（inputs.json の steps: 1-1 I2・1-3 I2・1-4 I3・1-5 I3・1-6 I3・1-7 I6）。1-1 の図面リストの
+# 食い違いと 1-3 の題の無い図・縮尺のそろわない図は「どちらの答えか」なので I3（作る所で書く）
+FORMS = {"図名": "I3", "図の分け方": "I2", "階": "I3", "版": "I3", "頁の役目": "I3", "審査": "I6"}
+I6_CHOICES = ("直す", "このままでよい")
+OPEN_STATES = ("開いている", "直す待ち")      # 「直す」と答えた審査は、直すまで開いたまま数える（管理宛て）
+POINT_TOL_PT = 2.0                          # 指した所が見せた範囲の外へはみ出してよい幅（線の太さ程度・設計書に既定が無い）
+ROLE_NONE = "どれでもない（図名を打ち込む）"   # 頁の役目の I3 の「どれでもない」: 図名を打ち込めば辞書で引き直す（D41）
+
+
+def needs(candidate: Any) -> str | None:
+    """候補を選んだ時に、ほかに要る入力（文字＝I4・指す＝I2）。「どれでもない」「打ち込む」「教える」は文字、
+    「指す」「示す」は図の上で指す"""
+    text = str(candidate)
+    if any(k in text for k in ("どれでもない", "打ち込む", "教える")):
+        return "文字"
+    if any(k in text for k in ("指す", "示す")):
+        return "指す"
+    return None
+
+
+def attach_contract(q: dict[str, Any], sizes: dict[int, tuple[float, float]]) -> dict[str, Any]:
+    """問いに 打ち込む形・見せる図・受ける答えの形 を付ける（画面が後の段でもこの形で答えを返せば S1 が受ける）"""
+    form = q.get("入力の型") or FORMS.get(q.get("種類"), "I3")
+    q["入力の型"] = form
+    page = q.get("頁")
+    pages = page if isinstance(page, list) else ([page] if isinstance(page, int) else [])
+    if len(pages) == 1 and pages[0] in sizes:
+        width, height = sizes[pages[0]]
+        area = q.get("範囲_pt") or [0.0, 0.0, float(width), float(height)]
+        q["位置を指す図"] = {"頁": pages[0], "範囲_pt": [round(float(v), 1) for v in area],
+                          "見せ方": "この範囲を切り出して見せ、指した所を色で返す"}
+    elif pages:
+        q["位置を指す図"] = {"頁": pages, "範囲_pt": None, "見せ方": "頁ごとの縮小図を並べて見せる（指す所は無い）"}
+    else:
+        q["位置を指す図"] = None
+    candidates = [str(c) for c in q.get("候補") or []]
+    if form == "I6":
+        shape = {"選んだ": list(I6_CHOICES), "理由": "空は受けない（直す時は、どこを直すか）"}
+    else:
+        shape = {"選んだ": candidates,
+                 "文字が要る候補": [c for c in candidates if needs(c) == "文字"],
+                 "指すが要る候補": [c for c in candidates if needs(c) == "指す"],
+                 "文字": "候補に無い時に打ち込む（I4・どれでもない）。打ち込んだ図名は辞書の確定の行にもなる（D41）"}
+        if form == "I2" or shape["指すが要る候補"]:
+            shape["指した"] = "見せた範囲の中の点 [x, y] か箱 [x0, y0, x1, y1] の並び（頁の上の pt）"
+    q["受ける形"] = shape
+    q["答えの入口"] = "run_pages(answers={問いの番号: 答え}) か run_s1.py --answers（答えで S1 を流し直す）"
+    return q
+
+
+def _boxes_of(points: Any, q: dict[str, Any]) -> list[list[float]]:
+    """指した所を箱の並びにする（点は大きさ 0 の箱）。見せた範囲の外は受けない"""
+    area = (q.get("位置を指す図") or {}).get("範囲_pt")
+    if not area:
+        raise ValueError("この問いには指す図が無い")
+    items = points if points and isinstance(points[0], (list, tuple)) else [points]
+    out = []
+    for item in items:
+        if not isinstance(item, (list, tuple)) or len(item) not in (2, 4) or not all(isinstance(v, (int, float)) for v in item):
+            raise ValueError(f"指した所は [x, y] か [x0, y0, x1, y1]（pt）: {item}")
+        x0, y0, x1, y1 = (item[0], item[1], item[0], item[1]) if len(item) == 2 else item
+        x0, x1 = sorted((float(x0), float(x1)))
+        y0, y1 = sorted((float(y0), float(y1)))
+        if x0 < area[0] - POINT_TOL_PT or y0 < area[1] - POINT_TOL_PT or x1 > area[2] + POINT_TOL_PT or y1 > area[3] + POINT_TOL_PT:
+            raise ValueError(f"指した所 {item} が見せた範囲 {area} の外")
+        out.append([round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)])
+    return out
+
+
+def check_answer(q: dict[str, Any], answer: Any) -> dict[str, Any]:
+    """答えの確かめ（inputs.json の「確かめ」）。通れば形をそろえた答え、通らなければ ValueError（何も変えない）。
+    I3: 候補の 1 つ（文字・指すが要る候補はその入力も）か、どれでもない＝文字（I4）。I2: 範囲の中を指す（候補があれば
+    指すの要らない候補も選べる）。I6: 直す／このままでよい と、空でない理由"""
+    if not isinstance(answer, dict):
+        raise ValueError("答えは {選んだ, 文字, 指した, 理由} の形")
+    form = q.get("入力の型") or FORMS.get(q.get("種類"), "I3")
+    chosen = answer.get("選んだ")
+    text = norm(answer.get("文字")) if answer.get("文字") is not None else ""
+    reason = str(answer.get("理由") or "").strip()
+    if form == "I6":
+        if chosen not in I6_CHOICES:
+            raise ValueError(f"選べるのは {I6_CHOICES}: {chosen}")
+        if not reason:
+            raise ValueError("理由の欄が空（直す時はどこを・このままでよい時は理由）")
+        return {"入力の型": form, "選んだ": chosen, "理由": reason}
+    candidates = [str(c) for c in q.get("候補") or []]
+    out: dict[str, Any] = {"入力の型": form, "選んだ": None}
+    if chosen is not None:
+        if str(chosen) not in candidates:
+            raise ValueError(f"選んだ「{chosen}」は問いの候補に無い")
+        out["選んだ"] = str(chosen)
+        need = needs(chosen)
+        if need == "文字" and not text:
+            raise ValueError(f"「{chosen}」は文字の欄が要る")
+        if need == "指す" and not answer.get("指した"):
+            raise ValueError(f"「{chosen}」は図の上で指す所が要る")
+    elif not text and not (form == "I2" and answer.get("指した")):
+        raise ValueError("候補を選ぶか、文字を打ち込むか（どれでもない）、図の上で指す")
+    if text:
+        out["文字"] = text
+    if answer.get("指した"):
+        out["指した"] = _boxes_of(answer["指した"], q)
+    if form == "I2" and "指した" not in out and not (out["選んだ"] and needs(out["選んだ"]) is None):
+        raise ValueError("図の上で指す所が要る")
+    return out
+
+
+def take_answer(q: dict[str, Any], answers: dict[str, Any], who: str, sizes: dict[int, tuple[float, float]],
+                ledger: dict[str, Any], apply: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any] | None:
+    """問い q への答えがあれば確かめ、通れば apply（その問いが止めていた所に答えを入れる）してから問いを閉じる。
+    確かめか apply が ValueError なら、問いは開いたまま「受けない」に理由を残す。ledger は {受けた, 受けない}"""
+    number = q["番号"]
+    if number not in answers:
+        return None
+    attach_contract(q, sizes)
+    raw = answers[number]
+    try:
+        out = check_answer(q, raw)
+        effect = apply(out) if apply else None
+    except ValueError as error:
+        ledger["受けない"].append({"番号": number, "答え": raw, "理由": str(error)})
+        q["受けなかった答え"] = {"答え": raw, "理由": str(error)}
+        return None
+    q.update({"状態": "閉じた", "答えた人": who, "人の答え": out})
+    if q.get("答え") is None:
+        q["答え"] = out
+    ledger["受けた"][number] = {"答え": out, "影響": effect}
+    return out
+
+
+def answer_record(q: dict[str, Any], label: str, who: str, effect: Any = None) -> dict[str, Any]:
+    """人の答えそのものの記録（台帳に戻す・D16・D19）。値の記録の差し替えとは別に、何をどう答えたかを残す"""
+    return record(f"{q['番号']}-answer", f"{q['対象']} への人の答え", {"答え": q["人の答え"], "影響": effect}, "確定", "人",
+                  ["D59", "D19"], f"{who} が答えた（{q['入力の型']}）", label, check="通った", question=q["番号"])
+
+
+def replace_record(records: list[dict[str, Any]], number: str, value: Any, question_number: str, reason: str) -> bool:
+    """値の記録を人の答えで差し替える（前の値と状態は「差し替え」に残す）"""
+    rec = next((r for r in records if r.get("番号") == number), None)
+    if rec is None:
+        return False
+    rec["差し替え"] = {"前の値": rec["値"], "前の状態": rec["状態"],
+                    "時刻": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    rec.update({"値": value, "状態": "確定", "出どころ": "人", "理由": reason, "確かめ": "未", "問いの番号": question_number})
+    return True
+
+
+def union_box(boxes: Iterable[Iterable[float] | None]) -> list[float] | None:
+    """箱の並びを囲む箱（見せる範囲）"""
+    got = [list(b) for b in boxes if b]
+    if not got:
+        return None
+    return [min(b[0] for b in got), min(b[1] for b in got), max(b[2] for b in got), max(b[3] for b in got)]
+
+
+def _overlaps(a: Iterable[float] | None, b: Iterable[float]) -> bool:
+    if not a:
+        return False
+    a, b = list(a), list(b)
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def _drawn_figures(parent: dict[str, Any], boxes: list[list[float]], number: str, row: dict[str, Any],
+                   why: str) -> list[dict[str, Any]]:
+    """人が指した箱ごとの図（縮尺は S0 の 0-5 をこの箱で流し直すまで不明・D56）"""
+    out = []
+    for index, box in enumerate(boxes, 1):
+        out.append({**{k: parent.get(k) for k in ("s0", "種類", "階", "支える柱", "階の状態", "階の出どころ")},
+                    "number": f"{number}-h{index}", "図名": parent.get("図名"), "図名の出どころ": parent.get("図名の出どころ"),
+                    "bbox_pt": box, "分け方": why, "役目": parent.get("役目") or row.get("役目"),
+                    "役目の出どころ": parent.get("役目の出どころ") or f"頁の役目（{row.get('役目')}・人が指した図）",
+                    "題の無い図": None, "一部とみた図": None, "読む": True, "外した理由": None, "答え待ち": None,
+                    "そろい": "人が指した", "縮尺": None, "縮尺の状態": "不明",
+                    "縮尺の出どころ": "人が指した図（S0 の 0-5 をこの範囲で流し直す）", "キープランの疑い": None})
+    return out
+
+
+def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, db: list[dict[str, Any]],
+                        answers: dict[str, Any], who: str, sizes: dict[int, tuple[float, float]],
+                        ledger: dict[str, Any]) -> None:
+    """1-3 の図の分け方の問いへの答えを、その頁の図に入れる（読むに戻す・外す・人が指した図に置き換える）"""
+    figures = split["figures"]
+    for q in split["questions"]:
+        number = q["番号"]
+        waiting = [f for f in figures if f.get("答え待ち") == number]
+
+        def apply(ans: dict[str, Any], q=q, number=number, waiting=waiting) -> dict[str, Any]:
+            changed: list[str] = []
+            added: list[dict[str, Any]] = []
+            chosen = ans.get("選んだ") or ""
+            if number.endswith("-untitled"):
+                hit = re.fullmatch(r"図「(.+)」の一部", chosen)
+                title = hit.group(1) if hit else ans.get("文字")
+                if not title:
+                    raise ValueError("どの図の一部か、別の図なら図名が要る")
+                for item in waiting:
+                    item.update({"図名": title, "図名の出どころ": "人の答え", **figure_role(title, row, db),
+                                 "題の無い図": "人の答え", "一部とみた図": None if not hit else title,
+                                 "読む": True, "答え待ち": None})
+                    changed.append(item["number"])
+            elif number.endswith("-keyplan"):
+                boxes = ans.get("指した") or []
+                for item in [f for f in figures if f.get("キープランの疑い")]:
+                    is_key = bool(boxes) and any(_overlaps(item.get("bbox_pt"), b) for b in boxes) \
+                        and needs(chosen) == "指す"
+                    item.update({"読む": not is_key, "外した理由": "キープラン（人の答え）" if is_key else None,
+                                 "答え待ち": None, "キープランの疑い": None})
+                    changed.append(item["number"])
+            else:
+                boxes = ans.get("指した")
+                one = chosen == "1 枚の図"
+                if not one and not boxes:
+                    raise ValueError("図の境目を図の上で指す（図ごとの箱）")
+                if one:
+                    for item in waiting:
+                        item.update({"読む": True, "答え待ち": None, "そろい": "そろわない（人が 1 枚の図と答えた）"})
+                        changed.append(item["number"])
+                else:
+                    base = waiting[0]["number"] if len(waiting) == 1 else f"{number.removeprefix('Q-').removesuffix('-split')}"
+                    parent = waiting[0] if len(waiting) == 1 else {"s0": None}
+                    added = _drawn_figures(parent, boxes, base, row, "人が指した境目（D25）")
+                    for item in waiting:
+                        item.update({"読む": False, "外した理由": "人が指した境目の図に置き換えた", "答え待ち": None})
+                        changed.append(item["number"])
+                    figures.extend(added)
+            for item in figures:
+                if item["number"] in changed:
+                    replace_record(split["records"], f"{item['number']}-split",
+                                   {"分け方": item["分け方"], "読む": item["読む"], "そろい": item["そろい"],
+                                    "題の無い図": item["題の無い図"], "一部とみた図": item["一部とみた図"],
+                                    "役目": item["役目"], "役目の出どころ": item["役目の出どころ"], "外した理由": item.get("外した理由")},
+                                   number, f"人の答え（問い {number}）")
+            for item in added:
+                split["records"].append(record(f"{item['number']}-split", f"{label} の図 {item['number'].rsplit('-f', 1)[-1]}",
+                                               {"分け方": item["分け方"], "範囲_pt": item["bbox_pt"], "読む": True},
+                                               "確定", "人", ["D25", "D59"], f"人が指した境目（問い {number}）", label,
+                                               check="未", question=number))
+            return {"変えた図": changed, "足した図": [i["number"] for i in added],
+                    "読むに戻した図": [i["number"] for i in figures if i["number"] in changed and i["読む"]],
+                    "流し直す": "縮尺は S0 の 0-5 を足した図の範囲で" if added else None}
+
+        if take_answer(q, answers, who, sizes, ledger, apply):
+            split["records"].append(answer_record(q, label, who, ledger["受けた"][number]["影響"]))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1255,6 +1507,7 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                           f"{why}（D25: 境目が決まらない頁だけ人に聞く）",
                           candidates=[f"図 {f['number'].rsplit('-f', 1)[-1]}（{', '.join(str(round(v)) for v in f.get('bbox_pt') or [])}）"
                                       for f in figures], stops="この頁の図", form="I2")
+        page_q["頁"] = row["page"]
         questions.append(page_q)
         if not figures:
             records.append(record(f"{base}-split", f"{label} の図の分け方", {"図": 0}, "不明", "線", ["D25"],
@@ -1285,7 +1538,8 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                               + (f"（頁の上の位置 pt: {where}）" if where else ""),
                               "；".join(sorted({checks[f["number"]]["理由"] for f in asked}))[:300],
                               candidates=[f"図「{x}」の一部" for x in titles] + ["別の図（図名を教える）"],
-                              stops="この図と、この図に頼る値（ほかの図は進める）")
+                              stops="この図と、この図に頼る値（ほかの図は進める）", form="I3")
+        untitled_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in asked)})
         questions.append(untitled_q)
     # キープランの疑い（S0 の 0-4c ④ が外せなかった図）: 頁ごとに 1 問・語の位置つき（I2: 図の上で指す）
     suspects = [f for f in figures if f.get("keyplan_suspect")]
@@ -1299,6 +1553,7 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                              "；".join(sorted({f["keyplan_suspect"]["理由"] for f in suspects}))[:300],
                              candidates=["キープランがある（範囲を指す）", "無い（図を読む）"],
                              stops="この図と、この図に頼る値（ほかの図は進める）", form="I2")
+        keyplan_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in suspects)})
         questions.append(keyplan_q)
     for figure in figures:
         index = figure["number"].rsplit("-f", 1)[-1]
@@ -1335,7 +1590,8 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
             q = question(f"Q-{number}-split", "図の分け方", target,
                          f"{target} の中に、縮尺の違う寸法の組が {len(scales)} つあります（{'・'.join(scales)}）。"
                          "ここで 1 枚の図ですか、それとも何枚かの図に分かれていますか", "1 枚の図の中で縮尺がそろわない（D25）",
-                         candidates=["1 枚の図", "分かれている（境目を示す）"], stops="この図と、この図に頼る値")
+                         candidates=["1 枚の図", "分かれている（境目を示す）"], stops="この図と、この図に頼る値", form="I3")
+            q.update({"頁": row["page"], "範囲_pt": figure.get("bbox_pt")})
             questions.append(q)
             item.update({"読む": False, "答え待ち": q["番号"]})        # 答えが来るまでこの図と頼る値は読まない（監査 3）
             records.append(record(f"{number}-split", f"{target} の分け方", {"そろい": "そろわない", "寸法の組": scales}, "不明",
@@ -1437,12 +1693,16 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
               reviewer: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
               synonyms: list[dict[str, Any]] | None = None, skip_pages: Iterable[int] = (),
               s0_numbers: dict[int, str] | None = None, exit_min_ratio: float = EXIT_MIN_RATIO,
-              exit_max_open: int = EXIT_MAX_OPEN, s0_truth: dict[str, Any] | None = None) -> dict[str, Any]:
-    """1 ファイルの S1。words_by_page は取込と同じ形の語（頁に対する割合）・sizes は頁の大きさ（pt）。
+              exit_max_open: int = EXIT_MAX_OPEN, s0_truth: dict[str, Any] | None = None,
+              answers: dict[str, Any] | None = None, who: str = "人") -> dict[str, Any]:
+    """1 ファイルの S1。answers は人の答え {問いの番号: {選んだ, 文字, 指した, 理由}}（D59）。答えは問いが止めていた
+    所に入り、下流を計算し直す（確かめの通らない答えは何も変えず summary の answers に理由つき）。words_by_page は取込と同じ形の語（頁に対する割合）・sizes は頁の大きさ（pt）。
     skip_pages は S0 で読まない頁（画像だけなど）。s0_truth（S0 の唯一の正）を渡すと 1-3 図の分け方も行う。
     戻り値 {pages, questions, records, review, review_ai, synonyms, summary}"""
     db = synonyms if synonyms is not None else load_synonyms()
     s0_numbers = s0_numbers or {}
+    answers = dict(answers or {})
+    ledger: dict[str, Any] = {"受けた": {}, "受けない": []}
     tag = sha[:12]
     questions: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
@@ -1471,8 +1731,17 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                      "図面リストの同じ図番に別の図名がある（"
                      + "・".join(f"「{n}」は頁 {pp}" for n, pp in names.items()) + "）。どちらも採らない（監査 T-V2-S1-A 1）",
                      candidates=list(names) + ["どれでもない（図名を打ち込む）"], stops="この頁の役目", form="I3")
-        q["根拠"] = {"図番": number, "図名ごとの頁": names}
+        q.update({"根拠": {"図番": number, "図名ごとの頁": names}, "頁": p})
         questions.append(q)
+
+        def take_name(ans: dict[str, Any], p=p) -> dict[str, Any]:
+            chosen = ans["選んだ"] if ans.get("選んだ") and not needs(ans["選んだ"]) else ans.get("文字")
+            titles[p] = {**titles[p], "図名": chosen, "図名の出どころ": "人の答え"}
+            return {"図名": chosen}
+
+        if take_answer(q, answers, who, sizes, ledger, take_name):
+            records.append(answer_record(q, f"{name}#p{p}", who, ledger["受けた"][q["番号"]]["影響"]))
+            continue
         name_question[p] = q["番号"]
         records.append(record(f"S1-{tag}-p{p}-name", f"{name}#p{p} の図名（図面リスト）", {"図番": number, "候補": list(names)},
                               "不明", "リスト", ["D24"], q["理由"], f"{name}#p{p}", check="通らない", question=q["番号"]))
@@ -1485,9 +1754,10 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         row = {"page": p, **{k: title[k] for k in ("図名", "図名の出どころ", "図番", "日付", "版", "縮尺の表記")},
                "役目": None, "役目の状態": "不明", "役目の出どころ": None, "役目の理由": None, "中身の確かめ": None,
                "階": [], "支える柱": [], "Q2": None, "使う": True}
-        source = {"表題欄": "文字", "図面リスト": "リスト"}.get(title["図名の出どころ"], "文字")
+        source = {"表題欄": "文字", "図面リスト": "リスト", "人の答え": "人"}.get(title["図名の出どころ"], "文字")
         records.append(record(f"{base}-title", f"{label} の表題", {k: title[k] for k in ("図名", "図番", "日付", "版", "縮尺の表記")},
-                              "確定" if title["図名の出どころ"] in ("表題欄", "図面リスト") else ("仮" if title["図名"] else "不明"),
+                              "確定" if title["図名の出どころ"] in ("表題欄", "図面リスト", "人の答え")
+                              else ("仮" if title["図名"] else "不明"),
                               source, ["D24"],
                               f"図名は{title['図名の出どころ']}から" if title["図名"] else "表題欄にも頁の中にも図名が見つからない",
                               label, check="通った" if title["図名"] else "通らない", depends=depends,
@@ -1511,7 +1781,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             if check["通った"] is False:
                 row["役目の理由"] = f"辞書では {hit['役目']} だが中身の形と食い違う（{check['理由']}）"
             else:
-                state = "確定" if hit["状態"] == "確定" and title["図名の出どころ"] in ("表題欄", "図面リスト") else "仮"
+                state = ("確定" if hit["状態"] == "確定" and title["図名の出どころ"] in ("表題欄", "図面リスト", "人の答え")
+                         else "仮")
                 row.update({"役目": hit["役目"], "役目の状態": state, "役目の出どころ": "辞書",
                             "役目の理由": f"「{hit['言い回し']}」（{hit['照らし方']}・{hit['状態']}の行）で引けた"
                                          + (f"（「{shadow['言い回し']}」で{shadow['役目']}にも合うが、中身はその形と言えない:"
@@ -1519,6 +1790,26 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         pages.append(row)
     # 1-5: 版（D27）。Q2 より先に選ぶ（古い版・答え待ちの版の頁に判断する役を呼ばない・監査 T-V2-S1-A 7）
     versions = choose_versions(pages)
+    version_questions: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for item in versions["聞く"]:
+        q = question(f"Q-S1-{tag}-ver-{norm(item['図番'])}", "版", f"図番 {item['図番']}",
+                     f"図番 {item['図番']} の図面が {len(item['頁'])} 枚あります（頁 {item['頁']}）。どれが最新ですか",
+                     f"{item['理由']}（D27）", candidates=item["頁"], stops="この図番の頁（答えが来るまで読まない）")
+        q["頁"] = list(item["頁"])
+
+        def take_version(ans: dict[str, Any], item=item) -> dict[str, Any]:
+            if not ans.get("選んだ"):
+                raise ValueError("最新の頁を候補から選ぶ（文字では受けない）")
+            chosen = int(ans["選んだ"])
+            versions["使う"].add(chosen)
+            versions["保留"].difference_update(item["頁"])
+            versions["外した"].extend({"page": p, "図番": item["図番"], "理由": f"古い版（人の答え: 頁 {chosen} が最新）",
+                                      "採った頁": chosen, "道": "人の答え"} for p in item["頁"] if p != chosen)
+            item["答え"] = chosen
+            return {"使う頁": chosen, "外した頁": [p for p in item["頁"] if p != chosen]}
+
+        take_answer(q, answers, who, sizes, ledger, take_version)
+        version_questions.append((item, q))
     for row in pages:
         row["使う"] = row["page"] in versions["使う"]
         row["版の保留"] = row["page"] in versions["保留"]
@@ -1527,17 +1818,57 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                               "確定", "文字", ["D27"], dropped["理由"], f"{name}#p{dropped['page']}", check="通った",
                               depends=[f"S1-{tag}-p{dropped['page']}-title", f"S1-{tag}-p{dropped['採った頁']}-title"]))
     version_question: dict[int, str] = {}
-    for item in versions["聞く"]:
-        q = question(f"Q-S1-{tag}-ver-{norm(item['図番'])}", "版", f"図番 {item['図番']}",
-                     f"図番 {item['図番']} の図面が {len(item['頁'])} 枚あります（頁 {item['頁']}）。どれが最新ですか",
-                     f"{item['理由']}（D27）", candidates=item["頁"], stops="この図番の頁（答えが来るまで読まない）")
+    for item, q in version_questions:
         questions.append(q)
+        if item.get("答え") is not None:
+            records.append(answer_record(q, f"{name}（図番 {item['図番']}）", who, ledger["受けた"][q["番号"]]["影響"]))
+            records.append(record(f"S1-{tag}-p{item['答え']}-version", f"{name}#p{item['答え']} の版", "最新の版（読む）",
+                                  "確定", "人", ["D27", "D59"], f"人の答え（問い {q['番号']}）", f"{name}#p{item['答え']}",
+                                  check="未", question=q["番号"], depends=[f"S1-{tag}-p{p}-title" for p in item["頁"]]))
+            continue
         for page in item["頁"]:
             version_question[page] = q["番号"]
             records.append(record(f"S1-{tag}-p{page}-version", f"{name}#p{page} の版", None, "不明", "文字", ["D27"],
                                   f"同じ図番の頁があり、どれが最新か決まらない（{item['理由']}）。答えが来るまで読まない",
                                   f"{name}#p{page}", check="通らない", question=q["番号"],
                                   depends=[f"S1-{tag}-p{p}-title" for p in item["頁"]]))
+    # 1-6 の人の答え（I3）: 役目を選んだ頁は人の答えで確定（図名があれば辞書の確定の行にする・D41）。どれでもない＝図名を
+    # 打ち込んだ頁は、その図名を辞書で引き直す（引けなければ役目の問いをもう一度・番号は -role2）
+    for row in pages:
+        number = f"Q-S1-{tag}-p{row['page']}-role"
+        if row["役目"] is not None or not row["使う"] or row.get("図名の問い") or number not in answers:
+            continue
+        label = f"{name}#p{row['page']}"
+        q = question(number, "頁の役目", label, f"{label}" + (f"（図名「{row['図名']}」）" if row["図名"] else "") + " はどの図ですか",
+                     "人の答え（前の流しの問い）", candidates=[*Q2_CHOICES[:-1], ROLE_NONE], stops="この頁", form="I3")
+        q["頁"] = row["page"]
+
+        def take_role(ans: dict[str, Any], row=row) -> dict[str, Any]:
+            if ans.get("選んだ") and not needs(ans["選んだ"]):
+                role = ans["選んだ"]
+                row.update({"役目": role, "役目の状態": "確定", "役目の出どころ": "人の答え",
+                            "役目の理由": f"人が選んだ（問い {number}）"})
+                if row["図名"]:
+                    if any(r["種類"] == "図名" and norm(r["言い回し"]) == stem(row["図名"]) for r in db):
+                        confirm_synonym(db, row["図名"], role, who)
+                    else:
+                        db.append({"言い回し": stem(row["図名"]), "照らし方": "一致", "役目": role, "種類": "図名", "状態": "確定",
+                                   "出どころの案件": name, "確かめた人": who, "日付": date.today().isoformat()})
+                return {"役目": role, "辞書の確定の行": stem(row["図名"]) if row["図名"] else None}
+            typed = ans["文字"]
+            row.update({"図名": typed, "図名の出どころ": "人の答え"})
+            hit = lookup_role(typed, db)
+            if hit:
+                row.update({"役目": hit["役目"], "役目の状態": "確定" if hit["状態"] == "確定" else "仮",
+                            "役目の出どころ": "辞書", "役目の理由": f"人が打ち込んだ図名「{typed}」を「{hit['言い回し']}」で引けた"})
+            else:
+                row["役目の理由"] = f"人が打ち込んだ図名「{typed}」は辞書に無い（役目をもう一度聞く）"
+                row["役目の答え"] = number
+            return {"図名": typed, "役目": row["役目"]}
+
+        if take_answer(q, answers, who, sizes, ledger, take_role):
+            questions.append(q)
+            records.append(answer_record(q, label, who, ledger["受けた"][number]["影響"]))
     # 1-6: 辞書に無い・食い違う頁は Q2（判断する役）。答えは図番の並びと照らす。読む頁だけ（古い版・版の答え待ちは呼ばない）
     ai_calls = 0
     q2_pages = [row for row in pages if row["役目"] is None and row["使う"] and not row.get("図名の問い")]
@@ -1637,7 +1968,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             check = row["中身の確かめ"]
             records.append(record(f"{base}-role", f"{label} の役目", row["役目"], row["役目の状態"],
                                   row["役目の出どころ"] if row["役目の出どころ"] in ("AI:Q2", "AI:Q11")
-                                  else ("リスト" if row["図名の出どころ"] == "図面リスト" else "文字"),
+                                  else ("人" if "人の答え" in (row["役目の出どころ"], row["図名の出どころ"])
+                                        else ("リスト" if row["図名の出どころ"] == "図面リスト" else "文字")),
                                   ["D24"] + (["D14", "D18"] if row["役目の出どころ"] in ("AI:Q2", "AI:Q11") else []),
                                   row["役目の理由"], label,
                                   check="通った" if (check or {}).get("通った") else ("未" if not check or check["通った"] is None else "通らない"),
@@ -1667,9 +1999,12 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                      else "図名が見つからない")
         if row["図名"] is None and row["Q2"] == "呼んでいない":
             reason = "表題欄にも頁の中にも図名が無い（Q2 はこの回は呼んでいない）"
-        q = question(f"Q-{base}-role", "頁の役目", label,
+        q = question(f"Q-{base}-role" + ("2" if row.get("役目の答え") else ""), "頁の役目", label,
                      f"{label}" + (f"（図名「{row['図名']}」）" if row["図名"] else "") + " はどの図ですか", reason,
-                     candidates=Q2_CHOICES[:-1], stops="この頁", form="I3")
+                     candidates=[*Q2_CHOICES[:-1], ROLE_NONE], stops="この頁", form="I3")
+        q["頁"] = row["page"]
+        if bbox:
+            q["範囲_pt"] = bbox
         if row["図名"] is None:
             # 1-1 の最後の道（設計書: 止めて人に聞く・I2）: 表題欄の位置を指せば、指した所の文字を図名として読み直す
             q["ほかの入力"] = {"入力の型": "I2", "問い": f"{label} の表題欄（図名の欄）を図の上で指してください",
@@ -1702,6 +2037,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                 continue
             figure_counts["外したキープラン"] += sum(1 for b in page_truth.get("blocks") or [] if b.get("block_kind") == "キープラン")
             split = split_figures(page_truth, row, name, tag, db)
+            apply_split_answers(split, row, f"{name}#p{row['page']}", db, answers, who, sizes, ledger)
             row["図"] = split["figures"]
             questions.extend(split["questions"])
             records.extend(split["records"])
@@ -1719,7 +2055,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                     figure_counts[f"題の無い図 {item['題の無い図']}"] += 1
                     if item["題の無い図"] != "頁の図（1 枚）":
                         figure_counts["題の無い図"] += 1
-                figure_counts[item["そろい"]] += 1
+                figure_counts[item["そろい"]] = figure_counts.get(item["そろい"], 0) + 1   # 人の答えの「人が指した」なども数える
                 state = item["縮尺の状態"]
                 key = (("縮尺の要らない図" if "縮尺の要らない" in str(item["縮尺の出どころ"]) else "縮尺 確定")
                        if state == "確定" else "縮尺 不明")
@@ -1736,6 +2072,18 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                               title_areas={p: titles[p].get("表題欄の範囲") for p in page_numbers})
     questions.extend(floor_out["questions"])
     records.extend(floor_out["records"])
+    # 1-4 の人の答え（I3）: 候補の階か、どれでもない＝打ち込んだ階（「・」で区切れば 2 つ以上）で answer_floor
+    floor_view = {"questions": questions, "records": records, "pages": pages}
+    for q in floor_out["questions"]:
+        def take_floor(ans: dict[str, Any], q=q) -> dict[str, Any]:
+            chosen = ans["選んだ"] if ans.get("選んだ") and not needs(ans["選んだ"]) else ans.get("文字")
+            floors = [f for f in re.split(r"[・,、]", chosen or "") if f]
+            answer_floor(floor_view, q["番号"], floors, who=who)
+            return {"階": floors, "読むに戻した図": [i["number"] for row in pages for i in row.get("図") or []
+                                                if i.get("number") in (q.get("図") or []) and i.get("読む")]}
+
+        if take_answer(q, answers, who, sizes, ledger, take_floor):
+            records.append(answer_record(q, f"{name}#p{q['頁']}", who, ledger["受けた"][q["番号"]]["影響"]))
     # 1-7: 審査（1-門 の数も見せる）。審査役には表の数字とプログラムの検算（facts）だけを見せ、図名・図番は見せない
     facts = review_facts(pages)
     for index, fact in enumerate(facts, 1):
@@ -1784,6 +2132,32 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                   f"{name}（全体）", check="未" if unchecked else "通った", question=review_number,
                                   ai_answer=answer,
                                   depends=[f"S1-{tag}-review-f{i}" for i in range(1, len(facts) + 1)]))
+    # 1-7 の人の答え（I6）: このままでよい＝理由つきで検算の記録を通ったにする／直す＝どこを直すかを残し、直すまで開いたまま
+    # （「直す待ち」・門は開いた問いに数える・管理宛て）
+    for q in [x for x in questions if x["種類"] == "審査" and x["状態"] == "開いている"]:
+        def take_review(ans: dict[str, Any], q=q) -> dict[str, Any]:
+            changed = []
+            for rec in records:
+                if rec.get("問いの番号") == q["番号"] and not str(rec.get("番号", "")).endswith("-answer"):
+                    rec["確かめ"] = "通った" if ans["選んだ"] == "このままでよい" else "通らない"
+                    rec["人の確かめ"] = {"答え": ans["選んだ"], "理由": ans["理由"], "答えた人": who}
+                    changed.append(rec["番号"])
+            for point in review_ai:
+                if point.get("問いの番号") == q["番号"]:
+                    point["人の確かめ"] = {"答え": ans["選んだ"], "理由": ans["理由"]}
+            return {"記録": changed, "直す所": ans["理由"] if ans["選んだ"] == "直す" else None}
+
+        if take_answer(q, answers, who, sizes, ledger, take_review):
+            if q["人の答え"]["選んだ"] == "直す":
+                q["状態"] = "直す待ち"
+            records.append(answer_record(q, f"{name}（全体）", who, ledger["受けた"][q["番号"]]["影響"]))
+    # 人の答えの台帳: どの問いにも当たらない答えは受けない（番号が違うか、前の答えで出なくなった問い）
+    asked = {q["番号"] for q in questions}
+    for number, raw in answers.items():
+        if number not in asked and number not in ledger["受けた"]:
+            ledger["受けない"].append({"番号": number, "答え": raw, "理由": "この流しに、その番号の問いが無い"})
+    for q in questions:
+        attach_contract(q, sizes)
     # 1-門: 審査の問いまで入れて数える
     gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open, questions=questions, records=records)
     records.append(record(f"S1-{tag}-gate", f"{name} の S1 の出口の門", {k: v for k, v in gate.items() if k != "理由"},
@@ -1812,11 +2186,12 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "versions_dropped": len(versions["外した"]), "versions_asked": len(versions["聞く"]),
                "review_findings": len(facts), "review_ai_points": len(review_ai), "review_ai_error": review_error,
                "questions": len(questions),
+               "answers": {"受けた": len(ledger["受けた"]), "受けない": ledger["受けない"]},
                "gate": {k: gate[k] for k in ("決まった", "全部", "割合", "図名あり", "仮", "人に聞く", "人に聞く 内訳", "手拾い", "進める",
                                 "原因の候補")},
                "roles": {role: sum(1 for row in decided if row["役目"] == role) for role in Q2_CHOICES[:-1]},
                "figures": figure_counts}
     summary["names_from"] = {str(k): v for k, v in summary["names_from"].items()}
     return {"version": VERSION, "pages": pages, "questions": questions, "records": records, "review": facts, "gate": gate,
-            "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "summary": summary}
+            "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "answers": ledger, "summary": summary}
 

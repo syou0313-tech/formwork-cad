@@ -9,6 +9,9 @@
   --min-ratio 0.95 --max-open 20             # 出口の門の割合の下限と件数の上限（既定は s1.EXIT_MIN_RATIO・EXIT_MAX_OPEN）
   --synonyms <前の出力の置き場>/<名札>/synonyms.json   # 前の流しで育った辞書（AI の候補・人が確かめた確定）を置き場の
                                              #   辞書に重ねて使う（監査 T-V2-S1-A 9）
+  --answers <答えの JSON>                     # 人の答え {名札: {問いの番号: {選んだ, 文字, 指した, 理由}}}（D59・inputs.json の型）。
+                                             # 答えで S1 を流し直す。確かめの通らない答えは何も変えず summary.json の answers に理由つき
+  --who <答えた人>                           # 答えた人の名前（既定「人」）
   python3 run_s1.py --confirm <synonyms.json> <図名の言い回し> <役目> [<確かめた人>]   # 人の答えを育った辞書に書き戻す
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
 questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
@@ -50,6 +53,16 @@ def main() -> int:
         i = args.index("--synonyms")
         learned = Path(args[i + 1])
         del args[i:i + 2]
+    human: dict[str, dict] = {}
+    if "--answers" in args:
+        i = args.index("--answers")
+        human = json.loads(Path(args[i + 1]).read_text(encoding="utf-8"))
+        del args[i:i + 2]
+    who = "人"
+    if "--who" in args:
+        i = args.index("--who")
+        who = args[i + 1]
+        del args[i:i + 2]
     if use_ai and replay:
         print(json.dumps({"error": "--ai と --replay は一緒に使わない"}, ensure_ascii=False), flush=True)
         return 2
@@ -89,7 +102,8 @@ def main() -> int:
                 "役目": "不明", "図名の文字": "", "根拠": "再生する答えが無い"}
         synonyms = s1.merge_synonyms(s1.load_synonyms(), s1.load_synonyms(learned)) if learned else None
         result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer, synonyms=synonyms,
-                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth, **limits)
+                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth,
+                              answers=human.get(label), who=who, **limits)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}
