@@ -104,3 +104,4 @@
 2026-12-01 03:20:05 ASSIGN T-V2-S1-A → formwork-audit（01-T-V2-S1-A.md）優先 P0
 2026-12-01 03:30:06 DONE T-V2-S1-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S1-A.md／枝 codex/audit の先端 ad65c19de
 2026-12-01 04:45:06 ASSIGN T-V2-S0c → trunk（NEXT-trunk.md）優先 P0
+2026-12-01 06:45:06 ASSIGN T-V2-P3 → formwork-v2prep（01-T-V2-P3.md）優先 P1

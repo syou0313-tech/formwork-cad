@@ -417,7 +417,7 @@
    "id": "T-W3",
    "lane": "trunk",
    "priority": "P2",
-   "order": 2.20532,
+   "order": 2.20533,
    "title": "W3 守りの設定（保守の窓 1 回・夜間）",
    "purpose": "作業指示書 W3 a〜d を c7_deploy.py の設定の変更の段で 1 回に。Codex の G11・G12 の準備を取り込む。",
    "steps": [
@@ -446,7 +446,7 @@
    "id": "T-C6",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20529,
+   "order": 2.2053000000000003,
    "title": "C6 質問から帳票まで（隔離環境・2 枚）",
    "purpose": "条件 2 の前の段。S13 の準備を使い、隔離環境で 2 枚を取込→質問→積算→Excel・PDF まで。",
    "steps": [
@@ -471,7 +471,7 @@
    "id": "T-C9",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.2053000000000003,
+   "order": 2.20531,
    "title": "C9 公開環境で実際の AI の通し（条件 2）",
    "purpose": "条件 2 そのもの。",
    "steps": [
@@ -495,7 +495,7 @@
    "id": "T-C8",
    "lane": "trunk",
    "priority": "P3",
-   "order": 2.20534,
+   "order": 2.20535,
    "title": "C8 公開中の 15 案件の再計算とお知らせ（条件 3）",
    "purpose": "条件 3。",
    "steps": [
@@ -522,7 +522,7 @@
    "id": "T-C10",
    "lane": "trunk",
    "priority": "P2",
-   "order": 2.20533,
+   "order": 2.20534,
    "title": "C10 止まらない・失わないの残り（条件 4）",
    "purpose": "署名鍵の交換・公開環境での復旧の実演。G13・G14 の準備を使う。",
    "steps": [
@@ -550,7 +550,7 @@
    "id": "T-C11",
    "lane": "trunk",
    "priority": "P3",
-   "order": 2.20535,
+   "order": 2.20536,
    "title": "C11 檀社長の通し（条件 6）",
    "purpose": "条件 6。",
    "steps": [
@@ -1110,7 +1110,7 @@
    "id": "T-I0",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20531,
+   "order": 2.20532,
    "deps": [],
    "title": "Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し）",
    "purpose": "Codex の 2 担当（守り・試験の速さ）は 11-28 に 13 件を済ませたが、どれも main にも作業の枝にも入っていない。効く物は取り込まないと無駄になる。",
@@ -1819,7 +1819,7 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-R1",
    "added": "2026-11-30 資料作りの会話（翔さん「質問したものは全部進めてもらって大丈夫」）",
-   "order": 2.20528
+   "order": 2.20529
   },
   {
    "id": "T-D1",
@@ -2069,7 +2069,7 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M1",
    "added": "2026-11-30 資料作りの会話（翔さんの決定「フェーブル 5.2 でいいよ」）",
-   "order": 2.20527
+   "order": 2.20528
   },
   {
    "id": "T-X1",
@@ -2216,8 +2216,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
-   "order": 2.20505,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20506,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S0c-A"
    ]
@@ -2230,6 +2230,7 @@
    "purpose": "決定 30 の S3 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。段の最初に仮置きの棚を見て、この段の手が使う物があれば最初の読みと比べて使い、順番の外で読めた物は捨てずに棚に置く（D67）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。前の段の監査役（Codex）の報告に「直す」があれば、この段の作業より先に直し、board-done に「監査の指摘: <監査の番号> 1=直した（commit）・2=直さない（根拠: 種類 …）…」と指摘の番号ごとに答える。直さない時は、監査の根拠より強いか同じ強さの根拠を示す（D61・D62・D63）。門が「進めない」の時は、その回を blocked で終え、summary に門の数と原因の候補を書く（見張りが翔さんのダウンロードフォルダに【要対応】を置く）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。人に聞く所は inputs.json の型（I1〜I7）で打ち込める問いとして出し、エラーで黙って止めない（D59）。",
    "steps": [
     "(0) 前の段の監査（T-V2-S2-A）の報告を読み、「直す」の指摘を全部、この段の作業より先に直す。board-done に監査ごとに 1 行「監査の指摘: <監査の番号> 1=直した（commit）・2=直さない（根拠: 試験・計算／基準／設計書／図面／人の確定 の どれか と中身）…」を、指摘の番号を 1 つも飛ばさずに書く（trunkv2 が番号ごとに確かめる・D62・D63）",
+    "(0b) 先回りの部品（Codex・枝 codex/v2-prep・報告 lanes/v2prep/T-V2-P3.md）を読み、設計書の S3 の手と照らして、使える所だけ試験ごと作業の枝に取り込む（git checkout codex/v2-prep -- <ファイル> か書き写し）。取り込まない所は board-done に「先回り: 取り込まない（理由）」と書く。取り込んでもこの段の門と監査は変えずに通す（D70）",
     "(1) steps.json の S3 の手（3-1・3-2・3-3・3-4・3-5・3-6・3-7・3-8・3-9・3-門・10 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D8・D9・D13・D14・D16・D20・D34・D35・D38・D42・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q5・Q6・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
@@ -2240,6 +2241,7 @@
    "files": [],
    "deps": [
     "T-V2-S2",
+    "T-V2-P3",
     "T-V2-S2-A"
    ],
    "conditions": [
@@ -2249,8 +2251,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S3",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20507,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20508,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S2-A"
    ]
@@ -2282,8 +2284,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S4",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20509,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.2051000000000003,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S3-A"
    ]
@@ -2315,8 +2317,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S5",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20511,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20512,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S4-A"
    ]
@@ -2348,8 +2350,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S6",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20513,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20514,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S5-A"
    ]
@@ -2381,8 +2383,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S7",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20515,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.2051600000000002,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S6-A"
    ]
@@ -2414,8 +2416,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S8",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20517,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20518,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S7-A"
    ]
@@ -2447,8 +2449,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S9",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20519,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.2052,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S8-A"
    ]
@@ -2480,8 +2482,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S10",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20521,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20522,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S9-A"
    ]
@@ -2513,8 +2515,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S11",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.2052300000000002,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
+   "order": 2.20524,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた",
    "prev_audit": [
     "T-V2-S10-A"
    ]
@@ -2574,7 +2576,7 @@
    "status": "done",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20502,
+   "order": 2.2050300000000003,
    "queue_file": "01-T-V2-S1-A.md",
    "assigned_at": "2026-12-01 03:20:05",
    "done_at": "2026-12-01 03:30:06",
@@ -2635,12 +2637,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20506,
+   "order": 2.20507,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S2-A",
    "recheck": [
     "T-V2-S0c-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S3-A",
@@ -2667,12 +2669,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20508,
+   "order": 2.20509,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S3-A",
    "recheck": [
     "T-V2-S2-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S4-A",
@@ -2699,12 +2701,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.2051000000000003,
+   "order": 2.20511,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S4-A",
    "recheck": [
     "T-V2-S3-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S5-A",
@@ -2731,12 +2733,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20512,
+   "order": 2.20513,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S5-A",
    "recheck": [
     "T-V2-S4-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S6-A",
@@ -2763,12 +2765,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20514,
+   "order": 2.20515,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S6-A",
    "recheck": [
     "T-V2-S5-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S7-A",
@@ -2795,12 +2797,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.2051600000000002,
+   "order": 2.20517,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S7-A",
    "recheck": [
     "T-V2-S6-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S8-A",
@@ -2827,12 +2829,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20518,
+   "order": 2.20519,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S8-A",
    "recheck": [
     "T-V2-S7-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S9-A",
@@ -2859,12 +2861,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.2052,
+   "order": 2.20521,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S9-A",
    "recheck": [
     "T-V2-S8-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S10-A",
@@ -2891,12 +2893,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20522,
+   "order": 2.2052300000000002,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S10-A",
    "recheck": [
     "T-V2-S9-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S11-A",
@@ -2923,12 +2925,12 @@
    "status": "ready",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
-   "order": 2.20524,
+   "order": 2.20525,
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S11-A",
    "recheck": [
     "T-V2-S10-A"
    ],
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-END",
@@ -2958,8 +2960,8 @@
    "prev_audit": [
     "T-V2-S11-A"
    ],
-   "order": 2.20525,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "order": 2.20526,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-END-A",
@@ -2990,8 +2992,8 @@
     "T-V2-S11-A"
    ],
    "added": "資料作りの会話（設計書 v2.53・D62）",
-   "order": 2.20526,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "order": 2.20527,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
   },
   {
    "id": "T-V2-S0c",
@@ -3023,7 +3025,7 @@
    "prev_audit": [
     "T-V2-S1-A"
    ],
-   "order": 2.2050300000000003,
+   "order": 2.20504,
    "queue_file": "NEXT-trunk.md",
    "assigned_at": "2026-12-01 04:45:06",
    "updated": "2026-12-01 設計書 v2.58（作業中に D67 を足した）"
@@ -3057,8 +3059,37 @@
    "recheck": [
     "T-V2-S1-A"
    ],
-   "order": 2.20504,
-   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
+   "order": 2.20505,
+   "updated": "2026-12-01 設計書 v2.61（D70）に合わせた"
+  },
+  {
+   "id": "T-V2-P3",
+   "lane": "formwork-v2prep",
+   "priority": "P1",
+   "title": "先回り（Codex）: S3 のリストの読みの部品を別の枝で先に作る（3-1〜3-5）",
+   "purpose": "D70。S3 の手 3-1 表の升目・3-2 符号ごとの断面・3-3 端部と中央・3-4 柱の階・3-5 読めない升目の問いの形を、下の段（S2 の縮尺・通り芯）に頼らずに作る。作業の枝には書かない。",
+   "steps": [
+    "(1) 設計書の steps.json の S3 の手・D47〜D70 のうち S3 に当たる物・record_schema.json・inputs.json・fallback（②③）を読む。正解（期待値）は見ない",
+    "(2) 新しいファイルだけを足す（例 backend/src/services/harness_v2/s3_lists.py・backend/tests/test_harness_v2_s3.py）。既にあるファイルは変えない。S0・S1 の記録は読むだけ（関数を呼ぶ・形を使う）",
+    "(3) 手ごとに試験を先に書いてから作る。AI は呼ばない（3-5 は問いの形と、答えが来た時の受け口だけ。Q5 の型 prompts/Q5.json に合わせる）。決まりの数は設定値にして直書きしない",
+    "(4) 手元の試験の案件 2 棟で S0・S1 を流した記録から、リストの頁を読んで、表の数・升目の数・符号ごとの断面が決まった数 x／y・読めない升目の数を記録する（数を当てに行かない）",
+    "報告は ~/reports/autorun/formwork-cad/lanes/v2prep/T-V2-P3.md。1 行目に「済: commit <hash>（codex/v2-prep）」、続けて 手ごとに 作った物・試験・作らなかった物と理由・測った数"
+   ],
+   "done_criteria": "3-1〜3-5 が試験つきで codex/v2-prep に入り、2 棟のリストの頁の数が報告にある。既にあるファイルの変更が 0",
+   "verify": "幹が S3 の最初に読んで取り込む（取り込まない所は理由）",
+   "files": [],
+   "deps": [
+    "T-V2-S1"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "assigned",
+   "branch": "codex/v2-prep",
+   "added": "資料作りの会話（設計書 v2.61・D70）",
+   "order": 2.20502,
+   "queue_file": "01-T-V2-P3.md",
+   "assigned_at": "2026-12-01 06:45:06"
   }
  ]
 }
