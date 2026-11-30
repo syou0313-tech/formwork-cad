@@ -709,6 +709,15 @@ class ImportPipelineService:
             count = max(len(unknown), int(reading.get("symbols_not_in_schedule_count") or 0))
             add("W_LABEL_READING_UNKNOWN_SYMBOLS", "review", {"symbols": unknown, "count": count},
                 count=count, names="・".join(unknown[:10]))
+        from_plan = reading.get("sections_from_plan_reading")
+        if from_plan:
+            # 断面リストの頁が無く、同じ頁の従来の読取から符号ごとにそろった断面を仮に入れた（ER-DRW-45）。割れた項目は入れない
+            splits = from_plan.get("splits") or []
+            add("W_SECTIONS_FROM_PLAN_READING", "review", from_plan,
+                members=int(from_plan.get("members") or 0),
+                names="・".join((from_plan.get("symbols") or [])[:10]) or "なし",
+                splits=int(from_plan.get("splits_count") or 0),
+                split_names="・".join(sorted({f"{s['symbol']} の {s['field']}" for s in splits})[:10]) or "なし")
         if reading.get("estimated_spans"):
             add("W_LABEL_READING_ESTIMATED_SPANS", "review", {"count": reading["estimated_spans"]},
                 count=reading["estimated_spans"])
@@ -1221,6 +1230,28 @@ class ImportPipelineService:
                             logger.info("従来の読取が上限で切れたため、符号の一覧を使う読取で読み直す")
                             use_label_reading = True
                             extraction_result = await read_by_labels(retry_plan)
+                    elif (extraction_result.get("success") and settings.LABEL_READING_WITHOUT_SCHEDULE
+                            and pdf_words and preprocess_meta.get("source") == "pdf"):
+                        # 断面リストの頁が無い図面（符号表にある符号が頁に 1 つも無い）でも、符号の形の文字が多い伏図は
+                        # 符号の一覧を使う読取で読み直し、両端・支えをコードで決める。断面は今読んだ従来の読取から
+                        # 符号ごとにそろった値だけを仮に渡す（板 T-X1 の (2)・ER-DRW-45）。読み直しが失敗したら従来の読取のまま
+                        no_list_plan = await ImportPipelineService._plan_label_reading(
+                            db, project_id, pdf_words, floor_id, fallback=True, no_box_words=no_box_words)
+                        if no_list_plan is not None and not no_list_plan["stats"].get("in_schedule"):
+                            from src.services.plan_sections import fill_sections, sections_by_symbol
+                            sections, splits = sections_by_symbol(extraction_result.get("members") or [])
+                            relabelled = await read_by_labels(no_list_plan)
+                            if relabelled.get("success"):
+                                logger.info("断面リストの無い伏図を、符号の一覧を使う読取で読み直した")
+                                summary = fill_sections(relabelled.get("members") or [], sections, splits)
+                                relabelled.setdefault("label_reading", {})["sections_from_plan_reading"] = summary
+                                use_label_reading = True
+                                extraction_result = relabelled
+                            else:
+                                logger.warning("断面リストの無い伏図の読み直しが失敗したため、従来の読取のまま: %s",
+                                               relabelled.get("error_code"))
+                                extraction_result["label_reading_without_schedule"] = {
+                                    "error_code": relabelled.get("error_code")}
 
         # 費用の上限で要求を 1 つでも止めた頁は、頁ごと失敗にする（読み直し・区画の確かめだけが止まった時も、質を落として通さない）
         stopped = spend.page_failure() if spend is not None else None

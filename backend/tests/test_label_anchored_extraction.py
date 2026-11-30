@@ -1366,12 +1366,12 @@ class TestAnchorSurvivesTheSteelFilter:
 class TestTruncatedLegacyReadingFallsBackToLabelReading:
     """符号表の無い案件は従来の読取。部材が多くて出力の上限で切れた時だけ、符号の一覧を使う読取で読み直す"""
 
-    async def _run(self, db, org, user, monkeypatch, legacy_result):
+    async def _run(self, db, org, user, monkeypatch, legacy_result, ai=None):
         project = Project(id=uuid4(), organization_id=org.id, name="符号表なし", created_by=user.id)
         floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=5.0)
         db.add_all([project, floor])
         await db.commit()
-        ai, calls = FakeAI(), []
+        ai, calls = ai or FakeAI(), []
         monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 3)
         monkeypatch.setattr(settings, "LABEL_READING_REGION_CHECK", False)
         monkeypatch.setattr(DrawingPreprocessService, "prepare_image", staticmethod(
@@ -1415,6 +1415,93 @@ class TestTruncatedLegacyReadingFallsBackToLabelReading:
             {"success": False, "error_code": "E_AI_RATE_LIMIT", "error": "混雑しています"})
         assert result["status"] == "FAILED" and result["error_code"] == "E_AI_RATE_LIMIT"
         assert calls == ["legacy"] and ai.layout_calls == 0 and rows == []
+
+
+class TestPageWithoutSectionList:
+    """断面リストの頁が無い図面（符号表にある符号が頁に 1 つも無い）でも、符号の形の文字が多い伏図は、従来の読取の後に
+    符号の一覧を使う読取で読み直す。断面は従来の読取で符号ごとにそろった値だけを仮に入れる（板 T-X1 の (2)・ER-DRW-45）"""
+
+    _run = TestTruncatedLegacyReadingFallsBackToLabelReading._run
+
+    LEGACY = {"success": True, "building_dimensions": {"width": 16.8, "depth": 6.0}, "members": [
+        {"type": "COL", "name": "C1", "width": 0.6, "depth": 0.6, "height": 3.0, "relative_x": 0.0,
+         "relative_y": 0.0, "is_anchor": True, "confidence": 0.9},
+        # G1 は 2 本とも 400×900 と読んだ（種類の読みが大梁でも、梁の系統として同じ符号の断面に使う）
+        {"type": "GIR", "name": "G1", "width": 0.4, "depth": 0.9, "height": 0.9, "relative_x": 4.2,
+         "relative_y": 0.0, "length_m": 8.4, "confidence": 0.8},
+        {"type": "GIR", "name": "G1", "width": 0.4, "depth": 0.9, "height": 0.9, "relative_x": 4.2,
+         "relative_y": 6.0, "length_m": 8.4, "confidence": 0.8},
+        # b1 は幅がそろい、せいが割れた。割れたせいは入れない
+        {"type": "BEM", "name": "b1", "width": 0.3, "depth": 0.6, "height": 0.6, "relative_x": 12.6,
+         "relative_y": 3.0, "length_m": 8.4, "confidence": 0.8},
+        {"type": "BEM", "name": "b1", "width": 0.3, "depth": 0.7, "height": 0.7, "relative_x": 12.6,
+         "relative_y": 4.0, "length_m": 8.4, "confidence": 0.8},
+    ]}
+
+    async def test_page_is_read_again_by_labels_and_sections_come_from_the_same_page(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        result, rows, calls, ai = await self._run(
+            async_db_session, test_organization, test_user, monkeypatch, self.LEGACY)
+        assert result["status"] == "SUCCESS", result
+        assert calls == ["legacy"] and ai.layout_calls == 1, "従来の読取の後に、符号の一覧を使う読取を 1 回"
+        by_name = {m.name: m for m in rows if m.type != "COL"}
+        assert sorted(by_name) == ["G1", "S1", "b1"]
+        g1, b1 = by_name["G1"], by_name["b1"]
+        # 保存の形は X 方向の梁で width＝長さ・depth＝幅 b・height＝せい D（符号表の断面を入れた時と同じ）
+        assert (g1.width, g1.depth, g1.height) == (8.4, 0.4, 0.9)
+        mark = g1.ai_extracted["input_evidence"]["raw_input_evidence"]["section_from_plan_reading"]
+        assert mark["provisional"] is True and mark["read_count"] == 2 and mark["fields"] == ["width", "depth", "height"]
+        assert b1.depth == 0.3 and (b1.height or 0) == 0, "割れたせいは入れない（どちらかを選ばない）"
+        warning = next(w for w in result["warnings"] if w["code"] == "W_SECTIONS_FROM_PLAN_READING")
+        assert warning["severity"] == "review" and "b1 の depth" in warning["message"]
+        assert warning["detail"]["splits_count"] == 2   # b1 の depth と height
+        assert "W_SCHEDULE_EMPTY" in {w["code"] for w in result["warnings"]}, "断面リストが無い事実は残す"
+
+    async def test_legacy_reading_is_kept_when_reading_again_fails(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        failing = FakeAI(layout={"success": False, "error_code": "E_AI_RATE_LIMIT", "error": "混雑"})
+        result, rows, calls, ai = await self._run(
+            async_db_session, test_organization, test_user, monkeypatch, self.LEGACY, ai=failing)
+        assert calls == ["legacy"] and ai.layout_calls == 1
+        assert result["status"] != "FAILED", result
+        assert sorted(m.name for m in rows) == ["C1", "G1", "G1", "b1", "b1"], "従来の読取の部材のまま"
+
+    async def test_setting_off_keeps_legacy_reading(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        monkeypatch.setattr(settings, "LABEL_READING_WITHOUT_SCHEDULE", False)
+        result, rows, calls, ai = await self._run(
+            async_db_session, test_organization, test_user, monkeypatch, self.LEGACY)
+        assert calls == ["legacy"] and ai.layout_calls == 0
+        assert sorted(m.name for m in rows) == ["C1", "G1", "G1", "b1", "b1"]
+
+
+class TestPlanSections:
+    """同じ頁の従来の読取から、符号ごとの断面を仮に取る（plan_sections.py・ER-DRW-45）"""
+
+    def test_only_agreed_values_by_symbol_and_family(self):
+        from src.services.plan_sections import fill_sections, sections_by_symbol
+        read = [{"type": "FGB", "name": "FG1", "width": 0.4, "depth": 1.2, "height": 1.2},
+                {"type": "GIR", "name": "ＦＧ１", "width": 0.4, "depth": 1.2005, "height": None},
+                {"type": "FND", "name": "F1", "width": 1.6, "depth": 1.6, "height": 0.45},
+                {"type": "FND", "name": "F1", "width": 1.6, "depth": 2.0, "height": 0.45},
+                {"type": "WAL", "name": "W1", "width": 5.0, "depth": 0.2},     # 壁は渡さない
+                {"type": "COL", "name": "C1", "width": True, "depth": float("nan")}]
+        sections, splits = sections_by_symbol(read)
+        assert sections[("FG1", "beam")] == {"fields": {"width": 0.4, "depth": 1.2, "height": 1.2}, "count": 2}
+        assert sections[("F1", "footing")]["fields"] == {"width": 1.6, "height": 0.45}
+        assert splits == [{"symbol": "F1", "field": "depth", "values": [1.6, 2.0]}]
+        assert ("W1", "wall") not in sections and not any(key[0] == "C1" for key in sections)
+        members = [{"type": "FGB", "name": "FG1", "width": None, "depth": None, "height": None},
+                   {"type": "FGB", "name": "FG1", "width": 0.45, "depth": None, "height": None,
+                    "confidence": 0.9},                                      # 読んだ値は上書きしない
+                   {"type": "COL", "name": "FG1", "width": None, "depth": None},   # 系統が違う
+                   {"type": "FND", "name": "F2", "width": None}]
+        summary = fill_sections(members, sections, splits)
+        assert (members[0]["width"], members[0]["depth"], members[0]["height"]) == (0.4, 1.2, 1.2)
+        assert members[1]["width"] == 0.45 and members[1]["confidence"] == 0.5
+        assert members[1]["input_evidence"]["section_from_plan_reading"]["fields"] == ["depth", "height"]
+        assert members[2]["width"] is None and members[3]["width"] is None
+        assert summary["members"] == 2 and summary["symbols"] == ["FG1"] and summary["splits_count"] == 1
 
 
 class TestBeamCoreFromLabel:

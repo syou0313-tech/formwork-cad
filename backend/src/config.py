@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     # 応答が上限に達する（66 部材で上限の 82%・実測）。少ない頁は従来の読取のまま（独立基礎・土間も 1 回で読める）
     LABEL_READING_ENABLED: bool = True
     LABEL_READING_MIN_LABELS: int = 90
+    # 断面リストの頁が無い図面（符号表にある符号が頁に 1 つも無い）でも、符号の候補が上の数以上ある伏図は、従来の読取の後に
+    # 符号の一覧を使う読取で読み直し、断面は従来の読取から符号ごとにそろった値を仮に渡す（板 T-X1 の (2)・ER-DRW-45）
+    LABEL_READING_WITHOUT_SCHEDULE: bool = True
     # 1 回に聞く符号の数。271 個を 1 回で聞くと出力が上限の 86% に達した（実測）
     LABEL_READING_LABELS_PER_REQUEST: int = 150
     # 同時に送る要求の数
