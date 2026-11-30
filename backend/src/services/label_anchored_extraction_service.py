@@ -609,6 +609,78 @@ class LabelAnchoredExtractionService:
         return x_pixels, y_pixels, False
 
     @staticmethod
+    def _row_from_text(words: list[dict[str, Any]], size: tuple[int, int], axis: str,
+                       skip: set[str]) -> list[tuple[str, float]]:
+        """図面の文字だけで、1 つの向きの通り芯の記号の列を探す（AI の答えを使わない・ER-DRW-49）。
+
+        通り芯の記号は図の端に 1 列に並ぶ（縦の線＝X の向きなら同じ高さに左右へ、横の線なら同じ横位置に上下へ）。
+        列の条件（部材の符号や寸法を通り芯にしないため）: 頭の文字（1〜3 字）がそろい、同じ名前が列に 2 度出ず、
+        番号（Y1・Y1a・Y1b・Y2 の順）が位置の順に増えるか減るかのどちらか。頭の文字が部材の符号の決まり
+        （`unplaced_labels.TYPE_BY_PREFIX`）にある記号と、skip（符号表の符号・もう一方の向きの記号）は使わない。
+        名前の多い列を選び（同じなら記号の多い列）、2 本に満たなければ空。縮尺は呼ぶ側が寸法の文字で確かめる。
+        """
+        from src.services.unplaced_labels import TYPE_BY_PREFIX
+        across_length = size[1] if axis == "X" else size[0]
+        tokens: list[tuple[str, float, float, str, tuple[int, str]]] = []   # (文字, 線の向きの位置, 並びの向き, 頭, 番号)
+        for word in words or []:
+            box = word.get("bbox_2d")
+            text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
+            found = re.match(r"^([A-Za-z]{1,3})(\d{1,3})([A-Za-z]?)$", text)
+            if not found or not isinstance(box, (list, tuple)) or len(box) != 4:
+                continue
+            head = found.group(1).upper()
+            if head in TYPE_BY_PREFIX or normalize_symbol(text) in skip:
+                continue
+            cx, cy = (float(box[0]) + float(box[2])) / 2 * size[0], (float(box[1]) + float(box[3])) / 2 * size[1]
+            tokens.append((text, cx if axis == "X" else cy, cy if axis == "X" else cx, head,
+                           (int(found.group(2)), found.group(3).lower())))
+        band_width = across_length * 0.008
+        best: list[tuple[str, float, float, str, tuple[int, str]]] = []
+        for center in sorted({t[2] for t in tokens}):
+            # 帯は記号の位置の前後に取り、帯の全体で判断する（途中で切った窓で、順の乱れた列や同じ名前の 2 度目を
+            # 見落とさない）
+            row = [t for t in tokens if abs(t[2] - center) <= band_width]
+            for head in {t[3] for t in row}:
+                same = sorted((t for t in row if t[3] == head), key=lambda t: t[1])
+                if len({normalize_symbol(t[0]) for t in same}) != len(same):
+                    continue
+                numbers = [t[4] for t in same]
+                if not (all(a < b for a, b in zip(numbers, numbers[1:]))
+                        or all(a > b for a, b in zip(numbers, numbers[1:]))):
+                    continue
+                if len(same) > len(best):
+                    best = same
+        if len(best) < 2:
+            return []
+        return [(t[0], t[1]) for t in best]
+
+    @classmethod
+    def lines_from_text(
+        cls, x_pixels: list[tuple[str, float]], y_pixels: list[tuple[str, float]],
+        words: list[dict[str, Any]], size: tuple[int, int], member_symbols: set[str] | None = None,
+    ) -> tuple[list[tuple[str, float]], list[tuple[str, float]], dict[str, Any]]:
+        """AI が通り芯を 2 本未満しか答えなかった向きを、図面の文字だけで読んだ記号の列で埋める（ER-DRW-49）。
+
+        2026-12-01 第 224 回: イエローハットの基礎伏図で、AI が通り芯を縦 0・横 0 で答え（応答は切れておらず形も
+        合っていた）、読み直しが通り芯の段で止まった。図面の文字には、記号の列（下端の Y1〜Y4、左端の X1〜X7）が
+        ある。AI が 2 本以上答えた向きは今までどおり（答えを直す道は ER-DRW-45〜47）。2 つの向きで同じ記号を
+        使わない。返すのは (縦の線, 横の線, 記録 {向き: 読んだ記号})。埋められなければその向きは元のまま。
+        """
+        skip = {normalize_symbol(symbol) for symbol in (member_symbols or set())}
+        record: dict[str, Any] = {}
+        lines = {"X": list(x_pixels), "Y": list(y_pixels)}
+        for axis in ("X", "Y"):
+            if len(lines[axis]) >= 2:
+                continue
+            other = "Y" if axis == "X" else "X"
+            used = skip | {normalize_symbol(label) for label, _ in lines[other]}
+            row = cls._row_from_text(words, size, axis, used)
+            if row:
+                lines[axis] = row
+                record[axis] = [label for label, _ in row]
+        return lines["X"], lines["Y"], record
+
+    @staticmethod
     def grid_answer_summary(
         layout: dict[str, Any], names_from_drawing: dict[str, Any],
         x_pixels: list[tuple[str, float]], y_pixels: list[tuple[str, float]], axes_swapped: bool,
@@ -1151,17 +1223,27 @@ class LabelAnchoredExtractionService:
         answered_layout = layout
         layout, names_from_drawing = self.named_from_drawing(layout, words, image_size)
         x_pixels, y_pixels, axes_swapped = self.line_pixels(layout, words, image_size)
+        grid_from_text: dict[str, Any] = {}
+        if len(x_pixels) < 2 or len(y_pixels) < 2:
+            # AI が 2 本未満しか答えなかった向きは、図面の文字の記号の列で埋める（ER-DRW-49）
+            x_pixels, y_pixels, grid_from_text = self.lines_from_text(
+                x_pixels, y_pixels, words, image_size,
+                {label.symbol for label in labels if label.schedule_type is not None})
         if len(x_pixels) < 2 or len(y_pixels) < 2:
             # AI の通り芯の答えの数を残す（取込の警告 W_LABEL_REREAD_FALLBACK の detail に載る・ER-DRW-48）
-            return _failure("E_GRID_NONE", grid_answer=self.grid_answer_summary(
-                answered_layout, names_from_drawing, x_pixels, y_pixels, axes_swapped))
+            return _failure("E_GRID_NONE", grid_answer={**self.grid_answer_summary(
+                answered_layout, names_from_drawing, x_pixels, y_pixels, axes_swapped),
+                "from_text": grid_from_text})
         # 通り芯の実寸（縮尺）は、符号の位置を聞く前に決める。決められない頁で、符号の読取の費用をかけない
         grid = self.grid_lines(x_pixels, y_pixels, words, image_size)
         if grid is None:
-            return _failure("E_LABEL_READING_SCALE", grid_answer=self.grid_answer_summary(
-                answered_layout, names_from_drawing, x_pixels, y_pixels, axes_swapped))
+            return _failure("E_LABEL_READING_SCALE", grid_answer={**self.grid_answer_summary(
+                answered_layout, names_from_drawing, x_pixels, y_pixels, axes_swapped),
+                "from_text": grid_from_text})
         x_lines, y_lines, grid_info = grid
         grid_info["axes_swapped"] = axes_swapped     # AI が名前どおりに答えた組を、図の向きで当て直したか
+        if grid_from_text:
+            grid_info["grid_from_text"] = grid_from_text   # AI が答えず、図面の文字の記号の列で読んだ向き
         if names_from_drawing:
             grid_info["names_from_drawing"] = names_from_drawing   # 図面の記号の名前に直した線・外した線・足した線
         mm_per_pixel = grid_info["mm_per_pixel"]

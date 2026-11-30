@@ -7,6 +7,7 @@
 - 一覧は分けて聞く。途中で切れた組は半分にしてもう一度だけ聞く。失敗は頁の失敗にする（部分的に入れない）
 - 取込の本体は、符号が多い頁だけこの読み方を選び、結果は従来と同じ検査・保存・引き当てを通る
 """
+import re
 from io import BytesIO
 from uuid import uuid4
 
@@ -47,6 +48,11 @@ def plan_words():
         word("3.大梁および小梁天端は、2FL-10とする。", 800, 730, w_px=240),
         word("2階伏図", 500, 780),
     ]
+
+
+def no_grid_label_words():
+    """plan_words から通り芯の記号の文字（X1〜X3・Y1〜Y2）を除いた文字（記号が文字として入っていない図面）"""
+    return [w for w in plan_words() if not re.match(r"^[XY]\d", w["text"])]
 
 
 class Row:
@@ -527,7 +533,9 @@ class TestExtract:
          "E_LABEL_READING_NO_COLUMNS"),
     ])
     async def test_layout_problems_fail_the_page_with_a_reason(self, layout, code):
-        result = await _extract(FakeAI(layout=layout))
+        # 通り芯の段で止まる頁は、図面の文字にも記号の列が無い頁（列があれば文字で埋める・ER-DRW-49）
+        words = no_grid_label_words() if code == "E_GRID_NONE" else None
+        result = await _extract(FakeAI(layout=layout), words=words)
         assert result["success"] is False and result["error_code"] == code and result["error"]
 
     async def test_label_reading_failure_fails_the_page(self):
@@ -2028,7 +2036,7 @@ class TestNoListPageGridRecordAndSymbolTypes:
                     "columns": [{"x": "X1", "y": "Y1"}]}
 
     async def test_grid_step_failure_keeps_the_ai_answer_counts(self):
-        result = await _extract(FakeAI(layout=self.PIXEL_LAYOUT))
+        result = await _extract(FakeAI(layout=self.PIXEL_LAYOUT), words=no_grid_label_words())
         assert result["success"] is False and result["error_code"] == "E_GRID_NONE"
         answer = result["grid_answer"]
         assert answer["answered"]["grid_x"] == {
@@ -2039,10 +2047,11 @@ class TestNoListPageGridRecordAndSymbolTypes:
             "not_a_list": False, "largest_out_of_range": None, "labels": ["Y1", "Y2"]}
         assert answer["kept"] == {"X": 0, "Y": 1} and answer["columns_answered"] == 1
         assert answer["axes_swapped"] is False and answer["names_from_drawing"] == {}
+        assert answer["from_text"] == {}, "図面の文字にも記号の列が無い"
 
     async def test_grid_answer_that_is_not_a_list_is_counted(self):
         layout = {"success": True, "grid_x": {"X1": 0.1}, "grid_y": None, "columns": None}
-        result = await _extract(FakeAI(layout=layout))
+        result = await _extract(FakeAI(layout=layout), words=no_grid_label_words())
         answer = result["grid_answer"]
         assert result["error_code"] == "E_GRID_NONE"
         assert answer["answered"]["grid_x"]["not_a_list"] is True and answer["answered"]["grid_x"]["answered"] == 0
@@ -2051,6 +2060,8 @@ class TestNoListPageGridRecordAndSymbolTypes:
 
     async def test_fallback_warning_carries_the_grid_answer(
             self, async_db_session, test_organization, test_user, monkeypatch):
+        # 図面の文字に通り芯の記号の列が無い頁（列があれば文字で埋めて進む・ER-DRW-49）
+        monkeypatch.setattr(LabelAnchoredExtractionService, "_row_from_text", staticmethod(lambda *args: []))
         result, rows, calls, ai = await TestPageWithoutSectionList()._run(
             async_db_session, test_organization, test_user, monkeypatch, TestPageWithoutSectionList.LEGACY,
             ai=FakeAI(layout=self.PIXEL_LAYOUT))
@@ -2091,3 +2102,74 @@ class TestNoListPageGridRecordAndSymbolTypes:
         result = await _extract(FakeAI())
         types = {m["name"]: m["type"] for m in result["members"]}
         assert types["G1"] == "GIR" and result["label_reading"]["types_from_symbol_prefix"] == {}
+
+
+class TestGridFromLabelRowsWhenTheAiAnswersNone:
+    """AI が通り芯を 2 本未満しか答えなかった向きは、図面の文字の記号の列だけで読む（T-X1 の (2)・ER-DRW-49）。
+
+    2026-12-01 第 224 回: イエローハットの基礎伏図で、AI が通り芯を縦 0・横 0・柱の交点 0 で答え（応答は切れて
+    おらず形も合っていた）、読み直しが 2 回続けて通り芯の段で止まった。図面の文字には記号の列（下端に Y1〜Y4、
+    左端に X1〜X7）があり、AI の答え無しで 10 の間が全部同じ比（31.76mm/画素）で合った。
+    """
+    STEP = 6000 / MM_PER_PIXEL
+    SIZE = (WIDTH, HEIGHT)
+
+    @classmethod
+    def words(cls, *extra):
+        """X1〜X3 が横の線（記号は左端の列）・Y1・Y1a・Y2 が縦の線（記号は下端の行）の図の文字"""
+        return [
+            word("X1", 40, 600.0), word("X2", 40, 600.0 - cls.STEP), word("X3", 40, 600.0 - 2 * cls.STEP),
+            word("Y1", 100, 700), word("Y1a", 100 + 2400 / MM_PER_PIXEL, 700), word("Y2", 300, 700),
+            word("2,400", 130, 660), word("6,000", 230, 660),
+            word("6,000", 60, 600.0 - cls.STEP / 2), word("6,000", 60, 600.0 - 1.5 * cls.STEP),
+            *extra,
+        ]
+
+    def test_both_directions_are_read_from_the_label_rows(self):
+        x, y, record = LabelAnchoredExtractionService.lines_from_text([], [], self.words(), self.SIZE)
+        assert record == {"X": ["Y1", "Y1a", "Y2"], "Y": ["X3", "X2", "X1"]}
+        assert [label for label, _ in x] == ["Y1", "Y1a", "Y2"]
+        assert [pixel for _, pixel in x] == pytest.approx([100.0, 100 + 2400 / MM_PER_PIXEL, 300.0])
+        assert [label for label, _ in y] == ["X3", "X2", "X1"]
+        grid = LabelAnchoredExtractionService.grid_lines(x, y, self.words(), self.SIZE)
+        assert grid is not None
+        assert grid[2]["mm_per_pixel"] == pytest.approx(MM_PER_PIXEL, rel=1e-3)
+        assert grid[2]["supporting_spans"] == grid[2]["spans"] == 4
+
+    def test_a_direction_the_ai_answered_is_kept(self):
+        answered = [("Y1", 101.0), ("Y2", 299.0)]
+        x, y, record = LabelAnchoredExtractionService.lines_from_text(answered, [("X1", 600.0)], self.words(), self.SIZE)
+        assert x == answered and "X" not in record
+        assert record == {"Y": ["X3", "X2", "X1"]}
+
+    def test_member_symbols_and_schedule_symbols_are_not_grid_labels(self):
+        """部材の符号の頭の文字（F・G・C など）の列と、符号表にある符号の列は通り芯にしない"""
+        drawing = [w for w in self.words() if not w["text"].startswith("X")] + [
+            word("F1", 40, 600.0), word("F2", 40, 600.0 - self.STEP), word("F3", 40, 600.0 - 2 * self.STEP),
+            word("P1", 500, 600.0), word("P2", 500, 600.0 - self.STEP)]
+        x, y, record = LabelAnchoredExtractionService.lines_from_text([], [], drawing, self.SIZE, {"P1", "P2"})
+        assert y == [] and "Y" not in record
+        x, y, record = LabelAnchoredExtractionService.lines_from_text([], [], drawing, self.SIZE)
+        assert [label for label, _ in y] == ["P2", "P1"], "符号表に無ければ頭の文字のそろった列として読む"
+
+    def test_a_row_whose_numbers_are_out_of_order_or_repeat_is_not_grid(self):
+        shuffled = [word("Y2", 100, 700), word("Y1", 160, 700), word("Y3", 300, 700)]
+        assert LabelAnchoredExtractionService._row_from_text(shuffled, self.SIZE, "X", set()) == []
+        repeated = [word("Y1", 100, 700), word("Y2", 160, 700), word("Y2", 300, 700)]
+        assert LabelAnchoredExtractionService._row_from_text(repeated, self.SIZE, "X", set()) == []
+
+    def test_the_two_directions_do_not_share_labels(self):
+        """縦の線に使った記号は、横の線の列にしない（同じ記号が左右の端と上下の端に書かれた図）"""
+        drawing = [word("Y1", 100, 700), word("Y2", 300, 700),
+                   word("Y1", 40, 600.0), word("Y2", 40, 600.0 - self.STEP)]
+        x, y, record = LabelAnchoredExtractionService.lines_from_text([], [], drawing, self.SIZE)
+        assert record == {"X": ["Y1", "Y2"]} and y == []
+
+    async def test_extract_goes_past_the_grid_step_and_records_the_text_rows(self):
+        layout = {"success": True, "grid_x": [], "grid_y": [], "columns": []}
+        ai = FakeAI(layout=layout)
+        result = await _extract(ai)
+        assert ai.label_calls, "通り芯を文字で読み、符号の読取まで進んだ"
+        # 柱の交点の答えが無いので次の段（柱）で止まるが、通り芯の段は文字で越える
+        assert result["error_code"] != "E_GRID_NONE"
+        assert result["error_code"] == "E_LABEL_READING_NO_COLUMNS"

@@ -286,6 +286,37 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("pedestal_fills.pedestal_column", "pedestal_fills.pedestal_extent", "lowest_column._decide_pedestal"),
                       ("test_pedestal_fills.py", "test_pedestal_columns.py", "test_label_anchored_extraction.py"),
                       found_in="実務の構造図一式（4 階建て）の基礎伏図"),
+    # 63〜67 は文書にだけ足され、この一覧に足し忘れていた（2026-12-01 第 225 回に 68 と一緒に足した・59 と同じ落ち方）
+    # 63（2026-11-30 第 215 回・ER-DRW-42）
+    DrawingConvention(63, '通り芯の記号は、頭の文字が 2 字のことがある（XA1〜XA13・YA1〜YA7）。建物や工区ごとの通りの組で、伏図・軸組図・断面図・意匠の断面図と矩計図に同じ記号が並ぶ。断面図・軸組図には通りの間の寸法の文字が書かれないことが多い。矩計図は途中を省略して詰めて描くので、記号の間の距離が実物の通りの間に比例しない間がある', True,
+                      ('reading.sections.known_grid_scale',),
+                      ('test_reading_scale_from_import_grids.py',),
+                      found_in='実務の構造図一式（4 階建て）の伏図・軸組図'),
+    # 64（2026-11-30 第 216 回・ER-DRW-43）
+    DrawingConvention(64, '小さい縮尺の図（1/200〜1/400 の断面図・1/50 の矩計図を全体で読む時）では、壁や立上りの厚さ・高さの書き込みが無い形を図から計ると、1 画素が実物の 10mm を超え、厚さ 200mm 前後の形は読み取りの誤差が許容を超える。縮尺が通りの寸法で確定していても、計った寸法は寸法の書き込みと合わない', True,
+                      ('reading.figure_reading.drawn_precise',),
+                      ('test_reading_figure_reading.py',),
+                      found_in='実務の構造図一式（4 階建て）の断面図・矩計図'),
+    # 65（2026-11-30 第 222 回・ER-DRW-46）
+    DrawingConvention(65, '通り芯の名前と線の向きは一致しないことがある。X1〜X7 が横に引かれた線（記号は図の左端に縦に並ぶ）で、Y1〜Y4 が縦に引かれた線（記号は下端に横に並ぶ）の伏図がある。通りの位置は記号の名前でなく、記号の文字の並び方（横に並べば縦の線・縦に並べば横の線）で決める', True,
+                      ('label_anchored_extraction_service.LabelAnchoredExtractionService.line_pixels', 'label_anchored_extraction_service.LabelAnchoredExtractionService.column_lines'),
+                      ('test_label_anchored_extraction.py',),
+                      found_in='小さな建物の基礎伏図（断面リストの無い図面）'),
+    # 66（2026-11-30 第 223 回・ER-DRW-47）
+    DrawingConvention(66, 'AI は通り芯の線の位置を正しく答えても、名前を違えることがある（縦の線に X4〜X6・横の線に Y1・Y3〜Y7 と、図面に無い名前や別の向きの記号の名前を付ける）。名前は線の位置に並ぶ図の端の記号の文字から取る。記号の列は、頭の文字がそろい番号が位置の順に並ぶ文字の並びで、部材の符号の並び（C1・F1・G3 など頭がそろわない）とは分けられる', True,
+                      ('label_anchored_extraction_service.LabelAnchoredExtractionService.named_from_drawing',),
+                      ('test_label_anchored_extraction.py',),
+                      found_in='小さな建物の基礎伏図（断面リストの無い図面）'),
+    # 67（2026-12-01 第 224 回・ER-DRW-48）
+    DrawingConvention(67, '符号の種類は頭の文字で決まる（FG・FB＝基礎梁、G＝大梁、B＝小梁、F＝独立基礎、C＝柱、S＝床板、W＝壁）。断面リストの無い小さな建物の図面では、AI が基礎伏図の FG を大梁と答えることがあり、そのままだと基礎梁が地上部に数えられる。基礎柱の台（FP）は頭の文字の決まりに無い', True,
+                      ('label_anchored_extraction_service.type_by_symbol_prefix', 'unplaced_labels.TYPE_BY_PREFIX'),
+                      ('test_label_anchored_extraction.py',),
+                      found_in='小さな建物の基礎伏図（断面リストの無い図面）'),
+    # 68（2026-12-01 第 225 回・ER-DRW-49）
+    DrawingConvention(68, '通り芯の記号は、図の端に 1 列に並んだ文字として図面に入っている（縦の線の記号は上端か下端に左右へ、横の線の記号は左端か右端に上下へ。頭の文字がそろい、番号が位置の順。途中の通り芯は Y1a・Y1b のように枝の文字が付く）。AI が通り芯を 1 本も答えない時も、この列と通りの間の寸法の文字だけで通り芯と縮尺が決まる', True,
+                      ('label_anchored_extraction_service.LabelAnchoredExtractionService.lines_from_text',),
+                      ('test_label_anchored_extraction.py',),
+                      found_in='小さな建物の基礎伏図（断面リストの無い図面）'),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}
