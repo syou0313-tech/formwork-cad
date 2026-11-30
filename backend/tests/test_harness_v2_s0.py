@@ -324,6 +324,11 @@ def test_run_document_end_to_end_without_ai(tmp_path):
     assert 100 in scales, result["questions"]
     figure = next(f for p in result["truth"]["pages"] for f in p["figures"] if f.get("scale_on_page") == 100)
     assert figure["data"]["lines"] and figure["basis"].startswith("寸法の対")
+    # 版 2: S1 の 1-3 が使う、図ごとの寸法の比の群・図の中の表記と、頁の図枠の表記
+    assert figure["clusters"] and abs(figure["clusters"][0]["mm_per_pt"] - figure["mm_per_pt"]) < 0.05 * figure["mm_per_pt"]
+    assert "own_notes" in figure
+    page_truth = next(p for p in result["truth"]["pages"] if figure in p["figures"])
+    assert "sheet_notes" in page_truth and "original_paper" in page_truth
     scan = [q for q in result["questions"] if q["種類"] == "画像だけの頁"]
     assert len(scan) == 1 and "#p2" in scan[0]["対象"]
     assert all(set(s0.RECORD_KEYS) <= set(r) for r in result["records"])

@@ -28,7 +28,7 @@ def main() -> int:
         words = document_words(Path(pdf).read_bytes(), len(truth["pages"]))
         words = {p: words.get(p, []) for p in sizes}
         result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip,
-                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes})
+                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}

@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1-1 表題欄 | 欄の見出し（図名・図面番号・設計年月日・縮尺・改訂）の右と下の文字を値にする | — | 図名の欄が空なら図面リストを図番で引く（下の注）→ 頁の端の帯の一番大きい図名らしい文字 → 頁全体の一番大きい図名らしい文字／図名なしで 1-6 へ |
 | 1-2 図名の辞書 | 同義語のデータベース（`s1_synonyms.json`）で役目を引き、図の中身の形（伏図・リスト・軸組図は符号らしい語の数）で確かめる | D24 | 引けない・中身と食い違う頁は 1-6 |
-| 1-3 図の分け方 | **この回は作っていない**（S0 の図の検出 `reading/figures.py` のまま。D25 の縮尺のそろいの確かめとキープランの除外は次のまとまり） | D25・D2 | — |
+| 1-3 図の分け方 | ①② は S0 の図の検出（`reading/figures.py`: 図枠の線を除いた線のかたまり・図名で切る・すき間）。ここで ③ 図ごとの表記が 1 つも無い頁は、表題欄の縮尺を寸法の対の無い図に仮で当てる ④ 伏図の頁で図名か中の文字に「キープラン」等がある小さな図を外す。分けた図の中に、比のそろう寸法の組（MIN_PAIRS 種以上）が 2 つあって縮尺が 3% より離れれば分け方が違うとみる | D25・D2 | 違う時と図を検出できない頁は人に「ここで分かれていますか」 |
 | 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階 | D26・D24 | 伏図に階が無い時は図番の並びから候補を出して人に聞く（仮にしない） |
 | 1-5 版 | 同じ図番が 2 枚以上なら日付の新しい物、無ければ版の記号の並び。外した版は記録 | D27 | 比べられない時だけ人に聞く |
 | 1-6 辞書に無い図名 | Q2（judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮 | D14・D18・D24 | 「不明」・図番の並びと食い違う答えは人に聞く |
@@ -32,7 +32,7 @@ from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-1"
+VERSION = "harness-v2-s1-2"   # 2: 1-3 図の分け方
 STAGE = "S1"
 SYNONYMS_PATH = Path(__file__).with_name("s1_synonyms.json")
 
@@ -527,14 +527,136 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
 # ---------------------------------------------------------------------------------------------
 # 全体（1-1〜1-8）
 # ---------------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
+# 1-3 図の分け方（D25・D2）。S0 の唯一の正の図を、頁の役目と表題欄の縮尺で確かめる
+# ---------------------------------------------------------------------------------------------
+KEYPLAN_WORDS = re.compile(r"キープラン|KEYPLAN|案内図|位置図", re.I)
+KEYPLAN_AREA_SHARE = 0.25     # 伏図の頁で、一番大きい図に対するこの割合より小さい図だけをキープランとみる
+# そろいの確かめで「別の縮尺の図が混ざった」とみる 2 つ目の寸法の組（設計書に数の既定が無い・decided.md 2026-12-01）:
+# 一番強い組の半分以上の数字の種類があり（読み違えた対の残りの小さな組は数えない）、縮尺が 15% 以上離れる
+# （縮尺の系列で隣り合う 1/250 と 1/300・1/400 と 1/500 も 20% 以上離れる。それより近い組は線の長さの読みの誤差）
+SPLIT_SECOND_SHARE = 0.5
+SPLIT_SCALE_GAP = 0.15
+
+
+def _area(box: Iterable[float]) -> float:
+    x0, y0, x1, y1 = box
+    return max(x1 - x0, 0.0) * max(y1 - y0, 0.0)
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) <= s0.SCALE_AGREEMENT * max(a, b)
+
+
+def title_block_scale(text: str | None, page_truth: dict[str, Any]) -> dict[str, Any] | None:
+    """表題欄の縮尺の表記 → この頁の mm/pt（S0 と同じ読み・紙の名前つきは縮めた倍で直す）。値が 1 つに決まらなければ None"""
+    if not text:
+        return None
+    size = page_truth.get("size_pt") or [0, 0]
+    notes = s0.notation_values([{"text": text}], page_truth.get("paper"), max(size) * s0.PT_MM,
+                               page_truth.get("original_paper"))
+    values: list[float] = []
+    for n in notes:
+        if not any(_same(n["mm_per_pt"], v) for v in values):
+            values.append(n["mm_per_pt"])
+    if len(values) != 1:
+        return None
+    return {"mm_per_pt": values[0], "text": text, "scale_on_page": round(values[0] / s0.PT_MM)}
+
+
+def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, tag: str) -> dict[str, Any]:
+    """1-3 の 1 頁分（AI なし）。戻り値 {figures, questions, records}。figures の 1 件は
+    {number, 図名, 分け方, 読む, 外した理由, そろい, 縮尺, 縮尺の状態, 縮尺の出どころ}"""
+    page = page_truth["page"]
+    label = f"{name}#p{page}"
+    base = f"S1-{tag}-p{page}"
+    figures = page_truth.get("figures") or []
+    questions: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
+    plan = row.get("役目") in PLAN_ROLES
+    largest = max((_area(f["bbox_pt"]) for f in figures), default=0.0)
+    per_figure_notes = any(f.get("own_notes") for f in figures)
+    title_scale = None if per_figure_notes else title_block_scale(row.get("縮尺の表記"), page_truth)
+    detected = all(f.get("figure_range") == "図の検出" for f in figures)
+    page_q = None
+    if not detected and row.get("役目") and row["役目"] != NOT_READ:
+        page_q = question(f"Q-{base}-split", "図の分け方", label,
+                          f"{label} の中の図の境目が決められません。この頁に図は何枚あり、どこで分かれていますか",
+                          "頁の中の図を検出できない（D25: 境目が決まらない頁だけ人に聞く）", stops="この頁の図")
+        questions.append(page_q)
+    for figure in figures:
+        index = figure["number"].rsplit("-f", 1)[-1]
+        number = f"{base}-f{index}"
+        target = f"{label} の図 {index}" + (f"「{figure['title']}」" if figure.get("title") else "")
+        texts = [norm(t.get("text")) for t in (figure.get("data") or {}).get("texts", [])]
+        item = {"number": number, "s0": figure["number"], "図名": figure.get("title"), "種類": figure.get("kind"),
+                "分け方": "図の検出（図枠の線を除いた線のかたまり・図名・すき間）" if figure.get("figure_range") == "図の検出"
+                else f"頁全体を 1 枚（{figure.get('figure_range')}）",
+                "読む": True, "外した理由": None, "そろい": None,
+                "縮尺": figure.get("scale_on_page"), "縮尺の状態": figure.get("state"), "縮尺の出どころ": figure.get("basis")}
+        # ④ キープラン（伏図の頁の小さな図で、図名か中の文字にキープランの語がある）
+        keyword = next((m.group(0) for t in [norm(figure.get("title")), *texts] if (m := KEYPLAN_WORDS.search(t))), None)
+        small = len(figures) > 1 and largest and _area(figure["bbox_pt"]) < KEYPLAN_AREA_SHARE * largest
+        if plan and keyword and small:
+            item.update({"読む": False, "外した理由": "伏図の中のキープラン（読むと部材が二重になる・D25 の ④）"})
+            records.append(record(f"{number}-split", f"{target} の分け方", {"読む": False, "理由": "キープラン"}, "確定", "文字",
+                                  ["D25"], f"伏図の頁の小さな図（一番大きい図の {KEYPLAN_AREA_SHARE:.0%} 未満）に「"
+                                  f"{keyword}」の文字がある",
+                                  label, check="通った", depends=[f"{figure['number']}-scale"]))
+            out.append(item)
+            continue
+        # そろい（D25: 1 枚の図の中で縮尺がそろわなければ分け方が違う）
+        strong = [c for c in (figure.get("clusters") or []) if c["values"] >= s0.MIN_PAIRS]
+        apart = [c for c in strong[1:] if c["values"] >= SPLIT_SECOND_SHARE * strong[0]["values"]
+                 and abs(c["mm_per_pt"] - strong[0]["mm_per_pt"]) > SPLIT_SCALE_GAP * max(c["mm_per_pt"], strong[0]["mm_per_pt"])] \
+            if strong else []
+        if apart:
+            scales = [f"1/{round(c['mm_per_pt'] / s0.PT_MM)}（寸法の数字 {c['values']} 種）" for c in [strong[0], *apart]]
+            item["そろい"] = "そろわない"
+            q = question(f"Q-{number}-split", "図の分け方", target,
+                         f"{target} の中に、縮尺の違う寸法の組が {len(scales)} つあります（{'・'.join(scales)}）。"
+                         "ここで 1 枚の図ですか、それとも何枚かの図に分かれていますか", "1 枚の図の中で縮尺がそろわない（D25）",
+                         candidates=["1 枚の図", "分かれている（境目を示す）"], stops="この図と、この図に頼る値")
+            questions.append(q)
+            records.append(record(f"{number}-split", f"{target} の分け方", {"そろい": "そろわない", "寸法の組": scales}, "不明",
+                                  "線", ["D25", "D2"], "1 枚の図の中に縮尺の違う寸法の組がある（分け方が違うとみる）", label,
+                                  check="通らない", depends=[f"{figure['number']}-scale"], question=q["番号"]))
+            out.append(item)
+            continue
+        item["そろい"] = "そろう" if strong else "寸法の組が少ない"
+        if page_q:
+            state, check, reason = "不明", "通らない", f"頁の中の図を検出できない（{figure.get('figure_range')}）"
+        else:
+            state, check, reason = "確定", "通った", ("図の中の寸法の組の縮尺がそろう" if strong else
+                                                     "図の中に比のそろう寸法の組が無い（そろいは確かめられない）")
+        # ③ 図ごとの表記の無い頁は、表題欄の縮尺を（寸法の対の無い・縮尺の決まらない）図に当てる（仮・D2 で表記だけは確定にしない）
+        if (title_scale and figure.get("state") == "不明" and not figure.get("clusters")
+                and figure.get("kind") not in s0.NO_SCALE_KINDS):
+            item.update({"縮尺": title_scale["scale_on_page"], "縮尺の状態": "仮", "縮尺の出どころ": "表題欄の縮尺（D25 の ③）"})
+            records.append(record(f"{number}-scale", f"{target} の縮尺",
+                                  {"mm_per_pt": title_scale["mm_per_pt"], "頁の上の縮尺": f"1/{title_scale['scale_on_page']}"},
+                                  "仮", "文字", ["D25", "D2"],
+                                  f"図ごとの縮尺の表記が無い頁なので表題欄の「{title_scale['text']}」を当てた"
+                                  "（寸法の対が無く 2 つ目の道で確かめられない＝仮）", label, check="未",
+                                  depends=[f"{figure['number']}-scale", f"{base}-title"]))
+        records.append(record(f"{number}-split", f"{target} の分け方", {"分け方": item["分け方"], "読む": True,
+                                                                     "そろい": item["そろい"]}, state, "線", ["D25", "D2"],
+                              reason, label, check=check, depends=[f"{figure['number']}-scale"],
+                              question=page_q["番号"] if page_q else None))
+        out.append(item)
+    return {"figures": out, "questions": questions, "records": records}
+
+
 def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]], sizes: dict[int, tuple[float, float]],
               judge: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
               reviewer: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
               synonyms: list[dict[str, Any]] | None = None, skip_pages: Iterable[int] = (),
               s0_numbers: dict[int, str] | None = None, exit_min_ratio: float = EXIT_MIN_RATIO,
-              exit_max_open: int = EXIT_MAX_OPEN) -> dict[str, Any]:
+              exit_max_open: int = EXIT_MAX_OPEN, s0_truth: dict[str, Any] | None = None) -> dict[str, Any]:
     """1 ファイルの S1。words_by_page は取込と同じ形の語（頁に対する割合）・sizes は頁の大きさ（pt）。
-    skip_pages は S0 で読まない頁（画像だけなど）。戻り値 {pages, questions, records, review, review_ai, synonyms, summary}"""
+    skip_pages は S0 で読まない頁（画像だけなど）。s0_truth（S0 の唯一の正）を渡すと 1-3 図の分け方も行う。
+    戻り値 {pages, questions, records, review, review_ai, synonyms, summary}"""
     db = synonyms if synonyms is not None else load_synonyms()
     s0_numbers = s0_numbers or {}
     tag = sha[:12]
@@ -676,6 +798,38 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         records.append(record(f"{base}-role", f"{label} の役目", None, "不明", "人", ["D24"], reason, label,
                               check="通らない", depends=[f"{base}-title"], question=q["番号"],
                               ai_answer=row["Q2"] if isinstance(row["Q2"], dict) else None))
+    # 1-3: 図の分け方（S0 の唯一の正がある時。型枠に関係しない頁と古い版の頁の図は読まないので確かめない）
+    figure_counts: dict[str, int] | None = None
+    if s0_truth is not None:
+        truth_pages = {pt["page"]: pt for pt in s0_truth.get("pages") or []}
+        figure_counts = {"全部": 0, "読む頁の図": 0, "外したキープラン": 0, "そろう": 0, "そろわない": 0,
+                         "寸法の組が少ない": 0, "縮尺 確定": 0, "縮尺の要らない図": 0, "縮尺 仮（表題欄）": 0, "縮尺 不明": 0,
+                         "境目を聞く頁": 0}
+        for row in pages:
+            page_truth = truth_pages.get(row["page"])
+            if not page_truth or page_truth.get("unread") or page_truth.get("error"):
+                row["図"] = []
+                continue
+            figure_counts["全部"] += len(page_truth.get("figures") or [])
+            if row["役目"] == NOT_READ or not row["使う"]:
+                row["図"] = []
+                continue
+            split = split_figures(page_truth, row, name, tag)
+            row["図"] = split["figures"]
+            questions.extend(split["questions"])
+            records.extend(split["records"])
+            figure_counts["境目を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-split"))
+            for item in split["figures"]:
+                figure_counts["読む頁の図"] += 1
+                if not item["読む"]:
+                    figure_counts["外したキープラン"] += 1
+                    continue
+                figure_counts[item["そろい"]] += 1
+                state = item["縮尺の状態"]
+                key = "縮尺 仮（表題欄）" if state == "仮" else (
+                    ("縮尺の要らない図" if "縮尺の要らない" in str(item["縮尺の出どころ"]) else "縮尺 確定")
+                    if state == "確定" else "縮尺 不明")
+                figure_counts[key] += 1
     # 1-7: 審査（1-門 の数も見せる）
     facts = review_facts(pages)
     gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open)
@@ -716,7 +870,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "versions_dropped": len(versions["外した"]), "versions_asked": len(versions["聞く"]),
                "review_findings": len(facts), "questions": len(questions),
                "gate": {k: gate[k] for k in ("決まった", "全部", "割合", "仮", "人に聞く", "進める", "原因の候補")},
-               "roles": {role: sum(1 for row in decided if row["役目"] == role) for role in Q2_CHOICES[:-1]}}
+               "roles": {role: sum(1 for row in decided if row["役目"] == role) for role in Q2_CHOICES[:-1]},
+               "figures": figure_counts}
     summary["names_from"] = {str(k): v for k, v in summary["names_from"].items()}
     return {"version": VERSION, "pages": pages, "questions": questions, "records": records, "review": facts, "gate": gate,
             "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "summary": summary}

@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from xml.etree import ElementTree as ET
 
-VERSION = "harness-v2-s0-1"
+VERSION = "harness-v2-s0-2"   # 2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）
 STAGE = "S0"
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
 SCALE_AGREEMENT = 0.03              # D2: 2 つの道が合うとみる差
@@ -792,12 +792,14 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
             tb = figure["title_bbox"]
             own_words += _words_in(raw.words, (tb[0], tb[1], tb[2] + (tb[3] - tb[1]) * 12, tb[3]), margin=2.0)
         inside_any.update(id(w) for w in own_words)
+        own = notation_values(own_words, paper, page_long_mm, original)
         out.append({"number": f"{number_prefix}-f{index}", "index": index, "bbox_pt": [round(v, 2) for v in box],
-                    "kind": figure.get("kind"), "title": figure.get("title"), "pairs": mine,
-                    "notes": notation_values(own_words, paper, page_long_mm, original)})
+                    "kind": figure.get("kind"), "title": figure.get("title"), "pairs": mine, "notes": own,
+                    "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own]})
     sheet_words = [w for w in raw.words if id(w) not in inside_any]
     sheet_notes = notation_values(sheet_words, paper, page_long_mm, original)
     for figure in out:
+        figure["sheet_notes"] = [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in sheet_notes]
         if not figure["notes"]:
             figure["notes"], figure["notes_from"] = sheet_notes, "図枠"
         else:
@@ -927,6 +929,8 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             found = finder(pdf_path, page, normalized)
             boxes, fallback = _figure_boxes(found, raw.size)
             figures = page_figures(raw, boxes, paper, base)
+            page_truth["sheet_notes"] = figures[0]["sheet_notes"] if figures else []
+            page_truth["original_paper"] = original_paper_of(raw.words, paper)
             for figure in figures:
                 summary["figures"] += 1
                 decision = figure["decision"]
@@ -936,7 +940,10 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 figure_truth = {"number": figure["number"], "bbox_pt": figure["bbox_pt"], "kind": figure["kind"],
                                 "title": figure["title"], "mm_per_pt": k,
                                 "scale_on_page": round(k / PT_MM) if k else None, "state": decision["state"],
-                                "basis": decision["basis"], "figure_range": fallback or "図の検出"}
+                                "basis": decision["basis"], "figure_range": fallback or "図の検出",
+                                "clusters": [{k: c[k] for k in ("mm_per_pt", "values", "pairs")}
+                                             for c in scale_clusters(figure["pairs"])[:3]],
+                                "own_notes": figure["own_notes"]}
                 if figure.get("no_scale"):
                     summary["no_scale"] += 1
                     figure_truth.update(state="確定", basis="縮尺の要らない図（特記・凡例）")

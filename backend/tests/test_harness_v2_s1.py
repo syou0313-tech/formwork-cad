@@ -248,3 +248,119 @@ def test_reviewer_sees_the_gate_numbers():
     s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)},
                  reviewer=lambda req: seen.append(req["門の数"]) or {"ありえない": []})
     assert seen and seen[0]["決まった"] == 3 and seen[0]["全部"] == 5
+
+
+# ---------------------------------------------------------------------------------------------
+# 1-3 図の分け方（D25・D2）。S0 の唯一の正の図を確かめる
+# ---------------------------------------------------------------------------------------------
+PT = s1.s0.PT_MM
+
+
+def fig(i, bbox, title=None, kind="untitled", state="不明", scale=None, clusters=(), own=(), texts=(), found=True):
+    k = scale * PT if scale else None
+    return {"number": f"S0-abcdef123456-p1-f{i}", "bbox_pt": list(bbox), "kind": kind, "title": title,
+            "mm_per_pt": k, "scale_on_page": scale, "state": state, "basis": "寸法の対と表記" if scale else None,
+            "figure_range": "図の検出" if found else "頁の中に図の塊が見つからない",
+            "clusters": [{"mm_per_pt": c * PT, "values": v, "pairs": v} for c, v in clusters],
+            "own_notes": [{"text": f"1/{n}", "mm_per_pt": n * PT} for n in own],
+            "data": {"lines": [], "texts": [{"text": t} for t in texts]}}
+
+
+def truth_page(figures, page=1):
+    return {"page": page, "size_pt": list(SIZE), "paper": "A3", "original_paper": None, "figures": figures}
+
+
+def row(role, scale_text="1/200", page=1):
+    return {"page": page, "役目": role, "縮尺の表記": scale_text, "使う": True}
+
+
+def test_split_keyplan_in_a_plan_is_not_read():
+    page = truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 6)]),
+                       fig(2, (950, 600, 1100, 700), texts=["KEY PLAN", "X1", "X2"])])
+    out = s1.split_figures(page, row("床伏図・梁伏図"), "set.pdf", "abcdef123456")
+    by = {f["s0"][-1]: f for f in out["figures"]}
+    assert by["1"]["読む"] and by["1"]["そろい"] == "そろう"
+    assert not by["2"]["読む"] and "キープラン" in by["2"]["外した理由"]
+    assert any(r["番号"].endswith("f2-split") and r["値"]["読む"] is False for r in out["records"])
+    # 断面図の頁の同じ図は外さない（キープランを外すのは伏図の中だけ）
+    other = s1.split_figures(page, row("断面図"), "set.pdf", "abcdef123456")
+    assert all(f["読む"] for f in other["figures"])
+
+
+def test_split_keyplan_needs_the_word_and_a_small_figure():
+    # 小さいが文字の無い図（塔屋の伏図など）は外さない・大きな図に語があっても外さない
+    page = truth_page([fig(1, (50, 50, 900, 700), texts=["キープラン"]), fig(2, (950, 600, 1100, 700), texts=["FG1"])])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    assert all(f["読む"] for f in out["figures"])
+
+
+def test_split_scales_that_do_not_agree_ask_where_the_figure_splits():
+    page = truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 5), (50, 4)])])
+    out = s1.split_figures(page, row("断面図"), "set.pdf", "abcdef123456")
+    item = out["figures"][0]
+    assert item["そろい"] == "そろわない"
+    q = [x for x in out["questions"] if x["種類"] == "図の分け方"]
+    assert len(q) == 1 and "1/200" in q[0]["問い"] and "1/50" in q[0]["問い"]
+    rec = next(r for r in out["records"] if r["番号"].endswith("f1-split"))
+    assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"]
+    # 弱い組（MIN_PAIRS 種未満）や 3% の中の組はそろいを崩さない
+    # 一番強い組の半分に届かない組（読み違えた対の残り）・縮尺が 15% より近い組（線の長さの読みの誤差）も同じ
+    for clusters in ([(200, 5), (50, 2)], [(200, 5), (202, 4)], [(250, 16), (357, 4)], [(400, 5), (383, 3)]):
+        again = s1.split_figures(truth_page([fig(1, (50, 50, 900, 700), clusters=clusters)]), row("断面図"), "s.pdf", "abcdef123456")
+        assert again["figures"][0]["そろい"] == "そろう" and not again["questions"]
+
+
+def test_split_title_block_scale_goes_to_figures_without_own_notation_as_provisional():
+    page = truth_page([fig(1, (50, 50, 500, 700)), fig(2, (550, 50, 1100, 700), title="A部詳細", kind="detail"),
+                       fig(3, (50, 720, 400, 800), kind="notes"),
+                       fig(4, (450, 720, 800, 800), clusters=[(30, 2)])])
+    out = s1.split_figures(page, row("詳細図", scale_text="1/20"), "set.pdf", "abcdef123456")
+    by = {f["s0"][-1]: f for f in out["figures"]}
+    assert by["1"]["縮尺"] == 20 and by["1"]["縮尺の状態"] == "仮" and "表題欄" in by["1"]["縮尺の出どころ"]
+    assert by["2"]["縮尺"] == 20 and by["2"]["縮尺の状態"] == "仮"
+    assert by["3"]["縮尺の状態"] == "不明"           # 特記・注記の塊には当てない
+    assert by["4"]["縮尺の状態"] == "不明"           # 寸法の対が表記と食い違って S0 が決めなかった図は不明のまま（D2）
+    scale = next(r for r in out["records"] if r["番号"].endswith("f1-scale"))
+    assert scale["状態"] == "仮" and scale["値"]["頁の上の縮尺"] == "1/20" and "S1-abcdef123456-p1-title" in scale["頼った値"]
+    # 図ごとに表記のある頁・表題欄の縮尺が 2 つの頁は当てない
+    page2 = truth_page([fig(1, (50, 50, 500, 700)), fig(2, (550, 50, 1100, 700), own=[50])])
+    assert all(f["縮尺の状態"] == "不明" for f in s1.split_figures(page2, row("詳細図", "1/20"), "s.pdf", "abcdef123456")["figures"])
+    two = s1.split_figures(truth_page([fig(1, (50, 50, 500, 700))]), row("詳細図", "1/20, 1/50"), "s.pdf", "abcdef123456")
+    assert two["figures"][0]["縮尺の状態"] == "不明"
+
+
+def test_title_block_scale_reads_the_paper_names_like_s0():
+    page = truth_page([])
+    page["paper"] = "A3"
+    one = s1.title_block_scale("A1:1/200 A3:1/400", page)
+    assert one["scale_on_page"] == 400
+    assert s1.title_block_scale(None, page) is None
+
+
+def test_split_page_without_detected_figures_asks_once():
+    page = truth_page([fig(1, (0, 0, *SIZE), kind="page", found=False)])
+    out = s1.split_figures(page, row("断面図"), "set.pdf", "abcdef123456")
+    q = [x for x in out["questions"] if x["番号"].endswith("p1-split")]
+    assert len(q) == 1
+    rec = next(r for r in out["records"] if r["番号"].endswith("f1-split"))
+    assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"]
+    # 役目の決まらない頁は境目を聞かない（先に役目の問い）
+    assert not s1.split_figures(page, row(None), "set.pdf", "abcdef123456")["questions"]
+
+
+def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
+    pages = _pages()
+    pages[6] = block(name="仮設計画図", number="S-9") + members()
+    truth = {"pages": [truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 6)]),
+                                   fig(2, (950, 600, 1100, 700), texts=["キープラン"])], page=1),
+                       truth_page([fig(1, (50, 50, 900, 700))], page=6)]}
+    result = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages}, s0_truth=truth)
+    by = {p["page"]: p for p in result["pages"]}
+    counts = result["summary"]["figures"]
+    assert counts["全部"] == 3 and counts["外したキープラン"] == 1
+    assert [f["読む"] for f in by[1]["図"]] == [True, False]
+    if by[6]["役目"] == s1.NOT_READ:
+        assert by[6]["図"] == [] and counts["読む頁の図"] == 2
+    assert all(r["段"] == "S1" for r in result["records"])
+    # 渡さなければ 1-3 はしない（前の形のまま）
+    assert s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})["summary"]["figures"] is None
