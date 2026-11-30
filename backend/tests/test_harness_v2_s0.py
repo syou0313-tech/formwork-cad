@@ -329,6 +329,9 @@ def test_run_document_end_to_end_without_ai(tmp_path):
     assert "own_notes" in figure
     page_truth = next(p for p in result["truth"]["pages"] if figure in p["figures"])
     assert "sheet_notes" in page_truth and "original_paper" in page_truth
+    # 版 3（D56）: 線の図を持たない塊は図に数えず blocks へ。縮尺の問いは頁ごとにまとめ、閉じる図を持つ
+    assert "blocks" in page_truth and "split" in page_truth
+    assert all(q.get("図") for q in result["questions"] if q["種類"] == "縮尺")
     scan = [q for q in result["questions"] if q["種類"] == "画像だけの頁"]
     assert len(scan) == 1 and "#p2" in scan[0]["対象"]
     assert all(set(s0.RECORD_KEYS) <= set(r) for r in result["records"])
@@ -353,3 +356,114 @@ def test_answer_scale_closes_the_question_and_replaces_the_record():
     assert figure["scale_on_page"] == 50 and figure["data"]["lines"][0][2] == pytest.approx(5 * 50 * PT_MM, abs=0.1)
     with pytest.raises(KeyError):
         s0.answer_scale(result, "Q-none", 50)
+
+
+# ---------------------------------------------------------------- 0-4c 図の分け方・0-5 の ②③・0-6 頁ごとの 1 問（D56）
+def _word(text, x, y, size=7.0):
+    return {"text": text, "bbox": [x, y, x + len(text) * size * 0.6, y + size], "dir": "h", "size": size}
+
+
+def _ring(raw, box, n=16):
+    """線の図（斜めの線を持つ・寸法の対は無い）。箱の中に多角形の輪"""
+    import math
+
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    r = min(box[2] - box[0], box[3] - box[1]) / 3
+    points = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n)) for i in range(n + 1)]
+    for (a, b), (c, d) in zip(points, points[1:]):
+        raw.segments.append((a, b, c, d, 0.25, False, "#000"))
+
+
+def _mixed_page():
+    """図 A: 1/100 の寸法の連なりと表記（決まる）／B: 文字だけ（A の近く）／C: 表の罫線と文字（A から遠い）／
+    D: 線の図・表記 1/100 だけ（② で A から）／E: 線の図・表記なし（③ 表題欄の 1/100 と A）／F・G: 線の図・表記 1/30（決まらない）"""
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    boxes = {"A": (100.0, 100.0, 400.0, 300.0), "B": (450.0, 100.0, 700.0, 300.0), "C": (100.0, 500.0, 400.0, 700.0),
+             "D": (800.0, 100.0, 1000.0, 300.0), "E": (800.0, 500.0, 1000.0, 700.0), "F": (500.0, 500.0, 650.0, 650.0),
+             "G": (500.0, 700.0, 650.0, 800.0)}
+    _dimension_chain(raw, [1800, 2400, 3000], 100, x0=120.0, y=250.0)
+    raw.words.append(_word("1/100", 150, 270, 9))
+    raw.words += [_word("特記なき限り下記とする", 460, 120), _word("鉄筋は異形とする", 460, 140)]
+    for y in (500.0, 550.0, 600.0, 650.0, 700.0):
+        raw.segments.append((100.0, y, 400.0, y, 0.2, False, "#000"))
+    for x in (100.0, 250.0, 400.0):
+        raw.segments.append((x, 500.0, x, 700.0, 0.2, False, "#000"))
+    raw.words += [_word("符号", 110, 520), _word("D13", 260, 520), _word("SD345", 260, 570)]
+    for key in ("D", "E", "F", "G"):
+        _ring(raw, boxes[key])
+    raw.words.append(_word("1/100", 820, 280, 9))
+    raw.words += [_word("1/30", 510, 630, 9), _word("1/30", 510, 785, 9)]
+    raw.words.append(_word("S=1/100", 1100, 820, 9))          # 表題欄の縮尺（どの図の外）
+    figures = [{"bbox": boxes[k], "kind": "plan" if k == "A" else "untitled", "title": "1階伏図" if k == "A" else None,
+                "title_bbox": None} for k in "ABCDEFG"]
+    return raw, figures
+
+
+def test_split_page_keeps_line_figures_and_attaches_text_and_table_blocks():
+    raw, figures = _mixed_page()
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    by_index = {f["index"]: f for f in page["figures"]}
+    assert sorted(by_index) == [1, 4, 5, 6, 7]                      # A・D・E・F・G だけが線の図
+    blocks = {b["index"]: b for b in page["blocks"]}
+    assert blocks[2]["block_kind"] == "文字だけ" and blocks[2]["attached_to"] == "S0-x-p1-f1"
+    assert blocks[3]["block_kind"] == "表の罫線だけ" and blocks[3]["attached_to"] == "頁"
+    assert all(b["number"].startswith("S0-x-p1-b") for b in blocks.values())
+    # 頁の全部の線と文字が、どれかの図か塊に入る（図の外は頁の塊）
+    outside = page["outside"]
+    assert outside["words"] == 1 and outside["lines"] == 0
+    # 線の図 5 が図名 1 の 2 倍を超える → 割りすぎの恐れ（記録だけ）
+    assert page["titles"] == 1 and page["oversplit"] is True
+
+
+def test_block_kind_rules():
+    plain = {"lines": 0, "drawing_lines": 0, "words": 5}
+    assert s0.block_kind(plain, [], [], "untitled") == "文字だけ"
+    assert s0.block_kind({"lines": 0, "drawing_lines": 0, "words": 1}, [], [{"mm_per_pt": 1.0}], "untitled") == "表記だけ"
+    table = {"lines": 40, "drawing_lines": 0, "words": 30}
+    assert s0.block_kind(table, [], [], "schedule") == "表の罫線だけ"
+    # 寸法の対がある・斜めの線が多い・題か表記のある図は線の図
+    assert s0.block_kind(table, [{"value": 600}], [], "untitled") is None
+    assert s0.block_kind({"lines": 40, "drawing_lines": 12, "words": 3}, [], [], "untitled") is None
+    assert s0.block_kind(table, [], [], "plan") is None
+    assert s0.block_kind(table, [], [{"mm_per_pt": 1.0}], "untitled") is None
+    # 縦横の線ばかりでも、升に入る文字が無い（罫線の 4 分の 1 未満）塊は表でなく線の図（鉄骨の断面の記号など）
+    assert s0.block_kind({"lines": 88, "drawing_lines": 0, "words": 1}, [], [], "untitled") is None
+    # 題が図でも線の無い塊は文字だけ
+    assert s0.block_kind(plain, [], [], "plan") == "文字だけ"
+
+
+def test_scale_routes_two_and_three_then_group_questions():
+    raw, figures = _mixed_page()
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    by_index = {f["index"]: f for f in page["figures"]}
+    k = 100 * PT_MM
+    assert by_index[1]["decision"]["state"] == "確定" and by_index[1]["decision"]["route"] == "寸法の対"
+    assert by_index[4]["decision"]["state"] == "確定" and by_index[4]["decision"]["route"] == "②"
+    assert by_index[4]["decision"]["mm_per_pt"] == pytest.approx(k, rel=0.03)
+    assert by_index[5]["decision"]["state"] == "確定" and by_index[5]["decision"]["route"] == "③"
+    assert by_index[6]["decision"]["state"] == "不明" and by_index[7]["decision"]["state"] == "不明"
+    groups = s0.scale_question_groups(page["figures"])
+    assert len(groups) == 1 and [f["index"] for f in groups[0]["figures"]] == [6, 7]
+    assert groups[0]["denominator"] == 30
+
+
+def test_scale_route_two_refused_when_the_figure_pairs_disagree():
+    raw, figures = _mixed_page()
+    # D の中に、1/100 と合わない寸法の対（1/250 の連なり 1 つ）を足す → ② で決めない
+    _dimension_chain(raw, [1500], 250, x0=820.0, y=150.0)
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    d = next(f for f in page["figures"] if f["index"] == 4)
+    assert d["decision"]["state"] == "不明"
+
+
+def test_answer_scale_closes_every_figure_of_a_group_question():
+    records = [s0.make_record(f"S0-x-p1-f{i}-scale", f"図 {i} の縮尺", None, "不明", "線", ["D2"], "対が無い",
+                              page="a.pdf#p1", question="Q-S0-x-p1-scale-g1") for i in (6, 7)]
+    q = s0.question("Q-S0-x-p1-scale-g1", "縮尺", "a.pdf#p1 の図 2 枚", "1/30 でよいですか", "対が無い",
+                    figures=["S0-x-p1-f6", "S0-x-p1-f7"])
+    result = {"questions": [q], "records": records,
+              "truth": {"pages": [{"page": 1, "figures": [{"number": f"S0-x-p1-f{i}", "bbox_pt": [0, 0, 10, 10],
+                                                          "state": "不明", "mm_per_pt": None} for i in (6, 7)]}]}}
+    s0.answer_scale(result, "Q-S0-x-p1-scale-g1", 30)
+    assert q["状態"] == "閉じた" and all(r["状態"] == "確定" and r["出どころ"] == "人" for r in records)
+    assert all(f["scale_on_page"] == 30 for f in result["truth"]["pages"][0]["figures"])
