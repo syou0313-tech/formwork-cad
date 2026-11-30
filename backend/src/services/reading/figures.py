@@ -471,11 +471,13 @@ def figures_from_blobs(blobs: list[tuple[float, float, float, float]], titles: l
             "titles": [t["title"] for t in mine] if len(mine) > 1 else None,
             "bbox": tuple(float(v) for v in blob), "bbox_source": "drawn",
             "title_source": "pdf_text" if mine else None,
+            "title_bbox": tuple(float(v) for v in mine[0]["bbox"]) if mine else None,   # 題の右の縮尺の文字を探す（板 T-S0）
         })
     for title in titles:
         if title.get("unplaced"):
             figures.append({"kind": title["kind"], "title": title["title"], "titles": None, "bbox": None,
                             "bbox_source": "none", "title_source": "pdf_text",
+                            "title_bbox": tuple(float(v) for v in title["bbox"]),
                             "reason": "題の近くに図の塊が無い（図の範囲が分からない）"})
     return figures
 

@@ -323,13 +323,15 @@ async def read_section_async(
     grid_crops: dict[str, tuple[float, float, float, float]], *, visual_reader: Reader,
     mm_per_page_point: float, render_scale: float | None = None, words: list[dict[str, Any]] | None = None,
     figure_kind: str = "section", rotation: int = 0, scale_confirmed: bool = True,
+    unconfirmed_reason: str = "scale_from_other_figure",
 ) -> dict[str, Any]:
     """断面の図 1 つを、通りごとの切り出しで読む（本文はモジュールの説明）。
 
     grid_crops: 通り芯の名前 → 頁の枠（pt）。名前と枠は文字の層と規則で決めた物（名前の読めない図は None → 図全体）。
     mm_per_page_point: 図の縮尺（頁の 1pt が実物の何 mm か）。None は縮尺が決まらない図: 読むが寸法は出さず、
     測った形は全部 `scale_unknown` の質問にする（黙って捨てない）。scale_confirmed=False は、縮尺をこの図でなく
-    同じ頁のほかの図から借りた時: 寸法は推奨にとどめ、候補にせず `scale_from_other_figure` の質問にする。
+    同じ頁のほかの図から借りた時: 寸法は推奨にとどめ、候補にせず `scale_from_other_figure` の質問にする
+    （題の縮尺の文字・表題欄から仮に置いた時は、呼び出し側が unconfirmed_reason で理由を渡す・板 T-S0）。
     rotation: 送る画像を反時計回りに回す角度（0・90・270）。縦に描いた図を、文字が立つ向きにして送る
     （描き方の知識 54）。答えの画素は回した画像の物として受け、頁の pt へ戻す時に回し戻す。
     render_scale を渡さなければ通りごとに縮めない最大にする。
@@ -440,7 +442,7 @@ async def read_section_async(
             mm_per_pixel = mm_per_page_point / scale if mm_per_page_point else None
             _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel,
                   rotation=rotation, flat_size=flat_size, scale_confirmed=bool(scale_confirmed),
-                  figure_kind=figure_kind)
+                  figure_kind=figure_kind, unconfirmed_reason=unconfirmed_reason)
     if ask_cues:
         decision = _cues.decide(cues)
         result["scale_cues"].update(cues=cues, decision=decision)

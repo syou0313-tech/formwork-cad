@@ -8,6 +8,8 @@
 2. 縮尺（頁の 1pt が実物の何 mm か）: 隣の通り芯の記号の中ほどにある寸法の文字 ÷ 記号の間の距離。通りの間ごとに
    求め、3% の中でそろう時だけ使う。図の中に無ければ、同じ頁のほかの断面の図の縮尺を借りる（借りた時は寸法を
    推奨にとどめる）。どれも無ければ縮尺は決めない（形は読むが寸法は人に聞く）。
+   図の題の右の縮尺の文字・表題欄の縮尺（板 T-S0・ER-DRW-41）と照らし、合えば確定・印刷の大きさ違いなら通りの寸法・
+   合わなければ図面の質疑。通りの寸法が無い図は、題の縮尺か表題欄の縮尺を仮に置く（`reconcile_scale`）。
 3. 通りごとの切り出しの枠: 通り芯の線を中心に、実物で ±1,250mm（縮尺が無い時は記号の間の 15%）。図の厚み
    の向きは図の枠の全部。縦に描いた図は、記号が図の左にあれば反時計回り 90 度・右にあれば 270 度回して送る。
 4. 通り芯の記号が読めない図は、図の全体を 1 つの切り出し（通りの名前は無し）として読む（黙って落とさない）。
@@ -56,6 +58,9 @@ GRID_HEADS = ("X", "Y")       # 頭の文字のある通り芯の書き方（部
 SPAN_MARGIN_SHARE = 0.05      # 軸組図の通りの間の切り出しの余白（通りの間の距離に対する割合・柱の面を入れる）
 READ_KINDS = ("section", "detail", "elevation")   # 図ごとに読む図の種類（W5 の (6)）
 EMBEDDED_KINDS = ("section",)  # 取込の伏図の頁で読む種類（W5 の (5)・費用を今のままにする）
+TITLE_SCALE_REACH = 8.0       # 図の題の右端から縮尺の文字（「S=1/50」）までの隙間の上限（字の高さの倍・板 T-S0）
+PRINT_RATIOS = (2 ** 0.5, 2.0, 2 * 2 ** 0.5, 4.0)   # 用紙の縮み（A1→A2 √2・A1→A3 2・A0→A3 2√2・A1→A5 4）。逆向きも見る
+PT_MM = 25.4 / 72.0           # 紙の上の 1pt（mm）
 PLAIN_MIN_LABELS = 3          # 頭の文字の無い書き方（数字だけ・英字・いろは）は 3 つ以上並ぶ時だけ（「FG1」が割れた「F」などと分ける）
 
 _NUMBER = re.compile(r"^\d{1,3}(?:,\d{3})+$|^\d{3,6}$")
@@ -275,13 +280,211 @@ def plan_figure(figure: dict[str, Any], words: list[tuple[str, float, float]]) -
     return plan_section(figure, words)
 
 
+# ---- 縮尺を図面から決める（板 T-S0・判断表 ER-DRW-41） ----
+# 縮尺は 2 つの道で決める: (a) 図の題の右の縮尺の文字（「S=1/50」「1/200」）を、表題欄の用紙つきの縮尺（「A1：1/200」
+# 「A3：1/400」）でこの頁の用紙に直した値、(b) 通り芯の間の寸法の文字 ÷ 記号の間の距離（figure_scale）。
+# 2 つが 3% の中で合えば確定。合わない時は印刷の大きさ違い（比が √2・2・2√2・4）を先に疑い、合えば (b) を正とする。
+# それでも合わなければ (b) を仮にして図面の質疑（責任者へ）に出す。(a) だけ・表題欄の既定だけの縮尺は仮（決定 22）。
+
+
+def _word_boxes(words: list[dict[str, Any]] | None, size: tuple[float, float]) -> list[tuple[str, float, float, float, float]]:
+    width, height = size
+    out = []
+    for word in words or []:
+        box, text = word.get("bbox_2d"), _norm(word.get("text"))
+        if text and isinstance(box, (list, tuple)) and len(box) == 4:
+            x0, y0, x1, y1 = (float(v) for v in box)
+            out.append((text, x0 * width, y0 * height, x1 * width, y1 * height))
+    return out
+
+
+def title_scale_text(figure: dict[str, Any], words: list[dict[str, Any]] | None,
+                     size: tuple[float, float]) -> dict[str, Any] | None:
+    """図の題の右（同じ行・TITLE_SCALE_REACH の中）の縮尺の文字。{"denominator", "paper", "text", "bbox"}。無ければ None"""
+    from src.services.wall_bands import SCALE_TEXT, SLOPE_WORDS
+
+    box = figure.get("title_bbox")
+    if not box or len(box) != 4:
+        return None
+    x0, y0, x1, y1 = (float(v) for v in box)
+    height = max(y1 - y0, 1.0)
+    middle = (y0 + y1) / 2
+    row = sorted((b for b in _word_boxes(words, size)
+                  if abs((b[2] + b[4]) / 2 - middle) <= 0.6 * height and x1 - 0.5 * height <= b[1]
+                  and b[1] - x1 <= TITLE_SCALE_REACH * height), key=lambda b: b[1])
+    text, boxes, last = "", [], x1
+    for item in row:
+        if item[1] - last > TITLE_SCALE_REACH * height:
+            break
+        text, last = text + item[0], item[3]
+        boxes.append(item)
+        match = next((m for m in SCALE_TEXT.finditer(text)
+                      if not SLOPE_WORDS.search(text[max(0, m.start() - 6):m.start()])), None)   # 「勾配 1/100」は縮尺でない
+        if match:
+            return {"denominator": int(match.group(2)), "paper": match.group(1), "text": match.group(0),
+                    "bbox": (round(x0, 2), round(y0, 2), round(max(b[3] for b in boxes), 2),
+                             round(max(y1, *(b[4] for b in boxes)), 2))}
+    return None
+
+
+_PAPER_HEAD = re.compile(r"^(A[0-4])[:：=](.*)$")   # 区切りの無い「A1」は通り芯の記号のことがあるので採らない
+_SCALE_LIST = re.compile(r"^(?:S=)?1[/:：](\d{2,4})((?:,\d{2,4})*)$")
+PAPER_ROW_GAP_HEIGHTS = 6.0   # 用紙の名前の右に並ぶ縮尺の語どうしの隙間の上限（字の高さの倍・wall_bands と同じ）
+
+
+def paper_scales(words: list[dict[str, Any]] | None, size: tuple[float, float]) -> dict[str, list[int]]:
+    """表題欄などの用紙つきの縮尺（「A1：1/200」「A3：1/400」・「A1：1/50 1/30」・「A1：1/200,50」）。
+    用紙の名前 → 分母の並び（書かれた順）。用紙の名前の右に同じ行で続く縮尺の語を全部採る"""
+    boxes = _word_boxes(words, size)
+    found: dict[str, list[int]] = {}
+
+    def take(paper: str, text: str) -> bool:
+        match = _SCALE_LIST.match(text)
+        if not match:
+            return False
+        values = found.setdefault(paper, [])
+        for value in [match.group(1), *[v for v in match.group(2).split(",") if v]]:
+            if int(value) not in values:
+                values.append(int(value))
+        return True
+
+    for text, x0, y0, x1, y1 in boxes:
+        head = _PAPER_HEAD.match(text)
+        if not head:
+            continue
+        paper, rest = head.group(1), head.group(2)
+        if rest:
+            take(paper, rest)
+        height, middle, last = max(y1 - y0, 1.0), (y0 + y1) / 2, x1
+        row = sorted((b for b in boxes if abs((b[2] + b[4]) / 2 - middle) <= 0.5 * height and b[1] >= x1 - 0.1 * height),
+                     key=lambda b: b[1])
+        for item in row:
+            if item[1] - last > PAPER_ROW_GAP_HEIGHTS * height or _PAPER_HEAD.match(item[0]):
+                break
+            if not take(paper, item[0]):
+                break
+            last = item[3]
+    return found
+
+
+PAPER_STEPS = {"A0": 0, "A1": 1, "A2": 2, "A3": 3, "A4": 4}
+
+
+def _paper_factor(drawn: str, page: str) -> float:
+    """drawn の用紙の縮尺の図を page の用紙に縮めた（伸ばした）時の、実物の長さの倍（A 判は 1 つで √2）"""
+    return 2 ** ((PAPER_STEPS[page] - PAPER_STEPS[drawn]) / 2)
+
+
+def written_scale(found: dict[str, Any], papers: dict[str, list[int]], size: tuple[float, float]) -> dict[str, Any]:
+    """図の題の縮尺の文字を、この頁の大きさの mm/pt に直す（描き方の知識 26: 用紙の名前の無い縮尺は元の大きな用紙の
+    縮尺のことがある）。{"mm_per_page_point", "text", "note"}"""
+    from src.services.wall_bands import paper_size
+
+    page = paper_size(size)
+    n, named = found["denominator"], found.get("paper")
+    raw = round(n * PT_MM, 4)
+    out = {"text": found["text"], "denominator": n, "raw_mm_per_page_point": raw}
+    if named and page and named != page and named in PAPER_STEPS:
+        factor = _paper_factor(named, page)
+        return {**out, "mm_per_page_point": round(raw * factor, 4),
+                "note": f"題の縮尺は {named} の物なので、この頁の {page} の大きさに直した"}
+    if named or not page or not papers:
+        return {**out, "mm_per_page_point": raw, "note": "題の縮尺の文字のまま"}
+    if n in papers.get(page, []):
+        return {**out, "mm_per_page_point": raw, "note": f"表題欄の {page} の縮尺と同じ"}
+    others = [p for p in papers if p != page and p in PAPER_STEPS]
+    listed = [p for p in others if n in papers[p]]
+    if listed:
+        factor = _paper_factor(listed[0], page)
+        return {**out, "mm_per_page_point": round(raw * factor, 4),
+                "note": f"表題欄で {listed[0]} の縮尺なので、この頁の {page} の大きさに直した"}
+    if page in papers and len(others) == 1:
+        # 表題欄が元の用紙とこの頁の用紙の縮尺を並べる図面（A1：1/50・A3：1/100）は、題の縮尺を元の用紙の物とみる
+        factor = _paper_factor(others[0], page)
+        return {**out, "mm_per_page_point": round(raw * factor, 4),
+                "note": f"表題欄が {others[0]} と {page} の縮尺を並べるので、題の縮尺を {others[0]} の物とみて直した"}
+    return {**out, "mm_per_page_point": raw, "note": "題の縮尺の文字のまま（表題欄と照らせない）"}
+
+
+def _print_ratio(a: float, b: float) -> float | None:
+    """a / b が用紙の縮みの比（PRINT_RATIOS とその逆）に 3% の中で合えば、その比"""
+    ratio = a / b
+    for value in PRINT_RATIOS:
+        for candidate in (value, 1 / value):
+            if abs(ratio - candidate) <= candidate * SCALE_AGREEMENT:
+                return round(candidate, 4)
+    return None
+
+
+def reconcile_scale(plan: dict[str, Any], written: dict[str, Any] | None) -> bool:
+    """(a) 題の縮尺と (b) 通りの寸法の縮尺を照らす。決めた時は plan を書き換えて True（決まらなければ何もしない）"""
+    if written is None:
+        return False
+    plan["written_scale"] = written
+    written_basis = "title_block" if written.get("source") == "title_block" else "figure_title_text"
+    grid = plan["scale"].get("mm_per_page_point") if plan.get("scale") else None
+    title = written["mm_per_page_point"]
+    if grid is None:
+        if written.get("source") == "title_block":
+            return False           # 同じ頁のほかの図の通りの寸法を先に借り、無ければ表題欄を仮に置く（plan_page）
+        plan.update(mm_per_page_point=title, scale_basis="figure_title_text", scale_confirmed=False,
+                    unconfirmed_reason="scale_from_title")
+        plan["notes"].append(f"縮尺は図の題の「{written['text']}」から仮に決めた（{written['note']}・通りの寸法で確かめられない）")
+        return True
+    if abs(grid - title) <= title * SCALE_AGREEMENT:
+        plan.update(mm_per_page_point=grid, scale_basis=f"{written_basis}_and_grid_dimensions", scale_confirmed=True)
+        plan["notes"].append(f"縮尺は「{written['text']}」（{written['note']}）と通りの寸法が合うので確定")
+        return True
+    ratio = _print_ratio(grid, written["raw_mm_per_page_point"]) or _print_ratio(grid, title)
+    if ratio:
+        plan.update(mm_per_page_point=grid, scale_basis="grid_dimensions_over_printed_title", scale_confirmed=True)
+        plan["notes"].append(f"「{written['text']}」と通りの寸法の縮尺の比が {ratio} で、印刷の大きさ違いなので"
+                             "通りの寸法を正とした")
+        return True
+    # 合わない: 通りの間が 2 つ以上そろう寸法の縮尺を仮にする（1 つだけの間は拾った文字が寸法か確かめられないので
+    # 文字の縮尺を仮にする）。どちらが正しいかは図面の質疑で責任者へ（読みの確かめと混ぜない・決定 21）
+    by_grid = len(plan["scale"].get("spans") or []) >= 2
+    plan.update(mm_per_page_point=grid if by_grid else title,
+                scale_basis="figure_grid_dimensions" if by_grid else written_basis, scale_confirmed=False,
+                unconfirmed_reason="scale_conflict")
+    plan["scale_query"] = {"title_text": written["text"], "title_mm_per_page_point": title,
+                           "grid_mm_per_page_point": grid, "title_bbox": plan.get("title_bbox")}
+    plan["notes"].append(f"「{written['text']}」と通りの寸法の縮尺が合わない（"
+                         f"{'通りの寸法' if by_grid else '文字の縮尺'}を仮にして図面の質疑）")
+    return True
+
+
 def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
               size: tuple[float, float], kinds: tuple[str, ...] = EMBEDDED_KINDS) -> list[dict[str, Any]]:
     """頁の図ごとの読み方（kinds の種類の、範囲の分かる図）。図の中で縮尺が決まらない図は、同じ頁の同じ種類の
     ほかの図の縮尺が 3% の中でそろえば借りる（詳細図は図ごとに縮尺が違うので借りない）"""
+    from src.services.wall_bands import title_scales
+
     points = _page_words(words, size)
-    plans = [plan_figure(figure, points) for figure in figures
-             if figure.get("kind") in kinds and figure.get("kind") in READ_KINDS and figure.get("bbox")]
+    chosen = [figure for figure in figures
+              if figure.get("kind") in kinds and figure.get("kind") in READ_KINDS and figure.get("bbox")]
+    plans = [plan_figure(figure, points) for figure in chosen]
+    from src.services.wall_bands import paper_size
+
+    papers = paper_scales(words, size)
+    page_paper = paper_size(size)
+    if page_paper in papers:
+        block = [{"mm_per_pt": round(n * PT_MM, 4), "text": f"{page_paper}:1/{n}"} for n in papers[page_paper]]
+    else:
+        block = [] if papers else title_scales(list(words or []), size)
+    written_of = []
+    for figure, plan in zip(chosen, plans):
+        plan["title_bbox"] = figure.get("title_bbox")
+        found = title_scale_text(figure, words, size)
+        if found:
+            written_of.append({**written_scale(found, papers, size), "source": "figure_title"})
+        elif len(block) == 1 and plan["kind"] != "detail":
+            # 題に縮尺の無い図は、表題欄のこの頁の用紙の縮尺（1 つだけの時）を (a) にする（詳細図は図ごとに違うので使わない）
+            written_of.append({"text": block[0]["text"], "mm_per_page_point": block[0]["mm_per_pt"],
+                               "raw_mm_per_page_point": block[0]["mm_per_pt"], "note": "表題欄のこの頁の用紙の縮尺",
+                               "source": "title_block"})
+        else:
+            written_of.append(None)
     borrowed: dict[str, float] = {}
     for kind in ("section", "elevation"):
         own = [p["scale"]["mm_per_page_point"] for p in plans if p["kind"] == kind and p["scale"]
@@ -291,6 +494,9 @@ def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
             if all(abs(v - middle) <= middle * SCALE_AGREEMENT for v in own):
                 borrowed[kind] = round(middle, 4)
     for index, plan in enumerate(plans):
+        plan.setdefault("unconfirmed_reason", "scale_from_other_figure")
+        if reconcile_scale(plan, written_of[index]):
+            continue
         own_scale = plan["scale"].get("mm_per_page_point") if plan["scale"] else None
         if own_scale and len(plan["scale"]["spans"]) >= 2:
             plan.update(mm_per_page_point=own_scale, scale_basis="figure_grid_dimensions", scale_confirmed=True)
@@ -306,6 +512,11 @@ def plan_page(figures: list[dict[str, Any]], words: list[dict[str, Any]] | None,
             plan.update(mm_per_page_point=borrowed[plan["kind"]], scale_basis="other_figures_on_page",
                         scale_confirmed=False)
             plan["notes"].append("縮尺は同じ頁の同じ種類のほかの図から借りた（寸法は推奨にとどめる）")
+        elif len(block) == 1 and plan["kind"] != "detail":
+            # 図の中にも題にも縮尺が無い: 表題欄のこの頁の用紙の縮尺を仮に置き、寸法の読みを止めない（決定 22）
+            plan.update(mm_per_page_point=block[0]["mm_per_pt"], scale_basis="title_block", scale_confirmed=False,
+                        unconfirmed_reason="scale_from_title_block")
+            plan["notes"].append(f"縮尺は表題欄の「{block[0]['text']}」を仮に置いた（図の中に縮尺の手がかりが無い）")
         else:
             plan.update(mm_per_page_point=None, scale_basis=None, scale_confirmed=False)
             plan["notes"].append("縮尺が決まらない（形は読むが寸法は人に聞く）")
@@ -409,7 +620,21 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
                                             "mm_per_page_point", "scale_confirmed", "notes")}
         entry["scale"] = plan["scale"]
         entry["grids"] = [name for name in plan["grid_crops"]]
+        if plan.get("written_scale"):
+            entry["written_scale"] = plan["written_scale"]
         out["figures"].append(entry)
+        if plan.get("scale_query"):
+            # 図面の質疑（読みの確かめと混ぜない・決定 21）: 図の題の縮尺と通りの寸法が食い違う
+            query = plan["scale_query"]
+            out["questions"].append({
+                "grid": None, "shape_id": None, "reason": "scale_conflict", "query": "drawing",
+                "detail": (f"図面ではこの図の縮尺が「{query['title_text']}」（この頁の大きさで 1/"
+                           f"{round(query['title_mm_per_page_point'] / PT_MM)}）ですが、通り芯の寸法からは約 1/"
+                           f"{round(query['grid_mm_per_page_point'] / PT_MM)} です。どちらが正しいですか"),
+                "figure_title": plan["title"], "suggested_mm_per_page_point": plan["mm_per_page_point"],
+                "candidates_mm_per_page_point": [query["title_mm_per_page_point"], query["grid_mm_per_page_point"]],
+                "evidence": {"page": page, "page_bbox": tuple(query["title_bbox"]) if query.get("title_bbox")
+                             else plan["figure_bbox"]}})
         skip = None
         if sent + _crop_count(plan) > max_crops:
             skip = f"1 頁で送る切り出しの上限（{max_crops}）を超える"
@@ -427,7 +652,8 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
         reading = await figure_reading.read_section_async(
             pdf_path, page, plan["figure_bbox"], plan["grid_crops"], visual_reader=visual_reader,
             mm_per_page_point=plan["mm_per_page_point"], words=words, rotation=plan["rotation"],
-            scale_confirmed=plan["scale_confirmed"], figure_kind=plan["kind"])
+            scale_confirmed=plan["scale_confirmed"], figure_kind=plan["kind"],
+            unconfirmed_reason=plan.get("unconfirmed_reason", "scale_from_other_figure"))
         entry.update(status="read", grid_status=reading["grids"])
         if reading.get("scale_basis") == "ai_scale_cues":
             # 図の中の通りから縮尺が決まらず、AI の手がかりをコードが照合して決めた（板 T-P1 の (3)）
@@ -696,6 +922,9 @@ QUESTION_REASONS = {
     "scale_unknown": "縮尺が分からず寸法を出せない",
     "scale_from_other_figure": "縮尺を同じ頁のほかの断面の図から借りた（寸法は推奨）",
     "scale_from_cue": "縮尺を図の縮尺の文字・寸法の文字から仮に決めた（寸法は推奨）",
+    "scale_from_title": "縮尺を図の題の縮尺の文字から仮に決めた（通りの寸法で確かめられない・寸法は仮）",
+    "scale_from_title_block": "縮尺を表題欄の縮尺から仮に置いた（図の中に手がかりが無い・寸法は仮）",
+    "scale_conflict": "図の題の縮尺と通りの寸法が合わない（図面の質疑・寸法は仮）",
     "not_measured": "形を挙げたが寸法を答えなかった",
     "invalid_bbox": "答えた枠が画像の外",
     "invalid_crop": "通りの切り出しを作れない",
