@@ -281,6 +281,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("beam_end_trim.extend_short_ends",),
                       ("test_beam_end_trim.py", "test_label_anchored_extraction.py"),
                       found_in="実務の構造図一式（4 階建て）の基礎伏図"),
+    DrawingConvention(62, '鉄骨の柱の下の RC の台は、基礎伏図に符号も寸法も書かれず、黒い縁と灰色の塗りの四角だけで描かれることがある。柱の符号の図ではその交点は鉄骨の柱（SC1 など）の符号になり、台の大きさは柱の符号の表にも無い', True,
+                      ("pedestal_fills.pedestal_column", "pedestal_fills.pedestal_extent", "lowest_column._decide_pedestal"),
+                      ("test_pedestal_fills.py", "test_pedestal_columns.py", "test_label_anchored_extraction.py"),
+                      found_in="実務の構造図一式（4 階建て）の基礎伏図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

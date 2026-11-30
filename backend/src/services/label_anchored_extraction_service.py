@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import math
 import re
@@ -38,6 +39,7 @@ from src.services.drawing_text_reading import (
     WORD_PUNCT, odd_symbol_form, split_top_value, strip_brackets, symbol_word,
 )
 from src.services.beam_end_trim import extend_short_ends, trim_dangling_ends
+from src.services.pedestal_fills import pedestal_column
 from src.services.member_schedule_service import STEEL_TYPE, is_small_beam_symbol, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
@@ -877,6 +879,26 @@ class LabelAnchoredExtractionService:
         seen_columns: set[tuple[str, str]] = set()
         steel_columns: list[str] = []
         steel_symbols = steel_symbols or set()
+        # 鉄骨の柱の交点に塗りの四角（寸法の書き込みが無い RC の台）があれば、図から計った大きさの台として足す（ER-DRW-39）
+        pedestals_added: list[str] = []
+        page_image: list[Any] = []
+
+        def add_pedestal(gx: GridLine, gy: GridLine, mark: str) -> bool:
+            if not page_image:
+                try:
+                    from PIL import Image
+                    page_image.append(Image.open(io.BytesIO(page_png)).convert("L"))
+                except Exception:      # 画像を開けない頁は台を計らない（今までどおり鉄骨の柱として外すだけ）
+                    page_image.append(None)
+            if page_image[0] is None:
+                return False
+            column = pedestal_column(page_image[0], image_size, gx, gy, mark, mm_per_pixel)
+            if column is None:
+                return False
+            columns.append(column)
+            pedestals_added.append(column["grid_location"])
+            return True
+
         # AI が答えた柱のうち、通り芯の名前がこの頁の通り芯に無く柱にしなかった物（C0 (3)。黙って捨てない）
         columns_off_grid: list[str] = []
         columns_out_of_zone: list[str] = []
@@ -898,8 +920,9 @@ class LabelAnchoredExtractionService:
             half = 0.006
             mark = column_mark(column_marks, gx.label, gy.label)
             if mark and normalize_symbol(mark) in steel_symbols:
-                # 柱の符号の図で鉄骨の柱になっている交点。型枠の対象外（件数と符号を返す）
+                # 柱の符号の図で鉄骨の柱になっている交点。型枠の対象外（件数と符号を返す）。下に RC の台があれば台を足す
                 steel_columns.append(mark)
+                add_pedestal(gx, gy, mark)
                 continue
             columns.append({
                 "type": "COL", "name": mark or UNNAMED_COLUMN, "width": None, "depth": None, "height": None,
@@ -969,8 +992,11 @@ class LabelAnchoredExtractionService:
                 continue        # 拾う工区の外の交点（読まなかった。columns_skipped に数えた交点と同じ所）
             mark = column_marks[key]
             if normalize_symbol(mark) in steel_symbols:
-                # 鉄骨の柱は AI に柱として答えさせていない（読み落としではない）。型枠の対象外として数える
+                # 鉄骨の柱は AI に柱として答えさせていない（読み落としではない）。型枠の対象外として数える。下に RC の台が
+                # あれば台を足す（台のある交点は、梁の両端を決める支えの交点に入れる）
                 steel_columns.append(mark)
+                if add_pedestal(gx, gy, mark):
+                    seen_columns.add((gx.label, gy.label))
             else:
                 columns_only_in_key.append(f"{gx.label}-{gy.label}")
         columns_off_grid = sorted(set(columns_off_grid))     # 同じ交点の名前の 2 つ目の答えは数えない
@@ -1297,6 +1323,8 @@ class LabelAnchoredExtractionService:
             "columns_without_symbol": len(unnamed_columns), "columns_without_symbol_at": unnamed_columns[:50],
             "column_key_used": bool(column_marks),
             "steel_columns": len(steel_columns), "steel_column_symbols": sorted(set(steel_columns)),
+            # 鉄骨の柱の下に塗りの四角があり、図から計った大きさの RC の台として足した交点（ER-DRW-39・寸法は仮）
+            "pedestals_added": {"count": len(pedestals_added), "at": pedestals_added[:MAX_LISTED]},
             "columns_only_in_key": len(columns_only_in_key), "columns_only_in_key_at": columns_only_in_key[:50],
             "columns_named_by_label": len(column_labels),
             "column_name_conflicts": column_name_conflicts[:MAX_LISTED],

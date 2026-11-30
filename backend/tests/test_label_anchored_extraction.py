@@ -997,6 +997,33 @@ class TestColumnKey:
         assert (reading["steel_columns"], reading["steel_column_symbols"]) == (1, ["SC1"])
         assert (reading["columns_only_in_key"], reading["columns_only_in_key_at"]) == (1, ["X2-Y2"])
 
+    async def test_filled_square_under_a_steel_column_becomes_a_pedestal(self, monkeypatch):
+        """鉄骨の柱の交点に塗りの四角があれば、図から計った台の柱を足す（ER-DRW-39）。AI が答えた交点と、符号の図だけの
+        交点の両方。四角の無い交点は今までどおり外すだけ"""
+        import src.services.label_anchored_extraction_service as extraction
+        from src.services.pedestal_fills import PEDESTAL_ROLE
+
+        def fake_pedestal(image, size, gx, gy, mark, mm_per_pixel):
+            if (gx.label, gy.label) not in {("X3", "Y1"), ("X2", "Y1")}:
+                return None
+            return {"type": "COL", "name": f"{mark}の台", "width": 0.81, "depth": 0.81, "height": None,
+                    "grid_x": gx.label, "grid_y": gy.label, "grid_location": f"{gx.label}-{gy.label}",
+                    "_x": gx.position, "_y": gy.position, "confidence": 0.4, "bbox_2d": [0, 0, 0.01, 0.01],
+                    "properties": {"column_role": PEDESTAL_ROLE},
+                    "input_evidence": {"source_text": "台", "unresolved_fields": [], "placement": {}}}
+
+        monkeypatch.setattr(extraction, "pedestal_column", fake_pedestal)
+        marks = {"X1/Y1": "C1", "X3/Y1": "SC1", "X1/Y2": "C1", "X2/Y1": "SC1", "X2/Y2": "SC1"}
+        result = await _extract(FakeAI(), column_marks=marks, steel_symbols={"SC1"})
+        pedestals = sorted(c["grid_location"] for c in result["members"]
+                           if c["type"] == "COL" and (c.get("properties") or {}).get("column_role") == PEDESTAL_ROLE)
+        assert pedestals == ["X2-Y1", "X3-Y1"]
+        reading = result["label_reading"]
+        assert reading["steel_columns"] == 3, "鉄骨の柱の数え方は変えない（台は別に数える）"
+        assert reading["pedestals_added"]["count"] == 2
+        assert sorted(reading["pedestals_added"]["at"]) == ["X2-Y1", "X3-Y1"]
+        assert reading["columns_only_in_key"] == 0
+
     def test_warnings_tell_what_to_check(self):
         base = {"columns_without_symbol": 2, "columns_without_symbol_at": ["X1-Y2", "X3-Y2"]}
         without_key = ImportPipelineService._label_reading_warnings({**base, "column_key_used": False})

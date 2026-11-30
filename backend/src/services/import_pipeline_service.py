@@ -542,6 +542,55 @@ class ImportPipelineService:
         return 0.0, True
 
     @staticmethod
+    def _fit_pedestals(members: list) -> int:
+        """台の柱（properties.column_role＝pedestal・読取が図から計って足した物）の高さと中心の高さを、同じ頁で取り付く
+        基礎梁の一番高い天端〜一番低い下端にする（pedestal_extent・ER-DRW-39）。天端の決まらない梁は使わない。
+
+        取り付く基礎梁が無い台は高さを 0（未入力）にし、要確認の理由に書く（階の高さの既定のまま基礎柱を数えない）。
+        登録前の部材（ORM）を書き換え、値の契約を作り直す。戻り値は高さを決めた台の数。"""
+        from src.services.pedestal_fills import PEDESTAL_ROLE, PEDESTAL_RULE, pedestal_extent
+
+        pedestals = [m for m in members if m.type == "COL" and (m.properties or {}).get("column_role") == PEDESTAL_ROLE]
+        if not pedestals:
+            return 0
+        beams = []
+        for m in members:
+            extracted = m.ai_extracted if isinstance(m.ai_extracted, dict) else {}
+            if m.type != "FGB" or not m.height or extracted.get("level_source") in (None, "unresolved"):
+                continue
+            w, d, h = float(m.width or 0), float(m.depth or 0), float(m.height)
+            x, y, z = float(m.pos_x or 0), float(m.pos_y or 0), float(m.pos_z or 0)
+            beams.append((x - w / 2, x + w / 2, y - d / 2, y + d / 2, z - h / 2, z + h / 2))
+        fitted = 0
+        for m in pedestals:
+            w, d = float(m.width or 0), float(m.depth or 0)
+            x, y = float(m.pos_x or 0), float(m.pos_y or 0)
+            extent = pedestal_extent((x - w / 2, x + w / 2, y - d / 2, y + d / 2), beams)
+            extracted = dict(m.ai_extracted or {})
+            evidence = dict(extracted.get("input_evidence") or {})
+            pedestal = dict(evidence.get("pedestal") or {})
+            derived = dict(extracted.get("derived") or {})
+            if extent is None or extent[0] - extent[1] <= 0.001:
+                m.height = 0.0
+                pedestal["extent"] = "no_foundation_beam"
+                extracted["height_source"] = "missing"
+                m.review_reason = ((m.review_reason or "") + "。台に取り付く基礎梁（天端の決まった物）が無く、"
+                                   "台の高さを決められません")[:255]
+            else:
+                top, bottom = extent
+                m.height, m.pos_z = round(top - bottom, 6), round((top + bottom) / 2, 6)
+                pedestal.update({"extent": "foundation_beams", "top_m": round(top, 4), "bottom_m": round(bottom, 4)})
+                extracted.update({"height_source": "pedestal_beams", "level_source": "pedestal_beams"})
+                fitted += 1
+            pedestal["rule"] = PEDESTAL_RULE
+            derived.update({"height": m.height, "pos_z": m.pos_z})
+            evidence["pedestal"] = pedestal
+            extracted.update({"input_evidence": evidence, "derived": derived})
+            m.ai_extracted = extracted
+            m.properties = with_import_contract(m)
+        return fitted
+
+    @staticmethod
     def _resolve_member_level(evidence: dict, height: float) -> tuple[float, str]:
         """意味の分かるFL相対値だけを中心Zへ写す。未知の0を原図の0と混同しない。"""
         level = evidence.get("level") or {}
@@ -1753,6 +1802,8 @@ class ImportPipelineService:
                 db.add(new_member)
                 new_members.append(new_member)
 
+            # 鉄骨の柱の下の RC の台（ER-DRW-39）: 高さを、同じ頁の取り付く基礎梁の一番高い天端〜一番低い下端にする
+            ImportPipelineService._fit_pedestals(new_members)
             await db.flush()
             logger.info(f"Inserted {len(new_members)} members to DB")
 

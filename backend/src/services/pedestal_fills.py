@@ -1,6 +1,8 @@
 """伏図の塗りの四角（寸法の書き込みが無い RC の台）を頁の画像から計る（板 T-D2 の (1)・判断表 ER-DRW-08 の「鉄骨の柱の下の台は外さない」の続き）。
 
-取込への組み込み（鉄骨の柱の交点で台を基礎柱として足し、上端・下端を取り付く基礎梁の天端・下端にする）は次の回。
+取込への組み込み: 符号の一覧を使う読取が、鉄骨の柱の交点でこの四角を計り、台の柱（pedestal_column・properties.column_role
+＝pedestal）を足す。取込は台の上端・下端を、取り付く基礎梁の一番高い天端・一番低い下端にする（pedestal_extent）。計算は
+台の全部を基礎柱として数える（lowest_column._decide_pedestal・ER-COL-05 の下端の決めと同じ）。
 
 基礎伏図は、RC の柱・台の断面を「黒い縁と灰色の塗りの四角」で描く。鉄骨の柱（SC1 など）の下の RC の台は、符号も寸法も
 書かれずに四角だけで描かれることがある（岐阜薬科大学の 37 頁・XA3a 通り。台の大きさは柱の符号の表にも無い）。
@@ -108,3 +110,67 @@ def measure_fill(image: Any, center_px: tuple[float, float], mm_per_pixel: float
         "fill_ratio": round(ratio, 2),
         "edges_px": [round(edges[name], 1) for name in ("left", "right", "up", "down")],
     }
+
+
+PEDESTAL_ROLE = "pedestal"
+PEDESTAL_RULE = "ER-DRW-39"
+
+
+def pedestal_column(image: Any, image_size: tuple[int, int], gx: Any, gy: Any, mark: str,
+                    mm_per_pixel: float) -> dict[str, Any] | None:
+    """鉄骨の柱の交点（通り芯 gx・gy・画素は image_size の座標）に塗りの四角があれば、台の柱の部材の形（読取の dict）を返す。
+
+    寸法は図から計った値で、図面の書き込みではないので「仮」（要確認の理由と、計った値を input_evidence に残す）。
+    高さは取込が取り付く基礎梁から決める（pedestal_extent）。画像の大きさが image_size と違えば画素の座標を合わせる"""
+    width_px, height_px = image_size
+    if not width_px or not height_px:
+        return None
+    sx, sy = image.size[0] / width_px, image.size[1] / height_px
+    if sx <= 0 or abs(sx - sy) > 0.01 * sx:
+        return None             # 縦横の比が違う画像（別の頁の画像）では計らない
+    fill = measure_fill(image, (gx.pixel * sx, gy.pixel * sy), mm_per_pixel / sx)
+    if fill is None:
+        return None
+    half = 0.006
+    location = f"{gx.label}-{gy.label}"
+    size = f"{fill['width_m']:.2f}×{fill['depth_m']:.2f}m"
+    return {
+        "type": "COL", "name": f"{mark}の台", "width": fill["width_m"], "depth": fill["depth_m"], "height": None,
+        "grid_x": gx.label, "grid_y": gy.label, "grid_location": location,
+        "_x": gx.position, "_y": gy.position, "confidence": 0.4,
+        "bbox_2d": [max(0.0, gx.pixel / width_px - half), max(0.0, gy.pixel / height_px - half),
+                    min(1.0, gx.pixel / width_px + half), min(1.0, gy.pixel / height_px + half)],
+        "properties": {"column_role": PEDESTAL_ROLE},
+        "_input_review_reason": (f"鉄骨の柱 {mark} の下の RC の台を、寸法の書き込みが無いので図から計った {size} で"
+                                 "置きました（仮）。台の大きさと高さを確かめてください"),
+        "input_evidence": {
+            "source_text": f"{mark}（鉄骨の柱）の下の塗りの四角（図から計った {size}）",
+            "unresolved_fields": [],
+            "placement": {"grid_x": gx.label, "grid_y": gy.label},
+            "pedestal": {"rule": PEDESTAL_RULE, "steel_mark": mark, "measured": True,
+                         "width_m": fill["width_m"], "depth_m": fill["depth_m"], "fill_ratio": fill["fill_ratio"],
+                         "center_offset_mm": [round((fill["center_px"][0] / sx - gx.pixel) * mm_per_pixel),
+                                              round((fill["center_px"][1] / sy - gy.pixel) * mm_per_pixel)]},
+        },
+    }
+
+
+def pedestal_extent(box: tuple[float, float, float, float],
+                    beams: list[tuple[float, float, float, float, float, float]],
+                    reach: float = 0.0025) -> tuple[float, float] | None:
+    """台の平面の箱 (x0, x1, y0, y1) に接する基礎梁の箱 (x0, x1, y0, y1, z0, z1) から、台の (上端, 下端) を返す。
+
+    上端は取り付く基礎梁の一番高い天端、下端は一番低い下端（ER-COL-05 の「接する基礎梁の一番低い下端」と同じ。独立基礎が
+    あれば計算が基礎柱の下端を独立基礎の上面に直す）。接する基礎梁が無い・高さの無い梁だけの時は None（高さを決めない）"""
+    x0, x1, y0, y1 = box
+    tops, bottoms = [], []
+    for bx0, bx1, by0, by1, bz0, bz1 in beams:
+        if bz1 - bz0 <= 1e-6:
+            continue
+        if bx0 > x1 + reach or bx1 < x0 - reach or by0 > y1 + reach or by1 < y0 - reach:
+            continue
+        tops.append(bz1)
+        bottoms.append(bz0)
+    if not tops:
+        return None
+    return max(tops), min(bottoms)

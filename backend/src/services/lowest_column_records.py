@@ -112,6 +112,7 @@ async def load_placement(db: AsyncSession, project_id: UUID, frozen: set | None 
             bottom_face_policy=row["bottom_face_policy"],
             is_upstand=watch_fill.get("part") == "upstand",
             is_equipment=row["location_type"] == "EQUIPMENT_FOUNDATION",
+            is_pedestal=row["type"] == "COL" and props.get("column_role") == "pedestal",
             is_base_candidate=member_id in candidate_ids, footprint=footprint))
         if frozen is not None and row["is_frozen"]:
             frozen.add(member_id)

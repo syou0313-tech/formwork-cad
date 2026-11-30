@@ -100,6 +100,7 @@ class PlacementMember:
     is_upstand: bool = False          # 見張りで作った増打ち（基礎梁の種類）。基礎梁上面を上げない
     is_base_candidate: bool = False   # 未回答の底盤の候補（base_slab_candidates と同じ条件）
     is_equipment: bool = False        # 設備基礎（区分 EQUIPMENT_FOUNDATION）。柱の下の基礎にしない（2026-11-22）
+    is_pedestal: bool = False         # 鉄骨の柱の下の RC の台（部材の properties.column_role＝pedestal・ER-DRW-39）
     footprint: Any = field(default=None, compare=False, hash=False, repr=False)
 
     @property
@@ -377,6 +378,31 @@ def _decide_one(column, columns, others, setting, choice, lowest_floors, column_
                 question={"kind": "peers", "text": "基礎梁・基礎・梁・床板のどれも接していません"})
 
 
+def _decide_pedestal(c: PlacementMember, others: list, setting: str) -> ColumnDecision:
+    """鉄骨の柱の下の RC の台（ER-DRW-39）。上に RC の柱が無いので、最下階の柱の分は無く、台の全部が基礎柱。
+
+    台の上端は取込で決めた天端（取り付く基礎梁の一番高い天端）。下端は基礎柱と同じ決め（独立基礎があればその上面・
+    無ければ接する基礎梁の一番低い下端・_foundation_column）。基礎梁が接しない台と、基礎柱を数えない設定では基礎柱を作らず、
+    台そのものの高さのまま（下端を動かさない）。"""
+    def done(state, reason, foundation=None):
+        return ColumnDecision(c.id, "pedestal", state, c.z0, c.z0, reason, None, foundation)
+
+    fgb = [m for m in others if m.type == "FGB" and not m.is_upstand and _plan_touch(c, m)]
+    if not fgb:
+        return done("none", "鉄骨の柱の下の台（取り付く基礎梁が無い・台の高さのまま）")
+    if setting != LOWEST_COLUMN_STANDARD:
+        return done("same", "鉄骨の柱の下の台（基礎柱を数えない設定・台の高さのまま）")
+    ftg = [m for m in others if m.type == "FND" and not m.is_equipment and m.z1 <= c.z1 + REACH and _plan_touch(c, m)]
+    base = [m for m in others if m.type in _BASE_SLAB_TYPES and m.bottom_face_policy == BASE_SLAB_POLICY
+            and _plan_overlap(c, m)]
+    foundation = _foundation_column(c, c.z1, fgb, ftg, base)
+    if foundation is None:
+        return done("same", "鉄骨の柱の下の台（基礎柱の区間が無い・台の高さのまま）")
+    # 最下階の柱の分は 0（下端＝台の上端）。立体の下端は基礎柱の下端（solid_bottom）
+    return ColumnDecision(c.id, "pedestal", "same", c.z0, c.z1,
+                          "鉄骨の柱の下の RC の台（全部を基礎柱・ER-DRW-39）", foundation.question, foundation)
+
+
 def decide_columns(members: Iterable[PlacementMember], setting: str | None = None,
                    choices: Mapping[str, str | Iterable[str]] | None = None) -> dict[str, ColumnDecision]:
     """案件の部材から、柱ごとの決めを返す（柱でない部材は返さない）。
@@ -386,10 +412,14 @@ def decide_columns(members: Iterable[PlacementMember], setting: str | None = Non
     members = list(members)
     setting = setting if setting in LOWEST_COLUMN_CHOICES else LOWEST_COLUMN_STANDARD
     choices = choices or {}
-    columns = [m for m in members if m.type == "COL"]
-    if not columns:
-        return {}
+    pedestals = [m for m in members if m.type == "COL" and m.is_pedestal]
+    columns = [m for m in members if m.type == "COL" and not m.is_pedestal]
     others = [m for m in members if m.type != "COL"]
+    # 台は柱の階の数え（一番低い階・柱のある階）に入れない（基礎の階に柱があると、基礎梁が「間に柱のある階」の向こうに
+    # なり、1 階の柱が延びなくなる）。台の決めは台だけで決まる（_decide_pedestal）
+    pedestal_decisions = {p.id: _decide_pedestal(p, others, setting) for p in pedestals}
+    if not columns:
+        return pedestal_decisions
     low = min(c.floor_elevation for c in columns)
     lowest_floors = {c.floor_name for c in columns if c.floor_elevation == low}
     column_floors = {(c.floor_elevation, c.floor_name) for c in columns}
@@ -417,6 +447,7 @@ def decide_columns(members: Iterable[PlacementMember], setting: str | None = Non
             question = {**question, "note": "量の分からない疑い（同じ階に延ばした柱が無い）"}
         decisions[member_id] = ColumnDecision(decision.member_id, decision.kind, decision.state, decision.original_bottom,
                                               decision.bottom, decision.reason, question, decision.foundation_column)
+    decisions.update(pedestal_decisions)
     return decisions
 
 
