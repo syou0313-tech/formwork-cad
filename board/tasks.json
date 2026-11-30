@@ -2191,14 +2191,14 @@
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S2 土台（通り芯 → 工区 → 階と高さの基準・注記・凡例）",
-   "purpose": "決定 30 の S2 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S2 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S2 の手（2-1・2-2・2-3・2-4・2-5・2-6・2-7・2-8・2-9・2-10・2-10b・2-11・2-11b・2-12・2-13・15 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D2・D4・D6・D7・D9・D13・D14・D16・D20・D23・D24・D28・D29・D30・D33・D40・D41）を読む",
+    "(1) steps.json の S2 の手（2-1・2-2・2-3・2-4・2-5・2-6・2-7・2-8・2-9・2-10・2-10b・2-11・2-11b・2-12・2-13・2-門・16 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D2・D4・D6・D7・D9・D13・D14・D16・D20・D23・D24・D28・D29・D30・D33・D38・D40・D41・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q3・Q4・Q13・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S2.txt の 2 行目に「測定: 通り芯の名前の並びが連続 x／y・工区が人に確かめられている x／y・範囲外の図に印 x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S2 の全部の手（15 手）が試験つきで入り、出口（通り芯の名前の並びが連続／工区が人に確かめられている／範囲外の図に印）の数が 2 棟で出る",
+   "done_criteria": "S2 の全部の手（16 手）が試験つきで入り、出口（通り芯の名前の並びが連続／工区が人に確かめられている／範囲外の図に印）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2212,21 +2212,21 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
    "order": 2.20502,
-   "updated": "2026-12-01 設計書 v2.45 に合わせた"
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S3",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S3 リスト（と注記の既定の部材）",
-   "purpose": "決定 30 の S3 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S3 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S3 の手（3-1・3-2・3-3・3-4・3-5・3-6・3-7・3-8・3-9・9 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D8・D9・D13・D14・D16・D34・D35・D42）を読む",
+    "(1) steps.json の S3 の手（3-1・3-2・3-3・3-4・3-5・3-6・3-7・3-8・3-9・3-門・10 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D8・D9・D13・D14・D16・D20・D34・D35・D38・D42・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q5・Q6・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S3.txt の 2 行目に「測定: 伏図の符号が全部リストか既定の部材にある x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S3 の全部の手（9 手）が試験つきで入り、出口（伏図の符号が全部リストか既定の部材にある）の数が 2 棟で出る",
+   "done_criteria": "S3 の全部の手（10 手）が試験つきで入り、出口（伏図の符号が全部リストか既定の部材にある）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2239,21 +2239,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S3",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.2050300000000003
+   "order": 2.2050300000000003,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S4",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S4 符号（階ごと・並列）",
-   "purpose": "決定 30 の S4 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S4 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S4 の手（4-0・4-1・4-2・4-3・4-4・4-5・6 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D8・D9・D10・D11・D13・D14・D16・D43）を読む",
-    "(2) 手ごとに試験を先に書いてから作る。AI は Q7 だけ（答えの後は after.json）",
+    "(1) steps.json の S4 の手（4-0・4-1・4-2・4-3・4-4・4-5・4-門・7 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D8・D9・D10・D11・D13・D14・D16・D20・D38・D43・D55）を読む",
+    "(2) 手ごとに試験を先に書いてから作る。AI は Q7・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S4.txt の 2 行目に「測定: 符号ごとに通り芯の区間が 1 つ x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S4 の全部の手（6 手）が試験つきで入り、出口（符号ごとに通り芯の区間が 1 つ）の数が 2 棟で出る",
+   "done_criteria": "S4 の全部の手（7 手）が試験つきで入り、出口（符号ごとに通り芯の区間が 1 つ）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2266,21 +2267,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S4",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20504
+   "order": 2.20504,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S5",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S5 支え（基礎 → 柱）",
-   "purpose": "決定 30 の S5 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S5 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S5 の手（5-1・5-2・5-3・5-4・5-5・5 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D9・D10・D14・D15・D16・D38・D45）を読む",
-    "(2) 手ごとに試験を先に書いてから作る。AI は Q8 だけ（答えの後は after.json）",
+    "(1) steps.json の S5 の手（5-1・5-2・5-3・5-4・5-5・5-門・6 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D9・D10・D14・D15・D16・D20・D38・D45・D55）を読む",
+    "(2) 手ごとに試験を先に書いてから作る。AI は Q8・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S5.txt の 2 行目に「測定: 梁の両端に支えがある x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S5 の全部の手（5 手）が試験つきで入り、出口（梁の両端に支えがある）の数が 2 棟で出る",
+   "done_criteria": "S5 の全部の手（6 手）が試験つきで入り、出口（梁の両端に支えがある）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2293,21 +2295,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S5",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20505
+   "order": 2.20505,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S6",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S6 部材の形（梁 → 床 → 壁）",
-   "purpose": "決定 30 の S6 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S6 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S6 の手（6-0・6-1・6-2・6-3・6-4・6-5・6-6・6-7・6-8a・6-8b・6-8・6-9・6-9a・6-9b・6-10・15 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D8・D9・D10・D13・D14・D16・D17・D35・D36・D38・D40・D41・D42・D44・D46・D47・D48・D49・D50）を読む",
-    "(2) 手ごとに試験を先に書いてから作る。AI は Q9・Q14 だけ（答えの後は after.json）",
+    "(1) steps.json の S6 の手（6-0・6-1・6-2・6-3・6-4・6-5・6-6・6-7・6-8a・6-8b・6-8・6-9・6-9a・6-9b・6-10・6-門・16 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D8・D9・D10・D13・D14・D16・D17・D20・D35・D36・D38・D40・D41・D42・D44・D46・D47・D48・D49・D50・D55）を読む",
+    "(2) 手ごとに試験を先に書いてから作る。AI は Q9・Q14・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S6.txt の 2 行目に「測定: 線の長さと寸法の文字が 20 mm 以内 x／y・全部の面の辺に接する物がある x／y・平面図の建具の記号の数＝建具表の個数 x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S6 の全部の手（15 手）が試験つきで入り、出口（線の長さと寸法の文字が 20 mm 以内／全部の面の辺に接する物がある／平面図の建具の記号の数＝建具表の個数）の数が 2 棟で出る",
+   "done_criteria": "S6 の全部の手（16 手）が試験つきで入り、出口（線の長さと寸法の文字が 20 mm 以内／全部の面の辺に接する物がある／平面図の建具の記号の数＝建具表の個数）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2320,21 +2323,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S6",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20506
+   "order": 2.20506,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S7",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S7 高さ",
-   "purpose": "決定 30 の S7 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S7 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S7 の手（7-1・7-2・7-3・7-4・7-5・5 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D9・D10・D14・D16・D36・D38・D51）を読む",
+    "(1) steps.json の S7 の手（7-1・7-2・7-3・7-4・7-5・7-門・6 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D5・D6・D9・D10・D14・D16・D20・D36・D38・D51・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q10・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S7.txt の 2 行目に「測定: せい＝リストのせい x／y・同じ辺に梁の側面と段差の立ち上がりが両方付いていない x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S7 の全部の手（5 手）が試験つきで入り、出口（せい＝リストのせい／同じ辺に梁の側面と段差の立ち上がりが両方付いていない）の数が 2 棟で出る",
+   "done_criteria": "S7 の全部の手（6 手）が試験つきで入り、出口（せい＝リストのせい／同じ辺に梁の側面と段差の立ち上がりが両方付いていない）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2347,21 +2351,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S7",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20507
+   "order": 2.20507,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S8",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S8 突き合わせ",
-   "purpose": "決定 30 の S8 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S8 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S8 の手（8-1・8-2・8-3・8-4・8-5・5 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D9・D10・D16・D29）を読む",
+    "(1) steps.json の S8 の手（8-1・8-2・8-3・8-4・8-5・8-門・6 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D9・D10・D16・D20・D29・D38・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S8.txt の 2 行目に「測定: 黙って落ちる物 0 x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S8 の全部の手（5 手）が試験つきで入り、出口（黙って落ちる物 0）の数が 2 棟で出る",
+   "done_criteria": "S8 の全部の手（6 手）が試験つきで入り、出口（黙って落ちる物 0）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2374,21 +2379,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S8",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20508
+   "order": 2.20508,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S9",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S9 検算",
-   "purpose": "決定 30 の S9 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S9 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S9 の手（9-1・9-2・9-2b・9-3・9-4・5 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D9・D14・D16・D18・D36・D52）を読む",
+    "(1) steps.json の S9 の手（9-1・9-2・9-2b・9-3・9-4・9-門・6 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D9・D14・D16・D18・D20・D36・D38・D52・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q11・Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S9.txt の 2 行目に「測定: 合わない所 0 か、人へ x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S9 の全部の手（5 手）が試験つきで入り、出口（合わない所 0 か、人へ）の数が 2 棟で出る",
+   "done_criteria": "S9 の全部の手（6 手）が試験つきで入り、出口（合わない所 0 か、人へ）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2401,21 +2407,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S9",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20509
+   "order": 2.20509,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S10",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S10 人への質問",
-   "purpose": "決定 30 の S10 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S10 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S10 の手（10-1・10-2・10-3・3 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D3・D9・D19・D20・D32）を読む",
-    "(2) 手ごとに試験を先に書いてから作る。AI を呼ばない",
+    "(1) steps.json の S10 の手（10-1・10-2・10-3・10-門・4 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D3・D6・D9・D16・D19・D20・D32・D38・D55）を読む",
+    "(2) 手ごとに試験を先に書いてから作る。AI は Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S10.txt の 2 行目に「測定: 仮の件数が決めた件数以下 x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S10 の全部の手（3 手）が試験つきで入り、出口（仮の件数が決めた件数以下）の数が 2 棟で出る",
+   "done_criteria": "S10 の全部の手（4 手）が試験つきで入り、出口（仮の件数が決めた件数以下）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2428,21 +2435,22 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S10",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.2051000000000003
+   "order": 2.2051000000000003,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   },
   {
    "id": "T-V2-S11",
    "lane": "trunk",
    "priority": "P0",
    "title": "読取のハーネス v2: S11 計算と帳票",
-   "purpose": "決定 30 の S11 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
+   "purpose": "決定 30 の S11 の段。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・after.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。手拾いには証明の 4 欄を付ける（D50）。段の最後には出口の門（D55）を作り、出口の条件を数で測って、割合が低ければ次の段へ進めない。AI に聞く所は prompts/ の型だけを使い、答えを受けた後は after.json の手順どおりに動かす（D14・D54）。今の製品のフロント・API の形に合わせて決まりを曲げない（つなぎ方は後で決め直す）。",
    "steps": [
-    "(1) steps.json の S11 の手（11-1・11-1b・11-2・11-2b・11-3・5 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D16・D20・D38・D39・D50・D53）を読む",
+    "(1) steps.json の S11 の手（11-1・11-1b・11-2・11-2b・11-3・11-門・6 手）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い、当てる決まり（D6・D16・D20・D38・D39・D50・D53・D55）を読む",
     "(2) 手ごとに試験を先に書いてから作る。AI は Q12 だけ（答えの後は after.json）",
     "(3) 手元の試験の案件 2 棟で流し、この段の出口の数を記録する（合っているかは門が測る）",
     "済んだら board-done-T-V2-S11.txt の 2 行目に「測定: 部材ごとの期待値と照らせる形で出る x／y・手拾いの全部に証明の 4 欄がある x／y・社内向けと提出用の数量の合計が一致 x／y・AI に聞いた回数 x・手拾い x」"
    ],
-   "done_criteria": "S11 の全部の手（5 手）が試験つきで入り、出口（部材ごとの期待値と照らせる形で出る／手拾いの全部に証明の 4 欄がある／社内向けと提出用の数量の合計が一致）の数が 2 棟で出る",
+   "done_criteria": "S11 の全部の手（6 手）が試験つきで入り、出口（部材ごとの期待値と照らせる形で出る／手拾いの全部に証明の 4 欄がある／社内向けと提出用の数量の合計が一致）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
    "files": [],
    "deps": [
@@ -2455,7 +2463,8 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S11",
    "added": "資料作りの会話（設計書 v2.45）",
-   "order": 2.20511
+   "order": 2.20511,
+   "updated": "2026-12-01 設計書 v2.46 に合わせた"
   }
  ]
 }
