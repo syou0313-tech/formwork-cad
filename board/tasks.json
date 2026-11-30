@@ -1981,6 +1981,33 @@
    "status": "ready",
    "branch": "codex/test-speed",
    "added": "2026-11-30 秘書室（翔さんの依頼）"
+  },
+  {
+   "id": "G26",
+   "lane": "formwork-guard",
+   "priority": "P2",
+   "title": "semgrep（動かさずにコードの弱点を探す道具）を formwork-cad に当て、守りの点検に入れるかを決める",
+   "purpose": "2026-11-30 秘書室が GitHub で探した候補（semgrep/semgrep・スター 1.8 万・11-30 更新）。翔さん「並行してやってほしい」。今の守りの点検（G16 の依存と脆弱性の調べ）と重ならずに、コードの書き方の弱点（入力の検査漏れ・秘密の書き込み・危ない呼び出し）を拾えるかを試す。",
+   "steps": [
+    "(1) 隔離した場所（使い捨ての仮想環境）に semgrep を入れ、作業の枝 feat/wall-bands の先端の backend/ と frontend/src/ を、公式の既定の規則（p/default・p/python・p/typescript・p/secrets）で走らせる。ネットに出るのは規則の取得だけ・コードは外に送らない設定（--metrics=off）",
+    "(2) 指摘を重さごとに数え、本当の弱点・誤報・既に手当て済みに分ける（上位 20 件は根拠の行つき）",
+    "(3) 結論を 1 つ選ぶ: 守りの点検に入れる（どの規則・どの頻度）／入れない。入れる時は CI に足す差分の案を書く（反映は幹の T-I0 の時）",
+    "報告は ~/reports/autorun/formwork-cad/lanes/guard/G26.md。製品のコード・公開環境・DB は変えない"
+   ],
+   "done_criteria": "指摘の数と分け方、結論が報告にある",
+   "verify": "報告 G26.md があり、枝 codex/guard に記録の commit がある",
+   "files": [],
+   "deps": [
+    "G25"
+   ],
+   "conditions": [
+    4,
+    5
+   ],
+   "status": "ready",
+   "branch": "codex/guard",
+   "added": "2026-11-30 資料作りの会話（翔さん「並行してこれもやってほしい」・秘書室の候補）",
+   "order": 2.303
   }
  ]
 }
