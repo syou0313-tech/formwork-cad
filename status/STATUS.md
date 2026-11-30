@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-30 13:25:05
+見張りの最終確認: 2026-11-30 13:30:04
 
 **⚠ C ドライブの空きが 24GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | running | 30 分前 | 動いている | - | 11-30 13:19 第 2 回 | 0 件 | 門の指示（9fade38 の黄金の図の数の悪化）は既定が変わっていないので戻さないと決めて記録し、板 T-D2 の型 D-2 として支えを越えた梁の端を最後に横切った支えで止める規則 ER-DRW-… |
-| restaurant | paused | 155 時間 25 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
-| instagram | paused | 155 時間 25 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 34 分前 | 動いている | - | 11-30 13:19 第 2 回 | 0 件 | 門の指示（9fade38 の黄金の図の数の悪化）は既定が変わっていないので戻さないと決めて記録し、板 T-D2 の型 D-2 として支えを越えた梁の端を最後に横切った支えで止める規則 ER-DRW-… |
+| restaurant | paused | 155 時間 30 分前 | PAUSED の印（秘書室が止めている） | - | 11-23 23:20 第 6 回 | 0 件 | 全検証 35/35（fda1e4b）を通し、第122〜125回の分を開発用 LINE へ反映した（migration なし・件数一致・AI の形の確認 10/10）。配る画面が試験用の組み立てを指し… |
+| instagram | paused | 155 時間 30 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,12 +18,12 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-30 13:25:04
+走らせ役の最終確認: 2026-11-30 13:30:04
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-guard | empty | 4 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | G26 |
-| formwork-test-speed | running | 25 分前 | S19（報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S19.md） | S19  | S18 |
+| formwork-guard | running | 0 分前 | G27（報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G27.md） | G27  | G26 |
+| formwork-test-speed | running | 30 分前 | S19（報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S19.md） | S19  | S18 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
