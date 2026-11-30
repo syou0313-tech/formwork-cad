@@ -56,7 +56,18 @@ def test_every_measure_task_has_the_unknown_line_to_replace(kind, on):
     task = fr.PROMPTS[kind][2]
     assert prov.PLAIN_UNKNOWN_LINE in task
     changed = prov.measure_task(task, kind)
-    assert prov.PLAIN_UNKNOWN_LINE not in changed and prov.PROVISIONAL_UNKNOWN_LINE in changed
+    assert changed == task.replace(prov.PLAIN_UNKNOWN_LINE, prov.PROVISIONAL_UNKNOWN_LINE, 1)
+    assert changed.count(prov.PLAIN_UNKNOWN_LINE) == 1 and prov.PROVISIONAL_UNKNOWN_LINE in changed
+
+
+def test_provisional_2_marks_only_shapes_that_would_have_been_unknown():
+    # provisional-1 は「確かに言える時だけ false」で、迷いの無い形まで仮にした（正しく 21→7）。仮は unknown の代わりだけ
+    assert prov.VERSION == "provisional-2"
+    assert "確かに言える時だけ" not in prov.PROVISIONAL_UNKNOWN_LINE
+    assert "unknown と答えるしか無い形だけ" in prov.PROVISIONAL_UNKNOWN_LINE
+    assert "少し迷いがあっても false" in prov.PROVISIONAL_UNKNOWN_LINE
+    assert "読みにくい値" not in knowledge.PROVISIONAL_INSTRUCTION
+    assert "「分からない」と答えるしか無い形だけ" in knowledge.PROVISIONAL_INSTRUCTION
 
 
 @pytest.mark.parametrize("kind", prov.FIGURE_KINDS)
