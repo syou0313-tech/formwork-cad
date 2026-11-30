@@ -1,0 +1,250 @@
+"""読取のハーネス v2 の S1「頁の役目」（板 T-V2-S1・決定 30）。手ごと（1-1・1-2・1-4〜1-8）に、AI を呼ばずに確かめる。
+AI の型（Q2・Q12）は差し替えた偽物で、呼ぶ所と答えの確かめだけを見る。"""
+import copy
+
+import pytest
+
+from src.services.harness_v2 import s1_page_roles as s1
+
+SIZE = (1191.0, 842.0)
+
+
+def w(text, x0, y0, x1=None, y1=None, h=0.007):
+    """語（頁に対する割合）。幅は文字数から"""
+    x1 = x1 if x1 is not None else x0 + 0.006 * len(text)
+    y1 = y1 if y1 is not None else y0 + h
+    return {"text": text, "bbox_2d": [x0, y0, x1, y1]}
+
+
+def block(name=None, number="S-011", date="2026年12月", rev=None, scale="1/200"):
+    """表題欄（下の帯）: 工事名・図名の欄が左、設計年月日・縮尺が中、図面番号が右下"""
+    words = [w("工事名", 0.24, 0.923, 0.254, 0.929), w("図", 0.24, 0.948, 0.245, 0.955), w("名", 0.249, 0.948, 0.254, 0.955),
+             w("（仮称）何々建設工事", 0.269, 0.927, 0.393, 0.938, h=0.011),
+             w("設計年月日", 0.425, 0.923, 0.448, 0.929), w("縮尺", 0.425, 0.948, 0.435, 0.955),
+             w("図面分類番号", 0.891, 0.923, 0.93, 0.9295), w("図面番号", 0.936, 0.923, 0.955, 0.9295),
+             w("ファイル番号", 0.891, 0.948, 0.93, 0.954)]
+    if name:
+        words.append(w(name, 0.315, 0.951, None, 0.964, h=0.013))
+    if number:
+        words.append(w(number, 0.948, 0.940, None, 0.951, h=0.011))
+    if date:
+        words.append(w(date, 0.45, 0.936, 0.473, 0.942))
+    if scale:
+        words.append(w(scale, 0.446, 0.954, 0.458, 0.961))
+    if rev:
+        words += [w("改訂", 0.60, 0.923, 0.615, 0.9295), w(rev, 0.60, 0.935, 0.61, 0.942)]
+    return words
+
+
+def members(n=6):
+    return [w(f"FG{i}", 0.1 + 0.05 * i, 0.3) for i in range(1, n + 1)]
+
+
+# ---------------------------------------------------------------- 1-1 表題欄
+def test_title_block_reads_fields_by_label():
+    title = s1.read_title_block(block(name="3階伏図"), SIZE)
+    assert title["図名"] == "3階伏図" and title["図名の出どころ"] == "表題欄"
+    assert title["図番"] == "S-011" and title["日付"] == "2026年12月" and title["縮尺の表記"] == "1/200"
+    assert title["工事名"] == "(仮称)何々建設工事"              # 値は NFKC に正規化
+
+
+def test_title_block_without_name_uses_drawing_list_then_largest_title():
+    listing = {"S-019": "軸組図（5）"}
+    title = s1.read_title_block(block(name=None, number="S-019"), SIZE, drawing_list=listing)
+    assert title["図名"] == "軸組図（5）" and title["図名の出どころ"] == "図面リスト"
+    # 表題欄が無い頁: 端の帯の中で一番大きい図名らしい文字（1-1 の ②）
+    words = [w("基礎伏図", 0.80, 0.95, h=0.02), w("A-A断面図", 0.30, 0.40, h=0.012), w("FG1", 0.2, 0.2)]
+    title = s1.read_title_block(words, SIZE)
+    assert title["図名"] == "基礎伏図" and title["図名の出どころ"] == "頁の端の一番大きい図名"
+    # どこにも無い（③）: 図名なし
+    title = s1.read_title_block([w("FG1", 0.2, 0.2), w("450", 0.3, 0.3)], SIZE)
+    assert title["図名"] is None and title["図名の出どころ"] is None
+
+
+def test_drawing_list_rows():
+    rows = [w("1", 0.044, 0.079), w("ST-", 0.054, 0.079), w("001", 0.065, 0.078), w("一般共通事項", 0.084, 0.079),
+            w("51", 0.231, 0.079), w("S-", 0.248, 0.079), w("023", 0.255, 0.078), w("PC⼤梁断面リスト（1）", 0.274, 0.078),
+            w("70", 0.231, 0.40), w("S-", 0.248, 0.40), w("101", 0.255, 0.40), w("溶媒庫", 0.274, 0.40), w("構造図", 0.30, 0.40)]
+    listing = s1.parse_drawing_list(rows, SIZE)
+    assert listing == {"ST-001": "一般共通事項", "S-023": "PC大梁断面リスト(1)", "S-101": "溶媒庫構造図"}
+
+
+# ---------------------------------------------------------------- 1-2 図名の辞書
+def test_synonym_db_has_sources_and_states():
+    db = s1.load_synonyms()
+    assert db and all(set(r) >= {"言い回し", "照らし方", "役目", "種類", "状態", "出どころの案件", "確かめた人", "日付"} for r in db)
+    assert {r["状態"] for r in db} <= {"確定", "候補"}
+    roles = {r["役目"] for r in db if r["種類"] == "図名"}
+    assert roles <= set(s1.Q2_CHOICES)
+
+
+@pytest.mark.parametrize("name, role", [
+    ("3階伏図", "床伏図・梁伏図"), ("基礎伏図", "基礎伏図"), ("R階伏図・PHR階伏図", "床伏図・梁伏図"),
+    ("2階梁スリーブ伏図", "型枠に関係しない"), ("地盤改良伏図", "型枠に関係しない"), ("柱リスト", "柱・梁・基礎リスト"),
+    ("PC大梁断面リスト（2）", "柱・梁・基礎リスト"), ("軸組図（3）", "軸組図"), ("雑詳細図（1）", "詳細図"),
+    ("構造特記仕様書（1）", "特記仕様"), ("地質想定断面図（1）", "型枠に関係しない"), ("A-A断面図", "断面図"),
+    ("1階平面図", "床伏図・梁伏図"), ("工区分け図", "工区図"),
+])
+def test_lookup_role(name, role):
+    hit = s1.lookup_role(name, s1.load_synonyms())
+    assert hit and hit["役目"] == role and hit["状態"] == "確定"
+
+
+def test_lookup_misses_unknown_names():
+    db = s1.load_synonyms()
+    assert s1.lookup_role("PC梁キープラン", db) is None
+    assert s1.lookup_role(None, db) is None
+
+
+def test_content_check_sends_mismatch_to_q2():
+    assert s1.content_check("床伏図・梁伏図", members(6))["通った"] is True
+    assert s1.content_check("床伏図・梁伏図", [w("注記の文", 0.1, 0.1)])["通った"] is False
+    assert s1.content_check("断面図", [])["通った"] is None          # 中身の形の確かめの無い役目
+    assert s1.content_check("特記仕様", [])["通った"] is None        # 文字の層の量は図面で違う（文が線で描かれる）
+
+
+def test_table_headers_are_not_the_title_block():
+    # 図面リストの頁: 表の見出し「図面名称」の右の文字を図名にしない（表題欄の見出しは固まる）
+    table = [w("通し番号", 0.032, 0.059), w("図面名称", 0.139, 0.059), w("種別番号", 0.20, 0.059)]
+    title = s1.read_title_block(table + block(name="図面リスト（2）", number="L-002"), SIZE)
+    assert title["図名"] == "図面リスト(2)" and title["図番"] == "L-002"
+
+
+def test_note_words_are_not_titles():
+    title = s1.read_title_block([w("下部地盤改良", 0.40, 0.24, h=0.012), w("FG1", 0.2, 0.2)], SIZE)
+    assert title["図名"] is None
+
+
+# ---------------------------------------------------------------- 1-4 階
+@pytest.mark.parametrize("name, floors", [
+    ("3階伏図", ["3階"]), ("基礎伏図", ["基礎"]), ("R階伏図・PHR階伏図", ["R階", "PHR階"]), ("二階床伏図", ["2階"]),
+    ("2FL伏図", ["2階"]), ("地下1階床伏図", ["B1階"]), ("屋上伏図", ["R階"]), ("梁伏図", []),
+])
+def test_floor_from_name(name, floors):
+    assert s1.floors_of(name, s1.load_synonyms()) == floors
+
+
+def test_supporting_columns_are_one_floor_below():
+    top = 4
+    assert s1.supporting_columns("3階", top) == "2階の柱（頭）"
+    assert s1.supporting_columns("基礎", top) == "1階の柱（足元）"
+    assert s1.supporting_columns("R階", top) == "4階の柱（頭）"
+    assert s1.supporting_columns("1階", top) == "基礎の柱（頭）"
+
+
+# ---------------------------------------------------------------- 1-5 版
+def test_versions_keep_newest_and_record_the_dropped():
+    pages = [{"page": 1, "図番": "S-1", "日付": "2026年10月1日", "版": None},
+             {"page": 2, "図番": "S-1", "日付": "2026年11月3日", "版": None},
+             {"page": 3, "図番": "S-2", "日付": None, "版": "A"}, {"page": 4, "図番": "S-2", "日付": None, "版": "B"},
+             {"page": 5, "図番": "S-3", "日付": None, "版": None}, {"page": 6, "図番": "S-3", "日付": None, "版": None},
+             {"page": 7, "図番": "S-4", "日付": None, "版": None}]
+    out = s1.choose_versions(pages)
+    assert out["使う"] == {2, 4, 5, 6, 7}            # 比べられない組は答えが来るまで外さない
+    assert {d["page"] for d in out["外した"]} == {1, 3}
+    assert [a["図番"] for a in out["聞く"]] == ["S-3"]
+
+
+# ---------------------------------------------------------------- 1-6 Q2・1-7 審査・1-8 記録（全体）
+def _pages():
+    return {1: block(name="基礎伏図", number="S-1") + members(),
+            2: block(name="1階伏図", number="S-2") + members(),
+            3: block(name="3階伏図", number="S-4") + members(),
+            4: block(name="PC梁キープラン", number="S-5") + members(),
+            5: [w("FG1", 0.2, 0.2), w("450", 0.3, 0.3)]}
+
+
+def test_run_without_ai_leaves_questions_and_records():
+    result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[1]["役目"] == "基礎伏図" and by[1]["階"] == ["基礎"] and by[1]["支える柱"] == ["1階の柱（足元）"]
+    assert by[3]["役目"] == "床伏図・梁伏図" and by[3]["階"] == ["3階"] and by[3]["支える柱"] == ["2階の柱（頭）"]
+    assert by[4]["役目"] is None and by[4]["Q2"] == "呼んでいない" and by[5]["役目"] is None
+    assert result["summary"]["ai_calls"] == 0 and result["summary"]["q2_pages"] == 2
+    assert result["summary"]["roles_decided"] == 3 and result["summary"]["to_human"] == 2
+    kinds = [q["種類"] for q in result["questions"]]
+    assert kinds.count("頁の役目") == 2
+    # 1-7: 2 階の伏図が無い・リストが無い（プログラムの数の確かめ）
+    found = {f["何"] for f in result["review"]}
+    assert "伏図の無い階" in found and "リストの頁が無い" in found
+    assert any(q["種類"] == "審査" for q in result["questions"])
+    # 1-8: 記録の欄がそろう
+    for record in result["records"]:
+        assert record["段"] == "S1"
+        assert set(s1.s0.REQUIRED_KEYS) <= set(record)
+        assert record["状態"] in ("確定", "仮", "不明")
+
+
+def test_q2_answer_becomes_candidate_row_and_provisional_role():
+    calls = []
+
+    def judge(request):
+        calls.append(request)
+        assert request["型"] == "Q2" and request["選択肢"] == s1.Q2_CHOICES
+        return {"役目": "柱・梁・基礎リスト" if "キープラン" in (request["図名"] or "") else "不明",
+                "図名の文字": request["図名"], "根拠": "表の形"}
+
+    db = s1.load_synonyms()
+    before = copy.deepcopy(db)
+    result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, judge=judge, synonyms=db)
+    by = {p["page"]: p for p in result["pages"]}
+    assert len(calls) == 2 and result["summary"]["ai_calls"] == 2
+    assert by[4]["役目"] == "柱・梁・基礎リスト" and by[4]["役目の状態"] == "仮" and by[4]["役目の出どころ"] == "AI:Q2"
+    assert by[5]["役目"] is None                       # 不明 → 人
+    added = [r for r in result["synonyms"] if r not in before]
+    assert added == [{**added[0], "言い回し": "PC梁キープラン", "役目": "柱・梁・基礎リスト", "状態": "候補"}]
+    # 次の案件は辞書で引けるが、候補の行なので仮
+    hit = s1.lookup_role("PC梁キープラン", result["synonyms"])
+    assert hit["状態"] == "候補"
+    # 人が確かめたら確定
+    confirmed = s1.confirm_synonym(result["synonyms"], "PC梁キープラン", "柱・梁・基礎リスト", who="人", day="2026-12-02")
+    assert s1.lookup_role("PC梁キープラン", confirmed)["状態"] == "確定"
+    record = next(r for r in result["records"] if r["番号"].endswith("p4-role"))
+    assert record["状態"] == "仮" and record["出どころ"] == "AI:Q2" and record["AI の答え"]["役目"] == "柱・梁・基礎リスト"
+
+
+def test_q2_answer_against_the_number_sequence_is_not_taken():
+    pages = {1: block(name="軸組図（1）", number="S-1") + members(), 2: block(name="軸組図（2）", number="S-2") + members()}
+    db = [r for r in s1.load_synonyms() if r["言い回し"] != "軸組図"]
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, synonyms=db,
+                          judge=lambda req: {"役目": "軸組図" if req["頁"] == 1 else "詳細図", "図名の文字": req["図名"], "根拠": ""})
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[1]["役目"] == "軸組図"
+    assert by[2]["役目"] is None and "並び" in by[2]["役目の理由"]
+
+
+def test_reviewer_points_are_checked_by_the_program():
+    def reviewer(request):
+        assert request["型"] == "Q12" and "表" in request
+        return {"ありえない": [{"行": "2階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "階が飛ぶ"},
+                               {"行": "全体", "数字": "?", "合わない相手": "気分", "理由": "なんとなく"}]}
+
+    result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, reviewer=reviewer)
+    assert result["summary"]["ai_calls"] == 1
+    checked = {f["合わない相手"]: f["確かめ"] for f in result["review_ai"]}
+    assert checked["伏図の無い階"] == "通った" and checked["気分"] == "未"
+    assert any(q["種類"] == "審査" and "気分" in q["問い"] for q in result["questions"])
+
+
+# ---------------------------------------------------------------- 1-門 出口の門（D55）
+def test_exit_gate_stops_when_too_few_pages_have_a_role():
+    result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})
+    gate = result["gate"]
+    assert (gate["決まった"], gate["全部"], gate["人に聞く"]) == (3, 5, 2) and gate["進める"] is False
+    assert dict(gate["原因の候補"]) == {"図名が辞書に無い（Q2 を呼んでいない）": 1,
+                                       "図名が見つからない（表題欄の形が辞書の見出しに無いか、図名が文字で無い）": 1}
+    record = next(r for r in result["records"] if r["番号"].endswith("-gate"))
+    assert record["確かめ"] == "通らない" and "D55" in record["決まり"]
+    # 全部の頁に役目があり、仮と人に聞く頁が上限以下なら進める
+    rows = [{"page": i, "役目": "詳細図", "役目の状態": "確定"} for i in range(20)]
+    assert s1.exit_gate(rows)["進める"] is True
+    rows[0].update(役目=None)
+    assert s1.exit_gate(rows)["進める"] is True and s1.exit_gate(rows, min_ratio=0.99)["進める"] is False
+    assert s1.exit_gate([dict(r, 役目の状態="仮") for r in rows[1:]], max_open=5)["進める"] is False
+
+
+def test_reviewer_sees_the_gate_numbers():
+    seen = []
+    s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)},
+                 reviewer=lambda req: seen.append(req["門の数"]) or {"ありえない": []})
+    assert seen and seen[0]["決まった"] == 3 and seen[0]["全部"] == 5
