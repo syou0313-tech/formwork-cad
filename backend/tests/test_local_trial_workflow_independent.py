@@ -61,7 +61,7 @@ async def test_revoke_commits_while_transport_holds_trial_lock_and_prevents_late
     await async_db_session.rollback()
     attempts = (await async_db_session.scalars(select(AIBudgetAttempt))).all()
     assert len(attempts) == 1 and attempts[0].state == "estimated"
-    assert attempts[0].upper_bound == Decimal("10.4096")
+    assert attempts[0].upper_bound == Decimal("8.32768")
 
 
 async def test_revoke_during_last_credential_await_prevents_even_first_transport(
@@ -82,7 +82,7 @@ async def test_revoke_during_last_credential_await_prevents_even_first_transport
     sender.assert_not_awaited()
     await async_db_session.rollback()
     attempt = (await async_db_session.scalars(select(AIBudgetAttempt))).one()
-    assert attempt.state == "unknown" and attempt.upper_bound == Decimal("10.4096")
+    assert attempt.state == "unknown" and attempt.upper_bound == Decimal("8.32768")
     assert (await client.get(base, cookies=auth_cookies)).json()["status"] == "revoked"
 
 

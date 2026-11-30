@@ -98,7 +98,7 @@ def _settings():
         "system": SYSTEM, "schema": json.loads(SCHEMA_JSON),
         "schema_sha256": _sha(SCHEMA_JSON.encode()),
         "stages": [
-            {"stage": stage, "model": "claude-sonnet-5-5" if stage == "classify" else "claude-fable-5-1",
+            {"stage": stage, "model": "claude-sonnet-5-5" if stage == "classify" else "claude-fable-5-2",
              "prompt": prompt, "max_output_tokens_including_thinking": 2048 if stage == "classify" else 8192}
             for stage, prompt in zip(STAGES, PROMPTS)],
         "one_image_per_request": True, "image_encoding": "image/png",
@@ -118,9 +118,9 @@ def _settings():
 def _budget():
     return {
         "currency": "USD", "candidate_api_subtotal_limit": "6",
-        "conditional_maximum_api_subtotal": "4.800512",
-        "rate_basis": "large-drawing-cost-plan-v1:2026-11-09",
-        "rates_per_million": {"claude-fable-5-1": {"input": "10", "output": "50"},
+        "conditional_maximum_api_subtotal": "3.883008",
+        "rate_basis": "large-drawing-cost-plan-v2:2026-12-01",
+        "rates_per_million": {"claude-fable-5-2": {"input": "8", "output": "40"},
                              "claude-sonnet-5-5": {"input": "2", "output": "10"}},
         "maximum_http_attempts": 12, "attempts_per_call": 1,
         "fees_tax_currency_conversion_included": False,
@@ -349,7 +349,7 @@ class FixedFixtureDispatcher:
             _require(call_id not in self._records, "attempt_already_claimed")
             _require(len(self._records) < body["budget"]["maximum_http_attempts"], "attempt_cap_exceeded")
             stage = calls[call_id]["stage"]
-            upper = Decimal("0.053248") if stage == "classify" else Decimal("0.573440")
+            upper = Decimal("0.053248") if stage == "classify" else Decimal("0.458752")
             with localcontext() as context:
                 context.prec = 80
                 reserved = sum((Decimal(x["reserved_conditional_usd"]) for x in self._records.values()), Decimal(0))

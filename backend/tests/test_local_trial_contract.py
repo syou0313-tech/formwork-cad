@@ -66,7 +66,7 @@ class LocalTrialContractTests(unittest.TestCase):
         self.assertEqual(len(body["rois"]), 4)
         self.assertEqual(len(body["calls"]), 12)
         self.assertEqual(body["settings"]["endpoint"], ENDPOINT)
-        self.assertEqual(body["budget"]["conditional_maximum_api_subtotal"], "4.800512")
+        self.assertEqual(body["budget"]["conditional_maximum_api_subtotal"], "3.883008")
         for roi, spec in zip(body["rois"], ROI_SPECS):
             self.assertEqual(roi["png_byte_sha256"], spec[3])
             self.assertEqual(roi["png_size_bytes"], spec[4])
@@ -210,7 +210,7 @@ class FixedFixtureDispatcherTests(unittest.TestCase):
             self.assertFalse(result["real_authorized"])
         records = d.snapshot()["records"]
         self.assertEqual(len(records), 12)
-        self.assertEqual(sum(Decimal(x["reserved_conditional_usd"]) for x in records), Decimal("4.800512"))
+        self.assertEqual(sum(Decimal(x["reserved_conditional_usd"]) for x in records), Decimal("3.883008"))
         with self.assertRaisesRegex(ValueError, "attempt_already_claimed"):
             send(d, contract)
         with self.assertRaisesRegex(ValueError, "frozen_call_required"):
@@ -257,7 +257,7 @@ class FixedFixtureDispatcherTests(unittest.TestCase):
             contract, d = fixture(); approve(d, contract)
             result = send(d, contract, outcome=outcome)
             self.assertEqual(result["fake_records"], 0 if outcome == "unknown_commit" else 1)
-            self.assertEqual(result["reserved_conditional_usd"], "0.573440")
+            self.assertEqual(result["reserved_conditional_usd"], "0.458752")
             with self.subTest(outcome=outcome), self.assertRaisesRegex(ValueError, "stops_run"):
                 send(d, contract, call_id="large_slab-1:classify")
             self.assertEqual(len(d.snapshot()["records"]), 1)

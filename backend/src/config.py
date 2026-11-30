@@ -75,12 +75,15 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     AI_PROVIDER: Literal["gemini", "anthropic"] = "gemini"
     ANTHROPIC_API_KEY: str = ""
-    ANTHROPIC_MODEL_PRO: str = "claude-fable-5-1"
+    # 2026-12-01 翔さんの決定（板 T-M1）: 図面を読む AI を claude-fable-5-1 → claude-fable-5-2 に替えた（8・40 米ドル／
+    # 100 万トークン。5.1 は 10・50）。公式の文書（models/overview）で 5.2 も入力 1M・出力の最大 128K・思考は常時オン
+    # （temperature 等と thinking の無効化は受け付けない）で、この製品の要求の形（ストリーム・effort 指定）はそのまま通る
+    ANTHROPIC_MODEL_PRO: str = "claude-fable-5-2"
     ANTHROPIC_MODEL_FLASH: str = "claude-sonnet-5-5"
-    # AI の答えの長さの上限（出力トークン）。使っているモデル（ANTHROPIC_MODEL_PRO＝claude-fable-5-1）の最大
-    # （提供元の Models API で 128,000 を確かめた・2026-11-12）。それまでの 65,536 では、伏図 1 枚（70 部材前後）の読取が
+    # AI の答えの長さの上限（出力トークン）。使っているモデル（ANTHROPIC_MODEL_PRO＝claude-fable-5-2）の最大
+    # （5.1 は提供元の Models API で 128,000 を確かめた・2026-11-12。5.2 は公式の文書で 128K・2026-12-01）。それまでの 65,536 では、伏図 1 枚（70 部材前後）の読取が
     # 答えの長さによって上限に達して失敗した（同じ図面で 3 回のうち 1 回。10 分 30 秒待った後に「応答が長すぎて途中で
-    # 切れました」）。答えが長い時だけ時間と費用が増える（出力 50 米ドル／100 万トークンで、1 頁最大 約 6.4 米ドル）。
+    # 切れました」）。答えが長い時だけ時間と費用が増える（出力 40 米ドル／100 万トークンで、1 頁最大 約 5.1 米ドル）。
     # モデルを変える時は、そのモデルの最大を確かめて合わせる（最大を超えると、提供元が要求を断る）
     ANTHROPIC_MAX_OUTPUT_TOKENS: int = 128000
     ANTHROPIC_API_KEY_EXPIRES_AT: str = ""

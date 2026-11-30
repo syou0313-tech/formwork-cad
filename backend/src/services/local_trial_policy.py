@@ -19,9 +19,9 @@ from src.services.local_trial_contract import ENDPOINT, PROMPTS, SCHEMA_JSON, ST
 EVIDENCE_CHECKED_AT = "2026-11-09T20:10:33.225137+00:00"
 EVIDENCE_VALID_UNTIL = "2026-11-10T20:10:33.225137+00:00"
 API_VERSION = "2023-06-01"
-_MODELS = ("claude-fable-5-1", "claude-fable-5-1", "claude-sonnet-5-5")
+_MODELS = ("claude-fable-5-2", "claude-fable-5-2", "claude-sonnet-5-5")
 _OUTPUTS = (8192, 8192, 2048)
-_RATES = (("10", "50"), ("10", "50"), ("2", "10"))
+_RATES = (("8", "40"), ("8", "40"), ("2", "10"))
 _PNG_LIMIT = 5 * 1024 * 1024
 
 
@@ -73,7 +73,7 @@ def build_trial_policy(region_count: int) -> dict:
             models=[dict(id=model, max_input_tokens=1000000, max_tokens=128000,
                          image_input_supported=True, adaptive_thinking_supported=True,
                          disabled_thinking_supported=False)
-                    for model in ("claude-fable-5-1", "claude-sonnet-5-5")],
+                    for model in ("claude-fable-5-2", "claude-sonnet-5-5")],
             pricing_source="https://platform.claude.com/docs/en/about-claude/pricing",
             long_context_premium=False),
         image=dict(media_type="image/png", max_width=1792, max_height=1792,
