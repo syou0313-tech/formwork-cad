@@ -1,39 +1,8 @@
 
 import { test, expect } from '@playwright/test';
-import { execSync } from 'child_process';
-import path from 'path';
+import { loginThroughUI, seededProjectLink } from './fixture';
 
 test.describe('Phase 2 Comprehensive E2E Workflow', () => {
-
-    const projectName = "新栄1丁目 (AI Analysis)";
-
-    test.beforeAll(() => {
-        console.log('--- SEEDING DATABASE VIA PYTHON SCRIPT ---');
-        try {
-            const rootDir = path.resolve(__dirname, '../../');
-            const scriptPath = path.join(rootDir, 'backend/scripts/register_analyzed_project.py');
-
-            // 依存関係をインストールするための時間を考慮し、タイムアウトを長めに
-            // Executing via Docker to ensure DB access and environment consistency
-            const dockerCmd = `docker-compose exec -T backend python scripts/register_analyzed_project.py`;
-            console.log(`Executing: ${dockerCmd}`);
-
-            execSync(dockerCmd, {
-                cwd: rootDir, // Run from project root where docker-compose.yml is likely located?
-                // Actually rootDir is .../formwork-cad. docker-compose is in root.
-                // We need to confirm if 'backend/scripts' path in the python cmd is correct relative to /app inside container.
-                // Container workdir is /app. Scripts are in /app/scripts (if mounted/copied).
-                // Original local path was backend/scripts/register_analyzed_project.py
-                encoding: 'utf-8',
-                timeout: 120000
-            });
-            console.log("Database seeded successfully.");
-        } catch (error: any) {
-            console.error('Failed to run registration script:', error.message);
-            // エラーでも続行可能な場合があるため、ここではログ出力のみとするが、
-            // 本来はテスト失敗とすべき。
-        }
-    });
 
     test('Full Workflow: Login -> Project -> Healing -> Calc -> Audit -> Export', async ({ page }) => {
         test.setTimeout(120000); // 2分
@@ -41,23 +10,12 @@ test.describe('Phase 2 Comprehensive E2E Workflow', () => {
         // ---------------------------------------------------
         // 1. Login
         // ---------------------------------------------------
-        await page.goto('/login');
-        await page.getByRole('textbox', { name: 'メールアドレス' }).fill('demo@example.com');
-        await page.getByRole('textbox', { name: 'パスワード' }).fill('demo123');
-
-        // Loading Overlayがクリックを阻害する場合があるため、消えるのを待つ
-        // ログより: <div class="fixed inset-0 z-[100] ..."> が邪魔をする
-        await page.locator('.fixed.inset-0.z-\\[100\\]').waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {
-            console.log("Loading overlay not found or already hidden.");
-        });
-
-        await page.getByRole('button', { name: 'Sign In' }).click();
-        await expect(page).toHaveURL(/\/projects/);
+        await loginThroughUI(page);
 
         // ---------------------------------------------------
         // 2. Select Project
         // ---------------------------------------------------
-        const projectCard = page.getByText(projectName).first();
+        const projectCard = seededProjectLink(page);
         await expect(projectCard).toBeVisible({ timeout: 15000 });
         await projectCard.click();
 

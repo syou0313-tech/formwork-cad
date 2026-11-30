@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { loginThroughUI, seededProjectLink } from './fixture';
 
 test.describe('Critical Path Scenarios', () => {
 
@@ -6,22 +7,7 @@ test.describe('Critical Path Scenarios', () => {
         // Increase timeout for this long scenario including calculation
         test.setTimeout(300000);
 
-        // Debug logging setup
-        const fs = require('fs');
-        const path = require('path');
-        const logFile = path.resolve(__dirname, 'e2e_progress.log');
-        // Clear log file
-        fs.writeFileSync(logFile, `--- Test Started: ${new Date().toISOString()} ---\n`);
-
-        const log = (msg) => {
-            const entry = `[${new Date().toISOString()}] ${msg}\n`;
-            console.log(entry.trim());
-            try {
-                fs.appendFileSync(logFile, entry);
-            } catch (e) {
-                console.error('Failed to write log:', e);
-            }
-        };
+        const log = (message: string) => console.log(message);
 
         // Debug: Log console and network errors
         page.on('console', msg => log(`[Browser Console] ${msg.text()}`));
@@ -29,18 +15,7 @@ test.describe('Critical Path Scenarios', () => {
         page.on('requestfailed', req => log(`[Network Error] ${req.url()} - ${req.failure()?.errorText}`));
 
         log('0. Login Flow started');
-        await page.goto('/login');
-        await page.getByLabel('メールアドレス').fill('admin@example.com');
-        await page.getByLabel('パスワード').fill('password');
-
-        // Wait for button to be enabled
-        const submitBtn = page.getByRole('button', { name: 'Sign In' });
-        await expect(submitBtn).toBeEnabled();
-        await submitBtn.click();
-        log('0. Login Submitted');
-
-        // Wait for redirection to projects
-        await expect(page).toHaveURL(/\/projects/, { timeout: 15000 });
+        await loginThroughUI(page);
         log('0. Login Success, Redirected to Projects');
 
         // 1. Dashboard & Project Selection (Select Seeded AI Project)
@@ -48,7 +23,7 @@ test.describe('Critical Path Scenarios', () => {
 
         // Ensure the project card is visible before clicking
         log('1. Searching for Project Card');
-        const projectCard = page.getByText(/新栄1丁目 \(AI Analysis\)/).first();
+        const projectCard = seededProjectLink(page);
         await expect(projectCard).toBeVisible();
         await projectCard.click();
         log('1. Project Card Clicked');

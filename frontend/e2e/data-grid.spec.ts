@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { loginThroughUI, seededProjectLink } from './fixture';
 
 /**
  * データグリッド (SpreadsheetPanel) のE2Eテスト
@@ -8,8 +9,6 @@ import { test, expect } from '@playwright/test';
  * 2. セルのダブルクリック編集
  * 3. 編集内容の確定と反映
  */
-const EMAIL = process.env.E2E_EMAIL ?? 'demo@example.com';
-const PASSWORD = process.env.E2E_PASSWORD ?? 'demo123';
 
 test.describe('データグリッド機能テスト', () => {
     // 既定の 1280×720 だと通常表示の表の本体の高さが 0 になり、行が描かれない案件がある
@@ -26,26 +25,8 @@ test.describe('データグリッド機能テスト', () => {
         page.on('request', r => {
             if (r.method() === 'PUT' && r.url().includes('/api/members/')) memberPuts.push(r.url());
         });
-        // 1. ログイン
-        await page.goto('/login');
-        await page.getByRole('textbox', { name: 'メールアドレス' }).fill(EMAIL);
-        await page.getByRole('textbox', { name: 'パスワード' }).fill(PASSWORD);
-        await page.click('button[type="submit"]');
-        await expect(page).toHaveURL(/\/projects/, { timeout: 15000 });
-
-        // 2. 最初のプロジェクトを選択（動的取得）
-        // プロジェクト読み込みを待機
-        try {
-            await page.waitForSelector('a[href^="/projects/"]', { timeout: 10000 });
-        } catch (e) {
-            // タイムアウトした場合はスキップ判定へ進む
-        }
-        const projectLink = page.locator('a[href^="/projects/"]').first();
-        if (await projectLink.count() === 0) {
-            test.skip(true, '利用可能なプロジェクトがありません');
-            return;
-        }
-        await projectLink.click();
+        await loginThroughUI(page);
+        await seededProjectLink(page).click();
 
         // 3. プロジェクトページ読み込み完了待機
         await page.waitForLoadState('networkidle');

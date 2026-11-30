@@ -5,8 +5,7 @@ import { test, expect, type Page, type Locator, type Request } from '@playwright
  *
  * 隔離環境だけで実行する。稼働の画面（3800）と API（8800）には向けない。
  *
- *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3821 E2E_API_URL=http://127.0.0.1:8821 \
- *   E2E_EMAIL=... E2E_PASSWORD=... E2E_XFF=198.51.100.66 npx playwright test e2e/cell-editing.spec.ts
+ * 実行手順は e2e/README.md を参照。
  *
  * 期待値はすべて手書き。部材の保存は PATCH だけ（単体と一括）。PUT が 1 件でも出たら、
  * 確認画面を見る試験以外で 409 が出たら、どの試験でも失敗にする（afterEach）。

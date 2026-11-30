@@ -5,8 +5,7 @@
  * JIS Z 8401 準拠の端数処理を確認
  */
 import { test, expect } from '@playwright/test';
-import { execSync } from 'child_process';
-import * as path from 'path';
+import { loginThroughUI, seededProjectLink } from './fixture';
 import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
 import { Readable } from 'stream';
@@ -30,28 +29,6 @@ function isJisRounded(value: number, digits: number): boolean {
 }
 
 test.describe('Export Quality Verification', () => {
-    test.describe.configure({ mode: 'serial' });
-
-    test.beforeAll(async () => {
-        // Seed database before tests
-        console.log('--- SEEDING DATABASE ---');
-        // const scriptPath = path.resolve(__dirname, '../../backend/scripts/register_lite_project.py');
-        try {
-            // Executing via Docker
-            const dockerCmd = `docker-compose exec -T backend python scripts/register_lite_project.py`;
-            console.log(`Executing: ${dockerCmd}`);
-
-            const result = execSync(dockerCmd, {
-                encoding: 'utf-8',
-                cwd: path.resolve(__dirname, '../../') // Run from project root
-            });
-            console.log(result);
-            console.log('Database seeded successfully.');
-        } catch (e: any) {
-            console.error('Seeding failed:', e.message);
-        }
-    });
-
     test('CSV Export contains valid data', async ({ page }) => {
         test.setTimeout(120000);
         // Debug
@@ -59,15 +36,10 @@ test.describe('Export Quality Verification', () => {
         page.on('pageerror', err => console.log(`[Browser Error]: ${err.message}`));
 
         // 1. Login
-        await page.goto('/login');
-        await page.fill('input[type="email"]', 'demo@example.com');
-        await page.fill('input[type="password"]', 'demo123');
-        await page.click('button[type="submit"]');
-
-        await expect(page).toHaveURL(/\/projects/, { timeout: 10000 });
+        await loginThroughUI(page);
 
         // 2. Select project
-        await page.click('text=新栄1丁目 (AI Analysis)');
+        await seededProjectLink(page).click();
         await expect(page.locator('.fixed.z-50, [data-testid="canvas-container"], .fabric-container')).toBeVisible({ timeout: 60000 });
 
         // 3. Execute calculation
@@ -118,15 +90,10 @@ test.describe('Export Quality Verification', () => {
     test('Excel Export contains valid data', async ({ page }) => {
         test.setTimeout(120000);
         // 1. Login
-        await page.goto('/login');
-        await page.fill('input[type="email"]', 'demo@example.com');
-        await page.fill('input[type="password"]', 'demo123');
-        await page.click('button[type="submit"]');
-
-        await expect(page).toHaveURL(/\/projects/, { timeout: 10000 });
+        await loginThroughUI(page);
 
         // 2. Select project
-        await page.click('text=新栄1丁目 (AI Analysis)');
+        await seededProjectLink(page).click();
         await expect(page.locator('.fixed.z-50, [data-testid="canvas-container"], .fabric-container')).toBeVisible({ timeout: 15000 });
 
         // 3. Execute calculation
@@ -190,15 +157,10 @@ test.describe('Export Quality Verification', () => {
     test('Formwork area is correctly calculated (JIS Z 8401)', async ({ page }) => {
         test.setTimeout(120000);
         // 1. Login
-        await page.goto('/login');
-        await page.fill('input[type="email"]', 'demo@example.com');
-        await page.fill('input[type="password"]', 'demo123');
-        await page.click('button[type="submit"]');
-
-        await expect(page).toHaveURL(/\/projects/, { timeout: 10000 });
+        await loginThroughUI(page);
 
         // 2. Select project
-        await page.click('text=新栄1丁目 (AI Analysis)');
+        await seededProjectLink(page).click();
         await expect(page.locator('.fixed.z-50, [data-testid="canvas-container"], .fabric-container')).toBeVisible({ timeout: 15000 });
 
         // 3. Execute calculation
