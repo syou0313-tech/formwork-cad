@@ -1,6 +1,6 @@
 # 板 T-D0・T-B1・T-P1・T-D2 ほか（基礎の読みの直し）の反映の 1 枚（2026-11-30・第 212 回・完成の条件 1）
 
-**状態: 全体試験が緑・画面の 7 段が緑・予行が合格・初回の通しが不合格のため未反映（2026-11-30 第 212 回）。直した後に段の値の `CODE_SAME_AS`・`FRONT_SOURCE`・`NEW_FRONT_ID` を直した版に合わせ、全体試験と初回の通しを流し直す。**
+**状態: 全体試験が緑・画面の 7 段が緑・予行が合格。初回の通しは 1 回目（17:22）が接続の切断 7 件で不合格、同じ commit・同じ画面のイメージで流し直した 2 回目（17:30・第 213 回）が合格（19 手・内訳書の Excel まで）。第 213 回に反映する。**
 
 ## 反映する物
 
@@ -46,4 +46,4 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 全体試験（隔離・`td2full1`・`e2aa4d2f`・clean・第 212 回） | **7,387 passed・3 skipped・16 xfailed・終了値 0**（58 分・`test-history.tsv` の 1 行）。skip 3 は隔離での既知（実案件の基準比較・実 asyncpg の口・入れ物に docs が無い時の判断表の写しの照合〈リポジトリの対象試験では読む〉）。xfail 16 は前回の反映と同じ |
 | 画面の 7 段（`e2aa4d2f`・Node 22・`run_frontend_checks.py`・`~/reports/autorun/formwork-cad/td2-front/`） | **すべて終了値 0**（型検査・audit・lint・試験 1,506 passed／5 skipped・build `formwork-cad-frontend:td2-e2aa4d2` = `sha256:33a1b89d…`）。画面の差は `cc23409c` の 3 ファイルだけ |
 | 予行（`rehearsal.py 767db57 e2aa4d2f`・反映の前の退避 `pre-deploy-20261130-171752.sql.gz`・`rehearsal-result.json`） | **8 項目すべて合格**（alembic 不変・移行なし・起動と帳票で表が変わらない・帳票の全部 200・処理担当の応答・反映で帳票の数量が変わらない・戻すと帳票が同じ・往復）。片付け済み・公開側は不変 |
-| 初回の通し（`run_first_run.py e2aa4d2f --image formwork-cad-frontend:td2-e2aa4d2`・`~/reports/autorun/formwork-cad/first-run/2026-11-30T172236-e2aa4d2/`） | **不合格**（20 手・入れた数 6・「食い違いの部材の数が違う: 0」）。積算の後の案内が「図面と見比べて直す（1件）・F2 など…仮の数量が確かめた数量になります」で読取確認へ戻り、確かめる物が 0。接続の切断 `ERR_CONNECTION_RESET` 7 件（前回 0）。原因は未確認（HANDOFF の次の一手） |
+| 初回の通し（`run_first_run.py e2aa4d2f --image formwork-cad-frontend:td2-e2aa4d2`） | 1 回目（`first-run/2026-11-30T172236-e2aa4d2/`）**不合格**: 20 手・「食い違いの部材の数が違う: 0」・`ERR_CONNECTION_RESET` 7 件（読取確認の頁・計算・部材の一括 PATCH）。1 巡目の「符号も確認」の一括 PATCH が切れて確かめが保存されず（読取確認が 確認済み 0 のまま）、F2 が仮のまま残り、2 巡目に確かめる物が無かった。**2 回目（`first-run/2026-11-30T173016-e2aa4d2/`・第 213 回）合格**: 19 手・入れた数 4・確かめ 1 件・読取確認 確認済み 3・内訳書の Excel まで・page error 0・接続の切断 0（積算の流れの `ERR_ABORTED` 1 件は画面の移動で切る物）・数量 58.80㎡（前回の合格 `d9f3da3` と同じ手順と数量）。製品のコードを変えずに再現しなかったので、1 回目は製品の誤りでなく、流した時の接続の切断とみる（切断の原因は未確認） |

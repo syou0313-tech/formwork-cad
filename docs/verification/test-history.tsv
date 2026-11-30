@@ -453,3 +453,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T05:13:08	td2fig3	d030316	dirty	0	68.0	543 passed, 15 xfailed, 2 warnings in 56.92s
 2026-11-30T08:13:35	td2full1	e2aa4d2	clean	0	3395.5	7387 passed, 3 skipped, 16 xfailed, 2 warnings in 3486.51s (0:58:06)
 2026-11-30T17:22:36	first-run	e2aa4d2	clean	1	195.1	初回の通し clicks=20 inputs=6
+2026-11-30T17:30:16	first-run	e2aa4d2	clean	0	116.8	初回の通し clicks=19 inputs=4
