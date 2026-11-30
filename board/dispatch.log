@@ -96,3 +96,4 @@
 2026-11-30 18:55:03 ASSIGN T-M0 → trunk（NEXT-trunk.md）優先 P1
 2026-11-30 20:45:03 DONE T-M0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-M0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-M0.txt の commit 70f3ba74d02fe4b488932610df8460a3f8da57d
 2026-11-30 20:45:03 ASSIGN T-X1 → trunk（NEXT-trunk.md）優先 P1
+2026-12-01 00:50:04 ASSIGN T-V2-S0 → trunk（NEXT-trunk.md）優先 P0

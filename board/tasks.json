@@ -379,9 +379,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "deferred",
    "branch": "feat/wall-bands",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-W6"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-W6",
+   "deferred_by": "決定 30（2026-12-01・読取のハーネス v2 に切り替え）"
   },
   {
    "id": "T-W7",
@@ -416,7 +417,7 @@
    "id": "T-W3",
    "lane": "trunk",
    "priority": "P2",
-   "order": 2.2061,
+   "order": 2.20508,
    "title": "W3 守りの設定（保守の窓 1 回・夜間）",
    "purpose": "作業指示書 W3 a〜d を c7_deploy.py の設定の変更の段で 1 回に。Codex の G11・G12 の準備を取り込む。",
    "steps": [
@@ -445,7 +446,7 @@
    "id": "T-C6",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20607,
+   "order": 2.20505,
    "title": "C6 質問から帳票まで（隔離環境・2 枚）",
    "purpose": "条件 2 の前の段。S13 の準備を使い、隔離環境で 2 枚を取込→質問→積算→Excel・PDF まで。",
    "steps": [
@@ -470,7 +471,7 @@
    "id": "T-C9",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20608,
+   "order": 2.20506,
    "title": "C9 公開環境で実際の AI の通し（条件 2）",
    "purpose": "条件 2 そのもの。",
    "steps": [
@@ -494,7 +495,7 @@
    "id": "T-C8",
    "lane": "trunk",
    "priority": "P3",
-   "order": 2.20612,
+   "order": 2.2051000000000003,
    "title": "C8 公開中の 15 案件の再計算とお知らせ（条件 3）",
    "purpose": "条件 3。",
    "steps": [
@@ -521,7 +522,7 @@
    "id": "T-C10",
    "lane": "trunk",
    "priority": "P2",
-   "order": 2.20611,
+   "order": 2.20509,
    "title": "C10 止まらない・失わないの残り（条件 4）",
    "purpose": "署名鍵の交換・公開環境での復旧の実演。G13・G14 の準備を使う。",
    "steps": [
@@ -549,7 +550,7 @@
    "id": "T-C11",
    "lane": "trunk",
    "priority": "P3",
-   "order": 2.20613,
+   "order": 2.20511,
    "title": "C11 檀社長の通し（条件 6）",
    "purpose": "条件 6。",
    "steps": [
@@ -1109,7 +1110,7 @@
    "id": "T-I0",
    "lane": "trunk",
    "priority": "P1",
-   "order": 2.20609,
+   "order": 2.20507,
    "deps": [],
    "title": "Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し）",
    "purpose": "Codex の 2 担当（守り・試験の速さ）は 11-28 に 13 件を済ませたが、どれも main にも作業の枝にも入っていない。効く物は取り込まないと無駄になる。",
@@ -1818,7 +1819,7 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-R1",
    "added": "2026-11-30 資料作りの会話（翔さん「質問したものは全部進めてもらって大丈夫」）",
-   "order": 2.20606
+   "order": 2.20504
   },
   {
    "id": "T-D1",
@@ -2068,7 +2069,7 @@
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-M1",
    "added": "2026-11-30 資料作りの会話（翔さんの決定「フェーブル 5.2 でいいよ」）",
-   "order": 2.20605
+   "order": 2.2050300000000003
   },
   {
    "id": "T-X1",
@@ -2090,13 +2091,14 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "deferred",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-X1",
    "added": "2026-11-30 資料作りの会話（決定 29）",
    "order": 2.20603,
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-30 20:45:03"
+   "assigned_at": "2026-11-30 20:45:03",
+   "deferred_by": "決定 30（2026-12-01・読取のハーネス v2 に切り替え）"
   },
   {
    "id": "G27",
@@ -2117,13 +2119,95 @@
    "conditions": [
     1
    ],
-   "status": "blocked",
+   "status": "deferred",
    "branch": "codex/guard",
    "added": "2026-11-30 資料作りの会話（決定 29）",
    "order": 2.2905,
    "queue_file": "28-G27.md",
    "assigned_at": "2026-11-30 13:25:04",
-   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
+   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）",
+   "deferred_by": "決定 30（2026-12-01・読取のハーネス v2 に切り替え）"
+  },
+  {
+   "id": "T-V2-S0",
+   "lane": "trunk",
+   "priority": "P0",
+   "title": "読取のハーネス v2: S0 受付と実寸化（AI なし）",
+   "purpose": "翔さんの決定（決定 30・2026-12-01）: AI に読ませて後から直す作りをやめ、設計書（読取のハーネス v2）を段ごとに組む。最初は S0。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。AI に聞く所は prompts/ の型だけを使う（D14）。",
+   "steps": [
+    "(1) steps.json の S0 の手（0-1〜0-10）と、それぞれの ② 通常でない時の道・③ それも無い時の扱い を読む",
+    "(2) 手ごとに試験を先に書いてから作る（AI を呼ばない）。入力の種類の見分け（D22）・縮尺を寸法の文字 ÷ 線の長さで決める（D2）・実寸化（D1）・唯一の正の保存（D3）・記録（D16）",
+    "(3) 岐阜の構造図（71 頁）とイエローハットの図面で流し、図ごとの縮尺と、決まらなかった図の数を記録する",
+    "済んだら board-done-T-V2-S0.txt の 2 行目に「測定: 岐阜 縮尺が決まった図 x／y・画像だけの頁 x・イエローハット 縮尺が決まった図 x／y・AI の呼び出し 0 回」"
+   ],
+   "done_criteria": "S0 の全部の手が試験つきで入り、AI を呼ばずに岐阜とイエローハットの全図の縮尺が出る（決まらない図は人への問いとして残る）",
+   "verify": "board-done の commit が作業の枝に入り、測定の行がある",
+   "files": [],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "assigned",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0",
+   "added": "2026-12-01 資料作りの会話（決定 30）",
+   "order": 2.205,
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-12-01 00:50:04"
+  },
+  {
+   "id": "T-V2-S1",
+   "lane": "trunk",
+   "priority": "P0",
+   "title": "読取のハーネス v2: S1 頁の役目（図名の同義語データベース・図の分け方・階・版）",
+   "purpose": "決定 30 の 2 段目。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。AI に聞く所は prompts/ の型だけを使う（D14）。",
+   "steps": [
+    "(1) steps.json の S1 の手（1-1〜1-8）を読む。図名・階の同義語のデータベース（D24・D26）は、候補と確定の 2 つの状態を持つ形で作る",
+    "(2) 手ごとに試験を先に書いてから作る。1 頁の図の分け方（D25）・版（D27）。AI は Q2（判断する役）だけ、審査は区切りで Q12（D38）",
+    "(3) 岐阜とイエローハットで流し、役目の決まった頁の数・人に回った頁の数・AI に聞いた回数を記録する",
+    "済んだら board-done-T-V2-S1.txt の 2 行目に「測定: 岐阜 役目が決まった頁 x／71・AI に聞いた頁 x・人に回った頁 x・イエローハット 同じ」"
+   ],
+   "done_criteria": "S1 の全部の手が試験つきで入り、岐阜とイエローハットの全頁に役目と階が付く（決まらない頁は問いとして残る）",
+   "verify": "board-done の commit と測定の行",
+   "files": [],
+   "deps": [
+    "T-V2-S0"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S1",
+   "added": "2026-12-01 資料作りの会話（決定 30）",
+   "order": 2.20501
+  },
+  {
+   "id": "T-V2-S2",
+   "lane": "trunk",
+   "priority": "P0",
+   "title": "読取のハーネス v2: S2 土台（通り芯 → 工区 → 高さの基準・凡例）を AI なしで",
+   "purpose": "決定 30 の 3 段目。通り芯は AI に読ませずプログラムが線と文字から決める（崩れた丸だけ Q3）。土台は仮で進めない（D9）。設計書は ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ にある（README.md・steps.json・decisions.json・stages.json・record_schema.json・prompts/）。この板の段の手だけを読み、その手だけを作る。決まり（D 番号）と食い違う作りをしない。食い違いが要る時は作らずに理由を報告に書く。正解（期待値）は見ない・読まない（測るのは門）。1 件ごとの記録は record_schema.json の形で残す（D16）。AI に聞く所は prompts/ の型だけを使う（D14）。",
+   "steps": [
+    "(1) steps.json の S2 の手（2-1〜2-13・2-10b）を読む。原点の置き直し（D23）・斜めの通り芯（D28）・工区（D7・D29）・高さの基準と通常でない時の道（D30）・凡例（D33）",
+    "(2) 手ごとに試験を先に書いてから作る。今の製品の「AI が通り芯を答え、後から直す」作り（ER-DRW-46〜48 など）は使わない",
+    "(3) 岐阜とイエローハットで流し、通り芯の本数・名前の並び・通り芯間、工区、高さの台帳を記録する（合っているかは門が測る）",
+    "済んだら board-done-T-V2-S2.txt の 2 行目に「測定: 岐阜 通り芯 X x 本・Y x 本・通り芯間の検算 x／y・イエローハット 同じ・AI に聞いた回数 x」"
+   ],
+   "done_criteria": "S2 の全部の手が試験つきで入り、イエローハットでも通り芯が出る（AI が 1 本も答えない、で止まらない）",
+   "verify": "board-done の commit と測定の行。門の通り芯の指標が下がらない",
+   "files": [],
+   "deps": [
+    "T-V2-S1"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S2",
+   "added": "2026-12-01 資料作りの会話（決定 30）",
+   "order": 2.20502
   }
  ]
 }
