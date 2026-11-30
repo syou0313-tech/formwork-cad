@@ -1262,11 +1262,13 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-P1",
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-30 11:45:04"
+   "assigned_at": "2026-11-30 11:45:04",
+   "done_at": "2026-11-30 12:55:04",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-P1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-P1.txt の commit 757996b0 が作業の枝に入っていて、割り当て後の道具の測定がある"
   },
   {
    "id": "T-K0",
@@ -1859,11 +1861,126 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-D2",
    "added": "2026-11-30 資料作りの会話",
-   "order": 2.2060305
+   "order": 2.2060305,
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-30 12:55:04"
+  },
+  {
+   "id": "S19",
+   "lane": "formwork-test-speed",
+   "priority": "P1",
+   "title": "フロントの試験を全部通す・E2E を流せるようにする（条件 2・5 の土台）",
+   "purpose": "2026-11-30 12:50 資料作りの会話が確かめた: フロントの単体試験 1,361 件は通るが、2 ファイル（EditableCell.test.tsx・SpreadsheetCellEditing.test.tsx）が @testing-library/user-event が無くて読み込めず落ちる。tsc は本体 0 件だが .next/types に消えた api/auth の古い型が 9 件残る。開発環境の E2E 用の利用者（create_e2e_user.py の物）はログインで「アカウントが無効化されています」になり、E2E（frontend/e2e/*.spec.ts）が流せない。2・3 担当が空いている間に、フロントの確かめの土台を直す（翔さん「触っていない部分を今のうちに改良・計画」）。",
+   "steps": [
+    "(1) 2 ファイルを通す（依存を足すか、使っている所を今ある部品に置き換える。どちらにしたかと理由を書く）",
+    "(2) .next/types の古い型の扱い（tsc の対象から外すか、作り直しで消えるか）を決め、npx tsc --noEmit が 0 件になる事",
+    "(3) E2E 用の利用者を隔離環境で用意する手順を道具にし（開発・公開の DB の利用者は触らない）、frontend/e2e の 6 本を流して、通る・落ちるを報告",
+    "報告は ~/reports/autorun/formwork-cad/lanes/test-speed/S19.md。顧客の図面・値は試験に入れない"
+   ],
+   "done_criteria": "単体試験が全部通り、tsc 0 件、E2E の結果（本数・落ちた物と理由）が報告にある",
+   "verify": "報告 S19.md と、枝 codex/test-speed の commit がある",
+   "files": [
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/src/__tests__/**",
+    "frontend/tsconfig.json",
+    "frontend/e2e/**",
+    "frontend/playwright.config.*"
+   ],
+   "deps": [],
+   "conditions": [
+    2,
+    5
+   ],
+   "status": "assigned",
+   "branch": "codex/test-speed",
+   "added": "2026-11-30 資料作りの会話",
+   "order": 2.3,
+   "queue_file": "19-S19.md",
+   "assigned_at": "2026-11-30 12:55:04"
+  },
+  {
+   "id": "S20",
+   "lane": "formwork-test-speed",
+   "priority": "P1",
+   "title": "条件 2 の空運転を今の製品で流し直す（取込→質問→前提のまとめ→積算→Excel・PDF）",
+   "purpose": "S13（11-28）で作った 2 枚の通しの空運転（読みの結果の写しを使い、AI の費用 0）を、今日の幹の変更（T-D0・T-B1・T-V1 ほか）の後の製品で流し直し、画面と帳票までの道がまだ通るかを確かめる。条件 2（T-C6・T-C9）は幹の板で後ろにあるので、壊れていればその前に分かるようにする。",
+   "steps": [
+    "(1) docs/verification/two-sheet-run/ の手順で、作業の枝 feat/wall-bands の先端を隔離環境で流す（実際の AI は使わない）",
+    "(2) 段ごとに通ったか（取込・質問の一覧・答え・前提のまとめ・積算・Excel・PDF）と、質問の数（全部・答えが要る・推奨なし）・帳票の合計を記録",
+    "(3) 止まった段があれば、原因（どの commit から）を報告に書く。製品は直さない（幹の板に足す案を書く）",
+    "報告は ~/reports/autorun/formwork-cad/lanes/test-speed/S20.md"
+   ],
+   "done_criteria": "段ごとの通る・止まると、質問の数・帳票の合計が報告にある",
+   "verify": "報告 S20.md と、枝 codex/test-speed の commit がある",
+   "files": [
+    "docs/verification/two-sheet-run/**"
+   ],
+   "deps": [],
+   "conditions": [
+    2
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed",
+   "added": "2026-11-30 資料作りの会話",
+   "order": 2.3009999999999997
+  },
+  {
+   "id": "G25",
+   "lane": "formwork-guard",
+   "priority": "P1",
+   "title": "条件 4 の残り（署名鍵の交換・WSL ごと止まった時の見張り）を、翔さんが手を動かすだけの形にする",
+   "purpose": "HANDOFF の条件 4 は「署名鍵の交換と WSL ごと止まった時の見張りが未」。鍵の値は翔さんが自分の端末で作る（板 T-C10 の Plan A。ループは値を見ない・出さない）。守りの担当の予行（fec0b0ad・4ac38afe・d705b05f）は済んでいる。幹の板では T-C10 が後ろにあるので、今のうちに翔さんの手順と残りの差分を 1 枚にする。",
+   "steps": [
+    "(1) 予行の記録と G11b・G13・G14 の差分を読み、条件 4 の 3 つ（鍵の交換・バックアップからの復旧 1 回・処理担当の停止の検知）それぞれの済・未と、未の物に要る事を書く",
+    "(2) 翔さんが自分の端末で打つ命令を、順番どおり・1 行ずつ・何が起きるか付きで書く（鍵の値を報告・画面・記録に出さない形）。戻し方も書く",
+    "(3) WSL ごと止まった時の見張り（Windows の側の見張り）が今動いているかを確かめ、動いていなければ入れる手順を書く",
+    "報告は ~/reports/autorun/formwork-cad/lanes/guard/G25.md と、翔さん向けの 1 枚 ~/reports/autorun/formwork-cad/condition4-runbook.md。公開環境は変えない"
+   ],
+   "done_criteria": "条件 4 の 3 つの済・未と、翔さんの手順書がある",
+   "verify": "報告 G25.md と手順書があり、枝 codex/guard に記録の commit がある",
+   "files": [],
+   "deps": [],
+   "conditions": [
+    4
+   ],
+   "status": "assigned",
+   "branch": "codex/guard",
+   "added": "2026-11-30 資料作りの会話",
+   "order": 2.3019999999999996,
+   "queue_file": "26-G25.md",
+   "assigned_at": "2026-11-30 12:55:04"
+  },
+  {
+   "id": "S21",
+   "lane": "formwork-test-speed",
+   "priority": "P3",
+   "order": 9.1,
+   "title": "promptfoo（AI への指示文の試験道具）を、今の黄金の図の組の採点と重ねずに使えるかの試し",
+   "purpose": "2026-11-30 翔さんの依頼「promptfoo を formwork-cad で試す準備」。読取の指示や機種を変えた前後を同じ問題で比べる道具として使えるかを見る。ただし既に golden_score.py・golden_import_score.py・黄金の図の組（42 図・正解 3,910 値）と門の記録がある。重なるだけなら入れない、という結論も正しい答えとする。",
+   "steps": [
+    "(1) backend/scripts と docs/verification/golden-figures/README.md・golden_score.py・golden_import_score.py を読み、今の物差しが測っている物（読めた・黙って落とした・言い切った・人に回した、道ごと・版ごと）と、測れていない物（指示の版や機種の違いを並べて比べる・費用と時間を同じ表に出す・結果の画面）を表にする",
+    "(2) promptfoo の公式の文書（github.com/promptfoo/promptfoo）で、自前の採点（Python の関数）を assert に使う方法と、自前の provider（今の読取の関数を呼ぶ・または記録した AI の返答を読み直す）の作り方を確かめる",
+    "(3) 実際の AI は呼ばない。記録済みの AI の返答（黄金の図の組の取り直しの記録など）を読み直す provider で、図 3〜5 枚の小さな試しの設定を docs/verification/promptfoo-trial/ に置き、npx promptfoo eval が回るかを確かめる。package.json・requirements.txt には足さない。npx が網に出られない等で回らなければ、そこまでの結論で報告してよい",
+    "(4) 結論を 3 つから選んで理由を書く: (a) 入れる（何を足せるか・費用・保守）(b) 入れず、今の採点に足りない所（例: 指示の版の並べ比べ）だけを自前で足す (c) 不要。実際の AI で比べる段に進むなら、何回・何米ドルかかるかの見積もりも書く",
+    "報告は ~/reports/autorun/formwork-cad/lanes/test-speed/S21.md。公開環境・DB・製品のコードは変えない"
+   ],
+   "done_criteria": "重なりの表・試しの設定（または回らなかった理由）・(a)(b)(c) の結論と見積もりがある",
+   "verify": "報告 S21.md があり、枝 codex/test-speed に記録の commit がある",
+   "files": [
+    "docs/verification/promptfoo-trial/"
+   ],
+   "deps": [],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "codex/test-speed",
+   "added": "2026-11-30 秘書室（翔さんの依頼）"
   }
  ]
 }

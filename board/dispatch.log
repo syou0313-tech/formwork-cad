@@ -78,3 +78,7 @@
 2026-11-30 11:15:02 ASSIGN T-V1 → trunk（NEXT-trunk.md）優先 P1
 2026-11-30 11:45:04 DONE T-V1（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-V1.txt の commit 57e5ab86 が作業の枝に入っていて、割り当て後の道具の測定がある
 2026-11-30 11:45:04 ASSIGN T-P1 → trunk（NEXT-trunk.md）優先 P1
+2026-11-30 12:55:04 DONE T-P1（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-P1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-P1.txt の commit 757996b0 が作業の枝に入っていて、割り当て後の道具の測定がある
+2026-11-30 12:55:04 ASSIGN G25 → formwork-guard（26-G25.md）優先 P1
+2026-11-30 12:55:04 ASSIGN S19 → formwork-test-speed（19-S19.md）優先 P1
+2026-11-30 12:55:04 ASSIGN T-D2 → trunk（NEXT-trunk.md）優先 P1
