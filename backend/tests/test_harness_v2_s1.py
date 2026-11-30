@@ -880,3 +880,103 @@ def test_page_whose_dictionary_row_fails_the_content_check_records_the_review_ca
     hit = next(r for r in result["synonyms"] if r["言い回し"] == "柱芯線図")
     assert hit["役目"] == "床伏図・梁伏図" and hit["見直しの候補"][0]["役目"] == "詳細図"
     assert result["summary"]["synonyms_to_review"] == 1
+
+
+# ---------------------------------------------------------------------------------------------
+# 監査 T-V2-S1-A 9: 問い直し（after.json ②）・読み直し Q11（⑦）・描けない頁・確かめた辞書の再利用
+# ---------------------------------------------------------------------------------------------
+def test_title_text_mismatch_is_asked_again_once_and_the_second_answer_is_taken():
+    """① 図名の文字が合わない答えは ② 同じ問いを 1 回だけ投げ直す。2 回目が合えば受け取り、試行を頁に残す"""
+    pages = {1: block(name="柱芯線図", number="S-2") + members()}
+    calls = []
+
+    def judge(req):
+        calls.append(req)
+        return {"役目": "詳細図", "図名の文字": "柱位置図" if len(calls) == 1 else "柱芯線図", "根拠": "偽物"}
+
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=judge)
+    row = result["pages"][0]
+    assert [c.get("試行") for c in calls] == [None, 2] and all(c["型"] == "Q2" for c in calls)
+    assert row["役目"] == "詳細図" and row["図名の照合"]["結果"] == "合う"
+    assert [(t["型"], t["試行"], t["結果"]) for t in row["Q2 の試行"]] == [("Q2", 1, "図名の文字が合わない"), ("Q2", 2, "通った")]
+    assert result["summary"]["q2_asked_again"] == 1 and result["summary"]["ai_calls"] == 2
+
+
+def test_check_failure_is_reread_once_with_q11_and_a_passing_reread_is_taken():
+    """③ 図番の並びと食い違う答えは ⑦ 読み直し（Q11）を 1 回。読み直しが確かめを通れば仮で受け取り、出どころは AI:Q11"""
+    calls = []
+
+    def judge(req):
+        calls.append(req)
+        return {"役目": "軸組図" if req["型"] == "Q11" else "詳細図", "図名の文字": req["図名"], "根拠": "偽物"}
+
+    result = s1.run_pages("x.pdf", "abcdef123456", _sequence_pages("S-2"), {p: SIZE for p in (1, 2, 3)}, judge=judge)
+    by = {p["page"]: p for p in result["pages"]}
+    assert [c["型"] for c in calls] == ["Q2", "Q11"]
+    assert calls[1]["番号"] == "Q11-S1-abcdef123456-p2" and calls[1]["元の型"] == "Q2" and calls[1]["問い"] == s1.Q2_PROMPT
+    assert "Q2" not in calls[1] or not isinstance(calls[1].get("Q2"), dict)            # 前の答えは渡さない
+    assert by[2]["役目"] == "軸組図" and by[2]["役目の状態"] == "仮" and by[2]["役目の出どころ"] == "AI:Q11"
+    assert "読み直し（Q11）で通った" in by[2]["役目の理由"] and by[2]["図番の並び"]["矛盾"] is False
+    reread = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-p2-q11")
+    assert reread["状態"] == "仮" and reread["確かめ"] == "通った" and reread["出どころ"] == "AI:Q11"
+    assert reread["問いの番号"] == "Q11-S1-abcdef123456-p2" and reread["AI の答え"]["役目"] == "軸組図"
+    role = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-p2-role")
+    assert role["出どころ"] == "AI:Q11" and role["問いの番号"] == "Q11-S1-abcdef123456-p2"
+    assert result["summary"]["q11_rereads"] == 1 and result["summary"]["q11_passed"] == 1
+
+
+def test_reread_that_still_fails_goes_to_a_person_with_both_reasons():
+    """読み直しも通らなければ Q2 の通らない時の道（人に聞く）。読み直しの記録は通らない"""
+    result = s1.run_pages("x.pdf", "abcdef123456", _sequence_pages("S-2"), {p: SIZE for p in (1, 2, 3)}, judge=_judge("詳細図"))
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[2]["役目"] is None and "図番の並び" in by[2]["役目の理由"] and "読み直し（Q11）でも通らない" in by[2]["役目の理由"]
+    assert [t["型"] for t in by[2]["Q2 の試行"]] == ["Q2", "Q11"]
+    reread = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-p2-q11")
+    assert reread["状態"] == "不明" and reread["確かめ"] == "通らない"
+    assert any(q["番号"] == "Q-S1-abcdef123456-p2-role" for q in result["questions"])
+    assert result["summary"]["q11_passed"] == 0
+
+
+def test_judge_that_raises_does_not_stop_the_run():
+    """描けない頁・口の例外は、その頁だけ「不明」（人へ）にして、ほかの頁は続ける"""
+    pages = {1: block(name="柱芯線図", number="S-2") + members(), 2: block(name="柱位置図", number="T-3") + members()}
+
+    def judge(req):
+        if req["頁"] == 1:
+            raise OSError("描けない")
+        return {"役目": "詳細図", "図名の文字": req["図名"], "根拠": "偽物"}
+
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, judge=judge)
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[1]["役目"] is None and "判断する役を呼べない（OSError: 描けない）" in by[1]["Q2"]["根拠"]
+    assert by[2]["役目"] == "詳細図"
+
+
+def test_confirmed_dictionary_row_is_used_by_the_next_run(tmp_path):
+    """人が確かめた行をファイルに書き戻し、次の流しが置き場の辞書に重ねて使う（AI を呼ばずに確定の行で決まる）"""
+    pages = {1: block(name="柱芯線図", number="S-2") + members()}
+    first = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=_judge("詳細図"))
+    path = tmp_path / "synonyms.json"
+    s1.save_synonyms(first["synonyms"], path)
+    assert s1.lookup_role("柱芯線図", s1.load_synonyms(path))["状態"] == "候補"
+    row = s1.confirm_synonym_file(path, "柱芯線図", "軸組図", who="人", day="2026-12-02")
+    assert row["役目"] == "軸組図" and row["状態"] == "確定" and row["履歴"][0]["役目"] == "詳細図"
+    assert s1.confirm_synonym_file(path, "無い図名", "軸組図", who="人") is None
+    with pytest.raises(ValueError):
+        s1.confirm_synonym_file(path, "柱芯線図", "配置図", who="人")
+    merged = s1.merge_synonyms(s1.load_synonyms(), s1.load_synonyms(path))
+    assert len(merged) == len(s1.load_synonyms()) + 1                      # 置き場の行は残り、育った行が 1 つ足される
+    second = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, synonyms=merged)   # judge なし
+    row2 = second["pages"][0]
+    assert row2["役目"] == "軸組図" and row2["役目の状態"] == "確定"
+    assert second["summary"]["ai_calls"] == 0
+
+
+def test_merge_keeps_new_base_rows_and_takes_the_learned_version_of_the_same_row():
+    base = [{"言い回し": "軸組図", "照らし方": "末尾", "役目": "軸組図", "種類": "図名", "状態": "確定"},
+            {"言い回し": "新しい図", "照らし方": "一致", "役目": "詳細図", "種類": "図名", "状態": "確定"}]
+    learned = [{"言い回し": "軸組図", "照らし方": "末尾", "役目": "軸組図", "種類": "図名", "状態": "確定", "履歴": [{"役目": "x"}]},
+               {"言い回し": "柱芯線図", "照らし方": "一致", "役目": "詳細図", "種類": "図名", "状態": "候補"}]
+    merged = s1.merge_synonyms(base, learned)
+    assert [r["言い回し"] for r in merged] == ["軸組図", "新しい図", "柱芯線図"]
+    assert merged[0]["履歴"] == [{"役目": "x"}]

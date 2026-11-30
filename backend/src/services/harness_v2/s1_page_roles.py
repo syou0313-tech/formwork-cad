@@ -409,8 +409,42 @@ def number_neighbors(row: dict[str, Any], known: list[dict[str, Any]], role: str
 
 
 def load_synonyms(path: Path | None = None) -> list[dict[str, Any]]:
+    """辞書の行。置き場の辞書（{"rows": [...]}）と、流しが残した育った辞書（同じ形・前の版の行の並びだけの形も読む）"""
     data = json.loads((path or SYNONYMS_PATH).read_text(encoding="utf-8"))
-    return deepcopy(data["rows"])
+    return deepcopy(data["rows"] if isinstance(data, dict) else data)
+
+
+def _row_key(row: dict[str, Any]) -> tuple[str, str, str]:
+    return row["種類"], norm(row["言い回し"]), row["照らし方"]
+
+
+def merge_synonyms(base: list[dict[str, Any]], learned: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """前の流しで育った辞書（AI の候補・人が確かめた確定・見直しの候補・履歴）を、今の置き場の辞書に重ねる（監査 T-V2-S1-A 9:
+    確かめた行を次の流しで使う）。同じ種類・言い回し・照らし方の行は育った側を採り、置き場にしか無い行（後から足した言い回し）は残す"""
+    learned_by = {_row_key(r): r for r in learned}
+    out = [deepcopy(learned_by.pop(_row_key(r), r)) for r in base]
+    seen = {_row_key(r) for r in base}
+    out += [deepcopy(r) for r in learned if _row_key(r) not in seen]
+    return out
+
+
+def save_synonyms(db: list[dict[str, Any]], path: Path) -> None:
+    """育った辞書を置き場の辞書と同じ形で書く（次の流しの run_s1.py --synonyms が読む）"""
+    base = json.loads(SYNONYMS_PATH.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({"version": base["version"], "note": "流しで育った辞書（置き場の辞書に merge_synonyms で重ねて使う）",
+                                "rows": db}, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def confirm_synonym_file(path: Path, phrase: str, role: str, who: str, day: str | None = None) -> dict[str, Any] | None:
+    """人の答え（この図名はこの役目）を育った辞書のファイルに書き戻す。確定にした行を返す（言い回しの行が無ければ None・何も書かない）"""
+    db = load_synonyms(path)
+    if role not in Q2_CHOICES or role == "不明":
+        raise ValueError(f"役目「{role}」は選択肢に無い")
+    if not any(r["種類"] == "図名" and norm(r["言い回し"]) == stem(phrase) for r in db):
+        return None
+    confirm_synonym(db, phrase, role, who, day)
+    save_synonyms(db, path)
+    return next(r for r in db if r["種類"] == "図名" and norm(r["言い回し"]) == stem(phrase))
 
 
 def stem(name: str | None) -> str:
@@ -1358,6 +1392,46 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
     return {"figures": out, "questions": questions, "records": records}
 
 
+def _ask_judge(judge: Callable[[dict[str, Any]], dict[str, Any]], request: dict[str, Any]) -> dict[str, Any]:
+    """judge を呼ぶ。例外（頁の画像が描けない・口の不具合）で流しを止めず「不明」の答えにする（監査 T-V2-S1-A 9）"""
+    try:
+        answer = judge(request)
+    except Exception as exc:  # noqa: BLE001
+        return {"役目": "不明", "図名の文字": "", "根拠": f"判断する役を呼べない（{type(exc).__name__}: {exc}）"}
+    return answer if isinstance(answer, dict) else {"役目": "不明", "図名の文字": "", "根拠": "答えが辞書でない"}
+
+
+def _q2_verdict(row: dict[str, Any], answer: dict[str, Any], known: list[dict[str, Any]],
+                decided_by_stem: dict[str, list[str]]) -> dict[str, Any]:
+    """Q2（と読み直し Q11）の答え 1 つの検査（after.json ①③）。行は変えない。
+    段: None＝通った・"形"＝図名の文字が文字データと合わない（② 問い直し）・"確かめ"＝図番の並びか同じ図名の並びと食い違う
+    （⑦ 読み直し）・"不明"＝判断する役も決められない（人へ）"""
+    role = (answer or {}).get("役目")
+    said = str((answer or {}).get("図名の文字") or "").strip()
+    if row["図名"]:
+        match = "合う" if norm(said) == norm(row["図名"]) else "合わない"
+    else:
+        match = "文字データ無し"
+    name = row["図名"] or (norm(said) if said else None)
+    out = {"役目": role, "図名の文字": said, "照合": match, "図番の並び": None}
+    if match == "合わない":
+        return {**out, "段": "形", "結果": "図名の文字が合わない",
+                "理由": f"Q2 の図名の文字「{said}」が文字データの図名「{row['図名']}」と合わない"
+                        "（after.json ① の形の検査が通らない・役目を受け取らない）"}
+    if role not in Q2_CHOICES or role == "不明":
+        return {**out, "段": "不明", "結果": "決められない", "理由": f"Q2 の答えが「{role}」（判断する役も決められない）"}
+    seq = number_neighbors(row, known, str(role))
+    out["図番の並び"] = seq
+    if seq["矛盾"]:
+        return {**out, "段": "確かめ", "結果": "図番の並びと食い違う",
+                "理由": f"Q2 の答え {role} は、図番の並び（{seq['前']['図番']} と {seq['後']['図番']} が {seq['前']['役目']}）と食い違う"}
+    same = decided_by_stem.get(stem(name)) if name else None
+    if same and role not in same:
+        return {**out, "段": "確かめ", "結果": "同じ図名の並びと食い違う",
+                "理由": f"Q2 の答え {role} は、同じ図名の並び（{stem(name)}）の役目 {same[0]} と食い違う"}
+    return {**out, "段": None, "結果": "通った", "理由": "通った"}
+
+
 def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]], sizes: dict[int, tuple[float, float]],
               judge: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
               reviewer: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
@@ -1480,48 +1554,66 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         request = {"型": "Q2", "番号": q2_number, "役": "判断する役", "問い": Q2_PROMPT, "選択肢": list(Q2_CHOICES),
                    "頁": row["page"], "図名": row["図名"], "表題欄の範囲": titles[row["page"]]["表題欄の範囲"],
                    "見せる物": "表題欄の切り出しと頁全体の縮小図"}
-        answer = judge(request)
+        # 答えの後（after.json・D54・監査 T-V2-S1-A 9）: ① の図名の文字が合わない答えは ② 同じ問いを 1 回だけ投げ直す。
+        # ③ の確かめ（図番の並び・同じ図名の並び）が通らない答えは ⑦ 読み直し（Q11・切り出しを広げる・前の答えは見せない）を
+        # 1 回。それでも通らなければ Q2 の「通らない時」＝人に聞く。試行は頁の「Q2 の試行」と台帳に問いの番号つきで残す
+        tries: list[dict[str, Any]] = []
+        answer = _ask_judge(judge, request)
         ai_calls += 1
+        verdict = _q2_verdict(row, answer, known, decided_by_stem)
+        tries.append({"型": "Q2", "番号": q2_number, "試行": 1, "答え": answer, "結果": verdict["結果"]})
+        if verdict["段"] == "形":
+            answer = _ask_judge(judge, {**request, "試行": 2})
+            ai_calls += 1
+            verdict = _q2_verdict(row, answer, known, decided_by_stem)
+            tries.append({"型": "Q2", "番号": q2_number, "試行": 2, "答え": answer, "結果": verdict["結果"]})
+        q11_number = None
+        if verdict["段"] == "確かめ":
+            q11_number = f"Q11-S1-{tag}-p{row['page']}"
+            reread = _ask_judge(judge, {**request, "型": "Q11", "元の型": "Q2", "番号": q11_number, "読み直し": True,
+                                        "見せる物": "表題欄の切り出しを広げた物と頁全体の縮小図（前の答えは見せない）"})
+            ai_calls += 1
+            again = _q2_verdict(row, reread, known, decided_by_stem)
+            tries.append({"型": "Q11", "番号": q11_number, "試行": 1, "答え": reread, "結果": again["結果"]})
+            if again["段"] is None:
+                answer, verdict = reread, {**again, "理由": f"読み直し（Q11）で通った（1 回目: {verdict['理由']}）"}
+            else:
+                verdict = {**verdict, "理由": f"{verdict['理由']}・読み直し（Q11）でも通らない（{again['理由']}）"}
         row["Q2"] = answer
         row["Q2 の番号"] = q2_number
-        role = (answer or {}).get("役目")
-        # after.json ①: 「見えたとおり」の図名の文字は切り出しの文字データと一字一句照らす。照合と役目の受理を分ける（監査 T-V2-S1-A 8）
-        said = str((answer or {}).get("図名の文字") or "").strip()
+        row["Q2 の試行"] = tries
+        role, said, match = verdict["役目"], verdict["図名の文字"], verdict["照合"]
         label_p, base_p = f"{name}#p{row['page']}", f"S1-{tag}-p{row['page']}"
-        if row["図名"]:
-            match = "合う" if norm(said) == norm(row["図名"]) else "合わない"
-        else:
-            match = "文字データ無し"
-            if said:
-                row.update({"図名": norm(said), "図名の出どころ": "AI:Q2"})
+        if match == "文字データ無し" and said:
+            row.update({"図名": norm(said), "図名の出どころ": "AI:Q2"})
         row["図名の照合"] = {"結果": match, "AI": said or None, "文字データ": row["図名"] if match != "文字データ無し" else None}
         records.append(record(
             f"{base_p}-q2name", f"{label_p} の図名の文字（Q2）", {"AI": said or None, "文字データ": row["図名の照合"]["文字データ"]},
             {"合う": "確定", "合わない": "不明"}.get(match, "仮" if said else "不明"), "AI:Q2", ["D54", "D14"],
             {"合う": "判断する役の図名の文字が切り出しの文字データと一字一句合う",
-             "合わない": "判断する役の図名の文字が切り出しの文字データと合わない（after.json ① の形の検査が通らない）"}.get(
+             "合わない": "判断する役の図名の文字が切り出しの文字データと合わない（after.json ① の形の検査が通らない・"
+                         f"② 問い直しの後・試行 {sum(1 for t in tries if t['型'] == 'Q2')}）"}.get(
                 match, "照らす文字データが無い（判断する役が見えたとおりに書いた図名を仮に使う）" if said else "図名の文字が無い"),
             label_p, check={"合う": "通った", "合わない": "通らない"}.get(match, "未"), depends=[f"{base_p}-title"],
             question=q2_number, ai_answer=answer, bbox_pt=titles[row["page"]].get("表題欄の範囲")))
-        if match == "合わない":
-            row["役目の理由"] = (f"Q2 の図名の文字「{said}」が文字データの図名「{row['図名']}」と合わない"
-                              "（after.json ① の形の検査が通らない・役目を受け取らない）")
+        if q11_number:
+            passed = verdict["段"] is None
+            records.append(record(
+                f"{base_p}-q11", f"{label_p} の役目の読み直し（Q11）", (tries[-1]["答え"] or {}).get("役目"),
+                "仮" if passed else "不明", "AI:Q11", ["D54", "D14"],
+                ("読み直しの答えが確かめを通った（役目は仮・人が確かめたら確定）" if passed
+                 else "読み直しの答えも確かめを通らない（Q2 の通らない時の道＝人に聞く）") + f"。{verdict['理由']}",
+                label_p, check="通った" if passed else "通らない", depends=[f"{base_p}-q2name", f"{base_p}-title"],
+                question=q11_number, ai_answer=tries[-1]["答え"], bbox_pt=titles[row["page"]].get("表題欄の範囲")))
+        if verdict["段"] is not None:
+            row["役目の理由"] = verdict["理由"]
+            if verdict.get("図番の並び") is not None:
+                row["図番の並び"] = verdict["図番の並び"]
             continue
-        if role not in Q2_CHOICES or role == "不明":
-            row["役目の理由"] = f"Q2 の答えが「{role}」（判断する役も決められない）"
-            continue
-        row["図番の並び"] = number_neighbors(row, known, str(role))
-        if row["図番の並び"]["矛盾"]:
-            seq = row["図番の並び"]
-            row["役目の理由"] = (f"Q2 の答え {role} は、図番の並び（{seq['前']['図番']} と {seq['後']['図番']} が "
-                              f"{seq['前']['役目']}）と食い違う")
-            continue
-        same = decided_by_stem.get(stem(row["図名"])) if row["図名"] else None
-        if same and role not in same:
-            row["役目の理由"] = f"Q2 の答え {role} は、同じ図名の並び（{stem(row['図名'])}）の役目 {same[0]} と食い違う"
-            continue
-        row.update({"役目": role, "役目の状態": "仮", "役目の出どころ": "AI:Q2",
-                    "役目の理由": f"Q2 の答え（{(answer or {}).get('根拠') or '根拠なし'}）"})
+        row["図番の並び"] = verdict["図番の並び"]
+        row.update({"役目": role, "役目の状態": "仮", "役目の出どころ": "AI:Q11" if q11_number else "AI:Q2",
+                    "役目の理由": f"Q2 の答え（{(answer or {}).get('根拠') or '根拠なし'}）"
+                                  + (f"・{verdict['理由']}" if q11_number else "")})
         if row["図名"]:
             decided_by_stem.setdefault(stem(row["図名"]), []).append(str(role))
             add_candidate(db, row["図名"], str(role), name)
@@ -1544,11 +1636,15 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         if row["役目"]:
             check = row["中身の確かめ"]
             records.append(record(f"{base}-role", f"{label} の役目", row["役目"], row["役目の状態"],
-                                  "AI:Q2" if row["役目の出どころ"] == "AI:Q2" else ("リスト" if row["図名の出どころ"] == "図面リスト" else "文字"),
-                                  ["D24"] + (["D14", "D18"] if row["役目の出どころ"] == "AI:Q2" else []), row["役目の理由"], label,
+                                  row["役目の出どころ"] if row["役目の出どころ"] in ("AI:Q2", "AI:Q11")
+                                  else ("リスト" if row["図名の出どころ"] == "図面リスト" else "文字"),
+                                  ["D24"] + (["D14", "D18"] if row["役目の出どころ"] in ("AI:Q2", "AI:Q11") else []),
+                                  row["役目の理由"], label,
                                   check="通った" if (check or {}).get("通った") else ("未" if not check or check["通った"] is None else "通らない"),
                                   depends=[f"{base}-title"] + ([version_question[row["page"]]] if row["版の保留"] else []),
-                                  question=row.get("Q2 の番号") if row["役目の出どころ"] == "AI:Q2" else version_question.get(row["page"]),
+                                  question=(row.get("Q2 の番号") if row["役目の出どころ"] == "AI:Q2"
+                                            else next((t["番号"] for t in row.get("Q2 の試行") or [] if t["型"] == "Q11"), None)
+                                            if row["役目の出どころ"] == "AI:Q11" else version_question.get(row["page"])),
                                   ai_answer=ai_answer, bbox_pt=bbox))
             continue
         if not row["使う"] and not row["版の保留"]:
@@ -1704,6 +1800,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                               for k in ("表題欄", "図面リスト", "頁の端の一番大きい図名", "頁の中の一番大きい図名", "AI:Q2", None)},
                "q2_name_mismatch": sum(1 for row in pages if (row.get("図名の照合") or {}).get("結果") == "合わない"),
                "q2_number_conflict": sum(1 for row in pages if (row.get("図番の並び") or {}).get("矛盾")),
+               "q2_asked_again": sum(1 for row in pages for t in row.get("Q2 の試行") or [] if t["型"] == "Q2" and t["試行"] == 2),
+               "q11_rereads": sum(1 for row in pages for t in row.get("Q2 の試行") or [] if t["型"] == "Q11"),
+               "q11_passed": sum(1 for row in pages if row.get("役目の出どころ") == "AI:Q11"),
                "synonyms_to_review": sum(1 for r in db if r.get("見直しの候補")),
                "plans": len(plan_rows), "plans_with_floor": sum(1 for row in plan_rows if row["階"]),
                "plan_figures": sum(1 for row in plan_rows for i in row.get("図") or [] if i.get("役目") in PLAN_ROLES),

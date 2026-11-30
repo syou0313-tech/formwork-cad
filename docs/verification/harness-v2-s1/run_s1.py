@@ -7,6 +7,9 @@
   --replay <前の出力の置き場>                # 前の --ai の流しの <名札>/ai_calls.json の Q2 の答えを頁ごとに再生する（AI を呼ばない・
                                              #   費用 0。確かめの直しの効きを測る。Q12 は表が変わるので再生しない）
   --min-ratio 0.95 --max-open 20             # 出口の門の割合の下限と件数の上限（既定は s1.EXIT_MIN_RATIO・EXIT_MAX_OPEN）
+  --synonyms <前の出力の置き場>/<名札>/synonyms.json   # 前の流しで育った辞書（AI の候補・人が確かめた確定）を置き場の
+                                             #   辞書に重ねて使う（監査 T-V2-S1-A 9）
+  python3 run_s1.py --confirm <synonyms.json> <図名の言い回し> <役目> [<確かめた人>]   # 人の答えを育った辞書に書き戻す
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
 questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
 """
@@ -24,6 +27,11 @@ from src.services.watches.drawing_words import document_words  # noqa: E402
 
 def main() -> int:
     args = sys.argv[1:]
+    if args[:1] == ["--confirm"]:
+        path, phrase, role = Path(args[1]), args[2], args[3]
+        row = s1.confirm_synonym_file(path, phrase, role, who=args[4] if len(args) > 4 else "人")
+        print(json.dumps({"confirmed": row} if row else {"error": f"言い回し「{phrase}」の行が辞書に無い"}, ensure_ascii=False))
+        return 0 if row else 2
     use_ai = "--ai" in args
     args = [a for a in args if a != "--ai"]
     limits = {"exit_min_ratio": s1.EXIT_MIN_RATIO, "exit_max_open": s1.EXIT_MAX_OPEN}
@@ -36,6 +44,11 @@ def main() -> int:
     if "--replay" in args:
         i = args.index("--replay")
         replay = Path(args[i + 1])
+        del args[i:i + 2]
+    learned = None
+    if "--synonyms" in args:
+        i = args.index("--synonyms")
+        learned = Path(args[i + 1])
         del args[i:i + 2]
     if use_ai and replay:
         print(json.dumps({"error": "--ai と --replay は一緒に使わない"}, ensure_ascii=False), flush=True)
@@ -68,14 +81,20 @@ def main() -> int:
             reviewer = ai_roles.make_reviewer(service, ledger)
         elif replay:
             calls = json.loads((replay / label / "ai_calls.json").read_text(encoding="utf-8"))
-            answers = {int(c["頁"]): c["答え"] for c in calls if c.get("型") == "Q2" and c.get("頁") is not None}
-            judge = lambda request, answers=answers: answers.get(int(request["頁"])) or {"役目": "不明", "図名の文字": "",  # noqa: E731
-                                                                                       "根拠": "再生する答えが無い"}
-        result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer,
+            # 型・頁・試行ごと（前の版の台帳は Q2 の 1 回目だけ。問い直し・読み直しの答えが無ければ「不明」＝人へ）
+            answers = {(c["型"], int(c["頁"]), int(c.get("試行") or 1)): c["答え"] for c in calls
+                       if c.get("型") in ("Q2", "Q11") and c.get("頁") is not None and c.get("成功")}
+            judge = lambda request, answers=answers: answers.get(  # noqa: E731
+                (request.get("型", "Q2"), int(request["頁"]), int(request.get("試行") or 1))) or {
+                "役目": "不明", "図名の文字": "", "根拠": "再生する答えが無い"}
+        synonyms = s1.merge_synonyms(s1.load_synonyms(), s1.load_synonyms(learned)) if learned else None
+        result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer, synonyms=synonyms,
                               s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth, **limits)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}
+        if learned:
+            summary["synonyms_from"] = str(learned)
         if replay:
             summary["replay"] = str(replay / label / "ai_calls.json")
         if use_ai:
@@ -88,7 +107,7 @@ def main() -> int:
         (target / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "pages.json").write_text(json.dumps(result["pages"], ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         (target / "questions.json").write_text(json.dumps(result["questions"], ensure_ascii=False, indent=1), encoding="utf-8")
-        (target / "synonyms.json").write_text(json.dumps(result["synonyms"], ensure_ascii=False, indent=1), encoding="utf-8")
+        s1.save_synonyms(result["synonyms"], target / "synonyms.json")
         if use_ai:
             (target / "ai_calls.json").write_text(json.dumps(ledger.calls[first_call:], ensure_ascii=False, indent=1,
                                                              default=str), encoding="utf-8")

@@ -29,6 +29,8 @@ class FakeService:
         answer = self.answers.pop(0)
         if answer is None:
             return {"success": False, "error_code": "E_AI_PARSE", "error": "壊れた答え"}
+        if answer == "rate":   # 形でない失敗（網の混み）。問い直さない
+            return {"success": False, "error_code": "E_AI_RATE_LIMIT", "error": "混んでいる"}
         attempt = await self.spend.reserve(self.model, Decimal(1))
         await attempt.settle({"input_tokens": 10_000, "output_tokens": 1_000})
         return {**answer, "success": True, "model_used": self.model, "raw_response": "x", "model_fallback": False}
@@ -80,7 +82,7 @@ def test_judge_without_title_block_sends_only_the_thumbnail_and_says_so():
 
 
 def test_two_failures_in_a_row_stop_the_calls_and_answer_unknown():
-    service, ledger = _service([None, None, {"役目": "詳細図", "図名の文字": "", "根拠": ""}])
+    service, ledger = _service(["rate", "rate", {"役目": "詳細図", "図名の文字": "", "根拠": ""}])
     judge = ai_roles.make_judge(service, ledger, _page_image, {p: SIZE for p in (1, 2, 3)})
     answers = [judge(_request(page=p)) for p in (1, 2, 3)]
     assert [a["役目"] for a in answers] == ["不明", "不明", "不明"]
@@ -90,10 +92,70 @@ def test_two_failures_in_a_row_stop_the_calls_and_answer_unknown():
 
 
 def test_one_failure_then_success_does_not_stop():
-    service, ledger = _service([None, {"役目": "詳細図", "図名の文字": "", "根拠": ""}, None])
+    service, ledger = _service(["rate", {"役目": "詳細図", "図名の文字": "", "根拠": ""}, "rate"])
     judge = ai_roles.make_judge(service, ledger, _page_image, {p: SIZE for p in (1, 2, 3)})
     assert [judge(_request(page=p))["役目"] for p in (1, 2, 3)] == ["不明", "詳細図", "不明"]
     assert ledger.stopped is None and len(service.calls) == 3
+
+
+def test_broken_answer_is_asked_again_once_in_another_call():
+    """after.json ②: 形が壊れた答え（E_AI_PARSE）は別の 1 本に同じ問いを 1 回だけ投げ直す。台帳に問いの番号と試行が残る"""
+    good = {"役目": "詳細図", "図名の文字": "構造概要", "根拠": "右下"}
+    service, ledger = _service([None, good])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    answer = judge({**_request(), "番号": "Q2-S1-x-p3"})
+    assert answer["役目"] == "詳細図" and len(service.calls) == 2
+    assert service.calls[0]["user"] == service.calls[1]["user"] and service.calls[0]["image"] == service.calls[1]["image"]
+    assert [(c["番号"], c["試行"], c["成功"]) for c in ledger.calls] == [("Q2-S1-x-p3", 1, False), ("Q2-S1-x-p3", 2, True)]
+    assert ledger.stopped is None and ledger.failures_in_row == 0
+
+
+def test_answer_outside_the_choices_is_a_broken_shape_and_two_broken_answers_become_unknown():
+    """① 形の検査: 選択肢に無い役目は壊れた答え（捨てずに台帳へ）。② 問い直しも壊れたら「不明」。3 本目は送らない"""
+    bad = {"役目": "配置図", "図名の文字": "構造概要", "根拠": "x"}
+    service, ledger = _service([bad, {"役目": "詳細図", "図名の文字": "構造概要"}, {"役目": "詳細図", "図名の文字": "", "根拠": ""}])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    assert judge(_request())["役目"] == "不明"
+    assert len(service.calls) == 2
+    assert "選択肢に無い" in ledger.calls[0]["理由"] and ledger.calls[0]["壊れた答え"]["役目"] == "配置図"
+    assert "欄「根拠」が無い" in ledger.calls[1]["理由"] and ledger.calls[1]["試行"] == 2
+    assert ai_roles.shape_problem("Q2", {"役目": "詳細図", "図名の文字": "a", "根拠": "b"}) is None
+    assert ai_roles.shape_problem("Q12", {"ありえない": [{"行": "p1"}]}) == "欄「ありえない」の 1 件に欄が欠ける"
+
+
+def test_network_failure_is_not_asked_again():
+    service, ledger = _service(["rate", {"役目": "詳細図", "図名の文字": "", "根拠": ""}])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    assert judge(_request())["役目"] == "不明" and len(service.calls) == 1
+
+
+def test_page_that_cannot_be_drawn_becomes_unknown_without_calling_the_ai():
+    """画像の描画の例外で流しを止めない。AI を呼ばずに「不明」、台帳に理由（失敗の続きには数えない）"""
+    service, ledger = _service([{"役目": "詳細図", "図名の文字": "", "根拠": ""}])
+
+    def broken(page):
+        raise OSError("poppler が落ちた")
+
+    judge = ai_roles.make_judge(service, ledger, broken, {3: SIZE})
+    answer = judge({**_request(), "番号": "Q2-S1-x-p3"})
+    assert answer["役目"] == "不明" and "頁の画像を描けない" in answer["根拠"] and not service.calls
+    assert ledger.calls == [{"型": "Q2", "頁": 3, "番号": "Q2-S1-x-p3", "成功": False, "呼ばなかった": True,
+                             "理由": "頁の画像を描けない（OSError: poppler が落ちた）"}]
+    assert ledger.failures_in_row == 0 and ledger.stopped is None
+
+
+def test_reread_q11_widens_the_crop_keeps_the_q2_question_and_hides_the_first_answer():
+    """⑦ 読み直し（Q11.json）: 元の型の問いの文のまま・前の答えは見せない・切り出しを広げる。台帳は型 Q11・元の型 Q2"""
+    answer = {"役目": "詳細図", "図名の文字": "構造概要", "根拠": "x"}
+    service, ledger = _service([answer, answer])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {3: SIZE})
+    judge({**_request(), "番号": "Q2-S1-x-p3"})
+    judge({**_request(), "型": "Q11", "元の型": "Q2", "番号": "Q11-S1-x-p3", "読み直し": True})
+    first, again = service.calls
+    assert first["user"] == again["user"] and first["schema"] == again["schema"]     # 前の答えも「合わなかった」事も書かない
+    with Image.open(io.BytesIO(first["image"])) as a, Image.open(io.BytesIO(again["image"])) as b:
+        assert b.width > a.width                                                    # 切り出しが広い
+    assert (ledger.calls[1]["型"], ledger.calls[1]["元の型"], ledger.calls[1]["番号"]) == ("Q11", "Q2", "Q11-S1-x-p3")
 
 
 def test_cost_cap_stops_before_sending():
@@ -122,10 +184,11 @@ def test_reviewer_sends_text_only_with_the_table_and_gate_numbers():
 
 
 def test_reviewer_failure_is_recorded_by_s1_not_dropped():
-    service, ledger = _service([None])
+    service, ledger = _service([None, None])    # 壊れた答え → 問い直し（after.json ②）も壊れた
     reviewer = ai_roles.make_reviewer(service, ledger)
     words = {1: [{"text": "FG1", "bbox_2d": [0.2, 0.2, 0.22, 0.21]}]}
     result = s1.run_pages("set.pdf", "abcdef123456", words, {1: SIZE}, reviewer=reviewer)
+    assert len(service.calls) == 2 and [c["試行"] for c in ledger.calls] == [1, 2]
     assert result["summary"]["review_ai_error"] and "E_AI_PARSE" in result["summary"]["review_ai_error"]
     failed = [r for r in result["records"] if r["番号"].endswith("-review-ai")]
     assert len(failed) == 1 and failed[0]["状態"] == "不明" and "審査役の答えが得られない" in failed[0]["理由"]

@@ -10,6 +10,10 @@ S1 の `run_pages` に渡す judge（判断する役・Q2）と reviewer（審�
   以後は呼ばずに「不明」を返す（current-decisions.md の 8 節）。実額の合計が上限（既定 5 米ドル）に達したら送らない。
 - 失敗・止めた問いは捨てない: 判断する役は「不明」（＝人への問い）、審査役は {"ありえない": [], "失敗": 理由} を返し、
   S1 の要約に残る。
+- 答えの後（after.json・D54・監査 T-V2-S1-A 9）: ① 形の検査（JSON・欄・選択肢）が通らない答えは ② 別の 1 本に同じ問いを
+  1 回だけ投げ直す（`ask` の中・試行 2）。それも壊れたら「不明」。⑦ 確かめが通らない時の読み直し（Q11）は S1 の run_pages が
+  決め、ここでは request の「型」が Q11 の時に切り出しを広げて（前の答えは見せず・問いの文は元の型のまま）送る。
+  1 回ごとの台帳の行に問いの番号・試行・元の型を残す。頁の画像を描けない時は AI を呼ばずに「不明」（台帳に理由）。
 """
 from __future__ import annotations
 
@@ -30,6 +34,9 @@ PROMPTS = Path(__file__).with_name("prompts")
 THUMB_LONG_SIDE = 1600        # 頁全体の縮小図の長い辺（px）
 CROP_LONG_SIDE = 1600         # 表題欄の切り出しの長い辺の上限（px）
 CROP_MARGIN = 0.15            # 表題欄の範囲の外に足す余白（範囲の大きさに対する割合）
+REREAD_CROP_MARGIN = 0.6      # 読み直し（Q11）の切り出しの余白（Q11.json の show: 切り出しを広げる）
+REREAD_THUMB_LONG_SIDE = 2400  # 表題欄の範囲が無い頁の読み直しで送る縮小図の長い辺（切り出しが無いので解像度を上げて見せ方を変える）
+SHAPE_ERRORS = ("E_AI_PARSE", "E_AI_TRUNCATED")   # 形が壊れた答え（after.json ②の問い直しの対象。網・鍵・上限の失敗は問い直さない）
 RENDER_MAX_SIDE = 7000        # 切り出し用に描く頁の長い辺の上限（px）
 COST_CAP_USD = Decimal("5")   # 1 回の流しの実額の上限（米ドル）
 MAX_FAILURES = 2              # 続けての失敗でやめる回数（current-decisions.md 8 節）
@@ -63,6 +70,8 @@ def system_prompt(role: str) -> str:
 
 
 def _schema(qid: str) -> dict[str, Any]:
+    if qid == "Q11":   # 読み直しの答えは元の型のまま（Q11.json の answer）。S1 の元の型は Q2 だけ
+        qid = "Q2"
     q = spec(qid)
     if qid == "Q2":
         return {"type": "object", "properties": {
@@ -74,6 +83,30 @@ def _schema(qid: str) -> dict[str, Any]:
                 "required": ["行", "数字", "合わない相手", "理由"]}
         return {"type": "object", "properties": {"ありえない": {"type": "array", "items": item}}, "required": ["ありえない"]}
     raise ValueError(qid)
+
+
+def shape_problem(qid: str, answer: Any) -> str | None:
+    """after.json ① 形の検査（JSON の形・欄が全部あるか・choice は選択肢の中か）。通れば None、通らなければ理由。
+    「見えたとおり」の欄と文字データの照合は文字データを持つ S1 が行う"""
+    schema = _schema(qid)
+    if not isinstance(answer, dict):
+        return "答えが JSON の物（辞書）でない"
+    for key in schema["required"]:
+        if key not in answer:
+            return f"欄「{key}」が無い"
+    for key, rule in schema["properties"].items():
+        value = answer[key]
+        if rule["type"] == "string" and not isinstance(value, str):
+            return f"欄「{key}」が文字でない"
+        if "enum" in rule and value not in rule["enum"]:
+            return f"欄「{key}」の「{value}」が選択肢に無い"
+        if rule["type"] == "array":
+            if not isinstance(value, list):
+                return f"欄「{key}」が並びでない"
+            for item in value:
+                if not isinstance(item, dict) or any(not isinstance(item.get(k), str) for k in rule["items"]["required"]):
+                    return f"欄「{key}」の 1 件に欄が欠ける"
+    return None
 
 
 class _Attempt:
@@ -136,13 +169,24 @@ class AiLedger:
                 "呼ばなかった問い": sum(1 for c in self.calls if c.get("呼ばなかった"))}
 
     async def ask(self, service: Any, qid: str, page: int | None, image: bytes | None, system: str, user: str,
-                  use_pro: bool) -> dict[str, Any] | None:
-        """1 問を送る。止めている時・失敗の時は None（理由は calls に残る）"""
-        entry: dict[str, Any] = {"型": qid, "頁": page, "成功": False}
+                  use_pro: bool, number: str | None = None, origin: str | None = None) -> dict[str, Any] | None:
+        """1 問を送る。形の壊れた答えは別の 1 本に同じ問いを 1 回だけ投げ直す（after.json ②）。
+        止めている時・失敗の時・2 本とも壊れた時は None（理由は試行ごとに calls に残る）"""
+        for attempt in (1, 2):
+            answer, retry = await self._ask_once(service, qid, page, image, system, user, use_pro,
+                                                 {"番号": number, "試行": attempt, "元の型": origin})
+            if answer is not None or not retry:
+                return answer
+        return None
+
+    async def _ask_once(self, service: Any, qid: str, page: int | None, image: bytes | None, system: str, user: str,
+                        use_pro: bool, tags: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+        """戻り値 (答え, 形が壊れたので問い直すか)"""
+        entry: dict[str, Any] = {"型": qid, "頁": page, **{k: v for k, v in tags.items() if v is not None}, "成功": False}
         if self.stopped:
             entry.update({"呼ばなかった": True, "理由": self.stopped})
             self.calls.append(entry)
-            return None
+            return None, False
         self.last_usage = None
         started = time.monotonic()
         result = await service.analyze_with_prompt(image, system, user, use_pro=use_pro, response_schema=_schema(qid),
@@ -157,13 +201,21 @@ class AiLedger:
             elif self.failures_in_row >= self.max_failures:
                 self.stopped = f"続けて {self.failures_in_row} 回失敗した（最後: {entry['理由']}）"
             self.calls.append(entry)
-            return None
+            return None, (result or {}).get("error_code") in SHAPE_ERRORS
+        answer = {k: v for k, v in result.items() if k not in ("success", "raw_response", "model_used", "model_fallback")}
+        problem = shape_problem(qid, answer)
+        if problem:   # 送れたが形が壊れた答え（失敗に数える・答えは捨てずに台帳へ）
+            self.failures_in_row += 1
+            entry.update({"理由": f"形の検査が通らない: {problem}", "壊れた答え": answer})
+            if self.failures_in_row >= self.max_failures:
+                self.stopped = f"続けて {self.failures_in_row} 回失敗した（最後: {entry['理由']}）"
+            self.calls.append(entry)
+            return None, True
         self.failures_in_row = 0
         entry["成功"] = True
-        answer = {k: v for k, v in result.items() if k not in ("success", "raw_response", "model_used", "model_fallback")}
         entry["答え"] = answer
         self.calls.append(entry)
-        return answer
+        return answer, False
 
 
 def _png(image: Image.Image) -> bytes:
@@ -172,15 +224,19 @@ def _png(image: Image.Image) -> bytes:
     return out.getvalue()
 
 
-def q2_image(page_image: Image.Image, size_pt: tuple[float, float], area_pt: list[float] | None) -> tuple[bytes, bool]:
-    """左＝頁全体の縮小図・右＝表題欄の切り出し（範囲がある時だけ）。戻り値 (PNG, 切り出しを付けたか)"""
+def q2_image(page_image: Image.Image, size_pt: tuple[float, float], area_pt: list[float] | None,
+             reread: bool = False) -> tuple[bytes, bool]:
+    """左＝頁全体の縮小図・右＝表題欄の切り出し（範囲がある時だけ）。戻り値 (PNG, 切り出しを付けたか)。
+    reread（読み直し Q11）は切り出しの余白を広げ、範囲の無い頁は縮小図の解像度を上げる"""
     thumb = page_image.copy()
-    thumb.thumbnail((THUMB_LONG_SIDE, THUMB_LONG_SIDE), Image.Resampling.LANCZOS)
+    side = REREAD_THUMB_LONG_SIDE if reread and not area_pt else THUMB_LONG_SIDE
+    thumb.thumbnail((side, side), Image.Resampling.LANCZOS)
     if not area_pt:
         return _png(thumb), False
     sx, sy = page_image.width / size_pt[0], page_image.height / size_pt[1]
     x0, y0, x1, y1 = area_pt
-    mx, my = (x1 - x0) * CROP_MARGIN, (y1 - y0) * CROP_MARGIN
+    margin = REREAD_CROP_MARGIN if reread else CROP_MARGIN
+    mx, my = (x1 - x0) * margin, (y1 - y0) * margin
     box = (max(0, int((x0 - mx) * sx)), max(0, int((y0 - my) * sy)),
            min(page_image.width, int((x1 + mx) * sx) + 1), min(page_image.height, int((y1 + my) * sy) + 1))
     if box[2] - box[0] < 2 or box[3] - box[1] < 2:
@@ -216,10 +272,17 @@ def make_judge(service: Any, ledger: AiLedger, render: Callable[[int], Image.Ima
 
     def judge(request: dict[str, Any]) -> dict[str, Any]:
         page = request["頁"]
+        qid = "Q11" if request.get("型") == "Q11" else "Q2"
+        tags = {"番号": request.get("番号"), **({"元の型": "Q2"} if qid == "Q11" else {})}
         if ledger.stopped:
-            ledger.calls.append({"型": "Q2", "頁": page, "成功": False, "呼ばなかった": True, "理由": ledger.stopped})
+            ledger.calls.append({"型": qid, "頁": page, **tags, "成功": False, "呼ばなかった": True, "理由": ledger.stopped})
             return {"役目": "不明", "図名の文字": "", "根拠": f"AI を呼んでいない（{ledger.stopped}）"}
-        image, cropped = q2_image(render(page), sizes[page], request.get("表題欄の範囲"))
+        try:
+            image, cropped = q2_image(render(page), sizes[page], request.get("表題欄の範囲"), reread=qid == "Q11")
+        except Exception as exc:  # noqa: BLE001 — 描けない頁は止めずに「不明」（人への問い）にする（監査 T-V2-S1-A 9）
+            why = f"頁の画像を描けない（{type(exc).__name__}: {exc}）"
+            ledger.calls.append({"型": qid, "頁": page, **tags, "成功": False, "呼ばなかった": True, "理由": why})
+            return {"役目": "不明", "図名の文字": "", "根拠": f"AI を呼んでいない（{why}）"}
         shown = ("画像の左が頁全体の縮小図、右が表題欄の切り出しです。" if cropped
                  else "画像は頁全体の縮小図です（表題欄の範囲をプログラムが見つけられなかったので、切り出しはありません）。")
         user = "\n".join([
@@ -229,7 +292,8 @@ def make_judge(service: Any, ledger: AiLedger, render: Callable[[int], Image.Ima
             f"プログラムが読んだ図名: {request.get('図名') or '（見つからない）'}",
             "答えは JSON で {\"役目\": 選択肢の 1 つ, \"図名の文字\": 見えたとおりの図名, \"根拠\": 位置（px）を含む 1 文}。",
         ])
-        answer = _run(ledger.ask(service, "Q2", page, image, system, user, use_pro))
+        answer = _run(ledger.ask(service, qid, page, image, system, user, use_pro, number=request.get("番号"),
+                                 origin="Q2" if qid == "Q11" else None))
         if answer is None:
             return {"役目": "不明", "図名の文字": "", "根拠": f"AI の答えが得られない（{ledger.calls[-1].get('理由')}）"}
         return answer
@@ -258,7 +322,7 @@ def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役�
             json.dumps(request.get("検算") or [], ensure_ascii=False),
             "答えは JSON で {\"ありえない\": [{\"行\", \"数字\", \"合わない相手\", \"理由\"}]}。",
         ])
-        answer = _run(ledger.ask(service, "Q12", None, None, system, user, use_pro))
+        answer = _run(ledger.ask(service, "Q12", None, None, system, user, use_pro, number=request.get("番号")))
         if answer is None:
             return {"ありえない": [], "失敗": ledger.calls[-1].get("理由")}
         return answer
