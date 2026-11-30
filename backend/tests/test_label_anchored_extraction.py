@@ -299,6 +299,60 @@ async def _extract(ai, labels_per_request=150, words=None, **kwargs):
     return await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats, ai, uuid4(), **kwargs)
 
 
+class TestGridLineDirectionComesFromTheLabelRows:
+    """通り芯の線の向きは、記号の名前でなく、記号の文字の並び方で決める（T-X1・ER-DRW-46）。
+
+    実測（2026-11-30・イエローハットの基礎伏図）: X1〜X7 が横の線（記号は左端に縦に並ぶ）・Y1〜Y4 が縦の線（記号は
+    下端に横に並ぶ）。名前どおりに X を縦の線として当てると、X の線が同じ位置に重なり（6 本が 3 か所）、縮尺の
+    多数決は誤った比を決めたことにして進む。向きどおりに当てると 10 の間が全部同じ比（約 31.8mm/画素）で合う。
+    """
+
+    @staticmethod
+    def rotated_words():
+        """X1〜X3 が横の線（6,000 ずつ・記号は左端の列）・Y1〜Y2 が縦の線（8,400・記号は下端の行）の図の文字"""
+        step = 6000 / MM_PER_PIXEL
+        return [
+            word("X1", 40, 600.0), word("X2", 40, 600.0 - step), word("X3", 40, 600.0 - 2 * step),
+            word("Y1", 100, 700), word("Y2", 300, 700),
+            word("8,400", 200, 660), word("6,000", 60, 600.0 - step / 2), word("6,000", 60, 600.0 - 1.5 * step),
+        ]
+
+    def test_lines_answered_by_name_are_swapped_to_their_drawn_direction(self):
+        layout = {"grid_x": [{"label": "X1", "px": 0.04}, {"label": "X2", "px": 0.04}, {"label": "X3", "px": 0.04}],
+                  "grid_y": [{"label": "Y1", "py": 0.88}, {"label": "Y2", "py": 0.88}]}
+        x_pixels, y_pixels, swapped = LabelAnchoredExtractionService.line_pixels(
+            layout, self.rotated_words(), (WIDTH, HEIGHT))
+        assert swapped is True
+        assert x_pixels == [("Y1", 100.0), ("Y2", 300.0)]
+        step = 6000 / MM_PER_PIXEL
+        assert y_pixels == [("X3", pytest.approx(600.0 - 2 * step)), ("X2", pytest.approx(600.0 - step)),
+                            ("X1", 600.0)]
+        grid = LabelAnchoredExtractionService.grid_lines(x_pixels, y_pixels, self.rotated_words(), (WIDTH, HEIGHT))
+        assert grid is not None and grid[2]["mm_per_pixel"] == pytest.approx(MM_PER_PIXEL, rel=1e-3)
+
+    def test_lines_answered_by_direction_are_kept(self):
+        layout = {"grid_x": [{"label": "Y1", "px": 0.1}, {"label": "Y2", "px": 0.3}],
+                  "grid_y": [{"label": "X1", "py": 0.75}, {"label": "X2", "py": 0.57}, {"label": "X3", "py": 0.39}]}
+        _, y_pixels, swapped = LabelAnchoredExtractionService.line_pixels(
+            layout, self.rotated_words(), (WIDTH, HEIGHT))
+        assert swapped is False and [label for label, _ in y_pixels] == ["X3", "X2", "X1"]
+
+    def test_usual_drawing_is_not_swapped(self):
+        layout = {"grid_x": [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5}],
+                  "grid_y": [{"label": "Y1", "py": 0.75}, {"label": "Y2", "py": 0.57}]}
+        x_pixels, _, swapped = LabelAnchoredExtractionService.line_pixels(layout, plan_words(), (WIDTH, HEIGHT))
+        assert swapped is False and x_pixels == [("X1", 100.0), ("X2", 300.0), ("X3", 500.0)]
+
+    def test_column_answer_is_found_whichever_way_the_names_are_given(self):
+        lines_x = {"Y1": "vertical"}
+        lines_y = {"X2": "horizontal"}
+        found = LabelAnchoredExtractionService.column_lines({"x": "X2", "y": "Y1"}, lines_x, lines_y)
+        assert found == ("vertical", "horizontal")
+        assert LabelAnchoredExtractionService.column_lines({"x": "Y1", "y": "X2"}, lines_x, lines_y) == (
+            "vertical", "horizontal")
+        assert LabelAnchoredExtractionService.column_lines({"x": "Y9", "y": "X2"}, lines_x, lines_y) == (None, None)
+
+
 class TestExtract:
     async def test_members_are_snapped_to_the_grid_and_typed_by_the_schedule(self):
         ai = FakeAI()

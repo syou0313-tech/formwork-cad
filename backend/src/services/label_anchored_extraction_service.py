@@ -348,6 +348,7 @@ class LabelAnchoredExtractionService:
     @staticmethod
     def _refine_line_pixels(
         raw_lines: list[dict[str, Any]], words: list[dict[str, Any]], axis: str, size: tuple[int, int],
+        hint_key: str | None = None,
     ) -> list[tuple[str, float]]:
         """AI が答えた通り芯の記号を手がかりに、線の位置を図面の文字（通り芯の記号の文字。正確）から決める。
 
@@ -359,7 +360,7 @@ class LabelAnchoredExtractionService:
         - 列が見つからない時（記号が文字として入っていない図面）は、AI の位置を、近くの同じ記号の文字で直すだけにする
         """
         along_length, across_length = (size[0], size[1]) if axis == "X" else (size[1], size[0])
-        key = "px" if axis == "X" else "py"
+        key = hint_key or ("px" if axis == "X" else "py")
         tokens: list[tuple[str, str, float, float]] = []   # (正規化した記号, 図面の文字, 線の向きの位置, 並びの向きの位置)
         for word in words or []:
             box = word.get("bbox_2d")
@@ -413,6 +414,46 @@ class LabelAnchoredExtractionService:
                 near = [token[2] for token in tokens if token[0] == name and abs(token[2] - pixel) <= along_length * 0.012]
                 lines[label] = min(near, key=lambda value: abs(value - pixel)) if near else pixel
         return sorted(lines.items(), key=lambda kv: kv[1])
+
+    @staticmethod
+    def _collapsed(lines: list[tuple[str, float]]) -> bool:
+        """別の記号の線が同じ位置（2 画素以内）に重なっているか。線の向きを取り違えて当てた時に起きる"""
+        ordered = sorted(pixel for _, pixel in lines)
+        return any(high - low <= 2.0 for low, high in zip(ordered, ordered[1:]))
+
+    @classmethod
+    def line_pixels(
+        cls, layout: dict[str, Any], words: list[dict[str, Any]], size: tuple[int, int],
+    ) -> tuple[list[tuple[str, float]], list[tuple[str, float]], bool]:
+        """AI が答えた通り芯を、図に引かれた向きで (縦の線, 横の線, 入れ替えたか) にする（ER-DRW-46）。
+
+        AI には向きで答えさせている（grid_x＝縦に引かれた線）が、記号の名前（X1 は縦の線のはず）で答えることがある。
+        X の名前の線が横に引かれた図（記号が左端に縦に並ぶ）を名前どおりに当てると、別の記号の線が同じ位置に重なる。
+        重なった時だけ、2 つの組を入れ替えて当て直し、重ならなければ入れ替えを使う。どちらも重なる時は今までどおり。
+        """
+        grid_x, grid_y = layout.get("grid_x") or [], layout.get("grid_y") or []
+        x_pixels = cls._refine_line_pixels(grid_x, words, "X", size)
+        y_pixels = cls._refine_line_pixels(grid_y, words, "Y", size)
+        if not (cls._collapsed(x_pixels) or cls._collapsed(y_pixels)):
+            return x_pixels, y_pixels, False
+        swapped_x = cls._refine_line_pixels(grid_y, words, "X", size, hint_key="py")
+        swapped_y = cls._refine_line_pixels(grid_x, words, "Y", size, hint_key="px")
+        if (len(swapped_x) >= 2 and len(swapped_y) >= 2
+                and not cls._collapsed(swapped_x) and not cls._collapsed(swapped_y)):
+            return swapped_x, swapped_y, True
+        return x_pixels, y_pixels, False
+
+    @staticmethod
+    def column_lines(item: dict[str, Any], x_by_label: dict[str, Any], y_by_label: dict[str, Any]) -> tuple[Any, Any]:
+        """AI が答えた柱の交点 (x, y) の線。x に横の線・y に縦の線の名前を書いた答え（名前どおりの答え）も受ける"""
+        first = normalize_symbol(str(item.get("x") or ""))
+        second = normalize_symbol(str(item.get("y") or ""))
+        gx, gy = x_by_label.get(first), y_by_label.get(second)
+        if gx is None or gy is None:
+            gx, gy = x_by_label.get(second), y_by_label.get(first)
+        if gx is None or gy is None:
+            return None, None
+        return gx, gy
 
     @staticmethod
     def _dimension_tokens(words: list[dict[str, Any]], size: tuple[int, int]) -> list[tuple[float, float, float]]:
@@ -903,8 +944,7 @@ class LabelAnchoredExtractionService:
         if not layout.get("success"):
             return _failure(layout.get("error_code") or "E_AI_PARSE", layout.get("error"))
         width_px, height_px = image_size
-        x_pixels = self._refine_line_pixels(layout.get("grid_x") or [], words, "X", image_size)
-        y_pixels = self._refine_line_pixels(layout.get("grid_y") or [], words, "Y", image_size)
+        x_pixels, y_pixels, axes_swapped = self.line_pixels(layout, words, image_size)
         if len(x_pixels) < 2 or len(y_pixels) < 2:
             return _failure("E_GRID_NONE")
         # 通り芯の実寸（縮尺）は、符号の位置を聞く前に決める。決められない頁で、符号の読取の費用をかけない
@@ -912,6 +952,7 @@ class LabelAnchoredExtractionService:
         if grid is None:
             return _failure("E_LABEL_READING_SCALE")
         x_lines, y_lines, grid_info = grid
+        grid_info["axes_swapped"] = axes_swapped     # AI が名前どおりに答えた組を、図の向きで当て直したか
         mm_per_pixel = grid_info["mm_per_pixel"]
         grid_names = {normalize_symbol(label) for label, _ in x_pixels + y_pixels}
         all_labels = labels
@@ -1002,8 +1043,7 @@ class LabelAnchoredExtractionService:
             if not isinstance(item, dict):
                 columns_off_grid.append("?")
                 continue
-            gx = x_by_label.get(normalize_symbol(str(item.get("x") or "")))
-            gy = y_by_label.get(normalize_symbol(str(item.get("y") or "")))
+            gx, gy = self.column_lines(item, x_by_label, y_by_label)
             if gx is None or gy is None:
                 columns_off_grid.append(f"{item.get('x') or '?'}-{item.get('y') or '?'}")
                 continue
