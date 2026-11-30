@@ -1,6 +1,6 @@
 # 板 T-D0・T-B1・T-P1・T-D2 ほか（基礎の読みの直し）の反映の 1 枚（2026-11-30・第 212 回・完成の条件 1）
 
-**状態: 全体試験が緑・画面の 7 段が緑・予行が合格。初回の通しは 1 回目（17:22）が接続の切断 7 件で不合格、同じ commit・同じ画面のイメージで流し直した 2 回目（17:30・第 213 回）が合格（19 手・内訳書の Excel まで）。第 213 回に反映する。**
+**状態: 反映済み（2026-11-30 17:38・第 213 回・本体の main `e08181b2`・事後の確かめ 20 項目 合格・API の停止 20.8 秒）。初回の通しは 1 回目（17:22）が接続の切断 7 件で不合格、同じ commit・同じ画面のイメージで流し直した 2 回目（17:30）が合格。`--apply` の 1 回目は本体の `frontend/tsconfig.tsbuildinfo`（生成物）で統合の後の確かめが止まり自動で戻った（約 30 秒）ので、道具を直して（`e08181b2`）流し直した。**
 
 ## 反映する物
 
@@ -25,7 +25,7 @@
 - 戻し方:
 
 ```
-python3 docs/verification/c7-deploy-prep/c7_deploy.py --rollback --plan docs/verification/td2-deploy-prep/deploy-plan.json --target <反映した commit の hash>
+python3 docs/verification/c7-deploy-prep/c7_deploy.py --rollback --plan docs/verification/td2-deploy-prep/deploy-plan.json --target e08181b2051df49b619fdd1d94856cbbd02f7dfa
 ```
 
   コードを `767db57` に、画面を `formwork-cad-frontend:tk0b-7158908`（`sha256:a71c61a4…`）に戻す。DB の移行が無いので DB はそのまま。反映の後に計算し直した案件の底盤の既定（`members.bottom_face_policy` と `properties` の出どころ）は前の版でも底盤として読まれる（前の版にも底盤の扱いがある）。
@@ -47,3 +47,4 @@ python3 docs/verification/c7-deploy-prep/c7_deploy.py --apply  --plan docs/verif
 | 画面の 7 段（`e2aa4d2f`・Node 22・`run_frontend_checks.py`・`~/reports/autorun/formwork-cad/td2-front/`） | **すべて終了値 0**（型検査・audit・lint・試験 1,506 passed／5 skipped・build `formwork-cad-frontend:td2-e2aa4d2` = `sha256:33a1b89d…`）。画面の差は `cc23409c` の 3 ファイルだけ |
 | 予行（`rehearsal.py 767db57 e2aa4d2f`・反映の前の退避 `pre-deploy-20261130-171752.sql.gz`・`rehearsal-result.json`） | **8 項目すべて合格**（alembic 不変・移行なし・起動と帳票で表が変わらない・帳票の全部 200・処理担当の応答・反映で帳票の数量が変わらない・戻すと帳票が同じ・往復）。片付け済み・公開側は不変 |
 | 初回の通し（`run_first_run.py e2aa4d2f --image formwork-cad-frontend:td2-e2aa4d2`） | 1 回目（`first-run/2026-11-30T172236-e2aa4d2/`）**不合格**: 20 手・「食い違いの部材の数が違う: 0」・`ERR_CONNECTION_RESET` 7 件（読取確認の頁・計算・部材の一括 PATCH）。1 巡目の「符号も確認」の一括 PATCH が切れて確かめが保存されず（読取確認が 確認済み 0 のまま）、F2 が仮のまま残り、2 巡目に確かめる物が無かった。**2 回目（`first-run/2026-11-30T173016-e2aa4d2/`・第 213 回）合格**: 19 手・入れた数 4・確かめ 1 件・読取確認 確認済み 3・内訳書の Excel まで・page error 0・接続の切断 0（積算の流れの `ERR_ABORTED` 1 件は画面の移動で切る物）・数量 58.80㎡（前回の合格 `d9f3da3` と同じ手順と数量）。製品のコードを変えずに再現しなかったので、1 回目は製品の誤りでなく、流した時の接続の切断とみる（切断の原因は未確認） |
+| 反映（`c7_deploy.py --apply --target e08181b2`・退避 `pre-deploy-20261130-173744.sql.gz`・`~/backups/formwork-cad/td2-deploy/td2-result.json`） | **終了値 0・事後の確かめ 20 項目 すべて合格**（DB の版 `20261129_confirmations` のまま・db／redis／ngrok 不変・API と処理担当は同じイメージ・画面は `sha256:33a1b89d…`・往復・見張りが全案件で動く・表の件数 不変）。API の停止 20.8 秒。1 回目の `--apply`（`1ca9bc8e`）は tsbuildinfo で止まり自動で戻した（`767db57`・健全・API の停止 約 30 秒） |
