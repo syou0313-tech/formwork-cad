@@ -1,16 +1,16 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 13:35:02　幹: 動いている・formwork-guard: halt・formwork-test-speed: running
+最終確認: 2026-11-30 13:40:03　幹: 動いている・formwork-guard: halt・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
 | 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・T-B1・S10・S11・S12・T-G1・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1 | T-D2 | T-S0・T-W6・T-M0・T-R1・T-M1・T-X1・G27 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・T-B1・S12・S13・T-G1・T-K0・G22・S16・T-D0 | S19 | T-S0・T-C6・T-C9・T-M0・S20・T-M1 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・T-B1・S12・S13・T-G1・T-K0・G22・S16・T-D0・S19 | S20 | T-S0・T-C6・T-C9・T-M0・T-M1 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
-| 5 枝が 1 本 | T-P0-clean・S14・S15・G26 | S19 | T-I0 |
+| 5 枝が 1 本 | T-P0-clean・S14・S15・S19・G26 | ― | T-I0 |
 | 6 顧客が自力で使えた | ― | ― | T-C11 |
 
 ## 一覧
@@ -52,8 +52,8 @@
 | G27 | P1 | formwork-guard | blocked | 決定 29 の抜き取り: 岐阜の柱・大梁・小梁・床・壁を区分ごとに 5 本ずつ原図で手計算し、製品と比べる | ― | ― |  |
 | S15 | P1 | formwork-test-speed | done | 答えの棚の岐阜の全部の流し（約 44 分）を、結果を変えずに縮める | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S15.md／枝 codex/test-speed の先端  |
 | G18 | P1 | formwork-guard | done | 幹の「済」を、作った役と別に確かめる道具（測る役・2026-11-29 決定 19 の作る役と測る役を分ける） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G18.md／枝 codex/guard の先端 22df08eaf |
-| S19 | P1 | formwork-test-speed | assigned | フロントの試験を全部通す・E2E を流せるようにする（条件 2・5 の土台） | ― | ― |  |
-| S20 | P1 | formwork-test-speed | ready | 条件 2 の空運転を今の製品で流し直す（取込→質問→前提のまとめ→積算→Excel・PDF） | ― | ― |  |
+| S19 | P1 | formwork-test-speed | done | フロントの試験を全部通す・E2E を流せるようにする（条件 2・5 の土台） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S19.md／枝 codex/test-speed の先端  |
+| S20 | P1 | formwork-test-speed | assigned | 条件 2 の空運転を今の製品で流し直す（取込→質問→前提のまとめ→積算→Excel・PDF） | ― | ― |  |
 | G25 | P1 | formwork-guard | done | 条件 4 の残り（署名鍵の交換・WSL ごと止まった時の見張り）を、翔さんが手を動かすだけの形にする | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G25.md／枝 codex/guard の先端 7dac28b49 |
 | G19 | P1 | formwork-guard | done | 黄金の図の組の正解を、作った役と別に確かめる（物差しが自分で作った物でないか） | G18 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G19.md／枝 codex/guard の先端 e8a349889 |
 | G20 | P1 | formwork-guard | done | 幹の T-X0（階全体を見送らない）の済を、作った役と別に確かめる | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G20.md／枝 codex/guard の先端 e8a349889 |

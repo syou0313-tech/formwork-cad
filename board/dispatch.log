@@ -87,3 +87,5 @@
 2026-11-30 13:25:04 DONE G26（formwork-guard）報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G26.md／枝 codex/guard の先端 13c868e68
 2026-11-30 13:25:04 ASSIGN G27 → formwork-guard（28-G27.md）優先 P1
 2026-11-30 13:35:02 QUESTION G27（formwork-guard）問いで止まった。翔さんか秘書室の答えが要る
+2026-11-30 13:40:03 DONE S19（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S19.md／枝 codex/test-speed の先端 560fee096
+2026-11-30 13:40:03 ASSIGN S20 → formwork-test-speed（20-S20.md）優先 P1
