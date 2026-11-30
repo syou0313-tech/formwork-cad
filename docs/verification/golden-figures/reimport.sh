@@ -32,6 +32,17 @@ dump_db() {  # dump_db <出力>: 製品の DB（live_stack.py の iso.DB_NAME＝
   # 退避が正しいことは片付けの前に確かめる（2026-11-24 の import_runs.sh も同じ行だった）。
   local db
   db=$(docker ps --format '{{.Names}}' | grep -E '^fwrr-stack-[0-9a-f]{8}-db$') || { echo "DB の容器が無い"; return 1; }
+  # 2026-11-30 第 193 回: 取込の後に処理担当が続けて動かす裏の処理（図面の文字を読む等）が「実行中」のまま退避に写ると、
+  # 退避から 61 分（drawing_words.STUCK_MINUTES）の間は、棚の流しの「図面の文字を読む」がその止まった行を返して 30 分待ち、
+  # 失敗する。退避の前に待ち・実行中の行が 0 になるまで最大 20 分待つ（0 にならなければ件数を出して退避は続ける）
+  local waited=0 busy
+  while :; do
+    busy=$(docker exec "$db" psql -U postgres -d formwork_rr -tAc \
+      "select count(*) from background_tasks where status in ('PENDING','RUNNING')" 2>/dev/null | tr -d '[:space:]')
+    { [ "$busy" = 0 ] || [ $waited -ge 1200 ]; } && break
+    sleep 10; waited=$((waited + 10))
+  done
+  echo "退避の前の裏の処理の待ち ${waited} 秒・待ち／実行中の行 ${busy:-?}"
   docker exec "$db" pg_dump -U postgres formwork_rr | gzip > "$1" || { echo "pg_dump 失敗"; return 1; }
   local tables; tables=$(zcat "$1" | grep -cE '^COPY public\.(members|projects|drawings) ')
   [ "$tables" = 3 ] || { echo "退避に部材・案件・図面の表が無い（$tables／3）"; return 1; }
