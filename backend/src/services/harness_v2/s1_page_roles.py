@@ -32,7 +32,7 @@ from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-5"   # 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-6"   # 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -267,16 +267,19 @@ def title_fields(boxes: list[dict[str, Any]], size: tuple[float, float]) -> dict
         if scored:
             values.setdefault(min(scored)[1], []).append(b)
     fields: dict[str, Any] = {}
+    parts: dict[str, list[str]] = {}
     for i, label in enumerate(labels):
         if label["kind"] == "その他" or i not in values:
             continue
         fields.setdefault(label["kind"], _join(values[i]))
+        parts.setdefault(label["kind"], [p["text"] for p in sorted(values[i], key=lambda p: (round(p["y0"] / max(p["h"], 1.0)), p["x0"]))])
     area = None
     if labels:
         area = [min(b["x0"] for b in labels), min(b["y0"] for b in labels),
                 max(max(b["x1"] for b in labels), *(v["x1"] for vs in values.values() for v in vs)),
                 max(max(b["y1"] for b in labels), *(v["y1"] for vs in values.values() for v in vs))]
-    return {"fields": fields, "labels": sorted({label["kind"] for label in labels}), "area_pt": area}
+    return {"fields": fields, "labels": sorted({label["kind"] for label in labels}), "area_pt": area,
+            "parts": parts}       # parts: 見出しごとの値の語（つながない・S0 の ③ が縮尺の表記を 1 語ずつ読む）
 
 
 def _title_like(text: str, db: list[dict[str, Any]]) -> bool:
@@ -908,7 +911,9 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                   db: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """1-3 の 1 頁分（AI なし）。戻り値 {figures, questions, records}。figures の 1 件は
     {number, 図名, 図名の出どころ, 役目, 役目の状態, 役目の出どころ, 分け方, 題の無い図, 一部とみた図, 読む, そろい, 縮尺, ...}。
-    キープランは S0 が塊にした（0-4c ④）ので、ここに来る図は全部読む"""
+    キープランは S0 が塊にした（0-4c ④）。S0 が外せなかったキープランの疑い（頁の図が 1 枚・大きな図）は、
+    語の位置つきで頁ごとに 1 問で確かめ、答えまで読まない。S0 の割りすぎの恐れの頁では、図名の付いた図と
+    結べない題の無い図を「別の図（仮）」で読まずに聞く（監査 T-V2-S1-A 4）"""
     db = db if db is not None else load_synonyms()
     page = page_truth["page"]
     label = f"{name}#p{page}"
@@ -938,18 +943,41 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
         checks[figures[0]["number"]] = {"判定": "頁の図（1 枚）", "図名": row.get("図名"),
                                         "理由": "頁の中の線の図は 1 枚だけなので、頁の図名の図"
                                                 + ("" if row.get("図名") else "（頁の図名も無い）")}
+    # S0 の割りすぎの恐れ（線の図が図名の 2 倍を超える）の頁は、結べない題の無い図を仮に別の図として読まない（監査 4）
+    oversplit = bool((page_truth.get("split") or {}).get("割りすぎの恐れ"))
+    if oversplit:
+        for number, check in checks.items():
+            if check.get("判定") == "別の図（仮）":
+                checks[number] = {**check, "判定": "聞く",
+                                  "理由": check["理由"] + "。S0 で割りすぎの恐れの頁なので、仮に別の図として読まない"}
     # 題の無い図で決まらない物は、頁ごとに 1 問（図名の数だけの候補と「別の図」・設計書 1-3 の ②）
     asked = [f for f in figures if checks.get(f["number"], {}).get("判定") == "聞く"]
     untitled_q = None
     if asked and row.get("役目") and row["役目"] != NOT_READ:
         indices = "・".join(f["number"].rsplit("-f", 1)[-1] for f in asked)
         titles = list(dict.fromkeys(f["title"] for f in figures if f.get("title")))
+        where = "・".join(f"図 {f['number'].rsplit('-f', 1)[-1]}（{', '.join(str(round(v)) for v in f.get('bbox_pt') or [])}）"
+                          for f in asked[:10]) if oversplit else ""
         untitled_q = question(f"Q-{base}-untitled", "図の分け方", f"{label} の題の無い図 {len(asked)} 枚（図 {indices}）",
-                              f"{label} の 図名の付いていない図（図 {indices}）は、どの図の一部ですか。それとも別の図ですか",
+                              f"{label} の 図名の付いていない図（図 {indices}）は、どの図の一部ですか。それとも別の図ですか"
+                              + (f"（頁の上の位置 pt: {where}）" if where else ""),
                               "；".join(sorted({checks[f["number"]]["理由"] for f in asked}))[:300],
                               candidates=[f"図「{x}」の一部" for x in titles] + ["別の図（図名を教える）"],
                               stops="この図と、この図に頼る値（ほかの図は進める）")
         questions.append(untitled_q)
+    # キープランの疑い（S0 の 0-4c ④ が外せなかった図）: 頁ごとに 1 問・語の位置つき（I2: 図の上で指す）
+    suspects = [f for f in figures if f.get("keyplan_suspect")]
+    keyplan_q = None
+    if suspects and row.get("役目") and row["役目"] != NOT_READ:
+        shown = "・".join(f"図 {f['number'].rsplit('-f', 1)[-1]} の「{f['keyplan_suspect']['語']}」"
+                          f"（{', '.join(str(round(v)) for v in f['keyplan_suspect']['位置_pt'])}）" for f in suspects)
+        keyplan_q = question(f"Q-{base}-keyplan", "図の分け方", f"{label} のキープランの疑い {len(suspects)} 図",
+                             f"{label} の {shown} の所にキープランがありますか。あれば、その範囲を図の上で指してください"
+                             "（キープランは読みません。無ければ「無い」）",
+                             "；".join(sorted({f["keyplan_suspect"]["理由"] for f in suspects}))[:300],
+                             candidates=["キープランがある（範囲を指す）", "無い（図を読む）"],
+                             stops="この図と、この図に頼る値（ほかの図は進める）", form="I2")
+        questions.append(keyplan_q)
     for figure in figures:
         index = figure["number"].rsplit("-f", 1)[-1]
         number = f"{base}-f{index}"
@@ -994,8 +1022,17 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
             out.append(item)
             continue
         item["そろい"] = "そろう" if strong else "寸法の組が少ない"
+        item["キープランの疑い"] = figure.get("keyplan_suspect")
         asked_here = None
-        if page_q:
+        if figure.get("keyplan_suspect"):
+            suspect = figure["keyplan_suspect"]
+            state, check_mark = "不明", "通らない"
+            reason = f"キープランの疑い: {suspect['理由']}（語の位置 pt {suspect['位置_pt']}）"
+            if keyplan_q:
+                asked_here = keyplan_q["番号"]
+            else:
+                check_mark, reason = "未", reason + "（頁の役目が決まらないので、頁の役目の問いが先）"
+        elif page_q:
             state, check_mark, reason = "不明", "通らない", f"頁の中の図を検出できない（{figure.get('figure_range')}）"
             asked_here = page_q["番号"]
         elif check and check["判定"] == "聞く":
@@ -1258,7 +1295,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                          "役目 図の題から": 0, "役目 隣の図から": 0, "役目 頁の図名から": 0, "役目 頁から（仮）": 0, "役目 不明": 0,
                          "頁と違う役目の図": 0, "境目を聞く頁": 0, "題の無い図": 0, "題の無い図 隣の図の一部": 0,
                          "題の無い図 別の図": 0, "題の無い図 別の図（仮）": 0, "題の無い図 聞く": 0, "題の無い図 頁の図（1 枚）": 0,
-                         "題の無い図を聞く頁": 0, "答え待ちの図": 0, "図の無い読む頁": 0}
+                         "題の無い図を聞く頁": 0, "答え待ちの図": 0, "図の無い読む頁": 0, "キープランの疑い": 0,
+                         "キープランを聞く頁": 0}
         for row in pages:
             page_truth = truth_pages.get(row["page"])
             if not page_truth or page_truth.get("unread") or page_truth.get("error"):
@@ -1275,6 +1313,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             records.extend(split["records"])
             figure_counts["境目を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-split"))
             figure_counts["題の無い図を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-untitled"))
+            figure_counts["キープランを聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-keyplan"))
+            figure_counts["キープランの疑い"] += sum(1 for item in split["figures"] if item.get("キープランの疑い"))
             if not split["figures"]:
                 figure_counts["図の無い読む頁"] += 1
             for item in split["figures"]:

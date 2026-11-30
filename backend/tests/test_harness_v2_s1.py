@@ -543,6 +543,38 @@ def test_split_untitled_figure_far_from_titled_figures_is_another_figure_provisi
     assert rec["状態"] == "仮" and rec["確かめ"] == "未"
 
 
+def test_split_oversplit_page_asks_instead_of_reading_another_figure_provisionally():
+    # 監査 T-V2-S1-A 4: S0 が割りすぎの恐れを付けた頁では、図名の付いた図と結べない題の無い図を
+    # 「別の図（仮）」として黙って読まない。頁ごとの問いに位置つきで入れ、答えまで読まない
+    page = truth_page([fig(1, (50, 50, 300, 300), title="基礎伏図", kind="plan"), fig(2, (700, 500, 1100, 800))])
+    page["split"] = {"割りすぎの恐れ": True}
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    item = out["figures"][1]
+    assert item["題の無い図"] == "聞く" and item["読む"] is False
+    (q,) = [x for x in out["questions"] if x["番号"].endswith("p1-untitled")]
+    assert "割りすぎ" in q["理由"] and "700" in q["問い"] and item["答え待ち"] == q["番号"]
+    rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
+    assert rec["状態"] == "不明" and rec["問いの番号"] == q["番号"]
+
+
+def test_split_keyplan_suspect_is_held_until_asked():
+    # 監査 T-V2-S1-A 4: S0 が外せなかったキープランの疑い（頁の図が 1 枚・大きな図）は、語の位置つきで人に確かめ、答えまで読まない
+    suspect = fig(1, (50, 50, 600, 700), title="基礎伏図", kind="plan", state="確定", scale=200, clusters=[(200, 6)])
+    suspect["keyplan_suspect"] = {"語": "キープラン", "位置_pt": [500.0, 600.0, 540.0, 610.0], "理由": "頁の線の図が 1 枚だけ"}
+    page = truth_page([suspect])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    (q,) = [x for x in out["questions"] if x["番号"].endswith("p1-keyplan")]
+    assert q["入力の型"] == "I2" and "500" in q["問い"] and "キープラン" in q["問い"]
+    item = out["figures"][0]
+    assert item["読む"] is False and item["答え待ち"] == q["番号"] and item["キープランの疑い"]["語"] == "キープラン"
+    rec = next(r for r in out["records"] if r["番号"].endswith("f1-split"))
+    assert rec["状態"] == "不明" and rec["確かめ"] == "通らない" and rec["問いの番号"] == q["番号"]
+    # 疑いの無い頁は問いを出さない
+    plain = s1.split_figures(truth_page([fig(1, (50, 50, 600, 700), title="基礎伏図", kind="plan")]), row("基礎伏図"),
+                             "set.pdf", "abcdef123456")
+    assert not [x for x in plain["questions"] if x["番号"].endswith("keyplan")]
+
+
 def test_split_scales_that_do_not_agree_ask_where_the_figure_splits():
     page = truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 5), (50, 4)])])
     out = s1.split_figures(page, row("断面図"), "set.pdf", "abcdef123456")

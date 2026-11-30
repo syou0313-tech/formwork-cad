@@ -393,7 +393,9 @@ def _mixed_page():
         _ring(raw, boxes[key])
     raw.words.append(_word("1/100", 820, 280, 9))
     raw.words += [_word("1/30", 510, 630, 9), _word("1/30", 510, 785, 9)]
-    raw.words.append(_word("S=1/100", 1100, 820, 9))          # 表題欄の縮尺（どの図の外）
+    # 表題欄（右下・見出し「図名」「縮尺」とその値。どの図の外）
+    raw.words += [_word("図名", 1040, 800), _word("1階伏図", 1080, 800), _word("縮尺", 1040, 820)]
+    raw.words.append(_word("S=1/100", 1080, 820, 9))
     figures = [{"bbox": boxes[k], "kind": "plan" if k == "A" else "untitled", "title": "1階伏図" if k == "A" else None,
                 "title_bbox": None} for k in "ABCDEFG"]
     return raw, figures
@@ -410,7 +412,11 @@ def test_split_page_keeps_line_figures_and_attaches_text_and_table_blocks():
     assert all(b["number"].startswith("S0-x-p1-b") for b in blocks.values())
     # 頁の全部の線と文字が、どれかの図か塊に入る（図の外は頁の塊）
     outside = page["outside"]
-    assert outside["words"] == 1 and outside["lines"] == 0
+    assert outside["words"] == 4 and outside["lines"] == 0                # 表題欄の 4 語
+    # どの線と文字も 1 つの図か塊にだけ入る（監査 T-V2-S1-A 4）
+    assert sum(page["owned"]["lines"].values()) + outside["lines"] == len(raw.segments)
+    assert sum(page["owned"]["words"].values()) + outside["words"] == len(raw.words)
+    assert page["overlaps"] == []
     # 線の図 5 が図名 1 の 2 倍を超える → 割りすぎの恐れ（記録だけ）
     assert page["titles"] == 1 and page["oversplit"] is True
 
@@ -429,12 +435,22 @@ def test_keyplan_is_a_block_not_a_figure_to_read():
     block = next(b for b in page["blocks"] if b["index"] == 2)
     assert block["block_kind"] == "キープラン" and block["keyplan_word"] == "KEYPLAN" and block["attached_to"] == "S0-x-p1-f1"
     assert not any(q for q in s0.scale_question_groups(page["figures"]) if "S0-x-p1-f2" in [f["number"] for f in q["figures"]])
-    # 大きな図に語があっても外さない・図が 1 枚の頁も外さない
+    assert all(f.get("keyplan_suspect") is None for f in page["figures"])
+    # 大きな図に語がある・図が 1 枚の頁は外さないが、黙って読ませない: キープランの疑いを語の位置つきで渡す（監査 T-V2-S1-A 4）
     raw.words.append(_word("案内図", 100, 100))
     page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
-    assert 1 in [f["index"] for f in page["figures"]]
+    big = next(f for f in page["figures"] if f["index"] == 1)
+    assert big["keyplan_suspect"]["語"] == "案内図" and big["keyplan_suspect"]["位置_pt"][:2] == [100.0, 100.0]
+    assert "25%" in big["keyplan_suspect"]["理由"]
     alone = s0.page_figures(raw, figures[1:2], "A3", "S0-x-p1")
     assert [f["index"] for f in alone["figures"]] == [1]
+    assert alone["figures"][0]["keyplan_suspect"]["語"] == "KEYPLAN" and "1 枚" in alone["figures"][0]["keyplan_suspect"]["理由"]
+    # 長い注記の文どうしをつないで「位置図」と読まない（「…の継手位置」＋「図５－２－３」）
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    _ring(raw, boxes["A"])
+    raw.words += [_word("フランジ及びウェブの継手位置", 100, 100), _word("図５－２－３", 300, 100)]
+    page = s0.page_figures(raw, figures[:1], "A3", "S0-x-p1")
+    assert page["figures"][0]["keyplan_suspect"] is None
 
 
 def test_block_kind_rules():
@@ -486,9 +502,97 @@ def test_answer_scale_closes_every_figure_of_a_group_question():
     result = {"questions": [q], "records": records,
               "truth": {"pages": [{"page": 1, "figures": [{"number": f"S0-x-p1-f{i}", "bbox_pt": [0, 0, 10, 10],
                                                           "state": "不明", "mm_per_pt": None} for i in (6, 7)]}]}}
-    s0.answer_scale(result, "Q-S0-x-p1-scale-g1", 30)
+    raw = s0.PageRaw(page=1, size=(10.0, 10.0), segments=[(1, 1, 5, 1, 0.3, False, "#000")])
+    s0.answer_scale(result, "Q-S0-x-p1-scale-g1", 30, raw)
     assert q["状態"] == "閉じた" and all(r["状態"] == "確定" and r["出どころ"] == "人" for r in records)
     assert all(f["scale_on_page"] == 30 for f in result["truth"]["pages"][0]["figures"])
+
+
+def test_answer_scale_needs_the_page_data_before_closing():
+    # 監査 T-V2-S1-A 5: 生のデータを省くと、紙の上の mm の線のまま「確定」になった。実寸化できない答えは閉じない
+    record = s0.make_record("S0-x-p1-f2-scale", "図 2 の縮尺", None, "不明", "線", ["D2"], "対が無い",
+                            page="a.pdf#p1", question="Q-S0-x-p1-f2-scale")
+    figure = {"number": "S0-x-p1-f2", "bbox_pt": [0, 0, 10, 10], "state": "不明", "mm_per_pt": None,
+              "data": {"lines": [[0.4, 0.4, 1.8, 0.4, 0.1, False, "#000"]], "fills": [], "texts": []},
+              "data_unit": "紙の上の mm（縮尺が決まるまで）"}
+    result = {"questions": [s0.question("Q-S0-x-p1-f2-scale", "縮尺", "図 2", "?", "対が無い", figures=["S0-x-p1-f2"])],
+              "records": [record], "truth": {"pages": [{"page": 1, "figures": [figure]}]}}
+    with pytest.raises(ValueError):
+        s0.answer_scale(result, "Q-S0-x-p1-f2-scale", 50)
+    assert result["questions"][0]["状態"] != "閉じた" and record["状態"] == "不明" and figure["state"] == "不明"
+    with pytest.raises(ValueError):                                   # 別の頁の生のデータでは閉じない
+        s0.answer_scale(result, "Q-S0-x-p1-f2-scale", 50, s0.PageRaw(page=2, size=(10.0, 10.0)))
+    raw = s0.PageRaw(page=1, size=(10.0, 10.0), segments=[(1, 1, 5, 1, 0.3, False, "#000")])
+    s0.answer_scale(result, "Q-S0-x-p1-f2-scale", 50, raw)
+    assert figure["state"] == "確定" and "data_unit" not in figure
+    assert figure["data"]["lines"][0][2] == pytest.approx(5 * 50 * PT_MM, abs=0.1)
+    actual = next(r for r in result["records"] if r["番号"] == "S0-x-p1-f2-actual")
+    assert actual["状態"] == "確定" and actual["頼った値"] == ["S0-x-p1-f2-scale"] and actual["値"]["線"] == 1
+
+
+def test_route_three_uses_only_the_title_block_scale():
+    # 監査 T-V2-S1-A 5: ③ は実際の表題欄の縮尺だけ。図の外の別の表記（頁の真ん中の「1/50」）は ③ に使わない
+    raw, figures = _mixed_page()
+    raw.words.append(_word("1/50", 700, 420, 9))                     # 図の外・表題欄の外
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert e["decision"]["route"] == "③" and e["decision"]["mm_per_pt"] == pytest.approx(100 * PT_MM, rel=0.03)
+    assert page["title_block"]["状態"] == "一つ" and page["title_block"]["範囲_pt"]
+    # 表題欄の無い頁（見出しの無い「S=1/100」だけ）は ③ を通さない
+    raw, figures = _mixed_page()
+    raw.words = [w for w in raw.words if w["text"] not in ("図名", "縮尺", "1階伏図")]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert e["decision"]["state"] == "不明" and "表題欄" in e["decision"]["reason"]
+    assert page["title_block"]["状態"] == "表題欄が無い"
+    # 表題欄の縮尺が 2 つ（1/100 と 1/50）で食い違えば、先頭で決めずに保留
+    raw, figures = _mixed_page()
+    raw.words.append(_word("1/50", 1130, 820, 9))
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert page["title_block"]["状態"] == "競合" and e["decision"]["state"] == "不明"
+    assert "競合" in e["decision"]["reason"]
+    # 紙の名前が別の語の「A1 1/200 A3 1/400」は、A3 の頁では同じ 1 つの比（1/400）。競合にしない
+    raw, figures = _mixed_page()
+    raw.words = [w for w in raw.words if w["text"] != "S=1/100"]
+    raw.words += [_word("A1", 1080, 820), _word("1/50", 1095, 820), _word("A3", 1120, 820), _word("1/100", 1135, 820)]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    assert page["title_block"]["状態"] == "一つ" and page["title_block"]["縮尺"][0]["mm_per_pt"] == pytest.approx(100 * PT_MM, rel=0.03)
+
+
+def test_overlapping_regions_give_each_line_and_word_to_one_region():
+    # 監査 T-V2-S1-A 4: 重なる箱では同じ線と文字が両方に入っていた。小さい方の図に 1 つだけ入れ、重なりを位置つきで残す
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    outer, inner = (50.0, 50.0, 700.0, 600.0), (400.0, 300.0, 650.0, 550.0)
+    _ring(raw, outer)
+    _ring(raw, inner)
+    raw.words += [_word("X", 500, 400), _word("Y", 100, 80)]
+    figures = [{"bbox": outer, "kind": "plan", "title": "1階伏図", "title_bbox": None},
+               {"bbox": inner, "kind": "untitled", "title": None, "title_bbox": None}]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    owned = page["owned"]
+    assert sum(owned["lines"].values()) + page["outside"]["lines"] == len(raw.segments)
+    assert sum(owned["words"].values()) + page["outside"]["words"] == len(raw.words)
+    assert owned["words"]["S0-x-p1-f2"] == 1 and owned["words"]["S0-x-p1-f1"] == 1
+    (overlap,) = page["overlaps"]
+    assert overlap["図"] == ["S0-x-p1-f2", "S0-x-p1-f1"] and overlap["入れた先"] == "S0-x-p1-f2"
+    both = sum(1 for x0, y0, x1, y1, *_ in raw.segments
+               if all(b[0] <= (x0 + x1) / 2 <= b[2] and b[1] <= (y0 + y1) / 2 <= b[3] for b in (outer, inner)))
+    assert both >= 16                                                 # 内側の輪 16 本と、外側の輪の内側の箱に入る線
+    assert overlap["重なる範囲_pt"] == [400.0, 300.0, 650.0, 550.0] and overlap["線"] == both and overlap["文字"] == 1
+    # 実寸のデータも 1 つの図にだけ入る
+    data = {f["number"]: s0.to_actual(raw, tuple(f["bbox_pt"]), PT_MM, owners=page["owners"], owner=f["number"])
+            for f in page["figures"]}
+    assert len(data["S0-x-p1-f1"]["lines"]) + len(data["S0-x-p1-f2"]["lines"]) == len(raw.segments)
+
+
+def test_exit_gate_counts_overlapping_and_keyplan_pages_as_provisional():
+    figure = {"number": "S0-x-p1-f1", "state": "確定"}
+    pages = [{"page": 1, "kind": "cad_pdf", "split": {"重なる箱": 1}, "figures": [figure]},
+             {"page": 2, "kind": "cad_pdf", "split": {"キープランの疑い": 1}, "figures": [dict(figure, number="S0-x-p2-f1")]},
+             {"page": 3, "kind": "cad_pdf", "split": {}, "figures": [dict(figure, number="S0-x-p3-f1")]}]
+    gate = s0.exit_gate(pages, 0)
+    assert gate["仮"] == 2 and dict(gate["原因の候補"])["図の分け方が仮（割りすぎの恐れ・頁全体・重なる箱・キープランの疑い）の頁"] == 2
 
 
 # ---------------------------------------------------------------- 0-4c 図の分け方（版 5・図の検出 figures.py に頼らない・D25）

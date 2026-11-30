@@ -5960,3 +5960,16 @@ UACJ 意匠図で全機能統合テスト。コード変更なし・バグ修正
 - 実際の AI の読み直しは 2 回続けて通り芯の段で止まった（第 223・224 回）。current-decisions 8 節に合わせ、**原因を AI なしで直すまでイエローハットの取り直しをしない**（decided.md）。
 - 学び: 判断表 ER-DRW-48・描き方の知識 67 を足した。答えの棚には足せなかった。AI 4.67 米ドルは「止まった原因は AI の空の答え」という次の直しの材料になった（数量の学びにはなっていない）。
 - 次の一手: 現在地の「次の一手」。
+
+## 2026-12-01 00:3x〜01:0x JST Claude（自走ループ・第 225 回）: **板 T-X1 の (2) の 1 まとまり目の続き・AI が通り芯を 2 本未満しか答えない向きを、図面の文字の記号の列だけで読む作りを試験つきで入れた（ER-DRW-49）。AI なしでイエローハットの頁の 10／10 の間が合ったが、実際の AI の取り直しは頁全体の読みの形の検査で落ち、効きは測れなかった（伸びたか分からない・未反映・T-X1 は済でない）**
+
+- 枝 `feat/wall-bands`・コード `6a872766`・記録はこの項目を含む commit。AI: 2 要求・**4.05 米ドル（計算値）**・約 12 分（`golden-figures/reimport.sh 6a872766`・`REIMPORT_ONLY=yellowhat`・退避 `~/backups/formwork-cad/reimport-yh-20261201-tx1-49/after-import.sql.gz`〈`30af7c0a…`・部材 0〉・片付け down=0）。サブエージェント 0。
+- 確かめ（AI なし・コード）: 第 224 回の「通り芯 0 本」は応答の切れでも解析の失敗でもない（`anthropic_service.analyze_with_prompt` は切れ＝E_AI_TRUNCATED・end_turn 以外＝E_AI_BLOCKED・JSON の誤りと形の不一致＝E_AI_PARSE を返し、成功で返るのは形の合った応答だけ）＝AI が空の配列を答えた。
+- 直したこと: `lines_from_text`・`_row_from_text`＝AI の答えが 2 本未満の向きは、図の端に 1 列に並ぶ記号（頭の文字がそろい・同じ名前が 2 度出ず・番号が位置の順。部材の符号の頭の文字〈`TYPE_BY_PREFIX`〉と符号表の符号は除く・2 つの向きで同じ記号を使わない）で埋め、縮尺は今までどおり寸法の文字で確かめる。読んだ向きは `grid_from_text`（止まった時は `grid_answer.from_text`）。判断表 ER-DRW-49（門の照合 139 行・出典なし 0）・描き方の知識 68。**描き方の知識 63〜67 が文書にだけあり、コードの一覧に無く `test_drawing_conventions` が落ちていた**ので 63〜68 を一覧に足し、AI へ送らない理由を `reading/knowledge.py` の `NOT_SENT` に付けた（送る文・知識の版は不変）。
+- AI なしの確かめ（使い捨ての容器・`logs/tx1/probe_text_grid.py`）: AI の答え 0 本から Y1・Y1a・Y1b・Y2〜Y4／X1〜X5・X7、**10／10 の間が 31.76mm/画素・建物 27.5m×46.0m**（第 223 回の名前直しと同じ値）。
+- 実際の AI の結果: 頁全体の読み（`claude-fable-5-1`・出力 67,772 トークン・end_turn）が **E_AI_PARSE「AI 応答が図面データの形式に一致しません」**で頁ごと失敗＝読み直し（ER-DRW-49 の段）に届かなかった。第 224 回は同じ段が通った（93 部材）＝AI の揺れ。どの項目で形が合わなかったかは記録に無い（次の回の (a)）。
+- 物差しの 1 行: 2026-12-01・`6a872766`・**測っていない**（取り直しが頁全体の読みで失敗・部材 0）。**伸びなかった**。
+- 検証: 隔離の試験 `test_label_anchored_extraction.py`・`test_drawing_text_reading.py`・`test_beam_top_notes.py` **301 passed**（`tx1-49e`）、`test_unplaced_labels.py`・`test_work_zones.py`・`test_import_pipeline_*.py` **127 passed**（`tx1-49g`）、`test_drawing_conventions.py`・`test_reading_knowledge.py`・`test_label_anchored_extraction.py` **184 passed**（`tx1-49j`）。終了値 4 の 2 回（`tx1-49`・`tx1-49f`）は試験のファイル名の誤りで試験は動いていない。全体試験はしていない（反映の前に 1 回）。
+- 実際の AI の失敗が 3 回続いたので、current-decisions 8 節どおり止めた（decided.md）。
+- 学び: 判断表 ER-DRW-49・描き方の知識 68 を足し、知識 63〜67 の一覧の落ちを直した。答えの棚には足せなかった。AI 4.05 米ドルは「頁全体の読みの形の検査で落ちた理由が記録に無い」という次の直しの材料になった（数量の学びにはなっていない）。
+- 次の一手: 現在地の「次の一手」。
