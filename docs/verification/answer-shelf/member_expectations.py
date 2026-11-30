@@ -52,8 +52,12 @@ from pathlib import Path
 
 SHELF = Path(os.environ.get("FW_SHELF") or Path.home() / "backups" / "formwork-cad" / "answer-shelf")
 # 区分 → 製品の部材の種類
-CATEGORY_TYPES = {"kisobari": ("FGB",), "kiso": ("FND",), "dai": ("COL",)}
-CATEGORY_LABELS = {"kisobari": "基礎梁", "kiso": "独立基礎", "dai": "柱の台"}
+CATEGORY_TYPES = {"kisobari": ("FGB",), "kiso": ("FND",), "dai": ("COL",), "kisochu": ("COL",), "kisokobari": ("FGB",)}
+CATEGORY_LABELS = {"kisobari": "基礎梁", "kiso": "独立基礎", "dai": "柱の台", "kisochu": "基礎柱", "kisokobari": "基礎小梁"}
+# key の列も「区分」の列も無い形（岐阜の区分 2・2026-11-30 板 T-V1）: 区分はファイルの名前。数えるのは、その形の列がある時だけ
+FILE_CATEGORIES = {"kisochu": "位置", "kisokobari": "区画"}
+# 区画を通さない基礎小梁（短い梁・縦の梁・片持ち・放流施設）の行。この区切りでは数だけ比べ、旗の付いた物として残す
+OUTSIDE_BAY_FILES = ("kisokobari_lines_rows.csv", "kisokobari_drawn_rows.csv")
 POINT_CATEGORIES = {"kiso", "dai"}
 # key の列の無い形の「区分」の列 → 区分
 SECTION_CATEGORIES = {"基礎梁": "kisobari", "独立基礎": "kiso", "柱の台": "dai"}
@@ -82,10 +86,11 @@ def find_sets(case_id: str, shelf: Path = SHELF) -> dict[str, dict]:
     groups = [g for g in root.iterdir() if g.is_dir() and (case_id == g.name or case_id.startswith(g.name + "-"))]
     found: dict[str, dict] = {}
     for group in sorted(groups, key=lambda g: len(g.name)):
-        for d in sorted((d for d in group.iterdir() if d.is_dir()), key=_version):
-            grid = d / "stage1_grid.json"
-            if not grid.exists():
-                grid = next((p for p in sorted(d.glob("*_ref.py")) if _ref_grid(p)), None)
+        dirs = sorted((d for d in group.iterdir() if d.is_dir()), key=_version)
+        # 通り芯の無い置き場（岐阜の kiso2-v1）は、同じ組の一番新しい版の通り芯を使う（同じ図面の同じ通り芯）
+        shared = next((g for g in map(_grid_file, reversed(dirs)) if g is not None), None)
+        for d in dirs:
+            grid = _grid_file(d) or shared
             if grid is None:
                 continue
             for rows in sorted(d.glob("*_rows.csv")):
@@ -97,12 +102,35 @@ def find_sets(case_id: str, shelf: Path = SHELF) -> dict[str, dict]:
                     cat = rows.name[: -len("_rows.csv")]
                 elif "区分" in head and first:
                     cat = SECTION_CATEGORIES.get(_name(first[head.index("区分")]), "")
+                elif FILE_CATEGORIES.get(rows.name[: -len("_rows.csv")]) in head:
+                    cat = rows.name[: -len("_rows.csv")]
                 else:
                     continue
                 if cat not in CATEGORY_TYPES:
                     continue
-                found[cat] = {"rows": rows, "grid": grid, "version": f"{group.name}/{d.name}"}   # 新しい版が上書き
+                found[cat] = {"rows": rows, "grid": grid, "dir": d, "version": f"{group.name}/{d.name}"}   # 新しい版が上書き
     return found
+
+
+def _grid_file(d: Path) -> Path | None:
+    grid = d / "stage1_grid.json"
+    if grid.exists():
+        return grid
+    return next((p for p in sorted(d.glob("*_ref.py")) if _ref_grid(p)), None)
+
+
+def _bay_key(r: dict, grid: dict) -> str:
+    """基礎小梁の行（向き・区画「YA4-YA5 / XA9-XA8」）→ 向き|区画の通り（小-大）|から|まで（mm の小さい順）"""
+    dr = _name(r["向き"])
+    pairs = [[_name(x) for x in part.split("-")] for part in unicodedata.normalize("NFKC", r["区画"]).split("/")]
+    span = next((p for p in pairs if len(p) == 2 and all(x.startswith(dr) for x in p)), None)
+    bay = next((p for p in pairs if len(p) == 2 and p is not span), None)
+    other = "Y" if dr == "X" else "X"
+    mm, omm = dict(grid.get(dr, [])), dict(grid.get(other, []))
+    if not span or not bay or not all(x in mm for x in span) or not all(x in omm for x in bay):
+        return f"区画|{r['区画']}"
+    a, b = sorted(span, key=lambda e: mm[e]); lo, hi = sorted(bay, key=lambda e: omm[e])
+    return f"{dr}|{lo}-{hi}|{a}|{b}"
 
 
 def _span_key(r: dict, grid: dict) -> str:
@@ -128,12 +156,15 @@ def load_rows(path: Path, grid: dict | None = None) -> dict[str, dict]:
     out = {}
     for r in rows:
         r = dict(r)
-        if "位置" in r:
+        if "区画" in r:              # 基礎小梁（区画を通す 1 本）。面積は丸めた「控除後」（丸める前の列が無い）
+            r["key"] = _bay_key(r, grid or {"X": [], "Y": []})
+            r["丸める前の控除後"] = r.get("控除後") or "0"
+        elif "位置" in r:
             xs = [_name(x) for x in re.split(r"[・,]", unicodedata.normalize("NFKC", r["位置"]))]
             xl = next((x for x in xs if x.startswith("X")), ""); yl = next((y for y in xs if y.startswith("Y")), "")
             r["key"] = f"P|{xl}|{yl}"
             r["せいD"] = r.get("厚さ") or r.get("高さ") or "0"
-            r["丸める前の控除後"] = r.get("側面4面") or "0"
+            r["丸める前の控除後"] = r.get("側面4面") or r.get("控除後") or "0"   # 控除後＝基礎柱（丸めた値）
         else:
             r["key"] = _span_key(r, grid or {"X": [], "Y": []})
             r["向き"], _, r["から"], r["まで"] = (r["key"].split("|") + ["", "", "", ""])[:4]
@@ -221,19 +252,20 @@ def _provisional(r: dict) -> bool:
     return str(r.get("値の状態") or "").startswith("仮")
 
 
-def _finish(rows, detail, counts, extra, tot_c, tot_e, abs_diff):
+def _finish(rows, detail, counts, extra, tot_c, tot_e, abs_diff, skip=()):
+    """skip の関門は期待値に比べる列が無い物（None を書く＝門は数えない・合否にも使わない）"""
     n = len(rows)
-    summary = {"expected": n, **{g: counts[g] for g in GATES}, "extra": len(extra),
+    summary = {"expected": n, **{g: (None if g in skip else counts[g]) for g in GATES}, "extra": len(extra),
                "total_ok": abs(tot_c - tot_e) <= TOTAL_TOL_PER_MEMBER_M2 * n,
                "product_m2": round(tot_c, 2), "expected_m2": round(tot_e, 2), "abs_diff_m2": round(abs_diff, 2)}
-    summary["passed"] = (all(summary[g] == n for g in GATES) and not extra and summary["total_ok"])
+    summary["passed"] = (all(summary[g] == n for g in GATES if g not in skip) and not extra and summary["total_ok"])
     prov = [d for d in detail if _provisional(rows[d["key"]])]
     if prov:   # 仮の行だけの数（主の数に入れたまま、別にも書く）
         labels = {"本数": "count_ok", "符号": "symbol_ok", "せい": "depth_ok", "端": "ends_ok", "寸法": "ends_ok",
-                  "面積": "area_ok"}
+                  "面積": "area_ok", "高さ": "depth_ok", "上端": "depth_ok"}
         failed = [{labels[f] for f in d["failed"]} for d in prov]
         summary["provisional"] = {"expected": len(prov), **{
-            g: sum(1 for f in failed if "count_ok" not in f and g not in f) for g in GATES}}
+            g: (None if g in skip else sum(1 for f in failed if "count_ok" not in f and g not in f)) for g in GATES}}
     return summary, detail
 
 
@@ -335,6 +367,140 @@ def measure_points(rows: dict[str, dict], grid: dict, member_keys: dict, adopted
     return _finish(rows, detail, counts, extra, tot_c, tot_e, abs_diff)
 
 
+def measure_kisochu(rows: dict[str, dict], grid: dict, member_keys: dict, foundation: dict, frame: dict,
+                    size_tol=SIZE_TOL_MM):
+    """基礎柱の関門（板 T-V1）→ (要約, 1 か所ずつの行)。
+
+    製品は基礎柱を部材にせず、最下階の柱の根拠に「基礎柱の区間」として持つ（shelf.py の foundation_columns）。
+    区間のある柱を一番近い交点に当て、1 本数・3 高さ（区間の高さが期待の「高さ」に ±1mm、かつ上端が期待の「上端」に
+    ±1mm。製品の高さの原点は図面の SGL と違うので、上端の差の中央値を原点の差とする）・4 寸法（柱の 2 辺。期待値は
+    幅B・幅D の向きを書かないので、向きを問わず 2 辺の組で ±1mm）・5 面積（区間の側面の型枠＝4 面 − 1.0㎡ 超の梁の断面）。
+    2 符号は期待値に符号の列が無いので数えない（None）。最下階の柱の延びた分（1 階の柱の下端から基礎梁の天端まで）は
+    1 階の柱の内で、基礎柱に入れない（ER-COL-05「上端は 1 階の柱の下端」）"""
+    cand, extra = collections.defaultdict(list), []
+    for mid, sym, X, Y, sx, sy, sz, _area in _product_members(member_keys, {}, frame, CATEGORY_TYPES["kisochu"]):
+        z = foundation.get(mid)
+        if not isinstance(z, dict) or z.get("z_from") is None or z.get("z_to") is None:
+            continue
+        (xl, xmm), (yl, ymm) = _nearest(grid["X"], X), _nearest(grid["Y"], Y)
+        rec = {"id": mid, "symbol": sym, "area": float(z.get("area_m2") or 0),
+               "top": float(z["z_to"]) * 1000, "height": (float(z["z_to"]) - float(z["z_from"])) * 1000,
+               "size": sorted((sx * 1000, sy * 1000))}
+        k = f"P|{xl}|{yl}"
+        if abs(X - xmm) <= ON_LINE_MM and abs(Y - ymm) <= ON_LINE_MM and k in rows:
+            cand[k].append(rec)
+        else:
+            extra.append(rec)            # 期待の交点に当たらない基礎柱の区間
+    tops = [cs[0]["top"] - float(rows[k]["上端(mm)"]) for k, cs in cand.items() if len(cs) == 1]
+    datum = statistics.median(tops) if tops else 0.0
+    counts = collections.Counter(); detail = []
+    tot_c = tot_e = abs_diff = 0.0
+    for k, e in sorted(rows.items()):
+        cs = cand.get(k, [])
+        ex = float(e["丸める前の控除後"]); tot_e += ex
+        area = sum(c["area"] for c in cs); tot_c += area; abs_diff += abs(area - ex)
+        line = {"key": k, "expected_symbol": "", "expected_m2": ex, "product_m2": round(area, 3),
+                "members": len(cs), "failed": []}
+        if len(cs) != 1:
+            line["failed"].append("本数"); detail.append(line); continue
+        c = cs[0]; counts["count_ok"] += 1
+        line["product_symbol"] = c["symbol"]
+        tol = float(e.get("許す差(㎡)") or AREA_TOL_M2)
+        want = sorted((float(e["幅B"]), float(e["幅D"])))
+        height_ok = abs(c["height"] - float(e["高さ"])) <= SIZE_TOL_MM
+        top_ok = abs(c["top"] - datum - float(e["上端(mm)"])) <= SIZE_TOL_MM
+        for gate, ok, label in (("depth_ok", height_ok and top_ok, "高さ" if not height_ok else "上端"),
+                                ("ends_ok", all(abs(a - b) <= size_tol for a, b in zip(c["size"], want)), "寸法"),
+                                ("area_ok", abs(c["area"] - ex) <= tol, "面積")):
+            if ok:
+                counts[gate] += 1
+            else:
+                line["failed"].append(label)
+        detail.append(line)
+    summary, detail = _finish(rows, detail, counts, extra, tot_c, tot_e, abs_diff, skip=("symbol_ok",))
+    summary["datum_mm"] = round(datum, 1)
+    return summary, detail
+
+
+def _outside_rows(d: Path | None) -> list[dict]:
+    rows = []
+    for name in OUTSIDE_BAY_FILES:
+        p = Path(d) / name if d else None
+        if p and p.exists():
+            with open(p, encoding="utf-8-sig") as f:
+                rows += list(csv.DictReader(f))
+    return rows
+
+
+def measure_kisokobari(rows: dict[str, dict], grid: dict, member_keys: dict, adopted: dict, frame: dict,
+                       outside=(), end_tol=END_TOL_MM):
+    """基礎小梁（区画を通す 1 本）の関門（板 T-V1）→ (要約, 1 本ずつの行)。
+
+    製品の基礎梁の部材のうち、通り芯から ON_LINE_MM より離れた物（区画の中の梁）を、向き|区画|から|まで で当てる。
+    両端は芯の長さの両端に一番近い通り芯（支えの無い通り芯は期待値の側で越えている）。1 本数・2 符号・3 せい・
+    4 端（両端が通り芯に ±20mm）・5 面積（丸めた「控除後」に ±0.011㎡）。区画を通さない基礎小梁（outside の行・
+    期待値はまだ仮か無い）は合否に入れず、期待の行の数と、どの区画にも当たらない区画の中の製品の部材の数を符号ごとに
+    outside_bays に書く。extra は、期待の区画と向きにあって、期待の区間と重なるのに区間の合わない部材"""
+    symbols = {r["符号"] for r in rows.values()}
+    spans = collections.defaultdict(list)         # (向き, 区画) → [(から mm, まで mm)]
+    for r in rows.values():
+        dr, bay, a, b = (r["key"].split("|") + ["", "", "", ""])[:4]
+        mm = dict(grid.get(dr, []))
+        if a in mm and b in mm:
+            spans[(dr, bay)].append((mm[a], mm[b]))
+    cand, extra, loose = collections.defaultdict(list), [], collections.Counter()
+    for mid, sym, X, Y, sx, sy, sz, area in _product_members(member_keys, adopted, frame, CATEGORY_TYPES["kisokobari"]):
+        if sx >= sy:
+            dr, length, along, across, lines, others = "X", sx, X, Y, grid["X"], grid["Y"]
+        else:
+            dr, length, along, across, lines, others = "Y", sy, Y, X, grid["Y"], grid["X"]
+        if abs(across - _nearest(others, across)[1]) <= ON_LINE_MM:
+            continue                     # 通りの上の梁（基礎梁の区分）
+        below = [o for o in others if o[1] < across]; above = [o for o in others if o[1] > across]
+        if not below or not above:
+            loose[sym] += 1              # 外周の外（放流施設など）
+            continue
+        bay = f"{below[-1][0]}-{above[0][0]}"
+        s0, s1 = along - length * 500, along + length * 500
+        (a, amm), (b, bmm) = _nearest(lines, s0), _nearest(lines, s1)
+        rec = {"id": mid, "symbol": sym, "D": int(round(sz * 1000)), "area": area,
+               "end_ok": abs(s0 - amm) <= end_tol and abs(s1 - bmm) <= end_tol}
+        k = f"{dr}|{bay}|{a}|{b}"
+        if k in rows:
+            cand[k].append(rec)
+        elif any(min(s1, e1) - max(s0, e0) > 0 for e0, e1 in spans.get((dr, bay), [])) and sym in symbols:
+            extra.append(rec)
+        else:
+            loose[sym] += 1
+    counts = collections.Counter(); detail = []
+    tot_c = tot_e = abs_diff = 0.0
+    for k, e in sorted(rows.items()):
+        cs = cand.get(k, [])
+        ex = float(e["丸める前の控除後"]); tot_e += ex
+        area = sum(c["area"] for c in cs); tot_c += area; abs_diff += abs(area - ex)
+        line = {"key": k, "expected_symbol": e["符号"], "expected_m2": ex, "product_m2": round(area, 3),
+                "members": len(cs), "failed": []}
+        if len(cs) != 1:
+            line["failed"].append("本数"); detail.append(line); continue
+        c = cs[0]; counts["count_ok"] += 1
+        line["product_symbol"] = c["symbol"]
+        tol = float(e.get("許す差(㎡)") or AREA_TOL_M2)
+        for gate, ok, label in (("symbol_ok", c["symbol"] == e["符号"], "符号"),
+                                ("depth_ok", c["D"] == int(float(e["せいD"])), "せい"),
+                                ("ends_ok", bool(c["end_ok"]), "端"),
+                                ("area_ok", abs(c["area"] - ex) <= tol, "面積")):
+            if ok:
+                counts[gate] += 1
+            else:
+                line["failed"].append(label)
+        detail.append(line)
+    summary, detail = _finish(rows, detail, counts, extra, tot_c, tot_e, abs_diff)
+    want = collections.Counter(_name(r.get("符号") or "") for r in outside)
+    summary["outside_bays"] = {"expected": sum(want.values()), "product": sum(loose.values()),
+                               "by_symbol": {s: [want.get(s, 0), loose.get(s, 0)] for s in sorted(set(want) | set(loose))}}
+    return summary, detail
+
+
 def measure_record(record: dict, shelf: Path = SHELF, frame: dict | None = None):
     """1 回の測定（棚の run の JSON）→ ({区分: 要約}, {区分: 1 本ずつ})。期待値の無い案件は ({}, {})。
     向きが決まらない時は {区分: {"error": 理由}}（数は書かない＝門は数えない）"""
@@ -349,9 +515,19 @@ def measure_record(record: dict, shelf: Path = SHELF, frame: dict | None = None)
         except ValueError as exc:
             out[cat] = {"version": s["version"], "error": str(exc)}
             continue
-        measure = measure_points if cat in POINT_CATEGORIES else measure_category
-        summary, rows = measure(load_rows(s["rows"], grid), grid, record["member_keys"], record.get("adopted") or {},
-                                f, CATEGORY_TYPES[cat])
+        expected = load_rows(s["rows"], grid)
+        if cat == "kisochu":
+            if "foundation_columns" not in record:   # 古い記録（区間を書く前）は数えない（0 を書かない）
+                out[cat] = {"version": s["version"], "error": "記録に基礎柱の区間（foundation_columns）が無い"}
+                continue
+            summary, rows = measure_kisochu(expected, grid, record["member_keys"], record["foundation_columns"] or {}, f)
+        elif cat == "kisokobari":
+            summary, rows = measure_kisokobari(expected, grid, record["member_keys"], record.get("adopted") or {}, f,
+                                               _outside_rows(s.get("dir")))
+        else:
+            measure = measure_points if cat in POINT_CATEGORIES else measure_category
+            summary, rows = measure(expected, grid, record["member_keys"], record.get("adopted") or {},
+                                    f, CATEGORY_TYPES[cat])
         out[cat] = {"version": s["version"], **summary}
         detail[cat] = rows
     return out, detail
@@ -364,11 +540,15 @@ def print_summary(case, result):
             print(f"{case} {label}（{v['version']}）: 測れない — {v['error']}")
             continue
         n = v["expected"]
-        point = cat in POINT_CATEGORIES
+        point = cat in POINT_CATEGORIES or cat == "kisochu"
         p = v.get("provisional")
         prov = (f"・うち仮の行 {p['expected']}（本数 {p['count_ok']}・面積 {p['area_ok']}）" if p else "")
+        o = v.get("outside_bays")
+        if o:
+            prov += f"・区画を通さない小梁 期待の行 {o['expected']}（仮・旗）／製品 {o['product']}"
+        sym = "—" if v["symbol_ok"] is None else v["symbol_ok"]
         print(f"{case} {label}（{v['version']}）: {'合格' if v['passed'] else '不合格'}  {'か所' if point else '本数'} "
-              f"{v['count_ok']}／{n}・符号 {v['symbol_ok']}・{'厚さか高さ' if point else 'せい'} {v['depth_ok']}・"
+              f"{v['count_ok']}／{n}・符号 {sym}・{'厚さか高さ' if point else 'せい'} {v['depth_ok']}・"
               f"{'寸法' if point else '端'} {v['ends_ok']}・面積 {v['area_ok']}・"
               f"{'交点' if point else '区間'}に当たらない同じ符号 {v['extra']}・合計 {'合' if v['total_ok'] else '不合'}"
               f"（製品 {v['product_m2']:,.2f}㎡・期待 {v['expected_m2']:,.2f}㎡・差の絶対値 {v['abs_diff_m2']:,.2f}㎡）{prov}")

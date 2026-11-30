@@ -1165,6 +1165,25 @@ def lowest_column_summary(pid):
                 else v) for k, v in data.items()}
 
 
+# 柱ごとの基礎柱の区間（2026-11-30 板 T-V1）: 製品は基礎柱を部材にせず、最下階の柱の計算の根拠（formwork_b の
+# column_zones）に「基礎柱の区間」の側面の型枠として持つ。部材別の期待値の基礎柱と 1 か所ずつ比べるため、柱ごとに
+# 一番新しい根拠の区間を取る（新しい根拠に区間が無い柱は数えない＝古い根拠の区間を拾わない）
+FOUNDATION_COLUMNS_SQL = """
+select coalesce(json_object_agg(t.member_id, t.z), '{{}}'::json) from (
+  select member_id, z from (
+    select distinct on (r.member_id) r.member_id::text as member_id, r.input_values->'column_zones'->'foundation_column' as z
+    from calculation_reasons r
+    where r.project_id = '{pid}' and r.calculation_type = 'formwork_b'
+    order by r.member_id, r.created_at desc) latest
+  where z is not null) t
+"""
+
+
+def foundation_columns(pid):
+    """柱 id → 基礎柱の区間 {area_m2, gross_m2, deduction_m2, z_from, z_to}（製品の高さの m）"""
+    return json.loads(E.psql(FOUNDATION_COLUMNS_SQL.format(pid=pid)) or "{}")
+
+
 VOLUME_CHECK_LINE = re.compile(r"体積の照合: 正味の立体 (\d+) 個のうち、箱の差の結果で測った (\d+) 個")
 VOLUME_BOTH_LINE = re.compile(r"体積の照合（両方で測る）: 箱の差の結果で測った (\d+) 個を ST_Volume でも測った・"
                               r"差が 0\.001m³ を超えた部材 (\d+) 個・最大の差 ([0-9.]+)m³")
@@ -2003,6 +2022,7 @@ def run_case(meta, case, fast, commit, stamp, note):
         # 部材別の期待値との関門（2026-11-30 板 T-V0・決定 25）: 棚の expectations/ に期待値のある案件・区分だけ。製品の座標の
         # 向きは、取込が部材に残した通り芯の位置（placement_grid）と期待値の通り芯の mm を名前で合わせて決める
         record["placement_grid"] = placement_lines(json.loads(E.psql(WHAT_IF_ROWS_SQL.format(pid=pid)) or "[]"))[1]
+        record["foundation_columns"] = foundation_columns(pid)   # 基礎柱の関門（板 T-V1）の製品の側
         record["expectations"], detail["expectations"] = member_expectations.measure_record(record, SHELF)
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
         record["error"] = f"{type(exc).__name__}: {exc}"[:1500]
