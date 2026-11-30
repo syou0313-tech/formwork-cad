@@ -2217,7 +2217,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
    "order": 2.20505,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S0c-A"
    ]
@@ -2250,7 +2250,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S3",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20507,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S2-A"
    ]
@@ -2283,7 +2283,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S4",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20509,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S3-A"
    ]
@@ -2316,7 +2316,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S5",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20511,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S4-A"
    ]
@@ -2349,7 +2349,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S6",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20513,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S5-A"
    ]
@@ -2382,7 +2382,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S7",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20515,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S6-A"
    ]
@@ -2415,7 +2415,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S8",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20517,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S7-A"
    ]
@@ -2448,7 +2448,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S9",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20519,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S8-A"
    ]
@@ -2481,7 +2481,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S10",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.20521,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S9-A"
    ]
@@ -2514,7 +2514,7 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S11",
    "added": "資料作りの会話（設計書 v2.45）",
    "order": 2.2052300000000002,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた",
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた",
    "prev_audit": [
     "T-V2-S10-A"
    ]
@@ -2640,7 +2640,7 @@
    "recheck": [
     "T-V2-S0c-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S3-A",
@@ -2672,7 +2672,7 @@
    "recheck": [
     "T-V2-S2-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S4-A",
@@ -2704,7 +2704,7 @@
    "recheck": [
     "T-V2-S3-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S5-A",
@@ -2736,7 +2736,7 @@
    "recheck": [
     "T-V2-S4-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S6-A",
@@ -2768,7 +2768,7 @@
    "recheck": [
     "T-V2-S5-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S7-A",
@@ -2800,7 +2800,7 @@
    "recheck": [
     "T-V2-S6-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S8-A",
@@ -2832,7 +2832,7 @@
    "recheck": [
     "T-V2-S7-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S9-A",
@@ -2864,7 +2864,7 @@
    "recheck": [
     "T-V2-S8-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S10-A",
@@ -2896,7 +2896,7 @@
    "recheck": [
     "T-V2-S9-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S11-A",
@@ -2928,7 +2928,7 @@
    "recheck": [
     "T-V2-S10-A"
    ],
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-END",
@@ -2959,7 +2959,7 @@
     "T-V2-S11-A"
    ],
    "order": 2.20525,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-END-A",
@@ -2991,7 +2991,7 @@
    ],
    "added": "資料作りの会話（設計書 v2.53・D62）",
    "order": 2.20526,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   },
   {
    "id": "T-V2-S0c",
@@ -3058,7 +3058,7 @@
     "T-V2-S1-A"
    ],
    "order": 2.20504,
-   "updated": "2026-12-01 設計書 v2.59（D68）に合わせた"
+   "updated": "2026-12-01 設計書 v2.60（D69）に合わせた"
   }
  ]
 }
