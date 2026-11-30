@@ -415,6 +415,28 @@ def test_split_page_keeps_line_figures_and_attaches_text_and_table_blocks():
     assert page["titles"] == 1 and page["oversplit"] is True
 
 
+def test_keyplan_is_a_block_not_a_figure_to_read():
+    # 0-4c の ④（D25）: 一番大きい線の図の 25% 未満の小さな図で、図名か中の文字にキープランの語がある図は塊「キープラン」
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    boxes = {"A": (50.0, 50.0, 900.0, 700.0), "B": (950.0, 600.0, 1100.0, 700.0), "C": (950.0, 400.0, 1100.0, 500.0)}
+    for box in boxes.values():
+        _ring(raw, box)
+    raw.words += [_word("KEY", 960, 610), _word("PLAN", 990, 610), _word("FG1", 960, 410)]
+    figures = [{"bbox": boxes[k], "kind": "plan" if k == "A" else "untitled", "title": "1階伏図" if k == "A" else None,
+                "title_bbox": None} for k in "ABC"]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    assert sorted(f["index"] for f in page["figures"]) == [1, 3]      # 文字の無い小さな図（塔屋の伏図など）は読む
+    block = next(b for b in page["blocks"] if b["index"] == 2)
+    assert block["block_kind"] == "キープラン" and block["keyplan_word"] == "KEYPLAN" and block["attached_to"] == "S0-x-p1-f1"
+    assert not any(q for q in s0.scale_question_groups(page["figures"]) if "S0-x-p1-f2" in [f["number"] for f in q["figures"]])
+    # 大きな図に語があっても外さない・図が 1 枚の頁も外さない
+    raw.words.append(_word("案内図", 100, 100))
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    assert 1 in [f["index"] for f in page["figures"]]
+    alone = s0.page_figures(raw, figures[1:2], "A3", "S0-x-p1")
+    assert [f["index"] for f in alone["figures"]] == [1]
+
+
 def test_block_kind_rules():
     plain = {"lines": 0, "drawing_lines": 0, "words": 5}
     assert s0.block_kind(plain, [], [], "untitled") == "文字だけ"

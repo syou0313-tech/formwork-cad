@@ -8,7 +8,7 @@
 | 0-3 取り出し | 線（端・太さ・線の種類・色）・塗りの形・文字（中身・位置・向き・大きさ） | D1・D22 | 文字の取れない頁は印（文字を読む AI の型 Q5 は S0 では呼ばない） |
 | 0-4 画像だけ | 読まない。CAD の PDF を頼む問いと、帳票の「読んでいない頁」の印 | D22・D20 | 来なければ手拾い |
 | 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い |
-| 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。線の図が図名の 2 倍を超える頁は割りすぎの恐れ | D25・D56 | 分けられない頁は頁全体を 1 枚（S1 の 1-3 で確かめる） |
+| 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。キープランの語がある小さな図は塊「キープラン」（読まない・④）。線の図が図名の 2 倍を超える頁は割りすぎの恐れ | D25・D56 | 分けられない頁は頁全体を 1 枚（S1 の 1-3 で確かめる） |
 | 0-5 縮尺 | 線の図ごとに寸法線と数字の対の 数字 ÷ 線の長さ。一番多い比を、表記の 1/N と 3% で照らす | D2・D56 | ① 寸法 1 つと表記 ② 表記だけの図は同じ頁で同じ表記の決まった図 ③ 表記も無い図は表題欄の縮尺と同じ頁の決まった図／0-6 |
 | 0-6 決まらない図 | 頁ごと・同じ表記ごとに 1 問（`scale_question_groups`）。その図だけ止め、ほかは進める | D9・D19・D20・D56 | 1 つの答えで組の図を全部閉じる（`answer_scale`） |
 | 0-7 実寸化 | 図の線と文字を実寸 mm へ。直した寸法線の長さ＝数字（20mm 以内） | D1 | 合わない 1〜2 か所は印。半分以上合わない図は 0-6 へ戻す |
@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from xml.etree import ElementTree as ET
 
-VERSION = "harness-v2-s0-3"   # 2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）
+VERSION = "harness-v2-s0-4"   # 2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
 SCALE_AGREEMENT = 0.03              # D2: 2 つの道が合うとみる差
@@ -63,6 +63,8 @@ BLOCK_DRAWING_SHARE = 0.02          #   全体のこの割合以下なら「線�
 BLOCK_TABLE_WORDS_SHARE = 0.25      # 表とみる、文字の数の罫線の数に対する割合の下限（升に文字が入る）
 BLOCK_NOTE_WORDS = 3                # 線の無い塊で、縮尺の表記を持ち文字がこの数以下なら「表記だけ」
 BLOCK_ATTACH_SHARE = 0.08           # 文・表の塊を付ける、近い線の図までの距離（頁の短い辺に対する割合）
+KEYPLAN_WORDS = re.compile(r"キープラン|KEYPLAN|案内図|位置図", re.I)   # 0-4c ④ のキープランの語（空白を除いて照らす）
+KEYPLAN_AREA_SHARE = 0.25           # 頁の一番大きい線の図に対するこの割合より小さい図だけをキープランとみる
 OVERSPLIT_FACTOR = 2                # 線の図の数が図名の数（1 以上）のこの倍を超えたら割りすぎの恐れ（記録だけ）
 PAPER_LONG_SIDE_MM = {"A4": 297.0, "A3": 420.0, "A2": 594.0, "A1": 841.0, "A0": 1189.0}
 
@@ -812,6 +814,11 @@ def block_kind(content: dict[str, Any], pairs: list[dict[str, Any]], own_notes: 
     return "表の罫線だけ"
 
 
+def _area(box: Iterable[float]) -> float:
+    x0, y0, x1, y1 = box
+    return max(x1 - x0, 0.0) * max(y1 - y0, 0.0)
+
+
 def _axis_aligned(segment) -> bool:
     dx, dy = abs(segment[2] - segment[0]), abs(segment[3] - segment[1])
     return dx <= AXIS_SLOPE * dy or dy <= AXIS_SLOPE * dx
@@ -885,8 +892,21 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
             blocks.append({**entry, "number": f"{number_prefix}-b{index}", "block_kind": kind,
                            "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own]})
             continue
+        texts = [str(w["text"]) for w in own_words]
+        keyword = next((m.group(0).upper() for t in [figure.get("title") or "", *texts, "".join(texts)]
+                        if (m := KEYPLAN_WORDS.search(unicodedata.normalize("NFKC", str(t)).replace(" ", "")))), None)
         out.append({**entry, "number": f"{number_prefix}-f{index}", "pairs": mine, "notes": own,
-                    "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own]})
+                    "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own], "keyplan_word": keyword})
+    # 0-4c の ④（D25）: キープラン（頁の一番大きい線の図の KEYPLAN_AREA_SHARE 未満の小さな図で、図名か中の文字に
+    # キープランの語がある）は読む図から外し、塊「キープラン」として一番近い図に付ける（縮尺を求めない・問いにしない）
+    largest = max((_area(f["bbox_pt"]) for f in out), default=0.0)
+    for figure in list(out):
+        keyword = figure.pop("keyplan_word")
+        if keyword and len(out) > 1 and _area(figure["bbox_pt"]) < KEYPLAN_AREA_SHARE * largest:
+            out.remove(figure)
+            blocks.append({k: figure[k] for k in ("index", "bbox_pt", "kind", "title", "content", "own_notes")}
+                          | {"number": f"{number_prefix}-b{figure['index']}", "block_kind": "キープラン",
+                             "keyplan_word": keyword})
     # 文・表の塊は一番近い線の図（BLOCK_ATTACH_SHARE の中）か頁に付ける（縮尺を求めない・問いにしない）
     reach = BLOCK_ATTACH_SHARE * min(raw.size)
     for block in blocks:
@@ -1095,6 +1115,9 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                             **{"線": block["content"]["lines"], "縦横でない線": block["content"]["drawing_lines"],
                                                "文字": block["content"]["words"]}},
                                            "確定", "線+文字", ["D25", "D56"],
+                                           (f"頁の一番大きい線の図の {KEYPLAN_AREA_SHARE:.0%} 未満の小さな図に「"
+                                            f"{block['keyplan_word']}」の文字がある。読む図から外し（読むと部材が二重になる"
+                                            "・0-4c の ④）、縮尺を求めず問いにしない") if block["block_kind"] == "キープラン" else
                                            f"線の図を持たない塊（{block['block_kind']}）。図に数えず、縮尺を求めず問いにしない",
                                            page=page_label, bbox_mm=bbox_mm, check="通った", depends=[f"{base}-raw"]))
             if split["outside"]["lines"] or split["outside"]["words"]:

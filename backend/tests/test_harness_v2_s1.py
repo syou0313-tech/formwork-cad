@@ -256,14 +256,17 @@ def test_reviewer_sees_the_gate_numbers():
 PT = s1.s0.PT_MM
 
 
-def fig(i, bbox, title=None, kind="untitled", state="不明", scale=None, clusters=(), own=(), texts=(), found=True):
+def fig(i, bbox, title=None, kind="untitled", state="不明", scale=None, clusters=(), own=(), texts=(), found=True, lines=()):
+    """lines は紙の上の pt の線（唯一の正の形に、決まった図は実寸 mm・決まらない図は紙の上の mm で入れる）"""
     k = scale * PT if scale else None
+    unit = k if state == "確定" and k else PT
     return {"number": f"S0-abcdef123456-p1-f{i}", "bbox_pt": list(bbox), "kind": kind, "title": title,
             "mm_per_pt": k, "scale_on_page": scale, "state": state, "basis": "寸法の対と表記" if scale else None,
             "figure_range": "図の検出" if found else "頁の中に図の塊が見つからない",
             "clusters": [{"mm_per_pt": c * PT, "values": v, "pairs": v} for c, v in clusters],
             "own_notes": [{"text": f"1/{n}", "mm_per_pt": n * PT} for n in own],
-            "data": {"lines": [], "texts": [{"text": t} for t in texts]}}
+            "data": {"lines": [[x0 * unit, y0 * unit, x1 * unit, y1 * unit, 0.1, False, "#000"] for x0, y0, x1, y1 in lines],
+                     "texts": [{"text": t} for t in texts]}}
 
 
 def truth_page(figures, page=1):
@@ -274,24 +277,64 @@ def row(role, scale_text="1/200", page=1):
     return {"page": page, "役目": role, "縮尺の表記": scale_text, "使う": True}
 
 
-def test_split_keyplan_in_a_plan_is_not_read():
-    page = truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 6)]),
-                       fig(2, (950, 600, 1100, 700), texts=["KEY PLAN", "X1", "X2"])])
-    out = s1.split_figures(page, row("床伏図・梁伏図"), "set.pdf", "abcdef123456")
-    by = {f["s0"][-1]: f for f in out["figures"]}
-    assert by["1"]["読む"] and by["1"]["そろい"] == "そろう"
-    assert not by["2"]["読む"] and "キープラン" in by["2"]["外した理由"]
-    assert any(r["番号"].endswith("f2-split") and r["値"]["読む"] is False for r in out["records"])
-    # 断面図の頁の同じ図は外さない（キープランを外すのは伏図の中だけ）
-    other = s1.split_figures(page, row("断面図"), "set.pdf", "abcdef123456")
-    assert all(f["読む"] for f in other["figures"])
-
-
-def test_split_keyplan_needs_the_word_and_a_small_figure():
-    # 小さいが文字の無い図（塔屋の伏図など）は外さない・大きな図に語があっても外さない
-    page = truth_page([fig(1, (50, 50, 900, 700), texts=["キープラン"]), fig(2, (950, 600, 1100, 700), texts=["FG1"])])
+def test_split_untitled_figure_whose_lines_join_a_titled_figure_is_part_of_it():
+    # 図の検出が 1 枚の図を割った（題の無い図 2 の線の端が、図 1「基礎伏図」の線の端とつながる）→ 図 1 の一部
+    joined = [(400, 300, 401, 300), (400, 320, 401, 320), (400, 340, 401, 340)]
+    page = truth_page([fig(1, (50, 50, 400, 700), title="基礎伏図", kind="plan", lines=[(60, 300, 400, 300), (60, 320, 400, 320)]),
+                       fig(2, (400, 50, 800, 700), lines=joined)])
     out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
-    assert all(f["読む"] for f in out["figures"])
+    by = {f["s0"][-1]: f for f in out["figures"]}
+    assert by["2"]["題の無い図"] == "隣の図の一部" and by["2"]["一部とみた図"].endswith("-f1")
+    assert (by["2"]["図名"], by["2"]["役目"], by["2"]["役目の状態"]) == ("基礎伏図", "基礎伏図", "確定")
+    rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
+    assert rec["状態"] == "確定" and rec["値"]["題の無い図"] == "隣の図の一部" and not out["questions"]
+    # 線の端の重なりが 1 か所だけなら、つながるとみない（近くて縮尺でも分けられない → 頁ごとに 1 問）
+    page = truth_page([fig(1, (50, 50, 400, 700), title="基礎伏図", kind="plan", lines=[(60, 300, 400, 300)]),
+                       fig(2, (400, 50, 800, 700), lines=[(400, 300, 401, 300)])])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    assert out["figures"][1]["題の無い図"] == "聞く"
+
+
+def test_split_untitled_figure_near_a_titled_figure_of_another_scale_is_another_figure():
+    page = truth_page([fig(1, (50, 50, 600, 700), title="基礎伏図", kind="plan", state="確定", scale=200, clusters=[(200, 6)]),
+                       fig(2, (620, 50, 800, 300), state="確定", scale=30, clusters=[(30, 4)])])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    item = out["figures"][1]
+    assert item["題の無い図"] == "別の図" and item["図名"] is None and item["役目の状態"] == "仮"
+    rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
+    assert rec["状態"] == "確定" and "縮尺が違う" in rec["理由"] and not out["questions"]
+
+
+def test_split_untitled_figures_that_cannot_be_decided_ask_once_per_page():
+    # 図名の付いた図の近くにあり、線がつながらず縮尺でも分けられない題の無い図 2 枚 → 頁ごとに 1 問（図名の数だけの候補）
+    page = truth_page([fig(1, (50, 50, 600, 700), title="基礎伏図", kind="plan"),
+                       fig(2, (620, 50, 800, 300)), fig(3, (620, 320, 800, 700)),
+                       fig(4, (900, 50, 1100, 300), title="A-A断面", kind="section")])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    q = [x for x in out["questions"] if x["番号"].endswith("p1-untitled")]
+    assert len(q) == 1 and q[0]["候補"] == ["図「基礎伏図」の一部", "図「A-A断面」の一部", "別の図（図名を教える）"]
+    for n in ("f2", "f3"):
+        rec = next(r for r in out["records"] if r["番号"].endswith(f"{n}-split"))
+        assert rec["状態"] == "不明" and rec["問いの番号"] == q[0]["番号"]
+    assert next(r for r in out["records"] if r["番号"].endswith("f1-split"))["状態"] == "確定"
+    # 頁の役目が決まらない頁は、題の無い図を聞かず（頁の役目の問いが先）、記録は不明のまま残す
+    none = s1.split_figures(page, row(None), "set.pdf", "abcdef123456")
+    assert not none["questions"]
+    rec = next(r for r in none["records"] if r["番号"].endswith("f2-split"))
+    assert rec["状態"] == "不明" and rec["確かめ"] == "未" and "頁の役目の問いが先" in rec["理由"]
+
+
+def test_split_untitled_figure_far_from_titled_figures_is_another_figure_provisionally():
+    # 近くに図名の付いた図が無く、どの図とも線がつながらない → 別の図（図名の読み落とし・仮）。問いにしない
+    page = truth_page([fig(1, (50, 50, 300, 300), title="基礎伏図", kind="plan"), fig(2, (700, 500, 1100, 800))])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    item = out["figures"][1]
+    assert item["題の無い図"] == "別の図（仮）" and item["役目の状態"] == "仮" and not out["questions"]
+    rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
+    assert rec["状態"] == "仮" and "図名の読み落とし" in rec["理由"]
+    # 図が 1 枚だけの頁は確かめない
+    single = s1.split_figures(truth_page([fig(1, (50, 50, 300, 300))]), row("基礎伏図"), "set.pdf", "abcdef123456")
+    assert single["figures"][0]["題の無い図"] is None
 
 
 def test_split_scales_that_do_not_agree_ask_where_the_figure_splits():
@@ -348,17 +391,17 @@ def test_split_page_without_detected_figures_asks_once():
 def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
     pages = _pages()
     pages[6] = block(name="仮設計画図", number="S-9") + members()
-    truth = {"pages": [truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 6)]),
-                                   fig(2, (950, 600, 1100, 700), texts=["キープラン"])], page=1),
-                       truth_page([fig(1, (50, 50, 900, 700))], page=6)]}
+    first = truth_page([fig(1, (50, 50, 900, 700), state="確定", scale=200, clusters=[(200, 6)])], page=1)
+    first["blocks"] = [{"number": "S0-abcdef123456-p1-b2", "block_kind": "キープラン"}]     # S0 が塊にしたキープラン（0-4c ④）
+    truth = {"pages": [first, truth_page([fig(1, (50, 50, 900, 700))], page=6)]}
     result = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages}, s0_truth=truth)
     by = {p["page"]: p for p in result["pages"]}
     counts = result["summary"]["figures"]
-    assert counts["全部"] == 3 and counts["外したキープラン"] == 1 and "縮尺 仮（表題欄）" not in counts
-    assert counts["役目 頁から（仮）"] == 1
-    assert [f["読む"] for f in by[1]["図"]] == [True, False]
+    assert counts["全部"] == 2 and counts["外したキープラン"] == 1 and "縮尺 仮（表題欄）" not in counts
+    assert counts["役目 頁から（仮）"] == 1 and counts["題の無い図"] == 0
+    assert [f["読む"] for f in by[1]["図"]] == [True]
     if by[6]["役目"] == s1.NOT_READ:
-        assert by[6]["図"] == [] and counts["読む頁の図"] == 2
+        assert by[6]["図"] == [] and counts["読む頁の図"] == 1
     assert all(r["段"] == "S1" for r in result["records"])
     # 渡さなければ 1-3 はしない（前の形のまま）
     assert s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})["summary"]["figures"] is None
