@@ -663,3 +663,118 @@ def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
     assert all(r["段"] == "S1" for r in result["records"])
     # 渡さなければ 1-3 はしない（前の形のまま）
     assert s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})["summary"]["figures"] is None
+
+
+# ---------------------------------------------------------------- 1-6 監査 T-V2-S1-A 8（図番の並び・図名の文字の照合・辞書の見直し）
+@pytest.mark.parametrize("text, key", [
+    ("ST-001", ("ST", 1)), ("S-11", ("S", 11)), ("S011", ("S", 11)), ("s‐12a", ("S", 12)), ("001", ("", 1)),
+    (None, None), ("図番", None),
+])
+def test_drawing_number_key_is_series_and_number(text, key):
+    assert s1.drawing_number_key(text) == key
+
+
+def _sequence_pages(middle_number, middle_name="柱芯線図"):
+    return {1: block(name="軸組図（1）", number="S-1") + members(),
+            2: block(name=middle_name, number=middle_number) + members(),
+            3: block(name="軸組図（3）", number="S-3") + members()}
+
+
+def _judge(role, text=None):
+    return lambda req: {"役目": role, "図名の文字": req["図名"] if text is None else text, "根拠": "偽物"}
+
+
+def test_q2_answer_between_same_role_numbers_is_not_taken_but_other_series_is():
+    """図番だけを変えた反例: 同じ組の前後の図番が同じ役目なのに違う役目なら取らない。別の組の図番なら取る"""
+    sizes = {p: SIZE for p in (1, 2, 3)}
+    result = s1.run_pages("x.pdf", "abcdef123456", _sequence_pages("S-2"), sizes, judge=_judge("詳細図"))
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[1]["役目"] == by[3]["役目"] == "軸組図"
+    assert by[2]["役目"] is None and "図番の並び" in by[2]["役目の理由"]
+    assert by[2]["図番の並び"] == {"組": "S", "前": {"図番": "S-1", "役目": "軸組図"}, "後": {"図番": "S-3", "役目": "軸組図"},
+                                 "矛盾": True}
+    q = next(q for q in result["questions"] if q["番号"] == "Q-S1-abcdef123456-p2-role")
+    assert q["前の問い"] == "Q2-S1-abcdef123456-p2"
+    other = s1.run_pages("x.pdf", "abcdef123456", _sequence_pages("T-2"), sizes, judge=_judge("詳細図"))
+    by = {p["page"]: p for p in other["pages"]}
+    assert by[2]["役目"] == "詳細図" and by[2]["役目の状態"] == "仮"
+    assert by[2]["図番の並び"]["矛盾"] is False
+
+
+def test_q2_answer_with_one_neighbor_only_is_taken():
+    """前後の片方だけでは矛盾にしない（並びの切れ目は役目が変わってよい）"""
+    pages = {1: block(name="軸組図（1）", number="S-1") + members(), 2: block(name="柱芯線図", number="S-2") + members()}
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, judge=_judge("詳細図"))
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[2]["役目"] == "詳細図" and by[2]["図番の並び"]["矛盾"] is False
+
+
+def test_q2_answer_against_same_name_stem_in_another_series_is_not_taken():
+    """図名だけで決まる反例: 図番の組が違っても、同じ図名の並び（末尾の番号を外した図名）の役目と違えば取らない"""
+    pages = {1: block(name="軸組図（1）", number="S-1") + members(), 2: block(name="軸組図（2）", number="T-9") + members()}
+    db = [r for r in s1.load_synonyms() if r["言い回し"] != "軸組図"]
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, synonyms=db,
+                          judge=lambda req: {"役目": "軸組図" if req["頁"] == 1 else "詳細図", "図名の文字": req["図名"], "根拠": ""})
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[1]["役目"] == "軸組図"
+    assert by[2]["役目"] is None and "同じ図名の並び" in by[2]["役目の理由"] and by[2]["図番の並び"]["矛盾"] is False
+
+
+def test_q2_title_text_must_match_the_text_data():
+    """after.json ①: 「見えたとおり」の図名の文字は、切り出しの文字データと一字一句合う時だけ役目を受け取る（照合と受理を分ける）"""
+    pages = {1: block(name="柱芯線図", number="S-2") + members()}
+    bad = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=_judge("詳細図", text="柱位置図"))
+    row = bad["pages"][0]
+    assert row["役目"] is None and "図名の文字" in row["役目の理由"]
+    assert row["図名の照合"] == {"結果": "合わない", "AI": "柱位置図", "文字データ": "柱芯線図"}
+    record = next(r for r in bad["records"] if r["番号"] == "S1-abcdef123456-p1-q2name")
+    assert record["状態"] == "不明" and record["確かめ"] == "通らない" and record["出どころ"] == "AI:Q2"
+    assert not any(r["言い回し"] == "柱芯線図" for r in bad["synonyms"])     # 照合が通らない答えは辞書に足さない
+    good = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=_judge("詳細図", text="柱芯線図"))
+    row = good["pages"][0]
+    assert row["役目"] == "詳細図" and row["図名の照合"]["結果"] == "合う"
+    assert next(r for r in good["records"] if r["番号"] == "S1-abcdef123456-p1-q2name")["確かめ"] == "通った"
+
+
+def test_q2_title_text_without_text_data_becomes_provisional_name_and_candidate_row():
+    """元の図名が空でも、AI が見えたとおりに書いた図名で候補の行を作る（照らす文字データが無いので仮）"""
+    pages = {1: members()}
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=_judge("詳細図", text="柱芯線図"))
+    row = result["pages"][0]
+    assert row["役目"] == "詳細図" and row["役目の状態"] == "仮"
+    assert row["図名"] == "柱芯線図" and row["図名の出どころ"] == "AI:Q2"
+    assert row["図名の照合"]["結果"] == "文字データ無し"
+    added = [r for r in result["synonyms"] if r["言い回し"] == "柱芯線図"]
+    assert len(added) == 1 and added[0]["状態"] == "候補" and added[0]["確かめた人"] == "AI:Q2"
+    record = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-p1-q2name")
+    assert record["状態"] == "仮" and record["確かめ"] == "未"
+
+
+def test_conflicting_answer_keeps_the_existing_row_as_a_review_candidate_with_history():
+    """同じ言い回しの行と違う役目の答えは捨てずに、既存の行の見直しの候補（履歴つき）にする。人が確かめたら前の役目を履歴に残す"""
+    db = [{"言い回し": "柱芯線図", "照らし方": "一致", "役目": "詳細図", "種類": "図名", "状態": "確定",
+           "出どころの案件": "前の案件", "確かめた人": "人", "日付": "2026-11-01"}]
+    s1.add_candidate(db, "柱芯線図", "詳細図", "x.pdf", day="2026-12-01")
+    assert len(db) == 1 and "見直しの候補" not in db[0]                       # 同じ役目なら何もしない
+    s1.add_candidate(db, "柱芯線図", "床伏図・梁伏図", "x.pdf", day="2026-12-01")
+    assert len(db) == 1 and db[0]["役目"] == "詳細図" and db[0]["状態"] == "確定"
+    assert db[0]["見直しの候補"] == [{"役目": "床伏図・梁伏図", "出どころの案件": "x.pdf", "確かめた人": "AI:Q2", "日付": "2026-12-01"}]
+    s1.confirm_synonym(db, "柱芯線図", "床伏図・梁伏図", who="人", day="2026-12-02")
+    assert db[0]["役目"] == "床伏図・梁伏図" and db[0]["状態"] == "確定" and "見直しの候補" not in db[0]
+    assert db[0]["履歴"] == [{"役目": "詳細図", "状態": "確定", "確かめた人": "人", "日付": "2026-11-01",
+                              "見直しの候補": [{"役目": "床伏図・梁伏図", "出どころの案件": "x.pdf", "確かめた人": "AI:Q2",
+                                          "日付": "2026-12-01"}]}]
+
+
+def test_page_whose_dictionary_row_fails_the_content_check_records_the_review_candidate():
+    """辞書の行（一致）で引けたが中身が食い違い 1-6 へ回った頁の Q2 の答えが辞書と違えば、その行に見直しの候補を付けて数える"""
+    db = s1.load_synonyms() + [{"言い回し": "柱芯線図", "照らし方": "一致", "役目": "床伏図・梁伏図", "種類": "図名", "状態": "候補",
+                                "出どころの案件": "前の案件", "確かめた人": "AI:Q2", "日付": "2026-11-01"}]
+    pages = {1: block(name="柱芯線図", number="S-2") + [w("A", 0.5, 0.5)]}
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, synonyms=db, judge=_judge("詳細図"))
+    row = result["pages"][0]
+    assert row["中身の確かめ"]["通った"] is False and row["Q2 の番号"] == "Q2-S1-abcdef123456-p1"   # 伏図なのに符号 0
+    assert row["役目"] == "詳細図"
+    hit = next(r for r in result["synonyms"] if r["言い回し"] == "柱芯線図")
+    assert hit["役目"] == "床伏図・梁伏図" and hit["見直しの候補"][0]["役目"] == "詳細図"
+    assert result["summary"]["synonyms_to_review"] == 1

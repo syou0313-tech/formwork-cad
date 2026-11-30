@@ -4,6 +4,8 @@
   python3 run_s1.py <出力の置き場> <名札>=<PDF>=<S0 の唯一の正 .json.gz> [...]
   python3 run_s1.py --ai <出力の置き場> ...   # Q2（判断する役）・Q12（審査役）を実際の AI で呼ぶ（隔離の容器・網あり・
                                              #   キーは env-file・実額は <名札>/ai_calls.json。続けて 2 回失敗で止める）
+  --replay <前の出力の置き場>                # 前の --ai の流しの <名札>/ai_calls.json の Q2 の答えを頁ごとに再生する（AI を呼ばない・
+                                             #   費用 0。確かめの直しの効きを測る。Q12 は表が変わるので再生しない）
   --min-ratio 0.95 --max-open 20             # 出口の門の割合の下限と件数の上限（既定は s1.EXIT_MIN_RATIO・EXIT_MAX_OPEN）
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
 questions.json・records.jsonl・synonyms.json（育った辞書）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
@@ -30,6 +32,14 @@ def main() -> int:
             i = args.index(flag)
             limits[key] = cast(args[i + 1])
             del args[i:i + 2]
+    replay = None
+    if "--replay" in args:
+        i = args.index("--replay")
+        replay = Path(args[i + 1])
+        del args[i:i + 2]
+    if use_ai and replay:
+        print(json.dumps({"error": "--ai と --replay は一緒に使わない"}, ensure_ascii=False), flush=True)
+        return 2
     if use_ai:
         from src.services.anthropic_service import AnthropicService
         service = AnthropicService()
@@ -56,11 +66,18 @@ def main() -> int:
             render = lambda page, data=pdf_bytes: ai_roles.render_pdf_page(data, sizes[page])(page)  # noqa: E731
             judge = ai_roles.make_judge(service, ledger, render, sizes)
             reviewer = ai_roles.make_reviewer(service, ledger)
+        elif replay:
+            calls = json.loads((replay / label / "ai_calls.json").read_text(encoding="utf-8"))
+            answers = {int(c["頁"]): c["答え"] for c in calls if c.get("型") == "Q2" and c.get("頁") is not None}
+            judge = lambda request, answers=answers: answers.get(int(request["頁"])) or {"役目": "不明", "図名の文字": "",  # noqa: E731
+                                                                                       "根拠": "再生する答えが無い"}
         result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer,
                               s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth, **limits)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}
+        if replay:
+            summary["replay"] = str(replay / label / "ai_calls.json")
         if use_ai:
             calls = ledger.calls[first_call:]
             spent = sum(float(c["米ドル"]) for c in calls if c.get("米ドル") is not None)

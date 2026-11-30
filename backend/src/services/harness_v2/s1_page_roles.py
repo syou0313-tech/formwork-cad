@@ -9,7 +9,7 @@
 | 1-3 図の分け方の確かめ | 設計書 v2.51 の 1-3（分けるのは S0 の 0-4c・キープランも S0 の ④ で塊にした）。図ごとに図名と役目を付ける（図の題を辞書で引く・題の無い図は頁の役目を仮に）。1 枚の図の中に、一番強い組の半分以上の数字の種類がある 2 つ目の寸法の組があり、縮尺が 15% 以上離れれば分け方が違うとみて人に「1 枚の図ですか」。図を検出できない頁は頁ごとに 1 問。題の無い図は、線の端が図名の付いた図の線とつながれば隣の図の一部（その図名と役目）、近くの図名の付いた図と縮尺が違えば別の図、近くに図名の付いた図が無ければ別の図（仮）、どれでも決まらなければ頁ごとに 1 問（図名の数だけの候補と「別の図」） | D25・D2 | 違う時と図を検出できない頁は人に「ここで分かれていますか」 |
 | 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階 | D26・D24 | 伏図に階が無い時は図番の並びから候補を出して人に聞く（仮にしない） |
 | 1-5 版 | 同じ図番が 2 枚以上なら改訂の欄の日付の新しい物、無ければ版の記号の並び、それも無ければ設計年月日。Q2 より先 | D27 | 比べられない・日付と記号が食い違う時は人に聞き、答えまで読まない |
-| 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮 | D14・D18・D24 | 「不明」・図番の並びと食い違う答えは人に聞く |
+| 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮。図名の文字は切り出しの文字データと照らし（照合と受理を分ける）、図番は組と番号で前後の頁と照らす。同じ言い回しの行と違う答えは、その行の見直しの候補（履歴つき） | D14・D18・D24・D54 | 「不明」・図名の文字が合わない・図番の前後（同じ組で同じ役目）や同じ図名の並びと食い違う答えは人に聞く |
 | 1-7 審査 | 伏図の無い階・リストの無い組・同じ階の伏図が 2 枚をプログラムが数で挙げる（止める範囲つき）。Q12（reviewer・実際の AI は ai_roles.make_reviewer）には表の数字と検算だけを見せ、指摘は種類・行・数字でプログラムが確かめる | D6・D38 | 確かめられない指摘は捨てずに人への問い・数え直して違う指摘は記録だけ |
 | 1-8 記録 | 1 件ごとに record_schema.json の形（段 S1） | D16 | 埋まらない欄は「不明」 |
 | 1-門 出口の門 | 行き先の無い頁 0 を x／y で測る（分母は読む頁・古い版は外す）。人に聞くは役目の無い頁と開いている問い（境目・題の無い図・階・版・審査）。割合が EXIT_MIN_RATIO 未満か、仮・人に聞く・手拾いが EXIT_MAX_OPEN を超えるか、読む頁が 0 か、手拾いの証明が欠ければ「進めない」。Q12 には門の数も見せる | D55・D38・D6・D16・D20・D50 | 進めない時は上流から原因を調べる |
@@ -32,7 +32,7 @@ from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-6"   # 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-7"   # 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -384,6 +384,30 @@ def drawing_list_rows(words: list[dict[str, Any]], size: tuple[float, float]) ->
 # ---------------------------------------------------------------------------------------------
 # 1-2 図名の辞書（同義語のデータベース・D24）
 # ---------------------------------------------------------------------------------------------
+_NUMBER_KEY = re.compile(r"^([A-Z]*)-?(\d{1,4})[A-Z]?$")
+
+
+def drawing_number_key(text: Any) -> tuple[str, int] | None:
+    """図番 → (組, 番号)。「ST-001」→ ("ST", 1)・「S011」→ ("S", 11)。数の無い図番は None（1-6 の図番の並び・監査 T-V2-S1-A 8）"""
+    match = _NUMBER_KEY.match(norm(text).upper())
+    return (match.group(1), int(match.group(2))) if match else None
+
+
+def number_neighbors(row: dict[str, Any], known: list[dict[str, Any]], role: str) -> dict[str, Any]:
+    """1-6 の確かめ（Q2 の check「同じ図番の並びと矛盾しないか」）。同じ組の図番で、役目の決まった頁のうち番号が一つ前と
+    一つ後の頁を見る。前と後が同じ役目なのに答えが違う役目なら矛盾（片方だけ・組が違う・図番が無い時は矛盾にしない）"""
+    key = drawing_number_key(row.get("図番"))
+    if key is None:
+        return {"組": None, "前": None, "後": None, "矛盾": False}
+    same = [(k[1], r) for r in known if r is not row and r.get("役目")
+            and (k := drawing_number_key(r.get("図番"))) is not None and k[0] == key[0] and k[1] != key[1]]
+    before = max((x for x in same if x[0] < key[1]), key=lambda x: x[0], default=None)
+    after = min((x for x in same if x[0] > key[1]), key=lambda x: x[0], default=None)
+    side = {name: ({"図番": x[1]["図番"], "役目": x[1]["役目"]} if x else None) for name, x in (("前", before), ("後", after))}
+    conflict = bool(before and after and before[1]["役目"] == after[1]["役目"] and before[1]["役目"] != role)
+    return {"組": key[0], **side, "矛盾": conflict}
+
+
 def load_synonyms(path: Path | None = None) -> list[dict[str, Any]]:
     data = json.loads((path or SYNONYMS_PATH).read_text(encoding="utf-8"))
     return deepcopy(data["rows"])
@@ -427,9 +451,15 @@ def shadowed_role(name: str | None, db: list[dict[str, Any]]) -> dict[str, Any] 
 
 
 def add_candidate(db: list[dict[str, Any]], name: str, role: str, project: str, day: str | None = None) -> list[dict[str, Any]]:
-    """1-6: AI の答えを「候補」の行として足す（同じ言い回しの行があれば足さない）"""
+    """1-6: AI の答えを「候補」の行として足す。同じ言い回しの行があれば行は足さず、役目が違う時だけ、その行の
+    「見直しの候補」に答えを積む（既存の行は書き換えない・人が確かめる時に前の役目を履歴に残す・監査 T-V2-S1-A 8）"""
     phrase = stem(name)
-    if any(norm(r["言い回し"]) == phrase and r["種類"] == "図名" for r in db):
+    same = [r for r in db if norm(r["言い回し"]) == phrase and r["種類"] == "図名"]
+    if same:
+        for row in same:
+            if row["役目"] != role and not any(c["役目"] == role for c in row.get("見直しの候補") or []):
+                row.setdefault("見直しの候補", []).append({"役目": role, "出どころの案件": project, "確かめた人": "AI:Q2",
+                                                      "日付": day or date.today().isoformat()})
         return db
     db.append({"言い回し": phrase, "照らし方": "一致", "役目": role, "種類": "図名", "状態": "候補",
                "出どころの案件": project, "確かめた人": "AI:Q2", "日付": day or date.today().isoformat()})
@@ -437,9 +467,13 @@ def add_candidate(db: list[dict[str, Any]], name: str, role: str, project: str, 
 
 
 def confirm_synonym(db: list[dict[str, Any]], phrase: str, role: str, who: str, day: str | None = None) -> list[dict[str, Any]]:
-    """人が確かめた候補の行を確定にする（人が直したら直した役目で確定）"""
+    """人が確かめた候補の行を確定にする（人が直したら直した役目で確定）。前の役目・状態と見直しの候補は「履歴」に残す"""
     for row in db:
         if row["種類"] == "図名" and norm(row["言い回し"]) == stem(phrase):
+            before = {k: row[k] for k in ("役目", "状態", "確かめた人", "日付") if k in row}
+            if row.get("見直しの候補"):
+                before["見直しの候補"] = row.pop("見直しの候補")
+            row.setdefault("履歴", []).append(before)
             row.update({"役目": role, "状態": "確定", "確かめた人": who, "日付": day or date.today().isoformat()})
     return db
 
@@ -1183,6 +1217,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
     for row in pages:
         if row["役目"]:
             decided_by_stem.setdefault(stem(row["図名"]), []).append(row["役目"])
+    known = [row for row in pages if row["役目"]]     # 図番の並びは辞書で決まった頁だけと照らす（Q2 の順番で結果が変わらない）
     for row in q2_pages:
         if judge is None:
             row["Q2"] = "呼んでいない"
@@ -1196,8 +1231,36 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         row["Q2"] = answer
         row["Q2 の番号"] = q2_number
         role = (answer or {}).get("役目")
+        # after.json ①: 「見えたとおり」の図名の文字は切り出しの文字データと一字一句照らす。照合と役目の受理を分ける（監査 T-V2-S1-A 8）
+        said = str((answer or {}).get("図名の文字") or "").strip()
+        label_p, base_p = f"{name}#p{row['page']}", f"S1-{tag}-p{row['page']}"
+        if row["図名"]:
+            match = "合う" if norm(said) == norm(row["図名"]) else "合わない"
+        else:
+            match = "文字データ無し"
+            if said:
+                row.update({"図名": norm(said), "図名の出どころ": "AI:Q2"})
+        row["図名の照合"] = {"結果": match, "AI": said or None, "文字データ": row["図名"] if match != "文字データ無し" else None}
+        records.append(record(
+            f"{base_p}-q2name", f"{label_p} の図名の文字（Q2）", {"AI": said or None, "文字データ": row["図名の照合"]["文字データ"]},
+            {"合う": "確定", "合わない": "不明"}.get(match, "仮" if said else "不明"), "AI:Q2", ["D54", "D14"],
+            {"合う": "判断する役の図名の文字が切り出しの文字データと一字一句合う",
+             "合わない": "判断する役の図名の文字が切り出しの文字データと合わない（after.json ① の形の検査が通らない）"}.get(
+                match, "照らす文字データが無い（判断する役が見えたとおりに書いた図名を仮に使う）" if said else "図名の文字が無い"),
+            label_p, check={"合う": "通った", "合わない": "通らない"}.get(match, "未"), depends=[f"{base_p}-title"],
+            question=q2_number, ai_answer=answer, bbox_pt=titles[row["page"]].get("表題欄の範囲")))
+        if match == "合わない":
+            row["役目の理由"] = (f"Q2 の図名の文字「{said}」が文字データの図名「{row['図名']}」と合わない"
+                              "（after.json ① の形の検査が通らない・役目を受け取らない）")
+            continue
         if role not in Q2_CHOICES or role == "不明":
             row["役目の理由"] = f"Q2 の答えが「{role}」（判断する役も決められない）"
+            continue
+        row["図番の並び"] = number_neighbors(row, known, str(role))
+        if row["図番の並び"]["矛盾"]:
+            seq = row["図番の並び"]
+            row["役目の理由"] = (f"Q2 の答え {role} は、図番の並び（{seq['前']['図番']} と {seq['後']['図番']} が "
+                              f"{seq['前']['役目']}）と食い違う")
             continue
         same = decided_by_stem.get(stem(row["図名"])) if row["図名"] else None
         if same and role not in same:
@@ -1398,7 +1461,10 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "roles_provisional": sum(1 for row in decided if row["役目の状態"] == "仮"),
                "to_human": sum(1 for row in pages if not row["役目"]), "q2_pages": len(q2_pages), "ai_calls": ai_calls,
                "names_from": {k: sum(1 for row in pages if row["図名の出どころ"] == k)
-                              for k in ("表題欄", "図面リスト", "頁の端の一番大きい図名", "頁の中の一番大きい図名", None)},
+                              for k in ("表題欄", "図面リスト", "頁の端の一番大きい図名", "頁の中の一番大きい図名", "AI:Q2", None)},
+               "q2_name_mismatch": sum(1 for row in pages if (row.get("図名の照合") or {}).get("結果") == "合わない"),
+               "q2_number_conflict": sum(1 for row in pages if (row.get("図番の並び") or {}).get("矛盾")),
+               "synonyms_to_review": sum(1 for r in db if r.get("見直しの候補")),
                "plans": len(plan_rows), "plans_with_floor": sum(1 for row in plan_rows if row["階"]),
                "versions_dropped": len(versions["外した"]), "versions_asked": len(versions["聞く"]),
                "review_findings": len(facts), "review_ai_points": len(review_ai), "review_ai_error": review_error,
