@@ -2572,12 +2572,14 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.20502,
    "queue_file": "01-T-V2-S1-A.md",
-   "assigned_at": "2026-12-01 03:20:05"
+   "assigned_at": "2026-12-01 03:20:05",
+   "done_at": "2026-12-01 03:30:06",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S1-A.md／枝 codex/audit の先端 ad65c19de"
   },
   {
    "id": "T-V2-S0b-A",

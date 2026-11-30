@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 03:25:06　幹: 動いている・formwork-audit: running・formwork-guard: halt・formwork-test-speed: empty
+最終確認: 2026-12-01 03:30:07　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-V2-S0・T-V2-S1 | T-V2-S0b・T-V2-S1-A | T-R1・T-M1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S0b-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-V2-S0・T-V2-S1・T-V2-S1-A | T-V2-S0b | T-R1・T-M1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S0b-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20 | ― | T-C6・T-C9・T-M1 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
@@ -22,7 +22,7 @@
 | S11 | P0 | formwork-test-speed | done | 部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡） | S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端  |
 | T-V2-S0 | P0 | trunk | done | 読取のハーネス v2: S0 受付と実寸化（AI なし） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S0 → 幹の記録 /home/syou/.claude/ |
 | T-V2-S1 | P0 | trunk | done | 読取のハーネス v2: S1 頁の役目（図名の同義語データベース・図の分け方・階・版） | T-V2-S0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2-S1 → 幹の記録 /home/syou/.claude/ |
-| T-V2-S1-A | P0 | formwork-audit | assigned | 監査役（Codex）: T-V2-S1 で作ったコードを設計書と照らして読む | T-V2-S1 | ― |  |
+| T-V2-S1-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S1 で作ったコードを設計書と照らして読む | T-V2-S1 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S1-A.md／枝 codex/audit の先端 ad65 |
 | T-V2-S0b | P0 | trunk | assigned | 読取のハーネス v2: S0 のやり直し（図を分けてから縮尺・まとめて聞く・出口の門） | T-V2-S0 | ― |  |
 | T-V2-S0b-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S0b で作ったコードを設計書と照らして読む | T-V2-S0b | ― |  |
 | T-V2-S2 | P0 | trunk | ready | 読取のハーネス v2: S2 土台（通り芯 → 工区 → 階と高さの基準・注記・凡例） | T-V2-S1, T-V2-S0b, T-V2-S1-A, T-V2-S0b-A | ― |  |
@@ -111,5 +111,6 @@
 
 ## 渡さなかった理由
 
+- formwork-audit: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-S0b-A, T-V2-S2-A, T-V2-S3-A, T-V2-S4-A, T-V2-S5-A, T-V2-S6-A, T-V2-S7-A, T-V2-S8-A, T-V2-S9-A, T-V2-S10-A, T-V2-S11-A）
 - formwork-guard: halt のため渡さない
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
