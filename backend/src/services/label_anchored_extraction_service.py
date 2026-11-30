@@ -416,6 +416,148 @@ class LabelAnchoredExtractionService:
         return sorted(lines.items(), key=lambda kv: kv[1])
 
     @staticmethod
+    def _names_in_a_row(raw_lines: list[dict[str, Any]], words: list[dict[str, Any]], axis: str,
+                        size: tuple[int, int], key: str) -> dict[str, Any] | None:
+        """AI の答えた名前が図面の記号の列に無い時、線の位置に並ぶ記号の文字から名前と位置を決める（ER-DRW-47）。
+
+        返すのは {"lines": [(図面の名前, 位置)], "renamed": {AI の名前: 図面の名前}, "dropped": [...], "added": [...]}。
+        名前で記号の列が見つかる答え（今までどおり直せる答え）と、位置で列が決まらない答えは None（何も変えない）。
+        位置で決める列の条件（部材の符号の並びを通り芯にしないため）: 答えた線の 6 割以上（2 本以上）が、同じ列の
+        記号の文字に 1 対 1 で当たり、当たった記号の頭の文字がそろい、番号が位置の順に増えるか減るかのどちらか。
+        """
+        along_length, across_length = (size[0], size[1]) if axis == "X" else (size[1], size[0])
+        answered: list[tuple[str, float]] = []
+        seen: set[str] = set()
+        for item in raw_lines or []:
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get("label") or "").strip()
+            value = item.get(key)
+            if not label or isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0:
+                continue
+            if normalize_symbol(label) not in seen:
+                seen.add(normalize_symbol(label))
+                answered.append((label, float(value) * along_length))
+        needed = max(2, math.ceil(len(answered) * 0.6))
+        if len(answered) < 2:
+            return None
+        tokens: list[tuple[str, float, float, str, tuple[int, str]]] = []   # (文字, 線の向きの位置, 並びの向き, 頭, 番号)
+        for word in words or []:
+            box = word.get("bbox_2d")
+            text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
+            found = re.match(r"^([A-Za-z]{1,3})(\d{1,3})([A-Za-z]?)$", text)
+            if found and isinstance(box, (list, tuple)) and len(box) == 4:
+                cx, cy = (float(box[0]) + float(box[2])) / 2 * size[0], (float(box[1]) + float(box[3])) / 2 * size[1]
+                tokens.append((text, cx if axis == "X" else cy, cy if axis == "X" else cx,
+                               found.group(1).upper(), (int(found.group(2)), found.group(3).lower())))
+        band_width = across_length * 0.008
+        reach = along_length * 0.02
+
+        def in_rows(chosen: set[str]) -> int:
+            """名前で記号の列が見つかるか（_refine_line_pixels と同じ数え方）。見つかれば位置で決め直さない"""
+            ordered = sorted((t for t in tokens if normalize_symbol(t[0]) in chosen), key=lambda t: t[2])
+            best, low = 0, 0
+            for high in range(len(ordered)):
+                while ordered[high][2] - ordered[low][2] > band_width:
+                    low += 1
+                best = max(best, len({normalize_symbol(t[0]) for t in ordered[low:high + 1]}))
+            return best
+
+        if in_rows({normalize_symbol(label) for label, _ in answered}) >= needed:
+            return None
+        ordered = sorted(tokens, key=lambda t: t[2])
+        best: dict[str, Any] | None = None
+        low = 0
+        for high in range(len(ordered)):
+            while ordered[high][2] - ordered[low][2] > band_width:
+                low += 1
+            row = ordered[low:high + 1]
+            for head in {t[3] for t in row}:
+                same = [t for t in row if t[3] == head]
+                pairs = sorted(((abs(t[1] - pixel), label, t) for label, pixel in answered for t in same
+                                if abs(t[1] - pixel) <= reach), key=lambda pair: (pair[0], pair[1]))
+                used_labels: set[str] = set()
+                used_names: set[str] = set()
+                matched: dict[str, tuple[str, float, float, str, tuple[int, str]]] = {}
+                for _, label, token in pairs:      # 近い組から 1 対 1 に当てる
+                    if label in used_labels or token[0] in used_names:
+                        continue
+                    used_labels.add(label)
+                    used_names.add(token[0])
+                    matched[label] = token
+                if len(matched) < needed:
+                    continue
+                numbers = [t[4] for t in sorted(matched.values(), key=lambda t: t[1])]
+                if not (all(a < b for a, b in zip(numbers, numbers[1:]))
+                        or all(a > b for a, b in zip(numbers, numbers[1:]))):
+                    continue
+                # 当たった数が多い列。同じなら記号の多い列（同じ列を短く切った窓に、途中の記号を取りこぼさない）
+                if best is None or (len(matched), len(same)) > (len(best["matched"]), len(best["row"])):
+                    best = {"matched": matched, "row": same}
+        if best is None:
+            return None
+        matched = best["matched"]
+        lines = {token[0]: token[1] for token in matched.values()}
+        added = []
+        for text, along, *_ in sorted(best["row"], key=lambda t: t[1]):
+            if text not in lines and _GRID_LABEL_TEXT.match(text):
+                lines[text] = along
+                added.append(text)
+        return {"lines": sorted(lines.items(), key=lambda kv: kv[1]),
+                "renamed": {label: token[0] for label, token in matched.items()},
+                "dropped": [label for label, _ in answered if label not in matched],
+                "added": added}
+
+    @classmethod
+    def named_from_drawing(
+        cls, layout: dict[str, Any], words: list[dict[str, Any]], size: tuple[int, int],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """AI が通り芯の名前を図面と違えて答えた時、名前を図面の記号の文字に直した答えと記録を返す（ER-DRW-47）。
+
+        縦の線（grid_x）・横の線（grid_y）ごとに _names_in_a_row で決め直し、柱の交点の答えの名前も同じ直しを通す
+        （名前の順を問わない）。直した向きで図面の記号に当たらなかった線は、違う名前のまま残さず外して記録する
+        （その名前の柱の交点は通り芯が無い柱として数える）。直す所が無ければ同じ答えと空の記録を返す。
+        """
+        record: dict[str, Any] = {}
+        named = dict(layout)
+        for axis, field, key in (("X", "grid_x", "px"), ("Y", "grid_y", "py")):
+            found = cls._names_in_a_row(layout.get(field) or [], words, axis, size, key)
+            if found is None:
+                continue
+            along_length = size[0] if axis == "X" else size[1]
+            named[field] = [{"label": label, key: pixel / along_length} for label, pixel in found["lines"]]
+            record[axis] = {key_: found[key_] for key_ in ("renamed", "dropped", "added")}
+        if not record or not layout.get("columns"):
+            return named, record
+        maps = {axis: {normalize_symbol(k): v for k, v in record[axis]["renamed"].items()} for axis in record}
+
+        def rename(name: Any, axis: str) -> str | None:
+            """その向きで直した名前。その向きを直していなければ元の名前・直した向きで当たらない名前は None"""
+            if axis not in maps:
+                return str(name or "")
+            return maps[axis].get(normalize_symbol(str(name or "")))
+
+        columns = []
+        for item in layout.get("columns") or []:
+            if not isinstance(item, dict):
+                columns.append(item)
+                continue
+            first, second = item.get("x"), item.get("y")
+            x_name, y_name = rename(first, "X"), rename(second, "Y")
+            if x_name is None or y_name is None:
+                swapped_x, swapped_y = rename(second, "X"), rename(first, "Y")
+                if swapped_x is not None and swapped_y is not None:
+                    x_name, y_name = swapped_y, swapped_x
+            fixed = {**item, "x": x_name or "", "y": y_name or ""}
+            if x_name is None or y_name is None:
+                fixed.update({"ai_x": first, "ai_y": second})     # 当たる線が無い交点。元の名前を残して数える
+            columns.append(fixed)
+        named["columns"] = columns
+        return named, record
+
+    @staticmethod
     def _collapsed(lines: list[tuple[str, float]]) -> bool:
         """別の記号の線が同じ位置（2 画素以内）に重なっているか。線の向きを取り違えて当てた時に起きる"""
         ordered = sorted(pixel for _, pixel in lines)
@@ -944,6 +1086,8 @@ class LabelAnchoredExtractionService:
         if not layout.get("success"):
             return _failure(layout.get("error_code") or "E_AI_PARSE", layout.get("error"))
         width_px, height_px = image_size
+        # AI が通り芯の名前を図面と違えた時は、図面の記号の文字の名前に直す（柱の交点の答えも。ER-DRW-47）
+        layout, names_from_drawing = self.named_from_drawing(layout, words, image_size)
         x_pixels, y_pixels, axes_swapped = self.line_pixels(layout, words, image_size)
         if len(x_pixels) < 2 or len(y_pixels) < 2:
             return _failure("E_GRID_NONE")
@@ -953,6 +1097,8 @@ class LabelAnchoredExtractionService:
             return _failure("E_LABEL_READING_SCALE")
         x_lines, y_lines, grid_info = grid
         grid_info["axes_swapped"] = axes_swapped     # AI が名前どおりに答えた組を、図の向きで当て直したか
+        if names_from_drawing:
+            grid_info["names_from_drawing"] = names_from_drawing   # 図面の記号の名前に直した線・外した線・足した線
         mm_per_pixel = grid_info["mm_per_pixel"]
         grid_names = {normalize_symbol(label) for label, _ in x_pixels + y_pixels}
         all_labels = labels
@@ -1045,7 +1191,8 @@ class LabelAnchoredExtractionService:
                 continue
             gx, gy = self.column_lines(item, x_by_label, y_by_label)
             if gx is None or gy is None:
-                columns_off_grid.append(f"{item.get('x') or '?'}-{item.get('y') or '?'}")
+                columns_off_grid.append(
+                    f"{item.get('ai_x', item.get('x')) or '?'}-{item.get('ai_y', item.get('y')) or '?'}")
                 continue
             if (gx.label, gy.label) in seen_columns:
                 continue        # 同じ交点の 2 つ目の答え（柱は 1 本）

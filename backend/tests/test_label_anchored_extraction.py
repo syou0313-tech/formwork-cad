@@ -292,6 +292,93 @@ class TestGridLinePositionsComeFromTheText:
         assert self.refine([], plan_words()) == [] and self.refine(None, plan_words()) == []
 
 
+class TestGridLineNamesComeFromTheLabelRows:
+    """AI が通り芯の名前を図面と違えて答えても、線の名前と位置は図の端に並ぶ記号の文字から決める（T-X1・ER-DRW-47）。
+
+    実測（2026-11-30 第 222 回・イエローハットの基礎伏図）: AI は線の位置を図面どおりに答えたが、名前を違えた
+    （縦の線＝図面の Y2〜Y4 を X4〜X6、横の線＝図面の X1〜X7 を Y1・Y3〜Y7）。名前が図面の記号の列に無いので、
+    位置は AI の数値のまま・名前は図面と違うまま進み、部材別の照合は通り芯の名前で合わせられなかった。
+    """
+    STEP = 6000 / MM_PER_PIXEL
+
+    @classmethod
+    def rotated_words(cls):
+        """X1〜X3 が横の線（記号は左端の列）・Y1〜Y2 が縦の線（記号は下端の行）の図の文字"""
+        return [
+            word("X1", 40, 600.0), word("X2", 40, 600.0 - cls.STEP), word("X3", 40, 600.0 - 2 * cls.STEP),
+            word("Y1", 100, 700), word("Y2", 300, 700),
+            word("8,400", 200, 660), word("6,000", 60, 600.0 - cls.STEP / 2),
+            word("6,000", 60, 600.0 - 1.5 * cls.STEP),
+        ]
+
+    @classmethod
+    def misnamed_layout(cls):
+        """位置は向きどおり（少し揺れる）・名前は図面に無いか別の向きの記号"""
+        return {
+            "grid_x": [{"label": "X5", "px": 0.104}, {"label": "X6", "px": 0.297}],
+            "grid_y": [{"label": "Y1", "py": (600.0 + 6) / HEIGHT}, {"label": "Y3", "py": (600.0 - cls.STEP - 5) / HEIGHT},
+                       {"label": "Y4", "py": (600.0 - 2 * cls.STEP + 4) / HEIGHT}],
+            "columns": [{"x": "X5", "y": "Y3"}, {"x": "Y4", "y": "X6"}],
+        }
+
+    def test_misnamed_lines_take_the_names_and_positions_of_the_label_rows(self):
+        layout, record = LabelAnchoredExtractionService.named_from_drawing(
+            self.misnamed_layout(), self.rotated_words(), (WIDTH, HEIGHT))
+        assert record["X"]["renamed"] == {"X5": "Y1", "X6": "Y2"}
+        assert record["Y"]["renamed"] == {"Y1": "X1", "Y3": "X2", "Y4": "X3"}
+        # 柱の交点の答えも、同じ名前の直しを通す（名前の順を問わない）
+        assert layout["columns"] == [{"x": "Y1", "y": "X2"}, {"x": "X3", "y": "Y2"}]
+        x_pixels, y_pixels, swapped = LabelAnchoredExtractionService.line_pixels(
+            layout, self.rotated_words(), (WIDTH, HEIGHT))
+        assert swapped is False
+        assert x_pixels == [("Y1", 100.0), ("Y2", 300.0)]
+        assert y_pixels == [("X3", pytest.approx(600.0 - 2 * self.STEP)), ("X2", pytest.approx(600.0 - self.STEP)),
+                            ("X1", 600.0)]
+        grid = LabelAnchoredExtractionService.grid_lines(x_pixels, y_pixels, self.rotated_words(), (WIDTH, HEIGHT))
+        assert grid is not None and grid[2]["mm_per_pixel"] == pytest.approx(MM_PER_PIXEL, rel=1e-3)
+
+    def test_lines_the_ai_left_out_are_added_from_the_same_row(self):
+        words = self.rotated_words() + [word("Y1a", 180, 700)]
+        layout, record = LabelAnchoredExtractionService.named_from_drawing(
+            self.misnamed_layout(), words, (WIDTH, HEIGHT))
+        assert record["X"]["added"] == ["Y1a"]
+        assert [item["label"] for item in layout["grid_x"]] == ["Y1", "Y1a", "Y2"]
+
+    def test_answers_with_the_drawing_names_are_not_touched(self):
+        layout = {"grid_x": [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5}],
+                  "grid_y": [{"label": "Y1", "py": 0.75}, {"label": "Y2", "py": 0.57}],
+                  "columns": [{"x": "X1", "y": "Y1"}]}
+        named, record = LabelAnchoredExtractionService.named_from_drawing(layout, plan_words(), (WIDTH, HEIGHT))
+        assert record == {} and named == layout
+
+    def test_answers_by_name_in_the_other_direction_are_left_to_the_swap(self):
+        """名前は図面どおりで向きだけ違う答え（ER-DRW-46 の入れ替えで直す）は、名前を直さない"""
+        layout = {"grid_x": [{"label": "X1", "px": 0.04}, {"label": "X2", "px": 0.04}, {"label": "X3", "px": 0.04}],
+                  "grid_y": [{"label": "Y1", "py": 0.88}, {"label": "Y2", "py": 0.88}]}
+        named, record = LabelAnchoredExtractionService.named_from_drawing(
+            layout, self.rotated_words(), (WIDTH, HEIGHT))
+        assert record == {} and named == layout
+
+    def test_a_row_of_member_symbols_is_not_taken_for_grid_labels(self):
+        """通りの上に並ぶ部材の符号（柱・基礎・梁）は、頭の文字がそろわないので通り芯の名前にしない"""
+        words = [w for w in self.rotated_words() if not w["text"].startswith("X")] + [
+            word("F1", 40, 600.0), word("C2", 40, 600.0 - self.STEP), word("G3", 40, 600.0 - 2 * self.STEP)]
+        named, record = LabelAnchoredExtractionService.named_from_drawing(
+            self.misnamed_layout(), words, (WIDTH, HEIGHT))
+        assert "Y" not in record
+        assert [item["label"] for item in named["grid_y"]] == ["Y1", "Y3", "Y4"]
+
+    def test_a_line_with_no_label_text_is_dropped_and_recorded(self):
+        """直した向きで、図面の記号の文字に当たらない線は、違う名前のまま残さず記録して外す（黙って捨てない）"""
+        layout = self.misnamed_layout()
+        layout["grid_y"].append({"label": "Y9", "py": 0.2})
+        layout["columns"].append({"x": "X5", "y": "Y9"})
+        named, record = LabelAnchoredExtractionService.named_from_drawing(layout, self.rotated_words(), (WIDTH, HEIGHT))
+        assert record["Y"]["dropped"] == ["Y9"]
+        assert [item["label"] for item in named["grid_y"]] == ["X3", "X2", "X1"]
+        assert named["columns"][2] == {"x": "Y1", "y": "", "ai_x": "X5", "ai_y": "Y9"}
+
+
 async def _extract(ai, labels_per_request=150, words=None, **kwargs):
     words = words or plan_words()
     labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(SCHEDULE))
