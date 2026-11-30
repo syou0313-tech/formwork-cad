@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 07:15:05　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: running
+最終確認: 2026-12-01 07:20:05　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
@@ -55,9 +55,9 @@
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
 | T-V2-P3 | P1 | formwork-v2prep | assigned | 先回り（Codex）: S3 のリストの読みの部品を別の枝で先に作る（3-1〜3-5） | T-V2-S1 | ― |  |
 | T-M1 | P1 | trunk | assigned | 図面を読む AI を Claude Fable 5.1 → 5.2 に替える（翔さんの決定・約 2 割安い） | ― | ― |  |
-| T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | S13 | ― |  |
-| T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6 | ― |  |
-| T-I0 | P1 | trunk | ready | Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し） | ― | ― |  |
+| T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | S13, T-V2-END | ― |  |
+| T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6, T-V2-END | ― |  |
+| T-I0 | P1 | trunk | ready | Codex の 2 担当の済んだ成果のうち、効く物を作業の枝へ取り込む（2026-11-29 見直し） | T-V2-END | ― |  |
 | T-D2 | P1 | trunk | done | 岐阜の基礎梁の残り 15 本: 製品の読みを直す（XA3a の台・小さな伏図の特記・小梁の端・EV ピット脇の Fb210A） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D2 → 幹の記録 /home/syou/.claude/aut |
 | T-S0 | P1 | trunk | done | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-S0 → 幹の記録 /home/syou/.claude/aut |
 | T-V0 | P1 | trunk | done | 物差しを足す: 独立の拾い（部材別の期待値）との関門。最初は岐阜の基礎梁 129 本 | T-K0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V0 → 幹の記録 /home/syou/.claude/aut |
@@ -99,16 +99,16 @@
 | G15 | P2 | formwork-guard | done | GitHub への自動の同期が正しく動いているかの確かめ | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G15.md／枝 codex/guard の先端 06da403bc |
 | G11 | P2 | formwork-guard | done | W3 の準備（DEBUG を切る・口を閉じる・応答の設定） | ― | ― | 問いは答えた（2026-11-28 翔さん承認・Plan A）。準備の続きは G11b |
 | G11b | P2 | formwork-guard | done | 署名の鍵を Plan A で入れる仕組みの準備（G11 の答え） | G11 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G11b.md／枝 codex/guard の先端 4ac38afe4 |
-| T-R1 | P2 | trunk | ready | 判断表の候補 2 件を決めて ESTIMATOR_RULES に入れる（梁の端の小口・柱より広い梁の小口の帯） | T-V2 | ― |  |
-| T-W3 | P2 | trunk | ready | W3 守りの設定（保守の窓 1 回・夜間） | G11, G12 | ― |  |
-| T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3 | ― |  |
+| T-R1 | P2 | trunk | ready | 判断表の候補 2 件を決めて ESTIMATOR_RULES に入れる（梁の端の小口・柱より広い梁の小口の帯） | T-V2-S2 | ― |  |
+| T-W3 | P2 | trunk | ready | W3 守りの設定（保守の窓 1 回・夜間） | G11, G12, T-V2-END | ― |  |
+| T-C10 | P2 | trunk | ready | C10 止まらない・失わないの残り（条件 4） | G13, G14, T-W3, T-V2-END | ― |  |
 | G26 | P2 | formwork-guard | done | semgrep（動かさずにコードの弱点を探す道具）を formwork-cad に当て、守りの点検に入れるかを決める | G25 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G26.md／枝 codex/guard の先端 13c868e68 |
 | G12 | P2 | formwork-guard | done | 退避の写しを WSL の外へ（W3-c） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G12.md／枝 codex/guard の先端 06da403bc |
 | G13 | P2 | formwork-guard | done | 隔離環境でのバックアップからの復旧の実演 | G12 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G13.md／枝 codex/guard の先端 43801e5b3 |
 | S14 | P2 | formwork-test-speed | done | 全体試験の時間を品質を落とさず縮める | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S14.md／枝 codex/test-speed の先端  |
 | G14 | P2 | formwork-guard | done | 署名の鍵・暗号の鍵の交換の手順の準備 | G11b | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G14.md／枝 codex/guard の先端 fec0b0ad3 |
-| T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6 | ― |  |
-| T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10 | ― |  |
+| T-C8 | P3 | trunk | ready | C8 公開中の 15 案件の再計算とお知らせ（条件 3） | T-C6, T-V2-END | ― |  |
+| T-C11 | P3 | trunk | ready | C11 檀社長の通し（条件 6） | T-C9, T-C8, T-C10, T-V2-END | ― |  |
 | G16 | P3 | formwork-guard | done | W10 の依存と脆弱性の調べと更新の計画 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G16.md／枝 codex/guard の先端 fec0b0ad3 |
 | G17 | P3 | formwork-guard | done | PC を止めると全部止まる問題の対策の検討 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G17.md／枝 codex/guard の先端 fec0b0ad3 |
 | S21 | P3 | formwork-test-speed | deferred | promptfoo（AI への指示文の試験道具）を、今の黄金の図の組の採点と重ねずに使えるかの試し | ― | ― |  |
