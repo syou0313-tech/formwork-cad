@@ -1727,13 +1727,15 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-V2",
    "added": "2026-11-30 資料作りの会話（翔さん「指示を待たずに、決まっている事はループのように進めて」）",
    "order": 2.2060250000000003,
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-30 10:30:03"
+   "assigned_at": "2026-11-30 10:30:03",
+   "done_at": "2026-11-30 10:40:02",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-V2.txt の commit 3c2b81d1238a9d454afc0eda2ba86db6af7832a"
   },
   {
    "id": "G24",
@@ -1816,11 +1818,13 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-D1",
    "added": "2026-11-30 資料作りの会話（翔さん「決まっている事はループのように進めて」）",
-   "order": 2.2060275000000003
+   "order": 2.2060275000000003,
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-30 10:40:02"
   }
  ]
 }
