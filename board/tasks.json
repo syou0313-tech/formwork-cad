@@ -155,7 +155,7 @@
     1,
     2
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "verify": "board-done の commit が作業の枝 feat/wall-bands に入り、割り当て後に道具の測定がある（反映は決定 23 でその都度）",
    "id": "T-S0",
@@ -174,7 +174,9 @@
     "済んだら board-done-T-S0.txt の 1 行目に commit、2 行目に「測定: 縮尺の決まった図 N／29（岐阜）・正しく読めた割合 x → y・黙って落とした x → y・岐阜 比・イエローハット 比」"
    ],
    "done_criteria": "判断表に行があり、縮尺の決め方が製品に入り試験が緑。割り当て後に golden の測定があり、岐阜で縮尺の決まる図が増えている",
-   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-S0"
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-S0",
+   "queue_file": "NEXT-trunk.md",
+   "assigned_at": "2026-11-30 15:25:03"
   },
   {
    "lane": "trunk",
@@ -1866,13 +1868,15 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-D2",
    "added": "2026-11-30 資料作りの会話",
    "order": 2.206,
    "queue_file": "NEXT-trunk.md",
-   "assigned_at": "2026-11-30 12:55:04"
+   "assigned_at": "2026-11-30 12:55:04",
+   "done_at": "2026-11-30 15:25:03",
+   "evidence": "check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D2 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-D2.txt の commit 9101527219e1481a39e16c1f4ff24b8d4131b70"
   },
   {
    "id": "S19",
