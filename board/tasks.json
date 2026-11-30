@@ -1792,6 +1792,35 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-R1",
    "added": "2026-11-30 資料作りの会話（翔さん「質問したものは全部進めてもらって大丈夫」）",
    "order": 2.206031
+  },
+  {
+   "id": "T-D1",
+   "lane": "trunk",
+   "priority": "P1",
+   "title": "岐阜の基礎梁の面積が合わない残り 29 本を、4 つの型ごとに原因を決めて直す（期待値 v3.1 で 100／129）",
+   "purpose": "T-D0 の測定（記録 20261130T011743Z）を、資料作りの会話が直した期待値 v3.1（ER-FBM-06 と基礎小梁の取り付き ER-GEN-06 を当てた）で比べ直すと、面積の合う本数は 62 → 100／129。残り 29 本は 4 つの型にきれいに分かれる。型ごとに、製品か期待値かを計算の根拠（formwork_b の contacts）と図面で決める。",
+   "steps": [
+    "(0) 比べ方: python3 ~/reports/autorun/formwork-cad/handoff-20261130/reference/product_vs_expected.py <run.json> ~/backups/formwork-cad/answer-shelf/expectations/structural-set/kisobari-v2/kisobari_rows.csv ~/reports/autorun/formwork-cad/handoff-20261130/expected/stage1_grid.json <out.csv>（許す差は行の「許す差(㎡)」）",
+    "(1) 型 A: FG4B（YA5〜YA6・10 本）が全部 +1.45㎡。製品の耐圧スラブの接触の和は 1.10 m（期待値は両側 FS65 で 1.30 m）。この区画に FS の札も ( ) の下端の注記も無い（伏図 37 頁を調べた）。製品が片側を 0.45 と読む理由を根拠で確かめる",
+    "(2) 型 B: FG4（YA6〜YA7・11 本）が +1.70（両側に Fb235 が取り付く）／+0.92（XA10・XA9: 片側が Fb210A）。期待値は Fb235 の端の取り付き 0.60×(2.35−0.65)＝1.02㎡＞1.0㎡ を ER-GEN-06 で引いた。製品は 1 か所 0.17 ほどしか引いていない。FG3（XA9・XA8）と FG5（XA13）では製品も 1.02 を引いていて合う。FG4（幅 1,250）だけ違う理由を確かめる（ER-FBM-06 の当て方が逆になっていないか）",
+    "(3) 型 C: XA3a 通りの 5 本（FB1 3 本 +1.77〜+2.54・FG1 2 本 +2.95）。期待値は鉄骨柱 SC1 の下の RC の台（約 810 角・仮）を支えにした。製品は支えが無い長さ（FB1 5.0 m・FG1 8.4 m）。台を柱として読むかどうか（G23 の報告と 06 の 2 節）",
+    "(4) 型 D: FG5（XA1・YA6〜YA7）−1.09、FB2（YA5・XA9〜XA8）+0.52。XA1 の外の面には放流施設が付く。YA5 の FB2 はこの区画で通り芯から外へ 250 寄る（08 の 2 節で線から計った）",
+    "(5) 型ごとに、製品の直し（試験つき）か、期待値の直しの依頼（資料作りの会話が版を上げる）かを決め、board-done-T-D1.txt の 2 行目に「測定: 岐阜 基礎梁 面積 100 → x／129」"
+   ],
+   "done_criteria": "4 つの型それぞれに原因と扱いが決まり、製品の直しは試験つきで入る",
+   "verify": "board-done の commit が作業の枝に入り、割り当て後の測定がある",
+   "files": [],
+   "deps": [
+    "T-V2"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "bash ~/.claude/autorun/board/checks.sh trunkm T-D1",
+   "added": "2026-11-30 資料作りの会話（翔さん「決まっている事はループのように進めて」）",
+   "order": 2.2060275000000003
   }
  ]
 }
