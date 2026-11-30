@@ -671,6 +671,7 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
     except ValueError as exc:
         out.update(status="error", reason=str(exc))
         return out
+    out["page_size"] = [round(float(size[0]), 3), round(float(size[1]), 3)]   # 頁の点の大きさ（枠を頁の割合へ直す・T-M0）
     whole = whole_page_figure(figures, words, size, kinds) if whole_page else None
     if whole is not None:
         figures = [f for f in figures if not (f.get("kind") in kinds and not f.get("bbox"))] + [whole]
@@ -815,6 +816,7 @@ def _compact(read: dict[str, Any], drawing_id, floor_id, at: str) -> dict[str, A
         "knowledge": read["knowledge"], "prompt_version": _role.sent_versions(),
         "provisional_kinds": sorted(_prov.enabled_kinds()), "status": read["status"],
         **({"reason": read["reason"]} if read.get("reason") else {}),
+        **({"page_size": read["page_size"]} if read.get("page_size") else {}),
         "figures": [{key: value for key, value in figure.items() if key != "grid_status"}
                     for figure in read["figures"]],
     }

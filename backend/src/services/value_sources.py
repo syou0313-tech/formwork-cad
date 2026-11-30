@@ -33,6 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.reading import figure_values as _figures
 from src.services.value_contract import STATE_LABELS, STATES, ContractValue, accept, readable_source
 from src.services.watches.fixes import saved_fixes
 
@@ -118,6 +119,8 @@ class Records:
         source = dict(settings or {})
         self.users, self.drawings = dict(users or {}), dict(drawings or {})
         self.wall_answers = _dict(source.get("wall_answers"))
+        # 図ごとの読みの値（通りの名前ごと・板 T-M0 の (2)）。部材の値の候補として並べるだけで、値は替えない
+        self.figures = _figures.figure_values(source)
         self.fixed: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
         self.created: dict[str, tuple[dict, dict]] = {}
         for record in saved_fixes(source):
@@ -436,6 +439,10 @@ def member_sources(member: Mapping[str, Any], records: Records) -> dict[str, dic
         item.update(state=contract.state, state_label=STATE_LABELS[contract.state], gaps=contract.gaps,
                     state_notes=contract.reasons,
                     state_reason=_unknown_reason(member, ai, field, item) or (None if contract.known else "invalid"))
+        linked = _figures.link(member, field, item.get("value_m"), records.figures) if records.figures else None
+        if linked is not None:
+            # 同じ通りの図ごとの読みの値（出どころつきの候補）。階まで合う導出の値が違えば disagrees（次のまとまりで確かめへ）
+            item.update(figure_values=linked["values"], figure_disagrees=linked["disagrees"])
     return found
 
 

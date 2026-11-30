@@ -463,3 +463,5 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T10:03:59	tm0b	d26fa58	dirty	0	112.6	794 passed, 15 xfailed, 2 warnings in 110.29s (0:01:50)
 2026-11-30T10:56:26	tm0c	3598033	dirty	1	9.9	1 failed, 29 passed, 2 warnings in 1.85s
 2026-11-30T10:59:22	tm0e	3598033	dirty	0	86.8	678 passed, 15 xfailed, 2 warnings in 82.08s (0:01:22)
+2026-11-30T11:14:59	tm0f	382c35a	dirty	0	15.7	109 passed, 2 warnings in 8.51s
+2026-11-30T11:16:23	tm0g	382c35a	dirty	0	67.4	279 passed, 2 warnings in 62.02s (0:01:02)
