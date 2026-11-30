@@ -110,6 +110,16 @@ def flow(runner, engine, out):
         row.get("partial") for row in imported["pages"]), f"取込結果が違います: {imported['pages']}")
     print(f"取込 {page_results}", flush=True)
 
+    def questions(stage):
+        payload = api.call("GET", path + "/questions")
+        require(not payload["failed_sources"], "質問の取得に失敗した入口があります")
+        summary = payload["summary"]
+        print(f"質問（{stage}） 全部 {summary['total']}・答えが要る {summary['open']}・"
+              f"推奨なし {summary['open_without_recommended']}", flush=True)
+        return payload["questions"]
+
+    questions("取込直後")
+
     def members(floor):
         return api.call("GET", f"/floors/{floor}/members")["members"]
 
@@ -143,17 +153,20 @@ def flow(runner, engine, out):
             })
             require(updated["input_status"]["is_confirmed"], f"{member['name']} の入力確認が保存されていません")
 
-    def question():
-        payload = api.call("GET", path + "/questions")
-        require(not payload["failed_sources"], "質問の取得に失敗した入口があります")
-        row = next((row for row in payload["questions"] if row["id"] == "settings:slab_beam_contact"), None)
+    def question(stage):
+        row = next((row for row in questions(stage) if row["id"] == "settings:slab_beam_contact"), None)
         require(row is not None and row["count"] == 1, "土間の後打ちの質問がありません")
         return row
 
-    require(question()["state"] == "default", "土間の後打ちの質問が既定の状態にありません")
+    require(question("回答前")["state"] == "default", "土間の後打ちの質問が既定の状態にありません")
     api.call("PUT", path, {"settings": {"slab_beam_contact": "keep"}})
-    require(question()["state"] == "done", "土間の後打ちの回答が反映されていません")
+    require(question("回答後")["state"] == "done", "土間の後打ちの回答が反映されていません")
     print("読取確認 9 件・土間の後打ちの質問 1 件に回答", flush=True)
+    readiness = api.call("GET", path + "/readiness")
+    settings = next(item for item in readiness["items"] if item["key"] == "calculation_settings")
+    require(settings["settings"]["slab_beam_contact"]["value"] == "keep" and "後打ち" in settings["hint_ja"],
+            "積算前の前提のまとめに後打ちの回答がありません")
+    print(f"積算前の前提 {settings['hint_ja']}", flush=True)
     calculated = api.task(path + "/calculation/recalc")
     require(str(calculated.get("status")).lower() in {"success", "completed"}, f"積算結果: {calculated}")
     counts = []
@@ -170,18 +183,20 @@ def flow(runner, engine, out):
         counts.append(len(found))
     require(counts == [8, 1], f"積算後の部材件数が違います: {counts}")
     print(f"積算済み {counts}・土間は底面除外、型枠 0 ㎡・体積 1.8 m³", flush=True)
+    questions("積算後")
 
     xlsx = api.call("GET", path + "/export/internal-breakdown", binary=True)
     with zipfile.ZipFile(io.BytesIO(xlsx)) as book:
         require(book.testzip() is None and "xl/workbook.xml" in book.namelist()
                 and "xl/worksheets/sheet1.xml" in book.namelist(), "Excel が壊れています")
+    (out / "breakdown.xlsx").write_bytes(xlsx)
+    print(f"breakdown.xlsx: {len(xlsx)} bytes", flush=True)
     report = api.call("GET", path + "/export/audit-report", binary=True)
     require(report.startswith(b"%PDF-") and report.rstrip().endswith(b"%%EOF"), "PDF が壊れています")
+    (out / "audit-report.pdf").write_bytes(report)
+    print(f"audit-report.pdf: {len(report)} bytes", flush=True)
     kinds = [json.loads(line)["kind"] for line in log_file.read_text().splitlines()]
     require(kinds == ["layout-1", "layout-2"], f"代役への要求が違います: {kinds}")
-    for name, data in (("breakdown.xlsx", xlsx), ("audit-report.pdf", report)):
-        (out / name).write_bytes(data)
-        print(f"{name}: {len(data)} bytes")
     print(f"代役の応答 {kinds}")
 
 
