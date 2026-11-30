@@ -1470,6 +1470,23 @@ class TestBeamCoreFromLabel:
         assert "end_trimmed" not in small["input_evidence"]
         assert result["label_reading"]["beam_ends_trimmed"] == {"count": 0, "ends": []}
 
+    async def test_small_beam_read_short_of_the_girder_it_meets_is_extended_to_that_girder(self):
+        # ER-DRW-38（板 T-D2 の (4)・岐阜の Fb210A と同じ種類）: 通り芯の間の小梁 b1 を、AI が Y2 の大梁 G1 の 30 画素
+        # （1.26m）手前で止めて読んだ。端は何にも載らず、越えた支えも無いので、同じ通り芯の間の G1（Y2）の芯まで延ばす
+        words = [w for w in plan_words() if w["text"] != "G1"] + [word("G1", 400, Y2_PX - 8)]
+        ai = FakeAI(answers={"G1": {"t": "GIR", "d": "X", "a": [0.3, Y2_PX / HEIGHT], "b": [0.5, Y2_PX / HEIGHT]},
+                             "b1": {"t": "BEM", "d": "Y", "a": [0.4, Y1_PX / HEIGHT], "b": [0.4, (Y2_PX + 30) / HEIGHT]}})
+        result = await self.extract(ai, words, SCHEDULE)
+        small = next(m for m in result["members"] if m["name"] == "b1")
+        assert small["length_m"] == 6.0, "Y1 から Y2 の大梁の芯まで（読んだ長さ 4.74m）"
+        extended = small["input_evidence"]["end_extended"]
+        assert extended["rule"] == "ER-DRW-38" and [e["end"] for e in extended["ends"]] == ["end"]
+        assert extended["ends"][0]["to_m"] - extended["ends"][0]["read_m"] == pytest.approx(30 * MM_PER_PIXEL / 1000, abs=1e-3)
+        assert "end_trimmed" not in small["input_evidence"]
+        assert result["label_reading"]["beam_ends_extended"]["count"] == 1
+        assert result["label_reading"]["beam_ends_trimmed"] == {"count": 0, "ends": []}
+        assert not any(key.startswith("_") for m in result["members"] for key in m), "途中の印を残さない"
+
 
 GRID_PAIR = [GridLine("Y1", 100.0, 0.0, True), GridLine("Y2", 130.0, 1.26, True)]
 

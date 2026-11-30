@@ -37,7 +37,7 @@ from src.services.drawing_text_reading import (
     beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets,
     WORD_PUNCT, odd_symbol_form, split_top_value, strip_brackets, symbol_word,
 )
-from src.services.beam_end_trim import trim_dangling_ends
+from src.services.beam_end_trim import extend_short_ends, trim_dangling_ends
 from src.services.member_schedule_service import STEEL_TYPE, is_small_beam_symbol, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
@@ -1228,6 +1228,9 @@ class LabelAnchoredExtractionService:
 
         # 通り芯に付かなかった梁の端が何にも載らず支えを越えていれば、最後に横切った支えで止める（ER-DRW-37）
         beam_ends_trimmed = trim_dangling_ends(members, columns)
+        # 支えに届かない端は、同じ通り芯の間の次の支えまで延ばす（ER-DRW-38）
+        beam_ends_extended = extend_short_ends(
+            members, columns, {"X": [line.position for line in x_lines], "Y": [line.position for line in y_lines]})
 
         # --- 床板: 梁で囲まれた区画から作る（符号の無い区画は注記の既定の符号） ---
         # 区画を仕切るのは梁だけ（壁は床板の下にあり、梁の無い所では床板を切らない）
@@ -1318,6 +1321,8 @@ class LabelAnchoredExtractionService:
                                    "flags": dict(sorted(beam_end_flags.items()))},
             # 通り芯に付かなかった端が何にも載らず、最後に横切った支えの芯で止めた梁の端（ER-DRW-37・読んだ端を残す）
             "beam_ends_trimmed": {"count": len(beam_ends_trimmed), "ends": beam_ends_trimmed[:100]},
+            # 支えに届かず越えた支えも無い端を、同じ通り芯の間の次の支えの芯まで延ばした梁の端（ER-DRW-38・読んだ端を残す）
+            "beam_ends_extended": {"count": len(beam_ends_extended), "ends": beam_ends_extended[:100]},
             "default_levels": default_levels,
             # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
             "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}

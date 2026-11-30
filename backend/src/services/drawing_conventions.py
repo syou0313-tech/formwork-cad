@@ -277,6 +277,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("beam_end_trim.trim_dangling_ends",),
                       ("test_beam_end_trim.py", "test_label_anchored_extraction.py"),
                       found_in="実務の構造図一式（4 階建て）の基礎伏図"),
+    DrawingConvention(61, 'エレベーターのピットの脇などで通り芯の間を走る基礎小梁（Fb210A）は、両側の基礎梁の面から面まで描かれる。AI が読んだ端は、支えの手前 1〜2m で止まって答えられることがある（端が何にも載らない）', True,
+                      ("beam_end_trim.extend_short_ends",),
+                      ("test_beam_end_trim.py", "test_label_anchored_extraction.py"),
+                      found_in="実務の構造図一式（4 階建て）の基礎伏図"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

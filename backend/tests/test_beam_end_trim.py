@@ -4,7 +4,7 @@
 両端を符号から決められず、AI の読んだ端が当たる梁 FB2 を越えて隣の区画へ 1.9m 延びた。数は図面ごとの値にしない。
 """
 
-from src.services.beam_end_trim import BEAM_END_SUPPORT_REACH_M, trim_dangling_ends
+from src.services.beam_end_trim import BEAM_END_SUPPORT_REACH_M, extend_short_ends, trim_dangling_ends
 from src.services.slab_bays import Segment
 
 
@@ -81,3 +81,63 @@ def test_beam_that_does_not_reach_across_the_support_is_not_a_crossing():
     small = beam("b1", "Y", 10.0, 0.0, 8.0, free=(False, True))
     members = [small, support("FB2", "X", 6.1, 0.0, 5.0)]
     assert trim_dangling_ends(members, columns=[]) == []
+
+
+# --- 支えに届かない端（ER-DRW-38・板 T-D2 の (4)） ---
+# 形は岐阜の基礎伏図の Fb210A（エレベーターのピットの脇・通り芯の間の基礎小梁）と同じ種類: 図では両側の基礎梁 FB2 の
+# 面から面まで描かれるが、AI が読んだ端は支えの手前 1〜2m で止まり、FB2 との接続（端の断面 1.26㎡）の欠除が出なかった。
+GRID = {"X": [0.0, 8.4, 16.8], "Y": [0.0, 8.4]}
+
+
+def test_end_short_of_the_beam_it_meets_is_extended_to_that_beam():
+    small = beam("Fb210A", "Y", 4.0, 1.67, 7.14)
+    members = [small, support("FB2", "X", 0.0, 0.0, 16.8), support("FB2", "X", 8.4, 0.0, 16.8)]
+    assert trim_dangling_ends(members, columns=[]) == [], "越えた支えは無い（止める側ではない）"
+    extended = extend_short_ends(members, columns=[], grid=GRID)
+    assert extended == [{"symbol": "Fb210A", "end": "start", "read_m": 1.67, "to_m": 0.0},
+                        {"symbol": "Fb210A", "end": "end", "read_m": 7.14, "to_m": 8.4}]
+    assert (small["_segment"].start, small["_segment"].end, small["length_m"], small["_y"]) == (0.0, 8.4, 8.4, 4.2)
+    assert small["input_evidence"]["end_extended"]["rule"] == "ER-DRW-38", "読んだ端を残す"
+
+
+def test_support_beyond_the_next_grid_line_is_not_reached():
+    # 端（y=2.0）から次の通り芯 y=8.4 までに支えが無く、支えは通り芯の先 y=12.0 にある。区画をまたいでは延ばさない
+    small = beam("b1", "Y", 4.0, 0.0, 2.0, free=(False, True))
+    members = [small, support("G1", "X", 12.0, 0.0, 16.8, "GIR")]
+    assert extend_short_ends(members, columns=[], grid={"X": GRID["X"], "Y": [0.0, 8.4, 16.8]}) == []
+    assert small["_segment"].end == 2.0 and "end_extended" not in small["input_evidence"]
+
+
+def test_end_is_extended_only_to_the_nearest_support_ahead():
+    # 端 y=3.0 の先に小梁 b2（y=5.0）と大梁（y=8.4）。一番近い b2 で止める
+    small = beam("b1", "Y", 4.0, 0.0, 3.0, free=(False, True), type_="BEM")
+    members = [small, support("b2", "X", 5.0, 0.0, 8.4, "BEM"), support("G1", "X", 8.4, 0.0, 16.8, "GIR")]
+    assert [e["to_m"] for e in extend_short_ends(members, columns=[], grid=GRID)] == [5.0]
+
+
+def test_end_reaching_a_column_ahead_is_extended_to_the_column():
+    small = beam("b1", "X", 0.0, 0.0, 6.5, free=(False, True), type_="BEM")
+    extended = extend_short_ends([small], columns=[{"_x": 8.4, "_y": 0.0}], grid=GRID)
+    assert [e["to_m"] for e in extended] == [8.4]
+
+
+def test_short_end_is_kept_without_grid_lines_or_on_a_cantilever_or_near_a_support():
+    for member in (beam("CG1", "Y", 4.0, 0.0, 6.0, free=(False, True), type_="GIR"),
+                   beam("FCG1", "Y", 4.0, 0.0, 6.0, free=(False, True)),
+                   beam("b9", "Y", 4.0, 0.0, 6.0, free=(False, True), kind="CAN", type_="BEM"),
+                   beam("b1", "Y", 4.0, 0.0, 8.4 - BEAM_END_SUPPORT_REACH_M + 0.05, free=(False, True), type_="BEM")):
+        members = [member, support("G1", "X", 8.4, 0.0, 16.8, "GIR")]
+        assert extend_short_ends(members, columns=[], grid=GRID) == [], member["name"]
+    small = beam("b1", "Y", 4.0, 0.0, 6.0, free=(False, True), type_="BEM")
+    assert extend_short_ends([small, support("G1", "X", 8.4, 0.0, 16.8, "GIR")], columns=[], grid={}) == []
+
+
+def test_end_past_a_support_is_left_to_the_trim():
+    # 越えた支えがある梁は trim_dangling_ends の受け持ち。止めた後は端が支えに付くので延ばさない
+    small = beam("FB235A", "Y", 10.0, 0.0, 8.0, free=(False, True))
+    members = [small, support("FB1", "X", 0.0, 0.0, 20.0), support("FB2", "X", 6.1, 0.0, 20.0),
+               support("FB3", "X", 9.0, 0.0, 20.0)]
+    assert extend_short_ends(members, columns=[], grid={"Y": [0.0, 6.1, 12.0]}) == []
+    trim_dangling_ends(members, columns=[])
+    assert extend_short_ends(members, columns=[], grid={"Y": [0.0, 6.1, 12.0]}) == []
+    assert small["_segment"].end == 6.1
