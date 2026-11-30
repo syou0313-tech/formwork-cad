@@ -109,3 +109,5 @@
 2026-12-01 06:55:05 QUESTION T-V2-P3（formwork-v2prep）問いで止まった。翔さんか秘書室の答えが要る
 2026-12-01 06:55:05 ASSIGN T-V2-S0c-A → formwork-audit（02-T-V2-S0c-A.md）優先 P0
 2026-12-01 06:55:05 ASSIGN T-M1 → trunk（NEXT-trunk.md）優先 P1
+2026-12-01 07:05:03 DONE T-V2-S0c-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S0c-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S0c-A → T-V2-S0c-A は済: 判定 直す（19 件）・指摘 19 件に全部ファイル:行と手の番号
+2026-12-01 07:05:03 ASSIGN T-V2-P3 → formwork-v2prep（02-T-V2-P3.md）優先 P1
