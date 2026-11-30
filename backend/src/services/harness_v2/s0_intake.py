@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from xml.etree import ElementTree as ET
 
-VERSION = "harness-v2-s0-4"   # 2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-5"   # 5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
 SCALE_AGREEMENT = 0.03              # D2: 2 つの道が合うとみる差
@@ -66,6 +66,8 @@ BLOCK_ATTACH_SHARE = 0.08           # 文・表の塊を付ける、近い線の
 KEYPLAN_WORDS = re.compile(r"キープラン|KEYPLAN|案内図|位置図", re.I)   # 0-4c ④ のキープランの語（空白を除いて照らす）
 KEYPLAN_AREA_SHARE = 0.25           # 頁の一番大きい線の図に対するこの割合より小さい図だけをキープランとみる
 OVERSPLIT_FACTOR = 2                # 線の図の数が図名の数（1 以上）のこの倍を超えたら割りすぎの恐れ（記録だけ）
+EXIT_MIN_RATIO = 0.95              # 0-門（D55）: 決まった割合の下限（設計書の既定）
+EXIT_MAX_OPEN = 20                 # 0-門: 仮・人に聞く・手拾いの件数の上限（設計書に既定が無い・S1 の 1-門と同じ・decided.md）
 PAPER_LONG_SIDE_MM = {"A4": 297.0, "A3": 420.0, "A2": 594.0, "A1": 841.0, "A0": 1189.0}
 
 RECORD_KEYS = ("段", "対象", "値", "状態", "出どころ", "決まり", "理由", "根拠の位置", "AI の答え", "確かめ", "差し替え",
@@ -1006,8 +1008,9 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
 def run_document(name: str, content: bytes, out_dir: Path | None = None,
                  figure_finder: Callable[[Path, int, list[dict[str, Any]]], dict[str, Any]] | None = None,
                  word_reader: Callable[[bytes, int], dict[int, list[dict[str, Any]]]] | None = None,
-                 entry: dict[str, Any] | None = None) -> dict[str, Any]:
-    """1 ファイルの S0（0-2〜0-10）。戻り値は {ledger, pages, questions, records, truth, summary}。AI は呼ばない"""
+                 entry: dict[str, Any] | None = None,
+                 reviewer: Callable[[dict[str, Any]], Any] | None = None, splitter: str = "図の検出") -> dict[str, Any]:
+    """1 ファイルの S0（0-2〜0-10・0-門）。戻り値は {ledger, pages, questions, records, truth, summary}。AI は呼ばない"""
     entry = entry or ledger_entry(name, content)
     sha = entry["sha256"]
     questions: list[dict[str, Any]] = []
@@ -1033,7 +1036,6 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
         return {"ledger": entry, "pages": [], "questions": questions, "records": records, "truth": None, "summary": summary}
     if entry.get("broken"):
         return {"ledger": entry, "pages": [], "questions": questions, "records": records, "truth": None, "summary": summary}
-    finder = figure_finder or default_figure_finder
     reader = word_reader or default_word_reader
     words_by_page = reader(content, entry["pages"])
     page_numbers = list(range(1, entry["pages"] + 1))
@@ -1088,9 +1090,16 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 records.append(make_record(f"{base}-text", f"{page_label} の文字", None, "不明", "文字", ["D22"],
                                            "線は取れたが文字のデータが無い（文字が線で描かれている PDF。文字を読む型 Q5 は"
                                            " S0 では呼ばない）", page=page_label, check="未", depends=[f"{base}-raw"]))
-            normalized = words_by_page.get(page) or []
-            found = finder(pdf_path, page, normalized)
-            boxes, fallback = _figure_boxes(found, raw.size)
+            if splitter != "0-4c":            # 既定: 図の検出（figures.py）。0-4c の線と文字だけの分け方は岐阜で数が下がった（第 232 回）
+                found = (figure_finder or default_figure_finder)(pdf_path, page, words_by_page.get(page) or [])
+                boxes, fallback = _figure_boxes(found, raw.size)
+                how, how_reason = (fallback and "頁全体（仮）") or "図の検出", fallback
+            else:
+                from src.services.harness_v2.s0_split import split_page
+
+                cut = split_page(raw)
+                boxes, how, how_reason = cut["regions"], cut["how"], cut["reason"]
+                fallback = how_reason
             split = page_figures(raw, boxes, paper, base)
             figures = split["figures"]
             page_truth["sheet_notes"] = split["sheet_notes"]
@@ -1098,7 +1107,8 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             # 0-4c 図の分け方（D25・D56）: 線の図と文・表の塊。どの塊にも入らない線と文字は頁の塊「図の外」
             page_truth["split"] = {"線の図": len(figures), "文・表の塊": len(split["blocks"]), "図名": split["titles"],
                                    "図の外の線": split["outside"]["lines"], "図の外の文字": split["outside"]["words"],
-                                   "割りすぎの恐れ": split["oversplit"], "図の範囲": fallback or "図の検出"}
+                                   "割りすぎの恐れ": split["oversplit"], "図の範囲": how,
+                                   "分けられない理由": how_reason}
             page_truth["blocks"] = []
             summary["blocks"] += len(split["blocks"])
             summary["oversplit_pages"] += 1 if split["oversplit"] else 0
@@ -1208,6 +1218,15 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                question=asked.get(figure["number"])))
                 page_truth["figures"].append(figure_truth)
             truth["pages"].append(page_truth)
+    scale_questions = sum(1 for q in questions if q["種類"] == "縮尺")
+    gate = exit_gate(truth["pages"], scale_questions, reviewer=reviewer)
+    summary["gate"] = {k: gate[k] for k in ("全部", "決まった", "条件を満たす", "割合", "仮", "人に聞く", "手拾い", "進める",
+                                            "理由", "原因の候補", "決まらない図の多い頁", "審査役")}
+    truth["gate"] = summary["gate"]
+    records.append(make_record(f"S0-{sha[:12]}-gate", f"ファイル {name} の S0 の出口の門", summary["gate"],
+                               "確定" if gate["進める"] else "不明", "線", ["D55", "D56", "D16", "D20"], gate["理由"],
+                               page="ファイル全体", check="通った" if gate["進める"] else "通らない",
+                               depends=[file_number]))
     records = [complete_record(r)[0] for r in records]
     saved = save_truth(truth, out_dir) if out_dir is not None else None
     if saved:
@@ -1217,6 +1236,62 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
     summary["questions"] = len(questions)
     return {"ledger": entry, "questions": questions, "records": records, "truth": truth, "saved": saved,
             "summary": summary}
+
+
+def _gate_cause(figure: dict[str, Any]) -> str:
+    """決まらない線の図の、原因の候補の分類（記録の数で上流を調べる手がかり）"""
+    values = max((c.get("values") or 0 for c in figure.get("clusters") or []), default=0)
+    if figure.get("own_notes"):
+        return "図の中の表記はあるが寸法の対で照らせない"
+    if values >= MIN_PAIRS:
+        return "寸法の対の比はそろうが表記と照らせない（同じ頁に決まった図も無い）"
+    if values:
+        return "寸法の対が少なく、図の中の表記も無い"
+    return "寸法の対も図の中の表記も無い"
+
+
+def exit_gate(pages: list[dict[str, Any]], questions: int, min_ratio: float = EXIT_MIN_RATIO,
+              max_open: int = EXIT_MAX_OPEN, reviewer: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
+    """0-門（D55・D56）: 出口の条件を線の図だけで数える（文・表の塊は数えない）。
+    条件 = 線の図ごとに縮尺が決まっている（2 つの道が 3% 以内）か人に聞く印がある／画像だけの頁は手拾いの印がある。
+    決まった割合が min_ratio 未満か、仮・人に聞く（問いの数）・手拾いの件数が max_open を超えたら「進めない」。
+    reviewer（審査役 Q12）は渡された時だけ呼ぶ（S0b は AI を呼ばない）"""
+    figures = [f for p in pages for f in p.get("figures") or []]
+    total = len(figures)
+    decided = sum(1 for f in figures if f.get("state") == "確定")
+    unmarked = [f["number"] for f in figures if f.get("state") != "確定" and not f.get("question")]
+    scans = [p for p in pages if p.get("kind") == "image_only"]
+    scans_unmarked = [p["page"] for p in scans if not p.get("unread")]
+    split_provisional = sum(1 for p in pages if (p.get("split") or {}).get("割りすぎの恐れ")
+                            or (p.get("split") or {}).get("図の範囲") == "頁全体（仮）")
+    ratio = decided / total if total else 1.0
+    open_count = split_provisional + questions + len(scans)
+    causes: dict[str, int] = {}
+    for f in figures:
+        if f.get("state") != "確定":
+            key = _gate_cause(f)
+            causes[key] = causes.get(key, 0) + 1
+    by_page: dict[int, int] = {}
+    for p in pages:
+        n = sum(1 for f in p.get("figures") or [] if f.get("state") != "確定")
+        if n:
+            by_page[p["page"]] = n
+    if split_provisional:
+        causes["図の分け方が仮（割りすぎの恐れ・頁全体）の頁"] = split_provisional
+    go = ratio >= min_ratio and open_count <= max_open and not unmarked and not scans_unmarked
+    reason = (f"縮尺が決まった線の図 {decided}／{total}（{ratio:.1%}）・仮 {split_provisional}・人に聞く {questions} 問"
+              f"・手拾い {len(scans)}" + ("" if go else f"。割合が {min_ratio:.0%} 未満か、仮・人に聞く・手拾いが {max_open} を超えるか、"
+                                       "印の無い図がある"))
+    gate = {"段": STAGE, "条件": "線の図ごとに縮尺が決まっているか人に聞く印がある／画像だけの頁に手拾いの印がある",
+            "全部": total, "決まった": decided, "条件を満たす": total - len(unmarked), "割合": round(ratio, 4),
+            "仮": split_provisional, "人に聞く": questions, "手拾い": len(scans), "印の無い図": unmarked,
+            "印の無い画像の頁": scans_unmarked, "進める": go, "理由": reason,
+            "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1]),
+            "決まらない図の多い頁": sorted(by_page.items(), key=lambda kv: -kv[1])[:10],
+            "審査役": "呼んでいない（AI なし）"}
+    if reviewer is not None:
+        gate["審査役"] = reviewer(gate)
+    return gate
 
 
 def answer_scale(result: dict[str, Any], question_number: str, denominator: int, raw: PageRaw | None = None) -> dict[str, Any]:

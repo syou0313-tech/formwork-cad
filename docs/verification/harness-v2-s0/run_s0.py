@@ -1,7 +1,7 @@
 """読取のハーネス v2 の S0 を図面に流し、図ごとの縮尺と決まらなかった図の数を出す（板 T-V2-S0 の (3)・AI なし）。
 
 使い方（使い捨ての容器の中・網なし）:
-  python3 run_s0.py <出力の置き場> <名札>=<PDF> [<名札>=<PDF> ...]
+  python3 run_s0.py [--split 0-4c] <出力の置き場> <名札>=<PDF> [<名札>=<PDF> ...]
 出力: <置き場>/<名札>/summary.json（数）・questions.json（人への問い）・records.jsonl（D16 の記録）・
       s0-truth-*.json.gz（唯一の正）。正解（期待値）は読まない。
 """
@@ -15,9 +15,15 @@ from src.services.harness_v2 import s0_intake as s0  # noqa: E402
 
 
 def main() -> int:
-    out = Path(sys.argv[1])
+    args = sys.argv[1:]
+    splitter = "図の検出"
+    if "--split" in args:                      # --split 0-4c: 線と文字だけの図の分け方（s0_split.py）
+        i = args.index("--split")
+        splitter = args[i + 1]
+        del args[i:i + 2]
+    out = Path(args[0])
     rows = []
-    for item in sys.argv[2:]:
+    for item in args[1:]:
         label, path = item.split("=", 1)
         content = Path(path).read_bytes()
         started = time.time()
@@ -25,7 +31,7 @@ def main() -> int:
         entry = received["files"][0] if received["files"] else None
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
-        result = s0.run_document(Path(path).name, content, out_dir=target, entry=entry)
+        result = s0.run_document(Path(path).name, content, out_dir=target, entry=entry, splitter=splitter)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "saved": result.get("saved")}
         (target / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "questions.json").write_text(json.dumps(received["questions"] + result["questions"],

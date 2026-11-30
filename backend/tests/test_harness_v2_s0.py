@@ -489,3 +489,118 @@ def test_answer_scale_closes_every_figure_of_a_group_question():
     s0.answer_scale(result, "Q-S0-x-p1-scale-g1", 30)
     assert q["状態"] == "閉じた" and all(r["状態"] == "確定" and r["出どころ"] == "人" for r in records)
     assert all(f["scale_on_page"] == 30 for f in result["truth"]["pages"][0]["figures"])
+
+
+# ---------------------------------------------------------------- 0-4c 図の分け方（版 5・図の検出 figures.py に頼らない・D25）
+from src.services.harness_v2 import s0_split  # noqa: E402
+
+
+def _rect(raw, box, width=0.3):
+    x0, y0, x1, y1 = box
+    raw.segments += [(x0, y0, x1, y0, width, False, "#000"), (x1, y0, x1, y1, width, False, "#000"),
+                     (x1, y1, x0, y1, width, False, "#000"), (x0, y1, x0, y0, width, False, "#000")]
+
+
+def _sheet(raw):
+    """用紙の枠（頁の 9 割を超える線）と表題欄の下の帯（頁の幅いっぱいの線）"""
+    w, h = raw.size
+    _rect(raw, (10.0, 10.0, w - 10.0, h - 10.0), 0.8)
+    raw.segments.append((10.0, h - 60.0, w - 10.0, h - 60.0, 0.5, False, "#000"))
+
+
+def test_split_regions_by_gaps_and_titles_without_the_figure_finder():
+    # ② 枠線が無い頁: 線の無いすき間で切り、図名を一番近い線のかたまりに付ける。小さな記号は近い図の一部
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    _sheet(raw)
+    _ring(raw, (100.0, 100.0, 500.0, 500.0))
+    _ring(raw, (700.0, 100.0, 1000.0, 400.0))
+    _ring(raw, (440.0, 300.0, 450.0, 310.0), n=8)                    # A のすぐ横の小さな記号
+    raw.words += [_word("1階伏図", 250, 445, 9), _word("A-A断面図", 800, 362, 9)]
+    raw.words += [_word("特記なき限り", 700, 650), _word("鉄筋は異形とする", 700, 665)]   # 線の無い文字の塊
+    split = s0_split.split_page(raw)
+    regions = split["regions"]
+    titled = {r["title"]: r for r in regions if r.get("title")}
+    assert set(titled) == {"1階伏図", "A-A断面図"} and titled["1階伏図"]["kind"] == "plan"
+    assert titled["A-A断面図"]["kind"] == "section" and split["how"] == "すき間と図名"
+    a = titled["1階伏図"]["bbox"]
+    assert a[2] >= 448 and a[0] < 200 and a[3] < 600             # 記号は A に入り、用紙の枠で頁全体にならない
+    assert any(r["title"] is None and r["bbox"][1] >= 640 for r in regions)   # 文字の塊（S0 の ③ が塊にする）
+    page = s0.page_figures(raw, regions, "A3", "S0-x-p1")
+    assert len(page["figures"]) == 2 and any(b["block_kind"] == "文字だけ" for b in page["blocks"])
+
+
+def test_split_regions_by_frames_and_not_by_table_rows():
+    # ① 枠線がある頁: 枠の中を、枠の端から端まで通る線で分けた升ごとに 1 枚。表（細い行）は行で割らない
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    _sheet(raw)
+    _rect(raw, (50.0, 50.0, 850.0, 700.0))
+    raw.segments.append((450.0, 50.0, 450.0, 700.0, 0.3, False, "#000"))   # 枠を左右に分ける線
+    _ring(raw, (100.0, 100.0, 400.0, 400.0))
+    _ring(raw, (500.0, 100.0, 800.0, 400.0))
+    raw.words += [_word("A部詳細図", 150, 650, 9), _word("B部詳細図", 550, 650, 9)]
+    _rect(raw, (900.0, 50.0, 1150.0, 300.0))                       # 表: 行の高さ 25pt の罫線
+    for y in range(75, 300, 25):
+        raw.segments.append((900.0, float(y), 1150.0, float(y), 0.2, False, "#000"))
+    split = s0_split.split_page(raw)
+    framed = [r for r in split["regions"] if r["how"] == "枠"]
+    titles = sorted(r["title"] for r in framed if r["title"])
+    assert titles == ["A部詳細図", "B部詳細図"]
+    assert all(r["bbox"][2] <= 451 or r["bbox"][0] >= 449 for r in framed if r["title"])
+    table = [r for r in framed if r["bbox"][0] >= 899]
+    assert len(table) == 1                                          # 表は 1 つの升のまま（行で割らない）
+
+
+def test_split_whole_page_when_nothing_but_the_sheet():
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    _sheet(raw)
+    split = s0_split.split_page(raw)
+    assert split["how"] == "頁全体（仮）" and len(split["regions"]) == 1 and split["reason"]
+
+
+def test_run_document_does_not_call_the_figure_finder(tmp_path, monkeypatch):
+    from src.services.reading import figures as old
+
+    def boom(*args, **kwargs):
+        raise AssertionError("図の検出（figures.py）を呼んだ")
+
+    monkeypatch.setattr(old, "figures_on_page", boom)
+    content = _pdf(_plan_page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path, splitter="0-4c")
+    page = result["truth"]["pages"][0]
+    assert page["split"]["図の範囲"] in ("すき間と図名", "枠", "枠とすき間", "頁全体（仮）")
+    assert result["summary"]["figures"] >= 1
+
+
+# ---------------------------------------------------------------- 0-門 出口の門（D55・D56: 線の図だけを数える）
+def _figure_truth(number, state, pairs=0, own=False, sheet=False, question=None):
+    return {"number": number, "state": state, "route": "寸法の対" if state == "確定" else None,
+            "clusters": [{"mm_per_pt": 35.3, "values": pairs, "pairs": pairs}] if pairs else [],
+            "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}] if own else [], "question": question,
+            "sheet_note": sheet}
+
+
+def test_exit_gate_counts_line_figures_and_names_the_causes():
+    pages = [{"page": 1, "kind": "cad_pdf", "sheet_notes": [], "figures":
+              [_figure_truth(f"S0-x-p1-f{i}", "確定", pairs=5) for i in range(1, 20)]
+              + [_figure_truth("S0-x-p1-f20", "不明", question="Q-1")],
+              "blocks": [{"block_kind": "文字だけ"}] * 5}]
+    gate = s0.exit_gate(pages, questions=1)
+    assert gate["全部"] == 20 and gate["決まった"] == 19 and gate["割合"] == 0.95 and gate["進める"] is True
+    assert gate["条件を満たす"] == 20 and gate["人に聞く"] == 1 and gate["手拾い"] == 0
+    # 文・表の塊は数えない。割合が 95% 未満なら進めない（原因の候補つき）
+    pages[0]["figures"] += [_figure_truth("S0-x-p1-f21", "不明", question="Q-1"),
+                            _figure_truth("S0-x-p1-f22", "不明", pairs=1, question="Q-1"),
+                            _figure_truth("S0-x-p1-f23", "不明", own=True, question="Q-1")]
+    gate = s0.exit_gate(pages, questions=1)
+    assert gate["進める"] is False and gate["全部"] == 23 and gate["原因の候補"]
+    causes = dict(gate["原因の候補"])
+    assert causes["寸法の対も図の中の表記も無い"] == 2 and causes["図の中の表記はあるが寸法の対で照らせない"] == 1
+    # 人に聞く印の無い決まらない図は、条件を満たさない（黙って落とした）
+    pages[0]["figures"].append(_figure_truth("S0-x-p1-f24", "不明"))
+    gate = s0.exit_gate(pages, questions=1)
+    assert gate["全部"] == 24 and gate["条件を満たす"] == 23 and gate["印の無い図"] == ["S0-x-p1-f24"]
+    # 画像だけの頁は手拾いの印で数え、問いが EXIT_MAX_OPEN を超えれば進めない
+    scan = {"page": 2, "kind": "image_only", "unread": True, "figures": []}
+    gate = s0.exit_gate([pages[0], scan], questions=25)
+    assert gate["手拾い"] == 1 and gate["進める"] is False
+
