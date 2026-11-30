@@ -1931,12 +1931,14 @@
    "conditions": [
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/test-speed",
    "added": "2026-11-30 資料作りの会話",
    "order": 2.3009999999999997,
    "queue_file": "20-S20.md",
-   "assigned_at": "2026-11-30 13:40:03"
+   "assigned_at": "2026-11-30 13:40:03",
+   "done_at": "2026-11-30 13:50:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S20.md／枝 codex/test-speed の先端 4648701fe"
   },
   {
    "id": "G25",
