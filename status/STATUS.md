@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-11-30 17:40:03
+見張りの最終確認: 2026-11-30 17:45:04
 
 **⚠ C ドライブの空きが 21GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | running | 4 時間 44 分前 | 動いている | - | 11-30 17:27 第 9 回 | 0 件 | T-D2 の反映の準備を流した（全体試験 7,387 passed・画面の 7 段・予行 8 項目は緑）が、初回の通しが積算の後の案内で行き止まり（F2 の仮の 1 件で読取確認へ戻り確かめる物が … |
-| restaurant | running | 1 時間 23 分前 | 動いている | - | 11-30 17:34 第 3 回 | 0 件 | 優先 0' b の 1 まとまり目：店の運営の設定（勤怠のずれの知らせの相手と時刻・AI の話し方）を、経営者が LINE の言葉で言い→確認のカード→本人が押して登録する入口を作った（migrat… |
-| instagram | paused | 159 時間 40 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | running | 4 時間 49 分前 | 動いている | - | 11-30 17:41 第 10 回 | 0 件 | T-D2 の反映を止めていた初回の通しの不合格は、製品を変えずに流し直すと合格（1 回目は接続の切断）だったので、反映の道具の生成物の誤検知を直して T-D2 を公開環境へ反映した（本体の main… |
+| restaurant | running | 1 時間 28 分前 | 動いている | - | 11-30 17:34 第 3 回 | 0 件 | 優先 0' b の 1 まとまり目：店の運営の設定（勤怠のずれの知らせの相手と時刻・AI の話し方）を、経営者が LINE の言葉で言い→確認のカード→本人が押して登録する入口を作った（migrat… |
+| instagram | paused | 159 時間 45 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,12 +18,12 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-11-30 17:40:03
+走らせ役の最終確認: 2026-11-30 17:45:03
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-guard | halt | 4 時間 7 分前 | G27 が問いで止まった。報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G27.md を読み、答えを次のステップに書いてから HALT を消す  | （空） | G27 |
-| formwork-test-speed | empty | 3 時間 52 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S20 |
+| formwork-guard | halt | 4 時間 12 分前 | G27 が問いで止まった。報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G27.md を読み、答えを次のステップに書いてから HALT を消す  | （空） | G27 |
+| formwork-test-speed | empty | 3 時間 57 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S20 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
@@ -31,14 +31,14 @@
 
 ## GitHub への同期（formwork-cad）
 
-最終確認: 2026-11-30 17:30:17　GitHub に無い commit: **0 件**（一番古い物 0 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
+最終確認: 2026-11-30 17:40:18　GitHub に無い commit: **0 件**（一番古い物 0 時間前）　main と GitHub の main の差: 39 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
 
 | 枝 | 手元 | GitHub | 状態 |
 |---|---|---|---|
-| feat/wall-bands → feat/wall-bands | e249269b4 | e249269b4 | 一致 |
+| feat/wall-bands → feat/wall-bands | e08181b20 | e08181b20 | 一致 |
 | codex/guard → codex/guard | 08cbe8a0e | 08cbe8a0e | 一致 |
 | codex/test-speed → codex/test-speed | 4648701fe | 4648701fe | 一致 |
-| ops/board → ops/board | aa831dae2 | aa831dae2 | 一致 |
-| main → mirror/main | 767db57e8 | 767db57e8 | 一致 |
+| ops/board → ops/board | 2ce1616d3 | 2ce1616d3 | 一致 |
+| main → mirror/main | e08181b20 | 767db57e8 | 未同期 |
 
 記録: /home/syou/.claude/autorun/sync/sync.log　止める: touch /home/syou/.claude/autorun/sync/STOP
