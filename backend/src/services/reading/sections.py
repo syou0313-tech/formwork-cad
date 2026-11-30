@@ -37,6 +37,7 @@ from typing import Any
 
 from src.services.reading import figure_reading
 from src.services.reading import knowledge as _knowledge
+from src.services.reading import estimator_role as _role
 
 ROUTER_VERSION = 1
 
@@ -463,7 +464,8 @@ async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: 
             for figure in read["figures"]:
                 if figure.get("status") == "read":
                     result["readings"].append({"page": page, "title": figure["title"], "kind": figure["kind"],
-                                               "knowledge_version": _knowledge.VERSION})
+                                               "knowledge_version": _knowledge.VERSION,
+                                               "prompt_version": _role.VERSION})
             for key in ("candidates", "questions", "excluded"):
                 result[key].extend({**item, "page": page} for item in read[key])
     return result
@@ -497,7 +499,7 @@ def _compact(read: dict[str, Any], drawing_id, floor_id, at: str) -> dict[str, A
     entry: dict[str, Any] = {
         "drawing_id": str(drawing_id) if drawing_id else None, "floor_id": str(floor_id) if floor_id else None,
         "page": read["page"], "at": at, "version": read["version"], "reader": figure_reading.READER_VERSION,
-        "knowledge": read["knowledge"], "status": read["status"],
+        "knowledge": read["knowledge"], "prompt_version": _role.VERSION, "status": read["status"],
         **({"reason": read["reason"]} if read.get("reason") else {}),
         "figures": [{key: value for key, value in figure.items() if key != "grid_status"}
                     for figure in read["figures"]],

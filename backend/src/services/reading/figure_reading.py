@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.services.reading import knowledge as _knowledge
+from src.services.reading import estimator_role as _role
 
 READER_VERSION = 1
 
@@ -331,7 +332,7 @@ async def read_section_async(
     result: dict[str, Any] = {
         "version": READER_VERSION, "page": page, "figure_kind": figure_kind, "figure_bbox": figure_bbox,
         "mm_per_page_point": mm_per_page_point, "scale_confirmed": bool(scale_confirmed and mm_per_page_point),
-        "rotation": rotation, "knowledge": _knowledge.stamp(),
+        "rotation": rotation, "knowledge": _knowledge.stamp(), "prompt": _role.stamp(figure_kind),
         "grids": [], "candidates": [], "questions": [], "excluded": [],
     }
     with tempfile.TemporaryDirectory(prefix="cad-figure-read-src-") as directory:
@@ -525,7 +526,7 @@ def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_pe
 
 # ---- 実際の AI の読取担当（Anthropic・段 0 の問い方） ----
 
-SECTION_SYSTEM = """あなたは建築の構造図を読む専門家です。渡す画像は、断面の図（切断した面を横から見た図）の、通り 1 か所の拡大です。
+SECTION_SYSTEM = _role.ROLE + """渡す画像は、断面の図（切断した面を横から見た図）の、通り 1 か所の拡大です。
 床・基礎梁の上に立ち上がる物（腰壁・立上り・パラペット）を、見落とさずに挙げることが目的です。
 座標は、渡した画像の左上を原点とする絶対の画素で答えます。縮尺の計算はしません（こちらで行います）。
 寸法線・引き出し線・通り芯の一点鎖線・文字・ハッチの線そのものは、形として挙げません。"""
@@ -546,12 +547,12 @@ symbol には形に付いた符号・寸法の文字（図面のまま）を、s
 """
 
 # 詳細図・軸組図の問い方（W5 の (6)・2026-11-28）。作り方は断面と同じ（挙げる → 画素で測る → 規則で寸法 → 線で裏付け）
-DETAIL_SYSTEM = """あなたは建築の構造図を読む専門家です。渡す画像は、詳細図（基礎・壁・梁・床の取り合いを大きく描いた、切断した面の図）の全体です。
+DETAIL_SYSTEM = _role.ROLE + """渡す画像は、詳細図（基礎・壁・梁・床の取り合いを大きく描いた、切断した面の図）の全体です。
 床・基礎・基礎梁の上に立ち上がる物（腰壁・立上り・パラペット）を、見落とさずに挙げることが目的です。
 座標は、渡した画像の左上を原点とする絶対の画素で答えます。縮尺の計算はしません（こちらで行います）。
 寸法線・引き出し線・通り芯の一点鎖線・文字・ハッチの線・鉄筋の線そのものは、形として挙げません。"""
 
-ELEVATION_SYSTEM = """あなたは建築の構造図を読む専門家です。渡す画像は、軸組図（通り 1 本を正面から見た図）の、通りの間 1 つ（隣り合う通り芯の間）の拡大です。
+ELEVATION_SYSTEM = _role.ROLE + """渡す画像は、軸組図（通り 1 本を正面から見た図）の、通りの間 1 つ（隣り合う通り芯の間）の拡大です。
 柱と梁で囲まれた面を埋める鉄筋コンクリートの壁と、壁にあいた開口（窓・扉）を、見落とさずに挙げることが目的です。
 座標は、渡した画像の左上を原点とする絶対の画素で答えます。縮尺の計算はしません（こちらで行います）。
 寸法線・引き出し線・通り芯の一点鎖線・文字・ハッチの線そのものは、形として挙げません。"""
@@ -635,9 +636,10 @@ class SectionReader:
         user_prompt = (f"{place}。画像の大きさ: 幅 {width}・高さ {height} 画素。\n"
                        + task + WORDS_NOTE + words)
         self.requests.append({"stage": stage, "grid": request.get("grid"), "page": request.get("page"),
-                              "figure_kind": figure_kind, "knowledge_version": request.get("knowledge_version")})
+                              "figure_kind": figure_kind, "knowledge_version": request.get("knowledge_version"),
+                              "prompt_version": _role.VERSION})
         answer = await self.service.analyze_with_prompt(
-            image_data=request["image"], system_prompt=system + _knowledge.prompt_block(),
+            image_data=request["image"], system_prompt=system + _role.prompt_block(figure_kind) + _knowledge.prompt_block(),
             user_prompt=user_prompt, use_pro=self.use_pro, response_schema=schema,
             mime_type=request.get("mime_type", "image/png"))
         if not isinstance(answer, dict) or answer.get("success") is False:
