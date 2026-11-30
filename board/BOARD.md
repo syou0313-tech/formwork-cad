@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-11-30 18:50:02　幹: 動いている・formwork-guard: halt・formwork-test-speed: empty
+最終確認: 2026-11-30 18:55:03　幹: 動いている・formwork-guard: halt・formwork-test-speed: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-X0・T-B1・S10・S11・S12・T-G1・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2 | T-S0 | T-W6・T-M0・T-R1・T-M1・T-X1・G27 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・T-X0・T-B1・S12・S13・T-G1・T-K0・G22・S16・T-D0・S19・S20 | T-S0 | T-C6・T-C9・T-M0・T-M1 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2 | T-M0 | T-W6・T-R1・T-M1・T-X1・G27 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-K0・G22・S16・T-D0・S19・S20 | T-M0 | T-C6・T-C9・T-M1 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14・S15・S19・G26 | ― | T-I0 |
@@ -25,11 +25,11 @@
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
 | T-D2 | P1 | trunk | done | 岐阜の基礎梁の残り 15 本: 製品の読みを直す（XA3a の台・小さな伏図の特記・小梁の端・EV ピット脇の Fb210A） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D2 → 幹の記録 /home/syou/.claude/aut |
-| T-S0 | P1 | trunk | assigned | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― |  |
+| T-S0 | P1 | trunk | done | 積算士の判断（2026-11-29 09:3x）: 縮尺を図面から必ず決める。岐阜の読んだ図 29 のうち 28 で縮尺が決まらず、寸法が 1 つも出ていない | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-S0 → 幹の記録 /home/syou/.claude/aut |
 | T-V0 | P1 | trunk | done | 物差しを足す: 独立の拾い（部材別の期待値）との関門。最初は岐阜の基礎梁 129 本 | T-K0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V0 → 幹の記録 /home/syou/.claude/aut |
 | G23 | P1 | formwork-guard | done | 岐阜の基礎梁の期待値 129 行を、作った役と別に原図で確かめる（物差しが、作った会話の思い込みでないか） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G23.md／枝 codex/guard の先端 c25c517a5 |
 | S18 | P1 | formwork-test-speed | done | T-D0（底盤の既定）と T-B1（両端をコードで決める）の受け入れ試験を先に書く | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S18.md／枝 codex/test-speed の先端  |
-| T-M0 | P1 | trunk | ready | 決定 23: 取込の道を土台にして、図ごとの読みの寸法・通り芯・縮尺を足し、1 本の読みの道にする | T-S0 | ― |  |
+| T-M0 | P1 | trunk | assigned | 決定 23: 取込の道を土台にして、図ごとの読みの寸法・通り芯・縮尺を足し、1 本の読みの道にする | T-S0 | ― |  |
 | T-D0 | P1 | trunk | done | 確定の判断を既定にする。最初は底盤: 記号 FS・耐圧スラブは、人の答えを待たずに底盤として扱う | T-V0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D0 → 幹の記録 /home/syou/.claude/aut |
 | T-V2 | P1 | trunk | done | 物差しを 2 棟目へ: イエローハットの基礎梁・独立基礎・柱の台を、期待値と部材ごとに測る | T-V0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-V2 → 幹の記録 /home/syou/.claude/aut |
 | T-D1 | P1 | trunk | done | 岐阜の基礎梁の面積が合わない残り 29 本を、4 つの型ごとに原因を決めて直す（期待値 v3.1 で 100／129） | T-V2 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D1 → 幹の記録 /home/syou/.claude/aut |

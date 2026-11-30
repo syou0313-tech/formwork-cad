@@ -92,3 +92,5 @@
 2026-11-30 13:50:03 DONE S20（formwork-test-speed）報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S20.md／枝 codex/test-speed の先端 4648701fe
 2026-11-30 15:25:03 DONE T-D2（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-D2 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-D2.txt の commit 9101527219e1481a39e16c1f4ff24b8d4131b70
 2026-11-30 15:25:03 ASSIGN T-S0 → trunk（NEXT-trunk.md）優先 P1
+2026-11-30 18:55:03 DONE T-S0（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-S0 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-S0.txt の commit 67eafa751cbbcdeff83d4079249f308e8dc6d64
+2026-11-30 18:55:03 ASSIGN T-M0 → trunk（NEXT-trunk.md）優先 P1
