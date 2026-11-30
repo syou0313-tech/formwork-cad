@@ -157,5 +157,98 @@ class MemberExpectationsTest(unittest.TestCase):
         self.assertFalse(v["passed"])
 
 
+# ---- 2 つ目の形（key の列の無い行・通り芯は *_ref.py・製品の x の軸に Y の組の通りが並ぶ。板 T-V2）
+REF = """GX = {"Y1": 0, "Y2": 8000}
+GY = {"X1": 0, "X2": 6000, "Xd": 9000}
+"""
+# 製品の座標（m）: x ＝ -8 + Y の組の mm / 1000、y ＝ 9 − X の組の mm / 1000（向きが逆で軸も入れ替わる）
+def yh_product(fam_x_mm, fam_y_mm):
+    return -8 + fam_y_mm / 1000, 9 - fam_x_mm / 1000
+
+
+def write_yh(root: Path):
+    d = root / "expectations" / "yh" / "kiso-v1"
+    d.mkdir(parents=True)
+    (d / "yh_ref.py").write_text(REF + "raise SystemExit('実行しない')\n", encoding="utf-8")
+    beams = [["区分", "符号", "通り", "区間", "せいD", "側面2面", "許す差(㎡)", "値の状態"],
+             ["基礎梁", "FG1", "Y1", "X1〜X2", "720", "8.00", "0.011", "確定"],
+             ["基礎梁", "FG1A", "Y1", "Xd〜X2", "750", "4.00", "0.06", "仮（札と断面が違う）"],
+             ["基礎梁", "FG2", "X1", "Y1〜Y2", "750", "11.00", "0.011", "確定"],
+             ["基礎梁", "FG9", "斜め", "X2・Y1〜Xd・Y2", "750", "9.00", "0.06", "仮（斜め）"]]
+    foots = [["区分", "位置", "符号", "幅", "奥行", "厚さ", "側面4面", "許す差(㎡)", "値の状態"],
+             ["独立基礎", "X1・Y1", "F1", "800", "800", "450", "1.44", "0.011", "確定"],
+             ["独立基礎", "X2・Y2", "F2", "800", "1600", "450", "2.16", "0.011", "確定"]]
+    for name, rows in (("yh_kisobari_rows.csv", beams), ("yh_kiso_rows.csv", foots)):
+        with open(d / name, "w", newline="", encoding="utf-8-sig") as f:
+            csv.writer(f).writerows(rows)
+    return root
+
+
+def yh_record(fg1_area=8.0, f2_size=(0.8, 1.6)):
+    keys, adopted = {}, {}
+    def put(mid, typ, sym, fx, fy, lfx, lfy, d, area):   # 図面の mm と、X の組・Y の組の向きの長さ m
+        x, y = yh_product(fx, fy)
+        keys[mid] = f"1F|{typ}|{sym}|{x:.3f}|{y:.3f}|-0.4|{lfy:.3f}|{lfx:.3f}|{d:.3f}"   # 製品の sx は Y の組の向き
+        adopted[mid] = area
+    put("b1", "FGB", "FG1", 3000, 0, 6.0, 0.4, 0.72, fg1_area)
+    put("b2", "FGB", "FG1A", 7500, 0, 3.0, 0.4, 0.75, 4.0)
+    put("b3", "FGB", "FG2", 0, 4000, 0.4, 8.0, 0.75, 11.0)
+    put("f1", "FND", "F1", 0, 0, 0.8, 0.8, 0.45, 1.44)
+    put("f2", "FND", "F2", 6000, 8000, f2_size[1], f2_size[0], 0.45, 2.16)   # 幅＝Y の組の向き 0.8・奥行 1.6
+    grid = {"X": {"Y1": -8.0, "Y2": 0.0}, "Y": {"X1": 9.0, "X2": 3.0}}   # Xd は製品に無い
+    return {"case": "yh-run", "member_keys": keys, "adopted": adopted, "placement_grid": grid}
+
+
+class SecondShapeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.shelf = write_yh(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_grid_from_ref_is_read_without_running(self):
+        sets = M.find_sets("yh-run", self.shelf)
+        self.assertEqual(sorted(sets), ["kiso", "kisobari"])
+        grid = M.load_grid(sets["kiso"]["grid"])
+        self.assertEqual(grid["X"], [("X1", 0.0), ("X2", 6000.0), ("Xd", 9000.0)])
+        self.assertEqual(grid["Y"], [("Y1", 0.0), ("Y2", 8000.0)])
+
+    def test_swapped_axes_frame(self):
+        grid = M.load_grid(M.find_sets("yh-run", self.shelf)["kiso"]["grid"])
+        frame = M.frame_from_placements(yh_record()["placement_grid"], grid)
+        self.assertTrue(frame["swap"])
+        self.assertEqual(frame["X"][0], -1); self.assertAlmostEqual(frame["X"][1], 9.0, places=6)
+        self.assertEqual(frame["Y"][0], 1); self.assertAlmostEqual(frame["Y"][1], -8.0, places=6)
+
+    def test_expected_input_matches_and_provisional_is_separate(self):
+        result, detail = M.measure_record(yh_record(), self.shelf)
+        b = result["kisobari"]
+        # 4 行のうち斜めの 1 行は区間で数えない。仮の 2 行は主の数に入れたまま、別にも数える
+        self.assertEqual((b["expected"], b["count_ok"], b["symbol_ok"], b["depth_ok"], b["ends_ok"], b["area_ok"]),
+                         (4, 3, 3, 3, 3, 3))
+        self.assertEqual(b["provisional"], {"expected": 2, "count_ok": 1, "symbol_ok": 1, "depth_ok": 1,
+                                            "ends_ok": 1, "area_ok": 1})
+        self.assertIn("X|Y1|X2|Xd", {r["key"] for r in detail["kisobari"]})   # から・までは mm の小さい順
+        k = result["kiso"]
+        self.assertTrue(k["passed"], k)
+        self.assertEqual((k["expected"], k["count_ok"], k["ends_ok"], k["area_ok"]), (2, 2, 2, 2))
+
+    def test_point_size_is_checked_in_drawing_directions(self):
+        result, detail = M.measure_record(yh_record(f2_size=(1.6, 0.8)), self.shelf)   # 幅と奥行が入れ替わった
+        self.assertEqual(result["kiso"]["ends_ok"], 1)
+        self.assertEqual(next(r for r in detail["kiso"] if r["key"] == "P|X2|Y2")["failed"], ["寸法"])
+
+    def test_area_gate_uses_side_faces(self):
+        result, detail = M.measure_record(yh_record(fg1_area=8.05), self.shelf)
+        self.assertEqual(result["kisobari"]["area_ok"], 2)
+        self.assertEqual(next(r for r in detail["kisobari"] if r["key"] == "X|Y1|X1|X2")["failed"], ["面積"])
+
+    def test_first_shape_tests_keep_their_frame(self):
+        frame = M.parse_frame('{"x": [1, 0], "y": [-1, 2], "swap": true}')
+        self.assertEqual(frame, {"swap": True, "X": (1, 0.0), "Y": (-1, 2.0)})
+        self.assertNotIn("swap", M.parse_frame('{"x": [1, 0], "y": [1, 0]}'))
+
+
 if __name__ == "__main__":
     unittest.main()
