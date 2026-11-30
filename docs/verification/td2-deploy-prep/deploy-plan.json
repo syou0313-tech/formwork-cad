@@ -1,0 +1,14 @@
+{
+ "note": "板 T-D0（底盤の既定）・T-B1（梁の両端をコードで）・T-P1（図ごとの読みの指示・既定は切り）・T-D2（基礎の読みの 4 つの直し）ほかの反映の段の値（第 212 回）。公開中は 767db57（2026-11-30 01:02・製品のコードは 0cd867d）。DB の移行 0・依存・compose の定義・scripts 0。画面のイメージは作り直す",
+ "STAGE": "td2",
+ "BASE_COMMIT": "767db57",
+ "CODE_SAME_AS": "e2aa4d2f",
+ "FRONT_SOURCE": "e2aa4d2f",
+ "SCHEMA": "20261129_confirmations",
+ "BACKEND_IMAGE": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "OLD_FRONT_ID": "sha256:a71c61a477c7040ae37a585b59e0d5429c2acf799872a3fa8d5a036052f09137",
+ "OLD_FRONT_TAG": "formwork-cad-frontend:tk0b-7158908",
+ "NEW_FRONT_ID": "sha256:33a1b89db91bb7124f1e2e2f9a4a94c197e144f3b6db88342dd06d3a9253cb97",
+ "ALGORITHM": "geometry-v22-insertion-notch-without-opening-voids",
+ "AUTHORIZATION": "翔さんの決定 23（current-decisions.md 3 節「反映はその都度」・区切りの試験が緑で 2 案件と黄金の図の組が悪くならない時）。formwork.env の決まり（c7_deploy.py の --backup → --apply・全体試験・画面の検査・予行・準備の 1 枚）"
+}
