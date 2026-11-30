@@ -47,7 +47,10 @@ class ToolSpend:
 
     async def reserve(self, model: str, bound: Decimal):
         if self.spent + self.in_flight + bound > self.cap:
-            raise CostLimitReached({"code": "E_AI_COST_LIMIT", "limit": "golden_cap", "cap_usd": str(self.cap)})
+            # 製品の CostLimitReached は message が要る（無いと KeyError になり、製品が E_AI_PARSE として返していた・
+            # 第 215・216 回の 39 頁の「失敗 2 回」の原因。1 要求の取り置き 約 1.30 米ドル × 3 頁の同時で上限 5 に当たった）
+            raise CostLimitReached({"code": "E_AI_COST_LIMIT", "limit": "golden_cap", "cap_usd": str(self.cap),
+                                    "message": f"黄金の図の組の道具の上限 {self.cap} 米ドルに達するので送らない"})
         self.in_flight += bound
         return _Attempt(self, model, bound)
 
