@@ -180,6 +180,18 @@ def dirty_files():
     return out
 
 
+# tsc と Next が書き換える生成物（追跡されているが、動いている容器は読まない。画面はイメージ・API は backend/ の .py）。
+# 2026-11-11 の run_gates.py の GENERATED と同じ扱い。2026-11-30 第 213 回に、本体の tsconfig.tsbuildinfo が
+# 12:49 に書き換わっていたため、統合の後の確かめで止まり自動で戻った（API の停止 約 30 秒）ので足した
+GENERATED = ("frontend/tsconfig.tsbuildinfo", "frontend/next-env.d.ts")
+
+
+def live_product_changes():
+    """本体の製品のコード（backend・frontend・scripts）の未コミットの変更。生成物は除く"""
+    return [name for _, name in dirty_files()
+            if name.startswith(("backend/", "frontend/", "scripts/")) and name not in GENERATED]
+
+
 def blocked_files(touched, allowed_scripts, allowed_migrations=()):
     """この手順で反映しないファイル（DB の移行・依存・起動の定義・scripts）。scripts と移行は plan が名指しした物だけ通す"""
     assert all(name.startswith("scripts/") for name in allowed_scripts), "ALLOWED_SCRIPTS は scripts/ のファイルだけ"
@@ -208,6 +220,8 @@ def preflight(ignore_activity=False):
     facts["live_dirty"] = [" ".join(item) for item in dirty]
     touched = set(git("diff", "--name-only", f"{BASE_COMMIT}..{TARGET}").splitlines())
     expect(not [name for _, name in dirty if name in touched], "未コミットの変更が、統合で書き換わるファイルにある")
+    facts["live_product_changes"] = live_product_changes()
+    expect(not facts["live_product_changes"], "本体の製品のコードに未コミットの変更がある（統合の後の確かめで止まる）")
     facts["changed_files"] = len(touched)
     blocked = blocked_files(touched, ALLOWED_SCRIPTS, MIGRATIONS)
     added = git("diff", "--name-only", "--diff-filter=A", f"{BASE_COMMIT}..{TARGET}").splitlines()
@@ -363,7 +377,7 @@ def apply(report):
         D.git("merge", "--ff-only", TARGET)
         report["live_head_after"] = D.git("rev-parse", "HEAD")
         assert report["live_head_after"] == TARGET, "統合後の HEAD が想定と違う"
-        assert not D.git("status", "--porcelain", "--", "backend", "frontend", "scripts"), "本体の製品のコードが commit と一致しない"
+        assert not live_product_changes(), "本体の製品のコードが commit と一致しない"
         if MIGRATIONS:
             # 移行は API の起動（入口の alembic upgrade head）が行う。健全になってから処理担当を起こす
             D.dc("start", "backend", report=report, step="start-backend-migrate")
@@ -472,7 +486,7 @@ def postcheck(report):
     checks["runtime_settings_unchanged"] = all(
         D.runtime_settings("formwork-" + n + "-dev") == pre["runtime_settings_before"] for n in ("backend", "celery"))
     checks["running_source_is_target"] = (D.git("rev-parse", "HEAD") == TARGET
-                                          and not D.git("status", "--porcelain", "--", "backend", "frontend", "scripts"))
+                                          and not live_product_changes())
     report["health"] = {"backend": D.http(D.LOCAL_API)["status"], "frontend_proxy": D.http(D.LOCAL_PROXY)["status"],
                         "public": D.http(D.PUBLIC_HEALTH)["status"], "login_page": D.login_ok()}
     checks["health_all_200"] = (report["health"]["backend"] == report["health"]["frontend_proxy"]

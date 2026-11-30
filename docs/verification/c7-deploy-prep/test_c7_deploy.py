@@ -232,6 +232,32 @@ class DirtyFiles(unittest.TestCase):
         self.assertEqual([name for _, name in space["dirty_files"]()], ["HANDOFF.md", "new.py", "old.py", "x y.txt"])
 
 
+class LiveProductChanges(unittest.TestCase):
+    """本体の製品のコードの未コミットの変更。tsc・Next の生成物は数えない（2026-11-30 第 213 回に tsconfig.tsbuildinfo で
+    統合の後の確かめが止まり自動で戻った）。docs や追跡外の顧客の資料も数えない。生成物でない frontend・backend・scripts は数える"""
+
+    def test_generated_files_and_docs_are_not_product_changes(self):
+        raw = (" M frontend/tsconfig.tsbuildinfo\0 M frontend/next-env.d.ts\0?? docs/customer-materials/x.txt\0"
+               " M HANDOFF.md\0 M backend/src/main.py\0?? frontend/src/new.ts\0 M scripts/db_backup.sh\0")
+        space = {"D": SimpleNamespace(ROOT="root"), "subprocess": SimpleNamespace(
+            run=lambda *a, **k: subprocess.CompletedProcess(a, 0, raw, ""))}
+        exec(compile(ast.Module(body=[node for node in ast.parse(Path(__file__).with_name("c7_deploy.py").read_text()).body
+                                      if isinstance(node, (ast.FunctionDef, ast.Assign)) and (
+                                          getattr(node, "name", None) in ("dirty_files", "live_product_changes")
+                                          or any(getattr(t, "id", None) == "GENERATED" for t in getattr(node, "targets", [])))],
+                                type_ignores=[]), "c7_deploy.py", "exec"), space)
+        self.assertEqual(space["live_product_changes"](),
+                         ["backend/src/main.py", "frontend/src/new.ts", "scripts/db_backup.sh"])
+
+    def test_only_generated_files_dirty_is_clean(self):
+        raw = " M frontend/tsconfig.tsbuildinfo\0"
+        space = {"D": SimpleNamespace(ROOT="root"), "subprocess": SimpleNamespace(
+            run=lambda *a, **k: subprocess.CompletedProcess(a, 0, raw, ""))}
+        exec(functions("dirty_files", "live_product_changes"), space)
+        space["GENERATED"] = ("frontend/tsconfig.tsbuildinfo", "frontend/next-env.d.ts")
+        self.assertEqual(space["live_product_changes"](), [])
+
+
 class Postcheck(unittest.TestCase):
     def setUp(self):
         # 同じ置き場の test_compare_sheets.py と同様に、外部操作を持つ
@@ -282,6 +308,7 @@ class Postcheck(unittest.TestCase):
             "table_counts": lambda: {"projects": 1},
             "watch_all_projects": lambda: {"projects": 1, "errors": 0},
             "public_security_headers": self.header_probe,
+            "live_product_changes": lambda: [],
         }
         exec(compile(ast.Module(body=body, type_ignores=[]), "c7_deploy", "exec"), space)
         self.space = space
