@@ -3114,14 +3114,16 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/v2-prep",
    "added": "資料作りの会話（設計書 v2.61・D70）",
    "order": 2.20502,
    "queue_file": "02-T-V2-P3.md",
    "assigned_at": "2026-12-01 07:05:03",
    "updated": "2026-12-01 設計書 v2.62（D71）に合わせた",
-   "answer": "問い 1 の答え（司令塔・2026-12-01）: 新しいファイルを足してよい。触ってよいファイルに書いた 3 つ（s3_lists.py・s3_lists.json・test_harness_v2_s3.py）を新しく作り、既にあるファイルは変えない。作業の範囲の「製品も試験も変えない」は、触ってよいファイルを書き忘れた司令塔の誤り。"
+   "answer": "問い 1 の答え（司令塔・2026-12-01）: 新しいファイルを足してよい。触ってよいファイルに書いた 3 つ（s3_lists.py・s3_lists.json・test_harness_v2_s3.py）を新しく作り、既にあるファイルは変えない。作業の範囲の「製品も試験も変えない」は、触ってよいファイルを書き忘れた司令塔の誤り。",
+   "done_at": "2026-12-01 07:30:04",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-P3.md／枝 codex/v2-prep の先端 ccbf8d147"
   }
  ]
 }
