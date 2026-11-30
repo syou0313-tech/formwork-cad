@@ -271,3 +271,39 @@ def test_origin_follows_the_rounded_render_offset():
     item = (result["candidates"] + result["questions"])[0]
     # pdftoppm は round(40.3×2)=81・round(20.3×2)=41 の画素から切るので、原点は 40.5・20.5pt
     assert item["evidence"]["page_bbox"][:2] == (40.5, 20.5)
+
+
+# ---- 図から計った寸法を言い切る細かさ（ER-DRW-43・板 T-M0） ----
+
+def test_drawn_precision_boundary_is_two_pixels_within_ten_mm():
+    assert fr.drawn_precise(5.0) is True          # 2 画素 = 10mm（上限ちょうど）は言い切る
+    assert fr.drawn_precise(5.01) is False
+    assert fr.drawn_precise(13.9) is False        # 1/400 の断面図を 10 倍で送った細かさ（岐阜の A-A' 断面図）
+    assert fr.drawn_precise(None) is False
+
+
+def test_confirmed_scale_but_coarse_drawing_gives_provisional_question_not_candidate():
+    def reader(**request):
+        if request["stage"] == "enumerate":
+            return [{"id": "w"}]
+        return [{"id": "w", "kind": "low_wall", "pixel_bbox": (40, 20, 60, 80)}]
+
+    pdf = _pdf(((40, 20, 60, 80),))
+    result = fr.read_section(pdf, page=1, figure_bbox=(0, 0, 400, 200), grid_crops={"X1": (0, 0, 200, 200)},
+                             mm_per_page_point=6, render_scale=1, visual_reader=reader)
+    assert result["candidates"] == []
+    question, = result["questions"]
+    assert question["reason"] == "drawn_too_coarse"
+    # 寸法は捨てず、仮の推奨として残す（決定 22）。根拠の枠と線の裏付けもそのまま
+    assert (question["suggested_thickness_mm"], question["suggested_height_mm"]) == (120, 360)
+    assert question["mm_per_pixel"] == 6.0
+    assert {line["edge"] for line in question["evidence"]["supporting_lines"]} >= {"left", "right"}
+
+
+def test_section_reader_failure_keeps_the_failure_wording_for_diagnosis():
+    reader = fr.SectionReader(FakeService([{"success": False, "error_code": "E_AI_PARSE",
+                                            "error": "AI応答が図面データの形式に一致しません。再試行してください"}]))
+    result = _read(reader)
+    grid, = result["grids"]
+    assert grid["status"] == "error" and grid["reason"] == "読めなかった（RuntimeError）"
+    assert "E_AI_PARSE" in grid["error"] and "形式に一致しません" in grid["error"]

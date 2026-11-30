@@ -71,10 +71,10 @@ def _reader(kind):
 
 def test_elevation_wall_keeps_its_width_as_length_not_thickness():
     result = fr.read_section(_panel_pdf(), page=1, figure_bbox=(20, 80, 100, 140),
-                             grid_crops={"X1-X2": (20, 80, 100, 140)}, mm_per_page_point=10, render_scale=1,
+                             grid_crops={"X1-X2": (20, 80, 100, 140)}, mm_per_page_point=5, render_scale=1,
                              figure_kind="elevation", visual_reader=_reader("wall"))
     wall, = result["candidates"]
-    assert (wall["kind"], wall["length_mm"], wall["height_mm"]) == ("wall", 300, 200)
+    assert (wall["kind"], wall["length_mm"], wall["height_mm"]) == ("wall", 150, 100)
     assert "thickness_mm" not in wall
     assert result["figure_kind"] == "elevation"
 

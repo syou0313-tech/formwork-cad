@@ -53,6 +53,11 @@ INK_LEVEL = 200                 # これより暗い画素を墨とする（figu
 LINE_COVERAGE = 0.8             # 縁の長さのうち、これ以上の行（列）に墨があれば線とみる
 LINE_REACH_PT = 1.5             # 答えた縁から、この幅（頁の pt）の中に墨があれば、縁の上の線とみる
 MIN_VERIFY_PX = 6               # 枠の幅・高さがこれ未満の画素なら、線の裏付けができない（質問にする）
+# 図から計った寸法を言い切ってよい細かさ（ER-DRW-43・基準 第1編 2(3)「計測器具により読み取ることのできる寸法」）。
+# AI が答える縁は左右（上下）それぞれ 1 画素ずれ得るので、2 画素ぶんの実物の長さが 10mm（構造の寸法の書き込みの
+# 一番細かい刻み）を超える図では、縮尺が確定していても寸法は仮の推奨にして確かめに回す（1/400 で 1 画素 約 14mm）
+DRAWN_EDGE_ERROR_PX = 2
+DRAWN_ASSERT_MAX_ERROR_MM = 10.0
 EDGE_OVERSHOOT_SHARE = 0.02     # 枠が画像の外へはみ出してよい割合（それを超えたら答えの形の誤り）
 
 WALL_KINDS = ("low_wall", "upstand", "parapet")
@@ -429,7 +434,8 @@ async def read_section_async(
                     continue
                 measured = await _ask(visual_reader, {**base, "stage": "measure", "shapes": shapes}) if shapes else []
             except Exception as exc:  # noqa: BLE001 — 通りごとの失敗は理由つきの質問に残し、ほかの通りは続ける
-                entry.update(status="error", reason=f"読めなかった（{type(exc).__name__}）")
+                entry.update(status="error", reason=f"読めなかった（{type(exc).__name__}）",
+                             error=str(exc)[:300])
                 result["questions"].append(_question(grid, None, "reader_failed", page, crop, detail=entry["reason"]))
                 for shape in shapes:                           # 挙げた形は、測れなかった形として残す
                     result["questions"].append(_question(grid, shape["id"], "not_measured", page, None, crop_bbox=crop,
@@ -488,6 +494,11 @@ def _unique_shapes(listed: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
             renamed[shape_id] = original
         shapes.append({**{k: v for k, v in item.items() if k != "id"}, "id": shape_id})
     return shapes, renamed
+
+
+def drawn_precise(mm_per_pixel: float | None) -> bool:
+    """図から計った寸法を言い切れる細かさか（ER-DRW-43）。2 画素ぶんの実物の長さが上限の中なら真"""
+    return mm_per_pixel is not None and mm_per_pixel * DRAWN_EDGE_ERROR_PX <= DRAWN_ASSERT_MAX_ERROR_MM
 
 
 def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_per_pixel, *, rotation: int = 0,
@@ -570,6 +581,12 @@ def _sort(result, grid, page, crop, origin, scale, gray, shapes, measured, mm_pe
             result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": unconfirmed_reason,
                                         "kind": kind, suggested_width: across,
                                         "suggested_height_mm": height, "evidence": evidence, **extra})
+        elif not drawn_precise(mm_per_pixel):
+            # 縮尺は確定でも、図から計る細かさが足りない（ER-DRW-43）: 寸法は仮の推奨にして確かめる
+            result["questions"].append({"grid": grid, "shape_id": shape_id, "reason": "drawn_too_coarse",
+                                        "kind": kind, suggested_width: across,
+                                        "suggested_height_mm": height, "evidence": evidence,
+                                        "mm_per_pixel": round(mm_per_pixel, 2), **extra})
         else:
             result["candidates"].append({"grid": grid, "shape_id": shape_id, "kind": kind, "state": "derived",
                                          width_key: across, "height_mm": height, "evidence": evidence,
@@ -717,7 +734,9 @@ class SectionReader:
             mime_type=request.get("mime_type", "image/png"))
         if not isinstance(answer, dict) or answer.get("success") is False:
             code = answer.get("error_code") if isinstance(answer, dict) else None
-            raise RuntimeError(f"AI の読取に失敗した（{code or '形の違う答え'}）")
+            # 失敗の文言（どの段で断ったか・HTTP の番号など。図面・キーは含まない）も残す（板 T-M0・原因の切り分け）
+            detail = answer.get("error") if isinstance(answer, dict) and isinstance(answer.get("error"), str) else ""
+            raise RuntimeError(f"AI の読取に失敗した（{code or '形の違う答え'}）" + (f": {detail[:200]}" if detail else ""))
         shapes = answer.get("shapes")
         if not isinstance(shapes, list):
             raise ValueError("AI の答えに shapes が無い")

@@ -1015,6 +1015,7 @@ QUESTION_REASONS = {
     "scale_from_title": "縮尺を図の題の縮尺の文字から仮に決めた（通りの寸法で確かめられない・寸法は仮）",
     "scale_from_title_block": "縮尺を表題欄の縮尺から仮に置いた（図の中に手がかりが無い・寸法は仮）",
     "scale_conflict": "図の題の縮尺と通りの寸法が合わない（図面の質疑・寸法は仮）",
+    "drawn_too_coarse": "図の縮尺が小さく、図から計った寸法は仮（寸法の書き込みか詳細図で確かめる）",
     "not_measured": "形を挙げたが寸法を答えなかった",
     "invalid_bbox": "答えた枠が画像の外",
     "invalid_crop": "通りの切り出しを作れない",

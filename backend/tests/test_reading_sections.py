@@ -104,11 +104,11 @@ def test_rotated_crop_is_sent_upright_and_returns_to_page():
         return [{"id": "s1", "kind": "low_wall", "pixel_bbox": (20, 30, 40, 60)}]
 
     result = fr.read_section(_sideways_wall_pdf(), page=1, figure_bbox=(20, 80, 100, 140),
-                             grid_crops={"X1": (20, 80, 100, 140)}, mm_per_page_point=10, render_scale=1,
+                             grid_crops={"X1": (20, 80, 100, 140)}, mm_per_page_point=5, render_scale=1,
                              rotation=90, visual_reader=reader)
     assert all(r["rotation"] == 90 for r in seen)
-    wall, = result["candidates"]
-    assert (wall["thickness_mm"], wall["height_mm"]) == (200, 300)
+    wall, = result["candidates"]           # 1 画素 5mm（2 画素 10mm）は図から計って言い切れる細かさ（ER-DRW-43）
+    assert (wall["thickness_mm"], wall["height_mm"]) == (100, 150)
     assert wall["evidence"]["page_bbox"] == (40, 100, 70, 120)
     # 送った画像の左右の縁は、頁では上下の横の線（回し戻した縁で残す）
     lines = {line["edge"]: line for line in wall["evidence"]["supporting_lines"]}

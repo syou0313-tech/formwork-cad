@@ -235,7 +235,7 @@ def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(
         ]
 
     # Each crop has two supported observations and one without drawing lines.
-    # Their widths and heights are 20×30 and 10×20 px, at 10 mm/px.
+    # Their widths and heights are 20×30 and 10×20 px, at 5 mm/px (fine enough to assert, ER-DRW-43).
     stream = BytesIO()
     page = canvas.Canvas(stream, pagesize=(500, 300), bottomup=0)
     for x in (280, 380):
@@ -247,8 +247,8 @@ def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(
     result = w5_entry("read_section")(
         pdf, page=1, figure_bbox=(280, 15, 480, 85),
         grid_crops={"X1": (280, 15, 380, 85), "X2": (380, 15, 480, 85)},
-        # The crop is rendered at 1 px/pt, so 10 mm per page point is 10 mm per crop pixel.
-        mm_per_page_point=10, render_scale=1, visual_reader=reader,
+        # The crop is rendered at 1 px/pt, so 5 mm per page point is 5 mm per crop pixel.
+        mm_per_page_point=5, render_scale=1, visual_reader=reader,
     )
     for grid in ("X1", "X2"):
         steps = [r for r in requests if r["grid"] == grid]
@@ -259,14 +259,14 @@ def test_embedded_section_enumerates_then_measures_and_retains_unresolved_shape(
     for grid, x, kind in [("X1", 280, "low_wall"), ("X2", 380, "upstand")]:
         known, = [item for item in result["candidates"] if item["grid"] == grid]
         assert (known["kind"], known["state"]) == (kind, "derived")
-        assert (known["thickness_mm"], known["height_mm"]) == (200, 300)
+        assert (known["thickness_mm"], known["height_mm"]) == (100, 150)
         assert known["evidence"]["page_bbox"] == (x + 10, 25, x + 30, 55)
         assert known["evidence"]["supporting_lines"]
         unknown, = [
             item for item in result["questions"]
             if item["grid"] == grid and item["shape_id"] == "shape-b"
         ]
-        assert (unknown["suggested_thickness_mm"], unknown["suggested_height_mm"]) == (100, 200)
+        assert (unknown["suggested_thickness_mm"], unknown["suggested_height_mm"]) == (50, 100)
         assert unknown["evidence"]["page"] == 1
         assert unknown["evidence"]["page_bbox"] == (x + 55, 25, x + 65, 45)
         unsupported, = [

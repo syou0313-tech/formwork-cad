@@ -79,8 +79,11 @@ def test_note_and_agreeing_dimension_confirm_the_scale(on):
     assert enumerate_call["response_schema"] == sc.enumerate_schema(fr.ENUMERATE_SCHEMA)
     assert reader.requests[0]["scale_cues"] == sc.VERSION and "scale_cues" not in reader.requests[1]
     assert (result["mm_per_page_point"], result["scale_confirmed"], result["scale_basis"]) == (note, True, "ai_scale_cues")
-    wall, = result["candidates"]
-    assert (wall["thickness_mm"], wall["height_mm"]) == (round(20 * note), round(60 * note))
+    # 縮尺は確定でも 1 画素 約 17.6mm は図から計って言い切れない（ER-DRW-43）: 同じ寸法を仮の推奨にして確かめる
+    assert result["candidates"] == []
+    wall, = result["questions"]
+    assert wall["reason"] == "drawn_too_coarse"
+    assert (wall["suggested_thickness_mm"], wall["suggested_height_mm"]) == (round(20 * note), round(60 * note))
     assert result["scale_cues"]["decision"]["confirmed"] is True
     assert len(result["scale_cues"]["cues"]) == 2
 
