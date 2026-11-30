@@ -310,31 +310,28 @@ def test_split_scales_that_do_not_agree_ask_where_the_figure_splits():
         assert again["figures"][0]["そろい"] == "そろう" and not again["questions"]
 
 
-def test_split_title_block_scale_goes_to_figures_without_own_notation_as_provisional():
-    page = truth_page([fig(1, (50, 50, 500, 700)), fig(2, (550, 50, 1100, 700), title="A部詳細", kind="detail"),
-                       fig(3, (50, 720, 400, 800), kind="notes"),
-                       fig(4, (450, 720, 800, 800), clusters=[(30, 2)])])
-    out = s1.split_figures(page, row("詳細図", scale_text="1/20"), "set.pdf", "abcdef123456")
+def test_split_figures_get_a_title_and_a_role():
+    # 伏図の頁の断面図は図の題で断面図・題の無い図は頁の役目を仮に・題が辞書に無い図も頁の役目を仮に
+    page = truth_page([fig(1, (50, 50, 700, 700), title="基礎伏図"), fig(2, (750, 50, 1100, 400), title="B-B断面", kind="section"),
+                       fig(3, (750, 450, 1100, 700)), fig(4, (50, 720, 400, 800), title="何々図")])
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
     by = {f["s0"][-1]: f for f in out["figures"]}
-    assert by["1"]["縮尺"] == 20 and by["1"]["縮尺の状態"] == "仮" and "表題欄" in by["1"]["縮尺の出どころ"]
-    assert by["2"]["縮尺"] == 20 and by["2"]["縮尺の状態"] == "仮"
-    assert by["3"]["縮尺の状態"] == "不明"           # 特記・注記の塊には当てない
-    assert by["4"]["縮尺の状態"] == "不明"           # 寸法の対が表記と食い違って S0 が決めなかった図は不明のまま（D2）
-    scale = next(r for r in out["records"] if r["番号"].endswith("f1-scale"))
-    assert scale["状態"] == "仮" and scale["値"]["頁の上の縮尺"] == "1/20" and "S1-abcdef123456-p1-title" in scale["頼った値"]
-    # 図ごとに表記のある頁・表題欄の縮尺が 2 つの頁は当てない
-    page2 = truth_page([fig(1, (50, 50, 500, 700)), fig(2, (550, 50, 1100, 700), own=[50])])
-    assert all(f["縮尺の状態"] == "不明" for f in s1.split_figures(page2, row("詳細図", "1/20"), "s.pdf", "abcdef123456")["figures"])
-    two = s1.split_figures(truth_page([fig(1, (50, 50, 500, 700))]), row("詳細図", "1/20, 1/50"), "s.pdf", "abcdef123456")
-    assert two["figures"][0]["縮尺の状態"] == "不明"
+    assert (by["1"]["役目"], by["1"]["役目の状態"]) == ("基礎伏図", "確定")
+    assert (by["2"]["役目"], by["2"]["役目の状態"]) == ("断面図", "確定") and "図の題" in by["2"]["役目の出どころ"]
+    assert (by["3"]["役目"], by["3"]["役目の状態"]) == ("基礎伏図", "仮") and "題が無い" in by["3"]["役目の出どころ"]
+    assert (by["4"]["役目"], by["4"]["役目の状態"]) == ("基礎伏図", "仮")
+    rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
+    assert rec["値"]["役目"] == "断面図"
+    # 頁の役目も決まらなければ不明（頁の役目の問いが先）
+    assert s1.split_figures(page, row(None), "set.pdf", "abcdef123456")["figures"][2]["役目の状態"] == "不明"
 
 
-def test_title_block_scale_reads_the_paper_names_like_s0():
-    page = truth_page([])
-    page["paper"] = "A3"
-    one = s1.title_block_scale("A1:1/200 A3:1/400", page)
-    assert one["scale_on_page"] == 400
-    assert s1.title_block_scale(None, page) is None
+def test_split_does_not_give_a_scale_from_the_title_block_alone():
+    # 設計書 v2.48 の 0-5 ③（D56・D2）: 表題欄の縮尺だけでは決めない（同じ頁の決まった図と合う時だけ・それは S0 の仕事）
+    page = truth_page([fig(1, (50, 50, 500, 700)), fig(2, (550, 50, 1100, 700), title="A部詳細", kind="detail")])
+    out = s1.split_figures(page, row("詳細図", scale_text="1/20"), "set.pdf", "abcdef123456")
+    assert all(f["縮尺の状態"] == "不明" and f["縮尺"] is None for f in out["figures"])
+    assert not any(r["番号"].endswith("-scale") for r in out["records"])
 
 
 def test_split_page_without_detected_figures_asks_once():
@@ -357,7 +354,8 @@ def test_run_pages_with_s0_truth_checks_figures_of_read_pages_only():
     result = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages}, s0_truth=truth)
     by = {p["page"]: p for p in result["pages"]}
     counts = result["summary"]["figures"]
-    assert counts["全部"] == 3 and counts["外したキープラン"] == 1
+    assert counts["全部"] == 3 and counts["外したキープラン"] == 1 and "縮尺 仮（表題欄）" not in counts
+    assert counts["役目 頁から（仮）"] == 1
     assert [f["読む"] for f in by[1]["図"]] == [True, False]
     if by[6]["役目"] == s1.NOT_READ:
         assert by[6]["図"] == [] and counts["読む頁の図"] == 2
