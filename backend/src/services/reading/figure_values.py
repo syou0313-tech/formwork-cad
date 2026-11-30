@@ -24,7 +24,7 @@ from typing import Any, Iterable, Mapping
 
 from pydantic import ValidationError
 
-from src.services.value_contract import ContractValue
+from src.services.value_contract import MAX_ITEMS, Candidate, ContractValue
 
 SETTING_SECTIONS = "section_readings"       # reading/sections.py と同じ鍵（読みの部品を読み込まずに引く）
 WALL_TYPES = ("WAL", "HRW")                 # 図ごとの読みの形（腰壁・立上り・パラペット・壁）を結ぶ部材の種類
@@ -167,3 +167,92 @@ def link(member: Mapping[str, Any], field: str, value_m: float | None,
     if not values:
         return None
     return {"values": values, "disagrees": disagrees}
+
+
+# --- 選んだ値の種類を部材の値へ渡す（板 T-M0 の (2) の残りと (3)・2026-12-01 第 218 回・判断表 ER-DRW-44） ---
+# 渡すのは壁の厚さだけ。高さと長さは渡さない（同じ通りに腰壁と全高の壁、別の区間の壁が並ぶので、通りの名前だけでは
+# どの壁の値か決まらず、偽の食い違いになる）。厚さも、階まで合う（頁の階＝部材の階）導出の値で、図の形の種類が
+# 部材の種類と同じ物（壁の形 → 壁 WAL）だけを使う。
+# - 取込の道の値が無い（不明）か既定（仮）で、人が直していない時: 図の値がそろっていれば、その値を部材の値にする
+#   （状態は導出・出どころは図面の頁と位置）。図の値どうしが割れていれば渡さない（候補に並べるだけ）。
+# - 取込の道の値がある時: 図の値が違えば食い違い（値の割れ）として確かめに回す（黙ってどちらかを選ばない）。
+#   部材の ai_extracted の FIGURE_EVIDENCE_KEY に、図の値を読みとして置き、未解決の項目 field_readings.<項目>.conflict を
+#   付ける。T-X0 の保留（値だけの割れ・候補の幅）と読みの確かめ（evidence_review）が、ほかの割れと同じに扱う。
+FILL_VALUES = ("thickness",)                # 部材の値へ渡す値の種類
+FILL_KINDS = {"wall": ("WAL",)}             # 図の形の種類 → 値を渡す部材の種類
+FIGURE_EVIDENCE_KEY = "figure_reading"      # 部材の ai_extracted の鍵（図の読みとの食い違いの読み）
+FILL_RULE = "図ごとの読みの壁の厚さ（階まで合う図・導出・ER-DRW-44）"
+
+
+def _usable(row: Mapping[str, Any], member: Mapping[str, Any], wanted: str) -> bool:
+    return (row["field"] == wanted and row["contract"].state == "derived"
+            and bool(row.get("floor_id")) and str(row.get("floor_id")) == str(member.get("floor_id"))
+            and str(member.get("type")) in FILL_KINDS.get(str(row.get("kind")), ()))
+
+
+def _positive(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        return None
+    return float(value)
+
+
+def plan_fill(member: Mapping[str, Any], index: Mapping[str, Iterable[Mapping[str, Any]]],
+              stored: Mapping[str, ContractValue | None]) -> dict[str, Any]:
+    """部材 1 つに図の値をどう渡すか（DB を読まない）。
+
+    member: type・direction・ai（placement）・floor_id・width・depth・locked。stored: 項目 → 取込の時の値の契約（無ければ None）。
+    返す形: {"fill": {項目: 契約（JSON の形）}, "conflicts": {項目: [{"value": m, "text": 出どころの文}]}}
+    """
+    plan: dict[str, Any] = {"fill": {}, "conflicts": {}}
+    if member.get("locked") or str(member.get("type")) not in WALL_TYPES:
+        return plan
+    fields = member_fields(member)
+    grid = line_grid(member)
+    if fields is None or grid is None:
+        return plan
+    for field, wanted in fields.items():
+        if wanted not in FILL_VALUES:
+            continue
+        rows = [row for row in index.get(grid) or [] if _usable(row, member, wanted)]
+        if not rows:
+            continue
+        values = [float(row["contract"].value) for row in rows]
+        split = (max(values) - min(values)) * 1000.0 > AGREE_MM
+        current = _positive(member.get(field))
+        contract = stored.get(field)
+        same_as_import = contract is not None and (
+            (current is None and contract.value is None)
+            or (current is not None and _positive(contract.value) is not None
+                and abs(float(contract.value) - current) * 1000.0 <= 0.5))
+        replaceable = current is None or (same_as_import and contract.state in ("default", "unknown"))
+        if replaceable and not split:
+            chosen = rows[0]["contract"]
+            previous = ([Candidate(value=current, source=contract.source if contract else None,
+                                   note=f"取込の道の値（{'既定' if contract and contract.state == 'default' else '不明'}）")]
+                        if current is not None else [])
+            filled = chosen.model_copy(update={"field": field, "rule": FILL_RULE,
+                                               "candidates": [*previous, *chosen.candidates][:MAX_ITEMS]})
+            plan["fill"][field] = filled.model_dump(mode="json", exclude_defaults=True)
+            continue
+        if current is None:
+            continue    # 値の無い部材で図の値が割れている時は渡さない（値の出どころの候補に並ぶ）
+        differing = [{"value": float(row["contract"].value), "text": (row["contract"].source.text if row["contract"].source else None)}
+                     for row in rows if abs(float(row["contract"].value) - current) * 1000.0 > AGREE_MM]
+        if differing:
+            plan["conflicts"][field] = differing
+    return plan
+
+
+def conflict_evidence(conflicts: Mapping[str, list[Mapping[str, Any]]]) -> dict[str, Any] | None:
+    """食い違いを、部材の ai_extracted に置く読みの形（field_readings と未解決の項目）にする。無ければ None"""
+    readings, unresolved = [], []
+    for field, items in conflicts.items():
+        axis = "local_width" if field == "width" else "local_depth"
+        for item in items[:8]:
+            readings.append({"field": field, "numeric_value": round(item["value"] * 1000.0, 1), "unit": "mm",
+                             "axis": axis, "basis": "design", "source_scope": "referenced_view",
+                             "source_text": (item.get("text") or "図ごとの読み")[:1024]})
+        unresolved.append(f"field_readings.{field}.conflict")
+    if not unresolved:
+        return None
+    return {"input_evidence": {"field_readings": readings, "unresolved_fields": unresolved}, "rule": FILL_RULE}

@@ -7,6 +7,8 @@
 - 線の部材は、進む向きと直交する通りの名前で結ぶ（X 方向の壁は grid_y）。違う通り・壁でない部材には結ばない
 - 階まで合う導出の値が部材の値と違う時だけ「食い違い」。部材の値と数量は変えない
 """
+import pytest
+
 from src.services.reading.figure_values import figure_values, grid_key, link
 from src.services.value_sources import Records, member_sources
 
@@ -109,3 +111,70 @@ def test_value_sources_lists_figure_values_without_changing_member_value():
     assert member["depth"] == 0.2
     # 図ごとの読みが無い案件は今までどおり（鍵を足さない）
     assert all("figure_values" not in item for item in member_sources(wall(), Records()).values())
+
+
+# --- 選んだ値の種類（壁の厚さ）を部材の値へ渡し、食い違いを確かめに回す（T-M0 の (2) の残りと (3)・ER-DRW-44） ---
+from src.services.member_evidence_review import conflict_spread_m, evidence_issues  # noqa: E402
+from src.services.quantity_validation import value_conflict  # noqa: E402
+from src.services.reading.figure_values import conflict_evidence, plan_fill  # noqa: E402
+from src.services.value_contract import ContractValue  # noqa: E402
+
+
+def wall_shape(grid="Y2", **values):
+    return {**shape(grid, **values), "kind": "wall"}
+
+
+def contract(state, value):
+    extra = {"default_name": "既定の厚さ"} if state == "default" else {}
+    return ContractValue.model_validate({"field": "depth", "unit": "m", "state": state, "value": value, **extra})
+
+
+def test_fill_takes_floor_matched_derived_wall_thickness_into_a_missing_or_default_value():
+    index = figure_values({"section_readings": [entry([wall_shape(state="derived", thickness_mm=200, height_mm=2800)])]})
+    # 値が無い壁: 厚さを渡す（高さは渡さない）
+    plan = plan_fill(wall(depth=None), index, {"depth": None})
+    assert set(plan["fill"]) == {"depth"} and plan["conflicts"] == {}
+    filled = plan["fill"]["depth"]
+    assert (filled["state"], filled["value"], filled["field"]) == ("derived", 0.2, "depth")
+    assert filled["source"]["page"] == 7 and filled["source"]["box"]["space"] == "page_ratio"
+    # 既定（仮）の値の壁: 図の値で置き換え、前の値を候補に残す
+    plan = plan_fill(wall(depth=0.15), index, {"depth": contract("default", 0.15)})
+    assert plan["fill"]["depth"]["value"] == 0.2
+    assert plan["fill"]["depth"]["candidates"][0]["value"] == 0.15
+    # 人が直した値（契約の値と今の値が違う）は置き換えず、食い違いとして確かめに回す
+    plan = plan_fill(wall(depth=0.18), index, {"depth": contract("default", 0.15)})
+    assert plan["fill"] == {} and plan["conflicts"]["depth"][0]["value"] == 0.2
+
+
+def test_fill_skips_other_floor_other_kind_split_values_and_locked_members():
+    on_floor = [wall_shape(state="derived", thickness_mm=200)]
+    assert plan_fill(wall(depth=None), figure_values({"section_readings": [entry(on_floor, floor_id=None)]}),
+                     {"depth": None}) == {"fill": {}, "conflicts": {}}
+    upstand = figure_values({"section_readings": [entry([shape(state="derived", thickness_mm=200)])]})
+    assert plan_fill(wall(depth=None), upstand, {"depth": None}) == {"fill": {}, "conflicts": {}}
+    provisional = figure_values({"section_readings": [entry(questions=[
+        {**wall_shape(reason="drawn_too_coarse"), "suggested_thickness_mm": 200}])]})
+    assert plan_fill(wall(depth=None), provisional, {"depth": None}) == {"fill": {}, "conflicts": {}}
+    split = figure_values({"section_readings": [entry([wall_shape(state="derived", thickness_mm=200),
+                                                       wall_shape(state="derived", thickness_mm=250)])]})
+    assert plan_fill(wall(depth=None), split, {"depth": None}) == {"fill": {}, "conflicts": {}}
+    index = figure_values({"section_readings": [entry(on_floor)]})
+    assert plan_fill(wall(depth=None, locked=True), index, {"depth": None}) == {"fill": {}, "conflicts": {}}
+
+
+def test_stated_value_that_differs_goes_to_the_value_only_hold_and_the_reading_check():
+    index = figure_values({"section_readings": [entry([wall_shape(state="derived", thickness_mm=250)])]})
+    plan = plan_fill(wall(depth=0.2), index, {"depth": contract("stated", 0.2)})
+    assert plan["fill"] == {}
+    evidence = conflict_evidence(plan["conflicts"])
+    assert evidence["input_evidence"]["unresolved_fields"] == ["field_readings.depth.conflict"]
+    member = {"type": "WAL", "width": 6.0, "depth": 0.2, "height": 2.8, "properties": {},
+              "ai_extracted": {"figure_reading": evidence}}
+    pending = [issue for issue in evidence_issues(member) if not issue["resolved"]]
+    assert [issue["code"] for issue in pending] == ["field_readings.depth.conflict"]
+    # 値だけの割れ: 候補の広がり 0.05m の箱に接する部材だけを待たせる（同じ階の全部を止めない）
+    assert conflict_spread_m(member) == pytest.approx(0.05)
+    assert value_conflict(member, pending) == (pytest.approx(0.05), False)
+    # 図の値と合う壁は何もしない
+    assert plan_fill(wall(depth=0.25), index, {"depth": contract("stated", 0.25)}) == {"fill": {}, "conflicts": {}}
+    assert conflict_evidence({}) is None

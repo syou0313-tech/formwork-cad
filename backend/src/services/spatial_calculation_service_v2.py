@@ -2129,6 +2129,12 @@ class SpatialCalculationServiceV2:
 
         await apply_base_slab_defaults(db, project_id)
 
+        # 図ごとの読みの壁の厚さを、取込の値が無い・既定の壁へ渡し、違う壁を確かめに回す（板 T-M0・ER-DRW-44）。
+        # 形を作る前に（厚さの箱が変わる）。取引は呼び手のもの。ここでは flush だけ
+        from src.services.figure_value_fill import apply_figure_values
+
+        await apply_figure_values(db, project_id)
+
         # await SpatialCalculationServiceV2.apply_auto_healing(db, project_id)
 
         # 取込は新規部材だけを座標解決済み。通常再計算で相対座標を再適用すると、

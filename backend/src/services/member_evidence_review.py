@@ -122,7 +122,8 @@ def _candidate_sources(member) -> list[dict]:
     alternatives = ai.get("input_evidence_alternatives")
     if isinstance(alternatives, list):
         sources.extend(alternatives)
-    for name in ("plan_read", "schedule_evidence"):
+    # figure_reading: 図ごとの読みの壁の厚さが取込の値と違う時の読み（板 T-M0 の (3)・reading/figure_values.py）
+    for name in ("plan_read", "schedule_evidence", "figure_reading"):
         source = _dict(ai.get(name))
         sources.extend((source.get("input_evidence"), source))
     return [raw for raw in sources if isinstance(raw, dict)]
@@ -459,7 +460,7 @@ def evidence_issues(member) -> list[dict]:
         else:
             for index, alternative in enumerate(alternatives):
                 inspect(alternative, f"input_evidence_alternatives[{index}]")
-    for name in ("plan_read", "schedule_evidence"):
+    for name in ("plan_read", "schedule_evidence", "figure_reading"):
         source = ai.get(name)
         if isinstance(source, dict):
             inspect(source.get("input_evidence"), f"{name}.input_evidence")
