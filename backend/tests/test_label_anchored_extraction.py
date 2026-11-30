@@ -1465,6 +1465,11 @@ class TestPageWithoutSectionList:
         assert calls == ["legacy"] and ai.layout_calls == 1
         assert result["status"] != "FAILED", result
         assert sorted(m.name for m in rows) == ["C1", "G1", "G1", "b1", "b1"], "従来の読取の部材のまま"
+        # 読み直しをやめた理由は黙って捨てず、取込の警告に残す（2026-11-30 第 221 回: イエローハットで止まった段が
+        # 記録から追えなかった）
+        warning = next(w for w in result["warnings"] if w["code"] == "W_LABEL_REREAD_FALLBACK")
+        assert warning["severity"] == "review" and warning["detail"]["error_code"] == "E_AI_RATE_LIMIT"
+        assert "E_AI_RATE_LIMIT" not in warning["message"] and "混雑" in warning["message"]
 
     async def test_setting_off_keeps_legacy_reading(
             self, async_db_session, test_organization, test_user, monkeypatch):

@@ -62,6 +62,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "W_LABEL_READING_DEFAULT_LEVELS": "部材 {count} 件の高さの基準は、図面に記載が無いため既定値です（柱・壁は階の床から立ち上がる、梁と床板の天端は階の床の高さ）。図面と違う部材は直してください。",
     "W_LABEL_READING_UNKNOWN_SYMBOLS": "符号表に無い符号が {count} 種類あります（{names}）。種類は AI の読みで仮に入れ、断面は未入力です。断面リストを読み込むか、符号表へ足してください。",
     "W_SECTIONS_FROM_PLAN_READING": "断面リストの頁が無いため、{members} 本の部材の断面を、同じ頁の読みで符号ごとにそろった値から仮に入れました（{names}）。図面の断面と合っているか確かめてください。読みが割れて入れなかった値が {splits} 件あります（{split_names}）。",
+    "W_LABEL_REREAD_FALLBACK": "断面リストの頁が無い伏図を、符号の一覧で読み直せなかったため、頁全体の読みのまま取り込みました（理由: {reason}）。梁の両端と支えは図面と照合してください。",
     "W_LABEL_READING_ESTIMATED_SPANS": "通り芯の間隔 {count} か所は、図面の寸法の文字が見つからず、縮尺から計算した値です。図面と照合してください。",
     "W_LABEL_READING_COLUMN_NAMES": "柱 {count} 本の符号は伏図に書かれていないため未入力です。柱の符号の図（柱芯線図）を読み込むか、符号を入力してください。",
     "W_LABEL_READING_BAY_SLABS": "符号の書かれていない床板 {count} 枚を、梁で囲まれた区画から作りました（符号は、伏図の注記の既定の {symbol}）。吹抜け・床の無い区画が含まれていないか、図面と照合してください。",

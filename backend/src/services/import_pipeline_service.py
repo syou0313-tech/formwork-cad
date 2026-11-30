@@ -1251,7 +1251,7 @@ class ImportPipelineService:
                                 logger.warning("断面リストの無い伏図の読み直しが失敗したため、従来の読取のまま: %s",
                                                relabelled.get("error_code"))
                                 extraction_result["label_reading_without_schedule"] = {
-                                    "error_code": relabelled.get("error_code")}
+                                    "error_code": relabelled.get("error_code"), "error": relabelled.get("error")}
 
         # 費用の上限で要求を 1 つでも止めた頁は、頁ごと失敗にする（読み直し・区画の確かめだけが止まった時も、質を落として通さない）
         stopped = spend.page_failure() if spend is not None else None
@@ -1376,6 +1376,17 @@ class ImportPipelineService:
         label_reading = extraction_result.get("label_reading") if use_label_reading else None
         if label_reading:
             warnings.extend(ImportPipelineService._label_reading_warnings(label_reading))
+        reread_failure = extraction_result.get("label_reading_without_schedule")
+        if reread_failure:
+            # 断面リストの無い伏図の読み直し（ER-DRW-45）をやめて従来の読取のままにした理由を、黙って捨てずに残す。
+            # 両端・支えをコードで決める読み方が、この頁に届かなかったことを人と見張りが知る
+            from src.core.error_codes import user_message as _um
+            warnings.append({
+                "code": "W_LABEL_REREAD_FALLBACK", "severity": "review",
+                "message": _um("W_LABEL_REREAD_FALLBACK",
+                               reason=reread_failure.get("error") or _um(reread_failure.get("error_code") or "E_AI_PARSE")),
+                "detail": dict(reread_failure),
+            })
 
         # 同一通り芯ラベルに異なる座標（後勝ちの黙殺上書きの検出・2026-08-06）。
         # 取込警告に載せると readiness の「直近の取込に警告」チップで自動的に人へ届く
