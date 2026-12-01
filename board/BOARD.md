@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 17:00:04　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: empty
+最終確認: 2026-12-01 17:05:05　幹: 動いている（PAUSED/STOP）・formwork-audit: empty・formwork-guard: halt・formwork-sol: empty・formwork-test-speed: empty・formwork-v2prep: empty
 
 ## 完成の条件ごとの作業
 
@@ -27,28 +27,28 @@
 | T-V2-S0b-A | P0 | formwork-audit | deferred | 監査役（Codex）: T-V2-S0b で作ったコードを設計書と照らして読む | T-V2-S0b | ― |  |
 | T-V2-S0c | P0 | trunk | done | 読取のハーネス v2: S0 のやり直し 2（縮尺の要らない図を外す・後回し・仮置きの棚・D66・D67） | T-V2-S1, T-V2-S1-A | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S0c → T-V2-S0c は済: commit・測定 |
 | T-V2-S0c-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S0c で作ったコードを設計書と照らして読む | T-V2-S0c | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S0c-A.md／枝 codex/audit の先端 ad6 |
-| T-V2-S2 | P0 | trunk | assigned | 読取のハーネス v2: S2 土台（通り芯 → 工区 → 階と高さの基準・注記・凡例） | T-V2-S1, T-V2-S0c, T-V2-S0c-A | ― |  |
+| T-V2-S2 | P0 | formwork-sol | assigned | 読取のハーネス v2: S2 土台（通り芯 → 工区 → 階と高さの基準・注記・凡例） | T-V2-S1, T-V2-S0c, T-V2-S0c-A | ― |  |
 | T-V2-S2-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S2 で作ったコードを設計書と照らして読む | T-V2-S2 | ― |  |
-| T-V2-S3 | P0 | trunk | ready | 読取のハーネス v2: S3 リスト（と注記の既定の部材） | T-V2-S2, T-V2-P3, T-V2-S2-A | ― |  |
+| T-V2-S3 | P0 | formwork-sol | ready | 読取のハーネス v2: S3 リスト（と注記の既定の部材） | T-V2-S2, T-V2-P3, T-V2-S2-A | ― |  |
 | T-V2-S3-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S3 で作ったコードを設計書と照らして読む | T-V2-S3 | ― |  |
-| T-V2-S4 | P0 | trunk | ready | 読取のハーネス v2: S4 符号（階ごと・並列） | T-V2-S3, T-V2-S3-A | ― |  |
+| T-V2-S4 | P0 | formwork-sol | ready | 読取のハーネス v2: S4 符号（階ごと・並列） | T-V2-S3, T-V2-S3-A | ― |  |
 | T-V2-S4-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S4 で作ったコードを設計書と照らして読む | T-V2-S4 | ― |  |
-| T-V2-S5 | P0 | trunk | ready | 読取のハーネス v2: S5 支え（基礎 → 柱） | T-V2-S4, T-V2-S4-A | ― |  |
+| T-V2-S5 | P0 | formwork-sol | ready | 読取のハーネス v2: S5 支え（基礎 → 柱） | T-V2-S4, T-V2-S4-A | ― |  |
 | T-V2-S5-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S5 で作ったコードを設計書と照らして読む | T-V2-S5 | ― |  |
-| T-V2-S6 | P0 | trunk | ready | 読取のハーネス v2: S6 部材の形（梁 → 床 → 壁） | T-V2-S5, T-V2-S5-A | ― |  |
-| T-CLEAN1 | P0 | trunk | ready | 毎回読まれる AGENTS.md と HANDOFF.md の現在地を v2 に合わせる（古い情報で動かないように） | T-V2-S2 | ― |  |
+| T-V2-S6 | P0 | formwork-sol | ready | 読取のハーネス v2: S6 部材の形（梁 → 床 → 壁） | T-V2-S5, T-V2-S5-A | ― |  |
+| T-CLEAN1 | P0 | formwork-sol | ready | 毎回読まれる AGENTS.md と HANDOFF.md の現在地を v2 に合わせる（古い情報で動かないように） | T-V2-S2 | ― |  |
 | T-V2-S6-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S6 で作ったコードを設計書と照らして読む | T-V2-S6 | ― |  |
-| T-V2-S7 | P0 | trunk | ready | 読取のハーネス v2: S7 高さ | T-V2-S6, T-V2-S6-A | ― |  |
+| T-V2-S7 | P0 | formwork-sol | ready | 読取のハーネス v2: S7 高さ | T-V2-S6, T-V2-S6-A | ― |  |
 | T-V2-S7-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S7 で作ったコードを設計書と照らして読む | T-V2-S7 | ― |  |
-| T-V2-S8 | P0 | trunk | ready | 読取のハーネス v2: S8 突き合わせ | T-V2-S7, T-V2-S7-A | ― |  |
+| T-V2-S8 | P0 | formwork-sol | ready | 読取のハーネス v2: S8 突き合わせ | T-V2-S7, T-V2-S7-A | ― |  |
 | T-V2-S8-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S8 で作ったコードを設計書と照らして読む | T-V2-S8 | ― |  |
-| T-V2-S9 | P0 | trunk | ready | 読取のハーネス v2: S9 検算 | T-V2-S8, T-V2-S8-A | ― |  |
+| T-V2-S9 | P0 | formwork-sol | ready | 読取のハーネス v2: S9 検算 | T-V2-S8, T-V2-S8-A | ― |  |
 | T-V2-S9-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S9 で作ったコードを設計書と照らして読む | T-V2-S9 | ― |  |
-| T-V2-S10 | P0 | trunk | ready | 読取のハーネス v2: S10 人への質問 | T-V2-S9, T-V2-S9-A | ― |  |
+| T-V2-S10 | P0 | formwork-sol | ready | 読取のハーネス v2: S10 人への質問 | T-V2-S9, T-V2-S9-A | ― |  |
 | T-V2-S10-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S10 で作ったコードを設計書と照らして読む | T-V2-S10 | ― |  |
-| T-V2-S11 | P0 | trunk | ready | 読取のハーネス v2: S11 計算と帳票 | T-V2-S10, T-V2-S10-A | ― |  |
+| T-V2-S11 | P0 | formwork-sol | ready | 読取のハーネス v2: S11 計算と帳票 | T-V2-S10, T-V2-S10-A | ― |  |
 | T-V2-S11-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S11 で作ったコードを設計書と照らして読む | T-V2-S11 | ― |  |
-| T-V2-END | P0 | trunk | ready | 読取のハーネス v2: 最後の段の監査の直し（S11 の指摘を直す） | T-V2-S11, T-V2-S11-A | ― |  |
+| T-V2-END | P0 | formwork-sol | ready | 読取のハーネス v2: 最後の段の監査の直し（S11 の指摘を直す） | T-V2-S11, T-V2-S11-A | ― |  |
 | T-V2-END-A | P0 | formwork-audit | ready | 監査役（Codex）: 全部の段を通して、決まりと手がコードと試験に入っているかを読む | T-V2-END | ― |  |
 | T-W5 | P1 | trunk | done | W5 読取の仕組みの段 2（仕分け・図の検出・図ごとの読み） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunk T-W5 → 幹の記録 /home/syou/.claude/auto |
 | T-E0 | P1 | trunk | done | 積算士の判断表：公共建築数量積算基準（令和5年改定）・元請の躯体拾いルール・描き方の知識から、型枠の拾い方の判断を出典つきの表にする | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunke0 T-E0 → 幹の記録 /home/syou/.claude/au |
@@ -122,3 +122,4 @@
 - formwork-guard: halt のため渡さない
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-v2prep: 安全に渡せる作業が無い（板に残りが無い）
+- trunk: 幹のループが止まっている（PAUSED/STOP/未稼働）
