@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 17:25:04　幹: 動いている（PAUSED/STOP）・formwork-audit: empty・formwork-guard: halt・formwork-sol: empty・formwork-test-speed: empty・formwork-v2prep: empty
+最終確認: 2026-12-01 17:30:04　幹: 動いている（PAUSED/STOP）・formwork-audit: empty・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: empty
 
 ## 完成の条件ごとの作業
 
