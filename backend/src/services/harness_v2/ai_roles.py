@@ -79,8 +79,11 @@ def _schema(qid: str) -> dict[str, Any]:
             "役目": {"type": "string", "enum": list(q["choices"])},
             "図名の文字": {"type": "string"}, "根拠": {"type": "string"}},
             "required": ["役目", "図名の文字", "根拠"]}
+    if qid == "Q3":   # 通り芯の名前（S2 の 2-3）。名前は文字か「不明」
+        return {"type": "object", "properties": {"名前": {"type": "string"}, "根拠": {"type": "string"}},
+                "required": list(q["answer"])}
     if qid == "Q12":
-        item = {"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
+        item ={"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
                 "required": ["行", "数字", "合わない相手", "理由"]}
         return {"type": "object", "properties": {"ありえない": {"type": "array", "items": item}}, "required": ["ありえない"]}
     raise ValueError(qid)
