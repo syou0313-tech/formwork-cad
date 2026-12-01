@@ -146,7 +146,9 @@ def _kind_read(job, shape, labels, sections, fill_meanings):
         )
     ]
     kinds = {r["値"]["種類"] for r in known}
-    by_label = {PREFIXES[SUPPORT_LABEL.fullmatch(code)[1]] for code in labels}
+    by_label = {PREFIXES[tag[1]] for code in labels if (tag := SUPPORT_LABEL.fullmatch(code))}
+    if shape.get("符号段の柱の札"):
+        by_label.add("柱")
     candidates = _section_candidates(job, shape, sections, labels)
     if not candidates:
         candidates = _section_candidates(job, shape, sections, ())
@@ -283,10 +285,29 @@ def _nearby_text(box, words):
     return [w["text"] for w in words if lists._inside(box, *lists._centre(w))]
 
 
-def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_side_mm):
+def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_side_mm, column_proofs=()):
     if not job["土台"]:
         return [], [], [], []
     shapes, incomplete, words, dimensions, records = _parts(job, raw, min_side_mm=min_side_mm)
+    marks = {f"{mark['番号']}-face": mark["符号"] for mark in job["字"] if mark["種類"] == "柱"}
+    by_ring = {tuple(sorted(row["外周_mm"])): row for row in shapes}
+    for proof in column_proofs:
+        label = marks.get(proof["番号"])
+        bounds = proof["値"].get("bbox_mm")
+        if not label or not bounds:
+            continue
+        left, low, right, high = bounds
+        shape = geometry.rectangle([(left, low), (right, low), (right, high), (left, high)],
+                                   min_side_mm=min_side_mm)
+        if shape is None:
+            continue
+        key = tuple(sorted(shape["外周_mm"]))
+        if key not in by_ring:
+            by_ring[key] = {**shape, "原線": [], "塗り": []}
+            shapes.append(by_ring[key])
+        row = by_ring[key]
+        row.setdefault("符号段の柱面", []).append(proof["番号"])
+        row.setdefault("符号段の柱の札", []).append(label)
     basis = job["土台"]
     crossings = basis["交点"] if "交点" in basis else foundation.support_grid(basis)
     drafts, pending_rows, questions = [], [], []
@@ -325,6 +346,7 @@ def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_sid
                 if SUPPORT_LABEL.fullmatch(label := roles.norm(w))
             }
         )
+        labels = sorted(set(labels).union(shape.get("符号段の柱の札", ())))
         if not labels:
             nearby = {label for w in near if SUPPORT_LABEL.fullmatch(label := roles.norm(w))}
             if len(nearby) == 1:
@@ -373,6 +395,7 @@ def _fit_faces(beam, candidates):
     if not rails:
         return [[], []]
     faces = []
+    preferred = set(beam["値"].get("支えの記録", ()))
     for side in (0, 1):
         across = LineString([rail[side] for rail in rails])
         rows = []
@@ -381,6 +404,13 @@ def _fit_faces(beam, candidates):
             if contact:
                 distance = sum(math.dist(rail[side], p) for rail, p in zip(rails, contact))
                 rows.append((distance, row, contact))
+        named = [
+            candidate for candidate in rows if preferred.intersection(
+                [candidate[1]["番号"], *candidate[1]["値"].get("符号段の柱面", ())]
+            )
+        ]
+        if named:
+            rows = named
         best = min((distance for distance, _, _ in rows), default=math.inf)
         faces.append(
             [
@@ -392,9 +422,7 @@ def _fit_faces(beam, candidates):
     return faces
 
 
-def _q8(draft, nearby_beams, candidates, judge):
-    if judge is None:
-        return None, []
+def _q8(draft, judge):
     spec = ai_roles.spec("Q8")
     job = draft["図"]
     box = draft["切り出し_紙pt"]
@@ -434,17 +462,7 @@ def _q8(draft, nearby_beams, candidates, judge):
             for r in draft["候補"]
             if r["種類"] == answer["種類"] and r["差_mm"] <= geometry.TOLERANCE_MM
         ]
-        contacts = [_fit_faces(beam, candidates) for beam in nearby_beams]
-        attached = [
-            pair
-            for pair in contacts
-            if any(r["番号"] == draft["番号"] for face in pair for r, _ in face)
-        ]
-        if (
-            not fits
-            or not attached
-            or any(len(pair[0]) != 1 or len(pair[1]) != 1 for pair in attached)
-        ):
+        if not fits:
             return None, "リストの寸法と梁の両端を確かめられない"
         return None, None
 
@@ -528,6 +546,8 @@ def _support_record(draft, answers):
         "通り": crossing["通り"] if crossing else None,
         "階識別子": _floor(job, kind),
         "断面の記録": [r["記録"] for r in draft["照合"] if r["種類"] == kind],
+        "Q8 の照会条件": draft.get("Q8 の照会条件"),
+        "両端を検算できる梁": draft.get("両端を検算できる梁", []),
     }
     if source == "人":
         value["断面の記録"] = [
@@ -535,9 +555,9 @@ def _support_record(draft, answers):
             for r in draft["候補"]
             if r["種類"] == kind and r["差_mm"] <= geometry.TOLERANCE_MM
         ]
-    refs = [*job["頼った値"], *draft["凡例"], *value["断面の記録"],
+    refs = [*job["頼った値"], *draft["凡例"], *value["断面の記録"], *shape.get("符号段の柱面", ()),
             *((crossing or {}).get("頼った値", ()))]
-    if kind is None and draft["凡例"]:
+    if kind is None:
         refs.extend(candidate["記録"] for candidate in draft["候補"])
     if kind == "柱" and crossing:
         position, state, reason, dependencies = column_position(shape, crossing, draft["寸法線"])
@@ -688,15 +708,41 @@ def _manual_record(row, draft, prior, questions, answers):
 
 
 def _group_supports(drafts, beams, answers, judge):
-    proposed = [{"番号": d["番号"], "値": d["形"]} for d in drafts if len(d["交点"]) == 1]
-    cases = geometry.nearby_index(proposed)
+    fitting = {d["番号"] for d in drafts if any(
+        r["差_mm"] <= geometry.TOLERANCE_MM for r in d["候補"]
+    )}
+    cases = geometry.nearby_index([
+        {"番号": d["番号"], "値": d["形"]} for d in drafts
+        if len(d["交点"]) == 1 and (d["種類"] or d["番号"] in fitting)
+    ])
+    joined = defaultdict(list)
+    for beam in beams:
+        start, end = _fit_faces(beam, cases)
+        if len(start) == len(end) == 1 and start[0][0]["番号"] != end[0][0]["番号"]:
+            for side in (start, end):
+                joined[side[0][0]["番号"]].append(beam["番号"])
     accepted_ai = set()
     for draft in drafts:
-        if draft["種類"] or not judge or len(draft["交点"]) != 1:
+        number = draft["番号"]
+        draft["両端を検算できる梁"] = joined[number]
+        if draft["種類"]:
+            condition = "図とリストで種類を判定できた"
+        elif len(draft["交点"]) != 1:
+            condition = "交点が一つに決まらない"
+        elif f"Q-{number}" in answers:
+            condition = "人の回答がある"
+        elif number not in fitting:
+            condition = "形に合う確定断面がない"
+        elif not joined[number]:
+            condition = "両端を検算できる梁がない"
+        elif not judge:
+            condition = "判断する役が接続されていない"
+        else:
+            condition = "照会"
+        draft["Q8 の照会条件"] = condition
+        if condition != "照会":
             continue
-        if f"Q-{draft['番号']}" in answers:
-            continue
-        answer, trace = _q8(draft, beams, cases, judge)
+        answer, trace = _q8(draft, judge)
         draft["試行"] = trace
         if answer and answer["種類"] in SUPPORT_TYPES:
             draft["種類"], draft["出どころ"] = answer["種類"], "AI:Q8"
@@ -766,6 +812,25 @@ def _recheck_q8(rows, beams_by_scope, jobs, answers):
             questions.append(q)
 
 
+def _end_measurement(rails, start, end):
+    (a, first), (b, last) = start, end
+    if a["番号"] == b["番号"]:
+        return None
+    vector = tuple(q - p for p, q in zip(*rails[0]))
+    lengths = [
+        planar.dot(tuple(y - x for x, y in zip(p, q)), vector) / math.hypot(*vector)
+        for p, q in zip(first, last)
+    ]
+    if not all(n > 0 for n in lengths):
+        return None
+    return {
+        "両端の支え": {"始端": a["番号"], "終端": b["番号"]},
+        "支えの面_mm": {"始端": first, "終端": last},
+        "内法の長さ_mm": round(sum(lengths) / len(lengths), 4),
+        "面から面までの線_mm": list(zip(first, last)),
+    }
+
+
 def _join_beam(beam, candidates, jobs, answers):
     value = beam["値"]
     number = f"{beam['番号']}-S5-ends"
@@ -777,18 +842,41 @@ def _join_beam(beam, candidates, jobs, answers):
     refs = [beam["番号"], *[row["番号"] for row in fitting]]
     proposal = {"始端": [r["番号"] for r, _ in start], "終端": [r["番号"] for r, _ in end]}
     state, source = "仮", "検算"
-    reason = "実寸の梁の線が未確定" if not rail else "梁の両端に確定した支えを一つずつ結べない"
+    choices = [[(r, face) for r, face in side if r["状態"] == "確定"] for side in (start, end)]
+    if ("土台" in job and not job["土台"]) or value.get("土台が確認待ち"):
+        reason = "伏図の土台が確認待ち"
+    elif not rail:
+        reason = "実寸の梁の線が未確定"
+    elif beam["状態"] != "確定":
+        reason = "上流の梁の線・符号が未確定"
+    elif not start or not end:
+        reason = "梁の端に当たる支えの輪郭がない"
+    elif not all(choices):
+        reason = "梁の端に当たる支えの種類か位置が未確定"
+    else:
+        reason = "梁の両端に確定した支えを一つずつ結べない"
     joined = {
         **value,
         "両端の支え": {"始端": None, "終端": None},
         "端の候補": proposal,
+        "端ごとの確認待ち": {
+            at: ("輪郭なし" if not hits else "種類か位置が未確定" if not eligible
+                 else "候補が複数" if len(hits) > 1 else None)
+            for at, hits, eligible in zip(("始端", "終端"), (start, end), choices)
+        },
+        "上流の梁の状態": beam["状態"],
+        "上流の梁の理由": beam.get("理由"),
+        "先に確かめる問い": list(dict.fromkeys(
+            r["問いの番号"] for r in [beam, *fitting] if r.get("問いの番号")
+        )),
         "支えの面_mm": None,
         "内法の長さ_mm": None,
     }
     q = None
+    if rail and len(start) == len(end) == len(choices[0]) == len(choices[1]) == 1:
+        joined["支えの面の観測"] = _end_measurement(rail, choices[0][0], choices[1][0])
     if rail and beam["状態"] == "確定":
-        choices = [[(r, face) for r, face in side if r["状態"] == "確定"] for side in (start, end)]
-        if not (len(start) == len(end) == len(choices[0]) == len(choices[1]) == 1):
+        if all(choices) and not len(start) == len(end) == len(choices[0]) == len(choices[1]) == 1:
             q = question(
                 number,
                 "5-4",
@@ -813,22 +901,8 @@ def _join_beam(beam, candidates, jobs, answers):
             else:
                 choices = [[], []]
         if len(choices[0]) == len(choices[1]) == 1:
-            (a, p), (b, t) = choices[0][0], choices[1][0]
-            vector = tuple(rail[0][1][i] - rail[0][0][i] for i in range(2))
-            total = math.hypot(*vector)
-            length = sum(
-                planar.dot(tuple(y - x for x, y in zip(left, right)), vector) / total
-                for left, right in zip(p, t)
-            ) / len(p)
-            if a["番号"] != b["番号"] and length > 0:
-                joined.update(
-                    {
-                        "両端の支え": {"始端": a["番号"], "終端": b["番号"]},
-                        "支えの面_mm": {"始端": p, "終端": t},
-                        "内法の長さ_mm": round(length, 4),
-                        "面から面までの線_mm": list(zip(p, t)),
-                    }
-                )
+            if ends := _end_measurement(rail, choices[0][0], choices[1][0]):
+                joined.update(ends)
                 state, reason = "確定", "二本の線を両端の支えの実際の面に結んだ"
                 if q:
                     q.update({"状態": "閉じた", "答え": answers[q["番号"]]})
@@ -836,7 +910,7 @@ def _join_beam(beam, candidates, jobs, answers):
                 if detail.get("端部") and detail.get("中央"):
                     end_length = detail.get("端部の長さ_mm")
                     revised = schedules._dimension_mm(lists.beam_parts(
-                        detail["端部"], detail["中央"], clear_span_mm=round(length, 4),
+                        detail["端部"], detail["中央"], clear_span_mm=ends["内法の長さ_mm"],
                         end_mm=end_length if detail.get("長さの出どころ") != "判断表の既定" else None,
                         middle_mm=detail.get("明記された中央の長さ_mm"),
                         detail_conflicts=detail.get("端部長さの候補_mm", ()),
@@ -846,16 +920,17 @@ def _join_beam(beam, candidates, jobs, answers):
                         state, reason = "仮", "端部・中央の長さが支えの面から測った内法と合わない"
                         q = question(f"{number}-length", "5-4", job,
                                      "端部と中央の寸法を確かめてください", reason, form="I1", box=box)
-        if state != "確定" and q is None:
+        if state != "確定" and q is None and not joined["先に確かめる問い"]:
             q = question(
                 number,
                 "5-4",
                 job,
                 "梁の両端の支えを図で確かめてください",
                 reason,
-                choices=list(dict.fromkeys(r["番号"] for r in fitting)),
+                form="I2",
                 box=box,
             )
+            q["戻って確かめる手"] = "5-1"
     row = record(
         number,
         "梁端と支えの照合",
@@ -867,7 +942,7 @@ def _join_beam(beam, candidates, jobs, answers):
         box=box,
         real_box=beam["根拠の位置"].get("bbox_mm"),
         refs=refs,
-        question=q["番号"] if q else beam.get("問いの番号"),
+        question=q["番号"] if q else next(iter(joined["先に確かめる問い"]), None),
         decisions=("D5", "D9", "D16", "D45", "D73"),
     )
     row["辺ごとの接する物"] = [
@@ -1001,6 +1076,12 @@ def _foundation_chain(rows, jobs, answers):
                 questions.append(q)
                 row["状態"], row["確かめ"] = "仮", "未"
                 if kind == "基礎梁":
+                    row["理由"] = reason
+                    row["問いの番号"] = q["番号"]
+                    row["頼った値"] = list(dict.fromkeys([*row["頼った値"], *missing]))
+                    value["先に確かめる問い"] = list(dict.fromkeys(
+                        [q["番号"], *value.get("先に確かめる問い", ())]
+                    ))
                     value["面から面までの仮の長さ_mm"] = value["内法の長さ_mm"]
                     for key in ("内法の長さ_mm", "支えの面_mm", "面から面までの線_mm"):
                         value[key] = None
@@ -1154,9 +1235,13 @@ def exit_gate(
     )
     facts = []
     support_by_id = {r["番号"]: r for r in records if r["対象"] == "交点の支え"}
-    decided = 0
+    decided = observed = 0
+    waiting = Counter()
     for row in beams:
         value = row["値"]
+        if row["状態"] != "確定":
+            waiting[row["理由"]] += 1
+        observed += bool(value.get("支えの面の観測") or value.get("支えの面_mm"))
         ends = list(value["両端の支え"].values())
         supports = [support_by_id.get(n, {}) for n in ends]
         rails = value.get("線の端_mm")
@@ -1211,11 +1296,14 @@ def exit_gate(
         short["出口を測れる梁の記録なし"] += 1
     elif ratio < min_ratio:
         short["両端の支えが未確定の梁"] += count - decided
+    short.update(waiting)
     if assumptions + open_count + len(manual) > max_open:
         short["仮・確認待ち・手拾い"] += assumptions + open_count + len(manual)
     gate = {
         **gates.outcome(bad, short),
         EXIT: [decided, count],
+        "両端の面を観測した梁": [observed, count],
+        "梁の確認待ちの内訳": dict(waiting),
         "決まった割合": ratio,
         "AI に聞いた回数": ai_count,
         "手拾い": len(manual),
@@ -1368,6 +1456,10 @@ def run_stage(
     for row in incoming:
         seen[_scope_key(row["値"])].append(row)
     jobs = {_scope_key(job): job for batch in batches for job in batch["図別"]}
+    column_proofs = [
+        r for r in symbol_result.get("records", ())
+        if r["対象"] == "柱の輪郭の根拠" and r["状態"] == "確定"
+    ]
     for job in jobs.values():
         job["切り出しの画像"] = crop_image
         basis = job["土台"]
@@ -1381,6 +1473,7 @@ def run_stage(
             drafts, dims, incomplete, questions = _support_drafts(
                 job, raw_pages[job["頁番号"]], sections, fill_meanings,
                 grid_reach_mm=grid_reach_mm, min_side_mm=min_side_mm,
+                column_proofs=column_proofs,
             )
             result = _group_supports(drafts, seen.get(key, []), answers, judge)
             return result, dims, incomplete, questions
@@ -1471,7 +1564,9 @@ def run_stage(
         beam_rows, records, questions, upstream, ai_count=ai_count + calls, **options
     )
     gate.update(
-        {"審査": review["状態"] if review else "未測定", "支え": len(support_rows), "図": len(jobs)}
+        {"審査": review["状態"] if review else "未測定", "支え": len(support_rows), "図": len(jobs),
+         "Q8 の照会条件": dict(Counter(r["値"]["Q8 の照会条件"] for r in support_rows
+                                    if r["値"].get("Q8 の照会条件")))}
     )
     q = gates.accept_management(
         gate, previous_gate, answers, records=[*prior_records, *records], facts=facts, remeasure=remeasure
