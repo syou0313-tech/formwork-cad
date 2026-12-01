@@ -1149,6 +1149,24 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
     return rows, questions
 
 
+def _joinery_checks(entry, occurrences, counts):
+    conflicts = []
+    for field, observed in (("幅_mm", "伏図の幅_mm"), ("高さ_mm", "断面の高さ_mm")):
+        reported = entry.get(field)
+        if not tables._positive_number(reported):
+            continue
+        for mark in occurrences:
+            measured = mark.get(observed)
+            if tables._positive_number(measured) and abs(measured - reported) > geometry.TOLERANCE_MM:
+                conflicts.append({"欄": field, "表の値_mm": reported, "原図で測った値_mm": measured,
+                                  "頁": mark.get("頁"), "bbox_紙pt": mark.get("bbox_紙pt"),
+                                  "頼った値": mark.get("頼った値", [])})
+    ready = not conflicts and counts[0] == counts[1] and all(
+        tables._positive_number(entry.get(field)) for field in ("幅_mm", "高さ_mm")
+    )
+    return ready, conflicts
+
+
 def _door_ledger(table, marks, walls, meanings, judge, answers):
     """同じ記号について、表の一行、伏図の個数、壁の位置を結ぶ。"""
     rows, questions, additions, count_checks = [], [], [], []
@@ -1168,15 +1186,16 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
         if not kind and len(entries) == 1:
             answer, trace = details.ask_joinery(number, chosen, wall_crop, counts, judge)
             kind = answer["種類"] if answer and answer["種類"] != "不明" else None
-        ready = len(entries) == 1 and counts[0] == counts[1] and all(
-            tables._positive_number(chosen.get(k)) for k in ("幅_mm", "高さ_mm")
-        )
+        ready, conflicts = _joinery_checks(chosen, occurrences, counts)
+        ready = len(entries) == 1 and ready
         q = None
         human_kind = False
         old = None
         if not (ready and kind) or answer or chosen.get("AI の試行"):
             step = "6-8b" if ready else "6-8a"
             reason = "建具の種類を人が確かめる" if ready else "建具表の内法か、平面図の個数が一致しない"
+            if not entries and kind == "窓" and not mark.get("仮の高さの根拠"):
+                reason = "建具表と、窓の仮の高さを示す根拠付きの既定がない"
             kinds = ai_roles.spec("Q14")["choices"][:-1]
             proposed = list(dict.fromkeys(
                 choice for choice in (answer or {}).get("読み方の候補", ()) if choice in kinds
@@ -1203,8 +1222,10 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
                     old = chosen
                     chosen = {**chosen, "幅_mm": corrected["幅"], "高さ_mm": corrected["高さ"],
                               "個数": counts[0], **{f"{k}の原文": v for k, v in raw.items()}}
-                    counts = (counts[0], counts[0])
-                    ready = True
+                    counts = details.joinery_counts([chosen], occurrences)[code]
+                    ready, conflicts = _joinery_checks(chosen, occurrences, counts)
+            if conflicts:
+                q["内法の食い違い"] = conflicts
             if not ready:
                 q.setdefault("受ける形", {}).update({"幅": "建具表の原文", "高さ": "建具表の原文",
                                    "個数": "建具表の原文", "根拠": "頁、升目の位置、記録番号"})
@@ -1223,6 +1244,7 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
         value = {
             **chosen, "種類": kind, "平面図の個数": counts[0], "建具表の個数": counts[1],
             "内法と個数の状態": "確定" if dimensions_confirmed else "仮",
+            "内法の食い違い": conflicts,
             "種類の状態": "確定" if kind_confirmed else "仮" if kind else "不明",
             "寸法の候補": [{k: e.get(k) for k in ("幅_mm", "高さ_mm", "個数", "切り出し")} for e in entries],
             "平面図の根拠": [{k: o.get(k) for k in ("頁", "壁", "位置_mm", "bbox_紙pt")} for o in occurrences],
@@ -1813,9 +1835,10 @@ def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=Non
                 low, high = (wall_info.get(k) for k in ("下端_mm", "上端_mm"))
                 if type(low) in (int, float) and type(high) in (int, float) and high > low:
                     height, height_ref = high - low, wall_info["上に接する部材"]
-            elif kind == "窓" and window_default and window_default.get("根拠"):
-                if tables._positive_number(window_default.get("高さ_mm")):
-                    height, height_ref = window_default["高さ_mm"], window_default["根拠"]
+            elif kind == "窓" and isinstance(window_default, dict):
+                basis = window_default.get("根拠")
+                if isinstance(basis, str) and basis.strip() and tables._positive_number(window_default.get("高さ_mm")):
+                    height, height_ref = window_default["高さ_mm"], basis
             result.append({"記号": text, "図の情報": job, "位置_mm": list(point.coords[0]) if point else None,
                            "頁": job["頁"], "bbox_紙pt": word["bbox"], "壁": wall,
                            "壁の切り出し": {"頁": job["頁番号"], "bbox_紙pt": crop} if crop else None,

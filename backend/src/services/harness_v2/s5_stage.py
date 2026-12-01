@@ -175,7 +175,7 @@ def column_position(shape, crossing, dimensions):
     """5-3。符号付きの片寄りを寸法の端と輪郭で照合する。"""
     center, grid = shape["芯_mm"], crossing["位置_mm"]
     measured = [round(a - b, 4) for a, b in zip(center, grid)]
-    offset, refs, sources, evidence, wrong = [], [], {}, {}, False
+    offset, refs, sources, evidence, checks = [], [], {}, {}, {}
     for i, axis in enumerate(planar.AXES):
         low, high = sorted((grid[i], center[i]))
         along = [
@@ -195,18 +195,20 @@ def column_position(shape, crossing, dimensions):
         sources[axis] = "文字" if readings else "線"
         evidence[axis] = [dict(d) for d in along]
         refs.extend(d["記録"] for d in along)
-        if len(readings) > 1 or any(
+        conflict = len(readings) > 1 or any(
             abs(n - abs(measured[i])) > geometry.TOLERANCE_MM for n in readings
-        ):
-            wrong = True
+        )
+        checks[axis] = "不明" if conflict else "確定" if readings else "仮"
         offset.append(
             math.copysign(next(iter(readings)), measured[i]) if len(readings) == 1 else measured[i]
         )
+    wrong = "不明" in checks.values()
     values = {
         "片寄り_mm": offset if not wrong else None,
         "線の片寄り_mm": measured,
         "片寄りの出どころ": sources,
         "片寄りの根拠": evidence,
+        "片寄りの軸別の状態": checks,
         "向き_deg": shape["向き_deg"],
         "位置_mm": [round(b + a, 4) for a, b in zip(offset, grid)] if not wrong else None,
     }
@@ -714,12 +716,17 @@ def _support_record(draft, answers):
                 and previous
                 and previous.get("単位") == "mm"
                 and isinstance(previous.get("照合した寸法"), dict)
-                and all(previous["照合した寸法"].get(axis) == value["片寄りの根拠"][axis]
-                        for axis in planar.AXES if value["片寄りの根拠"][axis])
+                and all(value["片寄りの根拠"][axis]
+                        and previous["照合した寸法"].get(axis) == value["片寄りの根拠"][axis]
+                        for axis in planar.AXES)
                 and all(
                     type(proposed.get(axis)) in (int, float)
                     and math.isfinite(proposed[axis])
                     and abs(proposed[axis] - value["線の片寄り_mm"][i]) <= geometry.TOLERANCE_MM
+                    and any(
+                        abs(proposed[axis] - math.copysign(witness["寸法_mm"], value["線の片寄り_mm"][i]))
+                        <= geometry.TOLERANCE_MM for witness in value["片寄りの根拠"][axis]
+                    )
                     for i, axis in enumerate(planar.AXES)
                 )
             ):
@@ -727,6 +734,7 @@ def _support_record(draft, answers):
                 value.update(
                     {
                         "片寄り_mm": shift,
+                        "片寄りの軸別の状態": dict.fromkeys(planar.AXES, "確定"),
                         "位置_mm": [x + d for x, d in zip(crossing["位置_mm"], shift)],
                     }
                 )
