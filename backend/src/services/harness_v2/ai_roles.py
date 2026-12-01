@@ -21,11 +21,12 @@ import asyncio
 import io
 import json
 import time
+from threading import Lock
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from src.services.ai_spend import CostLimitReached, rate_for
 from src.services.ai_usage_budget import Usage, rated_cost
@@ -89,6 +90,9 @@ def _schema(qid: str) -> dict[str, Any]:
             "required": ["通り芯", "両側"]}
         return {"type": "object", "properties": {"境": {"type": "array", "items": item}, "根拠": {"type": "string"}},
                 "required": list(q["answer"])}
+    if qid == "Q7":
+        return _object_schema({"答え": {"type": "string", "enum": q["choices"]},
+                               "根拠": {"type": "string"}})
     if qid == "Q6":
         text = {"type": "string"}
         optional = {"type": ["string", "null"]}
@@ -261,7 +265,8 @@ class AiLedger:
             return None, False
         self.last_usage = None
         started = time.monotonic()
-        result = await service.analyze_with_prompt(image, system, user, use_pro=use_pro, response_schema=_schema(qid),
+        answer_type = (tags.get("元の型") or "Q2") if qid == "Q11" else qid
+        result = await service.analyze_with_prompt(image, system, user, use_pro=use_pro, response_schema=_schema(answer_type),
                                                    mime_type="image/png")
         entry.update({"秒": round(time.monotonic() - started, 1), **(self.last_usage or {"使用量": None, "米ドル": None}),
                       "モデル": (result or {}).get("model_used") or (self.last_usage or {}).get("モデル")})
@@ -275,7 +280,7 @@ class AiLedger:
             self.calls.append(entry)
             return None, (result or {}).get("error_code") in SHAPE_ERRORS
         answer = {k: v for k, v in result.items() if k not in ("success", "raw_response", "model_used", "model_fallback")}
-        problem = shape_problem(qid, answer, literal)
+        problem = shape_problem(answer_type, answer, literal)
         if problem:   # 送れたが形が壊れた答え（失敗に数える・答えは捨てずに台帳へ）
             self.failures_in_row += 1
             entry.update({"理由": f"形の検査が通らない: {problem}", "壊れた答え": answer})
@@ -411,3 +416,47 @@ def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役�
 
     reviewer.checks_shape = True
     return reviewer
+
+
+
+def q7_image(page_image, size_pt, bounds, overlays):
+    """図の紙面から符号の周りを切り出し、二組を赤と青で重ねる。"""
+    sx, sy = (px / pt for px, pt in zip(page_image.size, size_pt))
+    x, y, u, v = bounds
+    clip = (max(0, round(x * sx)), max(0, round(y * sy)),
+            min(page_image.width, round(u * sx)), min(page_image.height, round(v * sy)))
+    if clip[0] >= clip[2] or clip[1] >= clip[3]:
+        raise ValueError("符号の切り出し範囲がありません")
+    image = page_image.crop(clip).convert("RGB")
+    draw = ImageDraw.Draw(image)
+    colours = {"赤": "red", "青": "blue"}
+    for layer in overlays:
+        for ends in layer["線_紙pt"]:
+            points = [(px * sx - clip[0], py * sy - clip[1]) for px, py in ends]
+            draw.line(points, fill=colours[layer["色"]], width=2)
+    image.thumbnail((CROP_LONG_SIDE, CROP_LONG_SIDE), Image.Resampling.LANCZOS)
+    return _png(image)
+
+
+def make_symbol_judge(service, ledger, render, sizes, use_pro=True):
+    """符号を結ぶ判断役。図を描けない時は、問いを保留して続ける。"""
+    system = system_prompt("判断する役")
+    lock = Lock()
+
+    def judge(request):
+        page = request["頁"]
+        qid = request["型"]
+        try:
+            image = q7_image(render(page), sizes[page], request["切り出し_紙pt"], request["重ねる線"])
+        except (KeyError, ValueError, OSError) as error:
+            with lock:
+                ledger.calls.append({"型": qid, "頁": page, "番号": request["番号"],
+                                     "成功": False, "呼ばなかった": True, "理由": str(error)})
+            return {"答え": "不明", "根拠": "切り出しを表示できない"}
+        with lock:
+            answer = _run(ledger.ask(service, qid, page, image, system, request["問い"], use_pro,
+                                     number=request["番号"], origin="Q7" if qid == "Q11" else None))
+        return answer or {"答え": "不明", "根拠": "判定の答えが得られない"}
+
+    judge.checks_shape = True
+    return judge

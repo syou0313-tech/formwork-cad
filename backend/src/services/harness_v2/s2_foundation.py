@@ -219,7 +219,8 @@ def _read_figure(figure, page, role, reader, answers):
     usable = role.get("読む") and role.get("役目") in POSITION_ROLES and figure.get("数量に使う", True)
     read = grid.read_grids(figure, page, reader, answers=answers) if usable else {"groups": {}, "grids": [], "records": [], "questions": [], "ai": []}
     spans = spacing.read_spacings(figure, read, page, answers=answers) if read["groups"] else {"spacings": [], "records": [], "questions": []}
-    return {"figure": figure, "page": page, "role": role.get("役目"), "grids": read, "spacings": spans, "棟": role.get("棟")}
+    return {"figure": figure, "page": page, "role": role.get("役目"), "grids": read, "spacings": spans, "棟": role.get("棟"),
+            "階の対応": role.get("階の対応", [])}
 
 
 def _trusted(item):
@@ -443,6 +444,18 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         questions.extend(output["questions"])
     records.extend({**r, "段": "S2"} for r in legend["棚"])
     held = hold_figures(all_items, roles, coordinate["figures"], ranges["figures"], zone, questions)
+    handoff_records = {r["番号"]: r for r in held["records"]}
+    for number, ready in held["渡す図"].items():
+        axes = ready["建物の座標"]["軸"]
+        lines = {}
+        for axis, entry in axes.items():
+            series = entry["系"]
+            positions = coordinate["building"][axis, series]["位置"]
+            lines[axis] = {name: positions[name]["位置"] for name in entry["使った通り芯"]
+                           if positions[name]["状態"] == "確定"}
+            handoff_records[f"{number}-foundation"]["頼った値"].append(
+                f"S2-building-{axis}-{series or 'name'}")
+        ready["通り芯_mm"] = lines
     records.extend(held["records"])
     questions.extend(held["questions"])
     questions = list({q["番号"]: q for q in questions}.values())

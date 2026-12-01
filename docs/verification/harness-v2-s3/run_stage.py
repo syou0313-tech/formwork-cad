@@ -8,7 +8,7 @@ from pathlib import Path
 
 from src.services.harness_v2 import s0_intake as s0
 from src.services.harness_v2 import s1_page_roles as s1
-from src.services.harness_v2 import s2_foundation, s3_stage
+from src.services.harness_v2 import s2_foundation, s3_stage, s4_stage
 
 
 def read_json(directory, name):
@@ -24,7 +24,7 @@ def read_records(directory):
     ]
 
 
-def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
+def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previous_gate=None):
     truth = s0.load_truth(args.truth)
     content = args.pdf.read_bytes()
     if hashlib.sha256(content).hexdigest() != truth["source_sha256"]:
@@ -59,6 +59,7 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
             judge=judge,
             reviewer=reviewer,
             answers=answers,
+            previous_gate=previous_gate,
         )
         forwarded = {
             key: result[key]
@@ -87,17 +88,30 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
             for r in read_records(args.foundation)
             if r.get("段") == "S2" and r.get("仮置き")
         )
-        result = s3_stage.run_stage(
-            truth,
-            roles,
-            prior,
-            raw,
-            shelves=shelves,
-            reader=reader,
-            judge=judge,
-            reviewer=reviewer,
-            answers=answers,
-        )
+        if args.stage == "lists":
+            result = s3_stage.run_stage(
+                truth, roles, prior, raw, shelves=shelves,
+                reader=reader, judge=judge, reviewer=reviewer, answers=answers,
+                previous_gate=previous_gate,
+            )
+            list_handoff = {key: result[key] for key in ("gate", "断面", "既定の部材", "帳票の段別測定")}
+            list_handoff["原本の指紋"] = truth["source_sha256"]
+            (args.out / "lists.json").write_text(
+                json.dumps(list_handoff, ensure_ascii=False), encoding="utf-8")
+            (args.out / "shelves.json").write_text(
+                json.dumps(result["棚"], ensure_ascii=False), encoding="utf-8")
+        else:
+            lists = read_json(args.lists, "lists.json")
+            if lists["原本の指紋"] != truth["source_sha256"]:
+                raise ValueError("リストの記録が受付に対応しません")
+            result = s4_stage.run_stage(
+                truth, roles, prior, lists, raw, shelves=read_json(args.lists, "shelves.json"),
+                judge=judge, reviewer=reviewer, answers=answers, previous_gate=previous_gate,
+                prior_records=upstream + read_records(args.foundation) + read_records(args.lists),
+            )
+            for key in ("符号", "スパン", "棚", "流し直し"):
+                (args.out / f"{key}.json").write_text(
+                    json.dumps(result[key], ensure_ascii=False), encoding="utf-8")
     with (args.out / "records.jsonl").open("w", encoding="utf-8") as stream:
         for record in result["records"]:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -136,17 +150,24 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["foundation", "lists"])
+    parser.add_argument("stage", choices=["foundation", "lists", "symbols"])
     parser.add_argument("pdf", type=Path)
     parser.add_argument("truth", type=Path)
     parser.add_argument("roles", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--foundation", type=Path)
+    parser.add_argument("--lists", type=Path)
+    parser.add_argument("--answers", type=Path)
+    parser.add_argument("--previous-gate", type=Path)
     args = parser.parse_args()
-    if args.stage == "lists" and args.foundation is None:
-        parser.error("リストの読取には土台の記録を指定してください")
+    if args.stage in ("lists", "symbols") and args.foundation is None:
+        parser.error("読取には土台の記録を指定してください")
+    if args.stage == "symbols" and args.lists is None:
+        parser.error("符号の読取にはリストの記録を指定してください")
     args.out.mkdir(parents=True, exist_ok=True)
-    return measure(args)
+    answers = json.loads(args.answers.read_text(encoding="utf-8")) if args.answers else None
+    previous_gate = json.loads(args.previous_gate.read_text(encoding="utf-8")) if args.previous_gate else None
+    return measure(args, answers=answers, previous_gate=previous_gate)
 
 
 if __name__ == "__main__":

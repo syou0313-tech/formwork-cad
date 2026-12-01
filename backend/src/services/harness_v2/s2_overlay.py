@@ -332,7 +332,9 @@ def place_figure(item: dict[str, Any], building: dict[tuple[str, str], Any], axe
     codes = _codes(fig, grid_series)
     if codes:
         shelf = s0.shelf_record(f"{number}-place-codes", f"{label}をどの部材の図かで結ぶ符号",
-                                {"符号": codes, "重ねた軸": sorted(partial)}, "S2 の 2-5", CODE_STEP,
+                                {"符号": codes, "重ねた軸": sorted(partial), "図": number,
+                                 "棟": item.get("棟"), "床の階": next(iter(item.get("階の対応", [])), {}).get("床の階")
+                                 if len(item.get("階の対応", [])) == 1 else None}, "S2 の 2-5", CODE_STEP,
                                 "通り芯で重ならない図は、図の中の符号で、どの部材の図かを結ぶ（D23・符号の位置は S4）",
                                 f"2-5 の通常でない時: {reasons}。図の中の符号 {'・'.join(codes)} を棚に置き、"
                                 f"{CODE_STEP} で同じ符号の部材に結ぶ", page, fig.get("bbox_pt"),
