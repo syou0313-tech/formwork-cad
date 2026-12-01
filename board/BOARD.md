@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-02 02:25:05　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: running・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: empty
+最終確認: 2026-12-02 02:30:04　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: empty・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S1-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3・T-V2-THIN・T-CLEAN1・T-THIN-REAL・T-V2-P7・T-V2-P8・T-V2-P9・T-V2-P10・T-V2-P11・T-V2-E2E1・T-V2-E2E1B・T-V2-PRE2・T-V2-PRE5・T-V2-PRE4・T-V2-WIRE・T-V2-AIPORT1・T-V2-REALFIX1・T-V2-FLOW1・T-V2-FLOW2・T-V2-FLOW1B・T-V2-FLOW3・T-V2-FLOW2B・T-V2-REAL1・T-V2-PRE1・T-V2-PRE3・T-V2-PRE6A・T-V2-PRE6B・T-V2-AIPORT1-A・T-V2-PRE9・T-V2-PRE10・T-V2-PRE11・T-V2-C7・T-V2-PRE13・T-V2-C8・T-V2-C9・T-V2-C7-A・T-V2-C7F・T-V2-C8-A・T-V2-PRE15 | T-V2-FLOW4・T-V2-C8F・T-V2-C9-A | T-R1・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-END・T-V2-END-A・T-V2-E2E2・T-V2-E2E3・T-V2-AIPORT2・T-V2-FIX1・T-V2-FIX1-A・T-V2-FIX2・T-V2-FIX2-A・T-V2-FLOW5・T-V2-AIFIX1・T-V2-AIFIX1-A・T-V2-C10・T-V2-C11・T-V2-FLOW6・T-V2-C9F・T-V2-C10-A・T-V2-C10F・T-V2-C11-A・T-V2-C11F・T-V2-PERF1 |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S1-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3・T-V2-THIN・T-CLEAN1・T-THIN-REAL・T-V2-P7・T-V2-P8・T-V2-P9・T-V2-P10・T-V2-P11・T-V2-E2E1・T-V2-E2E1B・T-V2-PRE2・T-V2-PRE5・T-V2-PRE4・T-V2-WIRE・T-V2-AIPORT1・T-V2-REALFIX1・T-V2-FLOW1・T-V2-FLOW2・T-V2-FLOW1B・T-V2-FLOW3・T-V2-FLOW2B・T-V2-REAL1・T-V2-PRE1・T-V2-PRE3・T-V2-PRE6A・T-V2-PRE6B・T-V2-AIPORT1-A・T-V2-PRE9・T-V2-PRE10・T-V2-FLOW4・T-V2-PRE11・T-V2-C7・T-V2-PRE13・T-V2-C8・T-V2-C9・T-V2-C7-A・T-V2-C7F・T-V2-C8-A・T-V2-C9-A・T-V2-PRE15 | T-V2-FLOW5・T-V2-C8F・T-V2-PERF1 | T-R1・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-END・T-V2-END-A・T-V2-E2E2・T-V2-E2E3・T-V2-AIPORT2・T-V2-FIX1・T-V2-FIX1-A・T-V2-FIX2・T-V2-FIX2-A・T-V2-AIFIX1・T-V2-AIFIX1-A・T-V2-C10・T-V2-C11・T-V2-FLOW6・T-V2-C9F・T-V2-C10-A・T-V2-C10F・T-V2-C11-A・T-V2-C11F・T-V2-PRE16・T-V2-FLOW4B |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20・T-M1 | ― | T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
@@ -30,7 +30,7 @@
 | T-V2-PRE11 | P0 | formwork-v2prep | done | 下調べ（読むのと新しい試験だけ）: AI を呼ぶ口の監査（T-V2-AIPORT1-A）の指摘 3〜15 番を再現する試験と、直しの案 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE11.md／枝 codex/v2-prep の先端  |
 | T-V2-PRE13 | P0 | formwork-v2prep | done | 下調べ（読むのと新しい試験だけ）: 土台の段の凡例・注記で、AI を呼ぶ回数（Q13 1,499 回・Q15 1,213 回）と人への問い（2,599 件）が多い原因と、設計書の呼ぶ条件・束ね方に照らした直しの案 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE13.md／枝 codex/v2-prep の先端  |
 | T-V2-PRE15 | P0 | formwork-v2prep | done | 通し役: 開発用の人の答えを、リストの表の役目・境界（棟 B で 668 符号が待っている）に足し、答えで断面が決まる流れを実図面で確かめる | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE15.md／枝 codex/v2-prep の先端  |
-| T-V2-PERF1 | P0 | formwork-v2prep | ready | 通し役: 実図面の流し直しが遅い原因を測り（棟 B は 1 段 3〜5 分・メモリ 7 GB）、出力を変えずに速くする直しを差分ファイルで用意する | T-V2-FLOW4 | ― |  |
+| T-V2-PERF1 | P0 | formwork-v2prep | assigned | 通し役: 実図面の流し直しが遅い原因を測り（棟 B は 1 段 3〜5 分・メモリ 7 GB）、出力を変えずに速くする直しを差分ファイルで用意する | T-V2-FLOW4 | ― |  |
 | T-V2-P10 | P0 | formwork-ahead1 | done | 先回り（Codex）: S10 の、独りで試験できる部品を別の枝で先に作る | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P10.md／枝 codex/ahead1 の先端 693 |
 | T-V2-E2E2 | P0 | formwork-v2prep | ready | 通し役: つなぐ部品と通しの道具を S8 まで広げて 2 棟を流す（代役の AI） | T-V2-E2E1, T-V2-S8 | ― |  |
 | T-V2-E2E3 | P0 | formwork-v2prep | ready | 通し役: つなぐ部品と通しの道具を S11（帳票まで） まで広げて 2 棟を流す（代役の AI） | T-V2-E2E2, T-V2-P11, T-V2-S11 | ― |  |
@@ -47,6 +47,7 @@
 | T-V2-C7F | P0 | formwork-ahead1 | done | 先回り 2 周目（Codex）: S7（高さ）の段の入口の、監査の指摘を自分の枝で直す | T-V2-C7-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C7F.md／枝 codex/ahead1 の先端 e0f |
 | T-V2-C9 | P0 | formwork-ahead1 | done | 先回り 2 周目（Codex）: S9（検算）の段の入口を新しいファイルで作り、保存済みの実図面の記録で流す | T-V2-C8 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C9.md／枝 codex/ahead1 の先端 89d2 |
 | T-V2-C8F | P0 | formwork-ahead1 | assigned | 先回り 2 周目（Codex）: S8（突き合わせ）の段の入口の、監査の指摘を自分の枝で直す | T-V2-C8-A | ― |  |
+| T-V2-PRE16 | P0 | formwork-ahead1 | ready | 下調べ（読むのと新しい試験だけ）: 符号の段（S4）の 2 回目 — 引出線の取り過ぎと、幅が合う対が候補に無い符号の原因を原図で確かめ、再現の試験と直しの案を用意する | T-V2-FLOW4 | ― |  |
 | T-V2-C10 | P0 | formwork-ahead1 | ready | 先回り 2 周目（Codex）: S10（人への質問）の段の入口を新しいファイルで作り、保存済みの実図面の記録で流す | T-V2-C9 | ― |  |
 | T-V2-C9F | P0 | formwork-ahead1 | ready | 先回り 2 周目（Codex）: S9（検算）の段の入口の、監査の指摘を自分の枝で直す | T-V2-C9-A | ― |  |
 | T-V2-C11 | P0 | formwork-ahead1 | ready | 先回り 2 周目（Codex）: S11（計算と帳票）の段の入口を新しいファイルで作り、保存済みの実図面の記録で流す | T-V2-C10 | ― |  |
@@ -54,7 +55,7 @@
 | T-V2-C11F | P0 | formwork-ahead1 | ready | 先回り 2 周目（Codex）: S11（計算と帳票）の段の入口の、監査の指摘を自分の枝で直す | T-V2-C11-A | ― |  |
 | T-V2-C7-A | P0 | formwork-audit | done | 監査役（Codex）: 先回りが作った S7（高さ）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C7 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-C7-A.md／枝 codex/audit の先端 ad65 |
 | T-V2-C8-A | P0 | formwork-audit | done | 監査役（Codex）: 先回りが作った S8（突き合わせ）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C8 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-C8-A.md／枝 codex/audit の先端 ad65 |
-| T-V2-C9-A | P0 | formwork-audit | assigned | 監査役（Codex）: 先回りが作った S9（検算）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C9 | ― |  |
+| T-V2-C9-A | P0 | formwork-audit | done | 監査役（Codex）: 先回りが作った S9（検算）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C9 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-C9-A.md／枝 codex/audit の先端 ad65 |
 | T-V2-C10-A | P0 | formwork-audit | ready | 監査役（Codex）: 先回りが作った S10（人への質問）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C10 | ― |  |
 | T-V2-C11-A | P0 | formwork-audit | ready | 監査役（Codex）: 先回りが作った S11（計算と帳票）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C11 | ― |  |
 | T-P0-clean | P0 | trunk | done | 順 0 の片付け：旧版 206 件の削除 | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh deleted206 → 削除候補 206 件のうち main に残る物 11 件 |
@@ -83,15 +84,16 @@
 | T-V2-FLOW2B | P0 | formwork-sol | done | 上流から順に 2 の 2 回目: リスト — 読まれていない表を読み、階ごとの断面を分け、通り芯の名前を部材の符号から外す | T-V2-FLOW3 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-FLOW2B.md／枝 feat/wall-bands の先端  |
 | T-V2-AIPORT1-A | P0 | formwork-audit | done | 監査役（Codex）: AI を呼ぶ口と答えの受け取り（T-V2-AIPORT1・T-V2-REALFIX1 で作ったコード）を設計書と照らして読む | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-AIPORT1-A.md／枝 codex/audit の先端 |
 | T-V2-S5-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S5 で作ったコードを設計書と照らして読む | T-V2-S5 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S5-A.md／枝 codex/audit の先端 ad65 |
-| T-V2-FLOW4 | P0 | formwork-sol | assigned | 上流から順に 4: 符号（S4）— 破線の線片を 1 本につないでから、符号を梁の線の対に結び、決まらない物は設計書の形で束ねて次の段へ渡す | T-V2-FLOW2B | ― |  |
-| T-V2-FLOW5 | P0 | formwork-sol | ready | 上流から順に 5: 支え（S5）— 線と符号が決まった梁の両端に支えが付くようにする | T-V2-FLOW4 | ― |  |
+| T-V2-FLOW4 | P0 | formwork-sol | done | 上流から順に 4: 符号（S4）— 破線の線片を 1 本につないでから、符号を梁の線の対に結び、決まらない物は設計書の形で束ねて次の段へ渡す | T-V2-FLOW2B | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-FLOW4.md／枝 feat/wall-bands の先端 9 |
+| T-V2-FLOW5 | P0 | formwork-sol | assigned | 上流から順に 5: 支え（S5）— 線と符号が決まった梁の両端に支えが付くようにする | T-V2-FLOW4 | ― |  |
 | T-V2-FLOW6 | P0 | formwork-sol | ready | 上流から順に 6: 土台の凡例と注記（S2）— AI を呼ぶ条件と人への問いを設計書どおりにする。リストの段（S3）の人の答えの受け口も直す | T-V2-FLOW5 | ― |  |
+| T-V2-FLOW4B | P0 | formwork-sol | ready | 上流から順に 4 の 2 回目: 符号（S4）— 引出線の取り過ぎを直し、幅が合う対がある符号はその対に結ばれるようにする | T-V2-FLOW6, T-V2-PRE16 | ― |  |
 | T-V2-S6 | P0 | formwork-sol | done | 読取のハーネス v2: S6 部材の形（梁 → 床 → 壁） | T-V2-S5, T-V2-S5-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S6.md／枝 feat/wall-bands の先端 8e4e |
 | T-CLEAN1 | P0 | formwork-sol | done | 毎回読まれる AGENTS.md と HANDOFF.md の現在地を v2 に合わせる（古い情報で動かないように） | T-V2-S2 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-CLEAN1.md／枝 feat/wall-bands の先端 1a9 |
 | T-V2-AIFIX1 | P0 | formwork-sol | ready | 読取のハーネス v2: AI を呼ぶ口の直し（監査 T-V2-AIPORT1-A の 直す 15 件） | T-V2-AIPORT1-A, T-V2-FLOW6 | ― |  |
 | T-V2-AIFIX1-A | P0 | formwork-audit | ready | 監査役（Codex）: AI を呼ぶ口の直し（T-V2-AIFIX1）で、監査 T-V2-AIPORT1-A の指摘が本当に直ったかを確かめる | T-V2-AIFIX1 | ― |  |
 | T-V2-S6-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S6 で作ったコードを設計書と照らして読む | T-V2-S6 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S6-A.md／枝 codex/audit の先端 ad65 |
-| T-V2-S7 | P0 | formwork-sol | ready | 読取のハーネス v2: S7 高さ | T-V2-S6, T-V2-S6-A, T-V2-FLOW3, T-V2-FLOW2B, T-V2-FLOW4, T-V2-FLOW5, T-V2-AIFIX1, T-V2-FLOW6 | ― |  |
+| T-V2-S7 | P0 | formwork-sol | ready | 読取のハーネス v2: S7 高さ | T-V2-S6, T-V2-S6-A, T-V2-FLOW3, T-V2-FLOW2B, T-V2-FLOW4, T-V2-FLOW5, T-V2-AIFIX1, T-V2-FLOW6, T-V2-FLOW4B | ― |  |
 | T-V2-S7-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S7 で作ったコードを設計書と照らして読む | T-V2-S7 | ― |  |
 | T-V2-S8 | P0 | formwork-sol | ready | 読取のハーネス v2: S8 突き合わせ | T-V2-S7, T-V2-S7-A | ― |  |
 | T-V2-S8-A | P0 | formwork-audit | ready | 監査役（Codex）: T-V2-S8 で作ったコードを設計書と照らして読む | T-V2-S8 | ― |  |
@@ -177,7 +179,7 @@
 
 ## 渡さなかった理由
 
+- formwork-audit: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-S7-A, T-V2-S8-A, T-V2-S9-A, T-V2-S10-A, T-V2-S11-A, T-V2-END-A, T-V2-FIX1-A, T-V2-FIX2-A, T-V2-AIFIX1-A, T-V2-C10-A, T-V2-C11-A）
 - formwork-guard: halt のため渡さない
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
-- formwork-v2prep: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-E2E2, T-V2-E2E3, T-V2-PERF1）
 - trunk: 幹のループが止まっている（PAUSED/STOP/未稼働）
