@@ -2532,7 +2532,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S8",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2541,7 +2541,9 @@
    "prev_audit": [
     "T-V2-S7-A"
    ],
-   "lane_orig": "trunk"
+   "lane_orig": "trunk",
+   "queue_file": "23-T-V2-S8.md",
+   "assigned_at": "2026-12-02 06:38:01"
   },
   {
    "id": "T-V2-S9",
@@ -2969,7 +2971,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.20518,
@@ -2979,7 +2981,9 @@
    ],
    "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
    "queue_file": "15-T-V2-S7-A.md",
-   "assigned_at": "2026-12-02 06:35:01"
+   "assigned_at": "2026-12-02 06:35:01",
+   "done_at": "2026-12-02 06:38:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S7-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S7-A → T-V2-S7-A は済: 判定 直す（22 件）・指摘 22 件に全部ファイル:行と手の番号"
   },
   {
    "id": "T-V2-S8-A",
