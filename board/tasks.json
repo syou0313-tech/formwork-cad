@@ -3394,7 +3394,7 @@
    "id": "T-V2-P7",
    "order": 0.68,
    "deps": [],
-   "status": "assigned",
+   "status": "done",
    "title": "先回り（Codex）: S7（高さ）の、独りで試験できる部品を別の枝で先に作る",
    "steps": [
     "(0) 自分の枝に作業の枝の最新を取り込む（git merge --no-edit feat/wall-bands。自分の枝だけにあるファイルの試験が落ちたら自分の枝で直す）",
@@ -3414,7 +3414,9 @@
    ],
    "added": "2026-12-01 23 時台 ホームの会話（S7 は上流の直しの後に始まるので、空いている先回りの担当で先に部品を作る）",
    "queue_file": "12-T-V2-P7.md",
-   "assigned_at": "2026-12-01 23:56:03"
+   "assigned_at": "2026-12-01 23:56:03",
+   "done_at": "2026-12-02 00:07:05",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P7.md／枝 codex/ahead1 の先端 21c1bad9d／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P7 → commit 21c1bad9d は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 806 passed, 7 xfailed, 1 warning in 17.28s"
   },
   {
    "id": "T-V2-P8",
