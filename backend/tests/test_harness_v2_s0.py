@@ -1529,29 +1529,19 @@ def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(
 
 
 # ---------------------------------------------------------------- 0-4c・0-8 分け方の結果を形で・割りすぎは保留・仮原点（監査 T-V2-S0c-A 13）
-def test_oversplit_page_holds_every_line_figure_including_titled_ones():
-    # caution 0-4c「線の図の数が図名の数を大きく超えたら割りすぎとして止める」: 図名の付いた図 A（寸法の対と表記で 1/100 に
-    # 決まる図）も、割りすぎの頁では縮尺を確定にしない。0-5 で出た比は捨てずに「保留前の決定」に残す
+def test_oversplit_page_holds_only_figures_without_independent_boundary_evidence():
     raw, figures = _mixed_page(oversplit=True)
+    # F has a title, but without its own corroborating dimensions it still needs a boundary answer.
+    figures[5]["title"] = "A-A断面図"
     page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
     assert page["oversplit"] is True
     by_index = {f["index"]: f for f in page["figures"]}
-    assert all(f["decision"]["state"] == "不明" for f in page["figures"])
-    assert all("割りすぎ" in f["分け方の保留"] for f in page["figures"])
-    a = by_index[1]
-    assert a["title"] == "1階伏図" and a["decision"]["mm_per_pt"] is None
-    assert a["decision"]["保留前の決定"]["state"] == "確定"
-    assert a["decision"]["保留前の決定"]["mm_per_pt"] == pytest.approx(100 * PT_MM, rel=0.03)
-    # 後回しは全部の道に保留の理由（D69）。② ③ でほかの図から決め直さない
-    assert all(set(f["deferred"]["道ごとの理由"]) == set(s0.ROUTES) for f in page["figures"])
-    assert all("割りすぎ" in r for f in page["figures"] for r in f["deferred"]["道ごとの理由"].values())
-    assert all(f["decision"].get("route") in (None, "寸法の対") and f["decision"]["state"] != "確定" for f in page["figures"])
-    # 割りすぎでない頁（同じ図・F と G に図名）は A が決まる（保留は割りすぎの頁だけ）
-    raw, figures = _mixed_page()
-    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
-    assert page["oversplit"] is False
-    a = next(f for f in page["figures"] if f["index"] == 1)
-    assert a["decision"]["state"] == "確定" and a["分け方の保留"] is None
+    verified = by_index.pop(1)
+    assert verified["decision"]["state"] == "確定" and verified["分け方の保留"] is None
+    assert verified["check"]["result"] == "合う"
+    assert all(f["decision"]["state"] == "不明" and "割りすぎ" in f["分け方の保留"] for f in by_index.values())
+    assert all(set(f["deferred"]["道ごとの理由"]) == set(s0.ROUTES) for f in by_index.values())
+    assert all("割りすぎ" in r for f in by_index.values() for r in f["deferred"]["道ごとの理由"].values())
 
 
 def test_run_document_tries_the_design_order_by_default_and_keeps_the_split_as_data(tmp_path, monkeypatch):
@@ -1599,7 +1589,7 @@ def test_run_document_whole_page_split_is_provisional(tmp_path, monkeypatch):
 
 
 def test_run_document_records_the_oversplit_hold_and_its_gate_cause(tmp_path, monkeypatch):
-    # 割りすぎの頁: 図名の付いた図も保留にし、記録と門の原因の候補に残す（黙って確定にしない）
+    # 頁に警報を残し、図の検算が成立した図だけを保留の数から外す。
     raw, figures = _mixed_page(oversplit=True)
     regions = [{**f, "how": "すき間"} for f in figures]
     monkeypatch.setattr(s0_split, "split_page", lambda _raw: {"regions": regions, "how": "すき間と図名", "reason": None,
@@ -1609,13 +1599,14 @@ def test_run_document_records_the_oversplit_hold_and_its_gate_cause(tmp_path, mo
     content = _pdf(_plan_page, pages=1)
     result = s0.run_document("plan.pdf", content, out_dir=tmp_path)
     page = result["truth"]["pages"][0]
-    assert page["split"]["結果"] == "割りすぎ" and page["split"]["保留した図"] == len(page["figures"]) == 5
-    assert result["summary"]["decided"] == 0 and result["summary"]["split_held_figures"] == 5
-    assert all(f["分け方"]["保留"] and f["state"] != "確定" for f in page["figures"])
+    assert page["split"]["結果"] == "割りすぎ" and page["split"]["保留した図"] == 4
+    assert len(page["figures"]) == 5
+    assert result["summary"]["decided"] == 1 and result["summary"]["split_held_figures"] == 4
+    assert all(bool(f["分け方"]["保留"]) == (f["state"] != "確定") for f in page["figures"])
     record = next(r for r in result["records"] if r["番号"].endswith("-p1-split"))
     assert record["状態"] == "仮" and "割りすぎ" in record["理由"] and "保留" in record["理由"]
     causes = dict(result["summary"]["gate"]["原因の候補"])
-    assert causes.get("割りすぎの頁で縮尺を保留した（S1 の 1-3 で分け方を確かめる）") == 5
+    assert causes.get("割りすぎの頁で縮尺を保留した（S1 の 1-3 で分け方を確かめる）") == 4
 
 
 def test_figure_detection_is_used_only_when_chosen(tmp_path):
@@ -1764,3 +1755,28 @@ def test_scale_gate_rejects_three_fields_without_a_comparison_record():
               "route": "寸法の対", "basis": "寸法の対と表記"}
     gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [figure]}])
     assert gate["比べの記録の無い確定"] == ["f1"]
+
+
+def test_svg_dash_style_and_pattern_survive_real_size_conversion(tmp_path):
+    svg = tmp_path / "drawing.svg"
+    svg.write_text(
+        '<svg viewBox="0 0 100 100"><g style="stroke-dasharray: 2,1">'
+        '<path stroke="#000" d="M 10 10 L 30 10"/>'
+        '<path stroke="#000" style="stroke-dasharray:none" d="M 10 20 L 30 20"/>'
+        '</g></svg>', encoding="utf-8",
+    )
+    raw = s0.scan_page_svg(svg, 1)
+    actual = s0.to_actual(raw, None, 20)
+    assert [line[5] for line in actual["lines"]] == [True, False]
+    assert actual["line_styles"] == [{"線の番号": 0, "種類": "破線", "模様_紙pt": [2.0, 1.0]}]
+
+
+def test_repeated_short_strokes_preserve_visible_dash_evidence_without_joining():
+    raw = s0.PageRaw(page=1, size=(120, 100))
+    for y, starts in ((20, [10, 13, 16, 19, 22]), (40, [10, 13, 19, 28, 39])):
+        raw.segments.extend((x, y, x + 2, y, 0.2, False, "#000") for x in starts)
+    actual = s0.to_actual(raw, None, 20)
+    assert len(actual["lines"]) == 10
+    assert [line[5] for line in actual["lines"]] == [True] * 5 + [False] * 5
+    assert [style["線の番号"] for style in actual["line_styles"]] == list(range(5))
+    assert all(style["出どころ"] == "等間隔の線片" for style in actual["line_styles"])

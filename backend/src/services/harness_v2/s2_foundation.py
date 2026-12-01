@@ -53,6 +53,8 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
             state, reason = "対象外", "位置の土台を渡さない図"
         elif not role.get("読む"):
             state, reason, next_q = "不明", "図の役目または階が確定していない", role.get("答え待ち")
+            if open_q.get(next_q, {}).get("種類") == "図の分け方":
+                reason, form = "図の境目または寸法線の所属が確定していない", "I2"
         elif role.get("役目") in PLAN_ROLES and (not role.get("階の対応")
                  or any(not link["支える柱"] for link in role["階の対応"])):
             state, reason = "不明", "床の階か支える柱の階が確定していない"
@@ -346,6 +348,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     roles = handoff["figures"]
     shelves_by_id = {row["番号"]: row for row in shelves}
     questions = [*s1_result.get("questions", []), *handoff["questions"], *scale_questions]
+    boundary_questions = {number: q for number, q in _open(questions).items() if q.get("種類") == "図の分け方"}
     records = list({r["番号"]: r for r in (*upstream_records, *s1_result.get("records", []))}.values())
     actual_state = {r["番号"]: r["状態"] for r in records if r["番号"].endswith("-actual")}
     page_items = []
@@ -355,8 +358,8 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         items = []
         for f in page.get("figures", []):
             f = s1.foundation_scale_input(f, roles.get(f["number"], {}))
-            if actual_state.get(f"{f['number']}-actual") == "仮":
-                f = {**f, "check": {"result": "保留"}}
+            if actual_state.get(f"{f['number']}-actual") == "仮" and f.get("state") == "確定":
+                f = {**f, "check": {**(f.get("check") or {}), "result": "保留"}}
             items.append(_read_figure(f, label, roles.get(f["number"], {}), reader, answers))
         ai_grid_attempts += sum(i["grids"].get("summary", {}).get("AI に聞いた回数", 0) for i in items)
         page_items.append((page, label, items))
@@ -366,9 +369,20 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     for page, label, items in page_items:
         raw = raw_pages.get(page["page"])
         page_input = {**page, "figures": [dict(i["figure"]) for i in items]}
-        rescales = spacing.redecide_page(label, items, table["表"], raw, page_input,
+        wait_for_boundary = {
+            number: boundary_questions[wait] for item in items
+            if (number := item["figure"]["number"])
+            and (wait := roles.get(number, {}).get("答え待ち")) in boundary_questions
+        }
+        scale_items = [i for i in items if i["figure"]["number"] not in wait_for_boundary]
+        rescales = spacing.redecide_page(label, scale_items, table["表"], raw, page_input,
                                         plans=page.get("deferred_groups") or [], shelves=shelves_by_id, require_raw=True)
         rescales["figures"].update(_scale_answers(page_input, raw, rescales, answers))
+        for item in items:
+            figure = item["figure"]
+            if (q := wait_for_boundary.get(figure["number"])) and figure.get("deferred"):
+                rescales["figures"][figure["number"]] = {
+                    "結果": "人に聞く", "問い": q["番号"], "理由": "図の境目を確かめてから実寸を検算する"}
         scale_results.update(rescales["figures"])
         records.extend(rescales["records"])
         questions.extend(rescales["questions"])
@@ -442,7 +456,8 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     heights = levels.height_ledger(height_items, height_texts, floors=selected_floors)
     samples, observations = notes.collect_lines(open_items + [
         {"figure": region, "page": f"p{p['page']}"} for p in pages for region in [*p.get("figures", []), *p.get("blocks", [])]
-        if region.get("kind") == "凡例" and region["number"] not in coordinate["figures"]
+        if (region.get("kind") == "凡例" or region.get("block_kind") == "凡例")
+        and region["number"] not in coordinate["figures"]
     ])
     legend = notes.read_legend(samples, observations, set(symbols), judge, meanings=s1_result.get("synonyms") or [])
     annotations = notes.read_notes(source["annotations"], source["standards"], judge, meanings=s1_result.get("synonyms") or [])

@@ -745,14 +745,15 @@ def test_split_untitled_figures_that_cannot_be_decided_ask_once_per_page():
     assert rec["状態"] == "不明" and rec["確かめ"] == "未" and "頁の役目の問いが先" in rec["理由"]
 
 
-def test_split_untitled_figure_far_from_titled_figures_is_another_figure_provisionally():
-    # 近くに図名の付いた図が無く、どの図とも線がつながらない → 別の図（図名の読み落とし・仮）。問いにしない
+def test_split_untitled_figure_far_from_titled_figures_asks_where_it_belongs():
+    # 近くの別図とのつながりがなく、題が分からない範囲を聞く。
     page = truth_page([fig(1, (50, 50, 300, 300), title="基礎伏図", kind="plan"), fig(2, (700, 500, 1100, 800))])
     out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
     item = out["figures"][1]
-    assert item["題の無い図"] == "別の図（仮）" and item["役目の状態"] == "仮" and not out["questions"]
+    assert item["題の無い図"] == "聞く" and not item["読む"]
+    assert out["questions"][0]["図"] == [page["figures"][1]["number"]]
     rec = next(r for r in out["records"] if r["番号"].endswith("f2-split"))
-    assert rec["状態"] == "仮" and "図名の読み落とし" in rec["理由"]
+    assert rec["状態"] == "不明" and "図名の読み落とし" in rec["理由"]
     # 図が 1 枚だけの頁の題の無い図は、頁の図名の図（監査 T-V2-S1-A 3: 確かめの外に置かない）
     single = s1.split_figures(truth_page([fig(1, (50, 50, 300, 300))]), dict(row("基礎伏図"), 図名="基礎伏図"),
                               "set.pdf", "abcdef123456")

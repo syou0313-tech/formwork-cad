@@ -385,11 +385,11 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
     source = grid.figure_raw(figure)
     if raw is not None and page_truth is not None:
         evidence = s0.dimension_pairs(raw)
-        centers = [((p["text_bbox"][0] + p["text_bbox"][2]) / 2,
-                    (p["text_bbox"][1] + p["text_bbox"][3]) / 2) for p in evidence]
-        owners = s0.page_owners(raw, page_truth, centers)
-        pairs_for_check = [p for i, p in enumerate(evidence)
-                           if owners["points"][i] == number and not owners["tied"]["points"][i]]
+        owners = s0.page_owners(raw, page_truth, s0.dimension_points(evidence))
+        by_owner, held = s0.owned_dimensions(evidence, owners)
+        if held[number]:
+            return ask(f"寸法の数字と線の両端の所属がそろわない対が {held[number]} 本あり、図の境目を先に確かめる")
+        pairs_for_check = by_owner[number]
     else:
         if require_raw:
             return ask("この図の元の紙面座標と所属が未取得なので実寸化を保留")
@@ -461,8 +461,19 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
     plan_of = {p["組"]: p for p in plans}
     linked = {i["figure"]["number"]: with_member_edges(i["figure"]) for i in items}
     peers = [f for f in linked.values() if f.get("部材の線の照合")]
+    figures = {i["figure"]["number"]: i["figure"] for i in items}
+    rechecks = set()
     for item in items:
         figure = linked[item["figure"]["number"]]
+        number = figure["number"]
+        actual = figure.get("check") or {}
+        if figure.get("state") == "確定" and actual.get("result") in ("保留", "戻す"):
+            reason = (f"0-7 の寸法の検算で {actual.get('checked', '不明')} 本のうち "
+                      f"{actual.get('mismatched', '不明')} 本が合わない。縮尺と寸法線を原図で確かめる")
+            results[number] = {"結果": "人に聞く", "理由": reason, "候補": [f"1/{figure['scale_on_page']}"]
+                               if figure.get("scale_on_page") else [], "records": [], "棚": None}
+            rechecks.add(number)
+            continue
         if figure.get("state") == "確定" or not figure.get("deferred"):
             continue
         shelf = (shelves or {}).get(figure.get("棚")) if figure.get("棚") else None
@@ -472,18 +483,32 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
     open_groups: dict[str, list[str]] = defaultdict(list)
     for number, got in results.items():
         if got["結果"] == "人に聞く":
-            figure = next(i["figure"] for i in items if i["figure"].get("number") == number)
-            open_groups[(figure.get("deferred") or {}).get("組") or f"Q-{number}-scale"].append(number)
+            figure = figures[number]
+            group = f"Q-{number}-actual-recheck" if number in rechecks else (
+                (figure.get("deferred") or {}).get("組") or f"Q-{number}-scale")
+            open_groups[group].append(number)
     for group, numbers in open_groups.items():
         plan = plan_of.get(group) or {}
         reasons = "／".join(f"図 {n}: {results[n]['理由']}" for n in numbers)
         candidates = list(dict.fromkeys(list(plan.get("候補") or []) + [c for n in numbers for c in results[n]["候補"]]))
         ask = plan.get("問いの案") or f"{page_label} の図 {'・'.join(numbers)} の縮尺を教えてください（この頁の上で 1/いくつか）"
-        q = question(group, "2-4b", f"{page_label} の図 {'・'.join(numbers)} の縮尺", ask,
-                     f"0-6 で後回しにした図が 2-4b でも決まらない（{reasons}）", candidates,
+        why = reasons if numbers[0] in rechecks else f"0-6 で後回しにした図が 2-4b でも決まらない（{reasons}）"
+        q = question(group, "2-4b", f"{page_label} の図 {'・'.join(numbers)} の縮尺", ask, why, candidates,
                      stops=f"{page_label} の図 {'・'.join(numbers)} に頼る値")
         q["図"] = numbers
+        q["頁"] = raw.page if raw is not None else int(page_label[1:]) if page_label[1:].isdigit() else None
         q["ほかの答え"] = list(plan.get("ほかの答え") or [])
+        if numbers[0] in rechecks:
+            number = numbers[0]
+            figure = figures[number]
+            q["実寸の再確認"] = True
+            failed = grid.record(
+                f"{number}-scale-2-4b", "実寸化で合わなかった寸法線の問い",
+                {"0-7": figure["check"]}, "不明", "線+文字", ["D1", "D9", "D19"],
+                why, page_label, check="通らない",
+                depends=[figure.get("実寸化の記録") or f"{number}-actual"], bbox_pt=figure.get("bbox_pt"))
+            results[number]["records"].append(failed)
+            records.append(failed)
         questions.append(q)
         for n in numbers:
             results[n]["問い"] = group
