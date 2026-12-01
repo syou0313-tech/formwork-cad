@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 11:50:05　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: empty
+最終確認: 2026-12-01 11:55:06　幹: 動いている・formwork-audit: empty・formwork-guard: halt・formwork-test-speed: empty・formwork-v2prep: empty
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S1-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3 | T-V2-S2 | T-R1・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-END・T-V2-END-A |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S1-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3 | T-V2-S2・T-V2-THIN | T-R1・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-END・T-V2-END-A |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20・T-M1 | ― | T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
@@ -54,6 +54,7 @@
 | T-G0 | P1 | trunk | done | 黄金の図の組：構造図と意匠図の図 30〜50 枚に規則で正解を付け、製品の読取を実際の AI で流して 3 つの数を出す | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G0 → 幹の記録 /home/syou/.claude/aut |
 | T-G1 | P1 | trunk | done | 見直し（2026-11-29）: 黄金の図の組で、数量を作っている取込の道も採点する | T-G0 | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-G1 → 幹の記録 /home/syou/.claude/aut |
 | T-V2-P3 | P1 | formwork-v2prep | done | 先回り（Codex）: S3 のリストの読みの部品を別の枝で先に作る（3-1〜3-5） | T-V2-S1 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-P3.md／枝 codex/v2-prep の先端 ccb |
+| T-V2-THIN | P1 | formwork-v2prep | assigned | 先回り（Codex）: 細い道を一本通す（イエローハットの柱 1 本を受付から帳票の 1 行まで・つなぎ目の穴を探す） | T-V2-P3 | ― |  |
 | T-M1 | P1 | trunk | done | 図面を読む AI を Claude Fable 5.1 → 5.2 に替える（翔さんの決定・約 2 割安い） | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-M1 → 幹の記録 /home/syou/.claude/aut |
 | T-C6 | P1 | trunk | ready | C6 質問から帳票まで（隔離環境・2 枚） | S13, T-V2-END | ― |  |
 | T-C9 | P1 | trunk | ready | C9 公開環境で実際の AI の通し（条件 2） | T-C6, T-V2-END | ― |  |
@@ -119,4 +120,3 @@
 - formwork-audit: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-S2-A, T-V2-S3-A, T-V2-S4-A, T-V2-S5-A, T-V2-S6-A, T-V2-S7-A, T-V2-S8-A, T-V2-S9-A, T-V2-S10-A, T-V2-S11-A, T-V2-END-A）
 - formwork-guard: halt のため渡さない
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
-- formwork-v2prep: 安全に渡せる作業が無い（板に残りが無い）
