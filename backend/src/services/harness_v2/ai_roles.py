@@ -82,6 +82,13 @@ def _schema(qid: str) -> dict[str, Any]:
     if qid == "Q3":   # 通り芯の名前（S2 の 2-3）。名前は文字か「不明」
         return {"type": "object", "properties": {"名前": {"type": "string"}, "根拠": {"type": "string"}},
                 "required": list(q["answer"])}
+    if qid == "Q4":   # 工区の候補（S2 の 2-6）。境は通り芯と両側の工区の名前 2 つ。書かれていなければ境は空の並び
+        item = {"type": "object", "properties": {
+            "通り芯": {"type": "string"},
+            "両側": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}},
+            "required": ["通り芯", "両側"]}
+        return {"type": "object", "properties": {"境": {"type": "array", "items": item}, "根拠": {"type": "string"}},
+                "required": list(q["answer"])}
     if qid == "Q12":
         item ={"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
                 "required": ["行", "数字", "合わない相手", "理由"]}
@@ -112,8 +119,15 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
             if not isinstance(value, list):
                 return f"欄「{key}」が並びでない"
             for item in value:
-                if not isinstance(item, dict) or any(not isinstance(item.get(k), str) for k in rule["items"]["required"]):
+                if not isinstance(item, dict):
                     return f"欄「{key}」の 1 件に欄が欠ける"
+                for k in rule["items"]["required"]:
+                    sub, got = rule["items"]["properties"][k], item.get(k)
+                    if sub["type"] == "string" and not isinstance(got, str):
+                        return f"欄「{key}」の 1 件に欄が欠ける"
+                    if sub["type"] == "array" and not (isinstance(got, list) and all(isinstance(v, str) for v in got)
+                                                       and sub.get("minItems", 0) <= len(got) <= sub.get("maxItems", len(got))):
+                        return f"欄「{key}」の 1 件の欄「{k}」の並びの形が違う"
     field = LITERAL_FIELDS.get(qid)
     said = str(answer.get(field) or "").strip() if field else ""
     if literal and field and not (answer.get("役目") == "不明" and not said) and not literal_match(said, literal):
