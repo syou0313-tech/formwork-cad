@@ -298,8 +298,17 @@ def _apply_meaning_answers(result, answers):
         kind = "凡例" if q.get("手") == "2-11" else "注記"
         if not key:
             continue
-        result.setdefault("確定した辞書", []).append({"種類": kind, "言い回し": key, "意味": value,
-                                                   "状態": "確定", "根拠の記録": record["番号"]})
+        if value == notes.ACCEPT_MEANING:
+            value = original.get("意味") if kind == "凡例" else original.get("読み")
+        if not value:
+            continue
+        confirmed = {"種類": kind, "言い回し": key, "意味": value, "状態": "確定",
+                     "根拠の記録": record["番号"], "確認した人": item.get("答えた人", "人")}
+        result.setdefault("確定した辞書", []).append(confirmed)
+        if kind == "凡例":
+            result["台帳"][key] = {"意味": value, "出どころ": "人", "頼った値": [record["番号"]]}
+        else:
+            result["台帳"].append(confirmed)
         q.update({"状態": "閉じた", "答え": item})
         _change_record(result["records"], q, {**original, "意味": value})
 

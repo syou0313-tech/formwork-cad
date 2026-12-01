@@ -381,3 +381,14 @@ def test_grid_position_comes_from_the_chain_pieces_not_from_nearby_lines():
 def test_oblique_spacing_cannot_use_a_bare_number():
     result = s2.read_grids(oblique_plan(dimension_line=False), "テスト#p1")
     assert next(v for k, v in result["groups"].items() if k.startswith("斜め"))["間隔"][0]["結果"] == "人に聞く"
+
+
+def test_oblique_grid_angle_uses_matching_written_dimension():
+    figure = oblique_plan()
+    angle = text("S1=30°", 45, 100, h=1.5)
+    angle["bbox_mm"] = [v * 100 for v in angle["bbox_mm"]]
+    figure["data"]["texts"].append(angle)
+    result = s2.read_grids(figure, "テスト#p1")
+    grid = by_name(result)["S1"]
+    assert grid["角度"] == 30
+    assert grid["角度の出どころ"] == "表記"

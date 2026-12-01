@@ -1,0 +1,152 @@
+"""図面の線と文字だけで、1 棟・1 段を検証する。"""
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+from src.services.harness_v2 import s0_intake as s0
+from src.services.harness_v2 import s1_page_roles as s1
+from src.services.harness_v2 import s2_foundation, s3_stage
+
+
+def read_json(directory, name):
+    return json.loads((directory / name).read_text(encoding="utf-8"))
+
+
+def read_records(directory):
+    return [
+        json.loads(line)
+        for line in (directory / "records.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+
+
+def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
+    truth = s0.load_truth(args.truth)
+    content = args.pdf.read_bytes()
+    if hashlib.sha256(content).hexdigest() != truth["source_sha256"]:
+        raise ValueError("原本と受付の指紋が一致しません")
+    count = len(truth["pages"])
+    readable = [
+        p["page"] for p in truth["pages"] if not p.get("unread") and not p.get("error")
+    ]
+    raw = s0.extract_pages(content, readable, s0.default_word_reader(content, count))
+    for p in truth["pages"]:
+        if p["page"] in raw and p.get("image_parts"):
+            s0.hold_image_words(raw[p["page"]])
+    upstream = read_records(args.truth.parent) + read_records(args.roles)
+    roles = {
+        "pages": read_json(args.roles, "pages.json"),
+        "questions": read_json(args.roles, "questions.json"),
+        "synonyms": s1.load_synonyms(args.roles / "synonyms.json"),
+    }
+    tag = truth["source_sha256"][:12]
+    if not any(r["番号"].startswith(f"S1-{tag}-") for r in upstream):
+        raise ValueError("頁の役目が指定された受付に対応しません")
+    shelves = [r for r in upstream if r.get("仮置き")]
+    if args.stage == "foundation":
+        result = s2_foundation.run_foundation(
+            truth,
+            roles,
+            upstream_records=upstream,
+            shelves=shelves,
+            raw_pages=raw,
+            scale_questions=read_json(args.truth.parent, "questions.json"),
+            reader=reader,
+            judge=judge,
+            reviewer=reviewer,
+            answers=answers,
+        )
+        forwarded = {
+            key: result[key]
+            for key in (
+                "gate",
+                "注記の原文",
+                "頁の図",
+                "図の土台",
+                "範囲",
+                "部材の工区",
+            )
+        }
+        forwarded["高さ"] = result["高さ"]["棟"]
+        forwarded["標準図の寸法"] = result["注記"]["S3"]
+        forwarded["原本の指紋"] = truth["source_sha256"]
+        (args.out / "foundation.json").write_text(
+            json.dumps(forwarded, ensure_ascii=False), encoding="utf-8"
+        )
+    else:
+        prior = read_json(args.foundation, "foundation.json")
+        if prior["原本の指紋"] != truth["source_sha256"]:
+            raise ValueError("土台の記録が受付に対応しません")
+        shelves.extend(
+            r
+            for r in read_records(args.foundation)
+            if r.get("段") == "S2" and r.get("仮置き")
+        )
+        result = s3_stage.run_stage(
+            truth,
+            roles,
+            prior,
+            raw,
+            shelves=shelves,
+            reader=reader,
+            judge=judge,
+            reviewer=reviewer,
+            answers=answers,
+        )
+    with (args.out / "records.jsonl").open("w", encoding="utf-8") as stream:
+        for record in result["records"]:
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+    for key in ("gate", "questions"):
+        (args.out / f"{key}.json").write_text(
+            json.dumps(result[key], ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    summary = {
+        "門": result["gate"],
+        "記録": len(result["records"]),
+        "記録の番号の重複": len(result["records"])
+        - len({r["番号"] for r in result["records"]}),
+        "記録の必須欄の不足": sum(
+            not set(s0.RECORD_KEYS) <= r.keys() for r in result["records"]
+        ),
+        "原座標を再取得した頁": sum(not f.error for f in raw.values()),
+    }
+    if args.stage == "lists":
+        summary.update(
+            {
+                "リストの頁": len(result["頁"]),
+                "表": sum(r["tables"] for r in result["頁"]),
+                "升目": sum(r["cells"] for r in result["頁"]),
+                "断面": len(result["断面"]),
+                "断面の確定": sum(r["状態"] == "確定" for r in result["断面"]),
+                "注記の既定": len(result["既定の部材"]),
+                "照合の件数": len(result["照合"]),
+                "棚の照合": sum(
+                    r["対象"] == "棚と初回の読みの照合" for r in result["records"]
+                ),
+            }
+        )
+    print(json.dumps(summary, ensure_ascii=False))
+    return int(result["gate"]["門"] == "進めない")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=["foundation", "lists"])
+    parser.add_argument("pdf", type=Path)
+    parser.add_argument("truth", type=Path)
+    parser.add_argument("roles", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--foundation", type=Path)
+    args = parser.parse_args()
+    if args.stage == "lists" and args.foundation is None:
+        parser.error("リストの読取には土台の記録を指定してください")
+    args.out.mkdir(parents=True, exist_ok=True)
+    return measure(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

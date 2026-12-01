@@ -498,6 +498,29 @@ def _dimension_ends(raw: s0.PageRaw) -> dict[str, list[float]]:
     return ends
 
 
+_ANGLE_NOTE = re.compile(r"([A-Za-z]+\d+[a-z]?)(?:角度)?[:=]?([0-9]+(?:\.[0-9]+)?)°")
+
+
+def _written_angles(words, name, line):
+    found = []
+    for word in words:
+        match = _ANGLE_NOTE.fullmatch(_norm(word["text"]))
+        if not match or _norm(match[1]) != name:
+            continue
+        value = float(match[2])
+        if not 0 < value < 180:
+            continue
+        x0, y0, x1, y1 = word["bbox"]
+        x, y = (x0 + x1) / 2, (y0 + y1) / 2
+        nx, ny = line["n"]
+        dx, dy = line["d"]
+        reach = MARK_END_GAP_MM / PT_MM
+        if (abs(x * nx + y * ny - line["offset"]) <= reach and
+                line["lo"] - reach <= x * dx + y * dy <= line["hi"] + reach):
+            found.append((value, word["bbox"]))
+    return found
+
+
 def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[str, Any]], Any] | None = None, *, answers=None) -> dict[str, Any]:
     """図 1 つ（S0 の唯一の正の図・伏図）の 2-1〜2-3。戻り値 {grids, groups, records, questions, ai, summary}。
     grids は 1 本ずつ {名前, 向き, 位置, 角度, 状態, 出どころ, 丸, 注意, 問い}（位置は図のデータの単位）"""
@@ -536,6 +559,25 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
                 "見分け": line["見分け"], "丸": len(line["丸"]), "丸の文字": texts, "丸の範囲_pt": box,
                 "名前の候補": named, "注意": line["向き"] == "斜め", "状態": None, "出どころ": None, "問い": None,
                 "線": line}
+        if line["向き"] == "斜め" and grid["名前"]:
+            written = _written_angles(raw.words, grid["名前"], line)
+            if written:
+                number_angle = f"{number}-angle-{line_index}"
+                original = grid["角度"]
+                values = {angle for angle, _ in written}
+                checked = len(values) == 1 and abs(next(iter(values)) - original) <= ANGLE_TOL_DEG
+                q = None
+                if checked:
+                    grid.update({"角度": next(iter(values)), "角度の出どころ": "表記"})
+                else:
+                    q = question(f"Q-{number_angle}", "2-2", label, "この斜めの通り芯の角度を確かめてください",
+                                 "表記と線の角度が食い違う", sorted(values), "この通り芯に沿う部材の位置")
+                    questions.append(q)
+                records.append(record(number_angle, "斜めの通り芯の角度", {"表記": sorted(values), "線": original},
+                                      "確定" if checked else "不明", "線+文字", ["D16", "D28"],
+                                      "角度の表記と線の両端を照合", page_label,
+                                      check="通った" if checked else "通らない",
+                                      bbox_pt=written[0][1], question=q["番号"] if q else None))
         if len(named) > 1:
             grid["崩れ"] = "両端の丸の名前が違う"
         elif line["丸"] and not named:

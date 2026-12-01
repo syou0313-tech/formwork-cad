@@ -26,6 +26,7 @@ STANDARD_RULES = re.compile(r"段差の納まり|ハンチの標準|打ち継ぎ
 MAX_PAIR_GAP_PAPER_PT = 15.0
 MIN_PAIR_OVERLAP = 0.8
 REVIEW_TYPES = {"2-11": "I3", "2-11b": "I3"}
+ACCEPT_MEANING = "この読みでよい"
 NOTE_ROW_GAP_EM = 1.5
 NOTE_WORD_GAP_EM = 2.0
 NOTE_INDENT_EM = 1.0
@@ -165,6 +166,8 @@ def read_legend(samples, observations, symbols: set[str], judge: Reader | None =
             questions.append(q)
         else:
             candidates.append(row)
+            q = _question(source, "2-11", "凡例の読みを確認してください", [ACCEPT_MEANING])
+            questions.append(q)
         records.append(_record(source, "2-11", row, row["状態"], reason, trace, q["番号"] if q else None))
     return {"台帳": ledger, "候補": candidates, "records": records, "questions": questions, "棚": shelf}
 
@@ -218,6 +221,9 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                     value = answer["決まり"]
                     state = "仮"
                     outcome = "決まりの候補"
+                    if not standard:
+                        q = _question(source, step, "注記の読みと適用範囲を確認してください", [ACCEPT_MEANING])
+                        questions.append(q)
                 elif standard:
                     value = {"原文": original, "行き先": "8-2b", "後で決める": "参考として残した",
                              "理由": trace["理由"], "型枠に効く候補": bool(STANDARD_RULES.search(original))}

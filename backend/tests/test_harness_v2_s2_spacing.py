@@ -257,3 +257,21 @@ def test_scale_shelf_conflict_is_retained_even_when_notation_matches():
     shelf = {"番号": fig["棚"], "仮置き": {"最初の読み": {"案": "1/200"}}}
     got = sp.redecide_figure(fig, grids, own, table_of(), "テスト#p1", shelf=shelf)
     assert got["結果"] == "人に聞く" and got["棚"]["最初の読み"] == "1/200"
+
+
+def test_alternative_reads_edge_witnesses_for_a_member_named_by_floor_and_grid():
+    def rectangular(number, scale, title):
+        lines = [[10, 10, 30, 10, 0.2, False, "black"], [30, 10, 30, 20, 0.2, False, "black"],
+                 [30, 20, 10, 20, 0.2, False, "black"], [10, 20, 10, 10, 0.2, False, "black"]]
+        return {"number": number, "state": "確定", "mm_per_pt": scale, "title": title,
+                "data": {"lines": [[*(scale * x for x in line[:4]), *line[4:]] for line in lines],
+                         "texts": [{"text": "G1", "bbox_mm": [17 * scale, 14 * scale, 23 * scale, 16 * scale]}]}}
+
+    first = rectangular("drawing-1", 10, "2階 X1×Y2 G1")
+    second = rectangular("detail-1", s0.PT_MM, "2階 X1×Y2 G1")
+    second.update({"state": "不明", "mm_per_pt": None})
+    a, b = (sp.with_member_edges(f) for f in (first, second))
+    assert len(sp.linked_scale_pairs(b, [a])) == 4
+    assert {r["mm_per_pt"] for r in sp.linked_scale_pairs(b, [a])} == {10}
+    second["title"] = "2階 X1×Y3 G1"
+    assert sp.linked_scale_pairs(sp.with_member_edges(second), [a]) == []

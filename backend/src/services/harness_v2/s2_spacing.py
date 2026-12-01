@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from collections import defaultdict
 from typing import Any, Iterable
 
 from src.services.harness_v2 import s0_intake as s0
+from src.services.harness_v2 import s1_page_roles as roles
 from src.services.harness_v2 import s2_grid as grid
 
 VERSION = "harness-v2-s2-spacing-1"   # 1: 2-4 通り芯間の寸法・2-4b 後回しの縮尺を決め直す
@@ -237,11 +239,55 @@ def _references(figure: dict[str, Any], shelf: dict[str, Any] | None) -> list[di
     """決め直した縮尺と照らす物: 図の中の表記と、棚の最初の読みの案（0-6 の後回しの案）"""
     refs = [{"mm_per_pt": n["mm_per_pt"], "what": f"図の中の表記「{n.get('text')}」"}
             for n in figure.get("own_notes") or [] if n.get("mm_per_pt")]
-    proposal = (figure.get("deferred") or {}).get("案")
+    initial = ((shelf or {}).get("仮置き") or {}).get("最初の読み")
+    text = str(initial.get("案") or "") if isinstance(initial, dict) else ""
+    named = re.fullmatch(r"1/(\d+)", text)
+    proposal = int(named[1]) if named else (figure.get("deferred") or {}).get("案")
     if proposal:
         refs.append({"mm_per_pt": proposal * PT_MM, "what": f"棚の最初の読みの案 1/{proposal}"
                      + (f"（{shelf['番号']}）" if shelf else "")})
     return refs
+
+
+def with_member_edges(figure):
+    """図名に階、交点、符号が明記された部材の外形辺を記録する。"""
+    if figure.get("部材の線の照合"):
+        return figure
+    title = roles.norm(figure.get("title"))
+    marks = re.search(r"(X[A-Z]*\d+[a-z]?)×(Y[A-Z]*\d+[a-z]?)", title)
+    floor = roles.floors_of(title, roles.load_synonyms()) if marks else []
+    if len(floor) != 1:
+        return figure
+    symbol = re.search(r"(?<![0-9A-Z])((?:FG|FB|G|B|C|F)[0-9]+[A-Z]?)", title)
+    if not symbol:
+        # The symbol can follow the explicit intersection with no separator.
+        symbol = re.match(r"((?:FG|FB|G|B|C|F)[0-9]+[A-Z]?)", title[marks.end():])
+    if not symbol:
+        return figure
+    code = symbol[1]
+    data = figure.get("data") or {}
+    printed = [word for word in data.get("texts", []) if roles.norm(word["text"]) == code]
+    if len(printed) != 1:
+        return figure
+    x0, y0, x1, y1 = printed[0]["bbox_mm"]
+    x, y = (x0 + x1) / 2, (y0 + y1) / 2
+    sides = defaultdict(list)
+    for index, (a, b, c, d, *style) in enumerate(data.get("lines", [])):
+        if style[1]:
+            continue
+        if b == d and min(a, c) < x < max(a, c) and y != b:
+            sides["上" if b < y else "下"].append((min(a, c), b, max(a, c), d, index))
+        if a == c and min(b, d) < y < max(b, d) and x != a:
+            sides["左" if a < x else "右"].append((a, min(b, d), c, max(b, d), index))
+    if set(sides) != {"上", "下", "左", "右"} or any(len(lines) != 1 for lines in sides.values()):
+        return figure
+    top, bottom, left, right = (sides[k][0] for k in ("上", "下", "左", "右"))
+    if not (top[::2][:2] == bottom[::2][:2] == (left[0], right[0])
+            and left[1:4:2] == right[1:4:2] == (top[1], bottom[1])):
+        return figure
+    member = f"{floor[0]} {marks[0]} {code}"
+    return {**figure, "部材の線の照合": [{"部材の参照": member, "辺": side, "線の番号": lines[0][-1]}
+                                      for side, lines in sides.items()]}
 
 
 def _member_spans(figure: dict[str, Any]) -> dict[tuple[str, str], float]:
@@ -263,7 +309,9 @@ def linked_scale_pairs(figure: dict[str, Any], peers: Iterable[dict[str, Any]]) 
     target = _member_spans(figure)
     observations = defaultdict(list)
     for peer in peers:
-        if peer is figure or not grid.data_scale(peer)[2] or s0.measure_guard(peer, "2-4b", "同じ部材の辺"):
+        if (peer["number"] == figure["number"] or not grid.data_scale(peer)[2]
+                or (peer.get("check") or {}).get("result") in ("保留", "戻す")
+                or s0.measure_guard(peer, "2-4b", "同じ部材の辺")):
             continue
         for key, length in _member_spans(peer).items():
             if key in target:
@@ -403,9 +451,10 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
     records: list[dict[str, Any]] = []
     questions: list[dict[str, Any]] = []
     plan_of = {p["組"]: p for p in plans}
-    peers = [item["figure"] for item in items if item["figure"].get("部材の線の照合")]
+    linked = {i["figure"]["number"]: with_member_edges(i["figure"]) for i in items}
+    peers = [f for f in linked.values() if f.get("部材の線の照合")]
     for item in items:
-        figure = item["figure"]
+        figure = linked[item["figure"]["number"]]
         if figure.get("state") == "確定" or not figure.get("deferred"):
             continue
         shelf = (shelves or {}).get(figure.get("棚")) if figure.get("棚") else None

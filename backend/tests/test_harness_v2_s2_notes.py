@@ -44,7 +44,7 @@ def test_q13_retries_shape_rereads_literal_and_dimension_conflict():
     assert calls == ["Q13", "Q13", "Q11"]
     assert result["候補"][0]["状態"] == "仮"
     assert result["候補"][0]["意味"]["中身"]["値"] == "120"
-    assert not result["questions"]
+    assert result["questions"][0]["入力の型"] == "I3"
     assert result["records"][0]["AI の答え"]["決まり"][0]["原文"] == source["原文"]
 
 

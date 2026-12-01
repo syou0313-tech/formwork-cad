@@ -89,6 +89,12 @@ def _schema(qid: str) -> dict[str, Any]:
             "required": ["通り芯", "両側"]}
         return {"type": "object", "properties": {"境": {"type": "array", "items": item}, "根拠": {"type": "string"}},
                 "required": list(q["answer"])}
+    if qid == "Q6":
+        text = {"type": "string"}
+        optional = {"type": ["string", "null"]}
+        row = _object_schema({"部材": {**text, "enum": q["choices"]}, "範囲": text,
+                              "符号": optional, "断面": optional, "原文": text})
+        return _object_schema({"既定": {"type": "array", "items": row}})
     if qid == "Q13":
         text = {"type": "string"}
         content = {"対象": text, "値": text, "単位": {"type": ["string", "null"]}}
@@ -134,7 +140,7 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
     〈literal＝S1 の literal_target。あれば〉と一字一句合うか）。通れば None、通らなければ理由（監査 T-V2-S0c-A 6）。
     判断する役が「不明」で図名を書かない答えは字面を照らさない（読めないと答えた事を形の壊れとしない）"""
     schema = _schema(qid)
-    if qid in ("Q13", "Q15"):
+    if qid in ("Q6", "Q13", "Q15"):
         return None if _fits_schema(answer, schema) else "答えの欄または選択肢が型と違う"
     if not isinstance(answer, dict):
         return "答えが JSON の物（辞書）でない"
