@@ -2224,7 +2224,14 @@
    ],
    "done_criteria": "S2 の全部の手（18 手）が試験つきで入り、出口（通り芯の名前の並びが連続／工区が人に確かめられている／範囲外の図に印／縮尺の後回しの図が 0（全部 決まった か 人に聞く・D67））の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S1",
     "T-V2-S0c",
@@ -2233,7 +2240,7 @@
    "conditions": [
     1
    ],
-   "status": "blocked",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
@@ -2243,9 +2250,9 @@
     "T-V2-S0c-A"
    ],
    "lane_orig": "trunk",
-   "queue_file": "01-T-V2-S2.md",
-   "assigned_at": "2026-12-01 17:05:05",
-   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
+   "answer": "問い 1 の答え（司令塔・2026-12-01 17:2x）: 限定許可。読取のハーネス v2 の実装・対応する試験・検証の記録・HANDOFF.md の変更を許す。作業票の「製品も試験も変えない」は、触ってよいファイルを書き忘れた司令塔の誤り。",
+   "queue_file": "02-T-V2-S2.md",
+   "assigned_at": "2026-12-01 17:25:04"
   },
   {
    "id": "T-V2-S3",
@@ -2263,7 +2270,14 @@
    ],
    "done_criteria": "S3 の全部の手（10 手）が試験つきで入り、出口（伏図の符号が全部リストか既定の部材にある）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S2",
     "T-V2-P3",
@@ -2298,7 +2312,14 @@
    ],
    "done_criteria": "S4 の全部の手（7 手）が試験つきで入り、出口（符号ごとに通り芯の区間が 1 つ）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S3",
     "T-V2-S3-A"
@@ -2332,7 +2353,14 @@
    ],
    "done_criteria": "S5 の全部の手（6 手）が試験つきで入り、出口（梁の両端に支えがある）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S4",
     "T-V2-S4-A"
@@ -2366,7 +2394,14 @@
    ],
    "done_criteria": "S6 の全部の手（16 手）が試験つきで入り、出口（線の長さと寸法の文字が 20 mm 以内／全部の面の辺に接する物がある／平面図の建具の記号の数＝建具表の個数）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S5",
     "T-V2-S5-A"
@@ -2400,7 +2435,14 @@
    ],
    "done_criteria": "S7 の全部の手（6 手）が試験つきで入り、出口（せい＝リストのせい／同じ辺に梁の側面と段差の立ち上がりが両方付いていない）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S6",
     "T-V2-S6-A"
@@ -2434,7 +2476,14 @@
    ],
    "done_criteria": "S8 の全部の手（9 手）が試験つきで入り、出口（黙って落ちる物 0）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S7",
     "T-V2-S7-A"
@@ -2468,7 +2517,14 @@
    ],
    "done_criteria": "S9 の全部の手（6 手）が試験つきで入り、出口（合わない所 0 か、人へ）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S8",
     "T-V2-S8-A"
@@ -2502,7 +2558,14 @@
    ],
    "done_criteria": "S10 の全部の手（4 手）が試験つきで入り、出口（仮の件数が決めた件数以下）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S9",
     "T-V2-S9-A"
@@ -2536,7 +2599,14 @@
    ],
    "done_criteria": "S11 の全部の手（6 手）が試験つきで入り、出口（部材ごとの期待値と照らせる形で出る／手拾いの全部に証明の 4 欄がある／社内向けと提出用の数量の合計が一致）の数が 2 棟で出る",
    "verify": "board-done の commit が作業の枝に入り、測定の行がある",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S10",
     "T-V2-S10-A"
@@ -2979,7 +3049,14 @@
    ],
    "done_criteria": "最後の段の監査の 直す が全部、直したか直さない理由つきで答えられ、2 棟を通して流した数が出る",
    "verify": "board-done の commit が作業の枝に入り、監査の指摘の番号が全部そろっている",
-   "files": [],
+   "files": [
+    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
+    "backend/tests/test_harness_v2_*.py（v2 の試験）",
+    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
+    "HANDOFF.md（現在地と項目）",
+    "AGENTS.md（T-CLEAN1 の時だけ）",
+    "docs/history/**（T-CLEAN1 の時だけ）"
+   ],
    "deps": [
     "T-V2-S11",
     "T-V2-S11-A"
@@ -3194,7 +3271,7 @@
    "files": [
     "AGENTS.md",
     "HANDOFF.md",
-    "docs/history/HANDOFF-現在地-v2の前-20261201.md"
+    "docs/history/**"
    ],
    "deps": [
     "T-V2-S2"

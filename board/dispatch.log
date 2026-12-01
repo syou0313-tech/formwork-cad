@@ -118,3 +118,4 @@
 2026-12-01 12:10:05 DONE T-V2-THIN（formwork-v2prep）報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-THIN.md／枝 codex/v2-prep の先端 0aa51ba07
 2026-12-01 17:05:05 ASSIGN T-V2-S2 → formwork-sol（01-T-V2-S2.md）優先 P0
 2026-12-01 17:15:03 QUESTION T-V2-S2（formwork-sol）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-01 17:25:04 ASSIGN T-V2-S2 → formwork-sol（02-T-V2-S2.md）優先 P0
