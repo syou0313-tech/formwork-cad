@@ -175,7 +175,7 @@ def read_levels(figure: dict[str, Any], page_label: str, role: str | None = None
         m = _LEVEL.match(t)
         if m and m.group("off"):
             offsets.append({"名前": t, "基準": f"{m.group('floor')}FL", "差": int(m.group("off").replace(",", "")),
-                            "図": number, "頁": page_label})
+                            "図": number, "頁": page_label, "範囲_紙pt": word["bbox"]})
             continue
         name = floor_identifier(t) if not _GL.match(t) else GL
         if name:
@@ -416,7 +416,7 @@ def _path(edges: list[dict[str, Any]]) -> str:
     return "・".join(f"{e['下']}→{e['上']} {e['値']}" for e in edges)
 
 
-def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple[str, str, str]] = (),
+def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple] = (),
                   floors: Iterable[str] = ()) -> dict[str, Any]:
     """2-10・2-10b。items は {figure, page, role, 棟} の一覧（棟の既定は全体）。notes は図の外の文字 (文字, 頁, 図)。
     戻り値 {棟: {名前: 台帳}, records, questions, summary}。台帳は {階, 階高, GL, 梁天端の既定, 区画の FL, 確かめ}"""
@@ -424,7 +424,8 @@ def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple[str, st
     for item in items:
         groups[item.get("棟") or WHOLE].append(item)
     notes = list(notes)
-    expected = {name for floor in floors if (name := floor_identifier(floor))}
+    building_by_figure = {item["figure"]["number"]: key for key, items in groups.items() for item in items}
+    distinct_floors = floors if isinstance(floors, dict) else {building: floors for building in groups or [WHOLE]}
     if not groups:
         groups[WHOLE] = []
     out: dict[str, Any] = {}
@@ -432,9 +433,11 @@ def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple[str, st
     questions: list[dict[str, Any]] = []
     roads: Counter = Counter()
     for building, members in sorted(groups.items()):
+        expected = {name for floor in distinct_floors.get(building, []) if (name := floor_identifier(floor))}
         reads = [read_levels(i["figure"], i["page"], i.get("role")) for i in members if i.get("role") in ROLE_RANK]
         texts = [(t["text"], i["page"], i["figure"].get("number")) for i in members
-                 for t in (i["figure"].get("data") or {}).get("texts") or []] + notes
+                 for t in (i["figure"].get("data") or {}).get("texts") or []] + [
+                     row[:3] for row in notes if (row[3] if len(row) > 3 else building_by_figure.get(row[2], WHOLE)) == building]
         for r in reads:
             questions.extend(r["questions"])
         edges = [e for r in reads for e in r["edges"]]
@@ -533,33 +536,43 @@ def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple[str, st
                                    "読めない", ["D30", "D9"], q["理由"], first_page, check="通らない", q=q["番号"]))
         # 梁天端の既定（注記・⑤）
         rules = beam_top_rules(texts)
-        if rules:
-            r0 = next((r for r in rules if r["状態"] == "確定"), rules[0])
-            book["梁天端の既定"] = {**r0, "道": "通常"}
+        note_number = f"S2-height-{tag}-beam-top"
+        possible = {(r["既定"], r.get("床からの高さ_mm")) for r in rules if r["状態"] == "確定"}
+        review_number = None
+        if len(possible) > 1:
+            review_number = f"Q-{note_number}"
+            options = [f"{kind} {offset:+d} mm" if offset is not None else kind for kind, offset in sorted(possible, key=str)]
+            q = question(review_number, "2-10b", f"棟 {building} の梁天端", "この棟ではどの梁天端の既定を使いますか",
+                         "梁天端について同じ範囲の注記が食い違う", options, "この棟の梁天端")
+            q.update({"入力の型": "I3", "棟": building, "根拠": rules,
+                      "高さの既定候補": dict(zip(options, sorted(possible, key=str)))})
+            questions.append(q)
+            book["梁天端の既定"] = {"状態": "不明", "道": "通常", "出どころ": "注記", "候補": rules, "問い": review_number}
+        elif rules:
+            picked = next((r for r in rules if r["状態"] == "確定"), rules[0])
+            book["梁天端の既定"] = {**picked, "道": "通常", "候補": rules}
         else:
             book["梁天端の既定"] = {"既定": BEAM_TOP_DEFAULT, "状態": "仮", "出どころ": "既定から（注記が無い）", "道": "⑤"}
-        roads[f"梁天端 {book['梁天端の既定']['道']}"] += 1
-        records.append(_record(f"S2-height-{tag}-beam-top", f"棟 {building} の梁天端の既定", book["梁天端の既定"],
-                               book["梁天端の既定"]["状態"], book["梁天端の既定"]["出どころ"], ["D30", "D13"],
-                               "注記の文から" if rules else "梁天端の既定の注記が無いので「梁天端＝スラブ天端」を仮（2-10b の ⑤）",
-                               book["梁天端の既定"].get("頁") or first_page))
-        # ⑥ 区画の FL（差の付いた FL の名前）
-        seen: dict[str, dict[str, Any]] = {}
+        top_rule = book["梁天端の既定"]
+        roads[f"梁天端 {top_rule['道']}"] += 1
+        records.append(_record(note_number, f"棟 {building} の梁天端の既定", top_rule, top_rule["状態"],
+                               top_rule["出どころ"], ["D30", "D13"], "梁天端の注記を照合した",
+                               top_rule.get("頁") or first_page, q=review_number))
         for r in reads:
-            for o in r["offsets"]:
-                cur = seen.setdefault(o["名前"], {**o, "図": [], "頁": o["頁"]})
-                cur["図"].append(o["図"])
-        for name, o in sorted(seen.items()):
-            base = book["階"].get(o["基準"])
-            entry = {"名前": name, "階識別子": o["基準"], "床からの高さ_mm": o["差"],
-                     "高さ_1階基準_mm": base["高さ_1階基準_mm"] + o["差"] if base else None,
-                     "状態": "仮", "道": "⑥", "渡す": SPLIT_STEP, "図": o["図"]}
-            book["区画の FL"].append(entry)
-            roads["⑥"] += 1
-            records.append(_record(f"S2-height-{tag}-split-{name}", f"棟 {building} の {name}（区画の FL の候補）", entry, "仮",
-                                   "図の階の名前（差つき）", ["D30", "D9"],
-                                   f"FL に差の付いた名前。床の段差か梁天端かは {SPLIT_STEP} で区画ごとに決める（2-10b の ⑥・仮）",
-                                   o["頁"], depends=[f"S2-height-{tag}-{o['基準']}"]))
+            for index, o in enumerate(r["offsets"], 1):
+                name, floor = o["名前"], o["基準"]
+                base = book["階"].get(floor)
+                number = f"S2-height-{tag}-split-{o['図']}-{index}"
+                entry = {"名前": name, "階識別子": floor, "床からの高さ_mm": o["差"],
+                         "高さ_1階基準_mm": base["高さ_1階基準_mm"] + o["差"] if base else None,
+                         "状態": "仮", "道": "⑥", "渡す": SPLIT_STEP, "図": [o["図"]],
+                         "頁": o["頁"], "範囲_紙pt": o.get("範囲_紙pt"), "記録番号": number}
+                book["区画の FL"].append(entry)
+                roads["⑥"] += 1
+                records.append(_record(number, f"棟 {building} の {name}（区画の FL の候補）", entry, "仮",
+                                       "図の階の名前（差つき）", ["D30", "D9"],
+                                       f"床の段差か梁天端かは {SPLIT_STEP} で区画ごとに決める",
+                                       o["頁"], depends=[f"S2-height-{tag}-{floor}"]))
         out[building] = book
     summary = {"棟": len(out), "階": sum(len(b["階"]) for b in out.values()),
                "確定": sum(1 for b in out.values() for v in b["階"].values() if v["状態"] == "確定"),
@@ -569,10 +582,12 @@ def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple[str, st
                "FL の差＝階高 通らない": sum(b["確かめ"]["FL の差＝階高"]["通らない"] for b in out.values()),
                "階高の和 通った": sum(b["確かめ"]["階高の和＝建物の高さ"]["通った"] for b in out.values()),
                "階高の和 通らない": sum(b["確かめ"]["階高の和＝建物の高さ"]["通らない"] for b in out.values())}
+    for q in questions:
+        q.setdefault("棟", next((b for b in out if f"棟 {b} " in q["対象"]), WHOLE))
     return {"棟": out, "records": records, "questions": questions, "summary": summary}
 
 
-def answer_floors(ledger: dict[str, Any], building: str, answer: dict[str, int]) -> dict[str, Any]:
+def answer_floors(ledger: dict[str, Any], building: str, answer: dict[str, int], *, question_number=None) -> dict[str, Any]:
     """I1 の回答を検査してから台帳に入れ、以前の読みとその出どころを残す。"""
     book = ledger["棟"].get(building)
     values = {point_name(norm(name)): value for name, value in answer.items()}
@@ -599,7 +614,11 @@ def answer_floors(ledger: dict[str, Any], building: str, answer: dict[str, int])
         rec["差し替え"] = {"前の値": old}
         ledger["records"].append(rec)
     book["階高"] = {f"{a}→{b}": existing[b] - existing[a] for a, b in pairs}
-    unblocked = [q for q in ledger["questions"] if q.get("高さの入力") and set(q["高さの入力"]) <= values.keys()]
+    for entry in book["区画の FL"]:
+        base = existing.get(entry["階識別子"])
+        entry["高さ_1階基準_mm"] = base + entry["床からの高さ_mm"] if base is not None else None
+    unblocked = [q for q in ledger["questions"] if q.get("高さの入力") and set(q["高さの入力"]) <= values.keys()
+                 and q.get("棟", building) == building and (question_number is None or q["番号"] == question_number)]
     for q in unblocked:
         q.update({"状態": "閉じた", "答え": {n: values[n] for n in q["高さの入力"]}})
     ledger["summary"]["問い"] = sum(q.get("状態", "開いている") == "開いている" for q in ledger["questions"])

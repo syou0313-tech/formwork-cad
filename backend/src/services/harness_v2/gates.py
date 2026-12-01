@@ -58,6 +58,22 @@ def ask_reviewer(reviewer: Any, request: dict[str, Any]) -> dict[str, Any]:
     return answer
 
 
+def review_attempts(reviewer, request):
+    """Q12 の形を検査し、呼出側が済ませていない場合だけ問い直す。"""
+    from src.services.harness_v2.ai_roles import shape_problem
+
+    attempts = []
+    for trial in (1, 2):
+        answer = ask_reviewer(reviewer, {**request, "試行": trial})
+        attempts.append(answer)
+        problem = answer.get("失敗") or shape_problem("Q12", answer)
+        if not problem or getattr(reviewer, "checks_shape", False):
+            break
+    if problem:
+        answer = {"ありえない": [], "失敗": problem}
+    return answer, attempts
+
+
 def i6_answer(chosen: Any, reason: Any, who: str) -> dict[str, Any]:
     """I6（指摘を確かめる・inputs.json）の答えの形を確かめる: 「直す」／「このままでよい」の 2 つと、空でない理由"""
     if chosen not in I6_CHOICES:

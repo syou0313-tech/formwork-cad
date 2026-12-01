@@ -889,7 +889,7 @@ def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
     if top and top["values"] >= MIN_PAIRS and not tied:
         hits = [n for n in note_values if _agree(top["mm_per_pt"], n)]
         if hits:
-            return {**out, "state": "確定", "mm_per_pt": top["mm_per_pt"], "basis": "寸法の対と表記", "cluster": top,
+            return {**out, "state": "確定", "mm_per_pt": top["mm_per_pt"], "basis": "寸法の対と表記", "cluster": top, "比較した比_mm_per_紙pt": hits[0],
                     "reason": f"寸法の数字 {top['values']} 種・{top['pairs']} 対の比が表記と 3% の中で合う"}
         if note_values:
             return {**out, "cluster": top,
@@ -897,18 +897,20 @@ def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
         near = [v for v in neighbours if _agree(top["mm_per_pt"], v)]
         if near:
             return {**out, "state": "確定", "mm_per_pt": top["mm_per_pt"], "basis": "寸法の対と同じ頁のほかの図",
-                    "cluster": top, "reason": f"表記が無く、寸法の対 {top['values']} 種の比が同じ頁のほかの図と 3% の中で合う"}
+                    "cluster": top, "比較した比_mm_per_紙pt": near[0], "reason": f"表記が無く、寸法の対 {top['values']} 種の比が同じ頁のほかの図と 3% の中で合う"}
         return {**out, "cluster": top, "reason": "表記が無く、同じ頁に照らせる図も無い（寸法の対の道だけ）"}
     if clusters and note_values:
         # ① は通り芯間の寸法 1 つと表記（設計書 0-5）。表記と合う群に、両端が通り芯の線に載る寸法が無ければ決めない
         hits = [c for c in clusters if any(_agree(c["mm_per_pt"], n) for n in note_values)]
         grid_hits = [(c, [pairs[i] for i in c["members"] if pairs[i].get("grid")]) for c in hits]
         grid_hits = [(c, g) for c, g in grid_hits if g]
+        if any(not _agree(a["mm_per_pt"], b["mm_per_pt"]) for a, _ in grid_hits for b, _ in grid_hits):
+            return {**out, "reason": "表記と合う通り芯間の比が複数あり競合"}
         if grid_hits:
             hit, grid = grid_hits[0]
             note = next(n for n in notes if _agree(hit["mm_per_pt"], n["mm_per_pt"]))
             return {**out, "state": "確定", "mm_per_pt": hit["mm_per_pt"], "basis": "寸法の対（少ない）と表記",
-                    "cluster": hit, "根拠": {"通り芯間の寸法": [p["value"] for p in grid], "表記": note.get("text")},
+                    "cluster": hit, "比較した比_mm_per_紙pt": note["mm_per_pt"], "根拠": {"通り芯間の寸法": [p["value"] for p in grid], "表記": note.get("text")},
                     "reason": f"通り芯間の寸法 {len(grid)} 本（{'・'.join(str(p['value']) for p in grid[:3])}）の比が"
                               f"表記「{note.get('text')}」と 3% の中で合う（0-5 の ①）"}
         if hits:
@@ -916,10 +918,13 @@ def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
                                      "（通り芯間と確かめられない・2-4b で通り芯から決め直す）"}
         return {**out, "reason": "寸法の対が少なく、表記とも合わない"}
     if clusters:
-        for cluster in clusters:
-            if any(_agree(cluster["mm_per_pt"], v) for v in neighbours):
-                return {**out, "state": "確定", "mm_per_pt": cluster["mm_per_pt"], "basis": "寸法の対（少ない）と同じ頁のほかの図",
-                        "cluster": cluster, "reason": "表記が無く、寸法の対の比が同じ頁のほかの図と 3% の中で合う"}
+        matches = [(c, v) for c in clusters for v in neighbours if _agree(c["mm_per_pt"], v)]
+        if any(not _agree(a["mm_per_pt"], b["mm_per_pt"]) for a, _ in matches for b, _ in matches):
+            return {**out, "reason": "同じ頁の図と合う寸法の対の比が複数あり競合"}
+        if matches:
+            cluster, near = matches[0]
+            return {**out, "state": "確定", "mm_per_pt": cluster["mm_per_pt"], "basis": "寸法の対（少ない）と同じ頁のほかの図",
+                    "cluster": cluster, "比較した比_mm_per_紙pt": near, "reason": "表記が無く、寸法の対の比が同じ頁のほかの図と 3% の中で合う"}
         return {**out, "reason": "寸法の対が少なく、表記も照らせる図も無い"}
     if note_values:
         return {**out, "reason": "寸法線と数字の対が無い（表記だけでは決めない・D2）"}
@@ -1380,7 +1385,7 @@ def _rename_owners(owners: dict[str, Any], overlaps: list[dict[str, Any]],
     return out, [{**o, "図": [names[o["図"][0]], names[o["図"][1]]], "入れた先": names[o["入れた先"]]} for o in overlaps]
 
 
-def page_owners(raw: PageRaw, page_truth: dict[str, Any]) -> dict[str, Any]:
+def page_owners(raw: PageRaw, page_truth: dict[str, Any], points=()) -> dict[str, Any]:
     """保存した頁の図と塊（番号の末尾の index の順）から、page_figures と同じ持ち主を作り直す（答えの後の実寸化・
     監査 T-V2-S0c-A 3）"""
     regions = []
@@ -1389,7 +1394,7 @@ def page_owners(raw: PageRaw, page_truth: dict[str, Any]) -> dict[str, Any]:
         if m and item.get("bbox_pt") and int(m.group(1)) > 0:
             regions.append((int(m.group(1)), item["number"], tuple(item["bbox_pt"])))
     regions.sort()
-    owners, _ = region_owners(raw, [(index, box) for index, _n, box in regions])
+    owners, _ = region_owners(raw, [(index, box) for index, _n, box in regions], points=points)
     owners, _ = _rename_owners(owners, [], {index: number for index, number, _b in regions})
     return owners
 
@@ -1564,7 +1569,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     check_decided(out)
     # 表記で照らせない図は、同じ頁の縮尺の決まった図（寸法の対と表記の 2 つの道で決まり、0-7 を通った図だけ）と照らす。
     # 決まっていない図どうしを互いの根拠にしない（仮の 2 図が互いを根拠に確定しない・監査 T-V2-S0c-A 15）
-    anchors = [f for f in out if f["decision"]["state"] == "確定"]
+    anchors = [f for f in out if f["decision"]["state"] == "確定" and not f["check"]["held"]]
     joined = []
     for figure in out:
         if figure["decision"]["state"] == "確定" or not anchors or figure["所属の保留"] or figure["分け方の保留"]:
@@ -1580,7 +1585,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     changed = True
     while changed:
         changed = False
-        decided = [f for f in out if f["decision"]["state"] == "確定"]
+        decided = [f for f in out if f["decision"]["state"] == "確定" and not f["check"]["held"]]
         for figure in out:
             if figure["decision"]["state"] == "確定" or figure["所属の保留"] or figure["分け方の保留"]:
                 continue
@@ -1613,17 +1618,17 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
                 continue
             note, source = hits[0]
             k = source["decision"]["mm_per_pt"]
+            check = check_actual(figure["pairs"], k)
             if figure["pairs"]:
-                check = check_actual(figure["pairs"], k)
                 if check["back_to_question"]:
                     refusal = (f"{route} の比 1/{round(k / PT_MM)} と図の中の寸法線の {check['mismatched']}"
                                f"／{check['checked']} が合わない（{route} で決めない）")
                     if refusal not in figure["decision"]["reason"]:     # 前の道の理由（① を通さない など）を消さずに足す
                         figure["decision"] = {**figure["decision"], "reason": figure["decision"]["reason"] + f"（{refusal}）"}
                     continue
-                figure["check"] = check
+            figure["check"] = check
             figure["decision"] = {**figure["decision"], "state": "確定", "mm_per_pt": k, "basis": label, "route": route,
-                                  "cluster": None, "source_figure": source["number"],
+                                  "cluster": None, "source_figure": source["number"], "比較した比_mm_per_紙pt": note["mm_per_pt"],
                                   "根拠": {"表記": note["text"], "照らした図": source["number"],
                                          "照合先": [f["number"] for _n, f in hits]}, "優先順": list(ROUTE_ORDER),
                                   "reason": f"表記「{note['text']}」が、同じ頁の決まった図 {source['index']}"
@@ -2292,6 +2297,13 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                 "no_scale": figure.get("no_scale"), "deferred": figure.get("deferred"),
                                 "数量に使う": not (figure.get("no_scale") or {}).get("縮尺不要"),
                                 "scale_marks": figure.get("scale_marks") or [], "title_words": figure.get("title_words") or []}
+                figure_truth["check"] = figure.get("check")
+                if decision["state"] == "確定":
+                    figure_truth["縮尺の比較"] = {
+                        "番号": f"{figure['number']}-scale", "比_mm_per_紙pt": k,
+                        "比較した比_mm_per_紙pt": decision["比較した比_mm_per_紙pt"],
+                        "図": figure["number"], "根拠": decision.get("根拠") or {"照合": decision["reason"]},
+                    }
                 # 0-4d の契約（監査 T-V2-S0c-A 14）: 後の段は図から長さを測る前に measure_guard を呼ぶ（縮尺不要は止めて I1）
                 figure_truth["測る契約"] = measure_contract(figure_truth)
                 mark = figure.get("no_scale")
@@ -2318,7 +2330,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                    if decision.get("source_figure") else [])
                     records.append(make_record(f"{figure['number']}-scale", f"{label} の縮尺",
                                                {"mm_per_pt": k, "頁の上の縮尺": f"1/{round(k / PT_MM)}",
-                                                "決めた道": decision["route"]}, "確定",
+                                                "決めた道": decision["route"], "比較": figure_truth["縮尺の比較"]}, "確定",
                                                "線" if "表記" not in (decision["basis"] or "") else "線+文字", ["D2", "D56"],
                                                decision["reason"], page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                check="通った", depends=depends))
@@ -2711,9 +2723,25 @@ COMPARED_BASES = frozenset({"寸法の対と表記", "寸法の対と同じ頁�
                             "人の答え"})   # 人の答え（answer_scale・D19）は人が確かめた縮尺なので比べの記録に数える
 
 
-def _decided_with_comparison(figure: dict[str, Any]) -> bool:
-    """確定の図が、2 つの道を比べた記録（決めた道と、何と何を照らしたか・比）を持つか（0-門 ①・監査 T-V2-S0c-A 18）"""
-    return bool(figure.get("route")) and figure.get("basis") in COMPARED_BASES and bool(figure.get("mm_per_pt"))
+def _decided_with_comparison(figure: dict[str, Any], answered: dict[str, Any]) -> bool:
+    """図と比較元、または図と閉じた回答を照合する（D55・D69）。"""
+    basis = figure.get("basis")
+    ratio = figure.get("mm_per_pt")
+    if not figure.get("route") or basis not in COMPARED_BASES or not ratio or ratio <= 0:
+        return False
+    number = figure["number"]
+    if basis == "人の答え":
+        evidence = figure.get("答え") or {}
+        q = answered.get(evidence.get("問い")) or {}
+        denominator = figure.get("scale_on_page")
+        return bool(denominator and q.get("答え") == evidence.get("縮尺") == f"1/{denominator}"
+                    and (number in q["図"] if q.get("図") else figure.get("question") == q.get("番号"))
+                    and _agree(ratio, denominator * PT_MM))
+    comparison = figure.get("縮尺の比較") or {}
+    other = comparison.get("比較した比_mm_per_紙pt")
+    return bool(comparison.get("図") == number and comparison.get("番号") == f"{number}-scale"
+                and comparison.get("根拠") and comparison.get("比_mm_per_紙pt") == ratio
+                and isinstance(other, (float, int)) and _agree(ratio, other))
 
 
 def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] = (),
@@ -2734,6 +2762,8 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
     呼ばずに今の問いの状態で数え直す（答えの後の数え直し）。結果は gate の「審査」「審査の問い」「審査の記録」（監査
     T-V2-S0c-A 18）"""
     questions = [q for q in questions if isinstance(q, dict)]
+    questions = list(questions)
+    answered = {q["番号"]: q for q in questions if q.get("種類") == "縮尺" and q.get("状態") == "閉じた"}
     open_q = [q for q in questions if q.get("状態", "開いている") == "開いている"]
     open_numbers = {q["番号"] for q in open_q}
     figure_question = {f: q["番号"] for q in open_q for f in q.get("図") or []}
@@ -2743,7 +2773,7 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
     no_scale = [f for f in figures if not f.get("数量に使う", True)]
     total = len(quantity)
     decided_all = [f for f in quantity if f.get("state") == "確定"]
-    no_comparison = [f["number"] for f in decided_all if not _decided_with_comparison(f)]
+    no_comparison = [f["number"] for f in decided_all if not _decided_with_comparison(f, answered)]
     decided = len(decided_all) - len(no_comparison)
     open_ = [f for f in quantity if f.get("state") != "確定"]
     deferred = [f for f in open_ if f.get("deferred")]
@@ -3028,18 +3058,30 @@ def answer_scale(result: dict[str, Any], question_number: str, denominator: int,
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     # 1) 先に全部を計算する（元の result はまだ変えない）
     owners_of: dict[int, dict[str, Any]] = {}
+    pairs = dimension_pairs(raw) if targets else []
+    centers = [((p["text_bbox"][0] + p["text_bbox"][2]) / 2, (p["text_bbox"][1] + p["text_bbox"][3]) / 2) for p in pairs]
+    checks = {}
     updates: dict[str, dict[str, Any]] = {}
     for page, figure in targets:
         if id(page) not in owners_of:
-            owners_of[id(page)] = page_owners(raw, page)
+            owners_of[id(page)] = page_owners(raw, page, centers)
         owners = owners_of[id(page)]
+        owned_pairs = [p for i, p in enumerate(pairs)
+                       if owners["points"][i] == figure["number"] and not owners["tied"]["points"][i]]
+        check = check_actual(owned_pairs, k)
+        checks[figure["number"]] = check
         data = to_actual(raw, tuple(figure["bbox_pt"]), k, owners=owners, owner=figure["number"])
         before = {"state": figure.get("state"), "deferred": figure.get("deferred")}
         updates[figure["number"]] = {"page": page.get("page"), "before": before, "fields": {
             "mm_per_pt": k, "scale_on_page": denominator, "state": "確定", "basis": "人の答え", "route": "人",
-            "data": data, "deferred": None, "question": question_number,
+            "data": data, "check": check, "deferred": None, "question": question_number,
             "答え": {"問い": question_number, "縮尺": f"1/{denominator}", "時刻": now,
                     "前の状態": before["state"], "前の後回し": (before["deferred"] or {}).get("決め直す手")}}}
+
+    if any(check["back_to_question"] or check["held"] for check in checks.values()):
+        q["受けなかった答え"] = {"答え": f"1/{denominator}", "検算": checks,
+                                "理由": "図面の寸法と合わないため、縮尺を確かめてください"}
+        return result
 
     def apply(pages: list[dict[str, Any]]) -> None:
         for page in pages:
@@ -3073,7 +3115,7 @@ def answer_scale(result: dict[str, Any], question_number: str, denominator: int,
         record_number = f"{number}-actual"
         result["records"] = [r for r in result["records"] if r.get("番号") != record_number]
         result["records"].append(complete_record(make_record(
-            record_number, f"図 {number} の実寸化", {"線": len(data["lines"]), "文字": len(data["texts"])},
+            record_number, f"図 {number} の実寸化", {"線": len(data["lines"]), "文字": len(data["texts"]), "検算": checks[number]},
             "確定", "線", ["D1", "D23", "D19", "D25"],
             f"人の答えの縮尺 1/{denominator} で実寸にした（問い {question_number}・重なる箱の線と文字は小さい方の図だけ）",
             page=f"p{update['page']}", check="通った", depends=[f"{number}-scale"]))[0])

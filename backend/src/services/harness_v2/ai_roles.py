@@ -98,6 +98,8 @@ def _schema(qid: str) -> dict[str, Any]:
     if qid == "Q15":
         return _object_schema({"意味": {"type": "string", "enum": q["choices"]}, "2本線": {"type": "boolean"},
                                "近くの符号": {"type": ["string", "null"]}, "根拠": {"type": "string"}})
+    if qid == "Q16":
+        return _object_schema({key: {"type": "string"} for key in q["answer"]})
     if qid == "Q12":
         item ={"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
                 "required": ["行", "数字", "合わない相手", "理由"]}
@@ -158,6 +160,10 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
                     if sub["type"] == "array" and not (isinstance(got, list) and all(isinstance(v, str) for v in got)
                                                        and sub.get("minItems", 0) <= len(got) <= sub.get("maxItems", len(got))):
                         return f"欄「{key}」の 1 件の欄「{k}」の並びの形が違う"
+    if qid == "Q16":
+        phrase = answer["言い回し"]
+        if literal and (phrase or answer["階"] != "不明") and (not phrase.strip() or phrase not in literal["文字"]):
+            return "言い回しが図名の原文に無い"
     field = LITERAL_FIELDS.get(qid)
     said = str(answer.get(field) or "").strip() if field else ""
     if literal and field and not (answer.get("役目") == "不明" and not said) and not literal_match(said, literal):
@@ -332,6 +338,13 @@ def make_judge(service: Any, ledger: AiLedger, render: Callable[[int], Image.Ima
 
     def judge(request: dict[str, Any]) -> dict[str, Any]:
         page = request["頁"]
+        if request.get("型") == "Q16":
+            floor_spec = spec("Q16")
+            evidence = {"図名": request["図名"], "前後の図と高さの根拠": request["前後の図と高さの根拠"]}
+            user = floor_spec["prompt"] + "\n" + json.dumps(evidence, ensure_ascii=False)
+            answer = _run(ledger.ask(service, "Q16", page, None, system, user, use_pro,
+                                     number=request.get("番号"), literal={"文字": request["図名"]}))
+            return answer or {"言い回し": "", "階": "不明", "根拠": "答えが得られない"}
         qid = "Q11" if request.get("型") == "Q11" else "Q2"
         tags = {"番号": request.get("番号"), **({"元の型": "Q2"} if qid == "Q11" else {})}
         if ledger.stopped:
@@ -359,6 +372,7 @@ def make_judge(service: Any, ledger: AiLedger, render: Callable[[int], Image.Ima
         return answer
 
     judge.checks_shape = True   # ① ② は台帳の中で済ませる（頁は形の問い直しを重ねない・監査 T-V2-S0c-A 6）
+    judge.checks_floor_shape = True
     return judge
 
 
@@ -389,4 +403,5 @@ def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役�
             return {"ありえない": [], "失敗": ledger.calls[-1].get("理由")}
         return answer
 
+    reviewer.checks_shape = True
     return reviewer

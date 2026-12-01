@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Any
 
 from src.services.harness_v2 import (
@@ -20,7 +20,7 @@ METRICS = (
 
 
 def _open(questions):
-    return {q["番号"]: q for q in questions if q.get("状態", "開いている") == "開いている"}
+    return {q["番号"]: q for q in questions if q.get("状態", "開いている") in ("開いている", "直す待ち")}
 
 
 def _issue(number, page, kind, reason, candidates=()):
@@ -85,7 +85,9 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
                              "役目": role["役目"], "工区": scope.get("工区", zone["工区"]),
                              "縮尺_mm_per_紙pt": f["mm_per_pt"]}
         rec_state = "不明" if state == "不明" else "確定"
-        refs = [f"{number}-scale", f"{number}-place", f"{number}-zone"] if state == "確定" else []
+        suffix = "-2-4b" if (f.get("決め直し") or {}).get("手") == "2-4b" else ""
+        refs = [f"{number}-scale{suffix}", f"{number}-actual{suffix}", f"{number}-place", f"{number}-zone",
+                f"{role['記録番号']}-floor"] if state == "確定" and role.get("記録番号") else []
         records.append(grid.record(f"{number}-foundation", f"図 {number} の土台", {**result, "下流へ": ready.get(number)},
                                    rec_state, "検算", ["D9", "D20", "D73"], reason, page,
                                    check="通った" if rec_state == "確定" else "未", depends=refs, question=next_q,
@@ -97,7 +99,9 @@ def exit_gate(sequences, zone, ranges, scale_results, questions, records, *,
               upstream=None, other_pending=None, min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN):
     """2-門。確認した出口を個別に数え、未確定値の不足と契約違反を区別する。"""
     open_q = _open(questions)
-    outside = [r for r in ranges["figures"].values() if r.get("結果") == "範囲外"]
+    subjects = list(ranges["figures"].values())
+    outside = [r for r in subjects if r.get("結果") == "範囲外"]
+    inside_count = sum(r.get("結果") == "範囲内" for r in subjects)
     marked = sum(r.get("印") == "範囲外（読まない・計算しない）" for r in outside)
     decided = sum(r.get("結果") == "決まった" for r in scale_results.values())
     asked = sum(r.get("結果") == "人に聞く" and r.get("問い") in open_q for r in scale_results.values())
@@ -105,9 +109,9 @@ def exit_gate(sequences, zone, ranges, scale_results, questions, records, *,
     left = len(scale_results) - covered
     confirmed = int(bool(zone and zone.get("状態") == "確定"))
     measured = dict(zip(METRICS, ([sum(sequences), len(sequences)], [confirmed, 1],
-                                 [marked, len(outside)], [covered, len(scale_results)])))
+                                 [marked + inside_count, len(subjects)], [covered, len(scale_results)])))
     total = sum(d for _, d in measured.values())
-    ratio = (sum(sequences) + confirmed + marked + decided) / total
+    ratio = (sum(sequences) + confirmed + marked + inside_count + decided) / total
     hand_picks = [r for r in records if r.get("状態") == "手拾い"]
     unproved = sum(not all((r.get("手拾いの証明") or {}).get(k) for k in s0.HAND_PICK_PROOF) for r in hand_picks)
     provisional = sum(r.get("状態") == "仮" and not r.get("仮置き") for r in records)
@@ -117,13 +121,15 @@ def exit_gate(sequences, zone, ranges, scale_results, questions, records, *,
     pending.update({"並びが連続でない": len(sequences) - sum(sequences), "工区の人の確かめ": 1 - confirmed,
                     "縮尺を人に聞く図": asked, "範囲を確かめる図": sum(r.get("結果") == "分からない" for r in ranges["figures"].values())})
     if ratio < min_ratio:
-        pending["確定割合の下限に届かない項目"] += total - sum(sequences) - confirmed - marked - decided
+        pending["確定割合の下限に届かない項目"] += total - sum(sequences) - confirmed - marked - inside_count - decided
     open_count = len(open_q) + len(hand_picks) + provisional
     if open_count > max_open:
         pending["仮・人に聞く・手拾いの合計"] += open_count
     result = gates.outcome(up, pending)
     result.update({"測定": measured, "決まった割合": ratio, "手拾い": len(hand_picks), "仮": provisional,
-                   "開いた問い": len(open_q), "縮尺の決まった図": decided, "後回しの残り": left})
+                   "開いた問い": len(open_q), "縮尺の決まった図": decided, "後回しの残り": left,
+                   "範囲の内訳": {"対象": len(subjects), "範囲内": inside_count, "範囲外": len(outside),
+                              "範囲外の印": marked, "判定待ち": len(subjects) - inside_count - len(outside)}})
     result["管理の問い"] = gates.management_question("Q-S2-gate", "S2", "土台", result)
     return result
 
@@ -136,14 +142,9 @@ def review_foundation(reviewer, gate, table, facts):
         return result
     request = {"型": "Q12", "番号": "Q12-S2-gate", "役": "審査役", "段": "S2",
                "工程の区切り": "土台", "問い": ai_roles.spec("Q12")["prompt"],
-               "結果の表": table, "出口の門": gate, "プログラムの検算": facts}
-    attempts = []
-    for trial in (1, 2):
-        answer = gates.ask_reviewer(reviewer, {**request, "試行": trial})
-        attempts.append(answer)
-        failure = answer.get("失敗") or ai_roles.shape_problem("Q12", answer)
-        if not failure or getattr(reviewer, "checks_shape", False):
-            break
+               "表": table, "門の数": gate, "検算": facts}
+    answer, attempts = gates.review_attempts(reviewer, request)
+    failure = answer.get("失敗")
     result["呼んだ回数"] = len(attempts)
     result["指摘"] = []
     points = answer.get("ありえない", []) if not failure else [{"行": "土台", "理由": failure}]
@@ -176,9 +177,13 @@ def answer_review(review: dict[str, Any], number: str, chosen: str, reason: str,
         answer = gates.i6_answer(chosen, reason, who)
     except ValueError as error:
         return {"結果": "打ち直し", "理由": str(error)}
-    q.update({"状態": "閉じた", "答え": answer})
-    if chosen == "直す":
-        review["上流がずれる原因"]["審査で修正が必要"] += 1
+    q.update({"状態": "直す待ち" if chosen == "直す" else "閉じた", "答え": answer})
+    for point in review.get("指摘", []):
+        if point.get("問いの番号") == number:
+            point["人の確かめ"] = answer
+    review["records"].append(grid.record(f"{number}-answer", "審査の確認", answer, "確定", "人",
+                                         ["D16", "D19", "D59"], reason, "建物",
+                                         depends=["S2-review"], question=number))
     return {"結果": "受けた", "答え": answer, "流し直す範囲": q["止める範囲"]}
 
 
@@ -211,24 +216,108 @@ def review_facts(items, accepted):
     return facts
 
 
-def _read_figure(figure, page, role, reader):
+def _read_figure(figure, page, role, reader, answers):
     usable = role.get("読む") and role.get("役目") in POSITION_ROLES and figure.get("数量に使う", True)
-    read = grid.read_grids(figure, page, reader) if usable else {"groups": {}, "grids": [], "records": [], "questions": [], "ai": []}
-    spans = spacing.read_spacings(figure, read, page) if read["groups"] else {"spacings": [], "records": [], "questions": []}
-    return {"figure": figure, "page": page, "role": role.get("役目"), "grids": read, "spacings": spans}
+    read = grid.read_grids(figure, page, reader, answers=answers) if usable else {"groups": {}, "grids": [], "records": [], "questions": [], "ai": []}
+    spans = spacing.read_spacings(figure, read, page, answers=answers) if read["groups"] else {"spacings": [], "records": [], "questions": []}
+    return {"figure": figure, "page": page, "role": role.get("役目"), "grids": read, "spacings": spans, "棟": role.get("棟")}
+
+
+def _trusted(item):
+    figure, grids = item["figure"], item["grids"]
+    return (grid.data_scale(figure)[2] is not None and
+            (figure.get("check") or {}).get("result") not in ("保留", "戻す")
+            and not (figure.get("分け方") or {}).get("保留")
+            and not _open(grids.get("questions", [])) and not _open(item["spacings"].get("questions", []))
+            and all(g["連続"] for g in grids["groups"].values()))
+
+
+def _scale_answers(page, raw, rescale, answers):
+    """2-4b の I1 に答えた図は、元の紙面座標と寸法線で再検査する。"""
+    filled = {}
+    for q in rescale["questions"]:
+        submitted = answers.get(q["番号"])
+        if submitted is None:
+            continue
+        denominator = submitted.get("分母") if isinstance(submitted, dict) else None
+        if raw is None or type(denominator) is not int or denominator <= 0:
+            q["受けなかった答え"] = "元の頁と正の整数の縮尺の分母を指定してください"
+            continue
+        temp = {"truth": {"pages": [page]}, "questions": [q], "records": []}
+        s0.answer_scale(temp, q["番号"], denominator, raw)
+        if q["状態"] != "閉じた":
+            continue
+        for f in page["figures"]:
+            if f["number"] in q["図"]:
+                filled[f["number"]] = {"結果": "決まった", "figure": f, "問い": q["番号"]}
+        rescale["records"].extend(temp["records"])
+    return filled
+
+
+def _apply_height_answers(heights, answers):
+    for q in heights["questions"]:
+        ans = answers.get(q["番号"])
+        if not isinstance(ans, dict):
+            continue
+        if q.get("高さの既定候補"):
+            choice = q["高さの既定候補"].get(ans.get("選んだ"))
+            if choice:
+                value = {"状態": "確定", "既定": choice[0], "床からの高さ_mm": choice[1], "出どころ": "人"}
+                heights["棟"][q["棟"]]["梁天端の既定"] = value
+                q.update({"状態": "閉じた", "答え": ans})
+                _change_record(heights["records"], q, value)
+        elif q.get("高さの入力"):
+            supplied = ans.get("高さ_mm")
+            names = q["高さの入力"]
+            if isinstance(supplied, dict) and set(supplied) == set(names):
+                levels.answer_floors(heights, q.get("棟", levels.WHOLE), supplied, question_number=q["番号"])
+
+
+def _change_record(records, q, value):
+    for r in records:
+        if r.get("問いの番号") == q["番号"]:
+            r.update({"差し替え": {"前の値": r["値"], "前の状態": r["状態"]},
+                      "値": value, "状態": "確定", "出どころ": "人", "確かめ": "通った"})
+
+
+def _apply_meaning_answers(result, answers):
+    for q in result["questions"]:
+        item = answers.get(q["番号"])
+        if not isinstance(item, dict):
+            continue
+        value = item.get("選んだ")
+        if value == "どれでもない（入力する）":
+            value = item.get("文字")
+        elif value not in q["候補"]:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            continue
+        record = next(r for r in result["records"] if r["問いの番号"] == q["番号"])
+        original = record["値"] or {}
+        key = original.get("原文") or original.get("言い回し")
+        kind = "凡例" if q.get("手") == "2-11" else "注記"
+        if not key:
+            continue
+        result.setdefault("確定した辞書", []).append({"種類": kind, "言い回し": key, "意味": value,
+                                                   "状態": "確定", "根拠の記録": record["番号"]})
+        q.update({"状態": "閉じた", "答え": item})
+        _change_record(result["records"], q, {**original, "意味": value})
 
 
 def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_questions=(), members=(),
                    zone_answer=None, reader=None, judge=None, reviewer=None, symbols=(), min_ratio=gates.EXIT_MIN_RATIO,
-                   max_open=gates.EXIT_MAX_OPEN):
+                   max_open=gates.EXIT_MAX_OPEN, raw_pages=None, answers=None):
     """段全体を順に流す。AI と人の答えは呼び出し元から受ける。実際の AI はこの入口自身から呼ばない。"""
-    pages = truth["pages"]
+    answers = answers or {}
+    raw_pages = raw_pages or {}
+    edited = s1_result.get("図の再検算") or {}
+    pages = [edited.get(p["page"], p) for p in truth["pages"]]
     members = list(members)
     handoff = s1.foundation_inputs(s1_result["pages"])
     roles = handoff["figures"]
     shelves_by_id = {row["番号"]: row for row in shelves}
     questions = [*s1_result.get("questions", []), *handoff["questions"], *scale_questions]
-    records = list(upstream_records)
+    records = list({r["番号"]: r for r in (*upstream_records, *s1_result.get("records", []))}.values())
     actual_state = {r["番号"]: r["状態"] for r in records if r["番号"].endswith("-actual")}
     page_items = []
     ai_grid_attempts = 0
@@ -239,15 +328,18 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             f = s1.foundation_scale_input(f, roles.get(f["number"], {}))
             if actual_state.get(f"{f['number']}-actual") == "仮":
                 f = {**f, "check": {"result": "保留"}}
-            items.append(_read_figure(f, label, roles.get(f["number"], {}), reader))
+            items.append(_read_figure(f, label, roles.get(f["number"], {}), reader, answers))
         ai_grid_attempts += sum(i["grids"].get("summary", {}).get("AI に聞いた回数", 0) for i in items)
         page_items.append((page, label, items))
     table = spacing.spacing_table(i["spacings"] for _, _, items in page_items for i in items
-                                  if i["figure"].get("state") == "確定" and (i["figure"].get("check") or {}).get("result") != "保留")
+                                  if _trusted(i))
     all_items, scale_results = [], {}
     for page, label, items in page_items:
-        rescales = spacing.redecide_page(label, items, table["表"], plans=page.get("deferred_groups") or [],
-                                         shelves=shelves_by_id)
+        raw = raw_pages.get(page["page"])
+        page_input = {**page, "figures": [dict(i["figure"]) for i in items]}
+        rescales = spacing.redecide_page(label, items, table["表"], raw, page_input,
+                                        plans=page.get("deferred_groups") or [], shelves=shelves_by_id, require_raw=True)
+        rescales["figures"].update(_scale_answers(page_input, raw, rescales, answers))
         scale_results.update(rescales["figures"])
         records.extend(rescales["records"])
         questions.extend(rescales["questions"])
@@ -255,7 +347,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             number = item["figure"]["number"]
             rescale = rescales["figures"].get(number) or {}
             if rescale.get("結果") == "決まった":
-                item = _read_figure(rescale["figure"], label, roles.get(number, {}), reader)
+                item = _read_figure(rescale["figure"], label, roles.get(number, {}), reader, answers)
                 ai_grid_attempts += item["grids"].get("summary", {}).get("AI に聞いた回数", 0)
             if comparison := rescale.get("棚"):
                 records.append(grid.record(
@@ -268,20 +360,35 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                 item["縮尺の問い"] = rescale["問い"]
             all_items.append(item)
             records.extend(item["grids"]["records"] + item["spacings"]["records"])
+            for inquiry in item["grids"]["ai"]:
+                for attempt in inquiry["試行"]:
+                    ai_id = attempt["番号"]
+                    rec = grid.record(f"{ai_id}-try-{attempt['試行']}", "通り芯の文字の照会", attempt,
+                                      "仮" if attempt["形"] == "通った" else "不明", f"AI:{attempt['型']}",
+                                      ["D16", "D54"], "原回答と形の検査", label,
+                                      depends=[f"{number}-scale"], question=ai_id,
+                                      bbox_pt=inquiry["依頼"].get("切り出し_pt"))
+                    records.append(rec)
             questions.extend(item["grids"]["questions"] + item["spacings"]["questions"])
     positioned = [i for i in all_items if roles.get(i["figure"]["number"], {}).get("読む") and i["role"] in POSITION_ROLES]
-    trusted = [i for i in positioned if (i["figure"].get("check") or {}).get("result") != "保留"
-               and (i["figure"].get("決め直し") or {}).get("0-7") != "保留"]
+    trusted = [i for i in positioned if _trusted(i)]
     coordinate = overlay.overlay(trusted, shelves)
-    scoped_figures = {i["figure"]["number"]: coordinate["figures"].get(i["figure"]["number"], {"結果": "保留"})
-                      for i in positioned}
+    scoped_figures = {}
+    for i in positioned:
+        number = i["figure"]["number"]
+        place = coordinate["figures"].get(number, {"結果": "保留"})
+        scoped_figures[number] = {**place, "描画の範囲_mm": zones.drawn_spans(i["figure"], place)}
     regions = zones.zone_sources(pages, s1_result["pages"])
     proposed = zones.zone_candidates(regions, coordinate, judge)
     zone_q = zones.confirm_question(proposed)
-    zone_result = zones.answer_zone(zone_q, zone_answer, proposed["台帳"]) if zone_answer is not None else {}
+    zone_input = answers.get(zone_q["番号"], zone_answer)
+    zone_result = zones.answer_zone(zone_q, zone_input, proposed["台帳"]) if isinstance(zone_input, dict) else {}
     zone = zone_result.get("工区")
-    if not zone:
-        questions.append(zone_q)
+    if zone:
+        zone_q.update({"状態": "閉じた", "答え": zone_input})
+    elif zone_result.get("理由"):
+        zone_q["受けなかった答え"] = zone_result["理由"]
+    questions.append(zone_q)
     records.extend(coordinate["records"] + proposed["records"])
     if zone:
         records.append(zone_result["record"])
@@ -296,16 +403,23 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     source = notes.collect_notes(normalized_pages, roles, shelves, outside=outside, page_roles={
         r["page"]: r.get("役目") for r in s1_result["pages"] if r.get("使う", True) and r.get("役目の状態") == "確定"
     })
-    selected_floors = [r["床の階"] for i in open_items for r in roles[i["figure"]["number"]]["階の対応"]]
+    selected_floors = defaultdict(set)
+    for i in open_items:
+        selected_floors[i["棟"] or levels.WHOLE].update(r["床の階"] for r in roles[i["figure"]["number"]]["階の対応"])
     height_items = open_items + [i for i in all_items if i["role"] in ("特記仕様", "柱・梁・基礎リスト")
                                  and roles[i["figure"]["number"]]["読む"]]
-    heights = levels.height_ledger(height_items, source["height_texts"], floors=selected_floors)
+    source_buildings = {item["figure"]["number"]: item["棟"] or levels.WHOLE for item in all_items}
+    height_texts = [(*row, source_buildings.get(row[2], levels.WHOLE)) for row in source["height_texts"]]
+    heights = levels.height_ledger(height_items, height_texts, floors=selected_floors)
     samples, observations = notes.collect_lines(open_items + [
         {"figure": region, "page": f"p{p['page']}"} for p in pages for region in [*p.get("figures", []), *p.get("blocks", [])]
         if region.get("kind") == "凡例" and region["number"] not in coordinate["figures"]
     ])
     legend = notes.read_legend(samples, observations, set(symbols), judge, meanings=s1_result.get("synonyms") or [])
     annotations = notes.read_notes(source["annotations"], source["standards"], judge, meanings=s1_result.get("synonyms") or [])
+    _apply_height_answers(heights, answers)
+    for output in (legend, annotations):
+        _apply_meaning_answers(output, answers)
     for output in (heights, legend, annotations):
         records.extend(output["records"])
         questions.extend(output["questions"])
@@ -314,13 +428,13 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     records.extend(held["records"])
     questions.extend(held["questions"])
     questions = list({q["番号"]: q for q in questions}.values())
-    sequences = [g["連続"] for i in positioned if i["role"] in PLAN_ROLES for g in i["grids"]["groups"].values()]
+    sequences = [g["連続"] for i in positioned if i["role"] in PLAN_ROLES for g in (list(i["grids"]["groups"].values()) or [{"連続": False}])]
     counts = Counter(r["理由"] for r in held["図"].values() if r["状態"] == "不明")
     counts.update({"採用した伏図で通り芯の並びが見つからない": sum(
         i["role"] in PLAN_ROLES and not i["grids"]["groups"] for i in open_items),
         "採用できる伏図が未確定": int(not any(i["role"] in PLAN_ROLES for i in open_items)),
-        "高さに関する問い": len(heights["questions"]),
-        "凡例・注記に関する問い": len(legend["questions"] + annotations["questions"]),
+        "高さに関する問い": len(_open(heights["questions"])),
+        "凡例・注記に関する問い": len(_open(legend["questions"] + annotations["questions"])),
         "標準図の仕分け待ち": sum(r["行き先"] == "8-2b" for r in annotations["標準図"])})
     inclined = read_inclined_grids(open_items, held["渡す図"])
     records.extend(inclined_member_notes(members, inclined))
@@ -330,10 +444,14 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                      min_ratio=min_ratio, max_open=max_open)
     review_table = [r for r in records if r["番号"].endswith(("-seq", "-foundation", "-zone", "-inclined"))]
     review = review_foundation(reviewer, gate, review_table, facts)
+    for number in _open(review["questions"]):
+        submitted = answers.get(number)
+        if isinstance(submitted, dict):
+            answer_review(review, number, submitted.get("選んだ"), submitted.get("理由"), submitted.get("答えた人", "人"))
     records.extend(review["records"])
     questions.extend(review["questions"])
-    if review["questions"]:
-        counts["確かめ待ちの審査"] = len(review["questions"])
+    if open_reviews := _open(review["questions"]):
+        counts["確かめ待ちの審査"] = len(open_reviews)
     for cause, amount in review["上流がずれる原因"].items():
         causes[cause] = max(causes[cause], amount)
     gate = exit_gate(sequences, zone, ranges, scale_results, questions, records, upstream=causes, other_pending=counts,
@@ -347,11 +465,15 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                  "範囲判定待ち": ranges["summary"]["工区待ち"] + ranges["summary"]["分からない"]})
     records.append(grid.record("S2-gate", "土台の出口の門", gate, "不明" if q else
                                "仮" if gate["門"] == gates.PROVISIONAL else "確定", "検算",
-                               ["D55", "D71", "D16"], gate["門"], "建物", question=q["番号"] if q else None))
+                               ["D55", "D71", "D16"], gate["門"], "建物", question=q["番号"] if q else None,
+                               depends=[r["番号"] for r in records if r.get("段") == "S2" and
+                                        r["番号"].endswith(("-seq", "-zone", "-foundation", "-scale-2-4b", "-review"))]))
     intersections = [{"X通り": x, "Y通り": y, "位置_mm": row["位置"]}
                      for (x, y), row in coordinate["intersections"].items() if row["状態"] == "確定"
                      and any(number in held["渡す図"] for number in row["図"])]
     return {"gate": gate, "records": records, "questions": questions, "座標": coordinate, "工区": zone, "交点": intersections,
+            "部材の工区": assigned, "注記の原文": source["annotations"], "工区の候補": proposed,
+            "頁の図": normalized_pages, "AI の問い": s1.ai_question_ledger(records, questions),
             "工区の回答": zone_result, "範囲": ranges, "図の土台": held, "斜めの通り芯": inclined, "高さ": heights, "凡例": legend,
             "注記": annotations, "審査": review, "縮尺": scale_results}
 

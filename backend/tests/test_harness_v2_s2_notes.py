@@ -63,7 +63,7 @@ def test_standard_sources_match_shelf_without_using_line_length():
                "data": {"texts": [{"text": "150", "bbox_mm": [0, 0, 4, 2], "dir": "h"}]}}
     shelf = {"番号": "source", "仮置き": {"使う段の手": "2-11c", "最初の読み": {"数": ["150"]}}}
     result = notes.collect_notes([{"page": 1, "figures": [drawing]}], {}, [shelf])
-    assert result["standards"][0]["寸法の文字_mm"] == 150
+    assert result["standards"][0]["寸法の文字_mm"] is None
     assert result["standards"][0]["最初の読み"] == "150"
     assert result["standards"][0]["出どころが別か"] is False
 
@@ -97,3 +97,12 @@ def test_note_cannot_supply_an_unwritten_numeric_value():
     assert notes._note_check(source, answer) == "値または単位が寸法と合わない"
     answer["決まり"][0]["中身"]["値"] = "120"
     assert notes._note_check(source, answer) is None
+
+
+
+def test_diagonal_hidden_parallel_lines_are_passed_to_the_line_audit():
+    figure = {"number": "f", "data": {"lines": [[1, 1, 20, 20, .13, True, "#000"],
+                                               [1, 3, 20, 22, .13, True, "#000"]]}}
+    _, observations = notes.collect_lines([{"figure": figure, "page": "p1"}])
+    read = notes.read_legend([], observations, set())
+    assert len(read["棚"]) == 1 and read["棚"][0]["仮置き"]["使う段の手"] == "8-2"

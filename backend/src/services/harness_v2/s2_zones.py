@@ -28,6 +28,7 @@ AI の答えだけでは工区を決めない（D7）。
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -123,7 +124,8 @@ def zone_sources(pages: Iterable[dict[str, Any]], s1_rows: Iterable[dict[str, An
             keep.sort()
             out.append({"番号": f"{f.get('number')}-zone-note", "種類": "注記", "頁": label, "図": [f.get("number")],
                         "見せる": "注記の段落（「工区」の行と同じ段の前後の行）", "文字": [texts[j]["text"] for j in keep],
-                        "bbox_mm": [texts[i]["bbox_mm"] for i in hits]})
+                        "bbox_mm": [texts[i]["bbox_mm"] for i in hits],
+                        "広げた文字": [t["text"] for t in texts], "範囲_紙pt": f.get("bbox_pt")})
     return out
 
 
@@ -179,12 +181,13 @@ def ask_q4(judge: Callable[[dict[str, Any]], Any] | None, request: dict[str, Any
         bad = check_q4(answer, names)
         return ("通らない", bad) if bad else ("通った", None)
 
-    answer, problem = one(request, "Q4")
+    answer, problem = one({k: v for k, v in request.items() if k != "広げた文字"}, "Q4")
     result, why = verdict(answer, problem)
     source = "AI:Q4"
     if result == "通らない":
         again_req = {**request, "型": "Q11", "元の型": "Q4", "番号": request["番号"].replace("Q4-", "Q11-", 1),
                      "読み直し": True, "試行": 1,
+                     "文字": request.get("広げた文字", request["文字"]),
                      "見せる物": "工区図か注記の段落を広げた物と通り芯の名前の一覧（前の答えは見せない）"}
         again, problem2 = one(again_req, "Q11")
         result2, why2 = verdict(again, problem2)
@@ -203,7 +206,7 @@ def _candidate(bounds: list[dict[str, Any]], book: dict[str, dict[str, Any]], so
     out_bounds = []
     for b in bounds:
         g = book.get(b["通り芯"]) or {}
-        out_bounds.append({"通り芯": b["通り芯"], "軸": g.get("軸"), "位置_mm": g.get("位置"),
+        out_bounds.append({"通り芯": b["通り芯"], "軸": g.get("軸", b.get("軸")), "位置_mm": g.get("位置", b.get("位置_mm")),
                            "両側": list(b["両側"]),
                            "向き": "両側は [番号の小さい側, 番号の大きい側]（仮・2-7 で人が確かめる）"})
     zones: list[str] = []
@@ -234,7 +237,8 @@ def zone_candidates(sources: list[dict[str, Any]], overlaid: dict[str, Any],
     for src in sources:
         number = f"Q4-{src['番号']}"
         request = {"型": "Q4", "番号": number, "役": "判断する役", "問い": Q4_PROMPT, "見せる物": src["見せる"],
-                   "文字": src["文字"], "頁": src["頁"], "選択肢": names, "試行": 1}
+                   "文字": src["文字"], "頁": src["頁"], "選択肢": names, "試行": 1,
+                   "広げた文字": src.get("広げた文字", src["文字"])}
         got = ask_q4(judge, request, names)
         if got["呼んだ回数"]:
             ai.append({"番号": number, "型": "Q4", "依頼": {k: v for k, v in request.items() if k != "問い"},
@@ -261,10 +265,10 @@ def zone_candidates(sources: list[dict[str, Any]], overlaid: dict[str, Any],
             if key not in seen:
                 seen.add(key)
                 candidates.append(_candidate(on_grid, book, got["出どころ"],
-                                             f"{src['頁']} の{src['種類']}から判断する役が選んだ（Q4・候補）", [src["番号"]]))
+                                             f"{src['頁']} の{src['種類']}から判断する役が選んだ（Q4・候補）", [f"S2-{src['番号']}"]))
             else:
                 next(c for c in candidates if tuple((b["通り芯"], tuple(b["両側"])) for b in c["境"]) == key)["根拠"]\
-                    .append(src["番号"])
+                    .append(f"S2-{src['番号']}")
     if not sources:
         why = "工区図も工区の注記も無い（2-6 の通常でない時）"
     elif not_asked == len(sources):
@@ -273,12 +277,14 @@ def zone_candidates(sources: list[dict[str, Any]], overlaid: dict[str, Any],
         why = "判断する役の候補が人に否まれた時の受け皿"
     else:
         why = "工区の注記はあるが、通り芯の上の境が読めない（書かれていない・確かめが通らない・通り芯に無い）"
-    candidates.append(_candidate([], book, "決まり", f"工区は 1 つ（{WHOLE}）: {why}", []))
+    candidates.append(_candidate([], book, "決まり", f"工区は 1 つ（{WHOLE}）: {why}", [f"S2-{src['番号']}" for src in sources]))
     summary = {"工区の資料": len(sources), "工区図の頁": sum(1 for s in sources if s["種類"] == ZONE_ROLE),
                "AI に聞いた回数": sum(len(a["試行"]) for a in ai), "AI に聞かなかった資料": not_asked,
                "境の候補": sum(1 for c in candidates if c["境"]), "通り芯に無い境": len(off_grid),
                "通り芯の台帳": len(names)}
-    return {"候補": candidates, "通り芯に無い境": off_grid, "ai": ai, "records": records, "台帳": book,
+    meanings = [{"種類": "工区", "言い回し": row["値"]["見せた文字"], "境": row["値"]["境"],
+                 "状態": "候補", "根拠の記録": row["番号"]} for row in records if row["値"]["境"]]
+    return {"候補": candidates, "辞書の候補": meanings, "通り芯に無い境": off_grid, "ai": ai, "records": records, "台帳": book,
             "summary": summary}
 
 
@@ -308,7 +314,8 @@ def confirm_question(found: dict[str, Any]) -> dict[str, Any]:
                    "既定": "工区が 1 つなら その工区"},
                   {"欄": "境の部材", "問い": "境の上の部材は {工区} に入れる", "候補": "選んだ候補の工区",
                    "既定": "なし（境のある時は選ぶ・D29）"}],
-              "どれでもない時": "境の通り芯（台帳の名前）と両側の工区の名前を打ち込む（I4）"})
+              "どれでもない時": "境の通り芯と両側の工区名を入力。通り芯の外なら軸と建物の座標 mm を入力（I4・I1）",
+              "辞書の候補": found.get("辞書の候補", [])})
     return q
 
 
@@ -321,12 +328,20 @@ def answer_zone(question_: dict[str, Any], answer: dict[str, Any], book: dict[st
     chosen = answer.get("選んだ")
     if chosen == NONE_OF_THESE:
         bounds = answer.get("境") or []
-        bad = check_q4({"境": bounds}, book) if all(isinstance(b, dict) and "通り芯" in b and "両側" in b
-                                                   and len(b["両側"]) == 2 for b in bounds) else "境の形が違う"
-        if bad or any(b["通り芯"] == NOT_ON_GRID for b in bounds):
-            return {"結果": "打ち直し", "理由": bad or "境は通り芯の名前で打ち込む"}
-        cand = _candidate([{"通り芯": b["通り芯"].strip(), "両側": [s.strip() for s in b["両側"]]} for b in bounds],
-                          book, "人", "人が打ち込んだ", [])
+        if not isinstance(bounds, list) or any(not isinstance(b, dict) or not isinstance(b.get("通り芯"), str)
+                                               or not isinstance(b.get("両側"), list) or len(b["両側"]) != 2
+                                               or not all(isinstance(name, str) and name.strip() for name in b["両側"])
+                                               for b in bounds):
+            return {"結果": "打ち直し", "理由": "境と両側の工区名を入力してください"}
+        bad = check_q4({"境": bounds}, book)
+        if bad:
+            return {"結果": "打ち直し", "理由": bad}
+        if any(b["通り芯"] == NOT_ON_GRID and
+               (b.get("軸") not in ("X", "Y") or type(b.get("位置_mm")) not in (int, float)
+                or not math.isfinite(b["位置_mm"])) for b in bounds):
+            return {"結果": "打ち直し", "理由": "通り芯に無い境は建物の軸と位置 mm を入力してください"}
+        cand = _candidate([{**b, "通り芯": b["通り芯"].strip(), "両側": [name.strip() for name in b["両側"]]}
+                           for b in bounds], book, "人", "人が打ち込んだ", [])
     elif isinstance(chosen, int) and 0 <= chosen < len(candidates):
         cand = candidates[chosen]
     else:
@@ -343,7 +358,9 @@ def answer_zone(question_: dict[str, Any], answer: dict[str, Any], book: dict[st
     rec = grid.record("S2-zone", "案件の工区", zone, "確定", "人", ["D7", "D29", "D59", "D16"],
                       f"2-7 で人が確かめた（{_label(cand)}・拾う工区 {'・'.join(picked)}）", None, check="通った",
                       depends=[r for r in cand.get("根拠") or []], question=question_["番号"])
-    return {"結果": "決まった", "工区": zone, "record": rec}
+    confirmed = [{**row, "状態": "確定", "確認した人": who} for row in question_.get("辞書の候補", [])
+                 if row["根拠の記録"] in cand["根拠"]]
+    return {"結果": "決まった", "工区": zone, "record": rec, "辞書": confirmed}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -458,18 +475,25 @@ def assign_members(members: Iterable[dict[str, Any]], zone: dict[str, Any] | Non
 # 2-9 範囲外を外す（図）
 # ---------------------------------------------------------------------------------------------
 
-def _figure_span(place: dict[str, Any], book: dict[str, dict[str, Any]], axis: str) -> tuple[float, float] | None:
-    m = ((place.get("建物の座標") or {}).get("軸") or {}).get(axis)
-    if not m:
-        return None
-    vals = [book[n]["位置"] for n in m.get("使った通り芯") or [] if n in book and book[n]["位置"] is not None]
-    return (min(vals), max(vals)) if vals else None
+def drawn_spans(figure, place):
+    """図に実際に描かれた線・曲線・塗りを建物座標で囲む。"""
+    if place.get("結果") != "重ねた":
+        return {}
+    data = figure.get("data") or {}
+    points = [p for v in data.get("lines", []) for p in (v[:2], v[2:4])]
+    points += [p for key in ("curves", "fills") for shape in data.get(key, []) for p in shape["points"]]
+    world = [ov.to_building(place, *point) for point in points]
+    spans = {}
+    for i, axis in enumerate(("X", "Y")):
+        values = [v[i] for v in world if v[i] is not None]
+        if values:
+            spans[axis] = [min(values), max(values)]
+    return spans
 
 
 def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels: dict[str, str] | None = None) -> dict[str, Any]:
     """2-9（図）。図ごとに 範囲内／範囲外（印・読まない）／分からない（位置の決まっていない図・外さない）／工区待ち。
     戻り値 {figures: {番号: 結果}, records, summary}"""
-    book = ledger(overlaid)
     labels = labels or {}
     out: dict[str, dict[str, Any]] = {}
     records: list[dict[str, Any]] = []
@@ -491,13 +515,13 @@ def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels:
                 for b in zone["境"]:
                     if name not in b["両側"]:
                         continue
-                    span = _figure_span(place, book, b["軸"])
+                    span = (place.get("描画の範囲_mm") or {}).get(b["軸"])
                     if span is None or b["位置_mm"] is None:
                         unknown = True
                         break
                     want = -1 if b["両側"][0] == name else 1
                     lo, hi = span[0] - b["位置_mm"], span[1] - b["位置_mm"]
-                    reach = hi > ON_LINE_TOL_MM if want == 1 else lo < -ON_LINE_TOL_MM
+                    reach = hi >= -ON_LINE_TOL_MM if want == 1 else lo <= ON_LINE_TOL_MM
                     if not reach:
                         inside = False
                         break
@@ -509,14 +533,14 @@ def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels:
                 res = {"結果": "分からない", "理由": "境の向きの軸でこの図が重なっていない（1 軸だけの図）。外さずに読む"}
             elif touched and not (touched & set(zone["拾う工区"])):
                 res = {"結果": "範囲外", "工区": sorted(touched), "印": "範囲外（読まない・計算しない）",
-                       "理由": f"図の通り芯が {'・'.join(sorted(touched))} の中にだけある（拾う工区 "
+                       "理由": f"図の描画範囲が {'・'.join(sorted(touched))} の中にだけある（拾う工区 "
                                f"{'・'.join(zone['拾う工区'])} の外・D4）"}
             elif touched:
                 res = {"結果": "範囲内", "工区": sorted(touched),
-                       "理由": f"図の通り芯が {'・'.join(sorted(touched))} にある" + (
+                       "理由": f"図の描画範囲が {'・'.join(sorted(touched))} にある" + (
                            "（境をまたぐ。範囲外の部材は 2-8・2-9 で部材ごとに外す）" if len(touched) > 1 else "")}
             else:
-                res = {"結果": "分からない", "理由": "図の通り芯がどの工区にも入らない"}
+                res = {"結果": "分からない", "理由": "図の描画範囲がどの工区にも入らない"}
         out[number] = res
         summary[res["結果"]] += 1
         if res["結果"] == "範囲外":

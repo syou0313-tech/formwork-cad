@@ -185,6 +185,8 @@ def test_before_the_person_confirms_members_and_figures_wait_for_the_zone():
 def test_figure_only_in_the_other_zone_is_marked_out_of_range_and_unplaced_figures_are_kept():
     overlaid = building()
     _, _, got = decided(overlaid, Judge(SPLIT), 拾う工区=["1工区"], 境の部材="1工区")
+    overlaid["figures"]["S0-t-p1-f1"]["描画の範囲_mm"] = {"X": [0, 1990]}
+    overlaid["figures"]["S0-t-p2-f1"]["描画の範囲_mm"] = {"X": [2030, 5000]}
     ranges = zn.figure_ranges(overlaid, got["工区"])
     assert ranges["figures"]["S0-t-p1-f1"]["結果"] == "範囲内"
     out = ranges["figures"]["S0-t-p2-f1"]
@@ -196,3 +198,21 @@ def test_figure_only_in_the_other_zone_is_marked_out_of_range_and_unplaced_figur
     overlaid["figures"]["S0-t-p3-f1"] = {"結果": "縮尺待ち"}
     again = zn.figure_ranges(overlaid, got["工区"])
     assert again["figures"]["S0-t-p3-f1"]["結果"] == "分からない"
+
+
+
+def test_zone_scope_keeps_overhang_on_the_picked_side():
+    overlaid = building()
+    _, _, got = decided(overlaid, Judge(SPLIT), 拾う工区=["1工区"], 境の部材="1工区")
+    overlaid["figures"]["S0-t-p2-f1"]["描画の範囲_mm"] = {"X": [1900, 5000]}
+    assert zn.figure_ranges(overlaid, got["工区"])["figures"]["S0-t-p2-f1"]["結果"] == "範囲内"
+
+
+def test_non_grid_zone_boundary_accepts_a_measured_building_coordinate():
+    proposal = zn.zone_candidates([], building())
+    q = zn.confirm_question(proposal)
+    answer = {"選んだ": zn.NONE_OF_THESE, "境": [{"通り芯": zn.NOT_ON_GRID, "軸": "X", "位置_mm": 1600,
+                                                      "両側": ["東", "西"]}], "拾う工区": ["東"], "境の部材": "東"}
+    result = zn.answer_zone(q, answer, proposal["台帳"])
+    assert result["結果"] == "決まった"
+    assert zn.zones_of_point(result["工区"], (1500, 0)) == ["東"]

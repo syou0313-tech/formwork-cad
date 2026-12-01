@@ -93,3 +93,18 @@ def test_inclined_grid_crossing_and_member_audit_use_building_coordinates():
     ], [line])
     assert [r["値"]["部材"] for r in tagged] == ["beam"]
     assert tagged[0]["値"]["注意"] is True
+
+
+
+def test_foundation_review_uses_the_standard_payload_and_numbered_shapes():
+    requests = []
+
+    def reviewer(request):
+        requests.append(request)
+        return {"ありえない": []}
+
+    result = s2.review_foundation(reviewer, {"測定": [1, 3]}, [{"行": 1}], [{"行": 1}])
+    assert requests[0]["表"] == [{"行": 1}]
+    assert requests[0]["門の数"] == {"測定": [1, 3]}
+    assert requests[0]["検算"] == [{"行": 1}]
+    assert result["records"][0]["AI の試行"]

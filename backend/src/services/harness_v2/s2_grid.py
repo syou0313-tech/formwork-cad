@@ -416,7 +416,7 @@ def _ask_reader(reader: Callable[[dict[str, Any]], Any], request: dict[str, Any]
 
 
 def ask_q3(reader: Callable[[dict[str, Any]], Any] | None, request: dict[str, Any], left: str | None,
-           right: str | None) -> dict[str, Any]:
+           right: str | None, words=()) -> dict[str, Any]:
     """Q3 と答えの後（after.json・D54）: ① 形の検査 → 形が壊れたら ② 同じ問いを 1 回だけ投げ直す（それも壊れたら不明）→
     ③ 並びの確かめ（fits_between）→ 通らなければ ⑦ 読み直し Q11（切り出しを広げる・前の答えは見せない）を 1 回。
     戻り値 {名前（通った時）, 結果（通った／不明／通らない／呼んでいない）, 試行, 呼んだ回数, 出どころ}"""
@@ -464,6 +464,8 @@ def ask_q3(reader: Callable[[dict[str, Any]], Any] | None, request: dict[str, An
         again_req = {**request, "型": "Q11", "元の型": "Q3", "番号": request["番号"].replace("Q3-", "Q11-", 1),
                      "読み直し": True, "切り出し_pt": wider, "試行": 1,
                      "見せる物": "丸の切り出しを広げた物と両隣の名前（前の答えは見せない）"}
+        if wider:
+            again_req["文字データ"] = [w["text"] for w in s0._words_in(list(words), wider)]
         again, problem2 = one(again_req, "Q11")
         result2, name2 = verdict(again, problem2)
         if result2 == "通った":
@@ -496,7 +498,7 @@ def _dimension_ends(raw: s0.PageRaw) -> dict[str, list[float]]:
     return ends
 
 
-def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
+def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[str, Any]], Any] | None = None, *, answers=None) -> dict[str, Any]:
     """図 1 つ（S0 の唯一の正の図・伏図）の 2-1〜2-3。戻り値 {grids, groups, records, questions, ai, summary}。
     grids は 1 本ずつ {名前, 向き, 位置, 角度, 状態, 出どころ, 丸, 注意, 問い}（位置は図のデータの単位）"""
     number = figure.get("number") or "図"
@@ -512,6 +514,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
         questions.append(guard)
         summary["問い"] = 1
         return {"grids": [], "groups": {}, "records": records, "questions": questions, "ai": ai, "summary": summary}
+    answers = answers or {}
     raw = figure_raw(figure)
     lines = chain_lines(raw)
     evidence = grid_evidence(figure, raw)
@@ -520,7 +523,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
     dim_ends = _dimension_ends(raw)
     end_tol = s0.GRID_END_TOL_PT
     grids: list[dict[str, Any]] = []
-    for line in lines:
+    for line_index, line in enumerate(lines, 1):
         texts = [m["mark"]["text"] for m in line["丸"]]
         named = sorted({_norm(t) for t in texts if parse_name(t)})
         box = None
@@ -541,6 +544,31 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             on_dim = line["向き"] in dim_ends and any(abs(e - line["位置"]) <= end_tol for e in dim_ends[line["向き"]])
             if not on_dim:
                 summary["通り芯にしない線"] += 1
+                unsupported = f"{number}-grid-unsupported-{line_index}"
+                submitted = answers.get(f"Q-{unsupported}")
+                if isinstance(submitted, dict):
+                    selected = submitted.get("選んだ")
+                    if selected == "使わない":
+                        records.append(record(unsupported, "確認した線", {"扱い": selected, "端_紙pt": line["端"]},
+                                              "確定", "人", ["D16", "D59"], "人が通り芯の対象外と確認",
+                                              page_label, question=f"Q-{unsupported}"))
+                        continue
+                    name = _norm(submitted.get("文字"))
+                    if selected == "使う（名前を入力する）" and parse_name(name):
+                        grid.update({"名前": name, "出どころ": "人", "回答の問い": f"Q-{unsupported}"})
+                        grids.append(grid)
+                        continue
+                ends = line["端"]
+                loc = [min(p[0] for p in ends), min(p[1] for p in ends),
+                       max(p[0] for p in ends), max(p[1] for p in ends)]
+                why = "長い一点鎖線の候補だが、端の丸も対応する寸法線も見つからない"
+                q = question(f"Q-{unsupported}", "2-1", label, "この線を通り芯に使いますか",
+                             why, ["使う（名前を入力する）", "使わない"], stops="この線に頼る位置")
+                q.update({"図": [number], "頁": page_label, "範囲_紙pt": loc, "記録": unsupported})
+                questions.append(q)
+                records.append(record(unsupported, "通り芯か確かめる線", {"端_紙pt": ends}, "不明",
+                                      "線", ["D9", "D16"], why, page_label, depends=[f"{number}-scale"],
+                                      check="未", question=q["番号"], bbox_pt=loc, mm_per_pt=k_real))
                 continue
             grid["崩れ"] = "端の丸が無い（寸法線の端が載る）"
         grids.append(grid)
@@ -554,7 +582,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             parts = [(direction, sorted(members, key=_sort_key(direction)))]
         for key, ordered in parts:
             if ordered:
-                groups[key] = _group(key, ordered, figure, label, page_label, k, k_real, reader, records, questions, ai, summary)
+                groups[key] = _group(key, ordered, figure, label, page_label, k, k_real, reader, records, questions, ai, summary, raw.words, answers)
     order = {number_: i for i, number_ in enumerate(n for grp in groups.values() for n in grp["通り芯"])}
     grids.sort(key=lambda g: order.get(g.get("番号"), len(order)))
     for g in grids:
@@ -567,12 +595,20 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
 
 
 def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], label: str, page_label: str, k: float,
-           k_real: float | None, reader, records: list, questions: list, ai: list, summary: dict) -> dict[str, Any]:
+           k_real: float | None, reader, records: list, questions: list, ai: list, summary: dict, words=(), answers=None) -> dict[str, Any]:
     number = figure.get("number") or "図"
     base = f"{number}-grid-{key}"
     depends = [f"{number}-scale"] if k_real else [f"{number}-split"]
     names = [g["名前"] for g in ordered]
     first = sequence_check(names)
+    answers = answers or {}
+    for i, g in enumerate(ordered, 1):
+        qid = f"Q-{base}-{i}"
+        submitted = answers.get(qid)
+        if isinstance(submitted, dict) and (g.get("崩れ") or not g["名前"] or g["名前"] in first["重なり"]):
+            name = _norm(submitted.get("文字") or submitted.get("選んだ"))
+            if parse_name(name):
+                g.update({"名前": name, "出どころ": "人", "回答の問い": qid})
     step = next(iter(first["向き"].values()), None) if len(first["向き"]) == 1 else None
     # 2-3 崩れた丸 → Q3（両隣は名前の読めた通り芯）
     for i, g in enumerate(ordered):
@@ -585,7 +621,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
         request = {"型": "Q3", "番号": q3_number, "役": "読む役", "問い": Q3_PROMPT.format(左=left or "なし", 右=right or "なし"),
                    "頁": page_label, "図": number, "切り出し_pt": g["丸の範囲_pt"], "両隣": [left, right],
                    "文字データ": g["丸の文字"] or None, "見せる物": "丸 1 つの切り出しと、両隣の通り芯の名前"}
-        got = ask_q3(reader, request, left, right)
+        got = ask_q3(reader, request, left, right, words)
         summary["AI に聞いた回数"] += got["呼んだ回数"]
         if got["試行"]:
             ai.append({"番号": q3_number, "型": "Q3", "依頼": {k_: v for k_, v in request.items() if k_ != "問い"},
@@ -616,6 +652,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             g["状態"] = "確定"
             g["出どころ"] = g["出どころ"] or "線+文字"
             reason = (f"{g['見分け']}の端の丸の中の文字「{g['名前']}」" if g["出どころ"] == "線+文字"
+                      else "人が名前を指定した" if g["出どころ"] == "人"
                       else f"丸の中の文字が読めず、読む役（{g['出どころ']}）の名前が両隣（{left}・{right}）との並びに入る")
         else:
             g["状態"] = "不明"
@@ -637,6 +674,9 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
                 why = f"2-3: {why}。並びから推した名前を候補にする（土台なので仮にしない・D9）"
                 candidates = g.get("候補") or neighbour_candidates(left, right, step)
             q = question(f"Q-{g_number}", step_no, where, ask, why, candidates, stops=f"{label} のこの通り芯に頼る値")
+            q.update({"図": [number], "頁": page_label, "範囲_紙pt": g.get("丸の範囲_pt")})
+            if g.get("Q3"):
+                q["前の問い"] = g["Q3"]["番号"]
             questions.append(q)
             g["問い"] = q["番号"]
         records.append(record(
@@ -646,7 +686,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             g["状態"], g["出どころ"] or "線", ["D4", "D9"] + (["D28"] if g["向き"] == "斜め" else [])
             + (["D14", "D54"] if g.get("Q3") else []),
             reason if g["状態"] == "確定" else why, page_label, check="通った" if g["状態"] == "確定" else "通らない",
-            depends=depends, question=g["問い"] or (g.get("Q3") or {}).get("番号"),
+            depends=depends, question=g["問い"] or g.get("回答の問い") or (g.get("Q3") or {}).get("番号"),
             ai_answer=(g.get("Q3") or {}).get("答え"),   # after.json ⑤: AI の答えの JSON をそのまま
             bbox_pt=g["丸の範囲_pt"], mm_per_pt=k_real))
     # 並びの抜け（間に線が無い名前）は図ごとに 1 問
@@ -665,7 +705,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
     # 2-2: 平行な斜めの通り芯の間を寸法の文字で照らす
     spacing = []
     if key.startswith("斜め"):
-        spacing = _oblique_spacing(ordered, figure, label, page_label, base, k, k_real, records, questions)
+        spacing = _oblique_spacing(ordered, figure, label, page_label, base, k, k_real, records, questions, answers)
     seq_record = record(
         f"{base}-seq", f"{label} の {key} 通りの名前の並び",
         {"並び": check["並び"], "連続": check["連続"], "向き": {s: ("番号が増える" if v > 0 else "番号が減る")
@@ -682,12 +722,33 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             "間隔": spacing}
 
 
+def _normal_dimensions(raw, normal):
+    """斜め通り芯に直交する向きへ回して、通常の寸法線の検査を使う。"""
+    nx, ny = normal
+
+    def point(x, y):
+        return (x * nx + y * ny, x * -ny + y * nx)
+
+    def box(b):
+        corners = [point(x, y) for x in (b[0], b[2]) for y in (b[1], b[3])]
+        return [min(p[0] for p in corners), min(p[1] for p in corners),
+                max(p[0] for p in corners), max(p[1] for p in corners)]
+
+    transformed = s0.PageRaw(raw.page, raw.size,
+                            segments=[(*point(*v[:2]), *point(*v[2:4]), *v[4:]) for v in raw.segments],
+                            fills=[(box(b), c, opacity) for b, c, opacity in raw.fills],
+                            words=[{**w, "bbox": box(w["bbox"]), "dir": "h"} for w in raw.words])
+    return s0.dimension_pairs(transformed)
+
+
 def _oblique_spacing(ordered: list[dict[str, Any]], figure: dict[str, Any], label: str, page_label: str, base: str,
-                     k: float, k_real: float | None, records: list, questions: list) -> list[dict[str, Any]]:
+                     k: float, k_real: float | None, records: list, questions: list, answers=None) -> list[dict[str, Any]]:
     """2-2 の確かめ: 隣り合う平行な斜めの通り芯の、直角に測った間隔（実寸）と、間にある寸法の文字を 20 mm で照らす。
     縮尺が決まっていない図は照らさず「縮尺待ち（2-4b）」"""
     out = []
-    texts = (figure.get("data") or {}).get("texts") or []
+    raw = figure_raw(figure)
+    normal = ordered[0]["線"]["n"] if ordered else None
+    pairs = _normal_dimensions(raw, normal) if k_real and normal else []
     for i, (a, b) in enumerate(zip(ordered, ordered[1:])):
         gap_pt = abs(b["offset_pt"] - a["offset_pt"])
         number = f"{base}-spacing-{i + 1}"
@@ -699,19 +760,19 @@ def _oblique_spacing(ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             out.append({"番号": number, "結果": "縮尺待ち"})
             continue
         gap_mm = gap_pt * k_real
-        n = a["線"]["n"] if a.get("線") else None
         lo, hi = sorted((a["offset_pt"], b["offset_pt"]))
-        found = None
-        for t in texts:
-            value = s0.dimension_value(t["text"])
-            if value is None:
-                continue
-            cx = (t["bbox_mm"][0] + t["bbox_mm"][2]) / 2 / k
-            cy = (t["bbox_mm"][1] + t["bbox_mm"][3]) / 2 / k
-            off = cx * n[0] + cy * n[1] if n else None
-            if off is not None and lo <= off <= hi and abs(value - gap_mm) <= SPACING_TOL_MM:
-                found = value
-                break
+        matches = {p["value"] for p in pairs if p["axis"] == "h"
+                   and all(abs(x - y) <= s0.GRID_END_TOL_PT for x, y in zip(sorted(p["line"][::2]), (lo, hi)))
+                   and abs(p["value"] - gap_mm) <= SPACING_TOL_MM}
+        found = next(iter(matches)) if len(matches) == 1 else None
+        submitted = (answers or {}).get(f"Q-{number}")
+        manual = submitted.get("寸法_mm") if isinstance(submitted, dict) else None
+        if found is None and type(manual) in (float, int) and math.isfinite(manual) and manual > 0 and abs(manual - gap_mm) <= SPACING_TOL_MM:
+            records.append(record(number, target, {"間隔_mm": manual}, "確定", "人",
+                                  ["D16", "D28", "D59"], "入力された間隔と線を照合した", page_label,
+                                  check="通った", depends=[a["番号"], b["番号"]], question=f"Q-{number}"))
+            out.append({"番号": number, "結果": "合う", "間隔": manual})
+            continue
         if found is not None:
             records.append(record(number, target, {"間隔": round(gap_mm, 1), "寸法の文字": found}, "確定", "線+文字",
                                   ["D28", "D2"], f"直角に測った間隔 {gap_mm:.1f} mm と寸法の文字 {found} が {SPACING_TOL_MM:.0f} mm の中",

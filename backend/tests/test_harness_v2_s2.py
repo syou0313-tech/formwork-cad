@@ -193,7 +193,10 @@ def test_line_without_mark_and_without_dimension_end_is_counted_not_dropped():
     fig = plan(x_names=("X1", False, "X3"))
     result = s2.read_grids(fig, "テスト#p1")
     assert [g["名前"] for g in result["grids"] if g["向き"] == "X"] == ["X1", "X3"]
-    assert result["summary"]["通り芯にしない線"] == 1                    # 黙って捨てない
+    assert result["summary"]["通り芯にしない線"] == 1
+    rec = next(r for r in result["records"] if "-unsupported-" in r["番号"])
+    assert rec["状態"] == "不明" and rec["根拠の位置"]["紙の上の位置"]["bbox_pt"]
+    assert any(q["番号"] == rec["問いの番号"] for q in result["questions"])
 
 
 def test_two_end_marks_with_different_names_ask_which():
@@ -303,7 +306,7 @@ def test_fits_between():
 
 # --- 2-2 斜めの通り芯 --------------------------------------------------------------------------
 
-def oblique_plan(spacing_text="1000", decided=True):
+def oblique_plan(spacing_text="1000", decided=True, dimension_line=True):
     """X・Y 通りに加えて、30 度の平行な斜めの通り芯 2 本（間隔 紙の上 10 mm＝1/100 で 1000 mm）と丸・名前"""
     angle = math.radians(-30)                                            # 頁の y は下向き（建物では 30 度）
     d, n = (math.cos(angle), math.sin(angle)), (-math.sin(angle), math.cos(angle))
@@ -316,8 +319,15 @@ def oblique_plan(spacing_text="1000", decided=True):
         curves += circle(cx, cy)
         texts.append(text(name, cx, cy))
     if spacing_text:
-        mid = (45 + n[0] * 5 + d[0] * 30, 100 + n[1] * 5 + d[1] * 30)
-        texts.append(text(spacing_text, *mid, h=1.5))
+        def p(u, v):
+            return (45 + n[0] * u + d[0] * v, 100 + n[1] * u + d[1] * v)
+
+        if dimension_line:
+            lines.append([*p(0, 30), *p(10, 30), .13, False, BLACK])
+            for u in (0, 10):
+                lines.extend([[*p(u - .7, 30.7), *p(u + .7, 29.3), .13, False, BLACK],
+                              [*p(u, 23), *p(u, 32), .13, False, BLACK]])
+        texts.append(text(spacing_text, *p(5, 28), h=1.5))
     return plan(extra_lines=lines, extra_curves=curves, extra_texts=texts, decided=decided)
 
 
@@ -365,3 +375,9 @@ def test_grid_position_comes_from_the_chain_pieces_not_from_nearby_lines():
     fig = plan(extra_lines=extra, decided=True, scale=100)
     result = s2.read_grids(fig, "テスト#p1")
     assert abs(by_name(result)["X2"]["位置"] - 7000) < 1.0
+
+
+
+def test_oblique_spacing_cannot_use_a_bare_number():
+    result = s2.read_grids(oblique_plan(dimension_line=False), "テスト#p1")
+    assert next(v for k, v in result["groups"].items() if k.startswith("斜め"))["間隔"][0]["結果"] == "人に聞く"
