@@ -46,6 +46,8 @@ def measure(directory, primary):
     by_figure = {number: page for number, (page, _) in figures.items()}
     questions = {q["番号"]: q for result in stages.values() for q in result["questions"]
                  if q["種類"] in FOUNDATION_QUESTIONS}
+    rechecks = {row["番号"]: row["値"] for row in foundation["records"]
+                if row["番号"].endswith("-scale-2-4b") and isinstance(row.get("値"), dict)}
     totals = defaultdict(Counter)
     for question in questions.values():
         for page in question_pages(question, by_figure):
@@ -70,11 +72,14 @@ def measure(directory, primary):
             question = questions.get(result.get("問い"), {})
             rejected = question.get("受けなかった答え")
             rechecked = (rejected.get("検算") or {}).get(number, {}) if isinstance(rejected, dict) else {}
-            check_keys = ("result", "checked", "mismatched")
+            recorded = rechecks.get(f"{number}-scale-2-4b", {})
+            rechecked = rechecked or recorded.get("0-7") or recorded.get("検算") or {}
+            check_keys = ("result", "checked", "mismatched", "通り芯間の寸法", "適用した決定")
             figures_measured[page] = {"図": number, "渡した": number in delivered,
                                       "判定": result, "所属が未決の寸法と文字": figure.get("所属の保留", 0),
                                       "頁の分け方": {key: splits[page].get(key) for key in ("結果", "線の図", "保留した図")},
                                       "実寸の検算": {key: check.get(key) for key in check_keys},
+                                      "印を付けた寸法線": len(check.get("marks") or []),
                                       "回答の再検算": {key: rechecked.get(key) for key in check_keys} if rechecked else None}
     if set(figures_measured) != set(primary):
         raise ValueError("測定する主図の番号が土台の記録にありません")
@@ -87,6 +92,7 @@ def measure(directory, primary):
         "主図": figures_measured,
         "破線": dashes,
         "手拾い": sum(row["状態"] == "手拾い" for row in foundation["records"]),
+        "後で詰める": measured["S2"].get("後で詰める", []),
         "代役への照会": {key: row["依頼"] for key, row in measured["S2"]["内訳"].items() if row["依頼"]},
     }
 

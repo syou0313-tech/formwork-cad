@@ -45,6 +45,8 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
         role = roles.get(number) or {}
         place = placements.get(number) or {}
         scope = ranges.get(number) or {}
+        own_q = next((q["番号"] for q in [*(item["grids"].get("questions") or ()),
+                      *(item.get("spacings", {}).get("questions") or ())] if q["番号"] in open_q), None)
         next_q = None
         form = "I3"
         if scope.get("結果") == "範囲外" and scope.get("印"):
@@ -58,17 +60,16 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
         elif role.get("役目") in PLAN_ROLES and (not role.get("階の対応")
                  or any(not link["支える柱"] for link in role["階の対応"])):
             state, reason = "不明", "床の階か支える柱の階が確定していない"
-        elif not grid.data_scale(f)[2] or (f.get("決め直し") or {}).get("0-7") == "保留" or (f.get("check") or {}).get("result") == "保留":
+        elif (not grid.data_scale(f)[2] or (f.get("決め直し") or {}).get("0-7") == "保留"
+              or (f.get("check") or {}).get("result") in ("保留", "戻す")):
             state, reason, form = "不明", "図の縮尺または実寸化が確定していない", "I1"
             next_q = item.get("縮尺の問い") or f.get("question")
         elif (place.get("結果") != "重ねた"
               or (role.get("役目") in PLAN_ROLES and set((place.get("建物の座標") or {}).get("軸", {})) != {"X", "Y"})
               or any(not g["連続"] for g in item["grids"].get("groups", {}).values())
-              or item["grids"].get("questions")
-              or item.get("spacings", {}).get("questions")):
+              or own_q):
             state, reason, form = "不明", "通り芯か建物座標が確定していない", "I2"
-            own_q = item["grids"].get("questions") or item.get("spacings", {}).get("questions") or []
-            next_q = (own_q[0]["番号"] if own_q else None) or place.get("問い") or place.get("待つ問い")
+            next_q = own_q or place.get("問い") or place.get("待つ問い")
         elif not zone or scope.get("結果") not in ("範囲内", "範囲外"):
             state, reason = "不明", "拾う工区または図の範囲が確定していない"
             next_q = zones.CONFIRM_NUMBER if not zone else None
@@ -86,6 +87,8 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
             ready[number] = {"建物の座標": place["建物の座標"], "階の対応": role.get("階の対応", []),
                              "役目": role["役目"], "工区": scope.get("工区", zone["工区"]),
                              "縮尺_mm_per_紙pt": f["mm_per_pt"]}
+            if marks := (f.get("check") or {}).get("marks"):
+                ready[number][s0.ACTUAL_MARK_REASON] = marks
         rec_state = "不明" if state == "不明" else "確定"
         refs = [grid.scale_record(f), f.get("実寸化の記録") or f"{number}-actual", f"{number}-place", f"{number}-zone",
                 f"{role['記録番号']}-floor"] if state == "確定" and role.get("記録番号") else []
@@ -234,7 +237,7 @@ def _trusted(item):
             and all(g["連続"] for g in grids["groups"].values()))
 
 
-def _scale_answers(page, raw, rescale, answers):
+def _scale_answers(page, raw, rescale, answers, grid_axes_by_figure=None):
     """2-4b の I1 に答えた図は、元の紙面座標と寸法線で再検査する。"""
     filled = {}
     for q in rescale["questions"]:
@@ -246,7 +249,7 @@ def _scale_answers(page, raw, rescale, answers):
             q["受けなかった答え"] = "元の頁と正の整数の縮尺の分母を指定してください"
             continue
         temp = {"truth": {"pages": [page]}, "questions": [q], "records": []}
-        s0.answer_scale(temp, q["番号"], denominator, raw)
+        s0.answer_scale(temp, q["番号"], denominator, raw, grid_axes_by_figure=grid_axes_by_figure)
         if q["状態"] != "閉じた":
             continue
         for f in page["figures"]:
@@ -261,7 +264,8 @@ def _scale_answers(page, raw, rescale, answers):
                     depends=[f"{number}-scale-2-4b"]))
                 for rec in temp["records"]:
                     if rec["番号"] == f"{number}-actual":
-                        rescale["records"].append({**rec, "段": "S2", "番号": actual_id, "頼った値": [scale_id]})
+                        axes = sorted({axis for span in f["check"]["通り芯間の根拠"] for axis in span})
+                        rescale["records"].append({**rec, "段": "S2", "番号": actual_id, "頼った値": [scale_id, *axes]})
                 filled[number] = {"結果": "決まった", "figure": f, "問い": q["番号"]}
     return filled
 
@@ -377,7 +381,8 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         scale_items = [i for i in items if i["figure"]["number"] not in wait_for_boundary]
         rescales = spacing.redecide_page(label, scale_items, table["表"], raw, page_input,
                                         plans=page.get("deferred_groups") or [], shelves=shelves_by_id, require_raw=True)
-        rescales["figures"].update(_scale_answers(page_input, raw, rescales, answers))
+        grid_axes = {i["figure"]["number"]: spacing.confirmed_grid_axes(i["grids"]) for i in scale_items}
+        rescales["figures"].update(_scale_answers(page_input, raw, rescales, answers, grid_axes))
         for item in items:
             figure = item["figure"]
             if (q := wait_for_boundary.get(figure["number"])) and figure.get("deferred"):
@@ -490,6 +495,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     questions = list({q["番号"]: q for q in questions}.values())
     sequences = [g["連続"] for i in positioned if i["role"] in PLAN_ROLES for g in (list(i["grids"]["groups"].values()) or [{"連続": False}])]
     counts = Counter(r["理由"] for r in held["図"].values() if r["状態"] == "不明")
+    counts[s0.ACTUAL_MARK_REASON] = sum(len((i["figure"].get("check") or {}).get("marks", ())) for i in positioned)
     counts.update({"採用した伏図で通り芯の並びが見つからない": sum(
         i["role"] in PLAN_ROLES and not i["grids"]["groups"] for i in open_items),
         "採用できる伏図が未確定": int(not any(i["role"] in PLAN_ROLES for i in open_items)),

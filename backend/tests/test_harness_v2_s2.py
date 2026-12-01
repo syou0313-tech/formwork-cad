@@ -91,6 +91,44 @@ def by_name(result):
 
 # --- 2-1 通り芯の線 ----------------------------------------------------------------------------
 
+def test_small_named_mark_confirms_a_short_chain_even_near_a_parallel_line():
+    lines = chain(21, 30, 21, 55, dash=4, dot=0.4, gap=0.5)
+    lines += [[20.8, 0, 20.8, 200, 0.25, False, BLACK]]
+    fig = figure(lines, circle(21, 56, r=0.8), [text("X2", 21, 56, h=0.6)], decided=True)
+    result = s2.read_grids(fig, "p1")
+    assert by_name(result)["X2"]["位置"] == 2100
+    assert result["questions"] == []
+
+
+def test_grid_sequence_accepts_an_explicitly_confirmed_absent_axis():
+    fig = plan(x_names=("X1", "X3", "X4"), decided=True)
+    before = s2.read_grids(fig, "p1")
+    gap = next(q for q in before["questions"] if q["番号"].endswith("-X-gap"))
+    answer = {"選んだ": "この図には描かれていない"}
+    after = s2.read_grids(fig, "p1", answers={gap["番号"]: answer})
+
+    assert after["groups"]["X"]["連続"]
+    assert "X2" not in by_name(after)
+    assert not any(q["番号"] == gap["番号"] and q["状態"] == "開いている" for q in after["questions"])
+    row = next(r for r in after["records"] if r["番号"].endswith("-X-seq"))
+    assert row["値"]["図にないと確認"] == ["X2"]
+    assert row["出どころ"] == "人"
+
+
+def test_unlabelled_grid_candidate_can_be_rejected_without_renumbering_other_axes():
+    from tests.test_harness_v2_s2_spacing import dim_h
+
+    lines, words = dim_h(50, 60, 130, 1000)
+    fig = plan(extra_lines=chain(60, 20, 60, 120) + lines, extra_texts=words, decided=True)
+    before = s2.read_grids(fig, "p1")
+    inquiry = next(q for q in before["questions"] if q["番号"].endswith("-X-2"))
+    answer = {"選んだ": "通り芯に使わない"}
+    after = s2.read_grids(fig, "p1", answers={inquiry["番号"]: answer})
+    assert all(gr["位置"] != 6000 for gr in after["grids"])
+    assert by_name(after)["X2"]["番号"] == by_name(before)["X2"]["番号"]
+    assert any(q["番号"] == inquiry["番号"] and q["状態"] == "閉じた" for q in after["questions"])
+
+
 def test_chain_pattern_tells_one_dot_chain_from_dashed_line():
     k = s0.PT_MM
     pieces = [(a[1] / k, a[3] / k) for a in chain(0, 0, 0, 100)]
@@ -185,7 +223,7 @@ def test_line_without_mark_on_a_dimension_end_becomes_a_named_candidate_question
     unnamed = [g for g in result["grids"] if g["向き"] == "X" and not g["名前"]]
     assert len(unnamed) == 1 and unnamed[0]["状態"] == "不明"
     q = next(q for q in result["questions"] if q["番号"] == f"Q-{unnamed[0]['番号']}")
-    assert q["入力の型"] == "I3" and q["候補"] == ["X2"]
+    assert q["入力の型"] == "I3" and q["候補"] == ["X2", "通り芯に使わない"]
     assert result["summary"]["名前の無い通り芯"] == 1
 
 
