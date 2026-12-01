@@ -3643,7 +3643,7 @@
    "id": "T-V2-PRE5",
    "order": 0.3,
    "deps": [],
-   "status": "assigned",
+   "status": "done",
    "title": "下調べ（読むのと新しい試験だけ）: リストの台帳に断面が少ししか入らない原因（909 符号に台帳の行が無い）と、直しの案",
    "steps": [
     "(0) 事実（司令塔が T-V2-FLOW2 の測定 /tmp/formwork-flow2/B-counts.json と final-B/S3.json・S4.json を確かめた・作業の枝 f48d75e8）: 棟 B（71 頁）は、断面が決まった符号が 78／1,386。断面の台帳は 112 行（確定 9・不明 103）。決まらない 1,308 件の理由は「同じ符号の断面が台帳にない」909・「同じ断面の欄に違う寸法がある」299・「断面の見出しか寸法を読めない」58・「升目の寸法を読めないため回答待ち」26・「階・図・部材の種類に合う断面を一つに決められない」16。符号の段は、断面を確認してから位置を確かめる符号が 290。リストの段の人への問いは 661 件（注記の言い回し・リストの符号 184、厚さが一つに決まらない 184、同じ符号の断面が台帳にない 176 など）",
@@ -3662,7 +3662,9 @@
    ],
    "added": "2026-12-01 23 時台 ホームの会話（上流から順に・T-V2-FLOW2 の測定）",
    "queue_file": "11-T-V2-PRE5.md",
-   "assigned_at": "2026-12-01 23:18:04"
+   "assigned_at": "2026-12-01 23:18:04",
+   "done_at": "2026-12-01 23:29:23",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE5.md／枝 codex/v2-prep の先端 e06246ceb／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE5 → commit e06246ceb は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 660 passed, 8 xfailed, 1 warning in 12.95s"
   },
   {
    "lane": "formwork-ahead1",
