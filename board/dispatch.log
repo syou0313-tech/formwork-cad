@@ -173,3 +173,7 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-01 22:18:03 ASSIGN T-V2-PRE2 → formwork-v2prep（08-T-V2-PRE2.md）優先 P0
 2026-12-01 22:19:02 DONE T-V2-REALFIX1（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-REALFIX1.md／枝 feat/wall-bands の先端 3e8fca956／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-REALFIX1 → T-V2-REALFIX1 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
 2026-12-01 22:19:02 ASSIGN T-V2-FLOW1 → formwork-sol（12-T-V2-FLOW1.md）優先 P0
+2026-12-01 22:26:02 QUESTION T-V2-PRE2（formwork-v2prep）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-01 22:26:02 QUESTION T-V2-PRE3（formwork-ahead1）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-01 22:27:02 ASSIGN T-V2-PRE2 → formwork-v2prep（09-T-V2-PRE2.md）優先 P0
+2026-12-01 22:28:04 ASSIGN T-V2-PRE3 → formwork-ahead1（08-T-V2-PRE3.md）優先 P0
