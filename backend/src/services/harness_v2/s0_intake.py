@@ -380,6 +380,7 @@ class PageRaw:
     curves: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float], float, bool, str]] = \
         field(default_factory=list)
     masks: list[tuple[tuple[float, float, float, float], str, list[tuple[float, float]]]] = field(default_factory=list)
+    line_dashes: dict[int, tuple[float, ...]] = field(default_factory=dict)
     glyphs: list[tuple[float, float]] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
 
@@ -447,6 +448,22 @@ def _path_points(d: str, m: tuple[float, ...]) -> tuple[list[tuple[str, tuple[fl
                 unknown.append(token if token.isalpha() else "数")
             i += 1
     return out, unknown
+
+
+def stroke_pattern(dash: str | None, scale: float) -> tuple[float, ...]:
+    """SVG の線の模様を紙面 pt で残す。具体的な長さが読めない表記は空。"""
+    try:
+        return tuple(float(v) * scale for v in re.split(r"[,\s]+", (dash or "").strip()) if v)
+    except ValueError:
+        return ()
+
+
+def stroke_kind(pattern: tuple[float, ...]) -> str:
+    if len(pattern) == 4 and pattern[0] >= 2 * pattern[2] > 0:
+        return "一点鎖線"
+    if len(pattern) == 6 and pattern[0] >= 2 * max(pattern[2], pattern[4]) > 0:
+        return "二点鎖線"
+    return "破線"
 
 
 def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
@@ -518,11 +535,14 @@ def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
                     width = round(float(element.attrib.get("stroke-width") or 1.0) * scale, 3)
                     dash = dash_stack[-1]
                     dashed = bool(dash) and dash != "none"
+                    pattern = stroke_pattern(dash, scale) if dashed else ()
                     previous = None
                     for command, point, controls in points:
                         if command == "C" and previous is not None:
                             raw.curves.append((previous, controls[0], controls[1], point, width, dashed, stroke))
                         elif command != "M" and previous is not None and point != previous:
+                            if pattern:
+                                raw.line_dashes[len(raw.segments)] = pattern
                             raw.segments.append((previous[0], previous[1], point[0], point[1], width, dashed, stroke))
                         previous = point
                     if len(raw.segments) + len(raw.curves) > MAX_SEGMENTS:
@@ -1000,9 +1020,14 @@ def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_pe
         return inside(x, y)
 
     k = mm_per_pt
-    lines = [[round(s[0] * k, 1), round(s[1] * k, 1), round(s[2] * k, 1), round(s[3] * k, 1),
-              round(s[4] * PT_MM, 3), s[5], s[6]]
-             for i, s in enumerate(raw.segments) if keep("segments", i, (s[0] + s[2]) / 2, (s[1] + s[3]) / 2)]
+    lines = []
+    line_styles = []
+    for i, s in enumerate(raw.segments):
+        if not keep("segments", i, (s[0] + s[2]) / 2, (s[1] + s[3]) / 2):
+            continue
+        if pattern := raw.line_dashes.get(i):
+            line_styles.append({"線の番号": len(lines), "種類": stroke_kind(pattern), "模様_紙pt": list(pattern)})
+        lines.append([round(v * k, 1) for v in s[:4]] + [round(s[4] * PT_MM, 3), s[5], s[6]])
     fills = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
              for i, f in enumerate(raw.fills) if keep("fills", i, (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
     texts = [{"text": w["text"], "bbox_mm": [round(v * k, 1) for v in w["bbox"]], "dir": w["dir"],
@@ -1015,7 +1040,8 @@ def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_pe
               for i, c in enumerate(raw.curves) if keep("curves", i, (c[0][0] + c[3][0]) / 2, (c[0][1] + c[3][1]) / 2)]
     masks = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
              for i, f in enumerate(raw.masks) if keep("masks", i, (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
-    return {"lines": lines, "fills": fills, "texts": texts, "curves": curves, "masks": masks}
+    return {"lines": lines, "fills": fills, "texts": texts, "curves": curves, "masks": masks,
+            "line_styles": line_styles}
 
 
 # ---------------------------------------------------------------------------------------------

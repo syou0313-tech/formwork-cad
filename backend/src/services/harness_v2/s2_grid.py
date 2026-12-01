@@ -88,6 +88,7 @@ def figure_raw(figure: dict[str, Any]) -> s0.PageRaw:
     raw = s0.PageRaw(page=0, size=(0.0, 0.0))
     for line in data.get("lines") or []:
         raw.segments.append((line[0] / k, line[1] / k, line[2] / k, line[3] / k, line[4] / PT_MM, bool(line[5]), line[6]))
+    raw.line_dashes = {style["線の番号"]: tuple(style["模様_紙pt"]) for style in data.get("line_styles", [])}
     for fill in data.get("fills") or []:
         pts = [(x / k, y / k) for x, y in fill.get("points") or []]
         if pts:
@@ -185,6 +186,8 @@ def chain_lines(raw: s0.PageRaw) -> list[dict[str, Any]]:
     pos_tol = CHAIN_POS_TOL_MM / PT_MM
     ends = [p for s in raw.segments for p in ((s[0], s[1]), (s[2], s[3]))]
     out: list[dict[str, Any]] = []
+    styles = {id(seg): s0.stroke_kind(raw.line_dashes[i])
+              for i, seg in enumerate(raw.segments) if i in raw.line_dashes}
     for group in by_angle:
         theta = sum(_angle(s) for s in group) / len(group)
         theta = 0.0 if group and _angle(group[0]) == 0.0 else 90.0 if _angle(group[0]) == 90.0 else theta
@@ -198,7 +201,7 @@ def chain_lines(raw: s0.PageRaw) -> list[dict[str, Any]]:
             offset = sum(((s[0] + s[2]) / 2) * n[0] + ((s[1] + s[3]) / 2) * n[1] for s in members) / len(members)
             pieces = [tuple(sorted((s[0] * d[0] + s[1] * d[1], s[2] * d[0] + s[3] * d[1]))) for s in members]
             pattern = chain_pattern(pieces)
-            dashed = [p for s, p in zip(members, pieces) if s[5]]
+            dashed = [p for s, p in zip(members, pieces) if s[5] and styles.get(id(s), "一点鎖線") == "一点鎖線"]
             how, lo, hi = None, None, None
             if pattern["dots"] >= CHAIN_MIN_DOTS:
                 how, lo, hi = "一点鎖線（長い片と短い片が交互）", pattern["lo"], pattern["hi"]
@@ -278,6 +281,16 @@ def grid_marks(raw: s0.PageRaw) -> list[dict[str, Any]]:
         out.append({"box": g, "center": ((g[0] + g[2]) / 2, (g[1] + g[3]) / 2),
                     "text": "".join(wd["text"] for wd in inside), "words": len(inside)})
     return out
+
+
+def grid_evidence(figure: dict[str, Any], raw: s0.PageRaw | None = None) -> dict[str, Any]:
+    """S0 の線種・曲線から通り芯に使う証拠を取り出す。位置は紙面 pt。"""
+    raw = raw or figure_raw(figure)
+    return {
+        "線種": (figure.get("data") or {}).get("line_styles", []),
+        "丸の候補": [{"範囲_紙pt": m["box"], "中心_紙pt": m["center"], "文字": m["text"], "語数": m["words"]}
+                    for m in grid_marks(raw)],
+    }
 
 
 def attach_marks(lines: list[dict[str, Any]], marks: list[dict[str, Any]]) -> None:
@@ -531,7 +544,9 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
         return {"grids": [], "groups": {}, "records": records, "questions": questions, "ai": ai, "summary": summary}
     raw = figure_raw(figure)
     lines = chain_lines(raw)
-    attach_marks(lines, grid_marks(raw))
+    evidence = grid_evidence(figure, raw)
+    attach_marks(lines, [{"box": m["範囲_紙pt"], "center": m["中心_紙pt"], "text": m["文字"], "words": m["語数"]}
+                         for m in evidence["丸の候補"]])
     dim_ends = _dimension_ends(raw)
     end_tol = s0.GRID_END_TOL_PT
     grids: list[dict[str, Any]] = []

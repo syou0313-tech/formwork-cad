@@ -2677,3 +2677,34 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             "rerun_pending": [o for row in pages for o in row.get("流し直し待ち") or []],
             "no_scale_removed": no_scale_removed, "no_scale_held": no_scale_held, "summary": summary}
 
+
+
+def foundation_inputs(pages: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """S2 に図の役目と床・柱の階を渡す。頁の推測を図の確定値にしない。"""
+    figures = {}
+    questions = []
+    for row in pages:
+        for item in row.get("図") or []:
+            number = item.get("s0")
+            if not number:
+                continue
+            role = item.get("役目")
+            role_state = item.get("役目の状態", "不明")
+            wait = item.get("答え待ち") or row.get("答え待ち")
+            read = bool(item.get("読む") and row.get("使う", True) and role != NOT_READ)
+            if read and (not role or role_state != "確定"):
+                q = question(f"Q-{item['number']}-foundation-role", "頁の役目", f"図 {item['number']}",
+                             "この図は何の図ですか",
+                             "頁と図の役目を取り違えると通り芯と高さの基準がずれる",
+                             candidates=Q2_CHOICES[:-1], stops="この図に頼る値", form="I3")
+                q.update({"頁": row["page"], "図": [number]})
+                questions.append(q)
+                wait = q["番号"]
+                read = False
+            floors = item.get("階") or []
+            columns = item.get("支える柱") or []
+            floor_links = [{"床の階": floor, "支える柱": columns[i] if i < len(columns) else None}
+                           for i, floor in enumerate(floors)] if item.get("階の状態") == "確定" else []
+            figures[number] = {"役目": role, "役目の状態": role_state, "読む": read, "階の対応": floor_links,
+                               "答え待ち": wait, "記録番号": item["number"]}
+    return {"figures": figures, "questions": questions}
