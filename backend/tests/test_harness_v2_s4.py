@@ -278,6 +278,11 @@ def test_waiting_foundation_holds_its_dependent_floor_and_allows_other_floors():
 
 
 def test_manual_quantity_requires_evidence_and_stays_manual():
+    import base64
+    import io
+
+    from PIL import Image
+
     args = fixture()
     raw = args[-1][1]
     raw.words.clear()
@@ -286,7 +291,9 @@ def test_manual_quantity_requires_evidence_and_stays_manual():
     quantity_question = q["番号"] + "-manual"
     answers = {q["番号"]: {"選んだ": "手拾いにする"},
                quantity_question: {"数量": 2, "単位": "本", "根拠": {"図番": "S-TEST", "計算式": "1 + 1"}}}
-    result = stage.run_stage(*args, answers=answers)
+    png = io.BytesIO()
+    Image.new("RGB", (10, 10)).save(png, format="PNG")
+    result = stage.run_stage(*args, answers=answers, crop_image=lambda *_: base64.b64encode(png.getvalue()).decode())
     picked, = result["スパン"]
     assert picked["状態"] == "手拾い" and picked["値"]["数量"] == 2
     assert set(picked["手拾いの証明"]) == set(s0.HAND_PICK_PROOF)

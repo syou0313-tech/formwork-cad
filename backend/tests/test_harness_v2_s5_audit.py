@@ -221,11 +221,11 @@ def test_audit_2_nearby_dimension_without_a_member_link_stays_an_open_question()
 
 
 def test_audit_8_hand_pick_formula_and_crop_must_support_the_quantity():
-    from src.services.harness_v2 import s5_stage
+    from src.services.harness_v2 import manual_quantity
 
-    assert not s5_stage._manual_quantity_matches("2 × 3", 7)
-    assert s5_stage._manual_quantity_matches("2 × 3", 6)
-    assert not s5_stage._manual_quantity_matches("確かめた", 6)
+    assert not manual_quantity.matches("2 × 3", 7)
+    assert manual_quantity.matches("2 × 3", 6)
+    assert not manual_quantity.matches("確かめた", 6)
     args = foundation_plan()
     args[-1][1].words.pop(0)
     inquiry = stage.run_stage(*args)["支え"][0]["問いの番号"]
@@ -334,3 +334,18 @@ def test_audit_7_recalculates_the_connected_chain_without_touching_other_rows():
     assert calls == ["beam", "floor", "wall"]
     assert result[1]["値"] == 3
     assert result[2] is unchanged
+
+
+def test_audit_8_symbol_manual_answer_needs_a_real_crop_and_matching_calculation():
+    from test_harness_v2_s4 import fixture
+    from src.services.harness_v2 import s4_stage
+
+    args = fixture()
+    args[-1][1].words.clear()
+    pending = s4_stage.run_stage(*args)
+    first = next(q for q in pending["questions"] if q["手"] == "4-4")
+    target = first["番号"] + "-manual"
+    answers = {first["番号"]: {"選んだ": "手拾いにする"},
+               target: {"数量": 2, "単位": "本", "根拠": {"図番": "S-TEST", "計算式": "1"}}}
+    result = s4_stage.run_stage(*args, answers=answers, crop_image=lambda *_: "dGVzdA==")
+    assert next(q for q in result["questions"] if q["番号"] == target)["状態"] == "開いている"
