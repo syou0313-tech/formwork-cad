@@ -3637,10 +3637,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
    "queue_file": "04-T-V2-WIRE.md",
-   "assigned_at": "2026-12-01 20:48:38"
+   "assigned_at": "2026-12-01 20:48:38",
+   "done_at": "2026-12-01 20:53:04",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-WIRE.md／枝 codex/ahead1 の先端 693763c9a"
   },
   {
    "id": "T-V2-AIPORT1",

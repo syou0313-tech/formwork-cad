@@ -154,3 +154,4 @@
 2026-12-01 20:48:38 DONE T-V2-E2E1（formwork-v2prep）報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-E2E1.md／枝 codex/v2-prep の先端 7afa0f853／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-E2E1 → commit 7afa0f853 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 518 passed, 1 warning in 8.49s
 2026-12-01 20:48:38 ASSIGN T-V2-WIRE → formwork-ahead1（04-T-V2-WIRE.md）優先 P1
 2026-12-01 20:48:38 ASSIGN T-V2-P11 → formwork-v2prep（06-T-V2-P11.md）優先 P0
+2026-12-01 20:53:04 DONE T-V2-WIRE（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-WIRE.md／枝 codex/ahead1 の先端 693763c9a
