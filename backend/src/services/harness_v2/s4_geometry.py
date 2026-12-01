@@ -90,7 +90,7 @@ def _rails(segments):
     return groups
 
 
-def _pairs(segments, max_width, min_overlap):
+def _pairs(segments, max_width, min_overlap, rejected=None):
     for degree, lines in _rails(segments).items():
         theta = math.radians(degree)
         direction = (round(math.cos(theta), 10), round(math.sin(theta), 10))
@@ -104,12 +104,18 @@ def _pairs(segments, max_width, min_overlap):
             for j in range(i + 1, len(rails)):
                 far, c, d, other, other_style = rails[j]
                 width = far - near
+                low, high = max(a, c), min(b, d)
+                overlap = high - low
+                comparable = width > 0 and style == other_style and overlap > 0
+                reason = ("探索する幅の上限を超えた" if width > max_width
+                          else "長手方向の重なりが不足" if overlap < min_overlap * min(b - a, d - c) else None)
+                if comparable and reason and rejected is not None:
+                    data = rejected.setdefault(src, {"件数": 0, "最初の相手": other, "幅_mm": width,
+                                                     "重なり_mm": overlap, "理由": reason})
+                    data["件数"] += 1
                 if width > max_width:
                     break
-                if width <= 0 or style != other_style:
-                    continue
-                low, high = max(a, c), min(b, d)
-                if high - low < max(width, min_overlap * min(b - a, d - c)):
+                if not comparable or reason:
                     continue
                 yield direction, (near, far), (low, high), (src, other)
 
@@ -130,10 +136,10 @@ def _cuts(direction, band, interval, supports, tolerance):
 
 
 def find_spans(segments, grids, supports=(), *, tolerance=FACE_TOLERANCE_MM,
-               max_width=PAIR_MAX_WIDTH_MM, min_overlap=PAIR_MIN_OVERLAP):
+               max_width=PAIR_MAX_WIDTH_MM, min_overlap=PAIR_MIN_OVERLAP, rejected=None):
     """同じ描き方の平行線を重なりで対にし、根拠のある柱の位置で線を切る。"""
     spans = []
-    for vector, band, (first, last), sources in _pairs(segments, max_width, min_overlap):
+    for vector, band, (first, last), sources in _pairs(segments, max_width, min_overlap, rejected):
         cuts = _cuts(vector, band, (first, last), supports, tolerance)
         previous = (first, first, None)
         for left, right, centre, support in [*cuts, (last, last, last, None)]:

@@ -411,8 +411,10 @@ def related_note_dimensions(word, pairs):
         if len(line) != 4:
             continue
         u, v, w, z = line
-        if (max(u, w) >= x0 - margin and min(u, w) <= x1 + margin
-                and max(v, z) >= y0 - margin and min(v, z) <= y1 + margin):
+        if (max(u, w) >= x0 and min(u, w) <= x1
+                and max(v, z) >= y0 - margin and min(v, z) <= y1 + margin
+                and min(d, y1) > max(b, y0)
+                and (x0 <= u <= x1 or x0 <= w <= x1 or min(c, x1) > max(a, x0))):
             out.append(pair)
     return out
 
@@ -454,7 +456,9 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                                       "適用の根拠": description if STANDARD_RULES.search(description) else None,
                                       "対象外の根拠": description if IRRELEVANT.search(description) else None,
                                       "出どころが別か": False})
-                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による|原則|共通|通常", text)) and text.strip():
+                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による|原則|共通|通常|無印|記載なし", text)) and text.strip():
+                    source["注記の範囲"] = is_note
+                    source["既定の候補"] = bool(re.search(r"無印|記載なし", text))
                     reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
                     if not reference:
                         related = related_note_dimensions(word, paired)

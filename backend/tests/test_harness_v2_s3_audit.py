@@ -169,3 +169,12 @@ def test_shelf_disagreement_by_position_keeps_both_versions():
     records, questions, updated = stage._compare_shelves([saved], result["records"])
     assert questions and records[0]["値"]["競合"][0]["後の読み"] == "300×500"
     assert updated["old"]["仮置き"]["最初の読み"] == saved["仮置き"]["最初の読み"]
+
+
+def test_audit_thickness_without_a_positioned_independent_measurement_cannot_be_confirmed():
+    shape = {"番号": "s", "種類": "スラブ", "床の階": "1階", "頁": "p1"}
+    out = stage.thicknesses([shape], [], [], answers={
+        "Q-s-thickness": {"寸法_mm": 15000, "単位": "mm", "根拠": "確認済み"},
+    })
+    assert out["採用"]["s"]["状態"] == "不明"
+    assert out["questions"][0]["状態"] == "開いている"

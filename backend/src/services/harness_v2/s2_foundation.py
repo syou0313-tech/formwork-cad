@@ -487,7 +487,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         causes[cause] = max(causes[cause], amount)
     gate = exit_gate(sequences, zone, ranges, scale_results, questions, records, upstream=causes, other_pending=counts,
                      min_ratio=min_ratio, max_open=max_open)
-    q = gates.accept_management(gate, previous_gate, answers)
+    q = gates.accept_management(gate, previous_gate, answers, records=[*upstream_records, *records], facts=facts)
     if q:
         questions.append(q)
         if gate["管理の問い"]:

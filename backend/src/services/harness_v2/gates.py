@@ -97,7 +97,7 @@ def management_question(number: str, stage: str, target: str, gate: dict[str, An
             "入力の型": "I6", "受ける形": {"選んだ": list(I6_CHOICES), "理由": "空は受けない（直す時は、どこを直すか）"}}
 
 
-def accept_management(gate, previous_gate, answers):
+def accept_management(gate, previous_gate, answers, *, records=(), facts=()):
     """再測定した門と以前の門を照合し、管理の回答の履歴を返す。"""
     current = gate.get("管理の問い")
     prior = (previous_gate or {}).get("管理の問い")
@@ -116,9 +116,24 @@ def accept_management(gate, previous_gate, answers):
             question["受けなかった答え"] = str(error)
             return question
         return None
-    question.update({"答え": answer, "状態": "直す待ち" if current else "閉じた",
-                     "再測定の門": gate["門"],
-                     "流し直す原因": (previous_gate or gate)["上流がずれる原因"]})
+    causes = (previous_gate or gate)["上流がずれる原因"]
+    refs = {r["番号"]: r for r in records}
+    links = {f["行"] for f in facts if f.get("行")}
+    if not links:
+        stage = str(source.get("段", ""))
+        links = {n for n in refs if n.endswith("-gate") and n < f"{stage}-gate"}
+    affected = set(links)
+    while links:
+        for dependency in refs.get(links.pop(), {}).get("頼った値", ()):
+            if dependency in refs and dependency not in affected:
+                affected.add(dependency)
+                links.add(dependency)
+    order = sorted({refs[n]["段"] for n in affected if n in refs and refs[n].get("段")},
+                   key=lambda name: int(name[1:]) if name[1:].isdigit() else 99)
+    approved = answer["選んだ"] == "このままでよい"
+    question.update({"答え": answer, "状態": ("確認済み・値は保留" if approved else "直す待ち") if current else "閉じた",
+                     "再測定の門": gate["門"], "流し直す原因": causes,
+                     "原因の記録": sorted(affected), "流し直す最初の段": order[0] if order and not approved else None})
     return question
 
 

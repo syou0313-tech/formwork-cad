@@ -8,7 +8,7 @@ from pathlib import Path
 
 from src.services.harness_v2 import s0_intake as s0
 from src.services.harness_v2 import s1_page_roles as s1
-from src.services.harness_v2 import s2_foundation, s3_stage, s4_stage
+from src.services.harness_v2 import ai_roles, s2_foundation, s3_stage, s4_stage
 
 
 def read_json(directory, name):
@@ -24,7 +24,21 @@ def read_records(directory):
     ]
 
 
-def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previous_gate=None):
+def source_roles(content, raw, stage, service, ledger):
+    sizes = {number: page.size for number, page in raw.items() if not page.error}
+
+    def render(number):
+        return ai_roles.render_pdf_page(content, sizes[number])(number)
+
+    reader = ai_roles.make_crop_role(service, ledger, render, sizes, "Q5")
+    judge = (ai_roles.make_symbol_judge(service, ledger, render, sizes) if stage == "symbols"
+             else ai_roles.make_crop_role(service, ledger, render, sizes, "Q6"))
+    reviewer = ai_roles.make_reviewer(service, ledger, {"lists": "リスト", "symbols": "符号"}.get(stage, "土台"))
+    return reader, judge, reviewer
+
+
+def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previous_gate=None,
+            service=None, ledger=None):
     truth = s0.load_truth(args.truth)
     content = args.pdf.read_bytes()
     if hashlib.sha256(content).hexdigest() != truth["source_sha256"]:
@@ -37,6 +51,9 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
     for p in truth["pages"]:
         if p["page"] in raw and p.get("image_parts"):
             s0.hold_image_words(raw[p["page"]])
+    if service is not None and args.stage in ("lists", "symbols"):
+        source_reader, source_judge, source_reviewer = source_roles(content, raw, args.stage, service, ledger)
+        reader, judge, reviewer = reader or source_reader, judge or source_judge, reviewer or source_reviewer
     upstream = read_records(args.truth.parent) + read_records(args.roles)
     roles = {
         "pages": read_json(args.roles, "pages.json"),
@@ -89,11 +106,14 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
             if r.get("段") == "S2" and r.get("仮置き")
         )
         if args.stage == "lists":
+            meaning_file = getattr(args, "meanings", None)
+            meanings = json.loads(meaning_file.read_text(encoding="utf-8")) if meaning_file else ()
             result = s3_stage.run_stage(
                 truth, roles, prior, raw, shelves=shelves,
                 reader=reader, judge=judge, reviewer=reviewer, answers=answers,
-                previous_gate=previous_gate,
+                previous_gate=previous_gate, meanings=meanings,
             )
+            (args.out / "meanings.json").write_text(json.dumps(result["意味の辞書"], ensure_ascii=False), encoding="utf-8")
             list_handoff = {key: result[key] for key in ("gate", "断面", "既定の部材", "帳票の段別測定")}
             list_handoff["原本の指紋"] = truth["source_sha256"]
             (args.out / "lists.json").write_text(
@@ -158,6 +178,7 @@ def main():
     parser.add_argument("--foundation", type=Path)
     parser.add_argument("--lists", type=Path)
     parser.add_argument("--answers", type=Path)
+    parser.add_argument("--meanings", type=Path)
     parser.add_argument("--previous-gate", type=Path)
     args = parser.parse_args()
     if args.stage in ("lists", "symbols") and args.foundation is None:

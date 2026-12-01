@@ -197,13 +197,13 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
     calls = 0
     for source in sources:
         original = source["原文"]
-        if not (re.search(_DEFAULT_LEAD, s1.norm(original))
-                or source.get("既定の候補")
+        remembered = next((row["意味"] for row in meanings
+                           if row.get("言い回し") == original and row.get("状態") == "確定"), None)
+        if remembered is None and not (re.search(_DEFAULT_LEAD, s1.norm(original))
+                or source.get("既定の候補") or source.get("注記の範囲")
                 or any(kind in original for kind in _NOTE_KIND) and re.search(r"原則|通常|共通|記載|別記|全般", original)):
             continue
         number = f"S3-{source['番号']}-default"
-        remembered = next((row["意味"] for row in meanings
-                           if row.get("言い回し") == original and row.get("状態") == "確定"), None)
         if remembered == {"対象外": True}:
             continue
         parsed = remembered or _parse_default(original)
@@ -449,7 +449,10 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
             known[number] = lists._record(
                 f"{number}-thickness",
                 number,
-                {"厚さ_mm": selected, "階識別子": levels.floor_identifier(subject.get("床の階"))},
+                {"厚さ_mm": selected, "階識別子": levels.floor_identifier(subject.get("床の階")),
+                 "照合した厚さ_mm": {**({"リスト": section[0]} if section else {}),
+                                     **{f"注記 {i}": row[0] for i, row in enumerate(note_rows, 1)},
+                                     **({"線": lines} if _positive(lines) else {})}},
                 state,
                 origin,
                 warning or "部材に厚さを一つ割り当てた",
@@ -507,9 +510,15 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
         confirmed = _positive(chosen) and (
             chosen == trusted or trusted is None and chosen in options
             or _positive(evidence) and chosen == evidence
-            or (not options and isinstance(explanation, str) and explanation.strip())
+            or (not options and isinstance(explanation, dict)
+                and explanation.get("頁") == drawing and explanation.get("bbox_紙pt")
+                and explanation.get("単位") == "mm"
+                and _positive(explanation.get("照合値_mm"))
+                and abs(chosen - explanation["照合値_mm"]) <= tolerance)
         )
-        accepted = confirmed and (not options or any(abs(chosen - n) <= tolerance for n in options) or chosen == evidence)
+        q["受ける形"] = {"寸法_mm": "数", "単位": "mm",
+                           "根拠": {"頁": "図番", "bbox_紙pt": "図面上の位置", "照合値_mm": "独立した計測値", "単位": "mm"}}
+        accepted = confirmed and submitted.get("単位", "mm") == "mm" and (not options or any(abs(chosen - n) <= tolerance for n in options) or chosen == evidence)
         if submitted is not None and not accepted:
             q["受けなかった答え"] = "図面・リスト・注記の厚さと桁を確かめ、根拠を指定してください"
         if accepted:
@@ -520,6 +529,8 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
                 number,
                 {
                     "厚さ_mm": chosen if accepted else None,
+                    "照合した厚さ_mm": (previous or {}).get("値", {}).get("照合した厚さ_mm"),
+                    "確認の根拠": explanation if accepted else None,
                     "階識別子": levels.floor_identifier(subject.get("床の階")),
                 },
                 "確定" if accepted else "不明",
@@ -686,6 +697,8 @@ def answer_cells(read, raw_by_page, observations, reader):
                     value["中央"],
                     clear_span_mm=value.get("内法の長さ"),
                     end_mm=value.get("端部の長さ"),
+                    middle_mm=value.get("明記された中央の長さ_mm", value.get("明記された中央の長さ")),
+                    detail_conflicts=value.get("端部長さの候補", value.get("端部長さの候補_mm", ())),
                 )
                 value.update(split)
                 position_states = target.setdefault("升目の確かめ", {})
@@ -995,19 +1008,22 @@ def _facts(sections):
                 dim = dims.get(key, dims.get(f"{key}_mm"))
                 if not _positive(dim):
                     finding(row, f"{name}-{key}", dim, "確定した断面に無効か不足の寸法")
-            dim = dims.get("幅", dims.get("幅_mm"))
-            if _positive(dim):
-                scope = tuple(value.get(k) for k in ("符号", "階", "棟", "適用図"))
-                widths[(*scope, name)][row["番号"]] = (dim, row)
+            for key in ("幅", "厚さ"):
+                dim = dims.get(key, dims.get(f"{key}_mm"))
+                if _positive(dim):
+                    scope = tuple(value.get(k) for k in ("符号", "階", "棟", "適用図"))
+                    widths[(*scope, name, key)][row["番号"]] = (dim, row)
         if parts == ("端部", "中央"):
             end, middle, total = (value.get(key, value.get(f"{key}_mm"))
                                   for key in ("端部の長さ", "中央の長さ", "内法の長さ"))
             if all(_positive(n) for n in (end, middle, total)) and 2 * end + middle != total:
                 finding(row, "内法の長さ", f"{2 * end + middle} / {total}", "端部と中央の和が内法と違う")
-    for scoped in widths.values():
+    for scope, scoped in widths.items():
         if len({w for w, _ in scoped.values()}) > 1:
+            key = scope[-1]
             for width, row in scoped.values():
-                finding(row, "同じ符号の幅", width, "同じ範囲の符号に異なる幅")
+                finding(row, f"同じ符号の{key}", width, f"同じ範囲の符号に異なる{key}")
+                findings[-1]["照合した記録"] = sorted(scoped)
     return findings
 
 
@@ -1302,7 +1318,8 @@ def run_stage(
                     "人が確かめた断面",
                     {
                         "符号": subject["符号"],
-                        "階": subject.get("柱の階") or subject.get("床の階"),
+                        "棟": subject.get("棟"), "適用図": subject.get("図"),
+                        "階": subject.get("柱の階") if subject.get("種類") == "柱" else subject.get("床の階"),
                         "断面": human,
                         "部材の種類": subject.get("種類"),
                     },
@@ -1338,6 +1355,13 @@ def run_stage(
         links.append(rec)
     records.extend(links)
     facts = _facts(sections)
+    thickness_facts = []
+    for row in walls_and_slabs["records"]:
+        value = row["値"]
+        comparisons = value.get("照合した厚さ_mm") or {}
+        if len(set(comparisons.values())) > 1:
+            thickness_facts.append({"行": row["番号"], "数字": " / ".join(map(str, comparisons.values())),
+                                    "合わない相手": "厚さの資料が食い違う", "照合した記録": row["頼った値"]})
     for fact in facts:
         records.append(
             lists._record(
@@ -1365,7 +1389,8 @@ def run_stage(
         {"番号": r["番号"], "状態": r["状態"], "値": _dimension_mm(r["値"])}
         for r in sections + links
     ]
-    review = review_stage(reviewer, table, gate, facts)
+    table.extend({"番号": r["番号"], "状態": r["状態"], "値": r["値"]} for r in walls_and_slabs["records"])
+    review = review_stage(reviewer, table, gate, facts + thickness_facts)
     for q in review["questions"]:
         submitted = (answers or {}).get(q["番号"])
         if isinstance(submitted, dict):
@@ -1387,7 +1412,7 @@ def run_stage(
         links, questions, records, upstream, ai_count=ai_count + review["呼んだ回数"], **options
     )
     gate["審査"] = review["状態"]
-    management = gates.accept_management(gate, previous_gate, answers)
+    management = gates.accept_management(gate, previous_gate, answers, records=records, facts=facts)
     if management:
         questions.append(management)
         if gate["管理の問い"]:
@@ -1422,7 +1447,7 @@ def run_stage(
         "records": list({r["番号"]: r for r in records}.values()),
         "questions": questions,
         "頁": finished["pages"],
-        "断面": sections,
+        "断面": sections + [r for r in records if r["対象"] == "人が確かめた断面"],
         "既定の部材": defaults["台帳"],
         "照合": links,
         "厚さ": walls_and_slabs["採用"],

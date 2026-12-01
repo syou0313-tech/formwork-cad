@@ -283,7 +283,7 @@ def test_manual_quantity_requires_evidence_and_stays_manual():
     q = next(q for q in before["questions"] if q["手"] == "4-4")
     quantity_question = q["番号"] + "-manual"
     answers = {q["番号"]: {"選んだ": "手拾いにする"},
-               quantity_question: {"数量": 2, "単位": "本", "根拠": "図番と二箇所の内訳"}}
+               quantity_question: {"数量": 2, "単位": "本", "根拠": {"図番": "S-TEST", "計算式": "1 + 1"}}}
     result = stage.run_stage(*args, answers=answers)
     picked, = result["スパン"]
     assert picked["状態"] == "手拾い" and picked["値"]["数量"] == 2
@@ -303,3 +303,32 @@ def test_handoff_retains_uncertain_thickness_and_all_stage_measurements():
     assert result["厚さ"]["unmarked-floor"]["状態"] == "不明"
     assert any(q["対象"] == "unmarked-floor" and q["入力の型"] == "I1" for q in result["questions"])
     assert [r["段"] for r in result["帳票の段別測定"]] == ["S2", "S3", "S4"]
+
+
+def test_audit_keeps_observations_when_floor_is_unresolved():
+    args = fixture()
+    args[1]["pages"][0]["図"][0].update({"階": [], "階の状態": "不明"})
+    result = stage.run_stage(*args)
+    row, = result["符号"]
+    assert row["状態"] == "仮"
+    assert row["値"]["階識別子"] is None and row["値"]["位置_mm"] is None
+    assert result["gate"][stage.EXIT] == [0, 1]
+
+
+def test_audit_short_wide_beam_not_filtered_and_rejected_pairs_are_counted():
+    rails = [line(0, 0, 700, 0), line(0, 800, 700, 800), line(0, 3900, 700, 3900)]
+    excluded = {}
+    got = geom.find_spans(rails, {}, rejected=excluded)
+    assert len(got) == 1 and got[0]["幅_mm"] == 800
+    assert excluded[1]["件数"] == 1 and excluded[1]["幅_mm"] == 3100
+
+
+def test_audit_two_unlabelled_spans_sharing_one_line_require_confirmation():
+    candidates = [span("a", 0, 100, 20, 30), span("b", 0, 100, 30, 40)]
+    candidates[0].update({"線の番号": {0, 1}, "支えの記録": ["left", "right"]})
+    candidates[1].update({"線の番号": {1, 2}, "支えの記録": ["left", "right"]})
+    job = {"番号": "p", "図": "p", "棟": None, "床の階": "1階", "柱の階": "基礎", "頁": "p1",
+           "線": [(i, ()) for i in range(3)], "紙面に戻す": lambda p: p, "頼った値": []}
+    rows, questions = stage._pieces(job, candidates, [], [], [], [], {})
+    assert len(questions) == 2 and {r["状態"] for r in rows} == {"仮"}
+    assert [r["値"]["競合するスパン"] for r in rows] == [["b"], ["a"]]

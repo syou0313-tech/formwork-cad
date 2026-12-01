@@ -21,6 +21,7 @@ import asyncio
 import io
 import json
 import time
+from contextvars import ContextVar
 from threading import Lock
 from decimal import Decimal
 from pathlib import Path
@@ -64,6 +65,8 @@ def system_prompt(role: str) -> str:
     """役の頭 → COMMON → 積算の考え方（D44）"""
     if role == "判断する役":
         head = _role_head("role_judge.md")
+    elif role == "読む役":
+        head = _role_head("role_read.md")
     elif role == "審査役":
         head = _Q12_HEAD   # Q12.json の note: 問いの文の頭の役の文（あなたは型枠の積算士です）を役の頭にする
     else:
@@ -90,6 +93,9 @@ def _schema(qid: str) -> dict[str, Any]:
             "required": ["通り芯", "両側"]}
         return {"type": "object", "properties": {"境": {"type": "array", "items": item}, "根拠": {"type": "string"}},
                 "required": list(q["answer"])}
+    if qid == "Q5":
+        return _object_schema({key: {"type": (["integer", "null"] if kind == "int|null" else "string")}
+                               for key, kind in q["answer"].items()})
     if qid == "Q7":
         return _object_schema({"答え": {"type": "string", "enum": q["choices"]},
                                "根拠": {"type": "string"}})
@@ -153,6 +159,8 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
             return f"欄「{key}」が無い"
     for key, rule in schema["properties"].items():
         value = answer[key]
+        if rule["type"] == ["integer", "null"] and value is not None and type(value) is not int:
+            return f"欄「{key}」が整数でない"
         if rule["type"] == "string" and not isinstance(value, str):
             return f"欄「{key}」が文字でない"
         if "enum" in rule and value not in rule["enum"]:
@@ -199,7 +207,8 @@ class _Attempt:
             self.ledger.last_usage = {"使用量": dict(usage), "米ドル": None, "モデル": self.model}
             return
         amount = rated_cost(parsed, rate_for(self.model))
-        self.ledger.spent += amount
+        with self.ledger.lock:
+            self.ledger.spent += amount
         self.ledger.last_usage = {"使用量": dict(usage), "米ドル": str(amount), "モデル": self.model}
 
     async def release(self) -> None:
@@ -225,7 +234,16 @@ class AiLedger:
         self.failures_in_row = 0
         self.stopped: str | None = None
         self.calls: list[dict[str, Any]] = []
-        self.last_usage: dict[str, Any] | None = None
+        self._usage = ContextVar("request_usage", default=None)
+        self.lock = Lock()
+
+    @property
+    def last_usage(self):
+        return self._usage.get()
+
+    @last_usage.setter
+    def last_usage(self, value):
+        self._usage.set(value)
 
     async def reserve(self, model: str, bound: Decimal) -> _Attempt:
         if self.spent >= self.cap:
@@ -452,11 +470,49 @@ def make_symbol_judge(service, ledger, render, sizes, use_pro=True):
             with lock:
                 ledger.calls.append({"型": qid, "頁": page, "番号": request["番号"],
                                      "成功": False, "呼ばなかった": True, "理由": str(error)})
-            return {"答え": "不明", "根拠": "切り出しを表示できない"}
-        with lock:
-            answer = _run(ledger.ask(service, qid, page, image, system, request["問い"], use_pro,
-                                     number=request["番号"], origin="Q7" if qid == "Q11" else None))
-        return answer or {"答え": "不明", "根拠": "判定の答えが得られない"}
+            return {"失敗": "切り出しを表示できない", "送信回数": 0}
+        return recorded_request(ledger, service, qid, page, image, system, request, use_pro, "Q7")
 
     judge.checks_shape = True
     return judge
+
+
+def recorded_request(ledger, service, qid, page, image, system, request, use_pro, origin):
+    number = request["番号"]
+    answer = _run(ledger.ask(service, qid, page, image, system, request["問い"], use_pro,
+                             number=number, origin=origin if qid == "Q11" else None))
+    calls = [r for r in ledger.calls if r.get("番号") == number]
+    return {**(answer if answer is not None else {"失敗": calls[-1]["理由"] if calls else "答えが得られない"}),
+            "送信回数": sum(not r.get("呼ばなかった") for r in calls),
+            "提供元の試行": [{k: r[k] for k in ("試行", "成功", "答え", "壊れた答え", "呼ばなかった", "理由") if k in r}
+                            for r in calls]}
+
+
+def attempt_count(attempts):
+    return sum(r["答え"].get("送信回数", 1) if isinstance(r["答え"], dict) else 1 for r in attempts)
+
+
+def make_crop_role(service, ledger, render, sizes, origin, use_pro=True):
+    """既存の型に対して切り出しだけを送る。読み直しは元の型を使う。"""
+    specification = spec(origin)
+    system = system_prompt(specification["role"])
+
+    def ask(request):
+        material = request.get("資料") or {}
+        section = request.get("見せる図") or {}
+        page = request.get("頁") or request.get("頁番号") or section.get("頁") or material.get("頁")
+        if isinstance(page, str) and page.startswith("p") and page[1:].isdigit():
+            page = int(page[1:])
+        box = (request.get("切り出し_紙pt") or section.get("bbox_pt")
+               or material.get("範囲_紙pt"))
+        try:
+            image = q7_image(render(page), sizes[page], box, ()) if box else None
+        except (KeyError, ValueError, OSError, TypeError):
+            image = None
+        if image is None:
+            return {"失敗": "切り出しを表示できない", "送信回数": 0}
+        return recorded_request(ledger, service, request.get("型", origin), page, image,
+                                system, request, use_pro, origin)
+
+    ask.checks_shape = True
+    return ask
