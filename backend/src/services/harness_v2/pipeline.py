@@ -422,7 +422,8 @@ def review_context(result):
     }
 
 
-def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out):
+def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
+             symbol_settings=None, previous_result=None):
     port = ai.for_stage(stage, previous_reviews={k: review_context(v) for k, v in before.items()})
     if stage == "S0":
         if truth is not None:
@@ -515,6 +516,13 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         )
     foundation = before["S2"]
     if stage == "S3":
+        previous = previous_result or {}
+        accepted = {r["番号"] for r in previous.get("records", ()) if r["状態"] == "確定"}
+        learned = [entry for entry in previous.get("意味の辞書", ())
+                   if entry.get("状態") == "確定" and entry.get("適用図")
+                   and entry.get("根拠の記録") in accepted
+                   and (question := entry.get("問いの番号")) in answers
+                   and answers[question] == previous.get("人の答え", {}).get(question)]
         shelves.extend(r for r in foundation["records"] if r.get("段") == "S2" and r.get("仮置き"))
         result = s3.run_stage(
             truth,
@@ -527,7 +535,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             reviewer=port,
             answers=answers,
             previous_gate=previous_gate,
-            meanings=foundation.get("リストの注記の辞書", ()),
+            meanings=[*foundation.get("リストの注記の辞書", ()), *learned],
             legend_judge=ai.for_stage("S2"), parts=getattr(ai, "stage_parts", None),
         )
         return _handoff(result, "断面", "既定の部材", "照合", "帳票の段別測定", "棚", "意味の辞書",
@@ -536,6 +544,14 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
     upstream = list(
         {r["番号"]: r for r in (*upstream, *foundation["records"], *lists["records"])}.values()
     )
+    def crop_image(page, bounds):
+        try:
+            return base64.b64encode(
+                ai_roles.q7_image(ai.render(page), ai.sizes[page], bounds, ())
+            ).decode("ascii")
+        except (KeyError, OSError, ValueError):
+            return None
+
     if stage == "S4":
         return s4.run_stage(
             truth,
@@ -549,6 +565,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             answers=answers,
             previous_gate=previous_gate,
             prior_records=upstream, parts=getattr(ai, "stage_parts", None),
+            crop_image=crop_image, **(symbol_settings or {}),
         )
     symbols = before["S4"]
     if stage == "S5":
@@ -566,14 +583,6 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             prior_records=upstream + symbols["records"], parts=getattr(ai, "stage_parts", None),
         )
     supports = before["S5"]
-
-    def crop_image(page, bounds):
-        try:
-            return base64.b64encode(
-                ai_roles.q7_image(ai.render(page), ai.sizes[page], bounds, ())
-            ).decode("ascii")
-        except (KeyError, OSError, ValueError):
-            return None
 
     return s6.run_stage(
         truth,
@@ -781,7 +790,7 @@ def _saved_human_answers(questions, submitted):
         q["番号"]: ({**submitted[q["番号"]], **q["答えの範囲"]}
                   if q.get("答えの範囲") else submitted[q["番号"]])
         for group in questions for q in group.get("項目", (group,))
-        if q["番号"] in submitted and q.get("状態") in ("閉じた", "直す待ち")
+        if q["番号"] in submitted and (q.get("状態") in ("閉じた", "直す待ち") or q.get("競合した答え"))
     }
 
 
@@ -798,6 +807,7 @@ def run_stage(
     ledger=None,
     model=MODEL,
     output_tokens=OUTPUT_TOKENS,
+    symbol_settings=None,
 ):
     """一棟・一段を処理し、後続の段と再実行が読める状態を保存する。"""
     content = pdf.read_bytes()
@@ -852,7 +862,9 @@ def run_stage(
     old_answers = old.get("人の答え", {})
     changes = {number for number, value in submitted.items() if old_answers.get(number) != value}
     versions = stage_versions(before)
-    same_inputs = bool(old and old.get("上流の版") == versions and old.get("答える相手") == source_kind)
+    settings = dict(symbol_settings if symbol_settings is not None else old.get("符号の探索設定", {}))
+    same_inputs = bool(old and old.get("上流の版") == versions and old.get("答える相手") == source_kind
+                       and (stage != "S4" or settings == old.get("符号の探索設定", {})))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"
     if same_inputs and not changes and answers and not replay:
@@ -888,7 +900,8 @@ def run_stage(
                 content = (out / old["受付した資料"]).read_bytes()
             result = {**old, "truth": previous_truth}
         else:
-            result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out)
+            result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
+                              symbol_settings=settings, previous_result=old if same_inputs else None)
         if replacements:
             result = _replacement_intake(result, pdf, content, submitted, ai, out)
             additional = {number: answer for number, answer in submitted.items()
@@ -903,6 +916,8 @@ def run_stage(
         )
     _keep_answer_history(result, old, receipts, submitted)
     result["人の答え"] = _saved_human_answers(result["questions"], submitted)
+    if stage == "S4":
+        result["符号の探索設定"] = settings
     if stage == "S0":
         intake_truth = result.pop("truth")
         if intake_truth is not None and (

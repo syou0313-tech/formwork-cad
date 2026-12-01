@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from collections import Counter, defaultdict
@@ -208,7 +209,8 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
         original = source["原文"]
         entry = next((row for row in meanings
                       if row.get("言い回し") == original and row.get("状態") == "確定"
-                      and (not row.get("適用図") or source.get("図") in row["適用図"])), None)
+                      and (not row.get("適用図") or source.get("図") in row["適用図"])
+                      and (not row.get("注記の番号") or row["注記の番号"] == source["番号"])), None)
         remembered = entry["意味"] if entry else None
         if remembered is None and not (re.search(_DEFAULT_LEAD, s1.norm(original))
                 or source.get("既定の候補") or source.get("注記の範囲")
@@ -228,11 +230,25 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                 judge.prefetch(request)
         work.append((source, original, entry, remembered, number, parsed, request))
     for source, original, entry, remembered, number, parsed, request in work:
+        previous_question = (entry or {}).get("問いの番号")
+        previous_answer = (answers or {}).get(previous_question)
+        confirmed_here = bool(entry and entry.get("注記の番号") == source["番号"]
+                              and isinstance(previous_answer, dict))
         if remembered == {"対象外": True}:
-            proof = [entry["根拠の記録"]] if entry.get("根拠の記録") else []
-            records.append(lists._record(number, "注記の適用なし", {"原文": original, "対象外": True},
-                                         "確定", "人", "人が注記を対象外と確かめた", source["頁"],
-                                         depends=proof, bbox=source.get("範囲_紙pt"), check="通った",
+            target = entry["根拠の記録"] if confirmed_here else number
+            proof = [source.get("記録番号", source["番号"])] if confirmed_here else (
+                [entry["根拠の記録"]] if entry["根拠の記録"] else [])
+            why = "人が注記を対象外と確かめた"
+            if confirmed_here:
+                q = _question(previous_question, "3-6", target, "この注記を使うか確かめてください", why,
+                              source["頁"], form="I3", options=[_NO_DEFAULT], box=source.get("範囲_紙pt"))
+                q.update({"状態": "閉じた", "答え": previous_answer})
+                questions.append(q)
+                learned.append(entry)
+            records.append(lists._record(target, "注記の適用なし", {"原文": original, "対象外": True},
+                                         "確定", "人", why, source["頁"],
+                                         depends=proof, bbox=source.get("範囲_紙pt"),
+                                         question=previous_question if confirmed_here else None, check="通った",
                                          rules=("D16", "D19", "D41")))
             continue
         proposals = [parsed] if parsed else []
@@ -274,8 +290,8 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                     for row in answer["既定"]
                 ]
         for index, candidate in enumerate(proposals or [None], 1):
-            target = f"{number}-{index}"
-            question = f"Q-{target}"
+            target = entry["根拠の記録"] if confirmed_here else f"{number}-{index}"
+            question = previous_question if confirmed_here else f"Q-{target}"
             q = None
             linked = []
             value = {"原文": original}
@@ -293,6 +309,13 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                     else "人が注記の読みを確認するまで候補"
                 )
             )
+            if confirmed_here and state == "確定":
+                origin, why = "人", "人が注記を確認した"
+                q = _question(question, "3-6", target, "この注記を使うか確かめてください", why,
+                              source["頁"], form="I3", options=[_ACCEPT_DEFAULT], box=source.get("範囲_紙pt"))
+                q.update({"状態": "閉じた", "答え": previous_answer})
+                questions.append(q)
+                learned.append(entry)
             if state != "確定":
                 q = _question(
                     question,
@@ -330,7 +353,8 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                                         "意味": {"対象外": True} if chosen == _NO_DEFAULT else
                                         {k: value.get(k) for k in keys},
                                         "状態": "確定", "根拠の記録": target,
-                                        "問いの番号": question})
+                                        "問いの番号": question, "注記の番号": source["番号"],
+                                        "適用図": [source["図"]] if source.get("図") else []})
                 questions.append(q)
             record = lists._record(
                 target,
@@ -399,7 +423,15 @@ def _section_hits(subject, sections, symbol, kind):
         eligible = [r for r in eligible if not r.get("表の役目の確認待ち")]
     specificity = lambda r: (bool(r["値"].get("適用図")), bool(r["値"].get("棟")))
     best = max(map(specificity, eligible), default=None)
-    return [r for r in eligible if specificity(r) == best]
+    eligible = [r for r in eligible if specificity(r) == best]
+    original = subject.get("原文の符号") or subject.get("原文")
+    if len(eligible) > 1 and isinstance(original, str):
+        tokens = lists._symbol_tokens(re.sub(r"\([^()]*\)", "", s1.norm(original)))
+        if len(tokens) == 1:
+            exact = [r for r in eligible if r["値"].get("原文の符号") == tokens[0]]
+            if exact:
+                return exact
+    return eligible
 
 
 def _rule_thickness(subject, defaults, sections):
@@ -429,7 +461,7 @@ def _one(thicknesses):
     )
 
 
-def thicknesses(subjects, sections, defaults, *, answers=None):
+def thicknesses(subjects, sections, defaults, *, answers=None, measurements=()):
     """3-7・3-8。一区画に使う厚さを一つに決め、食い違いまたは不足は人に聞く。"""
     subjects = [s for s in subjects if s.get("種類") in ("スラブ", "壁")]
     known, pending, questions = {}, [], []
@@ -482,6 +514,7 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
                 rules=("D8", "D13", "D16"),
             )
     by_number = {s["番号"]: s for s in subjects}
+    measured = {row["番号"]: row for row in measurements}
     for subject, warning, drawing, note_rows in pending:
         number, kind = subject["番号"], subject["種類"]
         neighbours = []
@@ -526,18 +559,32 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
         trusted = previous["値"]["厚さ_mm"] if previous and previous["出どころ"] == "リスト" else None
         explanation = submitted.get("根拠") if isinstance(submitted, dict) else None
         evidence = subject.get("図面の厚さ_mm")
-        # 別の厚さを確定できるのは、照合できる図面の値か、図面と独立した人の計測値がある場合。
+        independent = None
+        if isinstance(explanation, dict) and isinstance(explanation.get("計測の記録"), str):
+            independent = measured.get(explanation["計測の記録"])
+        bounds = subject.get("bbox_紙pt")
+        position = (independent or {}).get("根拠の位置", {})
+        measured_value = (independent or {}).get("値") or {}
+        measured_width = measured_value.get("厚さ_mm") if isinstance(measured_value, dict) else None
+        measured_box = position.get("bbox_紙pt") or (position.get("紙の上の位置") or {}).get("bbox_pt")
+        linked = (
+            independent and independent.get("状態") == "確定" and independent.get("確かめ") == "通った"
+            and independent.get("出どころ") in ("線", "検算") and isinstance(measured_value, dict)
+            and measured_value.get("図") == subject.get("図")
+            and subject.get("図") and explanation.get("頁") == position.get("頁") == drawing
+            and all(isinstance(b, (tuple, list)) and len(b) == 4
+                    and all(type(v) in (int, float) and math.isfinite(v) for v in b)
+                    and b[0] < b[2] and b[1] < b[3] for b in (bounds, measured_box))
+            and all(bounds[i] <= measured_box[i] and measured_box[i + 2] <= bounds[i + 2] for i in (0, 1))
+            and explanation.get("bbox_紙pt") == measured_box and explanation.get("単位") == "mm"
+            and _positive(measured_width) and _positive(chosen) and abs(chosen - measured_width) <= tolerance
+        )
         confirmed = _positive(chosen) and (
             chosen == trusted or trusted is None and chosen in options
-            or _positive(evidence) and chosen == evidence
-            or (not options and isinstance(explanation, dict)
-                and explanation.get("頁") == drawing and explanation.get("bbox_紙pt")
-                and explanation.get("単位") == "mm"
-                and _positive(explanation.get("照合値_mm"))
-                and abs(chosen - explanation["照合値_mm"]) <= tolerance)
+            or _positive(evidence) and chosen == evidence or not options and linked
         )
         q["受ける形"] = {"寸法_mm": "数", "単位": "mm",
-                           "根拠": {"頁": "図番", "bbox_紙pt": "図面上の位置", "照合値_mm": "独立した計測値", "単位": "mm"}}
+                           "根拠": {"頁": "図番", "bbox_紙pt": "図面上の位置", "計測の記録": "照合した計測の番号", "単位": "mm"}}
         accepted = confirmed and submitted.get("単位", "mm") == "mm" and (not options or any(abs(chosen - n) <= tolerance for n in options) or chosen == evidence)
         if submitted is not None and not accepted:
             q["受けなかった答え"] = "図面・リスト・注記の厚さと桁を確かめ、根拠を指定してください"
@@ -562,7 +609,8 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
                 depends=list(dict.fromkeys([*subject.get("頼った値", ()),
                                               *(previous or {}).get("頼った値", ()),
                                               *[n for row in note_rows for n in row[2]],
-                                              *[r["番号"] for r in neighbours]])),
+                                              *[r["番号"] for r in neighbours],
+                                              *([independent["番号"]] if accepted and linked else [])])),
                 rules=("D13", "D16", "D35" if kind == "スラブ" else "D42"),
             )
             if accepted and previous:
@@ -573,7 +621,7 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
     return {"採用": known, "records": list(known.values()), "questions": questions}
 
 
-def thickness_handoff(shapes, sections, defaults, *, answers=None):
+def thickness_handoff(shapes, sections, defaults, *, answers=None, measurements=()):
     """配置段の無符号の区画・壁を、符号付きと同じ厚さの処理へ渡す。"""
     subjects = [dict(r) for r in shapes]
     areas = defaultdict(list)
@@ -593,7 +641,7 @@ def thickness_handoff(shapes, sections, defaults, *, answers=None):
                 if min(gaps) < 0 and max(gaps) <= tolerance:
                     near.append(other["番号"])
             row["隣の部材"] = list(dict.fromkeys([*row.get("隣の部材", []), *near]))
-    return thicknesses(subjects, sections, defaults, answers=answers)
+    return thicknesses(subjects, sections, defaults, answers=answers, measurements=measurements)
 
 
 def _wider_crop(box, raw):

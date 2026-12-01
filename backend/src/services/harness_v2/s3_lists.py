@@ -572,12 +572,12 @@ def _items(table, anchor, transposed, kind):
                 (*headers, *floor_cells, *floor_headers, *position_cells, *((band,) if band else ()))
             ))
             if not tokens and field and _number(cell.text):
-                yield None, floor, None, field, position, heading, cell, label, evidence
+                yield None, None, floor, None, field, position, heading, cell, label, evidence
             for token in tokens:
                 symbol, suffix = (
                     _column_symbol(token.upper()) if kind == "柱" else (token.upper(), None)
                 )
-                yield symbol, floor, suffix, field, position, heading, cell, label, evidence
+                yield symbol, token, floor, suffix, field, position, heading, cell, label, evidence
 
 
 def _record(
@@ -829,7 +829,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
     used, unread = set(), set()
     for anchor, transposed in _header_axes(table):
         used.add(anchor)
-        for symbol, floor, suffix, field, position, heading, cell, label, headers in _items(
+        for symbol, original, floor, suffix, field, position, heading, cell, label, headers in _items(
             table, anchor, transposed, kind
         ):
             if symbol is None:
@@ -856,13 +856,16 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                     )
                     unread.add(label)
             else:
-                by_symbol[symbol].append(
+                by_symbol[symbol, original].append(
                     (floor, suffix, field, position, heading, cell, label, headers)
                 )
 
     entries = []
     q5_by_cell = {}
-    for symbol, items in by_symbol.items():
+    spellings = defaultdict(set)
+    for symbol, original in by_symbol:
+        spellings[symbol].add(original)
+    for (symbol, original), items in by_symbol.items():
         by_floor = defaultdict(list)
         # 柱で空の欄があっても、階が明示された寸法列は必要な断面として残す。
         for floor, suffix, field, position, heading, cell, label, headers in items:
@@ -881,7 +884,8 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
             by_floor.pop(None, None)
         for index, (floor, values) in enumerate(by_floor.items(), 1):
             target = f"{symbol} {floor}" if floor else symbol
-            number = f"{prefix}-{symbol}-{index}"
+            marker = f"{symbol}-原文-{original}" if len(spellings[symbol]) > 1 else symbol
+            number = f"{prefix}-{marker}-{index}"
             parts = defaultdict(lambda: defaultdict(set))
             depends, waiting = [cell_numbers[c] for c in title_cells.values()], {}
             incomplete_parts = defaultdict(set)
@@ -958,6 +962,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
             ends = [p for p in positions if p != "中央"]
             value = {
                 "符号": symbol,
+                "原文の符号": original,
                 "階": floor,
                 "断面": section or None,
                 "部材の種類": ("壁" if "壁" in str(title) else "スラブ")
@@ -1156,9 +1161,10 @@ def _deduplicate(entries, records, questions):
     grouped = defaultdict(list)
     for entry in entries:
         value = entry["値"]
-        grouped[value["符号"], value["階"], value.get("棟"), value.get("適用図")].append(entry)
+        original = value.get("原文の符号") or value["符号"]
+        grouped[value["符号"], original, value["階"], value.get("棟"), value.get("適用図")].append(entry)
     result = []
-    for (symbol, floor, building, figure), candidates in grouped.items():
+    for (symbol, original, floor, building, figure), candidates in grouped.items():
         by_role = [r for r in candidates if not r.get("表の役目の確認待ち")]
         if any(r["状態"] == "確定" for r in by_role):
             # 仮の出典は個々の記録に残す。確認済みの出典がある場合の競合には使わない。
@@ -1175,7 +1181,9 @@ def _deduplicate(entries, records, questions):
             result.extend(candidates)
             continue
         first, *other = candidates
-        if all(r["値"] == first["値"] and r["状態"] == first["状態"] for r in other):
+        first_value = {k: v for k, v in first["値"].items() if k != "原文の符号"}
+        if all({k: v for k, v in r["値"].items() if k != "原文の符号"} == first_value
+               and r["状態"] == first["状態"] for r in other):
             result.append(first)
             continue
         anchor = first["根拠の位置"]
@@ -1195,7 +1203,8 @@ def _deduplicate(entries, records, questions):
         entry = _record(
             number,
             first["対象"],
-            {"符号": symbol, "階": floor, "棟": building, "適用図": figure, "断面": None, "候補": [r["値"] for r in candidates]},
+            {"符号": symbol, "原文の符号": original, "階": floor, "棟": building, "適用図": figure,
+             "断面": None, "候補": [r["値"] for r in candidates]},
             "不明",
             "リスト",
             reason,
