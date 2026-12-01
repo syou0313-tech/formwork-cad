@@ -1,0 +1,534 @@
+"""段の同期の受け口と、番号つきの非同期の質問票をつなぐ。"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+from concurrent.futures import Future
+from dataclasses import asdict, replace
+from threading import Event, Lock, Thread
+
+from PIL import Image
+
+from . import ai_roles, s1_page_roles, s2_grid
+from .question_flow import Outcome, QuestionFlow, QuestionLedger
+from .question_payload import Crop, Question, is_unknown, wider
+from .question_receipt import STEPS, Receipt
+
+STAGE_NAMES = dict(
+    zip(
+        ("S0", "S1", "S2", "S3", "S4", "S5"), ("受付", "頁の役目", "土台", "リスト", "符号", "支え")
+    )
+)
+REVIEW_STEPS = dict(zip(STAGE_NAMES, ("0-門", "1-7", "2-門", "3-9", "4-門", "5-門")))
+NATIVE_TYPES = {
+    "S0": {"Q12"},
+    "S1": {"Q2", "Q12", "Q16"},
+    "S2": {"Q3", "Q4", "Q12", "Q13", "Q15"},
+    "S3": {"Q5", "Q6", "Q12"},
+    "S4": {"Q7", "Q12"},
+    "S5": {"Q8", "Q12"},
+}
+
+
+def _page(value):
+    match = re.fullmatch(r"p?(\d+)", str(value))
+    return int(match[1]) if match else None
+
+
+def _box(points, padding=0):
+    return (
+        min(p[0] for p in points) - padding,
+        min(p[1] for p in points) - padding,
+        max(p[0] for p in points) + padding,
+        max(p[1] for p in points) + padding,
+    )
+
+
+def stage_question(stage, request):
+    """既存の段が渡す資料だけを型へ写す。足りない切り出しは作らない。"""
+    qid = request["型"]
+    base = request.get("元の型") if qid == "Q11" else qid
+    if base not in NATIVE_TYPES[stage]:
+        raise ValueError(f"{stage} に {base} の受け口がありません")
+    source = request.get("資料") or {}
+    figure = request.get("見せる図") or {}
+    page = _page(request.get("頁") or request.get("頁番号") or figure.get("頁") or source.get("頁"))
+    drawing = (
+        request.get("図")
+        or source.get("図")
+        or source.get("番号")
+        or (f"p{page}" if page is not None else "段の表")
+    )
+    box = (
+        request.get("切り出し_pt")
+        or request.get("切り出し_紙pt")
+        or figure.get("bbox_pt")
+        or source.get("範囲_紙pt")
+    )
+    shown, literal, checks = {}, {}, {}
+    marks = ()
+    if base == "Q2":
+        shown = {"図名": request.get("図名"), "表題欄の文字": request.get("照らす文字")}
+        if isinstance(request.get("照らす文字"), dict):
+            checks = {"literal_title": request["照らす文字"]}
+        box = request.get("表題欄の範囲")
+    elif base == "Q3":
+        left, right = request.get("両隣", (None, None))
+        shown = {"左": left, "右": right, "丸の文字": request.get("文字データ")}
+    elif base == "Q4":
+        shown = {"原文": request.get("文字"), "通り芯": request.get("選択肢", [])}
+    elif base == "Q5":
+        text = request.get("文字データ") or ""
+        shown = {
+            "符号": "・".join(request["符号"]),
+            "列の見出し": request["列の見出し"],
+            "升目の文字": text,
+        }
+        if text.isdecimal():
+            literal = {"見えた文字": text}
+    elif base == "Q7":
+        match = re.search(r'文字 "([^"]+)"', request.get("問い", ""))
+        shown = {"符号": request.get("符号") or (match[1] if match else "")}
+        overlays = request.get("重ねる線", ())
+        checks = {"overlays": overlays}
+        marks = tuple(_box([p for line in row["線_紙pt"] for p in line], 1) for row in overlays)
+        if box is not None and marks:
+            box = _box(
+                [(m[0], m[1]) for m in (box, *marks)] + [(m[2], m[3]) for m in (box, *marks)], 1
+            )
+    elif base == "Q8":
+        shown = {"周辺の文字": request.get("周辺の文字", [])}
+    elif base == "Q12":
+        shown = {
+            "段の名前": STAGE_NAMES[stage],
+            "表": request.get("表", []),
+            "門の数": request.get("門の数", {}),
+            "検算": request.get("検算", []),
+        }
+        checks = {"review_facts": shown["検算"]}
+    elif base == "Q16":
+        shown = {
+            "図名": request.get("図名"),
+            "前後の図と高さの根拠": request.get("前後の図と高さの根拠"),
+        }
+    else:
+        shown = {
+            k: source[k]
+            for k in ("原文", "文字", "2本線", "種類", "凡例", "周辺の文字")
+            if k in source
+        }
+        if base == "Q15" and box:
+            checks = {"overlays": request.get("重ねる線", ())}
+            marks = (_box((box[:2], box[2:]), 1),)
+            box = _box((box[:2], box[2:]), 4)
+    crops = ()
+    if page is not None and base not in {"Q12", "Q16"}:
+        if base == "Q2":
+            crops = (Crop(page, None),) + ((Crop(page, tuple(box)),) if box else ())
+        elif box or base == "Q4":
+            crops = (Crop(page, tuple(box) if box else None, marks),)
+    step = REVIEW_STEPS[stage] if base == "Q12" else STEPS[base][1]
+    if base == "Q13" and "寸法の文字_mm" in source:
+        step = "2-11c"
+    return Question(
+        qid,
+        request["番号"],
+        request.get("対象") or ai_roles.spec(base)["name"],
+        drawing,
+        crops,
+        crops if qid == "Q11" else (),
+        shown,
+        checks,
+        literal=literal,
+        depends=tuple(request.get("頼った値") or ()),
+        origin=base if qid == "Q11" else None,
+        stage=stage,
+        step=step,
+    )
+
+
+class _NativeFlow(QuestionFlow):
+    """段が持つ検算を段に任せる。共通の口では形と原文を確かめる。"""
+
+    def _check(self, q, answer, why):
+        if answer is None or is_unknown(q.base, answer):
+            return super()._check(q, answer, why)
+        if q.base == "Q12":
+            return super()._check(q, answer, why)
+        return Receipt(value=answer, state="仮", comparison="未")
+
+
+class _CapturedTransport:
+    def __init__(self, transport):
+        self.send = transport
+        self.attempts = {}
+
+    async def call(self, question, attempt, image, system, user, **kwargs):
+        reference = self.attempts.setdefault(question.number, [])
+        size = None
+        if image:
+            from io import BytesIO
+
+            with Image.open(BytesIO(image)) as part:
+                size = part.size
+        row = {
+            "番号": question.number,
+            "型": question.qid,
+            "試行": attempt,
+            "文字バイト": len(system.encode()) + len(user.encode()),
+            "画像の画素": size,
+            "資料の指紋": hashlib.sha256(image or b"").hexdigest(),
+            "表示文の指紋": hashlib.sha256((system + "\0" + user).encode()).hexdigest(),
+            "原文": None,
+        }
+        reference.append(row)
+        result = await self.send(question, attempt, image, system, user, **kwargs)
+        row["応答"] = result
+        if isinstance(result, dict):
+            row["原文"] = result.get("raw_response")
+        if row["原文"] is None:
+            row["原文"] = json.dumps(result, ensure_ascii=False)
+            row["原文の種類"] = "受け口の応答を保存"
+        if isinstance(result, dict) and result.get("success"):
+            if question.base == "Q2":
+                title = question.checks.get("literal_title")
+                if (
+                    title
+                    and not is_unknown("Q2", result)
+                    and not s1_page_roles.literal_match(result.get("図名の文字"), title)
+                ):
+                    return {"success": False, "error_code": "E_AI_PARSE"}
+            if question.base == "Q8":
+                words = question.shown.get("周辺の文字", [])
+                if words and result.get("近くの文字") not in (
+                    *words,
+                    " ".join(words),
+                    "\n".join(words),
+                ):
+                    return {"success": False, "error_code": "E_AI_PARSE"}
+        return result
+
+
+class _Wire:
+    def __init__(self, capture, render, sizes):
+        self.capture = capture
+        self.render = render
+        self.sizes = sizes
+
+    async def analyze_with_prompt(self, image, *args, **kwargs):
+        q, attempt = self.current
+        layers = q.checks.get("overlays")
+        if layers:
+            crop = (q.reread_crops if q.qid == "Q11" else q.crops)[0]
+            # 既存の符号用の描画で、矩形の代わりに原線を色で示す。
+            image = ai_roles.q7_image(
+                self.render(crop.page), self.sizes[crop.page], crop.box_pt, layers
+            )
+        return await self.capture.call(q, attempt, image, *args, **kwargs)
+
+
+class _TracingLedger(QuestionLedger):
+    def __init__(self, *args, checkpoint=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.checkpoint = checkpoint
+
+    async def reserve(self, model, bound):
+        attempt = await super().reserve(model, bound)
+        if self.checkpoint:
+            self.checkpoint({**self.summary(), "続けての失敗": self.failures_in_row})
+        return attempt
+
+    async def _ask_once(self, service, qid, page, image, system, user, use_pro, tags, literal=None):
+        service.current = (literal, tags["試行"])
+        return await super()._ask_once(
+            service, qid, page, image, system, user, use_pro, tags, literal
+        )
+
+
+def _signature(q):
+    spec = ai_roles.spec(q.base)
+    role_file = {
+        "読む役": "role_read.md",
+        "判断する役": "role_judge.md",
+        "審査役": "role_review.md",
+    }[spec["role"]]
+    names = [f"{q.base}.json", role_file, "common.md", "knowledge.md"]
+    if q.qid == "Q11":
+        names.append("Q11.json")
+    digest = hashlib.sha256()
+    for name in names:
+        digest.update((ai_roles.PROMPTS / name).read_bytes())
+    return {"型": q.qid, "元の型": q.origin, "ファイル": names, "版": digest.hexdigest()}
+
+
+def _outcome(row):
+    return Outcome(
+        row["記録"],
+        row["AI の問い"],
+        row["人への問い"],
+        row["候補"],
+        row["行き先"],
+        row["指摘"],
+        row["読み直しの記録"],
+        row["読み直しの問い"],
+        row["棚"],
+        row["戻る段"],
+        row["元の型"],
+    )
+
+
+class PipelineAI:
+    """1 段分の接続。共有の費用台帳を渡すと送信を直列に制限する。"""
+
+    def __init__(self, transport, render, sizes, *, receipts=(), ledger=None, prepare=None):
+        self.render, self.sizes, self.ledger = render, sizes, ledger
+        self.capture = _CapturedTransport(transport)
+        self.prepare = prepare
+        self.receipts = {r["記録"]["番号"]: r for r in receipts}
+        self.pending = {}
+        self.lock = Lock()
+        self.loop = None
+
+    @staticmethod
+    def spend_ledger(cap, *, checkpoint=None):
+        return _TracingLedger(cap, checkpoint=checkpoint)
+
+    def __enter__(self):
+        ready = Event()
+
+        def worker():
+            with asyncio.Runner() as runner:
+                self.loop = runner.get_loop()
+                ready.set()
+                self.loop.run_forever()
+
+        self.thread = Thread(target=worker)
+        self.thread.start()
+        ready.wait()
+        return self
+
+    def __exit__(self, *exc):
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join()
+        self.loop = None
+
+    def submit(self, question, *, native=False):
+        signature = _signature(question)
+        reference = json.loads(json.dumps(asdict(question), ensure_ascii=False, sort_keys=True))
+        with self.lock:
+            if question.number in self.pending:
+                previous, version, pending = self.pending[question.number]
+                if previous != reference or version != signature:
+                    raise ValueError("同じ問い番号に異なる資料が指定されました")
+                return pending
+            row = self.receipts.get(question.number)
+            if row and row.get("資料") == reference and row.get("指示文") == signature:
+                future = Future()
+                future.set_result(_outcome(row))
+            else:
+                future = asyncio.run_coroutine_threadsafe(
+                    self._ask(question, reference, signature, native),
+                    self.loop,
+                )
+            self.pending[question.number] = reference, signature, future
+            return future
+
+    async def _ask(self, question, reference, signature, native):
+        ledger = self.ledger or _TracingLedger()
+        flow_type = _NativeFlow if native else QuestionFlow
+        flow = flow_type(
+            _Wire(self.capture, self.render, self.sizes),
+            ledger,
+            self.render,
+            self.sizes,
+            use_pro=False,
+        )
+        outcome = await flow.ask(question)
+        attempts = []
+        for trace in (outcome.ai_question, outcome.reread_question):
+            if not trace:
+                continue
+            for row in trace.get("試行", ()):
+                sent = self.capture.attempts.get(row["番号"], [])
+                wire = next((x for x in sent if x["試行"] == row.get("試行")), {})
+                attempts.append({**wire, **row})
+        self.receipts[question.number] = {
+            "指示文": signature,
+            "資料": reference,
+            "試行": attempts,
+            "記録": outcome.record,
+            "AI の問い": outcome.ai_question,
+            "人への問い": outcome.human_questions,
+            "候補": outcome.candidates,
+            "行き先": outcome.onward,
+            "指摘": outcome.findings,
+            "読み直しの記録": outcome.reread_record,
+            "読み直しの問い": outcome.reread_question,
+            "棚": outcome.shelves,
+            "戻る段": outcome.review_from,
+            "元の型": outcome.base,
+            "採用した段の記録": [],
+        }
+        return outcome
+
+    def for_stage(self, stage):
+        def ask(request):
+            q = stage_question(stage, self.prepare(request) if self.prepare else request)
+            if q.qid == "Q11":
+                initial = next(
+                    (
+                        self.receipts[key]
+                        for key in (
+                            f"{q.base}-{q.number[4:]}",
+                            q.number[4:],
+                        )
+                        if key in self.receipts
+                    ),
+                    None,
+                )
+                if not initial:
+                    return _failed_reply(q, "元の問いが見つからない")
+                previous = initial["AI の問い"]["答え"]
+                if previous is None or is_unknown(q.base, previous):
+                    return _failed_reply(q, "不明の答えは人に回す")
+                original = tuple(
+                    Crop(
+                        c["page"],
+                        tuple(c["box_pt"]) if c["box_pt"] else None,
+                        tuple(tuple(m) for m in c["marks"]),
+                    )
+                    for c in initial["資料"]["crops"]
+                )
+                changed = q.reread_crops
+                if original == changed:
+                    changed = tuple(wider(c) for c in original)
+                q = replace(q, crops=original, reread_crops=changed, previous=previous)
+            outcome = self.submit(q, native=True).result()
+            answer = outcome.ai_question["答え"]
+            if answer is None or (q.qid == "Q11" and not outcome.record["値"]):
+                return _failed_reply(q, outcome.record["理由"])
+            if q.base == "Q4" and isinstance(answer["境"], str):
+                return (
+                    {"境": [], "根拠": answer["根拠"]}
+                    if answer["境"] == "書かれていない"
+                    else {
+                        "呼べない": True,
+                        "根拠": answer["根拠"],
+                    }
+                )
+            if q.base in {"Q6", "Q12"} and is_unknown(q.base, answer):
+                return _failed_reply(q, "答えが不明")
+            return answer
+
+        ask.checks_shape = ask.checks_floor_shape = True
+        return ask
+
+    def confirm(self, number, value, who, book, recalculate):
+        row = next(
+            (
+                r
+                for r in self.receipts.values()
+                if any(q["番号"] == number and q["状態"] == "開いている" for q in r["人への問い"])
+            ),
+            None,
+        )
+        if row is None:
+            raise KeyError(number)
+        outcome = _outcome(row)
+        flow = QuestionFlow(None, self.ledger or _TracingLedger(), self.render, self.sizes)
+        row["記録"] = flow.confirm(outcome, value, who, book, recalculate)
+
+
+def _failed_reply(q, reason):
+    if q.base == "Q12":
+        return {"ありえない": [], "失敗": reason}
+    if q.base == "Q4":
+        return {"呼べない": True, "根拠": reason}
+    if q.base == "Q2":
+        return {"役目": "不明", "図名の文字": "", "根拠": reason}
+    return {"失敗": reason}
+
+
+class MockAnswers:
+    """図面から発生した問いを、外部通信なしの代役で流す。"""
+
+    def __init__(self, mode="normal"):
+        self.mode = mode
+
+    async def __call__(self, q, attempt, image, system, user, **kwargs):
+        if self.mode == "malformed" and attempt == 1:
+            return {"success": True, "raw_response": "{}"}
+        text = q.shown
+        reason = "検証用の代役"
+        names = s2_grid.neighbour_candidates(text.get("左"), text.get("右"), None)
+        choices = ai_roles.spec(q.base)["choices"]
+        note = {
+            "種類": "不明" if self.mode == "unknown" else "関係しない",
+            "中身": {"対象": "", "値": "", "単位": None},
+            "範囲": "",
+            "原文": text.get("原文") or "",
+            "読み方の候補": [],
+        }
+        responses = {
+            "Q2": {"役目": "不明", "図名の文字": "", "根拠": reason},
+            "Q3": {
+                "名前": names[0] if len(names) == 1 and self.mode != "unknown" else "不明",
+                "根拠": reason,
+            },
+            "Q4": {"境": "不明", "根拠": reason},
+            "Q5": {"幅": None, "せい": None, "見えた文字": "", "根拠": reason},
+            "Q6": {"既定": [], **({"状態": "不明"} if self.mode == "unknown" else {})},
+            "Q7": {"答え": "不明", "根拠": reason},
+            "Q8": {
+                "種類": "不明",
+                "近くの文字": " ".join(text.get("周辺の文字", [])),
+                "根拠": reason,
+            },
+            "Q9": {"端": "不明", "根拠": reason},
+            "Q10": {"天端": None, "下端": None, "せい": None, "根拠": reason},
+            "Q12": {"ありえない": [], **({"状態": "不明"} if self.mode == "unknown" else {})},
+            "Q13": {"決まり": [note]},
+            "Q14": {
+                "種類": "不明",
+                "床まで届く": None,
+                "幅": "",
+                "高さ": "",
+                "記号の頭の字": "",
+                "根拠": reason,
+                "読み方の候補": [],
+            },
+            "Q15": {
+                "意味": choices[0] if q.base == "Q15" and self.mode == "normal" else "不明",
+                "2本線": bool(text.get("2本線")),
+                "近くの符号": None,
+                "根拠": reason,
+            },
+            "Q16": {"階": "不明", "言い回し": "", "根拠": reason},
+        }
+        answer = responses[q.base]
+        return {"success": True, "raw_response": json.dumps(answer, ensure_ascii=False), **answer}
+
+
+class RecordedAnswers:
+    def __init__(self, receipts):
+        self.answers = {}
+        for row in receipts:
+            for attempt in row["試行"]:
+                if "応答" in attempt:
+                    key = attempt["番号"], attempt["型"], attempt["試行"]
+                    self.answers[key] = attempt
+
+    async def __call__(self, question, attempt, image, system, user, **kwargs):
+        saved = self.answers.get((question.number, question.qid, attempt))
+        if (
+            saved
+            and saved["資料の指紋"] == hashlib.sha256(image or b"").hexdigest()
+            and (
+                saved["表示文の指紋"] == hashlib.sha256((system + "\0" + user).encode()).hexdigest()
+            )
+        ):
+            return saved["応答"]
+        return {"success": False, "error_code": "同じ資料に対する録った答えが無い"}
