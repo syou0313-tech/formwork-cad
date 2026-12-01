@@ -76,10 +76,10 @@ def grid_interval(points, grids, tolerance=FACE_TOLERANCE_MM):
     return result
 
 
-def _rails(segments):
+def _rails(segments, hidden):
     groups = defaultdict(list)
     for i, line in enumerate(segments):
-        if line[5]:
+        if line[5] and i not in hidden:
             continue
         a, b = tuple(line[:2]), tuple(line[2:4])
         if a == b:
@@ -90,8 +90,8 @@ def _rails(segments):
     return groups
 
 
-def _pairs(segments, max_width, min_overlap, rejected=None):
-    for degree, lines in _rails(segments).items():
+def _pairs(segments, max_width, min_overlap, rejected=None, hidden=()):
+    for degree, lines in _rails(segments, hidden).items():
         theta = math.radians(degree)
         direction = (round(math.cos(theta), 10), round(math.sin(theta), 10))
         cross = normal(direction)
@@ -138,10 +138,10 @@ def _cuts(direction, band, interval, supports, tolerance):
 
 
 def find_spans(segments, grids, supports=(), *, tolerance=FACE_TOLERANCE_MM,
-               max_width=PAIR_MAX_WIDTH_MM, min_overlap=PAIR_MIN_OVERLAP, rejected=None):
+               max_width=PAIR_MAX_WIDTH_MM, min_overlap=PAIR_MIN_OVERLAP, rejected=None, hidden=()):
     """同じ描き方の平行線を重なりで対にし、根拠のある柱の位置で線を切る。"""
     spans = []
-    for vector, band, (first, last), sources in _pairs(segments, max_width, min_overlap, rejected):
+    for vector, band, (first, last), sources in _pairs(segments, max_width, min_overlap, rejected, hidden):
         cuts = _cuts(vector, band, (first, last), supports, tolerance)
         previous = (first, first, None)
         for left, right, centre, support in [*cuts, (last, last, last, None)]:
@@ -152,7 +152,7 @@ def find_spans(segments, grids, supports=(), *, tolerance=FACE_TOLERANCE_MM,
                 axis = [point_at(vector, stop, middle) for stop in (start_centre, centre)]
                 spans.append({"番号": f"{sources[0] + 1}-{sources[1] + 1}-{len(spans) + 1}",
                               "向き": vector, "範囲": (start, left), "両側": band, "幅_mm": band[1] - band[0],
-                              "線の番号": set(sources), "引出線": set(),
+                              "線の番号": set(sources), "両側の線番号": sources, "引出線": set(),
                               "支えの記録": [n for n in (start_support, support) if n],
                               "線の端_mm": path, "通り芯の区間": grid_interval(axis, grids, tolerance)})
             if right >= start:

@@ -1197,17 +1197,64 @@ DASH_FRAGMENT_MIN_COUNT = 5
 DASH_FRAGMENT_MAX_PT = 12.0
 DASH_FRAGMENT_COORD_PT = 0.06
 DASH_FRAGMENT_LENGTH_RATIO = 0.10
+DASH_FRAGMENT_ANGLE_DEG = 0.01
 
 
-def fragment_dash_patterns(segments):
+def _dash_end_fragments(pieces, runs):
+    """同じ間隔で続く端の線片を拾い、別の列ともつながる線片は保留する。"""
+    occupied = {i for start, stop, _ in runs for i in range(start, stop)}
+    candidates = defaultdict(list)
+    tails = []
+    for start, stop, pattern in runs:
+        first = pieces[start][2]
+        length, gap = pattern
+        tolerance = max(DASH_FRAGMENT_COORD_PT, gap * DASH_FRAGMENT_LENGTH_RATIO)
+        for edge, direction in ((start, -1), (stop - 1, 1)):
+            trail = []
+            current = edge
+            other = current + direction
+            while 0 <= other < len(pieces) and other not in occupied:
+                lo, hi, index = pieces[other]
+                if direction < 0:
+                    measured = pieces[current][0] - hi
+                else:
+                    measured = lo - pieces[current][1]
+                if abs(measured - gap) > tolerance or hi - lo > length + gap:
+                    break
+                trail.append(index)
+                candidates[index].append(first)
+                current, other = other, other + direction
+            tails.append((first, pattern, trail))
+    additions = {}
+    for first, pattern, trail in tails:
+        for index in trail:
+            if len(candidates[index]) != 1:
+                break
+            additions[index] = (pattern, first)
+    for index in candidates.keys() - additions.keys():
+        additions[index] = (None, index)
+    return additions
+
+
+def fragment_dash_patterns(segments, *, diagonal_only=False, extend_ends=False):
     """同色・同じ太さ・同一直線上の短線が、長さも間隔も等しく続く場合の模様。"""
     groups = defaultdict(list)
     for i, (x0, y0, x1, y1, width, dashed, color) in enumerate(segments):
         if dashed:
             continue
-        for start, end, cross0, cross1, axis in (
+        coordinates = (
             (x0, x1, y0, y1, "h"), (y0, y1, x0, x1, "v")
-        ):
+        )
+        if diagonal_only:
+            dx, dy = x1 - x0, y1 - y0
+            if min(abs(dx), abs(dy)) <= DASH_FRAGMENT_COORD_PT or math.hypot(dx, dy) > DASH_FRAGMENT_MAX_PT:
+                continue
+            degree = math.degrees(math.atan2(dy, dx)) % 180
+            bearing = round(degree / DASH_FRAGMENT_ANGLE_DEG)
+            t = math.radians(bearing * DASH_FRAGMENT_ANGLE_DEG)
+            c, s = math.cos(t), math.sin(t)
+            coordinates = ((c * x0 + s * y0, c * x1 + s * y1, c * y0 - s * x0, c * y1 - s * x1, bearing),)
+        for start, end, cross0, cross1, axis in coordinates:
             length = abs(end - start)
             if DASH_FRAGMENT_COORD_PT < length <= DASH_FRAGMENT_MAX_PT and abs(cross1 - cross0) <= DASH_FRAGMENT_COORD_PT:
                 key = (axis, round((cross0 + cross1) / (2 * DASH_FRAGMENT_COORD_PT)), width, color)
@@ -1219,6 +1266,7 @@ def fragment_dash_patterns(segments):
         pieces.sort()
         start = 0
         expected_gap = None
+        runs = []
         for j in range(1, len(pieces) + 1):
             length = pieces[start][1] - pieces[start][0]
             if j < len(pieces):
@@ -1237,7 +1285,10 @@ def fragment_dash_patterns(segments):
                 pattern = round(length, 3), round(expected_gap, 3)
                 for _, _, index in pieces[start:j]:
                     patterns[index] = (pattern, pieces[start][2])
+                runs.append((start, j, pattern))
             start, expected_gap = j, None
+        if extend_ends and runs:
+            patterns.update(_dash_end_fragments(pieces, runs))
     return patterns
 
 

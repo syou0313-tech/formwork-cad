@@ -379,14 +379,25 @@ def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_sid
 
 
 def _beam_sources(symbol_result):
-    """実寸のスパンを優先し、線に結べなかった梁の札も分母に残す。"""
-    rows = [r for r in symbol_result.get("スパン", []) if not r["値"].get("対象外")]
-    represented = {n for row in rows for n in row.get("頼った値", [])}
-    rows.extend(
-        r
-        for r in symbol_result.get("符号", [])
-        if r["値"].get("種類") in symbols.BEAMS and r["番号"] not in represented
-    )
+    """照合したスパンと、線の対が未確定の梁の札を一件ずつ渡す。"""
+    rows = [r for r in symbol_result.get("スパン", []) if not r["値"].get("対象外")
+            and r.get("対象") != "線の対の照合保留"
+            and (r["状態"] in ("確定", "手拾い") or r["値"].get("符号の札")
+                 or len(set(r["値"].get("支えの記録", ()))) >= 2
+                 or r["値"].get("決めた道") in ("隣から", "人"))]
+    represented = {row["値"]["符号の札"] for row in rows if row["値"].get("符号の札")}
+    # 旧い保存記録では照合した札を頼った値に記録していた。
+    represented.update(n for row in rows if row["値"].get("決めた道") == "符号の札"
+                       for n in row.get("頼った値", ()))
+    for row in symbol_result.get("符号", ()):
+        if row["値"].get("種類") not in symbols.BEAMS or row["番号"] in represented:
+            continue
+        if row["状態"] != "確定":
+            value = {k: v for k, v in row["値"].items() if k not in {
+                "線の端_mm", "線の対", "線ごとの原線", "支えの記録", "内法の長さ_mm", "幅_mm", "向き_deg"
+            }}
+            row = {**row, "値": value}
+        rows.append(row)
     return list({r["番号"]: r for r in rows}.values())
 
 
@@ -420,6 +431,14 @@ def _fit_faces(beam, candidates):
             ]
         )
     return faces
+
+
+def _verified_rails(beam):
+    value = beam["値"]
+    if (beam["状態"] == "確定" or value.get("線の照合済み")
+            or "線の照合済み" not in value and beam.get("対象") == "梁端と支えの照合"):
+        return value.get("線の端_mm")
+    return None
 
 
 def _q8(draft, judge):
@@ -717,6 +736,8 @@ def _group_supports(drafts, beams, answers, judge):
     ])
     joined = defaultdict(list)
     for beam in beams:
+        if not _verified_rails(beam):
+            continue
         start, end = _fit_faces(beam, cases)
         if len(start) == len(end) == 1 and start[0][0]["番号"] != end[0][0]["番号"]:
             for side in (start, end):
@@ -836,8 +857,8 @@ def _join_beam(beam, candidates, jobs, answers):
     number = f"{beam['番号']}-S5-ends"
     job = jobs.get(_scope_key(value), {"頁": beam["根拠の位置"].get("頁")})
     box = (beam["根拠の位置"].get("紙の上の位置") or {}).get("bbox_pt")
-    rail = value.get("線の端_mm")
-    start, end = _fit_faces(beam, candidates)
+    rail = _verified_rails(beam)
+    start, end = _fit_faces(beam, candidates) if rail else ([], [])
     fitting = [row for row, _ in start + end]
     refs = [beam["番号"], *[row["番号"] for row in fitting]]
     proposal = {"始端": [r["番号"] for r, _ in start], "終端": [r["番号"] for r, _ in end]}
@@ -845,10 +866,10 @@ def _join_beam(beam, candidates, jobs, answers):
     choices = [[(r, face) for r, face in side if r["状態"] == "確定"] for side in (start, end)]
     if ("土台" in job and not job["土台"]) or value.get("土台が確認待ち"):
         reason = "伏図の土台が確認待ち"
-    elif not rail:
-        reason = "実寸の梁の線が未確定"
     elif beam["状態"] != "確定":
         reason = "上流の梁の線・符号が未確定"
+    elif not rail:
+        reason = "実寸の梁の線が未確定"
     elif not start or not end:
         reason = "梁の端に当たる支えの輪郭がない"
     elif not all(choices):
@@ -860,14 +881,15 @@ def _join_beam(beam, candidates, jobs, answers):
         "両端の支え": {"始端": None, "終端": None},
         "端の候補": proposal,
         "端ごとの確認待ち": {
-            at: ("輪郭なし" if not hits else "種類か位置が未確定" if not eligible
+            at: ("線の照合待ち" if not rail else "輪郭なし" if not hits else "種類か位置が未確定" if not eligible
                  else "候補が複数" if len(hits) > 1 else None)
             for at, hits, eligible in zip(("始端", "終端"), (start, end), choices)
         },
         "上流の梁の状態": beam["状態"],
         "上流の梁の理由": beam.get("理由"),
         "先に確かめる問い": list(dict.fromkeys(
-            r["問いの番号"] for r in [beam, *fitting] if r.get("問いの番号")
+            [*value.get("先に確かめる問い", ()),
+             *(r["問いの番号"] for r in [beam, *fitting] if r.get("問いの番号"))]
         )),
         "支えの面_mm": None,
         "内法の長さ_mm": None,
