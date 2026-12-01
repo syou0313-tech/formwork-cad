@@ -115,3 +115,4 @@
 2026-12-01 09:00:03 DONE T-M1（trunk）check 合格: bash ~/.claude/autorun/board/checks.sh trunkm T-M1 → 幹の記録 /home/syou/.claude/autorun/state/formwork/logs/board-done-T-M1.txt の commit b3be7f31 が作業の枝に入っていて、割り当て後の道具の測定がある
 2026-12-01 09:00:04 ASSIGN T-V2-S2 → trunk（NEXT-trunk.md）優先 P0
 2026-12-01 11:55:06 ASSIGN T-V2-THIN → formwork-v2prep（03-T-V2-THIN.md）優先 P1
+2026-12-01 12:10:05 DONE T-V2-THIN（formwork-v2prep）報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-THIN.md／枝 codex/v2-prep の先端 0aa51ba07

@@ -3156,12 +3156,14 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/v2-prep",
    "added": "資料作りの会話（設計書 v2.63・D72）",
    "order": 2.2050300000000003,
    "queue_file": "03-T-V2-THIN.md",
-   "assigned_at": "2026-12-01 11:55:06"
+   "assigned_at": "2026-12-01 11:55:06",
+   "done_at": "2026-12-01 12:10:05",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-THIN.md／枝 codex/v2-prep の先端 0aa51ba07"
   }
  ]
 }
