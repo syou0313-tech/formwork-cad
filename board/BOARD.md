@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-01 22:00:05　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
+最終確認: 2026-12-01 22:05:04　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
@@ -27,7 +27,7 @@
 | T-V2-E2E2 | P0 | formwork-v2prep | ready | 通し役: つなぐ部品と通しの道具を S8 まで広げて 2 棟を流す（代役の AI） | T-V2-E2E1, T-V2-S8 | ― |  |
 | T-V2-E2E3 | P0 | formwork-v2prep | ready | 通し役: つなぐ部品と通しの道具を S11（帳票まで） まで広げて 2 棟を流す（代役の AI） | T-V2-E2E2, T-V2-P11, T-V2-S11 | ― |  |
 | T-V2-REAL1 | P0 | formwork-ahead1 | done | 柱 1 本を実際の AI で、図面の受付から帳票の 1 行まで流す（翔さんの承認済み・合計 5 米ドルまで・イエローハットの基礎伏図 1 頁） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-REAL1.md／枝 codex/ahead1 の先端 6 |
-| T-V2-REAL2A | P0 | formwork-ahead1 | ready | 柱 1 本の道: 審査の人への問いが開いていても仮で進むように直す（実際の AI の 2 回目の準備・AI は呼ばない） | T-V2-REAL1, T-V2-REALFIX1 | ― |  |
+| T-V2-REAL2A | P0 | formwork-ahead1 | ready | 柱 1 本の道: 審査に結果の表と検算を渡し、審査の問いが開いていても仮で進むように直す（実際の AI の 2 回目の準備・AI は呼ばない） | T-V2-REAL1, T-V2-REALFIX1 | ― |  |
 | T-P0-clean | P0 | trunk | done | 順 0 の片付け：旧版 206 件の削除 | ― | ― | check 合格: bash ~/.claude/autorun/board/checks.sh deleted206 → 削除候補 206 件のうち main に残る物 11 件 |
 | S10 | P0 | formwork-test-speed | done | 順 0 の後の積算の精度の測り直し（2 案件・4 つの数字） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S10.md／枝 codex/test-speed の先端  |
 | S11 | P0 | formwork-test-speed | done | 部材別の差と原因（照合用 3 案件・岐阜の不足 4,518.7㎡） | S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/test-speed/S11.md／枝 codex/test-speed の先端  |
