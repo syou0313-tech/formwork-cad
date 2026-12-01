@@ -1704,7 +1704,7 @@
    "priority": "P1",
    "order": 2.206035,
    "title": "区分 2: 基礎柱 75 か所と基礎小梁（区画を通す 13 本）を、部材別の期待値の関門に通す",
-   "purpose": "決定 26（区分を端から端まで通す）の 2 つ目。期待値は答えの棚 expectations/structural-set/kiso2-v1（読み物は ~/reports/autorun/formwork-cad/handoff-20261130/08_基礎柱と基礎小梁の期待値.md）。基礎柱は、上端＝1 階の柱の下端・下端＝取り付く基礎梁の一番低い下端（ER-COL-05）、梁の断面は柱の面の幅と柱の高さの範囲で切って 1.0㎡ 超を引く（ER-COL-03・ER-GEN-06）、支えの大きさは図の四角から（鉄骨柱 SC1 の下の RC の台 3 か所を含む・ER-DRW-08）。基礎小梁は、支えの無い通り芯を越えて両端の基礎梁の面の間の内法、取り付く基礎梁の側面から 1.0㎡ 超を引く。",
+   "purpose": "決定 26（区分を端から端まで通す）の 2 つ目。期待値は答えの棚 expectations/structural-set/kiso2-v1（読み物は ~/reports/autorun/formwork-cad/archive-20261201/期待値（正解・ループと Codex に見せない）/08_基礎柱と基礎小梁の期待値.md）。基礎柱は、上端＝1 階の柱の下端・下端＝取り付く基礎梁の一番低い下端（ER-COL-05）、梁の断面は柱の面の幅と柱の高さの範囲で切って 1.0㎡ 超を引く（ER-COL-03・ER-GEN-06）、支えの大きさは図の四角から（鉄骨柱 SC1 の下の RC の台 3 か所を含む・ER-DRW-08）。基礎小梁は、支えの無い通り芯を越えて両端の基礎梁の面の間の内法、取り付く基礎梁の側面から 1.0㎡ 超を引く。",
    "steps": [
     "(1) T-V0 の道具に、区分 kisochu（位置＝通り芯の交点で 1 か所ずつ）と kisokobari（向き|区画で 1 本ずつ）を足す。関門は基礎梁と同じ考え（か所・高さ・控除・面積 丸める前の差 0.011㎡）",
     "(2) 測る: 今の製品の岐阜の基礎柱（最下階の柱を下へ延ばす作り・lowest_column）と基礎小梁が、期待値とどれだけ合うかを数える。製品が基礎柱を 1 階の柱の延長で持つなら、延ばした分を基礎柱として比べる対応を道具に書く",
@@ -1746,7 +1746,7 @@
    "title": "物差しを 2 棟目へ: イエローハットの基礎梁・独立基礎・柱の台を、期待値と部材ごとに測る",
    "purpose": "2026-11-30 資料作りの会話がイエローハットの期待値を棚に置いた（翔さん「岐阜はシステムを作るための題材」「2 棟目の題材にイエローハット」）。T-V0 の道具は岐阜しか測らないので、イエローハットは今も元請比だけで見られている。底盤の既定（T-D0）などの正しい直しでイエローハットの比が動くと、門が悪化と数える。イエローハットも部材ごとに合った数で見られるようにする。",
    "steps": [
-    "(0) 司令塔が済ませてある事: 期待値を答えの棚 ~/backups/formwork-cad/answer-shelf/expectations/yellowhat/kiso-v1/ に置いた（yh_kisobari_rows.csv 24 本・yh_kiso_rows.csv 18 か所・yh_dai_rows.csv 18 か所・summary.json。列「許す差(㎡)」「値の状態」あり）。読み物は ~/reports/autorun/formwork-cad/handoff-20261130/09_イエローハットの期待値.md",
+    "(0) 司令塔が済ませてある事: 期待値を答えの棚 ~/backups/formwork-cad/answer-shelf/expectations/yellowhat/kiso-v1/ に置いた（yh_kisobari_rows.csv 24 本・yh_kiso_rows.csv 18 か所・yh_dai_rows.csv 18 か所・summary.json。列「許す差(㎡)」「値の状態」あり）。読み物は ~/reports/autorun/formwork-cad/archive-20261201/期待値（正解・ループと Codex に見せない）/09_イエローハットの期待値.md",
     "(1) T-V0 の道具（member_expectations.py）に案件 yellowhat を足す。区分は 基礎梁・独立基礎・柱の台。この図面は X 通りが横の線・Y 通りが縦の線で、X5 から 4,000 の所に符号の無い支え（09 では Xd）がある。製品の部材との突き合わせは、通りの名前でなく位置（通り芯の座標と区間）で行う",
     "(2) 関門は T-V0 と同じ考え方（本数・符号・せい・面積は行の「許す差」・合計）。「値の状態」が仮の行（斜めの梁 FG12B）は、合った数と別に数える",
     "(3) 試験を足す（作った小さな格子で。顧客の図面と値を試験に入れない）",
@@ -1844,7 +1844,7 @@
    "title": "岐阜の基礎梁の面積が合わない残り 29 本を、4 つの型ごとに原因を決めて直す（期待値 v3.1 で 100／129）",
    "purpose": "T-D0 の測定（記録 20261130T011743Z）を、資料作りの会話が直した期待値 v3.1（ER-FBM-06 と基礎小梁の取り付き ER-GEN-06 を当てた）で比べ直すと、面積の合う本数は 62 → 100／129。残り 29 本は 4 つの型にきれいに分かれる。型ごとに、製品か期待値かを計算の根拠（formwork_b の contacts）と図面で決める。",
    "steps": [
-    "(0) 比べ方: python3 ~/reports/autorun/formwork-cad/handoff-20261130/reference/product_vs_expected.py <run.json> ~/backups/formwork-cad/answer-shelf/expectations/structural-set/kisobari-v2/kisobari_rows.csv ~/reports/autorun/formwork-cad/handoff-20261130/expected/stage1_grid.json <out.csv>（許す差は行の「許す差(㎡)」）",
+    "(0) 比べ方: python3 ~/reports/autorun/formwork-cad/archive-20261201/期待値（正解・ループと Codex に見せない）/reference/product_vs_expected.py <run.json> ~/backups/formwork-cad/answer-shelf/expectations/structural-set/kisobari-v2/kisobari_rows.csv ~/reports/autorun/formwork-cad/archive-20261201/期待値（正解・ループと Codex に見せない）/expected/stage1_grid.json <out.csv>（許す差は行の「許す差(㎡)」）",
     "(1) 型 A: FG4B（YA5〜YA6・10 本）が全部 +1.45㎡。製品の耐圧スラブの接触の和は 1.10 m（期待値は両側 FS65 で 1.30 m）。この区画に FS の札も ( ) の下端の注記も無い（伏図 37 頁を調べた）。製品が片側を 0.45 と読む理由を根拠で確かめる",
     "(2) 型 B: FG4（YA6〜YA7・11 本）が +1.70（両側に Fb235 が取り付く）／+0.92（XA10・XA9: 片側が Fb210A）。期待値は Fb235 の端の取り付き 0.60×(2.35−0.65)＝1.02㎡＞1.0㎡ を ER-GEN-06 で引いた。製品は 1 か所 0.17 ほどしか引いていない。FG3（XA9・XA8）と FG5（XA13）では製品も 1.02 を引いていて合う。FG4（幅 1,250）だけ違う理由を確かめる（ER-FBM-06 の当て方が逆になっていないか）",
     "(3) 型 C: XA3a 通りの 5 本（FB1 3 本 +1.77〜+2.54・FG1 2 本 +2.95）。期待値は鉄骨柱 SC1 の下の RC の台（約 810 角・仮）を支えにした。製品は支えが無い長さ（FB1 5.0 m・FG1 8.4 m）。台を柱として読むかどうか（G23 の報告と 06 の 2 節）",
@@ -3164,6 +3164,37 @@
    "assigned_at": "2026-12-01 11:55:06",
    "done_at": "2026-12-01 12:10:05",
    "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-THIN.md／枝 codex/v2-prep の先端 0aa51ba07"
+  },
+  {
+   "id": "T-CLEAN1",
+   "lane": "trunk",
+   "priority": "P0",
+   "title": "毎回読まれる AGENTS.md と HANDOFF.md の現在地を v2 に合わせる（古い情報で動かないように）",
+   "purpose": "2026-12-01 翔さん「仕様が変わったので、昔の情報を持っていて動いてしまうのは良くない」。資料作りの会話が調べたら、毎回読まれる 2 つに v2 と食い違う古い情報が残っていた: ① AGENTS.md（Claude Code も Codex も自動で読む）の「検証の入口」に「図面の読取を変えた時は、実際の AI で読ませて正解の一覧と突き合わせる」があり、v2 の決まり（段ごとに設計書・門・監査で確かめる／Codex の担当には正解を見せない／実際の AI は current-decisions.md の 8 節の範囲）と食い違う。旧の「読取のハーネス（段 0〜段 4・W4/W5・docs/verification/2026-11-24-reading-harness）」と v2 が同じ名前で紛らわしい。② HANDOFF.md の「現在地」が 41 行・3 万字あり、ほとんどが v2 の前の作り（W1〜W5・T-A1・決定 14 の 3 つの数字など）で、v2 の今は 32 行目にしか無い。",
+   "steps": [
+    "(1) AGENTS.md の「検証の入口」を直す: v2 の段の作業は、設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ の手・段の出口の門（D55・D71）・監査（D61〜D63）で確かめる。実際の AI は current-decisions.md の 8 節の範囲だけ。Codex の担当（監査役・先回り）には正解（期待値）を見せない・読ませない。答えの棚の測り直しは壊していない事の確かめだけ。旧の読取（取込の道・見張り）を変えた時の決まりは、旧の作りの節として残す",
+    "(2) AGENTS.md に 1 行: 「旧の読取のハーネス（段 0〜段 4・W4/W5・docs/verification/2026-11-24-reading-harness）と、v2（handoff の設計書・backend/src/services/harness_v2/）は別物。新しい作業は v2」",
+    "(3) HANDOFF.md の「現在地」を 20 行以内にする: 今の commit・公開中の main・v2 の段の進み（済んだ段・今の段・門の結果・監査の直す件数）・先回り（P3・THIN）の状態・次の一手・未回答の問い。v2 の前の作りの行（W1〜W5・T-A1・決定 14 の数字・T-E0・T-G0 など）は docs/history/HANDOFF-現在地-v2の前-20261201.md に移す（消さない）",
+    "(4) 試験は要らない（文書だけ）。commit して board-done-T-CLEAN1.txt に commit を書く"
+   ],
+   "done_criteria": "AGENTS.md に v2 の確かめ方と正解の扱いがあり、HANDOFF.md の現在地が 20 行以内で v2 の今を書いている",
+   "verify": "板の check（AGENTS.md と HANDOFF.md を作業の枝から読んで数える）",
+   "files": [
+    "AGENTS.md",
+    "HANDOFF.md",
+    "docs/history/HANDOFF-現在地-v2の前-20261201.md"
+   ],
+   "deps": [
+    "T-V2-S2"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "branch": "feat/wall-bands",
+   "check": "python3 -c \"import subprocess,re,sys;g=lambda f:subprocess.run(['git','-C','/home/syou/worktrees/formwork-cad/wall-bands','show','feat/wall-bands:'+f],capture_output=True,text=True).stdout;a=g('AGENTS.md');h=g('HANDOFF.md');m=re.search(r'## 現在地[^\\n]*\\n(.*?)\\n## ',h,re.S);n=len([l for l in (m.group(1) if m else '').splitlines() if l.strip()]);ok=('handoff-20261130/harness_v2' in a) and ('正解' in a) and n<=20;print('AGENTS に v2 と正解の扱い・HANDOFF の現在地',n,'行');sys.exit(0 if ok else 1)\"",
+   "order": 2.20515,
+   "added": "資料作りの会話（2026-12-01 片付けの調べ）"
   }
  ]
 }
