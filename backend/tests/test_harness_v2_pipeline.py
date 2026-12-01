@@ -434,3 +434,27 @@ def test_confirmed_note_reaches_only_the_matching_list_paragraph():
     by_number = {r["番号"]: r for r in output["records"]}
     assert "土台の記録" in by_number["S3-注記-0-default"]["頼った値"]
     assert by_number["S3-注記-0-default"]["値"]["対象外"] is True
+
+
+def test_human_rerun_keeps_unaffected_change_history_timestamp():
+    from src.services.harness_v2.pipeline import _keep_answer_history
+
+    original = {
+        "番号": "別の断面",
+        "値": {"幅": 300},
+        "状態": "確定",
+        "出どころ": "検算",
+        "差し替え": {"前の値": {"幅": 250}, "前の状態": "仮", "時刻": "2026-12-01T00:00:00Z"},
+    }
+    regenerated = {**original, "差し替え": {**original["差し替え"], "時刻": "2026-12-01T01:00:00Z"}}
+    corrected = {
+        **original,
+        "値": {"幅": 350},
+        "差し替え": {**original["差し替え"], "時刻": "2026-12-01T01:00:00Z"},
+    }
+    old = {"records": [original]}
+    result = {"records": [regenerated]}
+    _keep_answer_history(result, old, {}, {"別の問い": {"選んだ": "対象外"}})
+    assert regenerated == original
+    _keep_answer_history({"records": [corrected]}, old, {}, {})
+    assert corrected["差し替え"]["時刻"] == "2026-12-01T01:00:00Z"

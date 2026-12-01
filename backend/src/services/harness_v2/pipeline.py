@@ -598,7 +598,19 @@ def _keep_answer_history(result, old, receipts, submitted):
     previous = {row["番号"]: row for row in old.get("records", ())}
     for row in result["records"]:
         before = previous.get(row["番号"])
-        if not before or row["出どころ"] != "人" or row.get("問いの番号") not in submitted:
+        if not before:
+            continue
+        history, old_history = row.get("差し替え"), before.get("差し替え")
+        if (
+            isinstance(history, dict)
+            and isinstance(old_history, dict)
+            and {k: v for k, v in history.items() if k != "時刻"}
+            == {k: v for k, v in old_history.items() if k != "時刻"}
+            and {k: v for k, v in row.items() if k != "差し替え"}
+            == {k: v for k, v in before.items() if k != "差し替え"}
+        ):
+            row["差し替え"] = old_history
+        if row["出どころ"] != "人" or row.get("問いの番号") not in submitted:
             continue
         if before.get("値") == row.get("値") and before.get("状態") == row.get("状態"):
             if before.get("差し替え"):
