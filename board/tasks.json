@@ -3472,10 +3472,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
    "queue_file": "03-T-V2-P10.md",
-   "assigned_at": "2026-12-01 20:40:21"
+   "assigned_at": "2026-12-01 20:40:21",
+   "done_at": "2026-12-01 20:48:24",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P10.md／枝 codex/ahead1 の先端 693763c9a／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P10 → commit 693763c9a は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 521 passed, 1 warning in 12.01s"
   },
   {
    "id": "T-V2-P11",
@@ -3505,8 +3507,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
-   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）"
+   "status": "assigned",
+   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
+   "queue_file": "06-T-V2-P11.md",
+   "assigned_at": "2026-12-01 20:48:38"
   },
   {
    "id": "T-V2-E2E1",
@@ -3537,10 +3541,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
    "queue_file": "05-T-V2-E2E1.md",
-   "assigned_at": "2026-12-01 20:19:04"
+   "assigned_at": "2026-12-01 20:19:04",
+   "done_at": "2026-12-01 20:48:38",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-E2E1.md／枝 codex/v2-prep の先端 7afa0f853／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-E2E1 → commit 7afa0f853 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 518 passed, 1 warning in 8.49s"
   },
   {
    "id": "T-V2-E2E2",
@@ -3631,8 +3637,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
-   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）"
+   "status": "assigned",
+   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
+   "queue_file": "04-T-V2-WIRE.md",
+   "assigned_at": "2026-12-01 20:48:38"
   },
   {
    "id": "T-V2-AIPORT1",
@@ -3650,6 +3658,7 @@
     "(0) 通し役の報告（~/reports/autorun/formwork-cad/lanes/v2prep/T-V2-E2E1.md の「取り込む物」「作り役が書き換える所」「つなぎ目の穴」と、T-THIN-REAL.md）を読む",
     "(1) 「取り込む物」の新しいファイルを、設計書と照らして作業の枝に取り込む（git checkout codex/v2-prep -- <ファイル>）。作業の枝の作りと食い違う所は、作業の枝の作りに合わせて直す",
     "(2) 「作り役が書き換える所」に従い、今ある段までの通常の入口（各段の入口の関数と docs/verification/harness-v2-s*/ の実行の命令）を書き換えて、読む役・判断する役・審査役・人の答えを渡す（試験を先に）。「つなぎ目の穴」のうち残っている物を直す",
+    "(2b) 呼ぶ回数を確かめる。通し役の測定（T-V2-E2E1.md の「実際の提供元を使う場合の見込み」）では、棟 B で Q13 が 11,076 回（見込み 約 226 米ドル）、Q12 が 1 回あたり 約 2.4 米ドル、1 棟の合計が 約 253 米ドルだった。Q13 の設計書の単位は「文の段落の切り出し」（prompts/Q13.json の show）。呼ぶ単位がそれより細かければ、段落にまとめて 1 回で聞く形に直す（試験を先に）。Q12 に見せる表が設計書の範囲より広くなっていないかも確かめる。直した後の型ごとの回数と 1 棟の見込み費用を、済の「測定:」の行と報告に書く。Q7・Q8・Q15 が 0 回だった理由（上流が代役の答えで決まらないためか、つなぎの穴か）も報告に 1 行ずつ書く",
     "(3) v2 の試験の全部が通る事を確かめる。2 棟を 1 棟ずつ、代役の AI と用意した答えで、通常の入口から流す。合格の条件: 原図から呼び出しが起きる（型ごとの数）・答えが after.json どおりに記録に入る・人の答えの後はその値に頼る所だけが変わる",
     "(4) 「AI を呼ぶ表」（型｜呼ぶ手｜呼ぶ条件｜コードの場所 ファイル:行｜見せる物｜答えの後の動き｜通常の入口から渡っているか）を docs/verification/harness-v2-e2e/README.md に置く",
     "済んだら board-done-T-V2-AIPORT1.txt に次の行を書く（板の確かめ trunkv2 が読む）: 1 行目に commit／「測定: 通常の入口から呼び出しが起きた型 x／y・呼び出しの数（型ごと）・答えが記録に入った数 x／y・AI に聞いた回数（代役）x・手拾い 0」／「門: 進める（…）」か「門: 仮で進める（決まった割合 x%）」と「後で詰める: 原因と数」／「設計書: 作る時に読んだ版」。答えの棚の測り直し（壊していない事の確かめ）を 1 回流す"
