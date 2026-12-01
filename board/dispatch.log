@@ -164,3 +164,6 @@
 2026-12-01 21:49:04 ASSIGN T-V2-REAL1 → formwork-ahead1（05-T-V2-REAL1.md）優先 P0
 2026-12-01 21:59:03 DONE T-V2-REAL1（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-REAL1.md／枝 codex/ahead1 の先端 6617b9208／check 合格: bash ~/.claude/autorun/board/realcheck.sh T-V2-REAL1 → 実際の AI: 実行 1 回・最後の実行で呼び出し 1 回・実額の合計 0.0050 米ドル・明細 0 行・止まった手 0-門
 commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試
+2026-12-01 22:09:02 DONE T-V2-AIPORT1（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-AIPORT1.md／枝 feat/wall-bands の先端 081b96734／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-AIPORT1 → T-V2-AIPORT1 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
+2026-12-01 22:09:02 ASSIGN T-V2-PRE1 → formwork-ahead1（06-T-V2-PRE1.md）優先 P0
+2026-12-01 22:09:02 ASSIGN T-V2-REALFIX1 → formwork-sol（11-T-V2-REALFIX1.md）優先 P0
