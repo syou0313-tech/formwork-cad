@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from src.services.harness_v2 import gates, pipeline
 from src.services.harness_v2.pipeline_ai import MockAnswers
+from src.services.harness_v2.mock_answers_text import DrawingTextAnswers
 
 DEVELOPMENT = "開発用の代役・翔さんは未確認"
 STAGES = pipeline.STAGES
@@ -134,7 +135,7 @@ def _run_one(args):
             None if args.from_pdf else args.intake,
             args.out,
             answers=human,
-            transport=AnswerMock(roles),
+            transport=DrawingTextAnswers(AnswerMock(roles)) if args.stage == "S3" else AnswerMock(roles),
         )
     if args.stage in {"S2", "S4", "S5"}:
         pipeline.save_json(args.out / f"{args.stage}-照会条件.json", conditions)

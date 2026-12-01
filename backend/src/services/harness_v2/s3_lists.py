@@ -354,11 +354,12 @@ def _kind(title, table):
 
 def _number(text):
     hit = re.fullmatch(_SETTINGS["dimension_pattern"], _norm(text))
-    if not hit or (hit[2] is not None and (int(hit[1]) <= 0 or int(hit[2]) <= 0)):
+    if not hit:
         return None
-    if hit[2] is not None:
-        return int(hit[1]), int(hit[2])
-    return int(hit[1]) or None
+    values = tuple(int(part.replace(",", "")) for part in hit.groups() if part is not None)
+    if not all(values):
+        return None
+    return values[0] if len(values) == 1 else values
 
 
 def _floor(text):
@@ -480,7 +481,9 @@ def _items(table, anchor, transposed, kind):
         row_floors = {floor for cell in floor_cells if (floor := _floor(cell.text))}
         row_floor = next(iter(row_floors)) if len(row_floors) == 1 else None
         for col, headers in headings:
-            if any(_tag(h) in ("階", "配筋等") for h in headers):
+            if any(_tag(h) in ("階", "配筋等") or (
+                not _tag(h) and any(word in _norm(h.text) for word in _SETTINGS["rebar_heading_words"])
+            ) for h in headers):
                 continue
             cell = at(row, col)
             if cell == label:
@@ -497,10 +500,14 @@ def _items(table, anchor, transposed, kind):
                 ),
                 None,
             )
-            if field is None and (position or (kind == "柱" and floor)):
+            other_heading = any(
+                not _tag(h) and not _floor(h.text) and _norm(h.text) not in _SETTINGS["unread_headings"]
+                for h in headers
+            )
+            if field is None and not other_heading and (position or (kind == "柱" and floor)):
                 field = "断面"
             # 「階｜柱符号…」の形では、階の升目が空でも柱の寸法欄は失わない。
-            if field is None and kind == "柱" and _tag(anchor) == "階" and transposed:
+            if field is None and not other_heading and kind == "柱" and _tag(anchor) == "階" and transposed:
                 field = "断面"
             if (
                 field is None

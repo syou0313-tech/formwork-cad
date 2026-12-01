@@ -881,6 +881,29 @@ def _link_symbol(subject, sections, defaults):
     return (candidates[0], None) if len(candidates) == 1 else (None, None)
 
 
+def _section_wait(section, rule, questions):
+    """すでにある問いを参照し、断面をもう一度入力させない。"""
+    for row in (rule, section):
+        if row:
+            for number in (row.get("問いの番号"), *row.get("待っている升目の問い", ())):
+                if number in questions and questions[number].get("型") != "Q5":
+                    return questions[number]
+    return None
+
+
+def _link_wait_reason(subject, section, cell, sections):
+    if subject.get("所属の保留"):
+        return "字の所属する伏図が一つに決まらない"
+    if cell:
+        answer = cell.get("答え")
+        return "升目の寸法の回答を人に確認する" if answer else "升目の読み取りの回答待ち"
+    if section:
+        return section["理由"]
+    hits = _matching_sections(sections, subject["符号"], subject.get("種類"))
+    return ("符号の階・図・部材の種類に合う断面を一つに決められない" if hits
+            else "同じ符号の断面が台帳にない")
+
+
 def review_stage(reviewer, table, gate, facts):
     """3-9。検算に合う指摘だけが確定値を止める根拠になる。"""
     if reviewer is None:
@@ -1284,6 +1307,9 @@ def run_stage(
         *hand_picks,
     ]
     links = []
+    all_questions = {q["番号"]: q for q in questions}
+    open_questions = {number: q for number, q in all_questions.items() if q["状態"] != "閉じた"}
+    shared_links = {}
     for subject in subjects:
         section, rule = _link_symbol(subject, sections, defaults["台帳"])
         value = subject.copy()
@@ -1306,13 +1332,20 @@ def run_stage(
                 if rule["状態"] != "確定":
                     state = "仮"
             reason = "符号と階を断面の台帳に照合した"
-        q = None
+        question_no = f"Q-{subject['番号']}-list"
+        q = _section_wait(section, rule, open_questions) if state != "確定" else None
         human_section = None
-        if state == "不明" and subject.get("符号"):
+        if state != "確定":
+            cells = [all_questions[n] for n in (section or {}).get("待っている升目の問い", ())
+                     if n in all_questions and all_questions[n]["状態"] != "閉じた"]
+            reason = _link_wait_reason(subject, section, cells[0] if cells else None, sections)
+            refs.extend(r["番号"] for r in (section, rule) if r and r["番号"] not in refs)
+        if state == "不明" and (not q or question_no in (answers or {})) and subject.get("符号"):
+            scope = tuple(subject.get(key) for key in ("棟", "図", "床の階", "柱の階", "種類", "符号"))
             if subject.get("所属の保留"):
-                reason = "字の所属する伏図が一つに決まらない"
+                scope = (*scope, subject["番号"])
             q = _question(
-                f"Q-{subject['番号']}-list",
+                question_no,
                 "3-2",
                 subject["番号"],
                 "この符号の断面を教えてください",
@@ -1322,32 +1355,41 @@ def run_stage(
                 box=subject.get("bbox_紙pt"),
                 options=[_TYPE_DEFAULT],
             )
+            shared = shared_links.get(scope)
             human = None if subject.get("所属の保留") else _as_answer(q, subject, answers)
+            if human is None and shared:
+                q, human_section = shared
+                human = human_section["値"]["断面"] if human_section else None
+            else:
+                questions.append(q)
             if human:
-                human_section = lists._record(
-                    f"{subject['番号']}-confirmed-section",
-                    "人が確かめた断面",
-                    {
-                        "符号": subject["符号"],
-                        "棟": subject.get("棟"), "適用図": subject.get("図"),
-                        "階": subject.get("柱の階") if subject.get("種類") == "柱" else subject.get("床の階"),
-                        "断面": human,
-                        "部材の種類": subject.get("種類"),
-                    },
-                    "確定",
-                    "人",
-                    "図に載る断面を人が確かめた",
-                    subject.get("頁"),
-                    bbox=subject.get("bbox_紙pt"),
-                    depends=refs,
-                    question=q["番号"],
-                    rules=("D16", "D59"),
-                )
-                records.append(human_section)
+                if human_section is None:
+                    human_section = lists._record(
+                        f"{subject['番号']}-confirmed-section",
+                        "人が確かめた断面",
+                        {
+                            "符号": subject["符号"],
+                            "棟": subject.get("棟"), "適用図": subject.get("図"),
+                            "階": subject.get("柱の階") if subject.get("種類") == "柱" else subject.get("床の階"),
+                            "断面": human,
+                            "部材の種類": subject.get("種類"),
+                        },
+                        "確定",
+                        "人",
+                        "図に載る断面を人が確かめた",
+                        subject.get("頁"),
+                        bbox=subject.get("bbox_紙pt"),
+                        depends=refs,
+                        question=q["番号"],
+                        rules=("D16", "D59"),
+                    )
+                    records.append(human_section)
                 value.update({"断面": human, "断面の記録": human_section["番号"]})
                 refs.append(human_section["番号"])
                 state, reason = "確定", "人が入力した断面をこの符号に割り当てた"
-            questions.append(q)
+            if not shared:
+                shared_links[scope] = q, human_section
+            q.setdefault("反映先", []).append(f"{subject['番号']}-link")
         floor = subject.get("柱の階") if subject.get("種類") == "柱" else subject.get("床の階")
         value["階識別子"] = levels.floor_identifier(floor)
         rec = lists._record(
