@@ -1673,6 +1673,8 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
                               "建物", depends=[r["番号"] for p in job["区分別"] for r in p["観測"]],
                               rules=("D5", "D10", "D16")))
 
+    if waiting:
+        pending["区分の配置が確認待ち"] += len(waiting)
     questions = _merge_figure_questions(questions)
     shelves, comparisons, shelf_questions = _compare_shelves(shelves, observations, answers)
     records.extend(comparisons)
@@ -1758,7 +1760,8 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
     placement_spans = [row for row in spans if row["番号"] not in waiting or row["状態"] == "手拾い"]
     gate["配置待ちのスパン"] = len(spans) - len(placement_spans)
     return {"gate": gate, "records": records, "questions": questions, "符号": observations,
-            "スパン": placement_spans, "棚": shelves,
+            "スパン": placement_spans, "形の観測用スパン": [row for row in spans if row["番号"] in waiting],
+            "棚": shelves,
             "厚さ": thickness["採用"] if thickness else {}, "流し直し": replay,
             "帳票の段別測定": list(lists_result.get("帳票の段別測定", [])) + gates.internal_report(records),
             "検算": facts}

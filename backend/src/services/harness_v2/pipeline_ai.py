@@ -451,6 +451,8 @@ def _signature(q):
         "審査役": "role_review.md",
     }[spec["role"]]
     names = [f"{q.base}.json", role_file, "common.md", "knowledge.md"]
+    if q.base == "Q10" and q.step == "7-4":
+        names.append("Q10-floor.md")
     if q.qid == "Q11":
         names.append("Q11.json")
     digest = hashlib.sha256()

@@ -463,7 +463,8 @@ def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_sid
 
 def _beam_sources(symbol_result):
     """照合したスパンと、線の対が未確定の梁の札を一件ずつ渡す。"""
-    rows = [r for r in symbol_result.get("スパン", []) if not r["値"].get("対象外")
+    rows = [r for r in [*symbol_result.get("スパン", ()), *symbol_result.get("形の観測用スパン", ())]
+            if not r["値"].get("対象外")
             and r.get("対象") != "線の対の照合保留"
             and (r["状態"] in ("確定", "手拾い") or r["値"].get("符号の札")
                  or len(set(r["値"].get("支えの記録", ()))) >= 2

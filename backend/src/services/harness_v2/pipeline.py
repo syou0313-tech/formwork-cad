@@ -31,11 +31,12 @@ from . import s3_stage as s3
 from . import s4_stage as s4
 from . import s5_stage as s5
 from . import s6_stage as s6
+from . import s7_observations, s7_stage as s7
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
 from .stage_parts import StageParts
 
-STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6")
+STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7")
 MODEL = "claude-sonnet-5-5"
 OUTPUT_TOKENS = 1024
 IMAGE_PIXELS_PER_TOKEN = 750
@@ -380,7 +381,7 @@ def _measure(stage, gate, receipts, questions, model, output_tokens):
     elif stage in {"S3", "S4", "S5"}:
         metric = {"S3": s3._EXIT, "S4": s4.EXIT, "S5": s5.EXIT}[stage]
         decided, total = gate[metric]
-    elif stage == "S6":
+    elif stage == "S6" and "決まった" not in gate:
         decided, total = (sum(gate[name][index] for name in s6.METRICS) for index in (0, 1))
     else:
         decided, total = gate["決まった"], gate["全部"]
@@ -423,7 +424,8 @@ def review_context(result):
 
 
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
-             symbol_settings=None, previous_result=None):
+             symbol_settings=None, previous_result=None, height_settings=None, allow_management_remeasure=True):
+    parts = getattr(ai, "stage_parts", None) if allow_management_remeasure else None
     port = ai.for_stage(stage, previous_reviews={k: review_context(v) for k, v in before.items()})
     if stage == "S0":
         if truth is not None:
@@ -489,7 +491,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             judge=port,
             reviewer=port,
             answers=answers,
-            previous_gate=previous_gate, parts=getattr(ai, "stage_parts", None),
+            previous_gate=previous_gate, parts=parts,
         )
         result["高さ"] = result["高さ"]["棟"]
         result["標準図の寸法"] = result["注記"]["S3"]
@@ -536,7 +538,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             answers=answers,
             previous_gate=previous_gate,
             meanings=[*foundation.get("リストの注記の辞書", ()), *learned],
-            legend_judge=ai.for_stage("S2"), parts=getattr(ai, "stage_parts", None),
+            legend_judge=ai.for_stage("S2"), parts=parts,
         )
         return _handoff(result, "断面", "既定の部材", "照合", "帳票の段別測定", "棚", "意味の辞書",
                         "凡例の再照合", "表の境界からの追跡")
@@ -564,15 +566,26 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             material = {key: branches[key] for key in STAGES[:STAGES.index(name)]}
             revised = _execute(name, truth, content, pdf, intake, material, ai,
                                prior.get("人の答え", {}), None, out,
-                               symbol_settings=prior.get("符号の探索設定"), previous_result=prior)
+                               symbol_settings=prior.get("符号の探索設定"), previous_result=prior,
+                               allow_management_remeasure=False)
             branches[name] = {**prior, **revised}
             revisions[name] = {"門": revised["gate"]["門"], "版": stage_versions({name: revised})[name]}
             if revised["gate"]["門"] == gates.STOP:
                 return {**revised["gate"], "再測定した段": revisions}
-        current = _execute(stage, truth, content, pdf, intake, branches, ai, answers, None, out,
-                           symbol_settings=symbol_settings)
+        filtered_answers = {number: answer for number, answer in answers.items() if number != f"Q-{stage}-gate"}
+        current = _execute(stage, truth, content, pdf, intake, branches, ai, filtered_answers, None, out,
+                           symbol_settings=symbol_settings, height_settings=height_settings,
+                           allow_management_remeasure=False)
+        if stage == "S7":
+            current["gate"]["再測定した段"] = revisions
+            active = stage_versions({name: before[name] for name in revisions})
+            if any(trace["版"] != active[name] for name, trace in revisions.items()):
+                return {**gates.outcome({"原因段の再測定と保存済みの版が異なる": 1}, {}),
+                        "再測定した段": revisions}
+            return current
         return {**current["gate"], "再測定した段": revisions}
 
+    remeasure_route = remeasure if allow_management_remeasure else None
     if stage == "S4":
         return s4.run_stage(
             truth,
@@ -585,7 +598,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             reviewer=port,
             answers=answers,
             previous_gate=previous_gate,
-            prior_records=upstream, parts=getattr(ai, "stage_parts", None),
+            prior_records=upstream, parts=parts,
             crop_image=crop_image, **(symbol_settings or {}),
         )
     symbols = before["S4"]
@@ -601,9 +614,23 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             reviewer=port,
             answers=answers,
             previous_gate=previous_gate,
-            prior_records=upstream + symbols["records"], parts=getattr(ai, "stage_parts", None), remeasure=remeasure,
+            prior_records=upstream + symbols["records"], parts=parts, remeasure=remeasure_route,
         )
     supports = before["S5"]
+
+    if stage == "S7":
+        shape, evidence = s7_observations.connect(truth, foundation, roles, before["S6"], raw)
+        ask = s7.question_port(ai, floor_step_prompt=True)
+        result = s7.run_stage(
+            foundation, lists, supports, shape, symbol_result=symbols,
+            reader=ask, reviewer=ask, answers=answers, previous_gate=previous_gate,
+            prior_records=[*upstream, *symbols["records"], *evidence],
+            remeasure=remeasure_route, previous_height_records=(previous_result or {}).get("records", ()),
+            parts=parts,
+            **(height_settings or {}),
+        )
+        result["records"] = list({row["番号"]: row for row in [*evidence, *result["records"]]}.values())
+        return result
 
     return s6.run_stage(
         truth,
@@ -616,11 +643,11 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         reader=port,
         judge=port,
         reviewer=port,
-        answers=answers, parts=getattr(ai, "stage_parts", None),
+        answers=answers, parts=parts,
         previous_gate=previous_gate,
         prior_records=upstream + symbols["records"] + supports["records"],
         meanings=lists["意味の辞書"],
-        crop_image=crop_image, remeasure=remeasure,
+        crop_image=crop_image, remeasure=remeasure_route,
     )
 
 
@@ -829,6 +856,7 @@ def run_stage(
     model=MODEL,
     output_tokens=OUTPUT_TOKENS,
     symbol_settings=None,
+    height_settings=None,
 ):
     """一棟・一段を処理し、後続の段と再実行が読める状態を保存する。"""
     content = pdf.read_bytes()
@@ -884,8 +912,10 @@ def run_stage(
     changes = {number for number, value in submitted.items() if old_answers.get(number) != value}
     versions = stage_versions(before)
     settings = dict(symbol_settings if symbol_settings is not None else old.get("符号の探索設定", {}))
+    heights = dict(height_settings if height_settings is not None else old.get("高さの設定", {}))
     same_inputs = bool(old and old.get("上流の版") == versions and old.get("答える相手") == source_kind
-                       and (stage != "S4" or settings == old.get("符号の探索設定", {})))
+                       and (stage != "S4" or settings == old.get("符号の探索設定", {}))
+                       and (stage != "S7" or heights == old.get("高さの設定", {})))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"
     if same_inputs and not changes and answers and not replay:
@@ -898,7 +928,7 @@ def run_stage(
         provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger, source=sha
     ) as ai:
         parts_path = out / f"{stage}-parts.json"
-        if stage in ("S2", "S3", "S4", "S5", "S6"):
+        if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
             ai.stage_parts = StageParts(
                 (row for result in before.values() for row in result["records"]),
                 hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() else {}, submitted,
@@ -922,7 +952,8 @@ def run_stage(
             result = {**old, "truth": previous_truth}
         else:
             result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
-                              symbol_settings=settings, previous_result=old if same_inputs else None)
+                              symbol_settings=settings, previous_result=old if same_inputs else None,
+                              height_settings=heights)
         if replacements:
             result = _replacement_intake(result, pdf, content, submitted, ai, out)
             additional = {number: answer for number, answer in submitted.items()
@@ -935,6 +966,9 @@ def run_stage(
         measurement = _measure(
             stage, result["gate"], receipts, result["questions"], model, output_tokens
         )
+    if stage == "S7":
+        measurement["高さの測定"] = result["測定"]
+        result["高さの設定"] = heights
     _keep_answer_history(result, old, receipts, submitted)
     result["人の答え"] = _saved_human_answers(result["questions"], submitted)
     if stage == "S4":
@@ -951,7 +985,9 @@ def run_stage(
             "原本の指紋": sha,
             "答える相手": source_kind,
             "質問の記録": list(receipts.values()),
-            "審査に渡した表": review_summary(receipts),
+            "審査に渡した表": review_summary(
+                {key: value for key, value in receipts.items() if key == "Q12-S7-gate"} if stage == "S7" else receipts
+            ),
             "通しの測定": measurement,
         }
     )

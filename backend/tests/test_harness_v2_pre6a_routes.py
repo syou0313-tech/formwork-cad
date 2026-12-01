@@ -147,6 +147,10 @@ def test_03_normal_symbol_stage_keeps_observations_but_holds_placement(with_foun
     assert observed["根拠の位置"]["紙の上の位置"]["bbox_pt"] == [22, 49, 28, 51]
     assert observed["状態"] == "仮"
     assert len([r for r in result["スパン"] if r["値"].get("床の階") == "1階"]) == 0
+    observed_span = next(r for r in result["形の観測用スパン"] if r["値"].get("床の階") == "1階")
+    assert observed_span["状態"] == "仮" and observed_span["値"]["区分の配置待ち"]
+    assert any(r["番号"] == observed_span["番号"] and r["状態"] == "仮"
+               for r in s5_stage._beam_sources(result))
     (floor,) = [r for r in result["records"]
                 if r["対象"] == "階と区分の作業順" and r["値"]["床の階"] == "1階"]
     categories = floor["値"]["区分"]

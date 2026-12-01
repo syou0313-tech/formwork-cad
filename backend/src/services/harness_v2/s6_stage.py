@@ -344,12 +344,14 @@ def _choose_ends(number, job, value, rails, choices, width, written, dimensions,
                 return chosen, [], trace
         answer_keys = {side: "選んだ"}
     else:
-        pairs = []
+        pairs, independently_measured = [], []
         for pair in product(*choices):
-            measured, _ = _end_measurement(rails, pair, width, written, dimensions)
+            measured, refs = _end_measurement(rails, pair, width, written, dimensions)
             if measured and measured["幅の照合"] and measured["長さの照合"]:
                 pairs.append(pair)
-        if len(pairs) == 1 and f"Q-{number}-ends" not in answers:
+                if refs:
+                    independently_measured.append(pair)
+        if len(pairs) == len(independently_measured) == 1 and f"Q-{number}-ends" not in answers:
             return list(pairs[0]), [], []
         if pairs and f"Q-{number}-ends" not in answers:
             picked = []
@@ -879,8 +881,10 @@ def _outline(job, edge_sources, answers, *, tolerance):
     used_edges = geometry.ring_edges(polygon) if polygon is not None else open_edges
     line_union = unary_union([LineString(edge) for edge in used_edges])
     sources = []
-    for index, stroke in job["線"]:
-        segment = LineString((stroke[:2], stroke[2:4]))
+    strokes = [(index, LineString((stroke[:2], stroke[2:4]))) for index, stroke in job["線"]]
+    tree = STRtree([segment for _, segment in strokes])
+    for hit in sorted(tree.query(line_union, predicate="intersects")):
+        index, segment = strokes[hit]
         for part in geometry.parts(segment.intersection(line_union), "LineString"):
             if part.length > geometry.EPSILON_MM:
                 sources.append({"原線": index, "頁": job["頁"], "図": job["図"],
@@ -1254,9 +1258,10 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None):
     for i, mark in enumerate(marks, 1):
         code = mark["記号"]
         number = f"S6-wall-opening-{i}"
-        job = mark.get("図の情報") or {}
-        scoped = _scoped(walls, job)
         wall = by_wall.get(mark.get("壁"))
+        original = (wall or {}).get("根拠の位置") or {}
+        job = mark.get("図の情報") or {**(wall or {}).get("値", {}), "頁": original.get("頁")}
+        scoped = _scoped(walls, job) if any(job.get(k) is not None for k in ("棟", "図", "床の階")) else []
         if wall is not None and wall not in scoped:
             wall = None
         answer = answers.get(f"Q-{number}")
@@ -1755,7 +1760,9 @@ def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=Non
     locations = {number: _paper(wall) for number, wall in by_wall.items()}
     for job in jobs.values():
         shapes = _named_contact_shapes(_scoped(walls, job))
-        dimensions = job.get("寸法の根拠", ())
+        dimensions = list(job.get("寸法の根拠", ()))
+        dimension_index = STRtree([LineString(d["端_mm"]) for d in dimensions])
+        shape_index = STRtree([shape for _, shape in shapes])
         transform = symbols._building_coordinates(job["土台"])[0] if job.get("土台") else None
         ink = [(n, LineString((s[:2], s[2:4]))) for n, s in job["線"]
                if not s[5] and s[:2] != s[2:4]]
@@ -1766,8 +1773,10 @@ def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=Non
             if not match:
                 continue
             point = Point(transform(tables._centre(word))) if transform else None
-            near = [d for d in dimensions if point and LineString(d["端_mm"]).distance(point) <= geometry.TOLERANCE_MM]
-            candidate = [n for n, shape in shapes if point and shape.covers(point)]
+            near = [dimensions[i] for i in sorted(
+                dimension_index.query(point, predicate="dwithin", distance=geometry.TOLERANCE_MM)
+            )] if point else []
+            candidate = [shapes[i][0] for i in shape_index.query(point, predicate="covered_by")] if point else []
             known = text in entries or match[1] in details.JOINERY_PREFIXES or text in opening_symbol
             if not known:
                 located = []

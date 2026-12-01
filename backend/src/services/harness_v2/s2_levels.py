@@ -474,7 +474,7 @@ def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple] = (),
             figs = sorted({e["図"] for e in p["辺"] if e.get("図")})
             entry = {"高さ_1階基準_mm": p["値"], "状態": p["状態"],
                      "道": road if name != BASE else "原点（1 階 FL＝0）", "頼った図": figs,
-                     "高さの基準": BASE}
+                     "高さの基準": BASE, "記録番号": f"S2-height-{tag}-{name}"}
             if floor_identifier(name):
                 entry.update({"階識別子": name, "床からの高さ_mm": 0})
             if name == GL:
@@ -603,13 +603,15 @@ def answer_floors(ledger: dict[str, Any], building: str, answer: dict[str, int],
         return {"結果": "打ち直し", "理由": "上の階の床の高さは下の階より大きくしてください"}
     for name, value in values.items():
         old = book["GL"] if name == GL else book["階"].get(name)
-        entry = {"高さ_1階基準_mm": value, "高さの基準": BASE, "状態": "確定", "道": "人の答え", "頼った図": []}
+        number = f"S2-height-{building}-{name}-answer"
+        entry = {"高さ_1階基準_mm": value, "高さの基準": BASE, "状態": "確定", "道": "人の答え",
+                 "頼った図": [], "記録番号": number}
         if name == GL:
             book["GL"] = entry
         else:
             entry.update({"階識別子": name, "床からの高さ_mm": 0})
             book["階"][name] = entry
-        rec = _record(f"S2-height-{building}-{name}-answer", f"{name} の高さ", entry, "確定", "人の答え",
+        rec = _record(number, f"{name} の高さ", entry, "確定", "人の答え",
                       ["D19", "D30"], "人が入力した高さ", None, check="通った")
         rec["差し替え"] = {"前の値": old}
         ledger["records"].append(rec)
