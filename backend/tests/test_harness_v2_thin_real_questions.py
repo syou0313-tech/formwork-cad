@@ -118,9 +118,9 @@ UNKNOWN = {
     "Q14": {
         "種類": "不明",
         "床まで届く": None,
-        "幅": "",
-        "高さ": "",
-        "記号の頭の字": "",
+        "幅": "900",
+        "高さ": "1,000",
+        "記号の頭の字": "W",
         "読み方の候補": [],
         **REASONS,
     },
@@ -262,6 +262,16 @@ def test_every_question(qid, mode):
         assert ledger.stopped and ledger.spent == 0
 
 
+def test_unknown_opening_type_still_has_to_echo_the_document_dimensions():
+    invalid = {**UNKNOWN["Q14"], "幅": ""}
+    result, fake, ledger = run("Q14", [invalid, UNKNOWN["Q14"]])
+    assert len(fake.requests) == 2
+    assert ledger.calls[0]["壊れた答え"] == invalid
+    assert result.record["AI の答え"] == UNKNOWN["Q14"]
+    assert result.record["状態"] != "確定"
+    assert result.human_questions
+
+
 def test_reread_is_blind_and_disagreement_goes_to_a_person():
     bad = {"名前": "Y7", **REASONS}
     reread = {"名前": "X2", "根拠": "別の位置"}
@@ -326,7 +336,9 @@ def test_review_recalculates_the_named_fact_and_keeps_the_finding_scope():
     )
     q = replace(request("Q12"), checks={"review_facts": facts})
     result = asyncio.run(flow.ask(q))
-    assert [item["確かめ"] for item in result.findings] == ["通った", "未", "通らない", "根拠なし"]
+    assert [item["確かめ"] for item in result.findings] == ["通った", "未", "通らない"]
+    assert [item["指摘"] for item in result.findings] == [a, unsupported, disproved]
+    assert result.record["AI の答え"]["ありえない"] == [a, unsupported, disproved, no_number]
     assert result.review_from == "S3"
     assert result.findings[0]["検算"]["止める範囲"] == "row"
     assert len(result.human_questions) == 1
