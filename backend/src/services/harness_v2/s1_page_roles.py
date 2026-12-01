@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-10"  # 10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-11"  # 11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -112,7 +112,7 @@ def _boxes(words: Iterable[dict[str, Any]], size: tuple[float, float]) -> list[d
         if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
             continue
         x0, y0, x1, y1 = (float(v) for v in box)
-        b = {"text": text, "x0": x0 * width, "y0": y0 * height, "x1": x1 * width, "y1": y1 * height, "frac": (x0, y0, x1, y1)}
+        b = {"text": text, "raw": str(word.get("text")), "x0": x0 * width, "y0": y0 * height, "x1": x1 * width, "y1": y1 * height, "frac": (x0, y0, x1, y1)}
         b["h"] = max(b["y1"] - b["y0"], 0.1)
         vertical = len(text) > 1 and (b["y1"] - b["y0"]) > 1.5 * (b["x1"] - b["x0"])
         b["size"] = (b["x1"] - b["x0"]) if vertical else b["h"]
@@ -255,8 +255,31 @@ def _score(label: dict[str, Any], b: dict[str, Any], labels: list[dict[str, Any]
     return None
 
 
-def _join(parts: list[dict[str, Any]]) -> str:
-    return "".join(p["text"] for p in sorted(parts, key=lambda p: (round(p["y0"] / max(p["h"], 1.0)), p["x0"])))
+def _join(parts: list[dict[str, Any]], key: str = "text") -> str:
+    return "".join(p[key] for p in sorted(parts, key=lambda p: (round(p["y0"] / max(p["h"], 1.0)), p["x0"])))
+
+
+def literal_text(text: Any) -> str:
+    """一字一句の照合に使う字面（after.json ①）。空白は字でないので除き、ほかの字は整形しない（全角と半角は別の字）"""
+    return re.sub(r"\s", "", str(text or ""))
+
+
+def literal_match(said: Any, target: dict[str, Any]) -> bool:
+    """「見えたとおり」の欄と照らす文字の照合。target={文字, 一字一句}。一字一句が偽（切り出しの原文が無く、整形した値しか
+    無い時）は整形した値どうしで比べる（監査 T-V2-S0c-A 6）"""
+    if target.get("一字一句"):
+        return literal_text(said) == literal_text(target["文字"])
+    return norm(said) == norm(target["文字"])
+
+
+def literal_target(row: dict[str, Any]) -> dict[str, Any] | None:
+    """頁の図名を照らす相手。切り出しの原文があれば一字一句、図面リストなど整形した値しか無ければ整形して比べる"""
+    if row.get("図名の原文"):
+        where = {"表題欄": "表題欄の切り出し"}.get(row.get("図名の出どころ"), row.get("図名の出どころ") or "頁")
+        return {"文字": row["図名の原文"], "一字一句": True, "相手": f"{where}の文字（原文）"}
+    if row.get("図名"):
+        return {"文字": row["図名"], "一字一句": False, "相手": f"{row.get('図名の出どころ') or '頁'}の図名（整形した値）"}
+    return None
 
 
 def title_fields(boxes: list[dict[str, Any]], size: tuple[float, float]) -> dict[str, Any]:
@@ -272,11 +295,13 @@ def title_fields(boxes: list[dict[str, Any]], size: tuple[float, float]) -> dict
         if scored:
             values.setdefault(min(scored)[1], []).append(b)
     fields: dict[str, Any] = {}
+    raw: dict[str, str] = {}
     parts: dict[str, list[str]] = {}
     for i, label in enumerate(labels):
         if label["kind"] == "その他" or i not in values:
             continue
         fields.setdefault(label["kind"], _join(values[i]))
+        raw.setdefault(label["kind"], _join(values[i], "raw"))
         parts.setdefault(label["kind"], [p["text"] for p in sorted(values[i], key=lambda p: (round(p["y0"] / max(p["h"], 1.0)), p["x0"]))])
     area = None
     if labels:
@@ -284,7 +309,7 @@ def title_fields(boxes: list[dict[str, Any]], size: tuple[float, float]) -> dict
                 max(max(b["x1"] for b in labels), *(v["x1"] for vs in values.values() for v in vs)),
                 max(max(b["y1"] for b in labels), *(v["y1"] for vs in values.values() for v in vs))]
     return {"fields": fields, "labels": sorted({label["kind"] for label in labels}), "area_pt": area,
-            "parts": parts}       # parts: 見出しごとの値の語（つながない・S0 の ③ が縮尺の表記を 1 語ずつ読む）
+            "parts": parts, "raw": raw}       # raw: 見出しごとの値の原文（整形しない・after.json ① の一字一句）。parts: 見出しごとの値の語（つながない・S0 の ③ が縮尺の表記を 1 語ずつ読む）
 
 
 def _title_like(text: str, db: list[dict[str, Any]]) -> bool:
@@ -305,6 +330,7 @@ def read_title_block(words: list[dict[str, Any]], size: tuple[float, float], dra
     found = title_fields(boxes, size)
     fields = found["fields"]
     out = {"図名": fields.get("図名") or None, "図名の出どころ": "表題欄" if fields.get("図名") else None,
+           "図名の原文": found["raw"].get("図名") if fields.get("図名") else None,
            "図番": fields.get("図番") or None, "日付": fields.get("日付") or None, "版": fields.get("版") or None,
            "縮尺の表記": fields.get("縮尺") or None, "工事名": fields.get("工事名") or None,
            "表題欄の範囲": found["area_pt"], "表題欄の見出し": found["labels"]}
@@ -320,7 +346,7 @@ def read_title_block(words: list[dict[str, Any]], size: tuple[float, float], dra
     for group, source in ((edge, "頁の端の一番大きい図名"), (titles, "頁の中の一番大きい図名")):
         if group:
             best = max(group, key=lambda b: b["size"])
-            out.update({"図名": best["text"], "図名の出どころ": source})
+            out.update({"図名": best["text"], "図名の出どころ": source, "図名の原文": best["raw"]})
             return out
     return out
 
@@ -1744,6 +1770,20 @@ def _ask_judge(judge: Callable[[dict[str, Any]], dict[str, Any]], request: dict[
     return answer if isinstance(answer, dict) else {"役目": "不明", "図名の文字": "", "根拠": "答えが辞書でない"}
 
 
+def _ask_reviewer(reviewer: Callable[[dict[str, Any]], dict[str, Any]], request: dict[str, Any]) -> dict[str, Any]:
+    """reviewer を呼ぶ。例外・辞書でない答え・並びでない指摘は流しを止めず「失敗」の答えにし、不明の記録へつなぐ
+    （判断する役の _ask_judge と同じ扱い・after.json ①・D16・監査 T-V2-S0c-A 6）"""
+    try:
+        answer = reviewer(request)
+    except Exception as exc:  # noqa: BLE001
+        return {"ありえない": [], "失敗": f"審査役を呼べない（{type(exc).__name__}: {exc}）"}
+    if not isinstance(answer, dict):
+        return {"ありえない": [], "失敗": "審査役の答えが辞書でない", "受けた答え": answer}
+    if not answer.get("失敗") and not isinstance(answer.get("ありえない", []), list):
+        return {"ありえない": [], "失敗": "審査役の答えの「ありえない」が並びでない", "受けた答え": answer}
+    return answer
+
+
 def _q2_verdict(row: dict[str, Any], answer: dict[str, Any], known: list[dict[str, Any]],
                 decided_by_stem: dict[str, list[str]]) -> dict[str, Any]:
     """Q2（と読み直し Q11）の答え 1 つの検査（after.json ①③）。行は変えない。
@@ -1751,16 +1791,20 @@ def _q2_verdict(row: dict[str, Any], answer: dict[str, Any], known: list[dict[st
     （⑦ 読み直し）・"不明"＝判断する役も決められない（人へ）"""
     role = (answer or {}).get("役目")
     said = str((answer or {}).get("図名の文字") or "").strip()
-    if row["図名"]:
-        match = "合う" if norm(said) == norm(row["図名"]) else "合わない"
+    target = literal_target(row)
+    if role == "不明" and not said:
+        match = "答えなし"      # 判断する役が決められず図名も書かない（口が ① ② を済ませて得られなかった時も）。照らす字が無い
+    elif target:
+        match = "合う" if literal_match(said, target) else "合わない"
     else:
         match = "文字データ無し"
     name = row["図名"] or (norm(said) if said else None)
-    out = {"役目": role, "図名の文字": said, "照合": match, "図番の並び": None}
+    out = {"役目": role, "図名の文字": said, "照合": match, "図番の並び": None, "照らす文字": target}
     if match == "合わない":
         return {**out, "段": "形", "結果": "図名の文字が合わない",
-                "理由": f"Q2 の図名の文字「{said}」が文字データの図名「{row['図名']}」と合わない"
-                        "（after.json ① の形の検査が通らない・役目を受け取らない）"}
+                "理由": f"Q2 の図名の文字「{said}」が{target['相手']}「{target['文字']}」と"
+                        + ("一字一句" if target["一字一句"] else "整形しても") +
+                        "合わない（after.json ① の形の検査が通らない・役目を受け取らない）"}
     if role not in Q2_CHOICES or role == "不明":
         return {**out, "段": "不明", "結果": "決められない", "理由": f"Q2 の答えが「{role}」（判断する役も決められない）"}
     seq = number_neighbors(row, known, str(role))
@@ -1823,7 +1867,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
 
         def take_name(ans: dict[str, Any], p=p) -> dict[str, Any]:
             chosen = ans["選んだ"] if ans.get("選んだ") and not needs(ans["選んだ"]) else ans.get("文字")
-            titles[p] = {**titles[p], "図名": chosen, "図名の出どころ": "人の答え"}
+            titles[p] = {**titles[p], "図名": chosen, "図名の出どころ": "人の答え", "図名の原文": chosen}
             return {"図名": chosen}
 
         if take_answer(q, answers, who, sizes, ledger, take_name):
@@ -1839,6 +1883,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         base = f"S1-{tag}-p{p}"
         depends = [s0_numbers[p]] if p in s0_numbers else []
         row = {"page": p, **{k: title[k] for k in ("図名", "図名の出どころ", "図番", "日付", "版", "縮尺の表記")},
+               "図名の原文": title.get("図名の原文"),
                "役目": None, "役目の状態": "不明", "役目の出どころ": None, "役目の理由": None, "中身の確かめ": None,
                "階": [], "支える柱": [], "Q2": None, "使う": True}
         source = {"表題欄": "文字", "図面リスト": "リスト", "人の答え": "人"}.get(title["図名の出どころ"], "文字")
@@ -1949,7 +1994,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                    "出どころの案件": name, "確かめた人": who, "日付": date.today().isoformat()})
                 return {"役目": role, "辞書の確定の行": stem(row["図名"]) if row["図名"] else None}
             typed = ans["文字"]
-            row.update({"図名": typed, "図名の出どころ": "人の答え"})
+            row.update({"図名": typed, "図名の出どころ": "人の答え", "図名の原文": typed})
             hit = lookup_role(typed, db)
             if hit:
                 row.update({"役目": hit["役目"], "役目の状態": "確定" if hit["状態"] == "確定" else "仮",
@@ -1976,8 +2021,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             continue
         q2_number = f"Q2-S1-{tag}-p{row['page']}"
         request = {"型": "Q2", "番号": q2_number, "役": "判断する役", "問い": Q2_PROMPT, "選択肢": list(Q2_CHOICES),
-                   "頁": row["page"], "図名": row["図名"], "表題欄の範囲": titles[row["page"]]["表題欄の範囲"],
-                   "見せる物": "表題欄の切り出しと頁全体の縮小図"}
+                   "頁": row["page"], "図名": row["図名"], "照らす文字": literal_target(row),
+                   "表題欄の範囲": titles[row["page"]]["表題欄の範囲"], "見せる物": "表題欄の切り出しと頁全体の縮小図"}
         # 答えの後（after.json・D54・監査 T-V2-S1-A 9）: ① の図名の文字が合わない答えは ② 同じ問いを 1 回だけ投げ直す。
         # ③ の確かめ（図番の並び・同じ図名の並び）が通らない答えは ⑦ 読み直し（Q11・切り出しを広げる・前の答えは見せない）を
         # 1 回。それでも通らなければ Q2 の「通らない時」＝人に聞く。試行は頁の「Q2 の試行」と台帳に問いの番号つきで残す
@@ -1986,7 +2031,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         ai_calls += 1
         verdict = _q2_verdict(row, answer, known, decided_by_stem)
         tries.append({"型": "Q2", "番号": q2_number, "試行": 1, "答え": answer, "結果": verdict["結果"]})
-        if verdict["段"] == "形":
+        # 形の問い直しは同じ問いに通算 1 回（監査 T-V2-S0c-A 6）。口が台帳の中で ① ② を済ませる時（checks_shape）は呼ばない
+        if verdict["段"] == "形" and not getattr(judge, "checks_shape", False):
             answer = _ask_judge(judge, {**request, "試行": 2})
             ai_calls += 1
             verdict = _q2_verdict(row, answer, known, decided_by_stem)
@@ -2008,13 +2054,20 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         row["Q2 の試行"] = tries
         role, said, match = verdict["役目"], verdict["図名の文字"], verdict["照合"]
         label_p, base_p = f"{name}#p{row['page']}", f"S1-{tag}-p{row['page']}"
+        target = verdict.get("照らす文字")
         if match == "文字データ無し" and said:
-            row.update({"図名": norm(said), "図名の出どころ": "AI:Q2"})
-        row["図名の照合"] = {"結果": match, "AI": said or None, "文字データ": row["図名"] if match != "文字データ無し" else None}
+            row.update({"図名": norm(said), "図名の出どころ": "AI:Q2", "図名の原文": said})
+        # 原文と整形値を分けて残す（監査 T-V2-S0c-A 6）
+        row["図名の照合"] = {"結果": match, "AI": said or None, "文字データ": target["文字"] if target else None}
         records.append(record(
-            f"{base_p}-q2name", f"{label_p} の図名の文字（Q2）", {"AI": said or None, "文字データ": row["図名の照合"]["文字データ"]},
-            {"合う": "確定", "合わない": "不明"}.get(match, "仮" if said else "不明"), "AI:Q2", ["D54", "D14"],
-            {"合う": "判断する役の図名の文字が切り出しの文字データと一字一句合う",
+            f"{base_p}-q2name", f"{label_p} の図名の文字（Q2）",
+            {"AI": said or None, "文字データ": target["文字"] if target else None, "AI の整形": norm(said) or None,
+             "文字データの整形": norm(target["文字"]) if target else None,
+             "照らし方": ("一字一句（空白だけ除く）" if target["一字一句"] else "整形して（原文の文字データが無い）") if target else None},
+            {"合う": "確定" if target and target["一字一句"] else "仮", "合わない": "不明"}.get(match, "仮" if said else "不明"),
+            "AI:Q2", ["D54", "D14"],
+            {"合う": ("判断する役の図名の文字が切り出しの文字データと一字一句合う" if target and target["一字一句"]
+                      else f"判断する役の図名の文字が{(target or {}).get('相手')}と整形して合う（切り出しの原文が無いので仮）"),
              "合わない": "判断する役の図名の文字が切り出しの文字データと合わない（after.json ① の形の検査が通らない・"
                          f"② 問い直しの後・試行 {sum(1 for t in tries if t['型'] == 'Q2')}）"}.get(
                 match, "照らす文字データが無い（判断する役が見えたとおりに書いた図名を仮に使う）" if said else "図名の文字が無い"),
@@ -2217,9 +2270,10 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
     if reviewer is not None:
         table = [{k: row[k] for k in ("page", "役目", "役目の状態", "階", "使う", "版の保留")} for row in pages]
         review_number = f"Q12-S1-{tag}"
-        answer = reviewer({"型": "Q12", "番号": review_number, "役": "審査役", "問い": Q12_PROMPT, "表": table,
-                           "検算": [{k: f[k] for k in ("何", "行", "数字", "理由")} for f in facts],
-                           "門の数": {k: shown_gate[k] for k in ("条件", "決まった", "全部", "割合", "仮", "人に聞く", "手拾い")}})
+        answer = _ask_reviewer(reviewer, {
+            "型": "Q12", "番号": review_number, "役": "審査役", "問い": Q12_PROMPT, "表": table,
+            "検算": [{k: f[k] for k in ("何", "行", "数字", "理由")} for f in facts],
+            "門の数": {k: shown_gate[k] for k in ("条件", "決まった", "全部", "割合", "仮", "人に聞く", "手拾い")}})
         ai_calls += 1
         review_error = (answer or {}).get("失敗")
         for point in (answer or {}).get("ありえない", []) or []:

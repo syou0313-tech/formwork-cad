@@ -12,6 +12,7 @@ from src.services.harness_v2 import ai_roles
 from src.services.harness_v2 import s1_page_roles as s1
 
 SIZE = (1000.0, 700.0)
+s1_SIZE = (1191.0, 842.0)   # S1 の試験の頁の大きさ（block・members の語の位置に合わせる）
 
 
 class FakeService:
@@ -217,3 +218,30 @@ async def test_anthropic_service_sends_text_only_when_no_image(monkeypatch):
     assert result["success"] is True and result["ありえない"] == []
     assert [c["type"] for c in content] == ["text"]
     assert ledger.last_usage["米ドル"] is not None      # 使用量が台帳に届いた
+
+
+def test_broken_shape_then_wrong_title_text_is_one_retry_in_total():
+    """監査 T-V2-S0c-A 6: 1 本目が壊れた形（E_AI_PARSE）・2 本目が字面の合わない答え → 送るのは 2 本だけ（頁がもう一度呼ばない）。
+    合わない答えは捨てずに台帳へ。役目は決めずに人に聞く"""
+    from tests.test_harness_v2_s1 import block, members
+
+    wrong = {"役目": "詳細図", "図名の文字": "柱位置図", "根拠": "右下"}
+    service, ledger = _service([None, wrong, {"役目": "詳細図", "図名の文字": "柱芯線図", "根拠": "右下"}])
+    judge = ai_roles.make_judge(service, ledger, _page_image, {1: s1_SIZE})
+    result = s1.run_pages("x.pdf", "abcdef123456", {1: block(name="柱芯線図", number="S-2") + members()}, {1: s1_SIZE},
+                          judge=judge)
+    assert len(service.calls) == 2
+    assert [(c["試行"], c["成功"]) for c in ledger.calls] == [(1, False), (2, False)]
+    assert "一字一句" in ledger.calls[1]["理由"] and ledger.calls[1]["壊れた答え"]["図名の文字"] == "柱位置図"
+    row = result["pages"][0]
+    assert row["役目"] is None and len(row["Q2 の試行"]) == 1
+    assert any(q["番号"] == "Q-S1-abcdef123456-p1-role" for q in result["questions"])
+
+
+def test_literal_check_keeps_every_character_but_ignores_spaces():
+    exact = {"文字": "柱芯線図（１）", "一字一句": True}
+    ok = {"役目": "詳細図", "図名の文字": "柱芯線図 （１）", "根拠": "x"}
+    assert ai_roles.shape_problem("Q2", ok, literal=exact) is None
+    assert "一字一句" in ai_roles.shape_problem("Q2", {**ok, "図名の文字": "柱芯線図(1)"}, literal=exact)
+    assert ai_roles.shape_problem("Q2", {**ok, "図名の文字": "柱芯線図(1)"},
+                                  literal={"文字": "柱芯線図（１）", "一字一句": False}) is None

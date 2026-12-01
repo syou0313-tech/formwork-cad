@@ -17,6 +17,11 @@ def w(text, x0, y0, x1=None, y1=None, h=0.007):
     return {"text": text, "bbox_2d": [x0, y0, x1, y1]}
 
 
+def seen(req):
+    """偽の判断する役が「見えたとおり」に書く図名: 切り出しの原文（照らす文字）。無ければプログラムが読んだ図名"""
+    return (req.get("照らす文字") or {}).get("文字") or req["図名"]
+
+
 def block(name=None, number="S-011", date="2026年12月", rev=None, scale="1/200"):
     """表題欄（下の帯）: 工事名・図名の欄が左、設計年月日・縮尺が中、図面番号が右下"""
     words = [w("工事名", 0.24, 0.923, 0.254, 0.929), w("図", 0.24, 0.948, 0.245, 0.955), w("名", 0.249, 0.948, 0.254, 0.955),
@@ -407,7 +412,7 @@ def test_old_and_undecided_versions_are_not_sent_to_q2_and_not_read():
              4: block(name="別の謎の図", number="S-8", date=None)}
     calls = []
     result = s1.run_pages("v.pdf", "abcdef123456", pages, {p: SIZE for p in pages},
-                          judge=lambda req: calls.append(req["頁"]) or {"役目": "不明", "図名の文字": req["図名"], "根拠": ""})
+                          judge=lambda req: calls.append(req["頁"]) or {"役目": "不明", "図名の文字": seen(req), "根拠": ""})
     by = {p["page"]: p for p in result["pages"]}
     assert calls == [2]
     assert by[1]["使う"] is False and by[1]["版の保留"] is False
@@ -483,7 +488,7 @@ def test_q2_answer_against_the_number_sequence_is_not_taken():
     pages = {1: block(name="軸組図（1）", number="S-1") + members(), 2: block(name="軸組図（2）", number="S-2") + members()}
     db = [r for r in s1.load_synonyms() if r["言い回し"] != "軸組図"]
     result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, synonyms=db,
-                          judge=lambda req: {"役目": "軸組図" if req["頁"] == 1 else "詳細図", "図名の文字": req["図名"], "根拠": ""})
+                          judge=lambda req: {"役目": "軸組図" if req["頁"] == 1 else "詳細図", "図名の文字": seen(req), "根拠": ""})
     by = {p["page"]: p for p in result["pages"]}
     assert by[1]["役目"] == "軸組図"
     assert by[2]["役目"] is None and "並び" in by[2]["役目の理由"]
@@ -596,7 +601,7 @@ def test_exit_gate_counts_open_questions_hand_picks_and_empty_input():
 def test_records_carry_the_title_block_position_and_the_real_source():
     """監査 T-V2-S1-A 11: 表題の記録に根拠の位置・中の空の欄は不明・Q2 の失敗の出どころは AI:Q2"""
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)},
-                          judge=lambda req: {"役目": "不明", "図名の文字": req["図名"], "根拠": ""})
+                          judge=lambda req: {"役目": "不明", "図名の文字": seen(req), "根拠": ""})
     title = next(r for r in result["records"] if r["番号"].endswith("p1-title"))
     box = title["根拠の位置"]["bbox_mm"]
     assert isinstance(box, list) and len(box) == 4 and box[0] < box[2] and box[1] < box[3]
@@ -924,7 +929,7 @@ def _sequence_pages(middle_number, middle_name="柱芯線図"):
 
 
 def _judge(role, text=None):
-    return lambda req: {"役目": role, "図名の文字": req["図名"] if text is None else text, "根拠": "偽物"}
+    return lambda req: {"役目": role, "図名の文字": seen(req) if text is None else text, "根拠": "偽物"}
 
 
 def test_q2_answer_between_same_role_numbers_is_not_taken_but_other_series_is():
@@ -957,7 +962,7 @@ def test_q2_answer_against_same_name_stem_in_another_series_is_not_taken():
     pages = {1: block(name="軸組図（1）", number="S-1") + members(), 2: block(name="軸組図（2）", number="T-9") + members()}
     db = [r for r in s1.load_synonyms() if r["言い回し"] != "軸組図"]
     result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, synonyms=db,
-                          judge=lambda req: {"役目": "軸組図" if req["頁"] == 1 else "詳細図", "図名の文字": req["図名"], "根拠": ""})
+                          judge=lambda req: {"役目": "軸組図" if req["頁"] == 1 else "詳細図", "図名の文字": seen(req), "根拠": ""})
     by = {p["page"]: p for p in result["pages"]}
     assert by[1]["役目"] == "軸組図"
     assert by[2]["役目"] is None and "同じ図名の並び" in by[2]["役目の理由"] and by[2]["図番の並び"]["矛盾"] is False
@@ -1049,7 +1054,7 @@ def test_check_failure_is_reread_once_with_q11_and_a_passing_reread_is_taken():
 
     def judge(req):
         calls.append(req)
-        return {"役目": "軸組図" if req["型"] == "Q11" else "詳細図", "図名の文字": req["図名"], "根拠": "偽物"}
+        return {"役目": "軸組図" if req["型"] == "Q11" else "詳細図", "図名の文字": seen(req), "根拠": "偽物"}
 
     result = s1.run_pages("x.pdf", "abcdef123456", _sequence_pages("S-2"), {p: SIZE for p in (1, 2, 3)}, judge=judge)
     by = {p["page"]: p for p in result["pages"]}
@@ -1085,7 +1090,7 @@ def test_judge_that_raises_does_not_stop_the_run():
     def judge(req):
         if req["頁"] == 1:
             raise OSError("描けない")
-        return {"役目": "詳細図", "図名の文字": req["図名"], "根拠": "偽物"}
+        return {"役目": "詳細図", "図名の文字": seen(req), "根拠": "偽物"}
 
     result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE, 2: SIZE}, judge=judge)
     by = {p["page"]: p for p in result["pages"]}
@@ -1246,3 +1251,58 @@ def test_split_answers_point_at_figures_and_release_or_drop_them():
     assert item["読む"] is True and item["答え待ち"] is None
     rec = next(r for r in kept["records"] if r["番号"] == f"{item['number']}-split")
     assert rec["出どころ"] == "人" and rec["差し替え"]["前の状態"] == "不明"
+
+
+# ---------------------------------------------------------------------------------------------
+# 監査 T-V2-S0c-A 6: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）で照らし、原文と整形値を分けて残す
+# ---------------------------------------------------------------------------------------------
+def test_title_text_is_checked_against_the_raw_crop_text_not_the_normalized_name():
+    """全角の「Ａ」と半角の「A」は整形すれば同じでも一字一句は違う → ② 問い直し。空白の違いは字でないので合う"""
+    pages = {1: block(name="柱芯線図Ａ", number="S-2") + members()}
+    calls = []
+
+    def judge(req):
+        calls.append(req)
+        return {"役目": "詳細図", "図名の文字": "柱芯線図A" if len(calls) == 1 else "柱芯線図 Ａ", "根拠": "偽物"}
+
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=judge)
+    row = result["pages"][0]
+    assert calls[0]["照らす文字"] == {"文字": "柱芯線図Ａ", "一字一句": True, "相手": "表題欄の切り出しの文字（原文）"}
+    assert [(t["試行"], t["結果"]) for t in row["Q2 の試行"]] == [(1, "図名の文字が合わない"), (2, "通った")]
+    assert row["図名の原文"] == "柱芯線図Ａ" and row["図名"] == "柱芯線図A"       # 原文と整形値を分ける
+    rec = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-p1-q2name")
+    assert rec["値"]["AI"] == "柱芯線図 Ａ" and rec["値"]["文字データ"] == "柱芯線図Ａ"
+    assert rec["値"]["AI の整形"] == "柱芯線図A" and rec["値"]["文字データの整形"] == "柱芯線図A"
+    assert rec["値"]["照らし方"] == "一字一句（空白だけ除く）" and rec["状態"] == "確定"
+
+
+def test_judge_that_checks_the_shape_itself_is_not_asked_again_by_the_page():
+    """形の問い直しは同じ問いに通算 1 回。口（make_judge）が台帳の中で ① ② を済ませたら、頁はもう一度呼ばない"""
+    pages = {1: block(name="柱芯線図", number="S-2") + members()}
+    calls = []
+
+    def judge(req):
+        calls.append(req)
+        return {"役目": "不明", "図名の文字": "", "根拠": "AI の答えが得られない（形の検査が通らない）"}
+
+    judge.checks_shape = True
+    result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=judge)
+    row = result["pages"][0]
+    assert len(calls) == 1 and row["役目"] is None
+    assert [(t["試行"], t["結果"]) for t in row["Q2 の試行"]] == [(1, "決められない")]
+    assert any(q["番号"] == "Q-S1-abcdef123456-p1-role" for q in result["questions"])
+
+
+def test_reviewer_that_raises_or_answers_in_a_wrong_shape_is_recorded_as_unknown():
+    """審査役の呼び出しが例外でも、答えが辞書でなくても、流しを止めずに「不明」の記録へつなぐ（after.json ①・D16）"""
+    pages = {1: block(name="柱芯線図", number="S-2") + members()}
+
+    def boom(req):
+        raise RuntimeError("口が壊れた")
+
+    for reviewer, why in ((boom, "審査役を呼べない（RuntimeError: 口が壊れた）"), (lambda req: ["x"], "審査役の答えが辞書でない"),
+                          (lambda req: {"ありえない": "x"}, "審査役の答えの「ありえない」が並びでない")):
+        result = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, judge=_judge("詳細図"), reviewer=reviewer)
+        assert result["summary"]["review_ai_error"] == why
+        failed = [r for r in result["records"] if r["番号"].endswith("-review-ai")]
+        assert len(failed) == 1 and failed[0]["状態"] == "不明" and why in failed[0]["理由"]
