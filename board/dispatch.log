@@ -142,3 +142,9 @@
 2026-12-01 20:05:03 DONE T-V2-S4-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S4-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S4-A → T-V2-S4-A は済: 判定 直す（24 件）・指摘 24 件に全部ファイル:行と手の番号
 2026-12-01 20:19:04 ASSIGN T-V2-P8 → formwork-ahead1（01-T-V2-P8.md）優先 P0
 2026-12-01 20:19:04 ASSIGN T-V2-E2E1 → formwork-v2prep（05-T-V2-E2E1.md）優先 P0
+2026-12-01 20:26:03 DONE T-V2-S5（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S5.md／枝 feat/wall-bands の先端 279eebd1d／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S5 → T-V2-S5 は済: commit・測定・門＝進める・設計書 v2.66・S5 の手 6 個・前の監査の指摘への答えが全部そろっている
+2026-12-01 20:26:03 ASSIGN T-V2-S5-A → formwork-audit（06-T-V2-S5-A.md）優先 P0
+2026-12-01 20:29:05 DONE T-V2-S5-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S5-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S5-A → T-V2-S5-A は済: 判定 直す（24 件）・指摘 24 件に全部ファイル:行と手の番号
+2026-12-01 20:29:05 ASSIGN T-V2-S6 → formwork-sol（09-T-V2-S6.md）優先 P0
+2026-12-01 20:30:23 DONE T-V2-P8（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P8.md／枝 codex/ahead1 の先端 a8b43ab35／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P8 → commit a8b43ab35 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 439 passed, 1 warning in 9.67s
+2026-12-01 20:30:23 ASSIGN T-V2-P9 → formwork-ahead1（02-T-V2-P9.md）優先 P0
