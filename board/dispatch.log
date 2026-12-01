@@ -236,3 +236,5 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-02 02:28:02 ASSIGN T-V2-PERF1 → formwork-v2prep（17-T-V2-PERF1.md）優先 P0
 2026-12-02 02:33:05 ASSIGN T-V2-FLOW4-A → formwork-audit（12-T-V2-FLOW4-A.md）優先 P0
 2026-12-02 02:39:05 DONE T-V2-FLOW4-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-FLOW4-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-FLOW4-A → T-V2-FLOW4-A は済: 判定 直す（20 件）・指摘 20 件に全部ファイル:行と手の番号
+2026-12-02 03:39:02 DONE T-V2-FLOW5（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-FLOW5.md／枝 feat/wall-bands の先端 780b69b8f／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-FLOW5 → T-V2-FLOW5 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
+2026-12-02 03:39:02 ASSIGN T-V2-FLOW6 → formwork-sol（19-T-V2-FLOW6.md）優先 P0
