@@ -316,10 +316,19 @@ def find_tables(
             tables.append(aligned)
         elif problems is not None and box not in problems:
             problems.append(box)
-    if not tables and not unresolved:
-        aligned = _aligned_table(words)
-        if aligned:
-            tables.append(aligned)
+    occupied = [t.bbox_pt for t in tables] + [box for box, _ in unresolved]
+    remaining = [w for w in words if not any(_inside(box, *_centre(w)) for box in occupied)]
+    while remaining:
+        aligned = _aligned_table(remaining)
+        if not aligned:
+            if problems is not None and occupied and (bounds or (0, 0, *raw.size)) not in problems:
+                for word in remaining:
+                    if _HEADINGS.get(_norm(word["text"])) in ("符号", "階"):
+                        problems.append(bounds or (0, 0, *raw.size))
+                        break
+            break
+        tables.append(aligned)
+        remaining = [w for w in remaining if not _inside(aligned.bbox_pt, *_centre(w))]
     return sorted(tables, key=lambda t: (t.bbox_pt[1], t.bbox_pt[0]))
 
 
@@ -365,7 +374,8 @@ def _column_symbol(symbol):
     return (hit[1], _floor(hit[2])) if hit else (symbol, None)
 
 
-def beam_parts(end, middle, *, clear_span_mm=None, end_mm=None, detail_end_mm=None):
+def beam_parts(end, middle, *, clear_span_mm=None, end_mm=None, detail_end_mm=None,
+               middle_mm=None, detail_conflicts=()):
     """3-3。端部は両端で同じ長さ。既定の適用は内法が渡された時だけ。"""
     if end == middle:
         return {
@@ -377,12 +387,12 @@ def beam_parts(end, middle, *, clear_span_mm=None, end_mm=None, detail_end_mm=No
         }
     source = "リスト" if end_mm is not None else "詳細図" if detail_end_mm is not None else None
     length = end_mm if end_mm is not None else detail_end_mm
-    mismatch = end_mm is not None and detail_end_mm is not None and end_mm != detail_end_mm
+    mismatch = bool(detail_conflicts) or (end_mm is not None and detail_end_mm is not None and end_mm != detail_end_mm)
     invalid = any(
-        v is not None and not _positive_number(v) for v in (clear_span_mm, end_mm, detail_end_mm)
+        v is not None and not _positive_number(v) for v in (clear_span_mm, end_mm, detail_end_mm, middle_mm)
     )
     inferred = length is None
-    if inferred and not invalid and clear_span_mm is not None:
+    if inferred and not invalid and not mismatch and clear_span_mm is not None:
         length = clear_span_mm * _SETTINGS["end_span_share"]
         source = "判断表の既定"
     centre = (
@@ -391,6 +401,7 @@ def beam_parts(end, middle, *, clear_span_mm=None, end_mm=None, detail_end_mm=No
         else None
     )
     invalid = invalid or (centre is not None and centre <= 0)
+    mismatch = mismatch or (centre is not None and middle_mm is not None and centre != middle_mm)
     return {
         "区分": "端部・中央",
         "端部": end,
@@ -401,7 +412,10 @@ def beam_parts(end, middle, *, clear_span_mm=None, end_mm=None, detail_end_mm=No
         "長さの出どころ": source,
         "状態": "不明" if invalid else "仮" if inferred or mismatch or centre is None else "確定",
         "確かめ": "通らない" if invalid or mismatch else "未" if centre is None else "通った",
-        "確認が要る": invalid or inferred or mismatch,
+        "確認が要る": invalid or inferred or mismatch or centre is None,
+        "内法を照合する手": "4-4" if centre is None else None,
+        "端部長さの候補_mm": list(detail_conflicts),
+        "明記された中央の長さ_mm": middle_mm,
     }
 
 
@@ -479,7 +493,7 @@ def _items(table, anchor, transposed, kind):
                 (
                     _tag(h)
                     for h in reversed(headers)
-                    if _tag(h) in ("幅", "せい", "厚さ", "断面", "端部長さ", "内法長さ")
+                    if _tag(h) in ("幅", "せい", "厚さ", "断面", "端部長さ", "内法長さ", "中央長さ")
                 ),
                 None,
             )
@@ -633,7 +647,7 @@ def accept_q5(question, answer, *, plan_mm=None, previous=None):
     full = all(v is not None for v in value.values())
     state = (
         "確定"
-        if full and compared and not (conflict or fallback)
+        if full and compared == set(relevant) and not (conflict or fallback)
         else "仮"
         if any(value.values())
         else "不明"
@@ -677,6 +691,11 @@ def accept_q5(question, answer, *, plan_mm=None, previous=None):
         rules=("D8", "D14", "D16", "D54"),
     )
     record["AI の答え"] = dict(answer)
+    record["寸法ごとの確かめ"] = {
+        k: "通らない" if k in compared and abs(dimensions[k] - plan[k]) > _SETTINGS["plan_tolerance_mm"]
+        else "通った" if k in compared else "未"
+        for k in relevant
+    }
     if previous is not None:
         record["差し替え"] = {
             "前の値": previous["値"],
@@ -695,7 +714,8 @@ def accept_q5(question, answer, *, plan_mm=None, previous=None):
     }
 
 
-def _read_table(table, prefix, page, title, details, records, questions, upstream):
+def _read_table(table, prefix, page, title, details, records, questions, upstream, scope=None):
+    scope = scope or {}
     kind = _kind(title, table)
     table_number = f"{prefix}-grid"
     number_of_cells = table.rows * table.columns
@@ -781,7 +801,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                 or (kind == "柱" and floor is None and all(not h.text for h in headers))
             ):
                 continue
-            actual_floor = (floor or suffix) if kind == "柱" else None
+            actual_floor = (floor or suffix) if kind == "柱" else floor
             by_floor[actual_floor].append(
                 (floor, suffix, field, position, heading, cell, label, headers)
             )
@@ -887,12 +907,23 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                         incomplete_parts["端部"] | incomplete_parts["中央"]
                     )
                 ):
-                    detail = details.get(symbol, {})
+                    scoped_details = [d for key, d in details.items()
+                                      if isinstance(key, tuple) and key[0] == symbol
+                                      and all(not limit or limit == wanted for limit, wanted in
+                                              zip(key[1:], (scope.get("棟"), floor, scope.get("適用図"))))]
+                    detail = dict(details.get(symbol, {}))
+                    if scoped_details:
+                        lengths = sorted({n for d in scoped_details for n in d["候補_mm"]})
+                        detail.update({"端部長さ": lengths[0] if len(lengths) == 1 else None,
+                                       "競合": lengths if len(lengths) > 1 else [],
+                                       "頼った値": [n for d in scoped_details for n in d["頼った値"]]})
                     split = beam_parts(
                         end,
                         middle,
                         end_mm=base.get("端部長さ"),
                         detail_end_mm=detail.get("端部長さ"),
+                        detail_conflicts=detail.get("競合", ()),
+                        middle_mm=base.get("中央長さ"),
                         clear_span_mm=base.get("内法長さ", detail.get("内法長さ")),
                     )
                     value.update(split)
@@ -946,7 +977,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
             record = _record(
                 number,
                 target,
-                value,
+                {**value, **scope},
                 state,
                 "リスト",
                 reason,
@@ -1008,7 +1039,7 @@ def list_pages(s0_truth, s1_pages):
             and f.get("読む") is not False
             and not f.get("答え待ち")
         ]
-        if row.get("使う") is False or row.get("版の保留") or row["page"] not in source:
+        if (row.get("使う") is False and not any(f.get("数量用に復帰") for f in regions)) or row.get("版の保留") or row["page"] not in source:
             continue
         if (row.get("役目") == role and row.get("役目の状態", "確定") == "確定") or regions:
             yield source[row["page"]], row, regions
@@ -1018,9 +1049,9 @@ def _deduplicate(entries, records, questions):
     grouped = defaultdict(list)
     for entry in entries:
         value = entry["値"]
-        grouped[value["符号"], value["階"]].append(entry)
+        grouped[value["符号"], value["階"], value.get("棟"), value.get("適用図")].append(entry)
     result = []
-    for (symbol, floor), candidates in grouped.items():
+    for (symbol, floor, building, figure), candidates in grouped.items():
         if len(candidates) == 1:
             result.extend(candidates)
             continue
@@ -1045,7 +1076,7 @@ def _deduplicate(entries, records, questions):
         entry = _record(
             number,
             first["対象"],
-            {"符号": symbol, "階": floor, "断面": None, "候補": [r["値"] for r in candidates]},
+            {"符号": symbol, "階": floor, "棟": building, "適用図": figure, "断面": None, "候補": [r["値"] for r in candidates]},
             "不明",
             "リスト",
             reason,
@@ -1131,8 +1162,8 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                         isinstance(b, (list, tuple))
                         and len(b) == 4
                         and all(type(n) in (int, float) and math.isfinite(n) for n in b)
-                        and 0 <= b[0] < b[2] <= raw.size[0]
-                        and 0 <= b[1] < b[3] <= raw.size[1]
+                        and bbox[0] <= b[0] < b[2] <= bbox[2]
+                        and bbox[1] <= b[1] < b[3] <= bbox[3]
                         for b in boxes
                     ):
                         recovered = [
@@ -1185,6 +1216,11 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
             upstream = [raw_number, role_number]
             if figure:
                 upstream.append(f"{figure}-split")
+            owner = next((f for f in regions if figure and f.get("number") == figure), {})
+            scope = {key: val for key, val in {
+                "棟": owner.get("棟") or row.get("棟"),
+                "適用図": owner.get("適用図") or row.get("適用図"),
+            }.items() if val}
             found, failed = _read_table(
                 table,
                 f"{prefix}-t{i}",
@@ -1194,6 +1230,7 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                 records,
                 questions,
                 upstream,
+                scope,
             )
             page_entries.extend(found)
             unread += failed

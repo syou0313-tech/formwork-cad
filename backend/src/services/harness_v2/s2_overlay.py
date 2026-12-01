@@ -290,7 +290,7 @@ def place_figure(item: dict[str, Any], building: dict[tuple[str, str], Any], axe
         placed.update({"系": series, "図の向き": PAGE_AXIS[directions.pop()],
                        "通り芯の番号": [g["番号"] for g in gs]})
         per_axis[axis] = placed
-    out["頼った値"] = [n for p in per_axis.values() for n in p.get("通り芯の番号", [])] + [f"{number}-scale"]
+    out["頼った値"] = [n for p in per_axis.values() for n in p.get("通り芯の番号", [])] + [grid.scale_record(fig)]
     off = {n: d for p in per_axis.values() for n, d in p["ずれ"].items() if d is None or abs(d) > OVERLAY_TOL_MM}
     good = {a: p for a, p in per_axis.items() if p["向き"] is not None}
     if off:

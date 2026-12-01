@@ -85,8 +85,7 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
                              "役目": role["役目"], "工区": scope.get("工区", zone["工区"]),
                              "縮尺_mm_per_紙pt": f["mm_per_pt"]}
         rec_state = "不明" if state == "不明" else "確定"
-        suffix = "-2-4b" if (f.get("決め直し") or {}).get("手") == "2-4b" else ""
-        refs = [f"{number}-scale{suffix}", f"{number}-actual{suffix}", f"{number}-place", f"{number}-zone",
+        refs = [grid.scale_record(f), f.get("実寸化の記録") or f"{number}-actual", f"{number}-place", f"{number}-zone",
                 f"{role['記録番号']}-floor"] if state == "確定" and role.get("記録番号") else []
         records.append(grid.record(f"{number}-foundation", f"図 {number} の土台", {**result, "下流へ": ready.get(number)},
                                    rec_state, "検算", ["D9", "D20", "D73"], reason, page,
@@ -249,8 +248,18 @@ def _scale_answers(page, raw, rescale, answers):
             continue
         for f in page["figures"]:
             if f["number"] in q["図"]:
-                filled[f["number"]] = {"結果": "決まった", "figure": f, "問い": q["番号"]}
-        rescale["records"].extend(temp["records"])
+                number = f["number"]
+                scale_id, actual_id = f"{number}-scale-2-4b-person", f"{number}-actual-2-4b-person"
+                f.update({"縮尺の記録": scale_id, "実寸化の記録": actual_id})
+                rescale["records"].append(grid.record(
+                    scale_id, "人が確かめた縮尺", {"縮尺_mm_per_紙pt": f["mm_per_pt"]},
+                    "確定", "人", ["D16", "D19"], "人の答えを元の寸法線で確かめた",
+                    f"p{page['page']}", check="通った", question=q["番号"],
+                    depends=[f"{number}-scale-2-4b"]))
+                for rec in temp["records"]:
+                    if rec["番号"] == f"{number}-actual":
+                        rescale["records"].append({**rec, "段": "S2", "番号": actual_id, "頼った値": [scale_id]})
+                filled[number] = {"結果": "決まった", "figure": f, "問い": q["番号"]}
     return filled
 
 
@@ -315,7 +324,7 @@ def _apply_meaning_answers(result, answers):
 
 def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_questions=(), members=(),
                    zone_answer=None, reader=None, judge=None, reviewer=None, symbols=(), min_ratio=gates.EXIT_MIN_RATIO,
-                   max_open=gates.EXIT_MAX_OPEN, raw_pages=None, answers=None):
+                   max_open=gates.EXIT_MAX_OPEN, raw_pages=None, answers=None, previous_gate=None):
     """段全体を順に流す。AI と人の答えは呼び出し元から受ける。実際の AI はこの入口自身から呼ばない。"""
     answers = answers or {}
     raw_pages = raw_pages or {}
@@ -375,7 +384,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                     rec = grid.record(f"{ai_id}-try-{attempt['試行']}", "通り芯の文字の照会", attempt,
                                       "仮" if attempt["形"] == "通った" else "不明", f"AI:{attempt['型']}",
                                       ["D16", "D54"], "原回答と形の検査", label,
-                                      depends=[f"{number}-scale"], question=ai_id,
+                                      depends=[grid.scale_record(item["figure"])], question=ai_id,
                                       bbox_pt=inquiry["依頼"].get("切り出し_pt"))
                     records.append(rec)
             questions.extend(item["grids"]["questions"] + item["spacings"]["questions"])
@@ -465,14 +474,16 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         causes[cause] = max(causes[cause], amount)
     gate = exit_gate(sequences, zone, ranges, scale_results, questions, records, upstream=causes, other_pending=counts,
                      min_ratio=min_ratio, max_open=max_open)
-    q = gate["管理の問い"]
+    q = gates.accept_management(gate, previous_gate, answers)
     if q:
         questions.append(q)
+        if gate["管理の問い"]:
+            gate["管理の問い"] = q
     ai_count = ai_grid_attempts + proposed["summary"]["AI に聞いた回数"]
     ai_count += sum(len(r.get("AI の試行", [])) for r in legend["records"] + annotations["records"]) + review["呼んだ回数"]
     gate.update({"AI に聞いた回数": ai_count, "審査": review["状態"], "図": len(all_items),
                  "範囲判定待ち": ranges["summary"]["工区待ち"] + ranges["summary"]["分からない"]})
-    records.append(grid.record("S2-gate", "土台の出口の門", gate, "不明" if q else
+    records.append(grid.record("S2-gate", "土台の出口の門", gate, "不明" if gate["門"] == gates.STOP else
                                "仮" if gate["門"] == gates.PROVISIONAL else "確定", "検算",
                                ["D55", "D71", "D16"], gate["門"], "建物", question=q["番号"] if q else None,
                                depends=[r["番号"] for r in records if r.get("段") == "S2" and
@@ -480,7 +491,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     intersections = [{"X通り": x, "Y通り": y, "位置_mm": row["位置"]}
                      for (x, y), row in coordinate["intersections"].items() if row["状態"] == "確定"
                      and any(number in held["渡す図"] for number in row["図"])]
-    return {"gate": gate, "records": records, "questions": questions, "座標": coordinate, "工区": zone, "交点": intersections,
+    return {"gate": gate, "records": records, "questions": questions, "帳票の段別測定": gates.internal_report(records), "座標": coordinate, "工区": zone, "交点": intersections,
             "部材の工区": assigned, "注記の原文": source["annotations"], "工区の候補": proposed,
             "頁の図": normalized_pages, "AI の問い": s1.ai_question_ledger(records, questions),
             "工区の回答": zone_result, "範囲": ranges, "図の土台": held, "斜めの通り芯": inclined, "高さ": heights, "凡例": legend,

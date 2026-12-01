@@ -164,7 +164,7 @@ def test_q5_per_cell_has_contract_and_checks_answers_without_running_a_reader():
     answer = {"幅": 300, "せい": 500, "見えた文字": "300×500", "根拠": "升目の文字"}
     with pytest.raises(ValueError):
         s3.accept_q5(first, {**answer, "幅": True})
-    ok = s3.accept_q5(first, answer, plan_mm={"幅": 320})
+    ok = s3.accept_q5(first, answer, plan_mm={"幅": 320, "せい": 500})
     assert ok["record"]["状態"] == "確定" and ok["question"]["状態"] == "閉じた"
     assert ok["record"]["AI の答え"] == answer and first["状態"] == "開いている"
     assert s3.accept_q5(first, answer)["record"]["状態"] == "仮"

@@ -205,15 +205,16 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
             state = "確定"
             outcome = "決まり"
             written = source.get("寸法の文字_mm")
-            if standard and written is not None:
+            if standard and (source.get("対象外の根拠") or IRRELEVANT.search(original)):
+                value = {"種類": "関係しない", "原文": original, "根拠": source.get("対象外の根拠")}
+                outcome = "関係しない"
+            elif standard and written is not None and (source.get("適用の根拠") or source.get("部材の符号")):
                 value = {"設計寸法_mm": written, "原文": original, "棚": source.get("棚"),
+                         "部材の符号": source.get("部材の符号"), "適用の根拠": source.get("適用の根拠"),
                          "棚との照合": {"最初の読み": source.get("最初の読み"), "出どころが別か": False}}
                 state = "仮"
                 dimensions.append({**value, "記録番号": f"{source['番号']}-{step}"})
                 outcome = "S3"
-            elif standard and IRRELEVANT.search(original):
-                value = {"種類": "関係しない", "原文": original}
-                outcome = "関係しない"
             elif value is None:
                 trace = _ask("Q13", source, judge, lambda answer: _note_check(source, answer))
                 answer = trace["答え"]
@@ -226,15 +227,21 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                         questions.append(q)
                 elif standard:
                     value = {"原文": original, "行き先": "8-2b", "後で決める": "参考として残した",
-                             "理由": trace["理由"], "型枠に効く候補": bool(STANDARD_RULES.search(original))}
+                             "理由": trace["理由"], "型枠に効く候補": bool(STANDARD_RULES.search(original)),
+                             "候補の寸法_mm": written, "対象の図": source.get("図")}
                     state, outcome = "仮", "8-2b"
                 else:
                     rows = answer.get("決まり") if isinstance(answer, dict) else None
                     options = [candidate for row in rows or [] if isinstance(row, dict)
                                for candidate in row.get("読み方の候補", []) if isinstance(candidate, str)][:2] if isinstance(rows, list) else []
-                    if len(options) < 2:
-                        options = list(dict.fromkeys([*options, "型枠の積算に使う決まり（適用範囲と値を入力）",
-                                                      "型枠の積算に関係しない"]))[:2]
+                    written = source.get("照合寸法_mm") or []
+                    evidence = "・".join(f"{n:g} mm" for n in written)
+                    if len(options) < 2 and evidence:
+                        options = list(dict.fromkeys([*options, f"近くの寸法 {evidence} を注記の対象に適用する",
+                                                      f"近くの寸法 {evidence} は別の箇所として、注記の意味を入力する"]))[:2]
+                    elif len(options) < 2:
+                        options = list(dict.fromkeys([*options, f"「{original}」が指す部材と範囲を入力する",
+                                                      f"「{original}」が指す仕上げ・配筋の範囲を確認する"]))[:2]
                     q = _question(source, step, trace["理由"], options)
                     questions.append(q)
                     state, outcome = "不明", "人に聞く"
@@ -391,6 +398,25 @@ def note_paragraphs(words):
     paragraphs.extend(w for w in words if w.get("dir") == "v")
     return paragraphs
 
+def related_note_dimensions(word, pairs):
+    """同じ注記の行に接し、寸法線も近くを通る数字を比較先にする。"""
+    x0, y0, x1, y1 = word["bbox"]
+    margin = (y1 - y0) * NOTE_WORD_GAP_EM
+    out = []
+    for pair in pairs:
+        a, b, c, d = pair["text_bbox"]
+        if b > y1 + margin or d < y0 - margin or a > x1 + margin or c < x0 - margin:
+            continue
+        line = pair.get("line") or [n for pt in pair.get("ends", ()) for n in pt]
+        if len(line) != 4:
+            continue
+        u, v, w, z = line
+        if (max(u, w) >= x0 - margin and min(u, w) <= x1 + margin
+                and max(v, z) >= y0 - margin and min(v, z) <= y1 + margin):
+            out.append(pair)
+    return out
+
+
 def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
     """S0 の棚を先に引き、同じ文字の再読と別根拠を区別する。"""
     shelf_by_id = {r["番号"]: r["仮置き"] for r in shelves if r.get("仮置き")}
@@ -409,7 +435,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
             first = shelf_by_id.get(region.get("棚"), {}).get("最初の読み") or {}
             raw = grid.figure_raw(region)
             words = raw.words if is_standard else note_paragraphs(raw.words)
-            paired = s0.dimension_pairs(raw) if is_standard or is_note else []
+            paired = s0.dimension_pairs(raw) if is_standard or is_note or role in ("床伏図・梁伏図", "基礎伏図") else []
             written_dims = {tuple(p["text_bbox"]): p["value"] for p in paired}
             if not is_standard and (is_note or role in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")
                                     or page_roles.get(page["page"]) in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")):
@@ -421,11 +447,23 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                 if is_standard:
                     dim = written_dims.get(tuple(word["bbox"]))
                     same = text if isinstance(first, dict) and text in first.get("数", []) else None
-                    standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same, "出どころが別か": False})
-                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による", text)) and text.strip():
+                    related_text = [w["text"] for w in words if w is not word and dim and
+                                    related_note_dimensions(w, [p for p in paired if tuple(p["text_bbox"]) == tuple(word["bbox"])])]
+                    description = " ".join(related_text)
+                    standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same,
+                                      "適用の根拠": description if STANDARD_RULES.search(description) else None,
+                                      "対象外の根拠": description if IRRELEVANT.search(description) else None,
+                                      "出どころが別か": False})
+                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による|原則|共通|通常", text)) and text.strip():
                     reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
                     if not reference:
-                        reference = [p["value"] for p in paired if p["text_bbox"] == word["bbox"]]
+                        related = related_note_dimensions(word, paired)
+                        reference = [p["value"] for p in related]
+                        if related:
+                            source["照合した寸法線"] = [
+                                {"原文の範囲_紙pt": p["text_bbox"], "線_紙pt": p.get("line"), "寸法_mm": p["value"]}
+                                for p in related
+                            ]
                     x0, y0, x1, y1 = word["bbox"]
                     dx, dy = (x1 - x0) * ai_roles.REREAD_CROP_MARGIN, (y1 - y0) * ai_roles.REREAD_CROP_MARGIN
                     wide = [x0 - dx, y0 - dy, x1 + dx, y1 + dy]

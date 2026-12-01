@@ -155,7 +155,10 @@ def test_reader_uses_one_retry_for_shape_and_applies_only_verified_cell_value():
     )
     assert result["gate"]["AI に聞いた回数"] == 2
     assert result["断面"][0]["値"]["断面"] == {"幅_mm": 300, "せい_mm": 500}
-    assert result["断面"][0]["状態"] == "確定"
+    assert result["断面"][0]["状態"] == "仮"
+    verified = next(row for row in result["records"] if row.get("寸法ごとの確かめ"))
+    assert verified["寸法ごとの確かめ"] == {"幅": "通った", "せい": "未"}
+    assert "plan1" in verified["頼った値"]
 
 
 def test_section_answer_is_replayed_and_links_only_its_own_symbol():

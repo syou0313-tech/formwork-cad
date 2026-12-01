@@ -64,6 +64,7 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
             key: result[key]
             for key in (
                 "gate",
+                "帳票の段別測定",
                 "注記の原文",
                 "頁の図",
                 "図の土台",
@@ -100,7 +101,7 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None):
     with (args.out / "records.jsonl").open("w", encoding="utf-8") as stream:
         for record in result["records"]:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-    for key in ("gate", "questions"):
+    for key in ("gate", "questions", "帳票の段別測定"):
         (args.out / f"{key}.json").write_text(
             json.dumps(result[key], ensure_ascii=False, indent=2), encoding="utf-8"
         )

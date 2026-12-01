@@ -83,7 +83,7 @@ def read_spacings(figure: dict[str, Any], grids_result: dict[str, Any], page_lab
         summary["待つ問い"] = asked or [guard["番号"]]
         return {"spacings": spacings, "records": records, "questions": questions, "summary": summary}
     pairs = s0.dimension_pairs(grid.figure_raw(figure))
-    scale_depends = [f"{number}-scale"]
+    scale_depends = [grid.scale_record(figure)]
     for key in AXES:
         ordered = _ordered(grids_result, key)
         for i, (a, b) in enumerate(zip(ordered, ordered[1:])):
@@ -304,7 +304,7 @@ def _member_spans(figure: dict[str, Any]) -> dict[tuple[str, str], float]:
     return {key: lengths[0] for key, lengths in spans.items() if len(lengths) == 1}
 
 
-def linked_scale_pairs(figure: dict[str, Any], peers: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+def linked_scale_pairs(figure: dict[str, Any], peers: Iterable[dict[str, Any]], *, conflicts=None) -> list[dict[str, Any]]:
     """2-4b の代替。呼び元と同じ頁の図から、同一部材・同一辺の証拠を実寸と紙面長で照合する。"""
     target = _member_spans(figure)
     observations = defaultdict(list)
@@ -320,6 +320,9 @@ def linked_scale_pairs(figure: dict[str, Any], peers: Iterable[dict[str, Any]]) 
     for key, evidence in observations.items():
         numbers = [mm for mm, _ in evidence]
         if max(numbers) - min(numbers) > SPACING_TOL_MM:
+            if conflicts is not None:
+                conflicts.append({"部材の参照": key[0], "辺": key[1],
+                                  "読み": [{"図": n, "寸法_mm": length} for length, n in evidence]})
             continue
         span = target[key] / PT_MM
         value, _ = evidence[0]
@@ -342,24 +345,28 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
         return {"結果": "対象外", "records": [], "棚": None}
     pairs = scale_pairs(grids_result, own, table)
     road = "通り芯間の寸法"
+    conflicts = []
     if not pairs:
-        pairs = linked_scale_pairs(figure, peers)
+        pairs = linked_scale_pairs(figure, peers, conflicts=conflicts)
         road = "同じ部材の線のつながり"
     clusters = s0.scale_clusters(pairs)
     top = clusters[0] if clusters else None
     candidates = [f"1/{round(c['mm_per_pt'] / PT_MM)}（{road} {c['pairs']} か所）" for c in clusters[:3]]
     records: list[dict[str, Any]] = []
     depends = [item["番号"] for item in own.get("spacings") or []] + [f"{number}-scale"]
-    depends += sorted({f"{p}-actual" for pair in pairs for p in pair.get("頼った図", [])})
+    depends += sorted({f"{p}-actual" for pair in pairs for p in pair.get("頼った図", [])}
+                      | {f"{r['図']}-actual" for c in conflicts for r in c["読み"]})
 
     def ask(reason: str) -> dict[str, Any]:
         records.append(grid.record(f"{number}-scale-2-4b", f"{label} の縮尺（後回しの決め直し）",
-                                   {"比の候補": candidates, "対": len(pairs)}, "不明", "線+文字", ["D67", "D2"],
+                                   {"比の候補": candidates, "対": len(pairs), "図による競合": conflicts}, "不明", "線+文字", ["D67", "D2"],
                                    reason, page_label, check="通らない", depends=depends,
                                    question=(figure.get("deferred") or {}).get("組")))
         return {"結果": "人に聞く", "理由": reason, "候補": candidates, "records": records,
                 "棚": _shelf_after(shelf, None, reason)}
 
+    if conflicts:
+        return ask("同じ部材・同じ辺の実寸が図によって違うため、比較した図を確かめる")
     if not pairs:
         return ask("図の中に、寸法の決まった通り芯間が無い（通り芯の描かれていない図・寸法の数字も無い）。同じ頁の"
                    "決まった図と同じ部材・同じ辺を結べる証拠も無い")
@@ -400,7 +407,8 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
         data = rescale_data(figure.get("data") or {}, k / PT_MM)
         how = f"紙の上の mm を縮尺で直した（紙の上の 0.05 mm の丸め＝実寸 ±{0.05 * k / PT_MM:.0f} mm）"
     before = {"state": figure.get("state"), "deferred": figure.get("deferred")}
-    new.update({"mm_per_pt": round(k, 5), "scale_on_page": round(k / PT_MM), "state": "確定",
+    new.update({"縮尺の記録": f"{number}-scale-2-4b", "実寸化の記録": f"{number}-actual-2-4b",
+                "mm_per_pt": round(k, 5), "scale_on_page": round(k / PT_MM), "state": "確定",
                 "basis": f"2-4b {road}", "route": "2-4b", "data": data, "check": actual, "deferred": None,
                 "決め直し": {"手": "2-4b", "前の状態": before["state"], "前の後回し": before["deferred"],
                            "対": len(pairs), "合った表記": [r["what"] for r in agree], "0-7": actual["result"],
@@ -479,6 +487,8 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
         questions.append(q)
         for n in numbers:
             results[n]["問い"] = group
+            for rec in results[n]["records"]:
+                rec["問いの番号"] = group
     summary = {"後回し": len(results), "決まった": sum(r["結果"] == "決まった" for r in results.values()),
                "人に聞く": sum(r["結果"] == "人に聞く" for r in results.values()), "問い": len(questions)}
     summary["残り"] = summary["後回し"] - summary["決まった"] - summary["人に聞く"]

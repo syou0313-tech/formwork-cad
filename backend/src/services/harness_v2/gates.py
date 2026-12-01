@@ -95,3 +95,35 @@ def management_question(number: str, stage: str, target: str, gate: dict[str, An
             "理由": "上流がずれる原因がある（次の段に渡す値が変わる・D71）。原因の候補は門の記録の「上流がずれる原因」",
             "候補": list(I6_CHOICES), "止める範囲": f"{stage} の次の段", "状態": "開いている", "答え": None,
             "入力の型": "I6", "受ける形": {"選んだ": list(I6_CHOICES), "理由": "空は受けない（直す時は、どこを直すか）"}}
+
+
+def accept_management(gate, previous_gate, answers):
+    """再測定した門と以前の門を照合し、管理の回答の履歴を返す。"""
+    current = gate.get("管理の問い")
+    prior = (previous_gate or {}).get("管理の問い")
+    source = current or prior
+    if source is None:
+        return None
+    submitted = (answers or {}).get(source["番号"])
+    if not isinstance(submitted, dict):
+        return current
+    question = dict(source)
+    try:
+        answer = i6_answer(submitted.get("選んだ"), submitted.get("理由"),
+                           submitted.get("答えた人", "人"))
+    except ValueError as error:
+        if current:
+            question["受けなかった答え"] = str(error)
+            return question
+        return None
+    question.update({"答え": answer, "状態": "直す待ち" if current else "閉じた",
+                     "再測定の門": gate["門"],
+                     "流し直す原因": (previous_gate or gate)["上流がずれる原因"]})
+    return question
+
+
+def internal_report(records):
+    """社内帳票の入口へ、段別の測定・審査状態・根拠を渡す。"""
+    return [{"段": row["段"], "門の記録": row["番号"], "測定": row["値"],
+             "根拠": list(row["頼った値"])}
+            for row in records if row["番号"] == f"{row['段']}-gate"]
