@@ -4497,6 +4497,32 @@
    "added": "2026-12-02 0 時台 ホームの会話（上流から順に・手の空いた担当で S7 の最初の直しを先回り）",
    "queue_file": "12-T-V2-PRE6B.md",
    "assigned_at": "2026-12-02 00:14:05"
+  },
+  {
+   "lane": "formwork-audit",
+   "priority": "P0",
+   "purpose": "D61・D62。作業した本人（幹の Claude）とは別の目で、T-V2-AIPORT1・T-V2-REALFIX1 の commit（ce50594a・081b9673・3e8fca95。AI を呼ぶ口と答えの受け取り）を読む。読むだけで、製品のコードも試験も変えない。監査役の決まり: 読むだけ（製品のコード・試験・設計書・板を変えない。commit しない・push しない）。重い処理（全体試験・再計算・入れ物の起動）は流さない。作った本人の「できた」や、試験が通った事を、正しい事の証拠にしない。判定は設計書と、上級のエンジニアと積算士の目で決める。判定できない時だけ LANE-STATUS: blocked で止める。",
+   "files": [],
+   "conditions": [
+    1
+   ],
+   "branch": "codex/audit",
+   "id": "T-V2-AIPORT1-A",
+   "status": "ready",
+   "deps": [],
+   "order": 2.205136,
+   "title": "監査役（Codex）: AI を呼ぶ口と答えの受け取り（T-V2-AIPORT1・T-V2-REALFIX1 で作ったコード）を設計書と照らして読む",
+   "steps": [
+    "(0) この監査が確かめ直す前の監査は無い（「## 前の監査の指摘」の節は要らない）。翔さんの決定（2026-12-01）: システムが作るのは「どこで・どの条件で AI を呼ぶか・それが正常に動くか・答えの受け取り・記録・人への問い・帳票までの流れ」。この監査はその中心（AI を呼ぶ口）を読む。AI の答えが図面として正しいかは見ない（それは後でプロンプトの作り込みで上げる）",
+    "(1) 読む対象: 作業の枝 feat/wall-bands の commit ce50594a・081b9673（T-V2-AIPORT1）と 3e8fca95（T-V2-REALFIX1）。git -C ~/worktrees/formwork-cad/audit show／diff で読む（checkout はしない）。中心は backend/src/services/harness_v2/ の pipeline.py・pipeline_ai.py・question_flow.py・question_payload.py・question_receipt.py・question_after.json・prompts/ と、各段（s0_intake.py・s1_page_roles.py・s2_foundation.py・s2_notes.py・s2_zones.py・s3_stage.py・s4_stage.py・s5_stage.py・s6_stage.py・s6_details.py）がそれを呼ぶ所、通常の入口（docs/verification/harness-v2-s*/run_*.py・docs/verification/harness-v2-e2e/run_all.py）。その後の commit で行がずれているので、指摘のファイル:行は今の先端（feat/wall-bands）の行で書く",
+    "(2) 設計書の prompts/（Q2〜Q16・common.md・role_read.md・role_judge.md・role_review.md）・after.json・inputs.json・input_routes.json・record_schema.json・decisions.json・steps.json（手の who と呼ぶ条件）と、型（Q2〜Q16）ごとに 1 つずつ照らす: (a) どこで・どの条件で呼ぶかが、設計書の手の条件と同じか（呼ぶべき時に呼ばない・呼ばなくてよい時に呼ぶ・同じ問いを繰り返し呼ぶ） (b) 見せる物（切り出し・文字・前の記録）が設計書の型どおりか（数だけ渡して中身を渡していない所が無いか） (c) 答えの形（必須の欄・選択肢・「不明」の扱い）が prompts の型と同じで、実際の AI が返しうる形を受け取れるか。2026-12-01 の実際の呼び出し 1 回目で、一覧で答える型に「状態: 不明」の欄があり毎回埋まって審査が止まった（3e8fca95 で直した）。同じ種類の穴がほかの型に残っていないか (d) 答えの後の動き（after.json の 採用・再試行・別の読み役・人への問い・仮で進める）が型ごとに全部あるか (e) 費用の上限・予約・実額が不明の時の扱い・呼んだ記録（D16）・鍵が無い時の止まり方 (f) 人の答え（inputs.json I1〜I7）を受け取ってから、その値に頼る所だけが変わる経路",
+    "(3) 試験がその動きを本当に確かめているか: 代役の AI がいつも都合の良い形を返すだけの試験でないか。壊れた答え・不明・欄の欠け・余分な欄・上限超え・途中で落ちた時を渡しているか",
+    "(4) よくある書き方を正解と決めつけず、上級のエンジニアならどう見るかで読む: 黙って値を捨てる所・推測で埋める所・例外を握りつぶす所・決まりの数を直書きした所・記録（D16）を残さない所",
+    "報告は ~/reports/autorun/formwork-cad/lanes/audit/T-V2-AIPORT1-A.md。1 行目に「判定: 通る」か「判定: 直す（n 件）」。直す の指摘は 1 件ごとに「番号. 直す｜設計書の手の番号・D 番号｜ファイル:行」で始め、何が違うか・どう直すか・「根拠: 種類 …」（試験・計算なら流す手順と期待する数）を書く。推論だけの物は「## 気になる」の節に（板の確かめ auditv2 が形を見る・D63）。直す が残っていても止めない（返答の最後は LANE-STATUS: done。作り役が次の作業の最初に直す）"
+   ],
+   "done_criteria": "報告の 1 行目に判定があり、直す の指摘の件数が判定の件数と同じで、全部にファイル:行と設計書の手の番号（か D 番号）と根拠が付いている。型（Q2〜Q16）ごとに (a)〜(f) を照らした結果が分かる",
+   "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-AIPORT1-A",
+   "added": "2026-12-02 0 時台 ホームの会話（AI を呼ぶ口のコードは、段ごとの監査の範囲に入っておらず、まだ誰も読んでいない）"
   }
  ]
 }
