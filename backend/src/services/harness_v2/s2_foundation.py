@@ -456,6 +456,9 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             handoff_records[f"{number}-foundation"]["頼った値"].append(
                 f"S2-building-{axis}-{series or 'name'}")
         ready["通り芯_mm"] = lines
+    inclined = read_inclined_grids(open_items, held["渡す図"])
+    for number, ready in held["渡す図"].items():
+        ready["斜めの通り芯"] = [row for row in inclined if row["図"] == number]
         ready["交点"] = support_grid(ready)
     records.extend(held["records"])
     questions.extend(held["questions"])
@@ -468,7 +471,6 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         "高さに関する問い": len(_open(heights["questions"])),
         "凡例・注記に関する問い": len(_open(legend["questions"] + annotations["questions"])),
         "標準図の仕分け待ち": sum(r["行き先"] == "8-2b" for r in annotations["標準図"])})
-    inclined = read_inclined_grids(open_items, held["渡す図"])
     records.extend(inclined_member_notes(members, inclined))
     facts = review_facts(open_items, held["渡す図"])
     causes = Counter(f["何"] for f in facts)
@@ -509,7 +511,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             "部材の工区": assigned, "注記の原文": source["annotations"], "工区の候補": proposed,
             "頁の図": normalized_pages, "AI の問い": s1.ai_question_ledger(records, questions),
             "工区の回答": zone_result, "範囲": ranges, "図の土台": held, "斜めの通り芯": inclined, "高さ": heights, "凡例": legend,
-            "注記": annotations, "審査": review, "縮尺": scale_results}
+            "注記": annotations, "審査": review, "縮尺": scale_results, "支えの凡例": legend["支えの凡例"]}
 
 
 def support_grid(handoff: dict[str, Any]) -> list[dict[str, Any]]:
@@ -518,14 +520,28 @@ def support_grid(handoff: dict[str, Any]) -> list[dict[str, Any]]:
     axes = handoff["建物の座標"]["軸"]
     scale = handoff["縮尺_mm_per_紙pt"]
     result = []
+    def paper_point(point):
+        paper = {}
+        for axis, coordinate in zip(("X", "Y"), point):
+            entry = axes[axis]
+            paper[entry["図の向き"]] = (coordinate - entry["ずらし_mm"]) / entry["向き"] / scale
+        return paper["x"], paper["y"]
+
     for x_name, x in grids.get("X", {}).items():
         for y_name, y in grids.get("Y", {}).items():
-            paper = {}
-            for axis, coordinate in (("X", x), ("Y", y)):
-                entry = axes[axis]
-                paper[entry["図の向き"]] = (coordinate - entry["ずらし_mm"]) / entry["向き"] / scale
             result.append({"通り": {"X": x_name, "Y": y_name}, "位置_mm": (x, y),
-                           "位置_紙pt": (paper["x"], paper["y"])})
+                           "位置_紙pt": paper_point((x, y))})
+    for inclined in handoff.get("斜めの通り芯", ()):
+        a, b = inclined["端_mm"]
+        for i, axis in enumerate(("X", "Y")):
+            if a[i] == b[i]:
+                continue
+            for name, coordinate in grids.get(axis, {}).items():
+                part = (coordinate - a[i]) / (b[i] - a[i])
+                if 0 <= part <= 1:
+                    point = tuple(round(start + part * (stop - start), 8) for start, stop in zip(a, b))
+                    result.append({"通り": {axis: name, "斜め": inclined["名前"]}, "位置_mm": point,
+                                   "位置_紙pt": paper_point(point), "頼った値": [inclined["記録番号"]]})
     return result
 
 

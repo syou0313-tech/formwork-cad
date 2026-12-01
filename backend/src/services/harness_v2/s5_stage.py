@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ast
 import math
+import operator
 import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import polygonize, unary_union
 
 from . import ai_roles, gates
 from . import s0_intake as s0
@@ -150,6 +153,8 @@ def _kind_read(job, shape, labels, sections, fill_meanings):
     if not candidates:
         candidates = _section_candidates(job, shape, sections, ())
     fitting = [r for r in candidates if r["差_mm"] <= geometry.TOLERANCE_MM]
+    if known and (by_label - kinds or labels and candidates and not any(r["種類"] in kinds for r in fitting)):
+        return None, "線", [], known, candidates
     method, claim = "線", kinds
     if not claim:
         method, claim = "文字", by_label
@@ -169,7 +174,7 @@ def column_position(shape, crossing, dimensions):
     """5-3。符号付きの片寄りを寸法の端と輪郭で照合する。"""
     center, grid = shape["芯_mm"], crossing["位置_mm"]
     measured = [round(a - b, 4) for a, b in zip(center, grid)]
-    offset, refs, wrong = [], [], False
+    offset, refs, sources, wrong = [], [], {}, False
     for i, axis in enumerate(planar.AXES):
         low, high = sorted((grid[i], center[i]))
         along = [
@@ -180,12 +185,13 @@ def column_position(shape, crossing, dimensions):
                 abs(end[i] - bound) <= geometry.TOLERANCE_MM
                 for end, bound in zip(sorted(d["端_mm"], key=lambda p: p[i]), (low, high))
             )
-            and abs(measured[i]) > geometry.MIN_SIDE_MM
+            and abs(measured[i]) > geometry.COORDINATE_EPSILON_MM
             and shape["bbox_mm"][1 - i] - geometry.GRID_REACH_MM
             <= d["端_mm"][0][1 - i]
             <= shape["bbox_mm"][3 - i] + geometry.GRID_REACH_MM
         ]
         readings = {d["寸法_mm"] for d in along}
+        sources[axis] = "文字" if readings else "線"
         refs.extend(d["記録"] for d in along)
         if len(readings) > 1 or any(
             abs(n - abs(measured[i])) > geometry.TOLERANCE_MM for n in readings
@@ -197,6 +203,7 @@ def column_position(shape, crossing, dimensions):
     values = {
         "片寄り_mm": offset if not wrong else None,
         "線の片寄り_mm": measured,
+        "片寄りの出どころ": sources,
         "向き_deg": shape["向き_deg"],
         "位置_mm": [round(b + a, 4) for a, b in zip(offset, grid)] if not wrong else None,
     }
@@ -206,8 +213,7 @@ def column_position(shape, crossing, dimensions):
         else "確定"
         if refs
         and all(
-            abs(measured[i]) <= geometry.MIN_SIDE_MM
-            or any(d["記録"] in refs and d["軸"] == axis for d in dimensions)
+            abs(measured[i]) <= geometry.COORDINATE_EPSILON_MM or sources[axis] == "文字"
             for i, axis in enumerate(planar.AXES)
         )
         else "仮"
@@ -220,7 +226,7 @@ def column_position(shape, crossing, dimensions):
     return values, state, reason, refs
 
 
-def _parts(job, raw):
+def _parts(job, raw, *, min_side_mm):
     to_mm, _ = symbols._building_coordinates(job["土台"])
     bounds = job["図の範囲_紙pt"]
     fills = [
@@ -266,7 +272,9 @@ def _parts(job, raw):
                 refs=job["頼った値"],
             )
         )
-    return geometry.rectangles(job["線"], fills), words, dimensions, dimension_records
+    incomplete = []
+    shapes = geometry.rectangles(job["線"], fills, min_side_mm=min_side_mm, incomplete=incomplete)
+    return shapes, incomplete, words, dimensions, dimension_records
 
 
 def _scope_key(value):
@@ -277,18 +285,38 @@ def _nearby_text(box, words):
     return [w["text"] for w in words if lists._inside(box, *lists._centre(w))]
 
 
-def _support_drafts(job, raw, sections, fill_meanings):
+def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_side_mm):
     if not job["土台"]:
-        return [], []
-    shapes, words, dimensions, records = _parts(job, raw)
+        return [], [], [], []
+    shapes, incomplete, words, dimensions, records = _parts(job, raw, min_side_mm=min_side_mm)
     basis = job["土台"]
     crossings = basis["交点"] if "交点" in basis else foundation.support_grid(basis)
-    drafts = []
-    for i, shape in enumerate(shapes):
-        hits = geometry.grid_hits(shape, crossings)
-        if not hits:
+    drafts, pending_rows, questions = [], [], []
+    for i, partial in enumerate(incomplete):
+        points = partial["輪郭候補_mm"]
+        if not any(LineString(points).distance(Point(r["位置_mm"])) <= grid_reach_mm for r in crossings):
             continue
+        number = f"{job['番号']}-S5-incomplete-{i + 1}"
+        box = _paper_box(job, points)
+        q = question(number, "5-2", job, "この輪郭の種類と足りない線を確かめてください",
+                     partial["理由"], form="I4", box=box)
+        pending_rows.append(record(
+            number, "交点の支え", {**_scope(job), **partial, "種類": None, "輪郭が閉じない": True},
+            "不明", "線", partial["理由"], job, box=box, real_box=planar.box_of(points),
+            refs=job["頼った値"], question=q["番号"],
+        ))
+        questions.append(q)
+    for i, shape in enumerate(shapes):
+        hits = geometry.grid_hits(shape, crossings, reach_mm=grid_reach_mm)
         number = f"{job['番号']}-S5-support-{i + 1}"
+        if not hits:
+            records.append(record(
+                number, "支えの交点探索の候補外",
+                {**_scope(job), **shape, "交点探索の上限_mm": grid_reach_mm, "最小辺_mm": min_side_mm},
+                "不明", "線", "探索範囲に通り芯の交点がない", job,
+                box=_paper_box(job, shape["外周_mm"]), real_box=shape["bbox_mm"], refs=job["頼った値"],
+            ))
+            continue
         box = _paper_box(job, shape["外周_mm"])
         clip = schedules._wider_crop(box, raw)["bbox_紙pt"]
         near = _nearby_text(clip, words)
@@ -327,7 +355,7 @@ def _support_drafts(job, raw, sections, fill_meanings):
                 "試行": [],
             }
         )
-    return drafts, records
+    return drafts, records, pending_rows, questions
 
 
 def _beam_sources(symbol_result):
@@ -448,7 +476,7 @@ def _support_record(draft, answers):
     job, shape = draft["図"], draft["形"]
     kind, source = draft["種類"], draft["出どころ"]
     crossing = draft["交点"][0] if len(draft["交点"]) == 1 else None
-    q = None
+    q = manual_choice = None
     reason = "輪郭・札・断面の根拠を照合した"
     questions = []
     state = "確定"
@@ -474,6 +502,8 @@ def _support_record(draft, answers):
         kind = _human(q, answers, set(SUPPORT_TYPES) | {NON_MEMBER, MANUAL})
         if kind:
             source, reason = "人", "図で確認した種類を人が入力した"
+            if kind == MANUAL:
+                manual_choice = q
         else:
             state = "不明"
         questions.append(q)
@@ -507,7 +537,10 @@ def _support_record(draft, answers):
             for r in draft["候補"]
             if r["種類"] == kind and r["差_mm"] <= geometry.TOLERANCE_MM
         ]
-    refs = [*job["頼った値"], *draft["凡例"], *value["断面の記録"]]
+    refs = [*job["頼った値"], *draft["凡例"], *value["断面の記録"],
+            *((crossing or {}).get("頼った値", ()))]
+    if kind is None and draft["凡例"]:
+        refs.extend(candidate["記録"] for candidate in draft["候補"])
     if kind == "柱" and crossing:
         position, state, reason, dependencies = column_position(shape, crossing, draft["寸法線"])
         value.update(position)
@@ -584,13 +617,36 @@ def _support_record(draft, answers):
         if not row["問いの番号"]:
             row["問いの番号"] = attempts[0]["番号"]
     if kind == MANUAL:
-        _manual_record(row, draft, q, questions, answers)
+        _manual_record(row, draft, manual_choice, questions, answers)
     elif source == "人":
         row["差し替え"] = {
             "前の値": {"種類": draft["種類"], "断面の候補": draft["候補"]},
             "時刻": schedules._now(),
         }
     return row, questions
+
+
+def _manual_quantity_matches(formula, amount):
+    """数量の算術だけを受け、式に書いた結果を確かめる。"""
+    operations = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+    def read(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in operations:
+            return operations[type(node.op)](read(node.left), read(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -read(node.operand)
+        raise ValueError("数量の算術でない")
+
+    if not isinstance(formula, str) or not formula.strip() or not lists._positive_number(amount):
+        return False
+    formula = roles.norm(formula).translate(str.maketrans({"×": "*", "÷": "/"}))
+    try:
+        expression = ast.parse(formula.strip(), mode="eval")
+        return math.isclose(read(expression.body), amount)
+    except (SyntaxError, ValueError, ArithmeticError, RecursionError):
+        return False
 
 
 def _manual_record(row, draft, prior, questions, answers):
@@ -643,8 +699,9 @@ def _manual_record(row, draft, prior, questions, answers):
             and answer.get("単位") in ("本", "mm", "㎡", "m³")
             and isinstance(evidence, dict)
             and evidence.get("図番") == job["頁"]
-            and isinstance(evidence.get("計算式"), str)
-            and evidence["計算式"].strip()
+            and crop.get("画像_png")
+            and row["値"]["通り"]
+            and _manual_quantity_matches(evidence.get("計算式"), answer["数量"])
         ):
             q.update({"状態": "閉じた", "答え": answer})
             value = answer
@@ -701,6 +758,39 @@ def _group_supports(drafts, beams, answers, judge):
     return [_support_record(d, answers) for d in drafts]
 
 
+def _recheck_q8(rows, beams_by_scope, jobs, answers):
+    """棚と片寄りを確認してから、判断の根拠になった両端を確かめ直す。"""
+    questions = []
+    while True:
+        by_scope = defaultdict(list)
+        for row in rows:
+            if row["状態"] == "確定" and row["値"].get("種類") != NON_MEMBER:
+                by_scope[_scope_key(row["値"])].append(row)
+        verified = set()
+        for scope, candidates in by_scope.items():
+            index = geometry.nearby_index(candidates)
+            for beam in beams_by_scope.get(scope, ()):
+                joined, _ = _join_beam(beam, index, jobs, answers)
+                if joined["状態"] == "確定":
+                    verified.update(joined["値"]["両端の支え"].values())
+        rejected = [
+            row for row in rows
+            if row.get("AI の問い", {}).get("状態") == "閉じた" and row["番号"] not in verified
+        ]
+        if not rejected:
+            return questions
+        for row in rejected:
+            position = row["根拠の位置"]
+            job = jobs[_scope_key(row["値"])]
+            reason = "位置・棚・基礎の順を確認した後に、梁の両端の支えがそろわない"
+            q = question(f"{row['番号']}-q8-check", "5-2", job,
+                         "この支えと反対側の支えを確かめてください", reason,
+                         box=(position.get("紙の上の位置") or {}).get("bbox_pt"))
+            row.update({"状態": "仮", "確かめ": "未", "理由": reason, "問いの番号": q["番号"]})
+            row["AI の問い"]["状態"] = "人の確認待ち"
+            questions.append(q)
+
+
 def _join_beam(beam, candidates, jobs, answers):
     value = beam["値"]
     number = f"{beam['番号']}-S5-ends"
@@ -744,6 +834,7 @@ def _join_beam(beam, candidates, jobs, answers):
                     choices, source = selected, "人"
                 else:
                     q["受けなかった答え"] = "両端が当たる確定した支えを選んでください"
+                    choices = [[], []]
             else:
                 choices = [[], []]
         if len(choices[0]) == len(choices[1]) == 1:
@@ -766,6 +857,20 @@ def _join_beam(beam, candidates, jobs, answers):
                 state, reason = "確定", "二本の線を両端の支えの実際の面に結んだ"
                 if q:
                     q.update({"状態": "閉じた", "答え": answers[q["番号"]]})
+                detail = value.get("端部・中央の長さ") or {}
+                if detail.get("端部") and detail.get("中央"):
+                    end_length = detail.get("端部の長さ_mm")
+                    revised = schedules._dimension_mm(lists.beam_parts(
+                        detail["端部"], detail["中央"], clear_span_mm=round(length, 4),
+                        end_mm=end_length if detail.get("長さの出どころ") != "判断表の既定" else None,
+                        middle_mm=detail.get("明記された中央の長さ_mm"),
+                        detail_conflicts=detail.get("端部長さの候補_mm", ()),
+                    ))
+                    joined["端部・中央の長さ"] = revised
+                    if revised["確かめ"] != "通った":
+                        state, reason = "仮", "端部・中央の長さが支えの面から測った内法と合わない"
+                        q = question(f"{number}-length", "5-4", job,
+                                     "端部と中央の寸法を確かめてください", reason, form="I1", box=box)
         if state != "確定" and q is None:
             q = question(
                 number,
@@ -811,6 +916,47 @@ def _foundation_part(row):
     return "杭頭" if kind == "杭" else kind
 
 
+def _bearing_slabs(jobs, sections):
+    rows, questions = [], []
+    for job in jobs.values():
+        if job["床の階"] != "基礎":
+            continue
+        marks = [mark for mark in job["字"] if mark.get("種類") == "耐圧スラブ" or
+                 re.fullmatch(r"FS\d+[A-Z0-9-]*", mark["符号"])]
+        if not marks:
+            continue
+        lines = [LineString([s[:2], s[2:4]]) for _, s in job["線"] if not s[5] and s[:2] != s[2:4]]
+        regions = list(polygonize(unary_union(lines))) if lines else []
+        for mark in marks:
+            point = mark.get("位置_mm")
+            matches = [region for region in regions if region.covers(Point(point))] if point else []
+            polygon = matches[0] if len(matches) == 1 else None
+            hits = [row for row in schedules._section_hits(symbols._scope(job, mark), sections, mark["符号"], "スラブ")
+                    if row["状態"] == "確定"]
+            thicknesses = {schedules._dimension_mm(row["値"].get("断面") or {}).get("厚さ_mm") for row in hits}
+            thickness = next(iter(thicknesses)) if len(thicknesses) == 1 else None
+            value = {**_scope(job), "種類": "耐圧スラブ", "符号": mark["符号"],
+                     "階識別子": _floor(job, "耐圧スラブ"), "厚さ_mm": thickness,
+                     "外周_mm": list(polygon.exterior.coords)[:-1] if polygon is not None else None,
+                     "原線": [i for i, s in job["線"] if polygon is not None and
+                            polygon.boundary.intersection(LineString([s[:2], s[2:4]])).length > 0]}
+            number = f"{mark['番号']}-S5-bearing-slab"
+            ready = polygon is not None and lists._positive_number(thickness)
+            reason = "閉じた輪郭とリストの厚さを照合した" if ready else "耐圧スラブの輪郭または厚さが未確定"
+            q = None
+            if not ready:
+                q = question(number, "5-4", job, "耐圧スラブの輪郭とリストを確かめてください",
+                             reason, form="I2", box=mark["bbox_紙pt"])
+                questions.append(q)
+            rows.append(record(
+                number, "耐圧スラブの平面形", value, "確定" if ready else "仮", "線", reason, job,
+                box=mark["bbox_紙pt"], real_box=list(polygon.bounds) if polygon is not None else mark["bbox_mm"],
+                refs=[*job["頼った値"], *(r["番号"] for r in hits)], question=q["番号"] if q else None,
+                decisions=("D16", "D45", "D67", "D73"),
+            ))
+    return rows, questions
+
+
 def _foundation_chain(rows, jobs, answers):
     """杭頭から順に、その時点で確定した前の部材の面だけを接続へ渡す。"""
     result, questions, processed = [], [], defaultdict(list)
@@ -838,11 +984,17 @@ def _foundation_chain(rows, jobs, answers):
                 "区分": kind,
                 "順番": FOUNDATION_ORDER.index(kind) + 1,
                 "部材": row["番号"],
+                **({"外周_mm": outer, "厚さ_mm": value.get("厚さ_mm")} if kind == "耐圧スラブ" else {}),
                 "接続": [
                     {
                         "部材": r["番号"],
                         "辺_mm": edges,
                         "接する長さ_mm": sum(LineString(edge).length for edge in edges),
+                        **({
+                            "控除する面": "耐圧スラブの側面",
+                            "控除候補_mm2": value["厚さ_mm"] * sum(LineString(edge).length for edge in edges),
+                            "控除の確かめ": "高さの台帳で実際に重なる高さを照合する",
+                        } if kind == "耐圧スラブ" and lists._positive_number(value.get("厚さ_mm")) else {}),
                     }
                     for r, edges in hits
                     if r["状態"] == "確定"
@@ -875,7 +1027,12 @@ def _foundation_chain(rows, jobs, answers):
                 row["状態"], row["確かめ"] = "仮", "未"
                 if kind == "基礎梁":
                     value["面から面までの仮の長さ_mm"] = value["内法の長さ_mm"]
-                    value["内法の長さ_mm"] = None
+                    for key in ("内法の長さ_mm", "支えの面_mm", "面から面までの線_mm"):
+                        value[key] = None
+                    value["両端の支え"] = {"始端": None, "終端": None}
+                    row["辺ごとの接する物"] = [
+                        {**edge, "接する物": "不明"} for edge in row["辺ごとの接する物"]
+                    ]
             result.append(
                 record(
                     number,
@@ -886,7 +1043,7 @@ def _foundation_chain(rows, jobs, answers):
                     reason,
                     job,
                     real_box=row["根拠の位置"].get("bbox_mm"),
-                    refs=[row["番号"], *[r["番号"] for r, _ in hits]],
+                    refs=list(dict.fromkeys([row["番号"], *row["頼った値"], *[r["番号"] for r, _ in hits]])),
                     question=q["番号"] if q else row["問いの番号"],
                     decisions=("D5", "D16", "D45", "D73"),
                 )
@@ -957,8 +1114,13 @@ def _shelves(shelves, rows, dimensions, answers):
                 box=box,
             )
             q["最初の読み"], q["後の読み"] = first, values
-            confirmed = _human(q, answers, {r["番号"] for r in matches if r["状態"] == "確定"})
-            if confirmed:
+            submitted = answers.get(q["番号"])
+            selected = next((
+                r for r in matched if r["状態"] == "確定" and isinstance(submitted, dict)
+                and r["番号"] == submitted.get("選んだ") and submitted.get("確認した値") == {k: first[k] for k in keys}
+            ), None)
+            if selected:
+                q.update({"状態": "閉じた", "答え": submitted})
                 agreed = True
                 reason = "人が棚の対象と現在の支えを照合した"
             elif keys:
@@ -973,7 +1135,8 @@ def _shelves(shelves, rows, dimensions, answers):
             **shelf,
             "後の読み": values,
             "出どころが別か": different,
-            "行き先": "決まりに使った（D67）" if agreed else "後回し（支えと照合）",
+            "行き先": "決まりに使った（D67）" if agreed and different
+            else "参考として残した（同じ資料）" if agreed else "後回し（支えと照合）",
         }
         amended.append({**row, "仮置き": checked})
         records.append(
@@ -1020,10 +1183,27 @@ def exit_gate(
     for row in beams:
         value = row["値"]
         ends = list(value["両端の支え"].values())
+        supports = [support_by_id.get(n, {}) for n in ends]
+        rails = value.get("線の端_mm")
+        measured = None
+        if rails and all(support.get("状態") == "確定" for support in supports):
+            faces = [
+                geometry.end_face(rails, support["値"]["外周_mm"], side)
+                if support["値"].get("外周_mm") else None
+                for side, support in enumerate(supports)
+            ]
+            if all(faces):
+                start, stop = rails[0]
+                direction = [(b - a) / math.dist(start, stop) for a, b in zip(start, stop)]
+                measured = sum(
+                    sum((end - start) * component for start, end, component in zip(a, b, direction))
+                    for a, b in zip(*faces)
+                ) / len(rails)
         known = (
             len(set(ends)) == 2
-            and all(support_by_id.get(n, {}).get("状態") == "確定" for n in ends)
             and lists._positive_number(value["内法の長さ_mm"])
+            and measured is not None
+            and abs(measured - value["内法の長さ_mm"]) <= geometry.TOLERANCE_MM
         )
         decided += known and row["状態"] == "確定"
         if row["状態"] == "確定" and not known:
@@ -1066,6 +1246,7 @@ def exit_gate(
         "手拾い": len(manual),
         "仮": assumptions,
         "開いた問い": open_count,
+        "原因の記録": [f["行"] for f in facts],
     }
     gate["管理の問い"] = gates.management_question("Q-S5-gate", "S5", "支えと梁の両端", gate)
     return gate, facts
@@ -1161,14 +1342,14 @@ def _replay(records, chosen):
 
 
 def _valid_crossings(basis):
-    expected = {tuple(r["通り"].items()): r for r in foundation.support_grid(basis)}
+    expected = {tuple(sorted(r["通り"].items())): r for r in foundation.support_grid(basis)}
     saved = basis["交点"]
     if not isinstance(saved, list) or len(saved) != len(expected):
         return False
     found = set()
     for item in saved:
         try:
-            key = tuple((axis, item["通り"][axis]) for axis in planar.AXES)
+            key = tuple(sorted(item["通り"].items()))
             reference = expected[key]
             if key in found or any(
                 tuple(item[name]) != reference[name] for name in ("位置_mm", "位置_紙pt")
@@ -1200,11 +1381,17 @@ def run_stage(
     max_open=gates.EXIT_MAX_OPEN,
     workers=symbols.WORKERS,
     crop_image=None,
+    grid_reach_mm=geometry.GRID_REACH_MM,
+    min_side_mm=geometry.MIN_SIDE_MM,
+    remeasure=None,
 ):
     """S5 の入口。土台が保留の図では梁候補の記録だけを引き継ぐ。"""
     answers = answers or {}
     sections = list_result.get("断面", [])
-    incoming = _beam_sources(symbol_result)
+    fill_meanings = [*base.get("支えの凡例", ()), *fill_meanings]
+    source_rows = _beam_sources(symbol_result)
+    carried_manual = [s0.complete_record(dict(r))[0] for r in source_rows if r["状態"] == "手拾い"]
+    incoming = [r for r in source_rows if r["状態"] != "手拾い"]
     batches, pending, upstream, _ = symbols._plans(
         truth, page_roles, base, raw_pages, dict(schedules._known_symbols(sections))
     )
@@ -1227,13 +1414,18 @@ def run_stage(
 
         def read(job):
             key = _scope_key(job)
-            drafts, dims = _support_drafts(job, raw_pages[job["頁番号"]], sections, fill_meanings)
+            drafts, dims, incomplete, questions = _support_drafts(
+                job, raw_pages[job["頁番号"]], sections, fill_meanings,
+                grid_reach_mm=grid_reach_mm, min_side_mm=min_side_mm,
+            )
             result = _group_supports(drafts, seen.get(key, []), answers, judge)
-            return result, dims
+            return result, dims, incomplete, questions
 
         def collect(result):
-            for pairs, dimensions in result:
+            for pairs, dimensions, incomplete, issues in result:
                 dimension_rows.extend(dimensions)
+                support_rows.extend(incomplete)
+                questions.extend(issues)
                 for row, issues in pairs:
                     support_rows.append(row)
                     questions.extend(issues)
@@ -1248,11 +1440,18 @@ def run_stage(
         answers,
     )
     questions.extend(issues)
+    if not upstream:
+        _foundation_chain([*support_rows, *foundation_members], jobs, answers)
+        questions.extend(_recheck_q8(support_rows, seen, jobs, answers))
     indices = {}
     beam_rows = []
     supports_by_scope = defaultdict(list)
     for row in support_rows:
-        if row["値"]["種類"] != NON_MEMBER:
+        if row["値"]["種類"] != NON_MEMBER and (
+            row["値"].get("床の階") != "基礎"
+            or _foundation_part(row) in FOUNDATION_ORDER[:3]
+            or row["値"]["種類"] is None
+        ):
             supports_by_scope[_scope_key(row["値"])].append(row)
     for key, beams in seen.items():
         indices[key] = geometry.nearby_index(supports_by_scope[key])
@@ -1263,47 +1462,20 @@ def run_stage(
             if q:
                 questions.append(q)
 
+    slab_rows, issues = _bearing_slabs(jobs, sections) if not upstream else ([], [])
+    questions.extend(issues)
     ordered, issues = (
         _foundation_chain(
-            [*support_rows, *beam_rows, *(dict(row) for row in foundation_members)], jobs, answers
+            [*support_rows, *beam_rows, *slab_rows, *(dict(row) for row in foundation_members)], jobs, answers
         )
         if not upstream
         else ([], [])
     )
     questions.extend(issues)
-    records = [*dimension_rows, *support_rows, *beam_rows, *ordered, *evidence]
-    for job in jobs.values():
-        if job["床の階"] == "基礎":
-            for mark in job["字"]:
-                if mark.get("種類") != "耐圧スラブ" and not re.fullmatch(
-                    r"FS\d+[A-Z0-9-]*", mark["符号"]
-                ):
-                    continue
-                value = {
-                    **_scope(job),
-                    "種類": "耐圧スラブ",
-                    "符号の候補": mark["符号"],
-                    "階識別子": _floor(job, "耐圧スラブ"),
-                    "外周_mm": None,
-                }
-                number = f"{mark['番号']}-S5-bearing-slab"
-                records.append(
-                    record(
-                        number,
-                        "耐圧スラブの輪郭待ち",
-                        value,
-                        "仮",
-                        "文字",
-                        "耐圧スラブの輪郭を配置の段で確認する",
-                        job,
-                        box=mark["bbox_紙pt"],
-                        refs=job["頼った値"],
-                        decisions=("D16", "D45", "D67", "D73"),
-                    )
-                )
-                pending["耐圧スラブの輪郭待ち"] += 1
+    records = [*dimension_rows, *support_rows, *beam_rows, *slab_rows, *ordered, *evidence, *carried_manual]
     ai_count = sum(ai_roles.attempt_count(r.get("AI の試行", [])) for r in support_rows)
     pending.update(r["理由"] for r in support_rows if r["状態"] != "確定")
+    pending["交点探索の候補外"] += sum(r["対象"] == "支えの交点探索の候補外" for r in dimension_rows)
     pending.update(r["理由"] for r in ordered if r["状態"] != "確定")
     options = {"pending": pending, "min_ratio": min_ratio, "max_open": max_open}
     gate, facts = exit_gate(beam_rows, records, questions, upstream, ai_count=ai_count, **options)
@@ -1312,6 +1484,8 @@ def run_stage(
             "行": r["番号"],
             "段": r.get("段"),
             "状態": r["状態"],
+            "根拠の位置": r.get("根拠の位置"),
+            "頼った値": r.get("頼った値"),
             "値": r["値"]
             if r["番号"].endswith("-gate")
             else {
@@ -1319,7 +1493,7 @@ def run_stage(
                 for k in ("種類", "断面_mm", "片寄り_mm", "内法の長さ_mm", "両端の支え", "区分")
             },
         }
-        for r in [*prior_records, *support_rows, *beam_rows, *ordered]
+        for r in [*prior_records, *records]
         if r.get("番号") and r.get("状態") and isinstance(r.get("値"), dict)
     ]
     review, issues, calls = _review(reviewer, table, gate, facts, answers)
@@ -1335,7 +1509,7 @@ def run_stage(
         {"審査": review["状態"] if review else "未測定", "支え": len(support_rows), "図": len(jobs)}
     )
     q = gates.accept_management(
-        gate, previous_gate, answers, records=[*prior_records, *records], facts=facts
+        gate, previous_gate, answers, records=[*prior_records, *records], facts=facts, remeasure=remeasure
     )
     if q:
         questions.append(q)

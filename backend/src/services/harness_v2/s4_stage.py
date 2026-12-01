@@ -44,7 +44,8 @@ def question(number, step, job, ask, reason, *, options=(), form="I3", box=None)
             "受ける形": {"選んだ": list(options), "文字": "候補に無い符号を入力（I4）"}}
 
 
-def run_floors(jobs, read, *, continuation=None, category_review=None, workers=WORKERS):
+def run_floors(jobs, read, *, continuation=None, category_review=None, workers=WORKERS,
+               observations_only=False):
     """4-0。S5〜S7 の継続関数を受け、区分の完了を待ってから 7-5 に渡す。"""
     def run(job, categories):
         out = {**job, "区分別": []}
@@ -61,6 +62,8 @@ def run_floors(jobs, read, *, continuation=None, category_review=None, workers=W
                         result["状態"] = "待ち"
             if result["状態"] in READY and (continuation is None or category_review is None):
                 result["区分の確定待ち"] = "配置・形・高さまたは区分の審査"
+                if not observations_only:
+                    result["状態"] = "待ち"
             out["区分別"].append({"区分": part, **result})
             if result["状態"] not in READY:
                 break
@@ -302,7 +305,7 @@ def _owned(owners, store, index, figure, center):
     return claimed is None and not re.search(r"-[fb]\d+$", figure["number"]) and lists._inside(figure["bbox_pt"], *center)
 
 
-def _plans(truth, role_result, base_result, raw_pages, known):
+def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
     role_info = s1.foundation_inputs(role_result["pages"])["figures"]
     page_roles = {p["page"]: p for p in role_result["pages"]}
     base = base_result.get("図の土台") or {}
@@ -318,6 +321,7 @@ def _plans(truth, role_result, base_result, raw_pages, known):
             continue
         raw = raw_pages.get(p)
         owners = s0.page_owners(raw, page) if raw and not raw.error else None
+        ambiguous = set()
         plan_count = 0
         for figure in page.get("figures", []):
             name = figure["number"]
@@ -383,11 +387,29 @@ def _plans(truth, role_result, base_result, raw_pages, known):
                                       "bbox_mm": geometry.box_of([to_mm(v) for v in geometry.corners(word["bbox"])])
                                       if point else None, "所属の保留": tied})
             segments = []
-            for i, line in enumerate(raw.segments if to_mm else []):
+            for i, line in enumerate(raw.segments):
                 mid = ((line[0] + line[2]) / 2, (line[1] + line[3]) / 2)
-                if owners["tied"]["segments"][i] and lists._inside(figure["bbox_pt"], *mid):
+                if owners["tied"]["segments"][i] and i not in ambiguous and lists._inside(figure["bbox_pt"], *mid):
+                    ambiguous.add(i)
                     pending["線が複数の図に掛かる"] += 1
-                if not _owned(owners, "segments", i, figure, mid) or owners["tied"]["segments"][i]:
+                    if evidence is not None:
+                        owner = owners["segments"][i]
+                        regions = [*page.get("figures", ()), *page.get("blocks", ())]
+                        owner_box = next(r["bbox_pt"] for r in regions if r["number"] == owner)
+                        candidates = [
+                            r["number"] for r in regions
+                            if lists._inside(r["bbox_pt"], *mid)
+                            and abs(s0._area(r["bbox_pt"]) - s0._area(owner_box)) <= 1e-6
+                        ]
+                        number = f"S4-{tag}-p{p}-ambiguous-line-{i}"
+                        evidence.append(record(
+                            number, "図の所属が決まらない原線",
+                            {"原線": i, "両端_紙pt": [line[:2], line[2:4]], "図の候補": sorted(candidates)},
+                            "不明", "線", "等しい範囲の複数の図に原線が掛かる",
+                            parent_role.get("図番") or f"p{p}", box=geometry.box_of([line[:2], line[2:4]]),
+                            depends=[f"S0-{tag}-p{p}-raw"],
+                        ))
+                if not to_mm or not _owned(owners, "segments", i, figure, mid) or owners["tied"]["segments"][i]:
                     continue
                 a, b = to_mm(line[:2]), to_mm(line[2:4])
                 segments.append((i, (*a, *b, *line[4:])))
@@ -400,6 +422,9 @@ def _plans(truth, role_result, base_result, raw_pages, known):
                     "字": [{**r, "番号": f"{label}-word-{r['番号'] + 1}-{r['符号']}",
                              "頁番号": p} for r in word_rows],
                     "土台": placement, "土台の問い": base_state.get("問い"), "線": segments,
+                    "原文": [w for i, w in enumerate(raw.words)
+                            if _owned(owners, "words", i, figure, lists._centre(w))
+                            and not owners["tied"]["words"][i]],
                     "図の範囲_紙pt": figure["bbox_pt"], "紙面に戻す": to_paper,
                     "頼った値": [f"S0-{tag}-p{p}-raw", f"{info['記録番号']}-floor",
                                  *([f"{name}-foundation"] if placement or base_state else [])],
@@ -506,6 +531,30 @@ def _human_symbol(q, answers, accepted):
     return chosen
 
 
+def _submitted_section(job, mark, code, submitted):
+    """伏図の符号と、同じ図面上に実在する新しい断面の原文を照合する。"""
+    section = submitted.get("断面")
+    if not isinstance(section, dict) or code != mark["符号"] or mark["種類"] not in BEAMS:
+        return None
+    raw = section.get("原文")
+    bounds = section.get("位置_紙pt")
+    dimensions = [section.get("幅_mm"), section.get("せい_mm")]
+    if not all(lists._positive_number(n) for n in dimensions) or not isinstance(raw, str):
+        return None
+    written = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)", s1.norm(raw))
+    if not written or list(map(float, written.groups())) != dimensions:
+        return None
+    if not any(w["text"] == raw and list(w["bbox"]) == bounds for w in job["原文"]):
+        return None
+    return record(
+        f"{mark['番号']}-human-section", "人が確かめた断面",
+        {**_scope(job, mark), "部材の種類": mark["種類"],
+         "階": job["床の階"], "断面": dict(zip(("幅_mm", "せい_mm"), dimensions)), "原文": raw},
+        "確定", "人", "新しい符号と断面の原文を図面と照合した", job["頁"], box=bounds,
+        depends=job["頼った値"], rules=("D8", "D16", "D59", "D73"),
+    )
+
+
 def _mark_results(job, part, sections, defaults, judge, answers, shared, workers):
     marks = [m for m in job["字"] if part == "基礎" or _category(m["種類"]) == part]
     placement = job["土台"]
@@ -578,6 +627,9 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                            box=mark["bbox_紙pt"])
             if choices:
                 ask["線の候補"] = [{"候補": s["番号"], **span_value(s)} for s in choices]
+            if not section:
+                ask["受ける形"]["断面"] = {"幅_mm": "数", "せい_mm": "数", "原文": "図面の寸法の文字",
+                                           "位置_紙pt": "その文字の範囲"}
             accepted = _human_symbol(ask, answers, set(options) - {_HUMAN_OTHER}) if section and choices else None
             if accepted:
                 picked = next(s for s in choices if s["番号"] == accepted)
@@ -595,7 +647,11 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                     revised = {**mark, "符号": code_typed,
                                "種類": dict(schedules._known_symbols(sections)).get(code_typed) or mark["種類"]}
                     replacement, new_note = _section(job, revised, sections, defaults)
+                    entered = None if replacement else _submitted_section(job, revised, code_typed, supplied)
+                    replacement = replacement or entered
                     if replacement and _human_symbol(ask, answers, {code_typed}):
+                        if entered:
+                            records.append(entered)
                         mark, section, note = revised, replacement, new_note
                         reason = "人が選んだ符号をリストから照合した。位置は確認待ち"
                         source = "人"
@@ -973,7 +1029,7 @@ def _review(reviewer, rows, gate, facts, answers):
     return row, questions, len(attempts)
 
 
-def _figure_lines(job, sections, defaults, supplied_supports):
+def _figure_lines(job, sections, defaults, supplied_supports, *, pair_max_width, pair_min_overlap):
     """柱面を先に確かめ、同じ図の梁が根拠を参照できるようにする。"""
     strokes = [s for _, s in job["線"]]
     state = {"線": strokes, "対": [], "柱面": [], "壁が使う候補": set(), "壁との競合": set()}
@@ -1000,12 +1056,15 @@ def _figure_lines(job, sections, defaults, supplied_supports):
     supports = derived + [{"番号": r["番号"], "bbox_mm": r["値"]["bbox_mm"]} for r in known]
     state["柱面"] = supports
     filtered = {}
-    state["対"] = geometry.find_spans(strokes, basis["通り芯_mm"], supports, rejected=filtered)
+    state["対"] = geometry.find_spans(strokes, basis["通り芯_mm"], supports,
+                                       max_width=pair_max_width, min_overlap=pair_min_overlap, rejected=filtered)
     for index, rejected in filtered.items():
         stroke = strokes[index]
         source_number = job["線"][index][0]
         points = [stroke[:2], stroke[2:4]]
         paper = geometry.box_of([job["紙面に戻す"](p) for p in points])
+        rejected["候補"] = [{**candidate, "相手": job["線"][candidate["相手"]][0]}
+                          for candidate in rejected["候補"]]
         proofs.append(record(f"{job['番号']}-excluded-line-{source_number}", "線の対の探索保留",
                              {"原線": source_number, "候補": rejected}, "不明", "線",
                              "探索条件を満たさない平行線がある", job["頁"], box=paper,
@@ -1018,24 +1077,23 @@ def _figure_lines(job, sections, defaults, supplied_supports):
         near = [s for s in state["対"] if _span_distance(mark["位置_mm"], s) <= NEAR_TIE_MM]
         fit = [s for s in near if _width_matches(s, widths, WIDTH_TOL_MM)]
         chosen = fit or near
-        if len(fit) == 1 and fit[0]["通り芯の区間"] and entry and entry["状態"] == "確定":
-            state["壁が使う候補"].add(chosen[0]["番号"])
-        else:
-            state["壁との競合"].update(s["番号"] for s in chosen)
+        state["壁との競合"].update(s["番号"] for s in chosen)
     return state, proofs
 
 
 def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=None, reviewer=None,
               supports=(), shapes=(), answers=None, prior_records=(), hand_picks=(), previous_gate=None,
               continuation=None, category_review=None, workers=WORKERS, crop_image=None,
-              min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN):
+              min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN,
+              pair_max_width=geometry.PAIR_MAX_WIDTH_MM, pair_min_overlap=geometry.PAIR_MIN_OVERLAP):
     """S4 の入口。図面の原文と確定した土台を照合し、階ごとの結果を保存する。"""
     sections = lists_result.get("断面", [])
     defaults = lists_result.get("既定の部材", [])
     known = dict(schedules._known_symbols(sections))
     answers = answers or {}
     shelves = list(shelves)
-    jobs, pending, upstream, questions = _plans(truth, roles, base, raw_pages, known)
+    ambiguous_lines = []
+    jobs, pending, upstream, questions = _plans(truth, roles, base, raw_pages, known, evidence=ambiguous_lines)
     for prior in (base, lists_result):
         gate = prior.get("gate") or {}
         if gate.get("門") == gates.STOP:
@@ -1051,7 +1109,10 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
             figure["切り出しの画像"] = crop_image
             number = figure["番号"]
             if number not in work_by_figure:
-                shared, proofs = _figure_lines(figure, sections, defaults, supports)
+                shared, proofs = _figure_lines(
+                    figure, sections, defaults, supports, pair_max_width=pair_max_width,
+                    pair_min_overlap=pair_min_overlap,
+                )
                 work_by_figure[number] = shared
                 found.extend(proofs)
                 checks["探索条件で保留した原線"] += sum(r["対象"] == "線の対の探索保留" for r in proofs)
@@ -1071,11 +1132,13 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
                 if competing:
                     open_points["同じスパンに異なる符号が書かれている"] += len(competing)
                 beams = [s for s in shared["対"] if s["番号"] not in shared["壁が使う候補"]]
+                new_sections = [r for r in rows if r["対象"] == "人が確かめた断面"]
                 pieces, more = _pieces(figure, beams, [x for x in labelled if x[2] not in competing],
-                                        rows, sections, defaults, answers, wall_candidates=shared["壁との競合"])
+                                        rows, [*sections, *new_sections], defaults, answers,
+                                        wall_candidates=shared["壁との競合"])
                 found.extend(pieces)
                 issues.extend(more)
-            observations.extend(rows)
+            observations.extend(r for r in rows if r["対象"] == "伏図の符号と位置")
             found.extend(rows)
             prompts.extend(issues)
             checks.update(open_points)
@@ -1083,8 +1146,9 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
                 "観測": observations, "questions": prompts, "保留": dict(checks)}
 
     # 4-0 で素の行を後続へ渡す。紙面を戻す関数と生の線は書き出さない。
-    worked = run_floors(jobs, read, continuation=continuation, category_review=category_review, workers=workers)
-    observations, records = [], list(hand_picks)
+    worked = run_floors(jobs, read, continuation=continuation, category_review=category_review, workers=workers,
+                        observations_only=continuation is None and category_review is None)
+    observations, records = [], [*hand_picks, *ambiguous_lines]
     for job in worked:
         if job.get("待ち"):
             pending[job["待ち"]] += len(job["図別"])

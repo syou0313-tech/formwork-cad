@@ -20,6 +20,7 @@ LEGEND_WORDS = {
     "下がり梁": HIDDEN, "地中梁": HIDDEN, "通り芯": DEFAULT_LEGEND["一点鎖線"],
     "RC壁": "鉄筋コンクリート壁",
 }
+SUPPORT_LEGEND_TYPES = ("柱", "独立基礎", "基礎の上の台", "杭", "設備の基礎")
 IRRELEVANT = re.compile(r"^(?:配筋|定着|かぶり)(?:長さ|厚さ|要領|詳細|は|$)")
 BEAM_CODE = re.compile(r"^[Ff]?[BbGg]\d+[A-Za-z]?$")
 STANDARD_RULES = re.compile(r"段差の納まり|ハンチの標準|打ち継ぎ|打継ぎ|開口補強の型枠")
@@ -169,7 +170,17 @@ def read_legend(samples, observations, symbols: set[str], judge: Reader | None =
             q = _question(source, "2-11", "凡例の読みを確認してください", [ACCEPT_MEANING])
             questions.append(q)
         records.append(_record(source, "2-11", row, row["状態"], reason, trace, q["番号"] if q else None))
-    return {"台帳": ledger, "候補": candidates, "records": records, "questions": questions, "棚": shelf}
+    supports = []
+    for sample in samples:
+        kind = _legend_label(" ".join(sample.get("文字", ())))
+        if kind in SUPPORT_LEGEND_TYPES and sample.get("色") and sample.get("棟") is not None:
+            row = _record({**sample, "番号": f"{sample['番号']}-support"}, "2-11",
+                          {"種類": kind, "色": sample["色"], "棟": sample["棟"]},
+                          "確定", "凡例の塗りと支えの名称を照合した")
+            supports.append(row)
+    records.extend(supports)
+    return {"台帳": ledger, "候補": candidates, "records": records, "questions": questions, "棚": shelf,
+            "支えの凡例": supports}
 
 
 def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
@@ -179,6 +190,8 @@ def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
     if any(row["種類"] == "不明" for row in rows):
         return "読み方が一つに決まらない"
     dimensions = source.get("照合寸法_mm")
+    if source.get("近くにある寸法線") and not dimensions:
+        return "近くの寸法線が同じ部材の面を指す根拠がない"
     written = {float(t.replace(",", "")) for t in _NUMBERS.findall(_literal(source["原文"]))}
     for row in rows:
         content = row["中身"]
@@ -243,6 +256,8 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                         options = list(dict.fromkeys([*options, f"「{original}」が指す部材と範囲を入力する",
                                                       f"「{original}」が指す仕上げ・配筋の範囲を確認する"]))[:2]
                     q = _question(source, step, trace["理由"], options)
+                    if source.get("近くにある寸法線"):
+                        q["近くにある寸法線"] = source["近くにある寸法線"]
                     questions.append(q)
                     state, outcome = "不明", "人に聞く"
             number = f"{source['番号']}-{step}"
@@ -253,7 +268,8 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                     (candidates if state == "仮" else ledger).append(entry)
             if standard:
                 classified.append({"番号": number, "棚": source.get("棚"), "行き先": outcome, "状態": state})
-            records.append(_record(source, step, {"原文": original, "読み": value, "行き先": outcome},
+            records.append(_record(source, step, {"原文": original, "読み": value, "行き先": outcome,
+                                                  "近くにある寸法線": source.get("近くにある寸法線", [])},
                                    state, (trace or {}).get("理由") or "文字と根拠を照合した",
                                    trace, q["番号"] if q else None))
     return {"台帳": ledger, "候補": candidates, "標準図": classified, "S3": dimensions,
@@ -301,13 +317,15 @@ def collect_lines(items):
             shapes = [(str(i), _line_kind(raw, i, line), _point_box((line[:2], line[2:4])))
                       for i, line in enumerate(raw.segments)]
             shapes += [(f"fill-{i}", "塗りつぶし", box) for i, (box, _, _) in enumerate(raw.fills)]
+            colors = {f"fill-{i}": color for i, (_, color, _) in enumerate(raw.fills)}
             for sid, kind, box in shapes:
                 y = (box[1] + box[3]) / 2
                 words = sorted((w for w in raw.words if w["bbox"][0] >= box[2] and w["bbox"][1] <= y <= w["bbox"][3]),
                                key=lambda w: w["bbox"][0])
                 if words:
                     samples.append({"番号": f"{number}-legend-{sid}", "頁": page, "種類": kind,
-                                    "文字": [w["text"] for w in words], "範囲_紙pt": box})
+                                    "文字": [w["text"] for w in words], "範囲_紙pt": box,
+                                    "色": colors.get(sid), "棟": item.get("棟")})
             continue
         by_axis = defaultdict(list)
         for i, line in enumerate(raw.segments):
@@ -462,9 +480,8 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
                     if not reference:
                         related = related_note_dimensions(word, paired)
-                        reference = [p["value"] for p in related]
                         if related:
-                            source["照合した寸法線"] = [
+                            source["近くにある寸法線"] = [
                                 {"原文の範囲_紙pt": p["text_bbox"], "線_紙pt": p.get("line"), "寸法_mm": p["value"]}
                                 for p in related
                             ]
