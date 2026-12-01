@@ -50,7 +50,7 @@ def test_q13_retries_shape_rereads_literal_and_dimension_conflict():
 
 def test_standard_dimensions_are_written_values_and_unread_note_is_retained():
     standard = [{"番号": "std-1", "頁": "p2", "原文": "150", "棚": "shelf",
-                 "寸法の文字_mm": 150}, {"番号": "std-2", "頁": "p2", "原文": "定着長さ", "棚": "shelf"}]
+                 "寸法の文字_mm": 150, "適用の根拠": "ハンチの幅"}, {"番号": "std-2", "頁": "p2", "原文": "定着長さ", "棚": "shelf"}]
     result = notes.read_notes([{"番号": "note", "頁": "p1", "原文": "特殊な納まり"}], standard)
     assert result["S3"][0]["設計寸法_mm"] == 150
     assert result["標準図"][1]["行き先"] == "関係しない"

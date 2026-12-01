@@ -2574,6 +2574,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                 item.get("縮尺の状態") == "確定" or check.get("後回し")):
                             raise ValueError("図の縮尺または縮尺を決め直す行き先を確かめてください")
                         row.setdefault("頁の役目と食い違う図", []).append(q["対象"])
+                        item["数量用に復帰"] = True
                         row["図"].append(item)
                         records.extend(single["records"])
                         questions.extend(single["questions"])
@@ -2830,7 +2831,8 @@ def foundation_inputs(pages: Iterable[dict[str, Any]]) -> dict[str, Any]:
             role = item.get("役目")
             role_state = item.get("役目の状態", "不明")
             wait = item.get("答え待ち") or row.get("答え待ち")
-            excluded = not row.get("使う", True) or role == NOT_READ
+            excluded = (not row.get("使う", True) and not item.get("数量用に復帰")) or role == NOT_READ
+            excluded = excluded or bool(row.get("版の保留"))
             read = bool(item.get("読む") and not excluded and not wait)
             if read and (not role or role_state != "確定"):
                 q = question(f"Q-{item['number']}-foundation-role", "頁の役目", f"図 {item['number']}",

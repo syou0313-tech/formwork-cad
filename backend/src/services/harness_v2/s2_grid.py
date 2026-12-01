@@ -69,6 +69,10 @@ def question(number: str, step: str, target: str, ask: str, reason: str, candida
 # 図のデータ（S0 の唯一の正の図）を pt に戻す
 # ---------------------------------------------------------------------------------------------
 
+def scale_record(figure):
+    return figure.get("縮尺の記録") or f"{figure['number']}-scale"
+
+
 def data_scale(figure: dict[str, Any]) -> tuple[float, str, float | None]:
     """図のデータの 1pt あたりの mm・単位の名前・記録の実寸に使う縮尺（確定の図だけ）"""
     if figure.get("state") == "確定" and figure.get("mm_per_pt") and not figure.get("data_unit"):
@@ -609,7 +613,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
                 q.update({"図": [number], "頁": page_label, "範囲_紙pt": loc, "記録": unsupported})
                 questions.append(q)
                 records.append(record(unsupported, "通り芯か確かめる線", {"端_紙pt": ends}, "不明",
-                                      "線", ["D9", "D16"], why, page_label, depends=[f"{number}-scale"],
+                                      "線", ["D9", "D16"], why, page_label, depends=[scale_record(figure)],
                                       check="未", question=q["番号"], bbox_pt=loc, mm_per_pt=k_real))
                 continue
             grid["崩れ"] = "端の丸が無い（寸法線の端が載る）"
@@ -640,7 +644,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
            k_real: float | None, reader, records: list, questions: list, ai: list, summary: dict, words=(), answers=None) -> dict[str, Any]:
     number = figure.get("number") or "図"
     base = f"{number}-grid-{key}"
-    depends = [f"{number}-scale"] if k_real else [f"{number}-split"]
+    depends = [scale_record(figure)] if k_real else [f"{number}-split"]
     names = [g["名前"] for g in ordered]
     first = sequence_check(names)
     answers = answers or {}
