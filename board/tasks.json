@@ -5290,7 +5290,7 @@
    "branch": "codex/audit",
    "files": [],
    "id": "T-V2-C10-A",
-   "status": "assigned",
+   "status": "done",
    "order": 0.83,
    "deps": [
     "T-V2-C10"
@@ -5309,7 +5309,9 @@
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-C10-A",
    "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口を、取り込みの前に監査して先回りが直す＝作り役の順番を増やさない）",
    "queue_file": "14-T-V2-C10-A.md",
-   "assigned_at": "2026-12-02 06:19:27"
+   "assigned_at": "2026-12-02 06:19:27",
+   "done_at": "2026-12-02 06:22:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-C10-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-C10-A → T-V2-C10-A は済: 判定 直す（10 件）・指摘 10 件に全部ファイル:行と手の番号"
   },
   {
    "lane": "formwork-ahead1",
