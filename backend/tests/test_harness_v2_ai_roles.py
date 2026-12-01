@@ -193,6 +193,9 @@ def test_reviewer_failure_is_recorded_by_s1_not_dropped():
     assert result["summary"]["review_ai_error"] and "E_AI_PARSE" in result["summary"]["review_ai_error"]
     failed = [r for r in result["records"] if r["番号"].endswith("-review-ai")]
     assert len(failed) == 1 and failed[0]["状態"] == "不明" and "審査役の答えが得られない" in failed[0]["理由"]
+    question = next(q for q in result["questions"] if q["番号"] == failed[0]["問いの番号"])
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    assert result["gate"]["門"] == "仮で進める"
 
 
 @pytest.mark.asyncio

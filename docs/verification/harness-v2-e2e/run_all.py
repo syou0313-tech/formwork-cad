@@ -1,4 +1,4 @@
-"""保存済みの受付から一棟を支えまで流し、門ごとの結果を保存する。"""
+"""原図から一棟を部材の形まで流し、門ごとの結果を保存する。"""
 
 import argparse
 import json
@@ -66,7 +66,11 @@ def _step(args):
         options.update(transport=send, ledger=ledger)
     try:
         measure = pipeline.run_stage(
-            args.stage, args.pdf, args.intake, args.out, **options
+            args.stage,
+            args.pdf,
+            None if args.intake == Path("-") else args.intake,
+            args.out,
+            **options,
         )
     finally:
         if args.live:
@@ -78,7 +82,9 @@ def _step(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
-    parser.add_argument("intake", type=Path)
+    parser.add_argument(
+        "intake", type=Path, help="受付の保存先。原図から受付を流す時は -"
+    )
     parser.add_argument("out", type=Path)
     parser.add_argument("--answers", type=Path)
     source = parser.add_mutually_exclusive_group()
@@ -103,7 +109,7 @@ def main():
         args.cap_usd is None or not args.cap_usd.is_finite() or args.cap_usd <= 0
     ):
         parser.error("実際に送る場合は正の --cap-usd が必要です")
-    if args.out.resolve() == args.intake.parent.resolve():
+    if args.intake != Path("-") and args.out.resolve() == args.intake.parent.resolve():
         parser.error("受付の保存場所と出力先は分けてください")
     if args.replay and args.out.resolve() == args.replay.resolve():
         parser.error("再生する答えの保存場所と出力先は分けてください")

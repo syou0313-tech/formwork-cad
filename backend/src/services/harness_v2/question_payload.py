@@ -16,7 +16,7 @@ TEXT_ONLY = {"Q12", "Q16"}
 MARKED = {"Q7", "Q9", "Q10", "Q15"}
 IMAGE_COUNT = {"Q2": (1, 2), "Q14": (2, 2)}
 MAX_NOTE_CHOICES = 2
-UNKNOWN_LIST = {"Q6": "既定", "Q12": "ありえない"}
+LIST_ANSWERS = {"Q6": "既定", "Q12": "ありえない"}
 Q2_THUMB = ai_roles.THUMB_LONG_SIDE
 BOX = tuple[float, float, float, float]
 
@@ -112,8 +112,6 @@ def answer_schema(qid: str) -> dict[str, Any]:
         props["境"] = {
             "anyOf": [props["境"], {"type": "string", "enum": ["書かれていない", "不明"]}]
         }
-    if qid in UNKNOWN_LIST:
-        props["状態"] = {"type": "string", "enum": ["不明"]}
     if qid == "Q13":
         props["決まり"]["minItems"] = 1
         props["決まり"]["items"]["properties"]["読み方の候補"]["maxItems"] = MAX_NOTE_CHOICES
@@ -143,9 +141,15 @@ def _within_text(value, text):
     return isinstance(value, str) and bool(value) and isinstance(text, str) and value in text
 
 
+def normalize_list_answer(qid, answer):
+    """旧形式の空一覧を受け取る。旧形式の原文は試行の記録に残す。"""
+    field = LIST_ANSWERS.get(qid)
+    if field and answer == {field: [], "状態": "不明"}:
+        return {field: []}
+    return answer
+
+
 def is_unknown(qid, answer):
-    if answer.get("状態") == "不明":
-        return True
     if qid == "Q5":
         return answer["幅"] is None and answer["せい"] is None
     if qid == "Q10":
@@ -170,8 +174,6 @@ def shape_problem(question: Question, answer, shape):
     if not fits(answer, shape):
         return "答えの欄または選択肢が型と違う"
     qid = question.base
-    if answer.get("状態") == "不明" and answer[UNKNOWN_LIST[qid]]:
-        return "不明と読み取れた一覧が同時に返った"
     if qid in {"Q5", "Q10"} and any(
         answer[key] is not None and answer[key] <= 0 for key in ("幅", "せい") if key in answer
     ):
@@ -288,23 +290,18 @@ def prompts(question: Question) -> tuple[str, str]:
     shown = question.shown
     if question.qid == "Q11" and qid in TEXT_ONLY:
         shown = {**shown, **(question.reread_shown or {})}
-    user = spec["prompt"].format_map(question.shown)
+    user = question.checks.get("書き写し") or spec["prompt"].format_map(shown)
+    if question.checks.get("書き写し"):
+        user += "\n幅とせいは null とし、見えた文字と根拠に書き写します。"
     if qid == "Q12":
         user = user.removeprefix("あなたは型枠の積算士です。")
-    user += "\n見せる文字・線の情報\n" + json.dumps(
-        question.shown, ensure_ascii=False, allow_nan=False
-    )
+    user += "\n見せる文字・線の情報\n" + json.dumps(shown, ensure_ascii=False, allow_nan=False)
     if question.literal:
         user += "\n切り出しの文字データ：" + json.dumps(
             question.literal, ensure_ascii=False, allow_nan=False
         )
     if isinstance(spec["choices"], list):
         user += "\n選択肢：" + "／".join(spec["choices"])
-    if qid in UNKNOWN_LIST:
-        user += (
-            f"\n判読できない場合は「{UNKNOWN_LIST[qid]}」を空の一覧にし、"
-            "「状態」を「不明」にします。"
-        )
     if qid == "Q4":
         user += "\n「書かれていない」または「不明」の場合は「境」の欄にその文字を返します。"
     return system, user

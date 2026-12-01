@@ -138,6 +138,15 @@ def test_review_asks_for_confirmation_if_unable_to_verify_the_point():
     assert not result["上流がずれる原因"]
 
 
+def test_review_cannot_answer_and_links_the_failure_to_i6():
+    result = stage.review_stage(lambda _: {"失敗": "審査の資料が足りない"}, [], {}, [])
+    [question] = result["questions"]
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    assert result["records"][0]["問いの番号"] == question["番号"]
+    assert result["状態"] == "不明"
+    assert not result["上流がずれる原因"]
+
+
 def test_reader_uses_one_retry_for_shape_and_applies_only_verified_cell_value():
     raw = page([["符号", "B×D"], ["G1", ""]])
     truth = {"source_sha256": "t" * 64, "pages": [{"page": 1}]}

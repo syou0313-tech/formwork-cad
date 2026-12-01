@@ -273,6 +273,17 @@ def test_5_gate_reviewer_has_numbers_only_and_unverified_claim_becomes_i6():
     assert any(q["入力の型"] == "I6" for q in result["questions"])
 
 
+def test_5_gate_records_i6_when_reviewer_cannot_answer():
+    result = stage.run_stage(
+        *foundation_plan(), reviewer=lambda _: {"失敗": "審査の資料が足りない"}
+    )
+    [question] = [q for q in result["questions"] if q["入力の型"] == "I6"]
+    assert question["状態"] == "開いている"
+    review = next(row for row in result["records"] if row["番号"] == "S5-review")
+    assert review["問いの番号"] == question["番号"]
+    assert result["gate"]["門"] == gates.PROVISIONAL
+
+
 def test_s5_stop_checks_the_figures_saved_intersections_against_their_transform():
     args = foundation_plan()
     placement = args[2]["図の土台"]["渡す図"]["plan"]

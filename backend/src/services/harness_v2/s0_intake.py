@@ -1938,6 +1938,7 @@ def text_route(base: str, page_label: str, size: tuple[float, float], sha: str, 
                                    page=page_label, check="通った", depends=[f"{base}-raw"], question=answered["問い"]))
         return {"状態": "人が打ち込んだ", "問い": answered["問い"], "文字": answered["文字"]}
     query = text_query(base, page_label, size)
+    query.update({"頁": page, "図": page_label, "原本の指紋": sha, "頼った値": [f"{base}-raw"]})
     queries.append(query)
     reply = None
     if text_reader is not None:
@@ -1950,10 +1951,11 @@ def text_route(base: str, page_label: str, size: tuple[float, float], sha: str, 
         query["答え"] = reply
     if text_answer_ok(reply):
         query["状態"] = "答えあり"
-        record = make_record(number, target, reply["見えた文字"].strip(), "仮", "AI", ["D22", "D14"],
+        record = make_record(number, target, reply["見えた文字"].strip(), "仮", "AI:Q5", ["D22", "D14"],
                              f"文字のデータが無いので、文字の所だけ読む役（{TEXT_QUERY_TYPE} の型・照会 {query['番号']}）が"
                              "読んだ（位置は頁全体・確かめ待ち）", page=page_label, check="未", depends=[f"{base}-raw"])
         record["AI の答え"] = reply
+        record["AI の問い"] = {"番号": query["番号"], "型": "Q5", "状態": "人の確認待ち"}
         records.append(record)
         return {"状態": "AI が読んだ（仮）", "照会": query["番号"]}
     if text_reader is not None:
@@ -2582,7 +2584,7 @@ def answer_replacement(inputs: list[tuple[str, bytes]], result: dict[str, Any], 
 
 
 def run_inputs(files: list[tuple[str, bytes]], out_dirs: list[Path | None] | None = None, splitter: str = "0-4c",
-               page_answers: Iterable[dict[str, Any]] = (), **options: Any) -> dict[str, Any]:
+               page_answers: Iterable[dict[str, Any]] = (), roles_for=None, **options: Any) -> dict[str, Any]:
     """入口（0-1〜0-門）: 入力の一式を 1 度で受け付け（同じ指紋は 1 つ）、まとめた後のファイルごとに run_document を流す
     （監査 T-V2-S0c-A 10）。壊れたファイル・JWW は唯一の正を作らず（truth=None）、差し替えの問い（I5）を返す。
     戻り値 {received, items: 入力の順に {file, same_as, result（まとめた物は None）, questions, records}}"""
@@ -2596,8 +2598,9 @@ def run_inputs(files: list[tuple[str, bytes]], out_dirs: list[Path | None] | Non
         entry = received["files"][slot["entry"]]
         own = f"S0-file-{entry['sha256'][:12]}"          # 受付の記録と問いは指紋で引く（同じ名前の別ファイルと混ぜない）
         out_dir = out_dirs[index] if out_dirs else None
+        roles = roles_for(index, entry, content) if roles_for else {}
         result = run_document(name, content, out_dir=out_dir, entry=entry, splitter=splitter,
-                              page_answers=page_answers, **options)
+                              page_answers=page_answers, **{**options, **roles})
         items.append({"file": name, "same_as": None, "result": result,
                       "questions": [q for q in received["questions"] if q.get("番号") == f"Q-{own}"] + result["questions"],
                       "records": [r for r in received["records"] if str(r.get("番号")).startswith(own)] + result["records"]})
@@ -2867,7 +2870,8 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
         upstream["審査役の指摘を計算で確かめた（ありえない所）"] = passed
         upstream["人が直すと答えた審査の指摘（直す待ち）"] = to_fix
         shortfall["審査役の指摘（数で確かめられない・人に聞いている）"] = people
-        if review.get("失敗"):
+        failure_question = review.get("失敗の問いの番号")
+        if review.get("失敗") and states.get(failure_question) != "閉じた":
             shortfall["審査役の答えが得られない（審査なし）"] = 1
         result = gates.outcome(upstream, shortfall)
         gate.update(result)
@@ -2944,7 +2948,7 @@ def _review(reviewer: Callable[[dict[str, Any]], Any], gate: dict[str, Any], fig
               "頁の上の縮尺": f.get("scale_on_page"), "決めた道": f.get("route"), "照らした物": f.get("basis"),
               "後回し": bool(f.get("deferred")), "問い": f.get("question")} for f in figures]
     number = f"Q12-S0-{tag}"
-    answer = gates.ask_reviewer(reviewer, {
+    answer, _attempts = gates.review_attempts(reviewer, {
         "型": "Q12", "番号": number, "役": "審査役", "問い": Q12_PROMPT, "表": table,
         "検算": [{k: f[k] for k in ("何", "行", "数字", "理由")} for f in facts],
         "門の数": {k: gate[k] for k in REVIEW_SHOWN if k in gate}})
@@ -2972,8 +2976,11 @@ def _review(reviewer: Callable[[dict[str, Any]], Any], gate: dict[str, Any], fig
               (("数で通った", "通った"), ("数え直して違う", "通らない"), ("人へ", "未"))}
     review = {"呼んだ": True, "番号": number, "指摘": points, "検算": facts, "失敗": error, **counts}
     if error:
+        q = gates.review_failure_question(number, STAGE, "0-門", f"{where} の{STAGE_NAME}", error)
+        asked.append(q)
+        review["失敗の問いの番号"] = q["番号"]
         rec = make_record(f"S0-{tag}-review-ai", f"{where} の審査役（Q12）", None, "不明", "AI:Q12", ["D38", "D55", "D16"],
-                          f"審査役の答えが得られない（{error}）", page="ファイル全体", check="通らない", question=number)
+                          f"審査役の答えが得られない（{error}）", page="ファイル全体", check="通らない", question=q["番号"])
     else:
         rec = make_record(f"S0-{tag}-review-ai", f"{where} の審査役（Q12）の指摘",
                           [{k: p[k] for k in ("行", "数字", "合わない相手", "確かめ", "当たった検算", "問いの番号")}

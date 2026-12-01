@@ -4,8 +4,8 @@
   python3 run_s1.py <出力の置き場> <名札>=<PDF>=<S0 の唯一の正 .json.gz> [...]
   python3 run_s1.py --ai <出力の置き場> ...   # Q2（判断する役）・Q12（審査役）を実際の AI で呼ぶ（隔離の容器・網あり・
                                              #   キーは env-file・実額は <名札>/ai_calls.json。続けて 2 回失敗で止める）
-  --replay <前の出力の置き場>                # 前の --ai の流しの <名札>/ai_calls.json の Q2 の答えを頁ごとに再生する（AI を呼ばない・
-                                             #   費用 0。確かめの直しの効きを測る。Q12 は表が変わるので再生しない）
+  --mock normal                              # 代役で判断と審査を流す（外部通信なし）。
+  --replay <前の出力の置き場>                 # <名札>/ai_calls.json から、問い番号・資料・指示文が一致する答えを再生する。
   --min-ratio 0.95 --max-open 20             # 出口の門の割合の下限と件数の上限（既定は s1.EXIT_MIN_RATIO・EXIT_MAX_OPEN）
   --synonyms <前の出力の置き場>/<名札>/synonyms.json   # 前の流しで育った辞書（AI の候補・人が確かめた確定）を置き場の
                                              #   辞書に重ねて使う（監査 T-V2-S1-A 9）
@@ -15,15 +15,18 @@
   python3 run_s1.py --confirm <synonyms.json> <図名の言い回し> <役目> [<確かめた人>]   # 人の答えを育った辞書に書き戻す
 頁の大きさと読まない頁（画像だけ）は S0 の唯一の正から取る。出力: <置き場>/<名札>/summary.json・pages.json・
 questions.json・records.jsonl・synonyms.json（育った辞書）・
-no_scale_removed.json（1-3b で縮尺不要を外した図・理由つき）。正解（期待値）は読まない。--ai が無ければ Q2・Q12 は呼ばない。
+no_scale_removed.json（1-3b で縮尺不要を外した図・理由つき）。正解（期待値）は読まない。渡した答え方に応じて Q2・Q12・Q16 の照会を処理する。
 """
-import gzip
+import hashlib
 import json
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 sys.path.insert(0, "/app")
+from src.services.harness_v2 import pipeline  # noqa: E402
+from src.services.harness_v2 import s0_intake as s0  # noqa: E402
 from src.services.harness_v2 import ai_roles  # noqa: E402
 from src.services.harness_v2 import s1_page_roles as s1  # noqa: E402
 from src.services.watches.drawing_words import document_words  # noqa: E402
@@ -44,6 +47,11 @@ def main() -> int:
             i = args.index(flag)
             limits[key] = cast(args[i + 1])
             del args[i:i + 2]
+    mock = None
+    if "--mock" in args:
+        i = args.index("--mock")
+        mock = args[i + 1]
+        del args[i:i + 2]
     replay = None
     if "--replay" in args:
         i = args.index("--replay")
@@ -64,13 +72,13 @@ def main() -> int:
         i = args.index("--who")
         who = args[i + 1]
         del args[i:i + 2]
-    if use_ai and replay:
-        print(json.dumps({"error": "--ai と --replay は一緒に使わない"}, ensure_ascii=False), flush=True)
+    if sum(bool(option) for option in (use_ai, replay, mock)) > 1:
+        print(json.dumps({"error": "--ai、--mock、--replay は一つだけ指定してください"}, ensure_ascii=False), flush=True)
         return 2
     if use_ai:
         from src.services.anthropic_service import AnthropicService
         service = AnthropicService()
-        ledger = ai_roles.AiLedger()   # 流し全体で 1 つ（続けての失敗と実額の上限は案件をまたいで数える）
+        ledger = pipeline.PipelineAI.spend_ledger(ai_roles.AiLedger().cap)   # 流し全体で 1 つ（続けての失敗と実額の上限は案件をまたいで数える）
         service.spend = ledger
         if not service.is_ready:
             print(json.dumps({"error": "AI のキーが無い"}, ensure_ascii=False), flush=True)
@@ -79,55 +87,47 @@ def main() -> int:
     for item in args[1:]:
         label, pdf, truth_path = item.split("=", 2)
         started = time.time()
-        truth = json.loads(gzip.decompress(Path(truth_path).read_bytes()))
+        truth = s0.load_truth(Path(truth_path))
         sha = truth["source_sha256"]
         sizes = {p["page"]: tuple(p["size_pt"]) for p in truth["pages"]}
         skip = [p["page"] for p in truth["pages"] if p.get("unread") or p.get("error")]
-        words = document_words(Path(pdf).read_bytes(), len(truth["pages"]))
+        pdf_bytes = Path(pdf).read_bytes()
+        if hashlib.sha256(pdf_bytes).hexdigest() != sha:
+            raise ValueError("原図と受付の指紋が一致しません")
+        words = document_words(pdf_bytes, len(truth["pages"]))
         words = {p: words.get(p, []) for p in sizes}
-        judge = reviewer = None
-        first_call = 0
+        provider = pipeline.stage_provider(mock, replay / label / "ai_calls.json" if replay else None, source_sha=sha)
         if use_ai:
-            pdf_bytes = Path(pdf).read_bytes()
-            first_call = len(ledger.calls)
-            render = lambda page, data=pdf_bytes: ai_roles.render_pdf_page(data, sizes[page])(page)  # noqa: E731
-            judge = ai_roles.make_judge(service, ledger, render, sizes)
-            reviewer = ai_roles.make_reviewer(service, ledger)
-        elif replay:
-            calls = json.loads((replay / label / "ai_calls.json").read_text(encoding="utf-8"))
-            # 型・頁・試行ごと（前の版の台帳は Q2 の 1 回目だけ。問い直し・読み直しの答えが無ければ「不明」＝人へ）
-            answers = {(c["型"], int(c["頁"]), int(c.get("試行") or 1)): c["答え"] for c in calls
-                       if c.get("型") in ("Q2", "Q11") and c.get("頁") is not None and c.get("成功")}
-            judge = lambda request, answers=answers: answers.get(  # noqa: E731
-                (request.get("型", "Q2"), int(request["頁"]), int(request.get("試行") or 1))) or {
-                "役目": "不明", "図名の文字": "", "根拠": "再生する答えが無い"}
+            async def provider(question, attempt, image, system, user, **options):
+                return await service.analyze_with_prompt(image, system, user, **options)
+        context = (pipeline.PipelineAI(provider, pipeline.page_renderer(pdf_bytes, sizes), sizes,
+                                       ledger=ledger if use_ai else None)
+                   if provider else nullcontext())
         synonyms = s1.merge_synonyms(s1.load_synonyms(), s1.load_synonyms(learned)) if learned else None
-        result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=judge, reviewer=reviewer, synonyms=synonyms,
-                              s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes}, s0_truth=truth,
-                              answers=human.get(label), who=who, **limits)
+        submitted = human.get(label) or {}
+        raw_pages = pipeline._raw_pages(truth, pdf_bytes) if any(a.get("指した") for a in submitted.values()) else None
+        with context as ai:
+            port = ai.for_stage("S1", previous_reviews=pipeline.review_files(S0=Path(truth_path).parent)) if ai else None
+            result = s1.run_pages(Path(pdf).name, sha, words, sizes, skip_pages=skip, judge=port, reviewer=port,
+                                  synonyms=synonyms, s0_numbers={p: f"S0-{sha[:12]}-p{p}-kind" for p in sizes},
+                                  s0_truth=truth, raw_pages=raw_pages, answers=submitted, who=who, **limits)
         target = out / label
         target.mkdir(parents=True, exist_ok=True)
+        if ai:
+            pipeline.save_stage_receipts(target, "S1", ai, result, sha)
         summary = {**result["summary"], "seconds": round(time.time() - started, 1), "s0_truth": Path(truth_path).name}
         if learned:
             summary["synonyms_from"] = str(learned)
         if replay:
             summary["replay"] = str(replay / label / "ai_calls.json")
-        if use_ai:
-            calls = ledger.calls[first_call:]
-            spent = sum(float(c["米ドル"]) for c in calls if c.get("米ドル") is not None)
-            summary["ai"] = {"model": service.model_pro_name, "calls": len(calls),
-                             "ok": sum(1 for c in calls if c["成功"]), "usd": round(spent, 4),
-                             "usd_unknown": sum(1 for c in calls if not c.get("呼ばなかった") and c.get("米ドル") is None),
-                             "stopped": ledger.stopped}
         (target / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "pages.json").write_text(json.dumps(result["pages"], ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         (target / "questions.json").write_text(json.dumps(result["questions"], ensure_ascii=False, indent=1), encoding="utf-8")
         (target / "no_scale_removed.json").write_text(json.dumps(result["no_scale_removed"], ensure_ascii=False, indent=1,
                                                                  default=str), encoding="utf-8")   # 1-3b の出口
         s1.save_synonyms(result["synonyms"], target / "synonyms.json")
-        if use_ai:
-            (target / "ai_calls.json").write_text(json.dumps(ledger.calls[first_call:], ensure_ascii=False, indent=1,
-                                                             default=str), encoding="utf-8")
+        pipeline.save_json(target / "rechecked_figures.json", result.get("図の再検算") or {})
+        pipeline.save_json(target / "gate.json", result["gate"])
         with (target / "records.jsonl").open("w", encoding="utf-8") as handle:
             for record in result["records"]:
                 handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")

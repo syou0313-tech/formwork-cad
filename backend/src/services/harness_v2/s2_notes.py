@@ -8,7 +8,9 @@ from bisect import bisect_right
 from collections import defaultdict
 from typing import Any, Callable, Iterable
 
-from src.services.harness_v2 import ai_roles, s0_intake as s0, s2_grid as grid
+from src.services.harness_v2 import ai_roles
+from src.services.harness_v2 import s0_intake as s0
+from src.services.harness_v2 import s2_grid as grid
 
 HIDDEN = "下に隠れた部材（下がり梁・地中梁など）"
 DEFAULT_LEGEND = {
@@ -32,6 +34,7 @@ NOTE_ROW_GAP_EM = 1.5
 NOTE_WORD_GAP_EM = 2.0
 NOTE_INDENT_EM = 1.0
 _NOTE_BREAK = re.compile(r"^(?:[（(][0-9０-９]+[）)]|[0-9０-９]+[.．、]|[■●◆])")
+_NOTE_WORDING = re.compile(r"特記なき|特記のない|とする|と示す|による|原則|共通|通常|無印|記載なし|[。！？]")
 _NUMBERS = re.compile(r"[+-]?\d[\d,]*(?:\.\d+)?")
 Reader = Callable[[dict[str, Any]], Any]
 
@@ -68,16 +71,16 @@ def _ask(qid: str, source: dict[str, Any], judge: Reader | None,
                 "読み直し": True, "見せる物": "範囲を広げた図と元の文字",
                 "資料": {**request["資料"], **source.get("読み直し資料", {})},
             }
-            for trial in (1, 2):
+            for trial in ((1,) if getattr(judge, "checks_shape", False) else (1, 2)):
                 try:
                     answer = judge({**draft, "試行": trial})
                 except Exception as exc:  # 回答の失敗も記録して人に聞く。
                     reason = f"判断役の回答なし（{type(exc).__name__}）"
-                    attempts.append({"型": kind, "試行": trial, "答え": None, "理由": reason})
+                    attempts.append({"型": kind, "番号": draft["番号"], "試行": trial, "答え": None, "理由": reason})
                     return {"答え": None, "試行": attempts, "理由": reason, "型": kind}
                 broken = ai_roles.shape_problem(qid, answer)
                 reason = broken or check(answer)
-                attempts.append({"型": kind, "試行": trial, "答え": answer, "理由": reason})
+                attempts.append({"型": kind, "番号": draft["番号"], "試行": trial, "答え": answer, "理由": reason})
                 if not broken:
                     break
             if not reason or broken:
@@ -175,7 +178,7 @@ def read_legend(samples, observations, symbols: set[str], judge: Reader | None =
         kind = _legend_label(" ".join(sample.get("文字", ())))
         if kind in SUPPORT_LEGEND_TYPES and sample.get("色") and sample.get("棟") is not None:
             row = _record({**sample, "番号": f"{sample['番号']}-support"}, "2-11",
-                          {"種類": kind, "色": sample["色"], "棟": sample["棟"]},
+                          {"種類": kind, "描き方": "塗りつぶし", "色": sample["色"], "棟": sample["棟"]},
                           "確定", "凡例の塗りと支えの名称を照合した")
             supports.append(row)
     records.extend(supports)
@@ -185,15 +188,15 @@ def read_legend(samples, observations, symbols: set[str], judge: Reader | None =
 
 def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
     rows = answer["決まり"]
-    if not all(row["原文"] == source["原文"] for row in rows):
+    if not rows or not all(row["原文"] and row["原文"] in source["原文"] for row in rows):
         return "原文が図面の文字と一字一句合わない"
     if any(row["種類"] == "不明" for row in rows):
         return "読み方が一つに決まらない"
     dimensions = source.get("照合寸法_mm")
     if source.get("近くにある寸法線") and not dimensions:
         return "近くの寸法線が同じ部材の面を指す根拠がない"
-    written = {float(t.replace(",", "")) for t in _NUMBERS.findall(_literal(source["原文"]))}
     for row in rows:
+        written = {float(t.replace(",", "")) for t in _NUMBERS.findall(_literal(row["原文"]))}
         content = row["中身"]
         unit, value = content["単位"], content["値"]
         token = _NUMBERS.fullmatch(value)
@@ -228,6 +231,10 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                 state = "仮"
                 dimensions.append({**value, "記録番号": f"{source['番号']}-{step}"})
                 outcome = "S3"
+            elif standard and value is None and not (source.get("段落") or _NOTE_WORDING.search(original)):
+                value = {"原文": original, "行き先": "8-2b", "後で決める": "標準図の文字・数を参考として残した",
+                         "候補の寸法_mm": written, "対象の図": source.get("図")}
+                state, outcome = "仮", "8-2b"
             elif value is None:
                 trace = _ask("Q13", source, judge, lambda answer: _note_check(source, answer))
                 answer = trace["答え"]
@@ -263,7 +270,7 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
             number = f"{source['番号']}-{step}"
             if outcome in ("決まり", "決まりの候補"):
                 for row in value if isinstance(value, list) else [value]:
-                    entry = {"種類": "注記", "言い回し": original, "照らし方": "完全一致", "意味": row, "状態": state,
+                    entry = {"種類": "注記", "言い回し": row.get("原文", original) if isinstance(row, dict) else original, "照らし方": "完全一致", "意味": row, "状態": state,
                              "根拠の記録": number, "流し直す範囲": "この決まりに頼る部材", "続き": "2-12"}
                     (candidates if state == "仮" else ledger).append(entry)
             if standard:
@@ -323,9 +330,12 @@ def collect_lines(items):
                 words = sorted((w for w in raw.words if w["bbox"][0] >= box[2] and w["bbox"][1] <= y <= w["bbox"][3]),
                                key=lambda w: w["bbox"][0])
                 if words:
+                    evidence_box = s0._union([box, *(w["bbox"] for w in words)])
                     samples.append({"番号": f"{number}-legend-{sid}", "頁": page, "種類": kind,
-                                    "文字": [w["text"] for w in words], "範囲_紙pt": box,
-                                    "色": colors.get(sid), "棟": item.get("棟")})
+                                    "文字": [w["text"] for w in words], "範囲_紙pt": evidence_box,
+                                    "色": colors.get(sid), "棟": item.get("棟"), "図": number,
+                                    "線の端点_紙pt": [[raw.segments[int(sid)][:2], raw.segments[int(sid)][2:4]]]
+                                    if sid.isdecimal() else []})
             continue
         by_axis = defaultdict(list)
         for i, line in enumerate(raw.segments):
@@ -334,7 +344,7 @@ def collect_lines(items):
             kind = _line_kind(raw, i, line)
             if kind == "二点鎖線":
                 observations.append({"番号": f"{number}-line-{i}", "頁": page, "種類": kind,
-                                     "線": [i], "範囲_紙pt": _point_box((line[:2], line[2:4])),
+                                     "図": number, "線": [i], "線の端点_紙pt": [[line[:2], line[2:4]]], "範囲_紙pt": _point_box((line[:2], line[2:4])),
                                      "文字": [], "2本線": False})
             if kind != "破線":
                 continue
@@ -368,7 +378,7 @@ def collect_lines(items):
                     dx, dy = [(hi - lo) * ai_roles.REREAD_CROP_MARGIN for lo, hi in zip(box[:2], box[2:])]
                     wide = [box[0] - dx, box[1] - dy, box[2] + dx, box[3] + dy]
                     observations.append({"番号": f"{number}-pair-{i}-{idx}", "頁": page, "種類": "破線",
-                                         "線": [i, idx], "範囲_紙pt": box, "文字": words, "2本線": True,
+                                         "図": number, "線": [i, idx], "線の端点_紙pt": [[raw.segments[j][:2], raw.segments[j][2:4]] for j in (i, idx)], "範囲_紙pt": box, "文字": words, "2本線": True,
                                          "読み直し資料": {"範囲_紙pt": wide,
                                                           "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}})
     return samples, observations
@@ -454,9 +464,15 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                        or (region.get("block_kind") == "文字だけ" and page_roles.get(page["page"]) == "特記仕様"))
             first = shelf_by_id.get(region.get("棚"), {}).get("最初の読み") or {}
             raw = grid.figure_raw(region)
-            words = raw.words if is_standard else note_paragraphs(raw.words)
             paired = s0.dimension_pairs(raw) if is_standard or is_note or role in ("床伏図・梁伏図", "基礎伏図") else []
             written_dims = {tuple(p["text_bbox"]): p["value"] for p in paired}
+            if is_standard:
+                # 寸法は升目の原文のまま保持し、文章だけ隣接する行を一つにする。
+                dimensions = [w for w in raw.words if tuple(w["bbox"]) in written_dims]
+                words = note_paragraphs([w for w in raw.words if tuple(w["bbox"]) not in written_dims])
+                words = [*words, *dimensions]
+            else:
+                words = note_paragraphs(raw.words)
             if not is_standard and (is_note or role in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")
                                     or page_roles.get(page["page"]) in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")):
                 height_texts.extend((word["text"], label, number) for word in words)
@@ -464,6 +480,12 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                 text = word["text"]
                 source = {"番号": f"{number}-text-{i}", "頁": label, "原文": text,
                           "範囲_紙pt": word["bbox"], "棚": region.get("棚"), "図": number, "棟": roles.get(number, {}).get("棟")}
+                if (is_standard and _NOTE_WORDING.search(text)) or (not is_standard and (is_note or _NOTE_WORDING.search(text))):
+                    x0, y0, x1, y1 = word["bbox"]
+                    dx, dy = (x1 - x0) * ai_roles.REREAD_CROP_MARGIN, (y1 - y0) * ai_roles.REREAD_CROP_MARGIN
+                    wide = [x0 - dx, y0 - dy, x1 + dx, y1 + dy]
+                    source["読み直し資料"] = {"範囲_紙pt": wide,
+                                               "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}
                 if is_standard:
                     dim = written_dims.get(tuple(word["bbox"]))
                     same = text if isinstance(first, dict) and text in first.get("数", []) else None
@@ -473,8 +495,9 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same,
                                       "適用の根拠": description if STANDARD_RULES.search(description) else None,
                                       "対象外の根拠": description if IRRELEVANT.search(description) else None,
-                                      "出どころが別か": False})
-                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による|原則|共通|通常|無印|記載なし", text)) and text.strip():
+                                      "出どころが別か": False, "標準図": True,
+                                      "段落": dim is None and bool(_NOTE_WORDING.search(text))})
+                elif (is_note or _NOTE_WORDING.search(text)) and text.strip():
                     source["注記の範囲"] = is_note
                     source["既定の候補"] = bool(re.search(r"無印|記載なし", text))
                     reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
@@ -485,12 +508,8 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                                 {"原文の範囲_紙pt": p["text_bbox"], "線_紙pt": p.get("line"), "寸法_mm": p["value"]}
                                 for p in related
                             ]
-                    x0, y0, x1, y1 = word["bbox"]
-                    dx, dy = (x1 - x0) * ai_roles.REREAD_CROP_MARGIN, (y1 - y0) * ai_roles.REREAD_CROP_MARGIN
-                    wide = [x0 - dx, y0 - dy, x1 + dx, y1 + dy]
-                    source["読み直し資料"] = {"範囲_紙pt": wide,
-                                               "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}
                     if reference:
                         source["照合寸法_mm"] = reference
+                    source["記録番号"] = f"{source['番号']}-2-11b"
                     annotations.append(source)
     return {"annotations": annotations, "standards": standards, "height_texts": height_texts}

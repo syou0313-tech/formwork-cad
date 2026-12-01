@@ -323,6 +323,16 @@ def _apply_meaning_answers(result, answers):
         _change_record(result["records"], q, {**original, "意味": value})
 
 
+def list_note_meanings(notes_result):
+    """人が本文全体を対象外と確認した時だけリストの照会を省く。"""
+    return [
+        {**row, "意味": {"対象外": True}}
+        for row in notes_result.get("確定した辞書", ())
+        if isinstance(row["意味"], list) and row["意味"]
+        and all(rule.get("種類") == "関係しない" for rule in row["意味"])
+    ]
+
+
 def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_questions=(), members=(),
                    zone_answer=None, reader=None, judge=None, reviewer=None, symbols=(), min_ratio=gates.EXIT_MIN_RATIO,
                    max_open=gates.EXIT_MAX_OPEN, raw_pages=None, answers=None, previous_gate=None):
@@ -511,7 +521,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             "部材の工区": assigned, "注記の原文": source["annotations"], "工区の候補": proposed,
             "頁の図": normalized_pages, "AI の問い": s1.ai_question_ledger(records, questions),
             "工区の回答": zone_result, "範囲": ranges, "図の土台": held, "斜めの通り芯": inclined, "高さ": heights, "凡例": legend,
-            "注記": annotations, "審査": review, "縮尺": scale_results, "支えの凡例": legend["支えの凡例"]}
+            "注記": annotations, "リストの注記の辞書": list_note_meanings(annotations), "審査": review, "縮尺": scale_results, "支えの凡例": legend["支えの凡例"]}
 
 
 def support_grid(handoff: dict[str, Any]) -> list[dict[str, Any]]:

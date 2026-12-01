@@ -85,6 +85,36 @@ def i6_answer(chosen: Any, reason: Any, who: str) -> dict[str, Any]:
     return {"選んだ": chosen, "理由": text, "答えた人": who}
 
 
+def review_question(number, stage, step, target, reason):
+    """審査ができない時に残す、答え待ちで後段を止めない I6。"""
+    return {"番号": number, "段": stage, "手": step, "種類": "審査", "対象": target,
+            "問い": "審査の資料と記録を確かめてください", "理由": reason,
+            "候補": list(I6_CHOICES), "止める範囲": "", "状態": "開いている", "答え": None,
+            "入力の型": "I6", "受ける形": {"選んだ": list(I6_CHOICES), "理由": "空でない理由"}}
+
+
+def review_failure_question(source, stage, step, target, reason):
+    q = review_question(f"{source}-human", stage, step, target, reason)
+    q["前の問い"] = source
+    return q
+
+
+def take_review_answer(question, answers):
+    submitted = answers.get(question["番号"])
+    if not isinstance(submitted, dict):
+        return
+    try:
+        answer = i6_answer(submitted.get("選んだ"), submitted.get("理由"), submitted.get("答えた人", "人"))
+    except ValueError as error:
+        question["受けなかった答え"] = str(error)
+        return
+    question.update({"答え": answer, "状態": "直す待ち" if answer["選んだ"] == "直す" else "閉じた"})
+
+
+def count_pending_reviews(questions):
+    return sum(q["状態"] in ("開いている", "直す待ち") for q in questions)
+
+
 def management_question(number: str, stage: str, target: str, gate: dict[str, Any]) -> dict[str, Any] | None:
     """門で止まった段の、管理（翔さん）宛ての I6 の問い（inputs.json の I6「門で止まった段は翔さん（管理）宛て」）。
     進めない時だけ作る。答えの形は「直す（どこを）」／「このままでよい（理由）」で、理由の欄は空を受けない"""

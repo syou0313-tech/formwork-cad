@@ -22,7 +22,23 @@ def main():
     parser.add_argument("truth", type=Path)
     parser.add_argument("s1", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--pdf", type=Path)
+    parser.add_argument("--answers", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--mock", choices=("normal", "malformed", "unknown"))
+    source.add_argument("--replay", type=Path)
     args = parser.parse_args()
+    if args.pdf:
+        import runpy
+        stage_command = Path(__file__).resolve().parents[1] / "harness-v2-s3" / "run_stage.py"
+        forwarded = ["foundation", str(args.pdf), str(args.truth), str(args.s1), str(args.output)]
+        for key in ("mock", "replay", "answers"):
+            if value := getattr(args, key):
+                forwarded += [f"--{key}", str(value)]
+        sys.argv = [str(stage_command), *forwarded]
+        runpy.run_path(str(stage_command), run_name="__main__")
+    if args.mock or args.replay or args.answers:
+        parser.error("答えを渡す場合は --pdf に原図を指定してください")
     truth = s0_intake.load_truth(args.truth)
     s0_records = records_in(args.truth.parent)
     s1_records = records_in(args.s1)

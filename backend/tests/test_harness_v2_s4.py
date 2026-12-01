@@ -168,7 +168,53 @@ def test_review_unverified_claim_creates_typed_question_without_changing_values(
     assert result["gate"][stage.EXIT] == [1, 1]
     assert result["gate"]["AI に聞いた回数"] == 1
     assert result["questions"][0]["入力の型"] == "I6"
+    assert result["gate"]["門"] == gates.PROVISIONAL
 
+
+def test_4_0_continues_after_an_open_review_and_stops_on_confirmed_upstream_error():
+    def run(review_gate):
+        return stage.run_floors(
+            [{"床の階": "1階"}],
+            lambda *_: {"状態": "済"},
+            continuation=lambda *_: {"状態": "済"},
+            category_review=lambda *_: {"状態": "待ち", "questions": [
+                {"入力の型": "I6", "状態": "開いている"}
+            ], **review_gate},
+        )[0]["区分別"]
+
+    provisional = run(gates.outcome({}, {"審査の確認待ち": 1}))
+    assert [row["区分"] for row in provisional] == ["柱", "梁", "床", "壁", "階段", "その他"]
+    assert provisional[0]["状態"] == "仮"
+    assert provisional[0]["区分の審査"]["questions"][0]["状態"] == "開いている"
+    blocked = run(gates.outcome({"断面が食い違う": 1}, {}))
+    assert [row["区分"] for row in blocked] == ["柱"]
+    assert blocked[0]["状態"] == "待ち"
+
+
+def test_4_gate_records_i6_when_reviewer_cannot_answer():
+    result = stage.run_stage(*fixture(), reviewer=lambda _: {"失敗": "審査の資料が足りない"})
+    [question] = result["questions"]
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    review = next(row for row in result["records"] if row["番号"] == "S4-review")
+    assert review["問いの番号"] == question["番号"]
+    assert result["gate"]["門"] == gates.PROVISIONAL
+
+
+def test_4_gate_keeps_an_open_category_review_in_the_saved_questions():
+    def review(job, part, result):
+        if part == "柱":
+            question = gates.review_failure_question("区分の審査", "S4", "4-0", part, "資料不足")
+            return {"状態": "待ち", "questions": [question]}
+        return {}
+
+    result = stage.run_stage(
+        *fixture(), continuation=lambda *_: {"状態": "済"}, category_review=review,
+        reviewer=lambda _: {"ありえない": []},
+    )
+    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert ["区分の審査の確認待ち", 1] in [list(row) for row in result["gate"]["後で詰める"]]
+    [question] = result["questions"]
+    assert question["番号"] == "区分の審査-human" and question["状態"] == "開いている"
 
 def test_4_0_does_not_start_next_category_until_continuation_and_review_have_passed():
     events = []
@@ -183,7 +229,7 @@ def test_4_0_does_not_start_next_category_until_continuation_and_review_have_pas
 
     def review(job, part, result):
         events.append(("区分の審査", part))
-        return {"状態": "待ち"} if part == "梁" else {}
+        return gates.outcome({"断面が食い違う": 1}, {}) if part == "梁" else {}
 
     stage.run_floors([{"床の階": "1階"}], read, continuation=following, category_review=review)
     assert events == [(step, part) for part in ("柱", "梁") for step in ("読取", "配置・形・高さ", "区分の審査")]

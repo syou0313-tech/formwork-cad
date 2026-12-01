@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from . import ai_roles, s0_intake, s2_levels
+from . import ai_roles, gates, s0_intake, s2_levels
 from .question_payload import (
     Crop,
     Question,
@@ -21,6 +21,7 @@ from .question_payload import (
     fits,
     is_unknown,
     make_image,
+    normalize_list_answer,
     prompts,
     shape_problem,
 )
@@ -141,6 +142,10 @@ class QuestionLedger(ai_roles.AiLedger):
                 for k, v in result.items()
                 if k not in {"success", "raw_response", "model_used", "model_fallback"}
             }
+            normalized = normalize_list_answer(q.base, answer)
+            if normalized != answer:
+                entry["原文"] = result.get("raw_response") or json.dumps(answer, ensure_ascii=False)
+                answer = normalized
             problem = shape_problem(q, answer, schema)
             if not problem:
                 self.failures_in_row = 0
@@ -217,6 +222,11 @@ def _position(q):
 
 def _human(q, number, reason, options, *, input_type=None):
     stage, step, input_kind, _ = STEPS[q.qid]
+    if q.base == "Q12":
+        item = gates.review_question(number, q.stage or stage, q.step or step, q.target, reason)
+        if options:
+            item["指摘"] = options[0]
+        return item
     result = s0_intake.question(
         number,
         ai_roles.spec(q.qid)["name"],

@@ -1264,6 +1264,8 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
         shortfall[f"役目の決まらない頁（決まった割合 {ratio:.1%} が {min_ratio:.0%} 未満・人に聞いている）"] = total - decided
     if provisional + ask + len(hand) > max_open:
         shortfall[f"仮・人に聞く・手拾いが {max_open} を超える"] = provisional + ask + len(hand)
+    if other_open.get("審査"):
+        shortfall["審査の確認待ち"] = other_open["審査"]
     result = gates.outcome(upstream, shortfall)
     reason = (f"行き先の決まった頁 {decided}／{total}（{ratio:.1%}）・図名のある頁 {named}・仮 {provisional}・人に聞く {ask}"
               f"（役目 {role_less}・ほかの問い {sum(other_open.values())}）・手拾い {len(hand)}・行き先の無い頁 {len(nowhere)}"
@@ -2369,6 +2371,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             return {"図名": typed, "役目": row["役目"]}
 
         if take_answer(q, answers, who, sizes, ledger, take_role):
+            row["役目の答え"] = q["番号"]
             questions.append(q)
             records.append(answer_record(q, label, who, ledger["受けた"][number]["影響"]))
     # 1-6: 辞書に無い・食い違う頁は Q2（判断する役）。答えは図番の並びと照らす。読む頁だけ（古い版・版の答え待ちは呼ばない）
@@ -2486,7 +2489,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                   depends=[f"{base}-title"] + ([version_question[row["page"]]] if row["版の保留"] else []),
                                   question=(row.get("Q2 の番号") if row["役目の出どころ"] == "AI:Q2"
                                             else next((t["番号"] for t in row.get("Q2 の試行") or [] if t["型"] == "Q11"), None)
-                                            if row["役目の出どころ"] == "AI:Q11" else version_question.get(row["page"])),
+                                            if row["役目の出どころ"] == "AI:Q11"
+                                            else row.get("役目の答え") or version_question.get(row["page"])),
                                   ai_answer=ai_answer, bbox_pt=bbox))
             continue
         if not row["使う"] and not row["版の保留"]:
@@ -2586,7 +2590,11 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                 open_numbers = {q["番号"] for q in skipped["questions"] if q["状態"] == "開いている"}
                 questions.extend(skipped["questions"])
                 applied = {f["s0"] for f in row["図"]}
-                records.extend(r for r in skipped["records"] if r["番号"].removesuffix("-noscale") not in applied)
+                role_ref = f"S1-{tag}-p{row['page']}-role"
+                for record_row in skipped["records"]:
+                    if record_row["番号"].removesuffix("-noscale") not in applied:
+                        record_row["頼った値"] = list(dict.fromkeys([*record_row["頼った値"], role_ref]))
+                        records.append(record_row)
                 no_scale_held.extend(held for held in skipped["held"] if held["問いの番号"] in open_numbers)
                 continue
             figure_counts["外したキープラン"] += sum(1 for b in page_truth.get("blocks") or [] if b.get("block_kind") == "キープラン")
@@ -2598,6 +2606,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             row["流し直し待ち"] = list(split.get("流し直し待ち") or [])
             row["図"] = split["figures"]
             questions.extend(split["questions"])
+            role_ref = f"S1-{tag}-p{row['page']}-role"
+            for record_row in split["records"]:
+                record_row["頼った値"] = list(dict.fromkeys([*record_row["頼った値"], role_ref]))
             records.extend(split["records"])
             figure_counts["境目を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-split"))
             figure_counts["題の無い図を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-untitled"))
@@ -2705,9 +2716,11 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                 questions.append(q)
         if review_error:
             # 審査役が答えなかった（AI の失敗・止めた）。審査が無かった事を捨てずに記録に残す（D16）
+            q = gates.review_failure_question(review_number, STAGE, "1-7", f"{name} の頁の役目", review_error)
+            questions.append(q)
             records.append(record(f"S1-{tag}-review-ai", f"{name} の審査役（Q12）", None, "不明", "AI:Q12", ["D38", "D16"],
                                   f"審査役の答えが得られない（{review_error}）", f"{name}（全体）", check="通らない",
-                                  question=review_number, ai_answer=answer))
+                                  question=q["番号"], ai_answer=answer))
         else:
             # 審査役の答えと、指摘ごとのプログラムの確かめを結ぶ（監査 T-V2-S1-A 11）
             unchecked = sum(1 for p in review_ai if p["確かめ"] == "未")

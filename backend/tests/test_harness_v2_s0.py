@@ -861,6 +861,9 @@ def test_s0_reviewer_failure_is_recorded_and_does_not_pass_silently():
     clean = [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}]
     gate = s0.exit_gate(clean, reviewer=broken, tag="abc")
     assert "切れた" in gate["審査"]["失敗"] and gate["門"] == "仮で進める"
+    [question] = gate["審査の問い"]
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    assert gate["審査"]["指摘"] == []
     rec = next(r for r in gate["審査の記録"] if r["番号"] == "S0-abc-review-ai")
     assert rec["状態"] == "不明" and rec["確かめ"] == "通らない"
     assert s0.exit_gate(clean, reviewer=lambda r: "ok", tag="abc")["審査"]["失敗"]
@@ -1511,7 +1514,7 @@ def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(
     assert len(seen) == 1 and seen[0]["型"] == "Q5" and result["summary"]["ai_calls"] == 1
     assert not [q for q in result["questions"] if q["種類"] == s0.TEXT_KIND]
     record = next(r for r in result["records"] if r["番号"].endswith("-text"))
-    assert record["状態"] == "仮" and record["出どころ"] == "AI" and record["値"] == "1階伏図"
+    assert record["状態"] == "仮" and record["出どころ"] == "AI:Q5" and record["値"] == "1階伏図"
     assert record["AI の答え"]["根拠"] == "左下の題"
     broken = s0.run_document("lines.pdf", content, out_dir=tmp_path / "b",
                              text_reader=lambda query: {"見えた文字": "", "根拠": ""})

@@ -1259,37 +1259,26 @@ def _review(reviewer, table, gate, facts, answers):
             choices=gates.I6_CHOICES,
         )
         q["受ける形"] = {"選んだ": list(gates.I6_CHOICES), "理由": "空は受けない"}
-        supplied = answers.get(q["番号"])
-        if isinstance(supplied, dict):
-            try:
-                selected = gates.i6_answer(supplied.get("選んだ"), supplied.get("理由"), "人")
-                q.update(
-                    {
-                        "答え": selected,
-                        "状態": "閉じた" if selected["選んだ"] == "このままでよい" else "直す待ち",
-                    }
-                )
-            except ValueError as err:
-                q["受けなかった答え"] = str(err)
         questions.append(q)
         items.append({**issue, "確かめ": "未", "問いの番号": q["番号"]})
-    state = (
-        "不明"
-        if answer.get("失敗")
-        else "仮"
-        if any(q["状態"] != "閉じた" for q in questions)
-        else "確定"
-    )
+    failure = answer.get("失敗")
+    failure_question = None
+    if failure:
+        failure_question = gates.review_failure_question(request["番号"], "S5", "5-門", "支え", failure)
+        questions.append(failure_question)
+    for q in questions:
+        gates.take_review_answer(q, answers)
+    state = "不明" if failure else "仮" if gates.count_pending_reviews(questions) else "確定"
     row = record(
         "S5-review",
         "支えの出口の審査",
         items,
         state,
         "AI:Q12",
-        answer.get("失敗") or "審査の指摘とプログラムの検算を照合した",
+        failure or "審査の指摘とプログラムの検算を照合した",
         {},
         refs=[r["行"] for r in table],
-        question=request["番号"],
+        question=failure_question["番号"] if failure_question else request["番号"],
         decisions=("D6", "D16", "D38", "D54"),
     )
     row.update({"AI の答え": attempts[-1], "AI の試行": attempts})
@@ -1475,8 +1464,9 @@ def run_stage(
     questions.extend(issues)
     if review:
         records.append(review)
-    if not review or review["状態"] != "確定":
-        pending["審査の確認待ち"] += 1
+    if not review:
+        pending["審査の回答が未測定"] += 1
+    pending["審査の確認待ち"] += gates.count_pending_reviews(issues)
     gate, facts = exit_gate(
         beam_rows, records, questions, upstream, ai_count=ai_count + calls, **options
     )
