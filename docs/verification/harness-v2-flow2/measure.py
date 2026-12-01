@@ -1,4 +1,4 @@
-"""断面・符号段の保存記録から件数だけを数える。"""
+"""読取段の保存記録から件数だけを数える。"""
 
 import argparse
 import json
@@ -27,7 +27,7 @@ def question_counts(rows):
     opened = active_questions(rows)
     counts = defaultdict(Counter)
     for q in opened:
-        page = page_number(q.get("頁") or q.get("見せる図", {}).get("頁"))
+        page = page_number(q.get("頁番号") or q.get("頁") or q.get("見せる図", {}).get("頁"))
         counts[page if page is not None else "棟全体"][q["理由"]] += 1
     return {
         "件数": len(opened),
@@ -55,11 +55,26 @@ def list_counts(result):
     )
     pending = dict(result["gate"]["後で詰める"])
     cells = [q for q in questions.values() if q.get("型") == "Q5"]
+    grids = defaultdict(list)
+    for r in result["records"]:
+        box = r["根拠の位置"]
+        if r["対象"] == "表の升目" and r["値"] and box.get("頁番号"):
+            grids[box["頁番号"]].append({
+                "状態": r["状態"],
+                "行": r["値"]["行"],
+                "列": r["値"]["列"],
+                "根拠": [n for n in r["頼った値"] if n.endswith("-split")],
+            })
     return {
         "門": result["gate"]["門"],
         "後で詰める": pending,
         "断面が決まった符号": [sum(r["状態"] == "確定" for r in links), len(links)],
         "断面台帳の状態": dict(Counter(r["状態"] for r in sections)),
+        "階別の断面台帳の状態": dict(Counter(r["状態"] for r in sections if r["値"].get("階"))),
+        "部材の候補から外した通り芯の文字": sum(
+            r["対象"] == "部材の候補から外した通り芯の文字" for r in result["records"]
+        ),
+        "表の升目": dict(grids),
         "断面台帳の未確定理由": dict(Counter(r["理由"] for r in sections if r["状態"] != "確定")),
         "断面照合の未確定理由": dict(blocked),
         "断面照合で人の答え待ちの符号": open_links,
@@ -108,9 +123,33 @@ def symbol_counts(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    directory = parser.parse_args().directory
-    print(json.dumps({"リスト": list_counts(read(directory, "S3.json")),
-                      "符号": symbol_counts(read(directory, "S4.json"))}, ensure_ascii=False, indent=2))
+    parser.add_argument("--all-stages", action="store_true", help="受付から部材の形までの終了値と問を数える")
+    args = parser.parse_args()
+    directory = args.directory
+    results = {}
+    if args.all_stages:
+        results["各段"] = {}
+        for stage in (f"S{index}" for index in range(7)):
+            data = read(directory, f"{stage}.json")
+            result = {
+                "終了値": int((directory / f"{stage}.status").read_text()),
+                "門": data["gate"]["門"],
+                "手拾い": data["gate"].get("手拾い", 0),
+                "人への問い": question_counts(
+                    [q for q in data["questions"] if q.get("型") != "Q5"]
+                ),
+            }
+            results["各段"][stage] = result
+            if stage == "S2":
+                result["土台を渡した図"] = len(data["図の土台"]["渡す図"])
+            elif stage == "S3":
+                results["リスト"] = list_counts(data)
+            elif stage == "S4":
+                results["符号"] = symbol_counts(data)
+    else:
+        results["リスト"] = list_counts(read(directory, "S3.json"))
+        results["符号"] = symbol_counts(read(directory, "S4.json"))
+    print(json.dumps(results, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

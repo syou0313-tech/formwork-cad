@@ -217,7 +217,7 @@ def test_separate_end_sections_with_unknown_clear_span_stay_provisional():
     assert section["確かめ"] == "未"
 
 
-def test_nonlist_page_reads_only_a_list_figure_allowed_by_page_roles():
+def test_nonlist_page_keeps_a_local_list_provisional_until_its_role_is_confirmed():
     raw = page([["符号", "幅×せい"], ["G1", "300×500"]])
     truth = {"source_sha256": "fixture", "pages": [{"page": 1}]}
     roles = [
@@ -236,9 +236,14 @@ def test_nonlist_page_reads_only_a_list_figure_allowed_by_page_roles():
             ],
         }
     ]
-    assert s3.run_lists(truth, roles, {1: raw})["pages"] == []
+    held = s3.run_lists(truth, roles, {1: raw})
+    assert held["pages"][0]["tables"] == 1
+    assert [section["状態"] for section in held["sections"]] == ["仮"]
+    assert held["sections"][0]["問いの番号"] == "Q1"
     roles[0]["図"][0].update({"読む": True, "答え待ち": None})
-    assert s3.run_lists(truth, roles, {1: raw})["pages"][0]["tables"] == 1
+    confirmed = s3.run_lists(truth, roles, {1: raw})
+    assert confirmed["pages"][0]["tables"] == 1
+    assert [section["状態"] for section in confirmed["sections"]] == ["確定"]
 
 
 def test_missing_explicit_end_cell_cannot_inherit_a_common_dimension():
