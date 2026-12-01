@@ -1986,16 +1986,8 @@ def _ask_judge(judge: Callable[[dict[str, Any]], dict[str, Any]], request: dict[
 
 def _ask_reviewer(reviewer: Callable[[dict[str, Any]], dict[str, Any]], request: dict[str, Any]) -> dict[str, Any]:
     """reviewer を呼ぶ。例外・辞書でない答え・並びでない指摘は流しを止めず「失敗」の答えにし、不明の記録へつなぐ
-    （判断する役の _ask_judge と同じ扱い・after.json ①・D16・監査 T-V2-S0c-A 6）"""
-    try:
-        answer = reviewer(request)
-    except Exception as exc:  # noqa: BLE001
-        return {"ありえない": [], "失敗": f"審査役を呼べない（{type(exc).__name__}: {exc}）"}
-    if not isinstance(answer, dict):
-        return {"ありえない": [], "失敗": "審査役の答えが辞書でない", "受けた答え": answer}
-    if not answer.get("失敗") and not isinstance(answer.get("ありえない", []), list):
-        return {"ありえない": [], "失敗": "審査役の答えの「ありえない」が並びでない", "受けた答え": answer}
-    return answer
+    （判断する役の _ask_judge と同じ扱い・after.json ①・D16・監査 T-V2-S0c-A 6）。S0 の 0-門 と同じ gates.ask_reviewer"""
+    return gates.ask_reviewer(reviewer, request)
 
 
 def _q2_verdict(row: dict[str, Any], answer: dict[str, Any], known: list[dict[str, Any]],

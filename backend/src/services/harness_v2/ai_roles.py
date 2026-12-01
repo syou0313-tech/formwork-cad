@@ -316,8 +316,9 @@ def make_judge(service: Any, ledger: AiLedger, render: Callable[[int], Image.Ima
 
 
 def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役目",
-                  use_pro: bool = True) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """S1 の 1-7 の reviewer（Q12）。表と門の数を文字だけで送る（画像は見せない）"""
+                  use_pro: bool = True, row_label: str = "1 行 1 頁") -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """S1 の 1-7 の reviewer（Q12）。表と門の数を文字だけで送る（画像は見せない）。S0 の 0-門 は
+    stage_name="受付と実寸化"・row_label="1 行 1 図"（s0_intake.exit_gate が同じ型の request を渡す）"""
     q = spec("Q12")
     system = system_prompt("審査役")
     prompt = q["prompt"].replace("{段の名前}", stage_name)
@@ -328,7 +329,7 @@ def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役�
     def reviewer(request: dict[str, Any]) -> dict[str, Any]:
         user = "\n".join([
             body,
-            "表（1 行 1 頁）:",
+            f"表（{row_label}）:",
             json.dumps(request.get("表") or [], ensure_ascii=False),
             "出口の門の数:",
             json.dumps(request.get("門の数") or {}, ensure_ascii=False),

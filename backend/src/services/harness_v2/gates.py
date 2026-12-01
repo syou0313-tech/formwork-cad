@@ -44,6 +44,30 @@ def later_line(gate: dict[str, Any]) -> str:
     return "・".join(f"{k} {v}" for k, v in items) if items else "なし"
 
 
+def ask_reviewer(reviewer: Any, request: dict[str, Any]) -> dict[str, Any]:
+    """審査役（Q12）を呼ぶ。例外・辞書でない答え・並びでない指摘は流しを止めず「失敗」の答えにし、不明の記録へつなぐ
+    （after.json ①・D16）。どの段の審査もここを通す"""
+    try:
+        answer = reviewer(request)
+    except Exception as exc:  # noqa: BLE001
+        return {"ありえない": [], "失敗": f"審査役を呼べない（{type(exc).__name__}: {exc}）"}
+    if not isinstance(answer, dict):
+        return {"ありえない": [], "失敗": "審査役の答えが辞書でない", "受けた答え": answer}
+    if not answer.get("失敗") and not isinstance(answer.get("ありえない", []), list):
+        return {"ありえない": [], "失敗": "審査役の答えの「ありえない」が並びでない", "受けた答え": answer}
+    return answer
+
+
+def i6_answer(chosen: Any, reason: Any, who: str) -> dict[str, Any]:
+    """I6（指摘を確かめる・inputs.json）の答えの形を確かめる: 「直す」／「このままでよい」の 2 つと、空でない理由"""
+    if chosen not in I6_CHOICES:
+        raise ValueError(f"選べるのは {I6_CHOICES}: {chosen}")
+    text = str(reason or "").strip()
+    if not text:
+        raise ValueError("理由の欄が空（I6 は理由を受けてから閉じる。直す時は、どこを直すか）")
+    return {"選んだ": chosen, "理由": text, "答えた人": who}
+
+
 def management_question(number: str, stage: str, target: str, gate: dict[str, Any]) -> dict[str, Any] | None:
     """門で止まった段の、管理（翔さん）宛ての I6 の問い（inputs.json の I6「門で止まった段は翔さん（管理）宛て」）。
     進めない時だけ作る。答えの形は「直す（どこを）」／「このままでよい（理由）」で、理由の欄は空を受けない"""

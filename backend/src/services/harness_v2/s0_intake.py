@@ -46,7 +46,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-17"  # 17: 0-4d は図の中の縮尺の表記を値が読めない形（1/5・S=1/・縮尺1/?）まで数え、表記があれば縮尺不要にしない（scale_marks）・辞書に無い言い回しは人の答え「縮尺の要らない図」で辞書の確定の行にし育った辞書に書く（answer_no_scale・run_s0.py --synonyms で次の流しに重ねる）・図ごとの測る契約と、縮尺不要の図を測ろうとしたら止めて I1 で聞く measure_guard（監査 T-V2-S0c-A 14）。16: 0-4c の分け方は既定で設計の順（① 枠 → ② 図名とすき間 → 頁全体の仮。図の検出 figures.py は選んだ時だけ）・結果（成功／仮／割りすぎ）と試した道を頁と図の「分け方」に形で残す・割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）・図ごとの仮原点（0-8）を図と記録に残す（監査 T-V2-S0c-A 13）。15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-18"  # 18: 0-門 ③ 審査役（Q12）を型どおりに呼ぶ（結果の表・門の数・プログラムの検算 review_facts）・指摘は検算と照らし、計算で確かめた「ありえない」だけで止める・数で確かめられない指摘は I6 の問い（審査）で答えるまで 後で詰める・答え（answer_review・門の問いも）は保存した審査で門を数え直してから閉じる・審査役の答えは AI:Q12 の記録（監査 T-V2-S0c-A 18）。17: 0-4d は図の中の縮尺の表記を値が読めない形（1/5・S=1/・縮尺1/?）まで数え、表記があれば縮尺不要にしない（scale_marks）・辞書に無い言い回しは人の答え「縮尺の要らない図」で辞書の確定の行にし育った辞書に書く（answer_no_scale・run_s0.py --synonyms で次の流しに重ねる）・図ごとの測る契約と、縮尺不要の図を測ろうとしたら止めて I1 で聞く measure_guard（監査 T-V2-S0c-A 14）。16: 0-4c の分け方は既定で設計の順（① 枠 → ② 図名とすき間 → 頁全体の仮。図の検出 figures.py は選んだ時だけ）・結果（成功／仮／割りすぎ）と試した道を頁と図の「分け方」に形で残す・割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）・図ごとの仮原点（0-8）を図と記録に残す（監査 T-V2-S0c-A 13）。15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -1733,7 +1733,8 @@ def answer_no_scale(result: dict[str, Any], question_number: str, phrase: str, w
                                        "前の後回し": (figure.get("deferred") or {}).get("決め直す手")}})
                 figure["測る契約"] = measure_contract(figure)
     closed = {**q, "状態": "閉じた", "答え": f"縮尺の要らない図（言い回し「{phrase.strip()}」）"}
-    gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]])
+    gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]],
+                         review=new_truth.get("審査"))   # 審査は呼び直さず保存した物で数える
     gate = {k: gate_all[k] for k in (truth.get("gate") or gate_all) if k in gate_all}
     new_truth["gate"] = gate
     directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)
@@ -2316,13 +2317,18 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                    {"仮原点の図": summary["provisional_origin_figures"], **PROVISIONAL_ORIGIN},
                                    "仮", "線", ["D23"], PROVISIONAL_ORIGIN["理由"], check="未",
                                    depends=[f"{file_number}"]))
-    gate = exit_gate(truth["pages"], questions, reviewer=reviewer)
+    gate = exit_gate(truth["pages"], questions, reviewer=reviewer, tag=sha[:12], target=f"ファイル {name}")
+    # 0-門 ③ の審査: 数で確かめられない指摘の I6 の問いと、審査役の答えの記録（監査 T-V2-S0c-A 18）。審査は唯一の正に
+    # 残し、答えの後の数え直しで審査役を呼び直さない
+    questions.extend(gate.pop("審査の問い"))
+    records.extend(gate.pop("審査の記録"))
+    truth["審査"] = gate["審査"]
     summary["shelf_check"] = shelf_check(truth["pages"])
     summary["gate"] = {k: gate[k] for k in ("全部", "決まった", "条件を満たす", "割合", "後回し", "後回しの道ごとの理由",
                                             "縮尺不要", "縮尺不要で決まった", "行き先の無い図", "比べの記録の無い確定", "仮",
                                             "人に聞く", "手拾い", "差し替え待ち", "読んでいない頁と画像の部分", "門", "進める",
                                             "上流がずれる原因", "後で詰める", "理由",
-                                            "原因の候補", "決まらない図の多い頁", "審査役")}
+                                            "原因の候補", "決まらない図の多い頁", "審査役", "審査")}
     truth["gate"] = summary["gate"]
     # 門で止まった段は管理（翔さん）宛ての I6（inputs.json）。答えるまで開いたまま
     stop_q = gates.management_question(f"Q-S0-{sha[:12]}-gate", STAGE, f"ファイル {name} の S0", gate)
@@ -2403,7 +2409,8 @@ def _settle_replace(result: dict[str, Any], q: dict[str, Any], answer: dict[str,
         if page is None:
             raise ValueError(f"問い {q['番号']} の頁 {where.get('頁')} が唯一の正に無い（答えを閉じない）")
         page[key] = {**(page.get(key) or {}), **unread_mark(answer)}
-        gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]])
+        gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]],
+                         review=new_truth.get("審査"))   # 審査は呼び直さず保存した物で数える
         gate = {k: gate_all[k] for k in (truth.get("gate") or gate_all) if k in gate_all}
         new_truth["gate"] = gate
     directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)
@@ -2640,7 +2647,8 @@ def _decided_with_comparison(figure: dict[str, Any]) -> bool:
 
 def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] = (),
               reviewer: Callable[[dict[str, Any]], Any] | None = None,
-              min_ratio: float = gates.EXIT_MIN_RATIO, max_open: int = gates.EXIT_MAX_OPEN) -> dict[str, Any]:
+              min_ratio: float = gates.EXIT_MIN_RATIO, max_open: int = gates.EXIT_MAX_OPEN,
+              tag: str = "x", target: str = "", review: dict[str, Any] | None = None) -> dict[str, Any]:
     """0-門（D55・D66・D67・D69・D71）: 出口の条件を数量に使う線の図だけで数える（文・表の塊と縮尺不要の図は分母に入れない）。
     条件 = 数量に使う図の全部が、縮尺が決まった（2 つの道の比べの記録つき）／後回し（決め直す手と 0-5 の道ごとの理由つき）
     ／人に聞く（その図を閉じる開いた問いが questions に実在する）のどれかに入っている。画像だけの頁と混ざる頁の画像の部分は
@@ -2648,7 +2656,12 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
     結果は 3 つ（D71）: どれにも入らない図・比べの記録の無い確定・印の無い画像の頁と画像の部分・問いの無い取り出せない頁・線を
     取り出せた頁が 0 は、次の段に渡す縮尺と実寸が変わり得るので「進めない」。それ以外で、決まった割合が min_ratio
     未満か、後回し・人に聞く・手拾い・仮の分け方の件数が max_open を超える時は「仮で進める」（後で詰める に原因と数）。
-    reviewer（審査役 Q12）は渡された時だけ、門の数と結果の表を見せて呼ぶ"""
+    ③ reviewer（審査役 Q12）は渡された時だけ、Q12 の型で結果の表・門の数・プログラムの検算（review_facts）を見せて呼ぶ。
+    指摘は 1 つずつプログラムが検算と照らし（check_review_point）、計算で確かめた「ありえない」だけで止める（上流がずれる）。
+    数で確かめられない指摘は捨てずに I6 の問い（審査）にし、答えるまで「後で詰める」に数える。人が「直す」と答えた指摘は
+    直すまで止める。審査役の答えは AI:Q12 の記録にそのまま残す（D16）。review（前に保存した審査）を渡すと、審査役を
+    呼ばずに今の問いの状態で数え直す（答えの後の数え直し）。結果は gate の「審査」「審査の問い」「審査の記録」（監査
+    T-V2-S0c-A 18）"""
     questions = [q for q in questions if isinstance(q, dict)]
     open_q = [q for q in questions if q.get("状態", "開いている") == "開いている"]
     open_numbers = {q["番号"] for q in open_q}
@@ -2713,11 +2726,11 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
         shortfall["取り出せない頁（人に聞いている）"] = len(errors)
     result = gates.outcome(upstream, shortfall)
     reason_ok = "全部に道ごとの理由つき" if len(reasoned) == len(deferred) else f"{len(deferred) - len(reasoned)} 図に理由か決め直す手が無い"
-    reason = (f"数量に使う図 {total}（縮尺不要 {len(no_scale)} を分母から外した）のうち縮尺が決まった図 {decided}（{ratio:.1%}）"
+    reason_head = (f"数量に使う図 {total}（縮尺不要 {len(no_scale)} を分母から外した）のうち縮尺が決まった図 {decided}（{ratio:.1%}）"
               f"・後回し {len(deferred)}（{reason_ok}）・人に聞く {len(scale_questions)} 問・行き先の無い図 {len(nowhere)}"
               f"・仮の分け方の頁 {split_provisional}・読んでいない頁と画像の部分 {len(unread_marks)}（差し替え待ち {waiting}"
-              f"・手拾い {hand_picked}）。門: {result['門']}"
-              + ("（" + "・".join(f"{k} {v}" for k, v in result["上流がずれる原因"]) + "）" if result["上流がずれる原因"] else ""))
+              f"・手拾い {hand_picked}）")
+    reason = reason_head + _gate_tail(result)
     gate = {"段": STAGE, "条件": "数量に使う図の全部が 決まった（比べの記録つき）／後回し（決め直す手と道ごとの理由つき）／人に聞く"
                                  "（問いが実在）のどれか（縮尺不要は分母に入れない）／画像だけの頁と画像の部分が差し替え待ち"
                                  "（問いが実在）か手拾い（証明の 4 欄）か差し替えた",
@@ -2728,17 +2741,193 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
             "仮": split_provisional, "人に聞く": len(scale_questions), "手拾い": hand_picked, "差し替え待ち": waiting,
             "読んでいない頁と画像の部分": len(unread_marks),
             "印の無い画像の頁": scans_unmarked, "印の無い画像の部分": parts_unmarked,
-            "取り出せない頁": [p["page"] for p in errors],
+            "取り出せない頁": [p["page"] for p in errors], "問いの無い取り出せない頁": errors_unasked,
+            "線を取り出せた頁": len(extracted), "頁": len(pages),
             "上限": {"割合": min_ratio, "件数": max_open}, **result, "理由": reason,
             "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1]),
             "決まらない図の多い頁": sorted(by_page.items(), key=lambda kv: -kv[1])[:10],
             "審査役": "呼んでいない（AI なし）"}
+    # 0-門 ③ 審査（D55・D38・Q12）。審査役が見るのは数を数えた後の門（数え直す前）と結果の表と検算
+    asked_review: list[dict[str, Any]] = []
+    review_records: list[dict[str, Any]] = []
     if reviewer is not None:
-        table = [{"番号": f["number"], "状態": f.get("state"), "数量に使う": f.get("数量に使う", True),
-                  "頁の上の縮尺": f.get("scale_on_page"), "決めた道": f.get("route"), "照らした物": f.get("basis"),
-                  "後回し": bool(f.get("deferred")), "問い": f.get("question")} for f in figures]
-        gate["審査役"] = reviewer({"門": {k: v for k, v in gate.items() if k != "審査役"}, "結果の表": table})
+        review, asked_review, review_records = _review(reviewer, gate, figures, tag, target)
+    review = review or {"呼んだ": False}
+    if review.get("呼んだ"):
+        gate["審査役"] = "呼んだ（Q12）" + ("" if reviewer is not None else "・保存した審査で数え直した")
+    states = {q.get("番号"): q.get("状態", "開いている") for q in questions}
+    if review.get("呼んだ"):
+        points = review.get("指摘") or []
+        passed = sum(1 for p in points if p.get("確かめ") == "通った")
+        to_fix = sum(1 for p in points if p.get("問いの番号") and states.get(p["問いの番号"]) == FIX_WAITING)
+        people = sum(1 for p in points if p.get("確かめ") == "未"
+                     and states.get(p.get("問いの番号"), "開いている") == "開いている")
+        review = {**review, "人へ": people, "直す待ち": to_fix}
+        upstream["審査役の指摘を計算で確かめた（ありえない所）"] = passed
+        upstream["人が直すと答えた審査の指摘（直す待ち）"] = to_fix
+        shortfall["審査役の指摘（数で確かめられない・人に聞いている）"] = people
+        if review.get("失敗"):
+            shortfall["審査役の答えが得られない（審査なし）"] = 1
+        result = gates.outcome(upstream, shortfall)
+        gate.update(result)
+        gate["理由"] = (reason_head + f"・審査役の指摘 {len(points)}（数で通った {passed}・数え直して違う "
+                                      f"{review.get('数え直して違う', 0)}・人へ {people}・直す待ち {to_fix}"
+                                      + ("・審査役の答えなし" if review.get("失敗") else "") + "）" + _gate_tail(result))
+    gate.update({"審査": review, "審査の問い": asked_review, "審査の記録": review_records})
     return gate
+
+
+def _gate_tail(result: dict[str, Any]) -> str:
+    return (f"。門: {result['門']}"
+            + ("（" + "・".join(f"{k} {v}" for k, v in result["上流がずれる原因"]) + "）" if result["上流がずれる原因"] else ""))
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-門 ③ 審査役（Q12・D38・D55）の指摘の検算と I6（監査 T-V2-S0c-A 18）
+# ---------------------------------------------------------------------------------------------
+_Q12 = json.loads((Path(__file__).with_name("prompts") / "Q12.json").read_text(encoding="utf-8"))
+STAGE_NAME = "受付と実寸化"          # stages.json の S0 の名前
+Q12_PROMPT = _Q12["prompt"].replace("{段の名前}", STAGE_NAME)
+FIX_WAITING = "直す待ち"              # I6 で「直す」と答えた問い（直すまで開いたまま・門は止める）
+REVIEW_KINDS = ("行き先の無い図", "比べの記録の無い確定", "印の無い画像の頁", "印の無い画像の部分",
+                "問いの無い取り出せない頁", "線を取り出せた頁が 0")   # S0 のプログラムが数で白黒を付ける種類（検算）
+REVIEW_SHOWN = ("条件", "全部", "決まった", "条件を満たす", "割合", "後回し", "人に聞く", "手拾い", "仮", "縮尺不要", "門")
+
+
+def review_facts(gate: dict[str, Any]) -> list[dict[str, Any]]:
+    """門の数から、数で白黒の付く「ありえない所」を 1 行ずつ（審査役に見せる検算・指摘を照らす相手）"""
+    out = []
+    for number in gate.get("行き先の無い図") or []:
+        out.append({"何": "行き先の無い図", "行": number, "数字": "行き先 0",
+                    "理由": "決まった・後回し（決め直す手と道ごとの理由つき）・人に聞く（問いが実在）のどれにも入らない",
+                    "止める範囲": f"{number} の縮尺と実寸"})
+    for number in gate.get("比べの記録の無い確定") or []:
+        out.append({"何": "比べの記録の無い確定", "行": number, "数字": "比べの記録 0",
+                    "理由": "縮尺を確定にしたが 2 つの道を比べた記録が無い（縮尺が変わり得る）", "止める範囲": f"{number} の縮尺と実寸"})
+    for key, what in (("印の無い画像の頁", "差し替え待ちの問いも手拾いの印も無い画像だけの頁"),
+                      ("印の無い画像の部分", "差し替え待ちの問いも手拾いの印も無い画像の部分"),
+                      ("問いの無い取り出せない頁", "取り出せないのに問いが無い頁")):
+        for page in gate.get(key) or []:
+            out.append({"何": key, "行": f"頁 {page}", "数字": "印 0" if "印" in key else "問い 0", "理由": what,
+                        "止める範囲": f"頁 {page}"})
+    if "線を取り出せた頁" in gate and not gate["線を取り出せた頁"]:
+        out.append({"何": "線を取り出せた頁が 0", "行": "全体", "数字": f"取り出せた頁 0／{gate.get('頁', 0)}",
+                    "理由": "入力が無いか、全部が取り出せない", "止める範囲": "S0 の全部"})
+    return out
+
+
+def _plain(text: Any) -> str:
+    return unicodedata.normalize("NFKC", str(text or "")).replace(" ", "").replace("　", "")
+
+
+def check_review_point(point: dict[str, Any], facts: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | None]:
+    """審査役の指摘 1 つをプログラムの検算で確かめる（Q12 の check・after.json の Q12）。
+    通った＝プログラムが数える種類で、同じ行の検算があり、指摘の数字がその検算の数字にある／通らない＝プログラムが数える
+    種類だが、数え直すとその行・数字の事実が無い（捨てる）／未＝プログラムが数えない種類か、数字が無い（人へ I6）"""
+    kind = _plain(point.get("合わない相手"))
+    said = re.findall(r"\d+", _plain(point.get("数字")))
+    if kind not in REVIEW_KINDS or not said:
+        return "未", None
+    for fact in facts:
+        if fact["何"] == kind and _plain(fact["行"]) == _plain(point.get("行")) \
+                and set(said) <= set(re.findall(r"\d+", _plain(fact["数字"]))):
+            return "通った", fact
+    return "通らない", None
+
+
+def _review(reviewer: Callable[[dict[str, Any]], Any], gate: dict[str, Any], figures: list[dict[str, Any]], tag: str,
+            target: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """審査役を Q12 の型で呼び、指摘を検算で確かめ、数で確かめられない指摘を I6 の問いにし、答えを記録に残す"""
+    facts = review_facts(gate)
+    table = [{"番号": f["number"], "状態": f.get("state"), "数量に使う": f.get("数量に使う", True),
+              "頁の上の縮尺": f.get("scale_on_page"), "決めた道": f.get("route"), "照らした物": f.get("basis"),
+              "後回し": bool(f.get("deferred")), "問い": f.get("question")} for f in figures]
+    number = f"Q12-S0-{tag}"
+    answer = gates.ask_reviewer(reviewer, {
+        "型": "Q12", "番号": number, "役": "審査役", "問い": Q12_PROMPT, "表": table,
+        "検算": [{k: f[k] for k in ("何", "行", "数字", "理由")} for f in facts],
+        "門の数": {k: gate[k] for k in REVIEW_SHOWN if k in gate}})
+    error = answer.get("失敗")
+    where = target or "このファイル"
+    points: list[dict[str, Any]] = []
+    asked: list[dict[str, Any]] = []
+    for raw in answer.get("ありえない", []) or []:
+        point = raw if isinstance(raw, dict) else {"行": None, "数字": None, "合わない相手": None, "理由": str(raw)}
+        verdict, fact = check_review_point(point, facts)
+        item = {**{k: point.get(k) for k in ("行", "数字", "合わない相手", "理由")}, "確かめ": verdict,
+                "当たった検算": fact["行"] if fact else None, "問いの番号": None}
+        points.append(item)
+        if verdict == "未":
+            q = question(f"Q-S0-{tag}-review-{len(points)}", "審査", f"{where} の{STAGE_NAME}",
+                         f"審査役の指摘（数で確かめられない）: {point.get('行')}・{point.get('数字')}・"
+                         f"{point.get('合わない相手')}・{point.get('理由')}。図面を確かめてください",
+                         "プログラムの検算に当たらない指摘は捨てずに人へ（after.json の Q12「通らない時」）",
+                         candidates=gates.I6_CHOICES, stops="なし（答えるまで 後で詰める に数える）")
+            q.update({"手": "0-門", "入力の型": "I6",
+                      "受ける形": {"選んだ": list(gates.I6_CHOICES), "理由": "空は受けない（直す時は、どこを直すか）"}})
+            item["問いの番号"] = q["番号"]
+            asked.append(q)
+    counts = {k: sum(1 for p in points if p["確かめ"] == v) for k, v in
+              (("数で通った", "通った"), ("数え直して違う", "通らない"), ("人へ", "未"))}
+    review = {"呼んだ": True, "番号": number, "指摘": points, "検算": facts, "失敗": error, **counts}
+    if error:
+        rec = make_record(f"S0-{tag}-review-ai", f"{where} の審査役（Q12）", None, "不明", "AI:Q12", ["D38", "D55", "D16"],
+                          f"審査役の答えが得られない（{error}）", page="ファイル全体", check="通らない", question=number)
+    else:
+        rec = make_record(f"S0-{tag}-review-ai", f"{where} の審査役（Q12）の指摘",
+                          [{k: p[k] for k in ("行", "数字", "合わない相手", "確かめ", "当たった検算", "問いの番号")}
+                           for p in points], "仮", "AI:Q12", ["D38", "D55", "D16"],
+                          f"指摘 {len(points)}（数で通った {counts['数で通った']}・数え直して違う {counts['数え直して違う']}"
+                          f"・人へ {counts['人へ']}）", page="ファイル全体", check="未" if counts["人へ"] else "通った",
+                          question=number)
+    rec["AI の答え"] = answer
+    return review, asked, [complete_record(rec)[0]]
+
+
+def answer_review(result: dict[str, Any], question_number: str, chosen: str, reason: str, who: str,
+                  out_dir: Path | None = None) -> dict[str, Any]:
+    """0-門 の I6 の答え（inputs.json の I6・D59）: 審査の問い（数で確かめられない指摘）と、門で止まった管理宛ての問い。
+    このままでよい＝理由つきで閉じる／直す＝どこを直すかを残し「直す待ち」（直すまで門は止める）。審査の問いは、
+    保存した審査（truth の「審査」）で門を数え直し、門の記録と唯一の正をそろえてから問いを閉じる（D19・answer_scale と同じ）"""
+    q = next((x for x in result.get("questions") or [] if x.get("番号") == question_number), None)
+    if q is None or q.get("種類") not in ("審査", "門"):
+        raise KeyError(f"I6 の問い（審査・門）が無い: {question_number}")
+    answer = gates.i6_answer(chosen, reason, who)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    state = "閉じた" if chosen == "このままでよい" else FIX_WAITING
+    truth = result.get("truth") or {}
+    gate = None
+    if q["種類"] == "審査" and truth.get("pages") is not None:
+        after = [{**x, "状態": state, "答え": answer} if x is q else x for x in result["questions"]]
+        gate_all = exit_gate(truth["pages"], after, review=truth.get("審査"))
+        gate = {k: gate_all[k] for k in (truth.get("gate") or gate_all) if k in gate_all}
+        directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)
+        if directory is not None:
+            result["saved"] = save_truth({**truth, "gate": gate}, directory)   # 保存できなければ S0Stop（問いを閉じない）
+        truth["gate"] = gate
+        if result.get("summary") is not None:
+            result["summary"]["gate"] = gate
+        sha = truth.get("source_sha256") or ""
+        for record in result.get("records") or []:
+            if record.get("番号") == f"S0-{sha[:12]}-gate":
+                record["差し替え"] = {"前の値": record.get("値"), "前の状態": record.get("状態"), "時刻": now}
+                record.update({"値": gate, "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"),
+                               "理由": gate["理由"] + f"（問い {question_number} の答えの後に数え直した）",
+                               "確かめ": "通らない" if gate["門"] == gates.STOP else "通った"})
+            if result.get("saved") and record.get("番号") == f"S0-{sha[:12]}-truth":
+                record["値"] = result["saved"]
+    for record in result.get("records") or []:
+        if record.get("問いの番号") == question_number:
+            record["人の確かめ"] = answer
+    for point in (truth.get("審査") or {}).get("指摘") or []:
+        if point.get("問いの番号") == question_number:
+            point["人の確かめ"] = {"答え": chosen, "理由": answer["理由"]}
+    result.setdefault("records", []).append(complete_record(make_record(
+        f"{question_number}-answer", q.get("対象") or "S0 の門", answer, "確定", "人",
+        ["D55", "D59", "D19"], f"I6 の答え（{chosen}）: {answer['理由']}", page="ファイル全体",
+        check="通った" if chosen == "このままでよい" else "通らない", question=question_number))[0])
+    q.update({"状態": state, "答え": answer})
+    return result
 
 
 def answer_scale(result: dict[str, Any], question_number: str, denominator: int, raw: PageRaw | None = None,
@@ -2794,7 +2983,8 @@ def answer_scale(result: dict[str, Any], question_number: str, denominator: int,
     if truth.get("pages") is not None:
         new_truth = copy.deepcopy(truth)
         apply(new_truth["pages"])
-        gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]])
+        gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]],
+                         review=new_truth.get("審査"))   # 審査は呼び直さず保存した物で数える
         gate = {key: gate_all[key] for key in (truth.get("gate") or gate_all) if key in gate_all}
         new_truth["gate"] = gate
     directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)

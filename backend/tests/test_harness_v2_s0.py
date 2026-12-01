@@ -793,11 +793,124 @@ def test_exit_gate_checks_the_step_the_question_and_the_comparison_behind_each_b
     # 取り出せた頁に数量に使う図が無いだけ（塊だけ）なら仮で進める
     gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [], "blocks": [{"block_kind": "表"}]}])
     assert gate["門"] == "仮で進める" and gate["割合"] == 0.0
-    # 審査役には門の数と結果の表を見せる
+    # 審査役には Q12 の型で、門の数と結果の表とプログラムの検算を見せる（監査 T-V2-S0c-A 18）
     seen = {}
     s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}],
-                 reviewer=lambda shown: seen.update(shown) or "ok")
-    assert seen["門"]["門"] == "進める" and seen["結果の表"][0]["番号"] == "S0-x-p1-f1"
+                 reviewer=lambda shown: seen.update(shown) or {"ありえない": []})
+    assert seen["型"] == "Q12" and seen["役"] == "審査役" and seen["問い"].startswith("あなたは型枠の積算士です。")
+    assert "受付と実寸化" in seen["問い"] and seen["門の数"]["門"] == "進める" and seen["表"][0]["番号"] == "S0-x-p1-f1"
+    assert seen["検算"] == []
+
+
+# ---------------------------------------------------------------- 0-門 ③ 審査役（Q12）の指摘の検算と I6（監査 T-V2-S0c-A 18）
+def _review_pages():
+    bare = dict(_figure_truth("S0-x-p1-f2", "確定", pairs=5), basis="表記だけ", scale_on_page=100)
+    return [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5), bare]}]
+
+
+def test_s0_review_facts_are_the_gate_counts_row_by_row():
+    gate = s0.exit_gate(_review_pages() + [{"page": 2, "kind": "image_only", "figures": []}])
+    facts = s0.review_facts(gate)
+    kinds = {(f["何"], f["行"]) for f in facts}
+    assert ("比べの記録の無い確定", "S0-x-p1-f2") in kinds and ("印の無い画像の頁", "頁 2") in kinds
+    assert all(f["数字"] and f["理由"] and f["止める範囲"] for f in facts)
+    assert set(f["何"] for f in facts) <= set(s0.REVIEW_KINDS)
+    clean = [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}]
+    assert s0.review_facts(s0.exit_gate(clean)) == []
+
+
+def test_s0_reviewer_points_are_checked_by_the_program_and_unchecked_ones_go_to_i6():
+    shown = {}
+
+    def reviewer(request):
+        shown.update(request)
+        return {"ありえない": [
+            {"行": "S0-x-p1-f2", "数字": "比べの記録 0", "合わない相手": "比べの記録の無い確定", "理由": "道が 1 つだけ"},  # 通った
+            {"行": "S0-x-p1-f1", "数字": "比べの記録 0", "合わない相手": "比べの記録の無い確定", "理由": "数え直すと違う"},  # 通らない
+            {"行": "S0-x-p1-f1", "数字": "1/100 と 1/50", "合わない相手": "同じ頁の図で縮尺が割れる", "理由": "数えない種類"},  # 未
+            {"行": "全体", "数字": "", "合わない相手": "行き先の無い図", "理由": "数字が無い"}]}                    # 未
+
+    gate = s0.exit_gate(_review_pages(), reviewer=reviewer, tag="abc", target="a.pdf")
+    assert [f["行"] for f in shown["検算"]] == ["S0-x-p1-f2"] and shown["番号"] == "Q12-S0-abc"
+    review = gate["審査"]
+    assert [p["確かめ"] for p in review["指摘"]] == ["通った", "通らない", "未", "未"]
+    assert review["数で通った"] == 1 and review["数え直して違う"] == 1 and review["人へ"] == 2 and review["呼んだ"] is True
+    # 計算で確かめた「ありえない」だけで止める（上流がずれる）。数で確かめられない指摘は人へ（I6）で、仮で進める側
+    assert gate["門"] == "進めない" and any("審査役の指摘を計算で確かめた" in k for k, _ in gate["上流がずれる原因"])
+    asked = gate["審査の問い"]
+    assert len(asked) == 2 and all(q["種類"] == "審査" and q["入力の型"] == "I6" for q in asked)
+    assert all(q["受ける形"]["選んだ"] == ["直す", "このままでよい"] and q["状態"] == "開いている" for q in asked)
+    assert review["指摘"][2]["問いの番号"] == asked[0]["番号"] and review["指摘"][0]["当たった検算"] == "S0-x-p1-f2"
+    # 記録（D16）: 審査役の答えをそのまま残し、指摘ごとの確かめを値に
+    rec = next(r for r in gate["審査の記録"] if r["番号"] == "S0-abc-review-ai")
+    assert rec["出どころ"] == "AI:Q12" and rec["AI の答え"]["ありえない"][0]["行"] == "S0-x-p1-f2" and rec["確かめ"] == "未"
+    assert [p["確かめ"] for p in rec["値"]] == ["通った", "通らない", "未", "未"]
+    # 計算で確かめた指摘が無く、人へだけなら 仮で進める（後で詰める に数）
+    clean = [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}]
+    gate = s0.exit_gate(clean, reviewer=lambda r: {"ありえない": [
+        {"行": "S0-x-p1-f1", "数字": "1/100", "合わない相手": "同じ頁の図で縮尺が割れる", "理由": "x"}]}, tag="abc")
+    assert gate["門"] == "仮で進める" and any("審査役の指摘（数で確かめられない" in k for k, _ in gate["後で詰める"])
+
+
+def test_s0_reviewer_failure_is_recorded_and_does_not_pass_silently():
+    def broken(request):
+        raise RuntimeError("切れた")
+
+    clean = [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}]
+    gate = s0.exit_gate(clean, reviewer=broken, tag="abc")
+    assert "切れた" in gate["審査"]["失敗"] and gate["門"] == "仮で進める"
+    rec = next(r for r in gate["審査の記録"] if r["番号"] == "S0-abc-review-ai")
+    assert rec["状態"] == "不明" and rec["確かめ"] == "通らない"
+    assert s0.exit_gate(clean, reviewer=lambda r: "ok", tag="abc")["審査"]["失敗"]
+    # 呼ばなかった時は呼んでいないと書く（数えない）
+    assert s0.exit_gate(clean)["審査"] == {"呼んだ": False} and s0.exit_gate(clean)["門"] == "進める"
+
+
+def _reviewed_result():
+    clean = [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}]
+    gate = s0.exit_gate(clean, reviewer=lambda r: {"ありえない": [
+        {"行": "S0-x-p1-f1", "数字": "1/100", "合わない相手": "同じ頁の図で縮尺が割れる", "理由": "x"}]},
+        tag="abcdef123456", target="a.pdf")
+    truth = {"pages": clean, "gate": dict(gate), "審査": gate["審査"], "source_sha256": "abcdef123456" + "0" * 52}
+    records = list(gate["審査の記録"]) + [{"番号": "S0-abcdef123456-gate", "段": "S0", "値": dict(gate), "状態": "仮",
+                                           "理由": gate["理由"], "確かめ": "通った"}]
+    return {"truth": truth, "questions": list(gate["審査の問い"]), "records": records, "summary": {"gate": dict(gate)}}
+
+
+def test_s0_review_question_takes_an_i6_answer_and_recounts_the_gate():
+    result = _reviewed_result()
+    number = result["questions"][0]["番号"]
+    assert result["truth"]["gate"]["門"] == "仮で進める"
+    with pytest.raises(ValueError):
+        s0.answer_review(result, number, "このままでよい", "  ", who="積算士")      # 理由の空は受けない（I6）
+    with pytest.raises(ValueError):
+        s0.answer_review(result, number, "たぶん", "x", who="積算士")
+    with pytest.raises(KeyError):
+        s0.answer_review(result, "Q-none", "このままでよい", "x", who="積算士")
+    # 既に保存した審査を渡せば、審査役を呼ばずに同じ数え方（答えの後・ほかの問いの答えの後の数え直し）
+    again = s0.exit_gate(result["truth"]["pages"], result["questions"], review=result["truth"]["審査"])
+    assert again["審査"]["人へ"] == 1 and again["門"] == "仮で進める" and again["審査の問い"] == []
+    s0.answer_review(result, number, "このままでよい", "1/100 と 1/50 は別の図の表記", who="積算士")
+    q = result["questions"][0]
+    assert q["状態"] == "閉じた" and q["答え"] == {"選んだ": "このままでよい", "理由": "1/100 と 1/50 は別の図の表記",
+                                                  "答えた人": "積算士"}
+    assert result["truth"]["gate"]["門"] == "進める" and result["summary"]["gate"]["門"] == "進める"
+    gate_rec = next(r for r in result["records"] if r["番号"] == "S0-abcdef123456-gate")
+    assert gate_rec["値"]["門"] == "進める" and gate_rec["差し替え"]["前の状態"] == "仮"
+    assert any(r["番号"] == f"{number}-answer" for r in result["records"])
+    # 直す: 人が S0 の値の誤りを認めた＝上流がずれる。直すまで「直す待ち」で門は進めない
+    result = _reviewed_result()
+    s0.answer_review(result, number, "直す", "f1 の縮尺を 1/50 に", who="積算士")
+    assert result["questions"][0]["状態"] == "直す待ち" and result["truth"]["gate"]["門"] == "進めない"
+    assert any("直すと答えた" in k for k, _ in result["truth"]["gate"]["上流がずれる原因"])
+
+
+def test_s0_gate_question_takes_an_i6_answer():
+    stop = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "不明")]}])
+    q = gates.management_question("Q-S0-abc-gate", "S0", "ファイル a.pdf の S0", stop)
+    result = {"truth": {"pages": [], "gate": stop}, "questions": [q], "records": [], "summary": {"gate": stop}}
+    s0.answer_review(result, "Q-S0-abc-gate", "直す", "f1 の縮尺を読み直す", who="管理")
+    assert q["状態"] == "直す待ち" and q["答え"]["答えた人"] == "管理"
 
 
 def test_management_question_only_when_the_gate_stops():
@@ -1599,3 +1712,23 @@ def test_measure_guard_stops_on_a_no_scale_figure_and_asks_with_i1():
     assert "標準図" in q["問い"] and q["候補"] == ["40", "1,500"]
     assert s0.measure_guard({"number": "f", "state": "確定", "no_scale": None}, "2-4b", "長さ") is None
     assert s0.measure_guard({"number": "f", "state": "確定", "no_scale": {"縮尺不要": False}}, "2-4b", "長さ") is None
+
+
+def test_run_document_connects_the_review_questions_records_and_truth(tmp_path):
+    def reviewer(request):
+        return {"ありえない": [{"行": request["表"][0]["番号"], "数字": "1/100", "合わない相手": "同じ頁の図で縮尺が割れる",
+                               "理由": "数えない種類"}]}
+
+    content = _pdf(_plan_page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path, reviewer=reviewer)
+    review_q = [q for q in result["questions"] if q["種類"] == "審査"]
+    assert len(review_q) == 1 and review_q[0]["入力の型"] == "I6" and review_q[0]["手"] == "0-門"
+    assert any(r["番号"].endswith("-review-ai") and r["出どころ"] == "AI:Q12" for r in result["records"])
+    assert result["truth"]["審査"]["人へ"] == 1 and result["summary"]["gate"]["審査"]["人へ"] == 1
+    assert "審査の問い" not in result["truth"]["gate"] and result["summary"]["gate"]["門"] in ("仮で進める", "進めない")
+    gate_rec = next(r for r in result["records"] if r["番号"].endswith("-gate"))
+    assert gate_rec["値"]["審査"]["指摘"][0]["問いの番号"] == review_q[0]["番号"]
+    # 答えると保存した審査で数え直し、唯一の正を保存し直してから閉じる
+    s0.answer_review(result, review_q[0]["番号"], "このままでよい", "表記は別の図", who="積算士")
+    assert result["truth"]["gate"]["審査"]["人へ"] == 0 and review_q[0]["状態"] == "閉じた"
+    assert s0.load_truth(Path(result["saved"]["path"]))["gate"]["審査"]["人へ"] == 0

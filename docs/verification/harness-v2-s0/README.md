@@ -56,7 +56,7 @@
 ## 版 5: 出口の門（0-門）と、線と文字だけの図の分け方（板 T-V2-S0b・設計書 v2.52・2026-12-01 第 232 回・AI なし）
 | 手 | 関数 | 試験 |
 |---|---|---|
-| 0-門 出口の門 | `exit_gate`（線の図だけを数える。決まった割合＝縮尺が確定の線の図／線の図・仮＝分け方が仮の頁・人に聞く＝縮尺の問いの数・手拾い＝画像だけの頁。95% 未満か 20 超で進めない。原因の候補は決まらない図の分類）。記録 `S0-<指紋>-gate`・`summary.json` と唯一の正の `gate`。審査役 Q12 は口（`reviewer`）だけ | `test_exit_gate_counts_line_figures_and_names_the_causes`（版 7 で `test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowhere_to_go` に置き換え・D67） |
+| 0-門 出口の門 | `exit_gate`（線の図だけを数える。決まった割合＝縮尺が確定の線の図／線の図・仮＝分け方が仮の頁・人に聞く＝縮尺の問いの数・手拾い＝画像だけの頁。95% 未満か 20 超で進めない。原因の候補は決まらない図の分類）。記録 `S0-<指紋>-gate`・`summary.json` と唯一の正の `gate`。審査役 Q12 は口（`reviewer`）だけ。③ 審査役（Q12）は型どおり（結果の表・門の数・検算 `review_facts`）に呼び、指摘は `check_review_point` で検算と照らす: 計算で確かめた「ありえない」だけで止める・数で確かめられない指摘は I6 の問い（審査）で答えるまで 後で詰める・審査役の答えは AI:Q12 の記録・答え（`answer_review`）は保存した審査で門を数え直す（版 18・監査 T-V2-S0c-A 18） | `test_exit_gate_counts_line_figures_and_names_the_causes`（版 7 で `test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowhere_to_go` に置き換え・D67） |
 | 0-4c ①② | `s0_split.split_page`（用紙の枠の線を除き、0.6% のすき間で線と文字のかたまり → 枠〈4 辺の 90%〉は端から端まで通る線で升に・升に図名 2 つ以上なら升の中をすき間で → 図名と縮尺の表記の札を近い図へ → 小さな記号を近い図へ → 図名を一番近い図へ。何も無ければ頁全体〈仮〉）。**S0 版 16 から既定**（図の検出 figures.py は `splitter="図の検出"`・`run_s0.py --split 図の検出` で選んだ時だけ）。結果（成功／仮／割りすぎ）と試した道を頁の `split` と図の `分け方` に形で残し、割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）。0-8 の仮原点は図の `原点` と記録 `-origin`（監査 T-V2-S0c-A 13） | `test_split_regions_*`・`test_split_whole_page_*`・`test_run_document_does_not_call_the_figure_finder`・`test_oversplit_page_holds_*`・`test_run_document_tries_the_design_order_*`・`test_run_document_whole_page_split_is_provisional`・`test_run_document_records_the_oversplit_hold_*`・`test_figure_detection_is_used_only_when_chosen` |
 
 | 図面・分け方 | 線の図 | 文・表の塊 | 縮尺が決まった（寸法の対・①・ほかの図・②・③） | 人に聞く問い | 仮の頁 | 門 |
@@ -93,3 +93,11 @@
 ## 版 8: 縮尺不要で決まらない図にも道ごとの理由を残す（板 T-V2-S0c・D66・D69・2026-12-01 第 241 回・AI なし）
 
 - 0-4d で縮尺不要にした図で 0-5 でも決まらない図は、後回しにはしない（門の分母の外のまま）が、0-6 と同じ道ごとの理由を `no_scale["戻した時の後回し"]` に残す。S1 の 1-3b で数量に使う図に戻った時に、その理由で後回し（2-4b）にする。数は版 7 と同じ（`logs/v2s0e/out0`）。
+
+
+## 版 18: 0-門 ③ 審査役の指摘の検算と I6（監査 T-V2-S0c-A 18 の残り・2026-12-01 第 255 回・AI なし）
+
+- `exit_gate(..., reviewer, tag, target, review)`: 審査役へ Q12 の型（型・番号 `Q12-S0-<指紋>`・問い〈段の名前「受付と実寸化」〉・表〈1 行 1 図〉・検算・門の数）。答えの受け口は `gates.ask_reviewer`（S1 と共通・例外と形の壊れは「失敗」）。
+- 検算 `review_facts`＝門の数を 1 行ずつ（行き先の無い図・比べの記録の無い確定・印の無い画像の頁と部分・問いの無い取り出せない頁・線を取り出せた頁 0）。指摘は 通った（同じ種類・同じ行・数字が検算にある）→ 上流がずれる で止める／通らない（数える種類だが数え直すと無い）→ 捨てて記録／未（数えない種類か数字が無い）→ I6 の問い（種類 審査・手 0-門）で 後で詰める。審査役の答えが無い時は 後で詰める に 1。
+- `answer_review`（I6: 直す／このままでよい と空でない理由。門の管理宛ての問いも受ける）: このままでよい＝閉じる・直す＝「直す待ち」で直すまで止める。保存した審査（唯一の正の「審査」）で門を数え直し、門の記録・唯一の正をそろえてから閉じる。ほかの答え（縮尺・差し替え・縮尺不要）の数え直しも保存した審査を使う（審査役を呼び直さない）。
+- 試験 7 件（直す前のコードで 5 件落ちる `logs/v2s2l/u_old.log`・答えと run_document の 2 件は関数が無い）。S0・S1・AI の役 216 passed（`logs/v2s2l/u1.log`）。2 棟の S0（`logs/v2s2l/out0`）は前と同じ（岐阜 36／521・イエローハット 0／3・門は 2 棟とも 仮で進める・AI なしなので 審査 は 呼んでいない）。
