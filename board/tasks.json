@@ -3293,7 +3293,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "python3 -c \"import subprocess,re,sys;g=lambda f:subprocess.run(['git','-C','/home/syou/worktrees/formwork-cad/wall-bands','show','feat/wall-bands:'+f],capture_output=True,text=True).stdout;a=g('AGENTS.md');h=g('HANDOFF.md');m=re.search(r'## 現在地[^\\n]*\\n(.*?)\\n## ',h,re.S);n=len([l for l in (m.group(1) if m else '').splitlines() if l.strip()]);ok=('handoff-20261130/harness_v2' in a) and ('正解' in a) and n<=20;print('AGENTS に v2 と正解の扱い・HANDOFF の現在地',n,'行');sys.exit(0 if ok else 1)\"",
    "order": 2.20515,
@@ -3301,7 +3301,9 @@
    "lane_orig": "trunk",
    "updated": "2026-12-01 幹の代わり（Codex Sol）へ移した。12-03 18:00 に lane_orig へ戻す",
    "queue_file": "04-T-CLEAN1.md",
-   "assigned_at": "2026-12-01 18:10:04"
+   "assigned_at": "2026-12-01 18:10:04",
+   "done_at": "2026-12-01 18:20:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-CLEAN1.md／枝 feat/wall-bands の先端 1a9cb503b／check 合格: python3 -c \"import subprocess,re,sys;g=lambda f:subprocess.run(['git','-C','/home/syou/worktrees/formwork-cad/wall-bands','show','feat/wall-bands:'+f],capture_output=True,text=True).stdout;a=g('AGENTS.md');h=g('HANDOFF.md');m=re.search(r'## 現在地[^\\n]*\\n(.*?)\\n## ',h,re.S);n=len([l for l in (m.group(1) if m else '').splitlines() if l.strip()]);ok=('handoff-20261130/harness_v2' in a) and ('正解' in a) and n<=20;print('AGENTS に v2 と正解の扱い・HANDOFF の現在地',n,'行');sys.exit(0 if ok else 1)\" → AGENTS に v2 と正解の扱い・HANDOFF の現在地 9 行"
   }
  ]
 }
