@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-12-02 05:05:01
+見張りの最終確認: 2026-12-02 05:10:02
 
 **⚠ C ドライブの空きが 23GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | paused | 12 時間 1 分前 | PAUSED の印（秘書室が止めている） | - | 12-01 12:33 第 8 回 | 0 件 | 読取のハーネス v2 の S2 に、工区の手 2-6〜2-9（Q4 で工区の候補・人が I3 で確かめる・境の上の部材は片方の工区だけ・拾う工区の外の図に範囲外の印）を試験 14 件つきで入れ、S0… |
-| restaurant | blocked | 29 時間 27 分前 | 翔さんの判断待ち（決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）。全検証35/35の後… | 知らせ済み | 11-30 21:46 第 8 回 | 0 件 | 決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）… |
-| instagram | paused | 195 時間 5 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | paused | 12 時間 6 分前 | PAUSED の印（秘書室が止めている） | - | 12-01 12:33 第 8 回 | 0 件 | 読取のハーネス v2 の S2 に、工区の手 2-6〜2-9（Q4 で工区の候補・人が I3 で確かめる・境の上の部材は片方の工区だけ・拾う工区の外の図に範囲外の印）を試験 14 件つきで入れ、S0… |
+| restaurant | blocked | 29 時間 32 分前 | 翔さんの判断待ち（決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）。全検証35/35の後… | 知らせ済み | 11-30 21:46 第 8 回 | 0 件 | 決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）… |
+| instagram | paused | 195 時間 10 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,16 +18,16 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-12-02 05:05:01
+走らせ役の最終確認: 2026-12-02 05:10:01
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-ahead1 | running | 25 分前 | T-V2-PRE16（報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE16.md） | T-V2-PRE16  | T-V2-C8F |
-| formwork-audit | empty | 2 時間 26 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | T-V2-FLOW4-A |
-| formwork-guard | halt | 39 時間 32 分前 | G27 が問いで止まった。報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G27.md を読み、答えを次のステップに書いてから HALT を消す  | （空） | G27 |
-| formwork-sol | running | 37 分前 | T-V2-AIFIX1（報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-AIFIX1.md） | T-V2-AIFIX1  | T-V2-FLOW6 |
-| formwork-test-speed | empty | 39 時間 17 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S20 |
-| formwork-v2prep | running | 2 時間 36 分前 | T-V2-PERF1（報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PERF1.md） | T-V2-PERF1  | T-V2-PRE15 |
+| formwork-ahead1 | running | 30 分前 | T-V2-PRE16（報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE16.md） | T-V2-PRE16  | T-V2-C8F |
+| formwork-audit | empty | 2 時間 31 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | T-V2-FLOW4-A |
+| formwork-guard | halt | 39 時間 37 分前 | G27 が問いで止まった。報告 /home/syou/reports/autorun/formwork-cad/lanes/guard/G27.md を読み、答えを次のステップに書いてから HALT を消す  | （空） | G27 |
+| formwork-sol | running | 42 分前 | T-V2-AIFIX1（報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-AIFIX1.md） | T-V2-AIFIX1  | T-V2-FLOW6 |
+| formwork-test-speed | empty | 39 時間 22 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S20 |
+| formwork-v2prep | running | 2 時間 41 分前 | T-V2-PERF1（報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PERF1.md） | T-V2-PERF1  | T-V2-PRE15 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
