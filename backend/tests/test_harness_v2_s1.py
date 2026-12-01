@@ -4,6 +4,7 @@ import copy
 
 import pytest
 
+from src.services.harness_v2 import gates
 from src.services.harness_v2 import s1_page_roles as s1
 
 SIZE = (1191.0, 842.0)
@@ -486,40 +487,61 @@ def test_exit_gate_stops_when_too_few_pages_have_a_role():
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)})
     gate = result["gate"]
     # 人に聞く＝役目の無い頁 2 と、審査の問い 2（2 階の伏図が無い・リストが無い）（監査 T-V2-S1-A 13）
-    assert (gate["決まった"], gate["全部"], gate["人に聞く"]) == (3, 5, 4) and gate["進める"] is False
+    assert (gate["決まった"], gate["全部"], gate["人に聞く"]) == (3, 5, 4)
+    # D71: 役目の無い 2 頁には役目の問いがある（正しく残っている）ので、割合が足りないだけ＝仮で進める
+    assert gate["門"] == "仮で進める" and gate["行き先の無い頁"] == [] and gate["上流がずれる原因"] == []
+    assert any("決まった割合" in k and v == 2 for k, v in gate["後で詰める"])
     assert gate["人に聞く 内訳"] == {"頁の役目": 2, "審査": 2} and gate["図名あり"] == 4
     assert dict(gate["原因の候補"]) == {"図名が辞書に無い（Q2 を呼んでいない）": 1,
                                        "図名が見つからない（表題欄の形が辞書の見出しに無いか、図名が文字で無い）": 1,
                                        "開いている問い（審査）": 2}
     record = next(r for r in result["records"] if r["番号"].endswith("-gate"))
-    assert record["確かめ"] == "通らない" and "D55" in record["決まり"]
+    assert record["状態"] == "仮" and record["確かめ"] == "通った" and {"D55", "D71"} <= set(record["決まり"])
+    assert record["値"]["審査"]["プログラムの事実"] == 2 and not [q for q in result["questions"] if q["種類"] == "門"]
     # 全部の頁に役目があり、仮と人に聞く頁が上限以下なら進める
     rows = [{"page": i, "役目": "詳細図", "役目の状態": "確定"} for i in range(20)]
-    assert s1.exit_gate(rows)["進める"] is True
+    assert s1.exit_gate(rows)["門"] == "進める"
     rows[0].update(役目=None)
-    assert s1.exit_gate(rows)["進める"] is True and s1.exit_gate(rows, min_ratio=0.99)["進める"] is False
-    assert s1.exit_gate([dict(r, 役目の状態="仮") for r in rows[1:]], max_open=5)["進める"] is False
+    role_q = [{"種類": "頁の役目", "状態": "開いている", "頁": 0}]
+    assert s1.exit_gate(rows, questions=role_q)["門"] == "進める"
+    assert s1.exit_gate(rows, questions=role_q, min_ratio=0.99)["門"] == "仮で進める"
+    assert s1.exit_gate([dict(r, 役目の状態="仮") for r in rows[1:]], max_open=5)["門"] == "仮で進める"
+    # 役目も問いも無い頁は行き先の無い頁（上流がずれる）＝進めない
+    gate = s1.exit_gate(rows)
+    assert gate["門"] == "進めない" and gate["行き先の無い頁"] == [0] and gate["進める"] is False
+
+
+def test_exit_gate_stops_on_no_scale_left_and_asks_the_management():
+    """監査 T-V2-S0c-A 9: 1-3b の後も数量に使う役目に縮尺不要が残れば上流がずれる＝進めない。止めたら管理宛ての I6"""
+    rows = [{"page": i, "役目": "床伏図・梁伏図", "役目の状態": "確定"} for i in range(5)]
+    gate = s1.exit_gate(rows, no_scale_left=2)
+    assert gate["門"] == "進めない" and dict(gate["上流がずれる原因"]) == {"数量に使う役目に残った縮尺不要の図（1-3b・D66）": 2}
+    assert gate["数量に使う役目に残った縮尺不要"] == 2
+    q = gates.management_question("Q-S1-x-gate", "S1", "a.pdf の S1", gate)
+    assert q["入力の型"] == "I6" and q["宛て"] == "管理" and q["状態"] == "開いている"
+    assert s1.exit_gate(rows, review={"呼んだ": True, "AI の指摘": 3})["審査"]["AI の指摘"] == 3
 
 
 def test_exit_gate_counts_open_questions_hand_picks_and_empty_input():
     """監査 T-V2-S1-A 13: 役目が埋まっても階・版・境目の問いが上限を超えれば止める。入力 0 頁は進めない。
     手拾いは証明の 4 欄（D50）が欠ければ止める"""
     rows = [{"page": i, "役目": "床伏図・梁伏図", "役目の状態": "確定"} for i in range(30)]
-    assert s1.exit_gate(rows)["進める"] is True
+    assert s1.exit_gate(rows)["門"] == "進める"
     floors = [{"種類": "階", "状態": "開いている"} for _ in range(21)]
     gate = s1.exit_gate(rows, questions=floors)
-    assert gate["進める"] is False and gate["人に聞く 内訳"] == {"頁の役目": 0, "階": 21}
-    assert s1.exit_gate(rows, questions=[dict(q, 状態="閉じた") for q in floors])["進める"] is True
+    # 問いが上限を超えるだけ（正しく残っている）なら仮で進める（D71）
+    assert gate["門"] == "仮で進める" and gate["人に聞く 内訳"] == {"頁の役目": 0, "階": 21}
+    assert s1.exit_gate(rows, questions=[dict(q, 状態="閉じた") for q in floors])["門"] == "進める"
     empty = s1.exit_gate([])
-    assert empty["進める"] is False and empty["割合"] == 0.0 and any("読む頁が 0" in key for key, _ in empty["原因の候補"])
+    assert empty["門"] == "進めない" and empty["割合"] == 0.0 and any("読む頁が 0" in key for key, _ in empty["原因の候補"])
     # 古い版で外した頁は分母に入れない
     assert s1.exit_gate(rows + [{"page": 99, "役目": None, "使う": False}])["全部"] == 30
     proof = {"場所": "S-1", "手": "1-1", "試した道": ["表題欄", "図面リスト"], "問いと答え": "聞いていない（画像だけ）"}
     good = {"番号": "a", "状態": "手拾い", "手拾いの証明": proof}
     bad = {"番号": "b", "状態": "手拾い", "手拾いの証明": {**proof, "試した道": []}}
-    assert s1.exit_gate(rows, records=[good])["手拾い"] == 1 and s1.exit_gate(rows, records=[good])["進める"] is True
+    assert s1.exit_gate(rows, records=[good])["手拾い"] == 1 and s1.exit_gate(rows, records=[good])["門"] == "進める"
     gate = s1.exit_gate(rows, records=[good, bad])
-    assert gate["進める"] is False and gate["手拾いの証明の欠け"] == ["b"]
+    assert gate["門"] == "進めない" and gate["手拾いの証明の欠け"] == ["b"]
 
 
 def test_records_carry_the_title_block_position_and_the_real_source():

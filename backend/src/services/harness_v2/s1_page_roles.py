@@ -13,7 +13,7 @@
 | 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮。図名の文字は切り出しの文字データと照らし（照合と受理を分ける）、図番は組と番号で前後の頁と照らす。同じ言い回しの行と違う答えは、その行の見直しの候補（履歴つき） | D14・D18・D24・D54 | 「不明」・図名の文字が合わない・図番の前後（同じ組で同じ役目）や同じ図名の並びと食い違う答えは人に聞く |
 | 1-7 審査 | 伏図の無い階・リストの無い組・同じ階の伏図が 2 枚をプログラムが数で挙げる（止める範囲つき）。Q12（reviewer・実際の AI は ai_roles.make_reviewer）には表の数字と検算だけを見せ、指摘は種類・行・数字でプログラムが確かめる | D6・D38 | 確かめられない指摘は捨てずに人への問い・数え直して違う指摘は記録だけ |
 | 1-8 記録 | 1 件ごとに record_schema.json の形（段 S1） | D16 | 埋まらない欄は「不明」 |
-| 1-門 出口の門 | 行き先の無い頁 0 を x／y で測る（分母は読む頁・古い版は外す）。人に聞くは役目の無い頁と開いている問い（境目・題の無い図・階・版・審査）。割合が EXIT_MIN_RATIO 未満か、仮・人に聞く・手拾いが EXIT_MAX_OPEN を超えるか、読む頁が 0 か、手拾いの証明が欠ければ「進めない」。Q12 には門の数も見せる | D55・D38・D6・D16・D20・D50 | 進めない時は上流から原因を調べる |
+| 1-門 出口の門 | 行き先の無い頁 0・数量に使う役目の図に縮尺不要 0 を x／y で測る（分母は読む頁・古い版は外す）。人に聞くは役目の無い頁と開いている問い（境目・題の無い図・階・版・審査）。結果は 進める／仮で進める／進めない（`gates.py`・D71）: 読む頁が 0・役目も問いも無い頁・手拾いの証明の欠け・1-3b の後に残った縮尺不要は「進めない」（管理宛ての I6）、割合が EXIT_MIN_RATIO 未満か件数が EXIT_MAX_OPEN を超えるだけなら「仮で進める」。1-7 の審査の数を門の記録に結ぶ | D55・D38・D6・D16・D20・D50・D71 | 進めない時は上流から原因を調べる |
 
 決めた事（設計書に無い・decided.md 2026-12-01）:
 - 1-1 の ② の前に「図面リストを図番で引く」を足した。表題欄に図番があって図名の欄が空の頁（岐阜の 4 頁）は、同じ組の
@@ -31,9 +31,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-9"   # 9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-10"  # 10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -62,8 +63,8 @@ LABELS = {
     "工事名": ("工事名", "工事名称", "件名", "PROJECT"),
     "その他": ("図面分類番号", "ファイル番号", "設計者", "管理建築士", "会社名", "事務所名"),
 }
-EXIT_MIN_RATIO = 0.95          # 1-門（D55）: 決まった割合の下限（設計書の既定）
-EXIT_MAX_OPEN = 20             # 1-門: 仮と人に聞く頁の数の上限（設計書に既定が無い・decided.md）
+EXIT_MIN_RATIO = gates.EXIT_MIN_RATIO   # 1-門（D55）: 決まった割合の下限（設計書の既定）
+EXIT_MAX_OPEN = gates.EXIT_MAX_OPEN     # 1-門: 仮と人に聞く頁の数の上限（設計書に既定が無い・decided.md）
 VALUE_RIGHT_REACH = 25.0      # 見出しの右で値とみる距離（見出しの文字の高さの倍数）
 VALUE_ROW_SHARE = 1.2         # 見出しと同じ行とみる、中心の高さの差（文字の高さの倍数）
 VALUE_BELOW_REACH = 3.0       # 見出しの下で値とみる距離（文字の高さの倍数）
@@ -1039,21 +1040,39 @@ def check_review_point(point: dict[str, Any], facts: list[dict[str, Any]]) -> tu
 HAND_PICK_PROOF = ("場所", "手", "試した道", "問いと答え")   # D50 の証明の 4 欄（record_schema.json の 手拾いの証明）
 
 
+def _asked_pages(questions: Iterable[dict[str, Any]]) -> set[int]:
+    """開いている問いが指す頁（問いの「頁」は 1 つか並び）"""
+    out: set[int] = set()
+    for q in questions:
+        if q.get("状態", "開いている") not in OPEN_STATES:
+            continue
+        page = q.get("頁")
+        out.update(page if isinstance(page, list) else [page] if isinstance(page, int) else [])
+    return out
+
+
 def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, max_open: int = EXIT_MAX_OPEN,
-              questions: Iterable[dict[str, Any]] = (), records: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
-    """出口の条件「行き先の無い頁 0」を数で測る。進める／進めないと、決まらない理由ごとの数（原因の候補）。
+              questions: Iterable[dict[str, Any]] = (), records: Iterable[dict[str, Any]] = (),
+              no_scale_left: int = 0, review: dict[str, Any] | None = None) -> dict[str, Any]:
+    """出口の条件「行き先の無い頁 0」「数量に使う役目の図に縮尺不要が 0（D66）」を数で測る。結果は 3 つ（D71・gates.py）。
     分母は読む頁（古い版で外した頁は入れない・版の答え待ちの頁は入れる）。決まった＝役目があり版の答え待ちでない頁。
     人に聞く＝役目の無い頁（版の答え待ちを除く）と、開いている問いのうち頁の役目の問いでない物（図の境目・題の無い図・
-    階・版・審査）。手拾い＝記録の状態が「手拾い」の件数（証明の 4 欄が欠けた物は抜けとして止める・D50）。
-    入力が 0 頁なら進めない（監査 T-V2-S1-A 13）"""
+    階・版・審査）。手拾い＝記録の状態が「手拾い」の件数。
+    進めない（上流がずれる）: 読む頁が 0・役目も問いも無い頁（行き先の無い頁）・手拾いの証明の欠け（D50）・1-3b の後も
+    数量に使う役目に残った縮尺不要の図（no_scale_left）。仮で進める（数が足りないだけ）: 割合が min_ratio 未満か、仮・
+    人に聞く・手拾いが max_open を超える。review（1-7 の審査の数）は門の記録に結ぶ（監査 T-V2-S0c-A 9）"""
+    questions = list(questions)
     targets = [row for row in pages if row.get("使う", True) or row.get("版の保留")]
     total = len(targets)
     decided = sum(1 for row in targets if row.get("役目") and not row.get("版の保留"))
     provisional = sum(1 for row in targets if row.get("役目") and not row.get("版の保留") and row.get("役目の状態") != "確定")
-    role_less = sum(1 for row in targets if not row.get("役目") and not row.get("版の保留") and not row.get("図名の問い"))
+    role_less_rows = [row for row in targets if not row.get("役目") and not row.get("版の保留") and not row.get("図名の問い")]
+    role_less = len(role_less_rows)
+    asked_pages = _asked_pages(questions)
+    nowhere = [row["page"] for row in role_less_rows if row.get("page") not in asked_pages]
     other_open: dict[str, int] = {}
     for q in questions:
-        if q.get("状態", "開いている") in OPEN_STATES and q.get("種類") != "頁の役目":
+        if q.get("状態", "開いている") in OPEN_STATES and q.get("種類") not in ("頁の役目", "門"):
             other_open[q.get("種類") or "不明"] = other_open.get(q.get("種類") or "不明", 0) + 1
     ask = role_less + sum(other_open.values())
     hand = [r for r in records if r.get("状態") == "手拾い"]
@@ -1068,9 +1087,9 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
         causes[f"開いている問い（{kind}）"] = count
     if hand_missing:
         causes["手拾いの証明の欄が欠ける（D50）"] = len(hand_missing)
-    for row in targets:
-        if row.get("役目") or row.get("版の保留") or row.get("図名の問い"):
-            continue
+    if no_scale_left:
+        causes["1-3b の後も数量に使う役目に残った縮尺不要の図（D66）"] = no_scale_left
+    for row in role_less_rows:
         if row.get("図名") is None:
             key = "図名が見つからない（表題欄の形が辞書の見出しに無いか、図名が文字で無い）"
         elif row.get("中身の確かめ") and row["中身の確かめ"].get("通った") is False:
@@ -1080,15 +1099,26 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
         else:
             key = "Q2 も決められない・並びと食い違う"
         causes[key] = causes.get(key, 0) + 1
-    go = bool(total) and ratio >= min_ratio and provisional + ask + len(hand) <= max_open and not hand_missing
+    upstream = {"読む頁が 0（入力が無いか、全部が古い版・読まない頁）": 0 if total else 1,
+                "行き先の無い頁（役目も問いも無い）": len(nowhere),
+                "手拾いの証明の欄が欠ける（D50）": len(hand_missing),
+                "数量に使う役目に残った縮尺不要の図（1-3b・D66）": no_scale_left}
+    shortfall: dict[str, int] = {}
+    if total and ratio < min_ratio:
+        shortfall[f"役目の決まらない頁（決まった割合 {ratio:.1%} が {min_ratio:.0%} 未満・人に聞いている）"] = total - decided
+    if provisional + ask + len(hand) > max_open:
+        shortfall[f"仮・人に聞く・手拾いが {max_open} を超える"] = provisional + ask + len(hand)
+    result = gates.outcome(upstream, shortfall)
     reason = (f"行き先の決まった頁 {decided}／{total}（{ratio:.1%}）・図名のある頁 {named}・仮 {provisional}・人に聞く {ask}"
-              f"（役目 {role_less}・ほかの問い {sum(other_open.values())}）・手拾い {len(hand)}"
-              + ("" if go else f"。読む頁が 0 か、割合が {min_ratio:.0%} 未満か、仮・人に聞く・手拾いが {max_open} を超えるか、"
-                               "手拾いの証明が欠ける"))
-    return {"条件": "行き先の無い頁 0", "決まった": decided, "全部": total, "割合": round(ratio, 4), "図名あり": named,
-            "仮": provisional, "人に聞く": ask, "人に聞く 内訳": {"頁の役目": role_less, **other_open},
-            "手拾い": len(hand), "手拾いの証明の欠け": hand_missing, "上限": {"割合": min_ratio, "件数": max_open},
-            "進める": go, "理由": reason, "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1])}
+              f"（役目 {role_less}・ほかの問い {sum(other_open.values())}）・手拾い {len(hand)}・行き先の無い頁 {len(nowhere)}"
+              f"・数量に使う役目に残った縮尺不要 {no_scale_left}。門: {result['門']}"
+              + ("（" + "・".join(f"{k} {v}" for k, v in result["上流がずれる原因"]) + "）" if result["上流がずれる原因"] else ""))
+    return {"条件": "行き先の無い頁 0／数量に使う役目の図に縮尺不要が 0", "決まった": decided, "全部": total,
+            "割合": round(ratio, 4), "図名あり": named, "仮": provisional, "人に聞く": ask,
+            "人に聞く 内訳": {"頁の役目": role_less, **other_open}, "行き先の無い頁": nowhere,
+            "数量に使う役目に残った縮尺不要": no_scale_left, "手拾い": len(hand), "手拾いの証明の欠け": hand_missing,
+            "上限": {"割合": min_ratio, "件数": max_open}, "審査": review or {"呼んだ": False}, **result,
+            "理由": reason, "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1])}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2173,7 +2203,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         questions.append(q)
         records.append(record(f"S1-{tag}-review-f{index}", f"{name} の{fact['何']}（{fact['行']}）", fact["数字"], "確定",
                               "文字", ["D6", "D38"], fact["理由"], f"{name}（全体）", check="通らない", question=q["番号"]))
-    shown_gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open, questions=questions, records=records)
+    shown_gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open, questions=questions, records=records,
+                           no_scale_left=figure_counts["1-3b 数量に使う役目に残った"] if figure_counts is not None else 0)
     review_ai: list[dict[str, Any]] = []
     review_error = None
     if reviewer is not None:
@@ -2247,11 +2278,25 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                               f"役目待ちで仮 {figure_counts['1-3b 役目待ち（仮）']}。数量に使う役目に残った縮尺不要 {left}",
                               f"{name}（全体）", check="通った" if not left else "通らない"))
     # 1-門: 審査の問いまで入れて数える
-    gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open, questions=questions, records=records)
+    left = figure_counts["1-3b 数量に使う役目に残った"] if figure_counts is not None else 0
+    review_numbers = {"呼んだ": reviewer is not None, "プログラムの事実": len(facts), "AI の指摘": len(review_ai),
+                      "数で通った": sum(1 for p in review_ai if p.get("確かめ") == "通った"),
+                      "数え直して違う": sum(1 for p in review_ai if p.get("確かめ") == "通らない"),
+                      "人へ": sum(1 for p in review_ai if p.get("確かめ") == "未"), "答えられない": review_error}
+    gate = exit_gate(pages, min_ratio=exit_min_ratio, max_open=exit_max_open, questions=questions, records=records,
+                     no_scale_left=left, review=review_numbers)
+    # 門で止まった段は管理（翔さん）宛ての I6（inputs.json）。答えるまで開いたまま
+    stop_q = gates.management_question(f"Q-S1-{tag}-gate", STAGE, f"{name} の S1", gate)
+    if stop_q:
+        stop_q["位置を指す図"] = None
+        questions.append(stop_q)
     records.append(record(f"S1-{tag}-gate", f"{name} の S1 の出口の門", {k: v for k, v in gate.items() if k != "理由"},
-                          "確定", "文字", ["D55", "D16"], gate["理由"], f"{name}（全体）",
-                          check="通った" if gate["進める"] else "通らない",
+                          {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"), "文字",
+                          ["D55", "D16", "D71"], gate["理由"], f"{name}（全体）",
+                          check="通らない" if gate["門"] == gates.STOP else "通った",
+                          question=stop_q["番号"] if stop_q else None,
                           depends=[f"S1-{tag}-p{row['page']}-role" for row in pages]
+                          + ([f"S1-{tag}-noscale"] if figure_counts is not None and figure_counts["1-3b 縮尺不要の図"] else [])
                           + ([f"S1-{tag}-review-ai"] if reviewer is not None else [])))
     decided = [row for row in pages if row["役目"]]
     summary = {"file": name, "pages": len(page_numbers), "roles_decided": len(decided),
@@ -2275,8 +2320,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "review_findings": len(facts), "review_ai_points": len(review_ai), "review_ai_error": review_error,
                "questions": len(questions),
                "answers": {"受けた": len(ledger["受けた"]), "受けない": ledger["受けない"]},
-               "gate": {k: gate[k] for k in ("決まった", "全部", "割合", "図名あり", "仮", "人に聞く", "人に聞く 内訳", "手拾い", "進める",
-                                "原因の候補")},
+               "gate": {k: gate[k] for k in ("決まった", "全部", "割合", "図名あり", "仮", "人に聞く", "人に聞く 内訳", "手拾い",
+                                             "行き先の無い頁", "数量に使う役目に残った縮尺不要", "門", "進める",
+                                             "上流がずれる原因", "後で詰める", "審査", "原因の候補")},
                "roles": {role: sum(1 for row in decided if row["役目"] == role) for role in Q2_CHOICES[:-1]},
                "figures": figure_counts, "no_scale_removed": len(no_scale_removed)}
     summary["names_from"] = {str(k): v for k, v in summary["names_from"].items()}

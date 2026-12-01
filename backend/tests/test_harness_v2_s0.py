@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
 PT_MM = s0.PT_MM
@@ -591,7 +592,7 @@ def test_exit_gate_counts_overlapping_and_keyplan_pages_as_provisional():
     pages = [{"page": 1, "kind": "cad_pdf", "split": {"重なる箱": 1}, "figures": [figure]},
              {"page": 2, "kind": "cad_pdf", "split": {"キープランの疑い": 1}, "figures": [dict(figure, number="S0-x-p2-f1")]},
              {"page": 3, "kind": "cad_pdf", "split": {}, "figures": [dict(figure, number="S0-x-p3-f1")]}]
-    gate = s0.exit_gate(pages, 0)
+    gate = s0.exit_gate(pages)
     assert gate["仮"] == 2 and dict(gate["原因の候補"])["図の分け方が仮（割りすぎの恐れ・頁全体・重なる箱・キープランの疑い）の頁"] == 2
 
 
@@ -681,6 +682,7 @@ _REASONS = {"寸法の対": "対が無い", "①": "対が無い", "②": "表�
 
 def _figure_truth(number, state, pairs=0, own=False, sheet=False, question=None, deferred=None, quantity=True):
     return {"number": number, "state": state, "route": "寸法の対" if state == "確定" else None,
+            "basis": "寸法の対と表記" if state == "確定" else None, "mm_per_pt": 35.3 if state == "確定" else None,
             "clusters": [{"mm_per_pt": 35.3, "values": pairs, "pairs": pairs}] if pairs else [],
             "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}] if own else [], "question": question,
             "sheet_note": sheet, "deferred": deferred, "数量に使う": quantity}
@@ -690,44 +692,101 @@ def _deferred(reasons=_REASONS):
     return {"決め直す手": s0.DEFER_STEP, "道ごとの理由": dict(reasons)}
 
 
+def _scale_q(number, figures):
+    return {"番号": number, "種類": "縮尺", "状態": "開いている", "図": list(figures)}
+
+
 def test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowhere_to_go():
     pages = [{"page": 1, "kind": "cad_pdf", "sheet_notes": [], "figures":
               [_figure_truth(f"S0-x-p1-f{i}", "確定", pairs=5) for i in range(1, 20)]
               + [_figure_truth("S0-x-p1-f20", "不明", deferred=_deferred())],
               "blocks": [{"block_kind": "文字だけ"}] * 5}]
-    gate = s0.exit_gate(pages, questions=0)
-    assert gate["全部"] == 20 and gate["決まった"] == 19 and gate["割合"] == 0.95 and gate["進める"] is True
+    gate = s0.exit_gate(pages)
+    assert gate["全部"] == 20 and gate["決まった"] == 19 and gate["割合"] == 0.95
+    # D71: 割合が 95% にとどき、件数も上限の中。後回しは S2 で決め直すので「後で詰める」に残し、仮で進める
+    assert gate["門"] == "仮で進める" and gate["進める"] is True and gate["上流がずれる原因"] == []
+    assert dict(gate["後で詰める"]) == {"後回しの図（S2 の 2-4b で決め直す）": 1}
     assert gate["条件を満たす"] == 20 and gate["後回し"] == 1 and gate["後回しの道ごとの理由"] == "全部に道ごとの理由つき"
-    # D67 ③: 割合が低くても、全部が 決まった／後回し（道ごとの理由つき）／人に聞く なら進める（割合は数えて出す）
+    pages_all = [dict(pages[0], figures=pages[0]["figures"][:19])]
+    assert s0.exit_gate(pages_all)["門"] == "進める"
+    # D67 ③・D71: 割合が低くても、全部が 決まった／後回し（道ごとの理由つき）／人に聞く なら仮で進める（割合は数えて出す）
     pages[0]["figures"] += [_figure_truth("S0-x-p1-f21", "不明", deferred=_deferred()),
                             _figure_truth("S0-x-p1-f22", "不明", pairs=1, deferred=_deferred()),
                             _figure_truth("S0-x-p1-f23", "不明", own=True, question="Q-1")]
-    gate = s0.exit_gate(pages, questions=1)
-    assert gate["進める"] is True and gate["全部"] == 23 and gate["割合"] < 0.95 and gate["原因の候補"]
+    asked = [_scale_q("Q-1", ["S0-x-p1-f23"])]
+    gate = s0.exit_gate(pages, questions=asked)
+    assert gate["門"] == "仮で進める" and gate["全部"] == 23 and gate["割合"] < 0.95 and gate["原因の候補"]
     assert gate["後回し"] == 3 and gate["人に聞く"] == 1 and gate["行き先の無い図"] == []
+    assert any("決まった割合" in k and v == 4 for k, v in gate["後で詰める"])
     causes = dict(gate["原因の候補"])
     assert causes["寸法の対も図の中の表記も無い"] == 2 and causes["図の中の表記はあるが寸法の対で照らせない"] == 1
     # D66: 縮尺不要の図は、決まらなくても分母に入れない（決まった縮尺は数えて出す）
     pages[0]["figures"] += [_figure_truth("S0-x-p1-f30", "不明", quantity=False),
                             _figure_truth("S0-x-p1-f31", "確定", pairs=5, quantity=False)]
-    gate = s0.exit_gate(pages, questions=1)
-    assert gate["全部"] == 23 and gate["縮尺不要"] == 2 and gate["縮尺不要で決まった"] == 1 and gate["進める"] is True
-    # D69 ①: 道ごとの理由の無い後回しは、行き先の無い図（全部を後回しにして門を通せない）
+    gate = s0.exit_gate(pages, questions=asked)
+    assert gate["全部"] == 23 and gate["縮尺不要"] == 2 and gate["縮尺不要で決まった"] == 1 and gate["門"] == "仮で進める"
+    # D69 ①: 道ごとの理由の無い後回しは、行き先の無い図（全部を後回しにして門を通せない）＝上流がずれるので進めない
     pages[0]["figures"].append(_figure_truth("S0-x-p1-f24", "不明", deferred=_deferred({**_REASONS, "③": ""})))
-    gate = s0.exit_gate(pages, questions=1)
-    assert gate["進める"] is False and gate["行き先の無い図"] == ["S0-x-p1-f24"] and gate["条件を満たす"] == 23
-    assert gate["後回しの道ごとの理由"] == "1 図に理由が無い"
+    gate = s0.exit_gate(pages, questions=asked)
+    assert gate["門"] == "進めない" and gate["進める"] is False
+    assert gate["行き先の無い図"] == ["S0-x-p1-f24"] and gate["条件を満たす"] == 23
+    assert gate["後回しの道ごとの理由"] == "1 図に理由か決め直す手が無い"
     # 後回しの印も問いも無い決まらない図は、行き先の無い図（黙って落とした）
     pages[0]["figures"][-1] = _figure_truth("S0-x-p1-f24", "不明")
-    gate = s0.exit_gate(pages, questions=1)
-    assert gate["進める"] is False and gate["印の無い図"] == ["S0-x-p1-f24"]
+    gate = s0.exit_gate(pages, questions=asked)
+    assert gate["門"] == "進めない" and gate["印の無い図"] == ["S0-x-p1-f24"]
     # 画像だけの頁は手拾いの印で数える。印の無い画像の頁があれば進めない
     pages[0]["figures"].pop()
     scan = {"page": 2, "kind": "image_only", "unread": True, "figures": []}
-    gate = s0.exit_gate([pages[0], scan], questions=25)
-    assert gate["手拾い"] == 1 and gate["進める"] is True
-    gate = s0.exit_gate([pages[0], dict(scan, unread=False)], questions=1)
-    assert gate["印の無い画像の頁"] == [2] and gate["進める"] is False
+    gate = s0.exit_gate([pages[0], scan], questions=asked)
+    assert gate["手拾い"] == 1 and gate["門"] == "仮で進める"
+    gate = s0.exit_gate([pages[0], dict(scan, unread=False)], questions=asked)
+    assert gate["印の無い画像の頁"] == [2] and gate["門"] == "進めない"
+
+
+def test_exit_gate_checks_the_step_the_question_and_the_comparison_behind_each_bucket():
+    """監査 T-V2-S0c-A 18: 理由の 4 欄があっても決め直す手が無い後回し・実在しない問いの番号は行き先の無い図。
+    確定でも比べの記録（決めた道と照らした物）が無ければ上流がずれる。取り出しの全部の失敗は分母 0 でも通さない"""
+    no_step = _figure_truth("S0-x-p1-f1", "不明", deferred={"決め直す手": "", "道ごとの理由": dict(_REASONS)})
+    gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [no_step]}])
+    assert gate["条件を満たす"] == 0 and gate["行き先の無い図"] == ["S0-x-p1-f1"] and gate["門"] == "進めない"
+    # 問いの番号だけで、その番号の開いた問いが無い図
+    ghost = _figure_truth("S0-x-p1-f1", "不明", question="Q-ghost")
+    gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [ghost]}], questions=[_scale_q("Q-other", [])])
+    assert gate["行き先の無い図"] == ["S0-x-p1-f1"] and gate["門"] == "進めない"
+    closed = dict(_scale_q("Q-ghost", ["S0-x-p1-f1"]), 状態="閉じた")
+    assert s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [ghost]}], questions=[closed])["門"] == "進めない"
+    assert s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [ghost]}],
+                        questions=[_scale_q("Q-ghost", ["S0-x-p1-f1"])])["行き先の無い図"] == []
+    # 確定でも比べの記録が無い
+    for basis in s0.COMPARED_BASES:       # ② の「同じ頁で同じ表記の決まった図」も比べの記録（第 244 回の岐阜で 4 図）
+        ok = dict(_figure_truth("S0-x-p1-f1", "確定", pairs=5), basis=basis, route="②")
+        assert s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [ok]}])["比べの記録の無い確定"] == []
+    bare = dict(_figure_truth("S0-x-p1-f1", "確定", pairs=5), basis="表記だけ")
+    gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [bare]}])
+    assert gate["比べの記録の無い確定"] == ["S0-x-p1-f1"] and gate["決まった"] == 0 and gate["門"] == "進めない"
+    # 全部の頁が取り出せない（問いはある）: 分母 0 でも割合 100% にせず進めない
+    errors = [{"page": i, "kind": None, "error": "取り出せない", "figures": [], "question": f"Q-e{i}"} for i in (1, 2)]
+    gate = s0.exit_gate(errors, questions=[{"番号": f"Q-e{i}", "種類": "取り出せない頁", "状態": "開いている"} for i in (1, 2)])
+    assert gate["割合"] == 0.0 and gate["門"] == "進めない" and gate["取り出せない頁"] == [1, 2]
+    assert any("取り出せた頁が 0" in k for k, _ in gate["上流がずれる原因"])
+    # 取り出せた頁に数量に使う図が無いだけ（塊だけ）なら仮で進める
+    gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [], "blocks": [{"block_kind": "表"}]}])
+    assert gate["門"] == "仮で進める" and gate["割合"] == 0.0
+    # 審査役には門の数と結果の表を見せる
+    seen = {}
+    s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}],
+                 reviewer=lambda shown: seen.update(shown) or "ok")
+    assert seen["門"]["門"] == "進める" and seen["結果の表"][0]["番号"] == "S0-x-p1-f1"
+
+
+def test_management_question_only_when_the_gate_stops():
+    stop = gates.outcome({"行き先の無い図": 2}, {"後回し": 3})
+    assert stop["門"] == "進めない" and stop["後で詰める"] == [("後回し", 3)]
+    q = gates.management_question("Q-S0-x-gate", "S0", "ファイル a.pdf の S0", stop)
+    assert q["入力の型"] == "I6" and q["宛て"] == "管理" and q["候補"] == ["直す", "このままでよい"] and "行き先の無い図 2" in q["問い"]
+    assert gates.management_question("Q", "S0", "a", gates.outcome({}, {"後回し": 1})) is None
+    assert gates.outcome({}, {})["門"] == "進める" and gates.later_line(gates.outcome({}, {"後回し": 1})) == "後回し 1"
 
 
 # ---------------------------------------------------------------- 0-4d 縮尺の要らない図（D66・D41）
@@ -823,11 +882,39 @@ def test_run_document_defers_instead_of_asking_and_shelves_what_it_did_not_use(t
             assert f["deferred"] and all(f["deferred"]["道ごとの理由"][r] for r in s0.ROUTES)
     shelf = [r for r in result["records"] if r.get("仮置き")]
     assert summary["shelf"] == len(shelf) and shelf
-    assert all(r["状態"] == "仮" and set(r["仮置き"]) == {"読んだ段と手", "最初の読み", "使う段の手", "後の読み", "行き先",
-                                                          "出どころが別か"} for r in shelf)
+    assert all(r["状態"] == "仮" and {"読んだ段と手", "最初の読み", "使う段の手", "後の読み", "行き先", "出どころが別か",
+                                      "置いた訳"} <= set(r["仮置き"]) for r in shelf)
     assert all(r["仮置き"]["最初の読み"] == r["値"] for r in shelf)
-    assert summary["shelf_check"]["どちらでもない"] == []
-    assert summary["shelf_check"]["使った"] + summary["shelf_check"]["棚"] == summary["shelf_check"]["図と塊"]
+    # D71: 行き先の初めは全部「未定（使う段で決める）」。「参考として残した」は 8-2b・8-2d が決める
+    assert {r["仮置き"]["行き先"] for r in shelf} == {s0.SHELF_UNDECIDED}
+    assert not any("参考として残した" in str(r["仮置き"]) for r in shelf)
+    # 後回しの経緯は行き先と別の欄（決め直す手と道ごとの理由）
+    later = [r for r in shelf if "後回しの経緯" in r["仮置き"]]
+    assert len(later) == summary["deferred"] and all(r["仮置き"]["後回しの経緯"]["決め直す手"] == s0.DEFER_STEP for r in later)
+    check = summary["shelf_check"]
+    assert check["どちらでもない"] == [] and check["文字がどちらでもない図"] == []
+    assert check["使った"] + check["棚"] == check["図と塊"]
+    assert check["文字を使った"] + check["文字を棚に置いた"] == check["確定の図の文字"]
     gate = summary["gate"]
-    assert gate["行き先の無い図"] == [] and gate["進める"] is True and gate["後回し"] == summary["deferred"]
+    assert gate["行き先の無い図"] == [] and gate["門"] in ("進める", "仮で進める") and gate["後回し"] == summary["deferred"]
+    assert not [q for q in result["questions"] if q["種類"] == "門"]     # 止まらない門は管理宛ての問いを出さない
+
+
+def test_shelf_keeps_the_unused_note_of_a_decided_figure_with_its_position():
+    """監査 T-V2-S0c-A 17: 縮尺が決まった図でも、縮尺の表記と寸法の数字でない文字（注記）は棚に置き、棚から引ける"""
+    figure = {"number": "S0-x-p1-f1", "bbox_pt": [0, 0, 100, 100], "state": "確定", "数量に使う": True,
+              "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}],
+              "data": {"texts": [{"text": "1/100", "bbox_mm": [1, 1, 2, 2]}, {"text": "3,600", "bbox_mm": [3, 3, 4, 4]},
+                                 {"text": "スラブ厚さ150", "bbox_mm": [10, 20, 30, 25]}]}}
+    page = {"page": 1, "figures": [figure], "blocks": []}
+    items = s0.shelf_items(page, "a.pdf#p1")
+    assert len(items) == 1 and items[0]["番号"] == "S0-x-p1-f1-shelf-texts" and figure["棚"] == items[0]["番号"]
+    assert items[0]["仮置き"]["最初の読み"]["文字"] == [{"文字": "スラブ厚さ150", "bbox_mm": [10, 20, 30, 25], "並び": 2}]
+    assert items[0]["仮置き"]["行き先"] == s0.SHELF_UNDECIDED
+    check = s0.shelf_check([page])
+    assert (check["使った"], check["棚"], check["確定の図の文字"], check["文字を使った"], check["文字を棚に置いた"]) == (1, 0, 3, 2, 1)
+    # 使わなかった文字の無い確定の図は棚に置かない（網羅は 使った で満ちる）
+    figure2 = dict(figure, number="S0-x-p1-f2", data={"texts": figure["data"]["texts"][:2]})
+    assert s0.shelf_items({"page": 1, "figures": [figure2], "blocks": []}, "a.pdf#p1") == []
+    assert s0.shelf_check([{"page": 1, "figures": [figure2]}])["文字がどちらでもない図"] == []
 

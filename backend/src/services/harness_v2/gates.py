@@ -1,0 +1,57 @@
+"""読取のハーネス v2 の出口の門の結果（D55・D71）。どの段の門もここで 3 つの結果の 1 つにする。
+
+| 結果 | いつ | 次の段 |
+|---|---|---|
+| 進める | 上流がずれる原因も、足りない数も無い | そのまま |
+| 仮で進める | 決まらない物が仮・後回し・問いとして正しく残っていて、数が足りないだけ | 値は仮のまま渡す。原因と数を「後で詰める」に残す |
+| 進めない | 上流がずれる（次の段に渡す値の形か、確定にした値そのものが誤っていて変わる。縮尺・座標・通り芯・階・頁の役目など） | 止めて、管理（翔さん）宛ての I6 の問いを出す |
+
+門の数はプログラムが数える（AI に判断させない・D71）。原因の切り分けは記録（D16）から行う。
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+GO = "進める"
+PROVISIONAL = "仮で進める"
+STOP = "進めない"
+RESULTS = (GO, PROVISIONAL, STOP)
+
+EXIT_MIN_RATIO = 0.95          # D55: 決まった割合の下限（設計書の既定）
+EXIT_MAX_OPEN = 20             # D55: 仮・人に聞く・手拾いの件数の上限（設計書に既定が無い・decided.md）
+I6_CHOICES = ("直す", "このままでよい")
+
+
+def _counts(causes: dict[str, int] | Iterable[tuple[str, int]]) -> list[tuple[str, int]]:
+    items: list[tuple[str, int]] = list(causes.items()) if isinstance(causes, dict) else list(causes)
+    return sorted(((str(k), int(v)) for k, v in items if v), key=lambda kv: -kv[1])
+
+
+def outcome(upstream: dict[str, int] | Iterable[tuple[str, int]],
+            shortfall: dict[str, int] | Iterable[tuple[str, int]]) -> dict[str, Any]:
+    """上流がずれる原因（件数）と、数が足りないだけの原因（件数）から門の結果を決める（D71）。
+    上流がずれる原因が 1 つでもあれば 進めない、無くて足りない数があれば 仮で進める、どちらも無ければ 進める。
+    「進める」の欄は互換のための真偽（進めない でない時に真＝次の段のコードを書き進めてよい）"""
+    up = _counts(upstream)
+    short = _counts(shortfall)
+    result = STOP if up else PROVISIONAL if short else GO
+    return {"門": result, "進める": result != STOP, "上流がずれる原因": up, "後で詰める": short}
+
+
+def later_line(gate: dict[str, Any]) -> str:
+    """board-done の「後で詰める:」の行の中身（原因と数）。無ければ「なし」"""
+    items = gate.get("後で詰める") or []
+    return "・".join(f"{k} {v}" for k, v in items) if items else "なし"
+
+
+def management_question(number: str, stage: str, target: str, gate: dict[str, Any]) -> dict[str, Any] | None:
+    """門で止まった段の、管理（翔さん）宛ての I6 の問い（inputs.json の I6「門で止まった段は翔さん（管理）宛て」）。
+    進めない時だけ作る。答えの形は「直す（どこを）」／「このままでよい（理由）」で、理由の欄は空を受けない"""
+    if gate.get("門") != STOP:
+        return None
+    causes = "・".join(f"{k} {v}" for k, v in gate.get("上流がずれる原因") or [])
+    return {"番号": number, "段": stage, "種類": "門", "対象": target, "宛て": "管理",
+            "問い": f"{target} の出口の門で止めました（{causes}）。直しますか",
+            "理由": "上流がずれる原因がある（次の段に渡す値が変わる・D71）。原因の候補は門の記録の「上流がずれる原因」",
+            "候補": list(I6_CHOICES), "止める範囲": f"{stage} の次の段", "状態": "開いている", "答え": None,
+            "入力の型": "I6", "受ける形": {"選んだ": list(I6_CHOICES), "理由": "空は受けない（直す時は、どこを直すか）"}}

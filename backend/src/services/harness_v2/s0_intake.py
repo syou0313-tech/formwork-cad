@@ -12,8 +12,8 @@
 | 0-5 縮尺 | 線の図ごとに寸法線と数字の対の 数字 ÷ 線の長さ。一番多い比を、表記の 1/N と 3% で照らす | D2・D56 | ① 寸法 1 つと表記 ② 表記だけの図は同じ頁で同じ表記の決まった図 ③ 表記も無い図は表題欄の縮尺と同じ頁の決まった図／0-6 |
 | 0-4d 縮尺の要らない図 | 図名・図名の横・頁の表題（表題欄の図名・縮尺の欄）に同義語のデータベースの種類「縮尺不要」の言い回しがあり、図の中に縮尺の表記が無い図に印。0-5 は流し、決まった縮尺は残す。決まらなくても問いにせず、門の分母に入れない | D66・D56・D41 | 図の中に表記がある図は縮尺不要にしない（S1 の 1-3b で役目と照らし直す） |
 | 0-6 決まらない図 | 数量に使う図で決まらない図は、すぐ聞かず後回し（決め直す手 2-4b）。0-5 の道（寸法の対・①・②・③）ごとに足りなかった物を付ける。頁ごと・同じ表記ごとの組と問いの案は残す（`scale_question_groups`） | D9・D19・D20・D56・D67・D69 | 2-4b でも決まらない図だけ S2 が組で 1 問（`answer_scale` で閉じる） |
-| 0-11 仮置きの棚 | この段で使わなかった読めた物（文・表の塊の文字と数・縮尺不要の図の文字と寸法の数字と縮尺・後回しの図の比の候補）を「仮置き」の欄つきの記録に | D67・D69・D16 | 使う段の手が分からない物は空けて置く（8-2b で数える） |
-| 0-門 出口の門 | 数量に使う図の全部が 決まった／後回し（道ごとの理由つき）／人に聞く のどれか。止めるのは行き先の無い図・印の無い画像だけの頁がある時だけ（割合は数えて出す） | D55・D66・D67・D69 | — |
+| 0-11 仮置きの棚 | この段で使わなかった読めた物（文・表の塊の文字と数・縮尺不要の図の文字と寸法の数字と縮尺・後回しの図の比の候補・縮尺の決まった図の使わなかった文字）を「仮置き」の欄つきの記録に。行き先の初めは「未定（使う段で決める）」、後回しの経緯は別の欄 | D67・D69・D71・D16 | 使う段の手が分からない物は空けて置く（8-2b で数える） |
+| 0-門 出口の門 | 数量に使う図の全部が 決まった（比べの記録つき）／後回し（決め直す手と道ごとの理由つき）／人に聞く（問いが実在）のどれか。結果は 進める／仮で進める／進めない（`gates.py`）。進めないのは行き先の無い図・比べの記録の無い確定・印の無い画像だけの頁など上流がずれる時だけで、管理宛ての I6 を出す。割合が低いだけなら仮で進める（後で詰める に原因と数） | D55・D66・D67・D69・D71 | — |
 | 0-7 実寸化 | 図の線と文字を実寸 mm へ。直した寸法線の長さ＝数字（20mm 以内） | D1 | 合わない 1〜2 か所は印。半分以上合わない図は 0-6 へ戻す |
 | 0-8 原点 | 図に入っている原点は使わない。S2 まで図ごとの座標（頁の左上が仮の原点） | D23 | — |
 | 0-9 唯一の正 | 実寸のデータを 1 つだけ保存し、確認用の PDF はそこから書き出す | D3 | 保存し直す／できなければ全体を止める（`S0Stop`） |
@@ -43,8 +43,11 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from xml.etree import ElementTree as ET
 
-VERSION = "harness-v2-s0-8"   # 8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+from src.services.harness_v2 import gates
+
+VERSION = "harness-v2-s0-9"   # 9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
+SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
 SCALE_AGREEMENT = 0.03              # D2: 2 つの道が合うとみる差
 ACTUAL_TOLERANCE_MM = 20.0          # 0-7: 直した寸法線の長さと数字の差の上限
@@ -1251,14 +1254,18 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
     return {"寸法の対": pair, "①": one, "②": two, "③": three}
 
 
-def shelf_record(number: str, target: str, first_read: Any, read_by: str, use_step: str, where_to: str, reason: str,
+def shelf_record(number: str, target: str, first_read: Any, read_by: str, use_step: str, why: str, reason: str,
                  page: str, bbox_mm: list[float] | None, depends: Iterable[str], source: str = "線+文字",
-                 rules: Iterable[str] = ("D67", "D16")) -> dict[str, Any]:
-    """0-11 仮置きの棚の 1 件（D67・D69）。record_schema.json の「仮置き」の欄つき。棚の物は数量に直に入れない"""
+                 rules: Iterable[str] = ("D67", "D16"), deferral: dict[str, Any] | None = None) -> dict[str, Any]:
+    """0-11 仮置きの棚の 1 件（D67・D69・D71）。record_schema.json の「仮置き」の欄つき。棚の物は数量に直に入れない。
+    行き先の初めは「未定（使う段で決める）」（D71）。why は棚に置いた訳（使う段の見込み）、deferral は後回しの経緯
+    （決め直す手と道ごとの理由。行き先とは別に持つ・監査 T-V2-S0c-A 17）"""
     record = make_record(number, target, first_read, "仮", source, rules, reason, page=page, bbox_mm=bbox_mm,
                          check="未", depends=depends)
     record["仮置き"] = {"読んだ段と手": read_by, "最初の読み": first_read, "使う段の手": use_step, "後の読み": None,
-                       "行き先": where_to, "出どころが別か": None}
+                       "行き先": SHELF_UNDECIDED, "出どころが別か": None, "置いた訳": why}
+    if deferral is not None:
+        record["仮置き"]["後回しの経緯"] = deferral
     return record
 
 
@@ -1325,7 +1332,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                            raw.error, page=page_label, check="通らない", depends=[file_number],
                                            question=q["番号"]))
                 truth["pages"].append({"page": page, "size_pt": list(raw.size), "kind": None, "error": raw.error,
-                                       "figures": []})
+                                       "figures": [], "question": q["番号"]})
                 continue
             kind = classify_page(len(raw.segments), sum(len(w["text"]) for w in raw.words), raw.image_share())
             summary["mixed" if kind["mixed"] else kind["kind"]] += 1
@@ -1545,17 +1552,22 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 summary["shelf"] += 1
                 summary["shelf_kinds"][kind] = summary["shelf_kinds"].get(kind, 0) + 1
             truth["pages"].append(page_truth)
-    scale_questions = sum(1 for q in questions if q["種類"] == "縮尺")
-    gate = exit_gate(truth["pages"], scale_questions, reviewer=reviewer)
+    gate = exit_gate(truth["pages"], questions, reviewer=reviewer)
     summary["shelf_check"] = shelf_check(truth["pages"])
     summary["gate"] = {k: gate[k] for k in ("全部", "決まった", "条件を満たす", "割合", "後回し", "後回しの道ごとの理由",
-                                            "縮尺不要", "縮尺不要で決まった", "行き先の無い図", "仮", "人に聞く", "手拾い",
-                                            "進める", "理由", "原因の候補", "決まらない図の多い頁", "審査役")}
+                                            "縮尺不要", "縮尺不要で決まった", "行き先の無い図", "比べの記録の無い確定", "仮",
+                                            "人に聞く", "手拾い", "門", "進める", "上流がずれる原因", "後で詰める", "理由",
+                                            "原因の候補", "決まらない図の多い頁", "審査役")}
     truth["gate"] = summary["gate"]
+    # 門で止まった段は管理（翔さん）宛ての I6（inputs.json）。答えるまで開いたまま
+    stop_q = gates.management_question(f"Q-S0-{sha[:12]}-gate", STAGE, f"ファイル {name} の S0", gate)
+    if stop_q:
+        questions.append(stop_q)
     records.append(make_record(f"S0-{sha[:12]}-gate", f"ファイル {name} の S0 の出口の門", summary["gate"],
-                               "確定" if gate["進める"] else "不明", "線", ["D55", "D56", "D16", "D20"], gate["理由"],
-                               page="ファイル全体", check="通った" if gate["進める"] else "通らない",
-                               depends=[file_number]))
+                               {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"), "線",
+                               ["D55", "D56", "D16", "D20", "D71"], gate["理由"],
+                               page="ファイル全体", check="通らない" if gate["門"] == gates.STOP else "通った",
+                               depends=[file_number], question=stop_q["番号"] if stop_q else None))
     records = [complete_record(r)[0] for r in records]
     saved = save_truth(truth, out_dir) if out_dir is not None else None
     if saved:
@@ -1579,9 +1591,18 @@ def _gate_cause(figure: dict[str, Any]) -> str:
     return "寸法の対も図の中の表記も無い"
 
 
+def used_texts(figure: dict[str, Any]) -> list[bool]:
+    """確定の図の文字のうち、S0 で使った物（縮尺の表記と、寸法の数字＝0-5 の比・0-7 の検算に使う）の印。
+    並びは figure["data"]["texts"] と同じ。使わなかった文字（注記・符号・図名など）は 0-11 の棚に置く"""
+    notes = {n.get("text") for n in figure.get("own_notes") or []}
+    return [t.get("text") in notes or dimension_value(t.get("text") or "") is not None
+            for t in (figure.get("data") or {}).get("texts") or []]
+
+
 def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, Any]]:
-    """0-11 仮置きの棚（D67・D69）: 頁の、この段で使わなかった読めた物（文・表の塊の文字と数・縮尺不要の図の文字と
-    寸法の数字と決まった縮尺・後回しの図の比の候補）を 1 件ずつ棚の記録にする。置いた物には「棚」に番号を付ける"""
+    """0-11 仮置きの棚（D67・D69・D71）: 頁の、この段で使わなかった読めた物（文・表の塊の文字と数・縮尺不要の図の文字と
+    寸法の数字と決まった縮尺・後回しの図の比の候補・縮尺の決まった図の使わなかった文字）を棚の記録にする。
+    置いた物には「棚」に番号を付ける。行き先の初めは全部「未定（使う段で決める）」"""
     out: list[dict[str, Any]] = []
     for block in page_truth.get("blocks") or []:
         texts = (block.get("data") or {}).get("texts") or []
@@ -1590,7 +1611,7 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
                  "置き場": f"唯一の正の {page_truth['page']} 頁の塊 {block['number']}"}
         bbox = [round(v * PT_MM, 1) for v in block["bbox_pt"]] if block.get("bbox_pt") else None
         out.append(shelf_record(number, f"{page_label} の塊 {block['number']}（{block['block_kind']}）の文字と数", first,
-                                "S0 0-3・0-4c", "", "参考として残した（文・表の塊。使う段の手は後の段で決め、8-2b で行き先を数える）",
+                                "S0 0-3・0-4c", "", "文・表の塊。使う段の手は後の段で決め、8-2b で行き先を数える",
                                 "線の図を持たない塊の文字と数（表の数・注記や特記の文）。S0 では使わない",
                                 page_label, bbox, [block["number"].rsplit("-", 1)[0] + "-split"], source="文字"))
         block["棚"] = number
@@ -1605,8 +1626,8 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
                      "置き場": f"唯一の正の {page_truth['page']} 頁の図 {figure['number']}"}
             out.append(shelf_record(number, f"{page_label} の縮尺不要の図 {figure['number']} の文字と寸法の数字", first,
                                     "S0 0-4d・0-5", "2-11c",
-                                    "参考として残した（縮尺不要の図。書いてある寸法の数字と文字は S2 の 2-11c で S3 へ渡す。"
-                                    "線を測った長さは使わない・D69）",
+                                    "縮尺不要の図。書いてある寸法の数字と文字は S2 の 2-11c で S3 へ渡す。線を測った長さは"
+                                    "使わない（D69）",
                                     "縮尺不要の図（D66）。決まった縮尺は拾えていた実績として残す（1-3b で数量に使う図に戻れば使う）",
                                     page_label, bbox, [split, f"{figure['number']}-noscale"], rules=("D66", "D67", "D69", "D16")))
             figure["棚"] = number
@@ -1617,47 +1638,106 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
                      "案": f"1/{deferred['案']}" if deferred.get("案") else None, "数": numbers_in(texts),
                      "置き場": f"唯一の正の {page_truth['page']} 頁の図 {figure['number']}（紙の上の mm）"}
             out.append(shelf_record(number, f"{page_label} の後回しの図 {figure['number']} の縮尺の手がかり", first,
-                                    "S0 0-5", deferred["決め直す手"].split()[0],
-                                    f"後回し（{deferred['決め直す手']}・道ごとの理由: "
-                                    + "／".join(f"{r} {deferred['道ごとの理由'][r]}" for r in ROUTES) + "）",
+                                    "S0 0-5", (deferred.get("決め直す手") or "").split()[0] if deferred.get("決め直す手") else "",
                                     "0-5 の道で縮尺が決まらない数量に使う図（D67）。比の候補と寸法の数字を 2-4b に渡す",
+                                    "後回しの図の縮尺の手がかり。行き先は使う段で決める（後回しの経緯は別の欄）",
                                     page_label, bbox, [split, f"{figure['number']}-scale"], source="線",
-                                    rules=("D67", "D69", "D16")))
+                                    rules=("D67", "D69", "D16"),
+                                    deferral={"決め直す手": deferred.get("決め直す手"),
+                                              "道ごとの理由": dict(deferred.get("道ごとの理由") or {}),
+                                              "組": deferred.get("組")}))
             figure["棚"] = number
+        elif figure.get("state") == "確定":
+            # 縮尺が決まった図でも、S0 で使ったのは縮尺の表記と寸法の数字だけ。ほかの文字は 1 件ずつ位置つきで棚へ
+            marks = used_texts(figure)
+            unused = [{"文字": t.get("text"), "bbox_mm": t.get("bbox_mm"), "並び": i}
+                      for i, (t, used) in enumerate(zip(texts, marks)) if not used]
+            figure["文字の使い道"] = {"使った": sum(marks), "棚": len(unused)}
+            if not unused:
+                continue
+            first = {"文字": unused, "置き場": f"唯一の正の {page_truth['page']} 頁の図 {figure['number']} の文字（実寸 mm）"}
+            out.append(shelf_record(f"{number}-texts", f"{page_label} の図 {figure['number']} の S0 で使わなかった文字",
+                                    first, "S0 0-3・0-9", "",
+                                    "縮尺の決まった図の、縮尺の表記と寸法の数字でない文字（注記・符号・図名など）。使う段の手は後の"
+                                    "段で決め、8-2b で行き先を数える",
+                                    "S0 は縮尺の表記と寸法の数字だけを使う。ほかの文字は捨てずに棚へ（監査 T-V2-S0c-A 17）",
+                                    page_label, bbox, [f"{figure['number']}-actual"], source="文字"))
+            figure["棚"] = f"{number}-texts"
     return out
 
 
 def shelf_check(pages: list[dict[str, Any]]) -> dict[str, Any]:
-    """0-11 の確かめ: 読めた物（線の図と塊）の全部が、この段で使った（数量に使う図の縮尺が決まった）か棚に置いたか"""
+    """0-11 の確かめ: 読めた物（線の図と塊）の全部が、この段で使ったか棚に置いたか。縮尺の決まった図は、文字ごとに
+    使った（縮尺の表記・寸法の数字）か棚に置いたかを数える（図を使っただけで文字を網羅から外さない）"""
     items = [(f, "図") for p in pages for f in p.get("figures") or []] + [(b, "塊") for p in pages for b in p.get("blocks") or []]
     used = [x for x, kind in items if kind == "図" and x.get("state") == "確定" and x.get("数量に使う", True)]
-    shelved = [x for x, _ in items if x.get("棚")]
+    shelved = [x for x, _ in items if x.get("棚") and x not in used]
     neither = [x["number"] for x, _ in items if x not in used and not x.get("棚")]
-    return {"図と塊": len(items), "使った": len(used), "棚": len(shelved), "どちらでもない": neither}
+    texts_total = texts_used = texts_shelved = 0
+    texts_neither: list[str] = []
+    for figure in used:
+        n = len((figure.get("data") or {}).get("texts") or [])
+        ways = figure.get("文字の使い道") or {"使った": 0, "棚": 0}
+        texts_total += n
+        texts_used += ways["使った"]
+        texts_shelved += ways["棚"] if figure.get("棚") else 0
+        if ways["使った"] + (ways["棚"] if figure.get("棚") else 0) != n:
+            texts_neither.append(figure["number"])
+    return {"図と塊": len(items), "使った": len(used), "棚": len(shelved), "どちらでもない": neither,
+            "確定の図の文字": texts_total, "文字を使った": texts_used, "文字を棚に置いた": texts_shelved,
+            "文字がどちらでもない図": texts_neither}
 
 
-def exit_gate(pages: list[dict[str, Any]], questions: int,
-              reviewer: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
-    """0-門（D55・D66・D67・D69）: 出口の条件を数量に使う線の図だけで数える（文・表の塊と縮尺不要の図は分母に入れない）。
-    条件 = 数量に使う図の全部が、縮尺が決まった（2 つの道が 3% 以内）／後回し（決め直す手と 0-5 の道ごとの理由つき）
-    ／人に聞く のどれかに入っている。画像だけの頁は手拾いの印がある。止めるのは、どれにも入らない図（行き先の無い図・
-    理由の無い後回しを含む）か印の無い画像の頁がある時だけ。決まった割合・後回し・人に聞く問いの数は数えて出すが、
-    割合が低いだけでは止めない（後回しは S2 の門で 0 にする・D67）。reviewer（審査役 Q12）は渡された時だけ呼ぶ"""
+# 0-5 の 2 つの道を比べて決めた時の「照らした物」（decide_scale と ①〜③ の道が書く basis の全部）
+COMPARED_BASES = frozenset({"寸法の対と表記", "寸法の対と同じ頁のほかの図", "寸法の対（少ない）と表記",
+                            "寸法の対（少ない）と同じ頁のほかの図", "同じ頁で同じ表記の決まった図",
+                            "表題欄の縮尺と同じ頁の決まった図",
+                            "人の答え"})   # 人の答え（answer_scale・D19）は人が確かめた縮尺なので比べの記録に数える
+
+
+def _decided_with_comparison(figure: dict[str, Any]) -> bool:
+    """確定の図が、2 つの道を比べた記録（決めた道と、何と何を照らしたか・比）を持つか（0-門 ①・監査 T-V2-S0c-A 18）"""
+    return bool(figure.get("route")) and figure.get("basis") in COMPARED_BASES and bool(figure.get("mm_per_pt"))
+
+
+def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] = (),
+              reviewer: Callable[[dict[str, Any]], Any] | None = None,
+              min_ratio: float = gates.EXIT_MIN_RATIO, max_open: int = gates.EXIT_MAX_OPEN) -> dict[str, Any]:
+    """0-門（D55・D66・D67・D69・D71）: 出口の条件を数量に使う線の図だけで数える（文・表の塊と縮尺不要の図は分母に入れない）。
+    条件 = 数量に使う図の全部が、縮尺が決まった（2 つの道の比べの記録つき）／後回し（決め直す手と 0-5 の道ごとの理由つき）
+    ／人に聞く（その図を閉じる開いた問いが questions に実在する）のどれかに入っている。画像だけの頁は手拾いの印がある。
+    結果は 3 つ（D71）: どれにも入らない図・比べの記録の無い確定・印の無い画像の頁・問いの無い取り出せない頁・線を
+    取り出せた頁が 0 は、次の段に渡す縮尺と実寸が変わり得るので「進めない」。それ以外で、決まった割合が min_ratio
+    未満か、後回し・人に聞く・手拾い・仮の分け方の件数が max_open を超える時は「仮で進める」（後で詰める に原因と数）。
+    reviewer（審査役 Q12）は渡された時だけ、門の数と結果の表を見せて呼ぶ"""
+    questions = [q for q in questions if isinstance(q, dict)]
+    open_q = [q for q in questions if q.get("状態", "開いている") == "開いている"]
+    open_numbers = {q["番号"] for q in open_q}
+    figure_question = {f: q["番号"] for q in open_q for f in q.get("図") or []}
+    scale_questions = [q for q in open_q if q.get("種類") == "縮尺"]
     figures = [f for p in pages for f in p.get("figures") or []]
     quantity = [f for f in figures if f.get("数量に使う", True)]
     no_scale = [f for f in figures if not f.get("数量に使う", True)]
     total = len(quantity)
-    decided = sum(1 for f in quantity if f.get("state") == "確定")
+    decided_all = [f for f in quantity if f.get("state") == "確定"]
+    no_comparison = [f["number"] for f in decided_all if not _decided_with_comparison(f)]
+    decided = len(decided_all) - len(no_comparison)
     open_ = [f for f in quantity if f.get("state") != "確定"]
     deferred = [f for f in open_ if f.get("deferred")]
-    reasoned = [f for f in deferred if all(((f["deferred"].get("道ごとの理由") or {}).get(r)) for r in ROUTES)]
-    nowhere = [f["number"] for f in open_ if f not in reasoned and not f.get("question")]
+    reasoned = [f for f in deferred if (f["deferred"].get("決め直す手") or "").strip()
+                and all(((f["deferred"].get("道ごとの理由") or {}).get(r)) for r in ROUTES)]
+    asked = [f for f in open_ if f not in reasoned
+             and (f.get("question") in open_numbers or f["number"] in figure_question)]
+    nowhere = [f["number"] for f in open_ if f not in reasoned and f not in asked]
     scans = [p for p in pages if p.get("kind") == "image_only"]
     scans_unmarked = [p["page"] for p in scans if not p.get("unread")]
+    errors = [p for p in pages if p.get("error")]
+    errors_unasked = [p["page"] for p in errors if p.get("question") not in open_numbers]
+    extracted = [p for p in pages if not p.get("error")]
     split_provisional = sum(1 for p in pages if (p.get("split") or {}).get("割りすぎの恐れ")
                             or (p.get("split") or {}).get("図の範囲") == "頁全体（仮）"
                             or (p.get("split") or {}).get("重なる箱") or (p.get("split") or {}).get("キープランの疑い"))
-    ratio = decided / total if total else 1.0
+    ratio = decided / total if total else 0.0
     causes: dict[str, int] = {}
     for f in open_:
         key = _gate_cause(f)
@@ -1669,25 +1749,46 @@ def exit_gate(pages: list[dict[str, Any]], questions: int,
             by_page[p["page"]] = n
     if split_provisional:
         causes["図の分け方が仮（割りすぎの恐れ・頁全体・重なる箱・キープランの疑い）の頁"] = split_provisional
-    go = not nowhere and not scans_unmarked
-    reason_ok = "全部に道ごとの理由つき" if len(reasoned) == len(deferred) else f"{len(deferred) - len(reasoned)} 図に理由が無い"
+    upstream = {"行き先の無い図（決まった・後回し・人に聞く のどれにも入らない）": len(nowhere),
+                "比べの記録の無い確定の図（縮尺が変わり得る）": len(no_comparison),
+                "手拾いの印の無い画像だけの頁": len(scans_unmarked),
+                "問いの無い取り出せない頁": len(errors_unasked),
+                "線を取り出せた頁が 0（入力が無いか全部が取り出せない）": 0 if extracted else 1}
+    opened = len(deferred) + len(scale_questions) + len(scans) + len(errors) + split_provisional
+    shortfall: dict[str, int] = {}
+    if total and ratio < min_ratio:
+        shortfall[f"縮尺が決まらない数量に使う図（決まった割合 {ratio:.1%} が {min_ratio:.0%} 未満）"] = total - decided
+    if not total and extracted:
+        shortfall["数量に使う線の図が 0（文・表の塊と縮尺不要の図だけ）"] = 1
+    if opened > max_open:
+        shortfall[f"後回し・人に聞く・手拾い・仮の分け方が {max_open} を超える"] = opened
+    if deferred:
+        shortfall["後回しの図（S2 の 2-4b で決め直す）"] = len(deferred)
+    if errors and not errors_unasked:
+        shortfall["取り出せない頁（人に聞いている）"] = len(errors)
+    result = gates.outcome(upstream, shortfall)
+    reason_ok = "全部に道ごとの理由つき" if len(reasoned) == len(deferred) else f"{len(deferred) - len(reasoned)} 図に理由か決め直す手が無い"
     reason = (f"数量に使う図 {total}（縮尺不要 {len(no_scale)} を分母から外した）のうち縮尺が決まった図 {decided}（{ratio:.1%}）"
-              f"・後回し {len(deferred)}（{reason_ok}）・人に聞く {questions} 問・行き先の無い図 {len(nowhere)}"
-              f"・仮の分け方の頁 {split_provisional}・手拾い {len(scans)}"
-              + ("" if go else "。行き先の無い図か、手拾いの印の無い画像だけの頁がある"))
-    gate = {"段": STAGE, "条件": "数量に使う図の全部が 決まった／後回し（道ごとの理由つき）／人に聞く のどれか（縮尺不要は分母に"
-                                 "入れない）／画像だけの頁に手拾いの印がある",
-            "全部": total, "決まった": decided, "条件を満たす": total - len(nowhere), "割合": round(ratio, 4),
-            "後回し": len(deferred), "後回しの道ごとの理由": reason_ok,
+              f"・後回し {len(deferred)}（{reason_ok}）・人に聞く {len(scale_questions)} 問・行き先の無い図 {len(nowhere)}"
+              f"・仮の分け方の頁 {split_provisional}・手拾い {len(scans)}。門: {result['門']}"
+              + ("（" + "・".join(f"{k} {v}" for k, v in result["上流がずれる原因"]) + "）" if result["上流がずれる原因"] else ""))
+    gate = {"段": STAGE, "条件": "数量に使う図の全部が 決まった（比べの記録つき）／後回し（決め直す手と道ごとの理由つき）／人に聞く"
+                                 "（問いが実在）のどれか（縮尺不要は分母に入れない）／画像だけの頁に手拾いの印がある",
+            "全部": total, "決まった": decided, "条件を満たす": total - len(nowhere) - len(no_comparison),
+            "割合": round(ratio, 4), "後回し": len(deferred), "後回しの道ごとの理由": reason_ok,
             "縮尺不要": len(no_scale), "縮尺不要で決まった": sum(1 for f in no_scale if f.get("state") == "確定"),
-            "行き先の無い図": nowhere, "印の無い図": nowhere,
-            "仮": split_provisional, "人に聞く": questions, "手拾い": len(scans),
-            "印の無い画像の頁": scans_unmarked, "進める": go, "理由": reason,
+            "行き先の無い図": nowhere, "印の無い図": nowhere, "比べの記録の無い確定": no_comparison,
+            "仮": split_provisional, "人に聞く": len(scale_questions), "手拾い": len(scans),
+            "印の無い画像の頁": scans_unmarked, "取り出せない頁": [p["page"] for p in errors],
+            "上限": {"割合": min_ratio, "件数": max_open}, **result, "理由": reason,
             "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1]),
             "決まらない図の多い頁": sorted(by_page.items(), key=lambda kv: -kv[1])[:10],
             "審査役": "呼んでいない（AI なし）"}
     if reviewer is not None:
-        gate["審査役"] = reviewer(gate)
+        table = [{"番号": f["number"], "状態": f.get("state"), "数量に使う": f.get("数量に使う", True),
+                  "頁の上の縮尺": f.get("scale_on_page"), "決めた道": f.get("route"), "照らした物": f.get("basis"),
+                  "後回し": bool(f.get("deferred")), "問い": f.get("question")} for f in figures]
+        gate["審査役"] = reviewer({"門": {k: v for k, v in gate.items() if k != "審査役"}, "結果の表": table})
     return gate
 
 
