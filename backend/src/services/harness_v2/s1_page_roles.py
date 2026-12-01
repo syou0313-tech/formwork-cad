@@ -2369,6 +2369,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             return {"図名": typed, "役目": row["役目"]}
 
         if take_answer(q, answers, who, sizes, ledger, take_role):
+            row["役目の答え"] = q["番号"]
             questions.append(q)
             records.append(answer_record(q, label, who, ledger["受けた"][number]["影響"]))
     # 1-6: 辞書に無い・食い違う頁は Q2（判断する役）。答えは図番の並びと照らす。読む頁だけ（古い版・版の答え待ちは呼ばない）
@@ -2486,7 +2487,8 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                   depends=[f"{base}-title"] + ([version_question[row["page"]]] if row["版の保留"] else []),
                                   question=(row.get("Q2 の番号") if row["役目の出どころ"] == "AI:Q2"
                                             else next((t["番号"] for t in row.get("Q2 の試行") or [] if t["型"] == "Q11"), None)
-                                            if row["役目の出どころ"] == "AI:Q11" else version_question.get(row["page"])),
+                                            if row["役目の出どころ"] == "AI:Q11"
+                                            else row.get("役目の答え") or version_question.get(row["page"])),
                                   ai_answer=ai_answer, bbox_pt=bbox))
             continue
         if not row["使う"] and not row["版の保留"]:
@@ -2586,7 +2588,11 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                 open_numbers = {q["番号"] for q in skipped["questions"] if q["状態"] == "開いている"}
                 questions.extend(skipped["questions"])
                 applied = {f["s0"] for f in row["図"]}
-                records.extend(r for r in skipped["records"] if r["番号"].removesuffix("-noscale") not in applied)
+                role_ref = f"S1-{tag}-p{row['page']}-role"
+                for record_row in skipped["records"]:
+                    if record_row["番号"].removesuffix("-noscale") not in applied:
+                        record_row["頼った値"] = list(dict.fromkeys([*record_row["頼った値"], role_ref]))
+                        records.append(record_row)
                 no_scale_held.extend(held for held in skipped["held"] if held["問いの番号"] in open_numbers)
                 continue
             figure_counts["外したキープラン"] += sum(1 for b in page_truth.get("blocks") or [] if b.get("block_kind") == "キープラン")
@@ -2598,6 +2604,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             row["流し直し待ち"] = list(split.get("流し直し待ち") or [])
             row["図"] = split["figures"]
             questions.extend(split["questions"])
+            role_ref = f"S1-{tag}-p{row['page']}-role"
+            for record_row in split["records"]:
+                record_row["頼った値"] = list(dict.fromkeys([*record_row["頼った値"], role_ref]))
             records.extend(split["records"])
             figure_counts["境目を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-split"))
             figure_counts["題の無い図を聞く頁"] += sum(1 for q in split["questions"] if q["番号"].endswith(f"p{row['page']}-untitled"))

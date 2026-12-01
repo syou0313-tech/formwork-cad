@@ -1,0 +1,310 @@
+"""D14 の質問票から、送る画像と文字、答えの形を作る。"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+from . import ai_roles
+
+TEXT_ONLY = {"Q12", "Q16"}
+MARKED = {"Q7", "Q9", "Q10", "Q15"}
+IMAGE_COUNT = {"Q2": (1, 2), "Q14": (2, 2)}
+MAX_NOTE_CHOICES = 2
+UNKNOWN_LIST = {"Q6": "既定", "Q12": "ありえない"}
+Q2_THUMB = ai_roles.THUMB_LONG_SIDE
+BOX = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class Crop:
+    page: int
+    box_pt: BOX | None
+    marks: tuple[BOX, ...] = ()
+
+
+@dataclass(frozen=True)
+class Question:
+    qid: str
+    number: str
+    target: str
+    drawing: str
+    crops: tuple[Crop, ...] = ()
+    reread_crops: tuple[Crop, ...] = ()
+    shown: dict[str, Any] = field(default_factory=dict)
+    checks: dict[str, Any] = field(default_factory=dict)
+    reread_shown: dict[str, Any] | None = None
+    literal: dict[str, str] = field(default_factory=dict)
+    depends: tuple[str, ...] = ()
+    origin: str | None = None
+    previous: dict[str, Any] | None = None
+    stage: str | None = None
+    step: str | None = None
+    mm_per_pt: float | None = None
+
+    @property
+    def base(self) -> str:
+        if self.qid != "Q11":
+            return self.qid
+        if self.origin not in QUESTION_IDS - {"Q11"}:
+            raise ValueError("読み直しには元の質問の型が必要です")
+        return self.origin
+
+    def for_reread(self, previous: dict[str, Any]) -> Question:
+        return replace(
+            self,
+            qid="Q11",
+            origin=self.qid,
+            number=f"{self.number}-Q11",
+            previous=previous,
+            reread_crops=self.reread_crops or tuple(wider(crop) for crop in self.crops),
+        )
+
+
+def wider(crop: Crop) -> Crop:
+    if crop.box_pt is None:
+        return crop
+    x0, y0, x1, y1 = crop.box_pt
+    margin = ai_roles.REREAD_CROP_MARGIN
+    mx, my = (x1 - x0) * margin, (y1 - y0) * margin
+    return replace(crop, box_pt=(x0 - mx, y0 - my, x1 + mx, y1 + my))
+
+
+QUESTION_IDS = {f"Q{number}" for number in range(2, 17)}
+
+
+def _schema_of(description, choices):
+    if isinstance(description, dict):
+        properties = {key: _schema_of(value, choices) for key, value in description.items()}
+        return {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        }
+    if isinstance(description, list):
+        result = {"type": "array", "items": _schema_of(description[0], choices)}
+        if len(description) == 2:
+            result.update(minItems=2, maxItems=2)
+        return result
+    if description == "choice":
+        return {"type": "string", "enum": choices}
+    kind = (
+        "integer"
+        if description.startswith("int")
+        else "boolean"
+        if description.startswith("bool")
+        else "string"
+    )
+    return {"type": [kind, "null"] if description.endswith("|null") else kind}
+
+
+def answer_schema(qid: str) -> dict[str, Any]:
+    spec = ai_roles.spec(qid)
+    shape = _schema_of(spec["answer"], spec["choices"])
+    props = shape["properties"]
+    if qid == "Q4":
+        props["境"] = {
+            "anyOf": [props["境"], {"type": "string", "enum": ["書かれていない", "不明"]}]
+        }
+    if qid in UNKNOWN_LIST:
+        props["状態"] = {"type": "string", "enum": ["不明"]}
+    if qid == "Q13":
+        props["決まり"]["minItems"] = 1
+        props["決まり"]["items"]["properties"]["読み方の候補"]["maxItems"] = MAX_NOTE_CHOICES
+    if qid == "Q14":
+        props["読み方の候補"]["maxItems"] = MAX_NOTE_CHOICES
+    return shape
+
+
+def fits(value, shape):
+    """送信先の構造化出力を使えない型も、同じ制約でローカル検査する。"""
+    from ..anthropic_service import validate_response
+
+    if "anyOf" in shape:
+        return any(fits(value, choice) for choice in shape["anyOf"])
+    if not validate_response(value, shape):
+        return False
+    if isinstance(value, list):
+        return shape.get("minItems", 0) <= len(value) <= shape.get("maxItems", len(value)) and all(
+            fits(item, shape["items"]) for item in value
+        )
+    if isinstance(value, dict):
+        return all(fits(item, shape["properties"][key]) for key, item in value.items())
+    return True
+
+
+def _within_text(value, text):
+    return isinstance(value, str) and bool(value) and isinstance(text, str) and value in text
+
+
+def is_unknown(qid, answer):
+    if answer.get("状態") == "不明":
+        return True
+    if qid == "Q5":
+        return answer["幅"] is None and answer["せい"] is None
+    if qid == "Q10":
+        return all(answer[key] is None for key in ("天端", "下端", "せい"))
+    if qid == "Q13":
+        return all(row["種類"] == "不明" for row in answer["決まり"])
+    keys = {
+        "Q2": "役目",
+        "Q3": "名前",
+        "Q4": "境",
+        "Q7": "答え",
+        "Q8": "種類",
+        "Q9": "端",
+        "Q14": "種類",
+        "Q15": "意味",
+        "Q16": "階",
+    }
+    return answer.get(keys.get(qid)) == "不明"
+
+
+def shape_problem(question: Question, answer, shape):
+    if not fits(answer, shape):
+        return "答えの欄または選択肢が型と違う"
+    qid = question.base
+    if answer.get("状態") == "不明" and answer[UNKNOWN_LIST[qid]]:
+        return "不明と読み取れた一覧が同時に返った"
+    if qid in {"Q5", "Q10"} and any(
+        answer[key] is not None and answer[key] <= 0 for key in ("幅", "せい") if key in answer
+    ):
+        return "寸法が正の整数でない"
+    unknown = is_unknown(qid, answer)
+    for key, text in question.literal.items():
+        value = answer.get(key)
+        if unknown and value in ("", None):
+            continue
+        if value is None and qid == "Q10" and answer["せい"] is not None:
+            continue
+        if value != text:
+            return f"「{key}」が切り出しの文字と一字一句合わない"
+    if qid == "Q16":
+        if unknown and answer["言い回し"]:
+            return "階が不明の時は言い回しを空にする"
+        if not unknown and not _within_text(answer["言い回し"], question.shown.get("図名")):
+            return "言い回しが図名の原文に無い"
+    if qid in {"Q6", "Q13"}:
+        for row in answer["既定" if qid == "Q6" else "決まり"]:
+            if not _within_text(row["原文"], question.shown.get("原文")):
+                return "原文が切り出しの文字と一字一句合わない"
+            if row["範囲"] and not _within_text(row["範囲"], row["原文"]):
+                return "範囲の字面が原文に無い"
+    return None
+
+
+def _crop(image: Image.Image, page_size, crop: Crop, qid, index, *, reread=False):
+    if crop.box_pt is None and crop.marks:
+        raise ValueError("印を付ける切り出しには枠が必要です")
+    sx, sy = image.width / page_size[0], image.height / page_size[1]
+
+    def pixels(box):
+        x0, y0, x1, y1 = box
+        if not all(math.isfinite(value) for value in box) or x0 >= x1 or y0 >= y1:
+            raise ValueError("切り出しまたは印の位置が不正です")
+        return math.floor(x0 * sx), math.floor(y0 * sy), math.ceil(x1 * sx), math.ceil(y1 * sy)
+
+    if crop.box_pt is None:
+        part = image.convert("RGB")
+    else:
+        x0, y0, x1, y1 = pixels(crop.box_pt)
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(image.width, x1), min(image.height, y1)
+        if x1 <= x0 or y1 <= y0:
+            raise ValueError("切り出しが頁の外です")
+        part = image.crop((x0, y0, x1, y1)).convert("RGB")
+        draw = ImageDraw.Draw(part)
+        colors = ("red", "blue") if qid == "Q7" else ("red",)
+        for i, mark in enumerate(crop.marks):
+            a, b, c, d = pixels(mark)
+            box = (
+                max(0, a - x0),
+                max(0, b - y0),
+                min(part.width - 1, c - x0),
+                min(part.height - 1, d - y0),
+            )
+            if box[0] >= box[2] or box[1] >= box[3]:
+                raise ValueError("候補の印が切り出しの外です")
+            color = colors[i % len(colors)]
+            draw.rectangle(box, outline=color, width=max(1, min(part.size) // 150))
+            if qid == "Q9":
+                draw.text(box[:2], str(i + 1), fill="white", stroke_width=2, stroke_fill=color)
+    if reread and crop.box_pt is None and qid in {"Q2", "Q4"}:
+        side = ai_roles.REREAD_THUMB_LONG_SIDE
+    else:
+        side = Q2_THUMB if qid == "Q2" and index == 0 else ai_roles.CROP_LONG_SIDE
+    part.thumbnail((side, side), Image.Resampling.LANCZOS)
+    return part
+
+
+def make_image(question: Question, render: Callable | None, sizes: dict[int, tuple[float, float]]):
+    qid = question.base
+    if qid in TEXT_ONLY:
+        return None
+    crops = question.reread_crops if question.qid == "Q11" else question.crops
+    low, high = IMAGE_COUNT.get(qid, (1, 1))
+    if not low <= len(crops) <= high or render is None:
+        raise ValueError("この型で見せる図がそろわない")
+    if qid in MARKED:
+        count = len(crops[0].marks)
+        if count == 0 or (qid == "Q7" and count != 2) or (qid == "Q9" and count > 3):
+            raise ValueError("色または番号で示す箇所がそろわない")
+    if qid not in {"Q2", "Q4"} and any(crop.box_pt is None for crop in crops):
+        raise ValueError("問いに必要な箇所だけ切り出す範囲がそろわない")
+    parts = [
+        _crop(render(crop.page), sizes[crop.page], crop, qid, i, reread=question.qid == "Q11")
+        for i, crop in enumerate(crops)
+    ]
+    if len(parts) == 1:
+        return ai_roles._png(parts[0])
+    gap = 16
+    sheet = Image.new(
+        "RGB",
+        (sum(part.width for part in parts) + gap, max(part.height for part in parts)),
+        "white",
+    )
+    sheet.paste(parts[0], (0, 0))
+    sheet.paste(parts[1], (parts[0].width + gap, 0))
+    return ai_roles._png(sheet)
+
+
+def prompts(question: Question) -> tuple[str, str]:
+    qid = question.base
+    spec = ai_roles.spec(qid)
+    role = spec["role"]
+    system = (
+        ai_roles.system_prompt(role)
+        if role != "読む役"
+        else "\n\n".join(
+            ai_roles._read(name) if name != "role_read.md" else ai_roles._role_head(name)
+            for name in ("role_read.md", "common.md", "knowledge.md")
+        )
+    )
+    shown = question.shown
+    if question.qid == "Q11" and qid in TEXT_ONLY:
+        shown = {**shown, **(question.reread_shown or {})}
+    user = question.checks.get("書き写し") or spec["prompt"].format_map(shown)
+    if question.checks.get("書き写し"):
+        user += "\n幅とせいは null とし、見えた文字と根拠に書き写します。"
+    if qid == "Q12":
+        user = user.removeprefix("あなたは型枠の積算士です。")
+    user += "\n見せる文字・線の情報\n" + json.dumps(shown, ensure_ascii=False, allow_nan=False)
+    if question.literal:
+        user += "\n切り出しの文字データ：" + json.dumps(
+            question.literal, ensure_ascii=False, allow_nan=False
+        )
+    if isinstance(spec["choices"], list):
+        user += "\n選択肢：" + "／".join(spec["choices"])
+    if qid in UNKNOWN_LIST:
+        user += (
+            f"\n判読できない場合は「{UNKNOWN_LIST[qid]}」を空の一覧にし、"
+            "「状態」を「不明」にします。"
+        )
+    if qid == "Q4":
+        user += "\n「書かれていない」または「不明」の場合は「境」の欄にその文字を返します。"
+    return system, user

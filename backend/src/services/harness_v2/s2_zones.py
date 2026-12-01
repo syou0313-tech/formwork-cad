@@ -122,10 +122,17 @@ def zone_sources(pages: Iterable[dict[str, Any]], s1_rows: Iterable[dict[str, An
                     if j not in keep:
                         keep.append(j)
             keep.sort()
+            k, _, _ = grid.data_scale(f)
+            paragraph = s0._union([[v / k for v in texts[j]["bbox_mm"]] for j in keep])
+            x0, y0, x1, y1 = paragraph
+            margin = ai_roles.REREAD_CROP_MARGIN
+            wide = (x0 - (x1 - x0) * margin, y0 - (y1 - y0) * margin,
+                    x1 + (x1 - x0) * margin, y1 + (y1 - y0) * margin)
+            widened = s0._words_in(grid.figure_raw(f).words, wide)
             out.append({"番号": f"{f.get('number')}-zone-note", "種類": "注記", "頁": label, "図": [f.get("number")],
                         "見せる": "注記の段落（「工区」の行と同じ段の前後の行）", "文字": [texts[j]["text"] for j in keep],
                         "bbox_mm": [texts[i]["bbox_mm"] for i in hits],
-                        "広げた文字": [t["text"] for t in texts], "範囲_紙pt": f.get("bbox_pt")})
+                        "広げた文字": [t["text"] for t in widened], "範囲_紙pt": paragraph, "広げた範囲_紙pt": wide})
     return out
 
 
@@ -188,6 +195,7 @@ def ask_q4(judge: Callable[[dict[str, Any]], Any] | None, request: dict[str, Any
         again_req = {**request, "型": "Q11", "元の型": "Q4", "番号": request["番号"].replace("Q4-", "Q11-", 1),
                      "読み直し": True, "試行": 1,
                      "文字": request.get("広げた文字", request["文字"]),
+                     "切り出し_pt": request.get("広げた範囲_紙pt"),
                      "見せる物": "工区図か注記の段落を広げた物と通り芯の名前の一覧（前の答えは見せない）"}
         again, problem2 = one(again_req, "Q11")
         result2, why2 = verdict(again, problem2)
@@ -238,7 +246,9 @@ def zone_candidates(sources: list[dict[str, Any]], overlaid: dict[str, Any],
         number = f"Q4-{src['番号']}"
         request = {"型": "Q4", "番号": number, "役": "判断する役", "問い": Q4_PROMPT, "見せる物": src["見せる"],
                    "文字": src["文字"], "頁": src["頁"], "選択肢": names, "試行": 1,
-                   "広げた文字": src.get("広げた文字", src["文字"])}
+                   "広げた文字": src.get("広げた文字", src["文字"]),
+                   "図": "・".join(str(n) for n in src.get("図", ()) if n is not None),
+                   "切り出し_pt": src.get("範囲_紙pt"), "広げた範囲_紙pt": src.get("広げた範囲_紙pt")}
         got = ask_q4(judge, request, names)
         if got["呼んだ回数"]:
             ai.append({"番号": number, "型": "Q4", "依頼": {k: v for k, v in request.items() if k != "問い"},

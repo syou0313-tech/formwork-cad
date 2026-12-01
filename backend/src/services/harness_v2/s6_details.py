@@ -63,7 +63,21 @@ def joinery_number(text, *, count=False):
     return number if math.isfinite(number) and number > 0 else None
 
 
-def joinery_table(raw, bounds=None):
+def read_joinery_cell(raw, symbol, heading, box, reader):
+    """建具表では型を借り、確認できた升目の字面だけを受ける。"""
+    number = f"Q5-S6-p{raw.page}-" + "-".join(f"{v:g}" for v in box)
+    request = {"型": "Q5", "番号": number, "頁": raw.page, "切り出し_pt": box,
+               "符号": symbol, "列の見出し": heading,
+               "問い": ai_roles.spec("Q5")["prompt"].splitlines()[0].replace("{符号}", symbol)
+               .replace("{列の見出し}", heading) + "\nこの升目の文字を見えたとおり答えてください。"}
+    reply = reader(request)
+    trace = {"型": "Q5", "番号": number, "答え": reply}
+    if ai_roles.shape_problem("Q5", reply) or not reply["見えた文字"].strip() or not reply["根拠"].strip():
+        return "", trace
+    return reply["見えた文字"], trace
+
+
+def joinery_table(raw, bounds=None, *, reader=None):
     """建具表の升目と姿図の位置を保存し、幅・高さの文字をそのまま残す。"""
     result = []
     for table in tables.find_tables(raw, bounds, has_heading=_table_header):
@@ -81,16 +95,23 @@ def joinery_table(raw, bounds=None):
                 symbol = tables._norm(raw_symbol)
                 if not JOINERY_SYMBOL.fullmatch(symbol):
                     continue
-                width, height, count = (joinery_number(cells[key].text, count=key == "個数")
+                text = {key: cell.text for key, cell in cells.items()}
+                attempts = []
+                if reader:
+                    for key in ("名称", "幅", "高さ", "個数"):
+                        if key in cells and not text[key].strip():
+                            text[key], attempt = read_joinery_cell(raw, symbol, key, cells[key].bbox_pt, reader)
+                            attempts.append(attempt)
+                width, height, count = (joinery_number(text[key], count=key == "個数")
                                         for key in ("幅", "高さ", "個数"))
                 bounds = geometry.planar.box_of([p for cell in cells.values() for p in geometry.planar.corners(cell.bbox_pt)])
                 result.append({
                     "記号": symbol, "記号の原文": raw_symbol,
-                    "名称": cells["名称"].text if "名称" in cells else None,
-                    "幅の原文": cells["幅"].text, "高さの原文": cells["高さ"].text,
+                    "名称": text.get("名称"), "幅の原文": text["幅"], "高さの原文": text["高さ"],
                     "幅_mm": width, "高さ_mm": height, "個数": int(count) if count and count == int(count) else None,
                     "姿図の位置_紙pt": cells["姿図"].bbox_pt if "姿図" in cells else None,
                     "切り出し": {"頁": raw.page, "bbox_紙pt": bounds},
+                    **({"AI の試行": attempts, "出どころ": "AI:Q5"} if attempts else {}),
                 })
     return result
 

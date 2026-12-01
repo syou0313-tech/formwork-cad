@@ -1511,7 +1511,7 @@ def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(
     assert len(seen) == 1 and seen[0]["型"] == "Q5" and result["summary"]["ai_calls"] == 1
     assert not [q for q in result["questions"] if q["種類"] == s0.TEXT_KIND]
     record = next(r for r in result["records"] if r["番号"].endswith("-text"))
-    assert record["状態"] == "仮" and record["出どころ"] == "AI" and record["値"] == "1階伏図"
+    assert record["状態"] == "仮" and record["出どころ"] == "AI:Q5" and record["値"] == "1階伏図"
     assert record["AI の答え"]["根拠"] == "左下の題"
     broken = s0.run_document("lines.pdf", content, out_dir=tmp_path / "b",
                              text_reader=lambda query: {"見えた文字": "", "根拠": ""})

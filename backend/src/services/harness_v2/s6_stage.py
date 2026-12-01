@@ -241,7 +241,8 @@ def _ask_end(number, job, value, rails, candidates, side, other, width, written,
         "問い": spec["prompt"].replace("{符号}", str(value.get("符号") or "無符号"))
         .replace("{向き}", ("始端", "終端")[side]),
         "選択肢": [*numbered, "不明"], "頁番号": job.get("頁番号"), "切り出し_紙pt": paper,
-        "端の候補": locations,
+        "端の候補": locations, "符号": str(value.get("符号") or "無符号"),
+        "向き": ("始端", "終端")[side],
     }
 
     def validate(answer):
@@ -658,7 +659,7 @@ def _floor_rows(job, outline, slab_edges, marks, beams, columns, sections, defau
     return rows, queries
 
 
-def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2):
+def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2, judge=None):
     rows, questions = [], []
     regions = _named_contact_shapes([r for r in floors if r["対象"] == "床の範囲"])
     plan_edges = [(stroke[:2], stroke[2:4]) for _, stroke in job["線"] if not stroke[5] and stroke[:2] != stroke[2:4]]
@@ -667,14 +668,17 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2)
              and entry.get("意味") in ("吹抜け", "床の開口")}
     for word in job.get("原文", ()):
         text = roles.norm(word["text"])
-        if text not in VOID_WORDS | words:
+        known_mark = text in VOID_WORDS | words
+        note = bool(re.search(r"開口|吹抜|吹き抜", text) and re.search(r"記号|印", text))
+        if not known_mark and not note:
             continue
         to_mm, _ = symbols._building_coordinates(job["土台"])
         center = to_mm(tables._centre(word))
         closes, _ = geometry.polygonize_edges(plan_edges)
         near = [region for region in closes if region.covers(Point(center))]
         isolated = [region for region in near if any(p.covers(region) and not p.equals(region) for _, p in regions)]
-        candidates.append({"記号": text, "外周_mm": _from_polygon(isolated[0]) if len(isolated) == 1 else None,
+        candidates.append({"記号": text, "原文": word["text"] if note else None,
+                           "外周_mm": _from_polygon(isolated[0]) if len(isolated) == 1 else None,
                            "bbox_紙pt": word["bbox"], "頼った値": job["頼った値"]})
     distinct = set()
     for i, evidence in enumerate(candidates, 1):
@@ -690,12 +694,21 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2)
         known = evidence.get("記号") in VOID_WORDS | words or evidence.get("意味") == "床の開口"
         paper = evidence.get("bbox_紙pt")
         refs = [*evidence.get("頼った値", ()), *(name for name, _ in owners)]
+        trace = None
+        phrase = evidence.get("原文")
+        if not known and phrase and paper and judge:
+            from . import s2_notes
+
+            source = {"番号": number, "頁": job.get("頁番号"), "図": job.get("図"),
+                      "原文": phrase, "範囲_紙pt": paper}
+            trace = s2_notes._ask("Q13", source, judge, lambda answer: s2_notes._note_check(source, answer))
         q = None
         if not known or len(owners) != 1 or polygon is None:
             q = _question(number, "6-6", job, "床開口の記号と閉じる範囲を確かめてください",
                           "記号の意味か、開口の閉じる位置が未確定", form="I3", paper=paper,
                           options=("床の開口", "床の開口ではない"))
-            q["型が未接続"] = "床開口の記号を判定する型の使用は人の確認に渡す"
+            if trace and not trace["理由"]:
+                q["読みの候補"] = trace["答え"]["決まり"]
             q["受ける形"] = {"選んだ": "床の開口、または床の開口ではない",
                               "外周_紙pt": "閉じる辺を順に選ぶ"}
             response = answers.get(q["番号"])
@@ -725,9 +738,13 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2)
                                            limit_mm2=opening_limit_mm2)
             edges = measurement.pop("辺ごとの接する物")
             value.update(measurement)
-        rows.append(make_record(number, "6-6", "床の開口", value, "確定" if checked else "仮", "線",
+        row = make_record(number, "6-6", "床の開口", value, "確定" if checked else "仮", "線",
                                 "開口の閉じる辺と内法を照合した" if checked else "開口を確認待ち",
-                                job, paper=paper, refs=refs, edges=edges, question=q["番号"] if q else None))
+                                job, paper=paper, refs=refs, edges=edges, question=q["番号"] if q else None)
+        if trace:
+            row["AI の答え"] = trace["答え"]
+            row["AI の試行"] = trace["試行"]
+        rows.append(row)
     return rows, questions
 
 
@@ -754,7 +771,7 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
             tables._positive_number(chosen.get(k)) for k in ("幅_mm", "高さ_mm")
         )
         q = None
-        if not (ready and kind) or answer:
+        if not (ready and kind) or answer or chosen.get("AI の試行"):
             step = "6-8b" if ready else "6-8a"
             reason = "建具の種類を人が確かめる" if ready else "建具表の内法か、平面図の個数が一致しない"
             q = _question(number, step, job, "建具表と平面図の記号を確かめてください", reason,
@@ -767,7 +784,8 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
             if prefix and kind and (answer or q["状態"] == "閉じた"):
                 additions.append({"種類": "建具", "言い回し": prefix, "意味": kind,
                                   "状態": "確定" if q["状態"] == "閉じた" else "仮", "根拠の記録": number})
-        confirmed = bool(ready and kind)
+        cell_trials = chosen.get("AI の試行", ())
+        confirmed = bool(ready and kind and (not cell_trials or q and q["状態"] == "閉じた"))
         value = {
             **chosen, "種類": kind, "平面図の個数": counts[0], "建具表の個数": counts[1],
             "寸法の候補": [{k: e.get(k) for k in ("幅_mm", "高さ_mm", "個数", "切り出し")} for e in entries],
@@ -784,6 +802,9 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
                           *(n for entry in entries for n in entry.get("頼った値", ()))], question=q["番号"] if q else None)
         if trace:
             _with_trace(row, trace, "Q14", bool(answer))
+        if cell_trials:
+            row["AI の試行"] = [*cell_trials, *row.get("AI の試行", ())]
+            row["AI の答え"] = [trial["答え"] for trial in row["AI の試行"]]
         rows.append(row)
     return rows, questions, additions, [a == b for a, b in matches.values()]
 
@@ -1123,7 +1144,7 @@ def _pending_floor_marks(source_rows, measured, job_for):
     return rows, questions
 
 
-def _read_joinery(raw_pages, page_roles, truth):
+def _read_joinery(raw_pages, page_roles, truth, *, reader=None):
     table, pending = [], []
     by_page = {p["page"]: p for p in page_roles["pages"]}
     for page in truth["pages"]:
@@ -1140,7 +1161,7 @@ def _read_joinery(raw_pages, page_roles, truth):
         if not is_table and not figures:
             continue
         for figure in figures or [{}]:
-            rows = details.joinery_table(raw, figure.get("bbox_pt"))
+            rows = details.joinery_table(raw, figure.get("bbox_pt"), reader=reader)
             if not rows:
                 pending.append({"頁": info.get("図番") or f"p{number}", "頁番号": number,
                                 "bbox_紙pt": figure.get("bbox_pt") or (0, 0, *raw.size),
@@ -1158,7 +1179,7 @@ def _enter_joinery_tables(waiting, answers):
         q = _question(number, "6-8a", info, "建具表の記号、幅、高さ、個数を入力してください",
                       "建具表の升目から文字を読めない", form="I4", paper=info["bbox_紙pt"],
                       fields={"升目": [{"記号": "原文", "名称": "原文", "幅": "原文", "高さ": "原文", "個数": "原文"}]})
-        q["型が未接続"] = "画像だけの升目は、この回の許可型の外なので人に確認"
+        q["型が未接続"] = "表の升目と列の見出しを特定できないため人に確認"
         submitted = answers.get(q["番号"])
         raw_rows = submitted.get("升目") if isinstance(submitted, dict) else None
         normalized = []
@@ -1286,7 +1307,7 @@ def _read_stair_details(raw_pages, roles_result, tag):
 
 
 def run_stage(truth, page_roles, base, list_result, symbol_result, support_result, raw_pages, *,
-              evidence=None, shelves=None, meanings=(), answers=None, judge=None, reviewer=None,
+              evidence=None, shelves=None, meanings=(), answers=None, reader=None, judge=None, reviewer=None,
               crop_image=None, previous_gate=None, prior_records=(), remeasure=None, recalculate=None,
               min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN, tolerance=geometry.TOLERANCE_MM,
               opening_limit_mm2=geometry.OPENING_LIMIT_MM2):
@@ -1395,7 +1416,8 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
              "頼った値": job["頼った値"]} for polygon in crossed
         )]
         cutouts = [polygon for item in observed_voids
-                   if (polygon := geometry.polygon_of(item.get("外周_mm"))) is not None]
+                   if (item.get("意味") == "床の開口" or item.get("記号") in VOID_WORDS)
+                   and (polygon := geometry.polygon_of(item.get("外周_mm"))) is not None]
         floors, issues = _floor_rows(job, outer, slab_edges, marks, plot_beams, plot_columns,
                                      sections, defaults, answers, cutouts=cutouts)
         for floor in floors:
@@ -1405,7 +1427,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         floor_rows.extend(floors)
         questions.extend(issues)
         floor_voids, issues = _floor_voids(job, floors, observed_voids, meanings, answers,
-                                          opening_limit_mm2=opening_limit_mm2)
+                                          opening_limit_mm2=opening_limit_mm2, judge=judge)
         openings.extend(floor_voids)
         questions.extend(issues)
         observed = _misc_observations(job, [*plot_columns, *plot_beams], outer, stair_details, base)
@@ -1425,7 +1447,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     pending_slabs, issues = _pending_floor_marks(symbol_result.get("符号", ()), floor_rows, job_for)
     floor_rows.extend(pending_slabs)
     questions.extend(issues)
-    table, empty_tables = _read_joinery(raw_pages, page_roles, truth) if not upstream else ([], [])
+    table, empty_tables = _read_joinery(raw_pages, page_roles, truth, reader=reader) if not upstream else ([], [])
     entered, issues, unread = _enter_joinery_tables(empty_tables, answers)
     table.extend(entered)
     questions.extend(issues)

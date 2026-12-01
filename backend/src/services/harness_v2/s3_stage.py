@@ -197,14 +197,20 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
     calls = 0
     for source in sources:
         original = source["原文"]
-        remembered = next((row["意味"] for row in meanings
-                           if row.get("言い回し") == original and row.get("状態") == "確定"), None)
+        entry = next((row for row in meanings
+                      if row.get("言い回し") == original and row.get("状態") == "確定"), None)
+        remembered = entry["意味"] if entry else None
         if remembered is None and not (re.search(_DEFAULT_LEAD, s1.norm(original))
                 or source.get("既定の候補") or source.get("注記の範囲")
                 or any(kind in original for kind in _NOTE_KIND) and re.search(r"原則|通常|共通|記載|別記|全般", original)):
             continue
         number = f"S3-{source['番号']}-default"
         if remembered == {"対象外": True}:
+            proof = [entry["根拠の記録"]] if entry.get("根拠の記録") else []
+            records.append(lists._record(number, "注記の適用なし", {"原文": original, "対象外": True},
+                                         "確定", "人", "人が注記を対象外と確かめた", source["頁"],
+                                         depends=proof, bbox=source.get("範囲_紙pt"), check="通った",
+                                         rules=("D16", "D19", "D41")))
             continue
         parsed = remembered or _parse_default(original)
         proposals = [parsed] if parsed else []

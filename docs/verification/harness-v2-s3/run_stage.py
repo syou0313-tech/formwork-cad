@@ -1,16 +1,16 @@
-"""図面の線と文字だけで、1 棟・1 段を検証する。"""
+"""原図と任意の代役の答えで、1 棟・1 段を検証する。"""
 
 import argparse
 import base64
 import hashlib
 import json
 import sys
-from collections import deque
+from contextlib import nullcontext
 from pathlib import Path
 
 from src.services.harness_v2 import s0_intake as s0
 from src.services.harness_v2 import s1_page_roles as s1
-from src.services.harness_v2 import ai_roles, s2_foundation, s3_stage, s4_stage, s5_stage, s6_stage
+from src.services.harness_v2 import ai_roles, pipeline, s2_foundation, s3_stage, s4_stage, s5_stage, s6_stage
 
 
 def read_json(directory, name):
@@ -26,28 +26,26 @@ def read_records(directory):
     ]
 
 
-def source_roles(content, raw, stage, service, ledger):
-    sizes = {number: page.size for number, page in raw.items() if not page.error}
-
-    def render(number):
-        return ai_roles.render_pdf_page(content, sizes[number])(number)
-
-    reader = ai_roles.make_crop_role(service, ledger, render, sizes, "Q5")
-    if stage == "shapes":
-        judge = ai_roles.make_shape_judge(service, ledger, render, sizes)
-    elif stage == "symbols":
-        judge = ai_roles.make_symbol_judge(service, ledger, render, sizes)
-    else:
-        judge = ai_roles.make_crop_role(service, ledger, render, sizes, "Q8" if stage == "supports" else "Q6")
-    reviewer = ai_roles.make_reviewer(service, ledger, {"lists": "リスト", "symbols": "符号", "supports": "支え",
-                                                        "shapes": "部材の形"}.get(stage, "土台"))
-    return reader, judge, reviewer
+STAGES = {"foundation": "S2", "lists": "S3", "symbols": "S4", "supports": "S5", "shapes": "S6"}
 
 
-def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previous_gate=None,
-            service=None, ledger=None):
-    truth = s0.load_truth(args.truth)
+def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previous_gate=None):
+    stage = STAGES[args.stage]
     content = args.pdf.read_bytes()
+    truth = s0.load_truth(args.truth)
+    provider = pipeline.stage_provider(getattr(args, "mock", None), getattr(args, "replay", None),
+                                       source_sha=truth["source_sha256"])
+    sizes = {p["page"]: tuple(p["size_pt"]) for p in truth["pages"] if p.get("size_pt")}
+    context = pipeline.PipelineAI(provider, pipeline.page_renderer(content, sizes), sizes) if provider else nullcontext()
+    with context as ai:
+        earlier = pipeline.review_files(S0=args.truth.parent, S1=args.roles,
+                                        S2=args.foundation, S3=args.lists, S4=args.symbols, S5=args.supports)
+        port = ai.for_stage(stage, previous_reviews=earlier) if ai else None
+        return _measure(args, truth, content, reader=reader or port, judge=judge or port,
+                        reviewer=reviewer or port, answers=answers, previous_gate=previous_gate, ai=ai)
+
+
+def _measure(args, truth, content, *, reader, judge, reviewer, answers, previous_gate, ai):
     if hashlib.sha256(content).hexdigest() != truth["source_sha256"]:
         raise ValueError("原本と受付の指紋が一致しません")
     count = len(truth["pages"])
@@ -58,14 +56,12 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
     for p in truth["pages"]:
         if p["page"] in raw and p.get("image_parts"):
             s0.hold_image_words(raw[p["page"]])
-    if service is not None and args.stage in ("lists", "symbols", "supports", "shapes"):
-        source_reader, source_judge, source_reviewer = source_roles(content, raw, args.stage, service, ledger)
-        reader, judge, reviewer = reader or source_reader, judge or source_judge, reviewer or source_reviewer
+    render_page = pipeline.page_renderer(content, {number: page.size for number, page in raw.items() if not page.error})
+
     def crop_image(page, bounds):
         try:
             size = raw[page].size
-            render = ai_roles.render_pdf_page(content, size)
-            return base64.b64encode(ai_roles.q7_image(render(page), size, bounds, ())).decode("ascii")
+            return base64.b64encode(ai_roles.q7_image(render_page(page), size, bounds, ())).decode("ascii")
         except (KeyError, OSError, ValueError):
             return None
 
@@ -75,6 +71,8 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
         "questions": read_json(args.roles, "questions.json"),
         "synonyms": s1.load_synonyms(args.roles / "synonyms.json"),
     }
+    rechecked = args.roles / "rechecked_figures.json"
+    roles["図の再検算"] = {int(key): value for key, value in pipeline.read_json(rechecked).items()} if rechecked.is_file() else {}
     tag = truth["source_sha256"][:12]
     if not any(r["番号"].startswith(f"S1-{tag}-") for r in upstream):
         raise ValueError("頁の役目が指定された受付に対応しません")
@@ -104,6 +102,7 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
                 "範囲",
                 "部材の工区",
                 "支えの凡例",
+                "リストの注記の辞書",
             )
         }
         forwarded["高さ"] = result["高さ"]["棟"]
@@ -123,7 +122,10 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
         )
         if args.stage == "lists":
             meaning_file = getattr(args, "meanings", None)
-            meanings = json.loads(meaning_file.read_text(encoding="utf-8")) if meaning_file else ()
+            meanings = [
+                *prior.get("リストの注記の辞書", ()),
+                *(pipeline.read_json(meaning_file) if meaning_file else ()),
+            ]
             result = s3_stage.run_stage(
                 truth, roles, prior, raw, shelves=shelves,
                 reader=reader, judge=judge, reviewer=reviewer, answers=answers,
@@ -171,7 +173,7 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
                         meanings.extend(json.loads(args.meanings.read_text(encoding="utf-8")))
                     result = s6_stage.run_stage(
                         truth, roles, prior, lists, symbol_input, support_input, raw,
-                        answers=answers, judge=judge, reviewer=reviewer, crop_image=crop_image,
+                        answers=answers, reader=reader, judge=judge, reviewer=reviewer, crop_image=crop_image,
                         previous_gate=previous_gate, meanings=meanings,
                         prior_records=prior_records + read_records(args.supports),
                     )
@@ -181,6 +183,8 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
                     json.dumps(result[key], ensure_ascii=False), encoding="utf-8")
             (args.out / "source.json").write_text(
                 json.dumps({"原本の指紋": truth["source_sha256"]}), encoding="utf-8")
+    if ai:
+        pipeline.save_stage_receipts(args.out, STAGES[args.stage], ai, result, truth["source_sha256"])
     with (args.out / "records.jsonl").open("w", encoding="utf-8") as stream:
         for record in result["records"]:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -217,19 +221,6 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
     return int(result["gate"]["門"] == "進めない")
 
 
-class SavedResponses:
-    """実際の提供元を使わず、型ごとに用意した代役の答えを返す。"""
-
-    def __init__(self, responses):
-        self.responses = {tuple(sorted(keys.split(","))): deque(answers) for keys, answers in responses.items()}
-
-    async def analyze_with_prompt(self, image, system, user, *, response_schema, **kwargs):
-        queue = self.responses.get(tuple(sorted(response_schema["required"])))
-        if not queue:
-            return {"success": False, "error_code": "NO_SAVED_RESPONSE", "error": "代役の答えが無い"}
-        return {"success": True, **queue.popleft()}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=["foundation", "lists", "symbols", "supports", "shapes"])
@@ -241,7 +232,9 @@ def main():
     parser.add_argument("--lists", type=Path)
     parser.add_argument("--symbols", type=Path)
     parser.add_argument("--supports", type=Path)
-    parser.add_argument("--ai-responses", type=Path)
+    provider = parser.add_mutually_exclusive_group()
+    provider.add_argument("--mock", choices=("normal", "malformed", "unknown"))
+    provider.add_argument("--replay", "--ai-responses", type=Path, help="番号と試行で照合する ai_calls.json")
     parser.add_argument("--answers", type=Path)
     parser.add_argument("--meanings", type=Path)
     parser.add_argument("--previous-gate", type=Path)
@@ -257,12 +250,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     answers = json.loads(args.answers.read_text(encoding="utf-8")) if args.answers else None
     previous_gate = json.loads(args.previous_gate.read_text(encoding="utf-8")) if args.previous_gate else None
-    service = None
-    if args.ai_responses:
-        responses = json.loads(args.ai_responses.read_text(encoding="utf-8"))
-        service = SavedResponses(responses)
-    return measure(args, answers=answers, previous_gate=previous_gate, service=service,
-                   ledger=ai_roles.AiLedger() if service else None)
+    return measure(args, answers=answers, previous_gate=previous_gate)
 
 
 if __name__ == "__main__":
