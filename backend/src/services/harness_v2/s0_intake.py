@@ -1000,6 +1000,46 @@ def mark_grid_pairs(index: dict[str, dict[int, list[tuple[float, float, float]]]
     return count
 
 
+MARK_MIN_PAPER_MM = 2.0            # 端の丸の大きさ（外形の短い辺）の下限
+MARK_MAX_PAPER_MM = 30.0           # 端の丸の大きさ（外形の長い辺）の上限
+MARK_MAX_ASPECT = 3.0        # 丸（長丸を含む）の縦横の比の上限
+MARK_JOIN_PAPER_MM = 1.5           # 1 つの丸とみる曲線どうしの離れの上限（長丸は弧 2 つと直線 2 本）
+
+
+def grid_mark_candidates(curves: Iterable[Any], words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """端の丸（円・長丸）: 近い曲線（MARK_JOIN_PAPER_MM の中）をまとめ、外形が MARK_MIN_PAPER_MM〜MARK_MAX_PAPER_MM・縦横の比が
+    MARK_MAX_ASPECT 以下の物。中の文字（中心が外形の中の語）を左から並べて持つ。戻り値は {box, center, text}（pt）"""
+    join = MARK_JOIN_PAPER_MM / PT_MM
+    boxes = []
+    for c in curves:
+        xs, ys = [p[0] for p in c[:4]], [p[1] for p in c[:4]]
+        boxes.append([min(xs), min(ys), max(xs), max(ys)])
+    groups: list[list[float]] = []
+    for b in sorted(boxes):
+        for g in groups:
+            if b[0] <= g[2] + join and b[2] >= g[0] - join and b[1] <= g[3] + join and b[3] >= g[1] - join:
+                g[:] = [min(g[0], b[0]), min(g[1], b[1]), max(g[2], b[2]), max(g[3], b[3])]
+                break
+        else:
+            groups.append(list(b))
+    out = []
+    for g in groups:
+        w, h = (g[2] - g[0]) * PT_MM, (g[3] - g[1]) * PT_MM
+        if min(w, h) < MARK_MIN_PAPER_MM or max(w, h) > MARK_MAX_PAPER_MM or max(w, h) > MARK_MAX_ASPECT * min(w, h):
+            continue
+        inside = sorted((wd for wd in words
+                         if g[0] <= (wd["bbox"][0] + wd["bbox"][2]) / 2 <= g[2]
+                         and g[1] <= (wd["bbox"][1] + wd["bbox"][3]) / 2 <= g[3]), key=lambda wd: wd["bbox"][0])
+        out.append({"box": g, "center": ((g[0] + g[2]) / 2, (g[1] + g[3]) / 2),
+                    "text": "".join(wd["text"] for wd in inside), "words": len(inside)})
+    return out
+
+
+
+def grid_mark_evidence(marks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"範囲_紙pt": m["box"], "中心_紙pt": m["center"], "文字": m["text"], "語数": m["words"]} for m in marks]
+
+
 def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_per_pt: float,
               outside_of: Iterable[Any] | None = None, owners: dict[str, list[Any]] | None = None,
               owner: str | None = None) -> dict[str, Any]:
@@ -1040,8 +1080,11 @@ def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_pe
               for i, c in enumerate(raw.curves) if keep("curves", i, (c[0][0] + c[3][0]) / 2, (c[0][1] + c[3][1]) / 2)]
     masks = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
              for i, f in enumerate(raw.masks) if keep("masks", i, (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
+    paper_curves = [[(x / k, y / k) for x, y in curve["points"]] for curve in curves]
+    paper_words = [{"text": word["text"], "bbox": [v / k for v in word["bbox_mm"]]} for word in texts] if curves else []
+    marks = grid_mark_evidence(grid_mark_candidates(paper_curves, paper_words))
     return {"lines": lines, "fills": fills, "texts": texts, "curves": curves, "masks": masks,
-            "line_styles": line_styles}
+            "line_styles": line_styles, "grid_marks": marks}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2286,6 +2329,8 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                     records.append(make_record(f"{figure['number']}-actual", f"{label} の実寸化",
                                                {"線": len(figure_truth["data"]["lines"]),
                                                 "文字": len(figure_truth["data"]["texts"]),
+                                                "線種": figure_truth["data"]["line_styles"],
+                                                "丸の候補": figure_truth["data"]["grid_marks"],
                                                 "照らした寸法線": check.get("checked", 0),
                                                 "印を付けた寸法線": check.get("marks", []),
                                                 "保留の寸法線": check.get("保留", [])},

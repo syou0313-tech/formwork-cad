@@ -33,3 +33,14 @@ def test_s1_handoff_does_not_adopt_unknown_role_or_guess_supporting_floor():
     assert handoff["figures"]["drawing-b"]["階の対応"] == [
         {"床の階": "2階", "支える柱": "1階"}
     ]
+
+
+def test_s1_can_hand_a_restored_quantity_figure_back_to_scale_stage():
+    item = {"number": "s1-f", "s0": "f", "読む": True, "役目": "床伏図・梁伏図", "役目の状態": "確定",
+            "縮尺不要": {"判定": "外した", "状態": "確定", "後回し": {"組": "Q-scale"}}}
+    figure = {"number": "f", "数量に使う": False, "no_scale": {"縮尺不要": True}}
+    roles = s1.foundation_inputs([{"page": 1, "図": [item]}])["figures"]
+    restored = s1.foundation_scale_input(figure, roles["f"])
+    assert restored["数量に使う"] is True
+    assert restored["deferred"] == {"組": "Q-scale"}
+    assert figure["no_scale"]["縮尺不要"] is True

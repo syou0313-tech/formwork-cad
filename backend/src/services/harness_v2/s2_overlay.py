@@ -87,7 +87,8 @@ def series_axes(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     for it in items:
         named = _named(it)
         seen.update(_series(g["名前"]) for g in named)
-        if {g["向き"] for g in named} >= set(AXES):
+        is_plan = it.get("role") in (None, "床伏図・梁伏図", "基礎伏図")
+        if is_plan and {g["向き"] for g in named} >= set(AXES):
             for g in named:
                 votes[_series(g["名前"])][g["向き"]] += 1
     out: dict[str, dict[str, Any]] = {}

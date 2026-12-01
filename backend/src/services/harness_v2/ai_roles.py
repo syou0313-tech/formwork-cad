@@ -89,11 +89,39 @@ def _schema(qid: str) -> dict[str, Any]:
             "required": ["通り芯", "両側"]}
         return {"type": "object", "properties": {"境": {"type": "array", "items": item}, "根拠": {"type": "string"}},
                 "required": list(q["answer"])}
+    if qid == "Q13":
+        text = {"type": "string"}
+        content = {"対象": text, "値": text, "単位": {"type": ["string", "null"]}}
+        row = {"種類": {**text, "enum": q["choices"]}, "中身": _object_schema(content),
+               "範囲": text, "原文": text, "読み方の候補": {"type": "array", "items": text, "maxItems": 2}}
+        return _object_schema({"決まり": {"type": "array", "items": _object_schema(row), "minItems": 1}})
+    if qid == "Q15":
+        return _object_schema({"意味": {"type": "string", "enum": q["choices"]}, "2本線": {"type": "boolean"},
+                               "近くの符号": {"type": ["string", "null"]}, "根拠": {"type": "string"}})
     if qid == "Q12":
         item ={"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
                 "required": ["行", "数字", "合わない相手", "理由"]}
         return {"type": "object", "properties": {"ありえない": {"type": "array", "items": item}}, "required": ["ありえない"]}
     raise ValueError(qid)
+
+
+def _object_schema(properties: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
+def _fits_schema(value: Any, schema: dict[str, Any]) -> bool:
+    kind = schema["type"]
+    if kind == "object":
+        return isinstance(value, dict) and all(key in value and _fits_schema(value[key], schema["properties"][key])
+                                               for key in schema["required"])
+    if kind == "array":
+        return (isinstance(value, list) and schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value))
+                and all(_fits_schema(item, schema["items"]) for item in value))
+    if kind == "boolean":
+        return type(value) is bool
+    if kind == ["string", "null"] and value is None:
+        return True
+    return isinstance(value, str) and ("enum" not in schema or value in schema["enum"])
 
 
 LITERAL_FIELDS = {"Q2": "図名の文字", "Q11": "図名の文字"}   # 「見えたとおり」の欄（Q11 は元の型 Q2 の欄）
@@ -104,6 +132,8 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
     〈literal＝S1 の literal_target。あれば〉と一字一句合うか）。通れば None、通らなければ理由（監査 T-V2-S0c-A 6）。
     判断する役が「不明」で図名を書かない答えは字面を照らさない（読めないと答えた事を形の壊れとしない）"""
     schema = _schema(qid)
+    if qid in ("Q13", "Q15"):
+        return None if _fits_schema(answer, schema) else "答えの欄または選択肢が型と違う"
     if not isinstance(answer, dict):
         return "答えが JSON の物（辞書）でない"
     for key in schema["required"]:

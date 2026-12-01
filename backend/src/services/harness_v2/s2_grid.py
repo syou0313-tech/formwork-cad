@@ -34,10 +34,6 @@ CHAIN_MIN_DOTS = 3           # 一点鎖線とみる「長い片・短い片・�
 TOUCH_MM = 0.05              # 片どうしが続いている（すき間でない）とみる差
 CHAIN_EXTEND = 2.0           # 一点鎖線の並びの外へ端を伸ばす、片どうしのすき間の上限（並びの一番広いすき間の倍数）
 ANGLE_TOL_DEG = 0.5          # 2-2: 平行とみる角度の差
-MARK_MIN_MM = 2.0            # 端の丸の大きさ（外形の短い辺）の下限
-MARK_MAX_MM = 30.0           # 端の丸の大きさ（外形の長い辺）の上限
-MARK_MAX_ASPECT = 3.0        # 丸（長丸を含む）の縦横の比の上限
-MARK_JOIN_MM = 1.5           # 1 つの丸とみる曲線どうしの離れの上限（長丸は弧 2 つと直線 2 本）
 MARK_END_GAP_MM = 10.0       # 線の端と丸の縁のすき間の上限
 SPACING_TOL_MM = 20.0        # 2-2: 寸法の文字と直角に測った間隔の差の上限（実寸・D2 と同じ）
 
@@ -255,42 +251,16 @@ def building_angle(theta: float) -> float:
 # ---------------------------------------------------------------------------------------------
 
 def grid_marks(raw: s0.PageRaw) -> list[dict[str, Any]]:
-    """端の丸（円・長丸）: 近い曲線（MARK_JOIN_MM の中）をまとめ、外形が MARK_MIN_MM〜MARK_MAX_MM・縦横の比が
-    MARK_MAX_ASPECT 以下の物。中の文字（中心が外形の中の語）を左から並べて持つ。戻り値は {box, center, text}（pt）"""
-    join = MARK_JOIN_MM / PT_MM
-    boxes = []
-    for c in raw.curves:
-        xs, ys = [p[0] for p in c[:4]], [p[1] for p in c[:4]]
-        boxes.append([min(xs), min(ys), max(xs), max(ys)])
-    groups: list[list[float]] = []
-    for b in sorted(boxes):
-        for g in groups:
-            if b[0] <= g[2] + join and b[2] >= g[0] - join and b[1] <= g[3] + join and b[3] >= g[1] - join:
-                g[:] = [min(g[0], b[0]), min(g[1], b[1]), max(g[2], b[2]), max(g[3], b[3])]
-                break
-        else:
-            groups.append(list(b))
-    out = []
-    for g in groups:
-        w, h = (g[2] - g[0]) * PT_MM, (g[3] - g[1]) * PT_MM
-        if min(w, h) < MARK_MIN_MM or max(w, h) > MARK_MAX_MM or max(w, h) > MARK_MAX_ASPECT * min(w, h):
-            continue
-        inside = sorted((wd for wd in raw.words
-                         if g[0] <= (wd["bbox"][0] + wd["bbox"][2]) / 2 <= g[2]
-                         and g[1] <= (wd["bbox"][1] + wd["bbox"][3]) / 2 <= g[3]), key=lambda wd: wd["bbox"][0])
-        out.append({"box": g, "center": ((g[0] + g[2]) / 2, (g[1] + g[3]) / 2),
-                    "text": "".join(wd["text"] for wd in inside), "words": len(inside)})
-    return out
+    return s0.grid_mark_candidates(raw.curves, raw.words)
 
 
 def grid_evidence(figure: dict[str, Any], raw: s0.PageRaw | None = None) -> dict[str, Any]:
     """S0 の線種・曲線から通り芯に使う証拠を取り出す。位置は紙面 pt。"""
-    raw = raw or figure_raw(figure)
-    return {
-        "線種": (figure.get("data") or {}).get("line_styles", []),
-        "丸の候補": [{"範囲_紙pt": m["box"], "中心_紙pt": m["center"], "文字": m["text"], "語数": m["words"]}
-                    for m in grid_marks(raw)],
-    }
+    data = figure.get("data") or {}
+    marks = data.get("grid_marks")
+    if marks is None:
+        marks = s0.grid_mark_evidence(grid_marks(raw or figure_raw(figure)))
+    return {"線種": data.get("line_styles", []), "丸の候補": marks}
 
 
 def attach_marks(lines: list[dict[str, Any]], marks: list[dict[str, Any]]) -> None:

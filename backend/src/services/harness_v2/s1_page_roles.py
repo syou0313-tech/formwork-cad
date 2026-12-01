@@ -2691,7 +2691,8 @@ def foundation_inputs(pages: Iterable[dict[str, Any]]) -> dict[str, Any]:
             role = item.get("役目")
             role_state = item.get("役目の状態", "不明")
             wait = item.get("答え待ち") or row.get("答え待ち")
-            read = bool(item.get("読む") and row.get("使う", True) and role != NOT_READ)
+            excluded = not row.get("使う", True) or role == NOT_READ
+            read = bool(item.get("読む") and not excluded and not wait)
             if read and (not role or role_state != "確定"):
                 q = question(f"Q-{item['number']}-foundation-role", "頁の役目", f"図 {item['number']}",
                              "この図は何の図ですか",
@@ -2703,8 +2704,21 @@ def foundation_inputs(pages: Iterable[dict[str, Any]]) -> dict[str, Any]:
                 read = False
             floors = item.get("階") or []
             columns = item.get("支える柱") or []
-            floor_links = [{"床の階": floor, "支える柱": columns[i] if i < len(columns) else None}
+            floor_links = [{"床の階": floor, "支える柱": (columns[i].split("の柱", 1)[0]
+                            if i < len(columns) and columns[i] != "不明" else None)}
                            for i, floor in enumerate(floors)] if item.get("階の状態") == "確定" else []
             figures[number] = {"役目": role, "役目の状態": role_state, "読む": read, "階の対応": floor_links,
-                               "答え待ち": wait, "記録番号": item["number"]}
+                               "答え待ち": wait, "記録番号": item["number"], "対象外": excluded,
+                               "縮尺不要": item.get("縮尺不要")}
     return {"figures": figures, "questions": questions}
+
+
+def foundation_scale_input(figure: dict[str, Any], role: dict[str, Any]) -> dict[str, Any]:
+    """1-3b の確定した訂正だけを S2 の縮尺台帳へ反映する。"""
+    corrected = role.get("縮尺不要") or {}
+    if corrected.get("判定") != "外した" or corrected.get("状態") != "確定":
+        return figure
+    updated = {**figure, "数量に使う": True, "no_scale": {**(figure.get("no_scale") or {}), "縮尺不要": False},
+               "deferred": corrected.get("後回し") or figure.get("deferred")}
+    updated["測る契約"] = s0.measure_contract(updated)
+    return updated

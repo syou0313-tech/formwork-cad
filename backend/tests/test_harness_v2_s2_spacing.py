@@ -227,3 +227,25 @@ def test_page_asks_one_question_per_deferred_group_and_counts_no_leftover():
     assert q["番号"] == "Q-p1-scale-g2" and q["入力の型"] == "I1" and q["種類"] == "縮尺" and q["手"] == "2-4b"
     assert q["図"] == ["S0-t-p1-f2", "S0-t-p1-f3"] and q["ほかの答え"] == [s0.NO_SCALE_ANSWER]
     assert got["figures"]["S0-t-p1-f2"]["問い"] == "Q-p1-scale-g2"
+
+
+def test_deferred_scale_can_follow_verified_same_page_member_lines():
+    # The peer and the detail each give the same member and separately identified edges.
+    from src.services.harness_v2 import s2_spacing as sp
+
+    def figure(number, ratio, known):
+        return {"number": number, "bbox_pt": [0, 0, 40, 40], "state": "確定" if known else "不明",
+                "mm_per_pt": ratio if known else None, "deferred": None if known else {"組": "Q-scale"},
+                "data": {"lines": [[0, i, length * ratio, i, 0.2, False, "black"]
+                                   for i, length in enumerate((10, 15, 20))]},
+                "部材の線の照合": [{"部材の参照": "断面A・部材1", "辺": str(i), "線の番号": i}
+                                 for i in range(3)]}
+
+    goal = figure("detail", sp.PT_MM, False)
+    peer = figure("plan", 10, True)
+    items = [{"figure": f, "grids": {}, "spacings": {}} for f in (goal, peer)]
+    good = sp.redecide_page("p1", items, {})
+    assert good["figures"]["detail"]["結果"] == "決まった"
+    assert good["figures"]["detail"]["figure"]["basis"] == "2-4b 同じ部材の線のつながり"
+    peer["部材の線の照合"][2]["部材の参照"] = "別の部材"
+    assert sp.redecide_page("p1", items, {})["figures"]["detail"]["結果"] == "人に聞く"

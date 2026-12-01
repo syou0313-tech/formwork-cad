@@ -3,7 +3,7 @@
 | 手 | やること | 決まり | 通常でない時 | それも無い時 |
 |---|---|---|---|---|
 | 2-4 通り芯間の寸法 | 隣り合う通り芯（2-1 の X・Y の並び）の間の寸法線（両端が 2 本の通り芯の線に載る寸法の数字）と、線の間隔を照らす（20 mm 以内） | D2 | 寸法の文字が無い通り芯間は、縮尺が決まった図なら線の間隔を測った値で決める（測った値と記録に残す）。縮尺が決まっていなければ止める（土台・D9） | 止めて人に聞く（I1） |
-| 2-4b 後回しの縮尺を決め直す | 0-6 で後回しにした図ごとに、図の中の通り芯の間の線の間隔（紙の上）と、2-4 で決まった通り芯間の寸法（ほかの図で決まった同じ名前の間・この図の寸法の数字）から縮尺を出す（D2 と同じく多数の対で一番多い比）。決まった図は後回しを外して実寸化（0-7）をやり直し、その図に頼る値だけ流し直す（D19） | D67・D2・D19 | 通り芯間の寸法が決まっていない図（通り芯の無い詳細図など）は、同じ頁の決まった図と線のつながりで比を出す（この版では作っていない・問いになる） | 0-6 の問い（頁ごと・同じ表記の組ごとに 1 問・I1） |
+| 2-4b 後回しの縮尺を決め直す | 0-6 で後回しにした図ごとに、図の中の通り芯の間の線の間隔（紙の上）と、2-4 で決まった通り芯間の寸法（ほかの図で決まった同じ名前の間・この図の寸法の数字）から縮尺を出す（D2 と同じく多数の対で一番多い比）。決まった図は後回しを外して実寸化（0-7）をやり直し、その図に頼る値だけ流し直す（D19） | D67・D2・D19 | 通り芯間の寸法が決まっていない図（通り芯の無い詳細図など）は、同じ頁の決まった図と線のつながりで比を出す（根拠がそろわなければ問いになる） | 0-6 の問い（頁ごと・同じ表記の組ごとに 1 問・I1） |
 
 決め直した縮尺が表記（図の中の表記・棚の最初の読みの案）と 3% で合わない時は、表記を捨てずに問いに上げる（caution・D63）。
 長さは S0 の測る契約（s0.measure_guard）を呼んでから測る。斜めの通り芯の間隔は 2-2（s2_grid._oblique_spacing）。
@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections import defaultdict
 from typing import Any, Iterable
 
@@ -236,10 +237,47 @@ def _references(figure: dict[str, Any], shelf: dict[str, Any] | None) -> list[di
     return refs
 
 
+def _member_spans(figure: dict[str, Any]) -> dict[tuple[str, str], float]:
+    """同じ部材のどの辺かを根拠つきで結べた線だけを使う。裸の断面符号は部材の参照にしない。"""
+    lines = (figure.get("data") or {}).get("lines") or []
+    spans: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for link in figure.get("部材の線の照合") or []:
+        member, edge, index = link.get("部材の参照"), link.get("辺"), link.get("線の番号")
+        if not member or not edge or type(index) is not int or not 0 <= index < len(lines):
+            continue
+        x0, y0, x1, y1 = lines[index][:4]
+        if length := math.hypot(x1 - x0, y1 - y0):
+            spans[member, edge].append(length)
+    return {key: lengths[0] for key, lengths in spans.items() if len(lengths) == 1}
+
+
+def linked_scale_pairs(figure: dict[str, Any], peers: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """2-4b の代替。呼び元と同じ頁の図から、同一部材・同一辺の証拠を実寸と紙面長で照合する。"""
+    target = _member_spans(figure)
+    observations = defaultdict(list)
+    for peer in peers:
+        if peer is figure or not grid.data_scale(peer)[2] or s0.measure_guard(peer, "2-4b", "同じ部材の辺"):
+            continue
+        for key, length in _member_spans(peer).items():
+            if key in target:
+                observations[key].append((length, peer["number"]))
+    out = []
+    for key, evidence in observations.items():
+        numbers = [mm for mm, _ in evidence]
+        if max(numbers) - min(numbers) > SPACING_TOL_MM:
+            continue
+        span = target[key] / PT_MM
+        value, _ = evidence[0]
+        out.append({"span_pt": span, "value": value, "mm_per_pt": value / span,
+                    "部材の参照": key[0], "辺": key[1], "頼った図": sorted({n for _, n in evidence})})
+    return out
+
+
 def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: dict[str, Any],
                     table: dict[tuple[str, str, str], float], page_label: str,
                     raw: s0.PageRaw | None = None, page_truth: dict[str, Any] | None = None,
-                    shelf: dict[str, Any] | None = None) -> dict[str, Any]:
+                    shelf: dict[str, Any] | None = None,
+                    peers: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """後回しの図 1 つの 2-4b。戻り値 {結果: 決まった／人に聞く／対象外, 縮尺, figure（決まった時の新しい図）, 理由,
     候補, records, 棚}。figure（元）は変えない。raw（その頁の生のデータ）と page_truth があれば実寸化を S0 と同じ持ち主で
     やり直し、無ければ紙の上の mm を縮尺で直す（丸めの誤差を記録に残す）"""
@@ -248,11 +286,16 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
     if figure.get("state") == "確定" or not figure.get("deferred"):
         return {"結果": "対象外", "records": [], "棚": None}
     pairs = scale_pairs(grids_result, own, table)
+    road = "通り芯間の寸法"
+    if not pairs:
+        pairs = linked_scale_pairs(figure, peers)
+        road = "同じ部材の線のつながり"
     clusters = s0.scale_clusters(pairs)
     top = clusters[0] if clusters else None
-    candidates = [f"1/{round(c['mm_per_pt'] / PT_MM)}（通り芯間 {c['pairs']} か所）" for c in clusters[:3]]
+    candidates = [f"1/{round(c['mm_per_pt'] / PT_MM)}（{road} {c['pairs']} か所）" for c in clusters[:3]]
     records: list[dict[str, Any]] = []
     depends = [item["番号"] for item in own.get("spacings") or []] + [f"{number}-scale"]
+    depends += sorted({f"{p}-actual" for pair in pairs for p in pair.get("頼った図", [])})
 
     def ask(reason: str) -> dict[str, Any]:
         records.append(grid.record(f"{number}-scale-2-4b", f"{label} の縮尺（後回しの決め直し）",
@@ -264,16 +307,16 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
 
     if not pairs:
         return ask("図の中に、寸法の決まった通り芯間が無い（通り芯の描かれていない図・寸法の数字も無い）。同じ頁の"
-                   "決まった図と線のつながりで比を出す道はこの版に無い")
+                   "決まった図と同じ部材・同じ辺を結べる証拠も無い")
     if top is None or top["pairs"] < MIN_PAIRS:
-        return ask(f"比のそろう通り芯間が {top['pairs'] if top else 0} か所（多数とみる {MIN_PAIRS} か所に足りない・D2）")
+        return ask(f"比のそろう{road}が {top['pairs'] if top else 0} か所（多数とみる {MIN_PAIRS} か所に足りない・D2）")
     if len(clusters) > 1 and clusters[1]["pairs"] >= top["pairs"]:
-        return ask("比のそろう通り芯間の群が 2 つ以上同じ数で並び、一番多い比が 1 つに決まらない（D2）")
+        return ask(f"比のそろう{road}の群が 2 つ以上同じ数で並び、一番多い比が 1 つに決まらない（D2）")
     k = top["mm_per_pt"]
     refs = _references(figure, shelf)
     agree = [r for r in refs if abs(r["mm_per_pt"] - k) <= s0.SCALE_AGREEMENT * r["mm_per_pt"]]
     if refs and not agree:
-        return ask(f"通り芯間から出した 1/{round(k / PT_MM)} が、" + "・".join(r["what"] for r in refs)
+        return ask(f"{road}から出した 1/{round(k / PT_MM)} が、" + "・".join(r["what"] for r in refs)
                    + " と 3% で合わない（表記を捨てずに聞く・D63）")
     actual = s0.check_actual(figure.get("pairs") or s0.dimension_pairs(grid.figure_raw(figure)), k)
     if actual["result"] == "戻す":
@@ -290,18 +333,18 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
         how = f"紙の上の mm を縮尺で直した（紙の上の 0.05 mm の丸め＝実寸 ±{0.05 * k / PT_MM:.0f} mm）"
     before = {"state": figure.get("state"), "deferred": figure.get("deferred")}
     new.update({"mm_per_pt": round(k, 5), "scale_on_page": round(k / PT_MM), "state": "確定",
-                "basis": "2-4b 通り芯間の寸法", "route": "2-4b", "data": data, "deferred": None,
+                "basis": f"2-4b {road}", "route": "2-4b", "data": data, "deferred": None,
                 "決め直し": {"手": "2-4b", "前の状態": before["state"], "前の後回し": before["deferred"],
                            "対": len(pairs), "合った表記": [r["what"] for r in agree], "0-7": actual["result"],
                            "分け方の保留": figure.get("分け方", {}).get("保留") if isinstance(figure.get("分け方"), dict) else None}})
     new.pop("data_unit", None)
     new["測る契約"] = s0.measure_contract(new)
-    reason = (f"通り芯間 {top['pairs']} か所（数字 {top['values']} 種）で比がそろう 1/{round(k / PT_MM)}（D2）"
+    reason = (f"{road} {top['pairs']} か所（数字 {top['values']} 種）で比がそろう 1/{round(k / PT_MM)}（D2）"
               + (f"・{'・'.join(r['what'] for r in agree)} と合う" if agree else "・照らす表記は無い")
               + f"。0-7: 寸法線 {actual['checked']} 本の {actual['result']}。{how}")
     records.append(grid.record(f"{number}-scale-2-4b", f"{label} の縮尺（後回しの決め直し）",
                                {"mm_per_pt": round(k, 5), "頁の上の縮尺": f"1/{round(k / PT_MM)}", "決めた道": "2-4b",
-                                "対": len(pairs), "比の候補": candidates}, "確定", "線+文字", ["D67", "D2", "D19"],
+                                "対": len(pairs), "比の候補": candidates, "根拠の種類": road}, "確定", "線+文字", ["D67", "D2", "D19"],
                                reason, page_label, check="通った", depends=depends, mm_per_pt=k))
     records.append(grid.record(f"{number}-actual-2-4b", f"{label} の実寸化（決め直した縮尺）",
                                {"線": len(data.get("lines") or []), "文字": len(data.get("texts") or []),
@@ -341,12 +384,13 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
     records: list[dict[str, Any]] = []
     questions: list[dict[str, Any]] = []
     plan_of = {p["組"]: p for p in plans}
+    peers = [item["figure"] for item in items if item["figure"].get("部材の線の照合")]
     for item in items:
         figure = item["figure"]
         if figure.get("state") == "確定" or not figure.get("deferred"):
             continue
         shelf = (shelves or {}).get(figure.get("棚")) if figure.get("棚") else None
-        got = redecide_figure(figure, item["grids"], item["spacings"], table, page_label, raw, page_truth, shelf)
+        got = redecide_figure(figure, item["grids"], item["spacings"], table, page_label, raw, page_truth, shelf, peers)
         results[figure["number"]] = got
         records.extend(got["records"])
     open_groups: dict[str, list[str]] = defaultdict(list)
