@@ -4972,7 +4972,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C10",
-   "status": "ready",
+   "status": "assigned",
    "order": 0.72,
    "deps": [
     "T-V2-C9"
@@ -4994,7 +4994,9 @@
     "backend/tests/test_harness_v2_c10_*.py",
     "docs/verification/harness-v2-c10/**"
    ],
-   "added": "2026-12-02 0 時台 ホームの会話（並べて作る・後ろの段の入口を先回りで）"
+   "added": "2026-12-02 0 時台 ホームの会話（並べて作る・後ろの段の入口を先回りで）",
+   "queue_file": "21-T-V2-C10.md",
+   "assigned_at": "2026-12-02 05:15:02"
   },
   {
    "lane": "formwork-ahead1",
@@ -5467,7 +5469,7 @@
     "T-V2-FLOW4",
     "T-V2-FLOW4-A"
    ],
-   "status": "assigned",
+   "status": "done",
    "title": "下調べ（読むのと新しい試験だけ）: 符号の段（S4）の 2 回目 — 引出線の取り過ぎと、幅が合う対が候補に無い符号の原因を原図で確かめ、再現の試験と直しの案を用意する",
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事（どこで・どの条件で AI を呼ぶか・それが正常に動くか・答えの受け取り・記録・人への問い・帳票までの流れ）。上流から順に直す。作業の枝 feat/wall-bands を書くのは作り役だけ。作り役は T-V2-FLOW4B で符号の段の 2 回目の直しを行う。その分の「原因の確かめ」「再現の試験」「直しの案」を、先回りが自分の枝に新しいファイルで先に用意する。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない（原図は読んでよい）。",
    "steps": [
@@ -5489,7 +5491,9 @@
    ],
    "added": "2026-12-02 2 時台 ホームの会話（T-V2-FLOW4 の最後の記録を司令塔が数え、幅が合わない符号 525 のうち 209 は引出線の条件で幅が合う対が外れていると分かった）",
    "queue_file": "20-T-V2-PRE16.md",
-   "assigned_at": "2026-12-02 04:38:29"
+   "assigned_at": "2026-12-02 04:38:29",
+   "done_at": "2026-12-02 05:15:02",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE16.md／枝 codex/ahead1 の先端 e425e1f47／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE16 → commit e425e1f47 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 1032 passed, 49 xfailed, 1 warning in 16.24s"
   },
   {
    "lane": "formwork-sol",
