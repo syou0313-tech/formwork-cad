@@ -2241,7 +2241,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
@@ -2253,7 +2253,9 @@
    "lane_orig": "trunk",
    "answer": "問い 1 の答え（司令塔・2026-12-01 17:2x）: 限定許可。読取のハーネス v2 の実装・対応する試験・検証の記録・HANDOFF.md の変更を許す。作業票の「製品も試験も変えない」は、触ってよいファイルを書き忘れた司令塔の誤り。 ／ 問い 2 の答え（司令塔・2026-12-01）: 設計書に Q15（凡例と食い違う線の意味・判断する役）を足した（v2.64）。2-11 は Q15 の型・答えの受け口・答えの後の検査（after.json の Q15）まで作り、実際の呼び出しは「AI 未測定（Codex の間は呼ばない）」。人の入力 I3 は 2-11 の最後の道のまま。 ／ 問い 2 の答え（司令塔・2026-12-01）: 設計書に Q15（凡例と食い違う線の意味・判断する役）を足した（v2.64）。長さと座標は実寸の mm に決め打ち（D73・v2.65・(0f) に書いた）。2-11 は Q15 の型・答えの受け口・答えの後の検査（after.json の Q15）まで作り、実際の呼び出しは「AI 未測定（Codex の間は呼ばない）」。人の入力 I3 は 2-11 の最後の道のまま。",
    "queue_file": "03-T-V2-S2.md",
-   "assigned_at": "2026-12-01 17:40:05"
+   "assigned_at": "2026-12-01 17:40:05",
+   "done_at": "2026-12-01 18:10:04",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S2.md／枝 feat/wall-bands の先端 859d21d06／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S2 → T-V2-S2 は済: commit・測定・門＝進める・設計書 v2.65・S2 の手 18 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "id": "T-V2-S3",
@@ -2748,7 +2750,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.20508,
@@ -2756,7 +2758,9 @@
    "recheck": [
     "T-V2-S0c-A"
    ],
-   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）"
+   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
+   "queue_file": "03-T-V2-S2-A.md",
+   "assigned_at": "2026-12-01 18:10:04"
   },
   {
    "id": "T-V2-S3-A",
@@ -3289,13 +3293,15 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "python3 -c \"import subprocess,re,sys;g=lambda f:subprocess.run(['git','-C','/home/syou/worktrees/formwork-cad/wall-bands','show','feat/wall-bands:'+f],capture_output=True,text=True).stdout;a=g('AGENTS.md');h=g('HANDOFF.md');m=re.search(r'## 現在地[^\\n]*\\n(.*?)\\n## ',h,re.S);n=len([l for l in (m.group(1) if m else '').splitlines() if l.strip()]);ok=('handoff-20261130/harness_v2' in a) and ('正解' in a) and n<=20;print('AGENTS に v2 と正解の扱い・HANDOFF の現在地',n,'行');sys.exit(0 if ok else 1)\"",
    "order": 2.20515,
    "added": "資料作りの会話（2026-12-01 片付けの調べ）",
    "lane_orig": "trunk",
-   "updated": "2026-12-01 幹の代わり（Codex Sol）へ移した。12-03 18:00 に lane_orig へ戻す"
+   "updated": "2026-12-01 幹の代わり（Codex Sol）へ移した。12-03 18:00 に lane_orig へ戻す",
+   "queue_file": "04-T-CLEAN1.md",
+   "assigned_at": "2026-12-01 18:10:04"
   }
  ]
 }
