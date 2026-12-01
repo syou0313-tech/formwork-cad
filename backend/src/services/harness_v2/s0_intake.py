@@ -45,7 +45,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-11"  # 11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-12"  # 12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -61,6 +61,9 @@ MARK_MERGE_PT = 1.0                 # これより近い交わりは 1 つの印
 MARK_MERGE_SHARE = 0.3              # または字の高さのこの割合より近い交わり
 SPAN_PRECISION_PT = 0.5            # 寸法線の長さを読む精度（紙の上の印の太さ・pt）。これより細かい差は線から言えない
 AXIS_SLOPE = 0.02                   # 軸に平行とみる傾き
+GRID_LINE_SHARE = 0.4              # 0-5 の ①: 寸法の端が、図の箱のこの割合以上を覆う直交の線（通り芯・破線は線分の和）に載れば通り芯間の寸法
+GRID_END_TOL_PT = 0.6              # 0-5 の ①: 寸法の端と通り芯の線の位置の差の上限（pt）
+ROUTE_ORDER = ("寸法の対", "①", "同じ頁の決まった図", "②", "③")   # 0-5 の道の優先順（記録に残す・監査 T-V2-S0c-A 15）
 MAX_SEGMENTS = 600_000              # 1 頁で取り出す線分の上限（超えたら頁を止めて理由を残す）
 SVG_TIMEOUT_SECONDS = 300
 DRAWING_KINDS = ("plan", "section", "elevation", "detail", "column_key", "other", "mixed")   # 図の題の種類（図の検出）
@@ -575,9 +578,11 @@ def _agree(value: float, reference: float) -> bool:
 
 
 def fits(pair: dict[str, Any], mm_per_pt: float, tolerance_mm: float | None = None) -> bool:
-    """寸法の数字が、その比で直した線の長さと合うか。差の上限は数字の 3%（D2）か、指定の mm（0-7 の 20mm）の大きい方と、
-    線の長さを読む精度（SPAN_PRECISION_PT・紙の上の線の端の太さ）の大きい方"""
-    limit = SCALE_AGREEMENT * pair["value"] if tolerance_mm is None else tolerance_mm
+    """寸法の数字が、その比で直した線の長さと合うか。tolerance_mm を渡さない時（0-5 の比の群）は、数字の 3%（D2）と
+    線の長さを読む精度（SPAN_PRECISION_PT・紙の上の線の端の太さ）の大きい方。渡した時（0-7 の 20mm）はその mm ちょうど"""
+    if tolerance_mm is not None:            # 0-7 の 20mm はそのまま（紙の上の精度で広げない・監査 T-V2-S0c-A 16）
+        return abs(pair["value"] - pair["span_pt"] * mm_per_pt) <= tolerance_mm
+    limit = SCALE_AGREEMENT * pair["value"]
     return abs(pair["value"] - pair["span_pt"] * mm_per_pt) <= max(limit, mm_per_pt * SPAN_PRECISION_PT)
 
 
@@ -682,11 +687,20 @@ def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
                     "cluster": top, "reason": f"表記が無く、寸法の対 {top['values']} 種の比が同じ頁のほかの図と 3% の中で合う"}
         return {**out, "cluster": top, "reason": "表記が無く、同じ頁に照らせる図も無い（寸法の対の道だけ）"}
     if clusters and note_values:
+        # ① は通り芯間の寸法 1 つと表記（設計書 0-5）。表記と合う群に、両端が通り芯の線に載る寸法が無ければ決めない
         hits = [c for c in clusters if any(_agree(c["mm_per_pt"], n) for n in note_values)]
-        if hits:
-            hit = hits[0]
+        grid_hits = [(c, [pairs[i] for i in c["members"] if pairs[i].get("grid")]) for c in hits]
+        grid_hits = [(c, g) for c, g in grid_hits if g]
+        if grid_hits:
+            hit, grid = grid_hits[0]
+            note = next(n for n in notes if _agree(hit["mm_per_pt"], n["mm_per_pt"]))
             return {**out, "state": "確定", "mm_per_pt": hit["mm_per_pt"], "basis": "寸法の対（少ない）と表記",
-                    "cluster": hit, "reason": f"寸法の数字 {hit['values']} 種の比が表記と 3% の中で合う（対が少ない図）"}
+                    "cluster": hit, "根拠": {"通り芯間の寸法": [p["value"] for p in grid], "表記": note.get("text")},
+                    "reason": f"通り芯間の寸法 {len(grid)} 本（{'・'.join(str(p['value']) for p in grid[:3])}）の比が"
+                              f"表記「{note.get('text')}」と 3% の中で合う（0-5 の ①）"}
+        if hits:
+            return {**out, "reason": "① を通さない: 表記と合う寸法はあるが、両端が通り芯の線に載る寸法が無い"
+                                     "（通り芯間と確かめられない・2-4b で通り芯から決め直す）"}
         return {**out, "reason": "寸法の対が少なく、表記とも合わない"}
     if clusters:
         for cluster in clusters:
@@ -702,14 +716,75 @@ def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
 # ---------------------------------------------------------------------------------------------
 # 0-7 実寸化
 # ---------------------------------------------------------------------------------------------
+ACTUAL_MARK_MAX = 2                 # 0-7: 1 図でこの数までの合わない寸法線は、その線だけ印を付けて 9-1 の検算へ
+
+
 def check_actual(pairs: list[dict[str, Any]], mm_per_pt: float) -> dict[str, Any]:
-    """直した寸法線の長さ＝寸法の数字（ACTUAL_TOLERANCE_MM 以内）か。半分以上合わなければ取り違え（0-6 へ戻す）。
-    比べるのは、選んだ群に入った寸法線（ほかの文字と線の取り違えの対は寸法線とみない）"""
+    """0-7 の確かめ（設計書 0-7・D1）: 図の全部の寸法線（両端の印と数字の対＝根拠のある寸法線）を、直した長さと数字の差
+    ACTUAL_TOLERANCE_MM ちょうどで照らす（選んだ比の群だけにしない・紙の上の精度で広げない・監査 T-V2-S0c-A 16）。
+    合わない線が 1〜2 本 → その線だけ印（9-1 の検算へ）。半分以上 → 縮尺の取り違え（0-6 へ戻す）。
+    その間（3 本以上で半分未満）→ 合わない線を全部「保留」にして、実寸化を仮にする（黙って通さない）"""
     mismatched = [p for p in pairs if not fits(p, mm_per_pt, ACTUAL_TOLERANCE_MM)]
     back = bool(pairs) and len(mismatched) * 2 >= len(pairs)
-    return {"checked": len(pairs), "mismatched": len(mismatched), "back_to_question": back,
-            "marks": [{"value": p["value"], "actual_mm": round(p["span_pt"] * mm_per_pt, 1), "line": p["line"]}
-                      for p in mismatched]}
+    held = not back and len(mismatched) > ACTUAL_MARK_MAX
+    lines = [{"value": p["value"], "actual_mm": round(p["span_pt"] * mm_per_pt, 1),
+              "diff_mm": round(p["span_pt"] * mm_per_pt - p["value"], 1), "line": p["line"]} for p in mismatched]
+    return {"checked": len(pairs), "mismatched": len(mismatched), "back_to_question": back, "held": held,
+            "tolerance_mm": ACTUAL_TOLERANCE_MM,
+            "marks": [] if held or back else lines, "保留": lines if held else [], "合わない線": lines,
+            "result": "戻す" if back else "保留" if held else "印" if mismatched else "合う"}
+
+
+def grid_index(raw: PageRaw) -> dict[str, dict[int, list[tuple[float, float, float]]]]:
+    """縦の線（x ごと）と横の線（y ごと）の索引（mark_grid_pairs が使う・頁に 1 回）。値は (位置, 始まり, 終わり)"""
+    index: dict[str, dict[int, list[tuple[float, float, float]]]] = {"v": defaultdict(list), "h": defaultdict(list)}
+    for seg in raw.segments:
+        a, b, c, d = seg[:4]
+        dx, dy = abs(c - a), abs(d - b)
+        if dy > 0 and dx <= AXIS_SLOPE * dy:
+            at = (a + c) / 2
+            index["v"][int(math.floor(at))].append((at, min(b, d), max(b, d)))
+        elif dx > 0 and dy <= AXIS_SLOPE * dx:
+            at = (b + d) / 2
+            index["h"][int(math.floor(at))].append((at, min(a, c), max(a, c)))
+    return index
+
+
+def mark_grid_pairs(index: dict[str, dict[int, list[tuple[float, float, float]]]], pairs: list[dict[str, Any]],
+                    box: Iterable[float]) -> int:
+    """0-5 の ①（設計書「通り芯間の寸法 1 つと表記」）: 寸法線の両端が、図の箱の中で箱の GRID_LINE_SHARE 以上を
+    覆う直交の線（通り芯の線。破線・一点鎖線は同じ位置の線分の和）に載る対に grid=True を付ける。数を返す。
+    index は grid_index(raw)"""
+    x0, y0, x1, y1 = box
+    cache: dict[tuple[str, float], bool] = {}
+
+    def on_grid(across: str, at: float) -> bool:
+        key = (across, round(at, 1))
+        if key not in cache:
+            low, high = (y0, y1) if across == "v" else (x0, x1)
+            spans = sorted((max(lo, low), min(hi, high))
+                           for cell in range(int(math.floor(at - GRID_END_TOL_PT)), int(math.floor(at + GRID_END_TOL_PT)) + 1)
+                           for pos, lo, hi in index[across].get(cell, ())
+                           if abs(pos - at) <= GRID_END_TOL_PT and min(hi, high) > max(lo, low))
+            covered, end = 0.0, None
+            for lo, hi in spans:
+                if end is None or lo > end:
+                    covered, end = covered + hi - lo, hi
+                elif hi > end:
+                    covered, end = covered + hi - end, hi
+            cache[key] = high > low and covered >= GRID_LINE_SHARE * (high - low)
+        return cache[key]
+
+    count = 0
+    for pair in pairs:
+        line = pair["line"]
+        if pair["axis"] == "h":          # 横の寸法線の両端は縦の通り芯（line は x0, y, x1, y）
+            grid = on_grid("v", line[0]) and on_grid("v", line[2])
+        else:                            # 縦の寸法線（line は x, y0, x, y1）の両端は横の通り芯
+            grid = on_grid("h", line[1]) and on_grid("h", line[3])
+        pair["grid"] = grid
+        count += grid
+    return count
 
 
 def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_per_pt: float,
@@ -1049,8 +1124,8 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     blocks: list[dict[str, Any]] = []
     for index, figure in enumerate(figures, 1):
         box = figure["bbox"]
-        mine = [p for p in pairs if box[0] <= (p["text_bbox"][0] + p["text_bbox"][2]) / 2 <= box[2]
-                and box[1] <= (p["text_bbox"][1] + p["text_bbox"][3]) / 2 <= box[3]]
+        mine = [dict(p) for p in pairs if box[0] <= (p["text_bbox"][0] + p["text_bbox"][2]) / 2 <= box[2]
+                and box[1] <= (p["text_bbox"][1] + p["text_bbox"][3]) / 2 <= box[3]]   # 図ごとの写し（① の印は図の箱で付ける）
         own_words = _words_in(raw.words, box)
         title_words: list[str] = []
         if figure.get("title_bbox"):
@@ -1120,47 +1195,46 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     sheet_words = [w for w in raw.words if id(w) not in inside_any]
     sheet_notes = notation_values(sheet_words, paper, page_long_mm, original)
     title_block = title_block_scale(raw, paper, page_long_mm, original)
+    grids = grid_index(raw) if out else None
     for figure in out:
+        mark_grid_pairs(grids, figure["pairs"], figure["bbox_pt"])
         figure["sheet_notes"] = [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in sheet_notes]
         if not figure["notes"]:
             figure["notes"], figure["notes_from"] = sheet_notes, "図枠"
         else:
             figure["notes_from"] = "図の中"
         figure["decision"] = {**decide_scale(figure["pairs"], figure["notes"])}
-    # 表記で照らせない図は、同じ頁のほかの図の縮尺と照らす。ほかの図の値は、決まった縮尺か、
-    # その図の寸法の対だけで多数（MIN_PAIRS 以上の数字）にそろった比（別の寸法の組なので、合えば 2 つの道になる）
-    def own_value(figure: dict[str, Any]) -> float | None:
-        decision = figure["decision"]
-        if decision["state"] == "確定":
-            return decision["mm_per_pt"]
-        cluster = decision.get("cluster")
-        clusters = scale_clusters(figure["pairs"])
-        tied = len(clusters) > 1 and (clusters[1]["values"], clusters[1]["pairs"]) == (clusters[0]["values"], clusters[0]["pairs"])
-        if cluster and cluster["values"] >= MIN_PAIRS and not tied and not figure["notes"]:
-            return cluster["mm_per_pt"]
-        return None
-
-    values = {id(f): own_value(f) for f in out}
-    for figure in out:
-        if figure["decision"]["state"] == "確定":
-            continue
-        others = [v for f in out if f is not figure and (v := values[id(f)])]
-        if others:
-            again = decide_scale(figure["pairs"], figure["notes"], others)
-            if again["state"] == "確定":
-                figure["decision"] = again
-    for figure in out:
-        decision = figure["decision"]
-        if decision["state"] == "確定":
-            decision["route"] = {"寸法の対（少ない）と表記": "①", "寸法の対（少ない）と同じ頁のほかの図": "同じ頁のほかの図"}.get(
-                decision["basis"], "寸法の対")
-            members = [figure["pairs"][i] for i in decision["cluster"]["members"]]
-            check = check_actual(members, decision["mm_per_pt"])
+    def check_decided(figures: Iterable[dict[str, Any]]) -> None:
+        """0-7 の確かめ（図の全部の寸法線・監査 T-V2-S0c-A 16）。半分以上合わない図は 0-6 へ戻す"""
+        for figure in figures:
+            decision = figure["decision"]
+            if decision["state"] != "確定":
+                continue
+            decision["route"] = {"寸法の対（少ない）と表記": "①", "寸法の対（少ない）と同じ頁のほかの図": "同じ頁の決まった図",
+                                 "寸法の対と同じ頁のほかの図": "同じ頁の決まった図"}.get(decision["basis"], "寸法の対")
+            decision["優先順"] = list(ROUTE_ORDER)
+            check = check_actual(figure["pairs"], decision["mm_per_pt"])
             figure["check"] = check
             if check["back_to_question"]:
                 figure["decision"] = {**decision, "state": "不明", "route": None,
                                       "reason": f"直した寸法線の {check['mismatched']}／{check['checked']} が数字と合わない"
                                                 f"（縮尺の取り違えの恐れ・0-7 から 0-6 へ戻した）"}
+
+    check_decided(out)
+    # 表記で照らせない図は、同じ頁の縮尺の決まった図（寸法の対と表記の 2 つの道で決まり、0-7 を通った図だけ）と照らす。
+    # 決まっていない図どうしを互いの根拠にしない（仮の 2 図が互いを根拠に確定しない・監査 T-V2-S0c-A 15）
+    anchors = [f for f in out if f["decision"]["state"] == "確定"]
+    joined = []
+    for figure in out:
+        if figure["decision"]["state"] == "確定" or not anchors:
+            continue
+        again = decide_scale(figure["pairs"], figure["notes"], [f["decision"]["mm_per_pt"] for f in anchors])
+        if again["state"] == "確定":
+            source = next(f for f in anchors if _agree(again["mm_per_pt"], f["decision"]["mm_per_pt"]))
+            figure["decision"] = {**again, "source_figure": source["number"],
+                                  "根拠": {"寸法の対": again["cluster"]["values"], "照らした図": source["number"]}}
+            joined.append(figure)
+    check_decided(joined)
     # 0-5 の ②・③（D56）: 寸法の対で決まらない図を、同じ頁の決まった図で決める。決まった図が増えれば繰り返す
     changed = True
     while changed:
@@ -1185,18 +1259,32 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
                                           + ("・競合" if title_block["状態"] == "競合" else "") + "）"}
             if not hits:
                 continue
+            # 照合先が 2 つ以上の比に割れる時は、最初の 1 つを採らずに決めない（競合は後回しへ・監査 T-V2-S0c-A 15）
+            ratios: list[float] = []
+            for _note, f in hits:
+                if not any(_agree(f["decision"]["mm_per_pt"], r) for r in ratios):
+                    ratios.append(f["decision"]["mm_per_pt"])
+            if len(ratios) > 1:
+                if "競合" not in figure["decision"]["reason"]:
+                    figure["decision"] = {**figure["decision"], "reason": figure["decision"]["reason"]
+                                          + f"（{route} で決めない: 照合先の決まった図が "
+                                          + "・".join(f"1/{round(r / PT_MM)}" for r in ratios) + " に割れて競合）"}
+                continue
             note, source = hits[0]
             k = source["decision"]["mm_per_pt"]
             if figure["pairs"]:
                 check = check_actual(figure["pairs"], k)
                 if check["back_to_question"]:
-                    figure["decision"] = {**figure["decision"],
-                                          "reason": f"{route} の比 1/{round(k / PT_MM)} と図の中の寸法線の {check['mismatched']}"
-                                                    f"／{check['checked']} が合わない（{route} で決めない）"}
+                    refusal = (f"{route} の比 1/{round(k / PT_MM)} と図の中の寸法線の {check['mismatched']}"
+                               f"／{check['checked']} が合わない（{route} で決めない）")
+                    if refusal not in figure["decision"]["reason"]:     # 前の道の理由（① を通さない など）を消さずに足す
+                        figure["decision"] = {**figure["decision"], "reason": figure["decision"]["reason"] + f"（{refusal}）"}
                     continue
                 figure["check"] = check
             figure["decision"] = {**figure["decision"], "state": "確定", "mm_per_pt": k, "basis": label, "route": route,
                                   "cluster": None, "source_figure": source["number"],
+                                  "根拠": {"表記": note["text"], "照らした図": source["number"],
+                                         "照合先": [f["number"] for _n, f in hits]}, "優先順": list(ROUTE_ORDER),
                                   "reason": f"表記「{note['text']}」が、同じ頁の決まった図 {source['index']}"
                                             f"（1/{round(k / PT_MM)}）と 3% の中で合う（0-5 の {route}）"}
             changed = True
@@ -1286,11 +1374,13 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
         one = "寸法の対が無い（① は寸法 1 つと表記で照らす道）"
     elif not notes:
         one = "照らす縮尺の表記が図の中にも図枠にも無い"
+    elif "① を通さない" in reason:
+        one = reason
     else:
         one = "寸法の比と表記（" + "・".join(n["text"] for n in notes[:3]) + "）が 3% で合わない"
     if not figure.get("own_notes"):
         two = "図の中に縮尺の表記が無い（② は表記だけの図の道）"
-    elif "② の比" in reason:
+    elif "② の比" in reason or "② で決めない" in reason:
         two = reason
     elif not others:
         two = "同じ頁に縮尺の決まった図が無い"
@@ -1298,7 +1388,7 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
         two = "同じ頁の決まった図に、同じ表記で比の合う図が無い"
     if figure.get("own_notes"):
         three = "図の中に縮尺の表記がある（③ は表記も無い図の道）"
-    elif "③ の比" in reason:
+    elif "③ の比" in reason or "③ で決めない" in reason:
         three = reason
     elif title_block.get("状態") != "一つ":
         three = title_block.get("理由") or "表題欄の縮尺が 1 つに決まらない"
@@ -1347,7 +1437,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                              "origin": "頁の左上（仮置き・D23 で S2 の後に置き直す）", "pages": []}
     summary = {"file": name, "pages": entry.get("pages") or 0, "cad_pdf": 0, "image_only": 0, "mixed": 0, "jww": 0,
                "page_errors": 0, "figures": 0, "decided": 0, "undecided": 0, "blocks": 0, "oversplit_pages": 0,
-               "scale_questions": 0, "routes": {}, "no_text_pages": 0, "ai_calls": 0,
+               "scale_questions": 0, "routes": {}, "no_text_pages": 0, "ai_calls": 0, "actual_held": 0, "actual_marked": 0,
                "overlap_pages": 0, "overlaps": 0, "keyplan_suspects": 0, "title_block": {},
                "no_scale": 0, "no_scale_decided": 0, "no_scale_phrases": {}, "no_scale_kept": 0,
                "deferred": 0, "deferred_with_reasons": 0, "deferred_groups": 0, "deferred_groups_if_restored": 0, "shelf": 0, "shelf_kinds": {},
@@ -1547,11 +1637,21 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                "線" if "表記" not in (decision["basis"] or "") else "線+文字", ["D2", "D56"],
                                                decision["reason"], page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                check="通った", depends=depends))
+                    held = bool(check.get("held"))
+                    if held:
+                        summary["actual_held"] += 1
+                    summary["actual_marked"] += len(check.get("marks", []))
                     records.append(make_record(f"{figure['number']}-actual", f"{label} の実寸化",
                                                {"線": len(figure_truth["data"]["lines"]),
                                                 "文字": len(figure_truth["data"]["texts"]),
-                                                "印を付けた寸法線": check.get("marks", [])},
-                                               "確定", "線", ["D1", "D23"],
+                                                "照らした寸法線": check.get("checked", 0),
+                                                "印を付けた寸法線": check.get("marks", []),
+                                                "保留の寸法線": check.get("保留", [])},
+                                               "仮" if held else "確定", "線", ["D1", "D23"],
+                                               f"寸法線 {check.get('checked', 0)} 本のうち {check.get('mismatched', 0)} 本が"
+                                               f" 数字と {ACTUAL_TOLERANCE_MM:.0f}mm より離れる（{ACTUAL_MARK_MAX} 本を超え半分に届かない"
+                                               f"＝合わない線を保留にして実寸化を仮にする・0-7）"
+                                               if held else
                                                f"寸法線 {check.get('checked', 0)} 本のうち {check.get('mismatched', 0)} 本が"
                                                f" 数字と {ACTUAL_TOLERANCE_MM:.0f}mm より離れる（印を付けて 9-1 の検算へ）"
                                                if check.get("mismatched") else

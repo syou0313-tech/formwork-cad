@@ -169,6 +169,7 @@ def test_decide_scale_needs_two_routes():
 def test_decide_scale_few_pairs_with_notation_and_table_repeats():
     k = 50 * PT_MM
     one = _pairs([(1200, 1200 / k)])
+    one[0]["grid"] = True                              # ① は通り芯間の寸法（監査 T-V2-S0c-A 15）
     assert s0.decide_scale(one, [{"mm_per_pt": k, "text": "1/50"}])["basis"] == "寸法の対（少ない）と表記"
     # 表の同じ数字の繰り返しは「多数」にしない（違う数字の数で数える）
     repeats = _pairs([(600, 30.0)] * 12)
@@ -935,3 +936,110 @@ def test_shelf_keeps_the_unused_note_of_a_decided_figure_with_its_position():
     assert s0.shelf_items({"page": 1, "figures": [figure2], "blocks": []}, "a.pdf#p1") == []
     assert s0.shelf_check([{"page": 1, "figures": [figure2]}])["文字がどちらでもない図"] == []
 
+
+
+# ---------------------------------------------------------------- 監査 T-V2-S0c-A 15・16（0-5 の道・0-7 の 20mm）
+def test_route_one_needs_a_dimension_between_grid_lines():
+    k = 50 * PT_MM
+    note = [{"mm_per_pt": k, "text": "1/50"}]
+    loose = _pairs([(1200, 1200 / k)])                 # 通り芯に載らない寸法（部材の幅など）
+    refused = s0.decide_scale(loose, note)
+    assert refused["state"] == "不明" and "① を通さない" in refused["reason"]
+    grid = _pairs([(1200, 1200 / k)])
+    grid[0]["grid"] = True
+    decided = s0.decide_scale(grid, note)
+    assert decided["state"] == "確定" and decided["根拠"] == {"通り芯間の寸法": [1200], "表記": "1/50"}
+    assert "0-5 の ①" in decided["reason"]
+
+
+def test_mark_grid_pairs_needs_long_lines_at_both_ends():
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    _dimension_chain(raw, [6000], 100, x0=200.0, y=150.0)
+    a, b = 200.0, 200.0 + 6000 / (100 * PT_MM)
+    box = (150.0, 100.0, 500.0, 500.0)
+    pairs = s0.dimension_pairs(raw)
+    assert s0.mark_grid_pairs(s0.grid_index(raw), pairs, box) == 0      # 補助線（19pt）だけでは通り芯でない
+    for x in (a, b):                                                  # 一点鎖線の通り芯（線分の和で箱の高さの 4 割以上）
+        for y in range(160, 480, 20):
+            raw.segments.append((x, float(y), x, float(y) + 14, 0.2, False, "#000"))
+    pairs = s0.dimension_pairs(raw)
+    assert s0.mark_grid_pairs(s0.grid_index(raw), pairs, box) == 1 and pairs[0]["grid"] is True
+    # 片方の端だけ通り芯なら通り芯間とみない
+    raw.segments = [seg for seg in raw.segments if not (seg[0] == b and seg[2] == b and seg[3] - seg[1] == 14)]
+    pairs = s0.dimension_pairs(raw)
+    assert s0.mark_grid_pairs(s0.grid_index(raw), pairs, box) == 0
+
+
+def test_two_undecided_figures_do_not_confirm_each_other():
+    # 監査 T-V2-S0c-A 15 の反例: 表記・表題欄なしの 2 図に同じ比の寸法を各 3 種 → 確定 0・後回し 2
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    boxes = [(100.0, 100.0, 500.0, 400.0), (600.0, 100.0, 1000.0, 400.0)]
+    for box in boxes:
+        _dimension_chain(raw, [1800, 2400, 3000], 100, x0=box[0] + 20, y=box[1] + 150)
+        _ring(raw, box)
+    figures = [{"bbox": box, "kind": "plan", "title": None, "title_bbox": None} for box in boxes]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    assert [f["decision"]["state"] for f in page["figures"]] == ["不明", "不明"]
+    assert all(f["deferred"] and f["deferred"]["決め直す手"] == s0.DEFER_STEP for f in page["figures"])
+
+
+def test_neighbour_route_uses_only_a_decided_figure():
+    # 表記の無い図は、寸法の対と表記で決まった図とだけ照らす（照らした図と根拠を残す）
+    raw, figures = _mixed_page()
+    raw.words = [w for w in raw.words if w["text"] != "S=1/100"]       # 図枠の表記も無い頁
+    box = (450.0, 350.0, 750.0, 480.0)
+    _dimension_chain(raw, [1500, 2100, 2700], 100, x0=470.0, y=420.0)
+    figures.append({"bbox": box, "kind": "untitled", "title": None, "title_bbox": None})
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    h = next(f for f in page["figures"] if f["index"] == 8)
+    assert h["decision"]["state"] == "確定" and h["decision"]["route"] == "同じ頁の決まった図"
+    assert h["decision"]["source_figure"] == "S0-x-p1-f1" and h["decision"]["根拠"]["照らした図"] == "S0-x-p1-f1"
+    assert h["decision"]["優先順"] == list(s0.ROUTE_ORDER)
+
+
+def test_route_two_refuses_competing_sources():
+    # 図の中に 1/100 と 1/50 の 2 つの表記があり、同じ頁に 1/100 と 1/50 の決まった図がある → 最初の一致を採らない
+    raw, figures = _mixed_page()
+    raw.words.append(_word("1/50", 820, 120, 9))                       # 図 D の中にもう 1 つの表記
+    box = (450.0, 330.0, 780.0, 480.0)
+    _dimension_chain(raw, [1200, 1500, 1800], 50, x0=470.0, y=420.0)
+    raw.words.append(_word("1/50", 470, 440, 9))
+    figures.append({"bbox": box, "kind": "untitled", "title": None, "title_bbox": None})
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    by_index = {f["index"]: f for f in page["figures"]}
+    assert by_index[8]["decision"]["state"] == "確定"
+    d = by_index[4]
+    assert d["decision"]["state"] == "不明" and "競合" in d["decision"]["reason"]
+    assert "競合" in d["deferred"]["道ごとの理由"]["②"]
+
+
+def test_actual_check_is_exactly_20mm_on_every_dimension_line():
+    # 監査 T-V2-S0c-A 16 の手計算: 100mm/pt・10pt・数字 1,030mm は差 30mm → 不一致 1／1 → 0-6 へ戻す
+    one = s0.check_actual(_pairs([(1030, 10.0)]), 100.0)
+    assert one["checked"] == 1 and one["mismatched"] == 1 and one["back_to_question"] and one["result"] == "戻す"
+    assert s0.check_actual(_pairs([(1015, 10.0)]), 100.0)["mismatched"] == 0
+    k = 100 * PT_MM
+    good = _pairs([(v, v / k) for v in (1800, 2400, 3000, 3600, 4500, 6000, 7200)])
+    bad = _pairs([(v, v / k + 1.0) for v in (1000, 1100, 1200)])      # 1pt ≒ 35mm 長い
+    held = s0.check_actual(good + bad, k)
+    assert held["result"] == "保留" and held["held"] and not held["back_to_question"]
+    assert [m["value"] for m in held["保留"]] == [1000, 1100, 1200] and held["marks"] == []
+    marked = s0.check_actual(good + bad[:2], k)
+    assert marked["result"] == "印" and len(marked["marks"]) == 2 and marked["保留"] == []
+    # 0-5 で選んだ比の群の外の寸法線も照らす（図の全部の寸法線）
+    raw, figures = _mixed_page()
+    raw.words.append({"text": "5,000", "bbox": [300.0, 180.0, 318.0, 187.0], "dir": "h", "size": 7.0})
+    raw.segments.append((290.0, 189.0, 330.0, 189.0, 0.25, False, "#000"))
+    raw.segments += [(288.0, 191.0, 292.0, 187.0, 0.25, False, "#000"), (328.0, 191.0, 332.0, 187.0, 0.25, False, "#000")]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    a = next(f for f in page["figures"] if f["index"] == 1)
+    assert a["decision"]["state"] == "確定" and a["check"]["checked"] == 4 and a["check"]["mismatched"] == 1
+    assert a["check"]["marks"][0]["value"] == 5000
+
+
+def test_route_one_refusal_survives_a_later_route_refusal():
+    # ③ が断っても ① を通さなかった理由を消さない（後回しの道ごとの理由に残る・D69）
+    figure = {"pairs": _pairs([(1200, 1200 / (50 * PT_MM))]), "notes": [{"mm_per_pt": 50 * PT_MM, "text": "1/50"}],
+              "own_notes": [], "decision": {"reason": "① を通さない: 通り芯間と確かめられない（③ の比 1/200 と図の中の寸法線の 1／1 が合わない（③ で決めない））"}}
+    reasons = s0.defer_reasons(figure, {"状態": "一つ"}, [{"number": "x"}])
+    assert "① を通さない" in reasons["①"] and "③ で決めない" in reasons["③"]
