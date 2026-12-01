@@ -121,7 +121,8 @@ def _merge_explicit_edges(edges):
         chosen = {**chosen, "値": {**fields(chosen), **evidence}}
         contacts = {fields(edge).get("接する物") for edge in group if edge["状態"] == "確定"}
         if len(contacts) > 1:
-            conflicts.append({"番号": chosen["番号"], "理由": "同じ床の辺の確定した接続が食い違う"})
+            conflicts.append({"番号": chosen["番号"], "理由": "同じ床の辺の確定した接続が食い違う",
+                              "頼った値": refs})
             chosen = {**chosen, "状態": "仮", "値": {**fields(chosen), "接する物": "不明"}}
         if evidence.get("辺の食い違い"):
             chosen["状態"] = "仮"
@@ -1183,6 +1184,8 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
             min_ratio=min_ratio, max_open=max_open,
         )
         value = row["値"]
+        value["原因の根拠"] = record_refs([{"番号": n} for conflict in upstream
+                                       for n in conflict.get("頼った値", ())])
         value["審査で確かめた不一致"] = [
             {"行": number, "何": field, "原因の候補": route["原因の候補"]}
             for (number, field), route in stage.routes.items()
@@ -1209,6 +1212,18 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
         sources = {entry["段"] for fact in findings for entry in fact["原因の候補"] if fact["行"] in caused}
         first = min(sources, key=lambda name: int(name.removeprefix("S"))) if sources else start
         result = remeasure(first, caused)
+        if "保存済みの修正" in result:
+            previous = previous_gate or {}
+            comparison = {"審査で照らした数": [fact for rows in grouped.values() for r in rows
+                                         for fact in s7_gate.review_comparisons(r)]}
+            rows = {row["番号"]: row for row in (*edges, *beam_heights)}
+            edge_check = all(n in rows and rows[n]["状態"] == "確定" and s7_gate._edge_passes(rows[n])
+                             for n in (f"{n}-S7-step" for n in caused))
+            if previous.get("審査で確かめた不一致") and not _cleared_review(previous, comparison):
+                return {"保存済みの修正": {}}
+            if previous.get("原因の根拠") and not edge_check:
+                return {"保存済みの修正": {}}
+            return result
         if "gate" in result:
             if _cleared_review(previous_gate or gate, result):
                 revised = result

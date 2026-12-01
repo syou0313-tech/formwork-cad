@@ -307,3 +307,42 @@ def test_audit_22_beam_height_mark_uses_apex_outside_the_beam_not_text_center():
     )
     assert "天端" not in item["値"]
     assert item["値"]["高さ記号の候補"][0]["頂点_紙pt"] == [72.0, 30.0]
+
+
+def test_audit_02_accepts_fresh_saved_cause_version_after_the_same_edge_check_passes(monkeypatch, tmp_path):
+    from test_harness_v2_c7_stage import floor, row
+
+    prior = {name: {"records": [], "questions": [], "gate": gates.outcome({}, {})}
+             for name in ("S0", "S1", "S2", "S3", "S4", "S5", "S6")}
+    prior["S2"].update(levels())
+    slabs = [floor("a", top=3200), floor("b", top=3150)]
+    common = {"棟": "A", "階識別子": "2FL", "辺": [[0, 0], [1000, 0]], "両側の区画": ["a", "b"]}
+    left = {**row("left", 接する物="小口", **common), "段": "S6"}
+    right = {**row("right", 接する物="梁", **common), "段": "S6"}
+    prior["S6"].update({"床": slabs, "床の辺": [left, right], "records": [*slabs, left, right]})
+    monkeypatch.setattr(pipeline, "_raw_pages", lambda *_: {})
+
+    async def reply(_q, _attempt, _image, _system, _user, **_kwargs):
+        return {"success": True, "raw_response": '{"ありえない": []}'}
+
+    def run(ai, previous=None, answers=None):
+        return pipeline._execute("S7", {"source_sha256": "a" * 64}, b"", Path("syn.pdf"), None, prior, ai,
+                                 answers or {}, previous, tmp_path)
+
+    with PipelineAI(reply, None, {}) as ai:
+        failed = run(ai)
+    assert failed["gate"]["原因の根拠の版"]["right"]["段"] == "S6"
+    corrected = {**right, "値": {**right["値"], "接する物": "小口"}}
+    revised = {**prior["S6"], "床の辺": [left, corrected], "records": [*slabs, left, corrected]}
+    path = tmp_path / "S6.json"
+    pipeline.save_json(path, revised)
+    prior["S6"] = pipeline.read_json(path)
+    with PipelineAI(reply, None, {}) as ai:
+        result = run(ai, failed["gate"], {"Q-S7-gate": {"選んだ": "直す", "理由": "原因の接続を訂正",
+                                                        "直した記録": ["right"]}})
+    assert failed["gate"]["門"] == gates.STOP
+    assert result["gate"]["門"] in (gates.GO, gates.PROVISIONAL)
+    assert result["gate"][s7_gate.EDGE] == [1, 1]
+    closed, = [q for q in result["questions"] if q["番号"] == "Q-S7-gate"]
+    assert closed["状態"] == "閉じた"
+    assert closed["再測定した段"]["S6"]["修正した記録"] == ["right"]

@@ -423,6 +423,54 @@ def review_context(result):
     }
 
 
+def _cause_versions(before, numbers):
+    index = {row["番号"]: (name, row) for name, result in before.items() for row in result["records"]}
+    pending, found = list(numbers), {}
+    while pending:
+        number = pending.pop()
+        if number in found or number not in index:
+            continue
+        name, row = index[number]
+        value = [row["状態"], row.get("値"), row.get("根拠の位置"), row.get("頼った値")]
+        fingerprint = hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        found[number] = {"段": name, "指紋": fingerprint}
+        pending.extend(row.get("頼った値", ()))
+    return found
+
+
+def _saved_cause_repairs(before, gate, answers):
+    old = (gate or {}).get("原因の根拠の版", {})
+    question = (gate or {}).get("管理の問い") or {}
+    answer = answers.get(question.get("番号")) or {}
+    if not isinstance(answer, dict) or answer.get("選んだ") != "直す":
+        return None
+    requested = answer.get("直した記録")
+    if requested is None:
+        return None
+    if not isinstance(requested, list) or not requested or any(not isinstance(n, str) or n not in old for n in requested):
+        return {}
+    actual = _cause_versions(before, requested)
+    if any(n not in actual or actual[n] == old[n] for n in requested):
+        return {}
+    revisions = {}
+    versions = stage_versions({name: before[name] for name in {actual[n]["段"] for n in requested}})
+    for number in dict.fromkeys(requested):
+        name = actual[number]["段"]
+        revisions.setdefault(name, {"門": before[name]["gate"]["門"], "版": versions[name],
+                                    "修正した記録": []})["修正した記録"].append(number)
+    return revisions
+
+
+def _remember_gate_causes(result, before):
+    gate = result["gate"]
+    if gate["門"] == gates.STOP:
+        refs = [*gate.get("原因の記録", ()), *gate.get("原因の根拠", ())]
+        gate["原因の根拠の版"] = _cause_versions(before, refs)
+        if question := gate.get("管理の問い"):
+            question["受ける形"] = {**question["受ける形"], "直した記録": "上流で直した原因の記録番号の一覧"}
+    return result
+
+
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
              allow_management_remeasure=True):
@@ -556,6 +604,9 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             return None
 
     def remeasure(first_stage, cause_records):
+        repaired = _saved_cause_repairs(before, previous_gate, answers)
+        if repaired is not None:
+            return {"保存済みの修正": repaired}
         branches = dict(before)
         if first_stage not in STAGES or first_stage == "S0":
             return gates.outcome({"受付を測り直すには原図の差し替えが必要": len(cause_records)}, {})
@@ -606,7 +657,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         )
     symbols = before["S4"]
     if stage == "S5":
-        return s5.run_stage(
+        result = s5.run_stage(
             truth,
             roles,
             foundation,
@@ -619,6 +670,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             previous_gate=previous_gate,
             prior_records=upstream + symbols["records"], parts=parts, remeasure=remeasure_route,
         )
+        return _remember_gate_causes(result, before)
     supports = before["S5"]
 
     if stage == "S7":
@@ -633,9 +685,9 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             **(height_settings or {}),
         )
         result["records"] = list({row["番号"]: row for row in [*evidence, *result["records"]]}.values())
-        return result
+        return _remember_gate_causes(result, before)
 
-    return s6.run_stage(
+    result = s6.run_stage(
         truth,
         roles,
         foundation,
@@ -653,6 +705,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         evidence={"窓の仮の高さの既定": (shape_settings or {}).get("窓の仮の高さの既定")},
         crop_image=crop_image, remeasure=remeasure_route,
     )
+    return _remember_gate_causes(result, before)
 
 
 def _handoff(result, *keys):
