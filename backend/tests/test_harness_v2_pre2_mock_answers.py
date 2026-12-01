@@ -1,20 +1,14 @@
 """開発用の文字代役を、実際の問いの受け口に接続して確かめる。"""
 
-from pathlib import Path
-import sys
-
 import pytest
 
 from src.services.harness_v2 import s3_stage
+from src.services.harness_v2.mock_answers_text import DrawingTextAnswers
 from test_harness_v2_pipeline import bridge
 
 
 @pytest.fixture
-def text_mock(monkeypatch):
-    folder = Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-e2e"
-    monkeypatch.syspath_prepend(str(folder))
-    from mock_answers_text import DrawingTextAnswers
-
+def text_mock():
     return DrawingTextAnswers()
 
 

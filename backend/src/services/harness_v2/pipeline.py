@@ -189,9 +189,11 @@ def _intake(truth, content, intake, reviewer, answers, received=None):
 def _link_stage_receipts(receipts, records, questions):
     """段の参照から実際に残った記録を引く。未採用と候補を区別する。"""
     by_human = {q["番号"]: q for q in questions}
+    by_human.update({item["番号"]: item for q in questions for item in q.get("項目", ())})
     for record in records:
-        linked = by_human.get(record.get("問いの番号"), {})
-        numbers = [record.get("問いの番号"), linked.get("前の問い")]
+        number = record.get("項目の問いの番号") or record.get("問いの番号")
+        linked = by_human.get(number, {})
+        numbers = [number, linked.get("前の問い")]
         ai_question = record.get("AI の問い")
         if isinstance(ai_question, dict):
             numbers.append(ai_question.get("番号"))
@@ -395,7 +397,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             previous_gate=previous_gate,
             meanings=foundation.get("リストの注記の辞書", ()),
         )
-        return _handoff(result, "断面", "既定の部材", "帳票の段別測定", "棚", "意味の辞書")
+        return _handoff(result, "断面", "既定の部材", "照合", "帳票の段別測定", "棚", "意味の辞書")
     lists = before["S3"]
     upstream = list(
         {r["番号"]: r for r in (*upstream, *foundation["records"], *lists["records"])}.values()
@@ -612,7 +614,8 @@ def _keep_answer_history(result, old, receipts, submitted):
             == {k: v for k, v in before.items() if k != "差し替え"}
         ):
             row["差し替え"] = old_history
-        if row["出どころ"] != "人" or row.get("問いの番号") not in submitted:
+        answer_number = row.get("項目の問いの番号") or row.get("問いの番号")
+        if row["出どころ"] != "人" or answer_number not in submitted:
             continue
         if before.get("値") == row.get("値") and before.get("状態") == row.get("状態"):
             if before.get("差し替え"):
@@ -636,6 +639,14 @@ def stage_versions(before):
             ).encode()
         ).hexdigest()
         for stage, result in before.items()
+    }
+
+
+def _saved_human_answers(questions, submitted):
+    return {
+        q["番号"]: submitted[q["番号"]]
+        for group in questions for q in group.get("項目", (group,))
+        if q["番号"] in submitted and q.get("状態") in ("閉じた", "直す待ち")
     }
 
 
@@ -706,11 +717,7 @@ def run_stage(
             stage, result["gate"], receipts, result["questions"], model, output_tokens
         )
     _keep_answer_history(result, old, receipts, submitted)
-    result["人の答え"] = {
-        q["番号"]: submitted[q["番号"]]
-        for q in result["questions"]
-        if q["番号"] in submitted and q.get("状態") in ("閉じた", "直す待ち")
-    }
+    result["人の答え"] = _saved_human_answers(result["questions"], submitted)
     if stage == "S0":
         intake_truth = result.pop("truth")
         if intake_truth is not None and (
