@@ -2914,7 +2914,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.2051600000000002,
@@ -2924,7 +2924,9 @@
    ],
    "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
    "queue_file": "07-T-V2-S6-A.md",
-   "assigned_at": "2026-12-01 21:00:03"
+   "assigned_at": "2026-12-01 21:00:03",
+   "done_at": "2026-12-01 21:03:05",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S6-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S6-A → T-V2-S6-A は済: 判定 直す（28 件）・指摘 28 件に全部ファイル:行と手の番号"
   },
   {
    "id": "T-V2-S7-A",
@@ -3511,10 +3513,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
    "queue_file": "06-T-V2-P11.md",
-   "assigned_at": "2026-12-01 20:48:38"
+   "assigned_at": "2026-12-01 20:48:38",
+   "done_at": "2026-12-01 21:01:26",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-P11.md／枝 codex/v2-prep の先端 af72f1051／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P11 → commit af72f1051 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 599 passed, 1 warning in 15.45s"
   },
   {
    "id": "T-V2-E2E1",
