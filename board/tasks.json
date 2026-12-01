@@ -5369,7 +5369,7 @@
     1
    ],
    "id": "T-V2-PRE15",
-   "status": "assigned",
+   "status": "done",
    "order": 0.39,
    "deps": [],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事（どこで・どの条件で AI を呼ぶか・それが正常に動くか・答えの受け取り・記録・人への問い・帳票までの流れ）。上流から順に直す。人への問いに人が答えると、その答えに頼る値が決まって後ろの段へ進む、という流れも仕組みの一部。実図面でその流れを確かめるために、通し役が「開発用の人の答え」（人の確定ではない・流れを確かめるための答え）を用意している（T-V2-E2E1B で土台の 18 問）。作業の枝 feat/wall-bands を書くのは作り役だけ。この作業は新しいファイルだけ。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない（原図は読んでよい）。",
@@ -5391,7 +5391,9 @@
    ],
    "added": "2026-12-02 1 時台 ホームの会話（上流から順に・T-V2-FLOW2B の測定で、668 符号が表の役目の答え待ちと分かった）",
    "queue_file": "16-T-V2-PRE15.md",
-   "assigned_at": "2026-12-02 01:19:05"
+   "assigned_at": "2026-12-02 01:19:05",
+   "done_at": "2026-12-02 02:08:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE15.md／枝 codex/v2-prep の先端 154ff9dd7／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE15 → commit 154ff9dd7 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 739 passed, 72 xfailed, 1 warning in 17.63s"
   }
  ]
 }
