@@ -139,3 +139,4 @@
 2026-12-01 19:55:06 DONE T-V2-S4（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S4.md／枝 feat/wall-bands の先端 66b3c3da4／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S4 → T-V2-S4 は済: commit・測定・門＝進める・設計書 v2.66・S4 の手 7 個・前の監査の指摘への答えが全部そろっている
 2026-12-01 19:55:06 ASSIGN T-V2-S4-A → formwork-audit（05-T-V2-S4-A.md）優先 P0
 2026-12-01 19:55:06 ASSIGN T-V2-S5 → formwork-sol（08-T-V2-S5.md）優先 P0
+2026-12-01 20:05:03 DONE T-V2-S4-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S4-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S4-A → T-V2-S4-A は済: 判定 直す（24 件）・指摘 24 件に全部ファイル:行と手の番号
