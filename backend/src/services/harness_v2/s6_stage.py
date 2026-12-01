@@ -1040,7 +1040,7 @@ def _review(reviewer, records, gate, questions, answers):
     request = {"型": "Q12", "番号": "Q12-S6", "役": spec["role"],
                "問い": spec["prompt"].replace("{段の名前}", "部材の形"), "表": table, "門の数": gate}
     reply, attempts = gates.review_attempts(reviewer, request)
-    issues = []
+    issues, review_questions = [], []
     by_number = {row["番号"]: row for row in records}
     for i, issue in enumerate(reply["ありえない"], 1):
         source = by_number.get(issue["行"])
@@ -1055,23 +1055,26 @@ def _review(reviewer, records, gate, questions, answers):
             continue
         number = f"S6-review-{i}"
         q = _question(number, "6-門", {}, "審査の指摘と根拠を確かめてください",
-                      "元の記録から指摘を独立に確かめられない", form="I6", options=gates.I6_CHOICES)
+                      "元の記録から指摘を独立に確かめられない", form="I6", options=gates.I6_CHOICES,
+                      fields={"選んだ": list(gates.I6_CHOICES), "理由": "空でない理由"})
         q["対象の記録"] = issue["行"]
-        submitted = answers.get(q["番号"])
-        if isinstance(submitted, dict):
-            try:
-                valid = gates.i6_answer(submitted.get("選んだ"), submitted.get("理由"), "人")
-                q.update({"状態": "直す待ち" if valid["選んだ"] == "直す" else "閉じた", "答え": valid})
-            except ValueError as error:
-                q["受けなかった答え"] = str(error)
-        questions.append(q)
+        review_questions.append(q)
         issues.append({**issue, "確かめ": "未", "問いの番号": q["番号"]})
-    ready = not reply.get("失敗") and all(issue["確かめ"] == "通った" for issue in issues)
+    failure = reply.get("失敗")
+    failure_question = None
+    if failure:
+        failure_question = gates.review_failure_question(request["番号"], "S6", "6-門", "部材の形", failure)
+        review_questions.append(failure_question)
+    for q in review_questions:
+        gates.take_review_answer(q, answers)
+    open_count = gates.count_pending_reviews(review_questions)
+    state = "不明" if failure else "仮" if open_count else "確定"
     row = make_record("S6-review", "6-門", "部材形状の審査", {"指摘": issues},
-                      "確定" if ready else "仮", "AI:Q12",
-                      reply.get("失敗") or "審査の指摘を独立に確かめた", {}, refs=by_number)
+                      state, "AI:Q12", failure or "審査の指摘を独立に確かめた", {}, refs=by_number,
+                      question=failure_question["番号"] if failure_question else None)
     row.update({"AI の答え": attempts[-1], "AI の試行": attempts,
-                "AI の問い": {"番号": "Q12-S6", "型": "Q12", "状態": "閉じた" if ready else "人の確認待ち"}})
+                "AI の問い": {"番号": request["番号"], "型": "Q12", "状態": "人の確認待ち" if open_count else "閉じた"}})
+    questions.extend(review_questions)
     return row, sum(max(0, response.get("送信回数", 1)) for response in attempts)
 
 
@@ -1489,9 +1492,11 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     ai_count = sum(ai_roles.attempt_count(r.get("AI の試行", [])) for r in records)
     gate = exit_gate(measurements, records, questions, upstream, pending=pending, ai_count=ai_count,
                      min_ratio=min_ratio, max_open=max_open)
+    before_review = len(questions)
     review, calls = _review(reviewer, records, gate, questions, answers)
-    if not review or review["状態"] != "確定":
-        pending["審査の確認待ち"] += 1
+    if not review:
+        pending["審査の回答が未測定"] += 1
+    pending["審査の確認待ち"] += gates.count_pending_reviews(questions[before_review:])
     if review:
         records.append(review)
     gate = exit_gate(measurements, records, questions, upstream, pending=pending, ai_count=ai_count + calls,

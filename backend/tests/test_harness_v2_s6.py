@@ -168,6 +168,22 @@ def test_6_gate_has_three_separate_ratios_and_keeps_an_upstream_failure_distinct
     assert stage.exit_gate(sources, [], [], {"座標": 1}, pending={})["門"] == gates.STOP
 
 
+def test_6_gate_records_i6_when_reviewer_cannot_answer():
+    truth, roles, base, lists, raw = fixture(ready=False)
+    symbols = s4_stage.run_stage(truth, roles, base, lists, raw)
+    supports = s5_stage.run_stage(truth, roles, base, lists, symbols, raw)
+    result = stage.run_stage(
+        truth, roles, base, lists, symbols, supports, raw,
+        reviewer=lambda _: {"失敗": "審査の資料が足りない"},
+    )
+    [question] = [q for q in result["questions"] if q["種類"] == "審査"]
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    review = next(row for row in result["records"] if row["番号"] == "S6-review")
+    assert review["問いの番号"] == question["番号"]
+    assert review["状態"] == "不明"
+    assert result["gate"]["門"] == gates.PROVISIONAL
+
+
 def test_s6_handoff_keeps_a_beam_observed_on_an_unscaled_original():
     truth, roles, base, lists, raw = fixture(ready=False)
     symbols = s4_stage.run_stage(truth, roles, base, lists, raw)

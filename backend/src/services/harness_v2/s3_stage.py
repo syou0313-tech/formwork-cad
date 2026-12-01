@@ -927,17 +927,22 @@ def review_stage(reviewer, table, gate, facts):
             found.append({**point, "問いの番号": q["番号"], "確かめ": "未"})
         else:
             found.append({**point, "検算": matched["番号"], "確かめ": "通った"})
-    status = "不明" if answer.get("失敗") else "仮" if questions else "確定"
+    failure = answer.get("失敗")
+    failure_question = None
+    if failure:
+        failure_question = gates.review_failure_question(qid, "S3", "3-9", "リスト", failure)
+        questions.append(failure_question)
+    status = "不明" if failure else "仮" if questions else "確定"
     record = lists._record(
         "S3-review",
         "リストの審査",
         found,
         status,
         "AI:Q12",
-        answer.get("失敗") or "指摘を検算の記録と照合した",
+        failure or "指摘を検算の記録と照合した",
         "建物",
         depends=[f["番号"] for f in facts],
-        question=qid,
+        question=failure_question["番号"] if failure_question else qid,
         rules=("D6", "D16", "D38", "D54"),
     )
     record.update({"AI の答え": attempts[-1], "AI の試行": attempts})
@@ -1398,22 +1403,10 @@ def run_stage(
     table.extend({"番号": r["番号"], "状態": r["状態"], "値": r["値"]} for r in walls_and_slabs["records"])
     review = review_stage(reviewer, table, gate, facts + thickness_facts)
     for q in review["questions"]:
-        submitted = (answers or {}).get(q["番号"])
-        if isinstance(submitted, dict):
-            try:
-                answer = gates.i6_answer(submitted.get("選んだ"), submitted.get("理由"), "人")
-                q.update(
-                    {
-                        "状態": "閉じた" if answer["選んだ"] == "このままでよい" else "直す待ち",
-                        "答え": answer,
-                    }
-                )
-            except ValueError as error:
-                q["受けなかった答え"] = str(error)
+        gates.take_review_answer(q, answers or {})
     records.extend(review["records"])
     questions.extend(review["questions"])
-    if review["状態"] == "不明":
-        pending["審査の回答が未確認"] += 1
+    pending["審査の確認待ち"] += gates.count_pending_reviews(review["questions"])
     gate = exit_gate(
         links, questions, records, upstream, ai_count=ai_count + review["呼んだ回数"], **options
     )

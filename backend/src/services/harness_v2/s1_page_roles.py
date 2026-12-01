@@ -1264,6 +1264,8 @@ def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, ma
         shortfall[f"役目の決まらない頁（決まった割合 {ratio:.1%} が {min_ratio:.0%} 未満・人に聞いている）"] = total - decided
     if provisional + ask + len(hand) > max_open:
         shortfall[f"仮・人に聞く・手拾いが {max_open} を超える"] = provisional + ask + len(hand)
+    if other_open.get("審査"):
+        shortfall["審査の確認待ち"] = other_open["審査"]
     result = gates.outcome(upstream, shortfall)
     reason = (f"行き先の決まった頁 {decided}／{total}（{ratio:.1%}）・図名のある頁 {named}・仮 {provisional}・人に聞く {ask}"
               f"（役目 {role_less}・ほかの問い {sum(other_open.values())}）・手拾い {len(hand)}・行き先の無い頁 {len(nowhere)}"
@@ -2714,9 +2716,11 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                 questions.append(q)
         if review_error:
             # 審査役が答えなかった（AI の失敗・止めた）。審査が無かった事を捨てずに記録に残す（D16）
+            q = gates.review_failure_question(review_number, STAGE, "1-7", f"{name} の頁の役目", review_error)
+            questions.append(q)
             records.append(record(f"S1-{tag}-review-ai", f"{name} の審査役（Q12）", None, "不明", "AI:Q12", ["D38", "D16"],
                                   f"審査役の答えが得られない（{review_error}）", f"{name}（全体）", check="通らない",
-                                  question=review_number, ai_answer=answer))
+                                  question=q["番号"], ai_answer=answer))
         else:
             # 審査役の答えと、指摘ごとのプログラムの確かめを結ぶ（監査 T-V2-S1-A 11）
             unchecked = sum(1 for p in review_ai if p["確かめ"] == "未")

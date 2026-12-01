@@ -57,9 +57,12 @@ def run_floors(jobs, read, *, continuation=None, category_review=None, workers=W
                 if result["状態"] != "仮" or next_state not in READY:
                     result["状態"] = next_state
                 if category_review is not None and result["状態"] in READY:
-                    result["区分の審査"] = category_review(job, part, result)
-                    if result["区分の審査"].get("状態") == "待ち":
+                    review = result["区分の審査"] = category_review(job, part, result)
+                    if review.get("門") == gates.STOP:
                         result["状態"] = "待ち"
+                    elif (review.get("門") == gates.PROVISIONAL or review.get("状態") in ("待ち", "仮", "不明")
+                          or gates.count_pending_reviews(review.get("questions", ()))):
+                        result["状態"] = "仮"
             if result["状態"] in READY and (continuation is None or category_review is None):
                 result["区分の確定待ち"] = "配置・形・高さまたは区分の審査"
                 if not observations_only:
@@ -1013,20 +1016,20 @@ def _review(reviewer, rows, gate, facts, answers):
         ask = question(f"S4-review-{index}", "4-門", {}, "審査の指摘を確かめてください",
                        item["理由"], options=gates.I6_CHOICES, form="I6")
         ask["受ける形"] = {"選んだ": list(gates.I6_CHOICES), "理由": "空は受けない"}
-        submitted = answers.get(ask["番号"])
-        if isinstance(submitted, dict):
-            try:
-                checked = gates.i6_answer(submitted.get("選んだ"), submitted.get("理由"), "人")
-                ask.update({"状態": "閉じた" if checked["選んだ"] == "このままでよい" else "直す待ち",
-                            "答え": checked})
-            except ValueError as exc:
-                ask["受けなかった答え"] = str(exc)
         questions.append(ask)
         results.append({**item, "確かめ": "未", "問いの番号": ask["番号"]})
-    state = "不明" if answer.get("失敗") else "仮" if questions else "確定"
+    failure = answer.get("失敗")
+    failure_question = None
+    if failure:
+        failure_question = gates.review_failure_question(request["番号"], "S4", "4-門", "符号", failure)
+        questions.append(failure_question)
+    for ask in questions:
+        gates.take_review_answer(ask, answers)
+    state = "不明" if failure else "仮" if gates.count_pending_reviews(questions) else "確定"
     row = record("S4-review", "符号の審査", results, state, "AI:Q12",
-                 answer.get("失敗") or "指摘を数の検算と照らした", "建物",
-                 depends=[r["番号"] for r in rows], question="Q12-S4", rules=("D6", "D16", "D38", "D54"))
+                 failure or "指摘を数の検算と照らした", "建物",
+                 depends=[r["番号"] for r in rows], question=failure_question["番号"] if failure_question else request["番号"],
+                 rules=("D6", "D16", "D38", "D54"))
     row.update({"AI の答え": attempts[-1], "AI の試行": attempts})
     return row, questions, len(attempts)
 
@@ -1159,6 +1162,11 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
             observations.extend(part["観測"])
             questions.extend(part["questions"])
             pending.update(part["保留"])
+            category = part.get("区分の審査", {})
+            category_questions = category.get("questions", ())
+            questions.extend(category_questions)
+            pending["区分の審査の確認待ち"] += gates.count_pending_reviews(category_questions)
+            upstream.update(dict(category.get("上流がずれる原因", ())))
             if part["状態"] not in READY:
                 pending["前の区分の審査・確認待ち"] += 1
         performed = {part["区分"] for part in job["区分別"]}
@@ -1209,8 +1217,7 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
         pending["審査の回答が未測定"] += 1
     if review:
         records.append(review)
-        if review["状態"] == "不明":
-            pending["審査の回答が未確認"] += 1
+    pending["審査の確認待ち"] += gates.count_pending_reviews(review_questions)
     questions.extend(review_questions)
     gate, facts = exit_gate(observations, questions, records, upstream, ai_count=ai_count + calls, **options)
     gate["審査"] = review["状態"] if review else "未測定"

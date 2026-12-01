@@ -1,6 +1,9 @@
 import asyncio
+import hashlib
+import json
 import threading
 
+import pytest
 from PIL import Image
 
 from src.services.harness_v2.pipeline_ai import (
@@ -9,7 +12,7 @@ from src.services.harness_v2.pipeline_ai import (
     RecordedAnswers,
     stage_question,
 )
-from src.services.harness_v2.question_payload import Crop, Question
+from src.services.harness_v2.question_payload import QUESTION_IDS, Crop, Question, answer_schema
 
 
 def bridge(transport=None, receipts=()):
@@ -150,6 +153,77 @@ def test_recorded_answers_are_replayed_by_number_and_attempt():
         assert ai.receipts["審査"]["試行"][1]["答え"]["ありえない"] == []
 
 
+@pytest.mark.parametrize(
+    ("stage", "qid", "field", "request_data"),
+    [
+        ("S0", "Q12", "ありえない", {"表": [], "門の数": {}}),
+        ("S3", "Q6", "既定", {"資料": {"頁": "p1", "原文": "注記", "範囲_紙pt": [1, 1, 10, 10]}}),
+    ],
+)
+def test_legacy_empty_list_is_received_and_replayed_without_a_human_question(
+    stage, qid, field, request_data
+):
+    old_answer = {field: [], "状態": "不明"}
+    raw_response = json.dumps(old_answer, ensure_ascii=False)
+    request = {"番号": qid, "型": qid, **request_data}
+    old_prompt_hash = None
+
+    async def transport(q, attempt, image, system, user, **kwargs):
+        nonlocal old_prompt_hash
+        assert set(kwargs["response_schema"]["properties"]) == {field}
+        suffix = f'\n判読できない場合は「{field}」を空の一覧にし、「状態」を「不明」にします。'
+        old_prompt_hash = hashlib.sha256((system + "\0" + user + suffix).encode()).hexdigest()
+        return {"success": True, "raw_response": raw_response, **old_answer}
+
+    with bridge(transport) as ai:
+        reply = ai.for_stage(stage)(request)
+        saved = ai.receipts[qid]
+        assert reply[field] == [] and "失敗" not in reply
+        assert saved["AI の問い"]["答え"] == {field: []}
+        assert saved["人への問い"] == []
+        assert saved["試行"][0]["原文"] == raw_response
+        assert len(saved["試行"]) == 1
+
+    saved["試行"][0]["表示文の指紋"] = old_prompt_hash
+    with bridge(RecordedAnswers([saved])) as ai:
+        assert ai.for_stage(stage)(request) == reply
+        assert ai.receipts[qid]["人への問い"] == []
+
+
+def test_shared_review_records_unverifiable_findings_as_provisional():
+    q = Question("Q12", "審査", "受付", "全体", shown={"段の名前": "受付"})
+    finding = {"行": "図1", "数字": "100", "合わない相手": "縮尺", "理由": "比較先がない"}
+
+    async def transport(*args, **kwargs):
+        return {"success": True, "ありえない": [finding]}
+
+    with bridge(transport) as ai:
+        outcome = ai.submit(q).result(timeout=3)
+    assert not outcome.review_from
+    assert outcome.record["状態"] == "仮" and outcome.record["確かめ"] == "未"
+    [question] = outcome.human_questions
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    assert question["指摘"] == finding and not question["止める範囲"]
+
+
+def test_all_answer_schemas_avoid_optional_single_value_fields():
+    def check(shape):
+        for name, child in shape.get("properties", {}).items():
+            if len(child.get("enum", ())) == 1:
+                assert name in shape["required"]
+            check(child)
+        for child in shape.get("anyOf", ()):
+            check(child)
+        if "items" in shape:
+            check(shape["items"])
+
+    for qid in QUESTION_IDS - {"Q11"}:
+        check(answer_schema(qid))
+    for qid, field in (("Q6", "既定"), ("Q12", "ありえない")):
+        schema = answer_schema(qid)
+        assert set(schema["properties"]) == set(schema["required"]) == {field}
+
+
 def test_grid_receives_one_shape_retry_and_applies_the_checked_name():
     from src.services.harness_v2 import s2_grid
 
@@ -178,10 +252,10 @@ def test_grid_receives_one_shape_retry_and_applies_the_checked_name():
         assert [row["成功"] for row in ai.receipts["Q3-丸"]["試行"]] == [False, True]
 
 
-def test_intake_stores_review_and_keeps_just_the_answered_question_closed(tmp_path):
-    import hashlib
-    import json
-
+@pytest.mark.parametrize("review_failed", [False, True])
+def test_intake_stores_review_and_keeps_just_the_answered_question_closed(
+    tmp_path, monkeypatch, review_failed
+):
     from src.services.harness_v2 import pipeline, s0_intake
 
     contents = b"test input for the saved-intake route"
@@ -211,6 +285,8 @@ def test_intake_stores_review_and_keeps_just_the_answered_question_closed(tmp_pa
 
     async def transport(q, attempt, image, system, user, **kwargs):
         invoked.append(q.number)
+        if review_failed:
+            return {"success": False, "error_code": "審査の資料が足りない"}
         return {
             "success": True,
             "ありえない": [
@@ -221,14 +297,19 @@ def test_intake_stores_review_and_keeps_just_the_answered_question_closed(tmp_pa
 
     args = "S0", pdf, original / receipt["path"], out
     first = pipeline.run_stage(*args, transport=transport)
-    assert first["人への問い"] == 2
-    assert first["内訳"]["Q12"]["段の記録に入った答え"] == 1
+    expected_open = 1 if review_failed else 2
+    assert first["人への問い"] == expected_open
+    assert first["内訳"]["Q12"]["段の記録に入った答え"] == int(not review_failed)
     before = pipeline.read_json(out / "S0.json")
+    assert first["門"] == "仮で進める"
+    assert all(q["入力の型"] == "I6" and q["状態"] == "開いている" for q in before["questions"])
+    monkeypatch.setattr(s0_intake, "default_word_reader", lambda *args: {1: []})
+    assert pipeline.run_stage("S1", *args[1:])["段"] == "S1"
     selected = before["questions"][0]["番号"]
     submitted = {selected: {"選んだ": "このままでよい", "理由": "原図を確認した"}}
     pipeline.run_stage(*args, transport=transport, answers=submitted)
     third = pipeline.run_stage(*args, transport=transport)
-    assert third["人への問い"] == 1
+    assert third["人への問い"] == expected_open - 1
     after = pipeline.read_json(out / "S0.json")
     assert [q["番号"] for q in after["questions"] if q["状態"] == "閉じた"] == [selected]
     assert invoked == [f"Q12-S0-{sha[:12]}"]

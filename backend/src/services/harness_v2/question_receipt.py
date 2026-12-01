@@ -205,6 +205,8 @@ def _q12(q, answer, _):
         elif comparison == "未" and not any(char.isdecimal() for char in item["数字"]):
             comparison = "根拠なし"
         findings.append({"指摘": item, "確かめ": comparison, "検算": fact})
+    if any(finding["確かめ"] == "未" for finding in findings):
+        return Receipt(findings, state="仮", comparison="未", findings=findings)
     return Receipt(findings, findings=findings)
 
 

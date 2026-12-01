@@ -93,6 +93,8 @@ def _intake(truth, content, intake, reviewer, answers, received=None):
     old_review_questions = {
         p["問いの番号"] for p in (truth.get("審査") or {}).get("指摘", ()) if p.get("問いの番号")
     }
+    if previous_failure := (truth.get("審査") or {}).get("失敗の問いの番号"):
+        old_review_questions.add(previous_failure)
     review_questions = {q["番号"]: q for q in gate.pop("審査の問い")}
     if received is not None:
         review_questions.update(

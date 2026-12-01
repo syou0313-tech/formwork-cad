@@ -14,7 +14,7 @@ from PIL import Image
 
 from . import ai_roles, s1_page_roles, s2_grid
 from .question_flow import Outcome, QuestionFlow, QuestionLedger
-from .question_payload import Crop, Question, is_unknown, wider
+from .question_payload import LIST_ANSWERS, Crop, Question, answer_schema, is_unknown, wider
 from .question_receipt import STEPS, Receipt
 
 STAGE_NAMES = dict(
@@ -351,6 +351,9 @@ def _signature(q):
     digest = hashlib.sha256()
     for name in names:
         digest.update((ai_roles.PROMPTS / name).read_bytes())
+    if q.base in LIST_ANSWERS:
+        # 旧形式を「不明」として処理した結果は、同じ指示文ファイルでも再利用しない。
+        digest.update(json.dumps(answer_schema(q.base), sort_keys=True).encode())
     return {"型": q.qid, "元の型": q.origin, "ファイル": names, "版": digest.hexdigest()}
 
 
@@ -516,8 +519,6 @@ class PipelineAI:
                         "根拠": answer["根拠"],
                     }
                 )
-            if q.base in {"Q6", "Q12"} and is_unknown(q.base, answer):
-                return _failed_reply(q, "答えが不明")
             if q.base == "Q12":
                 return {
                     **answer,
@@ -567,6 +568,8 @@ class MockAnswers:
     async def __call__(self, q, attempt, image, system, user, **kwargs):
         if self.mode == "malformed" and attempt == 1:
             return {"success": True, "raw_response": "{}"}
+        if self.mode == "unknown" and q.base in LIST_ANSWERS:
+            return {"success": False, "error_code": "代役が答えられない"}
         text = q.shown
         reason = "検証用の代役"
         names = s2_grid.neighbour_candidates(text.get("左"), text.get("右"), None)
@@ -586,7 +589,7 @@ class MockAnswers:
             },
             "Q4": {"境": "不明", "根拠": reason},
             "Q5": {"幅": None, "せい": None, "見えた文字": "", "根拠": reason},
-            "Q6": {"既定": [], **({"状態": "不明"} if self.mode == "unknown" else {})},
+            "Q6": {"既定": []},
             "Q7": {"答え": "不明", "根拠": reason},
             "Q8": {
                 "種類": "不明",
@@ -595,7 +598,7 @@ class MockAnswers:
             },
             "Q9": {"端": "不明", "根拠": reason},
             "Q10": {"天端": None, "下端": None, "せい": None, "根拠": reason},
-            "Q12": {"ありえない": [], **({"状態": "不明"} if self.mode == "unknown" else {})},
+            "Q12": {"ありえない": []},
             "Q13": {"決まり": [note]},
             "Q14": {
                 "種類": "不明",
@@ -631,12 +634,15 @@ class RecordedAnswers:
 
     async def __call__(self, question, attempt, image, system, user, **kwargs):
         saved = self.answers.get((question.number, question.qid, attempt))
-        if (
-            saved
-            and saved["資料の指紋"] == hashlib.sha256(image or b"").hexdigest()
-            and (
-                saved["表示文の指紋"] == hashlib.sha256((system + "\0" + user).encode()).hexdigest()
-            )
-        ):
-            return saved["応答"]
+        if saved and saved["資料の指紋"] == hashlib.sha256(image or b"").hexdigest():
+            prompt = system + "\0" + user
+            fingerprints = {hashlib.sha256(prompt.encode()).hexdigest()}
+            if field := LIST_ANSWERS.get(question.base):
+                legacy = (
+                    prompt + f"\n判読できない場合は「{field}」を空の一覧にし、"
+                    "「状態」を「不明」にします。"
+                )
+                fingerprints.add(hashlib.sha256(legacy.encode()).hexdigest())
+            if saved["表示文の指紋"] in fingerprints:
+                return saved["応答"]
         return {"success": False, "error_code": "同じ資料に対する録った答えが無い"}

@@ -861,6 +861,9 @@ def test_s0_reviewer_failure_is_recorded_and_does_not_pass_silently():
     clean = [{"page": 1, "kind": "cad_pdf", "figures": [_figure_truth("S0-x-p1-f1", "確定", pairs=5)]}]
     gate = s0.exit_gate(clean, reviewer=broken, tag="abc")
     assert "切れた" in gate["審査"]["失敗"] and gate["門"] == "仮で進める"
+    [question] = gate["審査の問い"]
+    assert question["入力の型"] == "I6" and question["状態"] == "開いている"
+    assert gate["審査"]["指摘"] == []
     rec = next(r for r in gate["審査の記録"] if r["番号"] == "S0-abc-review-ai")
     assert rec["状態"] == "不明" and rec["確かめ"] == "通らない"
     assert s0.exit_gate(clean, reviewer=lambda r: "ok", tag="abc")["審査"]["失敗"]

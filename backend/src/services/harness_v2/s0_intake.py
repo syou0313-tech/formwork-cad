@@ -2870,7 +2870,8 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
         upstream["審査役の指摘を計算で確かめた（ありえない所）"] = passed
         upstream["人が直すと答えた審査の指摘（直す待ち）"] = to_fix
         shortfall["審査役の指摘（数で確かめられない・人に聞いている）"] = people
-        if review.get("失敗"):
+        failure_question = review.get("失敗の問いの番号")
+        if review.get("失敗") and states.get(failure_question) != "閉じた":
             shortfall["審査役の答えが得られない（審査なし）"] = 1
         result = gates.outcome(upstream, shortfall)
         gate.update(result)
@@ -2975,8 +2976,11 @@ def _review(reviewer: Callable[[dict[str, Any]], Any], gate: dict[str, Any], fig
               (("数で通った", "通った"), ("数え直して違う", "通らない"), ("人へ", "未"))}
     review = {"呼んだ": True, "番号": number, "指摘": points, "検算": facts, "失敗": error, **counts}
     if error:
+        q = gates.review_failure_question(number, STAGE, "0-門", f"{where} の{STAGE_NAME}", error)
+        asked.append(q)
+        review["失敗の問いの番号"] = q["番号"]
         rec = make_record(f"S0-{tag}-review-ai", f"{where} の審査役（Q12）", None, "不明", "AI:Q12", ["D38", "D55", "D16"],
-                          f"審査役の答えが得られない（{error}）", page="ファイル全体", check="通らない", question=number)
+                          f"審査役の答えが得られない（{error}）", page="ファイル全体", check="通らない", question=q["番号"])
     else:
         rec = make_record(f"S0-{tag}-review-ai", f"{where} の審査役（Q12）の指摘",
                           [{k: p[k] for k in ("行", "数字", "合わない相手", "確かめ", "当たった検算", "問いの番号")}
