@@ -2292,7 +2292,7 @@
    "conditions": [
     1
    ],
-   "status": "blocked",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S3",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2302,10 +2302,9 @@
     "T-V2-S2-A"
    ],
    "lane_orig": "trunk",
-   "queue_file": "05-T-V2-S3.md",
-   "assigned_at": "2026-12-01 18:25:05",
-   "answer": "2026-12-01 翔さん決定 C-023: 監査 T-V2-S2-A 指摘 2 は推奨どおり。設計書に 1-4 専用の問いの型と答えの後の検査を足し（D26 は変えない）、前段の修正でその型を使う。手順 (0a) と files を参照。",
-   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
+   "answer": "2026-12-01 18:49 翔さん: C-023: 監査 T-V2-S2-A 指摘 2 は推奨どおり。設計書に 1-4 専用の問いの型と答えの後の検査を足し（D26 は変えない）、前段の修正でその型を使う。手順 (0a) を参照。",
+   "queue_file": "06-T-V2-S3.md",
+   "assigned_at": "2026-12-01 18:49:23"
   },
   {
    "id": "T-V2-S4",
