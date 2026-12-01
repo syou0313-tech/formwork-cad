@@ -413,7 +413,9 @@ def test_audit_03_applies_a_numbered_floor_answer_and_keeps_other_floors_out_of_
     assert fixed["差し替え"]["時刻"]
     assert {"finish", "S2-height-A-2FL"} <= set(fixed["頼った値"])
     assert next(q for q in result["questions"] if q["番号"] == question["番号"])["状態"] == "閉じた"
-    assert result["流し直し"] == [{"根拠の記録": fixed["番号"], "流し直す記録": [fixed["番号"]],
+    division, = [r["番号"] for r in result["区分の進み"] if fixed["番号"] in r["頼った値"]]
+    assert result["流し直し"] == [{"根拠の記録": fixed["番号"],
+                               "流し直す記録": sorted([fixed["番号"], division]),
                                "続き": "7-3・7-4・接する部材の側面"}]
     assert other == before["床の高さ"][1]
     for bad in ({**answer, "単位": "m"}, {**answer, "対象": "other"},

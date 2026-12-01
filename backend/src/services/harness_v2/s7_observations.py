@@ -116,11 +116,17 @@ def _beam_sources(raw, bounds, words, use, page, figure, source_ref, by_code):
             x0, y0, x1, y1 = word["bbox"]
             size = max(y1 - y0, 0.5)
             nearby = [strokes[i] for i in tree.query(box(x0 - size, y0 - size, x1 + size, y1 + size))]
-            y, evidence = levels.level_y(replace(raw, segments=nearby), word["bbox"])
-            if evidence == "▽の頂点":
-                marks.append((word, y))
+            apex = levels.level_apex(replace(raw, segments=nearby), word["bbox"])
+            if apex:
+                end_points = [apex]
+                for i in tree.query(Point(apex).buffer(TICK_Y_TOLERANCE_PT)):
+                    stroke = strokes[i]
+                    for start, end in ((stroke[:2], stroke[2:4]), (stroke[2:4], stroke[:2])):
+                        if math.dist(start, apex) <= TICK_Y_TOLERANCE_PT and levels._horizontal(stroke):
+                            end_points.append(end)
+                marks.append((word, apex, tuple(dict.fromkeys(end_points))))
     result = []
-    for polygon, (word, code) in rectangles:
+    for rectangle_index, (polygon, (word, code)) in enumerate(rectangles):
         left, top, right, bottom = polygon.bounds
         applicable = [beam for beam in by_code[code] if (
             sources.scope(beam)[1] in floors and (sources.scope(beam)[0] == (building or levels.WHOLE))
@@ -132,20 +138,33 @@ def _beam_sources(raw, bounds, words, use, page, figure, source_ref, by_code):
         if len(applicable) != 1:
             continue
         (beam,) = applicable
-        attached = {}
+        attached, candidates = {}, []
         for field, y in (("天端", top), ("下端", bottom)):
-            labels = [item for item, edge_y in marks if abs(edge_y - y) <= TICK_Y_TOLERANCE_PT and
-                      left <= _center(item)[0] <= right and sum(
-                          other.bounds[0] <= _center(item)[0] <= other.bounds[2] and
-                          min(abs(edge_y - other.bounds[1]), abs(edge_y - other.bounds[3])) <= TICK_Y_TOLERANCE_PT
-                          for other, _ in rectangles
-                      ) == 1]
+            labels = []
+            for item, apex, end_points in marks:
+                if abs(apex[1] - y) > TICK_Y_TOLERANCE_PT:
+                    continue
+                faces = {(i, j) for i, (other, _) in enumerate(rectangles)
+                         for j in (1, 3) for x, edge_y in end_points
+                         if other.bounds[0] <= x <= other.bounds[2]
+                         and abs(edge_y - other.bounds[j]) <= TICK_Y_TOLERANCE_PT}
+                point = {"原文": item["text"], "頂点_紙pt": list(apex),
+                         "印と引出線の端_紙pt": [list(p) for p in end_points],
+                         "文字の範囲_紙pt": item["bbox"]}
+                if faces == {(rectangle_index, 1 if field == "天端" else 3)}:
+                    labels.append((item, point))
+                elif left <= _center(item)[0] <= right:
+                    candidates.append({**point, "理由": "頂点と引出線から対象面を一つに絞れない"})
             if len(labels) == 1:
                 attached[field] = labels[0]
+            if len(labels) > 1:
+                candidates.extend({**point, "理由": "同じ面に高さの印が複数ある"} for _, point in labels)
         v = {**height.scope_values(beam), "部材": beam["番号"], "資料の図": figure, "頁番号": raw.page,
              "符号の範囲_紙pt": word["bbox"], "対象_紙pt": list(polygon.bounds), "範囲_紙pt": list(bounds),
-             **{name: mark["text"] for name, mark in attached.items()},
-             "高さの記号の範囲_紙pt": {name: mark["bbox"] for name, mark in attached.items()}}
+             **{name: mark["text"] for name, (mark, _) in attached.items()},
+             "高さの記号の範囲_紙pt": {name: mark["bbox"] for name, (mark, _) in attached.items()},
+             "採用した高さ記号": {name: point for name, (_, point) in attached.items()},
+             "高さ記号の候補": candidates}
         real = (beam.get("根拠の位置") or {}).get("bbox_mm")
         if real is None and height.fields(beam).get("外周_mm"):
             real = geometry.planar.box_of(height.fields(beam)["外周_mm"])

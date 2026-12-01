@@ -275,3 +275,35 @@ def test_two_cuts_for_one_beam_do_not_overwrite_each_other():
     output = run(beams=[member], shape={"高さの断面": found}, reader=lambda _: pytest.fail("候補が一意でない"))
     assert output["梁の高さ"][0]["状態"] == "仮"
     assert output["gate"][s7_gate.DEPTH] == [0, 1]
+
+
+def test_audit_19_unassigned_joinery_in_retained_division_inventory():
+    from src.services.harness_v2 import s7_stage
+
+    door = s0_intake.make_record("建具-未配属", "建具リストの照合",
+                                {"棟": "A", "床の階": "2階"}, "仮", "文字", ["D16"], "配属未確認")
+    result = s7_stage.run_stage(levels(), {}, {}, {"建具": [door], "records": [door]})
+    division = next(row for row in result["区分の進み"]
+                    if "建具-未配属" in row["頼った値"])
+    assert division["状態"] == "仮"
+    assert division["値"]["状態"] == "確認待ち"
+    assert division["値"]["区分"] == "その他"
+
+
+def test_audit_22_beam_height_mark_uses_apex_outside_the_beam_not_text_center():
+    from src.services.harness_v2 import s7_observations
+
+    polygon = [(10, 30), (70, 30), (70, 50), (10, 50)]
+    word = {"text": "2FL-50", "bbox": [62, 22, 76, 28]}
+    raw = s0_intake.PageRaw(
+        2, (200, 120), words=[mark("G1", 40, 40), word],
+        segments=[line(*a, *b) for a, b in zip(polygon, polygon[1:] + polygon[:1])] +
+                 [line(70, 26, 74, 26), line(70, 26, 72, 30), line(74, 26, 72, 30)],
+    )
+    item, = s7_observations._beam_sources(
+        raw, [0, 0, 200, 120], raw.words, {"階の対応": [{"床の階": "2階"}], "棟": "A",
+                                       "記録番号": "section-role"},
+        "SYN-2", "section", "source", {"G1": [beam("one", 外周_mm=polygon, 図="plan")]},
+    )
+    assert "天端" not in item["値"]
+    assert item["値"]["高さ記号の候補"][0]["頂点_紙pt"] == [72.0, 30.0]

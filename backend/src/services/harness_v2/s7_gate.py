@@ -68,6 +68,7 @@ def exit_gate(heights, edges, *, expected=None, records=(), questions=(), review
     if not finite(min_ratio) or not 0 <= min_ratio <= 1 or type(max_open) is not int or max_open < 0:
         raise ValueError("門の割合は 0〜1、件数は 0 以上の整数です")
     heights, edges, reviews, upstream = (_unique(rows) for rows in (heights, edges, reviews, upstream))
+    quantities = {**_unique(records), **heights, **edges}
     rows = {**_unique(records), **heights, **edges, **reviews}
     bad, short = Counter(), Counter()
     causes, measured, source_refs = [], {}, []
@@ -114,8 +115,12 @@ def exit_gate(heights, edges, *, expected=None, records=(), questions=(), review
     unresolved = states["仮"] + states["不明"] + states["手拾い"] + len(open_questions)
     if unresolved > max_open:
         short["仮・不明・確認待ち・手拾い"] = unresolved
-    success = sum(count for count, _ in measured.values())
-    total = sum(count for _, count in measured.values())
+    valid = {number for number, row in quantities.items()
+             if row["状態"] == "確定" and (number not in heights or _depth_passes(row))
+             and (number not in edges or _edge_passes(row))}
+    success, total = len(valid), len(quantities)
+    if total and success / total < min_ratio:
+        short["部材と辺の高さが確認待ち"] = total - success
     if not total:
         short["出口の条件の測定対象なし"] = 1
     unmeasured_zones = list(dict.fromkeys(unmeasured_zones))
@@ -124,6 +129,7 @@ def exit_gate(heights, edges, *, expected=None, records=(), questions=(), review
     if pending_divisions:
         short["前の段が確認待ちの区分"] = len(pending_divisions)
     value = {**gates.outcome(bad, short), **measured, "決まった割合": success / total if total else 0,
+             "決まった": success, "全部": total,
              "仮": states["仮"], "不明": states["不明"], "手拾い": states["手拾い"],
              "開いた問い": len(open_questions), "原因の記録": list(dict.fromkeys(causes)),
              "審査の記録": list(reviews), "共有辺を数えられない区画": unmeasured_zones,
@@ -227,7 +233,7 @@ def accept_review(request, answer, *, final=False, attempts=(), human_answers=No
                          (item["行"], item["数字"], item["合わない相手"])), None)
         if match:
             finding.update({"確かめ": "通った", "検算": match, "止める": match["止める"]})
-        elif any(char.isdecimal() for char in item["数字"]):
+        elif item["行"] in request.checks["sources"] or any(char.isdecimal() for char in item["数字"]):
             origin = request.checks["sources"].get(item["行"], {})
             anchor = {"番号": item["行"], "値": {"棟": origin.get("棟")},
                       "根拠の位置": {"頁": origin.get("頁")}}

@@ -124,11 +124,11 @@ def _horizontal(seg) -> bool:
     return abs(seg[3] - seg[1]) <= 0.05 and abs(seg[2] - seg[0]) > 0.05
 
 
-def level_y(raw: s0.PageRaw, box: list[float]) -> tuple[float | None, str | None]:
-    """階の名前（box・pt）の階の線の高さ（pt）と見つけ方。▽ の頂点 → 名前のすぐ下の長い横線 → 無し"""
+def level_apex(raw: s0.PageRaw, box: list[float]) -> tuple[float, float] | None:
+    """文字に隣接する▽の頂点を紙の座標で返す。"""
     x0, y0, x1, y1 = box
     h = max(y1 - y0, 0.5)
-    best: tuple[float, float] | None = None
+    best: tuple[float, tuple[float, float]] | None = None
     for s in raw.segments:
         if not _horizontal(s):
             continue
@@ -142,12 +142,20 @@ def level_y(raw: s0.PageRaw, box: list[float]) -> tuple[float | None, str | None
             for (px, py), (qx, qy) in (((t[0], t[1]), (t[2], t[3])), ((t[2], t[3]), (t[0], t[1]))):
                 if abs(py - s[1]) <= 0.3 and min(abs(px - a), abs(px - b)) <= 0.3 and qy > py and a - 0.3 <= qx <= b + 0.3:
                     lows.append((qx, qy))
-        if len(lows) >= 2 and max(q[1] for q in lows) - min(q[1] for q in lows) <= 0.5:
-            apex = sum(q[1] for q in lows) / len(lows)
+        if len(lows) >= 2 and all(max(axis) - min(axis) <= 0.5 for axis in zip(*lows)):
+            apex = tuple(round(sum(axis) / len(axis), 3) for axis in zip(*lows))
             if best is None or abs(s[1] - y1) < best[0]:
                 best = (abs(s[1] - y1), apex)
-    if best:
-        return round(best[1], 3), "▽の頂点"
+    return best[1] if best else None
+
+
+def level_y(raw: s0.PageRaw, box: list[float]) -> tuple[float | None, str | None]:
+    """階の線の高さ（pt）と根拠を返す。"""
+    apex = level_apex(raw, box)
+    if apex:
+        return apex[1], "▽の頂点"
+    x0, y0, x1, y1 = box
+    h = max(y1 - y0, 0.5)
     under = [s[1] for s in raw.segments if _horizontal(s) and abs(s[2] - s[0]) >= 3 * h
              and y1 - 0.3 * h <= s[1] <= y1 + 2 * h and min(s[0], s[2]) <= x1 + 3 * h and max(s[0], s[2]) >= x0 - 3 * h]
     if under:

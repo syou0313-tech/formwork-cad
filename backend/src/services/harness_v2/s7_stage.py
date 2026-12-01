@@ -983,14 +983,17 @@ def _add_review_material(grouped, symbol_result, shape_result):
         grouped[division if division in grouped else "その他"].append(symbol)
     deck = {r["番号"]: (division, r) for division in ("床", "壁") for r in grouped[division]}
     doors = {r["番号"]: r for r in shape_result.get("建具", ())}
+    assigned = set()
     for opening in shape_result.get("開口", ()):
         v = fields(opening)
         owner = deck.get(v.get("床") or v.get("壁"))
         division, source = owner or ("壁" if v.get("壁") or opening["対象"] == "壁の開口" else "床", opening)
         scope = s7_heights.scope_values(source)
         grouped[division].append({**opening, "値": {**v, **scope}})
-        grouped[division].extend({**doors[n], "値": {**fields(doors[n]), **scope}}
-                                 for n in opening.get("頼った値", ()) if n in doors)
+        matches = [n for n in opening.get("頼った値", ()) if n in doors]
+        assigned.update(matches)
+        grouped[division].extend({**doors[n], "値": {**fields(doors[n]), **scope}} for n in matches)
+    grouped["その他"].extend(door for number, door in doors.items() if number not in assigned)
 
 
 def _reviews_for_gate(reviews, questions):
@@ -1136,17 +1139,36 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
         if (source.get("gate") or {}).get("門") == gates.STOP:
             upstream.append({"番号": f"{key}-gate", "理由": f"{key} の門が止まっている"})
     completed = {}
-    pending_divisions = []
+    pending_divisions, division_progress = [], []
     for scope, rows in _division_scopes(grouped, stage.base):
-        ready = bool(rows) and not upstream and all(r["状態"] == "確定" for r in rows)
-        if any(state not in ("済", "確定", "対象なし") for state in state_by_scope.get(scope, ())):
-            ready = False
-            pending_divisions.append(scope)
+        building, floor, division = scope
+        stage_progress = {}
+        for name in ("S4", "S5", "S6", "S7"):
+            relevant = [r for r in rows if r.get("段") == name or
+                        (name == "S6" and r.get("段") not in ("S4", "S5", "S6", "S7"))]
+            stage_progress[name] = {
+                "状態": ("対象なし" if not relevant else "済" if all(r["状態"] == "確定" for r in relevant)
+                       else "確認待ち"),
+                "根拠": record_refs(relevant),
+            }
+        states = state_by_scope.get(scope, ())
+        pending = (bool(upstream) or any(item["状態"] == "確認待ち" for item in stage_progress.values())
+                   or any(state not in ("済", "確定", "対象なし") for state in states))
         if scope[2] == "床" and any("S6 床区画の共有辺と接する物" in r.get("不足した欄", ()) for r in rows):
-            ready = False
+            pending = True
+        ready = bool(rows) and not pending
+        status = "確認待ち" if pending else "済" if ready else "対象なし"
+        progress = make_record(f"S7-division-{_number_tag(repr(scope))}", "7-5", "区分の進み",
+                               {"棟": building, "階識別子": floor, "区分": division, "状態": status,
+                                "段別": stage_progress}, "仮" if pending else "確定",
+                               "検算", ("D16", "D38"), "区分の記録の状態を段別に照合",
+                               refs=record_refs(rows))
+        division_progress.append(progress)
+        if pending:
+            pending_divisions.append(scope)
         if ready:
             completed[scope] = rows
-        skip = None if ready else "区分の確認待ち" if rows else "区分の対象なし"
+        skip = None if ready else "区分の確認待ち" if pending else "区分の対象なし"
         stage.review(completed, scope=scope, skip=skip)
 
     manual = {r["番号"]: r for result in (symbols, support_result, shape_result)
@@ -1166,8 +1188,6 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
             for (number, field), route in stage.routes.items()
             if number in value["原因の記録"]
         ]
-        value["決まった"], value["全部"] = (sum(value[name][i] for name in (s7_gate.DEPTH, s7_gate.EDGE))
-                                           for i in (0, 1))
         return row
 
     interim = gate_for(_bundle_questions(stage.questions, stage.records))
@@ -1206,7 +1226,7 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
         questions.append(management)
         if gate["管理の問い"]:
             gate["管理の問い"] = management
-    stage.records.append(gate_row)
+    stage.records.extend([*division_progress, gate_row])
     measurement = _measurement(gate, members, questions, stage)
     gate.update({"審査": stage.reviews[-1]["状態"] if stage.reviews else "未測定",
                  "質問の条件": measurement["質問の条件"],
@@ -1221,7 +1241,7 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
     return {
         "gate": gate, "records": [s0_intake.complete_record(r)[0] for r in stage.records],
         "questions": questions, "梁の高さ": beam_heights, "柱の高さ": columns, "床の高さ": floor_heights,
-        "床の辺": edges, "測定": measurement, "棚": [shelf_updates.get(r["番号"], r) for r in carried],
+        "床の辺": edges, "区分の進み": division_progress, "測定": measurement, "棚": [shelf_updates.get(r["番号"], r) for r in carried],
         "意味の辞書": [*shape_result.get("意味の辞書", ()),
                        *({**phrase, "根拠の記録": r["番号"]} for r in beam_heights
                          for phrase in r.get("意味の候補", ()))],
