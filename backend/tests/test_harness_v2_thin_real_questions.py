@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import json
 from decimal import Decimal
 
 import pytest
@@ -244,6 +245,13 @@ def test_every_question(qid, mode):
             assert Image.open(io.BytesIO(image)).format == "PNG"
         if state == "仮":
             assert result.human_questions
+    elif mode == "unknown" and qid in {"Q6", "Q12"}:
+        field = "既定" if qid == "Q6" else "ありえない"
+        assert result.record["状態"] == "確定"
+        assert result.record["値"] == []
+        assert result.record["AI の答え"] == {field: []}
+        assert not result.human_questions
+        assert json.loads(ledger.calls[0]["原文"]) == UNKNOWN[qid]
     else:
         assert result.human_questions
         assert result.record["状態"] != "確定"
