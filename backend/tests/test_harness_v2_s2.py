@@ -357,3 +357,11 @@ def test_chain_end_runs_through_pieces_overlapped_by_another_line():
     fig["data"]["lines"] += [[v * k if i < 4 else v for i, v in enumerate(line)] for line in tail]
     result = s2.read_grids(fig, "テスト#p1")
     assert result["groups"]["X"]["並び"] == ["X1", "X2", "X3"]
+
+
+def test_grid_position_comes_from_the_chain_pieces_not_from_nearby_lines():
+    # X2（x=70）の一点鎖線のすぐ脇（0.4 mm）に、別の実線（壁の線など）が何本も重なる。位置は一点鎖線の片だけで決める
+    extra = [[70.4, 30 + 8 * i, 70.4, 34 + 8 * i, 0.3, False, BLACK] for i in range(10)]
+    fig = plan(extra_lines=extra, decided=True, scale=100)
+    result = s2.read_grids(fig, "テスト#p1")
+    assert abs(by_name(result)["X2"]["位置"] - 7000) < 1.0

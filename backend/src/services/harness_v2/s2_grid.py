@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterable
 from src.services.harness_v2 import ai_roles
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s2-1"   # 1: 2-1 通り芯の線・2-2 斜めの通り芯・2-3 崩れた丸（Q3）
+VERSION = "harness-v2-s2-2"   # 2: 2-1 の線の位置は芯の片だけで決める（脇の線の平均で芯からずれない）。1: 2-1 通り芯の線・2-2 斜めの通り芯・2-3 崩れた丸（Q3）
 STAGE = "S2"
 
 PT_MM = s0.PT_MM
@@ -207,14 +207,39 @@ def chain_lines(raw: s0.PageRaw) -> list[dict[str, Any]]:
             if how is None or extent <= 0 or (hi - lo) < CHAIN_MIN_SHARE * extent:
                 continue
             direction = "X" if theta == 90.0 else "Y" if theta == 0.0 else "斜め"
+            # 位置は線の芯（一点鎖線の片・破線の指定の片）だけで決める。0.5 mm の中で寄せた束には、脇の壁や柱の線も
+            # 入るので、束の平均は芯からずれる（岐阜の 1 階伏図で寸法線の端と 1.5pt 離れた）
+            core = _core(members, n, d, dashed_only=pattern["dots"] < CHAIN_MIN_DOTS)
+            offset = sum(((s[0] + s[2]) / 2) * n[0] + ((s[1] + s[3]) / 2) * n[1] for s in core) / len(core)
             position = offset if direction == "斜め" else (
-                sum((s[0] + s[2]) / 2 for s in members) / len(members) if direction == "X"
-                else sum((s[1] + s[3]) / 2 for s in members) / len(members))
+                sum((s[0] + s[2]) / 2 for s in core) / len(core) if direction == "X"
+                else sum((s[1] + s[3]) / 2 for s in core) / len(core))
             p_lo = (offset * n[0] + lo * d[0], offset * n[1] + lo * d[1])
             p_hi = (offset * n[0] + hi * d[0], offset * n[1] + hi * d[1])
             out.append({"向き": direction, "theta": theta, "d": d, "n": n, "offset": offset, "位置": position,
                         "lo": lo, "hi": hi, "端": [p_lo, p_hi], "見分け": how, "一点の数": pattern["dots"]})
     return out
+
+
+CORE_TOL_PT = 0.1              # 2-1: 線の芯とみる片どうしの位置の差（pt。同じ線の片は描画のデータで同じ位置）
+
+
+def _core(members: list, n: tuple[float, float], d: tuple[float, float], dashed_only: bool) -> list:
+    """束（CHAIN_POS_TOL_MM の中の片）のうち、線の芯の片。位置を CORE_TOL_PT で細かく分け、一点鎖線の並びの一番多い
+    組（破線の指定で見分けた線は、破線の片の長さの一番長い組）を芯にする"""
+    def at(s):
+        return ((s[0] + s[2]) / 2) * n[0] + ((s[1] + s[3]) / 2) * n[1]
+
+    fine = _clusters([(at(s), s) for s in members], CORE_TOL_PT)
+    if len(fine) == 1:
+        return members
+
+    def score(group):
+        pieces = [tuple(sorted((s[0] * d[0] + s[1] * d[1], s[2] * d[0] + s[3] * d[1]))) for s in group]
+        length = sum(p[1] - p[0] for p, s in zip(pieces, group) if s[5] or not dashed_only)
+        return (0 if dashed_only else chain_pattern(pieces)["dots"], length)
+
+    return max(fine, key=score)
 
 
 def building_angle(theta: float) -> float:
