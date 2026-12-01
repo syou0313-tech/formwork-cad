@@ -8,11 +8,11 @@
 | 1-2 図名の辞書 | 同義語のデータベース（`s1_synonyms.json`）で役目を引き、図の中身の形（伏図・リスト・軸組図は符号らしい語の数）で確かめる | D24 | 引けない・中身と食い違う頁は 1-6 |
 | 1-3 図の分け方の確かめ | 設計書 v2.51 の 1-3（分けるのは S0 の 0-4c・キープランも S0 の ④ で塊にした）。図ごとに図名と役目を付ける（図の題を辞書で引く・題の無い図は頁の役目を仮に）。1 枚の図の中に、一番強い組の半分以上の数字の種類がある 2 つ目の寸法の組があり、縮尺が 15% 以上離れれば分け方が違うとみて人に「1 枚の図ですか」。図を検出できない頁は頁ごとに 1 問。題の無い図は、線の端が図名の付いた図の線とつながれば隣の図の一部（その図名と役目）、近くの図名の付いた図と縮尺が違えば別の図、近くに図名の付いた図が無ければ別の図（仮）、どれでも決まらなければ頁ごとに 1 問（図名の数だけの候補と「別の図」） | D25・D2 | 違う時と図を検出できない頁は人に「ここで分かれていますか」 |
 | 1-3b 縮尺不要の確かめ | S0 の 0-4d で縮尺不要にした図の役目（図の役目・無ければ頁の役目）が数量に使う図（`QUANTITY_ROLES`）なら縮尺不要を外す。S0 で決まった縮尺はそのまま使い、決まらなければ S0 が残した道ごとの理由で 0-6 の後回し（2-4b）。数量に使わない役目なら縮尺不要のまま | D66・D56 | 役目の決まらない頁（1-6 で人に回った頁）の図は縮尺不要のまま仮にし、役目が決まった流し直しで確かめ直す |
-| 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階。1-3 の図がある時は図ごと（図の題の階 → 頁の階が 1 つならその階）。柱の位置の照らしは S2 の後（確かめ「未」） | D26・D24 | 伏図・伏図の図に階が無い時は、図番の連番・図の中の高さの記号（辞書の種類「高さの記号」）・頁の並びから根拠つきの候補を出して人に聞く（I3・仮にしない・答え `answer_floor` まで読まない）。AI の候補は設計書の問いの型（prompts/）に階の型が無いので呼ばない |
+| 1-4 階 | 図名の階の言い回しをデータベースで引く。伏図の階は床の階で、支える柱は 1 つ下の階。1-3 の図がある時は図ごと（図の題の階 → 頁の階が 1 つならその階）。柱の位置の照らしは S2 の後（確かめ「未」） | D26・D24 | 伏図・伏図の図に階が無い時は、図番の連番・図の中の高さの記号（辞書の種類「高さの記号」）・頁の並びから根拠つきの候補を出して人に聞く（I3・仮にしない・答え `answer_floor` まで読まない）。階の辞書は確定の行だけで引き、候補の行（`add_floor_candidate`）は問いの根拠の候補にだけ使って、人の答えで確定する（`confirm_floor_phrase`・次の流しは育った辞書で問いなし）。AI が候補を書く道は設計書の問いの型（prompts/）に階の型がそろった時につなぐ（今は呼ばない・監査 T-V2-S0c-A 4） |
 | 1-5 版 | 同じ図番が 2 枚以上なら改訂の欄の日付の新しい物、無ければ版の記号の並び（設計年月日だけでは選ばない）。Q2 より先 | D27 | 比べられない・日付と記号が食い違う時は人に聞き、答えまで読まない |
 | 1-6 辞書に無い図名 | Q2（judge・実際の AI は ai_roles.make_judge）に選ばせ、答えを「候補」の行としてデータベースに足す。候補で決まった役目は仮。図名の文字は切り出しの文字データと照らし（照合と受理を分ける）、図番は組と番号で前後の頁と照らす。同じ言い回しの行と違う答えは、その行の見直しの候補（履歴つき） | D14・D18・D24・D54 | 「不明」・図名の文字が合わない・図番の前後（同じ組で同じ役目）や同じ図名の並びと食い違う答えは人に聞く |
 | 1-7 審査 | 伏図の無い階・リストの無い組・同じ階の伏図が 2 枚をプログラムが数で挙げる（止める範囲つき）。Q12（reviewer・実際の AI は ai_roles.make_reviewer）には表の数字と検算だけを見せ、指摘は種類・行・数字でプログラムが確かめる | D6・D38 | 確かめられない指摘は捨てずに人への問い・数え直して違う指摘は記録だけ |
-| 1-8 記録 | 1 件ごとに record_schema.json の形（段 S1） | D16 | 埋まらない欄は「不明」 |
+| 1-8 記録 | 1 件ごとに record_schema.json の形（段 S1）。根拠の位置の bbox_mm は確定の縮尺の図だけの実寸、紙の上の位置は単位つきの別の欄（`s0.evidence_location`）。AI の問いの番号ごとの開閉と依存は `ai_questions`（監査 T-V2-S0c-A 7） | D16 | 埋まらない欄は「不明」 |
 | 1-門 出口の門 | 行き先の無い頁 0・数量に使う役目の図に縮尺不要 0 を x／y で測る（分母は読む頁・古い版は外す）。人に聞くは役目の無い頁と開いている問い（境目・題の無い図・階・版・審査）。結果は 進める／仮で進める／進めない（`gates.py`・D71）: 読む頁が 0・役目も問いも無い頁・手拾いの証明の欠け・1-3b の後に残った縮尺不要は「進めない」（管理宛ての I6）、割合が EXIT_MIN_RATIO 未満か件数が EXIT_MAX_OPEN を超えるだけなら「仮で進める」。1-7 の審査の数を門の記録に結ぶ | D55・D38・D6・D16・D20・D50・D71 | 進めない時は上流から原因を調べる |
 
 決めた事（設計書に無い・decided.md 2026-12-01）:
@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-12"  # 12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-13"  # 13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -125,17 +125,29 @@ def _boxes(words: Iterable[dict[str, Any]], size: tuple[float, float]) -> list[d
 # ---------------------------------------------------------------------------------------------
 def record(number: str, target: str, value: Any, state: str, source: str, rules: Iterable[str], reason: str,
            page: str | None, check: str = "未", depends: Iterable[str] = (), question: str | None = None,
-           ai_answer: Any = None, bbox_pt: list[float] | None = None) -> dict[str, Any]:
-    """bbox_pt は根拠の位置（紙の上の pt）。記録には紙の上の mm で残す（S1 はまだ実寸を使わない）。
+           ai_answer: Any = None, bbox_pt: list[float] | None = None, mm_per_pt: float | None = None) -> dict[str, Any]:
+    """bbox_pt は根拠の位置（紙の上の pt）。紙の上の位置は「紙の上の位置」の欄（単位つき）に残し、実寸の bbox_mm は縮尺
+    mm_per_pt が決まった図だけ算出する（決まらなければ空にして「実寸」の欄に訳・s0.evidence_location・監査 T-V2-S0c-A 7）。
     値が辞書で、その中の欄が空なら「不明」にする（1-8 の ②・監査 T-V2-S1-A 11）"""
-    bbox_mm = [round(v * s0.PT_MM, 2) for v in bbox_pt] if bbox_pt else None
     if isinstance(value, dict):
         value = {k: ("不明" if v is None or v == "" else v) for k, v in value.items()}
-    out = s0.make_record(number, target, value, state, source, rules, reason, page=page, bbox_mm=bbox_mm, check=check,
-                         depends=depends, question=question)
+    out = s0.make_record(number, target, value, state, source, rules, reason, page=page, check=check,
+                         depends=depends, question=question, bbox_pt=bbox_pt, mm_per_pt=mm_per_pt)
     out["段"] = STAGE
     out["AI の答え"] = ai_answer
     return s0.complete_record(out)[0]
+
+
+def real_mm_per_pt(figure: dict[str, Any] | None) -> float | None:
+    """記録の実寸に使う縮尺（1pt あたりの実寸 mm）。S0 で縮尺が「確定」した図だけ（仮・不明・縮尺不要は None＝実寸は欠測）。
+    S1 の図（split の item）は S0 の図の縮尺（item["縮尺"]＝頁の上の縮尺の分母・縮尺の状態）から"""
+    if not figure:
+        return None
+    if figure.get("state") == "確定" and figure.get("mm_per_pt"):
+        return float(figure["mm_per_pt"])
+    if figure.get("縮尺の状態") == "確定" and figure.get("縮尺"):
+        return float(figure["縮尺"]) * s0.PT_MM
+    return None
 
 
 def question(number: str, kind: str, target: str, ask: str, reason: str, candidates: Iterable[Any] = (),
@@ -632,13 +644,15 @@ def _number(text: str) -> int:
     return _KANJI[text]
 
 
-def floors_of(name: str | None, db: list[dict[str, Any]]) -> list[str]:
-    """図名の中の階（出てくる順）。長い言い回しを先に取り、重ならない物だけ"""
+def _confirmed(row: dict[str, Any]) -> bool:
+    return row.get("状態", "確定") == "確定"
+
+
+def _floor_matches(name: str | None, rows: Iterable[dict[str, Any]]) -> list[tuple[int, int, str, dict[str, Any]]]:
     text = norm(name).upper()
-    hits: list[tuple[int, int, str]] = []
-    rows = sorted((r for r in db if r["種類"] == "階"), key=lambda r: -len(r["言い回し"]))
+    hits: list[tuple[int, int, str, dict[str, Any]]] = []
     taken: list[tuple[int, int]] = []
-    for row in rows:
+    for row in sorted(rows, key=lambda r: -len(r["言い回し"])):
         for match in _floor_regex(row["言い回し"]).finditer(text):
             if any(match.start() < e and s < match.end() for s, e in taken):
                 continue
@@ -646,8 +660,49 @@ def floors_of(name: str | None, db: list[dict[str, Any]]) -> list[str]:
             if "{N}" in value:
                 value = value.replace("{N}", str(_number(match.group("n"))))
             taken.append((match.start(), match.end()))
-            hits.append((match.start(), match.end(), value))
-    return [v for _s, _e, v in sorted(hits)]
+            hits.append((match.start(), match.end(), value, row))
+    return sorted(hits, key=lambda h: (h[0], h[1]))
+
+
+def floors_of(name: str | None, db: list[dict[str, Any]]) -> list[str]:
+    """図名の中の階（出てくる順）。長い言い回しを先に取り、重ならない物だけ。
+    引くのは確定の行だけ（候補の行〈AI が書いた・人の確かめ待ち〉は階を決める根拠にしない・D24・D26・監査 T-V2-S0c-A 4）"""
+    return [v for _s, _e, v, _r in _floor_matches(name, (r for r in db if r["種類"] == "階" and _confirmed(r)))]
+
+
+def floor_phrase_candidates(name: str | None, db: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """図名に合う、階の辞書の候補の行（確定でない行）。階の問いの根拠つきの候補にだけ使い、答えで確定する（D24 と同じ育て方）"""
+    rows = [r for r in db if r["種類"] == "階" and not _confirmed(r)]
+    return [{"階": v, "言い回し": r["言い回し"], "書いた": r.get("確かめた人"), "出どころの案件": r.get("出どころの案件")}
+            for _s, _e, v, r in _floor_matches(name, rows)]
+
+
+def add_floor_candidate(db: list[dict[str, Any]], phrase: str, floor: str, project: str, who: str,
+                        day: str | None = None) -> list[dict[str, Any]]:
+    """1-4 の通常の道（D26「引けない時は AI が候補を書き込み」）: 階の言い回しを「候補」の行として足す。候補の行は階を決めない
+    （floors_of は引かない）。同じ言い回しの行があれば足さない。AI の書き手は設計書の問いの型（prompts/）に階の型が
+    そろった時につなぐ（今は呼ぶ所が無い・監査 T-V2-S0c-A 4）"""
+    if floor_rank(floor) is None:
+        raise ValueError(f"階は 基礎・B1階・1階…・R階・PH階 の形: {floor}")
+    phrase = norm(phrase)
+    if not phrase or any(r["種類"] == "階" and norm(r["言い回し"]) == phrase for r in db):
+        return db
+    db.append({"言い回し": phrase, "照らし方": "含む", "役目": floor, "種類": "階", "状態": "候補",
+               "出どころの案件": project, "確かめた人": who, "日付": day or date.today().isoformat()})
+    return db
+
+
+def confirm_floor_phrase(db: list[dict[str, Any]], phrase: str, floor: str, who: str, day: str | None = None) -> dict[str, Any] | None:
+    """人が答えた階で、階の辞書の候補の行を確定にする（人が直したら直した階で確定・前の階と状態は履歴に）。
+    次の流しは育った辞書（run_pages の synonyms）を重ねれば、同じ言い回しの図名を問いなしで決める。行が無ければ None"""
+    for row in db:
+        if row["種類"] == "階" and norm(row["言い回し"]) == norm(phrase):
+            if _confirmed(row) and row["役目"] == floor:
+                return row
+            row.setdefault("履歴", []).append({k: row[k] for k in ("役目", "状態", "確かめた人", "日付") if k in row})
+            row.update({"役目": floor, "状態": "確定", "確かめた人": who, "日付": day or date.today().isoformat()})
+            return row
+    return None
 
 
 def supporting_columns(floor: str, top: int | None) -> str:
@@ -744,11 +799,22 @@ def _add_candidate(out: list[dict[str, Any]], floor: str, why: str) -> None:
     out.append({"階": floor, "根拠": [why]})
 
 
+def _phrase_evidence(out: list[dict[str, Any]], name: str | None, db: list[dict[str, Any]] | None) -> None:
+    """図名に合う階の辞書の候補の行を、根拠つきの候補に足す（言い回しを持たせ、人の答えで確定する・監査 T-V2-S0c-A 4）"""
+    for hit in floor_phrase_candidates(name, db or []):
+        _add_candidate(out, hit["階"], f"辞書の候補の行「{hit['言い回し']}」→{hit['階']}（{hit['書いた'] or '不明'}が書いた・"
+                                       "人の確かめ待ちで、これだけでは階を決めない）")
+        cand = next(c for c in out if c["階"] == hit["階"])
+        if hit["言い回し"] not in cand.setdefault("言い回し", []):
+            cand["言い回し"].append(hit["言い回し"])
+
+
 def floor_candidates(row: dict[str, Any], plans: list[dict[str, Any]], top: int | None,
-                     marks: list[tuple[str, int]]) -> list[dict[str, Any]]:
-    """1-4 の ②（図名に階が無い伏図）: 根拠つきの階の候補。① 同じ組の図番の一つ前・一つ後の伏図の階から
+                     marks: list[tuple[str, int]], db: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """1-4 の ②（図名に階が無い伏図）: 根拠つきの階の候補。⓪ 階の辞書の候補の行（確かめ待ち）① 同じ組の図番の一つ前・一つ後の伏図の階から
     ② 図の中の高さの記号（LEVEL_MARK_MIN 以上）③ 頁の並びの前後の伏図の階から。仮にはせず人に確かめる（D26）"""
     out: list[dict[str, Any]] = []
+    _phrase_evidence(out, row.get("図名"), db)
     key = drawing_number_key(row.get("図番"))
     known = [r for r in plans if r is not row and r.get("階")]
     if key:
@@ -832,6 +898,7 @@ def decide_floors(pages: list[dict[str, Any]], name: str, tag: str, words_by_pag
                 # 頁の階が 2 つ以上で、どの階か決まらない図がある（同じ頁に階の違う伏図）: 頁の階と図の中の高さの記号から
                 cands: list[dict[str, Any]] = [{"階": f, "根拠": [f"頁の図名「{row['図名']}」の階"]} for f in row["階"]]
                 for item in missing:
+                    _phrase_evidence(cands, item.get("図名"), db)
                     for floor, count in level_marks(words_by_page.get(p), db, _ratio_box(item.get("bbox_pt"), sizes.get(p)), skip):
                         if count >= LEVEL_MARK_MIN:
                             _add_candidate(cands, floor, f"図 {item['number'].rsplit('-f', 1)[-1]} の中の高さの記号（{count} 個）")
@@ -841,7 +908,7 @@ def decide_floors(pages: list[dict[str, Any]], name: str, tag: str, words_by_pag
                 number = f"Q-{base}-figfloor"
             else:
                 marks = level_marks(words_by_page.get(p), db, None, skip)
-                cands = floor_candidates(row, plans, top, marks)
+                cands = floor_candidates(row, plans, top, marks, db)
                 target = label
                 ask = f"{label}（{row['図名']}）は何階の床の伏図ですか"
                 why = "図名に階の言い回しが無い（取り違えると柱の高さと梁の控除が 1 階ずつずれるので仮にしない）"
@@ -850,6 +917,7 @@ def decide_floors(pages: list[dict[str, Any]], name: str, tag: str, words_by_pag
                          candidates=[c["階"] for c in cands] + ["どれでもない（階を打ち込む）"],
                          stops="この頁の部材" if not row["階"] else "この図の部材（ほかの図は進める）", form="I3")
             q.update({"根拠": cands, "頁": p, "図": [i["number"] for i in (missing or figs)],
+                      "辞書の候補": [{"階": c["階"], "言い回し": ph} for c in cands for ph in c.get("言い回し", [])],
                       "範囲_pt": union_box(i.get("bbox_pt") for i in missing) if missing else None})
             questions.append(q)
             for item in missing or figs:
@@ -874,18 +942,23 @@ def decide_floors(pages: list[dict[str, Any]], name: str, tag: str, words_by_pag
                 records.append(record(f"{item['number']}-floor", f"{target} の階",
                                       {"床の階": item["階"], "支える柱": item["支える柱"], "柱の位置の確かめ": COLUMN_CHECK},
                                       item["階の状態"], "文字", ["D26", "D24"], f"{item['階の出どころ']}（柱の位置との照らしは S2 の後）",
-                                      label, check="未", depends=[f"{item['number']}-split", f"{base}-floor"]))
+                                      label, check="未", depends=[f"{item['number']}-split", f"{base}-floor"],
+                                      bbox_pt=item.get("bbox_pt"), mm_per_pt=real_mm_per_pt(item)))
             else:
                 item["支える柱"] = []
                 records.append(record(f"{item['number']}-floor", f"{target} の階", None, "不明", "文字", ["D26"],
                                       "図の題にも頁の図名にも、この図の階が決まる言い回しが無い（人に聞く）", label,
-                                      check="通らない", depends=[f"{item['number']}-split"], question=q["番号"] if q else None))
+                                      check="通らない", depends=[f"{item['number']}-split"], question=q["番号"] if q else None,
+                                      bbox_pt=item.get("bbox_pt"), mm_per_pt=real_mm_per_pt(item)))
     return {"questions": questions, "records": records}
 
 
-def answer_floor(result: dict[str, Any], question_number: str, floors: list[str], who: str = "人") -> dict[str, Any]:
+def answer_floor(result: dict[str, Any], question_number: str, floors: list[str], who: str = "人",
+                 db: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """1-4 の答え（I3・D26）: 階の問いを閉じ、その頁・図の階を人の答えで確定にする（記録は差し替えを残す）。
-    答え待ちだった図は読む（その問いだけを待っていた図だけ）。知らない形の階は何も変えずに ValueError"""
+    答え待ちだった図は読む（その問いだけを待っていた図だけ）。知らない形の階は何も変えずに ValueError。
+    db（育った辞書）を渡すと、問いの根拠にした階の辞書の候補の行を人の答えで確定にする（D24 と同じ育て方: 答えと同じ階の行、
+    それが無く候補の行が 1 つなら人が直した階で。答えが 2 つ以上の階なら覚えない・監査 T-V2-S0c-A 4）"""
     q = next((x for x in result["questions"] if x["番号"] == question_number), None)
     if q is None or q["種類"] != "階":
         raise KeyError(f"階の問いが無い: {question_number}")
@@ -909,7 +982,8 @@ def answer_floor(result: dict[str, Any], question_number: str, floors: list[str]
                          "支える柱": [supporting_columns(f, top) for f in floors]})
             changed.add(f"{item['number']}-floor")
             if item.get("答え待ち") == question_number:
-                item.update({"読む": True, "答え待ち": None})
+                # 分け直しの流し直し待ちの図は、階が決まっても流し直すまで読まない（監査 T-V2-S0c-A 8）
+                item.update({"読む": not item.get("流し直し待ち"), "答え待ち": None})
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for rec in result["records"]:
         if (rec.get("問いの番号") == question_number and str(rec.get("番号", "")).endswith("-floor")) or rec.get("番号") in changed:
@@ -919,7 +993,15 @@ def answer_floor(result: dict[str, Any], question_number: str, floors: list[str]
             rec.update({"値": {"床の階": value_floors, "支える柱": [supporting_columns(f, top) for f in value_floors],
                               "柱の位置の確かめ": COLUMN_CHECK},
                         "状態": "確定", "出どころ": "人", "理由": source, "確かめ": "未", "問いの番号": question_number})
-    q.update({"状態": "閉じた", "答え": list(floors), "答えた人": who})
+    learned: list[dict[str, Any]] = []
+    phrases = q.get("辞書の候補") or []
+    if db is not None and len(floors) == 1 and phrases:
+        same = [c for c in phrases if c["階"] == floors[0]]
+        for c in same or (phrases if len({c["言い回し"] for c in phrases}) == 1 else []):
+            row_db = confirm_floor_phrase(db, c["言い回し"], floors[0], who)
+            if row_db is not None and all(x["言い回し"] != row_db["言い回し"] for x in learned):
+                learned.append({"言い回し": row_db["言い回し"], "階": row_db["役目"], "前": (row_db.get("履歴") or [{}])[-1]})
+    q.update({"状態": "閉じた", "答え": list(floors), "答えた人": who, "覚えた言い回し": learned})
     return result
 
 
@@ -1317,18 +1399,43 @@ def _overlaps(a: Iterable[float] | None, b: Iterable[float]) -> bool:
     return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
 
 
+RERUN_STEPS = ("S0 0-4c 図の所属", "S0 0-4d 縮尺不要", "S0 0-5 縮尺", "S1 1-3 図の分け方の確かめ", "S1 1-3b 縮尺不要の確かめ")
+KEYPLAN_WHOLE_SHARE = 0.8   # 人が指したキープランの範囲が、疑いの図のこの割合以上を覆えば図ごとキープラン（設計書に既定が無い・decided.md）
+
+
+def rerun_order(number: str, box: list[float] | None, question_number: str, why: str,
+                exclude: list[list[float]] | None = None) -> dict[str, Any]:
+    """人が境目を指して分け直した図の流し直しの指示（D19・監査 T-V2-S0c-A 8）。所属・縮尺不要・縮尺・分け方の確かめを
+    この範囲でやり直すまで、この図は数量に読まない（読む False・縮尺は不明・縮尺不要は未判定）"""
+    return {"図": number, "範囲_pt": box, "除く範囲_pt": exclude or [], "手": list(RERUN_STEPS), "問いの番号": question_number,
+            "訳": why, "状態": "流し直し待ち"}
+
+
+def _area(box: Iterable[float] | None) -> float:
+    b = list(box or [])
+    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1]) if len(b) == 4 else 0.0
+
+
+def _clip(a: Iterable[float], b: Iterable[float]) -> list[float] | None:
+    a, b = list(a), list(b)
+    box = [max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])]
+    return box if box[0] < box[2] and box[1] < box[3] else None
+
+
 def _drawn_figures(parent: dict[str, Any], boxes: list[list[float]], number: str, row: dict[str, Any],
-                   why: str) -> list[dict[str, Any]]:
-    """人が指した箱ごとの図（縮尺は S0 の 0-5 をこの箱で流し直すまで不明・D56）"""
+                   why: str, question_number: str = "") -> list[dict[str, Any]]:
+    """人が指した箱ごとの図。所属・縮尺不要・縮尺（S0 の 0-4c・0-4d・0-5）と 1-3・1-3b をこの箱で流し直すまで、
+    数量に読まない（読む False・縮尺は不明・縮尺不要は未判定・D19・D56・監査 T-V2-S0c-A 8）"""
     out = []
     for index, box in enumerate(boxes, 1):
         out.append({**{k: parent.get(k) for k in ("s0", "種類", "階", "支える柱", "階の状態", "階の出どころ")},
                     "number": f"{number}-h{index}", "図名": parent.get("図名"), "図名の出どころ": parent.get("図名の出どころ"),
                     "bbox_pt": box, "分け方": why, "役目": parent.get("役目") or row.get("役目"),
                     "役目の出どころ": parent.get("役目の出どころ") or f"頁の役目（{row.get('役目')}・人が指した図）",
-                    "題の無い図": None, "一部とみた図": None, "読む": True, "外した理由": None, "答え待ち": None,
-                    "そろい": "人が指した", "縮尺": None, "縮尺の状態": "不明",
-                    "縮尺の出どころ": "人が指した図（S0 の 0-5 をこの範囲で流し直す）", "キープランの疑い": None})
+                    "題の無い図": None, "一部とみた図": None, "読む": False, "外した理由": None, "答え待ち": None,
+                    "そろい": "人が指した", "縮尺": None, "縮尺の状態": "不明", "縮尺不要の確かめ": "未判定（流し直し待ち）",
+                    "縮尺の出どころ": "人が指した図（S0 の 0-5 をこの範囲で流し直す）", "キープランの疑い": None,
+                    "流し直し待ち": rerun_order(f"{number}-h{index}", box, question_number, why)})
     return out
 
 
@@ -1358,10 +1465,21 @@ def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, 
             elif number.endswith("-keyplan"):
                 boxes = ans.get("指した") or []
                 for item in [f for f in figures if f.get("キープランの疑い")]:
-                    is_key = bool(boxes) and any(_overlaps(item.get("bbox_pt"), b) for b in boxes) \
-                        and needs(chosen) == "指す"
-                    item.update({"読む": not is_key, "外した理由": "キープラン（人の答え）" if is_key else None,
-                                 "答え待ち": None, "キープランの疑い": None})
+                    pointed = needs(chosen) == "指す" and bool(boxes)
+                    parts = [c for b in boxes if (c := _clip(item.get("bbox_pt") or [0, 0, 0, 0], b))] if pointed else []
+                    share = sum(_area(c) for c in parts) / (_area(item.get("bbox_pt")) or 1.0)
+                    if parts and share >= KEYPLAN_WHOLE_SHARE:
+                        item.update({"読む": False, "外した理由": "キープラン（人の答え・図のほぼ全部）"})
+                    elif parts:
+                        # 図の中の小さな範囲だけがキープラン: 親の図は外さず、指した範囲だけを除いて所属・縮尺を流し直すまで保留
+                        item.update({"読む": False, "外した理由": None, "除く範囲_pt": parts, "縮尺不要の確かめ": "未判定（流し直し待ち）",
+                                     "流し直し待ち": rerun_order(item["number"], item.get("bbox_pt"), number,
+                                                             f"人が指したキープランの範囲（図の {share:.0%}）を除いて分け直す",
+                                                             exclude=parts)})
+                        split.setdefault("流し直し待ち", []).append(item["流し直し待ち"])
+                    else:
+                        item.update({"読む": True, "外した理由": None})
+                    item.update({"答え待ち": None, "キープランの疑い": None})
                     changed.append(item["number"])
             else:
                 boxes = ans.get("指した")
@@ -1375,7 +1493,8 @@ def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, 
                 else:
                     base = waiting[0]["number"] if len(waiting) == 1 else f"{number.removeprefix('Q-').removesuffix('-split')}"
                     parent = waiting[0] if len(waiting) == 1 else {"s0": None}
-                    added = _drawn_figures(parent, boxes, base, row, "人が指した境目（D25）")
+                    added = _drawn_figures(parent, boxes, base, row, "人が指した境目（D25）", number)
+                    split.setdefault("流し直し待ち", []).extend(i["流し直し待ち"] for i in added)
                     for item in waiting:
                         item.update({"読む": False, "外した理由": "人が指した境目の図に置き換えた", "答え待ち": None})
                         changed.append(item["number"])
@@ -1385,16 +1504,22 @@ def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, 
                     replace_record(split["records"], f"{item['number']}-split",
                                    {"分け方": item["分け方"], "読む": item["読む"], "そろい": item["そろい"],
                                     "題の無い図": item["題の無い図"], "一部とみた図": item["一部とみた図"],
-                                    "役目": item["役目"], "役目の出どころ": item["役目の出どころ"], "外した理由": item.get("外した理由")},
+                                    "役目": item["役目"], "役目の出どころ": item["役目の出どころ"], "外した理由": item.get("外した理由"),
+                                    **({"除く範囲_pt": item["除く範囲_pt"], "流し直し待ち": "・".join(RERUN_STEPS)}
+                                       if item.get("除く範囲_pt") else {})},
                                    number, f"人の答え（問い {number}）")
             for item in added:
                 split["records"].append(record(f"{item['number']}-split", f"{label} の図 {item['number'].rsplit('-f', 1)[-1]}",
-                                               {"分け方": item["分け方"], "範囲_pt": item["bbox_pt"], "読む": True},
-                                               "確定", "人", ["D25", "D59"], f"人が指した境目（問い {number}）", label,
-                                               check="未", question=number))
+                                               {"分け方": item["分け方"], "範囲_pt": item["bbox_pt"], "読む": False,
+                                                "流し直し待ち": "・".join(RERUN_STEPS)},
+                                               "確定", "人", ["D25", "D59", "D19"],
+                                               f"人が指した境目（問い {number}）。所属・縮尺不要・縮尺をこの範囲で流し直すまで数量に読まない",
+                                               label, check="未", question=number, bbox_pt=item["bbox_pt"]))
+            orders = [i["流し直し待ち"] for i in figures if i["number"] in changed + [a["number"] for a in added]
+                      and i.get("流し直し待ち")]
             return {"変えた図": changed, "足した図": [i["number"] for i in added],
                     "読むに戻した図": [i["number"] for i in figures if i["number"] in changed and i["読む"]],
-                    "流し直す": "縮尺は S0 の 0-5 を足した図の範囲で" if added else None}
+                    "流し直す": orders or None}
 
         if take_answer(q, answers, who, sizes, ledger, apply):
             split["records"].append(answer_record(q, label, who, ledger["受けた"][number]["影響"]))
@@ -1657,7 +1782,8 @@ def skipped_page_no_scale(page_truth: dict[str, Any], row: dict[str, Any], label
                                "図の題の役目": hit["役目"] if hit else None},
                               state, "文字", ["D66", "D56"], reason, label,
                               check="通った" if state == "確定" else "未", depends=[f"{number}-scale"],
-                              question=q["番号"] if q else None, bbox_pt=figure.get("bbox_pt")))
+                              question=q["番号"] if q else None, bbox_pt=figure.get("bbox_pt"),
+                              mm_per_pt=real_mm_per_pt(figure)))
     return {"counts": counts, "questions": questions, "records": records, "held": held}
 
 
@@ -1779,7 +1905,8 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
             item.update({"読む": False, "答え待ち": q["番号"]})        # 答えが来るまでこの図と頼る値は読まない（監査 3）
             records.append(record(f"{number}-split", f"{target} の分け方", {"そろい": "そろわない", "寸法の組": scales}, "不明",
                                   "線", ["D25", "D2"], "1 枚の図の中に縮尺の違う寸法の組がある（分け方が違うとみる）", label,
-                                  check="通らない", depends=[f"{figure['number']}-scale"], question=q["番号"]))
+                                  check="通らない", depends=[f"{figure['number']}-scale"], question=q["番号"],
+                                  bbox_pt=figure.get("bbox_pt"), mm_per_pt=real_mm_per_pt(figure)))
             out.append(item)
             continue
         item["そろい"] = "そろう" if strong else "寸法の組が少ない"
@@ -1826,7 +1953,7 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                               reason, label, check=check_mark,
                               depends=[f"{figure['number']}-scale"]
                               + ([f"{check['一部とみた図']}-scale"] if check and check.get("一部とみた図") else []),
-                              question=asked_here))
+                              question=asked_here, bbox_pt=figure.get("bbox_pt"), mm_per_pt=real_mm_per_pt(figure)))
         out.append(item)
     return {"figures": out, "questions": questions, "records": records}
 
@@ -1887,6 +2014,48 @@ def _q2_verdict(row: dict[str, Any], answer: dict[str, Any], known: list[dict[st
         return {**out, "段": "確かめ", "結果": "同じ図名の並びと食い違う",
                 "理由": f"Q2 の答え {role} は、同じ図名の並び（{stem(name)}）の役目 {same[0]} と食い違う"}
     return {**out, "段": None, "結果": "通った", "理由": "通った"}
+
+
+def ai_question_ledger(records: list[dict[str, Any]], questions: list[dict[str, Any]],
+                       asked: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """AI に聞いた問いの番号ごとの開閉と依存（after.json ⑤⑥・D16・D19・監査 T-V2-S0c-A 7）。記録の出どころ「AI:Q番号」と問いの
+    番号から組む: 記録（その答えで書いた記録の番号）・頼った値（その記録が頼った値＝答えが変われば流し直す元）・閉じ方
+    （答えを使った／確かめが通らず読み直しか人へ回した／答えが得られない）・引き継いだ問い。答えを受けて記録した問いは閉じる。
+    記録の無い AI の問いは開いたまま数える（答えを記録せずに捨てていない事の確かめ）"""
+    by: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        source = str(rec.get("出どころ") or "")
+        number = rec.get("問いの番号")
+        if not source.startswith("AI:") or not number or not str(number).startswith("Q"):
+            continue
+        entry = by.setdefault(str(number), {"番号": str(number), "型": str(number).split("-", 1)[0], "記録": [], "頼った値": [],
+                                            "確かめ": [], "状態": "開いている", "閉じ方": None, "引き継いだ問い": []})
+        entry["記録"].append(rec["番号"])
+        entry["確かめ"].append(rec.get("確かめ"))
+        for dep in rec.get("頼った値") or []:
+            if dep not in entry["頼った値"]:
+                entry["頼った値"].append(dep)
+    for number in asked:
+        by.setdefault(str(number), {"番号": str(number), "型": str(number).split("-", 1)[0], "記録": [], "頼った値": [],
+                                    "確かめ": [], "状態": "開いている", "閉じ方": None, "引き継いだ問い": []})
+    for number, entry in by.items():
+        if number.startswith("Q11-") and f"Q2-{number[4:]}" in by:
+            by[f"Q2-{number[4:]}"]["引き継いだ問い"].append(number)
+            entry["元の問い"] = f"Q2-{number[4:]}"
+        entry["引き継いだ問い"] += [q["番号"] for q in questions if q.get("前の問い") == number]
+    for entry in by.values():
+        checks = entry.pop("確かめ")
+        if not entry["記録"]:
+            entry["閉じ方"] = "答えの記録が無い（開いたまま）"
+            continue
+        entry["状態"] = "閉じた"
+        if entry["引き継いだ問い"] and "通った" not in checks:
+            entry["閉じ方"] = "確かめが通らない（読み直しか人に聞く問いへ引き継いだ）"
+        elif "通った" in checks or "未" in checks:
+            entry["閉じ方"] = "答えを記録して使った（確かめ " + "・".join(sorted({str(c) for c in checks})) + "）"
+        else:
+            entry["閉じ方"] = "答えを記録した（確かめが通らない・値は不明か仮のまま）"
+    return list(by.values())
 
 
 def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]], sizes: dict[int, tuple[float, float]],
@@ -2280,6 +2449,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
             figure_counts["外したキープラン"] += sum(1 for b in page_truth.get("blocks") or [] if b.get("block_kind") == "キープラン")
             split = split_figures(page_truth, row, name, tag, db)
             apply_split_answers(split, row, f"{name}#p{row['page']}", db, answers, who, sizes, ledger)
+            row["流し直し待ち"] = list(split.get("流し直し待ち") or [])
             row["図"] = split["figures"]
             questions.extend(split["questions"])
             records.extend(split["records"])
@@ -2346,7 +2516,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         def take_floor(ans: dict[str, Any], q=q) -> dict[str, Any]:
             chosen = ans["選んだ"] if ans.get("選んだ") and not needs(ans["選んだ"]) else ans.get("文字")
             floors = [f for f in re.split(r"[・,、]", chosen or "") if f]
-            answer_floor(floor_view, q["番号"], floors, who=who)
+            answer_floor(floor_view, q["番号"], floors, who=who, db=db)
             return {"階": floors, "読むに戻した図": [i["number"] for row in pages for i in row.get("図") or []
                                                 if i.get("number") in (q.get("図") or []) and i.get("読む")]}
 
@@ -2460,11 +2630,16 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                           depends=[f"S1-{tag}-p{row['page']}-role" for row in pages]
                           + ([f"S1-{tag}-noscale"] if figure_counts is not None and figure_counts["1-3b 縮尺不要の図"] else [])
                           + ([f"S1-{tag}-review-ai"] if reviewer is not None else [])))
+    ai_questions = ai_question_ledger(records, questions,
+                                      [row["Q2 の番号"] for row in pages if row.get("Q2 の番号")]
+                                      + ([f"Q12-S1-{tag}"] if reviewer is not None else []))
     decided = [row for row in pages if row["役目"]]
     summary = {"file": name, "pages": len(page_numbers), "roles_decided": len(decided),
                "roles_confirmed": sum(1 for row in decided if row["役目の状態"] == "確定"),
                "roles_provisional": sum(1 for row in decided if row["役目の状態"] == "仮"),
                "to_human": sum(1 for row in pages if not row["役目"]), "q2_pages": len(q2_pages), "ai_calls": ai_calls,
+               "rerun_pending": sum(len(row.get("流し直し待ち") or []) for row in pages),
+               "ai_questions": {"全部": len(ai_questions), "開いている": sum(1 for e in ai_questions if e["状態"] != "閉じた")},
                "names_from": {k: sum(1 for row in pages if row["図名の出どころ"] == k)
                               for k in ("表題欄", "図面リスト", "頁の端の一番大きい図名", "頁の中の一番大きい図名", "AI:Q2", None)},
                "q2_name_mismatch": sum(1 for row in pages if (row.get("図名の照合") or {}).get("結果") == "合わない"),
@@ -2489,6 +2664,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                "figures": figure_counts, "no_scale_removed": len(no_scale_removed), "no_scale_held": len(no_scale_held)}
     summary["names_from"] = {str(k): v for k, v in summary["names_from"].items()}
     return {"version": VERSION, "pages": pages, "questions": questions, "records": records, "review": facts, "gate": gate,
-            "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "answers": ledger,
+            "review_ai": review_ai, "synonyms": db, "drawing_list": drawing_list, "answers": ledger, "ai_questions": ai_questions,
+            "rerun_pending": [o for row in pages for o in row.get("流し直し待ち") or []],
             "no_scale_removed": no_scale_removed, "no_scale_held": no_scale_held, "summary": summary}
 

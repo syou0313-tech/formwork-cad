@@ -45,7 +45,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-10"  # 10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-11"  # 11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -92,14 +92,38 @@ class S0Stop(Exception):
 # ---------------------------------------------------------------------------------------------
 # 0-10 記録（D16）
 # ---------------------------------------------------------------------------------------------
+PAPER_UNIT = "紙の上の mm（縮尺をかける前・実寸ではない）"
+
+
+def evidence_location(page: str | None, bbox_pt: Iterable[float] | None = None, mm_per_pt: float | None = None,
+                      bbox_mm: list[float] | None = None) -> dict[str, Any]:
+    """記録の「根拠の位置」（record_schema.json: 頁・bbox_mm＝実寸 mm）。bbox_mm には実寸だけを入れる（縮尺〈1pt あたりの実寸 mm〉が
+    決まって算出した時か、呼ぶ側が実寸を渡した時）。紙の上の位置は別の単位つきの欄「紙の上の位置」に残し、実寸が無い時は
+    「実寸」の欄に欠けている訳を書く（監査 T-V2-S0c-A 7: 紙の上の mm を実寸の欄に入れない）"""
+    box = [float(v) for v in bbox_pt] if bbox_pt is not None else None
+    if box is not None and len(box) != 4:
+        box = None
+    real = bbox_mm
+    if real is None and box is not None and mm_per_pt:
+        real = [round(v * mm_per_pt, 1) for v in box]
+    out: dict[str, Any] = {"頁": page, "bbox_mm": real}
+    out["紙の上の位置"] = ({"bbox_pt": [round(v, 2) for v in box], "bbox": [round(v * PT_MM, 1) for v in box], "単位": PAPER_UNIT}
+                      if box is not None else None)
+    out["実寸"] = ("算出済み" + (f"（1pt＝{mm_per_pt:g} mm）" if mm_per_pt and bbox_mm is None else "") if real is not None else
+                 ("不明（縮尺が決まる前・実寸は未算出）" if box is not None else "不明（位置を持たない値）"))
+    return out
+
+
 def make_record(number: str, target: str, value: Any, state: str, source: str, rules: Iterable[str], reason: str,
                 page: str | None = None, bbox_mm: list[float] | None = None, check: str = "未",
-                depends: Iterable[str] = (), question: str | None = None) -> dict[str, Any]:
-    """record_schema.json の形の 1 件（番号は「頼った値」で引くための鍵）"""
+                depends: Iterable[str] = (), question: str | None = None, bbox_pt: Iterable[float] | None = None,
+                mm_per_pt: float | None = None) -> dict[str, Any]:
+    """record_schema.json の形の 1 件（番号は「頼った値」で引くための鍵）。bbox_mm は実寸 mm だけ。紙の上の位置は bbox_pt
+    （縮尺 mm_per_pt があれば実寸も算出・evidence_location）"""
     if state not in STATES:
         raise ValueError(f"状態は {STATES} のどれか: {state}")
     return {"番号": number, "段": STAGE, "対象": target, "値": value, "状態": state, "出どころ": source,
-            "決まり": list(rules), "理由": reason, "根拠の位置": {"頁": page, "bbox_mm": bbox_mm},
+            "決まり": list(rules), "理由": reason, "根拠の位置": evidence_location(page, bbox_pt, mm_per_pt, bbox_mm),
             "AI の答え": None, "確かめ": check, "差し替え": None, "辺ごとの接する物": [], "頼った値": list(depends),
             "問いの番号": question}
 
@@ -118,7 +142,7 @@ def complete_record(record: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
             filled.append(key)
     location = out.get("根拠の位置")
     if not isinstance(location, dict) or location.get("頁") in (None, ""):
-        out["根拠の位置"] = {"頁": "不明", "bbox_mm": (location or {}).get("bbox_mm") if isinstance(location, dict) else None}
+        out["根拠の位置"] = ({**location, "頁": "不明"} if isinstance(location, dict) else evidence_location("不明"))
         filled.append("根拠の位置")
     if out.get("状態") not in STATES:
         out["状態"] = "不明"
@@ -1286,13 +1310,14 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
 
 
 def shelf_record(number: str, target: str, first_read: Any, read_by: str, use_step: str, why: str, reason: str,
-                 page: str, bbox_mm: list[float] | None, depends: Iterable[str], source: str = "線+文字",
-                 rules: Iterable[str] = ("D67", "D16"), deferral: dict[str, Any] | None = None) -> dict[str, Any]:
+                 page: str, bbox_pt: list[float] | None, depends: Iterable[str], source: str = "線+文字",
+                 rules: Iterable[str] = ("D67", "D16"), deferral: dict[str, Any] | None = None,
+                 mm_per_pt: float | None = None) -> dict[str, Any]:
     """0-11 仮置きの棚の 1 件（D67・D69・D71）。record_schema.json の「仮置き」の欄つき。棚の物は数量に直に入れない。
     行き先の初めは「未定（使う段で決める）」（D71）。why は棚に置いた訳（使う段の見込み）、deferral は後回しの経緯
     （決め直す手と道ごとの理由。行き先とは別に持つ・監査 T-V2-S0c-A 17）"""
-    record = make_record(number, target, first_read, "仮", source, rules, reason, page=page, bbox_mm=bbox_mm,
-                         check="未", depends=depends)
+    record = make_record(number, target, first_read, "仮", source, rules, reason, page=page, bbox_pt=bbox_pt,
+                         mm_per_pt=mm_per_pt, check="未", depends=depends)
     record["仮置き"] = {"読んだ段と手": read_by, "最初の読み": first_read, "使う段の手": use_step, "後の読み": None,
                        "行き先": SHELF_UNDECIDED, "出どころが別か": None, "置いた訳": why}
     if deferral is not None:
@@ -1430,7 +1455,6 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             tb = split["title_block"]["状態"]
             summary["title_block"][tb] = summary["title_block"].get(tb, 0) + 1
             for block in split["blocks"]:
-                bbox_mm = [round(v * PT_MM, 1) for v in block["bbox_pt"]]
                 page_truth["blocks"].append({"number": block["number"], "bbox_pt": block["bbox_pt"], "kind": block["kind"],
                                              "title": block["title"], "block_kind": block["block_kind"],
                                              "attached_to": block["attached_to"], "content": block["content"],
@@ -1447,7 +1471,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                             f"{block['keyplan_word']}」の文字がある。読む図から外し（読むと部材が二重になる"
                                             "・0-4c の ④）、縮尺を求めず問いにしない") if block["block_kind"] == "キープラン" else
                                            f"線の図を持たない塊（{block['block_kind']}）。図に数えず、縮尺を求めず問いにしない",
-                                           page=page_label, bbox_mm=bbox_mm, check="通った", depends=[f"{base}-raw"]))
+                                           page=page_label, bbox_pt=block["bbox_pt"], check="通った", depends=[f"{base}-raw"]))
             if split["outside"]["lines"] or split["outside"]["words"]:
                 inside = [f["bbox_pt"] for f in figures] + [b["bbox_pt"] for b in split["blocks"]]
                 page_truth["blocks"].append({"number": f"{base}-b0", "bbox_pt": None, "kind": None, "title": None,
@@ -1483,7 +1507,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 summary["figures"] += 1
                 decision = figure["decision"]
                 k = decision["mm_per_pt"]
-                bbox_mm = [round(v * (k or PT_MM), 1) for v in figure["bbox_pt"]]
+                k_real = k if decision["state"] == "確定" else None   # 記録の実寸は縮尺が確定した図だけ（監査 T-V2-S0c-A 7）
                 label = f"{page_label} の図 {figure['index']}" + (f"「{figure['title']}」" if figure.get("title") else "")
                 figure_truth = {"number": figure["number"], "bbox_pt": figure["bbox_pt"], "kind": figure["kind"],
                                 "title": figure["title"], "mm_per_pt": k,
@@ -1506,7 +1530,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                     records.append(make_record(f"{figure['number']}-noscale", f"{label} の縮尺の要否",
                                                {"縮尺不要": mark["縮尺不要"], "言い回し": mark["言い回し"],
                                                 "当たった所": mark["当たった所"]},
-                                               "仮", "文字", ["D66", "D41"], mark["理由"], page=page_label, bbox_mm=bbox_mm,
+                                               "仮", "文字", ["D66", "D41"], mark["理由"], page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                check="未", depends=[f"{base}-split"]))
                 if decision["state"] == "確定":
                     summary["decided"] += 1
@@ -1521,7 +1545,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                {"mm_per_pt": k, "頁の上の縮尺": f"1/{round(k / PT_MM)}",
                                                 "決めた道": decision["route"]}, "確定",
                                                "線" if "表記" not in (decision["basis"] or "") else "線+文字", ["D2", "D56"],
-                                               decision["reason"], page=page_label, bbox_mm=bbox_mm,
+                                               decision["reason"], page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                check="通った", depends=depends))
                     records.append(make_record(f"{figure['number']}-actual", f"{label} の実寸化",
                                                {"線": len(figure_truth["data"]["lines"]),
@@ -1532,7 +1556,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                f" 数字と {ACTUAL_TOLERANCE_MM:.0f}mm より離れる（印を付けて 9-1 の検算へ）"
                                                if check.get("mismatched") else
                                                f"寸法線 {check.get('checked', 0)} 本が数字と {ACTUAL_TOLERANCE_MM:.0f}mm の中で合う",
-                                               page=page_label, bbox_mm=bbox_mm,
+                                               page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                check="通った" if not check.get("mismatched") else "通らない",
                                                depends=[f"{figure['number']}-scale"]))
                 else:
@@ -1554,12 +1578,12 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                              "道ごとの理由": reasons, "組": deferred.get("組")},
                             "仮" if proposal else "不明", "線", ["D2", "D56", "D67", "D69"],
                             f"0-5 の道で決まらない（{decision['reason']}）。すぐ聞かず後回し（{deferred['決め直す手']}）。"
-                            "この図と、この図に頼る値は仮", page=page_label, bbox_mm=bbox_mm, check="未",
+                            "この図と、この図に頼る値は仮", page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real, check="未",
                             depends=[f"{base}-split"]))
                     else:
                         records.append(make_record(f"{figure['number']}-scale", f"{label} の縮尺", None, "不明", "線",
                                                    ["D2", "D66"], f"縮尺不要の図（{mark['言い回し']}）。{decision['reason']}"
-                                                   "。決まらなくても問いにしない（D66）", page=page_label, bbox_mm=bbox_mm,
+                                                   "。決まらなくても問いにしない（D66）", page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                    check="未", depends=[f"{base}-split", f"{figure['number']}-noscale"]))
                 page_truth["figures"].append(figure_truth)
             # 0-11 仮置きの棚（D67・D69）: この段で使わなかった読めた物を捨てずに置く
@@ -1626,7 +1650,7 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
         number = f"{block['number']}-shelf"
         first = {"種類": block["block_kind"], "文字の数": len(texts), "数": numbers_in(texts),
                  "置き場": f"唯一の正の {page_truth['page']} 頁の塊 {block['number']}"}
-        bbox = [round(v * PT_MM, 1) for v in block["bbox_pt"]] if block.get("bbox_pt") else None
+        bbox = block.get("bbox_pt") or None
         out.append(shelf_record(number, f"{page_label} の塊 {block['number']}（{block['block_kind']}）の文字と数", first,
                                 "S0 0-3・0-4c", "", "文・表の塊。使う段の手は後の段で決め、8-2b で行き先を数える",
                                 "線の図を持たない塊の文字と数（表の数・注記や特記の文）。S0 では使わない",
@@ -1635,7 +1659,7 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
     for figure in page_truth.get("figures") or []:
         texts = (figure.get("data") or {}).get("texts") or []
         number = f"{figure['number']}-shelf"
-        bbox = [round(v * PT_MM, 1) for v in figure["bbox_pt"]]
+        bbox = figure["bbox_pt"]
         split = figure["number"].rsplit("-", 1)[0] + "-split"
         if not figure.get("数量に使う", True):
             first = {"縮尺": f"1/{figure['scale_on_page']}" if figure.get("state") == "確定" else None,
@@ -1678,7 +1702,8 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
                                     "縮尺の決まった図の、縮尺の表記と寸法の数字でない文字（注記・符号・図名など）。使う段の手は後の"
                                     "段で決め、8-2b で行き先を数える",
                                     "S0 は縮尺の表記と寸法の数字だけを使う。ほかの文字は捨てずに棚へ（監査 T-V2-S0c-A 17）",
-                                    page_label, bbox, [f"{figure['number']}-actual"], source="文字"))
+                                    page_label, bbox, [f"{figure['number']}-actual"], source="文字",
+                                    mm_per_pt=figure.get("mm_per_pt")))
             figure["棚"] = f"{number}-texts"
     return out
 
