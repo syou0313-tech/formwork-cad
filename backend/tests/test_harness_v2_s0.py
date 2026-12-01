@@ -691,6 +691,8 @@ _REASONS = {"寸法の対": "対が無い", "①": "対が無い", "②": "表�
 def _figure_truth(number, state, pairs=0, own=False, sheet=False, question=None, deferred=None, quantity=True):
     return {"number": number, "state": state, "route": "寸法の対" if state == "確定" else None,
             "basis": "寸法の対と表記" if state == "確定" else None, "mm_per_pt": 35.3 if state == "確定" else None,
+            "縮尺の比較": {"番号": f"{number}-scale", "図": number, "比_mm_per_紙pt": 35.3,
+                      "比較した比_mm_per_紙pt": 35.3, "根拠": {"表記": "1/100"}} if state == "確定" else None,
             "clusters": [{"mm_per_pt": 35.3, "values": pairs, "pairs": pairs}] if pairs else [],
             "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}] if own else [], "question": question,
             "sheet_note": sheet, "deferred": deferred, "数量に使う": quantity}
@@ -779,7 +781,7 @@ def test_exit_gate_checks_the_step_the_question_and_the_comparison_behind_each_b
     assert s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [ghost]}],
                         questions=[_scale_q("Q-ghost", ["S0-x-p1-f1"])])["行き先の無い図"] == []
     # 確定でも比べの記録が無い
-    for basis in s0.COMPARED_BASES:       # ② の「同じ頁で同じ表記の決まった図」も比べの記録（第 244 回の岐阜で 4 図）
+    for basis in s0.COMPARED_BASES - {"人の答え"}:       # ② の「同じ頁で同じ表記の決まった図」も比べの記録（第 244 回の岐阜で 4 図）
         ok = dict(_figure_truth("S0-x-p1-f1", "確定", pairs=5), basis=basis, route="②")
         assert s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [ok]}])["比べの記録の無い確定"] == []
     bare = dict(_figure_truth("S0-x-p1-f1", "確定", pairs=5), basis="表記だけ")
@@ -1240,7 +1242,9 @@ def test_answer_scale_uses_the_owner_rule_and_saves_the_gate_before_closing(tmp_
     figs = [{"number": "S0-x-p1-f1", "bbox_pt": list(outer), "state": "不明", "mm_per_pt": None, "数量に使う": True,
              "deferred": plan, "question": None, "data": {"lines": [], "fills": [], "texts": []}, "data_unit": "紙の上の mm"},
             {"number": "S0-x-p1-f2", "bbox_pt": list(inner), "state": "確定", "mm_per_pt": 100 * PT_MM, "数量に使う": True,
-             "route": "寸法の対", "basis": "寸法の対と表記"}]
+             "route": "寸法の対", "basis": "寸法の対と表記",
+             "縮尺の比較": {"番号": "S0-x-p1-f2-scale", "図": "S0-x-p1-f2", "比_mm_per_紙pt": 100 * PT_MM,
+                      "比較した比_mm_per_紙pt": 100 * PT_MM, "根拠": {"表記": "1/100"}}}]
     truth = {"version": s0.VERSION, "source_sha256": sha, "pages": [{"page": 1, "kind": "cad_pdf", "figures": figs, "blocks": []}]}
     truth["gate"] = s0.exit_gate(truth["pages"])
     assert truth["gate"]["後回し"] == 1 and truth["gate"]["決まった"] == 1
@@ -1732,3 +1736,28 @@ def test_run_document_connects_the_review_questions_records_and_truth(tmp_path):
     s0.answer_review(result, review_q[0]["番号"], "このままでよい", "表記は別の図", who="積算士")
     assert result["truth"]["gate"]["審査"]["人へ"] == 0 and review_q[0]["状態"] == "閉じた"
     assert s0.load_truth(Path(result["saved"]["path"]))["gate"]["審査"]["人へ"] == 0
+
+
+def test_scale_answer_must_pass_dimension_check_before_replacing_data():
+    raw = s0.PageRaw(page=1, size=(1191., 842.))
+    _dimension_chain(raw, [1030], 292, text_h=2)
+    figure = _figure_truth("S0-x-p1-f1", "不明", deferred=_deferred())
+    figure["bbox_pt"] = [0, 0, 1191, 842]
+    q = _scale_q("Q-scale", [figure["number"]])
+    result = {"truth": {"pages": [{"page": 1, "figures": [figure]}]}, "questions": [q], "records": []}
+    s0.answer_scale(result, q["番号"], 283, raw)
+    assert figure["state"] == "不明"
+    assert q["状態"] == "開いている"
+    assert q["受けなかった答え"]["検算"][figure["number"]]["mismatched"] == 1
+
+
+def test_scale_comparison_cannot_use_first_of_conflicting_nearby_ratios():
+    result = s0.decide_scale(_pairs([(1000, 10), (2000, 10)]), [], [100, 200])
+    assert result["state"] == "不明" and "競合" in result["reason"]
+
+
+def test_scale_gate_rejects_three_fields_without_a_comparison_record():
+    figure = {"number": "f1", "state": "確定", "mm_per_pt": 100,
+              "route": "寸法の対", "basis": "寸法の対と表記"}
+    gate = s0.exit_gate([{"page": 1, "kind": "cad_pdf", "figures": [figure]}])
+    assert gate["比べの記録の無い確定"] == ["f1"]

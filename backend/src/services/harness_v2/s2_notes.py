@@ -1,6 +1,7 @@
 """凡例・特記・注記・標準図（2-11、2-11b、2-11c）。"""
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from bisect import bisect_right
@@ -25,6 +26,7 @@ STANDARD_RULES = re.compile(r"段差の納まり|ハンチの標準|打ち継ぎ
 MAX_PAIR_GAP_PAPER_PT = 15.0
 MIN_PAIR_OVERLAP = 0.8
 REVIEW_TYPES = {"2-11": "I3", "2-11b": "I3"}
+ACCEPT_MEANING = "この読みでよい"
 NOTE_ROW_GAP_EM = 1.5
 NOTE_WORD_GAP_EM = 2.0
 NOTE_INDENT_EM = 1.0
@@ -54,7 +56,7 @@ def _ask(qid: str, source: dict[str, Any], judge: Reader | None,
     """D54。まず形を検査し、次に図の文字と計算を照合する。試行と原文を保持する。"""
     spec = ai_roles.spec(qid)
     request = {"型": qid, "番号": f"{qid}-{source['番号']}", "役": spec["role"],
-               "問い": spec["prompt"], "選択肢": spec["choices"], "資料": source}
+               "問い": spec["prompt"], "選択肢": spec["choices"], "資料": {k: v for k, v in source.items() if k != "読み直し資料"}}
     attempts = []
     answer = None
     reason = "判断役の回答なし"
@@ -63,6 +65,7 @@ def _ask(qid: str, source: dict[str, Any], judge: Reader | None,
             draft = request if kind == qid else {
                 **request, "型": kind, "元の型": qid, "番号": f"Q11-{source['番号']}",
                 "読み直し": True, "見せる物": "範囲を広げた図と元の文字",
+                "資料": {**request["資料"], **source.get("読み直し資料", {})},
             }
             for trial in (1, 2):
                 try:
@@ -163,6 +166,8 @@ def read_legend(samples, observations, symbols: set[str], judge: Reader | None =
             questions.append(q)
         else:
             candidates.append(row)
+            q = _question(source, "2-11", "凡例の読みを確認してください", [ACCEPT_MEANING])
+            questions.append(q)
         records.append(_record(source, "2-11", row, row["状態"], reason, trace, q["番号"] if q else None))
     return {"台帳": ledger, "候補": candidates, "records": records, "questions": questions, "棚": shelf}
 
@@ -216,6 +221,9 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                     value = answer["決まり"]
                     state = "仮"
                     outcome = "決まりの候補"
+                    if not standard:
+                        q = _question(source, step, "注記の読みと適用範囲を確認してください", [ACCEPT_MEANING])
+                        questions.append(q)
                 elif standard:
                     value = {"原文": original, "行き先": "8-2b", "後で決める": "参考として残した",
                              "理由": trace["理由"], "型枠に効く候補": bool(STANDARD_RULES.search(original))}
@@ -224,8 +232,9 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                     rows = answer.get("決まり") if isinstance(answer, dict) else None
                     options = [candidate for row in rows or [] if isinstance(row, dict)
                                for candidate in row.get("読み方の候補", []) if isinstance(candidate, str)][:2] if isinstance(rows, list) else []
-                    if not options:
-                        options = ["型枠の積算に使う決まり", "型枠の積算に関係しない"]
+                    if len(options) < 2:
+                        options = list(dict.fromkeys([*options, "型枠の積算に使う決まり（適用範囲と値を入力）",
+                                                      "型枠の積算に関係しない"]))[:2]
                     q = _question(source, step, trace["理由"], options)
                     questions.append(q)
                     state, outcome = "不明", "人に聞く"
@@ -305,12 +314,16 @@ def collect_lines(items):
             if kind != "破線":
                 continue
             angle = grid._angle(line)
-            if angle not in (0.0, 90.0):
+            if angle is None:
                 continue
-            along = 0 if angle == 0.0 else 1
-            lo, hi = sorted((line[along], line[along + 2]))
-            by_axis[along].append((line[1 - along], lo, hi, i))
-        for axis, group in by_axis.items():
+            angle = next((a for a in by_axis if abs(a - angle) <= grid.ANGLE_TOL_DEG), angle)
+            theta = math.radians(angle)
+            c, s = math.cos(theta), math.sin(theta)
+            x, y, xx, yy = line[:4]
+            lo, hi = sorted((x * c + y * s, xx * c + yy * s))
+            pos = (-(x + xx) * s + (y + yy) * c) / 2
+            by_axis[angle].append((pos, lo, hi, i))
+        for group in by_axis.values():
             group.sort()
             for pos, lo, hi, i in group:
                 # A spatial window avoids comparing unrelated lines across the whole sheet.
@@ -322,13 +335,17 @@ def collect_lines(items):
                     overlap = min(hi, hi2) - max(lo, lo2)
                     if overlap <= 0 or overlap < MIN_PAIR_OVERLAP * max(hi - lo, hi2 - lo2):
                         continue
-                    u, v = min(lo, lo2), max(hi, hi2)
-                    box = [u, pos, v, pos2] if axis == 0 else [pos, u, pos2, v]
+                    first, second = raw.segments[i], raw.segments[idx]
+                    box = _point_box((first[:2], first[2:4], second[:2], second[2:4]))
                     words = [w["text"] for w in raw.words if BEAM_CODE.fullmatch(w["text"])
                              and box[0] - MAX_PAIR_GAP_PAPER_PT <= (w["bbox"][0] + w["bbox"][2]) / 2 <= box[2] + MAX_PAIR_GAP_PAPER_PT
                              and box[1] - MAX_PAIR_GAP_PAPER_PT <= (w["bbox"][1] + w["bbox"][3]) / 2 <= box[3] + MAX_PAIR_GAP_PAPER_PT]
+                    dx, dy = [(hi - lo) * ai_roles.REREAD_CROP_MARGIN for lo, hi in zip(box[:2], box[2:])]
+                    wide = [box[0] - dx, box[1] - dy, box[2] + dx, box[3] + dy]
                     observations.append({"番号": f"{number}-pair-{i}-{idx}", "頁": page, "種類": "破線",
-                                         "線": [i, idx], "範囲_紙pt": box, "文字": words, "2本線": True})
+                                         "線": [i, idx], "範囲_紙pt": box, "文字": words, "2本線": True,
+                                         "読み直し資料": {"範囲_紙pt": wide,
+                                                          "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}})
     return samples, observations
 
 
@@ -392,19 +409,28 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
             first = shelf_by_id.get(region.get("棚"), {}).get("最初の読み") or {}
             raw = grid.figure_raw(region)
             words = raw.words if is_standard else note_paragraphs(raw.words)
+            paired = s0.dimension_pairs(raw) if is_standard or is_note else []
+            written_dims = {tuple(p["text_bbox"]): p["value"] for p in paired}
             if not is_standard and (is_note or role in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")
                                     or page_roles.get(page["page"]) in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")):
                 height_texts.extend((word["text"], label, number) for word in words)
             for i, word in enumerate(words):
                 text = word["text"]
                 source = {"番号": f"{number}-text-{i}", "頁": label, "原文": text,
-                          "範囲_紙pt": word["bbox"], "棚": region.get("棚")}
+                          "範囲_紙pt": word["bbox"], "棚": region.get("棚"), "図": number, "棟": roles.get(number, {}).get("棟")}
                 if is_standard:
-                    dim = s0.dimension_value(text)
+                    dim = written_dims.get(tuple(word["bbox"]))
                     same = text if isinstance(first, dict) and text in first.get("数", []) else None
                     standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same, "出どころが別か": False})
                 elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による", text)) and text.strip():
                     reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
+                    if not reference:
+                        reference = [p["value"] for p in paired if p["text_bbox"] == word["bbox"]]
+                    x0, y0, x1, y1 = word["bbox"]
+                    dx, dy = (x1 - x0) * ai_roles.REREAD_CROP_MARGIN, (y1 - y0) * ai_roles.REREAD_CROP_MARGIN
+                    wide = [x0 - dx, y0 - dy, x1 + dx, y1 + dy]
+                    source["読み直し資料"] = {"範囲_紙pt": wide,
+                                               "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}
                     if reference:
                         source["照合寸法_mm"] = reference
                     annotations.append(source)

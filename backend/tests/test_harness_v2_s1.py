@@ -1022,7 +1022,11 @@ def test_run_pages_holds_a_quantity_figure_on_a_skipped_page_and_takes_the_answe
     effect = answered["answers"]["受けた"][number]["影響"]
     assert effect["数量に使う"] is True and effect["流し直す"].startswith("1-2")
     assert any(r["番号"] == f"{number}-answer" for r in answered["records"])
-    assert {p["page"]: p for p in answered["pages"]}[6]["頁の役目と食い違う図"]
+    restored = {p["page"]: p for p in answered["pages"]}[6]
+    assert restored["頁の役目と食い違う図"] and len(restored["図"]) == 1
+    handed = s1.foundation_inputs(answered["pages"])["figures"][restored["図"][0]["s0"]]
+    assert handed["読む"] and handed["縮尺不要"]["後回し"]["決め直す手"]
+    assert answered["summary"]["no_scale_held"] == 0
 
 
 # ---------------------------------------------------------------- 1-6 監査 T-V2-S1-A 8（図番の並び・図名の文字の照合・辞書の見直し）
@@ -1512,3 +1516,57 @@ def test_split_reads_the_s0_split_as_data_not_the_figure_detection_text():
     # 版 16 より前の唯一の正（figure_range だけ）も読める
     assert s1.figure_split({"figure_range": "図の検出"})["分けられた"] is True
     assert s1.figure_split({"figure_range": "頁の中に図の塊が見つからない"})["分けられた"] is False
+
+
+def test_unknown_floor_phrase_is_validated_and_only_learned_after_human_confirmation():
+    pages = {1: block(name="中層床伏図", number="S-2") + members()}
+    db = s1.load_synonyms()
+    calls = []
+
+    def judge(request):
+        calls.append(request)
+        assert request["型"] == "Q16"
+        return {"言い回し": "存在しない語" if len(calls) == 1 else "中層",
+                "階": "2階", "根拠": "高さ記号の階を照合した候補"}
+
+    first = s1.run_pages("x.pdf", "abcdef123456", pages, {1: SIZE}, synonyms=db, judge=judge)
+    q = next(q for q in first["questions"] if q["種類"] == "階")
+    assert [c["試行"] for c in calls] == [1, 2]
+    assert q["辞書の候補"] == [{"階": "2階", "言い回し": "中層"}]
+    assert not s1.floors_of("中層床伏図", db)
+    record = next(r for r in first["records"] if r["出どころ"] == "AI:Q16")
+    assert len(record["AI の試行"]) == 2
+    s1.answer_floor(first, q["番号"], ["2階"], db=db)
+    assert s1.floors_of("中層床伏図", db) == ["2階"]
+
+
+def test_page_review_checks_shape_before_using_points():
+    attempts = []
+
+    def review(request):
+        attempts.append(request["試行"])
+        return {"ありえない": [{"行": "p1"}]} if len(attempts) == 1 else {"ありえない": []}
+
+    out = s1.run_pages("x.pdf", "abcdef123456", {1: block(name="基礎伏図") + members()},
+                       {1: SIZE}, reviewer=review)
+    assert attempts == [1, 2]
+    record = next(r for r in out["records"] if r["出どころ"] == "AI:Q12")
+    assert record["AI の試行"] == [{"ありえない": [{"行": "p1"}]}, {"ありえない": []}]
+    assert out["summary"]["review_ai_error"] is None
+
+
+
+def test_drawn_split_rebuilds_ownership_using_original_paper_coordinates():
+    words = {2: block(name="3階伏図", number="S-2") + members()}
+    first = _run(words=words, truth=_floor_truth(2, []))
+    q = next(x for x in first["questions"] if x["番号"].endswith("p2-split"))
+    raw = s1.s0.PageRaw(page=2, size=SIZE)
+    for offset in (80, 550):
+        raw.segments.extend([(offset, 80, offset + 50, 80, .25, False, "#000"),
+                             (offset, 100, offset + 50, 100, .25, False, "#000")])
+    answered = _run({q["番号"]: {"指した": [[60, 60, 500, 700], [520, 60, 1100, 700]]}},
+                    words=words, truth=_floor_truth(2, []), raw_pages={2: raw})
+    rebuilt = answered["図の再検算"][2]["figures"]
+    assert len(rebuilt) == 2 and all(f["deferred"]["決め直す手"].startswith("2-4b") for f in rebuilt)
+    assert [len(f["data"]["lines"]) for f in rebuilt] == [2, 2]
+    assert all(f["読む"] for f in answered["pages"][0]["図"])

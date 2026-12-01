@@ -187,17 +187,15 @@ def test_figure_without_grids_is_asked_not_guessed():
     assert got["結果"] == "人に聞く" and "通り芯" in got["理由"]
 
 
-def test_held_actual_check_decides_the_scale_with_provisional_actual_record():
-    # 合わない寸法線が 3 本以上で半分未満（0-7 の 保留）: S0 と同じく縮尺は決め、実寸化を仮にする
+def test_held_actual_check_keeps_scale_unresolved():
+    # 0-7 で保留なら、実寸を後続の図の根拠に使わない。
     fig = deferred(plan(decided=False))
     good = {"value": 2000, "span_pt": 20 / s0.PT_MM, "axis": "h", "line": [0, 0, 1, 0], "text_bbox": [0, 0, 1, 1]}
     bad = {**good, "value": 2500}
     fig["pairs"] = [good] * 5 + [bad] * 3
     grids, own = run(fig)
     got = sp.redecide_figure(fig, grids, own, table_of(), "テスト#p1")
-    assert got["結果"] == "決まった" and got["figure"]["決め直し"]["0-7"] == "保留"
-    rec = next(r for r in got["records"] if r["番号"].endswith("-actual-2-4b"))
-    assert rec["状態"] == "仮" and len(rec["値"]["保留の寸法線"]) == 3
+    assert got["結果"] == "人に聞く" and "0-7" in got["理由"]
 
 
 def test_failing_actual_check_is_asked():
@@ -249,3 +247,31 @@ def test_deferred_scale_can_follow_verified_same_page_member_lines():
     assert good["figures"]["detail"]["figure"]["basis"] == "2-4b 同じ部材の線のつながり"
     peer["部材の線の照合"][2]["部材の参照"] = "別の部材"
     assert sp.redecide_page("p1", items, {})["figures"]["detail"]["結果"] == "人に聞く"
+
+
+
+def test_scale_shelf_conflict_is_retained_even_when_notation_matches():
+    fig = deferred(plan(decided=False), proposal=200)
+    fig["own_notes"] = [{"mm_per_pt": 100 * s0.PT_MM, "text": "1/100"}]
+    grids, own = run(fig)
+    shelf = {"番号": fig["棚"], "仮置き": {"最初の読み": {"案": "1/200"}}}
+    got = sp.redecide_figure(fig, grids, own, table_of(), "テスト#p1", shelf=shelf)
+    assert got["結果"] == "人に聞く" and got["棚"]["最初の読み"] == "1/200"
+
+
+def test_alternative_reads_edge_witnesses_for_a_member_named_by_floor_and_grid():
+    def rectangular(number, scale, title):
+        lines = [[10, 10, 30, 10, 0.2, False, "black"], [30, 10, 30, 20, 0.2, False, "black"],
+                 [30, 20, 10, 20, 0.2, False, "black"], [10, 20, 10, 10, 0.2, False, "black"]]
+        return {"number": number, "state": "確定", "mm_per_pt": scale, "title": title,
+                "data": {"lines": [[*(scale * x for x in line[:4]), *line[4:]] for line in lines],
+                         "texts": [{"text": "G1", "bbox_mm": [17 * scale, 14 * scale, 23 * scale, 16 * scale]}]}}
+
+    first = rectangular("drawing-1", 10, "2階 X1×Y2 G1")
+    second = rectangular("detail-1", s0.PT_MM, "2階 X1×Y2 G1")
+    second.update({"state": "不明", "mm_per_pt": None})
+    a, b = (sp.with_member_edges(f) for f in (first, second))
+    assert len(sp.linked_scale_pairs(b, [a])) == 4
+    assert {r["mm_per_pt"] for r in sp.linked_scale_pairs(b, [a])} == {10}
+    second["title"] = "2階 X1×Y3 G1"
+    assert sp.linked_scale_pairs(sp.with_member_edges(second), [a]) == []

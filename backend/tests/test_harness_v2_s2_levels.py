@@ -67,3 +67,12 @@ def test_floor_table_can_supply_height_without_inventing_a_roof():
     assert book["階"]["3FL"]["高さ_1階基準_mm"] == 6200
     assert book["階"]["2FL"]["道"] == "①+②"
     assert "RFL" not in book["階"]
+
+
+
+def test_contradictory_beam_top_notes_are_not_resolved_by_input_order():
+    result = levels.height_ledger([], [("特記なき梁天端はスラブ天端とする", "p1", "f1"),
+                                       ("特記なき梁天端はFL-120とする", "p2", "f2")])
+    book = next(iter(result["棟"].values()))
+    assert book["梁天端の既定"]["状態"] == "不明"
+    assert {q["入力の型"] for q in result["questions"] if q["番号"].endswith("-beam-top")} == {"I3"}

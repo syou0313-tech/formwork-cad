@@ -161,7 +161,7 @@ def building_positions(items: list[dict[str, Any]], axes: dict[str, dict[str, An
             changed = False
             for e in ordered:
                 for here, there, d in ((e["左"], e["右"], e["差"]), (e["右"], e["左"], -e["差"])):
-                    if here not in pos or pos[here]["位置"] is None:
+                    if here not in pos or pos[here]["状態"] != "確定":
                         continue
                     value = round(pos[here]["位置"] + d, 1)
                     src = "測った" if e["測った"] or pos[here]["出どころ"] == "測った" else "寸法"
@@ -169,9 +169,12 @@ def building_positions(items: list[dict[str, Any]], axes: dict[str, dict[str, An
                         pos[there] = {"位置": value, "状態": "確定", "出どころ": src,
                                       "寸法の番号": pos[here]["寸法の番号"] + [e["番号"]]}
                         changed = True
-                    elif pos[there]["位置"] is not None and abs(pos[there]["位置"] - value) > OVERLAY_TOL_MM:
+                    elif pos[there]["状態"] == "確定" and abs(pos[there]["位置"] - value) > OVERLAY_TOL_MM:
                         conflicts.append({"通り芯": there, "値": [pos[there]["位置"], value], "寸法の番号": e["番号"]})
-                        pos[there].update({"状態": "不明", "食い違い": [pos[there]["位置"], value]})
+                        disputed = set(pos[there]["寸法の番号"]) - set(pos[here]["寸法の番号"])
+                        for name, candidate in pos.items():
+                            if name == there or disputed.intersection(candidate["寸法の番号"]):
+                                candidate.update({"状態": "不明", "食い違い": [pos[there]["位置"], value]})
         missing = [n for n in all_names if n not in pos]
         for n in missing:
             pos[n] = {"位置": None, "状態": "不明", "出どころ": None, "寸法の番号": []}
@@ -404,8 +407,9 @@ def overlay(items: list[dict[str, Any]], shelves: Iterable[dict[str, Any]] = ())
         intersections[key] = {"位置": [round(mx, 1), round(my, 1)], "状態": "確定" if ok else "不明",
                               "差_mm": round(spread, 1), "図": [v[0] for v in seen]}
         if not ok:
-            worst = max(seen, key=lambda v: abs(v[1] - mx) + abs(v[2] - my))
-            off_figures[worst[0]].append(f"{key[0]}×{key[1]}")
+            for number, x, y in seen:
+                if any(max(abs(x - xx), abs(y - yy)) > OVERLAY_TOL_MM for _, xx, yy in seen):
+                    off_figures[number].append(f"{key[0]}×{key[1]}")
     for number, keys in off_figures.items():
         p = figures[number]
         label = f"{by_number[number].get('page') or '頁'} の図 {number}"
