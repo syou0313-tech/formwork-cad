@@ -2286,13 +2286,12 @@
    ],
    "deps": [
     "T-V2-S2",
-    "T-V2-P3",
-    "T-V2-S2-A"
+    "T-V2-P3"
    ],
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S3",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2304,7 +2303,9 @@
    "lane_orig": "trunk",
    "answer": "2026-12-01 18:49 翔さん: C-023: 監査 T-V2-S2-A 指摘 2 は推奨どおり。設計書に 1-4 専用の問いの型と答えの後の検査を足し（D26 は変えない）、前段の修正でその型を使う。手順 (0a) を参照。",
    "queue_file": "06-T-V2-S3.md",
-   "assigned_at": "2026-12-01 18:49:23"
+   "assigned_at": "2026-12-01 18:49:23",
+   "done_at": "2026-12-01 19:25:05",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S3.md／枝 feat/wall-bands の先端 d7c48c442／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S3 → T-V2-S3 は済: commit・測定・門＝進める・設計書 v2.66・S3 の手 10 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "id": "T-V2-S4",
@@ -2331,13 +2332,12 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S3",
-    "T-V2-S3-A"
+    "T-V2-S3"
    ],
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S4",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2346,7 +2346,9 @@
    "prev_audit": [
     "T-V2-S3-A"
    ],
-   "lane_orig": "trunk"
+   "lane_orig": "trunk",
+   "queue_file": "07-T-V2-S4.md",
+   "assigned_at": "2026-12-01 19:25:05"
   },
   {
    "id": "T-V2-S5",
@@ -2373,8 +2375,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S4",
-    "T-V2-S4-A"
+    "T-V2-S4"
    ],
    "conditions": [
     1
@@ -2415,8 +2416,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S5",
-    "T-V2-S5-A"
+    "T-V2-S5"
    ],
    "conditions": [
     1
@@ -2457,8 +2457,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S6",
-    "T-V2-S6-A"
+    "T-V2-S6"
    ],
    "conditions": [
     1
@@ -2499,8 +2498,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S7",
-    "T-V2-S7-A"
+    "T-V2-S7"
    ],
    "conditions": [
     1
@@ -2541,8 +2539,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S8",
-    "T-V2-S8-A"
+    "T-V2-S8"
    ],
    "conditions": [
     1
@@ -2583,8 +2580,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S9",
-    "T-V2-S9-A"
+    "T-V2-S9"
    ],
    "conditions": [
     1
@@ -2625,8 +2621,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S10",
-    "T-V2-S10-A"
+    "T-V2-S10"
    ],
    "conditions": [
     1
@@ -2791,7 +2786,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.2051000000000003,
@@ -2799,7 +2794,9 @@
    "recheck": [
     "T-V2-S2-A"
    ],
-   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）"
+   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
+   "queue_file": "04-T-V2-S3-A.md",
+   "assigned_at": "2026-12-01 19:25:05"
   },
   {
    "id": "T-V2-S4-A",
@@ -3079,8 +3076,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "deps": [
-    "T-V2-S11",
-    "T-V2-S11-A"
+    "T-V2-S11"
    ],
    "conditions": [
     1

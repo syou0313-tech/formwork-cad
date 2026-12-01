@@ -132,3 +132,6 @@
 2026-12-01 18:49:23 ASSIGN T-V2-S3 → formwork-sol（06-T-V2-S3.md）優先 P0
 2026-12-01 18:56:30 ASSIGN T-THIN-REAL → formwork-v2prep（04-T-THIN-REAL.md）優先 P0
 2026-12-01 19:20:05 DONE T-THIN-REAL（formwork-v2prep）報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-THIN-REAL.md／枝 codex/v2-prep の先端 7fc01b7a9
+2026-12-01 19:25:05 DONE T-V2-S3（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S3.md／枝 feat/wall-bands の先端 d7c48c442／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S3 → T-V2-S3 は済: commit・測定・門＝進める・設計書 v2.66・S3 の手 10 個・前の監査の指摘への答えが全部そろっている
+2026-12-01 19:25:05 ASSIGN T-V2-S3-A → formwork-audit（04-T-V2-S3-A.md）優先 P0
+2026-12-01 19:25:05 ASSIGN T-V2-S4 → formwork-sol（07-T-V2-S4.md）優先 P0
