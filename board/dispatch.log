@@ -148,3 +148,5 @@
 2026-12-01 20:29:05 ASSIGN T-V2-S6 → formwork-sol（09-T-V2-S6.md）優先 P0
 2026-12-01 20:30:23 DONE T-V2-P8（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P8.md／枝 codex/ahead1 の先端 a8b43ab35／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P8 → commit a8b43ab35 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 439 passed, 1 warning in 9.67s
 2026-12-01 20:30:23 ASSIGN T-V2-P9 → formwork-ahead1（02-T-V2-P9.md）優先 P0
+2026-12-01 20:40:21 DONE T-V2-P9（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P9.md／枝 codex/ahead1 の先端 e2d0d49ff／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P9 → commit e2d0d49ff は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 474 passed, 1 warning in 11.02s
+2026-12-01 20:40:21 ASSIGN T-V2-P10 → formwork-ahead1（03-T-V2-P10.md）優先 P0
