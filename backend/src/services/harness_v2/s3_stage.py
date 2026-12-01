@@ -14,7 +14,7 @@ from . import s2_levels as levels
 from . import s3_lists as lists
 
 _EXIT = "伏図の符号が全部リストか既定の部材にある"
-_DEFAULT_LEAD = r"特記(?:なき|無き|のない|の無い)|指示(?:なき|無き|のない|の無い)"
+_DEFAULT_LEAD = r"(?:特記|指示|指定)(?:なき|無き|のない|の無い|なし|無し)"
 _NOTE_KIND = {
     "床版": "スラブ",
     "床": "スラブ",
@@ -655,6 +655,7 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols):
     """伏図の符号の一つ一つを紙面に結ぶ。座標は確定した土台からだけ渡す。"""
     known_symbols = dict(known_symbols)
     roles = s1.foundation_inputs(s1_result["pages"])["figures"]
+    page_roles = {p["page"]: p for p in s1_result["pages"]}
     read_pages = s2_result.get("頁の図") or truth["pages"]
     scope = (s2_result.get("範囲") or {}).get("figures", {})
     ready = (s2_result.get("図の土台") or {}).get("渡す図", {})
@@ -663,6 +664,11 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols):
     for page in read_pages:
         p = page["page"]
         raw = raw_by_page.get(p)
+        role_row = page_roles.get(p, {})
+        if not role_row.get("使う", True):
+            continue
+        if role_row.get("役目") in s1.PLAN_ROLES and not page.get("figures"):
+            pending["伏図の役目・階の確かめ待ち"] += 1
         owners = s0.page_owners(raw, page) if raw else None
         for fig in page.get("figures", []):
             number = fig["number"]
@@ -670,6 +676,8 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols):
             if role.get("対象外") or scope.get(number, {}).get("結果") == "範囲外":
                 continue
             if role.get("役目") not in s1.PLAN_ROLES:
+                if not role.get("役目") and role_row.get("役目") in s1.PLAN_ROLES:
+                    pending["伏図の役目・階の確かめ待ち"] += 1
                 continue
             if not role["読む"] or not role["階の対応"]:
                 pending["伏図の役目・階の確かめ待ち"] += 1
@@ -1003,18 +1011,71 @@ def _take_table_answers(finished, answers):
 
 def _scoped_notes(truth, roles, notes):
     available = s1.foundation_inputs(roles["pages"])["figures"]
+    by_page = {r["page"]: r for r in roles["pages"]}
     source_regions = {item["number"]: item for p in truth["pages"] for item in p.get("blocks", [])}
     result = []
     for note in notes:
+        page = re.search(r"p(\d+)$", str(note.get("頁", "")))
+        row = by_page.get(int(page[1]), {}) if page else {}
+        if not row.get("使う", True) or row.get("版の保留"):
+            continue
         number = note.get("図")
         attached = (source_regions.get(number) or {}).get("attached_to")
         target = attached if attached in available else number
         role = available.get(target)
+        if role and role.get("対象外"):
+            continue
         if role and role.get("役目") in s1.PLAN_ROLES:
             result.append({**note, "適用図": target, "棟": role.get("棟")})
         else:
             result.append(note)
     return result
+
+
+def _read_detail_end_lengths(truth, roles, raw_by_page, saved):
+    """詳細図の原文に符号と端部長さの両方がある場合に結び付ける。"""
+    assigned = s1.foundation_inputs(roles["pages"])["figures"]
+    candidates = defaultdict(list)
+    records = []
+    for p in truth["pages"]:
+        raw = raw_by_page.get(p["page"])
+        if not raw:
+            continue
+        for f in p.get("figures", []):
+            owner = assigned.get(f["number"]) or {}
+            if not owner.get("読む") or owner.get("役目") != "詳細図":
+                continue
+            words = s0._words_in(raw.words, f["bbox_pt"])
+            for index, word in enumerate(words, 1):
+                written = lists._norm(word["text"])
+                match = re.fullmatch(
+                    r"((?:F?G|F?B)[0-9]+[A-Z]?)(?:の)?端部(?:の)?長さ[:=]?([0-9]+)(?:MM)?", written
+                )
+                if not match or not int(match[2]):
+                    continue
+                code, length = match[1], int(match[2])
+                number = f"S3-{f['number']}-end-{index}"
+                records.append(
+                    lists._record(
+                        number,
+                        "詳細図の端部長さ",
+                        {"符号": code, "端部の長さ_mm": length, "原文": word["text"]},
+                        "確定",
+                        "文字",
+                        "詳細図に符号と端部長さが明記されている",
+                        f"p{p['page']}",
+                        bbox=word["bbox"],
+                        check="通った",
+                        depends=[f"{owner['記録番号']}-split"],
+                        rules=("D16", "D34"),
+                    )
+                )
+                candidates[code].append((length, number))
+    for row in saved:
+        code = row.get("部材の符号")
+        if code and _positive(row.get("端部の長さ_mm")):
+            candidates[code].append((row["端部の長さ_mm"], row["記録番号"]))
+    return candidates, records
 
 
 def run_stage(
@@ -1035,13 +1096,17 @@ def run_stage(
     max_open=gates.EXIT_MAX_OPEN,
 ):
     """S3 の入口。前段の確定値、図面に実在する符号、人の答えだけを読み取る。"""
-    details = dict(beam_details or {})
-    for row in s2_result.get("標準図の寸法", ()):
-        code = row.get("部材の符号")
-        if code and _positive(row.get("端部の長さ_mm")):
-            details.setdefault(
-                code, {"端部長さ": row["端部の長さ_mm"], "頼った値": [row["記録番号"]]}
-            )
+    details = {symbol: dict(value) for symbol, value in (beam_details or {}).items()}
+    end_lengths, detail_records = _read_detail_end_lengths(
+        truth, s1_result, raw_by_page, s2_result.get("標準図の寸法", ())
+    )
+    for symbol, rows in end_lengths.items():
+        prior = details.setdefault(symbol, {})
+        values = {length for length, _ in rows}
+        if prior.get("端部長さ"):
+            values.add(prior["端部長さ"])
+        prior["端部長さ"] = next(iter(values)) if len(values) == 1 else None
+        prior["頼った値"] = [*prior.get("頼った値", ()), *[number for _, number in rows]]
     finished = lists.run_lists(
         truth, s1_result["pages"], raw_by_page, beam_details=details, answers=answers
     )
@@ -1059,6 +1124,7 @@ def run_stage(
     carried_sections = _compare_shelves(shelves, finished["records"])
     records = [
         *finished["records"],
+        *detail_records,
         *carried_sections,
         *defaults["records"],
         *walls_and_slabs["records"],

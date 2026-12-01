@@ -218,3 +218,52 @@ def test_plan_width_requires_an_unambiguous_pair_of_lines():
     assert stage._measured_width(raw, [0, 0, 150, 100], word, 25) == (250, [0, 1])
     raw.segments.append((25, 55, 100, 55, 0.25, False, "#000"))
     assert stage._measured_width(raw, [0, 0, 150, 100], word, 25) is None
+
+
+def test_written_detail_end_length_reaches_a_list_with_different_sections():
+    raw = page([["符号", "端部", "中央"], ["G1", "300×700", "300×500"]])
+    detail = page([["G1 端部長さ=1200 mm"]], ruled=False, page_number=2)
+    fig = {"number": "S0-detail-p2-f1", "bbox_pt": [0, 0, 400, 200]}
+    truth = {"source_sha256": "d" * 64, "pages": [{"page": 1}, {"page": 2, "figures": [fig]}]}
+    roles = {
+        "pages": [
+            {"page": 1, "役目": "柱・梁・基礎リスト", "図名": "梁リスト"},
+            {
+                "page": 2,
+                "役目": "詳細図",
+                "図": [
+                    {
+                        "number": "detail",
+                        "s0": fig["number"],
+                        "役目": "詳細図",
+                        "役目の状態": "確定",
+                        "読む": True,
+                    },
+                ],
+            },
+        ]
+    }
+    result = stage.run_stage(
+        truth, roles, {}, {1: raw, 2: detail}, beam_details={"G1": {"内法長さ": 5000}}
+    )
+    row = result["断面"][0]
+    assert row["値"]["端部の長さ_mm"] == 1200 and row["値"]["中央の長さ_mm"] == 2600
+    proof = next(r for r in result["records"] if r["対象"] == "詳細図の端部長さ")
+    assert proof["番号"] in row["頼った値"]
+
+
+def test_superseded_note_and_unassigned_plan_figure_are_handled_separately():
+    old = source("特記なきスラブは厚さ180とする。", 頁="p1")
+    truth = {
+        "source_sha256": "j" * 64,
+        "pages": [{"page": 1}, {"page": 2, "figures": [{"number": "p2-f1"}]}],
+    }
+    roles = {
+        "pages": [
+            {"page": 1, "使う": False, "役目": "特記仕様"},
+            {"page": 2, "役目": "床伏図・梁伏図", "役目の状態": "確定"},
+        ]
+    }
+    result = stage.run_stage(truth, roles, {"注記の原文": [old]}, {})
+    assert not result["既定の部材"]
+    assert ("伏図の役目・階の確かめ待ち", 1) in result["gate"]["後で詰める"]
