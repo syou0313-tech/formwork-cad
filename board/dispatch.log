@@ -198,3 +198,9 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-02 00:07:05 DONE T-V2-P7（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-P7.md／枝 codex/ahead1 の先端 21c1bad9d／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-P7 → commit 21c1bad9d は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 806 passed, 7 xfailed, 1 warning in 17.28s
 2026-12-02 00:14:05 ASSIGN T-V2-PRE6A → formwork-ahead1（13-T-V2-PRE6A.md）優先 P0
 2026-12-02 00:14:05 ASSIGN T-V2-PRE6B → formwork-v2prep（12-T-V2-PRE6B.md）優先 P0
+2026-12-02 00:21:02 DONE T-V2-FLOW3（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-FLOW3.md／枝 feat/wall-bands の先端 8a140ae8b／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-FLOW3 → T-V2-FLOW3 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
+2026-12-02 00:21:02 ASSIGN T-V2-AIPORT1-A → formwork-audit（08-T-V2-AIPORT1-A.md）優先 P0
+2026-12-02 00:21:02 ASSIGN T-V2-FLOW2B → formwork-sol（16-T-V2-FLOW2B.md）優先 P0
+2026-12-02 00:23:02 DONE T-V2-PRE6B（formwork-v2prep）報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE6B.md／枝 codex/v2-prep の先端 78f6fd3d9／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE6B → commit 78f6fd3d9 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 699 passed, 40 xfailed, 1 warning in 13.88s
+2026-12-02 00:24:03 ASSIGN T-V2-PRE9 → formwork-v2prep（13-T-V2-PRE9.md）優先 P0
+2026-12-02 00:25:04 DONE T-V2-AIPORT1-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-AIPORT1-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-AIPORT1-A → T-V2-AIPORT1-A は済: 判定 直す（15 件）・指摘 15 件に全部ファイル:行と手の番号
