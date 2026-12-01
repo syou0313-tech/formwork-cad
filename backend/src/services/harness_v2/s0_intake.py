@@ -10,7 +10,7 @@
 | 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い（I5・来なければ手拾い） |
 | 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。キープランの語がある小さな図は塊「キープラン」（読まない・④）。既定は設計の順（① 枠 → ② 図名とすき間・s0_split）。線の図が図名の 2 倍を超える頁は割りすぎで、頁の図の縮尺を保留。結果（成功・仮・割りすぎ）と試した道を形で残す | D25・D56 | 分けられない頁は頁全体を 1 枚の仮（S1 の 1-3 で確かめる） |
 | 0-5 縮尺 | 線の図ごとに寸法線と数字の対の 数字 ÷ 線の長さ。一番多い比を、表記の 1/N と 3% で照らす | D2・D56 | ① 寸法 1 つと表記 ② 表記だけの図は同じ頁で同じ表記の決まった図 ③ 表記も無い図は表題欄の縮尺と同じ頁の決まった図／0-6 |
-| 0-4d 縮尺の要らない図 | 図名・図名の横・頁の表題（表題欄の図名・縮尺の欄）に同義語のデータベースの種類「縮尺不要」の言い回しがあり、図の中に縮尺の表記が無い図に印。0-5 は流し、決まった縮尺は残す。決まらなくても問いにせず、門の分母に入れない | D66・D56・D41 | 図の中に表記がある図は縮尺不要にしない（S1 の 1-3b で役目と照らし直す） |
+| 0-4d 縮尺の要らない図 | 図名・図名の横・頁の表題（表題欄の図名・縮尺の欄）に同義語のデータベースの種類「縮尺不要」の言い回しがあり、図の中に縮尺の表記が無い図に印。0-5 は流し、決まった縮尺は残す。決まらなくても問いにせず、門の分母に入れない | D66・D56・D41 | 図の中に表記がある図（値の読めない 1/5・S=1/ も）は縮尺不要にしない（S1 の 1-3b で役目と照らし直す）。辞書に無い言い回しは人の答えで辞書の確定の行（answer_no_scale）。後の段は測る前に measure_guard（縮尺不要は止めて I1） |
 | 0-6 決まらない図 | 数量に使う図で決まらない図は、すぐ聞かず後回し（決め直す手 2-4b）。0-5 の道（寸法の対・①・②・③）ごとに足りなかった物を付ける。頁ごと・同じ表記ごとの組と問いの案は残す（`scale_question_groups`） | D9・D19・D20・D56・D67・D69 | 2-4b でも決まらない図だけ S2 が組で 1 問（`answer_scale` で閉じる） |
 | 0-11 仮置きの棚 | この段で使わなかった読めた物（文・表の塊の文字と数・縮尺不要の図の文字と寸法の数字と縮尺・後回しの図の比の候補・縮尺の決まった図の使わなかった文字）を「仮置き」の欄つきの記録に。行き先の初めは「未定（使う段で決める）」、後回しの経緯は別の欄 | D67・D69・D71・D16 | 使う段の手が分からない物は空けて置く（8-2b で数える） |
 | 0-門 出口の門 | 数量に使う図の全部が 決まった（比べの記録つき）／後回し（決め直す手と道ごとの理由つき）／人に聞く（問いが実在）のどれか。結果は 進める／仮で進める／進めない（`gates.py`）。進めないのは行き先の無い図・比べの記録の無い確定・印の無い画像だけの頁など上流がずれる時だけで、管理宛ての I6 を出す。割合が低いだけなら仮で進める（後で詰める に原因と数） | D55・D66・D67・D69・D71 | — |
@@ -46,7 +46,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-16"  # 16: 0-4c の分け方は既定で設計の順（① 枠 → ② 図名とすき間 → 頁全体の仮。図の検出 figures.py は選んだ時だけ）・結果（成功／仮／割りすぎ）と試した道を頁と図の「分け方」に形で残す・割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）・図ごとの仮原点（0-8）を図と記録に残す（監査 T-V2-S0c-A 13）。15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-17"  # 17: 0-4d は図の中の縮尺の表記を値が読めない形（1/5・S=1/・縮尺1/?）まで数え、表記があれば縮尺不要にしない（scale_marks）・辞書に無い言い回しは人の答え「縮尺の要らない図」で辞書の確定の行にし育った辞書に書く（answer_no_scale・run_s0.py --synonyms で次の流しに重ねる）・図ごとの測る契約と、縮尺不要の図を測ろうとしたら止めて I1 で聞く measure_guard（監査 T-V2-S0c-A 14）。16: 0-4c の分け方は既定で設計の順（① 枠 → ② 図名とすき間 → 頁全体の仮。図の検出 figures.py は選んだ時だけ）・結果（成功／仮／割りすぎ）と試した道を頁と図の「分け方」に形で残す・割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）・図ごとの仮原点（0-8）を図と記録に残す（監査 T-V2-S0c-A 13）。15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -96,6 +96,11 @@ TEXT_QUERY_TYPE = "Q5"               # 0-3 の ②: 文字の所だけ読む役�
 _DIM = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
 SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：=]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
 SLOPE_WORDS = re.compile(r"勾配")
+# 0-4d の「図の中に縮尺の表記がある」（監査 T-V2-S0c-A 14）: 0-5 の値（SCALE_TEXT・分母 2〜4 桁）より広く、値が読めない表記
+# （分母 1 桁・空・読めない字）も表記とみる。頭（S=・SCALE・縮尺）が付く物は語の中でも、頭の無い物は語の全体が表記の時だけ
+# （「スパンの1/4」のような文の中の分数は表記にしない）
+_SCALE_MARK_HEAD = re.compile(r"(?:S=|SCALE[:：=]?|縮尺[:：=]?)[(（]?1[/:：]([^)）]*)")
+_SCALE_MARK_ALONE = re.compile(r"^[(（]?1[/:：](\d+)[)）]?$")
 _NUM = r"-?\d+(?:\.\d+)?(?:e-?\d+)?"
 
 
@@ -808,6 +813,28 @@ def notation_values(words: list[dict[str, Any]], page_paper: str | None, page_lo
     return list(found.values())
 
 
+def scale_marks(words: Iterable[dict[str, Any]], title: str | None = None) -> list[dict[str, Any]]:
+    """0-4d（D66・監査 T-V2-S0c-A 14）: 図の中（と図名）の縮尺の表記。値が読めない表記（1/5・S=1/・縮尺1/?）も入れる。
+    値を読めた＝0-5 が使う形（分母 2〜4 桁）。勾配（「勾配1/100」）は表記にしない。縮尺不要の印は、これが 1 つでもある図に付けない"""
+    found: dict[str, dict[str, Any]] = {}
+    texts = [str(w.get("text") or "") for w in words] + ([str(title)] if title else [])
+    for raw_text in texts:
+        text = unicodedata.normalize("NFKC", raw_text).replace(" ", "").replace("　", "").upper()
+        if not text:
+            continue
+        hits = [(m.start(), m.group(0), m.group(1)) for m in _SCALE_MARK_HEAD.finditer(text)]
+        if not hits and (m := _SCALE_MARK_ALONE.match(text)):
+            hits = [(0, m.group(0), m.group(1))]
+        for start, mark, rest in hits:
+            if SLOPE_WORDS.search(text[max(0, start - 6):start]):
+                continue
+            digits = re.match(r"\d+", rest or "")
+            denominator = int(digits.group(0)) if digits else None
+            readable = bool(SCALE_TEXT.search(mark) and denominator and 10 <= denominator <= 9999)
+            found.setdefault(mark, {"text": mark, "値を読めた": readable, "分母": denominator})
+    return list(found.values())
+
+
 def original_paper_of(words: list[dict[str, Any]], page_paper: str | None) -> str | None:
     """図枠に書かれた、頁と違う紙の名前（「A1：1/200 A3：1/400」の A1）。いちばん多い物"""
     from collections import Counter
@@ -1173,7 +1200,10 @@ def defer_groups(figures: list[dict[str, Any]], base: str, page_label: str) -> l
                     "問いの案": ask, "候補": candidates,
                     "聞く時": ("S1 の 1-3b で数量に使う図に戻り、S2 の 2-4b でも決まらなかった時だけ" if restored
                              else "S2 の 2-4b でも決まらなかった時だけ"),
-                    "縮尺不要から戻した時だけ": restored}
+                    "縮尺不要から戻した時だけ": restored,
+                    # 縮尺の数のほかの答え（0-4d の ②・D41）: 辞書に無い言い回しの模式図は、人が「縮尺の要らない図」と答えると
+                    # その言い回しが辞書の確定の行になる（answer_no_scale）
+                    "ほかの答え": [NO_SCALE_ANSWER]}
             plans.append(plan)
             for f in members:
                 plan_of(f)["組"] = plan["組"]
@@ -1369,7 +1399,8 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
                 keyword, where = m.group(0).upper(), box_of
                 break
         out.append({**entry, "number": f"{number_prefix}-f{index}", "pairs": mine, "notes": own, "title_words": title_words,
-                    "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own], "keyplan_word": keyword,
+                    "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own],
+                    "scale_marks": scale_marks(own_words, figure.get("title")), "keyplan_word": keyword,
                     "keyplan_at": [round(v, 2) for v in (where or box)], "所属の保留": held})
     # 0-4c の ④（D25）: キープラン（頁の一番大きい線の図の KEYPLAN_AREA_SHARE 未満の小さな図で、図名か中の文字に
     # キープランの語がある）は読む図から外し、塊「キープラン」として一番近い図に付ける（縮尺を求めない・問いにしない）。
@@ -1585,14 +1616,163 @@ def no_scale_mark(figure: dict[str, Any], title_block: dict[str, Any], rows: lis
         if row is None:
             continue
         hit = {"言い回し": row["言い回し"], "当たった所": where, "文字": text}
-        if figure.get("own_notes"):
-            return {**hit, "縮尺不要": False,
+        # 図の中の表記は、値が読めない形（1/5・S=1/）も数える（監査 T-V2-S0c-A 14・0-4d の ②）
+        shown = list(dict.fromkeys([n["text"] for n in figure.get("own_notes") or []]
+                                   + [m["text"] for m in figure.get("scale_marks") or []]))
+        if shown:
+            unread = [m["text"] for m in figure.get("scale_marks") or [] if not m.get("値を読めた")]
+            return {**hit, "縮尺不要": False, "表記": shown,
                     "理由": f"{where}「{text}」に「{row['言い回し']}」があるが、図の中に縮尺の表記"
-                            f"（{'・'.join(n['text'] for n in figure['own_notes'])}）がある（縮尺不要にせず 0-5 に回す）"}
+                            f"（{'・'.join(shown)}）がある（縮尺不要にせず 0-5 に回す"
+                            + (f"。値の読めない表記 {'・'.join(unread)} も表記に数えた" if unread else "") + "）"}
         return {**hit, "縮尺不要": True,
                 "理由": f"{where}「{text}」に縮尺の要らない図の言い回し「{row['言い回し']}」があり、図の中に縮尺の表記が無い"
                         "（D66。決まらなくても問いにせず、出口の門の分母に入れない。S1 の 1-3b で役目と照らし直す）"}
     return None
+
+
+NO_SCALE_ANSWER = "縮尺の要らない図（図名の言い回しを打ち込む・I4・辞書の確定の行になる）"
+MEASURE_INPUT = "I1"                 # inputs.json: 数を打ち込む（縮尺不要の図から長さを測ろうとした時・0-4d）
+MEASURE_KIND = "縮尺不要の図の長さ"
+
+
+def measure_contract(figure: dict[str, Any]) -> dict[str, Any]:
+    """0-4d の契約（D66・監査 T-V2-S0c-A 14）: この図から長さを測ってよいか。後の段は測る前に measure_guard を呼ぶ"""
+    if (figure.get("no_scale") or {}).get("縮尺不要"):
+        return {"測る": "止める", "打ち込む型": MEASURE_INPUT, "呼ぶ物": "s0_intake.measure_guard",
+                "理由": "縮尺の要らない図（D66）。長さを測らず、止めて人に数を打ち込んでもらう（中の文字は読む）"}
+    if figure.get("state") == "確定":
+        return {"測る": "測る", "打ち込む型": None, "呼ぶ物": "s0_intake.measure_guard", "理由": "縮尺が確定した図"}
+    return {"測る": "仮", "打ち込む型": None, "呼ぶ物": "s0_intake.measure_guard",
+            "理由": "縮尺が決まっていない図（後回し・2-4b で決め直す）。測った長さは仮"}
+
+
+def measure_guard(figure: dict[str, Any], step: str, target: str) -> dict[str, Any] | None:
+    """0-4d の契約（D66・監査 T-V2-S0c-A 14）: 後の段（step）がこの図から長さ（target）を測る前に呼ぶ。縮尺不要の図は
+    測らずに止め、I1（数を打ち込む）の問いを返す（呼んだ側は問いを足し、その値を測った長さで埋めない）。測ってよければ None。
+    候補は図に書いてある数の文字（寸法の数字）"""
+    mark = figure.get("no_scale") or {}
+    if not mark.get("縮尺不要"):
+        return None
+    number = figure.get("number")
+    title = f"「{figure['title']}」" if figure.get("title") else ""
+    q = question(f"Q-{number}-measure-{step}", MEASURE_KIND, f"図 {number}{title}",
+                 f"図 {number}{title}は縮尺の要らない図（{mark.get('言い回し')}）なので、{target}を測らずに止めました。"
+                 f"{target}の数を打ち込んでください（書いてある寸法の数字が候補）",
+                 f"0-4d（D66）: 縮尺の要らない図から長さを測らない。{step} が {target}を求めた",
+                 candidates=numbers_in((figure.get("data") or {}).get("texts") or []), stops=f"図 {number} の {target}")
+    q.update({"打ち込む型": MEASURE_INPUT, "手": step})
+    return q
+
+
+def learn_no_scale_phrase(db: list[dict[str, Any]], phrase: str, who: str, source: str,
+                          day: str | None = None) -> dict[str, Any]:
+    """0-4d の ②（D41・監査 T-V2-S0c-A 14）: 人の答え（縮尺の要らない図）の言い回しを、辞書の種類「縮尺不要」の確定の行にする。
+    同じ言い回しの行があれば確定にし（前の状態は履歴）、無ければ足す。その行を返す"""
+    from src.services.harness_v2 import s1_page_roles as s1
+
+    today = day or datetime.now(timezone.utc).date().isoformat()
+    key = s1.norm(phrase)
+    for row in db:
+        if row.get("種類") == NO_SCALE_KIND and s1.norm(row["言い回し"]) == key:
+            if row.get("状態") != "確定":
+                row.setdefault("履歴", []).append({k: row[k] for k in ("状態", "確かめた人", "日付") if k in row})
+                row.update({"状態": "確定", "確かめた人": who, "日付": today, "出どころの案件": source})
+            return row
+    row = {"言い回し": phrase.strip(), "照らし方": "含む", "役目": NO_SCALE_KIND, "種類": NO_SCALE_KIND, "状態": "確定",
+           "出どころの案件": source, "確かめた人": who, "日付": today}
+    db.append(row)
+    return row
+
+
+def answer_no_scale(result: dict[str, Any], question_number: str, phrase: str, who: str,
+                    synonyms_path: Path | None = None, out_dir: Path | None = None, day: str | None = None) -> dict[str, Any]:
+    """0-6 の縮尺の問いへの「縮尺の要らない図」の答え（0-4d の ②・D41・D66・監査 T-V2-S0c-A 14）。辞書に無い言い回しで
+    後回しになった図に縮尺不要の印を付け（数量に使わない・門の分母から外す・測る契約は止める）、打ち込まれた言い回しを
+    辞書の確定の行にして育った辞書（synonyms_path・次の流しは置き場の辞書に merge_synonyms で重ねて no_scale_db に渡す）に書く。
+    言い回しは、問いの図の図名・図名の横・頁の表題のどれかに含まれる物だけ（次の流しで当たらない行を作らない）。門を数え直し、
+    唯一の正を保存し直してから問いを閉じる。答えられない時は何も変えない（KeyError／ValueError）"""
+    from src.services.harness_v2 import s1_page_roles as s1
+
+    q = next((x for x in result["questions"] if x["番号"] == question_number), None)
+    if q is None or q["種類"] != "縮尺":
+        raise KeyError(f"縮尺の問いが無い: {question_number}")
+    if q["状態"] == "閉じた":
+        return result
+    key = s1.norm(phrase).upper()
+    if not key:
+        raise ValueError("言い回しが空（縮尺の要らない図の言い回しを打ち込む）")
+    numbers = set(q.get("図") or [question_number[len("Q-"):-len("-scale")]])
+    truth = result.get("truth") or {}
+    targets = [(page, figure) for page in truth.get("pages", []) for figure in page.get("figures", [])
+               if figure["number"] in numbers]
+    if not targets:
+        raise ValueError(f"問い {question_number} の図が唯一の正に無い（答えを閉じない）")
+    for page, figure in targets:
+        places = [figure.get("title"), "".join(str(t) for t in figure.get("title_words") or []),
+                  "".join(str(t) for t in (page.get("title_block") or {}).get("図名の語") or [])]
+        if not any(key in s1.norm(p).upper() for p in places if p):
+            raise ValueError(f"言い回し「{phrase}」が図 {figure['number']} の図名・図名の横・頁の表題に無い"
+                             "（辞書に入れても次の流しで当たらない）")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    source = f"人の答え（問い {question_number}・0-4d の ②）"
+    mark = {"言い回し": phrase.strip(), "当たった所": "人の答え", "文字": phrase.strip(), "縮尺不要": True, "問い": question_number,
+            "理由": f"人が縮尺の要らない図と答えた（問い {question_number}）。言い回し「{phrase.strip()}」を辞書の確定の行にした"
+                    "（D41・D66。決まらなくても問いにせず、出口の門の分母に入れない）"}
+    # 1) 辞書（育った辞書のファイル）を先に書く。書けなければ何も変えない
+    db = s1.load_synonyms(synonyms_path) if synonyms_path is not None and Path(synonyms_path).exists() else []
+    row = learn_no_scale_phrase(db, phrase, who, source, day)
+    new_truth = copy.deepcopy(truth)
+    befores: dict[str, dict[str, Any]] = {}
+    for page in new_truth["pages"]:
+        for figure in page.get("figures", []):
+            if figure["number"] in numbers:
+                befores[figure["number"]] = {"deferred": figure.get("deferred"), "数量に使う": figure.get("数量に使う", True)}
+                figure.update({"no_scale": dict(mark), "数量に使う": False, "deferred": None, "question": question_number,
+                               "答え": {"問い": question_number, "縮尺不要": True, "言い回し": phrase.strip(), "時刻": now,
+                                       "前の後回し": (figure.get("deferred") or {}).get("決め直す手")}})
+                figure["測る契約"] = measure_contract(figure)
+    closed = {**q, "状態": "閉じた", "答え": f"縮尺の要らない図（言い回し「{phrase.strip()}」）"}
+    gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]])
+    gate = {k: gate_all[k] for k in (truth.get("gate") or gate_all) if k in gate_all}
+    new_truth["gate"] = gate
+    directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)
+    saved = save_truth(new_truth, directory) if directory is not None else None
+    if synonyms_path is not None:
+        s1.save_synonyms(db, Path(synonyms_path))
+    # 2) 全部そろった後で元の result に入れ、最後に問いを閉じる
+    truth.clear()
+    truth.update(new_truth)
+    result["truth"] = truth
+    for record in result["records"]:
+        if record.get("番号") in {f"{n}-scale" for n in numbers}:
+            record["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
+            record.update({"値": {"縮尺不要": True, "言い回し": phrase.strip()}, "状態": "確定", "出どころ": "人",
+                           "理由": mark["理由"], "確かめ": "通った"})
+    summary = result.get("summary")
+    if summary is not None:
+        summary["gate"] = gate
+        for number, before in befores.items():
+            if before["数量に使う"]:
+                summary["no_scale"] = summary.get("no_scale", 0) + 1
+                phrases = summary.setdefault("no_scale_phrases", {})
+                phrases[phrase.strip()] = phrases.get(phrase.strip(), 0) + 1
+            if before["deferred"]:
+                summary["deferred"] = max(summary.get("deferred", 0) - 1, 0)
+    sha = truth.get("source_sha256") or ""
+    for record in result["records"]:
+        if record.get("番号") == f"S0-{sha[:12]}-gate":
+            record["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
+            record.update({"値": gate, "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"),
+                           "理由": gate["理由"] + f"（問い {question_number} の答えの後に数え直した）",
+                           "確かめ": "通らない" if gate["門"] == gates.STOP else "通った"})
+        if saved is not None and record.get("番号") == f"S0-{sha[:12]}-truth":
+            record["値"] = saved
+    if saved is not None:
+        result["saved"] = saved
+    result.setdefault("learned_synonyms", []).append(dict(row))
+    q.update({"状態": "閉じた", "答え": closed["答え"]})
+    return result
 
 
 def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: list[dict[str, Any]]) -> dict[str, str]:
@@ -2040,7 +2220,10 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                 "own_notes": figure["own_notes"], "keyplan_suspect": figure.get("keyplan_suspect"),
                                 "notes_from": figure.get("notes_from"), "所属の保留": figure.get("所属の保留", 0),
                                 "no_scale": figure.get("no_scale"), "deferred": figure.get("deferred"),
-                                "数量に使う": not (figure.get("no_scale") or {}).get("縮尺不要")}
+                                "数量に使う": not (figure.get("no_scale") or {}).get("縮尺不要"),
+                                "scale_marks": figure.get("scale_marks") or [], "title_words": figure.get("title_words") or []}
+                # 0-4d の契約（監査 T-V2-S0c-A 14）: 後の段は図から長さを測る前に measure_guard を呼ぶ（縮尺不要は止めて I1）
+                figure_truth["測る契約"] = measure_contract(figure_truth)
                 mark = figure.get("no_scale")
                 if mark:
                     if mark["縮尺不要"]:

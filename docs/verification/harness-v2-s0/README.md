@@ -74,7 +74,7 @@
 
 | 手 | 作り | 試験 |
 |---|---|---|
-| 0-4d 縮尺の要らない図 | `no_scale_rows`（同義語のデータベース `s1_synonyms.json` の種類「縮尺不要」・状態「確定」の行。言い回しはコードに書かない）・`no_scale_mark`（図名・図名の横・頁の表題〈表題欄の図名〉・表題欄の縮尺の欄で照らす。図の中に縮尺の表記がある図は縮尺不要にしない）。0-5 は流した後に印を付ける（決まった縮尺は残す）。記録 `<図>-noscale`（仮・1-3b で照らし直す） | `test_no_scale_figures_are_marked_by_the_phrase_database_and_keep_their_scale`・`test_no_scale_is_not_given_to_figures_with_their_own_scale_and_reads_the_page_title` |
+| 0-4d 縮尺の要らない図 | `no_scale_rows`（同義語のデータベース `s1_synonyms.json` の種類「縮尺不要」・状態「確定」の行。言い回しはコードに書かない）・`no_scale_mark`（図名・図名の横・頁の表題〈表題欄の図名〉・表題欄の縮尺の欄で照らす。図の中に縮尺の表記がある図は縮尺不要にしない）。0-5 は流した後に印を付ける（決まった縮尺は残す）。記録 `<図>-noscale`（仮・1-3b で照らし直す） | `test_no_scale_figures_are_marked_by_the_phrase_database_and_keep_their_scale`・`test_no_scale_is_not_given_to_figures_with_their_own_scale_and_reads_the_page_title`。版 17（監査 T-V2-S0c-A 14）: 図の中の表記は値の読めない形（1/5・S=1/・縮尺1/?）まで `scale_marks` で数え、あれば縮尺不要にしない・辞書に無い言い回しは人の答え `answer_no_scale` で育った辞書の確定の行（`run_s0.py --synonyms`）・図ごとの `測る契約` と `measure_guard`（縮尺不要は止めて I1） |
 | 0-6 後回し | 数量に使う図で決まらない図は問いにせず `deferred`（決め直す手 `2-4b 通り芯間の寸法`・`defer_reasons` で 0-5 の道 寸法の対・①・②・③ ごとの足りなかった物）。頁ごと・同じ表記ごとの組と問いの案は `deferred_groups`（2-4b でも決まらない時に S2 が聞く）。記録 `<図>-scale` は案があれば仮 | `test_deferred_figures_carry_a_reason_for_every_route`・`test_run_document_defers_instead_of_asking_and_shelves_what_it_did_not_use` |
 | 0-11 仮置きの棚 | `shelf_items`（文・表の塊の文字と数・縮尺不要の図の文字と寸法の数字と縮尺〈使う手 2-11c〉・後回しの図の比の候補〈使う手 2-4b〉）を「仮置き」の欄つきの記録 `<番号>-shelf` に。`shelf_check`（読めた物＝線の図と塊の全部が、使ったか棚か） | 同上 |
 | 0-門 | `exit_gate`: 分母は数量に使う図（縮尺不要を外す）。止めるのは行き先の無い図（後回しでも道ごとの理由が欠ければ数える）・印の無い画像の頁だけ。割合・後回し・人に聞くは数えて出す | `test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowhere_to_go` |

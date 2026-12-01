@@ -1508,3 +1508,94 @@ def test_figure_detection_is_used_only_when_chosen(tmp_path):
     page = result["truth"]["pages"][0]
     assert page["split"]["分け方"] == "図の検出" and page["split"]["試した道"] == [{"道": "図の検出", "領域": 1}]
     assert page["figures"][0]["分け方"]["道"] == "図の検出" and page["figures"][0]["分け方"]["分けられた"] is True
+
+
+# ---------------------------------------------------------------- 監査 T-V2-S0c-A 14（0-4d・D41・D66）
+@pytest.mark.parametrize("note", ["1/5", "S=1/5", "(1/5)", "S=1/", "縮尺1/?", "SCALE1:2"])
+def test_no_scale_is_not_given_when_the_figure_has_a_scale_mark_even_if_its_value_is_not_read(note):
+    # 0-4d の ②: 言い回しが当たっても、図の中に縮尺の表記があれば（分母が 1 桁・値が読めない形でも）縮尺不要にしない
+    raw, figures = _no_scale_page(first_note=note)
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert e["scale_marks"] and e["no_scale"]["縮尺不要"] is False and "0-5 に回す" in e["no_scale"]["理由"]
+
+
+@pytest.mark.parametrize("text", ["スパンの1/4", "L/5", "D13@200", "S=なし"])
+def test_words_that_are_not_scale_marks_do_not_keep_the_figure(text):
+    raw, figures = _no_scale_page(first_note=text)
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert not e["scale_marks"] and e["no_scale"]["縮尺不要"] is True
+
+
+def test_scale_marks_tell_whether_the_value_was_read():
+    marks = s0.scale_marks([{"text": "S=1/50"}, {"text": "1/5"}, {"text": "S=1/"}, {"text": "勾配1/100"}])
+    by_text = {m["text"]: m for m in marks}
+    assert by_text["S=1/50"]["値を読めた"] is True and by_text["S=1/50"]["分母"] == 50
+    assert by_text["1/5"]["値を読めた"] is False and by_text["1/5"]["分母"] == 5
+    assert by_text["S=1/"]["値を読めた"] is False and by_text["S=1/"]["分母"] is None
+    assert not any("100" in t for t in by_text)                          # 勾配は縮尺の表記にしない
+
+
+def _undecided_no_phrase_result(tmp_path):
+    """言い回しが辞書に無い模式図（後回し・0-6）の 1 図の結果"""
+    sha = "cd" * 32
+    plan = {"決め直す手": s0.DEFER_STEP, "道ごとの理由": {r: "足りない" for r in s0.ROUTES}, "組": "Q-S0-x-p1-scale-g1"}
+    fig = {"number": "S0-x-p1-f1", "bbox_pt": [0, 0, 10, 10], "title": "配筋要領図(1)", "state": "不明", "mm_per_pt": None,
+           "数量に使う": True, "deferred": plan, "no_scale": None, "question": None, "own_notes": [], "scale_marks": [],
+           "data": {"lines": [], "fills": [], "texts": [{"text": "40"}, {"text": "かぶり"}]}, "data_unit": "紙の上の mm"}
+    truth = {"version": s0.VERSION, "source_sha256": sha,
+             "pages": [{"page": 1, "kind": "cad_pdf", "figures": [fig], "blocks": [], "title_block": {"図名の語": []}}]}
+    truth["gate"] = s0.exit_gate(truth["pages"])
+    saved = s0.save_truth(truth, tmp_path)
+    q = s0.question("Q-S0-x-p1-scale-g1", "縮尺", "図 1", "縮尺を教えてください", "後回し", figures=["S0-x-p1-f1"])
+    records = [s0.make_record("S0-x-p1-f1-scale", "図 1 の縮尺", None, "不明", "線", ["D2"], "後回し", page="a.pdf#p1"),
+               s0.make_record(f"S0-{sha[:12]}-gate", "門", truth["gate"], "仮", "線", ["D55"], "門", page="ファイル全体")]
+    summary = {"deferred": 1, "no_scale": 0, "no_scale_phrases": {}, "gate": truth["gate"]}
+    return {"questions": [q], "records": records, "truth": truth, "saved": saved, "summary": summary}
+
+
+def test_answer_no_scale_marks_the_figure_and_writes_the_phrase_to_the_grown_dictionary(tmp_path):
+    # 0-4d の ②: 辞書に無い言い回しの模式図は 0-5〜0-6 に回り、人の答え（縮尺の要らない図）がその言い回しを辞書の確定の行にする
+    result = _undecided_no_phrase_result(tmp_path)
+    assert result["truth"]["gate"]["後回し"] == 1
+    grown = tmp_path / "grown.json"
+    s0.answer_no_scale(result, "Q-S0-x-p1-scale-g1", "配筋要領図", "積算者A", synonyms_path=grown, day="2026-12-01")
+    figure = result["truth"]["pages"][0]["figures"][0]
+    assert figure["no_scale"]["縮尺不要"] is True and figure["no_scale"]["当たった所"] == "人の答え"
+    assert figure["数量に使う"] is False and figure["deferred"] is None
+    assert figure["測る契約"]["測る"] == "止める"
+    assert result["truth"]["gate"]["後回し"] == 0 and result["truth"]["gate"]["縮尺不要"] == 1
+    assert result["questions"][0]["状態"] == "閉じた" and "縮尺の要らない図" in result["questions"][0]["答え"]
+    scale = next(r for r in result["records"] if r["番号"] == "S0-x-p1-f1-scale")
+    assert scale["出どころ"] == "人" and scale["差し替え"]["前の状態"] == "不明"
+    assert s0.load_truth(Path(result["saved"]["path"]))["pages"][0]["figures"][0]["数量に使う"] is False
+    # 次の流し: 育った辞書を置き場の辞書に重ねると、同じ言い回しの図に 0-4d で印が付く
+    from src.services.harness_v2 import s1_page_roles as s1
+
+    rows = s0.no_scale_rows(s1.merge_synonyms(s1.load_synonyms(), s1.load_synonyms(grown)))
+    row = next(r for r in rows if r["言い回し"] == "配筋要領図")
+    assert row["状態"] == "確定" and row["確かめた人"] == "積算者A" and "Q-S0-x-p1-scale-g1" in row["出どころの案件"]
+    mark = s0.no_scale_mark({"title": "配筋要領図(2)", "own_notes": [], "scale_marks": []}, {}, rows)
+    assert mark and mark["縮尺不要"] is True
+
+
+def test_answer_no_scale_refuses_a_phrase_that_would_not_match_next_time(tmp_path):
+    result = _undecided_no_phrase_result(tmp_path)
+    with pytest.raises(ValueError):
+        s0.answer_no_scale(result, "Q-S0-x-p1-scale-g1", "梁伏図", "積算者A", synonyms_path=tmp_path / "g.json")
+    with pytest.raises(ValueError):
+        s0.answer_no_scale(result, "Q-S0-x-p1-scale-g1", " ", "積算者A", synonyms_path=tmp_path / "g.json")
+    assert result["questions"][0]["状態"] == "開いている" and not (tmp_path / "g.json").exists()
+
+
+def test_measure_guard_stops_on_a_no_scale_figure_and_asks_with_i1():
+    # 0-4d: 後の段が縮尺不要の図から長さを測ろうとしたら、測らずに止めて人に聞く（I1）
+    figure = {"number": "S0-x-p1-f5", "title": "配筋標準図", "state": "確定",
+              "no_scale": {"縮尺不要": True, "言い回し": "標準図"},
+              "data": {"texts": [{"text": "40"}, {"text": "かぶり"}, {"text": "1,500"}]}}
+    q = s0.measure_guard(figure, "2-4b", "通り芯間の長さ")
+    assert q["打ち込む型"] == "I1" and q["手"] == "2-4b" and q["状態"] == "開いている"
+    assert "標準図" in q["問い"] and q["候補"] == ["40", "1,500"]
+    assert s0.measure_guard({"number": "f", "state": "確定", "no_scale": None}, "2-4b", "長さ") is None
+    assert s0.measure_guard({"number": "f", "state": "確定", "no_scale": {"縮尺不要": False}}, "2-4b", "長さ") is None

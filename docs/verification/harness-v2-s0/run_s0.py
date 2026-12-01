@@ -1,7 +1,7 @@
 """読取のハーネス v2 の S0 を図面に流し、図ごとの縮尺と決まらなかった図の数を出す（板 T-V2-S0 の (3)・AI なし）。
 
 使い方（使い捨ての容器の中・網なし）:
-  python3 run_s0.py [--split 図の検出] <出力の置き場> <名札>=<PDF> [<名札>=<PDF> ...]
+  python3 run_s0.py [--split 図の検出] [--synonyms <育った辞書>] <出力の置き場> <名札>=<PDF> [<名札>=<PDF> ...]
 出力: <置き場>/<名札>/summary.json（数）・questions.json（人への問い）・records.jsonl（D16 の記録）・
       s0-truth-*.json.gz（唯一の正）。正解（期待値）は読まない。
 """
@@ -21,6 +21,12 @@ def main() -> int:
         i = args.index("--split")
         splitter = args[i + 1]
         del args[i:i + 2]
+    options = {}
+    if "--synonyms" in args:                   # 育った辞書（人が確かめた言い回し・answer_no_scale が書く）を置き場の辞書に重ねて
+        i = args.index("--synonyms")           # 0-4d の言い回しに使う（D41・監査 T-V2-S0c-A 14）
+        from src.services.harness_v2 import s1_page_roles as s1
+        options["no_scale_db"] = s1.merge_synonyms(s1.load_synonyms(), s1.load_synonyms(Path(args[i + 1])))
+        del args[i:i + 2]
     out = Path(args[0])
     items = [item.split("=", 1) for item in args[1:]]
     contents = [(label, Path(path).name, Path(path).read_bytes()) for label, path in items]
@@ -29,7 +35,7 @@ def main() -> int:
     dirs = [out / label for label, _name, _content in contents]
     for target in dirs:
         target.mkdir(parents=True, exist_ok=True)
-    ran = s0.run_inputs([(name, content) for _label, name, content in contents], out_dirs=dirs, splitter=splitter)
+    ran = s0.run_inputs([(name, content) for _label, name, content in contents], out_dirs=dirs, splitter=splitter, **options)
     rows = []
     for (label, name, _content), target, item in zip(contents, dirs, ran["items"]):
         result = item["result"]
