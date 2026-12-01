@@ -2484,7 +2484,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S7",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2495,7 +2495,9 @@
    ],
    "lane_orig": "trunk",
    "queue_file": "22-T-V2-S7.md",
-   "assigned_at": "2026-12-02 05:45:01"
+   "assigned_at": "2026-12-02 05:45:01",
+   "done_at": "2026-12-02 06:35:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S7.md／枝 feat/wall-bands の先端 07a51b765／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S7 → T-V2-S7 は済: commit・測定・門＝進める・設計書 v2.66・S7 の手 6 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "id": "T-V2-S8",
@@ -2967,7 +2969,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.20518,
@@ -2975,7 +2977,9 @@
    "recheck": [
     "T-V2-S6-A"
    ],
-   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）"
+   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
+   "queue_file": "15-T-V2-S7-A.md",
+   "assigned_at": "2026-12-02 06:35:01"
   },
   {
    "id": "T-V2-S8-A",
