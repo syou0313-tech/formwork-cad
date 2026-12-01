@@ -3768,38 +3768,38 @@
   },
   {
    "id": "T-V2-REAL1",
-   "lane": "formwork-sol",
+   "lane": "formwork-ahead1",
    "priority": "P0",
-   "order": 2.205105,
-   "branch": "feat/wall-bands",
-   "deps": [
-    "T-V2-AIPORT1"
-   ],
+   "order": 0.6,
+   "branch": "codex/ahead1",
+   "deps": [],
    "lane_orig": "trunk",
-   "approval": "翔さんの承認が要る: 実際の AI を呼ぶ（柱 1 本・見込み 約 0.3 米ドル・上限 5 米ドル）。イエローハットの図の画像が外部（Anthropic の API）へ送られる",
-   "title": "柱 1 本を実際の AI で、図面の受付から帳票の 1 行まで流す（承認の後・上限 5 米ドル）",
+   "title": "柱 1 本を実際の AI で、図面の受付から帳票の 1 行まで流す（翔さんの承認済み・合計 5 米ドルまで・イエローハットの基礎伏図 1 頁）",
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。システムが作るのは「どこで・どの条件で AI を呼ぶか・それが正常に動くか・答えの受け取り・記録・人への問い・帳票までの流れ」。図面を読むのは AI の仕事で、AI の答えの正当さは後でプロンプトとハーネスの作り込みで上げる。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書どおりに作り、設計書は変えない）。 翔さんが承認した「柱 1 本の道を実際の図面で帳票まで通しきる」の、実際の AI での確かめ。AI を呼ぶ口が正常に動くか（送る・受け取る・確かめる・記録する・帳票に出る）を、実際の呼び出しで確かめる。**この作業に限り、翔さんの承認により実際の AI を呼んでよい（上限 5 米ドル・イエローハットの柱 1 本だけ）。** 公開環境には触らない。API の鍵は本体の backend/.env.anthropic を読み込むだけ（表示しない・写さない・commit しない）。",
    "steps": [
-    "(1) 通し役の報告（~/reports/autorun/formwork-cad/lanes/v2prep/T-THIN-REAL.md の「実際の AI を使う場合の入口」）を読み、実送信に要る確認入力（選んだ柱について原図と照らした入力・確かめた人と対象つき）を作る",
-    "(2) 上限 5 米ドルを指定して、柱 1 本を実際の AI で 1 回流す（失敗が 2 回続いたら止めて報告に書く）",
-    "(3) 報告に書く: 型ごとの呼んだ回数・実額・返った答えが after.json どおりに記録に入ったか・人への問いになった数・帳票の 1 行（面積）・図面の寸法からの手計算（製品のコードを使わない）との差・プロンプトを直す候補（ai-questions.md にも 1 行ずつ）",
-    "済んだら報告の 1 行目に「済: 実際の AI x 回・実額 y 米ドル・帳票の 1 行 出た／出ない（止まった所）」"
+    "(承認) 翔さんが 2026-12-01 に承認した: 柱 1 本を実際の AI（Anthropic の API）で流す。合計 5 米ドルまで。外へ送ってよい原図はイエローハットの基礎伏図（1 頁）だけ。この作業票に限り、常設の指示の「実際の AI は呼ばない」「費用の出る実際の AI で止まる」より、この承認を優先する。範囲の外（別の頁・別の案件の図面・上限の引き上げ）が要る時は、送らずに報告へ書く（LANE-STATUS: blocked にしない。できた所までで済にする）",
+    "(0) 準備: 作業ツリーで git merge codex/v2-prep を行う（柱 1 本の道 thin_path・column_replay・question_flow と、使い方 docs/verification/harness-v2-thin-real/README.md が入る）。git diff --name-status feat/wall-bands...HEAD が A だけである事を確かめる。読む: その README と、通し役の報告 ~/reports/autorun/formwork-cad/lanes/v2prep/T-THIN-REAL.md",
+    "(1) 確認入力を作る: docs/verification/harness-v2-thin-real/real/yellowhat-column-1.json（新しいファイル）。前の細い道と同じ柱（1 頁目の図 5・保存された文字一覧の 289 番・0 始まり）を使う。受付の保存は ~/.claude/autorun/state/formwork/logs/v2s0e/out0/yh/（s0-truth-*.json.gz と records.jsonl）、頁と図の役目の保存は ~/.claude/autorun/state/formwork/logs/v2s0e/out/yh/。値は原図（/tmp/formwork-sol-s2-20261201/A.source が指す 基礎伏図.pdf）と保存記録を照らして入れる。by は「開発用の代役（Codex・翔さんは未確認）」。simulated・mock_answers は入れない。原図の 1 頁に無い値（階高・断面など）は、同じ置き場にある同じ案件の図面を手元で読んで入れてよい（手元で読むだけで、外へは送らない）。見つからない値は作り話で埋めず空にして、その問いが人への問いになる事を受け入れる。正解の数量（答えの棚の答え）は開かない",
+    "(2) 入力の確かめ（何も送らない・何度流してもよい）: python3 ~/.claude/autorun/board/real_ai_run.py T-V2-REAL1 --check-only --intake <受付の gz> --roles <役目の保存先> --scenario <確認入力> --pdf <原図> --out ~/reports/autorun/formwork-cad/real-ai/T-V2-REAL1-<時刻>。出力の「止まった手」が入力の不備（例: 0-9）でなく、最初に AI へ聞く所になるまで、確認入力を直す",
+    "(3) 実際の AI を流す: 同じ命令から --check-only を外して 1 回流す。行が出ずに止まり、確認入力の直しで先へ進むと分かった時だけもう 1 回（合計 3 回まで・合計 5 米ドルまでは道具が数えて止める）。鍵は道具が読むので、自分では backend/.env.anthropic を開かない・表示しない・コピーしない。この道具のほかの方法で実際の AI を呼ばない。別の原図（--supplement を含む）は道具が断る",
+    "(4) 報告に書く: 型ごとの呼んだ回数・実額・返った答えが記録に入った数（出力先の trace.json の「記録」「AIへの問い」「人への問い」を数える）・人への問いになった数と理由・帳票の 1 行（面積）が出たか（出ない時は止まった手と、何が足りないか）・行が出た時は図面の寸法からの手計算（製品のコードを使わない）との差・実際の AI で確かめられた型と、別の頁が要るので確かめられなかった型・プロンプトを直す候補（~/reports/autorun/formwork-cad/ai-questions.md にも 1 行ずつ）・コードを直す所（ファイル:行。直すのは別の作業）",
+    "(5) commit するのは新しいファイルだけ（確認入力と、実行の記録の要約 docs/verification/harness-v2-thin-real/real/README.md）。trace.json は repo に入れない（出力先に残る）。v2 の試験の全部が通る事を確かめる",
+    "済んだら報告の 1 行目に「済: commit <番号>（codex/ahead1）」、2 行目に「実際の AI x 回・実額 y 米ドル・帳票の 1 行 出た／出ない（止まった手）・人への問い n」"
    ],
-   "done_criteria": "柱 1 本が実際の AI で帳票の 1 行まで流れたか、止まった所と原因が報告にある。実額が上限の内",
-   "verify": "報告の 1 行目",
+   "done_criteria": "実際の AI を 1 回以上呼び、返った答えが記録に入り、帳票の 1 行が出たか・出ない時はどの手で何が足りずに止まったかが報告にある。台帳に実行の行がある。v2 の試験の全部が通る。既にあるファイルの変更が 0",
+   "verify": "板の確かめ realcheck: 台帳に実行の行・呼び出し 1 回以上・実額が分かっている・出力先に trace.json・aheadcheck（報告の commit・新しいファイルだけ・v2 の試験の全部）",
    "files": [
-    "backend/src/services/harness_v2/**（作業の枝 feat/wall-bands・読取のハーネス v2 の実装）",
-    "backend/tests/test_harness_v2_*.py（v2 の試験）",
-    "docs/verification/harness-v2-*/**（v2 の検証の記録）",
-    "HANDOFF.md（現在地と項目）",
-    "AGENTS.md（T-CLEAN1 の時だけ）",
-    "docs/history/**（T-CLEAN1 の時だけ）"
+    "docs/verification/harness-v2-thin-real/real/**"
    ],
    "conditions": [
     1
    ],
-   "status": "ready",
-   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）"
+   "status": "assigned",
+   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
+   "approved": "2026-12-01 翔さん「進めて下さい。」（柱 1 本・合計 5 米ドルまで・外へ送る原図はイエローハットの基礎伏図 1 頁だけ・Anthropic の API）。記録 ~/.claude/autorun/state/formwork/real-ai-approval.json",
+   "check": "bash ~/.claude/autorun/board/realcheck.sh T-V2-REAL1",
+   "queue_file": "05-T-V2-REAL1.md",
+   "assigned_at": "2026-12-01 21:49:04"
   },
   {
    "id": "T-V2-FIX1",
