@@ -332,3 +332,24 @@ def test_audit_two_unlabelled_spans_sharing_one_line_require_confirmation():
     rows, questions = stage._pieces(job, candidates, [], [], [], [], {})
     assert len(questions) == 2 and {r["状態"] for r in rows} == {"仮"}
     assert [r["値"]["競合するスパン"] for r in rows] == [["b"], ["a"]]
+
+
+def test_audit_recomputes_a_confirmed_spans_lengths_from_its_own_lines():
+    row = stage.record("broken", "梁のスパン", {
+        "線の端_mm": [[(0, 0), (100, 0)], [(0, 10), (100, 10)]],
+        "幅_mm": 10, "内法の長さ_mm": 180,
+    }, "確定", "線", "線を結んだ", "p1", depends=["raw"])
+    gate, facts = stage.exit_gate([], [], [row], {})
+    assert gate["門"] == gates.STOP
+    assert facts[0]["数字"] == "180" and facts[0]["頼った値"] == ["raw"]
+
+
+def test_audit_propagates_along_adjacent_spans_without_crossing_conflicting_labels():
+    rail = [line(0, 45, 100, 45), line(0, 55, 100, 55)]
+    pillars = [{"番号": f"support-{x}", "bbox_mm": [x - 1, 40, x + 1, 60]} for x in (20, 40, 60, 80)]
+    spans = geom.find_spans(rail, {}, pillars)
+    assert len(spans) == 5
+    matched, _ = stage._adjacent_matches({"番号": "p"}, spans, [(spans[0], "G1", "a"), (spans[-1], "G2", "b")])
+    assert matched[spans[1]["番号"]]["符号"] == "G1"
+    assert matched[spans[3]["番号"]]["符号"] == "G2"
+    assert spans[2]["番号"] not in matched
