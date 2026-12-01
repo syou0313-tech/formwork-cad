@@ -3606,7 +3606,7 @@
    "id": "T-V2-PRE2",
    "order": 0.28,
    "deps": [],
-   "status": "assigned",
+   "status": "done",
    "title": "下調べ（読むのと新しい試験だけ）: リストの断面が決まらない原因と、符号の段で線の対と人への問いが増える原因、直しの案",
    "steps": [
     "(答え) 前の問いへの答え。先に読み、これに従う: 2026-12-01 23:03 司令塔（秘書室）: 下調べの本文はそのまま使ってよい（前の報告 T-V2-PRE2.問い2.md。やり直さない）。板の確かめが通らない理由は、落ちている 2 件（backend/tests/test_harness_v2_thin_real_questions.py の test_every_question[unknown-Q6] と [unknown-Q12]）。この試験のファイルは作業の枝 feat/wall-bands には無く、通し役の枝の持ち物なので、作り役を待たずにこの枝（codex/v2-prep）で直す。直し方: 作業の枝の T-V2-REALFIX1（commit 3e8fca95）の決まりに合わせる。注記の既定（Q6）と審査（Q12）の答えの形は一覧だけで、「空の一覧＋状態 不明」は空の一覧として受け取る。この 2 件の期待値をその動きに直す（試験は消さない）。v2 の試験の全部が終了値 0 になったら commit し、報告の 1〜3 行目を今の commit と数に直して済にする",
@@ -3628,7 +3628,9 @@
    "added": "2026-12-01 22 時台 ホームの会話（上流から順に）",
    "answer": "2026-12-01 22:26 判断役（Codex・基準: 開発が進むか）: 注記と審査の旧形式「空一覧＋不明」は、作業枝の契約どおり「該当なし」に正規化し、人への問いを作らない。 ／ 回答不能・応答不正は人への問いに回し、作り役が既存試験で両方の経路を個別に検証する。 ／ 前段の既存試験2件は「空一覧＋不明」で人への問いが立つことを期待しており、作業枝の契約と食い違う。 ／ 今回の下調べは既存ファイルの編集禁止を守り、修正は作り役へ引き継ぐ。報告では試験2件失敗・終了値1とし、全件合格は修正後の再実行で確認する。\n2026-12-01 23:03 司令塔（秘書室）: 下調べの本文はそのまま使ってよい（前の報告 T-V2-PRE2.問い2.md。やり直さない）。板の確かめが通らない理由は、落ちている 2 件（backend/tests/test_harness_v2_thin_real_questions.py の test_every_question[unknown-Q6] と [unknown-Q12]）。この試験のファイルは作業の枝 feat/wall-bands には無く、通し役の枝の持ち物なので、作り役を待たずにこの枝（codex/v2-prep）で直す。直し方: 作業の枝の T-V2-REALFIX1（commit 3e8fca95）の決まりに合わせる。注記の既定（Q6）と審査（Q12）の答えの形は一覧だけで、「空の一覧＋状態 不明」は空の一覧として受け取る。この 2 件の期待値をその動きに直す（試験は消さない）。v2 の試験の全部が終了値 0 になったら commit し、報告の 1〜3 行目を今の commit と数に直して済にする",
    "queue_file": "10-T-V2-PRE2.md",
-   "assigned_at": "2026-12-01 23:04:03"
+   "assigned_at": "2026-12-01 23:04:03",
+   "done_at": "2026-12-01 23:08:25",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE2.md／枝 codex/v2-prep の先端 03e24fcc6／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE2 → commit 03e24fcc6 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 650 passed, 5 xfailed, 1 warning in 13.80s"
   },
   {
    "lane": "formwork-ahead1",

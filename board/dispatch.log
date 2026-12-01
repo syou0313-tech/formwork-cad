@@ -186,3 +186,4 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-01 23:01:02 DONE T-V2-PRE3（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE3.md／枝 codex/ahead1 の先端 01c1332da／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE3 → commit 01c1332da は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 721 passed, 7 xfailed, 1 warning in 13.28s
 2026-12-01 23:04:03 ASSIGN T-V2-PRE2 → formwork-v2prep（10-T-V2-PRE2.md）優先 P0
 2026-12-01 23:05:04 ASSIGN T-V2-PRE4 → formwork-ahead1（11-T-V2-PRE4.md）優先 P0
+2026-12-01 23:08:25 DONE T-V2-PRE2（formwork-v2prep）報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE2.md／枝 codex/v2-prep の先端 03e24fcc6／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE2 → commit 03e24fcc6 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 650 passed, 5 xfailed, 1 warning in 13.80s
