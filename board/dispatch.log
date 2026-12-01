@@ -180,3 +180,6 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-01 22:33:04 QUESTION T-V2-PRE3（formwork-ahead1）問いで止まった。翔さんか秘書室の答えが要る
 2026-12-01 22:35:03 ASSIGN T-V2-PRE3 → formwork-ahead1（09-T-V2-PRE3.md）優先 P0
 2026-12-01 22:38:04 QUESTION T-V2-PRE3（formwork-ahead1）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-01 22:57:03 DONE T-V2-FLOW1（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-FLOW1.md／枝 feat/wall-bands の先端 a07a2a1fc／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-FLOW1 → T-V2-FLOW1 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
+2026-12-01 22:57:03 ASSIGN T-V2-FLOW2 → formwork-sol（13-T-V2-FLOW2.md）優先 P0
+2026-12-01 22:59:04 ASSIGN T-V2-PRE3 → formwork-ahead1（10-T-V2-PRE3.md）優先 P0
