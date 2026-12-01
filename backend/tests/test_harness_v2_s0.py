@@ -1296,3 +1296,110 @@ def test_scan_page_svg_finds_images_placed_with_use_from_defs(tmp_path):
 </svg>""", encoding="utf-8")
     raw = s0.scan_page_svg(svg, 1)
     assert raw.images == [(10.0, 5.0, 50.0, 35.0)]
+
+
+# ---------------------------------------------------------------- 0-3 取り出しの欠け（監査 T-V2-S0c-A 12）
+SVG_RAW = """<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 100">
+<defs><g id="glyph-0-1"><path d="M 0 0 L 1 1"/></g></defs>
+<path d="M 10 10 C 10 20 20 30 30 30" stroke="#000" stroke-width="0.5" fill="none"/>
+<path d="M 40 40 L 60 40 L 60 60 Z" fill="rgb(100%, 100%, 100%)" stroke="none"/>
+<path d="M 70 70 A 5 5 0 0 1 80 80" stroke="#000" fill="none"/>
+<use xlink:href="#glyph-0-1" x="100" y="20"/>
+<use xlink:href="#glyph-0-1" x="105" y="20"/>
+<use xlink:href="#other" x="150" y="50"/>
+</svg>"""
+
+
+def test_scan_keeps_curve_control_points_white_fills_glyphs_and_what_it_cannot_read(tmp_path):
+    path = tmp_path / "p.svg"
+    path.write_text(SVG_RAW, encoding="utf-8")
+    raw = s0.scan_page_svg(path, 1)
+    # 曲線は弦（10,10→30,30 の直線）にせず、制御点のまま残す
+    assert raw.curves == [((10.0, 10.0), (10.0, 20.0), (20.0, 30.0), (30.0, 30.0), 0.5, False, "#000")]
+    assert not any(s[:4] == (10.0, 10.0, 30.0, 30.0) for s in raw.segments)
+    # 白の塗りは捨てずに分ける（塗りの図形には入れない）
+    assert raw.masks and raw.masks[0][0] == (40.0, 40.0, 60.0, 60.0) and not raw.fills
+    # 字形の置き場（文字の向きを字の並びで決める）
+    assert raw.glyphs == [(100.0, 20.0), (105.0, 20.0)]
+    # 読めない命令（A）と、貼る先が分からない use は、位置と理由つきで残す
+    kinds = [x["要素"] for x in raw.skipped]
+    assert any("A" in k for k in kinds) and any(k.startswith("use") for k in kinds)
+    assert all(x["理由"] for x in raw.skipped)
+    arc = next(x for x in raw.skipped if "A" in x["要素"])
+    assert arc["位置_pt"] is not None
+
+
+def test_word_direction_comes_from_the_glyph_order_not_the_box():
+    # 「11」は細い 2 字で、箱は縦長（幅 7・高さ 10）。箱の縦横では縦書きと取り違えるが、字は横に並ぶ
+    words = [{"text": "11", "bbox_2d": [0.1, 0.1, 0.107, 0.12]}]
+    size = (1000.0, 500.0)
+    glyphs = [(100.5, 59.0), (104.0, 59.0)]
+    out = s0.words_in_pt(words, size, glyphs)
+    assert out[0]["dir"] == "h" and out[0]["dir_source"] == s0.DIR_FROM_GLYPHS
+    rotated = s0.words_in_pt([{"text": "1,800", "bbox_2d": [0.3, 0.1, 0.38, 0.12]}], size,
+                             [(310.0, 60.0), (310.0, 56.0), (310.0, 52.0)])
+    assert rotated[0]["dir"] == "v" and rotated[0]["dir_source"] == s0.DIR_FROM_GLYPHS
+    alone = s0.words_in_pt(words, size)              # 字の並びが無い時だけ箱で推し、出どころを残す
+    assert alone[0]["dir_source"] == s0.DIR_FROM_BOX
+
+
+def _lines_only_page(pdf, page, size):
+    pdf.setLineWidth(0.5)
+    for i in range(6):
+        pdf.line(100, 100 + 60 * i, 900, 100 + 60 * i)
+        pdf.line(100 + 160 * i, 100, 100 + 160 * i, 400)
+    pdf.circle(500, 600, 30)
+
+
+def test_page_without_text_data_goes_to_a_typed_query_then_an_i4_question(tmp_path):
+    content = _pdf(_lines_only_page)
+    result = s0.run_document("lines.pdf", content, out_dir=tmp_path)
+    page = result["truth"]["pages"][0]
+    assert page["counts"]["words"] == 0 and page["counts"]["curves"] > 0
+    query = result["ai_queries"][0]
+    assert query["型"] == "Q5" and query["手"] == "0-3" and query["状態"] == "送っていない"
+    assert set(query["答えの形"]) == {"見えた文字", "根拠"}
+    q = next(q for q in result["questions"] if q["種類"] == s0.TEXT_KIND)
+    assert q["打ち込む型"] == "I4" and q["手"] == "0-3" and q["状態"] == "開いている"
+    assert page["text_route"] == {"状態": "人に聞く", "照会": query["番号"], "問い": q["番号"], "打ち込む型": "I4"}
+    record = next(r for r in result["records"] if r["問いの番号"] == q["番号"])
+    assert record["状態"] == "不明" and record["値"] == "不明"          # 空の値は 0-10 の ② で「不明」
+    assert result["summary"]["ai_calls"] == 0
+    with pytest.raises(ValueError):
+        s0.answer_text(result, q["番号"], "  ")              # 空の答えは受けない（問いは開いたまま）
+    assert q["状態"] == "開いている"
+    answer = s0.answer_text(result, q["番号"], "基礎伏図 S=1:100")
+    assert q["状態"] == "閉じた"
+    record = next(r for r in result["records"] if r["問いの番号"] == q["番号"])
+    assert record["状態"] == "確定" and record["出どころ"] == "人" and record["値"] == "基礎伏図 S=1:100"
+    saved = s0.load_truth(Path(result["saved"]["path"]))
+    assert saved["pages"][0]["text_route"]["状態"] == "人が打ち込んだ"
+    again = s0.run_document("lines.pdf", content, out_dir=tmp_path / "again", page_answers=[answer])
+    assert not [q for q in again["questions"] if q["種類"] == s0.TEXT_KIND]
+    assert any(r["状態"] == "確定" and r["出どころ"] == "人" for r in again["records"] if r["番号"].endswith("-text"))
+
+
+def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(tmp_path):
+    content = _pdf(_lines_only_page)
+    seen = []
+
+    def reader(query):
+        seen.append(query)
+        return {"見えた文字": "1階伏図", "根拠": "左下の題"}
+    result = s0.run_document("lines.pdf", content, out_dir=tmp_path, text_reader=reader)
+    assert len(seen) == 1 and seen[0]["型"] == "Q5" and result["summary"]["ai_calls"] == 1
+    assert not [q for q in result["questions"] if q["種類"] == s0.TEXT_KIND]
+    record = next(r for r in result["records"] if r["番号"].endswith("-text"))
+    assert record["状態"] == "仮" and record["出どころ"] == "AI" and record["値"] == "1階伏図"
+    assert record["AI の答え"]["根拠"] == "左下の題"
+    broken = s0.run_document("lines.pdf", content, out_dir=tmp_path / "b",
+                             text_reader=lambda query: {"見えた文字": "", "根拠": ""})
+    q = next(q for q in broken["questions"] if q["種類"] == s0.TEXT_KIND)
+    assert q["打ち込む型"] == "I4" and broken["ai_queries"][0]["状態"] == "答えが使えない"
+
+    def failing(query):
+        raise RuntimeError("down")
+    failed = s0.run_document("lines.pdf", content, out_dir=tmp_path / "c", text_reader=failing)
+    assert [q for q in failed["questions"] if q["種類"] == s0.TEXT_KIND]
+    assert "down" in failed["ai_queries"][0]["失敗"]

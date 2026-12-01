@@ -5,7 +5,7 @@
 |---|---|---|---|
 | 0-1 受付 | 入力の一式を 1 度で（`run_inputs`）、ファイルごとの指紋（sha256）・頁数・頁の紙の大きさ（mm）を頁の台帳へ。同じ指紋は 1 つに | D3・D16 | 頁数の読めないファイルは壊れた印と差し替えの問い（I5）／止めて人に聞く |
 | 0-2 種類 | 頁ごとに ① CAD から出した PDF ② JWW ③ 画像だけ（線が 1 本も無い・読まない） | D22 | 線と画像が混ざる頁は線の部分だけ本線、画像の部分は 0-4（位置と問い）・画像に掛かる文字は保留 |
-| 0-3 取り出し | 線（端・太さ・線の種類・色）・塗りの形・文字（中身・位置・向き・大きさ） | D1・D22 | 文字の取れない頁は印（文字を読む AI の型 Q5 は S0 では呼ばない） |
+| 0-3 取り出し | 線（端・太さ・線の種類・色）・曲線（制御点のまま）・塗りの形・白の塗り・文字（中身・位置・字の並びで決めた向き・大きさ）・取り出せない要素の位置と理由 | D1・D22 | 文字の取れない頁は Q5 の型の照会（読む口 text_reader があれば送る）→ 答えが無ければ I4 の問い（answer_text で確定） |
 | 0-4 画像だけ | 読まない。CAD の PDF を頼む問い（I5）と差し替え待ちの印。来れば 0-1 を通り直す（`answer_replacement`） | D22・D20・D59 | 来なければ「手拾いにする」（`answer_hand_pick`・D50 の証明の 4 欄） |
 | 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い（I5・来なければ手拾い） |
 | 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。キープランの語がある小さな図は塊「キープラン」（読まない・④）。線の図が図名の 2 倍を超える頁は割りすぎの恐れ | D25・D56 | 分けられない頁は頁全体を 1 枚（S1 の 1-3 で確かめる） |
@@ -46,7 +46,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-14"  # 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-15"  # 15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -85,6 +85,9 @@ HAND_PICK_PROOF = ("場所", "手", "試した道", "問いと答え")   # D50 �
 REPLACE_INPUT = "I5"                # inputs.json: ファイルを差し替える（置く欄と「手拾いにする」・受付 0-1 を通り直す）
 REPLACE_KINDS = {"壊れたファイル": "0-1", "JWW": "0-4b", "画像だけの頁": "0-4", "画像の部分": "0-4"}   # 差し替えの問いの種類と手
 WAITING = "差し替え待ち"            # 読まない頁・ファイルの初めの状態（来れば 0-1 から通り直す・来なければ手拾い）
+TEXT_INPUT = "I4"                   # inputs.json: 文字を打ち込む（0-3 の ③・文字のデータが無い頁）
+TEXT_KIND = "文字の無い頁"            # 0-3 の問いの種類
+TEXT_QUERY_TYPE = "Q5"               # 0-3 の ②: 文字の所だけ読む役（設計書「Q5 と同じ型」・答えは Q5 の 見えた文字・根拠）
 
 _DIM = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
 SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：=]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
@@ -169,7 +172,26 @@ def question(number: str, kind: str, target: str, ask: str, reason: str, candida
     if kind in REPLACE_KINDS:
         out.update({"打ち込む型": REPLACE_INPUT, "手": REPLACE_KINDS[kind], "差し替える物": dict(where or {}),
                     "答え方": "差し替えのファイルを置く（受付 0-1 を通り直す）か「手拾いにする」"})
+    if kind == TEXT_KIND:
+        out.update({"打ち込む型": TEXT_INPUT, "手": "0-3", "差し替える物": dict(where or {}),
+                    "答え方": "頁に見える文字（図名・縮尺・通り芯の名前・寸法の数字など）を打ち込む（answer_text）"})
     return out
+
+
+def text_query(base: str, page_label: str, size: tuple[float, float]) -> dict[str, Any]:
+    """0-3 の ②（監査 T-V2-S0c-A 12）: 線は取れたが文字のデータが無い頁を、文字の所だけ読む役に渡す型つきの照会。
+    型は設計書どおり Q5 と同じ（見せる物は切り出し・答えは Q5 の 見えた文字 と 根拠。幅・せいは使わない）。
+    S0 の既定は送らない（読む口 text_reader を渡した時だけ送る）。答えが無ければ I4 の問い（0-3 の ③）"""
+    return {"番号": f"AQ-{base}-text", "段": STAGE, "手": "0-3", "型": TEXT_QUERY_TYPE, "役": "読む役",
+            "見せる物": {"頁": page_label, "切り出し_pt": [0.0, 0.0, round(size[0], 2), round(size[1], 2)]},
+            "問い": "この切り出しの文字は線で描かれています。書かれている文字を、見えたとおりに答えてください。",
+            "答えの形": {"見えた文字": "str", "根拠": "str"}, "状態": "送っていない", "答え": None}
+
+
+def text_answer_ok(answer: Any) -> bool:
+    """読む役の答えが Q5 の形（見えた文字が空でない文字列・根拠がある）か"""
+    return (isinstance(answer, dict) and isinstance(answer.get("見えた文字"), str) and answer["見えた文字"].strip() != ""
+            and bool(answer.get("根拠")))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -342,8 +364,15 @@ class PageRaw:
     segments: list[tuple[float, float, float, float, float, bool, str]] = field(default_factory=list)
     fills: list[tuple[tuple[float, float, float, float], str, list[tuple[float, float]]]] = field(default_factory=list)
     images: list[tuple[float, float, float, float]] = field(default_factory=list)
-    words: list[dict[str, Any]] = field(default_factory=list)   # {"text", "bbox": [pt], "dir": h|v, "size": pt}
+    words: list[dict[str, Any]] = field(default_factory=list)   # {"text", "bbox": [pt], "dir": h|v, "size": pt, "dir_source"}
     error: str | None = None
+    # 監査 T-V2-S0c-A 12: 曲線は弦にせず制御点のまま（始点・制御点 2 つ・終点・太さ・破線・色）、白の塗りは捨てずに
+    # 「白の塗り」（消しの面の恐れ）、字形の置き場（文字の向きを字の並びで決める）、取り出せない要素は位置と理由
+    curves: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float], float, bool, str]] = \
+        field(default_factory=list)
+    masks: list[tuple[tuple[float, float, float, float], str, list[tuple[float, float]]]] = field(default_factory=list)
+    glyphs: list[tuple[float, float]] = field(default_factory=list)
+    skipped: list[dict[str, Any]] = field(default_factory=list)
 
     def image_share(self) -> float:
         area = self.size[0] * self.size[1]
@@ -380,10 +409,12 @@ def _is_white(color: str) -> bool:
     return len(parts) == 3 and all(float(v) >= 95.0 for v in parts)
 
 
-def _path_points(d: str, m: tuple[float, ...]) -> list[tuple[str, tuple[float, float]]]:
-    """path の d を (命令, 点) の並びにする（曲線は端点だけ。Z は始点に戻る）"""
-    tokens = re.findall(r"[MLCZ]|" + _NUM, d)
-    out: list[tuple[str, tuple[float, float]]] = []
+def _path_points(d: str, m: tuple[float, ...]) -> tuple[list[tuple[str, tuple[float, float], tuple[Any, ...]]], list[str]]:
+    """path の d を (命令, 終点, 曲線の制御点) の並びにする（Z は始点に戻る）。曲線 C は制御点 2 つを捨てない（監査
+    T-V2-S0c-A 12: 弦に置き換えない）。読めない命令（M・L・C・Z 以外・数の足りない命令）は捨てずに 2 つ目の戻り値に残す"""
+    tokens = re.findall(r"[A-Za-z]|" + _NUM, d)
+    out: list[tuple[str, tuple[float, float], tuple[Any, ...]]] = []
+    unknown: list[str] = []
     i, start = 0, None
     while i < len(tokens):
         token = tokens[i]
@@ -391,18 +422,22 @@ def _path_points(d: str, m: tuple[float, ...]) -> list[tuple[str, tuple[float, f
             point = _apply(m, float(tokens[i + 1]), float(tokens[i + 2]))
             if token == "M":
                 start = point
-            out.append((token, point))
+            out.append((token, point, ()))
             i += 3
         elif token == "C" and i + 6 < len(tokens):
-            out.append(("C", _apply(m, float(tokens[i + 5]), float(tokens[i + 6]))))
+            c1 = _apply(m, float(tokens[i + 1]), float(tokens[i + 2]))
+            c2 = _apply(m, float(tokens[i + 3]), float(tokens[i + 4]))
+            out.append(("C", _apply(m, float(tokens[i + 5]), float(tokens[i + 6])), (c1, c2)))
             i += 7
         elif token == "Z":
             if start is not None:
-                out.append(("Z", start))
+                out.append(("Z", start, ()))
             i += 1
         else:
+            if token.isalpha() or not unknown or unknown[-1] != "数":
+                unknown.append(token if token.isalpha() else "数")
             i += 1
-    return out
+    return out, unknown
 
 
 def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
@@ -439,21 +474,34 @@ def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
                     add_image(stack[-1], x, y, w, h)
             elif tag == "use" and not in_defs:
                 href = element.attrib.get("{http://www.w3.org/1999/xlink}href") or element.attrib.get("href") or ""
+                ux, uy = float(element.attrib.get("x") or 0), float(element.attrib.get("y") or 0)
                 if href.startswith("#") and href[1:] in image_defs:
-                    ux, uy = float(element.attrib.get("x") or 0), float(element.attrib.get("y") or 0)
                     add_image(_compose(stack[-1], (1.0, 0.0, 0.0, 1.0, ux, uy)), *image_defs[href[1:]])
+                elif href.startswith("#glyph"):
+                    raw.glyphs.append(_apply(stack[-1], ux, uy))   # 字形の置き場（文字の向きを字の並びで決める）
+                else:
+                    raw.skipped.append({"要素": f"use {href[:40]}", "位置_pt": [round(ux, 2), round(uy, 2)],
+                                        "理由": "貼る先が画像でも字形でもない（取り出す処理が無い）"})
             elif tag == "path" and not in_defs:
                 m = stack[-1]
-                points = _path_points(element.attrib.get("d", ""), m)
+                points, unknown = _path_points(element.attrib.get("d", ""), m)
                 fill = element.attrib.get("fill", "none")
                 stroke = element.attrib.get("stroke", "none")
-                if fill not in ("none", "") and not _is_white(fill) and len(points) >= 3:
+                if unknown:
+                    ends = [p for _c, p, _k in points]
+                    raw.skipped.append({"要素": "path の命令 " + "・".join(sorted(set(unknown))),
+                                        "位置_pt": ([round(min(p[0] for p in ends), 2), round(min(p[1] for p in ends), 2),
+                                                    round(max(p[0] for p in ends), 2), round(max(p[1] for p in ends), 2)]
+                                                   if ends else None),
+                                        "理由": "M・L・C・Z 以外の命令は読めない（その命令の線は取り出していない）"})
+                if fill not in ("none", "") and len(points) >= 3:
+                    target = raw.masks if _is_white(fill) else raw.fills   # 白の塗りは捨てずに分ける（消しの面の恐れ）
                     shape: list[tuple[float, float]] = []
-                    for command, point in points + [("M", (0.0, 0.0))]:
+                    for command, point, _controls in points + [("M", (0.0, 0.0), ())]:
                         if command == "M" and shape:
                             if len(shape) >= 3:
                                 xs, ys = [p[0] for p in shape], [p[1] for p in shape]
-                                raw.fills.append(((min(xs), min(ys), max(xs), max(ys)), fill, shape))
+                                target.append(((min(xs), min(ys), max(xs), max(ys)), fill, shape))
                             shape = []
                         shape.append(point)
                 if stroke not in ("none", ""):
@@ -462,12 +510,16 @@ def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
                     dash = dash_stack[-1]
                     dashed = bool(dash) and dash != "none"
                     previous = None
-                    for command, point in points:
-                        if command != "M" and previous is not None and point != previous:
+                    for command, point, controls in points:
+                        if command == "C" and previous is not None:
+                            raw.curves.append((previous, controls[0], controls[1], point, width, dashed, stroke))
+                        elif command != "M" and previous is not None and point != previous:
                             raw.segments.append((previous[0], previous[1], point[0], point[1], width, dashed, stroke))
                         previous = point
-                    if len(raw.segments) > MAX_SEGMENTS:
+                    if len(raw.segments) + len(raw.curves) > MAX_SEGMENTS:
                         raise S0PageError(f"頁の線が {MAX_SEGMENTS:,} 本を超える")
+            elif not in_defs and tag in ("text", "pattern", "mask", "foreignObject"):
+                raw.skipped.append({"要素": tag, "位置_pt": None, "理由": f"{tag} を取り出す処理が無い"})
         else:
             if tag == "defs":
                 in_defs -= 1
@@ -481,14 +533,45 @@ class S0PageError(Exception):
     """1 頁の取り出しの失敗（その頁だけ止めて理由を残す）"""
 
 
-def word_direction(bbox: list[float], text: str) -> str:
-    """文字の向き（h 横書き・v 縦書き）。2 文字以上で高さが幅より大きい語を縦書きとみる"""
+GLYPH_CELL_PT = 20.0                 # 字形の置き場を引く升の大きさ（pt）
+GLYPH_MARGIN_PT = 0.5                # 語の箱から少しはみ出す字形の置き場も拾う（pt）
+DIR_FROM_GLYPHS = "字形の並び"       # 語の中の字形の置き場の並び（PDF の描画のデータ）で決めた向き
+DIR_FROM_BOX = "箱の縦横（推定）"    # 字形が 1 つ以下で並びが無い語だけ、箱の縦横から推す
+
+
+def word_direction(bbox: list[float], text: str, glyphs: Iterable[tuple[float, float]] = ()) -> tuple[str, str]:
+    """文字の向き（h 横書き・v 縦書きか 90 度回した字）と、その出どころ。語の箱の中の字形の置き場が 2 つ以上あれば、
+    並びの伸びる向き（PDF の描画のデータ）で決める（監査 T-V2-S0c-A 12: 箱の縦横だけから推さない）。
+    字形が 1 つ以下の語だけ、2 文字以上で高さが幅より大きい語を縦とみる（出どころは「推定」）"""
+    points = list(glyphs)
+    if len(points) >= 2:
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        return ("v" if (max(ys) - min(ys)) > (max(xs) - min(xs)) else "h"), DIR_FROM_GLYPHS
     width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    return "v" if len(text) >= 2 and height > width * 1.2 else "h"
+    return ("v" if len(text) >= 2 and height > width * 1.2 else "h"), DIR_FROM_BOX
 
 
-def words_in_pt(words: list[dict[str, Any]], size: tuple[float, float]) -> list[dict[str, Any]]:
-    """取込と同じ形の語（頁に対する割合の bbox_2d）を pt の bbox と向き・大きさにする"""
+def _glyph_index(glyphs: Iterable[tuple[float, float]]) -> dict[tuple[int, int], list[tuple[float, float]]]:
+    index: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for x, y in glyphs:
+        index.setdefault((int(x // GLYPH_CELL_PT), int(y // GLYPH_CELL_PT)), []).append((x, y))
+    return index
+
+
+def _glyphs_in(index: dict[tuple[int, int], list[tuple[float, float]]], bbox: list[float]) -> list[tuple[float, float]]:
+    x0, y0, x1, y1 = bbox[0] - GLYPH_MARGIN_PT, bbox[1] - GLYPH_MARGIN_PT, bbox[2] + GLYPH_MARGIN_PT, bbox[3] + GLYPH_MARGIN_PT
+    out = []
+    for cx in range(int(x0 // GLYPH_CELL_PT), int(x1 // GLYPH_CELL_PT) + 1):
+        for cy in range(int(y0 // GLYPH_CELL_PT), int(y1 // GLYPH_CELL_PT) + 1):
+            out.extend(p for p in index.get((cx, cy), ()) if x0 <= p[0] <= x1 and y0 <= p[1] <= y1)
+    return out
+
+
+def words_in_pt(words: list[dict[str, Any]], size: tuple[float, float],
+                glyphs: Iterable[tuple[float, float]] = ()) -> list[dict[str, Any]]:
+    """取込と同じ形の語（頁に対する割合の bbox_2d）を pt の bbox と向き・大きさにする。glyphs（scan_page_svg の字形の
+    置き場）があれば、向きは語の中の字の並びで決める（dir_source に出どころ）"""
+    index = _glyph_index(glyphs)
     out = []
     for word in words:
         box = word.get("bbox_2d")
@@ -496,8 +579,8 @@ def words_in_pt(words: list[dict[str, Any]], size: tuple[float, float]) -> list[
         if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
             continue
         bbox = [box[0] * size[0], box[1] * size[1], box[2] * size[0], box[3] * size[1]]
-        direction = word_direction(bbox, text)
-        out.append({"text": text, "bbox": bbox, "dir": direction,
+        direction, source = word_direction(bbox, text, _glyphs_in(index, bbox) if index else ())
+        out.append({"text": text, "bbox": bbox, "dir": direction, "dir_source": source,
                     "size": (bbox[3] - bbox[1]) if direction == "h" else (bbox[2] - bbox[0])})
     return out
 
@@ -521,7 +604,7 @@ def extract_pages(content: bytes, pages: Iterable[int], words_by_page: dict[int,
                 raw = PageRaw(page=page, size=(0.0, 0.0), error=f"頁の線を取り出せない（{exc}）")
             finally:
                 target.unlink(missing_ok=True)
-            raw.words = words_in_pt(words_by_page.get(page) or [], raw.size) if raw.size[0] else []
+            raw.words = words_in_pt(words_by_page.get(page) or [], raw.size, raw.glyphs) if raw.size[0] else []
             out[page] = raw
     return out
 
@@ -881,7 +964,7 @@ def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_pe
         return box is None or (box[0] <= x <= box[2] and box[1] <= y <= box[3])
 
     def keep(kind: str, i: int, x: float, y: float) -> bool:
-        if owners is not None:
+        if owners is not None and kind in owners:
             return owners[kind][i] == owner
         return inside(x, y)
 
@@ -892,10 +975,16 @@ def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_pe
     fills = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
              for i, f in enumerate(raw.fills) if keep("fills", i, (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
     texts = [{"text": w["text"], "bbox_mm": [round(v * k, 1) for v in w["bbox"]], "dir": w["dir"],
-              "size_mm": round(w["size"] * PT_MM, 2)}
+              "dir_source": w.get("dir_source") or DIR_FROM_BOX, "size_mm": round(w["size"] * PT_MM, 2)}
              for i, w in enumerate(raw.words) if keep("words", i, (w["bbox"][0] + w["bbox"][2]) / 2,
                                                        (w["bbox"][1] + w["bbox"][3]) / 2)]
-    return {"lines": lines, "fills": fills, "texts": texts}
+    # 曲線は制御点のまま（始点・制御点 2 つ・終点）・白の塗りは消しの面の恐れとして別に（監査 T-V2-S0c-A 12）
+    curves = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in c[:4]], "width_mm": round(c[4] * PT_MM, 3),
+               "dashed": c[5], "color": c[6]}
+              for i, c in enumerate(raw.curves) if keep("curves", i, (c[0][0] + c[3][0]) / 2, (c[0][1] + c[3][1]) / 2)]
+    masks = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
+             for i, f in enumerate(raw.masks) if keep("masks", i, (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
+    return {"lines": lines, "fills": fills, "texts": texts, "curves": curves, "masks": masks}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1150,7 +1239,7 @@ def region_owners(raw: PageRaw, regions: list[tuple[Any, Any]],
     監査 T-V2-S0c-A 2）。overlaps は 2 つ以上の箱に入る物があった箱の組ごとの {図, 入れた先, 重なる範囲_pt, 線, 文字, 決まらない}"""
     order = sorted(range(len(regions)), key=lambda i: (_area(regions[i][1]), i))
     pairs: dict[tuple[int, int], dict[str, int]] = {}
-    tied: dict[str, list[bool]] = {"segments": [], "fills": [], "words": [], "points": []}
+    tied: dict[str, list[bool]] = {"segments": [], "fills": [], "words": [], "points": [], "curves": [], "masks": []}
 
     def owner_of(kind: str, store: str, x: float, y: float) -> Any:
         hits = [i for i in order if _centre_in(regions[i][1], x, y)]
@@ -1167,6 +1256,8 @@ def region_owners(raw: PageRaw, regions: list[tuple[Any, Any]],
               "words": [owner_of("文字", "words", (w["bbox"][0] + w["bbox"][2]) / 2, (w["bbox"][1] + w["bbox"][3]) / 2)
                         for w in raw.words],
               "points": [owner_of("点", "points", x, y) for x, y in points]}
+    owners["curves"] = [owner_of("線", "curves", (c[0][0] + c[3][0]) / 2, (c[0][1] + c[3][1]) / 2) for c in raw.curves]
+    owners["masks"] = [owner_of("塗り", "masks", (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2) for f in raw.masks]
     owners["tied"] = tied
     overlaps = []
     for (a, b), counts in pairs.items():
@@ -1557,21 +1648,114 @@ def numbers_in(texts: Iterable[dict[str, Any]]) -> list[str]:
     return [t["text"] for t in texts if _NUMBER_TEXT.match(unicodedata.normalize("NFKC", str(t["text"])).strip())]
 
 
+def text_route(base: str, page_label: str, size: tuple[float, float], sha: str, page: int, name: str,
+               page_answers: Iterable[dict[str, Any]], text_reader: Callable[[dict[str, Any]], Any] | None,
+               records: list[dict[str, Any]], questions: list[dict[str, Any]], queries: list[dict[str, Any]],
+               summary: dict[str, Any]) -> dict[str, Any]:
+    """0-3 の ②③（監査 T-V2-S0c-A 12）: 文字のデータが無い頁の道。前の答え（answer_text）があればそれを確定に、
+    無ければ読む役への型つきの照会（Q5 の型）を作り、口があれば送る。形のそろった答えは「仮」（出どころ AI）、
+    口が無いか答えが無い・形が壊れた時は I4 の問い（打ち込む型）。戻り値は頁の唯一の正に残す道の印"""
+    number, target = f"{base}-text", f"{page_label} の文字"
+    answered = _page_answer(page_answers, sha, page, "文字")
+    if answered:
+        records.append(make_record(number, target, answered["文字"], "確定", "人", ["D22", "D41"],
+                                   f"文字のデータが無い頁に、人が文字を打ち込んだ（問い {answered['問い']}・I4）",
+                                   page=page_label, check="通った", depends=[f"{base}-raw"], question=answered["問い"]))
+        return {"状態": "人が打ち込んだ", "問い": answered["問い"], "文字": answered["文字"]}
+    query = text_query(base, page_label, size)
+    queries.append(query)
+    reply = None
+    if text_reader is not None:
+        summary["ai_calls"] += 1
+        query["状態"] = "送った"
+        try:
+            reply = text_reader(query)
+        except Exception as exc:          # 読む口の失敗で S0 を落とさない（理由を照会に残して人へ）
+            query["失敗"] = f"{type(exc).__name__}: {exc}"[:200]
+        query["答え"] = reply
+    if text_answer_ok(reply):
+        query["状態"] = "答えあり"
+        record = make_record(number, target, reply["見えた文字"].strip(), "仮", "AI", ["D22", "D14"],
+                             f"文字のデータが無いので、文字の所だけ読む役（{TEXT_QUERY_TYPE} の型・照会 {query['番号']}）が"
+                             "読んだ（位置は頁全体・確かめ待ち）", page=page_label, check="未", depends=[f"{base}-raw"])
+        record["AI の答え"] = reply
+        records.append(record)
+        return {"状態": "AI が読んだ（仮）", "照会": query["番号"]}
+    if text_reader is not None:
+        query["状態"] = "答えが使えない"
+    why = ("読む口が無い（S0 は既定で AI に送らない）" if text_reader is None
+           else f"読む役の答えが使えない（{query.get('失敗') or 'Q5 の形でない・見えた文字が空'}）")
+    q = question(f"Q-{base}-text", TEXT_KIND, page_label,
+                 f"{page_label} は文字が線で描かれていて、文字のデータがありません。頁に見える図名・縮尺・通り芯の名前などを"
+                 "打ち込んでください（打ち込むまで、この頁の図は文字を使わずに読みます）",
+                 f"線は取れたが文字のデータが無い（0-3 の ③）。{why}", stops="この頁の文字",
+                 where={"ファイル": name, "sha256": sha, "頁": page, "部分": "文字"})
+    questions.append(q)
+    records.append(make_record(number, target, None, "不明", "文字", ["D22", "D59"],
+                               f"線は取れたが文字のデータが無い。照会 {query['番号']}（{TEXT_QUERY_TYPE} の型）は{why}。"
+                               f"人に打ち込んでもらう（{TEXT_INPUT}）", page=page_label, check="未",
+                               depends=[f"{base}-raw"], question=q["番号"]))
+    return {"状態": "人に聞く", "照会": query["番号"], "問い": q["番号"], "打ち込む型": TEXT_INPUT}
+
+
+def answer_text(result: dict[str, Any], question_number: str, text: str) -> dict[str, Any]:
+    """I4 の答え（0-3 の ③）: 文字のデータが無い頁に人が打ち込んだ文字を、記録（確定・出どころ 人）と頁の道の印へ入れて
+    問いを閉じる。空の文字は受けない（問いは開いたまま ValueError）。戻り値は答え（流し直しの page_answers）"""
+    q = next((x for x in result.get("questions") or [] if x.get("番号") == question_number), None)
+    if q is None or q.get("種類") != TEXT_KIND or q.get("打ち込む型") != TEXT_INPUT:
+        raise ValueError(f"問い {question_number} は文字を打ち込む問い（{TEXT_INPUT}）でない")
+    if q.get("状態", "開いている") != "開いている":
+        raise ValueError(f"問い {question_number} は閉じている")
+    value = (text or "").strip()
+    if not value:
+        raise ValueError(f"打ち込んだ文字が空（問い {question_number} は開いたまま）")
+    where = q.get("差し替える物") or {}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    answer = {"問い": question_number, "手": "0-3", "sha256": where.get("sha256"), "頁": where.get("頁"), "部分": "文字",
+              "文字": value, "時刻": now}
+    truth = result.get("truth") or {}
+    new_truth = copy.deepcopy(truth) if truth.get("pages") is not None else None
+    page = next((p for p in (new_truth or {}).get("pages") or [] if p.get("page") == where.get("頁")), None)
+    if page is not None:
+        page["text_route"] = {**(page.get("text_route") or {}), "状態": "人が打ち込んだ", "文字": value}
+    # 唯一の正をそろえて保存してから元の result を変える（保存できなければ S0Stop で何も変えず、問いは開いたまま）
+    saved = (save_truth(new_truth, Path(result["saved"]["path"]).parent)
+             if result.get("saved") and new_truth is not None else None)
+    if new_truth is not None:
+        result["truth"] = new_truth
+    if saved is not None:
+        result["saved"] = saved
+    for index, record in enumerate(result.get("records") or []):
+        if record.get("問いの番号") == question_number and record.get("状態") == "不明":
+            updated = dict(record)
+            updated.update({"値": value, "状態": "確定", "出どころ": "人", "確かめ": "通った",
+                            "理由": f"文字のデータが無い頁に、人が文字を打ち込んだ（問い {question_number}・I4）",
+                            "差し替え": {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}})
+            result["records"][index] = updated
+        if saved is not None and record.get("番号") == f"S0-{str(where.get('sha256') or '')[:12]}-truth":
+            record["値"] = saved
+    q.update({"状態": "閉じた", "答え": answer})
+    return answer
+
+
 def run_document(name: str, content: bytes, out_dir: Path | None = None,
                  figure_finder: Callable[[Path, int, list[dict[str, Any]]], dict[str, Any]] | None = None,
                  word_reader: Callable[[bytes, int], dict[int, list[dict[str, Any]]]] | None = None,
                  entry: dict[str, Any] | None = None,
                  reviewer: Callable[[dict[str, Any]], Any] | None = None, splitter: str = "図の検出",
                  no_scale_db: list[dict[str, Any]] | None = None,
-                 page_answers: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+                 page_answers: Iterable[dict[str, Any]] = (),
+                 text_reader: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
     """1 ファイルの S0（0-2〜0-11・0-門）。戻り値は {ledger, pages, questions, records, truth, summary}。AI は呼ばない。
     no_scale_db は 0-4d の言い回しの行（既定は同義語のデータベース s1_synonyms.json）。page_answers は前の差し替えの問いの
-    答え（`answer_replacement`・`answer_hand_pick` の answer。流し直しで同じ問いを出し直さない・D19）"""
+    答え（`answer_replacement`・`answer_hand_pick`・`answer_text` の answer。流し直しで同じ問いを出し直さない・D19）。
+    text_reader は 0-3 の ② の読む役（型つきの照会を受けて Q5 の形の答えを返す口・既定は送らない）"""
     page_answers = list(page_answers)
     entry = entry or ledger_entry(name, content)
     sha = entry["sha256"]
     questions: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
+    queries: list[dict[str, Any]] = []      # AI への型つきの照会（0-3 の ②）。送らなかった物も残す
     truth: dict[str, Any] = {"version": VERSION, "source": name, "source_sha256": sha,
                              "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                              "origin": "頁の左上（仮置き・D23 で S2 の後に置き直す）", "pages": []}
@@ -1628,7 +1812,8 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 truth["pages"].append({"page": page, "size_pt": list(raw.size), "kind": None, "error": raw.error,
                                        "figures": [], "question": q["番号"]})
                 continue
-            kind = classify_page(len(raw.segments), sum(len(w["text"]) for w in raw.words), raw.image_share())
+            kind = classify_page(len(raw.segments) + len(raw.curves), sum(len(w["text"]) for w in raw.words),
+                                 raw.image_share())
             summary["mixed" if kind["mixed"] else kind["kind"]] += 1
             if kind["mixed"]:
                 summary["cad_pdf"] += 1
@@ -1636,11 +1821,27 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                        kind["reason"], page=page_label, check="通った", depends=[file_number]))
             page_truth: dict[str, Any] = {"page": page, "size_pt": [round(v, 3) for v in raw.size], "paper": paper,
                                           "kind": kind["kind"], "mixed": kind["mixed"], "figures": [],
-                                          "counts": {"lines": len(raw.segments), "fills": len(raw.fills),
-                                                     "words": len(raw.words), "images": len(raw.images)}}
+                                          "counts": {"lines": len(raw.segments), "curves": len(raw.curves),
+                                                     "fills": len(raw.fills), "white_fills": len(raw.masks),
+                                                     "words": len(raw.words), "images": len(raw.images),
+                                                     "words_dir_by_box": sum(1 for w in raw.words
+                                                                             if w.get("dir_source") != DIR_FROM_GLYPHS),
+                                                     "skipped": len(raw.skipped)}}
             records.append(make_record(f"{base}-raw", f"{page_label} の生のデータ", page_truth["counts"], "確定", "線",
-                                       ["D1", "D22"], "頁の線・塗り・文字・画像を取り出した数", page=page_label,
+                                       ["D1", "D22"], "頁の線・曲線（制御点のまま）・塗り・白の塗り・文字・画像を取り出した数"
+                                       "（文字の向きは字形の並び・並びの無い語だけ箱の縦横で推した数も）", page=page_label,
                                        check="通った", depends=[f"{base}-kind"]))
+            if raw.skipped:
+                # 0-3: 取り出せない要素は捨てずに、位置と理由を残す（監査 T-V2-S0c-A 12）
+                page_truth["skipped"] = raw.skipped[:200]
+                summary["skipped_elements"] = summary.get("skipped_elements", 0) + len(raw.skipped)
+                records.append(make_record(f"{base}-skipped", f"{page_label} の取り出せない要素",
+                                           {"数": len(raw.skipped), "種類": sorted({x["要素"] for x in raw.skipped})[:20]},
+                                           "不明", "線", ["D1", "D22"], "取り出す処理の無い要素（位置と理由は唯一の正の"
+                                           " skipped）。その要素の線・文字は図の読みに入っていない", page=page_label,
+                                           bbox_pt=_union([x["位置_pt"] for x in raw.skipped
+                                                           if isinstance(x.get("位置_pt"), list) and len(x["位置_pt"]) == 4]),
+                                           check="未", depends=[f"{base}-raw"]))
             if kind["kind"] == "image_only":
                 answered = _page_answer(page_answers, sha, page, "頁全体")
                 if answered:
@@ -1697,10 +1898,10 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 summary["image_parts"] = summary.get("image_parts", 0) + len(regions)
                 summary["held_words"] = summary.get("held_words", 0) + len(held)
             if not raw.words:
+                # 0-3 の ②③（監査 T-V2-S0c-A 12）: 文字の所だけ読む役への型つきの照会 → 答えが無ければ I4 の問い
                 summary["no_text_pages"] += 1
-                records.append(make_record(f"{base}-text", f"{page_label} の文字", None, "不明", "文字", ["D22"],
-                                           "線は取れたが文字のデータが無い（文字が線で描かれている PDF。文字を読む型 Q5 は"
-                                           " S0 では呼ばない）", page=page_label, check="未", depends=[f"{base}-raw"]))
+                page_truth["text_route"] = text_route(base, page_label, raw.size, sha, page, name, page_answers,
+                                                      text_reader, records, questions, queries, summary)
             if splitter != "0-4c":            # 既定: 図の検出（figures.py）。0-4c の線と文字だけの分け方は岐阜で数が下がった（第 232 回）
                 found = (figure_finder or default_figure_finder)(pdf_path, page, words_by_page.get(page) or [])
                 boxes, fallback = _figure_boxes(found, raw.size)
@@ -1910,7 +2111,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                    page="ファイル全体", check="通った", depends=[file_number]))[0])
     summary["questions"] = len(questions)
     return {"ledger": entry, "questions": questions, "records": records, "truth": truth, "saved": saved,
-            "summary": summary}
+            "summary": summary, "ai_queries": queries}
 
 
 # ---------------------------------------------------------------------------------------------
