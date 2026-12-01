@@ -26,6 +26,7 @@
 """
 from __future__ import annotations
 
+import copy
 import gzip
 import hashlib
 import io
@@ -45,7 +46,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-12"  # 12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-13"  # 13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -1062,31 +1063,63 @@ def title_block_scale(raw: PageRaw, paper: str | None, page_long_mm: float, orig
             "理由": f"表題欄（{where}）の縮尺 {shown}"}
 
 
-def region_owners(raw: PageRaw, regions: list[tuple[str, Any]]) -> tuple[dict[str, list[Any]], list[dict[str, Any]]]:
+def region_owners(raw: PageRaw, regions: list[tuple[Any, Any]],
+                  points: Iterable[tuple[float, float]] = ()) -> tuple[dict[str, list[Any]], list[dict[str, Any]]]:
     """0-4c の確かめ（監査 T-V2-S1-A 4）: 線・塗り・文字を、中心が入る一番小さい箱（同じ広さなら先の箱）の
     1 つだけに入れる。戻り値 (owners, overlaps)。owners は種類ごとの持ち主の番号の並び（どれにも入らない物は None）。
-    overlaps は 2 つ以上の箱に入る物があった箱の組ごとの {図, 入れた先, 重なる範囲_pt, 線, 文字}"""
+    points（寸法の数字の中心など）を渡すと owners["points"] に同じ決まりの持ち主を入れる。
+    owners["tied"] は種類ごとの「同じ広さの箱が 2 つ以上重なり、持ち主が 1 つに決まらない」印（縮尺の根拠に使わない・
+    監査 T-V2-S0c-A 2）。overlaps は 2 つ以上の箱に入る物があった箱の組ごとの {図, 入れた先, 重なる範囲_pt, 線, 文字, 決まらない}"""
     order = sorted(range(len(regions)), key=lambda i: (_area(regions[i][1]), i))
     pairs: dict[tuple[int, int], dict[str, int]] = {}
+    tied: dict[str, list[bool]] = {"segments": [], "fills": [], "words": [], "points": []}
 
-    def owner_of(kind: str, x: float, y: float) -> str | None:
+    def owner_of(kind: str, store: str, x: float, y: float) -> Any:
         hits = [i for i in order if _centre_in(regions[i][1], x, y)]
+        tie = len(hits) > 1 and abs(_area(regions[hits[0]][1]) - _area(regions[hits[1]][1])) <= 1e-6
+        tied[store].append(tie)
         for other in hits[1:]:
-            counts = pairs.setdefault((hits[0], other), {"線": 0, "文字": 0, "塗り": 0})
+            counts = pairs.setdefault((hits[0], other), {"線": 0, "文字": 0, "塗り": 0, "点": 0, "決まらない": 0})
             counts[kind] += 1
+            counts["決まらない"] += 1 if tie else 0
         return regions[hits[0]][0] if hits else None
 
-    owners = {"segments": [owner_of("線", (s[0] + s[2]) / 2, (s[1] + s[3]) / 2) for s in raw.segments],
-              "fills": [owner_of("塗り", (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2) for f in raw.fills],
-              "words": [owner_of("文字", (w["bbox"][0] + w["bbox"][2]) / 2, (w["bbox"][1] + w["bbox"][3]) / 2)
-                        for w in raw.words]}
+    owners = {"segments": [owner_of("線", "segments", (s[0] + s[2]) / 2, (s[1] + s[3]) / 2) for s in raw.segments],
+              "fills": [owner_of("塗り", "fills", (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2) for f in raw.fills],
+              "words": [owner_of("文字", "words", (w["bbox"][0] + w["bbox"][2]) / 2, (w["bbox"][1] + w["bbox"][3]) / 2)
+                        for w in raw.words],
+              "points": [owner_of("点", "points", x, y) for x, y in points]}
+    owners["tied"] = tied
     overlaps = []
     for (a, b), counts in pairs.items():
         ba, bb = regions[a][1], regions[b][1]
+        counts = {k: v for k, v in counts.items() if k != "点"}
         overlaps.append({"図": [regions[a][0], regions[b][0]], "入れた先": regions[a][0],
                          "重なる範囲_pt": [round(max(ba[0], bb[0]), 2), round(max(ba[1], bb[1]), 2),
                                         round(min(ba[2], bb[2]), 2), round(min(ba[3], bb[3]), 2)], **counts})
     return owners, overlaps
+
+
+def _rename_owners(owners: dict[str, Any], overlaps: list[dict[str, Any]],
+                   names: dict[Any, str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """region_owners の持ち主（index）を番号（-f・-b）に置き換える"""
+    out = {k: [names.get(v) if v is not None else None for v in values] for k, values in owners.items() if k != "tied"}
+    out["tied"] = owners["tied"]
+    return out, [{**o, "図": [names[o["図"][0]], names[o["図"][1]]], "入れた先": names[o["入れた先"]]} for o in overlaps]
+
+
+def page_owners(raw: PageRaw, page_truth: dict[str, Any]) -> dict[str, Any]:
+    """保存した頁の図と塊（番号の末尾の index の順）から、page_figures と同じ持ち主を作り直す（答えの後の実寸化・
+    監査 T-V2-S0c-A 3）"""
+    regions = []
+    for item in list(page_truth.get("figures") or []) + list(page_truth.get("blocks") or []):
+        m = re.search(r"-[fb](\d+)$", str(item.get("number") or ""))
+        if m and item.get("bbox_pt") and int(m.group(1)) > 0:
+            regions.append((int(m.group(1)), item["number"], tuple(item["bbox_pt"])))
+    regions.sort()
+    owners, _ = region_owners(raw, [(index, box) for index, _n, box in regions])
+    owners, _ = _rename_owners(owners, [], {index: number for index, number, _b in regions})
+    return owners
 
 
 KEYPLAN_PART_CHARS = 6               # 0-4c ④: 2 語に割れたキープランの語（「KEY」「PLAN」）とみる、1 語の文字の数の上限
@@ -1119,21 +1152,34 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     pairs = dimension_pairs(raw)
     page_long_mm = max(raw.size) * PT_MM
     original = original_paper_of(raw.words, paper)
+    # 0-4c の一意の所属を、縮尺を決める前に決める（監査 T-V2-S0c-A 2）: 線・文字・寸法の数字を、中心が入る一番小さい箱の
+    # 1 つだけに入れ、寸法の対と表記はその持ち主の図だけが使う（重なる箱で、片方の寸法で別の図まで確定させない）。
+    # 同じ広さの箱が重なって持ち主が決まらない数字・文字は、どの図の縮尺の根拠にも使わず、触れた図を保留にする
+    by_index, raw_overlaps = region_owners(raw, [(i, f["bbox"]) for i, f in enumerate(figures, 1)],
+                                           points=[((p["text_bbox"][0] + p["text_bbox"][2]) / 2,
+                                                    (p["text_bbox"][1] + p["text_bbox"][3]) / 2) for p in pairs])
+    word_owner = {id(w): (o, t) for w, o, t in zip(raw.words, by_index["words"], by_index["tied"]["words"])}
+    pair_owner = list(zip(by_index["points"], by_index["tied"]["points"]))
     inside_any = set()
     out: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
     for index, figure in enumerate(figures, 1):
         box = figure["bbox"]
-        mine = [dict(p) for p in pairs if box[0] <= (p["text_bbox"][0] + p["text_bbox"][2]) / 2 <= box[2]
-                and box[1] <= (p["text_bbox"][1] + p["text_bbox"][3]) / 2 <= box[3]]   # 図ごとの写し（① の印は図の箱で付ける）
-        own_words = _words_in(raw.words, box)
+        mine = [dict(p) for p, (o, tie) in zip(pairs, pair_owner) if o == index and not tie]   # 図ごとの写し
+        own_words = [w for w in raw.words if word_owner[id(w)] == (index, False)]
+        held = sum(1 for _p, (o, tie) in zip(pairs, pair_owner) if o == index and tie) \
+            + sum(1 for w in raw.words if word_owner[id(w)] == (index, True))
         title_words: list[str] = []
         if figure.get("title_bbox"):
             tb = figure["title_bbox"]
-            strip = _words_in(raw.words, (tb[0], tb[1], tb[2] + (tb[3] - tb[1]) * 12, tb[3]), margin=2.0)
-            own_words += strip
+            # 図名の帯の文字は、どの箱にも入らない文字か、この図の文字だけ（ほかの図の表記を借りない）
+            strip = [w for w in _words_in(raw.words, (tb[0], tb[1], tb[2] + (tb[3] - tb[1]) * 12, tb[3]), margin=2.0)
+                     if word_owner[id(w)][0] in (None, index) and not word_owner[id(w)][1]]
+            seen = {id(w) for w in own_words}
+            own_words += [w for w in strip if id(w) not in seen]
             title_words = [str(w["text"]) for w in strip]
         inside_any.update(id(w) for w in own_words)
+        inside_any.update(id(w) for w in raw.words if word_owner[id(w)][0] == index)
         own = notation_values(own_words, paper, page_long_mm, original)
         content = region_content(raw, box)
         kind = block_kind(content, mine, own, figure.get("kind"))
@@ -1151,7 +1197,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
                 break
         out.append({**entry, "number": f"{number_prefix}-f{index}", "pairs": mine, "notes": own, "title_words": title_words,
                     "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own], "keyplan_word": keyword,
-                    "keyplan_at": [round(v, 2) for v in (where or box)]})
+                    "keyplan_at": [round(v, 2) for v in (where or box)], "所属の保留": held})
     # 0-4c の ④（D25）: キープラン（頁の一番大きい線の図の KEYPLAN_AREA_SHARE 未満の小さな図で、図名か中の文字に
     # キープランの語がある）は読む図から外し、塊「キープラン」として一番近い図に付ける（縮尺を求めない・問いにしない）。
     # 語があっても外せない図（頁の図が 1 枚・大きな図）は、黙って読ませず「キープランの疑い」を語の位置つきで
@@ -1183,7 +1229,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     # 0-4c の確かめ: 頁の全部の線と文字が、どれか 1 つの図か塊に入る（入らない物は頁の塊「図の外」に入れる）。
     # 重なる箱では一番小さい箱だけに入れ、重なりを位置つきで残す（監査 T-V2-S1-A 4）
     regions = [(f["number"], f["bbox_pt"]) for f in out] + [(b["number"], b["bbox_pt"]) for b in blocks]
-    owners, overlaps = region_owners(raw, regions)
+    owners, overlaps = _rename_owners(by_index, raw_overlaps, {x["index"]: x["number"] for x in out + blocks})
     owned: dict[str, dict[str, int]] = {"lines": {n: 0 for n, _ in regions}, "words": {n: 0 for n, _ in regions}}
     for key, kind in (("lines", "segments"), ("words", "words")):
         for number in owners[kind]:
@@ -1199,11 +1245,20 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     for figure in out:
         mark_grid_pairs(grids, figure["pairs"], figure["bbox_pt"])
         figure["sheet_notes"] = [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in sheet_notes]
-        if not figure["notes"]:
-            figure["notes"], figure["notes_from"] = sheet_notes, "図枠"
-        else:
+        if figure["notes"]:
             figure["notes_from"] = "図の中"
+        elif title_block["状態"] == "一つ":
+            # 図の中に表記が無い図は、表題欄を借りる時だけ ③ と同じ検査（実際の表題欄の 1 つの比）を通した表記を使う。
+            # 図の外のほかの表記（どの図にも属さない文字）は寸法の対と照らさない（監査 T-V2-S0c-A 3）
+            figure["notes"], figure["notes_from"] = title_block["notes"], "表題欄"
+        else:
+            figure["notes_from"] = None
         figure["decision"] = {**decide_scale(figure["pairs"], figure["notes"])}
+        if figure["所属の保留"]:
+            # 持ち主が決まらない数字・文字がある図は、縮尺を決めずに保留（後回し・監査 T-V2-S0c-A 2）
+            figure["decision"] = {**figure["decision"], "state": "不明", "mm_per_pt": None, "basis": None, "cluster": None,
+                                  "reason": f"同じ広さの箱が重なり、持ち主の決まらない寸法の数字・文字が {figure['所属の保留']} ある"
+                                            "（どの図の縮尺の根拠にもしない・0-4c の一意の所属。S1 の 1-3 で分け方を確かめる）"}
     def check_decided(figures: Iterable[dict[str, Any]]) -> None:
         """0-7 の確かめ（図の全部の寸法線・監査 T-V2-S0c-A 16）。半分以上合わない図は 0-6 へ戻す"""
         for figure in figures:
@@ -1226,7 +1281,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     anchors = [f for f in out if f["decision"]["state"] == "確定"]
     joined = []
     for figure in out:
-        if figure["decision"]["state"] == "確定" or not anchors:
+        if figure["decision"]["state"] == "確定" or not anchors or figure["所属の保留"]:
             continue
         again = decide_scale(figure["pairs"], figure["notes"], [f["decision"]["mm_per_pt"] for f in anchors])
         if again["state"] == "確定":
@@ -1241,7 +1296,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
         changed = False
         decided = [f for f in out if f["decision"]["state"] == "確定"]
         for figure in out:
-            if figure["decision"]["state"] == "確定":
+            if figure["decision"]["state"] == "確定" or figure["所属の保留"]:
                 continue
             if figure["own_notes"]:
                 route, label = "②", "同じ頁で同じ表記の決まった図"
@@ -1360,7 +1415,9 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
     top = clusters[0] if clusters else None
     reason = figure["decision"].get("reason") or ""
     others = [f for f in decided if f is not figure]
-    if not figure["pairs"]:
+    if figure.get("所属の保留"):
+        pair = reason
+    elif not figure["pairs"]:
         pair = "寸法線と数字の対が 1 つも無い"
     elif "0-7" in reason:
         pair = reason
@@ -1370,10 +1427,12 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
         pair = (f"寸法の比 1/{round(top['mm_per_pt'] / PT_MM)}（数字 {top['values']} 種）はそろうが、"
                 "照らす 2 つ目の道（表記・同じ頁の決まった図）と 3% で合わない")
     notes = figure.get("notes") or []
-    if not figure["pairs"]:
+    if figure.get("所属の保留"):
+        one = reason
+    elif not figure["pairs"]:
         one = "寸法の対が無い（① は寸法 1 つと表記で照らす道）"
     elif not notes:
-        one = "照らす縮尺の表記が図の中にも図枠にも無い"
+        one = "照らす縮尺の表記が図の中にも、表題欄（1 つの比）にも無い（図の外のほかの表記は照らさない）"
     elif "① を通さない" in reason:
         one = reason
     else:
@@ -1607,6 +1666,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                 "clusters": [{k: c[k] for k in ("mm_per_pt", "values", "pairs")}
                                              for c in scale_clusters(figure["pairs"])[:3]],
                                 "own_notes": figure["own_notes"], "keyplan_suspect": figure.get("keyplan_suspect"),
+                                "notes_from": figure.get("notes_from"), "所属の保留": figure.get("所属の保留", 0),
                                 "no_scale": figure.get("no_scale"), "deferred": figure.get("deferred"),
                                 "数量に使う": not (figure.get("no_scale") or {}).get("縮尺不要")}
                 mark = figure.get("no_scale")
@@ -1934,10 +1994,13 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
     return gate
 
 
-def answer_scale(result: dict[str, Any], question_number: str, denominator: int, raw: PageRaw | None = None) -> dict[str, Any]:
+def answer_scale(result: dict[str, Any], question_number: str, denominator: int, raw: PageRaw | None = None,
+                 out_dir: Path | None = None) -> dict[str, Any]:
     """0-6 の答え（D19・D56）: 縮尺の問いを閉じ、その問いの図（頁ごと・同じ表記の組）の縮尺の記録を人の答えで
-    差し替える（その図に頼る値だけ流し直す）。raw（その頁の生のデータ）で図の実寸化をやり直し、実寸化の記録を
-    書いてから問いを閉じる。raw が無い・別の頁の時は何も変えずに ValueError（紙の上の mm のまま「確定」にしない・
+    差し替える（その図に頼る値だけ流し直す）。raw（その頁の生のデータ）で図の実寸化をやり直す。実寸化は page_figures と
+    同じ一意の所属（重なる箱の線は小さい方の図だけ）で行い、後回しを答えに置き換え、門を数え直し、唯一の正（0-9）を
+    保存し直してから問いを閉じる（監査 T-V2-S0c-A 3）。保存先は out_dir か、前に保存した result["saved"] の置き場。
+    raw が無い・別の頁の時と、保存できない時は何も変えない（ValueError／S0Stop。紙の上の mm のまま「確定」にしない・
     監査 T-V2-S1-A 5）"""
     q = next((x for x in result["questions"] if x["番号"] == question_number), None)
     if q is None or q["種類"] != "縮尺":
@@ -1948,27 +2011,87 @@ def answer_scale(result: dict[str, Any], question_number: str, denominator: int,
         raise ValueError("縮尺の分母は正の数")
     k = round(denominator * PT_MM, 5)
     numbers = set(q.get("図") or [question_number[len("Q-"):-len("-scale")]])
-    targets = [(page, figure) for page in (result.get("truth") or {}).get("pages", [])
-               for figure in page.get("figures", []) if figure["number"] in numbers]
+    truth = result.get("truth") or {}
+    targets = [(page, figure) for page in truth.get("pages", []) for figure in page.get("figures", [])
+               if figure["number"] in numbers]
     if targets and raw is None:
         raise ValueError(f"問い {question_number} の図を実寸にする頁の生のデータが無い（答えを閉じない）")
     if raw is not None and any(page.get("page") != raw.page for page, _ in targets):
         raise ValueError(f"問い {question_number} の図の頁と、渡された生のデータの頁 {raw.page} が違う（答えを閉じない）")
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # 1) 先に全部を計算する（元の result はまだ変えない）
+    owners_of: dict[int, dict[str, Any]] = {}
+    updates: dict[str, dict[str, Any]] = {}
+    for page, figure in targets:
+        if id(page) not in owners_of:
+            owners_of[id(page)] = page_owners(raw, page)
+        owners = owners_of[id(page)]
+        data = to_actual(raw, tuple(figure["bbox_pt"]), k, owners=owners, owner=figure["number"])
+        before = {"state": figure.get("state"), "deferred": figure.get("deferred")}
+        updates[figure["number"]] = {"page": page.get("page"), "before": before, "fields": {
+            "mm_per_pt": k, "scale_on_page": denominator, "state": "確定", "basis": "人の答え", "route": "人",
+            "data": data, "deferred": None, "question": question_number,
+            "答え": {"問い": question_number, "縮尺": f"1/{denominator}", "時刻": now,
+                    "前の状態": before["state"], "前の後回し": (before["deferred"] or {}).get("決め直す手")}}}
+
+    def apply(pages: list[dict[str, Any]]) -> None:
+        for page in pages:
+            for figure in page.get("figures", []):
+                if figure["number"] in updates:
+                    figure.update(updates[figure["number"]]["fields"])
+                    figure.pop("data_unit", None)
+
+    closed = {**q, "状態": "閉じた", "答え": f"1/{denominator}"}
+    gate = None
+    new_truth = None
+    if truth.get("pages") is not None:
+        new_truth = copy.deepcopy(truth)
+        apply(new_truth["pages"])
+        gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]])
+        gate = {key: gate_all[key] for key in (truth.get("gate") or gate_all) if key in gate_all}
+        new_truth["gate"] = gate
+    directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)
+    saved = save_truth(new_truth, directory) if directory is not None and new_truth is not None else None
+    # 2) 全部そろった後で元の result に入れ、最後に問いを閉じる
     for record in result["records"]:
         if record.get("番号") in {f"{n}-scale" for n in numbers}:
             record["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
             record.update({"値": {"mm_per_pt": k, "頁の上の縮尺": f"1/{denominator}", "決めた道": "人"}, "状態": "確定",
                            "出どころ": "人", "理由": f"人の答え（問い {question_number}）", "確かめ": "通った"})
-    for page, figure in targets:
-        figure.update(mm_per_pt=k, scale_on_page=denominator, state="確定", basis="人の答え", route="人")
-        figure["data"] = to_actual(raw, tuple(figure["bbox_pt"]), k)
-        figure.pop("data_unit", None)
-        number = f"{figure['number']}-actual"
-        result["records"] = [r for r in result["records"] if r.get("番号") != number]
+    if truth.get("pages") is not None:
+        apply(truth["pages"])
+    for number, update in updates.items():
+        data = update["fields"]["data"]
+        record_number = f"{number}-actual"
+        result["records"] = [r for r in result["records"] if r.get("番号") != record_number]
         result["records"].append(complete_record(make_record(
-            number, f"図 {figure['number']} の実寸化", {"線": len(figure["data"]["lines"]), "文字": len(figure["data"]["texts"])},
-            "確定", "線", ["D1", "D23", "D19"], f"人の答えの縮尺 1/{denominator} で実寸にした（問い {question_number}）",
-            page=f"p{page.get('page')}", check="通った", depends=[f"{figure['number']}-scale"]))[0])
+            record_number, f"図 {number} の実寸化", {"線": len(data["lines"]), "文字": len(data["texts"])},
+            "確定", "線", ["D1", "D23", "D19", "D25"],
+            f"人の答えの縮尺 1/{denominator} で実寸にした（問い {question_number}・重なる箱の線と文字は小さい方の図だけ）",
+            page=f"p{update['page']}", check="通った", depends=[f"{number}-scale"]))[0])
+    summary = result.get("summary")
+    if gate is not None:
+        truth["gate"] = gate
+        if summary is not None:
+            summary["gate"] = gate
+            for update in updates.values():
+                if update["before"]["state"] != "確定":
+                    summary["decided"] = summary.get("decided", 0) + 1
+                    summary["undecided"] = max(summary.get("undecided", 0) - 1, 0)
+                    if update["before"]["deferred"]:
+                        summary["deferred"] = max(summary.get("deferred", 0) - 1, 0)
+        sha = truth.get("source_sha256") or ""
+        for record in result["records"]:
+            if record.get("番号") == f"S0-{sha[:12]}-gate":
+                record["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
+                record.update({"値": gate, "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"),
+                               "理由": gate["理由"] + f"（問い {question_number} の答えの後に数え直した）",
+                               "確かめ": "通らない" if gate["門"] == gates.STOP else "通った"})
+    if saved is not None:
+        result["saved"] = saved
+        sha = truth.get("source_sha256") or ""
+        for record in result["records"]:
+            if record.get("番号") == f"S0-{sha[:12]}-truth":
+                record["値"] = saved
     q.update({"状態": "閉じた", "答え": f"1/{denominator}"})
     return result

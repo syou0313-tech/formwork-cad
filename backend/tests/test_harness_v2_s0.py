@@ -312,7 +312,7 @@ def _plan_page(pdf, page, size):
         pdf.drawCentredString(0, 0, f"{value:,}")
         pdf.restoreState()
     pdf.setFont("Helvetica", 10)
-    pdf.drawString(xs[0], bottom - 40, "S=1:100")
+    pdf.drawString(xs[0] + 10, bottom + 10, "S=1:100")      # 図の中の表記（図の外の表記は借りない・監査 T-V2-S0c-A 3）
 
 
 def test_run_document_end_to_end_without_ai(tmp_path):
@@ -1043,3 +1043,102 @@ def test_route_one_refusal_survives_a_later_route_refusal():
               "own_notes": [], "decision": {"reason": "① を通さない: 通り芯間と確かめられない（③ の比 1/200 と図の中の寸法線の 1／1 が合わない（③ で決めない））"}}
     reasons = s0.defer_reasons(figure, {"状態": "一つ"}, [{"number": "x"}])
     assert "① を通さない" in reasons["①"] and "③ で決めない" in reasons["③"]
+
+
+# ---------------------------------------------------------------- 監査 T-V2-S0c-A 2・3（一意の所属を先に・図の外の表記・答えの後）
+def test_overlapping_boxes_do_not_share_dimensions_for_the_scale():
+    # 監査 T-V2-S0c-A 2: 重なる箱の両方に同じ寸法の対を入れていた。外側の図は内側の図の寸法で確定しない
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    outer, inner = (50.0, 50.0, 900.0, 700.0), (300.0, 200.0, 700.0, 500.0)
+    _ring(raw, outer)
+    _ring(raw, inner)
+    _dimension_chain(raw, [1800, 2400, 3000], 100, x0=320.0, y=490.0)    # 内側の図の中の寸法（1/100・輪と交わらない）
+    raw.words.append(_word("1/100", 100, 650, 9))                         # 外側の図だけにある表記
+    figures = [{"bbox": outer, "kind": "plan", "title": None, "title_bbox": None},
+               {"bbox": inner, "kind": "untitled", "title": None, "title_bbox": None}]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    by_index = {f["index"]: f for f in page["figures"]}
+    assert by_index[1]["pairs"] == [] and len(by_index[2]["pairs"]) == 3
+    assert by_index[1]["decision"]["state"] == "不明"                     # 前は内側の寸法と外側の表記で「確定」になった
+    assert [n["text"] for n in by_index[1]["own_notes"]] == ["1/100"] and by_index[2]["own_notes"] == []
+    # 同じ広さの箱が重なる（持ち主が決まらない）数字は、どちらの図の根拠にもせず、触れた図を保留にする
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    a, b = (100.0, 100.0, 500.0, 400.0), (300.0, 100.0, 700.0, 400.0)
+    _ring(raw, a)
+    _ring(raw, b)
+    _dimension_chain(raw, [1800, 2400, 3000], 100, x0=320.0, y=385.0)    # 2 つの箱の重なり（輪と交わらない）
+    raw.words.append(_word("1/100", 120, 380, 9))
+    figures = [{"bbox": box, "kind": "plan", "title": None, "title_bbox": None} for box in (a, b)]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    first = next(f for f in page["figures"] if f["index"] == 1)
+    assert first["所属の保留"] > 0 and first["decision"]["state"] == "不明" and "持ち主" in first["decision"]["reason"]
+    assert first["deferred"] and "持ち主" in first["deferred"]["道ごとの理由"]["①"]
+    assert any(o["決まらない"] for o in page["overlaps"])
+
+
+def test_stray_notation_outside_the_figures_is_not_borrowed():
+    # 監査 T-V2-S0c-A 3: 図の外の表記（表題欄でない文字）を寸法の対と照らして、③ の検査の前に確定していた
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    box = (100.0, 100.0, 500.0, 400.0)
+    _dimension_chain(raw, [1800, 2400, 3000], 100, x0=120.0, y=250.0)
+    raw.words.append(_word("1/100", 700, 420, 9))                         # どの図にも表題欄にも入らない表記
+    figures = [{"bbox": box, "kind": "plan", "title": None, "title_bbox": None}]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    figure = page["figures"][0]
+    assert page["title_block"]["状態"] == "表題欄が無い"
+    assert figure["decision"]["state"] == "不明" and figure["notes"] == [] and figure["notes_from"] is None
+    assert figure["sheet_notes"] and "表題欄" in figure["deferred"]["道ごとの理由"]["①"]
+    # 表題欄（見出し「縮尺」の 1 つの比）があれば、③ と同じ検査を通った表記として借りて決める
+    raw.words += [_word("図名", 1040, 800), _word("1階伏図", 1080, 800), _word("縮尺", 1040, 820), _word("S=1/100", 1080, 820, 9)]
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    figure = page["figures"][0]
+    assert figure["notes_from"] == "表題欄" and [n["text"] for n in figure["notes"]] == ["S=1/100"]
+    assert figure["decision"]["state"] == "確定" and figure["decision"]["basis"] == "寸法の対と表記"
+
+
+def test_answer_scale_uses_the_owner_rule_and_saves_the_gate_before_closing(tmp_path):
+    # 監査 T-V2-S0c-A 3: 答えの後の実寸化が持ち主を当て直さず（重なる箱の内側の線まで入れた）、保存した唯一の正・門・
+    # 後回しも古いままだった。答えは、持ち主どおりの実寸・後回しの置き換え・門・保存がそろってから閉じる
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    outer, inner = (50.0, 50.0, 900.0, 700.0), (60.0, 60.0, 250.0, 200.0)   # 内側の箱は外側の輪から離す
+    _ring(raw, outer)
+    _ring(raw, inner)
+    sha = "ab" * 32
+    plan = {"決め直す手": s0.DEFER_STEP, "道ごとの理由": {r: "足りない" for r in s0.ROUTES}, "組": "Q-S0-x-p1-scale-g1"}
+    figs = [{"number": "S0-x-p1-f1", "bbox_pt": list(outer), "state": "不明", "mm_per_pt": None, "数量に使う": True,
+             "deferred": plan, "question": None, "data": {"lines": [], "fills": [], "texts": []}, "data_unit": "紙の上の mm"},
+            {"number": "S0-x-p1-f2", "bbox_pt": list(inner), "state": "確定", "mm_per_pt": 100 * PT_MM, "数量に使う": True,
+             "route": "寸法の対", "basis": "寸法の対と表記"}]
+    truth = {"version": s0.VERSION, "source_sha256": sha, "pages": [{"page": 1, "kind": "cad_pdf", "figures": figs, "blocks": []}]}
+    truth["gate"] = s0.exit_gate(truth["pages"])
+    assert truth["gate"]["後回し"] == 1 and truth["gate"]["決まった"] == 1
+    saved = s0.save_truth(truth, tmp_path)
+    q = s0.question("Q-S0-x-p1-scale-g1", "縮尺", "図 1", "1/200 でよいですか", "後回し", figures=["S0-x-p1-f1"])
+    records = [s0.make_record("S0-x-p1-f1-scale", "図 1 の縮尺", None, "仮", "線", ["D2"], "後回し", page="a.pdf#p1"),
+               s0.make_record(f"S0-{sha[:12]}-gate", "門", truth["gate"], "仮", "線", ["D55"], "門", page="ファイル全体")]
+    summary = {"decided": 1, "undecided": 1, "deferred": 1, "gate": truth["gate"]}
+    result = {"questions": [q], "records": records, "truth": truth, "saved": saved, "summary": summary}
+    s0.answer_scale(result, "Q-S0-x-p1-scale-g1", 200, raw)
+    figure = truth["pages"][0]["figures"][0]
+    assert len(figure["data"]["lines"]) == 16                             # 外側の輪だけ（内側の輪 16 本は小さい図の物）
+    assert figure["deferred"] is None and figure["答え"]["前の後回し"] == s0.DEFER_STEP
+    assert truth["gate"]["後回し"] == 0 and truth["gate"]["決まった"] == 2 and summary["deferred"] == 0
+    gate_record = next(r for r in result["records"] if r["番号"] == f"S0-{sha[:12]}-gate")
+    assert gate_record["値"]["決まった"] == 2 and gate_record["差し替え"]["前の値"]["決まった"] == 1
+    reloaded = s0.load_truth(Path(result["saved"]["path"]))                # 読み直しても答えの後の正
+    again = reloaded["pages"][0]["figures"][0]
+    assert again["state"] == "確定" and again["scale_on_page"] == 200 and len(again["data"]["lines"]) == 16
+    assert reloaded["gate"]["決まった"] == 2 and q["状態"] == "閉じた"
+
+
+def test_answer_scale_does_not_close_when_the_truth_cannot_be_saved(tmp_path):
+    raw = s0.PageRaw(page=1, size=(10.0, 10.0), segments=[(1, 1, 5, 1, 0.3, False, "#000")])
+    figure = {"number": "S0-x-p1-f2", "bbox_pt": [0, 0, 10, 10], "state": "不明", "mm_per_pt": None}
+    truth = {"source_sha256": "cd" * 32, "pages": [{"page": 1, "figures": [figure]}]}
+    blocked = tmp_path / "file"
+    blocked.write_text("x")                                               # 置き場がファイル（保存できない）
+    q = s0.question("Q-S0-x-p1-f2-scale", "縮尺", "図 2", "?", "対が無い", figures=["S0-x-p1-f2"])
+    result = {"questions": [q], "records": [], "truth": truth}
+    with pytest.raises((s0.S0Stop, OSError)):
+        s0.answer_scale(result, "Q-S0-x-p1-f2-scale", 50, raw, out_dir=blocked / "sub")
+    assert q["状態"] != "閉じた" and figure["state"] == "不明" and "data" not in figure
