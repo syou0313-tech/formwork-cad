@@ -3830,12 +3830,14 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
    "approved": "2026-12-01 翔さん「進めて下さい。」（柱 1 本・合計 5 米ドルまで・外へ送る原図はイエローハットの基礎伏図 1 頁だけ・Anthropic の API）。記録 ~/.claude/autorun/state/formwork/real-ai-approval.json",
    "check": "bash ~/.claude/autorun/board/realcheck.sh T-V2-REAL1",
    "queue_file": "05-T-V2-REAL1.md",
-   "assigned_at": "2026-12-01 21:49:04"
+   "assigned_at": "2026-12-01 21:49:04",
+   "done_at": "2026-12-01 21:59:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-REAL1.md／枝 codex/ahead1 の先端 6617b9208／check 合格: bash ~/.claude/autorun/board/realcheck.sh T-V2-REAL1 → 実際の AI: 実行 1 回・最後の実行で呼び出し 1 回・実額の合計 0.0050 米ドル・明細 0 行・止まった手 0-門\ncommit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試"
   },
   {
    "lane": "formwork-ahead1",

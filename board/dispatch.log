@@ -162,3 +162,5 @@
 2026-12-01 21:03:05 DONE T-V2-S6-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S6-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S6-A → T-V2-S6-A は済: 判定 直す（28 件）・指摘 28 件に全部ファイル:行と手の番号
 2026-12-01 21:08:03 ASSIGN T-V2-E2E1B → formwork-v2prep（07-T-V2-E2E1B.md）優先 P0
 2026-12-01 21:49:04 ASSIGN T-V2-REAL1 → formwork-ahead1（05-T-V2-REAL1.md）優先 P0
+2026-12-01 21:59:03 DONE T-V2-REAL1（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-REAL1.md／枝 codex/ahead1 の先端 6617b9208／check 合格: bash ~/.claude/autorun/board/realcheck.sh T-V2-REAL1 → 実際の AI: 実行 1 回・最後の実行で呼び出し 1 回・実額の合計 0.0050 米ドル・明細 0 行・止まった手 0-門
+commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試
