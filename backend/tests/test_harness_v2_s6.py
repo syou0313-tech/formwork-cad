@@ -232,8 +232,9 @@ def test_d72_support_and_section_handoff_keeps_building_mm_and_exact_neighbour()
     assert row["値"]["断面の記録"] == ["section"]
     assert row["根拠の位置"]["bbox_mm"] == [10, 10, 20, 20]
     assert row["根拠の位置"]["紙の上の位置"]["bbox_pt"] == [5, 5, 10, 10]
-    assert stage._contact_pass(row, {"小口"})
-    assert result["gate"][stage.CONTACT] == [1, 1]
+    assert len(row["辺ごとの接する物"]) == 4
+    assert not stage._contact_pass(row, {"小口"})
+    assert result["gate"][stage.CONTACT] == [0, 1]
 
 
 def test_floor_void_cross_uses_four_actual_corners_without_creating_two_floors():

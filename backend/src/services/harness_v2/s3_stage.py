@@ -470,10 +470,10 @@ def thicknesses(subjects, sections, defaults, *, answers=None, measurements=()):
         drawing = subject.get("頁")
         section = _one(
             [
-                (r["値"]["断面"]["厚さ"], r["状態"], [r["番号"]])
+                (size, r["状態"], [r["番号"]])
                 for r in _section_hits(subject, sections, symbol, kind)
                 if r["状態"] in ("確定", "仮")
-                and _positive((r["値"].get("断面") or {}).get("厚さ"))
+                and _positive(size := _dimension_mm(r["値"].get("断面") or {}).get("厚さ_mm"))
             ]
         )
         note_rows = _rule_thickness(subject, defaults, sections)

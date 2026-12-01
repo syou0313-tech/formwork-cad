@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import polygonize_full, unary_union
+from shapely.ops import linemerge, polygonize_full, unary_union
 from shapely.strtree import STRtree
 
 from . import s4_geometry as planar
@@ -223,12 +223,23 @@ def opening(area_mm2, edges, owner, *, limit_mm2=OPENING_LIMIT_MM2, faces=1):
 
 def wall_faces(polygon, length_mm, height_mm, columns, bottom_mm, above=None, exposed=False,
                *, bottom_contact=None, above_overlap_mm2=None, limit_mm2=WALL_CONTACT_LIMIT_MM2):
-    edges = contacts(polygon, columns, exposed=exposed)
+    edges = contacts(polygon, columns)
+    ring = ring_edges(polygon)
+    # The wall's axis is parallel to its longest sides. Only perpendicular ends can be small edges.
+    longest = max(LineString(edge).length for edge in ring)
+    ends = {f"側面{i}" for i, edge in enumerate(ring, 1)
+            if LineString(edge).length < longest - EPSILON_MM}
+    for edge in edges:
+        if (edge["面"] in ends and edge["接する物"] == "不明" and not edge["接続候補"]
+                and (exposed or columns)):
+            edge["接する物"] = "小口"
     deductions = []
     if height_mm is not None:
         for adjacent in sorted({e["接する物"] for e in edges} - {"不明", "地盤", "小口"}):
-            area = sum(e["長さ_mm"] for e in edges if e["接する物"] == adjacent) * height_mm
-            deductions.append({"部材": adjacent, "接続面積_mm2": area, "引く": area > limit_mm2})
+            merged = unary_union([LineString(e["辺"]) for e in edges if e["接する物"] == adjacent])
+            for point_set in parts(linemerge(merged) if merged.geom_type == "MultiLineString" else merged, "LineString"):
+                area = point_set.length * height_mm
+                deductions.append({"部材": adjacent, "接続面積_mm2": area, "引く": area > limit_mm2})
     if above:
         deductions.append({"部材": above, "接続面積_mm2": above_overlap_mm2,
                            "引く": above_overlap_mm2 > limit_mm2 if above_overlap_mm2 is not None else None})

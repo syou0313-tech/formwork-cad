@@ -97,7 +97,9 @@ def joinery_table(raw, bounds=None, *, reader=None):
                 cells = {name: table.at(index, col) for name, col in columns.items()}
                 raw_symbol = cells["記号"].text
                 symbol = tables._norm(raw_symbol)
-                if not JOINERY_SYMBOL.fullmatch(symbol):
+                if not JOINERY_SYMBOL.fullmatch(symbol) and not any(
+                    cell.text.strip() for heading, cell in cells.items() if heading != "記号"
+                ):
                     continue
                 work.append((cells, raw_symbol, symbol))
                 prefetch = getattr(reader, "prefetch", None)
@@ -118,7 +120,8 @@ def joinery_table(raw, bounds=None, *, reader=None):
                                 for key in ("幅", "高さ", "個数"))
         bounds = geometry.planar.box_of([p for cell in cells.values() for p in geometry.planar.corners(cell.bbox_pt)])
         result.append({
-            "記号": symbol, "記号の原文": raw_symbol,
+            "記号": symbol if JOINERY_SYMBOL.fullmatch(symbol) else None, "記号の原文": raw_symbol,
+            "記号の位置_紙pt": cells["記号"].bbox_pt, "個数の原文": text["個数"],
             "名称": text.get("名称"), "幅の原文": text["幅"], "高さの原文": text["高さ"],
             "幅_mm": width, "高さ_mm": height, "個数": int(count) if count and count == int(count) else None,
             "姿図の位置_紙pt": cells["姿図"].bbox_pt if "姿図" in cells else None,

@@ -9,6 +9,10 @@ from bisect import bisect_right
 from collections import defaultdict
 from typing import Any, Callable, Iterable
 
+from shapely.geometry import LineString, Point, box
+from shapely.ops import polygonize, unary_union
+from shapely.strtree import STRtree
+
 from src.services.harness_v2 import ai_roles, plan_strokes
 from src.services.harness_v2 import s0_intake as s0
 from src.services.harness_v2 import s2_grid as grid
@@ -310,7 +314,7 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
             outcome = "決まり"
             key = _key([step, source["頁"], source.get("所属する図") or source.get("図") or source["番号"],
                         _literal(original), source.get("棟"), source.get("注記の範囲"),
-                        source.get("照合寸法_mm"), source.get("近くにある寸法線")])
+                        source.get("照合寸法_mm"), source.get("近くにある寸法線"), source.get("適用の候補")])
             written = source.get("寸法の文字_mm")
             clauses = [part.strip() for part in re.split(r"[。！？!?；;]", original) if part.strip()]
             if value is None and (source.get("対象外の根拠") or
@@ -323,9 +327,17 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
             elif source.get("前提の問い") and not standard and value is None:
                 value = {"原文": original, "前提の問い": source["前提の問い"]}
                 state, outcome = "仮", "図の所属か役目を待つ"
+            elif not standard and len(source.get("適用の候補", ())) > 1:
+                outcomes = source["適用の候補"]
+                q = _question(source, step, "注記の引出線が指す面が複数ある",
+                              [f"{i} {face['部材の符号']}" for i, face in enumerate(outcomes, 1)])
+                q["適用の候補"] = outcomes
+                questions.append(q)
+                state, outcome = "不明", "人に聞く"
             elif standard and written is not None and (source.get("適用の根拠") or source.get("部材の符号")):
                 value = {"設計寸法_mm": written, "原文": original, "棚": source.get("棚"),
                          "部材の符号": source.get("部材の符号"), "適用の根拠": source.get("適用の根拠"),
+                         "適用の候補": source.get("適用の候補", []),
                          "棚との照合": {"最初の読み": source.get("最初の読み"), "出どころが別か": False}}
                 state = "仮"
                 dimensions.append({**value, "記録番号": f"{source['番号']}-{step}"})
@@ -391,7 +403,8 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
             if standard:
                 classified.append({"番号": number, "棚": source.get("棚"), "行き先": outcome, "状態": state})
             records.append(_record(source, step, {"原文": original, "読み": value, "行き先": outcome,
-                                                  "近くにある寸法線": source.get("近くにある寸法線", [])},
+                                                  "近くにある寸法線": source.get("近くにある寸法線", []),
+                                                  "適用の候補": source.get("適用の候補", [])},
                                    state, (trace or {}).get("理由") or {
                                        "関係しない": "型枠に関係しない区分として原文と読みを記録した",
                                        "図の所属か役目を待つ": "図の所属か役目の回答後に適用範囲を確かめる",
@@ -592,6 +605,63 @@ def related_note_dimensions(word, pairs):
     return out
 
 
+def _note_faces(raw):
+    strokes = [LineString((s[:2], s[2:4])) for s in raw.segments if not s[5] and s[:2] != s[2:4]]
+    labels = [w for w in raw.words if BEAM_CODE.fullmatch(_literal(w["text"]))]
+    if not labels or not strokes:
+        return (), None, ()
+    tree = STRtree(strokes)
+    regions = list(polygonize(unary_union(strokes)))
+    regions_by_point = STRtree(regions)
+    faces = []
+    for label in labels:
+        location = box(*label["bbox"]).centroid
+        enclosing = regions_by_point.query(location, predicate="within")
+        if len(enclosing) != 1:
+            continue
+        boundary = regions[enclosing[0]]
+        for i in tree.query(boundary):
+            segment = strokes[i]
+            if boundary.boundary.covers(segment):
+                faces.append((int(i), segment, label))
+    return strokes, tree, faces
+
+
+def _linked_note_faces(word, evidence):
+    strokes, tree, faces = evidence
+    if not faces:
+        return []
+    source = box(*word["bbox"])
+    def at_endpoint(line, point):
+        return any(point.equals(Point(p)) for p in (line.coords[0], line.coords[-1]))
+
+    queue = [(int(i), Point(end), [int(i)]) for i in tree.query(source)
+             for start, end in (strokes[i].coords, tuple(reversed(strokes[i].coords)))
+             if source.covers(Point(start)) and not source.covers(Point(end))]
+    found, seen = {}, set()
+    while queue:
+        index, tip, trail = queue.pop()
+        if (index, tip.coords[0]) in seen or len(trail) > 3:
+            continue
+        seen.add((index, tip.coords[0]))
+        hits = [(i, segment, label) for i, segment, label in faces
+                if i != index and segment.contains(tip)]
+        if hits:
+            for i, segment, label in hits:
+                found[i, tuple(label["bbox"])] = {
+                    "部材の符号": _literal(label["text"]), "符号の範囲_紙pt": label["bbox"],
+                    "面の線_紙pt": [list(p) for p in segment.coords], "引出線_紙pt": [
+                        [list(p) for p in strokes[k].coords] for k in trail],
+                }
+            continue
+        for i in tree.query(tip, predicate="intersects"):
+            if i not in trail and at_endpoint(strokes[i], tip):
+                a, b = strokes[i].coords
+                other = b if tip.equals(Point(a)) else a
+                queue.append((int(i), Point(other), [*trail, int(i)]))
+    return sorted(found.values(), key=lambda row: (row["部材の符号"], row["符号の範囲_紙pt"]))
+
+
 def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
     """S0 の棚を先に引き、同じ文字の再読と別根拠を区別する。"""
     shelf_by_id = {r["番号"]: r["仮置き"] for r in shelves if r.get("仮置き")}
@@ -621,6 +691,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
             raw = grid.figure_raw(region)
             paired = s0.dimension_pairs(raw) if is_standard or is_note or role in ("床伏図・梁伏図", "基礎伏図") else []
             written_dims = {tuple(p["text_bbox"]): p["value"] for p in paired}
+            link_evidence = None
             if is_standard:
                 # 寸法は升目の原文のまま保持し、文章だけ隣接する行を一つにする。
                 dimensions = [w for w in raw.words if tuple(w["bbox"]) in written_dims]
@@ -649,11 +720,25 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     wide = [x0 - dx, y0 - dy, x1 + dx, y1 + dy]
                     source["読み直し資料"] = {"範囲_紙pt": wide,
                                                "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}
+                if is_standard or (is_note or _NOTE_WORDING.search(text)):
+                    if link_evidence is None:
+                        link_evidence = _note_faces(raw)
+                    if _NOTE_WORDING.search(text) or STANDARD_RULES.search(text):
+                        source["適用の候補"] = _linked_note_faces(word, link_evidence)
                 if is_standard:
                     dim = written_dims.get(tuple(word["bbox"]))
                     same = text if isinstance(first, dict) and text in first.get("数", []) else None
                     related_text = [w["text"] for w in words if w is not word and dim and
                                     related_note_dimensions(w, [p for p in paired if tuple(p["text_bbox"]) == tuple(word["bbox"])])]
+                    if dim is not None:
+                        mark = tuple(word["bbox"])
+                        candidates = [face for other in words if other is not word and any(
+                            p["value"] == dim and abs(p["text_bbox"][1] - other["bbox"][1]) <=
+                            max(other["bbox"][3] - other["bbox"][1], 1) * NOTE_WORD_GAP_EM
+                            for p in paired if tuple(p["text_bbox"]) == mark
+                        ) for face in _linked_note_faces(other, link_evidence) if STANDARD_RULES.search(other["text"])]
+                        if len(candidates) == 1:
+                            source.update({"適用の候補": candidates, "部材の符号": candidates[0]["部材の符号"]})
                     description = " ".join(related_text)
                     standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same,
                                       "適用の根拠": description if STANDARD_RULES.search(description) else None,
@@ -671,6 +756,22 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                                 {"原文の範囲_紙pt": p["text_bbox"], "線_紙pt": p.get("line"), "寸法_mm": p["value"]}
                                 for p in related
                             ]
+                    if not reference and len(source.get("適用の候補", ())) == 1:
+                        face = LineString(source["適用の候補"][0]["面の線_紙pt"])
+                        lines, tree, _ = link_evidence
+                        matched = []
+                        for pair in paired:
+                            a, b = pair["line"][:2], pair["line"][2:4]
+                            ends = []
+                            for point in (a, b):
+                                end = Point(point)
+                                ends.append(any(face.distance(lines[i]) <= 1 and
+                                                not face.covers(lines[i])
+                                                for i in tree.query(end, predicate="dwithin", distance=1)))
+                            if all(ends):
+                                matched.append(pair["value"])
+                        if len(set(matched)) == 1:
+                            reference = matched
                     if reference:
                         source["照合寸法_mm"] = reference
                     source["記録番号"] = f"{source['番号']}-2-11b"

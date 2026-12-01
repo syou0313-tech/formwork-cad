@@ -1622,6 +1622,15 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
     # 4-0 で素の行を後続へ渡す。紙面を戻す関数と生の線は書き出さない。
     worked = run_floors(jobs, read, continuation=continuation, category_review=category_review, workers=workers,
                         observations_only=continuation is None and category_review is None)
+    # 先に読めた原文は保存し、順番が確かめられた区分だけ配置に渡す。
+    placement = worked
+    if reviewer is not None and continuation is None and category_review is None:
+        reading = {(j.get("棟"), j["床の階"], p["区分"]): p for j in worked for p in j["区分別"]}
+        placement = run_floors(jobs, lambda job, part: dict(reading.get(
+            (job.get("棟"), job["床の階"], part), {"状態": "待ち"}
+        )), workers=workers)
+    scopes = {(j.get("棟"), j["床の階"]): j for j in placement}
+    waiting = {}
     observations, records = [], [*hand_picks, *ambiguous_lines]
     for job in worked:
         if job.get("待ち"):
@@ -1648,12 +1657,19 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
                         records.append(row)
                         observations.append(row)
                         pending["前の区分の確認待ちの符号"] += 1
+        ordered = scopes[job.get("棟"), job["床の階"]]
         step_id = next((r["番号"] for r in job["図別"]), job["床の階"])
-        done = [{"区分": x["区分"], "状態": "仮" if x.get("区分の確定待ち") else x["状態"],
-                 **({"待ち": x["区分の確定待ち"]} if x.get("区分の確定待ち") else {})} for x in job["区分別"]]
-        records.append(record(f"{step_id}-order", "階と区分の作業順", {"床の階": job["床の階"], "区分": done},
-                              "仮" if job.get("待ち") or any(p["状態"] != "済" for p in done) else "確定",
-                              "検算", job.get("待ち") or "基礎から先に読み、各階で区分の確認を待った",
+        done = [{"区分": x["区分"], "状態": x["状態"],
+                 **({"待ち": x["区分の確定待ち"]} if x.get("区分の確定待ち") else {})} for x in ordered["区分別"]]
+        if placement is not worked:
+            approved = {part["区分"] for part in done if part["状態"] in READY}
+            for part in job["区分別"]:
+                if part["区分"] not in approved:
+                    for candidate in part["records"]:
+                        waiting[candidate["番号"]] = f"{step_id}-order"
+        records.append(record(f"{step_id}-order", "階と区分の作業順", {"棟": job.get("棟"), "床の階": job["床の階"], "区分": done},
+                              "仮" if ordered.get("待ち") or any(p["状態"] != "済" for p in done) else "確定",
+                              "検算", ordered.get("待ち") or "基礎から先に読み、各階で区分の確認を待った",
                               "建物", depends=[r["番号"] for p in job["区分別"] for r in p["観測"]],
                               rules=("D5", "D10", "D16")))
 
@@ -1733,8 +1749,16 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
                         remaining.append(number)
             replay.append({"根拠の記録": row["番号"], "流し直す記録": sorted(consumed),
                            "続き": "4-4 と、その梁に頼る床・壁"})
+    spans = _shown_spans(records)
+    for row in records:
+        if order := waiting.get(row["番号"]):
+            row["値"]["区分の配置待ち"] = order
+            if row["状態"] == "確定":
+                row.update({"状態": "仮", "確かめ": "未", "理由": "先行区分とこの区分の確認待ち"})
+    placement_spans = [row for row in spans if row["番号"] not in waiting or row["状態"] == "手拾い"]
+    gate["配置待ちのスパン"] = len(spans) - len(placement_spans)
     return {"gate": gate, "records": records, "questions": questions, "符号": observations,
-            "スパン": _shown_spans(records), "棚": shelves,
+            "スパン": placement_spans, "棚": shelves,
             "厚さ": thickness["採用"] if thickness else {}, "流し直し": replay,
             "帳票の段別測定": list(lists_result.get("帳票の段別測定", [])) + gates.internal_report(records),
             "検算": facts}

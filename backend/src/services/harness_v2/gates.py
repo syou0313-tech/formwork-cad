@@ -172,6 +172,8 @@ def accept_management(gate, previous_gate, answers, *, records=(), facts=(), rem
     question.update({"答え": answer, "状態": ("確認済み・値は保留" if approved else "直す待ち") if current else "閉じた",
                      "再測定の門": measurement["門"], "流し直す原因": causes,
                      "原因の記録": sorted(affected), "流し直す最初の段": order[0] if order and not approved else None})
+    if measurement.get("再測定した段"):
+        question["再測定した段"] = measurement["再測定した段"]
     if waiting and not approved:
         question["状態"] = "直す待ち"
     return question

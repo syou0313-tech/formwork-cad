@@ -552,6 +552,27 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         except (KeyError, OSError, ValueError):
             return None
 
+    def remeasure(first_stage, cause_records):
+        branches = dict(before)
+        if first_stage not in STAGES or first_stage == "S0":
+            return gates.outcome({"受付を測り直すには原図の差し替えが必要": len(cause_records)}, {})
+        start = STAGES.index(first_stage)
+        stop = STAGES.index(stage)
+        revisions = {}
+        for name in STAGES[start:stop]:
+            prior = before[name]
+            material = {key: branches[key] for key in STAGES[:STAGES.index(name)]}
+            revised = _execute(name, truth, content, pdf, intake, material, ai,
+                               prior.get("人の答え", {}), None, out,
+                               symbol_settings=prior.get("符号の探索設定"), previous_result=prior)
+            branches[name] = {**prior, **revised}
+            revisions[name] = {"門": revised["gate"]["門"], "版": stage_versions({name: revised})[name]}
+            if revised["gate"]["門"] == gates.STOP:
+                return {**revised["gate"], "再測定した段": revisions}
+        current = _execute(stage, truth, content, pdf, intake, branches, ai, answers, None, out,
+                           symbol_settings=symbol_settings)
+        return {**current["gate"], "再測定した段": revisions}
+
     if stage == "S4":
         return s4.run_stage(
             truth,
@@ -580,7 +601,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             reviewer=port,
             answers=answers,
             previous_gate=previous_gate,
-            prior_records=upstream + symbols["records"], parts=getattr(ai, "stage_parts", None),
+            prior_records=upstream + symbols["records"], parts=getattr(ai, "stage_parts", None), remeasure=remeasure,
         )
     supports = before["S5"]
 
@@ -599,7 +620,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         previous_gate=previous_gate,
         prior_records=upstream + symbols["records"] + supports["records"],
         meanings=lists["意味の辞書"],
-        crop_image=crop_image,
+        crop_image=crop_image, remeasure=remeasure,
     )
 
 
