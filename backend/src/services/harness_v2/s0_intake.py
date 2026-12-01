@@ -3,11 +3,11 @@
 設計書 `harness_v2/steps.json` の S0 の手と、当てる決まり:
 | 手 | すること | 決まり | 通常でない時（②）／それも無い時（③） |
 |---|---|---|---|
-| 0-1 受付 | ファイルごとの指紋（sha256）・頁数・頁の紙の大きさ（mm）を頁の台帳へ。同じ指紋は 1 つに | D3・D16 | 頁数の読めないファイルは壊れた印／止めて人に聞く |
-| 0-2 種類 | 頁ごとに ① CAD から出した PDF ② JWW ③ 画像だけ（読まない） | D22 | 線と画像が混ざる頁は線の部分だけ本線、画像の部分は 0-4 |
+| 0-1 受付 | 入力の一式を 1 度で（`run_inputs`）、ファイルごとの指紋（sha256）・頁数・頁の紙の大きさ（mm）を頁の台帳へ。同じ指紋は 1 つに | D3・D16 | 頁数の読めないファイルは壊れた印と差し替えの問い（I5）／止めて人に聞く |
+| 0-2 種類 | 頁ごとに ① CAD から出した PDF ② JWW ③ 画像だけ（線が 1 本も無い・読まない） | D22 | 線と画像が混ざる頁は線の部分だけ本線、画像の部分は 0-4（位置と問い）・画像に掛かる文字は保留 |
 | 0-3 取り出し | 線（端・太さ・線の種類・色）・塗りの形・文字（中身・位置・向き・大きさ） | D1・D22 | 文字の取れない頁は印（文字を読む AI の型 Q5 は S0 では呼ばない） |
-| 0-4 画像だけ | 読まない。CAD の PDF を頼む問いと、帳票の「読んでいない頁」の印 | D22・D20 | 来なければ手拾い |
-| 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い |
+| 0-4 画像だけ | 読まない。CAD の PDF を頼む問い（I5）と差し替え待ちの印。来れば 0-1 を通り直す（`answer_replacement`） | D22・D20・D59 | 来なければ「手拾いにする」（`answer_hand_pick`・D50 の証明の 4 欄） |
+| 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い（I5・来なければ手拾い） |
 | 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。キープランの語がある小さな図は塊「キープラン」（読まない・④）。線の図が図名の 2 倍を超える頁は割りすぎの恐れ | D25・D56 | 分けられない頁は頁全体を 1 枚（S1 の 1-3 で確かめる） |
 | 0-5 縮尺 | 線の図ごとに寸法線と数字の対の 数字 ÷ 線の長さ。一番多い比を、表記の 1/N と 3% で照らす | D2・D56 | ① 寸法 1 つと表記 ② 表記だけの図は同じ頁で同じ表記の決まった図 ③ 表記も無い図は表題欄の縮尺と同じ頁の決まった図／0-6 |
 | 0-4d 縮尺の要らない図 | 図名・図名の横・頁の表題（表題欄の図名・縮尺の欄）に同義語のデータベースの種類「縮尺不要」の言い回しがあり、図の中に縮尺の表記が無い図に印。0-5 は流し、決まった縮尺は残す。決まらなくても問いにせず、門の分母に入れない | D66・D56・D41 | 図の中に表記がある図は縮尺不要にしない（S1 の 1-3b で役目と照らし直す） |
@@ -21,8 +21,8 @@
 
 決めた数（設計書に無い物。初めの値・2 現場目で見直す。理由は decided.md 2026-12-01）:
 - `MIN_PAIRS` 3: 「多数の対」とみる、比のそろう寸法の数（違う数字の数で数える。表の同じ数字の繰り返しを多数にしない）
-- `PAGE_DATA_MIN` 20・`IMAGE_SHARE_SCAN` 0.5: 線が 20 本未満で画像が頁の半分以上を覆う頁を「画像だけ」とみる
-  （文字の層があっても、線の無い頁は読み取りの文字の付いたスキャン）
+- `IMAGE_SHARE_SCAN` 0.5: 線が 1 本も無く画像が頁の半分以上を覆う頁を「画像だけ」とみる（文字の層があっても、線の無い頁は
+  読み取りの文字の付いたスキャン）。線が 1 本でもあれば線の部分は本線、画像の部分は 0-4 と同じ扱い（監査 T-V2-S0c-A 11）
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-13"  # 13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-14"  # 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -55,8 +55,7 @@ ACTUAL_TOLERANCE_MM = 20.0          # 0-7: 直した寸法線の長さと数字�
 MIN_PAIRS = 3                       # 0-5: 多数とみる、比のそろう寸法の数字の数
 MIN_DIMENSION_MM = 100              # これより小さい寸法の数字は対にしない（線の長さの誤差が大きい）
 MM_PER_PT_RANGE = (0.3, 200.0)      # 1/1〜1/560 程度。外れた比は対にしない
-PAGE_DATA_MIN = 20                  # 線がこれ以上ある頁はデータ入り
-IMAGE_SHARE_SCAN = 0.5              # 画像が頁のこの割合以上を覆い、線が少ない頁は画像だけ
+IMAGE_SHARE_SCAN = 0.5              # 線が無く、画像が頁のこの割合以上を覆う頁は画像だけ（文字の層は読み取りの文字とみる）
 IMAGE_SHARE_MIXED = 0.02            # データ入りの頁で、画像がこの割合以上を覆えば「混ざる頁」
 MARK_MERGE_PT = 1.0                 # これより近い交わりは 1 つの印（pt）
 MARK_MERGE_SHARE = 0.3              # または字の高さのこの割合より近い交わり
@@ -79,9 +78,13 @@ OVERSPLIT_FACTOR = 2                # 線の図の数が図名の数（1 以上�
 PAPER_LONG_SIDE_MM = {"A4": 297.0, "A3": 420.0, "A2": 594.0, "A1": 841.0, "A0": 1189.0}
 
 RECORD_KEYS = ("段", "対象", "値", "状態", "出どころ", "決まり", "理由", "根拠の位置", "AI の答え", "確かめ", "差し替え",
-               "辺ごとの接する物", "頼った値", "問いの番号", "仮置き")
+               "辺ごとの接する物", "頼った値", "問いの番号", "仮置き", "手拾いの証明")
 REQUIRED_KEYS = ("段", "対象", "値", "状態", "出どころ", "決まり", "理由", "根拠の位置", "確かめ", "頼った値")
-STATES = ("確定", "仮", "不明")
+STATES = ("確定", "仮", "不明", "手拾い")   # record_schema.json の状態（手拾いは D50 の証明の 4 欄つき）
+HAND_PICK_PROOF = ("場所", "手", "試した道", "問いと答え")   # D50 の証明の 4 欄（record_schema.json の 手拾いの証明）
+REPLACE_INPUT = "I5"                # inputs.json: ファイルを差し替える（置く欄と「手拾いにする」・受付 0-1 を通り直す）
+REPLACE_KINDS = {"壊れたファイル": "0-1", "JWW": "0-4b", "画像だけの頁": "0-4", "画像の部分": "0-4"}   # 差し替えの問いの種類と手
+WAITING = "差し替え待ち"            # 読まない頁・ファイルの初めの状態（来れば 0-1 から通り直す・来なければ手拾い）
 
 _DIM = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
 SCALE_TEXT = re.compile(r"(?:(A[0-4])\s*[:：=]\s*)?(?:S\s*=\s*)?(?<![\d./])1\s*[/:：]\s*(\d{2,4})(?![\d/:：])")
@@ -155,13 +158,17 @@ def complete_record(record: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
 
 
 def question(number: str, kind: str, target: str, ask: str, reason: str, candidates: Iterable[Any] = (),
-             stops: str = "", figures: Iterable[str] = ()) -> dict[str, Any]:
-    """人への問い（0-1・0-4・0-4b・0-6）。答えが来たら `answer_scale` などで閉じる（D19）。
-    figures は 1 つの答えで閉じる図の番号（0-6 の頁ごとの 1 問・D56）"""
+             stops: str = "", figures: Iterable[str] = (), where: dict[str, Any] | None = None) -> dict[str, Any]:
+    """人への問い（0-1・0-4・0-4b・0-6）。答えが来たら `answer_scale`・`answer_replacement`・`answer_hand_pick` で閉じる（D19）。
+    figures は 1 つの答えで閉じる図の番号（0-6 の頁ごとの 1 問・D56）。差し替えの問い（REPLACE_KINDS）は打ち込み方の型 I5
+    （D59）と、差し替える物（where: ファイル・頁・位置）を持つ"""
     out = {"番号": number, "段": STAGE, "種類": kind, "対象": target, "問い": ask, "理由": reason,
            "候補": list(candidates), "止める範囲": stops, "状態": "開いている", "答え": None}
     if figures:
         out["図"] = list(figures)
+    if kind in REPLACE_KINDS:
+        out.update({"打ち込む型": REPLACE_INPUT, "手": REPLACE_KINDS[kind], "差し替える物": dict(where or {}),
+                    "答え方": "差し替えのファイルを置く（受付 0-1 を通り直す）か「手拾いにする」"})
     return out
 
 
@@ -217,10 +224,14 @@ def ledger_entry(name: str, content: bytes) -> dict[str, Any]:
     return entry
 
 
-def receive(files: Iterable[tuple[str, bytes]]) -> dict[str, Any]:
-    """0-1: 頁の台帳。同じ指紋で同じ頁数のファイルは 1 つにまとめる（頁数が違えば別物）。壊れたファイルは問い"""
+def receive(files: Iterable[tuple[str, bytes]], page_answers: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+    """0-1: 入力の一式を 1 度で受け付ける頁の台帳。同じ指紋で同じ頁数のファイルは 1 つにまとめる（頁数が違えば別物）。
+    壊れたファイルは差し替えの問い（I5・来なければ手拾い）。inputs は入力の順に、台帳の何番目か（まとめた物は先の名前）。
+    page_answers は前の答え（手拾いにしたファイルは問いを出し直さない）"""
+    page_answers = list(page_answers)
     entries: list[dict[str, Any]] = []
     duplicates: list[dict[str, str]] = []
+    inputs: list[dict[str, Any]] = []
     seen: dict[tuple[str, Any], str] = {}
     questions: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
@@ -228,6 +239,7 @@ def receive(files: Iterable[tuple[str, bytes]]) -> dict[str, Any]:
         entry = ledger_entry(name, content)
         key = (entry["sha256"], entry["pages"])
         if key in seen:
+            inputs.append({"file": name, "sha256": entry["sha256"], "entry": None, "same_as": seen[key]})
             duplicates.append({"file": name, "same_as": seen[key]})
             records.append(make_record(f"S0-file-{entry['sha256'][:12]}-dup-{len(duplicates)}", f"ファイル {name}",
                                        {"同じ物": seen[key]}, "確定", "線", ["D3", "D16"],
@@ -235,38 +247,91 @@ def receive(files: Iterable[tuple[str, bytes]]) -> dict[str, Any]:
                                        check="通った"))
             continue
         seen[key] = name
+        inputs.append({"file": name, "sha256": entry["sha256"], "entry": len(entries), "same_as": None})
         entries.append(entry)
         number = f"S0-file-{entry['sha256'][:12]}"
-        if entry["broken"]:
+        answered = _page_answer(page_answers, entry["sha256"], None, "ファイル全体") if entry["broken"] else None
+        if answered:
+            records.append(answer_record(number, f"ファイル {name}", answered, []))
+        elif entry["broken"]:
             q = question(f"Q-{number}", "壊れたファイル", f"ファイル {name}",
-                         f"「{name}」が読めません。図面のファイルをもう一度ください",
-                         entry["reason"], stops="このファイルの全部の頁")
+                         f"「{name}」が読めません。図面のファイルをもう一度ください（来なければこのファイルは手拾いにし、"
+                         "帳票に「読んでいないファイル」と出します）",
+                         entry["reason"], stops="このファイルの全部の頁",
+                         where={"ファイル": name, "sha256": entry["sha256"], "頁": None})
             questions.append(q)
-            records.append(make_record(number, f"ファイル {name}", None, "不明", "線", ["D3", "D16"],
-                                       f"読めない: {entry['reason']}", page="ファイル全体", check="通らない",
-                                       question=q["番号"]))
+            records.append(make_record(number, f"ファイル {name}", WAITING, "不明", "線", ["D3", "D16", "D22"],
+                                       f"読めない: {entry['reason']}。差し替えを待つ（来なければ手拾い）",
+                                       page="ファイル全体", check="通らない", question=q["番号"]))
         else:
             records.append(make_record(number, f"ファイル {name}",
                                        {"sha256": entry["sha256"], "頁数": entry["pages"], "種類": entry["kind"],
                                         "紙": [p.get("paper") for p in entry["paper_mm"]]},
                                        "確定", "線", ["D3", "D16"], "ファイルの中身から指紋・頁数・紙の大きさを読んだ",
                                        page="ファイル全体", check="通った"))
-    return {"files": entries, "duplicates": duplicates, "questions": questions, "records": records}
+    return {"files": entries, "duplicates": duplicates, "inputs": inputs, "questions": questions, "records": records}
 
 
 # ---------------------------------------------------------------------------------------------
 # 0-2 入力の種類・0-3 取り出し
 # ---------------------------------------------------------------------------------------------
 def classify_page(lines: int, chars: int, image_share: float) -> dict[str, Any]:
-    """0-2: 頁の種類（cad_pdf・image_only）と、線と画像の混ざり（mixed）。種類は必ず 1 つ"""
+    """0-2: 頁の種類（cad_pdf・image_only）と、線と画像の混ざり（mixed）。種類は必ず 1 つ。線が 1 本でもある頁は線を落とさない
+    （画像が頁の大半を覆っても「混ざる頁」: 線の部分は本線、画像の部分は 0-4 と同じ扱い・監査 T-V2-S0c-A 11）"""
     if lines == 0 and chars == 0:
         return {"kind": "image_only", "mixed": False,
                 "reason": "線も文字のデータも無い" + ("（画像だけ）" if image_share > 0 else "（白紙）")}
-    if lines < PAGE_DATA_MIN and image_share >= IMAGE_SHARE_SCAN:
+    if lines == 0 and image_share >= IMAGE_SHARE_SCAN:
         return {"kind": "image_only", "mixed": False,
-                "reason": f"線が {lines} 本で、画像が頁の {image_share:.0%} を覆う（スキャン。文字の層は読み取りの文字とみる）"}
+                "reason": f"線が無く、画像が頁の {image_share:.0%} を覆う（スキャン。文字の層は読み取りの文字とみる）"}
     return {"kind": "cad_pdf", "mixed": image_share >= IMAGE_SHARE_MIXED,
             "reason": "線・文字のデータ入り" + (f"（画像が頁の {image_share:.0%} に混ざる）" if image_share >= IMAGE_SHARE_MIXED else "")}
+
+
+def _overlaps(a: Iterable[float], b: Iterable[float]) -> bool:
+    a, b = list(a), list(b)
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
+def hold_image_words(raw: "PageRaw") -> list[dict[str, Any]]:
+    """0-2 の ②（混ざる頁）: 画像の範囲に掛かる文字は、画像から読み取った文字か CAD の文字か確かめられないので保留にし、
+    頁の文字から外す（線は CAD のデータなので残す）。何度呼んでも同じ（答えの後の実寸化でも同じ文字を使う）。
+    戻り値は外した文字（紙の上の pt）"""
+    held, kept = [], []
+    for word in raw.words:
+        (held if any(_overlaps(word["bbox"], box) for box in raw.images) else kept).append(word)
+    raw.words = kept
+    return [{"text": w["text"], "bbox_pt": [round(v, 2) for v in w["bbox"]]} for w in held]
+
+
+def image_regions(raw: "PageRaw") -> list[list[float]]:
+    """画像の部分の範囲（紙の上の pt・頁の中に切った物）。読まない位置として問いと記録に残す（0-4 と同じ扱い）"""
+    out = []
+    for box in raw.images:
+        clipped = [max(box[0], 0.0), max(box[1], 0.0), min(box[2], raw.size[0]), min(box[3], raw.size[1])]
+        if clipped[2] > clipped[0] and clipped[3] > clipped[1]:
+            out.append([round(v, 2) for v in clipped])
+    return out
+
+
+def unread_settled(mark: Any, open_numbers: Iterable[str]) -> bool:
+    """読まない頁・画像の部分の印が行き先を持つか: 差し替え待ち（その問いが開いて実在）／手拾い（D50 の証明の 4 欄がそろう）
+    ／差し替えた（差し替えのファイルの名前がある）。真偽だけの印や、問いの無い差し替え待ちは行き先が無い"""
+    if not isinstance(mark, dict):
+        return False
+    state = mark.get("状態")
+    if state == WAITING:
+        return mark.get("問い") in set(open_numbers)
+    if state == "手拾い":
+        return all((mark.get("手拾いの証明") or {}).get(k) for k in HAND_PICK_PROOF)
+    if state == "差し替えた":
+        return bool(mark.get("差し替え"))
+    return False
+
+
+def _page_answer(page_answers: Iterable[dict[str, Any]], sha: str, page: int | None, part: str) -> dict[str, Any] | None:
+    """前の答え（差し替えた・手拾い）のうち、このファイルの頁と部分（頁全体・画像の部分・ファイル全体）に当たる物"""
+    return next((a for a in page_answers if a.get("sha256") == sha and a.get("頁") == page and a.get("部分") == part), None)
 
 
 @dataclass
@@ -341,11 +406,19 @@ def _path_points(d: str, m: tuple[float, ...]) -> list[tuple[str, tuple[float, f
 
 
 def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
-    """pdftocairo の SVG から、線（端・太さ・破線・色）・塗りの形・画像の範囲を取り出す（文字の形の定め defs は読まない）"""
+    """pdftocairo の SVG から、線（端・太さ・破線・色）・塗りの形・画像の範囲を取り出す（文字の形の定め defs は読まない）。
+    pdftocairo は画像を defs に置き <use> で貼るので、defs の画像は大きさだけ覚え、<use> の位置で範囲にする（監査 T-V2-S0c-A 11:
+    これが無いと実際の PDF の画像が 1 つも数えられず、混ざる頁を見分けられない）"""
     stack: list[tuple[float, ...]] = [(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)]
     dash_stack: list[str | None] = [None]
     raw = PageRaw(page=page, size=(0.0, 0.0))
     in_defs = 0
+    image_defs: dict[str, tuple[float, float, float, float]] = {}
+
+    def add_image(m: tuple[float, ...], x: float, y: float, w: float, h: float) -> None:
+        corners = [_apply(m, x, y), _apply(m, x + w, y), _apply(m, x, y + h), _apply(m, x + w, y + h)]
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        raw.images.append((min(xs), min(ys), max(xs), max(ys)))
     for event, element in ET.iterparse(str(svg_path), events=("start", "end")):
         tag = element.tag.rsplit("}", 1)[-1]
         if event == "start":
@@ -357,13 +430,18 @@ def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
                 view = [float(v) for v in re.split(r"[ ,]+", element.attrib.get("viewBox", "0 0 0 0").strip()) if v]
                 if len(view) == 4:
                     raw.size = (view[2], view[3])
-            elif tag == "image" and not in_defs:
-                m = stack[-1]
+            elif tag == "image":
                 w, h = float(element.attrib.get("width") or 0), float(element.attrib.get("height") or 0)
                 x, y = float(element.attrib.get("x") or 0), float(element.attrib.get("y") or 0)
-                corners = [_apply(m, x, y), _apply(m, x + w, y), _apply(m, x, y + h), _apply(m, x + w, y + h)]
-                xs, ys = [c[0] for c in corners], [c[1] for c in corners]
-                raw.images.append((min(xs), min(ys), max(xs), max(ys)))
+                if in_defs or element.attrib.get("id"):
+                    image_defs[element.attrib.get("id") or ""] = (x, y, w, h)
+                if not in_defs:
+                    add_image(stack[-1], x, y, w, h)
+            elif tag == "use" and not in_defs:
+                href = element.attrib.get("{http://www.w3.org/1999/xlink}href") or element.attrib.get("href") or ""
+                if href.startswith("#") and href[1:] in image_defs:
+                    ux, uy = float(element.attrib.get("x") or 0), float(element.attrib.get("y") or 0)
+                    add_image(_compose(stack[-1], (1.0, 0.0, 0.0, 1.0, ux, uy)), *image_defs[href[1:]])
             elif tag == "path" and not in_defs:
                 m = stack[-1]
                 points = _path_points(element.attrib.get("d", ""), m)
@@ -1484,9 +1562,12 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                  word_reader: Callable[[bytes, int], dict[int, list[dict[str, Any]]]] | None = None,
                  entry: dict[str, Any] | None = None,
                  reviewer: Callable[[dict[str, Any]], Any] | None = None, splitter: str = "図の検出",
-                 no_scale_db: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                 no_scale_db: list[dict[str, Any]] | None = None,
+                 page_answers: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """1 ファイルの S0（0-2〜0-11・0-門）。戻り値は {ledger, pages, questions, records, truth, summary}。AI は呼ばない。
-    no_scale_db は 0-4d の言い回しの行（既定は同義語のデータベース s1_synonyms.json）"""
+    no_scale_db は 0-4d の言い回しの行（既定は同義語のデータベース s1_synonyms.json）。page_answers は前の差し替えの問いの
+    答え（`answer_replacement`・`answer_hand_pick` の answer。流し直しで同じ問いを出し直さない・D19）"""
+    page_answers = list(page_answers)
     entry = entry or ledger_entry(name, content)
     sha = entry["sha256"]
     questions: list[dict[str, Any]] = []
@@ -1503,14 +1584,22 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                "scales": []}
     file_number = f"S0-file-{sha[:12]}"
     if entry["kind"] == "jww":
-        q = question(f"Q-S0-{sha[:12]}-jww", "JWW", f"ファイル {name}",
-                     f"「{name}」は JWW です。JWW から書き出した PDF をください（JWW を読む処理はまだありません）",
-                     "JWW は分岐（0-4b）。読む処理ができるまでは PDF に書き出してもらって本線に乗せる",
-                     stops="このファイル")
-        questions.append(q)
         records.append(make_record(f"S0-{sha[:12]}-kind", f"ファイル {name} の種類", "jww", "確定", "線", ["D22"],
                                    "JWW のファイル（分岐・縮尺と実寸化を飛ばす）", page="ファイル全体", check="通った",
-                                   depends=[file_number], question=q["番号"]))
+                                   depends=[file_number]))
+        answered = _page_answer(page_answers, sha, None, "ファイル全体")
+        if answered:
+            records.append(answer_record(f"S0-{sha[:12]}-unread", f"ファイル {name} の読み", answered, [file_number]))
+        else:
+            q = question(f"Q-S0-{sha[:12]}-jww", "JWW", f"ファイル {name}",
+                         f"「{name}」は JWW です。JWW から書き出した PDF をください（JWW を読む処理はまだありません。"
+                         "来なければこのファイルは手拾いにし、帳票に「読んでいないファイル」と出します）",
+                         "JWW は分岐（0-4b）。読む処理ができるまでは PDF に書き出してもらって本線に乗せる",
+                         stops="このファイル", where={"ファイル": name, "sha256": sha, "頁": None})
+            questions.append(q)
+            records.append(make_record(f"S0-{sha[:12]}-unread", f"ファイル {name} の読み", WAITING, "不明", "線",
+                                       ["D22", "D20"], "JWW を読む処理がまだ無い（0-4b）。書き出した PDF を待つ（来なければ手拾い）",
+                                       page="ファイル全体", check="未", depends=[f"S0-{sha[:12]}-kind"], question=q["番号"]))
         summary["jww"] = 1
         return {"ledger": entry, "pages": [], "questions": questions, "records": records, "truth": None, "summary": summary}
     if entry.get("broken"):
@@ -1553,17 +1642,60 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                        ["D1", "D22"], "頁の線・塗り・文字・画像を取り出した数", page=page_label,
                                        check="通った", depends=[f"{base}-kind"]))
             if kind["kind"] == "image_only":
-                q = question(f"Q-{base}-scan", "画像だけの頁", page_label,
-                             f"{page_label} は画像だけ（スキャン）の頁です。CAD から出した PDF（か JWW）をください。"
-                             "来なければこの頁は手拾いにし、帳票に「読んでいない頁」と出します",
-                             kind["reason"], stops="この頁（手拾いの印）")
-                questions.append(q)
-                records.append(make_record(f"{base}-unread", f"{page_label} の読み", "読んでいない頁（手拾い）", "確定", "線",
-                                           ["D22", "D20"], "画像だけの頁は読まない（D22）", page=page_label,
-                                           check="通った", depends=[f"{base}-kind"], question=q["番号"]))
-                page_truth["unread"] = True
+                answered = _page_answer(page_answers, sha, page, "頁全体")
+                if answered:
+                    records.append(answer_record(f"{base}-unread", f"{page_label} の読み", answered, [f"{base}-kind"]))
+                    page_truth["unread"] = unread_mark(answered)
+                else:
+                    q = question(f"Q-{base}-scan", "画像だけの頁", page_label,
+                                 f"{page_label} は画像だけ（スキャン）の頁です。CAD から出した PDF（か JWW）をください。"
+                                 "来なければこの頁は手拾いにし、帳票に「読んでいない頁」と出します",
+                                 kind["reason"], stops="この頁（手拾いの印）",
+                                 where={"ファイル": name, "sha256": sha, "頁": page, "部分": "頁全体"})
+                    questions.append(q)
+                    records.append(make_record(f"{base}-unread", f"{page_label} の読み", WAITING, "不明", "線",
+                                               ["D22", "D20"], f"画像だけの頁は読まない（D22・{kind['reason']}）。"
+                                               "差し替えを待つ（来なければ手拾い・0-4）", page=page_label,
+                                               check="未", depends=[f"{base}-kind"], question=q["番号"]))
+                    page_truth["unread"] = {"状態": WAITING, "問い": q["番号"], "手": "0-4", "範囲": "頁全体",
+                                            "理由": kind["reason"]}
                 truth["pages"].append(page_truth)
                 continue
+            if kind["mixed"]:
+                # 0-2 の ②（監査 T-V2-S0c-A 11）: 線の部分は本線で読む。画像の部分は 0-4 と同じ扱い（読まない位置と差し替えの
+                # 問い）。画像に掛かる文字は画像から読み取った文字か確かめられないので保留にし、図の読みに使わない
+                held = hold_image_words(raw)
+                regions = image_regions(raw)
+                answered = _page_answer(page_answers, sha, page, "画像の部分")
+                part: dict[str, Any] = {"手": "0-4", "位置_pt": regions, "保留の文字": held, "理由": kind["reason"]}
+                if answered:
+                    records.append(answer_record(f"{base}-image", f"{page_label} の画像の部分", answered, [f"{base}-kind"]))
+                    part.update(unread_mark(answered))
+                else:
+                    q = question(f"Q-{base}-image", "画像の部分", page_label,
+                                 f"{page_label} の画像の部分（{len(regions)} か所）は読んでいません（線の部分は読みます）。"
+                                 "画像の部分を CAD から出した PDF（か JWW）でください。来なければ画像の部分は手拾いにし、"
+                                 "帳票に「読んでいない部分」と出します",
+                                 kind["reason"], stops="この頁の画像の部分（手拾いの印）",
+                                 where={"ファイル": name, "sha256": sha, "頁": page, "部分": "画像の部分",
+                                        "位置_pt": regions})
+                    questions.append(q)
+                    part.update({"状態": WAITING, "問い": q["番号"]})
+                    records.append(make_record(f"{base}-image", f"{page_label} の画像の部分", WAITING, "不明", "線",
+                                               ["D22", "D20"], f"画像の部分 {len(regions)} か所は読まない（D22）。差し替えを"
+                                               "待つ（来なければ手拾い・0-4）", page=page_label,
+                                               bbox_pt=_union(regions), check="未", depends=[f"{base}-kind"],
+                                               question=q["番号"]))
+                if held:
+                    records.append(make_record(f"{base}-heldtext", f"{page_label} の画像に掛かる文字",
+                                               {"保留の文字": len(held), "例": [w["text"] for w in held[:5]]}, "不明", "文字",
+                                               ["D22", "D1"], "画像に掛かる文字は、画像から読み取った文字か CAD の文字か"
+                                               "確かめられないので保留にした（図の読みに使わない）", page=page_label,
+                                               bbox_pt=_union([w["bbox_pt"] for w in held]), check="未",
+                                               depends=[f"{base}-image"]))
+                page_truth["image_parts"] = part
+                summary["image_parts"] = summary.get("image_parts", 0) + len(regions)
+                summary["held_words"] = summary.get("held_words", 0) + len(held)
             if not raw.words:
                 summary["no_text_pages"] += 1
                 records.append(make_record(f"{base}-text", f"{page_label} の文字", None, "不明", "文字", ["D22"],
@@ -1757,7 +1889,8 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
     summary["shelf_check"] = shelf_check(truth["pages"])
     summary["gate"] = {k: gate[k] for k in ("全部", "決まった", "条件を満たす", "割合", "後回し", "後回しの道ごとの理由",
                                             "縮尺不要", "縮尺不要で決まった", "行き先の無い図", "比べの記録の無い確定", "仮",
-                                            "人に聞く", "手拾い", "門", "進める", "上流がずれる原因", "後で詰める", "理由",
+                                            "人に聞く", "手拾い", "差し替え待ち", "読んでいない頁と画像の部分", "門", "進める",
+                                            "上流がずれる原因", "後で詰める", "理由",
                                             "原因の候補", "決まらない図の多い頁", "審査役")}
     truth["gate"] = summary["gate"]
     # 門で止まった段は管理（翔さん）宛ての I6（inputs.json）。答えるまで開いたまま
@@ -1778,6 +1911,176 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
     summary["questions"] = len(questions)
     return {"ledger": entry, "questions": questions, "records": records, "truth": truth, "saved": saved,
             "summary": summary}
+
+
+# ---------------------------------------------------------------------------------------------
+# 0-1・0-4・0-4b の答え（I5: ファイルを差し替える／手拾いにする・D50・D59）
+# ---------------------------------------------------------------------------------------------
+def _union(boxes: Iterable[Iterable[float]]) -> list[float] | None:
+    boxes = [list(b) for b in boxes]
+    if not boxes:
+        return None
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def unread_mark(answer: dict[str, Any]) -> dict[str, Any]:
+    """答え（差し替えた・手拾い）を頁の印（page_truth の unread・image_parts）にする"""
+    return {"状態": answer["答え"], "問い": answer["問い"], "手": answer.get("手"), "差し替え": answer.get("差し替え"),
+            "手拾いの証明": answer.get("手拾いの証明")}
+
+
+def answer_record(number: str, target: str, answer: dict[str, Any], depends: Iterable[str]) -> dict[str, Any]:
+    """差し替えの問いの答えの記録。手拾いは状態「手拾い」と D50 の証明の 4 欄、差し替えは人の答えの確定"""
+    where = answer.get("場所") or {}
+    page = where.get("頁") or "ファイル全体"
+    box = _union(where.get("位置_pt") or []) if isinstance(where.get("位置_pt"), list) else None
+    if answer["答え"] == "手拾い":
+        record = make_record(number, target, "手拾い（読んでいない）", "手拾い", "人", ["D22", "D20", "D50"],
+                             f"差し替えが来なかったので手拾いにした（問い {answer['問い']}）。帳票に「読んでいない」と出す",
+                             page=page, bbox_pt=box, check="通った", depends=depends, question=answer["問い"])
+        record["手拾いの証明"] = dict(answer["手拾いの証明"])
+        return record
+    return make_record(number, target, {"差し替え": answer["差し替え"], "sha256": answer.get("差し替えの sha256")}, "確定",
+                       "人", ["D22", "D3"], f"差し替えのファイル「{answer['差し替え']}」が来た（問い {answer['問い']}）。"
+                       "受付（0-1）から通り直して読む", page=page, bbox_pt=box, check="通った", depends=depends,
+                       question=answer["問い"])
+
+
+def _open_replace_question(result: dict[str, Any], question_number: str) -> dict[str, Any]:
+    q = next((x for x in result.get("questions") or [] if x.get("番号") == question_number), None)
+    if q is None:
+        raise ValueError(f"問い {question_number} が無い")
+    if q.get("打ち込む型") != REPLACE_INPUT or q.get("種類") not in REPLACE_KINDS:
+        raise ValueError(f"問い {question_number} は差し替えの問い（{REPLACE_INPUT}）でない")
+    if q.get("状態", "開いている") != "開いている":
+        raise ValueError(f"問い {question_number} は閉じている")
+    return q
+
+
+def _settle_replace(result: dict[str, Any], q: dict[str, Any], answer: dict[str, Any], out_dir: Path | None,
+                    now: str) -> None:
+    """答えを頁の印・記録・門・唯一の正へ入れ、最後に問いを閉じる。保存できなければ何も変えない（S0Stop・answer_scale と同じ）"""
+    where = q.get("差し替える物") or {}
+    truth = result.get("truth") or {}
+    part = where.get("部分")
+    key = {"頁全体": "unread", "画像の部分": "image_parts"}.get(part)
+    closed = {**q, "状態": "閉じた", "答え": answer}
+    new_truth, gate = None, None
+    if key and truth.get("pages") is not None:
+        new_truth = copy.deepcopy(truth)
+        page = next((p for p in new_truth["pages"] if p.get("page") == where.get("頁")), None)
+        if page is None:
+            raise ValueError(f"問い {q['番号']} の頁 {where.get('頁')} が唯一の正に無い（答えを閉じない）")
+        page[key] = {**(page.get(key) or {}), **unread_mark(answer)}
+        gate_all = exit_gate(new_truth["pages"], [closed if x is q else x for x in result["questions"]])
+        gate = {k: gate_all[k] for k in (truth.get("gate") or gate_all) if k in gate_all}
+        new_truth["gate"] = gate
+    directory = out_dir if out_dir is not None else (Path(result["saved"]["path"]).parent if result.get("saved") else None)
+    saved = save_truth(new_truth, directory) if directory is not None and new_truth is not None else None
+    # ここから元の result を変える
+    for index, record in enumerate(result.get("records") or []):
+        if record.get("問いの番号") == q["番号"] and record.get("段") == STAGE and record.get("値") == WAITING:
+            updated = complete_record(answer_record(record["番号"], record["対象"], answer, record.get("頼った値") or []))[0]
+            updated["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
+            result["records"][index] = updated
+    if new_truth is not None:
+        page = next(p for p in truth["pages"] if p.get("page") == where.get("頁"))
+        page[key] = {**(page.get(key) or {}), **unread_mark(answer)}
+        truth["gate"] = gate
+        summary = result.get("summary")
+        if summary is not None:
+            summary["gate"] = gate
+        sha = truth.get("source_sha256") or ""
+        for record in result["records"]:
+            if record.get("番号") == f"S0-{sha[:12]}-gate":
+                record["差し替え"] = {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}
+                record.update({"値": gate, "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"),
+                               "理由": gate["理由"] + f"（問い {q['番号']} の答えの後に数え直した）",
+                               "確かめ": "通らない" if gate["門"] == gates.STOP else "通った"})
+            if saved is not None and record.get("番号") == f"S0-{sha[:12]}-truth":
+                record["値"] = saved
+    if saved is not None:
+        result["saved"] = saved
+    q.update({"状態": "閉じた", "答え": answer})
+
+
+def _answer_base(q: dict[str, Any], now: str) -> dict[str, Any]:
+    where = q.get("差し替える物") or {}
+    page = where.get("頁")
+    return {"問い": q["番号"], "手": q.get("手"), "sha256": where.get("sha256"), "頁": page,
+            "部分": where.get("部分") or ("ファイル全体" if page is None else "頁全体"), "時刻": now,
+            "場所": {"ファイル": where.get("ファイル"), "頁": f"{where.get('ファイル')}#p{page}" if page else "ファイル全体",
+                     "位置_pt": where.get("位置_pt") or "頁全体"}}
+
+
+def answer_hand_pick(result: dict[str, Any], question_number: str, out_dir: Path | None = None) -> dict[str, Any]:
+    """I5 の「手拾いにする」（0-4 の ③・D50）: 差し替えが来ない頁・画像の部分・ファイルを手拾いにする。証明の 4 欄（場所・手・
+    試した道・問いと答え）を記録に付け、頁の印・門・唯一の正をそろえてから問いを閉じる。戻り値は答え（流し直しの page_answers）"""
+    q = _open_replace_question(result, question_number)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    answer = _answer_base(q, now)
+    usual = {"画像だけの頁": f"線・文字のデータが無い（{q.get('理由')}）",
+             "画像の部分": f"画像の部分は線・文字のデータでない（{q.get('理由')}）",
+             "壊れたファイル": f"ファイルが読めない（{q.get('理由')}）",
+             "JWW": "JWW を読む処理がまだ無い（0-4b）"}[q["種類"]]
+    answer.update({"答え": "手拾い", "差し替え": None, "手拾いの証明": {
+        "場所": answer["場所"], "手": q.get("手"),
+        "試した道": [f"通常の道（CAD から出した PDF の線・文字のデータで読む）: {usual}",
+                   f"通常でない時の道（差し替えのファイルを頼む・問い {q['番号']}）: 差し替えが来なかった",
+                   "それも無い時の扱い（0-4）: 手拾いにし、帳票に「読んでいない」と出す"],
+        "問いと答え": f"{q['番号']}: 「手拾いにする」（{q.get('問い')}）"}})
+    _settle_replace(result, q, answer, out_dir, now)
+    return answer
+
+
+def answer_replacement(inputs: list[tuple[str, bytes]], result: dict[str, Any], question_number: str,
+                       replacement: tuple[str, bytes], out_dir: Path | None = None) -> dict[str, Any]:
+    """I5 の「ファイルを置く」（0-1 の ②・0-4・0-4b）: 差し替えのファイルを入力の一式に入れ、受付（0-1）を通り直す。
+    ファイルの問い（壊れた・JWW）はそのファイルと入れ替え、頁と画像の部分の問いは差し替えのファイルを足して元の頁に
+    「差し替えた」の印を付ける。差し替えのファイルも読めなければ問いを開いたまま ValueError。
+    戻り値 {answer（流し直しの page_answers）, inputs（新しい一式）, received（0-1 の通り直し）}"""
+    q = _open_replace_question(result, question_number)
+    new_name, new_content = replacement
+    new_entry = ledger_entry(new_name, new_content)
+    if new_entry["broken"]:
+        raise ValueError(f"差し替えの「{new_name}」も読めない（{new_entry['reason']}・問い {question_number} は開いたまま）")
+    where = q.get("差し替える物") or {}
+    if where.get("頁") is None:
+        names = [n for n, _c in inputs]
+        if where.get("ファイル") not in names:
+            raise ValueError(f"問い {question_number} のファイル「{where.get('ファイル')}」が入力の一式に無い")
+        new_inputs = [(new_name, new_content) if n == where.get("ファイル") else (n, c) for n, c in inputs]
+    else:
+        new_inputs = list(inputs) + [(new_name, new_content)]
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    answer = _answer_base(q, now)
+    answer.update({"答え": "差し替えた", "差し替え": new_name, "差し替えの sha256": new_entry["sha256"], "手拾いの証明": None})
+    received = receive(new_inputs)
+    _settle_replace(result, q, answer, out_dir, now)
+    return {"answer": answer, "inputs": new_inputs, "received": received}
+
+
+def run_inputs(files: list[tuple[str, bytes]], out_dirs: list[Path | None] | None = None, splitter: str = "図の検出",
+               page_answers: Iterable[dict[str, Any]] = (), **options: Any) -> dict[str, Any]:
+    """入口（0-1〜0-門）: 入力の一式を 1 度で受け付け（同じ指紋は 1 つ）、まとめた後のファイルごとに run_document を流す
+    （監査 T-V2-S0c-A 10）。壊れたファイル・JWW は唯一の正を作らず（truth=None）、差し替えの問い（I5）を返す。
+    戻り値 {received, items: 入力の順に {file, same_as, result（まとめた物は None）, questions, records}}"""
+    page_answers = list(page_answers)
+    received = receive(files, page_answers=page_answers)
+    items = []
+    for index, ((name, content), slot) in enumerate(zip(files, received["inputs"])):
+        if slot["entry"] is None:
+            items.append({"file": name, "same_as": slot["same_as"], "result": None, "questions": [], "records": []})
+            continue
+        entry = received["files"][slot["entry"]]
+        own = f"S0-file-{entry['sha256'][:12]}"          # 受付の記録と問いは指紋で引く（同じ名前の別ファイルと混ぜない）
+        out_dir = out_dirs[index] if out_dirs else None
+        result = run_document(name, content, out_dir=out_dir, entry=entry, splitter=splitter,
+                              page_answers=page_answers, **options)
+        items.append({"file": name, "same_as": None, "result": result,
+                      "questions": [q for q in received["questions"] if q.get("番号") == f"Q-{own}"] + result["questions"],
+                      "records": [r for r in received["records"] if str(r.get("番号")).startswith(own)] + result["records"]})
+    return {"received": received, "items": items}
 
 
 def _gate_cause(figure: dict[str, Any]) -> str:
@@ -1907,8 +2210,9 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
               min_ratio: float = gates.EXIT_MIN_RATIO, max_open: int = gates.EXIT_MAX_OPEN) -> dict[str, Any]:
     """0-門（D55・D66・D67・D69・D71）: 出口の条件を数量に使う線の図だけで数える（文・表の塊と縮尺不要の図は分母に入れない）。
     条件 = 数量に使う図の全部が、縮尺が決まった（2 つの道の比べの記録つき）／後回し（決め直す手と 0-5 の道ごとの理由つき）
-    ／人に聞く（その図を閉じる開いた問いが questions に実在する）のどれかに入っている。画像だけの頁は手拾いの印がある。
-    結果は 3 つ（D71）: どれにも入らない図・比べの記録の無い確定・印の無い画像の頁・問いの無い取り出せない頁・線を
+    ／人に聞く（その図を閉じる開いた問いが questions に実在する）のどれかに入っている。画像だけの頁と混ざる頁の画像の部分は
+    差し替え待ち（問いが実在）・手拾い（D50 の証明の 4 欄）・差し替えた のどれか（監査 T-V2-S0c-A 10・11）。
+    結果は 3 つ（D71）: どれにも入らない図・比べの記録の無い確定・印の無い画像の頁と画像の部分・問いの無い取り出せない頁・線を
     取り出せた頁が 0 は、次の段に渡す縮尺と実寸が変わり得るので「進めない」。それ以外で、決まった割合が min_ratio
     未満か、後回し・人に聞く・手拾い・仮の分け方の件数が max_open を超える時は「仮で進める」（後で詰める に原因と数）。
     reviewer（審査役 Q12）は渡された時だけ、門の数と結果の表を見せて呼ぶ"""
@@ -1932,7 +2236,12 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
              and (f.get("question") in open_numbers or f["number"] in figure_question)]
     nowhere = [f["number"] for f in open_ if f not in reasoned and f not in asked]
     scans = [p for p in pages if p.get("kind") == "image_only"]
-    scans_unmarked = [p["page"] for p in scans if not p.get("unread")]
+    scans_unmarked = [p["page"] for p in scans if not unread_settled(p.get("unread"), open_numbers)]
+    parts = [p for p in pages if p.get("image_parts")]
+    parts_unmarked = [p["page"] for p in parts if not unread_settled(p.get("image_parts"), open_numbers)]
+    unread_marks = [p.get("unread") for p in scans] + [p.get("image_parts") for p in parts]
+    hand_picked = sum(1 for m in unread_marks if isinstance(m, dict) and m.get("状態") == "手拾い")
+    waiting = sum(1 for m in unread_marks if isinstance(m, dict) and m.get("状態") == WAITING)
     errors = [p for p in pages if p.get("error")]
     errors_unasked = [p["page"] for p in errors if p.get("question") not in open_numbers]
     extracted = [p for p in pages if not p.get("error")]
@@ -1954,9 +2263,10 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
     upstream = {"行き先の無い図（決まった・後回し・人に聞く のどれにも入らない）": len(nowhere),
                 "比べの記録の無い確定の図（縮尺が変わり得る）": len(no_comparison),
                 "手拾いの印の無い画像だけの頁": len(scans_unmarked),
+                "差し替え待ちか手拾いの印の無い画像の部分": len(parts_unmarked),
                 "問いの無い取り出せない頁": len(errors_unasked),
                 "線を取り出せた頁が 0（入力が無いか全部が取り出せない）": 0 if extracted else 1}
-    opened = len(deferred) + len(scale_questions) + len(scans) + len(errors) + split_provisional
+    opened = len(deferred) + len(scale_questions) + waiting + hand_picked + len(errors) + split_provisional
     shortfall: dict[str, int] = {}
     if total and ratio < min_ratio:
         shortfall[f"縮尺が決まらない数量に使う図（決まった割合 {ratio:.1%} が {min_ratio:.0%} 未満）"] = total - decided
@@ -1972,16 +2282,20 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
     reason_ok = "全部に道ごとの理由つき" if len(reasoned) == len(deferred) else f"{len(deferred) - len(reasoned)} 図に理由か決め直す手が無い"
     reason = (f"数量に使う図 {total}（縮尺不要 {len(no_scale)} を分母から外した）のうち縮尺が決まった図 {decided}（{ratio:.1%}）"
               f"・後回し {len(deferred)}（{reason_ok}）・人に聞く {len(scale_questions)} 問・行き先の無い図 {len(nowhere)}"
-              f"・仮の分け方の頁 {split_provisional}・手拾い {len(scans)}。門: {result['門']}"
+              f"・仮の分け方の頁 {split_provisional}・読んでいない頁と画像の部分 {len(unread_marks)}（差し替え待ち {waiting}"
+              f"・手拾い {hand_picked}）。門: {result['門']}"
               + ("（" + "・".join(f"{k} {v}" for k, v in result["上流がずれる原因"]) + "）" if result["上流がずれる原因"] else ""))
     gate = {"段": STAGE, "条件": "数量に使う図の全部が 決まった（比べの記録つき）／後回し（決め直す手と道ごとの理由つき）／人に聞く"
-                                 "（問いが実在）のどれか（縮尺不要は分母に入れない）／画像だけの頁に手拾いの印がある",
+                                 "（問いが実在）のどれか（縮尺不要は分母に入れない）／画像だけの頁と画像の部分が差し替え待ち"
+                                 "（問いが実在）か手拾い（証明の 4 欄）か差し替えた",
             "全部": total, "決まった": decided, "条件を満たす": total - len(nowhere) - len(no_comparison),
             "割合": round(ratio, 4), "後回し": len(deferred), "後回しの道ごとの理由": reason_ok,
             "縮尺不要": len(no_scale), "縮尺不要で決まった": sum(1 for f in no_scale if f.get("state") == "確定"),
             "行き先の無い図": nowhere, "印の無い図": nowhere, "比べの記録の無い確定": no_comparison,
-            "仮": split_provisional, "人に聞く": len(scale_questions), "手拾い": len(scans),
-            "印の無い画像の頁": scans_unmarked, "取り出せない頁": [p["page"] for p in errors],
+            "仮": split_provisional, "人に聞く": len(scale_questions), "手拾い": hand_picked, "差し替え待ち": waiting,
+            "読んでいない頁と画像の部分": len(unread_marks),
+            "印の無い画像の頁": scans_unmarked, "印の無い画像の部分": parts_unmarked,
+            "取り出せない頁": [p["page"] for p in errors],
             "上限": {"割合": min_ratio, "件数": max_open}, **result, "理由": reason,
             "原因の候補": sorted(causes.items(), key=lambda kv: -kv[1]),
             "決まらない図の多い頁": sorted(by_page.items(), key=lambda kv: -kv[1])[:10],

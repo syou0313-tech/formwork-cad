@@ -54,7 +54,11 @@ def test_classify_page_kinds():
     assert s0.classify_page(0, 0, 0.95)["kind"] == "image_only"
     assert s0.classify_page(0, 0, 0.0)["kind"] == "image_only"
     # 読み取りの文字の層があるスキャン（線が無く画像が頁を覆う）も画像だけ
-    assert s0.classify_page(4, 2000, 0.98)["kind"] == "image_only"
+    assert s0.classify_page(0, 2000, 0.98)["kind"] == "image_only"
+    # 線が 1 本でもあれば線を落とさない: 画像が頁の大半を覆っても混ざる頁（線は本線・画像の部分は 0-4・監査 T-V2-S0c-A 11）
+    for lines, share in ((1, 0.5), (4, 0.98)):
+        kind = s0.classify_page(lines, 2000, share)
+        assert kind["kind"] == "cad_pdf" and kind["mixed"] is True, (lines, share)
     mixed = s0.classify_page(800, 100, 0.2)
     assert mixed["kind"] == "cad_pdf" and mixed["mixed"] is True
 
@@ -736,13 +740,25 @@ def test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowher
     pages[0]["figures"][-1] = _figure_truth("S0-x-p1-f24", "不明")
     gate = s0.exit_gate(pages, questions=asked)
     assert gate["門"] == "進めない" and gate["印の無い図"] == ["S0-x-p1-f24"]
-    # 画像だけの頁は手拾いの印で数える。印の無い画像の頁があれば進めない
+    # 画像だけの頁は 差し替え待ち（問いが実在）か 手拾い（証明の 4 欄）で数える。真偽だけの印・問いの無い差し替え待ちは
+    # 印の無い画像の頁で進めない（監査 T-V2-S0c-A 10）
     pages[0]["figures"].pop()
-    scan = {"page": 2, "kind": "image_only", "unread": True, "figures": []}
+    scan_q = {"番号": "Q-x-p2-scan", "種類": "画像だけの頁", "状態": "開いている"}
+    scan = {"page": 2, "kind": "image_only", "figures": [], "unread": {"状態": s0.WAITING, "問い": scan_q["番号"]}}
+    gate = s0.exit_gate([pages[0], scan], questions=asked + [scan_q])
+    assert gate["差し替え待ち"] == 1 and gate["手拾い"] == 0 and gate["門"] == "仮で進める"
     gate = s0.exit_gate([pages[0], scan], questions=asked)
-    assert gate["手拾い"] == 1 and gate["門"] == "仮で進める"
-    gate = s0.exit_gate([pages[0], dict(scan, unread=False)], questions=asked)
     assert gate["印の無い画像の頁"] == [2] and gate["門"] == "進めない"
+    proof = {"場所": "a.pdf#p2", "手": "0-4", "試した道": ["…"], "問いと答え": "Q-x-p2-scan: 手拾いにする"}
+    picked = dict(scan, unread={"状態": "手拾い", "問い": scan_q["番号"], "手拾いの証明": proof})
+    gate = s0.exit_gate([pages[0], picked], questions=asked)
+    assert gate["手拾い"] == 1 and gate["門"] == "仮で進める"
+    gate = s0.exit_gate([pages[0], dict(picked, unread={**picked["unread"], "手拾いの証明": {**proof, "試した道": []}})],
+                        questions=asked)
+    assert gate["印の無い画像の頁"] == [2] and gate["門"] == "進めない"
+    for old in (True, False):
+        gate = s0.exit_gate([pages[0], dict(scan, unread=old)], questions=asked + [scan_q])
+        assert gate["印の無い画像の頁"] == [2] and gate["門"] == "進めない"
 
 
 def test_exit_gate_checks_the_step_the_question_and_the_comparison_behind_each_bucket():
@@ -1142,3 +1158,141 @@ def test_answer_scale_does_not_close_when_the_truth_cannot_be_saved(tmp_path):
     with pytest.raises((s0.S0Stop, OSError)):
         s0.answer_scale(result, "Q-S0-x-p1-f2-scale", 50, raw, out_dir=blocked / "sub")
     assert q["状態"] != "閉じた" and figure["state"] == "不明" and "data" not in figure
+
+
+# ---------------------------------------------------------------- 監査 T-V2-S0c-A 10・11（受付の一式・差し替え・手拾い・混ざる頁）
+def _image(pdf, x, y, w, h):
+    from reportlab.lib.utils import ImageReader
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("L", (200, 140), 200).save(buffer, format="PNG")
+    pdf.drawImage(ImageReader(io.BytesIO(buffer.getvalue())), x, y, width=w, height=h)
+
+
+def _scan_page(pdf, page, size):
+    _image(pdf, 0, 0, *size)
+
+
+def _mixed_scan_page(pdf, page, size):
+    """線 1 本と、頁の 6 割を覆う画像。画像の上の文字（読み取りの文字か CAD の文字か分からない）と画像の外の文字"""
+    width, height = size
+    _image(pdf, 0, height * 0.4, width, height * 0.6)
+    pdf.setLineWidth(0.5)
+    pdf.line(50, 50, 500, 50)
+    pdf.setFont("Helvetica", 10)
+    pdf.drawString(100, height * 0.8, "OVERIMAGE")
+    pdf.drawString(100, 100, "OUTSIDE")
+
+
+def test_run_inputs_receives_the_whole_set_once_and_survives_broken_and_jww(tmp_path):
+    content = _pdf(_plan_page, pages=1)
+    files = [("plan.pdf", content), ("copy.pdf", content), ("broken.pdf", b"%PDF-1.4 broken"), ("old.jww", b"JwwData.x")]
+    ran = s0.run_inputs(files, out_dirs=[tmp_path / str(i) for i in range(4)])
+    assert [i["file"] for i in ran["items"]] == ["plan.pdf", "copy.pdf", "broken.pdf", "old.jww"]
+    plan, copy_, broken, jww = ran["items"]
+    assert copy_["result"] is None and copy_["same_as"] == "plan.pdf"          # 同じ指紋は 1 つ（一式で受け付けた）
+    assert len(ran["received"]["files"]) == 3 and ran["received"]["duplicates"] == [{"file": "copy.pdf", "same_as": "plan.pdf"}]
+    assert plan["result"]["truth"] is not None
+    for item, kind in ((broken, "壊れたファイル"), (jww, "JWW")):
+        assert item["result"]["truth"] is None                                    # 入口が添字で落ちない
+        q = next(q for q in item["questions"] if q["種類"] == kind)
+        assert q["打ち込む型"] == "I5" and q["差し替える物"]["頁"] is None and q["手"] == s0.REPLACE_KINDS[kind]
+        waiting = [r for r in item["records"] if r["問いの番号"] == q["番号"]]
+        assert waiting and all(r["状態"] == "不明" and r["値"] == s0.WAITING for r in waiting)
+
+
+def test_scan_page_waits_for_a_replacement_then_becomes_a_proven_hand_pick(tmp_path):
+    content = _pdf(lambda pdf, page, size: (_plan_page if page == 1 else _scan_page)(pdf, page, size), pages=2)
+    result = s0.run_document("a.pdf", content, out_dir=tmp_path)
+    q = next(q for q in result["questions"] if q["種類"] == "画像だけの頁")
+    assert q["打ち込む型"] == "I5" and q["差し替える物"]["頁"] == 2 and q["差し替える物"]["部分"] == "頁全体"
+    record = next(r for r in result["records"] if r["問いの番号"] == q["番号"])
+    assert record["状態"] == "不明" and record["値"] == s0.WAITING                # 開いている間は手拾いの確定にしない
+    page = next(p for p in result["truth"]["pages"] if p["page"] == 2)
+    assert page["unread"]["状態"] == s0.WAITING and result["summary"]["gate"]["差し替え待ち"] == 1
+    answer = s0.answer_hand_pick(result, q["番号"])
+    assert q["状態"] == "閉じた" and answer["答え"] == "手拾い"
+    record = next(r for r in result["records"] if r["問いの番号"] == q["番号"])
+    assert record["状態"] == "手拾い" and record["差し替え"]["前の値"] == s0.WAITING
+    assert all(record["手拾いの証明"][k] for k in s0.HAND_PICK_PROOF) and len(record["手拾いの証明"]["試した道"]) == 3
+    assert page["unread"]["状態"] == "手拾い" and result["summary"]["gate"]["手拾い"] == 1
+    assert result["summary"]["gate"]["門"] != "進めない"
+    saved = s0.load_truth(Path(result["saved"]["path"]))
+    assert next(p for p in saved["pages"] if p["page"] == 2)["unread"]["状態"] == "手拾い"
+    with pytest.raises(ValueError):
+        s0.answer_hand_pick(result, q["番号"])                                    # 閉じた問いに 2 度答えない
+    again = s0.run_document("a.pdf", content, page_answers=[answer])              # 流し直しで同じ問いを出し直さない（D19）
+    assert not [x for x in again["questions"] if x["種類"] == "画像だけの頁"]
+    assert next(p for p in again["truth"]["pages"] if p["page"] == 2)["unread"]["状態"] == "手拾い"
+    assert any(r["状態"] == "手拾い" and r.get("手拾いの証明") for r in again["records"])
+
+
+def test_replacement_goes_back_through_intake_and_a_broken_replacement_keeps_the_question_open(tmp_path):
+    content = _pdf(lambda pdf, page, size: (_plan_page if page == 1 else _scan_page)(pdf, page, size), pages=2)
+    inputs = [("a.pdf", content)]
+    result = s0.run_document("a.pdf", content, out_dir=tmp_path)
+    q = next(q for q in result["questions"] if q["種類"] == "画像だけの頁")
+    with pytest.raises(ValueError):
+        s0.answer_replacement(inputs, result, q["番号"], ("bad.pdf", b"%PDF-1.4 broken"))
+    assert q["状態"] == "開いている"
+    new = _pdf(_plan_page, pages=1, size=(1191.0, 842.0)) + b"\n%p2"
+    done = s0.answer_replacement(inputs, result, q["番号"], ("a-p2.pdf", new))
+    assert [n for n, _c in done["inputs"]] == ["a.pdf", "a-p2.pdf"] and len(done["received"]["files"]) == 2
+    assert q["状態"] == "閉じた" and done["answer"]["答え"] == "差し替えた"
+    page = next(p for p in result["truth"]["pages"] if p["page"] == 2)
+    assert page["unread"]["状態"] == "差し替えた" and page["unread"]["差し替え"] == "a-p2.pdf"
+    record = next(r for r in result["records"] if r["問いの番号"] == q["番号"])
+    assert record["状態"] == "確定" and record["出どころ"] == "人"
+    # ファイルの問い（壊れた）は、そのファイルと入れ替えて 0-1 を通り直す
+    received = s0.receive([("a.pdf", content), ("broken.pdf", b"%PDF-1.4 broken")])
+    bq = received["questions"][0]
+    done = s0.answer_replacement([("a.pdf", content), ("broken.pdf", b"%PDF-1.4 broken")], received, bq["番号"],
+                                 ("fixed.pdf", new))
+    assert [n for n, _c in done["inputs"]] == ["a.pdf", "fixed.pdf"] and not done["received"]["questions"]
+    assert bq["状態"] == "閉じた"
+    # JWW を手拾いにすると、ファイルの記録が証明つきの手拾いになる
+    jww = s0.run_document("old.jww", b"JwwData.x")
+    answer = s0.answer_hand_pick(jww, jww["questions"][0]["番号"])
+    record = next(r for r in jww["records"] if r["問いの番号"] == answer["問い"])
+    assert record["状態"] == "手拾い" and record["手拾いの証明"]["手"] == "0-4b"
+
+
+def test_mixed_page_keeps_the_lines_asks_for_the_image_part_and_holds_words_over_the_image(tmp_path):
+    content = _pdf(_mixed_scan_page, pages=1)
+    result = s0.run_document("m.pdf", content, out_dir=tmp_path)
+    page = result["truth"]["pages"][0]
+    assert page["kind"] == "cad_pdf" and page["mixed"] is True and page["counts"]["lines"] >= 1   # 線を落とさない
+    part = page["image_parts"]
+    assert part["状態"] == s0.WAITING and len(part["位置_pt"]) == 1 and part["手"] == "0-4"
+    assert [w["text"] for w in part["保留の文字"]] == ["OVERIMAGE"]
+    texts = [t.get("text") for f in page["figures"] for t in f["data"]["texts"]] + \
+            [t.get("text") for b in page["blocks"] for t in (b.get("data") or {}).get("texts", [])]
+    assert "OVERIMAGE" not in texts and "OUTSIDE" in texts                     # 画像の上の文字は図の読みに使わない
+    q = next(q for q in result["questions"] if q["種類"] == "画像の部分")
+    assert q["打ち込む型"] == "I5" and q["差し替える物"]["位置_pt"] == part["位置_pt"]
+    record = next(r for r in result["records"] if r["番号"].endswith("-image"))
+    assert record["状態"] == "不明" and record["根拠の位置"]["紙の上の位置"] is not None
+    assert any(r["番号"].endswith("-heldtext") for r in result["records"])
+    gate = s0.exit_gate(result["truth"]["pages"], result["questions"])
+    assert gate["印の無い画像の部分"] == [] and gate["差し替え待ち"] == 1
+    gate = s0.exit_gate(result["truth"]["pages"], [x for x in result["questions"] if x is not q])
+    assert gate["印の無い画像の部分"] == [1] and gate["門"] == "進めない"
+    answer = s0.answer_hand_pick(result, q["番号"])
+    assert page["image_parts"]["状態"] == "手拾い" and answer["手拾いの証明"]["場所"]["位置_pt"] == part["位置_pt"]
+    # 何度呼んでも同じ文字を外す（答えの後の実寸化でも同じ）
+    raw = s0.PageRaw(page=1, size=(100.0, 100.0), images=[(0.0, 0.0, 50.0, 50.0)],
+                     words=[_word("IN", 10, 10), _word("OUT", 70, 70)])
+    assert [w["text"] for w in s0.hold_image_words(raw)] == ["IN"] and s0.hold_image_words(raw) == []
+
+
+def test_scan_page_svg_finds_images_placed_with_use_from_defs(tmp_path):
+    """pdftocairo は画像を defs に置き <use> で貼る。貼った位置で画像の範囲を数える（監査 T-V2-S0c-A 11）"""
+    svg = tmp_path / "p.svg"
+    svg.write_text("""<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 100">
+<defs><image id="source-5" x="0" y="0" width="20" height="10" xlink:href="data:"/></defs>
+<g transform="matrix(1,0,0,1,10,5)"><use xlink:href="#source-5" transform="matrix(2,0,0,3,0,0)"/></g>
+</svg>""", encoding="utf-8")
+    raw = s0.scan_page_svg(svg, 1)
+    assert raw.images == [(10.0, 5.0, 50.0, 35.0)]

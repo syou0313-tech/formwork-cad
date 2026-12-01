@@ -22,26 +22,31 @@ def main() -> int:
         splitter = args[i + 1]
         del args[i:i + 2]
     out = Path(args[0])
-    rows = []
-    for item in args[1:]:
-        label, path = item.split("=", 1)
-        content = Path(path).read_bytes()
-        started = time.time()
-        received = s0.receive([(Path(path).name, content)])
-        entry = received["files"][0] if received["files"] else None
-        target = out / label
+    items = [item.split("=", 1) for item in args[1:]]
+    contents = [(label, Path(path).name, Path(path).read_bytes()) for label, path in items]
+    # 0-1: 入力の一式を 1 度で受け付ける（同じ指紋は 1 つにまとめる・監査 T-V2-S0c-A 10）
+    started = time.time()
+    dirs = [out / label for label, _name, _content in contents]
+    for target in dirs:
         target.mkdir(parents=True, exist_ok=True)
-        result = s0.run_document(Path(path).name, content, out_dir=target, entry=entry, splitter=splitter)
-        summary = {**result["summary"], "seconds": round(time.time() - started, 1), "saved": result.get("saved")}
+    ran = s0.run_inputs([(name, content) for _label, name, content in contents], out_dirs=dirs, splitter=splitter)
+    rows = []
+    for (label, name, _content), target, item in zip(contents, dirs, ran["items"]):
+        result = item["result"]
+        if result is None:                         # 先の入力と同じ中身（受付でまとめた）。流さず、まとめた先を書く
+            summary = {"file": name, "same_as": item["same_as"]}
+        else:
+            summary = {**result["summary"], "seconds": round(time.time() - started, 1), "saved": result.get("saved")}
         (target / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
-        (target / "questions.json").write_text(json.dumps(received["questions"] + result["questions"],
-                                                          ensure_ascii=False, indent=1), encoding="utf-8")
+        (target / "questions.json").write_text(json.dumps(item["questions"], ensure_ascii=False, indent=1), encoding="utf-8")
         with (target / "records.jsonl").open("w", encoding="utf-8") as handle:
-            for record in received["records"] + result["records"]:
+            for record in item["records"]:
                 handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+        # 壊れたファイルと JWW は唯一の正を作らない（truth が無い）。図は 0 で、問い（I5）だけが残る
+        pages = ((result or {}).get("truth") or {}).get("pages") or []
         figures = [{"page": p["page"], "number": f["number"], "kind": f["kind"], "title": f["title"],
                     "state": f["state"], "scale_on_page": f["scale_on_page"], "basis": f["basis"]}
-                   for p in result["truth"]["pages"] for f in p.get("figures", [])]
+                   for p in pages for f in p.get("figures", [])]
         (target / "figures.json").write_text(json.dumps(figures, ensure_ascii=False, indent=1), encoding="utf-8")
         rows.append({"label": label, **{k: v for k, v in summary.items() if k != "scales"}})
         print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
