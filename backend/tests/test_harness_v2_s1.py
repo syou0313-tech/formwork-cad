@@ -175,6 +175,38 @@ def test_not_read_by_a_partial_word_is_checked_against_a_longer_read_phrase():
     assert by[1]["役目"] == s1.NOT_READ and "基礎伏図にも合う" in by[1]["役目の理由"]
 
 
+def UNSURE_LAYOUT(a, b, c):
+    """1 本の行に 5・ほかに 3（行 3・列 8・割合 62%）: 伏図の散らばりとも表の並びとも言えない並び"""
+    return ([w(f"{a}{i}", 0.1 + 0.1 * i, 0.3) for i in range(1, 6)]
+            + [w(f"{b}1", 0.15, 0.5), w(f"{b}2", 0.35, 0.5), w(f"{c}1", 0.55, 0.7)])
+
+
+def test_unconfirmed_content_keeps_a_dictionary_role_provisional():
+    """監査 T-V2-S0c-A 1（D24・1-2）: 辞書の確定の行で引けても、中身の形で確かめられない（未確認）なら確定にしない（仮）。
+    確かめられた時だけ確定"""
+    spread = {1: block(name="2階床伏図", number="S-1") + members()}
+    by = {p["page"]: p for p in s1.run_pages("set.pdf", "abcdef123456", spread, {1: SIZE})["pages"]}
+    assert by[1]["中身の確かめ"]["通った"] is True and by[1]["役目の状態"] == "確定"
+    # 符号 8・行 3・列 8・1 本に並ぶ割合 62%: 散らばりとも表とも言えない（未確認）
+    unsure = {1: block(name="2階床伏図", number="S-1") + UNSURE_LAYOUT("G", "B", "C")}
+    page = s1.run_pages("set.pdf", "abcdef123456", unsure, {1: SIZE})["pages"][0]
+    assert page["中身の確かめ"]["通った"] is None
+    assert page["役目"] == "床伏図・梁伏図" and page["役目の状態"] == "仮" and "確かめられない" in page["役目の理由"]
+    # 中身の形の確かめの無い役目（断面図）も、引けた役目は仮（確定にしない）
+    section = {1: block(name="断面図", number="S-9")}
+    page = s1.run_pages("set.pdf", "abcdef123456", section, {1: SIZE})["pages"][0]
+    assert page["中身の確かめ"]["通った"] is None and page["役目の状態"] == "仮"
+
+
+def test_unconfirmed_conflict_between_a_not_read_word_and_a_longer_read_phrase_goes_to_q2():
+    """監査 T-V2-S0c-A 1: 短い外す語（地質）と長い読む語（基礎伏図）が競合し、中身で長い方を打ち消せない（未確認）時は
+    外さずに 1-6 へ（役目なし・食い違う）"""
+    unsure = {1: block(name="地質対策基礎伏図", number="S-1") + UNSURE_LAYOUT("F", "FG", "FC")}
+    assert s1.content_check("基礎伏図", unsure[1])["通った"] is None
+    page = s1.run_pages("set.pdf", "abcdef123456", unsure, {1: SIZE})["pages"][0]
+    assert page["役目"] is None and "打ち消せない" in page["役目の理由"] and "1-6" in page["役目の理由"]
+
+
 def test_table_headers_are_not_the_title_block():
     # 図面リストの頁: 表の見出し「図面名称」の右の文字を図名にしない（表題欄の見出しは固まる）
     table = [w("通し番号", 0.032, 0.059), w("図面名称", 0.139, 0.059), w("種別番号", 0.20, 0.059)]
@@ -308,8 +340,8 @@ def test_untitled_part_of_a_single_floor_page_takes_the_page_floor():
 
 # ---------------------------------------------------------------- 1-5 版
 def test_versions_keep_newest_and_record_the_dropped():
-    pages = [{"page": 1, "図番": "S-1", "日付": "2026年10月1日", "版": None},
-             {"page": 2, "図番": "S-1", "日付": "2026年11月3日", "版": None},
+    pages = [{"page": 1, "図番": "S-1", "日付": None, "版": "2026年10月1日"},
+             {"page": 2, "図番": "S-1", "日付": None, "版": "2026年11月3日"},
              {"page": 3, "図番": "S-2", "日付": None, "版": "A"}, {"page": 4, "図番": "S-2", "日付": None, "版": "B"},
              {"page": 5, "図番": "S-3", "日付": None, "版": None}, {"page": 6, "図番": "S-3", "日付": None, "版": None},
              {"page": 7, "図番": "S-4", "日付": None, "版": None}]
@@ -328,6 +360,23 @@ def test_versions_use_the_revision_column_date_before_the_design_date():
     assert out["使う"] == {2} and out["外した"][0]["道"] == "改訂の欄の日付が一番新しい"
 
 
+def test_versions_do_not_choose_by_the_design_date_alone():
+    """監査 T-V2-S0c-A 5（D27・1-5 の②③）: 改訂の欄の日付も版の記号も比べられず、設計年月日だけが違う同じ図番の 2 頁は
+    採用 0・除外 0・保留 2・問い 1"""
+    pages = [{"page": 1, "図番": "S-1", "日付": "2026年10月1日", "版": None},
+             {"page": 2, "図番": "S-1", "日付": "2026年11月3日", "版": None}]
+    out = s1.choose_versions(pages)
+    assert out["使う"] == set() and out["外した"] == [] and out["保留"] == {1, 2}
+    assert len(out["聞く"]) == 1 and "設計年月日では選ばない" in out["聞く"][0]["理由"]
+    # 頁の流れでも、同じ図番の 2 頁は読まずに版の問い 1 つ
+    two = {1: block(name="2階床伏図", number="S-5", date="2026年10月1日") + members(),
+           2: block(name="2階床伏図", number="S-5", date="2026年11月3日") + members()}
+    result = s1.run_pages("set.pdf", "abcdef123456", two, {1: SIZE, 2: SIZE})
+    by = {p["page"]: p for p in result["pages"]}
+    assert not by[1]["使う"] and not by[2]["使う"] and by[1]["版の保留"] and by[2]["版の保留"]
+    assert len([q for q in result["questions"] if q["種類"] == "版"]) == 1
+
+
 def test_versions_ask_when_revision_date_and_symbol_disagree():
     pages = [{"page": 1, "図番": "S-1", "日付": None, "版": "△2 2026.10.1"},
              {"page": 2, "図番": "S-1", "日付": None, "版": "△1 2026.11.3"}]
@@ -336,24 +385,24 @@ def test_versions_ask_when_revision_date_and_symbol_disagree():
 
 
 def test_versions_a_tie_among_older_sheets_does_not_hide_a_single_newest():
-    pages = [{"page": 1, "図番": "S-1", "日付": "2026年10月1日", "版": None},
-             {"page": 2, "図番": "S-1", "日付": "2026年10月1日", "版": None},
-             {"page": 3, "図番": "S-1", "日付": "2026年11月3日", "版": None}]
+    pages = [{"page": 1, "図番": "S-1", "日付": None, "版": "2026年10月1日"},
+             {"page": 2, "図番": "S-1", "日付": None, "版": "2026年10月1日"},
+             {"page": 3, "図番": "S-1", "日付": None, "版": "2026年11月3日"}]
     out = s1.choose_versions(pages)
     assert out["使う"] == {3} and {d["page"] for d in out["外した"]} == {1, 2}
     # 一番新しい日付が 2 枚なら比べられない
-    pages[0]["日付"] = "2026年11月3日"
+    pages[0]["版"] = "2026年11月3日"
     assert s1.choose_versions(pages)["保留"] == {1, 2, 3}
     # 細かさの違う日付（月だけと日まで）で前の桁が同じなら比べられない
-    month = [{"page": 1, "図番": "S-1", "日付": "2026年10月", "版": None},
-             {"page": 2, "図番": "S-1", "日付": "2026年10月3日", "版": None}]
+    month = [{"page": 1, "図番": "S-1", "日付": None, "版": "2026年10月"},
+             {"page": 2, "図番": "S-1", "日付": None, "版": "2026年10月3日"}]
     assert s1.choose_versions(month)["保留"] == {1, 2}
 
 
 def test_old_and_undecided_versions_are_not_sent_to_q2_and_not_read():
     """監査 T-V2-S1-A 7: 版を選んでから Q2。古い版と答え待ちの版の頁に判断する役を呼ばない・後の段へ渡さない"""
-    pages = {1: block(name="謎の図", number="S-9", date="2026年10月1日"),
-             2: block(name="謎の図", number="S-9", date="2026年11月3日"),
+    pages = {1: block(name="謎の図", number="S-9", rev="2026年10月1日"),       # 改訂の欄の日付で選ぶ（設計年月日では選ばない）
+             2: block(name="謎の図", number="S-9", rev="2026年11月3日"),
              3: block(name="別の謎の図", number="S-8", date=None),
              4: block(name="別の謎の図", number="S-8", date=None)}
     calls = []
