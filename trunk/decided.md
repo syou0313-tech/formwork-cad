@@ -442,7 +442,8 @@
 - 2026-12-01 17:03:17 資料作りの会話（翔さん「幹を Codex の最新版の Sol に移そう。待てない」）: Claude の週の枠（90%）は上限を 100% にしても見張りが枠の戻り（12-03 18:00）まで起こさないため、幹の作る役を Codex Sol（担当 formwork-sol・作業の枝に直に commit・思考 high・実際の AI は呼ばない）に移した。Claude の幹は PAUSED。板の T-V2-* と T-CLEAN1 を formwork-sol に（lane_orig=trunk）。作る側と監査役が同じ Codex になるので、枠が戻ったら Claude がこの間の段をもう一度監査する（翔さん了承）。
 - 2026-12-01 17:22:17 司令塔: formwork-sol の作業に触ってよいファイルを書き忘れていた（T-V2-S2 が問いで止まった・P3 と同じ誤り）。files を足し、問い 1 に限定許可で答えて ready に戻した。
 
-## 2026-12-01 17:3x 秘書室（翔さんの承認）
-- formwork-sol T-V2-S2: 限定許可で再開（読取のハーネス v2 の実装・試験・検証の記録・HANDOFF.md）。翔さん「作業の内容が計画書の内容と一致している事と Sol に変更した事が正しければ、作業ができている証拠になる」＝済の確かめでは、board-done の「手」の行が設計書 steps.json の S2 の 18 手と一致しているかを照合する。
-- formwork-guard G27: 最新製品による全階の取込・積算記録がそろうまで待つ（古い記録 20261129T205743Z での仮照合はしない）。HALT は記録がそろった時に司令塔が答えを書いて外す。
-- formwork の PAUSED: 12-03 18:00（Claude の週の枠が戻る時刻）まで付けたまま。その後に秘書室が外し、幹の作る役を戻す。
+## 2026-12-01 17:27 秘書室（翔さんの承認・会話で「はい」）
+- formwork-sol T-V2-S2: 範囲を限って変更を許し、再開する。根拠: 板 board/tasks.json の T-V2-S2 の answer 欄（司令塔が 17:2x に記入）と files 欄、作業票 lanes/queue/formwork-sol/02-T-V2-S2.md の「触ってよいファイル」欄。走らせ役の run.log に「2026-12-01 17:30:05 開始 T-V2-S2」、status は running。
+- 済の確かめ（翔さん「作業の内容が計画書の内容と一致している事と Sol に変更した事が正しければ、作業ができている証拠になる」）: board-done の「手」の行を設計書 steps.json の S2 の 18 手と照合する。Sol へ移した根拠: state/formwork/PAUSED の本文と、tasks.json の T-V2-S2 の updated・lane_orig 欄。
+- formwork-guard G27: 最新製品で全階を取り込み・積算した記録がそろうまで待つ。古い記録 20261129T205743Z での仮の照合はしない。根拠: 報告 ~/reports/autorun/formwork-cad/lanes/guard/G27.md の推奨。
+- formwork の PAUSED: 12-03 18:00 まで付けたままにする。根拠: PAUSED の本文と rate_limits.json（7 日間の使用率 91%）。外すのは秘書室。
