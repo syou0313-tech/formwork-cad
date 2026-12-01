@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 
-from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import linemerge, polygonize_full
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import linemerge, polygonize_full, unary_union
 from shapely.strtree import STRtree
 
 from . import s4_geometry as geometry
@@ -14,7 +14,7 @@ from . import s4_geometry as geometry
 TOLERANCE_MM = geometry.FACE_TOLERANCE_MM
 GRID_REACH_MM = 600.0
 MIN_SIDE_MM = 1.0
-COORDINATE_EPSILON_MM = 1e-6
+COORDINATE_EPSILON_MM = geometry.COORDINATE_EPSILON_MM
 
 
 def rectangle(points, *, min_side_mm=MIN_SIDE_MM):
@@ -53,8 +53,8 @@ def rectangle(points, *, min_side_mm=MIN_SIDE_MM):
     }
 
 
-def rectangles(segments, fills, *, min_side_mm=MIN_SIDE_MM, incomplete=None):
-    """閉じた原線と塗りの両方を読み、同じ輪郭の根拠をまとめる。"""
+def rectangles(segments, fills, *, min_side_mm=MIN_SIDE_MM, incomplete=None, local=None):
+    """元から閉じた輪郭を保ち、交点と梁端の周りでは接点と重なりも解く。"""
     edges = defaultdict(list)
     for number, segment in segments:
         if segment[5]:
@@ -62,40 +62,107 @@ def rectangles(segments, fills, *, min_side_mm=MIN_SIDE_MM, incomplete=None):
         ends = tuple(tuple(round(p, 4) for p in segment[i : i + 2]) for i in (0, 2))
         if ends[0] != ends[1]:
             edges[tuple(sorted(ends))].append(number)
+    originals = [LineString(edge) for edge in edges]
+    numbers = list(edges.values())
+    tree = STRtree(originals)
     found = {}
+    partials = {}
 
-    def add(points, source, colour=None):
+    def source_numbers(points):
+        sources = set()
+        for a, b in zip(points, points[1:]):
+            exact = edges.get(tuple(sorted((a, b))))
+            if exact:
+                sources.update(exact)
+            edge = LineString([a, b])
+            for i in tree.query(edge, predicate="dwithin", distance=COORDINATE_EPSILON_MM):
+                if all(originals[i].distance(Point(p)) <= COORDINATE_EPSILON_MM for p in (a, b)):
+                    sources.update(numbers[i])
+        return sorted(sources)
+
+    def add(points, source, fill=None, *, recovered=False):
+        points = list(points)
         row = rectangle(points, min_side_mm=min_side_mm)
+        key = tuple(sorted(set(points)))
         if not row:
-            if incomplete is not None and colour is None:
-                incomplete.append({"輪郭候補_mm": list(points), "原線": source,
-                                   "理由": "四角または最小辺を確認できない"})
-            return
-        key = tuple(sorted(row["外周_mm"]))
-        entry = found.setdefault(key, {**row, "原線": [], "塗り": []})
-        if colour is None:
-            entry["原線"].extend(source)
+            if incomplete is None or len(key) < 2:
+                return
+            if fill:
+                reason = "塗りの輪郭を四角と判定できない"
+            elif len(key) != 4:
+                reason = "閉じているが四角ではない"
+            elif min(math.dist(a, b) for a, b in zip(points, points[1:])) < min_side_mm:
+                reason = "最小辺に届かない"
+            else:
+                reason = "四角の辺か直角を確認できない"
+            partial = partials.setdefault((key, reason), {"輪郭候補_mm": points, "原線": [],
+                                                         "塗り": [], "理由": reason})
+            entry = partial
         else:
-            entry["塗り"].append({"番号": source, "色": colour})
+            entry = found.setdefault(key, {**row, "原線": [], "塗り": []})
+            if recovered:
+                entry["接点で復元"] = True
+        if fill:
+            entry["塗り"].append(fill)
+        else:
+            entry["原線"] = sorted(set(entry["原線"]).union(source))
 
-    polygons, cuts, dangles, invalid = polygonize_full([LineString(edge) for edge in edges])
-    for polygon in polygons.geoms:
-        points = list(polygon.exterior.coords)
-        source = [n for a, b in zip(points, points[1:]) for n in edges[tuple(sorted((a, b)))]]
-        add(polygon.simplify(COORDINATE_EPSILON_MM).exterior.coords, source)
+    def read_polygons(polygons, local_tree=None, closed=None):
+        for polygon in polygons.geoms:
+            if local_tree is not None and not len(local_tree.query(polygon, predicate="intersects")):
+                continue
+            points = list(polygon.exterior.coords)
+            boundary = polygon.simplify(COORDINATE_EPSILON_MM)
+            ring = list(boundary.exterior.coords)[:-1]
+            corners = [p for i, p in enumerate(ring)
+                       if LineString([ring[i - 1], ring[(i + 1) % len(ring)]]).distance(Point(p))
+                       > COORDINATE_EPSILON_MM]
+            if len(corners) >= 3:
+                sources = source_numbers(points)
+                key = tuple(sorted(corners))
+                if closed is not None and key not in found and len(closed.query(polygon, predicate="covered_by")):
+                    if incomplete is not None:
+                        reason = "閉じた輪郭の内側が別の線で分かれる"
+                        partials[key, reason] = {"輪郭候補_mm": points, "原線": sources,
+                                                 "理由": reason, "支えの候補外": True}
+                    continue
+                add([*corners, corners[0]], sources, recovered=closed is not None and key not in found)
+
+    polygons, cuts, dangles, invalid = polygonize_full(originals)
+    read_polygons(polygons)
+    for number, colour, points in fills:
+        points = [(round(x, 4), round(y, 4)) for x, y in points]
+        add(points, [], {"番号": number, "色": colour})
+    if local is None:
+        local_ids = range(len(originals))
+    else:
+        local_ids = sorted({i for area in local for i in tree.query(area, predicate="intersects")})
+    if len(local_ids):
+        noded = unary_union([originals[i] for i in local_ids])
+        recovered, _, _, _ = polygonize_full(list(getattr(noded, "geoms", (noded,))))
+        closed = STRtree([Polygon(r["外周_mm"]) for r in found.values()])
+        read_polygons(recovered, STRtree(local) if local is not None else None, closed)
     if incomplete is not None:
+        covered = {n for row in found.values() for n in row["原線"]}
         leftovers = [line for group in (cuts, dangles, invalid) for line in group.geoms]
         for path in _merged_paths(leftovers) if leftovers else ():
             points = list(path.coords)
-            if len(path.simplify(COORDINATE_EPSILON_MM).coords) < 3:
+            simple = list(path.simplify(COORDINATE_EPSILON_MM).coords)
+            if len(simple) < 3:
                 continue
-            source = [n for a, b in zip(points, points[1:]) for n in edges.get(tuple(sorted((a, b))), ())]
-            incomplete.append({"輪郭候補_mm": points, "原線": sorted(source), "理由": "輪郭が閉じない"})
-    for number, colour, points in fills:
-        add([(round(x, 4), round(y, 4)) for x, y in points], number, colour)
-    for row in found.values():
-        row["原線"].sort()
+            source = source_numbers(points)
+            if source and not covered.issuperset(source):
+                partials[(tuple(sorted(simple)), "輪郭が閉じない")] = {
+                    "輪郭候補_mm": points, "原線": source, "理由": "輪郭が閉じない",
+                }
+    if incomplete is not None:
+        incomplete.extend(partials.values())
     return sorted(found.values(), key=lambda row: (row["芯_mm"], row["断面_mm"]))
+
+
+def search_area(points, reach_mm):
+    x, y, u, v = geometry.box_of(points)
+    return box(x - reach_mm, y - reach_mm, u + reach_mm, v + reach_mm)
 
 
 def _merged_paths(lines):
@@ -165,9 +232,9 @@ def contact_edges(outer, other):
     ]
 
 
-def nearby_index(rows):
-    rows = [row for row in rows if row["値"].get("外周_mm")]
-    outlines = [Polygon(row["値"]["外周_mm"]) for row in rows]
+def nearby_index(rows, *, field="外周_mm", shape_type=Polygon):
+    rows = [row for row in rows if row["値"].get(field)]
+    outlines = [shape_type(row["値"][field]) for row in rows]
     tree = STRtree(outlines)
 
     def query(shape, margin=0):

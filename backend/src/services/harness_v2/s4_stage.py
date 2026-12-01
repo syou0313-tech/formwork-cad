@@ -1315,12 +1315,16 @@ def _figure_lines(job, sections, defaults, supplied_supports, *, pair_max_width,
         if section and section["状態"] == "確定" and section["値"].get("断面"):
             columns.append({"番号": f"{mark['番号']}-face", "位置_mm": mark["位置_mm"],
                             "断面": schedules._dimension_mm(section["値"]["断面"]),
+                            "符号": mark["符号"], "断面の記録": section["番号"],
                             "根拠": [section["番号"], *job["頼った値"]]})
-    derived = geometry.column_faces(strokes, columns)
+    derived = geometry.column_faces(strokes, columns, source_numbers=[n for n, _ in job["線"]])
     known = [r for r in supplied_supports if r.get("状態") == "確定" and
              r["値"].get("図") == job["図"] and r["値"].get("床の階") == job["床の階"]]
     columns_by_id = {r["番号"]: r for r in columns}
-    proofs = [record(r["番号"], "柱の輪郭の根拠", r, "確定", "線",
+    proofs = [record(r["番号"], "柱の輪郭の根拠",
+                     {**r, "図": job["図"], "床の階": job["床の階"], "柱の階": job["柱の階"],
+                      "棟": job["棟"], "符号": columns_by_id[r["番号"]]["符号"],
+                      "断面の記録": columns_by_id[r["番号"]]["断面の記録"]}, "確定", "線",
                      "閉じた四角と柱の札とリストの断面寸法を照合した", job["頁"],
                      real_box=r["bbox_mm"], depends=columns_by_id[r["番号"]]["根拠"])
               for r in derived]
