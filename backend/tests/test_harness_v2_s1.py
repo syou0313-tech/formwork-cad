@@ -1483,3 +1483,32 @@ def test_keyplan_answer_drops_only_the_pointed_range_and_holds_the_parent_until_
     item2 = next(p for p in whole["pages"] if p["page"] == 2)["図"][0]
     assert item2["読む"] is False and item2["外した理由"].startswith("キープラン") and not item2.get("流し直し待ち")
     assert whole["summary"]["rerun_pending"] == 0
+
+
+def test_split_reads_the_s0_split_as_data_not_the_figure_detection_text():
+    # 監査 T-V2-S0c-A 13: 設計の順（枠・すき間）で分けた図を、文字列「図の検出」でないからと「検出できない」にしない
+    a = fig(1, (50, 50, 400, 700), title="基礎伏図", kind="plan", state="確定", scale=200, clusters=[(200, 6)])
+    b = fig(2, (500, 50, 900, 700), title="A-A断面図", kind="section", state="確定", scale=200, clusters=[(200, 6)])
+    for f, route in ((a, "枠"), (b, "すき間")):
+        f["figure_range"] = route
+        f["分け方"] = {"道": route, "結果": "成功", "分けられた": True, "保留": None}
+    page = truth_page([a, b])
+    page["split"] = {"結果": "成功", "割りすぎの恐れ": False}
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    assert not [q for q in out["questions"] if q["番号"].endswith("p1-split")]
+    assert out["figures"][0]["分け方"].startswith("① 枠") and out["figures"][1]["分け方"].startswith("② 図名とすき間")
+    assert out["figures"][0]["分け方の結果"] == "成功"
+    # 頁全体の仮（分けられなかった）は、道の文字列にかかわらず頁の分け方を聞く
+    whole = fig(1, (0, 0, 1191, 842), title=None)
+    whole["figure_range"] = "用紙の枠のほかに線が無い"
+    whole["分け方"] = {"道": "頁全体", "結果": "仮", "分けられた": False, "保留": None}
+    out = s1.split_figures(truth_page([whole]), row("基礎伏図"), "set.pdf", "abcdef123456")
+    assert [q for q in out["questions"] if q["番号"].endswith("p1-split")]
+    # 割りすぎは頁の「結果」で見る（古い真偽の欄が無くても）
+    page = truth_page([fig(1, (50, 50, 300, 300), title="基礎伏図", kind="plan"), fig(2, (700, 500, 1100, 800))])
+    page["split"] = {"結果": "割りすぎ"}
+    out = s1.split_figures(page, row("基礎伏図"), "set.pdf", "abcdef123456")
+    assert out["figures"][1]["題の無い図"] == "聞く" and out["figures"][1]["読む"] is False
+    # 版 16 より前の唯一の正（figure_range だけ）も読める
+    assert s1.figure_split({"figure_range": "図の検出"})["分けられた"] is True
+    assert s1.figure_split({"figure_range": "頁の中に図の塊が見つからない"})["分けられた"] is False

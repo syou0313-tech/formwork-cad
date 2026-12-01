@@ -380,9 +380,11 @@ def _ring(raw, box, n=16):
         raw.segments.append((a, b, c, d, 0.25, False, "#000"))
 
 
-def _mixed_page():
+def _mixed_page(oversplit=False):
     """図 A: 1/100 の寸法の連なりと表記（決まる）／B: 文字だけ（A の近く）／C: 表の罫線と文字（A から遠い）／
-    D: 線の図・表記 1/100 だけ（② で A から）／E: 線の図・表記なし（③ 表題欄の 1/100 と A）／F・G: 線の図・表記 1/30（決まらない）"""
+    D: 線の図・表記 1/100 だけ（② で A から）／E: 線の図・表記なし（③ 表題欄の 1/100 と A）／F・G: 線の図・表記 1/30（決まらない）。
+    F・G は図名（断面図）つき（線の図 5・図名 3 で割りすぎでない）。oversplit=True は F・G の図名を外す（線の図 5 が図名 1 の
+    2 倍を超える割りすぎの頁・監査 T-V2-S0c-A 13）"""
     raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
     boxes = {"A": (100.0, 100.0, 400.0, 300.0), "B": (450.0, 100.0, 700.0, 300.0), "C": (100.0, 500.0, 400.0, 700.0),
              "D": (800.0, 100.0, 1000.0, 300.0), "E": (800.0, 500.0, 1000.0, 700.0), "F": (500.0, 500.0, 650.0, 650.0),
@@ -402,13 +404,14 @@ def _mixed_page():
     # 表題欄（右下・見出し「図名」「縮尺」とその値。どの図の外）
     raw.words += [_word("図名", 1040, 800), _word("1階伏図", 1080, 800), _word("縮尺", 1040, 820)]
     raw.words.append(_word("S=1/100", 1080, 820, 9))
-    figures = [{"bbox": boxes[k], "kind": "plan" if k == "A" else "untitled", "title": "1階伏図" if k == "A" else None,
-                "title_bbox": None} for k in "ABCDEFG"]
+    titles = {"A": "1階伏図"} if oversplit else {"A": "1階伏図", "F": "A-A断面図", "G": "B-B断面図"}
+    figures = [{"bbox": boxes[k], "kind": "plan" if k == "A" else ("section" if k in titles else "untitled"),
+                "title": titles.get(k), "title_bbox": None} for k in "ABCDEFG"]
     return raw, figures
 
 
 def test_split_page_keeps_line_figures_and_attaches_text_and_table_blocks():
-    raw, figures = _mixed_page()
+    raw, figures = _mixed_page(oversplit=True)
     page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
     by_index = {f["index"]: f for f in page["figures"]}
     assert sorted(by_index) == [1, 4, 5, 6, 7]                      # A・D・E・F・G だけが線の図
@@ -1403,3 +1406,105 @@ def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(
     failed = s0.run_document("lines.pdf", content, out_dir=tmp_path / "c", text_reader=failing)
     assert [q for q in failed["questions"] if q["種類"] == s0.TEXT_KIND]
     assert "down" in failed["ai_queries"][0]["失敗"]
+
+
+# ---------------------------------------------------------------- 0-4c・0-8 分け方の結果を形で・割りすぎは保留・仮原点（監査 T-V2-S0c-A 13）
+def test_oversplit_page_holds_every_line_figure_including_titled_ones():
+    # caution 0-4c「線の図の数が図名の数を大きく超えたら割りすぎとして止める」: 図名の付いた図 A（寸法の対と表記で 1/100 に
+    # 決まる図）も、割りすぎの頁では縮尺を確定にしない。0-5 で出た比は捨てずに「保留前の決定」に残す
+    raw, figures = _mixed_page(oversplit=True)
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    assert page["oversplit"] is True
+    by_index = {f["index"]: f for f in page["figures"]}
+    assert all(f["decision"]["state"] == "不明" for f in page["figures"])
+    assert all("割りすぎ" in f["分け方の保留"] for f in page["figures"])
+    a = by_index[1]
+    assert a["title"] == "1階伏図" and a["decision"]["mm_per_pt"] is None
+    assert a["decision"]["保留前の決定"]["state"] == "確定"
+    assert a["decision"]["保留前の決定"]["mm_per_pt"] == pytest.approx(100 * PT_MM, rel=0.03)
+    # 後回しは全部の道に保留の理由（D69）。② ③ でほかの図から決め直さない
+    assert all(set(f["deferred"]["道ごとの理由"]) == set(s0.ROUTES) for f in page["figures"])
+    assert all("割りすぎ" in r for f in page["figures"] for r in f["deferred"]["道ごとの理由"].values())
+    assert all(f["decision"].get("route") in (None, "寸法の対") and f["decision"]["state"] != "確定" for f in page["figures"])
+    # 割りすぎでない頁（同じ図・F と G に図名）は A が決まる（保留は割りすぎの頁だけ）
+    raw, figures = _mixed_page()
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1")
+    assert page["oversplit"] is False
+    a = next(f for f in page["figures"] if f["index"] == 1)
+    assert a["decision"]["state"] == "確定" and a["分け方の保留"] is None
+
+
+def test_run_document_tries_the_design_order_by_default_and_keeps_the_split_as_data(tmp_path, monkeypatch):
+    # 既定で設計の順（① 枠 → ② 図名とすき間）を試す。図の検出（figures.py）は呼ばない。結果と試した道を形で残す
+    from src.services.reading import figures as old
+
+    def boom(*args, **kwargs):
+        raise AssertionError("図の検出（figures.py）を呼んだ")
+
+    monkeypatch.setattr(old, "figures_on_page", boom)
+    content = _pdf(_plan_page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path)
+    page = result["truth"]["pages"][0]
+    split = page["split"]
+    assert split["分け方"] == "0-4c" and split["結果"] in ("成功", "仮", "割りすぎ")
+    assert [t["道"] for t in split["試した道"]][:2] == ["① 枠", "② 図名とすき間"]
+    assert result["summary"]["split_results"] == {split["結果"]: 1}
+    record = next(r for r in result["records"] if r["番号"].endswith("-p1-split"))
+    assert record["状態"] == ("確定" if split["結果"] == "成功" else "仮")
+    assert page["figures"]
+    for figure in page["figures"]:
+        assert figure["分け方"]["道"] in ("枠", "すき間", "頁全体") and figure["分け方"]["結果"] == split["結果"]
+        assert figure["figure_range"] != "図の検出"               # 分け方の道を偽って「図の検出」と書かない
+        # 0-8（D23）: 図ごとの座標は仮原点のまま S2 へ（2-5 で置き直す）
+        assert figure["原点"]["状態"] == "仮" and figure["原点"]["手"] == "0-8" and figure["原点"]["決める手"] == "2-5"
+    origin = [r for r in result["records"] if r["番号"].endswith("-origin")]
+    assert len(origin) == 1 and origin[0]["状態"] == "仮" and "D23" in origin[0]["決まり"]
+    assert origin[0]["値"]["仮原点の図"] == len(page["figures"]) == result["summary"]["provisional_origin_figures"]
+
+
+def test_run_document_whole_page_split_is_provisional(tmp_path, monkeypatch):
+    # 枠もすき間も無く分けられない頁は、頁全体を 1 枚の図として「仮」（分け方の記録を確定にしない・fb）
+    raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
+    _sheet(raw)
+    whole = s0_split.split_page(raw)
+    monkeypatch.setattr(s0_split, "split_page", lambda _raw: whole)
+    content = _pdf(_plan_page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path)
+    page = result["truth"]["pages"][0]
+    assert page["split"]["結果"] == "仮" and page["split"]["試した道"][-1]["道"] == "頁全体（仮）"
+    (figure,) = page["figures"]
+    assert figure["分け方"]["道"] == "頁全体" and figure["分け方"]["分けられた"] is False
+    record = next(r for r in result["records"] if r["番号"].endswith("-p1-split"))
+    assert record["状態"] == "仮" and record["確かめ"] == "通らない" and "頁全体" in record["理由"]
+
+
+def test_run_document_records_the_oversplit_hold_and_its_gate_cause(tmp_path, monkeypatch):
+    # 割りすぎの頁: 図名の付いた図も保留にし、記録と門の原因の候補に残す（黙って確定にしない）
+    raw, figures = _mixed_page(oversplit=True)
+    regions = [{**f, "how": "すき間"} for f in figures]
+    monkeypatch.setattr(s0_split, "split_page", lambda _raw: {"regions": regions, "how": "すき間と図名", "reason": None,
+                                                               "titles": 1, "試した道": [{"道": "① 枠", "領域": 0},
+                                                                                       {"道": "② 図名とすき間", "領域": 7}]})
+    monkeypatch.setattr(s0, "extract_pages", lambda _content, pages, _words: {p: raw for p in pages})
+    content = _pdf(_plan_page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path)
+    page = result["truth"]["pages"][0]
+    assert page["split"]["結果"] == "割りすぎ" and page["split"]["保留した図"] == len(page["figures"]) == 5
+    assert result["summary"]["decided"] == 0 and result["summary"]["split_held_figures"] == 5
+    assert all(f["分け方"]["保留"] and f["state"] != "確定" for f in page["figures"])
+    record = next(r for r in result["records"] if r["番号"].endswith("-p1-split"))
+    assert record["状態"] == "仮" and "割りすぎ" in record["理由"] and "保留" in record["理由"]
+    causes = dict(result["summary"]["gate"]["原因の候補"])
+    assert causes.get("割りすぎの頁で縮尺を保留した（S1 の 1-3 で分け方を確かめる）") == 5
+
+
+def test_figure_detection_is_used_only_when_chosen(tmp_path):
+    # 図の検出（figures.py）は選んだ時だけ。道は「図の検出」と形で残す
+    def finder(_path, _page, _words):
+        return {"status": "ok", "figures": [{"bbox": [100.0, 100.0, 900.0, 700.0], "kind": "plan", "title": "1階伏図"}]}
+
+    content = _pdf(_plan_page, pages=1)
+    result = s0.run_document("plan.pdf", content, out_dir=tmp_path, figure_finder=finder, splitter="図の検出")
+    page = result["truth"]["pages"][0]
+    assert page["split"]["分け方"] == "図の検出" and page["split"]["試した道"] == [{"道": "図の検出", "領域": 1}]
+    assert page["figures"][0]["分け方"]["道"] == "図の検出" and page["figures"][0]["分け方"]["分けられた"] is True

@@ -8,7 +8,7 @@
 | 0-3 取り出し | 線（端・太さ・線の種類・色）・曲線（制御点のまま）・塗りの形・白の塗り・文字（中身・位置・字の並びで決めた向き・大きさ）・取り出せない要素の位置と理由 | D1・D22 | 文字の取れない頁は Q5 の型の照会（読む口 text_reader があれば送る）→ 答えが無ければ I4 の問い（answer_text で確定） |
 | 0-4 画像だけ | 読まない。CAD の PDF を頼む問い（I5）と差し替え待ちの印。来れば 0-1 を通り直す（`answer_replacement`） | D22・D20・D59 | 来なければ「手拾いにする」（`answer_hand_pick`・D50 の証明の 4 欄） |
 | 0-4b JWW | 実寸のデータなので縮尺を飛ばす（読む処理は未作成） | D22 | PDF を書き出してもらう問い（I5・来なければ手拾い） |
-| 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。キープランの語がある小さな図は塊「キープラン」（読まない・④）。線の図が図名の 2 倍を超える頁は割りすぎの恐れ | D25・D56 | 分けられない頁は頁全体を 1 枚（S1 の 1-3 で確かめる） |
+| 0-4c 図の分け方 | 図の検出の塊を線の図と文・表の塊（文字だけ・表の罫線だけ・表記だけ）に分け、塊は一番近い図か頁に付ける。図の外の線と文字は頁の塊。キープランの語がある小さな図は塊「キープラン」（読まない・④）。既定は設計の順（① 枠 → ② 図名とすき間・s0_split）。線の図が図名の 2 倍を超える頁は割りすぎで、頁の図の縮尺を保留。結果（成功・仮・割りすぎ）と試した道を形で残す | D25・D56 | 分けられない頁は頁全体を 1 枚の仮（S1 の 1-3 で確かめる） |
 | 0-5 縮尺 | 線の図ごとに寸法線と数字の対の 数字 ÷ 線の長さ。一番多い比を、表記の 1/N と 3% で照らす | D2・D56 | ① 寸法 1 つと表記 ② 表記だけの図は同じ頁で同じ表記の決まった図 ③ 表記も無い図は表題欄の縮尺と同じ頁の決まった図／0-6 |
 | 0-4d 縮尺の要らない図 | 図名・図名の横・頁の表題（表題欄の図名・縮尺の欄）に同義語のデータベースの種類「縮尺不要」の言い回しがあり、図の中に縮尺の表記が無い図に印。0-5 は流し、決まった縮尺は残す。決まらなくても問いにせず、門の分母に入れない | D66・D56・D41 | 図の中に表記がある図は縮尺不要にしない（S1 の 1-3b で役目と照らし直す） |
 | 0-6 決まらない図 | 数量に使う図で決まらない図は、すぐ聞かず後回し（決め直す手 2-4b）。0-5 の道（寸法の対・①・②・③）ごとに足りなかった物を付ける。頁ごと・同じ表記ごとの組と問いの案は残す（`scale_question_groups`） | D9・D19・D20・D56・D67・D69 | 2-4b でも決まらない図だけ S2 が組で 1 問（`answer_scale` で閉じる） |
@@ -46,7 +46,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-15"  # 15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-16"  # 16: 0-4c の分け方は既定で設計の順（① 枠 → ② 図名とすき間 → 頁全体の仮。図の検出 figures.py は選んだ時だけ）・結果（成功／仮／割りすぎ）と試した道を頁と図の「分け方」に形で残す・割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）・図ごとの仮原点（0-8）を図と記録に残す（監査 T-V2-S0c-A 13）。15: 0-3 曲線は弦にせず制御点のまま（curves・線の数に入れる）・白の塗りは捨てずに masks・文字の向きは語の中の字形の並び（並びの無い語だけ箱の縦横で推し出どころを残す）・取り出せない要素は位置と理由（skipped）・文字の無い頁は Q5 の型の照会 → I4 の問い（answer_text）（監査 T-V2-S0c-A 12）。14: 14: 入力の一式を 1 度で受け付け（run_inputs・同じ指紋は 1 つ）、壊れたファイル・JWW・画像だけの頁・混ざる頁の画像の部分は差し替え待ち（I5 の問い・来れば 0-1 を通り直す answer_replacement・来なければ D50 の証明の 4 欄つき手拾い answer_hand_pick）。開いている間は手拾いの確定にしない（監査 T-V2-S0c-A 10）。線が 1 本でもある頁は線を落とさず混ざる頁にし、画像の部分は 0-4 と同じ扱い・画像に掛かる文字は保留・pdftocairo が defs に置いて <use> で貼る画像を数える（監査 T-V2-S0c-A 11）。13: 線・文字・寸法の数字の持ち主（一番小さい箱の 1 つ）を縮尺の前に決め、寸法の対と表記は持ち主の図だけが使う・同じ広さの箱の重なりで持ち主が決まらない図は保留（監査 T-V2-S0c-A 2）。図の中に表記の無い図は、③ の検査を通った表題欄の 1 つの比だけを借り、図の外のほかの表記は照らさない・答えの後の実寸化は同じ持ち主で行い、後回しと門と唯一の正をそろえてから閉じる（監査 T-V2-S0c-A 3）。12: 0-5 の ① は通り芯間の寸法（両端が通り芯の線に載る）だけ・表記の無い図の照合元は確定の図だけ（仮の図どうしを互いの根拠にしない）・②③ の照合先が割れたら決めない・道の優先順と根拠を記録（監査 T-V2-S0c-A 15）。0-7 は図の全部の寸法線を 20mm ちょうどで照らし、1〜2 本は印・半分以上は戻す・その間は保留で実寸化を仮（監査 T-V2-S0c-A 16）。11: 記録の根拠の位置は実寸の bbox_mm を縮尺が確定した図だけにし、紙の上の位置は単位つきの別の欄（監査 T-V2-S0c-A 7）。10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -74,7 +74,11 @@ BLOCK_NOTE_WORDS = 3                # 線の無い塊で、縮尺の表記を持
 BLOCK_ATTACH_SHARE = 0.08           # 文・表の塊を付ける、近い線の図までの距離（頁の短い辺に対する割合）
 KEYPLAN_WORDS = re.compile(r"キープラン|KEYPLAN|案内図|位置図", re.I)   # 0-4c ④ のキープランの語（空白を除いて照らす）
 KEYPLAN_AREA_SHARE = 0.25           # 頁の一番大きい線の図に対するこの割合より小さい図だけをキープランとみる
-OVERSPLIT_FACTOR = 2                # 線の図の数が図名の数（1 以上）のこの倍を超えたら割りすぎの恐れ（記録だけ）
+OVERSPLIT_FACTOR = 2                # 線の図の数が図名の数（1 以上）のこの倍を超えたら割りすぎ（頁の図の縮尺を保留・caution 0-4c）
+# 0-8（D23）: 図の座標の原点は S2 まで仮（図に入っている原点は使わない）
+PROVISIONAL_ORIGIN = {"状態": "仮", "置き場": "頁の左上（図ごとの座標のまま）", "手": "0-8", "決める手": "2-5",
+                      "理由": "図に入っている原点は使わない。S2 で通り芯が決まった後に、一番小さい番号の X 通りと Y 通りの"
+                              "交点を 0,0 に置き直す（2-5）。それまでは図ごとの座標のまま持つ（D23）"}
 PAPER_LONG_SIDE_MM = {"A4": 297.0, "A3": 420.0, "A2": 594.0, "A1": 841.0, "A0": 1189.0}
 
 RECORD_KEYS = ("段", "対象", "値", "状態", "出どころ", "決まり", "理由", "根拠の位置", "AI の答え", "確かめ", "差し替え",
@@ -1353,7 +1357,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
         content = region_content(raw, box)
         kind = block_kind(content, mine, own, figure.get("kind"))
         entry = {"index": index, "bbox_pt": [round(v, 2) for v in box], "kind": figure.get("kind"),
-                 "title": figure.get("title"), "content": content}
+                 "title": figure.get("title"), "content": content, "how": figure.get("how")}
         if kind:
             blocks.append({**entry, "number": f"{number_prefix}-b{index}", "block_kind": kind,
                            "own_notes": [{"text": n["text"], "mm_per_pt": n["mm_per_pt"]} for n in own]})
@@ -1428,6 +1432,19 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
             figure["decision"] = {**figure["decision"], "state": "不明", "mm_per_pt": None, "basis": None, "cluster": None,
                                   "reason": f"同じ広さの箱が重なり、持ち主の決まらない寸法の数字・文字が {figure['所属の保留']} ある"
                                             "（どの図の縮尺の根拠にもしない・0-4c の一意の所属。S1 の 1-3 で分け方を確かめる）"}
+        figure["分け方の保留"] = None
+        if oversplit:
+            # 0-4c の検査（caution: 割りすぎとして止める・監査 T-V2-S0c-A 13）: 線の図が図名の OVERSPLIT_FACTOR 倍を超える頁は、
+            # 図名の付いた図も含めて頁の全部の線の図の縮尺を保留にする（図のかけらの寸法で決めた比を確定にしない）。
+            # 0-5 で出た比は捨てずに「保留前の決定」に残し、S1 の 1-3 で分け方が確かめられてから使う
+            held_why = (f"頁の線の図 {len(out)} が図名 {titles} の {OVERSPLIT_FACTOR} 倍を超える（割りすぎ）。"
+                        "分け方が確かめられるまで、この頁の図の縮尺を決めない（0-4c・S1 の 1-3 で確かめる）")
+            figure["分け方の保留"] = held_why
+            before = figure["decision"]
+            figure["decision"] = {**before, "state": "不明", "mm_per_pt": None, "basis": None, "cluster": None,
+                                  "保留前の決定": {"state": before.get("state"), "mm_per_pt": before.get("mm_per_pt"),
+                                                  "basis": before.get("basis")},
+                                  "reason": held_why}
     def check_decided(figures: Iterable[dict[str, Any]]) -> None:
         """0-7 の確かめ（図の全部の寸法線・監査 T-V2-S0c-A 16）。半分以上合わない図は 0-6 へ戻す"""
         for figure in figures:
@@ -1450,7 +1467,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     anchors = [f for f in out if f["decision"]["state"] == "確定"]
     joined = []
     for figure in out:
-        if figure["decision"]["state"] == "確定" or not anchors or figure["所属の保留"]:
+        if figure["decision"]["state"] == "確定" or not anchors or figure["所属の保留"] or figure["分け方の保留"]:
             continue
         again = decide_scale(figure["pairs"], figure["notes"], [f["decision"]["mm_per_pt"] for f in anchors])
         if again["state"] == "確定":
@@ -1465,7 +1482,7 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
         changed = False
         decided = [f for f in out if f["decision"]["state"] == "確定"]
         for figure in out:
-            if figure["decision"]["state"] == "確定" or figure["所属の保留"]:
+            if figure["decision"]["state"] == "確定" or figure["所属の保留"] or figure["分け方の保留"]:
                 continue
             if figure["own_notes"]:
                 route, label = "②", "同じ頁で同じ表記の決まった図"
@@ -1579,12 +1596,15 @@ def no_scale_mark(figure: dict[str, Any], title_block: dict[str, Any], rows: lis
 
 
 def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: list[dict[str, Any]]) -> dict[str, str]:
-    """0-6 の後回し（D69）: 0-5 の道（寸法の対・①・②・③）ごとに、何が足りなかったか"""
+    """0-6 の後回し（D69）: 0-5 の道（寸法の対・①・②・③）ごとに、何が足りなかったか。割りすぎの頁の図は、どの道も
+    分け方の保留で止めた（道を通す前に止めた理由を全部の道に書く・監査 T-V2-S0c-A 13）"""
+    if figure.get("分け方の保留"):
+        return {route: figure["分け方の保留"] for route in ("寸法の対", "①", "②", "③")}
     clusters = scale_clusters(figure["pairs"])
     top = clusters[0] if clusters else None
     reason = figure["decision"].get("reason") or ""
     others = [f for f in decided if f is not figure]
-    if figure.get("所属の保留"):
+    if figure.get("所属の保留") or figure.get("分け方の保留"):
         pair = reason
     elif not figure["pairs"]:
         pair = "寸法線と数字の対が 1 つも無い"
@@ -1596,7 +1616,7 @@ def defer_reasons(figure: dict[str, Any], title_block: dict[str, Any], decided: 
         pair = (f"寸法の比 1/{round(top['mm_per_pt'] / PT_MM)}（数字 {top['values']} 種）はそろうが、"
                 "照らす 2 つ目の道（表記・同じ頁の決まった図）と 3% で合わない")
     notes = figure.get("notes") or []
-    if figure.get("所属の保留"):
+    if figure.get("所属の保留") or figure.get("分け方の保留"):
         one = reason
     elif not figure["pairs"]:
         one = "寸法の対が無い（① は寸法 1 つと表記で照らす道）"
@@ -1742,7 +1762,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                  figure_finder: Callable[[Path, int, list[dict[str, Any]]], dict[str, Any]] | None = None,
                  word_reader: Callable[[bytes, int], dict[int, list[dict[str, Any]]]] | None = None,
                  entry: dict[str, Any] | None = None,
-                 reviewer: Callable[[dict[str, Any]], Any] | None = None, splitter: str = "図の検出",
+                 reviewer: Callable[[dict[str, Any]], Any] | None = None, splitter: str = "0-4c",
                  no_scale_db: list[dict[str, Any]] | None = None,
                  page_answers: Iterable[dict[str, Any]] = (),
                  text_reader: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
@@ -1765,7 +1785,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                "overlap_pages": 0, "overlaps": 0, "keyplan_suspects": 0, "title_block": {},
                "no_scale": 0, "no_scale_decided": 0, "no_scale_phrases": {}, "no_scale_kept": 0,
                "deferred": 0, "deferred_with_reasons": 0, "deferred_groups": 0, "deferred_groups_if_restored": 0, "shelf": 0, "shelf_kinds": {},
-               "scales": []}
+               "scales": [], "split_results": {}, "split_held_figures": 0, "provisional_origin_figures": 0}
     file_number = f"S0-file-{sha[:12]}"
     if entry["kind"] == "jww":
         records.append(make_record(f"S0-{sha[:12]}-kind", f"ファイル {name} の種類", "jww", "確定", "線", ["D22"],
@@ -1902,16 +1922,20 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 summary["no_text_pages"] += 1
                 page_truth["text_route"] = text_route(base, page_label, raw.size, sha, page, name, page_answers,
                                                       text_reader, records, questions, queries, summary)
-            if splitter != "0-4c":            # 既定: 図の検出（figures.py）。0-4c の線と文字だけの分け方は岐阜で数が下がった（第 232 回）
-                found = (figure_finder or default_figure_finder)(pdf_path, page, words_by_page.get(page) or [])
-                boxes, fallback = _figure_boxes(found, raw.size)
-                how, how_reason = (fallback and "頁全体（仮）") or "図の検出", fallback
-            else:
+            if splitter == "0-4c":
+                # 既定: 設計の順（① 枠 → ② 図名とすき間 → 分けられなければ頁全体を仮・監査 T-V2-S0c-A 13）
                 from src.services.harness_v2.s0_split import split_page
 
                 cut = split_page(raw)
                 boxes, how, how_reason = cut["regions"], cut["how"], cut["reason"]
                 fallback = how_reason
+                tried = cut["試した道"]
+            else:                             # 選んだ時だけ: 図の検出（figures.py の画像の塊・設計の順の外）
+                found = (figure_finder or default_figure_finder)(pdf_path, page, words_by_page.get(page) or [])
+                boxes, fallback = _figure_boxes(found, raw.size)
+                how, how_reason = (fallback and "頁全体（仮）") or "図の検出", fallback
+                tried = [{"道": "図の検出", "領域": 0 if fallback else len(boxes)}] + (
+                    [{"道": "頁全体（仮）", "領域": 1}] if fallback else [])
             split = page_figures(raw, boxes, paper, base, no_scale_db=no_scale_db)
             figures = split["figures"]
             page_truth["sheet_notes"] = split["sheet_notes"]
@@ -1919,11 +1943,17 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             page_truth["original_paper"] = original_paper_of(raw.words, paper)
             owners = split["owners"]
             suspects = [f for f in figures if f.get("keyplan_suspect")]
-            provisional = bool(split["oversplit"] or split["overlaps"] or suspects)
+            # 分け方の結果（監査 T-V2-S0c-A 13）: 割りすぎ（頁の図の縮尺を保留）／仮（頁全体・重なる箱・キープランの疑い）／成功
+            split_result = ("割りすぎ" if split["oversplit"] else
+                            "仮" if (fallback or split["overlaps"] or suspects) else "成功")
+            provisional = split_result != "成功"
+            held_by_split = sum(1 for f in figures if f.get("分け方の保留"))
             # 0-4c 図の分け方（D25・D56）: 線の図と文・表の塊。どの塊にも入らない線と文字は頁の塊「図の外」
             page_truth["split"] = {"線の図": len(figures), "文・表の塊": len(split["blocks"]), "図名": split["titles"],
                                    "図の外の線": split["outside"]["lines"], "図の外の文字": split["outside"]["words"],
                                    "割りすぎの恐れ": split["oversplit"], "図の範囲": how,
+                                   "結果": split_result, "試した道": tried, "分け方": splitter if splitter == "0-4c" else "図の検出",
+                                   "保留した図": held_by_split,
                                    "分けられない理由": how_reason,
                                    "重なる箱": len(split["overlaps"]), "重なり": split["overlaps"],
                                    "キープランの疑い": len(suspects),
@@ -1931,6 +1961,8 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             page_truth["blocks"] = []
             summary["blocks"] += len(split["blocks"])
             summary["oversplit_pages"] += 1 if split["oversplit"] else 0
+            summary["split_held_figures"] = summary.get("split_held_figures", 0) + held_by_split
+            summary["split_results"][split_result] = summary["split_results"].get(split_result, 0) + 1
             summary["overlap_pages"] += 1 if split["overlaps"] else 0
             summary["overlaps"] += len(split["overlaps"])
             summary["keyplan_suspects"] += len(suspects)
@@ -1961,8 +1993,9 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                              "own_notes": [], "data": to_actual(raw, None, PT_MM, outside_of=inside,
                                                                                  owners=owners, owner=None),
                                              "data_unit": "紙の上の mm（図の外の線と文字・表題欄を含む）"})
-            why = [f"線の図 {len(figures)} が図名 {split['titles']} の {OVERSPLIT_FACTOR} 倍を超える（割りすぎの恐れ）"
-                   ] if split["oversplit"] else []
+            why = [f"線の図 {len(figures)} が図名 {split['titles']} の {OVERSPLIT_FACTOR} 倍を超える（割りすぎ。"
+                   f"この頁の線の図 {held_by_split} の縮尺を保留した）"] if split["oversplit"] else []
+            why += [f"枠もすき間も無く分けられない（{how_reason}）。頁全体を 1 枚の図として仮に扱う"] if fallback else []
             why += [f"重なる箱 {len(split['overlaps'])} 組（重なる範囲の線と文字は小さい方の箱だけに入れた・"
                     + "；".join(f"{o['入れた先']} と {o['図'][1]} の {o['重なる範囲_pt']}" for o in split["overlaps"][:3])
                     + "）"] if split["overlaps"] else []
@@ -1995,7 +2028,13 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                 "title": figure["title"], "mm_per_pt": k,
                                 "scale_on_page": round(k / PT_MM) if k else None, "state": decision["state"],
                                 "basis": decision["basis"], "route": decision.get("route"),
-                                "figure_range": fallback or "図の検出", "content": figure["content"],
+                                "figure_range": fallback or figure.get("how") or "図の検出", "content": figure["content"],
+                                # 0-4c の分け方を形で渡す（S1 は文字列で判定しない・監査 T-V2-S0c-A 13）
+                                "分け方": {"道": "頁全体" if fallback else (figure.get("how") or "図の検出"),
+                                          "結果": split_result, "分けられた": not fallback,
+                                          "保留": figure.get("分け方の保留")},
+                                # 0-8（D23）: 図の座標は頁の左上を仮の原点にしたまま S2 へ渡す（S2 の 2-5 で置き直す）
+                                "原点": dict(PROVISIONAL_ORIGIN),
                                 "clusters": [{k: c[k] for k in ("mm_per_pt", "values", "pairs")}
                                              for c in scale_clusters(figure["pairs"])[:3]],
                                 "own_notes": figure["own_notes"], "keyplan_suspect": figure.get("keyplan_suspect"),
@@ -2079,6 +2118,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                                                    "。決まらなくても問いにしない（D66）", page=page_label, bbox_pt=figure["bbox_pt"], mm_per_pt=k_real,
                                                    check="未", depends=[f"{base}-split", f"{figure['number']}-noscale"]))
                 page_truth["figures"].append(figure_truth)
+                summary["provisional_origin_figures"] += 1
             # 0-11 仮置きの棚（D67・D69）: この段で使わなかった読めた物を捨てずに置く
             for item in shelf_items(page_truth, page_label):
                 records.append(item)
@@ -2086,6 +2126,13 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                 summary["shelf"] += 1
                 summary["shelf_kinds"][kind] = summary["shelf_kinds"].get(kind, 0) + 1
             truth["pages"].append(page_truth)
+    if summary["provisional_origin_figures"]:
+        # 0-8（D23）: 図に入っている原点は使わず、図ごとの座標（頁の左上が仮の原点）のまま S2 へ渡す。仮原点の図を数で残し、
+        # S2 の 2-5 が通り芯の交点に置き直すまで「仮」（監査 T-V2-S0c-A 13）
+        records.append(make_record(f"{file_number}-origin", f"{name} の図どうしの原点",
+                                   {"仮原点の図": summary["provisional_origin_figures"], **PROVISIONAL_ORIGIN},
+                                   "仮", "線", ["D23"], PROVISIONAL_ORIGIN["理由"], check="未",
+                                   depends=[f"{file_number}"]))
     gate = exit_gate(truth["pages"], questions, reviewer=reviewer)
     summary["shelf_check"] = shelf_check(truth["pages"])
     summary["gate"] = {k: gate[k] for k in ("全部", "決まった", "条件を満たす", "割合", "後回し", "後回しの道ごとの理由",
@@ -2261,7 +2308,7 @@ def answer_replacement(inputs: list[tuple[str, bytes]], result: dict[str, Any], 
     return {"answer": answer, "inputs": new_inputs, "received": received}
 
 
-def run_inputs(files: list[tuple[str, bytes]], out_dirs: list[Path | None] | None = None, splitter: str = "図の検出",
+def run_inputs(files: list[tuple[str, bytes]], out_dirs: list[Path | None] | None = None, splitter: str = "0-4c",
                page_answers: Iterable[dict[str, Any]] = (), **options: Any) -> dict[str, Any]:
     """入口（0-1〜0-門）: 入力の一式を 1 度で受け付け（同じ指紋は 1 つ）、まとめた後のファイルごとに run_document を流す
     （監査 T-V2-S0c-A 10）。壊れたファイル・JWW は唯一の正を作らず（truth=None）、差し替えの問い（I5）を返す。
@@ -2287,6 +2334,8 @@ def run_inputs(files: list[tuple[str, bytes]], out_dirs: list[Path | None] | Non
 def _gate_cause(figure: dict[str, Any]) -> str:
     """決まらない線の図の、原因の候補の分類（記録の数で上流を調べる手がかり）"""
     values = max((c.get("values") or 0 for c in figure.get("clusters") or []), default=0)
+    if (figure.get("分け方") or {}).get("保留"):
+        return "割りすぎの頁で縮尺を保留した（S1 の 1-3 で分け方を確かめる）"
     if figure.get("own_notes"):
         return "図の中の表記はあるが寸法の対で照らせない"
     if values >= MIN_PAIRS:

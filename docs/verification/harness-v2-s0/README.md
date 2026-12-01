@@ -57,7 +57,7 @@
 | 手 | 関数 | 試験 |
 |---|---|---|
 | 0-門 出口の門 | `exit_gate`（線の図だけを数える。決まった割合＝縮尺が確定の線の図／線の図・仮＝分け方が仮の頁・人に聞く＝縮尺の問いの数・手拾い＝画像だけの頁。95% 未満か 20 超で進めない。原因の候補は決まらない図の分類）。記録 `S0-<指紋>-gate`・`summary.json` と唯一の正の `gate`。審査役 Q12 は口（`reviewer`）だけ | `test_exit_gate_counts_line_figures_and_names_the_causes`（版 7 で `test_exit_gate_counts_quantity_figures_and_stops_only_on_figures_with_nowhere_to_go` に置き換え・D67） |
-| 0-4c ①② | `s0_split.split_page`（用紙の枠の線を除き、0.6% のすき間で線と文字のかたまり → 枠〈4 辺の 90%〉は端から端まで通る線で升に・升に図名 2 つ以上なら升の中をすき間で → 図名と縮尺の表記の札を近い図へ → 小さな記号を近い図へ → 図名を一番近い図へ。何も無ければ頁全体〈仮〉）。`run_document(splitter="0-4c")`・`run_s0.py --split 0-4c` | `test_split_regions_*`・`test_split_whole_page_*`・`test_run_document_does_not_call_the_figure_finder` |
+| 0-4c ①② | `s0_split.split_page`（用紙の枠の線を除き、0.6% のすき間で線と文字のかたまり → 枠〈4 辺の 90%〉は端から端まで通る線で升に・升に図名 2 つ以上なら升の中をすき間で → 図名と縮尺の表記の札を近い図へ → 小さな記号を近い図へ → 図名を一番近い図へ。何も無ければ頁全体〈仮〉）。**S0 版 16 から既定**（図の検出 figures.py は `splitter="図の検出"`・`run_s0.py --split 図の検出` で選んだ時だけ）。結果（成功／仮／割りすぎ）と試した道を頁の `split` と図の `分け方` に形で残し、割りすぎの頁は図名の付いた図も縮尺を保留（保留前の決定は残す）。0-8 の仮原点は図の `原点` と記録 `-origin`（監査 T-V2-S0c-A 13） | `test_split_regions_*`・`test_split_whole_page_*`・`test_run_document_does_not_call_the_figure_finder`・`test_oversplit_page_holds_*`・`test_run_document_tries_the_design_order_*`・`test_run_document_whole_page_split_is_provisional`・`test_run_document_records_the_oversplit_hold_*`・`test_figure_detection_is_used_only_when_chosen` |
 
 | 図面・分け方 | 線の図 | 文・表の塊 | 縮尺が決まった（寸法の対・①・ほかの図・②・③） | 人に聞く問い | 仮の頁 | 門 |
 |---|---|---|---|---|---|---|

@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-13"  # 13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+VERSION = "harness-v2-s1-14"  # 14: 1-3 は S0 の図の「分け方」（道・結果・分けられた・保留）を形で引き、文字列「図の検出」だけで分けられたかを決めない・割りすぎは頁の「結果」で見る（監査 T-V2-S0c-A 13）。13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -1787,6 +1787,21 @@ def skipped_page_no_scale(page_truth: dict[str, Any], row: dict[str, Any], label
     return {"counts": counts, "questions": questions, "records": records, "held": held}
 
 
+def figure_split(figure: dict[str, Any]) -> dict[str, Any]:
+    """S0 の図の分け方（0-4c）を形で引く（監査 T-V2-S0c-A 13: 「図の検出」の文字列だけで分けられたかを決めない）。
+    S0 版 16 からは図の「分け方」{道, 結果, 分けられた, 保留}。それより前の唯一の正は figure_range から読み替える"""
+    split = figure.get("分け方")
+    if isinstance(split, dict) and "分けられた" in split:
+        return split
+    detected = figure.get("figure_range") == "図の検出"
+    return {"道": "図の検出" if detected else "頁全体", "結果": "成功" if detected else "仮", "分けられた": detected,
+            "保留": None}
+
+
+_SPLIT_ROUTE_TEXT = {"図の検出": "図の検出（図枠の線を除いた線のかたまり・図名・すき間）", "枠": "① 枠（枠線の中を升に分けた）",
+                     "すき間": "② 図名とすき間（線の無いすき間で切り、図名を一番近い線のかたまりに付けた）"}
+
+
 def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, tag: str,
                   db: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """1-3 の 1 頁分（AI なし）。戻り値 {figures, questions, records}。figures の 1 件は
@@ -1803,7 +1818,7 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
     records: list[dict[str, Any]] = []
     out: list[dict[str, Any]] = []
     # 図が 1 つも無い頁も「検出できた」にしない（監査 T-V2-S1-A 3: 空の一覧で all() が真になり、読む頁が問い無しで抜けた）
-    detected = bool(figures) and all(f.get("figure_range") == "図の検出" for f in figures)
+    detected = bool(figures) and all(figure_split(f)["分けられた"] for f in figures)
     page_q = None
     if not detected and row.get("役目") and row["役目"] != NOT_READ:
         why = ("頁の中に線の図が 1 つも無い（S0 の唯一の正に図が無い）" if not figures
@@ -1825,7 +1840,8 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                                         "理由": "頁の中の線の図は 1 枚だけなので、頁の図名の図"
                                                 + ("" if row.get("図名") else "（頁の図名も無い）")}
     # S0 の割りすぎの恐れ（線の図が図名の 2 倍を超える）の頁は、結べない題の無い図を仮に別の図として読まない（監査 4）
-    oversplit = bool((page_truth.get("split") or {}).get("割りすぎの恐れ"))
+    page_split = page_truth.get("split") or {}
+    oversplit = page_split.get("結果") == "割りすぎ" if "結果" in page_split else bool(page_split.get("割りすぎの恐れ"))
     if oversplit:
         for number, check in checks.items():
             if check.get("判定") == "別の図（仮）":
@@ -1877,8 +1893,9 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
             title_source = None
         item = {"number": number, "s0": figure["number"], "図名": title, "図名の出どころ": title_source,
                 "種類": figure.get("kind"), "bbox_pt": figure.get("bbox_pt"),
-                "分け方": "図の検出（図枠の線を除いた線のかたまり・図名・すき間）" if figure.get("figure_range") == "図の検出"
-                else f"頁全体を 1 枚（{figure.get('figure_range')}）",
+                "分け方": (_SPLIT_ROUTE_TEXT.get(figure_split(figure)["道"], figure_split(figure)["道"])
+                           if figure_split(figure)["分けられた"] else f"頁全体を 1 枚（{figure.get('figure_range')}）"),
+                "分け方の結果": figure_split(figure)["結果"], "分け方の保留": figure_split(figure)["保留"],
                 **figure_role(title, row, db),
                 "題の無い図": (check or {}).get("判定"), "一部とみた図": (check or {}).get("一部とみた図"),
                 "読む": True, "外した理由": None, "答え待ち": None, "そろい": None,

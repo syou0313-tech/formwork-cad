@@ -1,7 +1,7 @@
 """読取のハーネス v2 の S0 を図面に流し、図ごとの縮尺と決まらなかった図の数を出す（板 T-V2-S0 の (3)・AI なし）。
 
 使い方（使い捨ての容器の中・網なし）:
-  python3 run_s0.py [--split 0-4c] <出力の置き場> <名札>=<PDF> [<名札>=<PDF> ...]
+  python3 run_s0.py [--split 図の検出] <出力の置き場> <名札>=<PDF> [<名札>=<PDF> ...]
 出力: <置き場>/<名札>/summary.json（数）・questions.json（人への問い）・records.jsonl（D16 の記録）・
       s0-truth-*.json.gz（唯一の正）。正解（期待値）は読まない。
 """
@@ -16,8 +16,8 @@ from src.services.harness_v2 import s0_intake as s0  # noqa: E402
 
 def main() -> int:
     args = sys.argv[1:]
-    splitter = "図の検出"
-    if "--split" in args:                      # --split 0-4c: 線と文字だけの図の分け方（s0_split.py）
+    splitter = "0-4c"                          # 既定: 設計の順の分け方（s0_split.py・監査 T-V2-S0c-A 13）
+    if "--split" in args:                      # --split 図の検出: 図の検出（figures.py）で分ける（選んだ時だけ）
         i = args.index("--split")
         splitter = args[i + 1]
         del args[i:i + 2]
