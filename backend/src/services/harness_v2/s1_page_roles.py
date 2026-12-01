@@ -1393,6 +1393,15 @@ def check_answer(q: dict[str, Any], answer: Any) -> dict[str, Any]:
     return out
 
 
+def answer_author(answer, fallback="人"):
+    if isinstance(answer, dict):
+        if isinstance(author := answer.get("答えた人"), str) and author.strip():
+            return author
+        if answer.get("理由") == "開発用の代役・翔さんは未確認":
+            return answer["理由"]
+    return fallback
+
+
 def take_answer(q: dict[str, Any], answers: dict[str, Any], who: str, sizes: dict[int, tuple[float, float]],
                 ledger: dict[str, Any], apply: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any] | None:
     """問い q への答えがあれば確かめ、通れば apply（その問いが止めていた所に答えを入れる）してから問いを閉じる。
@@ -1409,7 +1418,7 @@ def take_answer(q: dict[str, Any], answers: dict[str, Any], who: str, sizes: dic
         ledger["受けない"].append({"番号": number, "答え": raw, "理由": str(error)})
         q["受けなかった答え"] = {"答え": raw, "理由": str(error)}
         return None
-    q.update({"状態": "閉じた", "答えた人": who, "人の答え": out})
+    q.update({"状態": "閉じた", "答えた人": answer_author(raw, who), "人の答え": out})
     if q.get("答え") is None:
         q["答え"] = out
     ledger["受けた"][number] = {"答え": out, "影響": effect}
@@ -1418,8 +1427,8 @@ def take_answer(q: dict[str, Any], answers: dict[str, Any], who: str, sizes: dic
 
 def answer_record(q: dict[str, Any], label: str, who: str, effect: Any = None) -> dict[str, Any]:
     """人の答えそのものの記録（台帳に戻す・D16・D19）。値の記録の差し替えとは別に、何をどう答えたかを残す"""
-    return record(f"{q['番号']}-answer", f"{q['対象']} への人の答え", {"答え": q["人の答え"], "影響": effect}, "確定", "人",
-                  ["D59", "D19"], f"{who} が答えた（{q['入力の型']}）", label, check="通った", question=q["番号"])
+    return record(f"{q['番号']}-answer", f"{q['対象']} への人の答え", {"答え": q["人の答え"], "影響": effect, "答えた人": q.get("答えた人", who)}, "確定", "人",
+                  ["D59", "D19"], f"{q.get('答えた人', who)} が答えた（{q['入力の型']}）", label, check="通った", question=q["番号"])
 
 
 def replace_record(records: list[dict[str, Any]], number: str, value: Any, question_number: str, reason: str) -> bool:
@@ -2394,16 +2403,17 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
         q["頁"] = row["page"]
 
         def take_role(ans: dict[str, Any], row=row) -> dict[str, Any]:
+            author = answer_author(answers[number], who)
             if ans.get("選んだ") and not needs(ans["選んだ"]):
                 role = ans["選んだ"]
                 row.update({"役目": role, "役目の状態": "確定", "役目の出どころ": "人の答え",
-                            "役目の理由": f"人が選んだ（問い {number}）"})
+                            "役目の理由": f"人が選んだ（問い {number}）", "役目の確認者": author})
                 if row["図名"]:
                     if any(r["種類"] == "図名" and norm(r["言い回し"]) == stem(row["図名"]) for r in db):
-                        confirm_synonym(db, row["図名"], role, who)
+                        confirm_synonym(db, row["図名"], role, author)
                     else:
                         db.append({"言い回し": stem(row["図名"]), "照らし方": "一致", "役目": role, "種類": "図名", "状態": "確定",
-                                   "出どころの案件": name, "確かめた人": who, "日付": date.today().isoformat()})
+                                   "出どころの案件": name, "確かめた人": author, "日付": date.today().isoformat()})
                 return {"役目": role, "辞書の確定の行": stem(row["図名"]) if row["図名"] else None}
             typed = ans["文字"]
             row.update({"図名": typed, "図名の出どころ": "人の答え", "図名の原文": typed})
@@ -2538,6 +2548,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                                             if row["役目の出どころ"] == "AI:Q11"
                                             else row.get("役目の答え") or version_question.get(row["page"])),
                                   ai_answer=ai_answer, bbox_pt=bbox))
+            if author := row.get("役目の確認者"):
+                records[-1]["答えた人"] = author
+                records[-1]["頼った値"].append(f"{row['役目の答え']}-answer")
             continue
         if not row["使う"] and not row["版の保留"]:
             records.append(record(f"{base}-role", f"{label} の役目", None, "不明", "文字", ["D27"],
@@ -2908,7 +2921,7 @@ def foundation_inputs(pages: Iterable[dict[str, Any]]) -> dict[str, Any]:
                             if i < len(columns) and columns[i] != "不明" else None)}
                            for i, floor in enumerate(floors)] if item.get("階の状態") == "確定" else []
             figures[number] = {"役目": role, "役目の状態": role_state, "読む": read, "階の対応": floor_links,
-                               "答え待ち": wait, "記録番号": item["number"], "対象外": excluded,
+                               "答え待ち": wait, "階の問い": item.get("階の問い"), "記録番号": item["number"], "対象外": excluded,
                                "縮尺不要": item.get("縮尺不要"), "棟": item.get("棟") or row.get("棟")}
     return {"figures": figures, "questions": questions}
 

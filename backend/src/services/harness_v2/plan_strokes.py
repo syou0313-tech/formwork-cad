@@ -4,11 +4,15 @@ from collections import defaultdict
 from . import s0_intake as intake
 
 
-def fragment_groups(raw):
+def fragment_patterns(raw):
     axial = intake.fragment_dash_patterns(raw.segments, extend_ends=True)
     diagonal = intake.fragment_dash_patterns(raw.segments, diagonal_only=True, extend_ends=True)
+    return {**diagonal, **axial}
+
+
+def fragment_groups(raw, *, patterns=None):
     groups = defaultdict(list)
-    for index, (_, first) in {**diagonal, **axial}.items():
+    for index, (_, first) in (fragment_patterns(raw) if patterns is None else patterns).items():
         groups[first].append(index)
     return groups
 

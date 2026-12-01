@@ -774,7 +774,7 @@ def accept_q5(question, answer, *, plan_mm=None, previous=None):
 
 
 def _read_table(table, prefix, page, title, details, records, questions, upstream, scope=None,
-                role_wait=None):
+                role_wait=None, *, table_role=None, owner=None):
     scope = scope or {}
     title_cells = {
         match: cell for cell in table.physical_cells() if cell.row == 0
@@ -794,6 +794,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                 "列": table.columns,
                 "升目": len(table.slots),
                 "結合した升目": len(table.cells),
+                "図": owner, "部材の種類": kind, "表の役目": table_role, **scope,
             },
             "仮" if role_wait else "確定",
             table.method,
@@ -822,6 +823,8 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                 depends=[table_number],
             )
         )
+    if table_role == "使わない":
+        return [], 0
     by_symbol = defaultdict(list)
     used, unread = set(), set()
     for anchor, transposed in _header_axes(table):
@@ -964,7 +967,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
             state, check = "確定", "通った"
             reason, step = "リストの寸法欄から断面を読んだ", None
             if kind == "鉄骨":
-                step, state, check = "3-2", "不明", "未"
+                step, state, check = (None if table_role == "使う" else "3-2"), "不明", "未"
                 reason = "鉄骨の仕様を型枠用の断面と区別する"
             elif floor_required and (floor is None or floor_conflict):
                 step, state, check = "3-4", "不明", "通らない"
@@ -1073,7 +1076,7 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                 page,
                 bbox=bbox,
                 check=check,
-                depends=dict.fromkeys(depends),
+                depends=dict.fromkeys([table_number, *([f"{prefix}-role"] if table_role else []), *depends]),
                 question=query_id,
                 rules=("D16", "D34") if kind == "梁" else ("D16", "D41"),
             )
@@ -1085,8 +1088,9 @@ def _read_table(table, prefix, page, title, details, records, questions, upstrea
                     record.update({"状態": "仮", "確かめ": "未", "問いの番号": role_wait,
                                    "理由": "リストの寸法を読んだ。表の役目か境界の確認待ち"})
             records.append(record)
-            entries.append(record)
-    if not entries:
+            if kind != "鉄骨" or table_role != "使う":
+                entries.append(record)
+    if not by_symbol:
         reason = "表の行・列から符号を結び付けられない"
         qid = f"Q-{prefix}-3-2"
         questions.append(
@@ -1206,6 +1210,73 @@ def _deduplicate(entries, records, questions):
     return result
 
 
+TABLE_ROLE_CHOICES = ("使う", "使わない")
+
+
+def _recover_pointed_tables(raw, boxes, tables):
+    """指した範囲を一件ずつ読み、升目の回収が止まった箇所を数える。"""
+    recovered, inspections = [], []
+    occupied = [table.bbox_pt for table, _ in tables]
+    for bounds in boxes:
+        box = tuple(bounds)
+        horizontal, vertical = _rails(raw, box)
+        words = [w for w in raw.words if _inside(box, *_centre(w))]
+        headings = sum(_HEADINGS.get(_norm(w["text"])) in ("符号", "階", "断面", "幅", "せい", "厚さ") for w in words)
+        found = find_tables(raw, box, keep_unknown_header=True)
+        overlaps = 0
+        for table in found:
+            x, y, u, v = table.bbox_pt
+            if any(_inside(previous, (x + u) / 2, (y + v) / 2) or
+                   _inside(table.bbox_pt, (previous[0] + previous[2]) / 2, (previous[1] + previous[3]) / 2)
+                   for previous in occupied):
+                overlaps += 1
+                continue
+            recovered.append(table)
+            occupied.append(table.bbox_pt)
+        reasons = []
+        if overlaps:
+            reasons.append("既読の表と重なる")
+        if not found:
+            if not headings:
+                reasons.append("見出しを読めない")
+            else:
+                reasons.append("見出しと升目の対応を確かめられない")
+            closed_grid = any(t.method == "線" for t in find_tables(raw, box, has_heading=lambda _: True))
+            if not closed_grid:
+                reasons.append("罫線から閉じた升目を組めない")
+        inspections.append({"範囲_紙pt": bounds, "横の罫線": len(horizontal), "縦の罫線": len(vertical),
+                            "見出し": headings, "新しい表": len(found) - overlaps, "既読の表と重なる": overlaps,
+                            "理由": reasons})
+    return recovered, inspections
+
+
+def _take_table_role(q, submitted, table, number, page, upstream, title, records):
+    """表の役目の採否を寸法の検算から分離して保存する。"""
+    if submitted is None:
+        return None
+    if not isinstance(submitted, dict) or submitted.get("選んだ") not in TABLE_ROLE_CHOICES:
+        q["受けなかった答え"] = "この表を使うか使わないかを選んでください"
+        return None
+    bounds = submitted.get("範囲_紙pt", list(table.bbox_pt))
+    if (not isinstance(bounds, (list, tuple)) or tuple(bounds) != table.bbox_pt
+            or submitted.get("表", number) != number
+            or ("指した" in submitted and submitted["指した"] != [list(table.bbox_pt)])):
+        q["受けなかった答え"] = "答えが指す表の番号か範囲が問いと一致しません"
+        return None
+    chosen, who = submitted["選んだ"], s1.answer_author(submitted)
+    excluded = chosen == "使わない"
+    kind = _kind(title, table)
+    route = ("型枠用の断面の出典から除外" if excluded else
+             "鉄骨の仕様として参照" if kind == "鉄骨" else "寸法を確かめる")
+    q.update({"状態": "閉じた", "答え": submitted, "答えた人": who,
+              "答えの範囲": {"表": number, "範囲_紙pt": list(table.bbox_pt)}})
+    records.append(_record(f"{number}-role", "表の役目",
+                           {"表": number, "役目": chosen, "答えた人": who, "行き先": route},
+                           "確定", "人", route, page, bbox=table.bbox_pt, check="通った",
+                           depends=upstream, question=q["番号"]))
+    return chosen
+
+
 def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=None,
               role_questions=()):
     """段 0・1 の記録と、その頁の段 0 生データで、3-1〜3-5 の記録・件数を作る。
@@ -1214,6 +1285,7 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
     upstream の入力への書き込みやサービスの呼び出しは行わない。
     """
     pages, records, questions, entries = [], [], [], []
+    answers = answers or {}
     tag = str(s0_truth["source_sha256"])[:12]
     upstream_questions = {q["番号"]: q for q in role_questions if q["状態"] != "閉じた"}
     linked_role_questions = set()
@@ -1284,46 +1356,36 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                 qid = f"Q-{prefix}-3-1-{index}"
                 stops = "この表" if problems else "この頁"
                 q = _question("3-1", qid, "表の升目", reason, drawing, bbox, stops=stops)
-                submitted = (answers or {}).get(qid)
-                if (
-                    considered
-                    and isinstance(submitted, dict)
-                    and isinstance(submitted.get("指した"), list)
-                ):
-                    boxes = submitted["指した"]
-                    if bbox and boxes and all(
+                submitted = answers.get(qid)
+                if submitted is not None:
+                    boxes = submitted.get("指した") if isinstance(submitted, dict) else None
+                    if not considered:
+                        q["受けなかった答え"] = "この頁の線と文字を読めないため範囲を確認できません"
+                    elif not (bbox and isinstance(boxes, list) and boxes and all(
                         isinstance(b, (list, tuple))
                         and len(b) == 4
                         and all(type(n) in (int, float) and math.isfinite(n) for n in b)
                         and bbox[0] <= b[0] < b[2] <= bbox[2]
                         and bbox[1] <= b[1] < b[3] <= bbox[3]
                         for b in boxes
-                    ):
-                        recovered = [
-                            t
-                            for b in boxes
-                            for t in find_tables(raw, tuple(b))
-                            if all(t.bbox_pt != known.bbox_pt for known, _ in tables)
-                        ]
-                        if recovered:
-                            tables.extend((table, owner_at(table)) for table in recovered)
-                            q.update({"状態": "閉じた", "答え": submitted})
-                            records.append(
-                                _record(
-                                    f"{qid}-answer",
-                                    "人が指した表の範囲",
-                                    {"範囲_紙pt": boxes},
-                                    "確定",
-                                    "人",
-                                    "指定範囲から升目を再計算",
-                                    drawing,
-                                    bbox=bbox,
-                                    depends=[raw_number, role_number],
-                                    question=qid,
-                                )
-                            )
-                    if q["状態"] == "開いている":
-                        q["受けなかった答え"] = "表の範囲と升目を確かめてください"
+                    )):
+                        q["受けなかった答え"] = "表示した範囲内で表の境目を指してください"
+                    else:
+                        recovered, inspections = _recover_pointed_tables(raw, boxes, tables)
+                        q["指定範囲の再検算"] = inspections
+                        if recovered and all(r["新しい表"] for r in inspections):
+                            answer_number = f"{qid}-answer"
+                            who = s1.answer_author(submitted)
+                            tables.extend((table, {**owner_at(table), "境界の記録": answer_number}) for table in recovered)
+                            q.update({"状態": "閉じた", "答え": submitted, "答えた人": who})
+                            records.append(_record(answer_number, "人が指した表の範囲",
+                                                   {"範囲_紙pt": boxes, "答えた人": who, "範囲別の検算": inspections},
+                                                   "確定", "人", "指定範囲から升目を再計算", drawing, bbox=bbox,
+                                                   check="通った", depends=[raw_number, role_number], question=qid))
+                        else:
+                            q["受けなかった答え"] = "・".join(dict.fromkeys(
+                                reason for inspection in inspections for reason in inspection["理由"]
+                            ))
                 questions.append(q)
                 if q["状態"] == "閉じた":
                     continue
@@ -1346,7 +1408,10 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
         question_start = len(questions)
         record_start = len(records)
         for i, (table, owner) in enumerate(tables, 1):
+            table_prefix = f"{prefix}-t{i}"
             upstream = [raw_number, role_number]
+            if boundary := owner.get("境界の記録"):
+                upstream.append(boundary)
             figure = owner.get("number")
             if figure:
                 upstream.append(f"{figure}-split")
@@ -1358,13 +1423,15 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                 and owner.get("読む") is not False and not owner.get("答え待ち")
             ))
             role_wait = None
+            table_role = None
+            title = owner.get("図名") or row.get("図名")
             if not confirmed:
                 page_pending = not row.get("役目") or (
                     list_page and row.get("役目の状態") == "仮"
                 )
                 page_question = f"Q-{role_number}"
                 role_wait = (owner.get("答え待ち") or row.get("答え待ち") or row.get("図名の問い")
-                             or (page_question if page_pending else f"Q-{prefix}-t{i}-role"))
+                             or (page_question if page_pending else f"Q-{table_prefix}-role"))
                 upstream_q = upstream_questions.get(role_wait)
                 if role_wait not in linked_role_questions:
                     if upstream_q:
@@ -1377,29 +1444,42 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                         )
                         q.update({"頁": page_number, "範囲_pt": table.bbox_pt})
                         s1.attach_contract(q, {page_number: raw.size})
-                    else:
+                    elif role_wait == f"Q-{table_prefix}-role":
                         q = _question(
                             "3-2", role_wait, "表の役目", "表の役目か境界の確認待ち",
-                            drawing, table.bbox_pt, stops="この表",
+                            drawing, table.bbox_pt, stops="この表", candidates=TABLE_ROLE_CHOICES,
                         )
-                        q["問い"] = "この範囲を部材の断面リストとして使いますか"
+                        q.update({"問い": "この範囲を部材の断面リストとして使いますか",
+                                  "表": table_prefix, "図": [figure] if figure else []})
+                        table_role = _take_table_role(q, answers.get(role_wait), table, table_prefix,
+                                                      drawing, upstream, title, records)
+                        if table_role:
+                            upstream.append(f"{table_prefix}-role")
+                            role_wait = None
+                    else:
+                        q = _question("3-2", role_wait, "表の境界か役目",
+                                      "この表が待つ上流の問いを確かめる", drawing, table.bbox_pt, stops="この表")
+                        if role_wait in answers:
+                            q["受けなかった答え"] = "上流で発行された問いと対象の範囲を確かめてください"
                     questions.append(q)
-                    linked_role_questions.add(role_wait)
+                    linked_role_questions.add(q["番号"])
             scope = {key: val for key, val in {
                 "棟": owner.get("棟") or row.get("棟"),
                 "適用図": owner.get("適用図") or row.get("適用図"),
             }.items() if val}
             found, failed = _read_table(
                 table,
-                f"{prefix}-t{i}",
+                table_prefix,
                 drawing,
-                owner.get("図名") or row.get("図名"),
+                title,
                 beam_details or {},
                 records,
                 questions,
                 upstream,
                 scope,
                 role_wait,
+                table_role=table_role,
+                owner=figure,
             )
             page_entries.extend(found)
             unread += failed
@@ -1420,6 +1500,19 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
             }
         )
         entries.extend(page_entries)
+
+    issued = {q["番号"] for q in questions}
+    for number, submitted in answers.items():
+        match = re.fullmatch(rf"Q-S3-{re.escape(tag)}-p(\d+)-(t\d+-role|3-1-\d+)", number)
+        if not match or number in issued:
+            continue
+        is_role = match[2].endswith("-role")
+        q = _question("3-2" if is_role else "3-1", number, "表の役目" if is_role else "表の升目",
+                      "今の原図と上流の記録から、対応する問いを見つけられない",
+                      f"p{match[1]}", stops="なし", candidates=TABLE_ROLE_CHOICES if is_role else ())
+        q.update({"状態": "受けない", "頁番号": int(match[1]), "答え": submitted,
+                  "受けなかった答え": "現在の表の番号と範囲を確かめてから答えてください"})
+        questions.append(q)
     return {
         "pages": pages,
         "records": records,

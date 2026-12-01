@@ -1511,6 +1511,8 @@ def scale_question_groups(figures: list[dict[str, Any]]) -> list[dict[str, Any]]
     for figure in figures:
         if figure["decision"]["state"] != "不明":
             continue
+        clusters = scale_clusters(figure["pairs"])
+        measured = clusters[0]["mm_per_pt"] if clusters else None
         if figure["own_notes"]:
             key = ("図の中", tuple(sorted(round(n["mm_per_pt"], 3) for n in figure["own_notes"])))
             proposal, text = figure["own_notes"][0]["mm_per_pt"], figure["own_notes"][0]["text"]
@@ -1519,9 +1521,12 @@ def scale_question_groups(figures: list[dict[str, Any]]) -> list[dict[str, Any]]
             proposal, text = figure["sheet_notes"][0]["mm_per_pt"], figure["sheet_notes"][0]["text"]
         else:
             key, text = ("表記なし",), None
-            clusters = scale_clusters(figure["pairs"])
-            proposal = clusters[0]["mm_per_pt"] if clusters else None
-        group = groups.setdefault(key, {"key": key, "notation": text, "figures": [],
+            proposal = measured
+        notation_key = key
+        if text is None or (measured and not _agree(measured, proposal)):
+            key += (round(measured / PT_MM) if measured else None,)
+        group = groups.setdefault(key, {"key": key, "notation_key": notation_key,
+                                        "notation": text, "figures": [],
                                         "denominator": round(proposal / PT_MM) if proposal else None})
         group["figures"].append(figure)
     return list(groups.values())
@@ -1536,7 +1541,12 @@ def defer_groups(figures: list[dict[str, Any]], base: str, page_label: str) -> l
             ("r", [f for f in figures if (f.get("no_scale") or {}).get("戻した時の後回し")],
              lambda f: f["no_scale"]["戻した時の後回し"], True))
     for prefix, members_of_set, plan_of, restored in sets:
-        for g, group in enumerate(scale_question_groups(members_of_set), 1):
+        indices, divisions = {}, Counter()
+        for group in scale_question_groups(members_of_set):
+            key = group["notation_key"]
+            index = indices.setdefault(key, len(indices) + 1)
+            divisions[key] += 1
+            suffix = f"-part{divisions[key]}" if divisions[key] > 1 else ""
             members = group["figures"]
             names = "・".join(str(f["index"]) for f in members)
             if group["denominator"]:
@@ -1546,7 +1556,7 @@ def defer_groups(figures: list[dict[str, Any]], base: str, page_label: str) -> l
                 ask = f"{page_label} の 図 {len(members)} 枚（図 {names}）の縮尺を教えてください（この頁の上で 1/いくつか）"
             candidates = list(dict.fromkeys(f"1/{round(c['mm_per_pt'] / PT_MM)}（{c['from']}）"
                                             for f in members for c in f["decision"]["candidates"]))
-            plan = {"組": f"Q-{base}-scale-{prefix}{g}", "図": [f["number"] for f in members], "案": group["denominator"],
+            plan = {"組": f"Q-{base}-scale-{prefix}{index}{suffix}", "図": [f["number"] for f in members], "案": group["denominator"],
                     "問いの案": ask, "候補": candidates,
                     "聞く時": ("S1 の 1-3b で数量に使う図に戻り、S2 の 2-4b でも決まらなかった時だけ" if restored
                              else "S2 の 2-4b でも決まらなかった時だけ"),

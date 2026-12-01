@@ -199,7 +199,10 @@ def stage_question(stage, request):
             overlays = request.get("重ねる線") or (
                 [{"色": "赤", "線_紙pt": lines}] if lines else []
             )
-            checks = {"overlays": overlays}
+            checks = {"overlays": overlays, "符号の証拠": source.get("符号の証拠", {}),
+                      "線の模様": source.get("模様_紙pt"), "食い違い": source.get("理由")}
+            shown.update({"符号表との照合": {name: hit["有無"]
+                                            for name, hit in source.get("符号の証拠", {}).items()}})
             marks = (_box((box[:2], box[2:]), 1),)
             box = _box((box[:2], box[2:]), 4)
     crops = ()
@@ -233,7 +236,7 @@ def stage_question(stage, request):
         shown,
         checks,
         literal=literal,
-        depends=tuple(request.get("頼った値") or ()),
+        depends=tuple(request.get("頼った値") or source.get("頼った値") or ()),
         origin=base if qid == "Q11" else None,
         stage=stage,
         step=step,

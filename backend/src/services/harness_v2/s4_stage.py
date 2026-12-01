@@ -333,7 +333,7 @@ def _owned(owners, store, index, figure, center):
 
 
 def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
-    role_info = s1.foundation_inputs(role_result["pages"])["figures"]
+    role_info = base_result.get("図の役目") or s1.foundation_inputs(role_result["pages"])["figures"]
     page_roles = {p["page"]: p for p in role_result["pages"]}
     base = base_result.get("図の土台") or {}
     ready = base.get("渡す図", {})

@@ -368,6 +368,11 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         )
         result["高さ"] = result["高さ"]["棟"]
         result["標準図の寸法"] = result["注記"]["S3"]
+        result["凡例の符号待ち"] = result["凡例"]["符号待ち"]
+        result["図別の縮尺再検算"] = {
+            number: {k: v for k, v in row.items() if k not in ("figure", "records")}
+            for number, row in result["縮尺"].items()
+        }
         return _handoff(
             result,
             "帳票の段別測定",
@@ -379,6 +384,9 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             "高さ",
             "標準図の寸法",
             "支えの凡例",
+            "凡例の符号待ち",
+            "図の役目",
+            "図別の縮尺再検算",
             "リストの注記の辞書",
         )
     foundation = before["S2"]
@@ -396,8 +404,10 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             answers=answers,
             previous_gate=previous_gate,
             meanings=foundation.get("リストの注記の辞書", ()),
+            legend_judge=ai.for_stage("S2"),
         )
-        return _handoff(result, "断面", "既定の部材", "照合", "帳票の段別測定", "棚", "意味の辞書")
+        return _handoff(result, "断面", "既定の部材", "照合", "帳票の段別測定", "棚", "意味の辞書",
+                        "凡例の再照合", "表の境界からの追跡")
     lists = before["S3"]
     upstream = list(
         {r["番号"]: r for r in (*upstream, *foundation["records"], *lists["records"])}.values()
@@ -644,7 +654,8 @@ def stage_versions(before):
 
 def _saved_human_answers(questions, submitted):
     return {
-        q["番号"]: submitted[q["番号"]]
+        q["番号"]: ({**submitted[q["番号"]], **q["答えの範囲"]}
+                  if q.get("答えの範囲") else submitted[q["番号"]])
         for group in questions for q in group.get("項目", (group,))
         if q["番号"] in submitted and q.get("状態") in ("閉じた", "直す待ち")
     }
@@ -695,7 +706,14 @@ def run_stage(
     old = read_json(target) if target.exists() else {}
     if old and old["原本の指紋"] != sha:
         raise ValueError("出力先に別の原図の記録があります")
-    submitted = {**old.get("人の答え", {}), **(answers or {})}
+    submitted = dict(old.get("人の答え", {}))
+    for number, answer in (answers or {}).items():
+        previous = submitted.get(number)
+        if (isinstance(previous, dict) and isinstance(answer, dict) and answer
+                and all(key in previous and previous[key] == value for key, value in answer.items())):
+            # 同じ答えを再送した時は、前に照合した表や図の範囲を残す。
+            continue
+        submitted[number] = answer
     if replay:
         saved = read_json(replay / f"{stage}.json")
         if saved["原本の指紋"] != sha:

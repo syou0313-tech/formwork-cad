@@ -199,7 +199,8 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
     for source in sources:
         original = source["原文"]
         entry = next((row for row in meanings
-                      if row.get("言い回し") == original and row.get("状態") == "確定"), None)
+                      if row.get("言い回し") == original and row.get("状態") == "確定"
+                      and (not row.get("適用図") or source.get("図") in row["適用図"])), None)
         remembered = entry["意味"] if entry else None
         if remembered is None and not (re.search(_DEFAULT_LEAD, s1.norm(original))
                 or source.get("既定の候補") or source.get("注記の範囲")
@@ -822,7 +823,7 @@ def grid_label_sources(figure, placement, words, *, members=()):
 def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, grid_records=None):
     """伏図の符号の一つ一つを紙面に結ぶ。座標は確定した土台からだけ渡す。"""
     known_symbols = dict(known_symbols)
-    roles = s1.foundation_inputs(s1_result["pages"])["figures"]
+    roles = s2_result.get("図の役目") or s1.foundation_inputs(s1_result["pages"])["figures"]
     page_roles = {p["page"]: p for p in s1_result["pages"]}
     read_pages = s2_result.get("頁の図") or truth["pages"]
     scope = (s2_result.get("範囲") or {}).get("figures", {})
@@ -1254,18 +1255,20 @@ def _keep_role_wait(row):
                     "理由": "リストの寸法を読んだ。表の役目か境界の確認待ち"})
 
 
-def _scoped_notes(truth, roles, notes):
-    available = s1.foundation_inputs(roles["pages"])["figures"]
+def _scoped_notes(truth, roles, notes, *, figures=None):
+    available = figures or s1.foundation_inputs(roles["pages"])["figures"]
     by_page = {r["page"]: r for r in roles["pages"]}
     source_regions = {item["number"]: item for p in truth["pages"] for item in p.get("blocks", [])}
     result = []
     for note in notes:
+        if note.get("前提の問い"):
+            continue
         page = re.search(r"p(\d+)$", str(note.get("頁", "")))
         row = by_page.get(int(page[1]), {}) if page else {}
         if not row.get("使う", True) or row.get("版の保留"):
             continue
         number = note.get("図")
-        attached = (source_regions.get(number) or {}).get("attached_to")
+        attached = note.get("所属する図") or (source_regions.get(number) or {}).get("attached_to")
         target = attached if attached in available else number
         role = available.get(target)
         if role and role.get("対象外"):
@@ -1326,6 +1329,111 @@ def _read_detail_end_lengths(truth, roles, raw_by_page, saved):
     return candidates, records
 
 
+def _boundary_traces(s1_result, finished):
+    """採用した境目から、各表の罫線・升目・断面の記録番号までを結ぶ。"""
+    splits = defaultdict(set)
+    for record in s1_result.get("records", ()):
+        if record["番号"].endswith("-split") and record.get("出どころ") == "人":
+            splits[record.get("問いの番号")].add(record["番号"])
+    traces = []
+    for q in s1_result.get("questions", ()):
+        if q.get("種類") == "図の分け方" and q.get("状態") == "閉じた":
+            refs = splits[q["番号"]] | {f"{q['番号']}-answer"}
+            traces.append({"番号": q["番号"], "頁": q.get("頁"), "境界の記録": sorted(refs), "表": []})
+    for q in finished["questions"]:
+        if q.get("手") == "3-1" and q.get("状態") == "閉じた":
+            traces.append({"番号": q["番号"], "頁": q.get("頁番号"),
+                           "境界の記録": [f"{q['番号']}-answer"], "表": []})
+
+    details = defaultdict(lambda: {"升目": [], "断面": [], "未確定の理由": []})
+    tables = []
+    for row in finished["records"]:
+        value = row.get("値")
+        number = row["番号"]
+        if row["対象"] == "表の升目" and isinstance(value, dict) and "行" in value:
+            tables.append(row)
+        parent = next((ref for ref in row["頼った値"] if ref.endswith("-grid")), None)
+        if parent:
+            info = details[parent]
+            if row["対象"] == "升目の文字":
+                info["升目"].append(number)
+            elif isinstance(value, dict) and value.get("符号"):
+                info["断面"].append(number)
+            if row["状態"] != "確定" and row.get("問いの番号"):
+                info["未確定の理由"].append(row["理由"])
+    for trace in traces:
+        refs = set(trace["境界の記録"])
+        for table in tables:
+            if refs.intersection(table["頼った値"]):
+                number = table["番号"]
+                info = details[number]
+                trace["表"].append({"表の記録": number, **info,
+                                     "未確定の理由": dict(Counter(info["未確定の理由"]))})
+        if not trace["表"]:
+            trace["理由"] = "この境界に依存する表の升目を回収できなかった"
+    return traces
+
+
+def _legend_symbol_evidence(waiting, finished):
+    """照会理由に使える表の範囲と、原文から確認できた符号を図ごとに照合する。"""
+    grids, symbols, incomplete = {}, defaultdict(list), set()
+    has_unresolved_tables = any(p["unresolved_tables"] for p in finished["pages"])
+    for record in finished["records"]:
+        number = record["番号"]
+        value = record.get("値") or {}
+        if record["対象"] == "表の升目" and isinstance(value, dict) and "行" in value:
+            grids[number] = record
+        if record["対象"] in ("部材の符号", "表の符号の見出し") and record["状態"] != "確定":
+            incomplete.update(r for r in record["頼った値"] if r.endswith("-grid"))
+            incomplete.add(number.rsplit("-heading", 1)[0] + "-grid" if number.endswith("-heading")
+                           else number.rsplit("-r", 1)[0] + "-grid")
+        if not isinstance(value, dict) or not value.get("符号") or value.get("候補"):
+            continue
+        for reference in record["頼った値"]:
+            if reference in grids:
+                symbols[reference].append(record)
+                break
+
+    def applies(scope, source):
+        return all(not scope.get(key) or scope[key] == source.get(field)
+                   for key, field in (("棟", "棟"), ("適用図", "図")))
+
+    by_drawing = defaultdict(dict)
+    for row in waiting:
+        source = row["資料"]
+        drawing, floors = source["図"], set(source.get("階", ()))
+        names = {lists._norm(text).upper() for text in source["文字"]}
+        for name in names - by_drawing[drawing].keys():
+            positives, covered, unfinished = [], [], False
+            for number, record in grids.items():
+                scope = record["値"]
+                if scope.get("表の役目") == "使わない" or not applies(scope, source):
+                    continue
+                if scope.get("部材の種類") not in (None, "梁"):
+                    continue
+                available = [r for r in symbols[number] if applies(r["値"], source)
+                             and (r["値"].get("階") is None or r["値"]["階"] in floors)]
+                if record["状態"] != "確定" or record["確かめ"] != "通った":
+                    unfinished = True
+                    continue
+                positives.extend(r["番号"] for r in available
+                                 if lists._norm(r["値"]["符号"]).upper() == name)
+                # 部材の種類・読んだ表の範囲・符号の系列の根拠がそろった所だけ「無い」と言える。
+                family = re.match(r"^[A-Z]+", name)
+                series = [r["値"] for r in available if family
+                          and (start := re.match(r"^[A-Z]+", r["値"]["符号"].upper())) and start[0] == family[0]]
+                series_floors = {r.get("階") for r in series}
+                if (scope.get("部材の種類") == "梁" and number not in incomplete and series
+                        and (None in series_floors or floors <= series_floors)
+                        and (scope.get("適用図") or not has_unresolved_tables)):
+                    covered.append(number)
+            if positives:
+                by_drawing[drawing][name] = {"有無": True, "記録": sorted(set(positives))}
+            elif covered and not unfinished:
+                by_drawing[drawing][name] = {"有無": False, "記録": sorted(covered)}
+    return by_drawing
+
+
 def run_stage(
     truth,
     s1_result,
@@ -1337,6 +1445,7 @@ def run_stage(
     reader=None,
     judge=None,
     reviewer=None,
+    legend_judge=None,
     answers=None,
     beam_details=None,
     meanings=(),
@@ -1365,10 +1474,16 @@ def run_stage(
     subjects = list({r["番号"]: r for r in (*seen, *plan_observations)}.values())
     read_calls = answer_cells(finished, raw_by_page, subjects, reader)
     _take_table_answers(finished, answers)
-    notes = _scoped_notes(truth, s1_result, s2_result.get("注記の原文") or [])
+    legend_waiting = s2_result.get("凡例の符号待ち", ())
+    legend = foundation.notes.recheck_legend(
+        legend_waiting, _legend_symbol_evidence(legend_waiting, finished), legend_judge)
+    foundation._apply_meaning_answers(legend, answers or {})
+    notes = _scoped_notes(truth, s1_result, s2_result.get("注記の原文") or [],
+                          figures=s2_result.get("図の役目"))
     defaults = read_defaults(notes, sections, judge=judge, answers=answers, meanings=meanings)
     walls_and_slabs = thickness_handoff(subjects, sections, defaults["台帳"], answers=answers)
-    questions = [*finished["questions"], *defaults["questions"], *walls_and_slabs["questions"]]
+    questions = [*finished["questions"], *defaults["questions"], *walls_and_slabs["questions"],
+                 *foundation.group_questions(legend["questions"], legend["records"])]
     carried_sections, shelf_questions, used_shelves = _compare_shelves(shelves, finished["records"])
     questions.extend(shelf_questions)
     measurements = [lists._record(
@@ -1380,6 +1495,7 @@ def run_stage(
         *measurements,
         *grid_records,
         *finished["records"],
+        *legend["records"],
         *detail_records,
         *carried_sections,
         *defaults["records"],
@@ -1516,7 +1632,9 @@ def run_stage(
         if not upstream:
             upstream["土台の門が止まっている"] += 1
     options = {"pending": pending, "min_ratio": min_ratio, "max_open": max_open}
-    ai_count = read_calls + defaults["呼んだ回数"]
+    ai_count = read_calls + defaults["呼んだ回数"] + len({
+        (attempt["番号"], attempt["試行"]) for row in legend["records"] for attempt in row.get("AI の試行", ())
+    })
     gate = exit_gate(links, questions, records, upstream, ai_count=ai_count, **options)
     table = [
         {"番号": r["番号"], "状態": r["状態"], "値": _dimension_mm(r["値"])}
@@ -1574,4 +1692,7 @@ def run_stage(
         "厚さ": walls_and_slabs["採用"],
         "棚": unused + [r for r in records if r.get("仮置き")],
         "審査": review,
+        "凡例の再照合": {"符号表待ち": len(legend["符号待ち"]), "照合した線": len(legend["records"]),
+                     "人が確かめた辞書": legend.get("確定した辞書", [])},
+        "表の境界からの追跡": _boundary_traces(s1_result, finished),
     }
