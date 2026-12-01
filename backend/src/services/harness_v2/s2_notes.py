@@ -1,0 +1,411 @@
+"""凡例・特記・注記・標準図（2-11、2-11b、2-11c）。"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from bisect import bisect_right
+from collections import defaultdict
+from typing import Any, Callable, Iterable
+
+from src.services.harness_v2 import ai_roles, s0_intake as s0, s2_grid as grid
+
+HIDDEN = "下に隠れた部材（下がり梁・地中梁など）"
+DEFAULT_LEGEND = {
+    "太い実線": "切断された部材の輪郭", "細い実線": "見えがかりの部材",
+    "破線": HIDDEN, "一点鎖線": "通り芯・基準線", "塗りつぶし": "切断された RC",
+}
+LEGEND_WORDS = {
+    "切断面": DEFAULT_LEGEND["太い実線"], "見えがかり": DEFAULT_LEGEND["細い実線"],
+    "下がり梁": HIDDEN, "地中梁": HIDDEN, "通り芯": DEFAULT_LEGEND["一点鎖線"],
+    "RC壁": "鉄筋コンクリート壁",
+}
+IRRELEVANT = re.compile(r"^(?:配筋|定着|かぶり)(?:長さ|厚さ|要領|詳細|は|$)")
+BEAM_CODE = re.compile(r"^[Ff]?[BbGg]\d+[A-Za-z]?$")
+STANDARD_RULES = re.compile(r"段差の納まり|ハンチの標準|打ち継ぎ|打継ぎ|開口補強の型枠")
+MAX_PAIR_GAP_PAPER_PT = 15.0
+MIN_PAIR_OVERLAP = 0.8
+REVIEW_TYPES = {"2-11": "I3", "2-11b": "I3"}
+NOTE_ROW_GAP_EM = 1.5
+NOTE_WORD_GAP_EM = 2.0
+NOTE_INDENT_EM = 1.0
+_NOTE_BREAK = re.compile(r"^(?:[（(][0-9０-９]+[）)]|[0-9０-９]+[.．、]|[■●◆])")
+_NUMBERS = re.compile(r"[+-]?\d[\d,]*(?:\.\d+)?")
+Reader = Callable[[dict[str, Any]], Any]
+
+
+def _literal(text: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text).replace("−", "-")).strip("。")
+
+
+def _legend_label(text: str) -> str:
+    text = _literal(text)
+    text = re.sub(r"^(?:は|印は|記号は)[、,:]?", "", text)
+    return re.sub(r"(?:を示す|を表す|とする)$", "", text)
+
+
+def _meaning(rows: Iterable[dict[str, Any]], kind: str, raw: str) -> Any:
+    hits = [r["意味"] for r in rows if r.get("種類") == kind and r.get("状態") == "確定"
+            and _literal(r.get("言い回し") or "") == _literal(raw)]
+    return hits[0] if hits and all(hit == hits[0] for hit in hits) else None
+
+
+def _ask(qid: str, source: dict[str, Any], judge: Reader | None,
+         check: Callable[[dict[str, Any]], str | None]) -> dict[str, Any]:
+    """D54。まず形を検査し、次に図の文字と計算を照合する。試行と原文を保持する。"""
+    spec = ai_roles.spec(qid)
+    request = {"型": qid, "番号": f"{qid}-{source['番号']}", "役": spec["role"],
+               "問い": spec["prompt"], "選択肢": spec["choices"], "資料": source}
+    attempts = []
+    answer = None
+    reason = "判断役の回答なし"
+    if judge is not None:
+        for kind in (qid, "Q11"):
+            draft = request if kind == qid else {
+                **request, "型": kind, "元の型": qid, "番号": f"Q11-{source['番号']}",
+                "読み直し": True, "見せる物": "範囲を広げた図と元の文字",
+            }
+            for trial in (1, 2):
+                try:
+                    answer = judge({**draft, "試行": trial})
+                except Exception as exc:  # 回答の失敗も記録して人に聞く。
+                    reason = f"判断役の回答なし（{type(exc).__name__}）"
+                    attempts.append({"型": kind, "試行": trial, "答え": None, "理由": reason})
+                    return {"答え": None, "試行": attempts, "理由": reason, "型": kind}
+                broken = ai_roles.shape_problem(qid, answer)
+                reason = broken or check(answer)
+                attempts.append({"型": kind, "試行": trial, "答え": answer, "理由": reason})
+                if not broken:
+                    break
+            if not reason or broken:
+                break
+    return {"答え": answer, "試行": attempts, "理由": reason,
+            "型": attempts[-1]["型"] if attempts else qid}
+
+
+def _question(source: dict[str, Any], step: str, reason: str, choices: Iterable[str]) -> dict[str, Any]:
+    q = s0.question(f"Q-{source['番号']}-{step}", "図の読み方", source["番号"],
+                    "図面ではどの意味ですか", reason, [*choices, "どれでもない（入力する）"],
+                    "この決まりに頼る値")
+    q.update({"手": step, "段": "S2", "入力の型": REVIEW_TYPES[step], "頁": source["頁"],
+              "範囲_紙pt": source.get("範囲_紙pt")})
+    return q
+
+
+def _record(source, step, value, state, reason, trace=None, question=None):
+    rules = {"2-11": ["D24", "D33", "D41"], "2-11b": ["D13", "D30", "D40", "D41"],
+             "2-11c": ["D66", "D67", "D69", "D41"]}
+    rec = grid.record(f"{source['番号']}-{step}", source["番号"], value, state,
+                      f"AI:{trace['型']}" if trace and trace["試行"] else source.get("出どころ", "図の文字"),
+                      rules[step], reason, source["頁"], check="未" if question else "通った",
+                      depends=[source["棚"]] if source.get("棚") else [], question=question,
+                      ai_answer=(trace or {}).get("答え"), bbox_pt=source.get("範囲_紙pt"))
+    if trace:
+        rec["AI の試行"] = trace["試行"]
+    return rec
+
+
+def read_legend(samples, observations, symbols: set[str], judge: Reader | None = None, meanings=()):
+    """線の見本と観測線を別々に記録し、破線の 2 本線を 8-2 に引き継ぐ。"""
+    ledger, candidates, records, questions, shelf = {}, [], [], [], []
+    if not samples:
+        for kind, meaning in DEFAULT_LEGEND.items():
+            ledger[kind] = {"意味": meaning, "出どころ": "既定から"}
+            source = {"番号": f"S2-legend-{kind}", "頁": "建物", "出どころ": "既定から"}
+            records.append(_record(source, "2-11", ledger[kind], "確定", "図面に凡例が無い場合の構造図の既定"))
+    by_kind = defaultdict(list)
+    for sample in samples:
+        label = " ".join(sample.get("文字", ()))
+        meaning = _meaning(meanings, "凡例", label) or LEGEND_WORDS.get(_legend_label(label))
+        by_kind[sample["種類"]].append((sample, meaning))
+    for kind, rows in by_kind.items():
+        values = {meaning for _, meaning in rows}
+        if len(values) == 1 and None not in values:
+            ledger[kind] = {"意味": rows[0][1], "出どころ": "凡例から"}
+            for source, meaning in rows:
+                records.append(_record(source, "2-11", {"種類": kind, "意味": meaning}, "確定", "凡例と正規の意味を照合した"))
+        else:
+            observations = [*observations, *({**sample, "理由": "凡例の言葉を正規の意味にできない"} for sample, _ in rows)]
+    for source in observations:
+        pair = source.get("2本線", False)
+        nearby = [v for v in source.get("文字", ()) if BEAM_CODE.fullmatch(v)]
+        symbol_presence = {sym: sym in symbols for sym in nearby}
+        reason = source.get("理由") or (
+            "凡例に無い線" if source["種類"] not in ledger else
+            "リストで裏づけられない梁の符号" if pair and nearby and not all(symbol_presence.values()) else None
+        )
+        if pair and source["種類"] == "破線":
+            shelf.append(s0.shelf_record(f"{source['番号']}-shelf", "破線の 2 本線", source, "S2 2-11", "8-2",
+                                         "破線の行き先の検査", "下がり梁や地中梁を落とさず検査する", source["頁"],
+                                         source.get("範囲_紙pt"), [f"{source['番号']}-2-11"]))
+        if not reason:
+            records.append(_record(source, "2-11", {"種類": source["種類"], "意味": ledger[source["種類"]]["意味"],
+                                                    "リストの照合": symbol_presence, "2本線": pair},
+                                   "確定", "図の線種を凡例の台帳と照合した"))
+            continue
+
+        def check(answer):
+            if answer["意味"] == "不明" or answer["2本線"] != pair:
+                return "線の意味か本数を確かめられない"
+            symbol = answer["近くの符号"]
+            if symbol is not None and symbol not in source.get("文字", ()):
+                return "符号が図面の文字に無い"
+            return None
+
+        trace = _ask("Q15", {**source, "凡例": ledger}, judge, check)
+        answer = trace["答え"] if not trace["理由"] else None
+        row = {"種類": "凡例", "言い回し": source["種類"], "照らし方": "完全一致", "意味": answer["意味"] if answer else None,
+               "状態": "仮" if answer else "不明", "根拠の記録": f"{source['番号']}-2-11",
+               "リストにある": answer["近くの符号"] in symbols if answer and answer["近くの符号"] else None,
+               "流し直す範囲": source.get("線", []), "続き": "2-12"}
+        q = None
+        if not answer:
+            q = _question(source, "2-11", f"{reason}。{trace['理由']}", ai_roles.spec("Q15")["choices"][:-1])
+            questions.append(q)
+        else:
+            candidates.append(row)
+        records.append(_record(source, "2-11", row, row["状態"], reason, trace, q["番号"] if q else None))
+    return {"台帳": ledger, "候補": candidates, "records": records, "questions": questions, "棚": shelf}
+
+
+def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
+    rows = answer["決まり"]
+    if not all(row["原文"] == source["原文"] for row in rows):
+        return "原文が図面の文字と一字一句合わない"
+    if any(row["種類"] == "不明" for row in rows):
+        return "読み方が一つに決まらない"
+    dimensions = source.get("照合寸法_mm")
+    written = {float(t.replace(",", "")) for t in _NUMBERS.findall(_literal(source["原文"]))}
+    for row in rows:
+        content = row["中身"]
+        unit, value = content["単位"], content["値"]
+        token = _NUMBERS.fullmatch(value)
+        if unit is None and not token:
+            continue
+        if (unit not in (None, "mm") or not token or float(token[0].replace(",", "")) not in written
+                or (dimensions and unit == "mm" and float(token[0].replace(",", "")) not in dimensions)):
+            return "値または単位が寸法と合わない"
+    return None
+
+
+def read_notes(annotations, standards, judge: Reader | None = None, meanings=()):
+    """意味の台帳を引き、未登録の原文は Q13 に渡す。模式図から測った長さは受け取らない。"""
+    ledger, candidates, classified, dimensions, records, questions = [], [], [], [], [], []
+    for standard, sources in ((False, annotations), (True, standards)):
+        step = "2-11c" if standard else "2-11b"
+        for source in sources:
+            original = source["原文"]
+            trace = None
+            q = None
+            value = _meaning(meanings, "注記", original)
+            state = "確定"
+            outcome = "決まり"
+            written = source.get("寸法の文字_mm")
+            if standard and written is not None:
+                value = {"設計寸法_mm": written, "原文": original, "棚": source.get("棚"),
+                         "棚との照合": {"最初の読み": source.get("最初の読み"), "出どころが別か": False}}
+                state = "仮"
+                dimensions.append({**value, "記録番号": f"{source['番号']}-{step}"})
+                outcome = "S3"
+            elif standard and IRRELEVANT.search(original):
+                value = {"種類": "関係しない", "原文": original}
+                outcome = "関係しない"
+            elif value is None:
+                trace = _ask("Q13", source, judge, lambda answer: _note_check(source, answer))
+                answer = trace["答え"]
+                if not trace["理由"]:
+                    value = answer["決まり"]
+                    state = "仮"
+                    outcome = "決まりの候補"
+                elif standard:
+                    value = {"原文": original, "行き先": "8-2b", "後で決める": "参考として残した",
+                             "理由": trace["理由"], "型枠に効く候補": bool(STANDARD_RULES.search(original))}
+                    state, outcome = "仮", "8-2b"
+                else:
+                    rows = answer.get("決まり") if isinstance(answer, dict) else None
+                    options = [candidate for row in rows or [] if isinstance(row, dict)
+                               for candidate in row.get("読み方の候補", []) if isinstance(candidate, str)][:2] if isinstance(rows, list) else []
+                    if not options:
+                        options = ["型枠の積算に使う決まり", "型枠の積算に関係しない"]
+                    q = _question(source, step, trace["理由"], options)
+                    questions.append(q)
+                    state, outcome = "不明", "人に聞く"
+            number = f"{source['番号']}-{step}"
+            if outcome in ("決まり", "決まりの候補"):
+                for row in value if isinstance(value, list) else [value]:
+                    entry = {"種類": "注記", "言い回し": original, "照らし方": "完全一致", "意味": row, "状態": state,
+                             "根拠の記録": number, "流し直す範囲": "この決まりに頼る部材", "続き": "2-12"}
+                    (candidates if state == "仮" else ledger).append(entry)
+            if standard:
+                classified.append({"番号": number, "棚": source.get("棚"), "行き先": outcome, "状態": state})
+            records.append(_record(source, step, {"原文": original, "読み": value, "行き先": outcome},
+                                   state, (trace or {}).get("理由") or "文字と根拠を照合した",
+                                   trace, q["番号"] if q else None))
+    return {"台帳": ledger, "候補": candidates, "標準図": classified, "S3": dimensions,
+            "records": records, "questions": questions}
+
+
+def confirm_meaning(entry: dict[str, Any], selected: Any, who: str, dependents: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+    """人の確認で候補を確定し、流し直す値の番号を記録の依存で求める。"""
+    if selected is None or selected == "" or not who.strip():
+        return {"結果": "打ち直し", "理由": "図に書かれた意味を入力してください"}
+    changed = {entry["根拠の記録"]}
+    rows = list(dependents)
+    while new := {r["番号"] for r in rows if changed.intersection(r.get("頼った値", []))} - changed:
+        changed.update(new)
+    return {"結果": "確定", "行": {**entry, "意味": selected, "状態": "確定", "確認した人": who},
+            "差し替え": {"前の値": entry, "前に頼った値": sorted(changed - {entry["根拠の記録"]})}}
+
+
+def _point_box(points):
+    if not points:
+        return None
+    x, y = zip(*points)
+    return [min(x), min(y), max(x), max(y)]
+
+
+def _line_kind(raw, index, line):
+    if line[5]:
+        return s0.stroke_kind(raw.line_dashes.get(index, ()))
+    return "太い実線" if line[4] * s0.PT_MM >= S0_THICK_STROKE_PAPER_MM else "細い実線"
+
+
+S0_THICK_STROKE_PAPER_MM = 0.35
+
+
+def collect_lines(items):
+    """凡例の行に並ぶ見本と、隠れた可能性のある平行な破線を紙面座標で集める。"""
+    samples, observations = [], []
+    for item in items:
+        figure, page = item["figure"], item["page"]
+        number = figure["number"]
+        raw = grid.figure_raw(figure)
+        if not raw.segments and not raw.fills:
+            continue
+        if figure.get("kind") == "凡例" or "凡例" in (figure.get("title") or ""):
+            shapes = [(str(i), _line_kind(raw, i, line), _point_box((line[:2], line[2:4])))
+                      for i, line in enumerate(raw.segments)]
+            shapes += [(f"fill-{i}", "塗りつぶし", box) for i, (box, _, _) in enumerate(raw.fills)]
+            for sid, kind, box in shapes:
+                y = (box[1] + box[3]) / 2
+                words = sorted((w for w in raw.words if w["bbox"][0] >= box[2] and w["bbox"][1] <= y <= w["bbox"][3]),
+                               key=lambda w: w["bbox"][0])
+                if words:
+                    samples.append({"番号": f"{number}-legend-{sid}", "頁": page, "種類": kind,
+                                    "文字": [w["text"] for w in words], "範囲_紙pt": box})
+            continue
+        by_axis = defaultdict(list)
+        for i, line in enumerate(raw.segments):
+            if not line[5]:
+                continue
+            kind = _line_kind(raw, i, line)
+            if kind == "二点鎖線":
+                observations.append({"番号": f"{number}-line-{i}", "頁": page, "種類": kind,
+                                     "線": [i], "範囲_紙pt": _point_box((line[:2], line[2:4])),
+                                     "文字": [], "2本線": False})
+            if kind != "破線":
+                continue
+            angle = grid._angle(line)
+            if angle not in (0.0, 90.0):
+                continue
+            along = 0 if angle == 0.0 else 1
+            lo, hi = sorted((line[along], line[along + 2]))
+            by_axis[along].append((line[1 - along], lo, hi, i))
+        for axis, group in by_axis.items():
+            group.sort()
+            for pos, lo, hi, i in group:
+                # A spatial window avoids comparing unrelated lines across the whole sheet.
+                start = bisect_right(group, (pos, float("inf")))
+                for j in range(start, len(group)):
+                    pos2, lo2, hi2, idx = group[j]
+                    if pos2 - pos > MAX_PAIR_GAP_PAPER_PT:
+                        break
+                    overlap = min(hi, hi2) - max(lo, lo2)
+                    if overlap <= 0 or overlap < MIN_PAIR_OVERLAP * max(hi - lo, hi2 - lo2):
+                        continue
+                    u, v = min(lo, lo2), max(hi, hi2)
+                    box = [u, pos, v, pos2] if axis == 0 else [pos, u, pos2, v]
+                    words = [w["text"] for w in raw.words if BEAM_CODE.fullmatch(w["text"])
+                             and box[0] - MAX_PAIR_GAP_PAPER_PT <= (w["bbox"][0] + w["bbox"][2]) / 2 <= box[2] + MAX_PAIR_GAP_PAPER_PT
+                             and box[1] - MAX_PAIR_GAP_PAPER_PT <= (w["bbox"][1] + w["bbox"][3]) / 2 <= box[3] + MAX_PAIR_GAP_PAPER_PT]
+                    observations.append({"番号": f"{number}-pair-{i}-{idx}", "頁": page, "種類": "破線",
+                                         "線": [i, idx], "範囲_紙pt": box, "文字": words, "2本線": True})
+    return samples, observations
+
+
+
+def note_paragraphs(words):
+    """紙面の行と段を復元する。離れた列と新しい箇条書きは別の原文として残す。"""
+    rows = []
+    horizontal = [w for w in words if w.get("dir") != "v"]
+    for word in sorted(horizontal, key=lambda w: ((w["bbox"][1] + w["bbox"][3]) / 2, w["bbox"][0])):
+        box = word["bbox"]
+        center = (box[1] + box[3]) / 2
+        if rows and rows[-1][0][1] <= center <= rows[-1][0][3]:
+            rows[-1][1].append(word)
+        else:
+            rows.append((box, [word]))
+    pieces = []
+    for _, tokens in rows:
+        segment = []
+        for word in sorted(tokens, key=lambda w: w["bbox"][0]):
+            box = word["bbox"]
+            if segment and box[0] - segment[-1]["bbox"][2] > NOTE_WORD_GAP_EM * (box[3] - box[1]):
+                pieces.append(segment)
+                segment = []
+            segment.append(word)
+        pieces.append(segment)
+    paragraphs = []
+    for tokens in pieces:
+        boxes = [w["bbox"] for w in tokens]
+        box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+        text = " ".join(w["text"] for w in tokens)
+        height = box[3] - box[1]
+        previous = None if _NOTE_BREAK.match(text) else next((
+            p for p in reversed(paragraphs) if not p["text"].endswith(("。", "！", "？"))
+            and abs(p["bbox"][0] - box[0]) <= NOTE_INDENT_EM * height
+            and 0 <= box[1] - p["bbox"][3] <= NOTE_ROW_GAP_EM * height
+        ), None)
+        if previous:
+            previous["text"] += f" {text}"
+            old = previous["bbox"]
+            previous["bbox"] = [min(old[0], box[0]), old[1], max(old[2], box[2]), box[3]]
+        else:
+            paragraphs.append({"text": text, "bbox": box})
+    paragraphs.extend(w for w in words if w.get("dir") == "v")
+    return paragraphs
+
+def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
+    """S0 の棚を先に引き、同じ文字の再読と別根拠を区別する。"""
+    shelf_by_id = {r["番号"]: r["仮置き"] for r in shelves if r.get("仮置き")}
+    annotations, standards, height_texts = [], [], []
+    page_roles = page_roles or {}
+    for page in pages:
+        label = f"p{page['page']}"
+        for region in [*page.get("blocks", []), *page.get("figures", [])]:
+            number = region["number"]
+            role = roles.get(number, {}).get("役目")
+            if roles.get(number, {}).get("対象外") or number in outside or region.get("kind") in ("旧版", "キープラン") or region.get("keyplan_suspect"):
+                continue
+            is_standard = not region.get("数量に使う", True)
+            is_note = (role == "特記仕様" or region.get("kind") in ("注記", "特記仕様")
+                       or (region.get("block_kind") == "文字だけ" and page_roles.get(page["page"]) == "特記仕様"))
+            first = shelf_by_id.get(region.get("棚"), {}).get("最初の読み") or {}
+            raw = grid.figure_raw(region)
+            words = raw.words if is_standard else note_paragraphs(raw.words)
+            if not is_standard and (is_note or role in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")
+                                    or page_roles.get(page["page"]) in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")):
+                height_texts.extend((word["text"], label, number) for word in words)
+            for i, word in enumerate(words):
+                text = word["text"]
+                source = {"番号": f"{number}-text-{i}", "頁": label, "原文": text,
+                          "範囲_紙pt": word["bbox"], "棚": region.get("棚")}
+                if is_standard:
+                    dim = s0.dimension_value(text)
+                    same = text if isinstance(first, dict) and text in first.get("数", []) else None
+                    standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same, "出どころが別か": False})
+                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による", text)) and text.strip():
+                    reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
+                    if reference:
+                        source["照合寸法_mm"] = reference
+                    annotations.append(source)
+    return {"annotations": annotations, "standards": standards, "height_texts": height_texts}

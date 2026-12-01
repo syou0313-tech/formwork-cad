@@ -6,13 +6,14 @@
 
 | 作業 | 参照先 |
 |---|---|
-| 継続・現在の状態 | 現在の引き継ぎは `~/worktrees/formwork-cad/wall-bands/HANDOFF.md` の「現在地」へ。引き継ぎの担当が変わったら、この行と本体の `HANDOFF.md` 冒頭の参照先を更新する。「現在地」→ 最新の項目 → 対応する `docs/verification/<日付>-*/README.md`。今の順番の正は秘書室の `~/.claude/autorun/state/formwork/priorities.md`（2026-11-20 から。古い `CURRENT_PLAN` の欄と `docs/plans/` の古い計画は履歴） |
+| 継続・現在の状態 | `~/worktrees/formwork-cad/wall-bands/HANDOFF.md` の「現在地」→ 最新の項目 → 対応する検証記録。作業の順番と範囲は司令塔から渡された板の項目が正。自走ループの割り当ては `~/.claude/autorun/board/NEXT-trunk.md`、効いている決定は `~/.claude/autorun/state/formwork/current-decisions.md`。引き継ぎの担当が変わったら、この行と本体の `HANDOFF.md` 冒頭の参照先を更新する。 |
 | 完成の線（何が終われば完成か・作業の選び方） | `docs/COMPLETION_LINE.md`（6 条件と線を守る決まり）、`docs/SECOND_VERSION_LIST.md`（第 2 版の一覧）、`HANDOFF.md` 先頭の 6 条件の達成状況 |
 | 反省と描き方の知識（**開発の最初に読む**） | `docs/LESSONS.md`（反省の台帳。閉じていない反省には守りを作る）、`docs/DRAWING_CONVENTIONS.md`（図面の描き方の知識。新しく分かった描き方はここに足す） |
 | 拾う物の一覧（部位ごとに型枠の計算に要る数字・載る図面・今の得方） | `docs/PICKUP_LIST.md`（拾いこぼしの見張りはこの `P-` の番号で数える） |
 | 数量計算・丸め・控除（仕様正典） | `docs/formwork_calculation_explanation.md`、`docs/bottom-formwork-area.md`、対象 service（`backend/src/services/estimation_service.py` 等）と test |
 | 2D/3D の位置・選択・通り芯 | `docs/anchor-system-design.md`、`frontend/src/store/useProjectStore.ts`、FabricCanvas / ThreeCanvas |
-| 図面の読取（頁の仕分け・符号の一覧を使う伏図の読取・梁の区画からの床板） | `docs/verification/2026-11-11-real-reading/README.md`、`backend/src/services/label_anchored_extraction_service.py`・`drawing_text_reading.py`・`slab_bays.py` |
+| 図面の読取 | 旧の読取のハーネス（段 0〜段 4・W4/W5・`docs/verification/2026-11-24-reading-harness/`）と v2（`~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/` の設計書・`backend/src/services/harness_v2/`）は別の作り。新しい読取の作業は v2 で進める。 |
+| 旧の取込の道（頁の仕分け・符号の一覧を使う伏図の読取・梁の区画からの床板） | `docs/verification/2026-11-11-real-reading/README.md`、`backend/src/services/label_anchored_extraction_service.py`・`drawing_text_reading.py`・`slab_bays.py` |
 | 型枠の区分（面ごと）・部材になっていない符号の受け皿・階の位置合わせ | `docs/verification/2026-11-11-real-reading/README.md`「計画の追記 2 の確認 3」、`backend/src/services/face_classes.py`・`unplaced_labels.py`・`floor_origin_alignment.py`・`grid_positions.py` |
 | AI 提供元・キー解決 | `docs/anthropic-ai-configuration.md`、`backend/src/config.py` |
 | 本番構成・公開（ngrok）・バックアップ復旧 | `docs/production-deploy.md`、`docs/backup-restore.md`、`scripts/db_backup.sh` |
@@ -53,7 +54,7 @@
 - 計算結果は `calculation_reasons` の根拠と共に保存する（根拠なしの上書き禁止）。`members.pos_x/pos_y/pos_z` は DB トリガ計算の READ-ONLY。スキーマ変更は `backend/alembic/` のみ（手書き SQL 禁止）。API→service→DB の一方向、フロントは `services/api.ts` と `useProjectStore` 経由（直接 fetch 禁止）。
 - 実案件（利用者 DB・承認済み数量・手動ロック）を検証で変更しない。再計算・検証は隔離 DB／使い捨てコンテナで `-p <名前>` を付けて行い、既存 container 名・port・volume を並行 worktree 間で共有しない。
 - 顧客図面原本を外部 AI へ送る前に明示判断を得る（試用顧客の檀社長の図面は 2026-11-05 に翔さんが送信可と判断済み）。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。
-- 現在の実装は branch `main`（2026-11-12 に、それまで公開中だった `codex/cad-preflight-bottom-audit` を早送りで統合した。完成の条件 5・記録 `docs/verification/completion-condition-5/README.md`）。公開中のコードは本体の作業ツリーの main。作業は main から枝を切り、公開環境への反映は本体の作業ツリーの main を早送りして行う。古い stash が 1 件残る。commit/push/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
+- 公開中のコードは本体の作業ツリーの `main`。v2 は既存の作業枝 `feat/wall-bands` で続ける。通常は `main` から作業枝を切り、公開環境への反映は本体の作業ツリーの `main` を早送りして行う。完成の条件 5 の記録は `docs/verification/completion-condition-5/README.md`。commit/push/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
 - ルートに `*.py` を置かない（`backend/scripts/` へ）。検証の証跡は `docs/verification/<日付>-<件名>/README.md` に残す。
 
 ## 検証の入口（＝完了条件）
@@ -61,16 +62,26 @@
 - Backend: `docker compose -f docker-compose.dev.yml exec backend pytest tests/<対象>`（ホストに venv 無し）。conftest は DATABASE_URL の `formwork`→`formwork_test` を使い関数ごとに create_all/drop_all、advisory lock で同時1プロセス。中断した pytest が lock を残すと次が無言で待つ（最大30分）。全件は隔離で約 30 分（ほかの重い処理と同時なら約 50 分。直近記録 2026-11-11: 4,885 passed / 3 skipped。隔離 DB では実案件の基準比較・Redis 接続・取込の専用 DB の 3 件が skip）。
 - Frontend（`frontend/` で・Node 22）: `npm test -- --run <対象>`、型検査 `npx next typegen && npx tsc --noEmit`、`npm run lint`、`npm run build`。CI と同順。
 - 数量変更は独立期待値との部材別一致、取込・再計算は HTTP API→Celery worker 経路（`python -c` 直叩きは完了条件にしない）、帳票は Excel/PDF を実出力して確認。
-- **読取・計算・見張りを変えた時は、答えの棚を流す**（`docs/verification/answer-shelf/`・計画の追記 8）。計算の決まりを変えた時は全部の再計算（岐阜で約 36 分）、それ以外は計算後の DB の写しに見張りと比べだけを当てる速い流し方。顧客の図面は CI で流せないので、CI では顧客の図面を使わない「わざと抜く試験」（部材や頁を抜いて見張りが気づくか）で見張りを守る。
+- 計算の決まりを変えた時は、答えの棚で全部を再計算する（`docs/verification/answer-shelf/`・計画の追記 8）。
 - UI: CAD 画面 `/projects/<id>`（底受けタブ・入力確認・取込監視）と `/admin` を 1366×900 と 1920×900 で実画面確認（1440 幅の折返しは既知）。page error 0・意図しない書込要求 0。
-- 図面の読取を変えた時は、実際の AI で読ませて正解の一覧と突き合わせる（`docs/verification/2026-11-11-real-reading/` の `live_stack.py`・`read_trial.py`・`reading_key.py`・`schedule_key.py`。正解は PDF の文字から作り、製品のコードを使わない）。図面のページ画像が外部の AI へ送られ、費用が発生する（伏図 1 枚 約 3 米ドル）。送ってよいと判断された図面だけを使い、隔離環境で行う。
 - Playwright E2E（`frontend/e2e/` 5 spec）は CI 対象外で、近況の完了条件に含まれていない。
 - 稼働反映は worker の active/reserved/scheduled 0 を確認してから。反映後 `curl http://localhost:8800/api/health`、alembic head が前後で不変。`/api/health` は DB しか見ないので、処理担当は API のコンテナから `celery -A src.celery_app:celery_app inspect ping` で別に確かめる。
 - 依存・イメージを変えた時は、反映するイメージそのもので処理担当を起動し、実 HTTP → Redis → 処理担当の通し確認を隔離環境で行う（実例 `docs/verification/2026-11-10-trial-live-recovery/run_e2e_fixed.py`）。全体試験が見るのは依存の版の不整合まで（`tests/test_dependency_pins.py`）。処理担当の起動と依頼の往復は通し確認でしか分からない。
 
+### 読取のハーネス v2
+
+- `~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/` の設計書の手を段ごとに試験つきで確かめる。出口の門（D55・D71）はプログラムで数え、上流がずれる時は「進めない」、仮・後回し・問いが正しく残っていて数が足りない時は「仮で進める」として原因と件数を記録する。別の担当が監査（D61〜D63）し、次の段では前段の「直す」への対応を先に行う。
+- 実際の AI は `~/.claude/autorun/state/formwork/current-decisions.md` の第 8 節で許可された測りに限る。担当に呼び出しの制限がある間は、代役の答えで検証し、実際の AI は未測定と記録する。
+- 正解（期待値）は測る役だけが扱う。Codex の担当（監査役・先回りを含む）に正解を見せたり読ませたりすることを禁止する。答えの棚の測り直しは、段の最後に 1 回、既存の読取や計算を壊していないことの確かめだけに使う。
+
+### 旧の作り（取込の道・見張り）
+
+- 旧の読取や見張りを変えた時は、計算後の隔離 DB の写しに見張りと比較を当て、答えの棚を速い流し方で確かめる。継続的な自動検証には顧客の図面を使わず、部材や頁をわざと抜く試験で見張りを守る。
+- 旧の図面の読取を変えた時は、第 8 節の範囲内で、測る役が送信を許可された図面を隔離環境で実際の AI に読ませ、製品から独立して PDF の文字から作った正解と突き合わせる。以前の照合手順は `docs/verification/2026-11-11-real-reading/` の `live_stack.py`・`read_trial.py`・`reading_key.py`・`schedule_key.py`。図面画像を外部に送り費用が発生するため、第 8 節に従い実額を記録する。
+
 ## 引き継ぎ
 
-- `HANDOFF.md` の先頭の「現在地」（今の commit・完成の 6 条件の済と未・段の進み・次の一手・未回答の問いの番号）は、毎回**書き換える**（追記しない）。
+- `HANDOFF.md` の先頭の「現在地」（今の commit・完成の 6 条件の済と未・段の進み・次の一手・未回答の問いの番号）は、毎回 **20 行以内で書き換える**。
 - その下の項目は、検証まで済んだ 1 区切りにつき 1 項目・15 行以内（日時・branch/commit・やったこと・検証と結果・未確認・次の一手。新しい順）。検証や反映だけを行った回は、直前の項目に書き足す。
 - 項目が 10 を超えたら、古い物を `docs/history/` へ移す（2026-11-20 までの分は `docs/history/HANDOFF-until-2026-11-20.md`）。
 - 区切りが付いたら commit する。記録だけの commit を重ねず、コードの commit に記録を含める。

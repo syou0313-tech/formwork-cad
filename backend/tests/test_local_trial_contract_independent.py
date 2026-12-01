@@ -198,7 +198,7 @@ class IndependentLocalTrialSafetyTests(unittest.TestCase):
         self.assertEqual(result["fake_records"], 0)
         records = dispatcher.snapshot()["records"]
         self.assertEqual(len(records), 1)
-        self.assertEqual(Decimal(records[0]["reserved_conditional_usd"]), Decimal("0.573440"))
+        self.assertEqual(Decimal(records[0]["reserved_conditional_usd"]), Decimal("0.458752"))
         self.assertIsNone(records[0]["actual_billed_usd"])
 
     def test_revocation_before_approval_cannot_be_cleared_by_approval(self):
@@ -220,7 +220,7 @@ class IndependentLocalTrialSafetyTests(unittest.TestCase):
         original = dispatcher.snapshot()["records"]
         self.assertEqual(len(original), 1)
         self.assertEqual(original[0]["call_id"], CALL)
-        self.assertEqual(original[0]["reserved_conditional_usd"], "0.573440")
+        self.assertEqual(original[0]["reserved_conditional_usd"], "0.458752")
         self.assertIs(original[0]["real_authorized"], False)
         with self.assertRaisesRegex(ValueError, "attempt_already_claimed"):
             replay(dispatcher, contract)
@@ -274,13 +274,13 @@ class IndependentLocalTrialSafetyTests(unittest.TestCase):
         total = Decimal(0)
         for call in expected:
             record = replay(dispatcher, contract, call=call)
-            cap = Decimal("0.053248") if call.endswith(":classify") else Decimal("0.573440")
+            cap = Decimal("0.053248") if call.endswith(":classify") else Decimal("0.458752")
             self.assertEqual(Decimal(record["reserved_conditional_usd"]), cap)
             total += cap
             self.assertEqual(record["provider_calls"], 0)
             self.assertIs(record["real_authorized"], False)
             self.assertIsNone(record["actual_billed_usd"])
-        self.assertEqual(total, Decimal("4.800512"))
+        self.assertEqual(total, Decimal("3.883008"))
         self.assertFalse(body["budget"]["guaranteed_upper_bound"])
         self.assertFalse(body["settings"]["input_bound_proven"])
         self.assertIsNone(body["budget"]["invoice_total_limit"])

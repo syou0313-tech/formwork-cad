@@ -236,7 +236,8 @@ def split_page(raw) -> dict[str, Any]:
     skip = sheet_lines(raw.segments, raw.size)
     groups = components(raw, skip)
     whole = {"regions": [{"bbox": (0.0, 0.0, width, height), "kind": "page", "title": None, "title_bbox": None,
-                          "how": "頁全体（仮）"}], "how": "頁全体（仮）", "titles": 0}
+                          "how": "頁全体（仮）"}], "how": "頁全体（仮）", "titles": 0,
+             "試した道": [{"道": "① 枠", "領域": 0}, {"道": "② 図名とすき間", "領域": 0}, {"道": "頁全体（仮）", "領域": 1}]}
     if not any(g["segments"] for g in groups):
         return {**whole, "reason": "用紙の枠のほかに線が無い（枠もすき間も無く分けられない・頁全体を 1 枚の図として仮に扱う）"}
     titles = _titles(raw)
@@ -341,7 +342,10 @@ def split_page(raw) -> dict[str, Any]:
                     "title_bbox": r["title_bbox"], "how": r["how"], "more_titles": r.get("more_titles", [])})
     hows = {r["how"] for r in out}
     how = "枠とすき間" if hows == {"枠", "すき間"} else ("枠" if hows == {"枠"} else "すき間と図名")
-    return {"regions": out, "how": how, "reason": None, "titles": used}
+    # 設計の順に試した道と、それぞれで分けた領域の数（監査 T-V2-S0c-A 13: 分け方を文字列でなく形で渡す）
+    tried = [{"道": "① 枠", "領域": sum(1 for r in out if r["how"] == "枠"), "枠": len(frames)},
+             {"道": "② 図名とすき間", "領域": sum(1 for r in out if r["how"] == "すき間")}]
+    return {"regions": out, "how": how, "reason": None, "titles": used, "試した道": tried}
 
 
 def _on_edge(segment, box, tol: float) -> bool:

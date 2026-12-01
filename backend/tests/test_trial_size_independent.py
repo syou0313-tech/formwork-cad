@@ -70,7 +70,7 @@ class IndependentTrialSizeSafetyTests(unittest.TestCase):
             settings = body["settings"]
             self.assertEqual([s["stage"] for s in settings["stages"]], list(STAGES))
             self.assertEqual([s["max_output_tokens_including_thinking"] for s in settings["stages"]], [8192, 8192, 2048])
-            self.assertEqual([s["model"] for s in settings["stages"]], ["claude-fable-5-1", "claude-fable-5-1", "claude-sonnet-5-5"])
+            self.assertEqual([s["model"] for s in settings["stages"]], ["claude-fable-5-2", "claude-fable-5-2", "claude-sonnet-5-5"])
             for roi in body["rois"]:
                 self.assertEqual(roi["dpi"], 200)
                 self.assertEqual(roi["size_px"], [1792, 1792])

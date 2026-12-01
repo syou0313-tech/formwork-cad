@@ -23,6 +23,7 @@ def response(model="claude-fable-5-1"):
 
 @pytest.mark.parametrize("model,input_rate,output_rate,expected", [
     ("claude-fable-5-1", "10", "50", "0.011"),
+    ("claude-fable-5-2", "8", "40", "0.0088"),
     ("claude-sonnet-5-5", "2", "10", "0.0022"),
 ])
 def test_documented_standard_usage_counts_thinking_once(model, input_rate, output_rate, expected):

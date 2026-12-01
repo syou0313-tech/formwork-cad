@@ -73,7 +73,7 @@ async def test_http_prepare_retains_exact_crops_with_no_execution_or_consent(cli
     before = trial_fixture["path"].read_bytes()
     row = await prepare(client, trial_fixture, auth_cookies)
     assert row["status"] == "prepared" and row["approval_status"] == "missing" and row["live_enabled"] is False
-    assert row["planned_call_count"] == 3 and row["api_subtotal_upper_bound_usd"] == "22.83968"
+    assert row["planned_call_count"] == 3 and row["api_subtotal_upper_bound_usd"] == "18.67584"
     response = await client.get(row["images"][0]["image_url"], cookies=auth_cookies)
     assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
     image = Image.open(io.BytesIO(response.content))
@@ -149,7 +149,7 @@ async def test_approved_flow_queues_worker_preserves_three_independent_calls_and
     assert result.json()["result"]["quantity_adoption"] is False
     attempts = (await async_db_session.scalars(select(AIBudgetAttempt))).all()
     assert len(attempts) == 3 and all(a.state == "estimated" for a in attempts)
-    assert sum((b.committed for b in (await async_db_session.scalars(select(AIBudget))).all()), Decimal(0)) == Decimal("22.83968")
+    assert sum((b.committed for b in (await async_db_session.scalars(select(AIBudget))).all()), Decimal(0)) == Decimal("18.67584")
 
 
 async def test_timeout_keeps_reservation_and_does_not_retry(client, trial_fixture, auth_cookies, async_db_session, monkeypatch):
@@ -173,7 +173,7 @@ async def test_timeout_keeps_reservation_and_does_not_retry(client, trial_fixtur
     state = (await client.get(trial_fixture["base"] + f"/{row['id']}", cookies=auth_cookies)).json()
     assert state["status"] == "unknown"
     attempt = (await async_db_session.scalars(select(AIBudgetAttempt))).one()
-    assert attempt.state == "unknown" and attempt.upper_bound == Decimal("10.4096")
+    assert attempt.state == "unknown" and attempt.upper_bound == Decimal("8.32768")
 
 
 async def test_prepare_preview_digest_stale_no_files(client, trial_fixture, auth_cookies):

@@ -29,6 +29,7 @@ from PIL import Image
 
 from src.services.ai_spend import CostLimitReached, rate_for
 from src.services.ai_usage_budget import Usage, rated_cost
+from src.services.harness_v2.s1_page_roles import literal_match
 
 PROMPTS = Path(__file__).with_name("prompts")
 THUMB_LONG_SIDE = 1600        # 頁全体の縮小図の長い辺（px）
@@ -78,17 +79,61 @@ def _schema(qid: str) -> dict[str, Any]:
             "役目": {"type": "string", "enum": list(q["choices"])},
             "図名の文字": {"type": "string"}, "根拠": {"type": "string"}},
             "required": ["役目", "図名の文字", "根拠"]}
+    if qid == "Q3":   # 通り芯の名前（S2 の 2-3）。名前は文字か「不明」
+        return {"type": "object", "properties": {"名前": {"type": "string"}, "根拠": {"type": "string"}},
+                "required": list(q["answer"])}
+    if qid == "Q4":   # 工区の候補（S2 の 2-6）。境は通り芯と両側の工区の名前 2 つ。書かれていなければ境は空の並び
+        item = {"type": "object", "properties": {
+            "通り芯": {"type": "string"},
+            "両側": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}},
+            "required": ["通り芯", "両側"]}
+        return {"type": "object", "properties": {"境": {"type": "array", "items": item}, "根拠": {"type": "string"}},
+                "required": list(q["answer"])}
+    if qid == "Q13":
+        text = {"type": "string"}
+        content = {"対象": text, "値": text, "単位": {"type": ["string", "null"]}}
+        row = {"種類": {**text, "enum": q["choices"]}, "中身": _object_schema(content),
+               "範囲": text, "原文": text, "読み方の候補": {"type": "array", "items": text, "maxItems": 2}}
+        return _object_schema({"決まり": {"type": "array", "items": _object_schema(row), "minItems": 1}})
+    if qid == "Q15":
+        return _object_schema({"意味": {"type": "string", "enum": q["choices"]}, "2本線": {"type": "boolean"},
+                               "近くの符号": {"type": ["string", "null"]}, "根拠": {"type": "string"}})
     if qid == "Q12":
-        item = {"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
+        item ={"type": "object", "properties": {k: {"type": "string"} for k in ("行", "数字", "合わない相手", "理由")},
                 "required": ["行", "数字", "合わない相手", "理由"]}
         return {"type": "object", "properties": {"ありえない": {"type": "array", "items": item}}, "required": ["ありえない"]}
     raise ValueError(qid)
 
 
-def shape_problem(qid: str, answer: Any) -> str | None:
-    """after.json ① 形の検査（JSON の形・欄が全部あるか・choice は選択肢の中か）。通れば None、通らなければ理由。
-    「見えたとおり」の欄と文字データの照合は文字データを持つ S1 が行う"""
+def _object_schema(properties: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
+def _fits_schema(value: Any, schema: dict[str, Any]) -> bool:
+    kind = schema["type"]
+    if kind == "object":
+        return isinstance(value, dict) and all(key in value and _fits_schema(value[key], schema["properties"][key])
+                                               for key in schema["required"])
+    if kind == "array":
+        return (isinstance(value, list) and schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value))
+                and all(_fits_schema(item, schema["items"]) for item in value))
+    if kind == "boolean":
+        return type(value) is bool
+    if kind == ["string", "null"] and value is None:
+        return True
+    return isinstance(value, str) and ("enum" not in schema or value in schema["enum"])
+
+
+LITERAL_FIELDS = {"Q2": "図名の文字", "Q11": "図名の文字"}   # 「見えたとおり」の欄（Q11 は元の型 Q2 の欄）
+
+
+def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) -> str | None:
+    """after.json ① 形の検査（JSON の形・欄が全部あるか・choice は選択肢の中か・「見えたとおり」の欄は切り出しの文字データ
+    〈literal＝S1 の literal_target。あれば〉と一字一句合うか）。通れば None、通らなければ理由（監査 T-V2-S0c-A 6）。
+    判断する役が「不明」で図名を書かない答えは字面を照らさない（読めないと答えた事を形の壊れとしない）"""
     schema = _schema(qid)
+    if qid in ("Q13", "Q15"):
+        return None if _fits_schema(answer, schema) else "答えの欄または選択肢が型と違う"
     if not isinstance(answer, dict):
         return "答えが JSON の物（辞書）でない"
     for key in schema["required"]:
@@ -104,8 +149,20 @@ def shape_problem(qid: str, answer: Any) -> str | None:
             if not isinstance(value, list):
                 return f"欄「{key}」が並びでない"
             for item in value:
-                if not isinstance(item, dict) or any(not isinstance(item.get(k), str) for k in rule["items"]["required"]):
+                if not isinstance(item, dict):
                     return f"欄「{key}」の 1 件に欄が欠ける"
+                for k in rule["items"]["required"]:
+                    sub, got = rule["items"]["properties"][k], item.get(k)
+                    if sub["type"] == "string" and not isinstance(got, str):
+                        return f"欄「{key}」の 1 件に欄が欠ける"
+                    if sub["type"] == "array" and not (isinstance(got, list) and all(isinstance(v, str) for v in got)
+                                                       and sub.get("minItems", 0) <= len(got) <= sub.get("maxItems", len(got))):
+                        return f"欄「{key}」の 1 件の欄「{k}」の並びの形が違う"
+    field = LITERAL_FIELDS.get(qid)
+    said = str(answer.get(field) or "").strip() if field else ""
+    if literal and field and not (answer.get("役目") == "不明" and not said) and not literal_match(said, literal):
+        how = "一字一句" if literal.get("一字一句") else "整形しても"
+        return f"欄「{field}」の「{said}」が{literal.get('相手') or '文字データ'}「{literal['文字']}」と{how}合わない"
     return None
 
 
@@ -169,18 +226,21 @@ class AiLedger:
                 "呼ばなかった問い": sum(1 for c in self.calls if c.get("呼ばなかった"))}
 
     async def ask(self, service: Any, qid: str, page: int | None, image: bytes | None, system: str, user: str,
-                  use_pro: bool, number: str | None = None, origin: str | None = None) -> dict[str, Any] | None:
-        """1 問を送る。形の壊れた答えは別の 1 本に同じ問いを 1 回だけ投げ直す（after.json ②）。
-        止めている時・失敗の時・2 本とも壊れた時は None（理由は試行ごとに calls に残る）"""
+                  use_pro: bool, number: str | None = None, origin: str | None = None,
+                  literal: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """1 問を送る。形の壊れた答え（字面が切り出しの文字と合わない答えを含む・literal）は別の 1 本に同じ問いを
+        1 回だけ投げ直す（after.json ①②・同じ問いに通算 1 回）。止めている時・失敗の時・2 本とも壊れた時は None
+        （理由は試行ごとに calls に残る）"""
         for attempt in (1, 2):
             answer, retry = await self._ask_once(service, qid, page, image, system, user, use_pro,
-                                                 {"番号": number, "試行": attempt, "元の型": origin})
+                                                 {"番号": number, "試行": attempt, "元の型": origin}, literal)
             if answer is not None or not retry:
                 return answer
         return None
 
     async def _ask_once(self, service: Any, qid: str, page: int | None, image: bytes | None, system: str, user: str,
-                        use_pro: bool, tags: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+                        use_pro: bool, tags: dict[str, Any],
+                        literal: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, bool]:
         """戻り値 (答え, 形が壊れたので問い直すか)"""
         entry: dict[str, Any] = {"型": qid, "頁": page, **{k: v for k, v in tags.items() if v is not None}, "成功": False}
         if self.stopped:
@@ -203,7 +263,7 @@ class AiLedger:
             self.calls.append(entry)
             return None, (result or {}).get("error_code") in SHAPE_ERRORS
         answer = {k: v for k, v in result.items() if k not in ("success", "raw_response", "model_used", "model_fallback")}
-        problem = shape_problem(qid, answer)
+        problem = shape_problem(qid, answer, literal)
         if problem:   # 送れたが形が壊れた答え（失敗に数える・答えは捨てずに台帳へ）
             self.failures_in_row += 1
             entry.update({"理由": f"形の検査が通らない: {problem}", "壊れた答え": answer})
@@ -293,17 +353,19 @@ def make_judge(service: Any, ledger: AiLedger, render: Callable[[int], Image.Ima
             "答えは JSON で {\"役目\": 選択肢の 1 つ, \"図名の文字\": 見えたとおりの図名, \"根拠\": 位置（px）を含む 1 文}。",
         ])
         answer = _run(ledger.ask(service, qid, page, image, system, user, use_pro, number=request.get("番号"),
-                                 origin="Q2" if qid == "Q11" else None))
+                                 origin="Q2" if qid == "Q11" else None, literal=request.get("照らす文字")))
         if answer is None:
             return {"役目": "不明", "図名の文字": "", "根拠": f"AI の答えが得られない（{ledger.calls[-1].get('理由')}）"}
         return answer
 
+    judge.checks_shape = True   # ① ② は台帳の中で済ませる（頁は形の問い直しを重ねない・監査 T-V2-S0c-A 6）
     return judge
 
 
 def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役目",
-                  use_pro: bool = True) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """S1 の 1-7 の reviewer（Q12）。表と門の数を文字だけで送る（画像は見せない）"""
+                  use_pro: bool = True, row_label: str = "1 行 1 頁") -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """S1 の 1-7 の reviewer（Q12）。表と門の数を文字だけで送る（画像は見せない）。S0 の 0-門 は
+    stage_name="受付と実寸化"・row_label="1 行 1 図"（s0_intake.exit_gate が同じ型の request を渡す）"""
     q = spec("Q12")
     system = system_prompt("審査役")
     prompt = q["prompt"].replace("{段の名前}", stage_name)
@@ -314,7 +376,7 @@ def make_reviewer(service: Any, ledger: AiLedger, stage_name: str = "頁の役�
     def reviewer(request: dict[str, Any]) -> dict[str, Any]:
         user = "\n".join([
             body,
-            "表（1 行 1 頁）:",
+            f"表（{row_label}）:",
             json.dumps(request.get("表") or [], ensure_ascii=False),
             "出口の門の数:",
             json.dumps(request.get("門の数") or {}, ensure_ascii=False),

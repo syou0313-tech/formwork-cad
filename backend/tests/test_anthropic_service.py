@@ -42,9 +42,10 @@ def transport(monkeypatch):
 
 
 def test_output_limit_is_the_model_maximum():
-    # 2026-11-12: 使っているモデル（claude-fable-5-1）の出力の最大は 128,000（提供元の Models API で確かめた）。
-    # 65,536 では、伏図 1 枚（70 部材前後）の読取が答えの長さによって上限に達して失敗した
-    assert settings.ANTHROPIC_MODEL_PRO == "claude-fable-5-1"
+    # 2026-11-12: 使っていたモデル（claude-fable-5-1）の出力の最大は 128,000（提供元の Models API で確かめた）。
+    # 65,536 では、伏図 1 枚（70 部材前後）の読取が答えの長さによって上限に達して失敗した。
+    # 2026-12-01（板 T-M1・翔さんの決定）: 読む AI を claude-fable-5-2 に替えた。5.2 の出力の最大も 128K（公式の文書）
+    assert settings.ANTHROPIC_MODEL_PRO == "claude-fable-5-2"
     assert settings.ANTHROPIC_MAX_OUTPUT_TOKENS == 128000
 
 

@@ -37,13 +37,13 @@ def response(body=None):
 class LocalTrialPolicyTests(unittest.TestCase):
     def test_costs_match_independent_integer_arithmetic(self):
         # Expected values written directly, not obtained from production helpers.
-        for count, total in ((1, "22.83968"), (2, "45.67936"), (3, "68.51904"), (4, "91.35872")):
+        for count, total in ((1, "18.67584"), (2, "37.35168"), (3, "56.02752"), (4, "74.70336")):
             with self.subTest(count=count):
                 policy = build_trial_policy(count)
                 self.assertEqual(policy["total_limit_usd"], total)
-                self.assertEqual(policy["per_region_limit_usd"], "22.83968")
+                self.assertEqual(policy["per_region_limit_usd"], "18.67584")
                 self.assertEqual([s["per_attempt_limit_usd"] for s in policy["stages"]],
-                                 ["10.4096", "10.4096", "2.02048"])
+                                 ["8.32768", "8.32768", "2.02048"])
                 self.assertEqual(policy["maximum_attempts"], count * 3)
                 self.assertIsNone(policy["actual_cost_estimate_usd"])
                 self.assertIsNone(policy["invoice_total_limit"])
@@ -66,7 +66,7 @@ class LocalTrialPolicyTests(unittest.TestCase):
             lambda p: p.update(extra=True),
             lambda p: p["image"].update(max_width=10000),
             lambda p: p["stages"][0].update(max_input_tokens=16384),
-            lambda p: p["stages"][0].update(model="claude-fable-5-2"),
+            lambda p: p["stages"][0].update(model="claude-fable-5-1"),
             lambda p: p["evidence"].update(valid_until="2099-01-01T00:00:00+00:00"),
         ):
             changed = deepcopy(original)
@@ -94,7 +94,7 @@ class LocalTrialPolicyTests(unittest.TestCase):
                     for stage in ("extract", "independent_reread", "classify")]
         self.assertEqual([p["max_tokens"] for p in payloads], [8192, 8192, 2048])
         self.assertEqual([p["model"] for p in payloads],
-                         ["claude-fable-5-1", "claude-fable-5-1", "claude-sonnet-5-5"])
+                         ["claude-fable-5-2", "claude-fable-5-2", "claude-sonnet-5-5"])
         for payload in payloads:
             self.assertEqual(set(payload), {"model", "max_tokens", "system", "stream", "service_tier",
                 "inference_geo", "thinking", "output_config", "messages"})
