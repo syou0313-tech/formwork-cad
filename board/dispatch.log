@@ -155,3 +155,6 @@
 2026-12-01 20:48:38 ASSIGN T-V2-WIRE → formwork-ahead1（04-T-V2-WIRE.md）優先 P1
 2026-12-01 20:48:38 ASSIGN T-V2-P11 → formwork-v2prep（06-T-V2-P11.md）優先 P0
 2026-12-01 20:53:04 DONE T-V2-WIRE（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-WIRE.md／枝 codex/ahead1 の先端 693763c9a
+2026-12-01 21:00:03 DONE T-V2-S6（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S6.md／枝 feat/wall-bands の先端 8e4ea373f／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S6 → T-V2-S6 は済: commit・測定・門＝進める・設計書 v2.66・S6 の手 16 個・前の監査の指摘への答えが全部そろっている
+2026-12-01 21:00:03 ASSIGN T-V2-S6-A → formwork-audit（07-T-V2-S6-A.md）優先 P0
+2026-12-01 21:00:03 ASSIGN T-V2-AIPORT1 → formwork-sol（10-T-V2-AIPORT1.md）優先 P0
