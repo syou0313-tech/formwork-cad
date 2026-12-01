@@ -4925,7 +4925,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C9",
-   "status": "assigned",
+   "status": "done",
    "order": 0.71,
    "deps": [
     "T-V2-C8"
@@ -4949,7 +4949,9 @@
    ],
    "added": "2026-12-02 0 時台 ホームの会話（並べて作る・後ろの段の入口を先回りで）",
    "queue_file": "18-T-V2-C9.md",
-   "assigned_at": "2026-12-02 02:01:24"
+   "assigned_at": "2026-12-02 02:01:24",
+   "done_at": "2026-12-02 02:24:05",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C9.md／枝 codex/ahead1 の先端 89d267543／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-C9 → commit 89d267543 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 931 passed, 40 xfailed, 1 warning in 16.75s"
   },
   {
    "lane": "formwork-ahead1",
@@ -5162,7 +5164,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C8F",
-   "status": "ready",
+   "status": "assigned",
    "order": 0.715,
    "deps": [
     "T-V2-C8-A"
@@ -5182,7 +5184,9 @@
     "backend/tests/test_harness_v2_*.py（自分の枝だけにある試験）",
     "docs/verification/harness-v2-c8/**"
    ],
-   "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口の監査の直し）"
+   "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口の監査の直し）",
+   "queue_file": "19-T-V2-C8F.md",
+   "assigned_at": "2026-12-02 02:24:05"
   },
   {
    "lane": "formwork-audit",
@@ -5193,7 +5197,7 @@
    "branch": "codex/audit",
    "files": [],
    "id": "T-V2-C9-A",
-   "status": "ready",
+   "status": "assigned",
    "order": 0.82,
    "deps": [
     "T-V2-C9"
@@ -5210,7 +5214,9 @@
    "done_criteria": "報告の 1 行目に判定があり、直す の指摘の件数が判定の件数と同じで、全部にファイル:行と設計書の手の番号（か D 番号）と根拠が付いている",
    "verify": "板の確かめ auditv2: 報告の 1 行目に判定・直す の件数が合う・全部の指摘にファイル:行と手の番号（か D 番号）と根拠",
    "check": "bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-C9-A",
-   "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口を、取り込みの前に監査して先回りが直す＝作り役の順番を増やさない）"
+   "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口を、取り込みの前に監査して先回りが直す＝作り役の順番を増やさない）",
+   "queue_file": "11-T-V2-C9-A.md",
+   "assigned_at": "2026-12-02 02:24:05"
   },
   {
    "lane": "formwork-ahead1",
