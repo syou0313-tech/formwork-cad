@@ -31,7 +31,8 @@ def test_4_0_foundation_precedes_parallel_floors_and_each_floor_obeys_category_g
             parallel.wait(timeout=4)
         return {"状態": "待ち" if floor == "1階" and part == "梁" else "済"}
 
-    done = stage.run_floors([{"床の階": f} for f in ("2階", "基礎", "1階")], read)
+    done = stage.run_floors([{"床の階": f} for f in ("2階", "基礎", "1階")], read,
+                           continuation=lambda *args: {"状態": "済"}, category_review=lambda *args: {"状態": "済"})
     assert [r["区分"] for r in done[1]["区分別"]] == ["柱", "梁"]
     assert [r["区分"] for r in done[2]["区分別"]] == list(stage.CATEGORIES)
 
@@ -270,7 +271,8 @@ def test_wrong_human_answer_shape_stays_open():
 
 def test_waiting_foundation_holds_its_dependent_floor_and_allows_other_floors():
     reported = stage.run_floors([{"床の階": floor} for floor in ("基礎", "1階", "2階")],
-                               lambda _, part: {"状態": "待ち" if part == "基礎" else "済"})
+                               lambda _, part: {"状態": "待ち" if part == "基礎" else "済"},
+                               continuation=lambda *args: {"状態": "済"}, category_review=lambda *args: {"状態": "済"})
     assert reported[1]["待ち"] and not reported[1]["区分別"]
     assert reported[2]["区分別"][-1]["区分"] == "その他"
 

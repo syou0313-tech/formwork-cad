@@ -205,6 +205,7 @@ def test_5_5_and_gate_keep_missing_beams_and_distinguish_bad_upstream():
 
 def test_5_1_reads_confirmed_fill_legend_before_nearby_label():
     args = foundation_plan()
+    args[-1][1].words.pop(0)
     points = [(10, 39), (30, 39), (30, 61), (10, 61)]
     args[-1][1].fills = [((10, 39, 30, 61), "gray", points)]
     legend = {

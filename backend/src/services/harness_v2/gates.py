@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from graphlib import TopologicalSorter
 from typing import Any, Iterable
 
 GO = "進める"
@@ -97,7 +98,7 @@ def management_question(number: str, stage: str, target: str, gate: dict[str, An
             "入力の型": "I6", "受ける形": {"選んだ": list(I6_CHOICES), "理由": "空は受けない（直す時は、どこを直すか）"}}
 
 
-def accept_management(gate, previous_gate, answers, *, records=(), facts=()):
+def accept_management(gate, previous_gate, answers, *, records=(), facts=(), remeasure=None):
     """再測定した門と以前の門を照合し、管理の回答の履歴を返す。"""
     current = gate.get("管理の問い")
     prior = (previous_gate or {}).get("管理の問い")
@@ -118,7 +119,8 @@ def accept_management(gate, previous_gate, answers, *, records=(), facts=()):
         return None
     causes = (previous_gate or gate)["上流がずれる原因"]
     refs = {r["番号"]: r for r in records}
-    links = {f["行"] for f in facts if f.get("行")}
+    identified = tuple((previous_gate or gate).get("原因の記録") or ())
+    links = {f["行"] for f in facts if f.get("行")} | set(identified)
     if not links:
         stage = str(source.get("段", ""))
         links = {n for n in refs if n.endswith("-gate") and n < f"{stage}-gate"}
@@ -131,10 +133,36 @@ def accept_management(gate, previous_gate, answers, *, records=(), facts=()):
     order = sorted({refs[n]["段"] for n in affected if n in refs and refs[n].get("段")},
                    key=lambda name: int(name[1:]) if name[1:].isdigit() else 99)
     approved = answer["選んだ"] == "このままでよい"
+    measurement = gate
+    if identified and not approved and remeasure and order:
+        measurement = remeasure(order[0], identified)
+    waiting = bool(current) or bool(identified and not approved and (
+        remeasure is None or measurement.get("門") not in (GO, PROVISIONAL)
+    ))
     question.update({"答え": answer, "状態": ("確認済み・値は保留" if approved else "直す待ち") if current else "閉じた",
-                     "再測定の門": gate["門"], "流し直す原因": causes,
+                     "再測定の門": measurement["門"], "流し直す原因": causes,
                      "原因の記録": sorted(affected), "流し直す最初の段": order[0] if order and not approved else None})
+    if waiting and not approved:
+        question["状態"] = "直す待ち"
     return question
+
+
+def recalculate_dependents(records, changed, recalculate):
+    """値を差し替えた後、依存する行だけを根拠から順に計算し直す。"""
+    by_id = {row["番号"]: row for row in records}
+    changed_by_id = {row["番号"]: row for row in changed}
+    by_id.update(changed_by_id)
+    graph = TopologicalSorter({
+        n: [d for d in row.get("頼った値", ()) if d in by_id]
+        for n, row in by_id.items()
+    })
+    affected = set(changed_by_id)
+    for number in graph.static_order():
+        row = by_id[number]
+        if number not in changed_by_id and affected.intersection(row.get("頼った値", ())):
+            by_id[number] = recalculate(row, by_id)
+            affected.add(number)
+    return list(by_id.values())
 
 
 def internal_report(records):

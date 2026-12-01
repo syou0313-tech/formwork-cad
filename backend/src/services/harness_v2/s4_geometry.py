@@ -110,10 +110,12 @@ def _pairs(segments, max_width, min_overlap, rejected=None):
                 reason = ("探索する幅の上限を超えた" if width > max_width
                           else "長手方向の重なりが不足" if overlap < min_overlap * min(b - a, d - c) else None)
                 if comparable and reason and rejected is not None:
-                    data = rejected.setdefault(src, {"件数": 0, "最初の相手": other, "幅_mm": width,
-                                                     "重なり_mm": overlap, "理由": reason})
+                    data = rejected.setdefault(src, {"件数": 0, "候補": [], "幅の上限_mm": max_width,
+                                                     "必要な重なりの割合": min_overlap, "幅_mm": width,
+                                                     "最初の相手": other, "重なり_mm": overlap, "理由": reason})
                     data["件数"] += 1
-                if width > max_width:
+                    data["候補"].append({"相手": other, "幅_mm": width, "重なり_mm": overlap, "理由": reason})
+                if width > max_width and rejected is None:
                     break
                 if not comparable or reason:
                     continue

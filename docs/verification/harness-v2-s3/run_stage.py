@@ -98,6 +98,7 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
                 "図の土台",
                 "範囲",
                 "部材の工区",
+                "支えの凡例",
             )
         }
         forwarded["高さ"] = result["高さ"]["棟"]
