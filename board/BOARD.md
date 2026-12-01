@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-02 00:40:04　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
+最終確認: 2026-12-02 00:45:05　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: empty・formwork-guard: halt・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
@@ -66,7 +66,7 @@
 | T-V2-FLOW2B | P0 | formwork-sol | assigned | 上流から順に 2 の 2 回目: リスト — 読まれていない表を読み、階ごとの断面を分け、通り芯の名前を部材の符号から外す | T-V2-FLOW3 | ― |  |
 | T-V2-AIPORT1-A | P0 | formwork-audit | done | 監査役（Codex）: AI を呼ぶ口と答えの受け取り（T-V2-AIPORT1・T-V2-REALFIX1 で作ったコード）を設計書と照らして読む | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-AIPORT1-A.md／枝 codex/audit の先端 |
 | T-V2-S5-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S5 で作ったコードを設計書と照らして読む | T-V2-S5 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S5-A.md／枝 codex/audit の先端 ad65 |
-| T-V2-FLOW4 | P0 | formwork-sol | ready | 上流から順に 4: 符号（S4）— 符号を梁の線の対に結び、決まらない物は設計書の形で束ねて次の段へ渡す | T-V2-FLOW2B | ― |  |
+| T-V2-FLOW4 | P0 | formwork-sol | ready | 上流から順に 4: 符号（S4）— 破線の線片を 1 本につないでから、符号を梁の線の対に結び、決まらない物は設計書の形で束ねて次の段へ渡す | T-V2-FLOW2B | ― |  |
 | T-V2-FLOW5 | P0 | formwork-sol | ready | 上流から順に 5: 支え（S5）— 線と符号が決まった梁の両端に支えが付くようにする | T-V2-FLOW4 | ― |  |
 | T-V2-S6 | P0 | formwork-sol | done | 読取のハーネス v2: S6 部材の形（梁 → 床 → 壁） | T-V2-S5, T-V2-S5-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S6.md／枝 feat/wall-bands の先端 8e4e |
 | T-CLEAN1 | P0 | formwork-sol | done | 毎回読まれる AGENTS.md と HANDOFF.md の現在地を v2 に合わせる（古い情報で動かないように） | T-V2-S2 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-CLEAN1.md／枝 feat/wall-bands の先端 1a9 |
