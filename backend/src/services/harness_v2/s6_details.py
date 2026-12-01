@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter, defaultdict
 
 from . import ai_roles
@@ -27,11 +28,11 @@ JOINERY_NAMES = {
     "ガラリ": "換気口・ガラリ・点検口などの小さな開口", "点検口": "換気口・ガラリ・点検口などの小さな開口",
 }
 GROUND_SLOPE_LIMIT = 0.3
-STAIR_TAG = re.compile(r"\bST[ -]?\d+[A-Z]?\b")
+STAIR_TAG = re.compile(r"(?<![A-Z0-9])ST[ -]?\d+[A-Z]?(?![A-Z0-9])")
 
 
 def stair_dimensions(text):
-    raw = tables.s1.norm(text)
+    raw = unicodedata.normalize("NFKC", text)
     patterns = {
         "段数": r"(?:段数\s*[:=]?\s*(\d+)|(\d+)\s*段)",
         "踏面_mm": r"踏面\s*[:=]?\s*(\d+(?:\.\d+)?)",
@@ -52,6 +53,16 @@ def _table_header(table):
     return {"記号", "幅", "高さ", "個数"} <= kinds
 
 
+def joinery_number(text, *, count=False):
+    whole = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
+    expression = whole + (r"(?:個|本)?" if count else r"(?:\.\d+)?(?:MM)?")
+    normalized = tables._norm(text)
+    if not re.fullmatch(expression, normalized):
+        return None
+    number = float(re.sub(r"(?:個|本|MM)$", "", normalized).replace(",", ""))
+    return number if math.isfinite(number) and number > 0 else None
+
+
 def joinery_table(raw, bounds=None):
     """建具表の升目と姿図の位置を保存し、幅・高さの文字をそのまま残す。"""
     result = []
@@ -70,7 +81,8 @@ def joinery_table(raw, bounds=None):
                 symbol = tables._norm(raw_symbol)
                 if not JOINERY_SYMBOL.fullmatch(symbol):
                     continue
-                width, height, count = (tables._number(cells[key].text) for key in ("幅", "高さ", "個数"))
+                width, height, count = (joinery_number(cells[key].text, count=key == "個数")
+                                        for key in ("幅", "高さ", "個数"))
                 bounds = geometry.planar.box_of([p for cell in cells.values() for p in geometry.planar.corners(cell.bbox_pt)])
                 result.append({
                     "記号": symbol, "記号の原文": raw_symbol,

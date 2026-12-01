@@ -305,3 +305,14 @@ def test_stair_detail_text_keeps_only_explicit_dimension_labels():
     dimensions = details.stair_dimensions("階段 ST1 13段 踏面 280 蹴上170 階段幅1200")
     assert dimensions == {"段数": 13, "踏面_mm": 280, "蹴上_mm": 170, "幅_mm": 1200}
     assert details.stair_dimensions("ST1 280 170 1200") == {}
+
+
+def test_image_only_joinery_table_can_be_entered_by_a_person():
+    info = {"頁": "JT", "頁番号": 2, "bbox_紙pt": [0, 0, 50, 40]}
+    submitted = {"Q-S6-joinery-unread-1": {"升目": [{"記号": "AW1", "名称": "窓", "幅": "1,000",
+                                                               "高さ": "900", "個数": "2"}]}}
+    rows, questions, missing = stage._enter_joinery_tables([info], submitted)
+    assert not missing
+    assert questions[0]["状態"] == "閉じた"
+    assert rows[0]["幅_mm"] == 1000 and rows[0]["幅の原文"] == "1,000"
+    assert rows[0]["出どころ"] == "人"
