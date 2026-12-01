@@ -225,7 +225,7 @@ def _has_heading(table):
     )
 
 
-def _aligned_table(words):
+def _aligned_table(words, has_heading=_has_heading):
     """行・列の中心または左端がそろう場合に、罫線で決められなかった表を復元する。"""
     if not words:
         return None
@@ -267,13 +267,13 @@ def _aligned_table(words):
         if ys != sorted(ys):
             continue
         table = _make_table(xs, ys, words)
-        if _has_heading(table):
+        if has_heading(table):
             return table
     return None
 
 
 def find_tables(
-    raw: s0.PageRaw, bounds: Box | None = None, *, problems: list[Box] | None = None
+    raw: s0.PageRaw, bounds: Box | None = None, *, problems: list[Box] | None = None, has_heading=_has_heading
 ) -> list[Table]:
     """3-1。閉じた罫線を優先し、升目を決められない候補表の範囲は problems に返す。"""
     horizontal, vertical = _rails(raw)
@@ -305,13 +305,13 @@ def find_tables(
             if enough_marks and closed and not extends
             else None
         )
-        if table and _has_heading(table):
+        if table and has_heading(table):
             tables.append(table)
         elif any(_HEADINGS.get(_norm(w["text"])) in ("符号", "階") for w in cropped):
             unresolved.append((ink, cropped))
 
     for box, words_in_box in unresolved:
-        aligned = _aligned_table(words_in_box)
+        aligned = _aligned_table(words_in_box, has_heading)
         if aligned:
             tables.append(aligned)
         elif problems is not None and box not in problems:
@@ -319,7 +319,7 @@ def find_tables(
     occupied = [t.bbox_pt for t in tables] + [box for box, _ in unresolved]
     remaining = [w for w in words if not any(_inside(box, *_centre(w)) for box in occupied)]
     while remaining:
-        aligned = _aligned_table(remaining)
+        aligned = _aligned_table(remaining, has_heading)
         if not aligned:
             if problems is not None and occupied and (bounds or (0, 0, *raw.size)) not in problems:
                 for word in remaining:
