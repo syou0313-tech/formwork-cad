@@ -133,6 +133,46 @@ def test_dimension_pairs_read_the_scale_both_directions():
         assert pair["mm_per_pt"] == pytest.approx(100 * PT_MM, rel=0.002)
 
 
+def test_dimension_stop_circles_take_precedence_over_interior_crossings():
+    raw = s0.PageRaw(page=1, size=(60, 70))
+    raw.words = [{"text": "1000", "bbox": [17, 18, 23, 20], "dir": "h", "size": 2}]
+    raw.segments = [(10, 20, 30, 20, 0.06, False, "#000"),
+                    (16, 17, 16, 23, 0.06, False, "#000"), (24, 17, 24, 23, 0.06, False, "#000")]
+    for x in (10, 30):
+        points = [(x - 0.2, 20), (x, 19.8), (x + 0.2, 20), (x, 20.2)]
+        raw.curves.extend((p, p, q, q, 0.06, False, "#000") for p, q in zip(points, points[1:] + points[:1]))
+    pairs = s0.dimension_pairs(raw)
+    assert [pair["span_pt"] for pair in pairs] == [20]
+    assert pairs[0]["端の出どころ"] == "寸法線の両端の丸"
+
+
+def test_polygon_stop_centers_recover_trimmed_dimension_line_ends():
+    raw = s0.PageRaw(page=1, size=(60, 70))
+    raw.words = [{"text": "1000", "bbox": [17, 18, 23, 20], "dir": "h", "size": 2}]
+    raw.segments = [(10.8, 20, 29.2, 20, 0.2, False, "#000"),
+                    (16, 17, 16, 23, 0.2, False, "#000"), (24, 17, 24, 23, 0.2, False, "#000")]
+    for x in (10, 30):
+        ring = [(x + dx, 20 + dy) for dx, dy in
+                ((-0.4, 0), (-0.3, -0.3), (0, -0.4), (0.3, -0.3),
+                 (0.4, 0), (0.3, 0.3), (0, 0.4), (-0.3, 0.3))]
+        raw.segments.extend((*a, *b, 0.2, False, "#000") for a, b in zip(ring, ring[1:] + ring[:1]))
+    pairs = s0.dimension_pairs(raw)
+    assert [pair["span_pt"] for pair in pairs] == [20]
+    assert pairs[0]["端の出どころ"] == "寸法線の両端の丸"
+
+
+def test_marked_dimension_number_is_not_attached_to_another_intervals_long_span():
+    raw = s0.PageRaw(page=1, size=(115, 45))
+    raw.words = [{"text": "1000", "bbox": [17, 18, 23, 20], "dir": "h", "size": 2}]
+    for left, right, y in [(10, 100, 20), (10, 30, 21)]:
+        raw.segments.append((left, y, right, y, 0.06, False, "#000"))
+        for x in (left, right):
+            points = [(x - 0.2, y), (x, y - 0.2), (x + 0.2, y), (x, y + 0.2)]
+            raw.curves.extend((p, p, q, q, 0.06, False, "#000") for p, q in zip(points, points[1:] + points[:1]))
+    pairs = s0.dimension_pairs(raw)
+    assert [pair["span_pt"] for pair in pairs] == [20]
+
+
 def test_tick_drawn_as_two_lines_is_one_mark():
     """1 つの印が 2 本の線で描かれ、寸法線と 2 か所で交わる形（岐阜の伏図）。間の中ほどを印にする"""
     raw = s0.PageRaw(page=1, size=(1191.0, 842.0))
@@ -212,6 +252,65 @@ def test_check_actual_marks_and_back_to_question():
     assert marked["marks"][0]["value"] == 2000
     back = s0.check_actual(good[:1] + _pairs([(2000, 25.0), (1000, 40.0)]), k)
     assert back["back_to_question"]
+
+
+@pytest.mark.parametrize(
+    ("grid_count", "bad_count", "bad_grid", "result"),
+    [(3, 3, False, "印"), (2, 3, False, "保留"), (3, 3, True, "保留"),
+     (3, 4, False, "戻す"), (2, 2, False, "印")],
+)
+def test_actual_keeps_confirmed_grid_scale_only_when_minority_mismatches_are_off_grid(
+    grid_count, bad_count, bad_grid, result,
+):
+    k = 100.0
+    pairs = _pairs([(1000, 10.0)] * (8 - bad_count) + [(1300, 10.0)] * bad_count)
+    axes = []
+    for i, pair in enumerate(pairs):
+        pair["axis"] = "h"
+        pair["line"] = [i * 12, 0, i * 12 + 10, 0]
+        if i < grid_count or (bad_grid and i == len(pairs) - 1):
+            axes.extend([(i * 12, f"left-{i}"), (i * 12 + 10, f"right-{i}")])
+    check = s0.check_actual(pairs, k, grid_axes={"h": axes})
+    assert check["result"] == result
+    assert check["mismatched"] == len(check["合わない線"]) == bad_count
+    assert check["通り芯間の寸法"] == {"箇所": grid_count + int(bad_grid), "不一致": int(bad_grid)}
+    if result == "印":
+        assert len(check["marks"]) == bad_count
+        assert all(mark["採る値_mm"] == 1300 and mark["検算の手"] == "9-1" for mark in check["marks"])
+        assert all(mark["actual_mm"] == 1000 for mark in check["marks"])
+
+
+def test_stacked_copies_of_a_grid_dimension_do_not_count_as_three_intervals():
+    pairs = [
+        {**p, "axis": "h", "line": [0, i, 10, i], "grid": True}
+        for i, p in enumerate(_pairs([(1000, 10.0)] * 5))
+    ]
+    check = s0.check_actual(pairs + _pairs([(1300, 10.0)] * 3), 100,
+                            grid_axes={"h": [(0, "X1"), (10, "X2")]})
+    assert check["result"] == "保留"
+    assert check["通り芯間の寸法"]["箇所"] == 1
+
+
+def test_remote_number_matched_by_the_fallback_is_not_grid_evidence():
+    pairs = [
+        {**p, "axis": "h", "line": [0, i, 10, i], "text_bbox": [2, i - 1, 8, i]}
+        for i, p in enumerate(_pairs([(1000, 10.0), (1300, 10.0)]))
+    ]
+    pairs[1]["text_bbox"] = [2, -4, 8, -3]
+    check = s0.check_actual(pairs, 100, grid_axes={"h": [(0, "X1"), (10, "X2")]})
+    assert check["mismatched"] == 1
+    assert check["通り芯間の寸法"] == {"箇所": 1, "不一致": 0}
+
+
+@pytest.mark.parametrize(("box", "bad_grid"), [([8, 0, 9, 1], 0), ([4, 0, 6, 1], 1)])
+def test_grid_marks_keep_uncentered_duplicate_as_a_local_mismatch(box, bad_grid):
+    matching, other = _pairs([(1000, 10.0), (1300, 10.0)])
+    matching.update({"axis": "h", "text_bbox": [4, -1, 6, 0]})
+    other.update({"axis": "h", "line": [0, 1, 10, 1], "text_bbox": box})
+    check = s0.check_actual([matching, other], 100, grid_axes={"h": [(0, "X1"), (10, "X2")]})
+    assert check["mismatched"] == 1
+    assert check["通り芯間の寸法"] == {"箇所": 1, "不一致": bad_grid}
+    assert s0.check_actual([other], 100, grid_axes={"h": [(0, "X1"), (10, "X2")]})["通り芯間の寸法"]["不一致"] == 1
 
 
 def test_to_actual_converts_inside_the_figure_only():

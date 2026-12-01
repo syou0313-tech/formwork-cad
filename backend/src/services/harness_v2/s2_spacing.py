@@ -62,6 +62,26 @@ def dimension_on(pairs: list[dict[str, Any]], key: str, at_a: float, at_b: float
             and abs(_ends(p)[0] - lo) <= END_TOL_PT and abs(_ends(p)[1] - hi) <= END_TOL_PT]
 
 
+def confirmed_grid_axes(grids_result):
+    """0-7 の再検算に、各方向の名前と位置が確定した通り芯だけを渡す。"""
+    return {axis: [(g["位置_pt"], g["番号"]) for g in _ordered(grids_result, key)
+                   if g["状態"] == "確定" and g["名前"]]
+            for key, axis in AXES.items()}
+
+
+def actual_record(figure, actual, page_label, *, why, depends):
+    number = figure["number"]
+    axes = sorted({axis for interval in actual["通り芯間の根拠"] for axis in interval})
+    return grid.record(
+        f"{number}-actual-2-4b", f"図 {number} の実寸化の再検算",
+        {"線": len(figure["data"].get("lines") or []), "文字": len(figure["data"].get("texts") or []),
+         "0-7": actual["result"], s0.ACTUAL_MARK_REASON: actual["marks"],
+         "保留の寸法線": actual["保留"], "検算": actual},
+        "確定", "線+文字", ["D1", "D19", "D23"], why, page_label,
+        check="通った", depends=[*depends, *axes], bbox_pt=figure.get("bbox_pt"), mm_per_pt=figure["mm_per_pt"],
+    )
+
+
 def read_spacings(figure: dict[str, Any], grids_result: dict[str, Any], page_label: str, *, answers=None) -> dict[str, Any]:
     """図 1 つの 2-4。grids_result は s2_grid.read_grids の戻り値。戻り値 {spacings, records, questions, summary}。
     spacings は隣り合う通り芯の間ごとに {番号, 向き, 左, 右, 間隔_pt, 値, 状態, 出どころ, 寸法の数字, 問い}。
@@ -357,9 +377,12 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
     depends += sorted({f"{p}-actual" for pair in pairs for p in pair.get("頼った図", [])}
                       | {f"{r['図']}-actual" for c in conflicts for r in c["読み"]})
 
-    def ask(reason: str) -> dict[str, Any]:
+    def ask(reason: str, actual=None) -> dict[str, Any]:
+        value = {"比の候補": candidates, "対": len(pairs), "図による競合": conflicts}
+        if actual is not None:
+            value["検算"] = actual
         records.append(grid.record(f"{number}-scale-2-4b", f"{label} の縮尺（後回しの決め直し）",
-                                   {"比の候補": candidates, "対": len(pairs), "図による競合": conflicts}, "不明", "線+文字", ["D67", "D2"],
+                                   value, "不明", "線+文字", ["D67", "D2"],
                                    reason, page_label, check="通らない", depends=depends,
                                    question=(figure.get("deferred") or {}).get("組")))
         return {"結果": "人に聞く", "理由": reason, "候補": candidates, "records": records,
@@ -394,10 +417,10 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
         if require_raw:
             return ask("この図の元の紙面座標と所属が未取得なので実寸化を保留")
         pairs_for_check = figure.get("pairs") or s0.dimension_pairs(source)
-    actual = s0.check_actual(pairs_for_check, k)
+    actual = s0.check_actual(pairs_for_check, k, grid_axes=confirmed_grid_axes(grids_result))
     if actual["result"] in ("戻す", "保留"):
         return ask(f"1/{round(k / PT_MM)} で実寸化を確かめると（0-7）、寸法線 {actual['checked']} 本のうち"
-                   f" {actual['mismatched']} 本が数字と 20 mm より離れるため {actual['result']}")
+                   f" {actual['mismatched']} 本が数字と 20 mm より離れるため {actual['result']}", actual)
     # 決まった: 後回しを外して実寸化（0-7）をやり直す
     new = copy.deepcopy(figure)
     if raw is not None and page_truth is not None:
@@ -422,12 +445,7 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
                                {"mm_per_pt": round(k, 5), "頁の上の縮尺": f"1/{round(k / PT_MM)}", "決めた道": "2-4b",
                                 "対": len(pairs), "比の候補": candidates, "根拠の種類": road}, "確定", "線+文字", ["D67", "D2", "D19"],
                                reason, page_label, check="通った", depends=depends, mm_per_pt=k))
-    records.append(grid.record(f"{number}-actual-2-4b", f"{label} の実寸化（決め直した縮尺）",
-                               {"線": len(data.get("lines") or []), "文字": len(data.get("texts") or []),
-                                "0-7": actual["result"], "印を付けた寸法線": actual["marks"], "保留の寸法線": actual["保留"]},
-                               "確定", "線", ["D1", "D23", "D19"],
-                               how, page_label, check="通った",
-                               depends=[f"{number}-scale-2-4b"], mm_per_pt=k))
+    records.append(actual_record(new, actual, page_label, why=how, depends=[f"{number}-scale-2-4b"]))
     return {"結果": "決まった", "縮尺": f"1/{round(k / PT_MM)}", "mm_per_pt": round(k, 5), "figure": new,
             "理由": reason, "候補": candidates, "records": records, "棚": _shelf_after(shelf, f"1/{round(k / PT_MM)}", reason)}
 
@@ -463,15 +481,34 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
     peers = [f for f in linked.values() if f.get("部材の線の照合")]
     figures = {i["figure"]["number"]: i["figure"] for i in items}
     rechecks = set()
+    owned = None
     for item in items:
         figure = linked[item["figure"]["number"]]
         number = figure["number"]
         actual = figure.get("check") or {}
         if figure.get("state") == "確定" and actual.get("result") in ("保留", "戻す"):
+            if (raw is not None and page_truth is not None and grid.data_scale(figure)[2]
+                    and not (figure.get("分け方") or {}).get("保留") and not figure.get("所属の保留")):
+                if owned is None:
+                    evidence = s0.dimension_pairs(raw)
+                    owners = s0.page_owners(raw, page_truth, s0.dimension_points(evidence))
+                    owned = s0.owned_dimensions(evidence, owners)
+                pairs, held = owned
+                if pairs[number] and not held[number]:
+                    actual = s0.check_actual(pairs[number], figure["mm_per_pt"],
+                                             grid_axes=confirmed_grid_axes(item["grids"]))
+                    if actual["result"] in ("印", "合う"):
+                        prior = figure.get("実寸化の記録") or f"{number}-actual"
+                        new = {**figures[number], "check": actual, "実寸化の記録": f"{number}-actual-2-4b"}
+                        record = actual_record(new, actual, page_label, why="元の寸法線と確定した通り芯を照合した（0-7）",
+                                               depends=[prior, grid.scale_record(figure)])
+                        results[number] = {"結果": "決まった", "figure": new, "records": [record]}
+                        records.append(record)
+                        continue
             reason = (f"0-7 の寸法の検算で {actual.get('checked', '不明')} 本のうち "
                       f"{actual.get('mismatched', '不明')} 本が合わない。縮尺と寸法線を原図で確かめる")
             results[number] = {"結果": "人に聞く", "理由": reason, "候補": [f"1/{figure['scale_on_page']}"]
-                               if figure.get("scale_on_page") else [], "records": [], "棚": None}
+                               if figure.get("scale_on_page") else [], "records": [], "棚": None, "検算": actual}
             rechecks.add(number)
             continue
         if figure.get("state") == "確定" or not figure.get("deferred"):
@@ -504,7 +541,7 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
             q["実寸の再確認"] = True
             failed = grid.record(
                 f"{number}-scale-2-4b", "実寸化で合わなかった寸法線の問い",
-                {"0-7": figure["check"]}, "不明", "線+文字", ["D1", "D9", "D19"],
+                {"0-7": results[number]["検算"]}, "不明", "線+文字", ["D1", "D9", "D19"],
                 why, page_label, check="通らない",
                 depends=[figure.get("実寸化の記録") or f"{number}-actual"], bbox_pt=figure.get("bbox_pt"))
             results[number]["records"].append(failed)

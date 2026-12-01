@@ -41,6 +41,8 @@ _NAME = re.compile(r"^(?P<head>[A-Z]{0,3})(?P<num>\d{1,3})(?P<sub>[a-z]|['’′
 _LETTER = re.compile(r"^(?P<letter>[A-Z])(?P<sub>[a-z]|['’′]+)?$")
 DIRECTIONS = ("X", "Y", "斜め")
 GRID_KIND = "通り芯"
+UNNAMED_AT_DIMENSION = "端の丸が無い（寸法線の端が載る）"
+REJECT_GRID = "通り芯に使わない"
 INPUT_OF = {"2-1": "I3", "2-2": "I1", "2-3": "I4"}   # inputs.json の steps
 
 
@@ -301,6 +303,31 @@ def attach_marks(lines: list[dict[str, Any]], marks: list[dict[str, Any]]) -> No
             best[1]["丸"].append({"mark": mark, "end": best[2]})
 
 
+def _short_named_lines(raw, marks, lines):
+    """小径の丸の名前と端を共有する短い通り芯を、平行な描画線から分けて確かめる。"""
+    for mark in marks:
+        if not mark.get("小径") or not parse_name(mark["text"]):
+            continue
+        for axis, at, angle in (("X", mark["center"][0], 90.0), ("Y", mark["center"][1], 0.0)):
+            peers = [line for line in lines if line["向き"] == axis and abs(line["位置"] - at) <= s0.GRID_END_TOL_PT]
+            if any(mark["text"] == m["mark"]["text"] for line in peers for m in line["丸"]):
+                continue
+            i = int(axis == "Y")
+            nearby = [
+                ((s[i] + s[i + 2]) / 2, s) for s in raw.segments
+                if abs((s[i] + s[i + 2]) / 2 - at) <= s0.GRID_END_TOL_PT and _angle(s) == angle
+            ]
+            candidates = []
+            for core in _clusters(nearby, CORE_TOL_PT):
+                candidates.extend(chain_lines(s0.PageRaw(raw.page, raw.size, segments=core)))
+            attach_marks(candidates, [mark])
+            supported = [c for c in candidates if c["丸"]]
+            if supported:
+                chosen = min(supported, key=lambda c: abs(c["位置"] - at))
+                lines[:] = [line for line in lines if line not in peers or line["丸"]]
+                lines.append(chosen)
+
+
 def parse_name(text: Any) -> dict[str, Any] | None:
     """通り芯の名前の形（X1・XA7・Y12・X3a・X2'・A・B'）。並びの系（頭の文字）・番号・枝（a・'）"""
     t = _norm(text)
@@ -545,8 +572,10 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
     raw = figure_raw(figure)
     lines = chain_lines(raw)
     evidence = grid_evidence(figure, raw)
-    attach_marks(lines, [{"box": m["範囲_紙pt"], "center": m["中心_紙pt"], "text": m["文字"], "words": m["語数"]}
-                         for m in evidence["丸の候補"]])
+    marks = [{"box": m["範囲_紙pt"], "center": m["中心_紙pt"], "text": m["文字"], "words": m["語数"], "小径": m.get("小径")}
+             for m in evidence["丸の候補"]]
+    attach_marks(lines, [m for m in marks if not m["小径"]])
+    _short_named_lines(raw, marks, lines)
     dim_ends = _dimension_ends(raw)
     end_tol = s0.GRID_END_TOL_PT
     grids: list[dict[str, Any]] = []
@@ -616,7 +645,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
                                       "線", ["D9", "D16"], why, page_label, depends=[scale_record(figure)],
                                       check="未", question=q["番号"], bbox_pt=loc, mm_per_pt=k_real))
                 continue
-            grid["崩れ"] = "端の丸が無い（寸法線の端が載る）"
+            grid["崩れ"] = UNNAMED_AT_DIMENSION
         grids.append(grid)
     groups: dict[str, Any] = {}
     for direction in DIRECTIONS:
@@ -628,13 +657,16 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             parts = [(direction, sorted(members, key=_sort_key(direction)))]
         for key, ordered in parts:
             if ordered:
-                groups[key] = _group(key, ordered, figure, label, page_label, k, k_real, reader, records, questions, ai, summary, raw.words, answers)
+                group = _group(key, ordered, figure, label, page_label, k, k_real, reader, records, questions, ai, summary, raw.words, answers)
+                if group["通り芯"]:
+                    groups[key] = group
     order = {number_: i for i, number_ in enumerate(n for grp in groups.values() for n in grp["通り芯"])}
+    grids = [g for g in grids if not g.get("対象外")]
     grids.sort(key=lambda g: order.get(g.get("番号"), len(order)))
     for g in grids:
         g.pop("線", None)
     summary["通り芯"] = sum(1 for g in grids if g["状態"] == "確定")
-    summary["名前の無い通り芯"] = sum(1 for g in grids if g.get("崩れ") == "端の丸が無い（寸法線の端が載る）")
+    summary["名前の無い通り芯"] = sum(1 for g in grids if g.get("崩れ") == UNNAMED_AT_DIMENSION)
     summary["斜め"] = sum(1 for g in grids if g["向き"] == "斜め")
     summary["問い"] = len(questions)
     return {"grids": grids, "groups": groups, "records": records, "questions": questions, "ai": ai, "summary": summary}
@@ -649,12 +681,25 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
     first = sequence_check(names)
     answers = answers or {}
     for i, g in enumerate(ordered, 1):
-        qid = f"Q-{base}-{i}"
+        g["番号"] = f"{base}-{i}"
+        qid = f"Q-{g['番号']}"
         submitted = answers.get(qid)
+        if (g.get("崩れ") == UNNAMED_AT_DIMENSION and isinstance(submitted, dict)
+                and submitted.get("選んだ") == REJECT_GRID):
+            g["対象外"] = True
+            summary["通り芯にしない線"] += 1
+            why = "寸法線の端は載るが、通り芯に使わないと人が確認した"
+            q = question(qid, "2-1", label, "この線は通り芯ですか", why, [REJECT_GRID])
+            q.update({"状態": "閉じた", "答え": submitted, "図": [number], "頁": page_label})
+            questions.append(q)
+            records.append(record(g["番号"], "通り芯に使わない線", {"端_紙pt": g["線"]["端"]}, "確定", "人",
+                                  ["D4", "D9"], why, page_label, check="通った", depends=depends, question=qid))
+            continue
         if isinstance(submitted, dict) and (g.get("崩れ") or not g["名前"] or g["名前"] in first["重なり"]):
             name = _norm(submitted.get("文字") or submitted.get("選んだ"))
             if parse_name(name):
                 g.update({"名前": name, "出どころ": "人", "回答の問い": qid})
+    ordered = [g for g in ordered if not g.get("対象外")]
     step = next(iter(first["向き"].values()), None) if len(first["向き"]) == 1 else None
     # 2-3 崩れた丸 → Q3（両隣は名前の読めた通り芯）
     for i, g in enumerate(ordered):
@@ -663,7 +708,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
         left = next((o["名前"] for o in reversed(ordered[:i]) if o["名前"]), None)
         right = next((o["名前"] for o in ordered[i + 1:] if o["名前"]), None)
         summary["崩れた丸"] += 1
-        q3_number = f"Q3-{base}-{i + 1}"
+        q3_number = f"Q3-{g['番号']}"
         request = {"型": "Q3", "番号": q3_number, "役": "読む役", "問い": Q3_PROMPT.format(左=left or "なし", 右=right or "なし"),
                    "頁": page_label, "図": number, "切り出し_pt": g["丸の範囲_pt"], "両隣": [left, right],
                    "文字データ": g["丸の文字"] or None, "見せる物": "丸 1 つの切り出しと、両隣の通り芯の名前"}
@@ -689,8 +734,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
     step = next(iter(check["向き"].values()), None) if len(check["向き"]) == 1 else step
     dup = set(check["重なり"])
     for i, g in enumerate(ordered):
-        g_number = f"{base}-{i + 1}"
-        g["番号"] = g_number
+        g_number = g["番号"]
         left = next((o["名前"] for o in reversed(ordered[:i]) if o["名前"]), None)
         right = next((o["名前"] for o in ordered[i + 1:] if o["名前"]), None)
         where = f"{label} の通り芯（{key}・位置 {g['位置']}）"
@@ -706,10 +750,10 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
                 ask = f"{where}の名前「{g['名前']}」が同じ図の別の通り芯と重なります。どれが正しい名前ですか"
                 why = "名前の並びに重なり（2-1 の確かめ・通り芯は土台なので仮にしない・D9）"
                 step_no, candidates = "2-1", [g["名前"]] + neighbour_candidates(left, right, step)
-            elif g.get("崩れ") == "端の丸が無い（寸法線の端が載る）":
+            elif g.get("崩れ") == UNNAMED_AT_DIMENSION:
                 ask = f"{where}は端の丸が無い一点鎖線で、寸法線の端が載っています。この通り芯の名前はどれですか"
                 why = "2-1 の通常でない時: 位置は寸法線の端と一点鎖線の交わり、名前は隣の並びから候補（土台なので仮にしない・D9）"
-                step_no, candidates = "2-1", neighbour_candidates(left, right, step)
+                step_no, candidates = "2-1", [*neighbour_candidates(left, right, step), REJECT_GRID]
             elif g.get("崩れ") == "両端の丸の名前が違う":
                 ask = f"{where}の両端の丸の名前が違います（{'・'.join(g['名前の候補'])}）。どちらが正しいですか"
                 why = "2-1 の確かめ: 1 本の通り芯に名前は 1 つ（土台なので仮にしない・D9）"
@@ -737,6 +781,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             bbox_pt=g["丸の範囲_pt"], mm_per_pt=k_real))
     # 並びの抜け（間に線が無い名前）は図ごとに 1 問
     gap_q = None
+    confirmed_absent = []
     if check["抜け"]:
         # 間に名前の決まらない通り芯（崩れた丸・丸の無い線）がある抜けは、その通り芯の問いで聞く（同じ事を 2 度聞かない）
         missing = [n for gap in check["抜けの位置"] for n in gap["名前"]
@@ -747,6 +792,11 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
                              "2-1 の確かめ（名前の並びが連続）が通らない。通り芯は土台なので仮にしない（D9）",
                              ["この図には描かれていない", "描かれている（図の上で指す）"],
                              stops=f"{label} の {key} 通りの通り芯間の寸法")
+            submitted = answers.get(gap_q["番号"])
+            if isinstance(submitted, dict) and submitted.get("選んだ") == "この図には描かれていない":
+                confirmed_absent = missing
+                gap_q.update({"状態": "閉じた", "答え": submitted})
+                check["連続"] = (set(missing) == set(check["抜け"]) and not check["重なり"] and not check["外れ"])
             questions.append(gap_q)
     # 2-2: 平行な斜めの通り芯の間を寸法の文字で照らす
     spacing = []
@@ -757,9 +807,11 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
         {"並び": check["並び"], "連続": check["連続"], "向き": {s: ("番号が増える" if v > 0 else "番号が減る")
                                                                for s, v in check["向き"].items()},
          "抜け": check["抜け"], "重なり": check["重なり"], "外れ": check["外れ"],
+         "図にないと確認": confirmed_absent,
          "並べた向き": {"X": "左→右", "Y": "下→上"}.get(key, "線に直角な向き")},
-        "確定" if check["連続"] else "不明", "線+文字", ["D4", "D9"],
-        "名前の並びが連続" if check["連続"] else "名前の並びが連続でない（抜け・重なり・外れは値の欄）",
+        "確定" if check["連続"] else "不明", "人" if confirmed_absent else "線+文字", ["D4", "D9"],
+        ("図に描かれていない通り芯を人が確認した" if confirmed_absent else "名前の並びが連続")
+        if check["連続"] else "名前の並びが連続でない（抜け・重なり・外れは値の欄）",
         page_label, check="通った" if check["連続"] else "通らない", depends=[g["番号"] for g in ordered],
         question=gap_q["番号"] if gap_q else None)
     records.append(seq_record)

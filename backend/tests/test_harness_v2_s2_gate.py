@@ -2,8 +2,9 @@ from src.services.harness_v2 import gates, s2_foundation as s2
 
 
 def test_missing_foundation_waits_on_one_figure_and_exposes_only_resolved_values():
-    ready = {"number": "ready", "state": "確定", "mm_per_pt": 1}
-    held = {"number": "held", "state": "不明"}
+    marks = [{"採る値_mm": 800, "actual_mm": 700, "検算の手": "9-1"}]
+    ready = {"number": "ready", "state": "確定", "mm_per_pt": 1, "check": {"result": "印", "marks": marks}}
+    held = {"number": "held", "state": "確定", "mm_per_pt": 1, "check": {"result": "戻す"}}
     grids = {"groups": {"X": {"連続": True}, "Y": {"連続": True}}}
     good_place = {"結果": "重ねた", "建物の座標": {"軸": {"X": {}, "Y": {}}}}
     figures = [dict(figure=ready, page="p1", grids=grids),
@@ -15,6 +16,7 @@ def test_missing_foundation_waits_on_one_figure_and_exposes_only_resolved_values
     ranges = {n: {"結果": "範囲内"} for n in placements}
     result = s2.hold_figures(figures, roles, placements, ranges, zone, [])
     assert set(result["渡す図"]) == {"ready"}
+    assert result["渡す図"]["ready"]["印を付けた寸法線"] == marks
     assert result["図"]["held"]["状態"] == "不明"
     assert result["questions"][0]["入力の型"] == "I1"
 

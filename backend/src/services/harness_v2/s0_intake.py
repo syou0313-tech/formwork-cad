@@ -665,11 +665,53 @@ def _swap(points: tuple[float, ...]) -> tuple[float, ...]:
     return tuple(points[i ^ 1] for i in range(len(points)))
 
 
+ROUND_MARK_ASPECT = 1.5
+DIMENSION_STOP_MAX_PT = 1.0
+POLYGON_STOP_END_REACH = 1.5
+DIMENSION_ROW_TOL_PT = 0.15
+
+
+def _closed_round_marks(curves):
+    """四つの弧が閉じる丸の外形。近くにある別の曲線とは連結しない。"""
+    for a, b, c, d in zip(curves, curves[1:], curves[2:], curves[3:]):
+        if not (a[3] == b[0] and b[3] == c[0] and c[3] == d[0] and d[3] == a[0]):
+            continue
+        xs, ys = zip(a[0], b[0], c[0], d[0])
+        box = min(xs), min(ys), max(xs), max(ys)
+        w, h = box[2] - box[0], box[3] - box[1]
+        if 0 < min(w, h) and max(w, h) <= ROUND_MARK_ASPECT * min(w, h):
+            yield box
+
+
+def _polygon_stops(segments):
+    """八角形で描かれた小さな止め印を拾う。寸法線が丸の手前で切れていても中心を使う。"""
+    for start in range(len(segments) - 7):
+        first = segments[start]
+        if max(abs(first[2] - first[0]), abs(first[3] - first[1])) > DIMENSION_STOP_MAX_PT:
+            continue
+        sides = segments[start:start + 8]
+        if any(a[2:4] != b[:2] for a, b in zip(sides, sides[1:] + sides[:1])):
+            continue
+        turns = [(a[2] - a[0]) * (b[3] - b[1]) - (a[3] - a[1]) * (b[2] - b[0])
+                 for a, b in zip(sides, sides[1:] + sides[:1])]
+        if not (all(t > 0 for t in turns) or all(t < 0 for t in turns)):
+            continue
+        xs, ys = zip(*(s[:2] for s in sides))
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        if 0 < min(w, h) and max(w, h) <= min(DIMENSION_STOP_MAX_PT, ROUND_MARK_ASPECT * min(w, h)):
+            yield ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(w, h) / 2,
+                   POLYGON_STOP_END_REACH * max(w, h))
+
+
 def dimension_pairs(raw: PageRaw) -> list[dict[str, Any]]:
-    """寸法線（両端に印のある線）と数字の対。数字の脇（字の高さの 2.5 倍の中）の数字と同じ向きの線の、数字の両側で
-    いちばん近い「交わる印」（線を横切る線・印の塗り・線の端）の間を寸法線の長さとする。
+    """寸法線（両端に印のある線）と数字の対。小さな丸が両端にある寸法線はその中心同士を使う。
+    丸で確かめられなければ、近くの同じ向きの線で数字の両側にある「交わる印」（交点・塗り・線の端）を使う。
     戻り値は {value, span_pt, mm_per_pt, axis, text_bbox, line[x0,y0,x1,y1]} の一覧（pt）"""
     out: list[dict[str, Any]] = []
+    stops = [((a + c) / 2, (b + d) / 2, max(c - a, d - b) / 2, max(c - a, d - b) / 2)
+             for a, b, c, d in _closed_round_marks(raw.curves)
+             if max(c - a, d - b) <= DIMENSION_STOP_MAX_PT]
+    stops.extend(_polygon_stops(raw.segments))
     for axis in ("h", "v"):
         numbers = []
         for word in raw.words:
@@ -684,11 +726,39 @@ def dimension_pairs(raw: PageRaw) -> list[dict[str, Any]]:
             continue
         segs = [s[:4] if axis == "h" else _swap(s[:4]) for s in raw.segments]
         fills = [f[0] if axis == "h" else _swap(f[0]) for f in raw.fills]
-        out.extend(_pairs_on_axis(numbers, segs, fills, axis))
+        out.extend(_pairs_on_axis(numbers, segs, fills, axis,
+                                  stops if axis == "h" else [(y, x, r, reach) for x, y, r, reach in stops]))
     return out
 
 
-def _pairs_on_axis(numbers, segs, fills, axis: str) -> list[dict[str, Any]]:
+def _marked_dimension_bodies(rows, stops):
+    """寸法線の両端に接する丸の中心を使う。隣の寸法列の補助線や途中の交点を端にしない。"""
+    cells = defaultdict(list)
+    for x, y, radius, reach in stops:
+        cells[math.floor(x), math.floor(y)].append((x, y, radius, reach))
+
+    def stop_at(x, y):
+        limit = POLYGON_STOP_END_REACH * DIMENSION_STOP_MAX_PT
+        candidates = (
+            (math.hypot(sx - x, sy - y), sx, abs(sx - x) > radius)
+            for i in range(math.floor(x - limit), math.floor(x + limit) + 1)
+            for j in range(math.floor(y - DIMENSION_STOP_MAX_PT), math.floor(y + DIMENSION_STOP_MAX_PT) + 1)
+            for sx, sy, radius, reach in cells.get((i, j), ())
+            if abs(sx - x) <= reach and abs(sy - y) <= radius
+        )
+        return min(candidates, default=(None, None, False))[1:]
+
+    marked = defaultdict(list)
+    for row, segments in rows.items():
+        for a, b, y in segments:
+            left, left_trimmed = stop_at(a, y)
+            right, right_trimmed = stop_at(b, y)
+            if left is not None and right is not None and left < right:
+                marked[row].append((left, right, y, left_trimmed or right_trimmed))
+    return marked
+
+
+def _pairs_on_axis(numbers, segs, fills, axis: str, stops=()) -> list[dict[str, Any]]:
     rows: dict[int, list[tuple[float, float, float]]] = defaultdict(list)
     cells: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
     for x0, y0, x1, y1 in segs:
@@ -704,24 +774,44 @@ def _pairs_on_axis(numbers, segs, fills, axis: str) -> list[dict[str, Any]]:
         if box[2] - box[0] <= 20 and box[3] - box[1] <= 20:          # 印になる小さな塗り（黒丸・矢じり）だけ
             for cell in range(int(math.floor(box[0] / 4)), int(math.floor(box[2] / 4)) + 1):
                 fill_cells[cell].append(box)
+    marked_bodies = _marked_dimension_bodies(rows, stops) if stops else {}
     out = []
     for value, cx, cy, tw, th, word in numbers:
         th = max(th, 0.5)
         best = None
-        for row in range(int(math.floor(cy - 2.5 * th)), int(math.floor(cy + 2.5 * th)) + 1):
+        nearby = range(math.floor(cy - 2.5 * th), math.floor(cy + 2.5 * th) + 1)
+        for row in nearby:
             for xa, xb, y in rows.get(row, ()):
                 offset = abs(y - cy)
                 if xa <= cx <= xb and offset <= 2.5 * th and (best is None or offset < best[0]):
                     best = (offset, xa, xb, y)
         if best is None:
             continue
+        # 横書きの下辺、縦に回した文字の左辺が寸法線に向く。丸で両端を根拠づけられる線だけを優先する。
+        facing = word["bbox"][3] if axis == "h" else word["bbox"][0]
+        marked = min(((abs(y - facing), a, b, y) for row in nearby
+                      for a, b, y, trimmed in marked_bodies.get(row, ())
+                      if a <= cx <= b and abs(cx - (a + b) / 2) <= tw / 2
+                      and (not trimmed or abs(y - best[3]) <= DIMENSION_ROW_TOL_PT)
+                      and b - a >= 0.6 * tw and abs(y - facing) <= th),
+                     default=None)
+        if marked is not None:
+            _, a, b, y = marked
+            span = b - a
+            ratio = value / span
+            if MM_PER_PT_RANGE[0] <= ratio <= MM_PER_PT_RANGE[1]:
+                line = (a, y, b, y) if axis == "h" else (y, a, y, b)
+                out.append({"value": value, "span_pt": round(span, 3), "mm_per_pt": ratio, "axis": axis,
+                            "text_bbox": [round(v, 2) for v in word["bbox"]],
+                            "line": [round(v, 3) for v in line], "端の出どころ": "寸法線の両端の丸"})
+                continue
         _offset, a, b, y = best
         changed = True
         while changed:                       # 同じ高さに続く線（寸法の連なり）を伸ばす
             changed = False
             for row in (int(math.floor(y)) - 1, int(math.floor(y)), int(math.floor(y)) + 1):
                 for xa, xb, yy in rows.get(row, ()):
-                    if abs(yy - y) <= 0.15 and xa <= b + th and xb >= a - th and (xa < a or xb > b):
+                    if abs(yy - y) <= DIMENSION_ROW_TOL_PT and xa <= b + th and xb >= a - th and (xa < a or xb > b):
                         a, b, changed = min(a, xa), max(b, xb), True
         tol = max(0.3 * th, 0.6)
         marks = {a, b}
@@ -946,21 +1036,55 @@ def decide_scale(pairs: list[dict[str, Any]], notes: list[dict[str, Any]],
 # 0-7 実寸化
 # ---------------------------------------------------------------------------------------------
 ACTUAL_MARK_MAX = 2                 # 0-7: 1 図でこの数までの合わない寸法線は、その線だけ印を付けて 9-1 の検算へ
+ACTUAL_MARK_REASON = "印を付けた寸法線"
 
 
-def check_actual(pairs: list[dict[str, Any]], mm_per_pt: float) -> dict[str, Any]:
+def check_actual(pairs: list[dict[str, Any]], mm_per_pt: float, *, grid_axes=None) -> dict[str, Any]:
     """0-7 の確かめ（設計書 0-7・D1）: 図の全部の寸法線（両端の印と数字の対＝根拠のある寸法線）を、直した長さと数字の差
     ACTUAL_TOLERANCE_MM ちょうどで照らす（選んだ比の群だけにしない・紙の上の精度で広げない・監査 T-V2-S0c-A 16）。
     合わない線が 1〜2 本 → その線だけ印（9-1 の検算へ）。半分以上 → 縮尺の取り違え（0-6 へ戻す）。
-    その間（3 本以上で半分未満）→ 合わない線を全部「保留」にして、実寸化を仮にする（黙って通さない）"""
-    mismatched = [p for p in pairs if not fits(p, mm_per_pt, ACTUAL_TOLERANCE_MM)]
+    3 本以上で半分未満でも、確かめた通り芯間が 3 か所以上あり全て合う時は印（C-024）。
+    通り芯の根拠がまだ無い受付では従来どおり保留し、土台で再検算する。"""
+    intervals = defaultdict(list)
+    mismatched = []
+    for pair in pairs:
+        agrees = fits(pair, mm_per_pt, ACTUAL_TOLERANCE_MM)
+        axes = (grid_axes or {}).get(pair.get("axis"), ())
+        line = pair["line"]
+        i = int(pair.get("axis") == "v")
+        names = [
+            [number for pos, number in axes if abs(pos - end) <= GRID_END_TOL_PT]
+            for end in (line[i], line[i + 2])
+        ]
+        # 離れた別の数字との仮の対は、不一致の一覧に残すが、通り芯間の根拠にはしない。
+        box = pair.get("text_bbox")
+        cross = 1 - i
+        near = box is None or min(abs(line[cross] - edge) for edge in (box[cross], box[cross + 2])) <= box[cross + 2] - box[cross]
+        if near and len(names[0]) == len(names[1]) == 1 and names[0] != names[1]:
+            middle = (line[i] + line[i + 2]) / 2
+            centered = box is None or box[i] <= middle <= box[i + 2]
+            intervals[tuple(sorted((names[0][0], names[1][0])))].append((centered, agrees))
+        if not agrees:
+            mismatched.append(pair)
+    grid_mismatches = 0
+    for readings in intervals.values():
+        # 同じ区間の中央に寸法があれば、端に寄った文字との組は別の寸法の可能性がある。
+        # その組も不一致一覧には残す。中央の寸法に食い違いがあれば通り芯の確認を待つ。
+        centered = [agrees for is_centered, agrees in readings if is_centered]
+        grid_mismatches += (centered or [agrees for _, agrees in readings]).count(False)
     back = bool(pairs) and len(mismatched) * 2 >= len(pairs)
-    held = not back and len(mismatched) > ACTUAL_MARK_MAX
+    grid_confirmed = len(intervals) >= MIN_PAIRS and not grid_mismatches
+    held = not back and len(mismatched) > ACTUAL_MARK_MAX and not grid_confirmed
     lines = [{"value": p["value"], "actual_mm": round(p["span_pt"] * mm_per_pt, 1),
-              "diff_mm": round(p["span_pt"] * mm_per_pt - p["value"], 1), "line": p["line"]} for p in mismatched]
+              "diff_mm": round(p["span_pt"] * mm_per_pt - p["value"], 1), "line": p["line"],
+              "寸法文字の範囲_紙pt": p.get("text_bbox")} for p in mismatched]
+    marks = [] if held or back else [{**line, "採る値_mm": line["value"], "検算の手": "9-1"} for line in lines]
     return {"checked": len(pairs), "mismatched": len(mismatched), "back_to_question": back, "held": held,
             "tolerance_mm": ACTUAL_TOLERANCE_MM,
-            "marks": [] if held or back else lines, "保留": lines if held else [], "合わない線": lines,
+            "marks": marks, "保留": lines if held else [], "合わない線": lines,
+            "通り芯間の寸法": {"箇所": len(intervals), "不一致": grid_mismatches},
+            "通り芯間の根拠": sorted(intervals),
+            "適用した決定": "C-024" if grid_confirmed and not back and len(mismatched) > ACTUAL_MARK_MAX else None,
             "result": "戻す" if back else "保留" if held else "印" if mismatched else "合う"}
 
 
@@ -1017,6 +1141,7 @@ def mark_grid_pairs(index: dict[str, dict[int, list[tuple[float, float, float]]]
 
 
 MARK_MIN_PAPER_MM = 2.0            # 端の丸の大きさ（外形の短い辺）の下限
+SMALL_NAMED_MARK_MIN_PAPER_MM = 1.0 # 文字と閉じた円の両方がある場合
 MARK_MAX_PAPER_MM = 30.0           # 端の丸の大きさ（外形の長い辺）の上限
 MARK_MAX_ASPECT = 3.0        # 丸（長丸を含む）の縦横の比の上限
 MARK_JOIN_PAPER_MM = 1.5           # 1 つの丸とみる曲線どうしの離れの上限（長丸は弧 2 つと直線 2 本）
@@ -1026,6 +1151,7 @@ def grid_mark_candidates(curves: Iterable[Any], words: list[dict[str, Any]]) -> 
     """端の丸（円・長丸）: 近い曲線（MARK_JOIN_PAPER_MM の中）をまとめ、外形が MARK_MIN_PAPER_MM〜MARK_MAX_PAPER_MM・縦横の比が
     MARK_MAX_ASPECT 以下の物。中の文字（中心が外形の中の語）を左から並べて持つ。戻り値は {box, center, text}（pt）"""
     join = MARK_JOIN_PAPER_MM / PT_MM
+    curves = list(curves)
     boxes = []
     for c in curves:
         xs, ys = [p[0] for p in c[:4]], [p[1] for p in c[:4]]
@@ -1048,12 +1174,23 @@ def grid_mark_candidates(curves: Iterable[Any], words: list[dict[str, Any]]) -> 
                          and g[1] <= (wd["bbox"][1] + wd["bbox"][3]) / 2 <= g[3]), key=lambda wd: wd["bbox"][0])
         out.append({"box": g, "center": ((g[0] + g[2]) / 2, (g[1] + g[3]) / 2),
                     "text": "".join(wd["text"] for wd in inside), "words": len(inside)})
+    for a, b, c, d in _closed_round_marks(curves):
+        diameter = min(c - a, d - b) * PT_MM
+        if not SMALL_NAMED_MARK_MIN_PAPER_MM <= diameter < MARK_MIN_PAPER_MM:
+            continue
+        inside = _words_in(words, (a, b, c, d))
+        labels = [w["text"] for w in inside
+                  if re.fullmatch(r"[A-Za-z]{1,3}\d{1,3}(?:[a-z]|['’′]+)?|[A-Za-z]", w["text"])]
+        if len(labels) == 1:
+            out.append({"box": [a, b, c, d], "center": ((a + c) / 2, (b + d) / 2),
+                        "text": labels[0], "words": len(inside), "小径": True})
     return out
 
 
 
 def grid_mark_evidence(marks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{"範囲_紙pt": m["box"], "中心_紙pt": m["center"], "文字": m["text"], "語数": m["words"]} for m in marks]
+    return [{"範囲_紙pt": m["box"], "中心_紙pt": m["center"], "文字": m["text"], "語数": m["words"],
+             **({"小径": True} if m.get("小径") else {})} for m in marks]
 
 
 DASH_FRAGMENT_MIN_COUNT = 5
@@ -2951,6 +3088,7 @@ def exit_gate(pages: list[dict[str, Any]], questions: Iterable[dict[str, Any]] =
         shortfall["後回しの図（S2 の 2-4b で決め直す）"] = len(deferred)
     if errors and not errors_unasked:
         shortfall["取り出せない頁（人に聞いている）"] = len(errors)
+    shortfall[ACTUAL_MARK_REASON] = sum(len((f.get("check") or {}).get("marks", ())) for f in quantity)
     result = gates.outcome(upstream, shortfall)
     reason_ok = "全部に道ごとの理由つき" if len(reasoned) == len(deferred) else f"{len(deferred) - len(reasoned)} 図に理由か決め直す手が無い"
     reason_head = (f"数量に使う図 {total}（縮尺不要 {len(no_scale)} を分母から外した）のうち縮尺が決まった図 {decided}（{ratio:.1%}）"
@@ -3162,7 +3300,7 @@ def answer_review(result: dict[str, Any], question_number: str, chosen: str, rea
 
 
 def answer_scale(result: dict[str, Any], question_number: str, denominator: int, raw: PageRaw | None = None,
-                 out_dir: Path | None = None) -> dict[str, Any]:
+                 out_dir: Path | None = None, *, grid_axes_by_figure=None) -> dict[str, Any]:
     """0-6 の答え（D19・D56）: 縮尺の問いを閉じ、その問いの図（頁ごと・同じ表記の組）の縮尺の記録を人の答えで
     差し替える（その図に頼る値だけ流し直す）。raw（その頁の生のデータ）で図の実寸化をやり直す。実寸化は page_figures と
     同じ一意の所属（重なる箱の線は小さい方の図だけ）で行い、後回しを答えに置き換え、門を数え直し、唯一の正（0-9）を
@@ -3203,7 +3341,7 @@ def answer_scale(result: dict[str, Any], question_number: str, denominator: int,
         if held[figure["number"]] or (q.get("実寸の再確認") and not owned_pairs):
             q["受けなかった答え"] = {"理由": "元の寸法線と数字の所属を確かめてから縮尺を入力してください"}
             return result
-        check = check_actual(owned_pairs, k)
+        check = check_actual(owned_pairs, k, grid_axes=(grid_axes_by_figure or {}).get(figure["number"]))
         checks[figure["number"]] = check
         data = to_actual(raw, tuple(figure["bbox_pt"]), k, owners=owners, owner=figure["number"])
         before = {"state": figure.get("state"), "deferred": figure.get("deferred")}
