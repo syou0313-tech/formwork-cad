@@ -372,18 +372,16 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
                 pending["図の縮尺・通り芯・工区の確かめ待ち"] += 1
             to_mm, to_paper = _building_coordinates(placement) if placement else (None, None)
             word_rows = []
+            grid_words = schedules.grid_label_sources(figure, placement, raw.words, members=known)
             for i, word in enumerate(raw.words):
                 center = lists._centre(word)
                 if not _owned(owners, "words", i, figure, center):
                     continue
                 tied = owners["tied"]["words"][i]
                 # 通り芯の丸にある文字は部材の札として重ねて数えない。
-                if any(lists._inside(word["bbox"], *m["center_紙pt"]) for m in
-                       (figure.get("通り芯の根拠") or {}).get("丸の候補", []) if m.get("center_紙pt")):
+                if i in grid_words:
                     continue
                 for row in read_word(word, known):
-                    if placement and not row["種類"] and any(row["符号"] in axis for axis in placement["通り芯_mm"].values()):
-                        continue
                     point = to_mm(center) if to_mm and not tied else None
                     vector = None
                     direction = row["紙面の文字の向き"]

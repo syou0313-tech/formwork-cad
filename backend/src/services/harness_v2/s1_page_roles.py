@@ -2384,7 +2384,9 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
     # 打ち込んだ頁は、その図名を辞書で引き直す（引けなければ役目の問いをもう一度・番号は -role2）
     for row in pages:
         number = f"Q-S1-{tag}-p{row['page']}-role"
-        if row["役目"] is not None or not row["使う"] or row.get("図名の問い") or number not in answers:
+        pending_list = row["役目"] == "柱・梁・基礎リスト" and row["役目の状態"] == "仮"
+        if ((row["役目"] is not None and not pending_list) or not row["使う"]
+                or row.get("図名の問い") or number not in answers):
             continue
         label = f"{name}#p{row['page']}"
         q = question(number, "頁の役目", label, f"{label}" + (f"（図名「{row['図名']}」）" if row["図名"] else "") + " はどの図ですか",
