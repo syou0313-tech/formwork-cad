@@ -289,3 +289,17 @@ def test_manual_quantity_requires_evidence_and_stays_manual():
     assert picked["状態"] == "手拾い" and picked["値"]["数量"] == 2
     assert set(picked["手拾いの証明"]) == set(s0.HAND_PICK_PROOF)
     assert next(q for q in result["questions"] if q["番号"] == quantity_question)["状態"] == "閉じた"
+
+
+def test_handoff_retains_uncertain_thickness_and_all_stage_measurements():
+    args = fixture()
+    args[3]["帳票の段別測定"] = [
+        {"段": "S2", "門の記録": "S2-gate", "測定": {"門": "仮で進める"}, "根拠": ["grid"]},
+        {"段": "S3", "門の記録": "S3-gate", "測定": {"門": "仮で進める"}, "根拠": ["list"]},
+    ]
+    regions = [{"番号": "unmarked-floor", "種類": "スラブ", "床の階": "1階",
+                "図": "plan", "頁": "S-TEST", "bbox_mm": [0, 0, 100, 80]}]
+    result = stage.run_stage(*args, shapes=regions)
+    assert result["厚さ"]["unmarked-floor"]["状態"] == "不明"
+    assert any(q["対象"] == "unmarked-floor" and q["入力の型"] == "I1" for q in result["questions"])
+    assert [r["段"] for r in result["帳票の段別測定"]] == ["S2", "S3", "S4"]
