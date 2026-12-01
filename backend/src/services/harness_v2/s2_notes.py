@@ -25,11 +25,16 @@ STANDARD_RULES = re.compile(r"段差の納まり|ハンチの標準|打ち継ぎ
 MAX_PAIR_GAP_PAPER_PT = 15.0
 MIN_PAIR_OVERLAP = 0.8
 REVIEW_TYPES = {"2-11": "I3", "2-11b": "I3"}
+NOTE_ROW_GAP_EM = 1.5
+NOTE_WORD_GAP_EM = 2.0
+NOTE_INDENT_EM = 1.0
+_NOTE_BREAK = re.compile(r"^(?:[（(][0-9０-９]+[）)]|[0-9０-９]+[.．、]|[■●◆])")
+_NUMBERS = re.compile(r"[+-]?\d[\d,]*(?:\.\d+)?")
 Reader = Callable[[dict[str, Any]], Any]
 
 
 def _literal(text: str) -> str:
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).strip("。")
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text).replace("−", "-")).strip("。")
 
 
 def _legend_label(text: str) -> str:
@@ -169,13 +174,16 @@ def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
     if any(row["種類"] == "不明" for row in rows):
         return "読み方が一つに決まらない"
     dimensions = source.get("照合寸法_mm")
+    written = {float(t.replace(",", "")) for t in _NUMBERS.findall(_literal(source["原文"]))}
     for row in rows:
         content = row["中身"]
         unit, value = content["単位"], content["値"]
-        if unit is not None:
-            token = re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value.replace(",", ""))
-            if unit != "mm" or not token or (dimensions and float(token[0]) not in dimensions):
-                return "値または単位が寸法と合わない"
+        token = _NUMBERS.fullmatch(value)
+        if unit is None and not token:
+            continue
+        if (unit not in (None, "mm") or not token or float(token[0].replace(",", "")) not in written
+                or (dimensions and unit == "mm" and float(token[0].replace(",", "")) not in dimensions)):
+            return "値または単位が寸法と合わない"
     return None
 
 
@@ -324,6 +332,48 @@ def collect_lines(items):
     return samples, observations
 
 
+
+def note_paragraphs(words):
+    """紙面の行と段を復元する。離れた列と新しい箇条書きは別の原文として残す。"""
+    rows = []
+    horizontal = [w for w in words if w.get("dir") != "v"]
+    for word in sorted(horizontal, key=lambda w: ((w["bbox"][1] + w["bbox"][3]) / 2, w["bbox"][0])):
+        box = word["bbox"]
+        center = (box[1] + box[3]) / 2
+        if rows and rows[-1][0][1] <= center <= rows[-1][0][3]:
+            rows[-1][1].append(word)
+        else:
+            rows.append((box, [word]))
+    pieces = []
+    for _, tokens in rows:
+        segment = []
+        for word in sorted(tokens, key=lambda w: w["bbox"][0]):
+            box = word["bbox"]
+            if segment and box[0] - segment[-1]["bbox"][2] > NOTE_WORD_GAP_EM * (box[3] - box[1]):
+                pieces.append(segment)
+                segment = []
+            segment.append(word)
+        pieces.append(segment)
+    paragraphs = []
+    for tokens in pieces:
+        boxes = [w["bbox"] for w in tokens]
+        box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+        text = " ".join(w["text"] for w in tokens)
+        height = box[3] - box[1]
+        previous = None if _NOTE_BREAK.match(text) else next((
+            p for p in reversed(paragraphs) if not p["text"].endswith(("。", "！", "？"))
+            and abs(p["bbox"][0] - box[0]) <= NOTE_INDENT_EM * height
+            and 0 <= box[1] - p["bbox"][3] <= NOTE_ROW_GAP_EM * height
+        ), None)
+        if previous:
+            previous["text"] += f" {text}"
+            old = previous["bbox"]
+            previous["bbox"] = [min(old[0], box[0]), old[1], max(old[2], box[2]), box[3]]
+        else:
+            paragraphs.append({"text": text, "bbox": box})
+    paragraphs.extend(w for w in words if w.get("dir") == "v")
+    return paragraphs
+
 def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
     """S0 の棚を先に引き、同じ文字の再読と別根拠を区別する。"""
     shelf_by_id = {r["番号"]: r["仮置き"] for r in shelves if r.get("仮置き")}
@@ -341,7 +391,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                        or (region.get("block_kind") == "文字だけ" and page_roles.get(page["page"]) == "特記仕様"))
             first = shelf_by_id.get(region.get("棚"), {}).get("最初の読み") or {}
             raw = grid.figure_raw(region)
-            words = raw.words
+            words = raw.words if is_standard else note_paragraphs(raw.words)
             if not is_standard and (is_note or role in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")
                                     or page_roles.get(page["page"]) in ("軸組図", "断面図", "基礎伏図", "床伏図・梁伏図")):
                 height_texts.extend((word["text"], label, number) for word in words)
@@ -353,6 +403,9 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     dim = s0.dimension_value(text)
                     same = text if isinstance(first, dict) and text in first.get("数", []) else None
                     standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same, "出どころが別か": False})
-                elif is_note or re.search(r"特記なき|特記のない|とする|と示す|による", text):
+                elif (is_note or re.search(r"特記なき|特記のない|とする|と示す|による", text)) and text.strip():
+                    reference = (region.get("注記に対応する寸法_mm") or {}).get(text)
+                    if reference:
+                        source["照合寸法_mm"] = reference
                     annotations.append(source)
     return {"annotations": annotations, "standards": standards, "height_texts": height_texts}

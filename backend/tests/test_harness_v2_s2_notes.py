@@ -74,3 +74,26 @@ def test_legend_normalises_sentence_around_the_sample_label():
         [], set(),
     )
     assert read["台帳"]["塗りつぶし"]["意味"] == "鉄筋コンクリート壁"
+
+
+def test_note_words_are_reassembled_without_mixing_adjacent_columns():
+    drawing = {"number": "f", "kind": "注記", "data": {"texts": [
+        {"text": "特記なき", "bbox_mm": [1, 1, 5, 3], "dir": "h"},
+        {"text": "梁天端は", "bbox_mm": [6, 1, 11, 3], "dir": "h"},
+        {"text": "床の天端とする。", "bbox_mm": [1, 4, 12, 6], "dir": "h"},
+        {"text": "別の注記とする。", "bbox_mm": [40, 1, 52, 3], "dir": "h"},
+    ]}}
+    result = notes.collect_notes([{"page": 1, "figures": [drawing]}], {}, [])
+    assert {r["原文"] for r in result["annotations"]} == {
+        "特記なき 梁天端は 床の天端とする。", "別の注記とする。"
+    }
+    assert "特記なき" not in {r["原文"] for r in result["annotations"]}
+
+
+def test_note_cannot_supply_an_unwritten_numeric_value():
+    source = {"原文": "床天端は 120 mm 下げる"}
+    answer = {"決まり": [{"種類": "高さの既定", "原文": source["原文"],
+                       "中身": {"対象": "床", "値": "12", "単位": "mm"}}]}
+    assert notes._note_check(source, answer) == "値または単位が寸法と合わない"
+    answer["決まり"][0]["中身"]["値"] = "120"
+    assert notes._note_check(source, answer) is None
