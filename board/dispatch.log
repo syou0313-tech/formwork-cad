@@ -125,3 +125,5 @@
 2026-12-01 18:10:04 ASSIGN T-V2-S2-A → formwork-audit（03-T-V2-S2-A.md）優先 P0
 2026-12-01 18:10:04 ASSIGN T-CLEAN1 → formwork-sol（04-T-CLEAN1.md）優先 P0
 2026-12-01 18:20:03 DONE T-CLEAN1（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-CLEAN1.md／枝 feat/wall-bands の先端 1a9cb503b／check 合格: python3 -c "import subprocess,re,sys;g=lambda f:subprocess.run(['git','-C','/home/syou/worktrees/formwork-cad/wall-bands','show','feat/wall-bands:'+f],capture_output=True,text=True).stdout;a=g('AGENTS.md');h=g('HANDOFF.md');m=re.search(r'## 現在地[^\n]*\n(.*?)\n## ',h,re.S);n=len([l for l in (m.group(1) if m else '').splitlines() if l.strip()]);ok=('handoff-20261130/harness_v2' in a) and ('正解' in a) and n<=20;print('AGENTS に v2 と正解の扱い・HANDOFF の現在地',n,'行');sys.exit(0 if ok else 1)" → AGENTS に v2 と正解の扱い・HANDOFF の現在地 9 行
+2026-12-01 18:25:05 DONE T-V2-S2-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S2-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S2-A → T-V2-S2-A は済: 判定 直す（22 件）・指摘 22 件に全部ファイル:行と手の番号
+2026-12-01 18:25:05 ASSIGN T-V2-S3 → formwork-sol（05-T-V2-S3.md）優先 P0
