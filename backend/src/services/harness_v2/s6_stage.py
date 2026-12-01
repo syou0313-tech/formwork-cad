@@ -204,8 +204,9 @@ def _single_rail(source, job):
     if not point or angle is None:
         return None, None
     candidates = []
+    hidden = job.get("破線の根拠", {})
     for number, line in job["線"]:
-        if line[5] or line[:2] == line[2:4]:
+        if (line[5] and number not in hidden) or line[:2] == line[2:4]:
             continue
         if geometry.planar.difference(angle, geometry.planar.angle(
             (line[2] - line[0], line[3] - line[1])
@@ -398,13 +399,17 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
                                         "階識別子": value["階識別子"], "符号": value.get("符号")}
     rails = value.get("線の端_mm") if job.get("土台") else None
     generated = False
-    if not rails and job.get("土台"):
+    if not rails and job.get("土台") and not value.get("線の絞り込み", {}).get("候補"):
         seen, source_line = _single_rail(source, job)
         if seen:
             step = "6-2"
             new = geometry.second_rail(seen, width, offset_side=value.get("片寄り側"),
                                        grid_point=_grid_point(seen, job))
             value.update({"見える線_mm": seen, "原線": source_line, "補った線_mm": new})
+            if source_line in job.get("破線の根拠", {}):
+                provenance = job["破線の根拠"][source_line]
+                value["元の破線"] = provenance
+                refs.append(symbols._rail_record_number(job, source_line))
             if new:
                 rails = [seen, new]
                 check = value.get("詳細図の照合") or {}
