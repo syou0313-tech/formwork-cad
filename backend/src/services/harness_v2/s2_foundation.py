@@ -456,6 +456,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             handoff_records[f"{number}-foundation"]["頼った値"].append(
                 f"S2-building-{axis}-{series or 'name'}")
         ready["通り芯_mm"] = lines
+        ready["交点"] = support_grid(ready)
     records.extend(held["records"])
     questions.extend(held["questions"])
     questions = list({q["番号"]: q for q in questions}.values())
@@ -509,6 +510,23 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             "頁の図": normalized_pages, "AI の問い": s1.ai_question_ledger(records, questions),
             "工区の回答": zone_result, "範囲": ranges, "図の土台": held, "斜めの通り芯": inclined, "高さ": heights, "凡例": legend,
             "注記": annotations, "審査": review, "縮尺": scale_results}
+
+
+def support_grid(handoff: dict[str, Any]) -> list[dict[str, Any]]:
+    """図に載る交点を、2-5 の建物座標と図上の位置で渡す。"""
+    grids = handoff["通り芯_mm"]
+    axes = handoff["建物の座標"]["軸"]
+    scale = handoff["縮尺_mm_per_紙pt"]
+    result = []
+    for x_name, x in grids.get("X", {}).items():
+        for y_name, y in grids.get("Y", {}).items():
+            paper = {}
+            for axis, coordinate in (("X", x), ("Y", y)):
+                entry = axes[axis]
+                paper[entry["図の向き"]] = (coordinate - entry["ずらし_mm"]) / entry["向き"] / scale
+            result.append({"通り": {"X": x_name, "Y": y_name}, "位置_mm": (x, y),
+                           "位置_紙pt": (paper["x"], paper["y"])})
+    return result
 
 
 def building_point(handoff: dict[str, Any] | None, x_paper_pt: float, y_paper_pt: float) -> dict[str, float] | None:

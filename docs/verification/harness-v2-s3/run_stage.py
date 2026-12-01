@@ -1,14 +1,16 @@
 """図面の線と文字だけで、1 棟・1 段を検証する。"""
 
 import argparse
+import base64
 import hashlib
 import json
 import sys
+from collections import deque
 from pathlib import Path
 
 from src.services.harness_v2 import s0_intake as s0
 from src.services.harness_v2 import s1_page_roles as s1
-from src.services.harness_v2 import ai_roles, s2_foundation, s3_stage, s4_stage
+from src.services.harness_v2 import ai_roles, s2_foundation, s3_stage, s4_stage, s5_stage
 
 
 def read_json(directory, name):
@@ -32,8 +34,8 @@ def source_roles(content, raw, stage, service, ledger):
 
     reader = ai_roles.make_crop_role(service, ledger, render, sizes, "Q5")
     judge = (ai_roles.make_symbol_judge(service, ledger, render, sizes) if stage == "symbols"
-             else ai_roles.make_crop_role(service, ledger, render, sizes, "Q6"))
-    reviewer = ai_roles.make_reviewer(service, ledger, {"lists": "リスト", "symbols": "符号"}.get(stage, "土台"))
+             else ai_roles.make_crop_role(service, ledger, render, sizes, "Q8" if stage == "supports" else "Q6"))
+    reviewer = ai_roles.make_reviewer(service, ledger, {"lists": "リスト", "symbols": "符号", "supports": "支え"}.get(stage, "土台"))
     return reader, judge, reviewer
 
 
@@ -51,9 +53,17 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
     for p in truth["pages"]:
         if p["page"] in raw and p.get("image_parts"):
             s0.hold_image_words(raw[p["page"]])
-    if service is not None and args.stage in ("lists", "symbols"):
+    if service is not None and args.stage in ("lists", "symbols", "supports"):
         source_reader, source_judge, source_reviewer = source_roles(content, raw, args.stage, service, ledger)
         reader, judge, reviewer = reader or source_reader, judge or source_judge, reviewer or source_reviewer
+    def crop_image(page, bounds):
+        try:
+            size = raw[page].size
+            render = ai_roles.render_pdf_page(content, size)
+            return base64.b64encode(ai_roles.q7_image(render(page), size, bounds, ())).decode("ascii")
+        except (KeyError, OSError, ValueError):
+            return None
+
     upstream = read_records(args.truth.parent) + read_records(args.roles)
     roles = {
         "pages": read_json(args.roles, "pages.json"),
@@ -124,14 +134,30 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
             lists = read_json(args.lists, "lists.json")
             if lists["原本の指紋"] != truth["source_sha256"]:
                 raise ValueError("リストの記録が受付に対応しません")
-            result = s4_stage.run_stage(
-                truth, roles, prior, lists, raw, shelves=read_json(args.lists, "shelves.json"),
-                judge=judge, reviewer=reviewer, answers=answers, previous_gate=previous_gate,
-                prior_records=upstream + read_records(args.foundation) + read_records(args.lists),
-            )
-            for key in ("符号", "スパン", "棚", "流し直し"):
+            prior_records = upstream + read_records(args.foundation) + read_records(args.lists)
+            if args.stage == "symbols":
+                result = s4_stage.run_stage(
+                    truth, roles, prior, lists, raw, shelves=read_json(args.lists, "shelves.json"),
+                    judge=judge, reviewer=reviewer, answers=answers, previous_gate=previous_gate, prior_records=prior_records,
+                    crop_image=crop_image,
+                )
+                keys = ("符号", "スパン", "棚", "流し直し")
+            else:
+                if read_json(args.symbols, "source.json")["原本の指紋"] != truth["source_sha256"]:
+                    raise ValueError("符号の記録が受付に対応しません")
+                symbol_input = {key: read_json(args.symbols, f"{key}.json")
+                                for key in ("gate", "符号", "スパン", "棚", "帳票の段別測定")}
+                result = s5_stage.run_stage(
+                    truth, roles, prior, lists, symbol_input, raw, judge=judge, reviewer=reviewer,
+                    answers=answers, previous_gate=previous_gate, prior_records=prior_records + read_records(args.symbols),
+                    crop_image=crop_image,
+                )
+                keys = ("支え", "梁", "基礎", "基礎の順番", "棚", "流し直し", "検算")
+            for key in keys:
                 (args.out / f"{key}.json").write_text(
                     json.dumps(result[key], ensure_ascii=False), encoding="utf-8")
+            (args.out / "source.json").write_text(
+                json.dumps({"原本の指紋": truth["source_sha256"]}), encoding="utf-8")
     with (args.out / "records.jsonl").open("w", encoding="utf-8") as stream:
         for record in result["records"]:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -168,27 +194,49 @@ def measure(args, *, reader=None, judge=None, reviewer=None, answers=None, previ
     return int(result["gate"]["門"] == "進めない")
 
 
+class SavedResponses:
+    """実際の提供元を使わず、型ごとに用意した代役の答えを返す。"""
+
+    def __init__(self, responses):
+        self.responses = {tuple(sorted(keys.split(","))): deque(answers) for keys, answers in responses.items()}
+
+    async def analyze_with_prompt(self, image, system, user, *, response_schema, **kwargs):
+        queue = self.responses.get(tuple(sorted(response_schema["required"])))
+        if not queue:
+            return {"success": False, "error_code": "NO_SAVED_RESPONSE", "error": "代役の答えが無い"}
+        return {"success": True, **queue.popleft()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["foundation", "lists", "symbols"])
+    parser.add_argument("stage", choices=["foundation", "lists", "symbols", "supports"])
     parser.add_argument("pdf", type=Path)
     parser.add_argument("truth", type=Path)
     parser.add_argument("roles", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--foundation", type=Path)
     parser.add_argument("--lists", type=Path)
+    parser.add_argument("--symbols", type=Path)
+    parser.add_argument("--ai-responses", type=Path)
     parser.add_argument("--answers", type=Path)
     parser.add_argument("--meanings", type=Path)
     parser.add_argument("--previous-gate", type=Path)
     args = parser.parse_args()
-    if args.stage in ("lists", "symbols") and args.foundation is None:
+    if args.stage in ("lists", "symbols", "supports") and args.foundation is None:
         parser.error("読取には土台の記録を指定してください")
-    if args.stage == "symbols" and args.lists is None:
+    if args.stage in ("symbols", "supports") and args.lists is None:
         parser.error("符号の読取にはリストの記録を指定してください")
+    if args.stage == "supports" and args.symbols is None:
+        parser.error("支えの読取には符号の記録を指定してください")
     args.out.mkdir(parents=True, exist_ok=True)
     answers = json.loads(args.answers.read_text(encoding="utf-8")) if args.answers else None
     previous_gate = json.loads(args.previous_gate.read_text(encoding="utf-8")) if args.previous_gate else None
-    return measure(args, answers=answers, previous_gate=previous_gate)
+    service = None
+    if args.ai_responses:
+        responses = json.loads(args.ai_responses.read_text(encoding="utf-8"))
+        service = SavedResponses(responses)
+    return measure(args, answers=answers, previous_gate=previous_gate, service=service,
+                   ledger=ai_roles.AiLedger() if service else None)
 
 
 if __name__ == "__main__":

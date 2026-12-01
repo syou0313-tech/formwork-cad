@@ -96,6 +96,9 @@ def _schema(qid: str) -> dict[str, Any]:
     if qid == "Q5":
         return _object_schema({key: {"type": (["integer", "null"] if kind == "int|null" else "string")}
                                for key, kind in q["answer"].items()})
+    if qid == "Q8":
+        return _object_schema({key: {"type": "string", **({"enum": q["choices"]} if kind == "choice" else {})}
+                               for key, kind in q["answer"].items()})
     if qid == "Q7":
         return _object_schema({"答え": {"type": "string", "enum": q["choices"]},
                                "根拠": {"type": "string"}})
@@ -178,6 +181,10 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
                     if sub["type"] == "array" and not (isinstance(got, list) and all(isinstance(v, str) for v in got)
                                                        and sub.get("minItems", 0) <= len(got) <= sub.get("maxItems", len(got))):
                         return f"欄「{key}」の 1 件の欄「{k}」の並びの形が違う"
+    if qid == "Q8" and literal and literal.get("周辺の文字"):
+        words = literal["周辺の文字"]
+        if answer["近くの文字"] not in (*words, " ".join(words), "\n".join(words)):
+            return "近くの文字が切り出しの原文と一致しない"
     if qid == "Q16":
         phrase = answer["言い回し"]
         if literal and (phrase or answer["階"] != "不明") and (not phrase.strip() or phrase not in literal["文字"]):
@@ -477,11 +484,12 @@ def make_symbol_judge(service, ledger, render, sizes, use_pro=True):
     return judge
 
 
-def recorded_request(ledger, service, qid, page, image, system, request, use_pro, origin):
+def recorded_request(ledger, service, qid, page, image, system, request, use_pro, origin, literal=None):
     number = request["番号"]
+    start = len(ledger.calls)
     answer = _run(ledger.ask(service, qid, page, image, system, request["問い"], use_pro,
-                             number=number, origin=origin if qid == "Q11" else None))
-    calls = [r for r in ledger.calls if r.get("番号") == number]
+                             number=number, origin=origin if qid == "Q11" else None, literal=literal))
+    calls = [r for r in ledger.calls[start:] if r.get("番号") == number]
     return {**(answer if answer is not None else {"失敗": calls[-1]["理由"] if calls else "答えが得られない"}),
             "送信回数": sum(not r.get("呼ばなかった") for r in calls),
             "提供元の試行": [{k: r[k] for k in ("試行", "成功", "答え", "壊れた答え", "呼ばなかった", "理由") if k in r}
@@ -512,7 +520,8 @@ def make_crop_role(service, ledger, render, sizes, origin, use_pro=True):
         if image is None:
             return {"失敗": "切り出しを表示できない", "送信回数": 0}
         return recorded_request(ledger, service, request.get("型", origin), page, image,
-                                system, request, use_pro, origin)
+                                system, request, use_pro, origin,
+                                literal={"周辺の文字": request["周辺の文字"]} if origin == "Q8" else None)
 
     ask.checks_shape = True
     return ask
