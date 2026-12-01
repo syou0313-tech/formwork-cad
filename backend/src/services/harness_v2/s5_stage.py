@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import ast
 import math
-import operator
 import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize, unary_union
 
-from . import ai_roles, gates
+from . import ai_roles, gates, manual_quantity
 from . import s0_intake as s0
 from . import s1_page_roles as roles
 from . import s2_foundation as foundation
@@ -626,29 +624,6 @@ def _support_record(draft, answers):
     return row, questions
 
 
-def _manual_quantity_matches(formula, amount):
-    """数量の算術だけを受け、式に書いた結果を確かめる。"""
-    operations = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
-
-    def read(node):
-        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            return float(node.value)
-        if isinstance(node, ast.BinOp) and type(node.op) in operations:
-            return operations[type(node.op)](read(node.left), read(node.right))
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-            return -read(node.operand)
-        raise ValueError("数量の算術でない")
-
-    if not isinstance(formula, str) or not formula.strip() or not lists._positive_number(amount):
-        return False
-    formula = roles.norm(formula).translate(str.maketrans({"×": "*", "÷": "/"}))
-    try:
-        expression = ast.parse(formula.strip(), mode="eval")
-        return math.isclose(read(expression.body), amount)
-    except (SyntaxError, ValueError, ArithmeticError, RecursionError):
-        return False
-
-
 def _manual_record(row, draft, prior, questions, answers):
     job = draft["図"]
     number = f"{row['番号']}-manual"
@@ -699,9 +674,9 @@ def _manual_record(row, draft, prior, questions, answers):
             and answer.get("単位") in ("本", "mm", "㎡", "m³")
             and isinstance(evidence, dict)
             and evidence.get("図番") == job["頁"]
-            and crop.get("画像_png")
+            and manual_quantity.png_crop(crop.get("画像_png"))
             and row["値"]["通り"]
-            and _manual_quantity_matches(evidence.get("計算式"), answer["数量"])
+            and manual_quantity.matches(evidence.get("計算式"), answer["数量"])
         ):
             q.update({"状態": "閉じた", "答え": answer})
             value = answer

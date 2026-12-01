@@ -6,7 +6,7 @@ import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai_roles, gates, s0_intake as s0, s1_page_roles as s1
+from . import ai_roles, gates, manual_quantity, s0_intake as s0, s1_page_roles as s1
 from . import s2_foundation as foundation, s2_levels as levels
 from . import s3_lists as lists, s3_stage as schedules, s4_geometry as geometry
 
@@ -856,7 +856,9 @@ def _pieces(job, spans, chosen, observations, sections, defaults, answers, *, wa
                     amount, unit, proof = (submitted.get(k) for k in ("数量", "単位", "根拠"))
                     if (lists._positive_number(amount) and unit in ("本", "mm", "㎡", "m³")
                             and isinstance(proof, dict) and proof.get("図番") == job["頁"]
-                            and isinstance(proof.get("計算式"), str) and proof["計算式"].strip()):
+                            and manual_quantity.png_crop(crop.get("画像_png"))
+                            and value["通り芯の区間"]
+                            and manual_quantity.matches(proof.get("計算式"), amount)):
                         hand["値"] = {"数量": amount, "単位": unit, "根拠": proof}
                         quantity.update({"状態": "閉じた", "答え": submitted})
                     else:

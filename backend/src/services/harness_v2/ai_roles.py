@@ -102,6 +102,16 @@ def _schema(qid: str) -> dict[str, Any]:
     if qid == "Q7":
         return _object_schema({"答え": {"type": "string", "enum": q["choices"]},
                                "根拠": {"type": "string"}})
+    if qid == "Q9":
+        return _object_schema({"端": {"type": "string", "enum": q["choices"]},
+                               "根拠": {"type": "string"}})
+    if qid == "Q14":
+        text = {"type": "string"}
+        return _object_schema({
+            "種類": {**text, "enum": q["choices"]}, "床まで届く": {"type": ["boolean", "null"]},
+            "幅": text, "高さ": text, "記号の頭の字": text, "根拠": text,
+            "読み方の候補": {"type": "array", "items": text, "maxItems": 2},
+        })
     if qid == "Q6":
         text = {"type": "string"}
         optional = {"type": ["string", "null"]}
@@ -140,8 +150,11 @@ def _fits_schema(value: Any, schema: dict[str, Any]) -> bool:
                 and all(_fits_schema(item, schema["items"]) for item in value))
     if kind == "boolean":
         return type(value) is bool
-    if kind == ["string", "null"] and value is None:
-        return True
+    if isinstance(kind, list):
+        return any(
+            value is None if k == "null" else _fits_schema(value, {**schema, "type": k})
+            for k in kind
+        )
     return isinstance(value, str) and ("enum" not in schema or value in schema["enum"])
 
 
@@ -153,7 +166,7 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
     〈literal＝S1 の literal_target。あれば〉と一字一句合うか）。通れば None、通らなければ理由（監査 T-V2-S0c-A 6）。
     判断する役が「不明」で図名を書かない答えは字面を照らさない（読めないと答えた事を形の壊れとしない）"""
     schema = _schema(qid)
-    if qid in ("Q6", "Q13", "Q15"):
+    if qid in ("Q6", "Q13", "Q14", "Q15"):
         return None if _fits_schema(answer, schema) else "答えの欄または選択肢が型と違う"
     if not isinstance(answer, dict):
         return "答えが JSON の物（辞書）でない"
@@ -454,11 +467,15 @@ def q7_image(page_image, size_pt, bounds, overlays):
         raise ValueError("符号の切り出し範囲がありません")
     image = page_image.crop(clip).convert("RGB")
     draw = ImageDraw.Draw(image)
-    colours = {"赤": "red", "青": "blue"}
+    colours = {"赤": "red", "青": "blue", "緑": "green"}
     for layer in overlays:
         for ends in layer["線_紙pt"]:
             points = [(px * sx - clip[0], py * sy - clip[1]) for px, py in ends]
             draw.line(points, fill=colours[layer["色"]], width=2)
+            if layer.get("番号"):
+                x, y = points[0]
+                draw.text((x + 4, y + 4), layer["番号"], fill=colours[layer["色"]],
+                          stroke_width=1, stroke_fill="white")
     image.thumbnail((CROP_LONG_SIDE, CROP_LONG_SIDE), Image.Resampling.LANCZOS)
     return _png(image)
 
@@ -525,3 +542,36 @@ def make_crop_role(service, ledger, render, sizes, origin, use_pro=True):
 
     ask.checks_shape = True
     return ask
+
+
+def make_shape_judge(service, ledger, render, sizes, use_pro=True):
+    """梁端の番号付き図と、建具表・壁の二つの切り出しを元の型へ渡す。"""
+    system = system_prompt("判断する役")
+
+    def judge(request):
+        origin = request.get("元の型", request["型"])
+        page = request.get("頁番号") or (request.get("見せる図") or {}).get("頁")
+        try:
+            if origin == "Q9":
+                overlays = [
+                    {"番号": row["番号"], "色": colour, "線_紙pt": [row["線_紙pt"]]}
+                    for row, colour in zip(request["端の候補"], ("赤", "青", "緑"))
+                ]
+                picture = q7_image(render(page), sizes[page], request["切り出し_紙pt"], overlays)
+            elif origin == "Q14":
+                clips = []
+                for place in (request["見せる図"], request["壁の切り出し"]):
+                    source = place["頁"]
+                    clips.append(Image.open(io.BytesIO(q7_image(render(source), sizes[source], place["bbox_紙pt"], ()))))
+                whole = Image.new("RGB", (sum(i.width for i in clips), max(i.height for i in clips)), "white")
+                whole.paste(clips[0], (0, 0))
+                whole.paste(clips[1], (clips[0].width, 0))
+                picture = _png(whole)
+            else:
+                return {"失敗": "部材の形の問いの型が違う", "送信回数": 0}
+        except (KeyError, TypeError, ValueError, OSError):
+            return {"失敗": "切り出しを表示できない", "送信回数": 0}
+        return recorded_request(ledger, service, request["型"], page, picture, system, request, use_pro, origin)
+
+    judge.checks_shape = True
+    return judge
