@@ -1,0 +1,144 @@
+"""建具表の部分読取と平面図の照合についての監査指摘 17〜19。"""
+
+import pytest
+
+from src.services.harness_v2 import s6_stage as stage
+from test_harness_v2_pre6b_wall import JOB, measured_wall
+from test_harness_v2_s3 import page
+from test_harness_v2_s4 import line, mark
+
+
+@pytest.mark.parametrize("unread_symbol", ["", "???"])
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘17: 他行を読めると記号を読めない升目を捨てる")
+def test_17_replaces_only_the_unread_row_and_preserves_its_cells(unread_symbol):
+    raw = page([
+        ["記号", "名称", "幅", "高さ", "個数", "姿図"],
+        ["AW1", "窓", "1,000", "900", "1個", ""],
+        [unread_symbol, "窓", "1,200", "800", "2個", ""],
+    ])
+    roles = {"pages": [{"page": 1, "図番": "J1", "図名": "建具表"}]}
+    truth = {"source_sha256": "a" * 64, "pages": [{"page": 1}]}
+    rows, pending = stage._read_joinery({1: raw}, roles, truth)
+    assert [row["記号"] for row in rows] == ["AW1"]
+    assert len(pending) == 1
+    entered, questions, missing = stage._enter_joinery_tables(pending, {})
+    assert not entered and len(missing) == 1
+    (question,) = questions
+    assert question["入力の型"] == "I4"
+    assert list(question["見せる図"]["bbox_紙pt"]) == [10, 70, 70, 100]
+
+    answer = {"升目": [{"記号": "AW2", "名称": "窓", "幅": "1,200", "高さ": "800", "個数": "2個"}]}
+    entered, questions, missing = stage._enter_joinery_tables(pending, {question["番号"]: answer})
+    assert not missing and questions[0]["状態"] == "閉じた"
+    assert [row["記号"] for row in [*rows, *entered]] == ["AW1", "AW2"]
+    (restored,) = entered
+    assert restored["幅_mm"] == 1200 and restored["個数"] == 2
+    assert restored["個数の原文"] == "2個"
+    assert list(restored["姿図の位置_紙pt"]) == [310, 70, 370, 100]
+    assert restored["出どころ"] == "人" and restored["頼った値"] == ["S0-aaaaaaaaaaaa-p1-raw"]
+
+
+def plan_joinery(code):
+    handoff = {"建物の座標": {"軸": {
+        axis: {"図の向き": axis.lower(), "向き": 1, "ずらし_mm": 0} for axis in "XY"
+    }}, "縮尺_mm_per_紙pt": 10}
+    # A label and leader point to a 1000 mm opening interrupting both wall rails.
+    segments = [
+        line(0, 0, 50, 0), line(150, 0, 300, 0),
+        line(0, 20, 50, 20), line(150, 20, 300, 20),
+        line(50, 0, 50, 20), line(150, 0, 150, 20),
+        line(100, 24, 100, 10),
+    ]
+    return {**JOB, "土台": handoff, "線": list(enumerate(segments)),
+            "原文": [mark(code, 100, 25), mark("ZX99", 250, 80)],
+            "寸法の根拠": [{"端_mm": [(500, 250), (1500, 250)], "寸法_mm": 1000, "記録": "plan-width"}]}
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘18: 表にも固定の頭字一覧にもない建具を平面図から数えない")
+def test_18_reads_only_the_symbol_linked_to_the_opening_without_a_table():
+    job = plan_joinery("ZX17")
+    marks = stage._raw_opening_marks({"plan": job}, [], [measured_wall()], opening_symbol=())
+    assert [m["記号"] for m in marks] == ["ZX17"]
+    rows, questions, _, checks = stage._door_ledger([], marks, [measured_wall()], [], None, {})
+    assert len(rows) == len(questions) == 1
+    assert rows[0]["値"]["平面図の個数"] == 1
+    assert rows[0]["値"]["建具表の個数"] is None
+    assert rows[0]["値"]["伏図で測った仮の幅_mm"] == 1000
+    assert "plan-width" in rows[0]["頼った値"]
+    assert checks == [False]
+
+
+@pytest.mark.parametrize("code", ["AW3", "AD3"])
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘18: 窓の既定高さ・ドアの梁下が仮の建具に届かない")
+def test_18_reads_a_named_provisional_height_and_keeps_the_question_open(code):
+    job = plan_joinery(code)
+    # Keep the known symbol on the wall; the other word is unrelated to the opening.
+    job["原文"][0] = mark(code, 100, 10)
+    job["寸法の根拠"][0]["端_mm"] = [(500, 100), (1500, 100)]
+    wall = measured_wall()
+    wall["値"]["上に接する部材"] = "beam"
+    wall["値"]["上端_mm"] = 2450
+    wall["頼った値"].append("beam")
+    marks = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
+    assert len(marks) == 1
+    rows, questions, _, checks = stage._door_ledger([], marks, [wall], [], None, {})
+    (row,) = rows
+    assert row["値"]["伏図で測った仮の幅_mm"] == 1000
+    height = row["値"]["仮の高さ_mm"]
+    assert type(height) in (int, float) and height > 0
+    if code == "AD3":
+        assert height == 2450
+        assert "beam" in row["頼った値"]
+    else:
+        assert row["値"]["仮の高さの根拠"]
+    assert row["状態"] == "仮" and checks == [False]
+    assert len(questions) == 1 and questions[0]["状態"] == "開いている"
+
+
+def ledger_parts():
+    table = [{"記号": "ZX17", "幅_mm": None, "高さ_mm": 800, "個数": 2, "幅の原文": "1,?00",
+              "高さの原文": "800", "個数の原文": "1個", "切り出し": {"頁": 2, "bbox_紙pt": [0, 0, 50, 20]},
+              "頼った値": ["table-row"]}]
+    marks = [{"記号": "ZX17", "壁": "wall", "図の情報": JOB}]
+    return table, marks
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘19: 寸法・個数の不一致を人が訂正する経路がない")
+def test_19_corrects_table_dimensions_and_count_before_closing_and_saving_meaning():
+    table, marks = ledger_parts()
+    walls = [measured_wall()]
+    original, questions, _, checks = stage._door_ledger(table, marks, walls, [], None, {})
+    assert checks == [False] and original[0]["状態"] == "仮"
+    (question,) = questions
+    selection_only = {question["番号"]: {"選んだ": "窓"}}
+    _, unanswered, _, _ = stage._door_ledger(table, marks, walls, [], None, selection_only)
+    assert unanswered[0]["状態"] == "開いている"
+
+    answer = {question["番号"]: {
+        "選んだ": "窓", "幅": "1,200", "高さ": "800", "個数": "1個",
+        "根拠": {"頁": 2, "bbox_紙pt": [0, 0, 50, 20], "記録": "table-row"},
+    }}
+    rows, answered, dictionary, checks = stage._door_ledger(table, marks, walls, [], None, answer)
+    assert checks == [True]
+    (row,) = rows
+    assert row["状態"] == "確定"
+    assert row["値"]["幅_mm"] == 1200 and row["値"]["高さ_mm"] == 800
+    assert row["値"]["平面図の個数"] == row["値"]["建具表の個数"] == 1
+    assert row["差し替え"] and {"table-row", "wall"} <= set(row["頼った値"])
+    assert answered[0]["状態"] == "閉じた"
+    (meaning,) = dictionary
+    assert (meaning["言い回し"], meaning["意味"], meaning["状態"], meaning["根拠の記録"]) == (
+        "ZX", "窓", "確定", row["番号"],
+    )
+
+
+def test_19_uses_a_confirmed_dictionary_row_and_holds_a_conflict():
+    table, marks = ledger_parts()
+    table[0].update({"幅_mm": 1200, "幅の原文": "1,200", "個数": 1})
+    meanings = [{"種類": "建具", "言い回し": "ZX", "意味": "窓", "状態": "確定", "根拠の記録": "prior"}]
+    rows, questions, _, checks = stage._door_ledger(table, marks, [measured_wall()], meanings, None, {})
+    assert checks == [True] and not questions and rows[0]["状態"] == "確定"
+    table[0]["名称"] = "扉"
+    rows, questions, _, checks = stage._door_ledger(table, marks, [measured_wall()], meanings, None, {})
+    assert checks == [True] and len(questions) == 1
+    assert rows[0]["状態"] == "仮" and questions[0]["状態"] == "開いている"
