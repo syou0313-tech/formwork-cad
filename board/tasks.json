@@ -2233,7 +2233,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "blocked",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S2",
    "added": "2026-12-01 資料作りの会話（決定 30）",
@@ -2244,7 +2244,8 @@
    ],
    "lane_orig": "trunk",
    "queue_file": "01-T-V2-S2.md",
-   "assigned_at": "2026-12-01 17:05:05"
+   "assigned_at": "2026-12-01 17:05:05",
+   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
   },
   {
    "id": "T-V2-S3",
