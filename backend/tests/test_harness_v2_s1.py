@@ -796,7 +796,8 @@ def _no_scale(fig_, phrase="標準図", back=True):
     reasons = {r: f"{r} で足りない物" for r in s1.s0.ROUTES}
     mark = {"言い回し": phrase, "当たった所": "図名", "文字": fig_.get("title"), "縮尺不要": True, "理由": "…"}
     if back and fig_["state"] != "確定":
-        mark["戻した時の後回し"] = {"決め直す手": s1.s0.DEFER_STEP, "道ごとの理由": reasons}
+        mark["戻した時の後回し"] = {"決め直す手": s1.s0.DEFER_STEP, "道ごとの理由": reasons,
+                                   "組": f"Q-S0-abcdef123456-p1-scale-r{fig_['number'][-1]}"}
     return {**fig_, "no_scale": mark, "数量に使う": False}
 
 
@@ -912,6 +913,74 @@ def test_run_pages_rechecks_no_scale_figures_and_lists_the_released_ones():
     assert removed["頁"] == 1 and removed["役目"] == "基礎伏図" and removed["縮尺"] == 100 and removed["理由"]
     gate = next(r for r in result["records"] if r["番号"] == "S1-abcdef123456-noscale")
     assert gate["確かめ"] == "通った" and gate["値"]["外した"] == 1
+
+def test_released_no_scale_figure_without_a_question_group_is_nowhere_to_go():
+    """監査 T-V2-S0c-A 19: 縮尺不要から戻した図の後回しは、S0 の組（1 組 1 問の案）が付いている時だけ。組の無い後回しは
+    行き先の無い図（S0 を流し直す）"""
+    figure = _no_scale(fig(2, (550, 50, 1100, 400), title="B-B断面"))
+    del figure["no_scale"]["戻した時の後回し"]["組"]
+    item = s1.split_figures(truth_page([figure]), row("断面図"), "set.pdf", "abcdef123456", _NO_SCALE_DB)["figures"][0]
+    assert item["縮尺不要"]["状態"] == "不明" and item["縮尺不要"]["後回し"] is None and "後回しの組" in item["縮尺不要"]["理由"]
+    item = s1.split_figures(truth_page([_no_scale(fig(2, (550, 50, 1100, 400), title="B-B断面"))]), row("断面図"),
+                            "set.pdf", "abcdef123456", _NO_SCALE_DB)["figures"][0]
+    assert item["縮尺不要"]["後回し"]["組"] == "Q-S0-abcdef123456-p1-scale-r2" and "組 Q-S0-" in item["縮尺不要"]["理由"]
+
+
+def test_skipped_page_checks_the_titles_of_no_scale_figures_before_dropping_them():
+    """監査 T-V2-S0c-A 19（1-3b・D66・D67）: 型枠に関係しない頁でも、縮尺不要の図の題が数量に使う役目なら黙って外さず、
+    照合 1・矛盾の保留 1（人に聞く I3）。版の答え待ちの頁は仮、古い版の頁は縮尺不要のまま（確定）"""
+    page = truth_page([_no_scale(fig(1, (50, 50, 500, 400), title="B-B断面")),
+                       _no_scale(fig(2, (550, 50, 1100, 400), title="特記仕様"))])
+    skipped = {"page": 1, "役目": s1.NOT_READ, "役目の状態": "確定", "使う": True, "版の保留": False}
+    out = s1.skipped_page_no_scale(page, skipped, "set.pdf#p1", "S1-abcdef123456-p1", _NO_SCALE_DB)
+    counts = out["counts"]
+    assert counts["1-3b 読まない頁で照らした図"] == 2 and counts["1-3b 読まない頁の数量の図題"] == 1
+    assert counts["1-3b 矛盾の保留"] == 1 and counts["1-3b 縮尺不要のまま"] == 1 and counts["1-3b 数量に使う役目に残った"] == 0
+    (q,) = out["questions"]
+    assert q["入力の型"] == "I3" and q["候補"] == list(s1.NO_SCALE_HOLD_CHOICES) and q["範囲_pt"] == [50, 50, 500, 400]
+    by = {r["番号"]: r for r in out["records"]}
+    held = by["S0-abcdef123456-p1-f1-noscale"]
+    assert held["状態"] == "仮" and held["値"]["判定"] == "矛盾の保留" and held["問いの番号"] == q["番号"]
+    assert by["S0-abcdef123456-p1-f2-noscale"]["状態"] == "確定"
+    assert out["held"] == [{"図": "S0-abcdef123456-p1-f1", "頁": 1, "図の題": "B-B断面", "役目": "断面図", "問いの番号": q["番号"]}]
+    # 版の答え待ち: 図の題に関わらず仮（版が決まってから確かめ直す）。古い版: 読まないので縮尺不要のまま
+    pending = s1.skipped_page_no_scale(page, {**skipped, "役目": "断面図", "使う": False, "版の保留": True},
+                                       "set.pdf#p1", "S1-abcdef123456-p1", _NO_SCALE_DB)
+    assert pending["counts"]["1-3b 版待ち（仮）"] == 2 and not pending["questions"]
+    assert {r["状態"] for r in pending["records"]} == {"仮"}
+    old = s1.skipped_page_no_scale(page, {**skipped, "役目": "断面図", "使う": False, "版の保留": False},
+                                   "set.pdf#p1", "S1-abcdef123456-p1", _NO_SCALE_DB)
+    assert old["counts"]["1-3b 縮尺不要のまま 読まない頁"] == 2 and {r["状態"] for r in old["records"]} == {"確定"}
+
+
+def test_run_pages_holds_a_quantity_figure_on_a_skipped_page_and_takes_the_answer():
+    """監査 T-V2-S0c-A 19: 対象外の頁名（スリーブ図）に数量用の図題 1 枚 → 照合 1・矛盾の保留 1。答え（数量に使う）で
+    頁の役目を流し直す指示が残る。戻した図の後回しの組は頁に載る"""
+    pages = _pages()
+    pages[6] = block(name="スリーブ図", number="S-9") + members()
+    truth = {"pages": [truth_page([_no_scale(fig(1, (50, 50, 900, 700)))], page=1),
+                       truth_page([_no_scale(fig(1, (50, 50, 900, 700), title="A-A断面図"))], page=6)]}
+    truth["pages"][0]["deferred_groups"] = [{"組": "Q-S0-abcdef123456-p1-scale-r1", "問いの案": "縮尺を教えてください",
+                                             "縮尺不要から戻した時だけ": True}]
+    result = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages}, s0_truth=truth)
+    by = {p["page"]: p for p in result["pages"]}
+    assert by[6]["役目"] == s1.NOT_READ
+    counts = result["summary"]["figures"]
+    assert counts["1-3b 読まない頁の数量の図題"] == 1 and counts["1-3b 矛盾の保留"] == 1
+    assert counts["1-3b 数量に使う役目に残った"] == 0 and result["summary"]["no_scale_held"] == 1
+    assert counts["1-3b 外した 後回し"] == 1 and counts["1-3b 外した 後回しの組"] == 1
+    assert by[1]["戻した図の後回しの組"][0]["組"] == "Q-S0-abcdef123456-p1-scale-r1"
+    assert result["no_scale_removed"][0]["後回しの組"] == "Q-S0-abcdef123456-p1-scale-r1"
+    number = result["no_scale_held"][0]["問いの番号"]
+    q = next(q for q in result["questions"] if q["番号"] == number)
+    assert q["受ける形"]["選んだ"] == list(s1.NO_SCALE_HOLD_CHOICES)
+    answered = s1.run_pages("set.pdf", "abcdef123456", pages, {p: SIZE for p in pages}, s0_truth=truth,
+                            answers={number: {"選んだ": s1.NO_SCALE_HOLD_CHOICES[0]}})
+    effect = answered["answers"]["受けた"][number]["影響"]
+    assert effect["数量に使う"] is True and effect["流し直す"].startswith("1-2")
+    assert any(r["番号"] == f"{number}-answer" for r in answered["records"])
+    assert {p["page"]: p for p in answered["pages"]}[6]["頁の役目と食い違う図"]
+
 
 # ---------------------------------------------------------------- 1-6 監査 T-V2-S1-A 8（図番の並び・図名の文字の照合・辞書の見直し）
 @pytest.mark.parametrize("text, key", [

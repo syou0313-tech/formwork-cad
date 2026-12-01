@@ -45,7 +45,7 @@ from xml.etree import ElementTree as ET
 
 from src.services.harness_v2 import gates
 
-VERSION = "harness-v2-s0-9"   # 9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
+VERSION = "harness-v2-s0-10"  # 10: 縮尺不要で決まらない図にも後回しの組（-r・S1 の 1-3b で戻った時だけ使う・監査 T-V2-S0c-A 19）。9: 0-門は 進める／仮で進める／進めない（D71・止めたら管理宛ての I6）・確定は比べの記録・後回しは決め直す手・問いは実在を確かめる。0-11 の棚の行き先の初めは「未定」・確定の図の使わなかった文字も棚へ（監査 T-V2-S0c-A 17・18）。8: 縮尺不要で決まらない図にも 0-6 の道ごとの理由を残す（no_scale の「戻した時の後回し」・S1 の 1-3b が使う）。7: 0-4d 縮尺の要らない図（D66・言い回しは同義語のデータベース）・0-6 の後回し（D67・道ごとの理由 D69）・0-11 仮置きの棚・0-門は行き先の無い図だけで止める（D67）。6: 監査 T-V2-S1-A 4・5（線と文字は 1 つの箱だけ・重なり・キープランの疑い・③ は表題欄の 1 つの比だけ・答えは実寸化してから閉じる）。5: 出口の門（0-門）と、線と文字だけの図の分け方（splitter="0-4c"・既定は図の検出のまま）。2: 図ごとの寸法の比の群と表記、頁の図枠の表記を残す（S1 の 1-3 が使う）。3: 文・表の塊を図から分ける（blocks）・縮尺の問いは頁ごと（D56）。4: キープランを塊にする（0-4c ④）
 STAGE = "S0"
 SHELF_UNDECIDED = "未定（使う段で決める）"   # 0-11 の棚の行き先の初めの値（D71。「参考として残した」は 8-2b・8-2d で決める）
 PT_MM = 25.4 / 72.0                 # 紙の上の 1pt（mm）
@@ -879,6 +879,37 @@ def scale_question_groups(figures: list[dict[str, Any]]) -> list[dict[str, Any]]
     return list(groups.values())
 
 
+def defer_groups(figures: list[dict[str, Any]], base: str, page_label: str) -> list[dict[str, Any]]:
+    """0-6（D67・D69・D56）: 後回しの図を、頁ごと・同じ表記ごとの組（1 組 1 問の案）にする。組の名前と案は図の
+    deferred にも付ける。縮尺不要の図で決まらない図（no_scale の「戻した時の後回し」）も別の組（-r）にしておく:
+    S1 の 1-3b で数量に使う図に戻った時に、その組で後回しになる（組の無い後回しを作らない・監査 T-V2-S0c-A 19）"""
+    plans: list[dict[str, Any]] = []
+    sets = (("g", [f for f in figures if f.get("deferred")], lambda f: f["deferred"], False),
+            ("r", [f for f in figures if (f.get("no_scale") or {}).get("戻した時の後回し")],
+             lambda f: f["no_scale"]["戻した時の後回し"], True))
+    for prefix, members_of_set, plan_of, restored in sets:
+        for g, group in enumerate(scale_question_groups(members_of_set), 1):
+            members = group["figures"]
+            names = "・".join(str(f["index"]) for f in members)
+            if group["denominator"]:
+                ask = (f"{page_label} の 図 {len(members)} 枚（図 {names}）は 1/{group['denominator']} でよいですか"
+                       "（違えば、この頁の上で 1/いくつか）")
+            else:
+                ask = f"{page_label} の 図 {len(members)} 枚（図 {names}）の縮尺を教えてください（この頁の上で 1/いくつか）"
+            candidates = list(dict.fromkeys(f"1/{round(c['mm_per_pt'] / PT_MM)}（{c['from']}）"
+                                            for f in members for c in f["decision"]["candidates"]))
+            plan = {"組": f"Q-{base}-scale-{prefix}{g}", "図": [f["number"] for f in members], "案": group["denominator"],
+                    "問いの案": ask, "候補": candidates,
+                    "聞く時": ("S1 の 1-3b で数量に使う図に戻り、S2 の 2-4b でも決まらなかった時だけ" if restored
+                             else "S2 の 2-4b でも決まらなかった時だけ"),
+                    "縮尺不要から戻した時だけ": restored}
+            plans.append(plan)
+            for f in members:
+                plan_of(f)["組"] = plan["組"]
+                plan_of(f)["案"] = group["denominator"]
+    return plans
+
+
 def _distinct_scales(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """表記を 3% で合う物ごとに 1 つにする（「A1：1/200 A3：1/400」は縮めた倍で直すと同じ 1 つ）"""
     out: list[dict[str, Any]] = []
@@ -1294,7 +1325,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
                "scale_questions": 0, "routes": {}, "no_text_pages": 0, "ai_calls": 0,
                "overlap_pages": 0, "overlaps": 0, "keyplan_suspects": 0, "title_block": {},
                "no_scale": 0, "no_scale_decided": 0, "no_scale_phrases": {}, "no_scale_kept": 0,
-               "deferred": 0, "deferred_with_reasons": 0, "deferred_groups": 0, "shelf": 0, "shelf_kinds": {},
+               "deferred": 0, "deferred_with_reasons": 0, "deferred_groups": 0, "deferred_groups_if_restored": 0, "shelf": 0, "shelf_kinds": {},
                "scales": []}
     file_number = f"S0-file-{sha[:12]}"
     if entry["kind"] == "jww":
@@ -1444,24 +1475,10 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             # 0-6（D67・D69）: 数量に使う図で決まらない図は、すぐ人に聞かず後回し（決め直す手 2-4b）。頁ごと・同じ表記ごとの
             # 組と問いの案は残し、2-4b でも決まらなかった図だけ S2 がその組で 1 問にする（D56）
             asked: dict[str, str] = {}
-            page_truth["deferred_groups"] = []
-            for g, group in enumerate(scale_question_groups([f for f in figures if f.get("deferred")]), 1):
-                members = group["figures"]
-                names = "・".join(str(f["index"]) for f in members)
-                if group["denominator"]:
-                    ask = (f"{page_label} の 図 {len(members)} 枚（図 {names}）は 1/{group['denominator']} でよいですか"
-                           "（違えば、この頁の上で 1/いくつか）")
-                else:
-                    ask = f"{page_label} の 図 {len(members)} 枚（図 {names}）の縮尺を教えてください（この頁の上で 1/いくつか）"
-                candidates = list(dict.fromkeys(f"1/{round(c['mm_per_pt'] / PT_MM)}（{c['from']}）"
-                                                for f in members for c in f["decision"]["candidates"]))
-                plan = {"組": f"Q-{base}-scale-g{g}", "図": [f["number"] for f in members], "案": group["denominator"],
-                        "問いの案": ask, "候補": candidates, "聞く時": "S2 の 2-4b でも決まらなかった時だけ"}
-                page_truth["deferred_groups"].append(plan)
-                summary["deferred_groups"] += 1
-                for f in members:
-                    f["deferred"]["組"] = plan["組"]
-                    f["deferred"]["案"] = group["denominator"]
+            page_truth["deferred_groups"] = defer_groups(figures, base, page_label)
+            summary["deferred_groups"] += sum(1 for plan in page_truth["deferred_groups"] if not plan["縮尺不要から戻した時だけ"])
+            summary["deferred_groups_if_restored"] += sum(1 for plan in page_truth["deferred_groups"]
+                                                          if plan["縮尺不要から戻した時だけ"])
             for figure in figures:
                 summary["figures"] += 1
                 decision = figure["decision"]

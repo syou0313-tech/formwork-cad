@@ -866,6 +866,23 @@ def test_no_scale_figure_that_is_not_decided_keeps_the_route_reasons_for_1_3b():
     page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
     assert "戻した時の後回し" not in next(f for f in page["figures"] if f["index"] == 5)["no_scale"]
 
+def test_restored_no_scale_figures_get_their_own_question_group():
+    """監査 T-V2-S0c-A 19: 縮尺不要で決まらない図にも、戻した時の後回しの組（-r）を作る。印の無い後回しの組（-g）とは別で、
+    S2 が聞くのは S1 の 1-3b で戻った時だけ"""
+    raw, figures = _no_scale_page()
+    raw.words = [w for w in raw.words if w["text"] not in ("図名", "縮尺", "1階伏図")]   # 表題欄を無くし ③ を通さない
+    page = s0.page_figures(raw, figures, "A3", "S0-x-p1", no_scale_db=_DB)
+    plans = s0.defer_groups(page["figures"], "S0-x-p1", "x.pdf#p1")
+    restored = [p for p in plans if p["縮尺不要から戻した時だけ"]]
+    normal = [p for p in plans if not p["縮尺不要から戻した時だけ"]]
+    e = next(f for f in page["figures"] if f["index"] == 5)
+    assert [p["組"] for p in restored] == ["Q-S0-x-p1-scale-r1"] and restored[0]["図"] == [e["number"]]
+    assert e["no_scale"]["戻した時の後回し"]["組"] == "Q-S0-x-p1-scale-r1" and "1-3b" in restored[0]["聞く時"]
+    assert all(p["組"].startswith("Q-S0-x-p1-scale-g") for p in normal)
+    assert all(f["deferred"]["組"].startswith("Q-S0-x-p1-scale-g") for f in page["figures"] if f.get("deferred"))
+    assert e["number"] not in [n for p in normal for n in p["図"]]
+
+
 def test_run_document_defers_instead_of_asking_and_shelves_what_it_did_not_use(tmp_path):
     def page(pdf, number, size):
         _plan_page(pdf, number, size)
