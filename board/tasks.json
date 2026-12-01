@@ -4729,7 +4729,7 @@
     "docs/history/**（T-CLEAN1 の時だけ）"
    ],
    "id": "T-V2-AIFIX1",
-   "status": "ready",
+   "status": "assigned",
    "order": 2.20515,
    "deps": [
     "T-V2-AIPORT1-A",
@@ -4752,7 +4752,9 @@
    "done_criteria": "監査 T-V2-AIPORT1-A の 直す が全部、直したか直さない理由つきで答えられ、再現の試験が先にあり、v2 の試験の全部が通り、2 棟が流れる",
    "verify": "板の確かめ trunkv2: commit が作業の枝にあり・測定の行・門の行・設計書の版・監査の指摘への答えが番号ごとにそろっている",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-AIFIX1",
-   "added": "2026-12-02 0 時台 ホームの会話（AI を呼ぶ口の監査 T-V2-AIPORT1-A＝直す 15 件）"
+   "added": "2026-12-02 0 時台 ホームの会話（AI を呼ぶ口の監査 T-V2-AIPORT1-A＝直す 15 件）",
+   "queue_file": "20-T-V2-AIFIX1.md",
+   "assigned_at": "2026-12-02 04:27:02"
   },
   {
    "lane": "formwork-audit",
@@ -5045,7 +5047,7 @@
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。システムが作るのは「どこで・どの条件で AI を呼ぶか・それが正常に動くか・答えの受け取り・記録・人への問い・帳票までの流れ」。図面を読むのは AI の仕事で、AI の答えの正当さは後でプロンプトとハーネスの作り込みで上げる。上流から順に直す（上流が決まらないまま下流を重ねない）。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書どおりに作り、設計書は変えない。決定 C-024 は ~/.claude/autorun/state/formwork/current-decisions.md）。作業の枝を書くのはあなただけ。実際の AI は呼ばない（代役の AI と開発用の人の答えで確かめる）。",
    "verify": "板の確かめ trunkv2: commit が作業の枝にあり・測定の行・門の行・設計書の版",
    "id": "T-V2-FLOW6",
-   "status": "assigned",
+   "status": "done",
    "order": 2.205147,
    "deps": [
     "T-V2-FLOW5"
@@ -5064,7 +5066,9 @@
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-FLOW6",
    "added": "2026-12-02 1 時台 ホームの会話（上流から順に・土台の段の AI の呼び出しと人への問い・T-V2-PRE13）",
    "queue_file": "19-T-V2-FLOW6.md",
-   "assigned_at": "2026-12-02 03:39:02"
+   "assigned_at": "2026-12-02 03:39:02",
+   "done_at": "2026-12-02 04:27:02",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-FLOW6.md／枝 feat/wall-bands の先端 eca5303f3／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-FLOW6 → T-V2-FLOW6 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "lane": "formwork-audit",
