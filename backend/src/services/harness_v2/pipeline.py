@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 from collections import Counter
@@ -32,6 +33,7 @@ from . import s5_stage as s5
 from . import s6_stage as s6
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
+from .stage_parts import StageParts
 
 STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6")
 MODEL = "claude-sonnet-5-5"
@@ -183,6 +185,128 @@ def _intake(truth, content, intake, reviewer, answers, received=None):
                 "確かめ": "通らない" if result["gate"]["門"] == gates.STOP else "通った",
             }
         )
+    return result
+
+
+def _shift_intake_pages(value, offset):
+    """別ファイルの識別子を保ち、通しで開く頁番号だけを後ろへ移す。"""
+    if isinstance(value, list):
+        return [_shift_intake_pages(item, offset) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: item + offset if key in ("page", "頁", "頁番号") and type(item) is int
+        else f"p{int(item[1:]) + offset}" if key == "頁" and isinstance(item, str)
+        and item.startswith("p") and item[1:].isdecimal()
+        else _shift_intake_pages(item, offset)
+        for key, item in value.items()
+    }
+
+
+def _replacement_intake(result, pdf, content, answers, ai, out):
+    from pypdf import PdfWriter
+
+    for q in list(result["questions"]):
+        supplied = answers.get(q["番号"], {})
+        filename = supplied.get("差し替え") if isinstance(supplied, dict) else None
+        if not filename or q.get("打ち込む型") != s0.REPLACE_INPUT or q["状態"] != "開いている":
+            continue
+        candidate = Path(filename)
+        try:
+            new_content = candidate.read_bytes()
+            if s0.input_kind(candidate.name, new_content) != "pdf":
+                raise ValueError("差し替えには線と文字を取り出せる PDF が必要です")
+            # 採用を決める前に、差し替えの図を独立に受付へ通す。
+            entry = s0.ledger_entry(candidate.name, new_content)
+            if entry["broken"]:
+                raise ValueError("差し替えの PDF から頁を取り出せません")
+            current = result["truth"]
+            fingerprints = {hashlib.sha256(content).hexdigest(), (q.get("差し替える物") or {}).get("sha256")}
+            if current:
+                fingerprints.update(page.get("原図の指紋") for page in current["pages"])
+            if entry["sha256"] in fingerprints:
+                raise ValueError("同じ指紋の図面がすでに受付にあります")
+            offset = len(result["truth"]["pages"]) if result["truth"] else 0
+            sources = [(pdf.name, content)]
+            dimensions = input_sizes(candidate.name, new_content)
+            with PipelineAI(ai.capture.send, page_renderer(new_content, dimensions), dimensions,
+                            receipts=ai.receipts.values(), ledger=ai.ledger, source=entry["sha256"]) as alternate:
+                port = alternate.for_stage("S0")
+                replacement = s0.run_inputs(
+                    [(candidate.name, new_content)], reviewer=port, text_reader=port,
+                )["items"][0]
+            ai.receipts.update(alternate.receipts)
+            ai.pending.update(alternate.pending)
+            new = replacement["result"]["truth"]
+            if not new or not _readable(new):
+                raise ValueError("差し替えから読める線の頁を確かめられません")
+            prior_truth = result["truth"]
+            working = {**result, "questions": [dict(row) for row in result["questions"]],
+                       "records": list(result["records"]),
+                       "truth": {**prior_truth, "pages": [dict(p) for p in prior_truth["pages"]]} if prior_truth else None}
+            accepted = s0.answer_replacement(sources, working, q["番号"], (candidate.name, new_content))
+            answer = accepted["answer"]
+            if answer["頁"] is None:
+                content = new_content
+                working["truth"] = new
+                working["records"] += replacement["records"]
+                working["questions"] += replacement["questions"]
+            else:
+                writer = PdfWriter()
+                writer.append(io.BytesIO(content))
+                writer.append(io.BytesIO(new_content))
+                with io.BytesIO() as combined:
+                    writer.write(combined)
+                    content = combined.getvalue()
+                shifted = _shift_intake_pages(new["pages"], offset)
+                for page, source in zip(shifted, new["pages"]):
+                    page["原図の頁"] = source["page"]
+                    page["原図の指紋"] = new["source_sha256"]
+                working["truth"]["pages"].extend(shifted)
+                working["truth"]["source_sha256"] = hashlib.sha256(content).hexdigest()
+                working["records"] += _shift_intake_pages(replacement["records"], offset)
+                working["questions"] += _shift_intake_pages(replacement["questions"], offset)
+            for page in working["truth"]["pages"]:
+                page.setdefault("原図の頁", page["page"])
+                page.setdefault("原図の指紋", answer["sha256"] if answer["頁"] is not None else new["source_sha256"])
+            refs = [f"S0-file-{value[:12]}" for value in (answer["sha256"], answer["差し替えの sha256"])]
+            if answer["頁"] is not None:
+                refs.append(f"S0-{answer['sha256'][:12]}-p{answer['頁']}-kind")
+            proof = s0.answer_record(f"{q['番号']}-replacement", q["対象"], answer, refs)
+            proof["値"].update({"原本の指紋": answer["sha256"], "差し替えの指紋": answer["差し替えの sha256"],
+                                "頁": answer["頁"], "追加した頁": list(range(offset + 1, offset + len(new["pages"]) + 1))})
+            working["records"].append(s0.complete_record(proof)[0])
+            # ファイルを置き換えた場合は、旧ファイルの門を現行の問いから外す。
+            if answer["頁"] is None:
+                old_gates = {item["番号"] for item in working["questions"] if item["種類"] == "門"
+                             and answer["sha256"][:12] in item["番号"]}
+                working["questions"] = [item for item in working["questions"] if item["番号"] not in old_gates]
+            working["gate"] = s0.exit_gate(working["truth"]["pages"], working["questions"],
+                                            review=working["truth"].get("審査"))
+            working["truth"]["gate"] = working["gate"]
+            gate_record = next((r for r in reversed(working["records"]) if r["番号"].endswith("-gate")), None)
+            if gate_record:
+                gate_record.update({
+                    "値": working["gate"], "理由": working["gate"]["理由"],
+                    "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(working["gate"]["門"], "不明"),
+                    "確かめ": "通らない" if working["gate"]["門"] == gates.STOP else "通った",
+                    "頼った値": list(dict.fromkeys([*gate_record["頼った値"], proof["番号"]])),
+                })
+            result = working
+        except (OSError, ValueError) as exc:
+            q["受けなかった答え"] = str(exc)
+    if result.get("truth") and (effective_sha := hashlib.sha256(content).hexdigest()) != hashlib.sha256(pdf.read_bytes()).hexdigest():
+        snapshot = out / f"S0-input-{effective_sha}.pdf"
+        if not snapshot.exists():
+            with NamedTemporaryFile(dir=out, delete=False) as stream:
+                temporary = Path(stream.name)
+                try:
+                    stream.write(content)
+                    stream.flush()
+                    os.replace(temporary, snapshot)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        result["受付した資料"] = snapshot.name
     return result
 
 
@@ -346,7 +470,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             judge=port,
             reviewer=port,
             answers=answers,
-            s0_numbers={p: f"S0-{truth['source_sha256'][:12]}-p{p}-kind" for p in ai.sizes},
+            s0_numbers={page["page"]: s0.page_record_number(truth, page, "kind") for page in truth["pages"]},
         )
     raw = _raw_pages(truth, content)
     intake_result, roles = (before[key] for key in ("S0", "S1"))
@@ -364,7 +488,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             judge=port,
             reviewer=port,
             answers=answers,
-            previous_gate=previous_gate,
+            previous_gate=previous_gate, parts=getattr(ai, "stage_parts", None),
         )
         result["高さ"] = result["高さ"]["棟"]
         result["標準図の寸法"] = result["注記"]["S3"]
@@ -404,7 +528,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             answers=answers,
             previous_gate=previous_gate,
             meanings=foundation.get("リストの注記の辞書", ()),
-            legend_judge=ai.for_stage("S2"),
+            legend_judge=ai.for_stage("S2"), parts=getattr(ai, "stage_parts", None),
         )
         return _handoff(result, "断面", "既定の部材", "照合", "帳票の段別測定", "棚", "意味の辞書",
                         "凡例の再照合", "表の境界からの追跡")
@@ -424,7 +548,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             reviewer=port,
             answers=answers,
             previous_gate=previous_gate,
-            prior_records=upstream,
+            prior_records=upstream, parts=getattr(ai, "stage_parts", None),
         )
     symbols = before["S4"]
     if stage == "S5":
@@ -439,7 +563,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             reviewer=port,
             answers=answers,
             previous_gate=previous_gate,
-            prior_records=upstream + symbols["records"],
+            prior_records=upstream + symbols["records"], parts=getattr(ai, "stage_parts", None),
         )
     supports = before["S5"]
 
@@ -462,7 +586,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         reader=port,
         judge=port,
         reviewer=port,
-        answers=answers,
+        answers=answers, parts=getattr(ai, "stage_parts", None),
         previous_gate=previous_gate,
         prior_records=upstream + symbols["records"] + supports["records"],
         meanings=lists["意味の辞書"],
@@ -499,11 +623,11 @@ def page_renderer(content, sizes):
 
 
 def stage_receipts(ai, result):
-    receipts = {k: ai.receipts[k] for k in ai.pending}
+    receipts = ai.receipts
     for row in receipts.values():
         row["採用した段の記録"] = []
     _link_stage_receipts(receipts, result["records"], result["questions"])
-    return receipts
+    return {key: row for key, row in receipts.items() if key in ai.pending or row["採用した段の記録"]}
 
 
 def review_summary(receipts):
@@ -689,11 +813,13 @@ def run_stage(
     # 受付の図形は元の圧縮保存を使う。答えで図形を変更した時だけ新しい写しを持つ。
     saved_intake = before.get("S0", {})
     intake_path = out / saved_intake["受付の写し"] if saved_intake.get("受付の写し") else intake
+    if saved_intake.get("受付した資料"):
+        content = (out / saved_intake["受付した資料"]).read_bytes()
     truth = s0.load_truth(intake_path) if intake_path else None
     if "S1" in before:
         roles = before["S1"]
         roles["図の再検算"] = {int(k): v for k, v in (roles.get("図の再検算") or {}).items()}
-    if truth and sha != truth["source_sha256"]:
+    if truth and hashlib.sha256(content).hexdigest() != truth["source_sha256"]:
         raise ValueError("原図と受付の指紋が一致しません")
     if truth:
         sizes = {p["page"]: tuple(p["size_pt"]) for p in truth["pages"] if p.get("size_pt")}
@@ -723,13 +849,54 @@ def run_stage(
         provider = transport or MockAnswers(mock)
 
     source_kind = "録った答え" if replay else "指定の提供元" if transport else f"代役:{mock}"
+    old_answers = old.get("人の答え", {})
+    changes = {number for number, value in submitted.items() if old_answers.get(number) != value}
+    versions = stage_versions(before)
+    same_inputs = bool(old and old.get("上流の版") == versions and old.get("答える相手") == source_kind)
+    floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
+    measure_path = out / f"{stage}-測定.json"
+    if same_inputs and not changes and answers and not replay:
+        measurement = old["通しの測定"]
+        if not measure_path.exists():
+            save_json(measure_path, measurement)
+        return measurement
     cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
     with PipelineAI(
-        provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger
+        provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger, source=sha
     ) as ai:
-        result = _execute(
-            stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out
+        parts_path = out / f"{stage}-parts.json"
+        if stage in ("S2", "S3", "S4", "S5", "S6"):
+            ai.stage_parts = StageParts(
+                (row for result in before.values() for row in result["records"]),
+                hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() else {}, submitted,
+            )
+        replacements = stage == "S0" and any(
+            isinstance(value, dict) and value.get("差し替え") for value in submitted.values()
         )
+        if stage == "S1" and same_inputs and changes and changes <= floor_questions:
+            port = ai.for_stage(stage, previous_reviews={key: review_context(value) for key, value in before.items()})
+            result = s1.recalculate_floors(old, changes, submitted, sizes, truth.get("source") or pdf.name,
+                                           truth["source_sha256"][:12], port)
+            # 履歴の照合には更新前の保存値を使う。
+            old = read_json(target)
+        elif replacements and old and not any(
+            number in old_answers and submitted[number].get("差し替え") for number in changes
+            if isinstance(submitted[number], dict)
+        ):
+            previous_truth = s0.load_truth(out / old["受付の写し"]) if old.get("受付の写し") else truth
+            if old.get("受付した資料"):
+                content = (out / old["受付した資料"]).read_bytes()
+            result = {**old, "truth": previous_truth}
+        else:
+            result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out)
+        if replacements:
+            result = _replacement_intake(result, pdf, content, submitted, ai, out)
+            additional = {number: answer for number, answer in submitted.items()
+                          if isinstance(answer, dict) and not answer.get("差し替え")}
+            if additional and result["truth"]:
+                effective = (out / result["受付した資料"]).read_bytes() if result.get("受付した資料") else content
+                updated = _intake(result["truth"], effective, None, None, additional, received=result)
+                result.update(updated)
         receipts = stage_receipts(ai, result)
         measurement = _measure(
             stage, result["gate"], receipts, result["questions"], model, output_tokens
@@ -744,7 +911,7 @@ def run_stage(
             result["受付の写し"] = Path(s0.save_truth(intake_truth, out)["path"]).name
     result.update(
         {
-            "上流の版": stage_versions(before),
+            "上流の版": versions,
             "原本の指紋": sha,
             "答える相手": source_kind,
             "質問の記録": list(receipts.values()),
@@ -753,5 +920,7 @@ def run_stage(
         }
     )
     save_json(target, result)
-    save_json(out / f"{stage}-測定.json", measurement)
+    if getattr(ai, "stage_parts", None):
+        save_json(parts_path, ai.stage_parts.output)
+    save_json(measure_path, measurement)
     return measurement

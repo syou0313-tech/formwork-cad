@@ -5,15 +5,17 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 from concurrent.futures import Future
+from contextvars import ContextVar
 from dataclasses import asdict, replace
 from threading import Event, Lock, Thread
 
 from PIL import Image
 
 from . import ai_roles, s1_page_roles, s2_grid
-from .question_flow import Outcome, QuestionFlow, QuestionLedger
+from .question_flow import Outcome, QuestionFlow, QuestionLedger, _human, _same_value
 from .question_payload import LIST_ANSWERS, Crop, Question, answer_schema, is_unknown, wider
 from .question_receipt import STEPS, Receipt
 
@@ -84,7 +86,7 @@ def review_material(request, previous, stage):
         if entry:
             table.append(entry)
     facts = [
-        {k: row[k] for k in ("行", "数字", "何", "合わない相手", "理由") if k in row}
+        {k: row[k] for k in ("行", "数字", "何", "合わない相手", "理由", "計算値", "照合値", "許容差", "原因の段", "段", "確かめ済み") if k in row}
         for row in request.get("検算") or ()
     ]
     return {
@@ -154,7 +156,8 @@ def stage_question(stage, request):
             literal = {"見えた文字": text}
     elif base == "Q7":
         match = re.search(r'文字 "([^"]+)"', request.get("問い", ""))
-        shown = {"符号": request.get("符号") or (match[1] if match else "")}
+        shown = {"符号": request.get("符号") or (match[1] if match else ""),
+                 "リスト幅_mm": request.get("リスト幅_mm"), "対の幅_mm": request.get("対の幅_mm")}
         overlays = request.get("重ねる線", ())
         checks = {"overlays": overlays}
         marks = tuple(_box([p for line in row["線_紙pt"] for p in line], 1) for row in overlays)
@@ -168,8 +171,10 @@ def stage_question(stage, request):
         shown = {
             "符号": request.get("符号", "無符号"),
             "向き": request.get("向き", "端"),
-            "候補番号": [row["番号"] for row in request["端の候補"]],
+            "端面の比較": request["端の候補"],
+            "寸法文字_mm": request.get("寸法文字_mm"),
         }
+        checks = {"選択肢": [*(row["番号"] for row in request["端の候補"]), "不明"]}
         marks = tuple(_box(row["線_紙pt"], 1) for row in request["端の候補"])
     elif base == "Q14":
         shown = dict(source)
@@ -226,6 +231,11 @@ def stage_question(stage, request):
         step = "6-6"
     if base == "Q13" and source.get("標準図"):
         step = "2-11c"
+    reread_shown = None
+    if base == "Q16":
+        independent = request.get("読み直しの文字資料")
+        if independent and independent != shown:
+            reread_shown = independent
     return Question(
         qid,
         request["番号"],
@@ -235,6 +245,7 @@ def stage_question(stage, request):
         crops if qid == "Q11" else (),
         shown,
         checks,
+        reread_shown=reread_shown,
         literal=literal,
         depends=tuple(request.get("頼った値") or source.get("頼った値") or ()),
         origin=base if qid == "Q11" else None,
@@ -243,20 +254,34 @@ def stage_question(stage, request):
     )
 
 
+class _ReviewReply(dict):
+    def __init__(self, answer, findings, calls):
+        super().__init__(answer, 送信回数=calls)
+        self.findings = findings
+
+
 class _NativeFlow(QuestionFlow):
     """段が持つ検算を段に任せる。共通の口では形と原文を確かめる。"""
+
+    @staticmethod
+    def _reread_agrees(q, answer, result):
+        if q.qid == "Q11" and q.base not in {"Q12", "Q16"}:
+            return bool(answer and q.previous and not result.problem)
+        return QuestionFlow._reread_agrees(q, answer, result)
 
     def _check(self, q, answer, why):
         if answer is None or is_unknown(q.base, answer):
             return super()._check(q, answer, why)
-        if q.base == "Q12":
+        if q.base in {"Q12", "Q16"}:
             return super()._check(q, answer, why)
         return Receipt(value=answer, state="仮", comparison="未")
 
 
 class _CapturedTransport:
-    def __init__(self, transport):
+    def __init__(self, transport, ledger, source):
         self.send = transport
+        self.ledger = ledger
+        self.source = source
         self.attempts = {}
 
     async def call(self, question, attempt, image, system, user, **kwargs):
@@ -278,13 +303,41 @@ class _CapturedTransport:
             "原文": None,
         }
         reference.append(row)
-        result = await self.send(question, attempt, image, system, user, **kwargs)
-        row["応答"] = result
-        if isinstance(result, dict):
-            row["原文"] = result.get("raw_response")
-        if row["原文"] is None:
-            row["原文"] = json.dumps(result, ensure_ascii=False)
-            row["原文の種類"] = "受け口の応答を保存"
+        ledger = self.ledger
+        flags = {k: row[k] for k in ("番号", "型", "試行", "資料の指紋", "表示文の指紋")}
+        key = hashlib.sha256(json.dumps([self.source, flags, kwargs], sort_keys=True).encode()).hexdigest()
+        previous = ledger.saved_wires.get(key) if ledger and ledger.checkpoint else None
+        received = next((send for send in reversed((previous or {}).get("提供元の試行", ()))
+                         if "確定した応答" in send), None)
+        if previous and (previous.get("状態") == "受信を保存" or received):
+            row.update(previous)
+            result = row.get("応答") or received["確定した応答"]
+            ledger.last_usage = row.get("決済") or (
+                {key: received.get(key) for key in ("使用量", "米ドル", "モデル")} if received else None
+            )
+            row.update({"応答": result, "原文": result.get("raw_response") if isinstance(result, dict) else None})
+        else:
+            if ledger and ledger.checkpoint:
+                row.update({"状態": "送信準備", "提供元の試行": list((previous or {}).get("提供元の試行", ())),
+                            "原本の指紋": self.source, "指示文": _signature(question),
+                            "問いの資料": asdict(question)})
+                ledger.saved_wires[key] = row
+                ledger.persist(key, row)
+                token = ledger.wire.set((key, row))
+            try:
+                result = await self.send(question, attempt, image, system, user, **kwargs)
+            finally:
+                if ledger and ledger.checkpoint:
+                    ledger.wire.reset(token)
+            row["応答"] = result
+            if isinstance(result, dict):
+                row["原文"] = result.get("raw_response")
+            if row["原文"] is None:
+                row["原文"] = json.dumps(result, ensure_ascii=False)
+                row["原文の種類"] = "受け口の応答を保存"
+            if ledger and ledger.checkpoint:
+                row.update({"状態": "受信を保存", "決済": ledger.last_usage})
+                ledger.persist(key, row)
         if isinstance(result, dict) and result.get("success"):
             if question.base == "Q2":
                 title = question.checks.get("literal_title")
@@ -310,6 +363,7 @@ class _Wire:
         self.capture = capture
         self.render = render
         self.sizes = sizes
+        self.current = None
 
     async def analyze_with_prompt(self, image, *args, **kwargs):
         q, attempt = self.current
@@ -324,22 +378,70 @@ class _Wire:
 
 
 class _TracingLedger(QuestionLedger):
-    def __init__(self, *args, checkpoint=None, **kwargs):
+    def __init__(self, *args, checkpoint=None, journal=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.checkpoint = checkpoint
+        self.journal = journal
+        self.saved_wires = {}
+        self.wire = ContextVar("wire", default=None)
+
+    def may_attempt(self):
+        # 保存済みの応答は費用上限の後も使える。新規送信は reserve でもう一度判定する。
+        return self.can_send() or bool(self.saved_wires)
+
+    def persist(self, key=None, wire=None):
+        if self.checkpoint:
+            state = {**self.summary(), "続けての失敗": self.failures_in_row}
+            if self.journal:
+                self.journal.write(state, key, wire)
+            self.checkpoint(state)
+
+    def restore(self, state):
+        from decimal import Decimal
+
+        self.spent = Decimal(state["実額の米ドル"])
+        self.uncertain = Decimal(state["実額不明分の予約額"]) + Decimal(state["予約中の米ドル"])
+        self.failures_in_row = state["続けての失敗"]
+        self.stopped = state["止めた理由"]
+        self.saved_wires = state.get("途中の試行", {})
+        for wire in self.saved_wires.values():
+            for send in wire["提供元の試行"]:
+                if send["状態"] == "送信前":
+                    send["状態"] = "実額不明"
+                    send["米ドル"] = None
+                    send["使用量"] = None
+        # 予約残を実額不明へ移す更新は一度だけ行い、途中で再中断しても二重計上しない。
+        self.persist()
 
     async def reserve(self, model, bound):
         attempt = await super().reserve(model, bound)
-        if self.checkpoint:
-            self.checkpoint({**self.summary(), "続けての失敗": self.failures_in_row})
+        current = self.wire.get()
+        if current:
+            key, wire = current
+            sends = wire["提供元の試行"]
+            send = {"番号": len(sends) + 1, "状態": "送信前", "予約額": str(bound), "原文": None}
+            sends.append(send)
+            attempt.trace = send
+        try:
+            self.persist(*(current or (None, None)))
+        except BaseException:
+            self.reserved -= bound
+            self._wake_reservations()
+            raise
         return attempt
+
+    def attempt_closed(self, attempt, state):
+        if trace := getattr(attempt, "trace", None):
+            trace.update({"状態": state, **(self.last_usage or {})})
+            self.persist(*self.wire.get())
 
     async def _ask_once(self, service, qid, page, image, system, user, use_pro, tags, literal=None):
         service.current = (literal, tags["試行"])
-        return await super()._ask_once(
+        result = await super()._ask_once(
             service, qid, page, image, system, user, use_pro, tags, literal
         )
-
+        self.persist()
+        return result
 
 def _signature(q):
     spec = ai_roles.spec(q.base)
@@ -377,20 +479,26 @@ def _outcome(row):
 
 
 class PipelineAI:
-    """1 段分の接続。共有の費用台帳を渡すと送信を直列に制限する。"""
+    """1 段分の接続。役ごとの上限と問いごとの記録を持つ。"""
 
-    def __init__(self, transport, render, sizes, *, receipts=(), ledger=None, prepare=None):
+    def __init__(self, transport, render, sizes, *, receipts=(), ledger=None, prepare=None, source=None):
         self.render, self.sizes, self.ledger = render, sizes, ledger
-        self.capture = _CapturedTransport(transport)
+        self.capture = _CapturedTransport(transport, ledger, source)
         self.prepare = prepare
         self.receipts = {r["記録"]["番号"]: r for r in receipts}
         self.pending = {}
         self.lock = Lock()
         self.loop = None
+        self.limits = {role: int(os.environ.get(name, default)) for role, name, default in (
+            ("読む役", "MAX_READERS", 4), ("判断する役", "MAX_JUDGES", 4), ("審査役", "MAX_REVIEWERS", 1)
+        )}
+        if any(limit < 1 for limit in self.limits.values()):
+            raise ValueError("同時に送る数の上限は正の整数で指定してください")
+        self.slots = {role: asyncio.Semaphore(limit) for role, limit in self.limits.items()}
 
     @staticmethod
-    def spend_ledger(cap, *, checkpoint=None):
-        return _TracingLedger(cap, checkpoint=checkpoint)
+    def spend_ledger(cap, *, checkpoint=None, journal=None):
+        return _TracingLedger(cap, checkpoint=checkpoint, journal=journal)
 
     def __enter__(self):
         ready = Event()
@@ -442,7 +550,8 @@ class PipelineAI:
             self.sizes,
             use_pro=False,
         )
-        outcome = await flow.ask(question)
+        async with self.slots[ai_roles.spec(question.base)["role"]]:
+            outcome = await flow.ask(question)
         attempts = []
         for trace in (outcome.ai_question, outcome.reread_question):
             if not trace:
@@ -506,7 +615,7 @@ class PipelineAI:
                 q = replace(q, crops=original, reread_crops=changed, previous=previous)
             outcome = self.submit(q, native=True).result()
             answer = outcome.ai_question["答え"]
-            if answer is None or (q.qid == "Q11" and not outcome.record["値"]):
+            if answer is None or (q.base == "Q16" and not outcome.record["値"]):
                 reply = _failed_reply(q, outcome.record["理由"])
                 if q.base == "Q12":
                     reply["送信回数"] = sum(
@@ -523,15 +632,48 @@ class PipelineAI:
                     }
                 )
             if q.base == "Q12":
-                return {
-                    **answer,
-                    "送信回数": sum(
-                        not row.get("呼ばなかった") for row in self.receipts[q.number]["試行"]
-                    ),
-                }
+                return _ReviewReply(
+                    answer, outcome.findings,
+                    sum(not row.get("呼ばなかった") for row in self.receipts[q.number]["試行"]),
+                )
             return answer
 
+        def prefetch(request):
+            prepared = self.prepare(request) if self.prepare else request
+            return self.submit(stage_question(stage, prepared), native=True)
+
+        def verify(request, answer, verdict, reason=None):
+            row = self.receipts.get(request["番号"])
+            if row is None:
+                return verdict
+            previous = row["資料"].get("previous")
+            disagrees = verdict == "通った" and request["型"] == "Q11" and (
+                previous is None or not _same_value(previous, answer)
+            )
+            result = "通らない" if disagrees else verdict
+            row["段の検算"] = {"結果": verdict, "採否": result, "答え": answer,
+                            "読み直す前の答え": previous,
+                            "理由": "元の答えと読み直しの決定欄が食い違う" if disagrees else reason}
+            row["記録"]["確かめ"] = result
+            if request["型"] == "Q11" and result != "通った":
+                q = self.pending[request["番号"]][2].result()
+                human = q.human_questions
+                if not human:
+                    source = stage_question(stage, request)
+                    human.append(_human(
+                        source, f"{source.number}-human", row["段の検算"]["理由"] or "読み直しの検算を人が確認する",
+                        [candidate for candidate in (previous, answer) if candidate is not None],
+                    ))
+                row["記録"].update({"状態": "不明", "値": None, "問いの番号": human[0]["番号"]})
+            return result
+
+        def evidence(number):
+            row = self.receipts.get(number, {})
+            return [{key: attempt.get(key) for key in ("型", "番号", "答え", "理由")} for attempt in row.get("試行", ())]
+
         ask.checks_shape = ask.checks_floor_shape = True
+        ask.prefetch, ask.evidence, ask.verify = prefetch, evidence, verify
+        ask.parallel_readers = self.limits["読む役"]
         return ask
 
     def confirm(self, number, value, who, book, recalculate):

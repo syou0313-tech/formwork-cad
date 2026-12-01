@@ -39,23 +39,35 @@ class _ReservedAttempt(ai_roles._Attempt):
         super().__init__(ledger, model)
         self.bound = bound
 
+    def receive_raw(self, raw, result=None):
+        if trace := getattr(self, "trace", None):
+            trace["原文"] = raw
+            if result is not None:
+                trace["確定した応答"] = result
+
     async def settle(self, usage):
         if not self.closed:
             await super().settle(usage)
             self.ledger.reserved -= self.bound
             if self.ledger.last_usage["米ドル"] is None:
                 self.ledger.uncertain += self.bound
+            self.ledger._wake_reservations()
+            self.ledger.attempt_closed(self, "応答")
 
     async def release(self):
         if not self.closed:
             await super().release()
             self.ledger.reserved -= self.bound
+            self.ledger._wake_reservations()
+            self.ledger.attempt_closed(self, "送信不成立")
 
     async def unknown(self):
         if not self.closed:
             await super().unknown()
             self.ledger.reserved -= self.bound
             self.ledger.uncertain += self.bound
+            self.ledger._wake_reservations()
+            self.ledger.attempt_closed(self, "実額不明")
 
 
 class QuestionLedger(ai_roles.AiLedger):
@@ -67,22 +79,37 @@ class QuestionLedger(ai_roles.AiLedger):
             raise ValueError("費用の上限には有限の非負の値が必要です")
         self.reserved = Decimal(0)
         self.uncertain = Decimal(0)
-        self.send_lock = asyncio.Lock()
+        self.reservation_waiters = set()
 
     def can_send(self):
-        return not self.stopped and self.spent + self.uncertain + self.reserved < self.cap
+        return not self.stopped and self.spent + self.uncertain < self.cap
+
+    def may_attempt(self):
+        return self.can_send()
 
     async def reserve(self, model, bound):
-        if (
-            not bound.is_finite()
-            or bound < 0
-            or not self.can_send()
-            or (self.spent + self.uncertain + self.reserved + bound > self.cap)
-        ):
-            self.stopped = f"この要求の費用を予約すると上限 {self.cap} 米ドルに達する"
-            raise ai_roles.CostLimitReached({"code": "E_AI_COST_LIMIT", "message": self.stopped})
-        self.reserved += bound
-        return _ReservedAttempt(self, model, bound)
+        # 同じイベントループ内で予約と決済を更新する。応答待ちの間は他の問いが予約できる。
+        while (bound.is_finite() and bound >= 0 and self.can_send()
+               and self.spent + self.uncertain + bound <= self.cap):
+            if self.spent + self.uncertain + self.reserved + bound <= self.cap:
+                self.reserved += bound
+                return _ReservedAttempt(self, model, bound)
+            waiting = asyncio.get_running_loop().create_future()
+            self.reservation_waiters.add(waiting)
+            try:
+                await waiting
+            finally:
+                self.reservation_waiters.discard(waiting)
+        self.stopped = self.stopped or f"この要求の費用を予約すると上限 {self.cap} 米ドルに達する"
+        raise ai_roles.CostLimitReached({"code": "E_AI_COST_LIMIT", "message": self.stopped})
+
+    def _wake_reservations(self):
+        for waiting in self.reservation_waiters:
+            if not waiting.done():
+                waiting.set_result(None)
+
+    def attempt_closed(self, attempt, state):
+        pass
 
     def summary(self):
         return {
@@ -111,12 +138,12 @@ class QuestionLedger(ai_roles.AiLedger):
             **{k: v for k, v in tags.items() if v is not None},
             "成功": False,
         }
-        if not self.can_send():
+        if not self.may_attempt():
             self.stopped = self.stopped or f"費用が上限 {self.cap} 米ドルに達した"
             self.skip(q, self.stopped)
             return None, False
         self.last_usage = None
-        schema = answer_schema(q.base)
+        schema = answer_schema(q.base, q.checks.get("選択肢"))
         started = time.monotonic()
         try:
             raw = await service.analyze_with_prompt(
@@ -184,7 +211,8 @@ class Outcome:
 
 def _review_start(findings):
     stages = {f"S{number}": number for number in range(12)}
-    origins = [row["検算"].get("原因の段") for row in findings if row["検算"]]
+    origins = [row["検算"].get("原因の段") for row in findings
+               if row["確かめ"] == "通った" and row["検算"]]
     return min((stage for stage in origins if stage in stages), key=stages.get, default=None)
 
 
@@ -317,14 +345,10 @@ class QuestionFlow:
         self.use_pro, self.tolerance = use_pro, tolerance_mm
 
     async def _send(self, q):
-        async with self.ledger.send_lock:
-            return await self._send_serial(q)
-
-    async def _send_serial(self, q):
         start = len(self.ledger.calls)
         answer, stopped = None, None
         try:
-            if not self.ledger.can_send():
+            if not self.ledger.may_attempt():
                 self.ledger.stopped = self.ledger.stopped or "費用の上限に達した"
                 raise ValueError(self.ledger.stopped)
             if q.qid == "Q11":
@@ -357,7 +381,7 @@ class QuestionFlow:
                 origin=q.origin,
                 literal=q,
             )
-        attempts = self.ledger.calls[start:]
+        attempts = [row for row in self.ledger.calls[start:] if row.get("番号") == q.number]
         return answer, {
             "番号": f"{q.number}-ai",
             "型": q.qid,
@@ -419,6 +443,7 @@ class QuestionFlow:
                 answer, result = again, checked
             else:
                 result.problem += "。読み直しで一致と独立の確かめがそろわない"
+                result.options = [value for value in (initial_answer, again) if value is not None]
             reread_record = _record(
                 replace(used, depends=(*q.depends, f"{q.number}-before-reread")),
                 checked,

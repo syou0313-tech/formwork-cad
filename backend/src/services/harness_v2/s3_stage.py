@@ -66,7 +66,10 @@ def _question(number, step, target, ask, reason, page, *, form, options=(), box=
 
 def _ask(role, qid, request, validate, wider):
     """型の再試行と検算後の読み直しを区別し、各原回答を保存する。"""
+    from .question_payload import is_unknown
+
     attempts = []
+    verify = getattr(role, "verify", None)
     for active in (qid, "Q11"):
         draft = (
             request
@@ -87,6 +90,10 @@ def _ask(role, qid, request, validate, wider):
             except Exception as error:
                 answer = {"失敗": type(error).__name__}
             shape, check = validate(answer)
+            if verify and not shape:
+                verdict = "通らない" if check else "未" if is_unknown(qid, answer) else "通った"
+                if verify(draft, answer, verdict, check) == "通らない" and not check:
+                    check = "元の答えと読み直しの答えが食い違う"
             attempts.append(
                 {
                     "型": active,
@@ -99,7 +106,7 @@ def _ask(role, qid, request, validate, wider):
             )
             if not shape or getattr(role, "checks_shape", False):
                 break
-        if shape or not check:
+        if shape or not check or is_unknown(qid, answer):
             break
     return (answer if not (shape or check) else None), attempts
 
@@ -196,6 +203,7 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
     specification = ai_roles.spec("Q6")
     records, ledger, questions, learned = [], [], [], []
     calls = 0
+    work = []
     for source in sources:
         original = source["原文"]
         entry = next((row for row in meanings
@@ -207,6 +215,19 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                 or any(kind in original for kind in _NOTE_KIND) and re.search(r"原則|通常|共通|記載|別記|全般", original)):
             continue
         number = f"S3-{source['番号']}-default"
+        parsed = remembered or _parse_default(original)
+        request = None
+        if not parsed and judge is not None:
+            request = {
+                "型": "Q6", "番号": f"Q6-{number}", "役": specification["role"],
+                "問い": specification["prompt"], "答えの型": specification["answer"],
+                "選択肢": specification["choices"],
+                "資料": {k: v for k, v in source.items() if k != "読み直し資料"},
+            }
+            if getattr(judge, "prefetch", None):
+                judge.prefetch(request)
+        work.append((source, original, entry, remembered, number, parsed, request))
+    for source, original, entry, remembered, number, parsed, request in work:
         if remembered == {"対象外": True}:
             proof = [entry["根拠の記録"]] if entry.get("根拠の記録") else []
             records.append(lists._record(number, "注記の適用なし", {"原文": original, "対象外": True},
@@ -214,20 +235,9 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                                          depends=proof, bbox=source.get("範囲_紙pt"), check="通った",
                                          rules=("D16", "D19", "D41")))
             continue
-        parsed = remembered or _parse_default(original)
         proposals = [parsed] if parsed else []
         attempts = []
-        if not proposals and judge is not None:
-            request = {
-                "型": "Q6",
-                "番号": f"Q6-{number}",
-                "役": specification["role"],
-                "問い": specification["prompt"],
-                "答えの型": specification["answer"],
-                "選択肢": specification["choices"],
-                "資料": {k: v for k, v in source.items() if k != "読み直し資料"},
-            }
-
+        if request is not None:
             def validate(answer):
                 shape = ai_roles.shape_problem("Q6", answer)
                 if shape:
@@ -631,6 +641,7 @@ def answer_cells(read, raw_by_page, observations, reader):
         r["番号"]: r for r in read["records"] if isinstance(r.get("値"), dict) and "断面" in r["値"]
     }
     cell_by_id = {r["番号"]: r for r in read["records"]}
+    work = []
     for question in list(read["questions"]):
         if question.get("型") != "Q5" or reader is None:
             continue
@@ -638,6 +649,12 @@ def answer_cells(read, raw_by_page, observations, reader):
         dependencies = []
         plan = _plan_dimensions(question, observations, affected, depends=dependencies)
         literal = (cell_by_id[question["頼った値"][0]]["値"] or "").strip()
+
+        request = {**question, "文字データ": literal}
+        work.append((question, affected, dependencies, plan, literal, request))
+        if getattr(reader, "prefetch", None):
+            reader.prefetch(request)
+    for question, affected, dependencies, plan, literal, request in work:
 
         def validate(answer):
             try:
@@ -651,7 +668,6 @@ def answer_cells(read, raw_by_page, observations, reader):
 
         location = question["見せる図"]
         raw = raw_by_page.get(question.get("頁番号"))
-        request = {**question, "文字データ": literal}
         wider = _wider_crop(location["bbox_pt"], raw)
         answer, attempts = _ask(
             reader, "Q5", request, validate, {"見せる図": {**location, **wider, "bbox_pt": wider.get("bbox_紙pt", location["bbox_pt"])}}
@@ -1453,6 +1469,7 @@ def run_stage(
     hand_picks=(),
     min_ratio=gates.EXIT_MIN_RATIO,
     max_open=gates.EXIT_MAX_OPEN,
+    parts=None,
 ):
     """S3 の入口。前段の確定値、図面に実在する符号、人の答えだけを読み取る。"""
     details = {symbol: dict(value) for symbol, value in (beam_details or {}).items()}
@@ -1464,7 +1481,7 @@ def run_stage(
                           "頼った値": [number for _, number in rows]}
     finished = lists.run_lists(
         truth, s1_result["pages"], raw_by_page, beam_details=details, answers=answers,
-        role_questions=s1_result.get("questions", ()),
+        role_questions=s1_result.get("questions", ()), parts=parts,
     )
     sections = finished["sections"]
     grid_records = []

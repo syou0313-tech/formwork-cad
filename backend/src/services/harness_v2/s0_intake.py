@@ -362,6 +362,13 @@ def unread_settled(mark: Any, open_numbers: Iterable[str]) -> bool:
     return False
 
 
+def page_record_number(truth, page, suffix):
+    """差し替え頁も、受付した原図の記録番号で参照する。"""
+    fingerprint = page.get("原図の指紋") or truth["source_sha256"]
+    number = page.get("原図の頁", page["page"])
+    return f"S0-{fingerprint[:12]}-p{number}-{suffix}"
+
+
 def _page_answer(page_answers: Iterable[dict[str, Any]], sha: str, page: int | None, part: str) -> dict[str, Any] | None:
     """前の答え（差し替えた・手拾い）のうち、このファイルの頁と部分（頁全体・画像の部分・ファイル全体）に当たる物"""
     return next((a for a in page_answers if a.get("sha256") == sha and a.get("頁") == page and a.get("部分") == part), None)
@@ -3272,15 +3279,21 @@ def _review(reviewer: Callable[[dict[str, Any]], Any], gate: dict[str, Any], fig
     number = f"Q12-S0-{tag}"
     answer, _attempts = gates.review_attempts(reviewer, {
         "型": "Q12", "番号": number, "役": "審査役", "問い": Q12_PROMPT, "表": table,
-        "検算": [{k: f[k] for k in ("何", "行", "数字", "理由")} for f in facts],
+        "検算": facts,
         "門の数": {k: gate[k] for k in REVIEW_SHOWN if k in gate}})
     error = answer.get("失敗")
     where = target or "このファイル"
     points: list[dict[str, Any]] = []
     asked: list[dict[str, Any]] = []
-    for raw in answer.get("ありえない", []) or []:
-        point = raw if isinstance(raw, dict) else {"行": None, "数字": None, "合わない相手": None, "理由": str(raw)}
-        verdict, fact = check_review_point(point, facts)
+    findings = getattr(answer, "findings", None)
+    if findings is None:
+        findings = [{"指摘": raw} for raw in answer.get("ありえない", []) if isinstance(raw, dict)]
+    for finding in findings:
+        point = finding["指摘"]
+        if "確かめ" in finding:
+            verdict, fact = finding["確かめ"], finding["検算"]
+        else:
+            verdict, fact = check_review_point(point, facts)
         item = {**{k: point.get(k) for k in ("行", "数字", "合わない相手", "理由")}, "確かめ": verdict,
                 "当たった検算": fact["行"] if fact else None, "問いの番号": None}
         points.append(item)

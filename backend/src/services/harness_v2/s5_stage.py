@@ -91,29 +91,28 @@ def _paper_box(job, points):
     return planar.box_of([job["紙面に戻す"](p) for p in points])
 
 
+def _support_section_kind(job, value):
+    tag = SUPPORT_LABEL.fullmatch(value.get("符号") or "")
+    kind = PREFIXES[tag[1]] if tag else value.get("部材の種類")
+    if kind == "基礎" or kind not in SUPPORT_TYPES:
+        return None
+    if any(value.get(src) and value[src] != job.get(dst) for src, dst in (("棟", "棟"), ("適用図", "図"))):
+        return None
+    floor = job["柱の階"] if kind == "柱" else job["床の階"]
+    return kind if value.get("階") == floor or (kind != "柱" and not value.get("階")) else None
+
+
 def _section_candidates(job, shape, sections, labels):
     """図・階と断面の縦横を確認し、候補の近さと元の記録を返す。"""
     matches = []
     for row in sections:
         if row["状態"] != "確定":
             continue
+        kind = _support_section_kind(job, row["値"])
+        code = row["値"].get("符号") or ""
+        if not kind or (labels and code not in labels):
+            continue
         value = row["値"]
-        code = value.get("符号") or ""
-        name = value.get("部材の種類")
-        tag = SUPPORT_LABEL.fullmatch(code)
-        kind = PREFIXES[tag[1]] if tag else name
-        if kind == "基礎" or kind not in SUPPORT_TYPES:
-            continue
-        if labels and code not in labels:
-            continue
-        if any(
-            value.get(src) and value[src] != job.get(dst)
-            for src, dst in (("棟", "棟"), ("適用図", "図"))
-        ):
-            continue
-        floor = job["柱の階"] if kind == "柱" else job["床の階"]
-        if (kind == "柱" or value.get("階")) and value.get("階") != floor:
-            continue
         section = schedules._dimension_mm(value.get("断面") or {})
         dims = (section.get("幅_mm"), section.get("奥行_mm", section.get("せい_mm")))
         if not all(lists._positive_number(n) for n in dims):
@@ -248,6 +247,7 @@ def _parts(job, raw, *, min_side_mm, local=()):
         words=words,
     )
     dimensions, dimension_records = [], []
+    original_words = {tuple(word["bbox"]): word["text"] for word in clipped.words}
     for i, pair in enumerate(s0.dimension_pairs(clipped)):
         paper = pair["line"]
         ends = [to_mm(paper[:2]), to_mm(paper[2:4])]
@@ -257,6 +257,8 @@ def _parts(job, raw, *, min_side_mm, local=()):
             "軸": planar.AXES[direction],
             "端_mm": ends,
             "寸法_mm": pair["value"],
+            "寸法の原文": original_words.get(tuple(pair["text_bbox"])),
+            "文字の位置_紙pt": pair["text_bbox"],
             "記録": number,
         }
         dimensions.append(value)
@@ -1560,6 +1562,7 @@ def run_stage(
     grid_reach_mm=geometry.GRID_REACH_MM,
     min_side_mm=geometry.MIN_SIDE_MM,
     remeasure=None,
+    parts=None,
 ):
     """S5 の入口。土台が保留の図では梁候補の記録だけを引き継ぐ。"""
     answers = answers or {}
@@ -1594,13 +1597,31 @@ def run_stage(
 
         def read(job):
             key = _scope_key(job)
-            drafts, dims, incomplete, questions = _support_drafts(
-                job, raw_pages[job["頁番号"]], sections, fill_meanings,
-                grid_reach_mm=grid_reach_mm, min_side_mm=min_side_mm,
-                column_proofs=column_proofs, beams=seen.get(key, ()),
-            )
-            result = _group_supports(drafts, seen.get(key, []), answers, judge)
-            return result, dims, incomplete, questions
+            beams = seen.get(key, [])
+            local_sections = [row for row in sections if row["状態"] == "確定" and _support_section_kind(job, row["値"])]
+            local_meanings = [row for row in fill_meanings if row.get("状態") == "確定"
+                              and row["値"].get("図") in (None, job["図"])
+                              and row["値"].get("棟") in (None, job["棟"])]
+            column_ids = {f"{mark['番号']}-face" for mark in job["字"] if mark["種類"] == "柱"}
+            local_proofs = [row for row in column_proofs if row["番号"] in column_ids]
+
+            def calculate():
+                drafts, dims, incomplete, issues = _support_drafts(
+                    job, raw_pages[job["頁番号"]], local_sections, local_meanings,
+                    grid_reach_mm=grid_reach_mm, min_side_mm=min_side_mm, column_proofs=local_proofs, beams=beams,
+                )
+                checked = _group_supports(drafts, beams, answers, judge)
+                ids = {q["番号"] for q in issues}
+                ids.update(q["番号"] for _, questions in checked for q in questions)
+                ids.update(f"Q-{draft['番号']}" for draft in drafts if f"Q-{draft['番号']}" in answers)
+                return [checked, dims, incomplete, issues], ids
+
+            if parts is None:
+                return calculate()[0]
+            refs = [*job["頼った値"], *(r["番号"] for r in [*local_sections, *local_meanings, *local_proofs, *beams])]
+            shape = {k: v for k, v in job.items() if k not in ("紙面に戻す", "切り出しの画像")}
+            return parts.calculate(f"{job['番号']}:支え", refs,
+                                   [shape, local_sections, local_meanings, local_proofs, beams], calculate)
 
         def collect(result):
             for pairs, dimensions, incomplete, issues in result:

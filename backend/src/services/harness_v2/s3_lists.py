@@ -11,7 +11,7 @@ import json
 import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1278,7 +1278,7 @@ def _take_table_role(q, submitted, table, number, page, upstream, title, records
 
 
 def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=None,
-              role_questions=()):
+              role_questions=(), parts=None):
     """段 0・1 の記録と、その頁の段 0 生データで、3-1〜3-5 の記録・件数を作る。
 
     生データは s0.extract_pages の戻り値。beam_details は別資料の明示寸法と記録番号。
@@ -1301,7 +1301,7 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
             and not intake.get("error")
         )
         tables, problems = [], []
-        raw_number = f"S0-{tag}-p{page_number}-raw"
+        raw_number = s0.page_record_number(s0_truth, intake, "raw")
         role_number = f"S1-{tag}-p{page_number}-role"
         list_page = row.get("役目") == _SETTINGS["list_role"] and row.get("使う") is not False
         page_confirmed = list_page and row.get("役目の状態", "確定") == "確定"
@@ -1312,12 +1312,27 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                 f["bbox_pt"], x, y
             ) and _inside(f["bbox_pt"], u, v)), {})
 
+        def scan(bounds, issues):
+            if parts is None:
+                return find_tables(raw, bounds, problems=issues, keep_unknown_header=True)
+
+            def calculate():
+                problems = []
+                found = find_tables(raw, bounds, problems=problems, keep_unknown_header=True)
+                return {"表": [asdict(table) for table in found], "問題": problems}, ()
+
+            result = parts.calculate(f"{prefix}:罫線:{bounds}", [raw_number], [bounds, considered], calculate)
+            issues.extend(tuple(box) for box in result["問題"])
+            return [Table(tuple(row["bbox_pt"]), row["method"], row["rows"], row["columns"],
+                          tuple(Cell(cell["row"], cell["column"], tuple(cell["bbox_pt"]), cell["text"])
+                                for cell in row["cells"]), tuple(row["slots"])) for row in result["表"]]
+
         if considered:
             seen = set()
             for owner in regions:
                 box = tuple(owner["bbox_pt"])
                 local_problems = []
-                found = find_tables(raw, box, problems=local_problems, keep_unknown_header=True)
+                found = scan(box, local_problems)
                 problems.extend(local_problems)
                 if not found and not local_problems and not owner.get("受付の塊"):
                     problems.append(box)
@@ -1327,7 +1342,7 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
                         tables.append((table, owner))
             if list_page:
                 fallback_problems = []
-                for table in find_tables(raw, problems=fallback_problems, keep_unknown_header=True):
+                for table in scan(None, fallback_problems):
                     x, y, u, v = table.bbox_pt
                     if table.bbox_pt in seen or any(
                         _inside(known.bbox_pt, (x + u) / 2, (y + v) / 2) for known, _ in tables

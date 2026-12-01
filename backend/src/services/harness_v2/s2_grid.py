@@ -484,6 +484,10 @@ def ask_q3(reader: Callable[[dict[str, Any]], Any] | None, request: dict[str, An
 
     answer, problem = one(request, "Q3")
     result, name = verdict(answer, problem)
+    tries[-1]["検算"] = result
+    verify = getattr(reader, "verify", None)
+    if verify and not problem:
+        verify(request, answer, result)
     source = "AI:Q3"
     if result == "通らない":
         crop = request.get("切り出し_pt")
@@ -499,7 +503,9 @@ def ask_q3(reader: Callable[[dict[str, Any]], Any] | None, request: dict[str, An
             again_req["文字データ"] = [w["text"] for w in s0._words_in(list(words), wider)]
         again, problem2 = one(again_req, "Q11")
         result2, name2 = verdict(again, problem2)
-        if result2 == "通った":
+        tries[-1]["検算"] = result2
+        accepted = verify(again_req, again, result2) if verify and not problem2 else result2
+        if accepted == "通った":
             result, name, answer, source = "通った", name2, again, "AI:Q11"
     return {"名前": name if result == "通った" else None, "結果": result, "試行": tries, "呼んだ回数": calls,
             "出どころ": source if result == "通った" else None, "答え": answer, "読んだ名前": said_names}
@@ -648,6 +654,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             grid["崩れ"] = UNNAMED_AT_DIMENSION
         grids.append(grid)
     groups: dict[str, Any] = {}
+    jobs = []
     for direction in DIRECTIONS:
         members = [g for g in grids if g["向き"] == direction]
         if direction == "斜め":
@@ -655,11 +662,34 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             parts = [(f"斜め{i + 1}", sorted(m, key=_sort_key(direction))) for i, m in enumerate(by_angle)]
         else:
             parts = [(direction, sorted(members, key=_sort_key(direction)))]
-        for key, ordered in parts:
-            if ordered:
-                group = _group(key, ordered, figure, label, page_label, k, k_real, reader, records, questions, ai, summary, raw.words, answers)
-                if group["通り芯"]:
-                    groups[key] = group
+        jobs.extend((key, ordered) for key, ordered in parts if ordered)
+
+    def read_group(job):
+        key, ordered = job
+        found, asked, tried = [], [], []
+        counts = {field: 0 for field, value in summary.items() if type(value) is int}
+        counts.update({"連続": {}, "単位": unit})
+        group = _group(key, ordered, figure, label, page_label, k, k_real, reader,
+                       found, asked, tried, counts, raw.words, answers)
+        return key, group, found, asked, tried, counts
+
+    limit = getattr(reader, "parallel_readers", 1)
+    if limit > 1 and len(jobs) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(limit, len(jobs))) as executor:
+            results = list(executor.map(read_group, jobs))
+    else:
+        results = map(read_group, jobs)
+    for key, group, found, asked, tried, counts in results:
+        if group["通り芯"]:
+            groups[key] = group
+        records.extend(found)
+        questions.extend(asked)
+        ai.extend(tried)
+        summary["連続"].update(counts["連続"])
+        for field, count in counts.items():
+            if type(count) is int and count:
+                summary[field] += count
     order = {number_: i for i, number_ in enumerate(n for grp in groups.values() for n in grp["通り芯"])}
     grids = [g for g in grids if not g.get("対象外")]
     grids.sort(key=lambda g: order.get(g.get("番号"), len(order)))
@@ -717,7 +747,8 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
         if got["試行"]:
             ai.append({"番号": q3_number, "型": "Q3", "依頼": {k_: v for k_, v in request.items() if k_ != "問い"},
                        "試行": got["試行"], "結果": got["結果"]})
-        g["Q3"] = {"番号": q3_number, "結果": got["結果"], "読んだ名前": got.get("読んだ名前"), "答え": got.get("答え")}
+        g["Q3"] = {"番号": q3_number, "結果": got["結果"], "読んだ名前": got.get("読んだ名前"),
+                   "答え": got.get("答え"), "試行": got["試行"]}
         if got["結果"] == "通った":
             g.update({"名前": got["名前"], "出どころ": got["出どころ"]})
             g.pop("崩れ", None)
@@ -767,6 +798,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             q.update({"図": [number], "頁": page_label, "範囲_紙pt": g.get("丸の範囲_pt")})
             if g.get("Q3"):
                 q["前の問い"] = g["Q3"]["番号"]
+                q["読む役の根拠"] = g["Q3"]["試行"]
             questions.append(q)
             g["問い"] = q["番号"]
         records.append(record(

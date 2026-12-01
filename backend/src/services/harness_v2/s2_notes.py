@@ -67,6 +67,9 @@ def _ask(qid: str, source: dict[str, Any], judge: Reader | None,
     answer = None
     reason = "判断役の回答なし"
     if judge is not None:
+        from .question_payload import is_unknown
+
+        verify = getattr(judge, "verify", None)
         for kind in (qid, "Q11"):
             draft = request if kind == qid else {
                 **request, "型": kind, "元の型": qid, "番号": f"Q11-{source['番号']}",
@@ -82,10 +85,14 @@ def _ask(qid: str, source: dict[str, Any], judge: Reader | None,
                     return {"答え": None, "試行": attempts, "理由": reason, "型": kind}
                 broken = ai_roles.shape_problem(qid, answer)
                 reason = broken or check(answer)
+                if verify and not broken:
+                    verdict = "未" if is_unknown(qid, answer) else "通らない" if reason else "通った"
+                    if verify(draft, answer, verdict, reason) == "通らない" and not reason:
+                        reason = "元の答えと読み直しの答えが食い違う"
                 attempts.append({"型": kind, "番号": draft["番号"], "試行": trial, "答え": answer, "理由": reason})
                 if not broken:
                     break
-            if not reason or broken:
+            if not reason or broken or is_unknown(qid, answer):
                 break
     return {"答え": answer, "試行": attempts, "理由": reason,
             "型": attempts[-1]["型"] if attempts else qid}
@@ -213,6 +220,13 @@ def _read_legend_lines(observations, ledger, symbols, judge):
                "流し直す範囲": source.get("線", []), "続き": "2-12"}
         if answer:
             candidates.append(row)
+            if pair and answer["意味"] == HIDDEN and source["種類"] != "破線":
+                shelf.append(s0.shelf_record(
+                    f"{source['番号']}-shelf", "下に隠れた部材の 2 本線",
+                    {**source, "凡例の候補": row}, "S2 2-11", "8-2", "線の行き先の検査",
+                    "線と候補を照合して行き先を確かめる", source["頁"],
+                    source.get("範囲_紙pt"), [f"{source['番号']}-2-11"],
+                ))
         records.append(_record(source, "2-11", row, row["状態"], reason, trace, q["番号"]))
     return {"候補": candidates, "records": records, "questions": questions, "棚": shelf, "符号待ち": waiting}
 

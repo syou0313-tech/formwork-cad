@@ -104,10 +104,12 @@ def _schema_of(description, choices):
     return {"type": [kind, "null"] if description.endswith("|null") else kind}
 
 
-def answer_schema(qid: str) -> dict[str, Any]:
+def answer_schema(qid: str, choices=None) -> dict[str, Any]:
     spec = ai_roles.spec(qid)
     shape = _schema_of(spec["answer"], spec["choices"])
     props = shape["properties"]
+    if qid == "Q9" and choices is not None:
+        props["端"]["enum"] = choices
     if qid == "Q4":
         props["境"] = {
             "anyOf": [props["境"], {"type": "string", "enum": ["書かれていない", "不明"]}]
@@ -181,7 +183,7 @@ def shape_problem(question: Question, answer, shape):
     unknown = is_unknown(qid, answer)
     for key, text in question.literal.items():
         value = answer.get(key)
-        if unknown and value in ("", None):
+        if unknown and value in ("", None) and qid != "Q14":
             continue
         if value is None and qid == "Q10" and answer["せい"] is not None:
             continue
@@ -300,8 +302,9 @@ def prompts(question: Question) -> tuple[str, str]:
         user += "\n切り出しの文字データ：" + json.dumps(
             question.literal, ensure_ascii=False, allow_nan=False
         )
-    if isinstance(spec["choices"], list):
-        user += "\n選択肢：" + "／".join(spec["choices"])
+    choices = question.checks.get("選択肢", spec["choices"])
+    if isinstance(choices, list):
+        user += "\n選択肢：" + "／".join(choices)
     if qid == "Q4":
         user += "\n「書かれていない」または「不明」の場合は「境」の欄にその文字を返します。"
     return system, user

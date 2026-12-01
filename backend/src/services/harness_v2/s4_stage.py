@@ -181,7 +181,8 @@ def ask_q7(judge, mark, spans, widths, tolerance, to_paper, *, bounds=None):
     request = {"型": "Q7", "番号": f"Q7-{mark['番号']}", "頁": mark["頁番号"],
                "役": spec["role"], "問い": spec["prompt"].format(符号=mark["符号"]),
                "選択肢": spec["choices"], "答えの型": spec["answer"], "重ねる線": overlays,
-               "切り出し_紙pt": crop}
+               "切り出し_紙pt": crop, "リスト幅_mm": widths,
+               "対の幅_mm": {key: span["幅_mm"] for key, span in options.items()}}
 
     def validate(answer):
         shape = ai_roles.shape_problem("Q7", answer)
@@ -253,7 +254,8 @@ def _span_facts(records):
         rails = value.get("線の端_mm") or ()
         if len(rails) != 2 or any(len(rail) != 2 for rail in rails):
             findings.append({"行": row["番号"], "数字": str(len(rails)),
-                             "合わない相手": "確定したスパンに二本の線が揃わない"})
+                             "合わない相手": "確定したスパンに二本の線が揃わない",
+                             "計算値": len(rails), "照合値": 2, "許容差": 0, "原因の段": "S4"})
             continue
         first, second = rails
         direction = tuple(stop - start for start, stop in zip(*first))
@@ -266,7 +268,8 @@ def _span_facts(records):
             if not lists._positive_number(saved) or abs(saved - measured) > WIDTH_TOL_MM:
                 findings.append({"行": row["番号"], "数字": str(saved),
                                  "合わない相手": f"{key} が線から測った {measured:g} mm と合わない",
-                                 "頼った値": row["頼った値"]})
+                                 "計算値": saved, "照合値": measured, "許容差": WIDTH_TOL_MM,
+                                 "原因の段": "S4", "頼った値": row["頼った値"]})
     return findings
 
 
@@ -282,14 +285,15 @@ def exit_gate(observations, questions, records, upstream, *, pending=None,
             isinstance(names, list) and 1 <= len(names) <= 2 and all(isinstance(n, str) and n for n in names)
             and len(set(names)) == len(names) for names in interval.values())
         if row["状態"] == "確定" and not valid:
-            facts.append({"行": row["番号"], "数字": "0", "合わない相手": "確定した符号に一つの通り芯区間が無い"})
+            facts.append({"行": row["番号"], "数字": "0", "合わない相手": "確定した符号に一つの通り芯区間が無い",
+                          "確かめ済み": True, "原因の段": "S4"})
         decisions.append(row["状態"] == "確定" and valid)
     hand = [r for r in records if r["状態"] == "手拾い"]
     for row in hand:
         proof = row.get("手拾いの証明") or {}
         if not all(proof.get(k) for k in s0.HAND_PICK_PROOF) or len(proof.get("試した道", ())) < 3:
             facts.append({"行": row.get("番号", "手拾い"), "数字": str(len(proof)),
-                          "合わない相手": "証明の不足した手拾い"})
+                          "合わない相手": "証明の不足した手拾い", "確かめ済み": True, "原因の段": "S4"})
     decided, count = sum(decisions), len(decisions)
     ratio = decided / count if count else 0
     pending = Counter(pending or {})
@@ -343,6 +347,7 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
     tag = truth["source_sha256"][:12]
     for page in pages:
         p = page["page"]
+        raw_number = s0.page_record_number(truth, page, "raw")
         parent_role = page_roles.get(p, {})
         if parent_role.get("版の保留"):
             continue
@@ -433,7 +438,7 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
                             {"原線": i, "両端_紙pt": [line[:2], line[2:4]], "図の候補": sorted(candidates)},
                             "不明", "線", "等しい範囲の複数の図に原線が掛かる",
                             parent_role.get("図番") or f"p{p}", box=geometry.box_of([line[:2], line[2:4]]),
-                            depends=[f"S0-{tag}-p{p}-raw"],
+                            depends=[raw_number],
                         ))
                 if not to_mm or not _owned(owners, "segments", i, figure, mid) or owners["tied"]["segments"][i]:
                     continue
@@ -458,7 +463,7 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
                             if _owned(owners, "words", i, figure, lists._centre(w))
                             and not owners["tied"]["words"][i]],
                     "図の範囲_紙pt": figure["bbox_pt"], "紙面に戻す": to_paper,
-                    "頼った値": [f"S0-{tag}-p{p}-raw", f"{info['記録番号']}-floor",
+                    "頼った値": [raw_number, f"{info['記録番号']}-floor",
                                  *([f"{name}-foundation"] if placement or base_state else [])],
                 })
         if not plan_count and parent_role.get("役目") in s1.PLAN_ROLES:
@@ -1274,10 +1279,15 @@ def _review(reviewer, rows, gate, facts, answers):
                        "通り芯の区間": r["値"].get("通り芯の区間")} for r in rows], "検算": facts}
     answer, attempts = gates.review_attempts(reviewer, request)
     questions, results = [], []
-    for index, item in enumerate(answer["ありえない"], 1):
-        verified = next((f for f in facts if all(f[k] == item[k] for k in ("行", "数字", "合わない相手"))), None)
-        if verified:
-            results.append({**item, "確かめ": "通った"})
+    findings = getattr(answer, "findings", None)
+    if findings is None:
+        findings = [{"指摘": item, "確かめ": "通った" if any(
+            all(f.get(k) == item[k] for k in ("行", "数字", "合わない相手")) for f in facts
+        ) else "未"} for item in answer["ありえない"]]
+    for index, finding in enumerate(findings, 1):
+        item, verdict = finding["指摘"], finding["確かめ"]
+        if verdict != "未":
+            results.append({**item, "確かめ": verdict, "検算": finding.get("検算")})
             continue
         ask = question(f"S4-review-{index}", "4-門", {}, "審査の指摘を確かめてください",
                        item["理由"], options=gates.I6_CHOICES, form="I6")
@@ -1375,7 +1385,8 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
               supports=(), shapes=(), answers=None, prior_records=(), hand_picks=(), previous_gate=None,
               continuation=None, category_review=None, workers=WORKERS, crop_image=None,
               min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN,
-              pair_max_width=geometry.PAIR_MAX_WIDTH_MM, pair_min_overlap=geometry.PAIR_MIN_OVERLAP):
+              pair_max_width=geometry.PAIR_MAX_WIDTH_MM, pair_min_overlap=geometry.PAIR_MIN_OVERLAP,
+              parts=None):
     """S4 の入口。図面の原文と確定した土台を照合し、階ごとの結果を保存する。"""
     sections = lists_result.get("断面", [])
     defaults = lists_result.get("既定の部材", [])
@@ -1396,16 +1407,44 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
 
     work_by_figure = {}
 
+    def read_lines(figure):
+        def measure():
+            return _figure_lines(figure, sections, defaults, supports,
+                                 pair_max_width=pair_max_width, pair_min_overlap=pair_min_overlap)
+
+        if parts is None:
+            return measure()
+        selected = [_section(figure, mark, sections, defaults) for mark in figure["字"]
+                    if mark["種類"] in ("柱", "壁")]
+        supplied = [r for r in supports if r["値"].get("図") == figure["図"]
+                    and r["値"].get("床の階") == figure["床の階"]]
+        refs = [*figure["頼った値"], *(r["番号"] for pair in selected for r in pair if r),
+                *(r["番号"] for r in supplied)]
+
+        def calculate():
+            shared, proofs = measure()
+            spans = [{**span, "線の番号": sorted(span["線の番号"]), "引出線": sorted(span["引出線"])}
+                     for span in shared["対"]]
+            return [{**shared, "対": spans, "壁との競合": sorted(shared["壁との競合"])}, proofs], ()
+
+        shape = {k: v for k, v in figure.items() if k not in ("紙面に戻す", "切り出しの画像")}
+        shared, proofs = parts.calculate(f"{figure['番号']}:線", refs, [shape, selected, supplied], calculate)
+        shared["壁との競合"] = set(shared["壁との競合"])
+        for span in shared["対"]:
+            span["線の番号"] = set(span["線の番号"])
+            span["引出線"] = set(span["引出線"])
+            for key in ("向き", "範囲", "両側", "両側の線番号"):
+                span[key] = tuple(span[key])
+            span["線の端_mm"] = tuple(tuple(tuple(point) for point in line) for line in span["線の端_mm"])
+        return shared, proofs
+
     def read(job, part):
         found, prompts, observations, checks = [], [], [], Counter()
         for figure in job["図別"]:
             figure["切り出しの画像"] = crop_image
             number = figure["番号"]
             if number not in work_by_figure:
-                shared, proofs = _figure_lines(
-                    figure, sections, defaults, supports, pair_max_width=pair_max_width,
-                    pair_min_overlap=pair_min_overlap,
-                )
+                shared, proofs = read_lines(figure)
                 work_by_figure[number] = shared
                 found.extend(proofs)
                 checks["探索条件で保留した原線"] += sum(r["対象"] == "線の対の探索保留" for r in proofs)

@@ -191,6 +191,9 @@ def ask_q4(judge: Callable[[dict[str, Any]], Any] | None, request: dict[str, Any
     answer, problem = one({k: v for k, v in request.items() if k != "広げた文字"}, "Q4")
     result, why = verdict(answer, problem)
     source = "AI:Q4"
+    verify = getattr(judge, "verify", None)
+    if verify and not problem:
+        verify(request, answer, "通った" if result == "書かれていない" else result, why)
     if result == "通らない":
         again_req = {**request, "型": "Q11", "元の型": "Q4", "番号": request["番号"].replace("Q4-", "Q11-", 1),
                      "読み直し": True, "試行": 1,
@@ -199,7 +202,10 @@ def ask_q4(judge: Callable[[dict[str, Any]], Any] | None, request: dict[str, Any
                      "見せる物": "工区図か注記の段落を広げた物と通り芯の名前の一覧（前の答えは見せない）"}
         again, problem2 = one(again_req, "Q11")
         result2, why2 = verdict(again, problem2)
-        if result2 in ("通った", "書かれていない"):
+        matched = result2 in ("通った", "書かれていない")
+        if verify and not problem2:
+            matched = verify(again_req, again, "通った" if matched else result2, why2) == "通った"
+        if matched:
             result, why, answer, source = result2, why2, again, "AI:Q11"
     bounds = []
     if result == "通った":

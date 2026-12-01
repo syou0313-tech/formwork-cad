@@ -429,7 +429,7 @@ def list_note_meanings(notes_result):
 
 def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_questions=(), members=(),
                    zone_answer=None, reader=None, judge=None, reviewer=None, symbols=None, min_ratio=gates.EXIT_MIN_RATIO,
-                   max_open=gates.EXIT_MAX_OPEN, raw_pages=None, answers=None, previous_gate=None):
+                   max_open=gates.EXIT_MAX_OPEN, raw_pages=None, answers=None, previous_gate=None, parts=None):
     """段全体を順に流す。AI と人の答えは呼び出し元から受ける。実際の AI はこの入口自身から呼ばない。"""
     answers = answers or {}
     raw_pages = raw_pages or {}
@@ -446,6 +446,29 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     boundary_questions = {number: q for number, q in _open(questions).items() if q.get("種類") == "図の分け方"}
     records = list({r["番号"]: dict(r) for r in (*upstream_records, *s1_result.get("records", []), *role_answers)}.values())
     actual_state = {r["番号"]: r["状態"] for r in records if r["番号"].endswith("-actual")}
+
+    def read_figure(figure, label, role, pass_name):
+        if parts is None:
+            return _read_figure(figure, label, role, reader, answers)
+        number = figure["number"]
+        refs = [grid.scale_record(figure)]
+        if role_number := role.get("記録番号"):
+            refs.append(f"{role_number}-split")
+            if role.get("階の対応"):
+                refs.append(f"{role_number}-floor")
+        if response := role.get("役目の回答の記録"):
+            refs.append(response)
+
+        def calculate():
+            read = _read_figure(figure, label, role, reader, answers)
+            scoped = {key: read[key] for key in ("grids", "spacings")}
+            questions = {q["番号"] for value in scoped.values() for q in value["questions"]}
+            return scoped, questions
+
+        local = parts.calculate(f"{number}:{pass_name}", refs, [figure, label, role], calculate)
+        return {"figure": figure, "page": label, "role": role.get("役目"), **local,
+                "棟": role.get("棟"), "階の対応": role.get("階の対応", [])}
+
     page_items = []
     ai_grid_attempts = 0
     for page in pages:
@@ -455,7 +478,7 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
             f = s1.foundation_scale_input(f, roles.get(f["number"], {}))
             if actual_state.get(f"{f['number']}-actual") == "仮" and f.get("state") == "確定":
                 f = {**f, "check": {**(f.get("check") or {}), "result": "保留"}}
-            items.append(_read_figure(f, label, roles.get(f["number"], {}), reader, answers))
+            items.append(read_figure(f, label, roles.get(f["number"], {}), "最初"))
         ai_grid_attempts += sum(i["grids"].get("summary", {}).get("AI に聞いた回数", 0) for i in items)
         page_items.append((page, label, items))
     table = spacing.spacing_table(i["spacings"] for _, _, items in page_items for i in items
@@ -481,12 +504,14 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                     "結果": "人に聞く", "問い": q["番号"], "理由": "図の境目を確かめてから実寸を検算する"}
         scale_results.update(rescales["figures"])
         records.extend(rescales["records"])
+        if parts is not None:
+            parts.records.update((row["番号"], row) for row in rescales["records"])
         questions.extend(rescales["questions"])
         for item in items:
             number = item["figure"]["number"]
             rescale = rescales["figures"].get(number) or {}
             if rescale.get("結果") == "決まった":
-                item = _read_figure(rescale["figure"], label, roles.get(number, {}), reader, answers)
+                item = read_figure(rescale["figure"], label, roles.get(number, {}), "縮尺を確かめた後")
                 ai_grid_attempts += item["grids"].get("summary", {}).get("AI に聞いた回数", 0)
             if comparison := rescale.get("棚"):
                 records.append(grid.record(

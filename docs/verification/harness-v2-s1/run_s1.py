@@ -76,8 +76,8 @@ def main() -> int:
         print(json.dumps({"error": "--ai、--mock、--replay は一つだけ指定してください"}, ensure_ascii=False), flush=True)
         return 2
     if use_ai:
-        from src.services.anthropic_service import AnthropicService
-        service = AnthropicService()
+        from src.services.harness_v2.provider import HarnessAnthropicService
+        service = HarnessAnthropicService()
         ledger = pipeline.PipelineAI.spend_ledger(ai_roles.AiLedger().cap)   # 流し全体で 1 つ（続けての失敗と実額の上限は案件をまたいで数える）
         service.spend = ledger
         if not service.is_ready:
@@ -99,7 +99,7 @@ def main() -> int:
         provider = pipeline.stage_provider(mock, replay / label / "ai_calls.json" if replay else None, source_sha=sha)
         if use_ai:
             async def provider(question, attempt, image, system, user, **options):
-                return await service.analyze_with_prompt(image, system, user, **options)
+                return await service.analyze_with_prompt(image, system, user, question_type=question.base, **options)
         context = (pipeline.PipelineAI(provider, pipeline.page_renderer(pdf_bytes, sizes), sizes,
                                        ledger=ledger if use_ai else None)
                    if provider else nullcontext())
