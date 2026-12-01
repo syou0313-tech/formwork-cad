@@ -37,7 +37,7 @@ import re
 import subprocess
 import tempfile
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,6 +72,8 @@ BLOCK_DRAWING_SHARE = 0.02          #   全体のこの割合以下なら「線�
 BLOCK_TABLE_WORDS_SHARE = 0.25      # 表とみる、文字の数の罫線の数に対する割合の下限（升に文字が入る）
 BLOCK_NOTE_WORDS = 3                # 線の無い塊で、縮尺の表記を持ち文字がこの数以下なら「表記だけ」
 BLOCK_ATTACH_SHARE = 0.08           # 文・表の塊を付ける、近い線の図までの距離（頁の短い辺に対する割合）
+ANNOTATION_FRAME_MAX = 4           # 注記を囲う四辺だけの箱
+TITLE_BLOCK_MIN_FIELDS = 2        # 複数の表題欄の見出しがある部分だけ、表題欄の一部とみる
 KEYPLAN_WORDS = re.compile(r"キープラン|KEYPLAN|案内図|位置図", re.I)   # 0-4c ④ のキープランの語（空白を除いて照らす）
 KEYPLAN_AREA_SHARE = 0.25           # 頁の一番大きい線の図に対するこの割合より小さい図だけをキープランとみる
 OVERSPLIT_FACTOR = 2                # 線の図の数が図名の数（1 以上）のこの倍を超えたら割りすぎ（頁の図の縮尺を保留・caution 0-4c）
@@ -381,6 +383,7 @@ class PageRaw:
         field(default_factory=list)
     masks: list[tuple[tuple[float, float, float, float], str, list[tuple[float, float]]]] = field(default_factory=list)
     line_dashes: dict[int, tuple[float, ...]] = field(default_factory=dict)
+    fragment_patterns: dict[int, tuple[tuple[float, float], int]] | None = None
     glyphs: list[tuple[float, float]] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
 
@@ -466,6 +469,14 @@ def stroke_kind(pattern: tuple[float, ...]) -> str:
     return "破線"
 
 
+def _dash_property(attributes, inherited):
+    for declaration in attributes.get("style", "").split(";"):
+        name, _, value = declaration.partition(":")
+        if name.strip() == "stroke-dasharray":
+            return value.strip()
+    return attributes.get("stroke-dasharray", inherited)
+
+
 def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
     """pdftocairo の SVG から、線（端・太さ・破線・色）・塗りの形・画像の範囲を取り出す（文字の形の定め defs は読まない）。
     pdftocairo は画像を defs に置き <use> で貼るので、defs の画像は大きさだけ覚え、<use> の位置で範囲にする（監査 T-V2-S0c-A 11:
@@ -484,7 +495,7 @@ def scan_page_svg(svg_path: Path, page: int) -> PageRaw:
         tag = element.tag.rsplit("}", 1)[-1]
         if event == "start":
             stack.append(_compose(stack[-1], _matrix(element.attrib.get("transform"))))
-            dash_stack.append(element.attrib.get("stroke-dasharray", dash_stack[-1]))
+            dash_stack.append(_dash_property(element.attrib, dash_stack[-1]))
             if tag == "defs":
                 in_defs += 1
             elif tag == "svg" and raw.size == (0.0, 0.0):
@@ -1045,6 +1056,54 @@ def grid_mark_evidence(marks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"範囲_紙pt": m["box"], "中心_紙pt": m["center"], "文字": m["text"], "語数": m["words"]} for m in marks]
 
 
+DASH_FRAGMENT_MIN_COUNT = 5
+DASH_FRAGMENT_MAX_PT = 12.0
+DASH_FRAGMENT_COORD_PT = 0.06
+DASH_FRAGMENT_LENGTH_RATIO = 0.10
+
+
+def fragment_dash_patterns(segments):
+    """同色・同じ太さ・同一直線上の短線が、長さも間隔も等しく続く場合の模様。"""
+    groups = defaultdict(list)
+    for i, (x0, y0, x1, y1, width, dashed, color) in enumerate(segments):
+        if dashed:
+            continue
+        for start, end, cross0, cross1, axis in (
+            (x0, x1, y0, y1, "h"), (y0, y1, x0, x1, "v")
+        ):
+            length = abs(end - start)
+            if DASH_FRAGMENT_COORD_PT < length <= DASH_FRAGMENT_MAX_PT and abs(cross1 - cross0) <= DASH_FRAGMENT_COORD_PT:
+                key = (axis, round((cross0 + cross1) / (2 * DASH_FRAGMENT_COORD_PT)), width, color)
+                groups[key].append((min(start, end), max(start, end), i))
+    patterns = {}
+    for pieces in groups.values():
+        if len(pieces) < DASH_FRAGMENT_MIN_COUNT:
+            continue
+        pieces.sort()
+        start = 0
+        expected_gap = None
+        for j in range(1, len(pieces) + 1):
+            length = pieces[start][1] - pieces[start][0]
+            if j < len(pieces):
+                lo, hi, _ = pieces[j]
+                gap = lo - pieces[j - 1][1]
+                length_ok = abs(hi - lo - length) <= max(DASH_FRAGMENT_COORD_PT, length * DASH_FRAGMENT_LENGTH_RATIO)
+                gap_ok = DASH_FRAGMENT_COORD_PT < gap <= DASH_FRAGMENT_MAX_PT and (
+                    expected_gap is None or abs(gap - expected_gap) <= max(
+                        DASH_FRAGMENT_COORD_PT, expected_gap * DASH_FRAGMENT_LENGTH_RATIO
+                    )
+                )
+                if length_ok and gap_ok:
+                    expected_gap = gap if expected_gap is None else expected_gap
+                    continue
+            if j - start >= DASH_FRAGMENT_MIN_COUNT:
+                pattern = round(length, 3), round(expected_gap, 3)
+                for _, _, index in pieces[start:j]:
+                    patterns[index] = (pattern, pieces[start][2])
+            start, expected_gap = j, None
+    return patterns
+
+
 def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_per_pt: float,
               outside_of: Iterable[Any] | None = None, owners: dict[str, list[Any]] | None = None,
               owner: str | None = None) -> dict[str, Any]:
@@ -1067,12 +1126,18 @@ def to_actual(raw: PageRaw, box: tuple[float, float, float, float] | None, mm_pe
     k = mm_per_pt
     lines = []
     line_styles = []
+    if raw.fragment_patterns is None:
+        raw.fragment_patterns = fragment_dash_patterns(raw.segments)
     for i, s in enumerate(raw.segments):
         if not keep("segments", i, (s[0] + s[2]) / 2, (s[1] + s[3]) / 2):
             continue
         if pattern := raw.line_dashes.get(i):
             line_styles.append({"線の番号": len(lines), "種類": stroke_kind(pattern), "模様_紙pt": list(pattern)})
-        lines.append([round(v * k, 1) for v in s[:4]] + [round(s[4] * PT_MM, 3), s[5], s[6]])
+        fragment = raw.fragment_patterns.get(i)
+        if fragment:
+            line_styles.append({"線の番号": len(lines), "種類": "破線", "模様_紙pt": list(fragment[0]),
+                                "出どころ": "等間隔の線片"})
+        lines.append([round(v * k, 1) for v in s[:4]] + [round(s[4] * PT_MM, 3), s[5] or bool(fragment), s[6]])
     fills = [{"points": [[round(x * k, 1), round(y * k, 1)] for x, y in f[2]], "color": f[1]}
              for i, f in enumerate(raw.fills) if keep("fills", i, (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2)]
     texts = [{"text": w["text"], "bbox_mm": [round(v * k, 1) for v in w["bbox"]], "dir": w["dir"],
@@ -1226,6 +1291,29 @@ def _box_distance(a, b) -> float:
     dx = max(b[0] - a[2], a[0] - b[2], 0.0)
     dy = max(b[1] - a[3], a[1] - b[3], 0.0)
     return (dx * dx + dy * dy) ** 0.5
+
+
+def _page_annotation(figure, words, content, pairs, title_block):
+    """図の寸法を持たない領域だけ、文字と描画の根拠で付記として扱う。"""
+    if pairs:
+        return None
+    if title_block["範囲_pt"] and _box_distance(figure["bbox"], title_block["範囲_pt"]) == 0:
+        from src.services.harness_v2 import s1_page_roles as s1
+
+        fields = {kind for w in words if (kind := s1._label_kind(w["text"]))}
+        if len(fields) >= TITLE_BLOCK_MIN_FIELDS and fields & {"図名", "縮尺", "図番"}:
+            return "表題欄"
+    if figure.get("title"):
+        return None
+    labels = {unicodedata.normalize("NFKC", str(w["text"])).strip() for w in words}
+    if labels and labels <= {"X", "Y", "X軸", "Y軸", "0", "O"} and labels & {"X", "X軸"} and labels & {"Y", "Y軸"}:
+        return "座標記号"
+    if "凡例" in labels and not scale_marks(words):
+        return "凡例"
+    if content["lines"] <= ANNOTATION_FRAME_MAX and not content["drawing_lines"] and not scale_marks(words):
+        if any(label.endswith("注記") for label in labels):
+            return "注記"
+    return None
 
 
 def scale_question_groups(figures: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1394,9 +1482,32 @@ def page_owners(raw: PageRaw, page_truth: dict[str, Any], points=()) -> dict[str
         if m and item.get("bbox_pt") and int(m.group(1)) > 0:
             regions.append((int(m.group(1)), item["number"], tuple(item["bbox_pt"])))
     regions.sort()
-    owners, _ = region_owners(raw, [(index, box) for index, _n, box in regions], points=points)
-    owners, _ = _rename_owners(owners, [], {index: number for index, number, _b in regions})
+    owners, _ = region_owners(raw, [(number, box) for _index, number, box in regions], points=points)
     return owners
+
+
+def dimension_points(pairs):
+    for pair in pairs:
+        x0, y0, x1, y1 = pair["text_bbox"]
+        ax, ay, bx, by = pair["line"]
+        yield (x0 + x1) / 2, (y0 + y1) / 2
+        yield ax, ay
+        yield bx, by
+
+
+def owned_dimensions(pairs, owners):
+    """寸法の文字と線の両端が、同じ一意の図に属する対だけを照合に使う。"""
+    by_owner, held = defaultdict(list), Counter()
+    for i, pair in enumerate(pairs):
+        start = i * 3
+        text, left, right = owners["points"][start:start + 3]
+        if text is None:
+            continue
+        if text == left == right and not any(owners["tied"]["points"][start:start + 3]):
+            by_owner[text].append(pair)
+        else:
+            held[text] += 1
+    return by_owner, held
 
 
 KEYPLAN_PART_CHARS = 6               # 0-4c ④: 2 語に割れたキープランの語（「KEY」「PLAN」）とみる、1 語の文字の数の上限
@@ -1429,23 +1540,25 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
     pairs = dimension_pairs(raw)
     page_long_mm = max(raw.size) * PT_MM
     original = original_paper_of(raw.words, paper)
+    title_block = title_block_scale(raw, paper, page_long_mm, original)
     # 0-4c の一意の所属を、縮尺を決める前に決める（監査 T-V2-S0c-A 2）: 線・文字・寸法の数字を、中心が入る一番小さい箱の
     # 1 つだけに入れ、寸法の対と表記はその持ち主の図だけが使う（重なる箱で、片方の寸法で別の図まで確定させない）。
     # 同じ広さの箱が重なって持ち主が決まらない数字・文字は、どの図の縮尺の根拠にも使わず、触れた図を保留にする
     by_index, raw_overlaps = region_owners(raw, [(i, f["bbox"]) for i, f in enumerate(figures, 1)],
-                                           points=[((p["text_bbox"][0] + p["text_bbox"][2]) / 2,
-                                                    (p["text_bbox"][1] + p["text_bbox"][3]) / 2) for p in pairs])
+                                           points=dimension_points(pairs))
     word_owner = {id(w): (o, t) for w, o, t in zip(raw.words, by_index["words"], by_index["tied"]["words"])}
-    pair_owner = list(zip(by_index["points"], by_index["tied"]["points"]))
+    pairs_by_owner, held_pairs = owned_dimensions(pairs, by_index)
+    segments_by_owner = defaultdict(list)
+    for segment, owner in zip(raw.segments, by_index["segments"]):
+        segments_by_owner[owner].append(segment)
     inside_any = set()
     out: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
     for index, figure in enumerate(figures, 1):
         box = figure["bbox"]
-        mine = [dict(p) for p, (o, tie) in zip(pairs, pair_owner) if o == index and not tie]   # 図ごとの写し
+        mine = [dict(p) for p in pairs_by_owner[index]]
         own_words = [w for w in raw.words if word_owner[id(w)] == (index, False)]
-        held = sum(1 for _p, (o, tie) in zip(pairs, pair_owner) if o == index and tie) \
-            + sum(1 for w in raw.words if word_owner[id(w)] == (index, True))
+        held = held_pairs[index] + sum(1 for w in raw.words if word_owner[id(w)] == (index, True))
         title_words: list[str] = []
         if figure.get("title_bbox"):
             tb = figure["title_bbox"]
@@ -1459,7 +1572,10 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
         inside_any.update(id(w) for w in raw.words if word_owner[id(w)][0] == index)
         own = notation_values(own_words, paper, page_long_mm, original)
         content = region_content(raw, box)
-        kind = block_kind(content, mine, own, figure.get("kind"))
+        segments = segments_by_owner[index]
+        owned_content = {"lines": len(segments), "drawing_lines": sum(not _axis_aligned(s) for s in segments)}
+        kind = _page_annotation(figure, own_words, owned_content, mine, title_block) or block_kind(
+            content, mine, own, figure.get("kind"))
         entry = {"index": index, "bbox_pt": [round(v, 2) for v in box], "kind": figure.get("kind"),
                  "title": figure.get("title"), "content": content, "how": figure.get("how")}
         if kind:
@@ -1514,11 +1630,10 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
             if number is not None:
                 owned[key][number] += 1
     outside = {"lines": owners["segments"].count(None), "words": owners["words"].count(None)}
-    titles = len({f.get("title") for f in figures if f.get("title")})
+    titles = sum(bool(f["title"]) for f in out)
     oversplit = len(out) > OVERSPLIT_FACTOR * max(titles, 1)
     sheet_words = [w for w in raw.words if id(w) not in inside_any]
     sheet_notes = notation_values(sheet_words, paper, page_long_mm, original)
-    title_block = title_block_scale(raw, paper, page_long_mm, original)
     grids = grid_index(raw) if out else None
     for figure in out:
         mark_grid_pairs(grids, figure["pairs"], figure["bbox_pt"])
@@ -1535,15 +1650,23 @@ def page_figures(raw: PageRaw, figures: list[dict[str, Any]], paper: str | None,
         if figure["所属の保留"]:
             # 持ち主が決まらない数字・文字がある図は、縮尺を決めずに保留（後回し・監査 T-V2-S0c-A 2）
             figure["decision"] = {**figure["decision"], "state": "不明", "mm_per_pt": None, "basis": None, "cluster": None,
-                                  "reason": f"同じ広さの箱が重なり、持ち主の決まらない寸法の数字・文字が {figure['所属の保留']} ある"
+                                  "reason": f"持ち主が一つに決まらない寸法線と数字の組・文字が {figure['所属の保留']} ある"
                                             "（どの図の縮尺の根拠にもしない・0-4c の一意の所属。S1 の 1-3 で分け方を確かめる）"}
         figure["分け方の保留"] = None
-        if oversplit:
-            # 0-4c の検査（caution: 割りすぎとして止める・監査 T-V2-S0c-A 13）: 線の図が図名の OVERSPLIT_FACTOR 倍を超える頁は、
-            # 図名の付いた図も含めて頁の全部の線の図の縮尺を保留にする（図のかけらの寸法で決めた比を確定にしない）。
-            # 0-5 で出た比は捨てずに「保留前の決定」に残し、S1 の 1-3 で分け方が確かめられてから使う
+        decision = figure["decision"]
+        if oversplit and not (
+            figure["title"] and not figure["所属の保留"] and decision["state"] == "確定"
+            and figure["notes_from"] == "図の中" and decision["cluster"]
+            and decision["cluster"]["values"] >= MIN_PAIRS
+            and not check_actual(figure["pairs"], decision["mm_per_pt"])["mismatched"]
+            and not any(
+                other is not figure and _box_distance(figure["bbox_pt"], other["bbox_pt"]) == 0
+                for other in out
+            )
+        ):
+            # 0-4c の頁の警報は残し、題・図内の寸法と表記・境界を個別に検算できない図だけ止める。
             held_why = (f"頁の線の図 {len(out)} が図名 {titles} の {OVERSPLIT_FACTOR} 倍を超える（割りすぎ）。"
-                        "分け方が確かめられるまで、この頁の図の縮尺を決めない（0-4c・S1 の 1-3 で確かめる）")
+                        "分け方が確かめられるまで、この図の縮尺を決めない（0-4c・S1 の 1-3 で確かめる）")
             figure["分け方の保留"] = held_why
             before = figure["decision"]
             figure["decision"] = {**before, "state": "不明", "mm_per_pt": None, "basis": None, "cluster": None,
@@ -3062,19 +3185,24 @@ def answer_scale(result: dict[str, Any], question_number: str, denominator: int,
         raise ValueError(f"問い {question_number} の図を実寸にする頁の生のデータが無い（答えを閉じない）")
     if raw is not None and any(page.get("page") != raw.page for page, _ in targets):
         raise ValueError(f"問い {question_number} の図の頁と、渡された生のデータの頁 {raw.page} が違う（答えを閉じない）")
+    if any((f.get("分け方") or {}).get("保留") or f.get("所属の保留") for _, f in targets):
+        q["受けなかった答え"] = {"理由": "先に図の境目と寸法線の所属を確かめてください"}
+        return result
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     # 1) 先に全部を計算する（元の result はまだ変えない）
-    owners_of: dict[int, dict[str, Any]] = {}
+    owners_of = {}
     pairs = dimension_pairs(raw) if targets else []
-    centers = [((p["text_bbox"][0] + p["text_bbox"][2]) / 2, (p["text_bbox"][1] + p["text_bbox"][3]) / 2) for p in pairs]
     checks = {}
     updates: dict[str, dict[str, Any]] = {}
     for page, figure in targets:
         if id(page) not in owners_of:
-            owners_of[id(page)] = page_owners(raw, page, centers)
-        owners = owners_of[id(page)]
-        owned_pairs = [p for i, p in enumerate(pairs)
-                       if owners["points"][i] == figure["number"] and not owners["tied"]["points"][i]]
+            owners = page_owners(raw, page, dimension_points(pairs))
+            owners_of[id(page)] = (owners, *owned_dimensions(pairs, owners))
+        owners, by_owner, held = owners_of[id(page)]
+        owned_pairs = by_owner[figure["number"]]
+        if held[figure["number"]] or (q.get("実寸の再確認") and not owned_pairs):
+            q["受けなかった答え"] = {"理由": "元の寸法線と数字の所属を確かめてから縮尺を入力してください"}
+            return result
         check = check_actual(owned_pairs, k)
         checks[figure["number"]] = check
         data = to_actual(raw, tuple(figure["bbox_pt"]), k, owners=owners, owner=figure["number"])

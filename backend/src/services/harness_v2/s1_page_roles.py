@@ -1477,7 +1477,7 @@ def _drawn_figures(parent: dict[str, Any], boxes: list[list[float]], number: str
     数量に読まない（読む False・縮尺は不明・縮尺不要は未判定・D19・D56・監査 T-V2-S0c-A 8）"""
     out = []
     for index, box in enumerate(boxes, 1):
-        out.append({**{k: parent.get(k) for k in ("s0", "種類", "階", "支える柱", "階の状態", "階の出どころ")},
+        out.append({**{k: parent.get(k) for k in ("s0", "種類", "役目の状態", "階", "支える柱", "階の状態", "階の出どころ")},
                     "number": f"{number}-h{index}", "図名": parent.get("図名"), "図名の出どころ": parent.get("図名の出どころ"),
                     "bbox_pt": box, "分け方": why, "役目": parent.get("役目") or row.get("役目"),
                     "役目の出どころ": parent.get("役目の出どころ") or f"頁の役目（{row.get('役目')}・人が指した図）",
@@ -1542,6 +1542,12 @@ def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, 
                 else:
                     base = waiting[0]["number"] if len(waiting) == 1 else f"{number.removeprefix('Q-').removesuffix('-split')}"
                     parent = waiting[0] if len(waiting) == 1 else {"s0": None}
+                    if q.get("図名も確認") and not ans.get("文字"):
+                        raise ValueError("指した伏図の名前を入力してください")
+                    if parent.get("bbox_pt") and not all(_clip(parent["bbox_pt"], box) for box in boxes):
+                        raise ValueError("候補の図と重なる範囲を指してください")
+                    if title := ans.get("文字"):
+                        parent = {**parent, "図名": title, "図名の出どころ": "人の答え", **figure_role(title, row, db)}
                     added = _drawn_figures(parent, boxes, base, row, "人が指した境目（D25）", number)
                     split.setdefault("流し直し待ち", []).extend(i["流し直し待ち"] for i in added)
                     for item in waiting:
@@ -1896,6 +1902,9 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
             if check.get("判定") == "別の図（仮）":
                 checks[number] = {**check, "判定": "聞く",
                                   "理由": check["理由"] + "。S0 で割りすぎの恐れの頁なので、仮に別の図として読まない"}
+    for number, check in checks.items():
+        if check["判定"] == "別の図（仮）":
+            checks[number] = {**check, "判定": "聞く"}
     # 題の無い図で決まらない物は、頁ごとに 1 問（図名の数だけの候補と「別の図」・設計書 1-3 の ②）
     asked = [f for f in figures if checks.get(f["number"], {}).get("判定") == "聞く"]
     untitled_q = None
@@ -1910,7 +1919,8 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                               "；".join(sorted({checks[f["number"]]["理由"] for f in asked}))[:300],
                               candidates=[f"図「{x}」の一部" for x in titles] + ["別の図（図名を教える）"],
                               stops="この図と、この図に頼る値（ほかの図は進める）", form="I3")
-        untitled_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in asked)})
+        untitled_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in asked),
+                           "図": [f["number"] for f in asked]})
         questions.append(untitled_q)
     # キープランの疑い（S0 の 0-4c ④ が外せなかった図）: 頁ごとに 1 問・語の位置つき（I2: 図の上で指す）
     suspects = [f for f in figures if f.get("keyplan_suspect")]
@@ -1926,6 +1936,10 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                              stops="この図と、この図に頼る値（ほかの図は進める）", form="I2")
         keyplan_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in suspects)})
         questions.append(keyplan_q)
+    titled = [f for f in figures if f.get("title")]
+    plan_missing = (row.get("役目") in PLAN_ROLES and titled and not any(
+        figure_role(f["title"], {}, db)["役目"] in PLAN_ROLES for f in titled))
+    largest = max(figures, key=lambda f: _area(f.get("bbox_pt")), default=None)
     for figure in figures:
         index = figure["number"].rsplit("-f", 1)[-1]
         number = f"{base}-f{index}"
@@ -1978,6 +1992,8 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
         item["そろい"] = "そろう" if strong else "寸法の組が少ない"
         item["キープランの疑い"] = figure.get("keyplan_suspect")
         asked_here = None
+        failed_plan_check = (len(figures) > 1 and item["役目"] in PLAN_ROLES
+                             and (figure.get("check") or {}).get("result") in ("保留", "戻す"))
         if figure.get("keyplan_suspect"):
             suspect = figure["keyplan_suspect"]
             state, check_mark = "不明", "通らない"
@@ -1989,6 +2005,22 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
         elif page_q:
             state, check_mark, reason = "不明", "通らない", f"頁の中の図を検出できない（{figure.get('figure_range')}）"
             asked_here = page_q["番号"]
+        elif ((item["分け方の保留"] or figure.get("所属の保留") or failed_plan_check) and figure.get("title")) or (
+                plan_missing and figure is largest):
+            missing_here = plan_missing and figure is largest
+            reason = item["分け方の保留"] or (
+                "寸法線の所属が決まらない（D25）" if figure.get("所属の保留")
+                else "実寸にした寸法が合わず、別の図の寸法が混ざっていないか確かめる（0-7・D25）" if failed_plan_check
+                else "頁の役目と対応する伏図の題が見つからない（D25）")
+            q = question(f"Q-{number}-split", "図の分け方", target,
+                         "伏図または別図の境目を図の上で示してください"
+                         + ("。伏図の名前も入力してください" if missing_here else ""),
+                         reason, ["分かれている（境目を示す）"], stops="この図と、この図に頼る値", form="I2")
+            q.update({"頁": row["page"], "候補の範囲_pt": figure.get("bbox_pt"), "図": [figure["number"]]})
+            if missing_here:
+                q["図名も確認"] = True
+            questions.append(q)
+            state, check_mark, asked_here = "不明", "通らない", q["番号"]
         elif check and check["判定"] == "聞く":
             state, check_mark, reason = "不明", "通らない", f"題の無い図: {check['理由']}"
             if untitled_q:
@@ -2133,6 +2165,7 @@ def recheck_drawn_regions(split, row, page, raw, db):
 
         raw = replace(raw, segments=[raw.segments[i] for i in indices],
                       line_dashes={j: raw.line_dashes[i] for j, i in enumerate(indices) if i in raw.line_dashes},
+                      fragment_patterns=None,
                       words=[w for w in raw.words if center(w["bbox"])],
                       fills=[f for f in raw.fills if center(f[0])],
                       masks=[f for f in raw.masks if center(f[0])],
@@ -2146,6 +2179,7 @@ def recheck_drawn_regions(split, row, page, raw, db):
     names.update(item["s0"] for item in split["figures"]
                  if item.get("s0") and item.get("外した理由") == "人が指した境目の図に置き換えた")
     rebuilt = []
+    questions = {q["番号"]: q for q in split["questions"]}
     for got in checked["figures"]:
         item = waiting[got["index"] - 1]
         decision = got["decision"]
@@ -2156,13 +2190,14 @@ def recheck_drawn_regions(split, row, page, raw, db):
                  "state": decision["state"], "mm_per_pt": scale, "check": check,
                  "scale_on_page": round(scale / s0.PT_MM) if scale else None,
                  "role": item.get("役目"), "no_scale": got["no_scale"], "deferred": deferred, "pairs": got["pairs"],
+                 "own_notes": got["own_notes"], "notes_from": got["notes_from"], "所属の保留": got["所属の保留"],
                  "分け方": {"道": "人", "結果": "成功", "分けられた": True, "保留": got["分け方の保留"]},
                  "数量に使う": not (got["no_scale"] or {}).get("縮尺不要"),
                  "data": s0.to_actual(raw, tuple(got["bbox_pt"]), scale or s0.PT_MM,
                                       owners=checked["owners"], owner=got["number"])}
         if not scale:
             value["data_unit"] = "紙の上の mm"
-        item.update({"s0": value["number"], "役目の状態": row["役目の状態"], "縮尺": value["scale_on_page"],
+        item.update({"s0": value["number"], "役目の状態": item.get("役目の状態") or row["役目の状態"], "縮尺": value["scale_on_page"],
                      "縮尺の状態": decision["state"], "縮尺の出どころ": decision["reason"],
                      "縮尺不要の確かめ": "再検算した"})
         for suffix, state, reason in (("scale", decision["state"], decision["reason"]),
@@ -2176,6 +2211,15 @@ def recheck_drawn_regions(split, row, page, raw, db):
         restored = foundation_scale_input(value, item)
         if (scale or restored.get("deferred")) and not got["分け方の保留"] and not got["所属の保留"]:
             item.update({"読む": True, "流し直し待ち": None})
+        elif got["分け方の保留"] or got["所属の保留"]:
+            question = questions[item["流し直し待ち"]["問いの番号"]]
+            reason = got["分け方の保留"] or "寸法の数字と線の両端が、指した同じ図に収まるか確かめてください"
+            problem = question.get("受けなかった答え") or {}
+            question.update({"状態": "直す待ち", "受けなかった答え": {
+                "理由": reason, "所属の保留": (problem.get("所属の保留") or 0) + got["所属の保留"],
+            }})
+            question.setdefault("図", []).append(value["number"])
+            item["答え待ち"] = question["番号"]
         rebuilt.append(restored)
     if not rebuilt:
         return None

@@ -275,3 +275,19 @@ def test_alternative_reads_edge_witnesses_for_a_member_named_by_floor_and_grid()
     assert {r["mm_per_pt"] for r in sp.linked_scale_pairs(b, [a])} == {10}
     second["title"] = "2階 X1×Y3 G1"
     assert sp.linked_scale_pairs(sp.with_member_edges(second), [a]) == []
+
+
+def test_confirmed_scale_with_failed_real_size_opens_a_recheck_question():
+    figure = deferred(with_dims([dim_h(50, 70, 130, 2000), dim_h(70, 90, 130, 2000),
+                                 dim_v(110, 80, 30, 3000)]))
+    figure.update(state="確定", deferred=None, mm_per_pt=100 * s0.PT_MM,
+                  check={"result": "保留", "checked": 10, "mismatched": 3})
+    grids, spans = run(figure)
+    result = sp.redecide_page("p1", [{"figure": figure, "grids": grids, "spacings": spans}],
+                                    {}, require_raw=True)
+
+    (question,) = result["questions"]
+    assert question["図"] == [figure["number"]] and question["頁"] == 1
+    assert "3" in question["理由"] and "10" in question["理由"]
+    assert result["figures"][figure["number"]]["結果"] == "人に聞く"
+    assert result["figures"][figure["number"]]["問い"] == question["番号"]

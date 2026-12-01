@@ -106,3 +106,18 @@ def test_diagonal_hidden_parallel_lines_are_passed_to_the_line_audit():
     _, observations = notes.collect_lines([{"figure": figure, "page": "p1"}])
     read = notes.read_legend([], observations, set())
     assert len(read["棚"]) == 1 and read["棚"][0]["仮置き"]["使う段の手"] == "8-2"
+
+
+def test_a_pair_of_fragmented_dashes_is_observed_once_with_all_original_strokes():
+    from src.services.harness_v2 import s0_intake as s0
+
+    raw = s0.PageRaw(page=1, size=(100, 100))
+    for y in (20, 24):
+        raw.segments.extend((x, y, x + 2, y, 0.2, False, "#000") for x in range(10, 34, 3))
+    figure = {"number": "test-p1-f1", "state": "確定", "mm_per_pt": 20, "data": s0.to_actual(raw, None, 20)}
+    _, observations = notes.collect_lines([{"figure": figure, "page": "p1"}])
+
+    (pair,) = observations
+    assert pair["2本線"] and pair["種類"] == "破線"
+    assert sorted(pair["線"]) == list(range(16))
+    assert pair["線の端点_紙pt"] == [[(10, 20), (33, 20)], [(10, 24), (33, 24)]]

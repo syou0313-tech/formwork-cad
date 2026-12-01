@@ -311,6 +311,28 @@ def _line_kind(raw, index, line):
 S0_THICK_STROKE_PAPER_MM = 0.35
 
 
+def _dash_strokes(raw, data):
+    """同じ破線の線片を一度だけ照会し、元の線番号はすべて保持する。"""
+    fragments = [style["線の番号"] for style in data.get("line_styles", ())
+                 if style.get("出どころ") == "等間隔の線片"]
+    candidates = [(*raw.segments[i][:5], False, raw.segments[i][6]) for i in fragments]
+    recognized = s0.fragment_dash_patterns(candidates)
+    runs = defaultdict(list)
+    for local, (_, first) in recognized.items():
+        runs[first].append(fragments[local])
+    grouped = {fragments[i] for i in recognized}
+    for i, line in enumerate(raw.segments):
+        if line[5] and i not in grouped:
+            yield (i,), line
+    for parts in runs.values():
+        first = raw.segments[parts[0]]
+        axis = int(abs(first[2] - first[0]) < abs(first[3] - first[1]))
+        points = [point for i in parts for point in (raw.segments[i][:2], raw.segments[i][2:4])]
+        lo = min(points, key=lambda p: p[axis])
+        hi = max(points, key=lambda p: p[axis])
+        yield tuple(parts), (*lo, *hi, *first[4:])
+
+
 def collect_lines(items):
     """凡例の行に並ぶ見本と、隠れた可能性のある平行な破線を紙面座標で集める。"""
     samples, observations = [], []
@@ -320,7 +342,8 @@ def collect_lines(items):
         raw = grid.figure_raw(figure)
         if not raw.segments and not raw.fills:
             continue
-        if figure.get("kind") == "凡例" or "凡例" in (figure.get("title") or ""):
+        if (figure.get("kind") == "凡例" or figure.get("block_kind") == "凡例"
+                or "凡例" in (figure.get("title") or "")):
             shapes = [(str(i), _line_kind(raw, i, line), _point_box((line[:2], line[2:4])))
                       for i, line in enumerate(raw.segments)]
             shapes += [(f"fill-{i}", "塗りつぶし", box) for i, (box, _, _) in enumerate(raw.fills)]
@@ -338,9 +361,8 @@ def collect_lines(items):
                                     if sid.isdecimal() else []})
             continue
         by_axis = defaultdict(list)
-        for i, line in enumerate(raw.segments):
-            if not line[5]:
-                continue
+        for indices, line in _dash_strokes(raw, figure.get("data") or {}):
+            i = indices[0]
             kind = _line_kind(raw, i, line)
             if kind == "二点鎖線":
                 observations.append({"番号": f"{number}-line-{i}", "頁": page, "種類": kind,
@@ -357,20 +379,19 @@ def collect_lines(items):
             x, y, xx, yy = line[:4]
             lo, hi = sorted((x * c + y * s, xx * c + yy * s))
             pos = (-(x + xx) * s + (y + yy) * c) / 2
-            by_axis[angle].append((pos, lo, hi, i))
+            by_axis[angle].append((pos, lo, hi, i, indices, line))
         for group in by_axis.values():
             group.sort()
-            for pos, lo, hi, i in group:
+            for pos, lo, hi, i, left_indices, first in group:
                 # A spatial window avoids comparing unrelated lines across the whole sheet.
                 start = bisect_right(group, (pos, float("inf")))
                 for j in range(start, len(group)):
-                    pos2, lo2, hi2, idx = group[j]
+                    pos2, lo2, hi2, idx, right_indices, second = group[j]
                     if pos2 - pos > MAX_PAIR_GAP_PAPER_PT:
                         break
                     overlap = min(hi, hi2) - max(lo, lo2)
                     if overlap <= 0 or overlap < MIN_PAIR_OVERLAP * max(hi - lo, hi2 - lo2):
                         continue
-                    first, second = raw.segments[i], raw.segments[idx]
                     box = _point_box((first[:2], first[2:4], second[:2], second[2:4]))
                     words = [w["text"] for w in raw.words if BEAM_CODE.fullmatch(w["text"])
                              and box[0] - MAX_PAIR_GAP_PAPER_PT <= (w["bbox"][0] + w["bbox"][2]) / 2 <= box[2] + MAX_PAIR_GAP_PAPER_PT
@@ -378,7 +399,9 @@ def collect_lines(items):
                     dx, dy = [(hi - lo) * ai_roles.REREAD_CROP_MARGIN for lo, hi in zip(box[:2], box[2:])]
                     wide = [box[0] - dx, box[1] - dy, box[2] + dx, box[3] + dy]
                     observations.append({"番号": f"{number}-pair-{i}-{idx}", "頁": page, "種類": "破線",
-                                         "図": number, "線": [i, idx], "線の端点_紙pt": [[raw.segments[j][:2], raw.segments[j][2:4]] for j in (i, idx)], "範囲_紙pt": box, "文字": words, "2本線": True,
+                                         "図": number, "線": [*left_indices, *right_indices],
+                                         "線の端点_紙pt": [[first[:2], first[2:4]], [second[:2], second[2:4]]],
+                                         "範囲_紙pt": box, "文字": words, "2本線": True,
                                          "読み直し資料": {"範囲_紙pt": wide,
                                                           "周辺の文字": [w["text"] for w in s0._words_in(raw.words, wide)]}})
     return samples, observations
