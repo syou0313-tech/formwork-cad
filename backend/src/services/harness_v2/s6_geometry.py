@@ -112,12 +112,13 @@ def beam_polygon(rails):
     return polygon_of([rails[0][0], rails[0][1], rails[1][1], rails[1][0]])
 
 
-def end_candidates(rails, members, side, *, tolerance=TOLERANCE_MM):
+def end_candidates(rails, members, side, *, width_mm=None, tolerance=TOLERANCE_MM):
     """柱の幅で受けられる端を優先し、幅が足りない側では直交梁の面を探す。"""
     if not beam_polygon(rails):
         return []
     direction = [q - p for p, q in zip(*rails[0])]
     angle = planar.angle(direction)
+    normal = planar.normal([n / math.hypot(*direction) for n in direction])
     results = {"柱": [], "梁": [], "基礎": []}
     for member in members:
         outer = member.get("外周_mm")
@@ -129,6 +130,10 @@ def end_candidates(rails, members, side, *, tolerance=TOLERANCE_MM):
             or abs(planar.difference(angle, member["向き_deg"]) - 90) > planar.ANGLE_TOLERANCE_DEG
         ):
             continue
+        if kind == "柱" and width_mm is not None:
+            across = [planar.dot(point, normal) for point in outer]
+            if width_mm > max(across) - min(across) + EPSILON_MM:
+                continue
         face = supports.end_face(rails, outer, side, tolerance=tolerance)
         if face:
             results[kind].append({

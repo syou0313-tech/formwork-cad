@@ -175,7 +175,11 @@ def test_5_4_contact_uses_real_edges_and_wont_skip_an_unconfirmed_predecessor():
     result = stage.run_stage(*args)
     assert result["梁"][0]["状態"] == "仮"
     assert result["梁"][0]["値"]["内法の長さ_mm"] is None
-    assert any(q.get("手") == "5-4" and q["入力の型"] == "I3" for q in result["questions"])
+    waiting_for = result["支え"][0]["問いの番号"]
+    assert result["梁"][0]["問いの番号"] == waiting_for
+    assert result["梁"][0]["値"]["先に確かめる問い"] == [waiting_for]
+    assert any(q["番号"] == waiting_for and q["手"] == "5-2" for q in result["questions"])
+    assert not any(q.get("手") == "5-4" for q in result["questions"])
 
 
 def test_5_5_and_gate_keep_missing_beams_and_distinguish_bad_upstream():
