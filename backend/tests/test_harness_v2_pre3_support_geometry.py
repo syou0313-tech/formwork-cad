@@ -31,8 +31,8 @@ def column(number, bounds):
                            "確定", "線", "試験用の支え", JOB)
 
 
-@pytest.mark.parametrize("missing", ["断面", "反対側を持つ梁"])
-def test_5_2_defers_unverifiable_crop_and_keeps_the_support(missing):
+@pytest.mark.parametrize(("missing", "expected_calls"), [("断面", 2), ("反対側を持つ梁", 1)])
+def test_5_2_asks_before_dimension_and_beam_checks_and_keeps_the_unresolved_support(missing, expected_calls):
     _, _, _, lists, symbols, raw = inputs = foundation_plan()
     raw[1].words.pop(0)
     if missing == "断面":
@@ -43,13 +43,16 @@ def test_5_2_defers_unverifiable_crop_and_keeps_the_support(missing):
 
     def judge(request):
         calls.append(request["型"])
-        return {"種類": "不明", "近くの文字": "", "根拠": "合成図"}
+        return {"種類": "不明", "近くの文字": " ".join(request["周辺の文字"]), "根拠": "合成図"}
 
     result = s5_stage.run_stage(*inputs, judge=judge)
     assert len(result["支え"]) == 2
-    assert result["支え"][0]["状態"] == "不明"
+    support = result["支え"][0]
+    assert support["状態"] == "不明" and support["値"]["種類"] is None
+    assert support["AI の問い"]["状態"] == "人の確認待ち"
+    assert support["AI の試行"][0]["答え"]["種類"] == "不明"
     assert result["gate"]["門"] == gates.PROVISIONAL
-    assert calls == []
+    assert calls == ["Q8"] * expected_calls
 
 
 def test_5_gate_names_the_pending_beam_source_as_a_cause():

@@ -72,7 +72,6 @@ def test_pre9_an_unlabelled_verified_span_still_counts_as_a_beam():
     assert s5_stage._beam_sources({"スパン": [beam], "符号": []}) == [beam]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="線端が柱面にちょうど接すると切断の対象外となり、両端の柱面の参照を失う")
 def test_pre9_rails_terminating_on_two_verified_column_faces_keep_both_refs():
     grids = {"X": {"X1": 0, "X2": 3000}, "Y": {"Y1": 500, "Y2": 1800}}
     supports = [
@@ -84,7 +83,6 @@ def test_pre9_rails_terminating_on_two_verified_column_faces_keep_both_refs():
     assert span["支えの記録"] == ["left", "right"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="途中に柱面の無い通り芯をまたぐ梁も、隣接する二通りで収まらず区間が消える")
 def test_pre9_verified_ends_define_one_interval_across_an_intermediate_grid():
     grids = {"X": {"X1": 0, "X2": 1500, "X3": 3000}, "Y": {"Y1": 500, "Y2": 1800}}
     supports = [

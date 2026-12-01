@@ -295,9 +295,9 @@ def test_cut_keeps_closed_column_outer_faces_when_rails_cross_it():
                line(46, 40, 54, 40), line(54, 40, 54, 60),
                line(54, 60, 46, 60), line(46, 60, 46, 40)]
     columns = [{"番号": "column", "位置_mm": (50, 50), "断面": {"幅_mm": 8, "せい_mm": 20}}]
-    assert geom.column_faces(strokes, columns, tolerance=1) == [
-        {"番号": "column", "bbox_mm": (46, 40, 54, 60)}
-    ]
+    proof, = geom.column_faces(strokes, columns, tolerance=1)
+    assert (proof["番号"], proof["bbox_mm"]) == ("column", (46, 40, 54, 60))
+    assert [face["原線"] for face in proof["面の根拠"]] == [[2], [3], [4], [5]]
 
 
 def test_conflicting_unlabelled_default_sections_are_held():
