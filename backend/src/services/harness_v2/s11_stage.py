@@ -784,9 +784,10 @@ def _render_internal(model, excel, pdf):
         if flow:
             flow.append(PageBreak())
         flow.append(Paragraph(name, title))
-        for row in rows:
+        for row_number, row in enumerate(rows, start=2):
             sheet.append(row)
-            for cell in sheet[sheet.max_row]:
+            for column_number in range(1, len(row) + 1):
+                cell = sheet.cell(row_number, column_number)
                 if cell.data_type == "f":
                     cell.data_type = "s"
             line = " ｜ ".join(escape(str(v)) for v in row if v not in (None, ""))
