@@ -75,9 +75,9 @@ def test_shelf_conflict_and_reference_failure_keep_appendix_and_cover():
                  reviewer=lambda request: calls.append(request) or {"ありえない": "壊れた答え"})
     assert len(calls) == 2
     assert result["測定"]["質問の条件"]["Q12"] == {"評価": 1, "呼び出し": 2}
-    assert result["参考の見直し"]["値"]["比較"] == "1/2"
+    assert result["参考の見直し"]["値"]["比較"] == "2/2"
     assert result["帳票の付録"]["表紙の注記"] == "参考の見直しをしていない"
-    assert [r["値"]["棚の記録"] for r in result["帳票の付録"]["参考の一覧"]] == ["unused"]
+    assert [r["値"]["棚の記録"] for r in result["帳票の付録"]["参考の一覧"]] == ["conflict", "unused"]
     assert any(q.get("手") == "8-2b" for q in result["questions"])
     assert result["gate"]["門"] == gates.PROVISIONAL
 
@@ -363,10 +363,11 @@ def test_reference_with_independent_member_evidence_is_handed_back_and_ranked():
 
 
 def test_answer_to_one_line_in_bundle_keeps_the_other_and_preserves_evidence():
-    first, second = [row(n, "4-4", "線の対の照合保留", {"図": "f", "線の対": pair})
+    first, second = [row(n, "4-4", "線の対の照合保留", {"図": "f", "線の対": pair, "棟": "a", "階識別子": "1F"})
                      for n, pair in (("first", [1, 2]), ("second", [3, 4]))]
-    beam = row("beam", "6-4", "梁の形", {})
-    kwargs = {"symbols": {"records": [first, second]}, "shapes": {"梁": [beam]}}
+    beam = row("beam", "6-4", "梁の形", first["値"])
+    other = row("other-beam", "6-4", "梁の形", first["値"])
+    kwargs = {"symbols": {"records": [first, second]}, "shapes": {"梁": [beam, other]}}
     group, = run(**kwargs)["questions"]
     item = group["項目"][0]["番号"]
     answer = {"選んだ": "部材", "部材の番号": "beam", "答えた人": "確認者", "時刻": "2026-12-02T00:00:00Z"}
@@ -374,6 +375,7 @@ def test_answer_to_one_line_in_bundle_keeps_the_other_and_preserves_evidence():
     lines = result["手ごとの記録"]["8-2"]
     assert [(r["値"]["行き先"], r["状態"]) for r in lines] == [("部材", "確定"), ("質問", "仮")]
     assert lines[0]["差し替え"]["前の値"]["行き先"] == "質問"
+    assert lines[0]["差し替え"]["前の状態"] == "仮"
     assert lines[0]["差し替え"]["答えた人"] == "確認者"
     assert "beam" in lines[0]["頼った値"]
     assert result["測定"]["人への問い"] == 1
@@ -659,3 +661,86 @@ def test_saved_foundation_shelf_proof_keeps_hand_even_before_explicit_hand_field
     (used,) = result["棚"]
     assert used["値"]["決まりの使用先"] == [{"手": step, "記録番号": number}]
     assert result["根拠の索引"]["記録"][number]["手"] == step
+
+
+def test_proven_manual_pick_counts_at_the_gate_once():
+    manual = row("manual", "6-5", "手拾い", {}, "手拾い",
+                 手拾いの証明={key: "記入済み" for key in s8_stage.s0_intake.HAND_PICK_PROOF})
+    result = run(shapes={"records": [manual], "手拾い": [manual]}, max_open=0)
+    assert result["gate"]["手拾い"] == 1
+    assert result["gate"]["開いた件数"] == 1
+    assert result["gate"]["門"] == gates.PROVISIONAL
+
+
+def test_unresolved_confirmed_evidence_is_a_stop():
+    mark = row("mark", "4-1", "伏図の符号と位置", {"符号": "G1"}, refs=("missing-source",))
+    result = run(symbols={"符号": [mark]})
+    assert result["gate"]["門"] == gates.STOP
+    assert "missing-source" in result["gate"]["原因の記録"]
+
+
+def test_unresolved_shelf_is_reviewable_reference_but_remains_provisional():
+    calls = []
+    result = run(heights={"棚": [shelf("undecided")]},
+                 reviewer=lambda request: calls.append(request) or {"ありえない": []})
+    held, = result["棚"]
+    assert held["状態"] == "仮"
+    assert held["値"]["保留の理由"]
+    assert result["参考の見直し"]["値"]["比較"] == "1/1"
+    assert calls[0]["参考の一覧"][0]["番号"] == held["番号"]
+    assert result["帳票の付録"]["参考の一覧"][0]["値"]["棚の記録"] == "undecided"
+    assert result["gate"]["門"] == gates.PROVISIONAL
+
+
+def test_line_answer_must_match_original_figure_and_building():
+    pair = row("pair", "4-4", "線の対の照合保留",
+               {"図": "f", "棟": "a", "階識別子": "F1", "線の対": [1, 2]})
+    other = row("other", "6-4", "梁の形", {"図": "other", "棟": "b", "階識別子": "F1"})
+    kwargs = {"symbols": {"records": [pair]}, "shapes": {"梁": [other]}}
+    inquiry = run(**kwargs)["questions"][0]
+    result = run(**kwargs, answers={inquiry["番号"]: {"選んだ": "部材", "部材の番号": "other"}})
+    assert result["手ごとの記録"]["8-2"][0]["状態"] == "仮"
+    assert result["questions"][0]["状態"] == "開いている"
+
+
+def test_boundary_member_can_be_found_from_confirmed_world_location():
+    zone = row("S2-zone", "2-7", "案件の工区", {
+        "状態": "確定", "境": [{"通り芯": "X1", "軸": "X", "位置_mm": 500, "両側": ["左", "右"]}],
+        "工区": ["左", "右"], "拾う工区": ["左", "右"], "境の部材": "左",
+    })
+    member = row("pillar", "5-2", "支え", {"種類": "柱", "位置_mm": [500, 200]})
+    result = run(base={"records": [zone]}, supports={"支え": [member]})
+    check, = result["手ごとの記録"]["8-4"]
+    assert check["値"]["結果"] == "漏れ"
+    assert check["値"]["部材の番号"] == "pillar"
+    assert len(result["境の部材の有効な工区の割当"]) == 1
+
+
+def test_review_recomputes_a_confirmed_number_from_previous_floor_records():
+    floor = row("floor", "6-5", "床の範囲", {"外周_mm": [[0, 0], [20, 0], [20, 10], [0, 10]]})
+    area = row("area", "6-5", "床の面積の検算", {"区画の面積_mm2": 100}, refs=("floor",))
+    def review(request):
+        assert next(r for r in request["表"] if r["番号"] == "area")["値"] == {"区画の面積_mm2": 100}
+        return {"ありえない": [{"行": "area", "数字": "100", "合わない相手": "床の区画の面積", "理由": "和が違う"}]}
+    result = run(shapes={"床": [floor], "records": [area, floor]}, reviewer=review)
+    assert result["gate"]["門"] == gates.STOP
+    assert any(route["段"] == "S6" and route["手"] == "6-5" for route in result["戻す手"])
+
+
+def test_review_can_reapply_previously_unused_reference_at_its_original_shape():
+    from src.services.harness_v2 import s6_stage
+
+    values = {"図": "draw", "棟": "A", "床の階": "2階", "符号": "G1", "幅_mm": 40}
+    original = shelf("reference", route="参考として残した（別の資料で読んだ）")
+    original.update({"値": values, "仮置き": {**original["仮置き"], "最初の読み": values}})
+    member = row("member", "6-4", "梁の形", values, page="p2")
+    def review(request):
+        return {"ありえない": [{"行": "S8-shelf-reference", "数字": "1",
+                                "合わない相手": "member", "理由": "幅の別根拠"}]}
+    result = run(heights={"棚": [original]}, shapes={"梁": [member]}, reviewer=review,
+                 reapply_reference=s6_stage.reapply_shelf)
+    assert result["棚"][0]["値"]["数量の使用先"] == [{"手": "6-4", "部材の番号": "member"}]
+    returned, = result["棚を再照合した部材"]
+    assert returned["頼った値"] == ["reference"]
+    assert "S8-member-member" in result["戻す手"][0]["流し直す記録"]
+    assert result["戻す手"][0]["影響"] == s8_stage.s8_shelves.UNMEASURED_IMPACT

@@ -413,7 +413,7 @@ def _apply_meaning_answers(result, answers):
             adopted = {}
             if (selected == notes.ACCEPT_MEANING and len(faces) == 1
                     and (face_number := faces[0].get("面の番号"))):
-                adopted["採用した面の番号"] = face_number
+                adopted.update({"採用した面の番号": face_number, "採用した面": dict(faces[0])})
             confirmed = {"種類": kind, "言い回し": key, "意味": value, "状態": "確定",
                          "根拠の記録": record["番号"], "確認した人": who, "適用図": q.get("図", []), **adopted}
             result.setdefault("確定した辞書", []).append(confirmed)

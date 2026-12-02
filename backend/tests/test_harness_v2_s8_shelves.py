@@ -236,3 +236,32 @@ def test_claimed_shelf_use_needs_both_a_confirmed_consumer_and_its_reference():
         checked, = s8_shelves.classify_shelves([original], source_records=[candidate])["records"]
         assert checked["値"]["行き先"] == "後回し"
         assert "数量の使用先" not in checked["値"]
+
+
+def test_partial_height_edge_resolves_original_floor_face():
+    original = {"辺": [[0, 0], [10, 0]], "面の番号": "side", "接する物": "小口"}
+    floor = {**reading("floor", "6-5", 100, contacts=[original]), "対象": "床の範囲"}
+    height = {**reading("height", "7-2", 100), "対象": "区画の床の高さ",
+              "値": {"区画": "floor"}, "頼った値": ["floor"]}
+    partial = {**original, "辺": [[2, 0], [4, 0]], "面の番号": None}
+    edge = {**reading("edge", "7-4", 100, contacts=[partial]), "対象": "床の辺の高さ",
+            "値": {"両側の区画": ["height"]}}
+    cases = s8_shelves.compare_readings([floor, edge], source_records=[height])["records"]
+    duplicate, = [r for r in cases if r["対象"] == "二重に拾った面"]
+    assert duplicate["値"]["面の番号"] == "side"
+    assert set(duplicate["頼った値"]) == {"floor", "edge", "height"}
+
+
+def test_drawing_line_and_text_have_equal_strength_when_position_is_known():
+    line = reading("line", "5-3", 100, source="線", strength=None)
+    text = reading("text", "6-2", 120, strength=None)
+    result = s8_shelves.compare_readings([line, text])
+    assert result["records"][0]["値"]["採った番号"] == []
+    assert result["questions"][0]["入力の型"] == "I6"
+
+
+def test_one_hand_does_not_mark_a_provisional_source_confirmed():
+    observation = reading("held", "6-2", 100, state="仮")
+    checked, = s8_shelves.compare_readings([observation])["records"]
+    assert checked["状態"] == "仮"
+    assert checked["頼った値"] == ["held"]

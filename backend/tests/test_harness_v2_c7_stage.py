@@ -639,3 +639,30 @@ def test_audit_12_routes_from_evidence_and_remeasures_a_corrected_upstream():
                      remeasure=lambda *_: run(beams=[], reviewer=reviewer))
     assert incomplete["gate"]["門"] == gates.STOP
     assert incomplete["questions"][-1]["状態"] == "直す待ち"
+
+
+def test_conflicting_section_offers_a_correction_for_confirmed_floor():
+    a, b = floor("a", top=3000), floor("b", top=3000)
+    section = row("read-step", 段差_mm=60)
+    edge = row("step", 棟="A", 階識別子="2FL", 辺=[[0, 0], [600, 0]], 接する物="小口",
+               両側の区画=["a", "b"], 段差の記号あり=True, 段差の記録=section["番号"])
+    args = {"floors": [a, b], "records": [section], "shape": {"床の辺": [edge]}}
+    first = run(**args)
+    inquiry = next(q for q in first["questions"] if q["手"] == "7-4")
+    edit = next(item for item in inquiry["見直す区画"] if item["区画"] == "a")
+    assert edit["問いの番号"]
+    revised = run(**args, answers={edit["問いの番号"]: {"対象": "a", "単位": "mm",
+                                                          s7_floors.TOP: 3060}})
+    fixed = next(r for r in revised["床の高さ"] if r["値"]["区画"] == "a")
+    assert fixed["差し替え"]
+    assert revised["床の辺"][0]["値"]["段差_mm"] == 60
+
+
+def test_unconfirmed_foundation_side_is_in_division_review_inventory():
+    foundation = row("f", 種類="基礎", 棟="A", 床の階="基礎")
+    foundation.update({"段": "S5", "手": "5-2", "対象": "支え"})
+    side = row("f-side", 種類="地盤面", 部材="f", 棟="A", 床の階="基礎")
+    side.update({"段": "S6", "手": "6-9b", "対象": "地盤に接する面", "状態": "仮", "頼った値": ["f"]})
+    result = run(support={"支え": [foundation]}, shape={"records": [side]})
+    division = next(r for r in result["records"] if r["対象"] == "区分の進み" and r["値"]["区分"] == "基礎")
+    assert division["値"]["段別"]["S6"] == {"状態": "確認待ち", "根拠": ["f-side"]}

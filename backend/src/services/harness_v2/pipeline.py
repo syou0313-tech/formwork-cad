@@ -582,6 +582,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             "図の役目",
             "図別の縮尺再検算",
             "リストの注記の辞書",
+            "注記",
         )
     foundation = before["S2"]
     if stage == "S3":
@@ -764,10 +765,17 @@ def stage_receipts(ai, result):
 
 
 def review_summary(receipts):
-    review = next(
-        (row["資料"]["shown"] for row in receipts.values() if row["指示文"]["型"] == "Q12"), {}
-    )
-    return {k: review[k] for k in ("表", "門の数", "検算") if k in review}
+    review = {}
+    for receipt in receipts.values():
+        if receipt["指示文"]["型"] != "Q12":
+            continue
+        shown = receipt["資料"]["shown"]
+        for key in ("表", "検算"):
+            if key in shown:
+                review.setdefault(key, []).extend(shown[key])
+        if "門の数" in shown:
+            review.setdefault("門の数", {}).update(shown["門の数"])
+    return review
 
 
 def replace_intake_inputs(sources, intake_result, submitted):

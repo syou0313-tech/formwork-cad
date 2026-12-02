@@ -280,3 +280,78 @@ def test_09_stair_accessories_use_the_labeled_floor_and_wall_of_the_same_stair()
     result = s6_stage._stair_accessories(job, "ST1", footprint, [landing, wall])
     assert {r["部材"] for r in result} == {"landing", "rail"}
     assert {r["種類"] for r in result} == {"踊り場", "手すり壁"}
+
+
+def test_floor_repair_saves_the_same_areas_with_a_cutout():
+    from shapely.geometry import box
+
+    args, edges = _floor_repair_case()
+    cutouts = [box(1300, 300, 1500, 500)]
+    rows, _ = s6_stage._floor_rows(*args, {}, cutouts=cutouts)
+    check = next(row for row in rows if row["対象"] == "床の面積の検算")
+    fixed, _ = s6_stage._floor_rows(*args, {
+        check["問いの番号"]: {"原線": [4], "辺_紙pt": [list(p) for p in edges[0]]},
+    }, cutouts=cutouts)
+    revision = next(row for row in fixed if row["番号"] == check["番号"])
+    assert revision["状態"] == "確定"
+    assert revision["値"]["区画の面積_mm2"] == 1_960_000
+    assert revision["値"]["外形から柱・梁を除いた面積_mm2"] == 1_960_000
+    assert revision["差し替え"]["前の値"]["区画の面積_mm2"] == 1_000_000
+
+
+def test_joinery_answer_height_must_match_cell_or_independent_section():
+    table, marks = ledger_parts()
+    marks[0]["伏図の幅_mm"] = 1000
+    _, questions, _, _ = s6_stage._door_ledger(table, marks, [measured_wall()], [], None, {})
+    number = questions[0]["番号"]
+    answer = {"選んだ": "窓", "幅": "1000", "高さ": "900", "個数": "1個",
+              "根拠": {"頁": 2, "bbox_紙pt": [0, 0, 50, 20], "記録": "table-row"}}
+    rows, questions, _, _ = s6_stage._door_ledger(table, marks, [measured_wall()], [], None, {number: answer})
+    assert rows[0]["状態"] == "仮"
+    assert questions[0]["状態"] == "開いている"
+    assert questions[0]["高さの原文"] == table[0]["高さの原文"]
+
+
+def test_shape_replay_skips_independent_floor_measurement(monkeypatch):
+    from copy import deepcopy
+    from src.services.harness_v2.stage_parts import StageParts
+
+    args, edges = _floor_repair_case()
+    original, outer, strokes, marks, *_ = args
+    other = {**deepcopy(original), "番号": "other", "図": "second"}
+    jobs = [original, other]
+    inputs = {job["図"]: (make_outline(job), outer) for job in jobs}
+    monkeypatch.setattr(s6_stage.symbols, "_plans", lambda *_: (
+        [{"図別": jobs}], s6_stage.Counter(), s6_stage.Counter(), [],
+    ))
+    monkeypatch.setattr(s6_stage, "_dimension_evidence", lambda *_: ([], []))
+    monkeypatch.setattr(s6_stage, "_drawn_slab_edges", lambda *_: (strokes, marks))
+    monkeypatch.setattr(s6_stage, "_outline", lambda job, *_, **kw: (
+        inputs[job["図"]][0], None, inputs[job["図"]][1],
+    ))
+    called = []
+    original_measurement = s6_stage._floor_rows
+    def measure(job, *args, **kwargs):
+        called.append(job["番号"])
+        return original_measurement(job, *args, **kwargs)
+    monkeypatch.setattr(s6_stage, "_floor_rows", measure)
+    source = [{"番号": n} for n in original["頼った値"]]
+    stages = ({"source_sha256": "a" * 64, "pages": []}, {"pages": []}, {}, {}, {}, {}, {})
+    before = StageParts(source, "synthetic", "S6", "mock", {}, {})
+    prior = s6_stage.run_stage(*stages, parts=before)
+    assert called == [original["番号"], other["番号"]]
+    check = next(r for r in prior["床"] if r["番号"] == f"{original['番号']}-S6-floor-area")
+    answer = {check["問いの番号"]: {"原線": [4], "辺_紙pt": [list(p) for p in edges[0]]}}
+    called.clear()
+    after = StageParts(source, "synthetic", "S6", "mock", before.output, answer)
+    revised = s6_stage.run_stage(*stages, parts=after, answers=answer)
+    assert called == [original["番号"]]
+    fixed = next(r for r in revised["床"] if r["番号"] == check["番号"])
+    assert fixed["値"]["区画の面積_mm2"] == 2_000_000
+    assert fixed["差し替え"]["前の値"]["区画の面積_mm2"] == 1_000_000
+
+
+def make_outline(job):
+    row = s6_stage.make_record(f"{job['番号']}-outer", "6-0", "建物の外形", {}, "確定", "線",
+                               "試験の原線", job, refs=job["頼った値"])
+    return row

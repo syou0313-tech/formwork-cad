@@ -195,8 +195,11 @@ def _independent_count(rows):
 
 def _strength(row):
     kind = row.get("根拠の種類")
-    if not kind and row["出どころ"] in ("文字", "注記", "リスト"):
-        kind = "設計書・図面"
+    if not kind and _reading_position(row):
+        if row["出どころ"] in ("線", "文字", "注記", "リスト"):
+            kind = "設計書・図面"
+        elif row["出どころ"] == "人" and row["状態"] == "確定" and row.get("頼った値"):
+            kind = "人が確定した数量と根拠"
     return EVIDENCE_ORDER.index(kind) if kind in EVIDENCE_ORDER else len(EVIDENCE_ORDER)
 
 
@@ -276,6 +279,12 @@ def _face_number(contact):
     return contact.get("面の番号") or contact.get("面")
 
 
+def _edges_overlap(left, right):
+    if left is None or right is None:
+        return False
+    return LineString(left).intersection(LineString(right)).length > COORDINATE_EPSILON_MM
+
+
 def _face_locations(row, contact, edge, floor_sources, aliases):
     member = contact.get("部材の番号")
     face = _face_number(contact)
@@ -287,7 +296,7 @@ def _face_locations(row, contact, edge, floor_sources, aliases):
     for floor, refs in floor_sources:
         matched = {
             _face_number(border)
-            for border in _contacts(floor) if _contact_edge(border) == edge and _face_number(border)
+            for border in _contacts(floor) if _edges_overlap(_contact_edge(border), edge) and _face_number(border)
         }
         if len(matched) == 1:
             member = aliases.get(floor["番号"], (floor["番号"],))[0]
@@ -448,9 +457,11 @@ def _compare_by_field(key, group):
 
 def _one_hand(group):
     why = "一つの手で拾った"
+    states = {row["状態"] for row in group}
+    state = next(iter(states)) if len(states) == 1 else "仮"
     return record(
         f"S8-reading-{group[0]['番号']}", "8-2c", "複数の手の読みの照合",
-        {"結果": why, "採った番号": []}, "確定", why, group, rules=("D68",),
+        {"結果": why, "採った番号": [], "元の状態": sorted(states)}, state, why, group, rules=("D68",),
     )
 
 

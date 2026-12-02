@@ -236,7 +236,7 @@ def accept_review(request, answer, *, final=False, attempts=(), human_answers=No
                          (item["行"], item["数字"], item["合わない相手"])), None)
         if match:
             finding.update({"確かめ": "通った", "検算": match, "止める": match["止める"]})
-        elif item["行"] in request.checks["sources"] or any(char.isdecimal() for char in item["数字"]):
+        else:
             origin = request.checks["sources"].get(item["行"], {})
             location = origin.get("根拠の位置") or {}
             anchor = {"番号": item["行"], "値": {"棟": origin.get("棟")}, "根拠の位置": location}
@@ -244,12 +244,12 @@ def accept_review(request, answer, *, final=False, attempts=(), human_answers=No
             question = confirmation(anchor, request.step, reason, refs=origin.get("頼った値", ()),
                                     division=origin.get("区分"))
             question["指摘"] = [deepcopy(item)]
+            if not origin:
+                question["送信した表"] = deepcopy(request.shown["表"])
             if location:
                 question["行ごとの根拠の位置"] = {item["行"]: deepcopy(location)}
             questions.append(question)
             finding.update({"確かめ": "未", "問いの番号": question["番号"]})
-        else:
-            finding["確かめ"] = "根拠なし"
         findings.append(finding)
     questions = group_questions(questions)
     for q in questions:
