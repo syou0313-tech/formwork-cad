@@ -758,6 +758,11 @@ def _wall(source, job, columns, sections, defaults, height, answers, *, related=
                           "柱の面・上の梁下または床下・床の基準が確認待ち", form="I1", paper=paper,
                           fields={"階識別子": value.get("階識別子"), "下端_mm": "床から", "上端_mm": "床から",
                                   "上に接する部材": "梁または床の記録番号", "高さの根拠": "図番と図面の位置"})
+            if (polygon is not None and not ambiguous and source["状態"] == "確定"
+                    and value.get("厚さの状態") == "確定" and type(bottom) in (int, float)
+                    and math.isfinite(bottom) and top is None and upper in related and height.get("頼った値")):
+                q["答えで決まる根拠"] = {"手": "6-7", "頼った値": list(dict.fromkeys(refs)),
+                                     "再検査": "照合済みの壁幅・輪郭と上の接続相手から高さを測り直す"}
             submitted = answers.get(q["番号"])
             if polygon is not None and not ambiguous and isinstance(submitted, dict):
                 low, high = submitted.get("下端_mm"), submitted.get("上端_mm")
@@ -1783,6 +1788,13 @@ def _contact_inventory(rows, allowed):
             and geometry.polygon_of(value.get("外周_mm")) is not None
             and not value.get("穴_mm") and not value.get("開口の記録")
         )
+        contacts = {edge["接する物"] for edge in row["辺ごとの接する物"]} if checked else set()
+        if checked and value["辺の一覧を確認"] and "地盤" not in contacts:
+            value["接続部材の記録"] = sorted(contacts - {"小口", row["番号"]})
+            value["接続の根拠"] = [row["番号"]]
+        elif value.get("接続の根拠") == [row["番号"]]:
+            value.pop("接続部材の記録", None)
+            value.pop("接続の根拠")
         checks.append(checked)
     return checks
 

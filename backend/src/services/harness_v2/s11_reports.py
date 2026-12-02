@@ -125,18 +125,29 @@ def format_reports(quantities, records):
         {
             **detail,
             "状態": row["状態"],
-            "図番": row["根拠の位置"].get("頁"),
+            "図番": row["根拠の位置"].get("図番") or row["根拠の位置"].get("頁"),
             "根拠の記録": row["番号"],
             "区分": category(row["値"]),
             "部材の種類": row["値"].get("種類"),
         }
         for row, detail in zip(quantities, details)
     ]
-    common = {"表紙": cover, "合計": amount_totals(details), "手拾い": proof["一覧"]}
+    others = [row for row in internal if row["type"] == "その他"]
+    totals = amount_totals(details)
+    if others:
+        subtotal = amount_totals(others)
+        total = {"name": "その他", "type": "その他", "floor_name": "",
+                 **{column: subtotal[unit] for unit, column in AMOUNT_COLUMNS.items()}}
+        details = [row for row in details if row["type"] != "その他"] + [total]
+        internal = [row for row in internal if row["type"] != "その他"] + [{
+            **total, "状態": "", "図番": None, "根拠の記録": None, "区分": "その他",
+        }]
+    common = {"表紙": cover, "合計": totals, "手拾い": proof["一覧"]}
     return {
         "社内向け": {
             **deepcopy(common),
             "明細": internal,
+            "その他の内訳": others,
             "仮": [
                 {
                     key: deepcopy(row[key])

@@ -229,6 +229,8 @@ def test_review_counts_each_measure_independently_and_has_no_drawing_identifiers
     assert table == [
         {
             "行": 1,
+            "種類": "柱",
+            "面積対体積比": pytest.approx(6 / 0.72),
             "型枠面積_㎡": 6.0,
             "コンクリート体積_m³": 0.72,
             "部材数": 1,
@@ -239,6 +241,8 @@ def test_review_counts_each_measure_independently_and_has_no_drawing_identifiers
         },
         {
             "行": 2,
+            "種類": "その他",
+            "面積対体積比": None,
             "型枠面積_㎡": None,
             "コンクリート体積_m³": None,
             "部材数": 1,

@@ -21,7 +21,7 @@ def _by_category(quantities):
 def review_table(quantities):
     """区分は行番号で示す。片方だけ数量がある部材も、それぞれの件数と合計に残す。"""
     table = []
-    for number, rows in enumerate(_by_category(quantities).values(), 1):
+    for number, (kind, rows) in enumerate(_by_category(quantities).items(), 1):
         details = [
             {column: row["値"][unit] for unit, column in AMOUNT_COLUMNS.items()} for row in rows
         ]
@@ -29,6 +29,9 @@ def review_table(quantities):
         table.append(
             {
                 "行": number,
+                "種類": kind,
+                "面積対体積比": (totals["㎡"] / totals["m³"]
+                           if totals["㎡"] is not None and totals["m³"] else None),
                 "型枠面積_㎡": totals["㎡"],
                 "コンクリート体積_m³": totals["m³"],
                 "部材数": len(rows),
@@ -125,7 +128,7 @@ def exit_gate(
         if number and (number not in tracked or tracked[number]["状態"] == "確定"):
             tracked[number] = row
     provisional = sum(row["状態"] == "仮" for row in tracked.values())
-    open_questions = len({q["番号"] for q in questions if q["状態"] in ("開いている", "直す待ち")})
+    open_questions = len({q["番号"] for q in questions if q["状態"] in ("開いている", "直す待ち", "人の確認待ち")})
     n_manual = len(checked_proofs["一覧"]) + len(checked_proofs["不足"])
     measured = {
         "部材別の数量": (matched, len(sources)),
@@ -178,7 +181,7 @@ async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=
 
     review_facts = list(review_facts)
     shown = {"段の名前": "計算と帳票", "表": review_table(quantities), "門の数": gate["測定"]}
-    fact_columns = ("行", "何", "数字", "計算値", "照合値", "許容差")
+    fact_columns = ("行", "何", "数字", "計算値", "照合値", "許容差", "合わない相手", "原因の段")
     shown["検算"] = [
         {key: fact[key] for key in fact_columns if key in fact} for fact in review_facts
     ]
@@ -189,12 +192,21 @@ async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=
         "建物",
         shown=shown,
         checks={"review_facts": review_facts},
-        reread_shown=reread_shown,
-        depends=tuple(["S11-gate", *(row["番号"] for row in quantities)]),
+        reread_shown={"段の名前": "計算と帳票", **reread_shown} if reread_shown else None,
+        depends=tuple(dict.fromkeys(["S11-gate", *(row["番号"] for row in quantities),
+                     *(n for fact in review_facts for n in [fact.get("番号"), *fact.get("頼った値", ())] if n)])),
         stage="S11",
         step="11-2b",
     )
     result = await ask(question)
+    if question.reread_shown and any(finding["確かめ"] == "未" for finding in result.findings):
+        original = result.ai_question.get("答え")
+        if original:
+            reread = await ask(question.for_reread(original))
+            result.reread_record = reread.record
+            result.record["読み直し"] = reread.record["番号"]
+            result.record["読み直しの呼び出し"] = reread.record.get("今回の呼び出し", 0)
+            result.record["頼った値"].append(reread.record["番号"])
     result.record["区分の対応"] = list(_by_category(quantities))
     result.record["決まり"] = list(dict.fromkeys([*result.record["決まり"], "D6", "D39", "D55"]))
     result.record["確認した不一致"] = [
@@ -243,6 +255,11 @@ def apply_review_answers(result, answers):
                 )
             except ValueError as error:
                 human["受けなかった答え"] = str(error)
+    update_review_state(result)
+    return result
+
+
+def update_review_state(result):
     waiting = [person for person in result.human_questions if person["状態"] != "閉じた"]
     if result.record["状態"] != "不明":
         result.record.update(

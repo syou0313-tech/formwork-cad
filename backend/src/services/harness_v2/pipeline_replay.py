@@ -3,6 +3,8 @@
 
 from collections import defaultdict
 
+from . import s2_notes
+
 
 def dependent_ids(records, changed):
     followers = defaultdict(set)
@@ -26,6 +28,31 @@ def overlay(value, changes):
     if isinstance(value, list):
         return [overlay(item, changes) for item in value]
     return value
+
+
+def _publish_foundation(saved, changes):
+    foundations = {n.removesuffix("-foundation"): r for n, r in changes.items()
+                   if n.endswith("-foundation") and isinstance(r["値"], dict) and "下流へ" in r["値"]}
+    if not foundations or "図の土台" not in saved:
+        return saved
+    foundation = saved["図の土台"]
+    ready = {k: v for k, v in foundation.get("渡す図", {}).items() if k not in foundations}
+    ready.update({k: r["値"]["下流へ"] for k, r in foundations.items() if r["値"]["下流へ"] is not None})
+    details = {**foundation.get("図", {}), **{k: {name: v for name, v in r["値"].items() if name != "下流へ"}
+                                                for k, r in foundations.items()}}
+    return {**saved, "図の土台": {**foundation, "図": details, "渡す図": ready}}
+
+
+def _merge_figure_records(old, new, touched):
+    """段が専用の欄に載せる部材行も、対象図で増減した分を引き継ぐ。"""
+    if isinstance(new, list) and isinstance(old, list) and all(
+        isinstance(r, dict) and "番号" in r and "値" in r for r in (*old, *new)
+    ):
+        return [r for r in old if r["番号"] not in touched] + [r for r in new if r["番号"] in touched]
+    if isinstance(new, dict) and isinstance(old, dict) and "値" not in new:
+        return {**old, **{k: _merge_figure_records(old.get(k, [] if isinstance(v, list) else {}), v, touched)
+                          for k, v in new.items()}}
+    return old
 
 
 def reread_dependents(before, changes, affected, run):
@@ -52,7 +79,8 @@ def reread_dependents(before, changes, affected, run):
             refreshed.update(current)
             overrides.update(current)
             remaining.difference_update(scoped)
-        history[stage] = overlay(saved, overrides)
+        updated = overlay(saved, overrides)
+        history[stage] = s2_notes.publish_reapplied_notes(updated, overrides) if stage == "S2" else updated
     return list(refreshed.values()) if not remaining else None
 
 
@@ -83,11 +111,13 @@ def _answer_questions(questions, scope, roots, changed, initial):
     return found
 
 
-def apply_question(before, plan, question, response, book, run, adapt):
+def apply_question(before, plan, question, response, book, run, adapt, figures_for=None):
     """元の答えの受け口を通し、確かめた原因と依存先の記録を返す。"""
     value = plan["値"]
     roots = set(value["差し替える記録"])
     scope = roots | set(value["流し直す順"])
+    figures = {n for root in roots for n in figures_for(book[root])} if figures_for else set()
+    publish = bool(figures and any(root.endswith("-foundation") for root in roots))
     origins = defaultdict(dict)
     for item in question.get("項目", [question]):
         stage = item["段"]
@@ -99,27 +129,53 @@ def apply_question(before, plan, question, response, book, run, adapt):
         correction = record.get("差し替え") or {}
         for saved in correction.get("人への問い", ()):
             prior_responses[saved["段"]][saved["番号"]] = adapt(saved, correction["答え"])
-    history, changes, questions = {}, {}, []
+    history, changes, questions, removed, handoffs = {}, {}, [], set(), {}
     overrides = {n: r for n, r in book.items() if r.get("差し替え") or n in roots}
     first = min(origins, key=lambda name: int(name[1:]))
+    newly_ready = False
     for stage, saved in before.items():
         original = {row["番号"]: row for row in saved["records"]}
         to_check = scope & original.keys()
         submitted = origins.get(stage, {})
         active = overlay(saved, overrides) if overrides and (original.keys() & overrides.keys()) else saved
-        if submitted or (to_check and int(stage[1:]) >= int(first[1:])):
+        if stage == "S2":
+            active = _publish_foundation(active, overrides)
+        if submitted or ((to_check or newly_ready) and int(stage[1:]) >= int(first[1:])):
             stage_answers = {**saved.get("人の答え", {}), **prior_responses[stage], **submitted}
             result = run(stage, history, active, stage_answers)
             if result is None:
                 return None
-            updates = {row["番号"]: row for row in [*result["records"], *result.get("差し替えた記録", ())]
-                       if row["番号"] in scope}
+            computed = {row["番号"]: row for row in [*result["records"], *result.get("差し替えた記録", ())]}
+            if publish:
+                scoped_new = {n for n, row in computed.items()
+                              if n not in original and figures_for(row) and figures_for(row) <= figures}
+                missing = to_check - computed.keys()
+                if any(n in roots or not figures_for(original[n]) or figures_for(original[n]) - figures for n in missing):
+                    return None
+                removed.update(missing)
+                scope.update(scoped_new)
+                to_check -= missing
+                if scoped_new:
+                    handoffs[stage] = {
+                        key: [r["番号"] for r in items if isinstance(r, dict) and r.get("番号") in scoped_new]
+                        for key, items in result.items() if key != "records" and isinstance(items, list)
+                    }
+            updates = {n: row for n, row in computed.items() if n in scope}
             questions.extend(_answer_questions(result.get("questions", ()), scope, roots, updates, submitted))
             known = {row["番号"] for row in updates.values()}
             if to_check - known:
                 return None
             changes.update(updates)
             overrides.update(updates)
+            if publish:
+                active = _merge_figure_records(active, result, updates.keys() | removed)
             active = overlay(active, overrides)
+            if stage == "S2":
+                active = _publish_foundation(active, overrides)
+                newly_ready = publish and any(
+                    n in active.get("図の土台", {}).get("渡す図", {})
+                    and n not in saved.get("図の土台", {}).get("渡す図", {}) for n in figures
+                )
         history[stage] = active
-    return {"records": list(changes.values()), "questions": questions}
+    return {"records": list(changes.values()), "questions": questions, "除いた記録": sorted(removed),
+            "追加の引き渡し": handoffs}

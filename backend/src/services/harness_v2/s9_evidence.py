@@ -197,3 +197,28 @@ def report_counts_from_lines(lines):
                                  {"部材の番号": member, "小口の件数": count if confirmed else None},
                                  "確定" if confirmed else "不明", "帳票の掲載行から数えた小口", rows))
     return result
+
+
+def recheck_report_open_ends(saved_checks, lines):
+    """保存した辺の検算を、製品計算から帳票に載る小口で確かめ直す。"""
+    reported = {row["値"]["部材の番号"]: row for row in report_counts_from_lines(lines)}
+    for row in saved_checks:
+        value = row["値"]
+        if not isinstance(value, dict) or value.get("検査") != "小口の件数":
+            continue
+        report = reported.get(value.get("部材の番号"))
+        actual = report["値"]["小口の件数"] if report else None
+        expected = value.get("小口の件数")
+        difference = expected - actual if type(expected) is int and actual is not None else None
+        state, check, reason = (
+            ("不明", "未", "辺の接触または帳票側の件数を特定できない") if difference is None
+            else ("仮", "通らない", "部材と帳票の小口の件数が合わない") if difference
+            else ("確定", "通った", "部材と帳票の小口の件数が合う")
+        )
+        yield make_check(
+            f"{row['番号']}-S11", "9-2b", row["対象"],
+            {**value, "帳票の件数": actual, "不足の件数": max(difference, 0) if difference is not None else None,
+             "余分の件数": max(-difference, 0) if difference is not None else None},
+            state, reason, [row],
+            refs=report["頼った値"] if report else (), rules=("D36",), check=check,
+        )

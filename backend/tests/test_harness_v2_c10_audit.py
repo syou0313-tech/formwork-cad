@@ -369,3 +369,247 @@ def test_grid_spacing_rejects_a_non_millimetre_answer_before_native_adaptation()
     with pytest.raises(ValueError, match="単位"):
         s10_inputs.validate_answer(question, {"値": 1000, "単位": "m"})
     s10_inputs.validate_answer(question, {"寸法_mm": 1000, "単位": "mm"})
+
+
+def test_verified_previous_zone_comparison_keeps_its_upstream_effect():
+    from test_harness_v2_c8_stage import row, run as matching
+
+    zone = row("S2-zone", "2-7", "案件の工区", {
+        "状態": "確定", "境": [{"通り芯": "X1", "軸": "X", "位置_mm": 500, "両側": ["左", "右"]}],
+        "工区": ["左", "右"], "拾う工区": ["左", "右"], "境の部材": "左",
+    })
+    member = row("pillar", "5-2", "支え", {"種類": "柱", "位置_mm": [500, 200]})
+    assignments = [row(f"assignment-{side}", "2-8", "工区の割当",
+                       {"部材の番号": "pillar", "工区": side, "結果": "拾う", "境の上": True})
+                   for side in ("左", "右")]
+    requested = []
+    prior = matching(base={"records": [zone, *assignments]}, supports={"支え": [member]},
+                     reviewer=lambda request: (requested.append(request) or {"ありえない": []}))
+    facts = [f for f in requested[0]["検算"] if f["何"] == "境の部材を拾う回数"]
+    fact, = facts
+    point = {**{k: fact[k] for k in ("行", "数字", "合わない相手")}, "理由": "二重"}
+    result = run([zone, member, *assignments, *prior["手ごとの記録"]["8-4"]],
+                 reviewer=lambda _: {"ありえない": [point]}, previous_reviews={"S8": {"検算": facts}})
+    checked, = [r["値"] for r in result["records"] if r.get("AI の答え") == point]
+    assert (checked["検算"]["計算値"], checked["検算"]["照合値"]) == (2, 1)
+    assert checked["上流がずれる"] is True
+    assert result["gate"]["門"] == gates.STOP
+
+
+def test_review_answer_does_not_follow_a_different_finding_at_the_same_position():
+    rows = [record("a", state="確定"), record("b", state="確定")]
+    def finding(number):
+        return lambda _: {"ありえない": [
+            {"行": number, "数字": "10", "合わない相手": "別の記録", "理由": "確認待ち"}
+        ]}
+    initial = run(rows, reviewer=finding("a"), input_version={"S4": "1"})
+    question, = initial["questions"]
+    acceptance = {question["番号"]: {"選んだ": "このままでよい", "理由": "確認した"}}
+    resumed = run(rows, reviewer=finding("a"), input_version={"S4": "1"}, answers=acceptance)
+    assert not resumed["questions"]
+    changed = run(rows, reviewer=finding("b"), input_version={"S4": "2"}, answers=acceptance)
+    new_question, = changed["questions"]
+    assert new_question["番号"] != question["番号"]
+    assert new_question["指摘"]["行"] == "b"
+
+
+def test_manual_proof_question_records_quantity_and_only_accepts_a_matching_formula():
+    source = {**record("manual", state="手拾い"), "手": "4-2"}
+    answer = {
+        "数量": 6, "単位": "㎡", "根拠": {"図番": "D1", "計算式": "2*3"},
+        "手拾いの証明": {"場所": {"図番": "D1", "切り出し": {"画像の参照": "crop-1"}, "通り": "X1"},
+                     "手": "4-2", "試した道": [{"道": "通常", "理由": "寸法がない"},
+                                             {"道": "代替", "理由": "別図がない"},
+                                             {"道": "最後", "理由": "手拾いで入力"}]},
+    }
+    number = "Q-S10-proof-manual"
+    rejected = run([source], answers={number: {**answer, "数量": 7}})
+    assert number not in rejected["答えで閉じた問い"]
+    result = run([source], answers={number: answer})
+    assert number in result["答えで閉じた問い"]
+    row = next(r for r in result["値の記録"] if r["番号"] == "manual")
+    assert row["値"]["手拾い"]["数量"] == 6
+    assert set(row["手拾いの証明"]) == {"場所", "手", "試した道", "問いと答え"}
+
+
+def _normal_inputs(tmp_path, monkeypatch, stages):
+    import hashlib
+    from src.services.harness_v2 import pipeline
+
+    pdf = tmp_path / "synthetic.pdf"
+    pdf.write_bytes(b"synthetic")
+    fingerprint = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    monkeypatch.setattr(pipeline.s0, "load_truth", lambda _: {"source_sha256": fingerprint, "pages": []})
+    for name in pipeline.STAGES[:10]:
+        pipeline.save_json(tmp_path / f"{name}.json", {
+            "原本の指紋": fingerprint, "gate": {"門": gates.PROVISIONAL}, "records": [],
+            "questions": [], **stages.get(name, {}),
+        })
+    return pdf, tmp_path / "intake", tmp_path
+
+
+def test_pipeline_waiting_uses_configured_hours_and_keeps_one_notice_per_destination(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    stages = {"S4": {"records": [record("a", question="q")], "questions": [inquiry("q", "a")]}}
+    args = _normal_inputs(tmp_path, monkeypatch, stages)
+    monkeypatch.setenv("FORMWORK_HARNESS_REMIND_HOURS", "1")
+    monkeypatch.setenv("FORMWORK_HARNESS_ESCALATE_HOURS", "2")
+    saved = tmp_path / "S10.json"
+    for elapsed, expected in ((0, []), (1, ["積算者"]), (2, ["積算者", "管理"]), (3, ["積算者", "管理"])):
+        pipeline.run_stage("S10", *args, question_settings={"now": NOW + timedelta(hours=elapsed)})
+        result = pipeline.read_json(saved)
+        assert [notice["宛て"] for notice in result["通知の受け箱"]] == expected
+    assert len(result["知らせの履歴"]) == 2
+
+
+def test_management_sends_typed_correction_to_origin_and_checks_the_original_problem(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    root, other = record("root", question="q"), record("other", refs=["root"])
+    question = inquiry("q", "幅", 手="4-2", 受ける形={"単位": "mm"})
+    args = _normal_inputs(tmp_path, monkeypatch, {"S4": {"records": [root, other], "questions": [question]}})
+    entered = []
+
+    def execute(name, history, previous, submitted, **_):
+        assert name == "S4"
+        value = submitted["q"]["値"]
+        entered.append(value)
+        if value != 200:
+            return {"records": [root, {**other, "値": value, "状態": "確定", "確かめ": "通った"}],
+                    "questions": [inquiry("again", "幅", 対象の記録=["root"])]}
+        return {"records": [verified({r["番号"]: r for r in (root, other)}, n, value)
+                            for n in ("root", "other")], "questions": []}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    target = tmp_path / "S10.json"
+    pipeline.run_stage("S10", *args, answers={"q": ANSWER})
+    admin, = pipeline.read_json(target)["questions"]
+    number = admin["番号"]
+    for value in (145, 200):
+        correction = {"値": value, "単位": "mm"}
+        pipeline.run_stage("S10", *args, answers={number: {
+            "選んだ": "直す", "理由": "図の寸法を訂正する", "答えた人": "管理者", "訂正した答え": correction,
+        }})
+        result = pipeline.read_json(target)
+        assert (number in result["答えで閉じた問い"]) == (value == 200)
+    assert entered == [130, 145, 200]
+    changed = next(row for row in result["値の記録"] if row["番号"] == "root")
+    assert changed["値"] == 200
+    assert changed["差し替え"]["答えた人"] == "管理者"
+
+
+def test_review_gate_only_releases_after_management_correction_is_remeasured(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    section = {**record("section", "S3", state="確定", value={"幅_mm": 200}), "手": "3-3"}
+    beam = {**record("beam", "S5", state="確定", refs=["section"],
+                     value={"幅_mm": 230, "上流がずれる": True}), "手": "5-2"}
+    original = inquiry("width", "梁幅", stage="S5", 手="5-2", 対象の記録=["beam"], 受ける形={"単位": "mm"})
+    args = _normal_inputs(tmp_path, monkeypatch, {"S3": {"records": [section]},
+                                                   "S5": {"records": [beam], "questions": [original]}})
+    calls = []
+
+    def execute(name, history, previous, submitted, **_):
+        assert name == "S5"
+        entered = submitted.get("width", {}).get("値")
+        calls.append(entered)
+        return {"records": [beam if entered is None else {**beam, "値": {"幅_mm": entered}}], "questions": []}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    monkeypatch.setattr(s10_stage, "question_port", lambda *_, **__: lambda _: {"ありえない": [
+        {"行": "beam", "数字": "230", "合わない相手": "section:幅_mm", "理由": "幅の差"},
+    ]})
+    target = tmp_path / "S10.json"
+    pipeline.run_stage("S10", *args)
+    old = pipeline.read_json(target)
+    assert old["gate"]["門"] == gates.STOP
+    question = old["gate"]["管理の問い"]["番号"]
+    for value in (215, 200):
+        pipeline.run_stage("S10", *args, answers={question: {
+            "選んだ": "直す", "理由": "梁の幅を再確認した", "答えた人": "管理者", "元の問いの番号": "width",
+            "訂正した答え": {"値": value, "単位": "mm"},
+        }})
+        revised = pipeline.read_json(target)
+        assert (revised["gate"]["門"] != gates.STOP) == (value == 200)
+    assert calls == [None, 215, 200]
+    checked = next(r["値"]["再検算"] for r in revised["records"] if r["番号"] == "S10-review-1")
+    assert checked["計算値"] == checked["照合値"] == 200
+    pipeline.run_stage("S10", *args)
+    resumed = pipeline.read_json(target)
+    assert resumed["gate"]["門"] != gates.STOP
+    assert next(r for r in resumed["値の記録"] if r["番号"] == "beam")["値"]["幅_mm"] == 200
+
+
+def test_foundation_answer_releases_its_drawing_and_preserves_independent_saved_rows(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    question = inquiry("q", "縮尺", stage="S2", 手="2-12", 図=["first"])
+    foundation = {**record("first-foundation", "S2", question="q", value={"下流へ": None}), "手": "2-12"}
+    previous_area = record("old", "S6", refs=[foundation["番号"]], value={"図": "first"})
+    unrelated = record("other", "S6", state="確定", value={"図": "second", "面積_mm2": 45})
+    stages = {
+        "S2": {"records": [foundation], "questions": [question],
+               "図の土台": {"図": {"first": {}, "second": {}}, "渡す図": {"second": {"既存": True}}}},
+        "S6": {"records": [previous_area, unrelated], "床": [previous_area, unrelated]},
+    }
+    args = _normal_inputs(tmp_path, monkeypatch, stages)
+    added = record("new", "S6", state="確定", refs=[foundation["番号"]],
+                   value={"図": "first", "面積_mm2": 120})
+
+    def execute(name, history, previous, submitted, **_):
+        if name == "S2":
+            ready = {"縮尺_mm_per_紙pt": 130}
+            assert submitted["q"]["値"] == 130
+            return {**previous, "records": [verified({foundation["番号"]: foundation}, foundation["番号"], {"下流へ": ready})],
+                    "questions": [], "図の土台": {"図": {"first": {"状態": "確定"}},
+                                               "渡す図": {"first": ready, "second": {"既存": False}}}}
+        active = history["S2"]["図の土台"]["渡す図"]
+        assert active == {"first": {"縮尺_mm_per_紙pt": 130}, "second": {"既存": True}}
+        if name == "S6":
+            return {**previous, "records": [added, {**unrelated, "値": {"図": "second", "面積_mm2": 0}}],
+                    "床": [added], "questions": []}
+        return previous
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    pipeline.run_stage("S10", *args, answers={"q": ANSWER})
+    result = pipeline.read_json(tmp_path / "S10.json")
+    assert result["答えで閉じた問い"] == ["q"]
+    current = {row["番号"]: row for row in result["値の記録"]}
+    assert "old" not in current and current["new"] == added
+    assert current["other"] == unrelated
+    assert result["追加の引き渡し"]["S6"]["床"] == ["new"]
+    pipeline.run_stage("S10", *args)
+    assert pipeline.read_json(tmp_path / "S10.json")["値の記録"] == result["値の記録"]
+
+
+def test_question_order_uses_wall_recheck_evidence_from_the_normal_entry(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline, s6_stage
+    from test_harness_v2_pre6a_shapes import shape_job
+
+    root = record("top", "S2", question="q")
+    wall = {**record("wall", state="確定", value={
+        "図": "plan", "階識別子": "1FL", "符号": "W1", "独立壁": True,
+        "線の端_mm": [[(20, 46), (80, 46)], [(20, 54), (80, 54)]],
+    }), "手": "4-1"}
+    section = record("wall-section", "S3", state="確定",
+                     value={"符号": "W1", "部材の種類": "壁", "断面": {"厚さ_mm": 8}})
+    partner = record("beam", "S5", state="確定")
+    job = shape_job()
+    height = {"下端_mm": 0, "上端_mm": None, "上に接する部材": "beam", "頼った値": ["top", "beam"]}
+    result, questions = s6_stage._wall(wall, job, [], [section], [], height, {}, related=["beam"])
+    independent, independent_questions = s6_stage._wall(
+        {**wall, "番号": "other-wall"}, job, [], [section], [],
+        {**height, "上に接する部材": None, "頼った値": ["top"]}, {},
+    )
+    args = _normal_inputs(tmp_path, monkeypatch, {
+        "S2": {"records": [root], "questions": [inquiry("q", "天端", stage="S2")]},
+        "S3": {"records": [section]}, "S4": {"records": [wall, {**wall, "番号": "other-wall"}]},
+        "S5": {"records": [partner]},
+        "S6": {"records": [result, independent], "questions": [*questions, *independent_questions]},
+    })
+    pipeline.run_stage("S10", *args)
+    output = pipeline.read_json(tmp_path / "S10.json")
+    early = next(q for q in output["questions"] if q["番号"] == "q")
+    assert early["後ろの問いの件数"] == 1
+    assert set(early["後ろの問いの候補"]) == {q["番号"] for q in [*questions, *independent_questions]}

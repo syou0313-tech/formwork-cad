@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 from ...utils.jis_round import jis_round
+from ..calculation_constants import BASE_SLAB_POLICY
 from ..estimation_service import EstimationService
 from . import manual_quantity
 from . import s0_intake as s0
 
 UNITS = ("㎡", "m³")
 MM_PER_M = 1000
+END_REASON = re.compile(r"端\(([+-])側\) .* = 計上 ([0-9]+(?:\.[0-9]+)?) m²")
 
 
 def finite(value):
@@ -34,8 +37,33 @@ def _pair(value):
     return isinstance(value, (list, tuple)) and len(value) == 2 and all(map(finite, value))
 
 
+PRODUCT_TYPES = {
+    "柱": ("COL", "_calc_column"),
+    "梁": ("BEM", "_calc_beam"),
+    "大梁": ("GIR", "_calc_beam"),
+    "小梁": ("BEM", "_calc_beam"),
+    "基礎梁": ("FGB", "_calc_foundation_beam"),
+    "床": ("SLB", "_calc_slab"),
+    "床板": ("SLB", "_calc_slab"),
+    "スラブ": ("SLB", "_calc_slab"),
+    "べた基礎": ("SLB", "_calc_slab"),
+    "耐圧スラブ": ("SLB", "_calc_slab"),
+    "壁": ("WAL", "_calc_wall"),
+    "基礎": ("FND", "_calc_foundation"),
+    "独立基礎": ("FND", "_calc_foundation"),
+    "布基礎": ("FND", "_calc_foundation"),
+    "階段": ("STR", "_calc_stairs"),
+    "パラペット": ("PAR", "_calc_parapet"),
+    "擁壁": ("RWL", "_calc_retaining_wall"),
+    "ピット": ("PIT", "_calc_pit"),
+    "庇": ("EVE", "_calc_eave"),
+    "土間": ("DOM", "_calc_doma"),
+    "手すり壁": ("HRW", "_calc_handrail_wall"),
+}
+
+
 @dataclass(frozen=True)
-class ColumnProductInput:
+class ProductInput:
     member: SimpleNamespace
     width: float
     height: float
@@ -43,59 +71,115 @@ class ColumnProductInput:
     conversion: dict
 
 
-def column_product_input(record):
-    """先回りで扱う矩形の独立柱。断面の辺順は接続なしの計算にだけ使う。"""
+def _positive(value):
+    return finite(value) and value > 0
+
+
+def _rectangle(points):
+    if not isinstance(points, (list, tuple)) or not points or not all(map(_pair, points)):
+        raise ValueError("矩形の製品計算に渡せる外周ではない")
+    corners = list(map(tuple, points))
+    if corners[0] == corners[-1]:
+        corners.pop()
+    x, y = (sorted({p[i] for p in corners}) for i in (0, 1))
+    if (len(corners) != 4 or len(set(corners)) != 4 or len(x) != 2 or len(y) != 2
+            or any((a[0] == b[0]) == (a[1] == b[1]) for a, b in zip(corners, corners[1:] + corners[:1]))):
+        raise ValueError("矩形の製品計算に渡せる外周ではない")
+    return [x[1] - x[0], y[1] - y[0]], [(x[0] + x[1]) / 2, (y[0] + y[1]) / 2]
+
+
+def product_input(record, *, absolute=False):
     value = record["値"]
     if record["状態"] not in ("確定", "仮") or not isinstance(value, dict):
-        raise ValueError("部材の積算入力が未確認")
-    if value.get("種類") != "柱":
-        raise ValueError("この部材の製品計算への接続が未実装")
-    if value.get("接続部材の記録") != []:
-        raise ValueError("接続がないと確認できる柱だけをこの入口で計算する")
-    section, position = value.get("断面_mm"), value.get("位置_mm")
+        raise ValueError(record["理由"] if isinstance(value, dict) and value.get("積算入力の食い違い")
+                         else "部材の積算入力が未確認")
+    kind = value.get("種類")
+    if not isinstance(kind, str) or kind not in PRODUCT_TYPES:
+        raise ValueError("判断表に合う部材の種類が未確認" if not _text(kind)
+                         else "判断表に無い部材")
+    code, _ = PRODUCT_TYPES[kind]
+    rectangle, center = _rectangle(value.get("外周_mm")) if value.get("外周_mm") else (None, None)
+    dimension = "断面_mm" if code == "COL" else "平面寸法_mm"
+    section = value.get(dimension) or rectangle
+    position = value.get("位置_mm") or center
+    if rectangle and (_pair(section) and list(section) != rectangle or _pair(position) and list(position) != center):
+        raise ValueError("外周と部材の寸法・位置が食い違う")
+    if value.get("穴_mm") or (value.get("高さの区間") and len(value["高さの区間"]) > 1):
+        raise ValueError("穴や段差のある部材を矩形の製品計算に渡せない")
     height, bottom = value.get("高さ_mm"), value.get("下端_階相対_mm")
-    if not (
-        _pair(section)
-        and min(section) > 0
-        and _pair(position)
-        and finite(bottom)
-        and finite(height)
-        and height > 0
-        and _text(value.get("階識別子"))
-    ):
-        raise ValueError("柱の断面・位置・梁下までの高さ・階と柱下端が必要")
-
+    floor = value.get("階識別子")
+    if not (_pair(section) and min(section) > 0 and _pair(position)
+            and finite(bottom) and _positive(height) and _text(floor)):
+        raise ValueError("既知の部材の実寸・位置・高さ・階の根拠が足りない")
+    offset = value.get("床の高さ_1階基準_mm") if absolute else 0
+    if not finite(offset):
+        raise ValueError("接続する部材の高さを共通の基準で確かめられない")
     inputs_mm = {
-        "幅": section[0],
-        "高さ": height,
-        "奥行": section[1],
-        "x": position[0],
-        "y": position[1],
-        "z": bottom + height / 2,
+        "幅": section[0], "高さ": height, "奥行": section[1],
+        "x": position[0], "y": position[1], "z": offset + bottom + height / 2,
     }
     if not all(map(finite, inputs_mm.values())):
-        raise ValueError("柱の座標が積算に使える数でない")
+        raise ValueError("部材の座標が積算に使える数でない")
     metres = {key: amount / MM_PER_M for key, amount in inputs_mm.items()}
     member = SimpleNamespace(
-        id=record["番号"],
-        name=value.get("符号") or record["番号"],
-        pos_x=metres["x"],
-        pos_y=metres["y"],
-        pos_z=metres["z"],
+        id=record["番号"], name=value.get("符号") or record["番号"], type=code,
+        width=metres["幅"], height=metres["高さ"], depth=metres["奥行"],
+        pos_x=metres["x"], pos_y=metres["y"], pos_z=metres["z"], floor_id=floor,
+        bottom_face_policy=BASE_SLAB_POLICY if kind in ("耐圧スラブ", "べた基礎") else value.get("底面の扱い"),
     )
-    return ColumnProductInput(
-        member,
-        metres["幅"],
-        metres["高さ"],
-        metres["奥行"],
-        {
-            "決まり": "D73",
-            "手": "11-1",
-            "変換前_mm": inputs_mm,
-            "変換後_m": metres,
-            "zの基準": "所属階の構造天端",
-        },
-    )
+    if code == "STR":
+        steps, riser, tread = (value.get(key) for key in ("段数", "蹴上_mm", "踏面_mm"))
+        side, landing = value.get("側板のせい_mm"), value.get("踊り場_mm")
+        if not (type(steps) is int and steps > 0 and _positive(riser) and _positive(tread)
+                and quantity(side) and (landing == [] or _pair(landing) and min(landing) > 0)):
+            raise ValueError("階段の段・側板・踊り場の根拠が足りない")
+        member.properties = {"step_count": steps, "riser": riser, "tread": tread, "side_depth": side}
+        if landing:
+            member.properties.update(landing_width=landing[0] / MM_PER_M, landing_depth=landing[1] / MM_PER_M)
+    return ProductInput(member, member.width, member.height, member.depth, {
+        "決まり": "D73", "手": "11-1", "変換前_mm": inputs_mm, "変換後_m": metres,
+        "zの基準": "一階の床" if absolute else "所属階の構造天端",
+    })
+
+
+def column_product_input(record):
+    """独立柱の単位変換を従来の呼び出し口からも使えるようにする。"""
+    return product_input(record)
+
+
+def contact_numbers(source):
+    value = source["値"]
+    numbers = value.get("接続部材の記録") if isinstance(value, dict) else None
+    if not isinstance(numbers, (list, tuple)) or not all(map(_text, numbers)):
+        raise ValueError("既知の部材の接続を確認した記録が足りない")
+    if source["番号"] in numbers:
+        raise ValueError("部材が自身を接続相手として参照している")
+    return list(dict.fromkeys(numbers))
+
+
+def _openings(value):
+    raw = value.get("開口_mm")
+    if not isinstance(raw, list) or not all(_pair(pair) and min(pair) > 0 for pair in raw):
+        raise ValueError("既知の部材の開口を確認した記録が足りない")
+    return [SimpleNamespace(width=w / MM_PER_M, height=h / MM_PER_M) for w, h in raw]
+
+
+def _product_result(source, inputs, adjacent):
+    member = inputs.member
+    _, formula = PRODUCT_TYPES[source["値"]["種類"]]
+    calculate = getattr(EstimationService, formula)
+    args = member, inputs.width, inputs.height, inputs.depth
+    if member.type in {"WAL", "SLB"}:
+        value = source["値"]
+        return calculate(*args, _openings(value), adjacent=adjacent,
+                         wall_structure=value.get("構造") == "壁式")
+    if member.type == "COL":
+        return calculate(*args, adjacent, column_through=source["値"].get("柱を通す", True))
+    if member.type in {"GIR", "BEM", "FGB"}:
+        return calculate(*args, adjacent)
+    if member.type == "STR" and adjacent:
+        raise ValueError("階段の側面ごとの接続を製品計算に渡せない")
+    return calculate(*args)
 
 
 def _valid_grid(grid):
@@ -114,7 +198,9 @@ def _valid_grid(grid):
 def proof_crop(place):
     """符号・支えの段の切り出しと、部材の形の段の切り出しを同じ形で引く。"""
     crop = place.get("切り出し")
-    return crop if isinstance(crop, dict) else {"画像_png": place.get("切り出し画像")}
+    return crop if isinstance(crop, dict) else {
+        "画像_png": place.get("切り出し画像"), "画像の参照": place.get("切り出し画像の参照"),
+    }
 
 
 def missing_proof_fields(record):
@@ -154,7 +240,8 @@ def missing_proof_fields(record):
         and (_text(answer) and answer != "答え待ち" or isinstance(answer, dict) and bool(answer))
     )
     if record["段"] == "S0" and _text(reply) and ":" in reply:
-        valid_reply = all(map(_text, reply.split(":", 1)))
+        number, text = (value.strip() for value in reply.split(":", 1))
+        valid_reply = all(map(_text, (number, text))) and text not in ("答え待ち", "未回答", "未")
     return [
         key
         for key, valid in (
@@ -189,7 +276,7 @@ def _manual_quantity(source):
     }
 
 
-def calculate_member(source):
+def calculate_member(source, contacts=None):
     """部材の数量記録と、数量が決まらない時の I7 の問いを返す。"""
     member = source["値"] if isinstance(source["値"], dict) else {}
     value = {
@@ -202,11 +289,14 @@ def calculate_member(source):
         "m³": None,
         "計算の根拠": [],
     }
+    for field in ("積算入力の根拠", "積算入力の食い違い"):
+        if field in member:
+            value[field] = member[field]
     state = source["状態"]
     question = None
     deps = list(dict.fromkeys([source["番号"], *source["頼った値"]]))
     number = f"{source['番号']}-S11-quantity"
-    reason = "製品の計算で柱の型枠面積とコンクリート体積を算出した"
+    reason = "製品の計算で型枠面積とコンクリート体積を算出した"
     asked = source.get("問いの番号")
     if state == "手拾い":
         entered = _manual_quantity(source)
@@ -216,11 +306,28 @@ def calculate_member(source):
         )
     else:
         try:
-            inputs = column_product_input(source)
+            inputs = product_input(source)
+            connected = []
+            for target in contact_numbers(source):
+                neighbor = (contacts or {}).get(target)
+                if neighbor is None:
+                    raise ValueError("既知の部材の接続相手の記録が足りない")
+                if neighbor["番号"] == source["番号"]:
+                    raise ValueError("部材が自身を接続相手として参照している")
+                deps = list(dict.fromkeys([*deps, target, neighbor["番号"], *neighbor["頼った値"]]))
+                if neighbor["状態"] == "仮":
+                    state = "仮"
+                connected.append(neighbor)
+            absolute = any(row["値"].get("階識別子") != member.get("階識別子")
+                           for row in connected if isinstance(row["値"], dict))
+            if absolute:
+                inputs = product_input(source, absolute=True)
+            converted = [product_input(row, absolute=absolute) for row in connected]
+            adjacent = [entry.member for entry in converted]
             value["単位変換"] = inputs.conversion
-            result = EstimationService._calc_column(
-                inputs.member, inputs.width, inputs.height, inputs.depth, []
-            )
+            if converted:
+                value["接続の単位変換"] = {entry.member.id: entry.conversion for entry in converted}
+            result = _product_result(source, inputs, adjacent)
             if result.has_error or not all(
                 map(quantity, (result.net_area, result.concrete_volume))
             ):
@@ -232,6 +339,10 @@ def calculate_member(source):
                     "計算の根拠": result.reasons,
                 }
             )
+            ends = {match[1]: {"㎡": float(match[2]), "根拠": reason} for reason in result.reasons
+                    if (match := END_REASON.fullmatch(reason))}
+            if ends.keys() == {"-", "+"}:
+                value["製品が計上した小口"] = ends
         except ValueError as error:
             reason, state = str(error), "不明"
 

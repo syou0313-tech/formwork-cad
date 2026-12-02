@@ -182,9 +182,18 @@ def test_s10_file_answer_reenters_intake_and_carries_the_result_into_later_stage
     assert any(q["番号"] == number for q in rejected["questions"])
     assert not (out / "S1.json").exists()
 
-    pipeline.run_stage("S10", original, None, out, answers={number: {
+    called = []
+    delegate = pipeline.MockAnswers("normal")
+
+    async def supplied(question, *args, **kwargs):
+        called.append(question.stage)
+        return await delegate(question, *args, **kwargs)
+
+    pipeline.run_stage("S10", original, None, out, transport=supplied, answers={number: {
         "差し替え": str(replacement), "答えた人": "検証者",
     }})
+    assert "S1" in called
+    assert pipeline.read_json(out / "S1.json")["答える相手"] == "指定の提供元"
     after = pipeline.read_json(out / "S10.json")
     intake = pipeline.read_json(out / "S0.json")
     assert number in after["答えで閉じた問い"]
@@ -196,6 +205,28 @@ def test_s10_file_answer_reenters_intake_and_carries_the_result_into_later_stage
     pipeline.run_stage("S10", original, None, out)
     reopened = pipeline.read_json(out / "S10.json")
     assert reopened["答えの記録"][number] == after["答えの記録"][number]
+
+
+def test_s10_file_answer_can_mark_an_unreadable_file_as_hand_pick(tmp_path):
+    original = tmp_path / "broken.pdf"
+    original.write_bytes(b"%PDF-1.4 broken")
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", original, None, out)
+    pipeline.run_stage("S10", original, None, out)
+    result = pipeline.read_json(out / "S10.json")
+    question = next(q for q in result["questions"] if q.get("入力の型") == "I5")
+
+    pipeline.run_stage("S10", original, None, out, answers={question["番号"]: {
+        "選んだ": "手拾いにする", "答えた人": "検証者",
+    }})
+    intake = pipeline.read_json(out / "S0.json")
+    manual, = [r for r in intake["records"] if r["状態"] == "手拾い"]
+    assert manual["手拾いの証明"]["手"] == question["手"]
+    result = pipeline.read_json(out / "S10.json")
+    assert question["番号"] in result["答えで閉じた問い"]
+    assert result["答えの記録"][question["番号"]]["答えた人"] == "検証者"
+    assert not (out / "S1.json").exists()
 
 
 class InterruptedStage(BaseException):

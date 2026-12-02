@@ -35,12 +35,13 @@ from . import s6_stage as s6
 from . import s7_observations, s7_stage as s7
 from . import s8_stage as s8
 from . import s9_stage as s9
-from . import s10_inputs, s10_stage as s10
+from . import s10_inputs, s10_questions, s10_stage as s10
+from . import s11_stage as s11
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
 from .stage_parts import StageParts
 
-STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10")
+STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")
 MODEL = "claude-sonnet-5-5"
 OUTPUT_TOKENS = 1024
 IMAGE_PIXELS_PER_TOKEN = 750
@@ -516,13 +517,24 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         return _saved_stage_execution(name, history, saved, submitted, truth=truth, content=content,
                                       pdf=pdf, intake=intake, out=out, ai=ai)
 
+    if stage == "S11":
+        def remeasure_reports(_first_stage, numbers):
+            saved = _saved_cause_repairs(before, previous_gate, answers) or {}
+            return {"保存済みの修正": {name: entry for name, entry in saved.items()
+                                if set(entry["修正した記録"]).intersection(numbers)}}
+
+        result = s11.run_saved_stages(
+            before, ai, answers=answers, previous_gate=previous_gate, previous_result=previous_result,
+            remeasure=remeasure_reports if allow_management_remeasure else None, out=out / "S11-帳票",
+        )
+        return _remember_gate_causes(result, before)
     if stage == "S10":
         context = {name: s8.review_context(saved, name) for name, saved in before.items()}
         previous = previous_result or {}
 
         def replay_question(plan, question, response, book):
             return pipeline_replay.apply_question(
-                before, plan, question, response, book, run_saved, s10_inputs.native_answer,
+                before, plan, question, response, book, run_saved, s10_inputs.native_answer, s10._figures,
             )
 
         def repair_question(route, response):
@@ -531,10 +543,25 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                 return None
             saved = before[first]
             earlier = {name: before[name] for name in STAGES[:STAGES.index(first)]}
-            result = run_saved(first, earlier, saved, saved.get("人の答え", {}))
+            targets = set(route["頼った値"])
+            submitted = dict(saved.get("人の答え", {}))
+            if response:
+                number, correction = response.get("元の問いの番号"), response.get("訂正した答え")
+                if not isinstance(correction, dict):
+                    return None
+                choices = s10._normalize_questions({first: saved}, (),
+                    {r["番号"]: r for r in saved["records"]}, Counter())
+                question = choices.get(number)
+                if not question or not set(question["対象の記録"]) & targets:
+                    return None
+                try:
+                    s10_inputs.validate_answer(question, correction)
+                except ValueError:
+                    return None
+                submitted[number] = s10_inputs.native_answer(question, correction)
+            result = run_saved(first, earlier, saved, submitted)
             if result is None:
                 return None
-            targets = set(route["頼った値"])
             originals = {r["番号"]: r for part in before.values() for r in part["records"]}
             changes = {r["番号"]: r for r in result["records"] if r["番号"] in targets & originals.keys()
                        and r["状態"] == "確定" and r["確かめ"] == "通った"
@@ -549,17 +576,25 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                 return run_saved(name, history, previous, submitted)
 
             refreshed = pipeline_replay.reread_dependents(before, changes, affected, reexecute)
-            return {"records": [*changes.values(), *refreshed]} if refreshed is not None else None
+            return {"records": [*changes.values(), *refreshed], "questions": result.get("questions", ())} if refreshed is not None else None
 
-        options = {"replay": replay_question, "repair": repair_question,
-                   "now": datetime.now(timezone.utc), "issue_unstamped": True, **(question_settings or {})}
-        return s10.run_stage(
+        notices = list(previous.get("通知の受け箱", ()))
+
+        def queue_notice(notice):
+            notices.append(notice)
+            return True
+
+        options = {"replay": replay_question, "repair": repair_question, "time_settings": s10_questions.notice_settings(),
+                   "notify": queue_notice, "now": datetime.now(timezone.utc), "issue_unstamped": True,
+                   **(question_settings or {})}
+        result = s10.run_stage(
             *(before[name] for name in STAGES[2:10]),
             prior_stages={name: before[name] for name in STAGES[:2]},
             reviewer=s10.question_port(ai, previous_reviews=context), answers=answers,
             previous_gate=previous_gate, previous_result=previous, input_version=stage_versions(before),
             previous_reviews=context, **options,
         )
+        return _remember_gate_causes({**result, "通知の受け箱": notices}, before)
     if stage == "S8":
         ask = s8.question_port(ai, previous_reviews={key: s8.review_context(value, key) for key, value in before.items()})
 
@@ -576,7 +611,13 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                 return None
             original = source["番号"]
             stage_rows = {row["番号"]: row for result in before.values() for row in result["records"]}
-            affected = pipeline_replay.dependent_ids(stage_rows, {original}) - {original}
+            roots = {original}
+            if handler is s2_notes.reapply_shelf:
+                face = source["値"]["採用した面"]
+                roots.update(row["番号"] for row in before["S6"].get("梁", ())
+                             if s10._value(row).get("図") == face["図"]
+                             and s10._value(row).get("符号") == face.get("部材の符号"))
+            affected = pipeline_replay.dependent_ids(stage_rows, roots) - {original}
             revised = pipeline_replay.reread_dependents(
                 before, {original: adopted["再照合した部材"]}, affected, run_saved,
             )
@@ -635,7 +676,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         )["items"][0]
         document = item["result"]["truth"]
         if document is None:
-            return {
+            result = {
                 "truth": None,
                 "records": item["records"],
                 "questions": item["questions"],
@@ -646,6 +687,11 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                     "割合": 0,
                 },
             }
+            for question in result["questions"]:
+                submitted = answers.get(question["番号"], {})
+                if question.get("打ち込む型") == s0.REPLACE_INPUT and submitted.get("選んだ") == "手拾いにする":
+                    s0.answer_hand_pick(result, question["番号"])["答えた人"] = submitted.get("答えた人", "人")
+            return result
         result = (
             _intake(document, content, None, None, answers, received=item)
             if answers
@@ -1061,8 +1107,7 @@ def _intake_file_answers(questions, submitted):
     for question in questions:
         number = question["番号"]
         if (question.get("打ち込む型") != s0.REPLACE_INPUT or question["状態"] != "開いている"
-                or not isinstance(answer := submitted.get(number), dict)
-                or not (answer.get("差し替え") or answer.get("ファイル"))):
+                or not isinstance(answer := submitted.get(number), dict)):
             continue
         try:
             s10_inputs.validate_answer({**question, "入力の型": s0.REPLACE_INPUT}, answer)
@@ -1076,13 +1121,16 @@ def _intake_receipts(result, intake):
     evidence = {row["番号"]: row for row in intake.get("records", ())}
     for q in intake.get("questions", ()):
         number = q["番号"]
-        proof = evidence.get(f"{number}-replacement")
+        proof = evidence.get(f"{number}-replacement") or next(
+            (row for row in evidence.values()
+             if row.get("問いの番号") == number and row["状態"] == "手拾い"), None,
+        )
         if q["状態"] != "閉じた" or not proof or not isinstance(q.get("答え"), dict):
             continue
-        answer = {**proof["値"], **q["答え"]}
+        answer = {**(proof["値"] if isinstance(proof["値"], dict) else {}), **q["答え"]}
         recorded = s0.complete_record(s10._record(
             f"S10-intake-answer-{number}", "10-2", q["対象"], answer, "確定",
-            "受付を通り直した差し替えの答え", source="人", refs=[proof["番号"]], question=number,
+            "受付で確かめた資料の扱いの答え", source="人", refs=[proof["番号"]], question=number,
         ))[0]
         result["records"].append(recorded)
         result["手ごとの記録"]["10-2"].append(recorded)
@@ -1095,6 +1143,12 @@ def _intake_receipts(result, intake):
         result["答えで閉じた問い"].append(number)
     result["答えで閉じた問い"] = sorted(set(result["答えで閉じた問い"]))
     result["測定"]["答えで閉じた問いの件数"] = len(result["答えで閉じた問い"])
+
+
+def _withdraw_saved_reports(out, fingerprint):
+    saved = out / "S11.json"
+    if saved.is_file() and read_json(saved).get("原本の指紋") == fingerprint:
+        s11.withdraw_reports(out / "S11-帳票")
 
 
 def run_stage(
@@ -1121,6 +1175,8 @@ def run_stage(
     sha = hashlib.sha256(content).hexdigest()
     before = {}
     intake_replaced = False
+    provider_options = dict(transport=transport, replay=replay, mock=mock, ledger=ledger,
+                            model=model, output_tokens=output_tokens)
     for prior in STAGES[: STAGES.index(stage)]:
         path = out / f"{prior}.json"
         upstream_stopped = any(item["gate"]["門"] == gates.STOP for item in before.values())
@@ -1133,20 +1189,21 @@ def run_stage(
             before[prior] = {"records": [], "questions": [], "gate": {"門": gates.PROVISIONAL}, "実行待ち": True}
             continue
         if stage == "S10" and intake_replaced and stale:
-            recorded = RecordedAnswers(previous.get("質問の記録", ())) if previous else None
-            run_stage(prior, pdf, intake, out, transport=recorded, mock=mock)
+            run_stage(prior, pdf, intake, out, **provider_options)
             previous = read_json(path)
             stale = False
+        if stage == "S11" and stale:
+            _withdraw_saved_reports(out, sha)
         if previous is None:
             raise FileNotFoundError(path)
         if stale:
             raise ValueError(f"{prior} より前の記録が変わりました。上流から順に流し直してください")
-        stopped_before = previous["gate"]["門"] == gates.STOP and stage != "S10"
+        stopped_before = previous["gate"]["門"] == gates.STOP and stage not in ("S10", "S11")
         if stopped_before:
             raise ValueError(f"{prior} の門が止まっています")
         if stage == "S10" and prior == "S0":
             if intake_answers := _intake_file_answers(previous["questions"], answers or {}):
-                run_stage("S0", pdf, intake, out, answers=intake_answers, mock=mock)
+                run_stage("S0", pdf, intake, out, answers=intake_answers, **provider_options)
                 previous = read_json(path)
             intake_replaced = any(row["番号"].endswith("-replacement") for row in previous["records"])
         before[prior] = previous
@@ -1163,7 +1220,7 @@ def run_stage(
         raise ValueError("原図と受付の指紋が一致しません")
     if truth:
         sizes = {p["page"]: tuple(p["size_pt"]) for p in truth["pages"] if p.get("size_pt")}
-    elif stage == "S10":
+    elif stage in ("S10", "S11"):
         sizes = {}
     else:
         if stage != "S0":
@@ -1205,14 +1262,15 @@ def run_stage(
                        and (stage != "S9" or listing == old.get("帳票の掲載行", [])))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"
-    if same_inputs and not changes and answers and not replay and stage != "S10":
+    if same_inputs and not changes and answers and not replay and stage not in ("S10", "S11"):
         measurement = old["通しの測定"]
         if not measure_path.exists():
             save_json(measure_path, measurement)
         return measurement
     cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
     with PipelineAI(
-        provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger, source=sha
+        provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger,
+        source=hashlib.sha256(content).hexdigest()
     ) as ai:
         parts_path = out / f"{stage}-parts.json"
         if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
@@ -1239,7 +1297,7 @@ def run_stage(
             result = {**old, "truth": previous_truth}
         else:
             result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
-                              symbol_settings=settings, previous_result=old if same_inputs or stage == "S6" else None,
+                              symbol_settings=settings, previous_result=old if same_inputs or stage in ("S6", "S11") else None,
                               height_settings=heights, shape_settings=shapes, report_lines=listing,
                               **({"question_settings": question_settings} if stage == "S10" else {}))
         if replacements:
@@ -1268,11 +1326,14 @@ def run_stage(
         submitted.update({q["番号"]: q["答え"] for q in result["答えた問い"]})
     if stage == "S6":
         result["形の設定"] = shapes
+    if stage == "S11":
+        measurement["計算と帳票の測定"] = result["測定"]
+        submitted.update(result["人の答え"])
     _keep_answer_history(result, old, receipts, submitted)
     if stage == "S10":
         _intake_receipts(result, saved_intake)
         measurement["人への質問の測定"] = result["測定"]
-    else:
+    elif stage != "S11":
         result["人の答え"] = _saved_human_answers(result["questions"], submitted)
     if stage == "S4":
         result["符号の探索設定"] = settings
