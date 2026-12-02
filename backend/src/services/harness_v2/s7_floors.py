@@ -193,5 +193,9 @@ def floor_edge(edge, left, right, *, beam=None, step_min_mm=STEP_MIN_MM, section
     row = make_record(f"{edge['番号']}-S7-step", "7-4", "床の辺の高さ", value, state,
                       source, ("D36", "D51", "D9"), reason, anchor=edge, refs=refs,
                       question=q["番号"] if q else None, check=check)
-    row["辺ごとの接する物"] = [{"辺": points, "接する物": contact or "不明"}]
+    by_zone = raw.get("区画側の辺_mm") or {}
+    row["辺ごとの接する物"] = [
+        {"辺": by_zone[number], "接する物": contact or "不明", "区画": number}
+        for number in value["両側の区画"] if number in by_zone
+    ] or [{"辺": points, "接する物": contact or "不明"}]
     return row, q

@@ -258,6 +258,7 @@ def _parts(job, raw, *, min_side_mm, local=()):
         direction = max(range(2), key=lambda idx: abs(ends[0][idx] - ends[1][idx]))
         number = f"{job['番号']}-S5-dim-{i + 1}"
         value = {
+            **{key: job.get(key) for key in ("棟", "図", "床の階")},
             "軸": planar.AXES[direction],
             "端_mm": ends,
             "寸法_mm": pair["value"],

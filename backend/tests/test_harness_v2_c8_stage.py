@@ -771,3 +771,96 @@ def test_reviewed_column_choice_rechecks_the_selected_pair_and_leaves_other_colu
     assert any(q["番号"] == inquiry["番号"] and q["状態"] == "閉じた"
                for q in s8_stage._question_items([revised]))
     assert any("upper-2" in r["値"]["柱"] and r["状態"] == "仮" for r in revised["手ごとの記録"]["8-3"])
+
+
+def test_confirmed_duplicate_zone_assignments_are_proven_upstream():
+    zone = row("S2-zone", "2-7", "案件の工区", {
+        "状態": "確定", "境": [{"通り芯": "X1", "軸": "X", "位置_mm": 500, "両側": ["左", "右"]}],
+        "工区": ["左", "右"], "拾う工区": ["左", "右"], "境の部材": "左",
+    })
+    member = row("pillar", "5-2", "支え", {"種類": "柱", "位置_mm": [500, 200]})
+    assignments = [row(f"assignment-{side}", "2-8", "工区の割当",
+                       {"部材の番号": "pillar", "工区": side, "結果": "拾う", "境の上": True})
+                   for side in ("左", "右")]
+    def review(request):
+        facts = [f for f in request["検算"] if f.get("何") == "境の部材を拾う回数"]
+        return {"ありえない": [{**{k: f[k] for k in ("行", "数字", "合わない相手")}, "理由": "二重"} for f in facts]}
+    output = run(base={"records": [zone, *assignments]}, supports={"支え": [member]}, reviewer=review)
+    assert output["gate"]["門"] == gates.STOP
+    assert next(r for r in output["records"] if r["対象"] == "審査の指摘")["値"]["上流がずれる"] is True
+    assignments[1]["状態"] = "仮"
+    output = run(base={"records": [zone, *assignments]}, supports={"支え": [member]}, reviewer=review)
+    assert output["gate"]["門"] != gates.STOP
+
+
+def test_search_holds_the_same_ink_separately_for_each_floor():
+    from src.services.harness_v2.s8_stage import _held_lines
+
+    records = [
+        row(f"S4-plan-{floor}-excluded-line-1", "4-1", "線の対の探索保留",
+            {"棟": "A", "図": "plan", "床の階": floor, "原線": 1, "候補": {"候補": [{"相手": 2}]}},
+            state="不明")
+        for floor in ("1階", "2階")
+    ]
+    holds = _held_lines(records, {})
+    assert len(holds) == 2
+    assert {(item["値"]["棟"], item["値"]["図"], item["値"]["床の階"]) for item in holds} == {
+        ("A", "plan", "1階"), ("A", "plan", "2階"),
+    }
+
+
+def test_floor_edge_hands_off_each_sides_actual_face_position():
+    from src.services.harness_v2.s7_floors import floor_edge
+    from src.services.harness_v2.s8_shelves import _face_locations, _contact_edge
+
+    left = row("left", "6-5", "床の範囲", {})
+    right = row("right", "6-5", "床の範囲", {})
+    for floor, y in ((left, 0), (right, 200)):
+        floor["辺ごとの接する物"] = [{"辺": [[0, y], [1000, y]], "面の番号": f"{floor['番号']}-face"}]
+    raw = row("shared", "7-4", "梁を挟む床区画の辺", {
+        "辺": [[0, 100], [1000, 100]], "接する物": "beam",
+        "区画側の辺_mm": {"left": [[0, 0], [1000, 0]], "right": [[0, 200], [1000, 200]]},
+    })
+    height = [row(f"{f['番号']}-height", "7-2", "区画の床の高さ", {"区画": f["番号"]}) for f in (left, right)]
+    edge, _ = floor_edge(raw, *height)
+    matches = [match for contact in edge["辺ごとの接する物"] for match in _face_locations(
+        edge, contact, _contact_edge(contact), [(left, ("left",)), (right, ("right",))], {},
+    )]
+    assert matches == [("left", "left-face", ("left",)), ("right", "right-face", ("right",))]
+
+
+def test_review_rechecks_a_confirmed_rule_in_the_original_note_hand():
+    from src.services.harness_v2 import s2_notes
+
+    text = "型枠の注記"
+    original = shelf("note-shelf", route="参考として残した（別の資料で読んだ）")
+    original["仮置き"]["最初の読み"] = {"原文": text, "図": "plan"}
+    rule = row("note", "2-11b", "注記の決まり", {
+        "原文": text, "意味": [{"種類": "型枠の扱い", "原文": text}],
+        "採用した面": {"図": "plan", "面の番号": "face", "部材の符号": "G1"},
+    })
+    def review(request):
+        fact = next(f for f in request["検算"] if f.get("合わない相手") == "note")
+        return {"ありえない": [{**{k: fact[k] for k in ("行", "数字", "合わない相手")}, "理由": "決まりに効く"}]}
+
+    result = run(base={"棚": [original], "records": [rule]}, reviewer=review, reapply_reference=s2_notes.reapply_shelf)
+    classified, = result["棚"]
+    assert classified["値"]["行き先"] == "決まりに使った"
+    assert classified["値"]["決まりの使用先"] == [{"手": "2-11b", "記録番号": "note"}]
+
+
+def test_scoped_search_answer_updates_the_dependent_member_check():
+    scope = {"図": "plan", "棟": "A", "床の階": "1階"}
+    held = row("S4-plan-1階-excluded-line-1", "4-1", "線の対の探索保留",
+               {**scope, "原線": 1, "候補": {"候補": [{"相手": 2}]}}, state="不明")
+    seed = row("seed", "5-4", "梁の元記録", {**scope, "線の対": [1, 2]})
+    beam = row("beam", "6-4", "梁の形", scope, refs=["seed"])
+    inputs = {"symbols": {"records": [held]}, "supports": {"梁": [seed]}, "shapes": {"梁": [beam]}}
+    current = run(**inputs)
+    finding = current["手ごとの記録"]["8-2"][0]
+    assert finding["状態"] == "仮"
+    closed = run(**inputs, answers={finding["問いの番号"]: {"選んだ": "部材", "部材の番号": "beam"}})
+    fresh = closed["手ごとの記録"]["8-2"][0]
+    assert fresh["状態"] == "確定"
+    member, = closed["部材の突き合わせ"]
+    assert fresh["番号"] in member["値"]["照合の記録"]

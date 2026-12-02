@@ -1484,7 +1484,8 @@ def _figure_lines(job, sections, defaults, supplied_supports, *, pair_max_width,
         hidden_refs = [_rail_record_number(job, source) for source in
                        {source_number, *(c["相手"] for c in rejected["候補"])} if source in hidden]
         proofs.append(record(f"{job['番号']}-excluded-line-{source_number}", "線の対の探索保留",
-                             {"原線": source_number, "候補": rejected}, "不明", "線",
+                             {**{key: job.get(key) for key in ("棟", "図", "床の階")},
+                              "原線": source_number, "候補": rejected}, "不明", "線",
                              "探索条件を満たさない平行線がある", job["頁"], box=paper,
                              real_box=geometry.box_of(points), depends=[*job["頼った値"], *sorted(hidden_refs)]))
     for mark in job["字"]:

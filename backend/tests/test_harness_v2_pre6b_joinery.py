@@ -152,6 +152,8 @@ def test_raw_door_opening_boundary_references_both_jambs_and_wall():
     marks = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
     mark_info, = marks
     assert mark_info["壁の端からの距離_mm"] == 500
+    assert mark_info["仮の高さ_mm"] == 2450
+    assert stage._joinery_checks({"幅_mm": 1000, "高さ_mm": 2100}, marks, [1, 1]) == (True, [])
     contour = mark_info["開口輪郭の根拠"]
     assert contour["壁"] == wall["番号"] and contour["図"] == job["図"]
     assert contour["輪郭_mm"] == [[500, 0], [1500, 0], [1500, 2450], [500, 2450]]
@@ -197,3 +199,46 @@ def test_joinery_answer_remeasures_only_the_symbol_with_the_changed_answer(monke
     rows, _, _, _ = stage._door_ledger(table, marks, [measured_wall()], [], None, answer, parts=second)
     assert set(measured) == {"ZX17"}
     assert (rows[0]["状態"], rows[1]["状態"]) == ("確定", "仮")
+
+
+def test_opening_and_deduction_replay_only_the_revised_wall(monkeypatch):
+    from copy import deepcopy
+    from src.services.harness_v2.stage_parts import StageParts
+
+    wall = measured_wall()
+    other = deepcopy(wall)
+    other["番号"] = "other-wall"
+    other["値"]["図"] = "other"
+    entries, openings = [], []
+    for code, member in zip(("AD3", "AD4"), (wall, other)):
+        entries.append(stage.make_record(
+            code, "6-8a", "建具の台帳", {"記号": code, "種類": "ドア・出入口", "幅_mm": 1000, "高さ_mm": 2100},
+            "確定", "文字", "合成", member["値"],
+        ))
+        openings.append({"記号": code, "壁": member["番号"], "壁の端からの距離_mm": 500, "床からの開口下端_mm": 0})
+    for member in (wall, other):
+        member["値"]["両面の外形の面積_mm2"] = 15_000_000
+    measured = []
+    original = stage._wall_openings
+
+    def measure(ledger, marks, walls, **kwargs):
+        measured.append([r["番号"] for r in walls])
+        return original(ledger, marks, walls, **kwargs)
+
+    monkeypatch.setattr(stage, "_wall_openings", measure)
+    first = StageParts([wall, other, *entries], "test", "S6", "mock", {}, {})
+    initial_walls = [deepcopy(wall), deepcopy(other)]
+    initial, _ = stage._wall_opening_parts(entries, openings, initial_walls, {}, first, 500_000)
+    assert len(measured) == 2
+    revised = deepcopy(entries)
+    revised[0]["値"]["幅_mm"] = 1200
+    second = StageParts([wall, other, *revised], "test", "S6", "mock", first.output, {})
+    measured.clear()
+    revised_walls = [deepcopy(wall), deepcopy(other)]
+    current, _ = stage._wall_opening_parts(revised, openings, revised_walls, {}, second, 500_000)
+    assert measured == [["wall"]]
+    from src.services.harness_v2.stage_parts import fingerprint
+    assert fingerprint(current[1]) == fingerprint(initial[1])
+    assert fingerprint(initial_walls[1]) == fingerprint(revised_walls[1])
+    assert revised_walls[0]["値"]["開口控除後の両面の面積_mm2"] != initial_walls[0]["値"]["開口控除後の両面の面積_mm2"]
+    assert current[0]["値"]["控除する面積_mm2"] != initial[0]["値"]["控除する面積_mm2"]

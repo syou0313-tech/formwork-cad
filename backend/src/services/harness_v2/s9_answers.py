@@ -62,6 +62,19 @@ def _location(question, answer, drawings):
     }
 
 
+def native_floor_answer(question, answer):
+    ends = answer.get("線_紙pt")
+    if answer.get("指す物") != "線" or not s9_evidence.points(ends, 2):
+        return None
+    selected = frozenset(map(tuple, ends))
+    candidates = [item for item in question.get("原線で閉じる候補", ())
+                  if frozenset(map(tuple, item["辺_紙pt"])) == selected]
+    if len(candidates) != 1:
+        return None
+    item = candidates[0]
+    return item["問い"], {"辺_紙pt": [list(p) for p in ends], "原線": item["原線"]}, item["記録"]
+
+
 def _edge_change(question, answer, book):
     source = book.get(question.get("辺の元記録"))
     candidates = question.get("確かめる辺") or []

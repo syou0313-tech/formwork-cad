@@ -294,6 +294,8 @@ def _face_locations(row, contact, edge, floor_sources, aliases):
         return [(aliases.get(row["番号"], (row["番号"],))[0], face, ())]
     found = []
     for floor, refs in floor_sources:
+        if contact.get("区画") and contact["区画"] not in refs:
+            continue
         matched = {
             _face_number(border)
             for border in _contacts(floor) if _edges_overlap(_contact_edge(border), edge) and _face_number(border)

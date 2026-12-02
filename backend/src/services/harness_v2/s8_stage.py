@@ -229,7 +229,7 @@ def _held_lines(inventory, base):
                     and c["相手"] != origin else None: None for c in candidates}
         for partner in partners or (None,):
             pair = [origin, partner] if all(type(line) in (str, int) for line in (origin, partner)) else None
-            key = (figure, frozenset(pair)) if figure and pair else (row["番号"], partner)
+            key = (value.get("棟"), figure, value.get("床の階"), frozenset(pair)) if figure and pair else (row["番号"], partner)
             grouped[key].append((row, figure, pair))
     proofs = []
     for grouped_rows in grouped.values():
@@ -237,7 +237,8 @@ def _held_lines(inventory, base):
         suffix = hashlib.sha256(repr(pair).encode()).hexdigest()[:16]
         proofs.append(s8_matching.record(
             f"{first['番号']}-pair-{suffix}", "8-2", "探索を保留した対",
-            {"図": figure, "線の対": pair, "原線": pair or [_data(first).get("原線")]},
+            {"棟": _data(first).get("棟"), "図": figure, "床の階": _data(first).get("床の階"),
+             "線の対": pair, "原線": pair or [_data(first).get("原線")]},
             "不明", first["理由"], [r for r, _, _ in grouped_rows],
             question=first.get("問いの番号"),
         ))
@@ -538,6 +539,7 @@ def _zone_checks(base, shapes, heights, members, aliases, missing):
     candidates = {r["番号"]: r for r in members.values() if _data(r).get("境の通り芯")}
     definition = _data(zone) if zone else {}
     boundaries = definition.get("境") or ()
+    verified_geometry = set()
     if zone and zone["状態"] == "確定" and boundaries and all(
         b.get("軸") in ("X", "Y") and type(b.get("位置_mm")) in (int, float) and isfinite(b["位置_mm"])
         for b in boundaries
@@ -551,6 +553,7 @@ def _zone_checks(base, shapes, heights, members, aliases, missing):
         by_number = {member["番号"]: member for member in members.values()}
         for number, assignment in assignments_from_geometry.items():
             if assignment.get("境の上"):
+                verified_geometry.add(number)
                 member = by_number[number]
                 candidates[number] = {**member, "値": {**_data(member), "境の通り芯": assignment["境の通り芯"]}}
     legacy = {f"S2-{n}-zone": n for n in aliases}
@@ -562,7 +565,7 @@ def _zone_checks(base, shapes, heights, members, aliases, missing):
             member = members[aliases[link][0]]
             number = member["番号"]
             if number in candidates or value.get("境の上"):
-                edge = _data(member).get("境の通り芯") or value.get("境の通り芯")
+                edge = _data(candidates.get(number) or member).get("境の通り芯") or value.get("境の通り芯")
                 candidates[number] = {**member, "値": {**_data(member), "境の通り芯": edge}}
                 relevant.append({**row, "値": {**value, "部材の番号": number}})
         elif value.get("境の上") or value.get("境の通り芯"):
@@ -584,6 +587,7 @@ def _zone_checks(base, shapes, heights, members, aliases, missing):
             missing["S6 部材が載る境の通り芯"] += 1
         if value.get("結果") == "漏れ":
             missing["S6 境の部材の工区の割当"] += 1
+        value["境の位置を再測定した"] = value.get("部材の番号") in verified_geometry
     replacements = reconciled["工区の仮の割当"]
     return (checked, [*candidates.values(), *relevant],
             [*replacements, *([zone] if zone["段"] == "S8" else [])], reconciled["有効な工区の割当"],
@@ -696,6 +700,7 @@ def _apply_line_answers(lines, answers, members, aliases, related):
 def _reference_candidates(shelves, reference, sources):
     """元の参照か、図と場所と同じ測定値が確かめられる所だけを候補にする。"""
     place_index = defaultdict(list)
+    note_index = defaultdict(list)
     by_direct_reference = defaultdict(list)
     numbers = {row["値"]["棚の記録"] for row in reference["値"]["参考の一覧"]}
 
@@ -709,8 +714,13 @@ def _reference_candidates(shelves, reference, sources):
     for row in sources.values():
         if not row.get("手"):
             continue
-        if key := position(row, _data(row)):
+        value = _data(row)
+        if key := position(row, value):
             place_index[key].append(row)
+        if row.get("手") in ("2-11b", "2-11c") and row["状態"] == "確定":
+            face = value.get("採用した面") or {}
+            if isinstance(value.get("原文"), str) and isinstance(face.get("図"), str):
+                note_index[face["図"], value["原文"]].append(row)
         for number in numbers.intersection(row["頼った値"]):
             by_direct_reference[number].append(row)
 
@@ -720,6 +730,8 @@ def _reference_candidates(shelves, reference, sources):
         first = (original.get("仮置き") or {}).get("最初の読み")
         data = {**_data(original), **(first if isinstance(first, dict) else {})}
         candidates = list(by_direct_reference[number])
+        if isinstance(data.get("図"), str) and isinstance(data.get("原文"), str):
+            candidates.extend(note_index[data["図"], data["原文"]])
         for row in place_index.get(position(original, data), ()):
             values = _data(row)
             numeric_fields = [key for key, value in data.items() if key.endswith("_mm")
@@ -863,7 +875,8 @@ def _review_input(interim, checked, member_rows, reference, reference_uses):
                    "計算値": actual, "照合値": expected}
         table.append(details)
         facts.append({"番号": number, "行": number, "何": field, "数字": str(actual),
-                      "合わない相手": str(expected), "理由": row["理由"], "頼った値": row["頼った値"]})
+                      "合わない相手": str(expected), "理由": row["理由"], "頼った値": row["頼った値"],
+                      "計算値": actual, "照合値": expected, "許容差": 0})
         proofs[number, str(actual), str(expected)] = {
             "記録": number, "上流がずれる": stop, "計算値": actual, "照合値": expected,
         }
@@ -878,7 +891,9 @@ def _review_input(interim, checked, member_rows, reference, reference_uses):
         actual = len(row["値"].get("実際に拾った工区", ()))
         expected = row["値"].get("入れ直した後の件数")
         if expected is not None and actual != expected:
-            add_fact(row, "境の部材を拾う回数", actual, expected)
+            add_fact(row, "境の部材を拾う回数", actual, expected,
+                     stop=row["値"].get("境の位置を再測定した") is True
+                     and row["値"].get("元の割当を確認した") is True)
     reference_row = reference["値"]
     if reference_row["上限超過"]:
         add_fact(reference, "棚の参考の割合の上限", reference_row["割合"], reference_row["上限"])
@@ -890,7 +905,7 @@ def _review_input(interim, checked, member_rows, reference, reference_uses):
                           "頼った値": [shelf_number, number],
                           "理由": "元の記録の参照か、同じ場所と寸法で効く部材または決まりを確かめた"})
             proof = {"記録": number, "戻す手": source.get("手"), "棚の記録": shelf_number}
-            if proof["戻す手"] != "2-12":
+            if proof["戻す手"] not in ("2-11b", "2-11c"):
                 proof["部材の番号"] = number
             impact = _data(source).get("影響面積_m2")
             if type(impact) in (int, float):
@@ -924,6 +939,43 @@ def _previous_numeric_proof(point, available):
         state = all(number in available and available[number]["状態"] == "確定" for number in refs)
         return {**result, "記録": source["番号"], "上流がずれる": state}
     return None
+
+
+def recheck_saved_comparison(point, source, available):
+    """照合で数えた工区と柱の位置を、記録の参照から再計算する。"""
+    data = _data(source)
+    rows = [available[n] for n in source["頼った値"] if n in available]
+    if len(rows) != len(set(source["頼った値"])):
+        return None
+    if source["手"] == "8-4":
+        member = available.get(data.get("部材の番号"))
+        zone = next((r for r in rows if r["番号"] == "S2-zone"), None)
+        recorded = [r for r in rows if r["番号"] in data.get("割当の記録", ())]
+        if not member or not zone or member["番号"] not in source["頼った値"]:
+            return None
+        kind = "支え" if _data(member).get("種類") == "柱" else "梁"
+        members = {member["番号"]: member}
+        aliases = {member["番号"]: (member["番号"], kind)}
+        check, *_ = _zone_checks({"records": [zone], "工区の割当": recorded}, {}, {}, members, aliases, Counter())
+        measurement = next((_data(r) for r in check if _data(r).get("部材の番号") == member["番号"]), {})
+        actual = len(measurement.get("実際に拾った工区", ()))
+        expected = measurement.get("入れ直した後の件数")
+        definite = (measurement.get("元の割当を確認した") is True
+                    and measurement.get("境の位置を再測定した") is True)
+    elif source["手"] == "8-3":
+        columns = [available.get(number) for number in data.get("柱", ()) if number in source["頼った値"]]
+        if len(columns) != 2 or not all(row and s8_matching._column_position(row) for row in columns):
+            return None
+        actual = dist(*(_data(row)["位置_mm"] for row in columns))
+        expected = data.get("許容差_mm")
+        definite = False
+    else:
+        return None
+    if expected is None or point["数字"] != str(actual) or point["合わない相手"] != str(expected):
+        return None
+    return {"記録": source["番号"], "計算値": actual, "照合値": expected, "許容差": 0,
+            "結果": "食い違う" if actual != expected else "合う",
+            "上流がずれる": definite and actual != expected, "頼った値": source["頼った値"]}
 
 
 def _member_checks(members, aliases, related, checks):
@@ -1131,7 +1183,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
 
     interim = gate_for([*questions, *carried])
     uses = _unique([*(r for group in related.values() for r in group.values()),
-                    *(r for r in available.values() if r.get("手") == "2-12")])
+                    *(r for r in available.values() if r.get("手") in ("2-11b", "2-11c"))])
     reference_uses = _reference_candidates(shelves, reference, uses)
     table, facts, proofs, summaries = _review_input(interim, checked, member_rows, reference, reference_uses)
     table.extend(_previous_numeric_table(available.values()))
@@ -1165,9 +1217,11 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             revised = confirmed.get("再照合した部材", source)
             new, = s8_shelves.classify_shelves([confirmed], comparison_records=[finding],
                                               source_records=[revised], member_numbers=member_numbers)["records"]
-            if new["状態"] != "確定" or new["値"]["行き先"] != "数量に使った":
+            if new["状態"] != "確定" or new["値"]["行き先"] not in ("数量に使った", "決まりに使った"):
                 continue
             applied[number] = new
+            if refresh := confirmed.get("再照合した依存"):
+                reapplied_members.update((row["番号"], row) for row in refresh)
             reapplied_members[source["番号"]] = revised
             finding["値"]["照合後の影響"] = s8_shelves.UNMEASURED_IMPACT
     if applied:

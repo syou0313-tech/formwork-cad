@@ -161,6 +161,14 @@ def _edge_observations(zones, observations):
         differences = {n: sorted(heights[n]) for n in zones if len(heights[n]) > 1}
         if differences:
             conflicts[heights_key] = differences
+    per_zone = defaultdict(set)
+    for value in observations:
+        for number, ends in (value.get("区画側の辺_mm") or {}).items():
+            per_zone[number].add(tuple(sorted(map(tuple, ends))))
+    if per_zone:
+        result["区画側の辺_mm"] = {n: next(iter(edges)) for n, edges in per_zone.items() if len(edges) == 1}
+        if differences := {n: sorted(edges) for n, edges in per_zone.items() if len(edges) > 1}:
+            conflicts["区画側の辺_mm"] = differences
     if conflicts:
         result["辺の食い違い"] = conflicts
     return result
@@ -1173,8 +1181,17 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
                   stage.linked(beam, "高さ断面の記録"), stage.index.get(f"S2-height-{tag}-beam-top"),
                   upstream_floors, stage.upstream_questions.get((upstream_floors or {}).get("問いの番号")),
                   floors.get(value.get("対応する床区画")), shelves]
-        return stage.cached(parts, "梁の高さ", beam, inputs,
-                            lambda work, shelf: work.beam_height(beam, floors, shelves, shelf), shelf_updates)
+        height = stage.cached(parts, "梁の高さ", beam, inputs,
+                              lambda work, shelf: work.beam_height(beam, floors, shelves, shelf), shelf_updates)
+        value = fields(height)
+        top = value.get("天端の床からの高さ_mm")
+        adjustments = fields(beam).get("梁端の天端の補正") or {}
+        if finite(top) and adjustments:
+            value["梁端の天端の床からの高さ_mm"] = {
+                end: s7_heights.difference(top, -entry["補正_mm"]) for end, entry in adjustments.items()
+            }
+            height["頼った値"] = list(dict.fromkeys([*height["頼った値"], *(e["記録"] for e in adjustments.values())]))
+        return height
 
     beam_heights = [measure_beam(beam) for beam in beam_sources]
     linked = {}
@@ -1236,6 +1253,24 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
                        else "確認待ち"),
                 "根拠": record_refs(relevant),
             }
+        required = {
+            "基礎": ("S5",), "柱": ("S5", "S6", "S7"), "梁": ("S5", "S6", "S7"),
+            "床": ("S6", "S7"), "壁": ("S6",), "階段": ("S6",), "その他": ("S6",),
+        }
+        seeds = {r["番号"] for r in rows if r.get("段") == "S4" and r["状態"] == "確定"}
+        if seeds:
+            by_id = stage.index
+            for name in required[division]:
+                pending_refs = [r["番号"] for r in rows if r.get("段") == name]
+                reached = set(pending_refs)
+                while pending_refs:
+                    current = by_id[pending_refs.pop()]
+                    for ref in current.get("頼った値", ()):
+                        if ref in by_id and ref not in reached:
+                            reached.add(ref)
+                            pending_refs.append(ref)
+                if missing := sorted(seeds - reached):
+                    stage_progress[name].update({"状態": "確認待ち", "形の記録が不足した部材": missing})
         if division == "基礎":
             foundations = {r["番号"] for r in rows if r.get("段") == "S5" and fields(r).get("種類") == "基礎"}
             ground_faces = {fields(r).get("部材の元記録") for r in rows if r.get("手") == "6-9b"}

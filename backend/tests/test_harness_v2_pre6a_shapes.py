@@ -441,3 +441,63 @@ def test_contact_inventory_certifies_only_full_faces_for_verification():
     assert complete["値"]["辺の一覧を確認"] is True
     assert partial["値"]["辺の一覧を確認"] is False
     assert openings["値"]["辺の一覧を確認"] is False
+
+
+def test_dimension_evidence_carries_native_plan_scope():
+    job = shape_job()
+    job["棟"] = "building"
+    job["土台"]["縮尺_mm_per_紙pt"] = 10
+    job["紙面に戻す"] = lambda p: [v / 10 for v in p]
+    job["線"] = [(1, line(100, 200, 1100, 200))]
+    raw = stage.intake.PageRaw(1, (500, 500), words=[mark("1000", 60, 17)])
+    _, records = stage._dimension_evidence(job, raw)
+    assert len(records) == 1
+    assert {key: records[0]["値"][key] for key in ("棟", "図", "床の階")} == {
+        "棟": "building", "図": "plan", "床の階": "1階",
+    }
+
+
+def test_confirmed_human_outline_retains_old_edges_as_history_for_checks():
+    from src.services.harness_v2.s9_stage import _polygon_input
+
+    job = shape_job()
+    job["土台"]["通り芯_mm"] = {"X": {"X1": 100, "X2": 1100}, "Y": {"Y1": 100, "Y2": 1100}}
+    outline = ring(100, 100, 1100, 1100)
+    contour = edges(outline)[:-1]
+    job["寸法の根拠"] = [
+        {"記録": "X", "端_mm": [(100, 100), (1100, 100)], "寸法_mm": 1000},
+        {"記録": "Y", "端_mm": [(100, 100), (100, 1100)], "寸法_mm": 1000},
+    ]
+    _, question, _ = stage._outline(job, contour, {}, tolerance=20)
+    row, _, _ = stage._outline(job, contour, {
+        question["番号"]: {"外周_紙pt": list(outline), "周長_mm": 4000},
+    }, tolerance=20)
+    assert row["状態"] == "確定"
+    assert _polygon_input(row, outline=True)["値"]["輪郭_mm"]
+    assert row["値"]["閉じない辺_mm"] == []
+    assert row["差し替え"]["前の値"]["閉じない辺_mm"]
+
+
+def test_approved_beam_end_note_is_used_only_on_the_matched_face():
+    from src.services.harness_v2 import s7_stage
+    from test_harness_v2_c7_stage import beam, run, review_ok
+
+    job = shape_job()
+    job["土台"]["縮尺_mm_per_紙pt"] = 1
+    rails = [[(100, 200), (1100, 200)], [(100, 400), (1100, 400)]]
+    text = "B1の天端を120 mm下げる"
+    note = {"状態": "確定", "言い回し": text, "根拠の記録": "note", "採用した面": {
+        "面の番号": "end", "図": "plan", "部材の符号": "B1", "面の線_紙pt": [(100, 200), (100, 400)]},
+        "意味": [{"種類": "高さの既定", "中身": {"対象": "B1", "値": "120", "単位": "mm"},
+                  "原文": text}],
+    }
+    updates = stage._beam_end_notes([note], job, {"符号": "B1"}, rails)
+    assert set(updates) == {"始端"}
+    source = beam(**{"梁端の天端の補正": updates})
+    result = run(beams=[source], reviewer=review_ok)
+    record, = result["梁の高さ"]
+    value = record["値"]
+    assert value["梁端の天端の床からの高さ_mm"] == {"始端": value["天端の床からの高さ_mm"] - 120}
+    assert "note" in record["頼った値"]
+    note["採用した面"]["図"] = "other"
+    assert not stage._beam_end_notes([note], job, {"符号": "B1"}, rails)

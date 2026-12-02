@@ -504,3 +504,15 @@ def test_audit_14_finished_floor_table_and_note_need_matching_floor_and_slab_cod
     assert proof["値"]["区画"] == "a"
     assert proof["値"]["仕上げの厚さ_mm"] == 50
     assert proof["値"]["原文"] == "SL1仕上げ厚さ:50mm"
+
+
+def test_confirmed_wall_symbol_requires_its_shape_handoff():
+    from src.services.harness_v2 import s7_stage
+    from test_harness_v2_c9_stage import row
+
+    wall = row("wall-mark", "S4", {"種類": "壁", "棟": "A", "床の階": "1階", "図": "plan"})
+    result = s7_stage.run_stage({}, {}, {}, {}, symbol_result={"符号": [wall]})
+    progress = next(r["値"] for r in result["records"]
+                    if r["対象"] == "区分の進み" and r["値"]["区分"] == "壁")
+    assert progress["段別"]["S6"]["状態"] == "確認待ち"
+    assert progress["段別"]["S6"]["形の記録が不足した部材"] == ["wall-mark"]

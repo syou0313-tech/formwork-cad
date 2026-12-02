@@ -795,3 +795,23 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     source["記録番号"] = f"{source['番号']}-2-11b"
                     annotations.append(source)
     return {"annotations": annotations, "standards": standards, "height_texts": height_texts}
+
+
+def reapply_shelf(original, source):
+    """確認された注記の原文と適用先をもう一度照合する。"""
+    placement = original.get("仮置き") or {}
+    first = placement.get("最初の読み")
+    value = source.get("値")
+    if (source.get("手") not in ("2-11b", "2-11c") or source.get("状態") != "確定"
+            or not isinstance(first, dict) or not isinstance(value, dict)):
+        return None
+    face = value.get("採用した面") or {}
+    text = value.get("原文")
+    meaning = value.get("意味") or value.get("読み")
+    if (not isinstance(text, str) or not text.strip() or first.get("原文") != text
+            or not face.get("面の番号") or not first.get("図") or face.get("図") != first["図"] or not meaning):
+        return None
+    certified = {**source, "頼った値": list(dict.fromkeys([*source["頼った値"], original["番号"]]))}
+    return {**original, "仮置き": {**placement, "使う段の手": source["手"],
+            "行き先": "決まりに使った（注記の原文と適用面を再照合）",
+            "使用先の記録": [source["番号"]]}, "再照合した部材": certified}
