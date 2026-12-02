@@ -22,7 +22,7 @@ def test_real_mock_calls_exclude_reused_and_unsent_attempts(tmp_path, monkeypatc
             {"番号": "verify", "状態": "人の確認待ち"},
             {"番号": "repair", "状態": "直す待ち"},
             {"番号": "done", "状態": "閉じた"},
-        ]})
+        ], "gate": {"上流がずれる原因": [["面の根拠が不足", 2]]}})
         return {
             "段": stage, "門": gates.PROVISIONAL, "割合": 0.25,
             "内訳": {
@@ -39,6 +39,7 @@ def test_real_mock_calls_exclude_reused_and_unsent_attempts(tmp_path, monkeypatc
     assert result["原図を切り出した呼び出し"] == {"Q10": 1}
     assert result["内訳"]["Q10"]["試行"] == 2
     assert result["未対応の人への問い"] == 3
+    assert result["上流がずれる原因"] == [["面の根拠が不足", 2]]
 
 
 @pytest.mark.parametrize(("stop", "code"), [(None, 0), ("S8", 3), ("S2", 75)])

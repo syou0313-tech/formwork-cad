@@ -93,6 +93,7 @@ def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None):
         },
         "原図を切り出した呼び出し": dict(sorted(cropped_calls.items())),
         "未対応の人への問い": sum(state in OPEN_STATES for state in questions.values()),
+        "上流がずれる原因": saved.get("gate", {}).get("上流がずれる原因", []),
     }
 
 
