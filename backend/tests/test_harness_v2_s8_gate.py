@@ -12,7 +12,7 @@ def shelf(number, route):
 def test_reference_ratio_counts_only_relevant_shelf_rows_and_stops_above_limit():
     rows = [shelf("r", "参考として残した（理由あり）"),
             shelf("z", "関係しない（配筋の印）"),
-            *[shelf(f"u{i}", "決まりに使った（D23）") for i in range(4)]]
+            *[shelf(f"u{i}", "後回し（原図を確認）") for i in range(4)]]
     classified = s8_shelves.classify_shelves(rows)
     result = s8_gate.measure_references(classified["records"])
     assert result["値"]["参考の件数"] == 1
@@ -98,12 +98,19 @@ def test_gate_does_not_confuse_accounting_open_questions_and_upstream_errors():
     assert upstream["番号"] in blocked["頼った値"]
 
 
-def test_gate_keeps_pending_references_apart_from_a_proven_sorting_gap():
+def test_gate_reports_excess_references_and_holds_without_stopping():
     checks = empty_checks()
-    classified = s8_shelves.classify_shelves([shelf("r", "参考として残した（理由あり）")])
+    classified = s8_shelves.classify_shelves([
+        shelf("r", "参考として残した（理由あり）"), shelf("h", "後回し（原図を確認）"),
+    ])
     checks["8-2b"] = classified["records"]
     reference = s8_gate.measure_references(classified["records"])
-    assert s8_gate.exit_gate(checks, reference=reference)["値"]["門"] == "進めない"
+    assert reference["値"]["比較"] == "1/2"
+    assert reference["値"]["保留の件数"] == 1
+    result = s8_gate.exit_gate(checks, reference=reference)["値"]
+    assert result["門"] == "仮で進める"
+    assert ("棚の参考が上限を超えた", 1) in result["後で詰める"]
+    assert not result["上流がずれる原因"]
     allowed = s8_gate.measure_references(classified["records"], reference_max_ratio=1)
     request = s8_gate.review_request([], {}, [], reference=allowed)
     review = s8_gate.accept_review(request, None)
@@ -209,3 +216,36 @@ def test_gate_reports_member_shortfall_separately_from_its_underlying_question()
     assert member_only["部材の突き合わせ"]["比較"] == "0/1"
     assert member_only["門"] == "仮で進める"
     assert member_only["開いた件数"] == 0
+
+
+def test_gate_stops_when_a_confirmed_shelf_handoff_has_no_use_destination():
+    checks = empty_checks()
+    record, = s8_shelves.classify_shelves([shelf("r", "参考として残した（理由あり）")])["records"]
+    record["値"].update({"行き先": "数量に使った", "参考の理由": None})
+    checks["8-2b"] = [record]
+    reference = s8_gate.measure_references([record])
+    result = s8_gate.exit_gate(checks, reference=reference)["値"]
+    assert result["門"] == "進めない"
+    assert result["上流がずれる原因"] == [("棚の行き先の記録の形が正しくない", 1)]
+    assert result["漏れの件数"] == 0
+
+
+def test_shelf_loss_requires_a_separate_disposition_even_if_another_row_cites_it():
+    origins = [shelf("held", "未定"), shelf("other", "未定")]
+    classified = s8_shelves.classify_shelves(origins[:1])["records"]
+    classified[0]["頼った値"].append("other")
+    result = s8_gate.exit_gate({"8-2b": classified}, expected={"8-2b": origins})["値"]
+    assert result["手ごとの数"]["8-2b"]["漏れの記録"] == ["other"]
+    assert result["門"] == "進めない"
+
+
+def test_malformed_shelf_values_fail_the_gate_with_record_numbers():
+    reference, = s8_shelves.classify_shelves([shelf("r", "参考として残した（理由あり）")])["records"]
+    broken = {**reference, "値": {}}
+    wrong_reason = {**reference, "番号": "reason", "値": {**reference["値"], "参考の理由": 100}}
+    rows = [broken, wrong_reason]
+    measure = s8_gate.measure_references(rows)
+    assert measure["値"]["形が合わない"] == [broken["番号"]]
+    assert measure["値"]["理由が無い"] == ["reason"]
+    assert measure["値"]["棚の総数"] == 2
+    assert s8_gate.exit_gate({"8-2b": rows}, reference=measure)["値"]["門"] == "進めない"

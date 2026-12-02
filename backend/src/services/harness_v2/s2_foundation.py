@@ -521,12 +521,12 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                 item = read_figure(rescale["figure"], label, roles.get(number, {}), "縮尺を確かめた後")
                 ai_grid_attempts += item["grids"].get("summary", {}).get("AI に聞いた回数", 0)
             if comparison := rescale.get("棚"):
-                records.append(grid.record(
+                records.append({**grid.record(
                     f"{number}-shelf-2-4b", f"図 {number} の縮尺と棚の最初の読み", comparison,
                     "確定" if rescale["結果"] == "決まった" else "不明", "線+文字",
                     ["D16", "D63", "D67"], comparison["理由"], label,
                     depends=[comparison["棚"], f"{number}-scale-2-4b"], question=rescale.get("問い"),
-                ))
+                ), "手": "2-4b"})
             if rescale.get("問い"):
                 item["縮尺の問い"] = rescale["問い"]
             all_items.append(item)

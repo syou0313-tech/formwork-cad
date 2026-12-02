@@ -1329,6 +1329,9 @@ def _compare_shelves(shelves, observations, answers=None):
                        "人" if q and q["状態"] == "閉じた" else "文字", why, page, box=zone,
                        depends=list(dict.fromkeys(refs)), question=q["番号"] if q else None,
                        rules=("D16", "D23", "D67"))
+        proof["手"] = "4-2"
+        if proof["状態"] == "確定":
+            new_shelf["使用先の記録"] = [number]
         records.append(proof)
     return amended, records, questions
 

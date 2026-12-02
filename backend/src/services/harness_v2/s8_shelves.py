@@ -10,6 +10,7 @@ from .s8_matching import coordinates, question, record
 
 SHELF_ROUTES = ("数量に使った", "決まりに使った", "関係しない", "参考として残した")
 REFERENCE = SHELF_ROUTES[-1]
+HELD = "後回し"
 EVIDENCE_ORDER = ("試験・計算", "基準", "設計書・図面", "人が確定した数量と根拠", "推論")
 UNMEASURED_IMPACT = "未測定（数量への影響を計算していない）"
 
@@ -25,9 +26,9 @@ def _shelf_destination(shelf):
     detail = suffix.removesuffix("）").strip() if bracket else ""
     if name == REFERENCE:
         detail = (shelf.get("参考の理由") or detail).strip()
-    if name in SHELF_ROUTES and detail:
-        return name, detail, False
-    return REFERENCE, "行き先が決まらない", True
+    if name in (*SHELF_ROUTES, HELD) and detail:
+        return name, detail
+    return HELD, "行き先が決まらない"
 
 
 def _shelf_comparison(first, later, step):
@@ -35,6 +36,8 @@ def _shelf_comparison(first, later, step):
     if later is None:
         return False, []
     if isinstance(later, dict):
+        if "照合" in later:
+            return later["照合"] == "食い違い", [n for n in (later.get("記録番号"),) if n]
         if "食い違う符号" in later:  # S4 の棚と伏図の符号の照合
             refs = [row["記録"] for row in later.get("異なる符号の位置") or ()]
             return bool(later["食い違う符号"]), refs
@@ -54,51 +57,94 @@ def _shelf_comparison(first, later, step):
     return first != later, []
 
 
-def classify_shelves(shelves, *, comparison_records=(), source_records=()):
+def classify_shelves(shelves, *, comparison_records=(), source_records=(), member_numbers=None,
+                     section_uses=None, line_uses=None):
     """8-2b。棚の原記録を残し、行き先と未解決の食い違いを別の記録にする。"""
     proofs = defaultdict(list)
     sources = {r["番号"]: r for r in source_records}
     for proof in comparison_records:
         for depends in proof["頼った値"]:
             proofs[depends].append(proof)
-    counts = dict.fromkeys(SHELF_ROUTES, 0)
+    counts = dict.fromkeys((*SHELF_ROUTES, HELD), 0)
     rows, questions = [], []
+    section_uses = section_uses or {}
+    line_uses = line_uses or {}
     for original in shelves:
-        number = f"S8-shelf-{original['番号']}"
+        origin = original["番号"]
+        number = f"S8-shelf-{origin}"
         shelf = original.get("仮置き") or {}
-        name, detail, fallback = _shelf_destination(shelf)
+        name, detail = _shelf_destination(shelf)
         first, later = shelf.get("最初の読み"), shelf.get("後の読み")
         conflict, comparison_refs = _shelf_comparison(first, later, shelf.get("使う段の手"))
+        answered = bool(shelf.get("人の確認") or isinstance(later, dict) and later.get("人の確認"))
+        claimed = list(dict.fromkeys(shelf.get("使用先の記録") or ()))
+        confirmed = {n: r for n in claimed if (r := sources.get(n)) and r.get("手")
+                     and r["状態"] == "確定" and origin in r["頼った値"]}
+        quantity = {n: [] for n in confirmed if name == "数量に使った"}
+        section_targets, used_words = section_uses.get(origin, ({}, set()))
+        for targets in (section_targets, line_uses.get(origin, {})):
+            for n, refs in targets.items():
+                quantity.setdefault(n, []).extend(refs)
+        word_count = 1
+        if isinstance(first, dict):
+            word_count = max(first.get("文字の数", 0), len(first.get("文字") or ()), 1)
+        missing_words = word_count - len(used_words.intersection(range(word_count)))
+        partial = bool(section_targets and word_count > 1 and missing_words and name != "数量に使った")
         destinations = []
-        if name == "数量に使った" and (detail == "S6" or comparison_refs):
-            destinations = [
-                {"手": sources[n]["手"], "部材の番号": n}
-                for n in comparison_refs if n in sources and sources[n].get("手")
-            ]
-            if destinations and len(destinations) == len(comparison_refs):
-                detail = "、".join(f"{entry['手']}・{entry['部材の番号']}" for entry in destinations)
-            else:
-                name, detail, fallback = REFERENCE, "数量に使った手と部材を確認できない", True
+        for n in quantity:
+            if member_numbers is not None and n not in member_numbers:
+                continue
+            member = n if member_numbers is None else member_numbers[n]
+            use = {"手": sources[n]["手"], "部材の番号": member}
+            if member != n:
+                use["記録番号"] = n
+            destinations.append(use)
+        rule_uses = []
+        if name == "決まりに使った" and confirmed and len(confirmed) == len(claimed):
+            rule_uses = [{"手": r["手"], "記録番号": n} for n, r in confirmed.items()]
+        if conflict and not answered:
+            name, detail = HELD, "最初の読みと後の読みが食い違う"
+        elif partial:
+            name, detail = HELD, "一部を部材に結んだが、棚の残りの読みを確認できない"
+        elif destinations and len(destinations) == len(quantity) and (
+            name != "数量に使った" or len(confirmed) == len(claimed)
+        ):
+            name = "数量に使った"
+            detail = "、".join(f"{entry['手']}・{entry['部材の番号']}" for entry in destinations)
+        elif name == "数量に使った":
+            name, detail = HELD, "数量に使った手と部材を確認できない"
+        elif name == "決まりに使った" and not rule_uses:
+            name, detail = HELD, "使った決まりと元の記録を確認できない"
         counts[name] += 1
-        evidence = [original, *proofs[original["番号"]]]
-        answered = isinstance(later, dict) and bool(later.get("人の確認"))
-        why = detail if not conflict else "最初の読みと後の読みが食い違う"
+        evidence = [original, *proofs[origin]]
+        refs = [*comparison_refs, *confirmed, *quantity, *(r for refs in quantity.values() for r in refs),
+                *(use["部材の番号"] for use in destinations)]
+        why = detail
         inquiry = None
         value = {"棚の記録": original["番号"], "行き先": name, "行き先の内訳": detail,
                  "最初の読み": first, "後の読み": later, "食い違い": conflict,
-                 "参考の理由": detail if name == REFERENCE else None, "仮の仕分け": fallback}
-        if destinations:
+                 "参考の理由": detail if name == REFERENCE else None,
+                 "保留の理由": detail if name == HELD else None, "仮の仕分け": name == HELD}
+        if name == "数量に使った":
             value["数量の使用先"] = destinations
+        elif partial:
+            value.update({"確認した利用先": destinations, "未確認の文字数": missing_words})
+        if name == "決まりに使った":
+            value["決まりの使用先"] = rule_uses
+        if shelf.get("人の確認"):
+            value["確認の問い"] = shelf["人の確認"]
+            if shelf.get("確認した記録"):
+                refs.append(shelf["確認した記録"])
         if conflict and not answered:
             value["影響"] = UNMEASURED_IMPACT
             q = question(number, "8-2b", original["番号"], "棚の二つの読みを確かめてください",
                          why, evidence, form="I6")
             q.update({"宛て": "管理", "比較": value,
-                      "頼った値": list(dict.fromkeys([*q["頼った値"], *comparison_refs]))})
+                      "頼った値": list(dict.fromkeys([*q["頼った値"], *refs]))})
             questions.append(q)
             inquiry = q["番号"]
-        row = record(number, "8-2b", "棚の行き先", value, "仮" if fallback or inquiry else "確定",
-                     why, evidence, question=inquiry, extra_refs=comparison_refs, rules=("D67", "D63", "D69"))
+        row = record(number, "8-2b", "棚の行き先", value, "仮" if name == HELD else "確定",
+                     why, evidence, question=inquiry, extra_refs=refs, rules=("D67", "D63", "D69"))
         row["仮置き"] = {**shelf, "前の行き先": shelf.get("行き先"), "行き先": f"{name}（{detail}）"}
         rows.append(row)
     return {"records": rows, "questions": questions, "counts": counts}

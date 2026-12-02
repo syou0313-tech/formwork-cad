@@ -3008,7 +3008,9 @@ def shelf_items(page_truth: dict[str, Any], page_label: str) -> list[dict[str, A
         elif figure.get("state") == "確定":
             # 縮尺が決まった図でも、S0 で使ったのは縮尺の表記と寸法の数字だけ。ほかの文字は 1 件ずつ位置つきで棚へ
             marks = used_texts(figure)
-            unused = [{"文字": t.get("text"), "bbox_mm": t.get("bbox_mm"), "並び": i}
+            ratio = figure.get("mm_per_pt")
+            unused = [{"文字": t.get("text"), "bbox_mm": t.get("bbox_mm"), "並び": i,
+                       "bbox_紙pt": [v / ratio for v in t["bbox_mm"]] if ratio and t.get("bbox_mm") else None}
                       for i, (t, used) in enumerate(zip(texts, marks)) if not used]
             figure["文字の使い道"] = {"使った": sum(marks), "棚": len(unused)}
             if not unused:

@@ -1768,8 +1768,15 @@ def _compare_shelves(shelves, records, questions, answers):
         fields = set(first) & {"幅_mm", "厚さ_mm", "長さ_mm", "外周_mm"}
         matched = len(matches) == 1 and fields and all(first[k] == matches[0]["値"].get(k) for k in fields)
         different = bool(matched and row["根拠の位置"]["頁"] != matches[0]["根拠の位置"]["頁"])
+        adopted = bool(different and matches[0]["状態"] == "確定" and matches[0].get("手"))
         copy = {**shelf, "後の読み": [{"記録": r["番号"], **{k: r["値"].get(k) for k in fields}} for r in matches],
-                "出どころが別か": different, "行き先": "数量に使った（S6）" if different else "後回し（S6 の照合）"}
+                "出どころが別か": different, "行き先": "後回し（S6 の照合）", "使用先の記録": []}
+        if adopted:
+            candidate = matches[0]
+            candidate["頼った値"] = list(dict.fromkeys([*candidate["頼った値"], row["番号"]]))
+            copy.update({"行き先": "数量に使った（形の寸法を原図と再照合）", "使用先の記録": [candidate["番号"]]})
+        elif matched and not different and matches[0]["状態"] == "確定":
+            copy["行き先"] = "参考として残した（同じ図で同じ寸法を読み直した）"
         carry.append({**row, "仮置き": copy})
         if not matched and matches:
             reason = "棚の最初の読みと部材形状が食い違う"
@@ -1778,7 +1785,7 @@ def _compare_shelves(shelves, records, questions, answers):
             submitted = answers.get(q["番号"])
             for candidate in matches:
                 scope = candidate["値"]
-                if (len(matches) == 1 and candidate["状態"] == "確定" and isinstance(submitted, dict)
+                if (len(matches) == 1 and fields and candidate["状態"] == "確定" and isinstance(submitted, dict)
                         and submitted.get("選んだ") == candidate["番号"]
                         and submitted.get("確認した値") == {k: scope.get(k) for k in fields}
                         and submitted.get("根拠の記録") in candidate["頼った値"]
@@ -1787,23 +1794,25 @@ def _compare_shelves(shelves, records, questions, answers):
                     q.update({"状態": "閉じた", "答え": submitted})
                     candidate.update({"出どころ": "人", "問いの番号": q["番号"],
                                       "差し替え": {"前の値": first, "時刻": schedules._now()}})
-                    copy["行き先"] = "人が原図を確かめた値を使用（S6）"
+                    copy.update({"行き先": "参考として残した（人が原図の形を確かめ、棚の値を採らなかった）",
+                                 "人の確認": q["番号"], "確認した記録": candidate["番号"]})
                 else:
                     candidate.update({"状態": "仮", "確かめ": "未", "理由": reason, "問いの番号": q["番号"]})
-                candidate["頼った値"].append(row["番号"])
+                candidate["頼った値"] = list(dict.fromkeys([*candidate["頼った値"], row["番号"]]))
             questions.append(q)
     return carry
 
 
 def reapply_shelf(original, source):
     """形の手に棚を戻し、図・符号・寸法をもう一度照合する。"""
-    if source.get("段") != "S6" or source.get("状態") != "確定":
+    if (source.get("段") != "S6" or source.get("状態") != "確定"
+            or original["番号"] not in source.get("頼った値", ())):
         return None
     shelf = {**original, "仮置き": {**original["仮置き"], "使う段の手": source["手"]}}
     candidate = {**source, "頼った値": list(source["頼った値"])}
     questions = []
     carried, = _compare_shelves([shelf], [candidate], questions, {})
-    if not questions and carried["仮置き"]["行き先"] == "数量に使った（S6）":
+    if not questions and carried["仮置き"]["使用先の記録"]:
         return carried
     return None
 

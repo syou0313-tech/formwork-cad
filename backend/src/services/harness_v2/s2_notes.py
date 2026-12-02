@@ -123,6 +123,7 @@ def _record(source, step, value, state, reason, trace=None, question=None):
                       ai_answer=(trace or {}).get("答え"), bbox_pt=source.get("範囲_紙pt"))
     if trace:
         rec["AI の試行"] = trace["試行"]
+    rec["手"] = step
     return rec
 
 

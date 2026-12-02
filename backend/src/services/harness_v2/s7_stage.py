@@ -586,7 +586,7 @@ class _Stage:
                 comparison = "照合待ち"
             saved = {**shelf["仮置き"], "出どころが別か": independent,
                      "後の読み": {"記録番号": row["番号"], "天端の床からの高さ_mm": datum, "照合": comparison},
-                     "行き先": "照合の根拠に使った（7-1）" if comparison == "一致" else "後回し（7-1、原図の意味を確認）"}
+                     "行き先": "後回し（7-1、原図の意味と高さを確認）", "使用先の記録": []}
             shelf_updates[shelf["番号"]] = {**shelf, "仮置き": saved}
             if comparison in ("一致", "食い違い"):
                 row["頼った値"].append(shelf["番号"])
@@ -613,7 +613,15 @@ class _Stage:
             return {**row, "値": {**value, "部材": beam["番号"]}, "状態": state, "確かめ": "通った",
                     "出どころ": "人の答え", "理由": "人が確かめた高さとリストのせいを照らした", "不足した欄": []}
 
-        return self.add(row, q, replace_values)
+        final = self.add(row, q, replace_values)
+        if final["状態"] == "確定":
+            for shelf in shelves:
+                saved = shelf_updates[shelf["番号"]]["仮置き"]
+                comparison = saved["後の読み"]
+                if (comparison["照合"] == "一致" and comparison["天端の床からの高さ_mm"]
+                        == fields(final).get("天端の床からの高さ_mm") and shelf["番号"] in final["頼った値"]):
+                    saved.update({"行き先": "数量に使った（梁天端を別の図と照合）", "使用先の記録": [final["番号"]]})
+        return final
 
     def column_scope(self, column, candidates):
         v = fields(column)
@@ -740,7 +748,18 @@ class _Stage:
             fixed["不足した欄"] = [name for name in missing if name == "S6 床区画の共有辺と接する物"]
             return fixed
 
-        return self.add(row, q, replace_values)
+        final = self.add(row, q, replace_values)
+        if final["状態"] == "確定" and reading:
+            result = fields(final)
+            original_height = result.get(s7_floors.FINISH_LEVEL) if fields(reading).get("高さの種類") == "仕上げ" else result.get(TOP)
+            for candidate in candidates:
+                if saved_row := shelf_updates.get(candidate["番号"]):
+                    saved = saved_row["仮置き"]
+                    comparison = saved["後の読み"]
+                    if (comparison["照合"] == "一致" and comparison[ABSOLUTE] == original_height
+                            and reading["番号"] in final["頼った値"]):
+                        saved.update({"行き先": "数量に使った（区画の高さを照合）", "使用先の記録": [final["番号"]]})
+        return final
 
     def _step_from_reply(self, edge, answer, listed):
         if is_unknown("Q10", answer):
