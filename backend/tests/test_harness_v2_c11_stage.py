@@ -229,6 +229,28 @@ def test_question_appendix_does_not_scan_preceding_rows_for_each_answer(tmp_path
         book.close()
 
 
+def test_large_provisional_appendix_keeps_every_row_in_bounded_pdf_tables(tmp_path, monkeypatch):
+    from src.services.harness_v2 import s11_reports
+
+    make_table = s11_reports.LongTable
+    row_counts = []
+
+    def long_table(contents, *args, **kwargs):
+        row_counts.append(len(contents))
+        return make_table(contents, *args, **kwargs)
+
+    monkeypatch.setattr(s11_reports, "LongTable", long_table)
+    backlog = [row(f"open-row-{index:04d}", {}, state="仮") for index in range(530)]
+    result, _ = run(member(), current=[member(), *backlog], out=tmp_path)
+    assert max(row_counts) <= 257
+    path = tmp_path / result["帳票のファイル"]["社内向け"]["PDF"]
+    pages = subprocess.run(["pdftotext", str(path), "-"], check=True, capture_output=True)
+    pages = pages.stdout.decode().rstrip("\f").split("\f")
+    assert all("確定していない（仮530件）" in "".join(page.split()) for page in pages)
+    text = "\n".join(pages)
+    assert all(text.count(record["番号"]) == 1 for record in backlog)
+
+
 @pytest.mark.parametrize("mode,calls,state", [("normal", 1, "確定"), ("malformed", 2, "確定")])
 def test_11_2b_records_question_shape_retries_and_only_number_material(mode, calls, state):
     result, receipts = run(member(), provider=MockAnswers(mode))
