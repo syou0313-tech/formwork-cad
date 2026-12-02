@@ -3812,8 +3812,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
-   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）"
+   "status": "assigned",
+   "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
+   "queue_file": "19-T-V2-E2E2.md",
+   "assigned_at": "2026-12-02 13:03:01"
   },
   {
    "id": "T-V2-E2E3",
@@ -5644,7 +5646,7 @@
    ],
    "order": 0.397,
    "deps": [],
-   "status": "assigned",
+   "status": "done",
    "title": "通し役: AI を呼ぶ口の直しの下書き — 監査の指摘 11・14・15・12・13（作りの変更が大きい 5 件）を、試験が通る差分ファイルにして用意する",
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事（どこで・どの条件で AI を呼ぶか・それが正常に動くか・答えの受け取り・記録・人への問い・帳票までの流れ）。一刻も早く終わらせる。作業の枝 feat/wall-bands を書くのは作り役だけ。作り役は T-V2-AIFIX1 で、AI を呼ぶ口の監査 T-V2-AIPORT1-A の「直す」13 件（指摘 3〜15）を直す。そのうち作りの変更が大きい 5 件（指摘 11・12・13・14・15）は、段のコード（作り役が今 直している所）とぶつかりにくい共通の部品なので、通し役が先に直しを作り、差分ファイルで渡す。作り役は差分を当てて確かめ、残り（指摘 3〜10）を自分で直す。この作業は自分の枝に新しいファイルだけ（直しは差分ファイル）。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "steps": [
@@ -5664,7 +5666,9 @@
    ],
    "added": "2026-12-02 2 時台 ホームの会話（T-V2-AIFIX1 は 13 件のうち大きい直しが 5 件あり、作り役 1 人では 2〜3 時間かかる見込み。段のコードとぶつかりにくい共通の部品の分を、手の空く通し役が先に作る）",
    "queue_file": "18-T-V2-PRE17.md",
-   "assigned_at": "2026-12-02 12:30:01"
+   "assigned_at": "2026-12-02 12:30:01",
+   "done_at": "2026-12-02 13:03:01",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE17.md／枝 codex/v2-prep の先端 b4a986c87／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE17 → commit b4a986c87 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 1245 passed, 1 warning in 21.28s"
   }
  ]
 }
