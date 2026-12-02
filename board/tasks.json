@@ -5027,7 +5027,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C11",
-   "status": "ready",
+   "status": "assigned",
    "order": 0.73,
    "deps": [
     "T-V2-C10"
@@ -5049,7 +5049,9 @@
     "backend/tests/test_harness_v2_c11_*.py",
     "docs/verification/harness-v2-c11/**"
    ],
-   "added": "2026-12-02 0 時台 ホームの会話（並べて作る・後ろの段の入口を先回りで）"
+   "added": "2026-12-02 0 時台 ホームの会話（並べて作る・後ろの段の入口を先回りで）",
+   "queue_file": "23-T-V2-C11.md",
+   "assigned_at": "2026-12-02 09:55:02"
   },
   {
    "lane": "formwork-sol",
@@ -5267,7 +5269,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C9F",
-   "status": "assigned",
+   "status": "done",
    "order": 0.725,
    "deps": [
     "T-V2-C9-A"
@@ -5289,7 +5291,9 @@
    ],
    "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口の監査の直し）",
    "queue_file": "22-T-V2-C9F.md",
-   "assigned_at": "2026-12-02 06:19:27"
+   "assigned_at": "2026-12-02 06:19:27",
+   "done_at": "2026-12-02 09:55:02",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C9F.md／枝 codex/ahead1 の先端 928e87cc8／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-C9F → commit 928e87cc8 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 1217 passed, 1 warning in 22.47s"
   },
   {
    "lane": "formwork-audit",

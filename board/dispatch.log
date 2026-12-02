@@ -260,3 +260,5 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-02 06:38:01 ASSIGN T-V2-S8 → formwork-sol（23-T-V2-S8.md）優先 P0
 2026-12-02 09:44:01 QUESTION T-V2-S8（formwork-sol）問いで止まった。翔さんか秘書室の答えが要る
 2026-12-02 09:46:01 ASSIGN T-V2-S8 → formwork-sol（24-T-V2-S8.md）優先 P0
+2026-12-02 09:55:02 DONE T-V2-C9F（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C9F.md／枝 codex/ahead1 の先端 928e87cc8／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-C9F → commit 928e87cc8 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 1217 passed, 1 warning in 22.47s
+2026-12-02 09:55:02 ASSIGN T-V2-C11 → formwork-ahead1（23-T-V2-C11.md）優先 P0
