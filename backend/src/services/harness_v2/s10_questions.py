@@ -7,12 +7,23 @@ from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 from hashlib import sha256
 from json import dumps
+from os import environ
 
 from . import gates, s0_intake
 
 
 OPEN_QUESTION_STATES = ("開いている", "直す待ち", "人の確認待ち")
 INPUT_FORMS = ("I1", "I2", "I3", "I4", "I5", "I6", "I7")
+DEFAULT_REMIND_HOURS = 24
+DEFAULT_ESCALATE_HOURS = 48
+
+
+def notice_settings():
+    """設計で期間が確定するまでの既定。案件の実行設定から上書きできる。"""
+    return {
+        "REMIND_AFTER": timedelta(hours=int(environ.get("FORMWORK_HARNESS_REMIND_HOURS", DEFAULT_REMIND_HOURS))),
+        "ESCALATE_AFTER": timedelta(hours=int(environ.get("FORMWORK_HARNESS_ESCALATE_HOURS", DEFAULT_ESCALATE_HOURS))),
+    }
 
 
 def _indexed(rows):

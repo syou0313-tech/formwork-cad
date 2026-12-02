@@ -428,3 +428,108 @@ def test_manual_proof_question_records_quantity_and_only_accepts_a_matching_form
     row = next(r for r in result["値の記録"] if r["番号"] == "manual")
     assert row["値"]["数量"] == 6
     assert set(row["手拾いの証明"]) == {"場所", "手", "試した道", "問いと答え"}
+
+
+def _normal_inputs(tmp_path, monkeypatch, stages):
+    import hashlib
+    from src.services.harness_v2 import pipeline
+
+    pdf = tmp_path / "synthetic.pdf"
+    pdf.write_bytes(b"synthetic")
+    fingerprint = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    monkeypatch.setattr(pipeline.s0, "load_truth", lambda _: {"source_sha256": fingerprint, "pages": []})
+    for name in pipeline.STAGES[:10]:
+        pipeline.save_json(tmp_path / f"{name}.json", {
+            "原本の指紋": fingerprint, "gate": {"門": gates.PROVISIONAL}, "records": [],
+            "questions": [], **stages.get(name, {}),
+        })
+    return pdf, tmp_path / "intake", tmp_path
+
+
+def test_pipeline_waiting_uses_configured_hours_and_keeps_one_notice_per_destination(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    stages = {"S4": {"records": [record("a", question="q")], "questions": [inquiry("q", "a")]}}
+    args = _normal_inputs(tmp_path, monkeypatch, stages)
+    monkeypatch.setenv("FORMWORK_HARNESS_REMIND_HOURS", "1")
+    monkeypatch.setenv("FORMWORK_HARNESS_ESCALATE_HOURS", "2")
+    saved = tmp_path / "S10.json"
+    for elapsed, expected in ((0, []), (1, ["積算者"]), (2, ["積算者", "管理"]), (3, ["積算者", "管理"])):
+        pipeline.run_stage("S10", *args, question_settings={"now": NOW + timedelta(hours=elapsed)})
+        result = pipeline.read_json(saved)
+        assert [notice["宛て"] for notice in result["通知の受け箱"]] == expected
+    assert len(result["知らせの履歴"]) == 2
+
+
+def test_management_sends_typed_correction_to_origin_and_checks_the_original_problem(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    root, other = record("root", question="q"), record("other", refs=["root"])
+    question = inquiry("q", "幅", 手="4-2", 受ける形={"単位": "mm"})
+    args = _normal_inputs(tmp_path, monkeypatch, {"S4": {"records": [root, other], "questions": [question]}})
+    entered = []
+
+    def execute(name, history, previous, submitted, **_):
+        assert name == "S4"
+        value = submitted["q"]["値"]
+        entered.append(value)
+        if value != 200:
+            return {"records": [root, {**other, "値": value, "状態": "確定", "確かめ": "通った"}],
+                    "questions": [inquiry("again", "幅", 対象の記録=["root"])]}
+        return {"records": [verified({r["番号"]: r for r in (root, other)}, n, value)
+                            for n in ("root", "other")], "questions": []}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    target = tmp_path / "S10.json"
+    pipeline.run_stage("S10", *args, answers={"q": ANSWER})
+    admin, = pipeline.read_json(target)["questions"]
+    number = admin["番号"]
+    for value in (145, 200):
+        correction = {"値": value, "単位": "mm"}
+        pipeline.run_stage("S10", *args, answers={number: {
+            "選んだ": "直す", "理由": "図の寸法を訂正する", "答えた人": "管理者", "訂正した答え": correction,
+        }})
+        result = pipeline.read_json(target)
+        assert (number in result["答えで閉じた問い"]) == (value == 200)
+    assert entered == [130, 145, 200]
+    changed = next(row for row in result["値の記録"] if row["番号"] == "root")
+    assert changed["値"] == 200
+    assert changed["差し替え"]["答えた人"] == "管理者"
+
+
+def test_review_gate_only_releases_after_management_correction_is_remeasured(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    section = {**record("section", "S3", state="確定", value={"幅_mm": 200}), "手": "3-3"}
+    beam = {**record("beam", "S5", state="確定", refs=["section"],
+                     value={"幅_mm": 230, "上流がずれる": True}), "手": "5-2"}
+    original = inquiry("width", "梁幅", stage="S5", 手="5-2", 対象の記録=["beam"], 受ける形={"単位": "mm"})
+    args = _normal_inputs(tmp_path, monkeypatch, {"S3": {"records": [section]},
+                                                   "S5": {"records": [beam], "questions": [original]}})
+    calls = []
+
+    def execute(name, history, previous, submitted, **_):
+        assert name == "S5"
+        entered = submitted.get("width", {}).get("値")
+        calls.append(entered)
+        return {"records": [beam if entered is None else {**beam, "値": {"幅_mm": entered}}], "questions": []}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    monkeypatch.setattr(s10_stage, "question_port", lambda *_, **__: lambda _: {"ありえない": [
+        {"行": "beam", "数字": "230", "合わない相手": "section:幅_mm", "理由": "幅の差"},
+    ]})
+    target = tmp_path / "S10.json"
+    pipeline.run_stage("S10", *args)
+    old = pipeline.read_json(target)
+    assert old["gate"]["門"] == gates.STOP
+    question = old["gate"]["管理の問い"]["番号"]
+    for value in (215, 200):
+        pipeline.run_stage("S10", *args, answers={question: {
+            "選んだ": "直す", "理由": "梁の幅を再確認した", "答えた人": "管理者", "元の問いの番号": "width",
+            "訂正した答え": {"値": value, "単位": "mm"},
+        }})
+        revised = pipeline.read_json(target)
+        assert (revised["gate"]["門"] != gates.STOP) == (value == 200)
+    assert calls == [None, 215, 200]
+    checked = next(r["値"]["再検算"] for r in revised["records"] if r["番号"] == "S10-review-1")
+    assert checked["計算値"] == checked["照合値"] == 200

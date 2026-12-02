@@ -322,7 +322,7 @@ def _input_fingerprint(book, question, input_version):
     return sha256(payload.encode()).hexdigest()
 
 
-def _receive_management(question, answer, repair, book):
+def _receive_management(question, answer, repair, book, replay, now, question_refs):
     if not isinstance(answer, dict):
         return False
     try:
@@ -336,15 +336,38 @@ def _receive_management(question, answer, repair, book):
         question["状態"] = "確認済み・値は保留"
         return True
     route = question["原因の手"]
-    result = repair(route, answer) if repair else None
+    original = question["元の問い"]
+    correction = answer.get("訂正した答え")
+    if correction is not None and replay:
+        try:
+            s10_inputs.validate_answer(original, correction)
+            plan = _plan(book, original, question_refs)
+            result = replay(plan, original, correction, MappingProxyType(deepcopy(book))) if plan["状態"] == "確定" else None
+        except (TypeError, ValueError) as error:
+            question["受けなかった答え"] = str(error)
+            result = None
+    else:
+        result = repair(route, answer) if repair else None
     if isinstance(result, Mapping):
         changes = result.get("records", ())
+        roots = set(original["対象の記録"])
         scope = set(route["頼った値"]) | set(s10_questions._descendants(
             s10_questions._followers(book.values()), set(route["頼った値"])
         ))
-        if changes and all(row["番号"] in book and row["番号"] in scope
-                           and row["確かめ"] == "通った" for row in changes):
-            question["差し替えた値"] = {row["番号"]: row for row in changes}
+        unresolved = any(set(q.get("対象の記録") or ()) & roots or q["番号"] in question["元の問いの番号"]
+                         for q in _items(result.get("questions", ())) if q.get("状態", "開いている") in OPEN)
+        fixed = {row["番号"] for row in changes if row["確かめ"] == "通った"
+                 and row["状態"] in ("確定", "手拾い") and row["番号"] in book
+                 and (row["状態"], row["値"]) != (book[row["番号"]]["状態"], book[row["番号"]]["値"])}
+        if roots and roots <= fixed and not unresolved and all(row["番号"] in book and row["番号"] in scope
+                                                                for row in changes):
+            changed_at = (s10_questions._utc_time(now) or datetime.now(timezone.utc)).isoformat()
+            question["差し替えた値"] = {
+                row["番号"]: {**row, "差し替え": {"前の値": book[row["番号"]]["値"],
+                              "前の状態": book[row["番号"]]["状態"], "時刻": changed_at,
+                              "答えた人": answer.get("答えた人", "人"), "管理の問い": question["番号"]}}
+                for row in changes
+            }
             question["状態"] = "閉じた"
             return True
     question["状態"] = "直す待ち"
@@ -409,7 +432,7 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
             questions.pop(n, None)
         submitted = answers.get(number, pending.get("答え"))
         if pending["状態"] not in CLOSED:
-            _receive_management(pending, submitted, repair, book)
+            _receive_management(pending, submitted, repair, book, replay, now, question_refs)
         if pending["状態"] in CLOSED:
             book.update(pending.get("差し替えた値", {}))
             accepted[number] = pending["答え"]
@@ -585,6 +608,7 @@ def _management_context(pending, question, plan, book, fingerprint, submitted):
                  key=lambda row: s10_questions._stage_number(row["段"]), default=question)
     return {
         **pending, "対象の記録": [], "元の回答の問い": question["番号"],
+        "受ける形": {**pending["受ける形"], "訂正した答え": question.get("受ける形") or question.get("入力の型")},
         "元の問いの番号": plan["値"]["元の問いの番号"], "元の問い": question,
         "入力の指紋": fingerprint,
         "原因の手": {"段": origin["段"], "手": origin.get("手") or question.get("手"),
@@ -917,7 +941,7 @@ def _first_stages(source_ids, book):
     return sorted(found, key=lambda row: (s10_questions._stage_number(row["段"]), row["番号"]))
 
 
-def _repair_review(finding, book, previous_reviews, repair, now):
+def _repair_review(finding, book, previous_reviews, repair, now, answer=None):
     first_fact = finding["値"]["検算"]
     origins = _first_stages(finding["頼った値"], book)
     reference = first_fact.get("照合元の記録")
@@ -928,7 +952,7 @@ def _repair_review(finding, book, previous_reviews, repair, now):
         return None
     route = {"段": origins[0]["段"], "手": origins[0].get("手"), "根拠の記録": finding["番号"],
              "頼った値": [row["番号"] for row in origins]}
-    result = repair(route, None) if repair else None
+    result = repair(route, answer) if repair else None
     if not isinstance(result, Mapping):
         return route
     roots = set(route["頼った値"])
@@ -936,6 +960,9 @@ def _repair_review(finding, book, previous_reviews, repair, now):
     changes = {row["番号"]: row for row in result.get("records", ())}
     if (not roots.intersection(changes) or not changes.keys() <= scope or not changes.keys() <= book.keys()
             or any(row["状態"] != "確定" or row["確かめ"] != "通った" for row in changes.values())):
+        return route
+    if answer and any(q["番号"] == answer.get("元の問いの番号")
+                      for q in _items(result.get("questions", ())) if q.get("状態", "開いている") in OPEN):
         return route
     candidate = {**book, **changes}
     if isinstance(reference, str):
@@ -953,6 +980,7 @@ def _repair_review(finding, book, previous_reviews, repair, now):
     for number, row in changes.items():
         book[number] = {**row, "差し替え": {
             "前の値": book[number]["値"], "時刻": timestamp.isoformat(), "根拠の記録": finding["番号"],
+            **({"答えた人": answer.get("答えた人", "人"), "答え": answer} if answer else {}),
         }}
     finding["値"].update({"再検算": checked, "結果": "再検算で合う", "上流がずれる": False})
     finding["理由"] = "元の手で読み直し、再検算で合う"
@@ -1119,8 +1147,14 @@ def run_stage(
     request = s10_gate.review_request(initial_gate, table, facts)
     request["前段の結果"] = previous_reviews
     review, reviewed, review_questions = _review(request, reviewer, facts, book, input_version)
+    previous_management = (previous_gate or {}).get("管理の問い") or {}
+    submitted = (answers or {}).get(previous_management.get("番号"))
+    if not isinstance(submitted, dict) or submitted.get("選んだ") != "直す" or not submitted.get("理由"):
+        submitted = None
+    prior_causes = set((previous_gate or {}).get("原因の記録") or ())
     routes = [route for row in reviewed if row["値"]["結果"] == "食い違う"
-              if (route := _repair_review(row, book, previous_reviews, repair, now)) is not None]
+              if (route := _repair_review(row, book, previous_reviews, repair, now,
+                       submitted if row["番号"] in prior_causes else None)) is not None]
     if any(route.get("結果") == "再検算で合う" for route in routes):
         selected, held = _quantity_records(book, measured, holds)
         proof_rows = [*book.values(), *stops]
@@ -1200,7 +1234,11 @@ def run_stage(
     if gate["管理の問い"] and (prior_stops := [r for r in proof_rows if _value(r).get("前段の停止")]):
         scope = "、".join(sorted({_value(r)["前段の停止"] for r in prior_stops}))
         gate["管理の問い"]["止める範囲"] = f"{scope} の原因に頼る範囲"
-    if management := gates.accept_management(gate, previous_gate, answers, records=proof_rows):
+    repaired = any(route.get("結果") == "再検算で合う" and route["根拠の記録"] in prior_causes for route in routes)
+    if management := gates.accept_management(
+        gate, previous_gate, answers, records=proof_rows,
+        remeasure=(lambda *_: gate) if repaired and gate["門"] != gates.STOP else None,
+    ):
         gate["管理の問い"] = management
         visible.append(management)
         if management.get("答え"):

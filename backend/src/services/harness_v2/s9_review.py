@@ -90,7 +90,9 @@ def verify(point, records, book, prior_facts):
         needed = {n for n in row["頼った値"] if n != number}
         confirmed = needed == {r["番号"] for r in sources} and all(r["状態"] == "確定" for r in sources)
     else:
-        confirmed = all(r["状態"] == "確定" for r in sources)
+        confirmed = all(r["状態"] == "確定" for r in sources) and any(
+            r["番号"] in known["頼った値"] for r in sources if r is not known
+        )
     return {"記録": number, "結果": "食い違う" if mismatch else "合う",
             "上流がずれる": mismatch and confirmed, "頼った値": [r["番号"] for r in sources],
             "計算値": a, "照合値": b, "許容差": tolerance}

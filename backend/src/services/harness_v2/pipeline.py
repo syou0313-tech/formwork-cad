@@ -35,7 +35,7 @@ from . import s6_stage as s6
 from . import s7_observations, s7_stage as s7
 from . import s8_stage as s8
 from . import s9_stage as s9
-from . import s10_inputs, s10_stage as s10
+from . import s10_inputs, s10_questions, s10_stage as s10
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
 from .stage_parts import StageParts
@@ -531,10 +531,25 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                 return None
             saved = before[first]
             earlier = {name: before[name] for name in STAGES[:STAGES.index(first)]}
-            result = run_saved(first, earlier, saved, saved.get("人の答え", {}))
+            targets = set(route["頼った値"])
+            submitted = dict(saved.get("人の答え", {}))
+            if response:
+                number, correction = response.get("元の問いの番号"), response.get("訂正した答え")
+                if not isinstance(correction, dict):
+                    return None
+                choices = s10._normalize_questions({first: saved}, (),
+                    {r["番号"]: r for r in saved["records"]}, Counter())
+                question = choices.get(number)
+                if not question or not set(question["対象の記録"]) & targets:
+                    return None
+                try:
+                    s10_inputs.validate_answer(question, correction)
+                except ValueError:
+                    return None
+                submitted[number] = s10_inputs.native_answer(question, correction)
+            result = run_saved(first, earlier, saved, submitted)
             if result is None:
                 return None
-            targets = set(route["頼った値"])
             originals = {r["番号"]: r for part in before.values() for r in part["records"]}
             changes = {r["番号"]: r for r in result["records"] if r["番号"] in targets & originals.keys()
                        and r["状態"] == "確定" and r["確かめ"] == "通った"
@@ -549,17 +564,25 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                 return run_saved(name, history, previous, submitted)
 
             refreshed = pipeline_replay.reread_dependents(before, changes, affected, reexecute)
-            return {"records": [*changes.values(), *refreshed]} if refreshed is not None else None
+            return {"records": [*changes.values(), *refreshed], "questions": result.get("questions", ())} if refreshed is not None else None
 
-        options = {"replay": replay_question, "repair": repair_question,
-                   "now": datetime.now(timezone.utc), "issue_unstamped": True, **(question_settings or {})}
-        return s10.run_stage(
+        notices = list(previous.get("通知の受け箱", ()))
+
+        def queue_notice(notice):
+            notices.append(notice)
+            return True
+
+        options = {"replay": replay_question, "repair": repair_question, "time_settings": s10_questions.notice_settings(),
+                   "notify": queue_notice, "now": datetime.now(timezone.utc), "issue_unstamped": True,
+                   **(question_settings or {})}
+        result = s10.run_stage(
             *(before[name] for name in STAGES[2:10]),
             prior_stages={name: before[name] for name in STAGES[:2]},
             reviewer=s10.question_port(ai, previous_reviews=context), answers=answers,
             previous_gate=previous_gate, previous_result=previous, input_version=stage_versions(before),
             previous_reviews=context, **options,
         )
+        return _remember_gate_causes({**result, "通知の受け箱": notices}, before)
     if stage == "S8":
         ask = s8.question_port(ai, previous_reviews={key: s8.review_context(value, key) for key, value in before.items()})
 
