@@ -1,0 +1,274 @@
+diff --git a/backend/src/services/harness_v2/attempt_journal.py b/backend/src/services/harness_v2/attempt_journal.py
+index 593c86d539570d0ed9d9120e40e604178cf7f1cf..13be310a57c58d44dec465ad643884a86783f464 100644
+--- a/backend/src/services/harness_v2/attempt_journal.py
++++ b/backend/src/services/harness_v2/attempt_journal.py
+@@ -15,13 +15,24 @@ class AttemptJournal:
+         with closing(sqlite3.connect(self.path)) as database, database:
+             database.execute("CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+             database.execute("CREATE TABLE IF NOT EXISTS wires (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
++            database.execute("""CREATE TABLE IF NOT EXISTS fragments (
++                sequence INTEGER PRIMARY KEY, wire TEXT NOT NULL, send INTEGER NOT NULL, raw TEXT, usage TEXT
++            )""")
++            database.execute("CREATE INDEX IF NOT EXISTS fragments_send ON fragments (wire, send)")
+
+-    def write(self, state, wire_key=None, wire=None):
++    def append(self, wire_key, send, *, raw=None, usage=None):
++        with closing(sqlite3.connect(self.path)) as database, database:
++            database.execute("INSERT INTO fragments (wire, send, raw, usage) VALUES (?, ?, ?, ?)",
++                             (wire_key, send, raw, json.dumps(usage) if usage else None))
++
++    def write(self, state, wire_key=None, wire=None, *, closed=None):
+         with closing(sqlite3.connect(self.path)) as database, database:
+             database.execute("INSERT OR REPLACE INTO budget VALUES (1, ?)", (json.dumps(state, ensure_ascii=False),))
+             if wire_key is not None:
+                 database.execute("INSERT OR REPLACE INTO wires VALUES (?, ?)",
+                                  (wire_key, json.dumps(wire, ensure_ascii=False)))
++                if closed is not None:
++                    database.execute("DELETE FROM fragments WHERE wire = ? AND send = ?", (wire_key, closed))
+
+     def load(self):
+         with closing(sqlite3.connect(self.path)) as database:
+@@ -29,6 +40,18 @@ class AttemptJournal:
+             row = database.execute("SELECT data FROM budget WHERE id = 1").fetchone()
+             if row is None:
+                 return None
+-            return {**json.loads(row[0]), "途中の試行": {
++            wires = {
+                 key: json.loads(data) for key, data in database.execute("SELECT id, data FROM wires")
+-            }}
++            }
++            chunks = {}
++            for key, number, raw, usage in database.execute(
++                "SELECT wire, send, raw, usage FROM fragments ORDER BY sequence"
++            ):
++                attempt = wires[key]["提供元の試行"][number - 1]
++                if raw is not None:
++                    chunks.setdefault((key, number), []).append(raw)
++                if usage is not None:
++                    attempt["使用量"] = json.loads(usage)
++            for (key, number), parts in chunks.items():
++                wires[key]["提供元の試行"][number - 1]["原文"] = "".join(parts)
++            return {**json.loads(row[0]), "途中の試行": wires}
+diff --git a/backend/src/services/harness_v2/pipeline_ai.py b/backend/src/services/harness_v2/pipeline_ai.py
+index 9a01014f8c01c53bb893a63d6106637de8dbfd9f..7099f35a8752805d23c6581e0b32d2d0c919a1c3 100644
+--- a/backend/src/services/harness_v2/pipeline_ai.py
++++ b/backend/src/services/harness_v2/pipeline_ai.py
+@@ -307,15 +307,28 @@ class _CapturedTransport:
+         flags = {k: row[k] for k in ("番号", "型", "試行", "資料の指紋", "表示文の指紋")}
+         key = hashlib.sha256(json.dumps([self.source, flags, kwargs], sort_keys=True).encode()).hexdigest()
+         previous = ledger.saved_wires.get(key) if ledger and ledger.checkpoint else None
+-        received = next((send for send in reversed((previous or {}).get("提供元の試行", ()))
+-                         if "確定した応答" in send), None)
+-        if previous and (previous.get("状態") == "受信を保存" or received):
++        sends = (previous or {}).get("提供元の試行", ())
++        received = next((send for send in reversed(sends) if "確定した応答" in send), None)
++        interrupted = sends[-1] if sends and sends[-1]["状態"] in {"送信前", "実額不明"} else None
++        if previous and (previous.get("状態") == "受信を保存" or received or interrupted):
+             row.update(previous)
+-            result = row.get("応答") or received["確定した応答"]
++            if row.get("状態") == "受信を保存":
++                result = row["応答"]
++            elif received:
++                result = received["確定した応答"]
++            else:
++                # 送信済みか分からない予約をもう一度送ると二重依頼になる。
++                result = {"success": False, "error_code": "E_AI_INTERRUPTED",
++                          "raw_response": interrupted.get("原文")}
++            settled = received or interrupted
+             ledger.last_usage = row.get("決済") or (
+-                {key: received.get(key) for key in ("使用量", "米ドル", "モデル")} if received else None
++                {name: settled.get(name) for name in ("使用量", "米ドル", "モデル")} if settled else None
+             )
+             row.update({"応答": result, "原文": result.get("raw_response") if isinstance(result, dict) else None})
++            if row.get("状態") != "受信を保存":
++                row.update({"状態": "受信を保存", "決済": ledger.last_usage})
++                ledger.saved_wires[key] = row
++                ledger.persist(key, row, closed=interrupted["番号"] if interrupted else None)
+         else:
+             if ledger and ledger.checkpoint:
+                 row.update({"状態": "送信準備", "提供元の試行": list((previous or {}).get("提供元の試行", ())),
+@@ -389,11 +402,11 @@ class _TracingLedger(QuestionLedger):
+         # 保存済みの応答は費用上限の後も使える。新規送信は reserve でもう一度判定する。
+         return self.can_send() or bool(self.saved_wires)
+
+-    def persist(self, key=None, wire=None):
++    def persist(self, key=None, wire=None, *, closed=None):
+         if self.checkpoint:
+             state = {**self.summary(), "続けての失敗": self.failures_in_row}
+             if self.journal:
+-                self.journal.write(state, key, wire)
++                self.journal.write(state, key, wire, closed=closed)
+             self.checkpoint(state)
+
+     def restore(self, state):
+@@ -409,7 +422,7 @@ class _TracingLedger(QuestionLedger):
+                 if send["状態"] == "送信前":
+                     send["状態"] = "実額不明"
+                     send["米ドル"] = None
+-                    send["使用量"] = None
++                    send.setdefault("使用量", None)
+         # 予約残を実額不明へ移す更新は一度だけ行い、途中で再中断しても二重計上しない。
+         self.persist()
+
+@@ -433,7 +446,12 @@ class _TracingLedger(QuestionLedger):
+     def attempt_closed(self, attempt, state):
+         if trace := getattr(attempt, "trace", None):
+             trace.update({"状態": state, **(self.last_usage or {})})
+-            self.persist(*self.wire.get())
++            self.persist(*self.wire.get(), closed=trace["番号"])
++
++    def attempt_progress(self, attempt, raw, usage):
++        if self.journal and (trace := getattr(attempt, "trace", None)):
++            key, _ = self.wire.get()
++            self.journal.append(key, trace["番号"], raw=raw, usage=usage)
+
+     async def _ask_once(self, service, qid, page, image, system, user, use_pro, tags, literal=None):
+         service.current = (literal, tags["試行"])
+diff --git a/backend/src/services/harness_v2/provider.py b/backend/src/services/harness_v2/provider.py
+index c1d88ec099152984d087277f167f9c9ade363ed7..8941f317ec951e2068fc75c5f4cbf0c91fee201d 100644
+--- a/backend/src/services/harness_v2/provider.py
++++ b/backend/src/services/harness_v2/provider.py
+@@ -140,6 +140,7 @@ class HarnessAnthropicService(AnthropicService):
+                     if self.spend is not None:
+                         # 送る前に、この要求の最大の費用を取り置く（上限に達するなら送らない）
+                         spent = await self.spend.reserve(model, bound)
++                    receive_progress = getattr(spent, "receive_progress", None)
+                     async with client.stream("POST", "https://api.anthropic.com/v1/messages",
+                                              headers=headers, json=payload) as response:
+                         if response.status_code != 200 and spent is not None:
+@@ -173,6 +174,8 @@ class HarnessAnthropicService(AnthropicService):
+                             if kind == "message_start":
+                                 message = event.get("message")
+                                 _merge_usage(usage, message.get("usage") if isinstance(message, dict) else None)
++                                if receive_progress and usage:
++                                    receive_progress(usage=usage)
+                             if kind == "error":
+                                 return await finish(failure("E_AI_PARSE", "AI応答の途中でエラーが発生しました。再試行してください"))
+                             if kind in {"content_block_delta", "message_delta"}:
+@@ -183,11 +186,15 @@ class HarnessAnthropicService(AnthropicService):
+                                     if not isinstance(delta.get("text"), str):
+                                         return await finish(failure("E_AI_PARSE"))
+                                     chunks.append(delta["text"])
++                                    if receive_progress and delta["text"]:
++                                        receive_progress(raw=delta["text"])
+                                 elif kind == "message_delta":
+                                     stop_reason = delta.get("stop_reason")
+                                     _merge_usage(usage, event.get("usage"))
+                                     usage_final = isinstance(event.get("usage"), dict) and (
+                                         "output_tokens" in event["usage"])
++                                    if receive_progress and usage:
++                                        receive_progress(usage=usage)
+                             elif kind == "message_stop":
+                                 message_complete = True
+                     # 1 要求ごとの使用量と所要時間を残す（費用の記録と上限は ai_spend）
+diff --git a/backend/src/services/harness_v2/question_flow.py b/backend/src/services/harness_v2/question_flow.py
+index cff042408829187b3bca89a59971c166e1658f94..98b02940ce9eb5e5ebff39ea567135c3437a61e7 100644
+--- a/backend/src/services/harness_v2/question_flow.py
++++ b/backend/src/services/harness_v2/question_flow.py
+@@ -38,6 +38,12 @@ class _ReservedAttempt(ai_roles._Attempt):
+     def __init__(self, ledger, model, bound):
+         super().__init__(ledger, model)
+         self.bound = bound
++        self.partial_usage = None
++
++    def receive_progress(self, *, raw=None, usage=None):
++        if usage:
++            self.partial_usage = dict(usage)
++        self.ledger.attempt_progress(self, raw, usage)
+
+     def receive_raw(self, raw, result=None):
+         if trace := getattr(self, "trace", None):
+@@ -64,6 +70,7 @@ class _ReservedAttempt(ai_roles._Attempt):
+     async def unknown(self):
+         if not self.closed:
+             await super().unknown()
++            self.ledger.last_usage["使用量"] = self.partial_usage
+             self.ledger.reserved -= self.bound
+             self.ledger.uncertain += self.bound
+             self.ledger._wake_reservations()
+@@ -111,6 +118,9 @@ class QuestionLedger(ai_roles.AiLedger):
+     def attempt_closed(self, attempt, state):
+         pass
+
++    def attempt_progress(self, attempt, raw, usage):
++        pass
++
+     def summary(self):
+         return {
+             **super().summary(),
+diff --git a/backend/tests/test_harness_v2_pre11_resume.py b/backend/tests/test_harness_v2_pre11_resume.py
+index 0556ee4c084b08983415cc8a8fce18e3b951f904..20c633014c3b2e9e62aa282fc1a1a30f7c48566d 100644
+--- a/backend/tests/test_harness_v2_pre11_resume.py
++++ b/backend/tests/test_harness_v2_pre11_resume.py
+@@ -9,6 +9,7 @@ from decimal import Decimal
+ from pathlib import Path
+ from types import SimpleNamespace
+
++import httpx
+ import pytest
+ from PIL import Image
+
+@@ -271,6 +272,63 @@ def test_finished_receipt_survives_a_stop_before_stage_publication(
+     assert Decimal(pipeline.read_json(budget_file)["実額の米ドル"]) == paid
+
+
++@pytest.mark.parametrize("save_partial", [True, False], ids=["partial-text", "reserved-at-stop"])
++def test_uncertain_send_is_not_repeated_on_restart(intake_command, fake_http, monkeypatch, save_partial):
++    step, args = intake_command
++    raw = '{"ありえない":['
++    budget_file = args.out / "費用台帳.json"
++
++    class InterruptedStream(httpx.AsyncByteStream):
++        async def __aiter__(self):
++            events = (
++                {"type": "message_start", "message": {"usage": {"input_tokens": 100}}},
++                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": raw[:5]}},
++                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": raw[5:]}},
++            )
++            for event in events:
++                yield f"data: {json.dumps(event)}\n\n".encode()
++            raise InterruptedStage
++
++    async def partial(payload):
++        return httpx.Response(200, stream=InterruptedStream())
++
++    fake_http.handler = partial
++    with monkeypatch.context() as scope:
++        if not save_partial:
++            # 強制終了で、送信前の記録しか残らなかった状態を再現する。
++            from src.services.harness_v2.question_flow import _ReservedAttempt
++
++            async def hard_stop(self):
++                raise InterruptedStage
++
++            scope.setattr(_ReservedAttempt, "unknown", hard_stop)
++        with pytest.raises(InterruptedStage):
++            step(args)
++
++    budget = pipeline.read_json(budget_file)
++    reserved = Decimal(budget["実額不明分の予約額"]) + Decimal(budget["予約中の米ドル"])
++    assert reserved > 0 and args.cap_usd > reserved * 2
++    assert len(fake_http.requests) == 1 and not (args.out / "S0.json").exists()
++
++    async def valid(payload):
++        return stream_reply('{"ありえない": []}')
++
++    fake_http.handler = valid
++    step(args)
++    step(args)
++    saved = pipeline.read_json(args.out / "S0.json")
++    [receipt] = saved["質問の記録"]
++    [attempt] = receipt["試行"]
++    assert attempt["試行"] == 1 and not attempt["成功"]
++    assert attempt["原文"] == raw
++    assert attempt["使用量"] == {"input_tokens": 100}
++    assert attempt["理由"] == "E_AI_INTERRUPTED"
++    assert len(fake_http.requests) == 1
++    budget = pipeline.read_json(budget_file)
++    assert Decimal(budget["実額不明分の予約額"]) == reserved
++    assert Decimal(budget["実額の米ドル"]) == Decimal(budget["予約中の米ドル"]) == 0
++
++
+ @pytest.fixture
+ def overlap(fake_http):
+     observed = SimpleNamespace(in_flight=0, peak=0, returned=[])
