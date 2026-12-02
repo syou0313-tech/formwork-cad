@@ -1,0 +1,335 @@
+"""監査 T-V2-C10-A の退行を防ぐ。"""
+
+from datetime import datetime, timedelta, timezone
+
+from src.services.harness_v2 import gates, s10_stage
+
+from test_harness_v2_c10_stage import inquiry, record, run
+
+
+NOW = datetime(2026, 12, 2, tzinfo=timezone.utc)
+ANSWER = {"値": 130, "単位": "mm", "答えた人": "検証者"}
+SCOPE = {"まとめる範囲": "共通の寸法"}
+
+
+def verified(book, number, value):
+    return {**book[number], "値": value, "状態": "確定", "確かめ": "通った"}
+
+
+def test_one_answer_closes_a_shared_bundle_but_different_recommendation_stays_separate():
+    rows = [record(name, question=name) for name in ("a", "b", "c")]
+    questions = [inquiry("a", "共通寸法", **SCOPE), inquiry("b", "共通寸法", **SCOPE),
+                 inquiry("c", "共通寸法", 推奨=200, **SCOPE)]
+    first = run(rows, questions)
+    bundle = next(q for q in first["questions"] if "項目" in q)
+    assert bundle["推奨"] == 100
+    assert first["答えの入口"]["I1"]["件数"] == 2
+
+    def replay(plan, _, answer, book):
+        return {"records": [verified(book, n, answer["値"]) for n in plan["値"]["差し替える記録"]]}
+
+    result = run(rows, questions, answers={bundle["番号"]: ANSWER}, replay=replay, now=NOW)
+    assert result["答えで閉じた問い"] == ["a", "b"]
+    assert [q["番号"] for q in result["questions"]] == ["c"]
+    different_places = run(rows[:2], [inquiry(n, "寸法", page="P1") for n in ("a", "b")])
+    assert different_places["答えの入口"]["I1"]["件数"] == 2
+
+
+def test_evidence_and_other_unanswered_input_are_rechecks_not_predicted_closures():
+    rows = [record("a", "S2", question="a"), record("b", question="b"),
+            record("sum", refs=["a", "b"], question="sum")]
+    questions = [inquiry("a", "a", stage="S2"), inquiry("b", "b"),
+                 inquiry("sum", "sum", 答えで決まる=True),
+                 inquiry("evidence", "根拠のみ", 頼った値=["a"])]
+    first = next(q for q in run(rows, questions)["questions"] if q["番号"] == "a")
+    assert first["後ろの問いの件数"] == 0
+    assert first["後ろの問いの候補"] == ["evidence", "sum"]
+    # 途中の導出行を介しても別の未回答入力が残る。
+    bridge = record("bridge", refs=["a", "b"])
+    via_bridge = [*rows[:2], bridge, {**rows[-1], "頼った値": ["bridge"]}]
+    first = next(q for q in run(via_bridge, questions)["questions"] if q["番号"] == "a")
+    assert first["後ろの問いの件数"] == 0
+    assert "sum" in first["後ろの問いの候補"]
+
+
+def test_input_validation_and_receipt_survive_a_second_run():
+    rows = [record("a", question="a")]
+    questions = [inquiry("a", "a", 受ける形={"単位": "mm"})]
+    calls = []
+
+    def replay(_, __, answer, book):
+        calls.append(answer)
+        return {"records": [verified(book, "a", answer["値"])]}
+
+    rejected = run(rows, questions, answers={"a": {**ANSWER, "単位": "kg"}}, replay=replay, now=NOW)
+    assert not rejected["人の答え"]
+    assert not calls
+    result = run(rows, questions, answers={"a": ANSWER}, replay=replay, now=NOW)
+    receipt = result["答えの記録"]["a"]
+    assert receipt["答えた人"] == "検証者"
+    assert receipt["時刻"] == NOW.isoformat()
+    assert receipt["元の候補"] == [100, 200]
+    resumed = run(rows, questions, previous_result=result)
+    assert resumed["questions"] == []
+    assert resumed["値の記録"] == result["値の記録"]
+    assert len(calls) == 1
+    renewed = run([record("a", question="a", value=200)], questions, previous_result=result)
+    assert [q["番号"] for q in renewed["questions"]] == ["a"]
+
+
+def test_management_answer_on_next_run_routes_to_original_step_and_requires_reason():
+    rows = [{**record("a", question="a"), "手": "4-1"}]
+    questions = [inquiry("a", "a")]
+    first = run(rows, questions, answers={"a": ANSWER}, now=NOW, replay=lambda *_: {
+        "questions": [inquiry("new", "a", 対象の記録=["a"])]
+    })
+    (admin,) = first["questions"]
+    number = admin["番号"]
+    invalid = run(rows, questions, previous_result=first, answers={number: {"選んだ": "直す"}})
+    assert invalid["questions"][0]["番号"] == number
+    assert invalid["questions"][0]["受けなかった答え"]
+    invoked = []
+
+    def repair(route, answer):
+        invoked.append((route["段"], route["手"], answer["理由"]))
+        return {"records": [{**rows[0], "状態": "確定", "確かめ": "通った"}]}
+
+    fixed = run(rows, questions, previous_result=first,
+                answers={number: {"選んだ": "直す", "理由": "寸法の読み方を直す"}}, repair=repair)
+    assert invoked == [("S4", "4-1", "寸法の読み方を直す")]
+    assert number in fixed["答えで閉じた問い"]
+    assert all(q["番号"] != number for q in fixed["questions"])
+    resumed = run(rows, questions, previous_result=fixed)
+    assert resumed["questions"] == []
+    assert resumed["値の記録"][0]["状態"] == "確定"
+
+
+def test_notice_due_date_belongs_to_each_item_and_needs_delivery_acknowledgment():
+    rows = [record("a", question="a"), record("b", question="b")]
+    questions = [inquiry(n, "共通寸法", **SCOPE) for n in ("a", "b")]
+    options = dict(now=NOW, opened_at={"a": NOW - timedelta(hours=8), "b": NOW},
+                   time_settings={"REMIND_AFTER": timedelta(hours=1), "ESCALATE_AFTER": timedelta(hours=4)})
+    first = run(rows, questions, **options)
+    assert [notice["問いの番号"] for notice in first["知らせ"]] == ["a"]
+    assert first["知らせの履歴"] == []
+    sent = run(rows, questions, **options, notify=lambda _: True)
+    assert sent["知らせの履歴"] == [("a", "管理に上げる")]
+    assert run(rows, questions, **options, sent_notices=sent["知らせの履歴"])["知らせ"] == []
+
+
+def test_foundation_hold_excludes_same_figure_and_dependents_from_quantity_handoff():
+    rows = [record("scale", "S2", question="q", value={"図": "f1"}),
+            record("beam", state="確定", value={"図": "f1"}),
+            record("span", state="確定", refs=["beam"]),
+            record("independent", state="確定", value={"図": "f2"})]
+    result = run(rows, [inquiry("q", "縮尺", stage="S2", 手="2-12", 図="f1")])
+    assert set(result["図の保留"][0]["頼った値"]) == {"scale", "beam", "span"}
+    assert result["数量への記録の番号"] == ["independent"]
+    assert result["gate"]["確定した件数"]["件数"] == 1
+
+
+def test_conflicts_and_malformed_dependencies_preserve_original_rows():
+    first = record("x")
+    second = {**first, "値": 150}
+    malformed = {**record("y"), "頼った値": [7]}
+    anonymous = {"値": "残す"}
+    result = run([first, first.copy(), second, malformed, anonymous])
+    problems = result["値の記録の問題"]
+    assert [p["元の記録"] for p in problems] == [[first, second], [malformed], [anonymous]]
+    assert [r["状態"] for r in result["値の記録"]] == ["不明", "不明"]
+
+
+def test_verified_replacement_is_used_and_keeps_prior_value():
+    original = record("a", value=100)
+    replacement = {**original, "値": 130, "状態": "確定", "確かめ": "通った",
+                   "差し替え": {"前の値": 100, "時刻": NOW.isoformat()}}
+    result = s10_stage.run_stage({}, {}, {"records": [original]}, {}, {}, {}, {},
+                                 {"差し替えた記録": [replacement]}, reviewer=lambda _: {"ありえない": []})
+    assert result["値の記録"] == [replacement]
+    assert result["値の記録の問題"] == []
+
+
+def test_exit_counts_unquestioned_provisional_rows_and_retains_prior_stop():
+    rows = [record("a", state="確定", question="q"), record("b")]
+    result = run(rows, [inquiry("q", "a")])
+    assert result["gate"]["全部"] == 2
+    assert result["gate"]["仮"] == 1
+
+    gate = {"門": gates.STOP, "上流がずれる原因": [["縮尺", 1]], "原因の記録": ["scale"]}
+    saved = record("S2-gate", "S2", value=gate, refs=["scale"])
+    stopped = s10_stage.run_stage({"gate": gate, "records": [saved, record("scale", "S2")]},
+                                   {}, {}, {}, {}, {}, {}, {}, reviewer=lambda _: {"ありえない": []})
+    assert stopped["gate"]["門"] == gates.STOP
+    assert stopped["gate"]["管理の問い"]["頼った値"]
+    assert "S2" in stopped["gate"]["管理の問い"]["止める範囲"]
+
+
+def test_review_can_check_individual_dimension_against_linked_record_and_request_repair():
+    source = {**record("section", "S3", state="確定", value={"幅_mm": 200}), "手": "3-3"}
+    beam = record("beam", "S5", state="確定", refs=["section"], value={"幅_mm": 230})
+    invoked = []
+
+    def judge(request):
+        assert any(r["番号"] == "beam" and r["数字"]["幅_mm"] == 230 for r in request["表"])
+        return {"ありえない": [{"行": "beam", "数字": "230", "合わない相手": "section:幅_mm", "理由": "幅の差"}]}
+
+    result = run([source, beam], reviewer=judge, repair=lambda route, _: invoked.append(route))
+    assert result["手ごとの記録"]["10-門"][0]["値"]["結果"] == "食い違う"
+    assert invoked[0]["段"] == "S3"
+    assert invoked[0]["手"] == "3-3"
+
+
+def test_provisional_report_handoff_has_measurement_reference_and_cover_notice():
+    result = run([record("a")])
+    handoff = result["帳票の付録"]["人への質問"]
+    assert handoff["門の記録"] == "S10-gate"
+    assert handoff["仮・不明・手拾いの記録"] == ["a"]
+    assert handoff["表紙"] == "仮 1 件・確定していない"
+    assert handoff["確定帳票にできる"] is False
+    assert result["帳票の段別測定"][-1]["測定"] == result["gate"]
+
+
+def test_replayed_answers_keep_new_downstream_questions_on_next_run():
+    rows = [record("a", "S2", question="a"), record("b", refs=["a"])]
+    questions = [inquiry("a", "a", stage="S2")]
+    new_question = inquiry("later", "b", 対象の記録=["b"])
+    answered = run(rows, questions, answers={"a": ANSWER}, now=NOW, replay=lambda _, __, ans, book: {
+        "records": [verified(book, "a", ans["値"])], "questions": [new_question],
+    })
+    assert [q["番号"] for q in answered["questions"]] == ["later"]
+    resumed = run(rows, questions, previous_result=answered)
+    assert [q["番号"] for q in resumed["questions"]] == ["later"]
+    assert resumed["手ごとの記録"]["10-2"]
+    saved_numbers = {row["番号"] for row in resumed["records"]}
+    assert any(n.endswith("-before-answer") for n in saved_numbers)
+
+
+def test_escalation_keeps_foundation_hold_after_management_approves_deferring_it():
+    rows = [record("scale", "S2", question="q", value={"図": "f"}),
+            record("beam", state="確定", value={"図": "f"})]
+    questions = [inquiry("q", "縮尺", stage="S2", 手="2-12", 図="f")]
+    repeated = inquiry("again", "縮尺", stage="S2", 手="2-12", 図="f", 対象の記録=["scale"])
+    first = run(rows, questions, answers={"q": ANSWER},
+                replay=lambda *_: {"questions": [repeated]})
+    assert first["図の保留"][0]["図"] == ["f"]
+    admin = first["questions"][0]["番号"]
+    deferred = run(rows, questions, previous_result=first,
+                   answers={admin: {"選んだ": "このままでよい", "理由": "資料の確認待ち"}})
+    assert deferred["数量への記録の番号"] == []
+    assert deferred["帳票の付録"]["人への質問"]["保留した図"] == ["f"]
+
+
+def test_dependent_answers_remain_closed_in_the_same_application_order():
+    rows = [record("a", "S2", question="a"), record("b", refs=["a"], question="b")]
+    questions = [inquiry("a", "a", stage="S2"), inquiry("b", "b")]
+
+    def replay(plan, question, answer, book):
+        return {"records": [verified(book, n, answer["値"]) for n in plan["値"]["差し替える記録"]]}
+
+    first = run(rows, questions, answers={"a": ANSWER, "b": {**ANSWER, "値": 200}}, replay=replay, now=NOW)
+    assert first["答えで閉じた問い"] == ["a", "b"]
+    resumed = run(rows, questions, previous_result=first)
+    assert resumed["答えで閉じた問い"] == ["a", "b"]
+    assert resumed["値の記録"] == first["値の記録"]
+
+
+def test_an_answer_does_not_close_an_independent_question_about_the_same_record():
+    rows = [record("a", question="q1")]
+    questions = [inquiry("q1", "幅"), inquiry("q2", "高さ", 対象の記録=["a"])]
+    result = run(rows, questions, answers={"q1": ANSWER},
+                 replay=lambda _, __, ans, book: {"records": [verified(book, "a", ans["値"])]})
+    assert result["答えで閉じた問い"] == ["q1"]
+    assert [q["番号"] for q in result["questions"]] == ["q2"]
+
+
+def test_fresh_downstream_question_does_not_inherit_answered_bundle_items():
+    rows = [record("a", question="a"), record("b", question="b"), record("next", refs=["a", "b"])]
+    questions = [inquiry(n, "共通寸法", **SCOPE) for n in ("a", "b")]
+    bundle = run(rows, questions)["questions"][0]["番号"]
+    result = run(rows, questions, answers={bundle: ANSWER}, replay=lambda _, __, ans, book: {
+        "records": [verified(book, n, ans["値"]) for n in ("a", "b")],
+        "questions": [inquiry("next", "別の寸法", 対象の記録=["next"])],
+    })
+    assert [q["番号"] for q in s10_stage._items(result["questions"])] == ["next"]
+
+
+def test_saved_issue_time_and_delivered_notice_are_reused_on_the_next_measurement():
+    rows = [record("a", question="a")]
+    questions = [inquiry("a", "長さ")]
+    settings = {"REMIND_AFTER": timedelta(hours=1), "ESCALATE_AFTER": timedelta(hours=4)}
+    first = run(rows, questions, now=NOW, opened_at={"a": NOW}, time_settings=settings)
+    assert first["問いの発行時刻"] == {"a": NOW.isoformat()}
+    second = run(rows, questions, previous_result=first, time_settings=settings,
+                 now=NOW + timedelta(hours=1), notify=lambda _: True)
+    assert [notice["問いの番号"] for notice in second["知らせ"]] == ["a"]
+    third = run(rows, questions, previous_result=second, time_settings=settings, now=NOW + timedelta(hours=2))
+    assert third["知らせ"] == []
+    assert third["知らせの履歴"] == [("a", "積算者に知らせる")]
+
+
+def test_manual_pick_keeps_proof_and_exposes_an_incomplete_one():
+    from src.services.harness_v2 import s0_intake
+
+    proof = {key: f"合成の根拠 {key}" for key in s0_intake.HAND_PICK_PROOF}
+    complete = {**record("manual", state="手拾い"), "手拾いの証明": proof}
+    incomplete = {**record("incomplete", state="手拾い"), "手拾いの証明": {"手": "6-9"}}
+    result = run([complete, incomplete], [])
+    assert result["gate"]["手拾い"] == 2
+    assert next(r for r in result["値の記録"] if r["番号"] == "manual")["手拾いの証明"] == proof
+    assert any(q["入力の型"] == "I7" and q["対象の記録"] == ["incomplete"] for q in result["questions"])
+
+
+def test_shelf_is_carried_without_counting_a_provisional_read_as_quantity():
+    shelf = {**record("shelf"), "仮置き": {"行き先": "未定", "使う段の手": "11-1", "最初の読み": {"幅_mm": 100}}}
+    result = s10_stage.run_stage({"棚": [shelf]}, {}, {}, {}, {}, {}, {}, {}, reviewer=lambda _: {"ありえない": []})
+    assert result["棚"] == [shelf]
+    assert "shelf" not in result["数量への記録の番号"]
+
+
+def test_stop_with_no_cause_record_stays_a_question_and_does_not_block():
+    result = s10_stage.run_stage({"gate": {"門": gates.STOP, "上流がずれる原因": [["縮尺", 1]]}},
+                                 {}, {}, {}, {}, {}, {}, {}, reviewer=lambda _: {"ありえない": []})
+    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert any(q["入力の型"] == "I6" for q in result["questions"])
+
+
+def test_question_recovers_its_input_form_and_native_paper_location():
+    row = record("length", "S2", question="q")
+    row["根拠の位置"]["紙の上の位置"] = {"bbox_pt": [10, 20, 30, 40]}
+    question = {"番号": "q", "段": "S2", "手": "2-4", "状態": "開いている", "対象": "寸法"}
+    result = s10_stage.run_stage({"records": [row], "questions": [question]}, {}, {}, {}, {}, {}, {}, {},
+                                 reviewer=lambda _: {"ありえない": []})
+    visible, = result["questions"]
+    assert visible["入力の型"] == "I1"
+    assert visible["見せる図"][0]["bbox_紙pt"] == [10, 20, 30, 40]
+
+
+def test_native_check_answer_updates_the_original_contact_in_the_normal_entry(tmp_path):
+    from src.services.harness_v2 import pipeline
+    from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI
+    from test_harness_v2_c9_stage import EDGE, inputs
+
+    upstream = inputs(edges=({**EDGE, "接する物": "不明"},))
+    original = {"source_sha256": "synthetic", "pages": []}
+    before = {name: {"records": [], "questions": [], **part} for name, part in zip(pipeline.STAGES, [{}, {}, *upstream])}
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        checks = pipeline._execute("S9", original, b"", None, None, before, ai, {}, None, tmp_path)
+    before["S9"] = checks
+    question = next(q for q in checks["questions"] if q.get("辺の元記録") == "floor")
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        corrected = pipeline._execute("S10", original, b"", None, None, before, ai,
+                                      {question["番号"]: {"選んだ": "小口"}}, None, tmp_path)
+    updated = next(r for r in corrected["値の記録"] if r["番号"] == "floor")
+    assert updated["辺ごとの接する物"][0]["接する物"] == "小口"
+    assert question["番号"] in corrected["答えで閉じた問い"]
+    assert {item["指示文"]["型"] for item in ai.receipts.values()} == {"Q12"}
+
+
+def test_grid_spacing_rejects_a_non_millimetre_answer_before_native_adaptation():
+    import pytest
+    from src.services.harness_v2 import s10_inputs
+
+    question = {"入力の型": "I1", "手": "2-4"}
+    with pytest.raises(ValueError, match="単位"):
+        s10_inputs.validate_answer(question, {"値": 1000, "単位": "m"})
+    s10_inputs.validate_answer(question, {"寸法_mm": 1000, "単位": "mm"})

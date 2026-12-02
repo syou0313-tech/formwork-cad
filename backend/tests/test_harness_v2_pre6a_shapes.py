@@ -479,7 +479,6 @@ def test_confirmed_human_outline_retains_old_edges_as_history_for_checks():
 
 
 def test_approved_beam_end_note_is_used_only_on_the_matched_face():
-    from src.services.harness_v2 import s7_stage
     from test_harness_v2_c7_stage import beam, run, review_ok
 
     job = shape_job()

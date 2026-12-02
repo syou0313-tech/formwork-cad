@@ -51,3 +51,72 @@ def reread_dependents(before, changes, affected, run):
             remaining.difference_update(scoped)
         history[stage] = overlay(saved, overrides)
     return list(refreshed.values()) if not remaining else None
+
+
+def _items(questions):
+    for q in questions:
+        children = q.get("項目") or q.get("問いの項目")
+        if children:
+            yield from _items(children)
+        else:
+            yield q
+
+
+def _answer_questions(questions, scope, roots, changed, initial):
+    found = []
+    for item in _items(questions):
+        number = item.get("番号")
+        if item.get("状態") in ("閉じた", "確認済み・値は保留"):
+            continue
+        targets = set(item.get("差し替える記録") or item.get("対象の記録") or ())
+        direct = {n for n, row in changed.items() if number in (
+            row.get("問いの番号"), row.get("項目の問いの番号"),
+        )}
+        monitored = (targets | direct) & scope
+        if number in initial and not monitored:
+            monitored = roots
+        if monitored:
+            found.append({**item, "対象の記録": sorted(monitored)})
+    return found
+
+
+def apply_question(before, plan, question, response, book, run, adapt):
+    """元の答えの受け口を通し、確かめた原因と依存先の記録を返す。"""
+    value = plan["値"]
+    roots = set(value["差し替える記録"])
+    scope = roots | set(value["流し直す順"])
+    origins = defaultdict(dict)
+    for item in question.get("項目", [question]):
+        stage = item["段"]
+        if stage not in before:
+            return None
+        origins[stage][item["番号"]] = adapt(item, response)
+    prior_responses = defaultdict(dict)
+    for record in book.values():
+        correction = record.get("差し替え") or {}
+        for saved in correction.get("人への問い", ()):
+            prior_responses[saved["段"]][saved["番号"]] = adapt(saved, correction["答え"])
+    history, changes, questions = {}, {}, []
+    overrides = {n: r for n, r in book.items() if r.get("差し替え") or n in roots}
+    first = min(origins, key=lambda name: int(name[1:]))
+    for stage, saved in before.items():
+        original = {row["番号"]: row for row in saved["records"]}
+        to_check = scope & original.keys()
+        submitted = origins.get(stage, {})
+        active = overlay(saved, overrides) if overrides and (original.keys() & overrides.keys()) else saved
+        if submitted or (to_check and int(stage[1:]) >= int(first[1:])):
+            stage_answers = {**saved.get("人の答え", {}), **prior_responses[stage], **submitted}
+            result = run(stage, history, active, stage_answers)
+            if result is None:
+                return None
+            updates = {row["番号"]: row for row in [*result["records"], *result.get("差し替えた記録", ())]
+                       if row["番号"] in scope}
+            questions.extend(_answer_questions(result.get("questions", ()), scope, roots, updates, submitted))
+            known = {row["番号"] for row in updates.values()}
+            if to_check - known:
+                return None
+            changes.update(updates)
+            overrides.update(updates)
+            active = overlay(active, overrides)
+        history[stage] = active
+    return {"records": list(changes.values()), "questions": questions}
