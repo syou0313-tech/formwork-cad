@@ -437,10 +437,12 @@ def test_contact_inventory_certifies_only_full_faces_for_verification():
     complete = member("complete", contacts)
     partial = member("partial", contacts[:-1])
     openings = member("with-opening", contacts, 開口の記録=["opening"])
-    assert stage._contact_inventory([complete, partial, openings], {"地盤"}) == [True, False, True]
+    unclassified = member("unclassified", [{**contacts[0], "接する物": "不明"}, *contacts[1:]])
+    assert stage._contact_inventory([complete, partial, openings, unclassified], {"地盤"}) == [True, False, True, False]
     assert complete["値"]["辺の一覧を確認"] is True
     assert partial["値"]["辺の一覧を確認"] is False
     assert openings["値"]["辺の一覧を確認"] is False
+    assert unclassified["値"]["辺の一覧を確認"] is True
 
 
 def test_dimension_evidence_carries_native_plan_scope():

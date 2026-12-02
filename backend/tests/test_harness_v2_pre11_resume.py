@@ -164,6 +164,40 @@ def test_pipeline_reenters_intake_for_an_unreadable_file_replacement(tmp_path, f
     assert truth["source_sha256"] == hashlib.sha256(replacement.read_bytes()).hexdigest()
 
 
+def test_s10_file_answer_reenters_intake_and_carries_the_result_into_later_stages(tmp_path):
+    original = tmp_path / "broken.pdf"
+    replacement = tmp_path / "replacement.pdf"
+    original.write_bytes(b"%PDF-1.4 broken")
+    replacement.write_bytes(_pdf(_plan_page))
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", original, None, out)
+    pipeline.run_stage("S10", original, None, out)
+    before = pipeline.read_json(out / "S10.json")
+    question = next(q for q in before["questions"] if q.get("入力の型") == "I5")
+    number = question["番号"]
+
+    pipeline.run_stage("S10", original, None, out, answers={number: {"差し替え": str(original)}})
+    rejected = pipeline.read_json(out / "S10.json")
+    assert any(q["番号"] == number for q in rejected["questions"])
+    assert not (out / "S1.json").exists()
+
+    pipeline.run_stage("S10", original, None, out, answers={number: {
+        "差し替え": str(replacement), "答えた人": "検証者",
+    }})
+    after = pipeline.read_json(out / "S10.json")
+    intake = pipeline.read_json(out / "S0.json")
+    assert number in after["答えで閉じた問い"]
+    assert all(q["番号"] != number for q in after["questions"])
+    assert after["答えの記録"][number]["答えた人"] == "検証者"
+    assert pipeline.read_json(out / "S1.json")["上流の版"] == pipeline.stage_versions({"S0": intake})
+    assert any(r["値"].get("差し替えの指紋") == hashlib.sha256(replacement.read_bytes()).hexdigest()
+               for r in intake["records"] if isinstance(r["値"], dict))
+    pipeline.run_stage("S10", original, None, out)
+    reopened = pipeline.read_json(out / "S10.json")
+    assert reopened["答えの記録"][number] == after["答えの記録"][number]
+
+
 class InterruptedStage(BaseException):
     """受付の結果を公表する直前に実行が止まった場合を作る。"""
 
