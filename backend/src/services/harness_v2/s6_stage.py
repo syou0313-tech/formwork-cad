@@ -1216,119 +1216,141 @@ def _joinery_checks(entry, occurrences, counts):
     return ready, conflicts
 
 
-def _door_ledger(table, marks, walls, meanings, judge, answers):
+def _door_ledger(table, marks, walls, meanings, judge, answers, *, parts=None):
     """同じ記号について、表の一行、伏図の個数、壁の位置を結ぶ。"""
+    entries_by_code, marks_by_code = defaultdict(list), defaultdict(list)
+    for entry in table:
+        entries_by_code[entry["記号"]].append(entry)
+    for mark in marks:
+        marks_by_code[mark["記号"]].append(mark)
     rows, questions, additions, count_checks = [], [], [], []
-    matches = details.joinery_counts(table, marks)
-    for i, (code, counts) in enumerate(matches.items(), 1):
+    for i, (code, counts) in enumerate(details.joinery_counts(table, marks).items(), 1):
         number = f"S6-joinery-{i}"
-        entries = [entry for entry in table if entry["記号"] == code]
-        occurrences = [mark for mark in marks if mark["記号"] == code]
-        chosen = entries[0] if len(entries) == 1 else {"記号": code}
-        crop = chosen.get("切り出し") or {}
-        mark = occurrences[0] if occurrences else {}
-        job = mark.get("図の情報") or {"頁": crop.get("頁")}
-        paper = crop.get("bbox_紙pt") or mark.get("bbox_紙pt")
-        kind, prefix = details.joinery_kind(chosen, meanings)
-        trace, answer = [], None
-        wall_crop = next((o["壁の切り出し"] for o in occurrences if o.get("壁の切り出し")), None)
-        if not kind and len(entries) == 1:
-            answer, trace = details.ask_joinery(number, chosen, wall_crop, counts, judge)
-            kind = answer["種類"] if answer and answer["種類"] != "不明" else None
-        ready, conflicts = _joinery_checks(chosen, occurrences, counts)
-        ready = len(entries) == 1 and ready
-        q = None
-        human_kind = False
-        old = None
-        if not (ready and kind) or answer or chosen.get("AI の試行"):
-            step = "6-8b" if ready else "6-8a"
-            reason = "建具の種類を人が確かめる" if ready else "建具表の内法か、平面図の個数が一致しない"
-            if not entries and kind == "窓" and not mark.get("仮の高さの根拠"):
-                reason = "建具表と、窓の仮の高さを示す根拠付きの既定がない"
-            kinds = ai_roles.spec("Q14")["choices"][:-1]
-            proposed = list(dict.fromkeys(
-                choice for choice in (answer or {}).get("読み方の候補", ()) if choice in kinds
-            ))
-            options = [*proposed, "どれでもない（種類を打ち込む）"] if proposed else kinds
-            q = _question(number, step, job, "建具表と平面図の記号を確かめてください", reason,
-                          form="I3", options=options, paper=paper)
-            q["建具表の根拠"] = chosen
-            q["種類の候補"] = answer
-            response = answers.get(q["番号"])
-            selection = (response or {}).get("選んだ") if isinstance(response, dict) else None
-            if selection == "どれでもない（種類を打ち込む）":
-                selection = response.get("文字")
-            if not ready and len(entries) == 1 and isinstance(response, dict):
-                original = response.get("根拠")
-                raw = {name: response.get(name) for name in ("幅", "高さ", "個数")}
-                corrected = {name: details.joinery_number(text, count=name == "個数")
-                             for name, text in raw.items() if isinstance(text, str)}
-                written_height = details.joinery_number(chosen.get("高さの原文") or "")
-                section_heights = {o["断面の高さ_mm"] for o in occurrences
-                                   if tables._positive_number(o.get("断面の高さ_mm"))}
-                height_matches = (corrected.get("高さ") is not None and (
-                    corrected["高さ"] == written_height
-                    or len(section_heights) == 1 and corrected["高さ"] in section_heights))
-                if isinstance(raw["高さ"], str) and not height_matches:
-                    q["高さの原文"] = chosen.get("高さの原文")
-                    q["断面の高さの候補_mm"] = sorted(section_heights)
-                if (height_matches and isinstance(original, dict) and original.get("頁") == crop.get("頁")
-                        and original.get("bbox_紙pt") == crop.get("bbox_紙pt")
-                        and original.get("記録") in chosen.get("頼った値", ())
-                        and all(tables._positive_number(corrected.get(k)) for k in raw)
-                        and corrected["個数"] == counts[0]):
-                    old = chosen
-                    chosen = {**chosen, "幅_mm": corrected["幅"], "高さ_mm": corrected["高さ"],
-                              "個数": counts[0], **{f"{k}の原文": v for k, v in raw.items()}}
-                    counts = details.joinery_counts([chosen], occurrences)[code]
-                    ready, conflicts = _joinery_checks(chosen, occurrences, counts)
-            if conflicts:
-                q["内法の食い違い"] = conflicts
-            if not ready:
-                q.setdefault("受ける形", {}).update({"幅": "建具表の原文", "高さ": "建具表の原文",
-                                   "個数": "建具表の原文", "根拠": "頁、升目の位置、記録番号"})
-            if ready and selection in kinds:
-                kind = selection
-                human_kind = True
-                q.update({"状態": "閉じた", "答え": response})
-            questions.append(q)
-            if prefix and kind and (answer or q["状態"] == "閉じた"):
-                additions.append({"種類": "建具", "言い回し": prefix, "意味": kind,
-                                  "状態": "確定" if q["状態"] == "閉じた" else "仮", "根拠の記録": number})
-        cell_trials = chosen.get("AI の試行", ())
-        dimensions_confirmed = bool(ready and (not cell_trials or human_kind))
-        kind_confirmed = bool(kind and (not answer or human_kind))
-        confirmed = dimensions_confirmed and kind_confirmed
-        value = {
-            **chosen, "種類": kind, "平面図の個数": counts[0], "建具表の個数": counts[1],
-            "内法と個数の状態": "確定" if dimensions_confirmed else "仮",
-            "内法の食い違い": conflicts,
-            "種類の状態": "確定" if kind_confirmed else "仮" if kind else "不明",
-            "寸法の候補": [{k: e.get(k) for k in ("幅_mm", "高さ_mm", "個数", "切り出し")} for e in entries],
-            "平面図の根拠": [{k: o.get(k) for k in ("頁", "壁", "位置_mm", "bbox_紙pt")} for o in occurrences],
-        }
-        if not entries and occurrences:
-            value["伏図で測った仮の幅_mm"] = mark.get("伏図の幅_mm")
-            value["仮の高さ_mm"] = mark.get("仮の高さ_mm")
-            value["仮の高さの根拠"] = mark.get("仮の高さの根拠")
-        row = make_record(number, "6-8b" if answer else "6-8a", "建具の台帳", value,
-                          "確定" if confirmed else "仮", "人" if human_kind else "AI:Q14" if answer else
-                          chosen.get("出どころ", "リスト") if entries else "文字",
-                          "建具の内法・種類・個数を照合した" if confirmed else "建具の内法・種類・個数を確認待ち",
-                          job, paper=paper, refs=[*(o.get("壁") for o in occurrences),
-                          *(n for entry in [*entries, *occurrences] for n in entry.get("頼った値", ()))],
-                          question=q["番号"] if q else None)
-        if old:
-            row["差し替え"] = {"前の値": old, "時刻": schedules._now()}
-        count_checks.append(counts[0] == counts[1])
-        if trace:
-            _with_trace(row, trace, "Q14", bool(answer))
-        if cell_trials:
-            row["AI の試行"] = [*cell_trials, *row.get("AI の試行", ())]
-            row["AI の答え"] = [trial["答え"] for trial in row["AI の試行"]]
-        rows.append(row)
+        entries, occurrences = entries_by_code[code], marks_by_code[code]
+
+        def calculate():
+            result = _one_joinery(number, code, counts, entries, occurrences, meanings, judge, answers)
+            return result, {q["番号"] for q in result[1]}
+
+        if parts is None:
+            result, _ = calculate()
+        else:
+            refs = [n for item in (*entries, *occurrences) for n in item.get("頼った値", ()) if n in parts.records]
+            for mark in occurrences:
+                refs.extend(n for n in (mark.get("図の情報") or {}).get("頼った値", ()) if n in parts.records)
+            inputs = [{**mark, "図の情報": _geometry_inputs(mark.get("図の情報") or {})} for mark in occurrences]
+            result = parts.calculate(f"{number}:建具表:{code}", refs, [entries, inputs, counts, meanings], calculate)
+        for group, measured in zip((rows, questions, additions, count_checks), result):
+            group.extend(measured)
     return rows, questions, additions, count_checks
 
+
+def _one_joinery(number, code, counts, entries, occurrences, meanings, judge, answers):
+    rows, questions, additions, count_checks = [], [], [], []
+    chosen = entries[0] if len(entries) == 1 else {"記号": code}
+    crop = chosen.get("切り出し") or {}
+    mark = occurrences[0] if occurrences else {}
+    job = mark.get("図の情報") or {"頁": crop.get("頁")}
+    paper = crop.get("bbox_紙pt") or mark.get("bbox_紙pt")
+    kind, prefix = details.joinery_kind(chosen, meanings)
+    trace, answer = [], None
+    wall_crop = next((o["壁の切り出し"] for o in occurrences if o.get("壁の切り出し")), None)
+    if not kind and len(entries) == 1:
+        answer, trace = details.ask_joinery(number, chosen, wall_crop, counts, judge)
+        kind = answer["種類"] if answer and answer["種類"] != "不明" else None
+    ready, conflicts = _joinery_checks(chosen, occurrences, counts)
+    ready = len(entries) == 1 and ready
+    q = None
+    human_kind = False
+    old = None
+    if not (ready and kind) or answer or chosen.get("AI の試行"):
+        step = "6-8b" if ready else "6-8a"
+        reason = "建具の種類を人が確かめる" if ready else "建具表の内法か、平面図の個数が一致しない"
+        if not entries and kind == "窓" and not mark.get("仮の高さの根拠"):
+            reason = "建具表と、窓の仮の高さを示す根拠付きの既定がない"
+        kinds = ai_roles.spec("Q14")["choices"][:-1]
+        proposed = list(dict.fromkeys(
+            choice for choice in (answer or {}).get("読み方の候補", ()) if choice in kinds
+        ))
+        options = [*proposed, "どれでもない（種類を打ち込む）"] if proposed else kinds
+        q = _question(number, step, job, "建具表と平面図の記号を確かめてください", reason,
+                      form="I3", options=options, paper=paper)
+        q["建具表の根拠"] = chosen
+        q["種類の候補"] = answer
+        response = answers.get(q["番号"])
+        selection = (response or {}).get("選んだ") if isinstance(response, dict) else None
+        if selection == "どれでもない（種類を打ち込む）":
+            selection = response.get("文字")
+        if not ready and len(entries) == 1 and isinstance(response, dict):
+            original = response.get("根拠")
+            raw = {name: response.get(name) for name in ("幅", "高さ", "個数")}
+            corrected = {name: details.joinery_number(text, count=name == "個数")
+                         for name, text in raw.items() if isinstance(text, str)}
+            written_height = details.joinery_number(chosen.get("高さの原文") or "")
+            section_heights = {o["断面の高さ_mm"] for o in occurrences
+                               if tables._positive_number(o.get("断面の高さ_mm"))}
+            height_matches = (corrected.get("高さ") is not None and (
+                corrected["高さ"] == written_height
+                or len(section_heights) == 1 and corrected["高さ"] in section_heights))
+            if isinstance(raw["高さ"], str) and not height_matches:
+                q["高さの原文"] = chosen.get("高さの原文")
+                q["断面の高さの候補_mm"] = sorted(section_heights)
+            if (height_matches and isinstance(original, dict) and original.get("頁") == crop.get("頁")
+                    and original.get("bbox_紙pt") == crop.get("bbox_紙pt")
+                    and original.get("記録") in chosen.get("頼った値", ())
+                    and all(tables._positive_number(corrected.get(k)) for k in raw)
+                    and corrected["個数"] == counts[0]):
+                old = chosen
+                chosen = {**chosen, "幅_mm": corrected["幅"], "高さ_mm": corrected["高さ"],
+                          "個数": counts[0], **{f"{k}の原文": v for k, v in raw.items()}}
+                counts = details.joinery_counts([chosen], occurrences)[code]
+                ready, conflicts = _joinery_checks(chosen, occurrences, counts)
+        if conflicts:
+            q["内法の食い違い"] = conflicts
+        if not ready:
+            q.setdefault("受ける形", {}).update({"幅": "建具表の原文", "高さ": "建具表の原文",
+                               "個数": "建具表の原文", "根拠": "頁、升目の位置、記録番号"})
+        if ready and selection in kinds:
+            kind = selection
+            human_kind = True
+            q.update({"状態": "閉じた", "答え": response})
+        questions.append(q)
+        if prefix and kind and (answer or q["状態"] == "閉じた"):
+            additions.append({"種類": "建具", "言い回し": prefix, "意味": kind,
+                              "状態": "確定" if q["状態"] == "閉じた" else "仮", "根拠の記録": number})
+    cell_trials = chosen.get("AI の試行", ())
+    dimensions_confirmed = bool(ready and (not cell_trials or human_kind))
+    kind_confirmed = bool(kind and (not answer or human_kind))
+    confirmed = dimensions_confirmed and kind_confirmed
+    value = {
+        **chosen, "種類": kind, "平面図の個数": counts[0], "建具表の個数": counts[1],
+        "内法と個数の状態": "確定" if dimensions_confirmed else "仮",
+        "内法の食い違い": conflicts,
+        "種類の状態": "確定" if kind_confirmed else "仮" if kind else "不明",
+        "寸法の候補": [{k: e.get(k) for k in ("幅_mm", "高さ_mm", "個数", "切り出し")} for e in entries],
+        "平面図の根拠": [{k: o.get(k) for k in ("頁", "壁", "位置_mm", "bbox_紙pt")} for o in occurrences],
+    }
+    if not entries and occurrences:
+        value["伏図で測った仮の幅_mm"] = mark.get("伏図の幅_mm")
+        value["仮の高さ_mm"] = mark.get("仮の高さ_mm")
+        value["仮の高さの根拠"] = mark.get("仮の高さの根拠")
+    row = make_record(number, "6-8b" if answer else "6-8a", "建具の台帳", value,
+                      "確定" if confirmed else "仮", "人" if human_kind else "AI:Q14" if answer else
+                      chosen.get("出どころ", "リスト") if entries else "文字",
+                      "建具の内法・種類・個数を照合した" if confirmed else "建具の内法・種類・個数を確認待ち",
+                      job, paper=paper, refs=[*(o.get("壁") for o in occurrences),
+                      *(n for entry in [*entries, *occurrences] for n in entry.get("頼った値", ()))],
+                      question=q["番号"] if q else None)
+    if old:
+        row["差し替え"] = {"前の値": old, "時刻": schedules._now()}
+    count_checks.append(counts[0] == counts[1])
+    if trace:
+        _with_trace(row, trace, "Q14", bool(answer))
+    if cell_trials:
+        row["AI の試行"] = [*cell_trials, *row.get("AI の試行", ())]
+        row["AI の答え"] = [trial["答え"] for trial in row["AI の試行"]]
+    rows.append(row)
+    return rows, questions, additions, count_checks
 
 def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None):
     by_code = {row["値"]["記号"]: row for row in ledger}
@@ -1961,7 +1983,7 @@ def _raw_door_contour(job, wall, point, paper, dimensions, ink, tree, height):
         return None
     rail, opposite = (LineString(line) for line in rails)
     dimension = dimensions[0]
-    d0, d1 = sorted(rail.project(Point(p)) for p in dimension["端_mm"])
+    d0, d1 = sorted(float(rail.project(Point(p))) for p in dimension["端_mm"])
     if abs(d1 - d0 - dimension["寸法_mm"]) > geometry.EPSILON_MM:
         return None
     jambs = []
@@ -2633,7 +2655,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     )
     shapes.extend(_opening_outline_records(marks))
     marks = [*marks, *evidence.get("平面図の建具", ())] if not upstream else []
-    door_rows, issues, new_meanings, door_checks = _door_ledger(table, marks, wall_rows, meanings, judge, answers)
+    door_rows, issues, new_meanings, door_checks = _door_ledger(table, marks, wall_rows, meanings, judge, answers, parts=parts)
     questions.extend(issues)
     for info, q in unread:
         door_rows.append(make_record(q["対象"], "6-8a", "建具表の文字待ち", {}, "不明", "文字",
