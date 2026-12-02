@@ -59,11 +59,12 @@ def _compare_reports(reports):
             )
             for view in views
         )
-        comparison[unit] = (
+        equal = (
             well_formed
             and all(unit in total for total in totals)
             and measured[0][unit] == measured[1][unit] == totals[0][unit] == totals[1][unit]
         )
+        comparison[unit] = None if equal and measured[0][unit] is None else equal
     return comparison
 
 
@@ -94,17 +95,19 @@ def exit_gate(
             continue
         present.add(number)
         amounts = [value.get(unit) for unit in UNITS]
-        exportable = all(map(quantity, amounts)) and bool(value.get("計算の根拠"))
+        comparable = quantity(value.get("㎡")) and bool(value.get("計算の根拠"))
         if (
             number not in row["頼った値"]
             or any(unit not in value for unit in UNITS)
-            or (row["状態"] == "確定" and (not exportable or source["状態"] != "確定"))
+            or (row["状態"] == "確定" and (
+                not comparable or not quantity(value.get("m³")) or source["状態"] != "確定"
+            ))
             or any(amount is not None and not quantity(amount) for amount in amounts)
             or (row["状態"] == "不明" and any(amount is not None for amount in amounts))
         ):
             upstream["数量・状態・根拠の食い違い"] += 1
             causes.append(row["番号"])
-        elif exportable:
+        elif comparable:
             matched += 1
         else:
             held[row["理由"]] += 1
@@ -117,10 +120,13 @@ def exit_gate(
         upstream["手拾いの証明の不足"] = len(checked_proofs["不足"])
 
     comparison = _compare_reports(reports)
-    failed_totals = sum(not equal for equal in comparison.values())
+    failed_totals = sum(equal is False for equal in comparison.values())
     if failed_totals:
         upstream["帳票を組めない" if reports is None else "帳票の合計が一致しない"] = failed_totals
         causes.extend(row["番号"] for row in quantities)
+    pending_totals = sum(equal is None for equal in comparison.values())
+    if pending_totals:
+        pending["合計が未計算の単位"] = pending_totals
 
     tracked = dict(all_records)
     for row in quantities:
@@ -133,7 +139,7 @@ def exit_gate(
     measured = {
         "部材別の数量": (matched, len(sources)),
         "手拾いの証明": (len(checked_proofs["一覧"]), n_manual),
-        "帳票の合計": (len(UNITS) - failed_totals, len(UNITS)),
+        "帳票の合計": (sum(equal is True for equal in comparison.values()), len(UNITS)),
     }
     if provisional + open_questions + n_manual > max_open:
         pending["仮・人に聞く・手拾いが上限を超える"] = provisional + open_questions + n_manual

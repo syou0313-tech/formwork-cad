@@ -300,7 +300,7 @@ def test_11_gate_measures_comparable_amounts_and_confirmed_amounts_independently
     assert gate["測定"]["確定した数量"] == (0, 1)
     assert gate["決まった"] == 0 and gate["割合"] == 0
     assert gate["門"] == gates.PROVISIONAL
-    assert dict(gate["後で詰める"])["仮で計算した数量が残る"] == 1
+    assert dict(gate["後で詰める"])["確定前に計算した数量が残る"] == 1
     assert receipts["S11-review"]["資料"]["shown"]["門の数"]["確定した数量"] == [0, 1]
 
 

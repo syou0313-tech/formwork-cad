@@ -160,6 +160,10 @@ def test_validated_manual_area_can_be_carried_without_inventing_volume():
     assert question is None
     assert result["問いの番号"] == "manual-q"
     assert result["値"]["㎡"] == 2.5 and result["値"]["m³"] is None
+    gate = exit_gate([row], [result], format_reports([result], [row]))
+    assert gate["測定"]["部材別の数量"] == (1, 1)
+    assert gate["測定"]["帳票の合計"] == (1, 2)
+    assert gate["門"] == gates.PROVISIONAL
 
 
 def test_report_layout_and_provisional_notice_in_every_pdf_page():
@@ -319,7 +323,16 @@ def test_two_missing_report_totals_are_not_counted_as_matching_blank_values():
         variant["合計"].pop("㎡")
     gate = exit_gate(rows, quantities, reports)
     assert gate["門"] == gates.STOP
-    assert gate["測定"]["帳票の合計"] == (1, 2)
+    assert gate["測定"]["帳票の合計"] == (0, 2)
+
+
+def test_blank_report_totals_are_pending_when_both_editions_explicitly_keep_them_blank():
+    rows = [manual()]
+    quantities = [calculate_member(rows[0])[0]]
+    gate = exit_gate(rows, quantities, format_reports(quantities, rows))
+    assert gate["門"] == gates.PROVISIONAL
+    assert gate["測定"]["帳票の合計"] == (0, 2)
+    assert gate["帳票の単位別の一致"] == {"㎡": None, "m³": None}
 
 
 @pytest.mark.asyncio
