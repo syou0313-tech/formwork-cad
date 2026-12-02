@@ -15,8 +15,9 @@ from PIL import Image
 from src.services import anthropic_service
 from src.services.harness_v2 import pipeline, s0_intake, s1_page_roles, s2_grid
 from src.services.harness_v2.pipeline_ai import PipelineAI, stage_question
+from src.services.harness_v2 import provider
 from test_harness_v2_pre11_ports import (
-    fake_http, intake_snapshot, issue, port, request_text, run_pages_through_pipeline,
+    fake_http, intake_snapshot, port, request_text, run_pages_through_pipeline,
     send, stream_reply, wire_json,
 )
 from test_harness_v2_s0 import _pdf, _plan_page, _scan_page
@@ -47,7 +48,7 @@ def floor_question(saved, page):
 
 
 @pytest.mark.parametrize("measure_work", [
-    pytest.param(True, id="dependency-work", marks=issue(12)),
+    pytest.param(True, id="dependency-work"),
     pytest.param(False, id="same-answer-no-send"),
 ])
 def test_floor_answer_updates_only_its_normal_input_branch(
@@ -92,7 +93,6 @@ def test_floor_answer_updates_only_its_normal_input_branch(
         assert floor_question(repeated, 1)["状態"] == "閉じた"
 
 
-@issue(13)
 def test_pipeline_accepts_scan_page_replacement_and_tracks_both_file_hashes(
     tmp_path, fake_http, send, monkeypatch,
 ):
@@ -137,7 +137,6 @@ def test_pipeline_accepts_scan_page_replacement_and_tracks_both_file_hashes(
     assert next(p for p in truth["pages"] if p["page"] == 2)["unread"]["状態"] == "差し替えた"
 
 
-@issue(13)
 def test_pipeline_reenters_intake_for_an_unreadable_file_replacement(tmp_path, fake_http, send):
     original = tmp_path / "broken.pdf"
     replacement = tmp_path / "replacement.pdf"
@@ -175,9 +174,9 @@ def intake_command(tmp_path, monkeypatch, fake_http):
         Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-e2e/run_all.py"
     ))["_step"]
     pdf, intake, out = intake_snapshot(tmp_path, [1])
-    service = anthropic_service.AnthropicService
+    service = provider.HarnessAnthropicService
     monkeypatch.setattr(
-        anthropic_service, "AnthropicService",
+        provider, "HarnessAnthropicService",
         lambda: service(api_key="local-test", model_flash=pipeline.MODEL),
     )
     # 通しのコマンドが設定を変えるため、試験終了時に元へ戻す。
@@ -217,7 +216,7 @@ def interrupt_before_publish(monkeypatch, step, args):
 
 @pytest.mark.parametrize("check_attempt", [
     pytest.param(False, id="reservation-survives"),
-    pytest.param(True, id="attempt-survives", marks=issue(14)),
+    pytest.param(True, id="attempt-survives"),
 ])
 def test_interrupted_stream_restores_the_reservation_and_attempt(
     intake_command, fake_http, monkeypatch, check_attempt,
@@ -250,7 +249,6 @@ def test_interrupted_stream_restores_the_reservation_and_attempt(
         ]
 
 
-@issue(14)
 def test_finished_receipt_survives_a_stop_before_stage_publication(
     intake_command, fake_http, monkeypatch,
 ):
@@ -311,7 +309,6 @@ def overlap(fake_http):
     return observed
 
 
-@issue(15)
 def test_shared_budget_allows_two_in_flight_and_keeps_attempts_by_question(
     fake_http, overlap, monkeypatch,
 ):
@@ -338,7 +335,6 @@ def test_shared_budget_allows_two_in_flight_and_keeps_attempts_by_question(
     assert overlap.peak == 2 and overlap.returned == [2, 1]
 
 
-@issue(15)
 def test_grid_stage_starts_two_independent_readers(fake_http, send, overlap, monkeypatch):
     monkeypatch.setenv("MAX_READERS", "2")
     # 通り芯の丸が二つ読めない合成図。両方を個々の隣の通り芯で検算する。
@@ -350,7 +346,6 @@ def test_grid_stage_starts_two_independent_readers(fake_http, send, overlap, mon
     assert overlap.peak == 2 and overlap.returned == [2, 1]
 
 
-@issue(15)
 def test_page_stage_fills_but_does_not_exceed_two_judge_slots(
     fake_http, send, overlap, monkeypatch, tmp_path,
 ):
@@ -371,3 +366,202 @@ def test_page_stage_fills_but_does_not_exceed_two_judge_slots(
     assert sum(r["指示文"]["型"] == "Q16" for r in saved["質問の記録"]) == 3
     assert len(overlap.returned) == 3
     assert overlap.peak == 2 and overlap.returned[:2] == [2, 1]
+
+
+def test_completed_provider_response_survives_before_adapter_returns(intake_command, fake_http, monkeypatch):
+    step, args = intake_command
+    raw = '{"ありえない": []}'
+    fake_http.replies.append(stream_reply(raw))
+
+    async def interrupted_after_settlement(self, message):
+        if message is None:
+            raise InterruptedStage
+
+    with monkeypatch.context() as scope:
+        klass = provider.HarnessAnthropicService
+        # fixture の提供元生成を残して、受信後の通知だけで異常終了を再現する。
+        def service():
+            instance = klass()
+            instance._notify = interrupted_after_settlement.__get__(instance)
+            return instance
+
+        scope.setattr(provider, "HarnessAnthropicService", service)
+        with pytest.raises(InterruptedStage):
+            step(args)
+
+    paid = Decimal(pipeline.read_json(args.out / "費用台帳.json")["実額の米ドル"])
+    assert paid > 0
+    args.cap_usd = paid / 2  # 新規送信は上限外でも保存済みの答えを使える。
+    step(args)
+    saved = pipeline.read_json(args.out / "S0.json")
+    [receipt] = saved["質問の記録"]
+    [attempt] = receipt["試行"]
+    assert attempt["原文"] == raw and attempt["成功"]
+    assert len(fake_http.requests) == 1
+
+
+def test_waiting_for_reserved_budget_does_not_stop_a_call_that_fits_after_settlement():
+    ledger = PipelineAI.spend_ledger(Decimal("1"))
+
+    async def exercise():
+        first = await ledger.reserve(pipeline.MODEL, Decimal("0.6"))
+        waiting = asyncio.create_task(ledger.reserve(pipeline.MODEL, Decimal("0.6")))
+        await asyncio.sleep(0)
+        assert not waiting.done() and ledger.reserved == Decimal("0.6")
+        await first.settle({"input_tokens": 100, "output_tokens": 20})
+        second = await asyncio.wait_for(waiting, timeout=1)
+        assert ledger.stopped is None and ledger.reserved == Decimal("0.6")
+        await second.release()
+
+    asyncio.run(exercise())
+    asyncio.run(exercise())
+
+
+def test_record_dependencies_reuse_only_independent_figure_results():
+    from src.services.harness_v2.stage_parts import StageParts
+
+    records = [
+        {"番号": "図1-階", "値": "不明"},
+        {"番号": "図2-階", "値": "5階"},
+    ]
+
+    def calculate(value):
+        return lambda: ({"値": value}, ())
+
+    baseline = StageParts(records, "source", "S2", "mock", {}, {})
+    baseline.calculate("図1", ["図1-階"], ["図1"], calculate("読み取り待ち"))
+    baseline.calculate("図2", ["図2-階"], ["図2"], calculate("5階"))
+    rebuilt = StageParts(
+        [{**records[0], "値": "2階"}, records[1]], "source", "S2", "mock", baseline.output, {},
+    )
+
+    def unrelated():
+        pytest.fail("独立した図の計算を再び呼んだ")
+
+    assert rebuilt.calculate("図1", ["図1-階"], ["図1"], calculate("2階")) == {"値": "2階"}
+    assert rebuilt.calculate("図2", ["図2-階"], ["図2"], unrelated) == {"値": "5階"}
+    # 旧版の依存台帳から記録が消えた場合は、以前の値を使わない。
+    missing = StageParts([records[0]], "source", "S2", "mock", baseline.output, {})
+    assert missing.calculate("図2", ["図2-階"], ["図2"], calculate("不明")) == {"値": "不明"}
+
+
+def test_schedule_cells_send_independently_in_the_normal_stage(fake_http, send, monkeypatch):
+    from src.services.harness_v2 import s3_stage
+    from test_harness_v2_s3_stage import page
+
+    monkeypatch.setenv("MAX_READERS", "2")
+
+    async def check_stage():
+        second_seen = asyncio.Event()
+        high = 0
+        outstanding = 0
+
+        async def reply(payload):
+            nonlocal high, outstanding
+            outstanding += 1
+            high = max(high, outstanding)
+            try:
+                if "G1" in request_text(payload):
+                    try:
+                        await asyncio.wait_for(second_seen.wait(), timeout=0.3)
+                    except TimeoutError:
+                        pass
+                    answer = {"幅": 300, "せい": 500, "見えた文字": "300×500", "根拠": "表"}
+                else:
+                    second_seen.set()
+                    answer = {"幅": 400, "せい": 600, "見えた文字": "400×600", "根拠": "表"}
+                return stream_reply(wire_json(answer))
+            finally:
+                outstanding -= 1
+
+        fake_http.handler = reply
+
+        def stage():
+            raw = page([["符号", "B×D"], ["G1", ""], ["G2", ""]])
+            truth = {"source_sha256": "a" * 64, "pages": [{"page": 1}]}
+            roles = {"pages": [{"page": 1, "役目": "柱・梁・基礎リスト", "役目の状態": "確定", "図名": "梁リスト"}]}
+            with PipelineAI(send, lambda _: Image.new("RGB", (600, 600)), {1: raw.size}) as ai:
+                return s3_stage.run_stage(truth, roles, {}, {1: raw}, reader=ai.for_stage("S3"))
+
+        result = await asyncio.to_thread(stage)
+        assert high == 2 and len(fake_http.requests) == 2
+        assert sorted(row["値"]["断面"]["幅_mm"] for row in result["断面"]) == [300, 400]
+
+    asyncio.run(check_stage())
+
+
+def test_replacement_pages_are_read_by_the_following_stage(tmp_path):
+    source = tmp_path / "source.pdf"
+    replacement = tmp_path / "revision.pdf"
+    source.write_bytes(_pdf(lambda pdf, n, size: (_plan_page if n == 1 else _scan_page)(pdf, n, size), pages=2))
+    replacement.write_bytes(_pdf(_plan_page))
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", source, None, out)
+    original = pipeline.read_json(out / "S0.json")
+    q = next(q for q in original["questions"] if q["種類"] == "画像だけの頁")
+    pipeline.run_stage("S0", source, None, out, answers={q["番号"]: {"差し替え": str(replacement)}})
+
+    pipeline.run_stage("S1", source, None, out)
+    updated = pipeline.read_json(out / "S0.json")
+    inspection = pipeline.read_json(out / "S1.json")
+    truth = s0_intake.load_truth(out / updated["受付の写し"])
+    by_page = {page["page"]: page for page in inspection["pages"]}
+    assert 2 not in by_page and by_page[3]["使う"] is True
+    assert truth["pages"][2]["原図の頁"] == 1
+    assert truth["pages"][2]["原図の指紋"] == hashlib.sha256(replacement.read_bytes()).hexdigest()
+
+
+def test_floor_answer_reuses_independent_foundation_figure_through_pipeline(tmp_path, monkeypatch):
+    source = tmp_path / "plan.pdf"
+    source.write_bytes(_pdf(lambda pdf, _page, size: _plan_page(pdf, 1, size), pages=2))
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", source, None, out)
+    pages = {
+        1: block(name="中層床伏図", number="A-10") + members(),
+        2: block(name="5階伏図", number="B-40") + members(),
+    }
+    with monkeypatch.context() as scope:
+        scope.setattr(s0_intake, "default_word_reader", lambda *args: pages)
+        pipeline.run_stage("S1", source, None, out)
+    roles = pipeline.read_json(out / "S1.json")
+    selected = floor_question(roles, 1)
+    pipeline.run_stage("S2", source, None, out)
+
+    calls = Counter()
+    read = pipeline.s2._read_figure
+
+    def measure(figure, page, *args):
+        calls[page] += 1
+        return read(figure, page, *args)
+
+    monkeypatch.setattr(pipeline.s2, "_read_figure", measure)
+    submitted = {selected["番号"]: {"選んだ": "どれでもない（階を打ち込む）", "文字": "2階"}}
+    pipeline.run_stage("S1", source, None, out, answers=submitted)
+    pipeline.run_stage("S2", source, None, out)
+    assert calls["p1"] > 0 and calls["p2"] == 0
+
+
+def test_symbol_scope_cache_preserves_the_original_line_sets(monkeypatch):
+    from src.services.harness_v2 import s4_stage
+    from src.services.harness_v2.stage_parts import StageParts
+    from test_harness_v2_s4 import fixture
+
+    original = s4_stage.run_stage(*fixture(), parts=StageParts([], "source", "S4", "mock", {}, {}))
+    assert [r for r in original["records"] if r["対象"] == "梁のスパン"]
+
+    book = StageParts([], "source", "S4", "mock", {}, {})
+    s4_stage.run_stage(*fixture(), parts=book)
+    refs = {number for part in book.output.values() for number in part["頼った値"]}
+    records = [{"番号": number, "値": number} for number in sorted(refs)]
+    measured = StageParts(records, "source", "S4", "mock", {}, {})
+    s4_stage.run_stage(*fixture(), parts=measured)
+
+    def unexpected(*args, **options):
+        pytest.fail("同じ線と柱面を測り直した")
+
+    monkeypatch.setattr(s4_stage, "_figure_lines", unexpected)
+    reused = StageParts(records, "source", "S4", "mock", json.loads(wire_json(measured.output)), {})
+    replayed = s4_stage.run_stage(*fixture(), parts=reused)
+    assert json.loads(wire_json(replayed["records"])) == json.loads(wire_json(original["records"]))

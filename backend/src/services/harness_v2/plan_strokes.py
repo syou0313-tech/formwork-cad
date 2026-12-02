@@ -4,16 +4,20 @@ from collections import defaultdict
 from . import s0_intake as intake
 
 
-def fragment_groups(raw):
+def fragment_patterns(raw):
     axial = intake.fragment_dash_patterns(raw.segments, extend_ends=True)
     diagonal = intake.fragment_dash_patterns(raw.segments, diagonal_only=True, extend_ends=True)
+    return {**diagonal, **axial}
+
+
+def fragment_groups(raw, *, patterns=None):
     groups = defaultdict(list)
-    for index, (_, first) in {**diagonal, **axial}.items():
+    for index, (_, first) in (fragment_patterns(raw) if patterns is None else patterns).items():
         groups[first].append(index)
     return groups
 
 
-def join_plan_strokes(raw, owned, groups, to_mm):
+def join_plan_strokes(raw, owned, groups, to_mm, *, include_pieces=False):
     """所属する連続部分をつなぎ、両端は原図の線片の端を使う。"""
     grouped = {index for group in groups.values() for index in group}
     lines, evidence = {}, {}
@@ -49,6 +53,8 @@ def join_plan_strokes(raw, owned, groups, to_mm):
             evidence[run[0]] = {"原線": run, "種類": "破線", "出どころ": "等間隔の線片",
                                 "線の端_mm": [start, stop], "図の境界で保留": boundary,
                                 "保留の理由": reason}
+            if include_pieces:
+                evidence[run[0]]["線片ごとの端_mm"] = [[to_mm(a), to_mm(b)] for a, b in (ends[i] for i in run)]
             if not held:
                 lines[run[0]] = (*start, *stop, stroke[4], True, stroke[6])
             run = []

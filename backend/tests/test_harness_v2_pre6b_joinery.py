@@ -9,7 +9,6 @@ from test_harness_v2_s4 import line, mark
 
 
 @pytest.mark.parametrize("unread_symbol", ["", "???"])
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘17: 他行を読めると記号を読めない升目を捨てる")
 def test_17_replaces_only_the_unread_row_and_preserves_its_cells(unread_symbol):
     raw = page([
         ["記号", "名称", "幅", "高さ", "個数", "姿図"],
@@ -49,12 +48,11 @@ def plan_joinery(code):
         line(50, 0, 50, 20), line(150, 0, 150, 20),
         line(100, 24, 100, 10),
     ]
-    return {**JOB, "土台": handoff, "線": list(enumerate(segments)),
+    return {**JOB, "土台": handoff, "線": [(i, (*(v * 10 for v in stroke[:4]), *stroke[4:])) for i, stroke in enumerate(segments)],
             "原文": [mark(code, 100, 25), mark("ZX99", 250, 80)],
             "寸法の根拠": [{"端_mm": [(500, 250), (1500, 250)], "寸法_mm": 1000, "記録": "plan-width"}]}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘18: 表にも固定の頭字一覧にもない建具を平面図から数えない")
 def test_18_reads_only_the_symbol_linked_to_the_opening_without_a_table():
     job = plan_joinery("ZX17")
     marks = stage._raw_opening_marks({"plan": job}, [], [measured_wall()], opening_symbol=())
@@ -69,7 +67,6 @@ def test_18_reads_only_the_symbol_linked_to_the_opening_without_a_table():
 
 
 @pytest.mark.parametrize("code", ["AW3", "AD3"])
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘18: 窓の既定高さ・ドアの梁下が仮の建具に届かない")
 def test_18_reads_a_named_provisional_height_and_keeps_the_question_open(code):
     job = plan_joinery(code)
     # Keep the known symbol on the wall; the other word is unrelated to the opening.
@@ -79,7 +76,8 @@ def test_18_reads_a_named_provisional_height_and_keeps_the_question_open(code):
     wall["値"]["上に接する部材"] = "beam"
     wall["値"]["上端_mm"] = 2450
     wall["頼った値"].append("beam")
-    marks = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
+    marks = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=(),
+                                     window_default={"高さ_mm": 900, "根拠": "試験用判断表"})
     assert len(marks) == 1
     rows, questions, _, checks = stage._door_ledger([], marks, [wall], [], None, {})
     (row,) = rows
@@ -103,7 +101,6 @@ def ledger_parts():
     return table, marks
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘19: 寸法・個数の不一致を人が訂正する経路がない")
 def test_19_corrects_table_dimensions_and_count_before_closing_and_saving_meaning():
     table, marks = ledger_parts()
     walls = [measured_wall()]

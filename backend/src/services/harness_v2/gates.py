@@ -166,12 +166,19 @@ def accept_management(gate, previous_gate, answers, *, records=(), facts=(), rem
     measurement = gate
     if identified and not approved and remeasure and order:
         measurement = remeasure(order[0], identified)
+        if "保存済みの修正" in measurement:
+            checked = measurement["保存済みの修正"]
+            measurement = {**gate, "再測定した段": checked} if checked else {"門": STOP}
+            if checked:
+                answer["直した記録"] = [n for trace in checked.values() for n in trace["修正した記録"]]
     waiting = bool(current) or bool(identified and not approved and (
         remeasure is None or measurement.get("門") not in (GO, PROVISIONAL)
     ))
     question.update({"答え": answer, "状態": ("確認済み・値は保留" if approved else "直す待ち") if current else "閉じた",
                      "再測定の門": measurement["門"], "流し直す原因": causes,
                      "原因の記録": sorted(affected), "流し直す最初の段": order[0] if order and not approved else None})
+    if measurement.get("再測定した段"):
+        question["再測定した段"] = measurement["再測定した段"]
     if waiting and not approved:
         question["状態"] = "直す待ち"
     return question

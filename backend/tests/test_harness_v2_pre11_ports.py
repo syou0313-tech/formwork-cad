@@ -11,13 +11,10 @@ from PIL import Image
 from src.services import anthropic_service
 from src.services.harness_v2 import ai_roles, pipeline, s0_intake, s2_grid, s2_notes, s4_stage, s6_stage
 from src.services.harness_v2.pipeline_ai import PipelineAI
+from src.services.harness_v2.provider import HarnessAnthropicService
 from test_harness_v2_s1 import SIZE, block, members, w
 from test_harness_v2_s2 import plan
 from test_harness_v2_s4 import fixture as symbol_fixture, span
-
-
-def issue(number):
-    return pytest.mark.xfail(reason=f"T-V2-AIPORT1-A 指摘 {number}", strict=True, raises=AssertionError)
 
 
 def stream_reply(raw, *, complete=True):
@@ -61,10 +58,10 @@ def fake_http(monkeypatch):
 
 @pytest.fixture
 def send(fake_http):
-    service = anthropic_service.AnthropicService(api_key="local-test", model_flash=pipeline.MODEL)
+    service = HarnessAnthropicService(api_key="local-test", model_flash=pipeline.MODEL)
 
     async def transport(question, attempt, image, system, user, **options):
-        return await service.analyze_with_prompt(image, system, user, **options)
+        return await service.analyze_with_prompt(image, system, user, question_type=question.base, **options)
 
     return transport
 
@@ -103,7 +100,6 @@ def run_pages_through_pipeline(tmp_path, monkeypatch, pages):
     return inputs
 
 
-@issue(3)
 def test_grid_disagreement_reaches_human_with_both_readings(fake_http, send):
     first = {"名前": "X5", "根拠": "丸の内側"}
     second = {"名前": "X2", "根拠": "外側に続く線"}
@@ -147,7 +143,6 @@ def floor_pages():
     }
 
 
-@issue(4)
 def test_invalid_floor_name_gets_one_independent_text_reread(tmp_path, monkeypatch, fake_http, send):
     inputs = run_pages_through_pipeline(tmp_path, monkeypatch, floor_pages())
 
@@ -172,7 +167,6 @@ def test_invalid_floor_name_gets_one_independent_text_reread(tmp_path, monkeypat
     assert next(page for page in saved["pages"] if page["page"] == 2)["階"] == []
 
 
-@issue(5)
 def test_floor_evidence_includes_original_level_marks_and_neighbouring_titles(
     tmp_path, monkeypatch, fake_http, send,
 ):
@@ -204,7 +198,6 @@ def test_floor_evidence_includes_original_level_marks_and_neighbouring_titles(
     assert all(carries_position(receipt["資料"], text) for text in ("2FL+50", "2SL-30"))
 
 
-@issue(6)
 def test_beam_symbol_sends_list_width_and_each_coloured_pair_width(fake_http, send):
     fake_http.replies.append(stream_reply('{"答え":"A","根拠":"引出線"}'))
     mark = {"番号": "mark", "頁番号": 1, "符号": "B1", "bbox_紙pt": [14, 14, 19, 18]}
@@ -235,7 +228,6 @@ def ask_beam_end(send):
         return result, ai.receipts
 
 
-@issue(6)
 def test_beam_end_sends_length_and_candidate_faces(fake_http, send):
     fake_http.replies.append(stream_reply('{"端":"1","根拠":"端面"}'))
     (selected, _), _ = ask_beam_end(send)
@@ -245,7 +237,6 @@ def test_beam_end_sends_length_and_candidate_faces(fake_http, send):
     assert "1000" in shown and "950" in shown and "端面" in shown
 
 
-@issue(6)
 def test_beam_end_rejects_third_choice_when_only_two_faces_exist(fake_http, send):
     fake_http.replies.extend([
         stream_reply('{"端":"3","根拠":"端面"}'),
@@ -300,7 +291,6 @@ def run_joinery(ai, answers):
     return ledger, question, measured["値"]
 
 
-@issue(7)
 def test_wall_deducts_one_square_metre_per_face_only_after_joinery_confirmation(fake_http, send):
     fake_http.replies.append(joinery_reply("窓"))
     with port(send) as ai:
@@ -317,7 +307,6 @@ def test_wall_deducts_one_square_metre_per_face_only_after_joinery_confirmation(
     assert confirmed["出どころ"] == "人"
 
 
-@issue(8)
 def test_joinery_unknown_keeps_two_candidates_and_table_evidence_for_human(fake_http, send):
     choices = ("窓", "ドア・出入口")
     fake_http.replies.append(joinery_reply("不明", choices))
@@ -334,7 +323,6 @@ def test_joinery_unknown_keeps_two_candidates_and_table_evidence_for_human(fake_
     assert trial["検算"] in (None, "未", "通った")
 
 
-@issue(9)
 def test_hidden_solid_pair_stays_provisional_and_is_sent_to_line_audit(fake_http, send):
     fake_http.replies.append(stream_reply(wire_json({
         "意味": s2_notes.HIDDEN, "2本線": True, "近くの符号": "B5", "根拠": "並んだ線",
@@ -352,7 +340,6 @@ def test_hidden_solid_pair_stays_provisional_and_is_sent_to_line_audit(fake_http
     assert [row["仮置き"]["使う段の手"] for row in result["棚"]] == ["8-2"]
 
 
-@issue(10)
 def test_intake_review_keeps_numberless_finding_only_in_original_response(
     tmp_path, fake_http, send,
 ):
@@ -373,7 +360,6 @@ def test_intake_review_keeps_numberless_finding_only_in_original_response(
     assert [p["行"] for p in saved["gate"]["審査"]["指摘"]] == ["行B"]
 
 
-@issue(10)
 def test_review_port_passes_independent_comparison_to_receipt(fake_http, send):
     point = {"行": "row", "数字": "100", "合わない相手": "梁の長さ", "理由": "20 mm を超える差"}
     fact = {**point, "何": "梁の長さ", "計算値": 100, "照合値": 125, "許容差": 20}
@@ -386,7 +372,6 @@ def test_review_port_passes_independent_comparison_to_receipt(fake_http, send):
     assert not ai.receipts["review"]["人への問い"]
 
 
-@issue(10)
 def test_symbol_review_discards_a_claim_refuted_by_its_own_comparison(fake_http, send):
     point = {"行": "row", "数字": "100", "合わない相手": "梁の長さ", "理由": "20 mm を超える差"}
     fact = {**point, "何": "梁の長さ", "計算値": 100, "照合値": 115, "許容差": 20}
@@ -402,7 +387,6 @@ def test_symbol_review_discards_a_claim_refuted_by_its_own_comparison(fake_http,
     ("S3", "Q6", "既定", {"資料": {"頁": "p1", "原文": "注記", "範囲_紙pt": [1, 1, 10, 10]}}),
     ("S0", "Q12", "ありえない", {"表": [], "門の数": {}}),
 ])
-@issue(11)
 def test_provider_accepts_legacy_empty_list_in_one_send(fake_http, send, stage, qid, field, material):
     raw = wire_json({field: [], "状態": "不明"})
     fake_http.replies.extend(stream_reply(raw) for _ in range(2))
@@ -436,7 +420,6 @@ def test_provider_rejects_invalid_answers_after_two_sends(fake_http, send, raw):
     pytest.param("{}", id="missing-required"),
     pytest.param('{"ありえない": [], "余分": true}', id="extra-field"),
 ])
-@issue(11)
 def test_provider_keeps_raw_text_for_each_rejected_answer(fake_http, send, raw):
     fake_http.replies.extend(stream_reply(raw) for _ in range(2))
     with port(send) as ai:

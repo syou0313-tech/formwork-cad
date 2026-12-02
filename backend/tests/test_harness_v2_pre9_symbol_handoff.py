@@ -37,7 +37,7 @@ def test_pre9_two_width_checked_pairs_keep_one_question_with_both_alternatives()
     assert {r["候補"] for r in question["線の候補"]} == set(sign["値"]["線の絞り込み"]["候補"])
 
 
-def test_pre9_two_pairs_without_schedule_width_wait_for_the_section_before_q7():
+def test_pre9_two_pairs_without_schedule_width_reach_q7_but_stay_provisional():
     requests = []
 
     def judge(request):
@@ -48,7 +48,10 @@ def test_pre9_two_pairs_without_schedule_width_wait_for_the_section_before_q7():
     sign, = result["符号"]
     assert sign["状態"] == "仮"
     assert sign["問いの番号"]
-    assert requests == []
+    assert len(requests) == 1
+    assert requests[0]["リスト幅_mm"] == []
+    assert sign["値"]["線の絞り込み"]["判断役の照会条件"] == "照会"
+    assert not sign["値"].get("線の端_mm")
 
 
 def test_pre9_one_unresolved_sign_contributes_one_beam_to_the_support_gate():
@@ -143,7 +146,7 @@ def test_leader_candidate_preserves_tip_direction_and_width_rejection():
     args = fixture()
     raw = args[-1][1]
     args[3]["断面"][0]["値"]["断面"]["幅_mm"] = 45
-    raw.words = [{"text": "G1", "dir": "h", "bbox": [25, 3, 26, 4]}]
+    raw.words = [{"text": "G1", "dir": "h", "bbox": [25, 3, 27, 4.8]}]
     raw.segments.append(line(25, 5, 31, 48))
     result = s4_stage.run_stage(*args)
     sign, = result["符号"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from collections import Counter, defaultdict
@@ -66,7 +67,10 @@ def _question(number, step, target, ask, reason, page, *, form, options=(), box=
 
 def _ask(role, qid, request, validate, wider):
     """型の再試行と検算後の読み直しを区別し、各原回答を保存する。"""
+    from .question_payload import is_unknown
+
     attempts = []
+    verify = getattr(role, "verify", None)
     for active in (qid, "Q11"):
         draft = (
             request
@@ -87,6 +91,10 @@ def _ask(role, qid, request, validate, wider):
             except Exception as error:
                 answer = {"失敗": type(error).__name__}
             shape, check = validate(answer)
+            if verify and not shape:
+                verdict = "通らない" if check else "未" if is_unknown(qid, answer) else "通った"
+                if verify(draft, answer, verdict, check) == "通らない" and not check:
+                    check = "元の答えと読み直しの答えが食い違う"
             attempts.append(
                 {
                     "型": active,
@@ -99,7 +107,7 @@ def _ask(role, qid, request, validate, wider):
             )
             if not shape or getattr(role, "checks_shape", False):
                 break
-        if shape or not check:
+        if shape or not check or is_unknown(qid, answer):
             break
     return (answer if not (shape or check) else None), attempts
 
@@ -196,37 +204,56 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
     specification = ai_roles.spec("Q6")
     records, ledger, questions, learned = [], [], [], []
     calls = 0
+    work = []
     for source in sources:
         original = source["原文"]
         entry = next((row for row in meanings
-                      if row.get("言い回し") == original and row.get("状態") == "確定"), None)
+                      if row.get("言い回し") == original and row.get("状態") == "確定"
+                      and (not row.get("適用図") or source.get("図") in row["適用図"])
+                      and (not row.get("注記の番号") or row["注記の番号"] == source["番号"])), None)
         remembered = entry["意味"] if entry else None
         if remembered is None and not (re.search(_DEFAULT_LEAD, s1.norm(original))
                 or source.get("既定の候補") or source.get("注記の範囲")
                 or any(kind in original for kind in _NOTE_KIND) and re.search(r"原則|通常|共通|記載|別記|全般", original)):
             continue
         number = f"S3-{source['番号']}-default"
-        if remembered == {"対象外": True}:
-            proof = [entry["根拠の記録"]] if entry.get("根拠の記録") else []
-            records.append(lists._record(number, "注記の適用なし", {"原文": original, "対象外": True},
-                                         "確定", "人", "人が注記を対象外と確かめた", source["頁"],
-                                         depends=proof, bbox=source.get("範囲_紙pt"), check="通った",
-                                         rules=("D16", "D19", "D41")))
-            continue
         parsed = remembered or _parse_default(original)
-        proposals = [parsed] if parsed else []
-        attempts = []
-        if not proposals and judge is not None:
+        request = None
+        if not parsed and judge is not None:
             request = {
-                "型": "Q6",
-                "番号": f"Q6-{number}",
-                "役": specification["role"],
-                "問い": specification["prompt"],
-                "答えの型": specification["answer"],
+                "型": "Q6", "番号": f"Q6-{number}", "役": specification["role"],
+                "問い": specification["prompt"], "答えの型": specification["answer"],
                 "選択肢": specification["choices"],
                 "資料": {k: v for k, v in source.items() if k != "読み直し資料"},
             }
-
+            if getattr(judge, "prefetch", None):
+                judge.prefetch(request)
+        work.append((source, original, entry, remembered, number, parsed, request))
+    for source, original, entry, remembered, number, parsed, request in work:
+        previous_question = (entry or {}).get("問いの番号")
+        previous_answer = (answers or {}).get(previous_question)
+        confirmed_here = bool(entry and entry.get("注記の番号") == source["番号"]
+                              and isinstance(previous_answer, dict))
+        if remembered == {"対象外": True}:
+            target = entry["根拠の記録"] if confirmed_here else number
+            proof = [source.get("記録番号", source["番号"])] if confirmed_here else (
+                [entry["根拠の記録"]] if entry["根拠の記録"] else [])
+            why = "人が注記を対象外と確かめた"
+            if confirmed_here:
+                q = _question(previous_question, "3-6", target, "この注記を使うか確かめてください", why,
+                              source["頁"], form="I3", options=[_NO_DEFAULT], box=source.get("範囲_紙pt"))
+                q.update({"状態": "閉じた", "答え": previous_answer})
+                questions.append(q)
+                learned.append(entry)
+            records.append(lists._record(target, "注記の適用なし", {"原文": original, "対象外": True},
+                                         "確定", "人", why, source["頁"],
+                                         depends=proof, bbox=source.get("範囲_紙pt"),
+                                         question=previous_question if confirmed_here else None, check="通った",
+                                         rules=("D16", "D19", "D41")))
+            continue
+        proposals = [parsed] if parsed else []
+        attempts = []
+        if request is not None:
             def validate(answer):
                 shape = ai_roles.shape_problem("Q6", answer)
                 if shape:
@@ -263,8 +290,8 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                     for row in answer["既定"]
                 ]
         for index, candidate in enumerate(proposals or [None], 1):
-            target = f"{number}-{index}"
-            question = f"Q-{target}"
+            target = entry["根拠の記録"] if confirmed_here else f"{number}-{index}"
+            question = previous_question if confirmed_here else f"Q-{target}"
             q = None
             linked = []
             value = {"原文": original}
@@ -282,6 +309,13 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                     else "人が注記の読みを確認するまで候補"
                 )
             )
+            if confirmed_here and state == "確定":
+                origin, why = "人", "人が注記を確認した"
+                q = _question(question, "3-6", target, "この注記を使うか確かめてください", why,
+                              source["頁"], form="I3", options=[_ACCEPT_DEFAULT], box=source.get("範囲_紙pt"))
+                q.update({"状態": "閉じた", "答え": previous_answer})
+                questions.append(q)
+                learned.append(entry)
             if state != "確定":
                 q = _question(
                     question,
@@ -319,7 +353,8 @@ def read_defaults(sources, sections, *, judge=None, answers=None, meanings=()):
                                         "意味": {"対象外": True} if chosen == _NO_DEFAULT else
                                         {k: value.get(k) for k in keys},
                                         "状態": "確定", "根拠の記録": target,
-                                        "問いの番号": question})
+                                        "問いの番号": question, "注記の番号": source["番号"],
+                                        "適用図": [source["図"]] if source.get("図") else []})
                 questions.append(q)
             record = lists._record(
                 target,
@@ -388,7 +423,15 @@ def _section_hits(subject, sections, symbol, kind):
         eligible = [r for r in eligible if not r.get("表の役目の確認待ち")]
     specificity = lambda r: (bool(r["値"].get("適用図")), bool(r["値"].get("棟")))
     best = max(map(specificity, eligible), default=None)
-    return [r for r in eligible if specificity(r) == best]
+    eligible = [r for r in eligible if specificity(r) == best]
+    original = subject.get("原文の符号") or subject.get("原文")
+    if len(eligible) > 1 and isinstance(original, str):
+        tokens = lists._symbol_tokens(re.sub(r"\([^()]*\)", "", s1.norm(original)))
+        if len(tokens) == 1:
+            exact = [r for r in eligible if r["値"].get("原文の符号") == tokens[0]]
+            if exact:
+                return exact
+    return eligible
 
 
 def _rule_thickness(subject, defaults, sections):
@@ -418,7 +461,7 @@ def _one(thicknesses):
     )
 
 
-def thicknesses(subjects, sections, defaults, *, answers=None):
+def thicknesses(subjects, sections, defaults, *, answers=None, measurements=()):
     """3-7・3-8。一区画に使う厚さを一つに決め、食い違いまたは不足は人に聞く。"""
     subjects = [s for s in subjects if s.get("種類") in ("スラブ", "壁")]
     known, pending, questions = {}, [], []
@@ -427,10 +470,10 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
         drawing = subject.get("頁")
         section = _one(
             [
-                (r["値"]["断面"]["厚さ"], r["状態"], [r["番号"]])
+                (size, r["状態"], [r["番号"]])
                 for r in _section_hits(subject, sections, symbol, kind)
                 if r["状態"] in ("確定", "仮")
-                and _positive((r["値"].get("断面") or {}).get("厚さ"))
+                and _positive(size := _dimension_mm(r["値"].get("断面") or {}).get("厚さ_mm"))
             ]
         )
         note_rows = _rule_thickness(subject, defaults, sections)
@@ -471,6 +514,7 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
                 rules=("D8", "D13", "D16"),
             )
     by_number = {s["番号"]: s for s in subjects}
+    measured = {row["番号"]: row for row in measurements}
     for subject, warning, drawing, note_rows in pending:
         number, kind = subject["番号"], subject["種類"]
         neighbours = []
@@ -515,18 +559,32 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
         trusted = previous["値"]["厚さ_mm"] if previous and previous["出どころ"] == "リスト" else None
         explanation = submitted.get("根拠") if isinstance(submitted, dict) else None
         evidence = subject.get("図面の厚さ_mm")
-        # 別の厚さを確定できるのは、照合できる図面の値か、図面と独立した人の計測値がある場合。
+        independent = None
+        if isinstance(explanation, dict) and isinstance(explanation.get("計測の記録"), str):
+            independent = measured.get(explanation["計測の記録"])
+        bounds = subject.get("bbox_紙pt")
+        position = (independent or {}).get("根拠の位置", {})
+        measured_value = (independent or {}).get("値") or {}
+        measured_width = measured_value.get("厚さ_mm") if isinstance(measured_value, dict) else None
+        measured_box = position.get("bbox_紙pt") or (position.get("紙の上の位置") or {}).get("bbox_pt")
+        linked = (
+            independent and independent.get("状態") == "確定" and independent.get("確かめ") == "通った"
+            and independent.get("出どころ") in ("線", "検算") and isinstance(measured_value, dict)
+            and measured_value.get("図") == subject.get("図")
+            and subject.get("図") and explanation.get("頁") == position.get("頁") == drawing
+            and all(isinstance(b, (tuple, list)) and len(b) == 4
+                    and all(type(v) in (int, float) and math.isfinite(v) for v in b)
+                    and b[0] < b[2] and b[1] < b[3] for b in (bounds, measured_box))
+            and all(bounds[i] <= measured_box[i] and measured_box[i + 2] <= bounds[i + 2] for i in (0, 1))
+            and explanation.get("bbox_紙pt") == measured_box and explanation.get("単位") == "mm"
+            and _positive(measured_width) and _positive(chosen) and abs(chosen - measured_width) <= tolerance
+        )
         confirmed = _positive(chosen) and (
             chosen == trusted or trusted is None and chosen in options
-            or _positive(evidence) and chosen == evidence
-            or (not options and isinstance(explanation, dict)
-                and explanation.get("頁") == drawing and explanation.get("bbox_紙pt")
-                and explanation.get("単位") == "mm"
-                and _positive(explanation.get("照合値_mm"))
-                and abs(chosen - explanation["照合値_mm"]) <= tolerance)
+            or _positive(evidence) and chosen == evidence or not options and linked
         )
         q["受ける形"] = {"寸法_mm": "数", "単位": "mm",
-                           "根拠": {"頁": "図番", "bbox_紙pt": "図面上の位置", "照合値_mm": "独立した計測値", "単位": "mm"}}
+                           "根拠": {"頁": "図番", "bbox_紙pt": "図面上の位置", "計測の記録": "照合した計測の番号", "単位": "mm"}}
         accepted = confirmed and submitted.get("単位", "mm") == "mm" and (not options or any(abs(chosen - n) <= tolerance for n in options) or chosen == evidence)
         if submitted is not None and not accepted:
             q["受けなかった答え"] = "図面・リスト・注記の厚さと桁を確かめ、根拠を指定してください"
@@ -551,7 +609,8 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
                 depends=list(dict.fromkeys([*subject.get("頼った値", ()),
                                               *(previous or {}).get("頼った値", ()),
                                               *[n for row in note_rows for n in row[2]],
-                                              *[r["番号"] for r in neighbours]])),
+                                              *[r["番号"] for r in neighbours],
+                                              *([independent["番号"]] if accepted and linked else [])])),
                 rules=("D13", "D16", "D35" if kind == "スラブ" else "D42"),
             )
             if accepted and previous:
@@ -562,7 +621,7 @@ def thicknesses(subjects, sections, defaults, *, answers=None):
     return {"採用": known, "records": list(known.values()), "questions": questions}
 
 
-def thickness_handoff(shapes, sections, defaults, *, answers=None):
+def thickness_handoff(shapes, sections, defaults, *, answers=None, measurements=()):
     """配置段の無符号の区画・壁を、符号付きと同じ厚さの処理へ渡す。"""
     subjects = [dict(r) for r in shapes]
     areas = defaultdict(list)
@@ -582,7 +641,7 @@ def thickness_handoff(shapes, sections, defaults, *, answers=None):
                 if min(gaps) < 0 and max(gaps) <= tolerance:
                     near.append(other["番号"])
             row["隣の部材"] = list(dict.fromkeys([*row.get("隣の部材", []), *near]))
-    return thicknesses(subjects, sections, defaults, answers=answers)
+    return thicknesses(subjects, sections, defaults, answers=answers, measurements=measurements)
 
 
 def _wider_crop(box, raw):
@@ -630,6 +689,7 @@ def answer_cells(read, raw_by_page, observations, reader):
         r["番号"]: r for r in read["records"] if isinstance(r.get("値"), dict) and "断面" in r["値"]
     }
     cell_by_id = {r["番号"]: r for r in read["records"]}
+    work = []
     for question in list(read["questions"]):
         if question.get("型") != "Q5" or reader is None:
             continue
@@ -637,6 +697,12 @@ def answer_cells(read, raw_by_page, observations, reader):
         dependencies = []
         plan = _plan_dimensions(question, observations, affected, depends=dependencies)
         literal = (cell_by_id[question["頼った値"][0]]["値"] or "").strip()
+
+        request = {**question, "文字データ": literal}
+        work.append((question, affected, dependencies, plan, literal, request))
+        if getattr(reader, "prefetch", None):
+            reader.prefetch(request)
+    for question, affected, dependencies, plan, literal, request in work:
 
         def validate(answer):
             try:
@@ -650,7 +716,6 @@ def answer_cells(read, raw_by_page, observations, reader):
 
         location = question["見せる図"]
         raw = raw_by_page.get(question.get("頁番号"))
-        request = {**question, "文字データ": literal}
         wider = _wider_crop(location["bbox_pt"], raw)
         answer, attempts = _ask(
             reader, "Q5", request, validate, {"見せる図": {**location, **wider, "bbox_pt": wider.get("bbox_紙pt", location["bbox_pt"])}}
@@ -822,7 +887,7 @@ def grid_label_sources(figure, placement, words, *, members=()):
 def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, grid_records=None):
     """伏図の符号の一つ一つを紙面に結ぶ。座標は確定した土台からだけ渡す。"""
     known_symbols = dict(known_symbols)
-    roles = s1.foundation_inputs(s1_result["pages"])["figures"]
+    roles = s2_result.get("図の役目") or s1.foundation_inputs(s1_result["pages"])["figures"]
     page_roles = {p["page"]: p for p in s1_result["pages"]}
     read_pages = s2_result.get("頁の図") or truth["pages"]
     scope = (s2_result.get("範囲") or {}).get("figures", {})
@@ -1254,18 +1319,20 @@ def _keep_role_wait(row):
                     "理由": "リストの寸法を読んだ。表の役目か境界の確認待ち"})
 
 
-def _scoped_notes(truth, roles, notes):
-    available = s1.foundation_inputs(roles["pages"])["figures"]
+def _scoped_notes(truth, roles, notes, *, figures=None):
+    available = figures or s1.foundation_inputs(roles["pages"])["figures"]
     by_page = {r["page"]: r for r in roles["pages"]}
     source_regions = {item["number"]: item for p in truth["pages"] for item in p.get("blocks", [])}
     result = []
     for note in notes:
+        if note.get("前提の問い"):
+            continue
         page = re.search(r"p(\d+)$", str(note.get("頁", "")))
         row = by_page.get(int(page[1]), {}) if page else {}
         if not row.get("使う", True) or row.get("版の保留"):
             continue
         number = note.get("図")
-        attached = (source_regions.get(number) or {}).get("attached_to")
+        attached = note.get("所属する図") or (source_regions.get(number) or {}).get("attached_to")
         target = attached if attached in available else number
         role = available.get(target)
         if role and role.get("対象外"):
@@ -1326,6 +1393,111 @@ def _read_detail_end_lengths(truth, roles, raw_by_page, saved):
     return candidates, records
 
 
+def _boundary_traces(s1_result, finished):
+    """採用した境目から、各表の罫線・升目・断面の記録番号までを結ぶ。"""
+    splits = defaultdict(set)
+    for record in s1_result.get("records", ()):
+        if record["番号"].endswith("-split") and record.get("出どころ") == "人":
+            splits[record.get("問いの番号")].add(record["番号"])
+    traces = []
+    for q in s1_result.get("questions", ()):
+        if q.get("種類") == "図の分け方" and q.get("状態") == "閉じた":
+            refs = splits[q["番号"]] | {f"{q['番号']}-answer"}
+            traces.append({"番号": q["番号"], "頁": q.get("頁"), "境界の記録": sorted(refs), "表": []})
+    for q in finished["questions"]:
+        if q.get("手") == "3-1" and q.get("状態") == "閉じた":
+            traces.append({"番号": q["番号"], "頁": q.get("頁番号"),
+                           "境界の記録": [f"{q['番号']}-answer"], "表": []})
+
+    details = defaultdict(lambda: {"升目": [], "断面": [], "未確定の理由": []})
+    tables = []
+    for row in finished["records"]:
+        value = row.get("値")
+        number = row["番号"]
+        if row["対象"] == "表の升目" and isinstance(value, dict) and "行" in value:
+            tables.append(row)
+        parent = next((ref for ref in row["頼った値"] if ref.endswith("-grid")), None)
+        if parent:
+            info = details[parent]
+            if row["対象"] == "升目の文字":
+                info["升目"].append(number)
+            elif isinstance(value, dict) and value.get("符号"):
+                info["断面"].append(number)
+            if row["状態"] != "確定" and row.get("問いの番号"):
+                info["未確定の理由"].append(row["理由"])
+    for trace in traces:
+        refs = set(trace["境界の記録"])
+        for table in tables:
+            if refs.intersection(table["頼った値"]):
+                number = table["番号"]
+                info = details[number]
+                trace["表"].append({"表の記録": number, **info,
+                                     "未確定の理由": dict(Counter(info["未確定の理由"]))})
+        if not trace["表"]:
+            trace["理由"] = "この境界に依存する表の升目を回収できなかった"
+    return traces
+
+
+def _legend_symbol_evidence(waiting, finished):
+    """照会理由に使える表の範囲と、原文から確認できた符号を図ごとに照合する。"""
+    grids, symbols, incomplete = {}, defaultdict(list), set()
+    has_unresolved_tables = any(p["unresolved_tables"] for p in finished["pages"])
+    for record in finished["records"]:
+        number = record["番号"]
+        value = record.get("値") or {}
+        if record["対象"] == "表の升目" and isinstance(value, dict) and "行" in value:
+            grids[number] = record
+        if record["対象"] in ("部材の符号", "表の符号の見出し") and record["状態"] != "確定":
+            incomplete.update(r for r in record["頼った値"] if r.endswith("-grid"))
+            incomplete.add(number.rsplit("-heading", 1)[0] + "-grid" if number.endswith("-heading")
+                           else number.rsplit("-r", 1)[0] + "-grid")
+        if not isinstance(value, dict) or not value.get("符号") or value.get("候補"):
+            continue
+        for reference in record["頼った値"]:
+            if reference in grids:
+                symbols[reference].append(record)
+                break
+
+    def applies(scope, source):
+        return all(not scope.get(key) or scope[key] == source.get(field)
+                   for key, field in (("棟", "棟"), ("適用図", "図")))
+
+    by_drawing = defaultdict(dict)
+    for row in waiting:
+        source = row["資料"]
+        drawing, floors = source["図"], set(source.get("階", ()))
+        names = {lists._norm(text).upper() for text in source["文字"]}
+        for name in names - by_drawing[drawing].keys():
+            positives, covered, unfinished = [], [], False
+            for number, record in grids.items():
+                scope = record["値"]
+                if scope.get("表の役目") == "使わない" or not applies(scope, source):
+                    continue
+                if scope.get("部材の種類") not in (None, "梁"):
+                    continue
+                available = [r for r in symbols[number] if applies(r["値"], source)
+                             and (r["値"].get("階") is None or r["値"]["階"] in floors)]
+                if record["状態"] != "確定" or record["確かめ"] != "通った":
+                    unfinished = True
+                    continue
+                positives.extend(r["番号"] for r in available
+                                 if lists._norm(r["値"]["符号"]).upper() == name)
+                # 部材の種類・読んだ表の範囲・符号の系列の根拠がそろった所だけ「無い」と言える。
+                family = re.match(r"^[A-Z]+", name)
+                series = [r["値"] for r in available if family
+                          and (start := re.match(r"^[A-Z]+", r["値"]["符号"].upper())) and start[0] == family[0]]
+                series_floors = {r.get("階") for r in series}
+                if (scope.get("部材の種類") == "梁" and number not in incomplete and series
+                        and (None in series_floors or floors <= series_floors)
+                        and (scope.get("適用図") or not has_unresolved_tables)):
+                    covered.append(number)
+            if positives:
+                by_drawing[drawing][name] = {"有無": True, "記録": sorted(set(positives))}
+            elif covered and not unfinished:
+                by_drawing[drawing][name] = {"有無": False, "記録": sorted(covered)}
+    return by_drawing
+
+
 def run_stage(
     truth,
     s1_result,
@@ -1337,6 +1509,7 @@ def run_stage(
     reader=None,
     judge=None,
     reviewer=None,
+    legend_judge=None,
     answers=None,
     beam_details=None,
     meanings=(),
@@ -1344,6 +1517,7 @@ def run_stage(
     hand_picks=(),
     min_ratio=gates.EXIT_MIN_RATIO,
     max_open=gates.EXIT_MAX_OPEN,
+    parts=None,
 ):
     """S3 の入口。前段の確定値、図面に実在する符号、人の答えだけを読み取る。"""
     details = {symbol: dict(value) for symbol, value in (beam_details or {}).items()}
@@ -1355,7 +1529,7 @@ def run_stage(
                           "頼った値": [number for _, number in rows]}
     finished = lists.run_lists(
         truth, s1_result["pages"], raw_by_page, beam_details=details, answers=answers,
-        role_questions=s1_result.get("questions", ()),
+        role_questions=s1_result.get("questions", ()), parts=parts,
     )
     sections = finished["sections"]
     grid_records = []
@@ -1365,10 +1539,16 @@ def run_stage(
     subjects = list({r["番号"]: r for r in (*seen, *plan_observations)}.values())
     read_calls = answer_cells(finished, raw_by_page, subjects, reader)
     _take_table_answers(finished, answers)
-    notes = _scoped_notes(truth, s1_result, s2_result.get("注記の原文") or [])
+    legend_waiting = s2_result.get("凡例の符号待ち", ())
+    legend = foundation.notes.recheck_legend(
+        legend_waiting, _legend_symbol_evidence(legend_waiting, finished), legend_judge)
+    foundation._apply_meaning_answers(legend, answers or {})
+    notes = _scoped_notes(truth, s1_result, s2_result.get("注記の原文") or [],
+                          figures=s2_result.get("図の役目"))
     defaults = read_defaults(notes, sections, judge=judge, answers=answers, meanings=meanings)
     walls_and_slabs = thickness_handoff(subjects, sections, defaults["台帳"], answers=answers)
-    questions = [*finished["questions"], *defaults["questions"], *walls_and_slabs["questions"]]
+    questions = [*finished["questions"], *defaults["questions"], *walls_and_slabs["questions"],
+                 *foundation.group_questions(legend["questions"], legend["records"])]
     carried_sections, shelf_questions, used_shelves = _compare_shelves(shelves, finished["records"])
     questions.extend(shelf_questions)
     measurements = [lists._record(
@@ -1380,6 +1560,7 @@ def run_stage(
         *measurements,
         *grid_records,
         *finished["records"],
+        *legend["records"],
         *detail_records,
         *carried_sections,
         *defaults["records"],
@@ -1516,7 +1697,9 @@ def run_stage(
         if not upstream:
             upstream["土台の門が止まっている"] += 1
     options = {"pending": pending, "min_ratio": min_ratio, "max_open": max_open}
-    ai_count = read_calls + defaults["呼んだ回数"]
+    ai_count = read_calls + defaults["呼んだ回数"] + len({
+        (attempt["番号"], attempt["試行"]) for row in legend["records"] for attempt in row.get("AI の試行", ())
+    })
     gate = exit_gate(links, questions, records, upstream, ai_count=ai_count, **options)
     table = [
         {"番号": r["番号"], "状態": r["状態"], "値": _dimension_mm(r["値"])}
@@ -1574,4 +1757,7 @@ def run_stage(
         "厚さ": walls_and_slabs["採用"],
         "棚": unused + [r for r in records if r.get("仮置き")],
         "審査": review,
+        "凡例の再照合": {"符号表待ち": len(legend["符号待ち"]), "照合した線": len(legend["records"]),
+                     "人が確かめた辞書": legend.get("確定した辞書", [])},
+        "表の境界からの追跡": _boundary_traces(s1_result, finished),
     }

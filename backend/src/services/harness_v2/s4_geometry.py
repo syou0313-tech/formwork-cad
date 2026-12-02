@@ -9,6 +9,8 @@ from . import s2_grid, s2_overlay
 AXES = ("X", "Y")
 PAIR_MAX_WIDTH_MM = 2500.0
 PAIR_MIN_OVERLAP = 0.8
+PAIR_DIAGNOSTIC_GAP_MM = 600.0
+PAIR_EXTRA_EVIDENCE_PER_LINE = 3
 FACE_TOLERANCE_MM = s2_overlay.OVERLAY_TOL_MM
 ANGLE_TOLERANCE_DEG = s2_grid.ANGLE_TOL_DEG
 COORDINATE_EPSILON_MM = 1e-6
@@ -97,6 +99,7 @@ def _rails(segments, hidden):
 
 
 def _pairs(segments, max_width, min_overlap, rejected=None, hidden=()):
+    extra = defaultdict(int)
     for degree, lines in _rails(segments, hidden).items():
         theta = math.radians(degree)
         direction = (round(math.cos(theta), 10), round(math.sin(theta), 10))
@@ -113,14 +116,24 @@ def _pairs(segments, max_width, min_overlap, rejected=None, hidden=()):
                 low, high = max(a, c), min(b, d)
                 overlap = high - low
                 comparable = width > 0 and style == other_style and overlap > 0
+                required = min_overlap * min(b - a, d - c)
                 reason = ("探索する幅の上限を超えた" if width > max_width
-                          else "長手方向の重なりが不足" if overlap < min_overlap * min(b - a, d - c) else None)
-                if comparable and reason and rejected is not None:
+                          else "長手方向の重なりが不足" if overlap < required else None)
+                diagnostic = None
+                if rejected is not None and 0 < width <= max_width and extra[src] < PAIR_EXTRA_EVIDENCE_PER_LINE:
+                    if style != other_style and overlap >= required:
+                        diagnostic = "線種・線の太さ・色が異なる"
+                    elif src in hidden and other in hidden and -PAIR_DIAGNOSTIC_GAP_MM <= overlap <= 0:
+                        diagnostic = "破線の長手方向の重なりがない"
+                held = reason if comparable else diagnostic
+                if held and rejected is not None:
                     data = rejected.setdefault(src, {"件数": 0, "候補": [], "幅の上限_mm": max_width,
                                                      "必要な重なりの割合": min_overlap, "幅_mm": width,
-                                                     "最初の相手": other, "重なり_mm": overlap, "理由": reason})
+                                                     "最初の相手": other, "重なり_mm": overlap, "理由": held})
                     data["件数"] += 1
-                    data["候補"].append({"相手": other, "幅_mm": width, "重なり_mm": overlap, "理由": reason})
+                    data["候補"].append({"相手": other, "幅_mm": width, "重なり_mm": overlap, "理由": held})
+                    if diagnostic:
+                        extra[src] += 1
                 if width > max_width and rejected is None:
                     break
                 if not comparable or reason:

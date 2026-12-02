@@ -386,6 +386,7 @@ def redecide_figure(figure: dict[str, Any], grids_result: dict[str, Any], own: d
                                    reason, page_label, check="通らない", depends=depends,
                                    question=(figure.get("deferred") or {}).get("組")))
         return {"結果": "人に聞く", "理由": reason, "候補": candidates, "records": records,
+                "検討した縮尺の分母": sorted({round(c["mm_per_pt"] / PT_MM) for c in clusters[:3]}),
                 "棚": _shelf_after(shelf, None, reason)}
 
     if conflicts:
@@ -524,11 +525,23 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
             group = f"Q-{number}-actual-recheck" if number in rechecks else (
                 (figure.get("deferred") or {}).get("組") or f"Q-{number}-scale")
             open_groups[group].append(number)
+    checked_groups = []
     for group, numbers in open_groups.items():
         plan = plan_of.get(group) or {}
+        by_recommendation = defaultdict(list)
+        for number in numbers:
+            ratios = tuple(results[number].get("検討した縮尺の分母", ()))
+            conflict = ratios if ratios != (plan.get("案"),) else ()
+            by_recommendation[conflict].append(number)
+        for i, group_numbers in enumerate(by_recommendation.values(), 1):
+            checked_groups.append((f"{group}-reread{i}" if i > 1 else group, group_numbers, plan,
+                                   len(by_recommendation) == 1))
+    for group, numbers, plan, one_group in checked_groups:
         reasons = "／".join(f"図 {n}: {results[n]['理由']}" for n in numbers)
         candidates = list(dict.fromkeys(list(plan.get("候補") or []) + [c for n in numbers for c in results[n]["候補"]]))
-        ask = plan.get("問いの案") or f"{page_label} の図 {'・'.join(numbers)} の縮尺を教えてください（この頁の上で 1/いくつか）"
+        ask = plan.get("問いの案") if one_group and plan.get("図", numbers) == numbers else None
+        if not ask:
+            ask = f"{page_label} の図 {'・'.join(numbers)} の縮尺を教えてください（この頁の上で 1/いくつか）"
         why = reasons if numbers[0] in rechecks else f"0-6 で後回しにした図が 2-4b でも決まらない（{reasons}）"
         q = question(group, "2-4b", f"{page_label} の図 {'・'.join(numbers)} の縮尺", ask, why, candidates,
                      stops=f"{page_label} の図 {'・'.join(numbers)} に頼る値")

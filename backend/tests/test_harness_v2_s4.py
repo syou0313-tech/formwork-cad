@@ -39,7 +39,7 @@ def test_4_0_foundation_precedes_parallel_floors_and_each_floor_obeys_category_g
 
 def test_4_1_keeps_brackets_original_and_building_angle():
     rows = stage.read_word(mark("Ｂ７（－１００）", direction="v"), {"B7": "梁"})
-    assert rows == [{"符号": "B7", "種類": "梁", "原文": "Ｂ７（－１００）",
+    assert rows == [{"符号": "B7", "原文の符号": "B7", "種類": "梁", "原文": "Ｂ７（－１００）",
                      "括弧の文字": ["-100"], "bbox_紙pt": [22, 49, 28, 51], "紙面の文字の向き": "v"}]
 
 

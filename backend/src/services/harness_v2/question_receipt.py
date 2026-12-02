@@ -181,6 +181,8 @@ def _q12(q, answer, _):
     facts = q.checks.get("review_facts", [])
     findings = []
     for item in answer["ありえない"]:
+        if not any(char.isdecimal() for char in item["数字"]):
+            continue
         comparison, fact = s0_intake.check_review_point(item, facts)
         # 後段は、同じ行の二つの数値を独立に得て比較する。
         match = next(
@@ -188,10 +190,12 @@ def _q12(q, answer, _):
                 row
                 for row in facts
                 if row.get("行") == item["行"]
-                and row.get("何") == item["合わない相手"]
+                and (row.get("何") or row.get("合わない相手")) == item["合わない相手"]
                 and row.get("数字") == item["数字"]
                 and _finite(row.get("計算値"))
                 and _finite(row.get("照合値"))
+                and _finite(row.get("許容差", 0))
+                and row.get("許容差", 0) >= 0
             ),
             None,
         )
@@ -201,9 +205,12 @@ def _q12(q, answer, _):
                 if _close(match["計算値"], match["照合値"], match.get("許容差", 0))
                 else "通った"
             )
-            fact = match if comparison == "通った" else None
-        elif comparison == "未" and not any(char.isdecimal() for char in item["数字"]):
-            comparison = "根拠なし"
+            fact = match
+        elif q.stage == "S4":
+            fact = next((row for row in facts if row.get("確かめ済み") and
+                         all(row.get(key) == item[key] for key in ("行", "数字", "合わない相手"))), None)
+            if fact is not None:
+                comparison = "通った"
         findings.append({"指摘": item, "確かめ": comparison, "検算": fact})
     if any(finding["確かめ"] == "未" for finding in findings):
         return Receipt(findings, state="仮", comparison="未", findings=findings)

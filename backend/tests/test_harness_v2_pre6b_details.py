@@ -3,7 +3,6 @@
 import base64
 from io import BytesIO
 
-import pytest
 from PIL import Image
 from shapely.geometry import Polygon
 
@@ -21,7 +20,6 @@ def test_22_accepts_a_complete_dimension_note_as_a_control():
     assert item["詳細の記録"] == "S0-test-p2-raw"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘22: 詳細の符号と別の文字片にある寸法を結べない")
 def test_22_reads_separate_dimension_labels_from_the_same_stair_detail():
     raw = s0_intake.PageRaw(page=2, size=(340, 240), words=[
         mark("ST1", 50, 30), mark("段数10", 45, 50), mark("踏面280", 55, 65),
@@ -50,7 +48,6 @@ def plan_job(*, floor="1階", words=(), segments=()):
             "原文": list(words), "線": list(enumerate(segments)), "頼った値": ["plan-raw"]}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘22: 平面の段線を数えず、段数の書き込みを探す")
 def test_22_counts_actual_stair_treads_when_the_detail_is_missing():
     segments = [
         line(0, 0, 2800, 0), line(0, 1000, 2800, 1000),
@@ -89,7 +86,6 @@ def small_part_inputs(*, with_detail=False, label="庇 E1"):
     return truth, roles, base, lists, {}, {}, raw
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘23: 小物の伏図外形と詳細の断面を通常入口で結ばない")
 def test_23_joins_the_plan_length_to_the_detail_section_for_a_known_part():
     result = stage.run_stage(*small_part_inputs(with_detail=True))
     rows = [row for row in result["records"] if row["手"] == "6-9a"]
@@ -101,7 +97,6 @@ def test_23_joins_the_plan_length_to_the_detail_section_for_a_known_part():
     assert "S0-aaaaaaaaaaaa-p2-raw" in row["頼った値"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘23: 種類が読めない外形を候補として残さない")
 def test_23_keeps_an_unclassified_outline_with_a_bounded_question():
     result = stage.run_stage(*small_part_inputs(label="E1"))
     rows = [row for row in result["records"] if row["手"] == "6-9a"]
@@ -120,7 +115,6 @@ def png_crop(_page, _box):
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘23: 手拾い証明の経路に実際の資料と不足値を残さない")
 def test_23_records_the_sources_and_missing_value_for_each_attempted_route():
     result = stage.run_stage(*small_part_inputs(), crop_image=png_crop)
     (row,) = [row for row in result["records"] if row["手"] == "6-9a"]
@@ -141,7 +135,6 @@ def base_shape(*, contacts=()):
                              {"頁": "P1", "床の階": "基礎"}, paper=[90, 40, 190, 140], edges=contacts)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘24: 外周未定の時に全ての側面を地盤接触と仮定する")
 def test_24_does_not_assume_ground_contact_on_every_side_without_an_outline():
     job = plan_job(floor="基礎")
     observations = stage._misc_observations(job, [base_shape()], None, {}, {})
@@ -152,7 +145,6 @@ def test_24_does_not_assume_ground_contact_on_every_side_without_an_outline():
     assert any(q["入力の型"] == "I3" for q in questions)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘24: 捨てコンクリートとの底面接触・地山打ちの注記を面に引き継がない")
 def test_24_uses_blinding_at_the_bottom_and_the_earth_cast_note_only_at_its_side():
     job = plan_job(floor="基礎", words=[mark("地山打ち", 1400, 290)],
                    segments=[line(1400, 300, 1400, 400)])
@@ -174,7 +166,6 @@ def test_24_uses_blinding_at_the_bottom_and_the_earth_cast_note_only_at_its_side
     assert "foundation" in note_rows[0]["頼った値"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘24: 外周に一部分だけ接する辺の全長を採る")
 def test_24_does_not_extend_an_exterior_question_across_an_entire_partially_exterior_edge():
     job = plan_job(floor="基礎")
     outer = Polygon([(700, 400), (1300, 400), (1300, 250), (3000, 250),

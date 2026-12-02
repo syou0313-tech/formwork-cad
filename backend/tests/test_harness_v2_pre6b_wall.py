@@ -34,7 +34,6 @@ def wall_seed():
             "根拠の位置": {"紙の上の位置": {"bbox_pt": PAPER}}}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘15: 未確定の直上階を飛び越す")
 def test_15_does_not_use_third_floor_above_an_unresolved_second_floor():
     base = height_book(("1FL", "確定", 0), ("2FL", "不明", None), ("3FL", "確定", 6400))
     third = upper("third-floor", "3FL", 0, 3000)
@@ -48,7 +47,6 @@ def test_15_does_not_use_third_floor_above_an_unresolved_second_floor():
     assert "third-floor" not in row["頼った値"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘15: 一部にしか接しない梁を壁全長に適用する")
 def test_15_measures_beam_and_slab_heights_over_their_own_wall_intervals():
     base = height_book(("1FL", "確定", 0), ("2FL", "確定", 3200))
     beam = upper("beam", "2FL", 0, 1000, beam=True)
@@ -59,7 +57,6 @@ def test_15_measures_beam_and_slab_heights_over_their_own_wall_intervals():
     assert {"beam", "slab"} <= set(row["頼った値"])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘15: 未確定の梁を無視して床下で高さを確定する")
 def test_15_keeps_height_pending_where_a_provisional_beam_overlaps():
     base = height_book(("1FL", "確定", 0), ("2FL", "確定", 3200))
     beam = upper("pending-beam", "2FL", 0, 1000, beam=True, state="仮")
@@ -78,7 +75,6 @@ def exposed_ends(edges):
     }
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘16: 独立壁の長辺にも小口が付く")
 def test_16_marks_only_two_short_ends_of_a_free_wall():
     measured = geometry.wall_faces(Polygon(WALL_RING), 3000, 2500, [], 0, "beam", True)
     assert exposed_ends(measured["辺ごとの接する物"]) == {
@@ -86,7 +82,6 @@ def test_16_marks_only_two_short_ends_of_a_free_wall():
     }
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘16: 片端が柱の壁で反対の露出端が残らない")
 def test_16_keeps_the_single_free_end_when_the_other_end_touches_a_column():
     column = Polygon(ring(3000, -100, 3400, 350))
     measured = geometry.wall_faces(Polygon(WALL_RING), 3000, 2500, [("column", column)], 0, "beam")
@@ -97,7 +92,6 @@ def test_16_keeps_the_single_free_end_when_the_other_end_touches_a_column():
     }
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘16: 同じ相手への離れた接点を合算して控除する")
 def test_16_applies_one_square_metre_limit_to_each_connected_contact():
     partner = MultiPolygon([Polygon(ring(0, -100, 250, 0)), Polygon(ring(750, -100, 1000, 0))])
     measured = geometry.wall_faces(Polygon(WALL_RING), 3000, 2500, [("column", partner)], 0)
@@ -140,7 +134,6 @@ def test_20_deducts_one_verified_opening_on_both_faces():
 
 
 @pytest.mark.parametrize("case", ["provisional wall", "symbol only", "beyond the end", "above the top"])
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘20: 壁の確度と開口の内法位置を確認せずに控除する")
 def test_20_holds_unverified_or_outside_opening(case):
     wall = measured_wall(state="仮" if case == "provisional wall" else "確定")
     mark = opening_mark(**{
@@ -155,7 +148,6 @@ def test_20_holds_unverified_or_outside_opening(case):
     assert any(q["番号"] == row["問いの番号"] for q in questions)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘20: 開口同士の重複を検出しない")
 def test_20_does_not_double_deduct_two_overlapping_openings():
     wall = measured_wall()
     rows, questions = measure_openings([wall], [opening_mark(), opening_mark(壁の端からの距離_mm=700)])
@@ -165,7 +157,6 @@ def test_20_does_not_double_deduct_two_overlapping_openings():
     assert {r["問いの番号"] for r in rows} <= {q["番号"] for q in questions}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘21: 割り当て先なしの開口が候補壁を仮に戻さない")
 def test_21_propagates_an_unassigned_opening_only_to_the_candidate_walls():
     candidates = [measured_wall(), measured_wall("wall-b")]
     other_floor = measured_wall("other", job={**JOB, "図": "other-plan", "床の階": "2階"})

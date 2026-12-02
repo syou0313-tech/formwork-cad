@@ -7,9 +7,11 @@ import math
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from itertools import product
 
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
+from shapely.strtree import STRtree
 
 from . import ai_roles, gates, manual_quantity
 from . import s0_intake as intake
@@ -276,8 +278,24 @@ def _ask_end(number, job, value, rails, candidates, side, other, width, written,
         return None, []
     spec = ai_roles.spec("Q9")
     numbered = {str(i): c for i, c in enumerate(candidates, 1)}
-    locations = [{"番号": key, "線_紙pt": [job["紙面に戻す"](p) for p in candidate["面_mm"]]}
-                 for key, candidate in numbered.items()]
+    locations = []
+    opposite = other if isinstance(other, list) else [other]
+    by_record = {item["記録"]: item for item in dimensions}
+
+    def measurements(candidate):
+        for partner in opposite:
+            pair = [partner, partner]
+            pair[side] = candidate
+            measured, refs = _end_measurement(rails, pair, width, written, dimensions)
+            if measured:
+                yield measured, refs
+
+    for key, candidate in numbered.items():
+        checked = list(measurements(candidate))
+        measured, refs = next(((m, r) for m, r in checked if m["長さの照合"]), checked[0] if checked else (None, []))
+        locations.append({"番号": key, "線_紙pt": [job["紙面に戻す"](p) for p in candidate["面_mm"]],
+                          "端面_mm": candidate["面_mm"], "寸法線の記録": [by_record[ref] for ref in refs],
+                          "測定": measured})
     bounds = geometry.planar.box_of([point for option in locations for point in option["線_紙pt"]])
     if job.get("raw"):
         padding = max(paper[2] - paper[0], paper[3] - paper[1], tables._TEXT_TOL)
@@ -288,7 +306,7 @@ def _ask_end(number, job, value, rails, candidates, side, other, width, written,
         .replace("{向き}", ("始端", "終端")[side]),
         "選択肢": [*numbered, "不明"], "頁番号": job.get("頁番号"), "切り出し_紙pt": paper,
         "端の候補": locations, "符号": str(value.get("符号") or "無符号"),
-        "向き": ("始端", "終端")[side],
+        "向き": ("始端", "終端")[side], "寸法文字_mm": written,
     }
 
     def validate(answer):
@@ -296,12 +314,8 @@ def _ask_end(number, job, value, rails, candidates, side, other, width, written,
         if malformed:
             return malformed, None
         candidate = numbered.get(answer["端"])
-        if candidate:
-            pair = [other, other]
-            pair[side] = candidate
-            measured, _ = _end_measurement(rails, pair, width, written, dimensions)
-            if measured and measured["長さの照合"]:
-                return None, None
+        if candidate and any(m["幅の照合"] and m["長さの照合"] for m, _ in measurements(candidate)):
+            return None, None
         return None, "端を確かめられないか、寸法の文字と合わない"
 
     wide = schedules._wider_crop(paper, job["raw"]) if job.get("raw") else {}
@@ -330,6 +344,24 @@ def _choose_ends(number, job, value, rails, choices, width, written, dimensions,
                 return chosen, [], trace
         answer_keys = {side: "選んだ"}
     else:
+        pairs, independently_measured = [], []
+        for pair in product(*choices):
+            measured, refs = _end_measurement(rails, pair, width, written, dimensions)
+            if measured and measured["幅の照合"] and measured["長さの照合"]:
+                pairs.append(pair)
+                if refs:
+                    independently_measured.append(pair)
+        if len(pairs) == len(independently_measured) == 1 and f"Q-{number}-ends" not in answers:
+            return list(pairs[0]), [], []
+        if pairs and f"Q-{number}-ends" not in answers:
+            picked = []
+            for side in (0, 1):
+                selected, attempts = _ask_end(number, job, value, rails, choices[side], side, choices[1 - side],
+                                              width, written, judge, paper, dimensions=dimensions)
+                picked.append(selected)
+                trace.extend(attempts)
+            if tuple(picked) in pairs:
+                return picked, [], trace
         q = _question(f"{number}-ends", "6-3", job, "梁の両端の面を確かめてください", reason,
                       form="I3", paper=paper)
         q["受ける形"] = {side: [c["番号"] for c in options] for side, options in zip(sides, choices)}
@@ -387,6 +419,19 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
     questions, trace = [], []
     step = "6-1" if value.get("符号") else "6-4"
     width, section_rows = _beam_source_parts(source, job, sections, defaults)
+    source_answer = answers.get(f"Q-{number}")
+    source_answer = source_answer if isinstance(source_answer, dict) else {}
+    section_answer = None
+    section_options = section_rows
+    if width is None and not value.get("符号"):
+        section_options = [r for r in sections if r["状態"] == "確定"
+                           and r["値"].get("符号") and symbols._section_widths(r)
+                           and r in schedules._section_hits({**job, **value}, sections, r["値"]["符号"], "梁")]
+    if width is None:
+        approved = [r for r in section_options if r["番号"] == source_answer.get("選んだ")]
+        if len(approved) == 1 and len(widths := symbols._section_widths(approved[0])) == 1:
+            width, section_rows = next(iter(widths)), approved
+            section_answer = source_answer
     refs.extend(r["番号"] for r in section_rows)
     if len(section_rows) == 1:
         refs.extend(section_rows[0].get("頼った値", ()))
@@ -403,8 +448,25 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
         seen, source_line = _single_rail(source, job)
         if seen:
             step = "6-2"
-            new = geometry.second_rail(seen, width, offset_side=value.get("片寄り側"),
-                                       grid_point=_grid_point(seen, job))
+            side = value.get("片寄り側")
+            if side is None and type(side_answer := source_answer.get("片寄り側")) is int and side_answer in (-1, 1):
+                proposed = geometry.second_rail(seen, width, offset_side=side_answer)
+                if proposed:
+                    axis = LineString(seen)
+                    other = LineString(proposed)
+                    for dim in dimensions:
+                        if (dim["記録"] == source_answer.get("根拠の記録")
+                                and (dim.get("bbox_紙pt") or dim.get("文字の位置_紙pt")) == source_answer.get("根拠_紙pt")
+                                and dim["寸法_mm"] == source_answer.get("片寄りの寸法_mm")
+                                and dim["寸法_mm"] == width
+                                and any(axis.distance(Point(a)) <= geometry.EPSILON_MM
+                                        and other.distance(Point(b)) <= geometry.EPSILON_MM
+                                        for a, b in (dim["端_mm"], list(reversed(dim["端_mm"]))))):
+                            side = side_answer
+                            refs.append(dim["記録"])
+                            value["片寄りの根拠"] = dim
+                            break
+            new = geometry.second_rail(seen, width, offset_side=side, grid_point=_grid_point(seen, job))
             value.update({"見える線_mm": seen, "原線": source_line, "補った線_mm": new})
             if source_line in job.get("破線の根拠", {}):
                 provenance = job["破線の根拠"][source_line]
@@ -413,9 +475,13 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
             if new:
                 rails = [seen, new]
                 check = value.get("詳細図の照合") or {}
-                generated = not (check.get("記録") and check.get("補った線_mm") == new)
+                draft = next((r for r in sections if r["番号"] == check.get("記録") and r["状態"] == "確定"
+                              and r["値"].get("図") and r["値"]["図"] != job["図"]
+                              and r["値"].get("階識別子") == value.get("階識別子")
+                              and r["値"].get("符号") == value.get("符号")), None)
+                generated = not (draft and draft["値"].get("詳細図の線_mm") == new and _paper(draft))
                 if not generated:
-                    refs.append(check["記録"])
+                    refs.append(draft["番号"])
     beam_ready = (source["状態"] == "確定" or
                   job["床の階"] != "基礎" and value.get("上流の梁の状態") == "確定" and tables._positive_number(width)
                   and (value.get("端部・中央の長さ") or {}).get("確かめ", "通った") == "通った")
@@ -451,17 +517,18 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
     if not measurement and raw_measure:
         value["線を測った長さ_mm"] = raw_measure["長さ_mm"]
         measurement = {**raw_measure, "長さ_mm": None, "長さの照合": None}
+    if rails and not both and value.get("支えの面_mm"):
+        faces = value["支えの面_mm"]
+        if all(faces.get(side) for side in ("始端", "終端")):
+            fallback = geometry.beam_measure(rails, width, written, end_faces=[faces["始端"], faces["終端"]])
+            if fallback:
+                value["柱面で切った仮の長さ_mm"] = fallback["長さ_mm"]
+                measurement = {**fallback, "長さの照合": None}
     if measurement:
         value.update(measurement)
     else:
         value.update({"幅_mm": width, "長さ_mm": None, "長さの照合": None})
-    provisional_polygon = (
-        geometry.beam_polygon(measurement["面の線_mm"]) if measurement else None
-    )
-    if rails and not both and value.get("支えの面_mm"):
-        fallback = geometry.beam_measure(rails, width, written,
-                                         end_faces=[value["支えの面_mm"][at] for at in ("始端", "終端")])
-        value["柱面で切った仮の長さ_mm"] = fallback["長さ_mm"] if fallback else None
+    provisional_polygon = geometry.beam_polygon(measurement["面の線_mm"]) if measurement else None
     value["外周_mm"] = _from_polygon(provisional_polygon)
     value["両端の接続"] = [c["番号"] if c else None for c in chosen]
     refs.extend(c["番号"] for c in chosen if c)
@@ -511,6 +578,16 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
                 value.update({"寸法の文字_mm": human_length["長さ_mm"], "長さの照合": True,
                               "寸法の文字の根拠": human_length["根拠"]})
         questions.append(q)
+    if section_answer and state == "確定":
+        q = _question(number, step, job, "照合する断面を選んでください", "線の幅と長さを照合した", form="I3",
+                      options=[r["番号"] for r in section_options], paper=paper)
+        q.update({"状態": "閉じた", "答え": section_answer})
+        questions.append(q)
+        human_length = section_answer
+    elif section_options and width is None:
+        for q in questions:
+            if q["番号"] == f"Q-{number}":
+                q.update({"入力の型": "I3", "候補": [r["番号"] for r in section_options]})
     human_end = any(q["手"] == "6-3" and q["状態"] == "閉じた" for q in questions)
     question_no = next((q["番号"] for q in questions if q["状態"] != "閉じた"), None)
     if question_no is None:
@@ -552,45 +629,69 @@ def _height_for_wall(source, beams, slabs, base):
     if footprint is None or here.get("状態") != "確定":
         return {}
     ground = here["高さ_1階基準_mm"]
-    higher = sorted((entry["高さ_1階基準_mm"], name) for name, entry in entries.items()
-                    if entry.get("状態") == "確定" and entry["高さ_1階基準_mm"] > ground)
+    order = levels.floor_key(floor)
+    higher = sorted((key, name) for name in entries if (key := levels.floor_key(name)) is not None
+                    and order is not None and key > order)
     if not higher:
         return {}
-    elevation, next_floor = higher[0]
-    tag = re.sub(r"[^0-9A-Za-z]+", "", building) or "all"
-
-    def overlap(rows, target):
-        return [(row, p.intersection(footprint).area)
-                for row in rows if row["状態"] == "確定" and row["値"].get("棟") == value.get("棟")
-                and row["値"].get("階識別子") == target
-                and (p := geometry.polygon_of(row["値"].get("外周_mm"))) is not None
-                and p.intersection(footprint).area > geometry.EPSILON_MM]
-
-    above = overlap(beams, next_floor)
-    lower = overlap(slabs, floor)
-    if not above:
-        upper = overlap(slabs, next_floor)
-        if len(upper) != 1:
-            return {}
-        (row, contact), = upper
-        depth = row["値"].get("厚さ_mm")
-        offset = row["値"].get("天端の床からの高さ_mm", 0)
-    else:
-        if len(above) != 1:
-            return {}
-        (row, contact), = above
-        depth = (row["値"].get("断面") or {}).get("せい_mm")
-        offset = row["値"].get("天端の床からの高さ_mm")
-        if offset is None and (book.get("梁天端の既定") or {}).get("状態") == "確定":
-            offset = book["梁天端の既定"].get("床からの高さ_mm")
-    if not tables._positive_number(depth) or type(offset) not in (int, float):
+    next_order, next_floor = higher[0]
+    next_level = entries[next_floor]
+    if next_level.get("状態") != "確定" or next_order > order + 1 and next_floor != "RFL":
         return {}
-    refs = [f"S2-height-{tag}-{floor}", f"S2-height-{tag}-{next_floor}", row["番号"]]
-    if len(lower) == 1:
-        refs.append(lower[0][0]["番号"])
-    return {"下端_mm": 0, "上端_mm": elevation - ground + offset - depth,
-            "上に接する部材": row["番号"], "下に接する部材": lower[0][0]["番号"] if len(lower) == 1 else None,
-            "上の接続面積_mm2": contact, "頼った値": refs}
+    elevation = next_level["高さ_1階基準_mm"]
+    tag = re.sub(r"[^0-9A-Za-z]+", "", building) or "all"
+    axis = LineString(value["線の端_mm"][0])
+
+    def overlaps(rows, target):
+        for row in rows:
+            item = row["値"]
+            if (item.get("棟") != value.get("棟") or item.get("階識別子") != target
+                    or not (polygon := geometry.polygon_of(item.get("外周_mm")))):
+                continue
+            for part in geometry.parts(polygon.intersection(footprint), "Polygon"):
+                distances = [axis.project(Point(point)) for point in part.exterior.coords]
+                if max(distances) - min(distances) > geometry.EPSILON_MM:
+                    yield min(distances), max(distances), row
+
+    above = list(overlaps(beams, next_floor))
+    upper = list(overlaps(slabs, next_floor))
+    lower = list(overlaps(slabs, floor))
+    stops = sorted({0, axis.length, *(point for low, high, _ in [*above, *upper] for point in (low, high))})
+    refs = [here.get("記録番号") or f"S2-height-{tag}-{floor}",
+            next_level.get("記録番号") or f"S2-height-{tag}-{next_floor}"]
+    lower_ids = {row["番号"] for _, _, row in lower if row["状態"] == "確定"}
+    intervals = []
+    for start, end in zip(stops, stops[1:]):
+        middle = (start + end) / 2
+        beam_hits = [row for low, high, row in above if low <= middle <= high]
+        hits = beam_hits or [row for low, high, row in upper if low <= middle <= high]
+        refs.extend(row["番号"] for row in hits)
+        top = None
+        if len(hits) == 1 and hits[0]["状態"] == "確定":
+            item = hits[0]["値"]
+            depth = (item.get("断面") or {}).get("せい_mm") if beam_hits else item.get("厚さ_mm")
+            offset = item.get("天端の床からの高さ_mm", None if beam_hits else 0)
+            default = book.get("梁天端の既定") or {}
+            if offset is None and beam_hits and default.get("状態") == "確定":
+                offset = default.get("床からの高さ_mm")
+            if tables._positive_number(depth) and type(offset) in (int, float) and math.isfinite(offset):
+                top = elevation - ground + offset - depth
+                if top <= 0:
+                    top = None
+        intervals.append({"始点_mm": start, "終点_mm": end, "上端_mm": top,
+                          "上に接する部材": hits[0]["番号"] if len(hits) == 1 else None})
+    if not above and not upper:
+        return {}
+    ends = [interval["上端_mm"] for interval in intervals]
+    upper_ids = {interval["上に接する部材"] for interval in intervals}
+    contact = None
+    if len(upper_ids) == 1 and None not in upper_ids:
+        partner = next(row for _, _, row in [*above, *upper] if row["番号"] in upper_ids)
+        contact = geometry.polygon_of(partner["値"]["外周_mm"]).intersection(footprint).area
+    return {"下端_mm": 0, "上端_mm": max(ends) if all(end is not None for end in ends) else None,
+            "上に接する部材": next(iter(upper_ids)) if len(upper_ids) == 1 else None,
+            "下に接する部材": next(iter(lower_ids)) if len(lower_ids) == 1 else None,
+            "高さの区間": intervals, "上の接続面積_mm2": contact, "頼った値": list(dict.fromkeys([*refs, *sorted(lower_ids)]))}
 
 
 def _wall(source, job, columns, sections, defaults, height, answers, *, related=()):
@@ -636,9 +737,16 @@ def _wall(source, job, columns, sections, defaults, height, answers, *, related=
                                       above_overlap_mm2=height.get("上の接続面積_mm2"))
             edges = out.pop("辺ごとの接する物")
             value.update(out)
+            if intervals := height.get("高さの区間"):
+                value["高さの区間"] = intervals
+                if above is not None:
+                    value["両面の外形の面積_mm2"] = 2 * sum(
+                        (item["終点_mm"] - item["始点_mm"]) * (item["上端_mm"] - bottom)
+                        for item in intervals
+                    )
             value["外周_mm"] = _from_polygon(polygon)
         refs.extend(height.get("頼った値", ()))
-        if polygon is None or ambiguous or value.get("高さ_mm") is None or not upper:
+        if polygon is None or ambiguous or value.get("高さ_mm") is None or not (upper or height.get("高さの区間")):
             q = _question(number, "6-7", job, "壁の端と高さの基準を確かめてください",
                           "柱の面・上の梁下または床下・床の基準が確認待ち", form="I1", paper=paper,
                           fields={"階識別子": value.get("階識別子"), "下端_mm": "床から", "上端_mm": "床から",
@@ -699,10 +807,50 @@ def _named_contact_shapes(rows):
     return result
 
 
+def _perimeter_dimensions(polygon, dimensions, tolerance):
+    if polygon is None or not dimensions:
+        return None, []
+    result, refs = 0, []
+    for start, end in geometry.ring_edges(polygon.simplify(geometry.EPSILON_MM)):
+        length = math.dist(start, end)
+        axis = [(b - a) / length for a, b in zip(start, end)]
+        normal = geometry.planar.normal(axis)
+        low, high = sorted(geometry.planar.dot(point, axis) for point in (start, end))
+        side = geometry.planar.dot(start, normal)
+        possible = []
+        for entry in dimensions:
+            a, b = entry["端_mm"]
+            if abs(geometry.planar.dot(a, normal) - geometry.planar.dot(b, normal)) > tolerance:
+                continue
+            u, v = sorted(geometry.planar.dot(point, axis) for point in (a, b))
+            if low - tolerance <= u < v <= high + tolerance:
+                possible.append((u, v, abs(geometry.planar.dot(a, normal) - side), entry))
+        costs = {low: (0, 0, [])}
+        for u, v, gap, entry in sorted(possible, key=lambda option: option[:3]):
+            paths = [path for point, path in costs.items() if abs(point - u) <= geometry.EPSILON_MM and point < v]
+            if not paths:
+                continue
+            distance, total, history = min(paths, key=lambda path: path[0])
+            candidate = (distance + gap * (v - u), total + entry["寸法_mm"], [*history, entry["記録"]])
+            prior = costs.get(v)
+            if prior is None or candidate[0] < prior[0]:
+                costs[v] = candidate
+            elif candidate[0] == prior[0] and candidate[1] != prior[1]:
+                return None, [*candidate[2], *prior[2]]
+        terminal = [path for point, path in costs.items() if abs(point - high) <= geometry.EPSILON_MM]
+        if len(terminal) != 1:
+            return None, refs
+        _, total, history = terminal[0]
+        result += total
+        refs.extend(history)
+    return result, list(dict.fromkeys(refs))
+
+
 def _outline(job, edge_sources, answers, *, tolerance):
     number = f"{job['番号']}-S6-outline"
     polygon, open_edges = geometry.outline(edge_sources)
-    written = geometry.grid_perimeter(polygon, job["土台"].get("通り芯_mm"), tolerance=tolerance)
+    dimensions = job.get("寸法の根拠", ())
+    written, dimension_refs = _perimeter_dimensions(polygon, dimensions, tolerance)
     perimeter = polygon.length if polygon is not None else None
     checked = bool(perimeter is not None and written is not None and abs(perimeter - written) <= tolerance and not open_edges)
     q = None
@@ -720,16 +868,36 @@ def _outline(job, edge_sources, answers, *, tolerance):
                 transform, _ = symbols._building_coordinates(job["土台"])
                 proposal = geometry.polygon_of([transform(p) for p in points])
                 if proposal is not None:
-                    check = geometry.grid_perimeter(proposal, job["土台"]["通り芯_mm"], tolerance=tolerance)
+                    check, checked_refs = _perimeter_dimensions(proposal, dimensions, tolerance)
                     if check is not None and submitted.get("周長_mm") == check and abs(proposal.length - check) <= tolerance:
                         polygon, perimeter, written, checked = proposal, proposal.length, check, True
+                        dimension_refs = checked_refs
                         q.update({"状態": "閉じた", "答え": submitted})
+    if q and open_edges:
+        endpoints = Counter(tuple(point) for edge in open_edges for point in (edge[0], edge[-1]))
+        exposed = [point for point, count in endpoints.items() if count == 1]
+        q["閉じない辺_紙pt"] = ([list(map(job["紙面に戻す"], exposed))] if len(exposed) == 2 else [])
+        q["端点_紙pt"] = list(map(job["紙面に戻す"], exposed))
+    used_edges = geometry.ring_edges(polygon) if polygon is not None else open_edges
+    line_union = unary_union([LineString(edge) for edge in used_edges])
+    sources = []
+    strokes = [(index, LineString((stroke[:2], stroke[2:4]))) for index, stroke in job["線"]]
+    tree = STRtree([segment for _, segment in strokes])
+    for hit in sorted(tree.query(line_union, predicate="intersects")):
+        index, segment = strokes[hit]
+        for part in geometry.parts(segment.intersection(line_union), "LineString"):
+            if part.length > geometry.EPSILON_MM:
+                sources.append({"原線": index, "頁": job["頁"], "図": job["図"],
+                                "区間_mm": list(part.coords), "区間_紙pt": [job["紙面に戻す"](p) for p in part.coords]})
     value = {"外周_mm": _from_polygon(polygon), "面積_mm2": polygon.area if polygon is not None else None,
-             "外形の長さ_mm": perimeter, "外周の通り芯間の和_mm": written, "閉じない辺_mm": open_edges}
+             "外形の長さ_mm": perimeter, "外周の通り芯間の和_mm": written, "閉じない辺_mm": open_edges,
+             "bbox_mm": geometry.planar.box_of([p for edge in used_edges for p in edge]) if used_edges else None,
+             "原線の根拠": sources}
     row = make_record(number, "6-0", "建物の外形", value, "確定" if checked else "仮",
                       "人" if q and q["状態"] == "閉じた" else "線",
                       "外形と通り芯間の寸法を照合した" if checked else "外周を確かめられない",
-                      job, paper=job["図の範囲_紙pt"], refs=job["頼った値"], question=q["番号"] if q else None)
+                      job, paper=job["図の範囲_紙pt"], refs=[*job["頼った値"], *dimension_refs],
+                      question=q["番号"] if q else None)
     return row, q, polygon
 
 
@@ -737,6 +905,25 @@ def _floor_rows(job, outline, slab_edges, marks, beams, columns, sections, defau
     certified = [row for row in [*beams, *columns] if row["状態"] == "確定"]
     contacts = _named_contact_shapes(certified)
     regions, gaps = geometry.floor_regions([p for _, p in contacts], slab_edges)
+    number = f"{job['番号']}-S6-floor-open"
+    repaired = None
+    if gaps and isinstance(response := answers.get(f"Q-{number}"), dict):
+        repair_line = response.get("辺_紙pt")
+        selected_ids = response.get("原線")
+        if (job.get("土台") and isinstance(selected_ids, list) and selected_ids and
+                isinstance(repair_line, list) and len(repair_line) == 2 and
+                all(isinstance(p, list) and len(p) == 2 and all(type(n) in (float, int) and math.isfinite(n) for n in p)
+                    and tables._inside(job["図の範囲_紙pt"], *p) for p in repair_line)):
+            convert = symbols._building_coordinates(job["土台"])[0]
+            proposed = tuple(convert(point) for point in repair_line)
+            ink = [LineString((stroke[:2], stroke[2:4])) for index, stroke in job["線"] if index in selected_ids]
+            if ink and LineString(proposed).difference(unary_union(ink)).length <= geometry.EPSILON_MM:
+                reread, remainder = geometry.floor_regions([p for _, p in contacts], [*slab_edges, proposed])
+                if len(reread) > len(regions) and len(remainder) < len(gaps):
+                    regions, gaps = reread, remainder
+                    repaired = _question(number, "6-5", job, "床の閉じない辺を確かめてください",
+                                         "床の区画が閉じない", paper=job["図の範囲_紙pt"])
+                    repaired.update({"状態": "閉じた", "答え": response})
     if outline is not None:
         regions = [part for region in regions for part in geometry.parts(region.intersection(outline), "Polygon")]
     remaining = [p for p in regions if not any(o.covers(p) for o in cutouts)]
@@ -745,11 +932,20 @@ def _floor_rows(job, outline, slab_edges, marks, beams, columns, sections, defau
                               if not any(o.equals(Polygon(ring)) for o in cutouts)])
         for p in remaining
     ]
-    rows, queries, adopted = [], [], []
+    rows, queries, adopted = [], [repaired] if repaired else [], []
     for i, region in enumerate(regions, 1):
         number = f"{job['番号']}-S6-floor-{i}"
         evidence = [mark for mark in marks if region.covers(Point(mark["位置_mm"]))]
-        code = evidence[0]["符号"] if len({m["符号"] for m in evidence}) == 1 else None
+        codes = {m["符号"] for m in evidence}
+        code = next(iter(codes)) if len(codes) == 1 else None
+        choice = None
+        if len(codes) > 1:
+            choice = _question(number, "6-5", job, "この区画の符号を一つに確かめてください",
+                               "一つの区画に複数の符号がある", form="I3", options=sorted(codes))
+            answer = answers.get(choice["番号"])
+            if isinstance(answer, dict) and isinstance(answer.get("選んだ"), str) and answer["選んだ"] in codes:
+                code = answer["選んだ"]
+                choice.update({"状態": "閉じた", "答え": answer})
         border = geometry.contacts(region, contacts, exposed=True)
         refs = [*job["頼った値"], *(e["接する物"] for e in border if e["接する物"] not in ("小口", "不明"))]
         box = geometry.planar.box_of([job["紙面に戻す"](p) for p in region.exterior.coords])
@@ -761,11 +957,11 @@ def _floor_rows(job, outline, slab_edges, marks, beams, columns, sections, defau
         if thickness:
             refs.extend(thickness["頼った値"])
         state = (thickness or {}).get("状態") or "不明"
-        if len({m["符号"] for m in evidence}) > 1:
-            state = "仮"
-            queries.append(_question(number, "6-5", job, "この区画の符号を一つに確かめてください",
-                                     "一つの区画に複数の符号がある", form="I3",
-                                     options=sorted({m["符号"] for m in evidence}), paper=box))
+        if choice:
+            choice["見せる図"]["bbox_紙pt"] = box
+            queries.append(choice)
+            if choice["状態"] == "開いている":
+                state = "仮"
         for edge in border:
             edge["小口あり"] = edge["接する物"] == "小口"
         value = {"外周_mm": _from_polygon(region), "面積_mm2": region.area, "符号": code,
@@ -801,6 +997,54 @@ def _floor_rows(job, outline, slab_edges, marks, beams, columns, sections, defau
     return rows, queries
 
 
+def _open_floor_marks(job, outer, closed):
+    """外周内に残った斜線の交差と並びを、意味が未確定の原線として残す。"""
+    if outer is None:
+        return []
+    occupied = STRtree(closed)
+    marks = []
+    for number, stroke in job["線"]:
+        start, end = stroke[:2], stroke[2:4]
+        if stroke[5] or any(abs(a - b) <= geometry.EPSILON_MM for a, b in zip(start, end)):
+            continue
+        line = LineString([start, end])
+        if outer.contains(line) and not len(occupied.query(line, predicate="covered_by")):
+            marks.append((number, line))
+    lines = [line for _, line in marks]
+    tree = STRtree(lines)
+    shared = defaultdict(set)
+    for i, line in enumerate(lines):
+        for j in tree.query(line, predicate="dwithin", distance=geometry.TOLERANCE_MM * 5):
+            if j <= i:
+                continue
+            other = lines[j]
+            intersection = line.intersection(other)
+            vectors = [tuple(b - a for a, b in zip(l.coords[0], l.coords[-1])) for l in (line, other)]
+            parallel = geometry.planar.difference(*(geometry.planar.angle(v) for v in vectors)) <= geometry.planar.ANGLE_TOLERANCE_DEG
+            crossing = intersection.geom_type == "Point" and line.contains(intersection) and other.contains(intersection)
+            if crossing or (parallel and line.disjoint(other) and abs(line.length - other.length) <= geometry.TOLERANCE_MM):
+                shared[i].add(j)
+                shared[j].add(i)
+    result, visited = [], set()
+    for i in shared:
+        if i in visited:
+            continue
+        pending, group = [i], set()
+        while pending:
+            at = pending.pop()
+            if at in group:
+                continue
+            group.add(at)
+            pending.extend(shared[at] - group)
+        visited.update(group)
+        result.append({"記号": "閉じない×印・斜線の候補", "原線": sorted(marks[q][0] for q in group),
+                       "bbox_紙pt": geometry.planar.box_of([
+                           job["紙面に戻す"](point) for q in group for point in lines[q].coords]),
+                       "bbox_mm": geometry.planar.box_of([point for q in group for point in lines[q].coords]),
+                       "頼った値": job["頼った値"]})
+    return result
+
+
 def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2, judge=None):
     rows, questions = [], []
     regions = _named_contact_shapes([r for r in floors if r["対象"] == "床の範囲"])
@@ -816,21 +1060,19 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
             continue
         to_mm, _ = symbols._building_coordinates(job["土台"])
         center = to_mm(tables._centre(word))
-        closes, _ = geometry.polygonize_edges(plan_edges)
-        near = [region for region in closes if region.covers(Point(center))]
+        point = Point(center)
+        closed_marks = [region for item in supplied if item.get("意味") == "床の開口"
+                        and (region := geometry.polygon_of(item.get("外周_mm"))) is not None and region.covers(point)]
+        closes, _ = geometry.polygonize_edges(plan_edges) if not closed_marks else (closed_marks, None)
+        near = [region for region in closes if region.covers(point)]
         isolated = [region for region in near if any(p.covers(region) and not p.equals(region) for _, p in regions)]
         candidates.append({"記号": text, "原文": word["text"] if note else None,
                            "外周_mm": _from_polygon(isolated[0]) if len(isolated) == 1 else None,
                            "bbox_紙pt": word["bbox"], "頼った値": job["頼った値"]})
-    distinct = set()
+    distinct = defaultdict(list)
     for i, evidence in enumerate(candidates, 1):
         number = f"{job['番号']}-S6-floor-void-{i}"
         polygon = geometry.polygon_of(evidence.get("外周_mm"))
-        exists = polygon is not None and polygon.wkb in distinct
-        if exists:
-            continue
-        if polygon is not None:
-            distinct.add(polygon.wkb)
         owners = [(name, p) for name, p in regions
                   if polygon is not None and Polygon(p.exterior).covers(polygon)]
         known = evidence.get("記号") in VOID_WORDS | words or evidence.get("意味") == "床の開口"
@@ -868,6 +1110,14 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
                             polygon = proposal
                             owners = [(name, p) for name, p in regions if Polygon(p.exterior).contains(polygon)]
                             refs.extend(name for name, _ in owners)
+            if isinstance(response, dict) and response.get("選んだ") == "床の開口ではない":
+                q.update({"状態": "閉じた", "答え": response})
+                questions.append(q)
+                value = {**evidence, "床": None, "対象外": True, "抜く": False, "控除する面積_mm2": None}
+                rows.append(make_record(number, "6-6", "床の開口", value, "確定", "人",
+                                        "床の開口ではないと確認した", job, paper=paper, refs=refs,
+                                        question=q["番号"]))
+                continue
             if isinstance(response, dict) and response.get("選んだ") == "床の開口" and len(owners) == 1:
                 known = True
                 q.update({"状態": "閉じた", "答え": response})
@@ -886,13 +1136,40 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
         if trace:
             row["AI の答え"] = trace["答え"]
             row["AI の試行"] = trace["試行"]
+        if checked:
+            key = (value["床"], polygon.bounds)
+            duplicate = next((prior for ring, prior in distinct[key] if ring.equals(polygon)), None)
+            if duplicate is not None:
+                duplicate["頼った値"] = list(dict.fromkeys([*duplicate["頼った値"], *row["頼った値"]]))
+                duplicate["値"].setdefault("同じ開口の根拠", []).append(
+                    {"記号": evidence.get("記号"), "bbox_紙pt": paper, "問いの番号": row["問いの番号"]})
+                continue
+            distinct[key].append((polygon, row))
         rows.append(row)
     return rows, questions
 
 
+def _joinery_checks(entry, occurrences, counts):
+    conflicts = []
+    for field, observed in (("幅_mm", "伏図の幅_mm"), ("高さ_mm", "断面の高さ_mm")):
+        reported = entry.get(field)
+        if not tables._positive_number(reported):
+            continue
+        for mark in occurrences:
+            measured = mark.get(observed)
+            if tables._positive_number(measured) and abs(measured - reported) > geometry.TOLERANCE_MM:
+                conflicts.append({"欄": field, "表の値_mm": reported, "原図で測った値_mm": measured,
+                                  "頁": mark.get("頁"), "bbox_紙pt": mark.get("bbox_紙pt"),
+                                  "頼った値": mark.get("頼った値", [])})
+    ready = not conflicts and counts[0] == counts[1] and all(
+        tables._positive_number(entry.get(field)) for field in ("幅_mm", "高さ_mm")
+    )
+    return ready, conflicts
+
+
 def _door_ledger(table, marks, walls, meanings, judge, answers):
     """同じ記号について、表の一行、伏図の個数、壁の位置を結ぶ。"""
-    rows, questions, additions = [], [], []
+    rows, questions, additions, count_checks = [], [], [], []
     matches = details.joinery_counts(table, marks)
     for i, (code, counts) in enumerate(matches.items(), 1):
         number = f"S6-joinery-{i}"
@@ -908,61 +1185,115 @@ def _door_ledger(table, marks, walls, meanings, judge, answers):
         wall_crop = next((o["壁の切り出し"] for o in occurrences if o.get("壁の切り出し")), None)
         if not kind and len(entries) == 1:
             answer, trace = details.ask_joinery(number, chosen, wall_crop, counts, judge)
-            kind = answer["種類"] if answer else None
-        ready = len(entries) == 1 and counts[0] == counts[1] and all(
-            tables._positive_number(chosen.get(k)) for k in ("幅_mm", "高さ_mm")
-        )
+            kind = answer["種類"] if answer and answer["種類"] != "不明" else None
+        ready, conflicts = _joinery_checks(chosen, occurrences, counts)
+        ready = len(entries) == 1 and ready
         q = None
+        human_kind = False
+        old = None
         if not (ready and kind) or answer or chosen.get("AI の試行"):
             step = "6-8b" if ready else "6-8a"
             reason = "建具の種類を人が確かめる" if ready else "建具表の内法か、平面図の個数が一致しない"
+            if not entries and kind == "窓" and not mark.get("仮の高さの根拠"):
+                reason = "建具表と、窓の仮の高さを示す根拠付きの既定がない"
+            kinds = ai_roles.spec("Q14")["choices"][:-1]
+            proposed = list(dict.fromkeys(
+                choice for choice in (answer or {}).get("読み方の候補", ()) if choice in kinds
+            ))
+            options = [*proposed, "どれでもない（種類を打ち込む）"] if proposed else kinds
             q = _question(number, step, job, "建具表と平面図の記号を確かめてください", reason,
-                          form="I3", options=ai_roles.spec("Q14")["choices"][:-1], paper=paper)
+                          form="I3", options=options, paper=paper)
+            q["建具表の根拠"] = chosen
+            q["種類の候補"] = answer
             response = answers.get(q["番号"])
-            if ready and isinstance(response, dict) and response.get("選んだ") in q["候補"]:
-                kind = response["選んだ"]
+            selection = (response or {}).get("選んだ") if isinstance(response, dict) else None
+            if selection == "どれでもない（種類を打ち込む）":
+                selection = response.get("文字")
+            if not ready and len(entries) == 1 and isinstance(response, dict):
+                original = response.get("根拠")
+                raw = {name: response.get(name) for name in ("幅", "高さ", "個数")}
+                corrected = {name: details.joinery_number(text, count=name == "個数")
+                             for name, text in raw.items() if isinstance(text, str)}
+                if (isinstance(original, dict) and original.get("頁") == crop.get("頁")
+                        and original.get("bbox_紙pt") == crop.get("bbox_紙pt")
+                        and original.get("記録") in chosen.get("頼った値", ())
+                        and all(tables._positive_number(corrected.get(k)) for k in raw)
+                        and corrected["個数"] == counts[0]):
+                    old = chosen
+                    chosen = {**chosen, "幅_mm": corrected["幅"], "高さ_mm": corrected["高さ"],
+                              "個数": counts[0], **{f"{k}の原文": v for k, v in raw.items()}}
+                    counts = details.joinery_counts([chosen], occurrences)[code]
+                    ready, conflicts = _joinery_checks(chosen, occurrences, counts)
+            if conflicts:
+                q["内法の食い違い"] = conflicts
+            if not ready:
+                q.setdefault("受ける形", {}).update({"幅": "建具表の原文", "高さ": "建具表の原文",
+                                   "個数": "建具表の原文", "根拠": "頁、升目の位置、記録番号"})
+            if ready and selection in kinds:
+                kind = selection
+                human_kind = True
                 q.update({"状態": "閉じた", "答え": response})
             questions.append(q)
             if prefix and kind and (answer or q["状態"] == "閉じた"):
                 additions.append({"種類": "建具", "言い回し": prefix, "意味": kind,
                                   "状態": "確定" if q["状態"] == "閉じた" else "仮", "根拠の記録": number})
         cell_trials = chosen.get("AI の試行", ())
-        confirmed = bool(ready and kind and (not cell_trials or q and q["状態"] == "閉じた"))
+        dimensions_confirmed = bool(ready and (not cell_trials or human_kind))
+        kind_confirmed = bool(kind and (not answer or human_kind))
+        confirmed = dimensions_confirmed and kind_confirmed
         value = {
             **chosen, "種類": kind, "平面図の個数": counts[0], "建具表の個数": counts[1],
+            "内法と個数の状態": "確定" if dimensions_confirmed else "仮",
+            "内法の食い違い": conflicts,
+            "種類の状態": "確定" if kind_confirmed else "仮" if kind else "不明",
             "寸法の候補": [{k: e.get(k) for k in ("幅_mm", "高さ_mm", "個数", "切り出し")} for e in entries],
             "平面図の根拠": [{k: o.get(k) for k in ("頁", "壁", "位置_mm", "bbox_紙pt")} for o in occurrences],
         }
         if not entries and occurrences:
             value["伏図で測った仮の幅_mm"] = mark.get("伏図の幅_mm")
             value["仮の高さ_mm"] = mark.get("仮の高さ_mm")
+            value["仮の高さの根拠"] = mark.get("仮の高さの根拠")
         row = make_record(number, "6-8b" if answer else "6-8a", "建具の台帳", value,
-                          "確定" if confirmed else "仮", "AI:Q14" if answer else
+                          "確定" if confirmed else "仮", "人" if human_kind else "AI:Q14" if answer else
                           chosen.get("出どころ", "リスト") if entries else "文字",
                           "建具の内法・種類・個数を照合した" if confirmed else "建具の内法・種類・個数を確認待ち",
                           job, paper=paper, refs=[*(o.get("壁") for o in occurrences),
-                          *(n for entry in entries for n in entry.get("頼った値", ()))], question=q["番号"] if q else None)
+                          *(n for entry in [*entries, *occurrences] for n in entry.get("頼った値", ()))],
+                          question=q["番号"] if q else None)
+        if old:
+            row["差し替え"] = {"前の値": old, "時刻": schedules._now()}
+        count_checks.append(counts[0] == counts[1])
         if trace:
             _with_trace(row, trace, "Q14", bool(answer))
         if cell_trials:
             row["AI の試行"] = [*cell_trials, *row.get("AI の試行", ())]
             row["AI の答え"] = [trial["答え"] for trial in row["AI の試行"]]
         rows.append(row)
-    return rows, questions, additions, [a == b for a, b in matches.values()]
+    return rows, questions, additions, count_checks
 
 
-def _wall_openings(ledger, marks, walls, *, opening_limit_mm2):
+def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None):
     by_code = {row["値"]["記号"]: row for row in ledger}
     by_wall = {row["番号"]: row for row in walls}
-    rows, queries = [], []
+    rows, queries, candidates = [], [], defaultdict(list)
+    answers = answers or {}
     for i, mark in enumerate(marks, 1):
         code = mark["記号"]
         number = f"S6-wall-opening-{i}"
-        job = mark.get("図の情報") or {}
         wall = by_wall.get(mark.get("壁"))
+        original = (wall or {}).get("根拠の位置") or {}
+        job = mark.get("図の情報") or {**(wall or {}).get("値", {}), "頁": original.get("頁")}
+        scoped = _scoped(walls, job) if any(job.get(k) is not None for k in ("棟", "図", "床の階")) else []
+        if wall is not None and wall not in scoped:
+            wall = None
+        answer = answers.get(f"Q-{number}")
+        if not isinstance(answer, dict):
+            answer = {}
+        if answer.get("壁") in [r["番号"] for r in scoped]:
+            wall = by_wall[answer["壁"]]
         entry = by_code.get(code)
         value = entry["値"] if entry else {}
-        known = (wall and entry and entry["状態"] == "確定"
+        known = (wall and wall["状態"] == "確定" and entry and entry["状態"] == "確定"
                  and value["種類"] != "壁の開口ではない（家具・間仕切り など）")
         excluded = entry and entry["状態"] == "確定" and value["種類"] == "壁の開口ではない（家具・間仕切り など）"
         width, height = value.get("幅_mm"), value.get("高さ_mm")
@@ -971,26 +1302,42 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2):
         base = mark.get("床からの開口下端_mm")
         if base is None and value.get("種類") in ("ドア・出入口", "シャッター・大きな出入口"):
             base = wall["値"].get("下端_mm") if wall else None
-        if start is None and mark.get("位置_mm") and wall:
-            rails = wall["値"].get("線の端_mm")
-            if rails:
-                start = LineString(rails[0]).project(Point(mark["位置_mm"])) - width / 2 if width else None
-        position_known = all(type(n) in (int, float) and math.isfinite(n) for n in (start, base))
+        evidence = answer.get("位置の根拠")
+        if isinstance(evidence, dict) and evidence.get("図") == job.get("図") and evidence.get("bbox_紙pt"):
+            start = answer.get("壁の端からの距離_mm", start)
+            base = answer.get("床からの開口下端_mm", base)
+        wall_value = wall["値"] if wall else {}
+        length, low, high = (wall_value.get(key) for key in ("長さ_mm", "下端_mm", "上端_mm"))
+        position_known = (
+            all(type(n) in (int, float) and math.isfinite(n) for n in (start, base, length, low, high, width, height))
+            and width > 0 and height > 0 and 0 <= start <= start + width <= length
+            and low <= base <= base + height <= high
+        )
+        for interval in wall_value.get("高さの区間", ()):
+            if (position_known and start < interval["終点_mm"] and start + width > interval["始点_mm"]
+                    and (interval["上端_mm"] is None or base + height > interval["上端_mm"])):
+                position_known = False
         output = {"記号": code, "壁": wall["番号"] if wall else None, "位置_mm": mark.get("位置_mm"),
+                  "候補の壁": [r["番号"] for r in scoped] if not wall and not excluded else [],
                   "床からの開口下端_mm": base, "壁の端からの距離_mm": start,
                   "控除する面積_mm2": None, "抜く": None}
+        if evidence and position_known:
+            output["位置の根拠"] = evidence
         edges = []
-        if known:
-            if position_known:
-                ring = [(start, base), (start + width, base), (start + width, base + height), (start, base + height)]
-                measurement = details.wall_opening(value, ring, limit_mm2=opening_limit_mm2)
-            else:
-                measurement = geometry.opening(width * height, (), wall["番号"], limit_mm2=opening_limit_mm2, faces=2)
+        if known and position_known:
+            ring = [(start, base), (start + width, base), (start + width, base + height), (start, base + height)]
+            measurement = details.wall_opening(value, ring, limit_mm2=opening_limit_mm2)
             edges = measurement.pop("辺ごとの接する物")
             for edge in edges:
                 edge["座標"] = "壁に沿った距離と、階の床からの高さ_mm"
                 edge["接する物"] = wall["番号"]
             output.update(measurement)
+            if rails := wall_value.get("線の端_mm"):
+                output["bbox_mm"] = geometry.planar.box_of([
+                    LineString(rail).interpolate(distance).coords[0]
+                    for rail in rails for distance in (start, start + width)
+                ])
+            candidates[wall["番号"]].append((len(rows), Polygon(ring)))
         elif excluded:
             output.update({"控除する面積_mm2": 0, "抜く": False, "対象外": True})
         complete = bool(excluded or known and position_known)
@@ -999,20 +1346,51 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2):
             q = _question(number, "6-8", job, "この開口の内法と壁の位置を確認してください",
                           "壁・建具の内法または開口の上下位置を確認待ち", paper=mark.get("bbox_紙pt"), form="I1")
             queries.append(q)
-            if not known:
-                output["仮の扱い"] = "壁から抜かない"
+            q["受ける形"] = {"壁": "候補の壁の記録番号", "壁の端からの距離_mm": "mm",
+                              "床からの開口下端_mm": "mm", "位置の根拠": "図と紙の位置"}
+            output["仮の扱い"] = "壁から抜かない"
+        elif answer:
+            q = _question(number, "6-8", job, "開口の位置を確かめる", "内法が壁に収まる", form="I1")
+            q.update({"状態": "閉じた", "答え": answer})
+            queries.append(q)
         rows.append(make_record(number, "6-8", "壁の開口", output, "確定" if complete else "仮",
                                 "リスト" if entry else "文字", "建具の根拠を壁に結んだ" if complete else
                                 "開口を確かめるまで控除を保留", job, paper=mark.get("bbox_紙pt"),
                                 refs=[wall["番号"] if wall else None, entry["番号"] if entry else None],
                                 edges=edges, question=q["番号"] if q else None))
+    for group in candidates.values():
+        boxes = [box for _, box in group]
+        if len(boxes) < 2:
+            continue
+        tree = STRtree(boxes)
+        overlapping = {i for i, box in enumerate(boxes)
+                       if any(j != i and box.intersection(boxes[j]).area > 0 for j in tree.query(box))}
+        for i in sorted(overlapping):
+            row = rows[group[i][0]]
+            reason = "同じ壁で開口の内法が重なる"
+            q = next((q for q in queries if q["番号"] == row["問いの番号"]), None)
+            if q is None:
+                q = _question(row["番号"], "6-8", row["値"], "開口の位置を確かめてください", reason, form="I1",
+                              paper=_paper(row))
+                queries.append(q)
+            q.update({"状態": "開いている", "理由": reason})
+            row.update({"状態": "仮", "確かめ": "未", "理由": reason, "問いの番号": q["番号"],
+                        "辺ごとの接する物": []})
+            row["値"].update({"控除する面積_mm2": None, "抜く": None, "仮の扱い": "壁から抜かない"})
     return rows, queries
 
 
 def _net_openings(owners, openings, key, gross, net):
     by_owner = defaultdict(list)
     for opening in openings:
-        by_owner[opening["値"].get(key)].append(opening)
+        value = opening["値"]
+        if value.get("対象外"):
+            continue
+        if value.get(key):
+            by_owner[value[key]].append(opening)
+        elif key == "壁":
+            for candidate in value.get("候補の壁", ()):
+                by_owner[candidate].append(opening)
     for owner in owners:
         if owner["値"].get(gross) is None:
             continue
@@ -1031,7 +1409,7 @@ def _net_openings(owners, openings, key, gross, net):
 
 def manual_proof(step, location, routes, response):
     return {"場所": location, "手": step,
-            "試した道": [{"道": name, "足りない物": what}
+            "試した道": [what if isinstance(what, dict) else {"道": name, "足りない物": what}
                         for name, what in zip(("通常", "代替", "最後"), routes)],
             "問いと答え": response}
 
@@ -1092,7 +1470,11 @@ def _misc_rows(job, evidence, crop_image, answers, *, tolerance):
                     value.update({"型枠あり": response["選んだ"] != "型枠なし", "出どころ": "人"})
                     state, origin = "確定", "人"
                     q.update({"状態": "閉じた", "答え": response})
-        if step != "6-9b" and measured is None:
+        if kind == _UNCLASSIFIED_SMALL:
+            q = _question(number, step, job, "この外形の種類を確かめてください", "伏図の外形に対応する名称が無い",
+                          form="I3", paper=paper, options=SMALL_WORDS)
+            state = "仮"
+        elif step != "6-9b" and measured is None:
             q = _question(number, step, job, "詳細図の寸法か手拾いの根拠を入力してください", reason,
                           form="I7", paper=paper, fields={"数量": "数", "単位": "単位", "根拠": "図番と計算式"})
             image = crop_image(job["頁番号"], paper) if crop_image and paper else None
@@ -1101,8 +1483,12 @@ def _misc_rows(job, evidence, crop_image, answers, *, tolerance):
             if manual_quantity.png_crop(image) and placement and kind:
                 location = {"図番": job["頁"], "切り出し画像": image, "通り": placement}
                 directions = (
-                    "詳細図の寸法を読めない", "伏図の区画・段線とリストから必要な寸法が決まらない",
-                    "位置を示して手拾いの数量を聞く",
+                    {"道": "通常", "資料": [source.get("詳細の位置") or {"参照した図": "当該部材の詳細図",
+                                "符号": source.get("原文"), "該当": source.get("詳細の記録")}],
+                     "足りない物": "階段の詳細寸法" if step == "6-9" else "断面の各面寸法"},
+                    {"道": "代替", "資料": [source.get("調べた伏図") or {"図番": job["頁"], "bbox_紙pt": paper}],
+                     "足りない物": (["伏図の長さ"] if not source.get("長さ_mm") else []) + ["断面の根拠"]},
+                    {"道": "最後", "資料": [location], "足りない物": "手拾いの数量と計算式"},
                 )
                 proof = manual_proof(step, location, directions, {"番号": q["番号"], "答え": response})
                 state = "手拾い"
@@ -1134,6 +1520,10 @@ def _contact_pass(row, allowed):
         return False
     polygon = geometry.polygon_of(row["値"].get("外周_mm"))
     if polygon is not None:
+        for face in ("上端", "下端"):
+            horizontal = [LineString(e["辺"]) for e in edges if e.get("辺") and e.get("面") == face]
+            if not horizontal or polygon.boundary.difference(unary_union(horizontal)).length > geometry.EPSILON_MM:
+                return False
         planar_edges = [LineString(e["辺"]) for e in edges if e.get("辺") and str(e.get("面", "")).startswith("側面")]
         if not planar_edges or polygon.boundary.difference(unary_union(planar_edges)).length > geometry.EPSILON_MM:
             return False
@@ -1147,7 +1537,12 @@ def exit_gate(measurements, records, questions, upstream, *, pending=None, ai_co
               min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN):
     short, bad = Counter(pending or {}), Counter(upstream)
     metrics = {name: [sum(result is True for result in measurements[name]), len(measurements[name])] for name in METRICS}
-    success, count = (sum(result[k] for result in metrics.values()) for k in (0, 1))
+    measured = {row["番号"]: row for row in records
+                if row["手"] != "6-門" and not row.get("仮置き")}
+    success = sum(row["状態"] == "確定" for row in measured.values())
+    count = len(measured)
+    if count and success / count < min_ratio:
+        short["部材・建具の記録が未確定"] += count - success
     missing = {
         LENGTH: "線の長さの照合が未確定", CONTACT: "面の辺の接続が未確定", JOINERY: "建具の個数の照合が未確定",
     }
@@ -1164,6 +1559,7 @@ def exit_gate(measurements, records, questions, upstream, *, pending=None, ai_co
     if any(not all((row.get("手拾いの証明") or {}).get(k) for k in intake.HAND_PICK_PROOF) for row in manual):
         bad["手拾いの証明に不足がある"] += 1
     gate = {**gates.outcome(bad, short), **metrics, "決まった割合": success / count if count else 0,
+            "決まった": success, "全部": count,
             "AI に聞いた回数": ai_count, "手拾い": len(manual), "仮": assumptions, "開いた問い": open_count}
     gate["管理の問い"] = gates.management_question("Q-S6-gate", "S6", "部材の形", gate)
     return gate
@@ -1192,8 +1588,15 @@ def _review(reviewer, records, gate, questions, answers):
                        and str(issue["数字"]) in (str(raw), str(measured))
                        and abs(measured - raw) > geometry.TOLERANCE_MM
                        and issue["合わない相手"] in ("寸法の文字", "線の長さ"))
+        if issue["合わない相手"] == "柱の輪郭の幅" and value.get("種類") == "柱":
+            polygon = geometry.polygon_of(value.get("外周_mm"))
+            if polygon is not None and tables._positive_number(value.get("幅_mm")):
+                widths = [LineString(edge).length for edge in geometry.ring_edges(polygon.minimum_rotated_rectangle)]
+                checked = bool(widths and str(issue["数字"]) == str(value["幅_mm"])
+                               and all(abs(value["幅_mm"] - width) > geometry.TOLERANCE_MM for width in widths))
         if checked:
-            issues.append({**issue, "確かめ": "通った", "根拠": source["頼った値"]})
+            issues.append({**issue, "確かめ": "通った", "根拠": source["頼った値"],
+                           "上流がずれる": source["状態"] == "確定"})
             continue
         number = f"S6-review-{i}"
         q = _question(number, "6-門", {}, "審査の指摘と根拠を確かめてください",
@@ -1220,7 +1623,7 @@ def _review(reviewer, records, gate, questions, answers):
     return row, sum(max(0, response.get("送信回数", 1)) for response in attempts)
 
 
-def _compare_shelves(shelves, records, questions):
+def _compare_shelves(shelves, records, questions, answers):
     carry = []
     for row in shelves:
         shelf = row.get("仮置き") or {}
@@ -1240,10 +1643,23 @@ def _compare_shelves(shelves, records, questions):
             reason = "棚の最初の読みと部材形状が食い違う"
             q = _question(f"{row['番号']}-S6", "6-10", {}, "棚と図面の両方を確かめてください", reason, form="I3")
             q.update({"最初の読み": first, "後の読み": copy["後の読み"]})
-            questions.append(q)
+            submitted = answers.get(q["番号"])
             for candidate in matches:
-                candidate.update({"状態": "仮", "確かめ": "未", "理由": reason, "問いの番号": q["番号"]})
+                scope = candidate["値"]
+                if (len(matches) == 1 and candidate["状態"] == "確定" and isinstance(submitted, dict)
+                        and submitted.get("選んだ") == candidate["番号"]
+                        and submitted.get("確認した値") == {k: scope.get(k) for k in fields}
+                        and submitted.get("根拠の記録") in candidate["頼った値"]
+                        and submitted.get("根拠の位置") and submitted["根拠の位置"] in (
+                            scope.get("断面の根拠の位置"), candidate["根拠の位置"])):
+                    q.update({"状態": "閉じた", "答え": submitted})
+                    candidate.update({"出どころ": "人", "問いの番号": q["番号"],
+                                      "差し替え": {"前の値": first, "時刻": schedules._now()}})
+                    copy["行き先"] = "人が原図を確かめた値を使用（S6）"
+                else:
+                    candidate.update({"状態": "仮", "確かめ": "未", "理由": reason, "問いの番号": q["番号"]})
                 candidate["頼った値"].append(row["番号"])
+            questions.append(q)
     return carry
 
 
@@ -1313,7 +1729,12 @@ def _read_joinery(raw_pages, page_roles, truth, *, reader=None):
                                 "頼った値": [f"S0-{truth['source_sha256'][:12]}-p{number}-raw"]})
             for row in rows:
                 row["頼った値"] = [f"S0-{truth['source_sha256'][:12]}-p{number}-raw"]
-                table.append(row)
+                if row["記号"]:
+                    table.append(row)
+                else:
+                    pending.append({"頁": info.get("図番") or f"p{number}", "頁番号": number,
+                                    "bbox_紙pt": row["記号の位置_紙pt"], "升目の読み": row,
+                                    "頼った値": row["頼った値"]})
     return table, pending
 
 
@@ -1336,9 +1757,12 @@ def _enter_joinery_tables(waiting, answers):
             if (not details.JOINERY_SYMBOL.fullmatch(code) or not all(tables._positive_number(v) for v in (width, height, count))
                     or count != int(count)):
                 continue
+            if info.get("升目の読み") and len(raw_rows) != 1:
+                continue
             normalized.append({
+                **info.get("升目の読み", {}),
                 "記号": code, "記号の原文": row["記号"], "名称": row["名称"], "幅の原文": row["幅"], "高さの原文": row["高さ"],
-                "幅_mm": width, "高さ_mm": height, "個数": int(count),
+                "幅_mm": width, "高さ_mm": height, "個数": int(count), "個数の原文": row["個数"],
                 "切り出し": {"頁": info["頁番号"], "bbox_紙pt": info["bbox_紙pt"]},
                 "頼った値": info.get("頼った値", ()), "出どころ": "人", "問いの番号": q["番号"],
             })
@@ -1351,41 +1775,174 @@ def _enter_joinery_tables(waiting, answers):
     return entered, questions, missing
 
 
-def _raw_opening_marks(jobs, table, walls, *, opening_symbol):
+def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=None):
     entries = {r["記号"] for r in table}
     result = []
-    locations = {wall["番号"]: _paper(wall) for wall in walls}
+    by_wall = {wall["番号"]: wall for wall in walls}
+    locations = {number: _paper(wall) for number, wall in by_wall.items()}
     for job in jobs.values():
         shapes = _named_contact_shapes(_scoped(walls, job))
-        dimensions = job.get("寸法の根拠", ())
+        dimensions = list(job.get("寸法の根拠", ()))
+        dimension_index = STRtree([LineString(d["端_mm"]) for d in dimensions])
+        shape_index = STRtree([shape for _, shape in shapes])
         transform = symbols._building_coordinates(job["土台"])[0] if job.get("土台") else None
+        ink = [(n, LineString((s[:2], s[2:4]))) for n, s in job["線"]
+               if not s[5] and s[:2] != s[2:4]]
+        tree = STRtree([line for _, line in ink])
         for word in job.get("原文", ()):
             text = tables._norm(word["text"])
             match = details.JOINERY_SYMBOL.fullmatch(text)
-            if not match or (text not in entries and match[1] not in details.JOINERY_PREFIXES and text not in opening_symbol):
+            if not match:
                 continue
-            point = transform(tables._centre(word)) if transform else None
-            candidate = [n for n, shape in shapes if point and shape.covers(Point(point))]
-            width = [d["寸法_mm"] for d in dimensions if point and LineString(d["端_mm"]).distance(Point(point)) <= geometry.TOLERANCE_MM]
+            point = Point(transform(tables._centre(word))) if transform else None
+            near = [dimensions[i] for i in sorted(
+                dimension_index.query(point, predicate="dwithin", distance=geometry.TOLERANCE_MM)
+            )] if point else []
+            candidate = [shapes[i][0] for i in shape_index.query(point, predicate="covered_by")] if point else []
+            known = text in entries or match[1] in details.JOINERY_PREFIXES or text in opening_symbol
+            if not known:
+                located = []
+                for dimension in near:
+                    a, b = dimension["端_mm"]
+                    length = math.dist(a, b)
+                    if not length or abs(length - dimension["寸法_mm"]) > geometry.TOLERANCE_MM:
+                        continue
+                    axis = [(v - u) / length for u, v in zip(a, b)]
+                    jambs = []
+                    for end in (a, b):
+                        hits = []
+                        for index in tree.query(Point(end), predicate="dwithin", distance=geometry.TOLERANCE_MM * 3):
+                            n, line = ink[index]
+                            direction = [v - u for u, v in zip(line.coords[0], line.coords[-1])]
+                            if abs(geometry.planar.dot(direction, axis)) <= geometry.EPSILON_MM:
+                                hits.append((n, line))
+                        jambs.append(hits)
+                    leader = tree.query(point, predicate="dwithin", distance=geometry.TOLERANCE_MM)
+                    if all(len(side) == 1 for side in jambs) and len(leader):
+                        located.append(dimension)
+                if len(located) != 1:
+                    continue
+                near = located
+            width = {d["寸法_mm"] for d in near}
             wall = candidate[0] if len(candidate) == 1 else None
+            wall_info = by_wall[wall]["値"] if wall else {}
             crop = geometry.planar.box_of([
-                *geometry.planar.corners(word["bbox"]),
-                *geometry.planar.corners(locations[wall]),
+                *geometry.planar.corners(word["bbox"]), *geometry.planar.corners(locations[wall]),
             ]) if wall and locations.get(wall) else None
-            result.append({"記号": text, "図の情報": job, "位置_mm": point, "頁": job["頁"], "bbox_紙pt": word["bbox"],
-                           "壁": wall,
+            kind = details.JOINERY_PREFIXES.get(match[1])
+            height = height_ref = None
+            if kind == "ドア・出入口" and wall_info.get("上に接する部材"):
+                low, high = (wall_info.get(k) for k in ("下端_mm", "上端_mm"))
+                if type(low) in (int, float) and type(high) in (int, float) and high > low:
+                    height, height_ref = high - low, wall_info["上に接する部材"]
+            elif kind == "窓" and isinstance(window_default, dict):
+                basis = window_default.get("根拠")
+                if isinstance(basis, str) and basis.strip() and tables._positive_number(window_default.get("高さ_mm")):
+                    height, height_ref = window_default["高さ_mm"], basis
+            result.append({"記号": text, "図の情報": job, "位置_mm": list(point.coords[0]) if point else None,
+                           "頁": job["頁"], "bbox_紙pt": word["bbox"], "壁": wall,
                            "壁の切り出し": {"頁": job["頁番号"], "bbox_紙pt": crop} if crop else None,
-                           "伏図の幅_mm": width[0] if len(set(width)) == 1 else None})
+                           "伏図の幅_mm": next(iter(width)) if len(width) == 1 else None,
+                           "仮の高さ_mm": height, "仮の高さの根拠": height_ref,
+                           "頼った値": [*(d["記録"] for d in near), *([height_ref] if height_ref else [])]})
     return result
 
 
-def _misc_observations(job, confirmed_shapes, outer, stair_details, base):
+def _stair_plan(lines, point):
+    if point is None:
+        return {}
+    spans = [(number, LineString((stroke[:2], stroke[2:4]))) for number, stroke in lines
+             if not stroke[5] and stroke[:2] != stroke[2:4]]
+    if not spans:
+        return {}
+    tree = STRtree([line for _, line in spans])
+    candidates = []
+    for i, (number, left) in enumerate(spans):
+        center = Point(point)
+        if left.distance(center) > left.length:
+            continue
+        a, b = left.coords
+        direction = [(v - u) / left.length for u, v in zip(a, b)]
+        axis = geometry.planar.normal(direction)
+        for j in tree.query(left, predicate="dwithin", distance=left.length):
+            if j <= i:
+                continue
+            other_number, right = spans[j]
+            c, d = sorted(right.coords, key=lambda p: geometry.planar.dot(p, direction))
+            if any(abs(geometry.planar.dot(u, direction) - geometry.planar.dot(v, direction)) > geometry.TOLERANCE_MM
+                   for u, v in ((a, c), (b, d))) and any(
+                abs(geometry.planar.dot(u, direction) - geometry.planar.dot(v, direction)) > geometry.TOLERANCE_MM
+                for u, v in ((b, c), (a, d))
+            ):
+                continue
+            footprint = geometry.beam_polygon([list(left.coords), list(right.coords)])
+            if footprint is None or not footprint.covers(center):
+                continue
+            treads = {}
+            for k in tree.query(footprint):
+                tread_id, tread = spans[k]
+                if k in (i, j) or not footprint.covers(tread):
+                    continue
+                u, v = tread.coords
+                delta = [q - p for p, q in zip(u, v)]
+                if abs(geometry.planar.dot(delta, direction)) <= geometry.EPSILON_MM and (
+                    (left.distance(Point(u)) <= geometry.EPSILON_MM and right.distance(Point(v)) <= geometry.EPSILON_MM)
+                    or (left.distance(Point(v)) <= geometry.EPSILON_MM and right.distance(Point(u)) <= geometry.EPSILON_MM)
+                ):
+                    position = round(geometry.planar.dot(u, direction), 4)
+                    treads[position] = tread_id
+            levels = sorted(treads)
+            gaps = [v - u for u, v in zip(levels, levels[1:])]
+            if gaps and max(gaps) - min(gaps) <= geometry.TOLERANCE_MM:
+                width = abs(geometry.planar.dot([v - u for u, v in zip(a, c)], axis))
+                candidates.append({"平面の段線の数": len(treads), "幅_mm": width, "平面の長さ_mm": left.length,
+                                   "段線の原線": [treads[key] for key in levels], "側線の原線": [number, other_number],
+                                   "外周_mm": _from_polygon(footprint)})
+    return candidates[0] if len(candidates) == 1 else {}
+
+
+_SMALL_TAG = re.compile(r"(?<![A-Z0-9])([A-Z][A-Z0-9-]*[0-9][A-Z]?)(?![A-Z0-9])")
+_UNCLASSIFIED_SMALL = "小物の種類未確認"
+
+
+def _read_small_details(raw_pages, page_roles, tag):
+    result = defaultdict(list)
+    for page in page_roles["pages"]:
+        raw = raw_pages.get(page["page"])
+        title = page.get("図名") or ""
+        if not raw or raw.error or page.get("版の保留") or "詳細" not in title:
+            continue
+        descriptions = [word for word in raw.words if "型枠" in word["text"]]
+        headings = [(word, match) for word in raw.words if "断面" in word["text"]
+                    and any(kind in word["text"] for kind in SMALL_WORDS)
+                    and (match := _SMALL_TAG.search(roles.norm(word["text"]).upper()))]
+        if len(headings) != 1 or not descriptions:
+            continue
+        word, code = headings[0]
+        section = []
+        for description in descriptions:
+            match = re.fullmatch(r"(側面|底面|上面|小口)\s*型枠\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
+                                 roles.norm(description["text"]))
+            if match:
+                section.append({"面": match[1], "長さ_mm": float(match[2].replace(",", "")), "型枠あり": True,
+                                "原文": description["text"], "bbox_紙pt": description["bbox"]})
+        if section:
+            ref = f"S0-{tag}-p{page['page']}-raw"
+            result[code[1]].append({"断面の記録": ref, "断面の辺": section,
+                                   "詳細の位置": {"頁": page.get("図番") or f"p{page['page']}", "bbox_紙pt": word["bbox"]}})
+    return result
+
+
+def _misc_observations(job, confirmed_shapes, outer, stair_details, base, small_details=None):
     rows = []
+    small_details = small_details or {}
+    regions = None
     transform = symbols._building_coordinates(job["土台"])[0] if job.get("土台") else None
     for word in job.get("原文", ()):
         text = roles.norm(word["text"])
         kind = "階段" if text.startswith("階段") else next((k for k in SMALL_WORDS if text.startswith(k)), None)
-        if not kind:
+        code = _SMALL_TAG.search(text.upper())
+        if not kind and (not code or text != code[0] or schedules.symbol_kind(text)):
             continue
         center = transform(tables._centre(word)) if transform else None
         grid = geometry.planar.grid_interval([center], job["土台"]["通り芯_mm"]) if center else None
@@ -1398,36 +1955,85 @@ def _misc_observations(job, confirmed_shapes, outer, stair_details, base):
             length = re.search(r"(?:階段長さ|階段長|水平長さ)\s*[:=]?\s*(\d+(?:\.\d+)?)", text)
             if length:
                 item["平面の長さ_mm"] = float(length[1])
-            steps = re.search(r"段線\s*[:=]?\s*(\d+)\s*本", text)
-            if steps:
-                item["平面の段線の数"] = int(steps[1])
+            plan = _stair_plan(job["線"], center)
+            for key, measured in plan.items():
+                item.setdefault(key, measured)
+            if plan and item.get("外周_mm"):
+                footprint = Polygon(item["外周_mm"])
+                contacts = geometry.contacts(footprint, _named_contact_shapes(confirmed_shapes))
+                item["辺ごとの接する物"] = contacts
+                item["平面の原線"] = plan["段線の原線"] + plan["側線の原線"]
             floor = levels.floor_identifier(job["床の階"])
             ledger = base.get("高さ", {}).get(job["棟"] or levels.WHOLE, {})
             heights = [rise for pair, rise in ledger.get("階高", {}).items() if floor and pair.startswith(f"{floor}→")]
             if len(heights) == 1:
                 item["床の差_mm"] = heights[0]
             item.setdefault("幅_mm", details.stair_dimensions(word["text"]).get("幅_mm"))
+        elif center is not None:
+            if regions is None:
+                regions = geometry.polygonize_edges([(s[:2], s[2:4]) for _, s in job["線"] if not s[5]])[0]
+            candidates = [region for region in regions if region.contains(Point(center))]
+            if len(candidates) == 1:
+                footprint = candidates[0]
+                edges = geometry.ring_edges(footprint.minimum_rotated_rectangle)
+                lengths = [math.dist(a, b) for a, b in edges]
+                if min(lengths) > geometry.EPSILON_MM and max(lengths) > min(lengths) + geometry.TOLERANCE_MM:
+                    item.update({"外周_mm": _from_polygon(footprint), "長さ_mm": max(lengths),
+                                 "bbox_紙pt": geometry.planar.box_of([
+                                     job.get("紙面に戻す", lambda point: point)(p) for p in footprint.exterior.coords]),
+                                 "調べた伏図": {"頁": job["頁"], "記録": job["頼った値"]}})
+            if code and len(sections := small_details.get(code[1], ())) == 1 and kind is not None:
+                item.update(sections[0])
+            if kind is None and "外周_mm" in item:
+                item["種類"] = _UNCLASSIFIED_SMALL
+            elif kind is None:
+                continue
         rows.append(item)
     if job["床の階"] == "基礎":
         for shape in confirmed_shapes:
             value = shape["値"]
             kind = value.get("種類") or ("基礎梁" if shape["対象"] == "梁の形" else "基礎")
             footprint = geometry.polygon_of(value.get("外周_mm"))
-            if footprint is not None:
-                for edge in geometry.ring_edges(footprint):
-                    if outer is not None and outer.boundary.distance(LineString(edge)) > geometry.TOLERANCE_MM:
+            edges = shape.get("辺ごとの接する物") or ()
+            bottom = [edge for edge in edges if edge.get("面") in ("底面", "下端")
+                      and edge.get("接する物") in ("地盤", "捨てコンクリート")]
+            common = {"種類": "地盤面", "部材の種類": kind, "部材": shape["番号"],
+                      "頼った値": [shape["番号"]], "bbox_紙pt": _paper(shape)}
+            if bottom and len(partners := {e["接する物"] for e in bottom}) == 1:
+                against = next(iter(partners))
+                rows.append({**common, "面": "底面", "接する物": against, "辺ごとの接する物": bottom,
+                             "隣地が近い": False})
+            if footprint is None:
+                continue
+            if outer is None:
+                rows.append({**common, "面": "側面", "接する物": "不明", "隣地が近い": None})
+                continue
+            known_sides = [LineString(e["辺"]) for e in edges if e.get("辺") and e.get("接する物") == "地盤"
+                           and str(e.get("面", "")).startswith("側面")]
+            adjacent = outer.boundary.buffer(geometry.TOLERANCE_MM)
+            for edge in geometry.ring_edges(footprint):
+                segment = LineString(edge)
+                verified = segment.intersection(unary_union(known_sides)) if known_sides else LineString()
+                near = segment.intersection(adjacent).difference(verified)
+                for part, confirmed in [(p, yes) for shape_, yes in ((verified, True), (near, False))
+                                       for p in geometry.parts(shape_, "LineString")]:
+                    if part.length <= geometry.EPSILON_MM:
                         continue
-                    rows.append({
-                        "種類": "地盤面", "部材の種類": kind, "面": "側面", "接する物": "地盤",
-                        "隣地が近い": None, "部材": shape["番号"], "頼った値": [shape["番号"]],
-                        "辺ごとの接する物": [{"辺": list(edge), "面": "側面", "接する物": "地盤"}],
-                        "bbox_紙pt": _paper(shape),
-                    })
-            for edge in shape.get("辺ごとの接する物") or ():
-                if edge["接する物"] == "地盤":
-                    rows.append({"種類": "地盤面", "部材の種類": value.get("種類"), "面": edge.get("面", "側面"),
-                                 "接する物": "地盤", "頼った値": [shape["番号"]],
-                                 "辺ごとの接する物": [edge], "bbox_紙pt": _paper(shape)})
+                    location = list(part.coords)
+                    note = None
+                    if transform:
+                        for word in job.get("原文", ()):
+                            if roles.norm(word["text"]) != "地山打ち":
+                                continue
+                            point = Point(transform(tables._centre(word)))
+                            if any(not s[5] and LineString((s[:2], s[2:4])).distance(point) <= geometry.TOLERANCE_MM
+                                   and part.distance(Point(s[2:4])) <= geometry.EPSILON_MM for _, s in job["線"]):
+                                note = {"原文": word["text"], "位置_紙pt": word["bbox"], "頁": job["頁"]}
+                                break
+                    rows.append({**common, "面": "側面", "接する物": "地盤" if confirmed else "不明",
+                                 "隣地が近い": None, "注記": "地山打ち" if note else None, "注記の根拠": note,
+                                 "辺ごとの接する物": [{"辺": location, "面": "側面",
+                                             "接する物": "地盤" if confirmed else "不明"}]})
     return rows
 
 
@@ -1438,14 +2044,30 @@ def _read_stair_details(raw_pages, roles_result, tag):
         raw = raw_pages.get(page["page"])
         if "階段" not in title or "詳細" not in title or raw is None or raw.error or page.get("版の保留"):
             continue
-        for word in raw.words:
-            text = unicodedata.normalize("NFKC", word["text"])
-            code = details.STAIR_TAG.search(text.upper())
-            values = details.stair_dimensions(text)
-            if code and values:
-                ref = f"S0-{tag}-p{page['page']}-raw"
+        segments = [(s[:2], s[2:4]) for s in raw.segments if not s[5]]
+        regions = geometry.polygonize_edges(segments)[0]
+        labels = [(w, m) for w in raw.words if (m := details.STAIR_TAG.search(unicodedata.normalize("NFKC", w["text"]).upper()))]
+        ref = f"S0-{tag}-p{page['page']}-raw"
+        for word, code in labels:
+            values = details.stair_dimensions(word["text"])
+            selected = [region for region in regions if region.contains(Point(tables._centre(word)))]
+            bounded = (len(selected) == 1 and sum(
+                selected[0].contains(Point(tables._centre(other))) for other, _ in labels) == 1)
+            located = []
+            if bounded:
+                for other in raw.words:
+                    if not selected[0].contains(Point(tables._centre(other))):
+                        continue
+                    read = details.stair_dimensions(other["text"])
+                    if any(k in values and values[k] != v for k, v in read.items()):
+                        values = {}
+                        break
+                    if read:
+                        located.append({"原文": other["text"], "bbox_紙pt": other["bbox"]})
+                    values.update(read)
+            if values:
                 result[code[0].replace(" ", "")].append({
-                    **values, "詳細の記録": ref, "頼った値": [ref],
+                    **values, "詳細の記録": ref, "頼った値": [ref], "寸法の根拠": located,
                     "詳細の位置": {"頁": page.get("図番") or f"p{page['page']}", "bbox_紙pt": word["bbox"]},
                 })
     return result
@@ -1455,7 +2077,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
               evidence=None, shelves=None, meanings=(), answers=None, reader=None, judge=None, reviewer=None,
               crop_image=None, previous_gate=None, prior_records=(), remeasure=None, recalculate=None,
               min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN, tolerance=geometry.TOLERANCE_MM,
-              opening_limit_mm2=geometry.OPENING_LIMIT_MM2):
+              opening_limit_mm2=geometry.OPENING_LIMIT_MM2, parts=None):
     """S2〜S5 のうち確かめ済みの図だけを実寸で読み、保留の元資料も数える。"""
     answers, evidence = answers or {}, evidence or {}
     defaults = list_result.get("既定の部材", [])
@@ -1486,6 +2108,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     for job in jobs.values():
         job["raw"] = raw_pages.get(job["頁番号"])
     stair_details = _read_stair_details(raw_pages, page_roles, truth["source_sha256"][:12]) if not upstream else {}
+    small_details = _read_small_details(raw_pages, page_roles, truth["source_sha256"][:12]) if not upstream else {}
     dimension_rows = []
     plot_inputs = {}
     for job in jobs.values():
@@ -1514,18 +2137,32 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
                 questions.append(issue)
             plot_inputs[_key(job)] = (outline_row, outer, slab_edges, marks, extra)
     shapes.extend(dimension_rows)
-    member_indices = {}
+    member_indices, scope_versions = {}, {}
     for source in beam_seeds:
         job = job_for(source)
         if upstream:
             job = {**job, "土台": None}
         key = _key(job)
         if job.get("土台") and key not in member_indices:
-            member_indices[key] = supports.geometry.nearby_index([
-                {"値": member} for member in _candidate_members(foundations, beam_seeds, job)
-            ])
-        row, issues = _beam(source, beam_seeds, foundations, job, sections, defaults,
-                            job.get("寸法の根拠", ()), judge, answers, member_index=member_indices.get(key))
+            members = _candidate_members(foundations, beam_seeds, job)
+            member_indices[key] = supports.geometry.nearby_index([{"値": member} for member in members])
+            if parts is not None:
+                from .stage_parts import fingerprint
+                scoped_job = {k: v for k, v in job.items() if k not in ("紙面に戻す", "切り出しの画像", "raw")}
+                scope_versions[key] = fingerprint([scoped_job, members])
+
+        def measure():
+            row, issues = _beam(source, beam_seeds, foundations, job, sections, defaults,
+                                job.get("寸法の根拠", ()), judge, answers, member_index=member_indices.get(key))
+            return [row, issues], {q["番号"] for q in issues}
+
+        if parts is None:
+            row, issues = measure()[0]
+        else:
+            width, linked = _beam_source_parts(source, job, sections, defaults)
+            refs = [source["番号"], *job["頼った値"], *(r["番号"] for r in linked)]
+            row, issues = parts.calculate(f"{source['番号']}:梁の形", refs,
+                                           [source, scope_versions.get(key), width, linked], measure)
         beam_rows.append(row)
         questions.extend(issues)
     primary = []
@@ -1562,10 +2199,13 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         ink = [(s[:2], s[2:4]) for _, s in job["線"] if not s[5] and s[:2] != s[2:4]]
         crossed = geometry.crossed_regions([outer], ink) if outer is not None else []
         observed_voids = [*extra.get("床の開口", ()), *(
-            {"記号": "×", "意味": "床の開口", "外周_mm": _from_polygon(polygon),
+            {"記号": "×", "意味": "床の開口" if not any(
+                polygon.covers(Point(mark["位置_mm"])) for mark in marks) else None,
+             "外周_mm": _from_polygon(polygon),
              "bbox_紙pt": geometry.planar.box_of([job["紙面に戻す"](p) for p in polygon.exterior.coords]),
              "頼った値": job["頼った値"]} for polygon in crossed
         )]
+        observed_voids.extend(_open_floor_marks(job, outer, crossed))
         cutouts = [polygon for item in observed_voids
                    if (item.get("意味") == "床の開口" or item.get("記号") in VOID_WORDS)
                    and (polygon := geometry.polygon_of(item.get("外周_mm"))) is not None]
@@ -1581,7 +2221,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
                                           opening_limit_mm2=opening_limit_mm2, judge=judge)
         openings.extend(floor_voids)
         questions.extend(issues)
-        observed = _misc_observations(job, [*plot_columns, *plot_beams], outer, stair_details, base)
+        observed = _misc_observations(job, [*plot_columns, *plot_beams], outer, stair_details, base, small_details)
         misc, issues = _misc_rows(job, [*observed, *extra.get("詳細", ())],
                                   crop_image, answers, tolerance=tolerance)
         shapes.extend(misc)
@@ -1603,7 +2243,10 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     table.extend(entered)
     questions.extend(issues)
     table.extend(evidence.get("建具表", ()))
-    marks = [] if upstream else _raw_opening_marks(jobs, table, wall_rows, opening_symbol=evidence.get("建具の記号", ()))
+    marks = [] if upstream else _raw_opening_marks(
+        jobs, table, wall_rows, opening_symbol=evidence.get("建具の記号", ()),
+        window_default=evidence.get("窓の仮の高さの既定"),
+    )
     marks = [*marks, *evidence.get("平面図の建具", ())] if not upstream else []
     door_rows, issues, new_meanings, door_checks = _door_ledger(table, marks, wall_rows, meanings, judge, answers)
     questions.extend(issues)
@@ -1611,15 +2254,15 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         door_rows.append(make_record(q["対象"], "6-8a", "建具表の文字待ち", {}, "不明", "文字",
                                      q["理由"], info, paper=info["bbox_紙pt"], question=q["番号"],
                                      refs=info.get("頼った値", ())))
-    wall_voids, issues = _wall_openings(door_rows, marks, wall_rows, opening_limit_mm2=opening_limit_mm2)
+    wall_voids, issues = _wall_openings(door_rows, marks, wall_rows, opening_limit_mm2=opening_limit_mm2, answers=answers)
     questions.extend(issues)
     _net_openings(floor_rows, openings, "床", "面積_mm2", "開口控除後の面積_mm2")
     _net_openings(wall_rows, wall_voids, "壁", "両面の外形の面積_mm2", "開口控除後の両面の面積_mm2")
     records = [*shapes, *primary, *beam_rows, *floor_rows, *wall_rows, *door_rows, *openings, *wall_voids]
     shelved = len(questions)
-    carried = [*_compare_shelves(relevant_shelves, records, questions), *later]
+    carried = [*_compare_shelves(relevant_shelves, records, questions, answers), *later]
     for issue in questions[shelved:]:
-        if issue["手"] != "6-10":
+        if issue["手"] != "6-10" or issue["状態"] == "閉じた":
             continue
         affected = {row["番号"] for row in records if row.get("問いの番号") == issue["番号"]}
         while next_rows := [r for r in records if r["番号"] not in affected and affected.intersection(r["頼った値"])]:
@@ -1627,6 +2270,14 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
                 affected.add(row["番号"])
                 if row["状態"] == "確定":
                     row.update({"状態": "仮", "確かめ": "未", "理由": issue["理由"], "問いの番号": issue["番号"]})
+    changed = [r for r in records if r["出どころ"] in ("AI:Q9", "AI:Q14", "人") and r["状態"] == "確定"]
+    if recalculate and changed:
+        records = gates.recalculate_dependents(records, changed, recalculate)
+        by_number = {row["番号"]: row for row in records}
+        for handed_off in (shapes, primary, beam_rows, floor_rows, wall_rows, openings, wall_voids, door_rows):
+            handed_off[:] = [by_number[row["番号"]] for row in handed_off]
+        _net_openings(floor_rows, openings, "床", "面積_mm2", "開口控除後の面積_mm2")
+        _net_openings(wall_rows, wall_voids, "壁", "両面の外形の面積_mm2", "開口控除後の両面の面積_mm2")
     # Contacts between known shapes can be reported even when a different face is still pending.
     body = [*primary, *beam_rows, *wall_rows, *[r for r in floor_rows if r["対象"] != "床の面積の検算"],
             *(r for r in shapes if r["手"] in ("6-9", "6-9a"))]
@@ -1648,19 +2299,22 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         pending["審査の回答が未測定"] += 1
     pending["審査の確認待ち"] += gates.count_pending_reviews(questions[before_review:])
     if review:
+        confirmed_issues = [issue["行"] for issue in review["値"]["指摘"] if issue.get("上流がずれる")]
+        if confirmed_issues:
+            upstream["審査で確定値の不一致を検算"] += len(set(confirmed_issues))
         records.append(review)
+    else:
+        confirmed_issues = []
     gate = exit_gate(measurements, records, questions, upstream, pending=pending, ai_count=ai_count + calls,
                      min_ratio=min_ratio, max_open=max_open)
     gate["審査"] = review["状態"] if review else "未測定"
+    gate["原因の記録"] = sorted(set(confirmed_issues))
     gate["束ねる前の開いた確認項目"] = details_count
     managed = gates.accept_management(gate, previous_gate, answers, records=[*prior_records, *records], remeasure=remeasure)
     if managed:
         questions.append(managed)
         if gate["管理の問い"]:
             gate["管理の問い"] = managed
-    changed = [r for r in records if r["出どころ"] in ("AI:Q9", "AI:Q14", "人") and r["状態"] == "確定"]
-    if recalculate and changed:
-        records = gates.recalculate_dependents(records, changed, recalculate)
     records.extend(later)
     records.append(make_record("S6-gate", "6-門", "部材の形の出口の門", gate,
                                {gates.GO: "確定", gates.PROVISIONAL: "仮", gates.STOP: "不明"}[gate["門"]],

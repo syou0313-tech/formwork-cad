@@ -36,12 +36,13 @@ def _step(args):
     }
     if args.live:
         from src.config import settings
-        from src.services.anthropic_service import AnthropicService
+        from src.services.harness_v2.provider import HarnessAnthropicService
+        from src.services.harness_v2.attempt_journal import AttemptJournal
         from src.services.harness_v2.pipeline_ai import PipelineAI
 
         settings.ANTHROPIC_MODEL_FLASH = args.model
         settings.ANTHROPIC_MAX_OUTPUT_TOKENS = args.output_tokens
-        service = AnthropicService()
+        service = HarnessAnthropicService()
         if not service.is_ready:
             raise ValueError("提供元から答えを取る設定がありません")
         budget = args.out / "費用台帳.json"
@@ -49,19 +50,17 @@ def _step(args):
         def checkpoint(state):
             pipeline.save_json(budget, state)
 
-        ledger = PipelineAI.spend_ledger(args.cap_usd, checkpoint=checkpoint)
+        journal = AttemptJournal(args.out / "途中の試行.sqlite3")
+        ledger = PipelineAI.spend_ledger(args.cap_usd, checkpoint=checkpoint, journal=journal)
         service.spend = ledger
-        if budget.exists():
+        state = journal.load()
+        if state is None and budget.exists():
             state = pipeline.read_json(budget)
-            ledger.spent = Decimal(state["実額の米ドル"])
-            ledger.uncertain = Decimal(state["実額不明分の予約額"]) + Decimal(
-                state["予約中の米ドル"]
-            )
-            ledger.failures_in_row = state["続けての失敗"]
-            ledger.stopped = state["止めた理由"]
+        if state is not None:
+            ledger.restore(state)
 
         async def send(question, attempt, image, system, user, **kwargs):
-            return await service.analyze_with_prompt(image, system, user, **kwargs)
+            return await service.analyze_with_prompt(image, system, user, question_type=question.base, **kwargs)
 
         options.update(transport=send, ledger=ledger)
     try:
@@ -74,7 +73,7 @@ def _step(args):
         )
     finally:
         if args.live:
-            checkpoint({**ledger.summary(), "続けての失敗": ledger.failures_in_row})
+            ledger.persist()
     print(json.dumps(_printable(measure), ensure_ascii=False), flush=True)
     return int(measure["門"] == gates.STOP)
 

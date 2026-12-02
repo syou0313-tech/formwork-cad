@@ -1,14 +1,11 @@
 """記録・接続・出口の審査についての監査指摘 25〜28。"""
 
-import pytest
-
 from src.services.harness_v2 import gates, s5_stage, s6_stage as stage
 from test_harness_v2_pre6b_wall import JOB, measured_wall, opening_mark, measure_openings
 from test_harness_v2_s4 import fixture, line, mark
 from test_harness_v2_s6 import edges, ring
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘25: 閉じない外周の実寸と採用元の原線番号が残らない")
 def test_25_keeps_open_outline_bounds_and_original_line_identity():
     truth, roles, base, lists, raw = fixture()
     base["図の土台"]["渡す図"]["plan"]["縮尺_mm_per_紙pt"] = 10
@@ -28,7 +25,6 @@ def test_25_keeps_open_outline_bounds_and_original_line_identity():
     assert {source["頁"] for source in sources} == {"S-TEST"}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘25: 原線から採った床外周の辺に出所がない")
 def test_25_keeps_each_used_line_and_excludes_unrelated_ink_from_a_closed_outline():
     truth, roles, base, lists, raw = fixture()
     base["図の土台"]["渡す図"]["plan"]["縮尺_mm_per_紙pt"] = 10
@@ -48,7 +44,6 @@ def test_25_keeps_each_used_line_and_excludes_unrelated_ink_from_a_closed_outlin
     assert {source["頁"] for source in sources} == {"S-TEST"}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘25: 壁の見付がある開口に建物座標の実寸箱を残さない")
 def test_25_keeps_elevation_coordinates_separate_from_the_building_and_paper_boxes():
     wall = measured_wall()
     wall["値"]["外周_mm"] = ring(2000, 3000, 5000, 3200)
@@ -74,7 +69,6 @@ def run_with_column(*, width=20, **kwargs):
     }, **kwargs)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘26: 側面の四辺だけで柱の面接続を 1／1 と数える")
 def test_26_counts_a_column_missing_both_horizontal_faces_as_zero_of_one():
     result = run_with_column()
     (column,) = result["支え"]
@@ -83,7 +77,6 @@ def test_26_counts_a_column_missing_both_horizontal_faces_as_zero_of_one():
     assert dict(result["gate"]["後で詰める"])["面の辺の接続が未確定"] == 1
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘27: 仮の行の検算成功を確定割合の分子に足す")
 def test_27_counts_confirmed_rows_once_independently_of_the_three_checks():
     records = [
         stage.make_record("one", "6-1", "梁の形", {"長さの照合": True},
@@ -107,7 +100,6 @@ def column_width_review(request):
     return {"ありえない": []}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="指摘28: 独立に確かめられる柱幅の誤りを門と人の再測定につなげない")
 def test_28_stops_for_verified_wrong_width_and_reopens_after_i6_and_remeasurement():
     upstream = [{"番号": "section", "段": "S3", "頼った値": []}]
     first = run_with_column(width=70, reviewer=column_width_review, prior_records=upstream)

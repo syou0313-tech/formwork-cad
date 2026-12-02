@@ -104,10 +104,12 @@ def _schema_of(description, choices):
     return {"type": [kind, "null"] if description.endswith("|null") else kind}
 
 
-def answer_schema(qid: str) -> dict[str, Any]:
+def answer_schema(qid: str, choices=None) -> dict[str, Any]:
     spec = ai_roles.spec(qid)
     shape = _schema_of(spec["answer"], spec["choices"])
     props = shape["properties"]
+    if qid == "Q9" and choices is not None:
+        props["端"]["enum"] = choices
     if qid == "Q4":
         props["境"] = {
             "anyOf": [props["境"], {"type": "string", "enum": ["書かれていない", "不明"]}]
@@ -181,7 +183,7 @@ def shape_problem(question: Question, answer, shape):
     unknown = is_unknown(qid, answer)
     for key, text in question.literal.items():
         value = answer.get(key)
-        if unknown and value in ("", None):
+        if unknown and value in ("", None) and qid != "Q14":
             continue
         if value is None and qid == "Q10" and answer["せい"] is not None:
             continue
@@ -201,7 +203,7 @@ def shape_problem(question: Question, answer, shape):
     return None
 
 
-def _crop(image: Image.Image, page_size, crop: Crop, qid, index, *, reread=False):
+def _crop(image: Image.Image, page_size, crop: Crop, qid, index, *, reread=False, floor_step=False):
     if crop.box_pt is None and crop.marks:
         raise ValueError("印を付ける切り出しには枠が必要です")
     sx, sy = image.width / page_size[0], image.height / page_size[1]
@@ -221,7 +223,7 @@ def _crop(image: Image.Image, page_size, crop: Crop, qid, index, *, reread=False
             raise ValueError("切り出しが頁の外です")
         part = image.crop((x0, y0, x1, y1)).convert("RGB")
         draw = ImageDraw.Draw(part)
-        colors = ("red", "blue") if qid == "Q7" else ("red",)
+        colors = ("red", "blue") if qid == "Q7" or floor_step else ("red",)
         for i, mark in enumerate(crop.marks):
             a, b, c, d = pixels(mark)
             box = (
@@ -246,6 +248,7 @@ def _crop(image: Image.Image, page_size, crop: Crop, qid, index, *, reread=False
 
 def make_image(question: Question, render: Callable | None, sizes: dict[int, tuple[float, float]]):
     qid = question.base
+    floor_step = qid == "Q10" and question.step == "7-4"
     if qid in TEXT_ONLY:
         return None
     crops = question.reread_crops if question.qid == "Q11" else question.crops
@@ -254,12 +257,13 @@ def make_image(question: Question, render: Callable | None, sizes: dict[int, tup
         raise ValueError("この型で見せる図がそろわない")
     if qid in MARKED:
         count = len(crops[0].marks)
-        if count == 0 or (qid == "Q7" and count != 2) or (qid == "Q9" and count > 3):
+        if count == 0 or ((qid == "Q7" or floor_step) and count != 2) or (qid == "Q9" and count > 3):
             raise ValueError("色または番号で示す箇所がそろわない")
     if qid not in {"Q2", "Q4"} and any(crop.box_pt is None for crop in crops):
         raise ValueError("問いに必要な箇所だけ切り出す範囲がそろわない")
     parts = [
-        _crop(render(crop.page), sizes[crop.page], crop, qid, i, reread=question.qid == "Q11")
+        _crop(render(crop.page), sizes[crop.page], crop, qid, i,
+              reread=question.qid == "Q11", floor_step=floor_step)
         for i, crop in enumerate(crops)
     ]
     if len(parts) == 1:
@@ -290,7 +294,10 @@ def prompts(question: Question) -> tuple[str, str]:
     shown = question.shown
     if question.qid == "Q11" and qid in TEXT_ONLY:
         shown = {**shown, **(question.reread_shown or {})}
-    user = question.checks.get("書き写し") or spec["prompt"].format_map(shown)
+    if qid == "Q10" and question.step == "7-4":
+        user = ai_roles._read("Q10-floor.md")
+    else:
+        user = question.checks.get("書き写し") or spec["prompt"].format_map(shown)
     if question.checks.get("書き写し"):
         user += "\n幅とせいは null とし、見えた文字と根拠に書き写します。"
     if qid == "Q12":
@@ -300,8 +307,9 @@ def prompts(question: Question) -> tuple[str, str]:
         user += "\n切り出しの文字データ：" + json.dumps(
             question.literal, ensure_ascii=False, allow_nan=False
         )
-    if isinstance(spec["choices"], list):
-        user += "\n選択肢：" + "／".join(spec["choices"])
+    choices = question.checks.get("選択肢", spec["choices"])
+    if isinstance(choices, list):
+        user += "\n選択肢：" + "／".join(choices)
     if qid == "Q4":
         user += "\n「書かれていない」または「不明」の場合は「境」の欄にその文字を返します。"
     return system, user
