@@ -1336,8 +1336,9 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None):
         answer = answers.get(f"Q-{number}")
         if not isinstance(answer, dict):
             answer = {}
-        if answer.get("壁") in [r["番号"] for r in scoped]:
-            wall = by_wall[answer["壁"]]
+        requested_wall = answer.get("壁")
+        if requested_wall in [r["番号"] for r in scoped]:
+            wall = by_wall[requested_wall]
         entry = by_code.get(code)
         value = entry["値"] if entry else {}
         known = (wall and wall["状態"] == "確定" and entry and entry["状態"] == "確定"
@@ -1345,14 +1346,17 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None):
         excluded = entry and entry["状態"] == "確定" and value["種類"] == "壁の開口ではない（家具・間仕切り など）"
         width, height = value.get("幅_mm"), value.get("高さ_mm")
         # 見付座標は壁の長手と、その階の床からの高さの mm。平面は別の欄で残す。
-        start = mark.get("壁の端からの距離_mm")
-        base = mark.get("床からの開口下端_mm")
+        observed_wall = bool(wall and wall["番号"] == mark.get("壁"))
+        start = mark.get("壁の端からの距離_mm") if observed_wall else None
+        base = mark.get("床からの開口下端_mm") if observed_wall else None
         if base is None and value.get("種類") in ("ドア・出入口", "シャッター・大きな出入口"):
             base = wall["値"].get("下端_mm") if wall else None
         evidence = answer.get("位置の根拠")
         original_outline = mark.get("開口輪郭の根拠") or {}
         contour = geometry.polygon_of(original_outline.get("輪郭_mm"))
-        verified = (isinstance(evidence, dict) and original_outline.get("記録") and
+        outline_wall = original_outline.get("壁") or mark.get("壁")
+        verified = (wall and outline_wall == wall["番号"] and
+                    isinstance(evidence, dict) and original_outline.get("記録") and
                     original_outline.get("bbox_紙pt") and contour is not None and
                     evidence.get("図") == job.get("図") and
                     all(evidence.get(k) == original_outline.get(k) for k in ("図", "記録", "bbox_紙pt")))

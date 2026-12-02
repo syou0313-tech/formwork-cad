@@ -161,6 +161,25 @@ def test_08_opening_answer_cannot_invent_a_position_inside_the_wall():
     assert "original" in row["頼った値"]
 
 
+def test_08_opening_answer_cannot_transfer_wall_local_outline_to_another_wall():
+    from test_harness_v2_pre6b_wall import JOB, PAPER, opening_mark
+
+    door = s6_stage.make_record("joinery", "6-8a", "建具の台帳", {
+        "記号": "AW1", "種類": "窓", "幅_mm": 1000, "高さ_mm": 600,
+    }, "確定", "リスト", "試験", JOB)
+    mark = opening_mark(壁の端からの距離_mm=None)
+    evidence = {"図": JOB["図"], "bbox_紙pt": PAPER, "記録": "original"}
+    mark["開口輪郭の根拠"] = {**evidence, "輪郭_mm": [[100, 500], [1100, 500], [1100, 1100], [100, 1100]]}
+    answer = {"壁": "other", "壁の端からの距離_mm": 100, "床からの開口下端_mm": 500,
+              "位置の根拠": evidence}
+    wall = measured_wall()
+    other = {**wall, "番号": "other"}
+    row, = s6_stage._wall_openings([door], [mark], [wall, other], opening_limit_mm2=500_000,
+                                   answers={"Q-S6-wall-opening-1": answer})[0]
+    assert row["状態"] == "仮"
+    assert row["値"]["控除する面積_mm2"] is None
+
+
 def test_09_stair_contact_uses_the_named_long_sides():
     from test_harness_v2_pre6b_details import plan_job
 
