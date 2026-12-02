@@ -1009,6 +1009,12 @@ def run_stage(
     question_refs = {item["番号"] for source in sources.values()
                      for item in _items(source.get("questions", ())) if item.get("番号")}
     question_refs.update(questions)
+    for row in book.values():
+        question = row.get("AI の問い")
+        if isinstance(question, dict):
+            question_refs.update(_ids(question.get("番号")))
+        elif isinstance(question, list):
+            question_refs.update(_ids(question))
     plans, accepted, closed, answer_records, management_history = _apply_answers(
         book, questions, answers or {}, replay, now, initial, previous_result, repair, input_version, question_refs
     )
