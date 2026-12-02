@@ -866,6 +866,43 @@ def test_scoped_search_answer_updates_the_dependent_member_check():
     assert fresh["番号"] in member["値"]["照合の記録"]
 
 
+def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshed_dependency(monkeypatch, tmp_path):
+    text = "型枠の注記"
+    original = shelf("note-shelf", route="参考として残した（別の資料で読んだ）")
+    original["仮置き"]["最初の読み"] = {"原文": text, "図": "plan"}
+    rule = row("note", "2-11b", "注記の決まり", {
+        "原文": text, "意味": [{"種類": "型枠の扱い", "原文": text}],
+        "採用した面": {"図": "plan", "面の番号": "face", "部材の符号": "G1"},
+    })
+    affected = row("effect", "6-4", "梁の形", {"幅_mm": 100}, refs=["note"])
+    untouched = row("other", "6-4", "梁の形", {"幅_mm": 800})
+    saved = {stage: {"records": [], "questions": []} for stage in pipeline.STAGES[:-1]}
+    saved["S2"].update({"棚": [original], "records": [rule]})
+    saved["S6"]["records"] = [affected, untouched]
+    calls = []
+
+    def review(request):
+        fact = next(f for f in request["検算"] if f.get("合わない相手") == "note")
+        return {"ありえない": [{**{k: fact[k] for k in ("行", "数字", "合わない相手")}, "理由": "決まりに効く"}]}
+
+    def saved_stage(stage, history, previous, answers, **_):
+        calls.append(stage)
+        assert history["S2"]["records"][0]["頼った値"] == ["note-shelf"]
+        return {"records": [{**affected, "値": {"幅_mm": 120}}, {**untouched, "値": {"幅_mm": 0}}]}
+
+    monkeypatch.setattr(pipeline.s8, "question_port", lambda *_, **__: review)
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", saved_stage)
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        saved["S8"] = pipeline._execute("S8", {"source_sha256": "x"}, b"", None, None, saved, ai, {}, None, tmp_path)
+        result = pipeline._execute("S10", {}, b"", None, None, saved, ai, {}, None, tmp_path)
+    assert calls == ["S6"]
+    book = {r["番号"]: r for r in result["値の記録"]}
+    assert book["note"]["頼った値"] == ["note-shelf"]
+    assert book["effect"]["値"] == {"幅_mm": 120}
+    assert book["effect"]["差し替え"]["前の値"] == {"幅_mm": 100}
+    assert book["other"]["値"] == {"幅_mm": 800}
+
+
 def test_line_answer_from_questions_stage_repeats_the_dependent_check(monkeypatch, tmp_path):
     scope = {"図": "plan", "棟": "A", "床の階": "1階"}
     held = row("S4-plan-1階-excluded-line-1", "4-1", "線の対の探索保留",

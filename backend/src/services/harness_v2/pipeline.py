@@ -1038,16 +1038,13 @@ def _keep_answer_history(result, old, receipts, submitted):
 
 def stage_versions(before):
     # 結果に使う記録と問いだけを比べる。費用・送信元の情報は流し直しに関係しない。
-    return {
-        stage: hashlib.sha256(
-            json.dumps(
-                [result["records"], result["questions"]],
-                sort_keys=True,
-                ensure_ascii=False,
-            ).encode()
-        ).hexdigest()
-        for stage, result in before.items()
-    }
+    versions = {}
+    for stage, result in before.items():
+        data = [result["records"], result["questions"]]
+        if replacements := result.get("差し替えた記録"):
+            data.append(replacements)
+        versions[stage] = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return versions
 
 
 def _saved_human_answers(questions, submitted):

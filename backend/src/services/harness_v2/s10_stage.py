@@ -86,6 +86,13 @@ def _source_records(sources, prior_records, missing):
         and row.get("問いの番号") and row.get("状態") == "確定" and row.get("確かめ") == "通った"
         and _value(row).get("結果") == "一致"
     }
+    shelf_rechecks = {
+        row["番号"]: set(_ids(_value(row).get("再照合した記録")))
+        for stage, row, _, replacement in entries
+        if stage == "S8" and not replacement and isinstance(row, dict) and row.get("手") == "8-5"
+        and row.get("状態") == "確定" and row.get("確かめ") == "通った"
+        and _value(row).get("結果") == "参考から戻す"
+    }
     for stage, incoming, published, replacement in entries:
         number = incoming.get("番号") if isinstance(incoming, dict) else None
         if not isinstance(number, str) or not number:
@@ -118,6 +125,8 @@ def _source_records(sources, prior_records, missing):
             proved = (
                 row["状態"] == "確定" and row["確かめ"] == "通った"
                 or reread and _value(reread).get("差し替える記録") == number and reread.get("差し替え") == change
+                or stage == "S8" and replacement and isinstance(change, dict)
+                and number in shelf_rechecks.get(change.get("根拠の記録"), ())
             )
             if (not filled and isinstance(change, dict)
                     and "前の値" in change and change["前の値"] == prior["値"]
