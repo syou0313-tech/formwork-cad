@@ -533,3 +533,76 @@ def test_review_gate_only_releases_after_management_correction_is_remeasured(tmp
     assert calls == [None, 215, 200]
     checked = next(r["値"]["再検算"] for r in revised["records"] if r["番号"] == "S10-review-1")
     assert checked["計算値"] == checked["照合値"] == 200
+
+
+def test_foundation_answer_releases_its_drawing_and_preserves_independent_saved_rows(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+
+    question = inquiry("q", "縮尺", stage="S2", 手="2-12", 図=["first"])
+    foundation = {**record("first-foundation", "S2", question="q", value={"下流へ": None}), "手": "2-12"}
+    previous_area = record("old", "S6", refs=[foundation["番号"]], value={"図": "first"})
+    unrelated = record("other", "S6", state="確定", value={"図": "second", "面積_mm2": 45})
+    stages = {
+        "S2": {"records": [foundation], "questions": [question],
+               "図の土台": {"図": {"first": {}, "second": {}}, "渡す図": {"second": {"既存": True}}}},
+        "S6": {"records": [previous_area, unrelated], "床": [previous_area, unrelated]},
+    }
+    args = _normal_inputs(tmp_path, monkeypatch, stages)
+    added = record("new", "S6", state="確定", refs=[foundation["番号"]],
+                   value={"図": "first", "面積_mm2": 120})
+
+    def execute(name, history, previous, submitted, **_):
+        if name == "S2":
+            ready = {"縮尺_mm_per_紙pt": 130}
+            assert submitted["q"]["値"] == 130
+            return {**previous, "records": [verified({foundation["番号"]: foundation}, foundation["番号"], {"下流へ": ready})],
+                    "questions": [], "図の土台": {"図": {"first": {"状態": "確定"}},
+                                               "渡す図": {"first": ready, "second": {"既存": False}}}}
+        active = history["S2"]["図の土台"]["渡す図"]
+        assert active == {"first": {"縮尺_mm_per_紙pt": 130}, "second": {"既存": True}}
+        if name == "S6":
+            return {**previous, "records": [added, {**unrelated, "値": {"図": "second", "面積_mm2": 0}}],
+                    "床": [added], "questions": []}
+        return previous
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    pipeline.run_stage("S10", *args, answers={"q": ANSWER})
+    result = pipeline.read_json(tmp_path / "S10.json")
+    assert result["答えで閉じた問い"] == ["q"]
+    current = {row["番号"]: row for row in result["値の記録"]}
+    assert "old" not in current and current["new"] == added
+    assert current["other"] == unrelated
+    pipeline.run_stage("S10", *args)
+    assert pipeline.read_json(tmp_path / "S10.json")["値の記録"] == result["値の記録"]
+
+
+def test_question_order_uses_wall_recheck_evidence_from_the_normal_entry(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline, s6_stage
+    from test_harness_v2_pre6a_shapes import shape_job
+
+    root = record("top", "S2", question="q")
+    wall = {**record("wall", state="確定", value={
+        "図": "plan", "階識別子": "1FL", "符号": "W1", "独立壁": True,
+        "線の端_mm": [[(20, 46), (80, 46)], [(20, 54), (80, 54)]],
+    }), "手": "4-1"}
+    section = record("wall-section", "S3", state="確定",
+                     value={"符号": "W1", "部材の種類": "壁", "断面": {"厚さ_mm": 8}})
+    partner = record("beam", "S5", state="確定")
+    job = shape_job()
+    height = {"下端_mm": 0, "上端_mm": None, "上に接する部材": "beam", "頼った値": ["top", "beam"]}
+    result, questions = s6_stage._wall(wall, job, [], [section], [], height, {}, related=["beam"])
+    independent, independent_questions = s6_stage._wall(
+        {**wall, "番号": "other-wall"}, job, [], [section], [],
+        {**height, "上に接する部材": None, "頼った値": ["top"]}, {},
+    )
+    args = _normal_inputs(tmp_path, monkeypatch, {
+        "S2": {"records": [root], "questions": [inquiry("q", "天端", stage="S2")]},
+        "S3": {"records": [section]}, "S4": {"records": [wall, {**wall, "番号": "other-wall"}]},
+        "S5": {"records": [partner]},
+        "S6": {"records": [result, independent], "questions": [*questions, *independent_questions]},
+    })
+    pipeline.run_stage("S10", *args)
+    output = pipeline.read_json(tmp_path / "S10.json")
+    early = next(q for q in output["questions"] if q["番号"] == "q")
+    assert early["後ろの問いの件数"] == 1
+    assert set(early["後ろの問いの候補"]) == {q["番号"] for q in [*questions, *independent_questions]}

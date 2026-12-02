@@ -407,11 +407,14 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
             continue
         if number in answers and answers[number] != receipt["答え"]:
             continue
-        if any(n not in book for n in receipt["差し替えた値"]):
+        added = set(receipt.get("追加した記録", ()))
+        if any(n not in book and n not in added for n in receipt["差し替えた値"]):
             continue
         # 先の答えで変わった値に、後の答えが依存する場合も受理した順に戻す。
         receipts[number] = receipt
         book.update(receipt["差し替えた値"])
+        for n in receipt.get("除いた記録", ()):
+            book.pop(n, None)
         for n in receipt["閉じた問い"]:
             questions.pop(n, None)
         questions.update(receipt.get("残った問い", {}))
@@ -487,11 +490,17 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
         roots = set(value["差し替える記録"])
         scope = roots.union(value["流し直す順"])
         changes = {row["番号"]: row for row in result.get("records", ())}
-        if not changes.keys() <= scope:
+        added = changes.keys() - book.keys()
+        removed = set(result.get("除いた記録", ()))
+        figures = {figure for n in roots if n.endswith("-foundation") for figure in _figures(book[n])}
+        if (not changes.keys() <= scope | added or not removed <= scope - roots
+                or not all(_figures(row) and _figures(row) <= figures for row in (
+                    *(changes[n] for n in added), *(book[n] for n in removed)))):
             plan.update(
                 {"状態": "不明", "確かめ": "未", "理由": "答えに頼っていない値の変更が返った"}
             )
             continue
+        scope.update(added)
         linked = defaultdict(set)
         for row in changes.values():
             if row.get("問いの番号"):
@@ -501,7 +510,7 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
              "段": updated.get("段") or q["段"], "状態": updated.get("状態", "開いている")}
             for updated in _items(result.get("questions", ())) if updated.get("状態", "開いている") in OPEN
         ]
-        scope_values = {n: changes.get(n, book[n]) for n in scope}
+        scope_values = {n: changes[n] if n in changes else book[n] for n in scope - removed}
         new_questions = _normalize_questions({}, updates, scope_values, Counter())
         if any(set(item["対象の記録"]) - scope for item in new_questions.values()):
             plan.update(
@@ -557,7 +566,7 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
             continue
         changed_at = (s10_questions._utc_time(now) or datetime.now(timezone.utc)).isoformat()
         for n, row in changes.items():
-            previous = book[n]
+            previous = book.get(n)
             book[n] = (
                 {
                     **row,
@@ -582,7 +591,7 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
         resolved = {
             n for n, item in questions.items()
             if n not in new_questions and (n in value["元の問いの番号"] or (
-                item["対象の記録"] and set(item["対象の記録"]) <= (decided & downstream)
+                item["対象の記録"] and set(item["対象の記録"]) <= ((decided & downstream) | removed)
             ))
         }
         for n in resolved:
@@ -590,12 +599,15 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
         questions.update(new_questions)
         closed.update(resolved)
         accepted[number] = submitted
+        for n in removed:
+            book.pop(n)
         value["閉じた問い"] = sorted(resolved)
         receipts[number] = {
             "入力の指紋": fingerprint, "答え": submitted,
             "答えた人": submitted.get("答えた人", "人"), "時刻": changed_at,
             "元の候補": q.get("候補", []), "元の問いの番号": value["元の問いの番号"],
             "差し替えた値": {n: book[n] for n in changes}, "閉じた問い": sorted(resolved),
+            "追加した記録": sorted(added), "除いた記録": sorted(removed),
             "残った問い": new_questions, "計画の記録": plan["番号"],
         }
     questions.update((n, q) for n, q in management.items() if q["状態"] in OPEN)
@@ -1111,6 +1123,9 @@ def run_stage(
     plans, accepted, closed, answer_records, management_history = _apply_answers(
         book, questions, answers or {}, replay, now, initial, previous_result, repair, input_version, question_refs
     )
+    measured.intersection_update(book)
+    removed = {n for receipt in answer_records.values() for n in receipt.get("除いた記録", ()) if n not in book}
+    measured.update(n for receipt in answer_records.values() for n in receipt.get("追加した記録", ()) if n in book)
     measured.update(n for q in questions.values() for n in q["対象の記録"] if n in book)
     measured.update(n for n, row in book.items() if row["状態"] == "手拾い")
     hold_questions = list(questions.values())
@@ -1330,6 +1345,7 @@ def run_stage(
         "問いの発行時刻": {n: time.isoformat() for n, time in issued.items()},
         "図の保留": holds,
         "戻す手": routes,
+        "除いた記録": sorted(removed),
         "帳票の付録": {
             **check_result.get("帳票の付録", {}),
             "人への質問": {

@@ -522,7 +522,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
 
         def replay_question(plan, question, response, book):
             return pipeline_replay.apply_question(
-                before, plan, question, response, book, run_saved, s10_inputs.native_answer,
+                before, plan, question, response, book, run_saved, s10_inputs.native_answer, s10._figures,
             )
 
         def repair_question(route, response):
@@ -599,7 +599,13 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                 return None
             original = source["番号"]
             stage_rows = {row["番号"]: row for result in before.values() for row in result["records"]}
-            affected = pipeline_replay.dependent_ids(stage_rows, {original}) - {original}
+            roots = {original}
+            if handler is s2_notes.reapply_shelf:
+                face = source["値"]["採用した面"]
+                roots.update(row["番号"] for row in before["S6"].get("梁", ())
+                             if s10._value(row).get("図") == face["図"]
+                             and s10._value(row).get("符号") == face.get("部材の符号"))
+            affected = pipeline_replay.dependent_ids(stage_rows, roots) - {original}
             revised = pipeline_replay.reread_dependents(
                 before, {original: adopted["再照合した部材"]}, affected, run_saved,
             )

@@ -758,6 +758,11 @@ def _wall(source, job, columns, sections, defaults, height, answers, *, related=
                           "柱の面・上の梁下または床下・床の基準が確認待ち", form="I1", paper=paper,
                           fields={"階識別子": value.get("階識別子"), "下端_mm": "床から", "上端_mm": "床から",
                                   "上に接する部材": "梁または床の記録番号", "高さの根拠": "図番と図面の位置"})
+            if (polygon is not None and not ambiguous and source["状態"] == "確定"
+                    and value.get("厚さの状態") == "確定" and type(bottom) in (int, float)
+                    and math.isfinite(bottom) and top is None and upper in related and height.get("頼った値")):
+                q["答えで決まる根拠"] = {"手": "6-7", "頼った値": list(dict.fromkeys(refs)),
+                                     "再検査": "照合済みの壁幅・輪郭と上の接続相手から高さを測り直す"}
             submitted = answers.get(q["番号"])
             if polygon is not None and not ambiguous and isinstance(submitted, dict):
                 low, high = submitted.get("下端_mm"), submitted.get("上端_mm")

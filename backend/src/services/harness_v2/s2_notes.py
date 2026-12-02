@@ -815,3 +815,19 @@ def reapply_shelf(original, source):
     return {**original, "仮置き": {**placement, "使う段の手": source["手"],
             "行き先": "決まりに使った（注記の原文と適用面を再照合）",
             "使用先の記録": [source["番号"]]}, "再照合した部材": certified}
+
+
+def publish_reapplied_notes(stage, changes):
+    notes = {}
+    for number, record in changes.items():
+        value = record["値"]
+        if (record["段"] == "S2" and record.get("手") in ("2-11b", "2-11c")
+                and record["状態"] == "確定" and isinstance(value, dict) and value.get("採用した面")
+                and value.get("原文") and (meaning := value.get("意味") or value.get("読み"))):
+            notes[number] = {"種類": "注記", "言い回し": value["原文"], "意味": meaning, "状態": "確定",
+                             "根拠の記録": number, "採用した面": value["採用した面"]}
+    if not notes:
+        return stage
+    handoff = stage.get("注記", {})
+    existing = [entry for entry in handoff.get("台帳", ()) if entry.get("根拠の記録") not in notes]
+    return {**stage, "注記": {**handoff, "台帳": [*existing, *notes.values()]}}

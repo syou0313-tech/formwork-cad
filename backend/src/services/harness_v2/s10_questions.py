@@ -162,16 +162,21 @@ def order_questions(records, questions):
         closing = []
         for candidate in candidates:
             others, targets, refs = by_number[candidate]
-            if not targets or not targets <= dependent or not all(q.get("答えで決まる") is True for q, _, _ in others):
+            if not targets or not targets <= dependent:
                 continue
-            needed = (refs | prerequisites(frozenset(targets), frozenset(roots))) - roots
+            proofs = [q.get("答えで決まる根拠", {}) for q, _, _ in others]
+            if not all(proof.get("頼った値") or q.get("答えで決まる") is True
+                       for proof, (q, _, _) in zip(proofs, others)):
+                continue
+            required = {ref for proof in proofs for ref in proof.get("頼った値", ())}
+            needed = (refs | required | prerequisites(frozenset(targets), frozenset(roots))) - roots
             external = needed - affected
             other_inputs = set()
             for ref in needed & dependent:
                 other_inputs.update(asking_about.get(ref, ()))
             if (all(n in rows and rows[n]["状態"] == "確定" and rows[n]["確かめ"] == "通った"
                     and not rows[n].get("問いの番号") for n in external)
-                and all(q.get("答えで決まる") is True for n in other_inputs
+                and all(q.get("答えで決まる") is True or q.get("答えで決まる根拠") for n in other_inputs
                         for q, _, _ in by_number[n][0])):
                 closing.append(candidate)
 

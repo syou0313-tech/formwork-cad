@@ -868,18 +868,26 @@ def test_scoped_search_answer_updates_the_dependent_member_check():
 
 @pytest.mark.parametrize("state", ["確定", "仮"])
 def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshed_dependency(monkeypatch, tmp_path, state):
-    text = "型枠の注記"
+    from src.services.harness_v2 import s6_stage
+    from test_harness_v2_pre6a_shapes import shape_job
+
+    text = "B1の天端を120 mm下げる"
+    job = shape_job()
+    job["土台"]["縮尺_mm_per_紙pt"] = 1
+    rails = [[(100, 200), (1100, 200)], [(100, 400), (1100, 400)]]
     original = shelf("note-shelf", route="参考として残した（別の資料で読んだ）")
     original["仮置き"]["最初の読み"] = {"原文": text, "図": "plan"}
     rule = row("note", "2-11b", "注記の決まり", {
-        "原文": text, "意味": [{"種類": "型枠の扱い", "原文": text}],
-        "採用した面": {"図": "plan", "面の番号": "face", "部材の符号": "G1"},
+        "原文": text, "意味": [{"種類": "高さの既定", "原文": text,
+                                "中身": {"対象": "B1", "値": "120", "単位": "mm"}}],
+        "採用した面": {"図": "plan", "面の番号": "face", "部材の符号": "B1",
+                      "面の線_紙pt": [(100, 200), (100, 400)]},
     })
-    affected = row("effect", "6-4", "梁の形", {"幅_mm": 100}, refs=["note"])
-    untouched = row("other", "6-4", "梁の形", {"幅_mm": 800})
+    affected = row("effect", "6-4", "梁の形", {"幅_mm": 100, "図": "plan", "符号": "B1"})
+    untouched = row("other", "6-4", "梁の形", {"幅_mm": 800, "図": "other", "符号": "B1"})
     saved = {stage: {"records": [], "questions": []} for stage in pipeline.STAGES[:-1]}
     saved["S2"].update({"棚": [original], "records": [rule]})
-    saved["S6"]["records"] = [affected, untouched]
+    saved["S6"].update({"records": [affected, untouched], "梁": [affected, untouched]})
     calls = []
 
     def review(request):
@@ -889,7 +897,12 @@ def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshe
     def saved_stage(stage, history, previous, answers, **_):
         calls.append(stage)
         assert history["S2"]["records"][0]["頼った値"] == ["note-shelf"]
-        refreshed = {**affected, "値": {"幅_mm": 120}, "状態": state, "確かめ": "通った" if state == "確定" else "未"}
+        notes = history["S2"]["注記"]["台帳"]
+        update = s6_stage._beam_end_notes(notes, job, {"符号": "B1"}, rails)
+        assert set(update) == {"始端"}
+        assert not s6_stage._beam_end_notes(notes, {**job, "図": "other"}, {"符号": "B1"}, rails)
+        refreshed = {**affected, "値": {**affected["値"], "梁端の補正": update}, "頼った値": ["note"],
+                     "状態": state, "確かめ": "通った" if state == "確定" else "未"}
         return {"records": [refreshed, {**untouched, "値": {"幅_mm": 0}}]}
 
     monkeypatch.setattr(pipeline.s8, "question_port", lambda *_, **__: review)
@@ -900,10 +913,10 @@ def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshe
     assert calls == ["S6"]
     book = {r["番号"]: r for r in result["値の記録"]}
     assert book["note"]["頼った値"] == ["note-shelf"]
-    assert book["effect"]["値"] == {"幅_mm": 120}
+    assert book["effect"]["値"]["梁端の補正"]["始端"]["補正_mm"] == -120
     assert book["effect"]["状態"] == state
-    assert book["effect"]["差し替え"]["前の値"] == {"幅_mm": 100}
-    assert book["other"]["値"] == {"幅_mm": 800}
+    assert book["effect"]["差し替え"]["前の値"] == affected["値"]
+    assert book["other"]["値"] == untouched["値"]
 
 
 def test_line_answer_from_questions_stage_repeats_the_dependent_check(monkeypatch, tmp_path):
