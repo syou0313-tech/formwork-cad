@@ -392,6 +392,36 @@ def test_audit_15_counts_unresolved_segments_even_when_a_shared_edge_exists():
     assert out["gate"]["辺を未確認の床区画"] == 2
 
 
+@pytest.mark.parametrize("state", ["確定", "仮"])
+def test_audit_15_only_a_verified_outer_boundary_resolves_the_exposed_segments(state):
+    from src.services.harness_v2 import s7_observations, s7_stage
+    from test_harness_v2_c7_stage import floor, row
+
+    slab = floor("slab", top=3200, 図="plan")
+    slab["辺ごとの接する物"] = [
+        {"辺": [[0, 0], [800, 0]], "接する物": "小口"},
+        {"辺": [[0, 300], [800, 300]], "接する物": "beam"},
+    ]
+    support = beam(図="plan", 面の線_mm=[[[0, 300], [800, 300]], [[0, 500], [800, 500]]],
+                   柱の面の間の長さ_mm=800)
+    outer = {**row("outer", state=state, 棟="A", 階識別子="2FL", 図="plan",
+                   外周_mm=[[0, 0], [800, 0], [800, 500], [0, 500]]), "対象": "建物の外形"}
+    base = levels()
+    shapes, evidence = s7_observations.connect({"source_sha256": "a" * 64}, base, {"pages": []},
+                                              {"梁": [support], "床": [slab], "records": [outer]}, {})
+    out = s7_stage.run_stage(base, {"断面": [section()]}, {}, shapes, prior_records=evidence)
+    edges = out["床の辺"]
+    assert len(edges) == 2
+    if state == "確定":
+        exposed = next(item for item in edges if item["値"]["扱い"] == "床の外縁")
+        side = next(item for item in edges if item["値"].get("片側だけに床がある"))
+        assert side["値"]["梁の側面の高さ_mm"] == [100, None]
+        assert all("outer" in item["頼った値"] for item in (exposed, side))
+        assert out["gate"]["接続が未確認の辺の区間"] == 0
+    else:
+        assert out["gate"]["接続が未確認の辺の区間"] == 2
+
+
 def test_audit_16_edge_explains_which_floor_height_to_remeasure():
     from src.services.harness_v2 import s7_stage
     from test_harness_v2_c7_stage import floor, row
@@ -424,19 +454,38 @@ def test_audit_17_multiple_section_candidates_remain_linked_to_the_same_edge():
     assert set(merged["値"]["高さ断面の候補"]) <= {r["番号"] for r in evidence}
 
 
-def test_audit_18_reads_which_kind_of_height_the_two_section_marks_represent():
-    from src.services.harness_v2 import s7_observations
+@pytest.mark.parametrize("lower, expected", [("2FL-50", 50), ("2FL-60", None)])
+def test_audit_18_pipeline_checks_both_heights_against_the_section(monkeypatch, tmp_path, lower, expected):
     from test_harness_v2_c7_stage import floor, row
 
-    _, _, raw = _audit_floor_sheet(2, [mark("コンクリート天端:2FL", 42, 24),
-                                      mark("コンクリート天端:2FL-50", 120, 26)])
-    zones = {n: floor(n, 符号=code, 図="plan") for n, code in (("a", "SL1"), ("b", "SL2"))}
-    edge = row("edge", 棟="A", 階識別子="2FL", 図="plan", 両側の区画=["a", "b"], 辺=[[0, 0], [800, 0]])
-    records, _ = s7_observations._step_details(raw, [0, 0, 180, 80], raw.words,
-        {"棟": "A", "記録番号": "role-2", "階の対応": [{"床の階": "2階"}]}, "p2", "f-2", "raw", zones, [edge])
-    found, = records
+    drawing, selected, raw = _audit_floor_sheet(2, [mark("コンクリート天端:2FL", 42, 24),
+        mark("コンクリート天端:2FL-50", 120, 26), mark("段差", 80, 27)])
+    zones = [floor(n, 符号=code, 図="plan") for n, code in (("a", "SL1"), ("b", "SL2"))]
+    edge = row("edge", 棟="A", 階識別子="2FL", 図="plan", 両側の区画=["a", "b"],
+               辺=[[0, 0], [800, 0]], 接する物="小口")
+    before = {name: {"records": [], "questions": [], "gate": gates.outcome({}, {})}
+              for name in pipeline.STAGES[:pipeline.STAGES.index("S7")]}
+    before["S1"]["pages"] = [selected]
+    before["S2"].update({**levels(), "頁の図": [drawing]})
+    before["S6"].update({"床": zones, "床の辺": [edge], "records": [*zones, edge]})
+    monkeypatch.setattr(pipeline, "_raw_pages", lambda *_: {2: raw})
+
+    async def reply(q, _attempt, _image, _system, _user, **_kwargs):
+        answer = {"ありえない": []} if q.qid == "Q12" else {
+            "天端": "2FL", "下端": lower, "せい": None, "根拠": "断面のコンクリート天端",
+        }
+        return {"success": True, "raw_response": json.dumps(answer, ensure_ascii=False), **answer}
+
+    with PipelineAI(reply, lambda _: Image.new("RGB", (180, 80)), {2: (180, 80)}) as ai:
+        result = pipeline._execute("S7", {"source_sha256": "a" * 64}, b"", Path("synthetic.pdf"), None,
+                                   before, ai, {}, None, tmp_path)
+    found, = [r for r in result["records"] if r["対象"] == "断面図にある床の段差の資料"]
     assert found["値"]["両側の高さの種類"] == "コンクリート天端"
     assert set(found["値"]["両側の高さの根拠"]) == {"a", "b"}
+    measured, = result["床の辺"]
+    assert measured["値"].get("段差_mm") == expected
+    assert measured["状態"] != "確定"
+    assert measured["AI の試行"][0]["型"] == "Q10"
 
 
 @pytest.mark.parametrize("role,title", [("特記仕様", "床の特記"), ("詳細図", "床仕上げ表")])

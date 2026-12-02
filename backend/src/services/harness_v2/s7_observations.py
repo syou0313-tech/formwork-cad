@@ -230,7 +230,19 @@ def _floor_sources(words, use, page, figure, source_ref, placement, zones, base)
     return result, finishes, slope_zones
 
 
-def _beam_edges(zones, beams, *, include_partial=False):
+def _outline_key(row):
+    return (*sources.scope(row), height.fields(row).get("図"))
+
+
+def _outside_edge(row, points, outlines):
+    witnesses = outlines.get(_outline_key(row), ())
+    if len(witnesses) != 1 or not s7_stage._edge_key(row, points):
+        return None
+    border, number = witnesses[0]
+    return number if border.covers(LineString(points)) else None
+
+
+def _beam_edges(zones, beams, *, include_partial=False, outlines=None):
     """梁の対向する二側面で床の重なる長手区間を測る。"""
     per_beam = defaultdict(list)
     for zone in zones:
@@ -273,13 +285,22 @@ def _beam_edges(zones, beams, *, include_partial=False):
                 offset, zone = matches[side][0]
                 points = [[distance * x + offset * y for x, y in zip(axis, normal)] for distance in (start, end)]
                 zone_id = zone["番号"]
+                opposite_offset = geometry.planar.dot((left, right)[1 - side].coords[0], normal)
+                opposite_points = [[distance * x + opposite_offset * y for x, y in zip(axis, normal)]
+                                   for distance in (start, end)]
+                outline = _outside_edge(beam, opposite_points, outlines or {})
                 value = {**height.scope_values(beam), "辺": points, "接する物": number, "両側の区画": [zone_id],
                          "梁の面ごとの床区画": [zone_id if i == side else None for i in range(2)],
-                         "区画側の辺_mm": {zone_id: points}, "未確認の側": 1 - side}
+                         "区画側の辺_mm": {zone_id: points}}
+                if outline:
+                    value.update({"片側だけに床がある": True, "外形の記録": outline})
+                else:
+                    value["未確認の側"] = 1 - side
                 location = beam.get("根拠の位置") or {}
                 result.append(_source(f"S7-source-floor-edge-{number}-{len(result) + 1}", "7-4", "梁の片側で確認した床区画の辺",
                                       value, location.get("頁"), sources.paper(beam), geometry.planar.box_of(points),
-                                      [number, zone_id], state="仮"))
+                                      [number, zone_id, *([outline] if outline else [])],
+                                      state="確定" if outline and height.confirmed([beam, zone]) else "仮"))
                 continue
             if not all(len(hits) == 1 for hits in matches):
                 continue
@@ -437,7 +458,20 @@ def _plan_steps(words, placement, edges, figure, page, source_ref):
 
 def connect(truth, base, pages, shapes, raw_pages):
     beams = shapes.get("梁", ())
-    zones = shapes.get("床", ())
+    outlines = defaultdict(list)
+    for record in shapes.get("records", ()):
+        if record.get("対象") == "建物の外形" and record.get("状態") == "確定":
+            polygon = geometry.polygon_of(height.fields(record).get("外周_mm"))
+            if polygon is not None:
+                outlines[_outline_key(record)].append((polygon.exterior, record["番号"]))
+    zones = []
+    for zone in shapes.get("床", ()):
+        edges = []
+        for edge in zone.get("辺ごとの接する物", ()):
+            outline = (_outside_edge(zone, edge.get("辺"), outlines)
+                       if edge.get("接する物") == "小口" else None)
+            edges.append({**edge, "床の外縁": True, "外形の記録": outline} if outline else edge)
+        zones.append({**zone, "辺ごとの接する物": edges} if edges else zone)
     by_code, by_figure = defaultdict(list), defaultdict(list)
     for beam in beams:
         if code := height.fields(beam).get("符号"):
@@ -446,7 +480,7 @@ def connect(truth, base, pages, shapes, raw_pages):
         if figure := height.fields(zone).get("図"):
             by_figure[figure].append(zone)
     marks, cuts, readings, finishes, slopes, steps = [], [], [], [], {}, []
-    beam_edges = _beam_edges(zones, {beam["番号"]: beam for beam in beams}, include_partial=True)
+    beam_edges = _beam_edges(zones, {beam["番号"]: beam for beam in beams}, include_partial=True, outlines=outlines)
     explicit = [*shapes.get("床の辺", ()), *beam_edges]
     shared = [edge for edge in s7_stage._floor_edges(zones, list(explicit))
               if len(set(height.fields(edge).get("両側の区画") or ())) == 2]

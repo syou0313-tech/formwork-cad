@@ -205,14 +205,15 @@ def test_11_ground_face_preserves_lost_formwork_and_the_measured_boundary():
     assert row["辺ごとの接する物"][0]["型枠の扱い"] == "捨て型枠"
 
 
-def test_13_q12_remeasures_a_bad_confirmed_floor_sum():
+@pytest.mark.parametrize("reported", ["9,000", "9000", "9000.0"])
+def test_13_q12_remeasures_a_bad_confirmed_floor_sum(reported):
     def record(number, target, value, refs=()):
         return s6_stage.make_record(number, "6-5", target, value, "確定", "検算", "試験", {}, refs=refs)
 
     zone = record("zone", "床の範囲", {"外周_mm": [[0, 0], [100, 0], [100, 100], [0, 100]]})
-    check = record("sum", "床の面積の検算", {"区画の面積_mm2": 9_000}, ["zone"])
+    check = record("sum", "床の面積の検算", {"区画の面積_mm2": 9_000.0}, ["zone"])
     review, _ = s6_stage._review(lambda _: {"ありえない": [
-        {"行": "sum", "数字": "9000", "合わない相手": "床の区画の面積", "理由": "和が違う"},
+        {"行": "sum", "数字": reported, "合わない相手": "床の区画の面積", "理由": "和が違う"},
     ]}, [zone, check], {}, [], {})
     issue, = review["値"]["指摘"]
     assert issue["上流がずれる"]

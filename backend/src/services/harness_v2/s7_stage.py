@@ -217,7 +217,9 @@ def _floor_edges(zones, explicit):
              "床の外縁": exterior,
              "両側の区画": ids, **observations},
             "確定" if (exterior or shared and contact and contact != "不明") and not observations.get("辺の食い違い") else "仮",
-            "線", ("D36",), "実寸で両側の区画の辺を照らした", anchor=first, refs=record_refs(zones_at_edge),
+            "線", ("D36",), "確定した外形に重なる床の辺" if exterior else "実寸で両側の区画の辺を照らした",
+            anchor=first, refs=[*record_refs(zones_at_edge),
+                                *(v["外形の記録"] for _, v in sides if v.get("外形の記録"))],
         )
         explicit.append(edge)
     return explicit

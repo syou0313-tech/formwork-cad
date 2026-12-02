@@ -8,6 +8,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal
 from itertools import product
 
 from shapely.geometry import LineString, Point, Polygon
@@ -1645,23 +1646,32 @@ def exit_gate(measurements, records, questions, upstream, *, pending=None, ai_co
     return gate
 
 
+def _review_number_matches(reported, stored):
+    if type(stored) not in (int, float) or not math.isfinite(stored):
+        return False
+    text = roles.norm(str(reported))
+    if not re.fullmatch(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", text):
+        return False
+    return Decimal(text.replace(",", "")) == Decimal(str(stored))
+
+
 def _review_geometry(issue, record, evidence):
     if not record:
         return None
     value = record["値"]
     target = issue["合わない相手"]
-    if target == "床の区画の面積" and record["対象"] == "床の面積の検算":
+    if target in ("床の区画の面積", "区画の面積_mm2") and record["対象"] == "床の面積の検算":
         zones = [evidence[n] for n in record["頼った値"]
                  if n in evidence and evidence[n]["対象"] == "床の範囲"]
         polygons = [geometry.polygon_of(row["値"].get("外周_mm")) for row in zones]
         original = value.get("区画の面積_mm2")
-        if polygons and all(p is not None for p in polygons) and str(issue["数字"]) == str(original):
+        if polygons and all(p is not None for p in polygons) and _review_number_matches(issue["数字"], original):
             measured = unary_union(polygons).area
             if not math.isclose(original, measured, abs_tol=geometry.EPSILON_MM):
                 return {"測り直した値": measured, "元の値": original, "検算の根拠": [row["番号"] for row in zones]}
     if target in ("辺の接続", "辺の数") and issue["数字"] is not None:
         edges = record["辺ごとの接する物"]
-        if str(issue["数字"]) != str(len(edges)):
+        if not _review_number_matches(issue["数字"], len(edges)):
             return None
         unsupported = []
         for edge in edges:
@@ -1699,14 +1709,14 @@ def _review(reviewer, records, gate, questions, answers, *, prior_records=()):
         value = source["値"] if source else {}
         raw, measured = value.get("寸法の文字_mm"), value.get("長さ_mm")
         checked = bool(type(raw) in (int, float) and type(measured) in (int, float)
-                       and str(issue["数字"]) in (str(raw), str(measured))
+                       and any(_review_number_matches(issue["数字"], n) for n in (raw, measured))
                        and abs(measured - raw) > geometry.TOLERANCE_MM
                        and issue["合わない相手"] in ("寸法の文字", "線の長さ"))
         if issue["合わない相手"] == "柱の輪郭の幅" and value.get("種類") == "柱":
             polygon = geometry.polygon_of(value.get("外周_mm"))
             if polygon is not None and tables._positive_number(value.get("幅_mm")):
                 widths = [LineString(edge).length for edge in geometry.ring_edges(polygon.minimum_rotated_rectangle)]
-                checked = bool(widths and str(issue["数字"]) == str(value["幅_mm"])
+                checked = bool(widths and _review_number_matches(issue["数字"], value["幅_mm"])
                                and all(abs(value["幅_mm"] - width) > geometry.TOLERANCE_MM for width in widths))
         geometry_check = _review_geometry(issue, source, evidence)
         if checked or geometry_check:

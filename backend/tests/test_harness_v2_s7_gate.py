@@ -136,11 +136,14 @@ def test_audit_20_gate_counts_unresolved_columns_independently_of_beam_depth():
 
 
 def test_audit_21_nonnumeric_review_of_known_row_requests_source_confirmation():
-    request = gate.review_request({"梁": [member()], "床": []})
+    beam = member()
+    beam["根拠の位置"]["紙の上の位置"] = {"bbox_pt": [1, 2, 3, 4]}
+    request = gate.review_request({"梁": [beam], "床": []})
     result = gate.accept_review(request, {"ありえない": [
         {"行": "高さ-1", "数字": "なし", "合わない相手": "梁の支えの数", "理由": "支えの根拠が必要"},
     ]})
     question, = result["questions"]
     assert question["入力の型"] == "I6"
     assert "根拠-1" in question["頼った値"]
+    assert question["行ごとの根拠の位置"] == {"高さ-1": beam["根拠の位置"]}
     assert result["記録"]["値"]["指摘"][0]["止める"] is False
