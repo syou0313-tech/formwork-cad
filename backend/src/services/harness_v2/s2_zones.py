@@ -460,6 +460,9 @@ def assign_members(members: Iterable[dict[str, Any]], zone: dict[str, Any] | Non
                     questions.append(q)
                     res = {"結果": "止めて聞く", "工区": None, "境の上": True, "理由": "境の部材の既定の工区が無い",
                            "問い": q["番号"]}
+                boundaries = sorted({boundary["通り芯"] for boundary in on_any})
+                res.update({"部材の番号": number, "境の通り芯": boundaries[0] if len(boundaries) == 1 else None,
+                            "境の通り芯の候補": boundaries})
             else:
                 # 境の上の端（梁の端が境の通り芯に届く）は、もう一方の端の側で決める
                 known = [z or [] for z in per]

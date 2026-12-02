@@ -205,7 +205,8 @@ def test_management_remeasures_only_once_when_conflicting_sources_are_unchanged(
     common = {"棟": "A", "階識別子": "2FL", "辺": [[0, 0], [1000, 0]], "両側の区画": ["a", "b"]}
     left = row("left", 接する物="小口", **common)
     right = row("right", 接する物="梁", **common)
-    before = {stage: {"records": [], "questions": [], "gate": healthy} for stage in pipeline.STAGES[:-1]}
+    before = {stage: {"records": [], "questions": [], "gate": healthy}
+              for stage in pipeline.STAGES[:pipeline.STAGES.index("S7")]}
     before["S2"].update(levels())
     before["S6"].update({"床": [a, b], "床の辺": [left, right]})
     monkeypatch.setattr(pipeline, "_raw_pages", lambda *_: {})
@@ -346,3 +347,111 @@ def test_audit_02_accepts_fresh_saved_cause_version_after_the_same_edge_check_pa
     closed, = [q for q in result["questions"] if q["番号"] == "Q-S7-gate"]
     assert closed["状態"] == "閉じた"
     assert closed["再測定した段"]["S6"]["修正した記録"] == ["right"]
+
+
+def _audit_floor_sheet(numbers, words, *, role="断面図"):
+    polygons = [[(10, 20), (70, 20), (70, 50), (10, 50)], [(90, 20), (150, 20), (150, 50), (90, 50)]]
+    boxes = [0, 0, 180, 80]
+    raw = s0_intake.PageRaw(numbers, (180, 80), words=[mark("SL1", 26, 37), mark("SL2", 105, 37), *words],
+                            segments=[line(*a, *b) for ring in polygons for a, b in zip(ring, ring[1:] + ring[:1])])
+    return ({"page": numbers, "figures": [{"number": f"f-{numbers}", "bbox_pt": boxes}]},
+            {"page": numbers, "図": [{"number": f"role-{numbers}", "s0": f"f-{numbers}", "役目": role,
+                                       "役目の状態": "確定", "読む": True, "階": ["2階"], "階の状態": "確定", "棟": "A"}]},
+            raw)
+
+
+def test_audit_14_uses_finish_thickness_from_the_scoped_section_only():
+    from src.services.harness_v2 import s7_observations, s7_stage
+    from test_harness_v2_c7_stage import floor, row
+
+    drawing, selected, raw = _audit_floor_sheet(2, [mark("仕上げ厚さ:50mm", 45, 24)])
+    base = {**levels(), "頁の図": [drawing]}
+    a = floor("a", 符号="SL1", 図="plan")
+    b = floor("b", 符号="SL2", 図="plan")
+    readings = [row(f"finish-{n}", 棟="A", 階識別子="2FL", 区画=n, 高さ_1階基準_mm=3200, 高さの種類="仕上げ")
+                for n in ("a", "b")]
+    shapes, evidence = s7_observations.connect({"source_sha256": "a" * 64}, base, {"pages": [selected]},
+                                              {"床": [a, b], "区画の高さ": readings}, {2: raw})
+    out = s7_stage.run_stage(base, {}, {}, shapes, prior_records=evidence)
+    assert [item["値"][TOP] for item in out["床の高さ"]] == [3150, None]
+    assert any(item["値"].get("原文") == "仕上げ厚さ:50mm" for item in evidence)
+
+
+def test_audit_15_counts_unresolved_segments_even_when_a_shared_edge_exists():
+    from src.services.harness_v2 import s7_stage
+    from test_harness_v2_c7_stage import floor, row
+
+    a = floor("a", top=3200, 図="plan")
+    b = floor("b", top=3150, 図="plan")
+    a["辺ごとの接する物"] = [{"辺": [[0, 0], [800, 0]], "接する物": "beam"}]
+    b["辺ごとの接する物"] = [{"辺": [[200, 100], [1100, 100]], "接する物": "beam"}]
+    edge = row("like-beam", 棟="A", 階識別子="2FL", 図="plan", 両側の区画=["a", "b"], 接する物="小口",
+               辺=[[200, 50], [800, 50]], 区画側の辺_mm={"a": [[200, 0], [800, 0]], "b": [[200, 100], [800, 100]]})
+    out = s7_stage.run_stage(levels(), {}, {}, {"床": [a, b], "床の辺": [edge]})
+    assert out["gate"]["接続が未確認の辺の区間"] == 2
+    assert out["gate"]["辺を未確認の床区画"] == 2
+
+
+def test_audit_16_edge_explains_which_floor_height_to_remeasure():
+    from src.services.harness_v2 import s7_stage
+    from test_harness_v2_c7_stage import floor, row
+
+    floors = [floor("a", top=3200), floor("b")]
+    edge = row("edge", 棟="A", 階識別子="2FL", 両側の区画=["a", "b"], 接する物="小口",
+               辺=[[0, 0], [800, 0]], 段差の記号あり=True)
+    out = s7_stage.run_stage(levels(), {}, {}, {"床": floors, "床の辺": [edge]})
+    q = next(q for parent in out["questions"] for q in parent.get("項目", [parent])
+             if q["番号"] == out["床の辺"][0]["問いの番号"])
+    zone = next(item for item in q["見直す区画"] if item["区画"] == "b")
+    assert zone["問いの番号"] == out["床の高さ"][1]["問いの番号"]
+
+
+def test_audit_17_multiple_section_candidates_remain_linked_to_the_same_edge():
+    from src.services.harness_v2 import s7_observations
+    from test_harness_v2_c7_stage import floor, row
+
+    sheets = [_audit_floor_sheet(2, [mark("段差50mm", 80, 27)]),
+              _audit_floor_sheet(3, [mark("段差60mm", 80, 27)])]
+    base = {**levels(), "頁の図": [drawing for drawing, _, _ in sheets]}
+    floors = [floor("a", 符号="SL1", 図="plan"), floor("b", 符号="SL2", 図="plan")]
+    edge = row("edge", 棟="A", 階識別子="2FL", 図="plan", 両側の区画=["a", "b"],
+               辺=[[0, 0], [800, 0]], 接する物="小口")
+    shapes, evidence = s7_observations.connect({"source_sha256": "a" * 64}, base, {"pages": [s[1] for s in sheets]},
+                                              {"床": floors, "床の辺": [edge]}, {s[2].page: s[2] for s in sheets})
+    merged, = shapes["床の辺"]
+    assert len(merged["値"]["高さ断面の候補"]) == 2
+    assert set(merged["値"]["辺の食い違い"]["断面の段差_mm"]) == {50, 60}
+    assert set(merged["値"]["高さ断面の候補"]) <= {r["番号"] for r in evidence}
+
+
+def test_audit_18_reads_which_kind_of_height_the_two_section_marks_represent():
+    from src.services.harness_v2 import s7_observations
+    from test_harness_v2_c7_stage import floor, row
+
+    _, _, raw = _audit_floor_sheet(2, [mark("コンクリート天端:2FL", 42, 24),
+                                      mark("コンクリート天端:2FL-50", 120, 26)])
+    zones = {n: floor(n, 符号=code, 図="plan") for n, code in (("a", "SL1"), ("b", "SL2"))}
+    edge = row("edge", 棟="A", 階識別子="2FL", 図="plan", 両側の区画=["a", "b"], 辺=[[0, 0], [800, 0]])
+    records, _ = s7_observations._step_details(raw, [0, 0, 180, 80], raw.words,
+        {"棟": "A", "記録番号": "role-2", "階の対応": [{"床の階": "2階"}]}, "p2", "f-2", "raw", zones, [edge])
+    found, = records
+    assert found["値"]["両側の高さの種類"] == "コンクリート天端"
+    assert set(found["値"]["両側の高さの根拠"]) == {"a", "b"}
+
+
+@pytest.mark.parametrize("role,title", [("特記仕様", "床の特記"), ("詳細図", "床仕上げ表")])
+def test_audit_14_finished_floor_table_and_note_need_matching_floor_and_slab_code(role, title):
+    from src.services.harness_v2 import s7_observations
+    from test_harness_v2_c7_stage import floor
+
+    drawing, selected, raw = _audit_floor_sheet(2, [mark("SL1仕上げ厚さ:50mm", 45, 24)], role=role)
+    selected["図名"] = title
+    base = {**levels(), "頁の図": [drawing]}
+    zones = [floor("a", 符号="SL1"), floor("wrong-floor", 階識別子="1FL", 符号="SL1"),
+             floor("wrong-code", 符号="SL2")]
+    shapes, _ = s7_observations.connect({"source_sha256": "a" * 64}, base, {"pages": [selected]},
+                                       {"床": zones}, {2: raw})
+    proof, = shapes["床の仕上げ"]
+    assert proof["値"]["区画"] == "a"
+    assert proof["値"]["仕上げの厚さ_mm"] == 50
+    assert proof["値"]["原文"] == "SL1仕上げ厚さ:50mm"

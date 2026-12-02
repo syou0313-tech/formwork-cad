@@ -32,11 +32,12 @@ from . import s4_stage as s4
 from . import s5_stage as s5
 from . import s6_stage as s6
 from . import s7_observations, s7_stage as s7
+from . import s8_stage as s8
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
 from .stage_parts import StageParts
 
-STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7")
+STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
 MODEL = "claude-sonnet-5-5"
 OUTPUT_TOKENS = 1024
 IMAGE_PIXELS_PER_TOKEN = 750
@@ -475,6 +476,23 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
              allow_management_remeasure=True):
     parts = getattr(ai, "stage_parts", None) if allow_management_remeasure else None
+    if stage == "S8":
+        ask = s8.question_port(ai, previous_reviews={key: s8.review_context(value, key) for key, value in before.items()})
+
+        def remeasure_matching(_first_stage, _cause_records):
+            repaired = _saved_cause_repairs(before, previous_gate, answers)
+            if repaired is not None:
+                return {"保存済みの修正": repaired}
+            return gates.outcome({"原因の記録を元の手で修正し、保存してください": 1}, {})
+
+        result = s8.run_stage(
+            *(before[key] for key in STAGES[2:8]), reviewer=ask, answers=answers,
+            previous_gate=previous_gate, prior_records=[*before["S0"]["records"], *before["S1"]["records"]],
+            remeasure=remeasure_matching if allow_management_remeasure else None,
+            reapply_reference=s6.reapply_shelf,
+            fingerprint=truth["source_sha256"],
+        )
+        return _remember_gate_causes(result, before)
     port = ai.for_stage(stage, previous_reviews={k: review_context(v) for k, v in before.items()})
     if stage == "S0":
         if truth is not None:
@@ -704,6 +722,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         meanings=lists["意味の辞書"],
         evidence={"窓の仮の高さの既定": (shape_settings or {}).get("窓の仮の高さの既定")},
         crop_image=crop_image, remeasure=remeasure_route,
+        previous_records=(previous_result or {}).get("records", ()),
     )
     return _remember_gate_causes(result, before)
 
@@ -1012,7 +1031,7 @@ def run_stage(
             result = {**old, "truth": previous_truth}
         else:
             result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
-                              symbol_settings=settings, previous_result=old if same_inputs else None,
+                              symbol_settings=settings, previous_result=old if same_inputs or stage == "S6" else None,
                               height_settings=heights, shape_settings=shapes)
         if replacements:
             result = _replacement_intake(result, pdf, content, submitted, ai, out)
@@ -1029,6 +1048,10 @@ def run_stage(
     if stage == "S7":
         measurement["高さの測定"] = result["測定"]
         result["高さの設定"] = heights
+    if stage == "S8":
+        measurement["割合"] = result["gate"]["決まった割合"]["割合"]
+        measurement["突き合わせの測定"] = result["測定"]
+        submitted.update(result["人の答え"])
     if stage == "S6":
         result["形の設定"] = shapes
     _keep_answer_history(result, old, receipts, submitted)

@@ -132,7 +132,10 @@ def _merge_explicit_edges(edges):
 
 def _edge_observations(zones, observations):
     result = {}
-    conflicts = {}
+    conflicts = {key: values for v in observations for key, values in v.get("辺の食い違い", {}).items()}
+    candidates = sorted({n for v in observations for n in v.get("高さ断面の候補", ())})
+    if candidates:
+        result["高さ断面の候補"] = candidates
     marks = {v["段差の記号あり"] for v in observations if type(v.get("段差の記号あり")) is bool}
     if marks:
         result["段差の記号あり"] = True in marks
@@ -182,8 +185,8 @@ def _floor_edges(zones, explicit):
             key = _edge_key(zone, value.get("辺"))
             if (zone["番号"], key) in linked:
                 continue
-            # 範囲の外縁だけだと確認された辺は、隣り合う床の検算に含めない。
             if value.get("床の外縁") is True:
+                paired[zone["番号"], len(paired)].append((zone, value))
                 continue
             if key is None or key[1] is None:
                 paired[zone["番号"], len(paired)].append((zone, value))
@@ -204,14 +207,16 @@ def _floor_edges(zones, explicit):
         contact = next(iter(labels)) if len(labels) == 1 else None
         point_data = sides[0][1].get("辺")
         shared = len(zones_at_edge) == len(sides) == 2 and len(key) == 5
+        exterior = len(sides) == 1 and sides[0][1].get("床の外縁") is True
         ids = [r["番号"] for r in zones_at_edge]
         observations = _edge_observations(ids, [v for _, v in sides])
         edge = make_record(
             f"{first['番号']}-edge-{_number_tag(repr(key))}", "7-4", "床区画の辺",
             {**s7_heights.scope_values(first), "辺": point_data,
-             "接する物": contact if shared and contact else "不明",
+             "接する物": contact if shared and contact else "小口" if exterior else "不明",
+             "床の外縁": exterior,
              "両側の区画": ids, **observations},
-            "確定" if shared and contact and contact != "不明" and not observations.get("辺の食い違い") else "仮",
+            "確定" if (exterior or shared and contact and contact != "不明") and not observations.get("辺の食い違い") else "仮",
             "線", ("D36",), "実寸で両側の区画の辺を照らした", anchor=first, refs=record_refs(zones_at_edge),
         )
         explicit.append(edge)
@@ -745,6 +750,11 @@ class _Stage:
         if top is not None and bottom is not None:
             if v.get("断面の両側の高さの種類") != "コンクリート天端":
                 return None, None
+            seen = v.get("断面の両側の高さの根拠") or {}
+            written = [s7_heights.height_in_mm(item.get("高さの文字"), bases, floor=_floor(edge))
+                       for item in seen.values()]
+            if written and (None in written or sorted(written) != sorted([top, bottom])):
+                return None, "断面のコンクリート天端の原文と合わない"
             gap = abs(difference(top, bottom))
             if stated is not None and stated != gap:
                 return None, "天端と下端の差が答えた段差と合わない"
@@ -774,7 +784,8 @@ class _Stage:
                 gap, mismatch = None, "元の答えと読み直しが食い違う"
             else:
                 reference = {**edge, "値": {**fields(edge), "断面の両側の高さの種類":
-                                           fields(detail).get("両側の高さの種類")}}
+                                           fields(detail).get("両側の高さの種類"),
+                                           "断面の両側の高さの根拠": fields(detail).get("両側の高さの根拠")}}
                 gap, mismatch = self._step_from_reply(reference, answer, listed) if not problem else (None, None)
             if mismatch and request.qid != "Q11":
                 trials[-1]["検算"] = mismatch
@@ -794,10 +805,11 @@ class _Stage:
     def floor_edge(self, edge, floors, beams, step_min_mm):
         v = fields(edge)
         ids = list(dict.fromkeys(v.get("両側の区画") or ()))
-        sides = [floors.get(n) for n in ids] if len(ids) == 2 else []
-        left, right = (sides if len(sides) == 2 and all(sides) and all(
-            (_building(zone), _floor(zone)) == (_building(edge), _floor(edge)) for zone in sides
-        ) else (None, None))
+        side_ids = v.get("梁の面ごとの床区画", ids)
+        sides = [floors.get(n) for n in side_ids] if 0 < len(side_ids) <= 2 else []
+        matched = [zone if zone and (_building(zone), _floor(zone)) == (_building(edge), _floor(edge))
+                   else None for zone in sides]
+        left, right = (matched + [None, None])[:2]
         contact = v.get("接する物")
         beam = beams.get(contact)
         if beam and (_building(beam), _floor(beam)) != (_building(edge), _floor(edge)):
@@ -809,7 +821,7 @@ class _Stage:
                                       section_step=section, step_min_mm=step_min_mm)
         needed = fields(row).get("戻す手") == "7-2"
         missing = []
-        if left is None or right is None:
+        if (left is None or right is None) and not v.get("床の外縁") and not v.get("片側だけに床がある"):
             missing.append("S6 辺の両側の区画番号")
         if needed and crop is None:
             missing.append("S6 段差を示した断面の切り出し_紙pt")
@@ -841,6 +853,16 @@ class _Stage:
         row["頼った値"] = list(dict.fromkeys([*row["頼った値"], *edge.get("頼った値", ())]))
         if missing:
             row["不足した欄"] = missing
+
+        if q:
+            q["見直す区画"] = [{"区画": fields(floor).get("区画"), "高さの記録": floor["番号"],
+                               "問いの番号": floor.get("問いの番号"), "入力の型": "I1",
+                               "差し替える欄": [TOP, "厚さ_mm"], "根拠": floor["根拠の位置"]}
+                              for floor in (left, right) if floor]
+            q["区画を直す場合"] = "該当する床区画の天端か厚さを確かめると、この辺を測り直します"
+            if v.get("高さ断面の候補"):
+                q["高さ断面の候補"] = v["高さ断面の候補"]
+                q["頼った値"] = row["頼った値"]
 
         def replace_values(values, source):
             manual = values.get("段差_mm")
@@ -1052,8 +1074,15 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
     linked_edge_zones = {n for edge in edge_sources if _edge_key(edge, fields(edge).get("辺"))
                          and len(set(fields(edge).get("両側の区画") or ()) & zone_ids) == 2
                          for n in fields(edge)["両側の区画"]}
-    missing_edge_zones = {r["番号"] for r in zones if r["番号"] not in linked_edge_zones and not (
-        r.get("辺ごとの接する物") and all(v.get("床の外縁") is True for v in r["辺ごとの接する物"]))}
+    accepted_edges = {edge["番号"]: edge for edge in edge_sources if fields(edge).get("床の外縁") or
+                      fields(edge).get("片側だけに床がある")}
+    pending_edges = [edge for edge in edge_sources if edge["番号"] not in accepted_edges and
+                     (not _edge_key(edge, fields(edge).get("辺"))
+                      or fields(edge).get("接する物") in ("不明", None)
+                      or len(set(fields(edge).get("両側の区画") or ()) & zone_ids) != 2)]
+    edge_zone_ids = {n for edge in accepted_edges.values() for n in fields(edge).get("両側の区画", ())}
+    missing_edge_zones = (zone_ids - linked_edge_zones - edge_zone_ids) | {
+        n for edge in pending_edges for n in fields(edge).get("両側の区画", ()) if n in zone_ids}
     carried = shape_result.get("棚", support_result.get("棚", ()))
     floor_candidates = s7_sources.floor_candidates(zones, stage.base, carried, stage.index)
     shelf_updates = {}
@@ -1184,6 +1213,9 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
             min_ratio=min_ratio, max_open=max_open,
         )
         value = row["値"]
+        value["接続が未確認の辺の区間"] = len(pending_edges)
+        value["辺を未確認の床区画"] = len(missing_edge_zones)
+        value["接続が未確認の辺の記録"] = [edge["番号"] for edge in pending_edges]
         value["原因の根拠"] = record_refs([{"番号": n} for conflict in upstream
                                        for n in conflict.get("頼った値", ())])
         value["審査で確かめた不一致"] = [

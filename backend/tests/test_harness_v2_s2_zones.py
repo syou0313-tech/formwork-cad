@@ -164,6 +164,7 @@ def test_members_on_the_boundary_go_to_the_one_chosen_zone_others_by_side_crossi
     assert m["G4"]["結果"] == "止めて聞く" and res["questions"][0]["入力の型"] == "I3"
     rec = next(r for r in res["records"] if r["番号"] == "S2-C1-zone")
     assert "D29" in rec["決まり"] and rec["状態"] == "確定"
+    assert rec["値"]["部材の番号"] == "C1" and rec["値"]["境の通り芯"] == "X2"
     assert res["summary"]["境の上"] == 2 and res["summary"]["両方の候補"] == 1
 
 

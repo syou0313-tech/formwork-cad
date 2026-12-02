@@ -34,7 +34,7 @@ STANDARD_DRAWINGS = re.compile(r"標準(?:詳細)?図|参考図|模式図")
 STANDARD_RULES = re.compile(r"段差の納まり|ハンチの標準|打ち継ぎ|打継ぎ|開口補強の型枠")
 MAX_PAIR_GAP_PAPER_PT = 15.0
 MIN_PAIR_OVERLAP = 0.8
-REVIEW_TYPES = {"2-11": "I3", "2-11b": "I3"}
+REVIEW_TYPES = {"2-11": "I3", "2-11b": "I3", "2-11c": "I3"}
 ACCEPT_MEANING = "この読みでよい"
 NOTE_ROW_GAP_EM = 1.5
 NOTE_WORD_GAP_EM = 2.0
@@ -265,11 +265,18 @@ def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
     if any(row["種類"] == "不明" for row in rows):
         return "読み方が一つに決まらない"
     dimensions = source.get("照合寸法_mm")
+    faces = source.get("適用の候補", ())
+    face = faces[0] if len(faces) == 1 else None
     for row in rows:
         if row["種類"] == "関係しない":
             continue
         written = {float(t.replace(",", "")) for t in _NUMBERS.findall(_literal(row["原文"]))}
         content = row["中身"]
+        if face:
+            codes = {code for part in (content["対象"], row["範囲"])
+                     for code in re.findall(r"[A-Z]+\d+[A-Z\d-]*", _literal(part))}
+            if codes and codes != {face["部材の符号"]}:
+                return "注記の対象が引出線の指す面と合わない"
         unit, value = content["単位"], content["値"]
         token = _NUMBERS.fullmatch(value)
         if unit is None and not token:
@@ -366,7 +373,7 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                         outcome = "関係しない"
                     else:
                         outcome = "決まりの候補"
-                        if not standard:
+                        if not standard or len(source.get("適用の候補", ())) == 1:
                             q = shared_question or _question(
                                 source, step, "注記の読みと適用範囲を確認してください", [ACCEPT_MEANING])
                 elif standard:
@@ -390,6 +397,10 @@ def read_notes(annotations, standards, judge: Reader | None = None, meanings=())
                     if source.get("近くにある寸法線"):
                         q["近くにある寸法線"] = source["近くにある寸法線"]
                     state, outcome = "不明", "人に聞く"
+                if q is not None and len(source.get("適用の候補", ())) == 1:
+                    face = source["適用の候補"][0]
+                    q["適用の候補"] = [face]
+                    q["図"] = [face.get("図") or source.get("所属する図") or source.get("図")]
                 if q is not None and shared_question is None:
                     questions.append(q)
                 if not cached:
@@ -627,7 +638,7 @@ def _note_faces(raw):
     return strokes, tree, faces
 
 
-def _linked_note_faces(word, evidence):
+def _linked_note_faces(word, evidence, figure=None):
     strokes, tree, faces = evidence
     if not faces:
         return []
@@ -649,6 +660,7 @@ def _linked_note_faces(word, evidence):
         if hits:
             for i, segment, label in hits:
                 found[i, tuple(label["bbox"])] = {
+                    "面の番号": f"{figure}-face-{i}" if figure else None, "図": figure,
                     "部材の符号": _literal(label["text"]), "符号の範囲_紙pt": label["bbox"],
                     "面の線_紙pt": [list(p) for p in segment.coords], "引出線_紙pt": [
                         [list(p) for p in strokes[k].coords] for k in trail],
@@ -724,7 +736,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     if link_evidence is None:
                         link_evidence = _note_faces(raw)
                     if _NOTE_WORDING.search(text) or STANDARD_RULES.search(text):
-                        source["適用の候補"] = _linked_note_faces(word, link_evidence)
+                        source["適用の候補"] = _linked_note_faces(word, link_evidence, number)
                 if is_standard:
                     dim = written_dims.get(tuple(word["bbox"]))
                     same = text if isinstance(first, dict) and text in first.get("数", []) else None
@@ -736,7 +748,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                             p["value"] == dim and abs(p["text_bbox"][1] - other["bbox"][1]) <=
                             max(other["bbox"][3] - other["bbox"][1], 1) * NOTE_WORD_GAP_EM
                             for p in paired if tuple(p["text_bbox"]) == mark
-                        ) for face in _linked_note_faces(other, link_evidence) if STANDARD_RULES.search(other["text"])]
+                        ) for face in _linked_note_faces(other, link_evidence, number) if STANDARD_RULES.search(other["text"])]
                         if len(candidates) == 1:
                             source.update({"適用の候補": candidates, "部材の符号": candidates[0]["部材の符号"]})
                     description = " ".join(related_text)
