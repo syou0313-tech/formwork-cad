@@ -361,7 +361,7 @@ def _ordered_floors(base):
     return pairs
 
 
-def _column_checks(base, supports, aliases, members, sections, reread_failed, missing):
+def _column_checks(base, supports, aliases, members, sections, reread_failed, missing, *, confirmed_pairs=None):
     columns = [r for r in supports.get("支え", ()) if _data(r).get("種類") in (None, "柱", "基礎柱", "柱脚")]
     represented = {aliases[r["番号"]][0] for r in columns}
     columns.extend(r for n, r in members.items() if n not in represented and
@@ -423,7 +423,10 @@ def _column_checks(base, supports, aliases, members, sections, reread_failed, mi
         if not rows:
             continue
         associated.update(r["番号"] for r in rows)
-        compared = s8_matching.compare_columns(pair, rows, sections=sections, reread_failed=reread_failed)
+        compared = s8_matching.compare_columns(
+            pair, rows, sections=sections, reread_failed=reread_failed,
+            confirmed_pairs=(confirmed_pairs or {}).get(pair["番号"], ()),
+        )
         output.extend(compared["records"])
         questions.extend(compared["questions"])
     for rows in by_floor.values():
@@ -448,6 +451,37 @@ def _column_checks(base, supports, aliases, members, sections, reread_failed, mi
         row["頼った値"] = list(dict.fromkeys([*row["頼った値"], *(
             value["記録"] for fields in evidence.values() for value in fields.values())]))
     return output, questions, list(expected.values()), generated
+
+
+def _verified_column_answers(columns, questions, answers, inventory, floors, sections):
+    """確認した候補の柱だけを、上下の階と位置を再計算して結ぶ。"""
+    found = {r["問いの番号"]: r for r in columns if r.get("問いの番号")}
+    members = _unique(inventory)
+    levels = _unique(floors)
+    selections, memberships = defaultdict(list), defaultdict(set)
+    for q in questions:
+        submitted = answers.get(q["番号"])
+        if not isinstance(submitted, dict) or not isinstance(peer := submitted.get("選んだ"), str):
+            continue
+        original = found.get(q["番号"])
+        if original is None or peer not in q["候補"] or q["対象"] not in members or peer not in members:
+            continue
+        floor = next((levels[n] for n in original["頼った値"] if n in levels), None)
+        if floor is None:
+            continue
+        floor = {**floor, "値": {**floor["値"], **{
+            key: _floor_id(floor["値"].get(key)) for key in ("下階", "上階")
+        }}}
+        pair = (q["対象"], peer)
+        results = s8_matching.compare_columns(floor, [members[n] for n in pair], sections=sections)["records"]
+        if len(results) != 1 or results[0]["状態"] != "確定":
+            continue
+        key = floor["番号"], frozenset(pair)
+        selections[key].append((tuple(results[0]["値"]["柱"]), original, q, submitted))
+        for n in pair:
+            memberships[floor["番号"], n].add(key)
+    return {key: detail for key, detail in selections.items()
+            if all(len(memberships[key[0], n]) == 1 for n in key[1])}
 
 
 def _column_rereads(reread_result, preliminary, available):
@@ -992,6 +1026,9 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     columns, column_questions, column_inventory, floor_rows = _column_checks(
         base, support_result, aliases, members, sections, reread_failed, missing)
     prior_column_checks = {}
+    column_choice_history = []
+    supports = support_result
+    failed_columns = set(reread_failed)
     if reread_result:
         adopted, rereads, prior_column_checks = _column_rereads(reread_result, columns, available)
         if rereads:
@@ -1005,8 +1042,9 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             for key in missing.copy():
                 if key.startswith(("S5 柱の", "S5 支えの種類", "S2 隣り合う上下の階と棟")):
                     del missing[key]
+            failed_columns.update(rereads)
             columns, column_questions, column_inventory, floor_rows = _column_checks(
-                base, supports, aliases, updated_members, sections, set(reread_failed) | rereads.keys(), missing)
+                base, supports, aliases, updated_members, sections, failed_columns, missing)
             traced = {q["番号"]: q for q in column_questions}
             for row in columns:
                 if receipt := rereads.get(row["番号"]):
@@ -1016,6 +1054,38 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
                     if question := traced.get(row["問いの番号"]):
                         question["頼った値"].append(receipt["番号"])
             members = updated_members
+    if column_questions and answers:
+        answers = _item_answers(answers, column_questions, columns)
+        choices = _verified_column_answers(columns, column_questions, answers, column_inventory,
+                                           base.get("上下の階") or floor_rows, sections)
+        if choices:
+            pairs_by_floor = defaultdict(list)
+            for (floor, _), selections in choices.items():
+                pairs_by_floor[floor].append(selections[0][0])
+            recount = Counter()
+            updated, inquiries, _, _ = _column_checks(
+                base, supports, aliases, members, sections, failed_columns, recount,
+                confirmed_pairs=pairs_by_floor,
+            )
+            remaining = {q["番号"]: q for q in inquiries}
+            previously_read = {r["番号"].removesuffix("-reread"): r for r in columns}
+            for item in updated:
+                key = item["頼った値"][0], frozenset(_data(item).get("柱", ()))
+                if item["状態"] == "確定" and (choice := choices.get(key)):
+                    for _, original, q, submitted in choice:
+                        previous_number = f"{original['番号']}-before-confirmation"
+                        column_choice_history.append({**original, "番号": previous_number})
+                        item["頼った値"].append(previous_number)
+                        remaining[q["番号"]] = {**q, "状態": "閉じた", "答え": submitted}
+                    _, original, q, _ = choice[0]
+                    item.update({"出どころ": "人", "問いの番号": q["番号"],
+                                 "差し替え": {"前の値": original["値"], "前の状態": original["状態"],
+                                              "前の記録": f"{original['番号']}-before-confirmation", "時刻": s3_stage._now()}})
+                elif previous := previously_read.get(item["番号"]):
+                    # 再読を渡した証拠は、候補の選択と無関係な照合にも保持する。
+                    if previous["値"] == item["値"] and previous["状態"] == item["状態"]:
+                        item.update(previous)
+            columns, column_questions = updated, list(remaining.values())
     zones, zone_inventory, proposals, effective_zones, pending_zones = _zone_checks(
         base, shape_result, height_result, members, aliases, missing)
     checked = dict(zip(s8_gate.CHECKED_STEPS, (symbols, lines["records"], classification["records"],
@@ -1135,6 +1205,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
                                                 review["summary"]["理由"])
         questions.append(failure)
     checked_by_id = _unique(records)
+    upstream.update((r["番号"], r) for r in column_choice_history)
     for row in review["records"]:
         original = checked_by_id.get(row["値"]["指摘"]["行"])
         if original:
@@ -1145,7 +1216,8 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         if inquiry.get("入力の型") == "I6":
             gates.take_review_answer(inquiry, answers)
         # 線や柱そのものを直す時は元の手に戻す。記録はここで確定にしない。
-        elif inquiry.get("手") != "8-2" and isinstance(answer := answers.get(inquiry["番号"]), dict):
+        elif (inquiry.get("手") != "8-2" and inquiry["状態"] != "閉じた"
+              and isinstance(answer := answers.get(inquiry["番号"]), dict)):
             selected = answer.get("選んだ")
             text = answer.get("文字")
             if isinstance(selected, str) and selected in inquiry["候補"] and (
@@ -1212,11 +1284,11 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
               for r in columns if _data(r).get("戻す手") == "9-3"]
     routes.extend({"段": "S2", "手": "2-7", "根拠の記録": row["番号"], "頼った値": row["頼った値"]}
                   for row in zones if _data(row).get("戻す手") == "2-7")
-    line_updates = [row for row in lines["records"] if row.get("差し替え")]
+    human_updates = [row for row in [*lines["records"], *columns] if row.get("差し替え")]
     review_returns = [row for row in review["records"] if _data(row).get("結果") == "参考から戻す"]
     scopes = s8_handoff.dependent_numbers([*available.values(), *records, *member_rows], [
-        *(row["番号"] for row in line_updates), *(_data(r)["検算"]["記録"] for r in review_returns),
-    ]) if line_updates or review_returns else {}
+        *(row["番号"] for row in human_updates), *(_data(r)["検算"]["記録"] for r in review_returns),
+    ]) if human_updates or review_returns else {}
     for row in review["records"]:
         proof = _data(row).get("検算", {})
         if _data(row).get("結果") == "参考から戻す":
@@ -1243,7 +1315,8 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
                 first = min(roots, key=lambda r: int(r["段"][1:]))
                 routes.append({"段": first["段"], "手": first.get("手"), "問いの番号": inquiry["番号"],
                                "頼った値": [r["番号"] for r in roots]})
-    rows = [*records, *before_reference_review, *prior_column_checks.values(), *held, *floor_rows, *proposals, *upstream_proofs,
+    rows = [*records, *before_reference_review, *prior_column_checks.values(), *column_choice_history,
+            *held, *floor_rows, *proposals, *upstream_proofs,
             reference, *summaries, *review["records"],
             review["summary"], *member_rows, gate_row]
     returned_records = [s0_intake.complete_record(r)[0] for r in rows]
@@ -1268,7 +1341,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         "境の部材の確認待ちの工区の割当": pending_zones,
         "人の答え": {q["番号"]: q["答え"] for q in questions if q.get("答え") and q["状態"] in ("閉じた", "直す待ち")},
         "人の答えで差し替えた記録": [{"記録": row["番号"], "流し直す記録": scopes[row["番号"]]}
-                               for row in line_updates],
+                               for row in human_updates],
         "手ごとの記録": checked, "部材の突き合わせ": member_rows, "棚": classification["records"],
         "工区の仮の割当": [r for r in proposals if r["対象"] == "工区の仮の割当"],
         "手拾いの記録": manual, "棚を再照合した部材": list(reapplied_members.values()),

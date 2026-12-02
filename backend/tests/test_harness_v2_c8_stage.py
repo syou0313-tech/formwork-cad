@@ -753,3 +753,21 @@ def test_native_review_preserves_previous_rows_even_without_a_saved_review():
         receipt, = pipeline.stage_receipts(ai, result).values()
     previous = receipt["資料"]["shown"]["前段の結果"]["S6"]
     assert next(r for r in previous["表"] if r["番号"] == "numeric")["値"] == {"区画の面積_mm2": 120}
+
+
+def test_reviewed_column_choice_rechecks_the_selected_pair_and_leaves_other_column_open():
+    floors = row("levels", "2-10", "上下の階", {"棟": "A", "下階": "1F", "上階": "2F"})
+    members = [row(n, "5-2", "支え", {"種類": "柱", "棟": "A", "階識別子": floor,
+                                     "位置_mm": [x, 0], "符号": "C1", "通り": {"X": "X1", "Y": "Y1"}})
+               for n, floor, x in (("lower", "1F", 0), ("upper-1", "2F", 5), ("upper-2", "2F", 10))]
+    kwargs = {"base": {"上下の階": [floors]}, "supports": {"支え": members},
+              "reread_failed": {"lower", "upper-2"}}
+    inquiry = next(q for q in s8_stage._question_items([run(**kwargs)]) if q.get("対象") == "lower")
+    revised = run(**kwargs, answers={inquiry["番号"]: {"選んだ": "upper-1"}})
+    checked, = [r for r in revised["手ごとの記録"]["8-3"] if r["状態"] == "確定"]
+    assert checked["値"]["柱"] == ["lower", "upper-1"]
+    assert checked["値"]["ずれ_mm"] == 5
+    assert checked["差し替え"]["前の状態"] == "仮"
+    assert any(q["番号"] == inquiry["番号"] and q["状態"] == "閉じた"
+               for q in s8_stage._question_items([revised]))
+    assert any("upper-2" in r["値"]["柱"] and r["状態"] == "仮" for r in revised["手ごとの記録"]["8-3"])
