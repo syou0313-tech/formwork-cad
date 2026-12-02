@@ -288,6 +288,16 @@ def test_without_review_keeps_unconfirmed_gate_and_does_not_report_a_call():
     assert result["審査"]["状態"] == "不明"
 
 
+def test_exit_thresholds_allow_a_provisional_report_to_continue():
+    confirmed = [record(f"confirmed-{i}", state="確定", value={"幅_mm": i + 1}) for i in range(19)]
+    result = run([*confirmed, record("provisional")], min_ratio=0.95, max_open=1)
+    assert result["gate"]["決まった"] == 19
+    assert result["gate"]["門"] == gates.GO
+    handoff = result["帳票の付録"]["人への質問"]
+    assert handoff["仮・不明・手拾いの記録"] == ["provisional"]
+    assert handoff["確定帳票にできる"] is False
+
+
 def test_answer_in_one_item_keeps_other_item_open_and_rejects_unrelated_changes():
     rows = [record("a", question="q1"), record("b", question="q2")]
     questions = [inquiry("q1", "a"), inquiry("q2", "b")]

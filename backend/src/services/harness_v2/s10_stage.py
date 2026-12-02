@@ -1117,9 +1117,11 @@ def run_stage(
     if review["状態"] == "不明" and any(q["状態"] in OPEN for q in review_questions.values()):
         reasons[review["理由"]] += 1
     reasons.update({f"欄が不足・{key}": count for key, count in missing.items()})
-    gate.update(
-        gates.outcome(dict(gate["上流がずれる原因"]), dict(gate["後で詰める"]) | dict(reasons))
-    )
+    shortfalls = dict(gate["後で詰める"])
+    if (shortfalls or missing or review_questions or any(row["状態"] == "不明" for row in plans)
+            or any(row["値"].get("結果") == "食い違う" for row in reviewed)):
+        shortfalls.update(reasons)
+    gate.update(gates.outcome(dict(gate["上流がずれる原因"]), shortfalls))
     final.update(
         {
             "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮", gates.STOP: "不明"}[gate["門"]],
