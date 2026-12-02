@@ -219,6 +219,6 @@ def recheck_report_open_ends(saved_checks, lines):
             f"{row['番号']}-S11", "9-2b", row["対象"],
             {**value, "帳票の件数": actual, "不足の件数": max(difference, 0) if difference is not None else None,
              "余分の件数": max(-difference, 0) if difference is not None else None},
-            state, reason, [row, *([report] if report else [])],
+            state, reason, [row],
             refs=report["頼った値"] if report else (), rules=("D36",), check=check,
         )

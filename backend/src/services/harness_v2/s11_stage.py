@@ -22,7 +22,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate
 
-from . import gates, manual_quantity, s0_intake, s8_stage, s9_evidence, s9_review, s10_stage
+from . import gates, manual_quantity, s0_intake, s8_stage, s9_checks, s9_evidence, s9_review, s10_stage
 from . import s11_calculation as calculation
 from . import s11_reports as reports
 from . import s11_review as review
@@ -352,10 +352,17 @@ def _manual_input(source, inquiry, answer):
     return updated if not calculation.missing_proof_fields(updated) else None
 
 
+def _question_page(item):
+    shown = item.get("見せる図") or {}
+    pages = {page for crop in (shown if isinstance(shown, list) else [shown])
+             if isinstance(crop, dict) and isinstance(page := crop.get("頁"), (str, int)) and page}
+    return item.get("頁") or (next(iter(pages)) if len(pages) == 1 else None)
+
+
 def _bundle(questions):
     groups = {}
     for item in questions:
-        page = item.get("頁") or (item.get("見せる図") or {}).get("頁")
+        page = _question_page(item)
         key = (
             (page, item["理由"], item["入力の型"], item["状態"])
             if page not in (None, "", "不明")
@@ -725,7 +732,7 @@ def _reference(rows):
 def _question_appendix(questions, answers):
     rows = {}
     for q in questions:
-        page = q.get("頁") or (q.get("見せる図") or {}).get("頁")
+        page = _question_page(q)
         rows[q["番号"]] = {
             **{key: q.get(key) for key in ("番号", "理由", "状態", "答え")},
             "頁": page,
@@ -1035,9 +1042,18 @@ def run_stage(
     )
     confirmed = sum(row["状態"] == "確定" for row in quantities), len(active) + len(held_members)
     initial["測定"]["確定した数量"] = confirmed
+    if held_members:
+        n, total = initial["測定"]["部材別の数量"]
+        initial["測定"]["部材別の数量"] = (n, total + len(held_members))
     initial["測定"].update({"仮": initial["仮"], "人に聞く": initial["人に聞く"], "手拾い": initial["手拾い"]})
     listing = list(_report_open_end_lines(quantities))
     end_checks = list(s9_evidence.recheck_report_open_ends(check_result.get("records", ()), listing))
+    end_questions = [
+        s9_checks.human_question(row, "I3", "部材の小口と帳票に計上した端を照合してください",
+                                 choices=["小口", "部材に接する", "地盤に接する"])
+        for row in end_checks if row["確かめ"] == "通らない"
+    ]
+    local.extend(end_questions)
     facts = list(_facts({**check_result, "records": [*check_result.get("records", ()), *end_checks]},
                         review_facts, quantities))
     if not facts:
@@ -1070,7 +1086,7 @@ def run_stage(
                  match_result, check_result, question_result)
     before_gates = [result["gate"] for result in preceding if result.get("gate")]
     gate = _review_gate(
-        final, before_gates, findings, review_questions, min_ratio=min_ratio,
+        final, before_gates, findings, [*review_questions, *end_questions], min_ratio=min_ratio,
         handoff_pending=len(held_members) or int(question_report.get("確定帳票にできる") is False),
     )
     decided, total = confirmed

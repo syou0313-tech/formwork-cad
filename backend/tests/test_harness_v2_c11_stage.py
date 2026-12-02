@@ -726,6 +726,10 @@ def test_report_open_ends_are_rechecked_from_the_product_quantity_and_not_the_ed
     assert rechecked["値"]["帳票の件数"] == 1
     assert rechecked["値"]["小口の件数"] == 2
     assert check["番号"] in rechecked["頼った値"]
+    assert end["番号"] in rechecked["頼った値"]
+    assert "wall-S9-report" not in rechecked["頼った値"]
+    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert any(q["段"] == "S9" and rechecked["番号"] in q["頼った値"] for q in result["questions"])
 
     before["S6"]["壁"] = [{**wall, "値": {**wall["値"], "接続部材の記録": None}}]
     pipeline.save_json(output / "S6.json", before["S6"])
