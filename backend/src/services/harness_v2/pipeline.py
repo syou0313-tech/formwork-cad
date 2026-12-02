@@ -35,11 +35,12 @@ from . import s6_stage as s6
 from . import s7_observations, s7_stage as s7
 from . import s8_stage as s8
 from . import s9_stage as s9
+from . import s10_inputs, s10_stage as s10
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
 from .stage_parts import StageParts
 
-STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
+STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10")
 MODEL = "claude-sonnet-5-5"
 OUTPUT_TOKENS = 1024
 IMAGE_PIXELS_PER_TOKEN = 750
@@ -490,7 +491,7 @@ def _saved_matching_reread(out, previous_matching, fingerprint):
 def _saved_stage_execution(stage, before, previous, answers, *, truth, content, pdf, intake, out, ai):
     """元の段を再実行する時は、保存された答えに限って人工知能の受領票を再生する。"""
     receipts = [r for r in previous.get("質問の記録", ()) if "記録" in r]
-    source = truth["source_sha256"]
+    source = truth["source_sha256"] if truth else hashlib.sha256(content).hexdigest()
     with PipelineAI(RecordedAnswers(receipts), ai.render, ai.sizes, receipts=receipts, source=source) as port:
         cache = out / f"{stage}-parts.json"
         if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
@@ -508,12 +509,42 @@ def _saved_stage_execution(stage, before, previous, answers, *, truth, content, 
 
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
-             allow_management_remeasure=True, report_lines=(), use_saved_parts=False):
+             allow_management_remeasure=True, report_lines=(), use_saved_parts=False, question_settings=None):
     parts = getattr(ai, "stage_parts", None) if allow_management_remeasure or use_saved_parts else None
     def run_saved(name, history, saved, submitted):
         return _saved_stage_execution(name, history, saved, submitted, truth=truth, content=content,
                                       pdf=pdf, intake=intake, out=out, ai=ai)
 
+    if stage == "S10":
+        context = {name: s8.review_context(saved, name) for name, saved in before.items()}
+        previous = previous_result or {}
+
+        def replay_question(plan, question, response, book):
+            return pipeline_replay.apply_question(
+                before, plan, question, response, book, run_saved, s10_inputs.native_answer,
+            )
+
+        def repair_question(route, response):
+            first = route["段"]
+            if first not in before:
+                return None
+            saved = before[first]
+            earlier = {name: before[name] for name in STAGES[:STAGES.index(first)]}
+            result = run_saved(first, earlier, saved, saved.get("人の答え", {}))
+            originals = {r["番号"]: r for r in saved["records"] if r["番号"] in route["頼った値"]}
+            rows = [r for r in result["records"] if r["番号"] in originals and r["状態"] == "確定"
+                    and r["値"] != originals[r["番号"]]["値"] and r["確かめ"] == "通った"]
+            return {"records": rows}
+
+        options = {"replay": replay_question, "repair": repair_question,
+                   "now": datetime.now(timezone.utc), "issue_unstamped": True, **(question_settings or {})}
+        return s10.run_stage(
+            *(before[name] for name in STAGES[2:10]),
+            prior_stages={name: before[name] for name in STAGES[:2]},
+            reviewer=s10.question_port(ai, previous_reviews=context), answers=answers,
+            previous_gate=previous_gate, previous_result=previous, input_version=stage_versions(before),
+            previous_reviews=context, **options,
+        )
     if stage == "S8":
         ask = s8.question_port(ai, previous_reviews={key: s8.review_context(value, key) for key, value in before.items()})
 
@@ -1029,16 +1060,22 @@ def run_stage(
     height_settings=None,
     shape_settings=None,
     report_lines=None,
+    question_settings=None,
 ):
     """一棟・一段を処理し、後続の段と再実行が読める状態を保存する。"""
     content = pdf.read_bytes()
     sha = hashlib.sha256(content).hexdigest()
     before = {}
     for prior in STAGES[: STAGES.index(stage)]:
-        previous = read_json(out / f"{prior}.json")
+        path = out / f"{prior}.json"
+        if stage == "S10" and not path.exists() and any(item["gate"]["門"] == gates.STOP for item in before.values()):
+            before[prior] = {"records": [], "questions": [], "gate": {"門": gates.PROVISIONAL}, "実行待ち": True}
+            continue
+        previous = read_json(path)
         if "上流の版" in previous and previous["上流の版"] != stage_versions(before):
             raise ValueError(f"{prior} より前の記録が変わりました。上流から順に流し直してください")
-        if previous["原本の指紋"] != sha or previous["gate"]["門"] == gates.STOP:
+        stopped_before = previous["gate"]["門"] == gates.STOP and stage != "S10"
+        if previous["原本の指紋"] != sha or stopped_before:
             raise ValueError(f"{prior} の原本が一致しないか、門が止まっています")
         before[prior] = previous
     # 受付の図形は元の圧縮保存を使う。答えで図形を変更した時だけ新しい写しを持つ。
@@ -1054,6 +1091,8 @@ def run_stage(
         raise ValueError("原図と受付の指紋が一致しません")
     if truth:
         sizes = {p["page"]: tuple(p["size_pt"]) for p in truth["pages"] if p.get("size_pt")}
+    elif stage == "S10":
+        sizes = {}
     else:
         if stage != "S0":
             raise ValueError("受付の実寸の記録が必要です")
@@ -1094,7 +1133,7 @@ def run_stage(
                        and (stage != "S9" or listing == old.get("帳票の掲載行", [])))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"
-    if same_inputs and not changes and answers and not replay:
+    if same_inputs and not changes and answers and not replay and stage != "S10":
         measurement = old["通しの測定"]
         if not measure_path.exists():
             save_json(measure_path, measurement)
@@ -1129,7 +1168,8 @@ def run_stage(
         else:
             result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
                               symbol_settings=settings, previous_result=old if same_inputs or stage == "S6" else None,
-                              height_settings=heights, shape_settings=shapes, report_lines=listing)
+                              height_settings=heights, shape_settings=shapes, report_lines=listing,
+                              **({"question_settings": question_settings} if stage == "S10" else {}))
         if replacements:
             result = _replacement_intake(result, pdf, content, submitted, ai, out)
             additional = {number: answer for number, answer in submitted.items()
@@ -1157,7 +1197,10 @@ def run_stage(
     if stage == "S6":
         result["形の設定"] = shapes
     _keep_answer_history(result, old, receipts, submitted)
-    result["人の答え"] = _saved_human_answers(result["questions"], submitted)
+    if stage == "S10":
+        measurement["人への質問の測定"] = result["測定"]
+    else:
+        result["人の答え"] = _saved_human_answers(result["questions"], submitted)
     if stage == "S4":
         result["符号の探索設定"] = settings
     if stage == "S0":
