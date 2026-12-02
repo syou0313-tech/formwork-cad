@@ -704,6 +704,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         meanings=lists["意味の辞書"],
         evidence={"窓の仮の高さの既定": (shape_settings or {}).get("窓の仮の高さの既定")},
         crop_image=crop_image, remeasure=remeasure_route,
+        previous_records=(previous_result or {}).get("records", ()),
     )
     return _remember_gate_causes(result, before)
 
@@ -1012,7 +1013,7 @@ def run_stage(
             result = {**old, "truth": previous_truth}
         else:
             result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
-                              symbol_settings=settings, previous_result=old if same_inputs else None,
+                              symbol_settings=settings, previous_result=old if same_inputs or stage == "S6" else None,
                               height_settings=heights, shape_settings=shapes)
         if replacements:
             result = _replacement_intake(result, pdf, content, submitted, ai, out)

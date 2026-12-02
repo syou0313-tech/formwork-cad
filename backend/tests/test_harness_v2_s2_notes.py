@@ -121,3 +121,29 @@ def test_a_pair_of_fragmented_dashes_is_observed_once_with_all_original_strokes(
     assert pair["2本線"] and pair["種類"] == "破線"
     assert sorted(pair["線"]) == list(range(16))
     assert pair["線の端点_紙pt"] == [[(10, 20), (33, 20)], [(10, 24), (33, 24)]]
+
+
+def test_audit_01_single_leader_face_is_verified_and_persists_with_the_answer():
+    from src.services.harness_v2.s2_foundation import _apply_meaning_answers
+
+    face = {"面の番号": "plan-face-1", "図": "plan", "部材の符号": "G1",
+            "面の線_紙pt": [[10, 20], [20, 20]], "引出線_紙pt": [[[15, 10], [15, 20]]]}
+    source = {"番号": "note", "頁": "p1", "原文": "G1の天端を120 mm下げる",
+              "図": "note-box", "所属する図": "plan", "照合寸法_mm": [120],
+              "適用の候補": [face]}
+
+    def answer(code):
+        return {"決まり": [{"種類": "高さの既定", "中身": {"対象": code, "値": "120", "単位": "mm"},
+                         "範囲": code, "原文": source["原文"], "読み方の候補": []}]}
+
+    mismatch = notes.read_notes([source], [], lambda _: answer("G2"))
+    assert not mismatch["候補"]
+
+    output = notes.read_notes([source], [], lambda _: answer("G1"))
+    question, = output["questions"]
+    assert question["図"] == ["plan"]
+    assert question["適用の候補"] == [face]
+    _apply_meaning_answers(output, {question["番号"]: {"選んだ": notes.ACCEPT_MEANING}})
+    record, = output["records"]
+    assert record["値"]["採用した面の番号"] == "plan-face-1"
+    assert output["確定した辞書"][0]["採用した面の番号"] == "plan-face-1"

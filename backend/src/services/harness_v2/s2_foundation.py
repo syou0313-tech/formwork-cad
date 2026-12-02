@@ -407,13 +407,18 @@ def _apply_meaning_answers(result, answers):
             q["受けなかった答え"] = "関係する箇所の原文か読みを確かめられません"
             continue
         for record, original, key, value in changes:
+            faces = q.get("適用の候補", ())
+            adopted = {}
+            if (selected == notes.ACCEPT_MEANING and len(faces) == 1
+                    and (face_number := faces[0].get("面の番号"))):
+                adopted["採用した面の番号"] = face_number
             confirmed = {"種類": kind, "言い回し": key, "意味": value, "状態": "確定",
-                         "根拠の記録": record["番号"], "確認した人": who, "適用図": q.get("図", [])}
+                         "根拠の記録": record["番号"], "確認した人": who, "適用図": q.get("図", []), **adopted}
             result.setdefault("確定した辞書", []).append(confirmed)
             if kind == "注記":
                 result["台帳"].append(confirmed)
             record.update({"差し替え": {"前の値": original, "前の状態": record["状態"]},
-                           "値": {**original, "意味": value}, "状態": "確定", "出どころ": "人", "確かめ": "通った"})
+                           "値": {**original, "意味": value, **adopted}, "状態": "確定", "出どころ": "人", "確かめ": "通った"})
         q.update({"状態": "閉じた", "答え": item, "答えた人": who})
 
 

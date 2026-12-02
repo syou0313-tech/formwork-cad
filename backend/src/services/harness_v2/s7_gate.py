@@ -55,11 +55,14 @@ def _edge_passes(row):
     sides = _sides(v)
     area = v.get(RISER_AREA)
     if treatment == "梁の側面":
+        if v.get("片側だけに床がある"):
+            return (len(sides) == 2 and sum(finite(side) and side >= 0 for side in sides) == 1
+                    and None in sides and area is None)
         return (len(sides) == 2 and all(finite(side) and side >= 0 for side in sides)
                 and area is None and v.get(SIDE_CHECK) is not False)
     if treatment == "床の小口":
         return not sides and positive(area)
-    return treatment in ("段差なし", "勾配") and not sides and area is None
+    return treatment in ("段差なし", "勾配", "床の外縁") and not sides and area is None
 
 
 def exit_gate(heights, edges, *, expected=None, records=(), questions=(), reviews=(), upstream=(),

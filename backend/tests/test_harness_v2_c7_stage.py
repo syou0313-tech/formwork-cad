@@ -584,7 +584,7 @@ def test_audit_11_waits_for_stage_scope_and_accumulates_symbol_opening_and_door(
     source = beam(高さ記号の記録="mark")
     mark = row("mark", 天端="2FL", 下端="2FL-600")
     floor_zone = floor("floor", top=3000)
-    floor_zone["辺ごとの接する物"] = [{"床の外縁": True}]
+    floor_zone["辺ごとの接する物"] = [{"床の外縁": True, "辺": [[0, 0], [100, 0]]}]
     wall = row("wall", 棟="A", 階識別子="2FL")
     door = row("door", 開口の数=1)
     shape = {"壁": [wall], "建具": [door], "開口": [

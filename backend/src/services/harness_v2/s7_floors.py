@@ -126,15 +126,21 @@ def floor_edge(edge, left, right, *, beam=None, step_min_mm=STEP_MIN_MM, section
              "両側の区画": [fields(floor).get("区画") for floor in (left, right)],
              "辺の長さ_mm": length, "段差_mm": step, SIDE_HEIGHTS: None, SIDE_CHECK: None,
              RISER_AREA: None, "扱い": "未確定"}
-    value.update({name: raw[name] for name in ("段差の記号あり", "高さ断面の記録", "段差の記録", "辺の食い違い")
+    value.update({name: raw[name] for name in ("段差の記号あり", "高さ断面の記録", "段差の記録", "辺の食い違い",
+                                              "高さ断面の候補", "片側だけに床がある", "床の外縁")
                   if name in raw})
     beam_matches = beam is not None and (contact == beam["番号"] or contact in beam.get("頼った値", ()))
     reason, verified = None, False
-    if beam_matches:
+    if raw.get("床の外縁"):
+        value.update({"扱い": "床の外縁", "段差_mm": None})
+        verified = length is not None
+    elif beam_matches:
         top = usable(fields(beam).get(TOP), beam)
         sides = [difference(top, bottom) if top is not None and bottom is not None else None for bottom in bottoms]
         value.update({SIDE_HEIGHTS: sides, "扱い": "梁の側面"})
-        if None in sides or any(side < 0 for side in sides):
+        if raw.get("片側だけに床がある") and sum(finite(side) and side >= 0 for side in sides) == 1:
+            verified = True
+        elif None in sides or any(side < 0 for side in sides):
             reason = "辺の梁天端か両側の床下端が決まらないか、床下端が梁天端より高い"
         elif None in tops:
             reason = "両側の床の天端が決まらず、梁の側面の差を照合できない"
@@ -173,12 +179,13 @@ def floor_edge(edge, left, right, *, beam=None, step_min_mm=STEP_MIN_MM, section
         reason = "同じ床の辺の観測が食い違う"
         verified = False
 
-    sources = [edge, left, right, *([beam] if beam_matches else []), *([section_step] if used_section else [])]
+    zones = [floor for floor in (left, right) if floor] if raw.get("床の外縁") or raw.get("片側だけに床がある") else [left, right]
+    sources = [edge, *zones, *([beam] if beam_matches else []), *([section_step] if used_section else [])]
     state = "確定" if verified and confirmed(sources) and not needs_section else "仮"
     source = finish_source or ("断面" if used_section else "線")
     q = None
     if reason and not needs_section:
-        q = confirmation(edge, "7-4", reason, fields_to_enter=("段差_mm", TOP, BOTTOM),
+        q = confirmation(edge, "7-4", reason, fields_to_enter=("段差_mm",),
                          refs=refs, division="床", candidates=([{"段差_mm": step}] if step is not None else ()))
     elif not reason:
         reason = "辺に接する物と両側の高さを照らした" if state == "確定" else "仮の入力を引き継いだ"

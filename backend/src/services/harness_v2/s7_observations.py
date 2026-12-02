@@ -223,7 +223,7 @@ def _floor_sources(words, use, page, figure, source_ref, placement, zones, base)
     return result, finishes, slope_zones
 
 
-def _beam_edges(zones, beams):
+def _beam_edges(zones, beams, *, include_partial=False):
     """梁の対向する二側面で床の重なる長手区間を測る。"""
     per_beam = defaultdict(list)
     for zone in zones:
@@ -259,7 +259,22 @@ def _beam_edges(zones, beams):
         for start, end in zip(stops, stops[1:]):
             mid = (start + end) / 2
             matches = [[(offset, zone) for low, high, offset, zone in side if low <= mid <= high] for side in opposite]
-            if not all(len(hits) == 1 for hits in matches) or end - start <= geometry.EPSILON_MM:
+            if end - start <= geometry.EPSILON_MM:
+                continue
+            if include_partial and sorted(map(len, matches)) == [0, 1]:
+                side = 0 if matches[0] else 1
+                offset, zone = matches[side][0]
+                points = [[distance * x + offset * y for x, y in zip(axis, normal)] for distance in (start, end)]
+                zone_id = zone["番号"]
+                value = {**height.scope_values(beam), "辺": points, "接する物": number, "両側の区画": [zone_id],
+                         "梁の面ごとの床区画": [zone_id if i == side else None for i in range(2)],
+                         "区画側の辺_mm": {zone_id: points}, "未確認の側": 1 - side}
+                location = beam.get("根拠の位置") or {}
+                result.append(_source(f"S7-source-floor-edge-{number}-{len(result) + 1}", "7-4", "梁の片側で確認した床区画の辺",
+                                      value, location.get("頁"), sources.paper(beam), geometry.planar.box_of(points),
+                                      [number, zone_id], state="仮"))
+                continue
+            if not all(len(hits) == 1 for hits in matches):
                 continue
             (l_offset, l_zone), (r_offset, r_zone) = (hits[0] for hits in matches)
             if l_zone["番号"] == r_zone["番号"]:
@@ -313,6 +328,20 @@ def _step_details(raw, bounds, words, use, page, figure, source_ref, zones, edge
         value = {"辺の記録": edge["番号"], "頁番号": raw.page, "範囲_紙pt": list(bounds),
                  "両側の対象_紙pt": targets, "両側の区画": list(ids),
                  "符号の位置_紙pt": {n: label["bbox"] for n, (_, label) in zip(ids, sides)}}
+        readings = {}
+        for number, (polygon, _) in zip(ids, sides):
+            marks = [(word, match) for word in words if polygon.covers(Point(_center(word)))
+                     and (match := FLOOR_TEXT.fullmatch(levels.norm(word["text"]))) and match[2]]
+            if len(marks) == 1:
+                word, match = marks[0]
+                readings[number] = {"原文": word["text"], "bbox_紙pt": word["bbox"],
+                                    "高さの文字": match[2],
+                                    "種類": "仕上げ" if match[1].startswith("仕上げ") else "コンクリート天端"}
+        value["両側の高さの根拠"] = readings
+        if len(readings) == 2 and all(item["種類"] == "コンクリート天端" for item in readings.values()):
+            value["両側の高さの種類"] = "コンクリート天端"
+        else:
+            value["高さの種類が決まらない理由"] = "両側のコンクリート天端の原文を一つずつ確かめられない"
         value["段差の記号あり"] = len(text) == 1
         if len(text) == 1:
             word, match = text[0]
@@ -328,6 +357,54 @@ def _step_details(raw, bounds, words, use, page, figure, source_ref, zones, edge
     return result, links
 
 
+def _section_finishes(raw, bounds, words, use, page, figure, source_ref, zones):
+    floors = {levels.floor_identifier(entry.get("床の階")) for entry in use["階の対応"]} - {None}
+    by_symbol = defaultdict(list)
+    for row in zones:
+        building, floor = sources.scope(row)
+        if building == (use.get("棟") or levels.WHOLE) and floor in floors and (code := height.fields(row).get("符号")):
+            by_symbol[code].append(row)
+    result = []
+    for polygon, (_, code) in _section_shapes(raw, bounds, words, by_symbol):
+        if len(by_symbol[code]) != 1:
+            continue
+        zone, = by_symbol[code]
+        for i, word in enumerate(words):
+            match = FINISH_TEXT.fullmatch(levels.norm(word["text"]))
+            if match and polygon.covers(Point(_center(word))):
+                value = {**height.scope_values(zone), "区画": zone["番号"], "原文": word["text"],
+                         "仕上げの厚さ_mm": float(match[1].replace(",", ""))}
+                result.append(_source(f"S7-source-{figure}-finish-{i}", "7-4", "断面図の区画の仕上げ厚さ",
+                                      value, page, word["bbox"], height.fields(zone).get("bbox_mm"),
+                                      [source_ref, use["記録番号"], zone["番号"]]))
+    return result
+
+
+def _plan_steps(words, placement, edges, figure, page, source_ref):
+    if not placement:
+        return []
+    transform = symbols._building_coordinates(placement)[0]
+    located = [(edge, LineString(height.fields(edge)["辺"])) for edge in edges
+               if height.fields(edge).get("図") == figure and height.fields(edge).get("辺")]
+    index = STRtree([line for _, line in located])
+    result = []
+    for i, word in enumerate(words):
+        token = levels.norm(word["text"])
+        match = STEP_TEXT.fullmatch(token)
+        if token != "段差" and not match:
+            continue
+        shape = box(*geometry.planar.box_of([transform(p) for p in geometry.planar.corners(word["bbox"])]))
+        hits = index.query(shape, predicate="intersects")
+        if len(hits) == 1:
+            edge, line = located[hits[0]]
+            value = {"辺の記録": edge["番号"], "段差の記号あり": True, "原文": word["text"]}
+            if match:
+                value["段差_mm"] = float(match[1].replace(",", ""))
+            result.append(_source(f"S7-source-{figure}-plan-step-{i}", "7-4", "伏図の床の段差の資料",
+                                  value, page, word["bbox"], list(line.bounds), [source_ref, edge["番号"]]))
+    return result
+
+
 def connect(truth, base, pages, shapes, raw_pages):
     beams = shapes.get("梁", ())
     zones = shapes.get("床", ())
@@ -339,17 +416,19 @@ def connect(truth, base, pages, shapes, raw_pages):
         if figure := height.fields(zone).get("図"):
             by_figure[figure].append(zone)
     marks, cuts, readings, finishes, slopes, steps = [], [], [], [], {}, []
-    beam_edges = _beam_edges(zones, {beam["番号"]: beam for beam in beams})
+    beam_edges = _beam_edges(zones, {beam["番号"]: beam for beam in beams}, include_partial=True)
     explicit = [*shapes.get("床の辺", ()), *beam_edges]
     shared = [edge for edge in s7_stage._floor_edges(zones, list(explicit))
               if len(set(height.fields(edge).get("両側の区画") or ())) == 2]
     zone_index = {r["番号"]: r for r in zones}
     step_links = defaultdict(list)
+    plan_links = defaultdict(list)
     placements = (base.get("図の土台") or {}).get("渡す図", {})
     for figure, role, raw, box, use, page in _figure_context(truth, base, pages, raw_pages):
         words = _crop_words(raw, box)
         source_ref = f"S0-{truth['source_sha256'][:12]}-p{raw.page}-raw"
         if role in SECTION_ROLES:
+            finishes.extend(_section_finishes(raw, box, words, use, page, figure, source_ref, zones))
             for evidence in _beam_sources(raw, box, words, use, page, figure, source_ref, by_code):
                 cuts.append(evidence)
                 if "天端" in evidence["値"] or "下端" in evidence["値"]:
@@ -365,19 +444,27 @@ def connect(truth, base, pages, shapes, raw_pages):
             readings.extend(more_readings)
             finishes.extend(more_finishes)
             slopes.update(more_slopes)
-    all_edges = {r["番号"]: r for r in (*explicit, *(r for r in shared if r["番号"] in step_links))}
+            for record in _plan_steps(words, placements.get(figure), shared, figure, page, source_ref):
+                steps.append(record)
+                plan_links[record["値"]["辺の記録"]].append(record["番号"])
+    all_edges = {r["番号"]: r for r in (*explicit, *(r for r in shared if r["番号"] in step_links or r["番号"] in plan_links))}
     step_index = {r["番号"]: r for r in steps}
-    for number, candidates in step_links.items():
-        if len(candidates) != 1:
-            continue
+    for number in sorted(step_links.keys() | plan_links.keys()):
+        candidates = step_links[number]
+        roots = [*candidates, *plan_links[number]]
         edge = all_edges[number]
-        evidence = step_index[candidates[0]]
-        value = {**height.fields(edge), "高さ断面の記録": evidence["番号"]}
-        if height.fields(evidence).get("段差の記号あり"):
+        alternatives = [height.fields(step_index[n]) for n in roots]
+        dimensions = {v["段差_mm"] for v in alternatives if "段差_mm" in v}
+        value = {**height.fields(edge), "高さ断面の候補": candidates}
+        if len(candidates) == 1:
+            value["高さ断面の記録"] = candidates[0]
+        if any(v.get("段差の記号あり") for v in alternatives):
             value["段差の記号あり"] = True
-        if height.fields(evidence).get("段差_mm") is not None:
-            value["段差の記録"] = evidence["番号"]
-        all_edges[number] = {**edge, "値": value}
+        if len(dimensions) == 1:
+            value["段差の記録"] = next(n for n in roots if "段差_mm" in height.fields(step_index[n]))
+        if len(dimensions) > 1:
+            value["辺の食い違い"] = {**value.get("辺の食い違い", {}), "断面の段差_mm": sorted(dimensions)}
+        all_edges[number] = {**edge, "値": value, "頼った値": [*edge.get("頼った値", ()), *roots]}
     for number, slope in slopes.items():
         slope["頼った値"] = [n for n in slope["頼った値"] if n != number]
     local_zones = [{**zone, "値": {**height.fields(zone), "勾配": True},
