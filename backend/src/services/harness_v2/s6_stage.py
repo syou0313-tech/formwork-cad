@@ -1687,6 +1687,20 @@ def exit_gate(measurements, records, questions, upstream, *, pending=None, ai_co
     return gate
 
 
+def _contact_inventory(rows, allowed):
+    checks = []
+    for row in rows:
+        checked = _contact_pass(row, allowed)
+        value = row["値"]
+        value["辺の一覧を確認"] = bool(
+            checked and row["状態"] == "確定"
+            and geometry.polygon_of(value.get("外周_mm")) is not None
+            and not value.get("穴_mm") and not value.get("開口の記録")
+        )
+        checks.append(checked)
+    return checks
+
+
 def _review_number_matches(reported, stored):
     if type(stored) not in (int, float) or not math.isfinite(stored):
         return False
@@ -2691,7 +2705,7 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     all_ids = {r["番号"] for r in [*records, *foundations, *beam_seeds, *prior_records]} | {"小口", "地盤"}
     measurements = {
         LENGTH: [r["値"].get("長さの照合") for r in beam_rows],
-        CONTACT: [_contact_pass(r, all_ids) for r in body],
+        CONTACT: _contact_inventory(body, all_ids),
         JOINERY: [*door_checks, *[False for _ in unread]],
     }
     pending.update(r["理由"] for r in records if r["状態"] in ("仮", "不明"))

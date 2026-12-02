@@ -423,3 +423,21 @@ def test_14_not_a_floor_opening_closes_the_original_question_with_evidence():
     assert excluded["値"].get("控除する面積_mm2") is None
     stage._net_openings([owner], rows, "床", "面積_mm2", "開口控除後の面積_mm2")
     assert owner["値"]["開口控除後の面積_mm2"] == 16_000_000
+
+
+def test_contact_inventory_certifies_only_full_faces_for_verification():
+    job = shape_job()
+    shape = [(0, 0), (30, 0), (30, 20), (0, 20)]
+    sides = [(shape[i], shape[(i + 1) % len(shape)]) for i in range(len(shape))]
+    contacts = [{"面": face, "辺": edge, "接する物": "地盤"}
+                for face in ("側面", "上端", "下端") for edge in sides]
+    def member(number, edges, **value):
+        return stage.make_record(number, "6-7", "壁の形", {"外周_mm": shape, **value},
+                                 "確定", "線", "合成の原線", job, edges=edges)
+    complete = member("complete", contacts)
+    partial = member("partial", contacts[:-1])
+    openings = member("with-opening", contacts, 開口の記録=["opening"])
+    assert stage._contact_inventory([complete, partial, openings], {"地盤"}) == [True, False, True]
+    assert complete["値"]["辺の一覧を確認"] is True
+    assert partial["値"]["辺の一覧を確認"] is False
+    assert openings["値"]["辺の一覧を確認"] is False
