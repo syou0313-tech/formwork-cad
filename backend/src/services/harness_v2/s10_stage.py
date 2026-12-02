@@ -89,7 +89,7 @@ def _source_records(sources, prior_records, missing):
     shelf_rechecks = {
         row["番号"]: set(_ids(_value(row).get("再照合した記録")))
         for stage, row, _, replacement in entries
-        if stage == "S8" and not replacement and isinstance(row, dict) and row.get("手") == "8-5"
+        if stage == "S8" and not replacement and isinstance(row, dict) and row.get("番号") and row.get("手") == "8-2d"
         and row.get("状態") == "確定" and row.get("確かめ") == "通った"
         and _value(row).get("結果") == "参考から戻す"
     }

@@ -866,7 +866,8 @@ def test_scoped_search_answer_updates_the_dependent_member_check():
     assert fresh["番号"] in member["値"]["照合の記録"]
 
 
-def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshed_dependency(monkeypatch, tmp_path):
+@pytest.mark.parametrize("state", ["確定", "仮"])
+def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshed_dependency(monkeypatch, tmp_path, state):
     text = "型枠の注記"
     original = shelf("note-shelf", route="参考として残した（別の資料で読んだ）")
     original["仮置き"]["最初の読み"] = {"原文": text, "図": "plan"}
@@ -888,7 +889,8 @@ def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshe
     def saved_stage(stage, history, previous, answers, **_):
         calls.append(stage)
         assert history["S2"]["records"][0]["頼った値"] == ["note-shelf"]
-        return {"records": [{**affected, "値": {"幅_mm": 120}}, {**untouched, "値": {"幅_mm": 0}}]}
+        refreshed = {**affected, "値": {"幅_mm": 120}, "状態": state, "確かめ": "通った" if state == "確定" else "未"}
+        return {"records": [refreshed, {**untouched, "値": {"幅_mm": 0}}]}
 
     monkeypatch.setattr(pipeline.s8, "question_port", lambda *_, **__: review)
     monkeypatch.setattr(pipeline, "_saved_stage_execution", saved_stage)
@@ -899,6 +901,7 @@ def test_reference_recheck_reaches_questions_with_the_original_rule_and_refreshe
     book = {r["番号"]: r for r in result["値の記録"]}
     assert book["note"]["頼った値"] == ["note-shelf"]
     assert book["effect"]["値"] == {"幅_mm": 120}
+    assert book["effect"]["状態"] == state
     assert book["effect"]["差し替え"]["前の値"] == {"幅_mm": 100}
     assert book["other"]["値"] == {"幅_mm": 800}
 
