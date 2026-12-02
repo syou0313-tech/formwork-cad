@@ -264,3 +264,5 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-02 09:55:02 ASSIGN T-V2-C11 → formwork-ahead1（23-T-V2-C11.md）優先 P0
 2026-12-02 10:37:02 QUESTION T-V2-S8（formwork-sol）問いで止まった。翔さんか秘書室の答えが要る
 2026-12-02 10:39:01 ASSIGN T-V2-S8 → formwork-sol（25-T-V2-S8.md）優先 P0
+2026-12-02 12:15:01 DONE T-V2-S8（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S8.md／枝 feat/wall-bands の先端 d164b8888／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S8 → T-V2-S8 は済: commit・測定・門＝進める・設計書 v2.66・S8 の手 9 個・前の監査の指摘への答えが全部そろっている
+2026-12-02 12:15:01 ASSIGN T-V2-S8-A → formwork-audit（16-T-V2-S8-A.md）優先 P0
