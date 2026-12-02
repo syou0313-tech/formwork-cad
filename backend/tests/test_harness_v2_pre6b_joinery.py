@@ -159,6 +159,14 @@ def test_raw_door_opening_boundary_references_both_jambs_and_wall():
     record, = stage._opening_outline_records(marks)
     assert record["番号"] == contour["記録"]
     assert {"beam", "floor", "wall", "plan-width"} <= set(record["頼った値"])
+    ledger = [stage.make_record(
+        "table", "6-8a", "建具の台帳", {"記号": "AD3", "種類": "ドア・出入口", "幅_mm": 1000, "高さ_mm": 2450},
+        "確定", "リスト", "合成建具表の内法", job,
+    )]
+    openings, questions = stage._wall_openings(ledger, marks, [wall], opening_limit_mm2=500_000)
+    assert not questions
+    assert openings[0]["値"]["控除する面積_mm2"] == 4_900_000
+    assert record["番号"] in openings[0]["頼った値"]
     job["線"] = [item for item in job["線"] if item[0] != 5]
     incomplete, = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
     assert incomplete.get("開口輪郭の根拠") is None

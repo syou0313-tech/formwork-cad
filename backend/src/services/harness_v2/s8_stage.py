@@ -36,6 +36,17 @@ def _review_gate(value):
 
 def _review_material(request, previous, stage):
     material = review_material(request, previous, stage)
+    grouped = defaultdict(dict)
+    for entry in request.get("表", ()):
+        if (origin := entry.get("段")) and origin != stage:
+            grouped[origin][entry["番号"]] = entry
+    if grouped:
+        previous = {key: dict(value) for key, value in previous.items()}
+        for origin, entries in grouped.items():
+            group = previous.setdefault(origin, {})
+            current = {row.get("番号", row.get("行")): row for row in group.get("表", ())}
+            group["表"] = list({**entries, **current}.values())
+        material["前段の結果"] = previous
     rows = {row.get("番号", row.get("行")): row for row in request.get("表", ())}
     columns = ("手", "対象", "結果", "部材の番号", "頼った値", "棚の記録", "参考の理由",
                "最初の読み", "見直す観点", "効く候補", "未確定の内訳")
@@ -875,7 +886,9 @@ def _previous_numeric_proof(point, available):
                        if (fact["数字"], fact["合わない相手"]) ==
                           (point["数字"], point["合わない相手"])), None)
     if result is not None:
-        return {**result, "記録": source["番号"], "上流がずれる": True}
+        refs = result.get("検算の根拠", ())
+        state = all(number in available and available[number]["状態"] == "確定" for number in refs)
+        return {**result, "記録": source["番号"], "上流がずれる": state}
     return None
 
 

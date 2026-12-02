@@ -744,3 +744,12 @@ def test_review_can_reapply_previously_unused_reference_at_its_original_shape():
     assert returned["頼った値"] == ["reference"]
     assert "S8-member-member" in result["戻す手"][0]["流し直す記録"]
     assert result["戻す手"][0]["影響"] == s8_stage.s8_shelves.UNMEASURED_IMPACT
+
+
+def test_native_review_preserves_previous_rows_even_without_a_saved_review():
+    prior = row("numeric", "6-5", "床の面積の検算", {"区画の面積_mm2": 120})
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        result = run(shapes={"records": [prior]}, reviewer=s8_stage.question_port(ai))
+        receipt, = pipeline.stage_receipts(ai, result).values()
+    previous = receipt["資料"]["shown"]["前段の結果"]["S6"]
+    assert next(r for r in previous["表"] if r["番号"] == "numeric")["値"] == {"区画の面積_mm2": 120}

@@ -2059,7 +2059,8 @@ def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=Non
             location = {}
             if outline:
                 start, lower = outline["輪郭_mm"][0]
-                location = {"壁の端からの距離_mm": start, "床からの開口下端_mm": lower, "開口輪郭の根拠": outline}
+                location = {"壁の端からの距離_mm": start, "床からの開口下端_mm": lower,
+                            "断面の高さ_mm": height, "開口輪郭の根拠": outline}
             result.append({"記号": text, "図の情報": job, "位置_mm": list(point.coords[0]) if point else None,
                            "頁": job["頁"], "bbox_紙pt": word["bbox"], "壁": wall,
                            "壁の切り出し": {"頁": job["頁番号"], "bbox_紙pt": crop} if crop else None,

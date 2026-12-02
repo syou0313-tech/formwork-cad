@@ -33,11 +33,12 @@ from . import s5_stage as s5
 from . import s6_stage as s6
 from . import s7_observations, s7_stage as s7
 from . import s8_stage as s8
+from . import s9_stage as s9
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
 from .stage_parts import StageParts
 
-STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
+STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
 MODEL = "claude-sonnet-5-5"
 OUTPUT_TOKENS = 1024
 IMAGE_PIXELS_PER_TOKEN = 750
@@ -472,6 +473,19 @@ def _remember_gate_causes(result, before):
     return result
 
 
+def _saved_matching_reread(out, previous_matching, fingerprint):
+    """同じ原図と同じ突き合わせの版から返った検算だけを受け直す。"""
+    path = out / "S9.json"
+    if not previous_matching or previous_matching.get("原本の指紋") != fingerprint or not path.is_file():
+        return None
+    saved = read_json(path)
+    if (saved.get("原本の指紋") != fingerprint
+            or saved.get("上流の版", {}).get("S8") != stage_versions({"S8": previous_matching})["S8"]):
+        return None
+    return {"records": [row for row in saved["records"] if row.get("手") == "9-3"],
+            "差し替えた記録": saved.get("差し替えた記録", ()), "questions": saved.get("questions", ())}
+
+
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
              allow_management_remeasure=True):
@@ -491,6 +505,26 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             remeasure=remeasure_matching if allow_management_remeasure else None,
             reapply_reference=s6.reapply_shelf,
             fingerprint=truth["source_sha256"],
+            reread_result=_saved_matching_reread(out, previous_result, truth["source_sha256"]),
+        )
+        return _remember_gate_causes(result, before)
+    if stage == "S9":
+        ask = s9.question_port(ai)
+
+        def remeasure_checks(_first_stage, _cause_records):
+            repaired = _saved_cause_repairs(before, previous_gate, answers)
+            if repaired is not None:
+                return {"保存済みの修正": repaired}
+            return gates.outcome({"原因の記録を元の手で修正し、保存してください": 1}, {})
+
+        earlier = (before["S0"], before["S1"])
+        result = s9.run_stage(
+            *(before[name] for name in STAGES[2:9]),
+            reader=ask.read, reviewer=ask, answers=answers, previous_gate=previous_gate,
+            prior_records=[row for saved in earlier for row in saved["records"]],
+            prior_receipts=[receipt for saved in earlier for receipt in saved.get("質問の記録", ())],
+            previous_reviews={name: s8.review_context(saved, name) for name, saved in before.items()},
+            remeasure=remeasure_checks if allow_management_remeasure else None,
         )
         return _remember_gate_causes(result, before)
     port = ai.for_stage(stage, previous_reviews={k: review_context(v) for k, v in before.items()})
@@ -1060,6 +1094,10 @@ def run_stage(
         measurement["割合"] = result["gate"]["決まった割合"]["割合"]
         measurement["突き合わせの測定"] = result["測定"]
         submitted.update(result["人の答え"])
+    if stage == "S9":
+        measurement["割合"] = result["gate"]["決まった割合"]["割合"]
+        measurement["検算の測定"] = result["測定"]
+        submitted.update({q["番号"]: q["答え"] for q in result["答えた問い"]})
     if stage == "S6":
         result["形の設定"] = shapes
     _keep_answer_history(result, old, receipts, submitted)
