@@ -5356,7 +5356,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C10F",
-   "status": "assigned",
+   "status": "done",
    "order": 0.735,
    "deps": [
     "T-V2-C10-A"
@@ -5378,7 +5378,9 @@
    ],
    "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口の監査の直し）",
    "queue_file": "24-T-V2-C10F.md",
-   "assigned_at": "2026-12-02 12:43:01"
+   "assigned_at": "2026-12-02 12:43:01",
+   "done_at": "2026-12-02 13:15:29",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C10F.md／枝 codex/ahead1 の先端 dafe61253／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-C10F → commit dafe61253 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 1318 passed, 1 warning in 21.69s"
   },
   {
    "lane": "formwork-audit",
@@ -5421,7 +5423,7 @@
    ],
    "purpose": "翔さんの決定（2026-12-01）: 優先はシステムの開発が終わる事。並べて作れる物は並べて作り、一刻も早く終える。作業の枝 feat/wall-bands を書くのは作り役だけで、作り役は今 上流（リスト・符号・支え）を実図面で順に直している。その間に、先回りが後ろの段（S7〜S11）の「段の入口」まで自分の枝に新しいファイルで作り、保存済みの実図面の記録で流しておく。作り役は自分の番が来たら、それを設計書と照らして取り込み、監査と門を通すだけで済むようにする。設計書 ~/reports/autorun/formwork-cad/handoff-20261130/harness_v2/ が正（設計書は変えない）。実際の AI は呼ばない。正解の数量は見ない。",
    "id": "T-V2-C11F",
-   "status": "ready",
+   "status": "assigned",
    "order": 0.745,
    "deps": [
     "T-V2-C11-A"
@@ -5441,7 +5443,9 @@
     "backend/tests/test_harness_v2_*.py（自分の枝だけにある試験）",
     "docs/verification/harness-v2-c11/**"
    ],
-   "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口の監査の直し）"
+   "added": "2026-12-02 1 時台 ホームの会話（先回りの段の入口の監査の直し）",
+   "queue_file": "25-T-V2-C11F.md",
+   "assigned_at": "2026-12-02 13:15:29"
   },
   {
    "lane": "formwork-v2prep",
