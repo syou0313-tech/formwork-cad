@@ -259,3 +259,4 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-02 06:38:01 DONE T-V2-S7-A（formwork-audit）報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S7-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S7-A → T-V2-S7-A は済: 判定 直す（22 件）・指摘 22 件に全部ファイル:行と手の番号
 2026-12-02 06:38:01 ASSIGN T-V2-S8 → formwork-sol（23-T-V2-S8.md）優先 P0
 2026-12-02 09:44:01 QUESTION T-V2-S8（formwork-sol）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-02 09:46:01 ASSIGN T-V2-S8 → formwork-sol（24-T-V2-S8.md）優先 P0
