@@ -1781,6 +1781,19 @@ def _compare_shelves(shelves, records, questions, answers):
     return carry
 
 
+def reapply_shelf(original, source):
+    """形の手に棚を戻し、図・符号・寸法をもう一度照合する。"""
+    if source.get("段") != "S6" or source.get("状態") != "確定":
+        return None
+    shelf = {**original, "仮置き": {**original["仮置き"], "使う段の手": source["手"]}}
+    candidate = {**source, "頼った値": list(source["頼った値"])}
+    questions = []
+    carried, = _compare_shelves([shelf], [candidate], questions, {})
+    if not questions and carried["仮置き"]["行き先"] == "数量に使った（S6）":
+        return carried
+    return None
+
+
 def _later_height_evidence(job):
     rows = []
     for i, word in enumerate(job.get("原文", ())):

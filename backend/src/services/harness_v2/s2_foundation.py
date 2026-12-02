@@ -92,7 +92,9 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
         refs = [grid.scale_record(f), f.get("実寸化の記録") or f"{number}-actual", f"{number}-place", f"{number}-zone",
                 f"{role['記録番号']}-floor"] if state == "確定" and role.get("記録番号") else []
         if state == "不明":
-            refs = [n for n in (role.get("記録番号"), role.get("役目の回答の記録")) if n]
+            classification = role.get("記録番号")
+            refs = [n for n in (f"{classification}-split" if classification else None,
+                                role.get("役目の回答の記録")) if n]
         if state == "確定" and role.get("役目の回答の記録"):
             refs.append(role["役目の回答の記録"])
         records.append(grid.record(f"{number}-foundation", f"図 {number} の土台", {**result, "下流へ": ready.get(number)},

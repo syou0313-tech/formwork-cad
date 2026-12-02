@@ -205,7 +205,8 @@ def test_management_remeasures_only_once_when_conflicting_sources_are_unchanged(
     common = {"棟": "A", "階識別子": "2FL", "辺": [[0, 0], [1000, 0]], "両側の区画": ["a", "b"]}
     left = row("left", 接する物="小口", **common)
     right = row("right", 接する物="梁", **common)
-    before = {stage: {"records": [], "questions": [], "gate": healthy} for stage in pipeline.STAGES[:-1]}
+    before = {stage: {"records": [], "questions": [], "gate": healthy}
+              for stage in pipeline.STAGES[:pipeline.STAGES.index("S7")]}
     before["S2"].update(levels())
     before["S6"].update({"床": [a, b], "床の辺": [left, right]})
     monkeypatch.setattr(pipeline, "_raw_pages", lambda *_: {})
@@ -436,3 +437,21 @@ def test_audit_18_reads_which_kind_of_height_the_two_section_marks_represent():
     found, = records
     assert found["値"]["両側の高さの種類"] == "コンクリート天端"
     assert set(found["値"]["両側の高さの根拠"]) == {"a", "b"}
+
+
+@pytest.mark.parametrize("role,title", [("特記仕様", "床の特記"), ("詳細図", "床仕上げ表")])
+def test_audit_14_finished_floor_table_and_note_need_matching_floor_and_slab_code(role, title):
+    from src.services.harness_v2 import s7_observations
+    from test_harness_v2_c7_stage import floor
+
+    drawing, selected, raw = _audit_floor_sheet(2, [mark("SL1仕上げ厚さ:50mm", 45, 24)], role=role)
+    selected["図名"] = title
+    base = {**levels(), "頁の図": [drawing]}
+    zones = [floor("a", 符号="SL1"), floor("wrong-floor", 階識別子="1FL", 符号="SL1"),
+             floor("wrong-code", 符号="SL2")]
+    shapes, _ = s7_observations.connect({"source_sha256": "a" * 64}, base, {"pages": [selected]},
+                                       {"床": zones}, {2: raw})
+    proof, = shapes["床の仕上げ"]
+    assert proof["値"]["区画"] == "a"
+    assert proof["値"]["仕上げの厚さ_mm"] == 50
+    assert proof["値"]["原文"] == "SL1仕上げ厚さ:50mm"

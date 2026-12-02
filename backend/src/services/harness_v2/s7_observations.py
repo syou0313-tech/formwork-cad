@@ -24,6 +24,8 @@ LEVEL_TEXT = re.compile(r"(?:▽\s*)?((?:B\d+|\d+|R|PH\d*)?(?:FL|SL)|(?:設計|S
 FLOOR_TEXT = re.compile(r"^(コンクリート天端|床コンクリート天端|仕上げ(?:面|高さ)?)[:=]?(.*)$")
 STEP_TEXT = re.compile(r"^段差[:=]?([0-9][0-9,]*(?:\.[0-9]+)?)mm$", re.IGNORECASE)
 FINISH_TEXT = re.compile(r"^仕上げ厚(?:さ)?[:=]?([0-9][0-9,]*(?:\.[0-9]+)?)mm$", re.IGNORECASE)
+FINISH_ENTRY = re.compile(r"^([A-Z][A-Z0-9-]*[0-9][A-Z]?)[:：]?(仕上げ厚(?:さ)?[:=]?[0-9][0-9,.]*mm)$",
+                          re.IGNORECASE)
 TICK_Y_TOLERANCE_PT = 0.5
 
 
@@ -56,11 +58,16 @@ def _figure_context(truth, base, page_result, raw_pages):
             use = selected.get(number, {})
             role = use.get("役目")
             bounds = sources.box(figure.get("bbox_pt"))
-            if not bounds or not use.get("読む") or role not in SECTION_ROLES | FLOOR_ROLES:
+            title = figure.get("title") or info.get("図名") or ""
+            finish_source = role == "特記仕様" or (role == "詳細図" and re.search(r"仕上げ?表", title))
+            if not bounds or not ((use.get("読む") and role in SECTION_ROLES | FLOOR_ROLES)
+                                  or finish_source and use.get("役目の状態") == "確定"
+                                  and not use.get("対象外") and not use.get("答え待ち")):
                 continue
             foundation_roles = base.get("図の役目") or {}
             scoped_use = {**use, "棟": use.get("棟") or foundation_roles.get(number, {}).get("棟")}
-            yield (number, role, raw, bounds, scoped_use, info.get("図番") or f"p{page_no}")
+            yield (number, "仕上げの資料" if finish_source else role, raw, bounds, scoped_use,
+                   info.get("図番") or f"p{page_no}")
 
 
 def _section_shapes(raw, bounds, words, beams):
@@ -357,13 +364,18 @@ def _step_details(raw, bounds, words, use, page, figure, source_ref, zones, edge
     return result, links
 
 
-def _section_finishes(raw, bounds, words, use, page, figure, source_ref, zones):
+def _scoped_floor_symbols(use, zones):
     floors = {levels.floor_identifier(entry.get("床の階")) for entry in use["階の対応"]} - {None}
     by_symbol = defaultdict(list)
     for row in zones:
         building, floor = sources.scope(row)
         if building == (use.get("棟") or levels.WHOLE) and floor in floors and (code := height.fields(row).get("符号")):
             by_symbol[code].append(row)
+    return by_symbol
+
+
+def _section_finishes(raw, bounds, words, use, page, figure, source_ref, zones):
+    by_symbol = _scoped_floor_symbols(use, zones)
     result = []
     for polygon, (_, code) in _section_shapes(raw, bounds, words, by_symbol):
         if len(by_symbol[code]) != 1:
@@ -377,6 +389,24 @@ def _section_finishes(raw, bounds, words, use, page, figure, source_ref, zones):
                 result.append(_source(f"S7-source-{figure}-finish-{i}", "7-4", "断面図の区画の仕上げ厚さ",
                                       value, page, word["bbox"], height.fields(zone).get("bbox_mm"),
                                       [source_ref, use["記録番号"], zone["番号"]]))
+    return result
+
+
+def _written_finishes(words, use, page, figure, source_ref, zones):
+    by_symbol = _scoped_floor_symbols(use, zones)
+    result = []
+    for i, word in enumerate(words):
+        match = FINISH_ENTRY.fullmatch(levels.norm(word["text"]))
+        if not match or len(by_symbol[match[1]]) != 1:
+            continue
+        zone, = by_symbol[match[1]]
+        thickness = FINISH_TEXT.fullmatch(match[2])
+        if thickness:
+            value = {**height.scope_values(zone), "区画": zone["番号"], "原文": word["text"],
+                     "仕上げの厚さ_mm": float(thickness[1].replace(",", ""))}
+            result.append(_source(f"S7-source-{figure}-finish-note-{i}", "7-4", "特記や表の仕上げ厚さ",
+                                  value, page, word["bbox"], height.fields(zone).get("bbox_mm"),
+                                  [source_ref, use["記録番号"], zone["番号"]]))
     return result
 
 
@@ -438,6 +468,8 @@ def connect(truth, base, pages, shapes, raw_pages):
                 steps.extend(found)
                 for edge, record in links.items():
                     step_links[edge].append(record)
+        elif role == "仕上げの資料":
+            finishes.extend(_written_finishes(words, use, page, figure, source_ref, zones))
         elif role in FLOOR_ROLES and figure in by_figure:
             more_readings, more_finishes, more_slopes = _floor_sources(
                 words, use, page, figure, source_ref, placements.get(figure), by_figure[figure], base)
