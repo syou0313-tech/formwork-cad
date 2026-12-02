@@ -306,10 +306,13 @@ def test_manual_pick_keeps_proof_and_exposes_an_incomplete_one():
     proof = {key: f"合成の根拠 {key}" for key in s0_intake.HAND_PICK_PROOF}
     complete = {**record("manual", state="手拾い"), "手拾いの証明": proof}
     incomplete = {**record("incomplete", state="手拾い"), "手拾いの証明": {"手": "6-9"}}
-    result = run([complete, incomplete], [])
+    dependent = record("dependent", state="確定", refs=["incomplete"])
+    result = run([complete, incomplete, dependent], [])
     assert result["gate"]["手拾い"] == 2
     assert next(r for r in result["値の記録"] if r["番号"] == "manual")["手拾いの証明"] == proof
     assert any(q["入力の型"] == "I7" and q["対象の記録"] == ["incomplete"] for q in result["questions"])
+    assert result["数量への記録の番号"] == ["manual"]
+    assert result["帳票の付録"]["人への質問"]["保留した記録"] == ["dependent", "incomplete"]
 
 
 def test_shelf_is_carried_without_counting_a_provisional_read_as_quantity():
