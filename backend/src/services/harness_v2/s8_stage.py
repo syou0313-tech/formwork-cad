@@ -1205,6 +1205,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         verify=lambda p: proofs.get((p["行"], p["数字"], p["合わない相手"])) or _previous_numeric_proof(p, available),
     )
     applied, reapplied_members, before_reference_review = {}, {}, []
+    shelf_replacements = {}
     if reapply_reference:
         for finding in review["records"]:
             proof = _data(finding).get("検算", {})
@@ -1220,9 +1221,21 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             if new["状態"] != "確定" or new["値"]["行き先"] not in ("数量に使った", "決まりに使った"):
                 continue
             applied[number] = new
-            if refresh := confirmed.get("再照合した依存"):
-                reapplied_members.update((row["番号"], row) for row in refresh)
-            reapplied_members[source["番号"]] = revised
+            changed = [revised, *confirmed.get("再照合した依存", ())]
+            adopted = []
+            for corrected in changed:
+                record_number = corrected["番号"]
+                reapplied_members[record_number] = corrected
+                prior = available.get(record_number)
+                if prior is None or prior == corrected:
+                    continue
+                shelf_replacements[record_number] = {
+                    **corrected,
+                    "差し替え": {"前の値": prior["値"], "前の状態": prior["状態"],
+                               "時刻": s3_stage._now(), "根拠の記録": finding["番号"]},
+                }
+                adopted.append(record_number)
+            finding["値"]["再照合した記録"] = adopted
             finding["値"]["照合後の影響"] = s8_shelves.UNMEASURED_IMPACT
     if applied:
         for index, row in enumerate(classification["records"]):
@@ -1399,6 +1412,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         "手ごとの記録": checked, "部材の突き合わせ": member_rows, "棚": classification["records"],
         "工区の仮の割当": [r for r in proposals if r["対象"] == "工区の仮の割当"],
         "手拾いの記録": manual, "棚を再照合した部材": list(reapplied_members.values()),
+        "差し替えた記録": list(shelf_replacements.values()),
         "参考の見直し": reference, "審査": review["summary"], "戻す手": routes, "測定": measurement,
         "帳票の付録": {k: review["summary"]["値"][k] for k in ("参考の一覧", "表紙の注記")},
         "帳票の段別測定": [*height_result.get("帳票の段別測定", ()), *gates.internal_report([gate_row])],

@@ -86,6 +86,13 @@ def _source_records(sources, prior_records, missing):
         and row.get("問いの番号") and row.get("状態") == "確定" and row.get("確かめ") == "通った"
         and _value(row).get("結果") == "一致"
     }
+    shelf_rechecks = {
+        row["番号"]: set(_ids(_value(row).get("再照合した記録")))
+        for stage, row, _, replacement in entries
+        if stage == "S8" and not replacement and isinstance(row, dict) and row.get("番号") and row.get("手") == "8-2d"
+        and row.get("状態") == "確定" and row.get("確かめ") == "通った"
+        and _value(row).get("結果") == "参考から戻す"
+    }
     for stage, incoming, published, replacement in entries:
         number = incoming.get("番号") if isinstance(incoming, dict) else None
         if not isinstance(number, str) or not number:
@@ -109,15 +116,18 @@ def _source_records(sources, prior_records, missing):
             measured.add(number)
         prior = book.get(number)
         original_versions = originals.setdefault(number, [incoming])
-        if prior is not None and incoming in original_versions:
-            continue
         if prior is not None:
+            # 段別の一覧は共通台帳と同じ値を持ち、省略された任意欄だけ補った形で照合する。
+            if incoming in original_versions or (not filled and row == prior):
+                continue
             original_versions.append(incoming)
             change = row.get("差し替え")
             reread = rereads.get((row.get("AI の問い") or {}).get("番号")) if replacement else None
             proved = (
                 row["状態"] == "確定" and row["確かめ"] == "通った"
                 or reread and _value(reread).get("差し替える記録") == number and reread.get("差し替え") == change
+                or stage == "S8" and replacement and isinstance(change, dict)
+                and number in shelf_rechecks.get(change.get("根拠の記録"), ())
             )
             if (not filled and isinstance(change, dict)
                     and "前の値" in change and change["前の値"] == prior["値"]
@@ -651,6 +661,26 @@ def _holds(book, questions, missing):
     return holds
 
 
+def _missing_hand_pick_proof(row):
+    proof = row.get("手拾いの証明") or {}
+    return [key for key in s0_intake.HAND_PICK_PROOF if not isinstance(proof, dict) or not proof.get(key)]
+
+
+def _quantity_records(book, measured, holds):
+    reasons = {n: "土台の答えを待つ図の値" for hold in holds for n in hold["頼った値"]}
+    incomplete = {n for n, row in book.items() if row["状態"] == "手拾い" and _missing_hand_pick_proof(row)}
+    if incomplete:
+        followers = s10_questions._followers(book.values())
+        for number in incomplete | s10_questions._descendants(followers, incomplete):
+            reasons[number] = "証明が足りない手拾いに頼る値"
+    selected = [
+        {**book[n], "状態": "仮", "理由": reasons[n]}
+        if n in reasons and book[n]["状態"] == "確定" else book[n]
+        for n in sorted(measured)
+    ]
+    return selected, reasons.keys()
+
+
 def _finite(value):
     return type(value) in (int, float) and isfinite(value)
 
@@ -990,8 +1020,7 @@ def run_stage(
     for row in book.values():
         if row["状態"] != "手拾い":
             continue
-        proof = row.get("手拾いの証明") or {}
-        absent = [key for key in s0_intake.HAND_PICK_PROOF if not isinstance(proof, dict) or not proof.get(key)]
+        absent = _missing_hand_pick_proof(row)
         missing.update(f"S10 手拾いの証明.{key}" for key in absent)
         if absent and row["番号"] not in manual_questions:
             question = s0_intake.question(f"Q-S10-proof-{row['番号']}", "手拾い", row["対象"],
@@ -1000,7 +1029,7 @@ def run_stage(
             questions[question["番号"]] = {**question, "段": "S10", "手": "10-1", "入力の型": "I7",
                                            "対象の記録": [row["番号"]], "頼った値": [row["番号"]],
                                            "見せる図": [row["根拠の位置"]], "証明の不足": absent,
-                                           "手拾いの証明": proof}
+                                           "手拾いの証明": row.get("手拾いの証明") or {}}
     previous_result = previous_result or {}
     if previous_result.get("入力の版") != input_version:
         previous_result = {}
@@ -1025,12 +1054,7 @@ def run_stage(
         for original in _items([q["元の問い"]])
     )
     holds = _holds(book, hold_questions, missing)
-    held = {n for hold in holds for n in hold["頼った値"]}
-    selected = [
-        {**book[n], "状態": "仮", "理由": "土台の答えを待つ図の値"}
-        if n in held and book[n]["状態"] == "確定" else book[n]
-        for n in sorted(measured)
-    ]
+    selected, held = _quantity_records(book, measured, holds)
     proof_rows = [*book.values(), *stops]
     ordered = _ordered(book, questions)
     initial_gate = s10_gate.exit_gate(
@@ -1061,11 +1085,7 @@ def run_stage(
     routes = [route for row in reviewed if row["値"]["結果"] == "食い違う"
               if (route := _repair_review(row, book, previous_reviews, repair, now)) is not None]
     if any(route.get("結果") == "再検算で合う" for route in routes):
-        selected = [
-            {**book[n], "状態": "仮", "理由": "土台の答えを待つ図の値"}
-            if n in held and book[n]["状態"] == "確定" else book[n]
-            for n in sorted(measured)
-        ]
+        selected, held = _quantity_records(book, measured, holds)
         proof_rows = [*book.values(), *stops]
         ordered = _ordered(book, questions)
     for q in review_questions.values():

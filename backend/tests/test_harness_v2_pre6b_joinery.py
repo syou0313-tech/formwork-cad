@@ -201,6 +201,32 @@ def test_joinery_answer_remeasures_only_the_symbol_with_the_changed_answer(monke
     assert (rows[0]["状態"], rows[1]["状態"]) == ("確定", "仮")
 
 
+def test_plan_jambs_use_the_printed_opening_height_instead_of_wall_height():
+    raw = page([
+        ["記号", "名称", "幅", "高さ", "個数", "姿図"],
+        ["AD3", "扉", "1,000", "2,100", "1個", ""],
+    ])
+    roles = {"pages": [{"page": 1, "図番": "J1", "図名": "建具表"}]}
+    table, missing = stage._read_joinery({1: raw}, roles, {"source_sha256": "a" * 64, "pages": [{"page": 1}]})
+    assert not missing
+    job = {**plan_joinery("AD3"), "番号": "plan-ground"}
+    job["原文"][0] = mark("AD3", 100, 10)
+    job["寸法の根拠"][0]["端_mm"] = [(500, 100), (1500, 100)]
+    wall = measured_wall()
+    wall["値"].update({"上に接する部材": "beam", "上端_mm": 3000, "下に接する部材": "floor",
+                      "面の線_mm": [[[0, 0], [3000, 0]], [[0, 200], [3000, 200]]]})
+    wall["頼った値"].extend(("beam", "floor"))
+    marks = stage._raw_opening_marks({"plan": job}, table, [wall], opening_symbol=())
+    ledger, _, _, checks = stage._door_ledger(table, marks, [wall], [], None, {})
+    assert checks == [True]
+    openings, questions = stage._wall_openings(ledger, marks, [wall], opening_limit_mm2=500_000)
+    assert not questions
+    assert openings[0]["値"]["控除する面積_mm2"] == 4_200_000
+    proof, = stage._opening_outline_records(marks)
+    assert proof["値"]["輪郭_mm"][2][1] == 2100
+    assert set(table[0]["頼った値"]) <= set(proof["頼った値"])
+
+
 def test_opening_and_deduction_replay_only_the_revised_wall(monkeypatch):
     from copy import deepcopy
     from src.services.harness_v2.stage_parts import StageParts

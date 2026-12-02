@@ -14,8 +14,10 @@ from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI, review_
 
 def load_stage(directory, stage):
     keys = ("records", "questions", "棚", *s10_stage.VALUE_KEYS.get(stage, ()), *s10_stage.EVIDENCE_KEYS.get(stage, ()))
+    if stage in ("S8", "S9"):
+        keys += ("差し替えた記録",)
     if stage == "S9":
-        keys += ("帳票の付録", "帳票の段別測定", "差し替えた記録")
+        keys += ("帳票の付録", "帳票の段別測定")
     saved = read_fields(
         directory / f"{stage}.json",
         {*keys, "gate", "原本の指紋", "審査に渡した表"},

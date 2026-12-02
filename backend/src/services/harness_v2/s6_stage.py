@@ -1433,8 +1433,11 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None, num
         )
         if observed_wall and contour is not None and position_known:
             x0, y0, x1, y1 = contour.bounds
+            # 伏図の枠で確かめられるのは長手の位置・幅と下端。高さには確定した建具台帳を使う。
+            contour_height = height if original_outline.get("高さは仮") else y1 - y0
             position_known = all(math.isclose(entered, measured, rel_tol=0, abs_tol=geometry.EPSILON_MM)
-                                 for entered, measured in zip((start, base, width, height), (x0, y0, x1 - x0, y1 - y0)))
+                                 for entered, measured in zip((start, base, width, height),
+                                                              (x0, y0, x1 - x0, contour_height)))
         for interval in wall_value.get("高さの区間", ()):
             if (position_known and start < interval["終点_mm"] and start + width > interval["始点_mm"]
                     and (interval["上端_mm"] is None or base + height > interval["上端_mm"])):
@@ -2065,8 +2068,8 @@ def _enter_joinery_tables(waiting, answers):
     return entered, questions, missing
 
 
-def _raw_door_contour(job, wall, point, paper, dimensions, ink, tree, height):
-    """平面図の二本の枠と壁の上下の接触から、同じ扉の見付を記録する。"""
+def _raw_door_contour(job, wall, point, paper, dimensions, ink, tree, height, height_refs):
+    """平面図で読み取った枠の両端と下端に、高さの根拠を添える。"""
     if not wall or wall["状態"] != "確定" or height is None or len(dimensions) != 1:
         return None
     value = wall["値"]
@@ -2096,21 +2099,27 @@ def _raw_door_contour(job, wall, point, paper, dimensions, ink, tree, height):
         return None
     tag = hashlib.sha256(repr([job["図"], list(paper)]).encode()).hexdigest()[:16]
     return {"記録": f"{job['番号']}-S6-opening-contour-{tag}", "壁": wall["番号"], "図": job["図"],
-            "bbox_紙pt": list(paper), "原線": jambs,
+            "bbox_紙pt": list(paper), "原線": jambs, "高さは仮": not height_refs,
             "輪郭_mm": [[d0, low], [d1, low], [d1, low + height], [d0, low + height]],
-            "根拠の記録": [wall["番号"], top, bottom, dimension["記録"], *job.get("頼った値", ())]}
+            "根拠の記録": [wall["番号"], top, bottom, dimension["記録"], *height_refs,
+                         *job.get("頼った値", ())]}
 
 
 def _opening_outline_records(marks):
     for mark in marks:
         if proof := mark.get("開口輪郭の根拠"):
-            yield make_record(proof["記録"], "6-8", "開口の原図の輪郭", proof, "確定", "線",
-                              "原図の二本の枠を壁の上下と照合した", mark["図の情報"],
+            provisional = proof["高さは仮"]
+            yield make_record(proof["記録"], "6-8", "開口の原図の輪郭", proof, "仮" if provisional else "確定",
+                              "線" if provisional else "線+文字",
+                              "枠の幅と下端を照合し、開口の高さを確認待ち" if provisional else
+                              "枠の幅と下端を、建具表の高さと結んだ", mark["図の情報"],
                               paper=proof["bbox_紙pt"], refs=proof["根拠の記録"])
 
 
 def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=None):
-    entries = {r["記号"] for r in table}
+    entries = defaultdict(list)
+    for entry in table:
+        entries[entry["記号"]].append(entry)
     result = []
     by_wall = {wall["番号"]: wall for wall in walls}
     locations = {number: _paper(wall) for number, wall in by_wall.items()}
@@ -2173,7 +2182,14 @@ def _raw_opening_marks(jobs, table, walls, *, opening_symbol, window_default=Non
                 basis = window_default.get("根拠")
                 if isinstance(basis, str) and basis.strip() and tables._positive_number(window_default.get("高さ_mm")):
                     height, height_ref = window_default["高さ_mm"], basis
-            outline = (_raw_door_contour(job, by_wall.get(wall), point, crop or word["bbox"], near, ink, tree, height)
+            rows = entries.get(text, ())
+            entry = rows[0] if len(rows) == 1 else {}
+            printed_height = details.joinery_number(entry.get("高さの原文") or "")
+            height_refs = entry.get("頼った値", ()) if (
+                printed_height is not None and printed_height == entry.get("高さ_mm") and not entry.get("AI の試行")
+            ) else ()
+            outline = (_raw_door_contour(job, by_wall.get(wall), point, crop or word["bbox"], near, ink, tree,
+                                         printed_height if height_refs else height, height_refs)
                        if kind == "ドア・出入口" else None)
             location = {}
             if outline:
