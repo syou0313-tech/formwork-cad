@@ -139,6 +139,16 @@ def test_conflicts_and_malformed_dependencies_preserve_original_rows():
     assert [r["状態"] for r in result["値の記録"]] == ["不明", "不明"]
 
 
+def test_common_ledger_and_stage_view_of_the_same_record_do_not_conflict():
+    height = record("height", "S7", state="確定")
+    view = {k: v for k, v in height.items() if k not in ("仮置き", "手拾いの証明")}
+    height.update({"仮置き": None, "手拾いの証明": None})
+    result = s10_stage.run_stage({}, {}, {}, {}, {}, {"records": [height], "梁の高さ": [view]}, {}, {},
+                                 reviewer=lambda _: {"ありえない": []})
+    assert result["値の記録の問題"] == []
+    assert result["gate"]["確定した件数"]["件数"] == 1
+
+
 def test_verified_replacement_is_used_and_keeps_prior_value():
     original = record("a", value=100)
     replacement = {**original, "値": 130, "状態": "確定", "確かめ": "通った",

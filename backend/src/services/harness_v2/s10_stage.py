@@ -116,9 +116,10 @@ def _source_records(sources, prior_records, missing):
             measured.add(number)
         prior = book.get(number)
         original_versions = originals.setdefault(number, [incoming])
-        if prior is not None and incoming in original_versions:
-            continue
         if prior is not None:
+            # 段別の一覧は共通台帳と同じ値を持ち、省略された任意欄だけ補った形で照合する。
+            if incoming in original_versions or (not filled and row == prior):
+                continue
             original_versions.append(incoming)
             change = row.get("差し替え")
             reread = rereads.get((row.get("AI の問い") or {}).get("番号")) if replacement else None
