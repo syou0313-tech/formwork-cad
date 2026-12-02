@@ -159,6 +159,41 @@ def test_raw_door_opening_boundary_references_both_jambs_and_wall():
     record, = stage._opening_outline_records(marks)
     assert record["番号"] == contour["記録"]
     assert {"beam", "floor", "wall", "plan-width"} <= set(record["頼った値"])
+    ledger = [stage.make_record(
+        "table", "6-8a", "建具の台帳", {"記号": "AD3", "種類": "ドア・出入口", "幅_mm": 1000, "高さ_mm": 2450},
+        "確定", "リスト", "合成建具表の内法", job,
+    )]
+    openings, questions = stage._wall_openings(ledger, marks, [wall], opening_limit_mm2=500_000)
+    assert not questions
+    assert openings[0]["値"]["控除する面積_mm2"] == 4_900_000
+    assert record["番号"] in openings[0]["頼った値"]
     job["線"] = [item for item in job["線"] if item[0] != 5]
     incomplete, = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
     assert incomplete.get("開口輪郭の根拠") is None
+
+
+def test_joinery_answer_remeasures_only_the_symbol_with_the_changed_answer(monkeypatch):
+    from src.services.harness_v2.stage_parts import StageParts
+
+    table, marks = ledger_parts()
+    table = [*table, {**table[0], "記号": "ZX18", "頼った値": ["other-table-row"]}]
+    marks = [*marks, {**marks[0], "記号": "ZX18"}]
+    measured = []
+    original = stage._joinery_checks
+    def check(entry, *args):
+        measured.append(entry["記号"])
+        return original(entry, *args)
+    monkeypatch.setattr(stage, "_joinery_checks", check)
+    records = [{"番号": n} for n in ("table-row", "other-table-row")]
+    first = StageParts(records, "test", "S6", "mock", {}, {})
+    _, questions, _, _ = stage._door_ledger(table, marks, [measured_wall()], [], None, {}, parts=first)
+    assert measured == ["ZX17", "ZX18"]
+    answer = {questions[0]["番号"]: {
+        "選んだ": "窓", "高さ": "800", "幅": "1000", "個数": "1個",
+        "根拠": {"頁": 2, "bbox_紙pt": [0, 0, 50, 20], "記録": "table-row"},
+    }}
+    second = StageParts(records, "test", "S6", "mock", first.output, answer)
+    measured.clear()
+    rows, _, _, _ = stage._door_ledger(table, marks, [measured_wall()], [], None, answer, parts=second)
+    assert set(measured) == {"ZX17"}
+    assert (rows[0]["状態"], rows[1]["状態"]) == ("確定", "仮")

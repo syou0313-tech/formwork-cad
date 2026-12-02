@@ -176,7 +176,8 @@ def _column_symbol(value, sections):
     return (next(iter(symbols)) if len(symbols) == 1 else None), hits
 
 
-def compare_columns(floors, columns, *, sections=(), tolerance_mm=COLUMN_TOLERANCE_MM, reread_failed=()):
+def compare_columns(floors, columns, *, sections=(), tolerance_mm=COLUMN_TOLERANCE_MM, reread_failed=(),
+                    confirmed_pairs=()):
     """8-3。下階と上階を通ると確認した柱の、平面上のずれと符号を照合する。"""
     if not isfinite(tolerance_mm) or tolerance_mm < 0:
         raise ValueError("上下の柱の許容差は 0 以上の実寸 mm")
@@ -199,6 +200,16 @@ def compare_columns(floors, columns, *, sections=(), tolerance_mm=COLUMN_TOLERAN
     lower, upper = joinable[value["下階"]], joinable[value["上階"]]
     choices = {column["番号"]: _column_choices(column, others, tolerance_mm)
                for side, others in ((lower, upper), (upper, lower)) for column in side}
+
+    by_number = {column["番号"]: column for column in (*lower, *upper)}
+    paired = dict(confirmed_pairs)
+    paired.update((b, a) for a, b in confirmed_pairs)
+    if paired:
+        choices = {
+            n: [by_number[paired[n]]] if paired.get(n) in by_number else
+            [other for other in candidates if other["番号"] not in paired]
+            for n, candidates in choices.items()
+        }
 
     output, questions = [], []
     reread_failed = set(reread_failed)

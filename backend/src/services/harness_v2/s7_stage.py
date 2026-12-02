@@ -1043,6 +1043,10 @@ def _add_review_material(grouped, symbol_result, shape_result):
         division = v.get("区分") or s4_stage._category(v.get("種類"))
         grouped[division if division in grouped else "その他"].append(symbol)
     owner_rows = {r["番号"]: (division, r) for division, rows in grouped.items() for r in rows}
+    for shape in shape_result.get("支え", ()):
+        original = fields(shape).get("元の部材")
+        if original in owner_rows and original in shape.get("頼った値", ()):
+            owner_rows[shape["番号"]] = owner_rows[original]
     for entry in shape_result.get("records", ()):
         if entry.get("手") != "6-9b":
             continue
@@ -1050,7 +1054,8 @@ def _add_review_material(grouped, symbol_result, shape_result):
         number = value.get("部材")
         if number in owner_rows and number in entry.get("頼った値", ()):
             division, source = owner_rows[number]
-            grouped[division].append({**entry, "値": {**value, **s7_heights.scope_values(source)}})
+            grouped[division].append({**entry, "値": {**value, **s7_heights.scope_values(source),
+                                                       "部材の元記録": source["番号"]}})
     deck = {r["番号"]: (division, r) for division in ("床", "壁") for r in grouped[division]}
     doors = {r["番号"]: r for r in shape_result.get("建具", ())}
     assigned = set()
@@ -1231,6 +1236,11 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
                        else "確認待ち"),
                 "根拠": record_refs(relevant),
             }
+        if division == "基礎":
+            foundations = {r["番号"] for r in rows if r.get("段") == "S5" and fields(r).get("種類") == "基礎"}
+            ground_faces = {fields(r).get("部材の元記録") for r in rows if r.get("手") == "6-9b"}
+            if missing_faces := sorted(foundations - ground_faces):
+                stage_progress["S6"].update({"状態": "確認待ち", "面の記録が不足した部材": missing_faces})
         states = state_by_scope.get(scope, ())
         pending = (bool(upstream) or any(item["状態"] == "確認待ち" for item in stage_progress.values())
                    or any(state not in ("済", "確定", "対象なし") for state in states))

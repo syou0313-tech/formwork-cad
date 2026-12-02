@@ -293,7 +293,7 @@ def prompts(question: Question) -> tuple[str, str]:
     )
     shown = question.shown
     if question.qid == "Q11" and qid in TEXT_ONLY:
-        shown = {**shown, **(question.reread_shown or {})}
+        shown = question.reread_shown or {}
     if qid == "Q10" and question.step == "7-4":
         user = ai_roles._read("Q10-floor.md")
     else:

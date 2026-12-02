@@ -666,3 +666,15 @@ def test_unconfirmed_foundation_side_is_in_division_review_inventory():
     result = run(support={"支え": [foundation]}, shape={"records": [side]})
     division = next(r for r in result["records"] if r["対象"] == "区分の進み" and r["値"]["区分"] == "基礎")
     assert division["値"]["段別"]["S6"] == {"状態": "確認待ち", "根拠": ["f-side"]}
+
+
+def test_foundation_inventory_requires_a_ground_face_handoff_for_each_foundation():
+    first, second = [row(number, 種類="基礎", 棟="A", 床の階="基礎") for number in ("f1", "f2")]
+    for foundation in (first, second):
+        foundation.update({"段": "S5", "手": "5-2", "対象": "支え"})
+    side = row("f-side", 種類="地盤面", 部材="f1", 棟="A", 床の階="基礎")
+    side.update({"段": "S6", "手": "6-9b", "対象": "地盤に接する面", "頼った値": ["f1"]})
+    result = run(support={"支え": [first, second]}, shape={"records": [side]})
+    division = next(r for r in result["records"] if r["対象"] == "区分の進み" and r["値"]["区分"] == "基礎")
+    assert division["値"]["段別"]["S6"]["状態"] == "確認待ち"
+    assert division["値"]["段別"]["S6"]["面の記録が不足した部材"] == ["f2"]
