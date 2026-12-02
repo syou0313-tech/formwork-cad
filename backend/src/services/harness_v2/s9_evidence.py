@@ -127,6 +127,18 @@ def area_crops(result, outline, regions, drawing, figure):
         value = finding["値"]
         source = outline or next(iter(regions), None)
         page = (source or {}).get("根拠の位置", {}).get("頁")
+        native = [
+            {"記録": region["番号"], "問い": region.get("問いの番号"), "辺_紙pt": gap["辺_紙pt"],
+             "原線": gap["原線"]}
+            for region in regions if region["番号"] in question["頼った値"]
+            for gap in region["値"].get("閉じる原線の候補", ())
+            if region.get("問いの番号") and gap.get("原線") and points(gap.get("辺_紙pt"), 2)
+        ]
+        if native and figure and page and conversion and bounds(drawing.get("図の範囲_紙pt")):
+            question["原線で閉じる候補"] = native
+            question["見せる図"] = [{"図": figure, "頁": page, "bbox_紙pt": drawing["図の範囲_紙pt"],
+                               "線の候補_紙pt": [item["辺_紙pt"] for item in native]}]
+            continue
         related = value["面積の差が大きい所"] if value["検査"] == "面積の和" else [finding["番号"]]
         shown = []
         if figure and page and conversion:
@@ -178,7 +190,7 @@ def report_counts_from_lines(lines):
         rows = list(unique.values())
         count = sum(row["値"].get("区分") == "小口" for row in rows)
         covers_member = any(row["値"].get("掲載行を確認") is True for row in rows)
-        confirmed = consistent and (count > 0 or covers_member) and all(
+        confirmed = consistent and covers_member and all(
             row["状態"] == "確定" and isinstance(row["値"].get("区分"), str) for row in rows
         )
         result.append(make_check(f"{member}-S9-report", "9-2b", "帳票の掲載行の小口",

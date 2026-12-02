@@ -80,6 +80,24 @@ def _span_interval(value, scopes):
     return _interval(_scope(value, scopes), direction, ends)
 
 
+def _grid_path(neighbors, first, last):
+    """通り芯の隣接区間に、分岐も重複もない経路だけを足す。"""
+    paths = []
+    for next_name, number in neighbors.get(first, ()):
+        visited, path, name = {first}, [number], next_name
+        while name not in visited:
+            if name == last:
+                paths.append(path)
+                break
+            visited.add(name)
+            onward = [(end, ref) for end, ref in neighbors.get(name, ()) if end not in visited]
+            if len(onward) != 1:
+                break
+            name, ref = onward[0]
+            path.append(ref)
+    return paths[0] if len(paths) == 1 else []
+
+
 def _dimensions(base, symbols, supports, book, missing, tolerance):
     """同じ図・階・区間だけを合わせ、紙面の印も原記録ごとに残す。"""
     drawings, scopes = _figure_scopes(base)
@@ -87,6 +105,7 @@ def _dimensions(base, symbols, supports, book, missing, tolerance):
     grid_axes = defaultdict(dict)
     grid_rows = defaultdict(list)
     generated = []
+    printed = defaultdict(list)
     spacings = [r for r in base.get("records", ()) if r.get("手") == "2-4" or GRID_SPAN.fullmatch(r["番号"])]
     for row in spacings:
         value = _data(row)
@@ -112,6 +131,10 @@ def _dimensions(base, symbols, supports, book, missing, tolerance):
         if key is None:
             missing["S2 通り芯間の図・階・両端"] += 1
         groups[key or (row["番号"],)][0].append(row["番号"])
+        numerals = value.get("寸法の数字")
+        if (key and _positive(value.get("線の間隔_mm")) and isinstance(numerals, list)
+                and len(numerals) == 1 and _positive(numerals[0])):
+            printed[key].append((row, numerals[0]))
 
     def add(which, row, key, *, valid_unscoped=False):
         if key is None:
@@ -180,6 +203,19 @@ def _dimensions(base, symbols, supports, book, missing, tolerance):
             if key is None:
                 missing["S2 印を付けた寸法線と通り芯の両端の対応"] += 1
 
+    for key, sources in printed.items():
+        if groups[key][1]:
+            continue
+        for row, numeral in sources:
+            derived = s9_checks.make_check(
+                f"{row['番号']}-S9-text", "9-1", "伏図の寸法文字",
+                {"寸法_mm": numeral, "図": key[2]}, "確定", "通り芯間で観測した寸法の原文", [row],
+            )
+            derived["根拠の位置"] = row["根拠の位置"]
+            generated.append(derived)
+            book[derived["番号"]] = derived
+            add(1, derived, key)
+
     # 旧の土台は棟名を渡さない。同じ図・階の棟がひとつに決まる時だけつなぐ。
     buildings = defaultdict(set)
     for key in groups:
@@ -190,9 +226,19 @@ def _dimensions(base, symbols, supports, book, missing, tolerance):
             sections = groups.pop(key)
             for target, values in zip(groups[(next(iter(names)), *key[1:])], sections):
                 target.extend(values)
+    neighbors = defaultdict(lambda: defaultdict(list))
+    for key, (grid, _, _) in groups.items():
+        if len(key) == 6:
+            first, last = key[-2:]
+            for number in grid:
+                neighbors[key[:-2]][first].append((last, number))
+                neighbors[key[:-2]][last].append((first, number))
+
     jobs = {}
     for interval, columns in groups.items():
         grid, written, members = [tuple(dict.fromkeys(col)) for col in columns]
+        if not grid and members and len(interval) == 6:
+            grid = tuple(_grid_path(neighbors[interval[:-2]], *interval[-2:]))
         if not grid or any(book[n]["状態"] != "確定" or _data(book[n]).get("単位") != "mm" for n in grid):
             missing["S2 同じ区間の確定した通り芯間"] += 1
         if not written or any(not _positive(_data(book[n]).get("寸法_mm")) for n in written):
@@ -216,7 +262,10 @@ def _member_comparison(row, key, book, scopes, tolerance):
 def _dimension_check(number, job, book, tolerance):
     grid, written, members, member_keys, scopes = job
     spans = [book[n] for n in grid]
-    if len(spans) > 1 and all("比較区間" in _data(r) for r in spans):
+    spans = [{**r, "値": {**_data(r), "値": _data(r)["線の間隔_mm"]}}
+             if _positive(_data(r).get("線の間隔_mm")) else r for r in spans]
+    explicit = [_explicit_interval(_data(r), scopes) for r in spans]
+    if len(spans) > 1 and explicit[0] and all(key == explicit[0] for key in explicit[1:]):
         # 同じ区間の複数の読みを、別の区間として足さない。
         spans = [{**r, "状態": "不明"} for r in spans]
     comparisons = []
@@ -368,7 +417,11 @@ def _open_ends(support, shape, height, matching, report_counts, missing, book):
         all_rows = [book[n] for n in related[link[0]]] if link else [source]
         complete = [r for r in all_rows if _data(r).get("辺の一覧を確認") is True
                     and (r.get("辺ごとの接する物") or _data(r).get("辺ごとの接する物"))]
-        preferred = complete[-1] if complete else source
+        with_edges = [r for r in all_rows if r.get("辺ごとの接する物") or _data(r).get("辺ごとの接する物")]
+        preferred = complete[-1] if complete else max(
+            with_edges, key=lambda r: len(r.get("辺ごとの接する物") or _data(r).get("辺ごとの接する物")),
+            default=source,
+        )
         edges = preferred.get("辺ごとの接する物") or _data(preferred).get("辺ごとの接する物") or []
         if not complete:
             missing[f"{preferred['段']} 全ての面の辺と接する物"] += 1
@@ -696,7 +749,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
               min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN, reread_failed=(),
               tolerance_mm=s9_checks.DIMENSION_TOL_MM, area_tol_pct=s9_checks.AREA_TOL_PCT,
               area_tol_m2=s9_checks.AREA_TOL_M2, report_counts=(), report_lines=(), prior_receipts=(),
-              previous_reviews=None, replay=None, apply_location=None):
+              previous_reviews=None, replay=None, apply_location=None, replay_floor=None):
     """S2〜S8 から検算の記録、人への問い、段の門と帳票用の測定を返す。"""
     answers = answers or {}
     prior_records = list(prior_records)
@@ -779,7 +832,9 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     affected = set(replacements)
     book.update(replacements)
     ends, end_sources = _open_ends(support_result, shape_result, height_result, match_result, report_counts, missing, book)
-    answered, human_changed, locations_to_check = {}, set(), {}
+    answered, human_changed, answers_to_check = {}, set(), {}
+    shape_updates = {}
+    removed_area_refs = set()
     if answers:
         initial_areas = [
             _area_check(name, areas[name], book, failed, area_tol_pct, area_tol_m2, tolerance_mm)
@@ -788,6 +843,11 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         ]
         locations = [q for output in initial_areas for q in output["questions"]]
         location_checks = {q["頼った値"][0] for q in locations}
+        check_ids = {
+            row["番号"] for row in [*ends["records"],
+                                    *(row for rows in checked_lengths.values() for row in rows),
+                                    *(row for result in initial_areas for row in result["records"])]
+        }
         initial = [*locations, *ends["questions"],
                    *(q for n, questions in read_questions.items() if n not in location_checks for q in questions)]
         drawings, _ = _figure_scopes(base)
@@ -797,6 +857,25 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             if not accepted:
                 continue
             answered[question["番号"]] = accepted
+            if replay_floor and (native := s9_answers.native_floor_answer(question, answer)):
+                question_id, submission, source = native
+                # 後段が既にこの未閉鎖の記録を使っていたら、依存先の更新を待つ。
+                if any(source in r["頼った値"] for stage in (height_result, match_result)
+                       for r in stage.get("records", ())):
+                    continue
+                revised = replay_floor(shape_result, question_id, submission)
+                if revised is None:
+                    continue
+                old_rows = _index(shape_result.get("records", ()))
+                new_rows = _index(revised.get("records", ()))
+                changed = {n: r for n, r in new_rows.items() if r != old_rows.get(n)}
+                shape_updates.update(changed)
+                book.update(changed)
+                human_changed.update(changed)
+                removed_area_refs.update(old_rows.keys() - new_rows.keys())
+                shape_result = revised
+                answers_to_check[question["番号"]] = {question["頼った値"][0]}
+                continue
             changes = _answered_changes(question, accepted, change, book, apply_location)
             if not changes:
                 continue
@@ -805,14 +884,24 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
                 replacements.update(refreshed)
                 book.update(refreshed)
                 human_changed.update(refreshed)
-                if question["入力の型"] == "I2":
-                    locations_to_check[question["番号"]] = question["頼った値"][0]
-                else:
-                    accepted["状態"] = "閉じた"
+                answers_to_check[question["番号"]] = check_ids.intersection(question["頼った値"])
             else:
                 accepted["再実行待ちの記録"] = list(changes)
     affected.update(human_changed)
     recalculated = []
+    if shape_updates or removed_area_refs:
+        for key in list(missing):
+            if key.startswith(("S6 区画", "S6 階の", "S6 外周")):
+                del missing[key]
+        updated_areas, area_sources = _areas(base, shape_result, book, missing, tolerance_mm)
+        checked_areas = {
+            number: checked_areas[number] if job == areas.get(number)
+            and not affected.intersection(n for ids in job[:5] for n in ids)
+            else _area_check(number, job, book, failed, area_tol_pct, area_tol_m2, tolerance_mm)
+            for number, job in updated_areas.items()
+        }
+        areas = updated_areas
+        replacements.update(shape_updates)
     for name, job in lengths.items():
         if affected.intersection(n for row in checked_lengths[name] for n in row["頼った値"]):
             previous = checked_lengths[name]
@@ -836,7 +925,10 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             if name in areas:
                 checked_areas[name] = _area_check(name, areas[name], book, failed, area_tol_pct, area_tol_m2, tolerance_mm)
 
-    if human_changed:
+    if shape_updates or removed_area_refs:
+        ends, end_sources = _open_ends(support_result, shape_result, height_result, match_result, report_counts,
+                                      Counter(), book)
+    elif human_changed:
         fresh_ends, _ = _open_ends(support_result, shape_result, height_result, match_result, report_counts, Counter(), book)
         changed_ends = {r["番号"] for r in ends["records"] if human_changed.intersection(r["頼った値"])}
         ends["records"] = [
@@ -850,9 +942,10 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     length_rows = [row for rows in checked_lengths.values() for row in rows]
     area_rows = [row for value in checked_areas.values() for row in value["records"]]
     area_questions = [q for value in checked_areas.values() for q in value["questions"]]
-    unresolved_areas = {row["番号"] for row in area_rows if row["確かめ"] != "通った"}
-    for question, finding in locations_to_check.items():
-        if finding not in unresolved_areas:
+    unresolved = {row["番号"] for row in [*length_rows, *area_rows, *ends["records"]]
+                  if row["確かめ"] != "通った"}
+    for question, findings in answers_to_check.items():
+        if findings and not findings.intersection(unresolved):
             answered[question]["状態"] = "閉じた"
     asked_area = {q["頼った値"][0]: q for q in area_questions}
     questions = [*area_questions, *ends["questions"]]

@@ -2,7 +2,7 @@
 from collections import defaultdict
 from math import dist, isfinite
 
-from . import gates, s0_intake
+from . import gates, s0_intake, s2_levels
 
 COLUMN_TOLERANCE_MM = 20
 OTHER = "どれでもない"
@@ -78,7 +78,8 @@ def _line_key(row):
             or any(type(line) not in (str, int) or line == "" for line in lines)
             or lines[0] == lines[1] or (interval is not None and not isinstance(interval, str))):
         return None
-    return figure, frozenset(lines), interval
+    floor = value.get("階識別子") or value.get("床の階")
+    return figure, frozenset(lines), interval, value.get("棟"), s2_levels.floor_identifier(floor) or floor
 
 
 def _line_destination(claim, open_questions):
@@ -292,6 +293,8 @@ def check_zone_boundary(members, assignments, zone):
         value = {"部材の番号": code, "境の通り芯": edge, "実際に拾った工区": counted, "結果": label,
                  "工区の既定": selected, "割当の記録": [r["番号"] for r in rows],
                  "入れ直す工区": selected if not outside and not certain else None,
+                 "元の割当を確認した": (selected is not None and bool(rows)
+                                      and all(r["状態"] == "確定" for r in [member, *rows])),
                  "戻す手": "2-7" if selected is None else None}
         results.append(record(f"S8-zone-{code}", "8-4", "工区の境の照合", value,
                               "確定" if certain else "仮" if selected else "不明", label,

@@ -71,7 +71,7 @@ def test_area_question_crops_the_gap_in_paper_coordinates():
 def test_open_ends_compare_complete_faces_to_independent_report_lines():
     sources = inputs(edges=(EDGE, {**EDGE, "辺": [[0, 1000], [1000, 1000]]}))
     sources[5].clear()
-    report = row("printed-floor-face", "S11", {"部材の番号": "floor", "区分": "小口"})
+    report = row("printed-floor-face", "S11", {"部材の番号": "floor", "区分": "小口", "掲載行を確認": True})
     result = run(*sources, report_lines=[report])
     small = next(r for r in result["手ごとの記録"]["9-2b"] if r["値"]["部材の番号"] == "floor")
     assert small["値"]["不足の件数"] == 1
@@ -264,3 +264,145 @@ def test_location_can_replay_an_upstream_correction_and_close_when_the_gap_is_go
     assert result["差し替えた記録"][0]["番号"] == "floor"
     assert by_check(result, "9-2")["面積の和"]["値"]["差_mm2"] == 0
     assert by_check(result, "9-2").get("すき間") is None
+
+
+def test_positive_open_end_count_requires_a_checked_listing():
+    sources = inputs(edges=(EDGE, {**EDGE, "辺": [[0, 1000], [1000, 1000]]}))
+    sources[5].clear()
+    report = row("printed-floor-face", "S11", {"部材の番号": "floor", "区分": "小口"})
+    result = run(*sources, report_lines=[report])
+    small = next(r for r in result["手ごとの記録"]["9-2b"] if r["値"]["部材の番号"] == "floor")
+    assert small["値"]["帳票の件数"] is None
+
+
+def test_native_dimension_compares_printed_text_with_the_measured_line():
+    sources = inputs(dimensions=False)
+    grid = sources[0]["records"][0]
+    grid["値"].update({"寸法の数字": [1000], "線の間隔_mm": 1000})
+    result = by_check(run(*sources), "9-1")["寸法の和"]
+    assert result["値"]["差_mm"] == 0
+    grid["値"]["線の間隔_mm"] = 970
+    result = by_check(run(*sources), "9-1")["寸法の和"]
+    assert abs(result["値"]["差_mm"]) == 30
+
+
+def test_beam_compares_to_unbroken_grid_spans_only():
+    sources = inputs(dimensions=False)
+    first = sources[0]["records"][0]
+    first["値"]["値"] = 500
+    last = row("grid2", "S2", {**SCOPE, "比較区間": {"向き": "X", "始点": "X2", "終点": "X3"},
+                               "値": 500, "単位": "mm"}, step="2-4")
+    sources[0]["records"].append(last)
+    beam = sources[3]["梁"][0]
+    beam["値"]["比較区間"] = {"向き": "X", "始点": "X1", "終点": "X3"}
+    checks = lambda: [r for r in run(*sources)["手ごとの記録"]["9-1"]
+                      if r["値"]["検査"] == "部材の長さの和" and "beam" in r["頼った値"]]
+    assert len(checks()) == 1 and checks()[0]["値"]["差_mm"] == 0
+    sources[0]["records"].pop()
+    assert checks()[0]["値"]["差_mm"] is None
+
+
+def test_answered_dimension_stays_open_if_recalculated_difference_remains():
+    sources = inputs(length=1200)
+    dimension = with_reread(sources)
+    reader = lambda *_, **kw: ("second", {**dimension["AI の答え"], "幅": 1210, "見えた文字": "1210×500"})
+    first = run(*sources, reader=reader)
+    question = next(q for q in first["questions"] if q.get("読み直した元記録") == dimension["番号"])
+    value = question["候補"][0]
+    output = run(*sources, reader=reader, answers={question["番号"]: {"選んだ": value}})
+    assert by_check(output, "9-1")["寸法の和"]["値"]["差_mm"] == 200
+    applied = next(q for q in output["答えた問い"] if q["番号"] == question["番号"])
+    assert applied["状態"] == "直す待ち"
+    assert not output["gate"]["問いへ未接続"]
+
+
+def test_prior_width_is_not_verified_by_an_unrelated_count():
+    sources = inputs()
+    observed = row("observed", "S3", {"幅_mm": 420})
+    reference = row("reference", "S3", {"件数": 400})
+    fact = {"行": "observed", "何": "幅", "合わない相手": "reference", "数字": "420",
+            "計算値": 420, "照合値": 400, "許容差": 0, "頼った値": ["reference"]}
+    sources[1] = {"records": [observed, reference], "審査に渡した表": {"検算": [fact]}}
+    point = {**{k: fact[k] for k in ("行", "数字", "合わない相手")}, "理由": "試験"}
+    output = run(*sources, reviewer=lambda _: {"ありえない": [point]})
+    assert output["手ごとの記録"]["9-4"][0]["値"]["結果"] == "計算で確かめられない"
+
+
+def test_normal_verification_entry_recalculates_reading_dependents(monkeypatch, tmp_path):
+    from src.services.harness_v2 import pipeline
+
+    sources = inputs(length=1200)
+    dimension = with_reread(sources)
+    dimension["値"]["寸法_mm"] = 1201
+    dependent = row("related", "S5", {"確認寸法_mm": 1201}, refs=["dimension"])
+    unrelated = row("unrelated", "S5", {"確認寸法_mm": 800})
+    sources[3]["records"] = [dependent, unrelated]
+    before = {name: {"records": [], **part} for name, part in zip(pipeline.STAGES, [{}, {}, *sources])}
+    received = []
+
+    class Port:
+        def read(self, *args, **kwargs):
+            return "second", dimension["AI の答え"]
+
+        def __call__(self, _):
+            return {"ありえない": []}
+
+    def saved_stage(stage, history, saved, submitted, **_):
+        received.append(stage)
+        width = history["S4"]["records"][0]["値"]["寸法_mm"]
+        return {"records": [{**dependent, "値": {"確認寸法_mm": width}}, {**unrelated, "値": {"確認寸法_mm": 0}}]}
+
+    monkeypatch.setattr(pipeline.s9, "question_port", lambda _: Port())
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", saved_stage, raising=False)
+    result = pipeline._execute("S9", {}, b"", None, None, before, None, {}, None, tmp_path)
+    assert received == ["S5"]
+    revised = {r["番号"]: r for r in result["差し替えた記録"]}
+    assert set(revised) == {"related", "dimension"}
+    assert revised["related"]["値"]["確認寸法_mm"] == 1200
+    assert by_check(result, "9-1")["寸法の和"]["値"]["差_mm"] == 200
+
+
+def test_raw_missing_edge_answer_closes_its_region_in_normal_check_entry(monkeypatch, tmp_path):
+    from src.services.harness_v2 import pipeline, s6_stage
+    from shapely.geometry import Polygon
+    from test_harness_v2_pre6a_shapes import floor_sections, shape_job
+    from test_harness_v2_s6 import edges, ring
+    from test_harness_v2_s4 import line
+
+    job = shape_job()
+    job.update({"棟": "試験", "図": "図1", "床の階": "試験階"})
+    boundary = ring(100, 100, 1100, 1100)
+    segments = edges(boundary)
+    job["線"] = [(i, line(*a, *b)) for i, (a, b) in enumerate(segments)]
+    floors = lambda answers: s6_stage._floor_rows(
+        job, Polygon(boundary), segments[:-1], [{"符号": "SL1", "位置_mm": (500, 400)}],
+        [], [], floor_sections(), [], answers,
+    )
+    sources = inputs()
+    sources[0]["図の土台"] = {"渡す図": {"図1": {**job["土台"], "図の範囲_紙pt": job["図の範囲_紙pt"]}}}
+    sources[4]["records"][0]["値"]["輪郭_mm"] = [list(p) for p in [*boundary, boundary[0]]]
+    sources[4]["床"], sources[4]["questions"] = floors({})
+    sources[4]["records"].extend(sources[4]["床"])
+    before = {name: {"records": [], **part} for name, part in zip(pipeline.STAGES, [{}, {}, *sources])}
+
+    class Port:
+        read = None
+
+        def __call__(self, _):
+            return {"ありえない": []}
+
+    def saved_stage(stage, history, saved, submitted, **_):
+        assert stage == "S6"
+        revised, questions = floors(submitted)
+        return {**saved, "床": revised, "records": [sources[4]["records"][0], *revised], "questions": questions}
+
+    monkeypatch.setattr(pipeline.s9, "question_port", lambda _: Port())
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", saved_stage)
+    first = pipeline._execute("S9", {}, b"", None, None, before, None, {}, None, tmp_path)
+    q = next(q for q in first["questions"] if q.get("原線で閉じる候補"))
+    selected = [list(p) for p in segments[-1]]
+    revised = pipeline._execute("S9", {}, b"", None, None, before, None,
+                                {q["番号"]: {"指す物": "線", "線_紙pt": selected}}, None, tmp_path)
+    assert any(item["番号"] == q["番号"] and item["状態"] == "閉じた" for item in revised["答えた問い"]), (q, revised["答えた問い"])
+    assert by_check(revised, "9-2")["面積の和"]["値"]["差_mm2"] == 0
+    assert all(r["値"]["検査"] != "閉じ" for r in revised["手ごとの記録"]["9-2"])

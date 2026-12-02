@@ -3,7 +3,7 @@
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
-from . import gates
+from . import gates, s8_stage
 from .s9_checks import _number, human_question, make_check
 
 COMPARISONS = {
@@ -50,6 +50,15 @@ def verify(point, records, book, prior_facts):
     if value:
         labels = {value["何"], value["合わない相手"], *row.get("照合先の記録", ())}
     elif known:
+        if known.get("段") == "S8":
+            return s8_stage.recheck_saved_comparison(point, known, book)
+        if proof := s8_stage._previous_numeric_proof(point, book):
+            a = proof.get("元の値", proof.get("計算値"))
+            b = proof.get("測り直した値", proof.get("照合値"))
+            if _number(a) and _number(b):
+                return {"記録": number, "結果": "食い違う", "上流がずれる": proof["上流がずれる"],
+                        "頼った値": [number, *proof.get("検算の根拠", proof.get("頼った値", ()))],
+                        "計算値": a, "照合値": b, "許容差": proof.get("許容差", 0)}
         matches = [fact for fact in prior_facts.get(number, ()) if point["合わない相手"] in (
             fact.get("何"), fact.get("合わない相手")
         ) and _decimal(point["数字"]) == _decimal(fact.get("数字"))]
@@ -58,9 +67,13 @@ def verify(point, records, book, prior_facts):
         value = matches[0]
         # 前の段で保持した数表を、元の行と独立な比較行の値に照らしてから使う。
         sources = [book[n] for n in value.get("頼った値", ()) if n in book and n != number]
-        if _decimal(str(value.get("計算値"))) not in _record_numbers(known) or not any(
-            _decimal(str(value.get("照合値"))) in _record_numbers(source) for source in sources
-        ):
+        field = value.get("欄") or {
+            "幅": "幅_mm", "せい": "せい_mm", "長さ": "長さ_mm", "高さ": "高さ_mm",
+        }.get(value.get("何"))
+        if (_field_number(known, field) != _decimal(str(value.get("計算値"))) or not any(
+            _field_number(source, field) == _decimal(str(value.get("照合値")))
+            for source in sources if source["番号"] == point["合わない相手"]
+        )):
             return None
         sources = [known, *sources]
         labels = {value.get("合わない相手"), value.get("何")}
@@ -83,15 +96,12 @@ def verify(point, records, book, prior_facts):
             "計算値": a, "照合値": b, "許容差": tolerance}
 
 
-def _record_numbers(row):
-    def visit(value):
-        if _number(value):
-            yield Decimal(str(value))
-        elif isinstance(value, dict):
-            for item in value.values():
-                yield from visit(item)
-
-    return set(visit(row["値"]))
+def _field_number(row, field):
+    value = row["値"]
+    if not isinstance(field, str) or not isinstance(value, dict):
+        return None
+    number = value.get(field)
+    return _decimal(str(number)) if _number(number) else None
 
 
 def _positive_causes(value):
