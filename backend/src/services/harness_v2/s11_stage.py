@@ -578,7 +578,7 @@ def _review_gate(gate, previous, findings, pending, *, min_ratio, handoff_pendin
     comparable, _ = gate["測定"]["部材別の数量"]
     confirmed, total = gate["測定"]["確定した数量"]
     if comparable > confirmed and total and confirmed / total < min_ratio:
-        shortfall["仮で計算した数量が残る"] = comparable - confirmed
+        shortfall["確定前に計算した数量が残る"] = comparable - confirmed
     gate["原因の記録"] = list(dict.fromkeys(gate["原因の記録"]))
     gate.update(gates.outcome(upstream, shortfall))
     gate["管理の問い"] = gates.management_question("Q-S11-gate", "S11", "計算と帳票", gate)
@@ -784,9 +784,10 @@ def _render_internal(model, excel, pdf):
         if flow:
             flow.append(PageBreak())
         flow.append(Paragraph(name, title))
-        for row in rows:
+        for row_number, row in enumerate(rows, start=2):
             sheet.append(row)
-            for cell in sheet[sheet.max_row]:
+            for column_number in range(1, len(row) + 1):
+                cell = sheet.cell(row_number, column_number)
                 if cell.data_type == "f":
                     cell.data_type = "s"
             line = " ｜ ".join(escape(str(v)) for v in row if v not in (None, ""))

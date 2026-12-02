@@ -200,6 +200,35 @@ def test_11_2_and_11_3_render_both_editions_and_own_appendices(tmp_path):
         assert any("段ごとの門の数" in p for p in pages) == internal
 
 
+def test_question_appendix_does_not_scan_preceding_rows_for_each_answer(tmp_path, monkeypatch):
+    from openpyxl.worksheet.worksheet import Worksheet
+
+    original = Worksheet.max_row
+    scans = []
+
+    def max_row(sheet):
+        if sheet.title == "質問と答え":
+            scans.append(sheet.title)
+        return original.fget(sheet)
+
+    monkeypatch.setattr(Worksheet, "max_row", property(max_row))
+    questions = [
+        {"番号": f"Q-{i}", "状態": "閉じた", "頁": "TEST-01", "理由": "=1+1"}
+        for i in range(50)
+    ]
+    result, _ = run(member(), previous={"questions": questions}, out=tmp_path)
+    assert len(scans) <= 1
+    file = result["帳票のファイル"]["社内向け"]["Excel"]
+    with (tmp_path / file).open("rb") as stream:
+        book = openpyxl.load_workbook(stream, read_only=True)
+        sheet = book["質問と答え"]
+        assert [line[0].value for line in sheet.iter_rows(min_row=2, max_row=51)] == [
+            question["番号"] for question in questions
+        ]
+        assert sheet["C51"].value == "=1+1" and sheet["C51"].data_type == "s"
+        book.close()
+
+
 @pytest.mark.parametrize("mode,calls,state", [("normal", 1, "確定"), ("malformed", 2, "確定")])
 def test_11_2b_records_question_shape_retries_and_only_number_material(mode, calls, state):
     result, receipts = run(member(), provider=MockAnswers(mode))
@@ -300,7 +329,7 @@ def test_11_gate_measures_comparable_amounts_and_confirmed_amounts_independently
     assert gate["測定"]["確定した数量"] == (0, 1)
     assert gate["決まった"] == 0 and gate["割合"] == 0
     assert gate["門"] == gates.PROVISIONAL
-    assert dict(gate["後で詰める"])["仮で計算した数量が残る"] == 1
+    assert dict(gate["後で詰める"])["確定前に計算した数量が残る"] == 1
     assert receipts["S11-review"]["資料"]["shown"]["門の数"]["確定した数量"] == [0, 1]
 
 
