@@ -9,7 +9,7 @@ import re
 
 from shapely.ops import unary_union
 
-from . import gates, s0_intake, s2_levels, s2_spacing, s6_geometry, s8_stage, s9_answers, s9_checks, s9_evidence, s9_gate, s9_reread, s9_review
+from . import gates, pipeline_replay, s0_intake, s2_levels, s2_spacing, s6_geometry, s8_stage, s9_answers, s9_checks, s9_evidence, s9_gate, s9_reread, s9_review
 from .pipeline_ai import review_material
 from .question_payload import TEXT_ONLY, Crop, Question, answer_schema, is_unknown, shape_problem, wider
 from .question_receipt import RECEIVE
@@ -264,10 +264,17 @@ def _dimension_check(number, job, book, tolerance):
     spans = [book[n] for n in grid]
     spans = [{**r, "値": {**_data(r), "値": _data(r)["線の間隔_mm"]}}
              if _positive(_data(r).get("線の間隔_mm")) else r for r in spans]
+    measured_spans = [
+        {**r, "状態": "確定"}
+        if r["状態"] == "不明" and r["出どころ"] == "線+文字"
+        and _data(r).get("単位") == "mm" and _positive(_data(r).get("線の間隔_mm")) else r
+        for r in spans
+    ]
     explicit = [_explicit_interval(_data(r), scopes) for r in spans]
     if len(spans) > 1 and explicit[0] and all(key == explicit[0] for key in explicit[1:]):
         # 同じ区間の複数の読みを、別の区間として足さない。
         spans = [{**r, "状態": "不明"} for r in spans]
+        measured_spans = spans
     comparisons = []
     for numbers, field in ((written, "寸法_mm"), (members, "比較用の長さ_mm")):
         rows = ([book[n] for n in numbers] if field == "寸法_mm" else
@@ -281,6 +288,10 @@ def _dimension_check(number, job, book, tolerance):
             {**r, "値": {field: None if ambiguous_parts else _data(r).get(field)}} for r in rows
         ])
     result = s9_checks.compare_dimensions(number, spans, *comparisons, tolerance_mm=tolerance)
+    if measured_spans != spans:
+        measured_text = s9_checks.compare_dimensions(number, measured_spans, comparisons[0], (), tolerance_mm=tolerance)[0]
+        if measured_text["確かめ"] == "通らない":
+            result[0] = measured_text
     result[-1]["頼った値"].extend(dict.fromkeys(
         n for row in comparisons[-1] for n in row.get("比較の支え", ()) if n not in result[-1]["頼った値"]
     ))
@@ -859,21 +870,40 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             answered[question["番号"]] = accepted
             if replay_floor and (native := s9_answers.native_floor_answer(question, answer)):
                 question_id, submission, source = native
-                # 後段が既にこの未閉鎖の記録を使っていたら、依存先の更新を待つ。
-                if any(source in r["頼った値"] for stage in (height_result, match_result)
-                       for r in stage.get("records", ())):
-                    continue
                 revised = replay_floor(shape_result, question_id, submission)
                 if revised is None:
                     continue
                 old_rows = _index(shape_result.get("records", ()))
                 new_rows = _index(revised.get("records", ()))
                 changed = {n: r for n, r in new_rows.items() if r != old_rows.get(n)}
+                removed = old_rows.keys() - new_rows.keys()
+                if source in removed and (confirmed := [n for n, r in changed.items()
+                        if r["対象"] == "床の範囲" and r["状態"] == "確定"]):
+                    old = old_rows[source]
+                    resolution = s9_answers.with_answer(old, {
+                        **old, "対象": "解消した床の閉じない辺", "状態": "確定", "確かめ": "通った",
+                        "理由": "原線で閉じた区画を確かめた", "頼った値": [*old["頼った値"], *confirmed],
+                        "値": {"閉じない辺_mm": [], "閉じた区画の記録": confirmed},
+                    }, accepted["答えの記録"])
+                    changed[source] = resolution
+                    revised = {**revised, "records": [*revised["records"], resolution]}
+                    removed.remove(source)
+                if (_dependents(book, removed) - removed) - changed.keys():
+                    accepted["再実行待ちの記録"] = sorted(removed)
+                    continue
+                resolved_replay = partial(replay, revised_stages={"S6": revised}) if replay else None
+                refreshed = _replay(book, changed, resolved_replay)
+                if refreshed is None:
+                    accepted["再実行待ちの記録"] = sorted(changed)
+                    continue
                 shape_updates.update(changed)
-                book.update(changed)
-                human_changed.update(changed)
-                removed_area_refs.update(old_rows.keys() - new_rows.keys())
+                replacements.update(refreshed)
+                book.update(refreshed)
+                human_changed.update(refreshed)
+                removed_area_refs.update(removed)
                 shape_result = revised
+                height_result = pipeline_replay.overlay(height_result, refreshed)
+                match_result = pipeline_replay.overlay(match_result, refreshed)
                 answers_to_check[question["番号"]] = {question["頼った値"][0]}
                 continue
             changes = _answered_changes(question, accepted, change, book, apply_location)

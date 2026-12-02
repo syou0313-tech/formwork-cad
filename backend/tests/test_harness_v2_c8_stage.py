@@ -864,3 +864,43 @@ def test_scoped_search_answer_updates_the_dependent_member_check():
     assert fresh["状態"] == "確定"
     member, = closed["部材の突き合わせ"]
     assert fresh["番号"] in member["値"]["照合の記録"]
+
+
+def test_line_answer_from_questions_stage_repeats_the_dependent_check(monkeypatch, tmp_path):
+    scope = {"図": "plan", "棟": "A", "床の階": "1階"}
+    held = row("S4-plan-1階-excluded-line-1", "4-1", "線の対の探索保留",
+               {**scope, "原線": 1, "候補": {"候補": [{"相手": 2}]}}, state="不明")
+    seed = row("seed", "5-4", "梁の元記録", {**scope, "線の対": [1, 2]})
+    beam = row("beam", "6-4", "梁の形", scope, refs=["seed"])
+    inputs = {"symbols": {"records": [held]}, "supports": {"梁": [seed]}, "shapes": {"梁": [beam]}}
+    matching = run(**inputs)
+    finding = matching["手ごとの記録"]["8-2"][0]
+    number = finding["問いの番号"]
+    check = row("line-check", "9-1", "照合済みの原線の対", {"組数": None}, refs=[finding["番号"]], state="仮")
+    separate = row("separate-check", "9-1", "別の線の対", {"組数": 2})
+    by_stage = {"S4": [held], "S5": [seed], "S6": [beam], "S9": [check, separate]}
+    saved = {stage: {"records": by_stage.get(stage, []), "questions": [], "gate": {"門": gates.PROVISIONAL}}
+             for stage in pipeline.STAGES[:-1]}
+    saved["S8"] = matching
+    calls = []
+
+    def run_saved(stage, history, previous, answers, **_):
+        calls.append(stage)
+        if stage == "S8":
+            return run(**inputs, answers=answers)
+        assert stage == "S9"
+        updated = next(r for r in history["S8"]["records"] if r["番号"] == finding["番号"])
+        assert updated["状態"] == "確定"
+        return {"records": [{**check, "値": {"組数": 1}, "状態": "確定", "確かめ": "通った"},
+                            {**separate, "値": {"組数": 0}}], "questions": []}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", run_saved)
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        result = pipeline._execute("S10", {}, b"", None, None, saved, ai,
+                                   {number: {"選んだ": "部材", "部材の番号": "beam"}}, None, tmp_path)
+    assert calls == ["S8", "S9"], [
+        (r["番号"], r["理由"], r["値"].get("足りない記録")) for r in result["手ごとの記録"]["10-2"]
+    ]
+    assert number in result["答えで閉じた問い"]
+    values = {r["番号"]: r["値"] for r in result["値の記録"]}
+    assert values["line-check"]["組数"] == 1 and values["separate-check"]["組数"] == 2

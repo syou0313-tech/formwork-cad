@@ -37,13 +37,16 @@ def reread_dependents(before, changes, affected, run):
         scoped = stage_rows.keys() & remaining
         overrides = {**changes, **refreshed}
         if scoped:
-            if stage_rows.keys() & changes.keys():
-                # 元の手の応答が無い場合、同じ段の依存計算に訂正値は渡せない。
-                return None
-            result = run(stage, history, saved, saved.get("人の答え", {}))
+            same_stage = stage_rows.keys() & changes.keys()
+            active = overlay(saved, {n: changes[n] for n in same_stage}) if same_stage else saved
+            result = run(stage, history, active, active.get("人の答え", {}))
             if result is None:
                 return None
-            current = {r["番号"]: r for r in result["records"] if r["番号"] in scoped}
+            computed = {r["番号"]: r for r in result["records"] if r["番号"] in scoped or r["番号"] in same_stage}
+            if any(n not in computed or computed[n]["値"] != changes[n]["値"]
+                   or computed[n]["確かめ"] != "通った" for n in same_stage):
+                return None
+            current = {n: computed[n] for n in scoped if n in computed}
             if current.keys() != scoped:
                 return None
             refreshed.update(current)

@@ -288,6 +288,16 @@ def test_without_review_keeps_unconfirmed_gate_and_does_not_report_a_call():
     assert result["審査"]["状態"] == "不明"
 
 
+def test_exit_thresholds_allow_a_provisional_report_to_continue():
+    confirmed = [record(f"confirmed-{i}", state="確定", value={"幅_mm": i + 1}) for i in range(19)]
+    result = run([*confirmed, record("provisional")], min_ratio=0.95, max_open=1)
+    assert result["gate"]["決まった"] == 19
+    assert result["gate"]["門"] == gates.GO
+    handoff = result["帳票の付録"]["人への質問"]
+    assert handoff["仮・不明・手拾いの記録"] == ["provisional"]
+    assert handoff["確定帳票にできる"] is False
+
+
 def test_answer_in_one_item_keeps_other_item_open_and_rejects_unrelated_changes():
     rows = [record("a", question="q1"), record("b", question="q2")]
     questions = [inquiry("q1", "a"), inquiry("q2", "b")]
@@ -477,3 +487,36 @@ def test_normal_entry_exposes_intake_question_even_when_no_later_stage_could_run
     assert output["gate"]["門"] == gates.STOP
     assert any(item["入力の型"] == "I5" for item in output["questions"])
     assert output["gate"]["管理の問い"]["頼った値"] == ["S10-upstream-S0"]
+
+
+def test_normal_review_repair_recalculates_only_records_that_depend_on_the_origin(monkeypatch, tmp_path):
+    from src.services.harness_v2 import pipeline
+
+    section = {**record("section", "S3", state="確定", value={"幅_mm": 200}), "手": "3-3"}
+    beam = {**record("beam", "S5", state="確定", refs=["section"],
+                     value={"幅_mm": 230, "上流がずれる": True}), "手": "5-2"}
+    dependent = record("height", "S7", state="確定", refs=["beam"], value={"幅_mm": 230})
+    unrelated = record("other", "S7", state="確定", value={"幅_mm": 410})
+    rows = {"S3": [section], "S5": [beam], "S7": [dependent, unrelated]}
+    before = {stage: {"records": rows.get(stage, []), "questions": [], "gate": {"門": gates.GO}}
+              for stage in pipeline.STAGES[:-1]}
+    calls = []
+
+    def replay(stage, history, saved, _answers, **_):
+        calls.append(stage)
+        if stage == "S5":
+            return {"records": [{**beam, "値": {"幅_mm": 200}}]}
+        assert stage == "S7"
+        width = history["S5"]["records"][0]["値"]["幅_mm"]
+        return {"records": [{**dependent, "値": {"幅_mm": width}}, {**unrelated, "値": {"幅_mm": 0}}]}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", replay)
+    monkeypatch.setattr(s10_stage, "question_port", lambda *_, **__: lambda _: {"ありえない": [
+        {"行": "beam", "数字": "230", "合わない相手": "section:幅_mm", "理由": "幅の差"},
+    ]})
+    result = pipeline._execute("S10", {}, b"", None, None, before, None, {}, None, tmp_path)
+    assert calls == ["S5", "S7"]
+    assert result["gate"]["門"] == gates.GO
+    values = {r["番号"]: r["値"] for r in result["値の記録"]}
+    assert values["beam"]["幅_mm"] == values["height"]["幅_mm"] == 200
+    assert values["other"]["幅_mm"] == 410

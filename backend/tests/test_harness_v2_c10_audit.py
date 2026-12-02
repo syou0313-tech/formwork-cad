@@ -179,6 +179,29 @@ def test_review_can_check_individual_dimension_against_linked_record_and_request
     assert invoked[0]["手"] == "3-3"
 
 
+def test_review_remeasures_a_corrected_upstream_value_before_releasing_the_gate():
+    source = {**record("section", "S3", state="確定", value={"幅_mm": 200}), "手": "3-3"}
+    beam = {**record("beam", "S5", state="確定", refs=["section"],
+                     value={"幅_mm": 230, "上流がずれる": True}), "手": "5-2"}
+
+    def judge(_):
+        return {"ありえない": [{"行": "beam", "数字": "230", "合わない相手": "section:幅_mm", "理由": "幅の差"}]}
+
+    def repair(route, _):
+        assert (route["段"], route["手"], route["頼った値"]) == ("S5", "5-2", ["beam"])
+        return {"records": [{**beam, "値": {"幅_mm": 200}}]}
+
+    assert run([source, beam], reviewer=judge)["gate"]["門"] == gates.STOP
+    output = run([source, beam], reviewer=judge, repair=repair)
+    assert output["gate"]["門"] == gates.GO
+    current = next(r for r in output["値の記録"] if r["番号"] == "beam")
+    assert current["値"]["幅_mm"] == 200
+    assert current["差し替え"]["前の値"]["幅_mm"] == 230
+    finding = next(r for r in output["records"] if r["番号"] == "S10-review-1")
+    assert finding["値"]["再検算"]["計算値"] == finding["値"]["再検算"]["照合値"] == 200
+    assert finding["値"]["検算"]["計算値"] == 230
+
+
 def test_provisional_report_handoff_has_measurement_reference_and_cover_notice():
     result = run([record("a")])
     handoff = result["帳票の付録"]["人への質問"]

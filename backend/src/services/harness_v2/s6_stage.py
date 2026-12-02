@@ -1715,7 +1715,7 @@ def _misc_rows(job, evidence, crop_image, answers, *, tolerance):
     return rows, queries
 
 
-def _contact_pass(row, allowed):
+def _contact_inventory_complete(row):
     edges = row.get("辺ごとの接する物") or []
     if not edges:
         return False
@@ -1728,9 +1728,12 @@ def _contact_pass(row, allowed):
         planar_edges = [LineString(e["辺"]) for e in edges if e.get("辺") and str(e.get("面", "")).startswith("側面")]
         if not planar_edges or polygon.boundary.difference(unary_union(planar_edges)).length > geometry.EPSILON_MM:
             return False
-    return all(
-        edge.get("辺") and edge.get("接する物") in allowed
-        for edge in edges
+    return all(edge.get("辺") for edge in edges)
+
+
+def _contact_pass(row, allowed):
+    return _contact_inventory_complete(row) and all(
+        edge.get("接する物") in allowed for edge in row["辺ごとの接する物"]
     )
 
 
@@ -1769,10 +1772,11 @@ def exit_gate(measurements, records, questions, upstream, *, pending=None, ai_co
 def _contact_inventory(rows, allowed):
     checks = []
     for row in rows:
-        checked = _contact_pass(row, allowed)
+        complete = _contact_inventory_complete(row)
+        checked = complete and all(edge.get("接する物") in allowed for edge in row["辺ごとの接する物"])
         value = row["値"]
         value["辺の一覧を確認"] = bool(
-            checked and row["状態"] == "確定"
+            complete and row["状態"] == "確定"
             and geometry.polygon_of(value.get("外周_mm")) is not None
             and not value.get("穴_mm") and not value.get("開口の記録")
         )

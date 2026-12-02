@@ -851,6 +851,49 @@ def _first_stages(source_ids, book):
     return sorted(found, key=lambda row: (s10_questions._stage_number(row["段"]), row["番号"]))
 
 
+def _repair_review(finding, book, previous_reviews, repair, now):
+    first_fact = finding["値"]["検算"]
+    origins = _first_stages(finding["頼った値"], book)
+    reference = first_fact.get("照合元の記録")
+    suspect = book.get(first_fact["行"])
+    if isinstance(reference, str) and suspect and suspect.get("手"):
+        origins = [suspect]
+    if not origins:
+        return None
+    route = {"段": origins[0]["段"], "手": origins[0].get("手"), "根拠の記録": finding["番号"],
+             "頼った値": [row["番号"] for row in origins]}
+    result = repair(route, None) if repair else None
+    if not isinstance(result, Mapping):
+        return route
+    roots = set(route["頼った値"])
+    scope = roots | set(s10_questions._descendants(s10_questions._followers(book.values()), roots))
+    changes = {row["番号"]: row for row in result.get("records", ())}
+    if (not roots.intersection(changes) or not changes.keys() <= scope or not changes.keys() <= book.keys()
+            or any(row["状態"] != "確定" or row["確かめ"] != "通った" for row in changes.values())):
+        return route
+    candidate = {**book, **changes}
+    if isinstance(reference, str):
+        point = finding["値"]["指摘"]
+        field = point["合わない相手"].rpartition(":")[2]
+        current = _review_numbers(candidate[first_fact["行"]]).get(field)
+        checked = _cited_fact({**point, "数字": str(current)}, candidate)
+    else:
+        checked = next((fact for fact in _facts(candidate, previous_reviews)
+                        if fact["行"] == first_fact["行"]
+                        and fact["合わない相手"] == first_fact["合わない相手"]), None)
+    if not checked or abs(checked["計算値"] - checked["照合値"]) > checked["許容差"]:
+        return route
+    timestamp = s10_questions._utc_time(now) or datetime.now(timezone.utc)
+    for number, row in changes.items():
+        book[number] = {**row, "差し替え": {
+            "前の値": book[number]["値"], "時刻": timestamp.isoformat(), "根拠の記録": finding["番号"],
+        }}
+    finding["値"].update({"再検算": checked, "結果": "再検算で合う", "上流がずれる": False})
+    finding["理由"] = "元の手で読み直し、再検算で合う"
+    route["結果"] = "再検算で合う"
+    return route
+
+
 def _upstream_stops(sources, previous_reviews, book):
     gate_rows = defaultdict(list)
     for row in book.values():
@@ -966,6 +1009,12 @@ def run_stage(
     question_refs = {item["番号"] for source in sources.values()
                      for item in _items(source.get("questions", ())) if item.get("番号")}
     question_refs.update(questions)
+    for row in book.values():
+        question = row.get("AI の問い")
+        if isinstance(question, dict):
+            question_refs.update(_ids(question.get("番号")))
+        elif isinstance(question, list):
+            question_refs.update(_ids(question))
     plans, accepted, closed, answer_records, management_history = _apply_answers(
         book, questions, answers or {}, replay, now, initial, previous_result, repair, input_version, question_refs
     )
@@ -1009,6 +1058,16 @@ def run_stage(
     request = s10_gate.review_request(initial_gate, table, facts)
     request["前段の結果"] = previous_reviews
     review, reviewed, review_questions = _review(request, reviewer, facts, book)
+    routes = [route for row in reviewed if row["値"]["結果"] == "食い違う"
+              if (route := _repair_review(row, book, previous_reviews, repair, now)) is not None]
+    if any(route.get("結果") == "再検算で合う" for route in routes):
+        selected = [
+            {**book[n], "状態": "仮", "理由": "土台の答えを待つ図の値"}
+            if n in held and book[n]["状態"] == "確定" else book[n]
+            for n in sorted(measured)
+        ]
+        proof_rows = [*book.values(), *stops]
+        ordered = _ordered(book, questions)
     for q in review_questions.values():
         gates.take_review_answer(q, answers or {})
         if q["状態"] in OPEN:
@@ -1058,9 +1117,11 @@ def run_stage(
     if review["状態"] == "不明" and any(q["状態"] in OPEN for q in review_questions.values()):
         reasons[review["理由"]] += 1
     reasons.update({f"欄が不足・{key}": count for key, count in missing.items()})
-    gate.update(
-        gates.outcome(dict(gate["上流がずれる原因"]), dict(gate["後で詰める"]) | dict(reasons))
-    )
+    shortfalls = dict(gate["後で詰める"])
+    if (shortfalls or missing or review_questions or any(row["状態"] == "不明" for row in plans)
+            or any(row["値"].get("結果") == "食い違う" for row in reviewed)):
+        shortfalls.update(reasons)
+    gate.update(gates.outcome(dict(gate["上流がずれる原因"]), shortfalls))
     final.update(
         {
             "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮", gates.STOP: "不明"}[gate["門"]],
@@ -1088,24 +1149,15 @@ def run_stage(
         if management.get("答え"):
             accepted[management["番号"]] = management["答え"]
 
-    routes = []
-    routed = set(gate["原因の記録"])
-    discrepancies = {row["番号"]: row for row in reviewed if row["値"].get("結果") == "食い違う"}
-    routed.update(discrepancies)
+    routed = set(gate["原因の記録"]) - {route["根拠の記録"] for route in routes}
     for evidence in sorted((row for row in proof_rows if row["番号"] in routed), key=lambda r: r["番号"]):
         n = evidence["番号"]
         origins = _first_stages(evidence["頼った値"], book)
-        if n in discrepancies and isinstance(_value(evidence).get("検算", {}).get("照合元の記録"), str):
-            # 断面表などの比較先が正なら、読んだ部材の手から直す。
-            suspect = book.get(_value(evidence)["検算"]["行"])
-            origins = [suspect] if suspect and suspect.get("手") else origins
         if origins:
             first = origins[0]
             route = {"段": first["段"], "手": first.get("手"), "根拠の記録": n,
                      "頼った値": [r["番号"] for r in origins]}
             routes.append(route)
-            if repair and n in {row["番号"] for row in reviewed}:
-                repair(route, None)
     inputs = defaultdict(list)
     for q in visible:
         form = q.get("入力の型")

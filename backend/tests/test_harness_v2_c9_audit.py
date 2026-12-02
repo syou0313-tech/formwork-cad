@@ -282,8 +282,13 @@ def test_native_dimension_compares_printed_text_with_the_measured_line():
     result = by_check(run(*sources), "9-1")["寸法の和"]
     assert result["値"]["差_mm"] == 0
     grid["値"]["線の間隔_mm"] = 970
-    result = by_check(run(*sources), "9-1")["寸法の和"]
+    grid.update({"状態": "不明", "確かめ": "通らない", "出どころ": "線+文字"})
+    grid["値"]["値"] = None
+    output = by_check(run(*sources), "9-1")
+    result = output["寸法の和"]
     assert abs(result["値"]["差_mm"]) == 30
+    assert result["状態"] == "仮"
+    assert output["部材の長さの和"]["値"]["通り芯間_mm"] is None
 
 
 def test_beam_compares_to_unbroken_grid_spans_only():
@@ -383,6 +388,10 @@ def test_raw_missing_edge_answer_closes_its_region_in_normal_check_entry(monkeyp
     sources[4]["records"][0]["値"]["輪郭_mm"] = [list(p) for p in [*boundary, boundary[0]]]
     sources[4]["床"], sources[4]["questions"] = floors({})
     sources[4]["records"].extend(sources[4]["床"])
+    floor_source = sources[4]["床"][0]["番号"]
+    height = row("dependent-height", "S7", {"床面積_mm2": None}, refs=[floor_source])
+    unrelated = row("unrelated-height", "S7", {"床面積_mm2": 50})
+    sources[5]["records"] = [height, unrelated]
     before = {name: {"records": [], **part} for name, part in zip(pipeline.STAGES, [{}, {}, *sources])}
 
     class Port:
@@ -392,6 +401,10 @@ def test_raw_missing_edge_answer_closes_its_region_in_normal_check_entry(monkeyp
             return {"ありえない": []}
 
     def saved_stage(stage, history, saved, submitted, **_):
+        if stage == "S7":
+            assert next(r for r in history["S6"]["records"] if r["番号"] == floor_source)["状態"] == "確定"
+            return {"records": [{**height, "値": {"床面積_mm2": 1_000_000}},
+                                {**unrelated, "値": {"床面積_mm2": None}}]}
         assert stage == "S6"
         revised, questions = floors(submitted)
         return {**saved, "床": revised, "records": [sources[4]["records"][0], *revised], "questions": questions}
@@ -406,3 +419,26 @@ def test_raw_missing_edge_answer_closes_its_region_in_normal_check_entry(monkeyp
     assert any(item["番号"] == q["番号"] and item["状態"] == "閉じた" for item in revised["答えた問い"]), (q, revised["答えた問い"])
     assert by_check(revised, "9-2")["面積の和"]["値"]["差_mm2"] == 0
     assert all(r["値"]["検査"] != "閉じ" for r in revised["手ごとの記録"]["9-2"])
+    replacements = {r["番号"]: r for r in revised["差し替えた記録"]}
+    assert replacements["dependent-height"]["値"]["床面積_mm2"] == 1_000_000
+    assert "unrelated-height" not in replacements
+
+
+def test_reread_reexecutes_same_stage_when_native_hand_reproduces_the_corrected_value():
+    from src.services.harness_v2 import pipeline_replay
+
+    origin = row("dimension", "S4", {"寸法_mm": 1000})
+    correction = {**origin, "値": {"寸法_mm": 1200}}
+    link = row("span", "S4", {"寸法_mm": 1000}, refs=["dimension"])
+    stages = {"S4": {"records": [origin, link]}}
+
+    def native(stage, history, saved, _):
+        assert stage == "S4" and not history
+        value = saved["records"][0]["値"]
+        return {"records": [{**origin, "値": value}, {**link, "値": value}]}
+
+    assert pipeline_replay.reread_dependents(stages, {"dimension": correction}, ["span"], native) == [
+        {**link, "値": {"寸法_mm": 1200}}
+    ]
+    assert pipeline_replay.reread_dependents(stages, {"dimension": correction}, ["span"],
+                                            lambda *_: stages["S4"]) is None
