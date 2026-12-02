@@ -728,11 +728,13 @@ def _facts(book, previous_reviews):
                 and all(_finite(v) for v in values)
                 and values[2] >= 0
                 and actual == str(values[0])
-                and s9_review.verify(
+            ):
+                verified = s9_review.verify(
                     {"行": number, "数字": actual, "合わない相手": comparison},
                     {}, book, {number: [fact]},
-                ) is not None
-            ):
+                )
+                if verified is None:
+                    continue
                 known.add(key)
                 yield {
                     "番号": number,
@@ -740,10 +742,8 @@ def _facts(book, previous_reviews):
                     "数字": actual,
                     "何": comparison,
                     "合わない相手": comparison,
-                    "計算値": values[0],
-                    "照合値": values[1],
-                    "許容差": values[2],
-                    "照合元の記録": list(_ids(fact.get("頼った値"))),
+                    **verified,
+                    "照合元の記録": list(_ids(verified.get("頼った値"))),
                 }
 
 
@@ -803,7 +803,17 @@ def question_port(ai, *, previous_reviews=None):
     return ask
 
 
-def _review(request, reviewer, facts, book):
+def _review_mismatch(fact):
+    if "結果" in fact:
+        return fact["結果"] == "食い違う"
+    return abs(fact["計算値"] - fact["照合値"]) > fact["許容差"]
+
+
+def _review_question_id(prefix, *evidence):
+    return prefix + "-" + sha256(dumps(evidence, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+
+
+def _review(request, reviewer, facts, book, input_version):
     attempts = []
     if reviewer is None:
         answer = {"失敗": "審査役が未接続"}
@@ -818,14 +828,15 @@ def _review(request, reviewer, facts, book):
         number = f"S10-review-{i}"
         source = book.get(point["行"])
         fact = checks.get((point["行"], point["数字"], point["合わない相手"])) or _cited_fact(point, book)
-        mismatch = fact is not None and abs(fact["計算値"] - fact["照合値"]) > fact["許容差"]
-        is_upstream = bool(mismatch and _value(source).get("上流がずれる") is True)
+        mismatch = fact is not None and _review_mismatch(fact)
+        is_upstream = bool(mismatch and fact.get("上流がずれる", _value(source).get("上流がずれる")) is True)
         status = (
             ("食い違う" if mismatch else "合う") if fact is not None else "計算で確かめられない"
         )
         qid = request["番号"]
         if fact is None:
-            q = gates.review_question(f"Q-{number}", "S10", "10-門", point["行"], status)
+            qid = _review_question_id("Q-S10-review", input_version, point, source)
+            q = gates.review_question(qid, "S10", "10-門", point["行"], status)
             q.update({"対象の記録": [number], "頼った値": [number], "指摘": point, "宛て": "管理"})
             questions[q["番号"]] = q
             qid = q["番号"]
@@ -844,7 +855,8 @@ def _review(request, reviewer, facts, book):
     problem = answer.get("失敗")
     if problem:
         q = gates.review_failure_question(
-            request["番号"], "S10", "10-門", "人への質問の審査", problem
+            _review_question_id(request["番号"], input_version, problem),
+            "S10", "10-門", "人への質問の審査", problem
         )
         questions[q["番号"]] = {**q, "対象の記録": ["S10-review"], "頼った値": ["S10-review"]}
     summary = _record(
@@ -911,7 +923,7 @@ def _repair_review(finding, book, previous_reviews, repair, now):
         checked = next((fact for fact in _facts(candidate, previous_reviews)
                         if fact["行"] == first_fact["行"]
                         and fact["合わない相手"] == first_fact["合わない相手"]), None)
-    if not checked or abs(checked["計算値"] - checked["照合値"]) > checked["許容差"]:
+    if not checked or _review_mismatch(checked):
         return route
     timestamp = s10_questions._utc_time(now) or datetime.now(timezone.utc)
     for number, row in changes.items():
@@ -1081,7 +1093,7 @@ def run_stage(
     table.extend(facts)
     request = s10_gate.review_request(initial_gate, table, facts)
     request["前段の結果"] = previous_reviews
-    review, reviewed, review_questions = _review(request, reviewer, facts, book)
+    review, reviewed, review_questions = _review(request, reviewer, facts, book, input_version)
     routes = [route for row in reviewed if row["値"]["結果"] == "食い違う"
               if (route := _repair_review(row, book, previous_reviews, repair, now)) is not None]
     if any(route.get("結果") == "再検算で合う" for route in routes):

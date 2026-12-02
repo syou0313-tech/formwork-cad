@@ -944,3 +944,17 @@ def test_line_answer_from_questions_stage_repeats_the_dependent_check(monkeypatc
     assert number in result["答えで閉じた問い"]
     values = {r["番号"]: r["値"] for r in result["値の記録"]}
     assert values["line-check"]["組数"] == 1 and values["separate-check"]["組数"] == 2
+
+
+@pytest.mark.parametrize(("distance", "expected"), [(10., "合う"), (20., "合う"), (21., "食い違う")])
+def test_saved_column_comparison_checks_the_distance_limit(distance, expected):
+    lower = row("lower", "5-2", "柱", {"位置_mm": [0, 0], "符号": "C1"})
+    upper = row("upper", "5-2", "柱", {"位置_mm": [distance, 0], "符号": "C1"})
+    comparison = row("compare", "8-3", "柱",
+                     {"柱": ["lower", "upper"], "許容差_mm": 20},
+                     refs=("lower", "upper"))
+    checked = s8_stage.recheck_saved_comparison(
+        {"行": "compare", "数字": str(distance), "合わない相手": "20"},
+        comparison, {"lower": lower, "upper": upper},
+    )
+    assert checked["結果"] == expected

@@ -973,9 +973,10 @@ def recheck_saved_comparison(point, source, available):
         return None
     if expected is None or point["数字"] != str(actual) or point["合わない相手"] != str(expected):
         return None
+    mismatch = actual > expected if source["手"] == "8-3" else actual != expected
     return {"記録": source["番号"], "計算値": actual, "照合値": expected, "許容差": 0,
-            "結果": "食い違う" if actual != expected else "合う",
-            "上流がずれる": definite and actual != expected, "頼った値": source["頼った値"]}
+            "結果": "食い違う" if mismatch else "合う",
+            "上流がずれる": definite and mismatch, "頼った値": source["頼った値"]}
 
 
 def _member_checks(members, aliases, related, checks):

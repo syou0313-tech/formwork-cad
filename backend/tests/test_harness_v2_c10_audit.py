@@ -369,3 +369,45 @@ def test_grid_spacing_rejects_a_non_millimetre_answer_before_native_adaptation()
     with pytest.raises(ValueError, match="単位"):
         s10_inputs.validate_answer(question, {"値": 1000, "単位": "m"})
     s10_inputs.validate_answer(question, {"寸法_mm": 1000, "単位": "mm"})
+
+
+def test_verified_previous_zone_comparison_keeps_its_upstream_effect():
+    from test_harness_v2_c8_stage import row, run as matching
+
+    zone = row("S2-zone", "2-7", "案件の工区", {
+        "状態": "確定", "境": [{"通り芯": "X1", "軸": "X", "位置_mm": 500, "両側": ["左", "右"]}],
+        "工区": ["左", "右"], "拾う工区": ["左", "右"], "境の部材": "左",
+    })
+    member = row("pillar", "5-2", "支え", {"種類": "柱", "位置_mm": [500, 200]})
+    assignments = [row(f"assignment-{side}", "2-8", "工区の割当",
+                       {"部材の番号": "pillar", "工区": side, "結果": "拾う", "境の上": True})
+                   for side in ("左", "右")]
+    requested = []
+    prior = matching(base={"records": [zone, *assignments]}, supports={"支え": [member]},
+                     reviewer=lambda request: (requested.append(request) or {"ありえない": []}))
+    facts = [f for f in requested[0]["検算"] if f["何"] == "境の部材を拾う回数"]
+    fact, = facts
+    point = {**{k: fact[k] for k in ("行", "数字", "合わない相手")}, "理由": "二重"}
+    result = run([zone, member, *assignments, *prior["手ごとの記録"]["8-4"]],
+                 reviewer=lambda _: {"ありえない": [point]}, previous_reviews={"S8": {"検算": facts}})
+    checked, = [r["値"] for r in result["records"] if r.get("AI の答え") == point]
+    assert (checked["検算"]["計算値"], checked["検算"]["照合値"]) == (2, 1)
+    assert checked["上流がずれる"] is True
+    assert result["gate"]["門"] == gates.STOP
+
+
+def test_review_answer_does_not_follow_a_different_finding_at_the_same_position():
+    rows = [record("a", state="確定"), record("b", state="確定")]
+    def finding(number):
+        return lambda _: {"ありえない": [
+            {"行": number, "数字": "10", "合わない相手": "別の記録", "理由": "確認待ち"}
+        ]}
+    initial = run(rows, reviewer=finding("a"), input_version={"S4": "1"})
+    question, = initial["questions"]
+    acceptance = {question["番号"]: {"選んだ": "このままでよい", "理由": "確認した"}}
+    resumed = run(rows, reviewer=finding("a"), input_version={"S4": "1"}, answers=acceptance)
+    assert not resumed["questions"]
+    changed = run(rows, reviewer=finding("b"), input_version={"S4": "2"}, answers=acceptance)
+    new_question, = changed["questions"]
+    assert new_question["番号"] != question["番号"]
+    assert new_question["指摘"]["行"] == "b"
