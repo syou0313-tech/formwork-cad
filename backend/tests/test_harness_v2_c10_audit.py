@@ -417,8 +417,10 @@ def test_manual_proof_question_records_quantity_and_only_accepts_a_matching_form
     source = {**record("manual", state="手拾い"), "手": "4-2"}
     answer = {
         "数量": 6, "単位": "㎡", "根拠": {"図番": "D1", "計算式": "2*3"},
-        "手拾いの証明": {"場所": {"図番": "D1", "切り出し画像の参照": "crop-1", "通り": "X1"},
-                     "手": "4-2", "試した道": ["寸法がない", "別図がない", "手拾いで入力"]},
+        "手拾いの証明": {"場所": {"図番": "D1", "切り出し": {"画像の参照": "crop-1"}, "通り": "X1"},
+                     "手": "4-2", "試した道": [{"道": "通常", "理由": "寸法がない"},
+                                             {"道": "代替", "理由": "別図がない"},
+                                             {"道": "最後", "理由": "手拾いで入力"}]},
     }
     number = "Q-S10-proof-manual"
     rejected = run([source], answers={number: {**answer, "数量": 7}})
@@ -426,7 +428,7 @@ def test_manual_proof_question_records_quantity_and_only_accepts_a_matching_form
     result = run([source], answers={number: answer})
     assert number in result["答えで閉じた問い"]
     row = next(r for r in result["値の記録"] if r["番号"] == "manual")
-    assert row["値"]["数量"] == 6
+    assert row["値"]["手拾い"]["数量"] == 6
     assert set(row["手拾いの証明"]) == {"場所", "手", "試した道", "問いと答え"}
 
 
@@ -533,6 +535,10 @@ def test_review_gate_only_releases_after_management_correction_is_remeasured(tmp
     assert calls == [None, 215, 200]
     checked = next(r["値"]["再検算"] for r in revised["records"] if r["番号"] == "S10-review-1")
     assert checked["計算値"] == checked["照合値"] == 200
+    pipeline.run_stage("S10", *args)
+    resumed = pipeline.read_json(target)
+    assert resumed["gate"]["門"] != gates.STOP
+    assert next(r for r in resumed["値の記録"] if r["番号"] == "beam")["値"]["幅_mm"] == 200
 
 
 def test_foundation_answer_releases_its_drawing_and_preserves_independent_saved_rows(tmp_path, monkeypatch):

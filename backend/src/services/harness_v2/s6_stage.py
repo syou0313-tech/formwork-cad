@@ -1788,6 +1788,13 @@ def _contact_inventory(rows, allowed):
             and geometry.polygon_of(value.get("外周_mm")) is not None
             and not value.get("穴_mm") and not value.get("開口の記録")
         )
+        contacts = {edge["接する物"] for edge in row["辺ごとの接する物"]} if checked else set()
+        if checked and value["辺の一覧を確認"] and "地盤" not in contacts:
+            value["接続部材の記録"] = sorted(contacts - {"小口", row["番号"]})
+            value["接続の根拠"] = [row["番号"]]
+        elif value.get("接続の根拠") == [row["番号"]]:
+            value.pop("接続部材の記録", None)
+            value.pop("接続の根拠")
         checks.append(checked)
     return checks
 

@@ -12,6 +12,21 @@ from src.services.harness_v2 import pipeline, s10_stage
 from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI, review_material
 
 
+def report_handoff(result):
+    """S11 が読む欄を一度だけ保存する。S10 の値・問いの番号・回答は保持する。"""
+    fields = ("原本の指紋", "gate", "値の記録", "人の答え", "数量への記録の番号", "除いた記録",
+              "帳票の付録", "帳票の段別測定", "審査に渡した表", "棚")
+    output = {key: result[key] for key in fields if key in result}
+    visible = ("番号", "状態", "頁", "理由", "対象", "入力の型", "答え", "件数")
+    def compact(question):
+        row = {key: question[key] for key in visible if key in question}
+        if items := question.get("項目"):
+            row["項目"] = [compact(item) for item in items]
+        return row
+    output["questions"] = [compact(q) for q in result["questions"]]
+    return output
+
+
 def load_stage(directory, stage):
     keys = ("records", "questions", "棚", *s10_stage.VALUE_KEYS.get(stage, ()), *s10_stage.EVIDENCE_KEYS.get(stage, ()))
     if stage in ("S8", "S9"):
@@ -80,7 +95,9 @@ def main():
     parser.add_argument("--checks", type=Path, default=Path("/tmp/formwork-c9"))
     parser.add_argument("--output", type=Path, default=Path("/tmp/formwork-c10"))
     parser.add_argument("--saved-s10", type=Path, help="前回の段の入口が保持した実図面の記録")
-    parser.add_argument("--measurement-only", action="store_true", help="再測定の集計だけを保存する")
+    saving = parser.add_mutually_exclusive_group()
+    saving.add_argument("--measurement-only", action="store_true", help="再測定の集計だけを保存する")
+    saving.add_argument("--for-s11", action="store_true", help="S11 が読める引き渡しと再測定の集計を保存する")
     args = parser.parse_args()
     os.umask(0o077)
     if args.saved_s10:
@@ -128,7 +145,7 @@ def main():
     out = args.output / args.棟
     out.mkdir(parents=True, exist_ok=True)
     if not args.measurement_only:
-        pipeline.save_json(out / "S10.json", result)
+        pipeline.save_json(out / "S10.json", report_handoff(result) if args.for_s11 else result)
     pipeline.save_json(out / "S10-測定.json", measurement)
     print(json.dumps(measurement, ensure_ascii=False))
 

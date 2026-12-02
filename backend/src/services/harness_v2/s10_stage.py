@@ -382,17 +382,23 @@ def _answer_manual_proof(question, answer, book):
     proof = {**(saved if isinstance(saved, dict) else {}), **(entered if isinstance(entered, dict) else {})}
     location, evidence, routes = proof.get("場所"), answer["根拠"], proof.get("試した道")
     unit, amount = answer.get("単位"), answer["数量"]
+    crop = location.get("切り出し", {}) if isinstance(location, dict) else {}
+    has_crop = isinstance(crop, dict) and (crop.get("画像の参照") or manual_quantity.png_crop(crop.get("画像_png")))
     if not (isinstance(location, dict) and isinstance(evidence, dict) and location.get("図番")
             and location["図番"] == evidence.get("図番")
-            and (location.get("切り出し画像") or location.get("切り出し画像の参照"))
+            and (has_crop or manual_quantity.png_crop(location.get("切り出し画像")))
             and location.get("通り") and row.get("手") and proof.get("手") == row["手"]
-            and isinstance(routes, list) and len(routes) == 3 and all(isinstance(r, str) and r.strip() for r in routes)
-            and unit in ("㎡", "m²", "m2", "m³", "m3", "㎥")
+            and isinstance(routes, list) and len(routes) == 3 and all(
+                isinstance(r, dict) and r.get("道") == name and (r.get("理由") or r.get("足りない物"))
+                for r, name in zip(routes, ("通常", "代替", "最後"))
+            )
+            and unit in ("㎡", "m³")
             and manual_quantity.matches(evidence.get("計算式"), amount)):
         raise ValueError("図番・切り出し画像・通り・元の手・三つの経路・数量の式を確認してください")
-    proof["問いと答え"] = {"問い": question["番号"], "答え": {"数量": amount, "単位": unit, "根拠": evidence}}
-    return {"records": [{**row, "確かめ": "通った", "手拾いの証明": proof,
-                         "値": {**_value(row), "数量": amount, "単位": unit, "根拠": evidence}}]}
+    entry = {"数量": amount, "単位": unit, "根拠": evidence}
+    proof["問いと答え"] = {"問いの番号": question["番号"], "答え": entry}
+    return {"records": [{**row, "確かめ": "通った", "手拾いの証明": proof, "問いの番号": question["番号"],
+                         "値": {**_value(row), "手拾い": entry}}]}
 
 
 def _apply_answers(book, questions, answers, replay, now, initial, previous, repair, input_version, question_refs):
@@ -954,11 +960,12 @@ def _first_stages(source_ids, book):
 
 
 def _repair_review(finding, book, previous_reviews, repair, now, answer=None):
-    first_fact = finding["値"]["検算"]
+    point = finding["値"]["指摘"]
+    first_fact = finding["値"]["検算"] or {"行": point["行"], "合わない相手": point["合わない相手"]}
     origins = _first_stages(finding["頼った値"], book)
     reference = first_fact.get("照合元の記録")
     suspect = book.get(first_fact["行"])
-    if isinstance(reference, str) and suspect and suspect.get("手"):
+    if suspect and suspect.get("手") and (isinstance(reference, str) or answer and ":" in point["合わない相手"]):
         origins = [suspect]
     if not origins:
         return None
@@ -977,8 +984,7 @@ def _repair_review(finding, book, previous_reviews, repair, now, answer=None):
                       for q in _items(result.get("questions", ())) if q.get("状態", "開いている") in OPEN):
         return route
     candidate = {**book, **changes}
-    if isinstance(reference, str):
-        point = finding["値"]["指摘"]
+    if isinstance(reference, str) or answer and ":" in point["合わない相手"]:
         field = point["合わない相手"].rpartition(":")[2]
         current = _review_numbers(candidate[first_fact["行"]]).get(field)
         checked = _cited_fact({**point, "数字": str(current)}, candidate)
@@ -996,7 +1002,12 @@ def _repair_review(finding, book, previous_reviews, repair, now, answer=None):
         }}
     finding["値"].update({"再検算": checked, "結果": "再検算で合う", "上流がずれる": False})
     finding["理由"] = "元の手で読み直し、再検算で合う"
+    finding.update(状態="確定", 確かめ="通った")
     route["結果"] = "再検算で合う"
+    if answer and answer.get("元の問いの番号"):
+        route["閉じた問い"] = answer["元の問いの番号"]
+        route["管理への答え"] = answer
+        route["照合した指摘"] = point
     return route
 
 
@@ -1164,18 +1175,42 @@ def run_stage(
     review, reviewed, review_questions = _review(request, reviewer, facts, book, input_version)
     previous_management = (previous_gate or {}).get("管理の問い") or {}
     submitted = (answers or {}).get(previous_management.get("番号"))
-    if not isinstance(submitted, dict) or submitted.get("選んだ") != "直す" or not submitted.get("理由"):
+    if (not isinstance(submitted, dict) or submitted.get("選んだ") != "直す" or not submitted.get("理由")
+            or previous_gate and previous_gate.get("入力の版") != input_version):
         submitted = None
     prior_causes = set((previous_gate or {}).get("原因の記録") or ())
+    prior_repairs = {route["根拠の記録"]: route for route in previous_result.get("戻す手", ())
+                     if route.get("管理への答え") and route.get("結果") == "再検算で合う"}
+
+    def response_for(row):
+        if row["番号"] in prior_causes and submitted and submitted.get("訂正した答え"):
+            return submitted
+        saved = prior_repairs.get(row["番号"], {})
+        return saved.get("管理への答え") if saved.get("照合した指摘") == row["値"]["指摘"] else None
+
     routes = [route for row in reviewed if row["値"]["結果"] == "食い違う"
-              if (route := _repair_review(row, book, previous_reviews, repair, now,
-                       submitted if row["番号"] in prior_causes else None)) is not None]
+              if (route := _repair_review(row, book, previous_reviews, repair, now, response_for(row))) is not None]
+    for row in reviewed:
+        q = review_questions.get(row["問いの番号"])
+        answer = (answers or {}).get(row["問いの番号"])
+        if not q or not isinstance(answer, dict) or answer.get("選んだ") != "直す" or not answer.get("理由"):
+            continue
+        route = _repair_review(row, book, previous_reviews, repair, now, answer)
+        if route:
+            routes.append(route)
+            if route.get("結果") == "再検算で合う":
+                q.update({"状態": "閉じた", "答え": answer})
+    for route in routes:
+        if number := route.get("閉じた問い"):
+            questions.pop(number, None)
+            closed.append(number)
     if any(route.get("結果") == "再検算で合う" for route in routes):
         selected, held = _quantity_records(book, measured, holds)
         proof_rows = [*book.values(), *stops]
         ordered = _ordered(book, questions)
     for q in review_questions.values():
-        gates.take_review_answer(q, answers or {})
+        if q["状態"] != "閉じた":
+            gates.take_review_answer(q, answers or {})
         if q["状態"] in OPEN:
             questions[q["番号"]] = q
         else:
@@ -1243,6 +1278,7 @@ def run_stage(
             "全部": count["対象件数"],
             "割合": count["割合"],
             "審査の結果": review["番号"],
+            "入力の版": input_version,
         }
     )
     visible = [_display(row) for row in ordered]
