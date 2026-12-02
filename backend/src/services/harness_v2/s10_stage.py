@@ -9,7 +9,7 @@ from json import dumps
 from math import isfinite
 from types import MappingProxyType
 
-from . import gates, s0_intake, s8_stage, s9_review, s10_gate, s10_inputs, s10_questions
+from . import gates, manual_quantity, s0_intake, s8_stage, s9_review, s10_gate, s10_inputs, s10_questions
 from .pipeline_ai import review_material
 from .question_payload import Question
 
@@ -351,6 +351,27 @@ def _receive_management(question, answer, repair, book):
     return False
 
 
+def _answer_manual_proof(question, answer, book):
+    number, = question["対象の記録"]
+    row = book[number]
+    saved = row.get("手拾いの証明")
+    entered = answer.get("手拾いの証明")
+    proof = {**(saved if isinstance(saved, dict) else {}), **(entered if isinstance(entered, dict) else {})}
+    location, evidence, routes = proof.get("場所"), answer["根拠"], proof.get("試した道")
+    unit, amount = answer.get("単位"), answer["数量"]
+    if not (isinstance(location, dict) and isinstance(evidence, dict) and location.get("図番")
+            and location["図番"] == evidence.get("図番")
+            and (location.get("切り出し画像") or location.get("切り出し画像の参照"))
+            and location.get("通り") and row.get("手") and proof.get("手") == row["手"]
+            and isinstance(routes, list) and len(routes) == 3 and all(isinstance(r, str) and r.strip() for r in routes)
+            and unit in ("㎡", "m²", "m2", "m³", "m3", "㎥")
+            and manual_quantity.matches(evidence.get("計算式"), amount)):
+        raise ValueError("図番・切り出し画像・通り・元の手・三つの経路・数量の式を確認してください")
+    proof["問いと答え"] = {"問い": question["番号"], "答え": {"数量": amount, "単位": unit, "根拠": evidence}}
+    return {"records": [{**row, "確かめ": "通った", "手拾いの証明": proof,
+                         "値": {**_value(row), "数量": amount, "単位": unit, "根拠": evidence}}]}
+
+
 def _apply_answers(book, questions, answers, replay, now, initial, previous, repair, input_version, question_refs):
     plans, accepted, closed, management, receipts = [], {}, set(), {}, {}
     inputs = {row["問いの番号"]: _display(row) for row in initial}
@@ -414,7 +435,7 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
             problem = "答えの入力の型が未確認"
         elif plan["状態"] == "不明":
             problem = plan["理由"]
-        elif replay is None:
+        elif replay is None and not q.get("証明の不足"):
             problem = "前の段で答えを検査して保存する入口が未接続"
         if problem:
             plan.update({"状態": "不明", "確かめ": "未", "理由": problem})
@@ -428,7 +449,10 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
 
         try:
             s10_inputs.validate_answer(q, submitted)
-            result = replay(plan, q, submitted, MappingProxyType(deepcopy(book)))
+            if q.get("証明の不足") and q["入力の型"] == "I7" and len(q["対象の記録"]) == 1:
+                result = _answer_manual_proof(q, submitted, book)
+            else:
+                result = replay(plan, q, submitted, MappingProxyType(deepcopy(book)))
         except ValueError as error:
             result = None
             plan["値"]["入力検査の理由"] = str(error)
@@ -1060,6 +1084,7 @@ def run_stage(
         book, questions, answers or {}, replay, now, initial, previous_result, repair, input_version, question_refs
     )
     measured.update(n for q in questions.values() for n in q["対象の記録"] if n in book)
+    measured.update(n for n, row in book.items() if row["状態"] == "手拾い")
     hold_questions = list(questions.values())
     hold_questions.extend(
         original for q in management_history if q["状態"] != "閉じた"

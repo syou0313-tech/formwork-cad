@@ -411,3 +411,20 @@ def test_review_answer_does_not_follow_a_different_finding_at_the_same_position(
     new_question, = changed["questions"]
     assert new_question["番号"] != question["番号"]
     assert new_question["指摘"]["行"] == "b"
+
+
+def test_manual_proof_question_records_quantity_and_only_accepts_a_matching_formula():
+    source = {**record("manual", state="手拾い"), "手": "4-2"}
+    answer = {
+        "数量": 6, "単位": "㎡", "根拠": {"図番": "D1", "計算式": "2*3"},
+        "手拾いの証明": {"場所": {"図番": "D1", "切り出し画像の参照": "crop-1", "通り": "X1"},
+                     "手": "4-2", "試した道": ["寸法がない", "別図がない", "手拾いで入力"]},
+    }
+    number = "Q-S10-proof-manual"
+    rejected = run([source], answers={number: {**answer, "数量": 7}})
+    assert number not in rejected["答えで閉じた問い"]
+    result = run([source], answers={number: answer})
+    assert number in result["答えで閉じた問い"]
+    row = next(r for r in result["値の記録"] if r["番号"] == "manual")
+    assert row["値"]["数量"] == 6
+    assert set(row["手拾いの証明"]) == {"場所", "手", "試した道", "問いと答え"}

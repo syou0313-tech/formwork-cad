@@ -635,7 +635,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
         )["items"][0]
         document = item["result"]["truth"]
         if document is None:
-            return {
+            result = {
                 "truth": None,
                 "records": item["records"],
                 "questions": item["questions"],
@@ -646,6 +646,11 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                     "割合": 0,
                 },
             }
+            for question in result["questions"]:
+                submitted = answers.get(question["番号"], {})
+                if question.get("打ち込む型") == s0.REPLACE_INPUT and submitted.get("選んだ") == "手拾いにする":
+                    s0.answer_hand_pick(result, question["番号"])["答えた人"] = submitted.get("答えた人", "人")
+            return result
         result = (
             _intake(document, content, None, None, answers, received=item)
             if answers
@@ -1061,8 +1066,7 @@ def _intake_file_answers(questions, submitted):
     for question in questions:
         number = question["番号"]
         if (question.get("打ち込む型") != s0.REPLACE_INPUT or question["状態"] != "開いている"
-                or not isinstance(answer := submitted.get(number), dict)
-                or not (answer.get("差し替え") or answer.get("ファイル"))):
+                or not isinstance(answer := submitted.get(number), dict)):
             continue
         try:
             s10_inputs.validate_answer({**question, "入力の型": s0.REPLACE_INPUT}, answer)
@@ -1076,13 +1080,16 @@ def _intake_receipts(result, intake):
     evidence = {row["番号"]: row for row in intake.get("records", ())}
     for q in intake.get("questions", ()):
         number = q["番号"]
-        proof = evidence.get(f"{number}-replacement")
+        proof = evidence.get(f"{number}-replacement") or next(
+            (row for row in evidence.values()
+             if row.get("問いの番号") == number and row["状態"] == "手拾い"), None,
+        )
         if q["状態"] != "閉じた" or not proof or not isinstance(q.get("答え"), dict):
             continue
-        answer = {**proof["値"], **q["答え"]}
+        answer = {**(proof["値"] if isinstance(proof["値"], dict) else {}), **q["答え"]}
         recorded = s0.complete_record(s10._record(
             f"S10-intake-answer-{number}", "10-2", q["対象"], answer, "確定",
-            "受付を通り直した差し替えの答え", source="人", refs=[proof["番号"]], question=number,
+            "受付で確かめた資料の扱いの答え", source="人", refs=[proof["番号"]], question=number,
         ))[0]
         result["records"].append(recorded)
         result["手ごとの記録"]["10-2"].append(recorded)
@@ -1121,6 +1128,8 @@ def run_stage(
     sha = hashlib.sha256(content).hexdigest()
     before = {}
     intake_replaced = False
+    provider_options = dict(transport=transport, replay=replay, mock=mock, ledger=ledger,
+                            model=model, output_tokens=output_tokens)
     for prior in STAGES[: STAGES.index(stage)]:
         path = out / f"{prior}.json"
         upstream_stopped = any(item["gate"]["門"] == gates.STOP for item in before.values())
@@ -1133,8 +1142,7 @@ def run_stage(
             before[prior] = {"records": [], "questions": [], "gate": {"門": gates.PROVISIONAL}, "実行待ち": True}
             continue
         if stage == "S10" and intake_replaced and stale:
-            recorded = RecordedAnswers(previous.get("質問の記録", ())) if previous else None
-            run_stage(prior, pdf, intake, out, transport=recorded, mock=mock)
+            run_stage(prior, pdf, intake, out, **provider_options)
             previous = read_json(path)
             stale = False
         if previous is None:
@@ -1146,7 +1154,7 @@ def run_stage(
             raise ValueError(f"{prior} の門が止まっています")
         if stage == "S10" and prior == "S0":
             if intake_answers := _intake_file_answers(previous["questions"], answers or {}):
-                run_stage("S0", pdf, intake, out, answers=intake_answers, mock=mock)
+                run_stage("S0", pdf, intake, out, answers=intake_answers, **provider_options)
                 previous = read_json(path)
             intake_replaced = any(row["番号"].endswith("-replacement") for row in previous["records"])
         before[prior] = previous
@@ -1212,7 +1220,8 @@ def run_stage(
         return measurement
     cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
     with PipelineAI(
-        provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger, source=sha
+        provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger,
+        source=hashlib.sha256(content).hexdigest()
     ) as ai:
         parts_path = out / f"{stage}-parts.json"
         if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
