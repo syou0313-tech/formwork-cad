@@ -129,7 +129,7 @@ def apply_question(before, plan, question, response, book, run, adapt, figures_f
         correction = record.get("差し替え") or {}
         for saved in correction.get("人への問い", ()):
             prior_responses[saved["段"]][saved["番号"]] = adapt(saved, correction["答え"])
-    history, changes, questions, removed = {}, {}, [], set()
+    history, changes, questions, removed, handoffs = {}, {}, [], set(), {}
     overrides = {n: r for n, r in book.items() if r.get("差し替え") or n in roots}
     first = min(origins, key=lambda name: int(name[1:]))
     newly_ready = False
@@ -155,6 +155,11 @@ def apply_question(before, plan, question, response, book, run, adapt, figures_f
                 removed.update(missing)
                 scope.update(scoped_new)
                 to_check -= missing
+                if scoped_new:
+                    handoffs[stage] = {
+                        key: [r["番号"] for r in items if isinstance(r, dict) and r.get("番号") in scoped_new]
+                        for key, items in result.items() if key != "records" and isinstance(items, list)
+                    }
             updates = {n: row for n, row in computed.items() if n in scope}
             questions.extend(_answer_questions(result.get("questions", ()), scope, roots, updates, submitted))
             known = {row["番号"] for row in updates.values()}
@@ -172,4 +177,5 @@ def apply_question(before, plan, question, response, book, run, adapt, figures_f
                     and n not in saved.get("図の土台", {}).get("渡す図", {}) for n in figures
                 )
         history[stage] = active
-    return {"records": list(changes.values()), "questions": questions, "除いた記録": sorted(removed)}
+    return {"records": list(changes.values()), "questions": questions, "除いた記録": sorted(removed),
+            "追加の引き渡し": handoffs}

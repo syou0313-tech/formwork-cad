@@ -107,7 +107,7 @@ def _candidate_numbers(before):
 
 def saved_questions(path, fingerprint, selected, reader):
     fields = ("帳票の付録", "帳票の段別測定", "人の答え", "原本の指紋", "gate", "審査に渡した表",
-              "数量への記録の番号", "除いた記録", "棚")
+              "数量への記録の番号", "除いた記録", "追加の引き渡し", "棚")
     with (
         path.open("rb") as stream,
         mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as raw,
@@ -142,7 +142,9 @@ def saved_questions(path, fingerprint, selected, reader):
                 rows[number]["値"] = ({"行き先": value["行き先"]}
                                        if isinstance(value, dict) and "行き先" in value else {})
         seen = set()
-        pending = list(selected | {n for n, row in rows.items() if row["状態"] == "手拾い"})
+        additions = {n for columns in saved.get("追加の引き渡し", {}).values() for values in columns.values()
+                     for n in values}
+        pending = list(selected | additions | {n for n, row in rows.items() if row["状態"] == "手拾い"})
         while pending:
             number = pending.pop()
             if number in seen or number not in locations:

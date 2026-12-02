@@ -15,7 +15,7 @@ from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI, review_
 def report_handoff(result):
     """S11 が読む欄を一度だけ保存する。S10 の値・問いの番号・回答は保持する。"""
     fields = ("原本の指紋", "gate", "値の記録", "人の答え", "数量への記録の番号", "除いた記録",
-              "帳票の付録", "帳票の段別測定", "審査に渡した表", "棚")
+              "帳票の付録", "帳票の段別測定", "審査に渡した表", "棚", "追加の引き渡し")
     output = {key: result[key] for key in fields if key in result}
     visible = ("番号", "状態", "頁", "理由", "対象", "入力の型", "答え", "件数")
     def compact(question):

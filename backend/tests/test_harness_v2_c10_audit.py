@@ -578,6 +578,7 @@ def test_foundation_answer_releases_its_drawing_and_preserves_independent_saved_
     current = {row["番号"]: row for row in result["値の記録"]}
     assert "old" not in current and current["new"] == added
     assert current["other"] == unrelated
+    assert result["追加の引き渡し"]["S6"]["床"] == ["new"]
     pipeline.run_stage("S10", *args)
     assert pipeline.read_json(tmp_path / "S10.json")["値の記録"] == result["値の記録"]
 

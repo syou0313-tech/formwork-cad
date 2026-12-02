@@ -503,6 +503,21 @@ def _drawing_titles(earlier, current):
     return {page: next(iter(numbers.items())) for page, numbers in by_page.items() if len(numbers) == 1}
 
 
+def _accepted_member_handoff(stage, upstream, question_result, current, removed):
+    additions = question_result.get("追加の引き渡し", {}).get(stage, {})
+    if not additions and not removed:
+        return upstream
+    keys = s10_stage.VALUE_KEYS[stage]
+    result = dict(upstream)
+    for key in keys:
+        if key not in upstream and not additions.get(key):
+            continue
+        rows = {row["番号"]: row for row in upstream.get(key, ()) if row.get("番号") not in removed}
+        rows.update((n, current[n]) for n in additions.get(key, ()) if n in current)
+        result[key] = list(rows.values())
+    return result
+
+
 def _earlier_measurements(results):
     records, summaries = {}, {}
     for result in results:
@@ -889,6 +904,14 @@ def run_stage(
         for r in stage.get("records", ())
         if r.get("状態") == "手拾い" and r["番号"] not in current and r["番号"] not in removed
     )
+    support_result = _accepted_member_handoff("S5", support_result, question_result, current, removed)
+    shape_result = _accepted_member_handoff("S6", shape_result, question_result, current, removed)
+    height_result = _accepted_member_handoff("S7", height_result, question_result, current, removed)
+    if removed:
+        match_result = {**match_result, "部材の突き合わせ": [
+            row for row in match_result.get("部材の突き合わせ", ())
+            if row.get("番号") not in removed and _value(row).get("部材の番号") not in removed
+        ]}
     active, aliases = _member_sources(
         support_result, shape_result, height_result, match_result, current, missing
     )

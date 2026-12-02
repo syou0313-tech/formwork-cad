@@ -798,3 +798,17 @@ def test_report_uses_drawing_title_number_without_overwriting_the_page_reference
     assert details["G2"].value == "D-123"
     assert result["数量"][0]["根拠の位置"]["頁"] == "source#p3"
     assert title["番号"] in result["数量"][0]["頼った値"]
+
+
+def test_report_reads_new_native_member_rows_after_an_upstream_answer():
+    old, added = member("old"), member("new")
+    for item in (old, added):
+        item["頼った値"] = []
+    saved = {
+        "値の記録": [added], "数量への記録の番号": ["new"], "除いた記録": ["old"],
+        "追加の引き渡し": {"S6": {"支え": ["new"]}},
+    }
+    result, _ = run(old, current=[added], previous=saved)
+    amount, = result["数量"]
+    assert amount["値"]["部材の記録"] == "new"
+    assert amount["値"]["㎡"] == 6.0

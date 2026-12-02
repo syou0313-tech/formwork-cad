@@ -614,6 +614,11 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
             "元の候補": q.get("候補", []), "元の問いの番号": value["元の問いの番号"],
             "差し替えた値": {n: book[n] for n in changes}, "閉じた問い": sorted(resolved),
             "追加した記録": sorted(added), "除いた記録": sorted(removed),
+            "追加の引き渡し": {
+                stage: {key: [n for n in numbers if n in added] for key, numbers in columns.items()
+                        if key in VALUE_KEYS.get(stage, ())}
+                for stage, columns in result.get("追加の引き渡し", {}).items()
+            },
             "残った問い": new_questions, "計画の記録": plan["番号"],
         }
     questions.update((n, q) for n, q in management.items() if q["状態"] in OPEN)
@@ -1137,6 +1142,11 @@ def run_stage(
     measured.intersection_update(book)
     removed = {n for receipt in answer_records.values() for n in receipt.get("除いた記録", ()) if n not in book}
     measured.update(n for receipt in answer_records.values() for n in receipt.get("追加した記録", ()) if n in book)
+    handoffs = defaultdict(lambda: defaultdict(list))
+    for receipt in answer_records.values():
+        for stage, columns in receipt.get("追加の引き渡し", {}).items():
+            for key, numbers in columns.items():
+                handoffs[stage][key].extend(n for n in numbers if n in book)
     measured.update(n for q in questions.values() for n in q["対象の記録"] if n in book)
     measured.update(n for n, row in book.items() if row["状態"] == "手拾い")
     hold_questions = list(questions.values())
@@ -1382,6 +1392,8 @@ def run_stage(
         "図の保留": holds,
         "戻す手": routes,
         "除いた記録": sorted(removed),
+        "追加の引き渡し": {stage: {key: list(dict.fromkeys(numbers)) for key, numbers in columns.items()}
+                     for stage, columns in handoffs.items()},
         "帳票の付録": {
             **check_result.get("帳票の付録", {}),
             "人への質問": {
