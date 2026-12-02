@@ -11,21 +11,23 @@ def shelf(number, first, destination=s0_intake.SHELF_UNDECIDED, *, later=None, s
 
 def test_shelf_routes_missing_and_deferred_items_without_erasing_origin():
     rows = [shelf("s1", 10, "数量に使った（7-2・部材A）"),
-            shelf("s2", 10, "決まりに使った（D23）"),
+            shelf("s2", 10, "決まりに使った（D23）", 使用先の記録=["rule"]),
             shelf("s3", 10, "関係しない（配筋の印）"),
             shelf("s4", 10, "参考として残した（他の図の値）"),
             shelf("s5", 10),
             shelf("s6", 10, "後回し（読み直し待ち）")]
-    result = s8_shelves.classify_shelves(rows)
+    rule = {**reading("rule", "4-2", 10), "頼った値": ["s2"]}
+    result = s8_shelves.classify_shelves(rows, source_records=[rule])
+    assert result["records"][1]["値"]["決まりの使用先"] == [{"手": "4-2", "記録番号": "rule"}]
     assert result["counts"] == {
-        "数量に使った": 1, "決まりに使った": 1, "関係しない": 1, "参考として残した": 3,
+        "数量に使った": 0, "決まりに使った": 1, "関係しない": 1,
+        "参考として残した": 1, "後回し": 3,
     }
-    assert [r["値"]["参考の理由"] for r in result["records"][-3:]] == [
-        "他の図の値", "行き先が決まらない", "行き先が決まらない",
-    ]
+    assert [r["値"]["参考の理由"] for r in result["records"][-3:]] == ["他の図の値", None, None]
+    assert result["records"][-1]["値"]["保留の理由"] == "読み直し待ち"
     assert result["records"][-1]["仮置き"]["前の行き先"] == "後回し（読み直し待ち）"
     assert rows[4]["仮置き"]["行き先"] == s0_intake.SHELF_UNDECIDED
-    assert result["records"][0]["状態"] == "確定"
+    assert result["records"][0]["状態"] == "仮"
 
 
 def test_shelf_comparison_handles_existing_summary_shapes_and_uses_i6():
@@ -121,10 +123,10 @@ def test_support_shelf_summary_compares_only_the_read_fields():
 
 def test_shape_shelf_summary_resolves_the_actual_hand_and_member():
     first = {"図": "fig", "符号": "T1", "幅_mm": 300, "厚さ_mm": 180}
-    member = reading("shape", "6-7", 300)
+    member = {**reading("shape", "6-7", 300), "頼った値": ["same"]}
     inputs = [
         shelf("same", first, "数量に使った（S6）", step="S6 6-10",
-              later=[{"記録": "shape", "幅_mm": 300}]),
+              later=[{"記録": "shape", "幅_mm": 300}], 使用先の記録=["shape"]),
         shelf("changed", first, step="6-10", later=[{"記録": "shape", "幅_mm": 280}]),
         shelf("empty", first, step="6-10", later=[]),
     ]
@@ -138,12 +140,13 @@ def test_shape_shelf_summary_resolves_the_actual_hand_and_member():
     assert len(result["questions"]) == 1
 
 
-def test_unresolved_shelf_member_remains_reference_with_original_number():
+def test_unresolved_shelf_member_is_held_with_original_number():
     row = shelf("s", {"幅_mm": 300}, "数量に使った（S6）", step="6-10",
                 later=[{"記録": "missing", "幅_mm": 300}])
     result = s8_shelves.classify_shelves([row])
-    assert result["counts"]["参考として残した"] == 1
-    assert result["records"][0]["値"]["参考の理由"] == "数量に使った手と部材を確認できない"
+    assert result["counts"]["参考として残した"] == 0
+    assert result["counts"]["後回し"] == 1
+    assert result["records"][0]["値"]["保留の理由"] == "数量に使った手と部材を確認できない"
     assert result["records"][0]["頼った値"] == ["s", "missing"]
 
 
@@ -222,3 +225,43 @@ def test_saved_wall_end_and_original_column_face_are_compared_before_clipping():
     assert joint["頼った値"] == ["column", "wall-raw", "wall", "column-shape"]
     assert joint["値"]["食い違い"] is True
     assert len(result["questions"]) == 1
+
+
+def test_claimed_shelf_use_needs_both_a_confirmed_consumer_and_its_reference():
+    first = {"幅_mm": 300}
+    original = shelf("s", first, "数量に使った（S6）", step="6-7",
+                     later=[{"記録": "member", **first}], 使用先の記録=["member"])
+    member = reading("member", "6-7", 300)
+    for candidate in (member, {**member, "状態": "仮", "頼った値": ["s"]}):
+        checked, = s8_shelves.classify_shelves([original], source_records=[candidate])["records"]
+        assert checked["値"]["行き先"] == "後回し"
+        assert "数量の使用先" not in checked["値"]
+
+
+def test_partial_height_edge_resolves_original_floor_face():
+    original = {"辺": [[0, 0], [10, 0]], "面の番号": "side", "接する物": "小口"}
+    floor = {**reading("floor", "6-5", 100, contacts=[original]), "対象": "床の範囲"}
+    height = {**reading("height", "7-2", 100), "対象": "区画の床の高さ",
+              "値": {"区画": "floor"}, "頼った値": ["floor"]}
+    partial = {**original, "辺": [[2, 0], [4, 0]], "面の番号": None}
+    edge = {**reading("edge", "7-4", 100, contacts=[partial]), "対象": "床の辺の高さ",
+            "値": {"両側の区画": ["height"]}}
+    cases = s8_shelves.compare_readings([floor, edge], source_records=[height])["records"]
+    duplicate, = [r for r in cases if r["対象"] == "二重に拾った面"]
+    assert duplicate["値"]["面の番号"] == "side"
+    assert set(duplicate["頼った値"]) == {"floor", "edge", "height"}
+
+
+def test_drawing_line_and_text_have_equal_strength_when_position_is_known():
+    line = reading("line", "5-3", 100, source="線", strength=None)
+    text = reading("text", "6-2", 120, strength=None)
+    result = s8_shelves.compare_readings([line, text])
+    assert result["records"][0]["値"]["採った番号"] == []
+    assert result["questions"][0]["入力の型"] == "I6"
+
+
+def test_one_hand_does_not_mark_a_provisional_source_confirmed():
+    observation = reading("held", "6-2", 100, state="仮")
+    checked, = s8_shelves.compare_readings([observation])["records"]
+    assert checked["状態"] == "仮"
+    assert checked["頼った値"] == ["held"]

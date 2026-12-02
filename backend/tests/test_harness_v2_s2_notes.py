@@ -147,3 +147,27 @@ def test_audit_01_single_leader_face_is_verified_and_persists_with_the_answer():
     record, = output["records"]
     assert record["値"]["採用した面の番号"] == "plan-face-1"
     assert output["確定した辞書"][0]["採用した面の番号"] == "plan-face-1"
+
+
+def test_audit_unlabeled_note_needs_a_face_specific_scope():
+    face = {"面の番号": "face", "図": "plan", "部材の符号": "G1",
+            "面の線_紙pt": [[10, 20], [20, 20]]}
+    source = {"番号": "note-generic", "頁": "p1", "原文": "天端を120 mm下げる", "図": "plan",
+              "照合寸法_mm": [120], "適用の候補": [face]}
+    answer = {"決まり": [{"種類": "高さの既定", "中身": {"対象": "天端", "値": "120", "単位": "mm"},
+                           "範囲": "この頁", "原文": source["原文"], "読み方の候補": []}]}
+    assert notes._note_check(source, answer) == "注記の対象が引出線の指す面と合わない"
+
+
+def test_audit_face_rule_is_used_only_at_the_original_edge():
+    from shapely.geometry import LineString
+    from src.services.harness_v2.s6_stage import _confirmed_ground_note
+
+    face = {"面の番号": "f1", "図": "plan", "部材の符号": "G1", "面の線_紙pt": [[0, 0], [20, 0]]}
+    note = {"状態": "確定", "種類": "注記", "言い回し": "G1は地山打ち", "採用した面": face,
+            "適用図": ["plan"], "根拠の記録": "note-1"}
+    job = {"図": "plan"}
+    transfer = lambda p: (p[0] * 10, p[1] * 10)
+    assert _confirmed_ground_note([note], job, {"符号": "G1"}, LineString([(50, 0), (150, 0)]), transfer)["記録"] == "note-1"
+    assert _confirmed_ground_note([note], job, {"符号": "G1"}, LineString([(50, 10), (150, 10)]), transfer) is None
+    assert _confirmed_ground_note([note], job, {"符号": "G2"}, LineString([(50, 0), (150, 0)]), transfer) is None

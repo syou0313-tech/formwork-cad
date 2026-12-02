@@ -413,7 +413,7 @@ def _apply_meaning_answers(result, answers):
             adopted = {}
             if (selected == notes.ACCEPT_MEANING and len(faces) == 1
                     and (face_number := faces[0].get("面の番号"))):
-                adopted["採用した面の番号"] = face_number
+                adopted.update({"採用した面の番号": face_number, "採用した面": dict(faces[0])})
             confirmed = {"種類": kind, "言い回し": key, "意味": value, "状態": "確定",
                          "根拠の記録": record["番号"], "確認した人": who, "適用図": q.get("図", []), **adopted}
             result.setdefault("確定した辞書", []).append(confirmed)
@@ -521,12 +521,12 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                 item = read_figure(rescale["figure"], label, roles.get(number, {}), "縮尺を確かめた後")
                 ai_grid_attempts += item["grids"].get("summary", {}).get("AI に聞いた回数", 0)
             if comparison := rescale.get("棚"):
-                records.append(grid.record(
+                records.append({**grid.record(
                     f"{number}-shelf-2-4b", f"図 {number} の縮尺と棚の最初の読み", comparison,
                     "確定" if rescale["結果"] == "決まった" else "不明", "線+文字",
                     ["D16", "D63", "D67"], comparison["理由"], label,
                     depends=[comparison["棚"], f"{number}-scale-2-4b"], question=rescale.get("問い"),
-                ))
+                ), "手": "2-4b"})
             if rescale.get("問い"):
                 item["縮尺の問い"] = rescale["問い"]
             all_items.append(item)

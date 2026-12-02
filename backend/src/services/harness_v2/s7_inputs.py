@@ -13,11 +13,15 @@ class NumericAnswers:
         self.previous = previous
         self.changed = []
 
+    @staticmethod
+    def number(seed, record):
+        return f"{seed}-{sha256(record.encode()).hexdigest()[:16]}"
+
     def apply(self, row, question, replace_values):
         if not question or question["入力の型"] != "I1":
             return row, question, None
         seed = question["番号"]
-        number = f"{seed}-{sha256(row['番号'].encode()).hexdigest()[:16]}"
+        number = self.number(seed, row["番号"])
         question.update({"番号": number, "見せる図": row["根拠の位置"]})
         if row["問いの番号"] == seed:
             row["問いの番号"] = number

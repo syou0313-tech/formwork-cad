@@ -139,3 +139,26 @@ def test_19_uses_a_confirmed_dictionary_row_and_holds_a_conflict():
     rows, questions, _, checks = stage._door_ledger(table, marks, [measured_wall()], meanings, None, {})
     assert checks == [True] and len(questions) == 1
     assert rows[0]["状態"] == "仮" and questions[0]["状態"] == "開いている"
+
+
+def test_raw_door_opening_boundary_references_both_jambs_and_wall():
+    job = {**plan_joinery("AD3"), "番号": "plan-ground"}
+    job["原文"][0] = mark("AD3", 100, 10)
+    job["寸法の根拠"][0]["端_mm"] = [(500, 100), (1500, 100)]
+    wall = measured_wall()
+    wall["値"].update({"上に接する部材": "beam", "上端_mm": 2450, "下に接する部材": "floor",
+                      "面の線_mm": [[[0, 0], [3000, 0]], [[0, 200], [3000, 200]]]})
+    wall["頼った値"].extend(("beam", "floor"))
+    marks = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
+    mark_info, = marks
+    assert mark_info["壁の端からの距離_mm"] == 500
+    contour = mark_info["開口輪郭の根拠"]
+    assert contour["壁"] == wall["番号"] and contour["図"] == job["図"]
+    assert contour["輪郭_mm"] == [[500, 0], [1500, 0], [1500, 2450], [500, 2450]]
+    assert set(contour["原線"]) == {4, 5}
+    record, = stage._opening_outline_records(marks)
+    assert record["番号"] == contour["記録"]
+    assert {"beam", "floor", "wall", "plan-width"} <= set(record["頼った値"])
+    job["線"] = [item for item in job["線"] if item[0] != 5]
+    incomplete, = stage._raw_opening_marks({"plan": job}, [], [wall], opening_symbol=())
+    assert incomplete.get("開口輪郭の根拠") is None

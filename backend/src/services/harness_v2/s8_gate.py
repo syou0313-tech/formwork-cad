@@ -6,7 +6,7 @@ from math import isfinite
 
 from . import ai_roles, gates
 from .s8_matching import question, record
-from .s8_shelves import REFERENCE
+from .s8_shelves import HELD, REFERENCE, SHELF_ROUTES
 
 REFERENCE_MAX_RATIO = 0.20
 CHECKED_STEPS = ("8-1", "8-2", "8-2b", "8-2c", "8-3", "8-4")
@@ -14,22 +14,84 @@ _REFERENCE_REVIEW_NOTE = "参考の見直しをしていない"
 _OPEN_QUESTION_STATES = ("開いている", "直す待ち", "人の確認待ち")
 
 
-def measure_references(shelf_rows, *, reference_max_ratio=REFERENCE_MAX_RATIO):
+def _reason(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _valid_uses(uses, refs, *, quantity):
+    if not isinstance(uses, list) or not uses:
+        return False
+    for use in uses:
+        if not isinstance(use, dict) or not _reason(use.get("手")):
+            return False
+        member = use.get("部材の番号")
+        record_number = use.get("記録番号", member if quantity else None)
+        if not _reason(record_number) or record_number not in refs:
+            return False
+        if quantity and (not _reason(member) or member not in refs):
+            return False
+    return True
+
+
+def measure_references(shelf_rows, *, reference_max_ratio=REFERENCE_MAX_RATIO, include_held=False):
     """8-2d。2-11c の対象外を分母からも外し、参考と理由を保持する。"""
     if not isfinite(reference_max_ratio) or not 0 <= reference_max_ratio <= 1:
         raise ValueError("参考の割合の上限には 0 から 1 までを指定する")
     rows = list(shelf_rows)
-    eligible = [row for row in rows if row["値"]["行き先"] != "関係しない"]
-    references = [row for row in eligible if row["値"]["行き先"] == REFERENCE]
-    no_reason = [row["番号"] for row in references if not (row["値"].get("参考の理由") or "").strip()]
-    ratio = len(references) / len(eligible) if eligible else None
+    counts, reference_reasons, hold_reasons = Counter(), Counter(), Counter()
+    references, no_reason, bad_shape = [], [], []
+    seen = set()
+    for row in rows:
+        value = row.get("値") if isinstance(row.get("値"), dict) else {}
+        origin, route = value.get("棚の記録"), value.get("行き先")
+        refs = row.get("頼った値")
+        refs_valid = isinstance(refs, (list, tuple))
+        valid = (isinstance(origin, str) and refs_valid and origin in refs and origin not in seen
+                 and route in (*SHELF_ROUTES, HELD))
+        if route == REFERENCE:
+            if reason := _reason(value.get("参考の理由")):
+                reference_reasons[reason] += 1
+                references.append(row)
+            else:
+                reference_reasons["理由が無い"] += 1
+                no_reason.append(row["番号"])
+        if route == HELD:
+            reason = _reason(value.get("保留の理由"))
+            hold_reasons[reason or "理由が無い"] += 1
+            if include_held and reason:
+                reference_reasons[reason] += 1
+                references.append({**row, "値": {**value, "参考の理由": reason}})
+            valid = valid and row["状態"] == "仮" and bool(reason)
+            if "確認した利用先" in value:
+                valid = valid and _valid_uses(value["確認した利用先"], refs, quantity=True)
+        elif route in SHELF_ROUTES[:2]:
+            quantity = route == "数量に使った"
+            key = "数量の使用先" if quantity else "決まりの使用先"
+            valid = valid and row["状態"] == "確定" and _valid_uses(value.get(key), refs, quantity=quantity)
+        if not valid:
+            bad_shape.append(row["番号"])
+        if isinstance(origin, str):
+            seen.add(origin)
+        if route in (*SHELF_ROUTES, HELD):
+            counts[route] += 1
+    eligible = len(rows) - counts["関係しない"]
+    reference_count = counts[REFERENCE] + (counts[HELD] if include_held else 0)
+    ratio = reference_count / eligible if eligible else None
     over = ratio is not None and ratio > reference_max_ratio
-    result = {"対象件数": len(eligible), "参考の件数": len(references), "割合": ratio,
-              "比較": f"{len(references)}/{len(eligible)}", "上限": reference_max_ratio,
-              "上限超過": over, "理由が無い": no_reason, "参考の一覧": references}
-    why = "参考の上限を超えた" if over else "参考の件数と理由を数えた"
-    return record("S8-reference", "8-2d", "棚の参考の割合", result, "仮" if over or no_reason else "確定",
-                  why, rows, rules=("D68", "D69"), check="通らない" if over or no_reason else "通った")
+    result = {"棚の総数": len(rows), "対象件数": eligible, "参考の件数": reference_count, "割合": ratio,
+              "保留の件数": counts[HELD], "利用済みの件数": sum(counts[k] for k in SHELF_ROUTES[:2]),
+              "関係しない件数": counts["関係しない"], "行き先別の件数": dict(counts),
+              "参考の理由別の件数": dict(reference_reasons), "保留の理由別の件数": dict(hold_reasons),
+              "比較": f"{reference_count}/{eligible}", "上限": reference_max_ratio,
+              "上限超過": over, "理由が無い": no_reason, "形が合わない": bad_shape, "参考の一覧": references}
+    if no_reason or bad_shape:
+        state, why = "不明", "棚の行き先か理由の記録を引き渡せない"
+    elif over:
+        state, why = "仮", "参考の上限を超えた"
+    else:
+        state, why = "確定", "棚の行き先別の数と理由を数えた"
+    return record("S8-reference", "8-2d", "棚の参考の割合", result, state, why, rows,
+                  rules=("D68", "D69", "D71"), check="通った" if state == "確定" else "通らない")
 
 
 def review_request(table, gate, facts, *, reference=None):
@@ -137,7 +199,11 @@ def _measure(rows, open_ids, inventory=None):
         missing, total = orphan_ids, count
     else:
         expected = {row["番号"] for row in inventory}
-        covered = {number for row in rows if row["番号"] not in orphan_ids for number in row["頼った値"]}
+        if rows and rows[0]["手"] == "8-2b":
+            covered = {row["値"].get("棚の記録") for row in rows if isinstance(row.get("値"), dict)
+                       and isinstance(row["値"].get("棚の記録"), str)}
+        else:
+            covered = {number for row in rows if row["番号"] not in orphan_ids for number in row["頼った値"]}
         other_orphans = {row["番号"] for row in orphaned if not expected.intersection(row["頼った値"])}
         missing = (expected - covered) | other_orphans
         total = len(expected) + len(other_orphans)
@@ -152,7 +218,7 @@ def _ratio(count, total):
 
 
 def exit_gate(checks, *, expected=None, questions=(), reference=None, review=None, members=None,
-              unconnected=(), verified_upstream=(),
+              unconnected=(), verified_upstream=(), manual=(),
               min_ratio=gates.EXIT_MIN_RATIO, max_open=gates.EXIT_MAX_OPEN):
     """8-門。引き渡した値の漏れ、確定率、仮・問い・手拾いを独立に数える。
 
@@ -205,9 +271,11 @@ def exit_gate(checks, *, expected=None, questions=(), reference=None, review=Non
     if reference:
         data = reference["値"]
         if data["上限超過"]:
-            upstream["参考が上限を超え、棚から次の手に渡す仕分けに穴がある"] = data["参考の件数"]
+            pending["棚の参考が上限を超えた"] = data["参考の件数"]
         if data["理由が無い"]:
             upstream["理由が無く、棚の仕分けを引き渡せない"] = len(data["理由が無い"])
+        if data["形が合わない"]:
+            upstream["棚の行き先の記録の形が正しくない"] = len(data["形が合わない"])
 
     proofs = []
     for row in [*verified_upstream, *review_records]:
@@ -227,7 +295,13 @@ def exit_gate(checks, *, expected=None, questions=(), reference=None, review=Non
     # 仮・手拾いに付いた問いは開いた件数にも表示し、上限の比較では同じ案件内の問題を一度だけ数える。
     unresolved = [row for row in issues if row["状態"] in ("仮", "手拾い")]
     same_issue = {row["問いの番号"] for row in unresolved if row.get("問いの番号") in open_ids}
-    count_open = len(unresolved) + len(open_ids - same_issue)
+    manual_ids = {row["番号"] for row in manual}
+    manual_already_counted = {number for row in unresolved if row["状態"] == "手拾い"
+                              for number in (row["番号"], *row["頼った値"])} & manual_ids
+    standalone_manual = manual_ids - manual_already_counted
+    same_issue.update(row["問いの番号"] for row in manual
+                      if row["番号"] in standalone_manual and row.get("問いの番号") in open_ids)
+    count_open = len(unresolved) + len(open_ids - same_issue) + len(standalone_manual)
     if open_ids:
         pending["人への問いが開いている"] = len(open_ids)
     if count_open > max_open:
@@ -235,7 +309,7 @@ def exit_gate(checks, *, expected=None, questions=(), reference=None, review=Non
     value = {**gates.outcome(upstream, pending), "黙って落ちる物": accounted, "漏れの件数": missing,
              "決まった割合": decided, "決まった割合の下限": min_ratio, "手ごとの数": measures,
              "部材の突き合わせ": member_measure,
-             "仮": states["仮"], "不明": states["不明"], "手拾い": states["手拾い"],
+             "仮": states["仮"], "不明": states["不明"], "手拾い": states["手拾い"] + len(standalone_manual),
              "人に聞く": len(open_ids), "開いた件数": count_open, "開いた件数の上限": max_open,
              "審査の結果": review["summary"]["番号"] if review else None}
     management = gates.management_question("Q-S8-gate", "S8", "突き合わせ", value)

@@ -123,6 +123,7 @@ def _record(source, step, value, state, reason, trace=None, question=None):
                       ai_answer=(trace or {}).get("答え"), bbox_pt=source.get("範囲_紙pt"))
     if trace:
         rec["AI の試行"] = trace["試行"]
+    rec["手"] = step
     return rec
 
 
@@ -275,7 +276,8 @@ def _note_check(source: dict[str, Any], answer: dict[str, Any]) -> str | None:
         if face:
             codes = {code for part in (content["対象"], row["範囲"])
                      for code in re.findall(r"[A-Z]+\d+[A-Z\d-]*", _literal(part))}
-            if codes and codes != {face["部材の符号"]}:
+            points_to_face = _literal(row["範囲"]) in ("この面", "引出線の指す面")
+            if (codes and codes != {face["部材の符号"]}) or (not codes and not points_to_face):
                 return "注記の対象が引出線の指す面と合わない"
         unit, value = content["単位"], content["値"]
         token = _NUMBERS.fullmatch(value)

@@ -113,7 +113,7 @@ def check_line_destinations(pairs, claims, *, open_questions=()):
         found = [_line_destination(claim, known) for claim in assigned]
         routes = set(found)
         justified = bool(key[0] and observed and len(routes) == 1 and None not in routes)
-        value = {k: item["値"].get(k) for k in ("図", "線の対", "線種", "線の区間")}
+        value = {k: item["値"].get(k) for k in ("図", "線の対", "線種", "線の区間", "棟", "階識別子", "床の階")}
         if "原線" in item["値"]:
             value["原線"] = item["値"]["原線"]
         value["行き先の候補"] = {row["番号"]: row["値"] for row in assigned}

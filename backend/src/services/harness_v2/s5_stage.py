@@ -1307,6 +1307,7 @@ def _shelves(shelves, rows, dimensions, answers):
         values = [{"記録": r["番号"], **{k: r["値"].get(k) for k in keys}} for r in matches]
         number = f"{row['番号']}-check-S5"
         q = None
+        selected = None
         reason = "棚とこの手の読みを照合した" if agreed else "棚の読みと現在の支えを一つに結べない"
         if not agreed:
             q = question(
@@ -1330,6 +1331,7 @@ def _shelves(shelves, rows, dimensions, answers):
             if selected:
                 q.update({"状態": "閉じた", "答え": submitted})
                 agreed = True
+                different = location["頁"] != selected["根拠の位置"]["頁"]
                 reason = "人が棚の値と原図の支えを照合した"
                 selected["差し替え"] = {"前の値": first, "時刻": schedules._now()}
                 selected["問いの番号"] = q["番号"]
@@ -1349,6 +1351,14 @@ def _shelves(shelves, rows, dimensions, answers):
             "行き先": "決まりに使った（D67）" if agreed and different
             else "参考として残した（同じ資料）" if agreed else "後回し（支えと照合）",
         }
+        rejected = selected is not None and selected not in matched
+        if selected is not None:
+            checked["人の確認"] = q["番号"]
+            checked["確認した記録"] = selected["番号"]
+        if rejected:
+            checked["行き先"] = "参考として残した（人が原図の支えを確かめ、棚の値を採らなかった）"
+        elif agreed and different:
+            checked["使用先の記録"] = [number]
         amended.append({**row, "仮置き": checked})
         records.append(
             record(
@@ -1365,6 +1375,7 @@ def _shelves(shelves, rows, dimensions, answers):
                 decisions=("D16", "D67"),
             )
         )
+        records[-1]["手"] = "5-3"
     return amended, records, questions
 
 

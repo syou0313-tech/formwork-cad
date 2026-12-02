@@ -1157,13 +1157,15 @@ def test_run_document_defers_instead_of_asking_and_shelves_what_it_did_not_use(t
 def test_shelf_keeps_the_unused_note_of_a_decided_figure_with_its_position():
     """監査 T-V2-S0c-A 17: 縮尺が決まった図でも、縮尺の表記と寸法の数字でない文字（注記）は棚に置き、棚から引ける"""
     figure = {"number": "S0-x-p1-f1", "bbox_pt": [0, 0, 100, 100], "state": "確定", "数量に使う": True,
-              "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}],
+              "own_notes": [{"text": "1/100", "mm_per_pt": 35.3}], "mm_per_pt": 10,
               "data": {"texts": [{"text": "1/100", "bbox_mm": [1, 1, 2, 2]}, {"text": "3,600", "bbox_mm": [3, 3, 4, 4]},
                                  {"text": "スラブ厚さ150", "bbox_mm": [10, 20, 30, 25]}]}}
     page = {"page": 1, "figures": [figure], "blocks": []}
     items = s0.shelf_items(page, "a.pdf#p1")
     assert len(items) == 1 and items[0]["番号"] == "S0-x-p1-f1-shelf-texts" and figure["棚"] == items[0]["番号"]
-    assert items[0]["仮置き"]["最初の読み"]["文字"] == [{"文字": "スラブ厚さ150", "bbox_mm": [10, 20, 30, 25], "並び": 2}]
+    assert items[0]["仮置き"]["最初の読み"]["文字"] == [
+        {"文字": "スラブ厚さ150", "bbox_mm": [10, 20, 30, 25], "bbox_紙pt": [1, 2, 3, 2.5], "並び": 2},
+    ]
     assert items[0]["仮置き"]["行き先"] == s0.SHELF_UNDECIDED
     check = s0.shelf_check([page])
     assert (check["使った"], check["棚"], check["確定の図の文字"], check["文字を使った"], check["文字を棚に置いた"]) == (1, 0, 3, 2, 1)

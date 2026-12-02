@@ -110,6 +110,8 @@ def group_questions(questions):
         saved["受ける形"].update(q["受ける形"])
         if "対象ごとの候補" in q:
             saved["対象ごとの候補"].update(q["対象ごとの候補"])
+        if "行ごとの根拠の位置" in q:
+            saved.setdefault("行ごとの根拠の位置", {}).update(q["行ごとの根拠の位置"])
     return list(grouped.values())
 
 

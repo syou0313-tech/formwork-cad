@@ -87,13 +87,17 @@ def test_review_only_stops_on_proven_conflicts_and_groups_human_confirmation():
     assert result_gate["値"]["門"] == "進めない"
 
 
-def test_review_without_a_number_or_a_known_row_is_preserved_but_requests_no_action():
+def test_unknown_review_row_is_sent_for_confirmation_with_the_table():
     request = gate.review_request({"梁": [member()]})
     reply = {"ありえない": [{"行": "未登録の行", "数字": "なし", "合わない相手": "原図", "理由": "感想"}]}
     result = gate.accept_review(request, reply)
-    assert result["questions"] == []
-    assert result["記録"]["値"]["指摘"][0]["確かめ"] == "根拠なし"
-    assert gate.exit_gate([member()], [edge()], reviews=[result["記録"]])["値"]["門"] == "進める"
+    question, = result["questions"]
+    assert question["送信した表"] == request.shown["表"]
+    assert question["指摘"] == reply["ありえない"]
+    assert result["記録"]["値"]["指摘"][0]["確かめ"] == "未"
+    result_gate = gate.exit_gate([member()], [edge()], reviews=[result["記録"]],
+                                 questions=result["questions"], max_open=0)
+    assert result_gate["値"]["門"] == "仮で進める"
 
 
 def test_bad_review_answer_has_a_single_shape_retry_then_asks_a_human():
@@ -136,11 +140,14 @@ def test_audit_20_gate_counts_unresolved_columns_independently_of_beam_depth():
 
 
 def test_audit_21_nonnumeric_review_of_known_row_requests_source_confirmation():
-    request = gate.review_request({"梁": [member()], "床": []})
+    beam = member()
+    beam["根拠の位置"]["紙の上の位置"] = {"bbox_pt": [1, 2, 3, 4]}
+    request = gate.review_request({"梁": [beam], "床": []})
     result = gate.accept_review(request, {"ありえない": [
         {"行": "高さ-1", "数字": "なし", "合わない相手": "梁の支えの数", "理由": "支えの根拠が必要"},
     ]})
     question, = result["questions"]
     assert question["入力の型"] == "I6"
     assert "根拠-1" in question["頼った値"]
+    assert question["行ごとの根拠の位置"] == {"高さ-1": beam["根拠の位置"]}
     assert result["記録"]["値"]["指摘"][0]["止める"] is False

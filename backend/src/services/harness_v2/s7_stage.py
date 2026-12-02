@@ -217,7 +217,9 @@ def _floor_edges(zones, explicit):
              "床の外縁": exterior,
              "両側の区画": ids, **observations},
             "確定" if (exterior or shared and contact and contact != "不明") and not observations.get("辺の食い違い") else "仮",
-            "線", ("D36",), "実寸で両側の区画の辺を照らした", anchor=first, refs=record_refs(zones_at_edge),
+            "線", ("D36",), "確定した外形に重なる床の辺" if exterior else "実寸で両側の区画の辺を照らした",
+            anchor=first, refs=[*record_refs(zones_at_edge),
+                                *(v["外形の記録"] for _, v in sides if v.get("外形の記録"))],
         )
         explicit.append(edge)
     return explicit
@@ -584,7 +586,7 @@ class _Stage:
                 comparison = "照合待ち"
             saved = {**shelf["仮置き"], "出どころが別か": independent,
                      "後の読み": {"記録番号": row["番号"], "天端の床からの高さ_mm": datum, "照合": comparison},
-                     "行き先": "照合の根拠に使った（7-1）" if comparison == "一致" else "後回し（7-1、原図の意味を確認）"}
+                     "行き先": "後回し（7-1、原図の意味と高さを確認）", "使用先の記録": []}
             shelf_updates[shelf["番号"]] = {**shelf, "仮置き": saved}
             if comparison in ("一致", "食い違い"):
                 row["頼った値"].append(shelf["番号"])
@@ -611,7 +613,15 @@ class _Stage:
             return {**row, "値": {**value, "部材": beam["番号"]}, "状態": state, "確かめ": "通った",
                     "出どころ": "人の答え", "理由": "人が確かめた高さとリストのせいを照らした", "不足した欄": []}
 
-        return self.add(row, q, replace_values)
+        final = self.add(row, q, replace_values)
+        if final["状態"] == "確定":
+            for shelf in shelves:
+                saved = shelf_updates[shelf["番号"]]["仮置き"]
+                comparison = saved["後の読み"]
+                if (comparison["照合"] == "一致" and comparison["天端の床からの高さ_mm"]
+                        == fields(final).get("天端の床からの高さ_mm") and shelf["番号"] in final["頼った値"]):
+                    saved.update({"行き先": "数量に使った（梁天端を別の図と照合）", "使用先の記録": [final["番号"]]})
+        return final
 
     def column_scope(self, column, candidates):
         v = fields(column)
@@ -738,7 +748,21 @@ class _Stage:
             fixed["不足した欄"] = [name for name in missing if name == "S6 床区画の共有辺と接する物"]
             return fixed
 
-        return self.add(row, q, replace_values)
+        correction, number = _floor_correction(zone, row)
+        if q is None and number in self.answers:
+            q = correction
+        final = self.add(row, q, replace_values)
+        if final["状態"] == "確定" and reading:
+            result = fields(final)
+            original_height = result.get(s7_floors.FINISH_LEVEL) if fields(reading).get("高さの種類") == "仕上げ" else result.get(TOP)
+            for candidate in candidates:
+                if saved_row := shelf_updates.get(candidate["番号"]):
+                    saved = saved_row["仮置き"]
+                    comparison = saved["後の読み"]
+                    if (comparison["照合"] == "一致" and comparison[ABSOLUTE] == original_height
+                            and reading["番号"] in final["頼った値"]):
+                        saved.update({"行き先": "数量に使った（区画の高さを照合）", "使用先の記録": [final["番号"]]})
+        return final
 
     def _step_from_reply(self, edge, answer, listed):
         if is_unknown("Q10", answer):
@@ -859,6 +883,14 @@ class _Stage:
                                "問いの番号": floor.get("問いの番号"), "入力の型": "I1",
                                "差し替える欄": [TOP, "厚さ_mm"], "根拠": floor["根拠の位置"]}
                               for floor in (left, right) if floor]
+            for item, floor in zip(q["見直す区画"], (f for f in (left, right) if f)):
+                if item["問いの番号"] or (zone := self.index.get(item["区画"])) is None:
+                    continue
+                correction, number = _floor_correction(zone, floor)
+                correction.update({"番号": number, "見せる図": floor["根拠の位置"]})
+                item["問いの番号"] = number
+                if not any(old["番号"] == number for old in self.questions):
+                    self.questions.append(correction)
             q["区画を直す場合"] = "該当する床区画の天端か厚さを確かめると、この辺を測り直します"
             if v.get("高さ断面の候補"):
                 q["高さ断面の候補"] = v["高さ断面の候補"]
@@ -999,11 +1031,26 @@ def _scoped_status(results):
     return status
 
 
+def _floor_correction(zone, record):
+    q = s7_heights.confirmation(zone, "7-2", "断面と照合した床の天端と厚さを訂正する",
+                                fields_to_enter=(TOP, "厚さ_mm"), refs=record["頼った値"])
+    return q, NumericAnswers.number(q["番号"], record["番号"])
+
+
 def _add_review_material(grouped, symbol_result, shape_result):
     for symbol in symbol_result.get("符号", ()):
         v = fields(symbol)
         division = v.get("区分") or s4_stage._category(v.get("種類"))
         grouped[division if division in grouped else "その他"].append(symbol)
+    owner_rows = {r["番号"]: (division, r) for division, rows in grouped.items() for r in rows}
+    for entry in shape_result.get("records", ()):
+        if entry.get("手") != "6-9b":
+            continue
+        value = fields(entry)
+        number = value.get("部材")
+        if number in owner_rows and number in entry.get("頼った値", ()):
+            division, source = owner_rows[number]
+            grouped[division].append({**entry, "値": {**value, **s7_heights.scope_values(source)}})
     deck = {r["番号"]: (division, r) for division in ("床", "壁") for r in grouped[division]}
     doors = {r["番号"]: r for r in shape_result.get("建具", ())}
     assigned = set()
@@ -1090,6 +1137,9 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
         candidates = floor_candidates.get(zone["番号"], ())
         inputs = [stage.bases(zone), stage.linked(zone, "高さの記録"), stage.linked(zone, "仕上げの記録"), candidates,
                   zone["番号"] in missing_edge_zones]
+        template = {"番号": f"{zone['番号']}-S7-floor", "頼った値": ()}
+        _, number = _floor_correction(zone, template)
+        inputs.append(stage.answers.get(number))
         return stage.cached(parts, "床の高さ", zone, inputs, lambda work, shelf: work.floor_height(
             zone, zone["番号"] in missing_edge_zones, candidates, shelf
         ), shelf_updates)

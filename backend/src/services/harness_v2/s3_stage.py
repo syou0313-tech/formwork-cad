@@ -1218,8 +1218,14 @@ def _compare_shelves(shelves, records):
         if not (isinstance(first, dict) and page and box):
             continue
         old_words = [w for w in first.get("文字", []) if isinstance(w, dict) and w.get("文字")]
+        # 書き出し済みの受付の写しでは、頁原点の実寸と明記した縮尺から紙の位置に戻す。
+        scale = re.fullmatch(r"算出済み（1pt＝([0-9.]+) mm）", location.get("実寸") or "")
+        ratio = float(scale[1]) if scale else None
+        positions = [w.get("bbox_紙pt") or w.get("bbox_pt") or (
+            [v / ratio for v in w["bbox_mm"]] if ratio and w.get("bbox_mm") else None
+        ) for w in old_words]
         old = {w["文字"] for w in old_words} | set(first.get("数") or [])
-        matches, conflicts = [], []
+        matches, located, conflicts = [], {}, []
         for cell in cells_by_page[int(page[1])]:
             bounds = cell["根拠の位置"].get("bbox_紙pt")
             if not bounds:
@@ -1227,18 +1233,21 @@ def _compare_shelves(shelves, records):
             x, y = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
             if not lists._inside(box, x, y):
                 continue
-            positional = [w["文字"] for w in old_words
-                          if (place := w.get("bbox_紙pt") or w.get("bbox_pt"))
-                          and lists._inside(bounds, (place[0] + place[2]) / 2,
-                                            (place[1] + place[3]) / 2)]
-            if cell["値"] in (positional or old):
+            positional = [(index, w["文字"]) for index, (w, place) in enumerate(zip(old_words, positions))
+                          if place and lists._inside(bounds, (place[0] + place[2]) / 2,
+                                                    (place[1] + place[3]) / 2)]
+            words = [word for _, word in positional]
+            if cell["値"] in (words or old):
                 matches.append(cell)
+                if len(positional) == 1 and cell["状態"] == "確定":
+                    located[cell["番号"]] = positional[0][0]
             elif positional:
-                conflicts.append((cell, positional))
+                conflicts.append((cell, words))
         if not matches and not conflicts:
             continue
         number = f"{saved['番号']}-check-S3"
         result = {"棚": saved["番号"], "一致した文字の数": len(matches),
+                  "位置の合う升目": list(located), "位置の合う文字": located,
                   "出どころが別か": False}
         reason = "同じ紙面の升目の文字と照合した"
         for cell, words in conflicts:
@@ -1250,11 +1259,11 @@ def _compare_shelves(shelves, records):
             result["競合"] = [{"最初の読み": words, "後の読み": cell["値"]} for cell, words in conflicts]
             reason = "同じ位置の読みが異なるので両方残した"
         refs = [saved["番号"], *[r["番号"] for r in matches], *[r["番号"] for r, _ in conflicts]]
-        compared.append(lists._record(number, "棚と初回の読みの照合", result,
+        compared.append({**lists._record(number, "棚と初回の読みの照合", result,
                                        "不明" if conflicts else "確定", "検算", reason,
                                        location["頁"], bbox=box, depends=refs,
                                        question=questions[-1]["番号"] if conflicts else None,
-                                       rules=("D16", "D67")))
+                                       rules=("D16", "D67")), "手": "3-5"})
         updated[saved["番号"]] = {**saved, "仮置き": {**shelf, "後の読み": result,
             "出どころが別か": False, "行き先": "後回し（升目を確認）" if conflicts else shelf["行き先"]}}
     return compared, questions, updated
