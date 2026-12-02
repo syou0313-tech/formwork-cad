@@ -1,14 +1,14 @@
 # 自走ループの現在地
 
-見張りの最終確認: 2026-12-02 15:30:02
+見張りの最終確認: 2026-12-02 15:35:01
 
-**⚠ C ドライブの空きが 6GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
+**⚠ C ドライブの空きが 2GB です。開発の区切りでデスクトップの「WSL容量回復」を押してください。**
 
 | 案件 | 状態 | いつから | 理由 | 見張りの動き | 最後に始めた回 | 未回答の問い | 最後にやったこと |
 |---|---|---|---|---|---|---|---|
-| formwork | paused | 22 時間 26 分前 | PAUSED の印（秘書室が止めている） | - | 12-01 12:33 第 8 回 | 0 件 | 読取のハーネス v2 の S2 に、工区の手 2-6〜2-9（Q4 で工区の候補・人が I3 で確かめる・境の上の部材は片方の工区だけ・拾う工区の外の図に範囲外の印）を試験 14 件つきで入れ、S0… |
-| restaurant | blocked | 39 時間 52 分前 | 翔さんの判断待ち（決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）。全検証35/35の後… | 知らせ済み | 11-30 21:46 第 8 回 | 0 件 | 決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）… |
-| instagram | paused | 205 時間 30 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
+| formwork | paused | 22 時間 31 分前 | PAUSED の印（秘書室が止めている） | - | 12-01 12:33 第 8 回 | 0 件 | 読取のハーネス v2 の S2 に、工区の手 2-6〜2-9（Q4 で工区の候補・人が I3 で確かめる・境の上の部材は片方の工区だけ・拾う工区の外の図に範囲外の印）を試験 14 件つきで入れ、S0… |
+| restaurant | blocked | 39 時間 57 分前 | 翔さんの判断待ち（決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）。全検証35/35の後… | 知らせ済み | 11-30 21:46 第 8 回 | 0 件 | 決定16「補助の質を測る」の道具（時給の登録・勤怠の訂正を各6通りの言い方で LINE の受け口から通す）を作り、本物の AI で12通り中12が同じ登録（時給を読む規則の読み落とし2通りを直した）… |
+| instagram | paused | 205 時間 35 分前 | PAUSED の印（秘書室が止めている） | - | 11-24 01:35 第 1 回 | 0 件 | 第4版の条件3の締めとして、スマホとパソコンの画面写し12枚を並べた本人に見せる1枚（~/reports/autorun/instagram-content-studio/c3-phone-scre… |
 
 状態: running 動いている／paused 秘書室が止めている／maxiter 最大回数／crash 落ちた／external 外の原因／failstreak 失敗続き／limit 使用率の上限／blocked 判断待ち／done 完成の報告／stop 止める印／never 未起動
 
@@ -18,16 +18,16 @@
 
 ## Codex の担当の現在地
 
-走らせ役の最終確認: 2026-12-02 15:30:02
+走らせ役の最終確認: 2026-12-02 15:35:01
 
 | 担当 | 状態 | いつから | 今のステップ・理由 | 順番待ち | 最後に済んだステップ |
 |---|---|---|---|---|---|
-| formwork-ahead1 | running | 2 時間 14 分前 | T-V2-C11F（報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C11F.md） | T-V2-C11F  | T-V2-C10F |
-| formwork-audit | empty | 10 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | T-V2-S10-A |
-| formwork-guard | empty | 5 時間 43 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | G27 |
-| formwork-sol | running | 10 分前 | T-V2-S11（報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S11.md） | T-V2-S11  | T-V2-S10 |
-| formwork-test-speed | empty | 49 時間 42 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S20 |
-| formwork-v2prep | running | 2 時間 27 分前 | T-V2-E2E2（報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-E2E2.md） | T-V2-E2E2  | T-V2-PRE17 |
+| formwork-ahead1 | running | 2 時間 19 分前 | T-V2-C11F（報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C11F.md） | T-V2-C11F  | T-V2-C10F |
+| formwork-audit | empty | 15 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | T-V2-S10-A |
+| formwork-guard | empty | 5 時間 47 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | G27 |
+| formwork-sol | running | 14 分前 | T-V2-S11（報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S11.md） | T-V2-S11  | T-V2-S10 |
+| formwork-test-speed | empty | 49 時間 47 分前 | 順番待ちが空。司令塔が報告を確かめて次を足す | （空） | S20 |
+| formwork-v2prep | running | 2 時間 32 分前 | T-V2-E2E2（報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-E2E2.md） | T-V2-E2E2  | T-V2-PRE17 |
 
 状態: running 渡したステップを実行中／manual 手で渡した仕事を実行中／empty 順番待ちが空（司令塔が足す）／limit Codex の使用枠の上限／retry 失敗の後のやり直し待ち／halt 止まった（問い・失敗続き。司令塔が報告を読んで `HALT` を消す）／paused 止めている
 
@@ -35,18 +35,18 @@
 
 ## GitHub への同期（formwork-cad）
 
-最終確認: 2026-12-02 15:20:16　GitHub に無い commit: **93 件**（一番古い物 31 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
+最終確認: 2026-12-02 15:30:17　GitHub に無い commit: **93 件**（一番古い物 32 時間前）　main と GitHub の main の差: 0 件（反映済みの main は、反映の道具が止まっていて先端が 10 分変わらなければ自動で送る）
 
 | 枝 | 手元 | GitHub | 状態 |
 |---|---|---|---|
-| feat/wall-bands → feat/wall-bands | bc3126128 | bc3126128 | 一致 |
+| feat/wall-bands → feat/wall-bands | ff97d17f4 | ff97d17f4 | 一致 |
 | codex/guard → codex/guard | 08cbe8a0e | 08cbe8a0e | 一致 |
 | codex/test-speed → codex/test-speed | 4648701fe | 4648701fe | 一致 |
-| ops/board → ops/board | f04a7c80f | f04a7c80f | 一致 |
+| ops/board → ops/board | 5a8a0ec53 | 5a8a0ec53 | 一致 |
 | main → mirror/main | e08181b20 | e08181b20 | 一致 |
 
 要対応:
 - GitHub に無い commit が 93 件（基準 20 件）
-- GitHub に無い commit の一番古い物が 31 時間前（基準 24 時間）
+- GitHub に無い commit の一番古い物が 32 時間前（基準 24 時間）
 
 記録: /home/syou/.claude/autorun/sync/sync.log　止める: touch /home/syou/.claude/autorun/sync/STOP
