@@ -1,0 +1,90 @@
+diff --git a/backend/src/services/harness_v2/pipeline.py b/backend/src/services/harness_v2/pipeline.py
+index 351071149b47e0c48de2983920e7394446e7ca28..79d3b96860ab0b175087e58684cfe308dd1c48c3 100644
+--- a/backend/src/services/harness_v2/pipeline.py
++++ b/backend/src/services/harness_v2/pipeline.py
+@@ -920,10 +920,16 @@
+     content = pdf.read_bytes()
+     sha = hashlib.sha256(content).hexdigest()
+     before = {}
++    verified_versions = {}
++    # 同じ上流の指紋を途中までの照合で使い回す。保存用の指紋は従来の時点で計算する。
+     for prior in STAGES[: STAGES.index(stage)]:
+         previous = read_json(out / f"{prior}.json")
+-        if "上流の版" in previous and previous["上流の版"] != stage_versions(before):
+-            raise ValueError(f"{prior} より前の記録が変わりました。上流から順に流し直してください")
++        if "上流の版" in previous:
++            verified_versions.update(
++                stage_versions({name: item for name, item in before.items() if name not in verified_versions})
++            )
++            if previous["上流の版"] != verified_versions:
++                raise ValueError(f"{prior} より前の記録が変わりました。上流から順に流し直してください")
+         if previous["原本の指紋"] != sha or previous["gate"]["門"] == gates.STOP:
+             raise ValueError(f"{prior} の原本が一致しないか、門が止まっています")
+         before[prior] = previous
+diff --git a/backend/tests/test_harness_v2_perf1_stage_versions.py b/backend/tests/test_harness_v2_perf1_stage_versions.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a32ee71268c11a45c9f58b8b8a683e038eb7343
+--- /dev/null
++++ b/backend/tests/test_harness_v2_perf1_stage_versions.py
+@@ -0,0 +1,61 @@
++"""上流の版の照合で指紋を使い回し、保存する指紋と照合の結果を守る。"""
++
++import hashlib
++import json
++from collections import Counter
++
++import pytest
++
++from src.services.harness_v2 import gates, pipeline
++
++
++def make_inputs(tmp_path):
++    pdf = tmp_path / "input.pdf"
++    pdf.write_bytes(b"fixture")
++    sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
++    snapshots = {}
++    for stage in pipeline.STAGES[:pipeline.STAGES.index("S6")]:
++        row = {
++            "原本の指紋": sha,
++            "records": [{"番号": stage, "値": stage}],
++            "questions": [],
++            "gate": {"門": gates.PROVISIONAL},
++            "上流の版": pipeline.stage_versions(snapshots),
++        }
++        pipeline.save_json(tmp_path / f"{stage}.json", row)
++        snapshots[stage] = row
++    return pdf, sha, snapshots
++
++
++def test_run_stage_reuses_digests_during_validation(tmp_path, monkeypatch):
++    pdf, sha, snapshots = make_inputs(tmp_path)
++    original = pipeline.stage_versions
++    counts = Counter()
++
++    def counted(before):
++        counts.update(before.keys())
++        return original(before)
++
++    def execute(stage, truth, content, pdf, intake, before, ai, submitted, previous, out, **options):
++        return {"gate": {"門": gates.PROVISIONAL}, "records": [], "questions": []}
++
++    monkeypatch.setattr(pipeline, "stage_versions", counted)
++    monkeypatch.setattr(pipeline.s0, "load_truth", lambda _: {"source_sha256": sha, "pages": []})
++    monkeypatch.setattr(pipeline, "_execute", execute)
++    monkeypatch.setattr(pipeline, "_measure", lambda *a: {})
++
++    pipeline.run_stage("S6", pdf, tmp_path / "intake", tmp_path)
++
++    latest = json.loads((tmp_path / "S6.json").read_bytes())
++    assert latest["上流の版"] == original(snapshots)
++    assert counts == {stage: 2 if stage != "S5" else 1 for stage in snapshots}
++
++
++def test_changed_upstream_is_rejected_before_execution(tmp_path, monkeypatch):
++    pdf, _, snapshots = make_inputs(tmp_path)
++    snapshots["S2"]["records"][0]["値"] = "差し替え"
++    pipeline.save_json(tmp_path / "S2.json", snapshots["S2"])
++    monkeypatch.setattr(pipeline, "_execute", lambda *a: pytest.fail("実行に進んだ"))
++
++    with pytest.raises(ValueError, match="S3 より前の記録が変わりました"):
++        pipeline.run_stage("S6", pdf, None, tmp_path)

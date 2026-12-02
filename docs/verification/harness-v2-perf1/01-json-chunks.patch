@@ -1,0 +1,132 @@
+diff --git a/backend/src/services/harness_v2/pipeline.py b/backend/src/services/harness_v2/pipeline.py
+index 351071149b47e0c48de2983920e7394446e7ca28..cdc188fc08b62fe903c4e00420f07f5535dce433 100644
+--- a/backend/src/services/harness_v2/pipeline.py
++++ b/backend/src/services/harness_v2/pipeline.py
+@@ -46,12 +46,35 @@
+     return json.loads(path.read_text(encoding="utf-8"))
+ 
+ 
++def _write_json(write, value, encoder, depth=2):
++    """外側の 2 階層を分け、記録や頁ごとに JSON の文字列を作る。"""
++    if depth and type(value) is list:
++        write("[")
++        for index, item in enumerate(value):
++            if index:
++                write(encoder.item_separator)
++            _write_json(write, item, encoder, depth - 1)
++        write("]")
++    elif depth and type(value) is dict and all(type(key) is str for key in value):
++        write("{")
++        keys = sorted(value) if encoder.sort_keys else value
++        for index, key in enumerate(keys):
++            if index:
++                write(encoder.item_separator)
++            write(encoder.encode(key))
++            write(encoder.key_separator)
++            _write_json(write, value[key], encoder, depth - 1)
++        write("}")
++    else:
++        write(encoder.encode(value))
++
++
+ def save_json(path, value):
+     """前の段の結果を残したまま、ファイル単位で結果を入れ替える。"""
+     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+         temporary = Path(stream.name)
+         try:
+-            json.dump(value, stream, ensure_ascii=False, default=str)
++            _write_json(stream.write, value, json.JSONEncoder(ensure_ascii=False, default=str))
+             stream.write("\n")
+             stream.flush()
+             os.replace(temporary, path)
+@@ -878,16 +901,17 @@
+ 
+ def stage_versions(before):
+     # 結果に使う記録と問いだけを比べる。費用・送信元の情報は流し直しに関係しない。
+-    return {
+-        stage: hashlib.sha256(
+-            json.dumps(
+-                [result["records"], result["questions"]],
+-                sort_keys=True,
+-                ensure_ascii=False,
+-            ).encode()
+-        ).hexdigest()
+-        for stage, result in before.items()
+-    }
++    encoder = json.JSONEncoder(sort_keys=True, ensure_ascii=False)
++    versions = {}
++    for stage, result in before.items():
++        digest = hashlib.sha256()
++
++        def update(part):
++            digest.update(part.encode("utf-8"))
++
++        _write_json(update, [result["records"], result["questions"]], encoder)
++        versions[stage] = digest.hexdigest()
++    return versions
+ 
+ 
+ def _saved_human_answers(questions, submitted):
+diff --git a/backend/tests/test_harness_v2_perf1_json_write.py b/backend/tests/test_harness_v2_perf1_json_write.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc7b266eef45894e66b721be942c3ee3a272263c
+--- /dev/null
++++ b/backend/tests/test_harness_v2_perf1_json_write.py
+@@ -0,0 +1,57 @@
++"""保存する JSON の書式と、変換の失敗に対する前の記録を守る。"""
++
++import json
++from decimal import Decimal
++from hashlib import sha256
++
++import pytest
++
++from src.services.harness_v2 import pipeline
++
++
++def test_save_json_keeps_bytes_and_uses_bounded_encodes(tmp_path, monkeypatch):
++    rows = [{"位置": [index, index + 0.5], "値": Decimal("1.25")} for index in range(9)]
++    payload = {"records": rows, "辞書": {"図": [True, None]}, "数の欄": {1: ("あ", 5)}}
++    expected = (json.dumps(payload, ensure_ascii=False, default=str) + "\n").encode("utf-8")
++    target = tmp_path / "result.json"
++    encode = json.JSONEncoder.encode
++    encoded_ids = []
++
++    def counted(self, value):
++        encoded_ids.append(id(value))
++        return encode(self, value)
++
++    monkeypatch.setattr(json.JSONEncoder, "encode", counted)
++    pipeline.save_json(target, payload)
++
++    assert target.read_bytes() == expected
++    assert id(payload) not in encoded_ids
++    assert id(rows) not in encoded_ids
++    assert all(encoded_ids.count(id(row)) == 1 for row in rows)
++
++
++def test_failed_json_write_preserves_previous_file(tmp_path):
++    target = tmp_path / "result.json"
++    pipeline.save_json(target, {"records": [1]})
++    expected = target.read_bytes()
++
++    with pytest.raises(TypeError):
++        pipeline.save_json(target, {"records": [1, {"bad": {(0, 1): 2}}]})
++
++    assert target.read_bytes() == expected
++    assert list(tmp_path.iterdir()) == [target]
++
++
++def test_stage_versions_keeps_saved_digest():
++    previous = {
++        "records": [{"順": [1, 2.0], "あ": "図", "A": -0.0}, {"B": 2, "A": 1}],
++        "questions": [{"番号": "2"}, {"番号": "1"}],
++    }
++
++    original_bytes = json.dumps(
++        [previous["records"], previous["questions"]], sort_keys=True, ensure_ascii=False
++    ).encode("utf-8")
++
++    assert pipeline.stage_versions({"S0": previous}) == {
++        "S0": sha256(original_bytes).hexdigest(),
++    }
