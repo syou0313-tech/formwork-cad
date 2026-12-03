@@ -2679,7 +2679,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S11",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2691,7 +2691,9 @@
    "lane_orig": "trunk",
    "answer": "2026-12-03 10:50 判断役（Codex・基準: 開発が進むか）: 棟Bの11件だけ、部材の元記録番号で第6段の手拾い証明を引き、第10段の問い番号で回答記録を照合する。三つの道と各不足理由、回答は、対応する原記録で確認できた内容を番号付きで引き継ぐ。 ／ 原記録にある証拠が引き渡しで欠けた場合は、前段の受け渡しを直し、回帰試験を付ける。試行記録が欠けた場合は該当する手だけ再実行して記録する。未回答は既存の手拾い入力の問いに残し、出口の管理確認は `Q-S11-gate` に集約する。 ／ 棟Bだけ再測定し、証明がそろった件数、未回答の番号、面積・体積の合計の照合結果を記録する。棟Aは保存済みの測定を使う。 ／ 第50決定に従い、証明が欠ける間は棟Bの帳票を保留する。第71決定の開発判定では、引き渡しの欠落を解消し、残りが未回答として追跡できる件だけなら「仮で進める」とし、「後で詰める」に原因と件数を書く。引き渡す値の形や確定値に誤りが残る場合は「進めない」とする。",
    "queue_file": "29-T-V2-S11.md",
-   "assigned_at": "2026-12-03 10:51:02"
+   "assigned_at": "2026-12-03 10:51:02",
+   "done_at": "2026-12-03 11:11:02",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S11.md／枝 feat/wall-bands の先端 4c8c65994／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S11 → T-V2-S11 は済: commit・測定・門＝進める・設計書 v2.66・S11 の手 6 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "id": "T-V2-S0b",
@@ -3135,7 +3137,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "done",
    "branch": "codex/audit",
    "added": "資料作りの会話（設計書 v2.52・D61）",
    "order": 2.20526,
@@ -3143,7 +3145,11 @@
    "recheck": [
     "T-V2-S10-A"
    ],
-   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）"
+   "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
+   "queue_file": "20-T-V2-S11-A.md",
+   "assigned_at": "2026-12-03 11:11:02",
+   "done_at": "2026-12-03 11:14:02",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S11-A.md／枝 codex/audit の先端 ad65c19de／check 合格: bash ~/.claude/autorun/board/checks.sh auditv2 T-V2-S11-A → T-V2-S11-A は済: 判定 直す（11 件）・指摘 11 件に全部ファイル:行と手の番号"
   },
   {
    "id": "T-V2-END",
@@ -3173,7 +3179,7 @@
    "conditions": [
     1
    ],
-   "status": "ready",
+   "status": "assigned",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-END",
    "added": "資料作りの会話（設計書 v2.53・D62）",
@@ -3182,7 +3188,9 @@
    ],
    "order": 2.20527,
    "updated": "2026-12-01 設計書 v2.65（D73 単位 mm）",
-   "lane_orig": "trunk"
+   "lane_orig": "trunk",
+   "queue_file": "30-T-V2-END.md",
+   "assigned_at": "2026-12-03 11:14:02"
   },
   {
    "id": "T-V2-END-A",
