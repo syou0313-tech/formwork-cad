@@ -241,6 +241,7 @@ def _excel(model):
     cols = (*DETAIL_COLUMNS, *(("状態", "図番") if "仮" in model else ()))
     details = [{key: row[key] for key in cols} for row in model["明細"]]
     banner = model["表紙"]["頁上の印"]
+    page_header = banner or model["表紙"].get("開発時の注記")
     totals = model["合計"]
     workbook = load_workbook(
         ExportService.export_excel(
@@ -293,8 +294,8 @@ def _excel(model):
             for cell in cells:
                 cell.alignment = Alignment(vertical="top", wrap_text=True)
     for sheet in workbook.worksheets:
-        if banner:
-            sheet.oddHeader.center.text = banner
+        if page_header:
+            sheet.oddHeader.center.text = page_header
         sheet.print_title_rows = "1:1"
         for cells in sheet.iter_rows():
             for cell in cells:
@@ -365,7 +366,7 @@ def _pdf(model):
     )
 
     def headers(canvas, doc):
-        if banner := model["表紙"]["頁上の印"]:
+        if banner := model["表紙"]["頁上の印"] or model["表紙"].get("開発時の注記"):
             canvas.setFont(font, 10)
             canvas.drawString(doc.leftMargin, A4[1] - 35, banner)
 

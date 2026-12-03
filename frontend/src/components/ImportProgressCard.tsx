@@ -50,7 +50,12 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
     const progress = r.progress ?? 0;
     const finished = task.status === 'COMPLETED' || task.status === 'FAILED';
     const failed = task.status === 'FAILED';
-    const currentStep = finished ? STEPS.length - 1 : stepIndexOf(r.phase, progress);
+    const steps = task.readingV2Pilot
+        ? [{ key: 'read', label: '図面を確認' }, { key: 'saved', label: '候補を保存' }]
+        : STEPS;
+    const currentStep = task.readingV2Pilot
+        ? (task.status === 'COMPLETED' ? 1 : 0)
+        : finished ? STEPS.length - 1 : stepIndexOf(r.phase, progress);
     const stalled = !finished && !task.statusUnavailable && task.stalledSince !== null;
 
     return (
@@ -61,7 +66,7 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
         }>
             {/* ステップバー（横並び） */}
             <div className="flex items-center gap-1 mb-2">
-                {STEPS.map((s, i) => {
+                {steps.map((s, i) => {
                     const state = failed && i >= currentStep ? 'failed'
                         : i < currentStep ? 'done'
                         : i === currentStep ? (finished ? 'done' : 'active')

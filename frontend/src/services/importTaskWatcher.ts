@@ -25,6 +25,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let watcherGeneration = 0;
 
 interface StartCtx {
+    readingV2Pilot?: boolean;
     taskId: string;
     projectId: string;
     floorId: string | null;
@@ -46,7 +47,9 @@ async function finish(task: any, ctx: StartCtx) {
         && (resultStatus === 'partial' || resultStatus === 'warning')
     );
 
-    if (task.status === 'COMPLETED') {
+    if (task.status === 'COMPLETED' && ctx.readingV2Pilot) {
+        toast.success(r.message ?? '候補を保存しました。「確認事項」で柱を確かめてください', { id: ctx.toastId });
+    } else if (task.status === 'COMPLETED') {
         // 取込結果を画面へ反映（現在同じプロジェクトを開いている場合のみ）
         let refreshSucceeded = true;
         if (store.currentProject?.id === ctx.projectId) {
@@ -161,10 +164,10 @@ export const importTaskWatcher = {
         const startedAt = ctx.startedAt ?? Date.now();
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({
             taskId: ctx.taskId, projectId: ctx.projectId,
-            floorId: ctx.floorId, startedAt,
+            floorId: ctx.floorId, startedAt, readingV2Pilot: ctx.readingV2Pilot,
         }));
         let lastObservedTask: ActiveImportTask = {
-            taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId,
+            taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId, readingV2Pilot: ctx.readingV2Pilot,
             startedAt, status: 'PENDING', lastResult: null, stalledSince: null,
         };
         useProjectStore.getState().setActiveImportTask(lastObservedTask);
@@ -212,7 +215,7 @@ export const importTaskWatcher = {
                 }
                 const stalled = Date.now() - lastChangeAt > STALL_MS;
                 lastObservedTask = {
-                    taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId,
+                    taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId, readingV2Pilot: ctx.readingV2Pilot,
                     startedAt, status: task.status, lastResult: task.result ?? null,
                     stalledSince: stalled ? lastChangeAt : null,
                 };
@@ -254,7 +257,7 @@ export const importTaskWatcher = {
                 if (saved?.taskId && saved?.projectId) {
                     this.start({
                         taskId: saved.taskId, projectId: saved.projectId,
-                        floorId: saved.floorId ?? null, startedAt: saved.startedAt,
+                        floorId: saved.floorId ?? null, startedAt: saved.startedAt, readingV2Pilot: saved.readingV2Pilot === true,
                     });
                     return;
                 }

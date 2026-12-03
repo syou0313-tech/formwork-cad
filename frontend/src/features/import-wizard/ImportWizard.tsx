@@ -20,7 +20,7 @@ import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import {
     type BatchPageRole,
-    apiErrorStatus, batchImportApi, drawingsApi, floorsApi, projectsApi, schedulesApi, spatialCalcApi,
+    apiErrorStatus, batchImportApi, drawingsApi, floorsApi, projectsApi, readingV2Api, schedulesApi, spatialCalcApi,
 } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
@@ -180,6 +180,7 @@ export const ImportWizard: React.FC<{
     };
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [uploading, setUploading] = useState(false);
+    const [pilotStarting, setPilotStarting] = useState(false);
     const [draggingFile, setDraggingFile] = useState(false);
     const [scheduleTotal, setScheduleTotal] = useState<number | null>(null);
     const selectedDrawing = drawings.find(d => d.id === state.drawingId) ?? null;
@@ -508,6 +509,26 @@ export const ImportWizard: React.FC<{
     const verticalFromSuggestion = savedVertical === null && verticalSuggestion !== null
         && vertical === verticalSuggestion.value;
 
+    const startPilot = async () => {
+        if (!currentProject || !currentFloorId || !selectedDrawing || importInProgress || pilotStarting) return;
+        setPilotStarting(true);
+        try {
+            const result = await readingV2Api.start(currentProject.id, selectedDrawing.id, currentFloorId);
+            importTaskWatcher.start({
+                taskId: result.task_id, projectId: currentProject.id, floorId: currentFloorId, readingV2Pilot: true,
+            });
+            dispatch({ type: 'GO', step: 3 });
+        } catch (error) {
+            notifyApiError(error, { fallback: '開発用の読み取りを開始できませんでした' });
+        } finally {
+            setPilotStarting(false);
+        }
+    };
+    const openPilotQuestions = () => {
+        onClose();
+        useProjectStore.getState().setQuestionListOpen(true);
+    };
+
     const handleRun = async () => {
         if (importInProgress || creatingFloors) return;
         if (!currentProject || (!currentFloorId && floorTargets.length === 0)) {
@@ -692,6 +713,14 @@ export const ImportWizard: React.FC<{
                                         JWWは原本のままAI読取できます。DWGはDXFまたはPDFへ書き出してください。
                                     </span>
                                 </div>
+                                {currentProject.reading_v2_pilot && (
+                                    <button type="button" onClick={() => void startPilot()}
+                                        disabled={uploading || pilotStarting || !currentFloorId
+                                            || selectedDrawing?.page_count !== 1 || !/\.pdf$/i.test(selectedDrawing.filename)}
+                                        className="rounded border border-sky-500 px-4 py-2 text-sm text-sky-200 hover:bg-sky-900 disabled:opacity-40">
+                                        新しい読み取りを試す
+                                    </button>
+                                )}
                                 {selectedDrawing && selectedRoles ? (
                                     <div className="flex items-center gap-4">
                                         <button
@@ -890,11 +919,20 @@ export const ImportWizard: React.FC<{
                             <div className="max-w-3xl space-y-3">
                                 {activeImportTask
                                     ? <ImportProgressCard />
-                                    : <div className="text-sm text-gray-400">取込は完了しました（結果はトーストと部材一覧をご確認ください）。</div>}
+                                    : <div className="text-sm text-gray-400">
+                                        {currentProject.reading_v2_pilot ? '結果は確認事項で確かめてください。'
+                                            : '取込は完了しました（結果はトーストと部材一覧をご確認ください）。'}
+                                    </div>}
                                 <div className="text-xs text-gray-500">
                                     このウィザードを閉じても取込は続き、進捗は画面右下に表示されます。
                                 </div>
-                                <div className="flex justify-end">
+                                <div className="flex justify-end gap-2">
+                                    {currentProject.reading_v2_pilot && (
+                                        <button type="button" onClick={openPilotQuestions}
+                                            className="rounded border border-sky-500 px-4 py-1.5 text-sm text-sky-200 hover:bg-sky-900">
+                                            確認事項を開く
+                                        </button>
+                                    )}
                                     <button onClick={onClose}
                                         className="px-4 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">閉じる</button>
                                 </div>

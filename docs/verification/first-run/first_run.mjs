@@ -66,7 +66,8 @@ const waitReading = async () => {
 let failure = null;
 try {
     const credentials = JSON.parse(fs.readFileSync(job.credentials, 'utf8'));
-    await page.goto(`${job.origin}/login?redirect=${encodeURIComponent('/projects')}`, { waitUntil: 'domcontentloaded' });
+    // 入力欄に値を入れる前に、ログイン画面の操作を受け付ける処理を待つ。
+    await page.goto(`${job.origin}/login?redirect=${encodeURIComponent('/projects')}`, { waitUntil: 'networkidle' });
     await page.locator('#email').fill(credentials.email);
     await page.locator('#password').fill(credentials.password);
     await page.locator('form button[type=submit]').click();

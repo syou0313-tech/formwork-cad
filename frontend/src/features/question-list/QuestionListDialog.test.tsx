@@ -9,6 +9,7 @@
  *   - 「すべて」に切り替えると済の行も出る
  * ストアは実物を使い、API だけをモックする。
  */
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -102,6 +103,13 @@ describe('質問の一覧の画面', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'すべて' }));
         expect(screen.getByTestId('question-watch:off_grid_beams:2F').textContent).toContain('済');
+    });
+
+    it('開いた直後に副作用を再実行しても既存の問いを表示する', async () => {
+        mocks.get.mockResolvedValue(list(ROWS()));
+        openList();
+        render(<StrictMode><QuestionListDialog /></StrictMode>);
+        expect(await screen.findByTestId('question-settings:structure_type')).toBeTruthy();
     });
 
     it('行から今ある画面へ移り、一覧を閉じる', async () => {

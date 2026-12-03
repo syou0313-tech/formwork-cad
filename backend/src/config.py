@@ -10,6 +10,7 @@ import sys
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Callable, Literal
+from uuid import UUID
 
 from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings
@@ -61,6 +62,9 @@ class Settings(BaseSettings):
 
     # デモ用の架空解析（use_mock）。試用環境は DEBUG=true で動くので DEBUG には連動させない
     ALLOW_MOCK_AI_IMPORT: bool = False
+    # 隔離環境で新規に作った案件と、その合成図面に対応する回答を明示する。
+    READING_V2_PILOT_PROJECT: UUID | None = None
+    READING_V2_PILOT_REPLY: str = ""
     # Explicit deployment switch for the separately approved local trial flow.
     LOCAL_TRIAL_LIVE_ENABLED: bool = False
     # Environment credentials may only be used by this explicit organization.
