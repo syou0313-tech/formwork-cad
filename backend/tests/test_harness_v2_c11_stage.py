@@ -1069,30 +1069,35 @@ def test_end_positive_small_exposure_is_listed_before_display_rounding():
                                                         ("仮", (None, None))])
 def test_end_shape_openings_reach_the_normal_entry(monkeypatch, tmp_path, opening_state, expected):
     from src.services.harness_v2 import s6_stage
+    from src.services.harness_v2.stage_parts import StageParts
+    from test_harness_v2_pre6b_wall import JOB, opening_mark
 
     pipeline, pdf, output, before = _normal_entry_case(monkeypatch, tmp_path)
     ring = [(-1500, -100), (1500, -100), (1500, 100), (-1500, 100), (-1500, -100)]
-    wall = member("wall", 種類="壁", 外周_mm=ring, 高さ_mm=2000, 両面の外形の面積_mm2=12000000)
+    wall = member("wall", 種類="壁", 外周_mm=ring, 高さ_mm=2000, 両面の外形の面積_mm2=12000000,
+                  長さ_mm=3000, 下端_mm=0, 上端_mm=2000, 図=JOB["図"], 棟=JOB["棟"], 床の階=JOB["床の階"])
     wall["値"].pop("接続部材の記録")
     wall.update(対象="壁の形", 頼った値=[])
     wall["辺ごとの接する物"] = [{"辺": edge, "面": face, "接する物": "小口"}
                                for face in ("側面1", "上端", "下端") for edge in zip(ring, ring[1:])]
-    opening = row("opening", {
-        "壁": "wall", "幅_mm": 1000, "高さ_mm": 1000, "壁の端からの距離_mm": 1000,
-        "床からの開口下端_mm": 0, "控除する面積_mm2": 2000000,
-    }, state="仮" if opening_state == "仮" else "確定", target="壁の開口")
-    opening["頼った値"] = ["wall"]
-    openings = [] if opening_state == "なし" else [opening]
-    s6_stage._net_openings([wall], openings, "壁", "両面の外形の面積_mm2", "開口控除後の両面の面積_mm2")
+    ledger = row("joinery", {"記号": "AW1", "種類": "窓", "幅_mm": 1000, "高さ_mm": 1000},
+                 target="建具の台帳", state="仮" if opening_state == "仮" else "確定")
+    walls = [wall]
+    parts = StageParts([wall, ledger], "合成", "S6", "代役", {}, {})
+    openings, _ = s6_stage._wall_opening_parts(
+        [ledger], [] if opening_state == "なし" else [opening_mark()], walls, {}, parts,
+        s6_stage.geometry.OPENING_LIMIT_MM2,
+    )
+    wall, = walls
     s6_stage._contact_inventory([wall], {"小口"})
-    before["S6"].update({"壁": [wall], "records": [wall, *openings]})
+    before["S6"].update({"壁": [wall], "records": [wall, ledger, *openings]})
     pipeline.save_json(output / "S6.json", before["S6"])
     pipeline.run_stage("S11", pdf, tmp_path / "intake", output)
     result = pipeline.read_json(output / "S11.json")
     quantity = next(r for r in result["数量"] if r["値"]["部材の記録"] == "wall")
     assert (quantity["値"]["㎡"], quantity["値"]["m³"]) == expected
     if opening_state == "確定":
-        assert opening["番号"] in quantity["頼った値"]
+        assert openings[0]["番号"] in quantity["頼った値"]
     if opening_state == "なし":
         assert wall["値"]["開口_mm"] == []
 
@@ -1137,9 +1142,13 @@ def test_end_review_cannot_reuse_an_answer_after_member_or_evidence_changes(repl
     inquiry, = [q for q in initial["questions"] if q["種類"] == "審査"]
     revised = member("other") if replace_member else {**source, "理由": "元の証拠の改訂"}
     answer = {"選んだ": "このままでよい", "理由": "前の版を確認"}
-    result, _ = run(revised, previous_result=initial, provider=reviewer_for([point("未測定")]),
+    accepted, _ = run(source, previous_result=initial, provider=reviewer_for([point("未測定")]),
+                      answers={inquiry["番号"]: answer})
+    assert inquiry["番号"] in accepted["答えで閉じた問い"]
+    result, _ = run(revised, previous_result=accepted, provider=reviewer_for([point("未測定")]),
                     answers={inquiry["番号"]: answer})
     assert inquiry["番号"] not in result["答えで閉じた問い"]
+    assert result["審査の回答履歴"][inquiry["番号"]]["答え"]["理由"] == answer["理由"]
     pending, = [q for q in result["questions"] if q["種類"] == "審査"]
     assert pending["番号"] != inquiry["番号"] and pending["状態"] == "開いている"
 
