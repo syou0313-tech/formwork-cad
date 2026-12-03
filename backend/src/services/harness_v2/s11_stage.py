@@ -464,7 +464,7 @@ def _prior_questions(question_result, excluded):
     return pending
 
 
-def _facts(check, supplied, quantities, *, alternate=False):
+def _facts(check, supplied, quantities, *, alternate=False, held_categories=()):
     table = {row["種類"]: row for row in review.review_table(quantities)}
     saved = {}
     for record in check.get("records", ()):
@@ -473,9 +473,12 @@ def _facts(check, supplied, quantities, *, alternate=False):
             continue
         common = {"番号": record["番号"], "頼った値": record.get("頼った値", []), "原因の段": "S9"}
         if value.get("検査") == "帳票の比較" and record["状態"] == "確定":
-            group = table.get(value.get("区分"))
-            column = s9_evidence.REPORT_COMPARISON_COLUMNS.get(value.get("単位"))
-            if group and column and common["頼った値"]:
+            category, unit = value.get("区分"), value.get("単位")
+            group = table.get(category)
+            column = s9_evidence.REPORT_COMPARISON_COLUMNS.get(unit)
+            coverage = {"㎡": ("面積あり",), "m³": ("体積あり",), "㎡/m³": ("面積あり", "体積あり")}
+            if (group and column and common["頼った値"] and category not in held_categories
+                    and all(group[field] == group["部材数"] for field in coverage[unit])):
                 saved[record["番号"]] = {**common, "行": group["行"], "何": value.get("何"),
                     "区分": value["区分"], "単位": value["単位"], "計算値": group[column], "照合値": value.get("照合値"),
                     "原因の段": value.get("原因の段") or "S9", "許容差": value.get("許容差", 0)}
@@ -1201,9 +1204,10 @@ def run_stage(
         for row in end_checks if row["確かめ"] == "通らない"
     ]
     local.extend(end_questions)
+    held_categories = {reports.category(_value(r)) for r in held_members.values()}
     facts = list(_facts({**check_result, "records": [*check_result.get("records", ()), *end_checks]},
-                        review_facts, quantities))
-    alternate_facts = list(_facts(check_result, (), quantities, alternate=True))
+                        review_facts, quantities, held_categories=held_categories))
+    alternate_facts = list(_facts(check_result, (), quantities, alternate=True, held_categories=held_categories))
     alternate_records = [row for row in check_result.get("records", ())
                          if _value(row).get("検査") == "帳票の比較" and _value(row).get("読み直し用")]
     comparison_keys = {(fact.get("区分"), fact.get("単位")) for fact in facts}

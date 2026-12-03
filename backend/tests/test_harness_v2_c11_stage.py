@@ -1225,3 +1225,12 @@ def test_end_individual_report_answer_rechecks_the_same_comparison(monkeypatch, 
     followup, = [q for q in observed["questions"] if q["番号"] == question["番号"]]
     assert followup["状態"] == ("閉じた" if closes else "直す待ち")
     assert followup["再検算"]["差"] == (0 if closes else 1)
+
+
+def test_end_partial_group_is_not_compared_with_a_complete_independent_amount():
+    unknown = member("unknown", 接続部材の記録=None)
+    check = checked_report_sources(independent_amount("other-takeoff", 12))
+    result, _ = run(member(), unknown, check=check, provider=reviewer_for([point("独立した面積")]))
+    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert result["審査"]["確認した不一致"] == []
+    assert {"区分": "柱", "単位": "㎡", "状態": "未比較"} in result["帳票の区分比較"]
