@@ -98,7 +98,7 @@ def test_gate_does_not_confuse_accounting_open_questions_and_upstream_errors():
     assert upstream["番号"] in blocked["頼った値"]
 
 
-def test_gate_reports_excess_references_and_holds_without_stopping():
+def test_gate_stops_above_reference_limit_and_allows_the_limit():
     checks = empty_checks()
     classified = s8_shelves.classify_shelves([
         shelf("r", "参考として残した（理由あり）"), shelf("h", "後回し（原図を確認）"),
@@ -108,10 +108,10 @@ def test_gate_reports_excess_references_and_holds_without_stopping():
     assert reference["値"]["比較"] == "1/2"
     assert reference["値"]["保留の件数"] == 1
     result = s8_gate.exit_gate(checks, reference=reference)["値"]
-    assert result["門"] == "仮で進める"
-    assert ("棚の参考が上限を超えた", 1) in result["後で詰める"]
-    assert not result["上流がずれる原因"]
-    allowed = s8_gate.measure_references(classified["records"], reference_max_ratio=1)
+    assert result["門"] == "進めない"
+    assert ("棚の参考が上限を超えた", 1) in result["上流がずれる原因"]
+    assert result["管理の問い"]["番号"] == "Q-S8-gate"
+    allowed = s8_gate.measure_references(classified["records"], reference_max_ratio=0.5)
     request = s8_gate.review_request([], {}, [], reference=allowed)
     review = s8_gate.accept_review(request, None)
     result = s8_gate.exit_gate(checks, reference=allowed, review=review)

@@ -322,8 +322,19 @@ def _trusted(item):
 def _scale_answers(page, raw, rescale, answers, grid_axes_by_figure=None):
     """2-4b の I1 に答えた図は、元の紙面座標と寸法線で再検査する。"""
     filled = {}
+    by_number = {f["number"]: f for f in page["figures"]}
     for q in rescale["questions"]:
         submitted = answers.get(q["番号"])
+        inherited = None
+        if submitted is None and not q.get("実寸の再確認"):
+            sources = [(by_number.get(n) or {}).get("切り直す前の縮尺") for n in q["図"]]
+            if sources and all(sources) and len({s["問い"] for s in sources}) == 1:
+                previous = sources[0]["問い"]
+                old = answers.get(previous)
+                if isinstance(old, dict) and ("図" not in old or isinstance(old["図"], list)
+                                               and all(s["図"] in old["図"] for s in sources)):
+                    submitted = {**old, "図": q["図"]}
+                    inherited = previous
         if submitted is None:
             continue
         denominator = submitted.get("分母") if isinstance(submitted, dict) else None
@@ -338,13 +349,16 @@ def _scale_answers(page, raw, rescale, answers, grid_axes_by_figure=None):
         if q["状態"] != "閉じた":
             continue
         q["答えの範囲"] = {"図": list(q["図"])}
+        if inherited:
+            q["引き継いだ縮尺の問い"] = inherited
         for f in page["figures"]:
             if f["number"] in q["図"]:
                 number = f["number"]
                 scale_id, actual_id = f"{number}-scale-2-4b-person", f"{number}-actual-2-4b-person"
                 f.update({"縮尺の記録": scale_id, "実寸化の記録": actual_id})
                 rescale["records"].append(grid.record(
-                    scale_id, "人が確かめた縮尺", {"縮尺_mm_per_紙pt": f["mm_per_pt"]},
+                    scale_id, "人が確かめた縮尺", {"縮尺_mm_per_紙pt": f["mm_per_pt"],
+                                      **({"切り直す前の縮尺": f["切り直す前の縮尺"]} if inherited else {})},
                     "確定", "人", ["D16", "D19"], "人の答えを元の寸法線で確かめた",
                     f"p{page['page']}", check="通った", question=q["番号"],
                     depends=[f"{number}-scale-2-4b"]))
@@ -421,6 +435,12 @@ def _apply_meaning_answers(result, answers):
             result.setdefault("確定した辞書", []).append(confirmed)
             if kind == "注記":
                 result["台帳"].append(confirmed)
+            elif (mark := original.get("支えの見本")) and value in notes.SUPPORT_LEGEND_TYPES:
+                number = f"{record['番号']}-support"
+                support = {**record, "番号": number, "頼った値": [record["番号"]], "状態": "確定", "確かめ": "通った",
+                           "出どころ": "人", "値": {**mark, "種類": value}, "理由": "人が線の四角の意味を確かめた"}
+                result["支えの凡例"].append(support)
+                result["records"].append(support)
             record.update({"差し替え": {"前の値": original, "前の状態": record["状態"]},
                            "値": {**original, "意味": value, **adopted}, "状態": "確定", "出どころ": "人", "確かめ": "通った"})
         q.update({"状態": "閉じた", "答え": item, "答えた人": who})
@@ -595,8 +615,15 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     source_buildings = {item["figure"]["number"]: item["棟"] or levels.WHOLE for item in all_items}
     height_texts = [(*row, source_buildings.get(row[2], levels.WHOLE)) for row in source["height_texts"]]
     heights = levels.height_ledger(height_items, height_texts, floors=selected_floors)
+    plans = [item for item in open_items if item["role"] in POSITION_ROLES]
+    single_plan = plans[0]["figure"]["number"] if len(plans) == 1 else None
+    plan_buildings = {item["棟"] for item in plans}
+    single_building = next(iter(plan_buildings)) if len(plan_buildings) == 1 else None
     samples, observations = notes.collect_lines(open_items + [
-        {"figure": region, "page": f"p{p['page']}"} for p in pages for region in [*p.get("figures", []), *p.get("blocks", [])]
+        {"figure": region, "page": f"p{p['page']}",
+         "棟": roles.get(region.get("attached_to") or region["number"], {}).get("棟") or single_building,
+         "適用図": single_plan}
+        for p in pages for region in [*p.get("figures", []), *p.get("blocks", [])]
         if (region.get("kind") == "凡例" or region.get("block_kind") == "凡例")
         and region["number"] not in coordinate["figures"]
     ])

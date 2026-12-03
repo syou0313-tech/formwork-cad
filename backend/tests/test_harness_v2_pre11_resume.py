@@ -422,6 +422,7 @@ def overlap(fake_http):
     observed = SimpleNamespace(in_flight=0, peak=0, returned=[])
     second_started = asyncio.Event()
     third_started = asyncio.Event()
+    first_returned = asyncio.Event()
 
     async def respond(payload):
         order = len(fake_http.requests)
@@ -443,7 +444,11 @@ def overlap(fake_http):
                 second_started.set()
             elif order == 3:
                 third_started.set()
+                # 2 番が空けた枠に 3 番が入っても、用意した返却順を維持する。
+                await asyncio.wait_for(first_returned.wait(), timeout=2)
             observed.returned.append(order)
+            if order == 1:
+                first_returned.set()
             if "階の候補を返してください" in user:
                 return floor_responder(payload)
             name = "Y2" if "Y1" in user else "X2"

@@ -79,7 +79,8 @@ def test_shelf_conflict_and_reference_failure_keep_appendix_and_cover():
     assert result["帳票の付録"]["表紙の注記"] == "参考の見直しをしていない"
     assert [r["値"]["棚の記録"] for r in result["帳票の付録"]["参考の一覧"]] == ["conflict", "unused"]
     assert any(q.get("手") == "8-2b" for q in result["questions"])
-    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert result["gate"]["門"] == gates.STOP
+    assert ("棚の参考が上限を超えた", 1) in result["gate"]["上流がずれる原因"]
 
 
 @pytest.mark.parametrize("box, source, value, state", [
@@ -338,7 +339,7 @@ def test_native_review_keeps_reference_instructions_candidates_and_cause_counts(
         receipt = pipeline.stage_receipts(ai, result)["Q12-S8"]["資料"]
     shown = receipt["shown"]
     assert shown["参考の見直しの指示"] == caution
-    assert {"理由": "棚の参考が上限を超えた", "件数": 1} in shown["門の数"]["後で詰める"]
+    assert {"理由": "棚の参考が上限を超えた", "件数": 1} in shown["門の数"]["上流がずれる原因"]
     reference = next(r for r in shown["表"] if r["番号"] == "S8-shelf-source")
     assert reference["棚の記録"] == "source"
     assert reference["効く候補"] == [{"番号": "member", "手": "6-4"}]
@@ -688,6 +689,7 @@ def test_unresolved_shelf_is_reviewable_reference_but_remains_provisional():
     assert held["値"]["保留の理由"]
     assert result["参考の見直し"]["値"]["比較"] == "1/1"
     assert calls[0]["参考の一覧"][0]["番号"] == held["番号"]
+    assert ("保留を含む参考の見直し対象が上限を超えた", 1) in result["gate"]["後で詰める"]
     assert result["帳票の付録"]["参考の一覧"][0]["値"]["棚の記録"] == "undecided"
     assert result["gate"]["門"] == gates.PROVISIONAL
 

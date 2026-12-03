@@ -83,7 +83,7 @@ def main():
     }
     result.update({"原本の指紋": fingerprint, "答える相手": "代役:normal",
                    "質問の記録": list(receipts.values()),
-                   "審査に渡した表": pipeline.review_summary({k: v for k, v in receipts.items() if k == "Q12-S7-gate"}),
+                   "審査に渡した表": pipeline.review_summary(receipts),
                    "通しの測定": measurement})
     out.mkdir(parents=True, exist_ok=True)
     pipeline.save_json(out / "S7.json", result)

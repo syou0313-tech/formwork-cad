@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import runpy
 import sys
 from contextlib import nullcontext
 from pathlib import Path
@@ -221,8 +222,15 @@ def _measure(args, truth, content, *, reader, judge, reviewer, answers, previous
     return int(result["gate"]["門"] == "進めない")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in pipeline.STAGES:
+        shared = Path(__file__).resolve().parents[1] / "harness-v2-e2e" / "run_all.py"
+        return runpy.run_path(str(shared))["main"](argv[1:], single_stage=argv[0])
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "受付から帳票までの一段を共通の保存先で実行する場合は "
+        "run_stage.py S0〜S11 原図 - 出力先 を指定してください。"
+    ))
     parser.add_argument("stage", choices=["foundation", "lists", "symbols", "supports", "shapes"])
     parser.add_argument("pdf", type=Path)
     parser.add_argument("truth", type=Path)
@@ -238,7 +246,7 @@ def main():
     parser.add_argument("--answers", type=Path)
     parser.add_argument("--meanings", type=Path)
     parser.add_argument("--previous-gate", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.stage in ("lists", "symbols", "supports", "shapes") and args.foundation is None:
         parser.error("読取には土台の記録を指定してください")
     if args.stage in ("symbols", "supports", "shapes") and args.lists is None:

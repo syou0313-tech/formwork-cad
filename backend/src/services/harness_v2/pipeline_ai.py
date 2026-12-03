@@ -216,6 +216,11 @@ def stage_question(stage, request):
             crops = (Crop(page, None),) + ((Crop(page, tuple(box)),) if box else ())
         elif box or base == "Q4":
             crops = (Crop(page, tuple(box) if box else None, marks),)
+    if qid == "Q11" and base == "Q13" and (reference := source.get("別の標準図")):
+        reference_page = _page(reference.get("頁"))
+        if reference_page is not None and reference.get("範囲_紙pt"):
+            crops = (Crop(reference_page, tuple(reference["範囲_紙pt"])),)
+            shown["別の標準図"] = reference
     if base == "Q14":
         wall = request.get("壁の切り出し") or {}
         wall_page = _page(wall.get("頁") or wall.get("頁番号"))
@@ -485,6 +490,8 @@ def _signature(q):
     digest = hashlib.sha256()
     for name in names:
         digest.update((ai_roles.PROMPTS / name).read_bytes())
+    if q.base == "Q12" and (instruction := q.shown.get("参考の見直しの指示")):
+        digest.update(instruction.encode())
     if q.base in LIST_ANSWERS:
         # 旧形式を「不明」として処理した結果は、同じ指示文ファイルでも再利用しない。
         digest.update(json.dumps(answer_schema(q.base), sort_keys=True).encode())

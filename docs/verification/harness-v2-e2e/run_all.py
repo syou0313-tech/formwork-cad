@@ -1,4 +1,4 @@
-"""原図から一棟を部材の形まで流し、門ごとの結果を保存する。"""
+"""原図から一棟を帳票まで流し、門ごとの結果を保存する。"""
 
 import argparse
 import json
@@ -7,7 +7,8 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-from src.services.harness_v2 import gates, pipeline
+from src.services.harness_v2 import gates, pipeline, pipeline_s8, pipeline_s11
+from src.services.harness_v2.pipeline_stream import stage_io
 
 
 def _printable(measure):
@@ -23,6 +24,14 @@ def _printable(measure):
 
 def _step(args):
     submitted = pipeline.read_json(args.answers) if args.answers else {}
+    if not args.live and args.intake == Path("-") and isinstance(submitted, dict) and "原本の指紋" in submitted:
+        with stage_io():
+            measure = pipeline_s11.measure_stage(args.stage, args.pdf, args.out, answers=args.answers,
+                                                 mock=args.mock, replay=args.replay, model=args.model,
+                                                 output_tokens=args.output_tokens)
+        pipeline.save_json(pipeline_s8.step_path(args.out, args.stage), measure)
+        print(args.stage, measure["門"], measure["決まった"], measure["全部"], flush=True)
+        return int(measure["門"] == gates.STOP)
     if not isinstance(submitted, dict) or any(
         not isinstance(a, dict) for a in submitted.values()
     ):
@@ -64,13 +73,14 @@ def _step(args):
 
         options.update(transport=send, ledger=ledger)
     try:
-        measure = pipeline.run_stage(
-            args.stage,
-            args.pdf,
-            None if args.intake == Path("-") else args.intake,
-            args.out,
-            **options,
-        )
+        with stage_io():
+            measure = pipeline.run_stage(
+                args.stage, args.pdf, None if args.intake == Path("-") else args.intake,
+                args.out, **options,
+            )
+        if args.stage == "S11":
+            measure["帳票の検証"] = pipeline_s11.inspect_reports(args.out, measure)
+            pipeline.save_json(args.out / "S11-測定.json", measure)
     finally:
         if args.live:
             ledger.persist()
@@ -78,7 +88,8 @@ def _step(args):
     return int(measure["門"] == gates.STOP)
 
 
-def main():
+def main(argv=None, *, single_stage=None):
+    argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
     parser.add_argument(
@@ -100,8 +111,11 @@ def main():
         type=Path,
         default=Path.home() / ".claude/autorun/heavy-yield.sh",
     )
-    parser.add_argument("--stage", choices=pipeline.STAGES, help="この段だけを実行する")
-    args = parser.parse_args()
+    if single_stage is None:
+        parser.add_argument("--stage", choices=pipeline.STAGES, help="この段だけを実行する")
+    else:
+        parser.set_defaults(stage=single_stage)
+    args = parser.parse_args(argv)
     if args.output_tokens <= 0:
         parser.error("出力トークンの上限には正の整数を指定してください")
     if args.live and (
@@ -124,11 +138,18 @@ def main():
             str(args.yield_script),
             sys.executable,
             str(Path(__file__).resolve()),
-            *sys.argv[1:],
+            *argv,
             "--stage",
             stage,
         ]
+        # A failed retry can leave an older measurement in either path.
+        paths = (pipeline_s8.step_path(args.out, stage), args.out / f"{stage}-測定.json")
+        previous = {path: path.stat().st_ctime_ns for path in paths if path.exists()}
         result = subprocess.run(command, check=False)
+        for path in paths:
+            if path.exists() and path.stat().st_ctime_ns != previous.get(path):
+                measurements.append(pipeline.read_json(path))
+                break
         if result.returncode:
             pipeline.save_json(
                 args.out / "通し.json",
@@ -141,7 +162,6 @@ def main():
             )
             return result.returncode
         stages.append(stage)
-        measurements.append(pipeline.read_json(args.out / f"{stage}-測定.json"))
     pipeline.save_json(
         args.out / "通し.json",
         {

@@ -33,7 +33,7 @@ from . import s3_stage as s3
 from . import s4_stage as s4
 from . import s5_stage as s5
 from . import s6_stage as s6
-from . import s7_observations, s7_stage as s7
+from . import s7_observations, s7_sources, s7_stage as s7
 from . import s8_stage as s8
 from . import s9_stage as s9
 from . import s10_inputs, s10_questions, s10_stage as s10
@@ -325,7 +325,7 @@ def _link_stage_receipts(receipts, records, questions):
     for record in records:
         number = record.get("項目の問いの番号") or record.get("問いの番号")
         linked = by_human.get(number, {})
-        numbers = [number, linked.get("前の問い")]
+        numbers = [number, linked.get("前の問い"), record.get("依頼の番号")]
         ai_question = record.get("AI の問い")
         if isinstance(ai_question, dict):
             numbers.append(ai_question.get("番号"))
@@ -587,6 +587,45 @@ def _report_corrections(before, previous, answers, run):
     return stages, repaired
 
 
+def _reapply_height_reference(shelf, source, before, run):
+    """参考の原記録を第7段の入力に戻し、元の高さの計算で採れた根拠だけを返す。"""
+    step = source.get("手")
+    if step not in ("7-1", "7-2", "7-3", "7-4"):
+        return None
+    history = {name: before[name] for name in STAGES[:7]}
+    shapes = history["S6"]
+    incoming = shapes.get("棚", history["S5"].get("棚", ()))
+    number = shelf["番号"]
+    # 梁の括弧と、断面が必要な梁の両方を、7-1 の同じ照合口で扱う。
+    target = "7-1" if step == "7-2" else step
+    pending = {**shelf, "仮置き": {**shelf["仮置き"], "使う段の手": target,
+                                   "後の読み": None, "使用先の記録": []}}
+    history["S6"] = {**shapes, "棚": [*(r for r in incoming if r["番号"] != number), pending]}
+    previous = before["S7"]
+    result = run("S7", history, previous, previous.get("人の答え", {}))
+    if result is None:
+        return None
+    fresh = {r["番号"]: r for r in result["records"]}
+    member = fresh.get(source["番号"])
+    if not member or member.get("手") != step or member["状態"] != "確定" or member["確かめ"] != "通った":
+        return None
+    returned = next((r for r in result["棚"] if r["番号"] == number), None)
+    disposition = (returned or {}).get("仮置き") or {}
+    if (source["番号"] not in disposition.get("使用先の記録", ()) or number not in member["頼った値"]
+            or not disposition.get("出どころが別か")):
+        if number in member["頼った値"]:
+            return None
+        returned = s7_sources.compare_height_reference(pending, member)
+        if returned is None:
+            return None
+        member = {**member, "頼った値": list(dict.fromkeys([*member["頼った値"], number]))}
+    previous_rows = {r["番号"]: r for r in previous["records"]}
+    affected = pipeline_replay.dependent_ids(previous_rows, [source["番号"]]) - {source["番号"]}
+    if affected - fresh.keys():
+        return None
+    return {**returned, "再照合した部材": member, "再照合した依存": [fresh[n] for n in sorted(affected)]}
+
+
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
              allow_management_remeasure=True, report_lines=(), use_saved_parts=False, question_settings=None):
@@ -685,6 +724,8 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             return gates.outcome({"原因の記録を元の手で修正し、保存してください": 1}, {})
 
         def reapply_reference(shelf, source):
+            if source.get("段") == "S7":
+                return _reapply_height_reference(shelf, source, before, run_saved)
             handler = s2_notes.reapply_shelf if source.get("手") in ("2-11b", "2-11c") else s6.reapply_shelf
             adopted = handler(shelf, source)
             if adopted is None:
@@ -1034,6 +1075,12 @@ def review_summary(receipts):
                 review.setdefault(key, []).extend(shown[key])
         if "門の数" in shown:
             review.setdefault("門の数", {}).update(shown["門の数"])
+    if "Q12-S7-gate" in receipts:
+        # 区分別の審査は累積。別の内容は残し、同じ行は次段へ一度だけ渡す。
+        for key in ("表", "検算"):
+            unique = {json.dumps(row, sort_keys=True, ensure_ascii=False): row for row in review.get(key, ())}
+            review[key] = list(unique.values())
+        review["区分の審査を含む"] = True
     return review
 
 
@@ -1433,9 +1480,7 @@ def run_stage(
             "原本の指紋": sha,
             "答える相手": source_kind,
             "質問の記録": list(receipts.values()),
-            "審査に渡した表": review_summary(
-                {key: value for key, value in receipts.items() if key == "Q12-S7-gate"} if stage == "S7" else receipts
-            ),
+            "審査に渡した表": review_summary(receipts),
             "通しの測定": measurement,
         }
     )

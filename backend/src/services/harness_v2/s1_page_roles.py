@@ -1438,6 +1438,13 @@ def check_answer(q: dict[str, Any], answer: Any) -> dict[str, Any]:
     if not isinstance(answer, dict):
         raise ValueError("答えは {選んだ, 文字, 指した, 理由} の形")
     form = q.get("入力の型") or FORMS.get(q.get("種類"), "I3")
+    if "図ごとの答え" in answer and q["番号"].endswith("-untitled"):
+        regions = answer["図ごとの答え"]
+        if not isinstance(regions, dict) or set(regions) != set(q["図"]):
+            raise ValueError("題の無い各図に対応する答えを指定してください")
+        option = {**q, "番号": q["番号"] + "-region"}
+        decisions = {n: check_answer(option, regions[n]) for n in q["図"]}
+        return {"入力の型": form, "図ごとの答え": decisions}
     chosen = answer.get("選んだ")
     text = norm(answer.get("文字")) if answer.get("文字") is not None else ""
     reason = str(answer.get("理由") or "").strip()
@@ -1587,11 +1594,15 @@ def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, 
             added: list[dict[str, Any]] = []
             chosen = ans.get("選んだ") or ""
             if number.endswith("-untitled"):
-                hit = re.fullmatch(r"図「(.+)」の一部", chosen)
-                title = hit.group(1) if hit else ans.get("文字")
-                if not title:
-                    raise ValueError("どの図の一部か、別の図なら図名が要る")
+                choices = []
                 for item in waiting:
+                    selection = ans.get("図ごとの答え", {}).get(item["s0"], ans)
+                    hit = re.fullmatch(r"図「(.+)」の一部", selection.get("選んだ") or "")
+                    title = hit.group(1) if hit else selection.get("文字")
+                    if not title:
+                        raise ValueError("どの図の一部か、別の図なら図名が要る")
+                    choices.append((item, title, hit))
+                for item, title, hit in choices:
                     item.update({"図名": title, "図名の出どころ": "人の答え", **figure_role(title, row, db),
                                  "題の無い図": "人の答え", "一部とみた図": None if not hit else title,
                                  "読む": True, "答え待ち": None})
@@ -2005,7 +2016,9 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                               candidates=[f"図「{x}」の一部" for x in titles] + ["別の図（図名を教える）"],
                               stops="この図と、この図に頼る値（ほかの図は進める）", form="I3")
         untitled_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in asked),
-                           "図": [f["number"] for f in asked]})
+                           "図": [f["number"] for f in asked],
+                           "図ごとの入力": [{"図": f["number"], "範囲_紙pt": f.get("bbox_pt"),
+                                              "候補": untitled_q["候補"]} for f in asked]})
         questions.append(untitled_q)
     # キープランの疑い（S0 の 0-4c ④ が外せなかった図）: 頁ごとに 1 問・語の位置つき（I2: 図の上で指す）
     suspects = [f for f in figures if f.get("keyplan_suspect")]
@@ -2233,6 +2246,41 @@ def ai_question_ledger(records: list[dict[str, Any]], questions: list[dict[str, 
     return list(by.values())
 
 
+def _scale_sources_after_split(raw, old_page, new_page, replaced, rebuilt):
+    """同じ原図の、同じ縮尺の表記・寸法線が一つの図に残った場合だけ旧回答を結ぶ。"""
+    old_groups = {n: group for group in old_page.get("deferred_groups", ()) for n in group["図"] if n in replaced}
+    if not old_groups:
+        return
+    pairs = s0.dimension_pairs(raw)
+    notation = {i for i, word in enumerate(raw.words) if s0.scale_marks([word])}
+
+    def evidence(page, eligible):
+        owners = s0.page_owners(raw, page, s0.dimension_points(pairs))
+        dimensions, held = s0.owned_dimensions(pairs, owners)
+        groups = {}
+        for number in eligible:
+            if held[number]:
+                continue
+            words = frozenset(i for i in notation if owners["words"][i] == number)
+            if any(owners["tied"]["words"][i] for i in words):
+                continue
+            rulers = frozenset((p["value"], tuple(p["text_bbox"]), tuple(p["line"])) for p in dimensions[number])
+            if words or rulers:
+                groups[number] = (words, rulers)
+        return groups
+
+    old = evidence(old_page, old_groups)
+    new = evidence(new_page, (row["number"] for row in rebuilt if row.get("deferred")
+                              and not row.get("所属の保留") and not (row.get("分け方") or {}).get("保留")))
+    for row in rebuilt:
+        key = new.get(row["number"])
+        matches = [number for number, original in old.items() if key == original]
+        if len(matches) == 1 and list(new.values()).count(key) == 1:
+            number = matches[0]
+            row["切り直す前の縮尺"] = {"図": number, "問い": old_groups[number]["組"],
+                                   "表記の文字番号": sorted(key[0]), "寸法線の数": len(key[1])}
+
+
 def recheck_drawn_regions(split, row, page, raw, db):
     """人が指した範囲から 0-4c〜0-7 を流し、図の受け渡しを組み直す。"""
     waiting = [item for item in split["figures"] if item.get("流し直し待ち")]
@@ -2309,8 +2357,11 @@ def recheck_drawn_regions(split, row, page, raw, db):
     if not rebuilt:
         return None
     split["流し直し待ち"] = [item["流し直し待ち"] for item in waiting if item.get("流し直し待ち")]
-    return {**page, "figures": [f for f in page.get("figures", []) if f["number"] not in names] + rebuilt,
-            "deferred_groups": [*page.get("deferred_groups", []), *groups]}
+    updated = {**page, "figures": [f for f in page.get("figures", []) if f["number"] not in names] + rebuilt,
+               "deferred_groups": [*page.get("deferred_groups", []), *groups]}
+    if not excluded:
+        _scale_sources_after_split(raw, page, updated, names, rebuilt)
+    return updated
 
 
 def _submitted_floors(answer):

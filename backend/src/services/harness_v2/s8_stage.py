@@ -48,7 +48,7 @@ def _review_material(request, previous, stage):
             group["表"] = list({**entries, **current}.values())
         material["前段の結果"] = previous
     rows = {row.get("番号", row.get("行")): row for row in request.get("表", ())}
-    columns = ("手", "対象", "結果", "部材の番号", "頼った値", "棚の記録", "参考の理由",
+    columns = ("手", "区分", "棟", "対象", "結果", "部材の番号", "頼った値", "棚の記録", "参考の理由",
                "最初の読み", "見直す観点", "効く候補", "未確定の内訳")
     for entry in material["表"]:
         original = rows.get(entry.get("番号", entry.get("行")), {})
@@ -65,6 +65,14 @@ def _review_material(request, previous, stage):
 def review_context(saved, stage):
     """前段の審査で保存した結果表と検算を、記録番号つきのままつなぐ。"""
     previous = saved.get("審査に渡した表") or {}
+    # 過去の保存形式には高さの出口の審査だけが集約されている。
+    if stage == "S7" and not previous.get("区分の審査を含む") and saved.get("質問の記録"):
+        from .pipeline import review_summary
+
+        receipts = {item["記録"]["番号"]: item for item in saved["質問の記録"]
+                    if item.get("指示文", {}).get("型") == "Q12"}
+        if receipts:
+            previous = review_summary(receipts)
     material = _review_material({
         "表": previous.get("表", ()), "検算": previous.get("検算", ()),
         "門の数": {**previous.get("門の数", {}), **saved.get("gate", {})},

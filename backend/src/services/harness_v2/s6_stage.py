@@ -1169,11 +1169,14 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
             source = {"番号": number, "頁": job.get("頁番号"), "図": job.get("図"),
                       "原文": phrase, "範囲_紙pt": paper}
             trace = s2_notes._ask("Q13", source, judge, lambda answer: s2_notes._note_check(source, answer))
+        proof = {"AI の試行": trace["試行"], "AI の答え": trace["答え"]} if trace else {}
         q = None
         if not known or len(owners) != 1 or polygon is None:
             q = _question(number, "6-6", job, "床開口の記号と閉じる範囲を確かめてください",
                           "記号の意味か、開口の閉じる位置が未確定", form="I3", paper=paper,
                           options=("床の開口", "床の開口ではない"))
+            if trace and trace["試行"]:
+                q["前の問い"] = trace["試行"][-1]["番号"]
             if trace and not trace["理由"]:
                 q["読みの候補"] = trace["答え"]["決まり"]
             q["受ける形"] = {"選んだ": "床の開口、または床の開口ではない",
@@ -1197,12 +1200,13 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
                 q.update({"状態": "閉じた", "答え": response})
                 questions.append(q)
                 value = {**evidence, "床": None, "対象外": True, "抜く": False, "控除する面積_mm2": None}
-                rows.append(make_record(number, "6-6", "床の開口", value, "確定", "人",
-                                        "床の開口ではないと確認した", job, paper=paper, refs=refs,
-                                        question=q["番号"]))
+                row = make_record(number, "6-6", "床の開口", value, "確定", "人",
+                                  "床の開口ではないと確認した", job, paper=paper, refs=refs, question=q["番号"])
+                rows.append({**row, **proof, "人の答え": response})
                 continue
             if isinstance(response, dict) and response.get("選んだ") == "床の開口" and len(owners) == 1:
                 known = True
+                proof["人の答え"] = response
                 q.update({"状態": "閉じた", "答え": response})
             questions.append(q)
         checked = known and len(owners) == 1 and polygon is not None
@@ -1216,16 +1220,16 @@ def _floor_voids(job, floors, supplied, meanings, answers, *, opening_limit_mm2,
         row = make_record(number, "6-6", "床の開口", value, "確定" if checked else "仮", "線",
                                 "開口の閉じる辺と内法を照合した" if checked else "開口を確認待ち",
                                 job, paper=paper, refs=refs, edges=edges, question=q["番号"] if q else None)
-        if trace:
-            row["AI の答え"] = trace["答え"]
-            row["AI の試行"] = trace["試行"]
+        row.update(proof)
         if checked:
             key = (value["床"], polygon.bounds)
             duplicate = next((prior for ring, prior in distinct[key] if ring.equals(polygon)), None)
             if duplicate is not None:
                 duplicate["頼った値"] = list(dict.fromkeys([*duplicate["頼った値"], *row["頼った値"]]))
                 duplicate["値"].setdefault("同じ開口の根拠", []).append(
-                    {"記号": evidence.get("記号"), "bbox_紙pt": paper, "問いの番号": row["問いの番号"]})
+                    {"記号": evidence.get("記号"), "bbox_紙pt": paper, "問いの番号": row["問いの番号"], **proof})
+                if trace:
+                    duplicate["AI の試行"] = [*duplicate.get("AI の試行", ()), *trace["試行"]]
                 continue
             distinct[key].append((polygon, row))
         rows.append(row)

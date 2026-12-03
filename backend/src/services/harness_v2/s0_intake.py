@@ -189,12 +189,12 @@ def question(number: str, kind: str, target: str, ask: str, reason: str, candida
     return out
 
 
-def text_query(base: str, page_label: str, size: tuple[float, float]) -> dict[str, Any]:
+def text_query(base: str, page_label: str, box: list[float] | None) -> dict[str, Any]:
     """0-3 の ②（監査 T-V2-S0c-A 12）: 線は取れたが文字のデータが無い頁を、文字の所だけ読む役に渡す型つきの照会。
     型は設計書どおり Q5 と同じ（見せる物は切り出し・答えは Q5 の 見えた文字 と 根拠。幅・せいは使わない）。
     S0 の既定は送らない（読む口 text_reader を渡した時だけ送る）。答えが無ければ I4 の問い（0-3 の ③）"""
     return {"番号": f"AQ-{base}-text", "段": STAGE, "手": "0-3", "型": TEXT_QUERY_TYPE, "役": "読む役",
-            "見せる物": {"頁": page_label, "切り出し_pt": [0.0, 0.0, round(size[0], 2), round(size[1], 2)]},
+            "見せる物": {"頁": page_label, "切り出し_pt": box},
             "問い": "この切り出しの文字は線で描かれています。書かれている文字を、見えたとおりに答えてください。",
             "答えの形": {"見えた文字": "str", "根拠": "str"}, "状態": "送っていない", "答え": None}
 
@@ -202,7 +202,8 @@ def text_query(base: str, page_label: str, size: tuple[float, float]) -> dict[st
 def text_answer_ok(answer: Any) -> bool:
     """読む役の答えが Q5 の形（見えた文字が空でない文字列・根拠がある）か"""
     return (isinstance(answer, dict) and isinstance(answer.get("見えた文字"), str) and answer["見えた文字"].strip() != ""
-            and bool(answer.get("根拠")))
+            and isinstance(answer.get("根拠"), str) and bool(answer["根拠"].strip())
+            and answer.get("幅") is None and answer.get("せい") is None)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -678,16 +679,20 @@ POLYGON_STOP_END_REACH = 1.5
 DIMENSION_ROW_TOL_PT = 0.15
 
 
-def _closed_round_marks(curves):
-    """四つの弧が閉じる丸の外形。近くにある別の曲線とは連結しない。"""
-    for a, b, c, d in zip(curves, curves[1:], curves[2:], curves[3:]):
+def _round_mark_paths(curves):
+    """閉じた四つの弧の開始位置と外形を返す。"""
+    for i, (a, b, c, d) in enumerate(zip(curves, curves[1:], curves[2:], curves[3:])):
         if not (a[3] == b[0] and b[3] == c[0] and c[3] == d[0] and d[3] == a[0]):
             continue
         xs, ys = zip(a[0], b[0], c[0], d[0])
         box = min(xs), min(ys), max(xs), max(ys)
         w, h = box[2] - box[0], box[3] - box[1]
         if 0 < min(w, h) and max(w, h) <= ROUND_MARK_ASPECT * min(w, h):
-            yield box
+            yield i, box
+
+
+def _closed_round_marks(curves):
+    return (box for _, box in _round_mark_paths(curves))
 
 
 def _polygon_stops(segments):
@@ -1160,7 +1165,11 @@ def grid_mark_candidates(curves: Iterable[Any], words: list[dict[str, Any]]) -> 
     join = MARK_JOIN_PAPER_MM / PT_MM
     curves = list(curves)
     boxes = []
-    for c in curves:
+    closed = list(_round_mark_paths(curves))
+    closed_indices = {j for start, _ in closed for j in range(start, start + 4)}
+    for i, c in enumerate(curves):
+        if i in closed_indices:
+            continue
         xs, ys = [p[0] for p in c[:4]], [p[1] for p in c[:4]]
         boxes.append([min(xs), min(ys), max(xs), max(ys)])
     groups: list[list[float]] = []
@@ -1172,7 +1181,7 @@ def grid_mark_candidates(curves: Iterable[Any], words: list[dict[str, Any]]) -> 
         else:
             groups.append(list(b))
     out = []
-    for g in groups:
+    for g in sorted([*groups, *(list(box) for _, box in closed)]):
         w, h = (g[2] - g[0]) * PT_MM, (g[3] - g[1]) * PT_MM
         if min(w, h) < MARK_MIN_PAPER_MM or max(w, h) > MARK_MAX_PAPER_MM or max(w, h) > MARK_MAX_ASPECT * min(w, h):
             continue
@@ -1181,7 +1190,7 @@ def grid_mark_candidates(curves: Iterable[Any], words: list[dict[str, Any]]) -> 
                          and g[1] <= (wd["bbox"][1] + wd["bbox"][3]) / 2 <= g[3]), key=lambda wd: wd["bbox"][0])
         out.append({"box": g, "center": ((g[0] + g[2]) / 2, (g[1] + g[3]) / 2),
                     "text": "".join(wd["text"] for wd in inside), "words": len(inside)})
-    for a, b, c, d in _closed_round_marks(curves):
+    for _, (a, b, c, d) in closed:
         diameter = min(c - a, d - b) * PT_MM
         if not SMALL_NAMED_MARK_MIN_PAPER_MM <= diameter < MARK_MIN_PAPER_MM:
             continue
@@ -2251,56 +2260,96 @@ def numbers_in(texts: Iterable[dict[str, Any]]) -> list[str]:
     return [t["text"] for t in texts if _NUMBER_TEXT.match(unicodedata.normalize("NFKC", str(t["text"])).strip())]
 
 
-def text_route(base: str, page_label: str, size: tuple[float, float], sha: str, page: int, name: str,
-               page_answers: Iterable[dict[str, Any]], text_reader: Callable[[dict[str, Any]], Any] | None,
-               records: list[dict[str, Any]], questions: list[dict[str, Any]], queries: list[dict[str, Any]],
-               summary: dict[str, Any]) -> dict[str, Any]:
-    """0-3 の ②③（監査 T-V2-S0c-A 12）: 文字のデータが無い頁の道。前の答え（answer_text）があればそれを確定に、
-    無ければ読む役への型つきの照会（Q5 の型）を作り、口があれば送る。形のそろった答えは「仮」（出どころ AI）、
-    口が無いか答えが無い・形が壊れた時は I4 の問い（打ち込む型）。戻り値は頁の唯一の正に残す道の印"""
-    number, target = f"{base}-text", f"{page_label} の文字"
-    answered = _page_answer(page_answers, sha, page, "文字")
-    if answered:
-        records.append(make_record(number, target, answered["文字"], "確定", "人", ["D22", "D41"],
-                                   f"文字のデータが無い頁に、人が文字を打ち込んだ（問い {answered['問い']}・I4）",
-                                   page=page_label, check="通った", depends=[f"{base}-raw"], question=answered["問い"]))
-        return {"状態": "人が打ち込んだ", "問い": answered["問い"], "文字": answered["文字"]}
-    query = text_query(base, page_label, size)
-    query.update({"頁": page, "図": page_label, "原本の指紋": sha, "頼った値": [f"{base}-raw"]})
-    queries.append(query)
-    reply = None
-    if text_reader is not None:
-        summary["ai_calls"] += 1
-        query["状態"] = "送った"
-        try:
-            reply = text_reader(query)
-        except Exception as exc:          # 読む口の失敗で S0 を落とさない（理由を照会に残して人へ）
-            query["失敗"] = f"{type(exc).__name__}: {exc}"[:200]
-        query["答え"] = reply
-    if text_answer_ok(reply):
-        query["状態"] = "答えあり"
-        record = make_record(number, target, reply["見えた文字"].strip(), "仮", "AI:Q5", ["D22", "D14"],
-                             f"文字のデータが無いので、文字の所だけ読む役（{TEXT_QUERY_TYPE} の型・照会 {query['番号']}）が"
-                             "読んだ（位置は頁全体・確かめ待ち）", page=page_label, check="未", depends=[f"{base}-raw"])
-        record["AI の答え"] = reply
-        record["AI の問い"] = {"番号": query["番号"], "型": "Q5", "状態": "人の確認待ち"}
+# 線画の文字は照合用の文字層が無い。原図の字形・小さな筆画だけを候補にし、人が原図を見て字面を確かめる。
+TEXT_STROKE_MAX_PT = 20.0
+TEXT_CROP_PADDING_PT = 2.0
+
+
+def transcription_regions(raw: PageRaw) -> list[list[float]]:
+    from .s0_split import components
+
+    marks = [([x, y, x, y], True) for x, y in raw.glyphs]
+    for x, y, xx, yy, *_ in raw.segments:
+        if 0 < math.hypot(xx - x, yy - y) <= TEXT_STROKE_MAX_PT:
+            marks.append(([min(x, xx), min(y, yy), max(x, xx), max(y, yy)], False))
+    for box, *_ in raw.fills:
+        if max(box[2] - box[0], box[3] - box[1]) <= TEXT_STROKE_MAX_PT:
+            marks.append((box, False))
+    for curve in raw.curves:
+        box = _union([(*point, *point) for point in curve[:4]])
+        if max(box[2] - box[0], box[3] - box[1]) <= TEXT_STROKE_MAX_PT:
+            marks.append((box, False))
+
+    candidates = PageRaw(raw.page, raw.size, words=[{"bbox": box} for box, _ in marks])
+    regions = []
+    for group in components(candidates, set()):
+        glyph = any(marks[i][1] for i in group["words"])
+        x, y, xx, yy = group["bbox"]
+        if not glyph and (len(group["words"]) < 2 or min(xx - x, yy - y) > TEXT_STROKE_MAX_PT):
+            continue
+        pad = TEXT_STROKE_MAX_PT if glyph else TEXT_CROP_PADDING_PT
+        crop = [max(0, x - pad), max(0, y - pad), min(raw.size[0], xx + pad), min(raw.size[1], yy + pad)]
+        if crop[0] >= crop[2] or crop[1] >= crop[3]:
+            continue
+        if any(crop[0] < b[2] and b[0] < crop[2] and crop[1] < b[3] and b[1] < crop[3] for b in raw.images):
+            continue
+        regions.append(crop)
+    return sorted(regions, key=lambda b: (b[1], b[0]))
+
+
+def text_route(base, page_label, raw, sha, page, name, page_answers, text_reader,
+               records, questions, queries, summary):
+    """0-3。字の候補の範囲単位で照会し、転記と照合する文字層が無い場合の人への問いを残す。"""
+    answered = {a["問い"]: a for a in page_answers
+                if a.get("sha256") == sha and a.get("頁") == page and a.get("部分") == "文字"}
+    # 以前の版で人が頁全体の文字を入力しているときは、その答えを引き継ぐ。
+    boxes = [] if f"Q-{base}-text" in answered else transcription_regions(raw)
+    routes = []
+    for index, box in enumerate(boxes or [None], 1):
+        prefix = f"{base}-region-{index}" if box else base
+        number, human = f"{prefix}-text", f"Q-{prefix}-text"
+        target = f"{page_label} の文字" if box is None else f"{page_label} の文字候補 {index}"
+        refs = [f"{base}-raw"]
+        if prior := answered.get(human):
+            record = make_record(number, target, prior["文字"], "確定", "人", ["D22", "D41"],
+                                 "人が原図の文字を打ち込んだ", page=page_label, bbox_pt=box,
+                                 check="通った", depends=refs, question=human)
+            if "字面の照合" in prior:
+                record["字面の照合"] = prior["字面の照合"]
+            records.append(record)
+            routes.append({"状態": "人が打ち込んだ", "問い": human, "文字": prior["文字"]})
+            continue
+        query = text_query(prefix, page_label, box)
+        query.update({"頁": page, "図": page_label, "原本の指紋": sha, "頼った値": refs})
+        queries.append(query)
+        reply = None
+        if box is None:
+            why = "文字の位置を特定できないため、切り出しを送っていない"
+        elif text_reader is None:
+            why = "文字の切り出しを読む役の答えが無い"
+        else:
+            summary["ai_calls"] += 1
+            query["状態"] = "送った"
+            try:
+                reply = text_reader(query)
+            except Exception as exc:
+                query["失敗"] = f"{type(exc).__name__}: {exc}"[:200]
+            query["答え"] = reply
+            why = query.get("失敗") or "切り出しの転記と照合できる文字のデータが無い"
+            query["状態"] = "答えあり" if text_answer_ok(reply) else "答えが使えない"
+        text = reply["見えた文字"].strip() if text_answer_ok(reply) else None
+        q = question(human, TEXT_KIND, target, f"{target}を原図で確かめて打ち込んでください", why,
+                     [text] if text else [], stops="この箇所の文字",
+                     where={"ファイル": name, "sha256": sha, "頁": page, "部分": "文字", "bbox_pt": box})
+        questions.append(q)
+        record = make_record(number, target, text, "仮" if text else "不明", "AI:Q5" if text else "文字",
+                             ["D22", "D59"], why, page=page_label, bbox_pt=box, check="未", depends=refs, question=human)
+        if query["状態"] != "送っていない":
+            q["前の問い"] = query["番号"]
+            record.update({"AI の答え": reply, "AI の問い": {"番号": query["番号"], "型": "Q5"}})
         records.append(record)
-        return {"状態": "AI が読んだ（仮）", "照会": query["番号"]}
-    if text_reader is not None:
-        query["状態"] = "答えが使えない"
-    why = ("読む口が無い（S0 は既定で AI に送らない）" if text_reader is None
-           else f"読む役の答えが使えない（{query.get('失敗') or 'Q5 の形でない・見えた文字が空'}）")
-    q = question(f"Q-{base}-text", TEXT_KIND, page_label,
-                 f"{page_label} は文字が線で描かれていて、文字のデータがありません。頁に見える図名・縮尺・通り芯の名前などを"
-                 "打ち込んでください（打ち込むまで、この頁の図は文字を使わずに読みます）",
-                 f"線は取れたが文字のデータが無い（0-3 の ③）。{why}", stops="この頁の文字",
-                 where={"ファイル": name, "sha256": sha, "頁": page, "部分": "文字"})
-    questions.append(q)
-    records.append(make_record(number, target, None, "不明", "文字", ["D22", "D59"],
-                               f"線は取れたが文字のデータが無い。照会 {query['番号']}（{TEXT_QUERY_TYPE} の型）は{why}。"
-                               f"人に打ち込んでもらう（{TEXT_INPUT}）", page=page_label, check="未",
-                               depends=[f"{base}-raw"], question=q["番号"]))
-    return {"状態": "人に聞く", "照会": query["番号"], "問い": q["番号"], "打ち込む型": TEXT_INPUT}
+        routes.append({"状態": "人に聞く", "照会": query["番号"], "問い": human, "打ち込む型": TEXT_INPUT})
+    return routes[0] if len(routes) == 1 else {"箇所": routes}
 
 
 def answer_text(result: dict[str, Any], question_number: str, text: str) -> dict[str, Any]:
@@ -2322,7 +2371,13 @@ def answer_text(result: dict[str, Any], question_number: str, text: str) -> dict
     new_truth = copy.deepcopy(truth) if truth.get("pages") is not None else None
     page = next((p for p in (new_truth or {}).get("pages") or [] if p.get("page") == where.get("頁")), None)
     if page is not None:
-        page["text_route"] = {**(page.get("text_route") or {}), "状態": "人が打ち込んだ", "文字": value}
+        route = page.setdefault("text_route", {})
+        for item in route.get("箇所", [route]):
+            if item.get("問い") == question_number:
+                item.update({"状態": "人が打ち込んだ", "文字": value})
+    if q.get("候補"):
+        transcription = q["候補"][0]
+        answer["字面の照合"] = {"転記": transcription, "原図を見た人の文字": value, "一致": transcription == value}
     # 唯一の正をそろえて保存してから元の result を変える（保存できなければ S0Stop で何も変えず、問いは開いたまま）
     saved = (save_truth(new_truth, Path(result["saved"]["path"]).parent)
              if result.get("saved") and new_truth is not None else None)
@@ -2331,8 +2386,10 @@ def answer_text(result: dict[str, Any], question_number: str, text: str) -> dict
     if saved is not None:
         result["saved"] = saved
     for index, record in enumerate(result.get("records") or []):
-        if record.get("問いの番号") == question_number and record.get("状態") == "不明":
+        if record.get("問いの番号") == question_number and record.get("状態") in ("仮", "不明"):
             updated = dict(record)
+            if "字面の照合" in answer:
+                updated["字面の照合"] = answer["字面の照合"]
             updated.update({"値": value, "状態": "確定", "出どころ": "人", "確かめ": "通った",
                             "理由": f"文字のデータが無い頁に、人が文字を打ち込んだ（問い {question_number}・I4）",
                             "差し替え": {"前の値": record["値"], "前の状態": record["状態"], "時刻": now}})
@@ -2505,7 +2562,7 @@ def run_document(name: str, content: bytes, out_dir: Path | None = None,
             if not raw.words:
                 # 0-3 の ②③（監査 T-V2-S0c-A 12）: 文字の所だけ読む役への型つきの照会 → 答えが無ければ I4 の問い
                 summary["no_text_pages"] += 1
-                page_truth["text_route"] = text_route(base, page_label, raw.size, sha, page, name, page_answers,
+                page_truth["text_route"] = text_route(base, page_label, raw, sha, page, name, page_answers,
                                                       text_reader, records, questions, queries, summary)
             if splitter == "0-4c":
                 # 既定: 設計の順（① 枠 → ② 図名とすき間 → 分けられなければ頁全体を仮・監査 T-V2-S0c-A 13）
