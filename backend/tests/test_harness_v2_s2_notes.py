@@ -171,3 +171,14 @@ def test_audit_face_rule_is_used_only_at_the_original_edge():
     assert _confirmed_ground_note([note], job, {"符号": "G1"}, LineString([(50, 0), (150, 0)]), transfer)["記録"] == "note-1"
     assert _confirmed_ground_note([note], job, {"符号": "G1"}, LineString([(50, 10), (150, 10)]), transfer) is None
     assert _confirmed_ground_note([note], job, {"符号": "G2"}, LineString([(50, 0), (150, 0)]), transfer) is None
+
+
+def test_standard_text_of_a_block_attached_to_a_figure_depends_on_the_page_split_record():
+    """S0 は図の分け方を頁ごとに 1 件（<頁>-split）で保存する。役目の記録が無い図に付いた塊の文字も、
+    S0 が保存した記録まで根拠をたどれる（図ごとの <図>-split は保存されない）。"""
+    figure = {"number": "S0-test-p22-f13", "数量に使う": False, "data": {"texts": []}}
+    block = {"number": "S0-test-p22-b15", "attached_to": "S0-test-p22-f13",
+             "data": {"texts": [{"text": "150", "bbox_mm": [0, 0, 4, 2], "dir": "h"}]}}
+    result = notes.collect_notes([{"page": 22, "figures": [figure], "blocks": [block]}], {}, [])
+    depends = [row["頼った値"] for row in result["standards"] if row["図"] == "S0-test-p22-b15"]
+    assert depends == [["S0-test-p22-split"]]
