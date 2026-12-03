@@ -4,6 +4,7 @@ from math import dist
 
 from shapely.geometry import LineString, Point
 
+from .s0_intake import HAND_PICK_PROOF
 from .s5_geometry import COORDINATE_EPSILON_MM, TOLERANCE_MM
 
 from .s8_matching import coordinates, question, record
@@ -454,17 +455,41 @@ def _compare_by_field(key, group):
     compared = {number for numbers in by_readings for number in numbers}
     for row in group:
         if row["番号"] not in compared:
-            yield _one_hand([row]), None
+            yield from _one_hand_comparisons([row])
 
 
-def _one_hand(group):
-    why = "一つの手で拾った"
-    states = {row["状態"] for row in group}
-    state = next(iter(states)) if len(states) == 1 else "仮"
-    return record(
-        f"S8-reading-{group[0]['番号']}", "8-2c", "複数の手の読みの照合",
-        {"結果": why, "採った番号": [], "元の状態": sorted(states)}, state, why, group, rules=("D68",),
-    )
+def _one_hand_comparisons(group):
+    """手拾いは元の一件ごとに引き渡す。別の読みの証明を共用しない。"""
+    ordinary = []
+    for row in group:
+        if row["状態"] != "手拾い":
+            ordinary.append(row)
+            continue
+        number = f"S8-reading-{row['番号']}"
+        proof = row.get("手拾いの証明") or {}
+        complete = all(proof.get(field) for field in HAND_PICK_PROOF)
+        reason = "一つの手で拾った" if complete else "元の手拾いの証明に不足がある"
+        inquiry = None
+        if not complete:
+            inquiry = question(number, "8-2c", row["番号"], "元の手拾いの証明を確かめてください",
+                               reason, [row], form="I6")
+            inquiry["宛て"] = "管理"
+        compared = record(number, "8-2c", "複数の手の読みの照合",
+                          {"結果": reason, "採った番号": [], "元の状態": ["手拾い"]},
+                          "手拾い" if complete else "不明", reason, [row], rules=("D50", "D68"),
+                          question=inquiry["番号"] if inquiry else None)
+        if complete:
+            compared["手拾いの証明"] = dict(proof)
+        yield compared, inquiry
+
+    if ordinary:
+        why = "一つの手で拾った"
+        states = {row["状態"] for row in group}
+        state = next(iter(states)) if len(states) == 1 else "仮"
+        yield record(
+            f"S8-reading-{ordinary[0]['番号']}", "8-2c", "複数の手の読みの照合",
+            {"結果": why, "採った番号": [], "元の状態": sorted(states)}, state, why, group, rules=("D68",),
+        ), None
 
 
 def compare_readings(readings, *, source_records=(), aliases=None):
@@ -488,7 +513,7 @@ def compare_readings(readings, *, source_records=(), aliases=None):
         elif len({_reading_hand(row) for row in group}) > 1:
             comparisons = [_compare_group(group)]
         else:
-            comparisons = [(_one_hand(group), None)]
+            comparisons = _one_hand_comparisons(group)
         for compared, inquiry in comparisons:
             records.append(compared)
             if inquiry:

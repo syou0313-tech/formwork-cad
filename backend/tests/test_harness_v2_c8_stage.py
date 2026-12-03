@@ -973,3 +973,38 @@ def test_saved_column_comparison_checks_the_distance_limit(distance, expected):
         comparison, {"lower": lower, "upper": upper},
     )
     assert checked["結果"] == expected
+
+
+def test_manual_comparisons_carry_each_original_proof_into_stage_nine():
+    from src.services.harness_v2 import s9_stage
+
+    originals = []
+    for index in range(11):
+        number = f"manual-{index}"
+        proof = {"場所": {"頁": number}, "手": "6-9", "試した道": ["図の照合", "差し替え"],
+                 "問いと答え": f"{number}の確認で手拾いを選択"}
+        originals.append(row(number, "6-9", "寸法", {}, "手拾い", page=number, 手拾いの証明=proof))
+    shapes = {"records": originals}
+    matched = run(shapes=shapes)
+    result = s9_stage.run_stage({}, {}, {}, {}, shapes, {}, matched,
+                                reviewer=lambda request: {"ありえない": []})
+    manual = result["手拾いの記録"]
+    comparisons = [item for item in manual if item["手"] == "8-2c"]
+    assert len(manual) == 22 and len(comparisons) == 11
+    proofs = {item["番号"]: item["手拾いの証明"] for item in originals}
+    assert {item["頼った値"][0]: item["手拾いの証明"] for item in comparisons} == proofs
+    assert result["gate"]["門"] != gates.STOP
+
+
+def test_manual_comparisons_at_one_location_do_not_borrow_another_readings_proof():
+    proof = {"場所": "図の位置", "手": "6-9", "試した道": ["図の照合"], "問いと答え": "問い1の回答"}
+    good = row("proven", "6-9", "寸法", {}, "手拾い", 手拾いの証明=proof)
+    incomplete = row("missing", "6-9", "寸法", {}, "手拾い", 手拾いの証明={**proof, "場所": None})
+    result = run(shapes={"records": [good, incomplete]})
+    comparisons = {tuple(item["頼った値"]): item for item in result["records"] if item["手"] == "8-2c"}
+    assert comparisons["proven",]["手拾いの証明"] == proof
+    uncertain = comparisons["missing",]
+    assert uncertain["状態"] == "不明" and not uncertain["手拾いの証明"]
+    inquiry = next(q for q in result["questions"] if q["番号"] == uncertain["問いの番号"])
+    assert inquiry["状態"] == "開いている"
+    assert result["gate"]["門"] == gates.STOP
