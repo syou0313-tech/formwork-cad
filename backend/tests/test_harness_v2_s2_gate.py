@@ -1,4 +1,8 @@
+import pytest
+
 from src.services.harness_v2 import gates, s2_foundation as s2
+from src.services.harness_v2 import s8_handoff
+from tests.test_harness_v2_s2 import plan
 
 
 def test_missing_foundation_waits_on_one_figure_and_exposes_only_resolved_values():
@@ -69,6 +73,33 @@ def test_stage_without_grounding_places_a_question_instead_of_adopting_a_role():
     assert result["gate"]["測定"]["縮尺の後回しの図が 0"] == [1, 1]
     assert result["図の土台"]["渡す図"] == {}
     assert any(q["番号"] == "Q-s1-f-foundation-role" for q in result["questions"])
+
+
+@pytest.mark.parametrize(("picked", "expected"), [("東", "範囲内"), ("西", "範囲外")])
+def test_selected_scope_saves_the_coordinates_used_by_the_stage(picked, expected):
+    figure = plan(decided=True, number="S0-test-p1-f1")
+    number = figure["number"]
+    truth = {"pages": [{"page": 1, "figures": [figure]}]}
+    roles = {"pages": [{"page": 1, "図": [{"number": "S1-test-p1-f1", "s0": number, "読む": True,
+              "役目": "床伏図・梁伏図", "役目の状態": "確定", "階の状態": "確定", "階": ["2階"], "支える柱": ["1階の柱"]}]}]}
+    answer = {"選んだ": s2.zones.NONE_OF_THESE, "境": [{"通り芯": s2.zones.NOT_ON_GRID, "軸": "X", "位置_mm": 6000,
+               "両側": ["東", "西"]}], "拾う工区": [picked], "境の部材": "東"}
+    actual = s2.s0.make_record(f"{number}-actual", "図の実寸化", {"線": len(figure["data"]["lines"])},
+                               "確定", "線", ["D16"], "模擬図の実寸化", "p1")
+    result = s2.run_foundation(truth, roles, zone_answer=answer, upstream_records=[actual])
+    records = {row["番号"]: row for row in result["records"]}
+    scope = records[f"{number}-zone"]
+    placement = records[f"{number}-place"]
+
+    assert scope["状態"] == "確定" and scope["値"]["結果"] == expected
+    assert scope["頼った値"] == ["S2-zone", placement["番号"]]
+    assert placement["状態"] == "確定"
+    assert placement["値"]["描画の範囲_mm"]["X"] == [-1700, 5000]
+    evidence = s8_handoff.evidence_index([scope], records)
+    assert evidence["記録"][placement["番号"]]["状態"] == "確定"
+    assert evidence["記録"][actual["番号"]]["状態"] == "確定"
+    if expected == "範囲外":
+        assert records[f"{number}-foundation"]["頼った値"] == [scope["番号"]]
 
 
 def test_scale_shelf_comparison_remains_a_structured_record():

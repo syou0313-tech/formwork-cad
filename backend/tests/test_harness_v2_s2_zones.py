@@ -1,6 +1,9 @@
 """読取のハーネス v2 の S2 の 2-6〜2-9 工区（板 T-V2-S2・決定 30・D7 D29 D4 D9 D54 D59）。実際の AI は呼ばない
 （判断する役は試験の中の関数）。図は test_harness_v2_s2 の作り方で 2-1〜2-5 を通してから渡す。"""
+import pytest
+
 from src.services.harness_v2 import s2_overlay as ov
+from src.services.harness_v2 import s8_handoff
 from src.services.harness_v2 import s2_zones as zn
 from tests.test_harness_v2_s2 import plan, text
 from tests.test_harness_v2_s2_overlay import item
@@ -186,8 +189,10 @@ def test_before_the_person_confirms_members_and_figures_wait_for_the_zone():
 def test_figure_only_in_the_other_zone_is_marked_out_of_range_and_unplaced_figures_are_kept():
     overlaid = building()
     _, _, got = decided(overlaid, Judge(SPLIT), 拾う工区=["1工区"], 境の部材="1工区")
-    overlaid["figures"]["S0-t-p1-f1"]["描画の範囲_mm"] = {"X": [0, 1990]}
-    overlaid["figures"]["S0-t-p2-f1"]["描画の範囲_mm"] = {"X": [2030, 5000]}
+    spans = {"S0-t-p1-f1-place": [0, 1990], "S0-t-p2-f1-place": [2030, 5000]}
+    for row in overlaid["records"]:
+        if row["番号"] in spans:
+            row["値"]["描画の範囲_mm"] = {"X": spans[row["番号"]]}
     ranges = zn.figure_ranges(overlaid, got["工区"])
     assert ranges["figures"]["S0-t-p1-f1"]["結果"] == "範囲内"
     out = ranges["figures"]["S0-t-p2-f1"]
@@ -205,8 +210,40 @@ def test_figure_only_in_the_other_zone_is_marked_out_of_range_and_unplaced_figur
 def test_zone_scope_keeps_overhang_on_the_picked_side():
     overlaid = building()
     _, _, got = decided(overlaid, Judge(SPLIT), 拾う工区=["1工区"], 境の部材="1工区")
-    overlaid["figures"]["S0-t-p2-f1"]["描画の範囲_mm"] = {"X": [1900, 5000]}
+    placement = next(row for row in overlaid["records"] if row["番号"] == "S0-t-p2-f1-place")
+    placement["値"]["描画の範囲_mm"] = {"X": [1900, 5000]}
     assert zn.figure_ranges(overlaid, got["工区"])["figures"]["S0-t-p2-f1"]["結果"] == "範囲内"
+
+
+@pytest.mark.parametrize("separate_zones", [False, True])
+def test_whole_scope_uses_confirmed_zone_record_without_placement(separate_zones):
+    overlaid = building()
+    found = zn.zone_candidates([], overlaid)
+    answer = {"選んだ": 0}
+    if separate_zones:
+        answer = {"選んだ": zn.NONE_OF_THESE, "境": [{"通り芯": zn.NOT_ON_GRID, "軸": "X", "位置_mm": 2000,
+                   "両側": ["東", "西"]}], "拾う工区": ["東", "西"], "境の部材": "東"}
+    confirmed = zn.answer_zone(zn.confirm_question(found), answer, found["台帳"])
+    ranges = zn.figure_ranges({"figures": {"unplaced": {"結果": "保留"}}, "records": []}, confirmed["工区"])
+    scope, = ranges["records"]
+
+    assert scope["状態"] == "確定" and scope["値"]["結果"] == "範囲内"
+    assert scope["頼った値"] == [confirmed["record"]["番号"]]
+    assert s8_handoff.evidence_index([scope], {"S2-zone": confirmed["record"]})["見つからない記録"] == {}
+
+
+def test_selected_scope_waits_when_only_the_in_memory_coordinates_remain():
+    overlaid = building()
+    _, _, confirmed = decided(overlaid, Judge(SPLIT), 拾う工区=["1工区"], 境の部材="1工区")
+    number = "S0-t-p2-f1"
+    overlaid["figures"][number]["描画の範囲_mm"] = {"X": [2030, 5000]}
+    overlaid["records"] = [row for row in overlaid["records"] if row["番号"] != f"{number}-place"]
+    ranges = zn.figure_ranges(overlaid, confirmed["工区"])
+    scope = next(row for row in ranges["records"] if row["番号"] == f"{number}-zone")
+
+    assert scope["状態"] == "不明" and scope["値"]["結果"] == "分からない"
+    assert scope["頼った値"] == [confirmed["record"]["番号"]]
+    assert "印" not in ranges["figures"][number]
 
 
 def test_non_grid_zone_boundary_accepts_a_measured_building_coordinate():

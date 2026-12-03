@@ -91,7 +91,9 @@ def hold_figures(items, roles, placements, ranges, zone, questions):
         rec_state = "不明" if state == "不明" else "確定"
         refs = [grid.scale_record(f), f.get("実寸化の記録") or f"{number}-actual", f"{number}-place", f"{number}-zone",
                 f"{role['記録番号']}-floor"] if state == "確定" and role.get("記録番号") else []
-        if state == "不明":
+        if state == "範囲外":
+            refs = [f"{number}-zone"]
+        elif state == "不明":
             classification = role.get("記録番号")
             refs = [n for n in (f"{classification}-split" if classification else None,
                                 role.get("役目の回答の記録")) if n]
@@ -544,11 +546,6 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     positioned = [i for i in all_items if roles.get(i["figure"]["number"], {}).get("読む") and i["role"] in POSITION_ROLES]
     trusted = [i for i in positioned if _trusted(i)]
     coordinate = overlay.overlay(trusted, shelves)
-    scoped_figures = {}
-    for i in positioned:
-        number = i["figure"]["number"]
-        place = coordinate["figures"].get(number, {"結果": "保留"})
-        scoped_figures[number] = {**place, "描画の範囲_mm": zones.drawn_spans(i["figure"], place)}
     regions = zones.zone_sources(pages, s1_result["pages"])
     proposed = zones.zone_candidates(regions, coordinate, judge)
     zone_q = zones.confirm_question(proposed)
@@ -560,6 +557,22 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
     elif zone_result.get("理由"):
         zone_q["受けなかった答え"] = zone_result["理由"]
     questions.append(zone_q)
+    scoped_figures = {i["figure"]["number"]: coordinate["figures"].get(i["figure"]["number"], {"結果": "保留"})
+                      for i in positioned}
+    if zone and zones.selected_scope_requires_placement(zone):
+        position_records = {r["番号"]: r for r in coordinate["records"]}
+        actual_numbers = {r["番号"] for r in records if "-actual" in r["番号"]}
+        for item in positioned:
+            figure = item["figure"]
+            number = figure["number"]
+            place = scoped_figures[number]
+            position = position_records.get(f"{number}-place")
+            if position is None or place["結果"] != "重ねた":
+                continue
+            position["値"]["描画の範囲_mm"] = zones.drawn_spans(figure, place)
+            actual = figure.get("実寸化の記録") or f"{number}-actual"
+            if actual in actual_numbers:
+                position["頼った値"].append(actual)
     records.extend(coordinate["records"] + proposed["records"])
     if zone:
         records.append(zone_result["record"])
