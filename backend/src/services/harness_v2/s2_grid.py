@@ -75,6 +75,13 @@ def scale_record(figure):
     return figure.get("縮尺の記録") or f"{figure['number']}-scale"
 
 
+def split_record(figure):
+    """図の分け方の記録。S0 は頁ごとに 1 件（<頁>-split）で保存し、図ごと（<頁>-f<番>-split）には作らない。"""
+    number = figure.get("number") or "図"
+    page, mark, index = number.rpartition("-f")
+    return f"{page}-split" if mark and index.isdigit() else f"{number}-split"
+
+
 def data_scale(figure: dict[str, Any]) -> tuple[float, str, float | None]:
     """図のデータの 1pt あたりの mm・単位の名前・記録の実寸に使う縮尺（確定の図だけ）"""
     if figure.get("state") == "確定" and figure.get("mm_per_pt") and not figure.get("data_unit"):
@@ -706,7 +713,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
            k_real: float | None, reader, records: list, questions: list, ai: list, summary: dict, words=(), answers=None) -> dict[str, Any]:
     number = figure.get("number") or "図"
     base = f"{number}-grid-{key}"
-    depends = [scale_record(figure)] if k_real else [f"{number}-split"]
+    depends = [scale_record(figure)] if k_real else [split_record(figure)]
     names = [g["名前"] for g in ordered]
     first = sequence_check(names)
     answers = answers or {}

@@ -299,7 +299,7 @@ def prompts(question: Question) -> tuple[str, str]:
     else:
         user = question.checks.get("書き写し") or spec["prompt"].format_map(shown)
     if question.checks.get("書き写し"):
-        user += "\n幅とせいは null とし、見えた文字と根拠に書き写します。"
+        user += "\n" + ai_roles._read("Q5-transcription.md")
     if qid == "Q12":
         user = user.removeprefix("あなたは型枠の積算士です。")
     user += "\n見せる文字・線の情報\n" + json.dumps(shown, ensure_ascii=False, allow_nan=False)

@@ -154,6 +154,24 @@ def test_grids_are_named_from_end_marks_and_split_by_direction():
     assert result["summary"]["通り芯"] == 6
 
 
+def test_grid_of_a_figure_without_scale_traces_to_the_split_record_s0_saves():
+    """S0 は図の分け方を頁ごとに 1 件（<頁>-split）で保存し、図ごとの記録は作らない。
+    縮尺の決まらない図の通り芯も、S0 が保存した記録まで根拠をたどれる（D16・S8 の門）。"""
+    from src.services.harness_v2 import s8_handoff
+
+    saved_by_s0 = {
+        "S0-test-p3-split": {"番号": "S0-test-p3-split", "段": "S0", "手": "0-4c", "状態": "確定", "頼った値": []},
+        "S0-test-p3-f7-scale": {"番号": "S0-test-p3-f7-scale", "段": "S0", "手": "0-5", "状態": "確定",
+                                "頼った値": ["S0-test-p3-split"]},
+    }
+    for decided, expected in ((False, "S0-test-p3-split"), (True, "S0-test-p3-f7-scale")):
+        result = s2.read_grids(plan(decided=decided, number="S0-test-p3-f7"), "p3")
+        confirmed = [r for r in result["records"] if r["状態"] == "確定"]
+        grids = [r for r in confirmed if not r["番号"].endswith("-seq")]
+        assert len(grids) == 6 and all(r["頼った値"] == [expected] for r in grids)
+        assert s8_handoff.evidence_index(confirmed, saved_by_s0)["見つからない記録"] == {}
+
+
 def test_dashed_hidden_lines_are_not_grids():
     extra = dashed(40, 95, 100, 95) + dashed(60, 20, 60, 120)
     result = s2.read_grids(plan(extra_lines=extra), "テスト#p1")

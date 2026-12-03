@@ -731,7 +731,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                     source["所属の根拠"] = ("数量に使わない図の印" if marked_standard else
                                          "図名に標準図の言い回し" if local_standard else "頁の表題に標準図の言い回し")
                     if owner_number != number:
-                        source["頼った値"] = [owner_role.get("記録番号") or f"{owner_number}-split"]
+                        source["頼った値"] = [owner_role.get("記録番号") or grid.split_record(owner)]
                 if (is_standard and _NOTE_WORDING.search(text)) or (not is_standard and (is_note or _NOTE_WORDING.search(text))):
                     x0, y0, x1, y1 = word["bbox"]
                     dx, dy = (x1 - x0) * ai_roles.REREAD_CROP_MARGIN, (y1 - y0) * ai_roles.REREAD_CROP_MARGIN
