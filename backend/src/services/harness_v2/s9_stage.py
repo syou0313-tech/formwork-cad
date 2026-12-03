@@ -11,6 +11,7 @@ from shapely.ops import unary_union
 
 from . import gates, pipeline_replay, s0_intake, s2_levels, s2_spacing, s6_geometry, s8_stage, s9_answers, s9_checks, s9_evidence, s9_gate, s9_reread, s9_review
 from .pipeline_ai import review_material
+from .pipeline_stream import read_rows
 from .question_payload import TEXT_ONLY, Crop, Question, answer_schema, is_unknown, shape_problem, wider
 from .question_receipt import RECEIVE
 
@@ -476,12 +477,14 @@ def _prior_reads(results):
     """照会番号、段で採用した記録と人への問いから、元の資料を引けるようにする。"""
     found = defaultdict(dict)
     for result in results:
-        for receipt in result.get("質問の記録", ()):
+        for receipt in read_rows(result, "質問の記録"):
             material = receipt.get("資料") or {}
             qid = material.get("qid")
             origin = material.get("origin") if qid == "Q11" else qid
+            if origin not in RECEIVE or origin == "Q12":
+                continue
             answer = (receipt.get("AI の問い") or {}).get("答え")
-            if origin not in RECEIVE or origin == "Q12" or not isinstance(answer, dict):
+            if not isinstance(answer, dict):
                 continue
             try:
                 if is_unknown(origin, answer):
@@ -806,7 +809,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
                                              refs=route.get("頼った値", ())), "段": "S8"}
         candidates[number] = finding
 
-    prior = _prior_reads((*sources, {"質問の記録": prior_receipts}))
+    prior = _prior_reads((*sources, {"質問の記録": prior_receipts})) if candidates else {}
     reads, read_questions, replacements, routes = [], {}, {}, []
     read_results = {}
     sent = 0

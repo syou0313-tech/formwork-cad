@@ -116,3 +116,56 @@ def test_totals_and_provisional_marks_in_actual_exports(tmp_path):
     writer.close()
     with pytest.raises(ValueError, match="提出用.*2 頁.*印"):
         pipeline_s11.inspect_reports(tmp_path, measurement)
+
+
+@pytest.mark.parametrize("stage", ("S10", "S11"))
+def test_late_stage_releases_intake_geometry_until_native_replay(tmp_path, monkeypatch, stage):
+    pdf = tmp_path / "plan.pdf"
+    pdf.write_bytes(b"synthetic plan")
+    fingerprint = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    original = {"source_sha256": fingerprint, "pages": [
+        {"page": 1, "size_pt": [200, 400], "線": [[1, 2], [3, 4]]},
+    ]}
+    path = Path(s0_intake.save_truth(original, tmp_path)["path"])
+    for name in pipeline.STAGES[:pipeline.STAGES.index(stage)]:
+        saved = {"原本の指紋": fingerprint, "records": [], "questions": [], "gate": {"門": gates.GO}}
+        if name == "S0":
+            saved["受付の写し"] = path.name
+        pipeline.save_json(tmp_path / f"{name}.json", saved)
+
+    checked = []
+
+    class Complete(Exception):
+        pass
+
+    actual_execute = pipeline._execute
+
+    def inspect(name, truth, *args, **options):
+        assert truth is None, "全受付図形を保ったまま質問・帳票を組んでいる"
+        # 計算中に保管先が差し替わっても、再読は入口で照合した同じ写しで行う。
+        path.write_bytes(b"unrelated replacement")
+        return actual_execute(name, truth, *args, **options)
+
+    def check_replay(name, history, previous, answers, **options):
+        assert options["truth"] == original
+        assert options["ai"].sizes == {1: (200, 400)}
+        checked.append(name)
+        raise Complete
+
+    def recheck(before, previous, answers, run):
+        return run("S6", {}, {}, {})
+
+    def ask(*args, **options):
+        return options["replay"]({}, {}, {}, {})
+
+    def replay(before, plan, question, response, book, run, *options):
+        return run("S6", {}, {}, {})
+
+    monkeypatch.setattr(pipeline, "_execute", inspect)
+    monkeypatch.setattr(pipeline, "_report_corrections", recheck)
+    monkeypatch.setattr(pipeline.s10, "run_stage", ask)
+    monkeypatch.setattr(pipeline.pipeline_replay, "apply_question", replay)
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", check_replay)
+    with pytest.raises(Complete):
+        pipeline.run_stage(stage, pdf, None, tmp_path)
+    assert checked == ["S6"]

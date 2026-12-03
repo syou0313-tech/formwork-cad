@@ -83,8 +83,6 @@ def measure_references(shelf_rows, *, reference_max_ratio=REFERENCE_MAX_RATIO, i
               "関係しない件数": counts["関係しない"], "行き先別の件数": dict(counts),
               "参考の理由別の件数": dict(reference_reasons), "保留の理由別の件数": dict(hold_reasons),
               "比較": f"{reference_count}/{eligible}", "上限": reference_max_ratio,
-              "仕分け済みの参考件数": counts[REFERENCE],
-              "仕分け済みの参考が上限超過": bool(eligible and counts[REFERENCE] / eligible > reference_max_ratio),
               "上限超過": over, "理由が無い": no_reason, "形が合わない": bad_shape, "参考の一覧": references}
     if no_reason or bad_shape:
         state, why = "不明", "棚の行き先か理由の記録を引き渡せない"
@@ -272,8 +270,9 @@ def exit_gate(checks, *, expected=None, questions=(), reference=None, review=Non
         pending["部材ごとの照合が未確定"] = member_pending
     if reference:
         data = reference["値"]
-        if data["仕分け済みの参考が上限超過"]:
-            upstream["棚の参考が上限を超えた"] = data["仕分け済みの参考件数"]
+        classified = data["行き先別の件数"].get(REFERENCE, 0)
+        if data["対象件数"] and classified / data["対象件数"] > data["上限"]:
+            upstream["棚の参考が上限を超えた"] = classified
         elif data["上限超過"]:
             pending["保留を含む参考の見直し対象が上限を超えた"] = data["参考の件数"]
         if data["理由が無い"]:

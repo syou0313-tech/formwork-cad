@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections import Counter, defaultdict, deque
+from collections import ChainMap, Counter, defaultdict, deque
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
+from itertools import chain
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from xml.sax.saxutils import escape
@@ -27,6 +28,7 @@ from . import s11_calculation as calculation
 from . import s11_reports as reports
 from . import s11_review as review
 from .pipeline_ai import review_material
+from .pipeline_stream import report_source
 from .question_flow import Outcome
 
 STATES = ("確定", "仮", "不明", "手拾い")
@@ -457,17 +459,17 @@ def _bundle(questions):
 def _prior_questions(question_result, excluded):
     pending = []
     for group in question_result.get("questions", ()):
-        remaining = [q for q in s10_stage._items([group])
-                     if q["番号"] not in excluded and q.get("状態") in PENDING]
-        if remaining:
-            pending.append({**group, "状態": remaining[0]["状態"], "件数": len(remaining)})
+        states = (q["状態"] for q in s10_stage._items([group])
+                  if q["番号"] not in excluded and q.get("状態") in PENDING)
+        if first := next(states, None):
+            pending.append({"番号": group["番号"], "状態": first, "件数": 1 + sum(1 for _ in states)})
     return pending
 
 
-def _facts(check, supplied, quantities, *, alternate=False, held_categories=()):
+def _facts(check, supplied, quantities, *, alternate=False, held_categories=(), additional_records=()):
     table = {row["種類"]: row for row in review.review_table(quantities)}
     saved = {}
-    for record in check.get("records", ()):
+    for record in chain(check.get("records", ()), additional_records):
         value = _value(record)
         if bool(value.get("読み直し用")) != alternate:
             continue
@@ -536,7 +538,7 @@ def _compare_quantity_shelf(active, rows):
         if entry.get("使う段の手") != "11-1":
             continue
         first = entry.get("最初の読み")
-        shelves[row["番号"]] = row
+        shelves[row["番号"]] = dict(row)
         if not isinstance(first, dict) or entry.get("行き先") == "関係しない":
             continue
         fields = {key: value for key, value in first.items() if key.endswith("_mm") and calculation.finite(value)}
@@ -576,7 +578,7 @@ def _accepted_member_handoff(stage, upstream, question_result, current, removed)
     if not additions and not removed:
         return upstream
     keys = s10_stage.VALUE_KEYS[stage]
-    result = dict(upstream)
+    result = ChainMap({}, upstream)
     for key in keys:
         if key not in upstream and not additions.get(key):
             continue
@@ -603,13 +605,15 @@ def _earlier_measurements(results):
 
 
 def _digest(row):
-    return sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return sha256(json.dumps(row if isinstance(row, dict) else dict(row), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def _changed_records(previous, records):
     signatures = {number: _digest(row) for number, row in records.items()}
     old = previous.get("計算の入力の指紋", {})
     changed = {n for n in old.keys() | signatures.keys() if old.get(n) != signatures.get(n)}
+    if not changed or not old:
+        return signatures, changed
     children = defaultdict(list)
     for number, record in records.items():
         contacts = _value(record).get("接続部材の記録")
@@ -964,9 +968,23 @@ def _write_reports(models, out):
     return files
 
 
+def _report_source(stage, saved):
+    fields = {"records"}
+    if stage in ("S5", "S6"):
+        fields.update(s8_stage.MEMBER_KEYS)
+    elif stage == "S7":
+        fields.update(("梁の高さ", "柱の高さ", "床の高さ"))
+    elif stage == "S8":
+        fields.add("部材の突き合わせ")
+    elif stage == "S10":
+        fields.update(("値の記録", "questions", "棚"))
+    return report_source(saved, fields)
+
+
 def run_saved_stages(before, ai, **options):
     """通常入口と保存記録の検証が同じ前段・審査資料を受け渡す。"""
     previous = {name: s8_stage.review_context(saved, name) for name, saved in before.items()}
+    before = {name: _report_source(name, saved) for name, saved in before.items()}
     return run_stage(
         *(before[f"S{number}"] for number in range(5, 11)),
         reviewer=question_port(ai, previous_reviews=previous),
@@ -1023,10 +1041,10 @@ def run_stage(
     shape_result = _accepted_member_handoff("S6", shape_result, question_result, current, removed)
     height_result = _accepted_member_handoff("S7", height_result, question_result, current, removed)
     if removed:
-        match_result = {**match_result, "部材の突き合わせ": [
+        match_result = ChainMap({"部材の突き合わせ": [
             row for row in match_result.get("部材の突き合わせ", ())
             if row.get("番号") not in removed and _value(row).get("部材の番号") not in removed
-        ]}
+        ]}, match_result)
     active, aliases = _member_sources(
         support_result, shape_result, height_result, match_result, current, missing
     )
@@ -1037,7 +1055,7 @@ def run_stage(
             drawing, evidence = title
             source["根拠の位置"] = {**location, "図番": drawing}
             source["頼った値"] = list(dict.fromkeys([*source["頼った値"], evidence]))
-    shelves = _compare_quantity_shelf(active, [*current.values(), *question_result.get("棚", ())])
+    shelves = _compare_quantity_shelf(active, chain(current.values(), question_result.get("棚", ())))
     current.update(shelves)
     for n in removed:
         active.pop(aliases.get(n, n), None)
@@ -1052,12 +1070,14 @@ def run_stage(
     question_report = question_result.get("帳票の付録", {}).get("人への質問", {})
     held_numbers = set(question_report.get("保留した記録", ()))
     held_figures = set(question_report.get("保留した図", ()))
-    held_numbers.update(n for n, source in {**current, **active}.items()
-                        if s10_stage._figures(source).intersection(held_figures))
+    if held_figures:
+        held_numbers.update(n for n, source in ChainMap(active, current).items()
+                            if s10_stage._figures(source).intersection(held_figures))
     held_numbers.update(aliases[n] for n in held_numbers.intersection(aliases))
-    held_numbers.update(s10_stage.s10_questions._descendants(
-        s10_stage.s10_questions._followers([*current.values(), *active.values()]), held_numbers,
-    ))
+    if held_numbers:
+        held_numbers.update(s10_stage.s10_questions._descendants(
+            s10_stage.s10_questions._followers(chain(current.values(), active.values())), held_numbers,
+        ))
     held_members = {
         number: source for number, source in active.items()
         if number in held_numbers or held_numbers.intersection(source["頼った値"])
@@ -1205,8 +1225,8 @@ def run_stage(
     ]
     local.extend(end_questions)
     held_categories = {reports.category(_value(r)) for r in held_members.values()}
-    facts = list(_facts({**check_result, "records": [*check_result.get("records", ()), *end_checks]},
-                        review_facts, quantities, held_categories=held_categories))
+    facts = list(_facts(check_result, review_facts, quantities, held_categories=held_categories,
+                        additional_records=end_checks))
     alternate_facts = list(_facts(check_result, (), quantities, alternate=True, held_categories=held_categories))
     alternate_records = [row for row in check_result.get("records", ())
                          if _value(row).get("検査") == "帳票の比較" and _value(row).get("読み直し用")]
@@ -1270,8 +1290,8 @@ def run_stage(
         gate,
         previous_gate,
         responses,
-        records=[*(r for result in preceding for r in result.get("records", ())),
-                 *current.values(), *tracked.values(), audited.record, *quantities],
+        records=chain((r for result in preceding for r in result.get("records", ())),
+                      current.values(), tracked.values(), (audited.record,), quantities),
         facts=findings, remeasure=remeasure,
     ):
         gate["管理の問い"] = management

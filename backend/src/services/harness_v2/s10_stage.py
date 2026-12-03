@@ -11,6 +11,7 @@ from types import MappingProxyType
 
 from . import gates, manual_quantity, s0_intake, s8_stage, s9_review, s10_gate, s10_inputs, s10_questions
 from .pipeline_ai import review_material
+from .pipeline_stream import read_rows
 from .question_payload import Question
 
 OPEN = s10_questions.OPEN_QUESTION_STATES
@@ -69,31 +70,31 @@ def _record(number, step, target, value, state, reason, *, source="集計", refs
     return {**row, "段": "S10", "手": step}
 
 
-def _source_records(sources, prior_records, missing):
-    book, measured, problems, originals = {}, set(), [], {}
-    entries = [("S0", row, False, False) for row in prior_records]
+def _source_entries(sources, prior_records):
+    for row in prior_records:
+        yield "S0", row, False, False
     for stage, source in sources.items():
         keys = VALUE_KEYS.get(stage, ())
         for key in ("records", *keys, *EVIDENCE_KEYS.get(stage, ())):
-            entries.extend((stage, row, key in keys, False) for row in source.get(key, ()))
-    entries.extend(
-        (stage, row, True, True) for stage, source in sources.items()
-        for row in source.get("差し替えた記録", ())
-    )
-    rereads = {
-        row["問いの番号"]: row for stage, row, _, replacement in entries
-        if stage == "S9" and not replacement and isinstance(row, dict) and row.get("手") == "9-3"
-        and row.get("問いの番号") and row.get("状態") == "確定" and row.get("確かめ") == "通った"
-        and _value(row).get("結果") == "一致"
-    }
-    shelf_rechecks = {
-        row["番号"]: set(_ids(_value(row).get("再照合した記録")))
-        for stage, row, _, replacement in entries
-        if stage == "S8" and not replacement and isinstance(row, dict) and row.get("番号") and row.get("手") == "8-2d"
-        and row.get("状態") == "確定" and row.get("確かめ") == "通った"
-        and _value(row).get("結果") == "参考から戻す"
-    }
-    for stage, incoming, published, replacement in entries:
+            for row in read_rows(source, key):
+                yield stage, row, key in keys, False
+    # 照合の根拠を全段で集めてから、保存時の順序で差し替えを適用する。
+    for stage, source in sources.items():
+        for row in read_rows(source, "差し替えた記録"):
+            yield stage, row, True, True
+
+
+def _source_records(sources, prior_records, missing):
+    book, measured, problems = {}, set(), []
+    originals, histories, rereads, shelf_rechecks = {}, {}, {}, {}
+    for stage, incoming, published, replacement in _source_entries(sources, prior_records):
+        if not replacement and isinstance(incoming, dict) and incoming.get("状態") == "確定" and incoming.get("確かめ") == "通った":
+            if (stage == "S9" and incoming.get("手") == "9-3" and incoming.get("問いの番号")
+                    and _value(incoming).get("結果") == "一致"):
+                rereads[incoming["問いの番号"]] = incoming
+            if (stage == "S8" and incoming.get("手") == "8-2d" and incoming.get("番号")
+                    and _value(incoming).get("結果") == "参考から戻す"):
+                shelf_rechecks[incoming["番号"]] = set(_ids(_value(incoming).get("再照合した記録")))
         number = incoming.get("番号") if isinstance(incoming, dict) else None
         if not isinstance(number, str) or not number:
             missing[f"{stage} 値の記録番号"] += 1
@@ -115,11 +116,13 @@ def _source_records(sources, prior_records, missing):
         if measure or filled:
             measured.add(number)
         prior = book.get(number)
-        original_versions = originals.setdefault(number, [incoming])
+        same_fields = not filled and isinstance(refs, list) and len(row) == len(incoming)
+        first = originals.setdefault(number, row if same_fields else incoming)
         if prior is not None:
             # 段別の一覧は共通台帳と同じ値を持ち、省略された任意欄だけ補った形で照合する。
-            if incoming in original_versions or (not filled and row == prior):
+            if incoming == first or incoming in histories.get(number, ()) or (not filled and row == prior):
                 continue
+            original_versions = histories.setdefault(number, [first])
             original_versions.append(incoming)
             change = row.get("差し替え")
             reread = rereads.get((row.get("AI の問い") or {}).get("番号")) if replacement else None
@@ -190,7 +193,7 @@ def _normalize_questions(sources, prior_questions, book, missing):
     closed = set()
     for stage, questions in [
         ("S0", prior_questions),
-        *((stage, s.get("questions", ())) for stage, s in sources.items()),
+        *((stage, read_rows(s, "questions")) for stage, s in sources.items()),
     ]:
         for q in _items(questions, keep_scope=True):
             number = q.get("番号")
@@ -1115,7 +1118,7 @@ def run_stage(
     initial_items = len(questions)
     initial = _ordered(book, questions) if answers or previous_result else []
     question_refs = {item["番号"] for source in sources.values()
-                     for item in _items(source.get("questions", ())) if item.get("番号")}
+                     for item in _items(read_rows(source, "questions")) if item.get("番号")}
     question_refs.update(questions)
     for row in book.values():
         question = row.get("AI の問い")
@@ -1365,7 +1368,7 @@ def run_stage(
         "答えの入口": answer_ports,
         "値の記録": list(book.values()),
         "棚": list(s8_stage._shelf_inventory(
-            r for source in sources.values() for key in ("records", "棚") for r in source.get(key, ())
+            r for source in sources.values() for key in ("records", "棚") for r in read_rows(source, key)
         ).values()),
         "値の記録の問題": problems,
         "数量への記録の番号": [r["番号"] for r in selected if r["番号"] not in held],

@@ -107,6 +107,9 @@ def test_gate_stops_above_reference_limit_and_allows_the_limit():
     reference = s8_gate.measure_references(classified["records"])
     assert reference["値"]["比較"] == "1/2"
     assert reference["値"]["保留の件数"] == 1
+    # 前の版で保存した行き先別の件数と上限だけでも同じ判定を再現できる。
+    reference["値"].pop("仕分け済みの参考件数", None)
+    reference["値"].pop("仕分け済みの参考が上限超過", None)
     result = s8_gate.exit_gate(checks, reference=reference)["値"]
     assert result["門"] == "進めない"
     assert ("棚の参考が上限を超えた", 1) in result["上流がずれる原因"]

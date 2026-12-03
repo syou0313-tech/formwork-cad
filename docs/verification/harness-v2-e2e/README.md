@@ -21,6 +21,14 @@ python3 docs/verification/harness-v2-e2e/run_all.py "$pdf" - "$out" --mock norma
 
 受付の `--answers` は `{名札: {問い番号: {"差し替え": "原図のパス"}}}` で差し替えを受ける。ファイル全体なら交換、頁や画像部分なら追加になる。受付の `inputs.json` に原図と受付の対応を保存する。それぞれの原図と受付を個別コマンドの入力に使う。
 
+人の回答による変更は、同じ原図・同じ代役で、一つの採用済み回答を外して第1段だけを比較する。次の命令を重い処理の鍵の中で一棟ごとに実行する。元の受付と測定結果は読取専用でよい。
+
+```bash
+python3 docs/verification/harness-v2-e2e/compare_answer.py "$pdf" "$out" "$answers" "$comparison"
+```
+
+記録番号と依存先、対象頁を比較し、実行時刻と所要秒だけの差を別に数える。回答を外したことで人への問いが消えた場合は、同じ役目の記録に代役の応答・送信試行・受領票が結び付いたことも確かめる。
+
 ## 試験の入口
 
 隔離した PostgreSQL を持つ環境では `python3 -m pytest backend/tests/test_harness_v2_*.py -q` で、読取・帳票と実際の認証を通す。データベースを使わずに読取を調べる時は、`python3 -m pytest backend/tests -o 'python_files=test_harness_v2_*.py' --ignore=backend/tests/test_harness_v2_database_ui_pilot.py -q` で読取と帳票の試験を選ぶ。実際の認証は別に `python3 -m pytest backend/tests/test_harness_v2_database_ui_pilot.py -q` で案件と組織の境界を確かめる。

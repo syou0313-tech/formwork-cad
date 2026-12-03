@@ -8,6 +8,7 @@ import re
 
 from . import gates, s0_intake, s2_levels, s2_zones, s3_stage, s4_stage, s6_stage, s8_gate, s8_handoff, s8_matching, s8_shelves
 from .pipeline_ai import review_material
+from .pipeline_stream import record_rows
 from .question_payload import Question
 
 OPEN = ("開いている", "直す待ち", "人の確認待ち")
@@ -1025,12 +1026,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     answers = answers or {}
     sources = (base, list_result, symbol_result, support_result, shape_result, height_result)
     upstream = dict(evidence_records or {})
-    supplied = [*prior_records]
-    for result in sources:
-        for key, entries in result.items():
-            if key != "questions" and isinstance(entries, (list, tuple)):
-                supplied.extend(r for r in entries if isinstance(r, dict) and all(k in r for k in ("番号", "段", "対象", "頼った値")))
-    available = _unique(supplied)
+    available = _unique(chain(prior_records, *(record_rows(result) for result in sources)))
     upstream.update(available)
     shelves = _shelf_inventory(chain(prior_records, (
         row for result in sources for key in ("records", "棚") for row in result.get(key, ())

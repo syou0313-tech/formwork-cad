@@ -1390,8 +1390,12 @@ def save_truth(truth: dict[str, Any], directory: Path, writer: Callable[[Path, b
     raise S0Stop(f"唯一の正を保存できない（{last}）")
 
 
+def decode_truth(compressed: bytes) -> dict[str, Any]:
+    return json.loads(gzip.decompress(compressed).decode("utf-8"))
+
+
 def load_truth(path: Path) -> dict[str, Any]:
-    return json.loads(gzip.decompress(Path(path).read_bytes()).decode("utf-8"))
+    return decode_truth(Path(path).read_bytes())
 
 
 def export_check_pdf(truth: dict[str, Any], page: int, out_path: Path, background_png: bytes | None = None) -> Path:
