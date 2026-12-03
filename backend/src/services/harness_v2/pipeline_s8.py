@@ -92,27 +92,36 @@ def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None):
             kind: calls[kind] for kind in sorted(QUESTION_IDS, key=lambda q: int(q[1:]))
         },
         "原図を切り出した呼び出し": dict(sorted(cropped_calls.items())),
+        "人への問いの状態": questions,
         "未対応の人への問い": sum(state in OPEN_STATES for state in questions.values()),
         "上流がずれる原因": saved.get("gate", {}).get("上流がずれる原因", []),
     }
+
+
+def open_question_count(measurements):
+    states = {}
+    for row in measurements:
+        states.update(row.get("人への問いの状態", {}))
+    return sum(state in OPEN_STATES for state in states.values())
 
 
 def step_path(out, stage):
     return out / f"{stage}-通し照会.json"
 
 
-def run_building(command, out, yield_script):
+def run_building(command, out, yield_script, *, stages=STAGES):
     """Give up the heavy-work slot between stages and keep measurements at a stopped gate."""
     summary = {"流れた段": [], "止まった段": None, "終了値": None, "段ごとの測定": []}
-    target = out / "S8-通し.json"
+    target = out / f"{stages[-1]}-通し.json"
     pipeline.save_json(target, summary)
-    for stage in STAGES:
+    for stage in stages:
         result = subprocess.run(
             ["bash", str(yield_script), *command, "--stage", stage],
             check=False,
         )
         if result.returncode in (0, GATE_STOP):
             summary["段ごとの測定"].append(pipeline.read_json(step_path(out, stage)))
+            summary["未対応の人への問い（番号別）"] = open_question_count(summary["段ごとの測定"])
         if result.returncode:
             summary.update({"止まった段": stage, "終了値": result.returncode})
             pipeline.save_json(target, summary)
