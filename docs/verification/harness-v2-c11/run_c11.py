@@ -84,7 +84,7 @@ def saved_inputs(args, reader):
 
 
 def saved_questions(path, fingerprint, selected, reader):
-    fields = ("帳票の付録", "帳票の段別測定", "人の答え", "原本の指紋", "gate", "審査に渡した表",
+    fields = ("帳票の付録", "帳票の段別測定", "人の答え", "答えの記録", "原本の指紋", "gate", "審査に渡した表",
               "数量への記録の番号", "除いた記録", "追加の引き渡し", "棚")
     with (
         path.open("rb") as stream,
@@ -109,13 +109,16 @@ def saved_questions(path, fingerprint, selected, reader):
                    for location in reader._array_items(raw, indices["値の記録"][0]))
         saved["値の記録"] = reader.report_quantity_records(entries, selected, saved, decode)
         questions = []
+        manual_questions = {row.get("問いの番号") for row in saved["値の記録"] if row.get("状態") == "手拾い"}
         for start, end in reader._array_items(raw, indices["questions"][0]):
             group = reader._decode(raw, start, end)
-            # 項目の原文・画像は S10 に残る。S11 は門で数える状態と元番号を読む。
+            # 門で数える欄と、手拾いで照合する問いの対象・回答を読む。
             if group.get("項目"):
                 group["項目"] = [
-                    {key: q[key] for key in ("番号", "状態") if key in q}
-                    for q in group["項目"]
+                    {key: q[key] for key in (
+                        ("番号", "状態", "入力の型", "対象の記録", "答え")
+                        if q["番号"] in manual_questions else ("番号", "状態")
+                    ) if key in q} for q in group["項目"]
                 ]
             questions.append(group)
         saved["questions"] = questions
@@ -193,7 +196,12 @@ def verify(result, receipts, out, before, question):
                 )
         assert measure["帳票の発行行"] == len(result["帳票"]["社内向け"]["明細"])
     else:
-        assert result["gate"]["門"] == gates.STOP and measure["帳票の発行行"] == 0
+        gate = result["gate"]
+        assert gate["門"] == gates.STOP or (
+            gate["門"] == gates.PROVISIONAL and gate["帳票の保留"]["未回答の問い"]
+            and all(equal is None for equal in gate["帳票の単位別の一致"].values())
+        )
+        assert measure["帳票の発行行"] == 0
         assert not any(out.glob("S11-*.xlsx")) and not any(out.glob("S11-*.pdf"))
     return delivered, page_counts
 
@@ -231,6 +239,9 @@ def main():
         "答える相手": "代役:normal",
         "代役へ渡った回数": {"Q12": calls},
         "確認用PDFの頁数": page_counts,
+        "手拾いの未回答": result["gate"].get("帳票の保留", {}).get("未回答の問い", {}),
+        "帳票の合計照合": result["gate"]["帳票の単位別の一致"],
+        "上流がずれる原因": result["gate"]["上流がずれる原因"],
     }
     result.update(
         {

@@ -17,9 +17,20 @@ def report_handoff(result):
     fields = ("原本の指紋", "gate", "値の記録", "人の答え", "数量への記録の番号", "除いた記録",
               "帳票の付録", "帳票の段別測定", "審査に渡した表", "棚", "追加の引き渡し")
     output = {key: result[key] for key in fields if key in result}
+    manual = {row["番号"] for row in result["値の記録"] if row.get("状態") == "手拾い"}
+    output["答えの記録"] = {}
+    for number, receipt in result.get("答えの記録", {}).items():
+        changed = manual.intersection(receipt.get("差し替えた値", {}))
+        if changed:
+            output["答えの記録"][number] = {
+                **{key: receipt[key] for key in ("元の問いの番号", "閉じた問い", "答え", "計画の記録") if key in receipt},
+                "差し替えた値": {n: receipt["差し替えた値"][n] for n in sorted(changed)},
+            }
     visible = ("番号", "状態", "頁", "理由", "対象", "入力の型", "答え", "件数")
     def compact(question):
         row = {key: question[key] for key in visible if key in question}
+        if question.get("入力の型") == "I7" and "対象の記録" in question:
+            row["対象の記録"] = question["対象の記録"]
         if items := question.get("項目"):
             row["項目"] = [compact(item) for item in items]
         return row

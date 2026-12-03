@@ -222,7 +222,7 @@ def missing_proof_fields(record):
             all(
                 isinstance(way, dict)
                 and way.get("道") == name
-                and _text(way.get("理由") or way.get("足りない物"))
+                and _has_route_reason(way.get("理由") or way.get("足りない物"))
                 for way, name in zip(ways, ("通常", "代替", "最後"))
             )
             or record["段"] == "S0"
@@ -237,7 +237,7 @@ def missing_proof_fields(record):
         _text(reply.get("理由"))
         if answer == "聞いていない"
         else _text(reply.get("問いの番号") or reply.get("番号"))
-        and (_text(answer) and answer != "答え待ち" or isinstance(answer, dict) and bool(answer))
+        and (_text(answer) and answer not in ("答え待ち", "未回答", "未") or isinstance(answer, dict) and bool(answer))
     )
     if record["段"] == "S0" and _text(reply) and ":" in reply:
         number, text = (value.strip() for value in reply.split(":", 1))
@@ -252,6 +252,10 @@ def missing_proof_fields(record):
         )
         if not valid
     ]
+
+
+def _has_route_reason(value):
+    return _text(value) or isinstance(value, list) and bool(value) and all(map(_text, value))
 
 
 def _manual_quantity(source):

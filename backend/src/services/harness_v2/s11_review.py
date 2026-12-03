@@ -75,6 +75,7 @@ def exit_gate(
     *,
     records=(),
     questions=(),
+    pending_proofs=None,
     min_ratio=gates.EXIT_MIN_RATIO,
     max_open=gates.EXIT_MAX_OPEN,
 ):
@@ -84,7 +85,12 @@ def exit_gate(
     checked_proofs = hand_pick_proofs(all_records.values())
     upstream, pending, held = Counter(), Counter(), Counter()
     matched, present = 0, set()
-    causes = list(checked_proofs["不足"])
+    waiting = {
+        number: question for number, question in (pending_proofs or {}).items()
+        if checked_proofs["不足"].get(number) == ["問いと答え"]
+    }
+    causes = [number for number in checked_proofs["不足"] if number not in waiting]
+    broken_proofs = len(causes)
     for row in quantities:
         value = row["値"]
         number = value.get("部材の記録")
@@ -116,17 +122,22 @@ def exit_gate(
     if missing:
         upstream["部材の数量行が無い"] = len(missing)
         causes.extend(sorted(missing))
-    if checked_proofs["不足"]:
-        upstream["手拾いの証明の不足"] = len(checked_proofs["不足"])
+    if broken_proofs:
+        upstream["手拾いの証明の不足"] = broken_proofs
+    if waiting:
+        pending["手拾いの証明が回答待ち"] = len(waiting)
 
-    comparison = _compare_reports(reports)
+    comparison = (
+        dict.fromkeys(UNITS) if reports is None and waiting and not broken_proofs else _compare_reports(reports)
+    )
     failed_totals = sum(equal is False for equal in comparison.values())
     if failed_totals:
         upstream["帳票を組めない" if reports is None else "帳票の合計が一致しない"] = failed_totals
         causes.extend(row["番号"] for row in quantities)
     pending_totals = sum(equal is None for equal in comparison.values())
     if pending_totals:
-        pending["合計が未計算の単位"] = pending_totals
+        reason = "帳票の保留で合計を比較できない単位" if reports is None else "合計が未計算の単位"
+        pending[reason] = pending_totals
 
     tracked = dict(all_records)
     for row in quantities:
@@ -154,6 +165,8 @@ def exit_gate(
         "手拾い": n_manual,
         "原因の記録": list(dict.fromkeys(causes)),
     }
+    if waiting:
+        gate["帳票の保留"] = {"管理の確認": "Q-S11-gate", "未回答の問い": waiting}
     gate["管理の問い"] = gates.management_question("Q-S11-gate", "S11", "計算と帳票", gate)
     return gate
 

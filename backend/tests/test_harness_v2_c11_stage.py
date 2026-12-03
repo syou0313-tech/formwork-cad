@@ -7,7 +7,7 @@ from collections import Counter
 import openpyxl
 import pytest
 
-from src.services.harness_v2 import gates, s0_intake, s11_stage
+from src.services.harness_v2 import gates, s0_intake, s11_calculation, s11_stage
 from src.services.harness_v2.pipeline import stage_receipts
 from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI
 
@@ -64,6 +64,7 @@ def run(
     current=None,
     heights=(),
     matches=(),
+    shape_records=(),
     check=None,
     previous=None,
     provider=None,
@@ -72,7 +73,7 @@ def run(
     with PipelineAI(provider or MockAnswers(), None, {}) as ai:
         result = s11_stage.run_stage(
             {},
-            {"支え": members},
+            {"支え": members, "records": shape_records},
             {"柱の高さ": heights},
             {"部材の突き合わせ": matches},
             check or {},
@@ -156,6 +157,81 @@ def test_11_1b_missing_proof_prevents_report_even_if_member_is_not_in_candidate_
     assert result["手拾い"]["不足"] == {"manual": ["問いと答え"]}
     assert result["帳票"] is None and result["帳票のファイル"] == {}
     assert any(q.get("宛て") == "管理" for q in result["questions"])
+
+
+def s6_hand_pick_and_question():
+    picked = manual(proof=False)
+    picked["手"] = "6-9"
+    proof = picked["手拾いの証明"]
+    proof["試した道"][1] = {"道": "代替", "資料": ["plan-1"], "足りない物": ["長さ", "断面"]}
+    proof["問いと答え"] = {"番号": picked["問いの番号"], "答え": None}
+    question = {"番号": picked["問いの番号"], "状態": "開いている", "入力の型": "I7",
+                "対象の記録": [picked["番号"]]}
+    return picked, question
+
+
+def test_11_1b_restores_s6_routes_and_keeps_pending_s10_question_without_issuing_reports(tmp_path):
+    original, question = s6_hand_pick_and_question()
+    transferred = {**original, "手拾いの証明": {
+        k: v for k, v in original["手拾いの証明"].items() if k != "試した道"
+    }}
+    assert s11_calculation.missing_proof_fields(original) == ["問いと答え"]
+    result, _ = run(
+        member(), current=[member(), transferred], shape_records=[original],
+        previous={"questions": [question]}, out=tmp_path,
+    )
+    assert result["手拾い"]["不足"] == {"manual": ["問いと答え"]}
+    checked = result["手拾い"]["照合"]["manual"]
+    assert checked["元の記録"] == original["番号"]
+    assert checked["試した道"] == original["手拾いの証明"]["試した道"]
+    assert checked["問いの番号"] == question["番号"] and checked["答え"] is None
+    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert result["gate"]["帳票の単位別の一致"] == {"㎡": None, "m³": None}
+    assert result["gate"]["帳票の保留"]["管理の確認"] == "Q-S11-gate"
+    assert result["gate"]["帳票の保留"]["未回答の問い"] == {"manual": "Q-manual"}
+    assert result["帳票"] is None and not list(tmp_path.glob("S11-*"))
+
+
+@pytest.mark.parametrize("fault", ["missing-route", "wrong-target", "missing-question"])
+def test_11_gate_stops_when_evidence_missing_or_question_does_not_trace_to_record(fault):
+    picked, question = s6_hand_pick_and_question()
+    if fault == "missing-route":
+        picked["手拾いの証明"]["試した道"].pop()
+    if fault == "wrong-target":
+        question["対象の記録"] = ["another-member"]
+    result, _ = run(
+        member(), current=[member(), picked], shape_records=[picked],
+        previous={"questions": [] if fault == "missing-question" else [question]},
+    )
+    assert result["gate"]["門"] == gates.STOP
+    assert result["gate"]["管理の問い"]["番号"] == "Q-S11-gate"
+    assert result["帳票のファイル"] == {}
+
+
+@pytest.mark.parametrize("receipt_target", ["manual", "another-member"])
+def test_11_1b_uses_only_confirmed_answer_for_original_s6_record(tmp_path, receipt_target):
+    picked, question = s6_hand_pick_and_question()
+    answer = {"数量": 2.5, "単位": "㎡", "根拠": {"図番": "TEST-01", "計算式": "1.25 * 2"}}
+    number = question["番号"]
+    receipt = {
+        "答え": answer, "元の問いの番号": [number], "閉じた問い": [number],
+        "差し替えた値": {receipt_target: picked}, "計画の記録": "S10-answer",
+    }
+    result, _ = run(
+        member(), current=[member(), picked], shape_records=[picked], out=tmp_path,
+        previous={"人の答え": {number: answer}, "答えの記録": {number: receipt}},
+    )
+    if receipt_target != picked["番号"]:
+        assert result["gate"]["門"] == gates.STOP
+        assert result["帳票のファイル"] == {}
+        return
+    assert result["手拾い"]["照合"]["manual"]["答え"] == answer
+    assert result["手拾い"]["照合"]["manual"]["回答の記録"] == "S10-answer"
+    assert result["手拾い"]["不足"] == {}
+    assert result["gate"]["測定"]["手拾いの証明"] == (1, 1)
+    assert result["gate"]["帳票の単位別の一致"] == {"㎡": True, "m³": True}
+    assert all(view["合計"] == {"㎡": 8.5, "m³": 0.72} for view in result["帳票"].values())
+    assert len(list(tmp_path.glob("S11-*"))) == 4
 
 
 def test_11_2_and_11_3_render_both_editions_and_own_appendices(tmp_path):
@@ -684,13 +760,15 @@ def test_c11f_12_saved_receipt_reads_records_and_keeps_gate(tmp_path):
     assert result["帳票のファイル"] == {}
 
 
-def test_compact_s10_handoff_matches_saved_quantity_records(tmp_path):
+def test_compact_s10_handoff_matches_saved_quantity_records(tmp_path, monkeypatch):
     from importlib.util import module_from_spec, spec_from_file_location
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "docs/verification"
+    monkeypatch.syspath_prepend(str(root / "harness-v2-c10"))
     modules = {}
     for name, path in (
+        ("run_c10", root / "harness-v2-c10/run_c10.py"),
         ("run_c11", root / "harness-v2-c11/run_c11.py"),
         ("read_saved_stage", root / "harness-v2-c10/read_saved_stage.py"),
     ):
@@ -712,18 +790,28 @@ def test_compact_s10_handoff_matches_saved_quantity_records(tmp_path):
         row("unrelated", {"大きな資料": [1, 2, 3]}),
         row("added", {"形の採用": True}),
     ]
-    handoff = {"原本の指紋": "same", "値の記録": values, "questions": [],
-               "追加の引き渡し": {"S6": {"支え": ["added"]}}}
+    picked, question = s6_hand_pick_and_question()
+    values[4] = picked
+    receipt = {"元の問いの番号": [question["番号"]], "閉じた問い": [question["番号"]],
+               "差し替えた値": {"manual": picked}, "計画の記録": "S10-answer", "答え": {"確認": True}}
+    handoff = {
+        "原本の指紋": "same", "値の記録": values,
+        "questions": [{"番号": "bundle", "項目": [question]}],
+        "答えの記録": {question["番号"]: receipt},
+        "追加の引き渡し": {"S6": {"支え": ["added"]}},
+    }
     before = {"S6": {"支え": [candidate]}}
     original = tmp_path / "original.json"
     original.write_text(json.dumps(handoff, ensure_ascii=False))
     selected = reader.report_candidates(before)
     expected = replay.saved_questions(original, "same", selected, reader)
-    compact = reader.compact_report_records(handoff, before)
+    compact = reader.compact_report_records(modules["run_c10"].report_handoff(handoff), before)
     output = tmp_path / "compact.json"
     output.write_text(json.dumps(compact, ensure_ascii=False))
     actual = replay.saved_questions(output, "same", selected, reader)
     assert actual == expected
+    assert actual["questions"][0]["項目"] == [question]
+    assert actual["答えの記録"][question["番号"]] == receipt
     rows = {record["番号"]: record for record in actual["値の記録"]}
     assert set(rows) == {"old", "new", "source", "contact", "manual", "held", "added"}
     assert rows["held"]["値"] == {"行き先": "後回し"}

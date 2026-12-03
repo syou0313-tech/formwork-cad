@@ -352,6 +352,67 @@ def _manual_input(source, inquiry, answer):
     return updated if not calculation.missing_proof_fields(updated) else None
 
 
+def _reconcile_s6_hand_picks(shape_result, question_result, current):
+    """元の手拾いと第10段の問いを、部材と問いの番号で照合する。"""
+    originals = {
+        row["番号"]: row for row in shape_result.get("records", ())
+        if row.get("状態") == "手拾い" and row.get("手") in s8_stage.DETAIL_MEMBERS
+    }
+    if not originals:
+        return {}
+    linked = {row.get("問いの番号") for row in originals.values()}
+    questions = {
+        q["番号"]: q for q in s10_stage._items(question_result.get("questions", ()))
+        if q.get("番号") in linked and q.get("入力の型") == "I7"
+    }
+    saved_answers = question_result.get("人の答え", {})
+    receipts = {
+        (number, qid): receipt
+        for receipt in question_result.get("答えの記録", {}).values()
+        for qid in receipt.get("元の問いの番号", ())
+        if qid in linked and qid in receipt.get("閉じた問い", ())
+        for number in receipt.get("差し替えた値", {})
+        if number in originals
+    }
+    audit = {}
+    for number, original in originals.items():
+        row = current.get(number)
+        qid = original.get("問いの番号")
+        original_proof = original.get("手拾いの証明") or {}
+        if (not row or row["状態"] != "手拾い" or row.get("差し替え先")
+                or not qid or row.get("問いの番号") != qid or row.get("手") != original["手"]
+                or original_proof.get("手") != original["手"]):
+            continue
+        reply = original_proof.get("問いと答え") or {}
+        if (not isinstance(reply, dict) or (reply.get("問いの番号") or reply.get("番号")) != qid
+                or "試した道" in calculation.missing_proof_fields(original)):
+            continue
+        proof = row.get("手拾いの証明") or {}
+        routes = original_proof["試した道"]
+        if not proof.get("試した道"):
+            row = {**row, "手拾いの証明": {**proof, "試した道": routes}}
+            current[number] = row
+        elif proof["試した道"] != routes:
+            continue
+        question = questions.get(qid, {})
+        targets = question.get("対象の記録")
+        if targets is not None and number not in targets:
+            question = {}
+        receipt = receipts.get((number, qid), {})
+        answer = receipt.get("答え")
+        if answer:
+            if fixed := _manual_input(row, {"番号": qid, "頁": row["根拠の位置"].get("頁")}, answer):
+                current[number] = fixed
+        audit[number] = {
+            "元の記録": number, "手": original["手"], "試した道": routes, "問いの番号": qid,
+            "問いの状態": "閉じた" if receipt else question.get("状態"),
+            "回答の記録": receipt.get("計画の記録"), "答え": answer,
+            "未回答": (question.get("状態") in PENDING and answer is None and question.get("答え") is None
+                       and qid not in saved_answers and reply.get("答え") is None),
+        }
+    return audit
+
+
 def _question_page(item):
     shown = item.get("見せる図") or {}
     pages = {page for crop in (shown if isinstance(shown, list) else [shown])
@@ -905,6 +966,7 @@ def run_stage(
         for r in stage.get("records", ())
         if r.get("状態") == "手拾い" and r["番号"] not in current and r["番号"] not in removed
     )
+    manual_audit = _reconcile_s6_hand_picks(shape_result, question_result, current)
     support_result = _accepted_member_handoff("S5", support_result, question_result, current, removed)
     shape_result = _accepted_member_handoff("S6", shape_result, question_result, current, removed)
     height_result = _accepted_member_handoff("S7", height_result, question_result, current, removed)
@@ -1016,7 +1078,8 @@ def run_stage(
             inquiry["頁"] = source["根拠の位置"].get("頁")
             source = _prepare_manual(source, inquiry)
             _show_manual_proof(source, inquiry)
-            response = responses.get(inquiry["番号"])
+            check = manual_audit.get(number)
+            response = responses.get(inquiry["番号"]) if check is None or check["未回答"] else None
             if fixed := _manual_input(source, inquiry, response):
                 tracked[number] = fixed
                 previous_amount = previous_quantities.get(amount["番号"])
@@ -1041,6 +1104,8 @@ def run_stage(
                     }
                 inquiry.update(状態="閉じた", 答え=response)
                 accepted[inquiry["番号"]] = response
+                if check is not None:
+                    check.update(未回答=False, 答え=response, 問いの状態="閉じた")
             elif response is not None:
                 inquiry["受けなかった答え"] = "図番・数量・式と手拾いの証明を照合できない"
             local.append(inquiry)
@@ -1051,6 +1116,12 @@ def run_stage(
             reasons[amount["理由"]] += 1
 
     proof = reports.hand_pick_proofs(tracked.values())
+    if manual_audit:
+        proof["照合"] = manual_audit
+    waiting_proofs = {
+        number: check["問いの番号"] for number, check in manual_audit.items()
+        if check["未回答"] and proof["不足"].get(number) == ["問いと答え"]
+    }
     for number, fields in proof["不足"].items():
         missing.update(f"{tracked[number]['段']} 手拾いの証明.{field}" for field in fields)
     models = reports.format_reports(quantities, tracked.values()) if not proof["不足"] else None
@@ -1061,6 +1132,7 @@ def run_stage(
         models,
         records=tracked.values(),
         questions=[*inherited, *_bundle(local)],
+        pending_proofs=waiting_proofs,
         min_ratio=min_ratio,
         max_open=max_open,
     )
@@ -1098,6 +1170,7 @@ def run_stage(
         models,
         records=tracked.values(),
         questions=[*inherited, *_bundle([*local, *review_questions])],
+        pending_proofs=waiting_proofs,
         min_ratio=min_ratio,
         max_open=max_open,
     )
@@ -1185,7 +1258,8 @@ def run_stage(
         proof,
         "不明" if proof["不足"] else "確定",
         "証明に足りない欄がある" if proof["不足"] else "手拾いの証明を確かめた",
-        refs=[*proof["不足"], *(r["番号"] for r in proof["一覧"])],
+        refs=list(dict.fromkeys([*proof["不足"], *(r["番号"] for r in proof["一覧"]),
+                               *(check["回答の記録"] or check["問いの番号"] for check in manual_audit.values())])),
     )
     model_row = _record(
         "S11-reports",
@@ -1194,7 +1268,9 @@ def run_stage(
         {"行": len(quantities), "合計": models["社内向け"]["合計"] if models else None,
          "数量を保留した部材": list(held_members)},
         "不明" if models is None else "仮" if models["社内向け"]["表紙"]["頁上の印"] else "確定",
-        "門で停止し帳票の発行を保留した" if models is None else "部材の数量から二種類の帳票を組んだ",
+        "手拾いの証明を待つため帳票の発行を保留した" if proof["不足"] else
+        "門で停止し帳票の発行を保留した" if models is None else
+        "部材の数量から二種類の帳票を組んだ",
         refs=[proof_row["番号"], *(r["番号"] for r in quantities), *held_members],
     )
     file_row = _record(
