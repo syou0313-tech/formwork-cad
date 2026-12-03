@@ -3,12 +3,15 @@
 import asyncio
 import hashlib
 import json
+import multiprocessing
+import os
 import runpy
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -312,6 +315,84 @@ def test_interrupted_stream_restores_the_reservation_and_attempt(
         assert [(row["番号"], row["試行"], row["成功"], row["原文"]) for row in attempts] == [
             (number, 1, False, raw),
         ]
+
+
+@pytest.mark.parametrize("final_usage", [False, True])
+def test_kill_while_receiving_recovers_the_fragment_and_cost(
+    intake_command, fake_http, final_usage,
+):
+    from src.services.harness_v2.attempt_journal import AttemptJournal
+
+    step, args = intake_command
+    fragment = '{"ありえない":['
+
+    class KilledStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            events = [
+                {"type": "message_start", "message": {"usage": {"input_tokens": 100}}},
+                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": fragment}},
+            ]
+            if final_usage:
+                events.append({"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+                               "usage": {"output_tokens": 20}})
+            for event in events:
+                yield ("data: " + json.dumps(event) + "\n\n").encode()
+            os._exit(77)  # finally や例外処理が動く前に提供元を受信していたプロセスが消える。
+
+    async def respond(payload):
+        return httpx.Response(200, stream=KilledStream())
+
+    fake_http.handler = respond
+    process = multiprocessing.get_context("fork").Process(target=step, args=(args,))
+    process.start()
+    try:
+        process.join(timeout=10)
+        assert process.exitcode == 77
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join()
+
+    journal = AttemptJournal(args.out / "途中の試行.sqlite3")
+    for _ in range(2):
+        ledger = PipelineAI.spend_ledger(args.cap_usd, checkpoint=lambda state: None, journal=journal)
+        ledger.restore(journal.load())
+        wire, = ledger.saved_wires.values()
+        attempt, = wire["提供元の試行"]
+        assert attempt["原文"] == fragment
+        assert attempt["途中の使用量"]["input_tokens"] == 100
+        assert "確定した応答" not in attempt
+        stored, = journal.load()["途中の試行"].values()
+        assert stored["提供元の試行"] == [attempt]
+        if final_usage:
+            assert ledger.spent == Decimal(attempt["米ドル"]) > 0
+            assert ledger.uncertain == 0
+            assert attempt["使用量"]["output_tokens"] == 20
+        else:
+            assert attempt["米ドル"] is None
+            assert ledger.uncertain == Decimal(attempt["予約額"]) > 0
+            assert ledger.spent == 0
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_resuming_after_a_larger_budget_sends_the_previously_unsent_question(
+    intake_command, fake_http, monkeypatch, published,
+):
+    step, args = intake_command
+    args.cap_usd = Decimal("0.0000001")
+    if published:
+        step(args)
+    else:
+        interrupt_before_publish(monkeypatch, step, args)
+    assert not fake_http.requests
+
+    args.cap_usd = Decimal("20")
+    fake_http.replies.append(stream_reply('{"ありえない": []}'))
+    step(args)
+    assert len(fake_http.requests) == 1
+    receipt, = pipeline.read_json(args.out / "S0.json")["質問の記録"]
+    assert receipt["試行"][-1]["成功"]
+    assert Decimal(pipeline.read_json(args.out / "費用台帳.json")["実額の米ドル"]) > 0
 
 
 def test_finished_receipt_survives_a_stop_before_stage_publication(

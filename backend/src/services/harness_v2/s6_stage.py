@@ -2613,6 +2613,18 @@ def _shape_replay(records, adopted, previous, dependencies):
     return traces
 
 
+def _thickness_inputs(subject, kind, symbols, sections, defaults):
+    """壁・床の厚さを変え得るリストと既定を、厚さの照合に使う範囲で選ぶ。"""
+    local_rules = [row for row in defaults
+                   if row["値"].get("部材") == kind and schedules._applies(row["値"], subject)]
+    names = dict.fromkeys([*symbols, *(row["値"].get("符号") for row in local_rules)])
+    selected = {}
+    for name in names:
+        for row in schedules._section_hits(subject, sections, name, kind):
+            selected[row["番号"]] = row
+    return list(selected.values()), local_rules
+
+
 def _geometry_inputs(job):
     return {k: v for k, v in job.items() if k not in ("紙面に戻す", "切り出しの画像", "raw")}
 
@@ -2768,12 +2780,14 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         cutouts = [polygon for item in observed_voids
                    if (item.get("意味") == "床の開口" or item.get("記号") in VOID_WORDS)
                    and (polygon := geometry.polygon_of(item.get("外周_mm"))) is not None]
+        slab_sections, slab_rules = _thickness_inputs(job, "スラブ", [m["符号"] for m in marks], sections, defaults)
+        slab_refs = [*job["頼った値"], *(r["番号"] for r in [*slab_sections, *slab_rules])]
         floors, issues = _calculate_geometry(
-            parts, f"{job['番号']}:床の形", job["頼った値"],
+            parts, f"{job['番号']}:床の形", slab_refs,
             [_geometry_inputs(job), outline_row, outer.wkb_hex if outer is not None else None,
-             slab_edges, marks, plot_beams, plot_columns, sections, defaults, [p.wkb_hex for p in cutouts]],
+             slab_edges, marks, plot_beams, plot_columns, slab_sections, slab_rules, [p.wkb_hex for p in cutouts]],
             lambda: _floor_rows(job, outer, slab_edges, marks, plot_beams, plot_columns,
-                                sections, defaults, answers, cutouts=cutouts),
+                                slab_sections, slab_rules, answers, cutouts=cutouts),
         )
         for floor in floors:
             floor["頼った値"].append(outline_row["番号"])
@@ -2796,7 +2810,10 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         matching = evidence.get("壁の高さ", {}).get(source["番号"]) or _height_for_wall(source, beam_rows, floor_rows, base)
         related = {r["番号"] for r in [*beam_rows, *floor_rows] if r["状態"] == "確定"}
         columns = _scoped(foundations, job)
-        wall_refs = [source["番号"], *job["頼った値"]]
+        wall_sections, wall_rules = _thickness_inputs(
+            source["値"], "壁", [source["値"].get("符号")], sections, defaults
+        )
+        wall_refs = [source["番号"], *job["頼った値"], *(r["番号"] for r in [*columns, *wall_sections, *wall_rules])]
         scoped_related = {
             *matching.get("頼った値", ()), matching.get("上に接する部材"), matching.get("下に接する部材")
         } & related
@@ -2805,8 +2822,8 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
             scoped_related.add(answer["上に接する部材"])
         row, issues = _calculate_geometry(
             parts, f"{source['番号']}:壁の形", wall_refs,
-            [_geometry_inputs(job), source, columns, sections, defaults, matching, sorted(scoped_related)],
-            lambda: _wall(source, job, columns, sections, defaults, matching, answers, related=scoped_related),
+            [_geometry_inputs(job), source, columns, wall_sections, wall_rules, matching, sorted(scoped_related)],
+            lambda: _wall(source, job, columns, wall_sections, wall_rules, matching, answers, related=scoped_related),
         )
         wall_rows.append(row)
         questions.extend(issues)

@@ -1342,12 +1342,16 @@ def run_stage(
                        and (stage != "S9" or listing == old.get("帳票の掲載行", [])))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"
+    cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
+    retry_unsent = {row["記録"]["番号"] for row in cache if ledger and ledger.retry_unsent(row)}
+    if retry_unsent:
+        cache = [row for row in cache if row["記録"]["番号"] not in retry_unsent]
+        same_inputs = False
     if same_inputs and not changes and answers and not replay and stage not in ("S10", "S11"):
         measurement = old["通しの測定"]
         if not measure_path.exists():
             save_json(measure_path, measurement)
         return measurement
-    cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
     with PipelineAI(
         provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger,
         source=hashlib.sha256(content).hexdigest()
@@ -1356,7 +1360,7 @@ def run_stage(
         if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
             ai.stage_parts = StageParts(
                 (row for result in before.values() for row in result["records"]),
-                hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() else {}, submitted,
+                hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() and not retry_unsent else {}, submitted,
             )
         replacements = stage == "S0" and any(
             isinstance(value, dict) and value.get("差し替え") for value in submitted.values()

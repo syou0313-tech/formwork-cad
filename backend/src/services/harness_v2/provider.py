@@ -180,6 +180,9 @@ class HarnessAnthropicService(AnthropicService):
                                         "output_tokens" in event["usage"])
                             elif kind == "message_stop":
                                 message_complete = True
+                            if kind in {"message_start", "content_block_delta", "message_delta"}:
+                                if spent is not None and hasattr(spent, "receive_progress"):
+                                    await spent.receive_progress(chunks, usage, usage_final)
                     # 1 要求ごとの使用量と所要時間を残す（費用の記録と上限は ai_spend）
                     # （図面の中身・指示文・キーは書かない）。途中で切れた要求も課金されるので、判定の前に書く。
                     logger.info(

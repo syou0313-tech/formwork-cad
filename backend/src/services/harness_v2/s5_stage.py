@@ -855,7 +855,7 @@ def _manual_record(row, draft, prior, questions, answers):
     questions.append(q)
 
 
-def _group_supports(drafts, beams, answers, judge):
+def _group_supports(drafts, beams, answers, judge, *, map_questions=map):
     fitting = {d["番号"] for d in drafts if any(
         r["差_mm"] <= geometry.TOLERANCE_MM for r in d["候補"]
     )}
@@ -871,6 +871,7 @@ def _group_supports(drafts, beams, answers, judge):
         if beam["状態"] == "確定" and len(start) == len(end) == 1 and start[0][0]["番号"] != end[0][0]["番号"]:
             for side in (start, end):
                 joined[side[0][0]["番号"]].append(beam["番号"])
+    pending = []
     for draft in drafts:
         number = draft["番号"]
         draft["両端を検算できる梁"] = joined[number]
@@ -885,9 +886,14 @@ def _group_supports(drafts, beams, answers, judge):
         else:
             condition = "照会"
         draft["Q8 の照会条件"] = condition
-        if condition != "照会":
-            continue
-        answer, trace = _q8(draft, judge)
+        if condition == "照会":
+            pending.append(draft)
+
+    def ask(draft):
+        return _q8(draft, judge)
+
+    for draft, (answer, trace) in zip(pending, map_questions(ask, pending)):
+        number = draft["番号"]
         draft["試行"] = trace
         if answer and answer["種類"] in SUPPORT_TYPES and joined[number]:
             draft["種類"], draft["出どころ"] = answer["種類"], "AI:Q8"
@@ -1685,7 +1691,7 @@ def run_stage(
                     job, raw_pages[job["頁番号"]], local_sections, local_meanings,
                     grid_reach_mm=grid_reach_mm, min_side_mm=min_side_mm, column_proofs=local_proofs, beams=beams, answers=answers,
                 )
-                checked = _group_supports(drafts, beams, answers, judge)
+                checked = _group_supports(drafts, beams, answers, judge, map_questions=questions_pool.map)
                 ids = {q["番号"] for q in issues}
                 ids.update(q["番号"] for _, questions in checked for q in questions)
                 ids.update(f"Q-{draft['番号']}" for draft in drafts if f"Q-{draft['番号']}" in answers)
@@ -1707,9 +1713,10 @@ def run_stage(
                     support_rows.append(row)
                     questions.extend(issues)
 
-        collect(read(job) for job in jobs.values() if job["床の階"] == "基礎")
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            collect(pool.map(read, (job for job in jobs.values() if job["床の階"] != "基礎")))
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as questions_pool:
+            collect(read(job) for job in jobs.values() if job["床の階"] == "基礎")
+            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                collect(pool.map(read, (job for job in jobs.values() if job["床の階"] != "基礎")))
     carried, evidence, issues = _shelves(
         symbol_result.get("棚", ()) if shelves is None else shelves,
         support_rows,

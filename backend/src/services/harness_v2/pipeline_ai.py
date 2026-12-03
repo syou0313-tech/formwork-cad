@@ -309,7 +309,10 @@ class _CapturedTransport:
         previous = ledger.saved_wires.get(key) if ledger and ledger.checkpoint else None
         received = next((send for send in reversed((previous or {}).get("提供元の試行", ()))
                          if "確定した応答" in send), None)
-        if previous and (previous.get("状態") == "受信を保存" or received):
+        # 旧い台帳には、予約できなかった問いも受信済みとして入っている。
+        prior_result = (previous or {}).get("応答")
+        cost_rejection = isinstance(prior_result, dict) and prior_result.get("error_code") == "E_AI_COST_LIMIT"
+        if previous and (previous.get("状態") == "受信を保存" or received) and not cost_rejection:
             row.update(previous)
             result = row.get("応答") or received["確定した応答"]
             ledger.last_usage = row.get("決済") or (
@@ -336,7 +339,8 @@ class _CapturedTransport:
                 row["原文"] = json.dumps(result, ensure_ascii=False)
                 row["原文の種類"] = "受け口の応答を保存"
             if ledger and ledger.checkpoint:
-                row.update({"状態": "受信を保存", "決済": ledger.last_usage})
+                unsent = isinstance(result, dict) and result.get("error_code") == "E_AI_COST_LIMIT"
+                row.update({"状態": "費用上限で未送信" if unsent else "受信を保存", "決済": ledger.last_usage})
                 ledger.persist(key, row)
         if isinstance(result, dict) and result.get("success"):
             if question.base == "Q2":
@@ -385,6 +389,18 @@ class _TracingLedger(QuestionLedger):
         self.saved_wires = {}
         self.wire = ContextVar("wire", default=None)
 
+    @staticmethod
+    def cost_limit_reason(reason):
+        return reason == "E_AI_COST_LIMIT" or str(reason).startswith(
+            ("この要求の費用を予約すると上限 ", "費用が上限 ")
+        )
+
+    def retry_unsent(self, receipt):
+        return self.can_send() and any(
+            row.get("呼ばなかった") and self.cost_limit_reason(row.get("理由"))
+            for row in receipt.get("試行", ())
+        )
+
     def may_attempt(self):
         # 保存済みの応答は費用上限の後も使える。新規送信は reserve でもう一度判定する。
         return self.can_send() or bool(self.saved_wires)
@@ -403,15 +419,24 @@ class _TracingLedger(QuestionLedger):
         self.uncertain = Decimal(state["実額不明分の予約額"]) + Decimal(state["予約中の米ドル"])
         self.failures_in_row = state["続けての失敗"]
         self.stopped = state["止めた理由"]
+        if self.cap > Decimal(state["上限の米ドル"]) and self.cost_limit_reason(self.stopped):
+            # 新しい上限で予約をやり直す。連続失敗など別の停止理由は引き継ぐ。
+            self.stopped = None
         self.saved_wires = state.get("途中の試行", {})
-        for wire in self.saved_wires.values():
+        interrupted = {}
+        for key, wire in self.saved_wires.items():
             for send in wire["提供元の試行"]:
-                if send["状態"] == "送信前":
+                if send["状態"] in {"送信前", "受信中"}:
                     send["状態"] = "実額不明"
                     send["米ドル"] = None
                     send["使用量"] = None
+                    interrupted[key] = wire
         # 予約残を実額不明へ移す更新は一度だけ行い、途中で再中断しても二重計上しない。
-        self.persist()
+        if interrupted:
+            for key, wire in interrupted.items():
+                self.persist(key, wire)
+        else:
+            self.persist()
 
     async def reserve(self, model, bound):
         attempt = await super().reserve(model, bound)

@@ -39,11 +39,24 @@ class _ReservedAttempt(ai_roles._Attempt):
         super().__init__(ledger, model)
         self.bound = bound
 
+    async def receive_progress(self, chunks, usage, final):
+        if self.closed:
+            return
+        if trace := getattr(self, "trace", None):
+            trace.update({"状態": "受信中", "原文": "".join(chunks), "途中の使用量": dict(usage)})
+            if final:
+                # 最終使用量と費用を同じ取引で確定する。全文の受理は message_stop の後。
+                await self.settle(usage)
+            else:
+                self.ledger.persist(*self.ledger.wire.get())
+
     def receive_raw(self, raw, result=None):
         if trace := getattr(self, "trace", None):
             trace["原文"] = raw
             if result is not None:
                 trace["確定した応答"] = result
+                if self.closed:
+                    self.ledger.persist(*self.ledger.wire.get())
 
     async def settle(self, usage):
         if not self.closed:
