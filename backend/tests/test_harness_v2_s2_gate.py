@@ -141,3 +141,49 @@ def test_foundation_review_uses_the_standard_payload_and_numbered_shapes():
     assert requests[0]["門の数"] == {"測定": [1, 3]}
     assert requests[0]["検算"] == [{"行": 1}]
     assert result["records"][0]["AI の試行"]
+
+
+@pytest.mark.parametrize("reads_again", (False, True))
+def test_q3_received_before_rescaling_keeps_its_trial_without_adopting_a_stale_name(monkeypatch, reads_again):
+    from PIL import Image
+    from src.services.harness_v2 import pipeline
+    from src.services.harness_v2.pipeline_ai import PipelineAI
+
+    number = "S0-test-p1-f1"
+    initial = plan(x_names=("X1", "", "X3"), number=number, decided=reads_again)
+    after = plan(x_names=("X1", "" if reads_again else "X2", "X3"), number=number, decided=True)
+    updated_id = f"{number}-scale-2-4b"
+    after["縮尺の記録"] = updated_id
+    monkeypatch.setattr(s2.spacing, "redecide_page", lambda *args, **kwargs: {
+        "figures": {number: {"結果": "決まった", "figure": after}}, "records": [], "questions": [],
+    })
+    roles = {"pages": [{"page": 1, "図": [{"s0": number, "number": "S1-test-p1-f1", "読む": True,
+                "役目": "床伏図・梁伏図", "役目の状態": "確定", "階の状態": "確定",
+                "階": ["2階"], "支える柱": ["1階の柱"]}]}]}
+    calls = []
+
+    async def transport(question, attempt, image, system, user, **options):
+        calls.append(question.number)
+        return {"success": True, "名前": "X2", "根拠": "合成の丸"}
+
+    with PipelineAI(transport, lambda page: Image.new("RGB", (500, 500), "white"), {1: (500, 500)}) as ai:
+        result = s2.run_foundation({"pages": [{"page": 1, "figures": [initial]}]}, roles, reader=ai.for_stage("S2"))
+        receipts = pipeline.stage_receipts(ai, result)
+    qid = f"Q3-{number}-grid-X-2"
+    assert calls == [qid]
+    linked = receipts[qid]["採用した段の記録"]
+    assert linked
+    records = {r["番号"]: r for r in result["records"]}
+    assert len(records) == len(result["records"])
+    trial, = [records[r["番号"]] for r in linked if records[r["番号"]]["対象"] == "通り芯の文字の照会"]
+    assert trial["値"]["答え"]["名前"] == "X2" and trial["値"]["検算"] == "通った", trial["値"]
+    assert trial["根拠の位置"]["紙の上の位置"]["bbox_pt"]
+    current = records[f"{number}-grid-X-2"]
+    if reads_again:
+        assert current["出どころ"] == "AI:Q3" and current["問いの番号"] == qid
+        assert trial["頼った値"] == [updated_id]
+    else:
+        assert current["出どころ"] == "線+文字" and current["問いの番号"] != qid
+        assert trial["値"]["行き先"] == "参考として残した"
+        assert updated_id not in trial["頼った値"]
+        assert not any(r["状態"] == "確定" and r["出どころ"] == "AI:Q3" for r in linked)

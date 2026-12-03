@@ -5,7 +5,8 @@ from runpy import run_path
 import pytest
 
 
-compare = run_path(str(Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-e2e/compare_answer.py"))["compare"]
+command = run_path(str(Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-e2e/compare_answer.py"))
+compare = command["compare"]
 
 
 def role_pair(kind):
@@ -80,3 +81,13 @@ def test_row_with_an_unrelated_or_unverified_question_link_is_still_outside_depe
     result = compare(before, after, "人の問い")
     assert result["依存外の変更記録の番号"] == ["独立"]
     assert not result["依存先だけが変わった"]
+
+
+def test_select_question_uses_a_prepared_role_or_an_openable_split():
+    role, split = "Q-S1-figure-p1-role", "Q-S1-figure-p3-split"
+    result = {"人の答え": {role: {}, split: {}}, "questions": [
+        {"番号": role, "状態": "閉じた"}, {"番号": split, "状態": "閉じた"}]}
+    fixture = {"人への問い": {key: {"答え": {"選んだ": "回答"}} for key in (role, split)}, "AI への問い": {}}
+    assert command["select_question"](result, fixture) == split
+    fixture["AI への問い"]["Q2-S1-figure-p1"] = {"答え": {"役目": "回答"}}
+    assert command["select_question"](result, fixture) == role

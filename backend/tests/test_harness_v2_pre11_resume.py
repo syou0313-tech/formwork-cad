@@ -716,3 +716,62 @@ def test_symbol_scope_cache_preserves_the_original_line_sets(monkeypatch):
     reused = StageParts(records, "source", "S4", "mock", json.loads(wire_json(measured.output)), {})
     replayed = s4_stage.run_stage(*fixture(), parts=reused)
     assert json.loads(wire_json(replayed["records"])) == json.loads(wire_json(original["records"]))
+
+
+def test_s1_same_answer_rebuilds_old_gate_dependencies(tmp_path, monkeypatch):
+    inputs = run_pages_through_pipeline(tmp_path, monkeypatch, unrelated_floor_pages())
+    path = inputs[-1] / "S1.json"
+    pipeline.run_stage("S1", *inputs)
+    floor = floor_question(pipeline.read_json(path), 1)["番号"]
+    answer = {floor: {"選んだ": "どれでもない（階を打ち込む）", "文字": "2階"}}
+    pipeline.run_stage("S1", *inputs, answers=answer)
+    saved = pipeline.read_json(path)
+    # 旧版の門は頁の役目・縮尺・審査だけを参照していた。
+    saved["version"] = "harness-v2-s1-14"
+    gate = next(r for r in saved["records"] if r["番号"].endswith("-gate") and r["段"] == "S1")
+    gate["頼った値"] = [r for r in gate["頼った値"] if r.endswith(("-role", "-noscale", "-review-ai"))]
+    pipeline.save_json(path, saved)
+
+    pipeline.run_stage("S1", *inputs, answers=answer)
+    updated = pipeline.read_json(path)
+    assert updated["version"] == s1_page_roles.VERSION
+    assert floor_question(updated, 1)["状態"] == "閉じた"
+    refs = next(r["頼った値"] for r in updated["records"] if r["番号"] == gate["番号"])
+    assert floor + "-answer" in refs
+
+
+def test_s2_same_answer_relinks_a_saved_q3_receipt(tmp_path, monkeypatch):
+    source = tmp_path / "plan.pdf"
+    source.write_bytes(_pdf(_plan_page))
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", source, None, out)
+    monkeypatch.setattr(s0_intake, "default_word_reader", lambda *args: {1: block(name="2階伏図") + members()})
+    pipeline.run_stage("S1", source, None, out)
+    roles = pipeline.read_json(out / "S1.json")
+    number = "S0-test-p1-f1"
+    drawing = plan(x_names=("X1", "", "X3"), number=number, decided=True)
+    # S1 が渡す再検算済みの図で、一つの通り芯だけを照会させる。
+    roles["図の再検算"] = {"1": {"page": 1, "figures": [drawing]}}
+    roles["pages"][0]["図"] = [{"s0": number, "number": "S1-test-p1-f1", "読む": True,
+                               "役目": "床伏図・梁伏図", "役目の状態": "確定", "階の状態": "確定",
+                               "階": ["2階"], "支える柱": ["1階の柱"]}]
+    pipeline.save_json(out / "S1.json", roles)
+    path = out / "S2.json"
+    answer = {"Q-S2-zone": {"選んだ": 0}}
+    pipeline.run_stage("S2", source, None, out, answers=answer)
+    saved = pipeline.read_json(path)
+    receipt = next(r for r in saved["質問の記録"] if r["指示文"]["型"] == "Q3")
+    expected = {r["番号"] for r in receipt["採用した段の記録"]}
+    assert receipt["AI の問い"]["答え"]["名前"] == "X2" and expected
+    receipt["採用した段の記録"] = []
+    pipeline.save_json(path, saved)
+
+    pipeline.run_stage("S2", source, None, out, answers=answer)
+    updated = pipeline.read_json(path)
+    current = next(r for r in updated["質問の記録"] if r["記録"]["番号"] == receipt["記録"]["番号"])
+    assert next(q["状態"] for q in updated["questions"] if q["番号"] == "Q-S2-zone") == "閉じた"
+    assert current["試行"] == receipt["試行"]
+    assert current["AI の問い"]["答え"] == receipt["AI の問い"]["答え"]
+    assert {r["番号"] for r in current["採用した段の記録"]} == expected
+    assert expected <= {r["番号"] for r in updated["records"]}

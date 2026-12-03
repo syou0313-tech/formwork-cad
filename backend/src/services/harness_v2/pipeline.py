@@ -1398,6 +1398,7 @@ def run_stage(
     shapes = dict(shape_settings if shape_settings is not None else old.get("形の設定", {}))
     listing = list(report_lines if report_lines is not None else old.get("帳票の掲載行", ()))
     same_inputs = bool(old and old.get("上流の版") == versions and old.get("答える相手") == source_kind
+                       and (stage != "S1" or old.get("version") == s1.VERSION)
                        and (stage != "S4" or settings == old.get("符号の探索設定", {}))
                        and (stage != "S7" or heights == old.get("高さの設定", {}))
                        and (stage != "S6" or shapes == old.get("形の設定", {}))
@@ -1408,6 +1409,10 @@ def run_stage(
     retry_unsent = {row["記録"]["番号"] for row in cache if ledger and ledger.retry_unsent(row)}
     if retry_unsent:
         cache = [row for row in cache if row["記録"]["番号"] not in retry_unsent]
+        same_inputs = False
+    if stage == "S2" and any(row["指示文"]["型"] == "Q3" and row["AI の問い"].get("答え") is not None
+                              and not row.get("採用した段の記録") for row in cache):
+        # 縮尺を確かめる前の試行を捨てていた版の保存結果を、元の試行から作り直す。
         same_inputs = False
     if same_inputs and not changes and answers and not replay and stage not in ("S10", "S11"):
         measurement = old["通しの測定"]

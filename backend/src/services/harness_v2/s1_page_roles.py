@@ -36,7 +36,8 @@ from typing import Any, Callable, Iterable
 from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-14"  # 14: 1-3 は S0 の図の「分け方」（道・結果・分けられた・保留）を形で引き、文字列「図の検出」だけで分けられたかを決めない・割りすぎは頁の「結果」で見る（監査 T-V2-S0c-A 13）。13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+# 15: 門で数えた問いと手拾いの根拠を実在する記録からたどれるようにする。
+VERSION = "harness-v2-s1-15"  # 14: 1-3 は S0 の図の「分け方」（道・結果・分けられた・保留）を形で引き、文字列「図の検出」だけで分けられたかを決めない・割りすぎは頁の「結果」で見る（監査 T-V2-S0c-A 13）。13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -1283,6 +1284,16 @@ def _asked_pages(questions: Iterable[dict[str, Any]]) -> set[int]:
     return out
 
 
+def _gate_sources(tag, pages, questions, records):
+    """門の数え直しに使う頁と、問いの開閉・手拾いを裏付ける現存の行を結ぶ。"""
+    asked = {q["番号"] for q in questions if q.get("種類") != "門"}
+    rows = {r["番号"]: r for r in records if r["番号"] != f"S1-{tag}-gate"}
+    summaries = [*(f"S1-{tag}-p{page['page']}-role" for page in pages),
+                 f"S1-{tag}-noscale", f"S1-{tag}-review-ai"]
+    evidence = sorted(n for n, r in rows.items() if r.get("問いの番号") in asked or r.get("状態") == "手拾い")
+    return list(dict.fromkeys([*(n for n in summaries if n in rows), *evidence]))
+
+
 def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, max_open: int = EXIT_MAX_OPEN,
               questions: Iterable[dict[str, Any]] = (), records: Iterable[dict[str, Any]] = (),
               no_scale_left: int = 0, review: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2451,9 +2462,7 @@ def recalculate_floors(result, numbers, answers, sizes, name, tag, reviewer):
         old_gate.update({"値": {k: v for k, v in gate.items() if k != "理由"}, "理由": gate["理由"],
                          "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"),
                          "確かめ": "通らない" if stop else "通った", "問いの番号": stop["番号"] if stop else None})
-        old_gate["頼った値"] = list(dict.fromkeys([
-            *old_gate["頼った値"], *(r["番号"] for r in records if r["番号"] in roots)
-        ]))
+        old_gate["頼った値"] = _gate_sources(tag, pages, questions, records)
     plan_rows = [row for row in pages if row["役目"] in PLAN_ROLES]
     ai_questions = ai_question_ledger(records, questions,
                                      [r["Q2 の番号"] for r in pages if r.get("Q2 の番号")] + [f"Q12-S1-{tag}"])
@@ -3095,9 +3104,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                           ["D55", "D16", "D71"], gate["理由"], f"{name}（全体）",
                           check="通らない" if gate["門"] == gates.STOP else "通った",
                           question=stop_q["番号"] if stop_q else None,
-                          depends=[f"S1-{tag}-p{row['page']}-role" for row in pages]
-                          + ([f"S1-{tag}-noscale"] if figure_counts is not None and figure_counts["1-3b 縮尺不要の図"] else [])
-                          + ([f"S1-{tag}-review-ai"] if reviewer is not None else [])))
+                          depends=_gate_sources(tag, pages, questions, records)))
     ai_questions = ai_question_ledger(records, questions,
                                       [row["Q2 の番号"] for row in pages if row.get("Q2 の番号")]
                                       + ([f"Q12-S1-{tag}"] if reviewer is not None else []))

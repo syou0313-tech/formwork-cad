@@ -25,9 +25,15 @@ def select_question(result, fixture, requested=None):
         if requested not in eligible:
             raise ValueError("指定された問いには採用済みの第1段の回答がありません")
         return requested
-    # 結果を見る前に役目、階、分割、その他の順。同順位は番号順。
-    priority = {"role": 0, "floor": 1, "split": 2}
-    return min(eligible, key=lambda k: (priority.get(k.rsplit("-", 1)[-1], 3), k), default=None)
+    def priority(number):
+        # 役目は人と代役の両方の回答が用意された場合に比較する。
+        kind = number.rsplit("-", 1)[-1]
+        role_request = "Q2-" + number.removeprefix("Q-").removesuffix("-role")
+        if kind == "role" and fixture.get("AI への問い", {}).get(role_request, {}).get("答え"):
+            return 0, number
+        return {"split": 1, "floor": 2}.get(kind, 3), number
+
+    return min(eligible, key=priority, default=None)
 
 
 def link_input(out, baseline, name):

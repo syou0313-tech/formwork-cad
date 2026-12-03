@@ -1574,3 +1574,60 @@ def test_drawn_split_rebuilds_ownership_using_original_paper_coordinates():
     assert len(rebuilt) == 2 and all(f["deferred"]["決め直す手"].startswith("2-4b") for f in rebuilt)
     assert [len(f["data"]["lines"]) for f in rebuilt] == [2, 2]
     assert all(f["読む"] for f in answered["pages"][0]["図"])
+
+
+@pytest.mark.parametrize("answered", [False, True])
+def test_exit_gate_links_sources_of_an_open_or_answered_split_question(answered):
+    source = {2: block(name="3階伏図", number="S-2") + members()}
+    split = "Q-S1-abcdef123456-p2-split"
+    answers = {split: {"指した": [[60, 60, 500, 700], [520, 60, 1100, 700]]}} if answered else {}
+    result = _run(answers, words=source, truth=_floor_truth(2, []))
+    q = next(q for q in result["questions"] if q["番号"] == split)
+    assert q["状態"] == ("閉じた" if answered else "開いている")
+    assert result["gate"]["人に聞く 内訳"].get("図の分け方", 0) == (0 if answered else 1)
+    records = {r["番号"]: r for r in result["records"]}
+    gate = records["S1-abcdef123456-gate"]
+    roots = {k for k, r in records.items() if r.get("問いの番号") == split}
+    assert roots and roots <= set(gate["頼った値"])
+    assert (split + "-answer" in gate["頼った値"]) == answered
+    assert set(gate["頼った値"]) <= records.keys() - {gate["番号"]}
+
+
+def test_floor_only_replay_rebuilds_gate_dependencies_from_current_questions():
+    pages = {1: block(name="基礎伏図", number="S-1") + members(),
+             2: block(name="2階・3階床伏図", number="S-2") + members()}
+    figures = [_ffig(1, (60, 60, 400, 700), "2階床伏図"), _ffig(2, (420, 60, 780, 700), "3階床伏図"),
+               _ffig(3, (800, 60, 1100, 700), "床伏図（参考）")]
+    def run(answers=None):
+        return _run(answers, words=pages, truth=_floor_truth(2, copy.deepcopy(figures)), reviewer=lambda _: {"ありえない": []})
+
+    previous = run()
+    floor = next(q for q in previous["questions"] if q["種類"] == "階")["番号"]
+    gate_id = "S1-abcdef123456-gate"
+    # 過去の保存結果には問いの対象や回答元が門から引けない。消えた行は引き継がない。
+    gate = next(r for r in previous["records"] if r["番号"] == gate_id)
+    gate["頼った値"] = ["S1-abcdef123456-p1-role", "S1-abcdef123456-p2-role", "消えた審査の記録"]
+    answers = {floor: {"選んだ": "どれでもない（階を打ち込む）", "文字": "PH階"}}
+    fresh = run(answers)
+    saved = s1.recalculate_floors(previous, {floor}, answers, {n: SIZE for n in pages}, "set.pdf", "abcdef123456",
+                                  lambda _: {"ありえない": []})
+    for result in (fresh, saved):
+        records = {r["番号"]: r for r in result["records"]}
+        refs = records[gate_id]["頼った値"]
+        assert floor + "-answer" in refs
+        assert set(refs) <= records.keys() - {gate_id}
+    rebuilt = next(r for r in saved["records"] if r["番号"] == gate_id)
+    whole = next(r for r in fresh["records"] if r["番号"] == gate_id)
+    assert rebuilt["頼った値"] == whole["頼った値"]
+    assert rebuilt["値"] == whole["値"] and rebuilt["理由"] == whole["理由"]
+
+
+def test_gate_sources_skip_management_missing_and_unrelated_rows():
+    rows = [{"番号": "S1-x-p1-role"}, {"番号": "S1-x-gate", "問いの番号": "開"},
+            {"番号": "開いた問いの対象", "問いの番号": "開"}, {"番号": "閉じた問いの回答", "問いの番号": "閉"},
+            {"番号": "管理", "問いの番号": "門の問い"}, {"番号": "古い対象", "問いの番号": "台帳に無い問い"},
+            {"番号": "手拾いの対象", "状態": "手拾い"}, {"番号": "無関係"}]
+    questions = [{"番号": "開", "種類": "図の分け方", "状態": "開いている"},
+                 {"番号": "閉", "種類": "階", "状態": "閉じた"}, {"番号": "門の問い", "種類": "門"}]
+    refs = s1._gate_sources("x", [{"page": 1}, {"page": 2}], questions, rows)
+    assert set(refs) == {"S1-x-p1-role", "開いた問いの対象", "閉じた問いの回答", "手拾いの対象"}

@@ -310,6 +310,31 @@ def _read_figure(figure, page, role, reader, answers):
             "階の対応": role.get("階の対応", [])}
 
 
+def _grid_attempts(item):
+    for inquiry in item["grids"]["ai"]:
+        for attempt in inquiry["試行"]:
+            ai_id = attempt["番号"]
+            name = f"{ai_id}-try-{attempt['試行']}"
+            yield name, inquiry["依頼"], attempt
+
+
+def _grid_attempt_record(name, request, attempt, figure, label, *, before_rescale=False):
+    number = attempt["番号"]
+    value = attempt
+    source = grid.scale_record(figure)
+    reason = "原回答と形の検査"
+    if before_rescale:
+        value = {**attempt, "行き先": "参考として残した", "図": request.get("図"), "両隣": request.get("両隣")}
+        if not grid.data_scale(figure)[2]:
+            source = grid.split_record(figure)
+        reason = "縮尺を確かめる前の丸の原回答。確かめた後の通り芯には採用していない"
+    return grid.record(name, "通り芯の文字の照会", value,
+                       "仮" if attempt["形"] == "通った" else "不明", f"AI:{attempt['型']}",
+                       ["D16", "D54"], reason, label, depends=[source], question=number,
+                       ai_answer=attempt.get("答え") if before_rescale else None,
+                       bbox_pt=attempt.get("切り出し_pt") or request.get("切り出し_pt"))
+
+
 def _trusted(item):
     figure, grids = item["figure"], item["grids"]
     return (grid.data_scale(figure)[2] is not None and
@@ -539,7 +564,9 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
         for item in items:
             number = item["figure"]["number"]
             rescale = rescales["figures"].get(number) or {}
+            initial = None
             if rescale.get("結果") == "決まった":
+                initial = item
                 item = read_figure(rescale["figure"], label, roles.get(number, {}), "縮尺を確かめた後")
                 ai_grid_attempts += item["grids"].get("summary", {}).get("AI に聞いた回数", 0)
             if comparison := rescale.get("棚"):
@@ -553,15 +580,19 @@ def run_foundation(truth, s1_result, *, shelves=(), upstream_records=(), scale_q
                 item["縮尺の問い"] = rescale["問い"]
             all_items.append(item)
             records.extend(item["grids"]["records"] + item["spacings"]["records"])
-            for inquiry in item["grids"]["ai"]:
-                for attempt in inquiry["試行"]:
-                    ai_id = attempt["番号"]
-                    rec = grid.record(f"{ai_id}-try-{attempt['試行']}", "通り芯の文字の照会", attempt,
-                                      "仮" if attempt["形"] == "通った" else "不明", f"AI:{attempt['型']}",
-                                      ["D16", "D54"], "原回答と形の検査", label,
-                                      depends=[grid.scale_record(item["figure"])], question=ai_id,
-                                      bbox_pt=inquiry["依頼"].get("切り出し_pt"))
-                    records.append(rec)
+            trials = {name: _grid_attempt_record(name, req, attempt, item["figure"], label)
+                      for name, req, attempt in _grid_attempts(item)}
+            if initial is not None:
+                for name, req, attempt in _grid_attempts(initial):
+                    if name not in trials:
+                        trials[name] = _grid_attempt_record(name, req, attempt, initial["figure"], label,
+                                                           before_rescale=True)
+                    elif trials[name]["値"] != attempt:
+                        old = _grid_attempt_record(name, req, attempt, initial["figure"], label, before_rescale=True)
+                        trials[name]["縮尺を確かめる前の試行"] = {
+                            key: old[key] for key in ("値", "根拠の位置", "頼った値", "出どころ", "理由")
+                        }
+            records.extend(trials.values())
             questions.extend(item["grids"]["questions"] + item["spacings"]["questions"])
     positioned = [i for i in all_items if roles.get(i["figure"]["number"], {}).get("読む") and i["role"] in POSITION_ROLES]
     trusted = [i for i in positioned if _trusted(i)]
