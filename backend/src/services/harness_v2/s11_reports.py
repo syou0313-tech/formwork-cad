@@ -33,6 +33,7 @@ from .s11_calculation import UNITS, missing_proof_fields, proof_crop, quantity
 DETAIL_COLUMNS = ("name", "type", "floor_name", "formwork_area", "concrete_volume")
 AMOUNT_COLUMNS = dict(zip(UNITS, DETAIL_COLUMNS[-2:]))
 PDF_LABELS = ("名称", "型", "階", "面積 (m²)", "体積 (m³)")
+PDF_TABLE_ROWS = 256
 KNOWN_TYPES = (
     "独立基礎",
     "布基礎",
@@ -312,21 +313,26 @@ def _pdf(model):
     def paragraph(value, style=cell_style):
         return Paragraph(escape(str(value)).replace("\n", "<br/>"), style)
 
-    def table(columns, rows, widths):
-        contents = [
-            [paragraph(value) if not isinstance(value, list) else value for value in row]
-            for row in (columns, *rows)
-        ]
-        result = LongTable(contents, colWidths=widths, repeatRows=1, splitInRow=1)
-        result.setStyle(
-            TableStyle(
-                [
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.black),
-                ]
+    def tables(columns, rows, widths):
+        # ページ分割時に残りの全行から表を作り直す範囲を抑える。
+        for start in range(0, max(1, len(rows)), PDF_TABLE_ROWS):
+            if start:
+                yield PageBreak()
+            batch = rows[start:start + PDF_TABLE_ROWS]
+            contents = [
+                [paragraph(value) if not isinstance(value, list) else value for value in row]
+                for row in (columns, *batch)
+            ]
+            table = LongTable(contents, colWidths=widths, repeatRows=1, splitInRow=1)
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.black),
+                    ]
+                )
             )
-        )
-        return result
+            yield table
 
     buffer = BytesIO()
     layout = SimpleDocTemplate(
@@ -364,7 +370,7 @@ def _pdf(model):
     ]
     columns = [*PDF_LABELS, *(("状態", "図番") if internal else ())]
     widths = (106, 66, 68, 67, 67, 49, 70) if internal else (119, 78, 90, 100, 106)
-    flow.append(table(columns, rows, widths))
+    flow.extend(tables(columns, rows, widths))
     for title, columns, rows in _appendices(model):
         if title == "手拾い":
             for proof, row in zip(model["手拾い"], rows):
@@ -373,13 +379,8 @@ def _pdf(model):
                         paragraph(row[1]),
                         PdfImage(crop, width=66, height=54, kind="proportional"),
                     ]
-        flow.extend(
-            [
-                PageBreak(),
-                paragraph(title, heading_style),
-                table(columns, rows, [493 / len(columns)] * len(columns)),
-            ]
-        )
+        flow.extend((PageBreak(), paragraph(title, heading_style)))
+        flow.extend(tables(columns, rows, [493 / len(columns)] * len(columns)))
     layout.build(flow, onFirstPage=headers, onLaterPages=headers)
     return buffer.getvalue()
 
