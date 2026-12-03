@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-03 15:25:02　幹: 動いている（PAUSED/STOP）・formwork-ahead1: paused・formwork-audit: empty・formwork-guard: empty・formwork-sol: halt・formwork-test-speed: empty・formwork-v2prep: paused
+最終確認: 2026-12-03 15:30:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: paused・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: paused
 
 ## 完成の条件ごとの作業
 
@@ -105,7 +105,7 @@
 | T-V2-S10-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S10 で作ったコードを設計書と照らして読む | T-V2-S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S10-A.md／枝 codex/audit の先端 ad6 |
 | T-V2-S11 | P0 | formwork-sol | done | 読取のハーネス v2: S11 計算と帳票 | T-V2-S10, T-V2-S10-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S11.md／枝 feat/wall-bands の先端 4c8 |
 | T-V2-S11-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S11 で作ったコードを設計書と照らして読む | T-V2-S11 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S11-A.md／枝 codex/audit の先端 ad6 |
-| T-V2-END | P0 | formwork-sol | blocked | 読取のハーネス v2: 最後の段の監査の直し（S11 の指摘を直す） | T-V2-S11, T-V2-S11-A | ― |  |
+| T-V2-END | P0 | formwork-sol | ready | 読取のハーネス v2: 最後の段の監査の直し（S11 の指摘を直す） | T-V2-S11, T-V2-S11-A | ― |  |
 | T-V2-AIPORT2 | P0 | formwork-sol | ready | 読取のハーネス v2: AI を呼ぶ口を通常の入口につなぐ（S11 まで・帳票まで）。2 棟で、原図から呼び出しが起き、答えが記録に入る事を確かめる | T-V2-END, T-V2-E2E3, T-V2-AIFIX1-A | ― |  |
 | T-V2-END-A | P0 | formwork-audit | ready | 監査役（Codex）: 全部の段を通して、決まりと手がコードと試験に入っているかを読む | T-V2-END, T-V2-AIPORT2 | ― |  |
 | T-V2-FIX1 | P0 | formwork-sol | ready | 読取のハーネス v2: 直しの回 1（監査 T-V2-END-A の 直す を直す） | T-V2-END-A | ― |  |
@@ -179,16 +179,12 @@
 | S21 | P3 | formwork-test-speed | deferred | promptfoo（AI への指示文の試験道具）を、今の黄金の図の組の採点と重ねずに使えるかの試し | ― | ― |  |
 | T-W8W9 | P4 | trunk | deferred | W8・W9（学習・どんな資料でも） | ― | ― |  |
 
-## 要対応
-
-- T-V2-END 読取のハーネス v2: 最後の段の監査の直し（S11 の指摘を直す）: 問いで止まった（報告の先頭の問いを読む）
-
 ## 渡さなかった理由
 
 - formwork-ahead1: paused のため渡さない
 - formwork-audit: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-END-A, T-V2-FIX1-A, T-V2-FIX2-A）
 - formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
-- formwork-sol: halt のため渡さない
+- formwork-sol: 順番待ちに手で置いた物がある（32-T-V2-UI-PILOT.md）
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-v2prep: paused のため渡さない
 - trunk: 幹のループが止まっている（PAUSED/STOP/未稼働）
