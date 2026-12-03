@@ -1020,3 +1020,78 @@ def test_report_reads_new_native_member_rows_after_an_upstream_answer():
     amount, = result["数量"]
     assert amount["値"]["部材の記録"] == "new"
     assert amount["値"]["㎡"] == 6.0
+
+
+@pytest.mark.parametrize("landing, expected", [([], 14.0), ([1500, 2000], 17.0), ([31000, 2000], None)])
+def test_end_stair_landing_omission_requires_an_answer(landing, expected):
+    stair = member(種類="階段", 平面寸法_mm=[1000, 4000], 高さ_mm=3000,
+                   段数=10, 踏面_mm=400, 蹴上_mm=300, 側板のせい_mm=200, 踊り場_mm=landing)
+    result, _ = run(stair)
+    amount, = result["数量"]
+    assert amount["値"]["㎡"] == expected
+    if expected is None:
+        assert amount["値"]["m³"] is None
+        assert amount["状態"] == "不明"
+        assert result["gate"]["測定"]["部材別の数量"] == (0, 1)
+        inquiry, = result["questions"]
+        assert inquiry["入力の型"] == "I7" and "踊り場" in inquiry["理由"]
+
+
+def test_end_manual_answer_uses_drawing_number_and_preserves_page():
+    part = member(種類="未分類", 通り="X1/Y1", 切り出し={"画像の参照": "crop"},)
+    part["根拠の位置"]["頁"] = "p1"
+    title = row("S1-p1-title", {"図番": "S-01"}, stage="S1", page="p1")
+    earlier = {"S1": {"records": [title]}}
+    prior, _ = run(part, prior_stages=earlier)
+    inquiry, = prior["questions"]
+    assert inquiry["手拾いの証明"]["場所"]["図番"] == "S-01"
+    answer = {"数量": 6, "単位": "㎡", "根拠": {"図番": "S-01", "計算式": "2*3"}}
+    result, _ = run(part, prior_stages=earlier, answers={inquiry["番号"]: answer})
+    assert result["答えで閉じた問い"] == [inquiry["番号"]]
+    quantity, = result["数量"]
+    assert quantity["根拠の位置"]["頁"] == "p1"
+    assert result["手拾い"]["一覧"][0]["手拾いの証明"]["場所"]["図番"] == "S-01"
+
+
+def test_end_positive_small_exposure_is_listed_before_display_rounding():
+    wall = member("wall", 種類="壁", 平面寸法_mm=[2000, 200], 高さ_mm=1000,
+                  接続部材の記録=["stopper"], 開口_mm=[])
+    stopper = member("stopper", 位置_mm=[1200, -4], 断面_mm=[400, 200], 高さ_mm=1000)
+    quantity, _ = s11_calculation.calculate_member(wall, {"stopper": stopper})
+    lines = list(s11_stage._report_open_end_lines([quantity]))
+    end, = [line for line in lines if line["値"].get("側") == "+"]
+    assert end["値"]["㎡"] == pytest.approx(0.004)
+    assert end["値"]["表示_㎡"] == 0.0
+
+
+@pytest.mark.parametrize("opening_state, expected", [("なし", (12.8, 1.2)),
+                                                        ("確定", (10.8, 1.0)),
+                                                        ("仮", (None, None))])
+def test_end_shape_openings_reach_the_normal_entry(monkeypatch, tmp_path, opening_state, expected):
+    from src.services.harness_v2 import s6_stage
+
+    pipeline, pdf, output, before = _normal_entry_case(monkeypatch, tmp_path)
+    ring = [(-1500, -100), (1500, -100), (1500, 100), (-1500, 100), (-1500, -100)]
+    wall = member("wall", 種類="壁", 外周_mm=ring, 高さ_mm=2000, 両面の外形の面積_mm2=12000000)
+    wall["値"].pop("接続部材の記録")
+    wall.update(対象="壁の形", 頼った値=[])
+    wall["辺ごとの接する物"] = [{"辺": edge, "面": face, "接する物": "小口"}
+                               for face in ("側面1", "上端", "下端") for edge in zip(ring, ring[1:])]
+    opening = row("opening", {
+        "壁": "wall", "幅_mm": 1000, "高さ_mm": 1000, "壁の端からの距離_mm": 1000,
+        "床からの開口下端_mm": 0, "控除する面積_mm2": 2000000,
+    }, state="仮" if opening_state == "仮" else "確定", target="壁の開口")
+    opening["頼った値"] = ["wall"]
+    openings = [] if opening_state == "なし" else [opening]
+    s6_stage._net_openings([wall], openings, "壁", "両面の外形の面積_mm2", "開口控除後の両面の面積_mm2")
+    s6_stage._contact_inventory([wall], {"小口"})
+    before["S6"].update({"壁": [wall], "records": [wall, *openings]})
+    pipeline.save_json(output / "S6.json", before["S6"])
+    pipeline.run_stage("S11", pdf, tmp_path / "intake", output)
+    result = pipeline.read_json(output / "S11.json")
+    quantity = next(r for r in result["数量"] if r["値"]["部材の記録"] == "wall")
+    assert (quantity["値"]["㎡"], quantity["値"]["m³"]) == expected
+    if opening_state == "確定":
+        assert opening["番号"] in quantity["頼った値"]
+    if opening_state == "なし":
+        assert wall["値"]["開口_mm"] == []

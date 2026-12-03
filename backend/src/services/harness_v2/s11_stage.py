@@ -294,7 +294,7 @@ def _prepare_manual(source, inquiry):
         return source
     value, evidence = _value(source), source["根拠の位置"]
     proof = {
-        "場所": {"図番": evidence.get("頁"), "通り": value.get("通り") or evidence.get("通り"),
+        "場所": {"図番": evidence.get("図番") or evidence.get("頁"), "通り": value.get("通り") or evidence.get("通り"),
                "切り出し": value.get("切り出し") or evidence.get("切り出し")},
         "手": "11-1",
         "試した道": [
@@ -331,9 +331,10 @@ def _manual_input(source, inquiry, answer):
         return None
     proof = source.get("手拾いの証明") or {}
     place = proof.get("場所") or {}
-    expected_page = place.get("図番") or inquiry["頁"]
+    location = source["根拠の位置"]
+    expected_drawing = location.get("図番") or place.get("図番")
     if not calculation._text(evidence.get("図番")) or (
-        calculation._text(expected_page) and evidence["図番"] != expected_page
+        calculation._text(expected_drawing) and evidence["図番"] != expected_drawing
     ):
         return None
     place = {**place, "図番": evidence["図番"]}
@@ -345,7 +346,7 @@ def _manual_input(source, inquiry, answer):
         **source,
         "状態": "手拾い",
         "問いの番号": number,
-        "根拠の位置": {**source["根拠の位置"], "頁": place["図番"]},
+        "根拠の位置": {**location, "図番": place["図番"]},
         "値": {**_value(source), "手拾い": answer},
         "手拾いの証明": {**proof, "場所": place, "問いと答え": {"問いの番号": number, "答え": answer}},
     }
@@ -781,7 +782,10 @@ def _appendices(model):
         yield (
             "小口の内訳",
             ["部材の記録", "側", "面積（㎡）", "根拠"],
-            [[line["値"]["部材の番号"], line["値"]["側"], line["値"]["㎡"], line["値"]["根拠"]]
+            [[line["値"]["部材の番号"], line["値"]["側"],
+              line["値"].get("表示_㎡", line["値"]["㎡"]),
+              json.dumps(line["値"]["根拠"], ensure_ascii=False)
+              if isinstance(line["値"]["根拠"], dict) else line["値"]["根拠"]]
              for line in lines if line["値"]["区分"] == "小口"],
         )
 

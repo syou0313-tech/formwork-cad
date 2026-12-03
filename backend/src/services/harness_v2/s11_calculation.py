@@ -3,19 +3,49 @@
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from shapely.ops import unary_union
+
 from ...utils.jis_round import jis_round
 from ..calculation_constants import BASE_SLAB_POLICY
-from ..estimation_service import EstimationService
+from ..estimation_service import (
+    STAIR_LANDING_MAX_M,
+    EstimationService,
+    _connection_neighbors,
+    _member_box,
+    _side_contacts_of,
+)
 from . import manual_quantity
 from . import s0_intake as s0
 
 UNITS = ("㎡", "m³")
 MM_PER_M = 1000
-END_REASON = re.compile(r"端\(([+-])側\) .* = 計上 ([0-9]+(?:\.[0-9]+)?) m²")
+
+
+def _end_areas(member, adjacent):
+    """製品と同じ接続面を使い、両端を丸め前の面積で記録する。"""
+    if member.type not in {"WAL", "GIR", "BEM", "FGB"}:
+        return {}
+    along_x = member.width > member.depth
+    axis = "X" if along_x else "Y"
+    bounds = _member_box(member)
+    span = bounds[3] - bounds[2] if along_x else bounds[1] - bounds[0]
+    full = span * (bounds[5] - bounds[4])
+    faces = [
+        _side_contacts_of(bounds, neighbor)
+        for neighbor in _connection_neighbors(member, adjacent)
+        if member.type != "WAL" or neighbor.type != "STR"
+    ]
+    ends = {}
+    for side in ("-", "+"):
+        covered = [face[(axis, side)] for face in faces if (axis, side) in face]
+        hidden = unary_union(covered).area if covered else 0.0
+        free = max(full - hidden, 0.0)
+        ends[side] = {"㎡": free, "表示_㎡": jis_round(free, 2),
+                      "根拠": {"端の面積_㎡": full, "接続面積_㎡": hidden}}
+    return ends
 
 
 def finite(value):
@@ -161,7 +191,10 @@ def _openings(value):
     raw = value.get("開口_mm")
     if not isinstance(raw, list) or not all(_pair(pair) and min(pair) > 0 for pair in raw):
         raise ValueError("既知の部材の開口を確認した記録が足りない")
-    return [SimpleNamespace(width=w / MM_PER_M, height=h / MM_PER_M) for w, h in raw]
+    numbers = value.get("開口の記録") or ()
+    return [SimpleNamespace(
+        name=numbers[i] if i < len(numbers) else f"開口 {i + 1}", width=w / MM_PER_M, height=h / MM_PER_M,
+    ) for i, (w, h) in enumerate(raw)]
 
 
 def _product_result(source, inputs, adjacent):
@@ -298,7 +331,7 @@ def calculate_member(source, contacts=None):
             value[field] = member[field]
     state = source["状態"]
     question = None
-    deps = list(dict.fromkeys([source["番号"], *source["頼った値"]]))
+    deps = list(dict.fromkeys([source["番号"], *source["頼った値"], *member.get("開口の根拠", ())]))
     number = f"{source['番号']}-S11-quantity"
     reason = "製品の計算で型枠面積とコンクリート体積を算出した"
     asked = source.get("問いの番号")
@@ -336,6 +369,14 @@ def calculate_member(source, contacts=None):
                 map(quantity, (result.net_area, result.concrete_volume))
             ):
                 raise ValueError("製品の計算から有効な数量が返らない")
+            if inputs.member.type == "STR":
+                warnings = [line for line in result.reasons if line.startswith("要確認:")]
+                landing = inputs.member.properties
+                if max(landing.get("landing_width", 0), landing.get("landing_depth", 0)) > STAIR_LANDING_MAX_M:
+                    value["製品の未計上"] = ["踊り場"]
+                if warnings:
+                    value["製品の警告"] = warnings
+                    raise ValueError("階段の計算を保留: " + "／".join(warnings))
             value.update(
                 {
                     "㎡": jis_round(result.net_area, 2),
@@ -343,9 +384,7 @@ def calculate_member(source, contacts=None):
                     "計算の根拠": result.reasons,
                 }
             )
-            ends = {match[1]: {"㎡": float(match[2]), "根拠": reason} for reason in result.reasons
-                    if (match := END_REASON.fullmatch(reason))}
-            if ends.keys() == {"-", "+"}:
+            if ends := _end_areas(inputs.member, adjacent):
                 value["製品が計上した小口"] = ends
         except ValueError as error:
             reason, state = str(error), "不明"
