@@ -1075,7 +1075,8 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         nested = _data(row).get("辺ごとの接する物")
         if nested and not row.get("辺ごとの接する物"):
             readings[number] = {**row, "辺ごとの接する物": nested}
-    compared = s8_shelves.compare_readings(readings.values(), source_records=available.values(), aliases=aliases)
+    compared = s8_shelves.compare_readings(readings.values(), source_records=available.values(),
+                                           aliases=aliases, open_questions=open_ids)
     for row in compared["review_rows"]:
         original = readings[row["値"]["元の記録"]]
         field = "面の照合先" if row["対象"] == "面の照合先が不明" else "照合の位置・手または面の番号"

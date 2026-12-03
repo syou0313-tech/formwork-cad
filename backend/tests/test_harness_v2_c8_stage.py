@@ -1008,3 +1008,18 @@ def test_manual_comparisons_at_one_location_do_not_borrow_another_readings_proof
     inquiry = next(q for q in result["questions"] if q["番号"] == uncertain["問いの番号"])
     assert inquiry["状態"] == "開いている"
     assert result["gate"]["門"] == gates.STOP
+
+
+def test_comparison_preserves_a_pending_original_question_without_counting_a_second_manual_value():
+    original_question = "Q-manual-measurement"
+    proof = {"場所": {"図番": "p1"}, "手": "6-9", "試した道": ["通常", "代替", "最後"],
+             "問いと答え": {"番号": original_question, "答え": None}}
+    source = row("manual", "6-9", "階段の形", {}, "手拾い", 手拾いの証明=proof, 問いの番号=original_question)
+    pending = {"番号": original_question, "段": "S6", "手": "6-9", "状態": "開いている", "入力の型": "I7"}
+    result = run(shapes={"records": [source], "questions": [pending]})
+    compared, = result["手ごとの記録"]["8-2c"]
+    assert compared["状態"] == "仮"
+    assert compared["問いの番号"] == original_question
+    assert compared["手拾いの証明"] == proof
+    assert compared["頼った値"] == ["manual"]
+    assert result["手拾いの記録"] == [source] and result["測定"]["見つからない根拠の番号"] == 0
