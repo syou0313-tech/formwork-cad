@@ -302,3 +302,5 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-04 01:27:02 ASSIGN T-V2-AIPORT2 → formwork-sol（33-T-V2-AIPORT2.md）優先 P0
 2026-12-04 05:41:02 QUESTION T-V2-AIPORT2（formwork-sol）問いで止まった。翔さんか秘書室の答えが要る
 2026-12-04 05:43:02 ASSIGN T-V2-AIPORT2 → formwork-sol（34-T-V2-AIPORT2.md）優先 P0
+2026-12-04 07:11:02 QUESTION T-V2-E2E3（formwork-v2prep）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-04 07:13:02 ASSIGN T-V2-E2E3 → formwork-v2prep（21-T-V2-E2E3.md）優先 P0
