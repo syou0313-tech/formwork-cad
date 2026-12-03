@@ -2678,7 +2678,7 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "blocked",
    "branch": "feat/wall-bands",
    "check": "bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-S11",
    "added": "資料作りの会話（設計書 v2.45）",
@@ -2689,7 +2689,8 @@
    ],
    "lane_orig": "trunk",
    "queue_file": "28-T-V2-S11.md",
-   "assigned_at": "2026-12-02 15:20:02"
+   "assigned_at": "2026-12-02 15:20:02",
+   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
   },
   {
    "id": "T-V2-S0b",
