@@ -2444,8 +2444,14 @@ def _page_review(pages, records, questions, name, tag, reviewer, sizes, answers,
             "門の数": {k: shown_gate[k] for k in ("条件", "決まった", "全部", "割合", "仮", "人に聞く", "手拾い")}})
         calls += len(attempts)
         review_error = (answer or {}).get("失敗")
-        for point in (answer or {}).get("ありえない", []) or []:
-            verdict, fact = check_review_point(point, facts)
+        findings = getattr(answer, "findings", None)
+        if findings is None:
+            from .question_receipt import review_findings
+
+            findings = review_findings("S1", answer, facts)
+        for finding in findings:
+            point, verdict = finding["指摘"], finding["確かめ"]
+            fact = check_review_point(point, facts)[1] if verdict == "通った" else None
             item = {**point, "確かめ": verdict, "当たった検算": fact["問いの番号"] if fact else None}
             review_ai.append(item)
             if verdict == "未":

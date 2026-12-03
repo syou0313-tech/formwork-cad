@@ -540,7 +540,7 @@ def test_reviewer_points_are_checked_by_the_program():
     def reviewer(request):
         assert request["型"] == "Q12" and "表" in request
         return {"ありえない": [{"行": "2階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "階が飛ぶ"},
-                               {"行": "全体", "数字": "?", "合わない相手": "気分", "理由": "なんとなく"}]}
+                               {"行": "全体", "数字": "1", "合わない相手": "気分", "理由": "なんとなく"}]}
 
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, reviewer=reviewer)
     assert result["summary"]["ai_calls"] == 1
@@ -558,20 +558,23 @@ def test_reviewer_point_of_a_known_kind_with_the_wrong_row_or_number_does_not_pa
         return {"ありえない": [{"行": "3階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "3階が無い"},
                                {"行": "2階", "数字": "伏図 5 枚", "合わない相手": "伏図の無い階", "理由": "数が違う"},
                                {"行": "2階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "階が飛ぶ"},
-                               {"行": "全体", "数字": "", "合わない相手": "リストの頁が無い", "理由": "数字なし"}]}
+                               {"行": "全体", "数字": "", "合わない相手": "リストの頁が無い", "理由": "数字なし"},
+                               {"行": "全体", "数字": "1", "合わない相手": "未分類", "理由": "照合材料なし"}]}
 
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, reviewer=reviewer)
     verdicts = [p["確かめ"] for p in result["review_ai"]]
     assert verdicts == ["通らない", "通らない", "通った", "未"]
     assert result["review_ai"][2]["当たった検算"].startswith("Q-S1-") and result["review_ai"][0]["当たった検算"] is None
     asked = [q for q in result["questions"] if q["種類"] == "審査" and "審査役の指摘" in q["問い"]]
-    assert len(asked) == 1 and "数字なし" in asked[0]["問い"]               # 数え直して違う指摘は問いにしない
+    assert len(asked) == 1 and "照合材料なし" in asked[0]["問い"]               # 数え直して違う指摘は問いにしない
     # 審査役に見せるのは表の数字と検算だけ（図名・図番は見せない）
     assert all("図名" not in row and "図番" not in row for row in seen[0]["表"])
     assert {f["何"] for f in seen[0]["検算"]} == {"伏図の無い階", "リストの頁が無い"}
     # 審査役の答えと指摘ごとの確かめを結ぶ記録（監査 11）
     rec = next(r for r in result["records"] if r["番号"].endswith("-review-ai"))
     assert rec["出どころ"] == "AI:Q12" and rec["AI の答え"]["ありえない"] and rec["問いの番号"].startswith("Q12-S1-")
+    assert any(point["理由"] == "数字なし" for point in rec["AI の答え"]["ありえない"])
+    assert not any(point["理由"] == "数字なし" for point in result["review_ai"])
     assert [p["確かめ"] for p in rec["値"]] == verdicts and rec["確かめ"] == "未"
     # プログラムの事実の問いには止める範囲がある
     fact_q = next(q for q in result["questions"] if q["番号"].endswith("review-f1"))

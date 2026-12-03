@@ -323,6 +323,10 @@ def _ask_end(number, job, value, rails, candidates, side, other, width, written,
     wide = schedules._wider_crop(paper, job["raw"]) if job.get("raw") else {}
     yes, trace = schedules._ask(judge, "Q9", request, validate,
                                 {"切り出し_紙pt": wide.get("bbox_紙pt", paper)})
+    for trial in trace:
+        trial["向き"] = request["向き"]
+        selection = numbered.get(trial["答え"].get("端")) if isinstance(trial["答え"], dict) else None
+        trial["支えの記録"] = selection["番号"] if selection else None
     return (numbered[yes["端"]] if yes else None), trace
 
 
@@ -370,6 +374,9 @@ def _choose_ends(number, job, value, rails, choices, width, written, dimensions,
         q["候補"] = list(dict.fromkeys(c["番号"] for options in choices for c in options))
         answer_keys = dict(enumerate(sides))
     q["端の候補"] = {side: options for side, options in zip(sides, choices)}
+    if trace:
+        q["AI の候補"] = [{k: trial[k] for k in ("番号", "向き", "型", "支えの記録", "答え", "検算")}
+                         for trial in trace if not trial["形"]]
     response = answers.get(q["番号"])
     if isinstance(response, dict):
         pair = list(chosen)
@@ -1864,6 +1871,40 @@ def _review_geometry(issue, record, evidence):
     return None
 
 
+def _shape_review_facts(records, evidence):
+    """表の数字と、文字・輪郭・接続から独立に確かめられる値を対応づける。"""
+    facts = []
+
+    def add(row, targets, reported, calculated, reference, tolerance, **proof):
+        for target in targets:
+            facts.append({"行": row["番号"], "合わない相手": target, "数字": str(reported),
+                          "計算値": calculated, "照合値": reference, "許容差": tolerance, **proof})
+
+    for row in records:
+        value = row["値"]
+        raw, measured = value.get("寸法の文字_mm"), value.get("長さ_mm")
+        if all(type(n) in (int, float) and math.isfinite(n) for n in (raw, measured)):
+            for reported in dict.fromkeys((raw, measured)):
+                add(row, ("寸法の文字", "線の長さ"), reported, measured, raw, geometry.TOLERANCE_MM)
+        width = value.get("幅_mm")
+        if value.get("種類") == "柱" and tables._positive_number(width):
+            polygon = geometry.polygon_of(value.get("外周_mm"))
+            if polygon is not None:
+                edges = geometry.ring_edges(polygon.minimum_rotated_rectangle)
+                nearest = min((LineString(edge).length for edge in edges), key=lambda n: abs(n - width))
+                add(row, ("柱の輪郭の幅",), width, nearest, width, geometry.TOLERANCE_MM)
+        comparisons = []
+        if row["対象"] == "床の面積の検算" and value.get("区画の面積_mm2") is not None:
+            comparisons.append((("床の区画の面積", "区画の面積_mm2"), value["区画の面積_mm2"], geometry.EPSILON_MM))
+        if row["辺ごとの接する物"]:
+            comparisons.append((("辺の接続", "辺の数"), len(row["辺ごとの接する物"]), 0))
+        for targets, reported, tolerance in comparisons:
+            proof = _review_geometry({"数字": str(reported), "合わない相手": targets[0]}, row, evidence)
+            if proof:
+                add(row, targets, reported, proof["測り直した値"], proof["元の値"], tolerance, **proof)
+    return facts
+
+
 def _review(reviewer, records, gate, questions, answers, *, prior_records=()):
     if not reviewer:
         return None, 0
@@ -1874,31 +1915,29 @@ def _review(reviewer, records, gate, questions, answers, *, prior_records=()):
                if isinstance(value, (int, float, bool)) and (key.endswith(("_mm", "_mm2")) or key.endswith("個数"))},
         "辺の数": len(row["辺ごとの接する物"]),
     } for row in records]
-    request = {"型": "Q12", "番号": "Q12-S6", "役": spec["role"],
-               "問い": spec["prompt"].replace("{段の名前}", "部材の形"), "表": table, "門の数": gate}
-    reply, attempts = gates.review_attempts(reviewer, request)
-    issues, review_questions = [], []
+    from .question_receipt import review_findings
+
     by_number = {row["番号"]: row for row in records}
     evidence = {**{row["番号"]: row for row in prior_records}, **by_number}
-    for i, issue in enumerate(reply["ありえない"], 1):
+    facts = _shape_review_facts(records, evidence)
+    request = {"型": "Q12", "番号": "Q12-S6", "役": spec["role"],
+               "問い": spec["prompt"].replace("{段の名前}", "部材の形"), "表": table, "門の数": gate, "検算": facts}
+    reply, attempts = gates.review_attempts(reviewer, request)
+    findings = getattr(reply, "findings", None)
+    if findings is None:
+        findings = review_findings("S6", reply, facts)
+    proofs = {(fact["行"], fact["合わない相手"], fact["数字"]): fact for fact in facts}
+    issues, review_questions = [], []
+    for i, finding in enumerate(findings, 1):
+        issue, verdict = finding["指摘"], finding["確かめ"]
         source = by_number.get(issue["行"])
-        value = source["値"] if source else {}
-        raw, measured = value.get("寸法の文字_mm"), value.get("長さ_mm")
-        checked = bool(type(raw) in (int, float) and type(measured) in (int, float)
-                       and any(_review_number_matches(issue["数字"], n) for n in (raw, measured))
-                       and abs(measured - raw) > geometry.TOLERANCE_MM
-                       and issue["合わない相手"] in ("寸法の文字", "線の長さ"))
-        if issue["合わない相手"] == "柱の輪郭の幅" and value.get("種類") == "柱":
-            polygon = geometry.polygon_of(value.get("外周_mm"))
-            if polygon is not None and tables._positive_number(value.get("幅_mm")):
-                widths = [LineString(edge).length for edge in geometry.ring_edges(polygon.minimum_rotated_rectangle)]
-                checked = bool(widths and _review_number_matches(issue["数字"], value["幅_mm"])
-                               and all(abs(value["幅_mm"] - width) > geometry.TOLERANCE_MM for width in widths))
-        geometry_check = _review_geometry(issue, source, evidence)
-        if checked or geometry_check:
-            issues.append({**issue, "確かめ": "通った", "根拠": source["頼った値"],
-                           **(geometry_check or {}),
-                           "上流がずれる": source["状態"] == "確定"})
+        if verdict != "未":
+            fact = finding["検算"] or {}
+            full = proofs.get((issue["行"], issue["合わない相手"], fact.get("数字")), fact)
+            issues.append({**issue, "確かめ": verdict, "検算": fact,
+                           "根拠": source["頼った値"] if source else [],
+                           **{k: full[k] for k in ("測り直した値", "元の値", "検算の根拠", "接していない辺") if k in full},
+                           "上流がずれる": bool(verdict == "通った" and source and source["状態"] == "確定")})
             continue
         number = f"S6-review-{i}"
         q = _question(number, "6-門", {}, "審査の指摘と根拠を確かめてください",

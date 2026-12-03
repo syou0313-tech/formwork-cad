@@ -735,6 +735,8 @@ def answer_cells(read, raw_by_page, observations, reader):
             proof["確かめ"] = "通らない"
             proof["理由"] = "読み直した答えも伏図と食い違う。独立して読んだ寸法だけを仮に残す"
         question.update(accepted["question"])
+        if rejected is not None:
+            question["答え"] = attempts[-1]["答え"]
         read["records"].append(proof)
         if accepted["review"]:
             read["questions"].append(accepted["review"])
@@ -803,7 +805,7 @@ def answer_cells(read, raw_by_page, observations, reader):
             if target["状態"] != "確定" and not accepted["review"]:
                 open_question = _question(
                     f"Q-{target['番号']}-section",
-                    "3-2",
+                    "3-5" if rejected is not None else "3-2",
                     target["対象"],
                     "断面の寸法を mm で入力してください",
                     proof["理由"],
@@ -812,6 +814,13 @@ def answer_cells(read, raw_by_page, observations, reader):
                     box=location["bbox_pt"],
                     options=[_TYPE_DEFAULT],
                 )
+                if rejected is not None:
+                    open_question["候補"] = [
+                        trial["答え"] for trial in attempts if not trial["形"]
+                    ]
+                    open_question["伏図の照合寸法_mm"] = plan
+                    open_question["AI の試行"] = attempts
+                    proof["問いの番号"] = open_question["番号"]
                 read["questions"].append(open_question)
                 target["問いの番号"] = open_question["番号"]
             _keep_role_wait(target)
@@ -1300,7 +1309,7 @@ def _take_table_answers(finished, answers):
             wanted = {"厚さ"} if kind in ("スラブ", "壁") else {"幅", "せい"}
             if floor and wanted <= (value.get("断面") or {}).keys():
                 updates["階"] = floor
-        elif q["手"] == "3-2":
+        elif q["手"] in ("3-2", "3-5"):
             section = _default_dimensions(supplied.get("文字"), kind)
             if section:
                 updates["断面"] = section
