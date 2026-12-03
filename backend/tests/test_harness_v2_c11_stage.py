@@ -661,6 +661,52 @@ def test_c11f_12_saved_receipt_reads_records_and_keeps_gate(tmp_path):
     assert result["帳票のファイル"] == {}
 
 
+def test_compact_s10_handoff_matches_saved_quantity_records(tmp_path):
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "docs/verification"
+    modules = {}
+    for name, path in (
+        ("run_c11", root / "harness-v2-c11/run_c11.py"),
+        ("read_saved_stage", root / "harness-v2-c10/read_saved_stage.py"),
+    ):
+        spec = spec_from_file_location(name, path)
+        modules[name] = module_from_spec(spec)
+        spec.loader.exec_module(modules[name])
+
+    replay = modules["run_c11"]
+    reader = modules["read_saved_stage"]
+    candidate = member("old")
+    replacement = member("new", 接続部材の記録=["contact"])
+    values = [
+        dict(candidate, 差し替え先="new"),
+        dict(replacement, 頼った値=["source"]),
+        row("source", {"元の寸法_mm": 400}),
+        row("contact", {"位置_mm": [1, 2]}),
+        manual(),
+        row("held", {"行き先": "後回し", "大きな資料": [1, 2, 3]}, state="仮"),
+        row("unrelated", {"大きな資料": [1, 2, 3]}),
+        row("added", {"形の採用": True}),
+    ]
+    handoff = {"原本の指紋": "same", "値の記録": values, "questions": [],
+               "追加の引き渡し": {"S6": {"支え": ["added"]}}}
+    before = {"S6": {"支え": [candidate]}}
+    original = tmp_path / "original.json"
+    original.write_text(json.dumps(handoff, ensure_ascii=False))
+    selected = reader.report_candidates(before)
+    expected = replay.saved_questions(original, "same", selected, reader)
+    compact = reader.compact_report_records(handoff, before)
+    output = tmp_path / "compact.json"
+    output.write_text(json.dumps(compact, ensure_ascii=False))
+    actual = replay.saved_questions(output, "same", selected, reader)
+    assert actual == expected
+    rows = {record["番号"]: record for record in actual["値の記録"]}
+    assert set(rows) == {"old", "new", "source", "contact", "manual", "held", "added"}
+    assert rows["held"]["値"] == {"行き先": "後回し"}
+    assert values[5]["値"]["大きな資料"] == [1, 2, 3]
+
+
 def test_c11f_7_review_fix_remeasures_only_linked_records_and_records_repair():
     source = member()
     old, _ = run(source, provider=reviewer_for([point("別表")]))

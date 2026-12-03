@@ -15,13 +15,6 @@ from src.services.harness_v2 import gates, pipeline, s8_stage, s9_review, s11_st
 from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI
 from src.services.harness_v2.s11_reports import AMOUNT_COLUMNS, amount_totals
 
-FIELDS = {
-    "S5": s8_stage.MEMBER_KEYS,
-    "S6": s8_stage.MEMBER_KEYS,
-    "S7": ("梁の高さ", "柱の高さ", "床の高さ"),
-    "S8": ("部材の突き合わせ", "帳票の付録"),
-    "S9": ("帳票の検算", "帳票の付録", "帳票の段別測定"),
-}
 SAVED_STAGE_DEFAULTS = {"S7": "/tmp/formwork-c7", "S8": "/tmp/formwork-c8", "S9": "/tmp/formwork-c9"}
 
 
@@ -65,8 +58,10 @@ def saved_inputs(args, reader):
         path = (override or args.input) / args.棟 / f"{stage}.json"
         if override is None and stage in SAVED_STAGE_DEFAULTS and not path.is_file():
             path = Path(SAVED_STAGE_DEFAULTS[stage]) / args.棟 / path.name
-        fields = {*FIELDS.get(stage, ()), "原本の指紋", "gate", "帳票の段別測定",
+        fields = {*reader.REPORT_CANDIDATE_FIELDS.get(stage, ()), "原本の指紋", "gate", "帳票の段別測定",
                   "帳票の読み直し資料", "審査に渡した表"}
+        if stage in ("S8", "S9"):
+            fields.add("帳票の付録")
         with (
             path.open("rb") as stream,
             mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as raw,
@@ -88,23 +83,6 @@ def saved_inputs(args, reader):
     return before, reviews, fingerprint
 
 
-def _candidate_numbers(before):
-    selected = {
-        item["番号"]
-        for stage, keys in FIELDS.items()
-        for key in keys
-        if key not in ("帳票の付録", "帳票の段別測定")
-        for item in before[stage].get(key, ())
-        if item.get("番号")
-    }
-    selected.update(
-        item["値"]["部材の番号"]
-        for item in before["S8"].get("部材の突き合わせ", ())
-        if item.get("値") and item["値"].get("部材の番号")
-    )
-    return selected
-
-
 def saved_questions(path, fingerprint, selected, reader):
     fields = ("帳票の付録", "帳票の段別測定", "人の答え", "原本の指紋", "gate", "審査に渡した表",
               "数量への記録の番号", "除いた記録", "追加の引き渡し", "棚")
@@ -124,40 +102,12 @@ def saved_questions(path, fingerprint, selected, reader):
         }
         if not fingerprint or fingerprint != saved.pop("原本の指紋", None):
             raise ValueError("S10 の原本の指紋が前の段と一致しません")
-        rows, locations, links = {}, {}, {}
-        for start, end in reader._array_items(raw, indices["値の記録"][0]):
-            row = reader._decode(raw, start, end)
-            number = row["番号"]
-            locations[number] = start, end
-            if target := row.get("差し替え先"):
-                links[number] = target
-            if number in selected or row.get("状態") == "手拾い":
-                rows[number] = row
-            elif row.get("状態") == "仮":
-                rows[number] = {
-                    key: row[key] for key in ("番号", "段", "手", "状態", "対象", "理由", "頼った値",
-                                              "根拠の位置", "差し替え先", "仮置き") if key in row
-                }
-                value = row.get("値")
-                rows[number]["値"] = ({"行き先": value["行き先"]}
-                                       if isinstance(value, dict) and "行き先" in value else {})
-        seen = set()
-        additions = {n for columns in saved.get("追加の引き渡し", {}).values() for values in columns.values()
-                     for n in values}
-        pending = list(selected | additions | {n for n, row in rows.items() if row["状態"] == "手拾い"})
-        while pending:
-            number = pending.pop()
-            if number in seen or number not in locations:
-                continue
-            seen.add(number)
-            if number in links:
-                pending.append(links[number])
-            rows[number] = reader._decode(raw, *locations[number])
-            pending.extend(rows[number].get("頼った値", ()))
-            value = rows[number].get("値")
-            if isinstance(value, dict):
-                pending.extend(value.get("接続部材の記録") or ())
-        saved["値の記録"] = list(rows.values())
+        def decode(location):
+            return reader._decode(raw, *location)
+
+        entries = ((location, decode(location))
+                   for location in reader._array_items(raw, indices["値の記録"][0]))
+        saved["値の記録"] = reader.report_quantity_records(entries, selected, saved, decode)
         questions = []
         for start, end in reader._array_items(raw, indices["questions"][0]):
             group = reader._decode(raw, start, end)
@@ -267,7 +217,7 @@ def main():
     question = saved_questions(
         question_path,
         fingerprint,
-        _candidate_numbers(before),
+        reader.report_candidates(before),
         reader,
     )
     out = args.output / args.棟

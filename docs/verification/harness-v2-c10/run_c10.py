@@ -6,7 +6,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
-from read_saved_stage import read_fields
+from read_saved_stage import REPORT_CANDIDATE_FIELDS, compact_report_records, read_fields
 
 from src.services.harness_v2 import pipeline, s10_stage
 from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI, review_material
@@ -27,12 +27,14 @@ def report_handoff(result):
     return output
 
 
-def load_stage(directory, stage):
+def load_stage(directory, stage, *, compact_for_s11=False):
     keys = ("records", "questions", "棚", *s10_stage.VALUE_KEYS.get(stage, ()), *s10_stage.EVIDENCE_KEYS.get(stage, ()))
     if stage in ("S8", "S9"):
         keys += ("差し替えた記録",)
     if stage == "S9":
         keys += ("帳票の付録", "帳票の段別測定")
+    if compact_for_s11:
+        keys += REPORT_CANDIDATE_FIELDS.get(stage, ())
     saved = read_fields(
         directory / f"{stage}.json",
         {*keys, "gate", "原本の指紋", "審査に渡した表"},
@@ -98,7 +100,10 @@ def main():
     saving = parser.add_mutually_exclusive_group()
     saving.add_argument("--measurement-only", action="store_true", help="再測定の集計だけを保存する")
     saving.add_argument("--for-s11", action="store_true", help="S11 が読める引き渡しと再測定の集計を保存する")
+    saving.add_argument("--compact-for-s11", action="store_true", help="段別保存の参照を基に S11 の検証用引き渡しを小さく保存する")
     args = parser.parse_args()
+    if args.compact_for_s11 and args.saved_s10:
+        parser.error("--compact-for-s11 には段別の保存記録が必要です")
     os.umask(0o077)
     if args.saved_s10:
         before, previous, fingerprint = read_previous_entrance(args.saved_s10)
@@ -109,7 +114,9 @@ def main():
         for number in range(10):
             stage = f"S{number}"
             root = {"S7": args.height, "S8": args.matching, "S9": args.checks}.get(stage, args.input)
-            before[stage], current, previous[stage] = load_stage(root / args.棟, stage)
+            before[stage], current, previous[stage] = load_stage(
+                root / args.棟, stage, compact_for_s11=args.compact_for_s11,
+            )
             if not current or (fingerprint is not None and current != fingerprint):
                 parser.error(f"{stage} の原本の指紋がほかの段と異なります")
             fingerprint = current
@@ -145,7 +152,10 @@ def main():
     out = args.output / args.棟
     out.mkdir(parents=True, exist_ok=True)
     if not args.measurement_only:
-        pipeline.save_json(out / "S10.json", report_handoff(result) if args.for_s11 else result)
+        output = report_handoff(result) if args.for_s11 or args.compact_for_s11 else result
+        if args.compact_for_s11:
+            output = compact_report_records(output, before)
+        pipeline.save_json(out / "S10.json", output)
     pipeline.save_json(out / "S10-測定.json", measurement)
     print(json.dumps(measurement, ensure_ascii=False))
 
