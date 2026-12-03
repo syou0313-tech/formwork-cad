@@ -116,3 +116,19 @@ def test_normal_batch_preserves_measured_calls_and_current_stopped_gate(tmp_path
     result = pipeline.read_json(tmp_path / "通し.json")
     assert result["止まった段"] == "S1"
     assert [m["代役への呼び出し"] for m in result["段ごとの測定"]] == [{"Q12": 1}] * 2
+
+
+def test_measured_command_keeps_the_gate_and_reports_unlinked_accepted_answers(tmp_path, monkeypatch):
+    import runpy
+    from pathlib import Path
+    from src.services.harness_v2 import pipeline, pipeline_s11
+
+    cmd = Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-e2e/run_all.py"
+    main = runpy.run_path(str(cmd))["main"]
+    fixture = tmp_path / "answers.json"
+    pipeline.save_json(fixture, {"原本の指紋": "test"})
+    result = {"門": "仮で進める", "全部": 8, "決まった": 1,
+              "内訳": {"Q3": {"形が通った答え": 8, "段の記録に入った答え": 7}}}
+    monkeypatch.setattr(pipeline_s11, "measure_stage", lambda *args, **kwargs: result)
+    assert main(["plan.pdf", "-", str(tmp_path), "--stage", "S2", "--answers", str(fixture)]) == 2
+    assert pipeline.read_json(tmp_path / "S2-通し照会.json") == result

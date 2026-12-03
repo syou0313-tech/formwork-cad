@@ -22,6 +22,18 @@ def _printable(measure):
     }
 
 
+def _stage_status(measure):
+    if measure["門"] == gates.STOP:
+        return 1
+    missing = {kind: counts["形が通った答え"] - counts["段の記録に入った答え"]
+               for kind, counts in measure["内訳"].items()
+               if counts["段の記録に入った答え"] < counts["形が通った答え"]}
+    if missing:
+        print("受領した答えの行き先が不足", json.dumps(missing, ensure_ascii=False), flush=True)
+        return 2
+    return 0
+
+
 def _step(args):
     submitted = pipeline.read_json(args.answers) if args.answers else {}
     if not args.live and args.intake == Path("-") and isinstance(submitted, dict) and "原本の指紋" in submitted:
@@ -31,7 +43,7 @@ def _step(args):
                                                  output_tokens=args.output_tokens)
         pipeline.save_json(pipeline_s8.step_path(args.out, args.stage), measure)
         print(args.stage, measure["門"], measure["決まった"], measure["全部"], flush=True)
-        return int(measure["門"] == gates.STOP)
+        return _stage_status(measure)
     if not isinstance(submitted, dict) or any(
         not isinstance(a, dict) for a in submitted.values()
     ):
@@ -85,7 +97,7 @@ def _step(args):
         if args.live:
             ledger.persist()
     print(json.dumps(_printable(measure), ensure_ascii=False), flush=True)
-    return int(measure["門"] == gates.STOP)
+    return _stage_status(measure)
 
 
 def main(argv=None, *, single_stage=None):
