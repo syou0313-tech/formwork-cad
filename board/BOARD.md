@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-03 15:50:02　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
+最終確認: 2026-12-03 15:55:02　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: empty・formwork-sol: paused・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
@@ -184,7 +184,7 @@
 - formwork-ahead1: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-audit: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-END-A, T-V2-FIX1-A, T-V2-FIX2-A）
 - formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
-- formwork-sol: 順番待ちに手で置いた物がある（32-T-V2-UI-PILOT.md）
+- formwork-sol: paused のため渡さない
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-v2prep: 順番待ちに手で置いた物がある（19-T-V2-E2E2.md）
 - trunk: 幹のループが止まっている（PAUSED/STOP/未稼働）
