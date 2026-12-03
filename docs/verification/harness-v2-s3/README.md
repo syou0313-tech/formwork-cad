@@ -17,6 +17,7 @@
 
 ## 検証の入口
 
+- 受付から帳票まで同じ保存先で一段ずつ流すには、`bash ~/.claude/autorun/heavy-yield.sh python3 docs/verification/harness-v2-s3/run_stage.py S7 "$pdf" - "$out" --mock normal --answers "$answers"` の段番号を S0 から S11 まで順に指定する。段番号の形式は通しの入口と同じ保存記録・引数を使う。前段の `S*.json` を同じ出力先に置くと、途中の段からも再開できる。第11段は書き出した Excel・PDF を開いて確認する。
 - `run_stage.py foundation <原本> <受付の保存記録> <頁の役目の保存先> <出力先>` は原本の指紋を照合し、紙面座標と所属を土台の再検算へ渡す。
 - `run_stage.py lists <原本> <受付の保存記録> <頁の役目の保存先> <出力先> --foundation <土台の出力先>` は同じ原本の座標からリストを読み、記録・問い・門を保存する。実行は `bash ~/.claude/autorun/heavy-yield.sh` を通して1棟・1段ずつ行う。
 - バックエンドの対象試験は、ネットワークなしの隔離コンテナで `python3 -m pytest -p no:cacheprovider tests/test_harness_v2_*.py -q`。通常の試験設定で360件成功、警告2件、終了値0。公開中のコンテナで実行する検証入口は隔離した入口に置き換えた。

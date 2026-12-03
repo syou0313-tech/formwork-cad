@@ -79,7 +79,8 @@ def test_shelf_conflict_and_reference_failure_keep_appendix_and_cover():
     assert result["帳票の付録"]["表紙の注記"] == "参考の見直しをしていない"
     assert [r["値"]["棚の記録"] for r in result["帳票の付録"]["参考の一覧"]] == ["conflict", "unused"]
     assert any(q.get("手") == "8-2b" for q in result["questions"])
-    assert result["gate"]["門"] == gates.PROVISIONAL
+    assert result["gate"]["門"] == gates.STOP
+    assert ("棚の参考が上限を超えた", 1) in result["gate"]["上流がずれる原因"]
 
 
 @pytest.mark.parametrize("box, source, value, state", [
@@ -338,7 +339,7 @@ def test_native_review_keeps_reference_instructions_candidates_and_cause_counts(
         receipt = pipeline.stage_receipts(ai, result)["Q12-S8"]["資料"]
     shown = receipt["shown"]
     assert shown["参考の見直しの指示"] == caution
-    assert {"理由": "棚の参考が上限を超えた", "件数": 1} in shown["門の数"]["後で詰める"]
+    assert {"理由": "棚の参考が上限を超えた", "件数": 1} in shown["門の数"]["上流がずれる原因"]
     reference = next(r for r in shown["表"] if r["番号"] == "S8-shelf-source")
     assert reference["棚の記録"] == "source"
     assert reference["効く候補"] == [{"番号": "member", "手": "6-4"}]
@@ -688,6 +689,7 @@ def test_unresolved_shelf_is_reviewable_reference_but_remains_provisional():
     assert held["値"]["保留の理由"]
     assert result["参考の見直し"]["値"]["比較"] == "1/1"
     assert calls[0]["参考の一覧"][0]["番号"] == held["番号"]
+    assert ("保留を含む参考の見直し対象が上限を超えた", 1) in result["gate"]["後で詰める"]
     assert result["帳票の付録"]["参考の一覧"][0]["値"]["棚の記録"] == "undecided"
     assert result["gate"]["門"] == gates.PROVISIONAL
 
@@ -971,3 +973,54 @@ def test_saved_column_comparison_checks_the_distance_limit(distance, expected):
         comparison, {"lower": lower, "upper": upper},
     )
     assert checked["結果"] == expected
+
+
+def test_manual_comparisons_carry_each_original_proof_into_stage_nine():
+    from src.services.harness_v2 import s9_stage
+
+    originals = []
+    for index in range(11):
+        number = f"manual-{index}"
+        proof = {"場所": {"頁": number}, "手": "6-9", "試した道": ["図の照合", "差し替え"],
+                 "問いと答え": f"{number}の確認で手拾いを選択"}
+        originals.append(row(number, "6-9", "寸法", {}, "手拾い", page=number, 手拾いの証明=proof))
+    shapes = {"records": originals}
+    matched = run(shapes=shapes)
+    result = s9_stage.run_stage({}, {}, {}, {}, shapes, {}, matched,
+                                reviewer=lambda request: {"ありえない": []})
+    manual = result["手拾いの記録"]
+    comparisons = [item for item in manual if item["手"] == "8-2c"]
+    assert len(manual) == 22 and len(comparisons) == 11
+    proofs = {item["番号"]: item["手拾いの証明"] for item in originals}
+    assert {item["頼った値"][0]: item["手拾いの証明"] for item in comparisons} == proofs
+    assert result["gate"]["門"] != gates.STOP
+
+
+def test_manual_comparisons_at_one_location_do_not_borrow_another_readings_proof():
+    proof = {"場所": "図の位置", "手": "6-9", "試した道": ["図の照合"], "問いと答え": "問い1の回答"}
+    good = row("proven", "6-9", "寸法", {}, "手拾い", 手拾いの証明=proof)
+    incomplete = row("missing", "6-9", "寸法", {}, "手拾い", 手拾いの証明={**proof, "場所": None})
+    result = run(shapes={"records": [good, incomplete]})
+    comparisons = {tuple(item["頼った値"]): item for item in result["records"] if item["手"] == "8-2c"}
+    assert comparisons["proven",]["手拾いの証明"] == proof
+    uncertain = comparisons["missing",]
+    assert uncertain["状態"] == "不明"
+    assert uncertain["手拾いの証明"] == incomplete["手拾いの証明"]
+    inquiry = next(q for q in result["questions"] if q["番号"] == uncertain["問いの番号"])
+    assert inquiry["状態"] == "開いている"
+    assert result["gate"]["門"] == gates.STOP
+
+
+def test_comparison_preserves_a_pending_original_question_without_counting_a_second_manual_value():
+    original_question = "Q-manual-measurement"
+    proof = {"場所": {"図番": "p1"}, "手": "6-9", "試した道": ["通常", "代替", "最後"],
+             "問いと答え": {"番号": original_question, "答え": None}}
+    source = row("manual", "6-9", "階段の形", {}, "手拾い", 手拾いの証明=proof, 問いの番号=original_question)
+    pending = {"番号": original_question, "段": "S6", "手": "6-9", "状態": "開いている", "入力の型": "I7"}
+    result = run(shapes={"records": [source], "questions": [pending]})
+    compared, = result["手ごとの記録"]["8-2c"]
+    assert compared["状態"] == "仮"
+    assert compared["問いの番号"] == original_question
+    assert compared["手拾いの証明"] == proof
+    assert compared["頼った値"] == ["manual"]
+    assert result["手拾いの記録"] == [source] and result["測定"]["見つからない根拠の番号"] == 0

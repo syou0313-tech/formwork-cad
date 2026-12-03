@@ -270,8 +270,11 @@ def exit_gate(checks, *, expected=None, questions=(), reference=None, review=Non
         pending["部材ごとの照合が未確定"] = member_pending
     if reference:
         data = reference["値"]
-        if data["上限超過"]:
-            pending["棚の参考が上限を超えた"] = data["参考の件数"]
+        classified = data["行き先別の件数"].get(REFERENCE, 0)
+        if data["対象件数"] and classified / data["対象件数"] > data["上限"]:
+            upstream["棚の参考が上限を超えた"] = classified
+        elif data["上限超過"]:
+            pending["保留を含む参考の見直し対象が上限を超えた"] = data["参考の件数"]
         if data["理由が無い"]:
             upstream["理由が無く、棚の仕分けを引き渡せない"] = len(data["理由が無い"])
         if data["形が合わない"]:

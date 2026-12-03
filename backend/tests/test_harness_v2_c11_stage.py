@@ -1243,3 +1243,87 @@ def test_end_partial_group_is_not_compared_with_a_complete_independent_amount():
     assert result["gate"]["門"] == gates.PROVISIONAL
     assert result["審査"]["確認した不一致"] == []
     assert {"区分": "柱", "単位": "㎡", "状態": "未比較"} in result["帳票の区分比較"]
+
+
+def test_saved_checks_read_only_the_report_fields_and_keep_the_same_result():
+    from collections import UserDict
+
+    item = member()
+    check = {"records": [row("fact", {"検査": "照合"}, stage="S9")], "帳票の検算": []}
+
+    class Saved(UserDict):
+        def __getitem__(self, key):
+            assert key != "質問の記録", "帳票の検算には前段の全受領票の展開は不要"
+            return super().__getitem__(key)
+
+    expected, _ = run(item, check=check)
+    actual, _ = run(item, check=Saved({**check, "質問の記録": []}))
+    for field in ("数量", "gate", "審査", "計算の入力の指紋"):
+        assert actual[field] == expected[field]
+
+
+@pytest.mark.parametrize("broken_proof", (False, True))
+def test_saved_report_keeps_all_results_without_expanding_input_columns(tmp_path, monkeypatch, broken_proof):
+    from hashlib import sha256
+    from pypdf import PdfReader
+    from src.services.harness_v2 import pipeline, pipeline_stream
+
+    source = member()
+    evidence = row("plan-1", {}, stage="S2")
+    evidence["頼った値"] = []
+    settled = row("settled", {"長い補助欄": "保管する"}, stage="S8")
+    pending = row("pending", {"数": 3}, state="仮")
+    unknown = row("unknown", {"理由": "未確認"}, state="不明")
+    shelf = row("shelf", {"数": 3}, state="仮")
+    shelf["仮置き"] = {"使う段の手": "11-1", "最初の読み": 3}
+    review = row("s9-ends", {"検査": "小口の件数", "部材の番号": "column-1", "小口の件数": 2}, stage="S9")
+    questions = [{"番号": "group", "理由": "合成", "状態": "開いている", "頁": "P1", "項目": [
+        {"番号": "q-one", "状態": "開いている"}, {"番号": "q-two", "状態": "閉じた"},
+    ]}]
+    current = [source, settled, pending, unknown, shelf]
+    if broken_proof:
+        current.append(manual("manual", proof=False))
+    before = {f"S{i}": {"records": [], "questions": []} for i in range(11)}
+    before["S2"]["records"] = [evidence]
+    before["S6"] = {"支え": [source], "records": [source], "questions": []}
+    before["S9"]["records"] = [review]
+    before["S10"].update({"値の記録": current, "数量への記録の番号": [source["番号"]], "questions": questions})
+    for stage, saved in before.items():
+        pipeline.save_json(tmp_path / f"{stage}.json", saved)
+    paths = [tmp_path / "full", tmp_path / "indexed"]
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        expected = s11_stage.run_saved_stages(before, ai, out=paths[0])
+    expected_versions = pipeline.stage_versions(before)
+    normal_read = pipeline_stream._Field.read
+
+    with pipeline_stream.stage_io(minimum_bytes=0):
+        saved = {stage: pipeline.read_json(tmp_path / f"{stage}.json") for stage in before}
+        assert pipeline.stage_versions(saved) == expected_versions
+        def prevent_whole_column(field, key):
+            assert key not in ("records", "値の記録"), f"{key} を全行展開"
+            return normal_read(field, key)
+        monkeypatch.setattr(pipeline_stream._Field, "read", prevent_whole_column)
+        with PipelineAI(MockAnswers(), None, {}) as ai:
+            actual = s11_stage.run_saved_stages(saved, ai, out=paths[1])
+        assert pipeline._cause_versions(saved, [evidence["番号"]]) == pipeline._cause_versions(before, [evidence["番号"]])
+    assert actual == expected
+    assert actual["計算の入力の指紋"]["settled"] == sha256(json.dumps(settled, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    assert actual["測定"]["前の段の未回答"] == 1
+    assert actual["小口の帳票照合"]
+    if broken_proof:
+        assert actual["手拾い"]["不足"]
+        assert not actual["帳票のファイル"]
+    else:
+        assert actual["帳票"]["提出用"]["表紙"]["不明"] == 1
+        assert set(actual["帳票のファイル"]) == {"提出用", "社内向け"}
+        for documents in actual["帳票のファイル"].values():
+            books = [openpyxl.load_workbook(path / documents["Excel"], read_only=True) for path in paths]
+            try:
+                assert books[0].sheetnames == books[1].sheetnames
+                for title in books[0].sheetnames:
+                    assert list(books[0][title].values) == list(books[1][title].values)
+            finally:
+                for book in books:
+                    book.close()
+            texts = [[p.extract_text() for p in PdfReader(path / documents["PDF"]).pages] for path in paths]
+            assert texts[0] == texts[1]

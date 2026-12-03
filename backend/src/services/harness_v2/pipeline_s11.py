@@ -139,8 +139,8 @@ def inspect_reports(out, measured):
     return {"状態": "発行確認", "帳票": checked, "合計の照合": compared}
 
 
-def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None):
-    measured = pipeline_s8.measure_stage(stage, pdf, out, answers=answers, mock=mock, replay=replay)
+def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None, **options):
+    measured = pipeline_s8.measure_stage(stage, pdf, out, answers=answers, mock=mock, replay=replay, **options)
     if stage == "S11":
         measured["帳票の検証"] = inspect_reports(out, measured)
     return measured

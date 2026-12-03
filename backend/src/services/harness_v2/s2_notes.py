@@ -13,7 +13,7 @@ from shapely.geometry import LineString, Point, box
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
-from src.services.harness_v2 import ai_roles, plan_strokes
+from src.services.harness_v2 import ai_roles, plan_strokes, s5_geometry
 from src.services.harness_v2 import s0_intake as s0
 from src.services.harness_v2 import s2_grid as grid
 
@@ -139,6 +139,8 @@ def read_legend(samples, observations, symbols: set[str] | None, judge: Reader |
     for sample in samples:
         label = " ".join(sample.get("文字", ()))
         meaning = _meaning(meanings, "凡例", label) or LEGEND_WORDS.get(_legend_label(label))
+        if sample["種類"] == "線の四角" and _legend_label(label) in SUPPORT_LEGEND_TYPES:
+            meaning = _legend_label(label)
         by_kind[sample["種類"]].append((sample, meaning))
     for kind, rows in by_kind.items():
         values = {meaning for _, meaning in rows}
@@ -151,13 +153,21 @@ def read_legend(samples, observations, symbols: set[str] | None, judge: Reader |
     rows = _read_legend_lines(observations, ledger,
                               {name.upper() for name in symbols} if symbols is not None else None, judge)
     supports = []
+    by_number = {r["番号"]: r for r in rows["records"]}
     for sample in samples:
-        kind = _legend_label(" ".join(sample.get("文字", ())))
-        if kind in SUPPORT_LEGEND_TYPES and sample.get("色") and sample.get("棟") is not None:
-            row = _record({**sample, "番号": f"{sample['番号']}-support"}, "2-11",
-                          {"種類": kind, "描き方": "塗りつぶし", "色": sample["色"], "棟": sample["棟"]},
-                          "確定", "凡例の塗りと支えの名称を照合した")
-            supports.append(row)
+        label = " ".join(sample.get("文字", ()))
+        kind = _meaning(meanings, "凡例", label) or _legend_label(label)
+        outline = sample["種類"] == "線の四角" and sample.get("線")
+        if not ((outline or sample.get("色")) and (sample.get("棟") is not None or sample.get("適用図"))):
+            continue
+        mark = {"描き方": "線の四角" if outline else "塗りつぶし", "色": sample.get("色"),
+                "棟": sample.get("棟"), "図": sample.get("適用図"), "原線": list(outline or ()),
+                "線の端点_紙pt": sample.get("線の端点_紙pt", [])}
+        if kind in SUPPORT_LEGEND_TYPES:
+            supports.append(_record({**sample, "番号": f"{sample['番号']}-support"}, "2-11",
+                                    {**mark, "種類": kind}, "確定", "凡例の見本と支えの名称を照合した"))
+        elif outline and (unverified := by_number.get(f"{sample['番号']}-2-11")):
+            unverified["値"]["支えの見本"] = mark
     return {**rows, "台帳": ledger, "records": [*records, *rows["records"], *supports],
             "支えの凡例": supports}
 
@@ -496,6 +506,19 @@ def collect_lines(items):
                       for i, line in enumerate(raw.segments)]
             shapes += [(f"fill-{i}", "塗りつぶし", box) for i, (box, _, _) in enumerate(raw.fills)]
             colors = {f"fill-{i}": color for i, (_, color, _) in enumerate(raw.fills)}
+            rectangles = s5_geometry.rectangles(enumerate(raw.segments), (), min_side_mm=0, local=[])
+            outlines = {}
+            for shape in rectangles:
+                bounds = shape["bbox_mm"]  # 入力は紙面 pt なので出力も同じ単位。
+                if any(s0._centre_in(bounds, (word["bbox"][0] + word["bbox"][2]) / 2,
+                                     (word["bbox"][1] + word["bbox"][3]) / 2) for word in raw.words):
+                    continue
+                if any(s0._centre_in(bounds, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+                       for box, _, _ in raw.fills):
+                    continue
+                sid = "outline-" + "-".join(map(str, shape["原線"]))
+                shapes.append((sid, "線の四角", bounds))
+                outlines[sid] = shape["原線"]
             for sid, kind, box in shapes:
                 y = (box[1] + box[3]) / 2
                 words = sorted((w for w in raw.words if w["bbox"][0] >= box[2] and w["bbox"][1] <= y <= w["bbox"][3]),
@@ -505,8 +528,9 @@ def collect_lines(items):
                     samples.append({"番号": f"{number}-legend-{sid}", "頁": page, "種類": kind,
                                     "文字": [w["text"] for w in words], "範囲_紙pt": evidence_box,
                                     "色": colors.get(sid), "棟": item.get("棟"), "図": number,
-                                    "線の端点_紙pt": [[raw.segments[int(sid)][:2], raw.segments[int(sid)][2:4]]]
-                                    if sid.isdecimal() else []})
+                                    "適用図": figure.get("attached_to") or item.get("適用図"), "線": outlines.get(sid, []),
+                                    "線の端点_紙pt": [[raw.segments[i][:2], raw.segments[i][2:4]]
+                                                  for i in ([int(sid)] if sid.isdecimal() else outlines.get(sid, []))]})
             continue
         by_axis = defaultdict(list)
         for indices, line, pattern in _dash_strokes(raw, figure.get("data") or {}):
@@ -684,6 +708,7 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
     """S0 の棚を先に引き、同じ文字の再読と別根拠を区別する。"""
     shelf_by_id = {r["番号"]: r["仮置き"] for r in shelves if r.get("仮置き")}
     annotations, standards, height_texts = [], [], []
+    standard_material = defaultdict(list)
     page_roles = page_roles or {}
     for page in pages:
         label = f"p{page['page']}"
@@ -758,6 +783,11 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                         if len(candidates) == 1:
                             source.update({"適用の候補": candidates, "部材の符号": candidates[0]["部材の符号"]})
                     description = " ".join(related_text)
+                    if local_title and not dim and text.strip():
+                        standard_material[local_title].append({
+                            "図": owner_number, "頁": label, "原文": text,
+                            "範囲_紙pt": word["bbox"], "棟": owner_role.get("棟"),
+                        })
                     standards.append({**source, "寸法の文字_mm": dim, "最初の読み": same,
                                       "適用の根拠": description if STANDARD_RULES.search(description) else None,
                                       "対象外の根拠": description if IRRELEVANT.search(description) else None,
@@ -794,6 +824,16 @@ def collect_notes(pages, roles, shelves, *, outside=(), page_roles=None):
                         source["照合寸法_mm"] = reference
                     source["記録番号"] = f"{source['番号']}-2-11b"
                     annotations.append(source)
+    for source in [*standards, *annotations]:
+        if "読み直し資料" not in source:
+            continue
+        text = _literal(source["原文"])
+        references = [row for title, rows in standard_material.items() if title in text
+                      for row in rows if row["図"] != source["所属する図"] and row["棟"] == source["棟"]]
+        if references and len({row["図"] for row in references}) == 1:
+            reference = {**references[0], "原文": "\n".join(row["原文"] for row in references),
+                         "範囲_紙pt": s0._union([row["範囲_紙pt"] for row in references])}
+            source["読み直し資料"]["別の標準図"] = reference
     return {"annotations": annotations, "standards": standards, "height_texts": height_texts}
 
 

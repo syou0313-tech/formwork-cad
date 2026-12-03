@@ -540,7 +540,7 @@ def test_reviewer_points_are_checked_by_the_program():
     def reviewer(request):
         assert request["型"] == "Q12" and "表" in request
         return {"ありえない": [{"行": "2階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "階が飛ぶ"},
-                               {"行": "全体", "数字": "?", "合わない相手": "気分", "理由": "なんとなく"}]}
+                               {"行": "全体", "数字": "1", "合わない相手": "気分", "理由": "なんとなく"}]}
 
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, reviewer=reviewer)
     assert result["summary"]["ai_calls"] == 1
@@ -558,20 +558,23 @@ def test_reviewer_point_of_a_known_kind_with_the_wrong_row_or_number_does_not_pa
         return {"ありえない": [{"行": "3階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "3階が無い"},
                                {"行": "2階", "数字": "伏図 5 枚", "合わない相手": "伏図の無い階", "理由": "数が違う"},
                                {"行": "2階", "数字": "伏図 0 枚", "合わない相手": "伏図の無い階", "理由": "階が飛ぶ"},
-                               {"行": "全体", "数字": "", "合わない相手": "リストの頁が無い", "理由": "数字なし"}]}
+                               {"行": "全体", "数字": "", "合わない相手": "リストの頁が無い", "理由": "数字なし"},
+                               {"行": "全体", "数字": "1", "合わない相手": "未分類", "理由": "照合材料なし"}]}
 
     result = s1.run_pages("set.pdf", "abcdef123456", _pages(), {p: SIZE for p in range(1, 6)}, reviewer=reviewer)
     verdicts = [p["確かめ"] for p in result["review_ai"]]
     assert verdicts == ["通らない", "通らない", "通った", "未"]
     assert result["review_ai"][2]["当たった検算"].startswith("Q-S1-") and result["review_ai"][0]["当たった検算"] is None
     asked = [q for q in result["questions"] if q["種類"] == "審査" and "審査役の指摘" in q["問い"]]
-    assert len(asked) == 1 and "数字なし" in asked[0]["問い"]               # 数え直して違う指摘は問いにしない
+    assert len(asked) == 1 and "照合材料なし" in asked[0]["問い"]               # 数え直して違う指摘は問いにしない
     # 審査役に見せるのは表の数字と検算だけ（図名・図番は見せない）
     assert all("図名" not in row and "図番" not in row for row in seen[0]["表"])
     assert {f["何"] for f in seen[0]["検算"]} == {"伏図の無い階", "リストの頁が無い"}
     # 審査役の答えと指摘ごとの確かめを結ぶ記録（監査 11）
     rec = next(r for r in result["records"] if r["番号"].endswith("-review-ai"))
     assert rec["出どころ"] == "AI:Q12" and rec["AI の答え"]["ありえない"] and rec["問いの番号"].startswith("Q12-S1-")
+    assert any(point["理由"] == "数字なし" for point in rec["AI の答え"]["ありえない"])
+    assert not any(point["理由"] == "数字なし" for point in result["review_ai"])
     assert [p["確かめ"] for p in rec["値"]] == verdicts and rec["確かめ"] == "未"
     # プログラムの事実の問いには止める範囲がある
     fact_q = next(q for q in result["questions"] if q["番号"].endswith("review-f1"))
@@ -1571,3 +1574,60 @@ def test_drawn_split_rebuilds_ownership_using_original_paper_coordinates():
     assert len(rebuilt) == 2 and all(f["deferred"]["決め直す手"].startswith("2-4b") for f in rebuilt)
     assert [len(f["data"]["lines"]) for f in rebuilt] == [2, 2]
     assert all(f["読む"] for f in answered["pages"][0]["図"])
+
+
+@pytest.mark.parametrize("answered", [False, True])
+def test_exit_gate_links_sources_of_an_open_or_answered_split_question(answered):
+    source = {2: block(name="3階伏図", number="S-2") + members()}
+    split = "Q-S1-abcdef123456-p2-split"
+    answers = {split: {"指した": [[60, 60, 500, 700], [520, 60, 1100, 700]]}} if answered else {}
+    result = _run(answers, words=source, truth=_floor_truth(2, []))
+    q = next(q for q in result["questions"] if q["番号"] == split)
+    assert q["状態"] == ("閉じた" if answered else "開いている")
+    assert result["gate"]["人に聞く 内訳"].get("図の分け方", 0) == (0 if answered else 1)
+    records = {r["番号"]: r for r in result["records"]}
+    gate = records["S1-abcdef123456-gate"]
+    roots = {k for k, r in records.items() if r.get("問いの番号") == split}
+    assert roots and roots <= set(gate["頼った値"])
+    assert (split + "-answer" in gate["頼った値"]) == answered
+    assert set(gate["頼った値"]) <= records.keys() - {gate["番号"]}
+
+
+def test_floor_only_replay_rebuilds_gate_dependencies_from_current_questions():
+    pages = {1: block(name="基礎伏図", number="S-1") + members(),
+             2: block(name="2階・3階床伏図", number="S-2") + members()}
+    figures = [_ffig(1, (60, 60, 400, 700), "2階床伏図"), _ffig(2, (420, 60, 780, 700), "3階床伏図"),
+               _ffig(3, (800, 60, 1100, 700), "床伏図（参考）")]
+    def run(answers=None):
+        return _run(answers, words=pages, truth=_floor_truth(2, copy.deepcopy(figures)), reviewer=lambda _: {"ありえない": []})
+
+    previous = run()
+    floor = next(q for q in previous["questions"] if q["種類"] == "階")["番号"]
+    gate_id = "S1-abcdef123456-gate"
+    # 過去の保存結果には問いの対象や回答元が門から引けない。消えた行は引き継がない。
+    gate = next(r for r in previous["records"] if r["番号"] == gate_id)
+    gate["頼った値"] = ["S1-abcdef123456-p1-role", "S1-abcdef123456-p2-role", "消えた審査の記録"]
+    answers = {floor: {"選んだ": "どれでもない（階を打ち込む）", "文字": "PH階"}}
+    fresh = run(answers)
+    saved = s1.recalculate_floors(previous, {floor}, answers, {n: SIZE for n in pages}, "set.pdf", "abcdef123456",
+                                  lambda _: {"ありえない": []})
+    for result in (fresh, saved):
+        records = {r["番号"]: r for r in result["records"]}
+        refs = records[gate_id]["頼った値"]
+        assert floor + "-answer" in refs
+        assert set(refs) <= records.keys() - {gate_id}
+    rebuilt = next(r for r in saved["records"] if r["番号"] == gate_id)
+    whole = next(r for r in fresh["records"] if r["番号"] == gate_id)
+    assert rebuilt["頼った値"] == whole["頼った値"]
+    assert rebuilt["値"] == whole["値"] and rebuilt["理由"] == whole["理由"]
+
+
+def test_gate_sources_skip_management_missing_and_unrelated_rows():
+    rows = [{"番号": "S1-x-p1-role"}, {"番号": "S1-x-gate", "問いの番号": "開"},
+            {"番号": "開いた問いの対象", "問いの番号": "開"}, {"番号": "閉じた問いの回答", "問いの番号": "閉"},
+            {"番号": "管理", "問いの番号": "門の問い"}, {"番号": "古い対象", "問いの番号": "台帳に無い問い"},
+            {"番号": "手拾いの対象", "状態": "手拾い"}, {"番号": "無関係"}]
+    questions = [{"番号": "開", "種類": "図の分け方", "状態": "開いている"},
+                 {"番号": "閉", "種類": "階", "状態": "閉じた"}, {"番号": "門の問い", "種類": "門"}]
+    refs = s1._gate_sources("x", [{"page": 1}, {"page": 2}], questions, rows)
+    assert set(refs) == {"S1-x-p1-role", "開いた問いの対象", "閉じた問いの回答", "手拾いの対象"}

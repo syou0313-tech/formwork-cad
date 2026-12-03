@@ -532,7 +532,8 @@ def redecide_page(page_label: str, items: list[dict[str, Any]], table: dict[tupl
         for number in numbers:
             ratios = tuple(results[number].get("検討した縮尺の分母", ()))
             conflict = ratios if ratios != (plan.get("案"),) else ()
-            by_recommendation[conflict].append(number)
+            previous = (figures[number].get("切り直す前の縮尺") or {}).get("問い")
+            by_recommendation[conflict, previous].append(number)
         for i, group_numbers in enumerate(by_recommendation.values(), 1):
             checked_groups.append((f"{group}-reread{i}" if i > 1 else group, group_numbers, plan,
                                    len(by_recommendation) == 1))

@@ -1,15 +1,16 @@
 """通し道具の一段の間だけ、大きな段の保存結果を欄・行ごとに読む。"""
 
-from collections.abc import ItemsView, ValuesView
+from collections import ChainMap
+from collections.abc import ItemsView, Mapping, ValuesView
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
+from functools import lru_cache
 from hashlib import sha256
 import json
 import mmap
 import re
 import sys
 
-from . import pipeline
 
 _STAGE = re.compile(r"S(?:[0-9]|1[01])\.json")
 _STRING = rb'"(?:[^"\\]++|\\.)*+"'
@@ -86,6 +87,34 @@ def _entries(data, start, stop, *, mapping):
     raise ValueError("段の JSON が途中で切れています")
 
 
+class _ReportRow(Mapping):
+    """帳票が読む保存行。番号と分類だけを保持し、他の欄は元の位置から読む。"""
+
+    __slots__ = ("_read", "_start", "_end", "_size", "_header")
+    _fields = frozenset(("番号", "状態", "段", "手", "対象", "差し替え先", "仮置き"))
+
+    def __init__(self, read, start, end, row):
+        self._read, self._start, self._end = read, start, end
+        self._size = len(row)
+        self._header = {
+            key: (Ellipsis if isinstance(value, (dict, list)) else value)
+            for key, value in row.items() if key in self._fields
+        }
+
+    def __getitem__(self, key):
+        if key in self._fields:
+            value = self._header[key]
+            if value is not Ellipsis:
+                return value
+        return self._read(self._start, self._end)[key]
+
+    def __len__(self):
+        return self._size
+
+    def __iter__(self):
+        return iter(self._read(self._start, self._end))
+
+
 class _Field:
     def __init__(self, data, start, end):
         self.data, self.start, self.end = data, start, end
@@ -96,6 +125,23 @@ class _Field:
                 yield _Object(self.data, start, end)
             else:
                 yield json.loads(self.data[start:end], object_pairs_hook=_keys)
+
+    def report_rows(self):
+        if hasattr(self, "_report_rows"):
+            return self._report_rows
+
+        data = self.data
+
+        @lru_cache(maxsize=1)
+        def read(start, end):
+            return json.loads(data[start:end], object_pairs_hook=_keys)
+
+        result = []
+        for _, start, end in _entries(self.data, self.start, self.end, mapping=False):
+            row = read(start, end)
+            result.append(_ReportRow(read, start, end, row) if isinstance(row, dict) else row)
+        self._report_rows = result
+        return result
 
     def read(self, key):
         kind = self.data[self.start]
@@ -161,6 +207,45 @@ class _Object(dict):
         return deepcopy(dict(self), memo)
 
 
+def read_rows(source, key, *, indexed=False):
+    """保存配列を変更しない読み手用。既に編集した欄はメモリ上の現行値を使う。"""
+    field = dict.get(source, key) if isinstance(source, _Object) else None
+    if isinstance(field, _Field) and field.data[field.start] == _ARRAY:
+        return field.report_rows() if indexed else field.rows(receipts=key == "質問の記録")
+    return iter(source.get(key, ()))
+
+
+def report_source(source, fields):
+    """帳票を組む間だけ、元ファイルの配列を何度も走査できる読取り専用の行索引にする。"""
+    if not isinstance(source, _Object):
+        return source
+    return ChainMap({
+        key: read_rows(source, key, indexed=True) for key in fields
+        if isinstance(field := dict.get(source, key), _Field) and field.data[field.start] == _ARRAY
+    }, source)
+
+
+def record_rows(saved):
+    """追加の台帳も含め、記録のある列だけを従来どおり段の可変の欄にする。"""
+    required = ("番号", "段", "対象", "頼った値")
+
+    def is_record(row):
+        return isinstance(row, dict) and all(key in row for key in required)
+
+    for key in saved:
+        if key == "questions":
+            continue
+        value = dict.__getitem__(saved, key) if isinstance(saved, _Object) else saved[key]
+        if isinstance(value, _Field):
+            if value.data[value.start] != _ARRAY:
+                continue
+            if not any(is_record(row) for row in value.rows(receipts=True)):
+                continue
+            value = saved[key]
+        if isinstance(value, (list, tuple)):
+            yield from (row for row in value if is_record(row))
+
+
 def _version(saved):
     fields = ("records", "questions", "差し替えた記録")
     # 呼出側が取り出した可変の欄は毎回その場の値で照合する。
@@ -200,6 +285,8 @@ def _version(saved):
 @contextmanager
 def stage_io(*, minimum_bytes=_MIN_BYTES):
     """単一段を実行する CLI プロセスで使用。結果の JSON は通常の入口と共用する。"""
+    from . import pipeline
+
     read = pipeline.read_json
     versions = pipeline.stage_versions
     with ExitStack() as opened:

@@ -1605,7 +1605,12 @@ def test_page_without_text_data_goes_to_a_typed_query_then_an_i4_question(tmp_pa
 
 
 def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(tmp_path):
-    content = _pdf(_lines_only_page)
+    def stroke_letter(pdf, page, size):
+        pdf.line(101, 100, 105, 109)
+        pdf.line(105, 109, 110, 100)
+        pdf.line(103, 104, 108, 104)
+
+    content = _pdf(stroke_letter)
     seen = []
 
     def reader(query):
@@ -1613,8 +1618,10 @@ def test_page_without_text_data_uses_the_reader_when_given_and_falls_back_to_i4(
         return {"見えた文字": "1階伏図", "根拠": "左下の題"}
     result = s0.run_document("lines.pdf", content, out_dir=tmp_path, text_reader=reader)
     assert len(seen) == 1 and seen[0]["型"] == "Q5" and result["summary"]["ai_calls"] == 1
-    assert not [q for q in result["questions"] if q["種類"] == s0.TEXT_KIND]
+    check, = [q for q in result["questions"] if q["種類"] == s0.TEXT_KIND]
+    assert check["候補"] == ["1階伏図"] and check["状態"] == "開いている"
     record = next(r for r in result["records"] if r["番号"].endswith("-text"))
+    assert record["問いの番号"] == check["番号"]
     assert record["状態"] == "仮" and record["出どころ"] == "AI:Q5" and record["値"] == "1階伏図"
     assert record["AI の答え"]["根拠"] == "左下の題"
     broken = s0.run_document("lines.pdf", content, out_dir=tmp_path / "b",
@@ -1881,3 +1888,55 @@ def test_repeated_short_strokes_preserve_visible_dash_evidence_without_joining()
     assert [line[5] for line in actual["lines"]] == [True] * 5 + [False] * 5
     assert [style["線の番号"] for style in actual["line_styles"]] == list(range(5))
     assert all(style["出どころ"] == "等間隔の線片" for style in actual["line_styles"])
+
+
+def _outline_letters(pdf, page, size):
+    # 字を線分で描く。文字の層も、プログラムが正解として扱える字面も含めない。
+    for x in (100, 450):
+        for shift in (0, 9):
+            pdf.line(x + shift, 100, x + shift + 3, 108)
+            pdf.line(x + shift + 3, 108, x + shift + 6, 100)
+            pdf.line(x + shift + 1, 103, x + shift + 5, 103)
+
+
+def test_transcription_uses_separate_stroke_regions_and_compares_human_literal(tmp_path):
+    from src.services.harness_v2 import pipeline
+
+    path = tmp_path / "stroke.pdf"
+    path.write_bytes(_pdf(_outline_letters))
+    calls = []
+    default = pipeline.MockAnswers("normal")
+
+    async def respond(question, *args, **kwargs):
+        if question.qid == "Q5":
+            calls.append(question)
+            return {"success": True, "幅": None, "せい": None, "見えた文字": "AB", "根拠": "線の形"}
+        return await default(question, *args, **kwargs)
+
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", path, None, out, transport=respond)
+    first = pipeline.read_json(out / "S0.json")
+    assert len(calls) == 2
+    boxes = [q.crops[0].box_pt for q in calls]
+    assert all(0 < b[2] - b[0] < 60 and 0 < b[3] - b[1] < 60 for b in boxes)
+    human = [q for q in first["questions"] if q["種類"] == s0.TEXT_KIND]
+    assert len(human) == 2
+    q, other = human
+    assert q["候補"] == ["AB"] and q["差し替える物"]["bbox_pt"] == list(boxes[0])
+    pipeline.run_stage("S0", path, None, out, transport=respond, answers={q["番号"]: {"文字": "AA"}})
+    second = pipeline.read_json(out / "S0.json")
+    corrected = next(r for r in second["records"] if r["問いの番号"] == q["番号"])
+    assert corrected["字面の照合"] == {"転記": "AB", "原図を見た人の文字": "AA", "一致": False}
+    assert (corrected["値"], corrected["出どころ"], corrected["状態"]) == ("AA", "人", "確定")
+    assert next(h for h in second["questions"] if h["番号"] == other["番号"])["状態"] == "開いている"
+    assert len(calls) == 2
+
+
+def test_unlocated_text_opens_input_without_sending_the_page():
+    calls = []
+    result = s0.run_document("no-text.pdf", _pdf(_lines_only_page), text_reader=calls.append)
+    assert not calls
+    query, = result["ai_queries"]
+    assert query["状態"] == "送っていない" and query["見せる物"]["切り出し_pt"] is None
+    assert next(q for q in result["questions"] if q["種類"] == s0.TEXT_KIND)["状態"] == "開いている"

@@ -36,7 +36,8 @@ from typing import Any, Callable, Iterable
 from src.services.harness_v2 import gates
 from src.services.harness_v2 import s0_intake as s0
 
-VERSION = "harness-v2-s1-14"  # 14: 1-3 は S0 の図の「分け方」（道・結果・分けられた・保留）を形で引き、文字列「図の検出」だけで分けられたかを決めない・割りすぎは頁の「結果」で見る（監査 T-V2-S0c-A 13）。13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
+# 15: 門で数えた問いと手拾いの根拠を実在する記録からたどれるようにする。
+VERSION = "harness-v2-s1-15"  # 14: 1-3 は S0 の図の「分け方」（道・結果・分けられた・保留）を形で引き、文字列「図の検出」だけで分けられたかを決めない・割りすぎは頁の「結果」で見る（監査 T-V2-S0c-A 13）。13: 階の辞書は確定の行だけで引き候補の行は問いの根拠にして答えで確定（監査 4）・根拠の位置は実寸と紙の上を分け AI の問いの台帳を出す（監査 7）・人が指した図とキープランの範囲を除いた図は流し直すまで読まない（監査 8・T-V2-S0c-A）。12: 1-3b 読まない頁の縮尺不要の図の題を照らす（数量の図題は矛盾の保留で聞く・版待ちは仮）・戻した図は後回しの組つき（監査 T-V2-S0c-A 19）。11: 見えたとおりの字面は切り出しの原文と一字一句（空白だけ除く）・原文と整形値を分けて残す・形の問い直しは同じ問いに通算 1 回・審査役の例外は不明の記録へ（監査 T-V2-S0c-A 6）。10: 1-門は 進める／仮で進める／進めない（D71・gates.py・止めたら管理宛ての I6）・行き先の無い頁は役目も問いも無い頁・1-3b の残りと審査の数を門に結ぶ（監査 T-V2-S0c-A 9）。9: 1-3b 縮尺不要の確かめ（D66・数量に使う役目の図の縮尺不要を外す・決まらなければ後回し）。8: 監査 T-V2-S1-A 6（1-4 図ごとの階・根拠つきの階の候補・階の答えの入口）。 7: 監査 T-V2-S1-A 8（1-6 の図番の並び・図名の文字の照合・辞書の見直しの候補）。 6: 監査 T-V2-S1-A 4（割りすぎの頁の題の無い図・キープランの疑いを聞く）。 2: 1-3 図の分け方の確かめ（設計書 v2.48）・3: Q2・Q12 を実際の AI で呼ぶ口（ai_roles.py）
 #                               4: 監査 T-V2-S1-A の 7・10・11・13（版を Q2 の前に・審査の指摘を行と数字で確かめる・記録・門）
 #                               5: 監査 T-V2-S1-A の 1・2・3（表題欄を右下 → 四隅 → 下端・右端の順に 1 つの欄・図面リストの食い違いを
 #                                  人へ・中身の確かめを符号の並び方で・線の端の接点を実際の距離で・確かめられない分け方を仮に）
@@ -1283,6 +1284,16 @@ def _asked_pages(questions: Iterable[dict[str, Any]]) -> set[int]:
     return out
 
 
+def _gate_sources(tag, pages, questions, records):
+    """門の数え直しに使う頁と、問いの開閉・手拾いを裏付ける現存の行を結ぶ。"""
+    asked = {q["番号"] for q in questions if q.get("種類") != "門"}
+    rows = {r["番号"]: r for r in records if r["番号"] != f"S1-{tag}-gate"}
+    summaries = [*(f"S1-{tag}-p{page['page']}-role" for page in pages),
+                 f"S1-{tag}-noscale", f"S1-{tag}-review-ai"]
+    evidence = sorted(n for n, r in rows.items() if r.get("問いの番号") in asked or r.get("状態") == "手拾い")
+    return list(dict.fromkeys([*(n for n in summaries if n in rows), *evidence]))
+
+
 def exit_gate(pages: list[dict[str, Any]], min_ratio: float = EXIT_MIN_RATIO, max_open: int = EXIT_MAX_OPEN,
               questions: Iterable[dict[str, Any]] = (), records: Iterable[dict[str, Any]] = (),
               no_scale_left: int = 0, review: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1438,6 +1449,13 @@ def check_answer(q: dict[str, Any], answer: Any) -> dict[str, Any]:
     if not isinstance(answer, dict):
         raise ValueError("答えは {選んだ, 文字, 指した, 理由} の形")
     form = q.get("入力の型") or FORMS.get(q.get("種類"), "I3")
+    if "図ごとの答え" in answer and q["番号"].endswith("-untitled"):
+        regions = answer["図ごとの答え"]
+        if not isinstance(regions, dict) or set(regions) != set(q["図"]):
+            raise ValueError("題の無い各図に対応する答えを指定してください")
+        option = {**q, "番号": q["番号"] + "-region"}
+        decisions = {n: check_answer(option, regions[n]) for n in q["図"]}
+        return {"入力の型": form, "図ごとの答え": decisions}
     chosen = answer.get("選んだ")
     text = norm(answer.get("文字")) if answer.get("文字") is not None else ""
     reason = str(answer.get("理由") or "").strip()
@@ -1587,11 +1605,15 @@ def apply_split_answers(split: dict[str, Any], row: dict[str, Any], label: str, 
             added: list[dict[str, Any]] = []
             chosen = ans.get("選んだ") or ""
             if number.endswith("-untitled"):
-                hit = re.fullmatch(r"図「(.+)」の一部", chosen)
-                title = hit.group(1) if hit else ans.get("文字")
-                if not title:
-                    raise ValueError("どの図の一部か、別の図なら図名が要る")
+                choices = []
                 for item in waiting:
+                    selection = ans.get("図ごとの答え", {}).get(item["s0"], ans)
+                    hit = re.fullmatch(r"図「(.+)」の一部", selection.get("選んだ") or "")
+                    title = hit.group(1) if hit else selection.get("文字")
+                    if not title:
+                        raise ValueError("どの図の一部か、別の図なら図名が要る")
+                    choices.append((item, title, hit))
+                for item, title, hit in choices:
                     item.update({"図名": title, "図名の出どころ": "人の答え", **figure_role(title, row, db),
                                  "題の無い図": "人の答え", "一部とみた図": None if not hit else title,
                                  "読む": True, "答え待ち": None})
@@ -2005,7 +2027,9 @@ def split_figures(page_truth: dict[str, Any], row: dict[str, Any], name: str, ta
                               candidates=[f"図「{x}」の一部" for x in titles] + ["別の図（図名を教える）"],
                               stops="この図と、この図に頼る値（ほかの図は進める）", form="I3")
         untitled_q.update({"頁": row["page"], "範囲_pt": union_box(f.get("bbox_pt") for f in asked),
-                           "図": [f["number"] for f in asked]})
+                           "図": [f["number"] for f in asked],
+                           "図ごとの入力": [{"図": f["number"], "範囲_紙pt": f.get("bbox_pt"),
+                                              "候補": untitled_q["候補"]} for f in asked]})
         questions.append(untitled_q)
     # キープランの疑い（S0 の 0-4c ④ が外せなかった図）: 頁ごとに 1 問・語の位置つき（I2: 図の上で指す）
     suspects = [f for f in figures if f.get("keyplan_suspect")]
@@ -2233,6 +2257,41 @@ def ai_question_ledger(records: list[dict[str, Any]], questions: list[dict[str, 
     return list(by.values())
 
 
+def _scale_sources_after_split(raw, old_page, new_page, replaced, rebuilt):
+    """同じ原図の、同じ縮尺の表記・寸法線が一つの図に残った場合だけ旧回答を結ぶ。"""
+    old_groups = {n: group for group in old_page.get("deferred_groups", ()) for n in group["図"] if n in replaced}
+    if not old_groups:
+        return
+    pairs = s0.dimension_pairs(raw)
+    notation = {i for i, word in enumerate(raw.words) if s0.scale_marks([word])}
+
+    def evidence(page, eligible):
+        owners = s0.page_owners(raw, page, s0.dimension_points(pairs))
+        dimensions, held = s0.owned_dimensions(pairs, owners)
+        groups = {}
+        for number in eligible:
+            if held[number]:
+                continue
+            words = frozenset(i for i in notation if owners["words"][i] == number)
+            if any(owners["tied"]["words"][i] for i in words):
+                continue
+            rulers = frozenset((p["value"], tuple(p["text_bbox"]), tuple(p["line"])) for p in dimensions[number])
+            if words or rulers:
+                groups[number] = (words, rulers)
+        return groups
+
+    old = evidence(old_page, old_groups)
+    new = evidence(new_page, (row["number"] for row in rebuilt if row.get("deferred")
+                              and not row.get("所属の保留") and not (row.get("分け方") or {}).get("保留")))
+    for row in rebuilt:
+        key = new.get(row["number"])
+        matches = [number for number, original in old.items() if key == original]
+        if len(matches) == 1 and list(new.values()).count(key) == 1:
+            number = matches[0]
+            row["切り直す前の縮尺"] = {"図": number, "問い": old_groups[number]["組"],
+                                   "表記の文字番号": sorted(key[0]), "寸法線の数": len(key[1])}
+
+
 def recheck_drawn_regions(split, row, page, raw, db):
     """人が指した範囲から 0-4c〜0-7 を流し、図の受け渡しを組み直す。"""
     waiting = [item for item in split["figures"] if item.get("流し直し待ち")]
@@ -2309,8 +2368,11 @@ def recheck_drawn_regions(split, row, page, raw, db):
     if not rebuilt:
         return None
     split["流し直し待ち"] = [item["流し直し待ち"] for item in waiting if item.get("流し直し待ち")]
-    return {**page, "figures": [f for f in page.get("figures", []) if f["number"] not in names] + rebuilt,
-            "deferred_groups": [*page.get("deferred_groups", []), *groups]}
+    updated = {**page, "figures": [f for f in page.get("figures", []) if f["number"] not in names] + rebuilt,
+               "deferred_groups": [*page.get("deferred_groups", []), *groups]}
+    if not excluded:
+        _scale_sources_after_split(raw, page, updated, names, rebuilt)
+    return updated
 
 
 def _submitted_floors(answer):
@@ -2400,9 +2462,7 @@ def recalculate_floors(result, numbers, answers, sizes, name, tag, reviewer):
         old_gate.update({"値": {k: v for k, v in gate.items() if k != "理由"}, "理由": gate["理由"],
                          "状態": {gates.GO: "確定", gates.PROVISIONAL: "仮"}.get(gate["門"], "不明"),
                          "確かめ": "通らない" if stop else "通った", "問いの番号": stop["番号"] if stop else None})
-        old_gate["頼った値"] = list(dict.fromkeys([
-            *old_gate["頼った値"], *(r["番号"] for r in records if r["番号"] in roots)
-        ]))
+        old_gate["頼った値"] = _gate_sources(tag, pages, questions, records)
     plan_rows = [row for row in pages if row["役目"] in PLAN_ROLES]
     ai_questions = ai_question_ledger(records, questions,
                                      [r["Q2 の番号"] for r in pages if r.get("Q2 の番号")] + [f"Q12-S1-{tag}"])
@@ -2444,8 +2504,14 @@ def _page_review(pages, records, questions, name, tag, reviewer, sizes, answers,
             "門の数": {k: shown_gate[k] for k in ("条件", "決まった", "全部", "割合", "仮", "人に聞く", "手拾い")}})
         calls += len(attempts)
         review_error = (answer or {}).get("失敗")
-        for point in (answer or {}).get("ありえない", []) or []:
-            verdict, fact = check_review_point(point, facts)
+        findings = getattr(answer, "findings", None)
+        if findings is None:
+            from .question_receipt import review_findings
+
+            findings = review_findings("S1", answer, facts)
+        for finding in findings:
+            point, verdict = finding["指摘"], finding["確かめ"]
+            fact = check_review_point(point, facts)[1] if verdict == "通った" else None
             item = {**point, "確かめ": verdict, "当たった検算": fact["問いの番号"] if fact else None}
             review_ai.append(item)
             if verdict == "未":
@@ -3038,9 +3104,7 @@ def run_pages(name: str, sha: str, words_by_page: dict[int, list[dict[str, Any]]
                           ["D55", "D16", "D71"], gate["理由"], f"{name}（全体）",
                           check="通らない" if gate["門"] == gates.STOP else "通った",
                           question=stop_q["番号"] if stop_q else None,
-                          depends=[f"S1-{tag}-p{row['page']}-role" for row in pages]
-                          + ([f"S1-{tag}-noscale"] if figure_counts is not None and figure_counts["1-3b 縮尺不要の図"] else [])
-                          + ([f"S1-{tag}-review-ai"] if reviewer is not None else [])))
+                          depends=_gate_sources(tag, pages, questions, records)))
     ai_questions = ai_question_ledger(records, questions,
                                       [row["Q2 の番号"] for row in pages if row.get("Q2 の番号")]
                                       + ([f"Q12-S1-{tag}"] if reviewer is not None else []))

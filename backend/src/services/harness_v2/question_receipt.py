@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from . import s0_intake, s1_page_roles, s2_grid, s2_levels, s2_zones
@@ -177,13 +179,29 @@ def _q10(q, answer, _):
     return Receipt(value, candidates=candidates)
 
 
-def _q12(q, answer, _):
-    facts = q.checks.get("review_facts", [])
+def _same_review_number(first, second):
+    """数字の桁区切りと小数末尾の 0 は同じ数として扱う。"""
+    if first == second:
+        return True
+
+    def number(value):
+        text = s1_page_roles.norm(str(value))
+        if re.fullmatch(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", text):
+            return Decimal(text.replace(",", ""))
+        return None
+
+    a, b = number(first), number(second)
+    return a is not None and a == b
+
+
+def review_findings(stage, answer, facts):
+    check = s1_page_roles.check_review_point if stage == "S1" else s0_intake.check_review_point
+    named = [row for row in facts if row.get("何")]
     findings = []
     for item in answer["ありえない"]:
         if not any(char.isdecimal() for char in item["数字"]):
             continue
-        comparison, fact = s0_intake.check_review_point(item, facts)
+        comparison, fact = check(item, named)
         # 後段は、同じ行の二つの数値を独立に得て比較する。
         match = next(
             (
@@ -191,7 +209,7 @@ def _q12(q, answer, _):
                 for row in facts
                 if row.get("行") == item["行"]
                 and (row.get("何") or row.get("合わない相手")) == item["合わない相手"]
-                and row.get("数字") == item["数字"]
+                and _same_review_number(row.get("数字"), item["数字"])
                 and _finite(row.get("計算値"))
                 and _finite(row.get("照合値"))
                 and _finite(row.get("許容差", 0))
@@ -206,12 +224,17 @@ def _q12(q, answer, _):
                 else "通った"
             )
             fact = match
-        elif q.stage == "S4":
+        elif stage in ("S4", "S5"):
             fact = next((row for row in facts if row.get("確かめ済み") and
                          all(row.get(key) == item[key] for key in ("行", "数字", "合わない相手"))), None)
             if fact is not None:
                 comparison = "通った"
         findings.append({"指摘": item, "確かめ": comparison, "検算": fact})
+    return findings
+
+
+def _q12(q, answer, _):
+    findings = review_findings(q.stage, answer, q.checks.get("review_facts", []))
     if any(finding["確かめ"] == "未" for finding in findings):
         return Receipt(findings, state="仮", comparison="未", findings=findings)
     return Receipt(findings, findings=findings)

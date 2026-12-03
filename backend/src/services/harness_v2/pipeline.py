@@ -11,7 +11,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timezone
 from decimal import Decimal
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -33,13 +33,14 @@ from . import s3_stage as s3
 from . import s4_stage as s4
 from . import s5_stage as s5
 from . import s6_stage as s6
-from . import s7_observations, s7_stage as s7
+from . import s7_observations, s7_sources, s7_stage as s7
 from . import s8_stage as s8
 from . import s9_stage as s9
 from . import s10_inputs, s10_questions, s10_stage as s10
 from . import s11_stage as s11
 from .pipeline_ai import MockAnswers, PipelineAI, RecordedAnswers
 from .question_payload import QUESTION_IDS
+from .pipeline_stream import read_rows
 from .stage_parts import StageParts
 
 STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")
@@ -325,7 +326,7 @@ def _link_stage_receipts(receipts, records, questions):
     for record in records:
         number = record.get("項目の問いの番号") or record.get("問いの番号")
         linked = by_human.get(number, {})
-        numbers = [number, linked.get("前の問い")]
+        numbers = [number, linked.get("前の問い"), record.get("依頼の番号")]
         ai_question = record.get("AI の問い")
         if isinstance(ai_question, dict):
             numbers.append(ai_question.get("番号"))
@@ -431,8 +432,10 @@ def review_context(result):
 
 
 def _cause_versions(before, numbers):
-    index = {row["番号"]: (name, row) for name, result in before.items() for row in result["records"]}
     pending, found = list(numbers), {}
+    if not pending:
+        return found
+    index = {row["番号"]: (name, row) for name, result in before.items() for row in read_rows(result, "records", indexed=True)}
     while pending:
         number = pending.pop()
         if number in found or number not in index:
@@ -587,13 +590,54 @@ def _report_corrections(before, previous, answers, run):
     return stages, repaired
 
 
+def _reapply_height_reference(shelf, source, before, run):
+    """参考の原記録を第7段の入力に戻し、元の高さの計算で採れた根拠だけを返す。"""
+    step = source.get("手")
+    if step not in ("7-1", "7-2", "7-3", "7-4"):
+        return None
+    history = {name: before[name] for name in STAGES[:7]}
+    shapes = history["S6"]
+    incoming = shapes.get("棚", history["S5"].get("棚", ()))
+    number = shelf["番号"]
+    # 梁の括弧と、断面が必要な梁の両方を、7-1 の同じ照合口で扱う。
+    target = "7-1" if step == "7-2" else step
+    pending = {**shelf, "仮置き": {**shelf["仮置き"], "使う段の手": target,
+                                   "後の読み": None, "使用先の記録": []}}
+    history["S6"] = {**shapes, "棚": [*(r for r in incoming if r["番号"] != number), pending]}
+    previous = before["S7"]
+    result = run("S7", history, previous, previous.get("人の答え", {}))
+    if result is None:
+        return None
+    fresh = {r["番号"]: r for r in result["records"]}
+    member = fresh.get(source["番号"])
+    if not member or member.get("手") != step or member["状態"] != "確定" or member["確かめ"] != "通った":
+        return None
+    returned = next((r for r in result["棚"] if r["番号"] == number), None)
+    disposition = (returned or {}).get("仮置き") or {}
+    if (source["番号"] not in disposition.get("使用先の記録", ()) or number not in member["頼った値"]
+            or not disposition.get("出どころが別か")):
+        if number in member["頼った値"]:
+            return None
+        returned = s7_sources.compare_height_reference(pending, member)
+        if returned is None:
+            return None
+        member = {**member, "頼った値": list(dict.fromkeys([*member["頼った値"], number]))}
+    previous_rows = {r["番号"]: r for r in previous["records"]}
+    affected = pipeline_replay.dependent_ids(previous_rows, [source["番号"]]) - {source["番号"]}
+    if affected - fresh.keys():
+        return None
+    return {**returned, "再照合した部材": member, "再照合した依存": [fresh[n] for n in sorted(affected)]}
+
+
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
-             allow_management_remeasure=True, report_lines=(), use_saved_parts=False, question_settings=None):
+             allow_management_remeasure=True, report_lines=(), use_saved_parts=False, question_settings=None,
+             restore_intake=None):
     parts = getattr(ai, "stage_parts", None) if allow_management_remeasure or use_saved_parts else None
     def run_saved(name, history, saved, submitted):
-        return _saved_stage_execution(name, history, saved, submitted, truth=truth, content=content,
-                                      pdf=pdf, intake=intake, out=out, ai=ai)
+        return _saved_stage_execution(name, history, saved, submitted,
+                                      truth=restore_intake() if restore_intake else truth,
+                                      content=content, pdf=pdf, intake=intake, out=out, ai=ai)
 
     if stage == "S11":
         report_before, repairs = _report_corrections(before, previous_result or {}, answers, run_saved)
@@ -685,6 +729,8 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             return gates.outcome({"原因の記録を元の手で修正し、保存してください": 1}, {})
 
         def reapply_reference(shelf, source):
+            if source.get("段") == "S7":
+                return _reapply_height_reference(shelf, source, before, run_saved)
             handler = s2_notes.reapply_shelf if source.get("手") in ("2-11b", "2-11c") else s6.reapply_shelf
             adopted = handler(shelf, source)
             if adopted is None:
@@ -741,7 +787,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
             *(before[name] for name in STAGES[2:9]),
             reader=ask.read, reviewer=ask, answers=answers, previous_gate=previous_gate,
             prior_records=[row for saved in earlier for row in saved["records"]],
-            prior_receipts=[receipt for saved in earlier for receipt in saved.get("質問の記録", ())],
+            prior_receipts=(receipt for saved in earlier for receipt in read_rows(saved, "質問の記録")),
             previous_reviews={name: s8.review_context(saved, name) for name, saved in before.items()},
             remeasure=remeasure_checks if allow_management_remeasure else None, report_lines=report_lines,
             replay=replay_checks, replay_floor=replay_floor,
@@ -1034,6 +1080,12 @@ def review_summary(receipts):
                 review.setdefault(key, []).extend(shown[key])
         if "門の数" in shown:
             review.setdefault("門の数", {}).update(shown["門の数"])
+    if "Q12-S7-gate" in receipts:
+        # 区分別の審査は累積。別の内容は残し、同じ行は次段へ一度だけ渡す。
+        for key in ("表", "検算"):
+            unique = {json.dumps(row, sort_keys=True, ensure_ascii=False): row for row in review.get(key, ())}
+            review[key] = list(unique.values())
+        review["区分の審査を含む"] = True
     return review
 
 
@@ -1198,14 +1250,15 @@ def _intake_file_answers(questions, submitted):
 
 
 def _intake_receipts(result, intake):
-    evidence = {row["番号"]: row for row in intake.get("records", ())}
-    for q in intake.get("questions", ()):
+    closed = [q for q in read_rows(intake, "questions") if q["状態"] == "閉じた" and isinstance(q.get("答え"), dict)]
+    evidence = {row["番号"]: row for row in read_rows(intake, "records")} if closed else {}
+    for q in closed:
         number = q["番号"]
         proof = evidence.get(f"{number}-replacement") or next(
             (row for row in evidence.values()
              if row.get("問いの番号") == number and row["状態"] == "手拾い"), None,
         )
-        if q["状態"] != "閉じた" or not proof or not isinstance(q.get("答え"), dict):
+        if not proof:
             continue
         answer = {**(proof["値"] if isinstance(proof["値"], dict) else {}), **q["答え"]}
         recorded = s0.complete_record(s10._record(
@@ -1282,17 +1335,23 @@ def run_stage(
         if stopped_before:
             raise ValueError(f"{prior} の門が止まっています")
         if stage == "S10" and prior == "S0":
-            if intake_answers := _intake_file_answers(previous["questions"], answers or {}):
+            if answers and (intake_answers := _intake_file_answers(read_rows(previous, "questions"), answers)):
                 run_stage("S0", pdf, intake, out, answers=intake_answers, **provider_options)
                 previous = read_json(path)
-            intake_replaced = any(row["番号"].endswith("-replacement") for row in previous["records"])
+            intake_replaced = any(row["番号"].endswith("-replacement") for row in read_rows(previous, "records"))
         before[prior] = previous
     # 受付の図形は元の圧縮保存を使う。答えで図形を変更した時だけ新しい写しを持つ。
     saved_intake = before.get("S0", {})
     intake_path = out / saved_intake["受付の写し"] if saved_intake.get("受付の写し") else intake
     if saved_intake.get("受付した資料"):
         content = (out / saved_intake["受付した資料"]).read_bytes()
-    truth = s0.load_truth(intake_path) if intake_path else None
+    restore_intake = None
+    if stage in ("S10", "S11") and saved_intake.get("受付の写し"):
+        # この段で使うのは頁の寸法。再読に備え、照合した時と同じ圧縮済みの写しを持つ。
+        restore_intake = partial(s0.decode_truth, intake_path.read_bytes())
+        truth = restore_intake()
+    else:
+        truth = s0.load_truth(intake_path) if intake_path else None
     if "S1" in before:
         roles = before["S1"]
         roles["図の再検算"] = {int(k): v for k, v in (roles.get("図の再検算") or {}).items()}
@@ -1306,6 +1365,9 @@ def run_stage(
         if stage != "S0":
             raise ValueError("受付の実寸の記録が必要です")
         sizes = input_sizes(pdf.name, content)
+
+    if restore_intake:
+        truth = None
 
     target = out / f"{stage}.json"
     old = read_json(target) if target.exists() else {}
@@ -1336,18 +1398,27 @@ def run_stage(
     shapes = dict(shape_settings if shape_settings is not None else old.get("形の設定", {}))
     listing = list(report_lines if report_lines is not None else old.get("帳票の掲載行", ()))
     same_inputs = bool(old and old.get("上流の版") == versions and old.get("答える相手") == source_kind
+                       and (stage != "S1" or old.get("version") == s1.VERSION)
                        and (stage != "S4" or settings == old.get("符号の探索設定", {}))
                        and (stage != "S7" or heights == old.get("高さの設定", {}))
                        and (stage != "S6" or shapes == old.get("形の設定", {}))
                        and (stage != "S9" or listing == old.get("帳票の掲載行", [])))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"
+    cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
+    retry_unsent = {row["記録"]["番号"] for row in cache if ledger and ledger.retry_unsent(row)}
+    if retry_unsent:
+        cache = [row for row in cache if row["記録"]["番号"] not in retry_unsent]
+        same_inputs = False
+    if stage == "S2" and any(row["指示文"]["型"] == "Q3" and row["AI の問い"].get("答え") is not None
+                              and not row.get("採用した段の記録") for row in cache):
+        # 縮尺を確かめる前の試行を捨てていた版の保存結果を、元の試行から作り直す。
+        same_inputs = False
     if same_inputs and not changes and answers and not replay and stage not in ("S10", "S11"):
         measurement = old["通しの測定"]
         if not measure_path.exists():
             save_json(measure_path, measurement)
         return measurement
-    cache = old.get("質問の記録", ()) if not replay and old.get("答える相手") == source_kind else ()
     with PipelineAI(
         provider, page_renderer(content, sizes), sizes, receipts=cache, ledger=ledger,
         source=hashlib.sha256(content).hexdigest()
@@ -1356,7 +1427,7 @@ def run_stage(
         if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
             ai.stage_parts = StageParts(
                 (row for result in before.values() for row in result["records"]),
-                hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() else {}, submitted,
+                hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() and not retry_unsent else {}, submitted,
             )
         replacements = stage == "S0" and any(
             isinstance(value, dict) and value.get("差し替え") for value in submitted.values()
@@ -1379,7 +1450,8 @@ def run_stage(
             result = _execute(stage, truth, content, pdf, intake, before, ai, submitted, old.get("gate"), out,
                               symbol_settings=settings, previous_result=old if same_inputs or stage in ("S6", "S11") else None,
                               height_settings=heights, shape_settings=shapes, report_lines=listing,
-                              **({"question_settings": question_settings} if stage == "S10" else {}))
+                              **({"question_settings": question_settings} if stage == "S10" else {}),
+                              **({"restore_intake": restore_intake} if restore_intake else {}))
         if replacements:
             result = _replacement_intake(result, pdf, content, submitted, ai, out)
             additional = {number: answer for number, answer in submitted.items()
@@ -1429,9 +1501,7 @@ def run_stage(
             "原本の指紋": sha,
             "答える相手": source_kind,
             "質問の記録": list(receipts.values()),
-            "審査に渡した表": review_summary(
-                {key: value for key, value in receipts.items() if key == "Q12-S7-gate"} if stage == "S7" else receipts
-            ),
+            "審査に渡した表": review_summary(receipts),
             "通しの測定": measurement,
         }
     )

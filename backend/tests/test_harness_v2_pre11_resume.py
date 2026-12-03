@@ -3,12 +3,15 @@
 import asyncio
 import hashlib
 import json
+import multiprocessing
+import os
 import runpy
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -314,6 +317,84 @@ def test_interrupted_stream_restores_the_reservation_and_attempt(
         ]
 
 
+@pytest.mark.parametrize("final_usage", [False, True])
+def test_kill_while_receiving_recovers_the_fragment_and_cost(
+    intake_command, fake_http, final_usage,
+):
+    from src.services.harness_v2.attempt_journal import AttemptJournal
+
+    step, args = intake_command
+    fragment = '{"ありえない":['
+
+    class KilledStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            events = [
+                {"type": "message_start", "message": {"usage": {"input_tokens": 100}}},
+                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": fragment}},
+            ]
+            if final_usage:
+                events.append({"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+                               "usage": {"output_tokens": 20}})
+            for event in events:
+                yield ("data: " + json.dumps(event) + "\n\n").encode()
+            os._exit(77)  # finally や例外処理が動く前に提供元を受信していたプロセスが消える。
+
+    async def respond(payload):
+        return httpx.Response(200, stream=KilledStream())
+
+    fake_http.handler = respond
+    process = multiprocessing.get_context("fork").Process(target=step, args=(args,))
+    process.start()
+    try:
+        process.join(timeout=10)
+        assert process.exitcode == 77
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join()
+
+    journal = AttemptJournal(args.out / "途中の試行.sqlite3")
+    for _ in range(2):
+        ledger = PipelineAI.spend_ledger(args.cap_usd, checkpoint=lambda state: None, journal=journal)
+        ledger.restore(journal.load())
+        wire, = ledger.saved_wires.values()
+        attempt, = wire["提供元の試行"]
+        assert attempt["原文"] == fragment
+        assert attempt["途中の使用量"]["input_tokens"] == 100
+        assert "確定した応答" not in attempt
+        stored, = journal.load()["途中の試行"].values()
+        assert stored["提供元の試行"] == [attempt]
+        if final_usage:
+            assert ledger.spent == Decimal(attempt["米ドル"]) > 0
+            assert ledger.uncertain == 0
+            assert attempt["使用量"]["output_tokens"] == 20
+        else:
+            assert attempt["米ドル"] is None
+            assert ledger.uncertain == Decimal(attempt["予約額"]) > 0
+            assert ledger.spent == 0
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_resuming_after_a_larger_budget_sends_the_previously_unsent_question(
+    intake_command, fake_http, monkeypatch, published,
+):
+    step, args = intake_command
+    args.cap_usd = Decimal("0.0000001")
+    if published:
+        step(args)
+    else:
+        interrupt_before_publish(monkeypatch, step, args)
+    assert not fake_http.requests
+
+    args.cap_usd = Decimal("20")
+    fake_http.replies.append(stream_reply('{"ありえない": []}'))
+    step(args)
+    assert len(fake_http.requests) == 1
+    receipt, = pipeline.read_json(args.out / "S0.json")["質問の記録"]
+    assert receipt["試行"][-1]["成功"]
+    assert Decimal(pipeline.read_json(args.out / "費用台帳.json")["実額の米ドル"]) > 0
+
+
 def test_finished_receipt_survives_a_stop_before_stage_publication(
     intake_command, fake_http, monkeypatch,
 ):
@@ -341,6 +422,7 @@ def overlap(fake_http):
     observed = SimpleNamespace(in_flight=0, peak=0, returned=[])
     second_started = asyncio.Event()
     third_started = asyncio.Event()
+    first_returned = asyncio.Event()
 
     async def respond(payload):
         order = len(fake_http.requests)
@@ -362,7 +444,11 @@ def overlap(fake_http):
                 second_started.set()
             elif order == 3:
                 third_started.set()
+                # 2 番が空けた枠に 3 番が入っても、用意した返却順を維持する。
+                await asyncio.wait_for(first_returned.wait(), timeout=2)
             observed.returned.append(order)
+            if order == 1:
+                first_returned.set()
             if "階の候補を返してください" in user:
                 return floor_responder(payload)
             name = "Y2" if "Y1" in user else "X2"
@@ -630,3 +716,62 @@ def test_symbol_scope_cache_preserves_the_original_line_sets(monkeypatch):
     reused = StageParts(records, "source", "S4", "mock", json.loads(wire_json(measured.output)), {})
     replayed = s4_stage.run_stage(*fixture(), parts=reused)
     assert json.loads(wire_json(replayed["records"])) == json.loads(wire_json(original["records"]))
+
+
+def test_s1_same_answer_rebuilds_old_gate_dependencies(tmp_path, monkeypatch):
+    inputs = run_pages_through_pipeline(tmp_path, monkeypatch, unrelated_floor_pages())
+    path = inputs[-1] / "S1.json"
+    pipeline.run_stage("S1", *inputs)
+    floor = floor_question(pipeline.read_json(path), 1)["番号"]
+    answer = {floor: {"選んだ": "どれでもない（階を打ち込む）", "文字": "2階"}}
+    pipeline.run_stage("S1", *inputs, answers=answer)
+    saved = pipeline.read_json(path)
+    # 旧版の門は頁の役目・縮尺・審査だけを参照していた。
+    saved["version"] = "harness-v2-s1-14"
+    gate = next(r for r in saved["records"] if r["番号"].endswith("-gate") and r["段"] == "S1")
+    gate["頼った値"] = [r for r in gate["頼った値"] if r.endswith(("-role", "-noscale", "-review-ai"))]
+    pipeline.save_json(path, saved)
+
+    pipeline.run_stage("S1", *inputs, answers=answer)
+    updated = pipeline.read_json(path)
+    assert updated["version"] == s1_page_roles.VERSION
+    assert floor_question(updated, 1)["状態"] == "閉じた"
+    refs = next(r["頼った値"] for r in updated["records"] if r["番号"] == gate["番号"])
+    assert floor + "-answer" in refs
+
+
+def test_s2_same_answer_relinks_a_saved_q3_receipt(tmp_path, monkeypatch):
+    source = tmp_path / "plan.pdf"
+    source.write_bytes(_pdf(_plan_page))
+    out = tmp_path / "out"
+    out.mkdir()
+    pipeline.run_stage("S0", source, None, out)
+    monkeypatch.setattr(s0_intake, "default_word_reader", lambda *args: {1: block(name="2階伏図") + members()})
+    pipeline.run_stage("S1", source, None, out)
+    roles = pipeline.read_json(out / "S1.json")
+    number = "S0-test-p1-f1"
+    drawing = plan(x_names=("X1", "", "X3"), number=number, decided=True)
+    # S1 が渡す再検算済みの図で、一つの通り芯だけを照会させる。
+    roles["図の再検算"] = {"1": {"page": 1, "figures": [drawing]}}
+    roles["pages"][0]["図"] = [{"s0": number, "number": "S1-test-p1-f1", "読む": True,
+                               "役目": "床伏図・梁伏図", "役目の状態": "確定", "階の状態": "確定",
+                               "階": ["2階"], "支える柱": ["1階の柱"]}]
+    pipeline.save_json(out / "S1.json", roles)
+    path = out / "S2.json"
+    answer = {"Q-S2-zone": {"選んだ": 0}}
+    pipeline.run_stage("S2", source, None, out, answers=answer)
+    saved = pipeline.read_json(path)
+    receipt = next(r for r in saved["質問の記録"] if r["指示文"]["型"] == "Q3")
+    expected = {r["番号"] for r in receipt["採用した段の記録"]}
+    assert receipt["AI の問い"]["答え"]["名前"] == "X2" and expected
+    receipt["採用した段の記録"] = []
+    pipeline.save_json(path, saved)
+
+    pipeline.run_stage("S2", source, None, out, answers=answer)
+    updated = pipeline.read_json(path)
+    current = next(r for r in updated["質問の記録"] if r["記録"]["番号"] == receipt["記録"]["番号"])
+    assert next(q["状態"] for q in updated["questions"] if q["番号"] == "Q-S2-zone") == "閉じた"
+    assert current["試行"] == receipt["試行"]
+    assert current["AI の問い"]["答え"] == receipt["AI の問い"]["答え"]
+    assert {r["番号"] for r in current["採用した段の記録"]} == expected
+    assert expected <= {r["番号"] for r in updated["records"]}

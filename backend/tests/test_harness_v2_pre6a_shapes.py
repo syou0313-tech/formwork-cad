@@ -502,3 +502,37 @@ def test_approved_beam_end_note_is_used_only_on_the_matched_face():
     assert "note" in record["頼った値"]
     note["採用した面"]["図"] = "other"
     assert not stage._beam_end_notes([note], job, {"符号": "B1"}, rails)
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_opening_review_keeps_receipt_and_human_choice_when_excluded_or_merged(duplicate):
+    from PIL import Image
+    from src.services.harness_v2 import pipeline
+    from src.services.harness_v2.pipeline_ai import PipelineAI
+
+    job = shape_job()
+    owner = opening_owner(job)
+    hole = ring(500, 500, 1300, 1300)
+    candidates = []
+    if duplicate:
+        candidates.append({"記号": "開口", "外周_mm": hole, "頼った値": ["raw-cross"]})
+    candidates.append({"記号": "斜線", "原文": "斜線は開口を示す", "外周_mm": hole,
+                       "bbox_紙pt": [100, 100, 180, 130], "頼った値": ["raw-hatch"]})
+    number = f"plan-S6-floor-void-{len(candidates)}"
+    human = "Q-" + number
+    answer = {"選んだ": "床の開口" if duplicate else "床の開口ではない",
+              "答えた人": "検証者"}
+    with PipelineAI(pipeline.MockAnswers("normal"), lambda _: Image.new("RGB", (300, 300)),
+                    {1: (300, 300)}) as ai:
+        rows, questions = stage._floor_voids(job, [owner], candidates, [], {human: answer},
+                                             opening_limit_mm2=geometry.OPENING_LIMIT_MM2,
+                                             judge=ai.for_stage("S6"))
+        receipt = ai.receipts["Q13-" + number]
+        pipeline._link_stage_receipts(ai.receipts, rows, questions)
+        record, = rows
+        assert [item["番号"] for item in receipt["採用した段の記録"]] == [record["番号"]]
+        proof = record["値"]["同じ開口の根拠"][0] if duplicate else record
+        assert proof["問いの番号"] == human
+        assert proof["人の答え"] == answer
+        assert proof["AI の試行"][0]["番号"] == "Q13-" + number
+        assert bool(record["値"].get("対象外")) == (not duplicate)

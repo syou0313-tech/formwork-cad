@@ -92,7 +92,7 @@ def count_conditions(stage, counts):
         if stage == "S5":
             group = pipeline.s5._group_supports
 
-            def measure_support(drafts, beams, answers, judge):
+            def measure_support(drafts, beams, answers, judge, **options):
                 deltas = Counter({"Q8 支え候補": len(drafts)})
                 for draft in drafts:
                     if draft["種類"]:
@@ -104,7 +104,7 @@ def count_conditions(stage, counts):
                     else:
                         deltas["Q8 種類未定で交点が 1 つの候補"] += 1
                 add(deltas)
-                return group(drafts, beams, answers, judge)
+                return group(drafts, beams, answers, judge, **options)
 
             contexts.enter_context(
                 patch.object(pipeline.s5, "_group_supports", measure_support)

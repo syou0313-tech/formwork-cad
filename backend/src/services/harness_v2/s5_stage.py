@@ -582,6 +582,7 @@ def _q8(draft, judge):
         return judge({**request, "周辺の文字": list(words)})
 
     ask.checks_shape = getattr(judge, "checks_shape", False)
+    ask.verify = getattr(judge, "verify", None)
 
     def check(answer):
         shape = ai_roles.shape_problem("Q8", answer)
@@ -855,7 +856,7 @@ def _manual_record(row, draft, prior, questions, answers):
     questions.append(q)
 
 
-def _group_supports(drafts, beams, answers, judge):
+def _group_supports(drafts, beams, answers, judge, *, map_questions=map):
     fitting = {d["番号"] for d in drafts if any(
         r["差_mm"] <= geometry.TOLERANCE_MM for r in d["候補"]
     )}
@@ -871,6 +872,7 @@ def _group_supports(drafts, beams, answers, judge):
         if beam["状態"] == "確定" and len(start) == len(end) == 1 and start[0][0]["番号"] != end[0][0]["番号"]:
             for side in (start, end):
                 joined[side[0][0]["番号"]].append(beam["番号"])
+    pending = []
     for draft in drafts:
         number = draft["番号"]
         draft["両端を検算できる梁"] = joined[number]
@@ -885,9 +887,14 @@ def _group_supports(drafts, beams, answers, judge):
         else:
             condition = "照会"
         draft["Q8 の照会条件"] = condition
-        if condition != "照会":
-            continue
-        answer, trace = _q8(draft, judge)
+        if condition == "照会":
+            pending.append(draft)
+
+    def ask(draft):
+        return _q8(draft, judge)
+
+    for draft, (answer, trace) in zip(pending, map_questions(ask, pending)):
+        number = draft["番号"]
         draft["試行"] = trace
         if answer and answer["種類"] in SUPPORT_TYPES and joined[number]:
             draft["種類"], draft["出どころ"] = answer["種類"], "AI:Q8"
@@ -895,10 +902,12 @@ def _group_supports(drafts, beams, answers, judge):
         elif answer:
             trace[-1]["検算"] = ("答えが不明" if answer["種類"] == "不明"
                                 else "両端を検算できる梁がない")
+            if verify := getattr(judge, "verify", None):
+                verify(trace[-1], answer, "未" if answer["種類"] == "不明" else "通らない", trace[-1]["検算"])
     return [_support_record(d, answers) for d in drafts]
 
 
-def _recheck_q8(rows, beams_by_scope, jobs, answers, foundation_members):
+def _recheck_q8(rows, beams_by_scope, jobs, answers, foundation_members, judge=None):
     """棚と片寄りを確認してから、判断の根拠になった両端を確かめ直す。"""
     questions = []
     while any(row.get("AI の問い", {}).get("状態") == "閉じた" for row in rows):
@@ -935,7 +944,10 @@ def _recheck_q8(rows, beams_by_scope, jobs, answers, foundation_members):
         for row in rejected:
             value = row["値"]
             reason = "位置・棚・基礎の順を確認した後に、梁の両端の支えがそろわない"
-            row["AI の試行"][-1]["検算"] = reason
+            trial = row["AI の試行"][-1]
+            trial["検算"] = reason
+            if verify := getattr(judge, "verify", None):
+                verify(trial, trial["答え"], "通らない", reason)
             q = _kind_question({"番号": row["番号"], "図": jobs[_scope_key(value)],
                                 "候補": value["断面の候補"], "試行": row["AI の試行"],
                                 "切り出し_紙pt": value["種類の確認範囲_紙pt"]})
@@ -1493,16 +1505,19 @@ def _review(reviewer, table, gate, facts, answers):
         "問い": spec["prompt"].replace("{段の名前}", "支え"),
         "表": table,
         "門の数": gate,
-        "検算": facts,
+        "検算": [{**fact, "確かめ済み": True} for fact in facts],
     }
+    from .question_receipt import review_findings
+
     answer, attempts = gates.review_attempts(reviewer, request)
+    findings = getattr(answer, "findings", None)
+    if findings is None:
+        findings = review_findings("S5", answer, request["検算"])
     items, questions = [], []
-    for i, issue in enumerate(answer["ありえない"], 1):
-        if any(
-            all(str(issue[k]).strip() == str(f[k]).strip() for k in ("行", "数字", "合わない相手"))
-            for f in facts
-        ):
-            items.append({**issue, "確かめ": "通った"})
+    for i, finding in enumerate(findings, 1):
+        issue, verdict = finding["指摘"], finding["確かめ"]
+        if verdict != "未":
+            items.append({**issue, "確かめ": verdict, "検算": finding["検算"]})
             continue
         q = question(
             f"S5-review-{i}",
@@ -1685,7 +1700,7 @@ def run_stage(
                     job, raw_pages[job["頁番号"]], local_sections, local_meanings,
                     grid_reach_mm=grid_reach_mm, min_side_mm=min_side_mm, column_proofs=local_proofs, beams=beams, answers=answers,
                 )
-                checked = _group_supports(drafts, beams, answers, judge)
+                checked = _group_supports(drafts, beams, answers, judge, map_questions=questions_pool.map)
                 ids = {q["番号"] for q in issues}
                 ids.update(q["番号"] for _, questions in checked for q in questions)
                 ids.update(f"Q-{draft['番号']}" for draft in drafts if f"Q-{draft['番号']}" in answers)
@@ -1707,9 +1722,10 @@ def run_stage(
                     support_rows.append(row)
                     questions.extend(issues)
 
-        collect(read(job) for job in jobs.values() if job["床の階"] == "基礎")
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            collect(pool.map(read, (job for job in jobs.values() if job["床の階"] != "基礎")))
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as questions_pool:
+            collect(read(job) for job in jobs.values() if job["床の階"] == "基礎")
+            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                collect(pool.map(read, (job for job in jobs.values() if job["床の階"] != "基礎")))
     carried, evidence, issues = _shelves(
         symbol_result.get("棚", ()) if shelves is None else shelves,
         support_rows,
@@ -1718,7 +1734,7 @@ def run_stage(
     )
     questions.extend(issues)
     if not upstream:
-        questions.extend(_recheck_q8(support_rows, seen, jobs, answers, foundation_members))
+        questions.extend(_recheck_q8(support_rows, seen, jobs, answers, foundation_members, judge))
         _foundation_chain(
             [*support_rows, *({**row, "値": dict(row["値"])} for row in foundation_members)], jobs, answers
         )

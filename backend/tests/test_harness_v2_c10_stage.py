@@ -520,3 +520,25 @@ def test_normal_review_repair_recalculates_only_records_that_depend_on_the_origi
     values = {r["番号"]: r["値"] for r in result["値の記録"]}
     assert values["beam"]["幅_mm"] == values["height"]["幅_mm"] == 200
     assert values["other"]["幅_mm"] == 410
+
+
+def test_saved_rows_are_normalized_before_reading_the_next_row(monkeypatch):
+    from collections import Counter
+
+    rows = [record("first"), record("second")]
+    original = s0_intake.complete_record
+    finished = []
+
+    def normalize(row):
+        finished.append(row["番号"])
+        return original(row)
+
+    def read():
+        yield rows[0]
+        assert finished == ["first"]
+        yield rows[1]
+
+    monkeypatch.setattr(s0_intake, "complete_record", normalize)
+    book, _, problems = s10_stage._source_records({"S4": {"records": read()}}, (), Counter())
+    assert list(book.values()) == rows
+    assert not problems

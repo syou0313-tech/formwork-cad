@@ -8,6 +8,7 @@ import re
 
 from . import gates, s0_intake, s2_levels, s2_zones, s3_stage, s4_stage, s6_stage, s8_gate, s8_handoff, s8_matching, s8_shelves
 from .pipeline_ai import review_material
+from .pipeline_stream import record_rows
 from .question_payload import Question
 
 OPEN = ("開いている", "直す待ち", "人の確認待ち")
@@ -48,7 +49,7 @@ def _review_material(request, previous, stage):
             group["表"] = list({**entries, **current}.values())
         material["前段の結果"] = previous
     rows = {row.get("番号", row.get("行")): row for row in request.get("表", ())}
-    columns = ("手", "対象", "結果", "部材の番号", "頼った値", "棚の記録", "参考の理由",
+    columns = ("手", "区分", "棟", "対象", "結果", "部材の番号", "頼った値", "棚の記録", "参考の理由",
                "最初の読み", "見直す観点", "効く候補", "未確定の内訳")
     for entry in material["表"]:
         original = rows.get(entry.get("番号", entry.get("行")), {})
@@ -65,6 +66,14 @@ def _review_material(request, previous, stage):
 def review_context(saved, stage):
     """前段の審査で保存した結果表と検算を、記録番号つきのままつなぐ。"""
     previous = saved.get("審査に渡した表") or {}
+    # 過去の保存形式には高さの出口の審査だけが集約されている。
+    if stage == "S7" and not previous.get("区分の審査を含む") and saved.get("質問の記録"):
+        from .pipeline import review_summary
+
+        receipts = {item["記録"]["番号"]: item for item in saved["質問の記録"]
+                    if item.get("指示文", {}).get("型") == "Q12"}
+        if receipts:
+            previous = review_summary(receipts)
     material = _review_material({
         "表": previous.get("表", ()), "検算": previous.get("検算", ()),
         "門の数": {**previous.get("門の数", {}), **saved.get("gate", {})},
@@ -1017,12 +1026,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     answers = answers or {}
     sources = (base, list_result, symbol_result, support_result, shape_result, height_result)
     upstream = dict(evidence_records or {})
-    supplied = [*prior_records]
-    for result in sources:
-        for key, entries in result.items():
-            if key != "questions" and isinstance(entries, (list, tuple)):
-                supplied.extend(r for r in entries if isinstance(r, dict) and all(k in r for k in ("番号", "段", "対象", "頼った値")))
-    available = _unique(supplied)
+    available = _unique(chain(prior_records, *(record_rows(result) for result in sources)))
     upstream.update(available)
     shelves = _shelf_inventory(chain(prior_records, (
         row for result in sources for key in ("records", "棚") for row in result.get(key, ())
@@ -1071,7 +1075,8 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         nested = _data(row).get("辺ごとの接する物")
         if nested and not row.get("辺ごとの接する物"):
             readings[number] = {**row, "辺ごとの接する物": nested}
-    compared = s8_shelves.compare_readings(readings.values(), source_records=available.values(), aliases=aliases)
+    compared = s8_shelves.compare_readings(readings.values(), source_records=available.values(),
+                                           aliases=aliases, open_questions=open_ids)
     for row in compared["review_rows"]:
         original = readings[row["値"]["元の記録"]]
         field = "面の照合先" if row["対象"] == "面の照合先が不明" else "照合の位置・手または面の番号"

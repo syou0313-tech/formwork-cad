@@ -508,7 +508,10 @@ def ask_q3(reader: Callable[[dict[str, Any]], Any] | None, request: dict[str, An
                      "見せる物": "丸の切り出しを広げた物と両隣の名前（前の答えは見せない）"}
         if wider:
             again_req["文字データ"] = [w["text"] for w in s0._words_in(list(words), wider)]
+        before_reread = len(tries)
         again, problem2 = one(again_req, "Q11")
+        for trial in tries[before_reread:]:
+            trial["切り出し_pt"] = wider
         result2, name2 = verdict(again, problem2)
         tries[-1]["検算"] = result2
         accepted = verify(again_req, again, result2) if verify and not problem2 else result2

@@ -228,6 +228,7 @@ async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=
             reread = await ask(replace(question.for_reread(original),
                                        checks={"review_facts": alternate_facts},
                                        depends=tuple(dict.fromkeys([*question.depends, *alternate_refs]))))
+            result.reread_question = reread.ai_question
             result.reread_record = reread.record
             result.record["読み直し"] = reread.record["番号"]
             result.record["読み直しの呼び出し"] = reread.record.get("今回の呼び出し", 0)
@@ -244,6 +245,11 @@ async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=
                 else:
                     finding["読み直しの記録"] = reread.record["番号"]
                     finding["読み直しの根拠"] = list(dict.fromkeys(alternate_refs))
+    result.record["依頼の番号"] = question.number
+    result.record["AI の問い"] = {"番号": result.ai_question["番号"]}
+    if result.reread_record and result.reread_question:
+        result.reread_record["依頼の番号"] = result.reread_record["番号"]
+        result.reread_record["AI の問い"] = {"番号": result.reread_question["番号"]}
     result.record["区分の対応"] = list(_by_category(quantities))
     result.record["決まり"] = list(dict.fromkeys([*result.record["決まり"], "D6", "D39", "D55"]))
     result.record["確認した不一致"] = [

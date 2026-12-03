@@ -59,7 +59,7 @@ def _bind_provider(out, mock, replay, roles):
         pipeline.save_json(path, source)
 
 
-def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None):
+def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None, **options):
     """Count actual stand-in invocations independently from persisted trial history."""
     human, roles = _read_answers(answers, pdf)
     _bind_provider(out, mock, replay, roles)
@@ -80,7 +80,7 @@ def measure_stage(stage, pdf, out, *, answers=None, mock="normal", replay=None):
 
     result = pipeline.run_stage(
         stage, pdf, None, out, answers=human, replay=replay,
-        transport=None if replay else transport,
+        transport=None if replay else transport, **options,
     )
     saved = pipeline.read_json(out / f"{stage}.json")
     questions = {

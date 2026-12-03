@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 
 from . import s2_levels
-from .s7_heights import ABSOLUTE, fields, finite
+from .s7_heights import ABSOLUTE, BOTTOM, TOP, fields, finite
 
 
 def scope(row, value=None):
@@ -93,3 +93,29 @@ def compare_shelf(shelf, reading):
                    "出どころが別か": distinct,
                    "行き先": "使う" if result == "一致" and reading["状態"] == "確定" else record.get("行き先", "未定")})
     return {**shelf, "仮置き": record}
+
+
+def compare_height_reference(original, measured):
+    """梁・柱・床で、同じ位置の同じ高さを独立した図から読み直した時だけ採用する。"""
+    shelf = original["仮置き"]
+    first = shelf.get("最初の読み")
+    value = fields(measured)
+    if not isinstance(first, dict) or not first.get("図") or first["図"] != value.get("図"):
+        return None
+    if scope(original, first) != scope(measured) or not scope(measured)[1]:
+        return None
+    before, after = original.get("根拠の位置") or {}, measured.get("根拠の位置") or {}
+    if (not before.get("頁") or not after.get("頁") or before["頁"] == after["頁"]
+            or not box(before.get("bbox_mm")) or box(before["bbox_mm"]) != box(after.get("bbox_mm"))):
+        return None
+    keys = (TOP, BOTTOM, "天端の床からの高さ_mm", "下端の床からの高さ_mm", "柱の高さ_mm",
+            "せい_mm", "段差_mm", "仕上げの高さ_1階基準_mm")
+    dimensions = {k: first[k] for k in keys if k in first}
+    if not dimensions or not all(finite(height) and finite(value.get(k)) and value[k] == height
+                                 for k, height in dimensions.items()):
+        return None
+    return {**original, "仮置き": {
+        **shelf, "使う段の手": measured["手"], "出どころが別か": True,
+        "後の読み": {"記録番号": measured["番号"], "照合": "一致", **dimensions},
+        "行き先": "数量に使った（高さの元の手で別図の寸法を照合）", "使用先の記録": [measured["番号"]],
+    }}
