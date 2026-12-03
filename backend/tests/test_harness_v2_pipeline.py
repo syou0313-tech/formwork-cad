@@ -422,13 +422,15 @@ def test_review_carries_numeric_results_and_checks_without_raw_records():
 
 
 def test_joinery_q5_can_read_a_known_but_unreadable_cell():
-    from src.services.harness_v2 import s0_intake, s6_details
+    from src.services.harness_v2 import ai_roles, s0_intake, s6_details
 
     raw = s0_intake.PageRaw(1, (100, 100))
     seen = []
 
     async def answer(q, attempt, image, system, user, **kwargs):
         seen.append(q.shown)
+        assert ai_roles._read("Q5-transcription.md") in user
+        assert ai_roles.spec("Q5")["prompt"].splitlines()[-1] not in user
         return {"success": True, "幅": None, "せい": None, "見えた文字": "1200", "根拠": "升目"}
 
     with bridge(answer) as ai:
