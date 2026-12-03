@@ -23,6 +23,7 @@ from src.core.error_handlers import (
     validation_exception_handler,
 )
 
+from src.api import reading_v2_pilot
 from src.api import (
     admin,
     ai_agent_api,
@@ -181,6 +182,7 @@ app.include_router(snapshots.router, prefix="/api", tags=["Snapshots"])
 app.include_router(spatial_calc.router, prefix="/api/spatial-calc", tags=["Spatial Calculation"])
 app.include_router(master_data.router, prefix="/api", tags=["Master Data"])
 app.include_router(import_routes.router, prefix="/api", tags=["Import"])
+app.include_router(reading_v2_pilot.router, prefix="/api", tags=["Development"])
 
 # 積算準備チェックリスト（WS-F・2026-07-31: 足りない物を人間に促す）
 from src.api import readiness

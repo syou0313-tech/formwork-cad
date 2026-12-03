@@ -186,6 +186,57 @@ export const drawingsApi = {
     },
 };
 
+export type ReadingV2Answer = {
+    revision: number;
+    action: 'confirm' | 'unknown' | 'correct';
+    reason?: string;
+    width_mm?: number;
+    depth_mm?: number;
+    height_mm?: number;
+};
+
+type ReadingV2Job = { task_id: string; status: string; message?: string; stalled?: boolean };
+type ReadingV2Column = {
+    状態: '仮' | '確定' | '不明';
+    対象: string;
+    理由: string;
+    値: { 断面_mm: [number | null, number | null]; 高さ_mm: number | null };
+};
+export type ReadingV2Status = {
+    reading: ReadingV2Job | null;
+    pilot: {
+        revision: number;
+        drawing_id: string;
+        page: number;
+        sha256: string;
+        filename: string;
+        source: ReadingV2Column;
+        evidence: { 値: string };
+        history: Array<{ action: ReadingV2Answer['action']; at: string; reason: string; source: ReadingV2Column }>;
+    } | null;
+    calculation?: ReadingV2Job | null;
+    quantity?: { 理由: string; 値: { '㎡': number | null; 'm³': number | null; 計算の根拠: string[] } } | null;
+    can_submit?: boolean;
+};
+
+const readingV2Path = (id: string) => `/api/projects/${id}/reading-v2-pilot`;
+
+export const readingV2Api = {
+    state: async (id: string) =>
+        (await api.get<ReadingV2Status>(readingV2Path(id), { timeout: 10000 })).data,
+    start: async (id: string, drawingId: string, floorId: string) => (
+        await api.post<ReadingV2Job>(`${readingV2Path(id)}/start`, { drawing_id: drawingId, floor_id: floorId })
+    ).data,
+    answer: async (id: string, answer: ReadingV2Answer) =>
+        (await api.post(`${readingV2Path(id)}/answer`, answer)).data,
+    calculate: async (id: string, revision: number) =>
+        (await api.post(`${readingV2Path(id)}/calculate`, { revision })).data,
+    download: async (id: string, revision: number, edition: 'draft' | 'submission', format: 'xlsx' | 'pdf') =>
+        (await api.get<Blob>(`${readingV2Path(id)}/report/${edition}/${format}`, {
+            params: { revision }, responseType: 'blob',
+        })).data,
+};
+
 // S7: 寸法オラクル照合（CAD文字要素と入力スパンの突合・ステートレス）
 export const dimensionOracleApi = {
     check: async (projectId: string, file: File) => {

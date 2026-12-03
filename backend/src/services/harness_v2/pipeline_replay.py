@@ -55,6 +55,15 @@ def _merge_figure_records(old, new, touched):
     return old
 
 
+def _without_records(value, removed):
+    if isinstance(value, dict):
+        return {key: _without_records(item, removed) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_records(item, removed) for item in value
+                if not (isinstance(item, dict) and "値" in item and item.get("番号") in removed)]
+    return value
+
+
 def reread_dependents(before, changes, affected, run):
     """再読で採った入力を渡し、中間値が実際に計算できた場合だけ返す。"""
     remaining = set(affected)
@@ -117,7 +126,8 @@ def apply_question(before, plan, question, response, book, run, adapt, figures_f
     roots = set(value["差し替える記録"])
     scope = roots | set(value["流し直す順"])
     figures = {n for root in roots for n in figures_for(book[root])} if figures_for else set()
-    publish = bool(figures and any(root.endswith("-foundation") for root in roots))
+    publish = bool(figures)
+    foundation = any(root.endswith("-foundation") for root in roots)
     origins = defaultdict(dict)
     for item in question.get("項目", [question]):
         stage = item["段"]
@@ -147,12 +157,17 @@ def apply_question(before, plan, question, response, book, run, adapt, figures_f
                 return None
             computed = {row["番号"]: row for row in [*result["records"], *result.get("差し替えた記録", ())]}
             if publish:
+                dependencies = scope if foundation else dependent_ids(computed, scope)
                 scoped_new = {n for n, row in computed.items()
-                              if n not in original and figures_for(row) and figures_for(row) <= figures}
+                              if n not in original and (foundation or n in dependencies)
+                              and figures_for(row) and figures_for(row) <= figures}
                 missing = to_check - computed.keys()
                 if any(n in roots or not figures_for(original[n]) or figures_for(original[n]) - figures for n in missing):
                     return None
                 removed.update(missing)
+                for number in missing:
+                    overrides.pop(number, None)
+                    changes.pop(number, None)
                 scope.update(scoped_new)
                 to_check -= missing
                 if scoped_new:
@@ -169,6 +184,8 @@ def apply_question(before, plan, question, response, book, run, adapt, figures_f
             overrides.update(updates)
             if publish:
                 active = _merge_figure_records(active, result, updates.keys() | removed)
+                if removed:
+                    active = _without_records(active, removed)
             active = overlay(active, overrides)
             if stage == "S2":
                 active = _publish_foundation(active, overrides)

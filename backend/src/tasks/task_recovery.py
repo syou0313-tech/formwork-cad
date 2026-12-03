@@ -231,6 +231,8 @@ def _hard_limit(name):
         ("ai-import-batch-", settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60),
         ("ai-classify-", settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60),
         ("watch-words-", 3600),
+        ("reading-v2-pilot-", 120),
+        ("reading-v2-pilot-calc-", 120),
     )
     for prefix, seconds in prefixes:
         if name.startswith(prefix):

@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import mmap
@@ -15,13 +16,6 @@ from src.services.harness_v2 import gates, pipeline, s8_stage, s9_review, s11_st
 from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI
 from src.services.harness_v2.s11_reports import AMOUNT_COLUMNS, amount_totals
 
-FIELDS = {
-    "S5": s8_stage.MEMBER_KEYS,
-    "S6": s8_stage.MEMBER_KEYS,
-    "S7": ("梁の高さ", "柱の高さ", "床の高さ"),
-    "S8": ("部材の突き合わせ", "帳票の付録"),
-    "S9": ("帳票の検算", "帳票の付録", "帳票の段別測定"),
-}
 SAVED_STAGE_DEFAULTS = {"S7": "/tmp/formwork-c7", "S8": "/tmp/formwork-c8", "S9": "/tmp/formwork-c9"}
 
 
@@ -37,9 +31,11 @@ def _reader():
     return module
 
 
-def _saved_records(raw, start, reader, stage):
+def _saved_records(raw, start, reader, stage, locations=None):
     for a, b in reader._array_items(raw, start):
         row = reader._decode(raw, a, b)
+        if locations is not None:
+            locations[row["番号"]] = stage, raw, a, b
         if (
             row.get("状態") == "手拾い"
             or row.get("手") == f"{stage[1:]}-門"
@@ -57,20 +53,27 @@ def _comparison_record(row):
     )
 
 
-def saved_inputs(args, reader):
+def _stage_path(args, stage):
+    override = {"S7": args.height, "S8": args.matching, "S9": args.checks}.get(stage)
+    path = (override or args.input) / args.棟 / f"{stage}.json"
+    if override is None and stage in SAVED_STAGE_DEFAULTS and not path.is_file():
+        path = Path(SAVED_STAGE_DEFAULTS[stage]) / args.棟 / path.name
+    return path
+
+
+def saved_inputs(args, reader, *, open_files=None, locations=None):
     before, reviews, fingerprint = {}, {}, None
     for n in range(10):
         stage = f"S{n}"
-        override = {"S7": args.height, "S8": args.matching, "S9": args.checks}.get(stage)
-        path = (override or args.input) / args.棟 / f"{stage}.json"
-        if override is None and stage in SAVED_STAGE_DEFAULTS and not path.is_file():
-            path = Path(SAVED_STAGE_DEFAULTS[stage]) / args.棟 / path.name
-        fields = {*FIELDS.get(stage, ()), "原本の指紋", "gate", "帳票の段別測定",
+        path = _stage_path(args, stage)
+        fields = {*reader.REPORT_CANDIDATE_FIELDS.get(stage, ()), "原本の指紋", "gate", "帳票の段別測定",
                   "帳票の読み直し資料", "審査に渡した表"}
-        with (
-            path.open("rb") as stream,
-            mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as raw,
-        ):
+        if stage in ("S8", "S9"):
+            fields.add("帳票の付録")
+        with ExitStack() as stage_files:
+            files = open_files if open_files is not None else stage_files
+            stream = files.enter_context(path.open("rb"))
+            raw = files.enter_context(mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ))
             entries = list(reader._object_items(raw, reader.WHITE.match(raw).end()))
             saved = {
                 key: reader._decode(raw, start, end)
@@ -78,7 +81,7 @@ def saved_inputs(args, reader):
                 if key in fields
             }
             if record_start := next((a for key, a, _ in entries if key == "records"), None):
-                saved["records"] = list(_saved_records(raw, record_start, reader, stage))
+                saved["records"] = list(_saved_records(raw, record_start, reader, stage, locations))
         current = saved.pop("原本の指紋", None)
         if not current or (fingerprint is not None and fingerprint != current):
             raise ValueError(f"{stage} の原本の指紋が前の段と一致しません")
@@ -88,25 +91,55 @@ def saved_inputs(args, reader):
     return before, reviews, fingerprint
 
 
-def _candidate_numbers(before):
-    selected = {
-        item["番号"]
-        for stage, keys in FIELDS.items()
-        for key in keys
-        if key not in ("帳票の付録", "帳票の段別測定")
-        for item in before[stage].get(key, ())
-        if item.get("番号")
-    }
-    selected.update(
-        item["値"]["部材の番号"]
-        for item in before["S8"].get("部材の突き合わせ", ())
-        if item.get("値") and item["値"].get("部材の番号")
-    )
-    return selected
+def restore_dependencies(args, before, question, reader, locations=None):
+    """番号の依存閉包を追い、第10段に写されていない原記録も読み戻す。"""
+    if locations is None:
+        with ExitStack() as files:
+            locations = {}
+            saved_inputs(args, reader, open_files=files, locations=locations)
+            restore_dependencies(args, before, question, reader, locations)
+        return
+    records = {r["番号"]: r for stage in before.values() for r in stage.get("records", ())}
+    records.update((r["番号"], r) for r in question["値の記録"])
+    for stage, fields in reader.REPORT_CANDIDATE_FIELDS.items():
+        for field in fields:
+            records.update((r["番号"], r) for r in before.get(stage, {}).get(field, ()) if "番号" in r)
+    pending = list(records)
+    seen = set(question.get("除いた記録", ()))
+    while pending:
+        number = pending.pop()
+        if number in seen:
+            continue
+        seen.add(number)
+        record = records.get(number)
+        if record is None and number in locations:
+            stage, raw, start, end = locations[number]
+            record = reader._decode(raw, start, end)
+            before[stage].setdefault("records", []).append(record)
+        if record is not None:
+            pending.extend(record.get("頼った値", ()))
+            if isinstance(value := record.get("値"), dict):
+                for key in ("接続部材の記録", "開口の根拠", "開口の記録"):
+                    pending.extend(value.get(key) or ())
+            if replacement := record.get("差し替え先"):
+                pending.append(replacement)
+
+
+def compare_amounts(result, expected):
+    """合成試験の独立値などを数量行と比べ、記録の形の検査とは別に集計する。"""
+    rows = {row["値"]["部材の記録"]: row["値"] for row in result["数量"]}
+    counts = {"一致": 0, "不一致": 0, "未計算": 0, "照合対象": 0}
+    for number, values in expected.items():
+        for unit, amount in values.items():
+            actual = rows.get(number, {}).get(unit)
+            status = "未計算" if actual is None else "一致" if actual == amount else "不一致"
+            counts[status] += 1
+            counts["照合対象"] += 1
+    return counts
 
 
 def saved_questions(path, fingerprint, selected, reader):
-    fields = ("帳票の付録", "帳票の段別測定", "人の答え", "原本の指紋", "gate", "審査に渡した表",
+    fields = ("帳票の付録", "帳票の段別測定", "人の答え", "答えの記録", "原本の指紋", "gate", "審査に渡した表",
               "数量への記録の番号", "除いた記録", "追加の引き渡し", "棚")
     with (
         path.open("rb") as stream,
@@ -124,48 +157,23 @@ def saved_questions(path, fingerprint, selected, reader):
         }
         if not fingerprint or fingerprint != saved.pop("原本の指紋", None):
             raise ValueError("S10 の原本の指紋が前の段と一致しません")
-        rows, locations, links = {}, {}, {}
-        for start, end in reader._array_items(raw, indices["値の記録"][0]):
-            row = reader._decode(raw, start, end)
-            number = row["番号"]
-            locations[number] = start, end
-            if target := row.get("差し替え先"):
-                links[number] = target
-            if number in selected or row.get("状態") == "手拾い":
-                rows[number] = row
-            elif row.get("状態") == "仮":
-                rows[number] = {
-                    key: row[key] for key in ("番号", "段", "手", "状態", "対象", "理由", "頼った値",
-                                              "根拠の位置", "差し替え先", "仮置き") if key in row
-                }
-                value = row.get("値")
-                rows[number]["値"] = ({"行き先": value["行き先"]}
-                                       if isinstance(value, dict) and "行き先" in value else {})
-        seen = set()
-        additions = {n for columns in saved.get("追加の引き渡し", {}).values() for values in columns.values()
-                     for n in values}
-        pending = list(selected | additions | {n for n, row in rows.items() if row["状態"] == "手拾い"})
-        while pending:
-            number = pending.pop()
-            if number in seen or number not in locations:
-                continue
-            seen.add(number)
-            if number in links:
-                pending.append(links[number])
-            rows[number] = reader._decode(raw, *locations[number])
-            pending.extend(rows[number].get("頼った値", ()))
-            value = rows[number].get("値")
-            if isinstance(value, dict):
-                pending.extend(value.get("接続部材の記録") or ())
-        saved["値の記録"] = list(rows.values())
+        def decode(location):
+            return reader._decode(raw, *location)
+
+        entries = ((location, decode(location))
+                   for location in reader._array_items(raw, indices["値の記録"][0]))
+        saved["値の記録"] = reader.report_quantity_records(entries, selected, saved, decode)
         questions = []
+        manual_questions = {row.get("問いの番号") for row in saved["値の記録"] if row.get("状態") == "手拾い"}
         for start, end in reader._array_items(raw, indices["questions"][0]):
             group = reader._decode(raw, start, end)
-            # 項目の原文・画像は S10 に残る。S11 は門で数える状態と元番号を読む。
+            # 門で数える欄と、手拾いで照合する問いの対象・回答を読む。
             if group.get("項目"):
                 group["項目"] = [
-                    {key: q[key] for key in ("番号", "状態") if key in q}
-                    for q in group["項目"]
+                    {key: q[key] for key in (
+                        ("番号", "状態", "入力の型", "対象の記録", "答え")
+                        if q["番号"] in manual_questions else ("番号", "状態")
+                    ) if key in q} for q in group["項目"]
                 ]
             questions.append(group)
         saved["questions"] = questions
@@ -243,7 +251,12 @@ def verify(result, receipts, out, before, question):
                 )
         assert measure["帳票の発行行"] == len(result["帳票"]["社内向け"]["明細"])
     else:
-        assert result["gate"]["門"] == gates.STOP and measure["帳票の発行行"] == 0
+        gate = result["gate"]
+        assert gate["門"] == gates.STOP or (
+            gate["門"] == gates.PROVISIONAL and gate["帳票の保留"]["未回答の問い"]
+            and all(equal is None for equal in gate["帳票の単位別の一致"].values())
+        )
+        assert measure["帳票の発行行"] == 0
         assert not any(out.glob("S11-*.xlsx")) and not any(out.glob("S11-*.pdf"))
     return delivered, page_counts
 
@@ -263,13 +276,11 @@ def main():
         parser.error(f"人への質問の保存記録がありません: {question_path}")
     os.umask(0o077)
     reader = _reader()
-    before, _, fingerprint = saved_inputs(args, reader)
-    question = saved_questions(
-        question_path,
-        fingerprint,
-        _candidate_numbers(before),
-        reader,
-    )
+    with ExitStack() as files:
+        locations = {}
+        before, _, fingerprint = saved_inputs(args, reader, open_files=files, locations=locations)
+        question = saved_questions(question_path, fingerprint, reader.report_candidates(before), reader)
+        restore_dependencies(args, before, question, reader, locations)
     out = args.output / args.棟
     out.mkdir(parents=True, exist_ok=True)
     with PipelineAI(MockAnswers(), None, {}) as ai:
@@ -278,9 +289,14 @@ def main():
     calls, page_counts = verify(result, receipts, out, before, question)
     measure = {
         **result["測定"],
+        "出力の形": "確認済み",
+        "独立値との数量照合": "未測定",
         "答える相手": "代役:normal",
         "代役へ渡った回数": {"Q12": calls},
         "確認用PDFの頁数": page_counts,
+        "手拾いの未回答": result["gate"].get("帳票の保留", {}).get("未回答の問い", {}),
+        "帳票の合計照合": result["gate"]["帳票の単位別の一致"],
+        "上流がずれる原因": result["gate"]["上流がずれる原因"],
     }
     result.update(
         {

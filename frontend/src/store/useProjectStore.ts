@@ -149,6 +149,7 @@ export interface Project {
     description?: string;
     floors: Floor[];
     settings?: Record<string, unknown>;
+    reading_v2_pilot?: boolean;
     // 要再計算（2026-08-03 段階4-6）。null/未定義なら保存値と入力が一致している。
     // 判定はサーバが持つ（画面で合計を比べて判断しない＝物差しを2本にしない）
     calculation_stale_at?: string | null;
@@ -396,6 +397,7 @@ export interface MemberHistoryEntry {
 }
 
 export interface ActiveImportTask {
+    readingV2Pilot?: boolean;
     taskId: string;
     projectId: string;
     floorId: string | null;

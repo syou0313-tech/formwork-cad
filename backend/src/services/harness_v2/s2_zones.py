@@ -510,6 +510,10 @@ def drawn_spans(figure, place):
     return spans
 
 
+def selected_scope_requires_placement(zone: dict[str, Any]) -> bool:
+    return bool(zone["境"]) and not set(zone["拾う工区"]).issuperset(zone["工区"])
+
+
 def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels: dict[str, str] | None = None) -> dict[str, Any]:
     """2-9（図）。図ごとに 範囲内／範囲外（印・読まない）／分からない（位置の決まっていない図・外さない）／工区待ち。
     戻り値 {figures: {番号: 結果}, records, summary}"""
@@ -517,16 +521,27 @@ def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels:
     out: dict[str, dict[str, Any]] = {}
     records: list[dict[str, Any]] = []
     summary = {"図": 0, "範囲内": 0, "範囲外": 0, "範囲外の印": 0, "分からない": 0, "工区待ち": 0}
+    confirmed = zone is not None and zone.get("状態") == "確定"
+    uses_placement = confirmed and selected_scope_requires_placement(zone)
+    placements = {r["番号"]: r["値"] for r in overlaid.get("records", ())
+                  if r["番号"].endswith("-place") and r["状態"] == "確定" and r["値"].get("結果") == "重ねた"
+                  } if uses_placement else {}
     for number, place in (overlaid.get("figures") or {}).items():
         summary["図"] += 1
         label = labels.get(number) or f"図 {number}"
-        if not zone or zone.get("状態") != "確定":
+        depends = ["S2-zone"] if confirmed else []
+        placement_number = f"{number}-place"
+        if not confirmed:
             res = {"結果": "工区待ち", "理由": "2-7 の工区の確かめを待つ（D9・D20）", "問い": CONFIRM_NUMBER}
-        elif not zone["境"] or set(zone["拾う工区"]) >= set(zone["工区"]):
+        elif not uses_placement:
             res = {"結果": "範囲内", "理由": "拾う工区が建物の全部" if zone["境"] else f"工区は 1 つ（{WHOLE}）"}
         elif place.get("結果") != "重ねた":
             res = {"結果": "分からない", "理由": f"図の位置が決まっていない（2-5 の結果 {place.get('結果')}）。外さずに読む"}
+        elif placement_number not in placements:
+            res = {"結果": "分からない", "理由": "判定に使う建物座標の記録が無い。図の範囲を確かめる"}
         else:
+            depends.append(placement_number)
+            spans = placements[placement_number].get("描画の範囲_mm", {})
             touched: set[str] = set()
             unknown = False
             for name in zone["工区"]:
@@ -534,7 +549,7 @@ def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels:
                 for b in zone["境"]:
                     if name not in b["両側"]:
                         continue
-                    span = (place.get("描画の範囲_mm") or {}).get(b["軸"])
+                    span = spans.get(b["軸"])
                     if span is None or b["位置_mm"] is None:
                         unknown = True
                         break
@@ -567,5 +582,5 @@ def figure_ranges(overlaid: dict[str, Any], zone: dict[str, Any] | None, labels:
         state = {"範囲内": "確定", "範囲外": "確定"}.get(res["結果"], "不明")
         records.append(grid.record(f"{number}-zone", f"{label}の工区の範囲", res, state, "線+文字", ["D4", "D9", "D16"],
                                    res["理由"], None, check="通った" if state == "確定" else "未",
-                                   depends=["S2-zone", f"{number}-place"], question=res.get("問い")))
+                                   depends=depends, question=res.get("問い")))
     return {"figures": out, "records": records, "summary": summary}

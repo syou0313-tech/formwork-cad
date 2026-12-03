@@ -1461,7 +1461,7 @@ def _wall_openings(ledger, marks, walls, *, opening_limit_mm2, answers=None, num
             for edge in edges:
                 edge["座標"] = "壁に沿った距離と、階の床からの高さ_mm"
                 edge["接する物"] = wall["番号"]
-            output.update(measurement)
+            output.update({**measurement, "幅_mm": width, "高さ_mm": height})
             if rails := wall_value.get("線の端_mm"):
                 output["bbox_mm"] = geometry.planar.box_of([
                     LineString(rail).interpolate(distance).coords[0]
@@ -1584,19 +1584,38 @@ def _net_openings(owners, openings, key, gross, net):
             for candidate in value.get("候補の壁", ()):
                 by_owner[candidate].append(opening)
     for owner in owners:
-        if owner["値"].get(gross) is None:
+        value = owner["値"]
+        if value.get(gross) is None:
             continue
         candidates = by_owner[owner["番号"]]
         valid = [opening for opening in candidates if opening["状態"] == "確定"]
         deduction = sum(opening["値"]["控除する面積_mm2"] for opening in valid)
-        quantity = owner["値"][gross]
+        quantity = value[gross]
+        value.pop("開口_mm", None)
+        value.pop("開口の根拠", None)
         if len(valid) == len(candidates) and deduction <= quantity:
-            owner["値"].update({"開口の控除_mm2": deduction, net: quantity - deduction})
+            value.update({"開口の控除_mm2": deduction, net: quantity - deduction})
+            sizes = [_opening_size(opening["値"], key) for opening in valid]
+            if all(size is not None for size in sizes):
+                value["開口_mm"] = sizes
+                value["開口の根拠"] = [owner["番号"], *(entry["番号"] for entry in valid)]
         else:
-            owner["値"].update({"開口の控除候補_mm2": deduction, net: None})
+            value.update({"開口の控除候補_mm2": deduction, net: None})
             owner.update({"状態": "仮", "確かめ": "未", "理由": "開口が未確認か、開口面積が外形を超える"})
         # The openings already refer to the body. Keep the quantification links separate from the shape graph.
         owner["値"]["開口の記録"] = [opening["番号"] for opening in candidates]
+
+
+def _opening_size(value, key):
+    if key == "壁":
+        width, height = value.get("幅_mm"), value.get("高さ_mm")
+    else:
+        polygon = geometry.polygon_of(value.get("外周_mm"))
+        if polygon is None or not polygon.equals(polygon.envelope):
+            return None
+        x0, y0, x1, y1 = polygon.bounds
+        width, height = x1 - x0, y1 - y0
+    return [width, height] if all(tables._positive_number(n) for n in (width, height)) else None
 
 
 def manual_proof(step, location, routes, response):
@@ -1786,7 +1805,8 @@ def _contact_inventory(rows, allowed):
         value["辺の一覧を確認"] = bool(
             complete and row["状態"] == "確定"
             and geometry.polygon_of(value.get("外周_mm")) is not None
-            and not value.get("穴_mm") and not value.get("開口の記録")
+            and not value.get("穴_mm")
+            and (not value.get("開口の記録") or "開口_mm" in value)
         )
         contacts = {edge["接する物"] for edge in row["辺ごとの接する物"]} if checked else set()
         if checked and value["辺の一覧を確認"] and "地盤" not in contacts:

@@ -211,6 +211,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         （2D/3D 切替・官公庁様式・ログアウト）は「その他」へ畳む。
                         **機能は1つも削っていない**（誤操作ガードも不変） */}
 
+                    {currentProject?.reading_v2_pilot && (
+                        <button type="button" onClick={openQuestionList}
+                            className="rounded border border-sky-500 px-3 py-1.5 text-xs text-sky-200 hover:bg-sky-900">
+                            開発用の確認事項
+                        </button>
+                    )}
                     <button onClick={onCalculateClick} disabled={!currentProject || isCalculating}
                         title={isCalculating
                             ? '積算を実行中です'

@@ -262,6 +262,23 @@ def _utc_time(value):
     return None
 
 
+def issued_notice_times(previous, opened_at=None):
+    issued, renewed = {}, set()
+    for number, value in previous.get("問いの発行時刻", {}).items():
+        try:
+            time = _utc_time(datetime.fromisoformat(value))
+        except (TypeError, ValueError):
+            continue
+        if time is not None:
+            issued[number] = time
+    for number, value in (opened_at or {}).items():
+        if (time := _utc_time(value)) is not None:
+            if number in issued and time != issued[number]:
+                renewed.add(number)
+            issued[number] = time
+    return issued, renewed
+
+
 def waiting_status(item, *, opened_at, now, remind_after, escalate_after):
     """10-3。発行からの累積時間で判定する。時刻はタイムゾーン付き、設定は時間差。"""
     if (not isinstance(remind_after, timedelta) or not isinstance(escalate_after, timedelta)

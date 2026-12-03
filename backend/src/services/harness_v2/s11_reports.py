@@ -34,6 +34,7 @@ DETAIL_COLUMNS = ("name", "type", "floor_name", "formwork_area", "concrete_volum
 AMOUNT_COLUMNS = dict(zip(UNITS, DETAIL_COLUMNS[-2:]))
 PDF_LABELS = ("名称", "型", "階", "面積 (m²)", "体積 (m³)")
 PDF_TABLE_ROWS = 256
+PDF_REFERENCE_LINES = 24
 KNOWN_TYPES = (
     "独立基礎",
     "布基礎",
@@ -240,6 +241,7 @@ def _excel(model):
     cols = (*DETAIL_COLUMNS, *(("状態", "図番") if "仮" in model else ()))
     details = [{key: row[key] for key in cols} for row in model["明細"]]
     banner = model["表紙"]["頁上の印"]
+    page_header = banner or model["表紙"].get("開発時の注記")
     totals = model["合計"]
     workbook = load_workbook(
         ExportService.export_excel(
@@ -292,8 +294,8 @@ def _excel(model):
             for cell in cells:
                 cell.alignment = Alignment(vertical="top", wrap_text=True)
     for sheet in workbook.worksheets:
-        if banner:
-            sheet.oddHeader.center.text = banner
+        if page_header:
+            sheet.oddHeader.center.text = page_header
         sheet.print_title_rows = "1:1"
         for cells in sheet.iter_rows():
             for cell in cells:
@@ -302,6 +304,24 @@ def _excel(model):
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def _pdf_provisional_rows(rows, reference_width, font_size):
+    # 参照が多い行を少しずつ継続行に載せ、段落全体の改頁ごとの折り直しを避ける。
+    limit = max(1, int((reference_width - 12) / font_size)) * PDF_REFERENCE_LINES
+    for *fields, references in rows:
+        if len(references) <= limit:
+            yield [*fields, references]
+            continue
+        fragment = ""
+        for index, number in enumerate(references.split("、")):
+            token = f"、{number}" if index else number
+            if fragment and len(fragment) + len(token) > limit:
+                yield [*fields, fragment]
+                fields = [""] * len(fields)
+                fragment = ""
+            fragment += token
+        yield [*fields, fragment]
 
 
 def _pdf(model):
@@ -346,7 +366,7 @@ def _pdf(model):
     )
 
     def headers(canvas, doc):
-        if banner := model["表紙"]["頁上の印"]:
+        if banner := model["表紙"]["頁上の印"] or model["表紙"].get("開発時の注記"):
             canvas.setFont(font, 10)
             canvas.drawString(doc.leftMargin, A4[1] - 35, banner)
 
@@ -372,6 +392,9 @@ def _pdf(model):
     widths = (106, 66, 68, 67, 67, 49, 70) if internal else (119, 78, 90, 100, 106)
     flow.extend(tables(columns, rows, widths))
     for title, columns, rows in _appendices(model):
+        widths = [493 / len(columns)] * len(columns)
+        if title == "仮":
+            rows = list(_pdf_provisional_rows(rows, widths[-1], cell_style.fontSize))
         if title == "手拾い":
             for proof, row in zip(model["手拾い"], rows):
                 if crop := _proof_image(proof):
@@ -380,7 +403,7 @@ def _pdf(model):
                         PdfImage(crop, width=66, height=54, kind="proportional"),
                     ]
         flow.extend((PageBreak(), paragraph(title, heading_style)))
-        flow.extend(tables(columns, rows, [493 / len(columns)] * len(columns)))
+        flow.extend(tables(columns, rows, widths))
     layout.build(flow, onFirstPage=headers, onLaterPages=headers)
     return buffer.getvalue()
 

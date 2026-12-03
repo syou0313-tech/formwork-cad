@@ -17,6 +17,7 @@ import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { questionListApi, type QuestionList, type QuestionRow } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { ReadingV2Confirmation } from './ReadingV2Confirmation';
 import {
     FILTER_LABELS, OPEN_LABELS, STATE_LABELS, WHERE_LABELS, amountText, groupByStage, isDirect, isOpen,
     type QuestionFilter,
@@ -39,6 +40,7 @@ const STATE_CLASS: Record<QuestionRow['state'], string> = {
 
 function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; onRunCalculation?: () => void }) {
     const setOpen = useProjectStore(s => s.setQuestionListOpen);
+    const readingV2Pilot = useProjectStore(s => s.currentProject?.reading_v2_pilot);
     const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const setWatchOpen = useProjectStore(s => s.setWatchOpen);
     const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
@@ -47,8 +49,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState<QuestionFilter>('open');
-    const mounted = useRef(true);
-    useEffect(() => () => { mounted.current = false; }, []);
+    const requestSequence = useRef(0);
     const close = useCallback(() => setOpen(false), [setOpen]);
     useEscapeToClose(close, true);
     const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -56,17 +57,21 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     const titleId = useId();
 
     const load = useCallback(async () => {
+        const request = ++requestSequence.current;
         setLoading(true);
         try {
             const result = await questionListApi.get(projectId);
-            if (mounted.current) { setData(result); setError(null); }
+            if (request === requestSequence.current) { setData(result); setError(null); }
         } catch (e) {
-            if (mounted.current) setError(formatApiError(e, '質問の一覧を読めませんでした'));
+            if (request === requestSequence.current) setError(formatApiError(e, '質問の一覧を読めませんでした'));
         } finally {
-            if (mounted.current) setLoading(false);
+            if (request === requestSequence.current) setLoading(false);
         }
     }, [projectId]);
-    useEffect(() => { void load(); }, [load]);
+    useEffect(() => {
+        void load();
+        return () => { requestSequence.current += 1; };
+    }, [load]);
 
     const groups = useMemo(
         () => (data ? groupByStage(data.stages, data.questions, filter) : []), [data, filter]);
@@ -99,7 +104,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                         <h2 id={titleId} className="text-base font-bold">質問の一覧（聞く順）</h2>
                         <p className="mt-0.5 leading-relaxed text-gray-300">
                             建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票 の順に、
-                            今ある確かめの結果を並べています。答えは各行の画面で入れます（この一覧は読むだけです）。
+                            今ある確かめの結果を並べています。答えは各行の案内から入力できます。
                         </p>
                     </div>
                     <button type="button" onClick={() => void load()} disabled={loading}
@@ -143,6 +148,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                     </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+                    {readingV2Pilot && <ReadingV2Confirmation projectId={projectId} />}
                     {loading && !data && <p className="text-gray-400">読み込み中…（大きな案件では数秒かかります）</p>}
                     {error && <p role="alert" className="text-red-300">{error}</p>}
                     {groups.map(group => (

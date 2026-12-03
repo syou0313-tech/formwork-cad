@@ -6,7 +6,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
-from read_saved_stage import read_fields
+from read_saved_stage import REPORT_CANDIDATE_FIELDS, compact_report_records, read_fields
 
 from src.services.harness_v2 import pipeline, s10_stage
 from src.services.harness_v2.pipeline_ai import MockAnswers, PipelineAI, review_material
@@ -17,9 +17,20 @@ def report_handoff(result):
     fields = ("原本の指紋", "gate", "値の記録", "人の答え", "数量への記録の番号", "除いた記録",
               "帳票の付録", "帳票の段別測定", "審査に渡した表", "棚", "追加の引き渡し")
     output = {key: result[key] for key in fields if key in result}
+    manual = {row["番号"] for row in result["値の記録"] if row.get("状態") == "手拾い"}
+    output["答えの記録"] = {}
+    for number, receipt in result.get("答えの記録", {}).items():
+        changed = manual.intersection(receipt.get("差し替えた値", {}))
+        if changed:
+            output["答えの記録"][number] = {
+                **{key: receipt[key] for key in ("元の問いの番号", "閉じた問い", "答え", "計画の記録") if key in receipt},
+                "差し替えた値": {n: receipt["差し替えた値"][n] for n in sorted(changed)},
+            }
     visible = ("番号", "状態", "頁", "理由", "対象", "入力の型", "答え", "件数")
     def compact(question):
         row = {key: question[key] for key in visible if key in question}
+        if question.get("入力の型") == "I7" and "対象の記録" in question:
+            row["対象の記録"] = question["対象の記録"]
         if items := question.get("項目"):
             row["項目"] = [compact(item) for item in items]
         return row
@@ -27,12 +38,14 @@ def report_handoff(result):
     return output
 
 
-def load_stage(directory, stage):
+def load_stage(directory, stage, *, compact_for_s11=False):
     keys = ("records", "questions", "棚", *s10_stage.VALUE_KEYS.get(stage, ()), *s10_stage.EVIDENCE_KEYS.get(stage, ()))
     if stage in ("S8", "S9"):
         keys += ("差し替えた記録",)
     if stage == "S9":
         keys += ("帳票の付録", "帳票の段別測定")
+    if compact_for_s11:
+        keys += REPORT_CANDIDATE_FIELDS.get(stage, ())
     saved = read_fields(
         directory / f"{stage}.json",
         {*keys, "gate", "原本の指紋", "審査に渡した表"},
@@ -98,7 +111,10 @@ def main():
     saving = parser.add_mutually_exclusive_group()
     saving.add_argument("--measurement-only", action="store_true", help="再測定の集計だけを保存する")
     saving.add_argument("--for-s11", action="store_true", help="S11 が読める引き渡しと再測定の集計を保存する")
+    saving.add_argument("--compact-for-s11", action="store_true", help="段別保存の参照を基に S11 の検証用引き渡しを小さく保存する")
     args = parser.parse_args()
+    if args.compact_for_s11 and args.saved_s10:
+        parser.error("--compact-for-s11 には段別の保存記録が必要です")
     os.umask(0o077)
     if args.saved_s10:
         before, previous, fingerprint = read_previous_entrance(args.saved_s10)
@@ -109,7 +125,9 @@ def main():
         for number in range(10):
             stage = f"S{number}"
             root = {"S7": args.height, "S8": args.matching, "S9": args.checks}.get(stage, args.input)
-            before[stage], current, previous[stage] = load_stage(root / args.棟, stage)
+            before[stage], current, previous[stage] = load_stage(
+                root / args.棟, stage, compact_for_s11=args.compact_for_s11,
+            )
             if not current or (fingerprint is not None and current != fingerprint):
                 parser.error(f"{stage} の原本の指紋がほかの段と異なります")
             fingerprint = current
@@ -145,7 +163,10 @@ def main():
     out = args.output / args.棟
     out.mkdir(parents=True, exist_ok=True)
     if not args.measurement_only:
-        pipeline.save_json(out / "S10.json", report_handoff(result) if args.for_s11 else result)
+        output = report_handoff(result) if args.for_s11 or args.compact_for_s11 else result
+        if args.compact_for_s11:
+            output = compact_report_records(output, before)
+        pipeline.save_json(out / "S10.json", output)
     pipeline.save_json(out / "S10-測定.json", measurement)
     print(json.dumps(measurement, ensure_ascii=False))
 
