@@ -1093,7 +1093,10 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         "上流がずれる原因": gate["上流がずれる原因"],
         "後で詰める": gate["後で詰める"],
     }
-    rows = [*generated, *report_summaries, *checks, *proofs, *review["records"], review["summary"], final_gate,
+    report_sources = [row for row in book.values() if row.get("対象") == "帳票の独立資料"]
+    report_comparisons = s9_evidence.report_comparisons(report_sources)
+    rows = [*generated, *report_summaries, *checks, *proofs, *report_sources, *report_comparisons,
+            *review["records"], review["summary"], final_gate,
             *(q["答えの記録"] for q in answered.values())]
     return {
         "gate": gate, "records": [s0_intake.complete_record(r)[0] for r in rows], "questions": bundled,

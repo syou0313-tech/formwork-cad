@@ -7,6 +7,39 @@ from shapely.geometry import LineString, box as rectangle
 from . import s0_intake, s4_stage, s6_geometry
 from .s9_checks import _number, make_check
 
+REPORT_COMPARISON_COLUMNS = {"㎡": "型枠面積_㎡", "m³": "コンクリート体積_m³",
+                             "㎡/m³": "面積対体積比"}
+
+
+def report_comparisons(records):
+    """前段で確認した別資料の数量を、帳票の区分・単位に結ぶ。"""
+    groups = defaultdict(list)
+    for row in records:
+        if row.get("対象") != "帳票の独立資料" or row.get("状態") != "確定":
+            continue
+        value = row["値"]
+        if (not isinstance(value, dict) or not value.get("区分") or not value.get("何")
+                or value.get("単位") not in REPORT_COMPARISON_COLUMNS
+                or not _number(value.get("数量")) or value["数量"] < 0
+                or not row.get("根拠の位置", {}).get("頁")
+                or not _number(value.get("許容差", 0)) or value.get("許容差", 0) < 0):
+            continue
+        key = value["区分"], value["単位"], value["何"], bool(value.get("読み直し用"))
+        groups[key].append(row)
+    for (category, unit, name, alternate), sources in groups.items():
+        measured = {(r["値"]["数量"], r["値"].get("許容差", 0)) for r in sources}
+        agrees = len(measured) == 1
+        amount, tolerance = next(iter(measured)) if agrees else (None, None)
+        yield make_check(
+            f"S9-report-{sources[0]['番号']}", "9-4", "帳票の比較",
+            {"検査": "帳票の比較", "区分": category, "単位": unit, "何": name,
+             "照合値": amount, "読み直し用": alternate, "許容差": tolerance,
+             "原因の段": min((r["段"] for r in sources), key=lambda n: int(n[1:]))},
+            "確定" if agrees else "仮",
+            "独立資料の数量を比較へ渡した" if agrees else "独立資料の値が食い違う",
+            sources,
+        )
+
 
 def points(value, size):
     return (isinstance(value, (list, tuple)) and len(value) == size

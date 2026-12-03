@@ -498,7 +498,7 @@ def _apply_answers(book, questions, answers, replay, now, initial, previous, rep
         changes = {row["番号"]: row for row in result.get("records", ())}
         added = changes.keys() - book.keys()
         removed = set(result.get("除いた記録", ()))
-        figures = {figure for n in roots if n.endswith("-foundation") for figure in _figures(book[n])}
+        figures = {figure for n in roots for figure in _figures(book[n])}
         if (not changes.keys() <= scope | added or not removed <= scope - roots
                 or not all(_figures(row) and _figures(row) <= figures for row in (
                     *(changes[n] for n in added), *(book[n] for n in removed)))):
@@ -641,20 +641,7 @@ def _management_context(pending, question, plan, book, fingerprint, submitted):
 
 
 def _notice_state(previous, opened_at, sent_notices):
-    issued = {}
-    for number, value in previous.get("問いの発行時刻", {}).items():
-        try:
-            time = s10_questions._utc_time(datetime.fromisoformat(value))
-        except (TypeError, ValueError):
-            time = None
-        if time is not None:
-            issued[number] = time
-    new_issues = set()
-    for number, value in (opened_at or {}).items():
-        if (time := s10_questions._utc_time(value)) is not None:
-            if number in issued and time != issued[number]:
-                new_issues.add(number)
-            issued[number] = time
+    issued, new_issues = s10_questions.issued_notice_times(previous, opened_at)
     history = [entry for entry in previous.get("知らせの履歴", ()) if entry[0] not in new_issues]
     return issued, [*history, *sent_notices]
 

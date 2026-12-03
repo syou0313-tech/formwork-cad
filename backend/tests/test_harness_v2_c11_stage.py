@@ -818,7 +818,7 @@ def test_compact_s10_handoff_matches_saved_quantity_records(tmp_path, monkeypatc
     assert values[5]["値"]["大きな資料"] == [1, 2, 3]
 
 
-def test_c11f_7_review_fix_remeasures_only_linked_records_and_records_repair():
+def test_c11f_7_management_repair_numbers_do_not_close_an_individual_comparison():
     source = member()
     old, _ = run(source, provider=reviewer_for([point("別表")]))
     q = next(q for q in old["questions"] if q["種類"] == "審査")
@@ -831,10 +831,10 @@ def test_c11f_7_review_fix_remeasures_only_linked_records_and_records_repair():
     result, _ = run(source, previous_result=old, provider=reviewer_for([point("別表")]),
                     answers={q["番号"]: {"選んだ": "直す", "理由": "別表を差し替え"}},
                     remeasure=remeasure)
-    assert calls == [("S11", ("column-1-S11-quantity",))]
-    assert q["番号"] in result["答えで閉じた問い"]
-    assert result["人の答え"][q["番号"]]["直した記録"] == ["column-1-S11-quantity"]
-    assert result["gate"]["門"] == gates.GO
+    assert calls == []
+    assert q["番号"] not in result["答えで閉じた問い"]
+    assert next(item for item in result["questions"] if item["番号"] == q["番号"])["状態"] == "直す待ち"
+    assert result["gate"]["門"] == gates.PROVISIONAL
 
 
 def test_c11f_1_uses_stair_formula_with_confirmed_sides_and_landing():
@@ -1095,3 +1095,133 @@ def test_end_shape_openings_reach_the_normal_entry(monkeypatch, tmp_path, openin
         assert opening["番号"] in quantity["頼った値"]
     if opening_state == "なし":
         assert wall["値"]["開口_mm"] == []
+
+
+def independent_amount(number, amount, *, alternate=False):
+    return {**row(number, {"区分": "柱", "単位": "㎡", "数量": amount, "何": "独立した面積",
+                           "読み直し用": alternate}, stage="S2", target="帳票の独立資料"), "頼った値": []}
+
+
+def checked_report_sources(*evidence):
+    from src.services.harness_v2 import s9_stage
+
+    return s9_stage.run_stage({}, {}, {}, {}, {}, {}, {}, prior_records=evidence)
+
+
+def test_end_s9_transfers_independent_amounts_to_s11():
+    check = checked_report_sources(independent_amount("other-takeoff", 5))
+    result, _ = run(member(), check=check, provider=reviewer_for([point("独立した面積")]))
+    finding, = result["審査"]["確認した不一致"]
+    assert (finding["計算値"], finding["照合値"], finding["差"]) == (6, 5, 1)
+    assert "other-takeoff" in finding["頼った値"]
+
+
+@pytest.mark.parametrize("with_verification", [False, True])
+def test_end_reread_replaces_unverified_finding_only_with_independent_comparison(with_verification):
+    alternative = [
+        independent_amount("other-takeoff", 6, alternate=True)
+    ] if with_verification else [independent_amount("other-takeoff", 6, alternate=True),
+                                  independent_amount("conflicting-takeoff", 5, alternate=True)]
+    check = checked_report_sources(*alternative)
+    result, receipts = run(member(), check=check, provider=reviewer_for([point("独立した面積")]))
+    trials = [t["型"] for r in receipts.values() for t in r["試行"] if not t.get("呼ばなかった")]
+    assert Counter(trials) == {"Q12": 1, "Q11": 1}
+    pending = [q for q in result["questions"] if q.get("入力の型") == "I6"]
+    assert len(pending) == int(not with_verification)
+
+
+@pytest.mark.parametrize("replace_member", [True, False])
+def test_end_review_cannot_reuse_an_answer_after_member_or_evidence_changes(replace_member):
+    source = member()
+    initial, _ = run(source, provider=reviewer_for([point("未測定")]))
+    inquiry, = [q for q in initial["questions"] if q["種類"] == "審査"]
+    revised = member("other") if replace_member else {**source, "理由": "元の証拠の改訂"}
+    answer = {"選んだ": "このままでよい", "理由": "前の版を確認"}
+    result, _ = run(revised, previous_result=initial, provider=reviewer_for([point("未測定")]),
+                    answers={inquiry["番号"]: answer})
+    assert inquiry["番号"] not in result["答えで閉じた問い"]
+    pending, = [q for q in result["questions"] if q["種類"] == "審査"]
+    assert pending["番号"] != inquiry["番号"] and pending["状態"] == "開いている"
+
+
+def test_end_saved_report_restores_transitive_sources_and_compares_explicit_amounts(monkeypatch, tmp_path):
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+
+    pipeline, pdf, out, before = _normal_entry_case(monkeypatch, tmp_path)
+    part = member()
+    plan = row("plan-1", {"寸法の根拠": 1}, stage="S2")
+    plan["頼った値"] = ["source-1"]
+    origin = row("source-1", {"計測": 1}, stage="S0")
+    origin["頼った値"] = []
+    before["S0"]["records"] = [origin]
+    before["S2"]["records"] = [plan]
+    before["S6"].update({"records": [part], "支え": [part]})
+    before["S10"].update({"値の記録": [part], "数量への記録の番号": [part["番号"]]})
+    for stage, data in before.items():
+        pipeline.save_json(out / f"{stage}.json", data)
+    pipeline.run_stage("S11", pdf, tmp_path / "intake", out)
+    normal = pipeline.read_json(out / "S11.json")
+
+    spec = spec_from_file_location("run_c11", Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-c11/run_c11.py")
+    replay = module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    args = type("Args", (), dict(input=out.parent, 棟=out.name, height=None, matching=None, checks=None))
+    reader = replay._reader()
+    saved, _, fingerprint = replay.saved_inputs(args, reader)
+    question = replay.saved_questions(out / "S10.json", fingerprint, reader.report_candidates(saved), reader)
+    replay.restore_dependencies(args, saved, question, reader)
+    with PipelineAI(MockAnswers(), None, {}) as ai:
+        recovered = s11_stage.run_saved_stages({**saved, "S10": question}, ai)
+    assert recovered["数量"] == normal["数量"]
+    amounts = replay.compare_amounts(recovered, {"column-1": {"㎡": 6.0, "m³": 0.720}})
+    assert amounts == {"一致": 2, "不一致": 0, "未計算": 0, "照合対象": 2}
+    assert replay.compare_amounts(recovered, {"column-1": {"㎡": 5.0}})["不一致"] == 1
+    assert replay.compare_amounts(recovered, {"missing": {"㎡": 6.0}})["未計算"] == 1
+
+
+@pytest.mark.parametrize("wanted, closes", [(5.0, True), (4.0, False)])
+def test_end_individual_report_answer_rechecks_the_same_comparison(monkeypatch, tmp_path, wanted, closes):
+    from test_harness_v2_c10_stage import inquiry
+
+    pipeline, pdf, output, before = _normal_entry_case(monkeypatch, tmp_path)
+    origin = row("dimension", {"図": "first", "高さ_mm": 3000}, stage="S4", state="仮")
+    origin.update(手="4-2", 問いの番号="dimension-q", 頼った値=[])
+    origin_question = inquiry("dimension-q", "高さ", stage="S4", 手="4-2", 受ける形={"単位": "mm"})
+    prior = {**member("column", 図="first"), "頼った値": ["dimension"]}
+    independent = {**member("beam", 種類="梁", 平面寸法_mm=[2000, 400], 図="second"), "頼った値": []}
+    before["S4"].update(records=[origin], questions=[origin_question])
+    before["S6"].update(records=[prior, independent], 支え=[prior, independent])
+    for name in ("S4", "S6"):
+        pipeline.save_json(output / f"{name}.json", before[name])
+
+    provider = reviewer_for([point("独立した面積")])
+    pipeline.run_stage("S11", pdf, tmp_path / "intake", output, transport=provider)
+    initial = pipeline.read_json(output / "S11.json")
+    question, = [q for q in initial["questions"] if q.get("種類") == "審査"]
+    [comparison] = [r for r in checked_report_sources(independent_amount("comparison", wanted))["records"]
+                    if r["対象"] == "帳票の比較"]
+    before["S9"]["records"] = [comparison]
+    pipeline.save_json(output / "S9.json", before["S9"])
+    calls = []
+
+    def reexecute(name, history, saved, submitted, **_):
+        calls.append(name)
+        if name == "S4":
+            assert submitted["dimension-q"]["値"] == 2500
+            fixed = {**origin, "値": {**origin["値"], "高さ_mm": 2500}, "状態": "確定", "確かめ": "通った"}
+            return {**saved, "records": [fixed], "questions": []}
+        assert name == "S6" and history["S4"]["records"][0]["値"]["高さ_mm"] == 2500
+        return {**saved, "records": [{**prior, "値": {**prior["値"], "高さ_mm": 2500}}, independent]}
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", reexecute)
+    answer = {"選んだ": "直す", "理由": "照合資料で高さを確認", "元の問いの番号": "dimension-q",
+              "訂正した答え": {"値": 2500, "単位": "mm"}}
+    pipeline.run_stage("S11", pdf, tmp_path / "intake", output, transport=reviewer_for([point("独立した面積", "5.0")]),
+                       answers={question["番号"]: answer})
+    observed = pipeline.read_json(output / "S11.json")
+    assert calls == ["S4", "S6"]
+    assert observed["測定"]["流し直した数量"] == ["column-S11-quantity"]
+    followup, = [q for q in observed["questions"] if q["番号"] == question["番号"]]
+    assert followup["状態"] == ("閉じた" if closes else "直す待ち")
+    assert followup["再検算"]["差"] == (0 if closes else 1)

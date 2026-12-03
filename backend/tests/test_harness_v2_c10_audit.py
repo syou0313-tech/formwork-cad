@@ -613,3 +613,72 @@ def test_question_order_uses_wall_recheck_evidence_from_the_normal_entry(tmp_pat
     early = next(q for q in output["questions"] if q["番号"] == "q")
     assert early["後ろの問いの件数"] == 1
     assert set(early["後ろの問いの候補"]) == {q["番号"] for q in [*questions, *independent_questions]}
+
+
+def test_end_nonfoundation_answer_replaces_only_dependent_members_through_reports(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline
+    from test_harness_v2_c11_stage import member
+
+    root = {**record("span", "S4", question="q", value={"図": "first"}), "手": "4-2"}
+    question = inquiry("q", "寸法", stage="S4", 手="4-2", 図="first", 受ける形={"単位": "mm"})
+    old = {**member("old", 図="first"), "頼った値": ["span"]}
+    added = {**member("new", 図="first"), "頼った値": ["span"]}
+    other = {**member("other", 図="second"), "頼った値": []}
+    stages = {
+        "S4": {"records": [root], "questions": [question]},
+        "S6": {"records": [old, other], "支え": [old, other]},
+        "S7": {"records": [record("ref", "S7", refs=["old"], value={"図": "first"})]},
+    }
+    args = _normal_inputs(tmp_path, monkeypatch, stages)
+    args[2].joinpath("S10.json").unlink(missing_ok=True)
+
+    def execute(name, history, previous, submitted, **_):
+        if name == "S4":
+            return {**previous, "records": [verified({"span": root}, "span", {"図": "first", "寸法_mm": 130})],
+                    "questions": []}
+        if name == "S6":
+            return {**previous, "records": [added, {**other, "値": {"図": "second"}}], "支え": [added]}
+        if name == "S7":
+            assert {r["番号"] for r in history["S6"]["records"]} == {"new", "other"}
+            return {**previous, "records": []}
+        return previous
+
+    monkeypatch.setattr(pipeline, "_saved_stage_execution", execute)
+    pipeline.run_stage("S10", *args, answers={"q": ANSWER})
+    saved = pipeline.read_json(tmp_path / "S10.json")
+    assert saved["答えで閉じた問い"] == ["q"]
+    assert set(saved["除いた記録"]) == {"old", "ref"}
+    assert next(r for r in saved["値の記録"] if r["番号"] == "other")["値"] == other["値"]
+    pipeline.run_stage("S11", *args)
+    result = pipeline.read_json(tmp_path / "S11.json")
+    assert {r["値"]["部材の記録"]: r["値"]["㎡"] for r in result["数量"]} == {"new": 6, "other": 6}
+
+
+def test_end_notice_clock_delivers_to_each_recipient_and_keeps_receipt_separate(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline, s10_notices
+
+    rows = {"S4": {"records": [record("a", question="q")], "questions": [inquiry("q", "a")]}}
+    args = _normal_inputs(tmp_path, monkeypatch, rows)
+    monkeypatch.setenv("FORMWORK_HARNESS_REMIND_HOURS", "1")
+    monkeypatch.setenv("FORMWORK_HARNESS_ESCALATE_HOURS", "2")
+    pipeline.run_stage("S10", *args, question_settings={"now": NOW})
+    original = (tmp_path / "S10.json").read_bytes()
+    current = NOW
+
+    def clock():
+        return current
+
+    def wait(duration):
+        nonlocal current
+        current += timedelta(seconds=duration)
+
+    s10_notices.watch_answers(tmp_path, clock=clock, wait=wait)
+    assert current == NOW + timedelta(hours=2)
+    [reminder] = s10_notices.inbox(tmp_path, "積算者")
+    [escalation] = s10_notices.inbox(tmp_path, "管理")
+    assert s10_notices.acknowledge(tmp_path, "管理", reminder["番号"], now=current) is False
+    assert s10_notices.acknowledge(tmp_path, "積算者", reminder["番号"], now=current) is True
+    s10_notices.watch_answers(tmp_path, clock=clock, wait=wait)
+    assert s10_notices.inbox(tmp_path, "積算者") == []
+    assert s10_notices.inbox(tmp_path, "管理") == [escalation]
+    assert (tmp_path / "S10.json").read_bytes() == original

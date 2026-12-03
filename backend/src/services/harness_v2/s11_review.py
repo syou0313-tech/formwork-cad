@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from hashlib import sha256
 
 from . import gates
@@ -194,7 +195,8 @@ def gate_record(gate, quantities, records):
     return {**record, "段": "S11", "手": "11-門"}
 
 
-async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=None, answers=None):
+async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=None, answers=None,
+                        alternate_facts=(), alternate_records=(), evidence_versions=None):
     """審査は一度組み立て、答えの形・再試行・検算は既存の問いの処理へ渡す。"""
     from .question_flow import Question
 
@@ -221,11 +223,27 @@ async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=
     if question.reread_shown and any(finding["確かめ"] == "未" for finding in result.findings):
         original = result.ai_question.get("答え")
         if original:
-            reread = await ask(question.for_reread(original))
+            alternate_refs = [n for fact in [*alternate_facts, *alternate_records]
+                              for n in [fact.get("番号"), *fact.get("頼った値", ())] if n]
+            reread = await ask(replace(question.for_reread(original),
+                                       checks={"review_facts": alternate_facts},
+                                       depends=tuple(dict.fromkeys([*question.depends, *alternate_refs]))))
             result.reread_record = reread.record
             result.record["読み直し"] = reread.record["番号"]
             result.record["読み直しの呼び出し"] = reread.record.get("今回の呼び出し", 0)
             result.record["頼った値"].append(reread.record["番号"])
+            for index, finding in enumerate(result.findings, 1):
+                if finding["確かめ"] != "未":
+                    continue
+                match = next((item for item in reread.findings if item["指摘"] == finding["指摘"]
+                              and item["検算"] is not None and item["確かめ"] != "未"), None)
+                if match is not None:
+                    finding.update(match)
+                    result.human_questions[:] = [q for q in result.human_questions
+                                                  if q["番号"] != f"{question.number}-human-{index}"]
+                else:
+                    finding["読み直しの記録"] = reread.record["番号"]
+                    finding["読み直しの根拠"] = list(dict.fromkeys(alternate_refs))
     result.record["区分の対応"] = list(_by_category(quantities))
     result.record["決まり"] = list(dict.fromkeys([*result.record["決まり"], "D6", "D39", "D55"]))
     result.record["確認した不一致"] = [
@@ -239,19 +257,40 @@ async def review_report(quantities, gate, ask, *, review_facts=(), reread_shown=
         if item["確かめ"] == "未"
     }
     people = {}
+    groups = {str(i): (kind, rows) for i, (kind, rows) in enumerate(_by_category(quantities).items(), 1)}
+    evidence_versions = evidence_versions or {}
     for human in result.human_questions:
         if finding := by_initial_number.get(human["番号"]):
             point = finding["指摘"]
-            identity = repr((point["行"], point["数字"], point["合わない相手"]))
+            category_name, rows = groups.get(point["行"], (None, []))
+            members = sorted(row["値"]["部材の記録"] for row in rows)
+            refs = sorted({n for row in rows for n in row["頼った値"]} | set(members)
+                          | {n for fact in [*review_facts, *alternate_facts] if fact["行"] == point["行"]
+                             for n in [fact.get("番号"), *fact.get("頼った値", ())] if n}
+                          | set(finding.get("読み直しの根拠", ())))
+            identity = repr((category_name, members, [(n, evidence_versions.get(n)) for n in refs],
+                             point["数字"], point["合わない相手"]))
             human["番号"] = f"{question.number}-I6-{sha256(identity.encode()).hexdigest()[:16]}"
             human["指摘"] = point
+            human["対象の区分"] = category_name
+            human["対象の部材"] = members
+            human["比較の根拠"] = refs
+            facts = [fact for fact in review_facts if fact["行"] == point["行"]
+                     and fact["何"] == point["合わない相手"]]
+            if len(facts) == 1:
+                human["比較の単位"] = facts[0].get("単位")
+                human["独立資料の記録"] = [facts[0]["番号"]] if facts[0].get("番号") else []
+            if "読み直しの記録" in finding:
+                human["読み直しの記録"] = finding["読み直しの記録"]
             finding["問いの番号"] = human["番号"]
         human.update(
             {
                 "入力の型": "I6",
                 "候補": list(gates.I6_CHOICES),
-                "受ける形": {"選んだ": list(gates.I6_CHOICES), "理由": "空は受けない"},
-                "頼った値": [result.record["番号"]],
+                "受ける形": {"選んだ": list(gates.I6_CHOICES), "理由": "空は受けない",
+                             "直すとき": {"元の問いの番号": "上流の問いの番号",
+                                         "訂正した答え": "元の問いの入力の型"}},
+                "頼った値": [result.record["番号"], *([human["読み直しの記録"]] if human.get("読み直しの記録") else [])],
             }
         )
         people[human["番号"]] = human

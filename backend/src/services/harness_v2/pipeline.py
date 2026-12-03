@@ -8,6 +8,7 @@ import io
 import json
 import os
 from collections import Counter
+from copy import deepcopy
 from datetime import datetime, timezone
 from decimal import Decimal
 from functools import lru_cache
@@ -509,6 +510,83 @@ def _saved_stage_execution(stage, before, previous, answers, *, truth, content, 
         )
 
 
+def _report_corrections(before, previous, answers, run):
+    """個別の審査回答から元の入力を検証し、その依存先を帳票へ渡す。"""
+    requests = [
+        (question, reply) for question in s10._items(previous.get("questions", ()))
+        if question.get("指摘") and isinstance(reply := answers.get(question["番号"]), dict)
+        and reply.get("選んだ") == "直す" and reply.get("理由")
+        and isinstance(reply.get("訂正した答え"), dict) and isinstance(reply.get("元の問いの番号"), str)
+    ]
+    if not requests:
+        return before, {}
+    earlier = {name: saved for name, saved in before.items() if name != "S10"}
+    handoff = before["S10"]
+    removed = set(handoff.get("除いた記録", ()))
+    selected = {r["番号"]: r for r in handoff.get("値の記録", ())}
+    book = {**{r["番号"]: r for part in earlier.values() for r in part["records"]}, **selected}
+    originals = s10._normalize_questions(earlier, (), book, Counter())
+    additions = deepcopy(handoff.get("追加の引き渡し", {}))
+    repaired = {}
+    remaining = list(s10._items(handoff.get("questions", ())))
+    for review_question, reply in requests:
+        origin = originals.get(reply["元の問いの番号"])
+        if origin is None:
+            continue
+        roots = set(origin["対象の記録"])
+        allowed = list(review_question.get("比較の根拠", ()))
+        related = set()
+        while allowed:
+            number = allowed.pop()
+            if number in related:
+                continue
+            related.add(number)
+            allowed.extend(book.get(number, {}).get("頼った値", ()))
+        if not roots or not roots <= related or roots & removed:
+            continue
+        correction = reply["訂正した答え"]
+        try:
+            s10_inputs.validate_answer(origin, correction)
+        except ValueError:
+            continue
+        scope = pipeline_replay.dependent_ids(book, roots)
+        plan = {"値": {"差し替える記録": sorted(roots), "流し直す順": sorted(scope - roots)}}
+        refreshed = pipeline_replay.apply_question(
+            earlier, plan, origin, correction, book, run, s10_inputs.native_answer, s10._figures,
+        )
+        if not refreshed:
+            continue
+        entries = {row["番号"]: row for row in refreshed["records"]}
+        if not roots <= entries.keys() or not all(
+            entries[n]["状態"] == "確定" and entries[n]["確かめ"] == "通った" for n in roots
+        ) or any(q["番号"] == origin["番号"] for q in refreshed["questions"]):
+            continue
+        changed = {n for n, row in entries.items() if row["値"] != book.get(n, {}).get("値")}
+        if not (changed & roots):
+            continue
+        selected.update(entries)
+        book.update(entries)
+        removed.update(refreshed["除いた記録"])
+        for name, fields in refreshed["追加の引き渡し"].items():
+            for key, numbers in fields.items():
+                current = additions.setdefault(name, {}).get(key, ())
+                additions[name][key] = list(dict.fromkeys([*current, *numbers]))
+        remaining = [q for q in remaining if q["番号"] != origin["番号"]] + refreshed["questions"]
+        repaired[review_question["番号"]] = {
+            "段": origin["段"], "手": origin.get("手"), "修正した記録": sorted(changed),
+            "元の問いの番号": origin["番号"],
+        }
+    if not repaired:
+        return before, {}
+    updated = {**handoff, "値の記録": [row for n, row in selected.items() if n not in removed],
+               "除いた記録": sorted(removed), "追加の引き渡し": additions, "questions": remaining}
+    stages = {**before, "S10": updated}
+    stages["S9"] = {**before["S9"], "records": [
+        selected.get(row["番号"], row) for row in before["S9"]["records"] if row["番号"] not in removed
+    ]}
+    return stages, repaired
+
+
 def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_gate, out, *,
              symbol_settings=None, previous_result=None, height_settings=None, shape_settings=None,
              allow_management_remeasure=True, report_lines=(), use_saved_parts=False, question_settings=None):
@@ -518,13 +596,15 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
                                       pdf=pdf, intake=intake, out=out, ai=ai)
 
     if stage == "S11":
+        report_before, repairs = _report_corrections(before, previous_result or {}, answers, run_saved)
         def remeasure_reports(_first_stage, numbers):
             saved = _saved_cause_repairs(before, previous_gate, answers) or {}
             return {"保存済みの修正": {name: entry for name, entry in saved.items()
                                 if set(entry["修正した記録"]).intersection(numbers)}}
 
         result = s11.run_saved_stages(
-            before, ai, answers=answers, previous_gate=previous_gate, previous_result=previous_result,
+            report_before, ai, answers=answers, previous_gate=previous_gate, previous_result=previous_result,
+            individual_repairs=repairs,
             remeasure=remeasure_reports if allow_management_remeasure else None, out=out / "S11-帳票",
         )
         return _remember_gate_causes(result, before)
