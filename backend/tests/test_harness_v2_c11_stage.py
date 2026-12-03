@@ -251,6 +251,29 @@ def test_large_provisional_appendix_keeps_every_row_in_bounded_pdf_tables(tmp_pa
     assert all(text.count(record["番号"]) == 1 for record in backlog)
 
 
+def test_pdf_provisional_evidence_preserves_long_reference_lists_without_tall_cells(tmp_path, monkeypatch):
+    from src.services.harness_v2 import s11_reports
+
+    lengths = []
+    make_table = s11_reports.LongTable
+
+    def long_table(contents, *args, **kwargs):
+        lengths.extend(len(cells[-1].getPlainText()) for cells in contents)
+        return make_table(contents, *args, **kwargs)
+
+    monkeypatch.setattr(s11_reports, "LongTable", long_table)
+    references = [f"original-reference-{index:04d}" for index in range(180)]
+    backlog = dict(row("long-proof-row", {}, state="仮"), 頼った値=references)
+    result, _ = run(member(), current=[member(), backlog], out=tmp_path)
+
+    assert max(lengths) < 500
+    path = tmp_path / result["帳票のファイル"]["社内向け"]["PDF"]
+    output = subprocess.run(["pdftotext", str(path), "-"], check=True, capture_output=True)
+    text = "".join(output.stdout.decode().split())
+    assert text.count("long-proof-row") == 1
+    assert all(text.count(number) == 1 for number in references)
+
+
 @pytest.mark.parametrize("mode,calls,state", [("normal", 1, "確定"), ("malformed", 2, "確定")])
 def test_11_2b_records_question_shape_retries_and_only_number_material(mode, calls, state):
     result, receipts = run(member(), provider=MockAnswers(mode))
