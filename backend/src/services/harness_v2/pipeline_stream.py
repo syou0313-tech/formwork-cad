@@ -21,11 +21,22 @@ _ARRAY = ord("[")
 _OBJECT = ord("{")
 _QUOTE = ord('"')
 _MIN_BYTES = 8 * 1024 * 1024
+_MAX_SHARED_TEXT = 256
+_REFERENCE_FIELDS = frozenset(("頼った値", "決まり", "対象の記録", "元の問いの番号"))
 
 
 def _keys(pairs):
-    # 行ごとに decode しても、欄名はファイル全体を一度に読む時と同様に共用する。
-    return {sys.intern(key): value for key, value in pairs}
+    # 同じ番号・状態・理由を多数の行が参照する。各行のリストや辞書は別々に保つ。
+    row = {}
+    for key, value in pairs:
+        if isinstance(value, str) and len(value) <= _MAX_SHARED_TEXT:
+            value = sys.intern(value)
+        elif key in _REFERENCE_FIELDS and isinstance(value, list):
+            for i, ref in enumerate(value):
+                if isinstance(ref, str) and len(ref) <= _MAX_SHARED_TEXT:
+                    value[i] = sys.intern(ref)
+        row[sys.intern(key)] = value
+    return row
 
 
 def _space(data, start):

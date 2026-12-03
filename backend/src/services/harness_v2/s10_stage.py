@@ -70,24 +70,30 @@ def _record(number, step, target, value, state, reason, *, source="集計", refs
     return {**row, "段": "S10", "手": step}
 
 
-def _source_entries(sources, prior_records):
+def _source_entries(sources, prior_records, shelves):
     for row in prior_records:
         yield "S0", row, False, False
     for stage, source in sources.items():
         keys = VALUE_KEYS.get(stage, ())
         for key in ("records", *keys, *EVIDENCE_KEYS.get(stage, ())):
             for row in read_rows(source, key):
+                if key == "records" and isinstance(row, dict):
+                    s8_stage._take_shelf(shelves, row)
                 yield stage, row, key in keys, False
+        for row in read_rows(source, "棚"):
+            s8_stage._take_shelf(shelves, row)
     # 照合の根拠を全段で集めてから、保存時の順序で差し替えを適用する。
     for stage, source in sources.items():
         for row in read_rows(source, "差し替えた記録"):
             yield stage, row, True, True
 
 
-def _source_records(sources, prior_records, missing):
+def _source_records(sources, prior_records, missing, shelves=None):
+    if shelves is None:
+        shelves = {}
     book, measured, problems = {}, set(), []
     originals, histories, rereads, shelf_rechecks = {}, {}, {}, {}
-    for stage, incoming, published, replacement in _source_entries(sources, prior_records):
+    for stage, incoming, published, replacement in _source_entries(sources, prior_records, shelves):
         if not replacement and isinstance(incoming, dict) and incoming.get("状態") == "確定" and incoming.get("確かめ") == "通った":
             if (stage == "S9" and incoming.get("手") == "9-3" and incoming.get("問いの番号")
                     and _value(incoming).get("結果") == "一致"):
@@ -406,7 +412,9 @@ def _answer_manual_proof(question, answer, book):
 
 def _apply_answers(book, questions, answers, replay, now, initial, previous, repair, input_version, question_refs):
     plans, accepted, closed, management, receipts = [], {}, set(), {}, {}
-    inputs = {row["問いの番号"]: _display(row) for row in initial}
+    needed = set(answers) | previous.get("答えの記録", {}).keys()
+    needed.update(saved["元の回答の問い"] for saved in previous.get("管理への引き渡し", ()))
+    inputs = {row["問いの番号"]: _display(row) for row in initial if row["問いの番号"] in needed}
     old_plans = {
         row["番号"]: row for row in previous.get("手ごとの記録", {}).get("10-2", ())
     }
@@ -1091,7 +1099,8 @@ def run_stage(
     }
     missing = Counter({f"{name} 前段の停止で実行待ち": 1 for name, source in sources.items() if source.get("実行待ち")})
     previous_reviews = previous_reviews or {}
-    book, measured, problems = _source_records(sources, prior_records, missing)
+    shelves = {}
+    book, measured, problems = _source_records(sources, prior_records, missing, shelves)
     stops = list(_upstream_stops(sources, previous_reviews, book))
     questions = _normalize_questions(sources, prior_questions, book, missing)
     for stop in stops:
@@ -1129,6 +1138,16 @@ def run_stage(
     plans, accepted, closed, answer_records, management_history = _apply_answers(
         book, questions, answers or {}, replay, now, initial, previous_result, repair, input_version, question_refs
     )
+    initial_count = len(initial)
+    planned_refs = {n for row in plans for n in row["頼った値"]}
+    history_rows = [
+        {**row, "番号": f"{row['番号']}-before-answer"}
+        for row in initial
+        if f"{row['番号']}-before-answer" in planned_refs
+    ]
+    # 済んだ上流の回答だけなら、依存順も表示する問いも変わらない。
+    ordered = initial if initial and not (plans or answer_records or management_history) else None
+    del initial
     measured.intersection_update(book)
     removed = {n for receipt in answer_records.values() for n in receipt.get("除いた記録", ()) if n not in book}
     measured.update(n for receipt in answer_records.values() for n in receipt.get("追加した記録", ()) if n in book)
@@ -1147,7 +1166,8 @@ def run_stage(
     holds = _holds(book, hold_questions, missing)
     selected, held = _quantity_records(book, measured, holds)
     proof_rows = [*book.values(), *stops]
-    ordered = _ordered(book, questions)
+    if ordered is None:
+        ordered = _ordered(book, questions)
     initial_gate = s10_gate.exit_gate(
         "人への質問",
         selected,
@@ -1315,12 +1335,6 @@ def run_stage(
     }
     stops = [r for r in proof_rows if _value(r).get("前段の停止")]
     steps = {"10-1": ordered, "10-2": plans, "10-3": waiting, "10-門": [*stops, *reviewed, review, final]}
-    planned_refs = {n for row in plans for n in row["頼った値"]}
-    history_rows = [
-        {**row, "番号": f"{row['番号']}-before-answer"}
-        for row in initial
-        if f"{row['番号']}-before-answer" in planned_refs
-    ]
     open_visible = sum(q["状態"] in OPEN for q in visible)
     open_items = len(questions) + bool(gate["管理の問い"] and gate["管理の問い"]["状態"] in OPEN)
     measurement = {
@@ -1343,7 +1357,7 @@ def run_stage(
             }
         },
         "仮": gate["仮"],
-        "答えの前後の問い": [len(initial) if answers else len(ordered), open_visible],
+        "答えの前後の問い": [initial_count if answers else len(ordered), open_visible],
         "答えの前後の問いの項目": [initial_items if answers else open_items, open_items],
         "答えで閉じた問いの件数": len(closed),
         "図の保留": len(holds),
@@ -1367,9 +1381,7 @@ def run_stage(
         "審査": review,
         "答えの入口": answer_ports,
         "値の記録": list(book.values()),
-        "棚": list(s8_stage._shelf_inventory(
-            r for source in sources.values() for key in ("records", "棚") for r in read_rows(source, key)
-        ).values()),
+        "棚": list(shelves.values()),
         "値の記録の問題": problems,
         "数量への記録の番号": [r["番号"] for r in selected if r["番号"] not in held],
         "人の答え": accepted,
