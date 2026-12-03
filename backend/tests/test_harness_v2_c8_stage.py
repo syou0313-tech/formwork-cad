@@ -1004,7 +1004,8 @@ def test_manual_comparisons_at_one_location_do_not_borrow_another_readings_proof
     comparisons = {tuple(item["頼った値"]): item for item in result["records"] if item["手"] == "8-2c"}
     assert comparisons["proven",]["手拾いの証明"] == proof
     uncertain = comparisons["missing",]
-    assert uncertain["状態"] == "不明" and not uncertain["手拾いの証明"]
+    assert uncertain["状態"] == "不明"
+    assert uncertain["手拾いの証明"] == incomplete["手拾いの証明"]
     inquiry = next(q for q in result["questions"] if q["番号"] == uncertain["問いの番号"])
     assert inquiry["状態"] == "開いている"
     assert result["gate"]["門"] == gates.STOP

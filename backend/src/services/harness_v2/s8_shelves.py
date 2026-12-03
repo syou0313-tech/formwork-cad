@@ -488,7 +488,7 @@ def _one_hand_comparisons(group, open_questions):
         compared = record(number, "8-2c", "複数の手の読みの照合",
                           {"結果": reason, "採った番号": [], "元の状態": ["手拾い"]},
                           state, reason, [row], rules=("D50", "D68"), question=question_id)
-        if complete:
+        if proof:
             compared["手拾いの証明"] = dict(proof)
         yield compared, inquiry
 
