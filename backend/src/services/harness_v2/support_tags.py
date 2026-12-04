@@ -165,6 +165,11 @@ def find_section_rectangles(job, crossing, dimensions_mm, *, reach_mm=geometry.G
                     shape["原線"] = sorted({n for ids, _ in edges for n in ids})
                     shape["寸法の差_mm"] = differences
                     shapes[key] = shape
+    merged = _merge_near_shapes([shapes[k] for k in sorted(shapes)], tolerance_mm)
+    if len(merged) < len(shapes):
+        detail["ほぼ同じ四角の統合"] = [{"残した外周_mm": m["外周_mm"], "統合した外周_mm": m["統合した四角"]}
+                                for m in merged if m.get("統合した四角")]
+        shapes = {i: m for i, m in enumerate(merged)}
     if shapes:
         reason = "寸法に合う四角が一つ" if len(shapes) == 1 else "寸法に合う四角が複数"
     elif not pieces:
@@ -222,6 +227,77 @@ def _tag_crossing(value, crossings, reach):
     return nearest[0], None
 
 
+def _merge_near_shapes(shapes, tolerance_mm):
+    """四隅がすべて許容内で重なる四角（二重線・重なった線の数 mm のずれ）を一つにまとめる。
+
+    残すのは断面の寸法との差が最も小さい四角。統合した相手の外周は「統合した四角」に残す。
+    """
+    def near(a, b):
+        return all(min(math.dist(p, q) for q in b) <= tolerance_mm for p in a) and (
+            all(min(math.dist(p, q) for q in a) <= tolerance_mm for p in b))
+
+    kept = []
+    for shape in sorted(shapes, key=lambda s: max(map(abs, s["寸法の差_mm"]))):
+        for head in kept:
+            if near(head["外周_mm"], shape["外周_mm"]):
+                head.setdefault("統合した四角", []).append(shape["外周_mm"])
+                head["原線"] = sorted({*head["原線"], *shape["原線"]})
+                break
+        else:
+            kept.append(dict(shape))
+    return sorted(kept, key=lambda s: sorted(s["外周_mm"]))
+
+
+def _narrow_by_partner(candidates, tolerance_mm):
+    """同じ交点に確定した相手（台と独立基礎）との包含関係で、複数の四角を絞る。
+
+    台は同じ交点の独立基礎の外周の中、独立基礎は同じ交点の台を中に含む物だけ残す。
+    一つに絞れた時だけ確定し、何で絞ったかを探索の内訳と理由に残す。
+    """
+    from shapely.geometry import Polygon
+
+    inner_kind, outer_kind = "基礎の上の台", "独立基礎"
+    for _ in range(2):
+        changed = False
+        for row in candidates:
+            value = row["値"]
+            kind = value["種類"]
+            choices = value.get("位置の選択肢")
+            if row["状態"] == "確定" or value.get("探索結果") != "複数" or kind not in (inner_kind, outer_kind) or not choices:
+                continue
+            partner_kind = outer_kind if kind == inner_kind else inner_kind
+            partners = [r["値"] for r in candidates
+                        if r is not row and r["状態"] == "確定" and r["値"]["種類"] == partner_kind
+                        and r["値"]["外周_mm"] and r["値"]["交点"]
+                        and r["値"]["交点"]["位置_mm"] == value["交点"]["位置_mm"]]
+            if not partners:
+                continue
+
+            def fits(shape):
+                mine = Polygon(shape["外周_mm"]).buffer(tolerance_mm)
+                return all((mine.covers(Polygon(o["外周_mm"])) if kind == outer_kind
+                            else Polygon(o["外周_mm"]).buffer(tolerance_mm).covers(Polygon(shape["外周_mm"])))
+                           for o in partners)
+            kept = [c for c in choices if fits(c)]
+            if not kept or len(kept) == len(choices):
+                continue
+            how = ("同じ交点の独立基礎の外周の中に収まる四角だけ" if kind == inner_kind
+                   else "同じ交点の台を中に含む四角だけ")
+            value["探索の内訳"] = {**value["探索の内訳"], "相手との関係で絞る": {
+                "相手": [o["符号"] for o in partners], "条件": how, "絞る前の四角の数": len(choices),
+                "絞った後の四角の数": len(kept)}}
+            value["位置の選択肢"] = kept
+            value["四角の数"] = len(kept)
+            row["理由"] = f"寸法に合う四角が{len(choices)}つ。{how}に絞ると" + ("一つ" if len(kept) == 1 else f"{len(kept)}つ")
+            if len(kept) == 1:
+                value.update(kept[0], 位置_mm=list(kept[0]["芯_mm"]), 探索結果="一つ")
+                value.pop("位置の選択肢")
+                row.update(状態="確定", 確かめ="通った")
+            changed = True
+        if not changed:
+            break
+
+
 def _linked_dimensions(link):
     value = link["値"]
     section = schedules._dimension_mm(value.get("断面"))
@@ -256,6 +332,8 @@ def _support_from_link(job, link, kind, crossing, reason, reach_mm, tolerance_mm
                       if used.intersection(proof["原線"])]
         value.update({"照合した寸法_mm": list(dims), "四角の数": len(shapes), "探索の内訳": details})
         reason = details["理由"]
+        if details.get("ほぼ同じ四角の統合"):
+            reason += f"（ほぼ同じ四角 {sum(len(m['統合した外周_mm']) for m in details['ほぼ同じ四角の統合'])} 個を統合）"
         if len(shapes) == 1:
             shape, = shapes
             value.update(shape, 位置_mm=list(shape["芯_mm"]), 探索結果="一つ")
@@ -374,6 +452,7 @@ def prepare_records(job, links, shapes, dimensions, answers, reach_mm):
     found = build_support_tags(job, links, shape_reach_mm=reach_mm)
     unbound, questions = _confirm_grid(job, links, found, answers, reach_mm)
     candidates = found["候補"]
+    _narrow_by_partner(candidates, geometry.TOLERANCE_MM)
     for row in candidates:
         value = row["値"]
         result = value["探索結果"]

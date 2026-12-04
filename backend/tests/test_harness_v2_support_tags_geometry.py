@@ -127,3 +127,17 @@ def test_rotated_outline_retains_measured_angle_and_witness_corners(degrees):
     [shape], _ = _search(lines, center=rot(250, 350))
     for pt in (rot(0, 0), rot(420, 0), rot(420, 760), rot(0, 760)):
         assert min(math.dist(pt, observed) for observed in shape["外周_mm"]) < 1e-6
+
+
+def test_near_identical_double_outlines_merge_into_one_and_keep_the_other_outline():
+    lines = _open_edges() + _open_edges(h=768, start=10)
+    matches, diagnostic = _search(lines)
+    assert len(matches) == 1
+    assert len(matches[0]["統合した四角"]) == 1
+    assert diagnostic["ほぼ同じ四角の統合"] and "一つ" in diagnostic["理由"]
+
+
+def test_two_distant_rectangles_are_not_merged():
+    lines = _open_edges() + _open_edges(x=520, y=80, start=10)
+    matches, diagnostic = _search(lines)
+    assert len(matches) == 2 and "ほぼ同じ四角の統合" not in diagnostic
