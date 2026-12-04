@@ -1,13 +1,13 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-04 12:20:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: empty
+最終確認: 2026-12-04 12:25:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
 | 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S1-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3・T-V2-THIN・T-CLEAN1・T-THIN-REAL・T-V2-P7・T-V2-P8・T-V2-P9・T-V2-P10・T-V2-P11・T-V2-E2E1・T-V2-E2E1B・T-V2-PRE2・T-V2-PRE5・T-V2-PRE4・T-V2-E2E2・T-V2-WIRE・T-V2-AIPORT1・T-V2-REALFIX1・T-V2-FLOW1・T-V2-FLOW2・T-V2-FLOW1B・T-V2-FLOW3・T-V2-FLOW2B・T-V2-AIPORT2・T-V2-Q8SHOW・T-V2-Q7SHOW・T-V2-REAL1・T-V2-PRE1・T-V2-PRE3・T-V2-PRE6A・T-V2-PRE6B・T-V2-AIPORT1-A・T-V2-PRE9・T-V2-PRE10・T-V2-FLOW4・T-V2-FLOW5・T-V2-AIFIX1・T-V2-AIFIX1-A・T-V2-PRE11・T-V2-C7・T-V2-PRE13・T-V2-C8・T-V2-C9・T-V2-C10・T-V2-C11・T-V2-FLOW6・T-V2-C7-A・T-V2-C7F・T-V2-C8-A・T-V2-C8F・T-V2-C9-A・T-V2-C9F・T-V2-C10-A・T-V2-C10F・T-V2-C11-A・T-V2-C11F・T-V2-PRE15・T-V2-PERF1・T-V2-PRE16・T-V2-FLOW4B・T-V2-FLOW4-A・T-V2-PRE17・T-V2-DBTEST・T-V2-TAGPART | T-V2-VIEW1・T-V2-TAGSUP | T-R1・T-V2-END・T-V2-END-A・T-V2-FIX1・T-V2-FIX1-A・T-V2-FIX2・T-V2-FIX2-A・T-V2-BEAM1 |
-| 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20・T-M1・T-V2-VIEW2・T-V2-TAGPART・T-V2-VIEW3・T-V2-VIEW4 | T-V2-VIEW1 | T-C6・T-C9・T-V2-BEAM1 |
+| 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20・T-M1・T-V2-VIEW2・T-V2-TAGPART・T-V2-VIEW3・T-V2-VIEW4 | T-V2-VIEW1・T-V2-VIEW5・T-V2-VIEW6 | T-C6・T-C9・T-V2-BEAM1 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
 | 5 枝が 1 本 | T-P0-clean・S14・S15・S19・G26 | ― | T-I0 |
@@ -39,6 +39,8 @@
 | T-V2-VIEW1 | P0 | formwork-v2prep | running | 通し役: 通しの出力（S0〜S11 の記録）から「表示用のまとめ」（1 棟で 1 つ・2 MB 以下・行と問いと数）を作る道具を、新しいファイルで作る | ― | ― |  |
 | T-V2-VIEW3 | P0 | formwork-v2prep | done | 通し役: 表示用のまとめで、問いを「今答えられる問い」「上流の答え待ちの問い」「人に聞く物ではない候補」に分けて数え、今答えられる問いだけを一覧に出す（87,556 件を黙って捨てずに、人が答えられる数にする） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-VIEW3.md／枝 codex/v2-prep の先端  |
 | T-V2-VIEW4 | P0 | formwork-ahead1 | done | 先回り: 読取の結果の画面を、実物のまとめ（行 78・問い 77）で見つかった所だけ直す（図の場所が無い問い・生の JSON の表示・高さ）。あわせて作業の枝を取り込み直す | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-VIEW4.md／枝 codex/ahead1 の先端 b |
+| T-V2-VIEW5 | P0 | formwork-v2prep | assigned | 通し役: 表示用のまとめで、同じ文の問いを束ねて数え（一覧には 20 件まで）、行に通り芯の場所を入れ、読んだ値の重なりをまとめる | ― | ― |  |
+| T-V2-VIEW6 | P0 | formwork-ahead1 | assigned | 先回り: 読取の結果の画面で、質問の一覧を「問いの種類ごとに件数」で束ねて見せ、帯に「今答えられる・上流の答え待ち・人に聞く物ではない候補」の数を出す | ― | ― |  |
 | T-V2-PRE1 | P0 | formwork-ahead1 | done | 下調べ（読むのと新しい試験だけ）: 伏図の頁が全部「割りすぎ」になり、根拠がそろっている縮尺まで保留になる原因と、直しの案 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE1.md／枝 codex/ahead1 の先端 53 |
 | T-V2-PRE3 | P0 | formwork-ahead1 | done | 下調べ（読むのと新しい試験だけ）: 支えと部材の形の段で、決まらない原因と人への問いが増える原因、直しの案 | T-V2-PRE1 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE3.md／枝 codex/ahead1 の先端 01 |
 | T-V2-PRE4 | P0 | formwork-ahead1 | done | 下調べ（読むのと新しい試験だけ）: 実寸の検算で寸法線が合わない原因（数字と線の組み違い・端の取り方）と、決定 C-024 の入れ方、37 頁と棟 A の土台が渡らない原因 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE4.md／枝 codex/ahead1 の先端 71 |
@@ -191,7 +193,6 @@
 
 ## 渡さなかった理由
 
-- formwork-ahead1: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-audit: 安全に渡せる作業が無い（未済の依存か承認待ち: T-V2-END-A, T-V2-FIX1-A, T-V2-FIX2-A）
 - formwork-guard: 安全に渡せる作業が無い（板に残りが無い）
 - formwork-test-speed: 安全に渡せる作業が無い（板に残りが無い）
