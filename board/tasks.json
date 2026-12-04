@@ -4279,11 +4279,13 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-04 指示文を作る担当の会話（翔さん「それで進めて下さい」＝成果は区切りごとにループへ渡す・「お客さんにきちんと提示出来る状態まで」）",
    "answer": "2026-12-04 09:56 判断役（Codex・基準: 開発が進むか）: T-V2-Q8SHOW に限り、作業票と常設指示の「1回」を例外扱いとし、棟A（人の回答なし）で答えの棚の公式な隔離再計算をあと1回認める。 ／ 初回の測定記録を保持し、同じコミット `372d51a5`・代役のAIで測る。追加の目的は、板が読む部材別の照合件数と全体比を記録すること。 ／ 測定後に `bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-Q8SHOW` を実行し、終了値を報告する。不合格なら理由を添えてそこで止める。",
    "queue_file": "36-T-V2-Q8SHOW.md",
-   "assigned_at": "2026-12-04 09:57:02"
+   "assigned_at": "2026-12-04 09:57:02",
+   "done_at": "2026-12-04 10:01:03",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-Q8SHOW.md／枝 feat/wall-bands の先端 372d51a53／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-Q8SHOW → T-V2-Q8SHOW は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている"
   },
   {
    "id": "T-V2-Q7SHOW",
@@ -4321,8 +4323,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
-   "added": "2026-12-04 指示文を作る担当の会話（翔さん「お客さんにきちんと提示出来る状態まで持って行って下さい」・成果は区切りごとにループへ渡す）"
+   "status": "assigned",
+   "added": "2026-12-04 指示文を作る担当の会話（翔さん「お客さんにきちんと提示出来る状態まで持って行って下さい」・成果は区切りごとにループへ渡す）",
+   "queue_file": "37-T-V2-Q7SHOW.md",
+   "assigned_at": "2026-12-04 10:01:03"
   },
   {
    "id": "T-V2-REAL1",
