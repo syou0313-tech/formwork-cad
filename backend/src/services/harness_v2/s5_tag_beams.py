@@ -82,7 +82,7 @@ def grid_pedestals(rows):
 
 
 def pending_pedestals(hits, grid, rails):
-    """同じ交点で支持先が変わり得る台を拾い、投影しただけの面を内法にしない。"""
+    """同じ交点で支持先が変わり得る台を拾う。投影しただけの面は内法にしない（確定した基礎柱は default_pad_face で既定の仮の値を出す）。"""
     pending = {}
     a, b = rails[0]
     length = dist(a, b)
@@ -106,6 +106,49 @@ def pending_pedestals(hits, grid, rails):
                     continue
             pending[pad["番号"]] = pad
     return list(pending.values())
+
+
+def default_pad_face(pads, hits, rails, side):
+    """既定（基礎梁は基礎柱の面から面まで）で採る台の面。決められない時は None。
+
+    台が一つだけ・位置が確定・基礎柱と答え済み・外周がある・梁の線が独立基礎の面で止まっていて
+    台は同じ端の当たりに入っていない時だけ、梁の二本の線を台の梁側の面まで延ばした二点を返す。
+    """
+    if len(pads) != 1 or len(hits) != 1:
+        return None
+    pad = pads[0]
+    value = pad["値"]
+    if (pad["状態"] != "確定" or value.get("積算の種類") != "基礎柱" or not value.get("外周_mm")
+            or pad["番号"] == hits[0][0]["番号"]):
+        return None
+    polygon = Polygon(value["外周_mm"])
+    if not polygon.is_valid or polygon.is_empty:
+        return None
+    contacts = []
+    for rail in rails:
+        start, stop = rail[side], rail[1 - side]
+        length = dist(start, stop)
+        if not length:
+            return None
+        vector = tuple((b - a) / length for a, b in zip(start, stop))
+        reach = max(length, polygon.bounds[2] - polygon.bounds[0] + polygon.bounds[3] - polygon.bounds[1])
+        line = LineString([tuple(p - reach * v for p, v in zip(start, vector)), tuple(stop)])
+        crossing = polygon.boundary.intersection(line)
+        parts = [crossing] if crossing.geom_type != "GeometryCollection" and not hasattr(crossing, "geoms") \
+            else list(crossing.geoms)
+        # 梁の線が台の辺に重なる時は、線分の両端も面の候補にする。
+        points = [Point(c) for part in parts if not part.is_empty for c in part.coords]
+        along = [(planar.dot(tuple(p.coords[0][i] - start[i] for i in range(2)), vector), p) for p in points]
+        # 梁の内側に最も近い台の面（梁の中央より手前）を採る。
+        near = [item for item in along if item[0] < length / 2]
+        if not near:
+            return None
+        contacts.append(tuple(max(near, key=lambda item: item[0])[1].coords[0]))
+    ring = list(polygon.exterior.coords)
+    if any(all(LineString([a, b]).distance(Point(p)) <= geometry.COORDINATE_EPSILON_MM for p in contacts)
+           for a, b in zip(ring, ring[1:])):
+        return pad, contacts
+    return None
 
 
 def _supported_pair(rails, index, tagged, source_strokes):

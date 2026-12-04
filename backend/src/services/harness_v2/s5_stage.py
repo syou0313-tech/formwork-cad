@@ -1020,6 +1020,33 @@ def _end_measurement(rails, start, end):
     }
 
 
+def _pad_default_provisional(joined, rail, choices, pad_defaults):
+    """梁の線が独立基礎の面で止まり同じ交点に基礎柱がある時、既定（基礎柱の面から面まで）の内法を仮で渡す。
+
+    状態は「仮」のまま。独立基礎の面までの内法も並べて残し、どちらを採るかは人が選べる。
+    """
+    sides = ("始端", "終端")
+    by_pad = [pad_defaults.get(i, choices[i][0] if len(choices[i]) == 1 else None) for i in (0, 1)]
+    if not all(by_pad):
+        return
+    footing = [choices[i][0] if len(choices[i]) == 1 else None for i in (0, 1)]
+    default_ends = [(by_pad[i][0], by_pad[i][1]) if i in pad_defaults else by_pad[i] for i in (0, 1)]
+    taken = _end_measurement(rail, *default_ends)
+    if not taken:
+        return
+    other = _end_measurement(rail, *footing) if all(footing) else None
+    stopped = [sides[i] for i in sorted(pad_defaults)]
+    joined.update({k: v for k, v in taken.items() if k in ("両端の支え", "支えの面_mm", "内法の長さ_mm")})
+    joined["内法の長さは仮"] = "同じ通りの台の面までを既定の拾い方で採った。梁が独立基礎の面で止まるか台の面まで行くかは確認待ち"
+    joined["端の面の拾い方"] = {
+        "採った扱い": "基礎柱の面まで（既定）",
+        "基礎柱の面までの内法_mm": taken["内法の長さ_mm"],
+        "独立基礎の面までの内法_mm": other["内法の長さ_mm"] if other else None,
+        "台のある端": stopped,
+        "理由": "梁の線は独立基礎の面で止まる。同じ交点に基礎柱がある。既定は基礎梁を基礎柱の面から面まで拾う",
+    }
+
+
 def _join_beam(beam, candidates, jobs, answers, *, outside=None, elsewhere=None, incomplete=None,
                reach=geometry.GRID_REACH_MM, unresolved=None, pedestals=None):
     value = beam["値"]
@@ -1054,9 +1081,13 @@ def _join_beam(beam, candidates, jobs, answers, *, outside=None, elsewhere=None,
                 diagnostics[i] = ("端の近くの支えの符号は位置が確認待ち", [r["番号"] for r in pending])
     pad_wait = []
     known_faces = True
+    pad_defaults, pending_ends = {}, set()
     for i, hits in enumerate((start, end)):
         if hits and (pads := s5_tag_beams.pending_pedestals(hits, pedestals or {}, rail)):
             pad_wait.extend(pads)
+            pending_ends.add(i)
+            if chosen := s5_tag_beams.default_pad_face(pads, hits, rail, i):
+                pad_defaults[i] = chosen
             known_faces &= all(p["番号"] in {r["番号"] for r, _ in hits} for p in pads)
             diagnostics[i] = ("同じ通りの台の種類・位置と梁の当たる面を確認", [p["番号"] for p in pads])
     waiting.extend(pad_wait)
@@ -1065,6 +1096,8 @@ def _join_beam(beam, candidates, jobs, answers, *, outside=None, elsewhere=None,
         reason = "伏図の土台が確認待ち"
     elif pad_wait:
         reason = "同じ通りの台に梁が取り付く面を確認する"
+        if pad_defaults:
+            reason += "（既定の拾い方で台の面までの内法を仮で出した）"
     elif (value.get("支えで照合した札") or value.get("線の照合済み")) and value.get("区分の配置待ち"):
         reason = "両端の支持面を照合した。前段の区分の配置が確認待ち"
     elif beam["状態"] != "確定":
@@ -1103,6 +1136,8 @@ def _join_beam(beam, candidates, jobs, answers, *, outside=None, elsewhere=None,
             joined.update({k: v for k, v in joined["支えの面の観測"].items()
                            if k in ("両端の支え", "支えの面_mm", "内法の長さ_mm")})
             joined["内法の長さは仮"] = "区分の配置が確認待ち"
+    if rail and pad_defaults and pending_ends == set(pad_defaults):
+        _pad_default_provisional(joined, rail, choices, pad_defaults)
     if pad_wait and not joined["先に確かめる問い"]:
         q = question(number, "5-4", job, "梁の二本の線が取り付く面を図で確かめてください",
                      reason, form="I2", box=box)
