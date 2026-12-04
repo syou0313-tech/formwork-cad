@@ -1,12 +1,12 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-04 10:45:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
+最終確認: 2026-12-04 10:50:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
 | 条件 | 済 | 実行中 | 未 |
 |---|---|---|---|
-| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S1-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3・T-V2-THIN・T-CLEAN1・T-THIN-REAL・T-V2-P7・T-V2-P8・T-V2-P9・T-V2-P10・T-V2-P11・T-V2-E2E1・T-V2-E2E1B・T-V2-PRE2・T-V2-PRE5・T-V2-PRE4・T-V2-E2E2・T-V2-WIRE・T-V2-AIPORT1・T-V2-REALFIX1・T-V2-FLOW1・T-V2-FLOW2・T-V2-FLOW1B・T-V2-FLOW3・T-V2-FLOW2B・T-V2-AIPORT2・T-V2-Q8SHOW・T-V2-REAL1・T-V2-PRE1・T-V2-PRE3・T-V2-PRE6A・T-V2-PRE6B・T-V2-AIPORT1-A・T-V2-PRE9・T-V2-PRE10・T-V2-FLOW4・T-V2-FLOW5・T-V2-AIFIX1・T-V2-AIFIX1-A・T-V2-PRE11・T-V2-C7・T-V2-PRE13・T-V2-C8・T-V2-C9・T-V2-C10・T-V2-C11・T-V2-FLOW6・T-V2-C7-A・T-V2-C7F・T-V2-C8-A・T-V2-C8F・T-V2-C9-A・T-V2-C9F・T-V2-C10-A・T-V2-C10F・T-V2-C11-A・T-V2-C11F・T-V2-PRE15・T-V2-PERF1・T-V2-PRE16・T-V2-FLOW4B・T-V2-FLOW4-A・T-V2-PRE17 | T-V2-Q7SHOW・T-V2-VIEW1 | T-R1・T-V2-END・T-V2-END-A・T-V2-FIX1・T-V2-FIX1-A・T-V2-FIX2・T-V2-FIX2-A・T-V2-DBTEST |
+| 1 数量が正しい | T-W5・T-E0・T-G0・T-S0・T-X0・T-B1・S10・S11・S12・T-G1・T-M0・G18・G19・T-P1・T-K0・T-G2・G20・G21・G22・S16・S17・T-V0・G23・T-D0・S18・T-V1・T-V2・G24・T-D1・T-D2・T-M1・T-V2-S0・T-V2-S1・T-V2-S2・T-V2-S3・T-V2-S4・T-V2-S5・T-V2-S6・T-V2-S7・T-V2-S8・T-V2-S9・T-V2-S10・T-V2-S11・T-V2-S1-A・T-V2-S2-A・T-V2-S3-A・T-V2-S4-A・T-V2-S5-A・T-V2-S6-A・T-V2-S7-A・T-V2-S8-A・T-V2-S9-A・T-V2-S10-A・T-V2-S11-A・T-V2-S0c・T-V2-S0c-A・T-V2-P3・T-V2-THIN・T-CLEAN1・T-THIN-REAL・T-V2-P7・T-V2-P8・T-V2-P9・T-V2-P10・T-V2-P11・T-V2-E2E1・T-V2-E2E1B・T-V2-PRE2・T-V2-PRE5・T-V2-PRE4・T-V2-E2E2・T-V2-WIRE・T-V2-AIPORT1・T-V2-REALFIX1・T-V2-FLOW1・T-V2-FLOW2・T-V2-FLOW1B・T-V2-FLOW3・T-V2-FLOW2B・T-V2-AIPORT2・T-V2-Q8SHOW・T-V2-REAL1・T-V2-PRE1・T-V2-PRE3・T-V2-PRE6A・T-V2-PRE6B・T-V2-AIPORT1-A・T-V2-PRE9・T-V2-PRE10・T-V2-FLOW4・T-V2-FLOW5・T-V2-AIFIX1・T-V2-AIFIX1-A・T-V2-PRE11・T-V2-C7・T-V2-PRE13・T-V2-C8・T-V2-C9・T-V2-C10・T-V2-C11・T-V2-FLOW6・T-V2-C7-A・T-V2-C7F・T-V2-C8-A・T-V2-C8F・T-V2-C9-A・T-V2-C9F・T-V2-C10-A・T-V2-C10F・T-V2-C11-A・T-V2-C11F・T-V2-PRE15・T-V2-PERF1・T-V2-PRE16・T-V2-FLOW4B・T-V2-FLOW4-A・T-V2-PRE17 | T-V2-Q7SHOW・T-V2-VIEW1 | T-R1・T-V2-END・T-V2-END-A・T-V2-FIX1・T-V2-FIX1-A・T-V2-FIX2・T-V2-FIX2-A・T-V2-DBTEST・T-V2-TAGSUP |
 | 2 質問に答えるだけで帳票まで通る | T-W5・T-S0・T-X0・T-B1・S12・S13・T-G1・T-M0・T-K0・G22・S16・T-D0・S19・S20・T-M1 | T-V2-VIEW1・T-V2-VIEW2 | T-C6・T-C9 |
 | 3 既存の案件が新しい式 | ― | ― | T-C8 |
 | 4 止まらない・失わない | G11・G11b・G12・G13・G14・G16・G17・G25・G26 | ― | T-W3・T-C10 |
@@ -103,6 +103,7 @@
 | T-V2-S8-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S8 で作ったコードを設計書と照らして読む | T-V2-S8 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S8-A.md／枝 codex/audit の先端 ad65 |
 | T-V2-DBTEST | P0 | formwork-sol | ready | 読取のハーネス v2: データベースが要る試験 1 本を、データベースなしで流す試験の組（test_harness_v2_*.py）から外に出す（先回り・通し役の確かめを通すため） | ― | ― |  |
 | T-V2-S9 | P0 | formwork-sol | done | 読取のハーネス v2: S9 検算 | T-V2-S8, T-V2-S8-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S9.md／枝 feat/wall-bands の先端 2be8 |
+| T-V2-TAGSUP | P0 | formwork-sol | ready | 読取のハーネス v2: 支え（独立基礎・柱の台など）を、符号の文字と断面の寸法から起こす（閉じた輪郭だけに頼らない・寸法の分かっている四角を探す・台の種類を決める・通り芯の名前を符号にしない） | T-V2-Q7SHOW | ― |  |
 | T-V2-S9-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S9 で作ったコードを設計書と照らして読む | T-V2-S9 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S9-A.md／枝 codex/audit の先端 ad65 |
 | T-V2-S10 | P0 | formwork-sol | done | 読取のハーネス v2: S10 人への質問 | T-V2-S9, T-V2-S9-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-S10.md／枝 feat/wall-bands の先端 bc3 |
 | T-V2-S10-A | P0 | formwork-audit | done | 監査役（Codex）: T-V2-S10 で作ったコードを設計書と照らして読む | T-V2-S10 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-S10-A.md／枝 codex/audit の先端 ad6 |
