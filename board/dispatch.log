@@ -307,3 +307,4 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-04 09:40:03 DONE T-V2-AIPORT2（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-AIPORT2.md／枝 feat/wall-bands の先端 c7a4c8d23／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-AIPORT2 → T-V2-AIPORT2 は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
 2026-12-04 09:40:03 ASSIGN T-V2-Q8SHOW → formwork-sol（35-T-V2-Q8SHOW.md）優先 P0
 2026-12-04 09:55:03 QUESTION T-V2-Q8SHOW（formwork-sol）問いで止まった。翔さんか秘書室の答えが要る
+2026-12-04 09:57:02 ASSIGN T-V2-Q8SHOW → formwork-sol（36-T-V2-Q8SHOW.md）優先 P0
