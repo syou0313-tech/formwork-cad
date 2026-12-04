@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-04 11:30:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
+最終確認: 2026-12-04 11:35:04　幹: 動いている（PAUSED/STOP）・formwork-ahead1: running・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: empty
 
 ## 完成の条件ごとの作業
 
@@ -56,7 +56,7 @@
 | T-V2-C10F | P0 | formwork-ahead1 | done | 先回り 2 周目（Codex）: S10（人への質問）の段の入口の、監査の指摘を自分の枝で直す | T-V2-C10-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C10F.md／枝 codex/ahead1 の先端 da |
 | T-V2-C11F | P0 | formwork-ahead1 | done | 先回り 2 周目（Codex）: S11（計算と帳票）の段の入口の、監査の指摘を自分の枝で直す | T-V2-C11-A | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-C11F.md／枝 codex/ahead1 の先端 69 |
 | T-V2-C7-A | P0 | formwork-audit | done | 監査役（Codex）: 先回りが作った S7（高さ）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C7 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-C7-A.md／枝 codex/audit の先端 ad65 |
-| T-V2-VIEW2 | P0 | formwork-ahead1 | assigned | 先回り: 「表示用のまとめ」を見せる API と画面の部品（結果の行→図面・読んだ値・拾い方・数式／質問の一覧と回答）を、新しいファイルで作る（開発用に指定した案件だけ） | ― | ― |  |
+| T-V2-VIEW2 | P0 | formwork-ahead1 | running | 先回り: 「表示用のまとめ」を見せる API と画面の部品（結果の行→図面・読んだ値・拾い方・数式／質問の一覧と回答）を、新しいファイルで作る（開発用に指定した案件だけ） | ― | ― |  |
 | T-V2-FLOW4-A | P0 | formwork-audit | done | 監査役（Codex）: 符号の段（S4）を、上流からの直し（T-V2-FLOW3・FLOW2B・FLOW4）の後の状態で設計書と照らして読む | T-V2-FLOW4 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-FLOW4-A.md／枝 codex/audit の先端 a |
 | T-V2-C8-A | P0 | formwork-audit | done | 監査役（Codex）: 先回りが作った S8（突き合わせ）の部品と段の入口を、取り込みの前に設計書と照らして読む | T-V2-C8 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/audit/T-V2-C8-A.md／枝 codex/audit の先端 ad65 |
 | T-V2-TAGPART | P0 | formwork-ahead1 | assigned | 先回り: 支えを符号の文字と断面の寸法から起こす部品（符号から候補を起こす・寸法の分かっている四角を閉じていなくても線から探す・輪郭の候補との重なりを見分ける）を、新しいファイルで作る | ― | ― |  |
