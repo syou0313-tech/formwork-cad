@@ -16,9 +16,13 @@ from src.services.harness_v2.question_payload import QUESTION_IDS, Crop, Questio
 
 
 def bridge(transport=None, receipts=()):
+    def render(page):
+        return Image.new("RGB", (100, 100))
+
+    render.region = lambda page, box, pixels: Image.new("RGB", (pixels, pixels))
     return PipelineAI(
         transport or MockAnswers(),
-        lambda _: Image.new("RGB", (100, 100)),
+        render,
         {1: (100, 100)},
         receipts=receipts,
     )
@@ -62,7 +66,9 @@ def test_stage_receivers_use_their_actual_request_shapes():
             },
         ),
         ("S4", "Q12", {"表": [], "門の数": {}}),
-        ("S5", "Q8", {"頁": 1, "周辺の文字": ["C1"], "切り出し_紙pt": [1, 1, 10, 10]}),
+        ("S5", "Q8", {"頁": 1, "周辺の文字": ["C1"], "切り出し_紙pt": [0, 0, 70, 70],
+                      "対象_紙pt": [1, 1, 10, 10], "赤い枠の大きさ_mm": [90, 90],
+                      "寸法が合うリストの部材": [], "リストにある断面の寸法_mm": {}}),
         ("S5", "Q12", {"表": [], "門の数": {}}),
     ]
     with bridge() as ai:

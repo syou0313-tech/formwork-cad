@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import s0_intake, s1_page_roles, s2_grid, s2_levels, s2_zones
+from . import q8_view, s0_intake, s1_page_roles, s2_grid, s2_levels, s2_zones
 from .question_payload import Question
 
 STEPS = {
@@ -145,6 +145,8 @@ def _q7(q, answer, tolerance):
 
 def _q8(q, answer, tolerance):
     kind = answer["種類"]
+    if kind == q8_view.NOT_SUPPORT:
+        return Receipt(kind)
     if q.checks.get("beam_ends_supported") is True and _size_matches(
         q.checks.get("box_mm"), q.checks.get("list_sizes_mm", {}).get(kind), tolerance
     ):

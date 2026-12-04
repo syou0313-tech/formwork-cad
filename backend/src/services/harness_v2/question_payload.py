@@ -10,10 +10,10 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from . import ai_roles
+from . import ai_roles, q8_view
 
 TEXT_ONLY = {"Q12", "Q16"}
-MARKED = {"Q7", "Q9", "Q10", "Q15"}
+MARKED = {"Q7", "Q8", "Q9", "Q10", "Q15"}
 IMAGE_COUNT = {"Q2": (1, 2), "Q14": (2, 2)}
 MAX_NOTE_CHOICES = 2
 LIST_ANSWERS = {"Q6": "既定", "Q12": "ありえない"}
@@ -56,13 +56,16 @@ class Question:
         return self.origin
 
     def for_reread(self, previous: dict[str, Any]) -> Question:
+        changed = self.reread_crops
+        if self.qid == "Q8" and self.checks.get("読み直しの範囲_紙pt"):
+            changed = tuple(replace(c, box_pt=tuple(self.checks["読み直しの範囲_紙pt"])) for c in self.crops)
         return replace(
             self,
             qid="Q11",
             origin=self.qid,
             number=f"{self.number}-Q11",
             previous=previous,
-            reread_crops=self.reread_crops or tuple(wider(crop) for crop in self.crops),
+            reread_crops=changed or tuple(wider(crop) for crop in self.crops),
         )
 
 
@@ -180,6 +183,8 @@ def shape_problem(question: Question, answer, shape):
         answer[key] is not None and answer[key] <= 0 for key in ("幅", "せい") if key in answer
     ):
         return "寸法が正の整数でない"
+    if qid == "Q8":
+        return q8_view.answer_problem(answer, question.shown.get("周辺の文字", ()))
     unknown = is_unknown(qid, answer)
     for key, text in question.literal.items():
         value = answer.get(key)
@@ -261,6 +266,14 @@ def make_image(question: Question, render: Callable | None, sizes: dict[int, tup
             raise ValueError("色または番号で示す箇所がそろわない")
     if qid not in {"Q2", "Q4"} and any(crop.box_pt is None for crop in crops):
         raise ValueError("問いに必要な箇所だけ切り出す範囲がそろわない")
+    if qid == "Q8":
+        if not all(field in question.shown for field in q8_view.SHOWN_FIELDS):
+            raise ValueError("支えの候補の実寸・リスト寸法・周辺の文字がそろわない")
+        crop = crops[0]
+        image = q8_view.framed_image(
+            render, crop.page, sizes[crop.page], crop.box_pt, crop.marks, reread=question.qid == "Q11"
+        )
+        return ai_roles._png(image)
     parts = [
         _crop(render(crop.page), sizes[crop.page], crop, qid, i,
               reread=question.qid == "Q11", floor_step=floor_step)

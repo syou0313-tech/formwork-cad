@@ -12,7 +12,7 @@ from shapely.ops import unary_union
 from . import gates, pipeline_replay, s0_intake, s2_levels, s2_spacing, s6_geometry, s8_stage, s9_answers, s9_checks, s9_evidence, s9_gate, s9_reread, s9_review
 from .pipeline_ai import review_material
 from .pipeline_stream import read_rows
-from .question_payload import TEXT_ONLY, Crop, Question, answer_schema, is_unknown, shape_problem, wider
+from .question_payload import TEXT_ONLY, Crop, Question, answer_schema, is_unknown, shape_problem
 from .question_receipt import RECEIVE
 
 GRID_SPAN = re.compile(r"(.+)-span-([XY])-\d+$")
@@ -540,17 +540,16 @@ def _reread(finding, book, prior, reader, missing):
         before = info.get("元の答え")
     original = {**source, "AI の答え": before}
     crops = tuple(_crop(c) for c in info.get("元の切り出し", ()) if c.get("page") is not None)
-    changed = tuple(wider(crop) for crop in crops)
-    if changed == crops:
-        changed = ()
     shown = info.get("見せる値") or {}
     alternate = info.get("読み直しの文字資料")
     if qid in TEXT_ONLY and (not alternate or alternate == shown):
         alternate = None
-    material = alternate if qid in TEXT_ONLY else [asdict(c) for c in changed]
     base = Question(qid, info.get("問い番号") or source["番号"], source["対象"], info.get("図") or "元の図",
                     crops=crops, shown=shown, checks=info.get("検査の値") or {}, literal=info.get("原文") or {},
-                    reread_crops=changed, reread_shown=alternate, mm_per_pt=info.get("実寸への倍率"))
+                    reread_shown=alternate, mm_per_pt=info.get("実寸への倍率"))
+    reread = base.for_reread(before)
+    changed = reread.reread_crops if reread.reread_crops != crops else ()
+    material = alternate if qid in TEXT_ONLY else [asdict(c) for c in changed]
     candidate = s9_reread.reread_request(finding["番号"], qid, crop=material, context=alternate or shown)
     if not qid or not info.get("照会") or before is None:
         required_stage = source["段"]
@@ -562,7 +561,7 @@ def _reread(finding, book, prior, reader, missing):
         missing[f"{source['段']} 読み直せる{label}"] += 1
     result = s9_reread.run_reread(
         candidate, original, finding, original_attempt=info.get("照会"),
-        read=partial(reader, original=base.for_reread(before)) if reader and getattr(reader, "uses_question", False)
+        read=partial(reader, original=reread) if reader and getattr(reader, "uses_question", False)
         else reader,
         validate=lambda kind, answer, _: shape_problem(base, answer, answer_schema(kind)),
         check=lambda answer, _: _verified_read(base, answer),

@@ -346,15 +346,21 @@ def test_ai_crop_entry_retries_literal_mismatch_and_uses_png_only():
             }
 
     ledger = ai_roles.AiLedger()
-    ask = ai_roles.make_crop_role(
-        SavedAnswer(), ledger, lambda _: Image.new("RGB", (60, 80)), {1: (60, 80)}, "Q8"
-    )
+    def render(page):
+        pytest.fail("Q8 は指定範囲だけを描く")
+
+    render.region = lambda page, box, pixels: Image.new("RGB", (pixels, pixels))
+    ask = ai_roles.make_crop_role(SavedAnswer(), ledger, render, {1: (80, 80)}, "Q8")
     result = ask(
         {
             "型": "Q8",
             "番号": "q",
             "頁": 1,
-            "切り出し_紙pt": (9, 10, 29, 30),
+            "切り出し_紙pt": (0, 0, 70, 70),
+            "対象_紙pt": (9, 10, 29, 30),
+            "赤い枠の大きさ_mm": [200, 200],
+            "寸法が合うリストの部材": [],
+            "リストにある断面の寸法_mm": {},
             "周辺の文字": ["四角"],
             "問い": ai_roles.spec("Q8")["prompt"],
         }
