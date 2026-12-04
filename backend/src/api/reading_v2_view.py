@@ -18,8 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_org_id, get_db, require_member_role
 from src.api.reading_v2_pilot import _candidate, _project
 from src.db.models import User
+from src.tasks.reading_v2_pilot_tasks import run_rerun_task
 from src.services.drawing_service import DrawingService
-from src.services.harness_v2 import q8_view
+from src.services.harness_v2 import q8_view, rerun
+from src.services.harness_v2.view_answers import convert_view_answers
 from src.services.harness_v2.s10_questions import OPEN_QUESTION_STATES
 
 router = APIRouter(prefix="/projects/{project_id}/reading-v2-view")
@@ -147,12 +149,24 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
     question = _item(summary, "問い", number)
     if question["状態"] not in OPEN_QUESTION_STATES:
         raise HTTPException(409, "この問いは回答待ちではありません")
-    if question["入力の型"] != "I3":
+    if rerun.is_running(task.result):
+        raise HTTPException(409, "流し直し中は答えを保存できません。終わってからお試しください")
+    kind = question["入力の型"]
+    if kind == "I1":
+        # 画面で打った文字をそのまま残す。通しの答えに直せない形は、保存せず理由を返す。
+        converted = convert_view_answers(summary, {number: body.answer})
+        if converted["直せなかった答え"]:
+            raise HTTPException(422, converted["直せなかった答え"][0]["理由"])
+        given = {"文字": body.answer}
+    elif kind != "I3":
         raise HTTPException(422, "この入力の型は未接続です")
-    choices = question["候補"]
-    free_input = any(isinstance(c, str) and c in FREE_CHOICES for c in choices)
-    if body.answer in FREE_CHOICES or (body.answer not in choices and not free_input):
-        raise HTTPException(422, "候補を選ぶか、自由記入の内容を入力してください")
+    else:
+        choices = question["候補"]
+        free_input = any(isinstance(c, str) and c in FREE_CHOICES for c in choices)
+        if body.answer in FREE_CHOICES or (body.answer not in choices and not free_input):
+            raise HTTPException(422, "候補を選ぶか、自由記入の内容を入力してください")
+        given = ({"選んだ": body.answer} if body.answer in choices
+                 else {"選んだ": "どれでもない", "文字": body.answer})
     await _drawing_bytes(db, project_id, pilot)
     answered = {**question, "状態": "回答済み", "答え": body.answer}
     questions = [answered if q is question else q for q in summary["問い"]]
@@ -161,7 +175,43 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
     # 再計算の入力用。人の答えをどの原本・版のどの問いで得たかを保持する。
     entry = {"番号": number, "原本の指紋": body.fingerprint, "版": body.revision,
              "答えた人": str(user.id), "時刻": datetime.now(timezone.utc).isoformat(),
-             "入力": ({"選んだ": body.answer} if body.answer in choices else {"選んだ": "どれでもない", "文字": body.answer})}
+             "入力": given}
     task.result = {**task.result, "view_summary": updated, "view_answers": [*task.result.get("view_answers", []), entry]}
     await db.commit()
     return updated
+
+
+def _rerun_body(task):
+    return {"流し直し": rerun.state_of(task.result)}
+
+
+@router.get("/rerun")
+async def get_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
+                    org_id: UUID = Depends(get_current_org_id)):
+    task, _, _ = await _current(db, project_id, org_id)
+    return _rerun_body(task)
+
+
+@router.post("/rerun", status_code=202)
+async def start_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
+                      org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
+    # 案件の行ロックの中で状態を見て書くので、同じ案件で流し直しが二重に始まらない。
+    task, pilot, summary = await _current(db, project_id, org_id, write=True)
+    if rerun.is_running(task.result):
+        raise HTTPException(409, detail={"理由": "この案件は流し直し中です", **_rerun_body(task)})
+    try:
+        _, converted, _ = rerun.prepare(task.result, summary)
+    except rerun.Refused as refused:
+        raise HTTPException(refused.status, detail={"理由": refused.reason, **refused.extra}) from refused
+    state = rerun.start_state(converted)
+    task.result = {**task.result, rerun.KEY: {**state, "始めた人": str(user.id)}}
+    await db.commit()
+    try:
+        run_rerun_task.apply_async(args=(str(task.id), str(project_id)))
+    except Exception as exc:
+        failed = {**state, "状態": rerun.FAILED, "終えた時刻": rerun.now_text(),
+                  "理由": "流し直しを開始できませんでした。時間をおいてもう一度お試しください"}
+        task.result = {**task.result, rerun.KEY: failed}
+        await db.commit()
+        raise HTTPException(503, failed["理由"]) from exc
+    return _rerun_body(task)

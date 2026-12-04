@@ -164,7 +164,8 @@ def test_overflow_preserves_all_questions_and_attributes_counts(tmp_path, count,
         q["問い"] = f"{i} " + "a" * length
         saved[3]["questions"].append(q)
     proc, view = run_view(tmp_path, saved)
-    assert proc.returncode != 0
+    assert proc.returncode == 0  # まとめを作れたら成功。多すぎる印は結果の欄で返す
+    assert json.loads(proc.stdout.splitlines()[-1])["問いが多すぎる"] is True
     assert len(view["問い"]) == view["数"]["開いている問い"] == count
     assert max(len(q["問いの文"]) for q in view["問い"]) >= length
     assert view["数"]["多すぎる"]["段ごとの件数"]["S3"]["問い"] == count

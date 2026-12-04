@@ -29,7 +29,9 @@ def main():
         if not re.fullmatch(r"[0-9a-f]{7,64}", revision):
             raise ValueError("作った版を確認できません。--commit でこのコードの版を指定してください")
         result = make_view(args.source, args.out or args.source, revision)
-        code = 1 if result["数"]["多すぎる"] else 0
+        # まとめを作れたら成功（0）。問いが多すぎる印は別の欄で返し、終了値には使わない。
+        result["問いが多すぎる"] = bool(result["数"]["多すぎる"])
+        code = 0
     except (KeyError, ValueError, OSError) as error:
         result = {"作成できなかった理由": str(error)}
         code = 2

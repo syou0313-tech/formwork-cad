@@ -1,5 +1,6 @@
 """図面の表示と回答保存を、合成した図面と処理記録で HTTP から確かめる。"""
 
+import json
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
@@ -221,3 +222,199 @@ async def test_verify_bytes_before_showing_a_mark_or_saving_an_answer(api, monke
     result = await api.client.post(api.base + "/questions/Q1/answer", json={**api.stamp, "answer": "1"})
     assert result.status_code == 409
     api.db.commit.assert_not_awaited()
+
+
+# ---- 一欄の数字（I1）と流し直し -------------------------------------------------
+
+from unittest.mock import Mock  # noqa: E402
+
+from src.services.harness_v2 import rerun  # noqa: E402
+
+SOURCE = {"通しの出力先": "/tmp/stage-out", "再生元": "/tmp/replay", "今までの人の答え": None}
+
+
+def _scale_question(api, text="縮尺を教えてください"):
+    summary = api.task.result["view_summary"]
+    summary["問い"].append({**summary["問い"][0], "番号": "Q-S0-p1-scale-aa", "段": "S0", "問いの文": text,
+                           "入力の型": "I1", "候補": [], "状態": "開いている"})
+    summary["数"]["開いている問い"] = 2
+    api.original = deepcopy(summary)
+    return "/questions/Q-S0-p1-scale-aa/answer"
+
+
+@pytest.fixture
+def started(api, monkeypatch):
+    fake = SimpleNamespace(apply_async=Mock())
+    monkeypatch.setattr(view, "run_rerun_task", fake)
+    api.task.id = uuid4()
+    api.dispatch = fake.apply_async
+    return api
+
+
+async def _save_scale(api, text="100"):
+    url = api.base + _scale_question(api)
+    return await api.client.post(url, json={**api.stamp, "answer": text})
+
+
+@pytest.mark.asyncio
+async def test_i1_text_is_saved_as_typed(api):
+    response = await _save_scale(api, " 100 ")
+    assert response.status_code == 200
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == {"文字": "100"} and entry["番号"] == "Q-S0-p1-scale-aa"
+    assert response.json()["問い"][1]["状態"] == "回答済み" and response.json()["版"] == 2
+    assert rerun.answers_from_entries(api.task.result["view_answers"]) == {"Q-S0-p1-scale-aa": "100"}
+
+
+@pytest.mark.asyncio
+async def test_unconvertible_i1_answer_is_not_saved_and_returns_the_reason(api):
+    response = await _save_scale(api, "百分の一")
+    assert response.status_code == 422 and "縮尺" in response.json()["detail"]
+    assert "view_answers" not in api.task.result and api.task.result["view_summary"] == api.original
+    api.db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_rerun_starts_hands_off_to_background_and_reports_running(started):
+    api = started
+    api.task.result.update({"view_answers": [{"番号": "Q-S0-p1-scale-aa", "入力": {"文字": "100"}}],
+                            rerun.SOURCE_KEY: SOURCE})
+    _scale_question(api)
+    api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
+    response = await api.client.post(api.base + "/rerun")
+    assert response.status_code == 202
+    state = response.json()["流し直し"]
+    assert state["状態"] == "流し直し中" and state["流す段"] == "S0" and state["終えた時刻"] is None
+    assert state["始めた時刻"] and state["理由"] is None and state["直せなかった答え"] == []
+    api.dispatch.assert_called_once_with(args=(str(api.task.id), str(api.project_id)))
+    api.guard.assert_awaited_with(api.db, api.project_id, api.org_id, write=True)
+    assert (await api.client.get(api.base + "/rerun")).json()["流し直し"]["状態"] == "流し直し中"
+    # 流し直し中も、まとめは前のまま返す。
+    assert (await api.client.get(api.base)).json() == api.task.result["view_summary"]
+    # 二重に始めず、409 と今の状態を返す。
+    again = await api.client.post(api.base + "/rerun")
+    assert again.status_code == 409 and again.json()["detail"]["流し直し"]["状態"] == "流し直し中"
+    assert api.dispatch.call_count == 1
+    # 流し直し中は答えの保存も受けない。
+    assert (await api.client.post(api.base + "/questions/Q1/answer",
+                                  json={**api.stamp, "answer": "断面 A"})).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_stale_running_state_can_be_restarted(started):
+    api = started
+    _scale_question(api)
+    api.task.result.update({"view_answers": [{"番号": "Q-S0-p1-scale-aa", "入力": {"文字": "100"}}],
+                            rerun.SOURCE_KEY: SOURCE,
+                            rerun.KEY: {"状態": "流し直し中", "始めた時刻": "2020-01-01T00:00:00+00:00"}})
+    api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
+    assert (await api.client.post(api.base + "/rerun")).status_code == 202
+
+
+@pytest.mark.asyncio
+async def test_rerun_without_saved_answers_does_not_start(started):
+    api = started
+    api.task.result[rerun.SOURCE_KEY] = SOURCE
+    response = await api.client.post(api.base + "/rerun")
+    assert response.status_code == 409 and "答え" in response.json()["detail"]["理由"]
+    api.dispatch.assert_not_called()
+    api.db.commit.assert_not_awaited()
+    assert rerun.KEY not in api.task.result
+
+
+@pytest.mark.asyncio
+async def test_rerun_without_any_convertible_answer_returns_the_rejected_reasons(started):
+    api = started
+    api.task.result.update({"view_answers": [{"番号": "Q-S0-p1-scale-aa", "入力": {"文字": "百分の一"}}],
+                            rerun.SOURCE_KEY: SOURCE})
+    _scale_question(api)
+    api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
+    response = await api.client.post(api.base + "/rerun")
+    assert response.status_code == 422
+    assert response.json()["detail"]["直せなかった答え"][0]["番号"] == "Q-S0-p1-scale-aa"
+    api.dispatch.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_rerun_without_stage_outputs_says_what_is_missing(started):
+    api = started
+    api.task.result["view_answers"] = [{"番号": "Q-S0-p1-scale-aa", "入力": {"文字": "100"}}]
+    _scale_question(api)
+    api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
+    response = await api.client.post(api.base + "/rerun")
+    assert response.status_code == 409 and response.json()["detail"]["理由"] == rerun.NO_SOURCE
+    api.dispatch.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_read_only_user_cannot_start_rerun(started):
+    def deny_write():
+        raise HTTPException(403)
+
+    started.app.dependency_overrides[require_member_role] = deny_write
+    assert (await started.client.post(started.base + "/rerun")).status_code == 403
+    started.dispatch.assert_not_called()
+    started.db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_failure_is_recorded_and_not_left_running(started):
+    api = started
+    api.dispatch.side_effect = RuntimeError("broker down")
+    api.task.result.update({"view_answers": [{"番号": "Q-S0-p1-scale-aa", "入力": {"文字": "100"}}],
+                            rerun.SOURCE_KEY: SOURCE})
+    _scale_question(api)
+    api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
+    assert (await api.client.post(api.base + "/rerun")).status_code == 503
+    assert api.task.result[rerun.KEY]["状態"] == "失敗" and api.task.result[rerun.KEY]["理由"]
+
+
+def _loop_returning(code, made=None, **extra):
+    def loop(pdf, out, summary, answers, *, view_out, **kw):
+        assert pdf.read_bytes() == b"%PDF" and answers == {"Q": "100"}
+        if made is not None:
+            view_out.mkdir(parents=True, exist_ok=True)
+            (view_out / "表示用のまとめ.json").write_text(json.dumps(made, ensure_ascii=False), encoding="utf-8")
+        return {"終了値": code, "流し直す段": "S0", "直せなかった答え": [], **extra}
+    return loop
+
+
+@pytest.fixture
+def stage_dir(tmp_path):
+    (tmp_path / "out").mkdir()
+    return {**SOURCE, "通しの出力先": str(tmp_path / "out")}
+
+
+@pytest.mark.asyncio
+async def test_success_replaces_the_summary_and_raises_the_version(started, stage_dir):
+    api = started
+    api.task.result[rerun.KEY] = {"状態": "流し直し中", "始めた時刻": "t", "流す段": "S0"}
+    before = api.task.result["view_summary"]
+    new = {**deepcopy(before), "版": 1, "作った版": "newnew1", "数": {**before["数"], "開いている問い": 0}}
+    outcome = rerun.execute(before, {"Q": "100"}, stage_dir, b"%PDF", before["原本の指紋"],
+                            loop=_loop_returning(1, new, 直せなかった答え=[{"番号": "Z", "理由": "r"}]))
+    assert outcome["状態"] == "済" and outcome["直せなかった答え"] == [{"番号": "Z", "理由": "r"}]
+    api.task.result = rerun.apply_outcome(api.task.result, outcome)
+    got = (await api.client.get(api.base)).json()
+    assert got["版"] == before["版"] + 1 and got["作った版"] == "newnew1"
+    state = (await api.client.get(api.base + "/rerun")).json()["流し直し"]
+    assert state["状態"] == "済" and state["終えた時刻"] and state["始めた時刻"] == "t"
+
+
+@pytest.mark.parametrize("case", ["loop_failed", "not_made", "other_drawing", "no_stage_dir"])
+@pytest.mark.asyncio
+async def test_failure_keeps_the_previous_summary_and_records_the_reason(started, stage_dir, case):
+    api = started
+    api.task.result[rerun.KEY] = {"状態": "流し直し中", "始めた時刻": "t", "流す段": "S0"}
+    before = deepcopy(api.task.result["view_summary"])
+    other = {**deepcopy(before), "原本の指紋": "e" * 64}
+    loop = {"loop_failed": lambda *a, **k: {"終了値": 3, "理由": "S8 が終了値 2 で止まりました"},
+            "not_made": _loop_returning(0, None), "other_drawing": _loop_returning(0, other),
+            "no_stage_dir": _loop_returning(0, before)}[case]
+    source = {**stage_dir, "通しの出力先": "/nonexistent"} if case == "no_stage_dir" else stage_dir
+    outcome = rerun.execute(before, {"Q": "100"}, source, b"%PDF", before["原本の指紋"], loop=loop)
+    assert outcome["状態"] == "失敗" and outcome["理由"]
+    api.task.result = rerun.apply_outcome(api.task.result, outcome)
+    assert (await api.client.get(api.base)).json() == before
+    state = (await api.client.get(api.base + "/rerun")).json()["流し直し"]
+    assert state["状態"] == "失敗" and state["理由"] == outcome["理由"]

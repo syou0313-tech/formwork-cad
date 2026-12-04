@@ -12,7 +12,7 @@ from src.celery_app import celery_app
 from src.config import settings
 from src.db.models import BackgroundTask, Drawing, Floor, Project, TaskStatus
 from src.services.drawing_service import DrawingService
-from src.services.harness_v2 import ui_pilot
+from src.services.harness_v2 import rerun, ui_pilot
 from src.tasks.calculation_tasks import (
     claim_pending_background_task,
     complete_running_background_task,
@@ -80,6 +80,50 @@ def run_pilot_task(task_db_id: str, project_id: str, *, drawing_id: str | None =
                     await db.rollback()
                     logger.exception("開発用の読み取り・計算に失敗しました（%s）", task_uuid)
                     await fail_active_background_task(db, task_uuid, "開発用の処理に失敗しました。もう一度お試しください")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+@celery_app.task(name="reading_v2_rerun", time_limit=3 * 3600, ignore_result=True)
+def run_rerun_task(task_db_id: str, project_id: str):
+    """保存済みの答えで流し直し、成功したら表示用のまとめと版を差し替える。失敗時は前のまとめを保つ。"""
+    project_uuid, task_uuid = UUID(project_id), UUID(task_db_id)
+
+    async def run():
+        engine = create_async_engine(settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://"))
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                outcome = {"状態": rerun.FAILED, "理由": "流し直しの処理に失敗しました",
+                           "直せなかった答え": [], "view_summary": None}
+                try:
+                    task = await db.get(BackgroundTask, task_uuid)
+                    project = await db.get(Project, project_uuid)
+                    if (task is None or project is None or not ui_pilot.enabled(project_uuid)
+                            or task.organization_id != project.organization_id
+                            or (task.result or {}).get(rerun.KEY, {}).get("状態") != rerun.RUNNING):
+                        raise ValueError("この案件では流し直しを使えません")
+                    result = dict(task.result)
+                    pilot = result["pilot"]
+                    drawing = await DrawingService.get_for_project(db, UUID(pilot["drawing_id"]), project_uuid)
+                    if drawing is None:
+                        raise ValueError("根拠の原図を確認できません")
+                    content, _ = await DrawingService.validated_content(db, drawing)
+                    summary = result["view_summary"]
+                    answers = rerun.answers_from_entries(result.get("view_answers"))
+                    outcome = await asyncio.to_thread(rerun.execute, summary, answers, result.get(rerun.SOURCE_KEY) or {},
+                                                      content, pilot["sha256"])
+                except ValueError as exc:
+                    outcome["理由"] = str(exc)
+                except Exception:
+                    logger.exception("流し直しに失敗しました（%s）", task_uuid)
+                # 長い処理の後に、行を鍵つきで読み直して流し直しの欄とまとめだけを書き戻す。
+                await db.rollback()
+                latest = (await db.scalars(select(BackgroundTask).where(BackgroundTask.id == task_uuid)
+                                           .with_for_update().execution_options(populate_existing=True))).one()
+                latest.result = rerun.apply_outcome(dict(latest.result), outcome)
+                await db.commit()
         finally:
             await engine.dispose()
 
