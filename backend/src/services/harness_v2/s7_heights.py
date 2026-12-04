@@ -202,6 +202,9 @@ def member_height(member, section, mark, bases, *, part="断面", marker_base=No
             question = confirmation(member, "7-1", reason, fields_to_enter=(ABSOLUTE,), refs=refs)
         else:
             value["戻す手"] = "2-10b"
+        if depth is not None and top is None and bottom is None and not any(texts):
+            value.update({"せい_mm": depth, "せいの出し方": "リストのせい（高さの記号は未照合）"})
+            state = "仮"
         value["基準の記録"] = record_refs([top_datum, bottom_datum, floor_datum])
         required = [_datum(match.group("base") or marker_base, floor)
                     for match in matches if match and (match.group("base") or marker_base)]

@@ -169,3 +169,16 @@ def test_q10_failed_shape_and_reread_keep_source_and_attempts(levels, member, se
     assert row["出どころ"] == "AI:Q11"
     assert [item["型"] for item in row["AI の試行"]] == ["Q10", "Q10", "Q11"]
     assert all(item["指示文の版"] and "問いの文" in item["見せた資料"] for item in row["AI の試行"])
+
+
+def test_beam_without_mark_or_datum_gives_provisional_list_depth_only(member, section):
+    row, _ = heights.member_height(member, section, None, {})
+    assert row["状態"] == "仮" and row["確かめ"] == "未"
+    assert row["値"]["せい_mm"] == 620 and row["値"]["せいの出し方"] == "リストのせい（高さの記号は未照合）"
+    assert row["値"]["天端_1階基準_mm"] is None and row["値"]["下端_1階基準_mm"] is None
+    assert row["値"]["戻す手"] == "2-10b" and "高さの基準" in row["理由"]
+
+
+def test_beam_without_mark_or_list_depth_stays_unknown(member):
+    row, _ = heights.member_height(member, record("断面-2", {"断面": {"幅": 320}}, stage="S3"), None, {})
+    assert row["状態"] == "不明" and row["値"]["せい_mm"] is None

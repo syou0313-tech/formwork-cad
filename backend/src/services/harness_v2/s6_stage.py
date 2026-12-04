@@ -531,6 +531,7 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
         if all(faces.get(side) for side in ("始端", "終端")):
             fallback = geometry.beam_measure(rails, width, written, end_faces=[faces["始端"], faces["終端"]])
             if fallback:
+                fallback = {**fallback, "長さ_mm": round(fallback["長さ_mm"], 1)}
                 value["柱面で切った仮の長さ_mm"] = fallback["長さ_mm"]
                 measurement = {**fallback, "長さの照合": None}
     if measurement:

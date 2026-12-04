@@ -469,3 +469,20 @@ def test_manual_area_with_conflicting_arithmetic_is_preserved_as_pending():
     result, question = calculate_member(row)
     assert result["値"]["㎡"] is None
     assert question["番号"] == row["問いの番号"]
+
+
+def test_provisional_beam_sides_without_height_basis_never_confirm():
+    result, question = calculate_member(member(
+        "beam-1", state="仮", 種類="大梁", 幅_mm=400, 長さ_mm=7748.4, 高さ_mm=720,
+        内法の長さは仮="区分の配置が確認待ち", 下端_階相対_mm=None, 位置_mm=None, 断面_mm=None))
+    assert result["状態"] == "仮" and question is None
+    assert result["値"]["㎡"] == 11.16  # 2 × 7.7484 × 0.72 = 11.1577
+    assert result["値"]["m³"] == 2.232  # 0.4 × 7.7484 × 0.72 = 2.23154
+    assert any("控除は未確認" in item for item in result["値"]["未確認"])
+    assert result["確かめ"] == "未"
+
+
+def test_beam_without_provisional_length_marker_stays_unknown():
+    result, _ = calculate_member(member("beam-2", state="仮", 種類="大梁", 幅_mm=400, 長さ_mm=7000,
+                                        高さ_mm=720, 下端_階相対_mm=None))
+    assert result["状態"] == "不明" and result["値"]["㎡"] is None

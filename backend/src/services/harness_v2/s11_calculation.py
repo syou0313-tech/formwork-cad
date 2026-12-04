@@ -323,6 +323,24 @@ def _manual_quantity(source):
     }
 
 
+def _provisional_beam_sides(member):
+    """高さの基準が決まらない梁の仮の数量。両側面×内法の長さ×せい（控除は未確認）。"""
+    if not (member.get("内法の長さは仮") and member.get("種類") in ("梁", "大梁", "小梁", "基礎梁")):
+        return None
+    width, length, depth = (member.get(key) for key in ("幅_mm", "長さ_mm", "高さ_mm"))
+    if not all(map(_positive, (width, length, depth))):
+        return None
+    area = 2 * length * depth / MM_PER_M**2
+    volume = width * length * depth / MM_PER_M**3
+    return {
+        "㎡": jis_round(area, 2), "m³": jis_round(volume, 3),
+        "計算の根拠": [f"仮: 両側面 2 × 内法の長さ {length}mm × せい {depth}mm = {area:.4f}㎡"
+                       f"／体積 幅 {width}mm × 長さ × せい = {volume:.4f}m³"],
+        "未確認": ["高さの基準（天端・下端の床からの高さ）", "梁の記号の意味",
+                 "区分（面ごとの型枠）の確認", "床・柱との取り合いの控除（控除は未確認・0 とは確定していない）"],
+    }
+
+
 def calculate_member(source, contacts=None):
     """部材の数量記録と、数量が決まらない時の I7 の問いを返す。"""
     member = source["値"] if isinstance(source["値"], dict) else {}
@@ -398,6 +416,12 @@ def calculate_member(source, contacts=None):
                 value["製品が計上した小口"] = ends
         except ValueError as error:
             reason, state = str(error), "不明"
+            provisional = _provisional_beam_sides(member) if source["状態"] in ("確定", "仮") else None
+            if provisional:
+                value.update(provisional)
+                reason = ("両側面×内法の長さ×せいで仮の数量を出した。"
+                          "高さの基準・区分・控除が未確認（" + str(error) + "）")
+                state = "仮"
 
     step = "11-1b" if state == "手拾い" else "11-1"
     if state == "不明" and member.get("積算の種類の問い") and not member.get("積算の種類"):
