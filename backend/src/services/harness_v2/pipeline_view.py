@@ -1051,6 +1051,10 @@ class Questions:
                 "理由": q.get("理由") or "", "入力の型": q.get("入力の型") or q.get("打ち込む型"),
                 "候補": q.get("候補") or [], "見せる図": _crop(q), "状態": q.get("状態"),
                 "答え": q.get("答え"), "対象": sorted(targets), "更新先": sorted(updates)}
+        if q.get("受ける形"):
+            body["受ける形"] = q["受ける形"]
+        if isinstance(q.get("対象"), str):
+            body["対象の名"] = q["対象"]
         # 後段の複製で内容を更新しても、最初の記録順（rowid）は変えない。
         self.db.execute("""INSERT INTO question VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                            stage=excluded.stage, body=excluded.body, weight=excluded.weight""",
