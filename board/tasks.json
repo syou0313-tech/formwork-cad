@@ -6123,10 +6123,12 @@
    "conditions": [
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "queue_file": "24-T-V2-VIEW5.md",
    "assigned_at": "2026-12-04 12:21（司令塔が手で置いた）",
-   "added": "2026-12-04 12:21 司令塔（指示文を作る担当の Claude）。翔さん「並行出来る物は並行して作成して下さい。」「今日の15時頃までには社長に見せられる様にしたい」"
+   "added": "2026-12-04 12:21 司令塔（指示文を作る担当の Claude）。翔さん「並行出来る物は並行して作成して下さい。」「今日の15時頃までには社長に見せられる様にしたい」",
+   "done_at": "2026-12-04 12:40:56",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-VIEW5.md／枝 codex/v2-prep の先端 87d556e35／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-VIEW5 → commit 87d556e35 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 1628 passed, 1 warning in 46.78s"
   },
   {
    "id": "T-V2-VIEW6",
@@ -6194,10 +6196,47 @@
     1,
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "queue_file": "30-T-V2-SYMPART.md",
    "assigned_at": "2026-12-04 12:30（司令塔が手で置いた）",
-   "added": "2026-12-04 12:30 司令塔（指示文を作る担当の Claude）。翔さん「問題は根拠を出せるか？です。」「並行出来る物は並行して作成して下さい。」"
+   "added": "2026-12-04 12:30 司令塔（指示文を作る担当の Claude）。翔さん「問題は根拠を出せるか？です。」「並行出来る物は並行して作成して下さい。」",
+   "done_at": "2026-12-04 12:44:53",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-SYMPART.md／枝 codex/ahead1 の先端 cee3146a0／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-SYMPART → commit cee3146a0 は枝 codex/ahead1 にあり・既にあるファイルの変更 0・v2 の試験 1666 passed, 1 warning in 41.27s"
+  },
+  {
+   "id": "T-V2-ANSLOOP",
+   "lane": "formwork-v2prep",
+   "priority": "P0",
+   "order": 0.66,
+   "branch": "codex/v2-prep",
+   "deps": [],
+   "title": "通し役: 画面で保存した答えを、通しの道具が受ける答えの形に直して書き出し、どの段から流し直すかを返す道具を作る（答える → 流し直す、の輪をつなぐ）",
+   "purpose": "読取の結果の画面（先回りの reading_v2_view.py）は、問いへの答えを 1 つの文字列で保存し、問いを「回答済み」にするだけで、読取の流し直しにはつながっていない。通しの道具 run_all.py は --answers で {問いの番号: 答え} を受けるが、答えの形は問いごとに違う（選ぶ・数字を入れる・高さ {\"高さ_mm\": {\"1FL\": 0}}・断面・審査の「直す／このままでよい」など）。完成の定義は「質問に答えるだけで帳票まで」。まず、画面の答えを通しの道具が受ける形に直す所と、どの段から流し直せばよいかを返す所を、新しいファイルで作る。",
+   "steps": [
+    "(答え) 司令塔からの指示。先に読み、これに従う: 2026-12-04 12:42 司令塔（指示文を作る担当の Claude）。翔さん（完成の定義）「質問に答えるだけで手助けなく帳票まで」「並行出来る物は並行して作成して下さい。」 実際の AI は呼ばない。正解・期待値は読まない。作業の枝にあるファイルは変えない。作り役の進みを見に行って待たない。",
+    "(0) 最初に作業の枝 feat/wall-bands を取り込む（進んでいれば）。常設の指示のとおり、この枝だけにある試験が落ちたら自分の枝で合わせる",
+    "(1) 調べる: 今答えられる問いの 24 種類（T-V2-VIEW5 の表）について、段の記録の問いが持つ「受ける形」「入力の型」「候補」「高さの入力」などの欄と、その段の答えの受け取りのコード（読むだけ）から、通しの道具が受ける答えの形を種類ごとに表にする。画面の答え（先回りの枝 codex/ahead1 の backend/src/api/reading_v2_view.py の Answer＝文字列 1 つ。git show で読むだけ）から、その形を作れるか・作れないか（図の上で指す・複数の欄など）を種類ごとに分ける",
+    "(2) 試験を先に書く（合成の記録で）: 選ぶ型の答え（候補の文と一致）が受ける形になる／候補に無い文は直さずに理由を返す／数字の型（縮尺の分母・高さの mm）は整数に直し、数字でない時は理由を返す／高さの問いは {\"高さ_mm\": {名前: 値}} になる／文字列 1 つでは作れない型（図で指す・複数の欄）は「この画面からは答えられない型」と理由を返す（黙って捨てない・作って埋めない）／流し直す段は、答えた問いのうちいちばん上流の段",
+    "(3) 道具を作る: backend/src/services/harness_v2/view_answers.py（まとめの問い＋画面の答え → {問いの番号: 通しの道具が受ける答え}・直せなかった答えの一覧と理由・流し直す最初の段）と、docs/verification/harness-v2-e2e/answers_from_view.py（表示用のまとめの JSON と、画面の答えの JSON {問いの番号: 文字列} を受けて、--answers に渡せる JSON を書き出す命令。既にある人の答えの JSON に足す指定つき）",
+    "(4) 実物で 1 往復を確かめる: ~/reports/autorun/formwork-cad/shared/yh-live-20261204-S0-S11/ の記録とそのまとめで、第 2 段の高さの問い 2 件に画面の形で答えた事にして（1FL に 0・設計 GL に −100。開発用・翔さんは未確認）、書き出した JSON を通しの道具に渡し、第 2 段を代役（または再生）で流して、2 件が閉じ、高さの記録に「人の答え」で入る事を確かめる（第 2 段だけでよい。第 3 段より後ろは流さない）。流せない事情があれば、第 2 段の答えの受け取りの関数を直接呼ぶ試験で代える",
+    "(5) v2 の試験の全部を流し、commit。報告は ~/reports/autorun/formwork-cad/lanes/v2prep/T-V2-ANSLOOP.md（1 行目「済: commit <hash>（codex/v2-prep）」）。最初に: 24 種類のうち画面の答えから直せる種類の数・直せない種類の数と理由。次に種類ごとの表、(4) の結果、「画面に求める事」（直せない型に要る入力）、「取り込み方」"
+   ],
+   "done_criteria": "合成の試験が通り、種類ごとの表と、実物での 1 往復（高さの問い 2 件が閉じる）の結果が報告にある。直せない答えを黙って捨てていない。v2 の試験の全部が失敗 0。作業の枝にあるファイルの変更 0",
+   "verify": "報告の commit が枝にあり、表がある",
+   "check": "bash ~/.claude/autorun/board/aheadcheck.sh T-V2-ANSLOOP",
+   "files": [
+    "backend/src/services/harness_v2/view_answers.py（新しいファイル）",
+    "backend/tests/test_harness_v2_view_answers*.py（新しいファイル）",
+    "docs/verification/harness-v2-e2e/answers_from_view.py（新しいファイル）",
+    "docs/verification/harness-v2-ansloop/**"
+   ],
+   "conditions": [
+    2
+   ],
+   "status": "assigned",
+   "queue_file": "25-T-V2-ANSLOOP.md",
+   "assigned_at": "2026-12-04 12:42（司令塔が手で置いた）",
+   "added": "2026-12-04 12:42 司令塔（指示文を作る担当の Claude）。翔さん（完成の定義）「質問に答えるだけで手助けなく帳票まで」「並行出来る物は並行して作成して下さい。」"
   }
  ]
 }
