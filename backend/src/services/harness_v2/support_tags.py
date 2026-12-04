@@ -248,6 +248,17 @@ def _merge_near_shapes(shapes, tolerance_mm):
     return sorted(kept, key=lambda s: sorted(s["外周_mm"]))
 
 
+def _same_place(a, b):
+    """同じ交点、または共に交点に結べず符号の位置が近い（相手は近くの交点に結べない符号）。"""
+    if a.get("交点") and b.get("交点"):
+        return a["交点"]["位置_mm"] == b["交点"]["位置_mm"]
+    if a.get("交点") or b.get("交点"):
+        return False
+    pa, pb = (a.get("符号の位置_mm") or {}), (b.get("符号の位置_mm") or {})
+    pa, pb = (pa.get("X_mm"), pa.get("Y_mm")), (pb.get("X_mm"), pb.get("Y_mm"))
+    return all(type(n) in (int, float) for n in (*pa, *pb)) and math.dist(pa, pb) <= TAG_GRID_REACH_MM
+
+
 def _narrow_by_partner(candidates, tolerance_mm):
     """同じ交点に確定した相手（台と独立基礎）との包含関係で、複数の四角を絞る。
 
@@ -268,8 +279,7 @@ def _narrow_by_partner(candidates, tolerance_mm):
             partner_kind = outer_kind if kind == inner_kind else inner_kind
             partners = [r["値"] for r in candidates
                         if r is not row and r["状態"] == "確定" and r["値"]["種類"] == partner_kind
-                        and r["値"]["外周_mm"] and r["値"]["交点"]
-                        and r["値"]["交点"]["位置_mm"] == value["交点"]["位置_mm"]]
+                        and r["値"]["外周_mm"] and _same_place(r["値"], value)]
             if not partners:
                 continue
 
@@ -281,8 +291,9 @@ def _narrow_by_partner(candidates, tolerance_mm):
             kept = [c for c in choices if fits(c)]
             if not kept or len(kept) == len(choices):
                 continue
-            how = ("同じ交点の独立基礎の外周の中に収まる四角だけ" if kind == inner_kind
-                   else "同じ交点の台を中に含む四角だけ")
+            near = "近くの" if not value.get("交点") else "同じ交点の"
+            how = (f"{near}独立基礎の外周の中に収まる四角だけ" if kind == inner_kind
+                   else f"{near}台を中に含む四角だけ")
             value["探索の内訳"] = {**value["探索の内訳"], "相手との関係で絞る": {
                 "相手": [o["符号"] for o in partners], "条件": how, "絞る前の四角の数": len(choices),
                 "絞った後の四角の数": len(kept)}}
@@ -307,7 +318,16 @@ def _linked_dimensions(link):
     return pair if all(lists._positive_number(n) for n in pair) else None
 
 
-def _support_from_link(job, link, kind, crossing, reason, reach_mm, tolerance_mm):
+def _symbol_center(mark):
+    position = mark.get("位置_mm") or {}
+    point = position.get("X_mm"), position.get("Y_mm")
+    if all(type(n) in (int, float) and math.isfinite(n) for n in point) and not mark.get("所属の保留"):
+        return [float(point[0]), float(point[1])]
+    return None
+
+
+def _support_from_link(job, link, kind, crossing, reason, reach_mm, tolerance_mm, *, center=None, center_source=None):
+    """crossing が None で center（符号の位置か、人が指した点）がある時は、交点に結ばず center を探索の中心にする。"""
     mark = link["値"]
     section = mark.get("断面の記録")
     value = {**stage._scope(job), "符号": mark["符号"], "符号の札": [mark["符号"]], "種類": kind,
@@ -319,14 +339,16 @@ def _support_from_link(job, link, kind, crossing, reason, reach_mm, tolerance_mm
     state = "不明"
     proof_refs = []
     dims = _linked_dimensions(link)
-    if crossing is None:
+    free = crossing is None and center is not None and dims is not None and kind != "柱"
+    if crossing is None and not free:
         value["探索結果"] = "交点待ち"
-    elif not dims:
+    elif crossing is not None and not dims:
         value["探索結果"] = "断面の問いが先"
         reason = "断面の問いが先。確定した二方向の寸法と記録番号が必要"
         question = link.get("問いの番号")
     else:
-        shapes, details = find_section_rectangles(job, crossing, dims, reach_mm=reach_mm, tolerance_mm=tolerance_mm)
+        shapes, details = find_section_rectangles(job, crossing or {"位置_mm": center}, dims,
+                                                  reach_mm=reach_mm, tolerance_mm=tolerance_mm)
         used = {n for shape in shapes for n in shape["原線"]}
         proof_refs = [symbols._rail_record_number(job, n) for n, proof in job.get("破線の根拠", {}).items()
                       if used.intersection(proof["原線"])]
@@ -334,16 +356,25 @@ def _support_from_link(job, link, kind, crossing, reason, reach_mm, tolerance_mm
         reason = details["理由"]
         if details.get("ほぼ同じ四角の統合"):
             reason += f"（ほぼ同じ四角 {sum(len(m['統合した外周_mm']) for m in details['ほぼ同じ四角の統合'])} 個を統合）"
+        if free:
+            how = {"人": "人が指した点", None: "符号の位置"}[center_source]
+            value.update({"交点に結べない": True, "探索の中心": how, "探索の中心_mm": list(center)})
+            reason = f"通り芯の交点には結べていない。{how}を探索の中心にして、" + reason
         if len(shapes) == 1:
             shape, = shapes
             value.update(shape, 位置_mm=list(shape["芯_mm"]), 探索結果="一つ")
             state = "確定"
+        elif free and not shapes:
+            # 見つからない時は黙って符号の位置に置かず、交点待ちのまま問いを開いておく。
+            value["探索結果"] = "交点待ち"
+            reason = "符号の探索範囲に通り芯の交点がない。" + reason
         else:
             value["探索結果"] = "複数" if shapes else "見つからない"
             value["位置の選択肢"] = shapes
     refs = [*job.get("頼った値", ()), *link.get("頼った値", ()), mark["番号"], link["番号"],
             *value["断面の記録"], *(crossing or {}).get("頼った値", ()), *proof_refs]
-    return stage.record(f"{link['番号']}-S5-support", "符号から起こした支え" if crossing else "支え符号の交点待ち",
+    located = crossing is not None or value["探索結果"] in ("一つ", "複数")
+    return stage.record(f"{link['番号']}-S5-support", "符号から起こした支え" if located else "支え符号の交点待ち",
                         value, state, "文字", reason, job, refs=refs, box=mark.get("bbox_紙pt"),
                         real_box=value.get("bbox_mm"), question=question, decisions=("D15", "D16", "D73"))
 
@@ -399,8 +430,9 @@ def build_support_tags(job, links, *, contours=(), tag_reach_mm=TAG_GRID_REACH_M
         if not kind:
             continue
         grid, reason = _tag_crossing(mark, crossings, tag_reach_mm)
-        row = _support_from_link(job, link, kind, grid, reason, shape_reach_mm, tolerance_mm)
-        (candidates if grid else unbound).append(row)
+        row = _support_from_link(job, link, kind, grid, reason, shape_reach_mm, tolerance_mm,
+                                 center=None if grid else _symbol_center(mark))
+        (candidates if grid or row["値"]["探索結果"] in ("一つ", "複数") else unbound).append(row)
     return {"候補": candidates, "交点待ち": unbound, **_reconcile_contours(candidates, contours, min_contour_side_mm)}
 
 
@@ -424,23 +456,38 @@ def _confirm_grid(job, links, found, answers, reach_mm):
     pending, questions = [], []
     for row in found["交点待ち"]:
         link = by_id[row["番号"]]
-        ask = stage.question(row["番号"] + "-grid", "5-1", job, "この符号が載る通りの交点を図で指してください",
-                             row["理由"], form="I2", box=link["値"].get("bbox_紙pt"))
-        ask["受ける形"] = {"点_紙pt": "確かめた通り芯の交点"}
+        free_ok = _linked_dimensions(link) is not None and row["値"]["種類"] != "柱"
+        if free_ok:
+            ask = stage.question(row["番号"] + "-grid", "5-1", job, "この符号の支えの位置を図で指してください（点）",
+                                 row["理由"], form="I2", box=link["値"].get("bbox_紙pt"))
+            ask["受ける形"] = {"点_紙pt": "支えの内側の点（通り芯の交点を指してもよい）"}
+        else:
+            ask = stage.question(row["番号"] + "-grid", "5-1", job, "この符号が載る通りの交点を図で指してください",
+                                 row["理由"], form="I2", box=link["値"].get("bbox_紙pt"))
+            ask["受ける形"] = {"点_紙pt": "確かめた通り芯の交点"}
         row["問いの番号"] = ask["番号"]
         answer = answers.get(ask["番号"])
         point = _point_answer(job, answer)
         matches = [c for c in crossings if point and math.dist(point, c["位置_mm"]) <= geometry.TOLERANCE_MM]
+        placed = None
         if len(matches) == 1 and not link["値"].get("所属の保留"):
             placed = _support_from_link(job, link, row["値"]["種類"], matches[0], None,
                                         reach_mm, geometry.TOLERANCE_MM)
             placed["値"].update({"交点の出どころ": "人", "交点の問い": ask["番号"]})
+        elif free_ok and point and not matches and not link["値"].get("所属の保留"):
+            tried = _support_from_link(job, link, row["値"]["種類"], None, None, reach_mm, geometry.TOLERANCE_MM,
+                                       center=list(point), center_source="人")
+            if tried["値"]["探索結果"] == "一つ":
+                placed = tried
+                placed["値"].update({"交点の出どころ": "人", "交点の問い": ask["番号"]})
+        if placed:
             found["候補"].append(placed)
             ask.update(状態="閉じた", 答え=answer)
         else:
             pending.append(row)
             if answer is not None:
-                ask["受けなかった答え"] = "図を確定し、その図で一つに決まる交点を指定してください"
+                ask["受けなかった答え"] = ("指した点の近くに、断面の寸法に合う四角が一つ決まる位置を指してください"
+                                          if free_ok else "図を確定し、その図で一つに決まる交点を指定してください")
         questions.append(ask)
     return pending, questions
 
