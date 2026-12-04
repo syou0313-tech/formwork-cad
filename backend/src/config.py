@@ -101,6 +101,15 @@ class Settings(BaseSettings):
     AI_COST_LIMIT_IMPORT_USD: Decimal = Field(default=Decimal("70"), gt=0)
     AI_COST_LIMIT_ORG_DAY_USD: Decimal = Field(default=Decimal("100"), gt=0)
 
+    # 案内のチャット（製品の使い方を答える窓・2026-12-04・api/support_chat.py）。切ってある時は 404 を返し、画面はボタンを出さない。
+    # モデルが空なら ANTHROPIC_MODEL_FLASH。回数は組織ごとの 1 日（日本時間）の上限で、API のプロセスの中で数える（再起動で 0 に戻る）
+    SUPPORT_CHAT_ENABLED: bool = False
+    SUPPORT_CHAT_MODEL: str = ""
+    SUPPORT_CHAT_MAX_OUTPUT_TOKENS: int = 1024
+    SUPPORT_CHAT_DAILY_LIMIT: int = 200
+    # 送り先。既定は提供元。手元の確認用の環境では、同じ形で答える橋渡し（手元の Claude の契約の枠）に向けられる
+    SUPPORT_CHAT_UPSTREAM_URL: str = "https://api.anthropic.com/v1/messages"
+
     # AI を使う取込（単頁・一括・頁の判定）の時間の上限（秒）。
     # 2026-11-11 翔さん「今の所は時間の制限は設けません」。図面 1 頁の読取に 8〜10 分かかり、
     # 伏図と断面リストが 13 頁ある構造図は、それまでの 60 分の上限に収まらなかった。

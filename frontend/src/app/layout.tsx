@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { ApiErrorListener } from "@/components/ApiErrorListener";
 import { SplashScreen } from "@/components/SplashScreen";
+import { SupportChat } from "@/features/support-chat/SupportChat";
 import { Toaster } from "sonner";
 import "./globals.css";
 
@@ -26,6 +27,7 @@ export default function RootLayout({
         <Toaster richColors position="top-right" theme="dark" />
         <ApiErrorListener />
         {children}
+        <SupportChat />
       </body>
     </html>
   );
