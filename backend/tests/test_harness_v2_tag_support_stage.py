@@ -139,6 +139,18 @@ def test_one_sided_beam_keeps_null_length_under_category_review():
     assert row["値"]["両端の支え"] == {"始端": None, "終端": None}
 
 
+def test_verified_span_under_category_review_passes_provisional_length_only():
+    args = inputs()
+    span = args[4]["スパン"][0]
+    assert not span["値"].get("支えで照合した札")
+    span.update({"状態": "仮", "理由": "先行区分とこの区分の確認待ち"})
+    span["値"].update({"線の照合済み": True, "区分の配置待ち": "earlier-order", "決めた道": "隣から"})
+    row = next(r for r in s5_stage.run_stage(*args)["梁"] if r["値"].get("線の端_mm"))
+    assert row["状態"] == "仮" and row["値"]["内法の長さは仮"] and row["値"]["内法の長さ_mm"]
+    span["値"]["線の照合済み"] = False
+    assert all(r["値"]["内法の長さ_mm"] is None for r in s5_stage.run_stage(*args)["梁"])
+
+
 def test_provisional_length_never_becomes_confirmed():
     args, _ = pending_mark()
     args[4]["符号"][0]["値"]["区分の配置待ち"] = "earlier-order"
