@@ -227,3 +227,17 @@ def test_s9_reads_receipts_once_without_pinning_skipped_reviews(tmp_path):
         saved = pipeline.read_json(source)
         assert s9_stage._prior_reads([saved]) == expected
         assert isinstance(dict.__getitem__(saved, "質問の記録"), pipeline_stream._Field)
+
+
+def test_question_stage_shares_repeated_text_without_sharing_mutable_fields(tmp_path):
+    source = tmp_path / "S8.json"
+    entry = {"対象": "同じ図の手拾いの場所", "頼った値": ["同じ元の記録番号"]}
+    original = {"records": [entry, entry]}
+    pipeline.save_json(source, original)
+    with pipeline_stream.stage_io(minimum_bytes=0):
+        first, second = pipeline_stream.read_rows(pipeline.read_json(source), "records")
+        assert [first, second] == original["records"]
+        assert first["対象"] is second["対象"]
+        assert first["頼った値"][0] is second["頼った値"][0]
+        first["頼った値"].clear()
+        assert second["頼った値"] == entry["頼った値"]

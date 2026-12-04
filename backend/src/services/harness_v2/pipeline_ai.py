@@ -14,7 +14,7 @@ from threading import Event, Lock, Thread
 
 from PIL import Image
 
-from . import ai_roles, s1_page_roles, s2_grid
+from . import ai_roles, q8_view, s1_page_roles, s2_grid
 from .question_flow import Outcome, QuestionFlow, QuestionLedger, _human, _same_value
 from .question_payload import LIST_ANSWERS, Crop, Question, answer_schema, is_unknown, wider
 from .question_receipt import STEPS, Receipt
@@ -166,7 +166,11 @@ def stage_question(stage, request):
                 [(m[0], m[1]) for m in (box, *marks)] + [(m[2], m[3]) for m in (box, *marks)], 1
             )
     elif base == "Q8":
-        shown = {"周辺の文字": request.get("周辺の文字", [])}
+        shown = {key: request[key] for key in q8_view.SHOWN_FIELDS if key in request}
+        if mark := request.get("対象_紙pt"):
+            marks = (tuple(mark),)
+        if wide := request.get("読み直しの範囲_紙pt"):
+            checks["読み直しの範囲_紙pt"] = wide
     elif base == "Q9":
         shown = {
             "符号": request.get("符号", "無符号"),
@@ -354,14 +358,6 @@ class _CapturedTransport:
                     title
                     and not is_unknown("Q2", result)
                     and not s1_page_roles.literal_match(result.get("図名の文字"), title)
-                ):
-                    return {"success": False, "error_code": "E_AI_PARSE"}
-            if question.base == "Q8":
-                words = question.shown.get("周辺の文字", [])
-                if words and result.get("近くの文字") not in (
-                    *words,
-                    " ".join(words),
-                    "\n".join(words),
                 ):
                     return {"success": False, "error_code": "E_AI_PARSE"}
         return result
@@ -653,7 +649,7 @@ class PipelineAI:
             answer = outcome.ai_question["答え"]
             if answer is None or (q.base == "Q16" and not outcome.record["値"]):
                 reply = _failed_reply(q, outcome.record["理由"])
-                if q.base == "Q12":
+                if q.base in ("Q8", "Q12"):
                     reply["送信回数"] = sum(
                         not row.get("呼ばなかった") for row in self.receipts[q.number]["試行"]
                     )
@@ -774,7 +770,7 @@ class MockAnswers:
             "Q7": {"答え": "不明", "根拠": reason},
             "Q8": {
                 "種類": "不明",
-                "近くの文字": " ".join(text.get("周辺の文字", [])),
+                "近くの文字": "",
                 "根拠": reason,
             },
             "Q9": {"端": "不明", "根拠": reason},

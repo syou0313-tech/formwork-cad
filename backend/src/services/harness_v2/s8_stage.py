@@ -751,16 +751,19 @@ def _reference_candidates(shelves, reference, sources):
     return matches
 
 
-def _shelf_inventory(records):
+def _take_shelf(inventory, row):
     """後段の未処理の写しで、同じ原本の照合結果を消さない。"""
-    inventory = {}
-    for row in records:
-        if not (shelf := row.get("仮置き")):
-            continue
+    if shelf := row.get("仮置き"):
         number = row["番号"]
         if (number not in inventory or shelf.get("後の読み") is not None or
                 s8_shelves._shelf_destination(shelf)[1] != "行き先が決まらない"):
             inventory[number] = row
+
+
+def _shelf_inventory(records):
+    inventory = {}
+    for row in records:
+        _take_shelf(inventory, row)
     return inventory
 
 

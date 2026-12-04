@@ -24,7 +24,7 @@ from pdf2image.exceptions import (
 
 from src.services.ai_spend import Usage, rate_for, rated_cost
 
-from . import ai_roles, gates, pipeline_replay
+from . import ai_roles, gates, pipeline_replay, q8_view
 from . import s0_intake as s0
 from . import s1_page_roles as s1
 from . import s2_foundation as s2
@@ -350,6 +350,8 @@ def _link_stage_receipts(receipts, records, questions):
                 "頼った値": record.get("頼った値", []),
                 "問い": record.get("問いの番号"),
             }
+            if record.get("対象") == q8_view.EXCLUDED_TARGET:
+                result["支えの候補外"] = True
             receipt["採用した段の記録"].append(result)
 
 
@@ -369,6 +371,7 @@ def _measure(stage, gate, receipts, questions, model, output_tokens):
                 r["状態"] in ("確定", "仮")
                 and r["確かめ"] == "通った"
                 and r["出どころ"] == f"AI:{qid}"
+                and not r.get("支えの候補外")
                 for r in linked
             ):
                 adopted[qid] += 1
@@ -1058,6 +1061,7 @@ def page_renderer(content, sizes):
         ) as error:
             raise ValueError(f"原図の切り出しを描けません（{type(error).__name__}）") from error
 
+    render.region = partial(q8_view.render_region, content)
     return render
 
 

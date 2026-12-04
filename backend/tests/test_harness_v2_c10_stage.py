@@ -542,3 +542,26 @@ def test_saved_rows_are_normalized_before_reading_the_next_row(monkeypatch):
     book, _, problems = s10_stage._source_records({"S4": {"records": read()}}, (), Counter())
     assert list(book.values()) == rows
     assert not problems
+
+
+def test_upstream_only_answers_do_not_build_a_second_question_list(monkeypatch):
+    rows = [record("member", question="q-open")]
+    questions = [inquiry("q-open", "member")]
+    expected = run(rows, questions)
+    calls = []
+    order = s10_stage._ordered
+
+    def counted(book, pending):
+        calls.append(len(pending))
+        return order(book, pending)
+
+    monkeypatch.setattr(s10_stage, "_ordered", counted)
+    actual = run(rows, questions, answers={"q-already-closed": {"値": 100}})
+    assert actual == expected
+    assert calls == [1]
+
+
+def test_shelf_handoff_retains_records_when_source_is_read_once():
+    shelf = {**record("source"), "仮置き": {"行き先": "保留"}}
+    result = run(iter([shelf]))
+    assert result["棚"] == [shelf]

@@ -22,6 +22,7 @@ import io
 import json
 import time
 from contextvars import ContextVar
+from functools import partial
 from threading import Lock
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +33,8 @@ from PIL import Image, ImageDraw
 from src.services.ai_spend import CostLimitReached, rate_for
 from src.services.ai_usage_budget import Usage, rated_cost
 from src.services.harness_v2.s1_page_roles import literal_match
+
+from . import q8_view
 
 PROMPTS = Path(__file__).with_name("prompts")
 THUMB_LONG_SIDE = 1600        # 頁全体の縮小図の長い辺（px）
@@ -194,10 +197,8 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
                     if sub["type"] == "array" and not (isinstance(got, list) and all(isinstance(v, str) for v in got)
                                                        and sub.get("minItems", 0) <= len(got) <= sub.get("maxItems", len(got))):
                         return f"欄「{key}」の 1 件の欄「{k}」の並びの形が違う"
-    if qid == "Q8" and literal and literal.get("周辺の文字"):
-        words = literal["周辺の文字"]
-        if answer["近くの文字"] not in (*words, " ".join(words), "\n".join(words)):
-            return "近くの文字が切り出しの原文と一致しない"
+    if qid == "Q8" and literal is not None:
+        return q8_view.answer_problem(answer, literal.get("周辺の文字", ()))
     if qid == "Q16":
         phrase = answer["言い回し"]
         if literal and (phrase or answer["階"] != "不明") and (not phrase.strip() or phrase not in literal["文字"]):
@@ -372,6 +373,7 @@ def render_pdf_page(pdf: bytes, size_pt: tuple[float, float]) -> Callable[[int],
         dpi = int(min(200, RENDER_MAX_SIDE * 72 / max(size_pt)))
         return convert_from_bytes(pdf, dpi=dpi, first_page=page, last_page=page)[0]
 
+    render.region = partial(q8_view.render_region, pdf)
     return render
 
 
@@ -531,7 +533,16 @@ def make_crop_role(service, ledger, render, sizes, origin, use_pro=True):
         box = (request.get("切り出し_紙pt") or section.get("bbox_pt")
                or material.get("範囲_紙pt"))
         try:
-            image = q7_image(render(page), sizes[page], box, ()) if box else None
+            if origin == "Q8":
+                from .pipeline_ai import stage_question
+                from .question_payload import make_image, prompts
+
+                question = stage_question("S5", request)
+                image = make_image(question, render, sizes)
+                _, user = prompts(question)
+                request = {**request, "問い": user}
+            else:
+                image = q7_image(render(page), sizes[page], box, ()) if box else None
         except (KeyError, ValueError, OSError, TypeError):
             image = None
         if image is None:

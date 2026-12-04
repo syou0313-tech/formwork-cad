@@ -67,7 +67,11 @@ def send(fake_http):
 
 
 def port(send, *, ledger=None):
-    return PipelineAI(send, lambda _: Image.new("RGB", (120, 120)), {1: (120, 120)}, ledger=ledger)
+    def render(page):
+        return Image.new("RGB", (120, 120))
+
+    render.region = lambda page, box, pixels: Image.new("RGB", (pixels, pixels))
+    return PipelineAI(send, render, {1: (120, 120)}, ledger=ledger)
 
 
 def request_text(payload):

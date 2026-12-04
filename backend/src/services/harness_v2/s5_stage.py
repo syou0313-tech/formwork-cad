@@ -12,7 +12,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
-from . import ai_roles, gates, manual_quantity
+from . import ai_roles, gates, manual_quantity, q8_view
 from . import s0_intake as s0
 from . import s1_page_roles as roles
 from . import s2_foundation as foundation
@@ -449,7 +449,7 @@ def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_sid
                 "切り出し_紙pt": clip,
                 "周辺の文字": near,
                 "紙の大きさ_紙pt": raw.size,
-                "字": words,
+                "リストの断面": _section_candidates(job, shape, sections, ()) if not kind else [],
                 "札": labels,
                 "種類": kind,
                 "出どころ": source,
@@ -559,10 +559,17 @@ def _end_diagnostics(rails, side, hits, eligible, candidates, outside, elsewhere
 def _q8(draft, judge):
     spec = ai_roles.spec("Q8")
     job = draft["図"]
-    box = draft["切り出し_紙pt"]
-    wide = schedules._wider_crop(box, None)["bbox_紙pt"]
-    width, height = draft["紙の大きさ_紙pt"]
-    wide = [max(0, wide[0]), max(0, wide[1]), min(width, wide[2]), min(height, wide[3])]
+    mark = draft["範囲_紙pt"]
+    size = draft["紙の大きさ_紙pt"]
+    box = q8_view.square(mark, size)
+    wide = q8_view.square(mark, size, reread=True)
+    dimensions = defaultdict(set)
+    matches = set()
+    for candidate in draft["リストの断面"]:
+        kind, dims = candidate["種類"], tuple(candidate["寸法_mm"])
+        dimensions[kind].add(dims)
+        if candidate["差_mm"] <= geometry.TOLERANCE_MM:
+            matches.add((kind, dims))
     prompt = {
         "型": "Q8",
         "番号": f"Q8-{draft['番号']}",
@@ -573,25 +580,19 @@ def _q8(draft, judge):
         "選択肢": spec["choices"],
         "指示文の指紋": hashlib.sha256(repr(spec).encode()).hexdigest(),
         "切り出し_紙pt": box,
+        "読み直しの範囲_紙pt": wide,
+        "対象_紙pt": mark,
+        "周辺の文字": draft["周辺の文字"],
+        "赤い枠の大きさ_mm": [round(n) for n in draft["形"]["断面_mm"]],
+        "寸法が合うリストの部材": [{"種類": k, "寸法_mm": list(d)} for k, d in sorted(matches)],
+        "リストにある断面の寸法_mm": {k: [list(d) for d in sorted(v)] for k, v in dimensions.items()},
     }
 
-    words = []
-
-    def ask(request):
-        words[:] = _nearby_text(request["切り出し_紙pt"], draft["字"])
-        return judge({**request, "周辺の文字": list(words)})
-
-    ask.checks_shape = getattr(judge, "checks_shape", False)
-    ask.verify = getattr(judge, "verify", None)
-
     def check(answer):
-        shape = ai_roles.shape_problem("Q8", answer)
+        shape = ai_roles.shape_problem("Q8", answer, prompt)
         if shape:
             return shape, None
-        literal = answer["近くの文字"]
-        if literal not in words and literal not in (" ".join(words), "\n".join(words)):
-            return "近くの文字が切り出しの原文と一致しない", None
-        if answer["種類"] == "不明":
+        if answer["種類"] in ("不明", q8_view.NOT_SUPPORT):
             return None, None
         fits = [
             r
@@ -599,10 +600,12 @@ def _q8(draft, judge):
             if r["種類"] == answer["種類"] and r["差_mm"] <= geometry.TOLERANCE_MM
         ]
         if not fits:
+            if any(kind == answer["種類"] for kind, _ in matches):
+                return None, "寸法が合うリストの部材はあるが、四角の札に対応する断面と一致しない"
             return None, "答えの種類に合うリストの確定寸法がない"
         return None, None
 
-    answer, attempts = schedules._ask(ask, "Q8", prompt, check, {"切り出し_紙pt": wide})
+    answer, attempts = schedules._ask(judge, "Q8", prompt, check, {"切り出し_紙pt": wide})
     for attempt in attempts:
         attempt["指示文の指紋"] = prompt["指示文の指紋"]
     if answer and attempts[-1]["型"] == "Q11":
@@ -646,6 +649,8 @@ def _support_record(draft, answers):
     reason = "輪郭・札・断面の根拠を照合した"
     questions = []
     state = "確定"
+    if kind == q8_view.NOT_SUPPORT:
+        reason = "AI が支えではないと判断した。" + draft["試行"][-1]["答え"]["根拠"]
     if kind is None:
         reason = "四角の種類を決められない"
         q = _kind_question(draft)
@@ -753,7 +758,7 @@ def _support_record(draft, answers):
         value["bbox_mm"] = planar.box_of(value["外周_mm"])
     row = record(
         draft["番号"],
-        "交点の支え",
+        q8_view.EXCLUDED_TARGET if kind == q8_view.NOT_SUPPORT else "交点の支え",
         value,
         state,
         source,
@@ -896,7 +901,9 @@ def _group_supports(drafts, beams, answers, judge, *, map_questions=map):
     for draft, (answer, trace) in zip(pending, map_questions(ask, pending)):
         number = draft["番号"]
         draft["試行"] = trace
-        if answer and answer["種類"] in SUPPORT_TYPES and joined[number]:
+        if answer and answer["種類"] == q8_view.NOT_SUPPORT:
+            draft["種類"], draft["出どころ"] = q8_view.NOT_SUPPORT, "AI:Q8"
+        elif answer and answer["種類"] in SUPPORT_TYPES and joined[number]:
             draft["種類"], draft["出どころ"] = answer["種類"], "AI:Q8"
             draft["照合"] = [r for r in draft["候補"] if r["差_mm"] <= geometry.TOLERANCE_MM]
         elif answer:
@@ -1682,7 +1689,7 @@ def run_stage(
         basis = job["土台"]
         if basis and "交点" in basis and not _valid_crossings(basis):
             upstream["保存した交点と図の原点・軸の向きが一致しない"] += 1
-    support_rows, dimension_rows, questions = [], [], []
+    support_rows, excluded_rows, dimension_rows, questions = [], [], [], []
     if not upstream:
 
         def read(job):
@@ -1719,7 +1726,10 @@ def run_stage(
                 support_rows.extend(incomplete)
                 questions.extend(issues)
                 for row, issues in pairs:
-                    support_rows.append(row)
+                    if row["値"]["種類"] == q8_view.NOT_SUPPORT:
+                        excluded_rows.append(row)
+                    else:
+                        support_rows.append(row)
                     questions.extend(issues)
 
         with ThreadPoolExecutor(max_workers=max(1, workers)) as questions_pool:
@@ -1777,10 +1787,11 @@ def run_stage(
         else ([], [])
     )
     questions.extend(issues)
-    records = [*dimension_rows, *support_rows, *beam_rows, *slab_rows, *ordered, *evidence, *carried_manual]
+    candidates = [*support_rows, *excluded_rows]
+    records = [*dimension_rows, *candidates, *beam_rows, *slab_rows, *ordered, *evidence, *carried_manual]
     question_items = sum(q["状態"] == "開いている" for q in questions)
     questions = _bundle_questions(records, questions)
-    ai_count = sum(ai_roles.attempt_count(r.get("AI の試行", [])) for r in support_rows)
+    ai_count = sum(ai_roles.attempt_count(r.get("AI の試行", [])) for r in candidates)
     pending.update(r["理由"] for r in support_rows if r["状態"] != "確定")
     pending["交点探索の候補外"] += sum(r["対象"] == "支えの交点探索の候補外" for r in dimension_rows)
     pending.update(r["理由"] for r in ordered if r["状態"] != "確定")
@@ -1817,9 +1828,10 @@ def run_stage(
         {"審査": review["状態"] if review else "未測定", "支え": len(support_rows), "図": len(jobs),
          "Q8 の呼び出し回数": sum(ai_roles.attempt_count(
              [attempt for attempt in r.get("AI の試行", ()) if attempt["型"] == "Q8"]
-         ) for r in support_rows),
+         ) for r in candidates),
+         "AI が支えではないと判断した数": len(excluded_rows),
          "束ねる前の開いた確認項目": question_items,
-         "Q8 の照会条件": dict(Counter(r["値"]["Q8 の照会条件"] for r in support_rows
+         "Q8 の照会条件": dict(Counter(r["値"]["Q8 の照会条件"] for r in candidates
                                     if r["値"].get("Q8 の照会条件")))}
     )
     q = gates.accept_management(
@@ -1846,7 +1858,7 @@ def run_stage(
             decisions=("D6", "D16", "D55", "D71"),
         )
     )
-    changed = [r for r in support_rows if r["出どころ"] in ("人", "AI:Q8")]
+    changed = [r for r in candidates if r["出どころ"] in ("人", "AI:Q8")]
     return {
         "gate": gate,
         "records": records,
