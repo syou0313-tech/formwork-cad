@@ -416,9 +416,12 @@ def test_multiple_real_starts_leave_the_width_rule_in_charge():
                for candidate in trace["候補別の根拠"] for item in candidate["引出線"]) == 2
 
 
-def test_q7_records_two_original_choices_after_person_chooses_another_pair():
+def test_q7_keeps_six_original_choices_after_person_chooses_another_pair():
     args = _overlapping_pairs(with_section=True)
-    args[-1][1].segments.extend([_pen(0, 850, 3000, 850, weight=.3), _pen(0, 1050, 3000, 1050, weight=.3)])
+    for i in range(5):
+        y = 850 + i * 40
+        weight = .3 + i * .1
+        args[-1][1].segments.extend([_pen(0, y, 3000, y, weight=weight), _pen(0, y+200, 3000, y+200, weight=weight)])
     result = s4_stage.run_stage(*args, judge=_unknown_judge)
     sign, trace = _sign(result)
     q = next(q for q in result["questions"] if q["番号"] == sign["問いの番号"])
@@ -427,6 +430,6 @@ def test_q7_records_two_original_choices_after_person_chooses_another_pair():
         *args, judge=_unknown_judge, answers={q["番号"]: {"選んだ": outside_final["候補"]}},
     ))
     assert revised["状態"] == "確定"
-    assert revised["値"]["線の対"] == [3, 4]
-    assert len(revised_trace["候補"]) == 3
-    assert revised_trace["照会前の対の数"] == 2
+    assert revised["値"]["線の対"] == outside_final["線の対"]
+    assert len(revised_trace["候補"]) == 7
+    assert revised_trace["照会前の対の数"] == 6

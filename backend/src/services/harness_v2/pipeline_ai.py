@@ -14,7 +14,7 @@ from threading import Event, Lock, Thread
 
 from PIL import Image
 
-from . import ai_roles, q8_view, s1_page_roles, s2_grid
+from . import ai_roles, q7_view, q8_view, s1_page_roles, s2_grid
 from .question_flow import Outcome, QuestionFlow, QuestionLedger, _human, _same_value
 from .question_payload import LIST_ANSWERS, Crop, Question, answer_schema, is_unknown, wider
 from .question_receipt import STEPS, Receipt
@@ -155,16 +155,11 @@ def stage_question(stage, request):
         if text.isdecimal():
             literal = {"見えた文字": text}
     elif base == "Q7":
-        match = re.search(r'文字 "([^"]+)"', request.get("問い", ""))
-        shown = {"符号": request.get("符号") or (match[1] if match else ""),
-                 "リスト幅_mm": request.get("リスト幅_mm"), "対の幅_mm": request.get("対の幅_mm")}
         overlays = request.get("重ねる線", ())
-        checks = {"overlays": overlays}
+        shown = {key: request.get(key) for key in q7_view.FIELDS}
+        checks = {"線の対": overlays, "対象_紙pt": request.get("対象_紙pt"),
+                  "選択肢": request.get("選択肢", []), "線を共有する候補": request.get("線を共有する候補", [])}
         marks = tuple(_box([p for line in row["線_紙pt"] for p in line], 1) for row in overlays)
-        if box is not None and marks:
-            box = _box(
-                [(m[0], m[1]) for m in (box, *marks)] + [(m[2], m[3]) for m in (box, *marks)], 1
-            )
     elif base == "Q8":
         shown = {key: request[key] for key in q8_view.SHOWN_FIELDS if key in request}
         if mark := request.get("対象_紙pt"):
@@ -281,7 +276,7 @@ class _NativeFlow(QuestionFlow):
     def _check(self, q, answer, why):
         if answer is None or is_unknown(q.base, answer):
             return super()._check(q, answer, why)
-        if q.base in {"Q12", "Q16"}:
+        if q.base in {"Q7", "Q12", "Q16"}:
             return super()._check(q, answer, why)
         return Receipt(value=answer, state="仮", comparison="未")
 
@@ -649,7 +644,7 @@ class PipelineAI:
             answer = outcome.ai_question["答え"]
             if answer is None or (q.base == "Q16" and not outcome.record["値"]):
                 reply = _failed_reply(q, outcome.record["理由"])
-                if q.base in ("Q8", "Q12"):
+                if q.base in ("Q7", "Q8", "Q12"):
                     reply["送信回数"] = sum(
                         not row.get("呼ばなかった") for row in self.receipts[q.number]["試行"]
                     )
@@ -682,6 +677,9 @@ class PipelineAI:
             disagrees = verdict == "通った" and request["型"] == "Q11" and (
                 previous is None or not _same_value(previous, answer)
             )
+            if request["型"] == "Q7" and row["記録"]["状態"] == "不明":
+                verdict = "未"
+                reason = row["記録"]["理由"]
             result = "通らない" if disagrees else verdict
             row["段の検算"] = {"結果": verdict, "採否": result, "答え": answer,
                             "読み直す前の答え": previous,
@@ -767,7 +765,7 @@ class MockAnswers:
             "Q4": {"境": "不明", "根拠": reason},
             "Q5": {"幅": None, "せい": None, "見えた文字": "", "根拠": reason},
             "Q6": {"既定": []},
-            "Q7": {"答え": "不明", "根拠": reason},
+            "Q7": {"梁である候補": [], "根拠": reason, "答え": "不明"},
             "Q8": {
                 "種類": "不明",
                 "近くの文字": "",

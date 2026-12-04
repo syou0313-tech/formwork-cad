@@ -24,8 +24,8 @@ def _overlapping_pairs(*, with_section):
 
 def _unknown_judge(request):
     assert request["型"] == "Q7"
-    assert len(request["重ねる線"]) == 2
-    return {"答え": "不明", "根拠": "同じ原線を使う両候補を区別できない"}
+    assert 1 <= len(request["重ねる線"]) <= 6
+    return {"梁である候補": [], "根拠": "同じ原線を使う両候補を区別できない", "答え": "不明"}
 
 
 def test_pre9_two_width_checked_pairs_keep_one_question_with_both_alternatives():
@@ -49,7 +49,7 @@ def test_pre9_two_pairs_without_schedule_width_reach_q7_but_stay_provisional():
     assert sign["状態"] == "仮"
     assert sign["問いの番号"]
     assert len(requests) == 1
-    assert requests[0]["リスト幅_mm"] == []
+    assert requests[0]["リストの幅_mm"] is None
     assert sign["値"]["線の絞り込み"]["判断役の照会条件"] == "照会"
     assert not sign["値"].get("線の端_mm")
 

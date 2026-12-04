@@ -77,7 +77,7 @@ def system_prompt(role: str) -> str:
     return "\n\n".join([head, _read("common.md"), _read("knowledge.md")])
 
 
-def _schema(qid: str) -> dict[str, Any]:
+def _schema(qid: str, choices=None) -> dict[str, Any]:
     if qid == "Q11":   # 読み直しの答えは元の型のまま（Q11.json の answer）。S1 の元の型は Q2 だけ
         qid = "Q2"
     q = spec(qid)
@@ -103,8 +103,8 @@ def _schema(qid: str) -> dict[str, Any]:
         return _object_schema({key: {"type": "string", **({"enum": q["choices"]} if kind == "choice" else {})}
                                for key, kind in q["answer"].items()})
     if qid == "Q7":
-        return _object_schema({"答え": {"type": "string", "enum": q["choices"]},
-                               "根拠": {"type": "string"}})
+        from .question_payload import answer_schema
+        return answer_schema(qid, choices)
     if qid == "Q9":
         return _object_schema({"端": {"type": "string", "enum": q["choices"]},
                                "根拠": {"type": "string"}})
@@ -168,7 +168,12 @@ def shape_problem(qid: str, answer: Any, literal: dict[str, Any] | None = None) 
     """after.json ① 形の検査（JSON の形・欄が全部あるか・choice は選択肢の中か・「見えたとおり」の欄は切り出しの文字データ
     〈literal＝S1 の literal_target。あれば〉と一字一句合うか）。通れば None、通らなければ理由（監査 T-V2-S0c-A 6）。
     判断する役が「不明」で図名を書かない答えは字面を照らさない（読めないと答えた事を形の壊れとしない）"""
-    schema = _schema(qid)
+    schema = _schema(qid, (literal or {}).get("選択肢"))
+    if qid == "Q7":
+        from . import q7_view
+        if not _fits_schema(answer, schema):
+            return "答えの欄または選択肢が型と違う"
+        return q7_view.answer_problem(answer)
     if qid in ("Q6", "Q13", "Q14", "Q15"):
         return None if _fits_schema(answer, schema) else "答えの欄または選択肢が型と違う"
     if not isinstance(answer, dict):
@@ -305,7 +310,7 @@ class AiLedger:
         self.last_usage = None
         started = time.monotonic()
         answer_type = (tags.get("元の型") or "Q2") if qid == "Q11" else qid
-        result = await service.analyze_with_prompt(image, system, user, use_pro=use_pro, response_schema=_schema(answer_type),
+        result = await service.analyze_with_prompt(image, system, user, use_pro=use_pro, response_schema=_schema(answer_type, (literal or {}).get("選択肢")),
                                                    mime_type="image/png")
         entry.update({"秒": round(time.monotonic() - started, 1), **(self.last_usage or {"使用量": None, "米ドル": None}),
                       "モデル": (result or {}).get("model_used") or (self.last_usage or {}).get("モデル")})
@@ -491,13 +496,19 @@ def make_symbol_judge(service, ledger, render, sizes, use_pro=True):
         page = request["頁"]
         qid = request["型"]
         try:
-            image = q7_image(render(page), sizes[page], request["切り出し_紙pt"], request["重ねる線"])
+            from .pipeline_ai import stage_question
+            from .question_payload import make_image, prompts
+            question = stage_question("S4", request)
+            image = make_image(question, render, sizes)
+            _, prompt = prompts(question)
+            request = {**request, "問い": prompt}
         except (KeyError, ValueError, OSError) as error:
             with lock:
                 ledger.calls.append({"型": qid, "頁": page, "番号": request["番号"],
                                      "成功": False, "呼ばなかった": True, "理由": str(error)})
             return {"失敗": "切り出しを表示できない", "送信回数": 0}
-        return recorded_request(ledger, service, qid, page, image, system, request, use_pro, "Q7")
+        return recorded_request(ledger, service, qid, page, image, system, request, use_pro, "Q7",
+                                literal={"選択肢": request["選択肢"]})
 
     judge.checks_shape = True
     return judge

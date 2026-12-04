@@ -51,10 +51,11 @@ def test_4_2_leader_wins_then_width_then_bay_and_distance():
     a["引出線"].clear()
     assert stage.match_symbol(letter, [a, b], [4], width_tolerance=1)[0] == [b]
     b = span("b", 41, 80, 20, 30)
-    assert stage.match_symbol(letter, [a, b], [10], width_tolerance=1)[0] == [a]
+    choice, = stage.match_symbol(letter, [a, b], [10], width_tolerance=1)[0]
+    assert choice["つないだ対"] == ["a", "b"] and choice["内法の確認待ち"]
 
 
-def test_4_3_q7_retries_shape_and_checks_selected_width():
+def test_4_3_q7_retries_shape_and_accepts_only_shown_beam_choices():
     a, b = span("a", 0, 40, 20, 30), span("b", 0, 40, 25, 45)
     requests = []
 
@@ -62,15 +63,15 @@ def test_4_3_q7_retries_shape_and_checks_selected_width():
         requests.append(request)
         if len(requests) == 1:
             return {"答え": "C"}
-        return {"答え": "A", "根拠": "引出線"}
+        return {"梁である候補": ["A"], "根拠": "引出線", "答え": "A"}
 
     letter = {"番号": "word", "符号": "G1", "頁番号": 1, "bbox_紙pt": [20, 23, 30, 28]}
     result, attempts = stage.ask_q7(judge, letter, [a, b], [10], 1, lambda p: p)
     assert result == a and len(attempts) == 2
     assert [r["色"] for r in requests[0]["重ねる線"]] == ["赤", "青"]
-    result, attempts = stage.ask_q7(lambda _: {"答え": "B", "根拠": "この線"},
+    result, attempts = stage.ask_q7(lambda _: {"梁である候補": ["C"], "根拠": "この線", "答え": "C"},
                                     letter, [a, b], [10], 1, lambda p: p)
-    assert result is None and [r["型"] for r in attempts] == ["Q7", "Q11"]
+    assert result is None and [r["型"] for r in attempts] == ["Q7", "Q7"]
 
 
 def test_4_4_splits_at_column_faces_and_keeps_physical_line_identity():
