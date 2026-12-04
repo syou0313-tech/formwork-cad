@@ -183,6 +183,9 @@ app.include_router(spatial_calc.router, prefix="/api/spatial-calc", tags=["Spati
 app.include_router(master_data.router, prefix="/api", tags=["Master Data"])
 app.include_router(import_routes.router, prefix="/api", tags=["Import"])
 app.include_router(reading_v2_pilot.router, prefix="/api", tags=["Development"])
+# 新しい読み取りの結果の表示（開発用に指定した案件だけ・T-V2-VIEW2）
+from src.api import reading_v2_view
+app.include_router(reading_v2_view.router, prefix="/api", tags=["Development"])
 
 # 積算準備チェックリスト（WS-F・2026-07-31: 足りない物を人間に促す）
 from src.api import readiness
@@ -253,6 +256,10 @@ app.include_router(wall_answers_api.router, prefix="/api", tags=["Walls"])
 # 部材の値の出どころ（読むだけ・2026-11-24・根拠の計画の段 1）
 from src.api import value_sources
 app.include_router(value_sources.router, prefix="/api", tags=["Value Sources"])
+
+# 案内のチャット（製品の使い方を答える窓・2026-12-04）
+from src.api import support_chat
+app.include_router(support_chat.router, prefix="/api", tags=["Support Chat"])
 
 
 @app.get("/")

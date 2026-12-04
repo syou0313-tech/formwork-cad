@@ -656,6 +656,9 @@ class TestWriteRouteCoverage:
         "POST /api/admin/ai-config/test":
             "Gemini への疎通確認のみ。DBは organization_settings を"
             "admin.organization_id で読むだけで、案件データを書かない",
+        "POST /api/support/chat":
+            "案内のチャット。URLにも本文にも資源のIDを取らない（context.project_id は AI への"
+            "説明文に入れるだけで、DBを引かない）。読むのは自組織の AI の鍵だけで、何も書かない",
     }
 
     def _write_routes(self) -> set[str]:

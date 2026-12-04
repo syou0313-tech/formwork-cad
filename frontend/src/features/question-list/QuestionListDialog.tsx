@@ -18,6 +18,8 @@ import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { questionListApi, type QuestionList, type QuestionRow } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 import { ReadingV2Confirmation } from './ReadingV2Confirmation';
+import { ReadingV2View } from '@/features/reading-v2/ReadingV2View';
+import { readingV2ViewApi } from '@/features/reading-v2/readingV2ViewApi';
 import {
     FILTER_LABELS, OPEN_LABELS, STATE_LABELS, WHERE_LABELS, amountText, groupByStage, isDirect, isOpen,
     type QuestionFilter,
@@ -55,6 +57,19 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     const dialogRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => { dialogRef.current?.focus(); }, []);
     const titleId = useId();
+    // 開発用に指定した案件で、新しい読み取りの表示用のまとめがある時だけ、結果の表示（行→図面・読んだ値・拾い方・数式）へ切り替えられる。
+    // まとめが無い案件・通常の案件では、今までの一覧のまま（何も増えない）
+    const [v2Summary, setV2Summary] = useState<'unknown' | 'present' | 'absent'>(readingV2Pilot ? 'unknown' : 'absent');
+    const [v2Open, setV2Open] = useState(true);
+    useEffect(() => {
+        if (!readingV2Pilot) return;
+        let active = true;
+        readingV2ViewApi.getSummary(projectId)
+            .then(() => { if (active) setV2Summary('present'); })
+            .catch(() => { if (active) setV2Summary('absent'); });
+        return () => { active = false; };
+    }, [projectId, readingV2Pilot]);
+    const showV2 = v2Summary === 'present' && v2Open;
 
     const load = useCallback(async () => {
         const request = ++requestSequence.current;
@@ -97,24 +112,47 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 data-testid="question-list-dialog"
-                className="flex h-[90vh] w-full max-w-6xl flex-col rounded-lg border border-gray-700 bg-gray-900 text-[13px] text-gray-100 shadow-2xl outline-none"
+                className={`flex w-full ${showV2 ? 'h-[95vh] max-w-[1880px]' : 'h-[90vh] max-w-6xl'} flex-col rounded-lg border border-gray-700 bg-gray-900 text-[13px] text-gray-100 shadow-2xl outline-none`}
             >
                 <header className="flex items-start gap-3 border-b border-gray-700 px-5 py-3">
                     <div className="min-w-0 flex-1">
-                        <h2 id={titleId} className="text-base font-bold">質問の一覧（聞く順）</h2>
-                        <p className="mt-0.5 leading-relaxed text-gray-300">
-                            建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票 の順に、
-                            今ある確かめの結果を並べています。答えは各行の案内から入力できます。
-                        </p>
+                        <h2 id={titleId} className="text-base font-bold">
+                            {showV2 ? '新しい読み取りの結果と質問（開発用）' : '質問の一覧（聞く順）'}
+                        </h2>
+                        {showV2 ? (
+                            <p className="mt-0.5 leading-relaxed text-gray-300">
+                                行を選ぶと、図面のどこから読んだか（赤枠）・読んだ値と出どころ・拾い方・数式を並べて確かめられます。
+                                決まっていない行は、理由と先に答える質問を出します。
+                            </p>
+                        ) : (
+                            <p className="mt-0.5 leading-relaxed text-gray-300">
+                                建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票 の順に、
+                                今ある確かめの結果を並べています。答えは各行の案内から入力できます。
+                            </p>
+                        )}
                     </div>
-                    <button type="button" onClick={() => void load()} disabled={loading}
-                        className="rounded border border-gray-600 px-2 py-1 text-gray-200 hover:bg-gray-800 disabled:opacity-40">
-                        読み直す
-                    </button>
+                    {v2Summary === 'present' && (
+                        <button type="button" onClick={() => setV2Open(value => !value)} aria-pressed={v2Open}
+                            data-testid="reading-v2-view-toggle"
+                            className="rounded border border-sky-600 px-2 py-1 text-sky-200 hover:bg-sky-900/50">
+                            {v2Open ? '今までの質問の一覧を見る' : '新しい読み取りの結果を見る'}
+                        </button>
+                    )}
+                    {!showV2 && (
+                        <button type="button" onClick={() => void load()} disabled={loading}
+                            className="rounded border border-gray-600 px-2 py-1 text-gray-200 hover:bg-gray-800 disabled:opacity-40">
+                            読み直す
+                        </button>
+                    )}
                     <button type="button" onClick={close} aria-label="質問の一覧を閉じる"
                         className="px-1 text-gray-400 hover:text-gray-100">✕</button>
                 </header>
-                {summary && (
+                {showV2 && (
+                    <div className="min-h-0 flex-1 overflow-hidden rounded-b-lg bg-[#fbfaf6]" data-testid="reading-v2-view">
+                        <ReadingV2View projectId={projectId} />
+                    </div>
+                )}
+                {!showV2 && summary && (
                     <div className="border-b border-gray-800 px-5 py-2 leading-relaxed" data-testid="question-list-summary">
                         <p>
                             答えが要る問い {summary.open}（うち推奨なし {summary.open_without_recommended}）・全部で {summary.total}
@@ -135,7 +173,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                         )}
                     </div>
                 )}
-                <div className="flex items-center gap-2 border-b border-gray-800 px-5 py-2">
+                <div className={`${showV2 ? 'hidden' : 'flex'} items-center gap-2 border-b border-gray-800 px-5 py-2`}>
                     <div role="group" aria-label="絞り込み" className="flex gap-1">
                         {(Object.keys(FILTER_LABELS) as QuestionFilter[]).map(key => (
                             <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
@@ -147,8 +185,8 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                         ))}
                     </div>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
-                    {readingV2Pilot && <ReadingV2Confirmation projectId={projectId} />}
+                <div className={`min-h-0 flex-1 overflow-y-auto px-5 py-3 ${showV2 ? 'hidden' : ''}`}>
+                    {readingV2Pilot && v2Summary === 'absent' && <ReadingV2Confirmation projectId={projectId} />}
                     {loading && !data && <p className="text-gray-400">読み込み中…（大きな案件では数秒かかります）</p>}
                     {error && <p role="alert" className="text-red-300">{error}</p>}
                     {groups.map(group => (

@@ -1,0 +1,167 @@
+"""開発用の読み取り記録に保存した表示用のまとめと、その根拠。"""
+
+import asyncio
+import math
+from datetime import datetime, timezone
+from hashlib import sha256
+from io import BytesIO
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from PIL import ImageDraw
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_org_id, get_db, require_member_role
+from src.api.reading_v2_pilot import _candidate, _project
+from src.db.models import User
+from src.services.drawing_service import DrawingService
+from src.services.harness_v2 import q8_view
+from src.services.harness_v2.s10_questions import OPEN_QUESTION_STATES
+
+router = APIRouter(prefix="/projects/{project_id}/reading-v2-view")
+FREE_CHOICES = {"どれでもない", "どれでもない（入力する）"}
+
+
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fingerprint: str
+    revision: int = Field(ge=1)
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+async def _current(db, project_id, org_id, *, write=False):
+    # 保存時は試作と同じ案件ロックの取得後に、最新の処理と版を読み直す。
+    await _project(db, project_id, org_id, write=write)
+    task, pilot = await _candidate(db, org_id, project_id)
+    summary = task.result.get("view_summary")
+    if summary is None:
+        raise HTTPException(409, "この読み取りの表示用のまとめはまだありません")
+    if not pilot.get("sha256") or pilot["sha256"] != summary.get("原本の指紋"):
+        raise HTTPException(409, "表示用のまとめと図面の指紋が一致しません")
+    return task, pilot, summary
+
+
+def _check_version(summary, fingerprint, revision):
+    if summary["原本の指紋"] != fingerprint or summary["版"] != revision:
+        raise HTTPException(409, "図面または確認内容が更新されました。読み直してください")
+
+
+def _item(summary, key, number):
+    for item in summary[key]:
+        if item["番号"] == number:
+            return item
+    raise HTTPException(404, "選んだ番号はこのまとめにありません")
+
+
+async def _drawing_bytes(db, project_id, pilot):
+    drawing = await DrawingService.get_for_project(db, UUID(pilot["drawing_id"]), project_id)
+    if drawing is None or drawing.mime != "application/pdf":
+        raise HTTPException(409, "この案件で根拠の原図を確認できません")
+
+    def read():
+        content = DrawingService.read_bytes(drawing)
+        if sha256(content).hexdigest() != pilot["sha256"]:
+            raise HTTPException(409, "保管中の原図が更新されました。読み直してください")
+        return content
+
+    try:
+        return await asyncio.to_thread(read)
+    except OSError as exc:
+        raise HTTPException(409, "保管中の原図を読めません") from exc
+
+
+def _rect(box):
+    if (not isinstance(box, (list, tuple)) or len(box) != 4
+            or not all(type(v) in (float, int) and math.isfinite(v) for v in box)
+            or box[0] >= box[2] or box[1] >= box[3]):
+        raise ValueError("原図の位置が未確認です")
+    return box
+
+
+def _png(content, kind, item):
+    place = (item.get("場所") if kind == "rows" else item.get("見せる図")) or {}
+    page = place.get("頁")
+    pages = PdfReader(BytesIO(content)).pages
+    if type(page) is not int or not 1 <= page <= len(pages):
+        raise ValueError("原図の頁が未確認です")
+    pdf_page = pages[page - 1]
+    width, height = float(pdf_page.mediabox.width), float(pdf_page.mediabox.height)
+    if pdf_page.rotation % 180 == 90:
+        width, height = height, width
+    if kind == "rows":
+        marks = [_rect(place.get("bbox_紙pt"))]
+        box = q8_view.square(marks[0], (width, height))
+        box = [box[0], box[1], min(box[2], width), min(box[3], height)]
+    else:
+        box = _rect(place.get("範囲_紙pt"))
+        marks = [_rect(mark) for mark in place.get("印") or []]
+    # 周辺を示す余白だけが紙からはみ出した時は紙端までを描く。印は切らない。
+    x, y, right, bottom = max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3])
+    if not (x < right and y < bottom):
+        raise ValueError("切り出しの範囲が紙面に収まりません")
+    if not marks or any(not (x <= a < c <= right and y <= b < d <= bottom) for a, b, c, d in marks):
+        raise ValueError("対象の印を切り出しの中に示せません")
+    image = q8_view.render_region(content, page, (x, y, right, bottom), q8_view.SIDE_PX)
+    sx, sy = image.width / (right - x), image.height / (bottom - y)
+    pen = ImageDraw.Draw(image)
+    for a, b, c, d in marks:
+        pen.rectangle(((a - x) * sx, (b - y) * sy,
+                       min(image.width - 1, (c - x) * sx), min(image.height - 1, (d - y) * sy)),
+                      outline="red", width=q8_view.FRAME_WIDTH_PX)
+    stream = BytesIO()
+    image.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+@router.get("")
+async def get_summary(project_id: UUID, db: AsyncSession = Depends(get_db),
+                      org_id: UUID = Depends(get_current_org_id)):
+    _, _, summary = await _current(db, project_id, org_id)
+    return summary
+
+
+@router.get("/{kind}/{number}/crop")
+async def get_crop(project_id: UUID, kind: Literal["rows", "questions"], number: str,
+                   fingerprint: str, revision: int, db: AsyncSession = Depends(get_db),
+                   org_id: UUID = Depends(get_current_org_id)):
+    _, pilot, summary = await _current(db, project_id, org_id)
+    _check_version(summary, fingerprint, revision)
+    item = _item(summary, "行" if kind == "rows" else "問い", number)
+    content = await _drawing_bytes(db, project_id, pilot)
+    try:
+        image = await asyncio.to_thread(_png, content, kind, item)
+    except (ValueError, PdfReadError, OSError) as exc:
+        raise HTTPException(422, "原図の頁・範囲・印を確認できません") from exc
+    return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/questions/{number}/answer")
+async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSession = Depends(get_db),
+                      org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
+    task, pilot, summary = await _current(db, project_id, org_id, write=True)
+    _check_version(summary, body.fingerprint, body.revision)
+    question = _item(summary, "問い", number)
+    if question["状態"] not in OPEN_QUESTION_STATES:
+        raise HTTPException(409, "この問いは回答待ちではありません")
+    if question["入力の型"] != "I3":
+        raise HTTPException(422, "この入力の型は未接続です")
+    choices = question["候補"]
+    free_input = any(isinstance(c, str) and c in FREE_CHOICES for c in choices)
+    if body.answer in FREE_CHOICES or (body.answer not in choices and not free_input):
+        raise HTTPException(422, "候補を選ぶか、自由記入の内容を入力してください")
+    await _drawing_bytes(db, project_id, pilot)
+    answered = {**question, "状態": "回答済み", "答え": body.answer}
+    questions = [answered if q is question else q for q in summary["問い"]]
+    updated = {**summary, "版": body.revision + 1, "問い": questions,
+               "数": {**summary["数"], "開いている問い": sum(q["状態"] in OPEN_QUESTION_STATES for q in questions)}}
+    # 再計算の入力用。人の答えをどの原本・版のどの問いで得たかを保持する。
+    entry = {"番号": number, "原本の指紋": body.fingerprint, "版": body.revision,
+             "答えた人": str(user.id), "時刻": datetime.now(timezone.utc).isoformat(),
+             "入力": ({"選んだ": body.answer} if body.answer in choices else {"選んだ": "どれでもない", "文字": body.answer})}
+    task.result = {**task.result, "view_summary": updated, "view_answers": [*task.result.get("view_answers", []), entry]}
+    await db.commit()
+    return updated

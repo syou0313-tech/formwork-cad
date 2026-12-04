@@ -1,0 +1,50 @@
+import { api } from '@/services/api';
+
+type Box = number[];
+type Grid = { 通り?: string; から?: string; まで?: string; 交点?: string[] };
+type Position = { 頁?: number; bbox_紙pt?: Box; 通り芯の区間?: Grid | null };
+type Formula = { 式: string; 値: number | null; 単位: string };
+export type ResultRow = {
+    番号: string; 区分: string; 符号: string | null; 階: string | null; 状態: string;
+    場所: Position | null;
+    読んだ値: {
+        名前: string; 値: string | number | null; 単位?: string; 出どころ?: string | null;
+        根拠の位置?: Position | null; 記録の番号?: string; 問いの番号?: string; 決まらない理由?: string;
+    }[];
+    拾い方: { 項目: string; 採った扱い: string; 既定: boolean }[];
+    数式: { 面積: Formula | null; 体積: Formula | null };
+    決まらない理由: string[]; 先に答える問い: string[];
+};
+export type Question = {
+    番号: string; 段: string; 問いの文: string; 理由: string; 入力の型: string;
+    候補: unknown[]; 答えると決まる行: string[]; 状態: string; 答え: unknown;
+    見せる図: { 頁: number | null; 範囲_紙pt: Box | null; 印: Box[] } | null;
+};
+export type Summary = {
+    版: number; 原本の指紋: string; 作った版: string; 作った時刻: string;
+    進み: { 段: string; 門: string; 決まった: number; 全部: number }[];
+    行: ResultRow[]; 問い: Question[];
+    数: {
+        状態ごとの行: Record<string, number>; 区分ごとの行: Record<string, number>;
+        面積: { 確定: number | null; 仮: number | null }; 開いている問い: number;
+        束ねる前の開いている問い?: number; 今答えられる問い?: number; 上流の答え待ち?: number;
+        人に聞く物ではない候補?: number; 判定できなかった問い?: number;
+        候補の理由ごとの件数?: Record<string, number>;
+        問いの文ごとの件数?: { 段: string; 問いの文: string; 件数: number; 一覧に入れた件数: number }[];
+        行にしなかった記録: { 理由: string; 件数: number }[]; 多すぎる: unknown;
+    };
+};
+
+const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/reading-v2-view`;
+export const readingV2ViewApi = {
+    async getSummary(projectId: string) {
+        return (await api.get<Summary>(base(projectId))).data;
+    },
+    async getCrop(projectId: string, kind: 'rows' | 'questions', number: string, fingerprint: string, revision: number) {
+        const url = `${base(projectId)}/${kind}/${encodeURIComponent(number)}/crop`;
+        return (await api.get<Blob>(url, { params: { fingerprint, revision }, responseType: 'blob' })).data;
+    },
+    async saveAnswer(projectId: string, number: string, body: { fingerprint: string; revision: number; answer: string }) {
+        return (await api.post<Summary>(`${base(projectId)}/questions/${encodeURIComponent(number)}/answer`, body)).data;
+    },
+};

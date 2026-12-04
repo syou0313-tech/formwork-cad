@@ -544,6 +544,9 @@ class TestWriteRouteGuardCoverage:
             "外部送信しない（test_local_trial_preview でDB書込みゼロと原本不変を検査）",
         "POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/revoke":
             "自分の局所試験を取り消すだけ。案件確定後も外部送信を止めるため取消可能にする",
+        "POST /api/support/chat":
+            "案内のチャット（製品の使い方を答える）。案件のデータを読まず、DBに1行も書かない"
+            "（tests/test_support_chat.py は DB なしで流れる）",
     }
 
     def _write_routes(self) -> dict[str, APIRoute]:
