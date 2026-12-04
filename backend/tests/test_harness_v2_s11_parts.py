@@ -486,3 +486,13 @@ def test_beam_without_provisional_length_marker_stays_unknown():
     result, _ = calculate_member(member("beam-2", state="仮", 種類="大梁", 幅_mm=400, 長さ_mm=7000,
                                         高さ_mm=720, 下端_階相対_mm=None))
     assert result["状態"] == "不明" and result["値"]["㎡"] is None
+
+
+def test_span_beam_with_kind_from_section_gets_provisional_quantity_but_without_kind_stays_unknown():
+    common = dict(state="仮", 符号="FG12", 幅_mm=400, 長さ_mm=9066.8, 高さ_mm=750,
+                  内法の長さは仮="区分の配置が確認待ち", 下端_階相対_mm=None, 位置_mm=None, 断面_mm=None)
+    with_kind, question = calculate_member(member("span-1", 種類="大梁", **common))
+    assert with_kind["状態"] == "仮" and question is None
+    assert with_kind["値"]["㎡"] == 13.6  # 2 × 9.0668 × 0.75 = 13.6002
+    without_kind, _ = calculate_member(member("span-2", 種類=None, **common))
+    assert without_kind["状態"] == "不明" and without_kind["値"]["㎡"] is None

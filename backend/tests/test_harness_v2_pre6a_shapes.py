@@ -550,3 +550,33 @@ def test_provisional_clear_span_from_category_review_reaches_a_provisional_lengt
     assert row["状態"] == "仮" and row["値"]["長さ_mm"] == 960
     assert row["値"]["長さの照合"] is None
     assert row["理由"] == "両端の支持面から仮の長さを出した。上流の区分の配置が確認待ち"
+
+
+def _span_source(**updates):
+    """線の対から起きた梁。符号はあるが種類を持たない。"""
+    source = beam_source(線の照合済み=True, **updates)
+    source["状態"] = "仮"
+    source["値"].pop("種類", None)
+    return source
+
+
+def test_span_beam_passes_kind_when_one_section_is_decided_even_if_listed_twice():
+    section = beam_section(code="B1")
+    section["値"]["部材の種類"] = "大梁"
+    source = _span_source()
+    source["頼った値"].append(section["番号"])
+    # 同じ記録が断面の一覧と人が確かめた記録の両方から来ても、一つに決まる。
+    row, _ = stage._beam(source, [], beam_supports(), shape_job(), [section, section], [], beam_dimension(1000), None, {})
+    assert row["値"]["種類"] == "大梁"
+    assert row["値"]["断面の記録"] == section["番号"]
+    assert row["値"]["断面"]["せい_mm"] == 400
+
+
+def test_span_beam_without_one_decided_section_stays_without_kind():
+    first, second = beam_section("section-a", "B1"), beam_section("section-b", "B1")
+    second["値"]["断面"]["せい_mm"] = 500  # 同じ符号・同じ幅でせいが違う二つの記録
+    source = _span_source()
+    row, _ = stage._beam(source, [], beam_supports(), shape_job(), [first, second], [], beam_dimension(1000), None, {})
+    assert not row["値"].get("種類") and not row["値"].get("断面の記録")
+    row, _ = stage._beam(source, [], beam_supports(), shape_job(), [], [], beam_dimension(1000), None, {})
+    assert not row["値"].get("種類") and not row["値"].get("断面の記録")

@@ -245,6 +245,8 @@ def _beam_source_parts(source, job, sections, defaults):
         candidates = [r for r in schedules._section_hits(value, sections, code, "梁") if r["状態"] == "確定"]
     if not code and not candidates:
         candidates = default_sections(defaults, job, "梁", value.get("幅_mm"), sections=sections)
+    # 同じ記録が断面の一覧と人が確かめた記録の両方に載ると二つに見えるので、番号で一つにまとめる。
+    candidates = list({r["番号"]: r for r in candidates}.values())
     widths = {n for r in candidates for n in symbols._section_widths(r)}
     return (next(iter(widths)) if len(widths) == 1 else None), candidates
 
@@ -448,6 +450,10 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
         section = section_rows[0]["値"]
         value["断面"] = schedules._dimension_mm(section.get("断面") or {})
         value["断面の根拠の位置"] = section_rows[0].get("根拠の位置")
+        if (not value.get("種類") and value.get("符号") and value.get("符号") == section.get("符号")
+                and section.get("部材の種類") in ("梁", "大梁", "小梁", "基礎梁")):
+            # 線の対から起きた梁は種類を持たない。符号の断面が一つに決まる時だけ、その断面の種類を渡す。
+            value["種類"] = section["部材の種類"]
     if value.get("階識別子") and value.get("断面の記録"):
         value["上の階の柱へ渡す断面"] = {"梁": number, "断面の記録": value["断面の記録"],
                                         "階識別子": value["階識別子"], "符号": value.get("符号")}
