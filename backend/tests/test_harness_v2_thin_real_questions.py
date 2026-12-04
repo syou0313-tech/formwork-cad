@@ -3,12 +3,14 @@
 import asyncio
 import io
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
 from PIL import Image
 
 from src.services.ai_spend import CostLimitReached
+from src.services.harness_v2.pipeline_ai import stage_question
 from src.services.harness_v2.question_flow import Crop, Question, QuestionFlow, QuestionLedger
 
 HIDDEN = "確かめ用の値は送らない"
@@ -41,7 +43,7 @@ CASES = {
         "仮",
         {},
     ),
-    "Q7": ({"答え": "A", **REASONS}, "確定", {}),
+    "Q7": ({"梁である候補": ["A"], **REASONS, "答え": "A"}, "確定", {}),
     "Q8": ({"種類": "柱", "近くの文字": "C1", **REASONS}, "確定", {"近くの文字": "C1"}),
     "Q9": ({"端": "1", **REASONS}, "確定", {}),
     "Q10": (
@@ -98,7 +100,7 @@ UNKNOWN = {
     "Q4": {"境": "不明", **REASONS},
     "Q5": {"幅": None, "せい": None, "見えた文字": "", **REASONS},
     "Q6": {"既定": [], "状態": "不明"},
-    "Q7": {"答え": "不明", **REASONS},
+    "Q7": {"梁である候補": [], **REASONS, "答え": "不明"},
     "Q8": {"種類": "不明", "近くの文字": "", **REASONS},
     "Q9": {"端": "不明", **REASONS},
     "Q10": {"天端": None, "下端": None, "せい": None, **REASONS},
@@ -134,7 +136,6 @@ CHECKS = {
     "Q4": {},
     "Q5": {"plan_mm": {"幅": 451, "せい": 500}},
     "Q6": {"symbols": ["B1"]},
-    "Q7": {"widths_mm": {"A": 449, "B": 300}, "list_width_mm": 450},
     "Q8": {"beam_ends_supported": True, "box_mm": [450, 500], "list_sizes_mm": {"柱": [450, 500]}},
     "Q9": {"lengths_mm": {"1": 3010}, "dimension_mm": 3000},
     "Q10": {"levels_mm": {"2FL": 3000, "2FL-500": 2500}, "list_depth_mm": 500},
@@ -148,7 +149,6 @@ SHOWN = {
     "Q4": {"通り芯": ["X2"]},
     "Q5": {"符号": "C1", "列の見出し": "断面"},
     "Q6": {"原文": "同階の小梁はB1"},
-    "Q7": {"符号": "B1"},
     "Q8": {
         "周辺の文字": ["C1"],
         "赤い枠の大きさ_mm": [450, 500],
@@ -181,6 +181,22 @@ class Fake:
 
 
 def request(qid):
+    if qid == "Q7":
+        candidates = {
+            "A": {"色": "赤", "向き": "横", "幅_mm": 450, "長さ_mm": 4500, "長さは幅の何倍": 10},
+            "B": {"色": "青", "向き": "横", "幅_mm": 300, "長さ_mm": 4500, "長さは幅の何倍": 15},
+        }
+        q = stage_question("S4", {
+            "型": "Q7", "番号": "t-1", "頁": 1, "頼った値": ["source"], "符号": "B1",
+            "符号の文字の向き": "横", "リストの幅_mm": 450, "対象_紙pt": [50, 50, 60, 60],
+            "切り出し_紙pt": [0, 0, 110, 110], "候補": candidates,
+            "選択肢": ["A", "B", "どれでもない", "不明"], "線を共有する候補": [],
+            "重ねる線": [
+                {"答え": "A", "色": "赤", "線_紙pt": [[(10, 35), (100, 35)], [(10, 44), (100, 44)]]},
+                {"答え": "B", "色": "青", "線_紙pt": [[(10, 70), (100, 70)], [(10, 76), (100, 76)]]},
+            ],
+        })
+        return replace(q, checks={**q.checks, "private": HIDDEN})
     origin = "Q3" if qid == "Q11" else qid
     box = (20, 20, 50, 45)
     crops = (Crop(1, box),)
@@ -192,7 +208,7 @@ def request(qid):
         crops = ()
     elif origin == "Q8":
         crops = (Crop(1, (0, 0, 70, 70), marks=((25, 24, 36, 34),)),)
-    elif origin in {"Q7", "Q9", "Q10", "Q15"}:
+    elif origin in {"Q9", "Q10", "Q15"}:
         crops = (Crop(1, box, marks=((25, 24, 36, 30), (38, 30, 45, 40))),)
     reread = tuple(Crop(c.page, (10, 10, 70, 65), c.marks) if c.box_pt else c for c in crops)
     if origin == "Q8":
@@ -221,7 +237,7 @@ def run(qid, answers, *, cap="5", bound="0"):
         return Image.new("RGB", (200, 200), "white")
 
     render.region = lambda page, box, pixels: Image.new("RGB", (pixels, pixels), "white")
-    sizes = {1: (200, 200) if qid == "Q8" else (100, 100), 2: (100, 100)}
+    sizes = {1: (200, 200) if qid in {"Q7", "Q8"} else (100, 100), 2: (100, 100)}
     flow = QuestionFlow(fake, ledger, render, sizes)
     result = asyncio.run(flow.ask(request(qid)))
     return result, fake, ledger
@@ -254,6 +270,12 @@ def test_every_question(qid, mode):
         assert (image is None) == (qid in {"Q12", "Q16"})
         if image:
             assert Image.open(io.BytesIO(image)).format == "PNG"
+        if qid == "Q7":
+            with Image.open(io.BytesIO(image)) as frame:
+                assert frame.size == (1100, 1100)
+                colors = {color for _, color in frame.getcolors(frame.width * frame.height)}
+                assert {(230, 0, 0), (0, 90, 255), (255, 0, 200)} <= colors
+            assert schema["properties"]["梁である候補"]["items"]["enum"] == ["A", "B"]
         if qid == "Q8":
             with Image.open(io.BytesIO(image)) as frame:
                 assert frame.size == (1000, 1000)
