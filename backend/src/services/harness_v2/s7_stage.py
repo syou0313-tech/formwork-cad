@@ -12,7 +12,7 @@ from shapely.geometry import LineString
 from shapely.ops import unary_union
 
 from . import s6_geometry as geometry
-from . import gates, s0_intake, s2_levels, s3_stage, s4_stage, s7_floors, s7_gate, s7_heights, s7_sources
+from . import gates, s0_intake, s2_levels, s3_stage, s4_stage, s7_floors, s7_foundation, s7_gate, s7_heights, s7_sources
 from .question_payload import Crop, answer_schema, is_unknown, shape_problem
 from .s7_heights import ABSOLUTE, BOTTOM, TOP, difference, fields, finite, make_record, record_refs, usable
 from .s7_inputs import NumericAnswers
@@ -1208,6 +1208,9 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
                             lambda work, _: work.column_height(column, candidates))
 
     columns = [measure_column(column) for column in column_sources]
+    foot_rows, foot_questions = s7_foundation.measure(support_sources, stage.answers)
+    columns.extend(stage.add(row) for row in foot_rows)
+    stage.questions.extend(foot_questions)
     # 自動で見つけた辺の番号も、後段から根拠としてたどれるように保存する。
     stage.records.extend(r for r in edge_sources if r["番号"] not in explicit_ids)
     def measure_edge(edge):

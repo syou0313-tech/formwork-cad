@@ -104,7 +104,7 @@ def _reconcile_height(record, height_rows, current):
     refs = record["頼った値"]
     kind = value.get("種類")
     field = {
-        "柱": "柱の高さ_mm",
+        "柱": "柱の高さ_mm", "基礎柱": "柱の高さ_mm", "独立基礎": "厚さ_mm",
         "梁": "せい_mm", "大梁": "せい_mm", "小梁": "せい_mm", "基礎梁": "せい_mm",
         "床": "厚さ_mm", "床板": "厚さ_mm", "スラブ": "厚さ_mm",
         "耐圧スラブ": "厚さ_mm", "べた基礎": "厚さ_mm",
@@ -114,6 +114,12 @@ def _reconcile_height(record, height_rows, current):
     heights = {r["番号"]: r for raw in height_rows
                if raw["段"] == "S7"
                for r in [_adopted(raw["番号"], current, raw)] if not r.get("差し替え先")}
+    # 人の答えを待つ支えの厚さは根拠の食い違いにせず、問いの番号だけ残す。
+    waiting = [n for n, r in heights.items() if _value(r).get("厚さの問い") and r["状態"] == "不明"]
+    if waiting:
+        value["厚さの問い"] = _value(heights[waiting[0]])["厚さの問い"]
+        heights = {n: r for n, r in heights.items() if n not in waiting}
+        refs.extend(waiting)
     mapping = {**HEIGHT_FIELDS, "高さ_mm": field, "階識別子": "階識別子",
                "床の高さ_1階基準_mm": "床の高さ_1階基準_mm"}
     selected, disagreements = {}, {}
