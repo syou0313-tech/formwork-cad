@@ -168,6 +168,15 @@ def _supported_pair(rails, index, tagged, source_strokes):
     return ids
 
 
+def _near_band(value, normal, band, edge):
+    """札が二本線の帯から探索半径以内にあるか。edge なら文字の枠の縁から測る。"""
+    box = value.get("bbox_mm") if edge else None
+    points = ([(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
+              if box and len(box) == 4 else [value["位置_mm"]])
+    across = [planar.dot(p, normal) for p in points]
+    return min(across) <= band[1] + symbols.PICK_RADIUS_MM and max(across) >= band[0] - symbols.PICK_RADIUS_MM
+
+
 def unverified_tag_rows(beams, symbol_rows):
     """第4段で同定した線の対だけがあり通り芯の区間で照合できていない梁の札を、梁の番号で返す。
 
@@ -218,38 +227,47 @@ def supported_marks(job, beams, supports, sections, reserved=(), tags=()):
     claimed = _claimed_spans([*beams, *reserved])
     dimensions = {w for _, widths in marks for w in widths}
     strokes = [line for _, line in job["線"]]
+    pairs = list(planar._pairs(strokes, max(dimensions) + symbols.WIDTH_TOL_MM, planar.PAIR_MIN_OVERLAP, hidden=usable))
+
+    def collect(candidates, edge, chosen, claimants):
+        for direction, band, limits, sources in pairs:
+            width = band[1] - band[0]
+            angle = planar.angle(direction)
+            matching = [(r, planar.dot(r["値"]["位置_mm"], direction)) for r, widths in candidates
+                        if any(abs(width-w) <= symbols.WIDTH_TOL_MM for w in widths)
+                        and planar.difference(angle, r["値"]["文字の向き_deg"]) <= planar.ANGLE_TOLERANCE_DEG
+                        and _near_band(r["値"], planar.normal(direction), band, edge)]
+            if not matching:
+                continue
+            numbers = [job["線"][i][0] for i in sources]
+            for start, stop in _open_intervals(direction, band, limits, shapes, nested):
+                within = [r for r, at in matching if max(start) < at < min(stop)]
+                if not within:
+                    continue
+                rails = [[planar.point_at(direction, a, side), planar.point_at(direction, b, side)]
+                         for a, b, side in zip(start, stop, band)]
+                ids = _supported_pair(rails, index, tagged, [strokes[i] for i in sources])
+                if not ids or _is_claimed(claimed, direction, band, rails, numbers):
+                    continue
+                key = (ids, tuple(tuple(map(tuple, rail)) for rail in rails))
+                if edge and key in taken:
+                    continue
+                for row in within:
+                    chosen[row["番号"]][key] = {
+                        "線の端_mm": rails, "線の対": numbers, "支えの記録": list(ids),
+                        "幅_mm": width, "向き_deg": angle, "線の照合済み": True,
+                        "線ごとの原線": [hidden[n] for n in numbers if n in hidden],
+                    }
+                    claimants[key].add(row["番号"])
+
     chosen = defaultdict(dict)
     claimants = defaultdict(set)
-    for direction, band, limits, sources in planar._pairs(
-        strokes, max(dimensions) + symbols.WIDTH_TOL_MM, planar.PAIR_MIN_OVERLAP, hidden=usable,
-    ):
-        width = band[1] - band[0]
-        angle = planar.angle(direction)
-        matching = [(r, planar.dot(r["値"]["位置_mm"], direction)) for r, widths in marks
-                    if any(abs(width-w) <= symbols.WIDTH_TOL_MM for w in widths)
-                    and planar.difference(angle, r["値"]["文字の向き_deg"]) <= planar.ANGLE_TOLERANCE_DEG
-                    and band[0] - symbols.PICK_RADIUS_MM <= planar.dot(r["値"]["位置_mm"], planar.normal(direction))
-                    <= band[1] + symbols.PICK_RADIUS_MM]
-        if not matching:
-            continue
-        numbers = [job["線"][i][0] for i in sources]
-        for start, stop in _open_intervals(direction, band, limits, shapes, nested):
-            within = [r for r, at in matching if max(start) < at < min(stop)]
-            if not within:
-                continue
-            rails = [[planar.point_at(direction, a, side), planar.point_at(direction, b, side)]
-                     for a, b, side in zip(start, stop, band)]
-            ids = _supported_pair(rails, index, tagged, [strokes[i] for i in sources])
-            if not ids or _is_claimed(claimed, direction, band, rails, numbers):
-                continue
-            key = (ids, tuple(tuple(map(tuple, rail)) for rail in rails))
-            for row in within:
-                chosen[row["番号"]][key] = {
-                    "線の端_mm": rails, "線の対": numbers, "支えの記録": list(ids),
-                    "幅_mm": width, "向き_deg": angle, "線の照合済み": True,
-                    "線ごとの原線": [hidden[n] for n in numbers if n in hidden],
-                }
-                claimants[key].add(row["番号"])
+    taken = set()
+    collect(marks, False, chosen, claimants)
+    # 札の文字が梁の線の外側に添えてあり、中心だけが探索半径を少し超える札は、
+    # 中心の距離で決まらなかった札に限り、文字の枠の縁から測り直す。すでに別の札が主張した対は取らない。
+    taken = set(claimants)
+    collect([m for m in marks if not chosen[m[0]["番号"]]], True, chosen, claimants)
     result = {}
     for row, _ in marks:
         options = chosen[row["番号"]]

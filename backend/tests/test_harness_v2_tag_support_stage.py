@@ -234,3 +234,36 @@ def test_identified_pair_only_beams_with_two_tags_claiming_one_pair_stay_pending
     args[4]["スパン"][1]["値"]["符号の札"] = "other-mark"
     rows = s5_stage.run_stage(*args)["梁"]
     assert len(rows) == 2 and all(r["値"]["内法の長さ_mm"] is None for r in rows)
+
+
+def offset_mark(args, centre_y, box=True, number="beam-offset"):
+    """梁の二本線（Y2400〜2600）の外側に添えた札。文字の枠は高さ150mm。"""
+    base = args[4]["符号"][0]
+    mark = {**base, "番号": number, "値": {**base["値"], "位置_mm": [3000, centre_y]}}
+    mark["値"]["bbox_mm"] = [2900, centre_y - 75, 3100, centre_y + 75] if box else None
+    return mark
+
+
+def test_tag_beside_the_pair_is_measured_from_the_text_box_edge_when_the_centre_is_just_outside_the_radius():
+    args, _ = pending_mark()
+    args[4]["符号"] = [offset_mark(args, 3250)]   # 中心は帯の縁から650mm・文字の枠の縁からは575mm
+    beam, = s5_stage.run_stage(*args)["梁"]
+    assert beam["状態"] == "確定" and beam["値"]["内法の長さ_mm"] == 3600
+    assert len(beam["値"]["線の対"]) == 2 and beam["値"]["線の照合済み"]
+
+
+def test_tag_whose_box_edge_is_also_outside_the_radius_or_has_no_box_stays_provisional():
+    for centre, box in ((3250, False), (3500, True)):   # 枠なし／枠の縁まで825mm
+        args, _ = pending_mark()
+        args[4]["符号"] = [offset_mark(args, centre, box)]
+        beam, = s5_stage.run_stage(*args)["梁"]
+        assert beam["状態"] == "仮" and beam["値"]["内法の長さ_mm"] is None
+
+
+def test_box_edge_measurement_never_takes_a_pair_already_matched_by_the_centre():
+    args, _ = pending_mark()
+    near = args[4]["符号"][0]
+    args[4]["符号"] = [near, offset_mark(args, 3250)]
+    rows = {r["値"].get("位置_mm")[1]: r for r in s5_stage.run_stage(*args)["梁"] if r["値"].get("位置_mm")}
+    assert rows[2500]["状態"] == "確定" and rows[2500]["値"]["内法の長さ_mm"] == 3600
+    assert rows[3250]["状態"] == "仮" and rows[3250]["値"]["内法の長さ_mm"] is None
