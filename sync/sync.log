@@ -1268,3 +1268,6 @@
 2026-12-04 22:20:11 formwork-cad PUSHED ops/board 686314e68 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-04 22:30:11 formwork-cad PUSHED ops/board 51e5b2615 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-04 22:30:13 formwork-cad ALERT - GitHub に無い commit が 61 件（基準 20 件） - GitHub に無い commit の一番古い物が 74 時間前（基準 24 時間） 
+2026-12-05 00:20:05 formwork-cad NONFF feat/wall-bands local=380d37cae remote=c7764c2d0 送らない（force しない）
+2026-12-05 00:20:11 formwork-cad PUSHED ops/board 82b08972f 新しい commit 2 件 検査 0 件 GitHub と一致
+2026-12-05 00:20:13 formwork-cad ALERT - feat/wall-bands が GitHub と分かれている（早送りにならない）。force はしない。秘書室が確かめる 
