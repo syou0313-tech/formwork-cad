@@ -212,7 +212,8 @@ def _saved_record(reader, path, needed):
             "線の照合済み", "同定した線の対", "決めた道",
             "理由", "先に確かめる問い", "線の対", "候補の札", "行き先", "行き先の候補",
             "部材の種類", "部材の番号", "断面の候補", "輪郭候補_mm", "積算入力の根拠", "拾い方", "長さの出どころ",
-            "型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す"}
+            "型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す",
+            "交点", "両端の支え", "向き_deg", "積算の種類", "端の面の拾い方", "未確認"}
     keys.update(k + "の既定" for k in ("型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す"))
     # 外周そのものは画面へ転記しない。符号なしでも種類と形があるかの判定は保つ。
     for key in ("外周_mm", "線の端_mm", "壁芯_mm"):
@@ -477,6 +478,36 @@ def _grid_place(grid):
     return None
 
 
+def _bbox_mm(points):
+    points = [p for p in points if isinstance(p, (list, tuple)) and len(p) == 2
+              and all(type(c) in (int, float) for c in p)]
+    if not points:
+        return None
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _provisional_shape(v):
+    """仮の行の場所に使う、梁の線の端または外周の範囲（mm）。"""
+    for key in ("線の端_mm", "外周_mm"):
+        raw = v.get(key)
+        if isinstance(raw, list) and raw:
+            flat = [p for item in raw for p in (item if item and isinstance(item[0], (list, tuple)) else [item])]
+            if box := _bbox_mm(flat):
+                return key == "線の端_mm", box
+    return False, None
+
+
+def _fit_point(v):
+    crossing = v.get("交点")
+    if isinstance(crossing, dict):
+        mm, pt = crossing.get("位置_mm"), crossing.get("位置_紙pt")
+        if all(isinstance(p, (list, tuple)) and len(p) == 2 and all(type(c) in (int, float) for c in p)
+               for p in (mm, pt)):
+            return list(mm), list(pt)
+    return None
+
+
 def _record(row):
     """段をまたいで使うのは表示・突合に要る欄だけ。画像と試行履歴を保持しない。"""
     v = row.get("値") or {}
@@ -496,7 +527,102 @@ def _record(row):
                     bool(v.get("同定した線の対")) or bool(v.get("線の照合済み")) or row.get("状態") == "確定"),
                 origin=v.get("元の部材") or v.get("部材"), refs=refs, questions=qids,
                 reads=_readings({**row, "値": v}), handling=_handling(v), reason=v.get("理由") or row.get("理由"),
-                state=row.get("状態"), stage=row.get("段"), source_ids=v.get("積算入力の根拠") or {})
+                state=row.get("状態"), stage=row.get("段"), source_ids=v.get("積算入力の根拠") or {},
+                beam_ends=_provisional_shape(v)[0], box_mm=_provisional_shape(v)[1], fit=_fit_point(v),
+                crossing=(v.get("交点") or {}).get("通り") if isinstance(v.get("交点"), dict) else None,
+                ends=v.get("両端の支え") if isinstance(v.get("両端の支え"), dict) else {},
+                heading=v.get("向き_deg"), calc_kind=v.get("積算の種類"),
+                end_face=v.get("端の面の拾い方") if isinstance(v.get("端の面の拾い方"), dict) else None,
+                unconfirmed=[u for u in v.get("未確認") or [] if isinstance(u, str)]
+                if isinstance(v.get("未確認"), list) else [])
+
+
+def _paper_fit(records):
+    """第 5 段の交点の（mm, 紙 pt）の対から、軸ごとの一次式を作る。作れなければ None。"""
+    points = [r["fit"] for r in records if r.get("fit")]
+    scale = []
+    for axis in (0, 1):
+        low, high = min(points, key=lambda p: p[0][axis], default=None), max(points, key=lambda p: p[0][axis], default=None)
+        if not low or high[0][axis] == low[0][axis]:
+            return None
+        scale.append((low[0][axis], low[1][axis], (high[1][axis] - low[1][axis]) / (high[0][axis] - low[0][axis])))
+
+    def to_pt(box):
+        (x0, y0), (x1, y1) = ((o + (c - a) * k for (a, o, k), c in zip(scale, point)) for point in
+                              ((box[0], box[1]), (box[2], box[3])))
+        return [round(min(x0, x1), 2), round(min(y0, y1), 2), round(max(x0, x1), 2), round(max(y0, y1), 2)]
+    return to_pt
+
+
+def _split_formula(formula):
+    area = formula.get("面積")
+    if area and area.get("式") and "／体積 " in area["式"] and formula.get("体積"):
+        first, rest = area["式"].split("／体積 ", 1)
+        area["式"] = first
+        formula["体積"]["式"] = "仮: " + rest
+
+
+def _end_face(record):
+    """梁の端を基礎柱の面までにするか独立基礎の面までにするか。記録の語から組み立てる。"""
+    face = record["end_face"]
+    chosen = face.get("採った扱い")
+    if not face or not isinstance(chosen, str) or not chosen:
+        return None
+    suffix = "までの内法_mm"
+    spans = {k[:-len(suffix)]: face[k] for k in face if k.endswith(suffix) and type(face[k]) in (int, float)}
+    text = chosen
+    taken = next((name for name in spans if chosen.startswith(name + "まで")), None)
+    if taken:
+        text += f"。この扱いの内法は {round(spans[taken], 1)}mm"
+        for name, amount in spans.items():
+            if name != taken:
+                text += f"。{name}までにすると内法は {round(amount, 1)}mm"
+    return {"項目": "梁の端の面", "採った扱い": text, "既定": "既定" in chosen}
+
+
+def _provisional(row, history, quantity, data, to_pt):
+    """第 11 段の仮の数量の行を、場所・式・拾い方まで見せられる形にする。値は変えない。"""
+    reasons = row["決まらない理由"]
+    for item in row["読んだ値"]:
+        if isinstance(item.get("値"), float):
+            item["値"] = round(item["値"], 1)
+    _split_formula(row["数式"])
+    shaped = next((r for r in history if r["beam_ends"] and r["box_mm"]), None) or \
+        next((r for r in history if r["box_mm"]), None)
+    box = None
+    if shaped and to_pt:
+        box = to_pt(shaped["box_mm"])
+    elif shaped:
+        reasons.append("交点の紙座標から mm を紙座標へ直せないため、場所の枠を出せない")
+    elif quantity:
+        reasons.append("線の端・外周の記録がないため、場所の枠を出せない")
+    handling = []
+    if shaped and shaped["beam_ends"]:
+        grid = None
+        names, crossings = [], []
+        for end in ("始端", "終端"):
+            support = data.get(shaped["ends"].get(end))
+            if support:
+                names.append(f'{support["symbol"]}（{support["calc_kind"] or support["kind"]}）')
+                crossings.append(support["crossing"])
+        along = "Y" if abs(shaped["heading"] or 0) == 90 else "X"
+        other = "X" if along == "Y" else "Y"
+        if len(crossings) == 2 and all(isinstance(c, dict) and c.get(along) and c.get(other) for c in crossings) \
+                and crossings[0][other] == crossings[1][other]:
+            grid = {"通り": crossings[0][other], "から": crossings[0][along], "まで": crossings[1][along]}
+        else:
+            reasons.append("両端の支えが通り芯の交点に結べていないため、通り芯の区間を出せない")
+        row["場所"] = {"頁": row["場所"]["頁"], "bbox_紙pt": box, "通り芯の区間": grid}
+        if names:
+            handling.append({"項目": "梁の長さ", "採った扱い": f"両端の支え（{'・'.join(names)}）の面から面まで（内法）", "既定": True})
+        handling.append({"項目": "型枠の面", "採った扱い": "両側面（仮の計算。底面と小口は入れていない）", "既定": False})
+        if shaped["end_face"] and (face := _end_face(shaped)):
+            handling.append(face)
+    elif shaped:
+        row["場所"] = {**row["場所"], "bbox_紙pt": box}
+        handling.append({"項目": "型枠の面", "採った扱い": "側面（外周の長さ × 厚さ・高さ。仮の計算。底面は入れていない）", "既定": False})
+    handling += [{"項目": "未確認", "採った扱い": u, "既定": False} for u in quantity["unconfirmed"]]
+    row["拾い方"] = [*row["拾い方"], *(h for h in handling if h not in row["拾い方"])]
 
 
 class Members:
@@ -607,6 +733,7 @@ class Members:
             for tag in span["span_tags"]:
                 spans_by_mark[tag].add(n)
         covered = set()
+        fit = _paper_fit(self.data.values())
         for member in [*self.quantities, *reversed(self.shapes), *self.marks]:
             if member in covered:
                 continue
@@ -695,6 +822,9 @@ class Members:
                    "場所": {**loc, "通り芯の区間": grid}, "読んだ値": grouped_readings,
                    "拾い方": handling, "数式": formula, "状態": state,
                    "決まらない理由": list(dict.fromkeys(reasons)), "先に答える問い": []}
+            if quantity and state == "仮":
+                _provisional(row, history, quantity, self.data, fit)
+                row["決まらない理由"] = list(dict.fromkeys(row["決まらない理由"]))
             rows.append(row)
             origin_counts[(quantity or history[0])["stage"]] += 1
         return rows, linked, asking, discarded, origin_counts, {k: float(v) for k, v in areas.items()}
