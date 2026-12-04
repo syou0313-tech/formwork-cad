@@ -18,6 +18,7 @@ STATES = ("確定", "仮", "不明", "手拾い")
 OPEN = {"開いている", "直す待ち", "人の確認待ち"}
 MAX_BYTES = 2_000_000
 MAX_QUESTIONS = 200
+MAX_PER_QUESTION_TEXT = 20
 NAME = "表示用のまとめ.json"
 
 # 文字列内の括弧は深さに含めない。ブロック末尾で分かれた引用符・エスケープも扱う。
@@ -207,7 +208,8 @@ def _saved_record(reader, path, needed):
         return record
     fields = _field_ranges(path, pos)
     keys = {*DIMS, "種類", "符号", "元の部材", "部材", "符号の札", "階識別子", "床の階", "頁番号",
-            "bbox_紙pt", "通り芯の区間", "断面の記録", "断面", "断面_mm", "平面寸法_mm",
+            "bbox_紙pt", "通り芯の区間", "通り", "図", "棟", "柱の階", "断面の記録", "断面", "断面_mm", "平面寸法_mm",
+            "線の照合済み", "同定した線の対", "決めた道",
             "理由", "先に確かめる問い", "線の対", "候補の札", "行き先", "行き先の候補",
             "部材の種類", "部材の番号", "断面の候補", "輪郭候補_mm", "積算入力の根拠", "拾い方", "長さの出どころ",
             "型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す"}
@@ -400,6 +402,35 @@ def _handling(v):
     return result
 
 
+def _group_readings(readings, reasons, marks):
+    """同一寸法の読みを束ねる。複数の部材が参照する原記録は変更しない。"""
+    dimensions = defaultdict(list)
+    for item in readings:
+        dimensions[(item["名前"], item["単位"])].append(item)
+    known, unknown = [], []
+    for (name, _unit), items in dimensions.items():
+        by_amount = defaultdict(list)
+        for item in items:
+            by_amount[item["値"]].append(item)
+        missing = by_amount.pop(None, [])
+        if missing:
+            if by_amount or len(missing) > 1:
+                reasons.extend(item["決まらない理由"] for item in missing)
+            if not by_amount:
+                unknown.append(missing[0])
+        if len(by_amount) > 1:
+            reasons.append(f"{name}の読みが食い違う")
+        for matches in by_amount.values():
+            # 梁の線を選択していても、値の根拠から符号の文字へ戻れるようにする。
+            located = [item for item in matches
+                       if item["根拠の位置"]["頁"] and item["根拠の位置"]["bbox_紙pt"]]
+            representative = next((item for item in located if item["記録の番号"] in marks),
+                                  located[0] if located else matches[0])
+            origins = dict.fromkeys(item["出どころ"] for item in matches)
+            known.append({**representative, "出どころ": "／".join(origins)})
+    return known + unknown
+
+
 def _formula(v, unit):
     amount = v.get(unit)
     if type(amount) not in (int, float):
@@ -421,6 +452,31 @@ def _refs(value):
     return [ref for ref in value if isinstance(ref, str)] if isinstance(value, (list, tuple)) else []
 
 
+def _grid_place(grid):
+    """保存した二軸の札が一意に示す通り・端または交点だけを表示する。"""
+    if not isinstance(grid, dict):
+        return None
+    if all(isinstance(grid.get(k), str) and grid[k] for k in ("通り", "から", "まで")):
+        return {k: grid[k] for k in ("通り", "から", "まで")}
+    if "交点" in grid:
+        labels = grid["交点"]
+        if isinstance(labels, list) and len(labels) == 2 and all(isinstance(n, str) and n for n in labels):
+            return {"交点": labels}
+        return None
+    x, y = (grid.get(axis) for axis in ("X", "Y"))
+    x = [x] if isinstance(x, str) else x
+    y = [y] if isinstance(y, str) else y
+    if not (isinstance(x, list) and isinstance(y, list) and x and y
+            and all(isinstance(n, str) and n for n in (*x, *y))):
+        return None
+    if len(x) == len(y) == 1:
+        return {"交点": [x[0], y[0]]}
+    for line, ends in ((x, y), (y, x)):
+        if len(line) == 1 and len(ends) == 2 and ends[0] != ends[1]:
+            return {"通り": line[0], "から": ends[0], "まで": ends[1]}
+    return None
+
+
 def _record(row):
     """段をまたいで使うのは表示・突合に要る欄だけ。画像と試行履歴を保持しない。"""
     v = row.get("値") or {}
@@ -429,8 +485,15 @@ def _record(row):
     refs = _refs(row.get("頼った値"))
     qids = _refs(row.get("問いの番号")) + _refs(v.get("先に確かめる問い"))
     shape = any(v.get(k) for k in ("外周_mm", "断面_mm", "平面寸法_mm", "線の端_mm", "壁芯_mm", "単位変換"))
+    span_tags = _refs(v.get("符号の札"))
+    if v.get("同定した線の対") and v.get("決めた道") == "符号の札":
+        span_tags.extend(n for n in _refs(v.get("候補の札")) if n in refs)
     return dict(shape=shape or row.get("_形の記録あり", False), tag=v.get("符号の札"), id=row["番号"], symbol=v.get("符号"), kind=kind, floor=v.get("階識別子") or v.get("床の階"),
-                loc=_place({**row, "値": v}), grid=v.get("通り芯の区間"), section=v.get("断面の記録"),
+                loc=_place({**row, "値": v}), grid=_grid_place(v.get("通り芯の区間") or v.get("通り")),
+                target=row.get("対象"), scope=(v.get("棟"), v.get("図"), v.get("床の階"), v.get("柱の階")),
+                section=v.get("断面の記録"), span_tags=span_tags,
+                beam_line=row.get("対象") == "梁のスパン" and (
+                    bool(v.get("同定した線の対")) or bool(v.get("線の照合済み")) or row.get("状態") == "確定"),
                 origin=v.get("元の部材") or v.get("部材"), refs=refs, questions=qids,
                 reads=_readings({**row, "値": v}), handling=_handling(v), reason=v.get("理由") or row.get("理由"),
                 state=row.get("状態"), stage=row.get("段"), source_ids=v.get("積算入力の根拠") or {})
@@ -440,6 +503,8 @@ class Members:
     def __init__(self):
         self.data = {}
         self.marks = {}
+        self.spans = set()
+        self.supports = set()
         self.shapes = {}
         self.parents = {}
         self.heights = defaultdict(list)
@@ -450,10 +515,18 @@ class Members:
             return
         if raw.get("対象") in SKIP_TARGETS or not isinstance(raw.get("値"), dict):
             return
+        if stage == "S4" and field != "符号" and raw.get("対象") != "梁のスパン":
+            return
         r = _record(raw)
         number = r["id"]
         self.data[number] = r
-        if stage == "S4":
+        if stage == "S5" and raw.get("対象") == "交点の支え":
+            self.supports.add(number)
+            if field == "records":
+                return
+        if stage == "S4" and field != "符号":
+            self.spans.add(number)
+        elif stage == "S4":
             self.marks[number] = r
         elif stage in ("S5", "S6"):
             self.shapes[number] = field
@@ -489,10 +562,50 @@ class Members:
                 yield item
                 pending.extend(reversed(self.parents.get(item, ())))
 
+    def _crossings_by_mark(self):
+        # S5 が輪郭内の札を取ったのと同じ紙面上の範囲で、同じ符号の一枚に限って結ぶ。
+        marks = defaultdict(list)
+        for number in self.marks:
+            mark = self.data[number]
+            loc = mark["loc"]
+            if loc["頁"] and loc["bbox_紙pt"] and mark["symbol"] and mark["scope"][1]:
+                marks[loc["頁"], mark["scope"], mark["symbol"]].append(mark)
+        crossings = defaultdict(set)
+        for number in self.supports.intersection(self.data):
+            support = self.data[number]
+            grid = support["grid"] or {}
+            if support["target"] != "交点の支え" or "交点" not in grid:
+                continue
+            loc = support["loc"]
+            if not loc["bbox_紙pt"] or not loc["頁"]:
+                continue
+            left, top, right, bottom = loc["bbox_紙pt"]
+            labels = _refs(support["tag"])
+            if len(labels) != 1:
+                continue
+            matches = []
+            for mark in marks[loc["頁"], support["scope"], labels[0]]:
+                # 同じ図でも、柱札の階識別子は柱の階、未分類の輪郭は床の階になる。
+                if (not any(mark["scope"][2:]) and mark["floor"] and support["floor"]
+                        and mark["floor"] != support["floor"]):
+                    continue
+                x, y, u, v = mark["loc"]["bbox_紙pt"]
+                if left <= (x + u) / 2 <= right and top <= (y + v) / 2 <= bottom:
+                    matches.append(mark["id"])
+            if len(matches) == 1:
+                crossings[matches[0]].add(tuple(grid["交点"]))
+        return {n: {"交点": list(next(iter(points)))} for n, points in crossings.items() if len(points) == 1}
+
     def project(self):
         rows, linked, asking = [], defaultdict(set), defaultdict(set)
         discarded, origin_counts = Counter(), Counter()
         areas = {"仮": Decimal(0), "確定": Decimal(0)}
+        crossings = self._crossings_by_mark()
+        spans = {n: self.data[n] for n in self.spans if n in self.data and self.data[n]["beam_line"]}
+        spans_by_mark = defaultdict(set)
+        for n, span in spans.items():
+            for tag in span["span_tags"]:
+                spans_by_mark[tag].add(n)
         covered = set()
         for member in [*self.quantities, *reversed(self.shapes), *self.marks]:
             if member in covered:
@@ -521,6 +634,21 @@ class Members:
             if category not in KINDS:
                 category = "種類が未確認"
             loc = next((r["loc"] for r in history if r["loc"]["bbox_紙pt"]), history[0]["loc"])
+            grid = first("grid") or next((crossings[n] for n in sources if n in crossings), None)
+            if category in ("基礎梁", "大梁", "小梁") or self.shapes.get(member) == "梁":
+                # 5-4 の最初の依存は元の梁。後続の支え・数量の依存は別部材も含む。
+                related = {n for r in history if self.shapes.get(r["id"]) == "梁"
+                           for n in (_refs(r["origin"]) +
+                                     (r["refs"][:1] if r["target"] == "梁端と支えの照合" else []))
+                           if n in spans and spans[n]["symbol"] in (None, symbol)}
+                if not related:
+                    related = {n for mark in sources for n in spans_by_mark.get(mark, ())
+                               if spans[n]["symbol"] in (None, symbol)}
+                if len(related) == 1:
+                    span = spans[next(iter(related))]
+                    if span["loc"]["頁"] and span["loc"]["bbox_紙pt"]:
+                        loc = span["loc"]
+                    grid = span["grid"] or grid
             state = quantity["state"] if quantity and quantity["state"] in STATES else "不明"
             reasons = []
             if quantity and state == "確定":
@@ -542,14 +670,13 @@ class Members:
                 extra.extend(_refs(r["section"]))
                 extra.extend(self.heights.get(r["id"], ()))
                 extra.extend(_refs(list(r["source_ids"].values())))
-            readings = {}
+            readings = []
             handling = []
             for r in [*reversed(history), *(self.data[n] for n in dict.fromkeys(extra) if n in self.data)]:
                 linked[r["id"]].add(number)
                 for qid in r["questions"]:
                     asking[qid].add(number)
-                for value in r["reads"].values():
-                    readings[(value["名前"], value["記録の番号"])] = value
+                readings.extend(r["reads"].values())
                 for treatment in r["handling"]:
                     if type(treatment["既定"]) is bool:
                         if treatment not in handling:
@@ -563,8 +690,9 @@ class Members:
                     if item and not item["式"]:
                         reasons.append(f"{name}は{item['値']}{item['単位']}。数字を入れた式の記録がない")
                         formula[name] = None
+            grouped_readings = _group_readings(readings, reasons, self.marks)
             row = {"番号": number, "区分": category, "符号": symbol, "階": first("floor"),
-                   "場所": {**loc, "通り芯の区間": first("grid")}, "読んだ値": list(readings.values()),
+                   "場所": {**loc, "通り芯の区間": grid}, "読んだ値": grouped_readings,
                    "拾い方": handling, "数式": formula, "状態": state,
                    "決まらない理由": list(dict.fromkeys(reasons)), "先に答える問い": []}
             rows.append(row)
@@ -791,7 +919,9 @@ class Questions:
                 "理由": q.get("理由") or "", "入力の型": q.get("入力の型") or q.get("打ち込む型"),
                 "候補": q.get("候補") or [], "見せる図": _crop(q), "状態": q.get("状態"),
                 "答え": q.get("答え"), "対象": sorted(targets), "更新先": sorted(updates)}
-        self.db.execute("INSERT OR REPLACE INTO question VALUES(?,?,?,?)",
+        # 後段の複製で内容を更新しても、最初の記録順（rowid）は変えない。
+        self.db.execute("""INSERT INTO question VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                           stage=excluded.stage, body=excluded.body, weight=excluded.weight""",
                         (number, STAGES.index(origin), _json(body), int(not shared)))
         self.db.executemany("INSERT OR REPLACE INTO alias VALUES(?,?,1)",
                             ((i, number) for i in ids if i != number))
@@ -809,7 +939,7 @@ class Questions:
             return found
 
         # 行に直結する問いが待ちのときは、一覧に出る先祖まで番号をたどって案内する。
-        self.db.execute("CREATE TEMP TABLE visible(id TEXT PRIMARY KEY, body TEXT)")
+        self.db.execute("CREATE TEMP TABLE visible(id TEXT PRIMARY KEY, body TEXT, required INTEGER DEFAULT 0)")
         ready_ids, waits = {}, {}
         row_questions = defaultdict(set)
 
@@ -823,7 +953,7 @@ class Questions:
             answer = self.db.execute("SELECT value FROM answer WHERE id=?", (number,)).fetchone()
             if answer:
                 display["答え"] = json.loads(answer[0])
-            self.db.execute("INSERT INTO visible VALUES(?,?)", (number, _json(display)))
+            self.db.execute("INSERT INTO visible(id,body) VALUES(?,?)", (number, _json(display)))
 
         query = """SELECT q.id, body, weight FROM question q LEFT JOIN alias a ON a.id=q.id
                    WHERE a.id IS NULL ORDER BY stage, q.id"""
@@ -872,6 +1002,7 @@ class Questions:
                 else:
                     visible.append(item)
                     counts["ready"][stage] += 1
+                    counts["texts"][stage, item["問いの文"]] += 1
                     if kind == "unknown":
                         counts["unknown"][stage] += 1
             if whole_group and len(visible) == len(units):
@@ -881,6 +1012,17 @@ class Questions:
                     keep(item, affected(item), (item["番号"],))
                 if not is_item and not visible:
                     waits[number] = set().union(*(waits.get(item["番号"], ()) for item in units))
+
+        # 問い本体も置換先も記録されていない番号は、行からたどれるリンクにできない。
+        for qid, row_ids in asking.items():
+            if qid in ready_ids or qid in closed:
+                continue
+            known = self.db.execute("""SELECT 1 FROM question WHERE id=? UNION ALL
+                                       SELECT 1 FROM alias WHERE id=? UNION ALL
+                                       SELECT 1 FROM answer WHERE id=? LIMIT 1""", (qid, qid, qid)).fetchone()
+            if not known:
+                for rid in row_ids:
+                    by_number[rid]["決まらない理由"].append(f"先に答える問い {qid} の記録が見つからない")
 
         affected_rows = defaultdict(list)
         for rid, initial in row_questions.items():
@@ -898,8 +1040,15 @@ class Questions:
             by_number[rid]["先に答える問い"] = sorted(available)
             for ident in available:
                 affected_rows[ident].append(rid)
-        for number, raw in self.db.execute("SELECT id,body FROM visible ORDER BY rowid"):
-            yield json.loads(raw) | {"答えると決まる行": sorted(affected_rows[number])}
+        self.db.executemany("UPDATE visible SET required=1 WHERE id=?", ((i,) for i in affected_rows))
+        display_order = """SELECT v.id,v.body,v.required FROM visible v JOIN question q ON q.id=v.id
+                           ORDER BY v.required DESC,q.stage,q.rowid"""
+        for number, raw, required in self.db.execute(display_order):
+            item = json.loads(raw)
+            key = item["段"], item["問いの文"]
+            if required or counts["listed"][key] < MAX_PER_QUESTION_TEXT:
+                counts["listed"][key] += 1
+                yield item | {"答えると決まる行": sorted(affected_rows.get(number, ()))}
 
 
 def _load(source, members, questions, graph):
@@ -907,7 +1056,7 @@ def _load(source, members, questions, graph):
     if missing:
         raise ValueError("段の記録本体が不足しています（" + "、".join(missing) + "）。測定表から行と問いを復元できません")
     progress, fingerprints = [], set()
-    parts = {"S3": {"records"}, "S4": {"符号"}, "S5": MEMBERS, "S6": MEMBERS,
+    parts = {"S3": {"records"}, "S4": {"符号", "スパン", "形の観測用スパン"}, "S5": MEMBERS, "S6": MEMBERS,
              "S7": HEIGHTS, "S10": {"値の記録", "除いた記録"}, "S11": {"数量"}}
     for stage in STAGES:
         path = source / f"{stage}.json"
@@ -939,7 +1088,8 @@ def _load(source, members, questions, graph):
                 questions.db.execute("INSERT OR IGNORE INTO closed VALUES(?)", (value,))
             else:
                 graph.add(value)
-                if key in parts.get(stage, ()):
+                if (key in parts.get(stage, ()) or key == "records" and
+                        ((stage, value.get("対象")) in (("S4", "梁のスパン"), ("S5", "交点の支え")))):
                     members.add(stage, key, value)
         if metric is None and (measured := source / f"{stage}-測定.json").is_file():
             metric = dict(stage_fields(measured, set(), {"段", "門", "決まった", "全部"}))
@@ -973,10 +1123,10 @@ def make_view(source: Path, destination: Path, revision: str):
             fingerprint, progress = _load(source, members, questions, graph)
             rows, linked, asking, discards, by_stage, areas = members.project()
             question_counts = Counter()
-            stats = {k: Counter() for k in ("ready", "waiting", "unknown", "reasons", "blockers")}
+            stats = {k: Counter() for k in ("ready", "waiting", "unknown", "reasons", "blockers", "texts", "listed")}
             stats.update(open=0, before=0)
             total = 0
-            # 大量の問いがある失敗例も、JSON 全体をメモリに載せず全件を残す。
+            # 行が指す問いは上限を超えてもすべて出力し、そのほかは文ごとの件数で残す。
             body = folder / "questions.jsonl"
             with body.open("wb") as spool:
                 for q in questions.resolved(graph, linked, asking, rows, stats):
@@ -993,6 +1143,9 @@ def make_view(source: Path, destination: Path, revision: str):
                   "人に聞く物ではない候補": stats["reasons"].total(),
                   "判定できなかった問い": stats["unknown"].total(),
                   "今答えられる段ごとの件数": dict(stats["ready"]),
+                  "問いの文ごとの件数": [
+                      {"段": stage, "問いの文": wording, "件数": count, "一覧に入れた件数": stats["listed"][stage, wording]}
+                      for (stage, wording), count in stats["texts"].most_common()],
                   "答え待ちの段ごとの件数": dict(stats["waiting"]),
                   "待っている上流の問いの番号ごとの上位": dict(sorted(
                       stats["blockers"].items(), key=lambda pair: (-pair[1], pair[0]))[:10]),
