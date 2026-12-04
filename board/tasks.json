@@ -5822,10 +5822,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "done",
    "added": "2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」",
    "queue_file": "38-T-V2-DBTEST.md",
-   "assigned_at": "2026-12-04 11:38:04"
+   "assigned_at": "2026-12-04 11:38:04",
+   "done_at": "2026-12-04 11:48:04",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-DBTEST.md／枝 feat/wall-bands の先端 5bbfb4078"
   },
   {
    "id": "T-V2-VIEW1",
@@ -5936,8 +5938,10 @@
    "conditions": [
     1
    ],
-   "status": "ready",
-   "added": "2026-12-04 10:5x 司令塔（指示文を作る担当の Claude）。翔さん「イエローハットが通れば、システムとしては完成してます。」「今日の 15 時頃までには社長に見せられる様にしたい」"
+   "status": "assigned",
+   "added": "2026-12-04 10:5x 司令塔（指示文を作る担当の Claude）。翔さん「イエローハットが通れば、システムとしては完成してます。」「今日の 15 時頃までには社長に見せられる様にしたい」",
+   "queue_file": "39-T-V2-TAGSUP.md",
+   "assigned_at": "2026-12-04 11:48:05"
   },
   {
    "id": "T-V2-TAGPART",
