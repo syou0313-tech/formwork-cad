@@ -72,3 +72,23 @@ def test_shared_answer_keeps_individual_ready_count(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert view["数"]["問いの文ごとの件数"] == [
         {"段": "S3", "問いの文": "断面を確認してください", "件数": 2, "一覧に入れた件数": 1}]
+
+
+def test_review_group_uses_the_recorded_item_for_each_member(tmp_path):
+    saved = stages()
+    parent = "Q-S4-review-items"
+    items = [dict(human_question(f"Q-item-{i}", "確認"), 段="S4") for i in range(2)]
+    marks = [record(f"S4-mark-{i}", "伏図の符号と位置", {"符号": f"G{i}", "種類": "大梁"},
+                    question=parent) for i in range(3)]
+    marks[0]["項目の問いの番号"] = items[0]["番号"]
+    marks[0]["値"]["先に確かめる問い"] = [parent]
+    items[1]["対象の記録"] = [marks[1]["番号"]]
+    saved[4].update(符号=marks, records=marks, questions=[{"番号": parent, "項目": items}])
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    first, second, unresolved = view["行"]
+    assert first["先に答える問い"] == [items[0]["番号"]]
+    assert second["先に答える問い"] == [items[1]["番号"]]
+    assert all(parent not in reason for row in (first, second) for reason in row["決まらない理由"])
+    assert unresolved["先に答える問い"] == []
+    assert any(parent in reason and "項目" in reason for reason in unresolved["決まらない理由"])

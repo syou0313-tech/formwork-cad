@@ -483,7 +483,7 @@ def _record(row):
     v = v if isinstance(v, dict) else {}
     kind = v.get("種類")
     refs = _refs(row.get("頼った値"))
-    qids = _refs(row.get("問いの番号")) + _refs(v.get("先に確かめる問い"))
+    qids = _refs(row.get("項目の問いの番号") or row.get("問いの番号")) + _refs(v.get("先に確かめる問い"))
     shape = any(v.get(k) for k in ("外周_mm", "断面_mm", "平面寸法_mm", "線の端_mm", "壁芯_mm", "単位変換"))
     span_tags = _refs(v.get("符号の札"))
     if v.get("同定した線の対") and v.get("決めた道") == "符号の札":
@@ -877,6 +877,7 @@ class Questions:
         db.executescript("""
             CREATE TABLE question(id TEXT PRIMARY KEY, stage INTEGER, body TEXT, weight INTEGER);
             CREATE TABLE alias(id TEXT PRIMARY KEY, parent TEXT, same_scope INTEGER);
+            CREATE TABLE bundle_item(parent TEXT, item TEXT, PRIMARY KEY(parent,item)) WITHOUT ROWID;
             CREATE TABLE closed(id TEXT PRIMARY KEY);
             CREATE TABLE answer(id TEXT PRIMARY KEY, value TEXT);
         """)
@@ -888,6 +889,7 @@ class Questions:
         shared = stage == "S10" and q.get("質問の記録") and number.startswith("Q-S10-group-")
         if children and not shared:
             for child in children:
+                self.db.execute("INSERT OR IGNORE INTO bundle_item VALUES(?,?)", (number, child["番号"]))
                 self.add(stage, child)
             return
         origin = q.get("段") if q.get("段") in STAGES else stage
@@ -1016,6 +1018,19 @@ class Questions:
         # 問い本体も置換先も記録されていない番号は、行からたどれるリンクにできない。
         for qid, row_ids in asking.items():
             if qid in ready_ids or qid in closed:
+                continue
+            # 個別に答える束の番号は回答先ではない。札や問いの対象から子に結べた行だけを案内する。
+            items = {i for i, in self.db.execute("""
+                WITH RECURSIVE children(id) AS (
+                    SELECT item FROM bundle_item WHERE parent=?
+                    UNION SELECT item FROM bundle_item JOIN children ON parent=id
+                ) SELECT id FROM children""", (qid,))}
+            if items:
+                identified = {rid for i in items for rid in asking.get(i, ())}
+                item_links = items | {ready_ids[i] for i in items if i in ready_ids}
+                for rid in row_ids - identified:
+                    if not item_links.intersection(row_questions[rid]):
+                        by_number[rid]["決まらない理由"].append(f"問い {qid} のうち、この行に対応する項目を特定できない")
                 continue
             known = self.db.execute("""SELECT 1 FROM question WHERE id=? UNION ALL
                                        SELECT 1 FROM alias WHERE id=? UNION ALL
