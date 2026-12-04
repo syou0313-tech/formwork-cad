@@ -1,6 +1,6 @@
 # 作業の板（自動・dispatch.py が 5 分おきに書く）
 
-最終確認: 2026-12-04 11:40:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: empty
+最終確認: 2026-12-04 11:45:03　幹: 動いている（PAUSED/STOP）・formwork-ahead1: empty・formwork-audit: empty・formwork-guard: empty・formwork-sol: running・formwork-test-speed: empty・formwork-v2prep: running
 
 ## 完成の条件ごとの作業
 
@@ -36,7 +36,7 @@
 | T-V2-E2E2 | P0 | formwork-v2prep | done | 通し役: つなぐ部品と通しの道具を S8 まで広げて 2 棟を流す（代役の AI） | T-V2-E2E1, T-V2-S8 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-E2E2.md／枝 codex/v2-prep の先端 3 |
 | T-V2-E2E3 | P0 | formwork-v2prep | deferred | 通し役: つなぐ部品と通しの道具を S11（帳票まで） まで広げて 2 棟を流す（代役の AI） | T-V2-E2E2, T-V2-P11, T-V2-S11 | ― |  |
 | T-V2-REAL1 | P0 | formwork-ahead1 | done | 柱 1 本を実際の AI で、図面の受付から帳票の 1 行まで流す（翔さんの承認済み・合計 5 米ドルまで・イエローハットの基礎伏図 1 頁） | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-REAL1.md／枝 codex/ahead1 の先端 6 |
-| T-V2-VIEW1 | P0 | formwork-v2prep | assigned | 通し役: 通しの出力（S0〜S11 の記録）から「表示用のまとめ」（1 棟で 1 つ・2 MB 以下・行と問いと数）を作る道具を、新しいファイルで作る | ― | ― |  |
+| T-V2-VIEW1 | P0 | formwork-v2prep | running | 通し役: 通しの出力（S0〜S11 の記録）から「表示用のまとめ」（1 棟で 1 つ・2 MB 以下・行と問いと数）を作る道具を、新しいファイルで作る | ― | ― |  |
 | T-V2-VIEW3 | P0 | formwork-v2prep | assigned | 通し役: 表示用のまとめで、問いを「今答えられる問い」「上流の答え待ちの問い」「人に聞く物ではない候補」に分けて数え、今答えられる問いだけを一覧に出す（87,556 件を黙って捨てずに、人が答えられる数にする） | ― | ― |  |
 | T-V2-PRE1 | P0 | formwork-ahead1 | done | 下調べ（読むのと新しい試験だけ）: 伏図の頁が全部「割りすぎ」になり、根拠がそろっている縮尺まで保留になる原因と、直しの案 | ― | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE1.md／枝 codex/ahead1 の先端 53 |
 | T-V2-PRE3 | P0 | formwork-ahead1 | done | 下調べ（読むのと新しい試験だけ）: 支えと部材の形の段で、決まらない原因と人への問いが増える原因、直しの案 | T-V2-PRE1 | ― | 報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-PRE3.md／枝 codex/ahead1 の先端 01 |
