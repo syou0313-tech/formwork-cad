@@ -312,3 +312,6 @@ commit 6617b9208 は枝 codex/ahead1 にあり・既にあるファイルの変�
 2026-12-04 10:01:03 ASSIGN T-V2-Q7SHOW → formwork-sol（37-T-V2-Q7SHOW.md）優先 P0
 2026-12-04 10:28:02 ASSIGN T-V2-VIEW2 → formwork-ahead1（26-T-V2-VIEW2.md）優先 P0
 2026-12-04 10:28:02 ASSIGN T-V2-VIEW1 → formwork-v2prep（22-T-V2-VIEW1.md）優先 P0
+2026-12-04 11:38:04 DONE T-V2-Q7SHOW（formwork-sol）報告 /home/syou/reports/autorun/formwork-cad/lanes/sol/T-V2-Q7SHOW.md／枝 feat/wall-bands の先端 50212d6ee／check 合格: bash ~/.claude/autorun/board/checks.sh trunkv2 T-V2-Q7SHOW → T-V2-Q7SHOW は済: commit・測定・門＝進める・設計書 v2.66・最後の直し の手 0 個・前の監査の指摘への答えが全部そろっている
+2026-12-04 11:38:04 ASSIGN T-V2-DBTEST → formwork-sol（38-T-V2-DBTEST.md）優先 P0
+2026-12-04 11:39:03 DONE T-V2-TAGPART（formwork-ahead1）報告 /home/syou/reports/autorun/formwork-cad/lanes/ahead1/T-V2-TAGPART.md／枝 codex/ahead1 の先端 c69b95108
