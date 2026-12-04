@@ -193,3 +193,44 @@ def test_beam_reaching_nested_pedestals_is_measured_at_their_faces():
     actual = result["梁"][0]["値"]
     assert actual["内法の長さ_mm"] is None
     assert "q-mark-FP1" in actual["先に確かめる問い"]
+
+
+def identified_only(args, source):
+    """第4段の同定した線の対だけがある梁。札は符号の行にあり、梁の行は札の位置を持たない。"""
+    mark = args[4]["符号"][0]
+    value = {k: v for k, v in source["値"].items() if k not in ("線の端_mm", "線の対", "支えの記録")}
+    args[4]["スパン"] = [{**source, "状態": "仮", "番号": "identified-span", "値": {
+        **value, "符号の札": mark["番号"], "決めた道": "符号の札", "線の照合済み": False,
+        "通り芯の区間": None, "内法の長さ_mm": None}}]
+    mark["値"]["同定した線の対"] = {"元の対の記録": ["x"]}
+    return mark
+
+
+def test_identified_pair_only_beam_is_resolved_by_its_tag_when_both_ends_are_confirmed_supports():
+    args, source = pending_mark()
+    mark = identified_only(args, source)
+    beam, = s5_stage.run_stage(*args)["梁"]
+    assert beam["値"]["内法の長さ_mm"] == 3600 and beam["値"]["線の照合済み"] is True
+    assert beam["値"]["符号の札"] == mark["番号"] and "同定した線の対" not in beam["値"]
+
+
+def test_identified_pair_only_beam_stays_pending_when_one_end_has_no_confirmed_support():
+    args, source = pending_mark()
+    identified_only(args, source)
+    args[3]["照合"][1]["値"]["断面"] = None
+    beam, = s5_stage.run_stage(*args)["梁"]
+    assert beam["値"]["内法の長さ_mm"] is None and beam["値"]["線の照合済み"] is False
+
+
+def test_identified_pair_only_beams_with_two_tags_claiming_one_pair_stay_pending():
+    from copy import deepcopy
+    args, source = pending_mark()
+    mark = identified_only(args, source)
+    other = deepcopy(mark)
+    other["番号"] = "other-mark"
+    other["値"]["位置_mm"] = [3200, 2500]
+    args[4]["符号"].append(other)
+    args[4]["スパン"].append({**deepcopy(args[4]["スパン"][0]), "番号": "other-span"})
+    args[4]["スパン"][1]["値"]["符号の札"] = "other-mark"
+    rows = s5_stage.run_stage(*args)["梁"]
+    assert len(rows) == 2 and all(r["値"]["内法の長さ_mm"] is None for r in rows)

@@ -1860,10 +1860,14 @@ def run_stage(
         elsewhere = geometry.nearby_index([row for scope, rows in supports_by_scope.items()
                                            if scope != key and scope[0] == key[0] for row in rows])
         pedestals = s5_tag_beams.grid_pedestals(pads_by_scope[key])
-        resolved = (s5_tag_beams.supported_marks(jobs[key], beams, supports_by_scope[key], sections, reserved[key])
+        unverified = s5_tag_beams.unverified_tag_rows(beams, symbol_result.get("符号", ()))
+        resolved = (s5_tag_beams.supported_marks(jobs[key], beams, supports_by_scope[key], sections, reserved[key],
+                                                 tags=list(unverified.values()))
                     if not upstream and key in jobs else {})
         for beam in beams:
-            source = {**beam, "状態": "仮"} if upstream else resolved.get(beam["番号"], beam)
+            tag = unverified.get(beam["番号"])
+            source = ({**beam, "状態": "仮"} if upstream
+                      else resolved.get(beam["番号"]) or (resolved.get(tag["番号"]) if tag else None) or beam)
             row, q = _join_beam(source, indices[key], jobs, answers, outside=outside,
                                 elsewhere=elsewhere, incomplete=incomplete, reach=grid_reach_mm, unresolved=unresolved, pedestals=pedestals)
             beam_rows.append(row)

@@ -125,13 +125,30 @@ def _supported_pair(rails, index, tagged, source_strokes):
     return ids
 
 
-def supported_marks(job, beams, supports, sections, reserved=()):
+def unverified_tag_rows(beams, symbol_rows):
+    """第4段で同定した線の対だけがあり通り芯の区間で照合できていない梁の札を、梁の番号で返す。
+
+    その梁は札の位置・向き・断面の記録を持たず、梁の札の道に入れなかった。
+    同定した線の対は内法の根拠にしないので、札の行から外して渡す。"""
+    by_number = {r["番号"]: r for r in symbol_rows}
+    found = {}
+    for beam in beams:
+        v = beam["値"]
+        tag = by_number.get(v.get("符号の札"))
+        if (tag and beam["状態"] != "確定" and beam.get("出どころ") != "人" and v.get("決めた道") != "人"
+                and not v.get("線の照合済み") and not v.get("通り芯の区間") and not v.get("線の端_mm")):
+            found[beam["番号"]] = {**tag, "値": {k: x for k, x in tag["値"].items() if k != "同定した線の対"}}
+    return found
+
+
+def supported_marks(job, beams, supports, sections, reserved=(), tags=()):
     """断面・方向・符号位置と両端がそろう一組だけ。競合する札は保留する。"""
     if not any(r["値"].get("四辺の原線") for r in supports):
         return {}
     sections = {r["番号"]: r for r in sections if r["状態"] == "確定"}
     marks = []
-    for row in beams:
+    present = {b["番号"] for b in beams}
+    for row in [*beams, *(t for t in tags if t["番号"] not in present)]:
         v = row["値"]
         section = sections.get(v.get("断面の記録"))
         if (row.get("対象") == "伏図の符号と位置" and row["状態"] != "確定"
