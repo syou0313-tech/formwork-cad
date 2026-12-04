@@ -6011,10 +6011,12 @@
    "conditions": [
     2
    ],
-   "status": "assigned",
+   "status": "done",
    "queue_file": "23-T-V2-VIEW3.md",
    "assigned_at": "2026-12-04 11:40（司令塔が手で置いた）",
-   "added": "2026-12-04 11:40 司令塔（指示文を作る担当の Claude）。翔さん「並行出来る物は並行して作成して下さい。」「ミスが無い様に現状を把握しつつ指示して下さい。」"
+   "added": "2026-12-04 11:40 司令塔（指示文を作る担当の Claude）。翔さん「並行出来る物は並行して作成して下さい。」「ミスが無い様に現状を把握しつつ指示して下さい。」",
+   "done_at": "2026-12-04 12:14:05",
+   "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-VIEW3.md／枝 codex/v2-prep の先端 d9bf2790f／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-VIEW3 → commit d9bf2790f は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 1615 passed, 1 warning in 51.84s"
   },
   {
    "id": "T-V2-VIEW4",
