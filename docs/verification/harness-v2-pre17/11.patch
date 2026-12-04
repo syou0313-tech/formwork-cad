@@ -1,0 +1,66 @@
+diff --git a/backend/src/services/harness_v2/provider.py b/backend/src/services/harness_v2/provider.py
+index e38278534d3869233b45514d3a3cee3a0374f4eb..c1d88ec099152984d087277f167f9c9ade363ed7 100644
+--- a/backend/src/services/harness_v2/provider.py
++++ b/backend/src/services/harness_v2/provider.py
+@@ -4,6 +4,7 @@ import asyncio
+ import base64
+ import io
+ import json
++import re
+ import time
+ from datetime import datetime, timezone
+ from typing import Any
+@@ -21,6 +22,15 @@ from src.services.anthropic_service import (
+ from .question_payload import fits, normalize_list_answer
+
+
++def _unique_object(pairs):
++    result = {}
++    for key, value in pairs:
++        if key in result:
++            raise ValueError("同じ欄が応答に複数あります")
++        result[key] = value
++    return result
++
++
+ class HarnessAnthropicService(AnthropicService):
+     """送信のスキーマを維持し、受信時だけ旧形式を含めて扱う。"""
+
+@@ -192,9 +202,10 @@ class HarnessAnthropicService(AnthropicService):
+                         return await finish(failure("E_AI_BLOCKED"))
+                     raw = "".join(chunks)
+                     text = raw.strip()
+-                    if text.startswith("```") and "\n" in text:
+-                        text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+-                    parsed = normalize_list_answer(question_type, json.loads(text))
++                    fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", text, re.DOTALL)
++                    if fenced:
++                        text = fenced[1]
++                    parsed = normalize_list_answer(question_type, json.loads(text, object_pairs_hook=_unique_object))
+                     if not isinstance(parsed, (dict, list)):
+                         return await finish(failure("E_AI_PARSE"))
+                     if normalized_schema and not fits(parsed, normalized_schema):
+diff --git a/backend/tests/test_harness_v2_pre11_ports.py b/backend/tests/test_harness_v2_pre11_ports.py
+index 7a17d3b0fa44c734967efe452aaf110d11c83277..1446042a48d27064cd9f43752f71cf64345c8a0b 100644
+--- a/backend/tests/test_harness_v2_pre11_ports.py
++++ b/backend/tests/test_harness_v2_pre11_ports.py
+@@ -405,6 +405,9 @@ def test_provider_accepts_legacy_empty_list_in_one_send(fake_http, send, stage,
+     pytest.param("{broken", id="broken-json"),
+     pytest.param("{}", id="missing-required"),
+     pytest.param('{"ありえない": [], "余分": true}', id="extra-field"),
++    pytest.param('{"ありえない": false, "ありえない": []}', id="duplicate-field"),
++    pytest.param('```json\n{"ありえない": []}', id="unclosed-code-fence"),
++    pytest.param('```json\n{"ありえない": []}\n```\n余分', id="text-after-code-fence"),
+ ])
+ def test_provider_rejects_invalid_answers_after_two_sends(fake_http, send, raw):
+     fake_http.replies.extend(stream_reply(raw) for _ in range(2))
+@@ -419,6 +422,9 @@ def test_provider_rejects_invalid_answers_after_two_sends(fake_http, send, raw):
+     pytest.param("{broken", id="broken-json"),
+     pytest.param("{}", id="missing-required"),
+     pytest.param('{"ありえない": [], "余分": true}', id="extra-field"),
++    pytest.param('{"ありえない": false, "ありえない": []}', id="duplicate-field"),
++    pytest.param('```json\n{"ありえない": []}', id="unclosed-code-fence"),
++    pytest.param('```json\n{"ありえない": []}\n```\n余分', id="text-after-code-fence"),
+ ])
+ def test_provider_keeps_raw_text_for_each_rejected_answer(fake_http, send, raw):
+     fake_http.replies.extend(stream_reply(raw) for _ in range(2))

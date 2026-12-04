@@ -1,0 +1,280 @@
+diff --git a/backend/src/services/harness_v2/pipeline.py b/backend/src/services/harness_v2/pipeline.py
+index 9ac6856ef52cc71ce3e9f63f6d6f1f146c166c22..84a9c53118bcf6803cacf0e2a0cd4e5f4ed70d84 100644
+--- a/backend/src/services/harness_v2/pipeline.py
++++ b/backend/src/services/harness_v2/pipeline.py
+@@ -211,11 +211,18 @@ def _replacement_intake(result, pdf, content, answers, ai, out):
+
+     for q in list(result["questions"]):
+         supplied = answers.get(q["番号"], {})
+-        filename = supplied.get("差し替え") if isinstance(supplied, dict) else None
+-        if not filename or q.get("打ち込む型") != s0.REPLACE_INPUT or q["状態"] != "開いている":
++        if (not isinstance(supplied, dict) or "差し替え" not in supplied
++                or q.get("打ち込む型") != s0.REPLACE_INPUT
++                or q["状態"] != "開いている"):
+             continue
+-        candidate = Path(filename)
+         try:
++            filename = supplied["差し替え"]
++            who = supplied.get("答えた人", "人")
++            if not isinstance(filename, str) or not filename.strip():
++                raise ValueError("差し替えにはファイルの場所を文字で指定してください")
++            if not isinstance(who, str) or not who.strip():
++                raise ValueError("答えた人を文字で指定してください")
++            candidate = Path(filename)
+             new_content = candidate.read_bytes()
+             if s0.input_kind(candidate.name, new_content) != "pdf":
+                 raise ValueError("差し替えには線と文字を取り出せる PDF が必要です")
+@@ -247,12 +254,12 @@ def _replacement_intake(result, pdf, content, answers, ai, out):
+             working = {**result, "questions": [dict(row) for row in result["questions"]],
+                        "records": list(result["records"]),
+                        "truth": {**prior_truth, "pages": [dict(p) for p in prior_truth["pages"]]} if prior_truth else None}
+-            accepted = s0.answer_replacement(sources, working, q["番号"], (candidate.name, new_content))
++            accepted = s0.answer_replacement(sources, working, q["番号"], (candidate.name, new_content), who=who)
+             answer = accepted["answer"]
+             if answer["頁"] is None:
+                 content = new_content
+                 working["truth"] = new
+-                working["records"] += replacement["records"]
++                added_records = replacement["records"]
+                 working["questions"] += replacement["questions"]
+             else:
+                 writer = PdfWriter()
+@@ -266,19 +273,26 @@ def _replacement_intake(result, pdf, content, answers, ai, out):
+                     page["原図の頁"] = source["page"]
+                     page["原図の指紋"] = new["source_sha256"]
+                 working["truth"]["pages"].extend(shifted)
++                # 頁を追加しても、元の頁の問いの番号と部分計算の起点は引き継ぐ。
++                working["truth"].setdefault("読取の起点の指紋", prior_truth["source_sha256"])
+                 working["truth"]["source_sha256"] = hashlib.sha256(content).hexdigest()
+-                working["records"] += _shift_intake_pages(replacement["records"], offset)
++                added_records = _shift_intake_pages(replacement["records"], offset)
+                 working["questions"] += _shift_intake_pages(replacement["questions"], offset)
+             for page in working["truth"]["pages"]:
+                 page.setdefault("原図の頁", page["page"])
+                 page.setdefault("原図の指紋", answer["sha256"] if answer["頁"] is not None else new["source_sha256"])
+             refs = [f"S0-file-{value[:12]}" for value in (answer["sha256"], answer["差し替えの sha256"])]
+             if answer["頁"] is not None:
+-                refs.append(f"S0-{answer['sha256'][:12]}-p{answer['頁']}-kind")
++                old_page = next(page for page in prior_truth["pages"] if page["page"] == answer["頁"])
++                refs.append(s0.page_record_number(prior_truth, old_page, "kind"))
+             proof = s0.answer_record(f"{q['番号']}-replacement", q["対象"], answer, refs)
+             proof["値"].update({"原本の指紋": answer["sha256"], "差し替えの指紋": answer["差し替えの sha256"],
+                                 "頁": answer["頁"], "追加した頁": list(range(offset + 1, offset + len(new["pages"]) + 1))})
+-            working["records"].append(s0.complete_record(proof)[0])
++            kinds = {s0.page_record_number(new, page, "kind") for page in new["pages"]}
++            for row in added_records:
++                if row["番号"] in kinds:
++                    row["頼った値"] = list(dict.fromkeys([*row["頼った値"], proof["番号"]]))
++            working["records"].extend([*added_records, s0.complete_record(proof)[0]])
+             # ファイルを置き換えた場合は、旧ファイルの門を現行の問いから外す。
+             if answer["頁"] is None:
+                 old_gates = {item["番号"] for item in working["questions"] if item["種類"] == "門"
+@@ -563,7 +577,7 @@ def _execute(stage, truth, content, pdf, intake, before, ai, answers, previous_g
+     if stage == "S1":
+         return s1.run_pages(
+             truth.get("source") or pdf.name,
+-            truth["source_sha256"],
++            truth.get("読取の起点の指紋", truth["source_sha256"]),
+             s0.default_word_reader(content, len(truth["pages"])),
+             ai.sizes,
+             s0_truth=truth,
+@@ -1052,15 +1066,16 @@ def run_stage(
+         if stage in ("S2", "S3", "S4", "S5", "S6", "S7"):
+             ai.stage_parts = StageParts(
+                 (row for result in before.values() for row in result["records"]),
+-                hashlib.sha256(content).hexdigest(), stage, source_kind, read_json(parts_path) if parts_path.exists() else {}, submitted,
++                truth.get("読取の起点の指紋", truth["source_sha256"]), stage, source_kind,
++                read_json(parts_path) if parts_path.exists() else {}, submitted,
+             )
+         replacements = stage == "S0" and any(
+-            isinstance(value, dict) and value.get("差し替え") for value in submitted.values()
++            isinstance(value, dict) and "差し替え" in value for value in submitted.values()
+         )
+         if stage == "S1" and same_inputs and changes and changes <= floor_questions:
+             port = ai.for_stage(stage, previous_reviews={key: review_context(value) for key, value in before.items()})
+             result = s1.recalculate_floors(old, changes, submitted, sizes, truth.get("source") or pdf.name,
+-                                           truth["source_sha256"][:12], port)
++                                           truth.get("読取の起点の指紋", truth["source_sha256"])[:12], port)
+             # 履歴の照合には更新前の保存値を使う。
+             old = read_json(target)
+         elif replacements and old and not any(
+@@ -1078,7 +1093,7 @@ def run_stage(
+         if replacements:
+             result = _replacement_intake(result, pdf, content, submitted, ai, out)
+             additional = {number: answer for number, answer in submitted.items()
+-                          if isinstance(answer, dict) and not answer.get("差し替え")}
++                          if isinstance(answer, dict) and "差し替え" not in answer}
+             if additional and result["truth"]:
+                 effective = (out / result["受付した資料"]).read_bytes() if result.get("受付した資料") else content
+                 updated = _intake(result["truth"], effective, None, None, additional, received=result)
+diff --git a/backend/src/services/harness_v2/s0_intake.py b/backend/src/services/harness_v2/s0_intake.py
+index d51d6237ad25e6466d0abaa1fadace0a7156af65..be62a2192b90b66e66fb73e323da9d22419ca6e6 100644
+--- a/backend/src/services/harness_v2/s0_intake.py
++++ b/backend/src/services/harness_v2/s0_intake.py
+@@ -2790,7 +2790,10 @@ def answer_record(number: str, target: str, answer: dict[str, Any], depends: Ite
+                              page=page, bbox_pt=box, check="通った", depends=depends, question=answer["問い"])
+         record["手拾いの証明"] = dict(answer["手拾いの証明"])
+         return record
+-    return make_record(number, target, {"差し替え": answer["差し替え"], "sha256": answer.get("差し替えの sha256")}, "確定",
++    value = {"差し替え": answer["差し替え"], "sha256": answer.get("差し替えの sha256"),
++             "答えた人": answer.get("答えた人", "人"), "時刻": answer.get("時刻"),
++             "差し替え前": answer.get("差し替え前")}
++    return make_record(number, target, value, "確定",
+                        "人", ["D22", "D3"], f"差し替えのファイル「{answer['差し替え']}」が来た（問い {answer['問い']}）。"
+                        "受付（0-1）から通り直して読む", page=page, bbox_pt=box, check="通った", depends=depends,
+                        question=answer["問い"])
+@@ -2885,7 +2888,7 @@ def answer_hand_pick(result: dict[str, Any], question_number: str, out_dir: Path
+
+
+ def answer_replacement(inputs: list[tuple[str, bytes]], result: dict[str, Any], question_number: str,
+-                       replacement: tuple[str, bytes], out_dir: Path | None = None) -> dict[str, Any]:
++                       replacement: tuple[str, bytes], out_dir: Path | None = None, *, who: str = "人") -> dict[str, Any]:
+     """I5 の「ファイルを置く」（0-1 の ②・0-4・0-4b）: 差し替えのファイルを入力の一式に入れ、受付（0-1）を通り直す。
+     ファイルの問い（壊れた・JWW）はそのファイルと入れ替え、頁と画像の部分の問いは差し替えのファイルを足して元の頁に
+     「差し替えた」の印を付ける。差し替えのファイルも読めなければ問いを開いたまま ValueError。
+@@ -2905,7 +2908,8 @@ def answer_replacement(inputs: list[tuple[str, bytes]], result: dict[str, Any],
+         new_inputs = list(inputs) + [(new_name, new_content)]
+     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+     answer = _answer_base(q, now)
+-    answer.update({"答え": "差し替えた", "差し替え": new_name, "差し替えの sha256": new_entry["sha256"], "手拾いの証明": None})
++    answer.update({"答え": "差し替えた", "差し替え": new_name, "差し替えの sha256": new_entry["sha256"],
++                   "手拾いの証明": None, "答えた人": who, "差し替え前": dict(where)})
+     received = receive(new_inputs)
+     _settle_replace(result, q, answer, out_dir, now)
+     return {"answer": answer, "inputs": new_inputs, "received": received}
+diff --git a/backend/src/services/harness_v2/s6_stage.py b/backend/src/services/harness_v2/s6_stage.py
+index f1481b3fd54fb105767e198f0f6b360c3591a6cc..36740f0ddd02e6f4c863db41a7711f395d430092 100644
+--- a/backend/src/services/harness_v2/s6_stage.py
++++ b/backend/src/services/harness_v2/s6_stage.py
+@@ -1941,14 +1941,15 @@ def _read_joinery(raw_pages, page_roles, truth, *, reader=None):
+             is_table = any("建具表" in roles.norm(w["text"]) for w in raw.words)
+         if not is_table and not figures:
+             continue
++        raw_record = intake.page_record_number(truth, page, "raw")
+         for figure in figures or [{}]:
+             rows = details.joinery_table(raw, figure.get("bbox_pt"), reader=reader)
+             if not rows:
+                 pending.append({"頁": info.get("図番") or f"p{number}", "頁番号": number,
+                                 "bbox_紙pt": figure.get("bbox_pt") or (0, 0, *raw.size),
+-                                "頼った値": [f"S0-{truth['source_sha256'][:12]}-p{number}-raw"]})
++                                "頼った値": [raw_record]})
+             for row in rows:
+-                row["頼った値"] = [f"S0-{truth['source_sha256'][:12]}-p{number}-raw"]
++                row["頼った値"] = [raw_record]
+                 if row["記号"]:
+                     table.append(row)
+                 else:
+diff --git a/backend/tests/test_harness_v2_pre11_resume.py b/backend/tests/test_harness_v2_pre11_resume.py
+index b402f9cc69d5754d69a53a295d53f326ea5ab9a6..f37111ead5fb8a92f4bee21d730be3de5b6b34d5 100644
+--- a/backend/tests/test_harness_v2_pre11_resume.py
++++ b/backend/tests/test_harness_v2_pre11_resume.py
+@@ -123,7 +123,7 @@ def test_pipeline_accepts_scan_page_replacement_and_tracks_both_file_hashes(
+     monkeypatch.setattr(s0_intake, "receive", track_reception)
+     pipeline.run_stage(
+         "S0", original, None, out, transport=send,
+-        answers={question["番号"]: {"差し替え": str(replacement)}},
++        answers={question["番号"]: {"差し替え": str(replacement), "答えた人": "入力担当"}},
+     )
+     after = pipeline.read_json(out / "S0.json")
+     closed = next(q for q in after["questions"] if q["番号"] == question["番号"])
+@@ -134,6 +134,10 @@ def test_pipeline_accepts_scan_page_replacement_and_tracks_both_file_hashes(
+     assert {previous_hash, replacement_hash} <= received_hashes
+     records = [r for r in after["records"] if r.get("問いの番号") == question["番号"]]
+     assert any(previous_hash in wire_json(r) and replacement_hash in wire_json(r) for r in records)
++    proof = next(r for r in records if r["番号"].endswith("-replacement"))
++    assert closed["答え"]["答えた人"] == proof["値"]["答えた人"] == "入力担当"
++    assert closed["答え"]["時刻"] == proof["値"]["時刻"]
++    assert proof["値"]["差し替え前"] == question["差し替える物"]
+     truth = s0_intake.load_truth(out / after["受付の写し"])
+     assert next(p for p in truth["pages"] if p["page"] == 2)["unread"]["状態"] == "差し替えた"
+
+@@ -627,6 +631,89 @@ def test_replacement_pages_are_read_by_the_following_stage(tmp_path):
+     assert truth["pages"][2]["原図の指紋"] == hashlib.sha256(replacement.read_bytes()).hexdigest()
+
+
++def test_non_file_replacement_leaves_the_question_open(tmp_path):
++    source = tmp_path / "source.pdf"
++    source.write_bytes(_pdf(_plan_page, pages=2))
++    out = tmp_path / "out"
++    out.mkdir()
++    pipeline.run_stage("S0", source, None, out)
++    original = pipeline.read_json(out / "S0.json")
++    q = next(q for q in original["questions"] if q["種類"] == "画像だけの頁")
++    pipeline.run_stage("S0", source, None, out, answers={q["番号"]: {"差し替え": 42}})
++    saved = pipeline.read_json(out / "S0.json")
++    question = next(row for row in saved["questions"] if row["番号"] == q["番号"])
++    assert question["状態"] == "開いている" and question["受けなかった答え"]
++    assert saved["受付の写し"] == original["受付の写し"]
++
++
++def test_second_page_replacement_references_original_page_numbers(tmp_path):
++    source = tmp_path / "source.pdf"
++    first = tmp_path / "first.pdf"
++    second = tmp_path / "second.pdf"
++    source.write_bytes(_pdf(_plan_page, pages=2))
++
++    def first_replacement(pdf, page, size):
++        pdf.setTitle("first replacement")
++        _plan_page(pdf, page, size)
++
++    first.write_bytes(_pdf(first_replacement, pages=2))
++    second.write_bytes(_pdf(_plan_page))
++    out = tmp_path / "out"
++    out.mkdir()
++    pipeline.run_stage("S0", source, None, out)
++    for page, replacement in [(2, first), (4, second)]:
++        saved = pipeline.read_json(out / "S0.json")
++        question = next(q for q in saved["questions"] if q["種類"] == "画像だけの頁"
++                        and q["差し替える物"]["頁"] == page)
++        pipeline.run_stage("S0", source, None, out, answers={question["番号"]: {"差し替え": str(replacement)}})
++
++    saved = pipeline.read_json(out / "S0.json")
++    truth = s0_intake.load_truth(out / saved["受付の写し"])
++    records = {r["番号"]: r for r in saved["records"]}
++    proof = records[f"{question['番号']}-replacement"]
++    old = s0_intake.page_record_number(truth, truth["pages"][3], "kind")
++    new = s0_intake.page_record_number(truth, truth["pages"][4], "kind")
++    assert old in proof["頼った値"] and set(proof["頼った値"]) <= records.keys()
++    assert proof["番号"] in records[new]["頼った値"]
++
++
++def test_page_replacement_preserves_independent_foundation_figure(tmp_path, monkeypatch):
++    source = tmp_path / "source.pdf"
++    replacement = tmp_path / "revision.pdf"
++    source.write_bytes(_pdf(_plan_page, pages=2))
++    replacement.write_bytes(_pdf(_plan_page))
++    out = tmp_path / "out"
++    out.mkdir()
++    pipeline.run_stage("S0", source, None, out)
++    saved = pipeline.read_json(out / "S0.json")
++    question = next(q for q in saved["questions"] if q["種類"] == "画像だけの頁")
++
++    def words(_content, pages):
++        result = {1: block(name="2階伏図", number="A-10") + members()}
++        if pages == 3:
++            result[3] = block(name="5階伏図", number="A-30") + members()
++        return result
++
++    with monkeypatch.context() as scope:
++        scope.setattr(s0_intake, "default_word_reader", words)
++        pipeline.run_stage("S1", source, None, out)
++    pipeline.run_stage("S2", source, None, out)
++
++    measured = []
++    read = pipeline.s2._read_figure
++
++    def measure(figure, page, *args):
++        measured.append(page)
++        return read(figure, page, *args)
++
++    pipeline.run_stage("S0", source, None, out, answers={question["番号"]: {"差し替え": str(replacement)}})
++    monkeypatch.setattr(s0_intake, "default_word_reader", words)
++    monkeypatch.setattr(pipeline.s2, "_read_figure", measure)
++    pipeline.run_stage("S1", source, None, out)
++    pipeline.run_stage("S2", source, None, out)
++    assert measured and set(measured) == {"p3"}
++
++
+ def test_floor_answer_reuses_independent_foundation_figure_through_pipeline(tmp_path, monkeypatch):
+     source = tmp_path / "plan.pdf"
+     source.write_bytes(_pdf(lambda pdf, _page, size: _plan_page(pdf, 1, size), pages=2))

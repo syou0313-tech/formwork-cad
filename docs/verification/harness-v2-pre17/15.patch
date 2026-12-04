@@ -1,0 +1,138 @@
+diff --git a/backend/src/services/harness_v2/pipeline_ai.py b/backend/src/services/harness_v2/pipeline_ai.py
+index 7099f35a8752805d23c6581e0b32d2d0c919a1c3..50ab59e298fdc9ba7ef77494e090b5d2ce797938 100644
+--- a/backend/src/services/harness_v2/pipeline_ai.py
++++ b/backend/src/services/harness_v2/pipeline_ai.py
+@@ -694,6 +694,7 @@ class PipelineAI:
+         ask.checks_shape = ask.checks_floor_shape = True
+         ask.prefetch, ask.evidence, ask.verify = prefetch, evidence, verify
+         ask.parallel_readers = self.limits["読む役"]
++        ask.parallel_judges = self.limits["判断する役"]
+         return ask
+
+     def confirm(self, number, value, who, book, recalculate):
+diff --git a/backend/src/services/harness_v2/s6_stage.py b/backend/src/services/harness_v2/s6_stage.py
+index 56d3859a22f870f81d55a81263a09b19e62dd4ec..79951ac72d0c03893509c7b5690130532b7f858d 100644
+--- a/backend/src/services/harness_v2/s6_stage.py
++++ b/backend/src/services/harness_v2/s6_stage.py
+@@ -7,6 +7,7 @@ import math
+ import re
+ import unicodedata
+ from collections import Counter, defaultdict
++from concurrent.futures import ThreadPoolExecutor
+ from datetime import datetime, timezone
+ from decimal import Decimal
+ from itertools import product
+@@ -1224,7 +1225,10 @@ def _door_ledger(table, marks, walls, meanings, judge, answers, *, parts=None):
+     for mark in marks:
+         marks_by_code[mark["記号"]].append(mark)
+     rows, questions, additions, count_checks = [], [], [], []
+-    for i, (code, counts) in enumerate(details.joinery_counts(table, marks).items(), 1):
++    jobs = list(enumerate(details.joinery_counts(table, marks).items(), 1))
++
++    def measure(job):
++        i, (code, counts) = job
+         number = f"S6-joinery-{i}"
+         entries, occurrences = entries_by_code[code], marks_by_code[code]
+
+@@ -1233,15 +1237,24 @@ def _door_ledger(table, marks, walls, meanings, judge, answers, *, parts=None):
+             return result, {q["番号"] for q in result[1]}
+
+         if parts is None:
+-            result, _ = calculate()
+-        else:
+-            refs = [n for item in (*entries, *occurrences) for n in item.get("頼った値", ()) if n in parts.records]
+-            for mark in occurrences:
+-                refs.extend(n for n in (mark.get("図の情報") or {}).get("頼った値", ()) if n in parts.records)
+-            inputs = [{**mark, "図の情報": _geometry_inputs(mark.get("図の情報") or {})} for mark in occurrences]
+-            result = parts.calculate(f"{number}:建具表:{code}", refs, [entries, inputs, counts, meanings], calculate)
+-        for group, measured in zip((rows, questions, additions, count_checks), result):
+-            group.extend(measured)
++            return calculate()[0]
++        refs = [n for item in (*entries, *occurrences) for n in item.get("頼った値", ()) if n in parts.records]
++        for mark in occurrences:
++            refs.extend(n for n in (mark.get("図の情報") or {}).get("頼った値", ()) if n in parts.records)
++        inputs = [{**mark, "図の情報": _geometry_inputs(mark.get("図の情報") or {})} for mark in occurrences]
++        return parts.calculate(f"{number}:建具表:{code}", refs, [entries, inputs, counts, meanings], calculate)
++
++    def collect(results):
++        for result in results:
++            for group, measured in zip((rows, questions, additions, count_checks), result):
++                group.extend(measured)
++
++    workers = min(len(jobs), getattr(judge, "parallel_judges", 1))
++    if workers > 1:
++        with ThreadPoolExecutor(max_workers=workers) as executor:
++            collect(executor.map(measure, jobs))
++    else:
++        collect(map(measure, jobs))
+     return rows, questions, additions, count_checks
+
+
+diff --git a/backend/tests/test_harness_v2_pre11_resume.py b/backend/tests/test_harness_v2_pre11_resume.py
+index 20c633014c3b2e9e62aa282fc1a1a30f7c48566d..b402f9cc69d5754d69a53a295d53f326ea5ab9a6 100644
+--- a/backend/tests/test_harness_v2_pre11_resume.py
++++ b/backend/tests/test_harness_v2_pre11_resume.py
+@@ -548,6 +548,63 @@ def test_schedule_cells_send_independently_in_the_normal_stage(fake_http, send,
+     asyncio.run(check_stage())
+
+
++def test_joinery_judges_work_in_parallel_and_keep_each_reply(fake_http, send, monkeypatch):
++    from src.services.harness_v2 import s6_stage
++    from test_harness_v2_pre11_ports import joinery_parts
++
++    monkeypatch.setenv("MAX_JUDGES", "2")
++    [entry], [mark] = joinery_parts()
++    options = {"ZX": "窓", "ZY": "ドア・出入口", "ZZ": "換気口・ガラリ・点検口などの小さな開口"}
++    widths = {"ZX": "1200", "ZY": "900", "ZZ": "1000"}
++    table = [{**entry, "記号": prefix + "1", "幅の原文": widths[prefix]} for prefix in options]
++    marks = [{**mark, "記号": row["記号"]} for row in table]
++    first_started = asyncio.Event()
++    second_finished = asyncio.Event()
++    started, finished = [], []
++    in_flight, peak = 0, 0
++
++    async def reply(payload):
++        nonlocal in_flight, peak
++        material = request_text(payload).partition("見せる文字・線の情報\n")[2].lstrip()
++        shown, _ = json.JSONDecoder().raw_decode(material)
++        prefix = shown["記号の頭の字"]
++        started.append(prefix)
++        in_flight += 1
++        peak = max(peak, in_flight)
++        try:
++            if prefix == "ZX":
++                first_started.set()
++                try:
++                    await asyncio.wait_for(second_finished.wait(), timeout=0.3)
++                except TimeoutError:
++                    pass
++            if prefix == "ZY":
++                try:
++                    await asyncio.wait_for(first_started.wait(), timeout=0.3)
++                except TimeoutError:
++                    pass
++                second_finished.set()
++            finished.append(prefix)
++            return stream_reply(wire_json({
++                "種類": options[prefix], "床まで届く": None, "幅": widths[prefix], "高さ": "1000",
++                "記号の頭の字": prefix, "根拠": "建具表の文字", "読み方の候補": [],
++            }))
++        finally:
++            in_flight -= 1
++
++    fake_http.handler = reply
++    with port(send) as ai:
++        rows, _, _, _ = s6_stage._door_ledger(table, marks, [], [], ai.for_stage("S6"), {})
++        receipts = ai.receipts
++    assert peak == 2 and sorted(started) == sorted(options)
++    assert set(started[:2]) == {"ZX", "ZY"} and finished[0] == "ZY"
++    for row, (prefix, kind) in zip(rows, options.items(), strict=True):
++        assert (row["値"]["記号"], row["値"]["種類"]) == (prefix + "1", kind)
++        [attempt] = receipts[f"Q14-{row['番号']}"]["試行"]
++        assert attempt["番号"] == f"Q14-{row['番号']}"
++        assert json.loads(attempt["原文"])["記号の頭の字"] == prefix
++
++
+ def test_replacement_pages_are_read_by_the_following_stage(tmp_path):
+     source = tmp_path / "source.pdf"
+     replacement = tmp_path / "revision.pdf"
