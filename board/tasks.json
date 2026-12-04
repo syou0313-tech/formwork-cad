@@ -4279,10 +4279,11 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "blocked",
    "added": "2026-12-04 指示文を作る担当の会話（翔さん「それで進めて下さい」＝成果は区切りごとにループへ渡す・「お客さんにきちんと提示出来る状態まで」）",
    "queue_file": "35-T-V2-Q8SHOW.md",
-   "assigned_at": "2026-12-04 09:40:03"
+   "assigned_at": "2026-12-04 09:40:03",
+   "blocked_reason": "問いで止まった（報告の先頭の問いを読む）"
   },
   {
    "id": "T-V2-Q7SHOW",
