@@ -2,10 +2,11 @@
 
 import asyncio
 import io
+import runpy
+from pathlib import Path
 
 import test_harness_v2_thin_path as original_column
 from openpyxl import load_workbook
-from PIL import Image
 from test_harness_v2_thin_real_questions import Fake
 
 from src.services.harness_v2.column_replay import ColumnReplay, export_column
@@ -89,12 +90,10 @@ def execute(saved, *, strip=None, simulate=True):
         review,
     ]
     ledger = QuestionLedger()
-    flow = QuestionFlow(
-        Fake(ledger, answers),
-        ledger,
-        lambda _: Image.new("RGB", (500, 500), "white"),
-        {1: (500, 500), 2: (500, 300), 3: (500, 300)},
-    )
+    sizes = {1: (500, 500), 2: (500, 300), 3: (500, 300)}
+    command = Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-thin-real/run_column.py"
+    render = runpy.run_path(str(command))["_saved_images"](truth, sizes)
+    flow = QuestionFlow(Fake(ledger, answers), ledger, render, sizes)
     return asyncio.run(ColumnReplay(flow, truth, pages, records, simulated=simulate).run(scenario))
 
 
@@ -103,6 +102,7 @@ def test_one_column_reaches_both_reports(saved):
     assert report["段"] == [f"S{i}" for i in range(12)]
     assert report["止まった手"] is None
     assert [q["型"] for q in report["AIへの問い"]].count("Q12") == 12
+    assert [q["型"] for q in report["AIへの問い"]].count("Q8") == 1
     row = report["明細"][0]
     assert len(report["明細"]) == 1
     assert row["name"] == "C1" and row["drawing_number"] == "T-01"

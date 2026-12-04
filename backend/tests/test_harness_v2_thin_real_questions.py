@@ -149,6 +149,12 @@ SHOWN = {
     "Q5": {"符号": "C1", "列の見出し": "断面"},
     "Q6": {"原文": "同階の小梁はB1"},
     "Q7": {"符号": "B1"},
+    "Q8": {
+        "周辺の文字": ["C1"],
+        "赤い枠の大きさ_mm": [450, 500],
+        "寸法が合うリストの部材": [{"種類": "柱", "寸法_mm": [450, 500]}],
+        "リストにある断面の寸法_mm": {"柱": [[450, 500]]},
+    },
     "Q9": {"符号": "B1", "向き": "左"},
     "Q10": {"符号": "B1"},
     "Q12": {"段の名前": "土台", "表": [{"寸法": 450}], "検算": []},
@@ -184,9 +190,13 @@ def request(qid):
         crops = (Crop(1, box), Crop(2, box))
     elif origin in {"Q12", "Q16"}:
         crops = ()
+    elif origin == "Q8":
+        crops = (Crop(1, (0, 0, 70, 70), marks=((25, 24, 36, 34),)),)
     elif origin in {"Q7", "Q9", "Q10", "Q15"}:
         crops = (Crop(1, box, marks=((25, 24, 36, 30), (38, 30, 45, 40))),)
     reread = tuple(Crop(c.page, (10, 10, 70, 65), c.marks) if c.box_pt else c for c in crops)
+    if origin == "Q8":
+        reread = (Crop(1, (0, 0, 112, 112), crops[0].marks),)
     return Question(
         qid,
         "t-1",
@@ -206,12 +216,13 @@ def request(qid):
 def run(qid, answers, *, cap="5", bound="0"):
     ledger = QuestionLedger(Decimal(cap))
     fake = Fake(ledger, answers, bound=bound)
-    flow = QuestionFlow(
-        fake,
-        ledger,
-        lambda _: Image.new("RGB", (200, 200), "white"),
-        {1: (100, 100), 2: (100, 100)},
-    )
+
+    def render(page):
+        return Image.new("RGB", (200, 200), "white")
+
+    render.region = lambda page, box, pixels: Image.new("RGB", (pixels, pixels), "white")
+    sizes = {1: (200, 200) if qid == "Q8" else (100, 100), 2: (100, 100)}
+    flow = QuestionFlow(fake, ledger, render, sizes)
     result = asyncio.run(flow.ask(request(qid)))
     return result, fake, ledger
 
@@ -243,6 +254,11 @@ def test_every_question(qid, mode):
         assert (image is None) == (qid in {"Q12", "Q16"})
         if image:
             assert Image.open(io.BytesIO(image)).format == "PNG"
+        if qid == "Q8":
+            with Image.open(io.BytesIO(image)) as frame:
+                assert frame.size == (1000, 1000)
+                assert (255, 0, 0) in frame.getdata()
+            assert json.dumps(SHOWN["Q8"], ensure_ascii=False) in user
         if state == "仮":
             assert result.human_questions
     elif mode == "unknown" and qid in {"Q6", "Q12"}:

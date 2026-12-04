@@ -16,7 +16,7 @@ from src.config import settings
 from src.services.ai_spend import CostLimitReached, rate_for, request_upper_bound
 from src.services.ai_usage_budget import Usage, rated_cost
 from src.services.anthropic_service import AnthropicService
-from src.services.harness_v2 import ai_roles, s0_intake
+from src.services.harness_v2 import ai_roles, q8_view, s0_intake
 from src.services.harness_v2.column_replay import ColumnReplay, export_column
 from src.services.harness_v2.question_flow import QuestionFlow, QuestionLedger
 
@@ -94,10 +94,9 @@ class ReplayProvider:
 def _saved_images(truth, sizes):
     pages = {page["page"]: page for page in truth["pages"]}
 
-    @lru_cache(maxsize=4)
-    def render(page):
-        width, height = sizes[page]
-        image = Image.new("RGB", (round(width * 2), round(height * 2)), "white")
+    def draw(page, box, scale):
+        x, y, right, bottom = box
+        image = Image.new("RGB", (round((right - x) * scale), round((bottom - y) * scale)), "white")
         pen = ImageDraw.Draw(image)
         if page not in pages:
             pen.text((8, 8), "SIMULATION", fill="black")
@@ -114,9 +113,20 @@ def _saved_images(truth, sizes):
             if not ratio:
                 continue
             for line in figure["data"]["lines"]:
-                pen.line([value * 2 / ratio for value in line[:4]], fill="black")
+                pen.line([
+                    (value / ratio - offset) * scale
+                    for value, offset in zip(line[:4], (x, y, x, y))
+                ], fill="black")
         return image
 
+    @lru_cache(maxsize=4)
+    def render(page):
+        return draw(page, (0, 0, *sizes[page]), 2)
+
+    def region(page, box, pixels):
+        return draw(page, box, pixels / max(box[2] - box[0], box[3] - box[1]))
+
+    render.region = region
     return render
 
 
@@ -140,6 +150,11 @@ def _pdf_images(pdf, supplements, truth, sizes):
         document, page = sources[number]
         return ai_roles.render_pdf_page(document, sizes[number])(page)
 
+    def region(number, box, pixels):
+        document, page = sources[number]
+        return q8_view.render_region(document, page, box, pixels)
+
+    render.region = region
     return render
 
 

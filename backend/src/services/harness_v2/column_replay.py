@@ -12,12 +12,12 @@ from types import SimpleNamespace
 from ...utils.jis_round import jis_round
 from ..estimation_service import EstimationService
 from ..export_service import ExportService
+from . import q8_view
 from . import s0_intake as s0
 from . import s1_page_roles as s1
 from . import s2_grid as grid
 from . import s3_lists as s3
 from .question_flow import Crop, Question, QuestionFlow
-from .question_payload import wider
 from .thin_path import _confirmed, _free_sides, _intersection, _numbers, _record_chain, _table_raw
 
 MM_PER_M = 1000
@@ -558,16 +558,35 @@ class ColumnReplay:
             "5-3",
             "頁の実寸から建物の座標に移す原点と軸がありません",
         )
-        crop = tuple(value / self.mm_per_pt for value in bbox)
+        mark = tuple(value / self.mm_per_pt for value in bbox)
+        page_size = self.flow.sizes[self.page]
+        crop = tuple(q8_view.square(mark, page_size))
+        nearby = []
+        for word in self.words:
+            bounds = word.get("bbox_mm")
+            if _numbers(bounds, 4):
+                center = [(bounds[i] + bounds[i + 2]) / (2 * self.mm_per_pt) for i in (0, 1)]
+                if _inside(crop, center) and word.get("text", "").strip():
+                    nearby.append(word["text"].strip())
+        # _sections で、この柱のリスト寸法と実測の両辺を照合済み。
+        section_size = [sections.width, sections.depth]
+        measured = list(footprint.dimensions.values())
         support = await self._ask(
             "Q8",
             "support",
             "四角が示す支え",
-            crops=(wider(Crop(self.page, crop)),),
+            crops=(Crop(self.page, crop, marks=(mark,)),),
+            shown={
+                "周辺の文字": nearby,
+                "赤い枠の大きさ_mm": measured,
+                "寸法が合うリストの部材": [{"種類": "柱", "寸法_mm": section_size}],
+                "リストにある断面の寸法_mm": {"柱": [section_size]},
+            },
             checks={
                 "beam_ends_supported": beam["support_verified"],
-                "box_mm": list(footprint.dimensions.values()),
-                "list_sizes_mm": {"柱": [sections.width, sections.depth]},
+                "box_mm": measured,
+                "list_sizes_mm": {"柱": section_size},
+                "読み直しの範囲_紙pt": q8_view.square(mark, page_size, reread=True),
             },
             literal={"近くの文字": symbol},
             depends=(crossing, sections.column_record, beam_id),
