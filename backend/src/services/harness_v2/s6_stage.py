@@ -552,6 +552,8 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
                     and measurement["長さの照合"] and both and not generated) else "仮"
     if not job.get("土台"):
         reason = "伏図の土台が確認待ち"
+    elif not beam_ready and value.get("内法の長さは仮") and value.get("柱面で切った仮の長さ_mm"):
+        reason = "両端の支持面から仮の長さを出した。上流の区分の配置が確認待ち"
     elif not beam_ready and source.get("問いの番号"):
         reason = "上流の梁の線・符号・支えが確認待ち"
     elif not rails:

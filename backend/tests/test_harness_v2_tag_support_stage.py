@@ -123,9 +123,27 @@ def test_face_observations_preserve_preceding_category_review():
     mark = args[4]["符号"][0]
     mark["値"]["区分の配置待ち"] = "earlier-order"
     row, = s5_stage.run_stage(*args)["梁"]
-    assert row["状態"] == "仮" and row["値"]["内法の長さ_mm"] is None
+    assert row["状態"] == "仮" and row["値"]["内法の長さ_mm"] == 3600
+    assert row["値"]["内法の長さは仮"] and row["値"]["両端の支え"]["始端"]
     assert row["値"]["支えの面の観測"]["内法の長さ_mm"] == 3600
+    assert row["理由"] == "両端の支持面を照合した。前段の区分の配置が確認待ち"
     assert "earlier-order" in row["頼った値"] and row["値"]["上流の梁の状態"] == "仮"
+
+
+def test_one_sided_beam_keeps_null_length_under_category_review():
+    args, _ = pending_mark()
+    args[4]["符号"][0]["値"]["区分の配置待ち"] = "earlier-order"
+    args[3]["照合"] = args[3]["照合"][:1]
+    row, = s5_stage.run_stage(*args)["梁"]
+    assert row["状態"] == "仮" and row["値"]["内法の長さ_mm"] is None
+    assert row["値"]["両端の支え"] == {"始端": None, "終端": None}
+
+
+def test_provisional_length_never_becomes_confirmed():
+    args, _ = pending_mark()
+    args[4]["符号"][0]["値"]["区分の配置待ち"] = "earlier-order"
+    row, = s5_stage.run_stage(*args)["梁"]
+    assert row["状態"] != "確定"
 
 
 def test_two_foundation_tags_claiming_one_outline_remain_pending():

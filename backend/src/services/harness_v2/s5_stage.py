@@ -1097,6 +1097,11 @@ def _join_beam(beam, candidates, jobs, answers, *, outside=None, elsewhere=None,
     q = None
     if rail and known_faces and len(start) == len(end) == len(choices[0]) == len(choices[1]) == 1:
         joined["支えの面の観測"] = _end_measurement(rail, choices[0][0], choices[1][0])
+        if value.get("支えで照合した札") and value.get("区分の配置待ち") and joined["支えの面の観測"]:
+            # 区分の審査が済むまで状態は「仮」のまま、観測した面と内法を仮の値として下流へ渡す。
+            joined.update({k: v for k, v in joined["支えの面の観測"].items()
+                           if k in ("両端の支え", "支えの面_mm", "内法の長さ_mm")})
+            joined["内法の長さは仮"] = "区分の配置が確認待ち"
     if pad_wait and not joined["先に確かめる問い"]:
         q = question(number, "5-4", job, "梁の二本の線が取り付く面を図で確かめてください",
                      reason, form="I2", box=box)

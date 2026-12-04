@@ -536,3 +536,17 @@ def test_opening_review_keeps_receipt_and_human_choice_when_excluded_or_merged(d
         assert proof["人の答え"] == answer
         assert proof["AI の試行"][0]["番号"] == "Q13-" + number
         assert bool(record["値"].get("対象外")) == (not duplicate)
+
+
+def test_provisional_clear_span_from_category_review_reaches_a_provisional_length():
+    source = beam_source(支えの面_mm={
+        "始端": [(120, 200), (120, 400)], "終端": [(1080, 200), (1080, 400)],
+    }, 内法の長さは仮="区分の配置が確認待ち", 内法の長さ_mm=960)
+    source["状態"], source["問いの番号"] = "仮", "Q-upstream"
+    row, _ = stage._beam(
+        source, [], beam_supports((100, 120), (1100, 1080)), shape_job(),
+        [beam_section()], [], beam_dimension(1000), None, {},
+    )
+    assert row["状態"] == "仮" and row["値"]["長さ_mm"] == 960
+    assert row["値"]["長さの照合"] is None
+    assert row["理由"] == "両端の支持面から仮の長さを出した。上流の区分の配置が確認待ち"
