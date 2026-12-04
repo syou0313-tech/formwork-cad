@@ -1543,3 +1543,112 @@ def run_lists(s0_truth, s1_pages, raw_by_page, *, beam_details=None, answers=Non
         "sections": _deduplicate(entries, records, questions),
         "questions": questions,
     }
+
+
+_SPLIT = _SETTINGS["split_tag"]
+
+
+def _word_size(word):
+    return word.get("size") or (word["bbox"][3] - word["bbox"][1])
+
+
+def _follows(head, other):
+    """other が head の斜めの並びの続きに接しているか。接していれば (向き deg, 'after'|'before')。
+    条件は図の形だけ: 箱どうしが文字の高さの touch_share 以内で接し、x の重なりが overlap_share 以内
+    （前の文字の終わりと次の文字の始まり）、中心を結ぶ向きが水平でも垂直でもない。"""
+    a, b = head["bbox"], other["bbox"]
+    size = max(_word_size(head), 1e-6)
+    gap_x = max(a[0], b[0]) - min(a[2], b[2])
+    gap_y = max(a[1], b[1]) - min(a[3], b[3])
+    if gap_x > _SPLIT["touch_share"] * size or gap_y > _SPLIT["touch_share"] * size:
+        return None
+    if -gap_x > _SPLIT["overlap_share"] * size:
+        return None
+    (ax, ay), (bx, by) = _centre(head), _centre(other)
+    dx, dy = bx - ax, by - ay
+    if dx == 0:
+        return None
+    angle = math.degrees(math.atan2(dy if dx > 0 else -dy, abs(dx)))
+    if not _SPLIT["min_angle_deg"] <= abs(angle) <= _SPLIT["max_angle_deg"]:
+        return None
+    # 文字の向き（字形の並びで決めた h／v）が同じで、並びの向きと食い違わない切れ端だけを同じ札の続きとする。
+    # h は 45 度より寝ている並び・v は 45 度より立っている並び（境は dir_margin_deg だけ余裕を見る）
+    margin = _SPLIT["dir_margin_deg"]
+    if head.get("dir") != other.get("dir") or not (
+        (head.get("dir") == "h" and abs(angle) <= 45 + margin)
+        or (head.get("dir") == "v" and abs(angle) >= 45 - margin)
+    ):
+        return None
+    return angle, ("after" if dx > 0 else "before")
+
+
+def split_tag_tails(words):
+    """斜めの札の文字が取り出しで割れた時の続きを見分ける。符号の語の隣に、同じ並びの上で続く切れ端があるものだけ。
+    戻り値は (つなぐ, 不明, 切れ端の番号の集合)。語の番号・並びは変えない。
+      つなぐ[i] = {"原文", "番号": [i, j, ...], "角度": 紙面の向き deg, "bbox": 全体の外接の箱}
+      不明[i]   = 理由（向きや大きさが合わない・続きが複数・前にも続く等でつなげるか決められない）"""
+    joined, unclear, tails = {}, {}, set()
+    heads = [i for i, w in enumerate(words) if _symbol_tokens(w["text"])]
+    if not heads:
+        return joined, unclear, tails
+    cell = 10.0
+    index = defaultdict(list)
+    for i, w in enumerate(words):
+        index[int(w["bbox"][0] // cell), int(w["bbox"][1] // cell)].append(i)
+
+    def near(i):
+        w, found = words[i], []
+        reach = _SPLIT["touch_share"] * _word_size(w) + 2.0
+        x0, y0, x1, y1 = w["bbox"][0] - reach, w["bbox"][1] - reach, w["bbox"][2] + reach, w["bbox"][3] + reach
+        for cx in range(int(x0 // cell) - 1, int(x1 // cell) + 2):
+            for cy in range(int(y0 // cell) - 1, int(y1 // cell) + 2):
+                for j in index.get((cx, cy), ()):
+                    if j != i and (hit := _follows(w, words[j])):
+                        found.append((j, *hit))
+        return sorted(set(found))
+
+    for i in heads:
+        around = near(i)
+        if not around:
+            continue
+        before = [f for f in around if f[2] == "before"]
+        after = [f for f in around if f[2] == "after"]
+        if before:
+            unclear[i] = "符号の文字の手前にも斜めに続く文字がある"
+            continue
+        chain, angles, reason = [i], [], None
+        current, options = i, after
+        while options and reason is None:
+            if len(options) > 1:
+                reason = "斜めの続きが複数あり、どれが続きか決められない"
+                break
+            j, angle, _ = options[0]
+            prev = words[current]
+            ratio = _word_size(words[j]) / max(_word_size(prev), 1e-6)
+            if not (_SPLIT["size_ratio"] <= ratio <= 1 / _SPLIT["size_ratio"]):
+                reason = "斜めに続く文字の大きさが符号の文字と合わない"
+            elif _symbol_tokens(words[j]["text"]):
+                reason = "斜めに続く文字がそれ自身で符号の形をしている"
+            elif angles and abs(angle - angles[-1]) > _SPLIT["max_turn_deg"]:
+                reason = "斜めの並びの向きが途中で変わる"
+            elif len(chain) >= _SPLIT["max_pieces"]:
+                reason = "続く切れ端が多すぎる"
+            if reason:
+                break
+            chain.append(j)
+            angles.append(angle)
+            current = j
+            options = [f for f in near(j) if f[2] == "after" and f[0] not in chain]
+        if reason:
+            unclear[i] = reason
+            continue
+        boxes = [words[k]["bbox"] for k in chain]
+        joined[i] = {
+            "原文": "".join(words[k]["text"] for k in chain),
+            "番号": chain,
+            "角度": round(sum(angles) / len(angles), 1),
+            "bbox": [min(b[0] for b in boxes), min(b[1] for b in boxes),
+                     max(b[2] for b in boxes), max(b[3] for b in boxes)],
+        }
+        tails.update(chain[1:])
+    return joined, unclear, tails

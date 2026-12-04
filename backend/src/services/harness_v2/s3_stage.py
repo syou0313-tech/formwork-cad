@@ -946,6 +946,7 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, gr
             pending["伏図の役目・階の確かめ待ち"] += 1
         owners = s0.page_owners(raw, page) if raw else None
         circles = None
+        joined, unclear, tails = lists.split_tag_tails(raw.words) if raw and not raw.error else ({}, {}, set())
         for fig in page.get("figures", []):
             number = fig["number"]
             role = roles.get(number) or {}
@@ -972,6 +973,13 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, gr
                     inside = lists._inside(fig["bbox_pt"], *center)
                 if not inside:
                     continue
+                if i in tails:
+                    continue  # 斜めの札の続きの切れ端。前半の語につないで 1 つの符号として読む
+                join = joined.get(i)
+                split_doubt = unclear.get(i)
+                if join:
+                    word = {**word, "text": join["原文"], "bbox": join["bbox"], "dir": join["角度"]}
+                    center = lists._centre(word)
                 original = word["text"]
                 tokens = lists._symbol_tokens(_RAISE_OR_DROP.sub("", s1.norm(original)))
                 if i in grid_words:
@@ -993,7 +1001,7 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, gr
                         _measured_width(
                             raw, fig.get("bbox_pt"), word, ready[number]["縮尺_mm_per_紙pt"]
                         )
-                        if number in ready and not tied and kind in ("梁", "小梁", "大梁", "壁")
+                        if number in ready and not tied and not join and kind in ("梁", "小梁", "大梁", "壁")
                         else None
                     )
                     for link in role["階の対応"]:
@@ -1006,6 +1014,13 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, gr
                                 "原文の位置": i,
                                 "文字の向き": word.get("dir"),
                                 "所属の保留": tied,
+                                **({"割れた文字をつないだ": {
+                                    "つないだ文字の番号": [f"word-{k + 1}" for k in join["番号"]],
+                                    "並びの角度_紙面deg": join["角度"],
+                                    "理由": "斜めの札の文字が取り出しで割れていた（前の文字の終わりと次の文字の始まりが接し、"
+                                            "並びが水平でも垂直でもない）ので、つないで 1 つの符号の原文にした"}}
+                                   if join else {}),
+                                **({"切れ端の疑い": split_doubt} if split_doubt else {}),
                                 "図": number,
                                 "頁": f"p{p}",
                                 "棟": role.get("棟"),
@@ -1606,8 +1621,9 @@ def run_stage(
     carried_sections, shelf_questions, used_shelves = _compare_shelves(shelves, finished["records"])
     questions.extend(shelf_questions)
     measurements = [lists._record(
-        row["番号"], "伏図の符号の観測", row, "仮" if row.get("所属の保留") else "確定",
-        "文字", "符号と、その位置で測れた値を分けて記録", row.get("頁") or "建物",
+        row["番号"], "伏図の符号の観測", row, "仮" if row.get("所属の保留") or row.get("切れ端の疑い") else "確定",
+        "文字", row.get("切れ端の疑い") or row.get("割れた文字をつないだ", {}).get("理由")
+        or "符号と、その位置で測れた値を分けて記録", row.get("頁") or "建物",
         bbox=row.get("bbox_紙pt"), depends=row.get("頼った値", []), rules=("D16", "D73"))
                     for row in subjects]
     records = [
@@ -1705,6 +1721,8 @@ def run_stage(
             if not shared:
                 shared_links[scope] = q, human_section
             q.setdefault("反映先", []).append(f"{subject['番号']}-link")
+        if subject.get("切れ端の疑い") and state == "確定":
+            state, reason = "仮", f"符号の文字の隣に切れ端がある（{subject['切れ端の疑い']}）ので確定にしない"
         floor = subject.get("柱の階") if subject.get("種類") == "柱" else subject.get("床の階")
         value["階識別子"] = levels.floor_identifier(floor)
         rec = lists._record(

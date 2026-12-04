@@ -6,6 +6,7 @@
   "min_text_row_occupancy": 2,
   "end_span_share": 0.25,
   "plan_tolerance_mm": 20,
+  "split_tag": {"touch_share": 0.3, "overlap_share": 0.25, "min_angle_deg": 15, "max_angle_deg": 75, "size_ratio": 0.6, "max_pieces": 4, "max_turn_deg": 20, "dir_margin_deg": 5},
   "list_role": "柱・梁・基礎リスト",
   "symbol_pattern": "[A-Z]{1,5}[0-9]+[A-Z]*(?:[-_][A-Z]?[0-9]+[A-Z]*)?",
   "symbol_separator": "[、,・/／;；\\s]+",

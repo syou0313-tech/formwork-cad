@@ -564,6 +564,7 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
             if circles is None:
                 circles = schedules.page_grid_circles(raw)
             grid_words = schedules.grid_label_sources(figure, placement, raw.words, members=known, circles=circles)
+            joined, unclear, tails = lists.split_tag_tails(raw.words)
             for i, word in enumerate(raw.words):
                 center = lists._centre(word)
                 if not _owned(owners, "words", i, figure, center):
@@ -572,22 +573,36 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
                 # 通り芯の丸にある文字は部材の札として重ねて数えない。
                 if i in grid_words:
                     continue
+                if i in tails:
+                    continue  # 斜めの札の続きの切れ端（前半の語につなぐ）
+                slant = None
+                if i in joined:
+                    slant = joined[i]["角度"]
+                    word = {**word, "text": joined[i]["原文"], "bbox": joined[i]["bbox"], "dir": slant}
+                    center = lists._centre(word)
                 readings = read_word(word, known)
                 repeated = Counter(r["符号"] for r in readings)
                 for index, row in enumerate(readings, 1):
                     point = to_mm(center) if to_mm and not tied else None
                     vector = None
                     direction = row["紙面の文字の向き"]
-                    if point and direction in ("h", "v"):
+                    if point and slant is not None:
+                        rad = math.radians(slant)
+                        shifted = to_mm((center[0] + math.cos(rad), center[1] + math.sin(rad)))
+                        vector = geometry.angle((shifted[0] - point[0], shifted[1] - point[1]))
+                    elif point and direction in ("h", "v"):
                         shifted = to_mm((center[0] + (direction == "h"), center[1] + (direction == "v")))
                         vector = geometry.angle((shifted[0] - point[0], shifted[1] - point[1]))
                     word_rows.append({**row, "番号": i, "札の番号": index if repeated[row["符号"]] > 1 else None,
-                                      "位置_mm": point, "文字の向き_deg": vector,
+                                      "位置_mm": point, "文字の向き_deg": None if i in unclear else vector,
                                       "文字の大きさ_mm": max(word["bbox"][3] - word["bbox"][1],
                                                             word["bbox"][2] - word["bbox"][0])
                                       * placement["縮尺_mm_per_紙pt"] if placement else None,
                                       "bbox_mm": geometry.box_of([to_mm(v) for v in geometry.corners(word["bbox"])])
-                                      if point else None, "所属の保留": tied})
+                                      if point else None, "所属の保留": tied,
+                                      **({"割れた文字をつないだ": {"つないだ文字の番号": [f"word-{k + 1}" for k in joined[i]["番号"]],
+                                                          "並びの角度_紙面deg": slant}} if slant is not None else {}),
+                                      **({"切れ端の疑い": unclear[i]} if i in unclear else {})})
             owned_segments = set()
             for i, line in enumerate(raw.segments):
                 mid = ((line[0] + line[2]) / 2, (line[1] + line[3]) / 2)
