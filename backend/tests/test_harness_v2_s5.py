@@ -43,7 +43,8 @@ def foundation_plan():
     roles["pages"][0]["図"][0].update({"役目": "基礎伏図", "階": ["基礎"], "支える柱": []})
     scope = ground["図の土台"]["渡す図"]["plan"]
     scope.update({"階の対応": [{"床の階": "基礎", "支える柱": None}], "役目": "基礎伏図"})
-    scope["通り芯_mm"] = {"X": {"X1": 20, "X2": 100}, "Y": {"Y1": 50, "Y2": 100}}
+    scope["縮尺_mm_per_紙pt"] = 10
+    scope["通り芯_mm"] = {"X": {"X1": 200, "X2": 1000}, "Y": {"Y1": 500, "Y2": 1000}}
     scope["交点"] = base.support_grid(scope)
     raw[1].segments = outline(10, 39, 30, 61) + outline(90, 39, 110, 61)
     raw[1].words = [mark("F1", 20, 50), mark("F1", 100, 50)]
@@ -55,7 +56,7 @@ def foundation_plan():
                 "符号": "F1",
                 "部材の種類": "基礎",
                 "階": None,
-                "断面": {"幅_mm": 20, "せい_mm": 22},
+                "断面": {"幅_mm": 200, "せい_mm": 220},
             },
         },
         {
@@ -65,7 +66,7 @@ def foundation_plan():
                 "符号": "P1",
                 "部材の種類": "基礎",
                 "階": None,
-                "断面": {"幅_mm": 20, "せい_mm": 22},
+                "断面": {"幅_mm": 200, "せい_mm": 220},
             },
         },
     ]
@@ -74,13 +75,13 @@ def foundation_plan():
         "状態": "確定",
         "対象": "梁のスパン",
         "頼った値": ["beam-section"],
-        "根拠の位置": {"頁": "S-TEST", "bbox_mm": [20, 45, 100, 55]},
+        "根拠の位置": {"頁": "S-TEST", "bbox_mm": [200, 450, 1000, 550]},
         "値": {
             "図": "plan",
             "棟": None,
             "床の階": "基礎",
             "符号": "FG1",
-            "線の端_mm": [[(20, 45), (100, 45)], [(20, 55), (100, 55)]],
+            "線の端_mm": [[(200, 450), (1000, 450)], [(200, 550), (1000, 550)]],
         },
     }
     source = {"gate": {"門": gates.PROVISIONAL}, "符号": [], "スパン": [beam]}
@@ -92,9 +93,9 @@ def test_5_1_and_5_4_foundation_plan_reads_outlines_then_labels_and_clips_to_fac
     assert result["gate"][stage.EXIT] == [1, 1]
     a, b = result["支え"]
     assert a["値"]["通り"] == {"X": "X1", "Y": "Y1"}
-    assert a["値"]["断面_mm"] == [20, 22] and "section" in a["頼った値"]
+    assert a["値"]["断面_mm"] == [200, 220] and "section" in a["頼った値"]
     (joined,) = result["梁"]
-    assert joined["値"]["内法の長さ_mm"] == 60
+    assert joined["値"]["内法の長さ_mm"] == 600
     assert joined["値"]["両端の支え"] == {"始端": a["番号"], "終端": b["番号"]}
     assert result["基礎の順番"] == ["杭頭", "独立基礎", "基礎の上の台", "基礎梁", "耐圧スラブ"]
 
@@ -311,9 +312,9 @@ def test_5_4_uses_all_five_foundation_steps_in_order_and_holds_a_foundation_abov
             {"頁": "S-TEST"},
         )
 
-    pile = member("pile", "杭", "仮", [(15, 44), (25, 44), (25, 56), (15, 56)])
-    pedestal = member("pedestal", "基礎の上の台", "確定", [(15, 42), (27, 42), (27, 58), (15, 58)])
-    slab = member("slab", "耐圧スラブ", "確定", [(31, 45), (89, 45), (89, 55), (31, 55)])
+    pile = member("pile", "杭", "仮", [(150, 440), (250, 440), (250, 560), (150, 560)])
+    pedestal = member("pedestal", "基礎の上の台", "確定", [(150, 420), (270, 420), (270, 580), (150, 580)])
+    slab = member("slab", "耐圧スラブ", "確定", [(310, 450), (890, 450), (890, 550), (310, 550)])
     result = stage.run_stage(*args, foundation_members=[slab, pedestal, pile])
     order = [r["値"]["順番"] for r in result["基礎"]]
     assert order == sorted(order) and set(order) == {1, 2, 3, 4, 5}

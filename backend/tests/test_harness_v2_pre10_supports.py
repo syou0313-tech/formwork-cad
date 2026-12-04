@@ -51,7 +51,7 @@ def test_unknown_rectangle_is_queried_before_adoption_checks(missing):
         return {"種類": "独立基礎", "近くの文字": "文字甲", "根拠": "輪郭の内側"}
 
     result = stage.run_stage(*args, judge=judge)
-    row = next(row for row in result["支え"] if row["値"].get("芯_mm") == (20, 50))
+    row = next(row for row in result["支え"] if row["値"].get("芯_mm") == (200, 500))
 
     assert any(request["型"] == "Q8" and "文字甲" in request["周辺の文字"] for request in requests)
     assert row["状態"] == "不明" and row["値"]["種類"] is None
@@ -103,7 +103,7 @@ def test_failed_post_query_check_keeps_response_without_adopting_support_type():
         *args,
         judge=lambda _: {"種類": "独立基礎", "近くの文字": "文字甲", "根拠": "輪郭"},
     )
-    row = next(row for row in result["支え"] if row["値"].get("芯_mm") == (20, 50))
+    row = next(row for row in result["支え"] if row["値"].get("芯_mm") == (200, 500))
 
     assert row["AI の試行"][0]["答え"]["種類"] == "独立基礎"
     assert row["状態"] == "不明" and row["値"]["種類"] is None
@@ -189,14 +189,14 @@ def test_unreadable_fill_preserves_its_source():
 @pytest.mark.parametrize(("start", "rails", "reason"), [
     (None, [[(30, 35), (90, 35)], [(30, 45), (90, 45)]], "梁の二本線が同じ支え面に合わない"),
     (None, [[(60, 45), (90, 45)], [(60, 55), (90, 55)]], "梁の端から支えの輪郭まで許容距離を超える"),
-    ((56, 35, 64, 65), [[(62, 45), (90, 45)], [(62, 55), (90, 55)]], "交点探索の範囲外にある"),
+    ((52, 35, 68, 65), [[(62, 45), (90, 45)], [(62, 55), (90, 55)]], "交点探索の範囲外にある"),
 ])
 def test_end_diagnostics_separate_face_distance_and_search_boundary(start, rails, reason):
     args = foundation_plan()
     if start:
         args[-1][1].segments = outline(*start)
-    args[4]["スパン"][0]["値"]["線の端_mm"] = rails
-    result = stage.run_stage(*args, grid_reach_mm=35)
+    args[4]["スパン"][0]["値"]["線の端_mm"] = [[(x * 10, y * 10) for x, y in rail] for rail in rails]
+    result = stage.run_stage(*args, grid_reach_mm=310)
     joined, = result["梁"]
 
     assert joined["値"]["端ごとの確認待ち"]["始端"] == reason
@@ -224,13 +224,13 @@ def test_q8_rejection_after_foundation_order_preserves_the_answer_and_clears_kin
     args[-1][1].words[0] = mark("文字甲", 20, 50)
     job = {"図": "plan", "棟": None, "床の階": "基礎", "頁": "test"}
     pile = stage.record("unconfirmed-pile", "交点の支え", {
-        **job, "種類": "杭", "外周_mm": [(15, 45), (25, 45), (25, 55), (15, 55)],
+        **job, "種類": "杭", "外周_mm": [(150, 450), (250, 450), (250, 550), (150, 550)],
     }, "仮", "線", "杭が未確定", job)
     result = stage.run_stage(
         *args, foundation_members=[pile],
         judge=lambda _: {"種類": "独立基礎", "近くの文字": "文字甲", "根拠": "輪郭"},
     )
-    row = next(row for row in result["支え"] if row["値"].get("芯_mm") == (20, 50))
+    row = next(row for row in result["支え"] if row["値"].get("芯_mm") == (200, 500))
 
     assert row["AI の答え"]["種類"] == "独立基礎"
     assert row["状態"] == "不明" and row["値"]["種類"] is None
@@ -267,7 +267,7 @@ def test_q8_does_not_close_if_the_final_join_has_a_competing_unconfirmed_face():
         return {"種類": "独立基礎", "近くの文字": " ".join(request["周辺の文字"]), "根拠": "輪郭"}
 
     result = stage.run_stage(*args, judge=judge)
-    row = next(r for r in result["支え"] if r["値"].get("芯_mm") == (20, 50))
+    row = next(r for r in result["支え"] if r["値"].get("芯_mm") == (200, 500))
 
     assert row["状態"] == "不明" and row["値"]["種類"] is None
     assert row["AI の問い"]["状態"] == "人の確認待ち"
@@ -290,12 +290,16 @@ def test_diagonal_beam_is_cut_at_the_actual_contacts_of_both_rails():
 
 def test_support_stage_keeps_the_faces_and_original_strokes_from_symbol_stage():
     truth, roles, base, sections, pages = fixture()
+    base["図の土台"]["渡す図"]["plan"].update({
+        "縮尺_mm_per_紙pt": 10,
+        "通り芯_mm": {"X": {"X1": 200, "X2": 1000}, "Y": {"Y1": 500, "Y2": 1000}},
+    })
     pages[1].words = [mark("C1", 20, 50)]
     pages[1].segments = [line(1, 1, 3, 1), *outline(10, 39, 30, 61)]
     sections["断面"] = [{
         "番号": "column-section", "状態": "確定",
         "値": {"符号": "C1", "部材の種類": "柱", "階": "基礎",
-              "断面": {"幅_mm": 20, "せい_mm": 22}},
+              "断面": {"幅_mm": 200, "せい_mm": 220}},
     }]
     symbol_result = symbols.run_stage(truth, roles, base, sections, pages)
     result = stage.run_stage(truth, roles, base, sections, symbol_result, pages)
@@ -310,6 +314,7 @@ def test_support_stage_keeps_the_faces_and_original_strokes_from_symbol_stage():
 def test_beam_end_near_an_open_outline_keeps_the_contour_reference():
     args = foundation_plan()
     args[-1][1].segments = outline(10, 39, 30, 61)[:3] + outline(90, 39, 110, 61)
+    args[4]["スパン"][0]["値"]["線の端_mm"] = [[(300, y), (1000, y)] for y in (450, 550)]
     result = stage.run_stage(*args)
     beam, = result["梁"]
     contour, = [r for r in result["支え"] if r["対象"] == "支えの輪郭の観測"]
@@ -323,13 +328,13 @@ def test_q8_waits_if_a_beam_cannot_follow_the_foundation_order():
     args[-1][1].words[0] = mark("文字甲", 20, 50)
     job = {"図": "plan", "棟": None, "床の階": "基礎", "頁": "test"}
     pile = stage.record("middle-pile", "交点の支え", {
-        **job, "種類": "杭", "外周_mm": [(45, 45), (55, 45), (55, 55), (45, 55)],
+        **job, "種類": "杭", "外周_mm": [(450, 450), (550, 450), (550, 550), (450, 550)],
     }, "仮", "線", "杭が未確定", job)
     result = stage.run_stage(
         *args, foundation_members=[pile],
         judge=lambda _: {"種類": "独立基礎", "近くの文字": "文字甲", "根拠": "輪郭"},
     )
-    row = next(r for r in result["支え"] if r["値"].get("芯_mm") == (20, 50))
+    row = next(r for r in result["支え"] if r["値"].get("芯_mm") == (200, 500))
 
     assert row["AI の問い"]["状態"] == "人の確認待ち"
     assert row["値"]["種類"] is None
@@ -340,12 +345,12 @@ def test_a_recovered_outline_does_not_reassign_the_existing_support_question():
     args = foundation_plan()
     args[-1][1].words[1] = mark("文字甲", 100, 50)
     before = stage.run_stage(*args)
-    old = next(r for r in before["支え"] if r["値"].get("芯_mm") == (100, 50))
+    old = next(r for r in before["支え"] if r["値"].get("芯_mm") == (1000, 500))
     recovered = outline(50, 39, 70, 61)
     recovered[0] = line(45, 39, 75, 39)
     recovered[2] = line(75, 61, 45, 61)
     args[-1][1].segments += recovered
     after = stage.run_stage(*args)
-    same = next(r for r in after["支え"] if r["値"].get("芯_mm") == (100, 50))
+    same = next(r for r in after["支え"] if r["値"].get("芯_mm") == (1000, 500))
     assert same["問いの番号"] == old["問いの番号"]
-    assert any(r["値"].get("芯_mm") == (60, 50) for r in after["支え"])
+    assert any(r["値"].get("芯_mm") == (600, 500) for r in after["支え"])

@@ -519,6 +519,7 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
         raw = raw_pages.get(p)
         owners = s0.page_owners(raw, page) if raw and not raw.error else None
         fragments = None
+        circles = None
         ambiguous = set()
         plan_count = 0
         for figure in page.get("figures", []):
@@ -560,7 +561,9 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
                 pending["図の縮尺・通り芯・工区の確かめ待ち"] += 1
             to_mm, to_paper = _building_coordinates(placement) if placement else (None, None)
             word_rows = []
-            grid_words = schedules.grid_label_sources(figure, placement, raw.words, members=known)
+            if circles is None:
+                circles = schedules.page_grid_circles(raw)
+            grid_words = schedules.grid_label_sources(figure, placement, raw.words, members=known, circles=circles)
             for i, word in enumerate(raw.words):
                 center = lists._centre(word)
                 if not _owned(owners, "words", i, figure, center):

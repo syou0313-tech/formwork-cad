@@ -856,12 +856,45 @@ def _measured_width(raw, box, word, scale):
     return paired[0] if len(paired) == 1 else None
 
 
-def grid_label_sources(figure, placement, words, *, members=()):
+def page_grid_circles(raw):
+    """切り出す前の頁で閉じた丸。寸法の止め印などは受付と同じ径で除く。"""
+    return [box for box in s0._closed_round_marks(raw.curves)
+            if min(box[2] - box[0], box[3] - box[1]) * s0.PT_MM >= s0.SMALL_NAMED_MARK_MIN_PAPER_MM
+            and max(box[2] - box[0], box[3] - box[1]) * s0.PT_MM <= s0.MARK_MAX_PAPER_MM]
+
+
+def _boundary_grid_marks(figure, placement, circles, readings):
+    bounds = figure.get("bbox_pt")
+    if not bounds or not placement or not circles:
+        return
+    for box in circles:
+        left, top, right, bottom = box
+        if right < bounds[0] or left > bounds[2] or bottom < bounds[1] or top > bounds[3]:
+            continue
+        if lists._inside(bounds, left, top) and lists._inside(bounds, right, bottom):
+            continue
+        # 切り出しで円弧が欠けても、原頁の丸を同名の確定通り芯が通ることを確かめる。
+        labels = [name for _, name, point in readings if lists._inside(box, *point)]
+        if len(labels) != 1:
+            continue
+        name = labels[0]
+        start = foundation.building_point(placement, left, top)
+        end = foundation.building_point(placement, right, bottom)
+        if not start or not end:
+            continue
+        for axis, positions in placement["通り芯_mm"].items():
+            low, high = sorted((start[f"{axis}_mm"], end[f"{axis}_mm"]))
+            if any(lists._norm(label) == name and low <= pos <= high for label, pos in positions.items()):
+                yield {"文字": name, "範囲_紙pt": list(box)}
+                break
+
+
+def grid_label_sources(figure, placement, words, *, members=(), circles=()):
     """Exclude only the text at an intake grid mark, preserving a homonym elsewhere."""
     marks = (figure.get("通り芯の根拠") or {}).get("丸の候補")
     if marks is None:
         marks = (figure.get("data") or {}).get("grid_marks", ())
-    if not marks:
+    if not marks and not circles:
         return {}
     names = {
         lists._norm(name) for axis in (placement or {}).get("通り芯_mm", {}).values()
@@ -872,7 +905,7 @@ def grid_label_sources(figure, placement, words, *, members=()):
         for index, word in enumerate(words) if grid.parse_name(word["text"])
     ]
     excluded = {}
-    for mark in marks:
+    for mark in (*marks, *_boundary_grid_marks(figure, placement, circles, readings)):
         box = mark.get("範囲_紙pt")
         sign = lists._norm(mark.get("文字") or "")
         if not box or not sign:
@@ -912,6 +945,7 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, gr
         if role_row.get("役目") in s1.PLAN_ROLES and not page.get("figures"):
             pending["伏図の役目・階の確かめ待ち"] += 1
         owners = s0.page_owners(raw, page) if raw else None
+        circles = None
         for fig in page.get("figures", []):
             number = fig["number"]
             role = roles.get(number) or {}
@@ -927,7 +961,9 @@ def _plan_records(truth, s1_result, s2_result, raw_by_page, known_symbols, *, gr
             if not raw or raw.error:
                 pending["元の紙面を読めない伏図"] += 1
                 continue
-            grid_words = grid_label_sources(fig, ready.get(number), raw.words, members=known_symbols)
+            if circles is None:
+                circles = page_grid_circles(raw)
+            grid_words = grid_label_sources(fig, ready.get(number), raw.words, members=known_symbols, circles=circles)
             for i, word in enumerate(raw.words):
                 center = lists._centre(word)
                 tied = owners["words"][i] == number and owners["tied"]["words"][i]

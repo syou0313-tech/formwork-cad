@@ -33,7 +33,7 @@ from .question_flow import Outcome
 
 STATES = ("確定", "仮", "不明", "手拾い")
 PENDING = ("開いている", "直す待ち", "人の確認待ち")
-CALCULATION_RECORD_VERSION = 2
+CALCULATION_RECORD_VERSION = 3
 HEIGHT_FIELDS = {
     "高さ_mm": "柱の高さ_mm",
     "下端_階相対_mm": "下端の床からの高さ_mm",
@@ -249,6 +249,8 @@ def _member_sources(support, shape, height, matching, current, missing):
             missing[f"{source.get('段') or 'S8'} 頼った値"] += 1
             record.update(状態="不明", 確かめ="未")
         refs = list(source["頼った値"]) if isinstance(source.get("頼った値"), (list, tuple)) else []
+        if value.get("種類") == "基礎の上の台" and value.get("積算の種類"):
+            value["種類"] = value["積算の種類"]
         if not value.get("種類") and (kind := {"床の範囲": "床", "壁の形": "壁",
                                                   "階段の形": "階段"}.get(record.get("対象"))):
             value["種類"] = kind

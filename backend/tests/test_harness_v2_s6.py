@@ -266,16 +266,16 @@ def test_known_two_line_beam_measures_the_actual_faces_through_the_stage():
     truth, roles, base, lists, symbols, raw = foundation_plan()
     lists["断面"].append({
         "番号": "beam-section", "状態": "確定", "値": {
-            "符号": "FG1", "部材の種類": "大梁", "断面": {"幅_mm": 10, "せい_mm": 15},
+            "符号": "FG1", "部材の種類": "大梁", "断面": {"幅_mm": 100, "せい_mm": 150},
         },
         "根拠の位置": {"頁": "LIST", "bbox_mm": None, "紙の上の位置": {"bbox_pt": [5, 6, 8, 9]}},
     })
-    symbols["スパン"][0]["値"].update({"階識別子": "基礎", "寸法の文字_mm": 60, "寸法の記録": "dim"})
+    symbols["スパン"][0]["値"].update({"階識別子": "基礎", "寸法の文字_mm": 600, "寸法の記録": "dim"})
     supports = s5_stage.run_stage(truth, roles, base, lists, symbols, raw)
     result = stage.run_stage(truth, roles, base, lists, symbols, supports, raw)
     (beam,) = result["梁"]
     assert beam["状態"] == "確定"
-    assert beam["値"]["長さ_mm"] == 60
+    assert beam["値"]["長さ_mm"] == 600
     assert beam["値"]["上の階の柱へ渡す断面"]["断面の記録"] == "beam-section"
     assert beam["値"]["断面の根拠の位置"]["bbox_mm"] is None
     assert result["gate"][stage.LENGTH] == [1, 1]

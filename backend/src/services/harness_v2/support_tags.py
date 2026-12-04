@@ -1,0 +1,445 @@
+"""符号から支えを起こし、断面を四辺の原線と照合する。"""
+
+import math
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from statistics import median
+
+from ..label_anchored_extraction_service import type_by_symbol_prefix
+from ..unplaced_labels import suggested_type
+from . import s2_foundation as foundation
+from . import s3_lists as lists
+from . import s3_stage as schedules
+from . import s4_geometry as planar
+from . import s4_stage as symbols
+from . import s5_geometry as geometry
+from . import s5_stage as stage
+
+TAG_GRID_REACH_MM = 1500.0
+MIN_CONTOUR_SIDE_MM = 150.0
+# S5 の閉じた輪郭と同じ桁で、分割された同一直線の PDF 座標を束ねる。
+_LINE_DECIMALS = 4
+_LINE_EPSILON = 10 ** -_LINE_DECIMALS
+
+
+def _nearby_pieces(job, point, radius, counts):
+    """束の空白を実線にしない。S4 が所属を決めた線の、実在する線片を使う。"""
+    cx, cy = point
+    pieces = []
+    hidden = job.get("破線の根拠", {})
+    for number, line in job["線"]:
+        x, y, u, v = line[:4]
+        if (max(x, u) < cx - radius or min(x, u) > cx + radius
+                or max(y, v) < cy - radius or min(y, v) > cy + radius):
+            continue
+        proof = hidden.get(number) or hidden.get(str(number), {})
+        if line[5] and proof.get("種類") != "破線":
+            counts["種別不明の破線・鎖線"] += 1
+            continue
+        if proof.get("図の境界で保留") or proof.get("保留の理由"):
+            counts["所属か並びが未確定"] += 1
+            continue
+        ends = proof.get("線片ごとの端_mm")
+        numbers = proof.get("原線", [number])
+        if ends is None:
+            if len(numbers) != 1:
+                counts["原線片の位置なし"] += len(numbers)
+                continue
+            ends = [((x, y), (u, v))]
+        if len(ends) != len(numbers):
+            counts["原線片と位置の数が不一致"] += 1
+            continue
+        for source, (a, b) in zip(numbers, ends):
+            if math.dist(a, b) <= _LINE_EPSILON:
+                continue
+            counts["破線" if proof.get("種類") == "破線" else "実線"] += 1
+            pieces.append((source, a, b))
+    return pieces
+
+
+def _direction_families(pieces):
+    """同じ向きと直角の線を組にし、回転した図形もその向きで測る。"""
+    families = {}
+    # 最も長い原線が示す向きを使う。建物全体の回転を水平に丸めない。
+    for n, a, b in sorted(pieces, key=lambda p: (-math.dist(p[1], p[2]), p[0])):
+        angle = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 90
+        closest = min(families, key=lambda old: min(abs(old - angle), 90 - abs(old - angle)), default=None)
+        if closest is not None and min(abs(closest - angle), 90 - abs(closest - angle)) <= planar.ANGLE_TOLERANCE_DEG:
+            angle = closest
+        families.setdefault(angle, []).append((n, a, b))
+    return families
+
+
+def _projected_sides(pieces, cos_a, sin_a):
+    # 縦辺は x、横辺は y で索引を作る。端まで追う時は各原線の本来の区間を使う。
+    vertical, horizontal = defaultdict(list), defaultdict(list)
+    for n, a, b in pieces:
+        x, y = a[0] * cos_a + a[1] * sin_a, -a[0] * sin_a + a[1] * cos_a
+        u, v = b[0] * cos_a + b[1] * sin_a, -b[0] * sin_a + b[1] * cos_a
+        if abs(u - x) < abs(v - y):
+            vertical[round((x + u) / 2, _LINE_DECIMALS)].append((min(y, v), max(y, v), n, x, u))
+        else:
+            horizontal[round((y + v) / 2, _LINE_DECIMALS)].append((min(x, u), max(x, u), n, y, v))
+    def measured_tracks(groups):
+        # 丸めは同一直線の束を作る時だけ。対辺間の寸法は元の座標で測る。
+        return {median((a + b) / 2 for _, _, _, a, b in group): group for group in groups.values()}
+
+    return measured_tracks(vertical), measured_tracks(horizontal)
+
+
+def _dimension_pairs(sides, width, tolerance):
+    positions = sorted(sides)
+    for i, low in enumerate(positions):
+        # 回転を逆算した浮動小数の丸め分だけ、ちょうど境界にある実測値を拾う。
+        epsilon = 8 * math.ulp(max(abs(low), width, abs(low + width), tolerance))
+        first = bisect_left(positions, low + width - tolerance - epsilon, lo=i + 1)
+        stop = bisect_right(positions, low + width + tolerance + epsilon, lo=first)
+        for high in positions[first:stop]:
+            yield low, high
+
+
+def _edge_sources(pieces, track, low, high, tolerance):
+    # 交差する長い通り芯・梁線を切り取って短い辺を作らない。
+    inside = [(a, b, n) for a, b, n, t1, t2 in pieces
+              if max(abs(t1 - track), abs(t2 - track)) <= tolerance
+              and a >= low - tolerance and b <= high + tolerance
+              and min(b, high) - max(a, low) > _LINE_EPSILON]
+    if not inside:
+        return [], False
+    spans_side = min(a for a, _, _ in inside) <= low + tolerance and max(b for _, b, _ in inside) >= high - tolerance
+    return sorted({n for _, _, n in inside}), spans_side
+
+
+def find_section_rectangles(job, crossing, dimensions_mm, *, reach_mm=geometry.GRID_REACH_MM,
+                            tolerance_mm=geometry.TOLERANCE_MM):
+    """交点から reach_mm 以内の四角を、外周の四辺と断面二寸法で探す。
+
+    戻り値は（該当する形の一覧、線の診断）。四辺の原線は外周の各頂点から次の
+    頂点への辺の順。寸法の差は、実測した短辺・長辺から断面の同じ辺を引いた値。
+    """
+    cx, cy = crossing["位置_mm"]
+    width, height = sorted(dimensions_mm)
+    counts = Counter()
+    detail = {"線種別の原線数": counts, "短辺の間隔の対": 0, "長辺の間隔の対": 0,
+              "間隔二方向の組": 0, "四辺に線片がある組": 0}
+    shapes = {}
+    radius = reach_mm + math.hypot(width + tolerance_mm, height + tolerance_mm)
+    pieces = _nearby_pieces(job, (cx, cy), radius, counts)
+    for angle, family in _direction_families(pieces).items():
+        radians = math.radians(angle)
+        c, s = math.cos(radians), math.sin(radians)
+        px, py = cx * c + cy * s, -cx * s + cy * c
+        vert, horiz = _projected_sides(family, c, s)
+        x_pairs = {d: list(_dimension_pairs(vert, d, tolerance_mm)) for d in {width, height}}
+        y_pairs = {d: list(_dimension_pairs(horiz, d, tolerance_mm)) for d in {width, height}}
+        detail["短辺の間隔の対"] += len(x_pairs[width]) + len(y_pairs[width])
+        detail["長辺の間隔の対"] += len(x_pairs[height]) + len(y_pairs[height])
+        for dx, dy in dict.fromkeys(((width, height), (height, width))):
+            for left, right in x_pairs[dx]:
+                for bottom, top in y_pairs[dy]:
+                    if math.hypot(max(left - px, 0, px - right), max(bottom - py, 0, py - top)) > reach_mm:
+                        continue
+                    detail["間隔二方向の組"] += 1
+                    edges = [_edge_sources(horiz[bottom], bottom, left, right, tolerance_mm),
+                             _edge_sources(vert[right], right, bottom, top, tolerance_mm),
+                             _edge_sources(horiz[top], top, left, right, tolerance_mm),
+                             _edge_sources(vert[left], left, bottom, top, tolerance_mm)]
+                    if not all(ids for ids, _ in edges):
+                        continue
+                    detail["四辺に線片がある組"] += 1
+                    if not ((edges[0][1] and edges[2][1]) or (edges[1][1] and edges[3][1])):
+                        continue
+                    corners = ((left, bottom), (right, bottom), (right, top), (left, top))
+                    ring = [(x * c - y * s, x * s + y * c) for x, y in corners]
+                    key = tuple(sorted((round(x, _LINE_DECIMALS), round(y, _LINE_DECIMALS)) for x, y in ring))
+                    if key in shapes:
+                        continue
+                    shape = geometry.rectangle(ring, min_side_mm=_LINE_EPSILON)
+                    if shape is None:
+                        continue
+                    differences = [m - d for m, d in zip(shape["断面_mm"], (width, height))]
+                    epsilon = 8 * math.ulp(max(abs(v) for point in ring for v in point))
+                    if max(map(abs, differences)) > tolerance_mm + epsilon:
+                        continue
+                    shape["四辺の原線"] = [ids for ids, _ in edges]
+                    shape["原線"] = sorted({n for ids, _ in edges for n in ids})
+                    shape["寸法の差_mm"] = differences
+                    shapes[key] = shape
+    if shapes:
+        reason = "寸法に合う四角が一つ" if len(shapes) == 1 else "寸法に合う四角が複数"
+    elif not pieces:
+        reason = "探索範囲に使える実線・破線の線片がない"
+    elif not detail["短辺の間隔の対"]:
+        reason = "短辺の寸法に合う間隔の対辺がない"
+    elif not detail["長辺の間隔の対"]:
+        reason = "長辺の寸法に合う間隔の対辺がない"
+    elif not detail["間隔二方向の組"]:
+        reason = "交点の近くに両寸法の直交する対辺の組がない"
+    elif not detail["四辺に線片がある組"]:
+        reason = "寸法に合う辺の位置に収まる原線片が四辺にそろわない"
+    else:
+        reason = "四辺に線片はあるが向かい合う二辺を両端まで追えない"
+    return [shapes[k] for k in sorted(shapes)], {**detail, "理由": reason}
+
+
+def _tag_kind(value):
+    """符号表の種類を優先し、一般名「基礎」だけは第5段の支えの呼称に分ける。"""
+    observed = value.get("種類")
+    if observed in stage.SUPPORT_TYPES:
+        return observed
+    if observed not in (None, "基礎"):
+        return None
+    code = value["符号"]
+    tag = stage.SUPPORT_LABEL.fullmatch(code)
+    if tag:
+        # P・FP は型枠の計算区分ではなく、図から支えを探す時の呼称。
+        name = stage.PREFIXES[tag[1]]
+        if name in ("杭", "基礎の上の台"):
+            return name
+        suggested, _ = suggested_type(code, ())
+        product = type_by_symbol_prefix(code, "FND" if observed == "基礎" else suggested)
+        if product == "COL" and observed is None:
+            return "柱"
+        if product == "FND":
+            return "独立基礎"
+    return observed
+
+
+def _tag_crossing(value, crossings, reach):
+    if value.get("所属の保留"):
+        return None, "符号の所属する図が決まらない"
+    position = value.get("位置_mm") or {}
+    point = position.get("X_mm"), position.get("Y_mm")
+    if not all(type(n) in (int, float) and math.isfinite(n) for n in point):
+        return None, "符号の建物座標が決まらない"
+    distances = [(math.dist(point, grid["位置_mm"]), grid) for grid in crossings]
+    shortest = min((d for d, _ in distances), default=math.inf)
+    if shortest > reach:
+        return None, "符号の探索範囲に通り芯の交点がない"
+    nearest = [g for d, g in distances if abs(d - shortest) <= geometry.COORDINATE_EPSILON_MM]
+    if len(nearest) != 1:
+        return None, "符号に最も近い交点が複数ある"
+    return nearest[0], None
+
+
+def _linked_dimensions(link):
+    value = link["値"]
+    section = schedules._dimension_mm(value.get("断面"))
+    if link["状態"] != "確定" or not value.get("断面の記録") or not isinstance(section, dict):
+        return None
+    pair = section.get("幅_mm"), section.get("奥行_mm", section.get("せい_mm"))
+    return pair if all(lists._positive_number(n) for n in pair) else None
+
+
+def _support_from_link(job, link, kind, crossing, reason, reach_mm, tolerance_mm):
+    mark = link["値"]
+    section = mark.get("断面の記録")
+    value = {**stage._scope(job), "符号": mark["符号"], "符号の札": [mark["符号"]], "種類": kind,
+             "交点": crossing, "通り": crossing["通り"] if crossing else None,
+             "階識別子": stage._floor(job, kind), "位置_mm": None, "外周_mm": None,
+             "断面の記録": [section] if section else [], "断面の出どころ": link["出どころ"] if section else None,
+             "四角の数": None, "探索の内訳": {}, "符号の位置_mm": mark.get("位置_mm")}
+    question = None
+    state = "不明"
+    proof_refs = []
+    dims = _linked_dimensions(link)
+    if crossing is None:
+        value["探索結果"] = "交点待ち"
+    elif not dims:
+        value["探索結果"] = "断面の問いが先"
+        reason = "断面の問いが先。確定した二方向の寸法と記録番号が必要"
+        question = link.get("問いの番号")
+    else:
+        shapes, details = find_section_rectangles(job, crossing, dims, reach_mm=reach_mm, tolerance_mm=tolerance_mm)
+        used = {n for shape in shapes for n in shape["原線"]}
+        proof_refs = [symbols._rail_record_number(job, n) for n, proof in job.get("破線の根拠", {}).items()
+                      if used.intersection(proof["原線"])]
+        value.update({"照合した寸法_mm": list(dims), "四角の数": len(shapes), "探索の内訳": details})
+        reason = details["理由"]
+        if len(shapes) == 1:
+            shape, = shapes
+            value.update(shape, 位置_mm=list(shape["芯_mm"]), 探索結果="一つ")
+            state = "確定"
+        else:
+            value["探索結果"] = "複数" if shapes else "見つからない"
+            value["位置の選択肢"] = shapes
+    refs = [*job.get("頼った値", ()), *link.get("頼った値", ()), mark["番号"], link["番号"],
+            *value["断面の記録"], *(crossing or {}).get("頼った値", ()), *proof_refs]
+    return stage.record(f"{link['番号']}-S5-support", "符号から起こした支え" if crossing else "支え符号の交点待ち",
+                        value, state, "文字", reason, job, refs=refs, box=mark.get("bbox_紙pt"),
+                        real_box=value.get("bbox_mm"), question=question, decisions=("D15", "D16", "D73"))
+
+
+def _same_ring(first, second):
+    # S5 の線の輪郭は頂点を小数第4位 mm まで保存する。断面の許容幅で別の形をまとめない。
+    return all(any(math.dist(p, q) <= 2 * _LINE_EPSILON for q in second) for p in first) and (
+        all(any(math.dist(q, p) <= 2 * _LINE_EPSILON for p in first) for q in second))
+
+
+def _reconcile_contours(candidates, contours, minimum):
+    remaining, excluded, merged = [], [], []
+    located = [r for r in candidates if r["値"]["外周_mm"]]
+    for contour in contours:
+        ring = [tuple(p) for p in contour["外周_mm"]]
+        if ring[-1] == ring[0]:
+            ring.pop()
+        if min(math.dist(a, b) for a, b in zip(ring, ring[1:] + ring[:1])) < minimum:
+            excluded.append({"輪郭": contour, "理由": f"輪郭の短辺が {minimum:g} mm 未満"})
+            continue
+        matches = [r for r in located if _same_ring(r["値"]["外周_mm"], contour["外周_mm"])]
+        if not matches:
+            remaining.append(contour)
+            continue
+        merged.append({"輪郭": contour, "候補番号": [r["番号"] for r in matches]})
+        for row in matches:
+            row["値"].setdefault("一致した輪郭", []).append(contour)
+            refs = [*contour.get("符号段の柱面", ())]
+            if contour.get("記録"):
+                refs.append(contour["記録"])
+            row["頼った値"] = list(dict.fromkeys([*row["頼った値"], *refs]))
+    return {"残す輪郭": remaining, "除外輪郭": excluded, "統合輪郭": merged}
+
+
+def build_support_tags(job, links, *, contours=(), tag_reach_mm=TAG_GRID_REACH_MM,
+                       shape_reach_mm=geometry.GRID_REACH_MM, tolerance_mm=geometry.TOLERANCE_MM,
+                       min_contour_side_mm=MIN_CONTOUR_SIDE_MM):
+    """第5段の図別 job と第3段「照合」を受け、符号ごとの支えと輪郭の振り分けを返す。
+
+    contours は同じ図・階の geometry.rectangles の四角。記録番号が既にある時は
+    「記録」で引き継ぐ。未確定の位置は常に None。断面待ちは既存の問いを参照する。
+    """
+    basis = job.get("土台") or {}
+    crossings = basis.get("交点")
+    if crossings is None:
+        crossings = foundation.support_grid(basis) if basis else []
+    candidates, unbound = [], []
+    for link in links:
+        mark = link["値"]
+        if any(mark.get(k) != job.get(k) for k in ("棟", "図", "床の階", "柱の階")):
+            continue
+        kind = _tag_kind(mark)
+        if not kind:
+            continue
+        grid, reason = _tag_crossing(mark, crossings, tag_reach_mm)
+        row = _support_from_link(job, link, kind, grid, reason, shape_reach_mm, tolerance_mm)
+        (candidates if grid else unbound).append(row)
+    return {"候補": candidates, "交点待ち": unbound, **_reconcile_contours(candidates, contours, min_contour_side_mm)}
+
+
+def _point_answer(job, answer):
+    if not isinstance(answer, dict) or not job.get("土台"):
+        return None
+    point = answer.get("点_紙pt")
+    if (isinstance(point, (list, tuple)) and len(point) == 2
+            and all(type(v) in (int, float) and math.isfinite(v) for v in point)
+            and lists._inside(job["図の範囲_紙pt"], *point)):
+        return symbols._building_coordinates(job["土台"])[0](point)
+    return None
+
+
+def _confirm_grid(job, links, found, answers, reach_mm):
+    by_id = {f"{link['番号']}-S5-support": link for link in links}
+    basis = job.get("土台") or {}
+    crossings = basis.get("交点")
+    if crossings is None:
+        crossings = foundation.support_grid(basis) if basis else []
+    pending, questions = [], []
+    for row in found["交点待ち"]:
+        link = by_id[row["番号"]]
+        ask = stage.question(row["番号"] + "-grid", "5-1", job, "この符号が載る通りの交点を図で指してください",
+                             row["理由"], form="I2", box=link["値"].get("bbox_紙pt"))
+        ask["受ける形"] = {"点_紙pt": "確かめた通り芯の交点"}
+        row["問いの番号"] = ask["番号"]
+        answer = answers.get(ask["番号"])
+        point = _point_answer(job, answer)
+        matches = [c for c in crossings if point and math.dist(point, c["位置_mm"]) <= geometry.TOLERANCE_MM]
+        if len(matches) == 1 and not link["値"].get("所属の保留"):
+            placed = _support_from_link(job, link, row["値"]["種類"], matches[0], None,
+                                        reach_mm, geometry.TOLERANCE_MM)
+            placed["値"].update({"交点の出どころ": "人", "交点の問い": ask["番号"]})
+            found["候補"].append(placed)
+            ask.update(状態="閉じた", 答え=answer)
+        else:
+            pending.append(row)
+            if answer is not None:
+                ask["受けなかった答え"] = "図を確定し、その図で一つに決まる交点を指定してください"
+        questions.append(ask)
+    return pending, questions
+
+
+def prepare_records(job, links, shapes, dimensions, answers, reach_mm):
+    """符号の問いの優先順を守り、確かめた外周だけを輪郭・梁端へ渡す。"""
+    from shapely.geometry import Point, Polygon
+
+    found = build_support_tags(job, links, shape_reach_mm=reach_mm)
+    unbound, questions = _confirm_grid(job, links, found, answers, reach_mm)
+    candidates = found["候補"]
+    for row in candidates:
+        value = row["値"]
+        result = value["探索結果"]
+        row["対象"] = "交点の支え"
+        box = (row["根拠の位置"].get("紙の上の位置") or {}).get("bbox_pt")
+        if result in ("複数", "見つからない"):
+            prompt = "この支えの位置を図で指してください"
+            q = stage.question(row["番号"] + "-position", "5-1", job, prompt, row["理由"], form="I2", box=box)
+            choices = value.get("位置の選択肢", [])
+            q["受ける形"] = {"点_紙pt": "支えの内側の点"}
+            q["位置の選択肢"] = choices
+            row["問いの番号"] = q["番号"]
+            answer = answers.get(q["番号"])
+            if isinstance(answer, dict):
+                point = _point_answer(job, answer)
+                if point and not choices:
+                    # 人が示した別の位置も、断面と原線をもう一度照合する。
+                    choices, _ = find_section_rectangles(job, {"位置_mm": point},
+                                                         value["照合した寸法_mm"], reach_mm=0)
+                selected = [s for s in choices if point and Polygon(s["外周_mm"]).covers(Point(point))]
+                if len(selected) == 1:
+                    shape, = selected
+                    value.update(shape, 位置_mm=list(shape["芯_mm"]), 探索結果="人が位置を選択")
+                    row.update(状態="確定", 出どころ="人", 確かめ="通った", 理由="人が示した位置と四辺を照合した")
+                    row["根拠の位置"]["bbox_mm"] = shape["bbox_mm"]
+                    q.update(状態="閉じた", 答え=answer)
+                else:
+                    q["受けなかった答え"] = "指した位置に四辺を確かめられる候補が一つ必要です"
+            questions.append(q)
+        elif result == "断面の問いが先" and not row["問いの番号"]:
+            q = stage.question(row["番号"] + "-section", "5-1", job, "この符号の断面寸法を確かめてください",
+                               row["理由"], form="I1", box=box)
+            q["戻って確かめる手"] = "3-2"
+            row["問いの番号"] = q["番号"]
+            questions.append(q)
+    contours = _reconcile_contours(candidates, shapes, MIN_CONTOUR_SIDE_MM)
+    by_footprint = defaultdict(list)
+    for row in candidates:
+        value = row["値"]
+        if value["外周_mm"]:
+            ring = tuple(sorted((round(x, _LINE_DECIMALS), round(y, _LINE_DECIMALS)) for x, y in value["外周_mm"]))
+            by_footprint[value["種類"], ring].append(row)
+    for rows in by_footprint.values():
+        for row in rows:
+            value = row["値"]
+            box = (row["根拠の位置"].get("紙の上の位置") or {}).get("bbox_pt")
+            if len(rows) > 1:
+                reason = "同じ種類の複数の符号が同じ四辺を指している"
+                q = stage.question(row["番号"] + "-duplicate", "5-1", job,
+                                   "この輪郭に対応する符号を図で確かめてください", reason, form="I2", box=box)
+                value.update({"競合する符号": [r["番号"] for r in rows], "観測した外周_mm": value["外周_mm"],
+                              "位置_mm": None, "外周_mm": None, "探索結果": "符号が競合"})
+                row.update(状態="不明", 理由=reason, 確かめ="未", 問いの番号=q["番号"])
+                questions.append(q)
+            elif value["種類"] == "柱":
+                position, state, source, reason, refs, q = stage._position_column(
+                    row["番号"], job, value, value["交点"], dimensions, answers, box, row["出どころ"],
+                )
+                value.update(position)
+                row["頼った値"].extend(refs)
+                row.update(状態=state, 理由=reason, 出どころ=source, 確かめ="通った" if state == "確定" else "未")
+                if q:
+                    questions.append(q)
+                    row["問いの番号"] = q["番号"]
+    for row in candidates:
+        faces = [n for contour in row["値"].get("一致した輪郭", ()) for n in contour.get("符号段の柱面", ())]
+        if faces:
+            row["値"]["符号段の柱面"] = faces
+    return candidates, unbound, questions, contours

@@ -85,7 +85,7 @@ def test_rejection_stays_in_records_but_cannot_support_a_beam():
     assert all(excluded["番号"] not in r["値"]["両端の支え"].values() for r in result["梁"])
 
 
-@pytest.mark.parametrize(("width", "matches"), [(40, True), (41, False)])
+@pytest.mark.parametrize(("width", "matches"), [(220, True), (221, False)])
 def test_question_shows_list_dimensions_and_only_matching_pairs(width, matches):
     args = foundation_plan()
     raw = args[-1][1]
@@ -93,12 +93,12 @@ def test_question_shows_list_dimensions_and_only_matching_pairs(width, matches):
     raw.words = [mark("文字甲", 20, 50), mark("遠く", 55, 50), mark("F1", 100, 50)]
     for code in ("C1", "C2"):
         args[3]["断面"].append({"番号": code, "状態": "確定", "値": {
-            "符号": code, "部材の種類": "柱", "断面": {"幅_mm": width, "奥行_mm": 42},
+            "符号": code, "部材の種類": "柱", "断面": {"幅_mm": width, "奥行_mm": 240},
         }})
     # 合う柱は重複をまとめる。不一致のケースでは杭の寸法も候補から離す。
     args[3]["断面"] = [r for r in args[3]["断面"] if r["番号"] != "section"]
     if not matches:
-        args[3]["断面"][0]["値"]["断面"] = {"幅_mm": 200, "奥行_mm": 210}
+        args[3]["断面"][0]["値"]["断面"] = {"幅_mm": 400, "奥行_mm": 410}
     requests = []
 
     def judge(req):
@@ -112,9 +112,9 @@ def test_question_shows_list_dimensions_and_only_matching_pairs(width, matches):
     for req in (initial, retry):
         q = stage_question("S5", req)
         assert q.crops[0].marks == ((10, 39, 30, 61),)
-        assert q.shown["周辺の文字"] == ["文字甲"] and q.shown["赤い枠の大きさ_mm"] == [20, 22]
-        assert q.shown["リストにある断面の寸法_mm"]["柱"] == [[width, 42]]
-        hit = {"種類": "柱", "寸法_mm": [width, 42]}
+        assert q.shown["周辺の文字"] == ["文字甲"] and q.shown["赤い枠の大きさ_mm"] == [200, 220]
+        assert q.shown["リストにある断面の寸法_mm"]["柱"] == [[width, 240]]
+        hit = {"種類": "柱", "寸法_mm": [width, 240]}
         assert q.shown["寸法が合うリストの部材"].count(hit) == int(matches)
         if not matches:
             assert q.shown["寸法が合うリストの部材"] == []
@@ -178,7 +178,7 @@ def test_nearby_label_conflict_preserves_full_schedule_and_explains_the_hold():
     # 左の F2 は寸法が違う。P1 は寸法が合うが、左の札とは対応しない。
     args[-1][1].words[0] = mark("F2", 20, 50)
     args[3]["断面"].append({"番号": "large-footing", "状態": "確定", "値": {
-        "符号": "F2", "断面": {"幅_mm": 200, "せい_mm": 220},
+        "符号": "F2", "断面": {"幅_mm": 400, "せい_mm": 420},
     }})
     requests = []
 
@@ -187,7 +187,7 @@ def test_nearby_label_conflict_preserves_full_schedule_and_explains_the_hold():
         return {"種類": "杭", "近くの文字": "F2", "根拠": "杭の寸法と一致"}
 
     result = s5_stage.run_stage(*args, judge=answer)
-    assert {"種類": "杭", "寸法_mm": [20, 22]} in requests[0]["寸法が合うリストの部材"]
+    assert {"種類": "杭", "寸法_mm": [200, 220]} in requests[0]["寸法が合うリストの部材"]
     left, _ = result["支え"]
     assert left["値"]["種類"] is None and left["AI の問い"]["状態"] == "人の確認待ち"
     assert "札" in left["AI の試行"][-1]["検算"]

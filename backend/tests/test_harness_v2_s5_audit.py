@@ -23,18 +23,18 @@ def test_audit_17_cannot_close_the_beam_with_a_chord_across_a_corner():
 def test_audit_19_central_segment_is_recomputed_against_the_support_faces():
     args = foundation_plan()
     args[4]["スパン"][0]["値"]["端部・中央の長さ"] = {
-        "端部": {"幅_mm": 10, "せい_mm": 20},
-        "中央": {"幅_mm": 10, "せい_mm": 15},
-        "端部の長さ_mm": 15,
-        "中央の長さ_mm": 50,
-        "内法の長さ_mm": 80,
+        "端部": {"幅_mm": 100, "せい_mm": 200},
+        "中央": {"幅_mm": 100, "せい_mm": 150},
+        "端部の長さ_mm": 150,
+        "中央の長さ_mm": 500,
+        "内法の長さ_mm": 800,
         "確かめ": "通った",
     }
     result = stage.run_stage(*args)
     beam = result["梁"][0]["値"]
-    assert beam["内法の長さ_mm"] == 60
-    assert beam["端部・中央の長さ"]["中央の長さ_mm"] == 30
-    assert beam["端部・中央の長さ"]["内法の長さ_mm"] == 60
+    assert beam["内法の長さ_mm"] == 600
+    assert beam["端部・中央の長さ"]["中央の長さ_mm"] == 300
+    assert beam["端部・中央の長さ"]["内法の長さ_mm"] == 600
 
 
 def test_audit_21_carries_completed_manual_pick_as_its_own_record():
@@ -56,7 +56,7 @@ def test_audit_21_carries_completed_manual_pick_as_its_own_record():
 def test_audit_22_gate_remeasures_length_from_the_saved_faces():
     result = stage.run_stage(*foundation_plan())
     beam = result["梁"][0]
-    beam["値"]["内法の長さ_mm"] = 600
+    beam["値"]["内法の長さ_mm"] = 6000
     gate, facts = stage.exit_gate([beam], result["records"], [], {})
     assert gate[stage.EXIT] == [0, 1]
     assert any(fact["行"] == beam["番号"] for fact in facts)
@@ -96,10 +96,10 @@ def test_audit_12_inclined_grid_intersection_uses_same_building_coordinates():
 
     args = foundation_plan()
     basis = args[2]["図の土台"]["渡す図"]["plan"]
-    basis["斜めの通り芯"] = [{"名前": "D1", "端_mm": [[0, 20], [100, 80]], "記録番号": "diagonal"}]
+    basis["斜めの通り芯"] = [{"名前": "D1", "端_mm": [[0, 200], [1000, 800]], "記録番号": "diagonal"}]
     crossings = foundation.support_grid(basis)
     (crossing,) = [r for r in crossings if r["通り"] == {"X": "X1", "斜め": "D1"}]
-    assert crossing["位置_mm"] == (20, 32)
+    assert crossing["位置_mm"] == (200, 320)
     assert crossing["位置_紙pt"] == (20, 32)
     assert crossing["頼った値"] == ["diagonal"]
 
@@ -128,7 +128,7 @@ def test_audit_16_only_verified_foundation_predecessors_keep_their_faces():
     pile = stage.record(
         "pile", "基礎の平面形",
         {"種類": "杭", "図": "plan", "床の階": "基礎",
-         "外周_mm": [(15, 44), (25, 44), (25, 56), (15, 56)]},
+         "外周_mm": [(150, 440), (250, 440), (250, 560), (150, 560)]},
         "仮", "線", "形が未確定", {"頁": "S-TEST"},
     )
     result = stage.run_stage(*args, foundation_members=[pile])
@@ -156,7 +156,7 @@ def test_audit_24_keeps_outside_grid_search_with_limits_and_source():
     args = foundation_plan()
     result = stage.run_stage(*args, grid_reach_mm=2, min_side_mm=1)
     assert result["支え"]
-    args[2]["図の土台"]["渡す図"]["plan"]["通り芯_mm"]["Y"] = {"Y1": 90, "Y2": 100}
+    args[2]["図の土台"]["渡す図"]["plan"]["通り芯_mm"]["Y"] = {"Y1": 900, "Y2": 1000}
     args[2]["図の土台"]["渡す図"]["plan"].pop("交点")
     result = stage.run_stage(*args, grid_reach_mm=2, min_side_mm=1)
     rows = [r for r in result["records"] if r["対象"] == "支えの交点探索の候補外"]

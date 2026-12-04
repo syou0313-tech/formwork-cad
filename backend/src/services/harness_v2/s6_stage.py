@@ -2797,10 +2797,13 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
                     edge["相手の平面形"] = [{"記録": n, "外周_mm": _from_polygon(p)} for n, p in neighbors if n in references]
         else:
             contacts = []
-        status = row["状態"] if contacts and not upstream else "仮"
+        pending_tag = row["状態"] == "不明" and value.get("探索結果") and footprint is None
+        status = row["状態"] if pending_tag or contacts and not upstream else "仮"
+        reason = row["理由"] if pending_tag else "支えと周囲の部材の平面形を保持した"
         draft = make_record(f"{number}-S6-shape", "6-10", "支えの形",
-                            {**value, "元の部材": number, "外周_mm": _from_polygon(footprint)}, status, "線",
-                            "支えと周囲の部材の平面形を保持した", job, paper=_paper(row),
+                            {**value, "元の部材": number, "外周_mm": _from_polygon(footprint)}, status,
+                            row["出どころ"] if pending_tag else "線", reason, job, paper=_paper(row),
+                            question=row.get("問いの番号") if pending_tag else None,
                             refs=[number, *row.get("頼った値", ()), *(e["接する物"] for e in contacts
                                   if e["接する物"] not in ("不明", "小口", "地盤"))], edges=contacts)
         primary.append(draft)

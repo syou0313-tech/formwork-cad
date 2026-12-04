@@ -182,17 +182,21 @@ def test_5_uses_the_verified_column_outline_already_saved_by_symbols(label):
     from test_harness_v2_s4 import fixture, mark
 
     truth, roles, base, lists, raw = fixture()
+    base["図の土台"]["渡す図"]["plan"].update({
+        "縮尺_mm_per_紙pt": 10,
+        "通り芯_mm": {"X": {"X1": 0, "X2": 1000}, "Y": {"Y1": 500, "Y2": 1000}},
+    })
     raw[1].words = [mark(label, 20, 50)]
     lists["断面"] = [{"番号": "柱断面", "状態": "確定", "値": {
-        "符号": label, "部材の種類": "柱", "階": "基礎", "断面": {"幅_mm": 20, "せい_mm": 20},
+        "符号": label, "部材の種類": "柱", "階": "基礎", "断面": {"幅_mm": 200, "せい_mm": 200},
     }}]
     proof = s5_stage.record(f"S4-plan-1階-word-1-{label}-face", "柱の輪郭の根拠",
-                            {"bbox_mm": [10, 40, 30, 60]}, "確定", "線", "四辺の原線",
+                            {"bbox_mm": [100, 400, 300, 600]}, "確定", "線", "四辺の原線",
                             {"頁": "PLAN"}, refs=["柱断面"])
     result = s5_stage.run_stage(truth, roles, base, lists, {"records": [proof]}, raw)
     (support,) = result["支え"]
     assert support["値"]["種類"] == "柱"
-    assert support["値"]["bbox_mm"] == [10, 40, 30, 60]
+    assert support["値"]["bbox_mm"] == [100, 400, 300, 600]
     assert proof["番号"] in support["頼った値"]
     assert support["状態"] == "仮"
 

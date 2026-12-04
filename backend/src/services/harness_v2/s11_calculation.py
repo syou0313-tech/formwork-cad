@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from ...utils.jis_round import jis_round
@@ -69,6 +70,7 @@ def _pair(value):
 
 PRODUCT_TYPES = {
     "柱": ("COL", "_calc_column"),
+    "基礎柱": ("COL", "_calc_column"),
     "梁": ("BEM", "_calc_beam"),
     "大梁": ("GIR", "_calc_beam"),
     "小梁": ("BEM", "_calc_beam"),
@@ -124,6 +126,8 @@ def product_input(record, *, absolute=False):
         raise ValueError(record["理由"] if isinstance(value, dict) and value.get("積算入力の食い違い")
                          else "部材の積算入力が未確認")
     kind = value.get("種類")
+    if kind == "基礎の上の台" and value.get("積算の種類の問い") and not value.get("積算の種類"):
+        raise ValueError("符号に対応する積算の種類を人が確認する")
     if not isinstance(kind, str) or kind not in PRODUCT_TYPES:
         raise ValueError("判断表に合う部材の種類が未確認" if not _text(kind)
                          else "判断表に無い部材")
@@ -132,6 +136,12 @@ def product_input(record, *, absolute=False):
     dimension = "断面_mm" if code == "COL" else "平面寸法_mm"
     section = value.get(dimension) or rectangle
     position = value.get("位置_mm") or center
+    if rectangle and value.get("探索結果") in ("一つ", "人が位置を選択"):
+        # S5 の断面は短辺・長辺の順。重心も同じ外周から得た値と厳密に照合する。
+        if dimension == "断面_mm" and _pair(section) and sorted(section) == sorted(rectangle):
+            section = rectangle
+        if _pair(position) and tuple(position) == Polygon(value["外周_mm"]).centroid.coords[0]:
+            position = center
     if rectangle and (_pair(section) and list(section) != rectangle or _pair(position) and list(position) != center):
         raise ValueError("外周と部材の寸法・位置が食い違う")
     if value.get("穴_mm") or (value.get("高さの区間") and len(value["高さの区間"]) > 1):
@@ -326,7 +336,7 @@ def calculate_member(source, contacts=None):
         "m³": None,
         "計算の根拠": [],
     }
-    for field in ("積算入力の根拠", "積算入力の食い違い"):
+    for field in ("積算入力の根拠", "積算入力の食い違い", "積算の種類の根拠"):
         if field in member:
             value[field] = member[field]
     state = source["状態"]
@@ -390,7 +400,9 @@ def calculate_member(source, contacts=None):
             reason, state = str(error), "不明"
 
     step = "11-1b" if state == "手拾い" else "11-1"
-    if state == "不明" or state == "手拾い" and not value["計算の根拠"]:
+    if state == "不明" and member.get("積算の種類の問い") and not member.get("積算の種類"):
+        asked = member["積算の種類の問い"]
+    elif state == "不明" or state == "手拾い" and not value["計算の根拠"]:
         # 上流で既に開いている手拾いの入力は同じ番号でつなぐ。
         asked = (asked if state == "手拾い" else None) or f"Q-{number}"
         question = s0.question(
