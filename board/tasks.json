@@ -3872,11 +3872,12 @@
    "conditions": [
     1
    ],
-   "status": "assigned",
+   "status": "deferred",
    "added": "2026-12-01 ホームの会話（翔さん「並行して開発が進められる環境を」・計画と監査 ~/reports/autorun/formwork-cad/parallel-20261201/）",
    "answer": "2026-12-04 07:12 判断役（Codex・基準: 開発が進むか）: 通し役は、できた範囲で今回の作業を済みとし、板の検証失敗は司令塔へ引き継ぐ。 ／ `backend/tests/test_harness_v2_ui_pilot.py` は作業枝にある（`git cat-file -e` の終了値0）。測定版 `e1adeedf` で準備エラーになった試験名 `test_pilot_is_opt_in_and_scoped_to_the_project_and_organization` を報告に明記する。 ／ 検証結果は「1,460件通過・準備エラー1件・板の検証は終了値1」、通し結果は「棟Aは帳票まで到達、棟Bは第3段の実行枠待ちで停止」と記録する。 ／ 認証試験を保証する環境の選定は司令塔に委ねる。通し役は試験の移設やデータベースの新設を行わず、作り役の修正も待たなくてよい。",
    "queue_file": "21-T-V2-E2E3.md",
-   "assigned_at": "2026-12-04 07:13:02"
+   "assigned_at": "2026-12-04 07:13:02",
+   "deferred_reason": "2026-12-04 10:4x 司令塔（Claude）: 済にはしない。通しの結果（棟 A は帳票まで・棟 B は第 3 段の実行枠待ち）は報告のとおり。板の確かめが落ちた原因は、作業の枝の試験 backend/tests/test_harness_v2_database_ui_pilot.py がデータベースを要り、確かめ（データベースなしで test_harness_v2_*.py を流す）で準備エラーになる事（aheadcheck.cache の記録で確認）。名前の直しは作り役の T-V2-DBTEST。通し役の続きは T-V2-VIEW1。二棟の通しは作り役の T-V2-END が流す"
   },
   {
    "id": "T-V2-WIRE",
@@ -5791,6 +5792,108 @@
    "assigned_at": "2026-12-02 12:30:01",
    "done_at": "2026-12-02 13:03:01",
    "evidence": "報告 /home/syou/reports/autorun/formwork-cad/lanes/v2prep/T-V2-PRE17.md／枝 codex/v2-prep の先端 b4a986c87／check 合格: bash ~/.claude/autorun/board/aheadcheck.sh T-V2-PRE17 → commit b4a986c87 は枝 codex/v2-prep にあり・既にあるファイルの変更 0・v2 の試験 1245 passed, 1 warning in 21.28s"
+  },
+  {
+   "id": "T-V2-DBTEST",
+   "lane": "formwork-sol",
+   "priority": "P0",
+   "order": 2.2052,
+   "branch": "feat/wall-bands",
+   "deps": [],
+   "lane_orig": "trunk",
+   "title": "読取のハーネス v2: データベースが要る試験 1 本を、データベースなしで流す試験の組（test_harness_v2_*.py）から外に出す（先回り・通し役の確かめを通すため）",
+   "purpose": "作業の枝の backend/tests/test_harness_v2_database_ui_pilot.py（commit 47c11aa5 で追加）は、試験用のデータベースが要る。先回りと通し役の板の確かめ（aheadcheck.sh）は、データベースなしで backend/tests/test_harness_v2_*.py を流すので、この 1 本が準備エラー（127.0.0.1:1 へ接続できない）になり、どの作業も済にならない（T-V2-E2E3 が 2 回落ちた。記録 ~/.claude/autorun/board/aheadcheck.cache/ea57788c….log）。並行の作業（T-V2-VIEW1・T-V2-VIEW2）を通すために、先に直す。",
+   "steps": [
+    "(答え) 司令塔からの指示: 2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」 試験の中身は変えない・弱めない・skip にしない。置き場（名前）だけを直す。",
+    "(1) backend/tests/test_harness_v2_database_ui_pilot.py を、test_harness_v2_ で始まらない名前へ git mv する（例 backend/tests/test_reading_v2_pilot_database.py）。中身は変えない",
+    "(2) データベースなしの命令（先回りの常設の指示にある v2 の試験の全部）で、準備エラーが 0 になる事を確かめ、件数と終了値を報告に書く",
+    "(3) 名前を変えた試験が、隔離データベースの試験で今までどおり流れて通る事を確かめ、命令・件数・終了値を報告に書く（流れなくなっていたら、流す側の指定を直す）",
+    "(4) ほかに、データベース・外部の接続が要るのに test_harness_v2_ で始まる試験が無いかを数えて報告に書く（あれば同じ扱い）",
+    "報告は ~/reports/autorun/formwork-cad/lanes/sol/T-V2-DBTEST.md。1 行目に「済: commit <hash>（feat/wall-bands）」"
+   ],
+   "done_criteria": "データベースなしの v2 の試験の全部が準備エラー 0・終了値 0 で通り、名前を変えた試験が隔離データベースの試験で通る。試験の中身の変更が 0",
+   "verify": "報告の commit が作業の枝にあり、司令塔が同じ命令（データベースなし）で流して終了値 0 を確かめる",
+   "files": [
+    "backend/tests/test_harness_v2_database_ui_pilot.py",
+    "backend/tests/test_reading_v2_*.py"
+   ],
+   "conditions": [
+    1
+   ],
+   "status": "ready",
+   "added": "2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」"
+  },
+  {
+   "id": "T-V2-VIEW1",
+   "lane": "formwork-v2prep",
+   "priority": "P0",
+   "order": 0.6,
+   "branch": "codex/v2-prep",
+   "deps": [],
+   "title": "通し役: 通しの出力（S0〜S11 の記録）から「表示用のまとめ」（1 棟で 1 つ・2 MB 以下・行と問いと数）を作る道具を、新しいファイルで作る",
+   "purpose": "完成は「使う人が図面を入れ、質問に答えるだけで帳票まで出し、その帳票を自分の名前で仕事に使える」事（今効いている決定の 2 節・2026-12-04 の追記「根拠を出せるかが物差し」）。実図面 1 頁を実際の AI で第 11 段まで通すと、流れは通るが、出力が人の確かめられる大きさではない（第 10 段の記録 2.3 GB・社内向け PDF 36,697 頁・質問の表 86,147 行・候補行 1,412）。見せるべき中身（符号の付いた部材と、段ごとの数件〜十数件の問い）は小さい。受け渡す形（表示用のまとめ）を 1 つに決め、読みの直しと並行して、まとめを作る道具と、それを見せる API・画面を作る。",
+   "steps": [
+    "(答え) 司令塔からの指示。先に読み、これに従う: 2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」 依頼の文書を正にする。新しい判断はしない（記録にある事を小さくまとめるだけ）。正解・期待値は読まない。実際の AI は呼ばない。",
+    "(0) 依頼の文書 ~/worktrees/formwork-cad/prompts-shape/docs/verification/2026-12-04-shape-prompts/依頼-表示用のまとめ.md と、同じ場所の 表示用のまとめ-見本.json を全部読む。枝 codex/v2-prep に feat/wall-bands を取り込む",
+    "(1) 試験を先に書く（合成した記録で）: 行に 場所・読んだ値（出どころつき）・拾い方・数式・状態・決まらない理由・先に答える問い が入る／同じ答えで閉じる問いが 1 件に束なる／種類も符号も無い線・輪郭の候補は行にならず「行にしなかった記録」に理由ごとの件数で出る／仮の面積と確定の面積が分かれる／問いが 200 件超・まとめが 2 MB 超の時は切り捨てずに「多すぎる」と段ごとの件数を出して終了値が 0 以外",
+    "(2) 新しいファイル backend/src/services/harness_v2/pipeline_view.py（名前は取り込みやすい物でよい）と、命令 1 つで作る道具 docs/verification/harness-v2-e2e/make_view.py を作る。入力は通しの出力の置き場、出力は 表示用のまとめ.json。大きな記録（第 8〜10 段は数百 MB〜2 GB）は全部をメモリに載せずに読む。使ったメモリの最大と秒数を測って報告に書く",
+    "(3) 手元にある二棟の代役の通しの出力（自分が T-V2-E2E3 で流した物・作り役が流した物。新しく通しは流さない）で道具を流し、次を報告に表で書く: まとめの大きさ／区分ごとの行の数／状態ごとの行の数／開いている問いの数（束ねる前と後）／行にしなかった記録（理由ごと）／読んだ値が 4 つ（場所・値・拾い方・数式）そろった行の数。数が合わない・欄が取れない所は「つなぎ目の穴」として、どの段のどの記録にどの欄が要るかを 1 件 1 行で書く（直すのは作り役）",
+    "(4) 見本の JSON と自分の出力の形が同じ事を、形の検査（必須の欄・型）の試験で確かめる。形を変える必要が出たら、変えずに「形への提案」として報告に書く（画面の担当が同じ見本で作っているため）",
+    "(5) 報告の前に、先回りの常設の指示にある命令（データベースなしの v2 の試験の全部）を流す。test_harness_v2_database_ui_pilot.py の準備エラーが出る時は、作業の枝に T-V2-DBTEST の直しが入るのを待って取り込み直してから commit と報告をする（その試験は直さない）",
+    "報告は ~/reports/autorun/formwork-cad/lanes/v2prep/T-V2-VIEW1.md。1 行目に「済: commit <hash>（codex/v2-prep）」"
+   ],
+   "done_criteria": "二棟の通しの出力から表示用のまとめが命令 1 つで出て、形が見本と同じで、(3) の表とつなぎ目の穴が報告にある。v2 の試験の全部が通り、既にあるファイルの変更が 0",
+   "verify": "板の確かめ aheadcheck",
+   "check": "bash ~/.claude/autorun/board/aheadcheck.sh T-V2-VIEW1",
+   "files": [
+    "backend/src/services/harness_v2/pipeline_view.py",
+    "backend/tests/test_harness_v2_pipeline_view*.py",
+    "docs/verification/harness-v2-e2e/make_view.py"
+   ],
+   "conditions": [
+    1,
+    2
+   ],
+   "status": "assigned",
+   "added": "2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」",
+   "queue_file": "22-T-V2-VIEW1.md",
+   "assigned_at": "2026-12-04 10:28:02"
+  },
+  {
+   "id": "T-V2-VIEW2",
+   "lane": "formwork-ahead1",
+   "priority": "P0",
+   "order": 0.8,
+   "branch": "codex/ahead1",
+   "deps": [],
+   "title": "先回り: 「表示用のまとめ」を見せる API と画面の部品（結果の行→図面・読んだ値・拾い方・数式／質問の一覧と回答）を、新しいファイルで作る（開発用に指定した案件だけ）",
+   "purpose": "完成は「使う人が図面を入れ、質問に答えるだけで帳票まで出し、その帳票を自分の名前で仕事に使える」事（今効いている決定の 2 節・2026-12-04 の追記「根拠を出せるかが物差し」）。実図面 1 頁を実際の AI で第 11 段まで通すと、流れは通るが、出力が人の確かめられる大きさではない（第 10 段の記録 2.3 GB・社内向け PDF 36,697 頁・質問の表 86,147 行・候補行 1,412）。見せるべき中身（符号の付いた部材と、段ごとの数件〜十数件の問い）は小さい。受け渡す形（表示用のまとめ）を 1 つに決め、読みの直しと並行して、まとめを作る道具と、それを見せる API・画面を作る。 2026-12-03 の試作（合成の柱 1 本・backend/src/api/reading_v2_pilot.py・frontend/src/features/question-list/ReadingV2Confirmation.tsx）と、下調べ ~/reports/autorun/formwork-cad/lanes/ahead1/T-V2-WIRE.md の案 B の続き。",
+   "steps": [
+    "(答え) 司令塔からの指示。先に読み、これに従う: 2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」 この作業に限り、frontend の新しいファイルを足してよい。流してよいのは、v2 の試験（常設の指示の命令）・足した画面の部品の試験（対象のファイルだけ）・型検査。frontend の依存が作業ツリーに無ければ npm ci で入れてよい（Windows の C の空き 12 GiB の安全線を守る。足りなければ入れずに報告する）。ビルド・docker・公開環境・実際の AI は使わない。既にあるファイルは変えない（既存の画面へのつなぎ込みは、作り役が後の作業で行う）。",
+    "(0) 依頼の文書 ~/worktrees/formwork-cad/prompts-shape/docs/verification/2026-12-04-shape-prompts/依頼-表示用のまとめ.md と 表示用のまとめ-見本.json、試作の 2 つのファイル、下調べの案 B を読む。画面の指針 ~/.claude/design-principles.md を読む。枝 codex/ahead1 に feat/wall-bands を取り込む",
+    "(1) API（新しいファイル backend/src/api/reading_v2_view.py など）: 表示用のまとめを返す口／行または問いの番号から原図の切り出し（印つきの PNG）を返す口／問いへの答えを保存する口。試作と同じく、開発用に指定した案件と組織の時だけ使える。答えは図面の指紋と版が合う時だけ受け、古い版は 409。保存先は試作と同じ処理の記録（新しい表を作らない）。試験を先に書く。データベースが要る試験は test_harness_v2_ で始まる名前にしない",
+    "(2) 画面の部品（新しい置き場 frontend/src/features/reading-v2/ など）: 1920×1080 で縦に積まず 1 画面に同時に見せる・本文 13〜14px。(a) 結果: 左に行の表（区分・符号・場所・面積・体積・状態）、右に選んだ行の図面の切り出し（印つき）と、読んだ値（出どころつき）・拾い方・数式。未確定の行は理由と「先に答える問い」へ進める (b) 質問: 上流から順の一覧。選ぶと図面の切り出しと入力（I1〜I7 のうち見本に出る型から。残りは未接続と書く）。答えると決まる行の数を見せる (c) 上に段ごとの進み・確定／仮／不明の数・仮の面積・行にしなかった記録の件数",
+    "(3) 見本の JSON を読ませた部品の試験を書く: 行を選ぶと 4 つ（場所・読んだ値・拾い方・数式）が出る／値が無い行は空欄と理由が出る（決まった数に見せない）／出どころ（図面の文字・人の答え・AI の答え・仮の値）が行の中で見える／問いに答える操作が保存の口を呼ぶ",
+    "(4) 「## 取り込み方」に、作り役が既存の画面（質問の一覧・取込の進捗）へつなぐ所を、ファイルと関数の名前で書く。表示用のまとめの形で足りない欄があれば「形への提案」として書く（勝手に形を変えない。まとめを作る道具は通し役の T-V2-VIEW1）",
+    "(5) 報告の前に v2 の試験の全部を流す。test_harness_v2_database_ui_pilot.py の準備エラーが出る時は、作業の枝に T-V2-DBTEST の直しが入るのを待って取り込み直してから commit と報告をする（その試験は直さない）",
+    "報告は ~/reports/autorun/formwork-cad/lanes/ahead1/T-V2-VIEW2.md。1 行目に「済: commit <hash>（codex/ahead1）」。画面の部品の試験と型検査の件数・終了値も書く。実画面での確かめは未実施なら「未測定」と書く"
+   ],
+   "done_criteria": "見本の表示用のまとめから、結果の行→図面・読んだ値・拾い方・数式と、質問の一覧と回答が、API と画面の部品で出る。部品の試験と型検査と v2 の試験の全部が通り、既にあるファイルの変更が 0。取り込み方が報告にある",
+   "verify": "板の確かめ aheadcheck。画面の実物の確かめは、作り役が取り込んだ後に行う",
+   "check": "bash ~/.claude/autorun/board/aheadcheck.sh T-V2-VIEW2",
+   "files": [
+    "backend/src/api/reading_v2_view.py",
+    "backend/tests/test_harness_v2_view_api*.py",
+    "frontend/src/features/reading-v2/**"
+   ],
+   "conditions": [
+    2,
+    6
+   ],
+   "status": "assigned",
+   "added": "2026-12-04 10:4x 司令塔（指示文を作る担当の Claude）。翔さん「ここまで来たらフロントエンドと API の手直しも出来るのでは無いですか？並行して検討して下さい。」「確実に今日完成させましょう。」",
+   "queue_file": "26-T-V2-VIEW2.md",
+   "assigned_at": "2026-12-04 10:28:02"
   }
  ]
 }
