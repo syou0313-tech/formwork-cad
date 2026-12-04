@@ -130,6 +130,7 @@ def test_member_evidence_and_answer_groups(tmp_path):
     assert counts["面積"] == {"確定": 7, "仮": 7}
     assert counts["行にしなかった記録"] == [{"理由": "塗りの輪郭を四角と判定できない", "件数": 2}]
     assert counts["開いている問い"] == len(view["問い"]) == 1
+    assert counts["今答えられる問い"] == counts["束ねる前の開いている問い"] == 2
     assert counts["多すぎる"] is None
     question, = view["問い"]
     assert question["入力の型"] == "I3"
@@ -218,9 +219,8 @@ def test_adopted_reading_and_accepted_answer_take_precedence(tmp_path):
     saved[10]["人の答え"] = {"Q-S3-edited": {"幅_mm": 465}}
     proc, view = run_view(tmp_path, saved)
     assert proc.returncode == 0
-    question, = view["問い"]
-    assert question["状態"] == "閉じた"
-    assert question["答え"] == {"幅_mm": 465}
+    assert view["問い"] == []
+    assert view["数"]["束ねる前の開いている問い"] == 0
     for row in view["行"]:
         width, = [v for v in row["読んだ値"] if v["名前"] == "幅"]
         assert (width["値"], width["出どころ"], width["根拠の位置"]["bbox_紙pt"]) == (465, "人の答え", [3, 4, 6, 8])
@@ -319,3 +319,217 @@ def test_section_keeps_end_and_middle_dimensions_and_length_source(tmp_path):
     vals = {r["名前"]: r for r in view["行"][0]["読んだ値"]}
     assert (vals["端部の幅"]["値"], vals["中央の幅"]["値"]) == (400, 350)
     assert vals["端部の長さ"]["出どころ"] == "詳細図"
+
+
+@pytest.mark.parametrize("upstream_closed", [False, True])
+def test_only_unblocked_questions_are_listed(tmp_path, upstream_closed):
+    saved = building()
+    section = saved[3]["records"][0]
+    parent_id = "Q-S3-section"
+    section["問いの番号"] = parent_id
+    saved[3]["questions"] = [human_question(parent_id, section["番号"])]
+    saved[10]["questions"] = []
+    saved[10]["records"] = []
+    if upstream_closed:
+        saved[10]["答えで閉じた問い"] = [parent_id]
+        saved[10]["人の答え"] = {parent_id: {"幅_mm": 450}}
+
+    # 数量 → 梁 → 札 → 断面。複数の部材で同じ回答を待つ。
+    downstream = []
+    for i, quantity in enumerate(saved[11]["数量"][:2]):
+        member = saved[6]["梁"][i]
+        member["値"].pop("断面の記録")
+        member["頼った値"] = [saved[4]["符号"][i]["番号"]]
+        quantity["頼った値"] = [member["番号"]]
+        qid = "Q-" + quantity["番号"]
+        quantity["問いの番号"] = qid
+        downstream.append(qid)
+        saved[11]["questions"].append({
+            **human_question(qid, quantity["番号"]), "段": "S11",
+            "問い": "手拾いした数量と計算式を入力してください",
+        })
+
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    counts = view["数"]
+    listed = {q["番号"] for q in view["問い"]}
+    assert listed == (set(downstream) if upstream_closed else {parent_id})
+    assert counts["今答えられる問い"] == len(listed)
+    assert counts["上流の答え待ち"] == (0 if upstream_closed else 2)
+    assert counts["答え待ちの段ごとの件数"].get("S11", 0) == counts["上流の答え待ち"]
+    assert counts["待っている上流の問いの番号ごとの上位"].get(parent_id, 0) == counts["上流の答え待ち"]
+    assert counts["人に聞く物ではない候補"] == 0
+    assert counts["束ねる前の開いている問い"] == counts["今答えられる問い"] + counts["上流の答え待ち"]
+    assert all(set(r["先に答える問い"]) <= listed for r in view["行"])
+    assert {qid for row in view["行"] for qid in row["先に答える問い"]} == listed
+
+
+def test_only_unnamed_untyped_line_candidates_are_hidden(tmp_path):
+    saved = stages()
+    reason = "符号の札・両端の柱面・隣のスパンの根拠がない"
+    for i, identity in enumerate(({}, {"符号": "B1"}, {"種類": "大梁"})):
+        number = f"S4-span-{i}"
+        value = {"符号": None, "線の対": [100, 101], "候補の札": [], "先に確かめる問い": [], **identity}
+        saved[4]["records"].append(record(number, "線の対の照合保留", value, state="不明",
+                                          reason=reason, question=f"Q-{number}"))
+        saved[4]["questions"].append({**human_question(f"Q-{number}", number), "段": "S4",
+                                      "手": "4-4", "問い": "この線に付く符号を確かめてください"})
+    # 同じ段・手・問いの文でも、対象記録のない問いは表示する。
+    missing = {**saved[4]["questions"][0], "番号": "Q-missing",
+               "対象": "missing", "対象の記録": ["missing"]}
+    saved[4]["questions"].append(missing)
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    assert {q["番号"] for q in view["問い"]} == {"Q-S4-span-1", "Q-S4-span-2", "Q-missing"}
+    counts = view["数"]
+    assert counts["今答えられる問い"] == 3
+    assert counts["上流の答え待ち"] == 0
+    assert counts["人に聞く物ではない候補"] == 1
+    assert sum(counts["候補の理由ごとの件数"].values()) == 1
+    assert all(counts["候補の理由ごとの件数"])
+    assert counts["判定できなかった問い"] == counts["判定できなかった段ごとの件数"]["S4"] == 1
+    assert counts["束ねる前の開いている問い"] == 4
+
+
+def test_hidden_questions_do_not_trigger_size_or_count_limit(tmp_path):
+    saved = stages()
+    for i in range(201):
+        rid, qid = f"S4-span-{i}", f"Q-S4-span-{i}"
+        saved[4]["records"].append(record(
+            rid, "線の対の照合保留", {"線の対": [i, i + 1], "符号": None, "候補の札": []},
+            state="不明", question=qid, reason="符号の札・両端の柱面・隣のスパンの根拠がない"))
+        saved[4]["questions"].append({
+            **human_question(qid, rid), "段": "S4", "手": "4-4",
+            "問い": "この線に付く符号を確かめてください", "理由": "a" * 12000})
+    saved[3]["questions"].append(human_question("Q-visible", "unlinked"))
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    assert [q["番号"] for q in view["問い"]] == ["Q-visible"]
+    assert view["数"]["人に聞く物ではない候補"] == 201
+    assert view["数"]["束ねる前の開いている問い"] == 202
+    assert view["数"]["多すぎる"] is None
+
+
+def test_pair_inventory_and_destination_must_both_identify_only_anonymous_lines(tmp_path):
+    saved = stages()
+    cases = ("匿名", "行き先候補あり", "探索の符号あり", "行き先の種類あり", "対が不明", "更新先が欠落", "探索元が欠落")
+    for i, case in enumerate(cases):
+        pair_id, destination_id, qid = f"S8-pair-{i}", f"S8-line-{i}", f"Q-S8-line-{i}"
+        pair = {"線の対": [1, 2], "原線": [1, 2], "図": "p1"}
+        destination = {**pair, "行き先": "質問", "行き先の候補": {}, "問い": qid}
+        if case == "行き先候補あり":
+            destination["行き先の候補"] = {"候補1": {"行き先": "部材", "部材の番号": "部材1"}}
+        elif case == "探索の符号あり":
+            pair["符号"] = "B7"
+        elif case == "行き先の種類あり":
+            destination["種類"] = "大梁"
+        elif case == "対が不明":
+            pair["線の対"] = destination["線の対"] = None
+        saved[8]["records"].extend((
+            record(pair_id, "探索を保留した対", pair, state="不明"),
+            record(destination_id, "線の対の行き先", destination, refs=[pair_id], question=qid, state="仮"),
+        ))
+        q = {**human_question(qid, pair_id), "段": "S8", "手": "8-2",
+             "問い": "この線の対の行き先を確かめてください", "頼った値": [pair_id]}
+        if case == "探索元が欠落":
+            saved[8]["records"].pop(-2)
+            q["対象の記録"] = [destination_id]
+        if case == "更新先が欠落":
+            q["差し替える記録"] = ["S8-missing"]
+        saved[8]["questions"].append(q)
+
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    assert {q["番号"] for q in view["問い"]} == {f"Q-S8-line-{i}" for i in range(1, len(cases))}
+    assert view["数"]["人に聞く物ではない候補"] == 1
+    assert view["数"]["束ねる前の開いている問い"] == len(cases)
+
+
+@pytest.mark.parametrize("order", [("確認待ち", "今", "回答済み"), ("回答済み", "今", "確認待ち")])
+def test_same_scope_classifies_each_target_and_ignores_only_closed_item(tmp_path, order):
+    saved = stages()
+    section_id, parent = "S3-section", "Q-S3-section"
+    saved[3]["records"].append(record(section_id, "断面", {}, question=parent))
+    saved[3]["questions"].append(human_question(parent, section_id))
+    for name in order:
+        rid, qid = "S4-" + name, "Q-S4-" + name
+        saved[4]["records"].append(record(
+            rid, "伏図の符号と位置", {"符号": "B1"}, question=qid,
+            refs=[section_id] if name == "確認待ち" else []))
+        saved[4]["questions"].append({
+            **human_question(qid, rid), "段": "S4", "まとめる範囲": ["同じ図", "B1"]})
+    saved[10]["答えで閉じた問い"] = ["Q-S4-回答済み"]
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    assert {q["番号"] for q in view["問い"]} == {parent, "Q-S4-今"}
+    counts = view["数"]
+    assert counts["束ねる前の開いている問い"] == 3
+    assert counts["今答えられる問い"] == 2
+    assert counts["上流の答え待ち"] == counts["待っている上流の問いの番号ごとの上位"][parent] == 1
+
+
+def test_shared_question_evidence_is_not_a_dependency_of_its_target(tmp_path):
+    saved = stages()
+    evidence = record("S3-section", "断面", {"幅_mm": 350}, question="Q-S3-section")
+    saved[3]["records"].append(evidence)
+    for stage in (3, 8):
+        target = evidence["番号"] if stage == 3 else "S8-independent-check"
+        qid = "Q-" + target
+        if stage == 8:
+            saved[8]["records"].append(record(target, "符号の過不足", {"符号": "B2"}, question=qid))
+        saved[stage]["questions"].append({**human_question(qid, target), "段": f"S{stage}",
+                                           "頼った値": [evidence["番号"]]})
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    assert {q["番号"] for q in view["問い"]} == {"Q-S3-section", "Q-S8-independent-check"}
+    assert view["数"]["上流の答え待ち"] == 0
+
+
+def test_row_links_to_answerable_upstream_question_without_direct_row_link(tmp_path):
+    saved = stages()
+    level_id, mark_id = "S2-level", "S4-mark"
+    parent, child = "Q-S2-level", "Q-S4-mark"
+    saved[2]["records"] = [record(level_id, "床の階", {}, question=parent)]
+    saved[2]["questions"] = [{**human_question(parent, level_id), "段": "S2"}]
+    mark = record(mark_id, "伏図の符号と位置", {"符号": "B1", "種類": "大梁"},
+                  refs=[level_id], question=child)
+    saved[4].update({"records": [mark], "符号": [mark],
+                     "questions": [{**human_question(child, mark_id), "段": "S4"}]})
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    row, = view["行"]
+    upstream, = view["問い"]
+    assert view["数"]["上流の答え待ち"] == 1
+    assert row["先に答える問い"] == [parent]
+    assert upstream["番号"] == parent
+    assert upstream["答えると決まる行"] == [row["番号"]]
+
+
+def test_independent_questions_on_same_record_do_not_wait_for_each_other(tmp_path):
+    saved = stages()
+    record_id = "S3-section"
+    width, depth = "Q-S3-width", "Q-S3-depth"
+    saved[3]["records"].append(record(record_id, "断面", {}, question=width))
+    saved[3]["questions"] = [
+        {**human_question(width, record_id), "問い": "幅を確認してください"},
+        {**human_question(depth, record_id), "問い": "せいを確認してください"},
+    ]
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    assert {q["番号"] for q in view["問い"]} == {width, depth}
+    assert view["数"]["上流の答え待ち"] == 0
+    assert view["数"]["今答えられる問い"] == 2
+
+
+def test_management_review_can_depend_on_a_stage_ten_record(tmp_path):
+    saved = stages()
+    upstream = record("S9-check", "小口の検算", {}, question="Q-S9-check")
+    saved[9]["records"] = [upstream]
+    saved[9]["questions"] = [{**human_question("Q-S9-check", "S9-check"), "段": "S9"}]
+    review = record("S10-review-1", "検算の指摘", {}, refs=["S9-check"], question="Q-review")
+    saved[10]["records"] = [review]
+    saved[10]["questions"] = [{**human_question("Q-review", "S10-review-1"), "段": "S10"}]
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0
+    assert [q["番号"] for q in view["問い"]] == ["Q-S9-check"]
+    assert view["数"]["答え待ちの段ごとの件数"] == {"S10": 1}

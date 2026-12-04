@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -178,7 +179,7 @@ def _question_entry(reader, path):
         return {"番号": number, "項目": _QuestionItems(path, spans[children][0])}
     keys = ("番号", "段", "手", "問い", "理由", "入力の型", "打ち込む型", "候補", "見せる図",
             "頁", "頁番号", "範囲_紙pt", "状態", "答え", "対象", "対象の記録", "差し替える記録",
-            "反映先", "質問の記録", "元の回答の問い", "元の問いの番号", "元の問い", "まとめる範囲",
+            "反映先", "頼った値", "質問の記録", "元の回答の問い", "元の問いの番号", "元の問い", "まとめる範囲",
             "単位", "受ける形", "決まり", "宛て")
     result = {key: value(key) for key in keys if key in spans}
     if children:
@@ -196,9 +197,9 @@ def _saved_record(reader, path, needed):
         return _read_range(reader.file, (start, size))
     spans = _field_ranges(path, start)
     number = _read_range(reader.file, spans["番号"])
-    if number not in needed:
+    if needed is not None and number not in needed:
         return None
-    keys = ("番号", "段", "対象", "状態", "理由", "出どころ", "問いの番号", "根拠の位置")
+    keys = ("番号", "段", "対象", "状態", "理由", "出どころ", "問いの番号", "項目の問いの番号", "頼った値", "根拠の位置")
     record = {k: _read_range(reader.file, spans[k]) for k in keys if k in spans}
     pos, _ = spans["値"]
     if os.pread(reader.file.fileno(), 1, pos) != b"{":
@@ -207,7 +208,8 @@ def _saved_record(reader, path, needed):
     fields = _field_ranges(path, pos)
     keys = {*DIMS, "種類", "符号", "元の部材", "部材", "符号の札", "階識別子", "床の階", "頁番号",
             "bbox_紙pt", "通り芯の区間", "断面の記録", "断面", "断面_mm", "平面寸法_mm",
-            "理由", "先に確かめる問い", "積算入力の根拠", "拾い方", "長さの出どころ",
+            "理由", "先に確かめる問い", "線の対", "候補の札", "行き先", "行き先の候補",
+            "部材の種類", "部材の番号", "断面の候補", "輪郭候補_mm", "積算入力の根拠", "拾い方", "長さの出どころ",
             "型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す"}
     keys.update(k + "の既定" for k in ("型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す"))
     # 外周そのものは画面へ転記しない。符号なしでも種類と形があるかの判定は保つ。
@@ -236,8 +238,8 @@ def stage_fields(path, arrays, scalars, mappings=(), *, needed_records=None):
                         while True:
                             if key == "questions":
                                 yield key, _question_entry(reader, path)
-                            elif key == "値の記録" and needed_records is not None:
-                                record = _saved_record(reader, path, needed_records)
+                            elif key in ("records", "値の記録"):
+                                record = _saved_record(reader, path, needed_records if key == "値の記録" else None)
                                 if record is not None:
                                     yield key, record
                             else:
@@ -570,6 +572,176 @@ class Members:
         return rows, linked, asking, discarded, origin_counts, {k: float(v) for k, v in areas.items()}
 
 
+def _candidate_reason(raw, value):
+    # 種類は線種・図の種類と区別する。適用先・札・断面候補が残る物は個別確認に残す。
+    target = raw.get("対象")
+    if target not in ("線の対の照合保留", "探索を保留した対", "線の対の行き先", "支えの輪郭の観測"):
+        return None
+    if any(value.get(k) not in (None, "", "不明", "未確認", [], {}) for k in (
+            "符号", "種類", "部材の種類", "符号の札", "候補の札", "部材の番号", "断面の候補",
+            "断面の記録", "先に確かめる問い")):
+        return None
+    if target == "支えの輪郭の観測":
+        if not value.get("輪郭候補_mm") or "種類" not in value:
+            return None
+    else:
+        pair = value.get("線の対")
+        if not (isinstance(pair, list) and len(pair) == 2 and pair[0] != pair[1]
+                and all(type(n) in (str, int) and n != "" for n in pair)):
+            return None
+        if target == "線の対の照合保留" and ("符号" not in value or value.get("候補の札") != []):
+            return None
+        if target == "線の対の行き先" and (value.get("行き先の候補") != {} or value.get("行き先") != "質問"):
+            return None
+    return raw.get("理由") or target
+
+
+class Dependencies:
+    """添付資料と図面本体を持たず、採用された値の番号・依存・問いだけを引く。"""
+    def __init__(self):
+        self.parents = {}
+        self.stages = {}
+        self.pending = {}
+        self.first_questions = {}
+        self.review_targets = defaultdict(set)
+        self.candidates = {}
+        self.destinations = set()
+        self.incomplete = set()
+
+    def add(self, raw):
+        number = raw["番号"]
+        value = raw.get("値")
+        if isinstance(value, list):
+            for finding in value:
+                if (isinstance(finding, dict) and isinstance(finding.get("行"), str)
+                        and isinstance(finding.get("問いの番号"), str)):
+                    self.review_targets[finding["問いの番号"]].add(finding["行"])
+        value = value if isinstance(value, dict) else {}
+        self.parents[number] = tuple(_refs(raw.get("頼った値")))
+        self.stages[number] = raw.get("段")
+        qids = _refs(raw.get("項目の問いの番号") or raw.get("問いの番号"))
+        self.pending[number] = tuple(qids)
+        self.first_questions[number] = tuple(_refs(value.get("先に確かめる問い")))
+        self.candidates.pop(number, None)
+        self.destinations.discard(number)
+        if raw.get("対象") == "線の対の行き先":
+            self.destinations.add(number)
+        self.incomplete.discard(number)
+        if reason := _candidate_reason(raw, value):
+            self.candidates[number] = reason
+        elif ("頼った値" not in raw or raw.get("対象") in ("線の対の行き先", "探索を保留した対")
+              and not value.get("線の対")):
+            self.incomplete.add(number)
+
+    def classify_questions(self, questions):
+        aliases = dict(self._aliases(questions.db))
+        closed = {i for i, in questions.db.execute("SELECT id FROM closed")}
+        # 所有者と証拠は別。別段の部材を問いの対象としても、その部材の読み自体は上書きしない。
+        open_stages = {}
+        owners = defaultdict(set)
+        reverse = defaultdict(set)
+        for number, stage, body in questions.db.execute("SELECT id,stage,body FROM question"):
+            item = json.loads(body)
+            if number in closed or item["状態"] not in OPEN:
+                continue
+            open_stages[number] = stage
+            for ref in item["対象"]:
+                if self.stages.get(ref) == STAGES[stage]:
+                    owners[ref].add(number)
+                    reverse[number].add(ref)
+        # 明示的な共通回答を閉じたらその子も閉じる。名寄せの先頭だけを閉じた場合は個別に扱う。
+        closed_groups = {i for i, in questions.db.execute("SELECT id FROM question WHERE weight=0")
+                         if i not in open_stages}
+        replaced = {i for i, in questions.db.execute("SELECT id FROM alias WHERE same_scope=0")}
+        for child, root in aliases.items():
+            if root in closed_groups or child in replaced and root not in open_stages:
+                open_stages.pop(child, None)
+                closed.add(child)
+        for ref, numbers in self.pending.items():
+            for qid in numbers:
+                if qid in open_stages:
+                    reverse[qid].add(ref)
+
+        @lru_cache(maxsize=4096)
+        def ancestors(roots):
+            pending = list(roots)
+            seen, blockers = set(), set()
+            missing = False
+            while pending:
+                ref = pending.pop()
+                if ref in seen:
+                    continue
+                seen.add(ref)
+                if ref not in self.parents:
+                    missing = True
+                    continue
+                missing |= ref in self.incomplete
+                blockers.update(owners.get(ref, ()))
+                blockers.update(self.pending[ref])
+                blockers.update(self.first_questions[ref])
+                pending.extend(self.parents[ref])
+            return blockers, missing
+
+        def classify(item, family):
+            number = item["番号"]
+            stage = STAGES.index(item["段"])
+            targets = {t for t in item["対象"] if t in self.parents}
+            review = self.review_targets.get(number, ())
+            targets.update(ref for ref in review if ref in self.parents)
+            # 履歴に同じ問いが残る後段の行から、前段の問いへ依存を逆流させない。
+            targets.update(t for t in reverse.get(number, ()) if self.stages.get(t) == item["段"])
+            missing = not targets or any(t not in self.parents for t in (*review, *item["更新先"]))
+            # 行き先の照合結果だけでは、参照元に部材や札が付いていないとは言えない。
+            pair_sources = {ref for t in targets if t in self.destinations for ref in self.parents[t]}
+            missing |= any(not self.parents[t] for t in targets if t in self.destinations)
+            if not missing and all(t in self.candidates for t in targets | pair_sources):
+                return "candidate", "／".join(sorted({self.candidates[t] for t in targets}))
+            parents = set()
+            possible = set()
+            for ref in targets:
+                parents.update(self.parents[ref])
+                possible.update(qid for qid in self.pending[ref] if open_stages.get(
+                    qid, open_stages.get(aliases.get(qid), stage)) < stage)
+                possible.update(self.first_questions[ref])
+                # 自分と同じ対象を指す同段の問いは、互いの前提ではない。
+                possible.update(i for i in owners.get(ref, ()) if open_stages.get(i, stage) < stage)
+                missing |= ref in self.incomplete
+            parents.difference_update(targets)
+            above, broken = ancestors(tuple(sorted(parents)))
+            possible.update(above)
+            blockers = set()
+            for qid in possible - family:
+                parent = aliases.get(qid, qid)
+                if parent not in open_stages:
+                    parent = qid
+                if parent in family or qid in closed:
+                    continue
+                prior = open_stages.get(qid, open_stages.get(parent))
+                if prior is None or prior > stage:
+                    continue
+                if prior == stage:
+                    # 循環する参照から双方を待ちにしない。
+                    backrefs = reverse.get(qid, ())
+                    if any(number in ancestors(self.parents[r])[0] for r in backrefs):
+                        continue
+                blockers.add(parent)
+            if blockers:
+                return "waiting", blockers
+            return ("unknown" if missing or broken else "ready"), None
+
+        return classify
+
+    @staticmethod
+    def _aliases(db):
+        links = dict(db.execute("SELECT id,parent FROM alias"))
+        for child, parent in links.items():
+            seen = {child}
+            while parent in links and parent not in seen:
+                seen.add(parent)
+                parent = links[parent]
+            yield child, parent
+
+
 class Questions:
     """段ごとに複製された問いと元番号を一時ファイル上で照合する。"""
     def __init__(self, db):
@@ -592,77 +764,145 @@ class Questions:
             return
         origin = q.get("段") if q.get("段") in STAGES else stage
         targets = set(_refs(q.get("対象の記録")) + _refs(q.get("差し替える記録")) + _refs(q.get("対象")))
+        updates = set(_refs(q.get("対象の記録")) + _refs(q.get("差し替える記録")))
         targets.update(_refs(q.get("反映先")))
         ids = []
         for child in children:
+            self.add(stage, child)
             ids.append(child["番号"])
             targets.update(_refs(child.get("対象の記録")) + _refs(child.get("対象")))
-        weight = max(1, len(ids))
+        # 共通回答の子は別々に数える。管理へ移した同じ問いの旧番号は数えない。
         if stage == "S10" and q.get("元の回答の問い"):
-            ids.extend(_refs(q.get("元の問いの番号")) + _refs(q["元の回答の問い"]))
+            originals = _refs(q.get("元の問いの番号")) + _refs(q["元の回答の問い"])
             original = q.get("元の問い") or {}
             targets.update(_refs(original.get("対象の記録")) + _refs(original.get("対象")))
-        ids = list(dict.fromkeys(ids))
+            self.db.executemany("INSERT OR REPLACE INTO alias VALUES(?,?,0)",
+                                ((i, number) for i in originals if i != number))
         groups = q.get("まとめる範囲")
         if groups and not children and q.get("状態") in OPEN and q.get("答え") is None:
-            # 明記された共通回答の適用範囲を使う。文章だけで同一視しない。
             key = _json([origin, groups, *[q.get(k) for k in (
                 "手", "入力の型", "問い", "理由", "候補", "単位", "受ける形", "決まり", "宛て", "状態")]])
             self.db.execute("CREATE TABLE IF NOT EXISTS scope(key TEXT PRIMARY KEY, id TEXT)")
             self.db.execute("INSERT OR IGNORE INTO scope VALUES(?,?)", (key, number))
             parent, = self.db.execute("SELECT id FROM scope WHERE key=?", (key,)).fetchone()
             if parent != number:
-                ids.append(number)
-                number = parent
-        state = q.get("状態")
+                self.db.execute("INSERT OR REPLACE INTO alias VALUES(?,?,1)", (number, parent))
         body = {"番号": number, "段": origin, "問いの文": q.get("問い") or "",
                 "理由": q.get("理由") or "", "入力の型": q.get("入力の型") or q.get("打ち込む型"),
-                "候補": q.get("候補") or [], "見せる図": _crop(q), "状態": state,
-                "答え": q.get("答え"), "対象": sorted(targets)}
-        if ids and number != q["番号"]:
-            old = self.db.execute("SELECT body FROM question WHERE id=?", (number,)).fetchone()
-            if old:
-                previous = json.loads(old[0])
-                previous["対象"] = sorted(set(previous["対象"]) | targets)
-                body = previous
+                "候補": q.get("候補") or [], "見せる図": _crop(q), "状態": q.get("状態"),
+                "答え": q.get("答え"), "対象": sorted(targets), "更新先": sorted(updates)}
         self.db.execute("INSERT OR REPLACE INTO question VALUES(?,?,?,?)",
-                        (number, STAGES.index(origin), _json(body), weight))
-        same_scope = not shared and bool(groups) and not q.get("元の回答の問い")
-        self.db.executemany("INSERT OR REPLACE INTO alias VALUES(?,?,?)",
-                            ((i, number, int(same_scope)) for i in ids if i != number))
+                        (number, STAGES.index(origin), _json(body), int(not shared)))
+        self.db.executemany("INSERT OR REPLACE INTO alias VALUES(?,?,1)",
+                            ((i, number) for i in ids if i != number))
 
-    def resolved(self, linked, asking, rows):
+    def resolved(self, graph, linked, asking, rows, counts):
+        classify = graph.classify_questions(self)
+        closed = {i for i, in self.db.execute("SELECT id FROM closed")}
         by_number = {r["番号"]: r for r in rows}
-        query = """SELECT q.id, body, weight FROM question q LEFT JOIN alias a ON a.id=q.id
-                   WHERE a.id IS NULL ORDER BY stage, q.id"""
         self.db.execute("CREATE INDEX alias_parent ON alias(parent)")
-        for number, body, weight in self.db.execute(query):
-            question = json.loads(body)
-            targets = question.pop("対象")
-            aliases = list(self.db.execute(
-                """WITH RECURSIVE children(id,same_scope) AS
-                   (SELECT id,same_scope FROM alias WHERE parent=?
-                    UNION SELECT a.id,a.same_scope FROM alias a JOIN children c ON a.parent=c.id)
-                   SELECT id,same_scope FROM children""", (number,)))
-            ids = [number, *(ident for ident, _ in aliases)]
-            affected = set().union(*(linked[t] for t in targets if t in linked))
+
+        def affected(item):
+            found = set(asking.get(item["番号"], ()))
+            for ref in item["対象"]:
+                found.update(linked.get(ref, ()))
+            return found
+
+        # 行に直結する問いが待ちのときは、一覧に出る先祖まで番号をたどって案内する。
+        self.db.execute("CREATE TEMP TABLE visible(id TEXT PRIMARY KEY, body TEXT)")
+        ready_ids, waits = {}, {}
+        row_questions = defaultdict(set)
+
+        def keep(item, row_ids, ids):
+            number = item["番号"]
             for ident in ids:
-                affected.update(asking.get(ident, ()))
-            question["答えると決まる行"] = sorted(affected)
+                ready_ids[ident] = number
+            for rid in row_ids:
+                row_questions[rid].add(number)
+            display = {k: v for k, v in item.items() if k not in ("対象", "更新先")}
             answer = self.db.execute("SELECT value FROM answer WHERE id=?", (number,)).fetchone()
             if answer:
-                question["答え"] = json.loads(answer[0])
-                if self.db.execute("SELECT 1 FROM closed WHERE id=?", (number,)).fetchone():
-                    question["状態"] = "閉じた"
-            elif self.db.execute("SELECT 1 FROM closed WHERE id=?", (number,)).fetchone():
-                question["状態"] = "閉じた"
-            if question["状態"] in OPEN:
-                for row in question["答えると決まる行"]:
-                    by_number[row]["先に答える問い"].append(number)
-            yield question, weight + sum(scope for _, scope in aliases)
+                display["答え"] = json.loads(answer[0])
+            self.db.execute("INSERT INTO visible VALUES(?,?)", (number, _json(display)))
+
+        query = """SELECT q.id, body, weight FROM question q LEFT JOIN alias a ON a.id=q.id
+                   WHERE a.id IS NULL ORDER BY stage, q.id"""
+        for number, body, is_item in self.db.execute(query):
+            root = json.loads(body)
+            root_open = number not in closed and root["状態"] in OPEN
+            if not root_open and not is_item:
+                continue
+            family = {number}
+            units = [root] if is_item and root_open else []
+            whole_group = root_open
+            rows_for_group = affected(root)
+            children = self.db.execute(
+                """WITH RECURSIVE children(id,individual) AS
+                   (SELECT id,same_scope FROM alias WHERE parent=?
+                    UNION SELECT a.id,a.same_scope FROM alias a JOIN children c ON a.parent=c.id)
+                   SELECT c.id, c.individual, q.body, q.weight FROM children c
+                   LEFT JOIN question q ON q.id=c.id ORDER BY c.id""", (number,))
+            for child, individual, raw, child_is_item in children:
+                family.add(child)
+                rows_for_group.update(asking.get(child, ()))
+                if raw:
+                    item = json.loads(raw)
+                    rows_for_group.update(affected(item))
+                    if individual and child_is_item:
+                        if child not in closed and item["状態"] in OPEN:
+                            units.append(item)
+                        else:
+                            whole_group = False
+            if not units:
+                continue
+            counts["open"] += 1
+            visible = []
+            for item in units:
+                stage = item["段"]
+                kind, detail = classify(item, family)
+                counts["before"] += 1
+                if kind == "candidate":
+                    counts["reasons"][detail] += 1
+                elif kind == "waiting":
+                    counts["waiting"][stage] += 1
+                    counts["blockers"].update(detail)
+                    waits[item["番号"]] = detail
+                    for rid in affected(item):
+                        row_questions[rid].add(item["番号"])
+                else:
+                    visible.append(item)
+                    counts["ready"][stage] += 1
+                    if kind == "unknown":
+                        counts["unknown"][stage] += 1
+            if whole_group and len(visible) == len(units):
+                keep(root, rows_for_group, family)
+            else:
+                for item in visible:
+                    keep(item, affected(item), (item["番号"],))
+                if not is_item and not visible:
+                    waits[number] = set().union(*(waits.get(item["番号"], ()) for item in units))
+
+        affected_rows = defaultdict(list)
+        for rid, initial in row_questions.items():
+            pending = list(initial)
+            seen, available = set(), set()
+            while pending:
+                ident = pending.pop()
+                if ident in seen:
+                    continue
+                seen.add(ident)
+                if ident in ready_ids:
+                    available.add(ready_ids[ident])
+                else:
+                    pending.extend(waits.get(ident, ()))
+            by_number[rid]["先に答える問い"] = sorted(available)
+            for ident in available:
+                affected_rows[ident].append(rid)
+        for number, raw in self.db.execute("SELECT id,body FROM visible ORDER BY rowid"):
+            yield json.loads(raw) | {"答えると決まる行": sorted(affected_rows[number])}
 
 
-def _load(source, members, questions):
+def _load(source, members, questions, graph):
     missing = [s for s in STAGES if not (source / f"{s}.json").is_file()]
     if missing:
         raise ValueError("段の記録本体が不足しています（" + "、".join(missing) + "）。測定表から行と問いを復元できません")
@@ -672,18 +912,21 @@ def _load(source, members, questions):
     for stage in STAGES:
         path = source / f"{stage}.json"
         metric = fingerprint = None
-        for key, value in stage_fields(path, {"questions", "答えで閉じた問い"} | parts.get(stage, set()),
+        for key, value in stage_fields(path, {"questions", "答えで閉じた問い", "records"} | parts.get(stage, set()),
                                        {"通しの測定", "原本の指紋"},
-                                       {"人の答え"} if stage in ("S10", "S11") else set(),
-                                       needed_records=members.data):
+                                       {"人の答え"} if stage in ("S10", "S11") else set()):
             if key == "通しの測定":
                 metric = value
             elif key == "原本の指紋":
                 fingerprint = value
             elif key == "値の記録":
                 members.adopt(value)
+                graph.add(value)
             elif key == "除いた記録":
                 if isinstance(value, str):
+                    graph.parents.pop(value, None)
+                    graph.pending.pop(value, None)
+                    graph.stages.pop(value, None)
                     members.shapes.pop(value, None)
                     members.marks.pop(value, None)
                     members.data.pop(value, None)
@@ -695,7 +938,9 @@ def _load(source, members, questions):
             elif key == "答えで閉じた問い":
                 questions.db.execute("INSERT OR IGNORE INTO closed VALUES(?)", (value,))
             else:
-                members.add(stage, key, value)
+                graph.add(value)
+                if key in parts.get(stage, ()):
+                    members.add(stage, key, value)
         if metric is None and (measured := source / f"{stage}-測定.json").is_file():
             metric = dict(stage_fields(measured, set(), {"段", "門", "決まった", "全部"}))
         if not metric or metric.get("段") != stage or not isinstance(metric.get("門"), str) or any(
@@ -724,25 +969,35 @@ def make_view(source: Path, destination: Path, revision: str):
         folder = Path(work)
         with closing(sqlite3.connect(folder / "questions.sqlite")) as db:
             members, questions = Members(), Questions(db)
-            fingerprint, progress = _load(source, members, questions)
+            graph = Dependencies()
+            fingerprint, progress = _load(source, members, questions, graph)
             rows, linked, asking, discards, by_stage, areas = members.project()
             question_counts = Counter()
-            opened = before = total = 0
+            stats = {k: Counter() for k in ("ready", "waiting", "unknown", "reasons", "blockers")}
+            stats.update(open=0, before=0)
+            total = 0
             # 大量の問いがある失敗例も、JSON 全体をメモリに載せず全件を残す。
             body = folder / "questions.jsonl"
             with body.open("wb") as spool:
-                for q, weight in questions.resolved(linked, asking, rows):
+                for q in questions.resolved(graph, linked, asking, rows, stats):
                     if total:
                         spool.write(b",")
                     spool.write(_json(q).encode())
                     question_counts[q["段"]] += 1
-                    if q["状態"] in OPEN:
-                        opened += 1
-                        before += weight
                     total += 1
         counts = {"区分ごとの行": dict(Counter(r["区分"] for r in rows)),
                   "状態ごとの行": {state: 0 for state in STATES} | dict(Counter(r["状態"] for r in rows)),
-                  "面積": areas, "開いている問い": opened,
+                  "面積": areas, "開いている問い": stats["open"],
+                  "束ねる前の開いている問い": stats["before"],
+                  "今答えられる問い": stats["ready"].total(), "上流の答え待ち": stats["waiting"].total(),
+                  "人に聞く物ではない候補": stats["reasons"].total(),
+                  "判定できなかった問い": stats["unknown"].total(),
+                  "今答えられる段ごとの件数": dict(stats["ready"]),
+                  "答え待ちの段ごとの件数": dict(stats["waiting"]),
+                  "待っている上流の問いの番号ごとの上位": dict(sorted(
+                      stats["blockers"].items(), key=lambda pair: (-pair[1], pair[0]))[:10]),
+                  "候補の理由ごとの件数": dict(sorted(stats["reasons"].items())),
+                  "判定できなかった段ごとの件数": dict(stats["unknown"]),
                   "行にしなかった記録": [{"理由": k, "件数": v} for k, v in sorted(discards.items())],
                   "多すぎる": None}
         head = {"版": 1, "原本の指紋": fingerprint, "作った版": revision,
@@ -755,7 +1010,7 @@ def make_view(source: Path, destination: Path, revision: str):
                 with body.open("rb") as spool:
                     shutil.copyfileobj(spool, out)
                 out.write('],"数":'.encode())
-                size = out.tell() + len(_json(counts).encode()) + 1
+                size = body.stat().st_size + 2
                 if total > MAX_QUESTIONS or size > MAX_BYTES:
                     counts["多すぎる"] = {"問い": total, "判定時のバイト数": size,
                                       "段ごとの件数": {s: {"行": by_stage[s], "問い": question_counts[s]} for s in STAGES}}
@@ -764,5 +1019,5 @@ def make_view(source: Path, destination: Path, revision: str):
                 os.replace(tmp, destination / NAME)
             finally:
                 tmp.unlink(missing_ok=True)
-        return {"数": counts, "束ねる前の開いている問い": before, "根拠が4つそろった行": sum(map(_complete, rows)),
+        return {"数": counts, "束ねる前の開いている問い": stats["before"], "根拠が4つそろった行": sum(map(_complete, rows)),
                 "バイト数": (destination / NAME).stat().st_size}
