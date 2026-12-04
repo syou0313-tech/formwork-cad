@@ -476,7 +476,11 @@ class QuestionFlow:
             if result.value is not None and result.value not in options:
                 options.insert(0, result.value)
             reason = result.problem or "候補を原図と照らして確かめる"
-            human.append(_human(q, f"{q.number}-human", reason, options))
+            item = _human(q, f"{q.number}-human", reason, options)
+            if q.base == "Q7":
+                item.update({"判断役の回答": answer, "見せた候補": q.shown.get("候補"),
+                             "候補の線": q.checks.get("線の対", ())})
+            human.append(item)
         for i, finding in enumerate(result.findings, 1):
             if finding["確かめ"] == "未":
                 human.append(
@@ -589,6 +593,8 @@ class QuestionFlow:
         qid = outcome.base or outcome.ai_question["型"]
         if qid == "Q12":
             raise ValueError("指摘の確認は、原因になった記録の値を直す手で扱います")
+        if qid == "Q7" and value not in open_questions[0]["候補"]:
+            raise ValueError("示した線の対から選んでください")
         if not self._valid_human_value(qid, value):
             raise ValueError("確認した入力の値が問いの型に合いません")
         fixed = {

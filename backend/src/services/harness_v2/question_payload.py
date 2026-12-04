@@ -10,7 +10,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from . import ai_roles, q8_view
+from . import ai_roles, q7_view, q8_view
 
 TEXT_ONLY = {"Q12", "Q16"}
 MARKED = {"Q7", "Q8", "Q9", "Q10", "Q15"}
@@ -111,6 +111,10 @@ def answer_schema(qid: str, choices=None) -> dict[str, Any]:
     spec = ai_roles.spec(qid)
     shape = _schema_of(spec["answer"], spec["choices"])
     props = shape["properties"]
+    if qid == "Q7":
+        allowed = spec["choices"] if choices is None else choices
+        props["答え"]["enum"] = allowed
+        props["梁である候補"]["items"]["enum"] = [c for c in allowed if c in q7_view.LABELS]
     if qid == "Q9" and choices is not None:
         props["端"]["enum"] = choices
     if qid == "Q4":
@@ -183,6 +187,8 @@ def shape_problem(question: Question, answer, shape):
         answer[key] is not None and answer[key] <= 0 for key in ("幅", "せい") if key in answer
     ):
         return "寸法が正の整数でない"
+    if qid == "Q7":
+        return q7_view.answer_problem(answer)
     if qid == "Q8":
         return q8_view.answer_problem(answer, question.shown.get("周辺の文字", ()))
     unknown = is_unknown(qid, answer)
@@ -262,10 +268,20 @@ def make_image(question: Question, render: Callable | None, sizes: dict[int, tup
         raise ValueError("この型で見せる図がそろわない")
     if qid in MARKED:
         count = len(crops[0].marks)
-        if count == 0 or ((qid == "Q7" or floor_step) and count != 2) or (qid == "Q9" and count > 3):
+        if count == 0 or (floor_step and count != 2) or (qid == "Q7" and count > len(q7_view.LABELS)) or (qid == "Q9" and count > 3):
             raise ValueError("色または番号で示す箇所がそろわない")
     if qid not in {"Q2", "Q4"} and any(crop.box_pt is None for crop in crops):
         raise ValueError("問いに必要な箇所だけ切り出す範囲がそろわない")
+    if qid == "Q7":
+        layers = question.checks.get("線の対", ())
+        letters = list(q7_view.LABELS[:len(layers)])
+        if (list(question.shown.get("候補") or {}) != letters or
+                question.checks.get("選択肢") != [*letters, *q7_view.OTHER] or
+                [r.get("答え") for r in layers] != letters):
+            raise ValueError("示す候補と線の印・選択肢が一致しない")
+        crop = crops[0]
+        return ai_roles._png(q7_view.marked_image(render, crop.page, crop.box_pt,
+                                                  question.checks.get("対象_紙pt"), layers))
     if qid == "Q8":
         if not all(field in question.shown for field in q8_view.SHOWN_FIELDS):
             raise ValueError("支えの候補の実寸・リスト寸法・周辺の文字がそろわない")

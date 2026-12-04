@@ -136,11 +136,11 @@ def _q6(q, answer, _):
 
 def _q7(q, answer, tolerance):
     selection = answer["答え"]
-    if _close(
-        q.checks.get("widths_mm", {}).get(selection), q.checks.get("list_width_mm"), tolerance
-    ):
+    if selection == "どれでもない" or selection in q.checks.get("線を共有する候補", ()):
+        return Receipt(state="不明", ask=True, problem="示した線の対を人が確認する", comparison="未")
+    if selection in (q.shown.get("候補") or {}):
         return Receipt(selection)
-    return _fail("選んだ線の対をリストの幅と照合できない")
+    return Receipt(state="不明", ask=True, problem="示した候補にない", comparison="未")
 
 
 def _q8(q, answer, tolerance):
@@ -352,13 +352,7 @@ def fallback(q: Question, result: Receipt, answer, tolerance):
             if key in {"幅", "せい"} and not value.get(key) and _finite(measured) and measured > 0:
                 value[key] = measured
     elif qid == "Q7":
-        choices = [
-            key
-            for key, width in checks.get("widths_mm", {}).items()
-            if _close(width, checks.get("list_width_mm"), tolerance)
-        ]
-        value = choices[0] if len(choices) == 1 else None
-        result.options.extend(choices)
+        result.options.extend(q.shown.get("候補") or {})
     elif qid == "Q8":
         box = checks.get("box_mm")
         sizes = checks.get("list_sizes_mm", {})

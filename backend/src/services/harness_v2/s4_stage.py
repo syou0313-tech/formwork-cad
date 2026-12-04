@@ -10,12 +10,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import ai_roles, gates, manual_quantity, plan_strokes, s0_intake as s0, s1_page_roles as s1
 from . import s2_foundation as foundation, s2_levels as levels
-from . import s3_lists as lists, s3_stage as schedules, s4_geometry as geometry, s4_leaders
+from . import s3_lists as lists, s3_stage as schedules, s4_geometry as geometry, s4_leaders, q7_view
 
 EXIT = "符号ごとに通り芯の区間が1つ"
 CATEGORIES = ("柱", "梁", "床", "壁", "階段", "その他")
 BEAMS = {"梁", "大梁", "小梁"}
 READY = {"済", "仮"}
+JOIN_RAIL_TOL_MM = 1.0
+JOIN_GAP_MM = 700.0
+Q7_MIN_LENGTH_MM = 400.0
+Q7_WIDTH_RATIO = (0.5, 1.5)
 WORKERS = 8
 PICK_RADIUS_MM = 600.0
 NEAR_TIE_MM = 20.0
@@ -115,12 +119,9 @@ def _span_distance(mark, span):
     return math.hypot(max(a - at, 0, at - b), max(lo - side, 0, side - hi))
 
 
-def match_symbol(mark, spans, widths, *, width_tolerance=WIDTH_TOL_MM, radius=PICK_RADIUS_MM,
-                 tie_mm=NEAR_TIE_MM, counts=None, trace=None):
-    """4-2。各段階で候補を絞り、1 組になれば後順位の条件を当てない。"""
+def _nearby(mark, spans, widths, width_tolerance, radius, counts, trace):
+    """探索半径・引出線で拾った原線と、その外にある幅の根拠を記録する。"""
     centre = mark["位置_mm"]
-    if centre is None:
-        return [], "土台の座標待ち"
     distances = {s["番号"]: _span_distance(centre, s) for s in spans}
     nearby = [s for s in spans if mark["番号"] in s["引出線"] or distances[s["番号"]] <= radius]
     if trace is not None:
@@ -144,6 +145,12 @@ def match_symbol(mark, spans, widths, *, width_tolerance=WIDTH_TOL_MM, radius=PI
                                      else "幅は合うが探索半径の外にある")
     if counts is not None:
         counts["近傍"] = len(nearby)
+    return nearby, distances
+
+
+def _match_wall(mark, spans, widths, *, width_tolerance, radius, tie_mm, counts, trace):
+    centre = mark["位置_mm"]
+    nearby, distances = _nearby(mark, spans, widths, width_tolerance, radius, counts, trace)
     rules = (
         ("引出線", lambda s: mark["番号"] in s["引出線"]),
         ("リストの幅", lambda s: _width_matches(s, widths, width_tolerance)),
@@ -174,41 +181,182 @@ def match_symbol(mark, spans, widths, *, width_tolerance=WIDTH_TOL_MM, radius=PI
     return nearby, "近さ" if len(nearby) == 1 else "線の対が一組に決まらない"
 
 
+def join_pairs(spans):
+    """照会だけに使う線の対。元の支え間のスパンと原線の番号は保存する。"""
+    buckets = defaultdict(list)
+    groups = []
+    for span in sorted(spans, key=lambda s: (s["向き"], s["両側"], s["範囲"], s["番号"])):
+        lo, hi = span["両側"]
+        key = (math.floor(lo / JOIN_RAIL_TOL_MM), math.floor(hi / JOIN_RAIL_TOL_MM))
+        found = next((group for x in range(key[0]-1, key[0]+2) for y in range(key[1]-1, key[1]+2)
+                      for group in buckets.get((span["向き"], x, y), ())
+                      if all(abs(a-b) <= JOIN_RAIL_TOL_MM for a, b in zip(group[0]["両側"], (lo, hi)))), None)
+        if found is None:
+            found = []
+            groups.append(found)
+            buckets[(span["向き"], *key)].append(found)
+        found.append(span)
+    result = []
+    for group in groups:
+        ordered = sorted(group, key=lambda s: s["範囲"])
+        run = []
+        for span in ordered:
+            low, high = span["範囲"]
+            if run and low > stop + JOIN_GAP_MM:
+                result.append(_joined(run, stop))
+                run = []
+            stop = max(stop, high) if run else high
+            run.append(span)
+        result.append(_joined(run, stop))
+    return result
+
+
+def _joined(parts, stop):
+    first = parts[0]
+    if len(parts) == 1:
+        return first
+    extent = (first["範囲"][0], stop)
+    path = tuple(tuple(geometry.point_at(first["向き"], at, side) for at in extent) for side in first["両側"])
+    return {**first, "範囲": extent, "線の端_mm": path, "つないだ対": [s["番号"] for s in parts],
+            "元のスパン": parts}
+
+
+def match_symbol(mark, spans, widths, *, width_tolerance=WIDTH_TOL_MM, radius=PICK_RADIUS_MM,
+                 tie_mm=NEAR_TIE_MM, counts=None, trace=None, joined=None):
+    if mark.get("位置_mm") is None:
+        return [], "土台の座標待ち"
+    if mark.get("種類") == "壁":
+        return _match_wall(mark, spans, widths, width_tolerance=width_tolerance, radius=radius,
+                           tie_mm=tie_mm, counts=counts, trace=trace)
+    counts = {} if counts is None else counts
+    trace = {} if trace is None else trace
+    raw, distances = _nearby(mark, spans, widths, width_tolerance, radius, counts, trace)
+    arrows = [s for s in raw if mark["番号"] in s["引出線"]]
+    counts["引出線"] = {"合った": len(arrows), "残った": len(arrows or raw)}
+    if len(arrows) == 1:
+        for s in raw:
+            if s is not arrows[0]:
+                trace[s["番号"]]["理由"] = "引出線の条件から外れた"
+        return arrows, "引出線"
+    centre, angle = mark["位置_mm"], mark.get("文字の向き_deg")
+
+    def same_direction(span):
+        return angle is not None and geometry.difference(angle, geometry.angle(span["向き"])) <= geometry.ANGLE_TOLERANCE_DEG
+
+    # 唯一の斜めの対をリスト寸法で同定する従来経路も残す。縦横だけの文字方向で斜梁は識別できない。
+    exact_raw = [s for s in raw if _width_matches(s, widths, width_tolerance)]
+    only_oblique = len(raw) == 1 and all(geometry.difference(geometry.angle(raw[0]["向き"]), axis)
+                                         > geometry.ANGLE_TOLERANCE_DEG for axis in (0, 90))
+    if len(exact_raw) == 1 and not arrows and (same_direction(exact_raw[0]) or only_oblique):
+        counts["リストの幅"] = {"合った": 1, "残った": 1}
+        for s in raw:
+            if s is not exact_raw[0]:
+                trace[s["番号"]]["理由"] = "リストの幅の許容差を超える"
+        return exact_raw, "リストの幅"
+    pool = joined if joined is not None else join_pairs(spans)
+    if arrows:
+        pool = join_pairs(arrows)
+    near = []
+    for pair in pool:
+        distance = _span_distance(centre, pair)
+        if distance > radius and not arrows:
+            continue
+        parts = pair.get("元のスパン")
+        if parts:
+            # 符号を結ぶのは元の支え間。表示用に延ばした線で梁長を置き換えない。
+            original = min(parts, key=lambda s: (distances[s["番号"]], s["番号"]))
+            low, high = pair["範囲"]
+            # 長く見せた対の一部しかなく、支えによる区切りでもない時は、元切片の長さを採用しない。
+            equal = [s for s in parts if distances[s["番号"]] == distances[original["番号"]]]
+            covers = next((s for s in equal if s["範囲"][0] <= low and high <= s["範囲"][1]), None)
+            if covers is not None:
+                original = covers
+            supported = bool(original.get("支えの記録")) and len(equal) == 1
+            pair = {**pair, "番号": original["番号"], "支え間の対": original,
+                    "内法の確認待ち": not (covers or supported)}
+            for part in parts:
+                if part["番号"] in trace:
+                    trace[part["番号"]]["理由"] = "同じ二本の線上の対をつないだ"
+        detail = trace.setdefault(pair["番号"], {"候補": pair["番号"], "幅_mm": pair["幅_mm"],
+                                                "探索範囲内": True, "通り芯の区間": pair["通り芯の区間"]})
+        if parts:
+            detail["つないだ対"] = pair["つないだ対"]
+        near.append((distance, pair))
+    def narrow(rows, name, test):
+        kept = []
+        for dist, pair in rows:
+            if test(pair):
+                kept.append((dist, pair))
+            else:
+                trace[pair["番号"]]["理由"] = f"{name}の条件から外れた"
+        counts[name] = {"合った": len(kept), "残った": len(kept)}
+        return kept
+    near = narrow(near, "文字の向き", same_direction)
+    if widths:
+        near = narrow(near, "リスト幅の倍率", lambda s: any(
+            w * Q7_WIDTH_RATIO[0] <= s["幅_mm"] <= w * Q7_WIDTH_RATIO[1] for w in widths))
+    exact = [s for _, s in near if _width_matches(s, widths, width_tolerance)]
+    if len(exact) != 1:
+        near = narrow(near, "つないだ後の長さ", lambda s: s["範囲"][1] - s["範囲"][0] >= Q7_MIN_LENGTH_MM)
+        exact = [s for _, s in near if _width_matches(s, widths, width_tolerance)]
+    counts["リストの幅"] = {"合った": len(exact), "残った": len(near)}
+    if len(exact) == 1:
+        for _, pair in near:
+            if pair is not exact[0]:
+                trace[pair["番号"]]["理由"] = "リストの幅の許容差を超える"
+        return [exact[0] if exact[0].get("内法の確認待ち") else exact[0].get("支え間の対", exact[0])], "リストの幅"
+    ordered = sorted(near, key=lambda item: (item[0], item[1]["幅_mm"], item[1]["番号"]))
+    limit = len(q7_view.LABELS)
+    for _, pair in ordered[limit:]:
+        trace[pair["番号"]]["理由"] = "近い順の表示上限を超えた"
+    counts["近さ"] = min(len(ordered), limit)
+    return [s for _, s in ordered[:limit]], "判断役に見せる対" if ordered else "候補なし"
+
+
+def _shared_line(a, b):
+    if geometry.difference(geometry.angle(a["向き"]), geometry.angle(b["向き"])) > geometry.ANGLE_TOLERANCE_DEG:
+        return False
+    if min(a["範囲"][1], b["範囲"][1]) <= max(a["範囲"][0], b["範囲"][0]):
+        return False
+    return any(abs(u-v) <= JOIN_RAIL_TOL_MM for u in a["両側"] for v in b["両側"])
+
+
+def _q7_layers(spans, to_paper):
+    layers = []
+    for letter, colour, span in zip(q7_view.LABELS, q7_view.COLOURS, spans):
+        lines = [[to_paper(p) for p in ends] for ends in span["線の端_mm"]]
+        first, last = lines[0]
+        width = span["幅_mm"]
+        length = span["範囲"][1] - span["範囲"][0]
+        layers.append({"答え": letter, "色": colour, "線_紙pt": lines, "対": span["番号"],
+                       "向き": "横" if abs(last[0]-first[0]) >= abs(last[1]-first[1]) else "縦",
+                       "幅_mm": width, "長さ_mm": length, "長さは幅の何倍": round(length/width, 1),
+                       "つないだ切れ端の数": len(span.get("つないだ対", [span["番号"]]))})
+    return layers
+
+
 def ask_q7(judge, mark, spans, widths, tolerance, to_paper, *, bounds=None):
-    """4-3。形の再試行、幅の照合、読み直しの順に行う。"""
-    if judge is None or len(spans) != 2:
+    if judge is None or not 1 <= len(spans) <= len(q7_view.LABELS):
         return None, []
     spec = ai_roles.spec("Q7")
-    options = dict(zip(("A", "B"), spans))
-    overlays = [{"答え": key, "色": color, "線_紙pt": [[to_paper(p) for p in ends]
-                 for ends in options[key]["線の端_mm"]]}
-                for key, color in (("A", "赤"), ("B", "青"))]
-    crop = geometry.box_of([*geometry.corners(mark["bbox_紙pt"]),
-                           *(p for layer in overlays for ends in layer["線_紙pt"] for p in ends)])
-    # 符号の読取範囲に余白を付け、再試行では切り出す範囲を広げる。
-    wide = schedules._wider_crop(crop, None)["bbox_紙pt"]
-    if bounds:
-        crop = [max(crop[0], bounds[0]), max(crop[1], bounds[1]),
-                min(crop[2], bounds[2]), min(crop[3], bounds[3])]
-        wide = [max(wide[0], bounds[0]), max(wide[1], bounds[1]),
-                min(wide[2], bounds[2]), min(wide[3], bounds[3])]
-    request = {"型": "Q7", "番号": f"Q7-{mark['番号']}", "頁": mark["頁番号"],
+    options = dict(zip(q7_view.LABELS, spans))
+    overlays = _q7_layers(spans, to_paper)
+    shared = [k for k, s in options.items() if any(_shared_line(s, t) for t in spans if s is not t)]
+    crop = q7_view.square(mark["bbox_紙pt"], bounds)
+    choices = [*options, *q7_view.OTHER]
+    request = {"型": "Q7", "番号": f"Q7-{mark['番号']}", "頁": mark["頁番号"], "符号": mark["符号"],
                "役": spec["role"], "問い": spec["prompt"].format(符号=mark["符号"]),
-               "選択肢": spec["choices"], "答えの型": spec["answer"], "重ねる線": overlays,
-               "切り出し_紙pt": crop, "リスト幅_mm": widths,
-               "対の幅_mm": {key: span["幅_mm"] for key, span in options.items()}}
-
+               "選択肢": choices, "答えの型": spec["answer"], "重ねる線": overlays,
+               "対象_紙pt": mark["bbox_紙pt"], "切り出し_紙pt": crop, "線を共有する候補": shared,
+               "符号の文字の向き": {"h": "横", "v": "縦"}.get(mark.get("紙面の文字の向き")),
+               "リストの幅_mm": widths[0] if len(widths) == 1 else widths or None,
+               "候補": {r["答え"]: {k: r[k] for k in ("色", "向き", "幅_mm", "長さ_mm", "長さは幅の何倍")}
+                      for r in overlays}}
     def validate(answer):
-        shape = ai_roles.shape_problem("Q7", answer)
-        if shape:
-            return shape, None
-        selected = options.get(answer["答え"])
-        return None, ("選んだ対とリストの幅が合わない"
-                      if selected and not _width_matches(selected, widths, tolerance) else None)
-
-    answer, attempts = schedules._ask(judge, "Q7", request, validate, {"切り出し_紙pt": wide})
-    first = next((a["答え"]["答え"] for a in attempts if a["型"] == "Q7" and not a["形"]), None)
-    if answer and attempts[-1]["型"] == "Q11" and first != answer["答え"]:
+        return ai_roles.shape_problem("Q7", answer, {"選択肢": choices}), None
+    answer, attempts = schedules._ask(judge, "Q7", request, validate, {})
+    if answer and answer["答え"] in shared:
+        attempts[-1]["人の確認理由"] = "選んだ候補がほかの候補と線を共有する"
         return None, attempts
     return options.get(answer["答え"]) if answer else None, attempts
 
@@ -483,7 +631,7 @@ def _plans(truth, role_result, base_result, raw_pages, known, *, evidence=None):
                     "原文": [w for i, w in enumerate(raw.words)
                             if _owned(owners, "words", i, figure, lists._centre(w))
                             and not owners["tied"]["words"][i]],
-                    "図の範囲_紙pt": figure["bbox_pt"], "紙面に戻す": to_paper,
+                    "頁の範囲_紙pt": (0, 0, *raw.size), "図の範囲_紙pt": figure["bbox_pt"], "紙面に戻す": to_paper,
                     "頼った値": [raw_number, f"{info['記録番号']}-floor",
                                  *([f"{name}-foundation"] if placement or base_state else [])],
                 })
@@ -628,21 +776,19 @@ def _ruled_out(job, span, answers):
     return isinstance(answer, dict) and answer.get("選んだ") == _NON_MEMBER
 
 
-def _q7_condition(mark, choices, widths):
-    if mark["種類"] not in BEAMS:
+def _pointed_pair(job, mark, submitted, spans, joined, widths):
+    point = submitted.get("点_紙pt") if isinstance(submitted, dict) else None
+    if not (isinstance(point, (list, tuple)) and len(point) == 2 and
+            all(type(v) in (int, float) and math.isfinite(v) for v in point) and
+            lists._inside(job["図の範囲_紙pt"], *point)):
         return None
-    if len(choices) == 2:
-        return "照会"
-    if not widths:
-        return "断面の幅が未確定"
-    fitting = [s for s in choices if _width_matches(s, widths, WIDTH_TOL_MM)]
-    if not fitting:
-        return "候補の幅がリストと合わない" if choices else "候補なし"
-    if len(choices) > 2:
-        return "三組以上の対が競合"
-    if not any(s["通り芯の区間"] for s in fitting):
-        return "幅が合う対の区間が未確定"
-    return "一組"
+    to_mm, _ = _building_coordinates(job["土台"])
+    aimed = {**mark, "位置_mm": to_mm(point)}
+    choices, _ = match_symbol(aimed, spans, widths, radius=0, joined=joined)
+    if len(choices) != 1 or choices[0].get("内法の確認待ち"):
+        return None
+    chosen = choices[0].get("支え間の対", choices[0])
+    return chosen if chosen["通り芯の区間"] and _span_distance(aimed["位置_mm"], chosen) == 0 else None
 
 
 def _mark_results(job, part, sections, defaults, judge, answers, shared, workers, list_questions, links, matching):
@@ -654,6 +800,7 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
     pool_spans = [span for span in pool_spans if not _ruled_out(job, span, answers)]
     tasks, records, questions, labelled, pending = [], [], [], [], Counter()
     leaders = s4_leaders.LeaderStrokes(job["線"], pool_spans) if marks and pool_spans else None
+    joined = join_pairs(pool_spans) if any(m["種類"] in BEAMS for m in marks) else []
     for mark in marks:
         scope = _scope(job, mark)
         section, note = schedules._link_symbol(scope, sections, defaults)
@@ -669,32 +816,37 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                                                   diagnostic_em=matching["leader_diagnostic_em"],
                                                   tip_tolerance=matching["tie_mm"]))
             choices, why = match_symbol(mark, pool_spans, widths, counts=counts, trace=trace,
-                                        radius=matching["radius"], tie_mm=matching["tie_mm"])
+                                        radius=matching["radius"], tie_mm=matching["tie_mm"], joined=joined)
         else:
             choices, why = [], "通り芯で区切られた位置を確認した"
-        condition = _q7_condition(mark, choices, widths) if placement and mark["位置_mm"] else None
+        condition = None
+        if mark["種類"] in BEAMS and placement and mark["位置_mm"]:
+            condition = ("一組" if why in ("引出線", "リストの幅") else "照会" if choices else "候補なし")
         tasks.append((mark, section, note, widths, choices, why, waiting, link, counts, trace, condition, rejected_leaders))
 
     def choose(task):
         mark, _, _, widths, choices, why, _, _, _, _, condition, _ = task
-        selected = choices[0] if len(choices) == 1 else None
+        selected = choices[0] if len(choices) == 1 and condition != "照会" else None
         attempts = []
         if condition == "照会" and judge is not None:
             verified, attempts = ask_q7(judge, mark, choices, widths, WIDTH_TOL_MM,
-                                       job["紙面に戻す"], bounds=job["図の範囲_紙pt"])
+                                       job["紙面に戻す"], bounds=job["頁の範囲_紙pt"])
             if verified:
-                selected, why = verified, "判断役の選んだ対をリスト幅で確かめた"
+                selected, why = verified, "判断役が線を共有しない候補を選んだ"
             else:
                 why = "幅と符号を人に確かめる"
-        return selected, why, attempts
+        if selected and selected.get("内法の確認待ち"):
+            return None, why, attempts, selected
+        return selected.get("支え間の対", selected) if selected else None, why, attempts, None
 
     if judge is not None and len(tasks) > 1:
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             chosen = list(pool.map(choose, tasks))
     else:
         chosen = [choose(task) for task in tasks]
-    for task, (selected, reason, attempts) in zip(tasks, chosen):
+    for task, (selected, reason, attempts, identified) in zip(tasks, chosen):
         mark, section, note, widths, choices, route, waiting, link, counts, trace, condition, rejected_leaders = task
+        shown_pairs = _q7_layers(choices, job["紙面に戻す"]) if attempts else []
         original_code = code = mark["符号"]
         choices_before_query = len(choices)
         widths_before_query = widths
@@ -705,13 +857,17 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                   [mark["位置_mm"]] if mark["位置_mm"] and mark["種類"] != "柱" else [])
         location = selected["通り芯の区間"] if selected else geometry.grid_interval(anchor, grids)
         additional = [column_face["番号"]] if column_face else []
+        length_pending = identified is not None
+        ai_selected = bool(selected and attempts)
+        if ai_selected or length_pending and attempts:
+            source = "AI:Q7"
         width_ok = bool(selected and _width_matches(selected, widths, WIDTH_TOL_MM))
         if not placement or mark["所属の保留"]:
             reason = "図の土台の確認待ち" if not placement else "文字が複数の図に掛かる"
             q = job["土台の問い"]
         elif (not (beam_or_wall and f"Q-{mark['番号']}" in answers) and section and section["状態"] == "確定"
               and (not note or note["状態"] == "確定") and location) and (
-                not beam_or_wall or width_ok and reason != "幅と符号を人に確かめる"):
+                not beam_or_wall or (width_ok or ai_selected) and reason != "幅と符号を人に確かめる"):
             state = "確定"
             source = "AI:Q7" if attempts else "線" if selected else "文字"
         elif waiting and f"Q-{mark['番号']}" not in answers:
@@ -723,14 +879,12 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
             if section and section["状態"] not in ("仮", "確定"):
                 additional.append(section["番号"])
                 section = None
-            if not section:
+            if length_pending:
+                reason = "同定した線の対の内法を、梁の支えの位置で確認してください"
+            elif not section:
                 reason = "符号をリストか注記の既定の部材に照合できない"
             elif widths and choices and not any(_width_matches(s, widths, WIDTH_TOL_MM) for s in choices):
                 reason = "伏図で測った幅とリストの幅が食い違う。断面はリストを参照する"
-            elif condition == "三組以上の対が競合":
-                reason = "符号の線の対が三組以上競合する"
-            elif condition == "幅が合う対の区間が未確定":
-                reason = condition
             elif selected and width_ok and not location:
                 reason = "幅が合う対の区間が未確定"
             elif not location or not selected and beam_or_wall:
@@ -739,16 +893,34 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                 reason = "断面か符号の位置に確かめ待ちがある"
             candidates = {s["番号"]: s for s in choices}
             if beam_or_wall and (not width_ok or f"Q-{mark['番号']}" in answers):
-                candidates.update((s["番号"], s) for s in pool_spans if s["番号"] in trace
+                candidates.update((s["番号"], s) for s in pool_spans if s["番号"] not in candidates and s["番号"] in trace
                                   and trace[s["番号"]].get("探索範囲内")
                                   and s["通り芯の区間"] and _width_matches(s, widths, WIDTH_TOL_MM))
             options = [*candidates] + ([_HUMAN_OTHER] if not section else [])
             ask = question(mark["番号"], "4-1" if not section else "4-4", job,
                            "この符号の部材と位置を確かめてください", reason, options=options,
                            box=mark["bbox_紙pt"])
+            if not candidates and pool_spans and section and condition == "候補なし":
+                ask = question(mark["番号"], "4-2", job, "原図で、この符号が指す梁の二本線の間を指定してください",
+                               "符号の近くに向きと幅の合う候補がありません", form="I2", box=mark["bbox_紙pt"])
+                ask["受ける形"] = {"点_紙pt": "梁の二本線の間の点"}
+                if ask["番号"] in answers:
+                    picked = _pointed_pair(job, mark, answers[ask["番号"]], pool_spans, joined, widths)
+                    if picked:
+                        choices = [picked]
+                        selected, location, state, source = picked, picked["通り芯の区間"], section["状態"], "人"
+                        reason = "人が示した点を含む線の対と通り芯の区間を確かめた"
+                        ask.update({"状態": "閉じた", "答え": answers[ask["番号"]]})
+                    else:
+                        ask["受けなかった答え"] = "指定位置の線の対か、通り芯の区間が一つに決まりません"
+            if attempts:
+                ask["判断役の回答"] = attempts[-1]["答え"]
+                ask["判断役に見せた候補"] = shown_pairs
+                if why_shared := attempts[-1].get("人の確認理由"):
+                    ask["理由"] = reason = why_shared
             if candidates:
                 ask["線の候補"] = [{"候補": s["番号"], "記録": _span_record_number(job, s),
-                                  **_span_evidence(job, s)} for s in candidates.values()]
+                                  **_span_evidence(job, s.get("支え間の対", s))} for s in candidates.values()]
                 width_checked = [s["番号"] for s in choices if _width_matches(s, widths, WIDTH_TOL_MM)]
                 if attempts and len(width_checked) == 1:
                     ask["推奨"] = width_checked[0]
@@ -757,12 +929,14 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                                            "位置_紙pt": "その文字の範囲"}
             accepted = _human_symbol(ask, answers, set(candidates)) if section and candidates else None
             if accepted:
-                picked = candidates[accepted]
-                if picked["通り芯の区間"] and _width_matches(picked, widths, WIDTH_TOL_MM):
+                picked = candidates[accepted].get("支え間の対", candidates[accepted])
+                shown_choice = condition == "照会" and accepted in {s["番号"] for s in choices}
+                if (picked["通り芯の区間"] and not candidates[accepted].get("内法の確認待ち") and
+                        (shown_choice or _width_matches(picked, widths, WIDTH_TOL_MM))):
                     if accepted not in {s["番号"] for s in choices}:
                         choices = [*choices, picked]
                     selected, location, state, source = picked, picked["通り芯の区間"], section["状態"], "人"
-                    reason = ("人が線の対を選び、通り芯の区間とリスト幅を確かめた" if state == "確定"
+                    reason = ("人が原図で線の対を選び、通り芯の区間を確かめた" if state == "確定"
                               else "人が線の対を選んだ。リストの断面の確かめ待ちは残る")
                 else:
                     ask.update({"状態": "開いている", "受けなかった答え": "通り芯の区間か線の幅を確かめてください"})
@@ -789,7 +963,12 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                             options = [span for span in shared["対"] if not _ruled_out(job, span, answers)]
                             choices, route = match_symbol(revised, options, widths, radius=matching["radius"],
                                                           tie_mm=matching["tie_mm"])
-                            if len(choices) == 1 and _width_matches(choices[0], widths, WIDTH_TOL_MM):
+                            selected, identified = None, None
+                            if len(choices) == 1 and choices[0].get("内法の確認待ち") and route == "リストの幅":
+                                identified, length_pending = choices[0], True
+                                reason = "同定した線の対の内法を、梁の支えの位置で確認してください"
+                            elif len(choices) == 1 and route in ("引出線", "リストの幅") and _width_matches(
+                                    choices[0], widths, WIDTH_TOL_MM):
                                 selected = choices[0]
                                 location = selected["通り芯の区間"]
                                 if location and replacement["状態"] == "確定":
@@ -835,13 +1014,19 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
         if state == "確定" and selected:
             labelled.append((selected, code, mark["番号"]))
         provisional = None
-        if not selected and attempts and attempts[-1]["答え"] and attempts[-1]["答え"].get("答え") == "不明":
+        if not selected and not length_pending and attempts and attempts[-1]["答え"] and attempts[-1]["答え"].get("答え") == "不明":
             fitting = [span for span in choices if _width_matches(span, widths, WIDTH_TOL_MM)]
             if len(fitting) == 1:
                 provisional = _span_evidence(job, fitting[0])
                 provisional["記録"] = _span_record_number(job, fitting[0])
         row = _record_mark(job, {**mark, "区間": location}, selected, state, source, reason, q,
                            section, note, attempts, additional)
+        if identified and not selected and placement and not mark["所属の保留"]:
+            row["値"]["同定した線の対"] = {
+                "元の対の記録": [_span_record_number(job, part) for part in identified["元のスパン"]],
+                "観測した線の端_mm": identified["線の端_mm"], "幅_mm": identified["幅_mm"],
+                "同定の根拠": "AI:Q7" if source == "AI:Q7" else route,
+            }
         if mark["種類"] in (BEAMS | {"壁"}) and placement:
             for span in choices:
                 detail = trace.setdefault(span["番号"], {"候補": span["番号"]})
@@ -859,6 +1044,8 @@ def _mark_results(job, part, sections, defaults, judge, answers, shared, workers
                                           "照会前の対の数": choices_before_query,
                                           "探索条件": {**matching, "リスト幅の許容差_mm": WIDTH_TOL_MM},
                                           "対に届かなかった引出線": rejected_leaders}
+        if attempts:
+            row["値"]["判断役に見せた候補"] = shown_pairs
         if provisional:
             row["値"]["位置の仮候補"] = provisional
         if source == "人":
@@ -1023,6 +1210,36 @@ def _adjacent_matches(job, spans, chosen):
             unplaced.pop(number)
             known.append((span, found["符号"], f"{job['番号']}-span-{number}"))
     return adopted, known
+
+
+def _pending_lengths(job, observations, pieces, wall_candidates):
+    """線が同定できた梁を支えの段に渡す。複数の切片や札で同じ対を二重計上しない。"""
+    occupied = {row["番号"] for row in pieces if row["対象"] in ("梁のスパン", "部材の線ではない対", "手拾いの範囲")}
+    occupied.update(f"{job['番号']}-span-{number}" for number in wall_candidates)
+    groups = defaultdict(list)
+    for row in observations:
+        pair = row["値"].get("同定した線の対")
+        if pair and row["値"]["種類"] in BEAMS:
+            groups[tuple(sorted(pair["元の対の記録"]))].append(row)
+    result = []
+    for sources, marks in groups.items():
+        if occupied.intersection(sources) or len({r["値"]["符号"] for r in marks}) != 1:
+            continue
+        first = marks[0]
+        pair = first["値"]["同定した線の対"]
+        refs = [r["番号"] for r in marks]
+        pending = list(dict.fromkeys(r["問いの番号"] for r in marks if r["問いの番号"]))
+        bounds = geometry.box_of([p for rail in pair["観測した線の端_mm"] for p in rail])
+        paper = geometry.box_of([job["紙面に戻す"](p) for p in geometry.corners(bounds)])
+        value = {k: first["値"][k] for k in ("符号", "棟", "図", "床の階", "階識別子")}
+        value.update({"符号の札": refs[0], "候補の札": refs, "決めた道": "符号の札",
+                      "同定した線の対": pair, "内法の長さ_mm": None, "線の照合済み": False,
+                      "通り芯の区間": None, "先に確かめる問い": pending})
+        result.append(record(f"{sources[0]}-joined", "梁のスパン", value, "仮", "符号の札",
+                             "符号と線の対を同定した。支え間の端と内法は確認待ち", job["頁"],
+                             box=paper, real_box=bounds, depends=[*refs, *sources],
+                             question=pending[0] if pending else None, rules=("D8", "D13", "D16", "D43")))
+    return result
 
 
 def _pieces(job, spans, chosen, observations, sections, defaults, answers, *, wall_candidates=()):
@@ -1614,6 +1831,7 @@ def run_stage(truth, roles, base, lists_result, raw_pages, *, shelves=(), judge=
                                         rows, [*sections, *new_sections], defaults, answers,
                                         wall_candidates=shared["壁との競合"])
                 local.extend(pieces)
+                local.extend(_pending_lengths(figure, rows, pieces, shared["壁との競合"]))
                 issues.extend(more)
                 checks.update(r["理由"] for r in pieces if r["対象"] == "線の対の照合保留")
             observations.extend(r for r in rows if r["対象"] == "伏図の符号と位置")

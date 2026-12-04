@@ -203,7 +203,7 @@ def test_floor_evidence_includes_original_level_marks_and_neighbouring_titles(
 
 
 def test_beam_symbol_sends_list_width_and_each_coloured_pair_width(fake_http, send):
-    fake_http.replies.append(stream_reply('{"答え":"A","根拠":"引出線"}'))
+    fake_http.replies.append(stream_reply('{"梁である候補":["A"],"根拠":"引出線","答え":"A"}'))
     mark = {"番号": "mark", "頁番号": 1, "符号": "B1", "bbox_紙pt": [14, 14, 19, 18]}
     options = [span("a", 0, 100, 0, 40), span("b", 0, 100, 50, 95)]
     with port(send) as ai:
