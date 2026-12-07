@@ -22,13 +22,21 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import answer_loop
+from . import answer_loop, replay_origin
 from .answer_loop import VIEW_FILE
 from .pipeline_ai import NO_RECORDED_ANSWER
 from .pipeline_view import OPEN, STAGES, stage_fields
 from .view_answers import convert_view_answers
 
+try:
+    from billiard.exceptions import SoftTimeLimitExceeded
+except ImportError:  # celery の無い所（命令から使う時）
+    class SoftTimeLimitExceeded(Exception):
+        pass
+
 logger = logging.getLogger(__name__)
+TIMED_OUT = ("流し直しが時間の上限（{minutes} 分）を超えたので止めました。"
+             "外部の AI は呼んでいません。前のまとめのままです")
 KEY, SOURCE_KEY = "流し直し", "流し直しの元"
 RUNNING, DONE, FAILED = "流し直し中", "済", "失敗"
 # 流し直しは約 25 分。任務の制限時間（3 時間）を過ぎても「流し直し中」なら、落ちたものとして新しく始められる。
@@ -39,12 +47,13 @@ STALE = timedelta(seconds=TASK_LIMIT_SECONDS, minutes=10)
 QUEUE_STALE = timedelta(hours=6)
 NO_SOURCE = "流し直しに要る通しの出力がこの案件にありません"
 SOURCE_SKIPPED = "流し直しの元を書かなかった理由"
-MISSING_SOURCE = "流し直しの元が見つかりません（{what} {path} がありません。片付けや入れ替えで消えた可能性があります）"
+# 画面へ出す理由にはサーバの場所を書かない（場所はログにだけ残す）。
+MISSING_SOURCE = "流し直しの元が見つかりません（{what}がありません。片付けや入れ替えで消えた可能性があります）"
 NO_REPLAY = "AI の答え（保存済みの答えの記録）がこの案件に無いため流し直せません。外部の AI は呼びません"
 NO_AI_ANSWER = ("AI の答えが無い問いに来たため止めました（保存済みの答えに無い問い {count} 件: {numbers}）。"
                 "外部の AI は呼んでいません。前のまとめのままです")
-STANDIN = ("再生元の答えは代役（開発用の作り物の答え）で流した物です（{where}）。"
-           "本物の AI の答えとして使えないため流し直せません")
+STANDIN = ("再生元の答えを本物の AI の答えと確かめられません（{where}）。"
+           "代役（開発用の作り物の答え）や出どころの分からない答えは使えないため流し直せません")
 PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
 # 答えの行方。「受けた」答えは次の流し直しで送り直さない（段の記録の人の答えに残り、まとめからは問いが消える）。
 ACCEPTED, NOT_ACCEPTED, WAITING, UNKNOWN = "受けた", "受けなかった", "確認待ち", "確かめられない"
@@ -103,7 +112,8 @@ def source_problem(result):
         return NO_REPLAY
     for what, key in (("通しの出力先", "通しの出力先"), ("再生元", "再生元")):
         if not Path(source[key]).is_dir():
-            return MISSING_SOURCE.format(what=what, path=source[key])
+            logger.warning("流し直しの元の%sがありません: %s", what, source[key])
+            return MISSING_SOURCE.format(what=what)
     return None
 
 
@@ -157,27 +167,15 @@ def prepare(result, summary):
 
 
 def standin_replay(replay):
-    """再生元が代役で流した通しの出力なら理由を、そうでなければ None を返す。
+    """再生元の答えを本物の AI の答えと辿れなければ理由を、辿れれば None を返す（名前は L5 から）。
 
-    段の記録の「答える相手」が「代役:」で始まる物と、S8-答える相手.json に「代役」の鍵がある物
-    （measure_stage の道は「答える相手」が「指定の提供元」になり、代役の印はここにしか残らない）を断る。
+    全部の段の記録がそろい、各段の答える相手を replay_origin で辿って「指定の提供元」に行き着く事を要する。
+    代役・答える相手の無い記録・辿れない「録った答え」は断る。
     """
-    folder = Path(replay)
-    marker = folder / "S8-答える相手.json"
-    if marker.is_file():
-        try:
-            bound = json.loads(marker.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return STANDIN.format(where=f"{marker.name} を読めません")
-        if not isinstance(bound, dict) or "代役" in bound:
-            return STANDIN.format(where=f"{marker.name} の答える相手が代役")
-    for stage in STAGES:
-        path = folder / f"{stage}.json"
-        if not path.is_file():
-            continue
-        for _, origin in stage_fields(path, set(), {"答える相手"}):
-            if isinstance(origin, str) and origin.startswith("代役:"):
-                return STANDIN.format(where=f"{stage} の答える相手が「{origin}」")
+    try:
+        replay_origin.check_folder(replay, STAGES)
+    except replay_origin.Untraceable as error:
+        return STANDIN.format(where=str(error))
     return None
 
 
@@ -318,11 +316,13 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **lo
     try:
         out = Path(source["通しの出力先"])
         if not out.is_dir():
-            raise Refused(409, MISSING_SOURCE.format(what="通しの出力先", path=out))
+            logger.warning("流し直しの元の通しの出力先がありません: %s", out)
+            raise Refused(409, MISSING_SOURCE.format(what="通しの出力先"))
         if not source.get("再生元"):
             raise Refused(409, NO_REPLAY)
         if not Path(source["再生元"]).is_dir():
-            raise Refused(409, MISSING_SOURCE.format(what="再生元", path=source["再生元"]))
+            logger.warning("流し直しの元の再生元がありません: %s", source["再生元"])
+            raise Refused(409, MISSING_SOURCE.format(what="再生元"))
         if problem := standin_replay(source["再生元"]):
             raise Refused(409, problem)
         with tempfile.TemporaryDirectory(prefix="formwork-rerun-") as work:
@@ -355,6 +355,8 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **lo
                         "答えの行方": fates, "結果": result_summary(summary, made, answers, fates, fresh)})
     except Refused as error:
         outcome["理由"] = error.reason
+    except SoftTimeLimitExceeded:
+        raise  # 任務の時間切れは任務が受けて、自分の回の時に失敗を書き戻す（子は run_group が止めている）。
     except (OSError, ValueError, KeyError) as error:
         outcome["理由"] = f"流し直しの途中で止まりました（{error}）"
     except Exception:

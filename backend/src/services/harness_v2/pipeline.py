@@ -1509,6 +1509,9 @@ def run_stage(
             "通しの測定": measurement,
         }
     )
+    if replay:
+        # 録った答えの出どころ。画面の流し直しの元にする時、ここを辿って本物の AI の答えか確かめる。
+        result["再生元"] = str(Path(replay).resolve())
     save_json(target, result)
     if getattr(ai, "stage_parts", None):
         save_json(parts_path, ai.stage_parts.output)

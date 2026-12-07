@@ -8,6 +8,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 from collections import Counter
@@ -76,13 +77,38 @@ def summary_counts(summary):
             "行の状態": dict(Counter(r.get("状態") for r in summary.get("行") or []))}
 
 
+def stop_group(process, grace=5.0):
+    """子のプロセスグループ（flock・run_all とその子）を止める。終わらなければ強く止める。"""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            process.wait(timeout=grace)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def run_group(command, **options):
+    """命令を新しいプロセスグループで流し、終了値を返す。待っている間に止められたら（任務の時間切れなど）
+    グループごと止めてから例外を通す。子を残さない。"""
+    process = subprocess.Popen(command, start_new_session=True, **options)
+    try:
+        return process.wait()
+    except BaseException:
+        stop_group(process)
+        raise
+
+
 def run_subprocess(command):
-    return subprocess.run(command, check=False, stdout=sys.stderr).returncode
+    return run_group(command, stdout=sys.stderr)
 
 
 def make_view_subprocess(out, view_out, scripts=SCRIPTS):
-    return subprocess.run([sys.executable, str(Path(scripts) / "make_view.py"), str(out), "--out", str(view_out)],
-                          check=False, capture_output=True, text=True).returncode
+    return run_group([sys.executable, str(Path(scripts) / "make_view.py"), str(out), "--out", str(view_out)],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def run_answer_loop(pdf, out, summary, view_answers, *, base=None, replay=None, through="S11", view_out=None,

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from src.services.harness_v2 import rerun, rerun_source
+from src.services.harness_v2 import rerun, replay_origin, rerun_source
 from src.services.harness_v2.pipeline_view import STAGES
 
 FINGERPRINT = "f" * 64
@@ -19,17 +19,19 @@ attach_script = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(attach_script)
 
 
-def _run(tmp_path, origin="指定の提供元", fingerprint=FINGERPRINT, marker=None, skip=()):
-    out = tmp_path / "runs" / "A"
+def _run(tmp_path, origin="指定の提供元", fingerprint=FINGERPRINT, marker=None, skip=(), name="A", **extra):
+    out = tmp_path / "runs" / name
     out.mkdir(parents=True)
     for stage in STAGES:
         if stage in skip:
             continue
         body = {"records": [{"番号": f"{stage}-r", "値": 1}], "questions": [], "原本の指紋": fingerprint,
-                "答える相手": origin, "質問の記録": [RECEIPT] if stage == "S0" else []}
+                "答える相手": origin, "質問の記録": [RECEIPT] if stage == "S0" else [], **extra}
+        if origin is None:
+            del body["答える相手"]
         (out / f"{stage}.json").write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     if marker is not None:
-        (out / rerun_source.MARKER).write_text(json.dumps(marker, ensure_ascii=False), encoding="utf-8")
+        (out / replay_origin.MARKER).write_text(json.dumps(marker, ensure_ascii=False), encoding="utf-8")
     return out
 
 
@@ -39,12 +41,13 @@ def test_a_real_run_is_written_with_a_frozen_replay_of_only_the_ai_answers(tmp_p
     source = result[rerun.SOURCE_KEY]
     assert rerun.SOURCE_SKIPPED not in result
     assert source["通しの出力先"] == str(out.resolve()) and source["原本の指紋"] == FINGERPRINT
-    assert set(source["答える相手"].values()) == {"指定の提供元"}
+    assert set(source["答えの出どころ"].values()) == {"指定の提供元"} and source["辿った再生元"] == []
     replay = Path(source["再生元"])
     assert replay == rerun_source.replay_dir(out.resolve())
     frozen = json.loads((replay / "S0.json").read_text(encoding="utf-8"))
-    assert frozen == {"原本の指紋": FINGERPRINT, "答える相手": "指定の提供元", "質問の記録": [RECEIPT]}
-    assert (replay / rerun_source.MARKER).is_file() and len(list(replay.glob("S*.json"))) == len(STAGES) + 1
+    assert frozen == {"原本の指紋": FINGERPRINT, "答える相手": "指定の提供元", "元の答える相手": "指定の提供元",
+                      "辿った再生元": [], "質問の記録": [RECEIPT]}
+    assert len(list(replay.glob("S*.json"))) == len(STAGES)
     # 凍らせた再生元は、流し直しの確かめ（代役でない・フォルダがある）を通る。
     assert rerun.source_status(result) == {"使える": True, "理由": None}
     assert rerun.standin_replay(replay) is None
@@ -89,3 +92,55 @@ def test_the_attach_command_checks_the_drawing_and_refuses_while_running(tmp_pat
     running = {**result, rerun.KEY: {"状態": rerun.RUNNING, "始めた時刻": rerun.now_text()}}
     with pytest.raises(ValueError, match="流し直し中"):
         attach_script.updated_result(running, out)
+
+
+
+# ---- L9 監査の直し: 「録った答え」は出どころを辿れる時だけ受ける -------------------------------------
+
+def test_a_replay_of_a_stand_in_run_is_not_written(tmp_path):
+    standin = _run(tmp_path, origin="代役:normal", name="standin")
+    replayed = _run(tmp_path, origin="録った答え", name="B", 再生元=str(standin))
+    result = rerun_source.attach({}, replayed, FINGERPRINT)
+    assert rerun.SOURCE_KEY not in result and "代役" in result[rerun.SOURCE_SKIPPED]
+
+
+def test_a_replay_through_the_measure_route_is_traced_by_its_s8_marker(tmp_path):
+    standin = _run(tmp_path, marker={"代役": "normal"}, name="standin")
+    replayed = _run(tmp_path, origin="録った答え", name="B", marker={"再生元": str(standin)})
+    assert "代役" in rerun_source.attach({}, replayed, FINGERPRINT)[rerun.SOURCE_SKIPPED]
+    real = _run(tmp_path, name="real")
+    good = _run(tmp_path, origin="録った答え", name="C", marker={"再生元": str(real)})
+    source = rerun_source.attach({}, good, FINGERPRINT)[rerun.SOURCE_KEY]
+    assert source["辿った再生元"] == [str(real.resolve())]
+
+
+@pytest.mark.parametrize(("origin", "extra", "expected"), [
+    (None, {}, "答える相手がありません"),
+    ("録った答え", {}, "再生元が記録されていません"),
+    ("録った答え", {"再生元": "/nonexistent-run"}, "再生元が見つかりません"),
+    ("別の何か", {}, "確かめられません"),
+])
+def test_runs_whose_answers_cannot_be_traced_are_not_written(tmp_path, origin, extra, expected):
+    out = _run(tmp_path, origin=origin, **extra)
+    assert expected in rerun_source.attach({}, out, FINGERPRINT)[rerun.SOURCE_SKIPPED]
+
+
+def test_reattaching_after_a_rerun_traces_through_the_frozen_copy_without_a_loop(tmp_path):
+    out = _run(tmp_path)
+    first = rerun_source.attach({}, out, FINGERPRINT)[rerun.SOURCE_KEY]
+    # 流し直しの後、出力先の段は凍らせた写しを再生元にした「録った答え」になる。
+    for stage in STAGES:
+        path = out / f"{stage}.json"
+        body = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**body, "答える相手": "録った答え", "再生元": first["再生元"]},
+                                   ensure_ascii=False), encoding="utf-8")
+    again = rerun_source.attach({}, out, FINGERPRINT)[rerun.SOURCE_KEY]
+    assert again["再生元"] == first["再生元"] and set(again["答えの出どころ"].values()) == {"指定の提供元"}
+    assert rerun.standin_replay(again["再生元"]) is None
+
+
+def test_a_broken_s8_marker_is_a_reason_not_a_crash(tmp_path):
+    out = _run(tmp_path)
+    (out / replay_origin.MARKER).write_text("{broken", encoding="utf-8")
+    body = rerun_source.write_descriptor(out, FINGERPRINT)
+    assert set(body) == {rerun.SOURCE_SKIPPED} and "読めません" in body[rerun.SOURCE_SKIPPED]

@@ -244,12 +244,25 @@ def _scale_question(api, text="縮尺を教えてください"):
     return "/questions/Q-S0-p1-scale-aa/answer"
 
 
+def _real_replay(folder):
+    """本物の提供元から受けた答えの再生元（全部の段・質問の記録は空）。"""
+    from src.services.harness_v2.pipeline_view import STAGES
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for stage in STAGES:
+        (folder / f"{stage}.json").write_text(json.dumps({"答える相手": "指定の提供元", "質問の記録": []},
+                                                         ensure_ascii=False), encoding="utf-8")
+    return folder
+
+
 @pytest.fixture
 def started(api, monkeypatch, tmp_path):
     # 流し直しの元のフォルダは、始める前に有無を確かめる（L9）。
-    for key, name in (("通しの出力先", "source-out"), ("再生元", "source-replay")):
-        (tmp_path / name).mkdir()
-        monkeypatch.setitem(SOURCE, key, str(tmp_path / name))
+    (tmp_path / "source-out").mkdir()
+    monkeypatch.setitem(SOURCE, "通しの出力先", str(tmp_path / "source-out"))
+    monkeypatch.setitem(SOURCE, "再生元", str(_real_replay(tmp_path / "source-replay")))
+    # 開始は読取の記録の行を鍵つきで読み直す（L9）。試験では同じ記録を返す。
+    monkeypatch.setattr(view, "_lock_task", AsyncMock(side_effect=lambda db, task: task))
     fake = SimpleNamespace(apply_async=Mock())
     monkeypatch.setattr(view, "run_rerun_task", fake)
     api.task.id = uuid4()
@@ -389,7 +402,7 @@ def _loop_returning(code, made=None, **extra):
 @pytest.fixture
 def stage_dir(tmp_path):
     (tmp_path / "out").mkdir()
-    (tmp_path / "replay").mkdir()
+    _real_replay(tmp_path / "replay")
     return {**SOURCE, "通しの出力先": str(tmp_path / "out"), "再生元": str(tmp_path / "replay")}
 
 
@@ -652,3 +665,20 @@ async def test_line_destination_off_the_candidates_or_without_reason_stays_open(
     response = await api.client.post(url, json={**api.stamp, "fields": fields})
     assert response.status_code == 422 and response.json()["detail"]
     _not_saved(api)
+
+
+
+@pytest.mark.asyncio
+async def test_rerun_start_writes_onto_the_locked_latest_record(started):
+    """付ける命令が同時に書いた流し直しの元を、開始の古い辞書で消さない（L9）。"""
+    api = started
+    _scale_question(api)
+    api.task.result.update({"view_answers": [{"番号": "Q-S0-p1-scale-aa", "入力": {"文字": "100"}}],
+                            rerun.SOURCE_KEY: SOURCE})
+    api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
+    newer = {**SOURCE, "書いた時刻": "後から付けた"}
+    latest = SimpleNamespace(id=api.task.id, result={**deepcopy(api.task.result), rerun.SOURCE_KEY: newer})
+    view._lock_task.side_effect = None
+    view._lock_task.return_value = latest
+    assert (await api.client.post(api.base + "/rerun")).status_code == 202
+    assert latest.result[rerun.SOURCE_KEY] == newer and latest.result[rerun.KEY]["状態"] == "流し直し中"

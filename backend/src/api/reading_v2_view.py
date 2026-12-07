@@ -13,11 +13,12 @@ from PIL import ImageDraw
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_db, require_member_role, require_project_editable
 from src.api.reading_v2_pilot import _candidate, _project
-from src.db.models import User
+from src.db.models import BackgroundTask, User
 from src.tasks.reading_v2_pilot_tasks import run_rerun_task
 from src.services.drawing_service import DrawingService
 from src.services.harness_v2 import q8_view, rerun
@@ -227,6 +228,14 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
     return with_answer_fields(updated)
 
 
+async def _lock_task(db, task):
+    locked = await db.scalar(select(BackgroundTask).where(BackgroundTask.id == task.id)
+                             .with_for_update().execution_options(populate_existing=True))
+    if locked is None:
+        raise HTTPException(409, "読取の記録を確認できません。読み直してください")
+    return locked
+
+
 def _rerun_body(task):
     # 流し直しの元が消えた・書かれていない時も、押す前に理由を画面へ出す。
     return {"流し直し": rerun.state_of(task.result), "流し直しの元": rerun.source_status(task.result)}
@@ -244,6 +253,9 @@ async def start_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
     # 案件の行ロックの中で状態を見て書くので、同じ案件で流し直しが二重に始まらない。
     task, pilot, summary = await _current(db, project_id, org_id, write=True)
+    # 読取の記録の行も鍵を取って読み直す（付ける命令が同時に書いた流し直しの元を、古い辞書で消さない）。
+    task = await _lock_task(db, task)
+    summary = task.result.get("view_summary") or summary
     if rerun.is_running(task.result):
         raise HTTPException(409, detail={"理由": "この案件は流し直し中です", **_rerun_body(task)})
     try:

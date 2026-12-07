@@ -97,7 +97,7 @@ describe('保存した答えで流し直す', () => {
     });
 
     it('流し直しの元が消えた時は、押す前にボタンを止めて理由を示す', async () => {
-        const reason = '流し直しの元が見つかりません（通しの出力先 /data/run がありません。片付けや入れ替えで消えた可能性があります）';
+        const reason = '流し直しの元が見つかりません（通しの出力先がありません。片付けや入れ替えで消えた可能性があります）';
         api.getRerun.mockResolvedValue({ 状態: '未実行', 流し直しの元: { 使える: false, 理由: reason } });
         render(<RerunPanel projectId={projectId} onDone={vi.fn()} />);
         expect(await screen.findByRole('note')).toHaveTextContent(`流し直せません: ${reason}`);

@@ -85,10 +85,20 @@ def _fake_loop(case, calls):
     return loop
 
 
+def _real_replay(folder, origin="指定の提供元", **extra):
+    """本物の提供元から受けた答えの再生元（全部の段・質問の記録は空）。"""
+    from src.services.harness_v2.pipeline_view import STAGES
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for stage in STAGES:
+        _write(folder / f"{stage}.json", {"原本の指紋": FINGERPRINT, "答える相手": origin, "質問の記録": [], **extra})
+    return folder
+
+
 @pytest.fixture
 def source(tmp_path):
     (tmp_path / "out").mkdir()
-    (tmp_path / "replay").mkdir()
+    _real_replay(tmp_path / "replay")
     return {"通しの出力先": str(tmp_path / "out"), "再生元": str(tmp_path / "replay"), "今までの人の答え": None}
 
 
@@ -332,11 +342,10 @@ def test_a_replay_made_by_the_stand_in_is_refused_before_running(source, kind):
     assert outcome["状態"] == rerun.FAILED and "代役" in outcome["理由"] and calls == []
 
 
-def test_a_replay_of_real_answers_is_accepted(source):
+def test_a_replay_of_real_answers_is_accepted(source, tmp_path):
     replay = Path(source["再生元"])
-    _write(replay / "S0.json", {"答える相手": "指定の提供元", "質問の記録": []})
-    _write(replay / "S1.json", {"答える相手": "録った答え", "質問の記録": []})
-    _write(replay / "S8-答える相手.json", {"再生元": "/somewhere"})
+    original = _real_replay(tmp_path / "original")
+    _write(replay / "S1.json", {"答える相手": "録った答え", "再生元": str(original), "質問の記録": []})
     assert rerun.standin_replay(replay) is None
     answers, _, _ = rerun.prepare({"view_answers": _entries(), rerun.SOURCE_KEY: source}, _summary())
     assert set(answers) == {ACCEPT, KEEP, CONFIRM}
@@ -447,3 +456,86 @@ def test_a_vanished_output_folder_is_reported_before_and_during_the_run(source):
     calls = []
     outcome = rerun.execute(_summary(), {ACCEPT: "100"}, source, PDF, FINGERPRINT, loop=_fake_loop("success", calls))
     assert outcome["理由"] == status["理由"] and calls == []
+
+
+
+# ---- L9 監査の直し: 出どころを辿る・時間切れ・子を残さない ----------------------------------------
+
+@pytest.mark.parametrize("case", ["standin_chain", "no_origin", "untraceable", "missing_stage"])
+def test_replays_that_cannot_be_traced_to_the_provider_are_refused(source, tmp_path, case):
+    replay = Path(source["再生元"])
+    if case == "standin_chain":
+        standin = _real_replay(tmp_path / "standin", origin="代役:normal")
+        _real_replay(replay, origin="録った答え", 再生元=str(standin))
+    elif case == "no_origin":
+        _write(replay / "S4.json", {"原本の指紋": FINGERPRINT, "質問の記録": []})
+    elif case == "untraceable":
+        _write(replay / "S4.json", {"答える相手": "録った答え", "質問の記録": []})
+    else:
+        (replay / "S9.json").unlink()
+    reason = rerun.standin_replay(replay)
+    assert reason and reason.startswith("再生元の答えを本物の AI の答えと確かめられません")
+    with pytest.raises(rerun.Refused) as refused:
+        rerun.prepare({"view_answers": _entries(), rerun.SOURCE_KEY: source}, _summary())
+    assert refused.value.reason == reason
+    calls = []
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, source, PDF, FINGERPRINT, loop=_fake_loop("success", calls))
+    assert outcome["理由"] == reason and calls == []
+
+
+def test_the_reason_for_a_missing_folder_does_not_show_the_server_path(source):
+    import shutil
+
+    shutil.rmtree(source["通しの出力先"])
+    reason = rerun.source_status({rerun.SOURCE_KEY: source})["理由"]
+    assert reason.startswith("流し直しの元が見つかりません（通しの出力先がありません") and "/" not in reason
+
+
+def test_the_rerun_task_has_its_own_soft_limit_below_the_hard_limit():
+    assert tasks.run_rerun_task.soft_time_limit == rerun.TASK_LIMIT_SECONDS - 300
+    assert tasks.run_rerun_task.time_limit == rerun.TASK_LIMIT_SECONDS
+
+
+def test_a_timed_out_rerun_writes_back_a_failure_for_its_own_run(worker):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    worker.task.result[rerun.KEY]["回"] = "A"
+
+    def loop(*args, **kwargs):
+        raise SoftTimeLimitExceeded()
+
+    before, after = worker.run("success", run_id="A", loop=loop)
+    state = after[rerun.KEY]
+    assert state["状態"] == rerun.FAILED and "時間の上限" in state["理由"] and state["終えた時刻"]
+    assert after["view_summary"] == before["view_summary"]
+
+
+def test_a_timed_out_stage_command_leaves_no_child_process(tmp_path):
+    import signal
+    import time
+
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    pid_file = tmp_path / "child.pid"
+
+    def alarm(*_):
+        raise SoftTimeLimitExceeded()
+
+    previous = signal.signal(signal.SIGALRM, alarm)
+    signal.alarm(2)
+    try:
+        with pytest.raises(SoftTimeLimitExceeded):
+            answer_loop.run_subprocess(["sh", "-c", f"sleep 60 & echo $! > {pid_file}; wait"])
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+    child = int(pid_file.read_text())
+    for _ in range(50):
+        try:
+            state = Path(f"/proc/{child}/stat").read_text().split()[2]
+        except FileNotFoundError:
+            state = None
+        if state in (None, "Z"):
+            break
+        time.sleep(0.1)
+    assert state in (None, "Z")  # 孫（sleep）までグループごと止まっている（片付け待ちの印だけ残る事がある）
