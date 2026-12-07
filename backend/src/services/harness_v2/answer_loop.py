@@ -14,7 +14,7 @@ from collections import Counter
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .pipeline_view import OPEN, STAGES
+from .pipeline_view import OPEN, STAGES, spread_bundled_answers
 from .view_answers import convert_view_answers
 
 SCRIPTS = Path(__file__).resolve().parents[4] / "docs/verification/harness-v2-e2e"
@@ -94,8 +94,11 @@ def run_answer_loop(pdf, out, summary, view_answers, *, base=None, replay=None, 
     まとめは「ファイルが作られ、読める」時だけ成功とする（問いが多すぎる印は別の欄で返す）。
     """
     converted = convert_view_answers(summary, view_answers, existing_answers=base or {})
+    # 表示用のまとめで束ねた問いは、代表への答えを束の全部の番号へ配ってから保存する（L6）。
+    spread, conflicts = spread_bundled_answers(summary, converted["答え"])
+    converted["直せなかった答え"].extend(conflicts)
     report = {"直せなかった答え": converted["直せなかった答え"], "流し直す段": converted["流し直す段"],
-              "流した段": [], "終了値": 0}
+              "流した段": [], "束に配った答え": spread, "終了値": 0}
     if converted["流し直す段"] is None:
         report.update({"終了値": 4, "理由": "流し直せる答えがありません"})
         return report

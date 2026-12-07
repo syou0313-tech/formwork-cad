@@ -181,7 +181,7 @@ def _question_entry(reader, path):
     keys = ("番号", "段", "手", "問い", "理由", "入力の型", "打ち込む型", "候補", "見せる図",
             "頁", "頁番号", "範囲_紙pt", "状態", "答え", "対象", "対象の記録", "差し替える記録",
             "反映先", "頼った値", "質問の記録", "元の回答の問い", "元の問いの番号", "元の問い", "まとめる範囲",
-            "単位", "受ける形", "決まり", "宛て")
+            "単位", "受ける形", "決まり", "宛て", "符号", "後ろの問いの候補")
     result = {key: value(key) for key in keys if key in spans}
     if children:
         result["項目"] = _QuestionItems(path, spans[children][0])
@@ -343,6 +343,20 @@ MEMBERS = {"支え", "梁", "基礎", "床", "壁", "階段", "その他"}
 HEIGHTS = {"梁の高さ", "柱の高さ", "床の高さ"}
 ORIGINS = {"文字": "図面の文字", "線": "図面の線", "人": "人の答え", "仮置き": "仮の値"}
 SKIP_TARGETS = {"床の面積の検算", "床の閉じない辺", "床の輪郭待ち", "基礎の部材と接続順"}
+
+# 一つの答えを束の全件に配ってよい問い（手, 入力の型）と、積算士の目線での理由。
+# 答えが符号の性質（リストの一行で決まる断面・厚さ）であり、置かれた場所で変わらない物だけを並べる。
+# 長さ・端・位置・線の対・高さ（段差で場所ごとに変わり得る）・手拾い・審査は、同じ符号でも束ねない。
+SAME_ANSWER = {
+    ("3-2", "I3"): "同じ符号の断面はリストの一行で決まる",
+    ("3-5", "I3"): "同じ符号の断面はリストの一行で決まる",
+    ("3-5", "I1"): "同じ符号の断面はリストの一行で決まる",
+    ("3-7", "I1"): "同じ符号の床の厚さはリストの一行で決まる",
+    ("3-8", "I1"): "同じ符号の壁の厚さはリストの一行で決まる",
+    ("5-1", "I1"): "同じ符号の支えの断面寸法はリストの一行で決まる",
+}
+# 表示用の本体に出さず、束ね・並べの判定にだけ使う欄。
+HIDDEN = ("対象", "更新先", "手", "符号")
 
 
 def _readings(record):
@@ -854,6 +868,37 @@ def _candidate_reason(raw, value):
     return raw.get("理由") or target
 
 
+def _same_answer_key(item, labels, parents):
+    """同じ答えで済むと図面の上で言える問いの鍵と理由。言えなければ (None, None)。
+
+    手と入力の型が SAME_ANSWER にあり、対象の記録がすべて同じ符号・棟・図・階を指し、
+    問いの文・受ける形（選ぶ問いは候補も）が同じ時だけ束ねる。
+    """
+    rule = SAME_ANSWER.get((item.get("手"), item.get("入力の型")))
+    if not rule or item.get("答え") is not None:
+        return None, None
+    known = [t for t in item["対象"] if t in parents]
+    if known:
+        if not all(t in labels for t in known):
+            return None, None
+        scopes = {labels[t][0] for t in known}
+        kinds = {labels[t][1] for t in known} - {None, "", "不明", "未確認"}
+        if len(scopes) != 1 or len(kinds) > 1:
+            return None, None
+        scope, = scopes
+    else:
+        symbols = item.get("符号") or []
+        page = (item.get("見せる図") or {}).get("頁")
+        if len(symbols) != 1 or not page:
+            return None, None
+        kinds = set()
+        scope = _json([symbols[0], None, page, None])
+    shape = [item["段"], item["手"], item["入力の型"], item["問いの文"], item.get("受ける形"), scope, sorted(kinds)]
+    if item["入力の型"] == "I3":
+        shape.append(item["候補"])
+    return _json(shape), f"{rule}（符号 {json.loads(scope)[0]}）"
+
+
 class Dependencies:
     """添付資料と図面本体を持たず、採用された値の番号・依存・問いだけを引く。"""
     def __init__(self):
@@ -865,6 +910,7 @@ class Dependencies:
         self.candidates = {}
         self.destinations = set()
         self.incomplete = set()
+        self.labels = {}
 
     def add(self, raw):
         number = raw["番号"]
@@ -885,6 +931,14 @@ class Dependencies:
         if raw.get("対象") == "線の対の行き先":
             self.destinations.add(number)
         self.incomplete.discard(number)
+        self.labels.pop(number, None)
+        symbol = value.get("符号")
+        loc = raw.get("根拠の位置") if isinstance(raw.get("根拠の位置"), dict) else {}
+        sheet = value.get("図") or _page(loc.get("頁番号")) or _page(value.get("頁番号")) or _page(loc.get("頁"))
+        if isinstance(symbol, str) and symbol not in ("", "不明") and sheet:
+            # 符号・棟・図（無ければ頁）・階がそろう記録だけを、同じ符号の部材として見分ける。
+            self.labels[number] = (_json([symbol, value.get("棟"), sheet, value.get("床の階") or value.get("柱の階")
+                                          or value.get("階識別子")]), value.get("種類"))
         if reason := _candidate_reason(raw, value):
             self.candidates[number] = reason
         elif ("頼った値" not in raw or raw.get("対象") in ("線の対の行き先", "探索を保留した対")
@@ -1010,6 +1064,7 @@ class Questions:
             CREATE TABLE bundle_item(parent TEXT, item TEXT, PRIMARY KEY(parent,item)) WITHOUT ROWID;
             CREATE TABLE closed(id TEXT PRIMARY KEY);
             CREATE TABLE answer(id TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE follow(parent TEXT, child TEXT, PRIMARY KEY(parent,child)) WITHOUT ROWID;
         """)
 
     def add(self, stage, q):
@@ -1047,10 +1102,14 @@ class Questions:
             parent, = self.db.execute("SELECT id FROM scope WHERE key=?", (key,)).fetchone()
             if parent != number:
                 self.db.execute("INSERT OR REPLACE INTO alias VALUES(?,?,1)", (number, parent))
+        # 第10段が「答えに頼る後ろの問い」と並べた子。親を先に見せ、子は後に回す。
+        self.db.executemany("INSERT OR IGNORE INTO follow VALUES(?,?)",
+                            ((number, child) for child in _refs(q.get("後ろの問いの候補")) if child != number))
         body = {"番号": number, "段": origin, "問いの文": q.get("問い") or "",
                 "理由": q.get("理由") or "", "入力の型": q.get("入力の型") or q.get("打ち込む型"),
                 "候補": q.get("候補") or [], "見せる図": _crop(q), "状態": q.get("状態"),
-                "答え": q.get("答え"), "対象": sorted(targets), "更新先": sorted(updates)}
+                "答え": q.get("答え"), "対象": sorted(targets), "更新先": sorted(updates),
+                "手": q.get("手"), "符号": _refs(q.get("符号"))}
         if q.get("受ける形"):
             body["受ける形"] = q["受ける形"]
         if isinstance(q.get("対象"), str):
@@ -1079,17 +1138,27 @@ class Questions:
         ready_ids, waits = {}, {}
         row_questions = defaultdict(set)
 
-        def keep(item, row_ids, ids):
+        self.db.execute("ALTER TABLE visible ADD COLUMN items INTEGER DEFAULT 1")
+        self.db.execute("ALTER TABLE visible ADD COLUMN bundle TEXT")
+        self.db.execute("ALTER TABLE visible ADD COLUMN rule TEXT")
+        for column in ("area REAL DEFAULT 0", "blocked INTEGER DEFAULT 0", "later INTEGER DEFAULT 0"):
+            self.db.execute(f"ALTER TABLE visible ADD COLUMN {column}")
+        ids_of = defaultdict(list)
+
+        def keep(item, row_ids, ids, items=1):
             number = item["番号"]
             for ident in ids:
                 ready_ids[ident] = number
+                ids_of[number].append(ident)
             for rid in row_ids:
                 row_questions[rid].add(number)
-            display = {k: v for k, v in item.items() if k not in ("対象", "更新先")}
+            display = {k: v for k, v in item.items() if k not in HIDDEN}
             answer = self.db.execute("SELECT value FROM answer WHERE id=?", (number,)).fetchone()
             if answer:
                 display["答え"] = json.loads(answer[0])
-            self.db.execute("INSERT INTO visible(id,body) VALUES(?,?)", (number, _json(display)))
+            key, rule = _same_answer_key({**item, "答え": display["答え"]}, graph.labels, graph.parents)
+            self.db.execute("INSERT INTO visible(id,body,items,bundle,rule) VALUES(?,?,?,?,?)",
+                            (number, _json(display), items, key, rule))
 
         query = """SELECT q.id, body, weight FROM question q LEFT JOIN alias a ON a.id=q.id
                    WHERE a.id IS NULL ORDER BY stage, q.id"""
@@ -1139,15 +1208,19 @@ class Questions:
                     visible.append(item)
                     counts["ready"][stage] += 1
                     counts["texts"][stage, item["問いの文"]] += 1
+                    counts["forms"][stage, item["入力の型"] or "不明", item["状態"]] += 1
                     if kind == "unknown":
                         counts["unknown"][stage] += 1
             if whole_group and len(visible) == len(units):
-                keep(root, rows_for_group, family)
+                keep(root, rows_for_group, family, len(units))
             else:
                 for item in visible:
                     keep(item, affected(item), (item["番号"],))
                 if not is_item and not visible:
                     waits[number] = set().union(*(waits.get(item["番号"], ()) for item in units))
+
+        hidden = self._bundle(ready_ids, ids_of, row_questions, counts)
+        hidden.update(self._defer(ready_ids, ids_of, waits, counts))
 
         # 問い本体も置換先も記録されていない番号は、行からたどれるリンクにできない。
         for qid, row_ids in asking.items():
@@ -1190,14 +1263,112 @@ class Questions:
             for ident in available:
                 affected_rows[ident].append(rid)
         self.db.executemany("UPDATE visible SET required=1 WHERE id=?", ((i,) for i in affected_rows))
-        display_order = """SELECT v.id,v.body,v.required FROM visible v JOIN question q ON q.id=v.id
-                           ORDER BY v.required DESC,q.stage,q.rowid"""
-        for number, raw, required in self.db.execute(display_order):
+        # 数量に効く順: 確定を止めている行がある問い → その行の仮の面積 → 止めている行の数 → 後に回した問いの数。
+        states = {r["番号"]: r["状態"] for r in rows}
+        area_of = {r["番号"]: (r["数式"].get("面積") or {}).get("値") or 0 for r in rows if r["状態"] == "仮"}
+        later = Counter()
+        for blockers in waits.values():
+            later.update({ready_ids[b] for b in blockers if b in ready_ids})
+        self.db.executemany("UPDATE visible SET area=?, blocked=?, later=? WHERE id=?", (
+            (round(sum(area_of.get(r, 0) for r in row_ids), 2),
+             sum(states.get(r) != "確定" for r in row_ids), later[number], number)
+            for number, row_ids in affected_rows.items()))
+        self.db.executemany("UPDATE visible SET later=? WHERE id=?",
+                            ((n, number) for number, n in later.items() if number not in affected_rows))
+        members = defaultdict(list)
+        for number, rep in self.db.execute("SELECT id, target FROM hidden WHERE kind='束' ORDER BY rowid"):
+            members[rep].append(number)
+        display_order = """SELECT v.id,v.body,v.required,v.items,v.rule,v.area,v.blocked,v.later
+                           FROM visible v JOIN question q ON q.id=v.id
+                           ORDER BY v.required DESC,v.area DESC,v.blocked DESC,v.later DESC,q.stage,q.rowid"""
+        for number, raw, required, items, rule, area, blocked, after in self.db.execute(display_order):
             item = json.loads(raw)
             key = item["段"], item["問いの文"]
             if required or counts["listed"][key] < MAX_PER_QUESTION_TEXT:
                 counts["listed"][key] += 1
-                yield item | {"答えると決まる行": sorted(affected_rows.get(number, ()))}
+                counts["shown"] += 1
+                counts["shown_items"] += items + sum(hidden.get(n, 0) for n in members.get(number, ()))
+                counts["first"] += bool(required)
+                extra = {"答えると決まる行": sorted(affected_rows.get(number, ())),
+                         "数量に効く": {"確定を止めている行": blocked, "仮の面積_㎡": area,
+                                      "後に回した問い": after, "先に答える": bool(required)}}
+                if members.get(number):
+                    # 代表への答えは、束の全部の問いの番号へ配る（spread_bundled_answers）。
+                    extra.update(束ねた問い=members[number], 束ねた理由=rule)
+                yield item | extra
+            else:
+                counts["capped"] += items + sum(hidden.get(n, 0) for n in members.get(number, ()))
+
+    def _bundle(self, ready_ids, ids_of, row_questions, counts):
+        """同じ答えで済む問いを、最初に記録された一件に束ねる。外した問いは番号と理由を残す。"""
+        self.db.execute("CREATE TEMP TABLE hidden(id TEXT PRIMARY KEY, kind TEXT, target TEXT, reason TEXT, items INTEGER)")
+        groups = defaultdict(list)
+        for number, key, rule, items in self.db.execute(
+                """SELECT v.id, v.bundle, v.rule, v.items FROM visible v JOIN question q ON q.id=v.id
+                   WHERE v.bundle IS NOT NULL ORDER BY q.stage, q.rowid"""):
+            groups[key].append((number, rule, items))
+        hidden = {}
+        for entries in groups.values():
+            if len(entries) < 2:
+                continue
+            (rep, rule, _), others = entries[0], entries[1:]
+            counts["bundles"] += 1
+            for number, _, items in others:
+                for ident in ids_of.pop(number, ()):
+                    ready_ids[ident] = rep
+                    ids_of[rep].append(ident)
+                hidden[number] = items
+                counts["bundled"][rule.split("（")[0]] += items
+                self.db.execute("INSERT INTO hidden VALUES(?,?,?,?,?)", (number, "束", rep, rule, items))
+                self.db.execute("DELETE FROM visible WHERE id=?", (number,))
+        # 行から外した問いへの案内は、代表の問いへ付け替える。
+        if hidden:
+            for questions in row_questions.values():
+                moved = questions & hidden.keys()
+                if moved:
+                    questions.difference_update(moved)
+                    questions.update(ready_ids[n] for n in moved)
+        return hidden
+
+    def _defer(self, ready_ids, ids_of, waits, counts):
+        """第10段が親の答えに頼ると記録した子の問いを、親が一覧にある間は後に回す。"""
+        children = defaultdict(set)
+        for parent, child in self.db.execute("SELECT parent, child FROM follow"):
+            first, then = ready_ids.get(parent), ready_ids.get(child)
+            if first and then and first != then:
+                children[first].add(then)
+        # 互いに相手の後ろにある組は、どちらも後に回さない。
+        children = {first: {c for c in nodes if first not in children.get(c, ())}
+                    for first, nodes in children.items()}
+        parents = defaultdict(set)
+        for first, nodes in children.items():
+            for child in nodes:
+                parents[child].add(first)
+        # 一覧に残る親からたどり着ける子だけを後に回す（一周する組を全部隠さない）。
+        pending = [n for n in children if n not in parents]
+        reached = set()
+        while pending:
+            for child in children.get(pending.pop(), ()):
+                if child not in reached:
+                    reached.add(child)
+                    pending.append(child)
+        hidden = {}
+        reason = "前の問いの答えで、この問いが確かめる値が変わる（第10段の後ろの問い）"
+        for child in sorted(reached):
+            # 束の代表を後に回す時は、束に入れた問いも一緒に後に回したと数える。
+            items, = self.db.execute("""SELECT v.items + COALESCE((SELECT SUM(h.items) FROM hidden h
+                                        WHERE h.kind='束' AND h.target=v.id), 0)
+                                        FROM visible v WHERE v.id=?""", (child,)).fetchone()
+            for ident in ids_of.pop(child, ()):
+                ready_ids.pop(ident, None)
+                waits[ident] = {child}
+            waits[child] = parents[child]
+            hidden[child] = items
+            counts["deferred"][reason] += items
+            self.db.execute("INSERT INTO hidden VALUES(?,?,?,?,?)",
+                            (child, "後回し", "／".join(sorted(parents[child])), reason, items))
+            self.db.execute("DELETE FROM visible WHERE id=?", (child,))
+        return hidden
 
 
 def _load(source, members, questions, graph):
@@ -1254,6 +1425,26 @@ def _load(source, members, questions, graph):
     return fingerprints.pop(), progress
 
 
+def spread_bundled_answers(summary, answers):
+    """束の代表に入った答えを、束ねた全部の問いの番号へ配る。答えの辞書をその場で足す。
+
+    束ねた問いに別の答えが既にある時は、その答えを保ち、食い違いとして返す（黙って上書きしない）。
+    返り値は（配った番号の一覧, 食い違いの一覧）。
+    """
+    spread, conflicts = [], []
+    for question in summary.get("問い") or []:
+        number = question.get("番号") if isinstance(question, dict) else None
+        if number not in answers:
+            continue
+        for member in question.get("束ねた問い") or []:
+            if member not in answers:
+                answers[member] = json.loads(_json(answers[number]))
+                spread.append({"番号": member, "代表の問い": number})
+            elif answers[member] != answers[number]:
+                conflicts.append({"番号": member, "理由": f"束の代表 {number} と違う答えが既にあるため、配らずに残した"})
+    return spread, conflicts
+
+
 def _complete(row):
     loc = row["場所"]
     return bool(loc["頁"] and loc["bbox_紙pt"] and any(
@@ -1272,8 +1463,10 @@ def make_view(source: Path, destination: Path, revision: str):
             fingerprint, progress = _load(source, members, questions, graph)
             rows, linked, asking, discards, by_stage, areas = members.project()
             question_counts = Counter()
-            stats = {k: Counter() for k in ("ready", "waiting", "unknown", "reasons", "blockers", "texts", "listed")}
-            stats.update(open=0, before=0)
+            stats = {k: Counter() for k in ("ready", "waiting", "unknown", "reasons", "blockers", "texts", "listed",
+                                            "forms")}
+            stats.update({k: Counter() for k in ("bundled", "deferred")})
+            stats.update(open=0, before=0, bundles=0, shown=0, shown_items=0, first=0, capped=0)
             total = 0
             # 行が指す問いは上限を超えてもすべて出力し、そのほかは文ごとの件数で残す。
             body = folder / "questions.jsonl"
@@ -1300,6 +1493,22 @@ def make_view(source: Path, destination: Path, revision: str):
                       stats["blockers"].items(), key=lambda pair: (-pair[1], pair[0]))[:10]),
                   "候補の理由ごとの件数": dict(sorted(stats["reasons"].items())),
                   "判定できなかった段ごとの件数": dict(stats["unknown"]),
+                  "今答えられる問いの段・型・状態ごとの件数": [
+                      {"段": stage, "入力の型": form, "状態": state, "件数": count}
+                      for (stage, form, state), count in sorted(stats["forms"].items(), key=lambda p: (-p[1], p[0]))],
+                  "人に見せる問い": stats["shown"],
+                  "先に答える問いの件数": stats["first"],
+                  # 一覧から外した問いも未回答のまま数える。今答えられる問い＝一覧が受け持つ＋後回し＋同じ文の上限。
+                  "絞り方": {
+                      "今答えられる問い": stats["ready"].total(),
+                      "一覧の問いが受け持つ問い": stats["shown_items"],
+                      "束": stats["bundles"],
+                      "束に入れて一覧から外した問い": stats["bundled"].total(),
+                      "束ねた理由ごとの件数": dict(sorted(stats["bundled"].items())),
+                      "後に回した問い": stats["deferred"].total(),
+                      "後に回した理由ごとの件数": dict(sorted(stats["deferred"].items())),
+                      "同じ文の上限で一覧に入れなかった問い": stats["capped"],
+                      "上流の答え待ちで一覧に入れなかった問い": stats["waiting"].total()},
                   "行にしなかった記録": [{"理由": k, "件数": v} for k, v in sorted(discards.items())],
                   "多すぎる": None}
         head = {"版": 1, "原本の指紋": fingerprint, "作った版": revision,

@@ -45,6 +45,8 @@ def test_all_required_row_links_survive_group_limit(tmp_path):
     saved[4].update({"records": [mark], "符号": [mark]})
     saved[3]["records"] = [record("S3-section", "断面", {})]
     qs = [human_question(f"Q-S3-{i}", "S3-section" if i < 5 else "S4-mark") for i in range(27)]
+    for q in qs:
+        q["手"] = "3-9"  # 同じ記録への同じ問いでも束ねない手で、上限を越える行の案内を確かめる。
     saved[3]["questions"] = qs
     proc, view = run_view(tmp_path, saved)
     assert proc.returncode == 0, proc.stderr
