@@ -1128,6 +1128,10 @@ class Questions:
             body["部材の候補"] = q["部材の候補"]
         if isinstance(q.get("手拾いの場所"), dict):
             body["手拾いの場所"] = q["手拾いの場所"]
+        # 第9段の小口の辺・読み直しの採れる候補、第2段の階ごとの高さの欄も、受け取りと同じ確かめの材料として載せる。
+        for key, kind in (("選べる辺", list), ("採れる候補", list), ("ほかの階の高さ_mm", dict)):
+            if isinstance(q.get(key), kind):
+                body[key] = q[key]
         # 後段の複製で内容を更新しても、最初の記録順（rowid）は変えない。
         self.db.execute("""INSERT INTO question VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                            stage=excluded.stage, body=excluded.body, weight=excluded.weight""",

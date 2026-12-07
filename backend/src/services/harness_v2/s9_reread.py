@@ -118,6 +118,12 @@ def run_reread(request, original, finding, *, original_attempt, read, check,
     return {"record": row, "questions": [question]}
 
 
+def takeable_choices(choices, source, info):
+    """人に見せる候補のうち、元の記録の欄に書き戻せる物の位置（0 から）。「どれでもない」は含めない。"""
+    return [i for i, choice in enumerate(choices)
+            if choice != "どれでもない" and replacement_value(source, info, choice) is not None]
+
+
 def replacement_value(source, info, selected):
     """確かめ済みの答えと元の欄を対応づけられる場合だけ、その欄を書き換える。"""
     value = source["値"]

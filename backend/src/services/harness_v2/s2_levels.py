@@ -471,6 +471,10 @@ def height_ledger(items: Iterable[dict[str, Any]], notes: Iterable[tuple] = (),
                          "2-10b の ①〜④ のどれでも 1 階 FL につながる高さが無い（軸組図・断面図・階高表・換算の書き込み）。"
                          "高さは土台なので仮にしない（D30 の ⑦・D9）", names, stops=f"棟 {building} の高さに頼る値（S7）")
             q["高さの入力"] = names or [BASE]
+            # 画面の階ごとの欄が answer_floors と同じ確かめ（上の階ほど高い）をするための、ほかの階の高さ。
+            q["ほかの階の高さ_mm"] = {name: p["値"] for name, p in points.items()
+                                   if name not in q["高さの入力"] and name != GL and floor_key(name) is not None
+                                   and type(p["値"]) is int}
             questions.append(q)
             records.append(_record(f"S2-height-{tag}-floors", f"棟 {building} の各階の FL", {"値": None, "道": "⑦"}, "不明",
                                    "読めない", ["D30", "D9"], q["理由"], first_page, check="通らない", q=q["番号"]))

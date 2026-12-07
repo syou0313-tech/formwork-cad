@@ -161,3 +161,66 @@ it('欄を出せない問いは API が返した理由を示し、保存の欄�
     expect(screen.getByText(/階ごとに高さを入力する欄が必要です/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /保存/ })).toBeNull();
 });
+
+it('候補の無い審査は「直す／このままでよい」と理由で答える', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I6', 候補: [],
+        答える欄: { 種類: '審査', 候補: ['このままでよい'] } }} busy={false} onSave={onSave} />);
+    expect(screen.queryByRole('button', { name: '直す' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'このままでよい' }));
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /理由/ }), 'リストは別冊');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: { 選んだ: 'このままでよい', 理由: 'リストは別冊' } });
+});
+
+it('複数階の高さは階ごとの欄がそろうまで保存せず、決まっている階も示す', async () => {
+    const onSave = vi.fn().mockResolvedValue('上の階の床の高さは下の階より大きくしてください');
+    render(<QuestionDetails question={{ ...question, 段: 'S2', 入力の型: 'I1',
+        答える欄: { 種類: '階ごとの高さ', 単位: 'mm', 階: ['1FL', '2FL'], ほかの階: { '3FL': 8000 }, 決まり: '上の階ほど高く' } }}
+        busy={false} onSave={onSave} />);
+    expect(screen.getByText('決まっている階: 3FL 8000 mm')).toBeVisible();
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    await userEvent.type(screen.getByRole('textbox', { name: /1FL の高さ/ }), '0');
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /2FL の高さ/ }), '9000');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: { 階ごと: { '1FL': '0', '2FL': '9000' } } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('下の階より大きく');
+    expect(screen.getByRole('textbox', { name: /2FL の高さ/ })).toHaveValue('9000');
+});
+
+it('小口の辺は辺と接する物を選び、部材に接する時は候補の部材を選ぶ', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 段: 'S9', 入力の型: 'I3', 候補: ['小口', '部材に接する', '地盤に接する', 'どれでもない'],
+        答える欄: { 種類: '小口の辺', 候補: ['小口', '部材に接する', '地盤に接する'], 辺: [
+            { 番号: '1', 辺: [[0, 0], [1000, 0]], 接する物: '不明', 接する部材の候補: ['S6-m2'] },
+            { 番号: '2', 辺: [[0, 0], [0, 500]], 接する物: '小口', 接する部材の候補: [] }] } }}
+        busy={false} onSave={onSave} />);
+    expect(screen.queryByRole('button', { name: 'どれでもない' })).toBeNull();
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    await userEvent.click(screen.getByRole('button', { name: '部材に接する' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '確かめる辺' }), '1');
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '接する部材' }), 'S6-m2');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith({ fields: { 選んだ: '部材に接する', 辺: '1', 接する部材: 'S6-m2' } });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '確かめる辺' }), '2');
+    expect(screen.getByRole('status')).toHaveTextContent('接する部材の候補がありません');
+    await userEvent.click(screen.getByRole('button', { name: '小口' }));
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith({ fields: { 選んだ: '小口', 辺: '2' } });
+});
+
+it('読み直した値は記録された候補を項目つきで見せ、候補の番号で送る（自由記入の欄は出さない）', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 段: 'S9', 入力の型: 'I3', 候補: [{ 幅: 400, せい: 650 }, 'どれでもない'],
+        答える欄: { 種類: '読み直しの値', 候補: [{ 番号: '1', 値: { 幅: 400, せい: 650 } }] } }}
+        busy={false} onSave={onSave} />);
+    expect(screen.getByText('幅: 400')).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '候補 1' }));
+    await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: { 候補の番号: '1' } });
+});

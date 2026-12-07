@@ -682,3 +682,54 @@ async def test_rerun_start_writes_onto_the_locked_latest_record(started):
     view._lock_task.return_value = latest
     assert (await api.client.post(api.base + "/rerun")).status_code == 202
     assert latest.result[rerun.SOURCE_KEY] == newer and latest.result[rerun.KEY]["状態"] == "流し直し中"
+
+
+# ---- 第9段の小口・読み直し、第2段の階ごとの高さ、候補の無い審査（L3） ----------------------------
+
+@pytest.mark.asyncio
+async def test_s9_ends_edge_and_member_are_saved_as_the_pipeline_answer(api):
+    edge = [[0, 0], [1000, 0]]
+    url = _add_question(api, "Q-S9-ends", 段="S9", 問いの文="小口と接する辺を確かめてください",
+                        候補=["小口", "部材に接する", "地盤に接する", "どれでもない"],
+                        選べる辺=[{"辺": edge, "接する物": "不明", "接する部材の候補": ["S6-m2"]}])
+    body = (await api.client.get(api.base)).json()
+    assert body["問い"][1]["答える欄"]["種類"] == "小口の辺"
+    response = await api.client.post(url, json={**api.stamp, "fields": {"選んだ": "部材に接する", "辺": "1", "接する部材": "S6-m2"}})
+    assert response.status_code == 200, response.text
+    assert api.task.result["view_answers"][0]["通しの答え"] == {"選んだ": "部材に接する", "辺": edge, "接する部材": "S6-m2"}
+
+
+@pytest.mark.asyncio
+async def test_s9_reread_takes_a_recorded_candidate_but_not_free_text(api):
+    url = _add_question(api, "Q-S9-reread", 段="S9", 問いの文="読み直した所の値を確かめてください",
+                        候補=[{"幅": 400, "せい": 650}, "どれでもない"], 採れる候補=[0])
+    free = await api.client.post(url, json={**api.stamp, "fields": {"選んだ": "どれでもない", "文字": "450"}})
+    assert free.status_code == 422 and "候補に無い値" in free.json()["detail"]
+    _not_saved(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": {"候補の番号": "1"}})
+    assert response.status_code == 200, response.text
+    assert api.task.result["view_answers"][0]["通しの答え"] == {"選んだ": {"幅": 400, "せい": 650}}
+
+
+@pytest.mark.asyncio
+async def test_floor_heights_are_saved_per_floor_and_wrong_order_stays_open(api):
+    url = _add_question(api, "Q-S2-height-A-floors", 段="S2", 問いの文="棟 A の各階の FL", 入力の型="I1",
+                        候補=["1FL", "2FL"], ほかの階の高さ_mm={"3FL": 8000})
+    bad = await api.client.post(url, json={**api.stamp, "fields": {"階ごと": {"1FL": "0", "2FL": "9000"}}})
+    assert bad.status_code == 422 and "下の階より大きく" in bad.json()["detail"]
+    _not_saved(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": {"階ごと": {"1FL": "0", "2FL": "4000"}}})
+    assert response.status_code == 200, response.text
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == {"階ごと": {"1FL": "0", "2FL": "4000"}}
+    assert entry["通しの答え"] == {"高さ_mm": {"1FL": 0, "2FL": 4000}}
+
+
+@pytest.mark.asyncio
+async def test_review_without_candidates_is_answered_with_choice_and_reason(api):
+    url = _add_question(api, "Q-S1-p-review-f1", 段="S1", 問いの文="リストの頁が無い", 入力の型="I6", 候補=[],
+                        受ける形={"選んだ": ["直す", "このままでよい"], "理由": "空は受けない"})
+    body = (await api.client.get(api.base)).json()
+    assert body["問い"][1]["答える欄"] == {"種類": "審査", "候補": ["直す", "このままでよい"]}
+    response = await api.client.post(url, json={**api.stamp, "fields": {"選んだ": "このままでよい", "理由": "別冊で受領"}})
+    assert response.status_code == 200, response.text

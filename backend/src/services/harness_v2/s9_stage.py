@@ -465,6 +465,8 @@ def _open_ends(support, shape, height, matching, report_counts, missing, book):
         check = by_number[q["頼った値"][0]]
         q["頼った値"].extend(n for n in check["頼った値"] if n not in q["頼った値"])
         q["辺の元記録"] = contact_sources.get(check["値"].get("部材の番号"))
+        if q.get("確かめる辺") is not None:
+            q["選べる辺"] = s9_answers.edge_options(q, book)
     return result, [*sources.values(), *report_counts]
 
 
@@ -576,6 +578,8 @@ def _reread(finding, book, prior, reader, missing):
             q.update({"読み直した元記録": source["番号"], "読み直した欄": {
                 "型": info.get("型"), "値の欄": info.get("値の欄"), "見せる値": shown,
             }})
+            # 画面で選べる候補（0 から数えた位置）。受け取りが元の記録の欄に書き戻せる値だけ。
+            q["採れる候補"] = s9_reread.takeable_choices(q.get("候補") or (), source, q["読み直した欄"])
         return result, None, calls
     selected = row["値"]["読み直しの値"]
     value = s9_reread.replacement_value(source, info, selected)

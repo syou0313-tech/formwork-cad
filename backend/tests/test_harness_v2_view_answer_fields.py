@@ -49,7 +49,7 @@ def test_numeric_field_shows_the_unit_and_target(question, expected):
 
 
 @pytest.mark.parametrize(("question", "reason"), [
-    (numeric("Q-S2-height-b-floors", "S2", 高さの入力=["2FL", "3FL"]), "階ごと"),
+    (numeric("Q-S2-height-b-floors", "S2", 高さの入力=["2FL", "3FL"]), "ほかの階の高さがありません"),
     (numeric("Q-S7-foot-3", "S7", "説明"), "どちらを入力する"),
     (numeric("other", "S5"), "どの欄に数値"),
 ])

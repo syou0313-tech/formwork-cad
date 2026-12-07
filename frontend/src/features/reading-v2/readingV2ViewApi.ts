@@ -46,14 +46,22 @@ export type AnswerField =
     | { 種類: '縮尺' | '高さ' | '厚さ'; 単位: string; 対象?: string; 決まり: string }
     | { 種類: '手拾い'; 単位: string[]; 図番: string | null; 要る欄: ManualKey[]; 決まり: string }
     | { 種類: '線の行き先'; 部材: string; 対象外: string; 部材の候補: MemberCandidate[] | null }
+    | { 種類: '階ごとの高さ'; 単位: string; 階: string[]; ほかの階: Record<string, number>; 決まり: string }
+    | { 種類: '小口の辺'; 候補: string[]; 辺: EdgeOption[] }
+    | { 種類: '読み直しの値'; 候補: { 番号: string; 値: unknown }[] }
+    | { 種類: '審査'; 候補: string[] }
     | { 種類: '未接続'; 理由: string };
+export type EdgeOption = { 番号: string; 辺: number[][]; 接する物: string | null; 接する部材の候補: string[] };
 export type ManualKey = '数量' | '単位' | '図番' | '計算式' | '通り' | '切り出し';
 
 /**
  * 一欄の文字（I1・I3 の候補）か、型ごとの欄（I6 の選んだ・理由、I3 の自由記入の選んだ・文字、
  * 線の対の行き先の選んだ・部材の番号・文字、手拾いの数量・単位・図番・計算式・通り・切り出し）。
  */
-export type AnswerFields = { 選んだ?: string; 理由?: string; 文字?: string; 部材の番号?: string }
+export type AnswerFields = {
+    選んだ?: string; 理由?: string; 文字?: string; 部材の番号?: string;
+    辺?: string; 接する部材?: string; 候補の番号?: string; 階ごと?: Record<string, string>;
+}
     & Partial<Record<ManualKey, string>>;
 export type AnswerPayload = { answer: string; fields?: never } | { fields: AnswerFields; answer?: never };
 

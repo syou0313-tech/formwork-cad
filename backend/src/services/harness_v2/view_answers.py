@@ -29,7 +29,8 @@ _EXTRA_INPUT = {
     ("S9", "読み直した所の値を確かめてください"): "記録された候補を選ぶ欄か、候補に無い値を入力する欄が必要です",
 }
 BASE_FIELDS = frozenset({"選んだ", "理由", "文字"})
-VIEW_FIELDS = frozenset({"選んだ", "理由", "文字", "部材の番号", "数量", "単位", "図番", "計算式", "通り", "切り出し"})
+VIEW_FIELDS = frozenset({"選んだ", "理由", "文字", "部材の番号", "数量", "単位", "図番", "計算式", "通り", "切り出し",
+                         "辺", "接する部材", "候補の番号", "階ごと"})
 # 段の受け取りが図面の原文（文字）をそのまま受ける I3 の問いは、第3段の断面（寸法の原文。変換で寸法を確かめる）と
 # 第1段の題の無い図（図名の原文・s1_page_roles.check_answer）だけ。ほかの段は打った文字を候補や台帳と照合し、
 # 合わない原文を理由を残さずに捨てる（第4段 4-4 は階の台帳・s4_stage._human_symbol、第5段の四角の種類は候補・
@@ -80,6 +81,54 @@ def _height(text, names):
     return {"高さ_mm": {name: value}}
 
 
+def _floor_names(names):
+    if (not isinstance(names, list) or not names or len(set(names)) != len(names)
+            or any(not isinstance(n, str) or (n != s2_levels.GL and s2_levels.floor_identifier(n) != n) for n in names)):
+        raise _unsupported("高さを入力する階または基準面が分かりません")
+    return names
+
+
+def _check_floor_order(values, others):
+    """s2_levels.answer_floors と同じ確かめ。1 階は 0、上の階ほど高い（ほかの階の高さと合わせて）。"""
+    if values.get(s2_levels.BASE, 0) != 0:
+        raise ValueError("1階の床の高さは基準の0を入力してください")
+    existing = {**others, **{n: v for n, v in values.items() if n != s2_levels.GL}}
+    floors = sorted(existing, key=s2_levels.floor_key)
+    for low, up in zip(floors, floors[1:]):
+        if existing[up] <= existing[low]:
+            raise ValueError(f"上の階の床の高さは下の階より大きくしてください（{low} {existing[low]} mm・{up} {existing[up]} mm）")
+
+
+def _others(question):
+    others = question.get("ほかの階の高さ_mm")
+    if not isinstance(others, Mapping) or any(
+            not isinstance(n, str) or s2_levels.floor_key(n) is None or type(v) is not int for n, v in others.items()):
+        return None
+    return dict(others)
+
+
+def _floor_fields(question, fields, names):
+    """第2段の複数階の高さ（I1）。階ごとの欄の整数を、段が受ける {高さ_mm: {階: mm}} にする。"""
+    names = _floor_names(names)
+    others = _others(question)
+    if others is None:
+        raise _unsupported("表示用のまとめにほかの階の高さがありません。流し直して作り直してから答えてください")
+    if set(fields) - {"階ごと"}:
+        raise ValueError("階ごとの高さは、階ごとの欄に入力してください")
+    given = fields.get("階ごと") or {}
+    missing = [n for n in names if n not in given]
+    if missing or set(given) - set(names):
+        raise ValueError(f"{'・'.join(missing) or '問いに無い階'}の高さを入力してください。全部の階をそろえて送ります")
+    values = {}
+    for name in names:
+        try:
+            values[name] = _integer(given[name])
+        except ValueError:
+            raise ValueError(f"{name} の高さを mm の整数で入力してください") from None
+    _check_floor_order(values, others)
+    return {"高さ_mm": values}
+
+
 _FOOT_TARGET = re.compile(r"^(.+?)（(独立基礎|柱の台)）")
 
 
@@ -128,7 +177,10 @@ def _numeric_answer(question, text, choices, shape):
     if kind == "台":
         return _foot(question, text, shape)
     if kind == "高さ":
-        return _height(text, names)
+        answer = _height(text, names)
+        if (others := _others(question)) is not None:
+            _check_floor_order(answer["高さ_mm"], others)
+        return answer
     return _scale(text, choices)
 
 
@@ -137,6 +189,12 @@ def _numeric_field(question, choices, shape):
     kind, names = _numeric_target(question, choices, shape)
     if kind == "縮尺":
         return {"種類": "縮尺", "単位": "分母", "決まり": "1/ の後ろの分母を正の整数で入力します（例 1/100 なら 100）"}
+    if kind == "高さ" and isinstance(names, list) and len(names) > 1:
+        names = _floor_names(names)
+        if _others(question) is None:
+            raise _unsupported("表示用のまとめにほかの階の高さがありません。流し直して作り直してから答えてください")
+        return {"種類": "階ごとの高さ", "単位": "mm", "階": names, "ほかの階": _others(question),
+                "決まり": "1階の床を 0 とした mm の整数。上の階ほど高くします（1FL は 0）"}
     if kind == "高さ":
         _height("0", names)  # 階が一つに決まらない問いはここで受けない理由を返す
         name = names[0]
@@ -315,6 +373,14 @@ def _fields(raw):
     for key, value in raw.items():
         if value is None:
             continue
+        if key == "階ごと":
+            if not isinstance(value, Mapping) or any(not isinstance(k, str) or not isinstance(v, str)
+                                                     for k, v in value.items()):
+                raise ValueError("階ごとの欄は、階の名前と文字列の組で指定してください")
+            floors = {k: v.strip() for k, v in value.items() if v.strip()}
+            if floors:
+                fields[key] = floors
+            continue
         if not isinstance(value, str):
             raise ValueError(f"{key}の欄は文字列で指定してください")
         if value.strip():
@@ -387,6 +453,99 @@ def _review_fields(question, fields, shape):
     return {"選んだ": answer["選んだ"], "理由": answer["理由"]}
 
 
+ENDS_QUESTION = ("S9", "小口と接する辺を確かめてください")
+ENDS_CHOICES = ("小口", "部材に接する", "地盤に接する")
+REREAD_QUESTION = ("S9", "読み直した所の値を確かめてください")
+
+
+def _edges(question):
+    options = question.get("選べる辺")
+    if not isinstance(options, list):
+        raise _unsupported("表示用のまとめに選べる辺がありません。流し直して作り直してから答えてください")
+    if not options:
+        raise _unsupported("確かめる辺を元の記録で一つに特定できません。画面からは答えられません")
+    return options
+
+
+def _ends_field(question):
+    options = _edges(question)
+    return {"種類": "小口の辺", "候補": [c for c in ENDS_CHOICES if c in (question.get("候補") or ())],
+            "辺": [{"番号": str(i), "辺": item.get("辺"), "接する物": item.get("接する物"),
+                   "接する部材の候補": item.get("接する部材の候補") or []} for i, item in enumerate(options, 1)]}
+
+
+def _ends_fields(question, fields):
+    """第9段の小口と接する辺。受け取り（s9_answers._edge_change）が元の記録を直せる答えだけを受ける。
+
+    段は「どれでもない」と文字を記録には残すが、元の記録の辺を直さず直す待ちのままにするので、画面では受けない。
+    """
+    options = _edges(question)
+    if set(fields) - {"選んだ", "辺", "接する部材"}:
+        raise ValueError("小口の辺は、選んだ・辺・接する部材の欄で答えてください")
+    chosen = fields.get("選んだ")
+    if chosen not in ENDS_CHOICES or chosen not in (question.get("候補") or ()):
+        raise ValueError("「小口」「部材に接する」「地盤に接する」から選んでください")
+    index = fields.get("辺") or ("1" if len(options) == 1 else None)
+    if index is None:
+        raise ValueError("確かめる辺を選んでください")
+    if not index.isdigit() or not 1 <= int(index) <= len(options):
+        raise ValueError("選んだ辺は、この問いの辺の候補にありません")
+    option = options[int(index) - 1]
+    answer = {"選んだ": chosen, "辺": option.get("辺")}
+    member = fields.get("接する部材")
+    if chosen == "部材に接する":
+        if member is None:
+            raise ValueError("接する部材を選んでください")
+        if member not in (option.get("接する部材の候補") or ()):
+            raise ValueError("選んだ部材は、この辺に接する部材の候補にありません")
+        answer["接する部材"] = member
+    elif member is not None:
+        raise ValueError("部材に接する時だけ接する部材を選びます")
+    return answer
+
+
+def _taken(question):
+    choices = question.get("候補") or []
+    taken = question.get("採れる候補")
+    if not isinstance(taken, list):
+        raise _unsupported("表示用のまとめに採れる候補がありません。流し直して作り直してから答えてください")
+    taken = [i for i in taken if type(i) is int and 0 <= i < len(choices) and choices[i] != "どれでもない"]
+    if not taken:
+        raise _unsupported("元の記録の欄に書き戻せる候補がありません。画面からは答えられません")
+    return choices, taken
+
+
+def _reread_field(question):
+    choices, taken = _taken(question)
+    return {"種類": "読み直しの値", "候補": [{"番号": str(i + 1), "値": choices[i]} for i in taken]}
+
+
+def _reread_fields(question, fields):
+    """第9段の読み直した所の値。記録された候補そのものを返す。
+
+    段は候補外の文字（どれでもない）を記録に残すだけで元の記録の値を直さないので、文字の入力は受けない。
+    """
+    choices, taken = _taken(question)
+    if set(fields) != {"候補の番号"}:
+        raise ValueError("読み直した値は、記録された候補から選んでください（候補に無い値はこの問いでは受けません）")
+    index = fields["候補の番号"]
+    if not index.isdigit() or int(index) - 1 not in taken:
+        raise ValueError("選んだ候補は、この問いで元の記録に書き戻せる候補にありません")
+    return {"選んだ": choices[int(index) - 1]}
+
+
+def _review_field(question, choices, shape):
+    """I6 の審査。候補が空の問い（第1段の審査など）も「直す／このままでよい」で答える。"""
+    allowed = list(gates.I6_CHOICES)
+    if choices and any(c not in allowed for c in choices):
+        raise _unsupported("審査の候補が「直す／このままでよい」ではありません")
+    shown = [c for c in (choices or allowed) if c in allowed]
+    if set(shape) - {"選んだ", "理由"}:
+        # 第10段の管理の問いなど、直す時に訂正値が要る問いは「このままでよい」だけを受ける（_review_fields と同じ）。
+        shown = [c for c in shown if c != "直す"]
+    return {"種類": "審査", "候補": shown}
+
+
 def _kind(question):
     label = question.get("問いの文") or question.get("問い")
     return question["段"], label if isinstance(label, str) else None
@@ -407,6 +566,12 @@ def answer_field(question, rows=None):
             return _numeric_field(question, choices, shape)
         if form == "I7" and kind == MANUAL_QUESTION:
             return _manual_field(question)
+        if form == "I3" and kind == ENDS_QUESTION:
+            return _ends_field(question)
+        if form == "I3" and kind == REREAD_QUESTION:
+            return _reread_field(question)
+        if form == "I6":
+            return _review_field(question, choices, shape)
         if form == "I3" and kind == LINE_QUESTION:
             candidates = question.get("部材の候補")
             if isinstance(candidates, list):
@@ -449,6 +614,15 @@ def _convert(question, raw):
             if set(fields) - {"選んだ", "理由", "文字", "部材の番号"}:
                 raise ValueError("線の対の行き先は、部材を選ぶか、対象外にする理由を入力してください")
             return _line_fields(question, fields)
+        if form == "I3" and kind == ENDS_QUESTION:
+            return _ends_fields(question, fields)
+        if form == "I3" and kind == REREAD_QUESTION:
+            return _reread_fields(question, fields)
+        if form == "I1" and "階ごと" in fields:
+            target, names = _numeric_target(question, choices, shape)
+            if target != "高さ":
+                raise ValueError("この問いは階ごとの欄を受けません")
+            return _floor_fields(question, fields, names)
         if set(fields) - BASE_FIELDS:
             extra = "、".join(key for key in fields if key not in BASE_FIELDS)
             raise ValueError(f"この問いは{extra}の欄を受けません")

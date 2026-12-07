@@ -126,8 +126,81 @@ function LineForm({ field, onSave, busy }: FormProps<'線の行き先'>) {
     </SaveForm>;
 }
 
+/** I6 の審査。「直す／このままでよい」と理由（訂正値が要る問いは「このままでよい」だけ）。 */
+function ReviewForm({ field, onSave, busy }: FormProps<'審査'>) {
+    const [choice, setChoice] = useState('');
+    const [text, setText] = useState('');
+    const payload = choice && text.trim() ? { fields: { 選んだ: choice, 理由: text.trim() } } : null;
+    return <SaveForm legend="指摘を確かめて選ぶ" payload={payload} onSave={onSave} busy={busy}>
+        {field.候補.map(option => <button key={option} type="button" aria-pressed={choice === option}
+            onClick={() => setChoice(option)}>{option}</button>)}
+        <label>理由（直す時は、どこを直すか）
+            <textarea maxLength={2000} required value={text} onChange={e => setText(e.target.value)} /></label>
+    </SaveForm>;
+}
+
+/** 第2段の複数階の高さ。階ごとに 1 階の床を 0 とした mm の整数を入れ、全部そろえて送る。 */
+function FloorsForm({ field, onSave, busy }: FormProps<'階ごとの高さ'>) {
+    const [values, setValues] = useState<Record<string, string>>({});
+    const typed = Object.fromEntries(field.階.map(name => [name, (values[name] ?? '').trim()]));
+    const complete = field.階.every(name => typed[name]);
+    const known = Object.entries(field.ほかの階);
+    return <SaveForm legend="各階の床の高さ" payload={complete ? { fields: { 階ごと: typed } } : null} onSave={onSave} busy={busy}>
+        {field.階.map(name => <label key={name}>{name} の高さ
+            <input inputMode="numeric" maxLength={40} value={values[name] ?? ''}
+                onChange={e => setValues({ ...values, [name]: e.target.value })} /> {field.単位}</label>)}
+        {known.length > 0 && <p>決まっている階: {known.map(([name, value]) => `${name} ${value} mm`).join('・')}</p>}
+        <p>{field.決まり}</p>
+    </SaveForm>;
+}
+
+const point = (p: number[]) => `(${p.map(v => Math.round(v)).join(', ')})`;
+
+/** 第9段の小口と接する辺。辺を選び、小口・部材に接する（部材を選ぶ）・地盤に接するのどれかを選ぶ。 */
+function EndsForm({ field, onSave, busy }: FormProps<'小口の辺'>) {
+    const [edge, setEdge] = useState(field.辺.length === 1 ? field.辺[0].番号 : '');
+    const [choice, setChoice] = useState('');
+    const [member, setMember] = useState('');
+    const selected = field.辺.find(item => item.番号 === edge);
+    const contact = choice === '部材に接する';
+    const payload: AnswerPayload | null = selected && choice && (!contact || member)
+        ? { fields: { 選んだ: choice, 辺: edge, ...(contact ? { 接する部材: member } : {}) } } : null;
+    return <SaveForm legend="小口と接する辺を選ぶ" payload={payload} onSave={onSave} busy={busy}>
+        <label>確かめる辺<select value={edge} onChange={e => { setEdge(e.target.value); setMember(''); }}>
+            <option value="">選んでください</option>
+            {field.辺.map(item => <option key={item.番号} value={item.番号}>
+                {`辺 ${item.番号} ${item.辺.map(point).join(' → ')}（今: ${item.接する物 ?? '未記録'}）`}</option>)}
+        </select></label>
+        {field.候補.map(option => <button key={option} type="button" aria-pressed={choice === option}
+            onClick={() => setChoice(option)}>{option}</button>)}
+        {contact && selected && (selected.接する部材の候補.length ? <label>接する部材
+            <select value={member} onChange={e => setMember(e.target.value)}>
+                <option value="">選んでください</option>
+                {selected.接する部材の候補.map(n => <option key={n} value={n}>{n}</option>)}
+            </select></label>
+            : <p role="status">この辺に接する部材の候補がありません</p>)}
+    </SaveForm>;
+}
+
+/** 第9段の読み直した所の値。記録された候補そのものを選ぶ（候補に無い値は受けない）。 */
+function RereadForm({ field, onSave, busy }: FormProps<'読み直しの値'>) {
+    const [choice, setChoice] = useState('');
+    return <SaveForm legend="読み直した値を選ぶ" payload={choice ? { fields: { 候補の番号: choice } } : null}
+        onSave={onSave} busy={busy}>
+        {field.候補.map(option => <div key={option.番号}>
+            <button type="button" aria-pressed={choice === option.番号} onClick={() => setChoice(option.番号)}>
+                候補 {option.番号}</button>
+            <RecordValues value={option.値} />
+        </div>)}
+    </SaveForm>;
+}
+
 function FieldForm({ field, onSave, busy }: { field: AnswerField; onSave: SaveAnswer; busy: boolean }) {
     switch (field.種類) {
+        case '審査': return <ReviewForm field={field} onSave={onSave} busy={busy} />;
+        case '階ごとの高さ': return <FloorsForm field={field} onSave={onSave} busy={busy} />;
+        case '小口の辺': return <EndsForm field={field} onSave={onSave} busy={busy} />;
+        case '読み直しの値': return <RereadForm field={field} onSave={onSave} busy={busy} />;
         case '手拾い': return <ManualForm field={field} onSave={onSave} busy={busy} />;
         case '線の行き先': return <LineForm field={field} onSave={onSave} busy={busy} />;
         case '未接続': return <p>この問いは画面からは答えられません。{field.理由}</p>;

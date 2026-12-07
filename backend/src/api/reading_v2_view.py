@@ -35,7 +35,9 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)
 class AnswerFields(BaseModel):
     """入力の型ごとの欄。I6 は選んだ（直す／このままでよい）と理由、I3 の自由記入は選んだと文字（図面の原文）、
     I1 は文字（数値）、第8段の線の対は選んだと部材の番号か文字（対象外の理由）、
-    第11段の手拾い（I7）は数量・単位・図番・計算式と、記録に無ければ通り・切り出し。"""
+    第11段の手拾い（I7）は数量・単位・図番・計算式と、記録に無ければ通り・切り出し、
+    第9段の小口の辺は選んだ・辺（候補の番号）・接する部材、読み直した値は候補の番号、
+    第2段の複数階の高さは階ごと（階の名前と mm の文字）。"""
     model_config = ConfigDict(extra="forbid")
     選んだ: _Text | None = None
     理由: _Text | None = None
@@ -47,6 +49,10 @@ class AnswerFields(BaseModel):
     計算式: _Text | None = None
     通り: _Text | None = None
     切り出し: _Text | None = None
+    辺: _Text | None = None
+    接する部材: _Text | None = None
+    候補の番号: _Text | None = None
+    階ごと: dict[Annotated[str, StringConstraints(max_length=40)], _Text] | None = Field(default=None, max_length=50)
 
 
 class Answer(BaseModel):

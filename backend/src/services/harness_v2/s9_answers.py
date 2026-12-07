@@ -75,6 +75,31 @@ def native_floor_answer(question, answer):
     return item["問い"], {"辺_紙pt": [list(p) for p in ends], "原線": item["原線"]}, item["記録"]
 
 
+def edge_options(question, book):
+    """画面で選べる辺と、辺ごとに選べる接する部材。下の _edge_change が受ける物だけを残す。"""
+    source = book.get(question.get("辺の元記録"))
+    candidates = question.get("確かめる辺") or []
+    if source is None:
+        return []
+    edges = source.get("辺ごとの接する物") or source["値"].get("辺ごとの接する物") or []
+    options, seen = [], set()
+    for item in candidates:
+        segment = item.get("辺") if isinstance(item, dict) else None
+        if not s9_evidence.points(segment, 2):
+            continue
+        key = frozenset(tuple(point) for point in segment)
+        targets = [edge for edge in edges if isinstance(edge, dict) and s9_evidence.points(edge.get("辺"), 2)
+                   and frozenset(tuple(point) for point in edge["辺"]) == key]
+        if len(targets) != 1 or key in seen:
+            continue
+        seen.add(key)
+        members = [n for n in targets[0].get("接する部材の候補", ())
+                   if isinstance(n, str) and n in book and n != source["番号"]]
+        options.append({"辺": [list(point) for point in segment], "接する物": targets[0].get("接する物"),
+                        "接する部材の候補": members})
+    return options
+
+
 def _edge_change(question, answer, book):
     source = book.get(question.get("辺の元記録"))
     candidates = question.get("確かめる辺") or []
