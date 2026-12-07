@@ -15,7 +15,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_db, require_member_role
+from src.api.deps import get_current_org_id, get_db, require_member_role, require_project_editable
 from src.api.reading_v2_pilot import _candidate, _project
 from src.db.models import User
 from src.tasks.reading_v2_pilot_tasks import run_rerun_task
@@ -178,7 +178,7 @@ def _given(question, body):
     return {"選んだ": free[0], "文字": body.answer} if free else {"選んだ": body.answer}
 
 
-@router.post("/questions/{number}/answer")
+@router.post("/questions/{number}/answer", dependencies=[Depends(require_project_editable)])
 async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
     task, pilot, summary = await _current(db, project_id, org_id, write=True)
@@ -228,7 +228,7 @@ async def get_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
     return _rerun_body(task)
 
 
-@router.post("/rerun", status_code=202)
+@router.post("/rerun", status_code=202, dependencies=[Depends(require_project_editable)])
 async def start_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
     # 案件の行ロックの中で状態を見て書くので、同じ案件で流し直しが二重に始まらない。

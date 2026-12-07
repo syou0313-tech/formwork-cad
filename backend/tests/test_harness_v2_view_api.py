@@ -16,7 +16,7 @@ from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
 from src.api import reading_v2_view as view
-from src.api.deps import get_current_org_id, get_db, require_member_role
+from src.api.deps import get_current_org_id, get_db, require_member_role, require_project_editable
 
 
 read_original = view._drawing_bytes
@@ -66,6 +66,8 @@ async def api(monkeypatch):
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_org_id] = lambda: org_id
     app.dependency_overrides[require_member_role] = lambda: SimpleNamespace(id=user_id)
+    # 承認済みの凍結は差し替えた _project（guard）が見る。入口の依存は DB を引くので外す。
+    app.dependency_overrides[require_project_editable] = lambda: SimpleNamespace(id=project_id)
     base = f"/projects/{project_id}/reading-v2-view"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield SimpleNamespace(client=client, app=app, base=base, guard=guard, read_pdf=read_pdf,

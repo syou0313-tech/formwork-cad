@@ -74,6 +74,7 @@ from src.db.models import (
     User,
 )
 from src.main import app
+from src.services.harness_v2 import ui_pilot
 from src.services.snapshot_service import SnapshotService
 
 pytestmark = pytest.mark.asyncio
@@ -274,6 +275,30 @@ LOCAL_TRIAL_ROUTES = frozenset({
     "GET /api/floors/{floor_id}/local-trial-preparations/{trial_id}",
     "GET /api/floors/{floor_id}/local-trial-preparations/{trial_id}/images/{index}",
 })
+
+# 読取 v2（開発用の読み取り）の入口（2026-12-07 L8）。開発用の案件の許可
+# （ui_pilot.enabled）が無いと組織を見る前に 404 で返るため、行列ではその許可を
+# 全案件に開いてから撃ち、本文不正の 422 や承認条件の 409 ではなく、組織の照合で
+# 404 になることを見る。自社なら届くことは TestReadingV2CrossOrg が確かめる。
+READING_V2_ROUTES = frozenset({
+    "POST /api/projects/{project_id}/reading-v2-pilot/start",
+    "POST /api/projects/{project_id}/reading-v2-pilot/answer",
+    "POST /api/projects/{project_id}/reading-v2-pilot/calculate",
+    "POST /api/projects/{project_id}/reading-v2-view/questions/{number}/answer",
+    "POST /api/projects/{project_id}/reading-v2-view/rerun",
+    "GET /api/projects/{project_id}/reading-v2-pilot",
+    "GET /api/projects/{project_id}/reading-v2-pilot/report/{edition}/{format}",
+    "GET /api/projects/{project_id}/reading-v2-view",
+    "GET /api/projects/{project_id}/reading-v2-view/rerun",
+    "GET /api/projects/{project_id}/reading-v2-view/{kind}/{number}/crop",
+})
+_V2_FINGERPRINT = "e" * 64
+
+
+def _open_reading_v2_pilot(monkeypatch) -> None:
+    """開発用の読み取りの許可を全案件に開く（組織の照合まで要求を届かせるため）"""
+    monkeypatch.setattr(ui_pilot, "enabled", lambda project_id: True)
+
 
 # **意図的に 501 を返す**ルート（2026-08-11）。保存先が無い設定画面の受け口で、
 # 旧実装は保存しないまま 200 と「更新しました」を返していた（黙って嘘をつく口）。
@@ -540,6 +565,20 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
          {"json": {"remarks": "MIXED"}}, DENIED),
         ("DELETE /api/projects/{project_id}/schedules/{schedule_id}", "DELETE",
          f"/api/projects/{ap}/schedules/{v['schedule_id']}", {}, DENIED),
+        # --- 読取 v2 の書く口（他社の案件ID。本文は有効な形にして組織の照合まで届かせる） ---
+        ("POST /api/projects/{project_id}/reading-v2-pilot/start", "POST",
+         f"/api/projects/{p}/reading-v2-pilot/start",
+         {"json": {"drawing_id": v["drawing_id"], "floor_id": f}}, DENIED),
+        ("POST /api/projects/{project_id}/reading-v2-pilot/answer", "POST",
+         f"/api/projects/{p}/reading-v2-pilot/answer",
+         {"json": {"revision": 1, "action": "confirm"}}, DENIED),
+        ("POST /api/projects/{project_id}/reading-v2-pilot/calculate", "POST",
+         f"/api/projects/{p}/reading-v2-pilot/calculate", {"json": {"revision": 1}}, DENIED),
+        ("POST /api/projects/{project_id}/reading-v2-view/questions/{number}/answer", "POST",
+         f"/api/projects/{p}/reading-v2-view/questions/Q1/answer",
+         {"json": {"fingerprint": _V2_FINGERPRINT, "revision": 1, "answer": "幅 400 mm"}}, DENIED),
+        ("POST /api/projects/{project_id}/reading-v2-view/rerun", "POST",
+         f"/api/projects/{p}/reading-v2-view/rerun", {}, DENIED),
 
         # --- 自社にしか効かない書込（成功してよい。A社が動かないことを見る） ---
         ("PATCH /api/floors/{floor_id}/members/bulk-update", "PATCH",
@@ -589,8 +628,9 @@ class TestCrossOrgWriteMatrix:
         self, client: AsyncClient, async_db_session: AsyncSession,
         test_organization: Organization, test_user: User,
         other_organization: Organization, other_user: User,
-        other_auth_cookies: dict,
+        other_auth_cookies: dict, monkeypatch,
     ):
+        _open_reading_v2_pilot(monkeypatch)
         victim = await _seed_victim(async_db_session, test_organization, test_user)
         attacker = await _seed_attacker(async_db_session, other_organization, other_user)
         before = await _fingerprint(async_db_session, victim["org_id"])
@@ -599,7 +639,7 @@ class TestCrossOrgWriteMatrix:
         for key, method, url, kwargs, expectation in _cases(victim, attacker):
             resp = await client.request(method, url, cookies=other_auth_cookies,
                                         **kwargs)
-            if key in LOCAL_TRIAL_ROUTES:
+            if key in LOCAL_TRIAL_ROUTES or key in READING_V2_ROUTES:
                 assert resp.status_code == 404, (
                     f"{key} は他組織の資源を404で拒否する必要があります: {resp.status_code}")
             if expectation is DENIED and 200 <= resp.status_code < 300:
@@ -951,6 +991,30 @@ def _text_callable_names(tree: ast.AST) -> set[str]:
     return names
 
 
+def _image_draw_names(tree: ast.AST) -> set[str]:
+    """`X = ImageDraw.Draw(...)` で Pillow の描画面を指している呼び名を集める
+
+    走査は `.text(...)` という名前の呼び出しを全部 SQL の候補として拾うため、
+    画像に文字を描く `draw.text((x, y), "FG1")` まで「静的に読めない SQL」と数えていた
+    （2026-12-07 L8: 読取 v2 の切り出し図 ai_roles / q7_view / question_payload の4か所、
+    それ以前は jww_preprocess_service をファイル丸ごと REVIEWED に載せて逃がしていた）。
+    動的 SQL の REVIEWED のキーはファイル名だけなので、ファイル丸ごとの除外は
+    同じファイルに後から足した本物の動的 SQL まで黙って通す穴になる。
+    描画面と分かる呼び名だけを外し、それ以外の `.text(...)` は今までどおり拾う。
+    """
+    names = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call):
+            continue
+        func = node.value.func
+        is_draw = ((isinstance(func, ast.Attribute) and func.attr == "Draw"
+                    and isinstance(func.value, ast.Name) and func.value.id == "ImageDraw")
+                   or (isinstance(func, ast.Name) and func.id == "Draw"))
+        if is_draw:
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return names
+
+
 def _sql_literal(node: ast.AST) -> str | None:
     """text(...) の第1引数が静的に決まるなら文字列にする（f-string の穴は {?}）"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -983,12 +1047,16 @@ def _collect_raw_sql() -> tuple[list[tuple[str, str, int]], int, int]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
         text_names = _text_callable_names(tree)
+        draw_names = _image_draw_names(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
             if name not in text_names or not node.args:
                 continue
+            if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in draw_names):
+                continue  # Pillow の描画面に文字を描く呼び出し。SQL ではない
             total += 1
             sql = _sql_literal(node.args[0])
             if sql is None:
@@ -1217,9 +1285,6 @@ class TestRawSqlWritesAreScoped:
             "WHERE の無い UPSERT。:oid は api/admin.py が admin.organization_id "
             "（＝ログイン中の利用者自身の組織）を渡す。"
             "ON CONFLICT (organization_id, key) なので他組織の行には触れない",
-        "src/services/jww_preprocess_service.py":
-            "SQLではなくPillow ImageDrawの draw.text()/text_draw.text()。"
-            "画像キャンバスへJWW文字を描画するだけでDB行を読み書きしない",
         "src/db/models.py":
             "SQL実行ではなくBackgroundTaskのpartial unique Indexへ渡すpredicate metadata。"
             "organization_idと完全task nameをunique keyにし、PENDING/RUNNINGの"
@@ -1372,6 +1437,26 @@ class TestRawSqlWritesAreScoped:
         assert aliased, (
             "別名 import が1件も無い。この確認が意味を失っているので、"
             "走査側（_text_callable_names）を消してよいか検討すること")
+
+
+    def test_image_draw_text_is_not_sql_but_other_text_still_is(self):
+        """Pillow の描画面の `.text()` だけを外し、本物の動的 SQL は数え続けること（2026-12-07 L8）"""
+        tree = ast.parse(
+            "from PIL import ImageDraw\n"
+            "from sqlalchemy import text\n"
+            "draw = ImageDraw.Draw(image)\n"
+            "draw.text((1, 2), label)\n"
+            "q = text(sql)\n"
+            "other.text(sql)\n")
+        # other は描画面と分からないので外さない（other.text(sql) は今までどおり数える）
+        assert _image_draw_names(tree) == {"draw"}
+        # 実コードの描画面（読取 v2 の切り出し図と JWW の文字描き）を描画面と見ていること
+        for rel, name in (("services/harness_v2/ai_roles.py", "draw"),
+                          ("services/harness_v2/q7_view.py", "mask"),
+                          ("services/harness_v2/question_payload.py", "draw"),
+                          ("services/jww_preprocess_service.py", "text_draw")):
+            tree = ast.parse((_SRC / rel).read_text(encoding="utf-8"))
+            assert name in _image_draw_names(tree), rel
 
 
 class TestOrmBulkWritesAreScoped:
@@ -1845,6 +1930,18 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/spatial-calc/floors/{f}/net-geometries", DENIED),
         ("GET /api/spatial-calc/tasks/{task_id}",
          f"/api/spatial-calc/tasks/{v['task_id']}", DENIED),
+        # 読取 v2（開発用の読み取り）の読む口。他社の案件IDは 404
+        ("GET /api/projects/{project_id}/reading-v2-pilot",
+         f"/api/projects/{p}/reading-v2-pilot", DENIED),
+        ("GET /api/projects/{project_id}/reading-v2-pilot/report/{edition}/{format}",
+         f"/api/projects/{p}/reading-v2-pilot/report/draft/xlsx?revision=1", DENIED),
+        ("GET /api/projects/{project_id}/reading-v2-view",
+         f"/api/projects/{p}/reading-v2-view", DENIED),
+        ("GET /api/projects/{project_id}/reading-v2-view/rerun",
+         f"/api/projects/{p}/reading-v2-view/rerun", DENIED),
+        ("GET /api/projects/{project_id}/reading-v2-view/{kind}/{number}/crop",
+         f"/api/projects/{p}/reading-v2-view/questions/Q1/crop"
+         f"?fingerprint={_V2_FINGERPRINT}&revision=1", DENIED),
 
         # 一覧系は 200 で正しい。中身に被害者が混ざっていないことを見る
         ("GET /api/projects", "/api/projects", OWN_ONLY),
@@ -1871,8 +1968,9 @@ class TestCrossOrgReadMatrix:
         self, client: AsyncClient, async_db_session: AsyncSession,
         test_organization: Organization, test_user: User,
         other_organization: Organization, other_user: User,
-        other_auth_cookies: dict,
+        other_auth_cookies: dict, monkeypatch,
     ):
+        _open_reading_v2_pilot(monkeypatch)
         victim = await _seed_victim(async_db_session, test_organization, test_user)
         attacker = await _seed_attacker(async_db_session, other_organization, other_user)
         ids = [victim[k] for k in ("project_id", "floor_id", "member_id", "wall_id",
@@ -1883,7 +1981,7 @@ class TestCrossOrgReadMatrix:
         served, leaked, crashed = [], [], []
         for key, url, expectation in _read_cases(victim, attacker):
             resp = await client.get(url, cookies=other_auth_cookies)
-            if key in LOCAL_TRIAL_ROUTES:
+            if key in LOCAL_TRIAL_ROUTES or key in READING_V2_ROUTES:
                 assert resp.status_code == 404, (
                     f"{key} は他組織の資源を404で拒否する必要があります: {resp.status_code}")
             if expectation is DENIED and 200 <= resp.status_code < 300:
@@ -1933,6 +2031,94 @@ class TestCrossOrgReadMatrix:
         assert stats["total_projects"] == 1, stats   # B社の案件だけ
         assert stats["total_members"] == 1, stats    # B社の部材だけ
         assert stats["total_users"] == 1, stats      # B社の利用者だけ
+
+
+class TestReadingV2CrossOrg:
+    """読取 v2 の10本の入口: 自社の記録には届き、他社の案件IDでは 404 で拒まれる（2026-12-07 L8）
+
+    行列（_cases / _read_cases）の 404 は「許可の無い案件だから 404」でも緑になり得る。
+    ここでは開発用の案件の許可をその案件だけに開き、完了した読み取りと表示用のまとめを
+    実際に置いたうえで、同じ URL が自社には 200、他社には 404 になることを見る。
+    """
+
+    async def _seed(self, db: AsyncSession, org: Organization, user: User) -> dict:
+        project = Project(id=uuid4(), name="被害者の読取案件", organization_id=org.id,
+                          created_by=user.id)
+        db.add(project)
+        await db.commit()
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        drawing = Drawing(id=uuid4(), project_id=project.id, filename="victim.pdf",
+                          mime="application/pdf", size_bytes=10, page_count=1,
+                          path="/tmp/victim-not-a-real-file.pdf",
+                          content_sha256=_V2_FINGERPRINT)
+        pilot = {"drawing_id": str(drawing.id), "sha256": _V2_FINGERPRINT, "revision": 1,
+                 "source": {"状態": "仮", "番号": "VC1"}}
+        summary = {"版": 1, "原本の指紋": _V2_FINGERPRINT, "行": [], "数": {"開いている問い": 1},
+                   "問い": [{"番号": "Q1", "状態": "開いている", "入力の型": "I3",
+                            "候補": ["VC1"], "問いの文": "被害者の問い"}]}
+        task = BackgroundTask(id=uuid4(), organization_id=org.id,
+                              name=f"{ui_pilot.READ_TASK_PREFIX}{project.id}",
+                              status=TaskStatus.COMPLETED,
+                              result={"pilot": pilot, "view_summary": summary})
+        db.add_all([floor, drawing, task])
+        await db.commit()
+        return {"project_id": project.id, "floor_id": str(floor.id),
+                "drawing_id": str(drawing.id), "task_id": task.id, "summary": summary}
+
+    async def test_own_reaches_the_record_and_other_org_gets_404(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+        test_organization: Organization, test_user: User, auth_cookies: dict,
+        other_organization: Organization, other_user: User, other_auth_cookies: dict,
+        monkeypatch,
+    ):
+        seeded = await self._seed(async_db_session, test_organization, test_user)
+        await _seed_attacker(async_db_session, other_organization, other_user)
+        attacker_org = other_organization.id  # rollback 後に ORM の属性を読まない
+        monkeypatch.setattr(ui_pilot, "enabled",
+                            lambda project_id: project_id == seeded["project_id"])
+        p = seeded["project_id"]
+
+        # 自社なら同じ URL で記録に届く（404 が許可の無さから来ていないことの確かめ）
+        own = await client.get(f"/api/projects/{p}/reading-v2-view", cookies=auth_cookies)
+        assert own.status_code == 200, own.text
+        assert own.json() == seeded["summary"]
+        own_status = await client.get(f"/api/projects/{p}/reading-v2-pilot", cookies=auth_cookies)
+        assert own_status.status_code == 200, own_status.text
+        assert own_status.json()["pilot"]["drawing_id"] == seeded["drawing_id"]
+
+        v = {"project_id": str(p), "floor_id": seeded["floor_id"],
+             "drawing_id": seeded["drawing_id"]}
+        # 読取 v2 以外の資源IDは使わないので、行列の組み立てに要る分だけ乱数で埋める
+        dummy = {k: str(uuid4()) for k in (
+            "project_id", "floor_id", "member_id", "wall_id", "opening_id", "grid_id",
+            "snapshot_id", "drawing_id", "schedule_id", "task_id", "user_id",
+            "invitation_id", "org_id", "trial_id")}
+        writes = [(k, m, u, kw) for k, m, u, kw, _ in _cases({**dummy, **v}, dummy)
+                  if k in READING_V2_ROUTES]
+        reads = [(k, "GET", u, {}) for k, u, _ in _read_cases({**dummy, **v}, dummy)
+                 if k in READING_V2_ROUTES]
+        assert {k for k, *_ in writes + reads} == READING_V2_ROUTES
+
+        before = (await async_db_session.execute(text(
+            "SELECT status::text, result::text FROM background_tasks WHERE id = :i"),
+            {"i": seeded["task_id"]})).one()
+        wrong = []
+        for key, method, url, kwargs in writes + reads:
+            resp = await client.request(method, url, cookies=other_auth_cookies, **kwargs)
+            body = resp.content
+            if resp.status_code != 404 or "被害者".encode() in body or _V2_FINGERPRINT.encode() in body:
+                wrong.append(f"{key} → {resp.status_code} {resp.text[:120]}")
+        assert not wrong, "他社の案件IDで 404 にならない読取 v2 の入口:\n  " + "\n  ".join(wrong)
+
+        await async_db_session.rollback()
+        after = (await async_db_session.execute(text(
+            "SELECT status::text, result::text FROM background_tasks WHERE id = :i"),
+            {"i": seeded["task_id"]})).one()
+        assert tuple(after) == tuple(before), "他社からの要求で読み取りの記録が変わりました"
+        started = (await async_db_session.execute(text(
+            "SELECT count(*) FROM background_tasks WHERE organization_id = :o"),
+            {"o": attacker_org})).scalar_one()
+        assert started == 0, "他社の要求で読み取り・計算の仕事が作られました"
 
 
 class TestReadRouteCoverage:

@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import _reject_if_approved, get_current_org_id, get_db, require_member_role
+from src.api.deps import (
+    _reject_if_approved, get_current_org_id, get_db, require_member_role, require_project_editable,
+)
 from src.api.export import require_export_permission
 from src.api.import_routes import _resolve_dispatch_failure
 from src.config import settings
@@ -112,7 +114,7 @@ async def get_status(project_id: UUID, db: AsyncSession = Depends(get_db), org_i
             "quantity": quantity, "can_submit": ui_pilot.can_submit(pilot, quantity)}
 
 
-@router.post("/start", status_code=202)
+@router.post("/start", status_code=202, dependencies=[Depends(require_project_editable)])
 async def start(project_id: UUID, body: StartRequest, db: AsyncSession = Depends(get_db),
                 org_id: UUID = Depends(get_current_org_id), _role=Depends(require_member_role)):
     await _project(db, project_id, org_id, write=True)
@@ -129,7 +131,7 @@ async def start(project_id: UUID, body: StartRequest, db: AsyncSession = Depends
     return await _dispatch(db, org_id, name, project_id, drawing_id=str(drawing.id), floor_id=str(floor))
 
 
-@router.post("/answer")
+@router.post("/answer", dependencies=[Depends(require_project_editable)])
 async def save_answer(project_id: UUID, body: ui_pilot.Answer, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
     await _project(db, project_id, org_id, write=True)
@@ -145,7 +147,7 @@ async def save_answer(project_id: UUID, body: ui_pilot.Answer, db: AsyncSession 
     return {"revision": updated["revision"]}
 
 
-@router.post("/calculate", status_code=202)
+@router.post("/calculate", status_code=202, dependencies=[Depends(require_project_editable)])
 async def recalculate(project_id: UUID, body: CalculateRequest, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id), _role=Depends(require_member_role)):
     await _project(db, project_id, org_id, write=True)
