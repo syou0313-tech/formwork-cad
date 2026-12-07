@@ -22,6 +22,18 @@ def answer_items(groups, answers, bundle_number):
                 yield question, answer
 
 
+_MISSING = object()
+
+
+def _plain(value):
+    """tuple と list を同じに見るための形（辞書の中も）。"""
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    return value
+
+
 def _inside(point, box):
     return all(low <= coordinate <= high for coordinate, low, high in zip(point, box[:2], box[2:]))
 
@@ -148,8 +160,10 @@ def apply_answer(question, answer, book, drawings):
         if value is None:
             return None, None
     elif form == "I3":
-        choice = answer.get("選んだ")
-        if choice not in question["候補"]:
+        # 画面や保存を通った答えは JSON を通るので、候補の tuple が list に変わる。同じ値として照合し、段の候補を使う。
+        wanted = _plain(answer.get("選んだ"))
+        choice = next((c for c in question["候補"] if _plain(c) == wanted), _MISSING)
+        if choice is _MISSING:
             return None, None
         if choice == "どれでもない":
             text = answer.get("文字")

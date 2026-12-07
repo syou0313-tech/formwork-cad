@@ -611,8 +611,10 @@ def answer_floors(ledger: dict[str, Any], building: str, answer: dict[str, int],
     existing.update({name: value for name, value in values.items() if name != GL})
     floors = sorted(existing, key=floor_key)
     pairs = list(zip(floors, floors[1:]))
-    if any(existing[b] <= existing[a] for a, b in pairs):
-        return {"結果": "打ち直し", "理由": "上の階の床の高さは下の階より大きくしてください"}
+    if wrong := next(((a, b) for a, b in pairs if existing[b] <= existing[a]), None):
+        a, b = wrong
+        return {"結果": "打ち直し", "理由": "上の階の床の高さは下の階より大きくしてください"
+                f"（{a} {existing[a]} mm・{b} {existing[b]} mm が食い違う）"}
     for name, value in values.items():
         old = book["GL"] if name == GL else book["階"].get(name)
         number = f"S2-height-{building}-{name}-answer"

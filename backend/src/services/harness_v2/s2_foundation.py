@@ -413,8 +413,13 @@ def _apply_height_answers(heights, answers):
         elif q.get("高さの入力"):
             supplied = ans.get("高さ_mm")
             names = q["高さの入力"]
-            if isinstance(supplied, dict) and set(supplied) == set(names):
-                levels.answer_floors(heights, q.get("棟", levels.WHOLE), supplied, question_number=q["番号"])
+            if not isinstance(supplied, dict) or set(supplied) != set(names):
+                q["受けなかった答え"] = f"{'・'.join(names)} の高さをそろえて入力してください"
+                continue
+            taken = levels.answer_floors(heights, q.get("棟", levels.WHOLE), supplied, question_number=q["番号"])
+            if isinstance(taken, dict) and taken.get("結果") == "打ち直し":
+                # 段が捨てる答えは、理由（どの階と食い違ったか）を問いに残し、問いは開いたままにする。
+                q["受けなかった答え"] = taken["理由"]
 
 
 def _apply_meaning_answers(result, answers):

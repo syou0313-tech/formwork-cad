@@ -268,3 +268,47 @@ def test_view_answers_do_not_change_the_question_given():
     answer_field(body)
     convert(body, {"選んだ": "小口", "辺": "1"})
     assert body == before
+
+
+# ---- 段の側で捨てる道を無くす（L3 の残り 2 点） -------------------------------------------
+
+def test_reread_candidate_with_tuples_still_applies_after_passing_through_the_summary():
+    question, book = reread_stage()
+    choices = [{"幅": 400, "せい": 650, "範囲": (1, 2)}, "どれでもない"]
+    question.update(候補=choices, 受ける形={"選んだ": choices, "文字": "I4"})
+    question["採れる候補"] = s9_reread.takeable_choices(choices, book["S5-c1"], question["読み直した欄"])
+    assert question["採れる候補"] == [0]
+    answer = convert(projected(question, "S9"), {"候補の番号": "1"})["答え"][question["番号"]]
+    assert answer == {"選んだ": {"幅": 400, "せい": 650, "範囲": [1, 2]}}  # JSON を通って tuple が list に変わる
+    accepted, change = s9_answers.apply_answer(question, answer, book, {})
+    assert change is not None and change["値"] == {"幅_mm": 400, "せい_mm": 650}
+    assert accepted["答え"] == {"選んだ": choices[0]}  # 段の候補そのものを記録する
+    assert s9_answers.apply_answer(question, {"選んだ": {"幅": 400, "せい": 650, "範囲": [1, 3]}}, book, {}) == (None, None)
+
+
+def height_stage(names, heights):
+    from src.services.harness_v2 import s2_foundation
+    book = {"階": {n: {"高さ_1階基準_mm": v} for n, v in heights.items()}, "階高": {}, "GL": None, "区画の FL": []}
+    q = {"番号": FLOORS, "棟": "A", "状態": "開いている", "高さの入力": list(names)}
+    ledger = {"棟": {"A": book}, "records": [], "questions": [q], "summary": {}}
+    return s2_foundation, ledger, q
+
+
+def test_height_the_stage_refuses_leaves_the_reason_and_stays_open():
+    stage, ledger, q = height_stage(["2FL"], {"1FL": 0, "3FL": 8000})
+    stage._apply_height_answers(ledger, {FLOORS: {"高さ_mm": {"2FL": 9000}}})
+    assert q["状態"] == "開いている" and "答え" not in q
+    assert "2FL 9000 mm" in q["受けなかった答え"] and "3FL 8000 mm" in q["受けなかった答え"]
+    assert ledger["棟"]["A"]["階"].get("2FL") is None
+
+
+def test_height_without_every_floor_leaves_the_reason():
+    stage, ledger, q = height_stage(["2FL", "3FL"], {"1FL": 0})
+    stage._apply_height_answers(ledger, {FLOORS: {"高さ_mm": {"2FL": 4000}}})
+    assert q["状態"] == "開いている" and "2FL・3FL" in q["受けなかった答え"]
+
+
+def test_height_the_stage_takes_closes_the_question_without_a_refusal():
+    stage, ledger, q = height_stage(["2FL"], {"1FL": 0, "3FL": 8000})
+    stage._apply_height_answers(ledger, {FLOORS: {"高さ_mm": {"2FL": 4000}}})
+    assert q["状態"] == "閉じた" and "受けなかった答え" not in q
