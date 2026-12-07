@@ -191,3 +191,72 @@ def test_answer_loop_saves_the_spread_answers(tmp_path):
     saved = json.loads((tmp_path / "A-人の答え.json").read_text(encoding="utf-8"))
     assert saved["Q-S7-foot-bb"] == saved["Q-S7-foot-aa"] == {"対象": "F2", "単位": "mm", "厚さ_mm": 450}
     assert report["束に配った答え"] == [{"番号": "Q-S7-foot-bb", "代表の問い": "Q-S7-foot-aa"}]
+
+
+def _list_rows(rows):
+    """断面リストの行（s3_lists の形: 階・適用図・部材の種類）を同じリスト頁に置き、行ごとに断面の問いを出す。"""
+    saved = stages()
+    records = [record(number, "リストの断面", {"符号": "G1", "部材の種類": "大梁", **value})
+               for number, value in rows]
+    saved[3]["records"] = records
+    saved[3]["questions"] = [_section_question(f"Q-{r['番号']}", r["番号"]) for r in records]
+    return saved
+
+
+def _listed(tmp_path, saved):
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    _breakdown_holds(view["数"])
+    return view
+
+
+def test_list_rows_on_other_floors_are_not_bundled(tmp_path):
+    view = _listed(tmp_path, _list_rows([("S3-g1-3f", {"階": "3階"}), ("S3-g1-2f", {"階": "2階"})]))
+    assert len(view["問い"]) == 2 and view["数"]["絞り方"]["束"] == 0
+
+
+def test_list_rows_for_other_drawings_are_not_bundled(tmp_path):
+    view = _listed(tmp_path, _list_rows([("S3-a", {"階": "3階", "適用図": "A棟"}),
+                                         ("S3-b", {"階": "3階", "適用図": "B棟"})]))
+    assert len(view["問い"]) == 2 and view["数"]["絞り方"]["束"] == 0
+
+
+def test_records_without_a_floor_are_not_bundled(tmp_path):
+    view = _listed(tmp_path, _list_rows([("S3-x", {}), ("S3-y", {})]))
+    assert len(view["問い"]) == 2 and view["数"]["絞り方"]["束"] == 0
+    # 符号の欄だけで記録を指さない問いも、階が分からないので束ねない。
+    saved = stages()
+    for i in range(2):
+        q = _section_question(f"Q-symbol-{i}", f"G1-{i}")
+        q.update(符号=["G1"], 対象の記録=[])
+        saved[3]["questions"].append(q)
+    (tmp_path / "symbol").mkdir()
+    view = _listed(tmp_path / "symbol", saved)
+    assert len(view["問い"]) == 2 and view["数"]["絞り方"]["束"] == 0
+
+
+def test_candidates_in_another_order_are_not_bundled(tmp_path):
+    saved = _list_rows([("S3-a", {"階": "3階"}), ("S3-b", {"階": "3階"})])
+    saved[3]["questions"][0]["候補"] = ["採る", "書き直す"]
+    saved[3]["questions"][1]["候補"] = ["書き直す", "採る"]
+    view = _listed(tmp_path, saved)
+    assert len(view["問い"]) == 2 and view["数"]["絞り方"]["束"] == 0
+
+
+def test_key_is_symbol_building_drawing_and_floor_as_recorded_in_decisions(tmp_path):
+    """decisions.tsv の約束（符号・棟・図・階がすべて同じ時だけ束ねる）と実際の鍵が合う。"""
+    same = {"階": "3階", "棟": "A", "適用図": "伏図1"}
+    view = _listed(tmp_path, _list_rows([("S3-a", same), ("S3-b", same)]))
+    assert len(view["問い"]) == 1 and view["問い"][0]["束ねた問い"] == ["Q-S3-b"]
+    for i, (field, other) in enumerate((("棟", "B"), ("適用図", "伏図2"), ("階", "2階"), ("符号", "G2"))):
+        folder = tmp_path / f"differ-{i}"
+        folder.mkdir()
+        saved = _list_rows([("S3-a", same), ("S3-b", {**same, field: other})])
+        view = _listed(folder, saved)
+        assert len(view["問い"]) == 2, field
+    # 頁が違う（図の欄が無く頁で見分ける）時も束ねない。
+    folder = tmp_path / "page"
+    folder.mkdir()
+    saved = _list_rows([("S3-a", same), ("S3-b", same)])
+    saved[3]["records"][1]["根拠の位置"]["頁"] = "p2"
+    assert len(_listed(folder, saved)["問い"]) == 2

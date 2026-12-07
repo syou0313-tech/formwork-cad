@@ -868,6 +868,24 @@ def _candidate_reason(raw, value):
     return raw.get("理由") or target
 
 
+def _label(value, loc):
+    """束ねの鍵にする（符号・棟・適用図・図・階）と種類。階が分からない記録は None（束ねない）。
+
+    伏図の札・部材は 床の階／柱の階／階識別子、断面リストの行（s3_lists）は 階・適用図・部材の種類 を持つ。
+    同じリスト頁でも階や適用図が違えば別の行（別の断面）なので、どちらも鍵に入れる。
+    """
+    symbol = value.get("符号")
+    if not isinstance(symbol, str) or symbol in ("", "不明"):
+        return None
+    floor = next((value[k] for k in ("床の階", "柱の階", "階識別子", "階")
+                  if value.get(k) not in (None, "", "不明", [], {})), None)
+    sheet = value.get("図") or _page(loc.get("頁番号")) or _page(value.get("頁番号")) or _page(loc.get("頁"))
+    if floor is None or not sheet:
+        return None
+    kind = value.get("種類") or value.get("部材の種類")
+    return _json([symbol, value.get("棟"), value.get("適用図"), sheet, floor]), kind
+
+
 def _same_answer_key(item, labels, parents):
     """同じ答えで済むと図面の上で言える問いの鍵と理由。言えなければ (None, None)。
 
@@ -877,22 +895,15 @@ def _same_answer_key(item, labels, parents):
     rule = SAME_ANSWER.get((item.get("手"), item.get("入力の型")))
     if not rule or item.get("答え") is not None:
         return None, None
+    # 符号の欄だけで記録を指さない問いは、階が分からないので束ねない（安全側）。
     known = [t for t in item["対象"] if t in parents]
-    if known:
-        if not all(t in labels for t in known):
-            return None, None
-        scopes = {labels[t][0] for t in known}
-        kinds = {labels[t][1] for t in known} - {None, "", "不明", "未確認"}
-        if len(scopes) != 1 or len(kinds) > 1:
-            return None, None
-        scope, = scopes
-    else:
-        symbols = item.get("符号") or []
-        page = (item.get("見せる図") or {}).get("頁")
-        if len(symbols) != 1 or not page:
-            return None, None
-        kinds = set()
-        scope = _json([symbols[0], None, page, None])
+    if not known or not all(labels.get(t) for t in known):
+        return None, None
+    scopes = {labels[t][0] for t in known}
+    kinds = {labels[t][1] for t in known} - {None, "", "不明", "未確認"}
+    if len(scopes) != 1 or len(kinds) > 1:
+        return None, None
+    scope, = scopes
     shape = [item["段"], item["手"], item["入力の型"], item["問いの文"], item.get("受ける形"), scope, sorted(kinds)]
     if item["入力の型"] == "I3":
         shape.append(item["候補"])
@@ -931,14 +942,8 @@ class Dependencies:
         if raw.get("対象") == "線の対の行き先":
             self.destinations.add(number)
         self.incomplete.discard(number)
-        self.labels.pop(number, None)
-        symbol = value.get("符号")
-        loc = raw.get("根拠の位置") if isinstance(raw.get("根拠の位置"), dict) else {}
-        sheet = value.get("図") or _page(loc.get("頁番号")) or _page(value.get("頁番号")) or _page(loc.get("頁"))
-        if isinstance(symbol, str) and symbol not in ("", "不明") and sheet:
-            # 符号・棟・図（無ければ頁）・階がそろう記録だけを、同じ符号の部材として見分ける。
-            self.labels[number] = (_json([symbol, value.get("棟"), sheet, value.get("床の階") or value.get("柱の階")
-                                          or value.get("階識別子")]), value.get("種類"))
+        loc = raw.get("根拠の位置")
+        self.labels[number] = _label(value, loc if isinstance(loc, dict) else {})
         if reason := _candidate_reason(raw, value):
             self.candidates[number] = reason
         elif ("頼った値" not in raw or raw.get("対象") in ("線の対の行き先", "探索を保留した対")
