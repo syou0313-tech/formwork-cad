@@ -83,6 +83,16 @@ describe('保存した答えで流し直す', () => {
         expect(onDone).not.toHaveBeenCalled();
     });
 
+    it('状態を続けて読めない時は、3 回で読み直しを止めて理由を示す', async () => {
+        const onDone = vi.fn();
+        api.getRerun.mockResolvedValueOnce(running).mockRejectedValue(Object.assign(new Error('x'), { response: { status: 503, data: {} } }));
+        render(<RerunPanel projectId={projectId} onDone={onDone} pollMs={10} />);
+        expect(await screen.findByText(/読み直しを止めました/)).toBeVisible();
+        await new Promise(resolve => setTimeout(resolve, 80));
+        expect(api.getRerun).toHaveBeenCalledTimes(4);
+        expect(onDone).not.toHaveBeenCalled();
+    });
+
     it('始められない時は理由と直せなかった答えを示し、状態を変えない', async () => {
         api.getRerun.mockResolvedValue({ 状態: '未実行' });
         api.startRerun.mockRejectedValue(refused(422, {

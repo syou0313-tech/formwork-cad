@@ -236,7 +236,8 @@ async def start_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
     if rerun.is_running(task.result):
         raise HTTPException(409, detail={"理由": "この案件は流し直し中です", **_rerun_body(task)})
     try:
-        _, converted, _ = rerun.prepare(task.result, summary)
+        # 再生元の段の記録（大きい物は数百 MB）から答える相手を読むので、別の糸で確かめる。
+        _, converted, _ = await asyncio.to_thread(rerun.prepare, task.result, summary)
     except rerun.Refused as refused:
         raise HTTPException(refused.status, detail={"理由": refused.reason, **refused.extra}) from refused
     state = rerun.start_state(converted)

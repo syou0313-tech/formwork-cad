@@ -278,3 +278,72 @@ def test_task_without_replay_source_fails_before_running_anything(worker):
     before, after = worker.run("success")
     assert worker.calls == [] and after["view_summary"] == before["view_summary"]
     assert after[rerun.KEY]["状態"] == rerun.FAILED and after[rerun.KEY]["理由"] == rerun.NO_REPLAY
+
+
+# ---- 監査の直し: 未確認を「受けた」にしない ---------------------------------------------
+
+def _fates_from(tmp_path, stage_files, answers):
+    for stage, body in stage_files.items():
+        _write(tmp_path / f"{stage}.json", body)
+    return rerun.answer_fates(_summary(), {**_made(), "問い": []}, answers, [], tmp_path, list(stage_files))[0]
+
+
+def test_a_question_without_state_or_reopened_in_a_later_stage_is_not_accepted(tmp_path):
+    fates = _fates_from(tmp_path, {
+        "S8": {"questions": [{"番号": "Q-a"}, {"番号": "Q-b", "項目": [{"番号": "Q-b1", "状態": "閉じた"}]}],
+               "人の答え": {"Q-a": {"値": 1}, "Q-b": {"値": 1}}},
+        "S10": {"questions": [{"番号": "Q-c", "状態": "閉じた"}], "答えで閉じた問い": ["Q-c"]},
+        "S11": {"questions": [{"番号": "Q-c", "状態": "開いている"}]},
+    }, {"Q-a": "1", "Q-b": "1", "Q-c": "1"})
+    # 状態の無い問い・束ねた親は開いているとみなし、後の段で開いた問いは最後の段の状態で決める。
+    assert {n: f["結果"] for n, f in fates.items()} == {"Q-a": rerun.NOT_ACCEPTED, "Q-b": rerun.NOT_ACCEPTED,
+                                                        "Q-c": rerun.NOT_ACCEPTED}
+    marked = rerun.mark_entries([{"番号": n, "入力": {"文字": "1"}} for n in fates], fates, 4)
+    assert set(rerun.answers_from_entries(marked)) == {"Q-a", "Q-b", "Q-c"}
+
+
+def test_closed_needs_an_answer_record_to_count_as_accepted(tmp_path):
+    fates = _fates_from(tmp_path, {
+        "S8": {"questions": [{"番号": "Q-none", "状態": "閉じた"}, {"番号": "Q-human", "状態": "閉じた"},
+                             {"番号": "Q-list", "状態": "開いている"}],
+               "人の答え": {"Q-human": {"値": 1}}},
+        "S9": {"答えで閉じた問い": ["Q-list"]},
+    }, {"Q-none": "1", "Q-human": "1", "Q-list": "1"})
+    assert fates["Q-none"]["結果"] == rerun.UNKNOWN and "根拠" in fates["Q-none"]["理由"]
+    assert fates["Q-human"]["結果"] == rerun.ACCEPTED
+    assert fates["Q-list"]["結果"] == rerun.ACCEPTED  # 後の段の「答えで閉じた問い」で閉じた
+
+
+# ---- 監査の直し: 代役で流した出力を再生元にしない -----------------------------------------
+
+@pytest.mark.parametrize("kind", ["stage_origin", "s8_marker"])
+def test_a_replay_made_by_the_stand_in_is_refused_before_running(source, kind):
+    replay = Path(source["再生元"])
+    if kind == "stage_origin":
+        _write(replay / "S3.json", {"records": [], "答える相手": "代役:normal", "質問の記録": []})
+    else:
+        _write(replay / "S0.json", {"答える相手": "指定の提供元", "質問の記録": []})
+        _write(replay / "S8-答える相手.json", {"代役": "normal", "頁の役目の答えの指紋": "x"})
+    with pytest.raises(rerun.Refused) as refused:
+        rerun.prepare({"view_answers": _entries(), rerun.SOURCE_KEY: source}, _summary())
+    assert refused.value.status == 409 and "代役" in refused.value.reason
+    calls = []
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, source, PDF, FINGERPRINT, loop=_fake_loop("success", calls))
+    assert outcome["状態"] == rerun.FAILED and "代役" in outcome["理由"] and calls == []
+
+
+def test_a_replay_of_real_answers_is_accepted(source):
+    replay = Path(source["再生元"])
+    _write(replay / "S0.json", {"答える相手": "指定の提供元", "質問の記録": []})
+    _write(replay / "S1.json", {"答える相手": "録った答え", "質問の記録": []})
+    _write(replay / "S8-答える相手.json", {"再生元": "/somewhere"})
+    assert rerun.standin_replay(replay) is None
+    answers, _, _ = rerun.prepare({"view_answers": _entries(), rerun.SOURCE_KEY: source}, _summary())
+    assert set(answers) == {ACCEPT, KEEP, CONFIRM}
+
+
+def test_a_missing_replay_folder_stops_with_that_reason(source):
+    calls = []
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, {**source, "再生元": "/nonexistent-replay"}, PDF,
+                            FINGERPRINT, loop=_fake_loop("success", calls))
+    assert outcome["状態"] == rerun.FAILED and outcome["理由"] == rerun.NO_REPLAY_DIR and calls == []

@@ -5,6 +5,7 @@ import { formatApiError } from '@/constants/errorMessages';
 import { readingV2ViewApi, type RerunState } from './readingV2ViewApi';
 import { stageLabel } from './QuestionList';
 
+const MAX_FAILURES = 3;
 type Note = { 番号: string; 答え?: string; 理由: string | null };
 type Refusal = { 理由?: unknown; 直せなかった答え?: unknown; 流し直し?: unknown };
 
@@ -76,18 +77,23 @@ export function RerunPanel({ projectId, onDone, onRunning, pollMs = 5000 }: {
         if (!running) return;
         let active = true;
         let timer: ReturnType<typeof setTimeout>;
+        let failures = 0;
         const wait = () => {
             timer = setTimeout(async () => {
                 try {
                     const value = await readingV2ViewApi.getRerun(projectId);
                     if (!active) return;
+                    failures = 0;
+                    setError('');
                     setState(value);
                     if (value.状態 === '済') done.current();
                     else if (value.状態 === '流し直し中') wait();
                 } catch (e) {
                     if (!active) return;
-                    setError(formatApiError(e, '流し直しの状態を読めませんでした'));
-                    wait();
+                    failures += 1;
+                    const reason = formatApiError(e, '流し直しの状態を読めませんでした');
+                    if (failures < MAX_FAILURES) { setError(reason); wait(); return; }
+                    setError(`${reason}　状態を ${MAX_FAILURES} 回続けて読めなかったため、読み直しを止めました。画面を開き直して確かめてください`);
                 }
             }, pollMs);
         };

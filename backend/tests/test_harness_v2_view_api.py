@@ -382,7 +382,8 @@ def _loop_returning(code, made=None, **extra):
 @pytest.fixture
 def stage_dir(tmp_path):
     (tmp_path / "out").mkdir()
-    return {**SOURCE, "通しの出力先": str(tmp_path / "out")}
+    (tmp_path / "replay").mkdir()
+    return {**SOURCE, "通しの出力先": str(tmp_path / "out"), "再生元": str(tmp_path / "replay")}
 
 
 @pytest.mark.asyncio

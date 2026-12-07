@@ -30,6 +30,9 @@ NO_SOURCE = "流し直しに要る通しの出力がこの案件にありませ�
 NO_REPLAY = "AI の答え（保存済みの答えの記録）がこの案件に無いため流し直せません。外部の AI は呼びません"
 NO_AI_ANSWER = ("AI の答えが無い問いに来たため止めました（保存済みの答えに無い問い {count} 件: {numbers}）。"
                 "外部の AI は呼んでいません。前のまとめのままです")
+STANDIN = ("再生元の答えは代役（開発用の作り物の答え）で流した物です（{where}）。"
+           "本物の AI の答えとして使えないため流し直せません")
+NO_REPLAY_DIR = "再生元（保存済みの AI の答え）が見つかりません。外部の AI は呼びません"
 PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
 # 答えの行方。「受けた」答えは次の流し直しで送り直さない（段の記録の人の答えに残り、まとめからは問いが消える）。
 ACCEPTED, NOT_ACCEPTED, WAITING, UNKNOWN = "受けた", "受けなかった", "確認待ち", "確かめられない"
@@ -102,7 +105,34 @@ def prepare(result, summary):
         raise Refused(409, NO_SOURCE)
     if not source.get("再生元"):
         raise Refused(409, NO_REPLAY)
+    if Path(source["再生元"]).is_dir() and (problem := standin_replay(source["再生元"])):
+        raise Refused(409, problem)
     return answers, converted, source
+
+
+def standin_replay(replay):
+    """再生元が代役で流した通しの出力なら理由を、そうでなければ None を返す。
+
+    段の記録の「答える相手」が「代役:」で始まる物と、S8-答える相手.json に「代役」の鍵がある物
+    （measure_stage の道は「答える相手」が「指定の提供元」になり、代役の印はここにしか残らない）を断る。
+    """
+    folder = Path(replay)
+    marker = folder / "S8-答える相手.json"
+    if marker.is_file():
+        try:
+            bound = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return STANDIN.format(where=f"{marker.name} を読めません")
+        if not isinstance(bound, dict) or "代役" in bound:
+            return STANDIN.format(where=f"{marker.name} の答える相手が代役")
+    for stage in STAGES:
+        path = folder / f"{stage}.json"
+        if not path.is_file():
+            continue
+        for _, origin in stage_fields(path, set(), {"答える相手"}):
+            if isinstance(origin, str) and origin.startswith("代役:"):
+                return STANDIN.format(where=f"{stage} の答える相手が「{origin}」")
+    return None
 
 
 def start_state(converted):
@@ -140,22 +170,32 @@ def _walk(question):
 
 
 def closed_in_stages(out, stages, numbers):
-    """段の記録で、指定の問いが閉じたか（True）・開いたままか（False）。見つからない番号は含めない。"""
-    found, wanted = {}, set(numbers)
+    """段の記録で、指定の問いの開閉と、答えで閉じた根拠があるかを返す。見つからない番号は含めない。
+
+    {番号: {"閉じた": bool, "答えの根拠": bool}}。「状態」の欄が無い問い（束ねた親を含む）は開いているとみなし、
+    同じ番号は最後に流した段の状態で決める。根拠は「答えで閉じた問い」か段の記録の「人の答え」にその番号があること。
+    """
+    found, evidence, wanted = {}, set(), set(numbers)
     for stage in stages:
         path = Path(out) / f"{stage}.json"
         if not wanted or not path.is_file():
             continue
-        for key, value in stage_fields(path, {"questions", "答えで閉じた問い"}, set()):
+        states, closed_here = {}, set()
+        for key, value in stage_fields(path, {"questions", "答えで閉じた問い"}, set(), {"人の答え"}):
             if key == "答えで閉じた問い":
                 if value in wanted:
-                    found[value] = True
-                continue
-            for item in _walk(value if isinstance(value, dict) else {}):
-                number = item.get("番号")
-                if number in wanted and found.get(number) is not True:
-                    found[number] = item.get("状態") not in OPEN
-    return found
+                    closed_here.add(value)
+            elif key == "人の答え":
+                if value[0] in wanted:
+                    evidence.add(value[0])
+            else:
+                for item in _walk(value if isinstance(value, dict) else {}):
+                    if item.get("番号") in wanted:
+                        states[item["番号"]] = (item.get("状態") or "開いている") not in OPEN
+        evidence |= closed_here
+        states.update({number: True for number in closed_here})
+        found.update(states)
+    return {number: {"閉じた": closed, "答えの根拠": number in evidence} for number, closed in found.items()}
 
 
 def answer_fates(before, made, answers, rejected, out, stages):
@@ -174,9 +214,12 @@ def answer_fates(before, made, answers, rejected, out, stages):
             fates[number] = ({"結果": NOT_ACCEPTED, "理由": "流し直しで通しが答えを受けず、問いは開いたままです"}
                              if state == "開いている" else
                              {"結果": WAITING, "理由": f"直した内容の確認を待っています（{state}）"})
-        elif closed.get(number) is True:
+        elif (closed.get(number) or {}).get("閉じた") and closed[number]["答えの根拠"]:
             fates[number] = {"結果": ACCEPTED, "理由": None}
-        elif closed.get(number) is False:
+        elif closed.get(number, {}).get("閉じた"):
+            fates[number] = {"結果": UNKNOWN,
+                             "理由": "段の記録では閉じていますが、答えで閉じた根拠（答えで閉じた問い・人の答え）がありません"}
+        elif number in closed:
             fates[number] = {"結果": NOT_ACCEPTED,
                              "理由": "段の記録では問いが開いたままです（表示の件数の上限で一覧から外れています）"}
         else:
@@ -220,6 +263,10 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **lo
             raise Refused(409, NO_SOURCE)
         if not source.get("再生元"):
             raise Refused(409, NO_REPLAY)
+        if not Path(source["再生元"]).is_dir():
+            raise Refused(409, NO_REPLAY_DIR)
+        if problem := standin_replay(source["再生元"]):
+            raise Refused(409, problem)
         with tempfile.TemporaryDirectory(prefix="formwork-rerun-") as work:
             pdf = Path(work) / "原図.pdf"
             pdf.write_bytes(pdf_bytes)
