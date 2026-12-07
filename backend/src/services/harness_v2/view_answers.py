@@ -446,6 +446,8 @@ def _pick_field(question, kind):
     field = {"種類": kind, "材料": dict(material)}
     if kind == PICK_GAP and not material.get("種類の候補"):
         raise ValueError("足りない線を補っても、照合できる種類がありません")
+    if kind == PICK_OUTLINE and len(material.get("頂点") or ()) < 3:
+        raise ValueError("外形の角が 3 点に足りないため、図の上で外周を指せません")
     if kind == PICK_GAP and not material.get("原線の候補"):
         raise ValueError("輪郭の開いた両端を通る原線がありません")
     return field
@@ -531,6 +533,16 @@ def _outline_pick(question, fields):
         raise ValueError("通り芯の寸法の和（周長_mm）を入力してください")
     for point in points:
         _inside(material, point)
+    # 段は指した角を通り芯の寸法の端と突き合わせる。角は材料の頂点（外形の角・閉じない辺の点）そのものに限る。
+    scale = material["縮尺_mm_per_紙pt"]
+    vertices = [v["紙pt"] for v in material.get("頂点") or () if isinstance(v, Mapping)]
+    snapped = []
+    for point in points:
+        same = [v for v in vertices if math.dist(v, point) * scale <= s5_geometry.COORDINATE_EPSILON_MM]
+        if not same:
+            raise ValueError("外周の角は印の付いた頂点を指してください（頂点から外れた点は通り芯の寸法と照合できません）")
+        snapped.append([float(v) for v in same[0]])
+    points = snapped
     polygon = Polygon(points)
     if not polygon.is_valid or polygon.area <= 0:
         raise ValueError("指した点が閉じた外周になりません（辺が交わるか、面積がありません）")

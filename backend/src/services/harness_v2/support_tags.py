@@ -464,8 +464,11 @@ def pick_material(job, crossings, *, free, shapes=()):
     if not basis or not job.get("図の範囲_紙pt") or not basis.get("縮尺_mm_per_紙pt") or not basis.get("建物の座標"):
         return None
     _, to_paper = symbols._building_coordinates(basis)
+    placed = [c for c in crossings if c.get("位置_mm")]
     return {"図の範囲_紙pt": list(job["図の範囲_紙pt"]), "縮尺_mm_per_紙pt": basis["縮尺_mm_per_紙pt"],
-            "交点_紙pt": [list(to_paper(c["位置_mm"])) for c in crossings if c.get("位置_mm")],
+            "交点_紙pt": [list(to_paper(c["位置_mm"])) for c in placed],
+            # 画面のボタンに出す通りの名前（support_grid の「通り」。交点_紙pt と同じ順）。
+            "交点の名前": ["-".join(str(v) for v in (c.get("通り") or {}).values()) or None for c in placed],
             "交点の許容_mm": geometry.TOLERANCE_MM, "交点の確認_mm": geometry.GRID_REACH_MM, "交点の外": bool(free),
             "四角_紙pt": [[list(to_paper(p)) for p in shape["外周_mm"]] for shape in shapes]}
 

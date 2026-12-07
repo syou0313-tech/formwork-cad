@@ -22,8 +22,12 @@ type Overlay = { targets: PaperPoint[]; shapes?: PaperPoint[][]; picked: PaperPo
  * 切り出しの上を押して紙の pt を返す。画素の換算は API が返した X-Crop-Frame（q8_view.crop_frame）だけを使う。
  * 指す先が画面上で SNAP_PX 以内なら、その位置（段が問いに残した紙の pt）に合わせる。
  */
-function PickImage({ loadCrop, overlay, onPick, label }: {
-    loadCrop: LoadCrop; overlay: Overlay; onPick: (point: PaperPoint) => void; label: string;
+function PickImage({ loadCrop, overlay, onPick, label, onFrame }: {
+    loadCrop: LoadCrop; overlay: Overlay; label: string;
+    /** snapped は指す先（印）に合わせた時 true。 */
+    onPick: (point: PaperPoint, snapped: boolean) => void;
+    /** 読み込んだ切り出しの範囲を知らせる（ボタンの並べ替えに使う）。 */
+    onFrame?: (frame: CropFrame) => void;
 }) {
     const [state, setState] = useState<{ url: string; frame: CropFrame } | 'failed' | 'no-frame' | null>(null);
     const [attempt, setAttempt] = useState(0);
@@ -36,6 +40,7 @@ function PickImage({ loadCrop, overlay, onPick, label }: {
             if (!frame) { setState('no-frame'); return; }
             objectUrl = URL.createObjectURL(blob);
             setState({ url: objectUrl, frame });
+            onFrame?.(frame);
         }).catch(() => { if (active) setState('failed'); });
         return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
     }, [loadCrop, attempt]);
@@ -52,7 +57,7 @@ function PickImage({ loadCrop, overlay, onPick, label }: {
         const pixel = [(event.clientX - box.left) * ratio, (event.clientY - box.top) * (height / box.height)];
         const near = overlay.targets.map(point => ({ point, gap: distance(px(point), pixel) / ratio }))
             .filter(item => item.gap <= SNAP_PX).sort((a, b) => a.gap - b.gap)[0];
-        onPick(near ? near.point : paperOf(frame, pixel));
+        onPick(near ? near.point : paperOf(frame, pixel), Boolean(near));
     };
     return <div style={{ position: 'relative' }}>
         <img src={url} alt={label} onClick={pick} style={{ width: '100%', display: 'block', cursor: 'crosshair' }} />
@@ -87,6 +92,20 @@ function Picker({ legend, payload, onSave, busy, children }: {
     </form>;
 }
 
+/**
+ * 交点のボタン。名前は通り（X2-Y3 など）。切り出しの中の交点を先に、切り出しの中心から近い順に並べる。
+ * 切り出しの外の交点は印が見えないので、その旨を添える。
+ */
+function crossingButtons(material: PointMaterial, frame: CropFrame | null) {
+    const box = frame?.box_pt;
+    const center = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
+    return material.交点_紙pt.map((point, i) => ({
+        point, name: material.交点の名前?.[i] || `${i + 1}`,
+        inside: !box || (box[0] <= point[0] && point[0] <= box[2] && box[1] <= point[1] && point[1] <= box[3]),
+        gap: center ? distance(center, point) : i,
+    })).sort((a, b) => Number(b.inside) - Number(a.inside) || a.gap - b.gap);
+}
+
 const pt = (point: PaperPoint) => `(${point.map(v => v.toFixed(1)).join(', ')}) pt`;
 
 /** 第5段の支えの位置。交点を指す問いは交点に合わせ、交点から遠い点は確かめてから送る。 */
@@ -95,6 +114,7 @@ export function PointPick({ material, loadCrop, onSave, busy }: {
 }) {
     const [point, setPoint] = useState<PaperPoint | null>(null);
     const [confirmed, setConfirmed] = useState(false);
+    const [frame, setFrame] = useState<CropFrame | null>(null);
     const scale = material.縮尺_mm_per_紙pt;
     const shapes = material.四角_紙pt ?? [];
     const nearest = point && material.交点_紙pt.length
@@ -107,10 +127,11 @@ export function PointPick({ material, loadCrop, onSave, busy }: {
     const choose = (next: PaperPoint) => { setPoint(next); setConfirmed(false); };
     return <Picker legend={shapes.length ? '候補の四角の中を指す' : material.交点の外 ? '支えの位置を指す' : '通り芯の交点を指す'}
         payload={payload} onSave={onSave} busy={busy}>
-        <PickImage loadCrop={loadCrop} label="図の上で位置を指す" onPick={choose}
+        <PickImage loadCrop={loadCrop} label="図の上で位置を指す" onPick={choose} onFrame={setFrame}
             overlay={{ targets: shapes.length ? [] : material.交点_紙pt, shapes, picked: point ? [point] : [] }} />
-        {!shapes.length && material.交点_紙pt.length > 0 && <div>{material.交点_紙pt.map((c, i) =>
-            <button key={i} type="button" onClick={() => choose(c)}>交点 {i + 1} を指す</button>)}</div>}
+        {!shapes.length && material.交点_紙pt.length > 0 && <div>{crossingButtons(material, frame).map(({ point, name, inside }) =>
+            <button key={name} type="button" onClick={() => choose(point)}>
+                交点 {name} を指す{inside ? '' : '（切り出しの外）'}</button>)}</div>}
         <p role="status">{point ? `指した位置 ${pt(point)}` : 'まだ指していません'}
             {nearest != null && point && `　いちばん近い交点から ${mm(nearest)}`}</p>
         {needsCrossing && <p role="alert">通り芯の交点を指してください（交点の印を押すと合わせます）</p>}
@@ -151,14 +172,25 @@ export function OutlinePick({ material, loadCrop, onSave, busy }: {
 }) {
     const [points, setPoints] = useState<PaperPoint[]>([]);
     const [total, setTotal] = useState('');
+    const [missed, setMissed] = useState(false);
+    // 段は角を通り芯の寸法の端と突き合わせるので、印の付いた頂点だけを外周に足す。
+    const add = (point: PaperPoint, snapped: boolean) => {
+        setMissed(!snapped);
+        if (snapped) setPoints(prev => [...prev, point]);
+    };
     const length = points.length >= 3
         ? points.reduce((sum, p, i) => sum + distance(p, points[(i + 1) % points.length]), 0) * material.縮尺_mm_per_紙pt : null;
     const payload = points.length >= 3 && total.trim() ? { 外周_紙pt: points, 周長_mm: total.trim() } : null;
     return <Picker legend="外周の曲がり角を順に指す" payload={payload} onSave={onSave} busy={busy}>
-        <PickImage loadCrop={loadCrop} label="図の上で外周の曲がり角を順に指す" onPick={p => setPoints(prev => [...prev, p])}
+        <PickImage loadCrop={loadCrop} label="図の上で外周の曲がり角を順に指す" onPick={add}
             overlay={{ targets: material.頂点.map(v => v.紙pt), picked: points, closed: points.length >= 3 }} />
         <p role="status">指した角 {points.length} 点{length != null && `　指した外周の長さ 約 ${mm(length)}`}
             {material.周長の目安_mm != null && `　今の外形の通り芯の寸法の和 ${mm(material.周長の目安_mm)}`}</p>
+        {missed && <p role="alert">外周の角は印の付いた頂点を押してください（印から外れた点は足していません）</p>}
+        <details><summary>頂点の一覧から足す（{material.頂点.length} 点）</summary>
+            {material.頂点.map((vertex, i) => <button key={i} type="button" onClick={() => add(vertex.紙pt, true)}>
+                頂点 {i + 1}（{vertex.mm.map(v => Math.round(v).toLocaleString('ja-JP')).join(', ')} mm）を足す</button>)}
+        </details>
         <div>{points.length > 0 && <button type="button" onClick={() => setPoints(prev => prev.slice(0, -1))}>一つ戻す</button>}
             {points.length > 0 && <button type="button" onClick={() => setPoints([])}>指し直す</button>}</div>
         <label>通り芯の寸法の和（mm）

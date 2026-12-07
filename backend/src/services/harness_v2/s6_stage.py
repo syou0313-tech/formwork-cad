@@ -874,27 +874,31 @@ def _perimeter_dimensions(polygon, dimensions, tolerance):
     return result, list(dict.fromkeys(refs))
 
 
-def _outline_material(job, edge_sources, expected, tolerance, *, limit=400):
-    """画面で外周を順に指す材料。頂点は外形の線の端（紙の pt と建物の mm の組）。
+def _outline_material(job, polygon, open_edges, expected, tolerance):
+    """画面で外周を順に指す材料。頂点は外形の角と閉じない辺の点（紙の pt と建物の mm の組）。
 
-    周長の目安は今の外形を通り芯の寸法で測った和（測れない時は None）。指し直した外周の和は段が測り直す。
+    受け取りは指した角を通り芯の寸法の端と突き合わせる（_perimeter_dimensions）ので、角は線の端そのものでないと
+    寸法の和を測れない。画面はここにある頂点だけを指す（点数で切らない）。周長の目安は今の外形を通り芯の寸法で
+    測った和（測れない時は None）。指し直した外周の和は段が測り直す。
     """
     basis = job.get("土台") or {}
     if not job.get("図の範囲_紙pt") or not basis.get("縮尺_mm_per_紙pt") or "紙面に戻す" not in job:
         return None
+    rings = [list(polygon.exterior.coords)] if polygon is not None else []
     seen, vertices = set(), []
-    for line in edge_sources:
-        coords = list(line.coords) if hasattr(line, "coords") else list(line)
-        for point in (coords[0], coords[-1]) if coords else ():
-            key = tuple(round(v, 1) for v in point[:2])
-            if key not in seen and len(vertices) < limit:
+    for coords in [*rings, *(list(edge) for edge in open_edges)]:
+        for point in coords:
+            key = tuple(float(v) for v in point[:2])
+            if key not in seen:
                 seen.add(key)
-                vertices.append({"紙pt": list(job["紙面に戻す"](point[:2])), "mm": [float(v) for v in point[:2]]})
-    material = {"図の範囲_紙pt": list(job["図の範囲_紙pt"]), "縮尺_mm_per_紙pt": job["土台"]["縮尺_mm_per_紙pt"],
+                vertices.append({"紙pt": list(job["紙面に戻す"](key)), "mm": list(key)})
+    material = {"図の範囲_紙pt": list(job["図の範囲_紙pt"]), "縮尺_mm_per_紙pt": basis["縮尺_mm_per_紙pt"],
                 "頂点": vertices, "周長の目安_mm": expected, "周長の許容_mm": tolerance}
     if not job.get("寸法の根拠"):
         # 受け取りは指した外周を通り芯の寸法の和で照合する。寸法が無い図では答えを受けられない。
         material["受けない理由"] = "この図は通り芯の寸法が読めていないため、指した外周を寸法の和で照合できません"
+    elif len(vertices) < 3:
+        material["受けない理由"] = "外形の角が 3 点に足りないため、図の上で外周を指せません"
     return material
 
 
@@ -911,7 +915,10 @@ def _outline(job, edge_sources, answers, *, tolerance):
         q = _question(number, "6-0", job, "外周の閉じない場所と通り芯間の寸法を確かめてください",
                       "外形が閉じないか、外周の通り芯の寸法と合わない",
                       paper=job["図の範囲_紙pt"], fields={"外周_紙pt": "外周を順に選ぶ", "周長_mm": "通り芯の寸法の和"})
+        q["指す材料"] = _outline_material(job, polygon, open_edges, written, tolerance)
         submitted = answers.get(q["番号"])
+        refusal = ("外周は図の範囲の内の点を 3 点以上、順に指してください" if job.get("土台")
+                   else "図の位置合わせが済んでいないため、指した外周を受けられません")
         if isinstance(submitted, dict) and job.get("土台"):
             points = submitted.get("外周_紙pt")
             if (isinstance(points, list) and len(points) >= 3
@@ -920,8 +927,14 @@ def _outline(job, edge_sources, answers, *, tolerance):
                             and tables._inside(job["図の範囲_紙pt"], *p) for p in points)):
                 transform, _ = symbols._building_coordinates(job["土台"])
                 proposal = geometry.polygon_of([transform(p) for p in points])
+                refusal = "指した点が閉じた外周になりません"
                 if proposal is not None:
                     check, checked_refs = _perimeter_dimensions(proposal, dimensions, tolerance)
+                    refusal = ("指した角で外周の通り芯の寸法の和を測れません（角は外形の線の端を指し、各辺に通り芯の寸法が要ります）"
+                               if check is None else
+                               f"周長_mm が、指した外周の通り芯の寸法の和 {check:g} mm と合いません"
+                               if submitted.get("周長_mm") != check else
+                               f"通り芯の寸法の和 {check:g} mm と指した外周の長さ {proposal.length:,.0f} mm が合いません")
                     if check is not None and submitted.get("周長_mm") == check and abs(proposal.length - check) <= tolerance:
                         former = {"外周_mm": _from_polygon(polygon), "外形の長さ_mm": perimeter,
                                   "外周の通り芯間の和_mm": written, "閉じない辺_mm": open_edges}
@@ -930,10 +943,8 @@ def _outline(job, edge_sources, answers, *, tolerance):
                         dimension_refs = checked_refs
                         q.update({"状態": "閉じた", "答え": submitted})
         if isinstance(submitted, dict) and q.get("状態") != "閉じた":
-            # 受けない答えは黙って捨てず、理由を問いに残して開いたままにする。
-            q["受けなかった答え"] = ("指した外周が閉じた形にならないか、外周の通り芯の寸法の和と周長_mm が合いません"
-                                   "（周長は通り芯間の寸法の合計を mm で入力）")
-        q["指す材料"] = _outline_material(job, edge_sources, written, tolerance)
+            # 受けない答えは黙って捨てず、本当の理由を問いに残して開いたままにする。
+            q["受けなかった答え"] = refusal
     if q and open_edges:
         endpoints = Counter(tuple(point) for edge in open_edges for point in (edge[0], edge[-1]))
         exposed = [point for point, count in endpoints.items() if count == 1]

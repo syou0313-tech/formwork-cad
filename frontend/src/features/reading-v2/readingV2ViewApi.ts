@@ -59,7 +59,7 @@ export type PaperPoint = number[];
 type PickBase = { 図の範囲_紙pt: number[]; 縮尺_mm_per_紙pt: number };
 /** 第5段の支えの位置。交点の外も指せる問い（交点の外）と、四角の中を指す問い（四角_紙pt）がある。 */
 export type PointMaterial = PickBase & {
-    交点_紙pt: PaperPoint[]; 交点の許容_mm: number; 交点の確認_mm: number; 交点の外: boolean; 四角_紙pt: PaperPoint[][];
+    交点_紙pt: PaperPoint[]; 交点の名前?: (string | null)[]; 交点の許容_mm: number; 交点の確認_mm: number; 交点の外: boolean; 四角_紙pt: PaperPoint[][];
 };
 /** 第5段の輪郭の足りない線。両端は輪郭の開いた端、原線と種類は候補から選ぶ。 */
 export type GapMaterial = PickBase & { 足りない辺_紙pt: PaperPoint[]; 原線の候補: number[]; 種類の候補: string[] };

@@ -98,9 +98,14 @@ it('外周は角を順に指し、周長を入れて送る。保存できない�
         図の範囲_紙pt: [0, 0, 400, 400], 縮尺_mm_per_紙pt: 10, 周長の目安_mm: 1600, 周長の許容_mm: 20,
         頂点: [[90, 90], [130, 90], [130, 130], [90, 130]].map(p => ({ 紙pt: p, mm: p.map(v => v * 10) })),
     } }, onSave);
-    for (const [x, y] of [[90.4, 90.2], [130, 90], [129.7, 130.4], [150, 140]]) await clickPaper(/曲がり角/, x, y);
-    await userEvent.click(screen.getByRole('button', { name: '一つ戻す' }));
-    await clickPaper(/曲がり角/, 90, 130);
+    for (const [x, y] of [[90.4, 90.2], [130, 90], [150, 140]]) await clickPaper(/曲がり角/, x, y);
+    // 印から外れた所は外周に足さない（段は角を寸法の端と突き合わせるので、外れた角は受けない）。
+    expect(screen.getByRole('alert')).toHaveTextContent('印の付いた頂点を押してください');
+    expect(screen.getByText(/^指した角/)).toHaveTextContent(/指した角 2 点/);
+    await clickPaper(/曲がり角/, 129.7, 130.4);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // キーボードでも頂点の一覧から足せる。
+    await userEvent.click(screen.getByRole('button', { name: '頂点 4（900, 1,300 mm）を足す' }));
     expect(screen.getByText(/^指した角/)).toHaveTextContent(/指した角 4 点\s指した外周の長さ 約 1,600 mm/);
     await userEvent.type(screen.getByLabelText(/通り芯の寸法の和/), '1.6');
     await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
@@ -114,4 +119,15 @@ it('切り出しの換算を受け取れない時は指せないことを知ら�
         loadCrop={() => Promise.resolve({ blob: new Blob(['png']), frame: null })} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('図の位置の対応を受け取れませんでした');
     expect(screen.getByRole('button', { name: '回答を保存' })).toBeDisabled();
+});
+
+it('交点のボタンは通りの名前で、切り出しの中の交点を先に並べ、外の交点にはその旨を添える', async () => {
+    const onSave = show({ 種類: '図の点', 材料: { ...pointMaterial, 交点_紙pt: [[300, 300], [170, 150], [100, 100]],
+        交点の名前: ['X9-Y9', 'X3-Y2', 'X1-Y1'] } });
+    await screen.findByRole('img', { name: /位置を指す/ });
+    const names = screen.getAllByRole('button', { name: /^交点/ }).map(button => button.textContent);
+    expect(names).toEqual(['交点 X1-Y1 を指す', '交点 X3-Y2 を指す', '交点 X9-Y9 を指す（切り出しの外）']);
+    await userEvent.click(screen.getByRole('button', { name: '交点 X3-Y2 を指す' }));
+    await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+    expect(onSave).toHaveBeenCalledWith({ fields: { 点_紙pt: [170, 150] } });
 });

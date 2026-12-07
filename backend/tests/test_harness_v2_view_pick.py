@@ -175,6 +175,7 @@ def test_free_point_far_from_a_crossing_asks_for_confirmation_then_the_stage_pla
     assert field["種類"] == "図の点"
     material = field["材料"]
     assert material["交点_紙pt"] == [[0.0, 0.0], [600.0, 0.0]] and material["交点の外"] is True
+    assert material["交点の名前"] == ["0-0", "6000-0"]
     reason = rejected(shown, {"点_紙pt": [902, 901]})
     assert "いちばん近い通り芯の交点から" in reason and "確かめて" in reason
     answer = accepted(shown, {"点_紙pt": [902, 901], "確かめた": "はい"})
@@ -242,7 +243,7 @@ def test_crop_includes_the_pick_targets():
 
 # ---- 第6段: 外周と周長（6-0） ----
 
-def outline_run(answers=None, monkeypatch=None, dimensions=True):
+def outline_run(answers=None):
     from test_harness_v2_s4 import fixture, line
     from test_harness_v2_s6 import edges, ring
 
@@ -262,27 +263,55 @@ OUTLINE = [[10, 20], [50, 20], [50, 60], [10, 60]]
 def test_outline_without_dimensions_is_not_answerable_and_the_stage_keeps_the_reason():
     q, _ = outline_run()
     material = q["指す材料"]
-    assert [v["紙pt"] for v in material["頂点"]] == [[10.0, 20.0], [50.0, 20.0], [50.0, 60.0], [10.0, 60.0]]
+    assert sorted(v["紙pt"] for v in material["頂点"]) == sorted([[10.0, 20.0], [50.0, 20.0], [50.0, 60.0], [10.0, 60.0]])
     assert "通り芯の寸法が読めていない" in material["受けない理由"]
     assert answer_field(projected(q, "S6"))["種類"] == "未接続"
     kept, _ = outline_run({q["番号"]: {"外周_紙pt": OUTLINE, "周長_mm": 1600}})
-    assert kept["状態"] == "開いている" and "周長_mm が合いません" in kept["受けなかった答え"]
+    assert kept["状態"] == "開いている" and "通り芯の寸法の和を測れません" in kept["受けなかった答え"]
 
 
-def test_outline_answer_is_checked_like_the_receiver_and_closes_the_stage(monkeypatch):
-    # 通り芯の寸法の和は、四辺それぞれの寸法から段が測る（ここでは外形の長さと同じ和を返す寸法に差し替える）。
-    monkeypatch.setattr(s6_stage, "_perimeter_dimensions",
-                        lambda polygon, dimensions, tolerance: (round(polygon.length), ["dim"]) if polygon else (None, []))
-    q, _ = outline_run()
-    q = {**q, "指す材料": {k: v for k, v in q["指す材料"].items() if k != "受けない理由"}}
+def dimensioned_outline(answers=None):
+    """外形の 3 辺が描かれ、4 辺とも通り芯の寸法がある図。本物の _perimeter_dimensions で照合する。"""
+    corners = [(100, 200), (500, 200), (500, 600), (100, 600)]
+    edges = [[corners[i], corners[(i + 1) % 4]] for i in range(4)]
+    job = {"番号": "plan-job", "頁": "S-TEST", "図": "plan", "頁番号": 1, "棟": None, "床の階": "1階",
+           "土台": {"建物の座標": AXES, "縮尺_mm_per_紙pt": 10}, "図の範囲_紙pt": [0, 0, 119, 109],
+           "紙面に戻す": lambda p: (p[0] / 10, p[1] / 10), "線": [], "頼った値": [],
+           "寸法の根拠": [{"端_mm": edge, "寸法_mm": 400, "記録": f"dim-{i}"} for i, edge in enumerate(edges)]}
+    row, q, _ = s6_stage._outline(job, edges[:3], answers or {}, tolerance=s5_geometry.TOLERANCE_MM)
+    return q, row
+
+
+def test_outline_answer_from_the_marked_corners_closes_the_real_receiver():
+    q, _ = dimensioned_outline()
     shown = projected(q, "S6")
     assert answer_field(shown)["種類"] == "外周"
     answer = accepted(shown, {"外周_紙pt": OUTLINE, "周長_mm": "1,600"})
     assert answer == {"外周_紙pt": [[10.0, 20.0], [50.0, 20.0], [50.0, 60.0], [10.0, 60.0]], "周長_mm": 1600}
-    closed, result = outline_run({q["番号"]: answer})
+    closed, row = dimensioned_outline({q["番号"]: answer})
     assert closed["状態"] == "閉じた"
-    row = next(r for r in result["records"] if r["手"] == "6-0")
-    assert row["値"]["外形の長さ_mm"] == pytest.approx(1600)
+    assert row["値"]["外周の通り芯間の和_mm"] == 1600 and row["値"]["外形の長さ_mm"] == pytest.approx(1600)
+
+
+def test_corner_off_by_half_a_millimetre_is_refused_by_both_and_the_reason_is_the_real_one():
+    q, _ = dimensioned_outline()
+    shifted = [[10.05, 20], *OUTLINE[1:]]
+    assert "印の付いた頂点" in rejected(projected(q, "S6"), {"外周_紙pt": shifted, "周長_mm": "1600"})
+    # 段に直接渡しても、0.5 mm ずれた角では寸法の和を測れない。理由はその原因を言う。
+    kept, _ = dimensioned_outline({q["番号"]: {"外周_紙pt": shifted, "周長_mm": 1600}})
+    assert kept["状態"] == "開いている" and "通り芯の寸法の和を測れません" in kept["受けなかった答え"]
+    kept, _ = dimensioned_outline({q["番号"]: {"外周_紙pt": OUTLINE, "周長_mm": 1590}})
+    assert "通り芯の寸法の和 1600 mm と合いません" in kept["受けなかった答え"]
+
+
+def test_outline_vertices_are_not_truncated():
+    from test_harness_v2_s6 import edges, ring
+
+    many = [edge for i in range(150) for edge in edges(ring(i * 20, 0, i * 20 + 10, 10))]
+    job = {"番号": "j", "図の範囲_紙pt": [0, 0, 1000, 1000], "土台": {"縮尺_mm_per_紙pt": 1}, "紙面に戻す": lambda p: p,
+           "寸法の根拠": [{}]}
+    material = s6_stage._outline_material(job, None, many, None, 20.0)
+    assert len(material["頂点"]) == 600 and "受けない理由" not in material
 
 
 @pytest.mark.parametrize("fields, reason", [
@@ -295,10 +324,10 @@ def test_outline_answer_is_checked_like_the_receiver_and_closes_the_stage(monkey
     ({"外周_紙pt": [[10, 20], [50, 60], [50, 20], [10, 60]], "周長_mm": "1600"}, "閉じた外周になりません"),
     ({"外周_紙pt": [[10, 20], [50, 20], [50, 600], [10, 60]], "周長_mm": "1600"}, "図の範囲の外"),
     ({"外周_紙pt": OUTLINE, "周長_mm": "1600", "原線": "1"}, "通り芯の寸法の和で答えて"),
+    ({"外周_紙pt": [[10, 20], [30, 20], [50, 60], [10, 60]], "周長_mm": "1600"}, "印の付いた頂点"),
 ])
 def test_outline_rejects_what_the_stage_would_drop(fields, reason):
-    q, _ = outline_run()
-    q = {**q, "指す材料": {k: v for k, v in q["指す材料"].items() if k != "受けない理由"}}
+    q, _ = dimensioned_outline()
     assert reason in rejected(projected(q, "S6"), fields)
 
 
