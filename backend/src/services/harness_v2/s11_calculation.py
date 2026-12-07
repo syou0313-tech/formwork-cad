@@ -313,6 +313,7 @@ def _manual_quantity(source):
         or not isinstance(evidence, dict)
         or evidence.get("図番") != source["手拾いの証明"]["場所"]["図番"]
         or not manual_quantity.matches(evidence.get("計算式"), entry["数量"])
+        or manual_quantity.too_large(entry["数量"], entry["単位"])
     ):
         return {}
     unit = entry["単位"]

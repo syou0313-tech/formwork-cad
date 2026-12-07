@@ -143,10 +143,36 @@ def test_manual_answer_is_what_the_s11_receiver_takes(location, fields, expected
     ({}, {"数量": "12", "単位": "㎡", "図番": "S-3", "計算式": "12", "切り出し": "右下"}, "通りを入力"),
     ({}, {"数量": "12", "単位": "㎡", "図番": "S-3", "計算式": "12", "通り": "X1"}, "切り出しを入力"),
     (FULL, {"数量": "12", "単位": "㎡", "図番": "S-3", "計算式": "12", "部材の番号": "M1"}, "数量・単位・図番・計算式"),
+    # 段は「不明」を図番・通り・切り出しとして受けない（s11_calculation._text・_valid_grid）。
+    ({}, {"数量": "4", "単位": "㎡", "図番": "不明", "計算式": "2×2", "通り": "X3", "切り出し": "右下"}, "図番を図面に"),
+    ({}, {"数量": "4", "単位": "㎡", "図番": "S-5", "計算式": "2×2", "通り": "不明", "切り出し": "右下"}, "通りを図面で"),
+    ({}, {"数量": "4", "単位": "㎡", "図番": "S-5", "計算式": "2×2", "通り": "X3", "切り出し": "不明"}, "切り出しを図面で"),
+    # 寸法を mm のまま入れた式（3000×2000 → 6,000,000㎡）は、手拾い 1 件の上限を超えるので受けない。
+    (FULL, {"数量": "6000000", "単位": "㎡", "図番": "S-3", "計算式": "3000*2000"}, "桁が大きすぎます"),
+    (FULL, {"数量": "5000.001", "単位": "m³", "図番": "S-3", "計算式": "5000.001"}, "上限 5,000m³"),
 ])
 def test_manual_answer_the_receiver_would_drop_is_refused_with_the_reason(location, fields, reason):
     source, inquiry = manual_record(**location)
     assert reason in rejected([projected(inquiry)], {"Q-S11-m1": fields})
+
+
+def test_stage_itself_drops_unknown_place_or_a_too_large_quantity_which_is_why_the_view_refuses_them():
+    source, inquiry = manual_record()
+    unknown = {"数量": 4.0, "単位": "㎡", "根拠": {"図番": "S-5", "計算式": "2×2", "通り": "不明",
+                                                 "切り出し": {"画像の参照": "右下"}}}
+    assert s11_stage._manual_input(source, inquiry, unknown) is None
+    source, inquiry = manual_record(**FULL)
+    large = {"数量": 6000000.0, "単位": "㎡", "根拠": {"図番": "S-3", "計算式": "3000*2000"}}
+    assert s11_stage._manual_input(source, inquiry, large) is None
+    assert s11_stage._manual_input(source, inquiry, {**large, "数量": 5000.0, "根拠": {"図番": "S-3", "計算式": "5000"}})
+
+
+def test_upper_limit_is_per_unit_and_at_the_limit_is_taken():
+    assert not manual_quantity.too_large(5000, "㎡") and manual_quantity.too_large(5000.01, "㎡")
+    assert manual_quantity.too_large(6000, "m³") and not manual_quantity.too_large(10 ** 9, "本")
+    _, inquiry = manual_record(**FULL)
+    taken = convert([projected(inquiry)], {"Q-S11-m1": {"数量": "5000", "単位": "㎡", "図番": "S-3", "計算式": "50×100"}})
+    assert taken["答え"]["Q-S11-m1"]["数量"] == 5000.0
 
 
 def test_manual_answer_needs_the_projected_place_and_a_complete_proof():

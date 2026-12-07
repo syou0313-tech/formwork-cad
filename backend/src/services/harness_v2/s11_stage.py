@@ -351,6 +351,7 @@ def _manual_input(source, inquiry, answer):
         and unit in calculation.UNITS
         and isinstance(evidence, dict)
         and manual_quantity.matches(evidence.get("計算式"), amount)
+        and not manual_quantity.too_large(amount, unit)
     ):
         return None
     proof = source.get("手拾いの証明") or {}
@@ -1202,7 +1203,11 @@ def run_stage(
                 if check is not None:
                     check.update(未回答=False, 答え=response, 問いの状態="閉じた")
             elif response is not None:
-                inquiry["受けなかった答え"] = "図番・数量・式と手拾いの証明を照合できない"
+                inquiry["受けなかった答え"] = (
+                    manual_quantity.TOO_LARGE
+                    if isinstance(response, dict) and manual_quantity.too_large(response.get("数量"), response.get("単位"))
+                    else "図番・数量・式と手拾いの証明を照合できない"
+                )
             local.append(inquiry)
         if not reused and previous_result:
             recalculated.append(amount["番号"])

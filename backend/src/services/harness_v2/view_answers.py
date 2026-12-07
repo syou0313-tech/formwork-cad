@@ -12,6 +12,7 @@ from collections.abc import Mapping
 
 from ...utils.jis_round import jis_round
 from . import gates, manual_quantity, s1_page_roles, s2_levels, s3_stage
+from . import s11_calculation as calculation
 from .pipeline_view import OPEN, STAGES
 
 _ANSWERABLE = OPEN | {"回答済み"}
@@ -249,7 +250,14 @@ def _manual_fields(question, fields):
     else:
         raise ValueError(f"計算式の値 {value:g}{unit}（{10 ** -digits:g}{unit} に丸めて {rounded:.{digits}f}）と"
                          f"数量 {amount:g}{unit} が合いません")
+    if manual_quantity.too_large(quantity, unit):
+        limit = manual_quantity.MAX_PER_MEMBER[unit]
+        raise ValueError(f"{manual_quantity.TOO_LARGE}（手拾い 1 件の上限 {limit:,}{unit}。"
+                         f"本当にこれより大きい時は区画に分けて手拾いしてください）")
     sheet = fields["図番"]
+    # 段は「不明」や空白だけの文字を図番・通り・切り出しとして受けない（s11_calculation._text・_valid_grid）。
+    if not calculation._text(sheet):
+        raise ValueError("図番を図面に書かれた番号で入力してください（「不明」は根拠になりません）")
     if drawing is not None:
         if sheet != drawing.strip():
             raise ValueError(f"図番は記録にある「{drawing.strip()}」を入力してください")
@@ -261,6 +269,9 @@ def _manual_fields(question, fields):
         if place[key] == "無い":
             if key not in fields:
                 raise ValueError(f"記録に{key}が無いので、{key}を入力してください")
+            valid = calculation._valid_grid(fields[key]) if key == "通り" else calculation._text(fields[key])
+            if not valid:
+                raise ValueError(f"{key}を図面で確かめた内容で入力してください（「不明」は根拠になりません）")
             evidence[key] = fields[key] if key == "通り" else {"画像の参照": fields[key]}
     return {"数量": quantity, "単位": unit, "根拠": evidence}
 
