@@ -1,7 +1,13 @@
 """画面で保存した答えから、読取の流し直しと表示用のまとめの差し替えまでを行う（状態は task.result の中）。
 
-task.result の「流し直し」= {"状態": "流し直し中"|"済"|"失敗", "始めた時刻", "終えた時刻", "流す段", "理由", "直せなかった答え"}。
-task.result の「流し直しの元」= {"通しの出力先": 必須, "再生元": 任意, "今までの人の答え": 任意}（読取の処理が持たせる）。
+task.result の「流し直し」= {"状態": "流し直し中"|"済"|"失敗", "始めた時刻", "終えた時刻", "流す段", "理由", "直せなかった答え",
+                            成功時 "結果", AI の答えが無くて止めた時 "AI の答えが無い問い"}。
+task.result の「流し直しの元」= {"通しの出力先": 必須, "再生元": 必須, "今までの人の答え": 任意}（読取の処理が持たせる）。
+
+AI の段の答えは「再生元」（保存済みの答え）からだけ取り、外部の AI は呼ばない。再生元が無い時は始めない
+（run_all.py は再生元が無いと代役の答えで流れるため）。再生の記録に無い問いに来た時は「AI の答えが無い」として止め、
+前のまとめを保つ（代役の答えや 0 で埋めない）。成功した時は、使った答えごとに行方（受けた・受けなかった・確認待ち・
+確かめられない）を答えの記録と状態に残し、開いたまま残った問いには前の答えと理由を付ける。
 """
 
 import json
@@ -10,7 +16,10 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .answer_loop import VIEW_FILE, run_answer_loop
+from . import answer_loop
+from .answer_loop import VIEW_FILE
+from .pipeline_ai import NO_RECORDED_ANSWER
+from .pipeline_view import OPEN, STAGES, stage_fields
 from .view_answers import convert_view_answers
 
 logger = logging.getLogger(__name__)
@@ -18,7 +27,13 @@ KEY, SOURCE_KEY = "流し直し", "流し直しの元"
 RUNNING, DONE, FAILED = "流し直し中", "済", "失敗"
 STALE = timedelta(hours=3)  # 流し直しは約 25 分。これを超えた「流し直し中」は落ちたものとして新しく始められる。
 NO_SOURCE = "流し直しに要る通しの出力がこの案件にありません"
+NO_REPLAY = "AI の答え（保存済みの答えの記録）がこの案件に無いため流し直せません。外部の AI は呼びません"
+NO_AI_ANSWER = ("AI の答えが無い問いに来たため止めました（保存済みの答えに無い問い {count} 件: {numbers}）。"
+                "外部の AI は呼んでいません。前のまとめのままです")
 PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
+# 答えの行方。「受けた」答えは次の流し直しで送り直さない（段の記録の人の答えに残り、まとめからは問いが消える）。
+ACCEPTED, NOT_ACCEPTED, WAITING, UNKNOWN = "受けた", "受けなかった", "確認待ち", "確かめられない"
+LIST_LIMIT = 50
 
 
 class Refused(Exception):
@@ -52,9 +67,13 @@ def answers_from_entries(entries):
     「通しの答え」を持つ記録は、保存時に convert_view_answers へ渡したのと同じ形で返す。
     「入力の形」が一欄なら文字列、欄なら欄の辞書。どちらも保存時と同じ変換になる。
     「通しの答え」の無い以前の記録は、以前と同じく選んだ候補か文字を文字列で返す。
+
+    前の流し直しで通しが受けた答えは除く（段の記録の人の答えに残っている）。
     """
     answers = {}
     for entry in entries or []:
+        if (entry.get("流し直し") or {}).get("結果") == ACCEPTED:
+            continue
         given = entry.get("入力") or {}
         if isinstance(entry.get("番号"), str) and "通しの答え" in entry and isinstance(given, dict) and given:
             single = entry.get("入力の形") == "一欄" and set(given) == {"文字"}
@@ -81,6 +100,8 @@ def prepare(result, summary):
     source = result.get(SOURCE_KEY)
     if not isinstance(source, dict) or not source.get("通しの出力先"):
         raise Refused(409, NO_SOURCE)
+    if not source.get("再生元"):
+        raise Refused(409, NO_REPLAY)
     return answers, converted, source
 
 
@@ -89,23 +110,134 @@ def start_state(converted):
             "理由": None, "直せなかった答え": converted["直せなかった答え"]}
 
 
-def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=run_answer_loop, **loop_args):
-    """流し直して新しいまとめを作る。結果の辞書（状態・理由・直せなかった答え・view_summary）を返す。"""
-    outcome = {"状態": FAILED, "理由": None, "直せなかった答え": [], "view_summary": None, "流す段": None}
+def replay_misses(out, stages):
+    """流した段の質問の記録から、再生の記録に答えが無かった AI の問いの番号を集める。"""
+    missing = []
+    for stage in stages:
+        path = Path(out) / f"{stage}.json"
+        if not path.is_file():
+            continue
+        for _, receipt in stage_fields(path, {"質問の記録"}, set()):
+            if not isinstance(receipt, dict):
+                continue
+            for attempt in receipt.get("試行") or ():
+                reply = attempt.get("応答") if isinstance(attempt, dict) else None
+                if isinstance(reply, dict) and reply.get("error_code") == NO_RECORDED_ANSWER:
+                    number = attempt.get("番号") or (receipt.get("記録") or {}).get("番号")
+                    if number not in missing:
+                        missing.append(number)
+    return missing
+
+
+def _walk(question):
+    yield question
+    for key in ("項目", "問いの項目"):
+        children = question.get(key)
+        if children and not isinstance(children, (str, bytes, dict)):
+            for child in children:
+                if isinstance(child, dict):
+                    yield from _walk(child)
+
+
+def closed_in_stages(out, stages, numbers):
+    """段の記録で、指定の問いが閉じたか（True）・開いたままか（False）。見つからない番号は含めない。"""
+    found, wanted = {}, set(numbers)
+    for stage in stages:
+        path = Path(out) / f"{stage}.json"
+        if not wanted or not path.is_file():
+            continue
+        for key, value in stage_fields(path, {"questions", "答えで閉じた問い"}, set()):
+            if key == "答えで閉じた問い":
+                if value in wanted:
+                    found[value] = True
+                continue
+            for item in _walk(value if isinstance(value, dict) else {}):
+                number = item.get("番号")
+                if number in wanted and found.get(number) is not True:
+                    found[number] = item.get("状態") not in OPEN
+    return found
+
+
+def answer_fates(before, made, answers, rejected, out, stages):
+    """使った答えの行方 {番号: {結果, 理由}} と、前の一覧に無かった開いている問いの番号を返す。"""
+    old_numbers = {q.get("番号") for q in before.get("問い") or []}
+    new_open = {q["番号"]: q for q in made.get("問い") or [] if q.get("状態") in OPEN}
+    refused = {r.get("番号"): r.get("理由") for r in rejected or []}
+    absent = [n for n in answers if n not in refused and n not in new_open]
+    closed = closed_in_stages(out, stages, absent) if absent else {}
+    fates = {}
+    for number in answers:
+        if number in refused:
+            fates[number] = {"結果": NOT_ACCEPTED, "理由": f"答えを通しの形に直せませんでした（{refused[number]}）"}
+        elif number in new_open:
+            state = new_open[number]["状態"]
+            fates[number] = ({"結果": NOT_ACCEPTED, "理由": "流し直しで通しが答えを受けず、問いは開いたままです"}
+                             if state == "開いている" else
+                             {"結果": WAITING, "理由": f"直した内容の確認を待っています（{state}）"})
+        elif closed.get(number) is True:
+            fates[number] = {"結果": ACCEPTED, "理由": None}
+        elif closed.get(number) is False:
+            fates[number] = {"結果": NOT_ACCEPTED,
+                             "理由": "段の記録では問いが開いたままです（表示の件数の上限で一覧から外れています）"}
+        else:
+            fates[number] = {"結果": UNKNOWN, "理由": "新しい段の記録でこの問いの開閉を確かめられません"}
+    fresh = [n for n in new_open if n not in old_numbers]
+    return fates, fresh
+
+
+def _annotate(made, answers, fates):
+    """開いたまま残った問いに、前の答えと受けなかった理由を付ける（状態は変えない）。"""
+    questions = []
+    for q in made.get("問い") or []:
+        fate = fates.get(q.get("番号"))
+        if fate and fate["結果"] in (NOT_ACCEPTED, WAITING):
+            q = {**q, "前の答え": answers[q["番号"]], "答えの扱い": fate}
+        questions.append(q)
+    return {**made, "問い": questions}
+
+
+def result_summary(before, made, answers, fates, fresh):
+    def listed(kind):
+        return [{"番号": n, "答え": answers[n], "理由": f["理由"]} for n, f in fates.items() if f["結果"] == kind]
+
+    old_counts, new_counts = before.get("数") or {}, made.get("数") or {}
+    return {"前の版": before.get("版"), "新しい版": before.get("版") + 1,
+            "閉じた問い": listed(ACCEPTED), "開いたままの答え": listed(NOT_ACCEPTED),
+            "確認待ちの答え": listed(WAITING), "確かめられない答え": listed(UNKNOWN),
+            "前の一覧に無かった問い": {"件数": len(fresh), "番号": fresh[:LIST_LIMIT],
+                                "前の一覧が上限で切れていた": bool(old_counts.get("多すぎる"))},
+            "開いている問い": {"前": old_counts.get("開いている問い"), "後": new_counts.get("開いている問い")}}
+
+
+def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **loop_args):
+    """流し直して新しいまとめを作る。結果の辞書（状態・理由・直せなかった答え・view_summary など）を返す。"""
+    loop = loop or answer_loop.run_answer_loop
+    outcome = {"状態": FAILED, "理由": None, "直せなかった答え": [], "view_summary": None, "流す段": None,
+               "答えの行方": {}, "結果": None}
     try:
         out = Path(source["通しの出力先"])
         if not out.is_dir():
             raise Refused(409, NO_SOURCE)
+        if not source.get("再生元"):
+            raise Refused(409, NO_REPLAY)
         with tempfile.TemporaryDirectory(prefix="formwork-rerun-") as work:
             pdf = Path(work) / "原図.pdf"
             pdf.write_bytes(pdf_bytes)
             base = None
             if source.get("今までの人の答え"):
                 base = json.loads(Path(source["今までの人の答え"]).read_text(encoding="utf-8"))
-            report = loop(pdf, out, summary, answers, base=base, replay=source.get("再生元"),
+            report = loop(pdf, out, summary, answers, base=base, replay=source["再生元"],
                           view_out=Path(work) / "view", **loop_args)
             outcome["直せなかった答え"] = report.get("直せなかった答え", [])
             outcome["流す段"] = report.get("流し直す段")
+            stages = [row["段"] for row in report.get("流した段") or [] if row.get("段") in STAGES]
+            # 段が通っても落ちても、再生の記録に無い問いがあれば理由はそれ（代役や 0 で埋めた結果を出さない）。
+            missing = replay_misses(out, stages)
+            if missing:
+                shown = "、".join(map(str, missing[:10])) + ("ほか" if len(missing) > 10 else "")
+                outcome["理由"] = NO_AI_ANSWER.format(count=len(missing), numbers=shown)
+                outcome["AI の答えが無い問い"] = missing
+                return outcome
             if report.get("終了値") not in (0, 1):
                 outcome["理由"] = report.get("理由") or f"流し直しが終了値 {report.get('終了値')} で止まりました"
                 return outcome
@@ -113,7 +245,9 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=run_answer
         if made.get("原本の指紋") != fingerprint:
             outcome["理由"] = "作り直したまとめの図面の指紋が元の図面と一致しません"
             return outcome
-        outcome.update({"状態": DONE, "view_summary": {**made, "版": summary["版"] + 1}})
+        fates, fresh = answer_fates(summary, made, answers, outcome["直せなかった答え"], out, stages)
+        outcome.update({"状態": DONE, "view_summary": {**_annotate(made, answers, fates), "版": summary["版"] + 1},
+                        "答えの行方": fates, "結果": result_summary(summary, made, answers, fates, fresh)})
     except Refused as error:
         outcome["理由"] = error.reason
     except (OSError, ValueError, KeyError) as error:
@@ -124,13 +258,29 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=run_answer
     return outcome
 
 
+def mark_entries(entries, fates, version):
+    """流し直しで使った答えの記録に、行方と版を書き足す。既に受けた記録は変えない。"""
+    marked = []
+    for entry in entries or []:
+        fate = fates.get(entry.get("番号"))
+        if fate and (entry.get("流し直し") or {}).get("結果") != ACCEPTED:
+            entry = {**entry, "流し直し": {**fate, "版": version}}
+        marked.append(entry)
+    return marked
+
+
 def apply_outcome(result, outcome):
-    """結果を task.result に反映した新しい辞書を返す。失敗時は前のまとめを保つ。"""
+    """結果を task.result に反映した新しい辞書を返す。失敗時は前のまとめと答えの記録を保つ。"""
     previous = result.get(KEY) or {}
     state = {"状態": outcome["状態"], "始めた時刻": previous.get("始めた時刻"), "終えた時刻": now_text(),
              "流す段": outcome.get("流す段") or previous.get("流す段"), "理由": outcome["理由"],
              "直せなかった答え": outcome["直せなかった答え"]}
+    for key in ("結果", "AI の答えが無い問い"):
+        if outcome.get(key):
+            state[key] = outcome[key]
     merged = {**result, KEY: state}
     if outcome["状態"] == DONE:
         merged["view_summary"] = outcome["view_summary"]
+        merged["view_answers"] = mark_entries(result.get("view_answers"), outcome.get("答えの行方") or {},
+                                              outcome["view_summary"]["版"])
     return merged

@@ -21,6 +21,8 @@ export type Question = {
     /** 管理者宛ての問い（門の判断など）は「管理」。画面からは答えない。 */
     宛て?: string;
     見せる図: { 頁: number | null; 範囲_紙pt: Box | null; 印: Box[] } | null;
+    // 流し直しで答えが受けられず開いたままの問いに付く（rerun.py）。
+    前の答え?: string; 答えの扱い?: { 結果: string; 理由: string | null };
 };
 export type Summary = {
     版: number; 原本の指紋: string; 作った版: string; 作った時刻: string;
@@ -53,4 +55,24 @@ export const readingV2ViewApi = {
     async saveAnswer(projectId: string, number: string, body: { fingerprint: string; revision: number } & AnswerPayload) {
         return (await api.post<Summary>(`${base(projectId)}/questions/${encodeURIComponent(number)}/answer`, body)).data;
     },
+    async getRerun(projectId: string) {
+        return (await api.get<{ 流し直し: RerunState }>(`${base(projectId)}/rerun`)).data.流し直し;
+    },
+    async startRerun(projectId: string) {
+        return (await api.post<{ 流し直し: RerunState }>(`${base(projectId)}/rerun`)).data.流し直し;
+    },
+};
+
+type AnswerNote = { 番号: string; 答え?: string; 理由: string | null };
+export type RerunState = {
+    状態: '未実行' | '流し直し中' | '済' | '失敗';
+    始めた時刻?: string | null; 終えた時刻?: string | null; 流す段?: string | null; 理由?: string | null;
+    直せなかった答え?: AnswerNote[];
+    'AI の答えが無い問い'?: string[];
+    結果?: {
+        前の版: number; 新しい版: number;
+        閉じた問い: AnswerNote[]; 開いたままの答え: AnswerNote[]; 確認待ちの答え: AnswerNote[]; 確かめられない答え: AnswerNote[];
+        前の一覧に無かった問い: { 件数: number; 番号: string[]; 前の一覧が上限で切れていた: boolean };
+        開いている問い: { 前: number | null; 後: number | null };
+    };
 };

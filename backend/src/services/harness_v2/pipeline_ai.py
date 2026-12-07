@@ -796,6 +796,9 @@ class MockAnswers:
         return {"success": True, "raw_response": json.dumps(answer, ensure_ascii=False), **answer}
 
 
+NO_RECORDED_ANSWER = "同じ資料に対する録った答えが無い"  # 流し直しはこの印で「AI の答えが無い」と止める。
+
+
 class RecordedAnswers:
     def __init__(self, receipts):
         self.answers = {}
@@ -820,4 +823,4 @@ class RecordedAnswers:
                 fingerprints.add(hashlib.sha256(legacy.encode()).hexdigest())
             if saved["表示文の指紋"] in fingerprints:
                 return saved["応答"]
-        return {"success": False, "error_code": "同じ資料に対する録った答えが無い"}
+        return {"success": False, "error_code": NO_RECORDED_ANSWER}

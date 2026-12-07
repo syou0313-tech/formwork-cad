@@ -1,0 +1,280 @@
+"""画面の答え → 流し直し → 新しいまとめ の一巡を、外部の AI を呼ばずに確かめる。
+
+流し直しの任務（run_rerun_task）は、DB と段の実行を偽の物に差し替えて通しで流す。
+AI の答えは保存済みの答え（再生）からだけ取り、無い問いに来たら「AI の答えが無い」で止めて前のまとめを保つ。
+"""
+
+import json
+from contextlib import asynccontextmanager
+from copy import deepcopy
+from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from PIL import Image
+
+from src.db.models import BackgroundTask
+from src.services.harness_v2 import answer_loop, rerun
+from src.services.harness_v2.pipeline_ai import NO_RECORDED_ANSWER, PipelineAI, RecordedAnswers
+from src.services.harness_v2.question_payload import Question
+from src.tasks import reading_v2_pilot_tasks as tasks
+
+PDF = b"%PDF-1.4 rerun"
+FINGERPRINT = sha256(PDF).hexdigest()
+ACCEPT, KEEP, CONFIRM = "Q-S0-p1-scale-aa", "Q-S0-p2-scale-bb", "Q-S0-p3-scale-cc"
+
+
+def _question(number, state="回答済み", stage="S0"):
+    return {"番号": number, "段": stage, "問いの文": "縮尺を教えてください", "理由": "縮尺が読めない",
+            "入力の型": "I1", "候補": [], "状態": state, "答え": None, "見せる図": None, "答えると決まる行": []}
+
+
+def _summary():
+    questions = [_question(ACCEPT), _question(KEEP), _question(CONFIRM)]
+    return {"版": 3, "原本の指紋": FINGERPRINT, "作った版": "old", "作った時刻": "t", "進み": [], "行": [],
+            "問い": questions, "数": {"開いている問い": 0, "多すぎる": None}}
+
+
+def _made():
+    """作り直したまとめ。ACCEPT は閉じて消え、KEEP は開いたまま、CONFIRM は直した内容の確認待ち、新しい問いが 1 つ。"""
+    questions = [_question(KEEP, "開いている"), _question(CONFIRM, "人の確認待ち"),
+                 _question("Q-S1-new-dd", "開いている", "S1")]
+    return {"版": 1, "原本の指紋": FINGERPRINT, "作った版": "new", "作った時刻": "t2", "進み": [], "行": [],
+            "問い": questions, "数": {"開いている問い": 3, "多すぎる": None}}
+
+
+def _entries():
+    return [{"番号": n, "原本の指紋": FINGERPRINT, "版": 3, "入力": {"文字": "100"}} for n in (ACCEPT, KEEP, CONFIRM)]
+
+
+def _write(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+
+
+def _miss_receipts():
+    """再生の記録が空の時、実際の受け口が残す質問の記録（外部へは送らない）。"""
+    def render(page):
+        return Image.new("RGB", (100, 100))
+
+    render.region = lambda page, box, pixels: Image.new("RGB", (pixels, pixels))
+    question = Question("Q12", "Q12-S0-gate", "受付", "全体", shown={"段の名前": "受付"})
+    with PipelineAI(RecordedAnswers([]), render, {1: (100, 100)}) as ai:
+        ai.submit(question).result(timeout=5)
+        return list(ai.receipts.values())
+
+
+def _fake_loop(case, calls):
+    """段を流す代わりに、段の記録とまとめを書く。case で成功・段の失敗・AI の答えが無い を選ぶ。"""
+    def loop(pdf, out, summary, answers, *, base, replay, view_out):
+        calls.append({"replay": replay, "answers": dict(answers), "pdf": pdf.read_bytes()})
+        if case == "ai_missing":
+            _write(out / "S0.json", {"質問の記録": _miss_receipts(), "questions": []})
+            return {"終了値": 3, "流し直す段": "S0", "直せなかった答え": [],
+                    "流した段": [{"段": "S0", "終了値": 1}], "理由": "S0 が終了値 1 で止まりました"}
+        if case == "stage_failed":
+            return {"終了値": 3, "流し直す段": "S0", "直せなかった答え": [],
+                    "流した段": [{"段": "S0", "終了値": 2}], "理由": "S0 が終了値 2 で止まりました"}
+        _write(out / "S0.json", {"質問の記録": [], "答えで閉じた問い": [ACCEPT],
+                                 "questions": [{**_question(ACCEPT), "状態": "閉じた"}]})
+        view_out.mkdir(parents=True, exist_ok=True)
+        _write(view_out / answer_loop.VIEW_FILE, _made())
+        return {"終了値": 0, "流し直す段": "S0", "直せなかった答え": [], "流した段": [{"段": "S0", "終了値": 0}]}
+    return loop
+
+
+@pytest.fixture
+def source(tmp_path):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "replay").mkdir()
+    return {"通しの出力先": str(tmp_path / "out"), "再生元": str(tmp_path / "replay"), "今までの人の答え": None}
+
+
+# ---- 外部の AI を呼ばない ----------------------------------------------------------
+
+def test_an_empty_replay_records_the_missing_answer_and_the_rerun_finds_it(tmp_path):
+    receipts = _miss_receipts()
+    replies = [a.get("応答") for r in receipts for a in r["試行"]]
+    assert replies and all(r == {"success": False, "error_code": NO_RECORDED_ANSWER} for r in replies)
+    _write(tmp_path / "S0.json", {"質問の記録": receipts})
+    assert rerun.replay_misses(tmp_path, ["S0", "S1"]) == ["Q12-S0-gate"]
+
+
+def test_every_stage_command_replays_and_none_goes_live(tmp_path, source, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    commands = []
+
+    def build_view(out, view_out):
+        _write(Path(view_out) / answer_loop.VIEW_FILE, _made())
+        return 0
+
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, source, PDF, FINGERPRINT,
+                            run_command=lambda c: commands.append(c) or 0, build_view=build_view, heavy_lock=None,
+                            through="S2")
+    assert outcome["状態"] == rerun.DONE
+    assert [c[c.index("--stage") + 1] for c in commands] == ["S0", "S1", "S2"]
+    assert all(c[c.index("--replay") + 1] == source["再生元"] and "--live" not in c for c in commands)
+
+
+def test_without_a_replay_source_nothing_runs(source):
+    calls = []
+    result = {"view_answers": _entries(), rerun.SOURCE_KEY: {**source, "再生元": None}}
+    with pytest.raises(rerun.Refused) as refused:
+        rerun.prepare(result, _summary())
+    assert refused.value.status == 409 and refused.value.reason == rerun.NO_REPLAY
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, {**source, "再生元": None}, PDF, FINGERPRINT,
+                            loop=_fake_loop("success", calls))
+    assert outcome["状態"] == rerun.FAILED and outcome["理由"] == rerun.NO_REPLAY and calls == []
+
+
+@pytest.mark.parametrize("code", [0, 3])
+def test_missing_ai_answer_stops_with_that_reason_even_if_the_stage_exit_hides_it(source, code):
+    def loop(pdf, out, summary, answers, **kw):
+        _write(Path(out) / "S1.json", {"質問の記録": _miss_receipts()})
+        Path(kw["view_out"]).mkdir(parents=True, exist_ok=True)
+        _write(Path(kw["view_out"]) / answer_loop.VIEW_FILE, _made())
+        return {"終了値": code, "流し直す段": "S1", "直せなかった答え": [],
+                "流した段": [{"段": "S1", "終了値": 0}]}
+
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, source, PDF, FINGERPRINT, loop=loop)
+    assert outcome["状態"] == rerun.FAILED and outcome["view_summary"] is None
+    assert "AI の答えが無い" in outcome["理由"] and "Q12-S0-gate" in outcome["理由"]
+    assert outcome["AI の答えが無い問い"] == ["Q12-S0-gate"]
+
+
+# ---- 成功した時の開閉・版・答えの行方 ----------------------------------------------------
+
+def test_success_closes_accepted_keeps_rejected_open_with_reason_and_lists_new_questions(source):
+    before = _summary()
+    calls = []
+    outcome = rerun.execute(before, {ACCEPT: "100", KEEP: "200", CONFIRM: "50"}, source, PDF, FINGERPRINT,
+                            loop=_fake_loop("success", calls))
+    assert calls[0]["replay"] == source["再生元"]
+    assert outcome["状態"] == rerun.DONE
+    fates = outcome["答えの行方"]
+    assert fates[ACCEPT]["結果"] == rerun.ACCEPTED
+    assert fates[KEEP] == {"結果": rerun.NOT_ACCEPTED, "理由": "流し直しで通しが答えを受けず、問いは開いたままです"}
+    assert fates[CONFIRM]["結果"] == rerun.WAITING and "人の確認待ち" in fates[CONFIRM]["理由"]
+    made = outcome["view_summary"]
+    assert made["版"] == before["版"] + 1 and made["数"]["開いている問い"] == 3
+    kept = {q["番号"]: q for q in made["問い"]}
+    assert kept[KEEP]["状態"] == "開いている" and kept[KEEP]["前の答え"] == "200"
+    assert kept[KEEP]["答えの扱い"]["結果"] == rerun.NOT_ACCEPTED
+    assert "答えの扱い" not in kept["Q-S1-new-dd"]
+    summary = outcome["結果"]
+    assert [q["番号"] for q in summary["閉じた問い"]] == [ACCEPT]
+    assert [q["番号"] for q in summary["開いたままの答え"]] == [KEEP]
+    assert [q["番号"] for q in summary["確認待ちの答え"]] == [CONFIRM]
+    assert summary["前の一覧に無かった問い"]["番号"] == ["Q-S1-new-dd"]
+    assert summary["開いている問い"] == {"前": 0, "後": 3}
+    assert (summary["前の版"], summary["新しい版"]) == (3, 4)
+
+
+def test_rejected_conversion_and_unverifiable_closure_are_not_reported_as_closed(source):
+    def loop(pdf, out, summary, answers, *, view_out, **kw):
+        view_out.mkdir(parents=True, exist_ok=True)
+        _write(view_out / answer_loop.VIEW_FILE, {**_made(), "問い": []})
+        return {"終了値": 1, "流し直す段": "S0", "流した段": [{"段": "S0", "終了値": 0}],
+                "直せなかった答え": [{"番号": KEEP, "理由": "同じ番号の既存の答えと内容が異なります"}]}
+
+    outcome = rerun.execute(_summary(), {ACCEPT: "100", KEEP: "200"}, source, PDF, FINGERPRINT, loop=loop)
+    assert outcome["状態"] == rerun.DONE
+    assert outcome["答えの行方"][KEEP]["結果"] == rerun.NOT_ACCEPTED
+    assert "既存の答えと内容が異なります" in outcome["答えの行方"][KEEP]["理由"]
+    # 段の記録が無く、閉じたと確かめられない答えは「受けた」にしない（次の流し直しで送り直す）。
+    assert outcome["答えの行方"][ACCEPT]["結果"] == rerun.UNKNOWN
+
+
+def test_accepted_answers_are_not_sent_again_but_other_answers_are():
+    fates = {ACCEPT: {"結果": rerun.ACCEPTED, "理由": None},
+             KEEP: {"結果": rerun.NOT_ACCEPTED, "理由": "r"}}
+    marked = rerun.mark_entries(_entries(), fates, 4)
+    assert marked[0]["流し直し"] == {"結果": rerun.ACCEPTED, "理由": None, "版": 4}
+    assert "流し直し" not in marked[2]
+    assert rerun.answers_from_entries(marked) == {KEEP: "100", CONFIRM: "100"}
+    # 受けた記録は、後の流し直しで行方を書き換えない。
+    again = rerun.mark_entries(marked, {ACCEPT: {"結果": rerun.UNKNOWN, "理由": "x"}}, 5)
+    assert again[0]["流し直し"]["版"] == 4
+
+
+# ---- 任務（背景の処理）を通しで ------------------------------------------------------
+
+class FakeDB:
+    def __init__(self, task, project):
+        self.task, self.project = task, project
+        self.commits = 0
+
+    async def get(self, model, ident):
+        return self.task if model is BackgroundTask else self.project
+
+    async def scalars(self, statement):
+        return SimpleNamespace(one=lambda: self.task)
+
+    async def rollback(self):
+        pass
+
+    async def commit(self):
+        self.commits += 1
+
+
+@pytest.fixture
+def worker(monkeypatch, source):
+    org = uuid4()
+    task = SimpleNamespace(id=uuid4(), organization_id=org, result={
+        "pilot": {"drawing_id": str(uuid4()), "sha256": FINGERPRINT}, "view_summary": _summary(),
+        "view_answers": _entries(), rerun.SOURCE_KEY: source,
+        rerun.KEY: {"状態": rerun.RUNNING, "始めた時刻": rerun.now_text(), "流す段": "S0"}})
+    db = FakeDB(task, SimpleNamespace(organization_id=org))
+
+    @asynccontextmanager
+    async def session():
+        yield db
+
+    monkeypatch.setattr(tasks, "create_async_engine", lambda *a, **k: SimpleNamespace(dispose=AsyncMock()))
+    monkeypatch.setattr(tasks, "async_sessionmaker", lambda *a, **k: session)
+    monkeypatch.setattr(tasks.ui_pilot, "enabled", lambda project: True)
+    monkeypatch.setattr(tasks.DrawingService, "get_for_project", AsyncMock(return_value=SimpleNamespace()))
+    monkeypatch.setattr(tasks.DrawingService, "validated_content", AsyncMock(return_value=(PDF, None)))
+    calls = []
+
+    def run(case):
+        monkeypatch.setattr(answer_loop, "run_answer_loop", _fake_loop(case, calls))
+        before = deepcopy(task.result)
+        tasks.run_rerun_task(str(task.id), str(uuid4()))
+        return before, task.result
+
+    return SimpleNamespace(run=run, calls=calls, db=db, task=task)
+
+
+def test_task_success_replaces_the_summary_and_the_next_round_skips_accepted_answers(worker):
+    before, after = worker.run("success")
+    state = after[rerun.KEY]
+    assert state["状態"] == rerun.DONE and state["終えた時刻"] and state["理由"] is None
+    assert after["view_summary"]["版"] == 4 and after["view_summary"]["作った版"] == "new"
+    assert [q["番号"] for q in state["結果"]["閉じた問い"]] == [ACCEPT]
+    assert worker.calls[0]["pdf"] == PDF and worker.db.commits == 1
+    # 次の流し直しでは、受けた答えは送らず、開いたままの答えだけを送る（新しいまとめで変換できる）。
+    answers, converted, _ = rerun.prepare(after, after["view_summary"])
+    assert set(answers) == {KEEP, CONFIRM} and converted["直せなかった答え"] == []
+
+
+@pytest.mark.parametrize("case", ["stage_failed", "ai_missing"])
+def test_task_failure_keeps_the_previous_summary_and_answers(worker, case):
+    before, after = worker.run(case)
+    assert after["view_summary"] == before["view_summary"]
+    assert after["view_answers"] == before["view_answers"]
+    state = after[rerun.KEY]
+    assert state["状態"] == rerun.FAILED and state["終えた時刻"]
+    if case == "ai_missing":
+        assert "AI の答えが無い" in state["理由"] and state["AI の答えが無い問い"] == ["Q12-S0-gate"]
+    else:
+        assert state["理由"] == "S0 が終了値 2 で止まりました"
+
+
+def test_task_without_replay_source_fails_before_running_anything(worker):
+    worker.task.result[rerun.SOURCE_KEY] = {**worker.task.result[rerun.SOURCE_KEY], "再生元": None}
+    before, after = worker.run("success")
+    assert worker.calls == [] and after["view_summary"] == before["view_summary"]
+    assert after[rerun.KEY]["状態"] == rerun.FAILED and after[rerun.KEY]["理由"] == rerun.NO_REPLAY

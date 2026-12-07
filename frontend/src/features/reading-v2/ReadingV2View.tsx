@@ -6,6 +6,7 @@ import { apiErrorStatus } from '@/services/api';
 import { readingV2ViewApi, type AnswerPayload, type Summary, type ResultRow } from './readingV2ViewApi';
 import { QuestionDetails } from './QuestionDetails';
 import { groupQuestions, QuestionList, stageLabel } from './QuestionList';
+import { RerunPanel } from './RerunPanel';
 import { RowDetails, rowLocation } from './RowDetails';
 import styles from './ReadingV2View.module.css';
 
@@ -105,6 +106,7 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
     const [busy, setBusy] = useState(false);
     const [stale, setStale] = useState(false);
     const [reload, setReload] = useState(0);
+    const [rerunning, setRerunning] = useState(false);
     useEffect(() => {
         let active = true;
         readingV2ViewApi.getSummary(projectId).then(value => {
@@ -147,6 +149,7 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
         {error && <p role="alert">{error} <button onClick={() => { setSummary(null); setError(''); setReload(n => n + 1); }}>読み直す</button></p>}
         {!summary && !error && <p role="status">表示用のまとめを読み込み中</p>}
         {summary && <>
+            <RerunPanel projectId={projectId} onDone={() => setReload(n => n + 1)} onRunning={setRerunning} />
             <Progress summary={summary} />
             <nav aria-label="表示の切り替え">
                 <button aria-pressed={isResults} onClick={() => setSelection({ kind: 'rows' })}>結果の行（{rows.length}）</button>
@@ -175,7 +178,7 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
                         projectId={projectId} kind={selection.kind} id={selected.番号} summary={summary} />}
                     <div className={styles.details}>{isResults
                         ? <RowDetails row={row} questions={questions} onQuestion={id => setSelection({ kind: 'questions', id })} />
-                        : <QuestionDetails key={JSON.stringify([question.番号, summary.版])} question={question} onSave={save} busy={busy || stale} />}
+                        : <QuestionDetails key={JSON.stringify([question.番号, summary.版])} question={question} onSave={save} busy={busy || stale || rerunning} />}
                     </div>
                 </> : <p>{!isResults ? '質問はありません' : !rows.length ? '結果の行はありません'
                     : filteredRows.length ? '一覧から行を選んでください' : '条件に合う行はありません'}</p>}

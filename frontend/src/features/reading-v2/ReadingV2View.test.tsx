@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
     getSummary: vi.fn(),
     getCrop: vi.fn(),
     saveAnswer: vi.fn(),
+    getRerun: vi.fn(),
+    startRerun: vi.fn(),
 }));
 vi.mock('./readingV2ViewApi', () => ({ readingV2ViewApi: api }));
 
@@ -21,6 +23,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     api.getSummary.mockResolvedValue(structuredClone(sample));
     api.getCrop.mockResolvedValue(new Blob(['画面試験の切り出し'], { type: 'image/png' }));
+    api.getRerun.mockResolvedValue({ 状態: '未実行' });
     vi.stubGlobal('URL', class extends URL {
         static createObjectURL = () => 'blob:view-crop';
         static revokeObjectURL = vi.fn();
