@@ -1,0 +1,42 @@
+# 隔離の E2E 用（fwe2e）。このパソコンの formwork-local と名前・ポート・DB・図面の置き場を共有しない。
+services:
+  db:
+    container_name: formwork-e2e-db
+    restart: "no"
+    ports: !override []
+  redis:
+    container_name: formwork-e2e-redis
+    restart: "no"
+    ports: !override []
+  backend:
+    image: formwork-local-backend:latest
+    container_name: formwork-e2e-backend
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:8821:8000"
+    volumes: !override
+      - ${E2E_WORKTREE}/backend:/app
+    environment:
+      - CORS_ORIGINS=http://127.0.0.1:3821,http://localhost:3821
+      - RATE_LIMIT_TRUSTED_PROXY_HOST=
+      - ANTHROPIC_API_KEY=
+      - GEMINI_API_KEY=
+      - OPENAI_API_KEY=
+  celery-worker:
+    image: formwork-local-celery-worker:latest
+    container_name: formwork-e2e-celery
+    restart: "no"
+    volumes: !override
+      - ${E2E_WORKTREE}/backend:/app
+    environment:
+      - ANTHROPIC_API_KEY=
+      - GEMINI_API_KEY=
+      - OPENAI_API_KEY=
+  frontend:
+    image: formwork-local-frontend:latest
+    container_name: formwork-e2e-frontend
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:3821:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://127.0.0.1:8821

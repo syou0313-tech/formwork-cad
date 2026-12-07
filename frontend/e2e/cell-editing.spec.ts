@@ -113,6 +113,10 @@ const watch = (page: Page): Monitor => {
         const method = r.method();
         const url = r.url();
         if (!url.includes('/api/') || method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
+        // 案内のチャットの「使えるか」の確かめ（2026-12-04）は会話が空の POST で、何も保存せず AI も呼ばない。
+        // 書込として数えない。会話が 1 件でもあれば書込として数える
+        if (method === 'POST' && /\/api\/support\/chat$/.test(url)
+            && ((r.postDataJSON() as Json | null)?.messages as unknown[] | undefined)?.length === 0) return;
         const single = /\/api\/members\/([^/?]+)/.exec(url);
         const batch = /\/api\/floors\/[^/]+\/members\/batch/.test(url);
         if (method === 'PUT' && single) {
@@ -1245,16 +1249,17 @@ test.describe('孤立した柱の正確さと面積の表示', () => {
             const areaCell = page.locator('[data-area-tone]').first();
             await expect(areaCell).toHaveText('11.20');
             await expect(areaCell).toHaveAttribute('data-area-tone', 'normal');
-            await expect(page.getByText('変更前の値')).toHaveCount(0);
+            await expect(page.locator('span[title]').getByText('要再計算', { exact: true })).toHaveCount(0);
 
-            // 寸法を変えると、積算まで面積は変更前の値として薄く出る
+            // 寸法を変えると、積算まで面積は変更前の値として薄く出て、見出しに「要再計算」が付く（2026-11-15 から）
             await cell(page, 'K1', 'height').click();
             await page.keyboard.type('4', { delay: 60 });
             await page.keyboard.press('Enter');
             await expect(areaCell).toHaveAttribute('data-area-tone', 'stale', { timeout: 15000 });
             await expect(areaCell).toHaveText('11.20');
-            await expect(areaCell).toHaveAttribute('title', '変更前の保存値です。積算を実行すると更新されます');
-            await expect(page.getByText('変更前の値')).toHaveCount(1);
+            // 文言は製品の用語（TERMS.staleDescription・2026-11-15 に途中失敗の説明へ揃えた）
+            await expect(areaCell).toHaveAttribute('title', /^現在の入力・設定での計算が完了していません。/);
+            await expect(page.locator('span[title]').getByText('要再計算', { exact: true })).toHaveCount(1);
             // 2.5 秒の再取得の後も裏で数字が変わらない
             await sleep(3500);
             await expect(areaCell).toHaveText('11.20');
