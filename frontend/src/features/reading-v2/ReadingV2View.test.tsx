@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadingV2View } from './ReadingV2View';
 import sample from './表示用のまとめ-見本.json';
@@ -112,9 +113,41 @@ describe('表示用のまとめから数量の根拠と問いを確かめる', (
         await userEvent.click(screen.getByRole('button', { name: /保存/ }));
 
         await waitFor(() => expect(api.saveAnswer).toHaveBeenCalledExactlyOnceWith(
-            projectId, question.番号, { fingerprint, revision, answer },
+            projectId, question.番号,
+            { fingerprint, revision, fields: { 選んだ: 'どれでもない（入力する）', 文字: answer } },
         ));
     });
+});
+
+function refusal(detail: string) {
+    return new AxiosError('Unprocessable Entity', 'ERR_BAD_REQUEST', undefined, undefined,
+        { status: 422, data: { detail }, statusText: '', headers: {}, config: {} } as never);
+}
+
+it('審査の問いは「直す／このままでよい」と理由を保存し、受けない理由は問いを開いたまま示す', async () => {
+    const review = { ...question, 番号: 'Q-S4-review', 段: 'S4', 問いの文: '審査の指摘を確かめてください',
+        入力の型: 'I6', 候補: ['直す', 'このままでよい'] };
+    api.getSummary.mockResolvedValue({ ...sample, 問い: [review] });
+    api.saveAnswer.mockRejectedValueOnce(refusal('直す時は訂正した答えの入力が必要です'));
+    render(<ReadingV2View projectId={projectId} initialView="questions" />);
+    await userEvent.click(await screen.findByRole('button', { name: '直す' }));
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /理由/ }), '梁のせいが図と違う');
+    await userEvent.click(save);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('直す時は訂正した答えの入力が必要です');
+    expect(api.saveAnswer).toHaveBeenCalledWith(projectId, 'Q-S4-review',
+        { fingerprint, revision, fields: { 選んだ: '直す', 理由: '梁のせいが図と違う' } });
+    expect(screen.getByRole('textbox', { name: /理由/ })).toHaveValue('梁のせいが図と違う');
+    expect(screen.queryByRole('button', { name: '読み直す' })).toBeNull();
+
+    api.saveAnswer.mockResolvedValueOnce({ ...sample, 版: revision + 1,
+        問い: [{ ...review, 状態: '回答済み', 答え: { 選んだ: 'このままでよい', 理由: '梁のせいが図と違う' } }] });
+    await userEvent.click(screen.getByRole('button', { name: 'このままでよい' }));
+    await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+    expect(await screen.findByText('選んだ: このままでよい')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('上流の問いから並べ、未接続の入力には回答欄を出さない', async () => {

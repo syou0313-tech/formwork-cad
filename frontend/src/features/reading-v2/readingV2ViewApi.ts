@@ -35,6 +35,10 @@ export type Summary = {
     };
 };
 
+/** 一欄の文字（I1・I3 の候補）か、型ごとの欄（I6 の選んだ・理由、I3 の自由記入の選んだ・文字）。 */
+export type AnswerFields = { 選んだ?: string; 理由?: string; 文字?: string };
+export type AnswerPayload = { answer: string; fields?: never } | { fields: AnswerFields; answer?: never };
+
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/reading-v2-view`;
 export const readingV2ViewApi = {
     async getSummary(projectId: string) {
@@ -44,7 +48,7 @@ export const readingV2ViewApi = {
         const url = `${base(projectId)}/${kind}/${encodeURIComponent(number)}/crop`;
         return (await api.get<Blob>(url, { params: { fingerprint, revision }, responseType: 'blob' })).data;
     },
-    async saveAnswer(projectId: string, number: string, body: { fingerprint: string; revision: number; answer: string }) {
+    async saveAnswer(projectId: string, number: string, body: { fingerprint: string; revision: number } & AnswerPayload) {
         return (await api.post<Summary>(`${base(projectId)}/questions/${encodeURIComponent(number)}/answer`, body)).data;
     },
 };

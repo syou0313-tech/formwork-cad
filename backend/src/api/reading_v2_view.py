@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from PIL import ImageDraw
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,11 +28,32 @@ router = APIRouter(prefix="/projects/{project_id}/reading-v2-view")
 FREE_CHOICES = {"どれでもない", "どれでもない（入力する）"}
 
 
+_Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class AnswerFields(BaseModel):
+    """入力の型ごとの欄。I6 は選んだ（直す／このままでよい）と理由、I3 の自由記入は選んだと文字（図面の原文）。"""
+    model_config = ConfigDict(extra="forbid")
+    選んだ: _Text | None = None
+    理由: _Text | None = None
+    文字: _Text | None = None
+
+
 class Answer(BaseModel):
+    """answer（一欄の文字）か fields（型ごとの欄）のどちらか一方。"""
     model_config = ConfigDict(extra="forbid")
     fingerprint: str
     revision: int = Field(ge=1)
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
+    fields: AnswerFields | None = None
+
+    @model_validator(mode="after")
+    def _one_of(self):
+        if (self.answer is None) == (self.fields is None):
+            raise ValueError("answer か fields のどちらか一方を指定してください")
+        if self.fields is not None and not any(self.fields.model_dump(exclude_none=True).values()):
+            raise ValueError("答えの欄がすべて空です")
+        return self
 
 
 async def _current(db, project_id, org_id, *, write=False):
@@ -141,6 +162,22 @@ async def get_crop(project_id: UUID, kind: Literal["rows", "questions"], number:
     return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
 
+def _given(question, body):
+    """画面の答えを、保存する「入力」の欄にする。fields はそのまま、一欄の文字は型に合わせて欄に置く。"""
+    if body.fields is not None:
+        return {key: value for key, value in body.fields.model_dump(exclude_none=True).items() if value}
+    if question.get("入力の型") != "I3":
+        return {"文字": body.answer}
+    choices = question.get("候補") or []
+    if body.answer in FREE_CHOICES:
+        raise HTTPException(422, "候補を選ぶか、自由記入の内容を入力してください")
+    if body.answer in choices:
+        return {"選んだ": body.answer}
+    free = [c for c in choices if isinstance(c, str) and c in FREE_CHOICES]
+    # 以前の画面は自由記入の文だけを送る。候補に無い文は「どれでもない」と原文の組として変換に渡す。
+    return {"選んだ": free[0], "文字": body.answer} if free else {"選んだ": body.answer}
+
+
 @router.post("/questions/{number}/answer")
 async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id), user: User = Depends(require_member_role)):
@@ -151,31 +188,27 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
         raise HTTPException(409, "この問いは回答待ちではありません")
     if rerun.is_running(task.result):
         raise HTTPException(409, "流し直し中は答えを保存できません。終わってからお試しください")
-    kind = question["入力の型"]
-    if kind == "I1":
-        # 画面で打った文字をそのまま残す。通しの答えに直せない形は、保存せず理由を返す。
-        converted = convert_view_answers(summary, {number: body.answer})
-        if converted["直せなかった答え"]:
-            raise HTTPException(422, converted["直せなかった答え"][0]["理由"])
-        given = {"文字": body.answer}
-    elif kind != "I3":
-        raise HTTPException(422, "この入力の型は未接続です")
-    else:
-        choices = question["候補"]
-        free_input = any(isinstance(c, str) and c in FREE_CHOICES for c in choices)
-        if body.answer in FREE_CHOICES or (body.answer not in choices and not free_input):
-            raise HTTPException(422, "候補を選ぶか、自由記入の内容を入力してください")
-        given = ({"選んだ": body.answer} if body.answer in choices
-                 else {"選んだ": "どれでもない", "文字": body.answer})
+    given = _given(question, body)
+    # 一欄の文字（I1 など）は文字列のまま、欄で受けた答えは欄の辞書のまま変換する。流し直しも同じ形で渡す。
+    single = body.answer is not None and given == {"文字": body.answer}
+    raw = body.answer if single else given
+    # 保存する入力と通しへ渡す答えを同じ変換で作る。直せない形は保存せず、理由を返して問いを開いたままにする。
+    try:
+        converted = convert_view_answers(summary, {number: raw})
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    if converted["直せなかった答え"]:
+        raise HTTPException(422, converted["直せなかった答え"][0]["理由"])
     await _drawing_bytes(db, project_id, pilot)
-    answered = {**question, "状態": "回答済み", "答え": body.answer}
+    shown = body.answer if body.answer is not None else given
+    answered = {**question, "状態": "回答済み", "答え": shown}
     questions = [answered if q is question else q for q in summary["問い"]]
     updated = {**summary, "版": body.revision + 1, "問い": questions,
                "数": {**summary["数"], "開いている問い": sum(q["状態"] in OPEN_QUESTION_STATES for q in questions)}}
     # 再計算の入力用。人の答えをどの原本・版のどの問いで得たかを保持する。
     entry = {"番号": number, "原本の指紋": body.fingerprint, "版": body.revision,
              "答えた人": str(user.id), "時刻": datetime.now(timezone.utc).isoformat(),
-             "入力": given}
+             "入力": given, "入力の形": "一欄" if single else "欄", "通しの答え": converted["答え"][number]}
     task.result = {**task.result, "view_summary": updated, "view_answers": [*task.result.get("view_answers", []), entry]}
     await db.commit()
     return updated

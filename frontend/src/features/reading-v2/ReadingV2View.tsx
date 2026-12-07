@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatApiError } from '@/constants/errorMessages';
 import { apiErrorStatus } from '@/services/api';
-import { readingV2ViewApi, type Summary, type ResultRow } from './readingV2ViewApi';
+import { readingV2ViewApi, type AnswerPayload, type Summary, type ResultRow } from './readingV2ViewApi';
 import { QuestionDetails } from './QuestionDetails';
 import { groupQuestions, QuestionList, stageLabel } from './QuestionList';
 import { RowDetails, rowLocation } from './RowDetails';
@@ -127,15 +127,20 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
     const isResults = selection.kind === 'rows';
     const selected = isResults ? row : question;
     const missingQuestionPlace = !isResults && (question?.見せる図?.頁 == null || question?.見せる図?.範囲_紙pt == null);
-    const save = async (answer: string) => {
+    const save = async (payload: AnswerPayload): Promise<string | null> => {
+        if (!summary || !question) return null;
         setBusy(true);
         setError('');
         try {
             setSummary(await readingV2ViewApi.saveAnswer(projectId, question.番号,
-                { fingerprint: summary.原本の指紋, revision: summary.版, answer }));
+                { fingerprint: summary.原本の指紋, revision: summary.版, ...payload }));
+            return null;
         } catch (e) {
+            // 通しが受けない形（422）は、理由を問いの欄に出して問いを開いたままにする。
+            if (apiErrorStatus(e) === 422) return formatApiError(e, '回答を保存できませんでした');
             setStale(apiErrorStatus(e) === 409);
             setError(formatApiError(e, '回答を保存できませんでした'));
+            return null;
         } finally { setBusy(false); }
     };
     return <section aria-label="読み取りの結果と質問" className={styles.view}>

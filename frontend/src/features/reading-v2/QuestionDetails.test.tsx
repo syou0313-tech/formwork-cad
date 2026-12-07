@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { QuestionDetails } from './QuestionDetails';
 import type { Question } from './readingV2ViewApi';
@@ -35,5 +36,39 @@ it.each(['I2', 'I3'])('未接続の候補を項目名・値とともに残す（
     expect(screen.getByText('枝 / 1 / 印: 丸')).toBeVisible();
     expect(screen.getByText('自由記入')).toBeVisible();
     expect(document.body).not.toHaveTextContent(/[{}\[\]]/);
+    expect(screen.queryByRole('button', { name: /保存/ })).toBeNull();
+});
+
+it('審査の問いは選択と理由がそろうまで保存しない', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I6', 候補: ['直す', 'このままでよい'] }}
+        busy={false} onSave={onSave} />);
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    await userEvent.type(screen.getByRole('textbox', { name: /理由/ }), '記録と図が合う');
+    expect(save).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'このままでよい' }));
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: { 選んだ: 'このままでよい', 理由: '記録と図が合う' } });
+});
+
+it('自由記入は図面の原文を欄で送り、受けない理由を出して入力を残す', async () => {
+    const onSave = vi.fn().mockResolvedValue('断面の寸法を、図面にある幅×せいまたは厚さの文字で入力してください');
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I3', 候補: ['G1', 'どれでもない（入力する）'] }}
+        busy={false} onSave={onSave} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'どれでもない（入力する）' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /図面の原文/ }), '矩形');
+    await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: { 選んだ: 'どれでもない（入力する）', 文字: '矩形' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('幅×せい');
+    expect(screen.getByRole('textbox', { name: /図面の原文/ })).toHaveValue('矩形');
+    await userEvent.click(screen.getByRole('button', { name: 'G1' }));
+    await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+    expect(onSave).toHaveBeenLastCalledWith({ answer: 'G1' });
+});
+
+it('審査の候補が「直す／このままでよい」以外なら回答欄を出さない', () => {
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I6', 候補: ['直す', '保留'] }} busy={false} onSave={vi.fn()} />);
+    expect(screen.getByText(/この入力の型は未接続です（I6）/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /保存/ })).toBeNull();
 });

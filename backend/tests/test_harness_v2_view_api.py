@@ -43,7 +43,7 @@ async def api(monkeypatch):
             "決まらない理由": ["断面が決まらない"], "先に答える問い": ["Q1"],
         }],
         "問い": [{
-            "番号": "Q1", "段": "S3", "問いの文": "断面を教えてください", "理由": "断面が決まらない",
+            "番号": "Q1", "段": "S3", "問いの文": "この符号の断面を教えてください", "理由": "断面が決まらない",
             "入力の型": "I3", "候補": ["どれでもない（入力する）"],
             "見せる図": {"頁": 2, "範囲_紙pt": [80, 80, 180, 160], "印": [mark]},
             "答えると決まる行": ["R1"], "状態": "開いている", "答え": None,
@@ -108,7 +108,7 @@ async def test_crops_contain_original_drawing_and_mark(api, path):
 
 @pytest.mark.asyncio
 async def test_save_then_reopen_and_reject_stale_replay(api):
-    payload = {**api.stamp, "answer": "幅 400 mm、せい 650 mm"}
+    payload = {**api.stamp, "answer": "400×650"}
     response = await api.client.post(api.base + "/questions/Q1/answer", json=payload)
     assert response.status_code == 200
     updated = response.json()
@@ -188,16 +188,16 @@ async def test_invalid_answers_preserve_record(api, field, value):
 async def test_open_count_includes_confirmation_and_correction_waits(api):
     summary = api.task.result["view_summary"]
     question = summary["問い"][0]
-    question.update({"状態": "直す待ち", "候補": ["断面 A", "断面 B"]})
+    question.update({"状態": "直す待ち", "段": "S5", "問いの文": "この四角は何ですか", "候補": ["柱", "杭"]})
     summary["問い"].append({**question, "番号": "Q2", "状態": "人の確認待ち"})
     summary["数"]["開いている問い"] = 2
     url = api.base + "/questions/Q1/answer"
-    assert (await api.client.post(url, json={**api.stamp, "answer": "断面 C"})).status_code == 422
-    result = await api.client.post(url, json={**api.stamp, "answer": "断面 B"})
+    assert (await api.client.post(url, json={**api.stamp, "answer": "壁"})).status_code == 422
+    result = await api.client.post(url, json={**api.stamp, "answer": "杭"})
     assert result.status_code == 200
     assert result.json()["数"]["開いている問い"] == 1
     receipt, = api.task.result["view_answers"]
-    assert receipt["入力"] == {"選んだ": "断面 B"}
+    assert receipt["入力"] == {"選んだ": "杭"} and receipt["通しの答え"] == {"選んだ": "杭"}
     assert receipt["版"] == api.stamp["revision"]
     assert receipt["原本の指紋"] == api.stamp["fingerprint"]
 
@@ -418,3 +418,130 @@ async def test_failure_keeps_the_previous_summary_and_records_the_reason(started
     assert (await api.client.get(api.base)).json() == before
     state = (await api.client.get(api.base + "/rerun")).json()["流し直し"]
     assert state["状態"] == "失敗" and state["理由"] == outcome["理由"]
+
+
+# ---- 型ごとの欄（I6 の審査・I3 の自由記入） ---------------------------------------
+
+REVIEW_SHAPE = {"選んだ": ["直す", "このままでよい"], "理由": "空は受けない"}
+
+
+def _add_question(api, number, **fields):
+    summary = api.task.result["view_summary"]
+    summary["問い"].append({**summary["問い"][0], "番号": number, "状態": "開いている", **fields})
+    summary["数"]["開いている問い"] = len(summary["問い"])
+    api.original = deepcopy(summary)
+    return api.base + f"/questions/{number}/answer"
+
+
+def _review(api, number="Q-S4-review", **fields):
+    return _add_question(api, number, **{"段": "S4", "問いの文": "審査の指摘を確かめてください", "入力の型": "I6",
+                                         "候補": ["直す", "このままでよい"], "受ける形": REVIEW_SHAPE, **fields})
+
+
+def _not_saved(api):
+    assert "view_answers" not in api.task.result and api.task.result["view_summary"] == api.original
+    api.db.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize("chosen", ["このままでよい", "直す"])
+@pytest.mark.asyncio
+async def test_review_choice_and_reason_are_saved_as_the_pipeline_answer(api, chosen):
+    url = _review(api)
+    fields = {"選んだ": chosen, "理由": " 図面の寸法と記録が合う "}
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["版"] == 2 and body["問い"][1]["状態"] == "回答済み"
+    assert body["問い"][1]["答え"] == {"選んだ": chosen, "理由": "図面の寸法と記録が合う"}
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == {"選んだ": chosen, "理由": "図面の寸法と記録が合う"}
+    assert entry["通しの答え"] == entry["入力"]
+    # 流し直しは保存した入力を同じ変換に通す。保存した答えと通しへ渡す答えは食い違わない。
+    answers = rerun.answers_from_entries(api.task.result["view_answers"])
+    assert answers == {"Q-S4-review": entry["入力"]}
+    from src.services.harness_v2.view_answers import convert_view_answers
+    assert convert_view_answers(body, answers)["答え"] == {"Q-S4-review": entry["通しの答え"]}
+
+
+@pytest.mark.parametrize(("payload", "reason"), [
+    ({"answer": "このままでよい"}, "理由"),
+    ({"fields": {"選んだ": "このままでよい", "理由": "  "}}, "理由"),
+    ({"fields": {"選んだ": "保留", "理由": "わからない"}}, "直す"),
+    ({"fields": {"選んだ": "直す", "理由": "梁せいが違う", "文字": "900"}}, "選択と理由"),
+])
+@pytest.mark.asyncio
+async def test_review_without_choice_or_reason_is_not_saved(api, payload, reason):
+    url = _review(api)
+    response = await api.client.post(url, json={**api.stamp, **payload})
+    assert response.status_code == 422 and reason in response.json()["detail"]
+    _not_saved(api)
+
+
+@pytest.mark.asyncio
+async def test_s10_fix_that_needs_a_corrected_value_stays_open_with_the_reason(api):
+    shape = {**REVIEW_SHAPE, "訂正した答え": {"選んだ": ["柱"]}}
+    url = _review(api, "Q-S10-manage", 段="S10", 問いの文="この答えを反映する箇所を確かめてください",
+                  受ける形=shape)
+    response = await api.client.post(url, json={**api.stamp, "fields": {"選んだ": "直す", "理由": "柱ではない"}})
+    assert response.status_code == 422 and "訂正した答え" in response.json()["detail"]
+    _not_saved(api)
+    keep = await api.client.post(url, json={**api.stamp, "fields": {"選んだ": "このままでよい", "理由": "記録どおり"}})
+    assert keep.status_code == 200
+    assert api.task.result["view_answers"][0]["通しの答え"] == {"選んだ": "このままでよい", "理由": "記録どおり"}
+
+
+@pytest.mark.asyncio
+async def test_free_text_choice_is_converted_before_saving(api):
+    url = _add_question(api, "Q-S4-symbol", 段="S4", 問いの文="この線に付く符号を確かめてください",
+                        候補=["G1", "どれでもない（入力する）"])
+    fields = {"選んだ": "どれでもない（入力する）", "文字": "G2"}
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 200, response.text
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == fields and entry["通しの答え"] == fields
+    assert rerun.answers_from_entries(api.task.result["view_answers"]) == {"Q-S4-symbol": fields}
+
+
+@pytest.mark.asyncio
+async def test_old_free_text_answer_is_saved_with_the_same_conversion(api):
+    response = await api.client.post(api.base + "/questions/Q1/answer", json={**api.stamp, "answer": "400×650"})
+    assert response.status_code == 200
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == {"選んだ": "どれでもない（入力する）", "文字": "400×650"}
+    assert entry["通しの答え"] == {"文字": "400×650"}
+
+
+@pytest.mark.parametrize("fields", [
+    {"選んだ": "どれでもない（入力する）", "文字": "矩形"},  # 断面の寸法として読めない
+    {"文字": "庇"},                                  # 外形の種類は候補の選択だけ
+])
+@pytest.mark.asyncio
+async def test_free_text_that_the_receiver_cannot_take_returns_the_reason(api, fields):
+    if "選んだ" in fields:
+        url = api.base + "/questions/Q1/answer"
+    else:
+        url = _add_question(api, "Q-S6-kind", 段="S6", 問いの文="この外形の種類を確かめてください", 候補=["庇", "バルコニー"])
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 422 and response.json()["detail"]
+    _not_saved(api)
+
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"answer": "400×650", "fields": {"文字": "400×650"}},
+    {"fields": {"選んだ": " ", "文字": ""}},
+    {"fields": {"選んだ": "直す", "訂正": "x"}},
+])
+@pytest.mark.asyncio
+async def test_answer_or_fields_must_be_given_alone(api, payload):
+    response = await api.client.post(api.base + "/questions/Q1/answer", json={**api.stamp, **payload})
+    assert response.status_code == 422
+    _not_saved(api)
+
+
+@pytest.mark.asyncio
+async def test_fields_check_the_drawing_and_version_first(api):
+    url = _review(api)
+    stale = {**api.stamp, "revision": 2, "fields": {"選んだ": "このままでよい", "理由": "合う"}}
+    assert (await api.client.post(url, json=stale)).status_code == 409
+    _not_saved(api)

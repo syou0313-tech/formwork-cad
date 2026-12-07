@@ -1,11 +1,15 @@
-"""表示に保存した一欄の答えを、段が受け取る答えに変える。"""
+"""表示に保存した答え（一欄の文字、または選んだ・理由・文字の欄）を、段が受け取る答えに変える。
+
+API の保存（reading_v2_view.save_answer）、流し直し（rerun）、命令（answers_from_view.py・answer_loop.py）は
+すべてここを通す。保存した「入力」と通しへ渡す答えが食い違わないよう、変換はこの 1 か所で行う。
+"""
 
 import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping
 
-from . import s1_page_roles, s2_levels, s3_stage
+from . import gates, s1_page_roles, s2_levels, s3_stage
 from .pipeline_view import OPEN, STAGES
 
 _ANSWERABLE = OPEN | {"回答済み"}
@@ -20,6 +24,12 @@ _EXTRA_INPUT = {
     ("S8", "この線の対の行き先を確かめてください"): "部材番号、または対象外にする理由が必要です",
     ("S9", "小口と接する辺を確かめてください"): "辺の指定と、部材に接する場合は接する部材の番号が必要です",
     ("S9", "読み直した所の値を確かめてください"): "記録された候補を選ぶ欄か、候補に無い値を入力する欄が必要です",
+}
+VIEW_FIELDS = frozenset({"選んだ", "理由", "文字"})
+# 「どれでもない」を選んで図面の原文を書く答えを受ける問い（README の表: 候補外には `文字`）。
+_FREE_TEXT_QUESTIONS = {
+    ("S4", "この線に付く符号を確かめてください"),
+    ("S5", "この四角は何ですか"),
 }
 _CHOICE_FIELDS = {"選んだ", "文字", "文字が要る候補", "指すが要る候補"}
 _PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
@@ -140,15 +150,108 @@ def _choice_answer(question, text, choices, shape):
     return {"選んだ": text}
 
 
+def _fields(raw):
+    """画面の欄（選んだ・理由・文字）を、空の欄を除いた文字列の辞書にする。"""
+    if set(raw) - VIEW_FIELDS:
+        extra = "、".join(str(key) for key in raw if key not in VIEW_FIELDS)
+        raise ValueError(f"画面の答えの欄は選んだ・理由・文字だけです（{extra}）")
+    fields = {}
+    for key, value in raw.items():
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"{key}の欄は文字列で指定してください")
+        if value.strip():
+            fields[key] = value.strip()
+    if not fields:
+        raise ValueError("答えの欄がすべて空です")
+    return fields
+
+
+def _free_candidate(question, choices, shape):
+    """自由記入（図面の原文）を受ける候補の一覧。"""
+    untitled = question["段"] == "S1" and question["番号"].endswith("-untitled")
+    needs_text = set(shape.get("文字が要る候補") or ())
+    return [c for c in choices if isinstance(c, str) and (
+        c in _PLACEHOLDERS or c in needs_text or (untitled and s1_page_roles.needs(c) == "文字"))]
+
+
+def _choice_fields(question, fields, choices, shape):
+    """I3 の「選んだ」と「文字」。候補の選択だけなら一欄と同じ変換、自由記入は原文を添えて返す。"""
+    if "理由" in fields:
+        raise ValueError("この問いは理由の欄を受けません。候補を選ぶか、図面の原文を入力してください")
+    chosen, text = fields.get("選んだ"), fields.get("文字")
+    label = question.get("問いの文") or question.get("問い")
+    kind = question["段"], label if isinstance(label, str) else None
+    if kind == ("S3", "この符号の断面を教えてください"):
+        if chosen is not None and chosen not in _PLACEHOLDERS:
+            raise ValueError("断面は「どれでもない（入力する）」を選び、図面の原文を入力してください")
+        return _choice_answer(question, text or "", choices, shape)
+    if text is None:
+        if chosen is None:
+            raise ValueError("候補を選んでください")
+        if chosen in _free_candidate(question, choices, shape):
+            raise ValueError(f"「{chosen}」を選んだ時は、図面の原文を入力してください")
+        return _choice_answer(question, chosen, choices, shape)
+    if kind in _EXTRA_INPUT:
+        raise _unsupported(_EXTRA_INPUT[kind])
+    if set(shape) - _CHOICE_FIELDS:
+        extra = "、".join(key for key in shape if key not in _CHOICE_FIELDS)
+        raise _unsupported(f"{extra}の入力が必要です")
+    untitled = question["段"] == "S1" and question["番号"].endswith("-untitled")
+    if kind not in _FREE_TEXT_QUESTIONS and not untitled and "文字" not in shape:
+        raise _unsupported("この問いは候補の選択だけを受けます。図面の原文を受ける欄がありません")
+    free = _free_candidate(question, choices, shape)
+    if chosen is None:
+        if len(free) != 1:
+            raise ValueError("原文を入力する候補を選んでください")
+        chosen = free[0]
+    if chosen not in choices:
+        raise ValueError("選んだ候補が問いの候補にありません。表示された候補を選んでください")
+    if chosen not in free:
+        raise ValueError(f"「{chosen}」は原文の入力を受けません。「どれでもない」を選んでから原文を入力してください")
+    if chosen in (shape.get("指すが要る候補") or ()) or (untitled and s1_page_roles.needs(chosen) == "指す"):
+        raise _unsupported("図の上で場所を指す入力が必要です")
+    return {"選んだ": chosen, "文字": text}
+
+
+def _review_fields(question, fields, shape):
+    """I6 の「直す／このままでよい」と理由。受け取り（gates.i6_answer）と同じ確かめをする。"""
+    if "文字" in fields:
+        raise ValueError("審査の問いは「直す／このままでよい」の選択と理由の欄で答えてください")
+    choices = question.get("候補") or list(gates.I6_CHOICES)
+    chosen = fields.get("選んだ")
+    if chosen not in choices:
+        raise ValueError("「直す」か「このままでよい」を選んでください")
+    if chosen == "直す" and set(shape) - {"選んだ", "理由"}:
+        # 第10段の管理の問いは、直す時に元の問いへの訂正値（訂正した答え）を求める。理由だけでは直せない。
+        extra = "、".join(key for key in shape if key not in ("選んだ", "理由"))
+        raise _unsupported(f"直す時は{extra}の入力が必要です。この画面では受けられないので、問いは開いたままにします")
+    answer = gates.i6_answer(chosen, fields.get("理由"), "人")
+    return {"選んだ": answer["選んだ"], "理由": answer["理由"]}
+
+
 def _convert(question, raw):
-    if not isinstance(raw, str) or not raw.strip():
-        raise ValueError("答えには空でない文字列を指定してください")
-    text = raw.strip()
     form = question.get("入力の型") or question.get("打ち込む型")
     choices = question.get("候補") or []
     shape = question.get("受ける形") or {}
     if not isinstance(choices, list) or not isinstance(shape, Mapping):
         raise ValueError("問いの候補または受ける形を確認できません")
+    if isinstance(raw, Mapping):
+        fields = _fields(raw)
+        if form == "I6":
+            return _review_fields(question, fields, shape)
+        if form == "I3":
+            return _choice_fields(question, fields, choices, shape)
+        if form == "I1":
+            if set(fields) - {"文字"}:
+                raise ValueError("数値の問いは文字の欄に値を入力してください")
+            raw = fields["文字"]
+        else:
+            raw = next(iter(fields.values()))
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("答えには空でない文字列を指定してください")
+    text = raw.strip()
     if form == "I1":
         return _numeric_answer(question, text, choices, shape)
     if form == "I3":
@@ -176,7 +279,7 @@ def convert_view_answers(summary, view_answers, *, existing_answers=None):
     ):
         raise ValueError("表示用のまとめには番号を持つ問いの一覧が必要です")
     if not isinstance(view_answers, Mapping) or any(not isinstance(number, str) for number in view_answers):
-        raise ValueError("画面の答えは問いの番号と文字列の組で指定してください")
+        raise ValueError("画面の答えは問いの番号と、文字列または欄の辞書の組で指定してください")
     if existing_answers is None:
         existing_answers = {}
     if not isinstance(existing_answers, Mapping) or any(

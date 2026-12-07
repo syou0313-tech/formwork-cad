@@ -239,3 +239,126 @@ def test_earliest_stage_wins_when_answers_span_stages():
     later = foot("F2（独立基礎）の厚さ")
     earlier = question("Q-S0-d-scale-1", "S2", "I1")
     assert convert([later, earlier], {FOOT: "450", earlier["番号"]: "100"})["流し直す段"] == "S2"
+
+
+# ---- 型ごとの欄（選んだ・理由・文字） -------------------------------------------
+
+REVIEW = {"選んだ": ["直す", "このままでよい"], "理由": "空は受けない"}
+
+
+def review(number="review", stage="S4", **fields):
+    return question(number, stage, "I6", label="審査の指摘を確かめてください",
+                    choices=("直す", "このままでよい"), **{"受ける形": REVIEW, **fields})
+
+
+@pytest.mark.parametrize("stage", ["S1", "S2", "S3", "S4", "S5", "S6", "S8", "S9", "S10", "S11"])
+@pytest.mark.parametrize("chosen", ["直す", "このままでよい"])
+def test_review_choice_and_reason_become_the_i6_answer(stage, chosen):
+    result = convert([review(stage=stage)], {"review": {"選んだ": chosen, "理由": " 記録と図が合う "}})
+    assert result == {"答え": {"review": {"選んだ": chosen, "理由": "記録と図が合う"}},
+                      "直せなかった答え": [], "流し直す段": stage}
+
+
+def test_review_answer_is_what_each_stage_receiver_takes():
+    from src.services.harness_v2 import gates
+    answer = convert([review()], {"review": {"選んだ": "直す", "理由": "梁のせいを直す"}})["答え"]["review"]
+    q = gates.review_question("review", "S4", "4-9", "対象", "理由")
+    gates.take_review_answer(q, {"review": answer})
+    assert q["状態"] == "直す待ち" and q["答え"]["理由"] == "梁のせいを直す"
+    assert "受けなかった答え" not in q
+
+
+@pytest.mark.parametrize(("fields", "reason"), [
+    ({"選んだ": "このままでよい"}, "理由の欄が空"),
+    ({"選んだ": "このままでよい", "理由": "  "}, "理由の欄が空"),
+    ({"理由": "見た"}, "「直す」か「このままでよい」"),
+    ({"選んだ": "保留", "理由": "見た"}, "「直す」か「このままでよい」"),
+    ({"選んだ": "直す", "理由": "見た", "文字": "900"}, "選択と理由の欄"),
+    ({"選んだ": "直す", "訂正": "900"}, "選んだ・理由・文字だけ"),
+    ({"選んだ": 1, "理由": "見た"}, "文字列"),
+    ({"選んだ": "", "理由": ""}, "すべて空"),
+])
+def test_review_fields_that_the_receiver_refuses_keep_the_reason(fields, reason):
+    result = convert([review()], {"review": fields})
+    assert not result["答え"] and result["流し直す段"] is None
+    assert reason in result["直せなかった答え"][0]["理由"]
+
+
+def test_s10_fix_needing_a_corrected_value_is_refused_but_keep_is_taken():
+    shape = {**REVIEW, "訂正した答え": "I3"}
+    manage = review("manage", "S10", 受ける形=shape)
+    fixed = convert([manage], {"manage": {"選んだ": "直す", "理由": "柱の符号が違う"}})
+    assert not fixed["答え"]
+    assert "訂正した答え" in fixed["直せなかった答え"][0]["理由"]
+    assert "開いたまま" in fixed["直せなかった答え"][0]["理由"]
+    kept = convert([manage], {"manage": {"選んだ": "このままでよい", "理由": "記録どおり"}})
+    assert kept["答え"] == {"manage": {"選んだ": "このままでよい", "理由": "記録どおり"}}
+
+
+@pytest.mark.parametrize(("stage", "label", "choices", "fields", "expected"), [
+    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
+     {"選んだ": "どれでもない（入力する）", "文字": " G2 "}, {"選んだ": "どれでもない（入力する）", "文字": "G2"}),
+    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
+     {"文字": "G2"}, {"選んだ": "どれでもない（入力する）", "文字": "G2"}),
+    ("S5", "この四角は何ですか", ("柱", "どれでもない"),
+     {"選んだ": "どれでもない", "文字": "柱"}, {"選んだ": "どれでもない", "文字": "柱"}),
+    ("S5", "この四角は何ですか", ("柱", "どれでもない"), {"選んだ": "柱"}, {"選んだ": "柱"}),
+    ("S3", "この符号の断面を教えてください", ("どれでもない（入力する）",),
+     {"選んだ": "どれでもない（入力する）", "文字": "400×750"}, {"文字": "400×750"}),
+])
+def test_free_text_choice_keeps_the_placeholder_and_the_drawing_text(stage, label, choices, fields, expected):
+    row = question("q", stage, "I3", label=label, choices=choices)
+    assert convert([row], {"q": fields}) == {"答え": {"q": expected}, "直せなかった答え": [], "流し直す段": stage}
+
+
+def test_s1_untitled_other_drawing_takes_the_name_from_the_text_field():
+    number = "Q-S1-drawing-p1-untitled"
+    choice = "別の図（図名を教える）"
+    row = question(number, "S1", "I3", choices=("図「断面」の一部", choice))
+    result = convert([row], {number: {"選んだ": choice, "文字": "基礎伏図"}})
+    assert result["答え"] == {number: {"選んだ": choice, "文字": "基礎伏図"}}
+    from src.services.harness_v2 import s1_page_roles
+    checked = s1_page_roles.check_answer({**row, "問い": "図名の確認"}, result["答え"][number])
+    assert checked["選んだ"] == choice and checked["文字"] == "基礎伏図"
+
+
+@pytest.mark.parametrize(("stage", "label", "choices", "fields", "reason"), [
+    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
+     {"選んだ": "G1", "文字": "G2"}, "原文の入力を受けません"),
+    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
+     {"選んだ": "どれでもない（入力する）"}, "図面の原文を入力してください"),
+    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
+     {"選んだ": "G1", "理由": "見た"}, "理由の欄を受けません"),
+    ("S6", "この外形の種類を確かめてください", ("庇", "どれでもない"),
+     {"選んだ": "どれでもない", "文字": "庇"}, "候補の選択だけ"),
+    ("S5", "この四角が載る通りを選んでください", ("X1 / Y2",), {"文字": "X3"}, "候補の選択だけ"),
+    ("S8", "この線の対の行き先を確かめてください", ("部材", "どれでもない"),
+     {"選んだ": "どれでもない", "文字": "M1"}, "部材番号"),
+    ("S3", "この符号の断面を教えてください", ("どれでもない（入力する）",),
+     {"選んだ": "どれでもない（入力する）", "文字": "矩形"}, "幅×せい"),
+])
+def test_free_text_the_receiver_cannot_take_is_refused_with_a_reason(stage, label, choices, fields, reason):
+    row = question("q", stage, "I3", label=label, choices=choices)
+    result = convert([row], {"q": fields})
+    assert not result["答え"]
+    assert reason in result["直せなかった答え"][0]["理由"]
+
+
+def test_numeric_question_takes_the_text_field_like_the_single_value():
+    number = "Q-S0-drawing-p1-scale-g1"
+    row = question(number, "S2", "I1")
+    assert convert([row], {number: {"文字": "100"}})["答え"] == convert([row], {number: "100"})["答え"]
+    assert "文字の欄" in convert([row], {number: {"選んだ": "100"}})["直せなかった答え"][0]["理由"]
+
+
+def test_cli_accepts_fields_and_reports_the_reason_for_a_review_without_reason(tmp_path):
+    cmd = Path(__file__).resolve().parents[2] / "docs/verification/harness-v2-e2e/answers_from_view.py"
+    view, responses, out = (tmp_path / name for name in ("view.json", "responses.json", "out.json"))
+    view.write_text(json.dumps({"問い": [review("ok"), review("bad", "S2")]}, ensure_ascii=False), encoding="utf-8")
+    responses.write_text(json.dumps({"ok": {"選んだ": "このままでよい", "理由": "合う"},
+                                     "bad": {"選んだ": "直す"}}, ensure_ascii=False), encoding="utf-8")
+    result = subprocess.run([sys.executable, str(cmd), str(view), str(responses), "--out", str(out)],
+                            capture_output=True, text=True)
+    assert result.returncode == 1, result.stderr
+    assert json.loads(out.read_text()) == {"ok": {"選んだ": "このままでよい", "理由": "合う"}}
+    assert json.loads(result.stdout)["直せなかった答え"][0]["番号"] == "bad"

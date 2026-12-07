@@ -46,7 +46,7 @@ def _write_new(path, value):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path, help="表示用のまとめのJSON")
-    parser.add_argument("view_answers", type=Path, help="問いの番号と画面の文字列を持つJSON")
+    parser.add_argument("view_answers", type=Path, help="問いの番号と画面の答え（文字列、または選んだ・理由・文字の欄）を持つJSON")
     parser.add_argument("--base", type=Path, help="既存の人の答えを読み、新しい出力に引き継ぐ")
     parser.add_argument("--out", type=Path, required=True, help="通しの --answers に渡す新しいJSON")
     args = parser.parse_args(argv)

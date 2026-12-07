@@ -50,7 +50,7 @@ def main(argv=None):
     parser.add_argument("pdf", type=Path)
     parser.add_argument("out", type=Path, help="通しの出力先（A）")
     parser.add_argument("summary", type=Path, help="表示用のまとめ.json")
-    parser.add_argument("view_answers", type=Path, help="問いの番号と画面の文字列のJSON")
+    parser.add_argument("view_answers", type=Path, help="問いの番号と画面の答え（文字列、または選んだ・理由・文字の欄）のJSON")
     parser.add_argument("--base", type=Path, help="今までの人の答え")
     parser.add_argument("--replay", type=Path)
     parser.add_argument("--through", default="S11", choices=STAGES)

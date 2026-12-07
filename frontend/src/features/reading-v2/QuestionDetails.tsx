@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Question } from './readingV2ViewApi';
+import type { AnswerPayload, Question } from './readingV2ViewApi';
 
 function recordLines(value: unknown, path = ''): string[] {
     const line = (text: string) => [path ? `${path}: ${text}` : text];
@@ -24,31 +24,59 @@ function RecordValues({ value }: { value: unknown }) {
     return <>{recordLines(value).map((line, i) => <p key={i}>{line}</p>)}</>;
 }
 
+const FREE_CHOICES = ['どれでもない（入力する）', 'どれでもない'];
+const REVIEW_CHOICES = ['直す', 'このままでよい'];
+
+/** 保存できなかった時は理由の文を返す（問いは開いたまま、入力も残す）。保存できたら null。 */
+export type SaveAnswer = (payload: AnswerPayload) => Promise<string | null> | void;
+
+function payloadOf(form: string, choice: string, text: string): AnswerPayload | null {
+    const typed = text.trim();
+    if (form === 'I6') return choice && typed ? { fields: { 選んだ: choice, 理由: typed } } : null;
+    if (FREE_CHOICES.includes(choice)) return typed ? { fields: { 選んだ: choice, 文字: typed } } : null;
+    return choice ? { answer: choice } : null;
+}
+
 export function QuestionDetails({ question, onSave, busy }: {
-    question: Question; onSave: (answer: string) => void; busy: boolean;
+    question: Question; onSave: SaveAnswer; busy: boolean;
 }) {
     const [choice, setChoice] = useState('');
     const [text, setText] = useState('');
-    const free = choice === 'どれでもない（入力する）' || choice === 'どれでもない';
-    const answer = free ? text.trim() : choice;
+    const [refused, setRefused] = useState('');
+    const form = question.入力の型;
+    const review = form === 'I6';
+    const free = FREE_CHOICES.includes(choice);
+    const payload = payloadOf(form, choice, text);
     const choices = question.候補.filter((value): value is string => typeof value === 'string');
     const open = ['開いている', '直す待ち', '人の確認待ち'].includes(question.状態);
-    const connected = question.入力の型 === 'I3' && choices.length > 0 && choices.length === question.候補.length;
+    const allStrings = choices.length > 0 && choices.length === question.候補.length;
+    const connected = (form === 'I3' && allStrings)
+        || (review && allStrings && choices.every(option => REVIEW_CHOICES.includes(option)));
+    const submit = async () => {
+        if (!payload || busy) return;
+        setRefused('');
+        const reason = await onSave(payload);
+        if (reason) setRefused(reason);
+    };
     return <section><h4>{question.問いの文}</h4><p>{question.理由}</p>
         <p>答えると決まる行 {question.答えると決まる行.length} 件</p>
         {!open ? <>
             <p>{question.状態}</p>
             {question.答え != null && <RecordValues value={question.答え} />}
         </> : !connected ? <>
-            <p>{question.入力の型 === 'I3' ? 'この候補の入力は未接続です' : `この入力の型は未接続です（${question.入力の型}）`}</p>
+            <p>{form === 'I3' ? 'この候補の入力は未接続です' : `この入力の型は未接続です（${form}）`}</p>
             {question.候補.length > 0 && <dl>{question.候補.map((candidate, i) =>
                 <div key={i}><dt>候補 {i + 1}</dt><dd><RecordValues value={candidate} /></dd></div>)}</dl>}
-        </> : <form onSubmit={e => { e.preventDefault(); if (answer && !busy) onSave(answer); }}>
-            <fieldset disabled={busy}><legend>回答を選ぶ</legend>
+        </> : <form onSubmit={e => { e.preventDefault(); void submit(); }}>
+            <fieldset disabled={busy}><legend>{review ? '指摘を確かめて選ぶ' : '回答を選ぶ'}</legend>
                 {choices.map(option => <button key={option} type="button" aria-pressed={choice === option}
                     onClick={() => setChoice(option)}>{option}</button>)}
-                {free && <label>回答の内容<textarea maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>}
-                <button type="submit" disabled={!answer || busy}>回答を保存</button>
+                {review && <label>理由（直す時は、どこを直すか）
+                    <textarea maxLength={2000} required value={text} onChange={e => setText(e.target.value)} /></label>}
+                {!review && free && <label>図面の原文（文字）
+                    <textarea maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>}
+                {refused && <p role="alert">保存できませんでした。{refused}</p>}
+                <button type="submit" disabled={!payload || busy}>回答を保存</button>
             </fieldset>
         </form>}
     </section>;

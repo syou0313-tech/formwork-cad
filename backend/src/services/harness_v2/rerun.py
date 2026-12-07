@@ -47,10 +47,19 @@ def is_running(result, now=None):
 
 
 def answers_from_entries(entries):
-    """保存済みの答えの記録から {問いの番号: 画面の文字} を作る。同じ番号は後の答えが勝つ。"""
+    """保存済みの答えの記録から {問いの番号: 画面の答え} を作る。同じ番号は後の答えが勝つ。
+
+    「通しの答え」を持つ記録は、保存時に convert_view_answers へ渡したのと同じ形で返す。
+    「入力の形」が一欄なら文字列、欄なら欄の辞書。どちらも保存時と同じ変換になる。
+    「通しの答え」の無い以前の記録は、以前と同じく選んだ候補か文字を文字列で返す。
+    """
     answers = {}
     for entry in entries or []:
         given = entry.get("入力") or {}
+        if isinstance(entry.get("番号"), str) and "通しの答え" in entry and isinstance(given, dict) and given:
+            single = entry.get("入力の形") == "一欄" and set(given) == {"文字"}
+            answers[entry["番号"]] = given["文字"] if single else dict(given)
+            continue
         chosen = given.get("選んだ")
         text = chosen if chosen is not None and chosen not in PLACEHOLDERS else given.get("文字")
         if isinstance(entry.get("番号"), str) and isinstance(text, str):
