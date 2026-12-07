@@ -93,7 +93,7 @@ def test_rules_copy_matches_the_estimator_rules_document():
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    expected = module.render(module.rules_from_doc(DOC.read_text(encoding="utf-8")))
+    expected = module.render(module.rows_from_doc(DOC.read_text(encoding="utf-8")))
     current = (Path(role.__file__).with_name("estimator_rules.json")).read_text(encoding="utf-8")
     assert current == expected, "判断表を直したら python3 -I backend/scripts/export_estimator_rules.py で写しを書き直す"
 
