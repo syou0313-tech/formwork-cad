@@ -1,5 +1,3 @@
-2026-11-28 16:30:14 formwork-cad PUSHED codex/guard fec0b0ad3 新しい commit 1 件 検査 0 件 GitHub と一致
-2026-11-28 16:30:19 formwork-cad PUSHED codex/test-speed b1e2b92db 新しい commit 1 件 検査 0 件 GitHub と一致
 2026-11-28 16:30:24 formwork-cad PUSHED ops/board 3cab1aff9 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-11-28 16:40:08 formwork-cad PUSHED feat/wall-bands 748648164 新しい commit 1 件 検査 0 件 GitHub と一致
 2026-11-28 16:40:13 formwork-cad PUSHED codex/test-speed 1c7af68f9 新しい commit 1 件 検査 0 件 GitHub と一致
@@ -1998,3 +1996,5 @@
 2026-12-07 16:40:08 formwork-cad PUSHED ops/board 5c466ec33 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-07 16:50:03 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
 2026-12-07 16:50:08 formwork-cad PUSHED ops/board fa7ad70e7 新しい commit 2 件 検査 0 件 GitHub と一致
+2026-12-07 17:00:04 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
+2026-12-07 17:00:09 formwork-cad PUSHED ops/board 25c512455 新しい commit 2 件 検査 0 件 GitHub と一致
