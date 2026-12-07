@@ -97,7 +97,27 @@ def _step(args):
         if args.live:
             ledger.persist()
     print(json.dumps(_printable(measure), ensure_ascii=False), flush=True)
-    return _stage_status(measure)
+    status = _stage_status(measure)
+    if args.stage == "S11" and status == 0:
+        _write_rerun_source(args)
+    return status
+
+
+def _write_rerun_source(args):
+    """最後の段まで流れた出力先に、画面の流し直しの元（代役なら使えない理由）を書く。
+
+    画面の流し直し自身（再生元がこの出力先の凍らせた答え）の時は、使っている再生元を作り直さない。
+    """
+    import hashlib
+
+    from src.services.harness_v2 import rerun_source
+
+    if args.replay and args.replay.resolve() == rerun_source.replay_dir(args.out).resolve():
+        return
+    with args.pdf.open("rb") as stream:
+        fingerprint = hashlib.file_digest(stream, "sha256").hexdigest()
+    body = rerun_source.write_descriptor(args.out, fingerprint)
+    print("流し直しの元", json.dumps(body, ensure_ascii=False), flush=True)
 
 
 def main(argv=None, *, single_stage=None):

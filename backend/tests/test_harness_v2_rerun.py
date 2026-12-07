@@ -210,7 +210,7 @@ class FakeDB:
         return self.task if model is BackgroundTask else self.project
 
     async def scalars(self, statement):
-        return SimpleNamespace(one=lambda: self.task)
+        return SimpleNamespace(one=lambda: self.task, one_or_none=lambda: self.task)
 
     async def rollback(self):
         pass
@@ -239,10 +239,10 @@ def worker(monkeypatch, source):
     monkeypatch.setattr(tasks.DrawingService, "validated_content", AsyncMock(return_value=(PDF, None)))
     calls = []
 
-    def run(case):
-        monkeypatch.setattr(answer_loop, "run_answer_loop", _fake_loop(case, calls))
+    def run(case, run_id=None, loop=None):
+        monkeypatch.setattr(answer_loop, "run_answer_loop", loop or _fake_loop(case, calls))
         before = deepcopy(task.result)
-        tasks.run_rerun_task(str(task.id), str(uuid4()))
+        tasks.run_rerun_task(str(task.id), str(uuid4()), run_id)
         return before, task.result
 
     return SimpleNamespace(run=run, calls=calls, db=db, task=task)
@@ -254,7 +254,7 @@ def test_task_success_replaces_the_summary_and_the_next_round_skips_accepted_ans
     assert state["状態"] == rerun.DONE and state["終えた時刻"] and state["理由"] is None
     assert after["view_summary"]["版"] == 4 and after["view_summary"]["作った版"] == "new"
     assert [q["番号"] for q in state["結果"]["閉じた問い"]] == [ACCEPT]
-    assert worker.calls[0]["pdf"] == PDF and worker.db.commits == 1
+    assert worker.calls[0]["pdf"] == PDF and worker.db.commits == 2
     # 次の流し直しでは、受けた答えは送らず、開いたままの答えだけを送る（新しいまとめで変換できる）。
     answers, converted, _ = rerun.prepare(after, after["view_summary"])
     assert set(answers) == {KEEP, CONFIRM} and converted["直せなかった答え"] == []
@@ -346,7 +346,7 @@ def test_a_missing_replay_folder_stops_with_that_reason(source):
     calls = []
     outcome = rerun.execute(_summary(), {ACCEPT: "100"}, {**source, "再生元": "/nonexistent-replay"}, PDF,
                             FINGERPRINT, loop=_fake_loop("success", calls))
-    assert outcome["状態"] == rerun.FAILED and outcome["理由"] == rerun.NO_REPLAY_DIR and calls == []
+    assert outcome["状態"] == rerun.FAILED and outcome["理由"].startswith("流し直しの元が見つかりません（再生元") and calls == []
 
 
 # ---- L1 の記録の形（入力・入力の形・通しの答え）と管理者宛ての問い -----------------------------
@@ -381,3 +381,69 @@ def test_admin_addressed_questions_are_counted_apart_from_answer_fates():
     assert "管理者宛てを含む" in summary["開いている問い"]["数え方"]
     # 管理者宛ての問いは答えの行方には出ない（画面の保存で受けないので答えが無い）。
     assert all(n["番号"] == ACCEPT for n in summary["閉じた問い"])
+
+
+# ---- L9: 流し直しの回（二重起動・古い回の書き戻し）と古いとみなす目安 ------------------------------
+
+def test_stale_counts_from_when_the_worker_began_and_a_queued_run_is_not_restartable_early():
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+    ago = lambda hours: (now - timedelta(hours=hours)).isoformat()  # noqa: E731
+    state = lambda **kw: {rerun.KEY: {"状態": rerun.RUNNING, "回": "A", **kw}}  # noqa: E731
+    # キュー待ち（処理を始めていない）は、受付から 4 時間たっても流し直し中（2 本目を始めさせない）。
+    assert rerun.is_running(state(始めた時刻=ago(4), 処理を始めた時刻=None), now)
+    assert not rerun.is_running(state(始めた時刻=ago(7), 処理を始めた時刻=None), now)
+    # 処理を始めた後は、処理を始めた時刻から数える（受付が古くても、始めたばかりなら流し直し中）。
+    assert rerun.is_running(state(始めた時刻=ago(10), 処理を始めた時刻=ago(3)), now)
+    assert not rerun.is_running(state(始めた時刻=ago(10), 処理を始めた時刻=ago(4)), now)
+
+
+def test_the_worker_marks_its_own_start_time(worker):
+    worker.task.result[rerun.KEY]["回"] = "A"
+    began = []
+
+    def loop(pdf, out, summary, answers, **kw):
+        began.append(worker.task.result[rerun.KEY]["処理を始めた時刻"])
+        return _fake_loop("success", worker.calls)(pdf, out, summary, answers, **kw)
+
+    _, after = worker.run("success", run_id="A", loop=loop)
+    assert began[0] and after[rerun.KEY]["処理を始めた時刻"] == began[0]
+    assert after[rerun.KEY]["状態"] == rerun.DONE and after[rerun.KEY]["回"] == "A"
+
+
+def test_a_superseded_queued_run_neither_runs_nor_writes(worker):
+    worker.task.result[rerun.KEY]["回"] = "B"
+    before, after = worker.run("success", run_id="A")
+    assert worker.calls == [] and after == before and worker.db.commits == 0
+
+
+def test_an_old_run_does_not_write_back_over_a_newer_run(worker):
+    worker.task.result[rerun.KEY]["回"] = "A"
+
+    def loop(pdf, out, summary, answers, **kw):
+        # 流している間に、古いとみなされて別の回（B）が受け付けられた。
+        worker.task.result = {**worker.task.result, rerun.KEY: {**worker.task.result[rerun.KEY], "回": "B",
+                                                                 "処理を始めた時刻": None}}
+        return _fake_loop("success", worker.calls)(pdf, out, summary, answers, **kw)
+
+    before, after = worker.run("success", run_id="A", loop=loop)
+    assert after["view_summary"] == before["view_summary"] and after["view_answers"] == before["view_answers"]
+    assert after[rerun.KEY]["回"] == "B" and after[rerun.KEY]["状態"] == rerun.RUNNING
+    assert worker.db.commits == 1  # 処理を始めた時刻の 1 回だけ
+
+
+def test_a_vanished_output_folder_is_reported_before_and_during_the_run(source):
+    import shutil
+
+    result = {"view_answers": _entries(), rerun.SOURCE_KEY: source}
+    assert rerun.source_status(result) == {"使える": True, "理由": None}
+    shutil.rmtree(source["通しの出力先"])
+    status = rerun.source_status(result)
+    assert not status["使える"] and status["理由"].startswith("流し直しの元が見つかりません（通しの出力先")
+    with pytest.raises(rerun.Refused) as refused:
+        rerun.prepare(result, _summary())
+    assert refused.value.status == 409 and refused.value.reason == status["理由"]
+    calls = []
+    outcome = rerun.execute(_summary(), {ACCEPT: "100"}, source, PDF, FINGERPRINT, loop=_fake_loop("success", calls))
+    assert outcome["理由"] == status["理由"] and calls == []

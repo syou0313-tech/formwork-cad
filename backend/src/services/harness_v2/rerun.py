@@ -2,7 +2,12 @@
 
 task.result の「流し直し」= {"状態": "流し直し中"|"済"|"失敗", "始めた時刻", "終えた時刻", "流す段", "理由", "直せなかった答え",
                             成功時 "結果", AI の答えが無くて止めた時 "AI の答えが無い問い"}。
-task.result の「流し直しの元」= {"通しの出力先": 必須, "再生元": 必須, "今までの人の答え": 任意}（読取の処理が持たせる）。
+task.result の「流し直しの元」= {"通しの出力先": 必須, "再生元": 必須, "今までの人の答え": 任意, ...}
+（rerun_source.attach が書く。代役で流した通しは書かず、「流し直しの元を書かなかった理由」を残す）。
+
+流し直しの回: 受け付けた時に「回」（番号）を振り、任務は自分の回の時だけ「処理を始めた時刻」を書いて流し、
+自分の回の時だけ結果を書き戻す。古いとみなす目安は、処理を始めた時刻から STALE、受け付けたまま始まらない時は
+始めた時刻（受付）から QUEUE_STALE。
 
 AI の段の答えは「再生元」（保存済みの答え）からだけ取り、外部の AI は呼ばない。再生元が無い時は始めない
 （run_all.py は再生元が無いと代役の答えで流れるため）。再生の記録に無い問いに来た時は「AI の答えが無い」として止め、
@@ -13,6 +18,7 @@ AI の段の答えは「再生元」（保存済みの答え）からだけ取�
 import json
 import logging
 import tempfile
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,14 +31,20 @@ from .view_answers import convert_view_answers
 logger = logging.getLogger(__name__)
 KEY, SOURCE_KEY = "流し直し", "流し直しの元"
 RUNNING, DONE, FAILED = "流し直し中", "済", "失敗"
-STALE = timedelta(hours=3)  # 流し直しは約 25 分。これを超えた「流し直し中」は落ちたものとして新しく始められる。
+# 流し直しは約 25 分。任務の制限時間（3 時間）を過ぎても「流し直し中」なら、落ちたものとして新しく始められる。
+TASK_LIMIT_SECONDS = 3 * 3600
+STALE = timedelta(seconds=TASK_LIMIT_SECONDS, minutes=10)
+# 受け付けたまま処理が始まらない（キューが詰まった・任務が失われた）時の目安。後から始まった古い回は自分の回で
+# ないので流さない。
+QUEUE_STALE = timedelta(hours=6)
 NO_SOURCE = "流し直しに要る通しの出力がこの案件にありません"
+SOURCE_SKIPPED = "流し直しの元を書かなかった理由"
+MISSING_SOURCE = "流し直しの元が見つかりません（{what} {path} がありません。片付けや入れ替えで消えた可能性があります）"
 NO_REPLAY = "AI の答え（保存済みの答えの記録）がこの案件に無いため流し直せません。外部の AI は呼びません"
 NO_AI_ANSWER = ("AI の答えが無い問いに来たため止めました（保存済みの答えに無い問い {count} 件: {numbers}）。"
                 "外部の AI は呼んでいません。前のまとめのままです")
 STANDIN = ("再生元の答えは代役（開発用の作り物の答え）で流した物です（{where}）。"
            "本物の AI の答えとして使えないため流し直せません")
-NO_REPLAY_DIR = "再生元（保存済みの AI の答え）が見つかりません。外部の AI は呼びません"
 PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
 # 答えの行方。「受けた」答えは次の流し直しで送り直さない（段の記録の人の答えに残り、まとめからは問いが消える）。
 ACCEPTED, NOT_ACCEPTED, WAITING, UNKNOWN = "受けた", "受けなかった", "確認待ち", "確かめられない"
@@ -55,14 +67,49 @@ def state_of(result):
 
 
 def is_running(result, now=None):
+    """流し直し中か。処理を始めた後は処理を始めた時刻から STALE、受け付けただけなら受付から QUEUE_STALE。"""
     state = (result or {}).get(KEY) or {}
     if state.get("状態") != RUNNING:
         return False
+    began = state.get("処理を始めた時刻")
+    limit = STALE if began else QUEUE_STALE
     try:
-        started = datetime.fromisoformat(state["始めた時刻"])
+        started = datetime.fromisoformat(began or state["始めた時刻"])
     except (KeyError, TypeError, ValueError):
         return True
-    return (now or datetime.now(timezone.utc)) - started < STALE
+    return (now or datetime.now(timezone.utc)) - started < limit
+
+
+def owns(result, run):
+    """task.result の流し直しが、この回（run）の「流し直し中」か。回の無い以前の状態は回 None が持つ。"""
+    state = (result or {}).get(KEY) or {}
+    return state.get("状態") == RUNNING and state.get("回") == run
+
+
+def mark_started(result, run):
+    """自分の回なら処理を始めた時刻を書いた新しい辞書を、そうでなければ None を返す。"""
+    if not owns(result, run):
+        return None
+    return {**result, KEY: {**result[KEY], "処理を始めた時刻": now_text()}}
+
+
+def source_problem(result):
+    """流し直しの元が使えない理由（使えれば None）。ファイルの有無だけを見る（代役かは prepare で見る）。"""
+    source = (result or {}).get(SOURCE_KEY)
+    if not isinstance(source, dict) or not source.get("通しの出力先"):
+        skipped = (result or {}).get(SOURCE_SKIPPED)
+        return NO_SOURCE + (f"（{skipped}）" if skipped else "")
+    if not source.get("再生元"):
+        return NO_REPLAY
+    for what, key in (("通しの出力先", "通しの出力先"), ("再生元", "再生元")):
+        if not Path(source[key]).is_dir():
+            return MISSING_SOURCE.format(what=what, path=source[key])
+    return None
+
+
+def source_status(result):
+    problem = source_problem(result)
+    return {"使える": problem is None, "理由": problem}
 
 
 def answers_from_entries(entries):
@@ -101,12 +148,10 @@ def prepare(result, summary):
         raise Refused(422, str(error)) from error
     if converted["流し直す段"] is None:
         raise Refused(422, "流し直せる答えがありません", **{"直せなかった答え": converted["直せなかった答え"]})
-    source = result.get(SOURCE_KEY)
-    if not isinstance(source, dict) or not source.get("通しの出力先"):
-        raise Refused(409, NO_SOURCE)
-    if not source.get("再生元"):
-        raise Refused(409, NO_REPLAY)
-    if Path(source["再生元"]).is_dir() and (problem := standin_replay(source["再生元"])):
+    if problem := source_problem(result):
+        raise Refused(409, problem)
+    source = result[SOURCE_KEY]
+    if problem := standin_replay(source["再生元"]):
         raise Refused(409, problem)
     return answers, converted, source
 
@@ -137,8 +182,10 @@ def standin_replay(replay):
 
 
 def start_state(converted):
-    return {"状態": RUNNING, "始めた時刻": now_text(), "終えた時刻": None, "流す段": converted["流し直す段"],
-            "理由": None, "直せなかった答え": converted["直せなかった答え"]}
+    """受け付けた時の状態。「始めた時刻」は受付の時刻、処理を始めた時刻は任務が書く。"""
+    return {"状態": RUNNING, "回": uuid.uuid4().hex, "始めた時刻": now_text(), "処理を始めた時刻": None,
+            "終えた時刻": None, "流す段": converted["流し直す段"], "理由": None,
+            "直せなかった答え": converted["直せなかった答え"]}
 
 
 def replay_misses(out, stages):
@@ -271,11 +318,11 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **lo
     try:
         out = Path(source["通しの出力先"])
         if not out.is_dir():
-            raise Refused(409, NO_SOURCE)
+            raise Refused(409, MISSING_SOURCE.format(what="通しの出力先", path=out))
         if not source.get("再生元"):
             raise Refused(409, NO_REPLAY)
         if not Path(source["再生元"]).is_dir():
-            raise Refused(409, NO_REPLAY_DIR)
+            raise Refused(409, MISSING_SOURCE.format(what="再生元", path=source["再生元"]))
         if problem := standin_replay(source["再生元"]):
             raise Refused(409, problem)
         with tempfile.TemporaryDirectory(prefix="formwork-rerun-") as work:
@@ -330,7 +377,8 @@ def mark_entries(entries, fates, version):
 def apply_outcome(result, outcome):
     """結果を task.result に反映した新しい辞書を返す。失敗時は前のまとめと答えの記録を保つ。"""
     previous = result.get(KEY) or {}
-    state = {"状態": outcome["状態"], "始めた時刻": previous.get("始めた時刻"), "終えた時刻": now_text(),
+    state = {"状態": outcome["状態"], "回": previous.get("回"), "始めた時刻": previous.get("始めた時刻"),
+             "処理を始めた時刻": previous.get("処理を始めた時刻"), "終えた時刻": now_text(),
              "流す段": outcome.get("流す段") or previous.get("流す段"), "理由": outcome["理由"],
              "直せなかった答え": outcome["直せなかった答え"]}
     for key in ("結果", "AI の答えが無い問い"):

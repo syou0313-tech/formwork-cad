@@ -228,7 +228,8 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
 
 
 def _rerun_body(task):
-    return {"流し直し": rerun.state_of(task.result)}
+    # 流し直しの元が消えた・書かれていない時も、押す前に理由を画面へ出す。
+    return {"流し直し": rerun.state_of(task.result), "流し直しの元": rerun.source_status(task.result)}
 
 
 @router.get("/rerun")
@@ -254,7 +255,7 @@ async def start_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
     task.result = {**task.result, rerun.KEY: {**state, "始めた人": str(user.id)}}
     await db.commit()
     try:
-        run_rerun_task.apply_async(args=(str(task.id), str(project_id)))
+        run_rerun_task.apply_async(args=(str(task.id), str(project_id), state["回"]))
     except Exception as exc:
         failed = {**state, "状態": rerun.FAILED, "終えた時刻": rerun.now_text(),
                   "理由": "流し直しを開始できませんでした。時間をおいてもう一度お試しください"}

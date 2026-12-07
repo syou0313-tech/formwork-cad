@@ -245,7 +245,11 @@ def _scale_question(api, text="縮尺を教えてください"):
 
 
 @pytest.fixture
-def started(api, monkeypatch):
+def started(api, monkeypatch, tmp_path):
+    # 流し直しの元のフォルダは、始める前に有無を確かめる（L9）。
+    for key, name in (("通しの出力先", "source-out"), ("再生元", "source-replay")):
+        (tmp_path / name).mkdir()
+        monkeypatch.setitem(SOURCE, key, str(tmp_path / name))
     fake = SimpleNamespace(apply_async=Mock())
     monkeypatch.setattr(view, "run_rerun_task", fake)
     api.task.id = uuid4()
@@ -288,7 +292,8 @@ async def test_rerun_starts_hands_off_to_background_and_reports_running(started)
     state = response.json()["流し直し"]
     assert state["状態"] == "流し直し中" and state["流す段"] == "S0" and state["終えた時刻"] is None
     assert state["始めた時刻"] and state["理由"] is None and state["直せなかった答え"] == []
-    api.dispatch.assert_called_once_with(args=(str(api.task.id), str(api.project_id)))
+    api.dispatch.assert_called_once_with(args=(str(api.task.id), str(api.project_id), state["回"]))
+    assert state["回"] and state["処理を始めた時刻"] is None
     api.guard.assert_awaited_with(api.db, api.project_id, api.org_id, write=True)
     assert (await api.client.get(api.base + "/rerun")).json()["流し直し"]["状態"] == "流し直し中"
     # 流し直し中も、まとめは前のまま返す。

@@ -69,17 +69,24 @@ export const readingV2ViewApi = {
     async saveAnswer(projectId: string, number: string, body: { fingerprint: string; revision: number } & AnswerPayload) {
         return (await api.post<Summary>(`${base(projectId)}/questions/${encodeURIComponent(number)}/answer`, body)).data;
     },
-    async getRerun(projectId: string) {
-        return (await api.get<{ 流し直し: RerunState }>(`${base(projectId)}/rerun`)).data.流し直し;
+    // 流し直しの状態に、流し直しの元が使えるか（使えない理由）を添えて返す
+    async getRerun(projectId: string): Promise<RerunState> {
+        const body = (await api.get<RerunBody>(`${base(projectId)}/rerun`)).data;
+        return { ...body.流し直し, 流し直しの元: body.流し直しの元 };
     },
-    async startRerun(projectId: string) {
-        return (await api.post<{ 流し直し: RerunState }>(`${base(projectId)}/rerun`)).data.流し直し;
+    async startRerun(projectId: string): Promise<RerunState> {
+        const body = (await api.post<RerunBody>(`${base(projectId)}/rerun`)).data;
+        return { ...body.流し直し, 流し直しの元: body.流し直しの元 };
     },
 };
 
 type AnswerNote = { 番号: string; 答え?: string | AnswerFields; 理由: string | null };
+export type RerunSource = { 使える: boolean; 理由: string | null };
+type RerunBody = { 流し直し: RerunState; 流し直しの元?: RerunSource };
 export type RerunState = {
     状態: '未実行' | '流し直し中' | '済' | '失敗';
+    /** 流し直しの元が使えるか。無い・消えた時は理由を持つ（画面はボタンを止めて理由を出す） */
+    流し直しの元?: RerunSource;
     始めた時刻?: string | null; 終えた時刻?: string | null; 流す段?: string | null; 理由?: string | null;
     直せなかった答え?: AnswerNote[];
     'AI の答えが無い問い'?: string[];

@@ -86,23 +86,38 @@ def run_pilot_task(task_db_id: str, project_id: str, *, drawing_id: str | None =
     asyncio.run(run())
 
 
-@celery_app.task(name="reading_v2_rerun", time_limit=3 * 3600, ignore_result=True)
-def run_rerun_task(task_db_id: str, project_id: str):
-    """保存済みの答えで流し直し、成功したら表示用のまとめと版を差し替える。失敗時は前のまとめを保つ。"""
+@celery_app.task(name="reading_v2_rerun", time_limit=rerun.TASK_LIMIT_SECONDS, ignore_result=True)
+def run_rerun_task(task_db_id: str, project_id: str, run: str | None = None):
+    """保存済みの答えで流し直し、成功したら表示用のまとめと版を差し替える。失敗時は前のまとめを保つ。
+
+    run は受け付けた時に振った回の番号。自分の回でなければ（後から別の回が受け付けられた・古い印のまま
+    キューから出てきた）流さず、書き戻しもしない。回の無い以前の依頼は run=None。
+    """
     project_uuid, task_uuid = UUID(project_id), UUID(task_db_id)
 
-    async def run():
+    async def locked(db):
+        return (await db.scalars(select(BackgroundTask).where(BackgroundTask.id == task_uuid)
+                                 .with_for_update().execution_options(populate_existing=True))).one_or_none()
+
+    async def run_once():
         engine = create_async_engine(settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://"))
         try:
             async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                # 処理を始める時に自分の回か確かめ、処理を始めた時刻を書く（古いとみなす目安はここから数える）。
+                task = await locked(db)
+                started = rerun.mark_started(dict(task.result or {}), run) if task is not None else None
+                if started is None:
+                    await db.rollback()
+                    logger.warning("流し直しの回が変わっていたので流しません（%s・回 %s）", task_uuid, run)
+                    return
+                task.result = started
+                await db.commit()
                 outcome = {"状態": rerun.FAILED, "理由": "流し直しの処理に失敗しました",
                            "直せなかった答え": [], "view_summary": None}
                 try:
-                    task = await db.get(BackgroundTask, task_uuid)
                     project = await db.get(Project, project_uuid)
-                    if (task is None or project is None or not ui_pilot.enabled(project_uuid)
-                            or task.organization_id != project.organization_id
-                            or (task.result or {}).get(rerun.KEY, {}).get("状態") != rerun.RUNNING):
+                    if (project is None or not ui_pilot.enabled(project_uuid)
+                            or task.organization_id != project.organization_id):
                         raise ValueError("この案件では流し直しを使えません")
                     result = dict(task.result)
                     pilot = result["pilot"]
@@ -118,13 +133,16 @@ def run_rerun_task(task_db_id: str, project_id: str):
                     outcome["理由"] = str(exc)
                 except Exception:
                     logger.exception("流し直しに失敗しました（%s）", task_uuid)
-                # 長い処理の後に、行を鍵つきで読み直して流し直しの欄とまとめだけを書き戻す。
+                # 長い処理の後に、行を鍵つきで読み直し、自分の回の時だけ流し直しの欄とまとめを書き戻す。
                 await db.rollback()
-                latest = (await db.scalars(select(BackgroundTask).where(BackgroundTask.id == task_uuid)
-                                           .with_for_update().execution_options(populate_existing=True))).one()
+                latest = await locked(db)
+                if latest is None or not rerun.owns(latest.result, run):
+                    await db.rollback()
+                    logger.warning("流し直しの回が変わっていたので結果を書き戻しません（%s・回 %s）", task_uuid, run)
+                    return
                 latest.result = rerun.apply_outcome(dict(latest.result), outcome)
                 await db.commit()
         finally:
             await engine.dispose()
 
-    asyncio.run(run())
+    asyncio.run(run_once())

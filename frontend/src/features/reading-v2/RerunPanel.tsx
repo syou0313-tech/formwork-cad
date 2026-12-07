@@ -66,6 +66,8 @@ export function RerunPanel({ projectId, onDone, onRunning, pollMs = 5000 }: {
     const done = useRef(onDone);
     useEffect(() => { done.current = onDone; }, [onDone]);
     const running = state?.状態 === '流し直し中';
+    const source = state?.流し直しの元;
+    const unusable = source != null && !source.使える;
 
     useEffect(() => {
         let active = true;
@@ -120,7 +122,8 @@ export function RerunPanel({ projectId, onDone, onRunning, pollMs = 5000 }: {
     };
 
     return <section aria-label="流し直し">
-        <button onClick={start} disabled={running || starting}>答えで流し直す</button>
+        <button onClick={start} disabled={running || starting || unusable}>答えで流し直す</button>
+        {unusable && !running && <p role="note">流し直せません: {source.理由 ?? '流し直しの元が見つかりません'}</p>}
         {running && <p role="status">流し直し中です{state?.流す段 && `（${stageLabel(state.流す段)}から）`}。終わると新しいまとめを読み直します。この間は答えを保存できません。</p>}
         {error && <div role="alert"><p>{error}</p><NoteList title="通しの形に直せなかった答え" notes={notes} /></div>}
         {state && <Outcome state={state} />}
