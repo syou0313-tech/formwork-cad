@@ -37,6 +37,7 @@ PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
 # 答えの行方。「受けた」答えは次の流し直しで送り直さない（段の記録の人の答えに残り、まとめからは問いが消える）。
 ACCEPTED, NOT_ACCEPTED, WAITING, UNKNOWN = "受けた", "受けなかった", "確認待ち", "確かめられない"
 LIST_LIMIT = 50
+ADMIN = "管理"  # 問いの「宛て」。管理者宛ては画面の保存で受けない（L1）ので、行方の数とは別に数える。
 
 
 class Refused(Exception):
@@ -243,13 +244,23 @@ def result_summary(before, made, answers, fates, fresh):
     def listed(kind):
         return [{"番号": n, "答え": answers[n], "理由": f["理由"]} for n, f in fates.items() if f["結果"] == kind]
 
+    def admin(summary):
+        return [q.get("番号") for q in summary.get("問い") or [] if q.get("状態") in OPEN and q.get("宛て") == ADMIN]
+
+    # 「開いている問い」は表示用のまとめの数（管理者宛ても含む）。管理者宛ては画面から答えられないので
+    # 一覧に載った分を別に数え、前の一覧に無かった問いも利用者が答える物と分ける。
     old_counts, new_counts = before.get("数") or {}, made.get("数") or {}
+    fresh_admin = set(admin(made)) & set(fresh)
     return {"前の版": before.get("版"), "新しい版": before.get("版") + 1,
             "閉じた問い": listed(ACCEPTED), "開いたままの答え": listed(NOT_ACCEPTED),
             "確認待ちの答え": listed(WAITING), "確かめられない答え": listed(UNKNOWN),
             "前の一覧に無かった問い": {"件数": len(fresh), "番号": fresh[:LIST_LIMIT],
+                                "うち管理者宛て": len(fresh_admin),
                                 "前の一覧が上限で切れていた": bool(old_counts.get("多すぎる"))},
-            "開いている問い": {"前": old_counts.get("開いている問い"), "後": new_counts.get("開いている問い")}}
+            "開いている問い": {"前": old_counts.get("開いている問い"), "後": new_counts.get("開いている問い"),
+                          "数え方": "表示用のまとめの回答待ち（管理者宛てを含む）"},
+            "管理者宛ての問い": {"前": len(admin(before)), "後": len(admin(made)),
+                          "数え方": "一覧に載った管理者宛ての開いている問い（画面からは答えない）"}}
 
 
 def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **loop_args):

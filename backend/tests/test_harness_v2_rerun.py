@@ -168,7 +168,7 @@ def test_success_closes_accepted_keeps_rejected_open_with_reason_and_lists_new_q
     assert [q["番号"] for q in summary["開いたままの答え"]] == [KEEP]
     assert [q["番号"] for q in summary["確認待ちの答え"]] == [CONFIRM]
     assert summary["前の一覧に無かった問い"]["番号"] == ["Q-S1-new-dd"]
-    assert summary["開いている問い"] == {"前": 0, "後": 3}
+    assert (summary["開いている問い"]["前"], summary["開いている問い"]["後"]) == (0, 3)
     assert (summary["前の版"], summary["新しい版"]) == (3, 4)
 
 
@@ -347,3 +347,37 @@ def test_a_missing_replay_folder_stops_with_that_reason(source):
     outcome = rerun.execute(_summary(), {ACCEPT: "100"}, {**source, "再生元": "/nonexistent-replay"}, PDF,
                             FINGERPRINT, loop=_fake_loop("success", calls))
     assert outcome["状態"] == rerun.FAILED and outcome["理由"] == rerun.NO_REPLAY_DIR and calls == []
+
+
+# ---- L1 の記録の形（入力・入力の形・通しの答え）と管理者宛ての問い -----------------------------
+
+def test_field_answers_keep_their_shape_and_accepted_ones_are_not_sent_again(source):
+    entries = [
+        {"番号": ACCEPT, "入力": {"文字": "100"}, "入力の形": "一欄", "通しの答え": {"分母": 100}},
+        {"番号": KEEP, "入力": {"選んだ": "直す", "理由": "寸法が違う"}, "入力の形": "欄", "通しの答え": {}},
+    ]
+    answers = rerun.answers_from_entries(entries)
+    assert answers == {ACCEPT: "100", KEEP: {"選んだ": "直す", "理由": "寸法が違う"}}
+    fates = {ACCEPT: {"結果": rerun.ACCEPTED, "理由": None}, KEEP: {"結果": rerun.NOT_ACCEPTED, "理由": "r"}}
+    marked = rerun.mark_entries(entries, fates, 4)
+    assert marked[1]["通しの答え"] == {} and marked[1]["入力の形"] == "欄"
+    assert rerun.answers_from_entries(marked) == {KEEP: {"選んだ": "直す", "理由": "寸法が違う"}}
+    made = rerun._annotate(_made(), answers, fates)
+    kept = next(q for q in made["問い"] if q["番号"] == KEEP)
+    assert kept["前の答え"] == {"選んだ": "直す", "理由": "寸法が違う"}
+
+
+def test_admin_addressed_questions_are_counted_apart_from_answer_fates():
+    before = _summary()
+    before["問い"].append({**_question("Q-S10-gate-a", "開いている", "S10"), "宛て": "管理"})
+    made = _made()
+    made["問い"] += [{**_question("Q-S10-gate-a", "開いている", "S10"), "宛て": "管理"},
+                     {**_question("Q-S10-gate-b", "開いている", "S10"), "宛て": "管理"}]
+    fates = {ACCEPT: {"結果": rerun.ACCEPTED, "理由": None}}
+    fresh = ["Q-S1-new-dd", "Q-S10-gate-b"]
+    summary = rerun.result_summary(before, made, {ACCEPT: "100"}, fates, fresh)
+    assert summary["管理者宛ての問い"]["前"] == 1 and summary["管理者宛ての問い"]["後"] == 2
+    assert summary["前の一覧に無かった問い"]["件数"] == 2 and summary["前の一覧に無かった問い"]["うち管理者宛て"] == 1
+    assert "管理者宛てを含む" in summary["開いている問い"]["数え方"]
+    # 管理者宛ての問いは答えの行方には出ない（画面の保存で受けないので答えが無い）。
+    assert all(n["番号"] == ACCEPT for n in summary["閉じた問い"])

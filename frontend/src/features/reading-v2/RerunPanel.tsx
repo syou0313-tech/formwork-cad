@@ -2,11 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { formatApiError } from '@/constants/errorMessages';
-import { readingV2ViewApi, type RerunState } from './readingV2ViewApi';
+import { readingV2ViewApi, type AnswerFields, type RerunState } from './readingV2ViewApi';
 import { stageLabel } from './QuestionList';
 
 const MAX_FAILURES = 3;
-type Note = { 番号: string; 答え?: string; 理由: string | null };
+type Note = { 番号: string; 答え?: string | AnswerFields; 理由: string | null };
+
+// 一欄の文字はそのまま、欄の答え（選んだ・理由・文字）は「・」でつなぐ
+const answerText = (answer: string | AnswerFields) => typeof answer === 'string' ? answer
+    : Object.values(answer).filter(Boolean).join('・');
 type Refusal = { 理由?: unknown; 直せなかった答え?: unknown; 流し直し?: unknown };
 
 // 流し直しを断った時の本文（{理由, 直せなかった答え, 流し直し}）を読む。形が違えば共通の文言にする
@@ -27,7 +31,7 @@ function NoteList({ title, notes }: { title: string; notes?: Note[] }) {
     if (!notes?.length) return null;
     return <details open>
         <summary>{title} {notes.length.toLocaleString('ja-JP')} 件</summary>
-        <ul>{notes.map(n => <li key={n.番号}>{n.番号}{n.答え != null && `（答え: ${n.答え}）`}{n.理由 && ` — ${n.理由}`}</li>)}</ul>
+        <ul>{notes.map(n => <li key={n.番号}>{n.番号}{n.答え != null && `（答え: ${answerText(n.答え)}）`}{n.理由 && ` — ${n.理由}`}</li>)}</ul>
     </details>;
 }
 
@@ -42,9 +46,9 @@ function Outcome({ state }: { state: RerunState }) {
     const fresh = result.前の一覧に無かった問い;
     return <div role="status" aria-label="流し直しの結果">
         <p>流し直しが終わりました（版 {result.前の版} → {result.新しい版}）。
-            回答待ち {result.開いている問い.前 ?? '不明'} → {result.開いている問い.後 ?? '不明'} 件、
+            回答待ち {result.開いている問い.前 ?? '不明'} → {result.開いている問い.後 ?? '不明'} 件{result.管理者宛ての問い && `（うち一覧の管理者宛て ${result.管理者宛ての問い.前} → ${result.管理者宛ての問い.後} 件）`}、
             閉じた問い {result.閉じた問い.length} 件、
-            前の一覧に無かった問い {fresh.件数} 件{fresh.前の一覧が上限で切れていた && '（前の一覧は上限で切れていたため、前からあった問いを含みます）'}。</p>
+            前の一覧に無かった問い {fresh.件数} 件{!!fresh.うち管理者宛て && `（うち管理者宛て ${fresh.うち管理者宛て} 件）`}{fresh.前の一覧が上限で切れていた && '（前の一覧は上限で切れていたため、前からあった問いを含みます）'}。</p>
         <NoteList title="受けられず開いたままの答え" notes={result.開いたままの答え} />
         <NoteList title="直した内容の確認待ち" notes={result.確認待ちの答え} />
         <NoteList title="閉じたか確かめられない答え" notes={result.確かめられない答え} />

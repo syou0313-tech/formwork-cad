@@ -22,10 +22,11 @@ const finished = {
         前の版: 3, 新しい版: 4,
         閉じた問い: [{ 番号: 'Q-A', 答え: '100', 理由: null }],
         開いたままの答え: [{ 番号: 'Q-B', 答え: '200', 理由: '流し直しで通しが答えを受けず、問いは開いたままです' }],
-        確認待ちの答え: [{ 番号: 'Q-C', 答え: '直す', 理由: '直した内容の確認を待っています（人の確認待ち）' }],
+        確認待ちの答え: [{ 番号: 'Q-C', 答え: { 選んだ: '直す', 理由: '寸法が違う' }, 理由: '直した内容の確認を待っています（人の確認待ち）' }],
         確かめられない答え: [],
-        前の一覧に無かった問い: { 件数: 2, 番号: ['Q-D', 'Q-E'], 前の一覧が上限で切れていた: false },
+        前の一覧に無かった問い: { 件数: 2, 番号: ['Q-D', 'Q-E'], うち管理者宛て: 1, 前の一覧が上限で切れていた: false },
         開いている問い: { 前: 5, 後: 6 },
+        管理者宛ての問い: { 前: 1, 後: 2 },
     },
 };
 const refused = (status: number, detail: unknown) => Object.assign(new Error('refused'), { response: { status, data: { detail } } });
@@ -64,7 +65,9 @@ describe('保存した答えで流し直す', () => {
         expect(result).toHaveTextContent('閉じた問い 1 件');
         expect(result).toHaveTextContent('前の一覧に無かった問い 2 件');
         expect(result).toHaveTextContent('Q-B（答え: 200） — 流し直しで通しが答えを受けず、問いは開いたままです');
-        expect(result).toHaveTextContent('直した内容の確認を待っています');
+        expect(result).toHaveTextContent('Q-C（答え: 直す・寸法が違う） — 直した内容の確認を待っています');
+        expect(result).toHaveTextContent('うち一覧の管理者宛て 1 → 2 件');
+        expect(result).toHaveTextContent('前の一覧に無かった問い 2 件（うち管理者宛て 1 件）');
         expect(button).toBeEnabled();
     });
 
