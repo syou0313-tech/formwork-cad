@@ -292,7 +292,7 @@ async def test_rerun_starts_hands_off_to_background_and_reports_running(started)
     api.guard.assert_awaited_with(api.db, api.project_id, api.org_id, write=True)
     assert (await api.client.get(api.base + "/rerun")).json()["流し直し"]["状態"] == "流し直し中"
     # 流し直し中も、まとめは前のまま返す。
-    assert (await api.client.get(api.base)).json() == api.task.result["view_summary"]
+    assert (await api.client.get(api.base)).json() == view.with_answer_fields(api.task.result["view_summary"])
     # 二重に始めず、409 と今の状態を返す。
     again = await api.client.post(api.base + "/rerun")
     assert again.status_code == 409 and again.json()["detail"]["流し直し"]["状態"] == "流し直し中"
@@ -569,4 +569,81 @@ async def test_fields_check_the_drawing_and_version_first(api):
     url = _review(api)
     stale = {**api.stamp, "revision": 2, "fields": {"選んだ": "このままでよい", "理由": "合う"}}
     assert (await api.client.post(url, json=stale)).status_code == 409
+    _not_saved(api)
+
+
+# ---- 数値の欄・手拾い（I7）・線の対の行き先 ------------------------------------------
+
+MANUAL_PLACE = {"図番": "S-3", "通り": "有る", "切り出し": "無い", "証明の不足": ["場所"]}
+
+
+def _manual(api):
+    return _add_question(api, "Q-S11-m1", 段="S11", 問いの文="手拾いした数量と計算式を入力してください",
+                         入力の型="I7", 候補=[], 手拾いの場所=MANUAL_PLACE,
+                         受ける形={"数量": "数", "単位": ["㎡", "m³"], "根拠": {"図番": "図番", "計算式": "数式"}})
+
+
+def _line(api, candidates=("G1",)):
+    return _add_question(api, "Q-S8-line-p1", 段="S8", 問いの文="この線の対の行き先を確かめてください",
+                         候補=["部材", "部材でない（理由を入力）", "どれでもない"], 部材の候補=list(candidates))
+
+
+@pytest.mark.asyncio
+async def test_summary_shows_the_answer_field_without_changing_the_saved_record(api):
+    _scale_question(api)
+    _manual(api)
+    body = (await api.client.get(api.base)).json()
+    fields = {q["番号"]: q.get("答える欄") for q in body["問い"]}
+    assert fields["Q1"] is None
+    assert fields["Q-S0-p1-scale-aa"]["単位"] == "分母"
+    assert fields["Q-S11-m1"]["要る欄"] == ["数量", "単位", "図番", "計算式", "切り出し"]
+    assert api.task.result["view_summary"] == api.original
+
+
+@pytest.mark.asyncio
+async def test_manual_quantity_with_formula_is_saved_as_the_pipeline_answer(api):
+    url = _manual(api)
+    fields = {"数量": "12.36", "単位": "㎡", "図番": "S-3", "計算式": "3.5×3.53", "切り出し": "S-3 右下の階段"}
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["問い"][1]["状態"] == "回答済み" and body["問い"][1]["答える欄"]["種類"] == "手拾い"
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == fields and entry["入力の形"] == "欄"
+    assert entry["通しの答え"] == {"数量": 3.5 * 3.53, "単位": "㎡", "根拠": {
+        "図番": "S-3", "計算式": "3.5×3.53", "切り出し": {"画像の参照": "S-3 右下の階段"}}}
+    assert "答える欄" not in api.task.result["view_summary"]["問い"][1]
+
+
+@pytest.mark.parametrize(("fields", "reason"), [
+    ({"数量": "12", "単位": "㎡", "計算式": "12", "切り出し": "x"}, "図番"),
+    ({"数量": "12", "単位": "㎡", "図番": "S-3", "計算式": "3×5", "切り出し": "x"}, "合いません"),
+    ({"数量": "12", "単位": "㎡", "図番": "S-3", "計算式": "12"}, "切り出しを入力"),
+])
+@pytest.mark.asyncio
+async def test_manual_quantity_the_stage_would_drop_stays_open_with_the_reason(api, fields, reason):
+    url = _manual(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 422 and reason in response.json()["detail"]
+    _not_saved(api)
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({"選んだ": "部材", "部材の番号": "G1"}, {"選んだ": "部材", "部材の番号": "G1"}),
+    ({"選んだ": "部材でない（理由を入力）", "文字": "仮設の線"}, {"選んだ": "部材でない（理由を入力）", "文字": "仮設の線"}),
+])
+@pytest.mark.asyncio
+async def test_line_destination_is_saved_as_the_pipeline_answer(api, fields, expected):
+    url = _line(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 200, response.text
+    assert api.task.result["view_answers"][0]["通しの答え"] == expected
+
+
+@pytest.mark.parametrize("fields", [{"選んだ": "部材", "部材の番号": "G2"}, {"選んだ": "部材でない（理由を入力）"}])
+@pytest.mark.asyncio
+async def test_line_destination_off_the_candidates_or_without_reason_stays_open(api, fields):
+    url = _line(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 422 and response.json()["detail"]
     _not_saved(api)

@@ -21,7 +21,7 @@ from src.db.models import User
 from src.tasks.reading_v2_pilot_tasks import run_rerun_task
 from src.services.drawing_service import DrawingService
 from src.services.harness_v2 import q8_view, rerun
-from src.services.harness_v2.view_answers import convert_view_answers
+from src.services.harness_v2.view_answers import convert_view_answers, with_answer_fields
 from src.services.harness_v2.s10_questions import OPEN_QUESTION_STATES
 
 router = APIRouter(prefix="/projects/{project_id}/reading-v2-view")
@@ -32,11 +32,20 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)
 
 
 class AnswerFields(BaseModel):
-    """入力の型ごとの欄。I6 は選んだ（直す／このままでよい）と理由、I3 の自由記入は選んだと文字（図面の原文）。"""
+    """入力の型ごとの欄。I6 は選んだ（直す／このままでよい）と理由、I3 の自由記入は選んだと文字（図面の原文）、
+    I1 は文字（数値）、第8段の線の対は選んだと部材の番号か文字（対象外の理由）、
+    第11段の手拾い（I7）は数量・単位・図番・計算式と、記録に無ければ通り・切り出し。"""
     model_config = ConfigDict(extra="forbid")
     選んだ: _Text | None = None
     理由: _Text | None = None
     文字: _Text | None = None
+    部材の番号: _Text | None = None
+    数量: _Text | None = None
+    単位: _Text | None = None
+    図番: _Text | None = None
+    計算式: _Text | None = None
+    通り: _Text | None = None
+    切り出し: _Text | None = None
 
 
 class Answer(BaseModel):
@@ -144,7 +153,8 @@ def _png(content, kind, item):
 async def get_summary(project_id: UUID, db: AsyncSession = Depends(get_db),
                       org_id: UUID = Depends(get_current_org_id)):
     _, _, summary = await _current(db, project_id, org_id)
-    return summary
+    # 数値・手拾い・線の対の行き先の問いには、画面の欄（単位・候補・要る欄）を付けて返す。保存した記録は変えない。
+    return with_answer_fields(summary)
 
 
 @router.get("/{kind}/{number}/crop")
@@ -214,7 +224,7 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
              "入力": given, "入力の形": "一欄" if single else "欄", "通しの答え": converted["答え"][number]}
     task.result = {**task.result, "view_summary": updated, "view_answers": [*task.result.get("view_answers", []), entry]}
     await db.commit()
-    return updated
+    return with_answer_fields(updated)
 
 
 def _rerun_body(task):

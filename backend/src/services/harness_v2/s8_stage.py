@@ -673,6 +673,12 @@ def _apply_line_answers(lines, answers, members, aliases, related):
     table = {row["問いの番号"]: row for row in lines["records"] if row.get("問いの番号")}
     for inquiry in lines["questions"]:
         inquiry["受ける形"]["部材の番号"] = "部材を選ぶ時は部材の台帳の番号"
+        if (line := table.get(inquiry["番号"])) is not None:
+            # 画面の部材の欄に出す候補。下の受け取りと同じ照合（同じ線・棟・階の元の記録を持つ部材）で選ぶ。
+            inquiry["部材の候補"] = [
+                members[old]["番号"] for old, sources in related.items()
+                if old in members and any(_same_line_source(line, source) for source in sources.values())
+            ]
         answer = answers.get(inquiry["番号"])
         if not isinstance(answer, dict):
             continue

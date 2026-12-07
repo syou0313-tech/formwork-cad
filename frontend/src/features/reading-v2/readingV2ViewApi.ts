@@ -20,6 +20,8 @@ export type Question = {
     候補: unknown[]; 答えると決まる行: string[]; 状態: string; 答え: unknown;
     /** 管理者宛ての問い（門の判断など）は「管理」。画面からは答えない。 */
     宛て?: string;
+    /** 数値・手拾い・線の対の行き先の問いに API が付ける画面の欄（単位・候補・要る欄）。 */
+    答える欄?: AnswerField;
     見せる図: { 頁: number | null; 範囲_紙pt: Box | null; 印: Box[] } | null;
     // 流し直しで答えが受けられず開いたままの問いに付く（rerun.py）。
     前の答え?: string | AnswerFields; 答えの扱い?: { 結果: string; 理由: string | null };
@@ -39,8 +41,20 @@ export type Summary = {
     };
 };
 
-/** 一欄の文字（I1・I3 の候補）か、型ごとの欄（I6 の選んだ・理由、I3 の自由記入の選んだ・文字）。 */
-export type AnswerFields = { 選んだ?: string; 理由?: string; 文字?: string };
+export type MemberCandidate = { 番号: string; 符号: string | null; 区分: string | null; 階: string | null };
+export type AnswerField =
+    | { 種類: '縮尺' | '高さ' | '厚さ'; 単位: string; 対象?: string; 決まり: string }
+    | { 種類: '手拾い'; 単位: string[]; 図番: string | null; 要る欄: ManualKey[]; 決まり: string }
+    | { 種類: '線の行き先'; 部材: string; 対象外: string; 部材の候補: MemberCandidate[] | null }
+    | { 種類: '未接続'; 理由: string };
+export type ManualKey = '数量' | '単位' | '図番' | '計算式' | '通り' | '切り出し';
+
+/**
+ * 一欄の文字（I1・I3 の候補）か、型ごとの欄（I6 の選んだ・理由、I3 の自由記入の選んだ・文字、
+ * 線の対の行き先の選んだ・部材の番号・文字、手拾いの数量・単位・図番・計算式・通り・切り出し）。
+ */
+export type AnswerFields = { 選んだ?: string; 理由?: string; 文字?: string; 部材の番号?: string }
+    & Partial<Record<ManualKey, string>>;
 export type AnswerPayload = { answer: string; fields?: never } | { fields: AnswerFields; answer?: never };
 
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/reading-v2-view`;

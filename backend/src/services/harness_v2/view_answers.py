@@ -4,12 +4,14 @@ API の保存（reading_v2_view.save_answer）、流し直し（rerun）、命�
 すべてここを通す。保存した「入力」と通しへ渡す答えが食い違わないよう、変換はこの 1 か所で行う。
 """
 
+import math
 import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping
 
-from . import gates, s1_page_roles, s2_levels, s3_stage
+from ...utils.jis_round import jis_round
+from . import gates, manual_quantity, s1_page_roles, s2_levels, s3_stage
 from .pipeline_view import OPEN, STAGES
 
 _ANSWERABLE = OPEN | {"回答済み"}
@@ -25,7 +27,8 @@ _EXTRA_INPUT = {
     ("S9", "小口と接する辺を確かめてください"): "辺の指定と、部材に接する場合は接する部材の番号が必要です",
     ("S9", "読み直した所の値を確かめてください"): "記録された候補を選ぶ欄か、候補に無い値を入力する欄が必要です",
 }
-VIEW_FIELDS = frozenset({"選んだ", "理由", "文字"})
+BASE_FIELDS = frozenset({"選んだ", "理由", "文字"})
+VIEW_FIELDS = frozenset({"選んだ", "理由", "文字", "部材の番号", "数量", "単位", "図番", "計算式", "通り", "切り出し"})
 # 段の受け取りが図面の原文（文字）をそのまま受ける I3 の問いは、第3段の断面（寸法の原文。変換で寸法を確かめる）と
 # 第1段の題の無い図（図名の原文・s1_page_roles.check_answer）だけ。ほかの段は打った文字を候補や台帳と照合し、
 # 合わない原文を理由を残さずに捨てる（第4段 4-4 は階の台帳・s4_stage._human_symbol、第5段の四角の種類は候補・
@@ -104,20 +107,162 @@ def _foot(question, text, shape):
     return {"対象": target, "単位": "mm", keys[0]: _positive_mm(text)}
 
 
-def _numeric_answer(question, text, choices, shape):
+def _numeric_target(question, choices, shape):
+    """I1 の問いが受ける一欄の数値。("縮尺", None)・("高さ", 階の名の一覧)・("台", None) のどれか。"""
     number, stage = question["番号"], question["段"]
     if stage == "S7" and number.startswith("Q-S7-foot-"):
-        return _foot(question, text, shape)
+        return "台", None
     if stage == "S2" and "高さの入力" in question:
-        return _height(text, question["高さの入力"])
+        return "高さ", question["高さの入力"]
     if stage == "S2" and (match := _HEIGHT_NUMBER.fullmatch(number)):
         # 表示では「高さの入力」を省く。段の問いを作る時の番号と候補から元の欄を復元する。
-        if match[1] == "GL":
-            return _height(text, [s2_levels.GL])
-        return _height(text, choices or [s2_levels.BASE])
+        return "高さ", [s2_levels.GL] if match[1] == "GL" else (choices or [s2_levels.BASE])
     if stage in ("S0", "S2") and (set(shape) == {"分母"} or _SCALE_NUMBER.fullmatch(number)):
-        return _scale(text, choices)
+        return "縮尺", None
     raise _unsupported("どの欄に数値を入れるか分かりません")
+
+
+def _numeric_answer(question, text, choices, shape):
+    kind, names = _numeric_target(question, choices, shape)
+    if kind == "台":
+        return _foot(question, text, shape)
+    if kind == "高さ":
+        return _height(text, names)
+    return _scale(text, choices)
+
+
+def _numeric_field(question, choices, shape):
+    """画面の数値の欄（単位と、受ける数の決まり）。受けられない問いは ValueError。"""
+    kind, names = _numeric_target(question, choices, shape)
+    if kind == "縮尺":
+        return {"種類": "縮尺", "単位": "分母", "決まり": "1/ の後ろの分母を正の整数で入力します（例 1/100 なら 100）"}
+    if kind == "高さ":
+        _height("0", names)  # 階が一つに決まらない問いはここで受けない理由を返す
+        name = names[0]
+        rule = ("1階の床の高さは基準の 0 です" if name == s2_levels.BASE
+                else "1階の床からの高さを、下がる時は − を付けた整数で入力します")
+        return {"種類": "高さ", "単位": "mm", "対象": name, "決まり": rule}
+    label = question.get("問いの文") or question.get("問い") or ""
+    match = _FOOT_TARGET.match(label) if isinstance(label, str) else None
+    keys = [key for key in shape if key in ("厚さ_mm", "高さ_mm")]
+    _foot(question, "1", shape)  # 対象や欄が分からない問いはここで受けない理由を返す
+    key = keys[0] if keys else ("厚さ_mm" if match[2] == "独立基礎" else "高さ_mm")
+    return {"種類": "厚さ" if key == "厚さ_mm" else "高さ", "単位": "mm",
+            "対象": question.get("対象の名") or match[1], "決まり": "正の数を mm で入力します"}
+
+
+LINE_QUESTION = ("S8", "この線の対の行き先を確かめてください")
+LINE_MEMBER = "部材"
+LINE_NOT_MEMBER = "部材でない（理由を入力）"
+
+
+def _line_fields(question, fields):
+    """第8段の線の対の行き先。部材は照合済みの候補（部材の候補）から、対象外は理由の文字。
+
+    受け取り（s8_stage._apply_line_answers）は、部材の台帳で同じ線・棟・階の元の記録を持つ部材だけを受ける。
+    表示用のまとめには台帳が無いので、段が同じ照合で選んだ「部材の候補」に無い番号は受けない。
+    """
+    if "理由" in fields:
+        raise ValueError("対象外にする理由は文字の欄に入力してください")
+    chosen, member, text = fields.get("選んだ"), fields.get("部材の番号"), fields.get("文字")
+    if chosen == LINE_MEMBER:
+        if text is not None:
+            raise ValueError("部材を選んだ時は理由を入力しません。対象外にする時は「部材でない」を選んでください")
+        candidates = question.get("部材の候補")
+        if not isinstance(candidates, list):
+            raise _unsupported("表示用のまとめに照合済みの部材の候補がありません。流し直して作り直してから答えてください")
+        if member is None:
+            raise ValueError("行き先の部材を選んでください")
+        if member not in candidates:
+            raise ValueError("選んだ部材は、この線の対と同じ線・棟・階の部材の候補にありません。候補から選んでください")
+        return {"選んだ": LINE_MEMBER, "部材の番号": member}
+    if chosen == LINE_NOT_MEMBER:
+        if member is not None:
+            raise ValueError("対象外にする時は部材を選びません")
+        if text is None:
+            raise ValueError("対象外にする理由を入力してください")
+        return {"選んだ": LINE_NOT_MEMBER, "文字": text}
+    raise ValueError("「部材」か「部材でない（理由を入力）」を選んでください")
+
+
+MANUAL_QUESTION = ("S11", "手拾いした数量と計算式を入力してください")
+MANUAL_FIELDS = frozenset({"数量", "単位", "図番", "計算式", "通り", "切り出し"})
+MANUAL_DIGITS = {"㎡": 2, "m³": 3}  # 製品の丸め（面積 0.01㎡・体積 0.001m³）。段も同じ桁で丸める。
+_UNITS = {"m2": "㎡", "m3": "m³"}
+
+
+def _manual_place(question):
+    place = question.get("手拾いの場所")
+    if not isinstance(place, Mapping) or not isinstance(place.get("証明の不足"), list):
+        raise _unsupported("表示用のまとめに手拾いの図番と場所の記録がありません。流し直して作り直してから答えてください")
+    other = [str(f) for f in place["証明の不足"] if f not in ("場所", "問いと答え")]
+    if other:
+        raise _unsupported(f"手拾いの証明に{'、'.join(other)}が足りず、数量と根拠だけでは受けられません")
+    for key in ("通り", "切り出し"):
+        if place.get(key) not in ("有る", "無い"):
+            raise _unsupported(f"記録の{key}が不完全で、画面の入力で置き換えられません")
+    drawing = place.get("図番")
+    return place, drawing if isinstance(drawing, str) and drawing.strip() else None
+
+
+def _manual_field(question):
+    place, drawing = _manual_place(question)
+    shape = question.get("受ける形") or {}
+    units = [u for u in shape.get("単位") or MANUAL_DIGITS if u in MANUAL_DIGITS] if isinstance(shape, Mapping) else []
+    return {"種類": "手拾い", "単位": units or list(MANUAL_DIGITS), "図番": drawing,
+            "要る欄": ["数量", "単位", "図番", "計算式", *(k for k in ("通り", "切り出し") if place[k] == "無い")],
+            "決まり": "計算式（数と＋－×÷・括弧）の値が数量と合うこと。数量は式の値か、面積 0.01㎡・体積 0.001m³ に丸めた値"}
+
+
+def _decimal(text):
+    normalized = unicodedata.normalize("NFKC", text).replace(",", "")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", normalized) or float(normalized) <= 0:
+        raise ValueError("数量を正の数で入力してください")
+    return float(normalized)
+
+
+def _manual_fields(question, fields):
+    """第11段の手拾い（I7）。受け取り（s11_stage._manual_input）と同じ確かめをして、受けられる形だけを返す。"""
+    place, drawing = _manual_place(question)
+    if set(fields) - MANUAL_FIELDS:
+        raise ValueError("手拾いは数量・単位・図番・計算式（記録に無ければ通り・切り出し）の欄で答えてください")
+    absent = [key for key in ("数量", "単位", "図番", "計算式") if key not in fields]
+    if absent:
+        raise ValueError(f"{'、'.join(absent)}を入力してください。根拠の無い数量は受けません")
+    unit = unicodedata.normalize("NFKC", fields["単位"]).replace("²", "2").replace("³", "3")
+    unit = _UNITS.get(unit)
+    shape = question.get("受ける形") or {}
+    allowed = shape.get("単位") if isinstance(shape, Mapping) and isinstance(shape.get("単位"), list) else MANUAL_DIGITS
+    if unit not in allowed:
+        raise ValueError("単位は ㎡（型枠）か m³（コンクリート）を選んでください")
+    amount = _decimal(fields["数量"])
+    value = manual_quantity.evaluate(fields["計算式"])
+    if value is None or value <= 0:
+        raise ValueError("計算式は数と＋－×÷・括弧だけで、正の値になる式を書いてください")
+    digits = MANUAL_DIGITS[unit]
+    rounded = jis_round(value, digits)
+    if math.isclose(value, amount):
+        quantity = amount
+    elif math.isclose(rounded, amount):
+        # 丸めた数量で答えた時は、式の値をそのまま段へ渡す（段が同じ桁で丸める）。
+        quantity = value
+    else:
+        raise ValueError(f"計算式の値 {value:g}{unit}（{10 ** -digits:g}{unit} に丸めて {rounded:.{digits}f}）と"
+                         f"数量 {amount:g}{unit} が合いません")
+    sheet = fields["図番"]
+    if drawing is not None:
+        if sheet != drawing.strip():
+            raise ValueError(f"図番は記録にある「{drawing.strip()}」を入力してください")
+        sheet = drawing
+    evidence = {"図番": sheet, "計算式": fields["計算式"]}
+    for key in ("通り", "切り出し"):
+        if place[key] == "有る" and key in fields:
+            raise ValueError(f"{key}は記録にあるので入力しません")
+        if place[key] == "無い":
+            if key not in fields:
+                raise ValueError(f"記録に{key}が無いので、{key}を入力してください")
+            evidence[key] = fields[key] if key == "通り" else {"画像の参照": fields[key]}
+    return {"数量": quantity, "単位": unit, "根拠": evidence}
 
 
 def _choice_answer(question, text, choices, shape):
@@ -154,7 +299,7 @@ def _fields(raw):
     """画面の欄（選んだ・理由・文字）を、空の欄を除いた文字列の辞書にする。"""
     if set(raw) - VIEW_FIELDS:
         extra = "、".join(str(key) for key in raw if key not in VIEW_FIELDS)
-        raise ValueError(f"画面の答えの欄は選んだ・理由・文字だけです（{extra}）")
+        raise ValueError(f"画面の答えの欄は選んだ・理由・文字と、型ごとの欄（{'・'.join(sorted(VIEW_FIELDS - BASE_FIELDS))}）だけです（{extra}）")
     fields = {}
     for key, value in raw.items():
         if value is None:
@@ -231,6 +376,53 @@ def _review_fields(question, fields, shape):
     return {"選んだ": answer["選んだ"], "理由": answer["理由"]}
 
 
+def _kind(question):
+    label = question.get("問いの文") or question.get("問い")
+    return question["段"], label if isinstance(label, str) else None
+
+
+def answer_field(question, rows=None):
+    """画面に出す答えの欄（数値・手拾い・線の対の行き先）。欄を出せない問いは理由を返す。ほかの問いは None。
+
+    rows は表示用のまとめの行（番号ごと）。線の対の部材の候補に、行にある符号・区分・階を添える。
+    """
+    form, kind = question.get("入力の型") or question.get("打ち込む型"), _kind(question)
+    choices = question.get("候補") or []
+    shape = question.get("受ける形") or {}
+    if not isinstance(choices, list) or not isinstance(shape, Mapping):
+        return None
+    try:
+        if form == "I1":
+            return _numeric_field(question, choices, shape)
+        if form == "I7" and kind == MANUAL_QUESTION:
+            return _manual_field(question)
+        if form == "I3" and kind == LINE_QUESTION:
+            candidates = question.get("部材の候補")
+            if isinstance(candidates, list):
+                rows = rows or {}
+                candidates = [{"番号": n, **{k: (rows.get(n) or {}).get(k) for k in ("符号", "区分", "階")}}
+                              for n in candidates]
+            return {"種類": "線の行き先", "部材": LINE_MEMBER, "対象外": LINE_NOT_MEMBER,
+                    "部材の候補": candidates if isinstance(candidates, list) else None}
+    except ValueError as error:
+        return {"種類": "未接続", "理由": str(error)}
+    return None
+
+
+def with_answer_fields(summary):
+    """表示用のまとめの写しに、問いごとの「答える欄」を付ける（保存した記録は変えない）。"""
+    questions = summary.get("問い") if isinstance(summary, Mapping) else None
+    if not isinstance(questions, list):
+        return summary
+    rows = {row["番号"]: row for row in summary.get("行") or () if isinstance(row, Mapping) and "番号" in row}
+    shown = []
+    for question in questions:
+        field = answer_field(question, rows) if isinstance(question, Mapping) and isinstance(question.get("番号"), str) \
+            and isinstance(question.get("段"), str) else None
+        shown.append({**question, "答える欄": field} if field else question)
+    return {**summary, "問い": shown}
+
+
 def _convert(question, raw):
     form = question.get("入力の型") or question.get("打ち込む型")
     choices = question.get("候補") or []
@@ -239,6 +431,16 @@ def _convert(question, raw):
         raise ValueError("問いの候補または受ける形を確認できません")
     if isinstance(raw, Mapping):
         fields = _fields(raw)
+        kind = _kind(question)
+        if form == "I7" and kind == MANUAL_QUESTION:
+            return _manual_fields(question, fields)
+        if form == "I3" and kind == LINE_QUESTION:
+            if set(fields) - {"選んだ", "理由", "文字", "部材の番号"}:
+                raise ValueError("線の対の行き先は、部材を選ぶか、対象外にする理由を入力してください")
+            return _line_fields(question, fields)
+        if set(fields) - BASE_FIELDS:
+            extra = "、".join(key for key in fields if key not in BASE_FIELDS)
+            raise ValueError(f"この問いは{extra}の欄を受けません")
         if form == "I6":
             return _review_fields(question, fields, shape)
         if form == "I3":

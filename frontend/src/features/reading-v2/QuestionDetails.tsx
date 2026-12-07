@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { AnswerPayload, Question } from './readingV2ViewApi';
+import { useState, type ReactNode } from 'react';
+import type { AnswerField, AnswerFields, AnswerPayload, ManualKey, Question } from './readingV2ViewApi';
 
 function recordLines(value: unknown, path = ''): string[] {
     const line = (text: string) => [path ? `${path}: ${text}` : text];
@@ -37,12 +37,109 @@ function payloadOf(form: string, choice: string, text: string): AnswerPayload | 
     return choice ? { answer: choice } : null;
 }
 
+/** 回答の欄を囲む form。保存できなかった理由は欄の下に出し、入力は残す。 */
+function SaveForm({ legend, payload, onSave, busy, children }: {
+    legend: string; payload: AnswerPayload | null; onSave: SaveAnswer; busy: boolean; children: ReactNode;
+}) {
+    const [refused, setRefused] = useState('');
+    const submit = async () => {
+        if (!payload || busy) return;
+        setRefused('');
+        const reason = await onSave(payload);
+        if (reason) setRefused(reason);
+    };
+    return <form onSubmit={e => { e.preventDefault(); void submit(); }}>
+        <fieldset disabled={busy}><legend>{legend}</legend>
+            {children}
+            {refused && <p role="alert">保存できませんでした。{refused}</p>}
+            <button type="submit" disabled={!payload || busy}>回答を保存</button>
+        </fieldset>
+    </form>;
+}
+
+type FormProps<K extends AnswerField['種類']> = {
+    field: Extract<AnswerField, { 種類: K }>; onSave: SaveAnswer; busy: boolean;
+};
+
+/** I1。縮尺は分母、高さ・厚さは mm の一欄。単位を欄の横に示す。 */
+function NumberForm({ field, onSave, busy }: FormProps<'縮尺' | '高さ' | '厚さ'>) {
+    const [value, setValue] = useState('');
+    const scale = field.種類 === '縮尺';
+    const typed = value.trim();
+    const label = scale ? '縮尺の分母' : `${field.対象 ?? ''}の${field.種類}`;
+    return <SaveForm legend="数値を入力する" payload={typed ? { answer: typed } : null} onSave={onSave} busy={busy}>
+        <label>{label}{scale && ' 1/'}
+            <input inputMode={scale ? 'numeric' : 'decimal'} maxLength={40} value={value}
+                onChange={e => setValue(e.target.value)} />{scale ? '' : ` ${field.単位}`}</label>
+        <p>{field.決まり}</p>
+    </SaveForm>;
+}
+
+const MANUAL_LABELS: Record<ManualKey, string> = {
+    数量: '数量', 単位: '単位', 図番: '図番', 計算式: '計算式（数と＋－×÷・括弧）',
+    通り: '通り（記録に無いので入力）', 切り出し: '切り出し（図面上の場所を示す参照。記録に無いので入力）',
+};
+
+/** 第11段の手拾い（I7）。数量・単位・図番・計算式と、記録に無い時だけ通り・切り出し。 */
+function ManualForm({ field, onSave, busy }: FormProps<'手拾い'>) {
+    const [values, setValues] = useState<Partial<Record<ManualKey, string>>>(
+        { 単位: field.単位[0] ?? '', 図番: field.図番 ?? '' });
+    const filled = Object.fromEntries(field.要る欄
+        .map(key => [key, (values[key] ?? '').trim()] as const).filter(([, v]) => v)) as AnswerFields;
+    const complete = field.要る欄.every(key => filled[key]);
+    const set = (key: ManualKey) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
+    return <SaveForm legend="手拾いした数量と根拠" payload={complete ? { fields: filled } : null} onSave={onSave} busy={busy}>
+        {field.要る欄.map(key => key === '単位'
+            ? <label key={key}>単位<select value={values.単位 ?? ''} onChange={set('単位')}>
+                {field.単位.map(unit => <option key={unit} value={unit}>
+                    {unit}{unit === '㎡' ? '（型枠）' : unit === 'm³' ? '（コンクリート）' : ''}</option>)}
+            </select></label>
+            : <label key={key}>{MANUAL_LABELS[key]}
+                <input maxLength={2000} inputMode={key === '数量' ? 'decimal' : undefined}
+                    value={values[key] ?? ''} onChange={set(key)} />
+                {key === '数量' && ` ${values.単位 ?? ''}`}</label>)}
+        <p>{field.決まり}</p>
+    </SaveForm>;
+}
+
+/** 第8段の線の対の行き先。部材は照合済みの候補から選び、対象外は理由を文字で送る。 */
+function LineForm({ field, onSave, busy }: FormProps<'線の行き先'>) {
+    const [choice, setChoice] = useState('');
+    const [member, setMember] = useState('');
+    const [text, setText] = useState('');
+    const candidates = field.部材の候補 ?? [];
+    const payload: AnswerPayload | null = choice === field.部材
+        ? member ? { fields: { 選んだ: choice, 部材の番号: member } } : null
+        : choice === field.対象外 && text.trim() ? { fields: { 選んだ: choice, 文字: text.trim() } } : null;
+    return <SaveForm legend="線の対の行き先を選ぶ" payload={payload} onSave={onSave} busy={busy}>
+        {[field.部材, field.対象外].map(option => <button key={option} type="button" aria-pressed={choice === option}
+            onClick={() => setChoice(option)}>{option}</button>)}
+        {choice === field.部材 && (candidates.length ? <label>行き先の部材
+            <select value={member} onChange={e => setMember(e.target.value)}>
+                <option value="">選んでください</option>
+                {candidates.map(c => <option key={c.番号} value={c.番号}>
+                    {[c.番号, c.符号, c.区分, c.階].filter(Boolean).join(' ・ ')}</option>)}
+            </select></label>
+            : <p role="status">同じ線・棟・階で照合できた部材の候補がありません（対象外にするか、流し直し後に答えてください）</p>)}
+        {choice === field.対象外 && <label>対象外にする理由
+            <textarea maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>}
+    </SaveForm>;
+}
+
+function FieldForm({ field, onSave, busy }: { field: AnswerField; onSave: SaveAnswer; busy: boolean }) {
+    switch (field.種類) {
+        case '手拾い': return <ManualForm field={field} onSave={onSave} busy={busy} />;
+        case '線の行き先': return <LineForm field={field} onSave={onSave} busy={busy} />;
+        case '未接続': return <p>この問いは画面からは答えられません。{field.理由}</p>;
+        default: return <NumberForm field={field} onSave={onSave} busy={busy} />;
+    }
+}
+
 export function QuestionDetails({ question, onSave, busy }: {
     question: Question; onSave: SaveAnswer; busy: boolean;
 }) {
     const [choice, setChoice] = useState('');
     const [text, setText] = useState('');
-    const [refused, setRefused] = useState('');
     const form = question.入力の型;
     const review = form === 'I6';
     const free = FREE_CHOICES.includes(choice);
@@ -50,14 +147,9 @@ export function QuestionDetails({ question, onSave, busy }: {
     const choices = question.候補.filter((value): value is string => typeof value === 'string');
     const open = ['開いている', '直す待ち', '人の確認待ち'].includes(question.状態);
     const allStrings = choices.length > 0 && choices.length === question.候補.length;
+    const field = question.答える欄;
     const connected = (form === 'I3' && allStrings)
         || (review && allStrings && choices.every(option => REVIEW_CHOICES.includes(option)));
-    const submit = async () => {
-        if (!payload || busy) return;
-        setRefused('');
-        const reason = await onSave(payload);
-        if (reason) setRefused(reason);
-    };
     return <section><h4>{question.問いの文}</h4><p>{question.理由}</p>
         <p>答えると決まる行 {question.答えると決まる行.length} 件</p>
         {!open ? <>
@@ -66,21 +158,18 @@ export function QuestionDetails({ question, onSave, busy }: {
         </> : question.宛て === '管理' ? <>
             <p>{question.状態}</p>
             <p role="status">管理者の確認待ち（この問いは管理者宛てのため、ここでは答えられません）</p>
-        </> : !connected ? <>
+        </> : field ? <FieldForm field={field} onSave={onSave} busy={busy} />
+        : !connected ? <>
             <p>{form === 'I3' ? 'この候補の入力は未接続です' : `この入力の型は未接続です（${form}）`}</p>
             {question.候補.length > 0 && <dl>{question.候補.map((candidate, i) =>
                 <div key={i}><dt>候補 {i + 1}</dt><dd><RecordValues value={candidate} /></dd></div>)}</dl>}
-        </> : <form onSubmit={e => { e.preventDefault(); void submit(); }}>
-            <fieldset disabled={busy}><legend>{review ? '指摘を確かめて選ぶ' : '回答を選ぶ'}</legend>
-                {choices.map(option => <button key={option} type="button" aria-pressed={choice === option}
-                    onClick={() => setChoice(option)}>{option}</button>)}
-                {review && <label>理由（直す時は、どこを直すか）
-                    <textarea maxLength={2000} required value={text} onChange={e => setText(e.target.value)} /></label>}
-                {!review && free && <label>図面の原文（文字）
-                    <textarea maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>}
-                {refused && <p role="alert">保存できませんでした。{refused}</p>}
-                <button type="submit" disabled={!payload || busy}>回答を保存</button>
-            </fieldset>
-        </form>}
+        </> : <SaveForm legend={review ? '指摘を確かめて選ぶ' : '回答を選ぶ'} payload={payload} onSave={onSave} busy={busy}>
+            {choices.map(option => <button key={option} type="button" aria-pressed={choice === option}
+                onClick={() => setChoice(option)}>{option}</button>)}
+            {review && <label>理由（直す時は、どこを直すか）
+                <textarea maxLength={2000} required value={text} onChange={e => setText(e.target.value)} /></label>}
+            {!review && free && <label>図面の原文（文字）
+                <textarea maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>}
+        </SaveForm>}
     </section>;
 }

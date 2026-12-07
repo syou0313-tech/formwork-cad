@@ -81,3 +81,83 @@ it('管理者宛ての問いには答えの欄を出さず、管理者の確認�
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: '直す' })).toBeNull();
 });
+
+it('数値の問いは単位を示し、入力した数を一欄で送る', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I1',
+        答える欄: { 種類: '高さ', 単位: 'mm', 対象: 'GL', 決まり: '下がる時は − を付けた整数' } }}
+        busy={false} onSave={onSave} />);
+    expect(screen.getByText(/mm/)).toBeVisible();
+    expect(screen.getByText('下がる時は − を付けた整数')).toBeVisible();
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /GLの高さ/ }), ' -100 ');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ answer: '-100' });
+});
+
+it('縮尺は分母の欄で送る', async () => {
+    const onSave = vi.fn().mockResolvedValue('縮尺の分母を正の整数で入力してください');
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I1',
+        答える欄: { 種類: '縮尺', 単位: '分母', 決まり: '分母を正の整数で' } }} busy={false} onSave={onSave} />);
+    const input = screen.getByRole('textbox', { name: /縮尺の分母 1\// });
+    await userEvent.type(input, '0');
+    await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ answer: '0' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('正の整数');
+    expect(input).toHaveValue('0');
+});
+
+it('手拾いは要る欄がそろうまで保存せず、数量・単位・図番・計算式と足りない場所を欄で送る', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 段: 'S11', 入力の型: 'I7',
+        答える欄: { 種類: '手拾い', 単位: ['㎡', 'm³'], 図番: 'S-3', 要る欄: ['数量', '単位', '図番', '計算式', '切り出し'],
+            決まり: '計算式の値が数量と合うこと' } }} busy={false} onSave={onSave} />);
+    expect(screen.getByRole('textbox', { name: '図番' })).toHaveValue('S-3');
+    expect(screen.queryByRole('textbox', { name: /通り/ })).toBeNull();
+    expect(screen.getByRole('option', { name: 'm³（コンクリート）' })).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    await userEvent.type(screen.getByRole('textbox', { name: /数量/ }), '1.234');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '単位' }), 'm³');
+    await userEvent.type(screen.getByRole('textbox', { name: /計算式/ }), '1.234×1');
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /切り出し/ }), 'S-3 右下');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: {
+        数量: '1.234', 単位: 'm³', 図番: 'S-3', 計算式: '1.234×1', 切り出し: 'S-3 右下' } });
+});
+
+it('線の対の行き先は照合済みの部材を選ぶか、対象外の理由を文字で送る', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 段: 'S8', 入力の型: 'I3', 候補: ['部材', '部材でない（理由を入力）', 'どれでもない'],
+        答える欄: { 種類: '線の行き先', 部材: '部材', 対象外: '部材でない（理由を入力）',
+            部材の候補: [{ 番号: 'S6-G1', 符号: 'G1', 区分: '大梁', 階: '1FL' }] } }} busy={false} onSave={onSave} />);
+    expect(screen.queryByRole('button', { name: 'どれでもない' })).toBeNull();
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    await userEvent.click(screen.getByRole('button', { name: '部材' }));
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /行き先の部材/ }), 'S6-G1');
+    expect(screen.getByRole('option', { name: 'S6-G1 ・ G1 ・ 大梁 ・ 1FL' })).toBeInTheDocument();
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith({ fields: { 選んだ: '部材', 部材の番号: 'S6-G1' } });
+    await userEvent.click(screen.getByRole('button', { name: '部材でない（理由を入力）' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /対象外にする理由/ }), '仮設の線');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith({ fields: { 選んだ: '部材でない（理由を入力）', 文字: '仮設の線' } });
+});
+
+it('部材の候補が無い線の対は、部材を選ばせずに理由を示す', async () => {
+    render(<QuestionDetails question={{ ...question, 段: 'S8', 入力の型: 'I3',
+        答える欄: { 種類: '線の行き先', 部材: '部材', 対象外: '部材でない（理由を入力）', 部材の候補: null } }}
+        busy={false} onSave={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: '部材' }));
+    expect(screen.getByRole('status')).toHaveTextContent('部材の候補がありません');
+    expect(screen.getByRole('button', { name: '回答を保存' })).toBeDisabled();
+});
+
+it('欄を出せない問いは API が返した理由を示し、保存の欄を出さない', () => {
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I1',
+        答える欄: { 種類: '未接続', 理由: '階ごとに高さを入力する欄が必要です' } }} busy={false} onSave={vi.fn()} />);
+    expect(screen.getByText(/階ごとに高さを入力する欄が必要です/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /保存/ })).toBeNull();
+});

@@ -1122,6 +1122,12 @@ class Questions:
             body["宛て"] = q["宛て"]
         if isinstance(q.get("対象"), str):
             body["対象の名"] = q["対象"]
+        # 画面の欄を段の受け取りと同じ確かめにするための材料。第8段の線の対は照合済みの部材の候補、
+        # 第11段の手拾いは記録にある図番と、通り・切り出しが有るか（有る／無い／不正）と証明の不足。
+        if isinstance(q.get("部材の候補"), list) and all(isinstance(n, str) for n in q["部材の候補"]):
+            body["部材の候補"] = q["部材の候補"]
+        if isinstance(q.get("手拾いの場所"), dict):
+            body["手拾いの場所"] = q["手拾いの場所"]
         # 後段の複製で内容を更新しても、最初の記録順（rowid）は変えない。
         self.db.execute("""INSERT INTO question VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                            stage=excluded.stage, body=excluded.body, weight=excluded.weight""",

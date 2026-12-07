@@ -323,6 +323,19 @@ def _show_manual_proof(source, inquiry):
     missing = [field for field in calculation.missing_proof_fields(source) if field != "問いと答え"]
     inquiry["手拾いの証明"] = proof
     inquiry["証明の不足"] = missing
+    # 画面の手拾いの欄が _manual_input と同じ確かめをするための要約（画像そのものは載せない）。
+    place = proof.get("場所") if isinstance(proof.get("場所"), dict) else {}
+    drawing = source["根拠の位置"].get("図番") or place.get("図番")
+    crop = calculation.proof_crop(place)
+    valid = {
+        "通り": calculation._valid_grid(place.get("通り")),
+        "切り出し": bool(manual_quantity.png_crop(crop.get("画像_png")) or calculation._text(crop.get("画像の参照"))),
+    }
+    inquiry["手拾いの場所"] = {
+        "図番": drawing if calculation._text(drawing) else None,
+        **{key: "有る" if ok else "不正" if place.get(key) else "無い" for key, ok in valid.items()},
+        "証明の不足": missing,
+    }
     if "場所" in missing:
         inquiry["受ける形"] = {**inquiry["受ける形"], "根拠": {
             **inquiry["受ける形"]["根拠"], "通り": "通りの名前", "切り出し": {"画像の参照": "図面の切り出し"},

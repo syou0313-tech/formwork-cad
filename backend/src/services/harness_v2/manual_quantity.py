@@ -10,8 +10,8 @@ from . import s1_page_roles as roles
 from . import s3_lists as lists
 
 
-def matches(formula, amount):
-    """数量の算術だけを受け、式に書いた結果を確かめる。"""
+def evaluate(formula):
+    """数量の算術（数と＋－×÷・括弧）だけを読み、式の値を返す。読めない式は None。"""
     operations = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 
     def read(node):
@@ -23,14 +23,22 @@ def matches(formula, amount):
             return -read(node.operand)
         raise ValueError("数量の算術でない")
 
-    if not isinstance(formula, str) or not formula.strip() or not lists._positive_number(amount):
-        return False
+    if not isinstance(formula, str) or not formula.strip():
+        return None
     formula = roles.norm(formula).translate(str.maketrans({"×": "*", "÷": "/"}))
     try:
-        expression = ast.parse(formula.strip(), mode="eval")
-        return math.isclose(read(expression.body), amount)
+        value = read(ast.parse(formula.strip(), mode="eval").body)
     except (SyntaxError, ValueError, ArithmeticError, RecursionError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def matches(formula, amount):
+    """数量の算術だけを受け、式に書いた結果を確かめる。"""
+    if not lists._positive_number(amount):
         return False
+    value = evaluate(formula)
+    return value is not None and math.isclose(value, amount)
 
 
 def png_crop(image):
