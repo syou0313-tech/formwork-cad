@@ -18,6 +18,8 @@ export type ResultRow = {
 export type Question = {
     番号: string; 段: string; 問いの文: string; 理由: string; 入力の型: string;
     候補: unknown[]; 答えると決まる行: string[]; 状態: string; 答え: unknown;
+    /** 管理者宛ての問い（門の判断など）は「管理」。画面からは答えない。 */
+    宛て?: string;
     見せる図: { 頁: number | null; 範囲_紙pt: Box | null; 印: Box[] } | null;
 };
 export type Summary = {

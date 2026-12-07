@@ -63,6 +63,9 @@ export function QuestionDetails({ question, onSave, busy }: {
         {!open ? <>
             <p>{question.状態}</p>
             {question.答え != null && <RecordValues value={question.答え} />}
+        </> : question.宛て === '管理' ? <>
+            <p>{question.状態}</p>
+            <p role="status">管理者の確認待ち（この問いは管理者宛てのため、ここでは答えられません）</p>
         </> : !connected ? <>
             <p>{form === 'I3' ? 'この候補の入力は未接続です' : `この入力の型は未接続です（${form}）`}</p>
             {question.候補.length > 0 && <dl>{question.候補.map((candidate, i) =>

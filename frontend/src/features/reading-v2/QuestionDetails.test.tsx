@@ -72,3 +72,12 @@ it('審査の候補が「直す／このままでよい」以外なら回答欄�
     expect(screen.getByText(/この入力の型は未接続です（I6）/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /保存/ })).toBeNull();
 });
+
+it('管理者宛ての問いには答えの欄を出さず、管理者の確認待ちと示す', () => {
+    render(<QuestionDetails question={{ ...question, 入力の型: 'I6', 候補: ['直す', 'このままでよい'], 宛て: '管理' }}
+        busy={false} onSave={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('管理者の確認待ち');
+    expect(screen.queryByRole('button', { name: /保存/ })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: '直す' })).toBeNull();
+});

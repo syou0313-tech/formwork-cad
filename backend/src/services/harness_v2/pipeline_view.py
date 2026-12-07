@@ -1117,6 +1117,9 @@ class Questions:
                 "手": q.get("手"), "符号": _refs(q.get("符号"))}
         if q.get("受ける形"):
             body["受ける形"] = q["受ける形"]
+        if isinstance(q.get("宛て"), str) and q["宛て"]:
+            # 管理者宛ての問い（門の判断など）は、画面の保存で利用者が閉じないよう宛てを残す。
+            body["宛て"] = q["宛て"]
         if isinstance(q.get("対象"), str):
             body["対象の名"] = q["対象"]
         # 後段の複製で内容を更新しても、最初の記録順（rowid）は変えない。

@@ -26,11 +26,11 @@ _EXTRA_INPUT = {
     ("S9", "読み直した所の値を確かめてください"): "記録された候補を選ぶ欄か、候補に無い値を入力する欄が必要です",
 }
 VIEW_FIELDS = frozenset({"選んだ", "理由", "文字"})
-# 「どれでもない」を選んで図面の原文を書く答えを受ける問い（README の表: 候補外には `文字`）。
-_FREE_TEXT_QUESTIONS = {
-    ("S4", "この線に付く符号を確かめてください"),
-    ("S5", "この四角は何ですか"),
-}
+# 段の受け取りが図面の原文（文字）をそのまま受ける I3 の問いは、第3段の断面（寸法の原文。変換で寸法を確かめる）と
+# 第1段の題の無い図（図名の原文・s1_page_roles.check_answer）だけ。ほかの段は打った文字を候補や台帳と照合し、
+# 合わない原文を理由を残さずに捨てる（第4段 4-4 は階の台帳・s4_stage._human_symbol、第5段の四角の種類は候補・
+# s5_stage の 5-2）。表示用のまとめには台帳が無く同じ照合ができないので、これらの自由記入は受けずに理由を返す。
+NOT_FREE_TEXT = "候補から選んでください。この問いの段は、候補に無い原文を受け取りません"
 _CHOICE_FIELDS = {"選んだ", "文字", "文字が要る候補", "指すが要る候補"}
 _PLACEHOLDERS = {"どれでもない", "どれでもない（入力する）"}
 _HEIGHT_NUMBER = re.compile(r"Q-S2-height-[A-Za-z0-9]+-(floors|GL)")
@@ -169,15 +169,13 @@ def _fields(raw):
 
 
 def _free_candidate(question, choices, shape):
-    """自由記入（図面の原文）を受ける候補の一覧。"""
-    untitled = question["段"] == "S1" and question["番号"].endswith("-untitled")
+    """第1段の題の無い図で、図名の原文（文字）が要る候補の一覧。"""
     needs_text = set(shape.get("文字が要る候補") or ())
-    return [c for c in choices if isinstance(c, str) and (
-        c in _PLACEHOLDERS or c in needs_text or (untitled and s1_page_roles.needs(c) == "文字"))]
+    return [c for c in choices if isinstance(c, str) and (c in needs_text or s1_page_roles.needs(c) == "文字")]
 
 
 def _choice_fields(question, fields, choices, shape):
-    """I3 の「選んだ」と「文字」。候補の選択だけなら一欄と同じ変換、自由記入は原文を添えて返す。"""
+    """I3 の「選んだ」と「文字」。候補の選択だけなら一欄と同じ変換、自由記入は段が原文を受ける問いだけ。"""
     if "理由" in fields:
         raise ValueError("この問いは理由の欄を受けません。候補を選ぶか、図面の原文を入力してください")
     chosen, text = fields.get("選んだ"), fields.get("文字")
@@ -187,21 +185,25 @@ def _choice_fields(question, fields, choices, shape):
         if chosen is not None and chosen not in _PLACEHOLDERS:
             raise ValueError("断面は「どれでもない（入力する）」を選び、図面の原文を入力してください")
         return _choice_answer(question, text or "", choices, shape)
+    if kind in _EXTRA_INPUT:
+        raise _unsupported(_EXTRA_INPUT[kind])
+    untitled = question["段"] == "S1" and question["番号"].endswith("-untitled")
+    if not untitled:
+        if text is not None or chosen in _PLACEHOLDERS:
+            raise ValueError(NOT_FREE_TEXT)
+        if chosen is None:
+            raise ValueError("候補を選んでください")
+        return _choice_answer(question, chosen, choices, shape)
+    free = _free_candidate(question, choices, shape)
     if text is None:
         if chosen is None:
             raise ValueError("候補を選んでください")
-        if chosen in _free_candidate(question, choices, shape):
+        if chosen in free:
             raise ValueError(f"「{chosen}」を選んだ時は、図面の原文を入力してください")
         return _choice_answer(question, chosen, choices, shape)
-    if kind in _EXTRA_INPUT:
-        raise _unsupported(_EXTRA_INPUT[kind])
     if set(shape) - _CHOICE_FIELDS:
         extra = "、".join(key for key in shape if key not in _CHOICE_FIELDS)
         raise _unsupported(f"{extra}の入力が必要です")
-    untitled = question["段"] == "S1" and question["番号"].endswith("-untitled")
-    if kind not in _FREE_TEXT_QUESTIONS and not untitled and "文字" not in shape:
-        raise _unsupported("この問いは候補の選択だけを受けます。図面の原文を受ける欄がありません")
-    free = _free_candidate(question, choices, shape)
     if chosen is None:
         if len(free) != 1:
             raise ValueError("原文を入力する候補を選んでください")
@@ -209,9 +211,7 @@ def _choice_fields(question, fields, choices, shape):
     if chosen not in choices:
         raise ValueError("選んだ候補が問いの候補にありません。表示された候補を選んでください")
     if chosen not in free:
-        raise ValueError(f"「{chosen}」は原文の入力を受けません。「どれでもない」を選んでから原文を入力してください")
-    if chosen in (shape.get("指すが要る候補") or ()) or (untitled and s1_page_roles.needs(chosen) == "指す"):
-        raise _unsupported("図の上で場所を指す入力が必要です")
+        raise ValueError(f"「{chosen}」は原文の入力を受けません。原文が要る候補を選んでから入力してください")
     return {"選んだ": chosen, "文字": text}
 
 

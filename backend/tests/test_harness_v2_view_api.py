@@ -492,14 +492,36 @@ async def test_s10_fix_that_needs_a_corrected_value_stays_open_with_the_reason(a
 
 @pytest.mark.asyncio
 async def test_free_text_choice_is_converted_before_saving(api):
-    url = _add_question(api, "Q-S4-symbol", 段="S4", 問いの文="この線に付く符号を確かめてください",
-                        候補=["G1", "どれでもない（入力する）"])
-    fields = {"選んだ": "どれでもない（入力する）", "文字": "G2"}
+    number = "Q-S1-drawing-p1-untitled"
+    url = _add_question(api, number, 段="S1", 問いの文="図名の確認", 候補=["図「断面」の一部", "別の図（図名を教える）"])
+    fields = {"選んだ": "別の図（図名を教える）", "文字": "基礎伏図"}
     response = await api.client.post(url, json={**api.stamp, "fields": fields})
     assert response.status_code == 200, response.text
     entry, = api.task.result["view_answers"]
     assert entry["入力"] == fields and entry["通しの答え"] == fields
-    assert rerun.answers_from_entries(api.task.result["view_answers"]) == {"Q-S4-symbol": fields}
+    assert rerun.answers_from_entries(api.task.result["view_answers"]) == {number: fields}
+
+
+@pytest.mark.parametrize(("stage", "label", "choices", "fields"), [
+    ("S5", "この四角は何ですか", ["柱", "どれでもない"], {"選んだ": "どれでもない", "文字": "壁柱"}),
+    ("S4", "この線に付く符号を確かめてください", ["G1", "どれでもない（入力する）"],
+     {"選んだ": "どれでもない（入力する）", "文字": "G2"}),
+])
+@pytest.mark.asyncio
+async def test_free_text_the_stage_would_drop_is_refused_and_stays_open(api, stage, label, choices, fields):
+    url = _add_question(api, "Q-free", 段=stage, 問いの文=label, 候補=choices)
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 422 and "候補から選んでください" in response.json()["detail"]
+    _not_saved(api)
+
+
+@pytest.mark.parametrize("fields", [{"選んだ": "このままでよい", "理由": "x"}, {"選んだ": "直す", "理由": "x"}])
+@pytest.mark.asyncio
+async def test_management_question_is_not_closed_from_the_customer_screen(api, fields):
+    url = _review(api, "Q-S8-gate", 段="S8", 問いの文="S8 の出口の門で止めました（x 1）。直しますか", 宛て="管理")
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 403 and "管理者" in response.json()["detail"]
+    _not_saved(api)
 
 
 @pytest.mark.asyncio

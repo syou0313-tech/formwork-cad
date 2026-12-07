@@ -295,53 +295,74 @@ def test_s10_fix_needing_a_corrected_value_is_refused_but_keep_is_taken():
     assert kept["答え"] == {"manage": {"選んだ": "このままでよい", "理由": "記録どおり"}}
 
 
-@pytest.mark.parametrize(("stage", "label", "choices", "fields", "expected"), [
-    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
-     {"選んだ": "どれでもない（入力する）", "文字": " G2 "}, {"選んだ": "どれでもない（入力する）", "文字": "G2"}),
-    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
-     {"文字": "G2"}, {"選んだ": "どれでもない（入力する）", "文字": "G2"}),
-    ("S5", "この四角は何ですか", ("柱", "どれでもない"),
-     {"選んだ": "どれでもない", "文字": "柱"}, {"選んだ": "どれでもない", "文字": "柱"}),
-    ("S5", "この四角は何ですか", ("柱", "どれでもない"), {"選んだ": "柱"}, {"選んだ": "柱"}),
-    ("S3", "この符号の断面を教えてください", ("どれでもない（入力する）",),
+# 段の受け取りが原文（文字）をそのまま受ける問い／原文を候補や台帳と照合して捨て得る問いの一覧。
+# 受ける側に足す時は、段の受け取りが打った文字を理由なしに捨てないことを確かめてから足す。
+FREE_TEXT_TAKEN = [
+    # 第3段の断面: 寸法の原文を変換で確かめ、段は {文字} を受ける。
+    ("Q-S3-x", "S3", "この符号の断面を教えてください", ("どれでもない（入力する）",),
      {"選んだ": "どれでもない（入力する）", "文字": "400×750"}, {"文字": "400×750"}),
-])
-def test_free_text_choice_keeps_the_placeholder_and_the_drawing_text(stage, label, choices, fields, expected):
-    row = question("q", stage, "I3", label=label, choices=choices)
-    assert convert([row], {"q": fields}) == {"答え": {"q": expected}, "直せなかった答え": [], "流し直す段": stage}
-
-
-def test_s1_untitled_other_drawing_takes_the_name_from_the_text_field():
-    number = "Q-S1-drawing-p1-untitled"
-    choice = "別の図（図名を教える）"
-    row = question(number, "S1", "I3", choices=("図「断面」の一部", choice))
-    result = convert([row], {number: {"選んだ": choice, "文字": "基礎伏図"}})
-    assert result["答え"] == {number: {"選んだ": choice, "文字": "基礎伏図"}}
-    from src.services.harness_v2 import s1_page_roles
-    checked = s1_page_roles.check_answer({**row, "問い": "図名の確認"}, result["答え"][number])
-    assert checked["選んだ"] == choice and checked["文字"] == "基礎伏図"
-
-
-@pytest.mark.parametrize(("stage", "label", "choices", "fields", "reason"), [
+    # 第1段の題の無い図: 図名の原文を s1_page_roles.check_answer が受ける。
+    ("Q-S1-drawing-p1-untitled", "S1", "図名の確認", ("図「断面」の一部", "別の図（図名を教える）"),
+     {"選んだ": "別の図（図名を教える）", "文字": "基礎伏図"}, {"選んだ": "別の図（図名を教える）", "文字": "基礎伏図"}),
+]
+FREE_TEXT_REFUSED = [
+    # 第4段 4-4: 打った符号を階の台帳と照合する（s4_stage._human_symbol）。まとめに台帳が無く同じ照合ができない。
     ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
-     {"選んだ": "G1", "文字": "G2"}, "原文の入力を受けません"),
-    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
-     {"選んだ": "どれでもない（入力する）"}, "図面の原文を入力してください"),
+     {"選んだ": "どれでもない（入力する）", "文字": "G2"}, "候補から選んでください"),
+    ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"), {"文字": "G2"}, "候補から選んでください"),
+    # 第5段の四角の種類: 打った文字が候補に無いと捨てる（s5_stage の 5-2）。
+    ("S5", "この四角は何ですか", ("柱", "どれでもない"),
+     {"選んだ": "どれでもない", "文字": "壁柱"}, "候補から選んでください"),
+    ("S5", "この四角は何ですか", ("柱", "どれでもない"), {"選んだ": "どれでもない"}, "候補から選んでください"),
+    ("S5", "この四角が載る通りを選んでください", ("X1 / Y2",), {"文字": "X3"}, "候補から選んでください"),
+    ("S6", "この外形の種類を確かめてください", ("庇", "どれでもない"),
+     {"選んだ": "どれでもない", "文字": "庇"}, "候補から選んでください"),
     ("S4", "この線に付く符号を確かめてください", ("G1", "どれでもない（入力する）"),
      {"選んだ": "G1", "理由": "見た"}, "理由の欄を受けません"),
-    ("S6", "この外形の種類を確かめてください", ("庇", "どれでもない"),
-     {"選んだ": "どれでもない", "文字": "庇"}, "候補の選択だけ"),
-    ("S5", "この四角が載る通りを選んでください", ("X1 / Y2",), {"文字": "X3"}, "候補の選択だけ"),
     ("S8", "この線の対の行き先を確かめてください", ("部材", "どれでもない"),
      {"選んだ": "どれでもない", "文字": "M1"}, "部材番号"),
+    ("S9", "読み直した所の値を確かめてください", ("A", "どれでもない"),
+     {"選んだ": "どれでもない", "文字": "5"}, "候補"),
     ("S3", "この符号の断面を教えてください", ("どれでもない（入力する）",),
      {"選んだ": "どれでもない（入力する）", "文字": "矩形"}, "幅×せい"),
-])
+    ("S1", "図名の確認", ("図「断面」の一部", "別の図（図名を教える）"),
+     {"選んだ": "図「断面」の一部", "文字": "基礎伏図"}, "原文の入力を受けません"),
+    ("S1", "図名の確認", ("図「断面」の一部", "別の図（図名を教える）"),
+     {"選んだ": "別の図（図名を教える）"}, "図面の原文を入力してください"),
+]
+
+
+@pytest.mark.parametrize(("number", "stage", "label", "choices", "fields", "expected"), FREE_TEXT_TAKEN)
+def test_free_text_is_taken_only_where_the_stage_takes_the_drawing_text(number, stage, label, choices, fields, expected):
+    row = question(number, stage, "I3", label=label, choices=choices)
+    assert convert([row], {number: fields}) == {"答え": {number: expected}, "直せなかった答え": [], "流し直す段": stage}
+
+
+def test_free_text_stages_are_fixed():
+    assert {(stage, label) for _, stage, label, *_ in FREE_TEXT_TAKEN} == {
+        ("S3", "この符号の断面を教えてください"), ("S1", "図名の確認")}
+
+
+def test_s1_untitled_text_is_what_the_stage_receiver_takes():
+    number, _, label, choices, fields, expected = FREE_TEXT_TAKEN[1]
+    row = question(number, "S1", "I3", label=label, choices=choices)
+    from src.services.harness_v2 import s1_page_roles
+    checked = s1_page_roles.check_answer({**row, "問い": label}, convert([row], {number: fields})["答え"][number])
+    assert checked["選んだ"] == expected["選んだ"] and checked["文字"] == "基礎伏図"
+
+
+@pytest.mark.parametrize(("stage", "label", "choices", "fields", "reason"), FREE_TEXT_REFUSED)
 def test_free_text_the_receiver_cannot_take_is_refused_with_a_reason(stage, label, choices, fields, reason):
-    row = question("q", stage, "I3", label=label, choices=choices)
-    result = convert([row], {"q": fields})
+    number = "Q-S1-drawing-p1-untitled" if stage == "S1" else "q"
+    row = question(number, stage, "I3", label=label, choices=choices)
+    result = convert([row], {number: fields})
     assert not result["答え"]
     assert reason in result["直せなかった答え"][0]["理由"]
+
+
+def test_choice_from_the_list_still_passes_where_free_text_is_refused():
+    row = question("q", "S5", "I3", label="この四角は何ですか", choices=("柱", "どれでもない"))
+    assert convert([row], {"q": {"選んだ": "柱"}})["答え"] == {"q": {"選んだ": "柱"}}
 
 
 def test_numeric_question_takes_the_text_field_like_the_single_value():

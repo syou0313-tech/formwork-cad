@@ -307,6 +307,8 @@ def test_referred_question_replaces_previous_input_and_keeps_affected_row(tmp_pa
     first_row = next(r for r in view["行"] if r["符号"] == "FG1")
     assert q["番号"] == first_row["先に答える問い"][0] == "Q-S10-management"
     assert q["答えると決まる行"] == [first_row["番号"]]
+    # 管理者宛ての問いは宛てを残す（画面の保存で利用者が閉じないため）。
+    assert q["宛て"] == "管理"
 
 
 def test_section_keeps_end_and_middle_dimensions_and_length_source(tmp_path):

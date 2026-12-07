@@ -188,6 +188,9 @@ async def save_answer(project_id: UUID, number: str, body: Answer, db: AsyncSess
         raise HTTPException(409, "この問いは回答待ちではありません")
     if rerun.is_running(task.result):
         raise HTTPException(409, "流し直し中は答えを保存できません。終わってからお試しください")
+    if question.get("宛て") == "管理":
+        # 門で止まった段の判断などは管理者宛て。画面の保存で閉じると、門が止まったまま開いた問いが消える。
+        raise HTTPException(403, "この問いは管理者宛てです。管理者の確認を待ってください")
     given = _given(question, body)
     # 一欄の文字（I1 など）は文字列のまま、欄で受けた答えは欄の辞書のまま変換する。流し直しも同じ形で渡す。
     single = body.answer is not None and given == {"文字": body.answer}
