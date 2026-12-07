@@ -36,3 +36,11 @@
   - 保存したもの: 追跡ファイルのパッチ・追跡外のファイルのアーカイブ・元の commit。パッチは元の作業ツリーにそのまま当たることを `git apply --check -R` で確かめた。
   - `fix-editing` のフォルダには、root の持ち物の試験の一時ファイル（`backend/.pytest_cache` の 6 個）だけが残る。消すには sudo が要るので残した。
 - 古い stash 1 件（8 月・main の上）は残した。
+
+## 2026-12-07 檀さんのパソコンで、dev/local-loop を main へ統合する前の確かめ
+
+- GitHub の CI は 2026-11-28 から「支払いの失敗または使用上限」で job が始まらない（run 46385140402 などの注記。試験の失敗ではない）。そのため手元で CI と同じ手順を通した物を証拠にする。
+- 枝の形: `dev/local-loop` は origin/main（`e08181b2`）より 264 件先・後ろ 0 件。早送りで統合できる。
+- バックエンド（`b99c1494`・`ci_backend_docker.sh`。ホストに python が無いので `run_ci_backend.py` の代わり）: 網を閉じた使い捨ての postgis/postgis:17-3.5 と redis:7-alpine → 空の DB へ `alembic upgrade head` → `formwork_test_ci` を作る → `pytest tests/ -v --tb=short -x`（CI と同じ環境変数）。**9,623 passed・2 skipped・16 xfailed・終了値 0**（52 分）。イメージは formwork-local-backend:latest（Python 3.11.18・pdftoppm あり）。CI が入れる fonts-noto-cjk はイメージに無い。
+- 画面: 最初の `b99c1494` で `npm audit --omit=dev --audit-level=moderate` が high 1 件（ws 8.22.0・GHSA-37g9-w4hg-h9qr）で終了値 1。`5dd3a769` で ws を 8.23.1 に上げ（ロックファイルの 3 行だけ）、きれいな作業ツリーで CI と同じ 7 段（npm ci → next typegen → tsc → audit 0 件 → lint → test 1,586 passed・5 skipped → build）がすべて終了値 0。`5dd3a769` の backend はロックファイルだけの差なので `b99c1494` の結果で代える。
+- main への統合は、翔さんの確認の後に行う（実図面での一巡と判断待ちの 28 行が未）。PR は下に記す。
