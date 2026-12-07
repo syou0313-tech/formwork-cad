@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { AnswerField, AnswerFields, AnswerPayload, ManualKey, Question } from './readingV2ViewApi';
+import { GapPick, OutlinePick, PointPick, type LoadCrop } from './PickForms';
 
 function recordLines(value: unknown, path = ''): string[] {
     const line = (text: string) => [path ? `${path}: ${text}` : text];
@@ -195,8 +196,15 @@ function RereadForm({ field, onSave, busy }: FormProps<'読み直しの値'>) {
     </SaveForm>;
 }
 
-function FieldForm({ field, onSave, busy }: { field: AnswerField; onSave: SaveAnswer; busy: boolean }) {
+function FieldForm({ field, onSave, busy, loadCrop }: {
+    field: AnswerField; onSave: SaveAnswer; busy: boolean; loadCrop?: LoadCrop;
+}) {
     switch (field.種類) {
+        case '図の点': case '足りない線': case '外周':
+            if (!loadCrop) return <p>この問いは図の上で指して答えます（図を読み込めません）</p>;
+            if (field.種類 === '図の点') return <PointPick material={field.材料} loadCrop={loadCrop} onSave={onSave} busy={busy} />;
+            if (field.種類 === '足りない線') return <GapPick material={field.材料} loadCrop={loadCrop} onSave={onSave} busy={busy} />;
+            return <OutlinePick material={field.材料} loadCrop={loadCrop} onSave={onSave} busy={busy} />;
         case '審査': return <ReviewForm field={field} onSave={onSave} busy={busy} />;
         case '階ごとの高さ': return <FloorsForm field={field} onSave={onSave} busy={busy} />;
         case '小口の辺': return <EndsForm field={field} onSave={onSave} busy={busy} />;
@@ -208,8 +216,10 @@ function FieldForm({ field, onSave, busy }: { field: AnswerField; onSave: SaveAn
     }
 }
 
-export function QuestionDetails({ question, onSave, busy }: {
+export function QuestionDetails({ question, onSave, busy, loadCrop }: {
     question: Question; onSave: SaveAnswer; busy: boolean;
+    /** 図の上で指す問い（I2）の切り出しと、画素を紙の pt に直す材料を読む。 */
+    loadCrop?: LoadCrop;
 }) {
     const [choice, setChoice] = useState('');
     const [text, setText] = useState('');
@@ -231,7 +241,7 @@ export function QuestionDetails({ question, onSave, busy }: {
         </> : question.宛て === '管理' ? <>
             <p>{question.状態}</p>
             <p role="status">管理者の確認待ち（この問いは管理者宛てのため、ここでは答えられません）</p>
-        </> : field ? <FieldForm field={field} onSave={onSave} busy={busy} />
+        </> : field ? <FieldForm field={field} onSave={onSave} busy={busy} loadCrop={loadCrop} />
         : !connected ? <>
             <p>{form === 'I3' ? 'この候補の入力は未接続です' : `この入力の型は未接続です（${form}）`}</p>
             {question.候補.length > 0 && <dl>{question.候補.map((candidate, i) =>

@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from ...utils.jis_round import jis_round
 from . import gates, manual_quantity, s1_page_roles, s2_levels, s3_stage
 from . import s11_calculation as calculation
+from . import s3_lists, s5_geometry
 from .pipeline_view import OPEN, STAGES
 
 _ANSWERABLE = OPEN | {"回答済み"}
@@ -30,7 +31,10 @@ _EXTRA_INPUT = {
 }
 BASE_FIELDS = frozenset({"選んだ", "理由", "文字"})
 VIEW_FIELDS = frozenset({"選んだ", "理由", "文字", "部材の番号", "数量", "単位", "図番", "計算式", "通り", "切り出し",
-                         "辺", "接する部材", "候補の番号", "階ごと"})
+                         "辺", "接する部材", "候補の番号", "階ごと", "点_紙pt", "辺_紙pt", "外周_紙pt",
+                         "原線", "周長_mm", "確かめた"})
+# 図の上で指した位置の欄（紙の pt の数の組）。ほかの欄は文字列。
+POINT_FIELDS = {"点_紙pt": 1, "辺_紙pt": 2, "外周_紙pt": None}
 # 段の受け取りが図面の原文（文字）をそのまま受ける I3 の問いは、第3段の断面（寸法の原文。変換で寸法を確かめる）と
 # 第1段の題の無い図（図名の原文・s1_page_roles.check_answer）だけ。ほかの段は打った文字を候補や台帳と照合し、
 # 合わない原文を理由を残さずに捨てる（第4段 4-4 は階の台帳・s4_stage._human_symbol、第5段の四角の種類は候補・
@@ -373,6 +377,9 @@ def _fields(raw):
     for key, value in raw.items():
         if value is None:
             continue
+        if key in POINT_FIELDS:
+            fields[key] = _paper_points(key, value, POINT_FIELDS[key])
+            continue
         if key == "階ごと":
             if not isinstance(value, Mapping) or any(not isinstance(k, str) or not isinstance(v, str)
                                                      for k, v in value.items()):
@@ -388,6 +395,163 @@ def _fields(raw):
     if not fields:
         raise ValueError("答えの欄がすべて空です")
     return fields
+
+
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _paper_points(key, value, count):
+    """紙の pt の点（[x, y]）か点の列。数の組でない値は受けない。"""
+    single = count == 1
+    points = [value] if single else value
+    if (not isinstance(points, list) or not points
+            or any(not isinstance(p, list) or len(p) != 2 or not all(_number(v) for v in p) for p in points)):
+        raise ValueError(f"{key}は図の上で指した紙の位置（数の組）で指定してください")
+    if count and len(points) != count:
+        raise ValueError(f"{key}は図の上で{count}点を指してください")
+    return [list(map(float, p)) for p in points] if not single else list(map(float, value))
+
+
+# 第5段・第6段の「図の上で指す」問い（I2）。段が問いに残した「指す材料」と、段の受け取りと同じ照合で変える。
+PICK_POINT, PICK_GAP, PICK_OUTLINE = "図の点", "足りない線", "外周"
+OLD_PICK = "この問いには図の上で指す材料がありません。流し直して作り直してから答えてください"
+
+
+def _pick_kind(question, shape):
+    if question.get("段") == "S5" and set(shape) == {"点_紙pt"}:
+        return PICK_POINT
+    if question.get("段") == "S5" and set(shape) == {"選んだ", "原線", "辺_紙pt"}:
+        return PICK_GAP
+    if question.get("段") == "S6" and set(shape) == {"外周_紙pt", "周長_mm"}:
+        return PICK_OUTLINE
+    return None
+
+
+def _pick_material(question):
+    material = question.get("指す材料")
+    if not isinstance(material, Mapping):
+        raise _unsupported(OLD_PICK)
+    if material.get("受けない理由"):
+        raise ValueError(str(material["受けない理由"]))
+    box, scale = material.get("図の範囲_紙pt"), material.get("縮尺_mm_per_紙pt")
+    if (not isinstance(box, list) or len(box) != 4 or not all(_number(v) for v in box)
+            or not _number(scale) or scale <= 0):
+        raise _unsupported(OLD_PICK)
+    return material
+
+
+def _pick_field(question, kind):
+    material = _pick_material(question)
+    field = {"種類": kind, "材料": dict(material)}
+    if kind == PICK_GAP and not material.get("種類の候補"):
+        raise ValueError("足りない線を補っても、照合できる種類がありません")
+    if kind == PICK_GAP and not material.get("原線の候補"):
+        raise ValueError("輪郭の開いた両端を通る原線がありません")
+    return field
+
+
+def _inside(material, point):
+    if not s3_lists._inside(material["図の範囲_紙pt"], *point):
+        raise ValueError("指した位置が図の範囲の外です")
+
+
+def _point_pick(question, fields):
+    """第5段の支えの位置（support_tags._point_answer と交点・四角の照合と同じ）。"""
+    material = _pick_material(question)
+    if set(fields) - {"点_紙pt", "確かめた"}:
+        raise ValueError("支えの位置は、図の上の点で答えてください")
+    point = fields.get("点_紙pt")
+    if point is None:
+        raise ValueError("図の上で点を指してください")
+    _inside(material, point)
+    scale = material["縮尺_mm_per_紙pt"]
+    crossings = [c for c in material.get("交点_紙pt") or () if isinstance(c, list) and len(c) == 2]
+    near = [c for c in crossings if math.dist(c, point) * scale <= s5_geometry.TOLERANCE_MM]
+    shapes = material.get("四角_紙pt") or []
+    if shapes:
+        from shapely.geometry import Point, Polygon
+        hits = [s for s in shapes if Polygon(s).covers(Point(point))]
+        if len(hits) != 1:
+            raise ValueError("候補の四角のどれか一つの中を指してください（重なりや外側の点は受けません）")
+    elif not material.get("交点の外"):
+        if len(near) != 1:
+            raise ValueError(f"通り芯の交点を一つ指してください（交点から {s5_geometry.TOLERANCE_MM:g} mm 以内）")
+    elif not near:
+        gap = min((math.dist(c, point) * scale for c in crossings), default=None)
+        if (gap is None or gap > s5_geometry.GRID_REACH_MM) and fields.get("確かめた") != "はい":
+            where = "通り芯の交点が見つかりません" if gap is None else f"いちばん近い通り芯の交点から {gap:,.0f} mm 離れています"
+            raise ValueError(f"{where}。指した位置で正しいか確かめて、もう一度送ってください")
+    return {"点_紙pt": point}
+
+
+def _gap_pick(question, fields):
+    """第5段の輪郭の足りない線（s5_stage の 5-2 の受け取りと同じ照合。両端は開いた端に合わせる）。"""
+    material = _pick_material(question)
+    if set(fields) - {"選んだ", "原線", "辺_紙pt"}:
+        raise ValueError("足りない線は、種類・原線・図の上の両端で答えてください")
+    kinds, lines = material.get("種類の候補") or [], material.get("原線の候補") or []
+    chosen = fields.get("選んだ")
+    if chosen not in kinds:
+        raise ValueError("種類は、足りない線を補った四角で照合できる候補から選んでください")
+    number = fields.get("原線")
+    if number is None and len(lines) == 1:
+        number = str(lines[0])
+    if number is None or not number.isdigit() or int(number) not in lines:
+        raise ValueError("原線は、輪郭の開いた両端を通る線の候補から選んでください")
+    ends = fields.get("辺_紙pt")
+    if ends is None:
+        raise ValueError("図の上で足りない線の両端を指してください")
+    for point in ends:
+        _inside(material, point)
+    opened = material.get("足りない辺_紙pt") or []
+    scale = material["縮尺_mm_per_紙pt"]
+    if len(opened) != 2:
+        raise ValueError("輪郭の開いた両端を確認できません")
+    pairs = [(0, 1), (1, 0)]
+    fits = [pair for pair in pairs if all(math.dist(ends[i], opened[j]) * scale <= s5_geometry.TOLERANCE_MM
+                                           for i, j in enumerate(pair))]
+    if not fits:
+        raise ValueError(f"両端は輪郭の開いた端（印）を指してください（{s5_geometry.TOLERANCE_MM:g} mm 以内）")
+    # 段は開いた端と同じ位置だけを受ける。指した点は開いた端の位置に合わせて渡す。
+    return {"選んだ": chosen, "原線": [int(number)], "辺_紙pt": [list(opened[j]) for j in fits[0]]}
+
+
+def _outline_pick(question, fields):
+    """第6段の外周（s6_stage._outline の受け取りと同じ照合。周長は指した外周の長さと許容差で合う物）。"""
+    from shapely.geometry import Polygon
+
+    material = _pick_material(question)
+    if set(fields) - {"外周_紙pt", "周長_mm"}:
+        raise ValueError("外周は、図の上で順に指した点と通り芯の寸法の和で答えてください")
+    points, text = fields.get("外周_紙pt"), fields.get("周長_mm")
+    if points is None or len(points) < 3:
+        raise ValueError("外周の曲がり角を順に 3 点以上指してください")
+    if text is None:
+        raise ValueError("通り芯の寸法の和（周長_mm）を入力してください")
+    for point in points:
+        _inside(material, point)
+    polygon = Polygon(points)
+    if not polygon.is_valid or polygon.area <= 0:
+        raise ValueError("指した点が閉じた外周になりません（辺が交わるか、面積がありません）")
+    total = _positive_mm(text)
+    length = polygon.length * material["縮尺_mm_per_紙pt"]
+    tolerance = s5_geometry.TOLERANCE_MM
+    if abs(length - total) > tolerance:
+        for factor, unit in ((1000, "m"), (10, "cm")):
+            if abs(length - total * factor) <= tolerance:
+                raise ValueError(f"周長は mm で入力してください（{unit} で入力したようです。指した外周は約 {length:,.0f} mm）")
+        raise ValueError(f"周長 {total:,} mm が、指した外周の長さ 約 {length:,.0f} mm と合いません"
+                         f"（許容 {tolerance:g} mm）。通り芯の寸法の和を確かめてください")
+    return {"外周_紙pt": points, "周長_mm": total}
+
+
+def _pick_fields(question, fields, kind):
+    if kind == PICK_POINT:
+        return _point_pick(question, fields)
+    if kind == PICK_GAP:
+        return _gap_pick(question, fields)
+    return _outline_pick(question, fields)
 
 
 def _free_candidate(question, choices, shape):
@@ -572,6 +736,8 @@ def answer_field(question, rows=None):
             return _reread_field(question)
         if form == "I6":
             return _review_field(question, choices, shape)
+        if form == "I2" and (pick := _pick_kind(question, shape)):
+            return _pick_field(question, pick)
         if form == "I3" and kind == LINE_QUESTION:
             candidates = question.get("部材の候補")
             if isinstance(candidates, list):
@@ -618,6 +784,8 @@ def _convert(question, raw):
             return _ends_fields(question, fields)
         if form == "I3" and kind == REREAD_QUESTION:
             return _reread_fields(question, fields)
+        if form == "I2" and (pick := _pick_kind(question, shape)):
+            return _pick_fields(question, fields, pick)
         if form == "I1" and "階ごと" in fields:
             target, names = _numeric_target(question, choices, shape)
             if target != "高さ":
@@ -644,6 +812,9 @@ def _convert(question, raw):
     if form == "I3":
         return _choice_answer(question, text, choices, shape)
     if form == "I2":
+        if pick := _pick_kind(question, shape):
+            what = {PICK_POINT: "点", PICK_GAP: "足りない線の両端", PICK_OUTLINE: "外周の曲がり角"}[pick]
+            raise ValueError(f"図の上で{what}を指す答えが必要です（一欄の文字では受けません）")
         if "点_紙pt" in shape:
             raise _unsupported("図の上で点を指す入力が必要です（画面の一欄では受けられません）")
         raise _unsupported("図の上で指す位置や、原線・寸法などの入力が必要です")

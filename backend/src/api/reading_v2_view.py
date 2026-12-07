@@ -1,6 +1,7 @@
 """開発用の読み取り記録に保存した表示用のまとめと、その根拠。"""
 
 import asyncio
+import json
 import math
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -30,6 +31,7 @@ FREE_CHOICES = {"どれでもない", "どれでもない（入力する）"}
 
 
 _Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+_PaperPoint = Annotated[list[float], Field(min_length=2, max_length=2)]
 
 
 class AnswerFields(BaseModel):
@@ -37,7 +39,9 @@ class AnswerFields(BaseModel):
     I1 は文字（数値）、第8段の線の対は選んだと部材の番号か文字（対象外の理由）、
     第11段の手拾い（I7）は数量・単位・図番・計算式と、記録に無ければ通り・切り出し、
     第9段の小口の辺は選んだ・辺（候補の番号）・接する部材、読み直した値は候補の番号、
-    第2段の複数階の高さは階ごと（階の名前と mm の文字）。"""
+    第2段の複数階の高さは階ごと（階の名前と mm の文字）。
+    第5段・第6段の図の上で指す問い（I2）は点_紙pt・辺_紙pt・外周_紙pt（切り出しの画素から直した紙の pt）と、
+    原線（候補の番号）・周長_mm・確かめた（交点から遠い点を確かめた時の「はい」）。"""
     model_config = ConfigDict(extra="forbid")
     選んだ: _Text | None = None
     理由: _Text | None = None
@@ -53,6 +57,12 @@ class AnswerFields(BaseModel):
     接する部材: _Text | None = None
     候補の番号: _Text | None = None
     階ごと: dict[Annotated[str, StringConstraints(max_length=40)], _Text] | None = Field(default=None, max_length=50)
+    点_紙pt: _PaperPoint | None = None
+    辺_紙pt: list[_PaperPoint] | None = Field(default=None, max_length=2)
+    外周_紙pt: list[_PaperPoint] | None = Field(default=None, max_length=200)
+    原線: _Text | None = None
+    周長_mm: _Text | None = None
+    確かめた: _Text | None = None
 
 
 class Answer(BaseModel):
@@ -144,6 +154,7 @@ def _png(content, kind, item):
         raise ValueError("切り出しの範囲が紙面に収まりません")
     if not marks or any(not (x <= a < c <= right and y <= b < d <= bottom) for a, b, c, d in marks):
         raise ValueError("対象の印を切り出しの中に示せません")
+    frame = q8_view.crop_frame((x, y, right, bottom), q8_view.SIDE_PX)
     image = q8_view.render_region(content, page, (x, y, right, bottom), q8_view.SIDE_PX)
     sx, sy = image.width / (right - x), image.height / (bottom - y)
     pen = ImageDraw.Draw(image)
@@ -153,7 +164,7 @@ def _png(content, kind, item):
                       outline="red", width=q8_view.FRAME_WIDTH_PX)
     stream = BytesIO()
     image.save(stream, format="PNG")
-    return stream.getvalue()
+    return stream.getvalue(), frame
 
 
 @router.get("")
@@ -173,10 +184,13 @@ async def get_crop(project_id: UUID, kind: Literal["rows", "questions"], number:
     item = _item(summary, "行" if kind == "rows" else "問い", number)
     content = await _drawing_bytes(db, project_id, pilot)
     try:
-        image = await asyncio.to_thread(_png, content, kind, item)
+        image, frame = await asyncio.to_thread(_png, content, kind, item)
     except (ValueError, PdfReadError, OSError) as exc:
         raise HTTPException(422, "原図の頁・範囲・印を確認できません") from exc
-    return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+    # 画面が図の上で指した画素を紙の pt に直す材料（q8_view.crop_frame と同じ式）。
+    return Response(image, media_type="image/png", headers={
+        "Cache-Control": "private, no-store", "X-Crop-Frame": json.dumps(frame),
+        "Access-Control-Expose-Headers": "X-Crop-Frame"})
 
 
 def _given(question, body):

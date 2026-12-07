@@ -50,7 +50,25 @@ export type AnswerField =
     | { 種類: '小口の辺'; 候補: string[]; 辺: EdgeOption[] }
     | { 種類: '読み直しの値'; 候補: { 番号: string; 値: unknown }[] }
     | { 種類: '審査'; 候補: string[] }
+    | { 種類: '図の点'; 材料: PointMaterial }
+    | { 種類: '足りない線'; 材料: GapMaterial }
+    | { 種類: '外周'; 材料: OutlineMaterial }
     | { 種類: '未接続'; 理由: string };
+/** 紙の pt の点 [x, y]。 */
+export type PaperPoint = number[];
+type PickBase = { 図の範囲_紙pt: number[]; 縮尺_mm_per_紙pt: number };
+/** 第5段の支えの位置。交点の外も指せる問い（交点の外）と、四角の中を指す問い（四角_紙pt）がある。 */
+export type PointMaterial = PickBase & {
+    交点_紙pt: PaperPoint[]; 交点の許容_mm: number; 交点の確認_mm: number; 交点の外: boolean; 四角_紙pt: PaperPoint[][];
+};
+/** 第5段の輪郭の足りない線。両端は輪郭の開いた端、原線と種類は候補から選ぶ。 */
+export type GapMaterial = PickBase & { 足りない辺_紙pt: PaperPoint[]; 原線の候補: number[]; 種類の候補: string[] };
+/** 第6段の外周。頂点は外形の線の端。周長は通り芯の寸法の和（mm）。 */
+export type OutlineMaterial = PickBase & {
+    頂点: { 紙pt: PaperPoint; mm: number[] }[]; 周長の目安_mm: number | null; 周長の許容_mm: number;
+};
+/** 切り出しの画素と紙の pt の対応（API の X-Crop-Frame。q8_view.crop_frame の値）。 */
+export type CropFrame = { box_pt: number[]; scale_px_per_pt: number; origin_px: number[]; size_px: number[] };
 export type EdgeOption = { 番号: string; 辺: number[][]; 接する物: string | null; 接する部材の候補: string[] };
 export type ManualKey = '数量' | '単位' | '図番' | '計算式' | '通り' | '切り出し';
 
@@ -61,9 +79,32 @@ export type ManualKey = '数量' | '単位' | '図番' | '計算式' | '通り' 
 export type AnswerFields = {
     選んだ?: string; 理由?: string; 文字?: string; 部材の番号?: string;
     辺?: string; 接する部材?: string; 候補の番号?: string; 階ごと?: Record<string, string>;
+    点_紙pt?: PaperPoint; 辺_紙pt?: PaperPoint[]; 外周_紙pt?: PaperPoint[]; 原線?: string; 周長_mm?: string; 確かめた?: string;
 }
     & Partial<Record<ManualKey, string>>;
 export type AnswerPayload = { answer: string; fields?: never } | { fields: AnswerFields; answer?: never };
+
+function cropFrame(text: string): CropFrame | null {
+    try {
+        const frame = JSON.parse(text) as CropFrame;
+        const numbers = (values: unknown, n: number) => Array.isArray(values) && values.length === n
+            && values.every(v => typeof v === 'number' && Number.isFinite(v));
+        return numbers(frame.box_pt, 4) && numbers(frame.origin_px, 2) && numbers(frame.size_px, 2)
+            && typeof frame.scale_px_per_pt === 'number' && frame.scale_px_per_pt > 0 ? frame : null;
+    } catch {
+        return null;
+    }
+}
+
+/** 切り出しの画素 → 紙の pt（q8_view.paper_of と同じ式）。 */
+export function paperOf(frame: CropFrame, pixel: number[]): PaperPoint {
+    return [0, 1].map(i => (frame.origin_px[i] + pixel[i]) / frame.scale_px_per_pt);
+}
+
+/** 紙の pt → 切り出しの画素（q8_view.pixel_of と同じ式）。 */
+export function pixelOf(frame: CropFrame, point: PaperPoint): number[] {
+    return [0, 1].map(i => point[i] * frame.scale_px_per_pt - frame.origin_px[i]);
+}
 
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/reading-v2-view`;
 export const readingV2ViewApi = {
@@ -73,6 +114,13 @@ export const readingV2ViewApi = {
     async getCrop(projectId: string, kind: 'rows' | 'questions', number: string, fingerprint: string, revision: number) {
         const url = `${base(projectId)}/${kind}/${encodeURIComponent(number)}/crop`;
         return (await api.get<Blob>(url, { params: { fingerprint, revision }, responseType: 'blob' })).data;
+    },
+    /** 図の上で指す問いの切り出し。画素を紙の pt に直す材料（X-Crop-Frame）も返す。 */
+    async getCropWithFrame(projectId: string, number: string, fingerprint: string, revision: number) {
+        const url = `${base(projectId)}/questions/${encodeURIComponent(number)}/crop`;
+        const response = await api.get<Blob>(url, { params: { fingerprint, revision }, responseType: 'blob' });
+        const header = response.headers?.['x-crop-frame'];
+        return { blob: response.data, frame: typeof header === 'string' ? cropFrame(header) : null };
     },
     async saveAnswer(projectId: string, number: string, body: { fingerprint: string; revision: number } & AnswerPayload) {
         return (await api.post<Summary>(`${base(projectId)}/questions/${encodeURIComponent(number)}/answer`, body)).data;

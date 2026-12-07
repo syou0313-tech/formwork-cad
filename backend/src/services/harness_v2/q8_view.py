@@ -28,13 +28,35 @@ def square(mark, page_size, *, reread=False):
     return [left, top, left + side, top + side]
 
 
-def render_region(pdf, page, box, pixels):
-    """Poppler に出力範囲を指定し、高解像度で展開する画素数を制限する。"""
+def crop_frame(box, pixels):
+    """切り出しの画素と紙の pt の対応（render_region と画面の換算が使う唯一の式）。
+
+    倍率は長い辺を pixels 画素にする。画素 (u, v) の紙の位置は ((原点_px + u) / 倍率)。
+    """
     x, y, right, bottom = box
     scale = pixels / max(right - x, bottom - y)
+    return {"box_pt": [x, y, right, bottom], "scale_px_per_pt": scale,
+            "origin_px": [round(x * scale), round(y * scale)],
+            "size_px": [round((right - x) * scale), round((bottom - y) * scale)]}
+
+
+def paper_of(frame, pixel):
+    """切り出しの画素 → 紙の pt。"""
+    return [(origin + value) / frame["scale_px_per_pt"] for origin, value in zip(frame["origin_px"], pixel)]
+
+
+def pixel_of(frame, point):
+    """紙の pt → 切り出しの画素。"""
+    return [value * frame["scale_px_per_pt"] - origin for origin, value in zip(frame["origin_px"], point)]
+
+
+def render_region(pdf, page, box, pixels):
+    """Poppler に出力範囲を指定し、高解像度で展開する画素数を制限する。"""
+    frame = crop_frame(box, pixels)
+    scale = frame["scale_px_per_pt"]
     args = ["pdftoppm", "-singlefile", "-f", str(page), "-l", str(page), "-r", str(72 * scale),
-            "-x", str(round(x * scale)), "-y", str(round(y * scale)),
-            "-W", str(round((right - x) * scale)), "-H", str(round((bottom - y) * scale)), "-"]
+            "-x", str(frame["origin_px"][0]), "-y", str(frame["origin_px"][1]),
+            "-W", str(frame["size_px"][0]), "-H", str(frame["size_px"][1]), "-"]
     try:
         result = subprocess.run(args, input=pdf, capture_output=True, check=True)
     except subprocess.CalledProcessError as exc:

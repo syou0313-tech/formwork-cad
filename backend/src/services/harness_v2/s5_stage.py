@@ -131,6 +131,33 @@ def _section_candidates(job, shape, sections, labels):
     return sorted(matches, key=lambda r: (r["差_mm"], r["記録"]))
 
 
+def gap_kinds(job, repaired, labels, sections, fill_meanings):
+    """足りない線を補った四角で受ける種類。受け取りの条件（読んだ種類で照合済み、または候補が一つ）と同じ。"""
+    kind, _, verified, _, candidates = _kind_read(job, repaired, labels, sections, fill_meanings)
+    kinds = [kind] if kind and verified else []
+    for name in SUPPORT_TYPES:
+        if name not in kinds and len([c for c in candidates if c["種類"] == name
+                                      and c["差_mm"] <= geometry.TOLERANCE_MM]) == 1:
+            kinds.append(name)
+    return kinds
+
+
+def _gap_material(job, points, path, source_lines, labels, sections, fill_meanings, *, min_side_mm):
+    """画面で足りない線の両端を指す材料。両端は輪郭の開いた端、原線は両端を通る線だけ（受け取りと同じ照合）。"""
+    basis = job.get("土台") or {}
+    if not job.get("図の範囲_紙pt") or not basis.get("縮尺_mm_per_紙pt") or not basis.get("建物の座標"):
+        return None
+    _, to_paper = symbols._building_coordinates(job["土台"])
+    ends = (points[0], points[-1])
+    lines = sorted(number for number, line in source_lines.items()
+                   if all(LineString((line[:2], line[2:4])).distance(Point(p)) <= geometry.COORDINATE_EPSILON_MM
+                          for p in ends))
+    repaired = geometry.rectangle(list(path.simplify(geometry.COORDINATE_EPSILON_MM).coords), min_side_mm=min_side_mm)
+    kinds = gap_kinds(job, repaired, labels, sections, fill_meanings) if repaired else []
+    return {"図の範囲_紙pt": list(job["図の範囲_紙pt"]), "縮尺_mm_per_紙pt": job["土台"]["縮尺_mm_per_紙pt"],
+            "足りない辺_紙pt": [list(to_paper(p)) for p in ends], "原線の候補": lines, "種類の候補": kinds}
+
+
 def _kind_read(job, shape, labels, sections, fill_meanings):
     """5-1。四角の描き方、札、断面寸法の順に当てる。"""
     known = [
@@ -359,6 +386,12 @@ def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_sid
             q["断面の候補"] = fittings
             q["入力の型"] = "I2"
             q["受ける形"] = {"選んだ": "種類", "原線": ["原線番号"], "辺_紙pt": "不足する区間の両端"}
+            if partial["理由"] == "輪郭が閉じない":
+                q["指す材料"] = _gap_material(job, points, path, source_lines, labels, sections, fill_meanings,
+                                          min_side_mm=min_side_mm)
+            else:
+                # 段は輪郭が閉じない時だけ足りない線の答えを受ける。ほかの理由の輪郭は画面でも受けない。
+                q["指す材料"] = {"受けない理由": f"この輪郭は「{partial['理由']}」のため、足りない線の答えを受けられません"}
             questions.append(q)
         submitted = answers.get(q["番号"]) if q else None
         if q and isinstance(submitted, dict) and partial["理由"] == "輪郭が閉じない":
@@ -391,6 +424,10 @@ def _support_drafts(job, raw, sections, fill_meanings, *, grid_reach_mm, min_sid
                                              "前の値": partial}
                         shapes.append(repaired)
                         continue
+        if q and isinstance(submitted, dict) and q.get("状態") != "閉じた":
+            # 受けない答えは黙って捨てず、理由を問いに残して開いたままにする。
+            q["受けなかった答え"] = ("輪郭の開いた両端・その両端を通る原線・照合できる種類の組で答えてください"
+                                   if partial["理由"] == "輪郭が閉じない" else "この輪郭は足りない線の答えを受けられません")
         pending_rows.append(record(
             number, "支えの輪郭の観測",
             {**_scope(job), **partial, "種類": None, "交点の近く": near_grid, "符号の札": labels,

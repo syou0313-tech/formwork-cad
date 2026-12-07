@@ -733,3 +733,61 @@ async def test_review_without_candidates_is_answered_with_choice_and_reason(api)
     assert body["問い"][1]["答える欄"] == {"種類": "審査", "候補": ["直す", "このままでよい"]}
     response = await api.client.post(url, json={**api.stamp, "fields": {"選んだ": "このままでよい", "理由": "別冊で受領"}})
     assert response.status_code == 200, response.text
+
+
+@pytest.mark.asyncio
+async def test_crop_frame_header_maps_pixels_back_to_paper_points(api):
+    from src.services.harness_v2 import q8_view
+
+    response = await api.client.get(api.base + "/questions/Q1/crop", params=api.stamp)
+    assert response.status_code == 200
+    frame = json.loads(response.headers["x-crop-frame"])
+    assert frame["box_pt"] == [80, 80, 180, 160]
+    with Image.open(BytesIO(response.content)) as image:
+        assert [image.width, image.height] == frame["size_px"]
+        rgb = image.convert("RGB")
+        black = [(x, y) for y in range(rgb.height) for x in range(rgb.width) if max(rgb.getpixel((x, y))) < 50]
+    # 黒い四角は紙の (116, 116)-(124, 124)。画素の中心を同じ式で紙に戻すと (120, 120)。
+    center = [sum(p[i] for p in black) / len(black) + 0.5 for i in (0, 1)]
+    assert q8_view.paper_of(frame, center) == pytest.approx([120, 120], abs=0.5)
+
+
+PICK_MATERIAL = {"図の範囲_紙pt": [0, 0, 400, 400], "縮尺_mm_per_紙pt": 10, "交点_紙pt": [[100, 100]],
+                 "交点の許容_mm": 20.0, "交点の確認_mm": 600.0, "交点の外": False, "四角_紙pt": []}
+
+
+def _pick(api, number="Q-S5-grid"):
+    return _add_question(api, number, **{"段": "S5", "手": "5-1", "問いの文": "この符号が載る通りの交点を図で指してください",
+                                         "入力の型": "I2", "候補": [], "受ける形": {"点_紙pt": "確かめた通り芯の交点"},
+                                         "指す材料": PICK_MATERIAL})
+
+
+@pytest.mark.asyncio
+async def test_pointed_crossing_is_saved_and_the_field_carries_the_material(api):
+    url = _pick(api)
+    shown = (await api.client.get(api.base)).json()["問い"][1]
+    assert shown["答える欄"] == {"種類": "図の点", "材料": PICK_MATERIAL}
+    response = await api.client.post(url, json={**api.stamp, "fields": {"点_紙pt": [100.5, 99.8]}})
+    assert response.status_code == 200, response.text
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == {"点_紙pt": [100.5, 99.8]} and entry["通しの答え"] == {"点_紙pt": [100.5, 99.8]}
+
+
+@pytest.mark.parametrize("fields, reason", [
+    ({"点_紙pt": [150, 100]}, "交点を一つ指して"),
+    ({"点_紙pt": [500, 100]}, "図の範囲の外"),
+])
+@pytest.mark.asyncio
+async def test_pointed_answer_the_stage_would_drop_is_not_saved(api, fields, reason):
+    url = _pick(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 422 and reason in response.json()["detail"]
+    _not_saved(api)
+
+
+@pytest.mark.asyncio
+async def test_pointed_answer_shape_is_checked_at_the_entrance(api):
+    url = _pick(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": {"点_紙pt": [1, 2, 3]}})
+    assert response.status_code == 422
+    _not_saved(api)

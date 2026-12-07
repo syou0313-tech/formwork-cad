@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from functools import lru_cache
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -300,6 +301,19 @@ def _place(record):
             "bbox_紙pt": _box(paper.get("bbox_pt")) or _box(value.get("bbox_紙pt"))}
 
 
+def _pick_targets(material, center):
+    if not isinstance(material, dict):
+        return []
+    def point(p):
+        return isinstance(p, (list, tuple)) and len(p) == 2 and all(type(v) in (int, float) and math.isfinite(v) for v in p)
+    targets = [p for p in material.get("足りない辺_紙pt") or () if point(p)]
+    targets += [p for shape in material.get("四角_紙pt") or () if isinstance(shape, list) for p in shape if point(p)]
+    crossings = [p for p in material.get("交点_紙pt") or () if point(p)]
+    if crossings and not targets:
+        targets.append(min(crossings, key=lambda p: math.dist(p, center)))
+    return targets
+
+
 def _crop(q):
     images = q.get("見せる図") or []
     images = images if isinstance(images, list) else [images]
@@ -323,6 +337,9 @@ def _crop(q):
     if marks:
         x, y = min(b[0] for b in marks), min(b[1] for b in marks)
         u, v = max(b[2] for b in marks), max(b[3] for b in marks)
+        # 図の上で指す問いは、指す先（開いた端・候補の四角・いちばん近い交点）も切り出しに入れる。
+        for p in _pick_targets(q.get("指す材料"), ((x + u) / 2, (y + v) / 2)):
+            x, y, u, v = min(x, p[0]), min(y, p[1]), max(u, p[0]), max(v, p[1])
         pad = max(20, (u - x) / 4, (v - y) / 4)
         if not bounds or not (bounds[0] < x and bounds[1] < y and bounds[2] > u and bounds[3] > v):
             expanded = [max(0, x - pad), max(0, y - pad), u + pad, v + pad]
@@ -1129,7 +1146,7 @@ class Questions:
         if isinstance(q.get("手拾いの場所"), dict):
             body["手拾いの場所"] = q["手拾いの場所"]
         # 第9段の小口の辺・読み直しの採れる候補、第2段の階ごとの高さの欄も、受け取りと同じ確かめの材料として載せる。
-        for key, kind in (("選べる辺", list), ("採れる候補", list), ("ほかの階の高さ_mm", dict)):
+        for key, kind in (("選べる辺", list), ("採れる候補", list), ("ほかの階の高さ_mm", dict), ("指す材料", dict)):
             if isinstance(q.get(key), kind):
                 body[key] = q[key]
         # 後段の複製で内容を更新しても、最初の記録順（rowid）は変えない。

@@ -447,12 +447,32 @@ def _point_answer(job, answer):
     return None
 
 
-def _confirm_grid(job, links, found, answers, reach_mm):
-    by_id = {f"{link['番号']}-S5-support": link for link in links}
+def _crossings(job):
     basis = job.get("土台") or {}
     crossings = basis.get("交点")
     if crossings is None:
         crossings = foundation.support_grid(basis) if basis else []
+    return crossings
+
+
+def pick_material(job, crossings, *, free, shapes=()):
+    """画面で図を指す時の材料（紙の pt）。受け取り（_point_answer と交点・四角の照合）と同じ値から作る。
+
+    交点の外も指せる問い（free）は、段が指した点の近くで四角を探す。四角の候補がある問いは、四角の中を指す。
+    """
+    basis = job.get("土台")
+    if not basis or not job.get("図の範囲_紙pt") or not basis.get("縮尺_mm_per_紙pt") or not basis.get("建物の座標"):
+        return None
+    _, to_paper = symbols._building_coordinates(basis)
+    return {"図の範囲_紙pt": list(job["図の範囲_紙pt"]), "縮尺_mm_per_紙pt": basis["縮尺_mm_per_紙pt"],
+            "交点_紙pt": [list(to_paper(c["位置_mm"])) for c in crossings if c.get("位置_mm")],
+            "交点の許容_mm": geometry.TOLERANCE_MM, "交点の確認_mm": geometry.GRID_REACH_MM, "交点の外": bool(free),
+            "四角_紙pt": [[list(to_paper(p)) for p in shape["外周_mm"]] for shape in shapes]}
+
+
+def _confirm_grid(job, links, found, answers, reach_mm):
+    by_id = {f"{link['番号']}-S5-support": link for link in links}
+    crossings = _crossings(job)
     pending, questions = [], []
     for row in found["交点待ち"]:
         link = by_id[row["番号"]]
@@ -466,6 +486,10 @@ def _confirm_grid(job, links, found, answers, reach_mm):
                                  row["理由"], form="I2", box=link["値"].get("bbox_紙pt"))
             ask["受ける形"] = {"点_紙pt": "確かめた通り芯の交点"}
         row["問いの番号"] = ask["番号"]
+        ask["指す材料"] = pick_material(job, crossings, free=free_ok)
+        if ask["指す材料"] and link["値"].get("所属の保留"):
+            # 段は所属を保留した符号の点を受けない。画面でも受けずに理由を返す。
+            ask["指す材料"]["受けない理由"] = "この符号は載る図が決まっていません。図を確定してから答えてください"
         answer = answers.get(ask["番号"])
         point = _point_answer(job, answer)
         matches = [c for c in crossings if point and math.dist(point, c["位置_mm"]) <= geometry.TOLERANCE_MM]
@@ -511,6 +535,7 @@ def prepare_records(job, links, shapes, dimensions, answers, reach_mm):
             choices = value.get("位置の選択肢", [])
             q["受ける形"] = {"点_紙pt": "支えの内側の点"}
             q["位置の選択肢"] = choices
+            q["指す材料"] = pick_material(job, _crossings(job), free=not choices, shapes=choices)
             row["問いの番号"] = q["番号"]
             answer = answers.get(q["番号"])
             if isinstance(answer, dict):

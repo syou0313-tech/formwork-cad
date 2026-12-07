@@ -129,6 +129,14 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
     const isResults = selection.kind === 'rows';
     const selected = isResults ? row : question;
     const missingQuestionPlace = !isResults && (question?.見せる図?.頁 == null || question?.見せる図?.範囲_紙pt == null);
+    // 図の上で指す問いの切り出し（画素を紙の pt に直す材料つき）。問い・版が変わった時だけ読み直す。
+    const questionNumber = question?.番号;
+    const fingerprint = summary?.原本の指紋;
+    const revision = summary?.版;
+    const hasPlace = question?.見せる図?.頁 != null && question?.見せる図?.範囲_紙pt != null;
+    const loadCrop = useMemo(() => (questionNumber && fingerprint && revision != null && hasPlace
+        ? () => readingV2ViewApi.getCropWithFrame(projectId, questionNumber, fingerprint, revision) : undefined),
+    [projectId, questionNumber, fingerprint, revision, hasPlace]);
     const save = async (payload: AnswerPayload): Promise<string | null> => {
         if (!summary || !question) return null;
         setBusy(true);
@@ -178,7 +186,8 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
                         projectId={projectId} kind={selection.kind} id={selected.番号} summary={summary} />}
                     <div className={styles.details}>{isResults
                         ? <RowDetails row={row} questions={questions} onQuestion={id => setSelection({ kind: 'questions', id })} />
-                        : <QuestionDetails key={JSON.stringify([question.番号, summary.版])} question={question} onSave={save} busy={busy || stale || rerunning} />}
+                        : <QuestionDetails key={JSON.stringify([question.番号, summary.版])} question={question} onSave={save} busy={busy || stale || rerunning}
+                            loadCrop={loadCrop} />}
                     </div>
                 </> : <p>{!isResults ? '質問はありません' : !rows.length ? '結果の行はありません'
                     : filteredRows.length ? '一覧から行を選んでください' : '条件に合う行はありません'}</p>}
