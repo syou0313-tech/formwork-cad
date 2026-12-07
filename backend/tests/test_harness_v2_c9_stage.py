@@ -393,3 +393,27 @@ def test_matching_reuses_only_same_source_and_same_version_reread(tmp_path):
     assert pipeline._saved_matching_reread(tmp_path, old_matching, "different") is None
     assert pipeline._saved_matching_reread(tmp_path, {**old_matching, "records": [previous["records"][0]]},
                                            "source") is None
+
+
+def _all_questions(output):
+    from src.services.harness_v2 import s8_stage
+    return {q["番号"]: q for q in s8_stage._question_items([{"questions": output["questions"]}])}
+
+
+def test_saved_answer_off_the_current_candidates_is_kept_open_with_the_reason():
+    sources = inputs(edges=({"辺": EDGE["辺"], "接する物": "不明"},))
+    first = run(*sources)
+    check = next(r for r in first["手ごとの記録"]["9-2b"] if r["値"]["部材の番号"] == "floor")
+    number = check["問いの番号"]
+    asked = _all_questions(first)[number]
+    assert asked["選べる辺"] and "受けなかった答え" not in asked
+    # 流し直しで候補が変わり、前に保存した答えが今の候補に無い。
+    again = run(*inputs(edges=({"辺": EDGE["辺"], "接する物": "不明"},)),
+                answers={number: {"選んだ": "前の候補（今は無い）"}})
+    kept = _all_questions(again)[number]
+    assert kept["状態"] != "閉じた"
+    assert "前の候補（今は無い）" in kept["受けなかった答え"] and "候補が変わった" in kept["受けなかった答え"]
+    # 今の候補の答えは受けて、理由は残らない。
+    taken = run(*inputs(edges=({"辺": EDGE["辺"], "接する物": "不明"},)),
+                answers={number: {"選んだ": "小口", "辺": EDGE["辺"]}})
+    assert "受けなかった答え" not in _all_questions(taken).get(number, {})

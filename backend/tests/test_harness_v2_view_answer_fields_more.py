@@ -312,3 +312,27 @@ def test_height_the_stage_takes_closes_the_question_without_a_refusal():
     stage, ledger, q = height_stage(["2FL"], {"1FL": 0, "3FL": 8000})
     stage._apply_height_answers(ledger, {FLOORS: {"高さ_mm": {"2FL": 4000}}})
     assert q["状態"] == "閉じた" and "受けなかった答え" not in q
+
+
+def plain_question(choices):
+    return {"番号": "Q-S9-x", "段": "S9", "手": "9-3", "対象": "x", "入力の型": "I3", "候補": list(choices),
+            "頼った値": ["S9-x"]}
+
+
+@pytest.mark.parametrize(("selected", "kind"), [(400.0, float), (400, int)])
+def test_choice_matches_the_candidate_of_the_same_type_first(selected, kind):
+    accepted, _ = s9_answers.apply_answer(plain_question([400, 400.0, "どれでもない"]), {"選んだ": selected}, {}, {})
+    assert type(accepted["答え"]["選んだ"]) is kind
+
+
+def test_choice_falls_back_to_the_same_value_when_no_type_matches():
+    accepted, _ = s9_answers.apply_answer(plain_question([(1, 2), "どれでもない"]), {"選んだ": [1, 2]}, {}, {})
+    assert accepted["答え"]["選んだ"] == (1, 2)
+
+
+def test_refusal_names_the_previous_answer_when_candidates_changed():
+    question = plain_question(["小口", "どれでもない"])
+    assert s9_answers.apply_answer(question, {"選んだ": "旧の候補"}, {}, {}) == (None, None)
+    reason = s9_answers.refusal(question, {"選んだ": "旧の候補"})
+    assert "旧の候補" in reason and "候補が変わった" in reason
+    assert "文字" in s9_answers.refusal(question, {"選んだ": "どれでもない"})

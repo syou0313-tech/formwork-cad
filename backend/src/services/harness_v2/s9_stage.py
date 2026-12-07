@@ -850,6 +850,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     book.update(replacements)
     ends, end_sources = _open_ends(support_result, shape_result, height_result, match_result, report_counts, missing, book)
     answered, human_changed, answers_to_check = {}, set(), {}
+    refused = {}  # 受けなかった答えの理由。問いは開いたまま、理由を問いに残す（黙って捨てない）
     shape_updates = {}
     removed_area_refs = set()
     if answers:
@@ -872,6 +873,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
         for question, answer in s9_answers.answer_items(groups, answers, _bundle_number):
             accepted, change = s9_answers.apply_answer(question, answer, book, drawings)
             if not accepted:
+                refused[question["番号"]] = s9_answers.refusal(question, answer)
                 continue
             answered[question["番号"]] = accepted
             if replay_floor and (native := s9_answers.native_floor_answer(question, answer)):
@@ -1042,10 +1044,14 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
             accepted, _ = s9_answers.apply_answer(question, answer, book, {})
             if accepted:
                 answered[question["番号"]] = accepted
+                refused.pop(question["番号"], None)
+            else:
+                refused[question["番号"]] = s9_answers.refusal(question, answer)
     queries = [
         answered[q["番号"]] if q["番号"] in answered and (
             answered[q["番号"]]["状態"] != "閉じた" or q["入力の型"] == "I6"
-        ) else q for q in queries
+        ) else {**q, "受けなかった答え": refused[q["番号"]]} if q["番号"] in refused and q["番号"] not in answered
+        else q for q in queries
     ]
     bundled = _bundle(queries, [*checks, *review["records"], review["summary"]])
     shown_answers = {q["番号"] for q in s8_stage._question_items([{"questions": bundled}])}

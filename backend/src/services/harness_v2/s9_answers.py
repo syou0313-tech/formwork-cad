@@ -1,5 +1,6 @@
 """検算の問いで受けた人の答えと、元記録への採用を扱う。"""
 
+import json
 from datetime import datetime, timezone
 
 from shapely.geometry import LineString, Point
@@ -32,6 +33,46 @@ def _plain(value):
     if isinstance(value, dict):
         return {key: _plain(item) for key, item in value.items()}
     return value
+
+
+def _typed(value):
+    """型まで見る形（400 と 400.0、True と 1 を分ける）。tuple と list は同じに見る。"""
+    if isinstance(value, (list, tuple)):
+        return ["列", [_typed(item) for item in value]]
+    if isinstance(value, dict):
+        return ["辞書", {key: _typed(item) for key, item in value.items()}]
+    return [type(value).__name__, value]
+
+
+def _candidate(candidates, selected):
+    """答えの「選んだ」に当たる段の候補。型まで一致する候補を先に、無い時だけ値の一致（_plain）で探す。"""
+    typed = _typed(selected)
+    found = next((c for c in candidates if _typed(c) == typed), _MISSING)
+    if found is _MISSING:
+        wanted = _plain(selected)
+        found = next((c for c in candidates if _plain(c) == wanted), _MISSING)
+    return found
+
+
+def _shown(value):
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    return text if len(text) <= 120 else text[:117] + "…"
+
+
+def refusal(question, answer):
+    """apply_answer が受けなかった答えの理由（問いの「受けなかった答え」に残す）。"""
+    form = question.get("入力の型")
+    previous = _shown(answer.get("選んだ")) if isinstance(answer, dict) else _shown(answer)
+    if form == "I3":
+        if _candidate(question.get("候補") or (), answer.get("選んだ")) is _MISSING:
+            return (f"保存した答え（選んだ {previous}）が今の問いの候補にありません。"
+                    "流し直しで候補が変わった可能性があります。候補から選び直してください")
+        return "候補に無い時（どれでもない）は文字を入力してください"
+    if form == "I2":
+        return "指した点や線を、見せた図の中で一つに特定できません。図の上で指し直してください"
+    if form == "I6":
+        return "「直す／このままでよい」と理由を入力してください"
+    return f"この問いの入力の型（{form}）の答えを受けられません"
 
 
 def _inside(point, box):
@@ -161,8 +202,7 @@ def apply_answer(question, answer, book, drawings):
             return None, None
     elif form == "I3":
         # 画面や保存を通った答えは JSON を通るので、候補の tuple が list に変わる。同じ値として照合し、段の候補を使う。
-        wanted = _plain(answer.get("選んだ"))
-        choice = next((c for c in question["候補"] if _plain(c) == wanted), _MISSING)
+        choice = _candidate(question["候補"], answer.get("選んだ"))
         if choice is _MISSING:
             return None, None
         if choice == "どれでもない":
