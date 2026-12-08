@@ -1137,7 +1137,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             org_row = (await db.execute(
                 sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
                 {"pid": project_id})).first()
-            api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+            api_key = await SettingsService.get_drawing_ai_api_key(db, org_row[0] if org_row else None)
             model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
                                       if org_row else (None, None))
             # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
@@ -1339,7 +1339,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             org_row = (await db.execute(
                 sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
                 {"pid": project_id})).first()
-            api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+            api_key = await SettingsService.get_drawing_ai_api_key(db, org_row[0] if org_row else None)
             model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
                                       if org_row else (None, None))
             # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）

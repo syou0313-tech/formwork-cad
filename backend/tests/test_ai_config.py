@@ -59,8 +59,8 @@ class TestAnthropicConfigApi:
         monkeypatch.setattr(settings, "ANTHROPIC_API_KEY_EXPIRES_AT", "2026-10-30T15:43:00+09:00")
         client.cookies.update(_cookies(admin_user))
         status = (await client.get("/api/admin/ai-config")).json()
-        assert status["provider"] == "anthropic" and status["source"] == "environment"
-        assert status["expires_at"] == "2026-10-30T15:43:00+09:00"
+        assert status["provider"] == "anthropic" and status["source"] == "none"
+        assert status["expires_at"] is None
         assert status["default_model_pro"] == settings.ANTHROPIC_MODEL_PRO
         wrong = await client.put("/api/admin/ai-config", json={"api_key": FAKE_KEY})
         assert wrong.status_code == 400
@@ -76,7 +76,7 @@ class TestAnthropicConfigApi:
         assert status["model_pro"] == "claude-opus-5-5"
         deleted = await client.delete("/api/admin/ai-config")
         assert deleted.status_code == 200
-        assert (await client.get("/api/admin/ai-config")).json()["source"] == "environment"
+        assert (await client.get("/api/admin/ai-config")).json()["source"] == "none"
 
 
 def _cookies(user: User) -> dict:

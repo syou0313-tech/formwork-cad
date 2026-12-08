@@ -1097,7 +1097,7 @@ class ImportPipelineService:
         logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
         # APIキーの解決: project → organization の登録キー（管理画面でDB登録）を優先。
-        # 未登録なら GeminiService が環境変数へフォールバックする（mock 時は不要）
+        # Anthropic の実読取は組織キーが必須。Gemini と mock の挙動は従来どおり。
         api_key = None
         model_pro = None
         model_flash = None
@@ -1107,8 +1107,9 @@ class ImportPipelineService:
                 text("SELECT organization_id FROM projects WHERE id = :pid"),
                 {"pid": str(project_id)},
             )).first()
+            api_key = await SettingsService.get_drawing_ai_api_key(
+                db, org_row[0] if org_row else None)
             if org_row:
-                api_key = await SettingsService.get_ai_api_key(db, org_row[0])
                 model_pro, model_flash = await SettingsService.get_ai_models(db, org_row[0])
 
         # on_status: 429待機・モデル切替の実況を進捗へ（単頁経路・2026-08-06 S5。

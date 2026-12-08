@@ -146,13 +146,17 @@ async def import_schedule(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    # APIキー解決は取込パイプラインと同一規約（project→org 登録キー→env フォールバック）
+    # APIキー解決は取込と共通。Anthropic は案件の所属組織に登録したキーのみ。
+    from src.core.error_codes import DrawingAIKeyMissing
     from src.services.settings_service import SettingsService
     org_row = (await db.execute(
         text("SELECT organization_id FROM projects WHERE id = :pid"),
         {"pid": str(project_id)},
     )).first()
-    api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+    try:
+        api_key = await SettingsService.get_drawing_ai_api_key(db, org_row[0] if org_row else None)
+    except DrawingAIKeyMissing as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
                               if org_row else (None, None))
 

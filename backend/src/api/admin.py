@@ -376,6 +376,9 @@ async def get_ai_config(
     """自組織の Gemini APIキー設定状態を取得（鍵本体は返さない）"""
     org_key = await SettingsService.get_ai_api_key(db, admin.organization_id)
     env_key, default_pro, default_flash = _ai_environment()
+    if settings.AI_PROVIDER == "anthropic":
+        env_key = ""  # Drawing operations do not use the shared key.
+    org_key = (org_key or "").strip()
     state = evaluate_ai_status(
         provider=settings.AI_PROVIDER, org_key_set=bool(org_key), env_key_set=bool(env_key),
         expires_at_raw=settings.ANTHROPIC_API_KEY_EXPIRES_AT,
@@ -388,8 +391,7 @@ async def get_ai_config(
         default_model_pro=default_pro,
         default_model_flash=default_flash,
         provider=settings.AI_PROVIDER,
-        expires_at=(settings.ANTHROPIC_API_KEY_EXPIRES_AT or None)
-                   if settings.AI_PROVIDER == "anthropic" and not org_key else None,
+        expires_at=None,
         status=state["reason"],
         expires_soon=state["expires_soon"],
     )
@@ -529,9 +531,13 @@ async def test_ai_config(
     管理者本人が自組織のキーで実行する想定。鍵が無効なら success=False を返す。
     """
     org_key = await SettingsService.get_ai_api_key(db, admin.organization_id)
-    resolved = org_key or _ai_environment()[0]
+    resolved = (org_key or "").strip()
+    if settings.AI_PROVIDER != "anthropic":
+        resolved = resolved or _ai_environment()[0]
     if not resolved:
-        return {"success": False, "message": "APIキーが設定されていません。先に保存してください。"}
+        from src.core.error_codes import user_message
+        return {"success": False, "message": (user_message("E_AI_ORG_KEY_MISSING")
+                if settings.AI_PROVIDER == "anthropic" else "APIキーが設定されていません。先に保存してください。")}
 
     if settings.AI_PROVIDER == "anthropic":
         import httpx
@@ -540,7 +546,7 @@ async def test_ai_config(
                 response = await client.get("https://api.anthropic.com/v1/models",
                     headers={"x-api-key": resolved, "anthropic-version": "2023-06-01"})
                 response.raise_for_status()
-            return {"success": True, "message": "Anthropic に接続できました。"}
+            return {"success": True, "message": "保存した組織キーでAnthropicのモデル一覧を取得できました。残高・図面の読み取りは未確認です。"}
         except httpx.HTTPError:
             return {"success": False, "message": "Anthropic に接続できませんでした。キーの有効期限と利用権限をご確認ください。"}
 

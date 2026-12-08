@@ -649,7 +649,9 @@ export default function AdminPage() {
 
                             <p className="text-sm text-gray-300 leading-relaxed">
                                 図面をAIで自動読み取りするには、{aiConfig?.provider === 'anthropic' ? 'Anthropic「Claude」' : 'Google「Gemini」'}のAPIキーが必要です。
-                                ここに貼り付けて保存すると、すぐにご利用いただけます。
+                                {aiConfig?.provider === 'anthropic'
+                                    ? 'この組織の専用キーを保存してください。未設定時にシステム既定キーへは切り替わりません。'
+                                    : 'ここに貼り付けて保存すると、すぐにご利用いただけます。'}
                             </p>
                             {aiConfig?.expires_at && (
                                 <p className="text-sm text-amber-300">
@@ -731,7 +733,7 @@ export default function AdminPage() {
                                 </li>
                                 <li className="flex gap-2">
                                     <span className="flex-none w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">3</span>
-                                    <span>「接続テスト」で✓が出れば完了。図面のAI読み取りが使えます</span>
+                                    <span>「接続テスト」で疎通を確認し、その後テスト用の図面1ページで読み取りを確認</span>
                                 </li>
                             </ol>
                             <div className="text-xs text-gray-400 border-t border-gray-700 pt-3 mt-2">

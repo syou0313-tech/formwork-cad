@@ -65,19 +65,38 @@ async def test_api_is_readable_by_a_member_and_returns_no_key(client, auth_cooki
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY_EXPIRES_AT", "2026-10-30T15:43:00+09:00")
     response = await client.get("/api/ai/status", cookies=auth_cookies)
     assert response.status_code == 200, response.text
-    assert response.json()["reason"] == "expired"
+    assert response.json()["reason"] == "not_configured"
+    assert response.json()["source"] == "none"
     assert secret not in response.text and secret[:8] not in response.text and secret[-4:] not in response.text
 
 
-async def test_admin_config_says_expired(client, auth_cookies, monkeypatch):
+async def test_admin_config_hides_the_environment_key(client, auth_cookies, monkeypatch):
     from src.config import settings
     monkeypatch.setattr(settings, "AI_PROVIDER", "anthropic")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-test-value-that-must-not-leak-0000")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY_EXPIRES_AT", "2026-10-30T15:43:00+09:00")
     response = await client.get("/api/admin/ai-config", cookies=auth_cookies)
     assert response.status_code == 200, response.text
-    assert response.json()["status"] == "expired"
+    assert response.json()["status"] == "not_configured"
+    assert response.json()["source"] == "none"
 
 
 async def test_api_requires_login(client):
     assert (await client.get("/api/ai/status")).status_code == 401
+
+
+async def test_admin_anthropic_connection_test_never_uses_shared_key(client, auth_cookies, monkeypatch):
+    import httpx
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "AI_PROVIDER", "anthropic")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "shared-test-key")
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("missing organization key must not send an HTTP request")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", unexpected)
+    result = await client.post("/api/admin/ai-config/test", cookies=auth_cookies)
+    assert result.status_code == 200
+    assert result.json()["success"] is False
+    assert "専用APIキー" in result.json()["message"]
