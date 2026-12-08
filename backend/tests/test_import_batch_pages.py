@@ -289,6 +289,34 @@ class TestBatchOrdering:
                             staticmethod(fake_floor_names))
 
     @pytest.mark.asyncio
+    async def test_batch_reports_provider_credit_balance_to_screen(self, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.task_progress import NullProgressReporter
+
+        self._patch_pipeline(monkeypatch, [])
+
+        async def fail(**_kwargs):
+            return {"status": "FAILED", "error_code": "E_AI_CREDIT_BALANCE", "error": "残高不足"}
+
+        monkeypatch.setattr(ImportPipelineService, "run_import_pipeline", staticmethod(fail))
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        result = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai([]), content=b"pdf", project_id=uuid4(),
+            default_floor_id=uuid4(), drawing_id=uuid4(), mode="replace",
+            pages_plan=[{"page": 1, "role": "FLOOR_PLAN", "floor_id": self.F1}],
+            reporter=NullProgressReporter(),
+        )
+        assert result["task_status"] == "FAILED"
+        assert result["result"]["error_code"] == "E_AI_CREDIT_BALANCE"
+        assert "クレジット残高が不足" in result["result"]["message"]
+        assert result["result"]["pages"][0]["errors"][0]["code"] == "E_AI_CREDIT_BALANCE"
+
+    @pytest.mark.asyncio
     async def test_schedule_first_then_plans_first_replace_rest_append(self, monkeypatch):
         from src.services.batch_import_service import BatchImportService
         from src.services.task_progress import NullProgressReporter

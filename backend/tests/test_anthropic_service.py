@@ -321,3 +321,32 @@ async def test_drawing_trace_tracks_request_without_secrets(transport, caplog, m
     count = len(rows)
     await AnthropicService(api_key="").analyze_with_prompt(IMAGE, "system", "user")
     assert sum(r.name == "src.core.reading_trace" for r in caplog.records) == count
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,kind,message,expected",
+    [
+        (400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API.", "E_AI_CREDIT_BALANCE"),
+        (400, "invalid_request_error", "Missing input_schema.", "E_AI_PARSE"),
+        (401, "authentication_error", "Invalid API key.", "E_AI_AUTH"),
+    ],
+)
+async def test_provider_credit_balance_is_not_parse_error(transport, caplog, status, kind, message, expected):
+    import logging
+    from uuid import uuid4
+    from src.core.reading_trace import reading_trace
+
+    requests, responses = transport
+    responses.append(httpx.Response(status, json={"error": {
+        "type": kind, "message": message + " never-print-provider-body",
+    }}))
+    caplog.set_level(logging.INFO, logger="src.core.reading_trace")
+    with reading_trace(str(uuid4())):
+        result = await AnthropicService(api_key="not-a-real-key").analyze_with_prompt(IMAGE, "system", "user")
+    assert result["error_code"] == expected
+    assert len(requests) == 1
+    assert "never-print-provider-body" not in caplog.text + result["error"]
+    if expected == "E_AI_CREDIT_BALANCE":
+        assert "残高" in result["error"]
+        assert "provider_credit_balance" in caplog.text

@@ -5,6 +5,7 @@ import json
 import io
 import logging
 import math
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -21,6 +22,27 @@ logger = logging.getLogger(__name__)
 
 # 使用量として記録する項目（提供元の usage のうち、数え方の決まっているものだけ）
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+async def _is_credit_balance_failure(response: httpx.Response) -> bool:
+    """Inspect only a bounded provider error body; never retain or expose it."""
+    body = bytearray()
+    async for chunk in response.aiter_bytes(chunk_size=4096):
+        if len(body) + len(chunk) > 16_384:
+            return False
+        body.extend(chunk)
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeError):
+        return False
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict) or error.get("type") != "invalid_request_error":
+        return False
+    message = error.get("message")
+    return isinstance(message, str) and bool(re.search(
+        r"\b(?:credit balance\b.{0,40}\b(?:too low|insufficient|exhausted|depleted)"
+        r"|(?:insufficient|not enough)\s+(?:api\s+)?credits)\b", message, re.IGNORECASE,
+    ))
 
 
 def _waiting_note(elapsed_seconds: float) -> str:
@@ -271,6 +293,8 @@ class AnthropicService:
                             # APIのエラー本文・request headersには秘密値や図面が含まれ得る。
                             if response.status_code in {401, 403}:
                                 return failure("E_AI_AUTH")
+                            if response.status_code == 400 and await _is_credit_balance_failure(response):
+                                return failure("E_AI_CREDIT_BALANCE", reason="provider_credit_balance")
                             again = "。時間をおいて、もう一度読み取ってください" if response.status_code >= 500 else ""
                             return failure(
                                 "E_AI_PARSE", f"AIへの接続に失敗しました（HTTP {response.status_code}）{again}")
