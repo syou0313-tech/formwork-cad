@@ -97,8 +97,12 @@ class TestBatchApiValidation:
         assert "階" in res.json()["error"]["message"]
 
     async def test_batch_dispatches_task(
-        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path, caplog,
     ):
+        import json
+        import logging
+
+        caplog.set_level(logging.INFO, logger="uvicorn.error")
         project, floor, drawing = await _make_project_with_drawing(
             async_db_session, test_organization, test_user, tmp_path)
         # 旧台帳の過小なpage_countを、原本の完全検証で8頁へ更新できることも固定する。
@@ -116,6 +120,10 @@ class TestBatchApiValidation:
             assert res.status_code == 202
             body = res.json()
             assert body["task_id"]
+            trace = [json.loads(r.message.removeprefix("drawing_read ")) for r in caplog.records
+                     if r.name == "uvicorn.error" and r.message.startswith("drawing_read ")]
+            assert [event["event"] for event in trace] == ["accepted", "queued"]
+            assert all(event["task_id"] == body["task_id"] for event in trace)
             assert task.apply_async.called
             args = task.apply_async.call_args.kwargs["args"]
             assert args[3] == "replace"

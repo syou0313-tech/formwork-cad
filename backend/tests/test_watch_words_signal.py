@@ -342,12 +342,23 @@ def fake_worker(monkeypatch):
     return tasks, state
 
 
-def test_batch_import_signals_once_after_every_page_even_when_some_failed(fake_worker):
+def test_batch_import_signals_once_after_every_page_even_when_some_failed(fake_worker, caplog):
+    import json
+    import logging
+
+    caplog.set_level(logging.INFO, logger="src.core.reading_trace")
+    task_id = str(uuid4())
     tasks, state = fake_worker
     project_id = str(uuid4())
     result = tasks.import_ai_batch_task.run(project_id, str(uuid4()), str(uuid4()), "replace",
                                             [{"page": 1, "role": "FLOOR_PLAN"}, {"page": 2, "role": "FLOOR_PLAN"}],
-                                            str(uuid4()))
+                                            task_id)
+    events = [json.loads(r.message.removeprefix("drawing_read ")) for r in caplog.records
+              if r.name == "src.core.reading_trace"]
+    assert [event["event"] for event in events] == [
+        "worker_received", "worker_started", "drawing_validated", "worker_warning",
+    ]
+    assert all(event["task_id"] == task_id for event in events)
     assert result == {"status": "warning", "project_id": project_id}
     assert [(p, o) for p, o, _ in state.signals] == [(project_id, state.org)]
     # 全頁の処理と、仕事の行の終わりの確定の後に出す

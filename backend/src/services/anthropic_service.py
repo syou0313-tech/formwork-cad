@@ -14,6 +14,7 @@ from PIL import Image
 
 from src.config import settings
 from src.core.error_codes import user_message
+from src.core.reading_trace import reading_event, request_trace_id
 from src.services.ai_spend import CostLimitReached, request_upper_bound
 
 logger = logging.getLogger(__name__)
@@ -125,6 +126,7 @@ class AnthropicService:
     def __init__(self, api_key: str | None = None, model_pro: str | None = None,
                  model_flash: str | None = None, on_status=None):
         self._api_key = api_key or settings.ANTHROPIC_API_KEY
+        self._key_source = "organization" if api_key else "runtime" if self._api_key else "missing"
         self.model_pro_name = model_pro or settings.ANTHROPIC_MODEL_PRO
         self.model_flash_name = model_flash or settings.ANTHROPIC_MODEL_FLASH
         self.enabled = bool(self._api_key)
@@ -155,20 +157,32 @@ class AnthropicService:
         few_shot_examples: list[dict] | None = None, use_pro: bool = True,
         response_schema: Any = None, mime_type: str = "image/png",
     ) -> dict[str, Any]:
+        request_id = request_trace_id()
+        attempt_number = None
+
+        def trace(event, **fields):
+            reading_event(event, provider="anthropic", request_id=request_id,
+                          attempt=attempt_number, **fields)
+
+        def failure(code, message=None, *, reason=None):
+            trace("ai_failed", error_code=code, reason=reason)
+            return self._failure(code, message)
+
+        trace("ai_preflight", credential_source=self._key_source)
         if not self.enabled:
-            return self._failure("E_AI_AUTH", "Anthropic APIキーが設定されていません")
+            return failure("E_AI_AUTH", "Anthropic APIキーが設定されていません", reason="key_missing")
         if self._expires_at:
             try:
                 expiry = datetime.fromisoformat(self._expires_at)
                 if expiry.tzinfo is None:
                     raise ValueError("Timezone required")
                 if datetime.now(timezone.utc) >= expiry:
-                    return self._failure("E_AI_AUTH", "Anthropic APIキーの有効期限が切れています。キーを更新してください")
+                    return failure("E_AI_AUTH", "Anthropic APIキーの有効期限が切れています。キーを更新してください", reason="key_expired")
             except ValueError:
-                return self._failure("E_AI_AUTH", "APIキー有効期限の設定が正しくありません")
+                return failure("E_AI_AUTH", "APIキー有効期限の設定が正しくありません", reason="invalid_expiry")
         # image_data=None は文字だけの問い（読取のハーネス v2 の審査役 Q12 は図面の画像を見せない）
         if image_data is not None and mime_type not in {"image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"}:
-            return self._failure("E_AI_PARSE", "この画像形式はAI解析に対応していません")
+            return failure("E_AI_PARSE", "この画像形式はAI解析に対応していません")
         model = self.model_pro_name if use_pro else self.model_flash_name
         image_size: tuple[int, int] | None = None
         if image_data is not None and mime_type.startswith("image/"):
@@ -182,9 +196,9 @@ class AnthropicService:
                         image_data, mime_type = output.getvalue(), "image/png"
                     image_size = image.size
             except (OSError, ValueError, Image.DecompressionBombError):
-                return self._failure("E_PREPROCESS", "画像を読み込めません。図面ファイルを確認してください")
+                return failure("E_PREPROCESS", "画像を読み込めません。図面ファイルを確認してください")
             if len(image_data) * 4 / 3 > 10 * 1024 * 1024:
-                return self._failure("E_PREPROCESS", "画像の容量がAIの上限を超えています。ページまたは画像を分割してください")
+                return failure("E_PREPROCESS", "画像の容量がAIの上限を超えています。ページまたは画像を分割してください")
         prompt = user_prompt
         if few_shot_examples:
             prompt += "\n参考例:\n" + json.dumps(few_shot_examples, ensure_ascii=False)
@@ -211,7 +225,7 @@ class AnthropicService:
                         "\nこのJSON Schemaに従ってください。読めない任意項目は省略または許容されるnullにし、値を推測で埋めない:\n"
                         + json.dumps(normalized_schema, ensure_ascii=False))
             except ValueError:
-                return self._failure("E_AI_PARSE")
+                return failure("E_AI_PARSE")
         headers = {"x-api-key": self._api_key, "anthropic-version": "2023-06-01"}
         bound = None
         if self.spend is not None:
@@ -240,22 +254,25 @@ class AnthropicService:
                     if self.spend is not None:
                         # 送る前に、この要求の最大の費用を取り置く（上限に達するなら送らない）
                         spent = await self.spend.reserve(model, bound)
+                    attempt_number = attempt + 1
+                    trace("ai_dispatch")
                     async with client.stream("POST", "https://api.anthropic.com/v1/messages",
                                              headers=headers, json=payload) as response:
+                        trace("ai_http_response", http_status=response.status_code)
                         if response.status_code != 200 and spent is not None:
                             await spent.release()  # 断られた要求は課金されない
                         if response.status_code in {429, 529}:
                             if attempt == 3:
-                                return self._failure("E_AI_RATE_LIMIT")
+                                return failure("E_AI_RATE_LIMIT")
                             await self._notify(f"AIが混み合っています。{15 * 2 ** attempt}秒後に再試行します")
                             await asyncio.sleep(15 * 2 ** attempt)
                             continue
                         if response.status_code != 200:
                             # APIのエラー本文・request headersには秘密値や図面が含まれ得る。
                             if response.status_code in {401, 403}:
-                                return self._failure("E_AI_AUTH")
+                                return failure("E_AI_AUTH")
                             again = "。時間をおいて、もう一度読み取ってください" if response.status_code >= 500 else ""
-                            return self._failure(
+                            return failure(
                                 "E_AI_PARSE", f"AIへの接続に失敗しました（HTTP {response.status_code}）{again}")
                         async for line in response.aiter_lines():
                             # 応答は数分〜十数分続く。受け取っている間は経過を進捗へ書き、
@@ -268,20 +285,20 @@ class AnthropicService:
                                 continue
                             event = json.loads(line[6:])
                             if not isinstance(event, dict):
-                                return self._failure("E_AI_PARSE")
+                                return failure("E_AI_PARSE")
                             kind = event.get("type")
                             if kind == "message_start":
                                 message = event.get("message")
                                 _merge_usage(usage, message.get("usage") if isinstance(message, dict) else None)
                             if kind == "error":
-                                return self._failure("E_AI_PARSE", "AI応答の途中でエラーが発生しました。再試行してください")
+                                return failure("E_AI_PARSE", "AI応答の途中でエラーが発生しました。再試行してください")
                             if kind in {"content_block_delta", "message_delta"}:
                                 delta = event.get("delta")
                                 if not isinstance(delta, dict):
-                                    return self._failure("E_AI_PARSE")
+                                    return failure("E_AI_PARSE")
                                 if kind == "content_block_delta" and delta.get("type") == "text_delta":
                                     if not isinstance(delta.get("text"), str):
-                                        return self._failure("E_AI_PARSE")
+                                        return failure("E_AI_PARSE")
                                     chunks.append(delta["text"])
                                 elif kind == "message_delta":
                                     stop_reason = delta.get("stop_reason")
@@ -299,32 +316,34 @@ class AnthropicService:
                     if spent is not None and usage_final:
                         await spent.settle(usage)
                     if stop_reason == "max_tokens":
-                        return self._failure("E_AI_TRUNCATED")
+                        return failure("E_AI_TRUNCATED")
                     if not message_complete or stop_reason != "end_turn":
-                        return self._failure("E_AI_BLOCKED")
+                        return failure("E_AI_BLOCKED")
                     text = "".join(chunks).strip()
                     if text.startswith("```"):
                         text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
                     parsed = json.loads(text)
                     if not isinstance(parsed, (dict, list)):
-                        return self._failure("E_AI_PARSE")
+                        return failure("E_AI_PARSE")
                     if normalized_schema and not validate_response(parsed, normalized_schema):
-                        return self._failure("E_AI_PARSE", "AI応答が図面データの形式に一致しません。再試行してください")
+                        return failure("E_AI_PARSE", "AI応答が図面データの形式に一致しません。再試行してください")
                     # モデル出力に成功状態・使用モデルを上書きさせない。
                     result = dict(parsed) if isinstance(parsed, dict) else {"members": parsed}
                     result.update(success=True, raw_response=text, model_used=model, model_fallback=False)
+                    trace("ai_accepted")
                     await self._notify(None)
                     return result
         except CostLimitReached as exc:
-            return self._failure(exc.info["code"], str(exc))
+            return failure(exc.info["code"], str(exc), reason="budget_guard")
         except (httpx.ConnectError, httpx.ConnectTimeout):
             if spent is not None:
                 await spent.release()  # つながらなかった要求は送っていない
-            return self._failure("E_AI_PARSE", "AIへの接続または応答の読み取りに失敗しました。再試行してください")
-        except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError):
-            return self._failure("E_AI_PARSE", "AIへの接続または応答の読み取りに失敗しました。再試行してください")
+            return failure("E_AI_PARSE", "AIへの接続または応答の読み取りに失敗しました。再試行してください", reason="connection_failed")
+        except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            return failure("E_AI_PARSE", "AIへの接続または応答の読み取りに失敗しました。再試行してください",
+                           reason="transport_error" if isinstance(exc, httpx.HTTPError) else "invalid_response")
         finally:
             if spent is not None:
                 # 使用量が分からないまま終わった要求（途中で切れた・中止）は、最大の額のまま数える
                 await spent.unknown()
-        return self._failure("E_AI_PARSE")
+        return failure("E_AI_PARSE")

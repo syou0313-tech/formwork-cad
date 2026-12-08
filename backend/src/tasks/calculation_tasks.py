@@ -1296,6 +1296,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
     from sqlalchemy.orm import sessionmaker
 
     from src.config import settings
+    from src.core.reading_trace import reading_event, reading_trace
     from src.db.models import BackgroundTask, Drawing, TaskStatus
     from src.services.ai_spend import AISpendGuard, bind_spend
     from src.services.ai_vision_service import AIVisionService
@@ -1304,8 +1305,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
     from src.services.settings_service import SettingsService
     from src.services.task_progress import TaskProgressReporter
 
-    logger.info(f"Batch AI import: project={project_id} drawing={drawing_id} "
-                f"pages={[p.get('page') for p in pages_plan]}")
+    reading_event("worker_received", task_id=task_db_id, pages=len(pages_plan))
     async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -1323,7 +1323,9 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                     "duplicate/cancelled delivery ignored: %s",
                     task_db_id,
                 )
+                reading_event("worker_ignored")
                 return {"ignored": True}
+            reading_event("worker_started")
 
             drawing = (await db.execute(
                 select(Drawing).where(Drawing.id == UUID(drawing_id),
@@ -1332,6 +1334,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             if drawing is None:
                 raise ValueError("指定の図面が見つかりません")
             content, page_count = await DrawingService.validated_content(db, drawing)
+            reading_event("drawing_validated", pages=page_count)
 
             org_row = (await db.execute(
                 sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
@@ -1366,6 +1369,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                 .values(status=TaskStatus[outcome["task_status"]],
                         result=outcome["result"]))
             await db.commit()
+            reading_event("worker_" + outcome["result"]["status"])
             # 一括の全頁の後に 1 回だけの合図（一部の頁の失敗・全頁の失敗でも、先に保存した符号表・頁があり得る。
             # 要る時だけ頼み、失敗しても取込の結果は変えない・2026-11-18 残作業 03 §4 の 3 の後半）
             from src.services.watches.drawing_words import request_rereading
@@ -1374,12 +1378,16 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             return {"status": outcome["result"]["status"]}
 
     try:
-        result = asyncio.run(run())
+        with reading_trace(task_db_id):
+            result = asyncio.run(run())
         if result.get("ignored"):
             return {"status": "ignored", "project_id": project_id}
         return {"status": result["status"], "project_id": project_id}
     except Exception as e:
-        logger.exception(f"Batch AI import failed: {e}")
+        from src.core.error_codes import classify_exception
+
+        reading_event("worker_exception", task_id=task_db_id, error_code=classify_exception(e))
+        logger.error("Batch AI import failed: task_id=%s error_type=%s", task_db_id, type(e).__name__)
         task_error = e
         try:
             async def mark_failed():

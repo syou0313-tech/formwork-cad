@@ -535,6 +535,8 @@ async def classify_drawing_pages(
 async def _start_batch(db: AsyncSession, *, project_id: UUID, org_id: UUID, default_floor_id: str, drawing_id: str,
                        mode: str, pages: list[dict], resume: dict | None = None, before_commit=None) -> JSONResponse:
     """一括取込の依頼を 1 件作る（取込の開始と、費用の上限で止めた取込の続きで同じ道を使う）"""
+    from src.core.reading_trace import reading_event
+
     celery_task_id = str(uuid.uuid4())
     task_record = BackgroundTask(
         # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
@@ -551,6 +553,8 @@ async def _start_batch(db: AsyncSession, *, project_id: UUID, org_id: UUID, defa
         await before_commit(task_record)
     await db.commit()
     await db.refresh(task_record)
+    trace_id = str(task_record.id)
+    reading_event("accepted", task_id=trace_id, pages=len(pages), web=True)
 
     try:
         from src.tasks.calculation_tasks import import_ai_batch_task
@@ -562,6 +566,7 @@ async def _start_batch(db: AsyncSession, *, project_id: UUID, org_id: UUID, defa
             task_id=celery_task_id,
         )
     except Exception as exc:
+        reading_event("queue_publish_error", task_id=trace_id, web=True)
         failed_by_api, current_status = await _resolve_dispatch_failure(
             db,
             task_id=task_record.id,
@@ -586,6 +591,7 @@ async def _start_batch(db: AsyncSession, *, project_id: UUID, org_id: UUID, defa
             status_code=503,
             detail="一括取込キューの状態を確認できません。タスク履歴を確認してください",
         ) from exc
+    reading_event("queued", task_id=trace_id, web=True)
     return JSONResponse(status_code=202, content={
         "task_id": str(task_record.id),
         "status": "PENDING",
