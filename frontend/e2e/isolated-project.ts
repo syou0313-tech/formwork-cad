@@ -4,7 +4,7 @@ import { expect, type Page } from '@playwright/test';
 export function isolatedCredentials() {
     const origin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'about:blank');
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname) || origin.protocol !== 'http:'
-        || !origin.port || ['3800', '8800'].includes(origin.port)) {
+        || !origin.port || ['3800', '3840', '8800'].includes(origin.port)) {
         throw new Error('PLAYWRIGHT_BASE_URL にローカルの隔離環境を指定してください');
     }
     const email = process.env.E2E_EMAIL;

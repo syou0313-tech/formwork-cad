@@ -12,6 +12,12 @@ if (RUN_INTEGRATION && (!API_BASE_URL || !EMAIL || !PASSWORD)) {
         'Specify the isolated FORMWORK_TEST_API_BASE_URL, FORMWORK_TEST_EMAIL and FORMWORK_TEST_PASSWORD'
     );
 }
+if (RUN_INTEGRATION) {
+    const target = new URL(API_BASE_URL);
+    if (['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && ['3800', '3840', '8800'].includes(target.port)) {
+        throw new Error('数量の統合試験には専用のデータベースを持つ隔離環境を指定してください');
+    }
+}
 
 const integrationDescribe = RUN_INTEGRATION ? describe : describe.skip;
 

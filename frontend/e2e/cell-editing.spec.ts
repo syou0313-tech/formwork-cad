@@ -3,7 +3,7 @@ import { test, expect, type Page, type Locator, type Request } from '@playwright
 /**
  * 表のセル入力の E2E（2026-11-06 B-3）
  *
- * 隔離環境だけで実行する。稼働の画面（3800）と API（8800）には向けない。
+ * 隔離環境だけで実行する。稼働の画面・APIと手元の利用者向け画面は除く。
  *
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3821 E2E_API_URL=http://127.0.0.1:8821 \
  *   E2E_EMAIL=... E2E_PASSWORD=... E2E_XFF=198.51.100.66 npx playwright test e2e/cell-editing.spec.ts
@@ -17,7 +17,7 @@ const EMAIL = process.env.E2E_EMAIL ?? '';
 const PASSWORD = process.env.E2E_PASSWORD ?? '';
 const XFF = process.env.E2E_XFF ?? '198.51.100.66';
 
-if (/:(3800|8800)\b/.test(API + UI)) {
+if (/:(3800|3840|8800)\b/.test(API + UI)) {
     throw new Error('稼働環境には向けません');
 }
 
