@@ -54,8 +54,9 @@ async def create_initial_admin(engine: AsyncEngine) -> None:
         await db.execute(text("LOCK TABLE organizations, users IN SHARE ROW EXCLUSIVE MODE"))
         await require_empty(db)
         organization = Organization(name=name, slug=f"org-{uuid4().hex}")
+        # 組織名・メンバー管理と所有者の招待には所有者が必要。最初の一人が担う。
         db.add(User(organization=organization, email=email, hashed_password=hashed_password,
-                    role=Role.ADMIN.value, is_active=True))
+                    role=Role.OWNER.value, is_active=True))
 
 
 async def run() -> None:
@@ -82,7 +83,7 @@ def main() -> int:
     except (SQLAlchemyError, OSError):
         print("データベースに接続・保存できませんでした。接続先と初期化状態を確認してください。", file=sys.stderr)
         return 1
-    print("初期管理者を作成しました。入力したメールアドレスでログインできます。")
+    print("初期管理者を作成しました。入力したメールアドレスで組織所有者としてログインできます。")
     return 0
 
 

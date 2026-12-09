@@ -20,11 +20,14 @@ async def test_create_login_and_refuse_repeat(async_db_engine, real_client, monk
     await setup.create_initial_admin(async_db_engine)
     async with AsyncSession(async_db_engine) as db:
         user = (await db.scalars(select(User))).one()
-        assert (user.role, user.is_active, user.email) == ("admin", True, "operator@example.com")
+        assert (user.role, user.is_active, user.email) == ("owner", True, "operator@example.com")
         assert verify_password(password, user.hashed_password)
         assert (await db.scalars(select(Organization.name))).one() == "架空の試験組織"
     response = await real_client.post("/api/auth/login", json={"email": user.email, "password": password})
     assert response.status_code == 200
+    renamed = await real_client.put("/api/organizations/current", json={"name": "試験組織の新しい名前"})
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "試験組織の新しい名前"
     with pytest.raises(setup.SetupError, match="登録済み"):
         await setup.create_initial_admin(async_db_engine)
 
