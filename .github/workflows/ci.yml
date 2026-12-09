@@ -124,6 +124,13 @@ jobs:
           trap 'kill "$api_pid" "$worker_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --max-time 3 --retry 30 --retry-delay 1 --retry-all-errors "$BACKEND_INTERNAL_URL/api/health"
           cd ../frontend
+          npm run build
+          cp -r public .next/standalone/
+          cp -r .next/static .next/standalone/.next/
+          HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js &
+          frontend_pid=$!
+          trap 'kill "$frontend_pid" "$worker_pid" "$api_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --max-time 3 --retry 30 --retry-delay 1 --retry-all-errors "$PLAYWRIGHT_BASE_URL/login" --output /dev/null
           npx playwright test \
             e2e/export_verification.spec.ts e2e/data-grid.spec.ts e2e/release_verification.spec.ts \
             e2e/scenarios.spec.ts e2e/sse-calculation.spec.ts \
