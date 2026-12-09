@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { loginForTest } from './isolated-project';
+import { isolatedCredentials } from './isolated-project';
 
 test('保管したPDFの用途をキーボードで開き、未分類の頁も確認できる', async ({ page }) => {
-    await loginForTest(page);
-    const created = await page.request.post('/api/projects', { data: { name: '資料確認 ' + randomUUID() } });
-    expect(created.status()).toBe(200);
-    const project = await created.json();
-    await page.goto('/projects/' + project.id);
+    const credentials = isolatedCredentials();
+    await page.goto('/login');
+    await page.locator('#email').fill(credentials.email);
+    await page.getByLabel('パスワード', { exact: true }).fill(credentials.password);
+    await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+    await expect(page).toHaveURL(/\/projects$/);
+    await page.getByPlaceholder(/現場名/).fill('資料確認 ' + randomUUID());
+    await page.getByRole('button', { name: '作成して開始' }).click();
+    await expect(page).toHaveURL(/\/projects\/[\da-f-]+$/);
     await page.getByRole('button', { name: /図面を保管する/ }).first().click();
     await page.getByLabel('＋ 選択またはドロップ', { exact: true }).setInputFiles(resolve('e2e/fixtures/material-plan.pdf'));
     const show = page.getByRole('button', { name: '資料の種類・頁を確認' });
