@@ -43,7 +43,42 @@ MAX_JWW_LONG_SIDE = 8192
 TILED_JWW_ENTITY_THRESHOLD = 200_000
 TILED_JWW_LONG_SIDE = 8192
 
-_SUPPORTED_RENDER_TYPES = frozenset({"LINE", "POINT", "TEXT", "CIRCLE"})
+# SOLID（JWW のソリッド＝塗りつぶし。円形ソリッドの展開も含む）と FILLED_POLYGON は、
+# 構造図の柱・壁の断面の塗りで普通に使われる。描けないと取込そのものが止まるので、
+# 薄い灰色で塗り、線と文字はその上に描く（塗りで線や符号を隠さない）。
+_SUPPORTED_RENDER_TYPES = frozenset({"LINE", "POINT", "TEXT", "CIRCLE", "SOLID", "FILLED_POLYGON"})
+_FILL_COLOR = (170, 170, 170)
+
+
+def _segments_cross(a: tuple[float, float], b: tuple[float, float],
+                    c: tuple[float, float], d: tuple[float, float]) -> bool:
+    def side(p, q, r) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return (side(a, b, c) * side(a, b, d) < 0) and (side(c, d, a) * side(c, d, b) < 0)
+
+
+def _solid_outline(entity: dict[str, Any]) -> list[tuple[float, float]]:
+    """SOLID の 4 点を、辺が交差しない順（蝶ネクタイにならない順）に並べる（ezjww の plot と同じ考え方）。"""
+    points = [
+        (_number(entity.get(f"x{i}"), field="ソリッドX座標"), _number(entity.get(f"y{i}"), field="ソリッドY座標"))
+        for i in (1, 2, 3, 4)
+    ]
+    if _segments_cross(points[0], points[1], points[2], points[3]) or _segments_cross(
+            points[1], points[2], points[3], points[0]):
+        cx = sum(p[0] for p in points) / 4
+        cy = sum(p[1] for p in points) / 4
+        points = sorted(points, key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+    return points
+
+
+def _filled_polygon_outline(entity: dict[str, Any]) -> list[tuple[float, float]]:
+    points = [
+        (_number(p.get("x"), field="塗り多角形X座標"), _number(p.get("y"), field="塗り多角形Y座標"))
+        for p in (entity.get("points") or []) if isinstance(p, dict)
+    ]
+    if len(points) < 3:
+        raise ValueError("JWWの塗りつぶしの頂点が足りません")
+    return points
 
 # ezjww 0.2.12 の explode_inserts=True は、一部のJWW原始要素を複数の
 # DXF要素へ変換する。特に円弧は最大96線、楕円弧は最大256線、円形ソリッド
@@ -468,6 +503,17 @@ class JwwPreprocessService:
         image = Image.new("RGB", (canvas_width, canvas_height), "white")
         draw = ImageDraw.Draw(image)
         text_entities: list[dict[str, Any]] = []
+
+        # 塗りを先に描き、線・円・文字を上に重ねる
+        for entity in entities:
+            kind = entity.get("type")
+            if kind == "SOLID":
+                outline = _solid_outline(entity)
+            elif kind == "FILLED_POLYGON":
+                outline = _filled_polygon_outline(entity)
+            else:
+                continue
+            draw.polygon([point(x, y) for x, y in outline], fill=_FILL_COLOR, outline=_FILL_COLOR)
 
         for entity in entities:
             kind = entity.get("type")

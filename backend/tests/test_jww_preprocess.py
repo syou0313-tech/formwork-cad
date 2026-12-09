@@ -147,6 +147,46 @@ def test_unknown_converted_entity_is_not_silently_omitted():
             JwwPreprocessService.render_png(JWW_MAGIC + b"fixture", long_side=512)
 
 
+def _pixel(png: bytes, x: int, y: int) -> tuple[int, int, int]:
+    from io import BytesIO
+    from PIL import Image
+    with Image.open(BytesIO(png)) as image:
+        return image.convert("RGB").getpixel((x, y))
+
+
+def test_solid_fill_is_rendered_instead_of_stopping_the_import():
+    """構造図の断面の塗り（JWW のソリッド）があっても取込を止めず、塗って描く（2026-12-08 檀さんの取込で停止）。"""
+    drawing = FakeDrawing(entities=[
+        # 蝶ネクタイの順（DXF の SOLID の 3・4 点目が入れ替わった並び）でも四角に塗る
+        {"type": "SOLID", "x1": 0, "y1": 0, "x2": 10, "y2": 0, "x3": 0, "y3": 5, "x4": 10, "y4": 5},
+        {"type": "LINE", "x1": 0, "y1": 2.5, "x2": 10, "y2": 2.5},
+    ])
+    with patch("src.services.jww_preprocess_service._read_jww", return_value=drawing):
+        png, meta = JwwPreprocessService.render_png(JWW_MAGIC + b"fixture", long_side=512)
+    assert meta["entity_types"] == {"LINE": 1, "SOLID": 1}
+    # 四隅寄り（線から離れた所）が塗られている＝蝶ネクタイの三角 2 つではなく四角
+    # 画像は 512×256・余白 16・縮尺 min(480/10, 224/5)=44.8 → 図形は x 16〜464・y 16〜240
+    for x, y in ((19, 19), (461, 19), (19, 237), (461, 237)):
+        assert _pixel(png, x, y) == (170, 170, 170)
+    # 線は塗りの上に描く（y=2.5 → 16 + 2.5×44.8 = 128）
+    assert _pixel(png, 240, 128) == (24, 24, 24)
+
+
+def test_filled_polygon_is_rendered():
+    drawing = FakeDrawing(entities=[{"type": "FILLED_POLYGON", "points": [
+        {"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 5}, {"x": 0, "y": 5}]}])
+    with patch("src.services.jww_preprocess_service._read_jww", return_value=drawing):
+        png, _meta = JwwPreprocessService.render_png(JWW_MAGIC + b"fixture", long_side=512)
+    assert _pixel(png, 240, 60) == (170, 170, 170)
+
+
+def test_filled_polygon_without_enough_points_is_not_silently_dropped():
+    drawing = FakeDrawing(entities=[{"type": "FILLED_POLYGON", "points": [{"x": 0, "y": 0}, {"x": 1, "y": 1}]}])
+    with patch("src.services.jww_preprocess_service._read_jww", return_value=drawing):
+        with pytest.raises(ValueError, match="塗りつぶしの頂点"):
+            JwwPreprocessService.render_png(JWW_MAGIC + b"fixture", long_side=512)
+
+
 def test_jww_specific_file_size_limit(monkeypatch):
     monkeypatch.setattr("src.services.jww_preprocess_service.MAX_JWW_BYTES", 8)
     with pytest.raises(ValueError, match="大きすぎます"):
