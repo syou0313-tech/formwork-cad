@@ -8,12 +8,13 @@ import path from 'node:path';
 
 const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const { chromium } = createRequire(import.meta.url)(job.playwright);
+const ExcelJS = createRequire(path.join(job.playwright, 'package.json'))('exceljs');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const origin = new URL(job.origin);
-if (origin.hostname !== 'localhost' || ['3800', '8800', '4041'].includes(origin.port)) throw new Error('手元の隔離環境だけ');
+if (!['localhost', '127.0.0.1'].includes(origin.hostname) || ['3800', '8800', '4041'].includes(origin.port)) throw new Error('手元の隔離環境だけ');
 const report = { page_errors: [], bad_responses: [], writes: [], steps: [], clicks: 0, inputs: 0, seen: {} };
 const started = Date.now();
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--force-device-scale-factor=1'] });
+const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'chrome' : undefined, headless: true, args: ['--force-device-scale-factor=1'] });
 const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', acceptDownloads: true });
 await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -231,7 +232,31 @@ try {
     // 案内のとおりに進んで着いた小計が 0 なら不合格（除外された部材を案内が拾えていない）
     const total = Number((report.seen.total.match(/小計[:：]?\s*([\d.,]+)/) ?? [])[1]?.replace(/,/g, ''));
     if (!(total > 0)) throw new Error(`内訳書に着いたが小計が 0 か読めない: ${report.seen.total}`);
-    if (report.seen.excel_bytes < 4000) throw new Error('内訳書の Excel が空');
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(file);
+    const sheet = workbook.getWorksheet('内訳書');
+    if (!sheet) throw new Error('内訳書のシートがありません');
+    // 合成図面にあるのは基礎と地中梁。諸経費にも同じ面積を掛ける行があるため、部位を指定する。
+    const areas = new Map();
+    sheet.eachRow(row => {
+        const name = row.getCell(2).text;
+        if (!['基礎', '地中梁'].includes(name)) return;
+        const quantity = row.getCell(4).value;
+        if (row.getCell(5).text !== 'm²' || typeof quantity !== 'number' || quantity <= 0) {
+            throw new Error(`内訳書の「${name}」に有効な面積がありません`);
+        }
+        areas.set(name, (areas.get(name) ?? 0) + quantity);
+    });
+    // 独立基礎の側面は F1 が 4 個 × 4 面 × 1.5 × 0.6、F2 が 1 個 × 4 面 × 1.0 × 0.5。
+    const foundationArea = 4 * 4 * 1.5 * 0.6 + 4 * 1.0 * 0.5;
+    if (areas.size !== 2 || Math.abs(areas.get('基礎') - foundationArea) >= 0.005) {
+        throw new Error('内訳書の基礎と地中梁の明細が合成図面と一致しません');
+    }
+    const sheetTotal = areas.get('基礎') + areas.get('地中梁');
+    report.seen.excel_areas_m2 = Object.fromEntries(areas);
+    if (Math.abs(sheetTotal - total) >= 0.005) {
+        throw new Error(`内訳書の面積明細（${sheetTotal} m²）が画面（${total} m²）と一致しません`);
+    }
     await shot('done');
 } catch (error) {
     failure = String(error?.message ?? error).slice(0, 800);
