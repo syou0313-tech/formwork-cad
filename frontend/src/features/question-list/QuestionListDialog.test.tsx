@@ -12,10 +12,14 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sample from '@/features/reading-v2/表示用のまとめ-見本.json';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), getSummary: vi.fn(), getRerun: vi.fn(), pilotState: vi.fn() }));
+vi.mock('@/features/reading-v2/readingV2ViewApi', () => ({ readingV2ViewApi: {
+    getSummary: mocks.getSummary, getRerun: mocks.getRerun,
+} }));
 vi.mock('@/services/api', () => ({
-    questionListApi: { get: mocks.get },
+    questionListApi: { get: mocks.get }, readingV2Api: { state: mocks.pilotState },
     projectsApi: {}, readinessApi: {}, calculationApi: {}, membersApi: {},
 }));
 
@@ -61,15 +65,15 @@ const ROWS = () => [
     q('watch:off_grid_beams:2F', 2, { state: 'done', target: 'watch' }),
 ];
 
-function openList() {
+function openList(readingV2Pilot = false) {
     useProjectStore.setState({
-        currentProject: { id: 'p1', name: '案件1', floors: [], settings: {}, calculation_stale_at: null, calculation_stale_reason: null },
+        currentProject: { id: 'p1', name: '案件1', reading_v2_pilot: readingV2Pilot, floors: [], settings: {}, calculation_stale_at: null, calculation_stale_reason: null },
         questionListOpen: true, calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false,
     } as never);
 }
 
 describe('質問の一覧の画面', () => {
-    beforeEach(() => { mocks.get.mockReset(); });
+    beforeEach(() => { vi.resetAllMocks(); });
     afterEach(() => {
         vi.restoreAllMocks();
         act(() => {
@@ -103,6 +107,42 @@ describe('質問の一覧の画面', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'すべて' }));
         expect(screen.getByTestId('question-watch:off_grid_beams:2F').textContent).toContain('済');
+    });
+
+    it('通信失敗を示し、再試行で得たまとめを1回の取得で表示する', async () => {
+        mocks.get.mockResolvedValue(list(ROWS()));
+        mocks.getSummary.mockRejectedValueOnce(new Error('Network Error'))
+            .mockResolvedValue({ ...sample, 行: [], 問い: [] });
+        mocks.getRerun.mockResolvedValue({ 状態: '未実行' });
+        openList(true);
+        render(<QuestionListDialog />);
+        expect(await screen.findByRole('alert')).toHaveTextContent('サーバーに接続できません');
+        expect(mocks.pilotState).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: '読み取り結果を再試行' }));
+        expect(await screen.findByText('結果の行はありません')).toBeVisible();
+        expect(mocks.getSummary).toHaveBeenCalledTimes(2);
+
+        fireEvent.click(screen.getByRole('button', { name: '今までの質問の一覧を見る' }));
+        mocks.getSummary.mockRejectedValueOnce({ response: { status: 409,
+            data: { error: { code: 'CONFLICT', message: '図面の指紋が一致しません' } } } });
+        fireEvent.click(screen.getByRole('button', { name: '新しい読み取りの結果を見る' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('図面の指紋が一致しません');
+        expect(mocks.pilotState).not.toHaveBeenCalled();
+    });
+
+    it('未作成の時だけ以前の確認欄を出し、読み直すと新しい結果に切り替わる', async () => {
+        mocks.get.mockResolvedValue(list(ROWS()));
+        mocks.getSummary.mockRejectedValueOnce({ response: { status: 409,
+            data: { error: { code: 'READING_SUMMARY_NOT_READY' } } } })
+            .mockResolvedValue({ ...sample, 行: [], 問い: [] });
+        mocks.pilotState.mockResolvedValue({ reading: null, pilot: null });
+        mocks.getRerun.mockResolvedValue({ 状態: '未実行' });
+        openList(true);
+        render(<QuestionListDialog />);
+        expect(await screen.findByText(/図面取込で「新しい読み取りを試す」/)).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+        expect(await screen.findByText('結果の行はありません')).toBeVisible();
+        expect(mocks.getSummary).toHaveBeenCalledTimes(2);
     });
 
     it('開いた直後に副作用を再実行しても既存の問いを表示する', async () => {

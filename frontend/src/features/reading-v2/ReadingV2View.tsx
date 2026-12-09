@@ -98,8 +98,10 @@ function FilterSelect({ name, value, names, rows, onChange }: {
     </label>;
 }
 
-function Workspace({ projectId, initialView }: { projectId: string; initialView: Selection['kind'] }) {
-    const [summary, setSummary] = useState<Summary | null>(null);
+type ReadingViewProps = { projectId: string; initialView?: Selection['kind']; initialSummary?: Summary };
+
+function Workspace({ projectId, initialView = 'rows', initialSummary }: ReadingViewProps) {
+    const [summary, setSummary] = useState<Summary | null>(initialSummary ?? null);
     const [selection, setSelection] = useState<Selection>({ kind: initialView });
     const [filters, setFilters] = useState<RowFilters>({ 区分: '', 状態: '' });
     const [error, setError] = useState('');
@@ -108,12 +110,13 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
     const [reload, setReload] = useState(0);
     const [rerunning, setRerunning] = useState(false);
     useEffect(() => {
+        if (initialSummary && reload === 0) return;
         let active = true;
         readingV2ViewApi.getSummary(projectId).then(value => {
             if (active) { setSummary(value); setError(''); setStale(false); }
         }).catch(e => { if (active) setError(formatApiError(e, '表示用のまとめを読めませんでした')); });
         return () => { active = false; };
-    }, [projectId, reload]);
+    }, [projectId, reload, initialSummary]);
 
     const groups = useMemo(() => summary ? groupQuestions(summary) : [], [summary]);
     const questions = summary?.問い ?? [];
@@ -196,6 +199,6 @@ function Workspace({ projectId, initialView }: { projectId: string; initialView:
     </section>;
 }
 
-export function ReadingV2View({ projectId, initialView = 'rows' }: { projectId: string; initialView?: Selection['kind'] }) {
-    return <Workspace key={projectId} projectId={projectId} initialView={initialView} />;
+export function ReadingV2View(props: ReadingViewProps) {
+    return <Workspace key={props.projectId} {...props} />;
 }

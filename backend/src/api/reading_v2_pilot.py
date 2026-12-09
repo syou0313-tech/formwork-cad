@@ -15,6 +15,7 @@ from src.api.deps import (
 from src.api.export import require_export_permission
 from src.api.import_routes import _resolve_dispatch_failure
 from src.config import settings
+from src.core.exceptions import AppError
 from src.db.models import BackgroundTask, Drawing, Floor, Member, Project, TaskStatus, User
 from src.services.harness_v2 import ui_pilot
 from src.services.harness_v2.s11_reports import render_report
@@ -22,6 +23,11 @@ from src.tasks.reading_v2_pilot_tasks import run_pilot_task
 
 router = APIRouter(prefix="/projects/{project_id}/reading-v2-pilot")
 ACTIVE = (TaskStatus.PENDING, TaskStatus.RUNNING)
+
+
+class ReadingSummaryNotReady(AppError):
+    def __init__(self, message: str):
+        super().__init__(message, code="READING_SUMMARY_NOT_READY", status_code=409)
 
 
 class StartRequest(BaseModel):
@@ -91,7 +97,7 @@ async def _dispatch(db, org_id, name, project_id, *, result=None, **inputs):
 async def _candidate(db, org_id, project_id):
     task = await _latest(db, org_id, f"{ui_pilot.READ_TASK_PREFIX}{project_id}")
     if not task or task.status != TaskStatus.COMPLETED:
-        raise HTTPException(409, "図面取込から開発用の読み取りを済ませてください")
+        raise ReadingSummaryNotReady("図面取込から開発用の読み取りを済ませてください")
     pilot = task.result["pilot"]
     digest = await db.scalar(select(Drawing.content_sha256).where(
         Drawing.id == UUID(pilot["drawing_id"]), Drawing.project_id == project_id,
