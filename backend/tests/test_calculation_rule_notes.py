@@ -85,7 +85,7 @@ WALL_NOTE = "構造の種類: 壁式構造（案件の設定。既定はラー�
 FLOOR_NOTE = "別の階に登録した部材との重なり・接続: 判定しない（階ごとに独立）（案件の設定。既定は判定する）"
 
 
-async def test_every_report_prints_the_project_treatment(client, async_db_session, auth_cookies, wall_project):
+async def test_every_report_prints_the_project_treatment(client, async_db_session, auth_cookies, wall_project, tmp_path):
     db = async_db_session
     project_id = wall_project.id
     expected = calculation_rule_notes(wall_project.settings)
@@ -109,7 +109,9 @@ async def test_every_report_prints_the_project_treatment(client, async_db_sessio
     # 汎用 DXF（文字。R12 は日本語を逃がして書くので ezdxf で読み戻す）と PDF
     response = await client.get(f"/api/projects/{project_id}/export/dxf", cookies=auth_cookies)
     assert response.status_code == 200
-    texts = [entity.dxf.text for entity in ezdxf.read(io.StringIO(response.text)).modelspace().query("TEXT")]
+    drawing = tmp_path / "数量.dxf"
+    drawing.write_bytes(response.content)
+    texts = [entity.dxf.text for entity in ezdxf.readfile(drawing).modelspace().query("TEXT")]
     assert WALL_NOTE in texts and FLOOR_NOTE[:70] in texts
     response = await client.get(f"/api/projects/{project_id}/export/pdf", cookies=auth_cookies)
     assert response.status_code == 200 and response.content.startswith(b"%PDF")

@@ -6,6 +6,8 @@ from typing import Any, Dict, List
 import pandas as pd
 import ezdxf
 from shapely import wkt
+from shapely.geometry import box
+from shapely.errors import ShapelyError
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from src.services.calculation_constants import calculation_rule_notes
@@ -172,13 +174,14 @@ class ExportService:
         return buffer
 
     @staticmethod
-    def export_dxf(data: dict) -> io.StringIO:
+    def export_dxf(data: dict) -> io.BytesIO:
         """
         積算結果をDXF (R12形式) でエクスポートする。
         Jw_cad互換性を考慮し、単位はmmとし、レイヤーと色を適切に設定する。
         """
         # R12形式は最も互換性が高い
         doc = ezdxf.new('R12')
+        doc.encoding = 'cp932'
         msp = doc.modelspace()
         
         # Define Layers with Jw_cad compatible colors
@@ -213,34 +216,27 @@ class ExportService:
             elif 'BEAM' in m_type or 'GIR' in m_type: layer_name = 'BEAM'
             elif 'SLAB' in m_type or 'SLB' in m_type: layer_name = 'SLAB'
             
-            points = []
-            
-            # Geometry Parsing (Meter -> Millimeter conversion)
             try:
                 if wkt_str:
                     geom = wkt.loads(wkt_str)
-                    if geom.geom_type == 'Polygon':
-                        # Convert coords to mm (x1000)
-                        points = [(p[0] * 1000, p[1] * 1000) for p in geom.exterior.coords]
                 else:
-                    # Fallback to dimensions if no WKT
-                    w = float(item.get('width', 1.0)) * 1000
-                    d = float(item.get('depth', 1.0)) * 1000
-                    x = float(item.get('pos_x', 0.0)) * 1000
-                    y = float(item.get('pos_y', 0.0)) * 1000
-                    points = [(x, y), (x + w, y), (x + w, y + d), (x, y + d), (x, y)]
-            except Exception:
-                continue # Skip invalid geometry
-                
-            if points:
-                # Draw Polyline (R12 uses add_polyline for both 2D/3D)
-                msp.add_polyline2d(points, dxfattribs={'layer': layer_name})
-                
-                # Draw Text (Centroid)
-                # Simple centroid calculation for text placement
-                cx = sum(p[0] for p in points) / len(points)
-                cy = sum(p[1] for p in points) / len(points)
-                
+                    # pos_x / pos_y はメートル単位の部材中心。
+                    half_width = float(item['width']) / 2
+                    half_depth = float(item['depth']) / 2
+                    if half_width <= 0 or half_depth <= 0:
+                        continue
+                    x = float(item.get('pos_x', 0.0))
+                    y = float(item.get('pos_y', 0.0))
+                    geom = box(x - half_width, y - half_depth, x + half_width, y + half_depth)
+            except (KeyError, TypeError, ValueError, ShapelyError):
+                continue
+
+            if geom.geom_type == 'Polygon' and not geom.is_empty:
+                points = [(p[0] * 1000, p[1] * 1000) for p in geom.exterior.coords[:-1]]
+                msp.add_polyline2d(points, close=True, dxfattribs={'layer': layer_name})
+                center = geom.centroid
+                cx, cy = center.x * 1000, center.y * 1000
+
                 # R12 Text doesn't support multiline easily, so separate entities
                 t1 = msp.add_text(name, dxfattribs={'height': 200, 'layer': 'TEXT'})
                 t1.dxf.insert = (cx, cy + 100)
@@ -255,5 +251,4 @@ class ExportService:
 
         output = io.StringIO()
         doc.write(output)
-        output.seek(0)
-        return output
+        return io.BytesIO(doc.encode(output.getvalue()))

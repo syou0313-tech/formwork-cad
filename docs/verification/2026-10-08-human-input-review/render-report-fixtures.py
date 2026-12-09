@@ -24,7 +24,7 @@ async def main():
     (out / "generic-partial.pdf").write_bytes(ExportService.export_pdf(data).getvalue())
     (out / "generic-partial.xlsx").write_bytes(ExportService.export_excel(data).getvalue())
     (out / "generic-partial.csv").write_text(ExportService.export_csv(data).getvalue(), encoding="utf-8")
-    (out / "generic-partial.dxf").write_text(ExportService.export_dxf(data).getvalue(), encoding="utf-8")
+    (out / "generic-partial.dxf").write_bytes(ExportService.export_dxf(data).getvalue())
     internal = fixture.internal_data()
     internal["results"][1]["calculation_errors"] = data["details"][1]["calculation_errors"]
     QuantityReadService.read_project_quantities = AsyncMock(return_value=internal)
