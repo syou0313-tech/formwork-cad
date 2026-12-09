@@ -104,7 +104,7 @@ jobs:
           npm ci
           npx playwright install --with-deps --only-shell chromium
 
-      - name: Verify calculation, approval and downloaded reports in Chromium
+      - name: Verify editing, calculation, approval and reports in Chromium
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/formwork_browser_ci
           REDIS_URL: redis://127.0.0.1:6379/8
@@ -124,7 +124,10 @@ jobs:
           trap 'kill "$api_pid" "$worker_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --max-time 3 --retry 30 --retry-delay 1 --retry-all-errors "$BACKEND_INTERNAL_URL/api/health"
           cd ../frontend
-          npx playwright test e2e/export_verification.spec.ts --project=chromium --retries=0 --reporter=line
+          npx playwright test \
+            e2e/export_verification.spec.ts e2e/data-grid.spec.ts e2e/release_verification.spec.ts \
+            e2e/scenarios.spec.ts e2e/sse-calculation.spec.ts \
+            --project=chromium --retries=0 --reporter=line
 
   frontend-quality:
     name: Frontend Quality Checks

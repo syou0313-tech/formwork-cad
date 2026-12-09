@@ -1,135 +1,34 @@
-/**
- * SSE積算進捗機能のE2Eテスト
- */
 import { test, expect } from '@playwright/test';
+import { calculateColumn, openColumnProject } from './isolated-project';
 
-test.describe('SSE Calculation Progress', () => {
+test.use({ trace: 'off', viewport: { width: 1600, height: 950 } });
 
-    test.beforeEach(async ({ page }) => {
-        // デバッグ用ログ
-        page.on('console', msg => console.log(`[Browser] ${msg.text()}`));
-        page.on('pageerror', err => console.log(`[Browser Error] ${err.message}`));
+test('進捗イベントの百分率と処理内容を表示し、不明な部材数は表示しない', async ({ page }) => {
+    await openColumnProject(page, '積算の進捗');
+    // 小さい案件は1回の状態確認で完了する。配信だけ中間状態に固定して実画面を確かめる。
+    await page.route('**/calculation/stream', route => route.fulfill({
+        contentType: 'text/event-stream', body: 'event: progress\ndata: {"status":"RUNNING","percent":40,"message":"型枠面積を計算中"}\n\n',
+    }));
+    await page.getByRole('button', { name: '積算を実行', exact: true }).click();
+    const report = page.getByRole('dialog', { name: '積算結果レポート' });
+    await expect(report.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+    await expect(report.getByText('型枠面積を計算中', { exact: true })).toBeVisible();
+    await expect(report).not.toContainText(/\/\s*部材/);
+    await expect(report.getByRole('heading', { name: '型枠総面積' }).locator('..')).toContainText('11.20', { timeout: 45_000 });
+});
 
-        // ログイン
-        await page.goto('/login');
-
-        // 入力フィールドにフォーカスして値を入力（id属性を使用）
-        await page.locator('#email').fill('test_e2e@example.com');
-        await page.locator('#password').fill('password123');
-
-        // ログインボタンをクリック
-        const submitBtn = page.getByRole('button', { name: 'Sign In' });
-        await expect(submitBtn).toBeEnabled();
-        await submitBtn.click();
-
-        // リダイレクト待機
-        await expect(page).toHaveURL(/\/projects/, { timeout: 15000 });
+test('配信が切れても同じ積算を追跡し、二重実行せずに確定した結果を表示する', async ({ page }) => {
+    const project = await openColumnProject(page, '通信切断時の積算');
+    let starts = 0;
+    page.on('request', req => {
+        if (req.method() === 'POST' && req.url().endsWith('/calculation/recalc')) starts++;
     });
-
-    test('SSE Progress Bar displays during calculation', async ({ page }) => {
-        // Increase timeout for this long scenario
-        test.setTimeout(120000);
-
-        // デバッグ用ログ
-        page.on('console', msg => console.log(`[Browser] ${msg.text()}`));
-
-        // プロジェクト一覧から既存プロジェクトを開く
-        await page.goto('/projects');
-
-        // 修正: 確実に部材のあるシードプロジェクトを選択する
-        // 最初のプロジェクトカードをクリック（存在する場合）
-        // const projectCard = page.locator('[data-testid="project-card"]').first();
-        // const hasProject = await projectCard.count() > 0;
-
-        // シードプロジェクトを探す
-        const seededProject = page.getByText(/新栄1丁目 \(AI Analysis\)/);
-        const hasSeeded = await seededProject.count() > 0;
-
-        if (hasSeeded) {
-            await seededProject.click();
-        } else {
-            // シードがない場合のフォールバック（以前のロジック）
-            const projectCard = page.locator('[data-testid="project-card"]').first();
-            const hasProject = await projectCard.count() > 0;
-
-            if (hasProject) {
-                await projectCard.click();
-            } else {
-                // プロジェクトがない場合は新規作成
-                await page.getByPlaceholder('現場名（例: ○○マンション新築工事、△△邸改修工事）').fill(`SSE-Test-${Date.now()}`);
-                await page.getByRole('button', { name: '作成して開始' }).click();
-            }
-        }
-
-        // プロジェクトページに遷移
-        await expect(page).toHaveURL(/\/projects\/.+/, { timeout: 10000 });
-
-        // 積算実行ボタンをクリック
-        const calcButton = page.locator('button').filter({ hasText: /積算実行/ }).first();
-        await expect(calcButton).toBeVisible({ timeout: 10000 });
-        await calcButton.click();
-
-        // モーダルが表示されることを確認
-        const modal = page.locator('.fixed.inset-0');
-        await expect(modal).toBeVisible({ timeout: 5000 });
-
-        // ローディング状態の確認（スピナーまたはプログレスバー）
-        const loadingIndicator = page.locator('.animate-spin').or(page.locator('[class*="progress"]'));
-        await expect(loadingIndicator.first()).toBeVisible({ timeout: 5000 });
-
-        // SSEプログレスバーの確認（実装されている場合）
-        // プログレステキスト（%）の表示を確認
-        const progressText = page.getByText(/%$/);
-        const hasProgressBar = await progressText.count() > 0;
-
-        if (hasProgressBar) {
-            console.log('[Test] SSE Progress Bar is visible');
-            // 進捗が更新されることを確認（数値が変化するまで待機）
-            await expect(progressText.first()).toBeVisible();
-        } else {
-            console.log('[Test] Using fallback loading indicator');
-        }
-
-        // 完了を待機
-        await expect(page.getByText('積算が完了しました', { exact: false })).toBeVisible({ timeout: 60000 });
-
-        // 結果が表示されることを確認
-        await expect(page.getByText('m²').first()).toBeVisible({ timeout: 5000 });
-
-        console.log('[Test] SSE Calculation Progress test completed successfully');
-    });
-
-    test('SSE connection handles errors gracefully', async ({ page }) => {
-        // ネットワークエラーをシミュレート
-        await page.route('**/calculation/stream', route => {
-            route.abort('failed');
-        });
-
-        await page.goto('/projects');
-
-        // プロジェクトを開く
-        const projectCard = page.locator('[data-testid="project-card"]').first();
-        const hasProject = await projectCard.count() > 0;
-
-        if (hasProject) {
-            await projectCard.click();
-            await expect(page).toHaveURL(/\/projects\/.+/, { timeout: 10000 });
-
-            // 積算実行ボタンをクリック
-            const calcButton = page.locator('button').filter({ hasText: /積算実行/ }).first();
-            await calcButton.click();
-
-            // エラートースト または フォールバック動作を確認
-            // SSEが失敗しても従来のポーリングにフォールバックするはず
-            const errorOrSuccess = page
-                .getByText('SSE接続エラー', { exact: false })
-                .or(page.getByText('積算が完了しました', { exact: false }));
-
-            await expect(errorOrSuccess.first()).toBeVisible({ timeout: 60000 });
-            console.log('[Test] SSE error handling test completed');
-        } else {
-            console.log('[Test] Skipped: No existing project to test with');
-        }
-    });
-
+    await page.route('**/calculation/stream', route => route.abort('connectionfailed'));
+    const started = page.waitForResponse(res => res.url().endsWith('/projects/' + project.id + '/calculation/recalc'));
+    const polled = page.waitForResponse(res => res.url().includes('/api/spatial-calc/tasks/') && res.ok());
+    const report = await calculateColumn(page);
+    const task = await (await started).json();
+    expect(new URL((await polled).url()).pathname).toBe('/api/spatial-calc/tasks/' + task.task_id);
+    expect(starts).toBe(1);
+    await expect(report.getByRole('progressbar')).toHaveCount(0);
 });

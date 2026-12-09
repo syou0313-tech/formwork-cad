@@ -5,11 +5,8 @@ import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
 
-const origin = process.env.PLAYWRIGHT_BASE_URL;
-const email = process.env.E2E_EMAIL;
-const password = process.env.E2E_PASSWORD;
+import { loginForTest } from './isolated-project';
 
-test.skip(!origin || !email || !password, '隔離環境のURLと試験用アカウントが必要です');
 test.use({ trace: 'off', viewport: { width: 1920, height: 1080 } });
 
 // 干渉しない柱2本。側面積は 2×(幅+奥行)×高さ、承認時に面積だけへ安全率1.10を適用する。
@@ -27,14 +24,8 @@ async function saveDownload(page: Page, link: Locator, filename: string, testInf
 
 test('承認した柱の確定数量が画面・CSV・Excel・提出用の計算根拠報告書で一致する', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
-    const url = new URL(origin!);
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.protocol !== 'http:'
-        || !url.port || ['3800', '8800'].includes(url.port)) {
-        throw new Error('この試験は明示したローカル隔離環境で実行してください');
-    }
+    await loginForTest(page);
     const api = page.request;
-    const login = await api.post('/api/auth/login', { data: { email, password } });
-    expect(login.status()).toBe(200);
     const created = await api.post('/api/projects', { data: { name: '提出帳票の検証 ' + randomUUID() } });
     expect(created.status(), created.ok() ? '' : await created.text()).toBe(200);
     const project = await created.json();
