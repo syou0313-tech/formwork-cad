@@ -646,6 +646,9 @@ class SpatialCalculationServiceV2:
             from src.services.opening_service import OpeningProcessingService
             await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
             options = await prepare()
+            # 空間関数の多いこの文は、小さな案件でも JIT の準備が実計算を上回る。
+            # 一括と個別の再試行にだけ適用し、この段の commit / rollback で元に戻す。
+            await db.execute(text("SET LOCAL jit = off"))
             statement = SpatialCalculationServiceV2._volume_before_openings_sql()
             try:
                 # savepoint の中で試す。失敗しても、ここまでの差分（未確定のこともある）と失敗の印を巻き戻さない
