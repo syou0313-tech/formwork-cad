@@ -90,6 +90,36 @@ async def upload_drawing(
     return response
 
 
+@router.get("/projects/{project_id}/drawings/{drawing_id}/reading-plan")
+async def drawing_reading_plan(
+    project_id: UUID, drawing_id: UUID, material_kind: str | None = None, allow_ai: bool | None = None,
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """保管したPDFの資料種別と頁の行き先を手元の文字から確認する。外部送信・保存は行わない。"""
+    from src.services.drawing_preprocess_service import DrawingPreprocessService
+    from src.services.reading.material_plan import WORKFLOWS, prepare_registration
+
+    await _verify_project(db, project_id, org_id)
+    drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+    if not drawing:
+        raise HTTPException(status_code=404, detail="図面が見つかりません")
+    if drawing.mime != "application/pdf":
+        raise HTTPException(status_code=422, detail="PDFの図面を選んでください")
+    if material_kind is not None and material_kind not in WORKFLOWS:
+        raise HTTPException(status_code=422, detail="資料の種類を選び直してください")
+    try:
+        content = await run_in_threadpool(DrawingService.read_bytes, drawing)
+        if not DrawingPreprocessService.is_pdf(content):
+            raise ValueError("保管したファイルはPDFではありません")
+        return await run_in_threadpool(prepare_registration, drawing.filename, content,
+                                       material_kind=material_kind, allow_ai=allow_ai)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="保管済み図面のファイルが見つかりません")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="図面の文字を読み取れませんでした")
+
+
 @router.get("/projects/{project_id}/drawings")
 async def list_drawings(
     project_id: UUID,

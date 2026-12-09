@@ -747,6 +747,7 @@ async def read_page_sections(pdf_path: Path, page: int, words: list[dict[str, An
 
 
 async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: list[int] | None = None,
+                              filename: str | None = None, material_kind: str | None = None, allow_ai: bool | None = None,
                               words_by_page: dict[int, list[dict[str, Any]]] | None = None,
                               kinds: tuple[str, ...] = READ_KINDS,
                               known_grids: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
@@ -762,11 +763,25 @@ async def read_document_async(pdf: bytes | str | Path, *, visual_reader, pages: 
         else:
             path = Path(directory) / "source.pdf"
             path.write_bytes(bytes(pdf))
+        count = None
         if words_by_page is None:
             count = await asyncio.to_thread(_page_count, path)
             words_by_page = await asyncio.to_thread(document_words, path.read_bytes(), count)
         result: dict[str, Any] = {"version": ROUTER_VERSION, "knowledge": _knowledge.stamp(), "pages": {},
                                   "readings": [], "candidates": [], "questions": [], "excluded": []}
+        if filename is not None or material_kind is not None or allow_ai is not None:
+            from src.services.reading.material_plan import plan_from_words
+
+            count = count if count is not None else await asyncio.to_thread(_page_count, path)
+            registration = plan_from_words(filename or path.name, words_by_page, count,
+                                           material_kind=material_kind, allow_ai=allow_ai)
+            result.update({key: registration[key] for key in ("material_kind", "allow_ai", "workflow", "questions")})
+            if not registration["allow_ai"] or not registration["workflow"]["detect_figures"]:
+                # 比較用資料・原文照合専用資料・人が許可しない資料は画像の読取担当へ渡さない。
+                for page in registration["pages"]:
+                    if pages is None or page["page"] in pages:
+                        result["pages"][str(page["page"])] = {"status": "local_only", "reason": page["reason"]}
+                return result
         for page in pages or sorted(words_by_page):
             words = words_by_page.get(page)
             if not words:
