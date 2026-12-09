@@ -9,10 +9,26 @@ export const CalculationService = {
         projectId: string,
         mode: CalculationMode = 'standard'
     ): Promise<CalculationResult> => {
-        const response = await api.get(
+        const response = await api.get<CalculationResult | {
+            project_id: string;
+            standard: CalculationResult;
+            net: CalculationResult;
+            difference: { formwork_area: number };
+        }>(
             `/api/projects/${projectId}/calculation?mode=${mode}`
         );
-        return response.data;
+        const report = response.data;
+        if ('standard' in report) {
+            return {
+                ...report.standard,
+                project_id: report.project_id,
+                modeComparison: {
+                    netArea: report.net.total_formwork_area,
+                    difference: report.difference.formwork_area,
+                },
+            };
+        }
+        return report;
     },
 
     recalculate: async (projectId: string): Promise<void> => {
