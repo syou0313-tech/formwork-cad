@@ -1237,8 +1237,9 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             await db.commit()
             return {"pages": pages}
 
+    runner = asyncio.Runner()
     try:
-        result = asyncio.run(run())
+        result = runner.run(run())
         if result.get("ignored"):
             return {"status": "ignored", "drawing_id": drawing_id}
         return {"status": "success", "drawing_id": drawing_id,
@@ -1262,16 +1263,17 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                                         "message": f"エラー: {user_message(code)}",
                                         "error_code": code}))
                     await db.commit()
-            asyncio.run(mark_failed())
+            runner.run(mark_failed())
         except Exception as mark_err:
             logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
         raise
     finally:
-        try:
-            asyncio.run(progress_engine.dispose())
-            asyncio.run(engine.dispose())
-        except Exception:
-            pass
+        for pool in (progress_engine, engine):
+            try:
+                runner.run(pool.dispose())
+            except Exception as exc:
+                logger.warning("図面読み取りのDB接続を閉じられませんでした: %s", type(exc).__name__)
+        runner.close()
 
 
 @celery_app.task(bind=True, name="import_ai_batch", base=RecoverableTask,
@@ -1296,6 +1298,8 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
     from sqlalchemy.orm import sessionmaker
 
     from src.config import settings
+    from contextvars import copy_context
+
     from src.core.reading_trace import reading_event, reading_trace
     from src.db.models import BackgroundTask, Drawing, TaskStatus
     from src.services.ai_spend import AISpendGuard, bind_spend
@@ -1377,9 +1381,10 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             await request_rereading(db, UUID(project_id), org_row[0] if org_row else None)
             return {"status": outcome["result"]["status"]}
 
+    runner = asyncio.Runner()
     try:
         with reading_trace(task_db_id):
-            result = asyncio.run(run())
+            result = runner.run(run(), context=copy_context())
         if result.get("ignored"):
             return {"status": "ignored", "project_id": project_id}
         return {"status": result["status"], "project_id": project_id}
@@ -1405,13 +1410,14 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                                         "message": f"エラー: {user_message(code)}",
                                         "error_code": code}))
                     await db.commit()
-            asyncio.run(mark_failed())
+            runner.run(mark_failed())
         except Exception as mark_err:
             logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
         raise
     finally:
-        try:
-            asyncio.run(progress_engine.dispose())
-            asyncio.run(engine.dispose())
-        except Exception:
-            pass
+        for pool in (progress_engine, engine):
+            try:
+                runner.run(pool.dispose())
+            except Exception as exc:
+                logger.warning("図面読み取りのDB接続を閉じられませんでした: %s", type(exc).__name__)
+        runner.close()

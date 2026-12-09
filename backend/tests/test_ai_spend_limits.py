@@ -386,6 +386,11 @@ async def test_page_fails_when_only_the_recheck_was_stopped(
     from src.services.import_pipeline_service import ImportPipelineService
     project, floors, drawing = await make_project(async_db_session, test_organization, test_user, tmp_path)
 
+    # 実読取経路の前提を満たし、通信は下の FakeAI だけで処理する。
+    from src.services.settings_service import SettingsService
+    await SettingsService.set_secret(async_db_session, test_organization.id,
+                                     "anthropic_api_key", "offline-test-only", test_user.id)
+
     class FakeAI:
         gemini = None
 
@@ -675,10 +680,13 @@ async def test_worker_passes_the_resume_to_the_guard(
         async_db_session, test_organization, test_user, tmp_path, monkeypatch):
     """処理担当の依頼（import_ai_batch）が、続きの倍率・取込の番号・置き換え済みの階を、費用の番と読取へ渡す"""
     from src.services.batch_import_service import BatchImportService
+    from src.services.settings_service import SettingsService
     from src.tasks.calculation_tasks import import_ai_batch_task
     project, floors, drawing = await make_project(async_db_session, test_organization, test_user, tmp_path)
     task = BackgroundTask(id=uuid4(), organization_id=test_organization.id, name=f"ai-import-batch-{project.id}",
                           status=TaskStatus.PENDING, result={})
+    await SettingsService.set_secret(async_db_session, test_organization.id,
+                                     "anthropic_api_key", "offline-test-only", test_user.id)
     async_db_session.add(task)
     await async_db_session.commit()
     seen: dict = {}
