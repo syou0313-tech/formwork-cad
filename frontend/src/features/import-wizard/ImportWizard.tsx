@@ -40,6 +40,7 @@ import {
     type Role, FIGURE_ROLES, matchFloor, missingFloors, parseElevation, toRole, unassignedPlanPages,
 } from './pagePlan';
 import { clearPageEdits, loadPageEdits, readingDollars, readingMinutes, savePageEdits } from './importDraft';
+import { DrawingReadingPlanPanel } from './DrawingReadingPlanPanel';
 
 // 頁判定の待ち方。通常は数十秒で終わる
 const CLASSIFY_POLL_INTERVAL_MS = 2000;
@@ -703,7 +704,7 @@ export const ImportWizard: React.FC<{
                     {/* メイン領域 */}
                     <div className="flex-1 min-w-0 p-4 overflow-y-auto">
                         {visibleStep === 1 && (
-                            <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
+                            <div className="min-h-full flex flex-col items-center justify-center gap-4 text-center">
                                 <AiStatusNotice state={aiStatus} />
                                 <div className="text-4xl">🗂️</div>
                                 <div className="text-sm text-gray-300">
@@ -713,6 +714,9 @@ export const ImportWizard: React.FC<{
                                         JWWは原本のままAI読取できます。DWGはDXFまたはPDFへ書き出してください。
                                     </span>
                                 </div>
+                                {selectedDrawing && /\.pdf$/i.test(selectedDrawing.filename) && (
+                                    <DrawingReadingPlanPanel key={selectedDrawing.id} projectId={currentProject.id} drawingId={selectedDrawing.id} />
+                                )}
                                 {currentProject.reading_v2_pilot && (
                                     <button type="button" onClick={() => void startPilot()}
                                         disabled={uploading || pilotStarting || !currentFloorId
