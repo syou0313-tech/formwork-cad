@@ -53,7 +53,21 @@ compose=("${engine[@]}" compose --project-name formwork-cad-local
 services=(db redis backend celery-worker frontend)
 case "$action" in
     start)
-        "${compose[@]}" build backend frontend
+        # ビルド中の名前解決に失敗するパソコンでは LOCAL_CAD_BUILD_NETWORK=host を付けて起動する。
+        build_network=${LOCAL_CAD_BUILD_NETWORK:-}
+        if [[ -n "$build_network" ]]; then
+            if [[ "$build_network" != host ]]; then
+                echo "LOCAL_CAD_BUILD_NETWORK に指定できるのは host だけです。" >&2
+                exit 2
+            fi
+            build_override=$(mktemp)
+            trap 'rm -f -- "$build_override"' EXIT
+            printf 'services:\n  backend:\n    build:\n      network: host\n  frontend:\n    build:\n      network: host\n' \
+                > "$build_override"
+            "${compose[@]}" -f "$build_override" build backend frontend
+        else
+            "${compose[@]}" build backend frontend
+        fi
         "${compose[@]}" up -d --wait --no-build "${services[@]}"
         printf '型枠CAD %s/login\n初回の管理者登録: %s/scripts/local-cad admin\n' "$url" "$PWD"
         ;;

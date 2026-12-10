@@ -495,3 +495,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-11-30T21:59:23	tm1	20c3b94	dirty	0	86.3	291 passed, 2 warnings in 81.85s (0:01:21)
 2026-12-03T06:43:20	reading-v2-pilot-legacy-first-run	0ba0dd07	dirty	0	107	Windows Chrome、操作19・入力4、既存の新規取込から9部材54.80㎡のExcel、画面エラー0・失敗応答0
 2026-12-07T09:40:00	local-loop-84647432-full	84647432	clean	0	3152	9573 passed, 2 skipped, 16 xfailed（formwork-local の backend イメージ・docs 込み）／画面 1578 passed・5 skipped・tsc 0・lint error 0
+2026-12-11T16:49:31	cad-acceptance-full-312a7124	312a7124	clean	0	2122.3	9685 passed, 1 skipped（formwork-cad-local の backend イメージ・外部と通信しない使い捨て PostGIS/Redis・git archive の写し）

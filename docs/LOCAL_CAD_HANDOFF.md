@@ -117,18 +117,15 @@ npx playwright test e2e/drawing-plan.spec.ts --project=chromium --retries=0
 
 ### このパソコンでの起動（`local-cad start` が通らない時）
 
-このパソコンでは、Dockerのビルド中の名前解決に失敗し、画面のイメージのビルドで `apk add` が取れずに `./scripts/local-cad start` が終了値1で止まった（試験用の `npm ci` も同じ）。`network: host` でビルドしたキャッシュは通常のビルドに使われないので、ビルドと起動を分けて実行した。設定ファイル `local.env` は最初の `start` が作る（値は文書に書かない）。
+このパソコンでは、Dockerのビルド中の名前解決に失敗し、画面のイメージのビルドで `apk add` が取れずに `./scripts/local-cad start` が終了値1で止まった（試験用の `npm ci` も同じ）。2026年12月11日、起動スクリプトに `LOCAL_CAD_BUILD_NETWORK=host` の指定を足した。指定するとビルドだけをホストのネットワークで行う。指定できる値は `host` だけで、ほかの値は終了値2で止まる。設定ファイル `local.env` は最初の `start` が作る（値は文書に書かない）。
 
 ```bash
 cd <作業ツリー>
-./scripts/local-cad start            # 初回は local.env を作ってからビルドで止まる
-S=$(mktemp -d)
-printf 'services:\n  frontend:\n    build:\n      network: host\n  backend:\n    build:\n      network: host\n' > "$S/build-host.yml"
-C="docker compose --project-name formwork-cad-local --env-file ${XDG_STATE_HOME:-$HOME/.local/state}/formwork-cad-local/local.env -f docker-compose.prod.yml -f docker-compose.local.yml"
-$C -f "$S/build-host.yml" build backend frontend
-$C up -d --wait --no-build db redis backend celery-worker frontend
+LOCAL_CAD_BUILD_NETWORK=host ./scripts/local-cad start
 ./scripts/local-cad status
 ```
+
+このパソコンで上のコマンドの終了値0、5サービスの healthy、`http://127.0.0.1:3840/login` の200を確かめた。
 
 Docker Compose 2.40.3 では `container_name: !reset null` が効かず、コンテナ名が `formwork-{db,redis,backend,celery,frontend}-prod` になった。本番の構成を同じパソコンで動かす場合は名前がぶつかる。このパソコンには本番の構成が無い。
 
@@ -147,15 +144,15 @@ Docker Compose 2.40.3 では `container_name: !reset null` が効かず、コン
 
 1. この現PCでは、初回登録（`./scripts/local-cad admin`）、資料確認画面、柱2本の数量・承認帳票確認を行っていない。別PCの完了報告がある場合は、その機種・ソース・試験記録が一致することを確かめてから採用する。
 2. この現PCでは、`drawing-plan.spec.ts` と主要操作一式を再実行していない。
-3. 現PC側での組織スコープ修正 `0787659` とJWW修正 `c1eb0fb` の後、サーバー全体を一括で再試験していない。
+3. 現PC側での組織スコープ修正 `0787659` とJWW修正 `c1eb0fb` の後のサーバー全体の一括試験は、2026年12月11日に `312a7124` で実施した。終了値0、9,685件合格、1件省略、失敗0。
 4. 実案件で、原図面の登録から確認済み部材・数量根拠・承認・帳票まで一貫した確認をしていない。許可済みの実図面に対するAI読取精度も未測定。
 5. 5部材の旧保存値との差を現場の確認済み根拠と照合した説明は未記録。手計算と現行計算が一致したことだけでは、この差の説明は完了していない。
 6. JWWの塗りの修正は合成図形で確かめただけで、止まっていた実際のJWW図面での取込の通しは未確認。
-7. `local-cad start` がDockerのビルド中の名前解決で止まる件は、スクリプトを変えずに上の手順で回避しただけ。
+7. `local-cad start` がDockerのビルド中の名前解決で止まる件は、`LOCAL_CAD_BUILD_NETWORK=host` の指定で回避できるようにした。名前解決が失敗する原因そのもの（WSL内のDockerの設定）は調べていない。
 
 ### 次に着手する箇所
 
 1. 利用者本人が `./scripts/local-cad admin` で初回登録し、「別PCでの検証」の1・2を画面で行う。
 2. 翔さんのパソコンで、2件目の5部材の数量差の原因と残り3件の照合を確かめる（上の「継続中」の2）。
 3. 止まっていたJWW図面を、この版で取り込み直す（顧客図面なのでリポジトリには入れない）。
-4. 時間がある時に、サーバー全体の試験を一括で流し直す。
+4. サーバー全体の一括試験は12月11日に済んだ（上の「未完了・未検証」の3）。
