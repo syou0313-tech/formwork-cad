@@ -278,3 +278,75 @@ async def test_connection_interruption_does_not_accept_partial_result(transport)
     result = await AnthropicService(api_key="test-secret").analyze_with_prompt(IMAGE, "s", "u")
     assert result["success"] is False and result["error_code"] == "E_AI_BLOCKED"
     assert result["members"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "key,status,events",
+    [
+        ("", None, ["ai_preflight", "ai_failed"]),
+        ("never-log-secret", 401, ["ai_preflight", "ai_dispatch", "ai_http_response", "ai_failed"]),
+        ("never-log-secret", 200, ["ai_preflight", "ai_dispatch", "ai_http_response", "ai_accepted"]),
+    ],
+)
+async def test_drawing_trace_tracks_request_without_secrets(transport, caplog, monkeypatch, key, status, events):
+    import logging
+    from uuid import uuid4
+
+    from src.core.reading_trace import reading_trace
+
+    requests, responses = transport
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    caplog.set_level(logging.INFO, logger="src.core.reading_trace")
+    if status:
+        responses.append(stream_response() if status == 200 else httpx.Response(status, text="never-log-body"))
+    task_id = str(uuid4())
+    svc = AnthropicService(api_key=key)
+    with reading_trace(task_id):
+        result = await svc.analyze_with_prompt(IMAGE, "never-log-system", "never-log-prompt")
+    rows = [json.loads(r.message.removeprefix("drawing_read ")) for r in caplog.records
+            if r.name == "src.core.reading_trace"]
+    assert [row["event"] for row in rows] == events
+    assert all(row["task_id"] == task_id for row in rows)
+    assert len({row["request_id"] for row in rows}) == 1
+    assert rows[0]["credential_source"] == ("organization" if key else "missing")
+    assert len(requests) == int(status is not None)
+    if status:
+        assert rows[2]["http_status"] == status
+    else:
+        assert rows[-1]["reason"] == "key_missing"
+    assert result["success"] == (status == 200)
+    assert "never-log-" not in caplog.text
+
+    count = len(rows)
+    await AnthropicService(api_key="").analyze_with_prompt(IMAGE, "system", "user")
+    assert sum(r.name == "src.core.reading_trace" for r in caplog.records) == count
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,kind,message,expected",
+    [
+        (400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API.", "E_AI_CREDIT_BALANCE"),
+        (400, "invalid_request_error", "Missing input_schema.", "E_AI_PARSE"),
+        (401, "authentication_error", "Invalid API key.", "E_AI_AUTH"),
+    ],
+)
+async def test_provider_credit_balance_is_not_parse_error(transport, caplog, status, kind, message, expected):
+    import logging
+    from uuid import uuid4
+    from src.core.reading_trace import reading_trace
+
+    requests, responses = transport
+    responses.append(httpx.Response(status, json={"error": {
+        "type": kind, "message": message + " never-print-provider-body",
+    }}))
+    caplog.set_level(logging.INFO, logger="src.core.reading_trace")
+    with reading_trace(str(uuid4())):
+        result = await AnthropicService(api_key="not-a-real-key").analyze_with_prompt(IMAGE, "system", "user")
+    assert result["error_code"] == expected
+    assert len(requests) == 1
+    assert "never-print-provider-body" not in caplog.text + result["error"]
+    if expected == "E_AI_CREDIT_BALANCE":
+        assert "残高" in result["error"]
+        assert "provider_credit_balance" in caplog.text

@@ -119,13 +119,32 @@ def test_pdf_body_and_each_page_keeps_notice():
     assert "高さ・厚さ" in content
 
 
-def test_dxf_notice_survives_invalid_excluded_geometry():
-    doc = ezdxf.read(ExportService.export_dxf(preview_data()))
+def test_dxf_notice_survives_invalid_excluded_geometry(tmp_path):
+    path = tmp_path / "数量.dxf"
+    path.write_bytes(ExportService.export_dxf(preview_data()).getvalue())
+    doc = ezdxf.readfile(path)
+    assert doc.encoding == "cp932"
     text = "\n".join(e.dxf.text for e in doc.modelspace().query("TEXT"))
     assert_warning(text)
     assert "12.34" in text
     assert "高さ未読の土間" in text
     assert "原図の厚さを確認してください" in text
+
+
+@pytest.mark.parametrize("geometry", [None, "POLYGON ((3 -2, 7 -2, 7 0, 3 0, 3 -2))"])
+def test_dxf_preserves_member_position_and_label(geometry, tmp_path):
+    data = preview_data()
+    data["details"][0].update(width=4, depth=2, pos_x=5, pos_y=-1, geometry_wkt=geometry)
+    path = tmp_path / "図面.dxf"
+    path.write_bytes(ExportService.export_dxf(data).getvalue())
+    model = ezdxf.readfile(path).modelspace()
+    outline, = model.query('POLYLINE[layer=="BEAM"]')
+    assert outline.is_closed
+    assert {(p.x, p.y) for p in outline.points()} == {
+        (3000, -2000), (7000, -2000), (7000, 0), (3000, 0),
+    }
+    label, = [t for t in model.query("TEXT") if t.dxf.text == "確認済み梁"]
+    assert tuple(label.dxf.align_point)[:2] == (5000, -900)
 
 
 @pytest.mark.asyncio

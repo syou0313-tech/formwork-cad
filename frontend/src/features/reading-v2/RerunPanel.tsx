@@ -15,7 +15,8 @@ type Refusal = { 理由?: unknown; 直せなかった答え?: unknown; 流し直
 
 // 流し直しを断った時の本文（{理由, 直せなかった答え, 流し直し}）を読む。形が違えば共通の文言にする
 function refusalOf(e: unknown): { message: string; notes: Note[]; state?: RerunState } {
-    const detail = (e as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail;
+    const data = (e as { response?: { data?: { error?: { details?: unknown }; detail?: unknown } } } | null)?.response?.data;
+    const detail = data?.error?.details ?? data?.detail;
     if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
         const body = detail as Refusal;
         return {

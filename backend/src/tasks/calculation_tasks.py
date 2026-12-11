@@ -1137,7 +1137,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             org_row = (await db.execute(
                 sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
                 {"pid": project_id})).first()
-            api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+            api_key = await SettingsService.get_drawing_ai_api_key(db, org_row[0] if org_row else None)
             model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
                                       if org_row else (None, None))
             # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
@@ -1237,8 +1237,9 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             await db.commit()
             return {"pages": pages}
 
+    runner = asyncio.Runner()
     try:
-        result = asyncio.run(run())
+        result = runner.run(run())
         if result.get("ignored"):
             return {"status": "ignored", "drawing_id": drawing_id}
         return {"status": "success", "drawing_id": drawing_id,
@@ -1262,16 +1263,17 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                                         "message": f"エラー: {user_message(code)}",
                                         "error_code": code}))
                     await db.commit()
-            asyncio.run(mark_failed())
+            runner.run(mark_failed())
         except Exception as mark_err:
             logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
         raise
     finally:
-        try:
-            asyncio.run(progress_engine.dispose())
-            asyncio.run(engine.dispose())
-        except Exception:
-            pass
+        for pool in (progress_engine, engine):
+            try:
+                runner.run(pool.dispose())
+            except Exception as exc:
+                logger.warning("図面読み取りのDB接続を閉じられませんでした: %s", type(exc).__name__)
+        runner.close()
 
 
 @celery_app.task(bind=True, name="import_ai_batch", base=RecoverableTask,
@@ -1296,6 +1298,9 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
     from sqlalchemy.orm import sessionmaker
 
     from src.config import settings
+    from contextvars import copy_context
+
+    from src.core.reading_trace import reading_event, reading_trace
     from src.db.models import BackgroundTask, Drawing, TaskStatus
     from src.services.ai_spend import AISpendGuard, bind_spend
     from src.services.ai_vision_service import AIVisionService
@@ -1304,8 +1309,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
     from src.services.settings_service import SettingsService
     from src.services.task_progress import TaskProgressReporter
 
-    logger.info(f"Batch AI import: project={project_id} drawing={drawing_id} "
-                f"pages={[p.get('page') for p in pages_plan]}")
+    reading_event("worker_received", task_id=task_db_id, pages=len(pages_plan))
     async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -1323,7 +1327,9 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                     "duplicate/cancelled delivery ignored: %s",
                     task_db_id,
                 )
+                reading_event("worker_ignored")
                 return {"ignored": True}
+            reading_event("worker_started")
 
             drawing = (await db.execute(
                 select(Drawing).where(Drawing.id == UUID(drawing_id),
@@ -1332,11 +1338,12 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             if drawing is None:
                 raise ValueError("指定の図面が見つかりません")
             content, page_count = await DrawingService.validated_content(db, drawing)
+            reading_event("drawing_validated", pages=page_count)
 
             org_row = (await db.execute(
                 sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
                 {"pid": project_id})).first()
-            api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+            api_key = await SettingsService.get_drawing_ai_api_key(db, org_row[0] if org_row else None)
             model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
                                       if org_row else (None, None))
             # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
@@ -1366,6 +1373,7 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                 .values(status=TaskStatus[outcome["task_status"]],
                         result=outcome["result"]))
             await db.commit()
+            reading_event("worker_" + outcome["result"]["status"])
             # 一括の全頁の後に 1 回だけの合図（一部の頁の失敗・全頁の失敗でも、先に保存した符号表・頁があり得る。
             # 要る時だけ頼み、失敗しても取込の結果は変えない・2026-11-18 残作業 03 §4 の 3 の後半）
             from src.services.watches.drawing_words import request_rereading
@@ -1373,13 +1381,18 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             await request_rereading(db, UUID(project_id), org_row[0] if org_row else None)
             return {"status": outcome["result"]["status"]}
 
+    runner = asyncio.Runner()
     try:
-        result = asyncio.run(run())
+        with reading_trace(task_db_id):
+            result = runner.run(run(), context=copy_context())
         if result.get("ignored"):
             return {"status": "ignored", "project_id": project_id}
         return {"status": result["status"], "project_id": project_id}
     except Exception as e:
-        logger.exception(f"Batch AI import failed: {e}")
+        from src.core.error_codes import classify_exception
+
+        reading_event("worker_exception", task_id=task_db_id, error_code=classify_exception(e))
+        logger.error("Batch AI import failed: task_id=%s error_type=%s", task_db_id, type(e).__name__)
         task_error = e
         try:
             async def mark_failed():
@@ -1397,13 +1410,14 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                                         "message": f"エラー: {user_message(code)}",
                                         "error_code": code}))
                     await db.commit()
-            asyncio.run(mark_failed())
+            runner.run(mark_failed())
         except Exception as mark_err:
             logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
         raise
     finally:
-        try:
-            asyncio.run(progress_engine.dispose())
-            asyncio.run(engine.dispose())
-        except Exception:
-            pass
+        for pool in (progress_engine, engine):
+            try:
+                runner.run(pool.dispose())
+            except Exception as exc:
+                logger.warning("図面読み取りのDB接続を閉じられませんでした: %s", type(exc).__name__)
+        runner.close()

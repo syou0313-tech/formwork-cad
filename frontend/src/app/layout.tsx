@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import { ApiErrorListener } from "@/components/ApiErrorListener";
 import { SplashScreen } from "@/components/SplashScreen";
 import { SupportChat } from "@/features/support-chat/SupportChat";
 import { Toaster } from "sonner";
+import "@fontsource-variable/inter/wght.css";
 import "./globals.css";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "型枠積算CAD",
@@ -20,7 +18,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ja" suppressHydrationWarning>
-      <body className={inter.className} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         {/* 起動演出。同じタブでは1回だけ・1.2秒（2026-08-11 UX検査で是正）。
             旧: 2.5秒＋フェード1秒を画面遷移のたびに再生し、実測 3.7 秒ブロックしていた */}
         <SplashScreen minDisplayTime={1200} />

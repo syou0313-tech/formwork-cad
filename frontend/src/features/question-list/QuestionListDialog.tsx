@@ -19,7 +19,7 @@ import { questionListApi, type QuestionList, type QuestionRow } from '@/services
 import { useProjectStore } from '@/store/useProjectStore';
 import { ReadingV2Confirmation } from './ReadingV2Confirmation';
 import { ReadingV2View } from '@/features/reading-v2/ReadingV2View';
-import { readingV2ViewApi } from '@/features/reading-v2/readingV2ViewApi';
+import { readingV2ViewApi, type Summary } from '@/features/reading-v2/readingV2ViewApi';
 import {
     FILTER_LABELS, OPEN_LABELS, STATE_LABELS, WHERE_LABELS, amountText, groupByStage, isDirect, isOpen,
     type QuestionFilter,
@@ -32,6 +32,11 @@ export const QuestionListDialog: React.FC<{ onRunCalculation?: () => void }> = (
     // 案件が変わったら作り直す（前の案件の表を持ち越さない）
     return <QuestionListBody key={projectId} projectId={projectId} onRunCalculation={onRunCalculation} />;
 };
+
+type SummaryLookup =
+    | { status: 'loading' | 'absent' }
+    | { status: 'present'; summary: Summary }
+    | { status: 'error'; message: string };
 
 const STATE_CLASS: Record<QuestionRow['state'], string> = {
     open: 'border-amber-600 bg-amber-950/50 text-amber-200',
@@ -59,17 +64,29 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     const titleId = useId();
     // 開発用に指定した案件で、新しい読み取りの表示用のまとめがある時だけ、結果の表示（行→図面・読んだ値・拾い方・数式）へ切り替えられる。
     // まとめが無い案件・通常の案件では、今までの一覧のまま（何も増えない）
-    const [v2Summary, setV2Summary] = useState<'unknown' | 'present' | 'absent'>(readingV2Pilot ? 'unknown' : 'absent');
+    const [v2Summary, setV2Summary] = useState<SummaryLookup>({ status: 'loading' });
     const [v2Open, setV2Open] = useState(true);
+    const [attempt, setAttempt] = useState(0);
+    const reloadSummary = () => {
+        setV2Summary({ status: 'loading' });
+        setAttempt(n => n + 1);
+    };
     useEffect(() => {
         if (!readingV2Pilot) return;
         let active = true;
         readingV2ViewApi.getSummary(projectId)
-            .then(() => { if (active) setV2Summary('present'); })
-            .catch(() => { if (active) setV2Summary('absent'); });
+            .then(summary => { if (active) setV2Summary({ status: 'present', summary }); })
+            .catch(e => {
+                if (!active) return;
+                if (e?.response?.data?.error?.code === 'READING_SUMMARY_NOT_READY') {
+                    setV2Summary({ status: 'absent' });
+                } else {
+                    setV2Summary({ status: 'error', message: formatApiError(e, '時間をおいて再試行してください。') });
+                }
+            });
         return () => { active = false; };
-    }, [projectId, readingV2Pilot]);
-    const showV2 = v2Summary === 'present' && v2Open;
+    }, [projectId, readingV2Pilot, attempt]);
+    const showV2 = readingV2Pilot && v2Summary.status === 'present' && v2Open;
 
     const load = useCallback(async () => {
         const request = ++requestSequence.current;
@@ -131,15 +148,21 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                             </p>
                         )}
                     </div>
-                    {v2Summary === 'present' && (
-                        <button type="button" onClick={() => setV2Open(value => !value)} aria-pressed={v2Open}
+                    {readingV2Pilot && v2Summary.status === 'present' && (
+                        <button type="button" onClick={() => {
+                            if (!v2Open) reloadSummary();
+                            setV2Open(!v2Open);
+                        }} aria-pressed={v2Open}
                             data-testid="reading-v2-view-toggle"
                             className="rounded border border-sky-600 px-2 py-1 text-sky-200 hover:bg-sky-900/50">
                             {v2Open ? '今までの質問の一覧を見る' : '新しい読み取りの結果を見る'}
                         </button>
                     )}
                     {!showV2 && (
-                        <button type="button" onClick={() => void load()} disabled={loading}
+                        <button type="button" onClick={() => {
+                            void load();
+                            if (readingV2Pilot && v2Summary.status === 'absent') reloadSummary();
+                        }} disabled={loading}
                             className="rounded border border-gray-600 px-2 py-1 text-gray-200 hover:bg-gray-800 disabled:opacity-40">
                             読み直す
                         </button>
@@ -149,7 +172,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                 </header>
                 {showV2 && (
                     <div className="min-h-0 flex-1 overflow-hidden rounded-b-lg bg-[#fbfaf6]" data-testid="reading-v2-view">
-                        <ReadingV2View projectId={projectId} />
+                        <ReadingV2View projectId={projectId} initialSummary={v2Summary.summary} />
                     </div>
                 )}
                 {!showV2 && summary && (
@@ -186,7 +209,14 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                     </div>
                 </div>
                 <div className={`min-h-0 flex-1 overflow-y-auto px-5 py-3 ${showV2 ? 'hidden' : ''}`}>
-                    {readingV2Pilot && v2Summary === 'absent' && <ReadingV2Confirmation projectId={projectId} />}
+                    {readingV2Pilot && v2Summary.status === 'loading' && <p role="status">読み取り結果を確認しています…</p>}
+                    {readingV2Pilot && v2Summary.status === 'error' && <p role="alert" className="mb-3 text-red-300">
+                        読み取り結果の確認に失敗しました。{v2Summary.message}{' '}
+                        <button type="button" onClick={reloadSummary} className="rounded border border-gray-600 px-2 py-1">
+                            読み取り結果を再試行
+                        </button>
+                    </p>}
+                    {readingV2Pilot && v2Summary.status === 'absent' && <ReadingV2Confirmation projectId={projectId} />}
                     {loading && !data && <p className="text-gray-400">読み込み中…（大きな案件では数秒かかります）</p>}
                     {error && <p role="alert" className="text-red-300">{error}</p>}
                     {groups.map(group => (

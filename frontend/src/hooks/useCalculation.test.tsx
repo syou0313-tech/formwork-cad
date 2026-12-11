@@ -112,6 +112,21 @@ describe('useCalculation の警告付き完了', () => {
         vi.unstubAllGlobals();
     });
 
+    it('別モードの取得に失敗したら表示中のモードと数量を保ち、再選択できる', async () => {
+        const { result } = renderHook(() => useCalculation({ projectId: 'project-1' }));
+        await act(async () => { await result.current.handleModeChange('net'); });
+        mocks.getCalculation.mockRejectedValueOnce(new Error('unavailable'));
+        await act(async () => { await result.current.handleModeChange('diff'); });
+
+        expect(result.current.calculationMode).toBe('net');
+        expect(result.current.calculationResult).toEqual(calculationReport);
+        expect(result.current.isCalculating).toBe(false);
+        expect(mocks.toastError).toHaveBeenCalled();
+
+        await act(async () => { await result.current.handleModeChange('diff'); });
+        expect(result.current.calculationMode).toBe('diff');
+    });
+
     it('SSE complete が warning なら成功表示せず本文を出し、案件を再取得する', async () => {
         const warningResult = {
             status: 'warning',

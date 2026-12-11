@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     fetchProject: vi.fn(),
     onClose: vi.fn(),
     drawingsList: vi.fn(),
+    readingPlan: vi.fn(),
     drawingUpload: vi.fn(),
     schedulesList: vi.fn(),
     toastLoading: vi.fn(() => 'toast-id'),
@@ -36,6 +37,7 @@ vi.mock('@/services/api', () => ({
     projectsApi: { importDxf: mocks.importDxf, update: mocks.projectUpdate },
     drawingsApi: {
         list: mocks.drawingsList,
+        readingPlan: mocks.readingPlan,
         upload: mocks.drawingUpload,
         classifyPages: mocks.classifyPages,
         thumbnailUrl: vi.fn(),
@@ -104,6 +106,26 @@ describe('ImportWizardの初期ファイル取込', () => {
     const drop = (name: string) => fireEvent.drop(screen.getByText('＋ 選択またはドロップ').parentElement!, {
         dataTransfer: { files: [new File(['%PDF'], name, { type: 'application/pdf' })] } });
     const uploaded = { id: 'drawing-9', filename: 'plan.pdf', page_count: 1, size_bytes: 2048, message: '保管しました' };
+
+    it('保管図面を選んで明示的に開いた時だけ用途を求め、取得失敗から再試行できる', async () => {
+        mocks.drawingsList.mockResolvedValue({ drawings: [uploaded] });
+        mocks.readingPlan.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+            recommended_kind_label: '構造図',
+            pages: [{ page: 1, title: '基礎伏図', role_label: '伏図', destination_label: '部材配置', reason: null }],
+        });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /plan\.pdf/ }));
+        const show = screen.getByRole('button', { name: '資料の種類・頁を確認' });
+        expect(show).toHaveAttribute('aria-expanded', 'false');
+        expect(mocks.readingPlan).not.toHaveBeenCalled();
+        fireEvent.click(show);
+        expect(await screen.findByRole('alert')).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: 'もう一度確認する' }));
+        expect(await screen.findByRole('region', { name: '各頁の用途と確認先' })).toHaveTextContent('基礎伏図');
+        expect(mocks.classifyPages).not.toHaveBeenCalled();
+        fireEvent.click(show);
+        expect(screen.queryByRole('region', { name: '各頁の用途と確認先' })).toBeNull();
+    });
 
     it('保管の後に一覧を取り直せなくても、保管した図面の判定を始められる', async () => {
         mocks.drawingsList.mockResolvedValueOnce({ drawings: [] }).mockRejectedValue(new Error('network'));

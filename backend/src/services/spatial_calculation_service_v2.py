@@ -75,6 +75,10 @@ from src.services.calculation_staleness import (
     mark_stale_if_clear,
 )
 
+def _cut_options(settings) -> dict:
+    return {**geometry_option_params(settings), "cut_threshold": resolve_small_opening_threshold(settings)}
+
+
 # 計算の根拠に残す印の版（見張りの段 3）。1: 床の外形の帯で測った接続（outline_band）。
 # 2: 読取の誤差のすき間（2mm 以下）を接続とみなした接続（gap_mm・2026-11-13 計画の追記 10）
 REASON_MARKS_VERSION = 2
@@ -220,8 +224,8 @@ class SpatialCalculationServiceV2:
         取り合い（2026-11-11）。減算（全件・バッチ・個別の再試行・編集直後）、体積の根拠、面の接触、
         確定前の確認が同じ値を使う。減算チェーンは同じ settings から sq.build_priority_chain で作る。
         """
-        return geometry_option_params(
-            await SpatialCalculationServiceV2.project_settings(db, project_id))
+        settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
+        return _cut_options(settings)
 
     @staticmethod
     async def ensure_indexes(db: AsyncSession) -> None:
@@ -494,6 +498,7 @@ class SpatialCalculationServiceV2:
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
         await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
+        await db.execute(sq.CREATE_WALL_CUT_PARTS_FUNC)
         await db.commit()
 
         # 不足部材の過去形状も、正常部材への減算者に再利用しない。
@@ -510,7 +515,10 @@ class SpatialCalculationServiceV2:
         # 優先順位チェーンは区分の順序（calculation_constants）と案件の設定から生成（単一情報源）
         settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
         priority_chain = sq.build_priority_chain(settings)
-        options = geometry_option_params(settings)
+        options = _cut_options(settings)
+
+        from src.services.opening_service import OpeningProcessingService
+        await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
 
         total_updated = 0
         for target_type, subtrahend_types in priority_chain:
@@ -552,7 +560,7 @@ class SpatialCalculationServiceV2:
                         # 減算相手の階の条件は上の find_sql と同じ規約
                         calc_sql = text(f"""
                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
-                                SELECT array_agg(s.solid_geometry ORDER BY s.id) FROM members s
+                                SELECT array_agg(piece.geom ORDER BY s.id,piece.n) FROM members s {sq.CUT_PARTS_JOIN}
                                 JOIN floors fs ON fs.id = s.floor_id
                                 JOIN floors ft ON ft.id = members.floor_id
                                 WHERE {sq.partner_floor_sql("fs", "ft")}
@@ -580,12 +588,10 @@ class SpatialCalculationServiceV2:
 
         await SpatialCalculationServiceV2._save_volume_before_openings(db, project_id)
         # Opening Subtraction for Wall
-        from src.services.opening_service import OpeningProcessingService
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_WALL_PRISM_CACHE)
         await db.execute(sq.RESET_WALL_PRISM_CACHE)
         await db.execute(sq.CREATE_WALL_OPENING_DIFF_FUNC)
-        await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
 
         logger.info("Subtracting Openings from Walls...")
         # ARRAY_AGG(o.geometry) - Pass geometry directly
@@ -630,7 +636,7 @@ class SpatialCalculationServiceV2:
         async def prepare() -> dict:
             for helper in (sq.CREATE_PRIORITY_FUNC, sq.CREATE_PLANAR_FACE_METRICS_FUNC,
                            sq.CREATE_WALL_PLANAR_FACES_FUNC, sq.CREATE_IS_AXIS_BOX_FUNC,
-                           sq.CREATE_SOLID_COMPONENTS_FUNC, sq.CREATE_AXIS_BOX_DIFF_FUNC):
+                           sq.CREATE_SOLID_COMPONENTS_FUNC, sq.CREATE_AXIS_BOX_DIFF_FUNC, sq.CREATE_WALL_CUT_PARTS_FUNC):
                 await db.execute(helper)
             await db.execute(text("""
                 DELETE FROM calculation_reasons r WHERE r.project_id=:pid
@@ -646,6 +652,9 @@ class SpatialCalculationServiceV2:
             from src.services.opening_service import OpeningProcessingService
             await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
             options = await prepare()
+            # 空間関数の多いこの文は、小さな案件でも JIT の準備が実計算を上回る。
+            # 一括と個別の再試行にだけ適用し、この段の commit / rollback で元に戻す。
+            await db.execute(text("SET LOCAL jit = off"))
             statement = SpatialCalculationServiceV2._volume_before_openings_sql()
             try:
                 # savepoint の中で試す。失敗しても、ここまでの差分（未確定のこともある）と失敗の印を巻き戻さない
@@ -694,10 +703,11 @@ class SpatialCalculationServiceV2:
                     ST_AsEWKB(exact.result_geometry)=ST_AsEWKB(m.net_geometry) AS matches
                 FROM members m JOIN floors f ON f.id=m.floor_id
                 LEFT JOIN LATERAL (
-                    SELECT array_agg(s.solid_geometry ORDER BY s.id) cuts,
-                        COALESCE(bool_and(COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','fs',column_bottoms=True)}),false)
+                    SELECT array_agg(piece.geom ORDER BY s.id,piece.n) cuts,
+                        COALESCE(bool_and(ST_AsEWKB(piece.geom)=ST_AsEWKB(s.solid_geometry)
+                            AND COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','fs',column_bottoms=True)}),false)
                             AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(s.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)),true) generated
-                    FROM members s JOIN floors fs ON fs.id=s.floor_id
+                    FROM members s JOIN floors fs ON fs.id=s.floor_id {sq.CUT_PARTS_JOIN}
                     WHERE {sq.partner_floor_sql('fs','f')}
                         AND COALESCE(s.is_deleted,false)=false AND s.solid_geometry IS NOT NULL
                         AND {sq.solid_dimensions_valid_sql('s')}
@@ -1994,6 +2004,7 @@ class SpatialCalculationServiceV2:
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
         await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
+        await db.execute(sq.CREATE_WALL_CUT_PARTS_FUNC)
 
     @staticmethod
     async def _refresh_is_superseded(db: AsyncSession, project_id: UUID, task_name: str) -> bool:
@@ -2038,7 +2049,7 @@ class SpatialCalculationServiceV2:
 
         # 減算の相手の範囲（区分の順序・同じ種類の順序・別の階）は全件の計算と同じ案件の設定に従う
         settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
-        options = geometry_option_params(settings)
+        options = _cut_options(settings)
         prior_victims: set[UUID] = set()
         for member_id, _floor_id in rows:
             prior_victims.update(r[0] for r in (await db.execute(
@@ -2093,7 +2104,7 @@ class SpatialCalculationServiceV2:
                         # 減算失敗のたびに全形状を出す NOTICE を抑える（数値に影響しない）
                         await db.execute(text("SET LOCAL client_min_messages = WARNING"))
                         await db.execute(sq.DIFF_CLUSTER_MEMBER, {
-                            "tid": str(target_id), "s_ids": sub_ids,
+                            "tid": str(target_id), "s_ids": sub_ids, **options,
                             "calc_task_name": calc_task_name, "pid": str(project_id),
                         })
                 except Exception as exc:
@@ -2357,6 +2368,7 @@ class SpatialCalculationServiceV2:
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
         await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
+        await db.execute(sq.CREATE_WALL_CUT_PARTS_FUNC)
         await db.commit()
 
         await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
@@ -2374,7 +2386,10 @@ class SpatialCalculationServiceV2:
         settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
         priority_chain = sq.build_priority_chain(settings)
         # 同じ種類の順序・別の階の判定・構造の種類・基礎梁と柱（案件の設定）。体積の根拠・面の接触と同じ値を使う
-        options = geometry_option_params(settings)
+        options = _cut_options(settings)
+
+        from src.services.opening_service import OpeningProcessingService
+        await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
 
         total_types = len(priority_chain)
         processed_types = 0
@@ -2431,12 +2446,10 @@ class SpatialCalculationServiceV2:
             )
 
         # Opening Subtraction for Wall
-        from src.services.opening_service import OpeningProcessingService
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_WALL_PRISM_CACHE)
         await db.execute(sq.RESET_WALL_PRISM_CACHE)
         await db.execute(sq.CREATE_WALL_OPENING_DIFF_FUNC)
-        await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
 
         logger.info("Subtracting Openings from Walls...")
         wall_op_sql = text("""
@@ -2547,10 +2560,11 @@ class SpatialCalculationServiceV2:
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
         await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
-        calc_sql = text("""
+        await db.execute(sq.CREATE_WALL_CUT_PARTS_FUNC)
+        calc_sql = text(f"""
             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(
                 net_geometry,
-                ARRAY(SELECT s.solid_geometry FROM members s WHERE s.id = ANY(:s_ids) ORDER BY s.id)
+                ARRAY(SELECT piece.geom FROM members s {sq.CUT_PARTS_JOIN} WHERE s.id = ANY(:s_ids) ORDER BY s.id,piece.n)
             ) WHERE id = :t_id
         """)
 
@@ -2562,7 +2576,7 @@ class SpatialCalculationServiceV2:
                 continue
             try:
                 async with db.begin_nested():
-                    await db.execute(calc_sql, {"t_id": str(t_id), "s_ids": sub_ids})
+                    await db.execute(calc_sql, {"t_id": str(t_id), "s_ids": sub_ids, **options})
                 count += 1
             except Exception as e:
                 # 1 部材の形の失敗で案件全体を止めない（2026-11-11）。その部材だけを印して、同じ種類の残りを続ける。

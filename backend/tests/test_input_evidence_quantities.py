@@ -90,7 +90,10 @@ async def test_net_mode_keeps_the_provisional_mark_and_cannot_reintroduce_unsave
         AsyncMock(return_value={row.id: 999, unsaved.id: 999}),
     )
     result = await CalculationService.get_formwork_report(db, uuid4(), mode=mode)
-    detail, left = (result["net"] if mode == "diff" else result)["details"]
+    report = result["net"] if mode == "diff" else result
+    detail, left = report["details"]
+    assert report["by_floor"][detail["floor_name"]]["concrete"] == report["total_concrete_volume"] == 1
+    assert report["by_type"][detail["type"]]["concrete"] == 1
     assert detail["calculation_status"] == "provisional"
     assert detail["formwork_area"] == (4 if mode == "standard" else 999)
     assert left["calculation_status"] == "excluded"

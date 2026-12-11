@@ -58,6 +58,7 @@ from src.services.calculation_constants import (
     ORDER_KIND_PRIORITY_MAP,
     PRIORITY_MAP,
     SAME_TYPE_ORDERED_TYPES,
+    SMALL_OPENING_THRESHOLD,
     WALL_STRUCTURE_PRIORITY_MAP,
     WALL_STRUCTURE_SLAB_TYPES,
     WALL_STRUCTURE_WALL_TYPES,
@@ -1391,13 +1392,65 @@ FIND_CLUSTER_SUBTRAHEND_IDS = text(f"""
     ORDER BY s.id
 """)
 
+# 先に施工する箱形壁の実体部分。直交する矩形開口を順に抜き、
+# 互いに重ならない直方体で後続の箱差・体積照合にそのまま渡す。
+CREATE_WALL_CUT_PARTS_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.wall_cut_parts(wall geometry, holes geometry[])
+RETURNS geometry[] AS $$
+DECLARE
+    parts geometry[] := ARRAY[wall]; next_parts geometry[]; hole geometry; part geometry; cell record;
+    x0 float; x1 float; y0 float; y1 float; z0 float; z1 float;
+    a float; b float; c float; d float; e float; f float;
+BEGIN
+    IF cardinality(holes) = 0 OR NOT pg_temp.is_axis_aligned_box(wall) THEN RETURN parts; END IF;
+    FOREACH hole IN ARRAY holes LOOP
+        IF NOT pg_temp.is_axis_aligned_box(hole) THEN CONTINUE; END IF;
+        next_parts := ARRAY[]::geometry[];
+        FOREACH part IN ARRAY parts LOOP
+            x0 := ST_XMin(part); x1 := ST_XMax(part); y0 := ST_YMin(part); y1 := ST_YMax(part);
+            z0 := ST_ZMin(part); z1 := ST_ZMax(part);
+            a := greatest(x0,ST_XMin(hole)); b := least(x1,ST_XMax(hole));
+            c := greatest(y0,ST_YMin(hole)); d := least(y1,ST_YMax(hole));
+            e := greatest(z0,ST_ZMin(hole)); f := least(z1,ST_ZMax(hole));
+            IF a>=b OR c>=d OR e>=f THEN
+                next_parts := array_append(next_parts,part); CONTINUE;
+            END IF;
+            -- 左右、残った幅の前後、最後に開口の下と上。重なりも内部の空きも数えない。
+            FOR cell IN SELECT * FROM (VALUES
+                (x0,a,y0,y1,z0,z1),(b,x1,y0,y1,z0,z1),
+                (a,b,y0,c,z0,z1),(a,b,d,y1,z0,z1),
+                (a,b,c,d,z0,e),(a,b,c,d,f,z1)
+            ) r(l,rgt,front,back,bottom,top)
+            WHERE l<rgt AND front<back AND bottom<top LOOP
+                next_parts := array_append(next_parts,ST_MakeSolid(ST_Extrude(ST_Translate(
+                    ST_Force3D(ST_MakeEnvelope(cell.l,cell.front,cell.rgt,cell.back,ST_SRID(wall))),
+                    0,0,cell.bottom),0,0,cell.top-cell.bottom)));
+            END LOOP;
+        END LOOP;
+        parts := next_parts;
+    END LOOP;
+    RETURN parts;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+""")
+
+# s は同一案件・優先順位・対象範囲の照合済み部材。開口面積の下限は接続面の規約とそろえる。
+CUT_PARTS_JOIN = """
+    CROSS JOIN LATERAL unnest(CASE WHEN s.type='WAL' THEN pg_temp.wall_cut_parts(
+        s.solid_geometry, ARRAY(SELECT o.geometry FROM openings o WHERE o.member_id=s.id
+          AND o.geometry IS NOT NULL AND COALESCE(o.shape,'rectangle') <> 'circle'
+          AND COALESCE(o.area,o.width*o.height)>:cut_threshold ORDER BY o.id))
+        ELSE ARRAY[s.solid_geometry] END) WITH ORDINALITY piece(geom,n)
+"""
+
+
 DIFF_CLUSTER_MEMBER = text(f"""
     UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(
         net_geometry,
-        ARRAY(SELECT s.solid_geometry FROM members s WHERE s.id = ANY(:s_ids) ORDER BY s.id)
+        ARRAY(SELECT piece.geom FROM members s {CUT_PARTS_JOIN} WHERE s.id = ANY(:s_ids) ORDER BY s.id,piece.n)
     ) WHERE id = :tid AND {MEMBER_WRITABLE_PREDICATE}
       AND NOT {_REFRESH_IS_SUPERSEDED_SQL}
-""")
+""").bindparams(cut_threshold=SMALL_OPENING_THRESHOLD)
 
 # 人が1部材を直した直後の再生成。GENERATE_SOLIDS と同じ Z 規約でなければならない
 # （ここだけ elevation を足し忘れると、編集した部材だけが 1F の高さへ落ちる）。
@@ -1623,11 +1676,11 @@ BATCH_DIFF_BY_TYPE_SAFE = text(f"""
                 ELSE
                     pg_temp.iterative_3d_diff(
                         t.net_geometry,
-                        array_agg(s.solid_geometry ORDER BY s.id)
+                        array_agg(piece.geom ORDER BY s.id,piece.n)
                     )
                 END as raw_net
         FROM targets t
-        LEFT JOIN subtrahends s
+        LEFT JOIN (subtrahends s {CUT_PARTS_JOIN})
             ON {floor_pair_sql("s.floor_id", "s.floor_elevation", "t.floor_id", "t.floor_elevation")}
             AND s.id <> t.id
             AND {same_type_filter_sql("s", "t")}

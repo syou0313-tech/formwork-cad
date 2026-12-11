@@ -162,6 +162,17 @@ export const projectsApi = {
     },
 };
 
+export interface DrawingReadingPlan {
+    recommended_kind_label: string;
+    pages: Array<{
+        page: number;
+        title: string | null;
+        role_label: string;
+        destination_label: string;
+        reason: string | null;
+    }>;
+}
+
 // 図面保管 API（2026-07-28 フェーズ1-3: 大容量PDFの一回アップロード・再利用）
 export const drawingsApi = {
     upload: async (projectId: string, file: File) => {
@@ -175,6 +186,12 @@ export const drawingsApi = {
     },
     list: async (projectId: string) => {
         const res = await api.get(`/api/projects/${projectId}/drawings`);
+        return res.data;
+    },
+    readingPlan: async (projectId: string, drawingId: string, signal: AbortSignal) => {
+        const res = await api.get<DrawingReadingPlan>(`/api/projects/${projectId}/drawings/${drawingId}/reading-plan`, {
+            params: { allow_ai: false }, signal,
+        });
         return res.data;
     },
     thumbnailUrl: (projectId: string, drawingId: string, page: number) =>

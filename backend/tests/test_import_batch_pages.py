@@ -97,8 +97,12 @@ class TestBatchApiValidation:
         assert "階" in res.json()["error"]["message"]
 
     async def test_batch_dispatches_task(
-        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path, caplog,
     ):
+        import json
+        import logging
+
+        caplog.set_level(logging.INFO, logger="uvicorn.error")
         project, floor, drawing = await _make_project_with_drawing(
             async_db_session, test_organization, test_user, tmp_path)
         # 旧台帳の過小なpage_countを、原本の完全検証で8頁へ更新できることも固定する。
@@ -116,6 +120,10 @@ class TestBatchApiValidation:
             assert res.status_code == 202
             body = res.json()
             assert body["task_id"]
+            trace = [json.loads(r.message.removeprefix("drawing_read ")) for r in caplog.records
+                     if r.name == "uvicorn.error" and r.message.startswith("drawing_read ")]
+            assert [event["event"] for event in trace] == ["accepted", "queued"]
+            assert all(event["task_id"] == body["task_id"] for event in trace)
             assert task.apply_async.called
             args = task.apply_async.call_args.kwargs["args"]
             assert args[3] == "replace"
@@ -279,6 +287,34 @@ class TestBatchOrdering:
             return ["1F", "2F"]
         monkeypatch.setattr(MemberScheduleService, "project_floor_names",
                             staticmethod(fake_floor_names))
+
+    @pytest.mark.asyncio
+    async def test_batch_reports_provider_credit_balance_to_screen(self, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.task_progress import NullProgressReporter
+
+        self._patch_pipeline(monkeypatch, [])
+
+        async def fail(**_kwargs):
+            return {"status": "FAILED", "error_code": "E_AI_CREDIT_BALANCE", "error": "残高不足"}
+
+        monkeypatch.setattr(ImportPipelineService, "run_import_pipeline", staticmethod(fail))
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        result = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai([]), content=b"pdf", project_id=uuid4(),
+            default_floor_id=uuid4(), drawing_id=uuid4(), mode="replace",
+            pages_plan=[{"page": 1, "role": "FLOOR_PLAN", "floor_id": self.F1}],
+            reporter=NullProgressReporter(),
+        )
+        assert result["task_status"] == "FAILED"
+        assert result["result"]["error_code"] == "E_AI_CREDIT_BALANCE"
+        assert "クレジット残高が不足" in result["result"]["message"]
+        assert result["result"]["pages"][0]["errors"][0]["code"] == "E_AI_CREDIT_BALANCE"
 
     @pytest.mark.asyncio
     async def test_schedule_first_then_plans_first_replace_rest_append(self, monkeypatch):

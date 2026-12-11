@@ -23,7 +23,8 @@ class AiStatusResponse(BaseModel):
 
 
 def environment_ai_key() -> str:
-    return settings.ANTHROPIC_API_KEY if settings.AI_PROVIDER == "anthropic" else settings.GEMINI_API_KEY
+    # The shared Anthropic credential is not available to drawing operations.
+    return "" if settings.AI_PROVIDER == "anthropic" else settings.GEMINI_API_KEY
 
 
 @router.get("/ai/status", response_model=AiStatusResponse)
@@ -34,7 +35,7 @@ async def get_ai_status(
     org_key = await SettingsService.get_ai_api_key(db, org_id)
     return evaluate_ai_status(
         provider=settings.AI_PROVIDER,
-        org_key_set=bool(org_key),
+        org_key_set=bool((org_key or "").strip()),
         env_key_set=bool(environment_ai_key()),
         expires_at_raw=settings.ANTHROPIC_API_KEY_EXPIRES_AT,
     )

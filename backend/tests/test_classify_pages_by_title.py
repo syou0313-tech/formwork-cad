@@ -11,14 +11,16 @@ import io
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
 from PIL import Image
 from sqlalchemy import select
 
 from src.config import settings
+from src.core.error_codes import DrawingAIKeyMissing
 from src.db.models import BackgroundTask, Drawing, Floor, Project, TaskStatus
 from src.services.ai_vision_service import AIVisionService
 from src.services.import_pipeline_service import ImportPipelineService
-from src.tasks.calculation_tasks import classify_drawing_pages_task
+from src.tasks.calculation_tasks import classify_drawing_pages_task, import_ai_batch_task
 
 
 def word(text, x, y, w=0.02, h=0.008):
@@ -137,3 +139,23 @@ class TestClassifyPagesByTitle:
         pages = {p["page"]: p for p in row.result["pages"]}
         assert pages[7]["ok"] is False and pages[7]["error"] == "混雑しています" and pages[7]["role"] == "OTHER"
         assert pages[4]["ok"] is True and pages[4]["role"] == "FLOOR_PLAN"
+
+@pytest.mark.parametrize("worker_kind", ["classification", "batch"])
+async def test_missing_drawing_key_marks_the_task_failed(
+        worker_kind, async_db_session, async_db_engine, test_organization, test_user, tmp_path, monkeypatch):
+    project, drawing, task = await _prepare(async_db_session, test_organization, test_user, tmp_path, page_count=1)
+    task_id = task.id
+    monkeypatch.setattr(settings, "DATABASE_URL", async_db_engine.url.render_as_string(hide_password=False))
+    monkeypatch.setattr(settings, "AI_PROVIDER", "anthropic")
+
+    with pytest.raises(DrawingAIKeyMissing):
+        if worker_kind == "classification":
+            await asyncio.to_thread(classify_drawing_pages_task.run, str(project.id), str(drawing.id), str(task_id))
+        else:
+            floor = (await async_db_session.execute(select(Floor).where(Floor.project_id == project.id))).scalar_one()
+            await asyncio.to_thread(import_ai_batch_task.run, str(project.id), str(floor.id), str(drawing.id),
+                                    "append", [{"page": 1, "role": "FLOOR_PLAN"}], str(task_id))
+
+    await async_db_session.refresh(task)
+    assert task.status == TaskStatus.FAILED
+    assert task.result["error_code"] == "E_AI_ORG_KEY_MISSING"

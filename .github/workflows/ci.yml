@@ -64,7 +64,7 @@ jobs:
           DEBUG: "true"
         run: alembic upgrade head
 
-      - name: Create isolated fixture database
+      - name: Create isolated test databases
         working-directory: backend
         # conftest creates/drops model tables; migration-only tables stay in formwork_ci.
         run: |
@@ -78,6 +78,7 @@ jobs:
               connection.autocommit = True
               with connection.cursor() as cursor:
                   cursor.execute("CREATE DATABASE formwork_test_ci")
+                  cursor.execute("CREATE DATABASE formwork_browser_ci TEMPLATE formwork_ci")
           finally:
               connection.close()
           PY
@@ -90,6 +91,50 @@ jobs:
           DEBUG: "true"
           GEMINI_API_KEY: ""
         run: pytest tests/ -v --tb=short -x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install browser test dependencies
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+
+      - name: Verify editing, calculation, approval and reports in Chromium
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/formwork_browser_ci
+          REDIS_URL: redis://127.0.0.1:6379/8
+          DEBUG: "true"
+          E2E_EMAIL: browser@cad.example.test
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+          BACKEND_INTERNAL_URL: http://127.0.0.1:8000
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          export E2E_PASSWORD="$(openssl rand -hex 32)"
+          cd backend
+          python scripts/manage_users.py create-superuser --email "$E2E_EMAIL" --password "$E2E_PASSWORD"
+          python -m uvicorn src.main:app --host 127.0.0.1 --port 8000 &
+          api_pid=$!
+          celery -A src.celery_app:celery_app worker --loglevel=warning --concurrency=1 &
+          worker_pid=$!
+          trap 'kill "$api_pid" "$worker_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --max-time 3 --retry 30 --retry-delay 1 --retry-all-errors "$BACKEND_INTERNAL_URL/api/health"
+          cd ../frontend
+          npm run build
+          cp -r public .next/standalone/
+          cp -r .next/static .next/standalone/.next/
+          HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js &
+          frontend_pid=$!
+          trap 'kill "$frontend_pid" "$worker_pid" "$api_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --max-time 3 --retry 30 --retry-delay 1 --retry-all-errors "$PLAYWRIGHT_BASE_URL/login" --output /dev/null
+          npx playwright test \
+            e2e/export_verification.spec.ts e2e/data-grid.spec.ts e2e/release_verification.spec.ts \
+            e2e/scenarios.spec.ts e2e/sse-calculation.spec.ts e2e/drawing-plan.spec.ts \
+            --project=chromium --retries=0 --reporter=line
 
   frontend-quality:
     name: Frontend Quality Checks

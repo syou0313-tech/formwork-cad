@@ -214,6 +214,20 @@ class TestDxfCompatibility:
         assert members[0]["width"] == pytest.approx(0.6)
         assert "mm" in diagnostics["unit_warning"]
 
+    @pytest.mark.parametrize("legacy", [True, False])
+    def test_curved_outline_does_not_turn_into_a_straight_member(self, project_id, floor_id, legacy):
+        doc = ezdxf.new("R2010", units=units.MM)
+        layout = doc.modelspace()
+        layout.add_lwpolyline([(0, 0), (100, 0), (100, 100)], close=True, dxfattribs={"layer": "COL"})
+        vertices = [(0, 0, 0.5), (1000, 0, 0), (1000, 300, 0), (0, 300, 0)]
+        if legacy:
+            curve = layout.add_polyline2d([(x, y) for x, y, _ in vertices], close=True, dxfattribs={"layer": "WALL"})
+            curve.vertices[0].dxf.bulge = 0.5
+        else:
+            layout.add_lwpolyline(vertices, format="xyb", close=True, dxfattribs={"layer": "WALL"})
+        with pytest.raises(ValueError, match="WALL.*円弧"):
+            ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
+
     def test_insert_expands_block_and_inherits_insert_layer(
         self, project_id, floor_id,
     ):
@@ -237,6 +251,78 @@ class TestDxfCompatibility:
         assert members[0]["pos_x"] == pytest.approx(1.3)
         assert members[0]["pos_y"] == pytest.approx(2.3)
         assert diagnostics["insert_count"] == 1
+
+    @staticmethod
+    def _column_array(layout, *, rows=2, columns=3, row_spacing=2000):
+        return layout.add_blockref("COLUMN", (0, 0), dxfattribs={
+            "row_count": rows, "column_count": columns,
+            "row_spacing": row_spacing, "column_spacing": 1000,
+        })
+
+    @staticmethod
+    def _column_document(*, legacy=False):
+        doc = ezdxf.new("R2010", units=units.MM)
+        block = doc.blocks.new("COLUMN")
+        add_outline = block.add_polyline2d if legacy else block.add_lwpolyline
+        add_outline([(-100, -100), (100, -100), (100, 100), (-100, 100)], close=True)
+        return doc
+
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_column_array_preserves_all_centers(self, project_id, floor_id, nested):
+        doc = self._column_document()
+        if nested:
+            layout = doc.blocks.new("ASSEMBLY")
+            self._column_array(layout)
+            reference = doc.modelspace().add_blockref(
+                "ASSEMBLY", (5000, 6000), dxfattribs={"xscale": 2, "yscale": 2, "rotation": 90},
+            )
+            centers = {(5 - 4 * row, 6 + 2 * col) for row in range(2) for col in range(3)}
+        else:
+            reference = self._column_array(doc.modelspace())
+            centers = {(col, 2 * row) for row in range(2) for col in range(3)}
+        reference.dxf.layer = "COL"
+
+        members = ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
+        assert len(members) == 6
+        assert {(round(m["pos_x"], 8), round(m["pos_y"], 8)) for m in members} == centers
+        assert all(m["type"] == "COL" for m in members)
+
+    @pytest.mark.parametrize("legacy", [False, True])
+    def test_mirrored_array_keeps_world_coordinates(self, project_id, floor_id, legacy):
+        doc = self._column_document(legacy=legacy)
+        layout = doc.blocks.new("ASSEMBLY")
+        self._column_array(layout)
+        doc.modelspace().add_blockref("ASSEMBLY", (5000, 6000), dxfattribs={
+            "layer": "COL", "xscale": -1,
+        })
+        members = ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
+        assert {(round(m["pos_x"], 8), round(m["pos_y"], 8)) for m in members} == {
+            (5 - col, 6 + 2 * row) for row in range(2) for col in range(3)
+        }
+
+    def test_coincident_rows_are_counted_once(self, project_id, floor_id):
+        doc = self._column_document()
+        self._column_array(doc.modelspace(), row_spacing=0).dxf.layer = "COL"
+        members = ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
+        assert sorted((m["pos_x"], m["pos_y"]) for m in members) == [(0, 0), (1, 0), (2, 0)]
+
+    def test_unsupported_block_outline_transform_rejects_the_drawing(self, project_id, floor_id):
+        doc = self._column_document()
+        block = doc.blocks.new("CURVED")
+        block.add_lwpolyline([(-100, 0, 1), (100, 0, 1)], format="xyb", close=True)
+        doc.modelspace().add_blockref("COLUMN", (0, 0), dxfattribs={"layer": "COL"})
+        doc.modelspace().add_blockref("CURVED", (300, 0), dxfattribs={"layer": "COL", "xscale": 2})
+        with pytest.raises(ValueError, match="閉じた輪郭を座標変換できません"):
+            ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
+
+    def test_array_limit_rejects_drawing_before_returning_partial_members(
+        self, project_id, floor_id, monkeypatch,
+    ):
+        monkeypatch.setattr("src.services.import_service._MAX_BLOCK_EXPANSION", 5)
+        doc = self._column_document()
+        self._column_array(doc.modelspace()).dxf.layer = "COL"
+        with pytest.raises(ValueError, match="図面を分割"):
+            ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
 
     def test_open_polyline_returns_actionable_zero_geometry_reason(
         self, project_id, floor_id,

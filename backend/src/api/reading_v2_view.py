@@ -18,7 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_db, require_member_role, require_project_editable
-from src.api.reading_v2_pilot import _candidate, _project
+from src.api.reading_v2_pilot import ReadingSummaryNotReady, _candidate, _project
+from src.core.exceptions import AppError
 from src.db.models import BackgroundTask, User
 from src.tasks.reading_v2_pilot_tasks import run_rerun_task
 from src.services.drawing_service import DrawingService
@@ -88,7 +89,7 @@ async def _current(db, project_id, org_id, *, write=False):
     task, pilot = await _candidate(db, org_id, project_id)
     summary = task.result.get("view_summary")
     if summary is None:
-        raise HTTPException(409, "この読み取りの表示用のまとめはまだありません")
+        raise ReadingSummaryNotReady("この読み取りの表示用のまとめはまだありません")
     if not pilot.get("sha256") or pilot["sha256"] != summary.get("原本の指紋"):
         raise HTTPException(409, "表示用のまとめと図面の指紋が一致しません")
     return task, pilot, summary
@@ -277,12 +278,14 @@ async def start_rerun(project_id: UUID, db: AsyncSession = Depends(get_db),
     task = await _lock_task(db, task)
     summary = task.result.get("view_summary") or summary
     if rerun.is_running(task.result):
-        raise HTTPException(409, detail={"理由": "この案件は流し直し中です", **_rerun_body(task)})
+        raise AppError("この案件は流し直し中です", code="READING_RERUN_REFUSED",
+                       status_code=409, details=_rerun_body(task))
     try:
         # 再生元の段の記録（大きい物は数百 MB）から答える相手を読むので、別の糸で確かめる。
         _, converted, _ = await asyncio.to_thread(rerun.prepare, task.result, summary)
     except rerun.Refused as refused:
-        raise HTTPException(refused.status, detail={"理由": refused.reason, **refused.extra}) from refused
+        raise AppError(refused.reason, code="READING_RERUN_REFUSED",
+                       status_code=refused.status, details=refused.extra) from refused
     state = rerun.start_state(converted)
     task.result = {**task.result, rerun.KEY: {**state, "始めた人": str(user.id)}}
     await db.commit()

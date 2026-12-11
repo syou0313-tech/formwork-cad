@@ -15,7 +15,9 @@ from httpx import ASGITransport, AsyncClient
 from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
-from src.api import reading_v2_view as view
+from src.api import reading_v2_pilot as pilot_api, reading_v2_view as view
+from src.core.error_handlers import app_error_handler
+from src.core.exceptions import AppError
 from src.api.deps import get_current_org_id, get_db, require_member_role, require_project_editable
 
 
@@ -62,6 +64,7 @@ async def api(monkeypatch):
     monkeypatch.setattr(view, "_candidate", candidate)
     monkeypatch.setattr(view, "_drawing_bytes", read_pdf)
     app = FastAPI()
+    app.add_exception_handler(AppError, app_error_handler)
     app.include_router(view.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_org_id] = lambda: org_id
@@ -82,6 +85,26 @@ async def test_summary_returns_the_display_record_only(api):
     assert response.json() == api.original
     api.guard.assert_awaited_once()
     api.candidate.assert_awaited_once_with(api.db, api.org_id, api.project_id)
+
+
+@pytest.mark.asyncio
+async def test_summary_distinguishes_not_ready_from_invalid_drawing(api, monkeypatch):
+    del api.task.result["view_summary"]
+    response = await api.client.get(api.base)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "READING_SUMMARY_NOT_READY"
+
+    api.task.result["view_summary"] = {**api.original, "原本の指紋": "wrong"}
+    response = await api.client.get(api.base)
+    assert response.status_code == 409
+    assert "指紋が一致しません" in response.text
+    assert "READING_SUMMARY_NOT_READY" not in response.text
+
+    monkeypatch.setattr(view, "_candidate", pilot_api._candidate)
+    monkeypatch.setattr(pilot_api, "_latest", AsyncMock(return_value=None))
+    response = await api.client.get(api.base)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "READING_SUMMARY_NOT_READY"
 
 
 @pytest.mark.parametrize("path", ["/rows/R1/crop", "/questions/Q1/crop"])
@@ -313,7 +336,7 @@ async def test_rerun_starts_hands_off_to_background_and_reports_running(started)
     assert (await api.client.get(api.base)).json() == view.with_answer_fields(api.task.result["view_summary"])
     # 二重に始めず、409 と今の状態を返す。
     again = await api.client.post(api.base + "/rerun")
-    assert again.status_code == 409 and again.json()["detail"]["流し直し"]["状態"] == "流し直し中"
+    assert again.status_code == 409 and again.json()["error"]["details"]["流し直し"]["状態"] == "流し直し中"
     assert api.dispatch.call_count == 1
     # 流し直し中は答えの保存も受けない。
     assert (await api.client.post(api.base + "/questions/Q1/answer",
@@ -336,7 +359,7 @@ async def test_rerun_without_saved_answers_does_not_start(started):
     api = started
     api.task.result[rerun.SOURCE_KEY] = SOURCE
     response = await api.client.post(api.base + "/rerun")
-    assert response.status_code == 409 and "答え" in response.json()["detail"]["理由"]
+    assert response.status_code == 409 and "答え" in response.json()["error"]["message"]
     api.dispatch.assert_not_called()
     api.db.commit.assert_not_awaited()
     assert rerun.KEY not in api.task.result
@@ -351,7 +374,8 @@ async def test_rerun_without_any_convertible_answer_returns_the_rejected_reasons
     api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
     response = await api.client.post(api.base + "/rerun")
     assert response.status_code == 422
-    assert response.json()["detail"]["直せなかった答え"][0]["番号"] == "Q-S0-p1-scale-aa"
+    assert response.json()["error"]["code"] == "READING_RERUN_REFUSED"
+    assert response.json()["error"]["details"]["直せなかった答え"][0]["番号"] == "Q-S0-p1-scale-aa"
     api.dispatch.assert_not_called()
 
 
@@ -362,7 +386,7 @@ async def test_rerun_without_stage_outputs_says_what_is_missing(started):
     _scale_question(api)
     api.task.result["view_summary"]["問い"][1]["状態"] = "回答済み"
     response = await api.client.post(api.base + "/rerun")
-    assert response.status_code == 409 and response.json()["detail"]["理由"] == rerun.NO_SOURCE
+    assert response.status_code == 409 and response.json()["error"]["message"] == rerun.NO_SOURCE
     api.dispatch.assert_not_called()
 
 

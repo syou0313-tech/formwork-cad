@@ -71,6 +71,7 @@ from src.core.security import (
     create_refresh_token,
     token_digest,
     password_policy_error,
+    normalize_email,
 )
 from src.core.permissions import Role, can_assign_role, has_permission
 from src.db.models import User, Invitation, Organization, RefreshToken
@@ -107,26 +108,6 @@ _TRANSFER_GUIDE = (
     "所属は移さず貴社でも別アカウントを持ちたい場合は、"
     "別のメールアドレスで招待してください。"
 )
-
-
-def normalize_email(email: str) -> str:
-    """保存・照合に使うメールの正規形（前後の空白を落として小文字化）
-
-    なぜ必要か（2026-08-04 の敵対検証で実測された締め出し）:
-        重複判定は `func.lower(User.email)` で大小無視に統一されたのに、
-        **ユーザー行に保存する値は招待に入力された表記のまま**だった。
-        pydantic の EmailStr はドメイン部だけを小文字化しローカル部の大小を保つため、
-        管理者が `Taro.Yamada@Example.com` を招待すると DB には
-        `Taro.Yamada@example.com` という「招待した側も招待された側も知らない
-        第三の表記」が入る。ログインは完全一致だったので、
-        本人が届いた表記で入れても全部小文字で入れても 401 になり、
-        文言は「メールアドレスまたはパスワードが正しくありません」でパスワード誤りと
-        区別できず、本人にも管理者にも原因が分からず自力で回復できなかった。
-
-    対処は入口での正規化（ここ）と、ログインの大小無視引き（src/api/auth.py）の両方。
-    片方だけだと、既に第三の表記で入っている行が救えない／新規で増え続ける。
-    """
-    return email.strip().lower()
 
 
 async def _find_users_by_email(db: AsyncSession, email: str) -> list[User]:

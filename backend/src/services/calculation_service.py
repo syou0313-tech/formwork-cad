@@ -368,8 +368,10 @@ class CalculationService:
 
                  if f_name not in by_floor: by_floor[f_name] = {"formwork": 0.0, "concrete": 0.0}
                  by_floor[f_name]["formwork"] += area
+                 by_floor[f_name]["concrete"] += d["concrete_volume"]
                  if t_name not in by_type: by_type[t_name] = {"formwork": 0.0, "concrete": 0.0}
                  by_type[t_name]["formwork"] += area
+                 by_type[t_name]["concrete"] += d["concrete_volume"]
 
             net_result["by_floor"] = by_floor
             net_result["by_type"] = by_type
@@ -417,8 +419,10 @@ class CalculationService:
             for d in standard_result["details"]:
                  if d["floor_name"] not in by_floor: by_floor[d["floor_name"]] = {"formwork": 0.0, "concrete": 0.0}
                  by_floor[d["floor_name"]]["formwork"] += d["formwork_area"]
+                 by_floor[d["floor_name"]]["concrete"] += d["concrete_volume"]
                  if d["type"] not in by_type: by_type[d["type"]] = {"formwork": 0.0, "concrete": 0.0}
                  by_type[d["type"]]["formwork"] += d["formwork_area"]
+                 by_type[d["type"]]["concrete"] += d["concrete_volume"]
 
             standard_result["by_floor"] = by_floor
             standard_result["by_type"] = by_type

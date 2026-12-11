@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+action=${1:-start}
+case "$action" in
+    start|admin|stop|status) ;;
+    *) echo "使い方: local-cad [start|admin|stop|status]" >&2; exit 2 ;;
+esac
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/formwork-cad-local"
+config="$state_dir/local.env"
+url=http://127.0.0.1:3840
+engine=(docker --host unix:///var/run/docker.sock)
+umask 077
+if [[ ! -f "$config" ]]; then
+    if [[ "$action" != start ]]; then
+        echo "初回は local-cad start で起動してください。" >&2
+        exit 1
+    fi
+    mkdir -p -- "$state_dir"
+    (
+        flock -x 9
+        if [[ ! -f "$config" ]]; then
+            existing_volume=$("${engine[@]}" volume ls --quiet \
+                --filter label=com.docker.compose.project=formwork-cad-local \
+                --filter label=com.docker.compose.volume=postgres_data_prod)
+            if [[ -n "$existing_volume" ]]; then
+                echo "既存のローカルデータに対応する設定ファイルを $config に戻してください。" >&2
+                exit 1
+            fi
+            tmp=$(mktemp "$state_dir/.local.env.XXXXXXXX")
+            trap 'rm -f -- "$tmp"' EXIT
+            database_key=$(openssl rand -hex 32)
+            session_key=$(openssl rand -hex 48)
+            {
+                printf 'POSTGRES_PASSWORD=%s\n' "$database_key"
+                printf 'JWT_SECRET_KEY=%s\n' "$session_key"
+                printf 'CORS_ORIGINS=%s,http://localhost:3840\n' "$url"
+                printf 'INVITATION_BASE_URL=%s/invite\n' "$url"
+            } > "$tmp"
+            mv -- "$tmp" "$config"
+        fi
+    ) 9>"$state_dir/setup.lock"
+fi
+
+# ローカルの設定ファイルを使う。別環境の DB 鍵、AI 契約、公開トンネルは引き継がない。
+unset POSTGRES_PASSWORD JWT_SECRET_KEY CORS_ORIGINS INVITATION_BASE_URL COMPOSE_PROFILES
+unset AI_PROVIDER ANTHROPIC_API_KEY ANTHROPIC_API_KEY_EXPIRES_AT ANTHROPIC_MODEL_FLASH ANTHROPIC_MODEL_PRO
+unset GEMINI_API_KEY NGROK_AUTHTOKEN LOG_LEVEL
+compose=("${engine[@]}" compose --project-name formwork-cad-local
+         --env-file "$config" -f docker-compose.prod.yml -f docker-compose.local.yml)
+services=(db redis backend celery-worker frontend)
+case "$action" in
+    start)
+        # ビルド中の名前解決に失敗するパソコンでは LOCAL_CAD_BUILD_NETWORK=host を付けて起動する。
+        build_network=${LOCAL_CAD_BUILD_NETWORK:-}
+        if [[ -n "$build_network" ]]; then
+            if [[ "$build_network" != host ]]; then
+                echo "LOCAL_CAD_BUILD_NETWORK に指定できるのは host だけです。" >&2
+                exit 2
+            fi
+            build_override=$(mktemp)
+            trap 'rm -f -- "$build_override"' EXIT
+            printf 'services:\n  backend:\n    build:\n      network: host\n  frontend:\n    build:\n      network: host\n' \
+                > "$build_override"
+            "${compose[@]}" -f "$build_override" build backend frontend
+        else
+            "${compose[@]}" build backend frontend
+        fi
+        "${compose[@]}" up -d --wait --no-build "${services[@]}"
+        printf '型枠CAD %s/login\n初回の管理者登録: %s/scripts/local-cad admin\n' "$url" "$PWD"
+        ;;
+    admin)
+        "${compose[@]}" exec backend python -m src.scripts.create_initial_admin
+        ;;
+    stop)
+        "${compose[@]}" stop "${services[@]}"
+        ;;
+    status)
+        "${compose[@]}" ps "${services[@]}"
+        ;;
+esac

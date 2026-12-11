@@ -1,0 +1,38 @@
+name: fw-e2e
+x-env: &env
+  DATABASE_URL: postgresql://postgres:e2e-only@db:5432/formwork_e2e
+  REDIS_URL: redis://redis:6379/0
+  DEBUG: "true"
+  CORS_ORIGINS: http://127.0.0.1:3850,http://localhost:3850
+  JWT_SECRET_KEY: e2e-only-not-a-secret-0123456789abcdef0123456789abcdef
+  GEMINI_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  INVITATION_BASE_URL: http://127.0.0.1:3850/invite
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment: {POSTGRES_USER: postgres, POSTGRES_PASSWORD: e2e-only, POSTGRES_DB: formwork_e2e}
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 20}
+  redis:
+    image: redis:7-alpine
+    healthcheck: {test: ["CMD","redis-cli","ping"], interval: 5s, retries: 20}
+  backend:
+    image: formwork-cad-local-backend:latest
+    environment: *env
+    volumes: [uploads:/app/uploads]
+    depends_on: {db: {condition: service_healthy}, redis: {condition: service_healthy}}
+    healthcheck: {test: ["CMD","curl","-fsS","http://localhost:8000/api/health"], interval: 5s, retries: 30, start_period: 20s}
+  celery-worker:
+    image: formwork-cad-local-backend:latest
+    command: celery -A src.celery_app:celery_app worker --loglevel=info --concurrency=2
+    environment: *env
+    volumes: [uploads:/app/uploads]
+    depends_on: {backend: {condition: service_healthy}}
+  frontend:
+    image: formwork-cad-local-frontend:latest
+    ports: ["127.0.0.1:3850:3000"]
+    environment: {BACKEND_URL: "http://backend:8000", BACKEND_INTERNAL_URL: "http://backend:8000", HOSTNAME: 0.0.0.0}
+    depends_on: {backend: {condition: service_healthy}}
+    healthcheck: {test: ["CMD-SHELL","wget -q -O /dev/null http://127.0.0.1:3000/"], interval: 5s, retries: 30}
+volumes:
+  uploads:

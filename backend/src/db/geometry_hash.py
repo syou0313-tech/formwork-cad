@@ -39,9 +39,8 @@ from decimal import ROUND_HALF_UP, Decimal
 # v22（2026-11-23・岐阜 4 階 壁 XA9 YA3-YA2 の手計算との不一致 +0.52㎡）: 差し込みの切り欠き（v18。1.0㎡ 以下なら面に
 # 戻す）を、差し込む壁・差し込まれる壁の開口の空き（下限を超える開口）を除いた範囲で測る。開口の高さでは差し込む壁は
 # 面を切っていないので、戻す面積・1.0㎡ の判定に入れない。保存済みの hash をすべて外す。
-GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v22-insertion-notch-without-opening-voids"
-)
+# v23: 先の壁が後の部材を切る範囲から矩形開口の空きを除く。旧数量・旧形状の再利用を避ける。
+GEOMETRY_ALGORITHM_VERSION = "geometry-v23-wall-opening-priority-cuts"
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに
 # 「parameter由来ではなく明示geometryをhashした」provenanceを衝突なく保持できる。

@@ -1,239 +1,96 @@
-/**
- * Export Verification E2E Test
- * 
- * 官公庁フォーマット（国土交通省様式）の数値精度を自動検証
- * JIS Z 8401 準拠の端数処理を確認
- */
-import { test, expect } from '@playwright/test';
-import { execSync } from 'child_process';
-import * as path from 'path';
+import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
-import { Readable } from 'stream';
 
-const DOWNLOAD_TIMEOUT = 10000;
+import { loginForTest } from './isolated-project';
 
-// Helper to convert stream to string
-async function streamToString(stream: Readable): Promise<string> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) {
-        chunks.push(Buffer.from(chunk));
+test.use({ trace: 'off', viewport: { width: 1920, height: 1080 } });
+
+// 干渉しない柱2本。側面積は 2×(幅+奥行)×高さ、承認時に面積だけへ安全率1.10を適用する。
+const columns = [
+    { name: 'C-01', side: 0.8, height: 3.5, x: 0, approvedArea: 12.32, volume: 2.24 },
+    { name: 'C-02', side: 0.5, height: 3, x: 10, approvedArea: 6.6, volume: 0.75 },
+];
+
+async function saveDownload(page: Page, link: Locator, filename: string, testInfo: TestInfo) {
+    const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+    const file = testInfo.outputPath(filename);
+    await download.saveAs(file);
+    return file;
+}
+
+test('承認した柱の確定数量が画面・CSV・Excel・提出用の計算根拠報告書で一致する', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await loginForTest(page);
+    const api = page.request;
+    const created = await api.post('/api/projects', { data: { name: '提出帳票の検証 ' + randomUUID() } });
+    expect(created.status(), created.ok() ? '' : await created.text()).toBe(200);
+    const project = await created.json();
+    expect((await api.put('/api/projects/' + project.id, { data: { settings: { edge_face_policy: 'exclude' } } })).ok()).toBeTruthy();
+    for (const column of columns) {
+        const result = await api.post('/api/floors/' + project.floors[0].id + '/members', { data: {
+            type: 'COL', name: column.name, width: column.side, depth: column.side, height: column.height,
+            pos_x: column.x, pos_y: 0, pos_z: column.height / 2,
+        } });
+        expect(result.ok()).toBeTruthy();
     }
-    return Buffer.concat(chunks).toString("utf-8");
-}
 
-// JIS Z 8401 Helper (Check if value matches rounded version)
-function isJisRounded(value: number, digits: number): boolean {
-    const factor = Math.pow(10, digits);
-    const rounded = Math.round(value * factor) / factor;
-    return Math.abs(value - rounded) < 0.0001;
-}
+    await page.goto('/projects/' + project.id);
+    await page.getByRole('button', { name: '積算を実行', exact: true }).click();
+    const report = page.getByRole('dialog', { name: '積算結果レポート' });
+    const area = report.getByRole('heading', { name: '型枠総面積', exact: true }).locator('..');
+    await expect(area).toContainText('17.20', { timeout: 90_000 });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'プロジェクトを承認して確定する' }).click();
+    await expect(page.getByRole('region', { name: '計算対応範囲' })).toBeVisible();
+    await page.getByLabel('対応範囲外の条件を採用する根拠（必須）').fill('柱2本の独立した側面だけを対象に、寸法と手計算の結果を照合した。');
+    await page.getByRole('checkbox', { name: /対象と根拠を確認/ }).check();
+    await page.locator('input[type=number][step="0.01"][max="2"]').fill('1.10');
+    await page.getByRole('button', { name: '承認して確定する', exact: true }).click();
 
-test.describe('Export Quality Verification', () => {
-    test.describe.configure({ mode: 'serial' });
+    const outputs = page.getByRole('group', { name: '積算結果と出力' });
+    await expect(outputs).toContainText('承認（確定）済み・編集不可');
+    await expect(outputs).toContainText('18.92 m²');
+    const csvPath = await saveDownload(page, outputs.getByTitle('CSV出力', { exact: true }), 'approved.csv', testInfo);
+    const xlsxPath = await saveDownload(page, outputs.getByTitle('Excel出力', { exact: true }), 'approved.xlsx', testInfo);
+    const pdfPath = await saveDownload(page, outputs.getByRole('link', { name: /根拠書PDF/ }), 'approved-audit.pdf', testInfo);
 
-    test.beforeAll(async () => {
-        // Seed database before tests
-        console.log('--- SEEDING DATABASE ---');
-        // const scriptPath = path.resolve(__dirname, '../../backend/scripts/register_lite_project.py');
-        try {
-            // Executing via Docker
-            const dockerCmd = `docker-compose exec -T backend python scripts/register_lite_project.py`;
-            console.log(`Executing: ${dockerCmd}`);
+    const csv = parse(await readFile(csvPath), { columns: true, bom: true, skip_empty_lines: true }) as Record<string, string>[];
+    expect(csv).toHaveLength(columns.length);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.readFile(xlsxPath);
+    const summary = book.getWorksheet('Summary')!;
+    const totals = new Map<string, ExcelJS.CellValue>();
+    summary.eachRow(row => totals.set(row.getCell(1).text, row.getCell(2).value));
+    expect(totals.get('Total Formwork Area')).toBe(18.92);
+    expect(totals.get('Total Concrete Volume')).toBe(2.99);
+    expect(totals.get('帳票状態')).toBe('承認済み');
+    const sheet = book.getWorksheet('Details')!;
+    const headings = new Map<string, number>();
+    sheet.getRow(1).eachCell((cell, index) => headings.set(cell.text, index));
+    const rows = new Map<string, ExcelJS.Row>();
+    sheet.eachRow((row, index) => { if (index > 1) rows.set(row.getCell(headings.get('name')!).text, row); });
+    expect(rows.size).toBe(columns.length);
 
-            const result = execSync(dockerCmd, {
-                encoding: 'utf-8',
-                cwd: path.resolve(__dirname, '../../') // Run from project root
-            });
-            console.log(result);
-            console.log('Database seeded successfully.');
-        } catch (e: any) {
-            console.error('Seeding failed:', e.message);
-        }
-    });
-
-    test('CSV Export contains valid data', async ({ page }) => {
-        test.setTimeout(120000);
-        // Debug
-        page.on('console', msg => console.log(`[Browser Console] ${msg.type()}: ${msg.text()}`));
-        page.on('pageerror', err => console.log(`[Browser Error]: ${err.message}`));
-
-        // 1. Login
-        await page.goto('/login');
-        await page.fill('input[type="email"]', 'demo@example.com');
-        await page.fill('input[type="password"]', 'demo123');
-        await page.click('button[type="submit"]');
-
-        await expect(page).toHaveURL(/\/projects/, { timeout: 10000 });
-
-        // 2. Select project
-        await page.click('text=新栄1丁目 (AI Analysis)');
-        await expect(page.locator('.fixed.z-50, [data-testid="canvas-container"], .fabric-container')).toBeVisible({ timeout: 60000 });
-
-        // 3. Execute calculation
-        const calcButton = page.locator('button').filter({ hasText: '積算実行' });
-        await calcButton.click();
-
-        // Wait for modal
-        const modal = page.locator('.fixed.z-50');
-        await expect(modal).toBeVisible({ timeout: 5000 });
-
-        // Wait for calculation to complete
-        await Promise.race([
-            expect(page.getByText('Total Formwork Area')).toBeVisible({ timeout: 90000 }),
-            expect(page.getByText('TOTAL FORMWORK AREA')).toBeVisible({ timeout: 90000 }),
-        ]);
-
-        // 4. Download CSV
-        const downloadPromise = page.waitForEvent('download', { timeout: DOWNLOAD_TIMEOUT });
-        await modal.locator('a[href*="/export/csv"]').click();
-        const download = await downloadPromise;
-        const stream = await download.createReadStream();
-
-        // 5. Parse and Verify
-        const csvContent = await streamToString(stream);
-        const records = parse(csvContent, {
-            columns: true,
-            skip_empty_lines: true
-        }) as any[];
-
-        console.log(`Downloaded CSV with ${records.length} records`);
-        expect(records.length).toBeGreaterThan(0);
-
-        // Check columns
-        const firstRow = records[0];
-        expect(firstRow).toHaveProperty('Name');
-        expect(firstRow).toHaveProperty('Type');
-        expect(firstRow).toHaveProperty('Formwork Area');
-
-        // Check rounding (Formwork Area should be 2 decimal places max)
-        for (const row of records) {
-            const area = parseFloat(row['Formwork Area']);
-            if (!isNaN(area)) {
-                expect(isJisRounded(area, 2)).toBe(true);
-            }
-        }
-    });
-
-    test('Excel Export contains valid data', async ({ page }) => {
-        test.setTimeout(120000);
-        // 1. Login
-        await page.goto('/login');
-        await page.fill('input[type="email"]', 'demo@example.com');
-        await page.fill('input[type="password"]', 'demo123');
-        await page.click('button[type="submit"]');
-
-        await expect(page).toHaveURL(/\/projects/, { timeout: 10000 });
-
-        // 2. Select project
-        await page.click('text=新栄1丁目 (AI Analysis)');
-        await expect(page.locator('.fixed.z-50, [data-testid="canvas-container"], .fabric-container')).toBeVisible({ timeout: 15000 });
-
-        // 3. Execute calculation
-        const calcButton = page.locator('button').filter({ hasText: '積算実行' });
-        await calcButton.click();
-
-        // Wait for modal
-        const modal = page.locator('.fixed.z-50');
-        await expect(modal).toBeVisible({ timeout: 5000 });
-
-        // Wait for calculation to complete
-        await Promise.race([
-            expect(page.getByText('Total Formwork Area')).toBeVisible({ timeout: 90000 }),
-            expect(page.getByText('TOTAL FORMWORK AREA')).toBeVisible({ timeout: 90000 }),
-        ]);
-
-        // 4. Download Excel
-        const downloadPromise = page.waitForEvent('download', { timeout: DOWNLOAD_TIMEOUT });
-        await modal.locator('a[href*="/export/excel"]').click();
-        const download = await downloadPromise;
-
-        const downloadPath = await download.path();
-        console.log(`Downloaded Excel to ${downloadPath}`);
-
-        // 5. Parse and Verify
-        const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.readFile(downloadPath);
-
-        // Assuming sheet 1
-        const worksheet = workbook.getWorksheet(1);
-        expect(worksheet).toBeDefined();
-
-        if (worksheet) {
-            console.log(`Excel has ${worksheet.rowCount} rows`);
-            expect(worksheet.rowCount).toBeGreaterThan(1);
-
-            // Inspect rows (skip header)
-            let rowCount = 0;
-            worksheet.eachRow((row, rowNumber) => {
-                if (rowNumber > 1) { // Skip header
-                    rowCount++;
-                    // Assuming columns: Name, Type, W, D, H, Area
-                    // Area might be column 6 or 7. Let's find "Formwork Area" header or just check numeric cells
-
-                    row.eachCell((cell) => {
-                        if (cell.type === ExcelJS.ValueType.Number) {
-                            const val = cell.value as number;
-                            // Check if it's area (usually > 0.0)
-                            if (val > 0) {
-                                // It should be rounded
-                                expect(isJisRounded(val, 2)).toBe(true);
-                            }
-                        }
-                    });
-                }
-            });
-            expect(rowCount).toBeGreaterThan(0);
-        }
-    });
-
-    test('Formwork area is correctly calculated (JIS Z 8401)', async ({ page }) => {
-        test.setTimeout(120000);
-        // 1. Login
-        await page.goto('/login');
-        await page.fill('input[type="email"]', 'demo@example.com');
-        await page.fill('input[type="password"]', 'demo123');
-        await page.click('button[type="submit"]');
-
-        await expect(page).toHaveURL(/\/projects/, { timeout: 10000 });
-
-        // 2. Select project
-        await page.click('text=新栄1丁目 (AI Analysis)');
-        await expect(page.locator('.fixed.z-50, [data-testid="canvas-container"], .fabric-container')).toBeVisible({ timeout: 15000 });
-
-        // 3. Execute calculation
-        const calcButton = page.locator('button').filter({ hasText: '積算実行' });
-        await calcButton.click();
-
-        const modal = page.locator('.fixed.z-50');
-        await expect(modal).toBeVisible({ timeout: 5000 });
-
-        // Wait for result
-        await Promise.race([
-            expect(page.getByText('Total Formwork Area')).toBeVisible({ timeout: 90000 }),
-            expect(page.getByText('TOTAL FORMWORK AREA')).toBeVisible({ timeout: 90000 }),
-        ]).catch(async () => {
-            await page.waitForTimeout(30000); // Wait a bit longer if timeout
-        });
-
-        // 4. Extract and verify the formwork area value
-        // Look for a number pattern like "2117.41 m²"
-        const areaText = await modal.locator('text=/\\d+\\.\\d+\\s*m²/').first().textContent();
-
-        if (areaText) {
-            const areaMatch = areaText.match(/([\d,]+\.?\d*)/);
-            if (areaMatch) {
-                const area = parseFloat(areaMatch[1].replace(',', ''));
-
-                // Verify area is a valid positive number
-                expect(area).toBeGreaterThan(0);
-
-                // Verify JIS Z 8401 rounding (2 decimal places for area)
-                // check via isJisRounded
-                expect(isJisRounded(area, 2)).toBe(true);
-
-                console.log(`Verified formwork area: ${area} m²`);
-            }
-        }
-    });
+    const pdfLines = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' })
+        .normalize('NFKC').split('\n').map(line => line.replace(/\s+/g, ''));
+    expect(pdfLines).toContain('型枠面積合計(採用値):18.92m2');
+    expect(pdfLines).toContain('安全率係数:1.1');
+    expect(pdfLines.some(line => /^参照スナップショットID:[a-f\d-]{36}$/.test(line))).toBe(true);
+    for (const column of columns) {
+        const csvRow = csv.find(row => row.name === column.name)!;
+        expect(csvRow['帳票状態']).toBe('承認済み');
+        expect(Number(csvRow.formwork_area)).toBe(column.approvedArea);
+        expect(Number(csvRow.concrete_volume)).toBe(column.volume);
+        const row = rows.get(column.name)!;
+        expect(row.getCell(headings.get('帳票状態')!).text).toBe('承認済み');
+        expect(row.getCell(headings.get('formwork_area')!).value).toBe(column.approvedArea);
+        expect(row.getCell(headings.get('concrete_volume')!).value).toBe(column.volume);
+        const basisLine = pdfLines.find(line => line.startsWith(column.name + '(COL)'));
+        const pdfArea = basisLine?.match(/([\d.]+)m2$/)?.[1];
+        expect(Number(pdfArea), column.name + ' のPDF明細').toBe(column.approvedArea);
+    }
 });

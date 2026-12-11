@@ -7,7 +7,8 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 from uuid import UUID, uuid4
 
-from ezdxf import recover, units
+from ezdxf import recover, transform, units
+from ezdxf.math import Matrix44
 from shapely.geometry import Polygon
 
 from src.services.member_input_review import DXF_Z_BOTTOM_AT_FLOOR
@@ -18,6 +19,7 @@ _DEFAULT_UNIT_TO_METERS = 0.001
 _POLYLINE_TYPES = frozenset({"LWPOLYLINE", "POLYLINE"})
 _SKIPPED_LAYERS = frozenset({"0", "TEXT", "DIM", "DIMS", "DEFPOINTS"})
 _MAX_INSERT_DEPTH = 8
+_MAX_BLOCK_EXPANSION = 100_000
 # 図面に無い高さを作らない。人が入れるまで未入力のままにし、積算と承認の既存の不足判定に乗せる
 DXF_HEIGHT_REVIEW_REASON = "DXF は平面形状だけです。高さを入力してください"
 
@@ -41,45 +43,76 @@ def _effective_entities(
     diagnostics: dict[str, Any],
     inherited_layer: str | None = None,
     depth: int = 0,
+    parent_matrix: Matrix44 | None = None,
 ) -> Iterator[tuple[Any, str]]:
-    """INSERTを展開し、ブロック内layer 0へINSERT側レイヤーを継承する。"""
+    """各ブロックの配列をそのローカル座標で展開し、親の変換を最後に適用する。"""
     for entity in entities:
         raw_layer = str(entity.dxf.get("layer", "0"))
         layer = inherited_layer if raw_layer == "0" and inherited_layer else raw_layer
 
         if entity.dxftype() != "INSERT":
-            yield entity, layer
+            if parent_matrix is None:
+                yield entity, layer
+            else:
+                diagnostics["block_entities"] += 1
+                if diagnostics["block_entities"] > _MAX_BLOCK_EXPANSION:
+                    raise ValueError(f"DXFのブロック展開が上限（{_MAX_BLOCK_EXPANSION:,}図形）を超えます。図面を分割してください")
+                if entity.dxftype() != "ATTDEF":
+                    _, copies = transform.copies([entity], parent_matrix)
+                    if (layer.strip().upper() not in _SKIPPED_LAYERS
+                            and entity.dxftype() in _POLYLINE_TYPES
+                            and (entity.closed if entity.dxftype() == "LWPOLYLINE" else entity.is_closed)
+                            and not any(copy.dxftype() in _POLYLINE_TYPES for copy in copies)):
+                        raise ValueError("DXFのブロック内の閉じた輪郭を座標変換できません。"
+                                         "CADで輪郭を閉じたポリラインに変換し直してください")
+                    for copy in copies:
+                        yield copy, layer
             continue
 
         diagnostics["insert_count"] += 1
         if depth >= _MAX_INSERT_DEPTH:
-            diagnostics["insert_errors"] += 1
-            logger.warning("DXF INSERTの入れ子が深すぎるためスキップ: layer=%s", layer)
-            continue
-        try:
-            yield from _effective_entities(
-                entity.virtual_entities(),
-                diagnostics,
-                inherited_layer=layer,
-                depth=depth + 1,
-            )
-        except Exception as exc:
-            diagnostics["insert_errors"] += 1
-            logger.warning("DXF INSERTの展開に失敗: layer=%s error=%s", layer, exc)
+            raise ValueError(f"DXFのブロックの入れ子が上限（{_MAX_INSERT_DEPTH}段）を超えます。ブロックを分解してください")
+
+        count = entity.mcount
+        diagnostics["block_instances"] += count
+        if diagnostics["block_instances"] > _MAX_BLOCK_EXPANSION:
+            raise ValueError(f"DXFのブロック配置が上限（{_MAX_BLOCK_EXPANSION:,}個）を超えます。図面を分割してください")
+        block = entity.block()
+        if block is None:
+            raise ValueError("DXFのブロック定義が見つかりません。図面を確認してください")
+
+        if count > 1:
+            # 間隔0の軸は同じ位置。multi_insertが同一点を何度も調べるのを避ける。
+            entity = entity.copy()
+            if not entity.dxf.row_spacing:
+                entity.dxf.row_count = 1
+            if not entity.dxf.column_spacing:
+                entity.dxf.column_count = 1
+            instances = entity.multi_insert()
+        else:
+            instances = (entity,)
+        for instance in instances:
+            matrix = instance.matrix44()
+            if parent_matrix is not None:
+                matrix = matrix @ parent_matrix
+            yield from _effective_entities(block, diagnostics, layer, depth + 1, matrix)
 
 
 def _polyline_points(entity: Any) -> tuple[list[tuple[float, float]], bool]:
     """新旧ポリラインからXY点列と閉鎖状態を返す。"""
     if entity.dxftype() == "LWPOLYLINE":
-        points = [(float(p[0]), float(p[1])) for p in entity.get_points("xy")]
+        vertices = entity.vertices_in_wcs()
         is_closed = bool(entity.closed)
     else:
-        points = [
-            (float(vertex.dxf.location.x), float(vertex.dxf.location.y))
-            for vertex in entity.vertices
-        ]
+        vertices = entity.points()
+        if entity.is_2d_polyline:
+            # 反転を含むブロックでは、保存された頂点座標と図面上の座標が異なる。
+            elevation = entity.dxf.elevation.z
+            ocs = entity.ocs()
+            vertices = (ocs.to_wcs(v.replace(z=elevation)) for v in vertices)
         is_closed = bool(entity.is_closed)
 
+    points = [(v.x, v.y) for v in vertices]
     if points and points[0] == points[-1]:
         is_closed = True
     elif points and is_closed:
@@ -170,6 +203,8 @@ class ImportService:
             "source_entities": len(modelspace),
             "expanded_entities": 0,
             "insert_count": 0,
+            "block_instances": 0,
+            "block_entities": 0,
             "insert_errors": 0,
             "closed_polylines": 0,
             "open_polylines": 0,
@@ -200,6 +235,12 @@ class ImportService:
                 diagnostics["open_polylines"] += 1
                 continue
             diagnostics["closed_polylines"] += 1
+            if entity.has_arc:
+                raise ValueError(
+                    f"レイヤー「{layer}」の閉じた輪郭に円弧が含まれています。"
+                    "円弧を直線として積算できないため、部材は保存していません。"
+                    "直線の輪郭を別図面で取り込み、曲面部材は個別に確認してください"
+                )
 
             unique = set(points[:-1] if points and points[0] == points[-1] else points)
             if len(unique) < 3:

@@ -93,9 +93,10 @@ _TILE_LOCATOR_FIELDS = frozenset({
 _TILE_CONFLICT_FIELDS = (
     _TILE_QUANTITY_FIELDS | _TILE_LOCATOR_FIELDS | {"endpoints", "properties.on_ground"}
 )
-_MAX_TILE_CONFLICT_QUANTITY_ABS = MAX_JWW_RENDER_ENTITIES
+# 数量の値の範囲。図形の数の上限（MAX_JWW_RENDER_ENTITIES）とは意味が違うので、2026-12-11 の引き上げ前の値で固定する
+_MAX_TILE_CONFLICT_QUANTITY_ABS = 1_000_000
 _MAX_TILE_LOCATOR_LENGTH = 80
-_MAX_TILED_OBSERVATION_COUNT = MAX_JWW_RENDER_ENTITIES * DEFAULT_MAX_TILES
+_MAX_TILED_OBSERVATION_COUNT = 1_000_000 * DEFAULT_MAX_TILES
 _SAFE_DIAGNOSTIC_CODE = re.compile(r"^[EW]_[A-Z0-9_]{1,80}$")
 _SECRET_LIKE_DIAGNOSTIC = re.compile(
     r"(?:api[\s_-]*key|access[\s_-]*token|authorization|bearer(?:\s|$)|"
@@ -1097,7 +1098,7 @@ class ImportPipelineService:
         logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
         # APIキーの解決: project → organization の登録キー（管理画面でDB登録）を優先。
-        # 未登録なら GeminiService が環境変数へフォールバックする（mock 時は不要）
+        # Anthropic の実読取は組織キーが必須。Gemini と mock の挙動は従来どおり。
         api_key = None
         model_pro = None
         model_flash = None
@@ -1107,8 +1108,9 @@ class ImportPipelineService:
                 text("SELECT organization_id FROM projects WHERE id = :pid"),
                 {"pid": str(project_id)},
             )).first()
+            api_key = await SettingsService.get_drawing_ai_api_key(
+                db, org_row[0] if org_row else None)
             if org_row:
-                api_key = await SettingsService.get_ai_api_key(db, org_row[0])
                 model_pro, model_flash = await SettingsService.get_ai_models(db, org_row[0])
 
         # on_status: 429待機・モデル切替の実況を進捗へ（単頁経路・2026-08-06 S5。

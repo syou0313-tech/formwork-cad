@@ -1,0 +1,27 @@
+# scripts/local-cad が本番用のサービス定義に重ねる、このパソコン専用の設定。
+x-local: &local
+  container_name: !reset null
+  restart: "no"
+
+services:
+  db:
+    <<: *local
+    ports: !reset []
+  redis:
+    <<: *local
+  backend:
+    <<: *local
+    image: formwork-cad-local-backend
+    pull_policy: never
+    ports: !reset []
+  celery-worker:
+    <<: *local
+    image: formwork-cad-local-backend
+    pull_policy: never
+    build: !reset null
+  frontend:
+    <<: *local
+    image: formwork-cad-local-frontend
+    pull_policy: never
+    ports: !override
+      - "127.0.0.1:3840:3000"

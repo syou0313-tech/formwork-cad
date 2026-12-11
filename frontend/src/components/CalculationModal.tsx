@@ -16,9 +16,10 @@ const MODE_LABELS: Record<CalculationMode, { label: string; description: string;
 };
 
 interface CalculationProgress {
-    current: number;
-    total: number;
+    current?: number;
+    total?: number;
     percent: number;
+    message?: string;
     memberName?: string;
     memberType?: string;
     elapsedSeconds?: number;
@@ -466,6 +467,7 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                 <span className="text-xs text-gray-500">Mode:</span>
                                 <select
                                     value={currentMode}
+                                    disabled={isLoading}
                                     onChange={(e) => onModeChange(e.target.value as CalculationMode)}
                                     title="計算モードを選択"
                                     className="bg-gray-800 border border-gray-700 text-white text-sm rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -514,7 +516,8 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                             {progress ? (
                                 <div className="w-full max-w-md space-y-3">
                                     {/* メインプログレスバー */}
-                                    <div className="w-full bg-gray-800 rounded-full h-3 overflow-hidden">
+                                    <div role="progressbar" aria-label="積算の進み具合" aria-valuenow={progress.percent}
+                                        className="w-full bg-gray-800 rounded-full h-3 overflow-hidden">
                                         <div
                                             className="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-all duration-300 ease-out"
                                             style={{ width: `${progress.percent}%` }}
@@ -524,10 +527,12 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                     {/* 進捗詳細 */}
                                     <div className="flex justify-between items-center text-sm">
                                         <span className="text-blue-400 font-bold">{progress.percent}%</span>
-                                        <span className="text-gray-500">
+                                        {progress.current != null && progress.total != null && <span className="text-gray-500">
                                             {progress.current} / {progress.total} 部材
-                                        </span>
+                                        </span>}
                                     </div>
+
+                                    {progress.message && <p className="text-center text-gray-400 text-sm">{progress.message}</p>}
 
                                     {/* 現在処理中の部材 */}
                                     {progress.memberName && (
@@ -577,6 +582,13 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
 
                             {/* Content */}
                             <div className="flex-1 overflow-auto p-6 scrollbar-thin scrollbar-thumb-gray-700 scrollbar-track-transparent">
+                                {result.modeComparison && (
+                                    <section aria-label="型枠面積の差分分析" className="mb-5 space-y-1 rounded border border-purple-700/50 bg-gray-800 p-4 text-sm text-gray-200">
+                                        <h3 className="font-semibold">型枠面積の差分分析</h3>
+                                        <p>標準 {result.total_formwork_area.toFixed(2)} m² − 実質 {result.modeComparison.netArea.toFixed(2)} m² ＝ 差分 {result.modeComparison.difference.toFixed(2)} m²</p>
+                                        <p className="text-gray-400">以下の内訳は標準モードの数量です。</p>
+                                    </section>
+                                )}
                                 {activeTab === 'dashboard' ? (
                                     <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
                                         {/* KPI Cards */}

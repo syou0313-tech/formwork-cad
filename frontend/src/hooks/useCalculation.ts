@@ -11,9 +11,10 @@ import { calculationApi, spatialCalcApi } from '@/services/api';
 import { CalculationResult } from '@/types';
 
 interface CalculationProgress {
-    current: number;
-    total: number;
+    current?: number;
+    total?: number;
     percent: number;
+    message?: string;
     memberName?: string;
     memberType?: string;
     elapsedSeconds?: number;
@@ -106,7 +107,7 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
                     toast.error(`計算失敗: ${taskFailureMessage(statusData, '原因を確認できませんでした')}`);
                 } else {
                     const progress = statusData.result?.progress || 0;
-                    setCalculationProgress({ current: progress, total: 100, percent: progress });
+                    setCalculationProgress({ percent: progress, message: statusData.result?.message });
                 }
             }
         } catch (e) {
@@ -168,6 +169,7 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
                     current: data.current,
                     total: data.total,
                     percent: data.percent,
+                    message: data.message,
                     memberName: data.member_name,
                     memberType: data.member_type,
                     elapsedSeconds: data.elapsed_seconds,
@@ -194,13 +196,15 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
     }, [finishCompletedCalculation, projectId, pollCalculationTask]);
 
     const handleModeChange = useCallback(async (newMode: CalculationMode) => {
-        setCalculationMode(newMode);
         if (!projectId || isCalculating) return;
 
         setIsCalculating(true);
         try {
             const result = await CalculationService.getCalculation(projectId, newMode);
             setCalculationResult(result);
+            setCalculationMode(newMode);
+        } catch (err) {
+            notifyApiError(err, { fallback: '計算モードの結果を読み込めませんでした' });
         } finally {
             setIsCalculating(false);
         }

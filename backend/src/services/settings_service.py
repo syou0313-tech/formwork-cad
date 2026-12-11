@@ -34,6 +34,18 @@ class SettingsService:
         return await SettingsService.get_secret(db, organization_id, SettingsService.ai_setting_keys()[0])
 
     @staticmethod
+    async def get_drawing_ai_api_key(
+        db: AsyncSession, organization_id: UUID | None,
+    ) -> str | None:
+        """Drawing operations must never charge a shared Anthropic key."""
+        key = (await SettingsService.get_ai_api_key(db, organization_id)
+               if organization_id is not None else None)
+        if settings.AI_PROVIDER == "anthropic" and not (key or "").strip():
+            from src.core.error_codes import DrawingAIKeyMissing
+            raise DrawingAIKeyMissing()
+        return key.strip() if key else None
+
+    @staticmethod
     async def get_ai_models(db: AsyncSession, organization_id: UUID) -> tuple[str | None, str | None]:
         _, pro, flash = SettingsService.ai_setting_keys()
         return (await SettingsService.get_secret(db, organization_id, pro),

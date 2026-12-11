@@ -464,6 +464,17 @@ class BatchImportService:
             result_status = "success"
             message = f"一括取込完了（全{len(page_results)}頁）"
 
+        credit_balance_failed = any(
+            error.get("code") == "E_AI_CREDIT_BALANCE"
+            for page in page_results for error in page.get("errors", [])
+            if isinstance(error, dict)
+        )
+        if credit_balance_failed:
+            from src.core.error_codes import user_message as _credit_message
+
+            credit_notice = _credit_message("E_AI_CREDIT_BALANCE")
+            message = credit_notice if ok_count == 0 else f"{message}。{credit_notice}"
+
         cost_limit = None
         if cost_pages:
             from src.services.import_resume import stopped_import
@@ -493,7 +504,10 @@ class BatchImportService:
                     _FINAL_CALC_WARNING if result_status == "partial"
                     else (all_warnings[0]["message"] if all_warnings else None)
                 ),
-                "error_code": "E_BATCH_FINAL_CALC" if calc_error else None,
+                "error_code": (
+                    "E_AI_CREDIT_BALANCE" if credit_balance_failed
+                    else "E_BATCH_FINAL_CALC" if calc_error else None
+                ),
                 # 費用の上限で止めた頁（続きから読む材料）。止めていなければ None
                 "cost_limit": cost_limit,
                 # 取込の最初に読んだ工区の図（読まなかった時は None。全文は案件の設定 work_zone_reading）

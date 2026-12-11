@@ -3,14 +3,20 @@ import { describe, it, expect } from 'vitest';
 // Integration tests create and mutate data in a running backend. They must be
 // explicitly enabled so the default unit-test command remains hermetic.
 const RUN_INTEGRATION = process.env.FORMWORK_RUN_INTEGRATION === '1';
-const API_BASE_URL = process.env.FORMWORK_TEST_API_BASE_URL ?? 'http://127.0.0.1:8800/api';
+const API_BASE_URL = process.env.FORMWORK_TEST_API_BASE_URL ?? '';
 const EMAIL = process.env.FORMWORK_TEST_EMAIL ?? '';
 const PASSWORD = process.env.FORMWORK_TEST_PASSWORD ?? '';
 
-if (RUN_INTEGRATION && (!EMAIL || !PASSWORD)) {
+if (RUN_INTEGRATION && (!API_BASE_URL || !EMAIL || !PASSWORD)) {
     throw new Error(
-        'FORMWORK_RUN_INTEGRATION=1 requires FORMWORK_TEST_EMAIL and FORMWORK_TEST_PASSWORD'
+        'Specify the isolated FORMWORK_TEST_API_BASE_URL, FORMWORK_TEST_EMAIL and FORMWORK_TEST_PASSWORD'
     );
+}
+if (RUN_INTEGRATION) {
+    const target = new URL(API_BASE_URL);
+    if (['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && ['3800', '3840', '8800'].includes(target.port)) {
+        throw new Error('数量の統合試験には専用のデータベースを持つ隔離環境を指定してください');
+    }
 }
 
 const integrationDescribe = RUN_INTEGRATION ? describe : describe.skip;
@@ -98,38 +104,18 @@ integrationDescribe('Spatial Calculation API Integration', () => {
 
     it('should start spatial calculation job (even if empty)', async () => {
         expect(projectId).toBeTruthy();
-        const response = await fetchWithCookie(`/spatial-calc/calculate/project/${projectId}`, {
-            method: 'POST'
+        const response = await fetchWithCookie(`/spatial-calc/calculate/quantities?project_id=${projectId}`, {
+            method: 'POST',
         });
-
-        if (response.status !== 202) {
-            console.error('Start Job Failed:', response.status);
-            console.error('Body:', await response.text());
-        }
         expect(response.status).toBe(202);
-        const data = await response.json();
-        expect(data.job_id).toBeTruthy();
-        const jobId = data.job_id;
+        const { task_id: taskId } = await response.json();
+        expect(taskId).toBeTruthy();
 
-        // Poll for completion
-        let status = 'running';
-        let retries = 0;
-        while (status === 'running' && retries < 20) {
-            await new Promise(r => setTimeout(r, 500));
-            const statusRes = await fetchWithCookie(`/spatial-calc/jobs/${jobId}`);
-            if (statusRes.status !== 200) {
-                console.error('Poll Failed status:', statusRes.status);
-            }
-            const statusData = await statusRes.json();
-            status = statusData.status;
-            retries++;
-        }
-
-        if (status === 'failed') {
-            console.error('Job Failed Result:', status);
-        }
-
-        // Even with 0 members, it should complete successfully (count=0)
-        expect(status).toBe('completed');
-    });
+        await expect.poll(async () => {
+            const task = await fetchWithCookie(`/spatial-calc/tasks/${taskId}`);
+            expect(task.status).toBe(200);
+            const { status } = await task.json();
+            return status;
+        }, { interval: 500, timeout: 10_000 }).toBe('COMPLETED');
+    }, 15_000);
 });

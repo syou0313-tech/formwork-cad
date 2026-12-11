@@ -36,7 +36,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "E_AI_COST_LIMIT": "AIの費用の上限（{name} {limit}米ドル・使った額と送信中の分 {used}米ドル）に達するため、読み取りを止めました。会社の管理者が上限を増やすと、もう一度読み取れます。",
     "E_AI_COST_RECORD": "AIの費用を記録できないため、AIへ送りませんでした。時間をおいて、もう一度読み取ってください。",
     "E_AI_RATE_LIMIT": "AIの利用上限に達しました。1〜2分待ってから再実行してください。",
+    "E_AI_CREDIT_BALANCE": "Anthropic APIのクレジット残高が不足しています。管理者がAPIアカウントの残高を確認してから、もう一度実行してください。",
     "E_AI_PARSE": "AIの応答を解釈できませんでした。もう一度実行してください。",
+    "E_AI_ORG_KEY_MISSING": "この案件の組織にAnthropicの専用APIキーが登録されていないか、保存したキーを読み出せません。管理画面でキーを登録し直してください。図面はAIへ送信していません。",
     "E_AI_AUTH": "AIのAPIキーが無効または期限切れです。管理画面でキーを更新してください。",
     "E_PREPROCESS": "図面ファイルを処理できませんでした（{reason}）。",
     "E_TILE_INCOMPLETE": "図面タイル（{tile_id}）の読み取りが完了しなかったため、このページ全体の取り込みを中止しました。時間をおいてページを再実行してください。",
@@ -109,8 +111,17 @@ def user_message(code: str, **params) -> str:
         return template.replace("{", "｛").replace("}", "｝")
 
 
+class DrawingAIKeyMissing(RuntimeError):
+    """The tenant key is not usable; no external request should be made."""
+
+    def __init__(self) -> None:
+        super().__init__(user_message("E_AI_ORG_KEY_MISSING"))
+
+
 def classify_exception(e: Exception) -> str:
     """例外 → エラーコード。表示用の分類であり、詳細は error 列の生文字列で追う"""
+    if isinstance(e, DrawingAIKeyMissing):
+        return "E_AI_ORG_KEY_MISSING"
     text = str(e)
     if "429" in text or "quota" in text.lower():
         return "E_AI_RATE_LIMIT"

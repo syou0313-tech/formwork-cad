@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 from shapely.geometry import box as rect
 
 from src.db.models import Floor, Member, Opening, Project
@@ -174,17 +175,10 @@ async def test_formula_b_slab_bottom_over_a_sill_wall_keeps_the_whole_bottom(asy
 FULL_OPENING = (0, .66, 7.3, 2.85)
 
 
-# 差し込む壁だけに開口がある形（b の面積）は、別の既知の誤り: 後の部材の立体を先の部材の開口を抜く前の箱で切るので
-# （calculate_net_geometries_batch）、b に a の開口の高さの空洞ができ、その両側の面 2×0.161×2.85＝0.918㎡ を数える（63.90）。
-# 照合用 3 案件には無い形（2026-11-23 第 87 回）。直すまで strict な xfail で正しい期待値を持つ
-INSERTING_WALL_OPEN_POCKET = pytest.mark.xfail(
-    strict=True, reason="後の部材の立体を先の壁の開口を抜く前の箱で切る（空洞の面 0.918㎡）・HANDOFF 第 87 回")
-
-
 @pytest.mark.parametrize("a_open,b_open,b_area,notch", [
     (False, False, 62.98, .713),
     (True, True, 20.35, .2),
-    (True, False, None, .2),
+    (True, False, 62.98, .2),
     (False, True, 20.35, .2),
 ], ids=["no-openings", "both-open", "inserting-wall-open", "notched-wall-open"])
 async def test_formula_b_insertion_notch_leaves_out_the_opening_voids(
@@ -193,17 +187,33 @@ async def test_formula_b_insertion_notch_leaves_out_the_opening_voids(
     areas, b, notches = await _insertion_walls(async_db_session, frame_project, a_open, b_open)
     assert [c["contact_area"] for c in notches] == [pytest.approx(notch)]
     assert not notches[0]["deducted"]
-    if b_area is not None:
-        assert areas[b.id] == pytest.approx(b_area, abs=.005)
+    assert areas[b.id] == pytest.approx(b_area, abs=.005)
 
 
-@INSERTING_WALL_OPEN_POCKET
-async def test_formula_b_inserting_wall_opening_leaves_the_notched_wall_whole(async_db_session, frame_project):
-    areas, b, _notches = await _insertion_walls(async_db_session, frame_project, True, False)
+@pytest.mark.parametrize("calculate", [Spatial.calculate_net_geometries_batch, Spatial.calculate_net_geometries_optimized])
+async def test_formula_b_inserting_wall_opening_leaves_the_notched_wall_whole(async_db_session, frame_project, calculate):
+    areas, b, _notches = await _insertion_walls(async_db_session, frame_project, True, False, calculate)
     assert areas[b.id] == pytest.approx(62.98, abs=.005)
+    result = await async_db_session.execute(text("""
+        SELECT ST_Volume(m.net_geometry), (r.input_values->>'remaining_volume_before_openings_m3')::float
+        FROM members m JOIN calculation_reasons r ON r.member_id=m.id
+        WHERE m.id=:member AND r.calculation_type='geometry_volume_before_openings'
+    """), {"member": b.id})
+    net, recorded = result.one()
+    expected = 7.3 * .18 * 4.21 - .161 * .18 * (3.96 - 2.85)
+    assert net == pytest.approx(expected, abs=1e-8)
+    assert recorded == pytest.approx(expected, abs=1e-8)
 
 
-async def _insertion_walls(async_db_session, frame_project, a_open, b_open):
+async def test_opening_below_project_threshold_keeps_the_full_priority_cut(async_db_session, frame_project):
+    project, _floor = frame_project
+    project.settings = {"small_opening_threshold_m2": 21}
+    _, b, _ = await _insertion_walls(async_db_session, frame_project, True, False)
+    net = await async_db_session.scalar(text("SELECT ST_Volume(net_geometry) FROM members WHERE id=:id"), {"id": b.id})
+    assert net == pytest.approx(7.3 * .18 * 4.21 - .161 * .18 * 3.96)
+
+
+async def _insertion_walls(async_db_session, frame_project, a_open, b_open, calculate=Spatial.calculate_net_geometries_batch):
     project, floor = frame_project
     b = _db_member(floor, "WAL", .18, 7.3, 4.21, 0, 0, 2.105)
     a = _db_member(floor, "WAL", 7.3, .18, 3.96, .071 - 3.65, -3.557, 1.98)
@@ -218,7 +228,7 @@ async def _insertion_walls(async_db_session, frame_project, a_open, b_open):
     await db.commit()
     await Spatial.generate_polygons_from_params(db, project.id)
     await Spatial.generate_solids(db, project.id)
-    await Spatial.calculate_net_geometries_batch(db, project.id)
+    await calculate(db, project.id)
     areas, breakdown = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
     notches = [c for c in breakdown[str(b.id)]["contacts"] if c.get("deduction_rule") == "mlit_insertion_notch"]
     return areas, b, notches

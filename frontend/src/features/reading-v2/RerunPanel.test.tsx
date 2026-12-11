@@ -29,7 +29,9 @@ const finished = {
         管理者宛ての問い: { 前: 1, 後: 2 },
     },
 };
-const refused = (status: number, detail: unknown) => Object.assign(new Error('refused'), { response: { status, data: { detail } } });
+const refused = (status: number, message: string, details: unknown) => ({
+    response: { status, data: { error: { code: 'READING_RERUN_REFUSED', message, details } } },
+});
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -107,8 +109,7 @@ describe('保存した答えで流し直す', () => {
 
     it('始められない時は理由と直せなかった答えを示し、状態を変えない', async () => {
         api.getRerun.mockResolvedValue({ 状態: '未実行' });
-        api.startRerun.mockRejectedValue(refused(422, {
-            理由: '流し直せる答えがありません',
+        api.startRerun.mockRejectedValue(refused(422, '流し直せる答えがありません', {
             直せなかった答え: [{ 番号: 'Q-S0-p1-scale-aa', 理由: '縮尺の分母を正の整数で入力してください' }],
         }));
         render(<RerunPanel projectId={projectId} onDone={vi.fn()} />);
@@ -117,6 +118,16 @@ describe('保存した答えで流し直す', () => {
         expect(alert).toHaveTextContent('流し直せる答えがありません');
         expect(alert).toHaveTextContent('Q-S0-p1-scale-aa — 縮尺の分母を正の整数で入力してください');
         expect(screen.queryByText(/流し直し中です/)).toBeNull();
+    });
+
+    it('別の画面で既に実行中なら、拒否応答の状態を使って完了まで追跡する', async () => {
+        const onDone = vi.fn();
+        api.getRerun.mockResolvedValueOnce({ 状態: '未実行' }).mockResolvedValue(finished);
+        api.startRerun.mockRejectedValue(refused(409, 'この案件は流し直し中です', { 流し直し: running }));
+        render(<RerunPanel projectId={projectId} onDone={onDone} pollMs={10} />);
+        await userEvent.click(screen.getByRole('button', { name: '答えで流し直す' }));
+        expect(await screen.findByRole('status', { name: '流し直しの結果' })).toBeVisible();
+        expect(onDone).toHaveBeenCalledTimes(1);
     });
 
     it('画面全体では、流し直し中に開くと状態を読み直し、終わると表示用のまとめを読み直して新しい版を出す', async () => {

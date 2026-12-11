@@ -129,6 +129,7 @@ export interface CalculationResult {
     by_floor: Record<string, { formwork: number; concrete: number }>;
     by_type: Record<string, { formwork: number; concrete: number }>;
     details: CalculationDetail[];
+    modeComparison?: { netArea: number; difference: number };
     diff?: {
         formwork_area: number;
         concrete_volume: number;
