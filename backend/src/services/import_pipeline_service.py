@@ -1290,9 +1290,13 @@ class ImportPipelineService:
         stopped = spend.page_failure() if spend is not None else None
         if stopped is not None:
             extraction_result = {**extraction_result, **stopped}
+        # JWW を補って読んだことは、取込の終わり方（失敗・却下・成功）に関係なく人へ届ける（2026-12-12 点検）
+        jww_adjusted = _jww_read_adjusted_warning(preprocess_meta)
+        jww_adjusted_warnings = [jww_adjusted] if jww_adjusted else []
         if not extraction_result.get("success"):
             failure = {
                 "status": "FAILED",
+                "warnings": list(jww_adjusted_warnings),
                 "step": extraction_result.get("step") or "AI_VISION",
                 "error": extraction_result.get("error"),
                 "error_code": extraction_result.get("error_code"),
@@ -1375,7 +1379,7 @@ class ImportPipelineService:
                 "error": first.message,
                 "error_code": first.code,
                 "errors": [f.as_dict() for f in gate.findings],
-                "warnings": tile_warnings,
+                "warnings": [*tile_warnings, *jww_adjusted_warnings],
                 "data_committed": False,
                 "calculation_completed": False,
                 "members_created": 0,
@@ -1434,9 +1438,7 @@ class ImportPipelineService:
                 "detail": {"conflicts": grid_label_conflicts},
             })
 
-        jww_adjusted = _jww_read_adjusted_warning(preprocess_meta)
-        if jww_adjusted:
-            warnings.append(jww_adjusted)
+        warnings.extend(jww_adjusted_warnings)
 
         # 1b. 符号表（断面リスト読み取り結果）で寸法を引当てる（2段階読み取りの第2段）。
         # 伏図には符号のみで断面寸法が載らないのが実図面の標準のため、

@@ -500,3 +500,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-12-11T01:36:22	jww-arc-estimate-layer-decode-full	(working)	dirty	0	2160.2	10013 passed, 1 skipped（formwork-cad-local の backend イメージ・外部と通信しない使い捨て PostGIS/Redis・作業ツリーの写し）
 2026-12-11T03:41:26	jww-block-time-ellipse-limit-full	(working)	dirty	0	2224.4	10034 passed, 1 skipped（formwork-cad-local の backend イメージ・外部と通信しない使い捨て PostGIS/Redis・作業ツリーの写し）
 2026-12-11T07:46:25	jww-review-fixes-full	(working)	dirty	0	2073.2	10055 passed, 1 skipped（点検の指摘の直しの後・使い捨て PostGIS/Redis・作業ツリーの写し）
+2026-12-12T18:45:58	jww-second-review-fixes-full	(working)	dirty	0	2072.1	10059 passed, 1 skipped（2回目の点検の直しの後・使い捨て PostGIS/Redis・作業ツリーの写し）

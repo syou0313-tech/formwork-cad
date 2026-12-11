@@ -725,7 +725,8 @@ def test_failing_reread_of_the_corrected_bytes_restores_the_original():
     seen: list[bytes] = []
 
     def reader(path):
-        seen.append(open(path, "rb").read())
+        with open(path, "rb") as handle:
+            seen.append(handle.read())
         if len(seen) == 2:
             raise ValueError("broken")
         return FakeDrawing(jww_document=_doc(unresolved=True, defs=0))
