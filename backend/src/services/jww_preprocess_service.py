@@ -208,6 +208,9 @@ def _tolerable_layer_name_decode_fields(audit: dict[str, Any]) -> list[str] | No
     return fields
 
 
+_ARC_START_ANGLE_LIMIT = 1_000.0
+
+
 def _arc_expansion_upper_bound(entity: dict[str, Any]) -> int:
     """円弧1つが ezjww 0.2.12 で何本の線になるかの上限を、円弧の角度から出す。
 
@@ -227,10 +230,24 @@ def _arc_expansion_upper_bound(entity: dict[str, Any]) -> int:
         return hard_max
     if not math.isfinite(angle):
         return hard_max
+    # 始まりの角度が桁外れに大きいと、ezjww の中で start+角度 が start に丸められ全周扱いになる。
+    # 実図面の値は ±2π の内側なので、その外は細工・破損として最大に倒す（2026-12-11 点検）
+    try:
+        start = float(entity.get("start_angle"))
+    except (TypeError, ValueError):
+        return hard_max
+    if not math.isfinite(start) or abs(start) > _ARC_START_ANGLE_LIMIT:
+        return hard_max
     if not true_arc and entity.get("is_full_circle"):
         return full_max
-    if angle < 1e-6 or angle >= 2 * math.pi - 1e-6:
+    if angle < 1e-6:
         return full_max
+    if angle >= 2 * math.pi - 1e-6:
+        # 真円弧は ezjww が度で正規化するので全周が上限。楕円弧は角度のまま分けるので、
+        # 全周を超える角度は 256 まで増える（2026-12-11 点検）
+        if true_arc:
+            return full_max
+        return min(max(math.ceil(angle / (2 * math.pi) * 128) + 1, full_max), hard_max)
     per_turn, minimum = (96, 8) if true_arc else (128, 12)
     return min(max(math.ceil(angle / (2 * math.pi) * per_turn) + 1, minimum), hard_max)
 
@@ -342,10 +359,15 @@ class JwwPreprocessService:
                 if count:
                     with open(path, "wb") as rewritten:
                         rewritten.write(fixed)
-                    candidate = JwwPreprocessService._read_path(path)
-                    defs = _document_of(candidate).get("block_defs")
+                    try:
+                        candidate = JwwPreprocessService._read_path(path)
+                    except ValueError:
+                        # 直した版を読めない時も、元の中身で読み直して元の理由で止める（2026-12-11 点検）
+                        candidate = None
+                    defs = _document_of(candidate).get("block_defs") if candidate is not None else None
                     if (
-                        not _has_unresolved_blocks(candidate)
+                        candidate is not None
+                        and not _has_unresolved_blocks(candidate)
                         and isinstance(defs, list) and len(defs) == count
                         and _diagnostic_codes(candidate) <= _diagnostic_codes(drawing)
                     ):

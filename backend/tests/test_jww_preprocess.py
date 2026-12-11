@@ -497,7 +497,7 @@ import struct as _struct
 from src.services.jww_preprocess_service import _normalize_block_definition_times
 
 
-def _block_def_bytes(number: int, name: bytes, *, when: int = 1715304088,
+def _block_def_bytes(number: int, name: bytes, *, when: int = 1600000000,
                      referenced: int = 0, high: int = 0) -> bytes:
     return (
         _struct.pack("<II", number, referenced)
@@ -506,7 +506,7 @@ def _block_def_bytes(number: int, name: bytes, *, when: int = 1715304088,
     )
 
 
-def _legacy_block_def_bytes(number: int, name: bytes, *, when: int = 1715304088) -> bytes:
+def _legacy_block_def_bytes(number: int, name: bytes, *, when: int = 1600000000) -> bytes:
     return (
         _struct.pack("<II", number, 0) + _struct.pack("<I", when)
         + bytes([len(name)]) + name + b"\x01\x00\x00\x00"
@@ -515,13 +515,13 @@ def _legacy_block_def_bytes(number: int, name: bytes, *, when: int = 1715304088)
 
 def test_marked_block_times_are_rewritten_to_four_bytes():
     head = JWW_MAGIC + b"header-bytes"
-    data = head + _block_def_bytes(1, b"_Origin2") + _block_def_bytes(2, b"EDRAS2-G04", when=1426758257)
+    data = head + _block_def_bytes(1, b"BLK-A") + _block_def_bytes(2, b"BLK-B", when=1500000000)
 
     fixed, count = _normalize_block_definition_times(data)
 
     assert count == 2
-    assert fixed == head + _legacy_block_def_bytes(1, b"_Origin2") + _legacy_block_def_bytes(
-        2, b"EDRAS2-G04", when=1426758257,
+    assert fixed == head + _legacy_block_def_bytes(1, b"BLK-A") + _legacy_block_def_bytes(
+        2, b"BLK-B", when=1500000000,
     )
 
 
@@ -542,7 +542,7 @@ def test_marker_like_bytes_that_are_not_block_times_are_left_alone(block):
 
 
 def test_marker_without_room_for_a_name_is_left_alone():
-    data = JWW_MAGIC + _struct.pack("<II", 1, 0) + b"\x0a\x00\x00\x80" + _struct.pack("<I", 1715304088)
+    data = JWW_MAGIC + _struct.pack("<II", 1, 0) + b"\x0a\x00\x00\x80" + _struct.pack("<I", 1600000000)
 
     assert _normalize_block_definition_times(data) == (data, 0)
 
@@ -693,3 +693,45 @@ def test_drawing_with_an_ellipse_is_rendered():
 
     assert meta["entity_types"]["ELLIPSE"] == 1
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+# ---------------------------------------------------------------------------
+# 点検の指摘（2026-12-11 夕）
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("angle", [2 * _math.pi, 3 * _math.pi, 4 * _math.pi, 5 * _math.pi])
+def test_ellipse_arc_over_a_full_turn_is_not_underestimated(angle):
+    from src.services.jww_preprocess_service import _arc_expansion_upper_bound
+    expected = min(max(_math.ceil(angle / (2 * _math.pi) * 128), 12), 256)
+
+    bound = _arc_expansion_upper_bound(
+        {"type": "ARC", "flatness": 0.5, "arc_angle": angle, "start_angle": 0.0})
+
+    assert bound >= expected
+
+
+@pytest.mark.parametrize("start", [1e16, -1e16, float("inf"), float("nan"), None, "x"])
+@pytest.mark.parametrize("flatness, hard_max", [(1.0, 96), (0.5, 256)])
+def test_arc_with_an_unusable_start_angle_uses_the_largest_bound(start, flatness, hard_max):
+    from src.services.jww_preprocess_service import _arc_expansion_upper_bound
+
+    bound = _arc_expansion_upper_bound(
+        {"type": "ARC", "flatness": flatness, "arc_angle": 0.1, "start_angle": start})
+
+    assert bound == hard_max
+
+
+def test_failing_reread_of_the_corrected_bytes_restores_the_original():
+    data = JWW_MAGIC + _struct.pack("<I", 0) + _block_def_bytes(1, b"BLK-A")
+    seen: list[bytes] = []
+
+    def reader(path):
+        seen.append(open(path, "rb").read())
+        if len(seen) == 2:
+            raise ValueError("broken")
+        return FakeDrawing(jww_document=_doc(unresolved=True, defs=0))
+
+    with patch("src.services.jww_preprocess_service._read_jww", side_effect=reader):
+        with pytest.raises(ValueError, match="ブロック参照を解決できません"):
+            JwwPreprocessService.render_png(data, long_side=512)
+
+    assert len(seen) == 3 and seen[2] == data and seen[1] != data
