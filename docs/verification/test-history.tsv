@@ -497,3 +497,4 @@ finished_at_utc	label	commit	worktree	exit	seconds	summary
 2026-12-07T09:40:00	local-loop-84647432-full	84647432	clean	0	3152	9573 passed, 2 skipped, 16 xfailed（formwork-local の backend イメージ・docs 込み）／画面 1578 passed・5 skipped・tsc 0・lint error 0
 2026-12-11T16:49:31	cad-acceptance-full-312a7124	312a7124	clean	0	2122.3	9685 passed, 1 skipped（formwork-cad-local の backend イメージ・外部と通信しない使い捨て PostGIS/Redis・git archive の写し）
 2026-12-11T00:33:36	cad-acceptance-e2e-isolated	5fd354bd	clean	0	44.8	7 passed（CI の Chromium 6ファイル・空の試験環境 3850番・DEBUG=true）
+2026-12-11T01:36:22	jww-arc-estimate-layer-decode-full	(working)	dirty	0	2160.2	10013 passed, 1 skipped（formwork-cad-local の backend イメージ・外部と通信しない使い捨て PostGIS/Redis・作業ツリーの写し）

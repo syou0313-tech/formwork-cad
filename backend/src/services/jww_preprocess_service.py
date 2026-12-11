@@ -12,6 +12,7 @@ import io
 import logging
 import math
 import os
+import re
 import tempfile
 from collections import Counter
 from contextlib import contextmanager
@@ -122,12 +123,59 @@ def _block_number(value: Any, *, field: str) -> int:
     return value
 
 
+_LAYER_NAME_FIELD = re.compile(r"header\.layer_groups\[\d+\](\.layers\[\d+\])?\.name")
+
+
+def _tolerable_layer_name_decode_fields(audit: dict[str, Any]) -> list[str] | None:
+    """解析の警告が「画層・画層グループの名前の文字化け」だけなら、その箇所を返す。
+
+    実図面3件が、画層の名前1か所の1文字を CP932 で読めないだけで取込ごと止まった
+    （2026-12-11）。画層の名前は描画にも部材の読取にも使わず、図形は欠けていない。
+    図形の文字・ブロックの名前の文字化けや、ほかの種類の警告が混じる時は None
+    （今までどおり止める）。
+    """
+    if not audit.get("has_issues"):
+        return None
+    if list(audit.get("issue_codes") or []) != ["CP932_DECODE_REPLACED"]:
+        return None
+    fields = [str(v) for v in audit.get("decode_affected_fields") or []]
+    if not fields or not all(_LAYER_NAME_FIELD.fullmatch(f) for f in fields):
+        return None
+    return fields
+
+
+def _arc_expansion_upper_bound(entity: dict[str, Any]) -> int:
+    """円弧1つが ezjww 0.2.12 で何本の線になるかの上限を、円弧の角度から出す。
+
+    ezjww（crates/ezjww-core/src/dxf.rs）は、真円弧を ceil(角度/360°×96) 本（8〜192）、
+    楕円弧を ceil(角度/2π×128) 本（12〜256）の線に分ける。全周の楕円は128本。
+    角度に関係なく最大（96・256）と数えていた時は、ブロックの無い実図面（円弧 約1.9万個）
+    が見積もり180万件超で止まった（実際の展開は51.7万件・2026-12-11）。
+    丸めの揺れに1本の余裕を足す。角度がごく小さい時は、正規化で全周に回り込み得るので最大を使う。
+    角度を読めない時も最大に倒す。
+    """
+    true_arc = entity.get("flatness") == 1.0
+    full_max = 96 if true_arc else 128
+    hard_max = 96 if true_arc else 256
+    try:
+        angle = abs(float(entity.get("arc_angle")))
+    except (TypeError, ValueError):
+        return hard_max
+    if not math.isfinite(angle):
+        return hard_max
+    if not true_arc and entity.get("is_full_circle"):
+        return full_max
+    if angle < 1e-6 or angle >= 2 * math.pi - 1e-6:
+        return full_max
+    per_turn, minimum = (96, 8) if true_arc else (128, 12)
+    return min(max(math.ceil(angle / (2 * math.pi) * per_turn) + 1, minimum), hard_max)
+
+
 def _primitive_expansion_upper_bound(entity: dict[str, Any]) -> int:
     """ezjww 0.2.12 が1原始要素から作るDXF要素数の安全側上限。"""
     kind = str(entity.get("type") or "").upper()
     if kind == "ARC":
-        # 真円弧は角度正規化後に最大96線。楕円弧は最大256線へ分割される。
-        return 96 if entity.get("flatness") == 1.0 else 256
+        return _arc_expansion_upper_bound(entity)
     if kind == "CIRCLE":
         # 真円は1要素のまま。楕円は最大128線だが、将来差分にも安全な256で拘束する。
         return 1 if entity.get("flatness") == 1.0 else 256
@@ -371,7 +419,8 @@ class JwwPreprocessService:
         except Exception as exc:
             raise ValueError("JWWの図形要素を展開できませんでした") from exc
 
-        if audit.get("has_issues"):
+        tolerated_decode_fields = _tolerable_layer_name_decode_fields(audit)
+        if audit.get("has_issues") and tolerated_decode_fields is None:
             issue_codes = ", ".join(str(v) for v in audit.get("issue_codes") or [])
             detail = (audit.get("warnings") or ["解析警告あり"])[0]
             raise ValueError(
@@ -414,6 +463,8 @@ class JwwPreprocessService:
             "entity_count": len(entities),
             "entity_types": dict(sorted(type_counts.items())),
             "audit_issue_codes": list(audit.get("issue_codes") or []),
+            # 画層の名前だけの文字化けは止めずに通し、化けた箇所をここに残す（黙って捨てない）
+            "tolerated_decode_fields": tolerated_decode_fields or [],
             "bbox": normalized_bounds,
             **preflight,
         }
