@@ -110,6 +110,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
 
     /** 今ある画面へ移る（一覧は閉じる。戻る時は「その他」から開き直す） */
     const go = (row: QuestionRow) => {
+        if (row.target === 'reading_review') return close();
         if (row.target === 'work_zone') setWorkZoneOpen(true);
         else if (row.target === 'calculation_settings') setCalculationSettingsOpen(true);
         else if (row.target === 'watch') setWatchOpen(true);
@@ -254,6 +255,7 @@ function QuestionItem({ row, projectId, onGo, canCalculate }: {
 }) {
     const amount = amountText(row);
     const direct = isDirect(row.target) && (row.target !== 'calculate' || canCalculate);
+    const reviewFloor = row.source === 'scope' && row.key === 'MISSING_REQUIRED_DIMENSIONS' ? row.target_key : null;
     return (
         <li className="flex items-start gap-3 rounded border border-gray-800 px-3 py-2" data-testid={`question-${row.id}`}>
             <span className={`mt-0.5 shrink-0 rounded border px-1.5 text-[12px] ${STATE_CLASS[row.state]}`}>
@@ -263,7 +265,7 @@ function QuestionItem({ row, projectId, onGo, canCalculate }: {
                 <p className="font-medium">
                     {row.member_title && <span className="mr-1 text-gray-400">［{row.member_title}］</span>}
                     {row.title}
-                    {row.count != null && <span className="ml-1 text-gray-400">（{row.count}）</span>}
+                    {row.count != null && <span className="ml-1 text-gray-400">（{row.count}{reviewFloor && '部材'}）</span>}
                     {amount && <span className="ml-2 text-amber-200">{amount}</span>}
                 </p>
                 {row.detail && <p className="mt-0.5 leading-relaxed text-gray-300">{row.detail}</p>}
@@ -275,9 +277,11 @@ function QuestionItem({ row, projectId, onGo, canCalculate }: {
             </div>
             <div className="w-56 shrink-0 text-right">
                 {row.target === 'reading_review' ? (
-                    <Link href={`/projects/${projectId}/review`}
+                    <Link href={`/projects/${projectId}/review${reviewFloor ? `?floor=${encodeURIComponent(reviewFloor)}` : ''}`}
+                        prefetch={false} onNavigate={() => onGo(row)}
+                        aria-label={reviewFloor ? `${row.title}を読取確認で開く` : undefined}
                         className="inline-block rounded border border-emerald-700 px-2 py-1 text-emerald-200 hover:bg-emerald-900/50">
-                        {OPEN_LABELS.reading_review}
+                        {reviewFloor ? 'この階の読取確認へ' : OPEN_LABELS.reading_review}
                     </Link>
                 ) : direct && row.target ? (
                     <button type="button" onClick={() => onGo(row)}

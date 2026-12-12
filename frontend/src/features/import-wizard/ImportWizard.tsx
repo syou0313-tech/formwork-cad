@@ -41,6 +41,8 @@ import {
 } from './pagePlan';
 import { clearPageEdits, loadPageEdits, readingDollars, readingMinutes, savePageEdits } from './importDraft';
 import { DrawingReadingPlanPanel } from './DrawingReadingPlanPanel';
+import { isStoredJww, useJwwRegions } from './JwwRegionEditor';
+import { ScheduleReviewPanel } from '@/components/ScheduleReviewPanel';
 
 // 頁判定の待ち方。通常は数十秒で終わる
 const CLASSIFY_POLL_INTERVAL_MS = 2000;
@@ -175,7 +177,7 @@ export const ImportWizard: React.FC<{
 
     // ---- 図面一覧（Step1） ----
     type DrawingRow = {
-        id: string; filename: string; page_count: number; size_bytes: number;
+        id: string; filename: string; page_count: number; size_bytes: number; mime?: string;
         /** 頁の判定の結果（済んでいなければ null） */
         page_roles?: unknown[] | null;
     };
@@ -186,6 +188,8 @@ export const ImportWizard: React.FC<{
     const [scheduleTotal, setScheduleTotal] = useState<number | null>(null);
     const selectedDrawing = drawings.find(d => d.id === state.drawingId) ?? null;
     const selectedRoles = selectedDrawing?.page_roles ?? null;
+    const jww = useJwwRegions(currentProject?.id, selectedDrawing && isStoredJww(selectedDrawing)
+        ? selectedDrawing.id : null);
 
     // 開いた時に 1 回だけ: 続きから始める図面（指定が無ければ、1 件だけの図面）を選んでおく
     const opened = useRef(false);
@@ -195,7 +199,7 @@ export const ImportWizard: React.FC<{
         const target = rows.find(d => d.id === initialDrawingId) ?? (rows.length === 1 ? rows[0] : null);
         if (!target) return;
         dispatch({ type: 'SET_DRAWING', drawingId: target.id });
-        if (target.id === initialDrawingId && target.page_roles) showSavedRoles(target);
+        if (target.id === initialDrawingId && target.page_roles && !isStoredJww(target)) showSavedRoles(target);
     };
 
     // 開いた時の一覧の答えが、保管の後の一覧より遅れて届くことがある。最後に頼んだ答えだけを使う
@@ -290,6 +294,7 @@ export const ImportWizard: React.FC<{
     useEffect(() => { latestDrawingId.current = state.drawingId; }, [state.drawingId]);
 
     const startClassify = async () => {
+        if (jww.editing || jww.selection) return;
         if (!currentProject) {
             toast.error('プロジェクトが選択されていません');
             return;
@@ -371,6 +376,17 @@ export const ImportWizard: React.FC<{
         dispatch({ type: 'GO', step: 2 });
     };
 
+    const chooseRegionRole = (role: 'FLOOR_PLAN' | 'SCHEDULE') => {
+        if (!selectedDrawing || !jww.selection || jww.editing) return;
+        // 全図での判定結果や以前の階を、今回の範囲に引き継がない。
+        dispatch({ type: 'SET_PAGES', pages: [{
+            page: 1, role, aiRole: null, aiSource: null, title: null, floorLabel: null,
+            floorLabels: [], floorElevation: null, floorElevationNote: null, confidence: null,
+            floorId: currentFloorId ?? null, scheduleFloorId: null, aiOk: true, aiError: null, touched: true,
+        }] });
+        dispatch({ type: 'GO', step: 2 });
+    };
+
     const applyRoles = (drawing: DrawingRow, aiPages: any[] | null) => {
         const count = drawing.page_count;
         const edits = loadPageEdits(drawing.id, latestFloors.current);
@@ -416,8 +432,8 @@ export const ImportWizard: React.FC<{
 
     // 人の直しを控える（窓を閉じても、続きを開いた時に戻せるように）
     useEffect(() => {
-        if (state.drawingId) savePageEdits(state.drawingId, state.pages);
-    }, [state.drawingId, state.pages]);
+        if (state.drawingId && !jww.selection) savePageEdits(state.drawingId, state.pages);
+    }, [state.drawingId, state.pages, jww.selection]);
 
     // ---- 実行（Step2 → Step3） ----
     const plan = useMemo(() => ({
@@ -531,7 +547,7 @@ export const ImportWizard: React.FC<{
     };
 
     const handleRun = async () => {
-        if (importInProgress || creatingFloors) return;
+        if (importInProgress || creatingFloors || jww.editing || blockedReason) return;
         if (!currentProject || (!currentFloorId && floorTargets.length === 0)) {
             toast.error('プロジェクトまたは取込先の階が選択されていません');
             return;
@@ -550,6 +566,7 @@ export const ImportWizard: React.FC<{
             const entries = [...plan.schedules, ...plan.columnKeys, ...plan.plans, ...plan.figures].map(p => ({
                 page: p.page,
                 role: p.role as BatchPageRole,
+                ...(jww.selection ? { jww_selection: jww.selection } : {}),
                 // 符号表頁も階を送る（段階2-3）。実図面の柱リストは同一符号C1が
                 // 階ごとに違う断面を持つため、その階の断面として保存する。
                 // 未選択（null）は「共通」＝階の断面が無いときのフォールバック。柱の符号の図は階を持たない
@@ -569,7 +586,7 @@ export const ImportWizard: React.FC<{
                 taskId: res.task_id, projectId: currentProject.id,
                 floorId: defaultFloorId, toastId,
             });
-            clearPageEdits(state.drawingId);
+            if (!jww.selection) clearPageEdits(state.drawingId);
             dispatch({ type: 'GO', step: 3 });
         } catch (e: any) {
             notifyApiError(e, { id: toastId });
@@ -591,6 +608,7 @@ export const ImportWizard: React.FC<{
         plan.plans.length, plan.schedules.length, plan.columnKeys.length, plan.figures.length);
     // 押せない理由は 1 つだけ、直す順に出す
     const blockedReason = classifying ? '頁の判定が終わると押せます'
+        : jww.selection && (plan.columnKeys.length || plan.figures.length) ? '範囲指定は伏図と断面リストで使えます'
         : creatingFloors ? '階を作っています'
         : undecided.length > 0 ? `階が決まっていない伏図の頁があります（p${undecided.join(', p')}）`
         : floorsWithoutHeight.length > 0 ? `高さが入っていない階があります（${floorsWithoutHeight.join('・')}）。図面で確かめて m で入力してください`
@@ -695,7 +713,7 @@ export const ImportWizard: React.FC<{
                             </span>
                             {scheduleTotal === 0 && (
                                 <div className="text-gray-400 mt-1">
-                                    断面リストの頁があれば先に読み取ります。無い図面は、伏図だけで読み取れます
+                                    伏図だけでも始められます。断面リストを後から追加したら、寸法を照合してください。
                                 </div>
                             )}
                         </div>
@@ -704,16 +722,16 @@ export const ImportWizard: React.FC<{
                     {/* メイン領域 */}
                     <div className="flex-1 min-w-0 p-4 overflow-y-auto">
                         {visibleStep === 1 && (
-                            <div className="min-h-full flex flex-col items-center justify-center gap-4 text-center">
+                            <div className={`min-h-full flex flex-col items-center gap-4 text-center ${jww.editing ? 'justify-start' : 'justify-center'}`}>
                                 <AiStatusNotice state={aiStatus} />
-                                <div className="text-4xl">🗂️</div>
-                                <div className="text-sm text-gray-300">
+                                {!jww.editor && <div className="text-sm text-gray-300">
                                     左の一覧から図面を選ぶか、新しいファイルを選択・ドロップしてください。<br />
                                     <span className="text-gray-500 text-xs">
                                         JWW・PDF・画像は保管後に頁を判定します。DXFは現在選択中の階へ直接取り込みます。
                                         JWWは原本のままAI読取できます。DWGはDXFまたはPDFへ書き出してください。
                                     </span>
-                                </div>
+                                </div>}
+                                {classifying && jww.editor ? <p role="status">頁の判定後に範囲を選べます。</p> : jww.editor}
                                 {selectedDrawing && /\.pdf$/i.test(selectedDrawing.filename) && (
                                     <DrawingReadingPlanPanel key={selectedDrawing.id} projectId={currentProject.id} drawingId={selectedDrawing.id} />
                                 )}
@@ -725,7 +743,14 @@ export const ImportWizard: React.FC<{
                                         新しい読み取りを試す
                                     </button>
                                 )}
-                                {selectedDrawing && selectedRoles ? (
+                                {jww.editing ? null : jww.selection ? (
+                                    <div className="flex flex-wrap justify-center gap-2">
+                                        <button type="button" className="rounded bg-indigo-600 px-4 py-2 text-sm font-semibold hover:bg-indigo-500"
+                                            onClick={() => chooseRegionRole('FLOOR_PLAN')}>伏図として階を選ぶ</button>
+                                        <button type="button" className="rounded border border-indigo-400 px-4 py-2 text-sm font-semibold hover:bg-indigo-900"
+                                            onClick={() => chooseRegionRole('SCHEDULE')}>断面リストとして確認へ</button>
+                                    </div>
+                                ) : selectedDrawing && selectedRoles ? (
                                     <div className="flex items-center gap-4">
                                         <button
                                             onClick={() => showSavedRoles(selectedDrawing)}
@@ -741,12 +766,15 @@ export const ImportWizard: React.FC<{
                                     </div>
                                 ) : (
                                     <button
-                                        disabled={!selectedDrawing || uploading || aiStatus.blocked}
+                                        disabled={!selectedDrawing || uploading || classifying || aiStatus.blocked}
                                         onClick={startClassify}
                                         className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
                                         選択した図面の頁を判定する →
                                     </button>
                                 )}
+                                {!jww.editing && <div className="w-full text-left">
+                                    <ScheduleReviewPanel key={currentProject.id} projectId={currentProject.id} disabled={importInProgress} />
+                                </div>}
                             </div>
                         )}
 
@@ -822,14 +850,17 @@ export const ImportWizard: React.FC<{
                                         )}
                                     </div>
                                 )}
-                                <div className="grid grid-cols-3 xl:grid-cols-4 gap-3">
+                                {jww.selection && <p className="text-sm text-amber-200">
+                                    指定した{jww.selection.regions.length}か所だけを読み取ります。工区図の自動読取は行いません。
+                                </p>}
+                                <div className={jww.selection ? 'max-w-2xl' : 'grid grid-cols-3 xl:grid-cols-4 gap-3'}>
                                     {visiblePages.map(p => (
                                         <div key={p.page}
                                             className={`rounded border p-2 space-y-1.5
                                                 ${!p.aiOk ? 'border-red-500' : p.role === 'SKIP' ? 'border-gray-700 opacity-60' : 'border-gray-600'}`}>
                                             {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img
-                                                src={drawingsApi.thumbnailUrl(currentProject.id, state.drawingId!, p.page)}
+                                                src={jww.image ?? drawingsApi.thumbnailUrl(currentProject.id, state.drawingId!, p.page)}
                                                 alt={`${p.page}頁`}
                                                 loading="lazy"
                                                 className="w-full border border-gray-700 rounded bg-white"
@@ -871,9 +902,11 @@ export const ImportWizard: React.FC<{
                                                 className="w-full px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded">
                                                 <option value="FLOOR_PLAN">{ROLE_LABEL.FLOOR_PLAN}</option>
                                                 <option value="SCHEDULE">{ROLE_LABEL.SCHEDULE}</option>
-                                                <option value="COLUMN_KEY">{ROLE_LABEL.COLUMN_KEY}</option>
-                                                <option value="SECTION">{ROLE_LABEL.SECTION}</option>
-                                                <option value="DETAIL">{ROLE_LABEL.DETAIL}</option>
+                                                {!jww.selection && <>
+                                                    <option value="COLUMN_KEY">{ROLE_LABEL.COLUMN_KEY}</option>
+                                                    <option value="SECTION">{ROLE_LABEL.SECTION}</option>
+                                                    <option value="DETAIL">{ROLE_LABEL.DETAIL}</option>
+                                                </>}
                                                 <option value="SKIP">{ROLE_LABEL.SKIP}</option>
                                             </select>
                                             {p.role === 'FLOOR_PLAN' && (
@@ -1001,7 +1034,7 @@ export const ImportWizard: React.FC<{
                                             ))}
                                         {plan.plans.length > 0 && plan.schedules.length === 0 && scheduleTotal === 0 && (
                                             <dd className="mt-1 text-xs text-gray-400">
-                                                断面リスト（符号表）は無いので、寸法は伏図に書かれた値だけで読みます
+                                                伏図の寸法を候補にします。断面リストを後から登録すると照合できます。
                                             </dd>
                                         )}
                                     </div>
@@ -1023,17 +1056,18 @@ export const ImportWizard: React.FC<{
 
                                 {hasMembers && plan.plans.length > 0 && (
                                     <fieldset className="rounded border border-gray-700 p-2 space-y-1.5">
-                                        <legend className="px-1 text-xs text-gray-400">今ある部材の扱い（階ごと）</legend>
+                                        <legend className="px-1 text-xs text-gray-400">今ある部材の扱い（図面・階・頁・範囲ごと）</legend>
+                                        <p className="text-xs text-gray-300">別の図や手修正・確認・ロック済みの部材は保持。同じ図を再読すると、どちらの方法でも直前の状態を保存し、未確認の候補を更新します。</p>
                                         <label className="flex items-start gap-2 cursor-pointer">
                                             <input type="radio" className="mt-1" checked={state.mode === 'replace'}
                                                 onChange={() => dispatch({ type: 'SET_MODE', mode: 'replace' })} />
                                             <span>置き換え <span className="block text-xs text-gray-400">
-                                                未確定の部材を入れ替え。確定・ロック済みは残す。直前の状態は自動保存</span></span>
+                                                初めて読む図でも直前の状態を保存</span></span>
                                         </label>
                                         <label className="flex items-start gap-2 cursor-pointer">
                                             <input type="radio" className="mt-1" checked={state.mode === 'append'}
                                                 onChange={() => dispatch({ type: 'SET_MODE', mode: 'append' })} />
-                                            <span>追記 <span className="block text-xs text-gray-400">今ある部材を残したまま追加</span></span>
+                                            <span>追記 <span className="block text-xs text-gray-400">新しい図は追加。再読時だけ自動保存</span></span>
                                         </label>
                                     </fieldset>
                                 )}
@@ -1085,8 +1119,8 @@ export const ImportWizard: React.FC<{
                                 <div className="flex items-center justify-between">
                                     <button onClick={() => dispatch({ type: 'GO', step: 1 })}
                                         className="px-2 py-1 rounded border border-gray-600 text-xs text-gray-300 hover:bg-gray-800">← 図面を選び直す</button>
-                                    <button disabled={classifying || aiStatus.blocked} onClick={startClassify}
-                                        className="px-2 py-1 rounded border border-gray-600 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-40">頁をもう一度判定する</button>
+                                    {!jww.selection && <button disabled={classifying || aiStatus.blocked} onClick={startClassify}
+                                        className="px-2 py-1 rounded border border-gray-600 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-40">頁をもう一度判定する</button>}
                                 </div>
                             </div>
                         </aside>

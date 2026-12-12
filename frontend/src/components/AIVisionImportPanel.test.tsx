@@ -11,8 +11,11 @@ const mocks = vi.hoisted(() => ({
     fetchProject: vi.fn(),
     onClose: vi.fn(),
     drawingsList: vi.fn(),
+    jwwPreview: vi.fn(),
     drawingsUpload: vi.fn(),
     schedulesList: vi.fn(),
+    review: vi.fn(),
+    updateSchedule: vi.fn(),
     toastLoading: vi.fn(() => 'toast-id'),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
@@ -38,10 +41,13 @@ vi.mock('@/services/api', () => ({
     },
     drawingsApi: {
         list: mocks.drawingsList,
+        jwwPreview: mocks.jwwPreview,
         upload: mocks.drawingsUpload,
     },
     schedulesApi: {
         list: mocks.schedulesList,
+        review: mocks.review,
+        update: mocks.updateSchedule,
         importSchedule: vi.fn(),
         bulkCreateManual: vi.fn(),
         remove: vi.fn(),
@@ -87,6 +93,8 @@ beforeEach(() => {
         drawings: [{ id: 'drawing-1', filename: 'stored.pdf', page_count: 2, size_bytes: 1000 }],
     });
     mocks.schedulesList.mockResolvedValue({ total: 0, schedules: [] });
+    mocks.review.mockResolvedValue({ items: [], can_apply: true });
+    mocks.updateSchedule.mockResolvedValue({});
     mocks.inspectImportFile.mockResolvedValue({ mime: 'application/pdf', is_pdf: true, page_count: 1 });
     mocks.importAI.mockResolvedValue({ task_id: 'task-1' });
     mocks.importDxf.mockResolvedValue({ count: 3 });
@@ -111,6 +119,23 @@ describe('AI が使えない時の AI窓口', () => {
 });
 
 describe('AIVisionImportPanelの取込元', () => {
+    it('保存した断面の変更箇所だけをミリ単位で送り、伏図を読み直さず再照合する', async () => {
+        const row = { id: 's1', symbol: 'W1', member_type: 'WAL', floor_scope: '2F', width: 0.15,
+            depth: null, updated_at: '2026-12-13T01:12:50.123' };
+        mocks.schedulesList.mockResolvedValueOnce({ total: 1, schedules: [row] });
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: '2F W1 の断面を編集' }));
+        const input = screen.getByLabelText('厚さ（mm）');
+        expect(input).toHaveValue(150);
+        fireEvent.change(input, { target: { value: '180' } });
+        fireEvent.click(screen.getByRole('button', { name: '断面を保存' }));
+        await waitFor(() => expect(mocks.review).toHaveBeenCalledTimes(2));
+        expect(mocks.updateSchedule).toHaveBeenCalledWith('project-1', 's1', {
+            width_mm: 180, expected_updated_at: row.updated_at,
+        });
+        expect(mocks.importAI).not.toHaveBeenCalled();
+    });
+
     it.each(['PENDING', 'RUNNING'] as const)('同じ案件の%s取込を追跡中は通信断でも二重送信しない', async status => {
         storeState.activeImportTask = {
             taskId: 'active-task', projectId: 'project-1', floorId: 'floor-1',
@@ -229,6 +254,25 @@ describe('AIVisionImportPanelの取込元', () => {
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
         expect(mocks.onClose).not.toHaveBeenCalled();
         await waitFor(() => expect(screen.queryByText('frame.pdf')).toBeNull());
+    });
+
+    it('JWWの選択中は原本の保管で範囲を失わず、確認した分だけを解析する', async () => {
+        const region = { x1: 2, y1: 1, x2: 7, y2: 3 };
+        const view = { image: 'AA==', source_sha256: 'a'.repeat(64), suggested_region: region,
+            bbox: { min_x: 0, max_x: 10, min_y: 0, max_y: 5 }, image_width: 100, image_height: 50 };
+        mocks.jwwPreview.mockResolvedValueOnce(view).mockResolvedValueOnce({ ...view, jww_regions: [region] });
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const file = new File(['JwwData.fixture'], '基礎伏図.jww');
+        fireEvent.change(localDrawingInput(container), { target: { files: [file] } });
+        fireEvent.click(await screen.findByText('範囲を選ぶ'));
+        expect(screen.getByRole('button', { name: /AI解析を開始/ })).toBeDisabled();
+        fireEvent.click(await screen.findByText('本体の候補を拡大して確認'));
+        fireEvent.click(await screen.findByText('この範囲を使用'));
+        expect(screen.queryByRole('button', { name: /この図面を保管して再利用/ })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: /AI解析を開始/ }));
+        await waitFor(() => expect(mocks.importAI).toHaveBeenCalledWith(
+            'project-1', 'floor-1', file, false, 1, 'replace', null,
+            { source_sha256: view.source_sha256, regions: [region] }));
     });
 
     it('JWW原本は変換せずAI APIへ送る', async () => {

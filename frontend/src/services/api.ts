@@ -114,9 +114,10 @@ export const projectsApi = {
         });
         return res.data;
     },
-    importAI: async (projectId: string, floorId: string, file: File | null, useMock: boolean = false, page: number = 1, mode: 'replace' | 'append' = 'replace', drawingId: string | null = null) => {
+    importAI: async (projectId: string, floorId: string, file: File | null, useMock: boolean = false, page: number = 1, mode: 'replace' | 'append' = 'replace', drawingId: string | null = null, selection?: JwwSelection) => {
         const formData = new FormData();
         if (file && !drawingId) formData.append('file', file);
+        if (selection) formData.append('jww_selection', JSON.stringify(selection));
         const res = await api.post(`/api/projects/${projectId}/floors/${floorId}/import/ai`, formData, {
             params: { use_mock: useMock, page, mode, ...(drawingId ? { drawing_id: drawingId } : {}) },
             headers: { 'Content-Type': 'multipart/form-data' },
@@ -174,7 +175,34 @@ export interface DrawingReadingPlan {
 }
 
 // 図面保管 API（2026-07-28 フェーズ1-3: 大容量PDFの一回アップロード・再利用）
+export type JwwRegion = { x1: number; y1: number; x2: number; y2: number };
+export type JwwSelection = { source_sha256: string; regions: JwwRegion[] };
+type JwwBounds = { min_x: number; min_y: number; max_x: number; max_y: number };
+export type JwwPreview = {
+    image: string;
+    source_sha256: string;
+    bbox: JwwBounds;
+    original_bbox: JwwBounds;
+    jww_regions: JwwRegion[];
+    suggested_region: JwwRegion | null;
+    jww_region_warning: string | null;
+    margin_pixels: number;
+    scale_pixels_per_unit: number;
+    image_width: number;
+    image_height: number;
+};
+
 export const drawingsApi = {
+    jwwPreview: async (projectId: string, source: File | string, selection: JwwSelection | null, signal: AbortSignal) => {
+        const body = new FormData();
+        if (typeof source === 'string') body.append('drawing_id', source);
+        else body.append('file', source);
+        if (selection) body.append('selection', JSON.stringify(selection));
+        const { data } = await api.post<JwwPreview>(`/api/projects/${projectId}/drawings/jww-preview`, body, {
+            signal, timeout: 120000, headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return data;
+    },
     upload: async (projectId: string, file: File) => {
         const formData = new FormData();
         formData.append('file', file);
@@ -270,6 +298,7 @@ export const dimensionOracleApi = {
 
 // WS-E: 複数ページ一括取込
 export interface BatchPageEntry {
+    jww_selection?: JwwSelection;
     page: number;
     // COLUMN_KEY は柱の符号の図（柱芯線図）。図面の文字から柱の符号を読む（AI を使わない・階を持たない）
     // SECTION（断面図・軸組図・矩計）・DETAIL（詳細図）は図ごとに読む頁。部材は作らず、候補と質問を残す（2026-11-28）
@@ -1207,13 +1236,34 @@ export const accuracyApi = {
     },
 };
 
+export interface ScheduleReviewItem {
+    id: string;
+    name: string;
+    floor: string;
+    page: number | null;
+    scope: string | null;
+    symbol: string | null;
+    schedule_page: number | null;
+    current: { type: string; width: number | null; depth: number | null; height: number | null };
+    changes: Partial<ScheduleReviewItem['current']>;
+    status: 'candidate' | 'protected' | 'missing' | 'conflict' | 'steel';
+    message: string;
+    token: string | null;
+}
+
+export interface ScheduleReview {
+    can_apply: boolean;
+    items: ScheduleReviewItem[];
+}
+
 // 部材符号表 API（2026-07-28 フェーズ1-2: AI 2段階読み取りの第1段）
 export const schedulesApi = {
     // floorScope: この断面リストが適用される階（'2F' 等）。未指定は '共通'＝全階のフォールバック。
     // 実図面の柱リストは同一符号C1が階ごとに違う断面を持つ（段階2-3）
     importSchedule: async (projectId: string, file: File, page: number = 1,
-                           floorScope?: string | null) => {
+                           floorScope?: string | null, selection?: JwwSelection) => {
         const formData = new FormData();
+        if (selection) formData.append('jww_selection', JSON.stringify(selection));
         formData.append('file', file);
         const res = await api.post(`/api/projects/${projectId}/import/schedule`, formData, {
             params: floorScope ? { page, floor_scope: floorScope } : { page },
@@ -1226,9 +1276,19 @@ export const schedulesApi = {
         const res = await api.get(`/api/projects/${projectId}/schedules`);
         return res.data;
     },
+    review: async (projectId: string) => {
+        const res = await api.get<ScheduleReview>(`/api/projects/${projectId}/schedules/review`);
+        return res.data;
+    },
+    applyReview: async (projectId: string, selected: Record<string, string>) => {
+        const res = await api.post<{ applied: number; needs_recalculation: boolean }>(
+            `/api/projects/${projectId}/schedules/review`, { selected },
+        );
+        return res.data;
+    },
     update: async (projectId: string, scheduleId: string, data: {
         member_type?: string; width_mm?: number; depth_mm?: number;
-        remarks?: string; floor_scope?: string;
+        remarks?: string; floor_scope?: string; expected_updated_at?: string;
     }) => {
         const res = await api.put(`/api/projects/${projectId}/schedules/${scheduleId}`, data);
         return res.data;
