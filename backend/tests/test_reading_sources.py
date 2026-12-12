@@ -280,3 +280,84 @@ async def test_dismissal_checks_the_visible_digest_and_the_exact_label_position(
     data = await _read(client, floor, auth_cookies)
     assert [s["page_x"] for s in data["dismissed_symbols"]] == [.302]
     assert [s["page_x"] for s in data["missing_symbols"]] == [.3]
+
+
+async def test_stale_one_dismissal_cannot_jump_to_next_label(
+        client, async_db_session, test_organization, test_user, auth_cookies, page_text):
+    _, floor, _, _ = await _project(async_db_session, test_organization, test_user)
+    page_text["words"] = [word("G2", 20, 15), word("G2", 20.2, 15)]
+    data = await _read(client, floor, auth_cookies)
+    body = {"symbol": "G2", "page_x": .302, "page_y": .25, "reason": "この位置だけ",
+            "source_id": data["source_id"], "source_sha256": data["source_sha256"]}
+    url = _url(floor, "/dismissed")
+    assert (await client.post(url, cookies=auth_cookies, json=body)).status_code == 200
+    again = await client.post(url, cookies=auth_cookies, json=body)
+    assert again.status_code == 422 and "この位置の符号" in again.text
+    after = await _read(client, floor, auth_cookies)
+    assert [c["page_x"] for c in after["missing_symbols"]] == [.3]
+
+
+async def test_bulk_dismiss_requires_the_visible_candidates_and_rejects_new_positions(
+        client, async_db_session, test_organization, test_user, auth_cookies, page_text):
+    db = async_db_session
+    _, floor, drawing, rows = await _project(db, test_organization, test_user)
+    page_text["words"] = [word("G2", 20, 15), word("G2", 30, 25)]
+    registered = _copy(rows[0], source_drawing_id=drawing.id, name="G2", type="GIR",
+                       pos_x=30, pos_y=25, source_bbox=box(30, 25))
+    db.add(registered)
+    await db.commit()
+    before = await _read(client, floor, auth_cookies)
+    assert [c["page_x"] for c in before["missing_symbols"]] == [.3]
+    body = {"symbol": "G2", "reason": "この頁では参考表示", "all_same_symbol": True,
+            "source_id": before["source_id"], "source_sha256": before["source_sha256"]}
+    url = _url(floor, "/dismissed")
+    assert (await client.post(url, cookies=auth_cookies, json=body)).status_code == 409
+    registered.is_deleted = True
+    await db.commit()
+    body["candidates_sha256"] = before["candidates_sha256"]
+    stale = await client.post(url, cookies=auth_cookies, json=body)
+    assert stale.status_code == 409 and "候補" in stale.text
+    current = await _read(client, floor, auth_cookies)
+    assert len(current["missing_symbols"]) == 2 and not current["dismissed_symbols"]
+    assert before["candidates_sha256"] != current["candidates_sha256"] and len(current["candidates_sha256"]) == 64
+    body["candidates_sha256"] = current["candidates_sha256"]
+    assert (await client.post(url, cookies=auth_cookies, json=body)).status_code == 200
+    assert len((await _read(client, floor, auth_cookies))["dismissed_symbols"]) == 2
+
+
+@pytest.mark.parametrize("mode,side,margin", [("single", 4096, 40), ("tiled", 8192, 81)])
+async def test_jww_partial_uses_original_label_in_the_cropped_image_not_its_full_page_namesake(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch, mode, side, margin):
+    db = async_db_session
+    _, floor, drawing, members = await _project(db, test_organization, test_user)
+    # 全図100角のうち40角を切り出す。引出線の文字 (30,75) は部分図の左から1/4、上から3/8。
+    local_x = (margin + (side - margin * 2) / 4) / side
+    local_y = (margin + (side - margin * 2) * 3 / 8) / side
+    fake = FakeDrawing(entities=[
+        {"type": "TEXT", "content": "G1", "x": 30., "y": 75.},
+        {"type": "TEXT", "content": "G1", "x": 30.1, "y": 75.},  # 近い別の文字
+        # 取込時の比率が偶然、別の符号の全図の比率と一致
+        {"type": "TEXT", "content": "G1", "x": (local_x - .01) / .0098, "y": 100 - (local_y - .01) / .0098},
+    ])
+    fake.bbox = lambda **kwargs: {"min_x": 0, "min_y": 0, "max_x": 100, "max_y": 100,
+                                  "width": 100, "height": 100}
+    monkeypatch.setattr("src.services.jww_preprocess_service._read_jww", lambda path: fake)
+
+    async def source(*args):
+        return JWW_MAGIC + b"label", "0" * 64
+
+    monkeypatch.setattr(reading_review, "_page_source", source)
+    ranges = [{"x1": 20, "y1": 50, "x2": 60, "y2": 90}]
+    for row in members:
+        row.source_page = 1
+        info = ImportSource.make(floor.id, drawing.id, 1, "", ranges).evidence()
+        info["reading_observation"] = {"source": {"mode": mode, "jww_regions": ranges}}
+        if row.name == "G1":
+            info["input_evidence"] = {"raw_input_evidence": {"label": {"x": local_x, "y": local_y}}}
+            if mode == "tiled":
+                info["input_evidence"]["label"] = {}  # 空の欄は使わず、採用した文字の座標系で照合
+        row.ai_extracted = info
+    await db.commit()
+    data = await _read(client, floor, auth_cookies)
+    assert not data["check_note"]
+    assert [item["page_x"] for item in data["missing_symbols"]] == pytest.approx([.30498, local_x])

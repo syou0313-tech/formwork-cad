@@ -396,12 +396,14 @@ def symbol_shortfalls(entries: list[dict], floors: list[dict], members: list[dic
 def _dismissed_symbols(entries: list[dict], page_symbols: dict | None, dismissed: list[dict]) -> dict[str, set[str]]:
     """位置ごとの判断を、別図や別範囲を含む階全体の判断へ広げない。
 
-    この見張りが持つのは頁別の本数と取込時の符号名だけ。符号を含む全頁に「まとめて対象外」
-    の印があり、部分図が混ざらない場合だけ従来の階別の対象外として扱う。
+    この見張りが持つのは頁別の本数と取込時の符号名だけ。位置限定の印と現在の不足位置を照合できない。
+    位置の限定がなかった旧形式で、対象の頁がすべて含まれるときだけ、階別の対象外として扱う。
     """
     result: dict[str, set[str]] = {}
     marked: dict[tuple, set] = {}
     for item in dismissed:
+        if "positions" in item or item.get("scope") == "label" or item.get("source_id"):
+            continue  # 同じ頁の同じ符号でも、判断した時点と今とで未登録の位置が違うことがある
         floor, key = str(item.get("floor_id")), _key(str(item.get("symbol") or ""))
         if "drawing_id" not in item and "page" not in item:
             result.setdefault(floor, set()).add(key)  # 頁を持たない旧形式

@@ -21,6 +21,8 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 import unicodedata
@@ -69,6 +71,7 @@ NEAR_PAGE = 0.018
 BESIDE_M = 1.0
 BESIDE_PAGE = 0.006
 PAGE_MATCH = 0.003      # 対象外の印と文字を同じ位置とみなす幅（頁に対する割合。A1 の長辺で約 2.5mm）
+SOURCE_MATCH = 1e-10    # 原図の同じ文字位置（12桁の比率）の計算誤差だけ許す
 MAX_DISMISSED = 5000
 MAX_REASON = 200
 
@@ -159,30 +162,59 @@ def types_for_floor(rows: Iterable[Any], floor_scope: str | None, common_scope: 
     return result
 
 
+def _selection_label(extracted: Mapping, x: float, y: float, bounds: dict | None) -> tuple[float, float] | None:
+    """取込時の切り出し画像の比率を、原図の表示用の比率に戻す。部材枠は既に変換済み。"""
+    observation = extracted.get("reading_observation")
+    source = observation.get("source") if isinstance(observation, Mapping) else None
+    source = source if isinstance(source, Mapping) else {}
+    regions = extracted.get("jww_regions", source.get("jww_regions"))
+    if not regions:
+        return x, y
+    if not bounds or source.get("mode") not in ("single", "tiled", "label") or not (0 <= x <= 1 and 0 <= y <= 1):
+        return None  # 部分画像の描画条件が分からないときは全図の位置として流用しない
+    from src.services.jww_preprocess_service import DEFAULT_JWW_LONG_SIDE, TILED_JWW_LONG_SIDE
+    from src.services.jww_regions import enclosing_bounds, render_layout
+    from src.services.reading_sources import _page_point
+
+    try:
+        view = enclosing_bounds(regions)
+        side = TILED_JWW_LONG_SIDE if source["mode"] == "tiled" else DEFAULT_JWW_LONG_SIDE
+        width, height, pad, scale = render_layout(view, side)
+        return _page_point(bounds)(view["min_x"] + (x * width - pad) / scale,
+                                   view["max_y"] - (y * height - pad) / scale)
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return None
+
+
 def label_position(member: Mapping[str, Any]) -> tuple[float, float] | None:
-    """その部材を作った符号の文字の位置（頁に対する割合）。符号の一覧を使う読取が、部材の根拠に残している。
+    """その部材を作った符号の文字の記録位置。部分図では切り出し画像上の比率が残る。
 
     取込の検査の後は、原読取の根拠（raw_input_evidence）の中に入っている。無い部材（柱・符号の無い区画の床板・
     従来の読み方の部材・手で足した部材）は None。
     """
+    return _label_record(member)[0]
+
+
+def _label_record(member: Mapping[str, Any]) -> tuple[tuple[float, float] | None, bool]:
+    """採用した位置と、それが原読取の控えにあるかを一緒に返す。"""
     extracted = member.get("ai_extracted")
     evidence = extracted.get("input_evidence") if isinstance(extracted, Mapping) else None
     if not isinstance(evidence, Mapping):
-        return None
+        return None, False
     for holder in (evidence, evidence.get("raw_input_evidence")):
         label = holder.get("label") if isinstance(holder, Mapping) else None
         if isinstance(label, Mapping):
             x, y = label.get("x"), label.get("y")
             if (isinstance(x, (int, float)) and isinstance(y, (int, float)) and not isinstance(x, bool)
                     and not isinstance(y, bool) and math.isfinite(x) and math.isfinite(y)):
-                return float(x), float(y)
-    return None
+                return (float(x), float(y)), holder is not evidence
+    return None, False
 
 
 def schedule_labels(
     members: list[Mapping[str, Any]], words: list[Mapping[str, Any]], overlay: Mapping[str, Any] | None,
     schedule_types: Mapping[str, set[str]], grid_names: Iterable[str] = (),
-    page_members: Iterable[Mapping[str, Any]] = (), *, partial: bool = False,
+    page_members: Iterable[Mapping[str, Any]] = (), *, partial: bool = False, jww_bounds: dict | None = None,
 ) -> list[dict[str, Any]]:
     """符号表のある案件の、部材になっていない符号（理由つき）。
 
@@ -218,10 +250,17 @@ def schedule_labels(
     min_y = min(r[2] for r in rects) - near
     max_y = max(r[3] for r in rects) + near
     everyone = [*members, *page_members]
-    by_name: dict[str, list[tuple[Mapping[str, Any], tuple[float, float, float, float], bool]]] = {}
+    by_name = {}
+    label_tolerance = SOURCE_MATCH if partial else PAGE_MATCH
     for member in everyone:
+        position, raw = _label_record(member)
+        from_label = position is not None
+        if partial and raw and position:
+            # 取込後も raw_input_evidence は元のまま。読み取った位置を全図に戻せないときも、
+            # 別の文字を広い範囲の近接判定で隠さないよう、文字位置ありの部材として扱う。
+            position = _selection_label(member["ai_extracted"], *position, jww_bounds)
         by_name.setdefault(normalize_symbol(str(member.get("name") or "")), []).append(
-            (member, _rect(member), label_position(member) is not None))
+            (member, _rect(member), from_label, position))
     grids = {normalize_symbol(str(name)) for name in grid_names if name}
 
     candidates = []
@@ -262,10 +301,9 @@ def schedule_labels(
         if len(written[key]) > 1:
             same = [entry for entry in same if symbol_key(entry[0].get("name")) == symbol_key(symbol)]
         placed = False
-        for member, (x0, x1, y0, y1), from_label in same:
-            position = label_position(member) if from_label else None
-            if (not partial and position and abs(position[0] - page_x) <= PAGE_MATCH
-                    and abs(position[1] - page_y) <= PAGE_MATCH):
+        for _, (x0, x1, y0, y1), from_label, position in same:
+            if (position and abs(position[0] - page_x) <= label_tolerance
+                    and abs(position[1] - page_y) <= label_tolerance):
                 placed = True
                 break
             distance = math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1))
@@ -341,17 +379,16 @@ def _matches(entry: Mapping[str, Any], item: Mapping[str, Any], floor_id: str, d
     if entry.get("drawing_id") != drawing_id or entry.get("page") != page:
         return False
     # 同じ原本の文字座標まで保存した新しい印では、近接した別の文字を巻き込まない。
-    tolerance = 1e-10 if entry.get("source_id") else PAGE_MATCH
+    tolerance = SOURCE_MATCH if entry.get("source_id") else PAGE_MATCH
     if entry.get("scope") == "label":
         if entry.get("kind") and entry["kind"] != item["reason"]:
             return False
         return _at(entry.get("page_x"), entry.get("page_y"), item, tolerance)
     # 同じ符号をまとめて対象外にした印。理由の種類が変わった符号（符号表を直して鉄骨でなくなった、など）には当てない。
-    # 鉄骨の符号は符号ごと（頁の文字が変わらない限り、相手は変わらない）。それ以外は、印を付けた時に候補だった
-    # 位置にだけ当てる（後から読み落とした同じ符号が、前の印で黙って対象外にならないように）
+    # 旧形式で符号ごとに対象外にした鉄骨以外は、印を付けたときの位置にだけ当てる。
     if entry.get("kind") != item["reason"]:
         return False
-    if entry.get("kind") == REASON_STEEL:
+    if entry.get("kind") == REASON_STEEL and not entry.get("source_id"):
         return True
     positions = entry.get("positions")
     return isinstance(positions, list) and any(
@@ -376,10 +413,17 @@ def split_dismissed(
     return open_items, closed
 
 
+def candidates_digest(items: list[dict]) -> str:
+    """表示後に未判断の位置が入れ替わった場合、本数が同じでもまとめて対象外にしない。"""
+    # 画面の並びは除く。位置を決める対応付けや、追加前に照合する部材が変わっても読み直す。
+    labels = sorted(items, key=lambda i: (i["symbol"], i["page_x"], i["page_y"], i["reason"]))
+    return hashlib.sha256(json.dumps(labels, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def new_dismissal(
     *, floor_id: str, drawing_id: str | None, page: int | None, symbol: str, all_same_symbol: bool,
     page_x: float | None, page_y: float | None, reason: str, user_id: str,
-    candidates: list[Mapping[str, Any]],
+    candidates: list[Mapping[str, Any]], source_id: str | None = None,
 ) -> dict[str, Any]:
     """対象外の印を 1 つ作る。今の候補にある符号だけを受ける（無い符号・無い位置の印は作らない）"""
     text = unicodedata.normalize("NFKC", str(reason or "")).strip()
@@ -396,6 +440,8 @@ def new_dismissal(
         "symbol": same[0]["symbol"], "scope": "symbol" if all_same_symbol else "label",
         "reason": text, "by": user_id, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+    if source_id:
+        entry["source_id"] = source_id
     if all_same_symbol:
         # まとめての印は、今の候補の位置と、理由の種類を残す（_matches）
         entry["kind"] = same[0]["reason"]
@@ -404,9 +450,11 @@ def new_dismissal(
         if (isinstance(page_x, bool) or isinstance(page_y, bool) or not isinstance(page_x, (int, float))
                 or not isinstance(page_y, (int, float)) or not math.isfinite(page_x) or not math.isfinite(page_y)):
             raise DismissalError("符号の位置が指定されていません")
-        hit = min(same, key=lambda item: math.hypot(item["page_x"] - page_x, item["page_y"] - page_y))
-        if not _at(page_x, page_y, hit, PAGE_MATCH):
+        tolerance = SOURCE_MATCH if source_id else PAGE_MATCH
+        hits = [item for item in same if _at(page_x, page_y, item, tolerance)]
+        if len(hits) != 1:
             raise DismissalError("この位置の符号は、部材になっていない符号の一覧にありません（画面を読み直してください）")
+        hit = hits[0]
         entry["page_x"], entry["page_y"] = hit["page_x"], hit["page_y"]
         entry["kind"] = hit["reason"]
     return entry

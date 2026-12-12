@@ -588,3 +588,18 @@ def test_one_dismissal_cannot_hide_another_page_range_or_position():
     assert asks([first, {**first, "source_key": "partial"}], [mark])
     assert not asks([first, second], [mark, {**mark, "page": 4}])
     assert asks([first], [mark], {"f1": {"G2": {"page_keys": [["d1", 3], ["d1", 4]], "count": 2}}})
+
+
+def test_position_limited_symbol_dismissal_does_not_cover_later_missing_positions():
+    entries = [entry_from("f1", "d1", 3, {"unplaced_symbols": ["G2"]}, [], "now")]
+    mark = {"floor_id": "f1", "symbol": "G2", "scope": "symbol", "drawing_id": "d1", "page": 3,
+            "positions": [[.3, .15]], "kind": "NOT_READ"}
+    for extra in ({}, {"source_id": "a" * 64, "source_sha256": "b" * 64, "partial": False}):
+        found = discard_findings(entries, _floors(), [], [{**mark, **extra}])[0]
+        assert any(s.kind == "discard_symbols" for s in found)
+    floors = _plan_floors()
+    words = page_symbol_candidates(PLAN_DRAWINGS, COUNT_RECORDS, floors, SCHEDULE)
+    counted = _beams(2) + _beams(2, "CB1")
+    page = {**mark, "floor_id": "f4", "symbol": "B1", "page": 41}
+    found = discard_findings([_fated()], floors, counted, [page], words)[0]
+    assert any("行き先の無い 3 本" in s.evidence for s in found)

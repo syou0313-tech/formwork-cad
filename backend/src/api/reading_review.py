@@ -208,6 +208,7 @@ async def _floor_page(db: AsyncSession, floor: Floor, floor_id: UUID, source_id:
         "drawing_info": drawing_info, "words": words, "overlay": overlay, "digest": digest,
         "drawing_id": str(drawing.id) if drawing else None, "page": selected.page if selected else None,
         "source_id": selected.id if selected else None, "partial": bool(selected and selected.rectangles),
+        "jww_bounds": bounds,
         "other_sources": [member for o in origins if o != selected for member in groups[o]],
     }
 
@@ -246,7 +247,9 @@ async def _missing_labels(db: AsyncSession, floor: Floor, context: dict, fallbac
     """), {"pid": floor.project_id})).scalars().all()
     return unplaced_labels.schedule_labels(
         context["placed"], context["words"], context["overlay"], schedule_types, grid_names,
-        [*context["manual"], *context["moved"]], partial=context["partial"])
+        # 取込元が無い手入力は、コピーされた読取根拠で別の位置の符号を消さない。
+        [*context["moved"], *({**m, "ai_extracted": None} for m in context["manual"])],
+        partial=context["partial"], jww_bounds=context["jww_bounds"])
 
 
 def _split_candidates(context: dict, candidates: list, project: Project, floor_id: UUID):
@@ -307,6 +310,7 @@ async def reading_review(
             "quantity_basis": floor.project.quantity_basis,
             "sources": context["sources"], "source_id": context["source_id"], "check_note": context["check_note"],
             "source_sha256": context["digest"], "overlaps": overlaps, "flags": flags, "missing_symbols": open_items,
+            "candidates_sha256": unplaced_labels.candidates_digest(open_items),
             # 人が「対象外にする」と決めた符号（理由つき。戻せる）と、理由ごとの件数
             "dismissed_symbols": dismissed,
             # checked: 調べられたか（頁の文字があり、図面と部材の対応付けが作れて、部材がある時だけ）。
@@ -327,6 +331,7 @@ class DismissLabelBody(BaseModel):
     reason: str
     source_id: str | None = None
     source_sha256: str | None = None
+    candidates_sha256: str | None = None
     all_same_symbol: bool = False
     page_x: float | None = None
     page_y: float | None = None
@@ -394,14 +399,18 @@ async def dismiss_label(
     project = await _project_for_update(db, floor.project_id)
     saved = unplaced_labels.saved_dismissed(project.settings)
     open_items, _ = _split_candidates(context, candidates, project, floor_id)
+    # 旧画面の互換性を保ち、原図の版を送る画面ではまとめての操作に表示時の候補を必須とする。
+    if body.candidates_sha256 is not None or (body.all_same_symbol and body.source_sha256 is not None):
+        if body.candidates_sha256 != unplaced_labels.candidates_digest(open_items):
+            raise HTTPException(409, "表示した符号の候補が変わりました。読取確認を再読み込みしてください")
     try:
         entry = unplaced_labels.new_dismissal(
             floor_id=str(floor_id), drawing_id=context["drawing_id"], page=context["page"], symbol=body.symbol,
             all_same_symbol=body.all_same_symbol, page_x=body.page_x, page_y=body.page_y, reason=body.reason,
-            user_id=str(current_user.id), candidates=open_items)
+            user_id=str(current_user.id), candidates=open_items, source_id=context["source_id"])
     except unplaced_labels.DismissalError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    entry.update(source_id=context["source_id"], source_sha256=context["digest"], partial=context["partial"])
+    entry.update(source_sha256=context["digest"], partial=context["partial"])
     if len(saved) >= unplaced_labels.MAX_DISMISSED:
         raise HTTPException(status_code=422, detail="対象外にした符号が多すぎます。不要な印を戻してから、やり直してください")
     settings = dict(project.settings or {})
