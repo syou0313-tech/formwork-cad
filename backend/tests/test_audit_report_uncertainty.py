@@ -267,3 +267,29 @@ def test_complete_pdf_contract_claim_requires_approval(monkeypatch, status, cont
     assert "型枠面積合計（採用値）: 12.34" in text
     assert "コンクリート体積合計: 0.123" in text
     assert "計算済み小計" not in text
+
+
+def test_report_reconciles_same_symbol_by_floor_and_id_and_keeps_assigned_partial_volumes(monkeypatch):
+    first = "177a467b-e687-429c-bbc1-895d5f375840"
+    second = "177a467b-e687-429c-bbc1-895d5f375841"
+    rows = [
+        {**valid_row(), "member_id": first, "floor_name": "1F", "concrete_volume": 1.35},
+        {**valid_row(), "member_id": second, "floor_name": "2F", "concrete_volume": 0.250,
+         "calculation_status": "provisional", "provisional_reasons": ["天端の照合待ち"]},
+    ]
+    report = "".join(pdf_text(render(monkeypatch, quantity_data(rows))).split())
+    assert f"階:1F部材ID:{first}採用体積:1.350m³" in report
+    assert f"階:2F部材ID:{second}採用体積:0.250m³（仮）" in report
+    assert report.count("採用体積:") == 2
+
+
+def test_report_does_not_confuse_excluded_missing_and_actual_zero_volumes(monkeypatch):
+    text = "".join(pdf_text(render(monkeypatch, quantity_data([
+        {**valid_row(), "member_id": "zero", "concrete_volume": 0},
+        {**valid_row(), "member_id": "missing", "floor_name": "長" * 60},
+        excluded_row(concrete_volume=123.456),
+    ]))).split())
+    assert "部材ID:zero採用体積:0.000m³" in text
+    assert "部材ID:missing採用体積:記録なし" in text
+    assert "部材ID:excluded採用体積:未計算（小計対象外）" in text
+    assert "123.456" not in text

@@ -37,6 +37,7 @@ from src.services.export_notice import (
     work_zone_report_lines,
 )
 from src.services.quantity_read_service import QuantityReadService, attach_watch
+from src.services.quantity_validation import valid_quantity_value
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -306,6 +307,10 @@ class AuditReportService:
 
             members.append({
                 "member_id": member_id,
+                "floor_name": r.get("floor_name"),
+                # 開口・重複控除と工区按分後の値。参考式の途中の体積で補わない。
+                "adopted_volume": (float(r["concrete_volume"]) if not excluded
+                                   and valid_quantity_value(r.get("concrete_volume")) else None),
                 "member_name": r.get("member_name", ""),
                 "member_type": r.get("member_type", ""),
                 "adopted_area": adopted,
@@ -754,6 +759,27 @@ class AuditReportService:
             c.setFont(FONT_GOTHIC, 9)
             c.drawString(margin_left + 5 * mm, y, f"出所: {m['area_source_label']}")
             y -= line_height
+
+            # 同じ階に同じ符号が何本あっても、CSV・Excel の明細と一対一で照合できる。
+            floor = " ".join(str(m["floor_name"] or "").split()) or "記録なし"
+            volume = m["adopted_volume"]
+            if m["calculation_status"] == "excluded":
+                value = "未計算（小計対象外）"
+            elif volume is None:
+                value = "記録なし"
+            else:
+                value = f"{volume:.3f} m³" + ("（仮）" if m["calculation_status"] == "provisional" else "")
+            identity = f"部材ID: {m['member_id'] or '記録なし'}　採用体積: {value}"
+            line = f"階: {floor}　{identity}"
+            # 長い階名は別行にし、識別子の途中で改行しない。
+            lines = ([line] if pdfmetrics.stringWidth(line, FONT_GOTHIC, 9) <= width - 2 * margin_left - 5 * mm
+                     else [*_wrap(f"階: {floor}"), identity])
+            for chunk in lines:
+                if y < 20 * mm:
+                    y = new_page()
+                    c.setFont(FONT_GOTHIC, 9)
+                c.drawString(margin_left + 5 * mm, y, chunk)
+                y -= line_height
 
             for line in m["basis_lines"]:
                 for chunk in _wrap(f"  {line}"):
