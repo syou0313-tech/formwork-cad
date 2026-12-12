@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 
 from src.services.batch_import_service import BatchImportService
 from src.services.drawing_service import CONTENT_VALIDATION_VERSION
@@ -40,6 +41,55 @@ def test_normalize_order_dedupe_and_check_format():
         JwwSelection(**VALID).checked(b"%PDF")
     with pytest.raises(ValueError):
         parse_selection(" " * 8193)
+
+
+@pytest.mark.parametrize("stored", [True, False])
+async def test_approved_project_preview_is_read_only_and_import_stays_blocked(
+    client, async_db_session, test_organization, test_user, tmp_path, stored,
+):
+    project, floor, drawing = await _make_project_with_drawing(
+        async_db_session, test_organization, test_user, tmp_path, page_count=1)
+    project.settings = {"status": "approved"}
+    path = Path(drawing.path)
+    path.write_bytes(RAW)
+    drawing.filename = "plan.jww"
+    drawing.mime = "application/x-jww"
+    drawing.size_bytes = len(RAW)
+    drawing.content_sha256 = SHA
+    await async_db_session.commit()
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+    cookie = _cookies(test_user)
+    source = {"drawing_id": str(drawing.id)}
+    files = {"file": ("plan.jww", RAW, "application/octet-stream")}
+    base = f"/api/projects/{project.id}"
+    engine = async_db_session.bind.sync_engine
+    statements = []
+
+    def record_sql(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.strip().split()[0].upper())
+
+    with patch("src.services.jww_preprocess_service._read_jww", return_value=FakeDrawing()), \
+            patch("src.tasks.calculation_tasks.import_ai_layout_task") as worker:
+        event.listen(engine, "before_cursor_execute", record_sql)
+        try:
+            result = await client.post(
+                f"{base}/drawings/jww-preview", cookies=cookie, files=None if stored else files,
+                data={"selection": json.dumps(VALID), **(source if stored else {})})
+        finally:
+            event.remove(engine, "before_cursor_execute", record_sql)
+        assert result.status_code == 200, result.text
+        assert result.json()["jww_regions"] == [A, B]
+        assert set(statements) == {"SELECT"}
+        assert not (async_db_session.new or async_db_session.dirty or async_db_session.deleted)
+        assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+        denied = await client.post(
+            f"{base}/floors/{floor.id}/import/ai", cookies=cookie, params=source if stored else None,
+            files=None if stored else files, data={"jww_selection": json.dumps(VALID)})
+        assert denied.status_code == 409, denied.text
+        worker.apply_async.assert_not_called()
+        worker.delay.assert_not_called()
+    await async_db_session.refresh(project)
+    assert project.settings["status"] == "approved"
 
 
 async def test_select_preview_and_queue(client, async_db_session, test_organization, test_user, tmp_path):
