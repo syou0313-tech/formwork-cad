@@ -30,7 +30,7 @@ import { membersApi, readingReviewApi, type MissingSymbol, type ReadingReviewDat
 import { useProjectStore, type Member } from '@/store/useProjectStore';
 import {
     ALL_SAME_SYMBOL, UNPLACED_VIEWS, UNPLACED_VIEW_LABELS, dismissBody, groupDismissed, groupSymbols, newMemberBodies,
-    placeText, positionKey, positionText, scopeListed, typeSourceNote, uncheckedNote, unplacedCounts, unplacedLists,
+    placeText, positionKey, positionText, scopeListed, symbolKey, typeSourceNote, uncheckedNote, unplacedCounts, unplacedLists,
     type DismissedGroup, type SymbolGroup, type UnplacedUi, type UnplacedView,
 } from './unplacedSymbols';
 
@@ -54,6 +54,7 @@ interface UnplacedSymbolsBandProps {
     onView: (view: UnplacedView) => void;
     /** 原図で目立たせる位置を変える（空で解除） */
     onFocus: (keys: string[]) => void;
+    onSelectMember: (id: string) => void;
     /** 足した・対象外にした・戻した後に、読取確認を読み直す */
     onReload: () => void;
     /** 「区分を足す…」。型枠の区分と範囲の画面を開く（画面は帯の外で出す） */
@@ -107,7 +108,7 @@ function outcomeUnknown(error: unknown): boolean {
 }
 
 export function UnplacedSymbolsBand({
-    projectId, floorId, data, reloading, busy, run, approved, members, ui, onOpen, onView, onFocus, onReload, onOpenClasses,
+    projectId, floorId, data, reloading, busy, run, approved, members, ui, onOpen, onView, onFocus, onReload, onOpenClasses, onSelectMember,
 }: UnplacedSymbolsBandProps) {
     const setFloorMembers = useProjectStore(s => s.setFloorMembers);
     const lists = useMemo(() => unplacedLists(data), [data]);
@@ -120,6 +121,12 @@ export function UnplacedSymbolsBand({
     const [openForm, setForm] = useState<AddForm | DismissForm | null>(null);
     // 位置ごとの一覧を開いている行
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
+    const [query, setQuery] = useState('');
+    const [limit, setLimit] = useState(30);
+    const visible = useMemo(() => {
+        const term = symbolKey(query);
+        return term ? groups.filter(group => symbolKey(group.label).includes(term)) : groups;
+    }, [groups, query]);
     // 「足す」「対象外にする」の欄は行のすぐ下に開く。帯は高さに上限があって中で送るので、下の方の行で開くと
     // 欄が見えない所に出る（2026-11-11 実画面で確認）。開いた時に、帯の中で見える所まで送る
     const revealForm = useCallback((node: HTMLDivElement | null) => {
@@ -156,7 +163,14 @@ export function UnplacedSymbolsBand({
         // 調べられなかった時（図面の文字が無い・図面と部材の位置を対応付けられない）の 0 件は「無い」ではない。
         // 帯を消さずに、調べられなかったと言う。調べて 0 件だった時は、帯そのものを出さない
         const unchecked = uncheckedNote(data);
-        if (unchecked === null) return null;
+        if (unchecked === null) {
+            if (!data.source_id) return null;
+            return <p className="border-b border-zinc-800 px-2 py-1 text-xs text-zinc-300">
+                {data.missing_summary?.checked
+                    ? 'この取込元で読み取れた符号に、拾い漏れの候補はありません。'
+                    : 'この取込元の拾い漏れは照合できていません。'}
+            </p>;
+        }
         return (
             <div role="region" aria-label="部材になっていない符号"
                 className="shrink-0 border-b border-zinc-800 bg-zinc-900/60 px-2 py-1 text-xs text-zinc-300">
@@ -179,6 +193,8 @@ export function UnplacedSymbolsBand({
 
     const selectView = (view: UnplacedView) => {
         if (view === ui.view) return;
+        setQuery('');
+        setLimit(30);
         setForm(null);
         onView(view);
     };
@@ -259,7 +275,7 @@ export function UnplacedSymbolsBand({
         if (blocked || !body) return;
         run(async () => {
             try {
-                await readingReviewApi.dismissSymbol(floorId, body);
+                await readingReviewApi.dismissSymbol(floorId, data.source_id ? { ...body, source_id: data.source_id } : body);
             } catch (error) {
                 notifyApiError(error, { fallback: '対象外にできませんでした' });
                 if (listIsStale(error)) onReload();
@@ -301,6 +317,8 @@ export function UnplacedSymbolsBand({
         const choice: AddForm = { ...input, sideClass: known(input.sideClass), bottomClass: known(input.bottomClass) };
         const source = typeSourceNote(group.items[0]);
         const hasSample = group.items.some(item => members.some(member => member.id === item.sample_member_id));
+        const otherIds = new Set(group.items.flatMap(item => item.other_source_member_ids ?? []));
+        const others = members.filter(member => otherIds.has(member.id) && !member.is_deleted);
         const classSelect = (field: 'sideClass' | 'bottomClass', name: string) => (
             <label className="flex items-center gap-1">
                 <span>{name}</span>
@@ -316,6 +334,13 @@ export function UnplacedSymbolsBand({
                 <td colSpan={4} className="px-2 py-1.5">
                     <div role="group" aria-label={`${group.label} を部材として足す`} ref={revealForm}
                         className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {otherIds.size > 0 && <div className="basis-full rounded border border-amber-700 px-2 py-1 text-amber-200">
+                            別の取込元にも近い位置に同じ符号があります。追加する前に同じ部材か比べてください。
+                            {others.map((member, i) => <button key={member.id} type="button" className="mx-1 underline"
+                                disabled={locked} onClick={() => onSelectMember(member.id)}>
+                                {member.name} の原図を見る（{i + 1}）
+                            </button>)}
+                        </div>}
                         <label className="flex items-center gap-1">
                             <span>種類</span>
                             <select aria-label={`${group.label} の種類`} value={input.type} disabled={blocked}
@@ -377,7 +402,7 @@ export function UnplacedSymbolsBand({
                                 <span>範囲</span>
                                 <select aria-label={`${group.label} を対象外にする範囲`} value={input.scope} disabled={blocked}
                                     onChange={event => setForm({ ...input, scope: event.target.value })} className={FIELD}>
-                                    <option value={ALL_SAME_SYMBOL}>この階の同じ符号すべて（{count} か所）</option>
+                                    <option value={ALL_SAME_SYMBOL}>{data.source_id ? 'この取込元' : 'この階'}の同じ符号すべて（{count} か所）</option>
                                     {group.items.map((item, index) => (
                                         <option key={`${positionKey(item)}:${index}`} value={positionKey(item)}>
                                             {index + 1} か所目だけ（{positionText(item)}）
@@ -511,7 +536,9 @@ export function UnplacedSymbolsBand({
             className={`shrink-0 border-b border-zinc-800 text-xs ${needsDecision ? 'bg-red-950/30' : 'bg-zinc-900/60'} ${ui.open ? 'flex max-h-[40%] min-h-0 flex-col' : ''}`}>
             <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
                 {/* 末尾の空白は、帯の文字を「部材になっていない符号: 決めるもの…」と読める形にそろえるため */}
-                <span className={`font-semibold ${needsDecision ? 'text-red-300' : 'text-zinc-200'}`}>部材になっていない符号:{' '}</span>
+                <span className={`font-semibold ${needsDecision ? 'text-red-300' : 'text-zinc-200'}`}>
+                    {data.source_id ? '拾い漏れの確認　この取込元の未登録符号' : '部材になっていない符号: '}
+                </span>
                 {ui.open ? (
                     <span role="tablist" aria-label="部材になっていない符号の表示" className="flex flex-wrap items-center gap-1">
                         {UNPLACED_VIEWS.map(view => {
@@ -539,6 +566,15 @@ export function UnplacedSymbolsBand({
                 )}
                 {busy && <span className="text-zinc-400">処理しています…</span>}
                 {!busy && reloading && <span className="text-zinc-400">読み直しています…</span>}
+                {ui.open && (groups.length > 30 || query) && <>
+                    <input type="search" value={query} className="w-32 rounded border border-zinc-600 bg-zinc-950 px-2 py-1"
+                        aria-label="未登録の符号を絞り込み" placeholder="符号で絞り込み" onChange={event => {
+                            setQuery(event.target.value);
+                            setLimit(30);
+                            onFocus([]);
+                        }} />
+                    <span aria-live="polite">{visible.length} 行が該当</span>
+                </>}
                 <button type="button" aria-expanded={ui.open} aria-controls={ui.open ? panelId : undefined}
                     aria-label={`部材になっていない符号を${ui.open ? '閉じる' : '開く'}`}
                     onClick={() => { if (ui.open) setForm(null); onOpen(!ui.open); }}
@@ -551,8 +587,8 @@ export function UnplacedSymbolsBand({
             {ui.open && (
                 <div id={panelId} role="tabpanel" aria-labelledby={`${tabsId}-${ui.view}`}
                     className="max-h-[36vh] min-h-0 flex-1 overflow-auto border-t border-zinc-800 bg-zinc-950/70">
-                    {groups.length === 0 ? (
-                        <p className="px-2 py-2 text-zinc-400">{EMPTY_TEXT[ui.view]}</p>
+                    {visible.length === 0 ? (
+                        <p className="px-2 py-2 text-zinc-400">{query ? '該当する符号はありません' : EMPTY_TEXT[ui.view]}</p>
                     ) : (
                         <>
                             {ui.view === 'steel' && <p className="px-2 py-1 text-zinc-300">{STEEL_LEAD}</p>}
@@ -567,8 +603,12 @@ export function UnplacedSymbolsBand({
                                         <th className="px-2 py-1" aria-label="操作" />
                                     </tr>
                                 </thead>
-                                <tbody>{groups.map(groupRows)}</tbody>
+                                <tbody>{visible.slice(0, limit).map(groupRows)}</tbody>
                             </table>
+                            {visible.length > limit && <button type="button" className={`m-2 ${PLAIN_BUTTON}`}
+                                onClick={() => setLimit(limit + 30)}>
+                                続きを表示（残り {visible.length - limit} 行）
+                            </button>}
                         </>
                     )}
                 </div>

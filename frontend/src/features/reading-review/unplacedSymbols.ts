@@ -65,8 +65,9 @@ export function unplacedCounts(lists: UnplacedLists): Record<UnplacedView, numbe
  * checked が応答に無い時（古い応答）は、調べられたものとして扱う
  */
 export function uncheckedNote(
-    data: Pick<ReadingReviewData, 'missing_summary' | 'drawing' | 'overlay'> | null | undefined,
+    data: Pick<ReadingReviewData, 'missing_summary' | 'drawing' | 'overlay' | 'check_note'> | null | undefined,
 ): string | null {
+    if (data?.check_note) return data.check_note;
     if (!data || data.missing_summary?.checked !== false) return null;
     if (!data.drawing) return 'この階の部材に原図の記録が無いので、調べていません';
     if (!data.overlay) return '図面と部材の位置を対応付けられないので、調べられませんでした';

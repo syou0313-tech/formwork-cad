@@ -34,6 +34,18 @@ const labelMarks = () => Array.from(document.querySelectorAll('rect[data-label-m
 const describeMark = (mark: Element) => [mark.getAttribute('data-label-mark'), mark.querySelector('title')?.textContent];
 const viewTransform = () => (screen.getByAltText('原図').parentElement as HTMLElement).style.transform;
 
+it('部材の重ね合わせが無くても取込元の有効な読取範囲を表示し、全体と切り替えられる', () => {
+    render(<ReadingDrawing {...props} missing={[]} overlay={null} regions={[[0.2, 0.3, 0.4, 0.6], [1, 0, 0, 1]]} />);
+    loadImage();
+    const target = viewTransform();
+    expect(target).not.toBe('translate(0px, 0px)');
+    expect(screen.getByLabelText('選択した取込元の読取範囲').querySelectorAll('rect')).toHaveLength(1);
+    fireEvent.click(screen.getByText('全体'));
+    expect(viewTransform()).toBe('translate(0px, 0px)');
+    fireEvent.click(screen.getByText('読取範囲'));
+    expect(viewTransform()).toBe(target);
+});
+
 // jsdom は要素の大きさを持たない。原図の枠を 幅 400・高さ 800 として、寄せ方を確かめる
 const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
 const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');

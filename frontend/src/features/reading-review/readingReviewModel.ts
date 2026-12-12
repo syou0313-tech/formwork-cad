@@ -175,9 +175,9 @@ function common(members: Member[], field: ReviewField): { value: number | null; 
 export type ReviewQuantities = Record<string, { area: number; volume: number }>;
 
 function sum(members: Member[], quantities: ReviewQuantities, key: 'area' | 'volume'): number | null {
-    const values = members.map(member => quantities[member.id]?.[key])
-        .filter((value): value is number => typeof value === 'number');
-    return values.length === 0 ? null : values.reduce((total, value) => total + value, 0);
+    // 一部未計算の符号に、計算できた部材だけの小計を出さない。
+    const values = members.map(member => quantities[member.id]?.[key]);
+    return values.length > 0 && values.every(Number.isFinite) ? values.reduce((total, value) => total + value, 0) : null;
 }
 
 const SEVERITY_RANK = { error: 0, warn: 1, info: 2 } as const;
@@ -215,7 +215,9 @@ export function buildRows(members: Member[], flags: Record<string, ReviewFlag[]>
     for (const member of members) {
         if (member.is_deleted) continue;
         const key = `${member.type}|${member.name}`;
-        groups.set(key, [...(groups.get(key) ?? []), member]);
+        const group = groups.get(key);
+        if (group) group.push(member);
+        else groups.set(key, [member]);
     }
     const rows = [...groups.entries()].map(([key, grouped]) => rowOf(`g:${key}`, grouped, grouped.length > 1, flags, quantities));
     const typeRank = (type: string) => { const rank = TYPE_ORDER.indexOf(type); return rank < 0 ? 99 : rank; };

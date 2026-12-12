@@ -21,7 +21,7 @@ import type { DismissedSymbol, MissingSymbol, ReadingReviewData } from '@/servic
 
 const mocks = vi.hoisted(() => ({
     state: {} as Record<string, unknown>,
-    review: vi.fn(), dismiss: vi.fn(), restore: vi.fn(),
+    review: vi.fn(), dismiss: vi.fn(), restore: vi.fn(), reasons: vi.fn(),
     quantity: vi.fn(), tasks: vi.fn(), list: vi.fn(), create: vi.fn(), bulk: vi.fn(), readiness: vi.fn(),
     classesGet: vi.fn(), classesPut: vi.fn(),
     notify: vi.fn(), toastSuccess: vi.fn(), toastWarning: vi.fn(),
@@ -42,6 +42,7 @@ vi.mock('@/constants/errorMessages', () => ({
 vi.mock('@/services/api', () => ({
     readingReviewApi: { get: mocks.review, dismissSymbol: mocks.dismiss, restoreSymbol: mocks.restore },
     calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks },
+    calculationDetailApi: { memberReasons: mocks.reasons },
     // 「足す」は bulkCreateMembers（まとめて 1 回）。create（1 件ずつ）は使わないことを確かめるために置く
     membersApi: { list: mocks.list, create: mocks.create, bulkCreateMembers: mocks.bulk },
     readinessApi: { get: mocks.readiness },
@@ -189,6 +190,147 @@ beforeEach(() => {
     mocks.classesGet.mockResolvedValue(faceClasses());
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe('複数の取込元と、階全体の二重計上候補', () => {
+    const sources = ['a', 'b'].map((id, i) => ({
+        id, drawing_id: 'd', filename: '伏図.jww', page: 1, regions: [[0.5 * i, 0, 0.5 * (i + 1), 1]],
+        region_count: 1, member_ids: [`m${i + 1}`], moved_count: 0,
+    }));
+    const report = (id: string) => review({
+        source_id: id, sources, drawing: { id: 'd', page: 1, image_url: `drawing-${id}` },
+        page_member_ids: sources.find(s => s.id === id).member_ids, dismissed_symbols: [],
+        missing_symbols: id === 'a' ? G1A.map(item => ({ ...item, other_source_member_ids: ['m2'] })) : [CS20],
+        overlaps: [{ member_ids: ['m1', 'm2'], basis: 'drawing', reason: '同じ位置です' }],
+        flags: { m1: [{ code: 'POSSIBLE_DUPLICATE', message: '原図の位置を確認', severity: 'warn', field: null }] },
+    });
+    const picker = () => screen.getByRole('combobox', { name: '照合する原図と読取範囲' });
+    beforeEach(() => {
+        mocks.review.mockImplementation(async (_floorId, id = 'a') => report(id));
+    });
+
+    it('同符号を一括確認から外し、組内で選んだ1部材の原図・仮の数量・保存済み根拠だけを示す', async () => {
+        state([column, { ...column, id: 'm2' }]);
+        mocks.quantity.mockResolvedValue({ data: { details: [
+            { id: 'm1', calculation_status: 'calculated', formwork_area: 9, concrete_volume: 2 },
+            { id: 'm2', calculation_status: 'provisional', formwork_area: 8, concrete_volume: 3, provisional_reasons: ['位置が未確認'] },
+        ] } });
+        const old = deferred<unknown>();
+        mocks.reasons.mockReturnValueOnce(old.promise).mockResolvedValue({
+            total: 4, truncated: true, reasons: [{ id: 'r2', member_id: 'm2', type_label: '型枠', reasoning: '2本目の根拠' }],
+        });
+        await show();
+        expect(screen.getByText('数量は未取得・未確定です')).toBeVisible();
+        expect(screen.getByRole('button', { name: '注意の 0 符号も確認' })).toBeDisabled();
+        const compare = within(screen.getByRole('region', { name: '二重計上の確認' }));
+        fireEvent.click(compare.getByRole('button', { name: '候補を比較' }));
+        fireEvent.click(compare.getByRole('button', { name: /取込元 1/ }));
+        const reasonsButton = () => screen.getByRole('button', { name: '計算根拠を見る' });
+        fireEvent.click(reasonsButton());
+        expect(mocks.reasons).toHaveBeenCalledWith('p1', 'm1');
+        fireEvent.click(compare.getByRole('button', { name: /取込元 2/ }));
+        await settle();
+        expect(picker()).toHaveValue('b');
+        expect(drawing()).toHaveAttribute('data-image', 'drawing-b');
+        expect(mocks.quantity).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('[data-review-row="m:m2"]')).toHaveAttribute('aria-selected', 'true');
+        expect(document.querySelector('[data-review-row="m:m1"]')).toHaveAttribute('aria-selected', 'false');
+        fireEvent.click(reasonsButton());
+        await settle();
+        expect(mocks.reasons).toHaveBeenCalledWith('p1', 'm2');
+        await act(async () => old.resolve({ reasons: [{ id: 'r1', member_id: 'm1', reasoning: '1本目の根拠' }] }));
+        const evidence = screen.getByRole('region', { name: '選んだ部材の根拠' });
+        expect(evidence).toHaveTextContent('2本目の根拠');
+        expect(evidence).not.toHaveTextContent('1本目の根拠');
+        expect(evidence).toHaveTextContent('仮の数量型枠 8.00㎡');
+        expect(evidence).toHaveTextContent('位置が未確認');
+        expect(evidence).toHaveTextContent('全4件のうち新しい1件');
+    });
+
+    it('切替直後に旧図の候補を外し、遅れて届いた応答で別の範囲を対象外にしない', async () => {
+        await show();
+        const pending = deferred<ReadingReviewData>();
+        mocks.review.mockReturnValueOnce(pending.promise);
+        fireEvent.change(picker(), { target: { value: 'b' } });
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        expect(drawing()).toHaveAttribute('data-image', '');
+        await settle();
+        expect(mocks.review).toHaveBeenLastCalledWith('f1', 'b');
+        fireEvent.change(picker(), { target: { value: 'a' } });
+        await settle();
+        await act(async () => pending.resolve(report('b')));
+        expect(drawing()).toHaveAttribute('data-image', 'drawing-a');
+        openBand();
+        fireEvent.click(button('G1A を対象外にする'));
+        expect(inBand().getByText('この取込元の同じ符号すべて（3 か所）')).toBeVisible();
+        fireEvent.click(button('3 か所とも対象外にする'));
+        await settle();
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', {
+            source_id: 'a', symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: true,
+        });
+    });
+
+    it('別の取込元にある近くの同符号を追加前に見比べられる', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        fireEvent.click(button('G1A の原図を見る（1）'));
+        await settle();
+        expect(picker()).toHaveValue('b');
+        expect(mocks.bulk).not.toHaveBeenCalled();
+        expect(inBand().queryByRole('group', { name: 'G1A を部材として足す' })).toBeNull();
+    });
+
+    it('部材が別階に移っている階も表示し、未照合を拾い漏れなしと扱わない', async () => {
+        state([]);
+        mocks.review.mockResolvedValue(review({
+            sources: [{ ...sources[0], member_ids: [], moved_count: 2 }], source_id: 'a',
+            missing_symbols: [], dismissed_symbols: [], check_note: 'この階に対応する部材がありません',
+            missing_summary: { by_reason: { NOT_READ: 0, NOT_IN_SCHEDULE: 0, STEEL: 0 }, checked: false, needs_decision: 0, dismissed: 0 },
+        }));
+        await show();
+        expect(band()).toHaveTextContent('この階に対応する部材がありません');
+        expect(screen.getByText(/別の階にある部材も 2 件/)).toBeVisible();
+        expect(screen.queryByText(/拾い漏れの候補はありません/)).toBeNull();
+    });
+
+    it('件数が多い場合も符号の絞り込みと次の組で候補を探せる', async () => {
+        const members = Array.from({ length: 12 }, (_, i) => ({ ...column, id: `m${i + 1}`, name: `C${i + 1}` }));
+        state(members);
+        mocks.review.mockResolvedValue({
+            ...report('a'), missing_symbols: Array.from({ length: 35 }, (_, i) => label(`B${i + 1}`)),
+            overlaps: members.slice(1).map(m => ({ member_ids: ['m1', m.id], basis: 'model', reason: `${m.name} と照合` })),
+        });
+        await show();
+        openBand();
+        expect(tableRows()).toHaveLength(30);
+        fireEvent.click(button('続きを表示（残り 5 行）'));
+        expect(tableRows()).toHaveLength(35);
+        fireEvent.change(inBand().getByRole('searchbox'), { target: { value: 'Ｂ３５' } });
+        expect(tableRows()).toHaveLength(1);
+        expect(button('B35 の位置を原図で示す')).toBeVisible();
+        const compare = within(screen.getByRole('region', { name: '二重計上の確認' }));
+        fireEvent.click(compare.getByRole('button', { name: '候補を比較' }));
+        expect(compare.queryByText(/C12 と照合/)).toBeNull();
+        fireEvent.click(compare.getByRole('button', { name: '次の10組' }));
+        expect(compare.getByText(/C12 と照合/)).toBeVisible();
+        fireEvent.change(compare.getByRole('searchbox'), { target: { value: 'Ｃ５' } });
+        expect(compare.getByText(/C5 と照合/)).toBeVisible();
+        expect(compare.queryByText(/C12 と照合/)).toBeNull();
+    });
+
+    it('指定した取込元と応答が違う場合は、照合や対象外の操作を止めてやり直せる', async () => {
+        await show();
+        mocks.review.mockResolvedValueOnce(report('a'));
+        fireEvent.change(picker(), { target: { value: 'b' } });
+        await settle();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        expect(drawing()).toHaveAttribute('data-image', '');
+        fireEvent.click(screen.getByRole('button', { name: '最初の取込元で読み直す' }));
+        await tick();
+        expect(picker()).toHaveValue('a');
+    });
+});
 
 describe('部材になっていない符号の帯', () => {
     it('既定は閉じた 1 行で、決めるもの・鉄骨・対象外にしたものの数を出す。原図には「決めるもの」の印を渡す', async () => {
