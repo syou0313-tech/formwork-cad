@@ -186,9 +186,16 @@ class BatchImportService:
                 prepare_kwargs = {"page": page_no}
                 if validated_page_count is not None:
                     prepare_kwargs["validated_page_count"] = validated_page_count
-                image_bytes, image_mime, _ = await asyncio.to_thread(
+                image_bytes, image_mime, schedule_meta = await asyncio.to_thread(
                     DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
                 )
+                # JWW を補って読んだ断面リストも、人へ届ける（2026-12-12 点検）
+                from src.services.import_pipeline_service import _jww_read_adjusted_warning
+                adjusted = _jww_read_adjusted_warning(schedule_meta)
+                if adjusted:
+                    adjusted = {**adjusted, "detail": {**adjusted["detail"], "page": page_no}}
+                    entry.setdefault("warnings", []).append(adjusted)
+                    all_warnings.append(adjusted)
                 if spend is not None:
                     spend.start_page(page_no)
                 res = await ai.extract_member_schedule(
@@ -215,7 +222,7 @@ class BatchImportService:
                         warning = {"code": "W_SCHEDULE_CASE_COLLISION", "severity": "review",
                                    "message": user_message("W_SCHEDULE_CASE_COLLISION", names=names),
                                    "detail": {"page": page_no, "symbols": collisions[:50]}}
-                        entry["warnings"] = [warning]
+                        entry.setdefault("warnings", []).append(warning)
                         all_warnings.append(warning)
             except TaskInactiveError:
                 await db.rollback()

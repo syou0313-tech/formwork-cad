@@ -16,6 +16,9 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = REPO_ROOT / "scripts" / "local-cad"
 
+# backend だけをマウントしたコンテナの中（AGENTS.md の docker compose exec backend pytest）には起動スクリプトが無い
+pytestmark = pytest.mark.skipif(not LAUNCHER.exists(), reason="scripts/local-cad が無い（backend だけの環境）")
+
 FAKE_DOCKER = """#!/usr/bin/env bash
 # 呼ばれた引数を 1 行に残し、-f で渡された一時ファイルの中身も残す
 log="$FAKE_DOCKER_LOG"

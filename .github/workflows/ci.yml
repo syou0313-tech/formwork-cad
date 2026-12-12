@@ -62,7 +62,10 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/formwork_ci
           JWT_SECRET_KEY: test-secret-key-for-ci-only
           DEBUG: "true"
-        run: alembic upgrade head
+        # Match container startup so the browser database inherits ST_Extrude.
+        run: |
+          python -m src.scripts.bootstrap_empty_db
+          alembic upgrade head
 
       - name: Create isolated test databases
         working-directory: backend

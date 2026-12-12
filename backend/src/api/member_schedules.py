@@ -23,6 +23,7 @@ from src.api.deps import (
 )
 from src.core.permissions import Role, has_permission
 from src.db.models import MemberSchedule, Project, User
+from src.services.import_pipeline_service import _jww_read_adjusted_warning
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.drawing_service import MAX_DRAWING_BYTES
 from src.services.member_schedule_service import (
@@ -140,7 +141,7 @@ async def import_schedule(
         prepare_kwargs = {"page": page}
         if validated_page_count is not None:
             prepare_kwargs["validated_page_count"] = validated_page_count
-        image_bytes, image_mime, _meta = await run_in_threadpool(
+        image_bytes, image_mime, prepared_meta = await run_in_threadpool(
             DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
         )
     except ValueError as e:
@@ -194,6 +195,8 @@ async def import_schedule(
         **stats,
         "total": len(rows),
         "schedules": [_row(r) for r in rows],
+        # JWW を補って読んだ時は人へ届ける（2026-12-12 点検）
+        "warnings": [w for w in [_jww_read_adjusted_warning(prepared_meta)] if w],
     }
 
 

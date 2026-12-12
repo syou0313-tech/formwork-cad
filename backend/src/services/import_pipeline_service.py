@@ -318,6 +318,35 @@ def _safe_tile_findings(raw_findings: Any) -> list[dict[str, Any]]:
     return safe
 
 
+def _jww_read_adjusted_warning(preprocess_meta: Any) -> dict[str, Any] | None:
+    """JWW を読む時に補正・許容したことを、取込の警告（要確認）にする。
+
+    ブロック定義の時刻を直して読んだ数と、文字化けを許した画層名の欄を、前処理の meta から拾う。
+    meta に入れるだけでは人に届かないので、取込の警告として残す（2026-12-11 点検の指摘）。
+    """
+    if not isinstance(preprocess_meta, dict) or preprocess_meta.get("source") != "jww":
+        return None
+    corrections = preprocess_meta.get("block_time_corrections")
+    if not isinstance(corrections, int) or isinstance(corrections, bool) or corrections < 0:
+        corrections = 0
+    fields = preprocess_meta.get("tolerated_decode_fields")
+    if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
+        fields = []
+    if not corrections and not fields:
+        return None
+    from src.core.error_codes import user_message
+    parts = []
+    if corrections:
+        parts.append(f"ブロック定義の時刻の形を {corrections} 件直した")
+    if fields:
+        parts.append(f"文字化けした画層名 {len(fields)} 件をそのまま使った")
+    return {
+        "code": "W_JWW_READ_ADJUSTED", "severity": "review",
+        "message": user_message("W_JWW_READ_ADJUSTED", details="・".join(parts)),
+        "detail": {"block_time_corrections": corrections, "tolerated_decode_fields": list(fields)},
+    }
+
+
 def _safe_tiled_import(
     raw_summary: Any,
     preprocess_meta: dict[str, Any],
@@ -1261,9 +1290,13 @@ class ImportPipelineService:
         stopped = spend.page_failure() if spend is not None else None
         if stopped is not None:
             extraction_result = {**extraction_result, **stopped}
+        # JWW を補って読んだことは、取込の終わり方（失敗・却下・成功）に関係なく人へ届ける（2026-12-12 点検）
+        jww_adjusted = _jww_read_adjusted_warning(preprocess_meta)
+        jww_adjusted_warnings = [jww_adjusted] if jww_adjusted else []
         if not extraction_result.get("success"):
             failure = {
                 "status": "FAILED",
+                "warnings": list(jww_adjusted_warnings),
                 "step": extraction_result.get("step") or "AI_VISION",
                 "error": extraction_result.get("error"),
                 "error_code": extraction_result.get("error_code"),
@@ -1346,7 +1379,7 @@ class ImportPipelineService:
                 "error": first.message,
                 "error_code": first.code,
                 "errors": [f.as_dict() for f in gate.findings],
-                "warnings": tile_warnings,
+                "warnings": [*tile_warnings, *jww_adjusted_warnings],
                 "data_committed": False,
                 "calculation_completed": False,
                 "members_created": 0,
@@ -1404,6 +1437,8 @@ class ImportPipelineService:
                 "message": _um("W_GRID_LABEL_CONFLICT", names=names),
                 "detail": {"conflicts": grid_label_conflicts},
             })
+
+        warnings.extend(jww_adjusted_warnings)
 
         # 1b. 符号表（断面リスト読み取り結果）で寸法を引当てる（2段階読み取りの第2段）。
         # 伏図には符号のみで断面寸法が載らないのが実図面の標準のため、
