@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import case, select, update
 from sqlalchemy import delete as sa_delete
@@ -383,6 +383,22 @@ async def get_bottom_formwork(
         for floor in result["by_floor"]:
             floor["total_area_m2"] = None
     return result
+
+
+@router.get("/projects/{project_id}/takeoff-review")
+async def get_takeoff_review(
+    project_id: UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """全階の拾い確認。原図の再展開・再計算・確認状態や履歴の書き込みは行わない。"""
+    project = await verify_project_access(db, project_id, org_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await CalculationService.calculate_project_formwork(
+        db, project_id, save_history=False, review_project=project,
+    )
 
 
 @router.get("/projects/{project_id}/calculation")

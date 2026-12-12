@@ -90,6 +90,7 @@ def _as_dict(member: Member) -> dict:
         "source_bbox": member.source_bbox if page_box(member.source_bbox) else None,
         "ai_extracted": member.ai_extracted,
         "is_anchor": member.is_anchor, "parent_member_id": member.parent_member_id,
+        "is_locked": member.is_locked, "is_locked_by_approval": member.is_locked_by_approval,
         "properties": member.properties, "bottom_face_policy": member.bottom_face_policy,
     }
 

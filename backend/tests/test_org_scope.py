@@ -1887,6 +1887,8 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/value-sources", DENIED),
         ("GET /api/projects/{project_id}/auxiliary-items",
          f"/api/projects/{p}/auxiliary-items", DENIED),
+        ("GET /api/projects/{project_id}/takeoff-review",
+         f"/api/projects/{p}/takeoff-review", DENIED),
         ("GET /api/projects/{project_id}/calculation",
          f"/api/projects/{p}/calculation", DENIED),
         ("GET /api/projects/{project_id}/quantities/bottom-formwork",
