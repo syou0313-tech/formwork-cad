@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
 from src.db.models import Anchor, Floor, Member
-from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE, MEMBER_WRITABLE_PREDICATE_M
 from src.services.ai_vision_service import AIVisionService
 from src.services.reading_contract import reading_observation
 from src.services.calculation_staleness import mark_stale, refresh_stale_time
@@ -30,6 +29,7 @@ from src.services.drawing_preprocess_service import (
 )
 from src.services.formwork_classification_service import FormworkClassificationService
 from src.services.image_tiling_service import DEFAULT_MAX_TILES
+from src.services.import_sources import ImportSource, keep_protected
 from src.services.import_value_contract import with_import_contract
 from src.services.import_reading_adoption import (
     adopt_basis_candidate,
@@ -1056,11 +1056,12 @@ class ImportPipelineService:
             return None
         # 人の採用・編集履歴と値の契約をAI応答から偽装できないよう、この入口では受け取らない。
         cleaned = {k: v for k, v in value.items()
-                   if v is not None and k not in {"human_modified", "input_review", VALUE_CONTRACT_KEY}}
+                   if v is not None and k not in {"human_modified", "input_review", "copied_from_floor_id", VALUE_CONTRACT_KEY}}
         return cleaned or None
 
     @staticmethod
-    async def _assert_not_approved(db: AsyncSession, project_id: UUID) -> None:
+    async def _assert_not_approved(db: AsyncSession, project_id: UUID, *, floor_id: UUID | None = None,
+                                   drawing_id: UUID | None = None) -> None:
         """承認（確定）済みなら取込を中止する（書き込み直前の再判定）
 
         入口の依存（require_project_editable）はリクエスト受付時にしか効かない。
@@ -1072,11 +1073,19 @@ class ImportPipelineService:
         from src.core.exceptions import ConflictError
 
         row = (await db.execute(
-            text("SELECT settings FROM projects WHERE id = :pid"),
-            {"pid": str(project_id)},
+            text("""
+                SELECT settings FROM projects
+                WHERE id = :pid
+                  AND (CAST(:floor AS uuid) IS NULL OR EXISTS (
+                      SELECT 1 FROM floors WHERE id = :floor AND project_id = :pid))
+                  AND (CAST(:drawing AS uuid) IS NULL OR EXISTS (
+                      SELECT 1 FROM drawings WHERE id = :drawing AND project_id = :pid))
+                FOR UPDATE
+            """),
+            {"pid": project_id, "floor": floor_id, "drawing": drawing_id},
         )).first()
         if row is None:
-            return
+            raise ConflictError(message="案件・階・図面の組み合わせを確認できないため、取込を中止しました。")
         if (row.settings or {}).get("status") == "approved":
             raise ConflictError(
                 message=(
@@ -1103,6 +1112,7 @@ class ImportPipelineService:
         run_calculation: bool = True,
         enable_pdf_tiling: bool = False,
         spend=None,
+        jww_regions: list[dict] | None = None,
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
@@ -1110,7 +1120,8 @@ class ImportPipelineService:
               202頁級の大型ファイルでも指定ページだけを画像化する
         drawing_id: 保管済み図面から取り込んだ場合の図面ID。部材の出所として記録し、
               内訳書の数量を図面上で検算できるようにする（3-3 視覚トレーサビリティ）。
-              都度アップロード（保管しない）の場合は None ＝出所を辿れない
+              都度アップロードの時は原本のハッシュと頁で特定する
+        jww_regions: 同じ頁に複数の図がある時、今回選んだ範囲の組を一つの出所として扱う
         validated_page_count: DrawingServiceで全頁検証済みの場合の頁数。多頁処理で
               全フレーム検証を頁ごとに繰り返さず、選択頁だけを画像化する
         progress: TaskProgressReporter（WS-C）。celery 経路が渡し、各段の進捗を
@@ -1179,6 +1190,8 @@ class ImportPipelineService:
                 }
                 if enable_pdf_tiling is True:
                     prepare_kwargs["enable_pdf_tiling"] = True
+                if jww_regions:
+                    prepare_kwargs["jww_regions"] = jww_regions
                 if validated_page_count is not None:
                     prepare_kwargs["validated_page_count"] = validated_page_count
                 image_bytes, mime_type, meta = await asyncio.to_thread(
@@ -1292,7 +1305,8 @@ class ImportPipelineService:
             extraction_result = {**extraction_result, **stopped}
         # JWW を補って読んだことは、取込の終わり方（失敗・却下・成功）に関係なく人へ届ける（2026-12-12 点検）
         jww_adjusted = _jww_read_adjusted_warning(preprocess_meta)
-        jww_adjusted_warnings = [jww_adjusted] if jww_adjusted else []
+        from src.services.jww_selection import region_warning
+        jww_adjusted_warnings = [w for w in (jww_adjusted, region_warning(preprocess_meta)) if w]
         if not extraction_result.get("success"):
             failure = {
                 "status": "FAILED",
@@ -1310,7 +1324,9 @@ class ImportPipelineService:
                 from src.services.import_resume import stopped_import
                 failure["cost_limit"] = await stopped_import(
                     db, spend, drawing_id=drawing_id, mode=mode, default_floor_id=floor_id,
-                    pages=[{"page": page, "role": "FLOOR_PLAN", "floor_id": str(floor_id)}])
+                    pages=[{"page": page, "role": "FLOOR_PLAN", "floor_id": str(floor_id),
+                            **({"jww_regions": jww_regions,
+                                "jww_sha256": hashlib.sha256(image_data).hexdigest()} if jww_regions else {})}])
             if use_tiled_extraction:
                 failure["tile_findings"] = _safe_tile_findings(
                     extraction_result.get("tile_findings")
@@ -1392,7 +1408,22 @@ class ImportPipelineService:
         members_data = gate.members_data
         # Runtime-bound source context; model-supplied drawing IDs are never trusted.
         source_sha256 = hashlib.sha256(image_data).hexdigest()
+        # 原図の外へ出た選択は描画時に切り詰められる。同じ画像を別の出所として増やさない。
+        source = ImportSource.make(
+            floor_id, drawing_id, page, source_sha256, preprocess_meta.get("jww_regions") or jww_regions)
+        unlocated = 0
         for member_data in members_data:
+            local_evidence = member_data.get("input_evidence")
+            selection = preprocess_meta.get("jww_regions")
+            if selection:
+                from src.services.jww_regions import remap_field_readings, to_full_bbox
+                local_bbox = ImportPipelineService._normalize_bbox(member_data.get("bbox_2d"))
+                member_data["bbox_2d"] = to_full_bbox(local_bbox, preprocess_meta)
+                if member_data["bbox_2d"] is None:
+                    unlocated += 1
+                mapped = remap_field_readings(local_evidence, preprocess_meta)
+                if mapped is not None:
+                    member_data["input_evidence"] = mapped
             member_data["_reading_observation"] = reading_observation(
                 member_data, drawing_id=str(drawing_id) if drawing_id else None,
                 page=page, content_sha256=source_sha256,
@@ -1404,12 +1435,23 @@ class ImportPipelineService:
             sent_knowledge = getattr(ai_service, "reading_knowledge", None)
             member_data["_reading_observation"]["knowledge"] = dict(sent_knowledge) if sent_knowledge else None
             member_data["input_evidence"] = ExtractionValidationService.normalize_input_evidence(member_data)
+            if selection:
+                # 元の文字・単位・タイルの控えは、画面で使う原図座標と区別して残す。
+                member_data["input_evidence"]["raw_input_evidence"] = local_evidence
+                member_data["_reading_observation"]["source"].update(
+                    jww_regions=selection, selection_bbox_2d=local_bbox)
         # AIの確信度と人の原図確認は独立。後段の計算で成功しても確定入力にはしない。
         gate_verdict = "NEEDS_REVIEW"
         warnings: list[dict] = [
             *(f.as_dict() for f in gate.findings),
             *tile_warnings,
         ]
+        if unlocated:
+            warnings.append({
+                "code": "W_JWW_POSITION_UNKNOWN", "severity": "review",
+                "message": f"{unlocated}件の部材の位置を原図に対応付けられません。範囲と原図を照合してください。",
+                "detail": {"count": unlocated},
+            })
         label_reading = extraction_result.get("label_reading") if use_label_reading else None
         if label_reading:
             warnings.extend(ImportPipelineService._label_reading_warnings(label_reading))
@@ -1447,69 +1489,6 @@ class ImportPipelineService:
         from src.core.error_codes import user_message
         from src.services.member_schedule_service import MemberScheduleService
         await progress.report("SCHEDULE_MATCH", 50, "符号表と照合しています")
-        # 階別断面（段階2-3）: この伏図がどの階かを鍵にして引き当てる。
-        # 同一符号C1でも 9F=900×900 / 2F=900×1000 と断面が違うのが実図面の標準。
-        schedule_floor_scope = await MemberScheduleService.floor_scope_for_floor(db, floor_id)
-        members_data, schedule_matched, schedule_rows = (
-            await MemberScheduleService.apply_to_members(
-                db, project_id, members_data, floor_scope=schedule_floor_scope,
-            )
-        )
-        # 符号表で鉄骨の部材になっている符号は、型枠の部材にしない（数えたうえで人へ知らせる）
-        steel_members = [m for m in members_data if m.get("_schedule_status") == "steel"]
-        if steel_members:
-            members_data = [m for m in members_data if m.get("_schedule_status") != "steel"]
-            steel_names = sorted({str(m.get("name") or "?") for m in steel_members})
-            warnings.append({
-                "code": "W_STEEL_MEMBERS_SKIPPED", "severity": "warning",
-                "message": user_message("W_STEEL_MEMBERS_SKIPPED", count=len(steel_members),
-                                        names="・".join(steel_names[:10])),
-                "detail": {"count": len(steel_members), "symbols": steel_names},
-            })
-            # 位置の基準の柱が鉄骨として外れた時は、残った柱から選び直す。選べなければ何も書かずに却下する
-            # （基準の無いまま登録すると、部材の位置が解決されず原点に重なる）
-            if any(m.get("is_anchor") for m in steel_members) and not ImportPipelineService._reanchor(members_data):
-                logger.warning("取込却下（SCHEDULE_MATCH）: 位置の基準の柱が鉄骨で、代わりの柱が無い")
-                finding = {"code": "E_ANCHOR_IS_STEEL", "severity": "reject",
-                           "message": user_message("E_ANCHOR_IS_STEEL", names="・".join(steel_names[:10])),
-                           "detail": {"symbols": steel_names}}
-                return {
-                    "status": "REJECTED", "step": "SCHEDULE_MATCH",
-                    "error": finding["message"], "error_code": finding["code"],
-                    "errors": [finding], "warnings": warnings,
-                    "data_committed": False, "calculation_completed": False,
-                    "members_created": 0, "snapshot_id": None,
-                }
-        type_mismatches = [m for m in members_data if m.get("_schedule_status") == "type_mismatch"]
-        if type_mismatches:
-            gate_verdict = "NEEDS_REVIEW"
-            warnings.append({
-                "code": "W_SCHEDULE_TYPE_MISMATCH", "severity": "review",
-                "message": user_message("W_SCHEDULE_TYPE_MISMATCH", count=len(type_mismatches)),
-                "detail": {"count": len(type_mismatches)},
-            })
-        if schedule_rows == 0 and not use_mock:
-            warnings.append({
-                "code": "W_SCHEDULE_EMPTY", "severity": "warning",
-                "message": user_message("W_SCHEDULE_EMPTY"), "detail": None,
-            })
-        # 「表に符号はあるが、この階の断面も共通の断面も無い」部材。
-        # 他階の断面で埋めると数量が黙って狂うため引当てず、人へ届ける（沈黙させない）
-        floor_miss = [m for m in members_data
-                      if m.get("_schedule_status") == "unresolved_floor"]
-        if floor_miss:
-            miss_names = sorted({str(m.get("name") or "?") for m in floor_miss})
-            warnings.append({
-                "code": "W_SCHEDULE_FLOOR_MISS", "severity": "review",
-                "message": user_message(
-                    "W_SCHEDULE_FLOOR_MISS",
-                    floor=schedule_floor_scope or "不明",
-                    count=len(floor_miss),
-                    names="・".join(miss_names[:10]),
-                ),
-                "detail": {"floor_scope": schedule_floor_scope, "symbols": miss_names},
-            })
-
         snapshot_id: UUID | None = None
         data_committed = False
         new_members: list[Member] = []
@@ -1518,10 +1497,93 @@ class ImportPipelineService:
         audit_entries: list[dict] = []
 
         try:
-            # replace の復元点は、anchorsを含む最初の業務mutationより前に作る。
-            # SnapshotServiceの新形式はanchorsも含めるため、ここを後ろへ戻すと
-            # 「AI取込前」という名前なのに取込後寸法を保存することになる。
-            if mode == "replace":
+            # 却下時はここで取ったロックを開放し、呼出元が読み込んだ階などは失効させない。
+            async with db.begin_nested() as schedule_guard:
+                # 符号表を読み始める前に案件をロックし、部材登録まで断面の更新と直列化する。
+                await ImportPipelineService._assert_not_approved(
+                    db, project_id, floor_id=floor_id, drawing_id=drawing_id)
+                # 階別断面（段階2-3）: この伏図がどの階かを鍵にして引き当てる。
+                # 同一符号C1でも 9F=900×900 / 2F=900×1000 と断面が違うのが実図面の標準。
+                schedule_floor_scope = await MemberScheduleService.floor_scope_for_floor(db, floor_id)
+                members_data, schedule_matched, schedule_rows = (
+                    await MemberScheduleService.apply_to_members(
+                        db, project_id, members_data, floor_scope=schedule_floor_scope,
+                    )
+                )
+                # 符号表で鉄骨の部材になっている符号は、型枠の部材にしない（数えたうえで人へ知らせる）
+                steel_members = [m for m in members_data if m.get("_schedule_status") == "steel"]
+                if steel_members:
+                    members_data = [m for m in members_data if m.get("_schedule_status") != "steel"]
+                    steel_names = sorted({str(m.get("name") or "?") for m in steel_members})
+                    warnings.append({
+                        "code": "W_STEEL_MEMBERS_SKIPPED", "severity": "warning",
+                        "message": user_message("W_STEEL_MEMBERS_SKIPPED", count=len(steel_members),
+                                                names="・".join(steel_names[:10])),
+                        "detail": {"count": len(steel_members), "symbols": steel_names},
+                    })
+                    # 位置の基準の柱が鉄骨として外れた時は、残った柱から選び直す。選べなければ何も書かずに却下する
+                    # （基準の無いまま登録すると、部材の位置が解決されず原点に重なる）
+                    if any(m.get("is_anchor") for m in steel_members) and not ImportPipelineService._reanchor(members_data):
+                        logger.warning("取込却下（SCHEDULE_MATCH）: 位置の基準の柱が鉄骨で、代わりの柱が無い")
+                        finding = {"code": "E_ANCHOR_IS_STEEL", "severity": "reject",
+                                   "message": user_message("E_ANCHOR_IS_STEEL", names="・".join(steel_names[:10])),
+                                   "detail": {"symbols": steel_names}}
+                        await schedule_guard.rollback()
+                        return {
+                            "status": "REJECTED", "step": "SCHEDULE_MATCH",
+                            "error": finding["message"], "error_code": finding["code"],
+                            "errors": [finding], "warnings": warnings,
+                            "data_committed": False, "calculation_completed": False,
+                            "members_created": 0, "snapshot_id": None,
+                        }
+                type_mismatches = [m for m in members_data if m.get("_schedule_status") == "type_mismatch"]
+                if type_mismatches:
+                    gate_verdict = "NEEDS_REVIEW"
+                    warnings.append({
+                        "code": "W_SCHEDULE_TYPE_MISMATCH", "severity": "review",
+                        "message": user_message("W_SCHEDULE_TYPE_MISMATCH", count=len(type_mismatches)),
+                        "detail": {"count": len(type_mismatches)},
+                    })
+                if schedule_rows == 0 and not use_mock:
+                    warnings.append({
+                        "code": "W_SCHEDULE_EMPTY", "severity": "warning",
+                        "message": user_message("W_SCHEDULE_EMPTY"), "detail": None,
+                    })
+                # 「表に符号はあるが、この階の断面も共通の断面も無い」部材。
+                # 他階の断面で埋めると数量が黙って狂うため引当てず、人へ届ける（沈黙させない）
+                floor_miss = [m for m in members_data
+                              if m.get("_schedule_status") == "unresolved_floor"]
+                if floor_miss:
+                    miss_names = sorted({str(m.get("name") or "?") for m in floor_miss})
+                    warnings.append({
+                        "code": "W_SCHEDULE_FLOOR_MISS", "severity": "review",
+                        "message": user_message(
+                            "W_SCHEDULE_FLOOR_MISS",
+                            floor=schedule_floor_scope or "不明",
+                            count=len(floor_miss),
+                            names="・".join(miss_names[:10]),
+                        ),
+                        "detail": {"floor_scope": schedule_floor_scope, "symbols": miss_names},
+                    })
+
+            from src.services import floor_origin_alignment, plan_vertical_members
+            vertical_settings = await plan_vertical_members.project_settings(db, project_id)
+            _vertical_below = plan_vertical_members.effective(vertical_settings) == plan_vertical_members.BELOW
+
+            # 画像を渡さない従来のデモだけは、出所のない未確定の初期データを入れ替える。
+            empty_demo = use_mock and not image_data and not drawing_id and not jww_regions and mode == "replace"
+            previous, overlapping = await source.previous(db, project_id, empty_demo=empty_demo)
+            doomed = [row for row in previous if row.writable]
+            protected = len(previous) - len(doomed)
+            if overlapping:
+                warnings.append({
+                    "code": "W_IMPORT_REGION_OVERLAP", "severity": "review",
+                    "message": user_message("W_IMPORT_REGION_OVERLAP", count=overlapping),
+                    "detail": {"count": overlapping},
+                })
+
+            # 追記でも同じ出所の再読なら、寸法線や部材を入れ替える前に退避する。
+            if mode == "replace" or previous:
                 from src.db.models import Snapshot
                 from src.services.snapshot_service import SnapshotService
 
@@ -1536,161 +1598,48 @@ class ImportPipelineService:
                 await db.flush()
                 snapshot_id = snapshot.id
 
-            # 2. Anchorテーブルに建物寸法を記録
-            await db.execute(
-                text("DELETE FROM anchors WHERE project_id = :pid"),
-                {"pid": project_id}
-            )
+            # 階・頁・範囲のどれかが異なる寸法線や、旧版の案件全体の寸法線を残す。
+            removed_anchors = (await db.execute(text("""
+                DELETE FROM anchors
+                WHERE project_id = :pid AND type IN ('WIDTH', 'DEPTH')
+                  AND ((floor_id = :fid AND source_key = :source)
+                       OR (:demo AND floor_id IS NULL AND source_key IS NULL))
+                RETURNING type, length
+            """), {"pid": project_id, "fid": floor_id, "source": source.key, "demo": empty_demo})).all()
+            for axis, column in (("WIDTH", "width"), ("DEPTH", "depth")):
+                length = building_dims.get(column)
+                if length:
+                    db.add(Anchor(
+                        project_id=project_id, floor_id=floor_id, source_key=source.key, type=axis,
+                        is_partial=bool(source.rectangles),
+                        start_x=0.0, start_y=0.0,
+                        end_x=length if axis == "WIDTH" else 0.0,
+                        end_y=length if axis == "DEPTH" else 0.0,
+                        length=length, original_length=length, confidence=1.0,
+                    ))
 
-            if building_dims.get("width"):
-                db.add(Anchor(
-                    project_id=project_id,
-                    type="WIDTH",
-                    start_x=0.0, start_y=0.0,
-                    end_x=building_dims["width"], end_y=0.0,
-                    length=building_dims["width"],
-                    original_length=building_dims["width"],
-                    confidence=1.0
-                ))
-
-            if building_dims.get("depth"):
-                db.add(Anchor(
-                    project_id=project_id,
-                    type="DEPTH",
-                    start_x=0.0, start_y=0.0,
-                    end_x=0.0, end_y=building_dims["depth"],
-                    length=building_dims["depth"],
-                    original_length=building_dims["depth"],
-                    confidence=1.0
-                ))
-
-            # 3. 部材をDBに登録
-            #
-            # ## 書き込み直前に承認状態を見る（2026-08-03 段階4 是正）
-            # require_project_editable は **リクエストを受け付けた瞬間**にしか
-            # 評価されない。この処理は celery タスク（soft_time_limit 600〜3600秒）で、
-            # AI 解析に数分かかる。その間に人が承認ボタンを押すと、
-            # 承認後に部材が INSERT されて確定総数量が黙って増えていた。
-            # 既存部材の UPDATE は MEMBER_WRITABLE_PREDICATE で守られるが、
-            # **新規 INSERT は述語の対象外**なので、ここで見るしかない。
-            # 「取込を投げてから承認ボタンを押す」は現場で普通に起きる順序で、
-            # 増えた分は承認スナップショットにも安全率にも乗らない。
-            await ImportPipelineService._assert_not_approved(db, project_id)
-
-            # mode="replace": 未確定部材を置き換える（ロック済み・承認済みは保持）。
-            #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
-            # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
-            # 伏図の柱・壁を下の階へ登録している案件（plan_vertical_members）では、置き換える範囲を
-            # 「どの階の伏図から読んだ部材か」で決める（部材に残した plan_floor_id。図面の ID や頁の番号では決めない）:
-            #   この階にある、上の階の伏図から移ってきた柱・壁は消さない（上の階の伏図の持ち物）
-            #   この階の伏図から読んで下の階へ移した柱・壁は、下の階にあっても消す（この階の伏図の持ち物）
-            # 扱いを「その階の床から上」へ戻した後の取り込み直しでも、移した部材が案件に残っている間は同じ決め方を使う
-            # （使わないと、移ってきた上の階の柱を消し、下の階へ移した自分の柱を残して二重になる）
-            from src.services import floor_origin_alignment, plan_vertical_members
-            _vertical_settings = await plan_vertical_members.project_settings(db, project_id)
-            _vertical_below = plan_vertical_members.effective(_vertical_settings) == plan_vertical_members.BELOW
-            _owned_replace = _vertical_below or await plan_vertical_members.has_moved_members(db, project_id)
-            if mode == "replace" and _owned_replace:
-                _owned = f"""
-                    FROM members m JOIN floors f ON f.id = m.floor_id
-                    WHERE f.project_id = :pid
-                      AND {MEMBER_WRITABLE_PREDICATE_M}
-                      AND COALESCE(m.is_confirmed, false) = false
-                      AND COALESCE(m.properties->>'human_modified', 'false') <> 'true'
-                      AND (
-                        (m.floor_id = :fid AND NOT (
-                            m.type = ANY(:vertical) AND m.ai_extracted->>'plan_vertical' = 'below'
-                            AND m.ai_extracted->>'plan_floor_id' IS DISTINCT FROM :plan_floor))
-                        OR (m.floor_id <> :fid AND m.type = ANY(:vertical)
-                            AND m.ai_extracted->>'plan_vertical' = 'below'
-                            AND m.ai_extracted->>'plan_floor_id' = :plan_floor)
-                      )
-                """
-                _owned_params = {"pid": project_id, "fid": floor_id, "plan_floor": str(floor_id),
-                                 "vertical": list(plan_vertical_members.VERTICAL_TYPES)}
-                doomed = (await db.execute(text(f"""
-                    SELECT m.id, m.name, m.type, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z
-                    {_owned}
-                """), _owned_params)).fetchall()
-                if doomed:
-                    await db.execute(text("""
-                        DELETE FROM members m USING floors f
-                        WHERE m.floor_id = f.id AND f.project_id = :pid AND m.id = ANY(:ids)
-                    """), {"pid": project_id, "ids": [r.id for r in doomed]})
-                    audit_entries.extend(build_entry(
-                        user_id=None,
-                        project_id=project_id,
-                        action_type="DELETE",
-                        target_table="members",
-                        target_id=r.id,
-                        target_name=r.name,
-                        old_value={"name": r.name, "type": r.type,
-                                   "width": _f_or_none(r.width),
-                                   "depth": _f_or_none(r.depth),
-                                   "height": _f_or_none(r.height),
-                                   "pos_x": _f_or_none(r.pos_x),
-                                   "pos_y": _f_or_none(r.pos_y),
-                                   "pos_z": _f_or_none(r.pos_z)},
-                        new_value=None,
-                        ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
-                    ) for r in doomed)
-                logger.info(
-                    "Cleared unconfirmed members owned by the plan of floor %s "
-                    "(locked/confirmed and columns/walls moved in from the upper plan preserved)", floor_id)
-            elif mode == "replace":
-                # 消える部材を中身ごと先に取る（監査ログの材料・2026-08-03 段階4 是正）。
-                # 旧実装はここで DELETE するだけで operation_logs に1行も残さなかった。
-                # 「取込で置き換えたら部材が減っていた、誰がやったか記録が無い」が
-                # 成立していた（同じ「部材が消える」事実なのに、
-                # DELETE /api/members/{id} だけが記録されている状態）。
-                doomed = (await db.execute(
-                    text(f"""
-                        SELECT id, name, type, width, depth, height,
-                               pos_x, pos_y, pos_z
-                        FROM members
-                        WHERE floor_id = :fid
-                          AND {MEMBER_WRITABLE_PREDICATE}
-                          AND COALESCE(is_confirmed, false) = false
-                          AND COALESCE(properties->>'human_modified', 'false') <> 'true'
-                    """),
-                    {"fid": floor_id}
-                )).fetchall()
-
-                await db.execute(
-                    text(f"""
-                        DELETE FROM members
-                        WHERE floor_id = :fid
-                          AND {MEMBER_WRITABLE_PREDICATE}
-                          AND COALESCE(is_confirmed, false) = false
-                          AND COALESCE(properties->>'human_modified', 'false') <> 'true'
-                    """),
-                    {"fid": floor_id}
-                )
-                if doomed:
-                    audit_entries.extend(build_entry(
-                        user_id=None,
-                        project_id=project_id,
-                        action_type="DELETE",
-                        target_table="members",
-                        target_id=r.id,
-                        target_name=r.name,
-                        old_value={"name": r.name, "type": r.type,
-                                   "width": _f_or_none(r.width),
-                                   "depth": _f_or_none(r.depth),
-                                   "height": _f_or_none(r.height),
-                                   "pos_x": _f_or_none(r.pos_x),
-                                   "pos_y": _f_or_none(r.pos_y),
-                                   "pos_z": _f_or_none(r.pos_z)},
-                        new_value=None,
-                        ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
-                    ) for r in doomed)
-                logger.info(
-                    "Cleared unconfirmed members for floor %s "
-                    "(locked/confirmed preserved)",
-                    floor_id,
-                )
-            else:
-                logger.info(f"Append mode: floor {floor_id} の既存部材は保持して追記")
+            # previous で書き込み可否をロック下で判定した行だけを削除する。
+            if doomed:
+                await db.execute(text("""
+                    DELETE FROM members m USING floors f
+                    WHERE m.floor_id = f.id AND f.project_id = :pid AND m.id = ANY(:ids)
+                """), {"pid": project_id, "ids": [row.id for row in doomed]})
+                audit_entries.extend(build_entry(
+                    user_id=None, project_id=project_id, action_type="DELETE",
+                    target_table="members", target_id=row.id, target_name=row.name,
+                    old_value={
+                        "name": row.name, "type": row.type,
+                        "width": _f_or_none(row.width), "depth": _f_or_none(row.depth),
+                        "height": _f_or_none(row.height), "pos_x": _f_or_none(row.pos_x),
+                        "pos_y": _f_or_none(row.pos_y), "pos_z": _f_or_none(row.pos_z),
+                    },
+                    ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
+                ) for row in doomed)
+                warnings.append({
+                    "code": "W_IMPORT_SOURCE_REPLACED", "severity": "info",
+                    "message": user_message("W_IMPORT_SOURCE_REPLACED", count=len(doomed)),
+                    "detail": {"count": len(doomed)},
+                })
 
             # 3b. grid座標テーブル（ゲート（1c）で構築済みのものを使用）
             logger.info(f"Grid coords: X={x_coords}, Y={y_coords}")
@@ -1717,8 +1666,15 @@ class ImportPipelineService:
 
             members_data = split_variable_members(members_data, _grid_position)
             _anchor_x, _anchor_y = anchor_grid_position(members_data, _x_position, _y_position)
+            candidates, skipped = keep_protected(previous, members_data)
+            if protected:
+                warnings.append({
+                    "code": "W_IMPORT_SOURCE_PROTECTED", "severity": "review",
+                    "message": user_message("W_IMPORT_SOURCE_PROTECTED", count=protected, skipped=skipped),
+                    "detail": {"count": protected, "skipped": skipped},
+                })
 
-            for m in members_data:
+            for m in candidates:
                 # 「AIが読んだ寸法」は幾何処理より前に控えておく。
                 # 後段はスパンを width/depth へ代入するため、処理後の値を ai_extracted に
                 # 記録すると、照合モーダルが「AIはスパンを幅として読んだ」かのように
@@ -1834,6 +1790,7 @@ class ImportPipelineService:
                     properties=ImportPipelineService._normalize_properties(
                         m.get("properties")),
                     ai_extracted={
+                        **source.evidence(),
                         # AIが読んだ寸法そのもの（幾何処理で上書きされる前の値）。
                         # 人間が「AIは何と読んだか」を検算するための証拠なので、
                         # システムが導出した値で塗り替えない
@@ -1894,7 +1851,7 @@ class ImportPipelineService:
 
             # 取込監査は削除監査と同じリストへ蓄積し、snapshot/anchors/delete/insert/
             # staleと一緒に log_operations の1回のcommitで確定する。
-            if new_members:
+            if new_members or previous or removed_anchors:
                 audit_entries.append(build_entry(
                     user_id=None,
                     project_id=project_id,
@@ -1906,6 +1863,12 @@ class ImportPipelineService:
                     new_value={
                         "floor_id": str(floor_id),
                         "inserted_member_count": len(new_members),
+                        **source.evidence(),
+                        "previous_dimensions": {a.type: a.length for a in removed_anchors},
+                        "replaced_member_count": len(doomed),
+                        "protected_member_count": protected,
+                        "skipped_duplicates": skipped,
+                        "overlapping_region_members": overlapping,
                         "mode": mode,
                     },
                     ai_instruction=f"図面の取込（page {page}・{mode}）",
@@ -1928,7 +1891,8 @@ class ImportPipelineService:
             logger.info(f"Resolved {resolved_count} members")
 
             # 5. 検証（第2ゲート: AI申告寸法 vs 配置実測。乖離が閾値超なら要確認警告）
-            validation = await CoordinateResolverService.validate_total_length(db, project_id)
+            validation = await CoordinateResolverService.validate_total_length(
+                db, project_id, floor_id=floor_id, source_key=source.key)
             if validation.get("status") == "WARNING":
                 logger.warning(f"Dimension validation warning: {validation.get('message')}")
                 ai_dims = validation.get("ai_dimensions") or {}
@@ -1944,7 +1908,7 @@ class ImportPipelineService:
                         "code": "W_DIM_MISMATCH", "severity": "review",
                         "message": user_message(
                             "W_DIM_MISMATCH",
-                            ai=f"{ai_dims.get('width', 0):.2f}×{ai_dims.get('depth', 0):.2f}",
+                            ai=f"{ai_dims.get('width') or 0:.2f}×{ai_dims.get('depth') or 0:.2f}",
                             actual=(
                                 f"{calc_dims.get('width', 0):.2f}×"
                                 f"{calc_dims.get('depth', 0):.2f}"
@@ -1984,6 +1948,20 @@ class ImportPipelineService:
                     "detail": origin,
                 })
             unaligned = floor_origin_alignment.unaligned_reasons(origin)
+            if source.rectangles:
+                # 部分図には独自の原点がある。同じ階に別の部材があるのに共通の通り芯が
+                # 足りない場合、仮の原点がたまたま一致しても位置が確かめられたとは限らない。
+                unknown_axes = [axis for axis, data in origin.get("axes", {}).items()
+                                if data.get("status") == "too_few"]
+                if unknown_axes and await db.scalar(text("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM members
+                        WHERE floor_id = :fid AND is_deleted IS NOT TRUE
+                          AND ai_extracted->>'import_source_key' IS DISTINCT FROM :source
+                    )
+                """), {"fid": floor_id, "source": source.key}):
+                    unaligned.append("・".join(unknown_axes) + "方向で別の図と共通の通り芯が不足しています。"
+                                     "部分図の原点と部材の重なりを確認してください")
             if unaligned:
                 warnings.append({
                     "code": "W_FLOOR_ORIGIN_UNALIGNED", "severity": "review",
@@ -2002,7 +1980,8 @@ class ImportPipelineService:
             # 5b. 伏図の柱・壁の階（2026-11-11）。人が案件の設定で「下の階」を選んでいる時だけ、この階の伏図から読んだ
             #     未確認の柱・壁を 1 つ下の階へ移す。座標の解決の後に行う（位置の基準の柱と解決の範囲を変えない）
             if _vertical_below:
-                vertical_move = await plan_vertical_members.move_floor_verticals_below(db, project_id, floor_id)
+                vertical_move = await plan_vertical_members.move_floor_verticals_below(
+                    db, project_id, floor_id, member_ids=[member.id for member in new_members])
                 await db.commit()
                 if vertical_move["moved"] or vertical_move["duplicates_removed"]:
                     warnings.append({
@@ -2010,6 +1989,14 @@ class ImportPipelineService:
                         "message": user_message("W_PLAN_VERTICALS_BELOW", count=vertical_move["moved"],
                                                 reason="案件の設定で「下の階」を選択"),
                         "detail": vertical_move,
+                    })
+                unresolved = vertical_move.get("unresolved_duplicates", 0)
+                if unresolved:
+                    warnings.append({
+                        "code": "W_JWW_POSITION_REVIEW", "severity": "review",
+                        "message": f"別の読取範囲と同じ位置にある柱・壁{unresolved}件を残しました。"
+                                   "範囲ごとに基準点が異なるため、原図で位置と数量の重複を確認してください。",
+                        "detail": {"count": unresolved},
                     })
 
             # 5b'. 要再計算の印の時刻を、この取込で部材を動かし終えた時刻に進める（2026-11-15・処理担当の洗い出し 7）。
@@ -2025,7 +2012,7 @@ class ImportPipelineService:
             try:
                 from src.services.watches import import_discards
                 await import_discards.record_page(db, project_id, floor_id, drawing_id, page, mode,
-                                                  label_reading, warnings)
+                                                  label_reading, warnings, source=source)
             except Exception:
                 logger.exception("取込で捨てた物の記録に失敗しました")
                 await db.rollback()

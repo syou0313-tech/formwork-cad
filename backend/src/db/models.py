@@ -1108,6 +1108,14 @@ class Anchor(Base):
     これを基準(0,0)として、相対座標系を構築する。
     """
     __tablename__ = "anchors"
+    __table_args__ = (
+        UniqueConstraint("project_id", "floor_id", "source_key", "type", name="uq_anchors_source"),
+    )
+    # 旧版の建物全体の記録は NULL のまま。新規の伏図は階と出所ごとに持つ。
+    floor_id = Column(UUID(as_uuid=True), ForeignKey("floors.id", name="fk_anchors_floor", ondelete="CASCADE"))
+    source_key = Column(String(64))
+    # 範囲を選択した図の寸法は、その範囲の部材と照合する。階全体の通り芯とは比較しない。
+    is_partial = Column(Boolean, nullable=False, default=False, server_default="false")
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     project_id = Column(UUID(as_uuid=True),

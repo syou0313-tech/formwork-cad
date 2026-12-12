@@ -2,7 +2,7 @@
 
 取込の 1 頁ごとに、床板にしなかった区画（梁で閉じない・階段や吹抜などの文字で飛ばした・符号が食い違った）の数と面積、
 部材にならない符号、鉄骨として飛ばした符号、外した柱を、案件の設定の保護するキー import_discards に残す（小さく保つ）。
-取込のたびにその頁の分を置き換え、階を入れ替える取込ではその階の分を消す（一括取込は階の最初の頁が入れ替え）。
+取込のたびに同じ階・図面・頁・範囲の分だけを置き換える。
 
 見張りはこの記録から:
 - 面積の物は床の網羅の材料にする（吹抜などとして飛ばした区画は「覆う側」に数え、根拠の文に件数と面積を書く）
@@ -21,6 +21,7 @@ import unicodedata
 from typing import Any
 
 from src.services.drawing_text_reading import ODD_REASON_TEXT, strip_brackets
+from src.services.import_sources import ImportSource
 
 from .core import Option, Suspicion, amount_number, fingerprint_of
 
@@ -142,7 +143,7 @@ def omitted_entries(settings: dict | None) -> dict[str, int]:
 
 
 async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, reading: dict | None,
-                      warnings: list | None) -> dict | None:
+                      warnings: list | None, *, source: ImportSource | None = None) -> dict | None:
     """取込の 1 頁の記録を案件の設定に残す（行の鍵を取って読み直す。その頁の分を置き換える）"""
     from datetime import datetime, timezone
 
@@ -157,7 +158,15 @@ async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, rea
     floor, drawing, number = str(floor_id), (str(drawing_id) if drawing_id else None), _int(page)
     entries = saved_entries(before)
     omitted = omitted_entries(before)
-    if mode == "replace":
+    if source:
+        entries = [e for e in entries if not (
+            e.get("floor_id") == floor and (
+                e.get("source_key") == source.key
+                or (not source.rectangles and not e.get("source_key") and drawing and e.get("drawing_id") == drawing
+                    and e.get("page") == number)
+            )
+        )]
+    elif mode == "replace":
         entries = [e for e in entries if e.get("floor_id") != floor]
         omitted.pop(floor, None)       # 階を入れ替える取込は、外した古い頁もその階の分は無くなる
     else:
@@ -166,6 +175,8 @@ async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, rea
     skipped = await skipped_floors_of_page(db, before, floor_id, drawing_id, number)
     entry = entry_from(floor_id, drawing_id, page, reading, warnings, datetime.now(timezone.utc).isoformat(), skipped)
     if entry:
+        if source:
+            entry["source_key"] = source.key
         entries.append(entry)
     settings = dict(before)
     if len(entries) > MAX_ENTRIES:

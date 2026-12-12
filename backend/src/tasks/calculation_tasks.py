@@ -869,6 +869,7 @@ def import_ai_layout_task(
     mode: str = "replace",
     preserve_file: bool = False,
     drawing_id: str | None = None,
+    jww_selection: dict | None = None,
 ):
     """
     AI図面解析をバックグラウンドで実行
@@ -956,10 +957,15 @@ def import_ai_layout_task(
                 from src.services.ai_spend import AISpendGuard
                 org_id = None if use_mock else (await db.execute(
                     select(Project.organization_id).where(Project.id == UUID(project_id)))).scalar_one_or_none()
+                kwargs = {}
+                if jww_selection:
+                    from src.services.jww_selection import JwwSelection
+                    kwargs["jww_regions"] = JwwSelection.model_validate(jww_selection).checked(content)
                 result = await ImportPipelineService.run_import_pipeline(
                     db=db,
                     project_id=UUID(project_id),
                     image_data=content,
+                    **kwargs,
                     floor_id=UUID(floor_id),
                     use_mock=use_mock,
                     page=page,
@@ -1338,6 +1344,11 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             if drawing is None:
                 raise ValueError("指定の図面が見つかりません")
             content, page_count = await DrawingService.validated_content(db, drawing)
+            if any(p.get("jww_regions") for p in pages_plan):
+                import hashlib
+                digest = hashlib.sha256(content).hexdigest()
+                if any(p.get("jww_regions") and p.get("jww_sha256") != digest for p in pages_plan):
+                    raise ValueError("原図が変更されました。もう一度範囲を確認してください。")
             reading_event("drawing_validated", pages=page_count)
 
             org_row = (await db.execute(

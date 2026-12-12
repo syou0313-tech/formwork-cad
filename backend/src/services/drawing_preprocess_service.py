@@ -275,6 +275,7 @@ class DrawingPreprocessService:
         validated_page_count: int | None = None,
         enable_large_jww_tiling: bool = False,
         enable_pdf_tiling: bool = False,
+        jww_regions: list[dict] | None = None,
     ) -> tuple[bytes, str, dict]:
         """AI Vision へ渡す画像データを準備する
 
@@ -289,6 +290,8 @@ class DrawingPreprocessService:
             meta: {"source": "pdf"|"image", "page": int, "page_count": int}
         """
         mime = DrawingPreprocessService.detect_mime(data)
+        if jww_regions and mime != JWW_MIME:
+            raise ValueError("範囲指定はJWWだけに使用できます。")
         if mime == "application/pdf":
             if validated_page_count is None:
                 try:
@@ -355,6 +358,7 @@ class DrawingPreprocessService:
                 data,
                 long_side=long_side,
                 enable_large_jww_tiling=enable_large_jww_tiling,
+                **({"jww_regions": jww_regions} if jww_regions else {}),
             )
             logger.info(
                 "JWW preprocess: %s entities → PNG %sx%s %s bytes",

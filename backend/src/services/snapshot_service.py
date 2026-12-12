@@ -37,6 +37,7 @@ class SnapshotService:
         """現在のプロジェクト状態を完全な dict にシリアライズする"""
         proj_result = await db.execute(
             select(Project)
+            .execution_options(populate_existing=True)
             .options(
                 selectinload(Project.floors).selectinload(Floor.members).selectinload(Member.openings),
                 selectinload(Project.floors).selectinload(Floor.grids),
@@ -160,6 +161,9 @@ class SnapshotService:
             "anchors": [
                 {
                     "id": str(a.id),
+                    "floor_id": str(a.floor_id) if a.floor_id else None,
+                    "source_key": a.source_key,
+                    "is_partial": a.is_partial,
                     "type": a.type,
                     "start_x": a.start_x,
                     "start_y": a.start_y,
@@ -188,6 +192,18 @@ class SnapshotService:
         - solid/net geometry は復元しない（次回の積算実行で再生成される）
         - 旧形式（v1: フィールド欠落）のデータも .get フォールバックで復元可能
         """
+        # 旧形式の復元でも、作り直す階の寸法線を CASCADE で失わないように控える。
+        legacy_missing_anchors = "anchors" not in data
+        restored_floors = {UUID(f["id"]) for f in data.get("floors", [])}
+        if legacy_missing_anchors:
+            saved_anchors = (await db.execute(select(Anchor.__table__).where(
+                Anchor.project_id == project_id, Anchor.floor_id.in_(restored_floors)
+            ))).mappings().all()
+        else:
+            saved_anchors = data.get("anchors") or []
+            for anchor in saved_anchors:
+                if anchor.get("floor_id") and UUID(anchor["floor_id"]) not in restored_floors:
+                    raise ValueError("基準寸法線が復元対象外の階を参照しています")
         # 既存データの削除は FK 依存順に明示的に行う。
         # DB の FK は grids.floor_id / members.floor_id / members.parent_member_id が
         # NO ACTION のため、floors への bulk DELETE は FK 違反で必ず失敗する
@@ -203,25 +219,8 @@ class SnapshotService:
         await db.execute(delete(Grid).where(Grid.floor_id.in_(floor_ids)))
         await db.execute(delete(Floor).where(Floor.project_id == project_id))
 
-        # schema v3以降はAI申告の全体寸法（anchors）も復元する。
-        # 旧snapshotにキーが無い場合は現行anchorsを保持する（欠落を空として
-        # 解釈すると、旧記録の復元だけで寸法根拠が消えるため）。
-        legacy_missing_anchors = "anchors" not in data
         if not legacy_missing_anchors:
             await db.execute(delete(Anchor).where(Anchor.project_id == project_id))
-            for a_data in data.get("anchors") or []:
-                db.add(Anchor(
-                    id=UUID(a_data["id"]) if a_data.get("id") else uuid4(),
-                    project_id=project_id,
-                    type=a_data["type"],
-                    start_x=a_data.get("start_x", 0.0),
-                    start_y=a_data.get("start_y", 0.0),
-                    end_x=a_data.get("end_x", 0.0),
-                    end_y=a_data.get("end_y", 0.0),
-                    length=a_data.get("length", 0.0),
-                    original_length=a_data.get("original_length"),
-                    confidence=a_data.get("confidence", 1.0),
-                ))
         await db.flush()
 
         floors_restored = 0
@@ -385,6 +384,25 @@ class SnapshotService:
                     if o_data.get("is_deducted") is not None:
                         opening_kwargs["is_deducted"] = o_data["is_deducted"]
                     db.add(Opening(**opening_kwargs))
+
+        if saved_anchors:
+            await db.flush()  # 先に階を確定し、復元した階だけを参照させる
+            for a_data in saved_anchors:
+                db.add(Anchor(
+                    id=UUID(str(a_data["id"])) if a_data.get("id") else uuid4(),
+                    floor_id=UUID(str(a_data["floor_id"])) if a_data.get("floor_id") else None,
+                    source_key=a_data.get("source_key"),
+                    is_partial=a_data.get("is_partial", False),
+                    project_id=project_id,
+                    type=a_data["type"],
+                    start_x=a_data.get("start_x", 0.0),
+                    start_y=a_data.get("start_y", 0.0),
+                    end_x=a_data.get("end_x", 0.0),
+                    end_y=a_data.get("end_y", 0.0),
+                    length=a_data.get("length", 0.0),
+                    original_length=a_data.get("original_length"),
+                    confidence=a_data.get("confidence", 1.0),
+                ))
 
         # 親子リンクの復元（スナップショット外の親を指す旧データは安全に無視）
         if parent_links:

@@ -13,9 +13,11 @@ import { toast } from 'sonner';
 import { drawingsApi, projectsApi, schedulesApi } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
+import { ScheduleReviewPanel } from '@/components/ScheduleReviewPanel';
+import { ScheduleRowEditor, type ScheduleRow } from '@/components/ScheduleRowEditor';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { notifyApiError } from '@/constants/errorMessages';
-import { isInputConfirmed } from '@/utils/memberInputStatus';
+import { isStoredJww, useJwwRegions } from '@/features/import-wizard/JwwRegionEditor';
 import {
     AI_DRAWING_FILE_ACCEPT,
     AI_DRAWING_FORMATS_LABEL,
@@ -70,17 +72,15 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     // 階別断面（段階2-3）: 同一符号C1でも階ごとに断面が違う（9F=900×900 / 2F=900×1000）。
     // どの階の断面リストを読ませているかを人が指定する。空＝共通（全階のフォールバック）
     const [scheduleFloorScope, setScheduleFloorScope] = useState<string>('');
-    const [schedulePreview, setSchedulePreview] = useState<Array<{
-        id: string; symbol: string; floor_scope?: string;
-        // STL＝鉄骨の部材（型枠の対象外。伏図の同じ符号は部材にしない）
-        member_type?: string;
-        width: number | null; depth: number | null;
-    }>>([]);
+    const [schedulePreview, setSchedulePreview] = useState<ScheduleRow[]>([]);
+    const [editingRow, setEditingRow] = useState<ScheduleRow | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     // S8: 符号表の貼り付け一括追加
     const [isSchedulePasteOpen, setIsSchedulePasteOpen] = useState(false);
     const [schedulePasteText, setSchedulePasteText] = useState('');
     const [schedulePasteBusy, setSchedulePasteBusy] = useState(false);
+    const changingSchedule = scheduleBusy || schedulePasteBusy || deleting || !!editingRow;
 
     const handleSchedulePaste = async () => {
         if (!currentProject) return;
@@ -133,22 +133,28 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         if (!currentProject) return;
         const scope = row.floor_scope ?? '共通';
         if (!window.confirm(`断面リスト（符号表）から「階 ${scope} / ${row.symbol}」を削除します。よろしいですか？`)) return;
+        setDeleting(true);
         try {
             await schedulesApi.remove(currentProject.id, row.id);
             toast.success(`削除しました: 階 ${scope} / ${row.symbol}`);
             await refreshSchedules();
         } catch (e: any) {
             notifyApiError(e, { fallback: '符号の削除に失敗しました' });
+        } finally {
+            setDeleting(false);
         }
     };
     useEffect(() => { refreshSchedules(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     // 保管済み図面（2026-07-28 フェーズ1-3: 大容量PDFの再送回避）
-    type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number };
+    type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number; mime?: string };
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
     const [storingDrawing, setStoringDrawing] = useState(false);
     const selectedDrawing = drawings.find(d => d.id === selectedDrawingId) ?? null;
+    const planRange = useJwwRegions(currentProject?.id, !useMock && (selectedDrawing ? isStoredJww(selectedDrawing) : /\.jww$/i.test(file?.name ?? ''))
+        ? selectedDrawingId ?? file : null);
+    const scheduleRange = useJwwRegions(currentProject?.id, scheduleFile && /\.jww$/i.test(scheduleFile.name) ? scheduleFile : null);
 
     // サーバー保存後に画面再取得だけが失敗した場合、同じ入力を残すと利用者が
     // 「失敗した」と誤解して再送し、保存済み部材を二重登録できてしまう。
@@ -174,6 +180,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     useEffect(() => { refreshDrawings(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleStoreDrawing = async () => {
+        if (planRange.selection || planRange.editing || storingDrawing || loading) return;
         if (!currentProject) {
             toast.error('プロジェクトが選択されていません');
             return;
@@ -205,6 +212,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     };
 
     const handleImportSchedule = async () => {
+        if (scheduleRange.editing || changingSchedule) return;
         if (!currentProject) {
             toast.error('プロジェクトが選択されていません');
             return;
@@ -217,13 +225,20 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         const toastId = toast.loading('寸法表を読み取り中…（数十秒かかります）');
         try {
             const res = await schedulesApi.importSchedule(
-                currentProject.id, scheduleFile, schedulePage, scheduleFloorScope || null);
+                currentProject.id, scheduleFile, schedulePage, scheduleFloorScope || null,
+                ...(scheduleRange.selection ? [scheduleRange.selection] : []));
             setScheduleTotal(res.total ?? 0);
             setSchedulePreview(res.schedules ?? []);
             const skipped = res.skipped_manual > 0 ? `（手修正済み ${res.skipped_manual} 件は保護）` : '';
             toast.success(
                 `寸法表を読み取りました: ${res.saved} 件 / 階 ${res.floor_scope ?? '共通'}${skipped}`,
                 { id: toastId });
+            for (const warning of res.warnings ?? []) {
+                if (warning.message) toast.warning(warning.message);
+            }
+            for (const collision of res.case_collisions ?? []) {
+                toast.warning(`${collision.floor_scope} の「${collision.kept}」と「${collision.skipped}」は大文字・小文字だけが違うため、前者のみ保存しました。断面を確認してください。`);
+            }
             setScheduleFile(null);
         } catch (e: any) {
             notifyApiError(e, { id: toastId });
@@ -288,7 +303,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     };
 
     const handleImport = async () => {
-        if (loading || importInProgress) return;
+        if (loading || importInProgress || planRange.editing || storingDrawing) return;
         if (!currentProject || !currentFloorId) {
             toast.error('プロジェクトまたは階が選択されていません');
             return;
@@ -344,7 +359,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 useMock,
                 page,
                 importMode,
-                selectedDrawingId
+                selectedDrawingId,
+                ...(planRange.selection ? [planRange.selection] : [])
             );
 
             // 符号表ファースト案内（WS-B: 202 応答に W_SCHEDULE_EMPTY が載る）
@@ -392,7 +408,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     };
 
     return (
-        <div className="absolute top-16 left-64 w-[400px] bg-gray-900 border border-gray-700 shadow-xl rounded-lg p-5 text-white z-50 animate-fade-in-up">
+        <div className={`absolute top-16 left-2 sm:left-64 max-h-[calc(100dvh-5rem)] overflow-y-auto max-w-[calc(100vw-1rem)] sm:max-w-[calc(100vw-17rem)]
+            ${planRange.editing || scheduleRange.editing ? 'w-[880px]' : 'w-[440px]'} bg-gray-900 border border-gray-700 shadow-xl rounded-lg p-5 text-white z-50 animate-fade-in-up`}>
             {/* Header */}
             <div className="flex justify-between items-center mb-5">
                 <div className="flex items-center gap-2">
@@ -413,8 +430,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 {/* 実行中タスクの進捗（WS-C。パネルを開き直した時もここに出る） */}
                 {activeImportTask && <ImportProgressCard />}
                 <div className="p-3 bg-indigo-900/30 border border-indigo-500/50 rounded text-sm text-indigo-200">
-                    実際の構造図は「①寸法表（断面リスト）→②伏図（配置図）」の順で読み込むと、
-                    伏図の符号（C1・G1 等）に寸法が自動で入ります。
+                    寸法表と伏図はどちらからでも始められます。寸法表を後から追加したら、違いを照合して反映する部材を選んでください。
                 </div>
 
                 {/* ① 寸法表（断面リスト）2026-07-28 フェーズ1-2 */}
@@ -454,7 +470,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         />
                         <button
                             onClick={handleImportSchedule}
-                            disabled={scheduleBusy || !scheduleFile || aiStatus.blocked}
+                            disabled={changingSchedule || !scheduleFile || aiStatus.blocked || scheduleRange.editing}
                             className="px-2 py-1 text-xs rounded bg-amber-700 hover:bg-amber-600 disabled:opacity-40"
                         >
                             {scheduleBusy ? '読取中…' : '読み込む'}
@@ -464,6 +480,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         対応形式: {AI_DRAWING_FORMATS_LABEL}
                         {scheduleFile && <span className="block text-amber-200">選択中: {scheduleFile.name}</span>}
                     </div>
+                    {scheduleRange.editor}
                     {schedulePreview.length > 0 && (
                         // 階の列を出す（同じ符号が複数階ぶん並ぶため、階が見えないと読めない）
                         <div className="max-h-32 overflow-y-auto">
@@ -473,7 +490,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                         <th className="font-normal pr-2">階</th>
                                         <th className="font-normal pr-2">符号</th>
                                         <th className="font-normal pr-2">断面 b×D（m）</th>
-                                        <th className="font-normal w-6"></th>
+                                        <th className="font-normal w-16"></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -486,9 +503,15 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                                     ? <span className="text-gray-500">鉄骨（型枠の対象外）</span>
                                                     : <>{s.width ? Number(s.width.toFixed(3)) : '?'}×{s.depth ? Number(s.depth.toFixed(3)) : '−'}</>}
                                             </td>
-                                            <td className="text-right">
+                                            <td className="text-right whitespace-nowrap">
+                                                <button type="button" disabled={changingSchedule}
+                                                    aria-label={`${s.floor_scope} ${s.symbol} の断面を編集`}
+                                                    className="px-1 text-sky-300 hover:underline disabled:opacity-40"
+                                                    onClick={() => setEditingRow(s)}>編集</button>
                                                 <button
                                                     type="button"
+                                                    aria-label={`${s.floor_scope} ${s.symbol} の断面を削除`}
+                                                    disabled={changingSchedule}
                                                     onClick={() => handleDeleteSchedule(s)}
                                                     title="この行を断面リスト（符号表）から削除（階を間違えて読ませた行を消す）"
                                                     className="px-1 text-gray-500 hover:text-red-400"
@@ -502,6 +525,10 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                             </table>
                         </div>
                     )}
+
+                    {editingRow && currentProject && <ScheduleRowEditor
+                        projectId={currentProject.id} row={editingRow}
+                        onClose={reload => { setEditingRow(null); if (reload) void refreshSchedules(); }} />}
 
                     {/* S8: 手動一括追加（AI読取を経由しない案件でも符号表を作れる）。
                         実案件で符号16件がUIから投入不能でスクリプト直挿しになった教訓 */}
@@ -517,18 +544,18 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                             <textarea
                                 value={schedulePasteText}
                                 onChange={(e) => setSchedulePasteText(e.target.value)}
-                                placeholder={'1行1符号: 符号 種別 幅mm せいmm 高さmm\n例:\nC1\t柱\t900\t1,000\nb8\t小梁\t450\t900\nW15\t壁\t\t\t150'}
+                                placeholder={'1行1符号: 符号 種別 幅mm せいmm 高さmm\n例:\nC1\t柱\t900\t1,000\nb8\t小梁\t450\t900\nW15\t壁\t150'}
                                 className="w-full h-24 px-2 py-1 text-xs font-mono bg-gray-800 border border-gray-600 rounded"
                             />
                             <div className="text-[10px] text-gray-500">
                                 種別は 柱/大梁/小梁/壁/スラブ/地中梁/基礎/その他/鉄骨（または COL 等のコード）。
                                 鉄骨にした符号は、型枠の対象外として伏図から部材にしません。
-                                適用階は上の「階」欄に従います（空欄＝共通）
+                                壁・スラブの厚さは幅の欄に入力してください。適用階は上の「階」欄に従います（空欄＝共通）
                             </div>
                             <button
                                 type="button"
                                 onClick={handleSchedulePaste}
-                                disabled={schedulePasteBusy || schedulePasteText.trim() === ''}
+                                disabled={changingSchedule || schedulePasteText.trim() === ''}
                                 className="w-full px-2 py-1 text-xs rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40"
                             >
                                 {schedulePasteBusy ? '追加中…' : '一括追加（1件でも重複なら全件中止）'}
@@ -537,6 +564,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     )}
                 </div>
 
+                {currentProject && <ScheduleReviewPanel key={currentProject.id} projectId={currentProject.id}
+                    disabled={changingSchedule || importInProgress || loading} />}
+
                 <div className="text-sm font-bold text-indigo-300">② 伏図（配置図）</div>
 
                 {/* 保管済み図面の選択（大容量PDFの再送回避・2026-07-28 フェーズ1-3） */}
@@ -544,6 +574,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     <div className="p-2 rounded border border-gray-700 bg-gray-800/60 space-y-2">
                         <select
                             value={selectedDrawingId ?? ''}
+                            disabled={loading || storingDrawing}
                             onChange={(e) => {
                                 const drawingId = e.target.value || null;
                                 fileSelectionVersion.current += 1;
@@ -668,7 +699,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     </div>
                 )}
 
-                {/* 取込モード（2026-07-28 フェーズ1-4: 無警告の置き換えを廃止） */}
+                {!storingDrawing && planRange.editor}
                 <div className="mt-4 p-2 rounded bg-gray-800/70 border border-gray-700 space-y-1.5">
                     <div className="text-xs text-gray-400">取り込み方法</div>
                     <label className="flex items-start gap-2 text-sm text-gray-300 cursor-pointer">
@@ -676,19 +707,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                             onChange={() => setImportMode('replace')} className="mt-1" />
                         <span>
                             置き換え
-                            {(() => {
-                                const floor = currentProject?.floors.find(f => f.id === currentFloorId);
-                                const unconfirmed = floor?.members.filter(
-                                    m => !m.is_deleted && !m.is_locked && !isInputConfirmed(m)).length ?? 0;
-                                return unconfirmed > 0 ? (
-                                    <span className="block text-xs text-amber-400">
-                                        ⚠ この階の未確定部材 {unconfirmed} 件が置き換えられます
-                                        （確定済み・ロック済みは保持。直前の状態は自動保存され復元できます）
-                                    </span>
-                                ) : (
-                                    <span className="block text-xs text-gray-500">この階に読み取り結果を新規配置します</span>
-                                );
-                            })()}
+                            <span className="block text-xs text-gray-300">
+                                同じ図面・階・頁・範囲の未確認の候補を更新します。別の図や手修正・確認・ロック済みの部材を保持し、直前の状態を自動保存します。
+                            </span>
                         </span>
                     </label>
                     <label className="flex items-start gap-2 text-sm text-gray-300 cursor-pointer">
@@ -697,7 +718,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         <span>
                             追記
                             <span className="block text-xs text-gray-500">
-                                既存の部材を残したまま追加します（複数ページから1つの階を組み立てる時）
+                                新しい図を追加します。同じ図の再読時は、自動保存して未確認の候補を更新します。
                             </span>
                         </span>
                     </label>
@@ -710,6 +731,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                             type="checkbox"
                             id="useMock"
                             checked={useMock}
+                            disabled={planRange.editing || !!planRange.selection || storingDrawing}
                             onChange={(e) => setUseMock(e.target.checked)}
                             className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 bg-gray-700 border-gray-600"
                         />
@@ -720,10 +742,13 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 )}
 
                 {/* Action Buttons */}
-                {file && drawingFileKind(file.name) === 'ai' && (
+                {file && (planRange.editing || planRange.selection) && (
+                    <p className="text-xs text-amber-200">保管した図面を使う場合は、先に保管し、その図面で範囲を選んでください。</p>
+                )}
+                {file && drawingFileKind(file.name) === 'ai' && !planRange.editing && !planRange.selection && (
                     <button
                         onClick={handleStoreDrawing}
-                        disabled={storingDrawing}
+                        disabled={storingDrawing || loading}
                         className="w-full px-3 py-1.5 text-xs rounded border border-dashed border-gray-500 text-gray-300 hover:bg-gray-800 disabled:opacity-40"
                     >
                         {storingDrawing ? '保管中…' : '☁ この図面を保管して再利用する（大容量・複数ページはこちら）'}
@@ -732,7 +757,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
                 <button
                     onClick={handleImport}
-                    disabled={loading || importInProgress || (!file && !useMock && !selectedDrawingId)
+                    disabled={loading || storingDrawing || importInProgress || planRange.editing || (!file && !useMock && !selectedDrawingId)
                         || (aiStatus.blocked && !useMock && !(file && drawingFileKind(file.name) === 'dxf'))}
                     className={`w-full py-3 rounded font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition-all
                         ${loading || importInProgress

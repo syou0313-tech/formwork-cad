@@ -19,6 +19,7 @@ import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { useReadiness } from '@/features/readiness/ReadinessChips';
 import { BASE_SLAB_ACTION_LABEL, GROUND_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
+import { MissingDimensionsBand, type DimensionTarget } from './MissingDimensionsBand';
 import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
     buildRows, canSettleInReview, changesFor, changesForAll, displayNumber, hasConfirmable, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
@@ -363,6 +364,21 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         setSelectedKey(rowId);
         setUnplacedUi(current => (current.focus.length === 0 ? current : { ...current, focus: [] }));
     }, []);
+    // 階を移った後、その階の行で該当部材だけを選ぶ。同じ符号の寸法が揃っている行も一緒に編集しない。
+    const [dimensionTarget, setDimensionTarget] = useState<DimensionTarget | null>(null);
+    const selectedRow = useRef<HTMLTableRowElement>(null);
+    useEffect(() => {
+        if (!dimensionTarget || dimensionTarget.floorId !== floorId) return;
+        const owner = rows.find(row => row.members.some(member => member.id === dimensionTarget.memberId));
+        if (owner) {
+            if (owner.isGroup) setExpanded(current => new Set(current).add(owner.id));
+            selectMemberRow(owner.isGroup ? `m:${dimensionTarget.memberId}` : owner.id);
+        }
+        setDimensionTarget(null);
+    }, [dimensionTarget, floorId, rows, selectMemberRow]);
+    useEffect(() => {
+        if (selectedKey) selectedRow.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [selectedKey]);
     const focusUnplaced = useCallback((keys: string[]) => {
         setUnplacedUi(current => ({ ...current, focus: keys }));
         if (keys.length > 0) setSelectedKey(null);
@@ -439,7 +455,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         const baseSlabTargets = baseSlabTargetsOf(row);
         const baseSlabReasons = Array.from(new Set(row.members.flatMap(member => baseSlabById.get(member.id)?.reasons ?? [])));
         return <React.Fragment key={row.id}>
-            <tr data-review-row={row.id} aria-selected={isSelected}
+            <tr data-review-row={row.id} aria-selected={isSelected} ref={isSelected ? selectedRow : undefined}
                 className={`border-b border-zinc-800 align-top ${SEVERITY_STYLE[row.severity]} ${isSelected ? 'outline outline-1 outline-sky-500' : ''}`}
                 onClick={() => selectMemberRow(row.id)}>
                 <td className={`px-1 py-0.5 text-xs whitespace-nowrap ${STATUS_STYLE[row.severity]}`}>{STATUS_LABEL[row.severity]}</td>
@@ -566,6 +582,10 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
             </span>
         </header>
+        <MissingDimensionsBand floors={project.floors} busy={busy} onChoose={target => {
+            setDimensionTarget(target);
+            if (target.floorId !== floorId) setCurrentFloor(target.floorId);
+        }} />
         {trialAvailable && <LocalTrialPreparation projectId={projectId} floorId={floorId ?? undefined} scopeKey={JSON.stringify([identityKey, scope])} data={data} imageState={imageState} />}
         <div className="flex min-h-0 flex-1">
             <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} shrink-0 border-r border-zinc-800`}>

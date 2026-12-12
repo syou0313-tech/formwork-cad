@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     fetchProject: vi.fn(),
     onClose: vi.fn(),
     drawingsList: vi.fn(),
+    jwwPreview: vi.fn(),
     readingPlan: vi.fn(),
     drawingUpload: vi.fn(),
     schedulesList: vi.fn(),
@@ -37,12 +38,13 @@ vi.mock('@/services/api', () => ({
     projectsApi: { importDxf: mocks.importDxf, update: mocks.projectUpdate },
     drawingsApi: {
         list: mocks.drawingsList,
+        jwwPreview: mocks.jwwPreview,
         readingPlan: mocks.readingPlan,
         upload: mocks.drawingUpload,
         classifyPages: mocks.classifyPages,
         thumbnailUrl: vi.fn(),
     },
-    schedulesApi: { list: mocks.schedulesList },
+    schedulesApi: { list: mocks.schedulesList, review: async () => ({ items: [], can_apply: true }) },
     floorsApi: { create: mocks.floorsCreate },
     batchImportApi: { start: mocks.batchStart },
     spatialCalcApi: { getTaskStatus: mocks.getTaskStatus },
@@ -106,6 +108,31 @@ describe('ImportWizardの初期ファイル取込', () => {
     const drop = (name: string) => fireEvent.drop(screen.getByText('＋ 選択またはドロップ').parentElement!, {
         dataTransfer: { files: [new File(['%PDF'], name, { type: 'application/pdf' })] } });
     const uploaded = { id: 'drawing-9', filename: 'plan.pdf', page_count: 1, size_bytes: 2048, message: '保管しました' };
+
+    it.each(['FLOOR_PLAN', 'SCHEDULE'])('JWWの範囲を原図に結び、全図の判定をせずに %s を送る', async role => {
+        const region = { x1: 0, y1: 0, x2: 10, y2: 5 };
+        const view = { source_sha256: 'b'.repeat(64), image: 'AA==', jww_regions: [], suggested_region: region,
+            bbox: { min_x: 0, max_x: 100, min_y: 0, max_y: 50 }, margin_pixels: 0,
+            image_width: 100, image_height: 50, scale_pixels_per_unit: 1 };
+        mocks.drawingsList.mockResolvedValue({ drawings: [{ ...uploaded, filename: 'plan.JWW', page_roles: [{ role: 'DETAIL', page: 1 }] }] });
+        mocks.jwwPreview.mockResolvedValueOnce(view).mockResolvedValueOnce({ ...view, jww_regions: [region] });
+        mocks.batchStart.mockResolvedValue({ task_id: 'batch' });
+        render(<ImportWizard onClose={mocks.onClose} initialDrawingId={uploaded.id} />);
+        fireEvent.click(await screen.findByText('範囲を選ぶ'));
+        expect(screen.queryByText('選択した図面の頁を判定する →')).toBeNull();
+        fireEvent.click(await screen.findByText('本体の候補を拡大して確認'));
+        fireEvent.click(await screen.findByText('この範囲を使用'));
+        fireEvent.click(screen.getByText(role === 'FLOOR_PLAN' ? '伏図として階を選ぶ' : '断面リストとして確認へ'));
+        expect(screen.queryByText('頁をもう一度判定する')).toBeNull();
+        await waitFor(() => expect(screen.getByText(/読み取りを始める ▶/)).toBeEnabled());
+        fireEvent.click(screen.getByText(/読み取りを始める ▶/));
+        await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledWith(
+            'project-1', 'floor-1', uploaded.id, 'replace', [{
+                page: 1, role, floor_id: role === 'FLOOR_PLAN' ? 'floor-1' : null,
+                jww_selection: { source_sha256: view.source_sha256, regions: [region] },
+            }]));
+        expect(mocks.classifyPages).not.toHaveBeenCalled();
+    });
 
     it('保管図面を選んで明示的に開いた時だけ用途を求め、取得失敗から再試行できる', async () => {
         mocks.drawingsList.mockResolvedValue({ drawings: [uploaded] });

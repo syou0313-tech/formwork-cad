@@ -21,6 +21,37 @@ async function tick(ms = 400) { await act(async () => { await vi.advanceTimersBy
 beforeEach(() => { vi.resetAllMocks(); mocks.ready = true; mocks.user = { id: 'u1', organization_id: 'o1' }; vi.useFakeTimers(); mocks.calculating = false; state(); mocks.review.mockResolvedValue(review('current')); mocks.quantity.mockResolvedValue(quantity(12)); mocks.list.mockResolvedValue({ data: { members: [member] } }); mocks.tasks.mockResolvedValue({ total: 0 }); mocks.readiness.mockResolvedValue({ items: [], summary: { errors: 0, warnings: 0, ok: 0, can_calculate: true } }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('ReadingReview response scope', () => {
+    it('全階の不足を階・種類・符号・不足欄で分け、対象階の同じ符号のうち不足した部材だけを選ぶ', async () => {
+        const missing = (id: string, ...missing_fields: string[]) =>
+            ({ ...member, id, input_status: { missing_fields, is_confirmed: false } });
+        const lower = { id: 'f1', name: '1階', members: [
+            missing('a', 'height'), missing('b', 'height'), missing('c', 'width', 'height'),
+            { ...missing('d', 'height'), type: 'WAL' }, { ...missing('e', 'height'), is_deleted: true },
+        ] };
+        const upper = { id: 'f2', name: '2階', members: [member, missing('f', 'height')] };
+        mocks.state.currentProject = { id: 'p1', name: '合成', floors: [lower, upper] };
+        mocks.state.setCurrentFloor = vi.fn();
+        const ui = render(<ReadingReview projectId="p1" />);
+        await tick();
+        fireEvent.click(screen.getByText('5部材'));
+        const table = screen.getByRole('table', { name: '全階の不足寸法' });
+        const groups = Array.from(table.querySelectorAll('tbody tr'));
+        expect(groups.map(row => Array.from(row.querySelectorAll('td')).slice(0, 5).map(cell => cell.textContent))).toEqual([
+            ['1階', '柱', 'C1', '高さ', '2'], ['1階', '柱', 'C1', '幅、高さ', '1'],
+            ['1階', '壁', 'C1', '高さ', '1'], ['2階', '柱', 'C1', '高さ', '1'],
+        ]);
+        fireEvent.click(groups[3].querySelector('button')!);
+        expect(mocks.state.setCurrentFloor).toHaveBeenCalledWith('f2');
+        mocks.state.currentFloorId = 'f2';
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(document.querySelector('[data-review-row="m:f"]')).toHaveAttribute('aria-selected', 'true');
+        expect(document.querySelector('[data-review-row="m:m1"]')).toHaveAttribute('aria-selected', 'false');
+        mocks.state.currentProject = { id: 'p1', name: '合成', floors: [{ ...upper, members: [member] }] };
+        ui.rerender(<ReadingReview projectId="p1" />);
+        expect(screen.queryByText(/全階の寸法不足/)).toBeNull();
+    });
+
     it('rejects late old-floor responses after a newer success', async () => {
         const old = deferred<ReturnType<typeof review>>(); mocks.review.mockReturnValueOnce(old.promise);
         const ui = render(<ReadingReview projectId="p1" />); await tick();

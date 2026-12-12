@@ -18,6 +18,7 @@
 
 書き込みは一切しない（ステートレス）。結果の永続化もしない（やらない事項）。
 """
+import hashlib
 import io
 import logging
 import re
@@ -27,6 +28,8 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.services.import_sources import import_source_key
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +197,7 @@ class DimensionOracleService:
 
     @staticmethod
     async def build_entered_candidates(
-            db: AsyncSession, project_id: UUID) -> list[dict]:
+            db: AsyncSession, project_id: UUID, *, source_key: str | None = None) -> list[dict]:
         """入力済みの通り芯から照合候補を作る。
 
         候補 = 階×軸ごとの「隣接スパン」＋「両端間の全長」＋ anchors の全長。
@@ -203,6 +206,16 @@ class DimensionOracleService:
         実案件の誤読7件は全て隣接スパンか全長だった（REPORT 2026-08-06 続き2）。
         階をまたいで同一スパンは1候補に畳む（棟の pit/1F/R階 は同じ通り芯を持つ）。
         """
+        # JWW/DXF の文字照合には切り出し位置の情報がない。部分図は取込時の配置と照合する。
+        anchor_rows = (await db.execute(text("""
+            SELECT a.type, a.length, f.name, a.source_key
+            FROM anchors a LEFT JOIN floors f ON f.id = a.floor_id AND f.project_id = a.project_id
+            WHERE a.project_id = :pid AND NOT a.is_partial
+              AND (CAST(:source AS text) IS NULL OR a.source_key IS NULL OR a.source_key = :source)
+            ORDER BY f.name, a.type, a.length
+        """), {"pid": project_id, "source": source_key})).all()
+        # 対象図面の取込先が分かるときは、その階の通り芯を使う。旧案件は全階の従来照合を保つ。
+        source_floors = {row.name for row in anchor_rows if source_key and row.source_key and row.name}
         rows = (await db.execute(text("""
             SELECT f.name, g.axis_type, g.label, g.coordinate
             FROM grids g JOIN floors f ON g.floor_id = f.id
@@ -212,6 +225,8 @@ class DimensionOracleService:
 
         by_group: dict[tuple[str, str], list[tuple[str, float]]] = {}
         for floor_name, axis, label, coord in rows:
+            if source_floors and floor_name not in source_floors:
+                continue
             by_group.setdefault((floor_name, axis), []).append(
                 (label, float(coord)))
 
@@ -243,10 +258,7 @@ class DimensionOracleService:
                     int(round((last[1] - first[1]) * 1000.0)),
                     floor_name, "total")
 
-        anchor_rows = (await db.execute(text(
-            "SELECT type, length FROM anchors WHERE project_id = :pid"
-        ), {"pid": str(project_id)})).all()
-        for anchor_type, anchor_len in anchor_rows:
+        for anchor_type, anchor_len, floor_name, _source in anchor_rows:
             if anchor_len is None:
                 continue
             upper = (anchor_type or "").upper()
@@ -254,7 +266,7 @@ class DimensionOracleService:
             if axis is None:
                 continue
             add(axis, "全長", f"申告値({anchor_type})",
-                int(round(float(anchor_len) * 1000.0)), "-", "anchor")
+                int(round(float(anchor_len) * 1000.0)), floor_name or "-", "anchor")
 
         return list(merged.values())
 
@@ -264,10 +276,12 @@ class DimensionOracleService:
 
     @classmethod
     async def check(cls, db: AsyncSession, project_id: UUID,
-                    data: bytes, filename: str = "") -> dict:
+                    data: bytes, filename: str = "", *, drawing_id: UUID | None = None) -> dict:
         """入力済みスパンとCAD寸法文字を突合し、誤読候補を返す（書き込みなし）"""
         cad_values, meta = cls.collect_cad_values(data, filename)
-        candidates = await cls.build_entered_candidates(db, project_id)
+        # JWW/DXF は 1 頁。保管図面は ID、直接渡された図面は原本ハッシュで対応させる。
+        source_key = import_source_key(drawing_id, 1, hashlib.sha256(data).hexdigest())
+        candidates = await cls.build_entered_candidates(db, project_id, source_key=source_key)
 
         matched: list[dict] = []
         not_in_cad: list[dict] = []

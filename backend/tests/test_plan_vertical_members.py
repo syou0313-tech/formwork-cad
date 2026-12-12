@@ -341,6 +341,49 @@ async def test_unmoved_columns_of_the_lower_page_are_not_treated_as_duplicates(
     assert rows["p40_c1"].floor == "2F" and rows["p39_c1"].floor == "2F"
 
 
+@pytest.mark.parametrize("source_floor", ["基礎", "1F"])
+async def test_regional_columns_and_walls_need_review_when_origins_can_differ(
+        async_db_session, test_organization, test_user, source_floor):
+    db = async_db_session
+    project, floors = await _project(db, test_organization, test_user, ())
+    source, target = floors[source_floor], floors["基礎"]
+    left = [{"x1": 0, "y1": 0, "x2": 5, "y2": 5}]
+    right = [{"x1": 10, "y1": 0, "x2": 15, "y2": 5}]
+
+    def make(x, key, regions, *, previous=False, kind="COL", origin=source):
+        ai = {"jww_regions": regions, "import_floor_id": str(origin.id)}
+        if key:
+            ai["import_source_key"] = key
+        if previous:
+            ai["plan_vertical"] = "lowest"
+        return _column(target if previous else source, f"C{x}", x, 1, type=kind, ai_extracted=ai)
+
+    old = [
+        make(0, "left", left, previous=True),
+        make(0, "third", left, previous=True),  # 既存が2本でも新規1本の確認
+        make(2, None, [], previous=True, kind="WAL"),
+        make(4, "right", right, previous=True),
+        make(6, "left", left, previous=True, origin=floors["2F"]),
+        make(8, "right", right, previous=True),
+        make(10, "whole", [], previous=True),
+    ]
+    retained = [
+        make(0, "right", right), make(2, "left", left, kind="WAL"),
+        make(4, "whole", []), make(6, "left", left),
+    ]
+    duplicates = [make(8, "right", right), make(10, "another-whole", [])]
+    db.add_all([*old, *retained, *duplicates])
+    await db.commit()
+    result = await pvm.move_floor_verticals_below(db, project.id, source.id)
+    await db.commit()
+    assert result["unresolved_duplicates"] == len(retained)
+    assert result["duplicates_removed"] == len(duplicates)
+    assert result["kept_lowest" if source == target else "moved"] == len(retained)
+    rows = await _rows(db, {m.id: m.id for m in [*old, *retained, *duplicates]})
+    assert all(rows[m.id].floor == target.name for m in [*old, *retained])
+    assert all(rows[m.id] is None for m in duplicates)
+
+
 async def test_replace_under_below_keeps_columns_owned_by_the_upper_page(
         async_db_session, test_organization, test_user):
     """「下の階」の案件で 1 階伏図を取り込み直しても、2 階伏図から移ってきた 1F の柱は消さない。"""

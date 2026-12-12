@@ -52,6 +52,9 @@ class CoordinateResolverService:
         if member_ids is not None:
             scope += " AND m.id = ANY(CAST(:member_ids AS uuid[]))"
             parameters["member_ids"] = member_ids
+            # 登録の確定で案件ロックはいったん外れる。再読が ID 順、座標解決が基準点からの順に
+            # 同じ部材をロックして相互待ちにならないよう、ここも案件→部材の順にする。
+            await db.execute(text("SELECT id FROM projects WHERE id = :pid FOR UPDATE"), {"pid": project_id})
 
         # 部材位置を推測して再配置せず、同じ階のアンカーを持つ対象だけを扱う。
         await db.execute(text(f"""
@@ -64,20 +67,49 @@ class CoordinateResolverService:
             WHERE {scope} AND m.is_anchor = TRUE
         """), parameters)
 
+        # 同じ図面を複数階に使ったり柱を下階に移したりしても、別の伏図の基準点を借りない。
+        # 旧行どうしは出所キーが両方 NULL なので従来どおり同じ階で解決する。
+        same_plan = """
+            anchor.is_anchor = TRUE AND COALESCE(anchor.is_deleted, false) = false
+            AND (anchor.properties->>'copied_from_floor_id')
+                IS NOT DISTINCT FROM (m.properties->>'copied_from_floor_id')
+            AND (anchor.ai_extracted->>'import_source_key')
+                IS NOT DISTINCT FROM (m.ai_extracted->>'import_source_key')
+            AND COALESCE(anchor.ai_extracted->>'import_floor_id',
+                         anchor.ai_extracted->>'plan_floor_id', anchor.floor_id::text)
+                = COALESCE(m.ai_extracted->>'import_floor_id',
+                           m.ai_extracted->>'plan_floor_id', m.floor_id::text)
+        """
+        missing_anchor = "同じ図面・頁・範囲の基準点が見つからないため、相対座標を確認してください。"
+        parameters["missing_anchor"] = missing_anchor
+        if member_ids is not None:
+            # 新規行の既定値 VALID を、位置が決まったという判定として残さない。
+            await db.execute(text(f"""
+                UPDATE members m
+                SET integrity_status = 'WARNING', integrity_message = :missing_anchor
+                WHERE {scope} AND m.is_anchor = FALSE AND m.integrity_status = 'VALID'
+                  AND m.ai_extracted->>'import_source_key' IS NOT NULL
+                  AND m.relative_x IS NOT NULL AND m.relative_y IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM members anchor
+                      WHERE anchor.floor_id = m.floor_id AND {same_plan}
+                  )
+            """), parameters)
+
         # 3. 相対座標を持つ部材の表示用座標を更新
         update_sql = text(f"""
             UPDATE members m
             SET
                 pos_x = m.relative_x + COALESCE(m.offset_x, 0.0),
                 pos_y = m.relative_y + COALESCE(m.offset_y, 0.0),
-                integrity_status = 'VALID'
+                integrity_status = 'VALID',
+                integrity_message = NULLIF(m.integrity_message, :missing_anchor)
             WHERE {scope}
               AND m.is_anchor = FALSE
               AND m.relative_x IS NOT NULL AND m.relative_y IS NOT NULL
               AND EXISTS (
                   SELECT 1 FROM members anchor
-                  WHERE anchor.floor_id = m.floor_id AND anchor.is_anchor = TRUE
-                    AND COALESCE(anchor.is_deleted, false) = false
+                  WHERE anchor.floor_id = m.floor_id AND {same_plan}
               )
         """)
 
@@ -133,55 +165,62 @@ class CoordinateResolverService:
         await CoordinateResolverService.resolve_coordinates(db, project_id)
 
     @staticmethod
-    async def validate_total_length(db: AsyncSession, project_id: UUID) -> dict:
-        """
-        建物寸法チェック:
-        Anchorテーブルの建物全長と、部材のBounding Boxを比較。
-        差が10cm以上なら WARNING。
-        """
-        check_table_sql = text("SELECT to_regclass('public.anchors')")
-        table_exists = (await db.execute(check_table_sql)).scalar()
+    async def validate_total_length(db: AsyncSession, project_id: UUID, *,
+                                    floor_id: UUID | None = None, source_key: str | None = None) -> dict:
+        """取込中は当該の伏図だけ、再計算時は出所ごとに照合し最も大きい食い違いを返す。
 
-        if not table_exists:
+        旧版の階・出所がない寸法線は案件全体と比較する。
+        """
+        if not (await db.execute(text("SELECT to_regclass('public.anchors')"))).scalar():
             return {"status": "SKIPPED", "message": "Anchor data table missing."}
 
-        try:
-            anchors_sql = text("SELECT type, length FROM anchors WHERE project_id = :pid")
-            anchors_res = (await db.execute(anchors_sql, {"pid": project_id})).all()
-
-            ai_limit_x = None
-            ai_limit_y = None
-
-            for row in anchors_res:
-                atype = row.type.upper()
-                if 'WIDTH' in atype:
-                    ai_limit_x = row.length
-                elif 'DEPTH' in atype:
-                    ai_limit_y = row.length
-        except Exception as e:
-            logger.warning(f"Skipping Length Validation: Error reading anchors. ({e})")
-            return {"status": "SKIPPED", "message": f"Error: {e}"}
-
-        if ai_limit_x is None and ai_limit_y is None:
+        anchors = (await db.execute(text("""
+            SELECT floor_id, source_key, type, length FROM anchors
+            WHERE project_id = :pid
+              AND (CAST(:floor AS uuid) IS NULL OR floor_id = :floor)
+              AND (CAST(:source AS text) IS NULL OR source_key = :source)
+            ORDER BY floor_id, source_key, type, length
+        """), {"pid": project_id, "floor": floor_id, "source": source_key})).all()
+        limits = {}
+        for row in anchors:
+            kind = row.type.upper()
+            axis = "width" if "WIDTH" in kind else "depth" if "DEPTH" in kind else None
+            if axis and row.length is not None:
+                limits.setdefault((row.floor_id, row.source_key), {})[axis] = row.length
+        if not limits:
             return {"status": "SKIPPED", "message": "No Anchor dimensions found."}
 
-        extent_sql = text("""
-            SELECT
-                MIN(pos_x - COALESCE(width, 0)/2),
-                MAX(pos_x + COALESCE(width, 0)/2),
-                MIN(pos_y - COALESCE(depth, 0)/2),
-                MAX(pos_y + COALESCE(depth, 0)/2)
-            FROM members m
-            JOIN floors f ON m.floor_id = f.id
-            WHERE f.project_id = :pid
-              AND m.is_deleted = FALSE
-              AND m.width IS NOT NULL
-        """)
-        extent = (await db.execute(extent_sql, {"pid": project_id})).fetchone()
-
-        if not extent or extent[0] is None:
+        # GROUPING SETS で頁・範囲ごとと旧案件全体の外接矩形を一度に集計する。
+        extents = (await db.execute(text("""
+            WITH placements AS (
+                SELECT COALESCE(m.ai_extracted->>'import_floor_id',
+                                m.ai_extracted->>'plan_floor_id', m.floor_id::text) AS plan_floor,
+                       m.ai_extracted->>'import_source_key' AS source_key,
+                       m.pos_x, m.pos_y, m.width, m.depth
+                FROM members m JOIN floors f ON m.floor_id = f.id
+                WHERE f.project_id = :pid AND m.is_deleted = FALSE AND m.width IS NOT NULL
+                  AND m.properties->>'copied_from_floor_id' IS NULL
+                  AND (CAST(:source AS text) IS NULL OR m.ai_extracted->>'import_source_key' = :source)
+            )
+            SELECT plan_floor, source_key,
+                   MIN(pos_x - width/2), MAX(pos_x + width/2),
+                   MIN(pos_y - COALESCE(depth, 0)/2), MAX(pos_y + COALESCE(depth, 0)/2)
+            FROM placements
+            GROUP BY GROUPING SETS ((plan_floor, source_key), ())
+        """), {"pid": project_id, "source": source_key})).all()
+        bounds = {(row[0], row[1]): row[2:] for row in extents}
+        checks = []
+        for (floor, key), dims in limits.items():
+            extent = bounds.get((str(floor) if floor else None, key))
+            if extent and extent[0] is not None:
+                checks.append(CoordinateResolverService._compare_extent(
+                    extent, dims.get("width"), dims.get("depth")))
+        if not checks:
             return {"status": "SKIPPED", "message": "No members with dimensions found."}
+        return max(checks, key=lambda row: max(row.get("diff_x", 0), row.get("diff_y", 0)))
 
+    @staticmethod
+    def _compare_extent(extent, ai_limit_x, ai_limit_y) -> dict:
         try:
             min_x, max_x, min_y, max_y = [float(v) for v in extent]
             calc_width = max_x - min_x

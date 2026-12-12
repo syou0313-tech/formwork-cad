@@ -42,6 +42,7 @@ RELIES_ON = {
     "grids:create_grid": ("log_operations", _LOG),
     "grids:delete_grid": ("log_operations", _LOG),
     "grids:update_grid": ("log_operations", _LOG),
+    "member_schedules:apply_selected_schedule": ("log_operations", _LOG + "。断面の反映と要再計算の印を残す"),
     "members:bulk_create_members": ("log_operations", _LOG),
     "members:bulk_update_members": ("log_operations", _LOG),
     "members:create_member": ("log_operations", _LOG),

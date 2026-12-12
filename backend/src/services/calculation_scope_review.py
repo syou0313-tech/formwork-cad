@@ -335,6 +335,14 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             "adopted_basis": "saved_standard", "issues": issues,
             "summary": {"blockers": blockers, "reviews": reviews,
                         "can_approve": blockers == 0, "requires_scope_review": reviews > 0},
+            # 質問の表示用。承認の指紋や判定を変えず、部材名が重複していても階と不足欄をたどれるようにする。
+            "missing_dimensions": {
+                str(row["id"]): {"floor_id": str(row["floor_id"]) if row.get("floor_id") else None,
+                                 "floor_name": row.get("floor_name"), "type": row["type"],
+                                 "fields": statuses[str(row["id"])]["missing_fields"],
+                                 "locked": bool(row["is_locked"])}
+                for row in rows if str(row["id"]) in without_dimensions
+            },
             # 指紋の外（表示用）。FLOORS_SHARE_ELEVATION と同じ判定の階の一覧（積算準備が使う）
             "floors_share_elevation": (_floors_sharing_elevation_list(rows)
                                        if resolve_cross_floor(project.settings) else []),

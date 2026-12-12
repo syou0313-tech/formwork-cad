@@ -129,7 +129,9 @@ class BatchImportService:
             entry["stop_reason"] = "cost_limit"
             cost_stops.append(info)
             cost_pages.append({"page": entry["page"], "role": entry["role"],
-                               "floor_id": str(plan_entry["floor_id"]) if plan_entry.get("floor_id") else None})
+                               "floor_id": str(plan_entry["floor_id"]) if plan_entry.get("floor_id") else None,
+                               **{key: plan_entry[key] for key in ("jww_regions", "jww_sha256")
+                                  if plan_entry.get(key)}})
 
         schedule_pages = [p for p in pages_plan if p.get("role") == "SCHEDULE"]
         column_key_pages = [p for p in pages_plan if p.get("role") == "COLUMN_KEY"]
@@ -153,7 +155,15 @@ class BatchImportService:
         try:
             from src.services.reading.work_zone_figure import read_for_import as read_work_zones
             await reporter.ensure_active()
-            work_zone_reading = await read_work_zones(db, project_id, ai, spend=spend, progress=reporter)
+            if any(p.get("jww_regions") for p in pages_plan):
+                # 工区の自動検索は選択外も含む原図を送るため、範囲指定時は起動しない。
+                all_warnings.append({
+                    "code": "W_JWW_WORK_ZONE_SKIPPED", "severity": "review",
+                    "message": "範囲を指定したため工区図の自動読取を省きました。拾う工区を確認してください。",
+                    "detail": {},
+                })
+            else:
+                work_zone_reading = await read_work_zones(db, project_id, ai, spend=spend, progress=reporter)
         except TaskInactiveError:
             await db.rollback()
             raise
@@ -184,6 +194,8 @@ class BatchImportService:
                     if sched_floor_id else None
                 )
                 prepare_kwargs = {"page": page_no}
+                if p.get("jww_regions"):
+                    prepare_kwargs["jww_regions"] = p["jww_regions"]
                 if validated_page_count is not None:
                     prepare_kwargs["validated_page_count"] = validated_page_count
                 image_bytes, image_mime, schedule_meta = await asyncio.to_thread(
@@ -191,11 +203,12 @@ class BatchImportService:
                 )
                 # JWW を補って読んだ断面リストも、人へ届ける（2026-12-12 点検）
                 from src.services.import_pipeline_service import _jww_read_adjusted_warning
-                adjusted = _jww_read_adjusted_warning(schedule_meta)
-                if adjusted:
-                    adjusted = {**adjusted, "detail": {**adjusted["detail"], "page": page_no}}
-                    entry.setdefault("warnings", []).append(adjusted)
-                    all_warnings.append(adjusted)
+                from src.services.jww_selection import region_warning
+                for note in (_jww_read_adjusted_warning(schedule_meta), region_warning(schedule_meta)):
+                    if note:
+                        warning = {**note, "detail": {**note["detail"], "page": page_no}}
+                        entry.setdefault("warnings", []).append(warning)
+                        all_warnings.append(warning)
                 if spend is not None:
                     spend.start_page(page_no)
                 res = await ai.extract_member_schedule(
@@ -261,7 +274,8 @@ class BatchImportService:
             page_results.append(entry)
             done += 1
 
-        # --- 2. 伏図頁を順に取り込む（階ごとに初回のみ指定 mode・以降 append） ---
+        # 伏図の初回退避・費用上限からの再開用に階ごとの mode を保つ。
+        # どちらの mode でも同一出所の再読ならその頁・範囲の未確定分だけを入れ替える。
         replaced_floors: set[str] = set(already_replaced_floors or ())
         for p in plan_pages:
             page_no = int(p["page"])
@@ -296,6 +310,8 @@ class BatchImportService:
                     "progress": reporter,
                     "run_calculation": False,
                 }
+                if p.get("jww_regions"):
+                    pipeline_kwargs["jww_regions"] = p["jww_regions"]
                 if validated_page_count is not None:
                     pipeline_kwargs["validated_page_count"] = validated_page_count
                 if spend is not None:

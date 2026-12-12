@@ -44,7 +44,7 @@ VIEW_JWW_LONG_SIDE = 5700        # 正方形でも画素数の上限に収まる
 VIEW_MAX_BYTES = 12 * 1024 * 1024
 VIEW_MIN_LONG_SIDE = 2600
 # 表示用の画像の作り方を変えたら上げる（置き場の名前と ETag に入る。前の版の作り置きを返さない）
-VIEW_VERSION = "v3"
+VIEW_VERSION = "v4"
 # 1 枚が約 100MB の画素になる。同時に何枚も作って API を落とさない
 _view_render_lock = threading.Lock()
 

@@ -82,6 +82,23 @@ describe('質問の一覧の画面', () => {
         });
     });
 
+    it('不足項目と部材数を別々に示し、同じ符号でも該当階の読取確認を開く', async () => {
+        mocks.get.mockResolvedValue(list(['1階', '2階'].map((floor, index) =>
+            q(`scope:MISSING_REQUIRED_DIMENSIONS:m${index}`, 5, {
+                title: `${floor}　柱　C1 の寸法不足`, detail: index === 0 ? '幅が未入力' : '高さが未入力',
+                count: index + 1, target: 'reading_review', target_key: `f${index}`,
+            }))));
+        openList();
+        render(<QuestionListDialog />);
+        const lower = await screen.findByTestId('question-scope:MISSING_REQUIRED_DIMENSIONS:m0');
+        const upper = screen.getByTestId('question-scope:MISSING_REQUIRED_DIMENSIONS:m1');
+        expect(lower.textContent).toContain('幅が未入力');
+        expect(upper.textContent).toContain('高さが未入力');
+        expect(upper.textContent).toContain('2部材');
+        expect(within(lower).getByRole('link').getAttribute('href')).toBe('/projects/p1/review?floor=f0');
+        expect(within(upper).getByRole('link').getAttribute('href')).toBe('/projects/p1/review?floor=f1');
+    });
+
     it('7 段を聞く順に出し、推奨のある問いと推奨なしの問いを分けて見せる', async () => {
         mocks.get.mockResolvedValue(list(ROWS()));
         openList();

@@ -86,7 +86,7 @@ async def check_dimensions(
 
     try:
         result = await DimensionOracleService.check(
-            db, project_id, data, filename)
+            db, project_id, data, filename, drawing_id=drawing_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return result
