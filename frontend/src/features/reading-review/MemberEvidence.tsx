@@ -71,7 +71,7 @@ function ReasonHistory({ projectId, memberId }: { projectId: string; memberId: s
 
 /** 表が同じ符号でまとまっていても、根拠は指定した1部材だけを取得する。 */
 export function MemberEvidence({ projectId, member, detail, onPage, onClose, stale, updating }: {
-    projectId: string; member: Member; detail?: ReviewDetail; onPage: boolean; onClose: () => void;
+    projectId: string; member: Member; detail?: ReviewDetail; onPage: boolean | null; onClose: () => void;
     stale: boolean; updating: boolean;
 }) {
     const [open, setOpen] = useState(false);
@@ -87,7 +87,8 @@ export function MemberEvidence({ projectId, member, detail, onPage, onClose, sta
             <span>東西 {displayNumber(values.x)}m ／ 南北 {displayNumber(values.y)}m</span>
             <button type="button" className="ml-auto text-zinc-300 underline" onClick={onClose}>選択を解除</button>
         </div>
-        {!onPage && <p className="text-amber-200">この部材の位置は表示中の原図に対応付けられません。</p>}
+        {!onPage && <p className="text-amber-200">{onPage === null
+            ? 'この部材には原図の指定がありません。' : 'この部材の位置は表示中の原図に対応付けられません。'}</p>}
         {typeof source === 'string' && source.trim() && <p>図面の文字　{source}</p>}
         {stale && <p className="text-amber-200">前回の積算後に変更があります。数量と根拠は再積算して確認してください。</p>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

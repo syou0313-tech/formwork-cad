@@ -10,28 +10,30 @@ function sourceTitle(source: ReviewSource, index: number) {
     return `${index + 1}　${source.filename || '図面名の記録なし'}・${page}${regions}・${source.member_ids.length}部材`;
 }
 
-export function SourcePicker({ sources, sourceId, onChange, busy }: {
-    sources: ReviewSource[]; sourceId: string; onChange: (id: string) => void; busy: boolean;
+export function SourcePicker({ sources, sourceId, manualCount, onChange, busy }: {
+    sources: ReviewSource[]; sourceId: string | null; manualCount: number;
+    onChange: (id: string | null) => void; busy: boolean;
 }) {
     const index = sources.findIndex(source => source.id === sourceId);
     const source = sources[index];
-    if (!source) return null;
-    const title = sourceTitle(source, index);
+    const manualTitle = `原図の指定なし・${manualCount}部材`;
+    const title = source ? sourceTitle(source, index) : manualTitle;
     return <div className="shrink-0 space-y-1 border-b border-zinc-700 bg-zinc-900 px-3 py-2 text-xs">
         <label className="flex items-center gap-2">
             <span className="shrink-0 font-semibold text-zinc-200">照合する原図</span>
-            {sources.length > 1
+            {sources.length > 1 || manualCount > 0 || !source
                 ? <select className="min-w-0 flex-1 truncate rounded border border-zinc-600 bg-zinc-800 px-2 py-1"
-                    aria-label="照合する原図と読取範囲" title={title} value={sourceId} disabled={busy}
-                    onChange={event => onChange(event.target.value)}>
+                    aria-label="照合する原図と読取範囲" title={title} value={sourceId ?? ''} disabled={busy}
+                    onChange={event => onChange(event.target.value || null)}>
                     {sources.map((item, i) => <option value={item.id} key={item.id}>{sourceTitle(item, i)}</option>)}
+                    {(manualCount > 0 || !source) && <option value="">{manualTitle}</option>}
                 </select>
                 : <span className="truncate" title={title}>{title}</span>}
         </label>
-        {sources.length > 1 && <p className="text-zinc-300">
+        {source && sources.length > 1 && <p className="text-zinc-300">
             取込元 {index + 1} / {sources.length}　拾い漏れは取込元ごとに切り替えて確認してください。
         </p>}
-        {source.moved_count > 0 && <p className="text-zinc-300">この取込元から別の階にある部材も {source.moved_count} 件あります。</p>}
+        {source?.moved_count > 0 && <p className="text-zinc-300">この取込元から別の階にある部材も {source.moved_count} 件あります。</p>}
     </div>;
 }
 
