@@ -351,16 +351,25 @@ async def _project_for_update(db: AsyncSession, project_id: UUID) -> Project:
     return project
 
 
+async def _locked_page(db: AsyncSession, floor: Floor, source_id: str | None):
+    """追加と対象外を同じ案件のロックで直列化し、先に確定した候補を取り直す。"""
+    project = await _project_for_update(db, floor.project_id)
+    # 自動開始した取引は AsyncSession 側に代理オブジェクトがない。同期側の同一性だけ調べる。
+    transaction = db.sync_session.get_transaction()
+    context = await _floor_page(db, floor, floor.id, source_id)
+    if transaction is None or db.sync_session.get_transaction() is not transaction:
+        # 旧図面の再検証でメタ情報が保存されると案件のロックが外れる。
+        raise HTTPException(409, "原図の情報が更新されました。読取確認を再読み込みしてください")
+    return project, context
+
+
 async def verify_unplaced_additions(db, floor, members, source_id, source_sha256, candidates_sha256):
     """二人が同じ拾い漏れを開いても、先に足した位置にはもう一度足さない。"""
     changed = "原図か未登録の符号が変わりました。読み直してから追加してください"
     if not (source_id and source_sha256 and candidates_sha256 and members):
         raise HTTPException(409, changed)
-    project = await _project_for_update(db, floor.project_id)
-    transaction = db.get_transaction()
-    context = await _floor_page(db, floor, floor.id, source_id)
-    # 旧図面の再検証でメタ情報が保存されると案件のロックが外れるため、やり直す。
-    if db.get_transaction() is not transaction or context["digest"] != source_sha256:
+    project, context = await _locked_page(db, floor, source_id)
+    if context["digest"] != source_sha256:
         raise HTTPException(409, changed)
     _, candidates = await _checks(db, floor, floor.id, context)
     available, _ = _split_candidates(context, candidates, project, floor.id)
@@ -390,13 +399,12 @@ async def dismiss_label(
     if not has_permission(current_user.role, Role.MEMBER):
         raise HTTPException(status_code=403, detail="読取確認を変更する権限がありません")
     floor = await verify_floor_access(db, floor_id, org_id)
-    context = await _floor_page(db, floor, floor_id, body.source_id)
+    project, context = await _locked_page(db, floor, body.source_id)
     if body.source_sha256 is not None and body.source_sha256 != context["digest"]:
         raise HTTPException(409, "表示した原図が変わりました。読取確認を再読み込みしてください")
     if not body.source_id and len(context["sources"]) > 1:
         raise HTTPException(409, "複数の取込元があります。取込元を選び直してください")
     _, candidates = await _checks(db, floor, floor_id, context)
-    project = await _project_for_update(db, floor.project_id)
     saved = unplaced_labels.saved_dismissed(project.settings)
     open_items, _ = _split_candidates(context, candidates, project, floor_id)
     # 旧画面の互換性を保ち、原図の版を送る画面ではまとめての操作に表示時の候補を必須とする。
