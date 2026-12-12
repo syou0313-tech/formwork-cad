@@ -17,11 +17,12 @@ import re
 import unicodedata
 from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.exceptions import ValidationError
-from src.db.models import FLOOR_SCOPE_COMMON, MemberSchedule
+from src.db.models import FLOOR_SCOPE_COMMON, MemberSchedule, Project
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +167,18 @@ def _infer_type(symbol: str, ai_type: str | None) -> str:
 class MemberScheduleService:
 
     @staticmethod
+    async def lock_project(db: AsyncSession, project_id: UUID, org_id: UUID | None = None) -> None:
+        """全ての断面変更・反映で案件を先にロックし、待機中に承認された案件を保護する。"""
+        stmt = select(Project).where(Project.id == project_id)
+        if org_id is not None:
+            stmt = stmt.where(Project.organization_id == org_id)
+        project = await db.scalar(stmt.with_for_update().execution_options(populate_existing=True))
+        if project is None:
+            raise HTTPException(404, "プロジェクトが見つかりません")
+        if (project.settings or {}).get("status") == "approved":
+            raise HTTPException(409, "承認済みの案件です。承認を解除してから編集してください。")
+
+    @staticmethod
     async def floor_scope_for_floor(db: AsyncSession, floor_id: UUID) -> str | None:
         """階ID → 階スコープ（"2F" 等）。引けなければ None。
 
@@ -190,6 +203,7 @@ class MemberScheduleService:
     async def save_extracted(
         db: AsyncSession, project_id: UUID, schedules: list[dict],
         source_page: int | None = None, floor_scope: str | None = None,
+        org_id: UUID | None = None,
     ) -> dict:
         """AI抽出結果を保存する。人間が上書きした行（is_manual）は再読取でも消さない。
 
@@ -216,10 +230,13 @@ class MemberScheduleService:
             for i, s in enumerate(schedules)
         ]
         page_scope = normalize_floor_scope(floor_scope)
+        # 読取の完了を待つ間はロックしない。保存時点の手修正を読み直して保護する。
+        await MemberScheduleService.lock_project(db, project_id, org_id)
         existing = {
             (row.floor_scope, row.symbol): row
             for row in (await db.execute(
                 select(MemberSchedule).where(MemberSchedule.project_id == project_id)
+                .execution_options(populate_existing=True)
             )).scalars().all()
         }
 
@@ -369,7 +386,13 @@ class MemberScheduleService:
         """
         rows = (await db.execute(
             select(MemberSchedule).where(MemberSchedule.project_id == project_id)
+            .execution_options(populate_existing=True)
         )).scalars().all()
+        return MemberScheduleService.apply_rows(rows, members_data, floor_scope)
+
+    @staticmethod
+    def apply_rows(rows, members_data: list[dict], floor_scope: str | None) -> tuple[list[dict], int, int]:
+        """取込・保存済みの伏図の照合で、同じ階・符号・断面の規則を使う。"""
         if not rows:
             return members_data, 0, 0
 
@@ -414,6 +437,7 @@ class MemberScheduleService:
             if row.member_type == STEEL_TYPE:
                 m["_schedule_status"] = "steel"
                 m["_schedule_symbol"] = row.symbol
+                m["_schedule_conflict"] = {"scope": row.floor_scope, "symbol": row.symbol, "page": row.source_page}
                 continue
             if (row.member_type != m.get("type")
                     and row.member_type in _BEAM_FAMILY and m.get("type") in _BEAM_FAMILY):
@@ -421,6 +445,7 @@ class MemberScheduleService:
                 m["type"] = row.member_type
             if row.member_type != m.get("type"):
                 m["_schedule_status"] = "type_mismatch"
+                m["_schedule_conflict"] = {"scope": row.floor_scope, "symbol": row.symbol, "page": row.source_page}
                 m["_input_review_reason"] = (
                     "伏図と符号表の部材種別が一致しません。符号と断面の対応を確認してください"
                 )

@@ -18,7 +18,10 @@ import re
 DB_NAMES = {"db", "session"}
 WRITE_METHODS = {"add", "add_all", "delete", "merge", "flush"}
 # 要求の状態を書く部品（呼べば書込）
-WRITE_FUNCTIONS = {"mark_stale", "mark_stale_if_clear", "mark_stale_for_log_entries", "clear_stale", "flag_modified"}
+WRITE_FUNCTIONS = {
+    "mark_stale", "mark_stale_if_clear", "mark_stale_for_log_entries", "clear_stale", "flag_modified",
+    "apply_schedule",  # 断面表から部材と輪郭を更新。呼び出し元が監査記録と一緒に確定する
+}
 # ORM の行として扱う名前（属性への代入を書込とみなす）
 ORM_NAMES = {"project", "member", "drawing", "floor", "opening", "task", "schedule", "grid", "snapshot", "invitation",
              "organization", "org", "user", "trial", "record", "background_task"}

@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -118,6 +118,52 @@ async def drawing_reading_plan(
         raise HTTPException(status_code=404, detail="保管済み図面のファイルが見つかりません")
     except ValueError:
         raise HTTPException(status_code=422, detail="図面の文字を読み取れませんでした")
+
+
+@router.post("/projects/{project_id}/drawings/jww-preview")
+async def jww_preview(
+    project_id: UUID,
+    response: Response,
+    drawing_id: UUID | None = Form(None),
+    file: UploadFile | None = File(None),
+    selection: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """外部送信、図面の保管、案件変更を伴わないJWWの範囲確認。"""
+    from src.services.jww_preprocess_service import MAX_JWW_BYTES
+    from src.services.jww_selection import SelectionConflict, parse_selection, preview
+
+    await _verify_project(db, project_id, org_id)
+    _require_member(current_user)
+    if (drawing_id is None) == (file is None):
+        raise HTTPException(400, "保管済み図面か手元のJWWを1つ選んでください。")
+    try:
+        request = parse_selection(selection)
+        if drawing_id is not None:
+            drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+            if drawing is None:
+                raise HTTPException(404, "図面が見つかりません。")
+            if drawing.size_bytes > MAX_JWW_BYTES:
+                raise HTTPException(413, "JWWは64MB以内にしてください。")
+            content = await run_in_threadpool(DrawingService.read_bytes, drawing)
+            if drawing.content_sha256 and drawing.content_sha256 != hashlib.sha256(content).hexdigest():
+                raise SelectionConflict("保管時の原図と一致しません。原図を確認してください。")
+        else:
+            content = await file.read(MAX_JWW_BYTES + 1)
+        if len(content) > MAX_JWW_BYTES:
+            raise HTTPException(413, "JWWは64MB以内にしてください。")
+        response.headers["Cache-Control"] = "private, no-store"
+        return await run_in_threadpool(preview, content, request)
+    except FileNotFoundError:
+        raise HTTPException(410, "保管済みの原図が見つかりません。") from None
+    except BlockingIOError as exc:
+        raise HTTPException(429, str(exc), headers={"Retry-After": "3"}) from None
+    except SelectionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @router.get("/projects/{project_id}/drawings")

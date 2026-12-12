@@ -25,7 +25,7 @@ below の実現は「登録の後で動かす」。取込そのもの（位置�
   - 高さの基準: 「階の床から立ち上がる」は下の階の床が基準になる（中心の高さを入れ直す）
   - 柱の断面: 下の階の断面を符号表から引き直す。下の階の断面が無ければ入れない（他階の断面を流用しない）
   - 一番下の伏図の柱・壁は、下の階が無いのでその階のまま。すぐ上の伏図から移ってきた柱・壁が同じ位置に
-    重なる時は、重ねて作らない（移ってきた方を消し、件数を返す）
+    重なる時は、重ねて作らない（移ってきた方を消し、件数を返す）。ただし別の読取範囲は基準点が異なり得るため残す
 人が確認した部材・数量を固定した部材は動かさない。
 """
 from __future__ import annotations
@@ -208,28 +208,31 @@ async def collect_votes(db: AsyncSession, project_id: UUID) -> dict:
     return votes
 
 
-async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_id: UUID) -> dict:
+async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_id: UUID,
+                                     *, member_ids: list[UUID] | None = None) -> dict:
     """その階の伏図から読んだ未確認の柱・壁を、1 つ下の階の部材にする（commit はしない）。
 
-    対象は、その階にあって、まだ置き場所を決めていない、図面から読んだ柱・壁（何枚の頁から読んだ階でも同じ）。
+    対象は、その階にあって、まだ置き場所を決めていない、図面から読んだ柱・壁。取込時は新規登録分だけを扱う。
     図面の ID や頁の番号では選ばない（図面を保管しない取込は ID が無く、図面を上げ直すと ID が変わるため）。
 
     戻り値: moved（移した数）・kept_lowest（下の階が無く、その階のまま）・duplicates_removed（同じ位置に
-    既にあり、重ねて作らなかった数）・unresolved_sections（下の階の断面が符号表に無い柱の数）。
+    既にあり、重ねて作らなかった数）・unresolved_duplicates（読取範囲が異なり、残して確認する数）・
+    unresolved_sections（下の階の断面が符号表に無い柱の数）。
     """
     from src.services.import_pipeline_service import ImportPipelineService
 
     summary = {"moved": 0, "kept_lowest": 0, "duplicates_removed": 0, "unresolved_sections": 0,
-               "from_floors": [], "to_floors": []}
+               "unresolved_duplicates": 0, "from_floors": [], "to_floors": []}
     floors = await _floors(db, project_id)
     members = (await db.execute(text(f"""
         SELECT m.id FROM members m JOIN floors f ON f.id = m.floor_id
         WHERE f.project_id = :pid AND m.floor_id = :fid AND m.type = ANY(:types)
           AND m.source_page IS NOT NULL
+          AND (CAST(:ids AS uuid[]) IS NULL OR m.id = ANY(CAST(:ids AS uuid[])))
           AND COALESCE(m.ai_extracted->>'plan_vertical', '') = ''
           AND {_UNCONFIRMED}
-        ORDER BY m.id
-    """), {"pid": project_id, "fid": floor_id, "types": list(VERTICAL_TYPES)})).scalars().all()
+        ORDER BY m.id FOR UPDATE OF m
+    """), {"pid": project_id, "fid": floor_id, "types": list(VERTICAL_TYPES), "ids": member_ids})).scalars().all()
     if not members:
         return summary
     rows = (await db.execute(select(Member).where(Member.id.in_(members)))).scalars().all()
@@ -250,7 +253,8 @@ async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_i
             summary["kept_lowest"] += len(group)
             await db.flush()
             # すぐ上の伏図を先に取り込んでいた時は、移ってきた柱・壁が既にある。重ねて作らない
-            removed = await _remove_duplicates(db, page_floor.id, [m.id for m in group])
+            removed, pending = await _remove_duplicates(db, page_floor.id, [m.id for m in group])
+            summary["unresolved_duplicates"] += pending
             summary["duplicates_removed"] += len(removed)
             summary["kept_lowest"] -= len(removed)
             continue
@@ -325,7 +329,8 @@ async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_i
         summary["from_floors"].append(page_floor.name)
         summary["to_floors"].append(lower.name)
         await db.flush()
-        removed = await _remove_duplicates(db, lower.id, [m.id for m in group])
+        removed, pending = await _remove_duplicates(db, lower.id, [m.id for m in group])
+        summary["unresolved_duplicates"] += pending
         summary["duplicates_removed"] += len(removed)
         summary["moved"] -= len(removed)
         # 断面の入らなかった柱は、重なりで消した分を除いて数える
@@ -333,7 +338,7 @@ async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_i
     return summary
 
 
-async def _remove_duplicates(db: AsyncSession, floor_id: UUID, moved_ids: list[UUID]) -> list[UUID]:
+async def _remove_duplicates(db: AsyncSession, floor_id: UUID, moved_ids: list[UUID]) -> tuple[list[UUID], int]:
     """移ってきた柱・壁のうち、同じ階の同じ位置に、その階の柱・壁が既にあるものを消す。
 
     一番下の伏図と、そのすぐ上の伏図は、同じ柱・壁（一番下の階のもの）を両方に描く。先にあった方を残す。
@@ -341,11 +346,24 @@ async def _remove_duplicates(db: AsyncSession, floor_id: UUID, moved_ids: list[U
     「その階の柱・壁」に数えるのは、人が作った・確認した部材と、この扱いで置き場所が決まった部材
     （一番下の伏図のまま＝lowest／上の頁から移ってきた＝below）。別の扱い（above）で取り込んだまま
     動かしていない AI の部材は、その階のものと決まっていないので、重なりの相手にしない。
+    JWW の範囲指定が片方でもあれば、同じ出所・取込階と分かる時しか消さない。
+    既存の相手が複数ある場合も、別の基準点の可能性があれば新しい部材を残し、1 件と数える。
     """
     if not moved_ids:
-        return []
-    doomed = (await db.execute(text("""
-        SELECT DISTINCT n.id FROM members n
+        return [], 0
+    matches = (await db.execute(text("""
+        SELECT n.id, bool_or(
+            (n.ai_extracted #> '{jww_regions,0}' IS NOT NULL
+             OR o.ai_extracted #> '{jww_regions,0}' IS NOT NULL)
+            AND (
+                NULLIF(n.ai_extracted->>'import_source_key', '') IS NULL
+                OR n.ai_extracted->>'import_source_key' IS DISTINCT FROM o.ai_extracted->>'import_source_key'
+                OR COALESCE(n.ai_extracted->>'import_floor_id', n.ai_extracted->>'plan_floor_id', n.floor_id::text)
+                   IS DISTINCT FROM
+                   COALESCE(o.ai_extracted->>'import_floor_id', o.ai_extracted->>'plan_floor_id', o.floor_id::text)
+            )
+        ) AS pending
+        FROM members n
         JOIN members o ON o.floor_id = n.floor_id AND o.type = n.type AND o.id <> n.id
         WHERE n.id = ANY(:moved) AND n.floor_id = :fid
           AND NOT (o.id = ANY(:moved))
@@ -356,13 +374,15 @@ async def _remove_duplicates(db: AsyncSession, floor_id: UUID, moved_ids: list[U
           AND sqrt(power(o.pos_x - n.pos_x, 2) + power(o.pos_y - n.pos_y, 2)) <= :near
           AND (n.type <> 'WAL'
                OR (COALESCE(o.width, 0) >= COALESCE(o.depth, 0)) = (COALESCE(n.width, 0) >= COALESCE(n.depth, 0)))
-    """), {"moved": moved_ids, "fid": floor_id, "near": SAME_PLACE_M})).scalars().all()
+        GROUP BY n.id
+    """), {"moved": moved_ids, "fid": floor_id, "near": SAME_PLACE_M})).all()
+    doomed = [row.id for row in matches if not row.pending]
     if doomed:
         await db.execute(text("""
             DELETE FROM members m USING floors f
             WHERE m.floor_id = f.id AND f.id = :fid AND m.id = ANY(:ids)
         """), {"fid": floor_id, "ids": list(doomed)})
-    return list(doomed)
+    return doomed, len(matches) - len(doomed)
 
 
 ENDED_BELOW_REASON = (

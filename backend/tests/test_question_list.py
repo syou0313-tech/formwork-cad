@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from src.db.models import Floor, Project
+from src.db.models import Floor, Member, Project
 from src.services.calculation_constants import QUANTITY_OPTION_LABELS, QUANTITY_OPTION_TITLES
 from src.services.question_list import STAGES, build_question_list
 
@@ -192,9 +192,54 @@ def test_approved_project_says_done():
     assert body["questions"][-1]["state"] == "done"
 
 
+def test_old_scope_keeps_each_missing_dimension_with_its_own_member():
+    issues = [{"code": "MISSING_REQUIRED_DIMENSIONS", "member_name": name, "hint_ja": hint, "level": "blocker"}
+              for name, hint in (("C1", "幅が不足"), ("C2", "高さが不足"))]
+    rows = [r for r in _build(_readiness(issues=issues))["questions"] if r["source"] == "scope"]
+    assert [(r["title"], r["detail"], r["target"]) for r in rows] == [
+        ("C1 の寸法不足", "幅が不足", "approval"), ("C2 の寸法不足", "高さが不足", "approval")]
+    assert len({r["id"] for r in rows}) == 2
+
+
+def test_different_review_reasons_are_not_presented_as_common_to_all():
+    issues = [{"code": "INPUT_REVIEW_REQUIRED", "member_name": name, "hint_ja": hint, "level": "blocker"}
+              for name, hint in (("C1", "幅が未入力"), ("C2", "高さが未入力"))]
+    row, = [r for r in _build(_readiness(issues=issues))["questions"] if r["source"] == "scope"]
+    assert "C1・C2" in row["detail"] and "部材ごと" in row["detail"] and "未入力" not in row["detail"]
+
+
 # ---------------------------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------------------------
+async def test_missing_dimensions_group_by_floor_member_and_missing_fields(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project = Project(id=uuid4(), name="寸法不足の確認", organization_id=test_organization.id,
+                      created_by=test_user.id, settings={})
+    lower = Floor(id=uuid4(), project_id=project.id, name="1階", elevation=0)
+    upper = Floor(id=uuid4(), project_id=project.id, name="2階", elevation=3)
+    async_db_session.add_all([project, lower, upper])
+    for index, (floor, kind, width, height) in enumerate([
+        (lower, "COL", 1, 0), (lower, "COL", 1, 0), (lower, "COL", 0, 1),
+        (upper, "COL", 1, 0), (lower, "WAL", 1, 0), (upper, "COL", 1, 1), (upper, "STR", 0, 0),
+    ]):
+        async_db_session.add(Member(id=uuid4(), floor_id=floor.id, name="C1", type=kind,
+                                    width=width, depth=1, height=height, pos_x=2 * index, pos_y=0, pos_z=1))
+    await async_db_session.commit()
+    result = await client.get(f"/api/projects/{project.id}/questions", cookies=auth_cookies)
+    assert result.status_code == 200, result.text
+    rows = [q for q in result.json()["questions"] if q["key"] == "MISSING_REQUIRED_DIMENSIONS"]
+    assert len(rows) == len({q["id"] for q in rows}) == 5
+    assert all(q["target"] == "reading_review" and q["stage"] == 5 and q["level"] == "blocker" for q in rows)
+    assert {(q["target_key"], q["title"], q["detail"].split("が未入力")[0], q["count"]) for q in rows} == {
+        (str(lower.id), "1階　柱　C1 の寸法不足", "高さ", 2),
+        (str(lower.id), "1階　柱　C1 の寸法不足", "幅", 1),
+        (str(lower.id), "1階　壁　C1 の寸法不足", "高さ", 1),
+        (str(upper.id), "2階　柱　C1 の寸法不足", "高さ", 1),
+        (str(upper.id), "2階　階段　C1 の寸法不足", "幅、高さ、段数、蹴上、踏面", 1),
+    }
+    assert "プロパティ" in next(q for q in rows if "階段" in q["title"])["detail"]
+
+
 async def test_get_reads_without_writing_and_hides_other_organizations(
         client, async_db_session, test_organization, test_user, auth_cookies, other_organization, other_user):
     db = async_db_session

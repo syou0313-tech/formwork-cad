@@ -183,6 +183,34 @@ def _readiness_rows(readiness: dict) -> list[dict]:
     return rows
 
 
+def _dimension_rows(issues: list[dict], details: dict) -> list[dict]:
+    """同じ階・種類・符号で不足欄と直し方が同じ部材だけまとめる。古い結果も別の部材の案内を流用しない。"""
+    from src.services.calculation_report_service import ALL_MEMBER_TYPES
+    from src.services.member_input_requirements import DIMENSION_LABELS_JA
+
+    types = dict(ALL_MEMBER_TYPES)
+    groups: dict[tuple, list[dict]] = {}
+    for issue in issues:
+        info = details.get(str(issue.get("member_id"))) or {}
+        fields = tuple(info.get("fields") or ())
+        key = (info.get("floor_id"), info.get("floor_name"), info.get("type"), issue.get("member_name"),
+               fields, info.get("locked"), None if fields else issue.get("hint_ja"))
+        groups.setdefault(key, []).append(issue)
+    rows = []
+    for (floor_id, floor_name, kind, name, fields, locked, hint), group in groups.items():
+        label = "　".join(str(v) for v in (floor_name, types.get(kind, kind), name or "符号なし") if v)
+        if fields:
+            missing = "、".join(DIMENSION_LABELS_JA.get(field, field) for field in fields)
+            where = "部材のプロパティ" if locked or kind == "STR" else "読取確認"
+            hint = f"{missing}が未入力または不正です。{where}で寸法を確認し、修正後に再計算してください。"
+        row = _row(5, "scope", "MISSING_REQUIRED_DIMENSIONS", f"{label} の寸法不足",
+                   detail=hint, count=len(group), level="blocker",
+                   target="reading_review" if floor_id else "approval", target_key=floor_id)
+        row["id"] += f":{group[0].get('member_id') or len(rows)}"
+        rows.append(row)
+    return rows
+
+
 def _scope_rows(scope: dict | None) -> list[dict]:
     grouped: dict[str, list[dict]] = {}
     for issue in (scope or {}).get("issues") or []:
@@ -191,10 +219,16 @@ def _scope_rows(scope: dict | None) -> list[dict]:
             grouped.setdefault(code, []).append(issue)
     rows = []
     for code, issues in grouped.items():
+        if code == "MISSING_REQUIRED_DIMENSIONS":
+            rows.extend(_dimension_rows(issues, (scope or {}).get("missing_dimensions") or {}))
+            continue
         stage, member = SCOPE_STAGE.get(code, (6, None))
         first = issues[0]
         names = [str(i["member_name"]) for i in issues if i.get("member_name")]
         detail = first.get("hint_ja") or ""
+        # 入力確認にも個別の不足寸法が載る。理由が異なる時は先頭の部材の説明を全員に付けない。
+        if any((issue.get("hint_ja") or "") != detail for issue in issues):
+            detail = "部材ごとに確認内容が異なります。承認画面でそれぞれの内容を確認してください。"
         if names:
             detail = f"{'・'.join(names[:5])}{f' ほか {len(names) - 5} 件' if len(names) > 5 else ''}。{detail}"
         rows.append(_row(stage, "scope", code, first.get("message_ja") or code, member=member,

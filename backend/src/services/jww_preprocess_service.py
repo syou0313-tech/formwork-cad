@@ -22,6 +22,16 @@ from typing import Any, Iterator
 from PIL import Image, ImageDraw, ImageFont
 
 from src.core.exceptions import ServiceUnavailableError
+from src.services.jww_expansion_gate import expansion_slot
+from src.services.jww_regions import (
+    clip_path,
+    draw_large_circle,
+    enclosing_bounds,
+    mask_regions,
+    normalize_regions,
+    render_layout,
+    suggest_region,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -523,7 +533,9 @@ class JwwPreprocessService:
         }
 
     @staticmethod
-    def _render_data(drawing: Any) -> tuple[list[dict[str, Any]], dict[str, float], dict[str, Any]]:
+    def _render_data(
+        drawing: Any, version: int | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, float], dict[str, Any]]:
         preflight = JwwPreprocessService._preflight_expansion(drawing)
         try:
             converted = drawing.to_dxf(
@@ -563,6 +575,12 @@ class JwwPreprocessService:
 
         entities = list(converted.get("entities") or [])
         if not entities:
+            if version == 420:
+                raise ValueError(
+                    "JWW 4.20から表示できる図形要素を読み取れませんでした。"
+                    "原本をJw_cadで開いて図形を確認し、新しい形式で別名保存するか、"
+                    "PDFに書き出して取り込んでください。"
+                )
             raise ValueError("JWWに表示できる図形要素がありません")
         if len(entities) > MAX_JWW_RENDER_ENTITIES:
             raise ValueError(
@@ -604,10 +622,12 @@ class JwwPreprocessService:
         return entities, normalized_bounds, meta
 
     @staticmethod
+    @expansion_slot()
     def validate(data: bytes) -> dict[str, Any]:
         """原本を最後まで展開し、欠落警告・空図面・異常要素数を検査する。"""
         with JwwPreprocessService._open_drawing(data) as (drawing, corrections):
-            _entities, _bounds, meta = JwwPreprocessService._render_data(drawing)
+            version = int.from_bytes(data[8:12], "little")
+            _entities, _bounds, meta = JwwPreprocessService._render_data(drawing, version)
         meta["block_time_corrections"] = corrections
         return meta
 
@@ -634,13 +654,15 @@ class JwwPreprocessService:
         )
 
     @staticmethod
+    @expansion_slot()
     def render_png(
         data: bytes,
         *,
         long_side: int = DEFAULT_JWW_LONG_SIDE,
         enable_large_jww_tiling: bool = False,
+        jww_regions: list[dict[str, float]] | None = None,
     ) -> tuple[bytes, dict[str, Any]]:
-        """JWWを白地・黒線のPNGへ描画し、画像バイトと検証情報を返す。"""
+        """元の図形から全体または指定矩形の和集合を描き、座標変換に使う情報も返す。"""
         long_side = int(long_side)
         if long_side < MIN_JWW_LONG_SIDE or long_side > MAX_JWW_LONG_SIDE:
             raise ValueError(
@@ -648,7 +670,8 @@ class JwwPreprocessService:
             )
 
         with JwwPreprocessService._open_drawing(data) as (drawing, corrections):
-            entities, bounds, meta = JwwPreprocessService._render_data(drawing)
+            version = int.from_bytes(data[8:12], "little")
+            entities, original, meta = JwwPreprocessService._render_data(drawing, version)
         # ブロック定義の時刻を直して読んだ数（0なら直していない）。黙って直さない
         meta["block_time_corrections"] = corrections
 
@@ -660,36 +683,39 @@ class JwwPreprocessService:
             enable_large_jww_tiling=enable_large_jww_tiling,
         )
 
-        source_width = bounds["width"]
-        source_height = bounds["height"]
-        margin = max(16, long_side // 100)
-        if source_width >= source_height:
-            canvas_width = long_side
-            canvas_height = max(1, round(long_side * source_height / source_width))
-        else:
-            canvas_height = long_side
-            canvas_width = max(1, round(long_side * source_width / source_height))
-
-        if canvas_width <= 2 * margin or canvas_height <= 2 * margin:
-            raise ValueError("JWWの縦横比が極端なため画像化できません")
-        scale = min(
-            (canvas_width - 2 * margin) / source_width,
-            (canvas_height - 2 * margin) / source_height,
-        )
+        regions = normalize_regions(jww_regions, original)
+        bounds = enclosing_bounds(regions) if regions else original
+        suggestion = suggest_region(entities, original)
+        warning = None
+        if not regions and suggestion:
+            warning = (
+                "図面から離れた図形があり、全体表示では本体が小さくなります。"
+                "取込範囲の候補を確認するか、範囲を選択してください。"
+            )
+        canvas_width, canvas_height, margin, scale = render_layout(bounds, long_side)
         min_x = bounds["min_x"]
         max_y = bounds["max_y"]
 
         def point(x_value: Any, y_value: Any) -> tuple[int, int]:
             x = _number(x_value, field="X座標")
             y = _number(y_value, field="Y座標")
-            return (
-                round(margin + (x - min_x) * scale),
-                round(margin + (max_y - y) * scale),
-            )
+            try:
+                return (
+                    round(margin + (x - min_x) * scale),
+                    round(margin + (max_y - y) * scale),
+                )
+            except OverflowError as exc:
+                raise ValueError("JWWの選択範囲を広げてください") from exc
 
         image = Image.new("RGB", (canvas_width, canvas_height), "white")
         draw = ImageDraw.Draw(image)
         text_entities: list[dict[str, Any]] = []
+        ink = (24, 24, 24)
+
+        def line(start, end):
+            segment = clip_path([start, end], image.size) if regions else [start, end]
+            if segment:
+                draw.line(segment, fill=ink, width=1)
 
         # 塗りを先に描き、線・円・文字を上に重ねる
         for entity in entities:
@@ -700,31 +726,38 @@ class JwwPreprocessService:
                 outline = _filled_polygon_outline(entity)
             else:
                 continue
-            draw.polygon([point(x, y) for x, y in outline], fill=_FILL_COLOR, outline=_FILL_COLOR)
+            polygon = [point(x, y) for x, y in outline]
+            if regions:
+                polygon = clip_path(polygon, image.size)
+            if len(polygon) >= 3:
+                draw.polygon(polygon, fill=_FILL_COLOR, outline=_FILL_COLOR)
 
         for entity in entities:
             kind = entity.get("type")
             if kind == "LINE":
-                draw.line(
-                    (
-                        point(entity.get("x1"), entity.get("y1")),
-                        point(entity.get("x2"), entity.get("y2")),
-                    ),
-                    fill=(24, 24, 24),
-                    width=1,
+                line(
+                    point(entity.get("x1"), entity.get("y1")),
+                    point(entity.get("x2"), entity.get("y2")),
                 )
             elif kind == "POINT":
                 x, y = point(entity.get("x"), entity.get("y"))
-                draw.point((x, y), fill=(24, 24, 24))
+                if 0 <= x < canvas_width and 0 <= y < canvas_height:
+                    draw.point((x, y), fill=ink)
             elif kind == "ELLIPSE":
-                draw.line([point(x, y) for x, y in _ellipse_points(entity)], fill=(24, 24, 24), width=1)
+                curve = [point(x, y) for x, y in _ellipse_points(entity)]
+                for start, end in zip(curve, curve[1:]):
+                    line(start, end)
             elif kind == "CIRCLE":
                 cx = _number(entity.get("center_x"), field="円中心X座標")
                 cy = _number(entity.get("center_y"), field="円中心Y座標")
                 radius = abs(_number(entity.get("radius"), field="円半径"))
                 left, top = point(cx - radius, cy + radius)
                 right, bottom = point(cx + radius, cy - radius)
-                draw.ellipse((left, top, right, bottom), outline=(24, 24, 24), width=1)
+                rect = (left, top, right, bottom)
+                if regions and right - left > long_side * 2:
+                    draw_large_circle(draw, image.size, rect, ink)
+                elif right >= 0 and bottom >= 0 and left < canvas_width and top < canvas_height:
+                    draw.ellipse(rect, outline=ink, width=1)
             elif kind == "TEXT":
                 text_entities.append(entity)
 
@@ -749,8 +782,14 @@ class JwwPreprocessService:
                 continue
             x, y = point(entity.get("x"), entity.get("y"))
             height = abs(_number(entity.get("height") or 2.5, field="文字高さ"))
-            font = font_for(height)
             rotation = _number(entity.get("rotation") or 0.0, field="文字角度") % 360.0
+            if regions:
+                # 画面をまたぐ文字を残し、遠くの文字を巨大な座標で描画しない。
+                extent = 320 * (len(content) + 1)
+                if not (-extent <= x <= canvas_width + extent
+                        and -extent <= y <= canvas_height + extent):
+                    continue
+            font = font_for(height)
             if rotation < 0.5 or rotation > 359.5:
                 draw.text((x, y), content, font=font, fill=(0, 0, 0), anchor="ls")
                 continue
@@ -773,9 +812,17 @@ class JwwPreprocessService:
             )
             image.paste(rotated, (x, y - rotated.height), rotated)
 
+        if regions:
+            mask_regions(image, regions, point)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         meta.update({
+            "original_bbox": original,
+            "bbox": bounds,
+            "jww_regions": regions,
+            "suggested_region": suggestion,
+            "jww_region_warning": warning,
+            "margin_pixels": margin,
             "image_width": canvas_width,
             "image_height": canvas_height,
             "scale_pixels_per_unit": scale,

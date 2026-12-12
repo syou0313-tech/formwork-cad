@@ -6,9 +6,11 @@
 - DELETE 行/全行
 """
 import logging
+from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
@@ -21,16 +23,21 @@ from src.api.deps import (
     get_db,
     require_project_editable,
 )
+from src.api.members import dimension_max_for
 from src.core.permissions import Role, has_permission
 from src.db.models import MemberSchedule, Project, User
 from src.services.import_pipeline_service import _jww_read_adjusted_warning
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.drawing_service import MAX_DRAWING_BYTES
+from src.services.jww_selection import SelectionConflict, parse_selection, region_warning
+from src.services.member_geometry_refresh import schedule_geometry_refresh
 from src.services.member_schedule_service import (
     MemberScheduleService,
     normalize_floor_scope,
     normalize_symbol,
 )
+from src.services.operation_log_service import log_operations
+from src.services.schedule_review import apply_schedule, preview_schedule
 from src.services.watches.drawing_words import request_rereading
 
 logger = logging.getLogger(__name__)
@@ -39,6 +46,7 @@ router = APIRouter()
 
 
 class ScheduleUpdate(BaseModel):
+    expected_updated_at: datetime | None = None
     # STL＝鉄骨の部材（型枠の対象外。伏図の同じ符号を部材にしない）
     member_type: str | None = Field(default=None, pattern="^(COL|GIR|BEM|WAL|SLB|FGB|FND|OTH|STL)$")
     width_mm: float | None = Field(default=None, ge=0, le=10000)
@@ -83,6 +91,7 @@ def _row(r: MemberSchedule) -> dict:
         "width": r.width, "depth": r.depth, "remarks": r.remarks,
         "source_page": r.source_page, "confidence": r.confidence,
         "is_manual": r.is_manual,
+        "updated_at": r.updated_at,
     }
 
 
@@ -91,6 +100,7 @@ async def import_schedule(
     project_id: UUID,
     file: UploadFile | None = File(None),
     drawing_id: UUID | None = Query(None, description="保管済み図面のID（file の代わりに参照）"),
+    jww_selection: Annotated[str | None, Form()] = None,
     page: int = Query(
         1, ge=1,
         description="PDF・複数ページTIFFで読み取るページ番号（JWWは1固定）",
@@ -139,11 +149,16 @@ async def import_schedule(
         )
     try:
         prepare_kwargs = {"page": page}
+        selection = parse_selection(jww_selection)
+        if selection:
+            prepare_kwargs["jww_regions"] = selection.checked(content)
         if validated_page_count is not None:
             prepare_kwargs["validated_page_count"] = validated_page_count
         image_bytes, image_mime, prepared_meta = await run_in_threadpool(
             DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
         )
+    except SelectionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -181,7 +196,7 @@ async def import_schedule(
 
     schedules = result.get("schedules", [])
     stats = await MemberScheduleService.save_extracted(
-        db, project_id, schedules, source_page=page, floor_scope=floor_scope)
+        db, project_id, schedules, source_page=page, floor_scope=floor_scope, org_id=org_id)
     await request_rereading(db, project_id, org_id)
 
     rows = (await db.execute(
@@ -196,7 +211,7 @@ async def import_schedule(
         "total": len(rows),
         "schedules": [_row(r) for r in rows],
         # JWW を補って読んだ時は人へ届ける（2026-12-12 点検）
-        "warnings": [w for w in [_jww_read_adjusted_warning(prepared_meta)] if w],
+        "warnings": [w for w in [_jww_read_adjusted_warning(prepared_meta), region_warning(prepared_meta)] if w],
     }
 
 
@@ -213,6 +228,41 @@ async def list_schedules(
         .order_by(MemberSchedule.floor_scope, MemberSchedule.symbol)
     )).scalars().all()
     return {"total": len(rows), "schedules": [_row(r) for r in rows]}
+
+
+class ScheduleSelection(BaseModel):
+    selected: dict[UUID, str] = Field(min_length=1)
+
+
+@router.get("/projects/{project_id}/schedules/review")
+async def review_schedule(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    project = await _verify_project(db, project_id, org_id)
+    writable = has_permission(current_user.role, Role.MEMBER) and (project.settings or {}).get("status") != "approved"
+    return {"can_apply": writable, "items": await preview_schedule(db, project_id, dimension_max_for)}
+
+
+@router.post("/projects/{project_id}/schedules/review")
+async def apply_selected_schedule(
+    project_id: UUID,
+    body: ScheduleSelection,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
+):
+    _require_member(current_user)
+    await MemberScheduleService.lock_project(db, project_id, org_id)
+    changed, logs = await apply_schedule(db, project_id, current_user.id, body.selected, dimension_max_for)
+    await log_operations(db, logs)
+    if changed:
+        schedule_geometry_refresh(background_tasks, project_id, changed)
+    return {"applied": len(body.selected), "needs_recalculation": True}
 
 
 # 一括追加の上限（実案件の符号は16件＝実務は数十件のオーダー）
@@ -281,7 +331,7 @@ async def create_schedule(
 ):
     """符号を1件手動追加する（S8）。AI読取を経由しない案件でも符号表を作れる"""
     _require_member(current_user)
-    await _verify_project(db, project_id, org_id)
+    await MemberScheduleService.lock_project(db, project_id, org_id)
     await _reject_schedule_conflicts(db, project_id, [body])
     row = _new_schedule_row(project_id, body)
     db.add(row)
@@ -312,7 +362,7 @@ async def bulk_create_schedules(
 ):
     """符号の一括手動追加（S8: 表からの貼り付け投入。全件成功か全件拒否）"""
     _require_member(current_user)
-    await _verify_project(db, project_id, org_id)
+    await MemberScheduleService.lock_project(db, project_id, org_id)
     if not body:
         raise HTTPException(status_code=400, detail="追加する符号がありません")
     if len(body) > BULK_SCHEDULE_LIMIT:
@@ -351,13 +401,16 @@ async def update_schedule(
 ):
     """人間による上書き。is_manual=True になり、以後のAI再読取から保護される"""
     _require_member(current_user)
-    await _verify_project(db, project_id, org_id)
+    await MemberScheduleService.lock_project(db, project_id, org_id)
     row = (await db.execute(
         select(MemberSchedule).where(MemberSchedule.id == schedule_id)
         .where(MemberSchedule.project_id == project_id)
+        .execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="符号が見つかりません")
+    if body.expected_updated_at is not None and row.updated_at != body.expected_updated_at:
+        raise HTTPException(409, "断面リストが変更されています。キャンセルして最新の行を確認してください。")
 
     if body.member_type is not None:
         row.member_type = body.member_type
@@ -380,6 +433,7 @@ async def update_schedule(
         raise HTTPException(
             status_code=409,
             detail=f"階『{normalize_floor_scope(body.floor_scope)}』に符号が既に登録されています")
+    await db.refresh(row)
     response = _row(row)
     await request_rereading(db, project_id, org_id)
     return response
@@ -395,7 +449,7 @@ async def delete_schedule(
     _editable=Depends(require_project_editable),
 ):
     _require_member(current_user)
-    await _verify_project(db, project_id, org_id)
+    await MemberScheduleService.lock_project(db, project_id, org_id)
     result = await db.execute(
         delete(MemberSchedule).where(MemberSchedule.id == schedule_id)
         .where(MemberSchedule.project_id == project_id)
@@ -417,7 +471,7 @@ async def clear_schedules(
 ):
     """符号表を全消去（読み直しのやり直し用）"""
     _require_member(current_user)
-    await _verify_project(db, project_id, org_id)
+    await MemberScheduleService.lock_project(db, project_id, org_id)
     result = await db.execute(
         delete(MemberSchedule).where(MemberSchedule.project_id == project_id)
     )

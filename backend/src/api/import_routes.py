@@ -2,9 +2,10 @@ import logging
 import os
 import tempfile
 import uuid
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +24,7 @@ from src.db.models import BackgroundTask, Floor, Member, MemberSchedule, Project
 from src.services.calculation_staleness import mark_stale
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.drawing_service import MAX_DRAWING_BYTES
+from src.services.jww_selection import JwwSelection, SelectionConflict, parse_selection
 from src.services.import_service import ImportService
 
 router = APIRouter()
@@ -233,7 +235,8 @@ async def import_ai_layout(
         description="PDF・複数ページTIFFで解析するページ番号（JWWは1固定）",
     ),
     mode: str = Query("replace", pattern="^(replace|append)$",
-                      description="replace=未確定部材を置き換え（自動スナップショット付き） / append=既存を残して追記"),
+                      description="同じ出所の再読込では、保護されていない候補だけを照合します"),
+    jww_selection: Annotated[str | None, Form()] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -313,6 +316,17 @@ async def import_ai_layout(
                 detail=f"ページ番号が範囲外です: {page}（全{page_count}ページ）",
             )
 
+    try:
+        selection = parse_selection(jww_selection)
+        if selection:
+            if use_mock:
+                raise ValueError("デモ取込では範囲を指定できません。")
+            selection.checked(content)
+    except SelectionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
     # 4b. 符号表ファースト案内（P10・ブロックしない）: 表が空のまま伏図を取り込むと
     # 寸法がAI目視読みだけで決まる。202 応答に警告を添え、UIが導線トーストを出す
     schedule_warning = None
@@ -369,6 +383,7 @@ async def import_ai_layout(
                 str(task_record.id), mode, preserve_file,
                 str(drawing_id) if stored_drawing is not None else None,
             ),
+            **({"kwargs": {"jww_selection": selection.model_dump()}} if selection else {}),
             task_id=celery_task_id,
         )
     except Exception as exc:
@@ -444,6 +459,7 @@ class BatchPageEntry(BaseModel):
                       description="実行計画に載るのは伏図・符号表・柱の符号の図と、図ごとに読む断面図・詳細図"
                                   "（2026-11-28 W5 の (6) の 2。表紙・特記・その他は送らない）")
     floor_id: UUID | None = None
+    jww_selection: JwwSelection | None = None
 
 
 class BatchImportRequest(BaseModel):
@@ -629,9 +645,21 @@ async def import_ai_batch(
         validated_content, validated_page_count = await DrawingService.validated_content(
             db, drawing,
         )
+        pages = []
+        for entry in body.pages:
+            item = {"page": entry.page, "role": entry.role,
+                    "floor_id": str(entry.floor_id) if entry.floor_id else None}
+            if entry.jww_selection:
+                if entry.role not in ("FLOOR_PLAN", "SCHEDULE"):
+                    raise HTTPException(422, "範囲選択は伏図と断面リストに対応しています。")
+                item["jww_regions"] = entry.jww_selection.checked(validated_content)
+                item["jww_sha256"] = entry.jww_selection.source_sha256
+            pages.append(item)
         # batch workerは共有原本を改めて読む。入口では検証済み頁数だけを保持し、
         # 300MB級のbytesをキュー投入完了まで二重保持しない。
         del validated_content
+    except SelectionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
     except FileNotFoundError as exc:
         raise HTTPException(status_code=410, detail=str(exc)) from exc
     except ValueError as exc:
@@ -658,8 +686,7 @@ async def import_ai_batch(
 
     return await _start_batch(
         db, project_id=project_id, org_id=org_id, default_floor_id=str(floor_id), drawing_id=str(body.drawing_id),
-        mode=body.mode, pages=[{"page": e.page, "role": e.role,
-                                "floor_id": str(e.floor_id) if e.floor_id else None} for e in body.pages])
+        mode=body.mode, pages=pages)
 
 
 @router.post("/projects/{project_id}/imports/{task_id}/continue")

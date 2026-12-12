@@ -280,9 +280,10 @@ async def duplicate_floor(
         id_map[m.id] = new_id
         # A copied physical member keeps its original observations. Otherwise an
         # unresolved AI member would become an apparently source-free manual row.
-        copied_properties = deepcopy(m.properties)
-        if isinstance(copied_properties, dict):
-            copied_properties.pop("input_confirmation", None)
+        copied_properties = deepcopy(m.properties) if isinstance(m.properties, dict) else {}
+        copied_properties.pop("input_confirmation", None)
+        # 読み取った原図の証拠はそのまま残し、複製元の伏図の再取込からは切り離す。
+        copied_properties["copied_from_floor_id"] = str(floor_id)
         nm = Member(
             id=new_id,
             floor_id=new_floor.id,
