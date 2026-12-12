@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 import re
 import sys
+from typing import NamedTuple
 from uuid import UUID
 
 from openpyxl import load_workbook
@@ -34,6 +35,13 @@ RULES = (
     "小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上",
 )
 N = r"([0-9]+(?:\.[0-9]+)?)"
+
+
+class Member(NamedTuple):
+    id: UUID
+    fingerprint: str
+    floor: str
+    volume: Decimal
 
 
 class Mismatch(Exception):
@@ -96,8 +104,9 @@ def details(table, where):
         for field, expected in (("width", w), ("depth", d), ("formwork_area", AREA[name]), ("concrete_volume", VOLUME[name])):
             require(number(item[field], label) == expected, label + "　" + field)
         require(bool(status["input_fingerprint"]), label + "　入力の照合値")
-        result[name] = (identifier(item["id"], label), status["input_fingerprint"])
-    require(len({v[0] for v in result.values()}) == 2, where + "　同じ部材識別子の重複")
+        result[name] = Member(identifier(item["id"], label), status["input_fingerprint"],
+                              item["floor_name"], number(item["concrete_volume"], label))
+    require(len({v.id for v in result.values()}) == 2, where + "　同じ部材識別子の重複")
     for field, total in (("formwork_area", TOTAL_AREA), ("concrete_volume", TOTAL_VOLUME)):
         require(sum(number(row[field], where) for row in items) == total, where + "　明細合計")
     return result
@@ -127,7 +136,7 @@ def evidence(table, members):
         expected = {"縦": w, "横": d, "高さ・厚さ": h, "天端の高さ": h}
         require(len(lines) == 4 and {row["値"] for row in lines} == set(expected), label + "　値の過不足")
         for i, row in enumerate(lines):
-            require(row["階"] == "1F" and row["種類"] == "COL" and identifier(row["部材ID"], label) == members[name][0],
+            require(row["階"] == "1F" and row["種類"] == "COL" and identifier(row["部材ID"], label) == members[name].id,
                     label + "　部材の対応")
             require(number(row["値の大きさ（m）"], label) == expected[row["値"]], label + "　寸法・高さ")
             area = row["部材の面積（㎡・最初の行だけ）"]
@@ -152,7 +161,7 @@ def amounts(text, pattern, expected, label):
     require(tuple(number(v, label) for v in values) == expected, "PDF　" + label)
 
 
-def pdf_check(text):
+def pdf_check(text, members):
     heading = "部材別 計算根拠（数量＝採用値）"
     require(text.count(heading) == 1, "PDF　部材別採用値の見出し")
     first, rest = text.split(heading)
@@ -182,11 +191,23 @@ def pdf_check(text):
     parts = re.split(r"(?m)^([^\n]+?)\s*\((\w+)\)\s*—[ \t]*([^\n]+)m²[ \t]*$", body)
     require(len(parts) == 9 and set(parts[1::4]) == set(DIMENSIONS), "PDF　部材の過不足・重複")
     weak = 0
+    adopted_volume = Decimal(0)
     for name, kind, area, section in zip(parts[1::4], parts[2::4], parts[3::4], parts[4::4]):
         require(kind == "COL" and number(area, name) == AREA[name], "PDF　" + name + "　採用面積と種類")
         section = compact(section)
         weak += int("値の根拠:弱い" in section)
-        require(section.startswith("出所:幾何B（3D幾何接触×積算基準補正）"), "PDF　" + name + "　出所")
+        require(all(section.count(key) == 1 for key in ("階:", "部材ID:", "採用体積:")),
+                "PDF　" + name + "　部材の対応欄の過不足")
+        floor, uid, value = once(
+            section,
+            r"^出所:幾何B（3D幾何接触×積算基準補正）階:([^:]+)部材ID:([0-9a-fA-F-]{36})採用体積:([0-9]+\.[0-9]{3})m³",
+            name + "　出所直後の階・部材識別子・採用体積",
+        )
+        member = members[name]
+        require(floor == member.floor and identifier(uid, name) == member.id, "PDF　" + name + "　部材の対応")
+        volume = number(value, name)
+        require(volume == member.volume == VOLUME[name], "PDF　" + name + "　採用体積")
+        adopted_volume += volume
         w, d, h = DIMENSIONS[name]
         amounts(section, "型枠面積" + N + "m²＝面合計" + N + "−接続部控除" + N + "＋小開口戻し" + N + "（4面",
                 (AREA[name], AREA[name], 0, 0), name + "　面積の根拠")
@@ -197,9 +218,10 @@ def pdf_check(text):
         require(number(reference[0], name) == AREA[name], "PDF　" + name + "　参考面積")
         amounts(reference[1], r"柱型枠=周長\(" + N + r"\+" + N + r"\)×2×高さ" + N + "=" + N + "m²",
                 (w, d, h, AREA[name]), name + "　参考式の寸法")
-        # PDFの体積は不採用と表示された参考式の内訳。部材別の採用体積はCSVとExcelで検査する。
+        # 参考式の値は部材ごとの採用体積とは別に確かめる。
         amounts(reference[1], "コンクリート=実輪郭体積" + N + "−部材重複" + N + "−基準上の開口" + N + "=" + N + "m³",
                 (VOLUME[name], 0, 0, VOLUME[name]), name + "　参考式の体積")
+    require(adopted_volume == TOTAL_VOLUME, "PDF　部材別採用体積の合計")
     return weak, text.count("［疑い］"), text.count("未回答")
 
 
@@ -208,6 +230,7 @@ def verify_tables(csv_table, excel_details, summary, source):
     excel_summary(summary)
     require(members == details(excel_details, "Excel"), "CSVとExcelの部材識別子・入力の照合値")
     evidence(source, members)
+    return members
 
 
 def verify(csv_path: Path, excel_path: Path, pdf_path: Path):
@@ -215,13 +238,13 @@ def verify(csv_path: Path, excel_path: Path, pdf_path: Path):
         csv_table = list(csv.reader(file, strict=True))
     book = load_workbook(excel_path, read_only=True, data_only=False)
     try:
-        verify_tables(csv_table, list(book["Details"].values), list(book["Summary"].values),
-                      list(book["根拠の一覧"].values))
+        members = verify_tables(csv_table, list(book["Details"].values), list(book["Summary"].values),
+                                list(book["根拠の一覧"].values))
     finally:
         book.close()
     with pdf_path.open("rb") as file:
         text = "\n".join(page.extract_text() for page in PdfReader(file).pages)
-    return pdf_check(text)
+    return pdf_check(text, members)
 
 
 def main():
@@ -242,7 +265,7 @@ def main():
     for name in DIMENSIONS:
         print(f"1F {name}　型枠 {AREA[name]:.2f}㎡　体積 {VOLUME[name]:.3f}m³")
     print(f"合計　型枠 {TOTAL_AREA:.2f}㎡　体積 {TOTAL_VOLUME:.3f}m³")
-    print("PDFは部材別の採用面積と参考式の体積を確認。部材識別子と部材別採用体積の比較はCSVとExcelのみ。")
+    print("CSV・Excel・PDFで階、部材識別子、採用面積、採用体積が部材ごとに一致しました。")
     print(f"PDF記載　根拠が弱い部材 {weak}件、疑い {watch}件、未回答の記載 {pending}件。実案件の精度は未判定です。")
     return 0
 

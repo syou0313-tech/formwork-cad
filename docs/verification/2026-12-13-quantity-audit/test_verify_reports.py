@@ -48,6 +48,7 @@ def report():
     for name, width, area, volume in [("C1", "0.750", "8.1", "1.350"), ("C2", "0.600", "7.2", "1.080")]:
         text += f"""{name} (COL) — {area} m²
 出所: 幾何B（3D幾何接触×積算基準補正）
+階: 1F　部材ID: {UUID(int=int(name[1:]))}　採用体積: {volume} m³
 型枠面積 {area} m² ＝ 面合計 {area} − 接続部控除 0.0 ＋ 小開口戻し 0.
 0（4面・対象部材との接触なし）
 値の根拠: 弱い
@@ -112,14 +113,48 @@ class Tables(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
+    def setUp(self):
+        self.members = verify_tables(*tables())
+
+    def test_missing_old_format_duplicate_and_misplaced_record(self):
+        first = f"階: 1F　部材ID: {UUID(int=1)}　採用体積: 1.350 m³"
+        for changed in ("", first + "\n" + first, "別欄\n" + first, first.replace("1F", "2F"),
+                        first.replace(str(UUID(int=1)), str(UUID(int=2))), first.replace("m³", "m²")):
+            with self.subTest(changed=changed), self.assertRaises(Mismatch):
+                pdf_check(report().replace(first, changed), self.members)
+
+    def test_three_reports_swapped_pdf_ids_only(self):
+        text = report().replace(str(UUID(int=1)), "入替").replace(str(UUID(int=2)), str(UUID(int=1)))
+        with self.assertRaisesRegex(Mismatch, "部材の対応"):
+            pdf_check(text.replace("入替", str(UUID(int=2))), self.members)
+
+    def test_swapped_adopted_volumes_but_correct_reference_formulas(self):
+        text = report().replace("採用体積: 1.350", "入替").replace("採用体積: 1.080", "採用体積: 1.350")
+        with self.assertRaisesRegex(Mismatch, "採用体積"):
+            pdf_check(text.replace("入替", "採用体積: 1.080"), self.members)
+
+    def test_swapped_reference_volumes_but_correct_adopted_values(self):
+        with self.assertRaisesRegex(Mismatch, "参考式の体積"):
+            pdf_check(report().replace("実輪郭体積1.350", "実輪郭体積1.080"), self.members)
+
+    def test_changed_shared_identifier_requires_new_pdf(self):
+        data, excel, summary, source = tables()
+        data[1][0] = excel[1][0] = str(UUID(int=8))
+        for row in source[1:5]:
+            row[3] = data[1][0]
+        members = verify_tables(data, excel, summary, source)
+        with self.assertRaisesRegex(Mismatch, "部材の対応"):
+            pdf_check(report(), members)
+        pdf_check(report().replace(str(UUID(int=1)), data[1][0]), members)
+
     def test_approval_and_weak_evidence_are_independent(self):
-        self.assertEqual(pdf_check(report()), (2, 1, 1))
+        self.assertEqual(pdf_check(report(), self.members), (2, 1, 1))
 
     def test_correct_totals_do_not_justify_swapped_areas_and_volumes(self):
         for first, second in [("— 8.1", "— 7.2"), ("1.350", "1.080"), ("C1", "C2")]:
             text = report().replace(first, "他").replace(second, first).replace("他", second)
             with self.subTest(first=first), self.assertRaises(Mismatch):
-                pdf_check(text)
+                pdf_check(text, self.members)
 
     def test_pdf_contract(self):
         for original, bad in [
@@ -132,7 +167,7 @@ class Report(unittest.TestCase):
         ]:
             self.assertIn(original, report())
             with self.subTest(original=original), self.assertRaises(Mismatch):
-                pdf_check(report().replace(original, bad))
+                pdf_check(report().replace(original, bad), self.members)
 
 
 if __name__ == "__main__":
