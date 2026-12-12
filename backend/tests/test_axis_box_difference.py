@@ -195,3 +195,47 @@ async def test_measuring_both_catches_a_memo_that_disagrees_with_st_volume(box_d
     monkeypatch.delenv("CALC_VERIFY_VOLUME_BOTH")
     fast = await Spatial.verify_calculation(db, project.id)
     assert fast.is_valid and fast.total_net_volume == pytest.approx(2.01, abs=1e-9)   # 速い道は覚えた体積をそのまま使う
+
+
+async def test_double_verification_measures_each_matching_solid_once(
+    box_db, test_organization, monkeypatch,
+):
+    """独立した体積の検算は全ての一致部材で行い、集計項目ごとには繰り返さない。"""
+    db = box_db
+    project = Project(id=uuid4(), name="verification count", organization_id=test_organization.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
+    db.add_all([project, floor])
+    await db.flush()
+    for x in (0, 4):
+        beam = Member(id=uuid4(), floor_id=floor.id, name=f"FG{x}", type="FGB",
+                      width=3, depth=1, height=1, pos_x=x + 1.5, pos_y=.5, pos_z=.5)
+        db.add(beam)
+        await db.flush()
+        solid = box(x, 0, 0, x + 3, 1, 1)
+        cut = box(x + 1, -1, -1, x + 2, 2, 2)
+        await db.execute(text(f"""
+            UPDATE members SET solid_geometry=ST_MakeSolid({solid}),
+                net_geometry=(SELECT result_geometry
+                    FROM pg_temp.axis_box_difference({solid}, ARRAY[{cut}]))
+            WHERE id=:id
+        """), {"id": beam.id})
+
+    # PostGIS 3.5 の ST_Volume が呼ぶ CG_Volume を実測する。接続のこの取引だけで
+    # 計数し、立体を組み立てたときの呼出数と通常の検証分を除く。
+    await db.execute(text("SET LOCAL track_functions = 'all'"))
+
+    async def volume_calls():
+        return (await db.execute(text('''
+            SELECT COALESCE(SUM(calls), 0) FROM pg_stat_xact_user_functions
+            WHERE funcid='cg_volume(geometry)'::regprocedure
+        '''))).scalar_one()
+
+    monkeypatch.delenv("CALC_VERIFY_VOLUME_BOTH", raising=False)
+    before = await volume_calls()
+    normal = await Spatial.verify_calculation(db, project.id)
+    after_normal = await volume_calls()
+    monkeypatch.setenv("CALC_VERIFY_VOLUME_BOTH", "1")
+    independent = await Spatial.verify_calculation(db, project.id)
+    assert independent == normal
+    assert independent.is_valid and independent.total_net_volume == pytest.approx(4)
+    assert await volume_calls() - after_normal == (after_normal - before) + 2

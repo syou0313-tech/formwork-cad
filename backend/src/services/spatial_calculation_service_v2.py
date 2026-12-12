@@ -948,7 +948,9 @@ class SpatialCalculationServiceV2:
                     FROM (SELECT md5(ST_AsEWKB(geom)::text) AS h, ST_AsEWKB(geom) AS wkb, remaining_raw
                           FROM pg_temp.axis_box_results) cached
                     ORDER BY h
-                ), measured AS (
+                ), measured AS MATERIALIZED (
+                    -- 検算の ST_Volume は一致した部材ごとに一度だけ実行する。
+                    -- 展開されると件数の FILTER と最大差の MAX がそれぞれ立体を測り直す。
                     SELECT abs(ST_Volume(m.net_geometry) - box.remaining_raw::double precision) AS gap
                     FROM members m JOIN floors f ON m.floor_id = f.id
                     JOIN boxes box ON box.h = md5(ST_AsEWKB(m.net_geometry)::text)
