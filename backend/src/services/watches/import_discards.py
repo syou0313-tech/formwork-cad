@@ -21,7 +21,7 @@ import unicodedata
 from typing import Any
 
 from src.services.drawing_text_reading import ODD_REASON_TEXT, strip_brackets
-from src.services.import_sources import ImportSource
+from src.services.import_sources import ImportSource, import_source_key
 
 from .core import Option, Suspicion, amount_number, fingerprint_of
 
@@ -393,6 +393,40 @@ def symbol_shortfalls(entries: list[dict], floors: list[dict], members: list[dic
     return out
 
 
+def _dismissed_symbols(entries: list[dict], page_symbols: dict | None, dismissed: list[dict]) -> dict[str, set[str]]:
+    """位置ごとの判断を、別図や別範囲を含む階全体の判断へ広げない。
+
+    この見張りが持つのは頁別の本数と取込時の符号名だけ。符号を含む全頁に「まとめて対象外」
+    の印があり、部分図が混ざらない場合だけ従来の階別の対象外として扱う。
+    """
+    result: dict[str, set[str]] = {}
+    marked: dict[tuple, set] = {}
+    for item in dismissed:
+        floor, key = str(item.get("floor_id")), _key(str(item.get("symbol") or ""))
+        if "drawing_id" not in item and "page" not in item:
+            result.setdefault(floor, set()).add(key)  # 頁を持たない旧形式
+        elif item.get("drawing_id") and item.get("scope") == "symbol" and not item.get("partial"):
+            marked.setdefault((floor, key), set()).add((str(item["drawing_id"]), _int(item.get("page"))))
+    if not marked:
+        return result
+    pages: dict[tuple, set] = {}
+    for floor, symbols in (page_symbols or {}).items():
+        for symbol, details in symbols.items():
+            pages.setdefault((floor, _key(symbol)), set()).update(
+                (str(d), _int(p)) for d, p in details.get("page_keys") or [])
+    for entry in entries:
+        floor = str(entry.get("floor_id"))
+        doc, page = entry.get("drawing_id"), _int(entry.get("page"))
+        key = entry.get("source_key")
+        partial = key and key != import_source_key(doc, page, "")
+        for symbol in entry.get("unplaced_symbols") or []:
+            pages.setdefault((floor, _key(symbol)), set()).add(None if partial else (str(doc), page))
+    for target, sources in marked.items():
+        if pages.get(target) and pages[target] <= sources:
+            result.setdefault(target[0], set()).add(target[1])
+    return result
+
+
 def discard_findings(entries: list[dict], floors: list[dict], members: list[dict],
                      dismissed: list[dict], page_symbols: dict[str, dict[str, dict]] | None = None,
                      verticals_below: bool = False, omitted: dict[str, int] | None = None,
@@ -425,9 +459,7 @@ def discard_findings(entries: list[dict], floors: list[dict], members: list[dict
     for member in members:
         if member.get("name") and str(member.get("type") or "") in VERTICAL_TYPES:
             vertical_present.setdefault(str(member.get("floor_id")), set()).add(_key(str(member["name"])))
-    dismissed_keys: dict[str, set[str]] = {}
-    for item in dismissed:
-        dismissed_keys.setdefault(str(item.get("floor_id")), set()).add(_key(str(item.get("symbol") or "")))
+    dismissed_keys = _dismissed_symbols(entries, page_symbols, dismissed)
     by_floor: dict[str, list[dict]] = {}
     for entry in entries:
         if entry.get("floor_id") in names:   # 消した階の記録は使わない

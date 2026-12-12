@@ -632,6 +632,30 @@ class JwwPreprocessService:
         return meta
 
     @staticmethod
+    @expansion_slot()
+    def review_text(data: bytes) -> tuple[list[tuple], dict]:
+        """読取確認用に、描画した文字と挿入位置だけを取り出す。図形の展開上限と同時実行制限は描画と共通。"""
+        with JwwPreprocessService._open_drawing(data) as (drawing, _):
+            version = int.from_bytes(data[8:12], "little")
+            entities, bounds, _ = JwwPreprocessService._render_data(drawing, version)
+        texts = []
+        chars = 0
+        for entity in entities:
+            if entity["type"] != "TEXT":
+                continue
+            text = str(entity.get("content") or "").strip()
+            if not text:
+                continue
+            # 上限で打ち切った一覧を「照合済み」にしない。
+            chars += len(text)
+            if len(texts) >= 20000 or chars > 1_000_000:
+                raise ValueError("文字数が多いため符号を照合できません")
+            texts.append((text, _number(entity.get("x"), field="文字のX座標"),
+                          _number(entity.get("y"), field="文字のY座標"),
+                          abs(_number(entity.get("height") or 2.5, field="文字高さ"))))
+        return texts, bounds
+
+    @staticmethod
     def _font_path() -> Path | None:
         return next((path for path in _FONT_CANDIDATES if path.exists()), None)
 

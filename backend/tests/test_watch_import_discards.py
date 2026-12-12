@@ -570,3 +570,21 @@ def test_symbols_skipped_outside_the_chosen_zone_are_recorded_and_notified_not_a
     plain = entry_from("f4", "d1", 41, {"symbol_fates": {"not_member": {}, "unplaced": {}, "grid_named": {}},
                                         "work_zone_read": {"narrowed": False, "labels_skipped": 0}}, [], "now")
     assert "out_of_zone" not in plain["symbol_fates"] and "work_zone_skipped" not in plain
+
+
+def test_one_dismissal_cannot_hide_another_page_range_or_position():
+    first = entry_from("f1", "d1", 3, {"unplaced_symbols": ["G2"]}, [], "now")
+    second = {**first, "page": 4}
+    mark = {"floor_id": "f1", "symbol": "G2", "scope": "symbol", "drawing_id": "d1", "page": 3}
+
+    def asks(entries, marks, words=None):
+        return any(s.kind == "discard_symbols" for s in discard_findings(entries, _floors(), [], marks, words)[0])
+
+    assert not asks([first], [mark])
+    assert asks([first], [{**mark, "scope": "label"}])
+    assert asks([first], [{**mark, "partial": True}])
+    assert asks([first, second], [mark])
+    assert asks([first, {**second, "drawing_id": "d2", "page": 3}], [mark])
+    assert asks([first, {**first, "source_key": "partial"}], [mark])
+    assert not asks([first, second], [mark, {**mark, "page": 4}])
+    assert asks([first], [mark], {"f1": {"G2": {"page_keys": [["d1", 3], ["d1", 4]], "count": 2}}})
