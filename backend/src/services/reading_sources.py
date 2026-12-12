@@ -51,7 +51,8 @@ class ReviewSource:
         regions = ai.get("jww_regions", observation.get("jww_regions"))
         valid_page = type(page) is int and page > 0
         invalid = not valid_page
-        page = page if valid_page else 1
+        # 0 は内部の未特定値。実在する1頁目の承認状態や出所と結び付けない。
+        page = page if valid_page else 0
         try:
             source = ImportSource.make(floor, drawing_id, page, digest or "", regions)
             rectangles = source.rectangles

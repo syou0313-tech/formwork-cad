@@ -95,7 +95,7 @@ function statusOf(error: unknown): number | undefined {
 /** 出している一覧が古い時の断り方（その符号・その印がもう無い）。読み直せば直る */
 function listIsStale(error: unknown): boolean {
     const status = statusOf(error);
-    return status === 404 || status === 422;
+    return status === 404 || status === 409 || status === 422;
 }
 
 /**
@@ -237,11 +237,23 @@ export function UnplacedSymbolsBand({
             try {
                 // その符号の位置すべてを、1 回の通信で足す（全部できるか、1 つもできないか）。
                 // 位置ごとに分けて送らない: 途中で止まると、一部だけ足された状態が残る
-                await membersApi.bulkCreateMembers(floorId, newMemberBodies(group, members, choice));
+                const bodies = newMemberBodies(group, members, choice);
+                if (data.source_id && data.source_sha256 && data.candidates_sha256) {
+                    await membersApi.bulkCreateMembers(floorId, bodies, {
+                        source_id: data.source_id, source_sha256: data.source_sha256,
+                        candidates_sha256: data.candidates_sha256,
+                    });
+                } else {
+                    await membersApi.bulkCreateMembers(floorId, bodies);
+                }
             } catch (error) {
                 if (!outcomeUnknown(error)) {
                     // サーバーが断った（400 番台）＝ 1 つも足されていない。知らせるだけ
                     notifyApiError(error, { fallback: '部材を追加できませんでした' });
+                    if (data.candidates_sha256 && listIsStale(error)) {
+                        await reloadMembers();
+                        onReload();
+                    }
                     return;
                 }
                 // 応答が無い・サーバーの中の誤り＝足せたかどうかが分からない。一覧をそのままにすると、足されているのに
@@ -278,6 +290,7 @@ export function UnplacedSymbolsBand({
                 await readingReviewApi.dismissSymbol(floorId, data.source_id ? {
                     ...body, source_id: data.source_id,
                     ...(data.source_sha256 ? { source_sha256: data.source_sha256 } : {}),
+                    ...(data.candidates_sha256 ? { candidates_sha256: data.candidates_sha256 } : {}),
                 } : body);
             } catch (error) {
                 notifyApiError(error, { fallback: '対象外にできませんでした' });

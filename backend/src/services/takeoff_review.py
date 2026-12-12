@@ -57,6 +57,7 @@ def build_takeoff_review(floors, inputs, calculation, coverage, *, stale):
     outside = set((calculation.get("work_zone") or {}).get("outside_ids") or [])
     overlapping = {mid for match in find_overlaps(inputs) for mid in match["member_ids"]}
     pages = {(p["drawing_id"], p["page"]): p for p in coverage["pages"]}
+    filenames = {p["drawing_id"]: p["filename"] for p in coverage["pages"]}
     groups = defaultdict(lambda: defaultdict(list))
     for row in inputs:
         groups[str(row["floor_id"])][ReviewSource.for_member(row)].append(row)
@@ -76,7 +77,7 @@ def build_takeoff_review(floors, inputs, calculation, coverage, *, stale):
             sources.append({
                 "floor_id": fid, "floor_name": name,
                 "source_id": origin.id if origin else None,
-                "filename": page["filename"] if page else None,
+                "filename": filenames.get(origin.drawing_id) if origin else None,
                 "page": page["page"] if page else None,
                 "page_status": page["status"] if page else None,
                 "region_count": len(origin.rectangles) if origin else 0,

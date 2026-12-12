@@ -190,7 +190,7 @@ async def _floor_page(db: AsyncSession, floor: Floor, floor_id: UUID, source_id:
             boxes = region_boxes(origin, bounds)
         sources.append({
             "id": origin.id, "drawing_id": str(doc.id) if doc else None, "filename": doc.filename if doc else None,
-            "page": origin.page, "region_count": len(origin.rectangles), "regions": boxes,
+            "page": origin.page or None, "region_count": len(origin.rectangles), "regions": boxes,
             "member_ids": [str(m["id"]) for m in groups[origin]], "moved_count": len(moved[origin]),
         })
     placed = [m for m in page_members if not unplaced_now(m)]
@@ -344,6 +344,29 @@ async def _project_for_update(db: AsyncSession, project_id: UUID) -> Project:
     if (project.settings or {}).get("status") == APPROVED_STATUS:
         raise HTTPException(status_code=409, detail="この案件は承認済みです。変更するには先に承認を取り消してください")
     return project
+
+
+async def verify_unplaced_additions(db, floor, members, source_id, source_sha256, candidates_sha256):
+    """二人が同じ拾い漏れを開いても、先に足した位置にはもう一度足さない。"""
+    changed = "原図か未登録の符号が変わりました。読み直してから追加してください"
+    if not (source_id and source_sha256 and candidates_sha256 and members):
+        raise HTTPException(409, changed)
+    project = await _project_for_update(db, floor.project_id)
+    transaction = db.get_transaction()
+    context = await _floor_page(db, floor, floor.id, source_id)
+    # 旧図面の再検証でメタ情報が保存されると案件のロックが外れるため、やり直す。
+    if db.get_transaction() is not transaction or context["digest"] != source_sha256:
+        raise HTTPException(409, changed)
+    _, candidates = await _checks(db, floor, floor.id, context)
+    available, _ = _split_candidates(context, candidates, project, floor.id)
+    if candidates_sha256 != unplaced_labels.candidates_digest(available):
+        raise HTTPException(409, changed)
+    positions = {(item["symbol"], item["x"], item["y"]) for item in available}
+    for member in members:
+        point = member.name, member.pos_x, member.pos_y
+        if point not in positions:
+            raise HTTPException(409, changed)
+        positions.remove(point)
 
 
 @router.post("/floors/{floor_id}/reading-review/dismissed")

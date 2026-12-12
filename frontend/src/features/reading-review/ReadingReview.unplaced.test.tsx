@@ -197,7 +197,8 @@ describe('複数の取込元と、階全体の二重計上候補', () => {
         region_count: 1, member_ids: [`m${i + 1}`], moved_count: 0,
     }));
     const report = (id: string) => review({
-        source_id: id, source_sha256: id.repeat(64), sources, drawing: { id: 'd', page: 1, image_url: `drawing-${id}` },
+        source_id: id, source_sha256: id.repeat(64), candidates_sha256: 'c'.repeat(64),
+        sources, drawing: { id: 'd', page: 1, image_url: `drawing-${id}` },
         page_member_ids: sources.find(s => s.id === id).member_ids, dismissed_symbols: [],
         missing_symbols: id === 'a' ? G1A.map(item => ({ ...item, other_source_member_ids: ['m2'] })) : [CS20],
         overlaps: [{ member_ids: ['m1', 'm2'], basis: 'drawing', reason: '同じ位置です' }],
@@ -265,8 +266,25 @@ describe('複数の取込元と、階全体の二重計上候補', () => {
         fireEvent.click(button('3 か所とも対象外にする'));
         await settle();
         expect(mocks.dismiss).toHaveBeenCalledWith('f1', {
-            source_id: 'a', source_sha256: 'a'.repeat(64), symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: true,
+            source_id: 'a', source_sha256: 'a'.repeat(64), candidates_sha256: 'c'.repeat(64),
+            symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: true,
         });
+    });
+
+    it('原図と候補の版を添えて追加し、先に追加されていたら部材と候補を読み直す', async () => {
+        mocks.bulk.mockRejectedValueOnce({ response: { status: 409 } });
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        fireEvent.click(button('3 か所とも足す'));
+        await settle();
+        expect(mocks.bulk.mock.calls[0][2]).toEqual({
+            source_id: 'a', source_sha256: 'a'.repeat(64), candidates_sha256: 'c'.repeat(64),
+        });
+        expect(mocks.list).toHaveBeenCalledTimes(1);
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
     });
 
     it('別の取込元にある近くの同符号を追加前に見比べられる', async () => {

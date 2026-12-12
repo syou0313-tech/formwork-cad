@@ -1498,7 +1498,7 @@ export interface ReviewSource {
     id: string;
     drawing_id: string | null;
     filename: string | null;
-    page: number;
+    page: number | null;
     regions: number[][];
     region_count: number;
     member_ids: string[];
@@ -1515,6 +1515,7 @@ export interface ReadingReviewData {
     sources?: ReviewSource[];
     source_id?: string | null;
     source_sha256?: string | null;
+    candidates_sha256?: string;
     check_note?: string | null;
     /** 階全体。旧版で応答に含まれない場合は未照合として扱う */
     overlaps?: ReviewOverlap[];
@@ -1538,6 +1539,7 @@ export interface ReadingReviewData {
 export interface DismissSymbolBody {
     source_id?: string;
     source_sha256?: string;
+    candidates_sha256?: string;
     symbol: string;
     reason: string;
     /** true＝選んだ取込元の同じ符号をまとめて対象外にする（page_x・page_y は要らない） */
@@ -1653,8 +1655,10 @@ export const membersApi = {
         return res.data;
     },
     // Bulk Create Members
-    bulkCreateMembers: async (floorId: string, members: unknown[]) => {
-        const res = await api.post(`/api/floors/${floorId}/members/bulk`, members);
+    bulkCreateMembers: async (floorId: string, members: unknown[], review?: {
+        source_id: string; source_sha256: string; candidates_sha256: string;
+    }) => {
+        const res = await api.post(`/api/floors/${floorId}/members/bulk`, members, review ? { params: review } : undefined);
         return res.data;
     },
 };

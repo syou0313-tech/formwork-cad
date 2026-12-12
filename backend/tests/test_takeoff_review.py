@@ -37,3 +37,12 @@ def test_moved_column_belongs_to_one_floor_and_replaced_page_is_flagged():
     first, second = result["sources"]
     assert first["area"] is None and second["area"] == result["totals"]["area"] == 3
     assert second["moved"] and "変わって" in second["note"] and result["stale"]
+
+
+def test_missing_page_number_never_borrows_a_reviewed_first_page():
+    result = _review([dict(id="c", floor_id="F1", source_drawing_id="D", source_page=None)],
+                     [_detail("c", 1, 1)], pages=[dict(drawing_id="D", filename="plan", page=1,
+                                                       status="reviewed", member_count=0)])
+    row = result["sources"][0]
+    assert row["filename"] == "plan" and row["page_status"] is row["page"] is None
+    assert "特定できません" in row["note"] and len(result["empty_pages"]) == 1

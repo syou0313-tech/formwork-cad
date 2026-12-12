@@ -45,7 +45,8 @@ function SourceTable({ rows, select, disabled }: { rows: Source[]; select: Props
                 <th key={label} scope="col" className={`p-3 font-medium ${i >= 2 && i <= 4 ? 'text-right' : ''}`}>{label}</th>)}</tr>
         </thead>
         <tbody>{rows.map(row => {
-            const title = row.filename ? `${row.filename}　${row.page}頁` : row.source_id ? '原図不明'
+            const page = row.page === null ? '頁不明' : `${row.page}頁`;
+            const title = row.filename ? `${row.filename}　${page}` : row.source_id ? '原図不明'
                 : row.member_count ? '原図の指定なし' : '未登録';
             const range = row.region_count ? `範囲 ${row.region_count}か所` : '';
             return <tr key={row.floor_id + ':' + row.source_id} className="border-b border-zinc-800 hover:bg-zinc-800/60">

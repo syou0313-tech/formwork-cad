@@ -96,6 +96,33 @@ async def _read(client, floor, cookies):
     return response.json()
 
 
+@pytest.mark.asyncio
+async def test_add_requires_the_same_source_and_unplaced_positions(
+    client, async_db_session, test_organization, test_user, auth_cookies, page_text, monkeypatch,
+):
+    monkeypatch.setattr("src.api.members.schedule_geometry_refresh", lambda *args: None)
+    _, floor, _, _ = await _project(async_db_session, test_organization, test_user)
+    data = await _read(client, floor, auth_cookies)
+    params = {key: data[key] for key in ("source_id", "source_sha256", "candidates_sha256")}
+    item = next(entry for entry in data["missing_symbols"] if entry["symbol"] == "G2")
+    body = dict(type="GIR", name="G2", pos_x=item["x"], pos_y=item["y"], pos_z=0,
+                width=1, depth=.5, height=.8)
+
+    async def post(rows, **changes):
+        return await client.post(f"/api/floors/{floor.id}/members/bulk", cookies=auth_cookies,
+                                 params={**params, **changes}, json=rows)
+
+    assert (await post([body], source_sha256="1" * 64)).status_code == 409
+    assert (await post([body], candidates_sha256="2" * 64)).status_code == 409
+    assert (await post([body, body])).status_code == 409
+    assert (await post([body, dict(body, pos_x=190)])).status_code == 409
+    created = await post([body])
+    assert created.status_code == 200, created.text
+    assert (await post([body])).status_code == 409
+    saved = await async_db_session.scalars(select(Member).where(Member.floor_id == floor.id, Member.name == "G2"))
+    assert len(saved.all()) == 1
+
+
 def _open(data):
     return [(item["symbol"], item["reason"], item["y"]) for item in data["missing_symbols"]]
 

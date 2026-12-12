@@ -6,7 +6,8 @@ import { displayNumber } from './readingReviewModel';
 
 function sourceTitle(source: ReviewSource, index: number) {
     const regions = source.region_count > 0 ? `・指定範囲 ${source.region_count}か所` : '';
-    return `${index + 1}　${source.filename || '図面名の記録なし'}・${source.page}ページ${regions}・${source.member_ids.length}部材`;
+    const page = source.page === null ? '頁不明' : `${source.page}ページ`;
+    return `${index + 1}　${source.filename || '図面名の記録なし'}・${page}${regions}・${source.member_ids.length}部材`;
 }
 
 export function SourcePicker({ sources, sourceId, onChange, busy }: {

@@ -1085,6 +1085,9 @@ async def bulk_create_members(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_floor_editable),
+    source_id: str | None = None,
+    source_sha256: str | None = None,
+    candidates_sha256: str | None = None,
 ):
     """部材を一括追加 (AI解析結果用)"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -1094,6 +1097,11 @@ async def bulk_create_members(
         )
 
     floor = await verify_floor_access(db, floor_id, org_id)
+
+    if any(value is not None for value in (source_id, source_sha256, candidates_sha256)):
+        # 読取確認の「足す」だけ、原図と未登録候補を検証する。通常の一括登録の契約は維持する。
+        from src.api.reading_review import verify_unplaced_additions
+        await verify_unplaced_additions(db, floor, members_in, source_id, source_sha256, candidates_sha256)
 
     new_members_db = []
     for i, m_in in enumerate(members_in):
