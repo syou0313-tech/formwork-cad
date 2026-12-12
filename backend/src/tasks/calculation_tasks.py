@@ -797,10 +797,8 @@ def calculate_project_geometries(
                         pass
         except Exception as task_error:
             logger.error(f"Background calculation failed: {task_error}")
-            update_celery_state(
-                state="FAILURE",
-                meta={"status": f"エラー: {task_error}"},
-            )
+            # 画面用の失敗は DB へ。Celery の FAILURE は再送出した例外から worker が記録する。
+            # 先に進捗用の辞書を書くと exc_type がなく、結果の再読込が二次例外になる。
             if task_record_id is not None and async_session is not None:
                 try:
                     async with async_session() as failure_db:
@@ -858,7 +856,6 @@ def export_project_excel(self, project_id: str, output_path: str):
 
     except Exception as e:
         logger.error(f"Excel export failed: {e}")
-        self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
 
 
@@ -1066,7 +1063,6 @@ def import_ai_layout_task(
                 "task_db_idなしの旧形式AI取込配送のため "
                 "background_tasksは更新しません",
             )
-        self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
     finally:
         # 進捗レポーター専用 engine の回収（異常経路でも接続を残さない）
