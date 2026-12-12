@@ -3,7 +3,7 @@ import errno
 import os
 import subprocess
 import sys
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from PIL import Image
@@ -81,6 +81,30 @@ def test_timeout_reports_busy_without_opening_drawing_and_releases_for_retry(sha
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux の共有ディレクトリの flock")
+def test_retry_after_other_lock_is_released(monkeypatch, shared):
+    fd = os.open(shared, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        gate.fcntl.flock(fd, gate.fcntl.LOCK_EX | gate.fcntl.LOCK_NB)
+        release = Mock(side_effect=lambda _: gate.fcntl.flock(fd, gate.fcntl.LOCK_UN))
+        monkeypatch.setattr(gate, "time", Mock(monotonic=gate.time.monotonic, sleep=release))
+        with gate.expansion_slot():
+            release.assert_called_once()
+            assert _other_process(shared) == "busy"
+    finally:
+        os.close(fd)
+    assert _other_process(shared) == "free"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux の共有ディレクトリの flock")
+def test_resource_exhaustion_does_not_start_an_unprotected_expansion(shared):
+    with patch.object(gate.os, "open", side_effect=OSError(errno.EMFILE, "fd limit")):
+        with pytest.raises(ServiceUnavailableError), gate.expansion_slot():
+            pytest.fail("共有場所を開くための資源が無い時は処理を開始しない")
+    with gate.expansion_slot():
+        assert _other_process(shared) == "busy"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux の共有ディレクトリの flock")
 def test_interrupt_releases_both_locks(shared):
     with pytest.raises(KeyboardInterrupt), gate.expansion_slot():
         raise KeyboardInterrupt
@@ -94,12 +118,11 @@ def test_process_bound_when_directory_lock_is_unavailable(monkeypatch, shared, m
     if mode == "no_fcntl":
         monkeypatch.setattr(gate, "fcntl", None)
     elif mode == "no_read_permission":
-        monkeypatch.setattr(gate.os, "open", lambda *args: (_ for _ in ()).throw(PermissionError()))
+        monkeypatch.setattr(gate.os, "open", Mock(side_effect=PermissionError()))
     else:
         if gate.fcntl is None:
             pytest.skip("flock なし")
-        monkeypatch.setattr(gate.fcntl, "flock",
-                            lambda *args: (_ for _ in ()).throw(OSError(errno.EOPNOTSUPP, "unsupported")))
+        monkeypatch.setattr(gate.fcntl, "flock", Mock(side_effect=OSError(errno.EOPNOTSUPP, "unsupported")))
     with gate.expansion_slot():
         with pytest.raises(ServiceUnavailableError), gate.expansion_slot():
             pytest.fail("同じプロセスで二重に展開しない")

@@ -21,6 +21,16 @@ WAIT_SECONDS = 90.0
 _local = threading.Lock()
 
 
+def _reset_after_fork() -> None:
+    # 親の別スレッドが取ったロックを子プロセスは解放できない。親子間は flock で待つ。
+    global _local
+    _local = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_after_fork)
+
+
 def _directory() -> str:
     # drawing_service._upload_root と同じ配置。開発用の初回保存前や単体実行では作業ディレクトリを使う。
     if os.path.isdir("/app/uploads"):
@@ -36,7 +46,7 @@ def _busy() -> ServiceUnavailableError:
 
 
 def _lock_directory(stack: ExitStack, deadline: float) -> None:
-    if fcntl is None or not hasattr(os, "O_DIRECTORY"):
+    if not hasattr(fcntl, "flock") or not hasattr(os, "O_DIRECTORY"):
         return
     # Linux の flock は読み取り専用で開いたディレクトリ自体をロックできる。
     # 共有ボリュームにファイルを作らず、プロセス終了時にも OS が解放する。
@@ -45,12 +55,14 @@ def _lock_directory(stack: ExitStack, deadline: float) -> None:
     except (PermissionError, FileNotFoundError):
         logger.warning("JWWの共有場所を開けないため、同時展開をプロセス内で制限します")
         return
+    except OSError as error:
+        raise ServiceUnavailableError("JWWの展開準備ができません。時間をおいて再試行してください。") from error
     stack.callback(os.close, fd)
     while True:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            if error.errno in (errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.EBADF, errno.EROFS):
+            if error.errno in (errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.EBADF, errno.EROFS, errno.EPERM):
                 logger.warning("共有場所のロックが使えないため、JWWの同時展開をプロセス内で制限します")
                 return
             if error.errno not in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EINTR):
