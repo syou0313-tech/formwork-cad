@@ -51,6 +51,8 @@ type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 api.interceptors.response.use(
     (response) => response,
     async (error: AxiosError) => {
+        // 画面を閉じた場合と原図を切り替えた場合の中止は、呼び出し元だけで扱う。
+        if (axios.isCancel(error)) throw error;
         const status = error.response?.status;
 
         console.error('API Error:', error.response?.data || error.message);
@@ -1512,6 +1514,7 @@ export interface ReviewOverlap {
 export interface ReadingReviewData {
     sources?: ReviewSource[];
     source_id?: string | null;
+    source_sha256?: string | null;
     check_note?: string | null;
     /** 階全体。旧版で応答に含まれない場合は未照合として扱う */
     overlaps?: ReviewOverlap[];
@@ -1534,6 +1537,7 @@ export interface ReadingReviewData {
 /** 部材になっていない符号を「対象外にする」本文。理由は必須（空は 422） */
 export interface DismissSymbolBody {
     source_id?: string;
+    source_sha256?: string;
     symbol: string;
     reason: string;
     /** true＝選んだ取込元の同じ符号をまとめて対象外にする（page_x・page_y は要らない） */

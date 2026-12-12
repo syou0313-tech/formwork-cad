@@ -30,6 +30,17 @@ describe('background task polling error notification', () => {
         };
     }
 
+    it('画面を閉じた時の通信中止を障害として表示せず、通常のエラーは残す', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        await expect(api.get('/api/projects/test/takeoff-review', { signal: controller.signal }))
+            .rejects.toMatchObject({ code: 'ERR_CANCELED' });
+        expect(console.error).not.toHaveBeenCalled();
+        rejectRequest(500);
+        await expect(api.get('/api/projects/test/takeoff-review')).rejects.toBeDefined();
+        expect(console.error).toHaveBeenCalledOnce();
+    });
+
     it('bounds only status polling to 15 seconds without changing other API timeouts', async () => {
         const requests: Array<{ url?: string; timeout?: number }> = [];
         api.defaults.adapter = async config => {

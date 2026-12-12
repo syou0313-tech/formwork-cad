@@ -21,6 +21,7 @@ import { BASE_SLAB_ACTION_LABEL, GROUND_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, us
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
 import { MissingDimensionsBand, type DimensionTarget } from './MissingDimensionsBand';
 import { LocalTrialPreparation } from './LocalTrialPreparation';
+import { TakeoffReview } from './TakeoffReview';
 import {
     buildRows, canSettleInReview, changesFor, changesForAll, displayNumber, hasConfirmable, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
 } from './readingReviewModel';
@@ -606,10 +607,12 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
             <h1 className="text-sm font-semibold">読取確認 <span className="font-normal text-zinc-400">{project.name}</span></h1>
             {project.floors.length > 1 && <label className="text-xs text-zinc-400">階
                 <select aria-label="階" className="ml-1 rounded bg-zinc-800 px-1 py-0.5 text-zinc-100" value={floorId ?? ''}
-                    onChange={event => setCurrentFloor(event.target.value)}>
+                    onChange={event => chooseSource(event.target.value, null)}>
                     {project.floors.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
                 </select>
             </label>}
+            <TakeoffReview projectId={projectId} onSelect={chooseSource}
+                disabled={isCalculating || busy || refreshing || unplacedTasks.busyFloors.size > 0} />
             <span className="text-xs text-zinc-400" role="status">
                 <span className="text-red-300">要修正 {counts[0]}</span> ／ <span className="text-amber-300">注意 {counts[1]}</span>
                 {' ／ '}<span className="text-sky-300">確認待ち {counts[2]}</span> ／ <span className="text-emerald-300">確認済み {counts[3]}</span>

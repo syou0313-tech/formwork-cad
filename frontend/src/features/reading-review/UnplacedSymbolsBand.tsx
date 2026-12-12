@@ -275,7 +275,10 @@ export function UnplacedSymbolsBand({
         if (blocked || !body) return;
         run(async () => {
             try {
-                await readingReviewApi.dismissSymbol(floorId, data.source_id ? { ...body, source_id: data.source_id } : body);
+                await readingReviewApi.dismissSymbol(floorId, data.source_id ? {
+                    ...body, source_id: data.source_id,
+                    ...(data.source_sha256 ? { source_sha256: data.source_sha256 } : {}),
+                } : body);
             } catch (error) {
                 notifyApiError(error, { fallback: '対象外にできませんでした' });
                 if (listIsStale(error)) onReload();
