@@ -78,6 +78,51 @@ async def _state(db, project_id, member_ids, task_id):
 # ---------------------------------------------------------------------------------------------
 # 再計算（calculate_project_geometries）
 # ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("fallback", [False, True], ids=["normal", "fallback"])
+@pytest.mark.parametrize("base_error,wall_error", [(True, False), (False, True), (True, True)])
+async def test_preparation_failure_keeps_warning_until_recalculated(
+        async_db_session, async_db_engine, test_organization, test_user, fallback, base_error, wall_error):
+    """底盤の既定・壁の同期に失敗しても計算は続け、以前の印も含めて成功時まで保持する。"""
+    db = async_db_session
+    organization_id = test_organization.id
+    project_id, member_ids, task_id = await _seed(db, test_organization, test_user)
+    if wall_error:
+        previous = await mark_stale(db, project_id, "柱を変更")
+        await db.commit()
+    with ExitStack() as stack:
+        if base_error:
+            stack.enter_context(patch("src.services.base_slab_defaults.apply_base_slab_defaults",
+                                      AsyncMock(side_effect=ValueError("底盤の試験"))))
+        if wall_error:
+            stack.enter_context(patch("src.services.wall_answer_apply.sync_answered_walls",
+                                      AsyncMock(side_effect=RuntimeError("壁の試験"))))
+        if fallback:
+            stack.enter_context(patch.object(SpatialCalculationServiceV2, "run_optimized_pipeline",
+                                             AsyncMock(side_effect=RuntimeError("別の経路へ"))))
+        outcome = await _run(project_id, task_id, _url(async_db_engine))
+    project, quantities, task, _errors = await _state(db, project_id, member_ids, task_id)
+    result = task.result
+    assert outcome["status"] == result["status"] == "warning"
+    assert (result["mode"] == "legacy_fallback") == fallback
+    assert task.status == TaskStatus.COMPLETED
+    assert result["stale_cleared"] is False and "要再計算" in result["message"]
+    assert project.calculation_stale_at is not None
+    assert all(area is not None and area > 0 for area, _b, _v in quantities.values())
+    if base_error:
+        assert "底盤" in result["message"]
+        assert result["base_slab_defaults"] == {"status": "error", "changed": False, "error": "ValueError"}
+    if wall_error:
+        assert "壁" in result["message"]
+        assert result["wall_answers"] == {"status": "error", "changed": False, "error": "RuntimeError"}
+        assert project.calculation_stale_at == previous and project.calculation_stale_reason == "柱を変更"
+
+    again = await _new_row(db, organization_id, project_id)
+    await _run(project_id, again, _url(async_db_engine))
+    project, _, task, _ = await _state(db, project_id, member_ids, again)
+    assert project.calculation_stale_at is None and task.result["stale_cleared"] is True
+    assert task.result["base_slab_defaults"]["status"] == "ok"
+
+
 async def test_b4_verification_failure_on_both_paths_keeps_the_mark_and_fails(
         async_db_session, async_db_engine, test_organization, test_user):
     """照合が別の経路でも不合格 → 処理は失敗・印は立ったまま・数量は書かない（直す前は「計算完了（フォールバック）」で

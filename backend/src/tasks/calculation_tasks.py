@@ -204,8 +204,16 @@ def background_task_update_target(pid: str, rec_id: str | None):
 
 # 結果に載せる「立体計算できなかった部材」の一覧の上限（文に入れる名前は先頭の数件。残りは件数）
 GEOMETRY_FAILED_LIST_LIMIT = 50
-WALL_SYNC_FAILED_MESSAGE = "計算は完了しましたが、壁の答えから壁を作れませんでした。要再計算です"
-WALL_SYNC_STALE_REASON = "壁の答えから壁を作れなかった（要再計算）"
+
+
+def _preparation_warning(base_defaults: dict | None, wall_sync: dict) -> str | None:
+    """計算を続けた場合にも、反映できなかった入力とやり直しの必要性を伝える。"""
+    failures = []
+    if (base_defaults or {}).get("status") == "error":
+        failures.append("底盤の既定を適用できませんでした")
+    if wall_sync.get("status") == "error":
+        failures.append("壁の答えから壁を作れませんでした")
+    return "。".join(failures) + "。要再計算です" if failures else None
 
 
 async def sync_walls_before_calculation(db, project_id: str) -> dict:
@@ -260,6 +268,8 @@ async def run_legacy_geometry_fallback(
     db: "AsyncSession",
     project_id: UUID | str,
     calculation_started_at: datetime,
+    *,
+    allow_stale_clear: bool = True,
 ) -> dict[str, int | bool | str | None]:
     """optimized失敗後のgeometry fallbackを、staleを含む安全な順序で実行する。
 
@@ -338,7 +348,7 @@ async def run_legacy_geometry_fallback(
         )
 
         stale_cleared = False
-        if estimation_ok and cache_ineligible_count == 0:
+        if allow_stale_clear and estimation_ok and cache_ineligible_count == 0:
             stale_cleared = await clear_stale(
                 db, normalized_project_id, calculation_started_at,
             )
@@ -483,7 +493,13 @@ def calculate_project_geometries(
         wall_sync: dict,
         base_defaults: dict | None = None,
     ) -> dict:
-        wall_error = wall_sync.get("status") == "error"
+        preparation_warning = _preparation_warning(base_defaults, wall_sync)
+        if preparation_warning:
+            # 別経路へ切り替える前・処理が止まる前にも印を残す。元の入力変更理由は上書きしない。
+            await mark_stale_if_clear(
+                db, project_id, preparation_warning, marked_at=calculation_started_at,
+            )
+            await db.commit()
         try:
             result = await SpatialCalculationServiceV2.run_optimized_pipeline(
                 db=db,
@@ -536,13 +552,9 @@ def calculate_project_geometries(
             if estimation_error:
                 result["stale_cleared"] = False
                 logger.warning("積算式(書込A)が失敗したため要再計算の印は下ろさない")
-            elif wall_error:
+            elif preparation_warning:
                 result["stale_cleared"] = False
-                await mark_stale_if_clear(
-                    db, project_id, WALL_SYNC_STALE_REASON, marked_at=calculation_started_at,
-                )
-                await db.commit()
-                logger.warning("壁の答えから壁を作れなかったため要再計算の印は下ろさない")
+                logger.warning(preparation_warning)
             elif result.get("skipped"):
                 result["stale_cleared"] = False
                 logger.info("キャッシュヒットのため要再計算の印は下ろさない")
@@ -566,6 +578,7 @@ def calculate_project_geometries(
             try:
                 fallback_result = await run_legacy_geometry_fallback(
                     db, project_id, calculation_started_at,
+                    allow_stale_clear=not preparation_warning,
                 )
             except Exception as fallback_error:
                 logger.error(f"Fallback also failed: {fallback_error}")
@@ -595,14 +608,9 @@ def calculate_project_geometries(
             else:
                 result_status = "success"
                 message = "計算完了（フォールバック）"
-            if wall_error:
-                # フォールバックは自分で印を下ろすので、壁の答えが効いていないことを印に戻す
-                await mark_stale_if_clear(
-                    db, project_id, WALL_SYNC_STALE_REASON, marked_at=calculation_started_at,
-                )
-                if result_status == "success":
-                    result_status = "warning"
-                    message = WALL_SYNC_FAILED_MESSAGE
+            if preparation_warning:
+                message = preparation_warning if result_status == "success" else f"{message} {preparation_warning}"
+                result_status = "warning"
 
             task_result = {
                 "progress": 100,
@@ -613,11 +621,12 @@ def calculate_project_geometries(
                     {"status": "success"}
                     if estimation_ok else {"error": estimation_error}
                 ),
-                "stale_cleared": bool(fallback_result.get("stale_cleared")) and not wall_error,
+                "stale_cleared": bool(fallback_result.get("stale_cleared")) and not preparation_warning,
                 "cache_ineligible_count": cache_ineligible_count,
                 "geometry_failed_count": len(failed_members),
                 "geometry_failed_members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT],
                 "wall_answers": wall_sync,
+                "base_slab_defaults": base_defaults,
             }
             if task_record_id is not None:
                 completed = await complete_running_background_task(
@@ -658,9 +667,6 @@ def calculate_project_geometries(
         elif failed_members:
             result_status = "warning"
             message = geometry_failure_message(failed_members)
-        elif wall_error:
-            result_status = "warning"
-            message = WALL_SYNC_FAILED_MESSAGE
         elif cache_ineligible_count > 0:
             result_status = "warning"
             message = (
@@ -669,6 +675,9 @@ def calculate_project_geometries(
         else:
             result_status = "success"
             message = "計算完了"
+        if preparation_warning:
+            message = preparation_warning if result_status == "success" else f"{message} {preparation_warning}"
+            result_status = "warning"
 
         task_result = {
             "progress": 100,
@@ -682,6 +691,7 @@ def calculate_project_geometries(
             "geometry_failed_count": len(failed_members),
             "geometry_failed_members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT],
             "wall_answers": wall_sync,
+            "base_slab_defaults": base_defaults,
         }
         if task_record_id is not None:
             completed = await complete_running_background_task(

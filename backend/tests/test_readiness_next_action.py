@@ -303,8 +303,9 @@ class TestUncalculatedInApi:
         project.calculation_stale_reason = "強制再計算の開始"                      # 積算が始まる時に自分で立てた印
         await async_db_session.commit()
         assert (await action())["key"] == "fix_members"
-        # 積算式・壁の答えの失敗は、積算のやり直し
-        for broken in ({"estimation_a": {"error": "x"}}, {"wall_answers": {"status": "error"}}):
+        # 積算式・壁の答え・底盤の既定の失敗は、積算のやり直し
+        for broken in ({"estimation_a": {"error": "x"}}, {"wall_answers": {"status": "error"}},
+                       {"base_slab_defaults": {"status": "error"}}):
             task.result = {"cache_ineligible_count": 2, **broken}
             await async_db_session.commit()
             assert (await action())["key"] == "run_calculation", broken
