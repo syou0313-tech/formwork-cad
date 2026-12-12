@@ -17,6 +17,7 @@
 """
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 
 from src.db.models import Floor, Member, Project
@@ -330,3 +331,25 @@ class TestFastContactArea:
         one_floor = sq.CALC_FACE_CONTACTS_ONE_FLOOR.text
         assert "pg_temp.fast_contact_area" in one_floor
         assert "pg_temp.safe_contact_area" in one_floor
+
+
+@pytest.mark.parametrize("initial", ["on", "off"])
+async def test_floor_contact_disables_jit_only_for_the_floor_query(
+        async_db_session, test_organization, test_user, initial):
+    """階ごとの長い文のコンパイルを省き、呼び出し元の設定に戻す。"""
+    from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+    db = async_db_session
+    project, _, beam = await _seed_beam_on_column(db, test_organization, test_user)
+    await db.execute(text(f"SET LOCAL jit = {initial}"))
+    seen = []
+
+    async def observe(done, total, _floor_name):
+        seen.append((done, total, (await db.execute(text("SHOW jit"))).scalar_one()))
+
+    _, breakdown = await SpatialCalculationServiceV2.compute_formwork_breakdown(
+        db, project.id, on_floor_progress=observe)
+    assert seen == [(1, 1, "off")]
+    assert (await db.execute(text("SHOW jit"))).scalar_one() == initial
+    assert any(c["contact_area"] == pytest.approx(EXPECTED_END_FACE_CONTACT)
+               for c in breakdown[str(beam.id)]["contacts"])
