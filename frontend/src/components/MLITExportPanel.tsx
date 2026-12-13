@@ -1,129 +1,167 @@
-/**
- * 官公庁フォーマット出力パネル
- * 国土交通省様式でExcel帳票をダウンロード
- */
 'use client';
 
-import { notifyApiError } from '@/constants/errorMessages';
-import React, { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { formatApiError } from '@/constants/errorMessages';
+import { downloadProjectReport, type ProjectReport } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
-import { toast } from 'sonner';
-import { mlitExportApi } from '@/services/api';
-import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
-interface MLITExportPanelProps {
-    onClose: () => void;
+const governmentReports = [
+    ['mlit/summary', '数量集計表（総括）', '部材種別の合計'],
+    ['mlit/detail', '符号別数量表（詳細）', '部材の寸法と数量'],
+    ['mlit/floor', '階別集計表', '階ごとの合計'],
+] as const;
+
+function saveFile(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    try {
+        a.click();
+    } finally {
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
 }
 
-export const MLITExportPanel: React.FC<MLITExportPanelProps> = ({ onClose }) => {
-    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
-    useEscapeToClose(onClose);
+/** ヘッダーの「出力」とサイドバーの「官公庁帳票」から開く。承認や積算は実行しない。 */
+export function MLITExportPanel({ onClose }: { onClose: () => void }) {
+    const { currentProject, calculationResult, isLoading, nextStep, hasPendingSaves,
+        lastSaveError, memberConflicts, setQuestionListOpen, openBreakdown } = useProjectStore();
+    const [projectId] = useState(currentProject?.id);
+    const dialog = useRef<HTMLDialogElement>(null);
+    const heading = useId();
+    const request = useRef<AbortController | null>(null);
+    const [loading, setLoading] = useState<ProjectReport | null>(null);
+    const [message, setMessage] = useState('');
+    const [error, setError] = useState('');
+    const [staleResponse, setStaleResponse] = useState(false);
+    const sameProject = !!currentProject && currentProject.id === projectId;
+    useEffect(() => {
+        if (!sameProject) onClose();
+    }, [sameProject, onClose]);
+    useEffect(() => {
+        const panel = dialog.current;
+        panel?.showModal();
+        return () => {
+            request.current?.abort();
+            panel?.close();
+        };
+    }, [sameProject]);
 
-    const { currentProject } = useProjectStore();
-    const projectId = currentProject?.id;
-    const [loading, setLoading] = useState<string | null>(null);
+    if (!sameProject) return null;
+    const approved = currentProject.settings?.status === 'approved';
+    const stale = !!currentProject.calculation_stale_at || staleResponse;
+    const completion = calculationResult?.project_id === currentProject.id ? calculationResult.completion : null;
+    const coverage = completion?.drawing_coverage;
+    const next = nextStep?.projectId === currentProject.id ? nextStep.action : null;
+    const blocked = hasPendingSaves || memberConflicts.length > 0;
+    const busy = loading !== null;
 
-    const reportTypes = [
-        {
-            id: 'summary',
-            name: '数量集計表（総括）',
-            description: '部材種別ごとの型枠・コンクリート合計',
-            icon: '📊',
-        },
-        {
-            id: 'detail',
-            name: '符号別数量表（詳細）',
-            description: '各部材の寸法と数量一覧',
-            icon: '📋',
-        },
-        {
-            id: 'floor',
-            name: '階別集計表',
-            description: '階ごとの型枠・コンクリート集計',
-            icon: '🏢',
-        },
-    ];
-
-    const handleExport = async (reportType: string) => {
-        if (!projectId) {
-            toast.error('プロジェクトが選択されていません');
-            return;
-        }
-
-        setLoading(reportType);
-
+    const close = () => {
+        request.current?.abort();
+        onClose();
+    };
+    const handleExport = async (report: ProjectReport) => {
+        if (request.current || blocked) return;
+        const controller = new AbortController();
+        request.current = controller;
+        setLoading(report);
+        setMessage('');
+        setError('');
+        const isCurrent = () => !controller.signal.aborted
+            && useProjectStore.getState().currentProject?.id === currentProject.id;
         try {
-            // ファイル名は Content-Disposition から取得（RFC 5987 の UTF-8 エンコード対応）
-            const { blob, filename } = await mlitExportApi.download(projectId, reportType);
-
-            // ダウンロード処理
-            const url = window.URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            window.URL.revokeObjectURL(url);
-
-            toast.success(`${filename} をダウンロードしました`);
-        } catch (error) {
-            notifyApiError(error, { fallback: 'エクスポートに失敗しました' });
-            console.error(error);
+            const result = await downloadProjectReport(currentProject.id, report, controller.signal);
+            if (!isCurrent()) return;
+            // 他の画面で編集された後は、表示中の案件情報よりも新しい警告が届くことがある。
+            if (result.stale) setStaleResponse(true);
+            saveFile(result.blob, result.filename);
+            setMessage(`「${result.filename}」のダウンロードを開始しました。`);
+        } catch (e) {
+            if (isCurrent()) setError(formatApiError(e, '出力できませんでした。積算結果を確認してください。'));
         } finally {
-            setLoading(null);
+            request.current = null;
+            if (isCurrent()) setLoading(null);
         }
     };
 
-    return (
-        <div className="absolute top-16 right-4 w-[380px] bg-gray-900 border border-gray-700 shadow-xl rounded-lg p-4 text-white z-50">
-            {/* ヘッダー */}
-            <div className="flex justify-between items-center mb-4">
-                <h2 className="text-xl font-bold text-amber-400">🏛️ 官公庁フォーマット</h2>
-                <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">✕</button>
-            </div>
-
-            {/* 説明 */}
-            <div className="mb-4 p-3 bg-blue-900/30 border border-blue-500 rounded">
-                <div className="text-sm text-blue-200">
-                    国土交通省の数量表を参考にしたExcelファイルを出力します。
-                    提出前に、数量の確認状態と提出先の指定様式を照合してください。
-                </div>
-            </div>
-
-            {/* レポート種別 */}
-            <div className="space-y-3">
-                {reportTypes.map((report) => (
-                    <button
-                        key={report.id}
-                        onClick={() => handleExport(report.id)}
-                        disabled={loading !== null}
-                        className={`w-full p-4 rounded-lg border transition-all text-left ${loading === report.id
-                                ? 'bg-amber-600/30 border-amber-500'
-                                : 'bg-gray-800 border-gray-600 hover:border-amber-500 hover:bg-gray-700'
-                            }`}
-                    >
-                        <div className="flex items-center gap-3">
-                            <span className="text-2xl">{report.icon}</span>
-                            <div className="flex-1">
-                                <div className="font-bold text-white">
-                                    {loading === report.id ? '出力中...' : report.name}
-                                </div>
-                                <div className="text-sm text-gray-400">{report.description}</div>
-                            </div>
-                            <span className="text-gray-500">📥</span>
-                        </div>
-                    </button>
-                ))}
-            </div>
-
-            {/* フッター */}
-            <div className="mt-4 pt-4 border-t border-gray-700 text-xs text-gray-400">
-                <div className="flex items-center gap-2">
-                    <span>✅</span>
-                    <span>JIS Z 8401準拠の数値丸め処理適用済み</span>
-                </div>
-            </div>
-        </div>
+    const reportButton = (report: ProjectReport, name: string, description?: string) => (
+        <button key={report} type="button" onClick={() => void handleExport(report)}
+            disabled={busy || blocked} aria-label={name}
+            className={`rounded-lg border px-3 py-2.5 text-left text-sm font-semibold disabled:opacity-50
+                ${report === 'excel' || report === 'audit-report'
+                    ? 'border-sky-500 bg-sky-900/60 hover:bg-sky-800'
+                    : 'border-gray-600 bg-gray-800 hover:border-sky-400 hover:bg-gray-700'}`}>
+            {loading === report ? '出力中…' : name}
+            {description && <span className="mt-1 block text-xs font-normal text-gray-300">{description}</span>}
+        </button>
     );
-};
+
+    return (
+        <dialog ref={dialog} aria-labelledby={heading} onCancel={close}
+            className="m-auto w-[min(640px,96vw)] max-w-none rounded-xl border border-gray-700 bg-gray-900 p-0 text-white shadow-2xl backdrop:bg-black/65">
+            <div className="flex max-h-[92vh] flex-col">
+                <header className="flex shrink-0 items-center gap-3 border-b border-gray-700 px-5 py-3">
+                    <h2 id={heading} className="shrink-0 text-lg font-semibold">帳票の出力</h2>
+                    <span className="truncate text-sm text-gray-300" title={currentProject.name}>{currentProject.name}</span>
+                    <button type="button" onClick={close} className="ml-auto shrink-0 rounded border border-gray-600 px-3 py-1 text-sm hover:bg-gray-700">
+                        {busy ? '中止して閉じる' : '閉じる'}
+                    </button>
+                </header>
+                <div className="space-y-4 overflow-y-auto px-5 py-4 text-sm">
+                    <section className="space-y-1 rounded-lg bg-gray-800 px-3 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <strong>{approved ? '案件は承認済み' : '案件は未承認（下書き）'}</strong>
+                            <button type="button" disabled={busy} className="text-sky-300 underline disabled:opacity-50"
+                                onClick={() => { onClose(); setQuestionListOpen(true); }}>質問の一覧を開く</button>
+                        </div>
+                        {approved && currentProject.settings?.safety_factor != null &&
+                            <p>承認時の安全率 {String(currentProject.settings.safety_factor)}</p>}
+                        {stale && <p className="text-amber-200">要再計算（{currentProject.calculation_stale_reason || '入力の変更または計算の未完了'}）。
+                            {approved ? '承認状態と保存した数量を確認してください。' : '最新の数量は「積算実行」の後に出力してください。'}</p>}
+                        {completion?.status === 'partial' ? <div className="text-amber-200">
+                            <p>数量は未確定。計算済み小計 {completion.calculated_count}件
+                                {!!completion.provisional_count && `（うち仮の数量 ${completion.provisional_count}件）`}
+                                ／計算対象外 {completion.excluded_count}件／入力未確認 {completion.unconfirmed_count}件</p>
+                            {coverage?.status === 'partial' && <p>図面照合の未確認 {coverage.pending_page_count}頁／処理失敗 {coverage.failed_page_count}頁
+                                {coverage.issues.map(issue => <span className="block" key={issue}>{issue}</span>)}</p>}
+                        </div> : !completion && <p className="text-amber-200">{isLoading ? '積算結果を確認中です。' : '数量の確定状態を取得できていません。'}</p>}
+                        {completion?.status === 'complete' && completion.calculated_count === 0 &&
+                            <p className="text-amber-200">計算済みの部材がありません。図面の取込と積算結果を確認してください。</p>}
+                        {next && next.target !== 'export' && !approved && <p>次にすること　{next.label_ja}</p>}
+                        <p className="text-xs leading-relaxed text-gray-300">保存済みの数量を使います。出力しても再計算・承認は行いません。提出前に帳票の未確定表示と注記を確認してください。</p>
+                    </section>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {reportButton('excel', '数量表を保存（Excel）', '部材ごとの数量と集計を確認')}
+                        {reportButton('audit-report', '計算根拠書を保存（PDF）', '採用値と計算の根拠を確認')}
+                    </div>
+                    <section className="flex flex-wrap items-center gap-3 border-y border-gray-700 py-3">
+                        {reportButton('internal-breakdown', '社内内訳書を保存（Excel）')}
+                        <div className="flex-1 text-xs text-gray-300">
+                            <button type="button" disabled={busy} className="mb-1 text-sm text-sky-300 underline disabled:opacity-50"
+                                onClick={() => { onClose(); openBreakdown(); }}>内訳書で単価を確認</button>
+                            <p>単価未設定・0円の行は金額に入りません。</p>
+                        </div>
+                    </section>
+                    <section>
+                        <h3 className="font-semibold">官公庁様式（Excel）</h3>
+                        <p className="mb-2 mt-1 text-xs text-gray-300">国土交通省の数量表を参考にしています。提出先の指定様式と照合してください。</p>
+                        <div className="grid gap-2 sm:grid-cols-3">
+                            {governmentReports.map(([id, name, description]) => reportButton(id, name, description))}
+                        </div>
+                    </section>
+                </div>
+                {(blocked || lastSaveError || busy || message || error) &&
+                    <footer className="max-h-[24vh] shrink-0 overflow-y-auto break-all border-t border-gray-700 px-5 py-3 text-sm" role="status">
+                        {blocked && <p className="text-amber-200">{hasPendingSaves ? '保存中です。保存後に出力できます。' : '他の人の変更と重なっています。閉じて保存内容を選んでください。'}</p>}
+                        {lastSaveError && <p className="text-amber-200">直前の変更を保存できませんでした。出力には保存済みの値を使います。</p>}
+                        {busy && '帳票を作成しています…'}
+                        {error && <p className="text-red-300">{error}</p>}
+                        {message && <p>{message}{staleResponse && <span className="text-amber-200"> 要再計算のため、提出前に数量の確認が必要です。</span>}</p>}
+                    </footer>}
+            </div>
+        </dialog>
+    );
+}

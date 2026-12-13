@@ -28,7 +28,9 @@ vi.mock('@/components/PropertyPanel', () => ({ PropertyPanel: () => <aside data-
 vi.mock('@/components/SpreadsheetPanel', () => ({
     SpreadsheetPanel: ({ sidePanel }: { sidePanel?: React.ReactNode }) => <div data-testid="sheet">{sidePanel}</div>,
 }));
-vi.mock('@/components/MLITExportPanel', () => ({ MLITExportPanel: () => null }));
+vi.mock('@/components/MLITExportPanel', () => ({
+    MLITExportPanel: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>帳票の出力を閉じる</button>,
+}));
 vi.mock('@/components/ErrorModal', () => ({ ErrorModal: () => null }));
 vi.mock('@/components/HistoryControl', () => ({ HistoryControl: () => null }));
 vi.mock('@/components/ImportProgressCard', () => ({ ImportProgressCard: () => null }));
@@ -53,6 +55,7 @@ vi.mock('@/store/useAuthStore', () => ({
 
 const projectState = {
     activeImportTask: null,
+    nextStep: { projectId: 'project-1', action: { target: 'review', label_ja: '図面と見比べて直す（2件）' } },
     isTableFocused: false,
     currentProject: {
         id: 'project-1',
@@ -107,6 +110,7 @@ describe('ProjectPage 積算buttonの多重起動防止', () => {
         const button = screen.getByRole('button', { name: '積算中' });
         expect(button).toBeDisabled();
         expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: '帳票を出力' })).toBeDisabled();
         fireEvent.click(button);
         expect(mocks.handleCalculate).not.toHaveBeenCalled();
         expect(mocks.resume).toHaveBeenCalledWith('project-1');
@@ -127,6 +131,27 @@ describe('積算の設定の入口（2026-11-11）', () => {
         fireEvent.click(button);
         expect(projectState.setQuestionListOpen).toHaveBeenCalledWith(true);
         expect(mocks.handleCalculate).not.toHaveBeenCalled();
+    });
+
+    it('同じ案件の準備判定を表示し、積算や承認をせずヘッダーから帳票を選べる', async () => {
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+        expect(screen.getByText(/次にすること.*図面と見比べて直す/)).toBeInTheDocument();
+        const button = screen.getByRole('button', { name: '帳票を出力' });
+        expect(button.closest('details')).toBeNull();
+        expect(button.title).toContain('数量表Excel・計算根拠書PDF');
+        fireEvent.click(button);
+        fireEvent.click(screen.getByText('帳票の出力を閉じる'));
+        expect(screen.queryByText('帳票の出力を閉じる')).toBeNull();
+        expect(mocks.handleCalculate).not.toHaveBeenCalled();
+    });
+
+    it('別の案件へ移動してデータ待ちの間、前の案件の次の作業・出力・積算を使わせない', async () => {
+        const params = Promise.resolve({ id: 'project-2' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+        expect(screen.queryByText(/図面と見比べて直す/)).toBeNull();
+        expect(screen.getByRole('button', { name: '帳票を出力' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '積算を実行' })).toBeDisabled();
     });
 
     it('「その他」から開き、メニューは閉じる', async () => {

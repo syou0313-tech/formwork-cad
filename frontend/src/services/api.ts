@@ -2023,15 +2023,37 @@ export const aiAgentApi = {
         (await api.post<T>('/api/ai-agent/execute', { confirmation_token: confirmationToken })).data,
 };
 
-// 国交省様式エクスポート API（xlsx バイナリ＋ファイル名は Content-Disposition から取得）
-export const mlitExportApi = {
-    download: async (projectId: string, reportType: string) => {
-        const res = await api.get(`/api/projects/${projectId}/export/mlit/${reportType}`, {
-            responseType: 'blob',
-        });
-        const disposition = (res.headers['content-disposition'] as string | undefined) ?? '';
-        const match = disposition.match(/filename\*?=['"]?(?:UTF-8'')?([^'";]+)/);
-        const filename = match ? decodeURIComponent(match[1]) : `report_${reportType}.xlsx`;
-        return { blob: res.data as Blob, filename };
-    },
-};
+// 帳票の取得は GET だけ。計算根拠書は積算結果レポート（/pdf）とは別の帳票。
+export type ProjectReport = 'excel' | 'audit-report' | 'internal-breakdown'
+    | 'mlit/summary' | 'mlit/detail' | 'mlit/floor';
+
+export async function downloadProjectReport(projectId: string, report: ProjectReport, signal: AbortSignal) {
+    const res = await api.get<Blob>(`/api/projects/${projectId}/export/${report}`, {
+        responseType: 'blob', signal,
+    }).catch(async (error: unknown) => {
+        // 409（未計算）等のエラー本文も Blob で届く。共通の日本語メッセージ処理へ渡す。
+        if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+            try {
+                error.response.data = JSON.parse(await error.response.data.text());
+            } catch { /* JSON 以外は HTTP 状態に応じた案内を使う */ }
+        }
+        throw error;
+    });
+    // ログイン画面やエラーの HTML が 200 で返っても、帳票として保存しない。
+    if (!res.data.size || /^(text\/html|application\/json)/i.test(res.data.type)) {
+        throw new Error('帳票のファイルを取得できませんでした。画面を更新して再度お試しください。');
+    }
+    const disposition = String(res.headers['content-disposition'] ?? '');
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const plain = disposition.match(/filename="?([^";]+)/i)?.[1];
+    const ext = report === 'audit-report' ? 'pdf' : 'xlsx';
+    let filename = plain || `report_${projectId}.${ext}`;
+    if (encoded) {
+        try { filename = decodeURIComponent(encoded); } catch { /* 一般形式の名前を使う */ }
+    }
+    return {
+        blob: res.data,
+        filename,
+        stale: res.headers['x-calculation-stale'] === 'true',
+    };
+}

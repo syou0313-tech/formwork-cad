@@ -57,5 +57,7 @@ export interface CalculationCompletion {
     calculated_count: number;
     excluded_count: number;
     unconfirmed_count: number;
+    /** 仮の数量で小計に入れた部材（calculated_count の内数） */
+    provisional_count?: number;
     drawing_coverage?: DrawingCoverageCompletion;
 }
