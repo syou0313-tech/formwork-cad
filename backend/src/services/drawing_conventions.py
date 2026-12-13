@@ -320,6 +320,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ('label_anchored_extraction_service.LabelAnchoredExtractionService.lines_from_text',),
                       ('test_label_anchored_extraction.py',),
                       found_in='小さな建物の基礎伏図（断面リストの無い図面）'),
+    DrawingConvention(69, '通り芯の交点付近には、閉じない線や四角にならない塗りもある。交点の近くにあるという理由だけで柱の本数に含めない。', True,
+                      ('harness_v2.s6_stage._unbound_contour', 'harness_v2.s6_stage.member_supports'),
+                      ('test_harness_v2_s6.py',),
+                      found_in='実務の構造図の伏図'),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

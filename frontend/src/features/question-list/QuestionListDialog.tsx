@@ -22,6 +22,7 @@ import { ApprovalModal } from '@/components/ApprovalModal';
 import { FloorHeightQuestion, ReadinessQuestion } from './QuestionTasks';
 import { ReadingV2Confirmation } from './ReadingV2Confirmation';
 import { ReadingV2View } from '@/features/reading-v2/ReadingV2View';
+import { SavedReadingPanel } from '@/features/reading-v2/SavedReadingPanel';
 import { readingV2ViewApi, type Summary } from '@/features/reading-v2/readingV2ViewApi';
 import {
     FILTER_LABELS, OPEN_LABELS, STATE_LABELS, amountText, groupByStage, isOpen,
@@ -114,6 +115,8 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
     const { restriction } = useProjectEditRestriction();
     const approved = useProjectStore(s => s.currentProject?.settings?.status === 'approved');
     const readingV2Pilot = useProjectStore(s => s.currentProject?.reading_v2_pilot);
+    const readingV2Saved = useProjectStore(s => s.currentProject?.reading_v2_saved);
+    const startsWithPilot = useProjectStore(s => s.questionListStartsWithPilot);
     const [data, setData] = useState<QuestionList | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -126,14 +129,14 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
     // 開発用に指定した案件で、新しい読み取りの表示用のまとめがある時だけ、結果の表示（行→図面・読んだ値・拾い方・数式）へ切り替えられる。
     // まとめが無い案件・通常の案件では、今までの一覧のまま（何も増えない）
     const [v2Summary, setV2Summary] = useState<SummaryLookup>({ status: 'loading' });
-    const [v2Open, setV2Open] = useState(!resume);
+    const [v2Open, setV2Open] = useState(!resume && !(readingV2Saved && startsWithPilot));
     const [attempt, setAttempt] = useState(0);
     const reloadSummary = () => {
         setV2Summary({ status: 'loading' });
         setAttempt(n => n + 1);
     };
     useEffect(() => {
-        if (!readingV2Pilot) return;
+        if (!readingV2Pilot || readingV2Saved) return;
         let active = true;
         readingV2ViewApi.getSummary(projectId)
             .then(summary => { if (active) setV2Summary({ status: 'present', summary }); })
@@ -146,8 +149,10 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                 }
             });
         return () => { active = false; };
-    }, [projectId, readingV2Pilot, attempt]);
-    const showV2 = readingV2Pilot && v2Summary.status === 'present' && v2Open;
+    }, [projectId, readingV2Pilot, readingV2Saved, attempt]);
+    const showSaved = readingV2Saved && v2Open;
+    const showV2 = !readingV2Saved && readingV2Pilot && v2Summary.status === 'present' && v2Open;
+    const showReading = showSaved || showV2;
 
     const load = useCallback(async () => {
         const request = ++requestSequence.current;
@@ -162,9 +167,10 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
         }
     }, [projectId]);
     useEffect(() => {
+        if (showSaved) return;
         void load();
         return () => { requestSequence.current += 1; };
-    }, [load]);
+    }, [load, showSaved]);
 
     const groups = useMemo(
         () => (data ? groupByStage(data.stages, data.questions, filter) : []), [data, filter]);
@@ -198,18 +204,19 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 data-testid="question-list-dialog"
-                className={`flex w-full ${showV2 ? 'h-[95vh] max-w-[1880px]' : 'h-[90vh] max-w-6xl'} flex-col rounded-lg border border-gray-700 bg-gray-900 text-sm text-gray-100 shadow-2xl outline-none`}
+                className={`flex w-full ${showReading ? 'h-[95vh] max-w-[1880px]' : 'h-[90vh] max-w-6xl'} flex-col rounded-lg border border-gray-700 bg-gray-900 text-sm text-gray-100 shadow-2xl outline-none`}
             >
-                <header className="flex items-start gap-3 border-b border-gray-700 px-5 py-3">
-                    <div className="min-w-0 flex-1">
+                <header className="relative flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-gray-700 py-3 pl-5 pr-12 sm:flex-nowrap sm:pr-5">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                         <h2 id={titleId} className="text-base font-bold">
-                            {showV2 ? '新しい読み取りの結果と質問（開発用）' : '質問の一覧（聞く順）'}
+                            {showSaved ? '保存した読取結果と質問（開発用）'
+                                : showV2 ? '新しい読み取りの結果と質問（開発用）' : '質問の一覧（聞く順）'}
                         </h2>
                         {restriction && <p role="note" className="text-amber-200">{restriction}</p>}
-                        {showV2 ? (
+                        {showReading ? (
                             <p className="mt-0.5 leading-relaxed text-gray-300">
-                                行を選ぶと、図面のどこから読んだか（赤枠）・読んだ値と出どころ・拾い方・数式を並べて確かめられます。
-                                決まっていない行は、理由と先に答える質問を出します。
+                                結果の行で、原図・読んだ値・拾い方・数式を確認できます。
+                                「読取の確認」には、行になる前に止まった候補と部材の未確認項目が並びます。
                             </p>
                         ) : (
                             <p className="mt-0.5 leading-relaxed text-gray-300">
@@ -217,34 +224,38 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                             </p>
                         )}
                     </div>
-                    {readingV2Pilot && v2Summary.status === 'present' && (
+                    {(readingV2Saved || (readingV2Pilot && v2Summary.status === 'present')) && (
                         <button type="button" onClick={() => {
-                            if (!v2Open) reloadSummary();
+                            if (!readingV2Saved && !v2Open) reloadSummary();
                             setV2Open(!v2Open);
                         }} aria-pressed={v2Open}
                             data-testid="reading-v2-view-toggle"
                             className="rounded border border-sky-600 px-2 py-1 text-sky-200 hover:bg-sky-900/50">
-                            {v2Open ? '今までの質問の一覧を見る' : '新しい読み取りの結果を見る'}
+                            {v2Open ? '今までの質問の一覧を見る' : readingV2Saved ? '保存した読取結果を見る' : '新しい読み取りの結果を見る'}
                         </button>
                     )}
-                    {!showV2 && (
+                    {!showReading && (
                         <button type="button" onClick={() => {
                             void load();
-                            if (readingV2Pilot && v2Summary.status === 'absent') reloadSummary();
+                            if (!readingV2Saved && readingV2Pilot && v2Summary.status === 'absent') reloadSummary();
                         }} disabled={loading}
                             className="rounded border border-gray-600 px-2 py-1 text-gray-200 hover:bg-gray-800 disabled:opacity-40">
                             読み直す
                         </button>
                     )}
                     <button type="button" onClick={close} aria-label="質問の一覧を閉じる"
-                        className="px-1 text-gray-400 hover:text-gray-100">✕</button>
+                        className="absolute right-4 top-3 px-1 text-gray-400 hover:text-gray-100 sm:static">✕</button>
                 </header>
                 {showV2 && (
                     <div className="min-h-0 flex-1 overflow-hidden rounded-b-lg bg-[#fbfaf6]" data-testid="reading-v2-view">
                         <ReadingV2View projectId={projectId} initialSummary={v2Summary.summary} />
                     </div>
                 )}
-                {!showV2 && summary && (
+                {showSaved && <SavedReadingPanel projectId={projectId} readOnly={!!restriction || approved} onOpenImport={() => {
+                    close();
+                    useProjectStore.getState().openImportWizard();
+                }} />}
+                {!showReading && summary && (
                     <div className="border-b border-gray-800 px-5 py-2 leading-relaxed" data-testid="question-list-summary">
                         <p>
                             答えが要る問い {summary.open}（うち推奨なし {summary.open_without_recommended}）・全部で {summary.total}
@@ -265,7 +276,7 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                         )}
                     </div>
                 )}
-                <div className={`${showV2 ? 'hidden' : 'flex'} items-center gap-2 border-b border-gray-800 px-5 py-2`}>
+                <div className={`${showReading ? 'hidden' : 'flex'} items-center gap-2 border-b border-gray-800 px-5 py-2`}>
                     {current && <button type="button" onClick={focusCurrent}
                         className="rounded bg-sky-700 px-3 py-1.5 font-semibold text-white hover:bg-sky-600">
                         {resume && original === current ? '元の問いへ' : '次に答える問いへ'}
@@ -281,15 +292,15 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                         ))}
                     </div>
                 </div>
-                <div className={`min-h-0 flex-1 overflow-y-auto px-5 py-3 ${showV2 ? 'hidden' : ''}`}>
-                    {readingV2Pilot && v2Summary.status === 'loading' && <p role="status">読み取り結果を確認しています…</p>}
-                    {readingV2Pilot && v2Summary.status === 'error' && <p role="alert" className="mb-3 text-red-300">
+                <div className={`min-h-0 flex-1 overflow-y-auto px-5 py-3 ${showReading ? 'hidden' : ''}`}>
+                    {!readingV2Saved && readingV2Pilot && v2Summary.status === 'loading' && <p role="status">読み取り結果を確認しています…</p>}
+                    {!readingV2Saved && readingV2Pilot && v2Summary.status === 'error' && <p role="alert" className="mb-3 text-red-300">
                         読み取り結果の確認に失敗しました。{v2Summary.message}{' '}
                         <button type="button" onClick={reloadSummary} className="rounded border border-gray-600 px-2 py-1">
                             読み取り結果を再試行
                         </button>
                     </p>}
-                    {readingV2Pilot && v2Summary.status === 'absent' && <ReadingV2Confirmation projectId={projectId} />}
+                    {!showReading && readingV2Pilot && (readingV2Saved || v2Summary.status === 'absent') && <ReadingV2Confirmation projectId={projectId} />}
                     {loading && !data && <p className="text-gray-400">読み込み中…（大きな案件では数秒かかります）</p>}
                     {error && <p role="alert" className="text-red-300">{error}</p>}
                     {groups.map(group => (

@@ -67,6 +67,60 @@ it('自由記入は図面の原文を欄で送り、受けない理由を出し�
     expect(onSave).toHaveBeenLastCalledWith({ answer: 'G1' });
 });
 
+it('通り芯に使う線だけ名前を要求し、保存拒否後は入力を残す', async () => {
+    const use = '使う（名前を入力する）';
+    const skip = '使わない';
+    const onSave = vi.fn().mockResolvedValueOnce('図面にある通り芯の名前を入力してください').mockResolvedValue(null);
+    render(<QuestionDetails question={{ ...question, 段: 'S2', 問いの文: 'この線を通り芯に使いますか', 入力の型: 'I3',
+        候補: [use, skip], 答える欄: { 種類: '通り芯', 使う: use, 使わない: skip } }} busy={false} onSave={onSave} />);
+
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    expect(save).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: use }));
+    const input = screen.getByRole('textbox', { name: '通り芯の名前' });
+    expect(save).toBeDisabled();
+    await userEvent.type(input, '見本');
+    await userEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('通り芯の名前を入力');
+    expect(input).toHaveValue('見本');
+    await userEvent.clear(input);
+    await userEvent.type(input, ' X1 ');
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith({ fields: { 選んだ: use, 文字: 'X1' } });
+    await userEvent.click(screen.getByRole('button', { name: skip }));
+    expect(input).not.toBeInTheDocument();
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith({ fields: { 選んだ: skip } });
+});
+
+it('第5段は読取に渡せる候補だけ表示し、選んだ種類を保存する', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    const choices = ['独立基礎', '杭'];
+    render(<QuestionDetails question={{ ...question, 段: 'S5', 問いの文: 'この四角は何ですか', 入力の型: 'I3',
+        候補: [...choices, '手拾いにする', 'どれでもない'],
+        答える欄: { 種類: '候補から選ぶ', 候補: choices, 案内: '数量を出すには、断面寸法や高さの確認が続く場合があります。' },
+    }} busy={false} onSave={onSave} />);
+
+    const save = screen.getByRole('button', { name: '回答を保存' });
+    expect(save).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '手拾いにする' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'どれでもない' })).toBeNull();
+    expect(screen.getByText(/断面寸法や高さの確認/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '独立基礎' }));
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fields: { 選んだ: '独立基礎' } });
+});
+
+it('第6段で数量につながる材料がないときは原図での確認を示す', () => {
+    render(<QuestionDetails question={{ ...question, 段: 'S6', 問いの文: 'この外形の種類を確かめてください', 入力の型: 'I3',
+        候補: ['庇', 'パラペット'], 答える欄: { 種類: '未接続', 理由: '原図と詳細図で断面寸法と長さを照合してください。' },
+    }} busy={false} onSave={vi.fn()} />);
+
+    expect(screen.getByText(/断面寸法と長さを照合/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '庇' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '回答を保存' })).toBeNull();
+});
+
 it('審査の候補が「直す／このままでよい」以外なら回答欄を出さない', () => {
     render(<QuestionDetails question={{ ...question, 入力の型: 'I6', 候補: ['直す', '保留'] }} busy={false} onSave={vi.fn()} />);
     expect(screen.getByText(/この入力の型は未接続です（I6）/)).toBeVisible();

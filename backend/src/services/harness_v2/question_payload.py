@@ -11,6 +11,7 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from . import ai_roles, q7_view, q8_view
+from .reading_diagnosis import is_unknown
 
 TEXT_ONLY = {"Q12", "Q16"}
 MARKED = {"Q7", "Q8", "Q9", "Q10", "Q15"}
@@ -156,27 +157,6 @@ def normalize_list_answer(qid, answer):
     if field and answer == {field: [], "状態": "不明"}:
         return {field: []}
     return answer
-
-
-def is_unknown(qid, answer):
-    if qid == "Q5":
-        return answer["幅"] is None and answer["せい"] is None
-    if qid == "Q10":
-        return all(answer[key] is None for key in ("天端", "下端", "せい"))
-    if qid == "Q13":
-        return all(row["種類"] == "不明" for row in answer["決まり"])
-    keys = {
-        "Q2": "役目",
-        "Q3": "名前",
-        "Q4": "境",
-        "Q7": "答え",
-        "Q8": "種類",
-        "Q9": "端",
-        "Q14": "種類",
-        "Q15": "意味",
-        "Q16": "階",
-    }
-    return answer.get(keys.get(qid)) == "不明"
 
 
 def shape_problem(question: Question, answer, shape):

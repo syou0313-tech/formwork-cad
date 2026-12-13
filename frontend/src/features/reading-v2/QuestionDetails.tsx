@@ -76,6 +76,32 @@ function NumberForm({ field, onSave, busy }: FormProps<'縮尺' | '高さ' | '�
     </SaveForm>;
 }
 
+function GridForm({ field, onSave, busy }: FormProps<'通り芯'>) {
+    const [choice, setChoice] = useState('');
+    const [name, setName] = useState('');
+    const usingLine = choice === field.使う;
+    const typed = name.trim();
+    const payload: AnswerPayload | null = usingLine && typed ? { fields: { 選んだ: choice, 文字: typed } }
+        : choice === field.使わない ? { fields: { 選んだ: choice } } : null;
+    return <SaveForm legend="通り芯に使うか選ぶ" payload={payload} onSave={onSave} busy={busy}>
+        {[field.使う, field.使わない].map(option => <button key={option} type="button" aria-pressed={choice === option}
+            onClick={() => setChoice(option)}>{option}</button>)}
+        {usingLine && <label>通り芯の名前
+            <input type="text" placeholder="例 X1" maxLength={2000} value={name} onChange={e => setName(e.target.value)} />
+        </label>}
+    </SaveForm>;
+}
+
+function CandidateForm({ field, onSave, busy }: FormProps<'候補から選ぶ'>) {
+    const [choice, setChoice] = useState('');
+    return <SaveForm legend="原図で確かめた候補を選ぶ" payload={choice ? { fields: { 選んだ: choice } } : null}
+        onSave={onSave} busy={busy}>
+        <p>{field.案内}</p>
+        {field.候補.map(option => <button key={option} type="button" aria-pressed={choice === option}
+            onClick={() => setChoice(option)}>{option}</button>)}
+    </SaveForm>;
+}
+
 const MANUAL_LABELS: Record<ManualKey, string> = {
     数量: '数量', 単位: '単位', 図番: '図番', 計算式: '計算式（数と＋－×÷・括弧）',
     通り: '通り（記録に無いので入力）', 切り出し: '切り出し（図面上の場所を示す参照。記録に無いので入力）',
@@ -206,6 +232,8 @@ function FieldForm({ field, onSave, busy, loadCrop }: {
             if (field.種類 === '足りない線') return <GapPick material={field.材料} loadCrop={loadCrop} onSave={onSave} busy={busy} />;
             return <OutlinePick material={field.材料} loadCrop={loadCrop} onSave={onSave} busy={busy} />;
         case '審査': return <ReviewForm field={field} onSave={onSave} busy={busy} />;
+        case '通り芯': return <GridForm field={field} onSave={onSave} busy={busy} />;
+        case '候補から選ぶ': return <CandidateForm field={field} onSave={onSave} busy={busy} />;
         case '階ごとの高さ': return <FloorsForm field={field} onSave={onSave} busy={busy} />;
         case '小口の辺': return <EndsForm field={field} onSave={onSave} busy={busy} />;
         case '読み直しの値': return <RereadForm field={field} onSave={onSave} busy={busy} />;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections import ChainMap, Counter, defaultdict, deque
 from copy import deepcopy
 from dataclasses import replace
@@ -23,17 +24,17 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate
 
-from . import gates, manual_quantity, s0_intake, s8_stage, s9_checks, s9_evidence, s9_review, s10_stage
+from . import gates, manual_quantity, s0_intake, s6_stage, s8_stage, s9_checks, s9_evidence, s9_review, s10_stage
 from . import s11_calculation as calculation
 from . import s11_reports as reports
 from . import s11_review as review
 from .pipeline_ai import review_material
-from .pipeline_stream import report_source
+from .pipeline_stream import read_rows, report_source
 from .question_flow import Outcome
 
 STATES = ("確定", "仮", "不明", "手拾い")
 PENDING = ("開いている", "直す待ち", "人の確認待ち")
-CALCULATION_RECORD_VERSION = 3
+CALCULATION_RECORD_VERSION = 4
 HEIGHT_FIELDS = {
     "高さ_mm": "柱の高さ_mm",
     "下端_階相対_mm": "下端の床からの高さ_mm",
@@ -122,7 +123,7 @@ def _reconcile_height(record, height_rows, current):
         refs.extend(waiting)
     mapping = {**HEIGHT_FIELDS, "高さ_mm": field, "階識別子": "階識別子",
                "床の高さ_1階基準_mm": "床の高さ_1階基準_mm"}
-    selected, disagreements = {}, {}
+    selected, disagreements, unverified = {}, {}, {}
     refs.extend(heights)
     for key, measured_key in mapping.items():
         measured = [r for r in heights.values() if _value(r).get(measured_key) is not None
@@ -136,10 +137,14 @@ def _reconcile_height(record, height_rows, current):
             pairs.append({"記録": record["番号"], "値": value[key], "状態": record["状態"]})
         if not pairs:
             continue
-        if any(p["値"] != pairs[0]["値"] for p in pairs[1:]) or any(
-            p["状態"] not in ("確定", "仮") for p in pairs
-        ):
-            disagreements[key] = pairs
+        # 欠測や「不明」は比較値に含めない。同じ数値でも未確認の記録からは採用しない。
+        valid = calculation._text if key == "階識別子" else calculation.finite
+        readings = [p for p in pairs if valid(p["値"])]
+        if len({p["値"] for p in readings}) > 1:
+            disagreements[key] = readings
+        if len(readings) != len(pairs) or any(p["状態"] not in ("確定", "仮") for p in pairs):
+            unverified[key] = pairs
+        if key in disagreements or key in unverified:
             continue
         value[key] = pairs[0]["値"]
         selected[key] = pairs[0]["記録"]
@@ -147,14 +152,21 @@ def _reconcile_height(record, height_rows, current):
             record.update(状態="仮", 確かめ="未")
     if selected:
         value["積算入力の根拠"] = selected
+    reasons = []
     if disagreements:
         value["積算入力の食い違い"] = disagreements
-        record.update(状態="不明", 確かめ="未", 理由="部材と高さの採用根拠が食い違う")
+        reasons.append("部材と高さの採用根拠が食い違う（" + "・".join(disagreements) + "）")
+    if unverified:
+        value["積算入力の未確認"] = unverified
+        reasons.append("高さの根拠が未確認（" + "・".join(unverified) + "）")
+    if reasons:
+        record.update(状態="不明", 確かめ="未", 理由="。".join(reasons))
 
 
 def _member_sources(support, shape, height, matching, current, missing):
     """前段の同じ部材を表す番号と、S10 の採用中の値を結ぶ。"""
     sources = []
+    support = s6_stage.member_supports(support, shape, adopted=lambda n, row: _adopted(n, current, row))
     for result, keys, stage in (
         (support, s8_stage.MEMBER_KEYS, "S5"),
         (shape, s8_stage.MEMBER_KEYS, "S6"),
@@ -823,7 +835,7 @@ def _appendices(model):
                 q.get("頁"),
                 q.get("理由"),
                 q.get("状態"),
-                json.dumps(q["答え"], ensure_ascii=False) if q.get("答え") else None,
+                json.dumps(q["答え"], ensure_ascii=False) if q.get("答え") is not None else None,
                 q.get("件数", 1),
             ]
             for q in model["質問と答え"]
@@ -882,9 +894,76 @@ def _reference(rows):
     return sorted(rows, key=impact, reverse=True)
 
 
-def _question_appendix(questions, answers):
+def _report_value(value):
+    # 添付資料や保存先、認証情報など、帳票の回答欄に載せない入力は転記しない。
+    if type(value) in (int, float, bool):
+        return True
+    return (isinstance(value, str) and 0 < len(value) <= 512
+            and not re.search(
+                r"[/\\]|data:|base64|token|password|secret|api[_ -]?key|認証|秘密|パスワード"
+                r"|[a-z0-9+_-]{64,}|^sk-[a-z0-9_-]{12,}",
+                value, re.IGNORECASE,
+            ))
+
+
+def _earlier_answers(stages, current, removed):
+    """前段で閉じ、第10段の質問一覧から外れた回答だけを社内用に補う。"""
     rows = {}
+    for stage in stages:
+        submitted = stage.get("人の答え")
+        if not submitted:
+            continue
+        for q in s10_stage._items(stage.get("questions", ()), keep_scope=True):
+            number = q.get("番号")
+            if not isinstance(number, str) or number not in submitted or not _report_value(number):
+                continue
+            answer = q.get("答え")
+            invalid = ("受けなかった答え", "競合した答え", "対象外", "差し替え先")
+            if (q.get("状態") != "閉じた" or not isinstance(answer, dict)
+                    or any(q.get(key) for key in invalid)
+                    or {**answer, **(q.get("答えの範囲") or {})} != submitted[number]
+                    or answer.get("差し替え") or answer.get("ファイル")):
+                rows[number] = None
+                continue
+            targets = (*s10_stage._ids(q.get("記録")), *s10_stage._targets(q, {}))
+            if any(n in removed or (row := current.get(n)) and (
+                    row.get("差し替え先") or row.get("記録の衝突") or row.get("対象外")
+                    or row.get("問いの番号") not in (None, number, q.get("元の束の番号"))
+                    or q.get("種類") == "通り芯" and row.get("状態") != "確定"
+            ) for n in targets):
+                rows[number] = None
+                continue
+            reply = {
+                key: value for key, value in answer.items()
+                if (key in ("選んだ", "文字", "数", "値", "数量", "単位", "分母", "名前", "指す物")
+                    or key.endswith(("_mm", "_mm2", "_deg")) and type(value) in (int, float))
+                and _report_value(value)
+            }
+            if not reply:
+                continue
+            page = _question_page(q) or q.get("頁番号") or q.get("元の束の頁")
+            if not page and len(targets) == 1:
+                location = current.get(targets[0], {}).get("根拠の位置") or {}
+                page = location.get("図番") or location.get("頁")
+            reason = q.get("理由")
+            entry = {"番号": number, "状態": "閉じた", "答え": reply, "件数": 1,
+                     "頁": page if _report_value(page) else None,
+                     "理由": reason if _report_value(reason) else None}
+            if rows.setdefault(number, entry) != entry:
+                rows[number] = None  # 同じ番号の異なる回答を一方に決めない。
+    return {number: entry for number, entry in rows.items() if entry}
+
+
+def _question_appendix(questions, answers, earlier=None, closed=()):
+    rows = {}
+    earlier = dict(earlier or {})
+    if earlier:
+        for number in closed:
+            earlier.pop(number, None)
     for q in questions:
+        if earlier and (q.get("項目") or q.get("問いの項目")):
+            for item in s10_stage._items([q]):
+                earlier.pop(item.get("番号"), None)
         page = _question_page(q)
         rows[q["番号"]] = {
             **{key: q.get(key) for key in ("番号", "理由", "状態", "答え")},
@@ -893,7 +972,49 @@ def _question_appendix(questions, answers):
         }
     for number, answer in answers.items():
         rows.setdefault(number, {"番号": number, "状態": "回答済み", "答え": answer})
+    for number, entry in earlier.items():
+        rows.setdefault(number, entry)
     return list(rows.values())
+
+
+def _appendix_lines(name, columns, rows, model):
+    def key(i):
+        if name == "質問と答え":
+            _, page, reason, state, reply, count = rows[i]
+            if (state in PENDING and reply is None and page not in (None, "", "不明")
+                    and reason and type(count) is int and count > 0):
+                return page, reason, state
+        if name == "参考":
+            record = model[name][i]
+            location = record.get("根拠の位置") or {}
+            value = _value(record)
+            if rows[i][2]:
+                return (location.get("頁"), location.get("図番"), record.get("状態"),
+                        record.get("対象"), value.get("行き先"), value.get("影響"), *rows[i][1:3])
+
+    for start, stop in reports.print_ranges(rows, key):
+        row = rows[start]
+        count = stop - start
+        if count == 1:
+            if name == "段ごとの門の数":
+                row = [
+                    f"{column}の全文はExcel「{name}」{start + 2}行"
+                    if isinstance(value, str) and len(value) > reports.PDF_LONG_FIELD else value
+                    for column, value in zip(columns, row)
+                ]
+            yield row
+            continue
+        link = f"Excel「{name}」{start + 2}〜{stop + 1}行"
+        if name == "質問と答え":
+            items = sum(rows[i][5] for i in range(start, stop))
+            yield [f"未回答 {count} 件・{items} 項目", f"図番 {row[1]}", row[2], row[3], link]
+        else:
+            record = model[name][start]
+            location = record.get("根拠の位置") or {}
+            page = location.get("図番") or location.get("頁") or "不明"
+            impact = "未記載" if row[1] is None else f"{row[1]} ㎡"
+            yield [f"参考 {count} 件", f"図番 {page}", record.get("状態"), row[2],
+                   f"1件の影響面積 {impact}", f"番号・根拠は{link}"]
 
 
 def _render_internal(model, excel, pdf):
@@ -915,19 +1036,19 @@ def _render_internal(model, excel, pdf):
         if not rows:
             continue
         sheet = book.create_sheet(name)
-        sheet.append(columns)
         sheet.print_title_rows = "1:1"
         if banner:
             sheet.oddHeader.center.text = banner
         if flow:
             flow.append(PageBreak())
-        flow.append(Paragraph(name, title))
-        for row_number, row in enumerate(rows, start=2):
-            sheet.append(row)
-            for column_number in range(1, len(row) + 1):
-                cell = sheet.cell(row_number, column_number)
-                if cell.data_type == "f":
-                    cell.data_type = "s"
+        reports.write_appendix(sheet, columns, rows)
+        heading = name
+        if name in ("質問と答え", "参考") and len(rows) >= reports.PDF_GROUP_MIN:
+            heading += f" {len(rows)} 件"
+            if name == "質問と答え" and all(type(row[5]) is int for row in rows):
+                heading += f"・{sum(row[5] for row in rows)} 項目"
+        flow.append(Paragraph(heading, title))
+        for row in _appendix_lines(name, columns, rows, model):
             line = " ｜ ".join(escape(str(v)) for v in row if v not in (None, ""))
             flow.append(Paragraph(line, text))
     if not flow:
@@ -1000,7 +1121,11 @@ def _report_source(stage, saved):
         fields.add("部材の突き合わせ")
     elif stage == "S10":
         fields.update(("値の記録", "questions", "棚"))
-    return report_source(saved, fields)
+    source = report_source(saved, fields)
+    if stage != "S10" and saved.get("人の答え") and source is not saved:
+        # 既に閉じた回答の照合は一巡だけ。前段の全質問をメモリに展開しない。
+        source = ChainMap({"questions": read_rows(saved, "questions")}, source)
+    return source
 
 
 def run_saved_stages(before, ai, **options):
@@ -1355,6 +1480,8 @@ def run_stage(
                 "質問と答え": _question_appendix(
                     [*question_result.get("questions", ()), *questions],
                     {**prior_answers, **accepted},
+                    _earlier_answers(upstream_stages, current, removed),
+                    question_result.get("答えで閉じた問い", ()),
                 ),
                 "参考": _reference(appendix.get("参考の一覧", ())),
                 "段ごとの門の数": stage_measurements,

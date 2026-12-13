@@ -536,3 +536,25 @@ def test_management_review_can_depend_on_a_stage_ten_record(tmp_path):
     assert proc.returncode == 0
     assert [q["番号"] for q in view["問い"]] == ["Q-S9-check"]
     assert view["数"]["答え待ちの段ごとの件数"] == {"S10": 1}
+
+
+def test_missing_recorded_reply_is_not_a_negative_ai_judgment(tmp_path):
+    saved = building()
+    # 確定した札は判定が終わっている。再生できなかった仮の札だけに理由を出す。
+    saved[4]["符号"][1]["状態"] = "仮"
+    saved[11]["数量"][1]["不足した欄"] = ["S7 柱の高さ_mm", "S7 柱下端_階相対_mm"]
+    saved[4]["質問の記録"] = [{
+        "指示文": {"型": "Q7"}, "AI の問い": {"答え": None},
+        "試行": [{"成功": False, "理由": "同じ資料に対する録った答えが無い", "再生不一致": "画像",
+                "原文": "非表示の回答本文"}],
+        "採用した段の記録": [{"番号": "S4-mark-1"}, {"番号": "S4-mark-2"}],
+    }]
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0
+    assert view["数"]["部材ごとの未確認項目の件数"] == {"高さ": 1}
+    assert view["数"]["AI判定の内訳"]["S4"] == {"再生画像の不一致": 1}
+    rows = {row["符号"]: row for row in view["行"]}
+    assert not any("再生画像" in why for why in rows["FG1"]["決まらない理由"])
+    reasons = rows["FG2"]["決まらない理由"]
+    assert sum("再生画像の不一致" in why for why in reasons) == 1
+    assert "非表示の回答本文" not in json.dumps(view, ensure_ascii=False)

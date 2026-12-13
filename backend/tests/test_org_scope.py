@@ -280,7 +280,12 @@ LOCAL_TRIAL_ROUTES = frozenset({
 # （ui_pilot.enabled）が無いと組織を見る前に 404 で返るため、行列ではその許可を
 # 全案件に開いてから撃ち、本文不正の 422 や承認条件の 409 ではなく、組織の照合で
 # 404 になることを見る。自社なら届くことは TestReadingV2CrossOrg が確かめる。
-READING_V2_ROUTES = frozenset({
+SAVED_READING_ROUTES = frozenset({
+    "POST /api/projects/{project_id}/reading-v2-view/connect",
+    "GET /api/projects/{project_id}/reading-v2-view/connection",
+    "GET /api/projects/{project_id}/reading-v2-view/report/{format}",
+})
+READING_V2_ROUTES = SAVED_READING_ROUTES | frozenset({
     "POST /api/projects/{project_id}/reading-v2-pilot/start",
     "POST /api/projects/{project_id}/reading-v2-pilot/answer",
     "POST /api/projects/{project_id}/reading-v2-pilot/calculate",
@@ -298,6 +303,7 @@ _V2_FINGERPRINT = "e" * 64
 def _open_reading_v2_pilot(monkeypatch) -> None:
     """開発用の読み取りの許可を全案件に開く（組織の照合まで要求を届かせるため）"""
     monkeypatch.setattr(ui_pilot, "enabled", lambda project_id: True)
+    monkeypatch.setattr(ui_pilot, "saved_enabled", lambda project_id: True)
 
 
 # **意図的に 501 を返す**ルート（2026-08-11）。保存先が無い設定画面の受け口で、
@@ -580,6 +586,8 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
          {"json": {"revision": 1, "action": "confirm"}}, DENIED),
         ("POST /api/projects/{project_id}/reading-v2-pilot/calculate", "POST",
          f"/api/projects/{p}/reading-v2-pilot/calculate", {"json": {"revision": 1}}, DENIED),
+        ("POST /api/projects/{project_id}/reading-v2-view/connect", "POST",
+         f"/api/projects/{p}/reading-v2-view/connect", {"json": {"drawing_id": v["drawing_id"]}}, DENIED),
         ("POST /api/projects/{project_id}/reading-v2-view/questions/{number}/answer", "POST",
          f"/api/projects/{p}/reading-v2-view/questions/Q1/answer",
          {"json": {"fingerprint": _V2_FINGERPRINT, "revision": 1, "answer": "幅 400 mm"}}, DENIED),
@@ -1955,6 +1963,10 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/reading-v2-pilot/report/draft/xlsx?revision=1", DENIED),
         ("GET /api/projects/{project_id}/reading-v2-view",
          f"/api/projects/{p}/reading-v2-view", DENIED),
+        ("GET /api/projects/{project_id}/reading-v2-view/connection",
+         f"/api/projects/{p}/reading-v2-view/connection", DENIED),
+        ("GET /api/projects/{project_id}/reading-v2-view/report/{format}",
+         f"/api/projects/{p}/reading-v2-view/report/xlsx?fingerprint={_V2_FINGERPRINT}&revision=1", DENIED),
         ("GET /api/projects/{project_id}/reading-v2-view/rerun",
          f"/api/projects/{p}/reading-v2-view/rerun", DENIED),
         ("GET /api/projects/{project_id}/reading-v2-view/{kind}/{number}/crop",
@@ -2052,7 +2064,7 @@ class TestCrossOrgReadMatrix:
 
 
 class TestReadingV2CrossOrg:
-    """読取 v2 の10本の入口: 自社の記録には届き、他社の案件IDでは 404 で拒まれる（2026-12-07 L8）
+    """読取 v2 の入口。 自社の記録には届き、他社の案件IDでは 404 で拒まれる（2026-12-07 L8）
 
     行列（_cases / _read_cases）の 404 は「許可の無い案件だから 404」でも緑になり得る。
     ここでは開発用の案件の許可をその案件だけに開き、完了した読み取りと表示用のまとめを
@@ -2104,6 +2116,10 @@ class TestReadingV2CrossOrg:
         assert own_status.status_code == 200, own_status.text
         assert own_status.json()["pilot"]["drawing_id"] == seeded["drawing_id"]
 
+        monkeypatch.setattr(ui_pilot, "saved_enabled", lambda project_id: project_id == p)
+        connection = await client.get(f"/api/projects/{p}/reading-v2-view/connection", cookies=auth_cookies)
+        assert connection.status_code == 200 and connection.json()["status"] == "idle"
+
         v = {"project_id": str(p), "floor_id": seeded["floor_id"],
              "drawing_id": seeded["drawing_id"]}
         # 読取 v2 以外の資源IDは使わないので、行列の組み立てに要る分だけ乱数で埋める
@@ -2122,6 +2138,9 @@ class TestReadingV2CrossOrg:
             {"i": seeded["task_id"]})).one()
         wrong = []
         for key, method, url, kwargs in writes + reads:
+            # 通常の表示と、保存結果の接続を許可した場合の入口をそれぞれ通す。
+            monkeypatch.setattr(ui_pilot, "saved_enabled",
+                                lambda project_id, saved=key in SAVED_READING_ROUTES: saved and project_id == p)
             resp = await client.request(method, url, cookies=other_auth_cookies, **kwargs)
             body = resp.content
             if resp.status_code != 404 or "被害者".encode() in body or _V2_FINGERPRINT.encode() in body:

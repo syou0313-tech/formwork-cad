@@ -298,8 +298,10 @@ def measure_category(rows: dict[str, dict], grid: dict, member_keys: dict, adopt
         if left and right and abs(off) <= ON_LINE_MM:
             k = f"{dr}|{line}|{left[-1][1]}|{right[0][1]}"
             if k in rows:
-                rec["end_ok"] = (abs(along - length * 500 - left[-1][0]) <= end_tol
-                                 and abs(along + length * 500 - right[0][0]) <= end_tol and abs(off) <= end_tol)
+                offsets = {"start": along - length * 500 - left[-1][0],
+                           "end": along + length * 500 - right[0][0], "across": off}
+                rec["end_ok"] = all(abs(delta) <= end_tol for delta in offsets.values())
+                rec["offset_mm"] = {name: round(delta, 3) for name, delta in offsets.items()}
                 cand[k].append(rec)
                 continue
         if abs(off) <= ON_LINE_MM and sym in symbols:
@@ -315,6 +317,7 @@ def measure_category(rows: dict[str, dict], grid: dict, member_keys: dict, adopt
         if len(cs) != 1:
             line["failed"].append("本数"); detail.append(line); continue
         c = cs[0]; counts["count_ok"] += 1
+        line["offset_mm"] = c["offset_mm"]
         line["product_symbol"] = c["symbol"]
         tol = float(e.get("許す差(㎡)") or AREA_TOL_M2)
         for gate, ok, label in (("symbol_ok", c["symbol"] == e["符号"], "符号"),
@@ -531,6 +534,20 @@ def measure_record(record: dict, shelf: Path = SHELF, frame: dict | None = None)
             measure = measure_points if cat in POINT_CATEGORIES else measure_category
             summary, rows = measure(expected, grid, record["member_keys"], record.get("adopted") or {},
                                     f, CATEGORY_TYPES[cat])
+        # 床下の増打ちも基礎梁と同じ型で保存される。元の合否・明細はそのまま、作成元が分かる時だけ併記。
+        if cat in ("kisobari", "kisokobari") and record.get("upstand_ids"):
+            fills = set(record["upstand_ids"])
+            beams = {mid: key for mid, key in record["member_keys"].items() if mid not in fills}
+            args = (expected, grid, beams, record.get("adopted") or {}, f)
+            if cat == "kisokobari":
+                separate, beam_rows = measure_kisokobari(*args, _outside_rows(s.get("dir")))
+            else:
+                separate, beam_rows = measure_category(*args, CATEGORY_TYPES[cat])
+            by_key = {r["key"]: r for r in beam_rows}
+            for row in rows:
+                beam = by_key[row["key"]]
+                row["beam_only"] = {k: beam[k] for k in ("members", "product_m2", "failed", "offset_mm") if k in beam}
+            summary["beam_only"] = {k: separate[k] for k in ("count_ok", "ends_ok", "area_ok", "product_m2")}
         out[cat] = {"version": s["version"], **summary}
         detail[cat] = rows
     return out, detail
@@ -556,6 +573,10 @@ def print_summary(case, result):
               f"{'交点' if point else '区間'}に当たらない同じ符号 {v['extra']}・合計 {'合' if v['total_ok'] else '不合'}"
               f"（製品 {v['product_m2']:,.2f}㎡・期待 {v['expected_m2']:,.2f}㎡・差の絶対値 {v['abs_diff_m2']:,.2f}㎡）{prov}")
 
+        if beam := v.get("beam_only"):
+            print(f"  増打ちを分けた参考値（合否は変更なし） 本数 {beam['count_ok']}／{n}・"
+                  f"端 {beam['ends_ok']}・面積 {beam['area_ok']}・計上 {beam['product_m2']:,.2f}㎡")
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="部材別の期待値との関門")
@@ -572,11 +593,20 @@ def main(argv=None):
     if a.report:
         with open(a.report, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
-            w.writerow(["区分", "key", "期待の符号", "製品の符号", "製品の部材の数", "期待値(丸める前)", "製品", "落ちた関門"])
+            has_beams = any("beam_only" in v for v in result.values())
+            columns = ["増打ちを分けた本数", "梁のみの面積(㎡)", "梁のみの不一致項目"] if has_beams else []
+            positions = ["基礎梁の始端差(mm)", "終端差(mm)", "通り直交差(mm)"] if "kisobari" in result else []
+            w.writerow(["区分", "key", "期待の符号", "製品の符号", "製品の部材の数", "期待値(丸める前)", "製品", "落ちた関門", *columns, *positions])
             for cat, rows in detail.items():
                 for r in rows:
+                    beam = r.get("beam_only")
+                    values = ([beam["members"], f"{beam['product_m2']:.3f}", "・".join(beam["failed"])]
+                              if beam else [""] * len(columns))
+                    if positions:
+                        offsets = (beam or r).get("offset_mm", {})
+                        values.extend(offsets.get(k, "") for k in ("start", "end", "across"))
                     w.writerow([cat, r["key"], r["expected_symbol"], r.get("product_symbol", ""), r["members"],
-                                f"{r['expected_m2']:.3f}", f"{r['product_m2']:.3f}", "・".join(r["failed"])])
+                                f"{r['expected_m2']:.3f}", f"{r['product_m2']:.3f}", "・".join(r["failed"]), *values])
         os.chmod(a.report, 0o600)
     return 0 if all(v.get("passed") for v in result.values()) else 1
 

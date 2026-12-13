@@ -228,6 +228,117 @@ async def test_open_count_includes_confirmation_and_correction_waits(api):
 
 
 @pytest.mark.asyncio
+async def test_saved_grid_answers_keep_hidden_counts_and_reopen_consistently(api):
+    urls = [_grid_question(api)]
+    summary = api.task.result["view_summary"]
+    for i in range(2, 5):
+        question = {**summary["問い"][1], "番号": f"Q-S2-p1-grid-unsupported-{i}"}
+        summary["問い"].append(question)
+        urls.append(api.base + f"/questions/{question['番号']}/answer")
+    # 5件を表示。上限で7件、後回しで2件、上流待ちで1件は一覧に載らない。
+    counts = summary["数"]
+    counts.update(開いている問い=15, 束ねる前の開いている問い=15, 今答えられる問い=14,
+                  上流の答え待ち=1, 人に見せる問い=5, 今答えられる段ごとの件数={"S2": 11, "S3": 3},
+                  問いの文ごとの件数=[{"段": "S2", "問いの文": summary["問い"][1]["問いの文"],
+                                 "件数": 11, "一覧に入れた件数": 4}],
+                  絞り方={"今答えられる問い": 14, "一覧の問いが受け持つ問い": 5, "後に回した問い": 2,
+                       "同じ文の上限で一覧に入れなかった問い": 7, "上流の答え待ちで一覧に入れなかった問い": 1})
+    forms = "今答えられる問いの段・型・状態ごとの件数"
+    counts[forms] = [{"段": stage, "入力の型": "I3", "状態": "開いている", "件数": total}
+                     for stage, total in counts["今答えられる段ごとの件数"].items()]
+    for index, url in enumerate(urls, 1):
+        response = await api.client.post(url, json={**api.stamp, "revision": index, "fields": {"選んだ": "使わない"}})
+        assert response.status_code == 200
+        reply = response.json()
+        assert (await api.client.get(api.base)).json() == reply
+        updated = reply["数"]
+        assert updated["開いている問い"] == updated["束ねる前の開いている問い"] == 15 - index
+        assert updated["今答えられる問い"] == 14 - index
+        assert updated["上流の答え待ち"] == 1
+        assert updated["人に見せる問い"] == len(reply["問い"]) == 5
+        assert updated["問いの文ごとの件数"] == counts["問いの文ごとの件数"]
+        assert updated["今答えられる段ごとの件数"] == {"S2": 11 - index, "S3": 3}
+        assert [row["件数"] for row in updated[forms]] == [11 - index, 3]
+        assert updated["絞り方"] == {**counts["絞り方"], "今答えられる問い": 14 - index,
+                                "一覧の問いが受け持つ問い": 5 - index}
+    assert counts["開いている問い"] == 15 and counts[forms][0]["件数"] == 11
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra,open_count", [
+    ({"束ねた問い": ["Q2", "Q3"]}, 4),
+    ({"受け持つ問いの件数": 3}, 2),
+    ({"受け持つ問いの件数": 3, "束ねた問い": ["Q2"]}, 3),
+])
+async def test_saved_answer_counts_representatives_and_individual_questions_separately(api, extra, open_count):
+    summary = api.task.result["view_summary"]
+    summary["問い"][0].update(extra)
+    summary["数"].update(開いている問い=open_count, 束ねる前の開いている問い=4, 今答えられる問い=3,
+                        人に聞く物ではない候補=1, 絞り方={"一覧の問いが受け持つ問い": 3, "今答えられる問い": 3})
+    response = await api.client.post(api.base + "/questions/Q1/answer", json={**api.stamp, "answer": "400×650"})
+    assert response.status_code == 200
+    counts = response.json()["数"]
+    assert counts["開いている問い"] == counts["束ねる前の開いている問い"] == counts["人に聞く物ではない候補"] == 1
+    assert counts["今答えられる問い"] == counts["絞り方"]["一覧の問いが受け持つ問い"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["分割", "上流待ち", "表示上限", "分割後に再び束ねる"])
+async def test_split_family_closes_once_and_only_after_final_child(api, tmp_path, case):
+    from src.services.harness_v2 import pipeline_view
+    from test_harness_v2_pipeline_view import human_question, record, stages
+
+    saved = stages()
+    if case == "上流待ち":
+        saved[1]["records"] = [record("S1-page", "頁", {}, question="Q-page")]
+        saved[1]["questions"] = [dict(human_question("Q-page", "S1-page"), 段="S1")]
+    else:
+        # 既に閉じた子が一つあるため、残りは共通回答にせず個別に表示される。
+        saved[10]["答えで閉じた問い"] = ["Q-2"]
+    together = case == "分割後に再び束ねる"
+    for i in range(22 if case == "表示上限" else 3):
+        rid, qid = f"S3-{i}", f"Q-{i}"
+        value = {"符号": "G1", "階": "1階"} if together else {}
+        refs = ["S1-page"] if case == "上流待ち" and i == 2 else []
+        saved[3]["records"].append(record(rid, "断面", value, question=qid, refs=refs))
+        saved[3]["questions"].append(dict(human_question(qid, rid), 問い="この符号の断面を教えてください",
+                                          手="3-2", 候補=["どれでもない（入力する）"], まとめる範囲=["同じ図", "同じ断面"]))
+    for i, stage in enumerate(saved):
+        stage["原本の指紋"] = api.stamp["fingerprint"]
+        (tmp_path / f"S{i}.json").write_text(json.dumps(stage), encoding="utf-8")
+    pipeline_view.make_view(tmp_path, tmp_path, "synthetic")
+    summary = json.loads((tmp_path / pipeline_view.NAME).read_text(encoding="utf-8"))
+    api.task.result["view_summary"] = summary
+    listed = [q for q in summary["問い"] if q["段"] == "S3"]
+    assert len(listed) == {"分割": 2, "上流待ち": 2, "表示上限": 20, "分割後に再び束ねる": 1}[case]
+    first_count = 2 if case == "上流待ち" else 1
+    assert summary["数"]["開いている問い"] == first_count
+    for i, q in enumerate(reversed(listed), 1):
+        result = await api.client.post(api.base + f"/questions/{q['番号']}/answer",
+                                       json={**api.stamp, "revision": i, "answer": "450×600"})
+        assert result.status_code == 200, result.text
+        counts = result.json()["数"]
+        complete = i == len(listed) and case not in ("上流待ち", "表示上限")
+        assert counts["開いている問い"] == first_count - int(complete)
+        assert counts["今答えられる問い"] == summary["数"]["今答えられる問い"] - (2 if together else i)
+        assert counts["上流の答え待ち"] == int(case == "上流待ち")
+
+
+@pytest.mark.asyncio
+async def test_legacy_shared_answers_with_unknown_sizes_do_not_guess_a_ready_count(api):
+    _add_question(api, "Q2")
+    summary = api.task.result["view_summary"]
+    summary["数"].update(束ねる前の開いている問い=5, 今答えられる問い=5,
+                        絞り方={"一覧の問いが受け持つ問い": 5, "今答えられる問い": 5})
+    response = await api.client.post(api.base + "/questions/Q1/answer", json={**api.stamp, "answer": "400×650"})
+    assert response.status_code == 200
+    counts = response.json()["数"]
+    assert counts["開いている問い"] == 1
+    assert "今答えられる問い" not in counts and "束ねる前の開いている問い" not in counts
+    assert "一覧の問いが受け持つ問い" not in counts["絞り方"]
+
+
+@pytest.mark.asyncio
 async def test_reject_summary_for_replaced_drawing(api):
     api.task.result["view_summary"]["原本の指紋"] = "previous"
     assert (await api.client.get(api.base)).status_code == 409
@@ -628,6 +739,44 @@ def _manual(api):
 def _line(api, candidates=("G1",)):
     return _add_question(api, "Q-S8-line-p1", 段="S8", 問いの文="この線の対の行き先を確かめてください",
                          候補=["部材", "部材でない（理由を入力）", "どれでもない"], 部材の候補=list(candidates))
+
+
+def _grid_question(api):
+    return _add_question(api, "Q-S2-p1-grid-unsupported-1", 段="S2", 問いの文="この線を通り芯に使いますか",
+                         候補=["使う（名前を入力する）", "使わない"])
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({"選んだ": "使う（名前を入力する）", "文字": "Ｘ１"}, {"選んだ": "使う（名前を入力する）", "文字": "X1"}),
+    ({"選んだ": "使わない"}, {"選んだ": "使わない"}),
+])
+@pytest.mark.asyncio
+async def test_grid_candidate_shows_the_field_and_saves_both_choices(api, fields, expected):
+    url = _grid_question(api)
+    response = await api.client.get(api.base)
+    assert response.json()["問い"][1]["答える欄"] == {
+        "種類": "通り芯", "使う": "使う（名前を入力する）", "使わない": "使わない"}
+    assert api.task.result["view_summary"] == api.original
+
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 200, response.text
+    assert response.json()["問い"][1]["状態"] == "回答済み"
+    entry, = api.task.result["view_answers"]
+    assert entry["入力"] == fields and entry["通しの答え"] == expected
+
+
+@pytest.mark.parametrize(("fields", "reason"), [
+    ({"選んだ": "使う（名前を入力する）"}, "名前を入力"),
+    ({"選んだ": "使う（名前を入力する）", "文字": "見本の文字"}, "名前を入力"),
+    ({"選んだ": "使わない", "文字": "Y1"}, "使わない線"),
+    ({"選んだ": "どれでもない", "文字": "Y1"}, "使うかどうか"),
+])
+@pytest.mark.asyncio
+async def test_grid_candidate_rejects_invalid_answers_without_saving(api, fields, reason):
+    url = _grid_question(api)
+    response = await api.client.post(url, json={**api.stamp, "fields": fields})
+    assert response.status_code == 422 and reason in response.json()["detail"]
+    _not_saved(api)
 
 
 @pytest.mark.asyncio

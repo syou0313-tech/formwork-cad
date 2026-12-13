@@ -18,6 +18,7 @@ from . import ai_roles, q7_view, q8_view, s1_page_roles, s2_grid
 from .question_flow import Outcome, QuestionFlow, QuestionLedger, _human, _same_value
 from .question_payload import LIST_ANSWERS, Crop, Question, answer_schema, is_unknown, wider
 from .question_receipt import STEPS, Receipt
+from .reading_diagnosis import NO_RECORDED_ANSWER
 
 STAGE_NAMES = dict(
     zip(
@@ -332,7 +333,12 @@ class _CapturedTransport:
                 ledger.persist(key, row)
                 token = ledger.wire.set((key, row))
             try:
-                result = await self.send(question, attempt, image, system, user, **kwargs)
+                if isinstance(self.send, RecordedAnswers):
+                    result, mismatch = self.send.lookup(question, attempt, image, system, user)
+                    if mismatch:
+                        row["再生不一致"] = mismatch
+                else:
+                    result = await self.send(question, attempt, image, system, user, **kwargs)
             finally:
                 if ledger and ledger.checkpoint:
                     ledger.wire.reset(token)
@@ -796,9 +802,6 @@ class MockAnswers:
         return {"success": True, "raw_response": json.dumps(answer, ensure_ascii=False), **answer}
 
 
-NO_RECORDED_ANSWER = "同じ資料に対する録った答えが無い"  # 流し直しはこの印で「AI の答えが無い」と止める。
-
-
 class RecordedAnswers:
     def __init__(self, receipts):
         self.answers = {}
@@ -811,6 +814,10 @@ class RecordedAnswers:
                     self.answers[key] = attempt
 
     async def __call__(self, question, attempt, image, system, user, **kwargs):
+        return self.lookup(question, attempt, image, system, user)[0]
+
+    def lookup(self, question, attempt, image, system, user):
+        """再生の拒否理由は応答の外に残す。従来の停止条件と応答形式を変えない。"""
         saved = self.answers.get((question.number, question.qid, attempt))
         if saved and saved["資料の指紋"] == hashlib.sha256(image or b"").hexdigest():
             prompt = system + "\0" + user
@@ -822,5 +829,8 @@ class RecordedAnswers:
                 )
                 fingerprints.add(hashlib.sha256(legacy.encode()).hexdigest())
             if saved["表示文の指紋"] in fingerprints:
-                return saved["応答"]
-        return {"success": False, "error_code": NO_RECORDED_ANSWER}
+                return saved["応答"], None
+            mismatch = "指示文"
+        else:
+            mismatch = "画像" if saved else "記録なし"
+        return {"success": False, "error_code": NO_RECORDED_ANSWER}, mismatch

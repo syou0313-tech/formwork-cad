@@ -91,6 +91,25 @@ class MemberExpectationsTest(unittest.TestCase):
         self.assertEqual(list(result), ["kisobari"])
         return result["kisobari"], detail["kisobari"]
 
+    def test_upstand_diagnostic_keeps_strict_gate_and_uses_origin_not_name(self):
+        record = product_record()
+        record["member_keys"]["fill"] = record["member_keys"]["m0"]
+        record["adopted"]["fill"] = "1.23"
+        original, _ = self.measure(record)
+        self.assertFalse(original["passed"])
+        self.assertNotIn("beam_only", original)
+        record["upstand_ids"] = ["fill", "slab", "unknown"]
+        measured, detail = self.measure(record)
+        doubled, = [r for r in detail if r["members"] == 2]
+        self.assertEqual(doubled["failed"], ["本数"])
+        self.assertEqual(doubled["beam_only"]["members"], 1)
+        self.assertEqual(doubled["beam_only"]["failed"], [])
+        diagnostic = measured.pop("beam_only")
+        self.assertEqual(measured, original)
+        self.assertEqual(diagnostic["count_ok"], self.n)
+        self.assertEqual(diagnostic["area_ok"], self.n)
+        self.assertAlmostEqual(diagnostic["product_m2"], original["product_m2"] - 1.23)
+
     def test_expected_input_passes(self):
         v, _ = self.measure(product_record())
         self.assertTrue(v["passed"], v)
@@ -122,7 +141,10 @@ class MemberExpectationsTest(unittest.TestCase):
             self.assertTrue(v["passed"], (value, v))
 
     def test_shifted_ends_fail_only_the_end_gate(self):
-        v, _ = self.measure(product_record(shift_mm=300))
+        v, rows = self.measure(product_record(shift_mm=300))
+        for row in rows:
+            shift = 300 if row["key"].startswith("Y|") else 0
+            self.assertEqual(row["offset_mm"], {"start": shift, "end": shift, "across": 0})
         ny = sum(1 for s in spans() if s[2] == "Y")
         self.assertEqual(v["count_ok"], self.n)
         self.assertEqual(v["ends_ok"], self.n - ny)

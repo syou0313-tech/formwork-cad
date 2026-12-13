@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { formatApiError } from '@/constants/errorMessages';
-import { readingV2ViewApi, type AnswerFields, type RerunState } from './readingV2ViewApi';
+import { apiErrorStatus } from '@/services/api';
+import { readingV2ViewApi, type AnswerFields, type ReadingVersion, type RerunState } from './readingV2ViewApi';
 import { stageLabel } from './QuestionList';
 
 const MAX_FAILURES = 3;
@@ -57,8 +58,9 @@ function Outcome({ state }: { state: RerunState }) {
 }
 
 /** 保存済みの答えで流し直す。流し直し中は状態を読み直し、終わったら onDone で新しいまとめを読み直させる */
-export function RerunPanel({ projectId, onDone, onRunning, pollMs = 5000 }: {
-    projectId: string; onDone: () => void; onRunning?: (running: boolean) => void; pollMs?: number;
+export function RerunPanel({ projectId, onDone, onRunning, onStale, version, disabled, pollMs = 5000 }: {
+    projectId: string; onDone: () => void; onRunning?: (running: boolean) => void; onStale?: () => void;
+    version?: ReadingVersion; disabled?: boolean; pollMs?: number;
 }) {
     const [state, setState] = useState<RerunState | null>(null);
     const [error, setError] = useState('');
@@ -77,7 +79,7 @@ export function RerunPanel({ projectId, onDone, onRunning, pollMs = 5000 }: {
         return () => { active = false; };
     }, [projectId]);
 
-    useEffect(() => { onRunning?.(running); }, [running, onRunning]);
+    useEffect(() => { onRunning?.(starting || running); }, [starting, running, onRunning]);
 
     // 流し直し中だけ状態を読み直す（前の読み直しが返ってから次を待つ）。「済」に変わった時に新しいまとめを読み直させる
     useEffect(() => {
@@ -113,17 +115,20 @@ export function RerunPanel({ projectId, onDone, onRunning, pollMs = 5000 }: {
         setError('');
         setNotes([]);
         try {
-            setState(await readingV2ViewApi.startRerun(projectId));
+            const value = await (version ? readingV2ViewApi.startRerun(projectId, version) : readingV2ViewApi.startRerun(projectId));
+            setState(value);
+            if (value.状態 === '済') done.current();
         } catch (e) {
             const refusal = refusalOf(e);
             setError(refusal.message);
             setNotes(refusal.notes);
             if (refusal.state) setState(refusal.state);
+            else if (version && apiErrorStatus(e) === 409) onStale?.();
         } finally { setStarting(false); }
     };
 
     return <section aria-label="流し直し">
-        <button onClick={start} disabled={running || starting || unusable}>答えで流し直す</button>
+        <button onClick={start} disabled={disabled || running || starting || unusable}>答えで流し直す</button>
         {unusable && !running && <p role="note">流し直せません: {source.理由 ?? '流し直しの元が見つかりません'}</p>}
         {running && <p role="status">流し直し中です{state?.流す段 && `（${stageLabel(state.流す段)}から）`}。終わると新しいまとめを読み直します。この間は答えを保存できません。</p>}
         {error && <div role="alert"><p>{error}</p><NoteList title="通しの形に直せなかった答え" notes={notes} /></div>}

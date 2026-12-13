@@ -251,3 +251,21 @@ def test_parapets_on_the_main_roof_count_when_a_small_penthouse_sits_above():
     suspicions, checks = run(members, floors, cues={})
     assert "expected_parapet" not in kinds(suspicions)
     assert [c["result"] for c in checks if c["watch"] == "expected_parapet"] == ["ok"]
+
+
+def test_provisional_equipment_is_not_proof_of_complete_coverage():
+    members, floors = building()
+    cues = {"equipment_base": [("構造図.pdf", 7), ("構造図.pdf", 9)]}
+    base = dict(floor_id="RF", type="FND", width=2.0, depth=1.0, height=0.3, pos_x=3, pos_y=3,
+                pos_z=0.15, location_type="EQUIPMENT_FOUNDATION", watch_fill={"part": "equipment"})
+    members.extend([dict(base, id="checked", is_confirmed=True), dict(base, id="pending", is_confirmed=False)])
+    rows, checks = run(members, floors, cues=cues)
+    review, = [row for row in rows if row.key == "equipment_review"]
+    assert review.location["member_ids"] == ["pending"]
+    assert "7・9 頁" in review.evidence and "2個のうち1個" in review.evidence
+    assert review.fix is None and review.low_m2 is None and review.high_m2 is None
+    assert [c["result"] for c in checks if c["watch"] == "expected_equipment"] == ["suspect"]
+    members[-1]["is_confirmed"] = True
+    rows, checks = run(members, floors, cues=cues)
+    assert not rows
+    assert [c["result"] for c in checks if c["watch"] == "expected_equipment"] == ["ok"]

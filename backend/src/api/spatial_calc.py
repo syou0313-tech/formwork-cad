@@ -205,7 +205,8 @@ async def get_task_status(
     return {
         "id": task.id,
         "status": task.status,
-        "result": task.result,
+        # 開発用読取の保存先・再生元・人の回答は専用の権限検査を通した表示だけに限定。
+        "result": (None if (task.name or "").startswith("reading-v2-") else task.result),
         "error": task.error,
         "created_at": task.created_at,
         "updated_at": task.updated_at

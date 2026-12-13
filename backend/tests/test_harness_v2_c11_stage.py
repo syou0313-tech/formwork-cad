@@ -1327,3 +1327,176 @@ def test_saved_report_keeps_all_results_without_expanding_input_columns(tmp_path
                     book.close()
             texts = [[p.extract_text() for p in PdfReader(path / documents["PDF"]).pages] for path in paths]
             assert texts[0] == texts[1]
+
+
+def test_internal_pdf_groups_only_contiguous_pending_questions_and_matching_references(tmp_path):
+    questions = [
+        {"番号": f"open-{i}", "頁": "A", "状態": "開いている", "理由": "照合", "件数": i + 1}
+        for i in range(10)
+    ]
+    for i, change in enumerate((
+        {"答え": {"数": 0}}, {"状態": "閉じた"}, {"答え": False}, {"頁": "B"},
+        {"状態": "直す待ち"}, {"理由": "再確認"}, {},
+    )):
+        questions.append({**questions[0], "番号": f"one-{i}", **change})
+    references = [
+        {**row(f"ref-{i}", {"参考の理由": "読み", "影響面積_m2": 2}),
+         "頼った値": [f"proof-{i}"]}
+        for i in range(13)
+    ]
+    references[10]["根拠の位置"]["頁"] = "B"
+    references[11]["状態"] = "仮"
+    references[12]["値"]["影響面積_m2"] = 0
+    result, _ = run(
+        member(), previous={"questions": questions},
+        check={"帳票の付録": {"参考の一覧": references}}, out=tmp_path,
+    )
+    files = result["帳票のファイル"]
+    book = openpyxl.load_workbook(tmp_path / files["社内向け"]["Excel"], read_only=True)
+    assert list(book["質問と答え"].values)[1:18] == [
+        (q["番号"], q["頁"], q["理由"], q["状態"],
+         json.dumps(q["答え"], ensure_ascii=False) if "答え" in q else None, q["件数"])
+        for q in questions
+    ]
+    assert list(book["参考"].values)[1:] == [
+        (r["番号"], r["値"]["影響面積_m2"], "読み", r["頼った値"][0]) for r in references
+    ]
+    book.close()
+
+    def read(edition):
+        path = tmp_path / files[edition]["PDF"]
+        output = subprocess.run(["pdftotext", str(path), "-"], check=True, capture_output=True)
+        return "".join(output.stdout.decode().split())
+
+    text = read("社内向け")
+    assert "未回答10件・55項目" in text and "Excel「質問と答え」2〜11行" in text
+    assert "open-0" not in text
+    assert all(f"one-{i}" in text for i in range(7))
+    assert '"数":0' in text and "false" in text
+    assert "参考10件" in text and "Excel「参考」2〜11行" in text
+    assert "proof-0" not in text and all(f"proof-{i}" in text for i in range(10, 13))
+    assert "Excel「" not in read("提出用")
+
+
+def test_internal_pdf_indexes_large_provisional_runs_and_excel_preserves_long_fields(tmp_path):
+    from src.services.harness_v2 import s11_reports
+
+    records = [
+        {**row(f"number-{i}", {}, state="仮"), "頼った値": [f"proof-{i}"]}
+        for i in range(1001)
+    ]
+    long_text = "あ" * 32767 + "=2+3"
+    records[-1].update(理由="別の読み", 頼った値=[long_text, "末尾"])
+    model = s11_reports.format_reports([], records)["社内向け"]
+    measurements = {"確認": long_text}
+    model.update(質問と答え=[], 参考=[], 段ごとの門の数=[
+        {"段": "S10", "門の記録": "gate", "測定": measurements}
+    ])
+    files = s11_stage._write_reports({"社内向け": model}, tmp_path)["社内向け"]
+    book = openpyxl.load_workbook(tmp_path / files["Excel"], read_only=True)
+    provisional = list(book["仮"].values)[1:]
+    assert [r[0] for r in provisional] == [r["番号"] for r in records]
+    assert [r[4] for r in provisional[:-1]] == [f"proof-{i}" for i in range(1000)]
+    assert provisional[-1][-1] == "全文は「仮の長文」2～3行"
+    evidence = list(book["仮の長文"].values)[1:]
+    assert [r[:3] for r in evidence] == [(1002, "根拠の記録", 1), (1002, "根拠の記録", 2)]
+    assert "".join(r[3] for r in evidence) == long_text + "、末尾"
+    assert book["仮の長文"]["D3"].data_type == "s"
+    extra = list(book["段ごとの門の数の長文"].values)[1:]
+    assert "".join(r[3] for r in extra if r[1] == "測定") == json.dumps(
+        measurements, ensure_ascii=False
+    )
+    assert "".join(r[3] for r in extra if r[1] == "数の内訳") == "確認 " + long_text
+    book.close()
+    output = subprocess.run(
+        ["pdftotext", "-layout", str(tmp_path / files["PDF"]), "-"],
+        check=True, capture_output=True,
+    )
+    pages = output.stdout.decode().rstrip("\f").split("\f")
+    assert len(pages) == 3
+    assert all("確定していない（仮1001件）" in "".join(page.split()) for page in pages)
+    text = "".join("".join(pages).split())
+    assert "1000件" in text and "2〜1001行" in text
+    assert "number-1000" in text and "1002行" in text
+    assert "Excel「段ごとの門の数」2行" in text
+
+
+def test_saved_and_normal_report_include_only_current_grid_reply(tmp_path, monkeypatch):
+    from src.services.harness_v2 import pipeline_stream, s2_grid
+
+    pipeline, pdf, output, before = _normal_entry_case(monkeypatch, tmp_path)
+    number = "Q-grid-test"
+    question = s2_grid.question(number, "2-1", "合成", "通り芯に使いますか", "端の丸がない")
+    question.update(記録="grid-test", 頁="p1", 状態="閉じた")
+    record = dict(row("grid-test", {"名前": "X2"}, stage="S2"), 問いの番号=number, 出どころ="人")
+    before["S2"].update(records=[record], questions=[question])
+    before["S10"]["値の記録"] = [record]
+    for name in ("X2", "X4"):
+        reply = {"選んだ": "使う（名前を入力する）", "文字": name}
+        answer = {**reply, "添付": "/private/photo", "画像_png": "hidden", "備考": "hidden"}
+        question["答え"] = answer
+        record["値"]["名前"] = name
+        before["S2"]["人の答え"] = {number: answer, "other": reply}
+        for stage in ("S2", "S10"):
+            pipeline.save_json(output / f"{stage}.json", before[stage])
+        pipeline.run_stage("S11", pdf, tmp_path / "intake", output)
+        saved = pipeline.read_json(output / "S11.json")
+        assert number not in saved["人の答え"]
+        assert "質問と答え" not in saved["帳票"]["提出用"]
+        documents = saved["帳票のファイル"]["社内向け"]
+        folder = output / "S11-帳票"
+        book = openpyxl.load_workbook(folder / documents["Excel"], read_only=True)
+        assert list(book["質問と答え"].values)[1:] == [
+            (number, "p1", "端の丸がない", "閉じた", json.dumps(reply, ensure_ascii=False), 1)
+        ]
+        book.close()
+        text = subprocess.run(
+            ["pdftotext", str(folder / documents["PDF"]), "-"], capture_output=True, check=True
+        ).stdout.decode()
+        assert text.count(number) == 1 and name in text and "hidden" not in text
+        assert "/private/" not in text
+    read = pipeline_stream._Field.read
+
+    def prevent_full_questions(field, key):
+        assert key != "questions"
+        return read(field, key)
+
+    with pipeline_stream.stage_io(minimum_bytes=0), PipelineAI(MockAnswers(), None, {}) as ai:
+        stages = {stage: pipeline.read_json(output / f"{stage}.json") for stage in before}
+        monkeypatch.setattr(pipeline_stream._Field, "read", prevent_full_questions)
+        direct = s11_stage.run_saved_stages(stages, ai)
+    assert direct["帳票"]["社内向け"]["質問と答え"] == saved["帳票"]["社内向け"]["質問と答え"]
+
+
+def test_earlier_answers_keep_distinct_questions_and_respect_newer_status():
+    reply = {"選んだ": "X1"}
+    common = {"答え": reply, "状態": "閉じた", "理由": "名前", "頁": "p1"}
+    questions = [
+        {"番号": name, **common}
+        for name in ("a", "b", "open", "new", "nested", "removed", "replaced", "changed")
+    ]
+    questions += [
+        questions[0], {**common, "番号": "rejected", "受けなかった答え": "再確認"},
+        {**common, "番号": "other", "対象外": True},
+        {**common, "番号": "retry", "状態": "直す待ち"},
+        {**common, "番号": "missing"}, {**common, "番号": "mixed", "状態": "開いている"},
+        {**common, "番号": "mixed"}, {**common, "番号": "covered"},
+        {**common, "番号": "file", "答え": {"文字": "/private/photo"}},
+    ]
+    questions[5]["記録"] = "gone"
+    questions[6]["記録"] = "old"
+    answers = {q["番号"]: q["答え"] for q in questions if q["番号"] != "missing"}
+    answers["changed"] = {"選んだ": "X2"}
+    earlier = s11_stage._earlier_answers(
+        [{"questions": questions, "人の答え": answers}],
+        {"old": {"差し替え先": "current"}}, {"gone"},
+    )
+    current = [
+        {"番号": "open", "状態": "開いている"},
+        {"番号": "group", "状態": "開いている", "項目": [{"番号": "nested"}]},
+    ]
+    revised = {"選んだ": "X3"}
+    appendix = s11_stage._question_appendix(current, {"new": revised}, earlier, closed=["covered"])
+    assert [q["番号"] for q in appendix] == ["open", "group", "new", "a", "b"]
+    assert appendix[0]["答え"] is None
+    assert appendix[2]["答え"] == revised

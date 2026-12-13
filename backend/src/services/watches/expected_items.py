@@ -251,7 +251,21 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
                 recommended="add", fingerprint=fingerprint_of(["expected_elevator", len(words["elevator"])])))
             checks.append(dict(watch="expected_elevator", label=LABEL, target="EV のピット", result="suspect", detail="ピットが 0 個"))
     if words.get("equipment_base"):
-        if any(m.get("location_type") == "EQUIPMENT_FOUNDATION" for m in members):
+        bases = [m for m in members if m.get("location_type") == "EQUIPMENT_FOUNDATION"]
+        pending = sorted(str(m["id"]) for m in bases if not m.get("is_confirmed")
+                         and isinstance(m.get("watch_fill"), dict) and m["watch_fill"].get("part") == "equipment")
+        if pending:
+            # 仮配置の個数も注記の数も、図面で必要な台数の証明にはならない。再追加の操作は出さない。
+            detail = f"設備基礎{len(bases)}個のうち{len(pending)}個は仮配置のまま未確認です"
+            suspicions.append(Suspicion(
+                key="equipment_review", kind="equipment_review", title=f"設備基礎の仮配置を確認（{len(pending)}個）",
+                location={"member_ids": pending}, evidence=f"{detail}。{_where(words, 'equipment_base')}と照合してください。",
+                low_m2=None, high_m2=None, handling="notify",
+                question="原図で各階の台数を照合し、読取確認で寸法と位置を確認してください。",
+                options=(Option("review", "原図と照合するまで保留", resolves=False),),
+                recommended="review", fingerprint=fingerprint_of(["equipment_review", pending])))
+            checks.append(dict(watch="expected_equipment", label=LABEL, target="設備基礎", result="suspect", detail=detail))
+        elif bases:
             checks.append(dict(watch="expected_equipment", label=LABEL, target="設備基礎", result="ok", detail="設備基礎の部材あり"))
         else:
             details = _equipment_details(equipment)

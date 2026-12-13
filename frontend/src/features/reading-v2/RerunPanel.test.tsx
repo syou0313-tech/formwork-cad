@@ -141,6 +141,8 @@ describe('保存した答えで流し直す', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await waitFor(() => expect(api.getSummary).toHaveBeenCalledTimes(2));
         expect(await screen.findByRole('status', { name: '流し直しの結果' })).toBeVisible();
-        expect(api.getCrop).toHaveBeenLastCalledWith(projectId, 'questions', expect.any(String), sample.原本の指紋, sample.版 + 1);
+        await waitFor(() => expect(api.getCrop).toHaveBeenLastCalledWith(
+            projectId, 'questions', expect.any(String), sample.原本の指紋, sample.版 + 1,
+        ));
     });
 });

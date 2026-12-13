@@ -39,8 +39,9 @@ class CalculateRequest(BaseModel):
     revision: int = Field(ge=1)
 
 
-async def _project(db, project_id, org_id, *, write=False):
-    if not ui_pilot.enabled(project_id):
+async def _project(db, project_id, org_id, *, write=False, saved=False):
+    enabled = ui_pilot.saved_enabled if saved else ui_pilot.enabled
+    if not enabled(project_id):
         raise HTTPException(404, "この案件では開発用の読み取りを使えません")
     query = select(Project).where(Project.id == project_id, Project.organization_id == org_id)
     if write:
@@ -70,7 +71,7 @@ def _job(task):
             "stalled": task.status in ACTIVE and task.updated_at < cutoff}
 
 
-async def _dispatch(db, org_id, name, project_id, *, result=None, **inputs):
+async def _dispatch(db, org_id, name, project_id, *, result=None, worker=None, **inputs):
     celery_id = str(uuid4())
     task = BackgroundTask(name=name, organization_id=org_id, status=TaskStatus.PENDING, result={
         "reading_v2_pilot": True, "progress": 0, "phase": "START", "message": "処理を待っています",
@@ -81,7 +82,8 @@ async def _dispatch(db, org_id, name, project_id, *, result=None, **inputs):
     task_id = task.id
     await db.commit()
     try:
-        run_pilot_task.apply_async(args=(str(task_id), str(project_id)), kwargs=inputs, task_id=celery_id)
+        worker = worker or run_pilot_task
+        worker.apply_async(args=(str(task_id), str(project_id)), kwargs=inputs, task_id=celery_id)
     except Exception as exc:
         message = "処理を開始できませんでした。時間をおいてもう一度お試しください"
         failed, status = await _resolve_dispatch_failure(

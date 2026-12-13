@@ -178,19 +178,58 @@ def _near_band(value, normal, band, edge):
 
 
 def unverified_tag_rows(beams, symbol_rows):
-    """第4段で同定した線の対だけがあり通り芯の区間で照合できていない梁の札を、梁の番号で返す。
-
-    その梁は札の位置・向き・断面の記録を持たず、梁の札の道に入れなかった。
-    同定した線の対は内法の根拠にしないので、札の行から外して渡す。"""
+    """第4段で同じ線の候補にまとめた札も、位置と断面を一枚ずつ支えに照合する。"""
     by_number = {r["番号"]: r for r in symbol_rows}
+    owners = defaultdict(set)
     found = {}
     for beam in beams:
         v = beam["値"]
-        tag = by_number.get(v.get("符号の札"))
-        if (tag and beam["状態"] != "確定" and beam.get("出どころ") != "人" and v.get("決めた道") != "人"
-                and not v.get("線の照合済み") and not v.get("通り芯の区間") and not v.get("線の端_mm")):
-            found[beam["番号"]] = {**tag, "値": {k: x for k, x in tag["値"].items() if k != "同定した線の対"}}
-    return found
+        primary = v.get("符号の札")
+        if not primary:
+            continue
+        numbers = [primary]
+        if v.get("決めた道") == "符号の札" and v.get("同定した線の対"):
+            numbers = list(dict.fromkeys([primary, *v.get("候補の札", ())]))
+        for number in numbers:
+            owners[number].add(beam["番号"])
+        if (beam["状態"] in ("確定", "手拾い") or beam.get("出どころ") == "人" or v.get("決めた道") == "人"
+                or v.get("線の照合済み") or v.get("通り芯の区間") or v.get("線の端_mm")):
+            continue
+        tags = [by_number.get(n) for n in numbers]
+        if any(not t or t["値"].get("符号") != v.get("符号") or any(
+                t["値"].get(k) != v.get(k) for k in ("棟", "図", "床の階")) for t in tags):
+            continue
+        # 同定した対そのものは内法の根拠にしない。
+        found[beam["番号"]] = [{**t, "値": {k: x for k, x in t["値"].items() if k != "同定した線の対"}}
+                             for t in tags]
+    return {number: tags for number, tags in found.items() if all(len(owners[t["番号"]]) == 1 for t in tags)}
+
+
+def matched_sources(beam, tags, resolved):
+    """別々の区間が一意に照合できた時だけ仮スパンを置き換え、同じ範囲は二重に拾わない。"""
+    if not tags:
+        return [resolved.get(beam["番号"], beam)]
+    matches = [resolved.get(tag["番号"]) for tag in tags]
+    if not all(matches):
+        return [beam]
+    if len(matches) == 1:
+        return matches
+    regions = []
+    for row in matches:
+        a, b = row["値"]["線の端_mm"]
+        region = Polygon([a[0], a[1], b[1], b[0]])
+        if not region.is_valid or region.is_empty or any(region.intersection(other).area > 0 for other in regions):
+            return [beam]
+        regions.append(region)
+    result = []
+    for row in matches:
+        value = {**row["値"], "第4段の仮スパン": beam["番号"]}
+        if order := beam["値"].get("区分の配置待ち"):
+            value["区分の配置待ち"] = order
+        if value.get("区分の配置待ち"):
+            row = {**row, "状態": "仮", "問いの番号": value.get("第4段の確認待ち") or beam.get("問いの番号")}
+        result.append({**row, "値": value})
+    return result
 
 
 def supported_marks(job, beams, supports, sections, reserved=(), tags=()):
@@ -204,7 +243,7 @@ def supported_marks(job, beams, supports, sections, reserved=(), tags=()):
         v = row["値"]
         section = sections.get(v.get("断面の記録"))
         if (row.get("対象") == "伏図の符号と位置" and row["状態"] != "確定"
-                and row.get("出どころ") != "人" and not v.get("所属の保留") and v.get("位置_mm")
+                and row.get("出どころ") != "人" and not v.get("対象外") and not v.get("所属の保留") and v.get("位置_mm")
                 and not v.get("回答が競合") and not v.get("位置の仮候補")
                 and not v.get("競合するスパン") and row.get("理由") != "前の区分が決まるまで保留"
                 and v.get("文字の向き_deg") is not None and section

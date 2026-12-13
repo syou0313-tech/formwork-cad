@@ -422,6 +422,31 @@ def _take_length_answer(question, answers, job, measurement):
     return None
 
 
+def _observed_connections(value, rails, choices):
+    """区分の審査前でも、原線が直接届く一意な支持面を第5段の観測と突き合わせる。"""
+    observation = value["支えの面の観測"]
+    if any((value.get("端ごとの確認待ち") or {}).values()) or any(
+            observation.get(key) != value.get(key) for key in ("両端の支え", "支えの面_mm", "内法の長さ_mm")):
+        return None
+    picked = value.get("両端の支え") or {}
+    faces = value.get("支えの面_mm") or {}
+    matched = []
+    for side, key in enumerate(("始端", "終端")):
+        # 台を包む基礎の外面や、投影して延長した先の面は直接の当たりに含めない。
+        direct = [c for c in choices[side] if c["種類"] in ("柱", "基礎") and all(
+            math.dist(line[side], point) <= geometry.TOLERANCE_MM for line, point in zip(rails, c["面_mm"]))]
+        if len(direct) != 1 or direct[0]["番号"] != picked.get(key):
+            return None
+        actual = direct[0]["面_mm"]
+        if len(faces.get(key) or ()) != 2 or any(
+                math.dist(a, b) > geometry.EPSILON_MM for a, b in zip(actual, faces[key])):
+            return None
+        matched.append(direct[0])
+    if matched[0]["番号"] == matched[1]["番号"]:
+        return None
+    return matched
+
+
 def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judge, answers, *, member_index=None, notes=()):
     value = dict(source["値"])
     number = f"{source['番号']}-S6"
@@ -510,7 +535,11 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
     original_polygon = geometry.beam_polygon(rails)
     chosen = [None, None]
     raw_measure = geometry.beam_measure(rails, width, written) if original_polygon is not None else None
-    if beam_ready and raw_measure and raw_measure["幅の照合"]:
+    observed = (source["状態"] == "仮" and not beam_ready and not generated and value.get("線の照合済み")
+                and value.get("区分の配置待ち") and value.get("支えの面の観測")
+                and not value.get("端の面の拾い方") and tables._positive_number(value.get("内法の長さ_mm")))
+    measurement, face_refs = None, []
+    if (beam_ready or observed) and raw_measure and raw_measure["幅の照合"]:
         if member_index is None:
             members = _candidate_members(support_rows, seeds, job)
             nearby = [members, members]
@@ -519,15 +548,29 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
                       for side in (0, 1)]
         choices = [geometry.end_candidates(rails, [m for m in members if m["番号"] != source["番号"]],
                                            side, width_mm=width) for side, members in enumerate(nearby)]
-        picked = value.get("両端の支え") or {}
-        for side, key in enumerate(("始端", "終端")):
-            prior = [c for c in choices[side] if c["番号"] == picked.get(key)]
-            if prior:
-                choices[side] = prior
-        chosen, questions, trace = _choose_ends(number, job, value, rails, choices, width, written,
-                                                dimensions, judge, paper, answers)
+        if observed:
+            direct = _observed_connections(value, rails, choices)
+            if direct:
+                check, face_refs = _end_measurement(rails, direct, width, written, dimensions)
+                if (check and check["長さの照合"] is not False and not (face_refs and check["寸法の文字_mm"] is None)
+                        and round(check["長さ_mm"], 4) == value["内法の長さ_mm"]):
+                    chosen, measurement = direct, check
+                    value["接続の根拠"] = "両端の原線と支えの外周が一意に接し、第5段の面と内法に一致"
+                    value["柱面で切った仮の長さ_mm"] = round(check["長さ_mm"], 1)
+                elif check:
+                    value["接続の照合保留"] = "支持面の実測と内法または寸法表記が一致しない"
+            else:
+                value["接続の照合保留"] = "両端の支えを原線の位置と支持面から一意に照合できない"
+        else:
+            picked = value.get("両端の支え") or {}
+            for side, key in enumerate(("始端", "終端")):
+                prior = [c for c in choices[side] if c["番号"] == picked.get(key)]
+                if prior:
+                    choices[side] = prior
+            chosen, questions, trace = _choose_ends(number, job, value, rails, choices, width, written,
+                                                    dimensions, judge, paper, answers)
+            measurement, face_refs = _end_measurement(rails, chosen, width, written, dimensions)
     both = all(chosen) and chosen[0]["番号"] != chosen[1]["番号"]
-    measurement, face_refs = _end_measurement(rails, chosen, width, written, dimensions)
     refs.extend(face_refs)
     if not measurement and raw_measure:
         value["線を測った長さ_mm"] = raw_measure["長さ_mm"]
@@ -559,6 +602,10 @@ def _beam(source, seeds, support_rows, job, sections, defaults, dimensions, judg
                     and measurement["長さの照合"] and both and not generated) else "仮"
     if not job.get("土台"):
         reason = "伏図の土台が確認待ち"
+    elif value.get("接続の照合保留"):
+        reason = value["接続の照合保留"]
+    elif observed and both:
+        reason = "梁端の接続を原線と支持面で照合した。区分の配置は確認待ち"
     elif not beam_ready and value.get("内法の長さは仮") and value.get("柱面で切った仮の長さ_mm"):
         reason = "両端の支持面から仮の長さを出した。上流の区分の配置が確認待ち"
     elif not beam_ready and source.get("問いの番号"):
@@ -2732,6 +2779,39 @@ def _calculate_geometry(parts, key, dependencies, inputs, measure):
     return parts.calculate(key, dependencies, inputs, calculation)
 
 
+def _unbound_contour(row):
+    """交点付近の線だけでは柱にしない。札・断面・接続・人への問いは個別に追う。"""
+    value = row.get("値") or {}
+    return (row.get("対象") == "支えの輪郭の観測" and row.get("状態") == "不明"
+            and not row.get("問いの番号") and bool(value.get("輪郭候補_mm"))
+            and "種類" in value and not any(value.get(key) for key in (
+                "種類", "部材の種類", "部材の番号", "符号", "符号の札", "候補の札", "断面の候補",
+                "断面の記録", "先に確かめる問い", "梁端の近く", "外周_mm", "断面_mm",
+            )))
+
+
+def contour_inventory_current(support_result, shape_result):
+    """旧版で輪郭を柱にした保存結果を同じ入力として再利用しない。"""
+    recorded = shape_result.get("gate", {}).get("部材に結び付かない輪郭", {}).get("元の記録", ())
+    return set(recorded) == {r["番号"] for r in support_result.get("支え", ()) if _unbound_contour(r)}
+
+
+def member_supports(support_result, shape_result, *, adopted=None):
+    """形の段で観測に残した輪郭を、柱の補完で再登録しない。"""
+    removed = set(shape_result.get("gate", {}).get("部材に結び付かない輪郭", {}).get("元の記録", ()))
+    if not removed or "支え" not in support_result:
+        return support_result
+    rows = []
+    for row in support_result["支え"]:
+        number = row.get("番号")
+        if number in removed and _unbound_contour(row):
+            current = adopted(number, row) if adopted else row
+            if _unbound_contour(current):
+                continue
+        rows.append(row)
+    return {**support_result, "支え": rows}
+
+
 def run_stage(truth, page_roles, base, list_result, symbol_result, support_result, raw_pages, *,
               evidence=None, shelves=None, meanings=(), answers=None, reader=None, judge=None, reviewer=None,
               crop_image=None, previous_gate=None, prior_records=(), remeasure=None, recalculate=None,
@@ -2829,7 +2909,11 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         beam_rows.append(row)
         questions.extend(issues)
     primary = []
+    unbound = []
     for row in foundations:
+        if _unbound_contour(row):
+            unbound.append(row["番号"])
+            continue
         value, number = row["値"], row["番号"]
         job = job_for(row)
         footprint = geometry.polygon_of(value.get("外周_mm")) if job.get("土台") and not upstream else None
@@ -2993,6 +3077,8 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         CONTACT: _contact_inventory(body, all_ids),
         JOINERY: [*door_checks, *[False for _ in unread]],
     }
+    if unbound:
+        pending["部材に結び付かない輪郭"] += len(unbound)
     pending.update(r["理由"] for r in records if r["状態"] in ("仮", "不明"))
     ai_count = sum(ai_roles.attempt_count(r.get("AI の試行", [])) for r in records)
     details_count = sum(q["状態"] == "開いている" for q in questions)
@@ -3016,6 +3102,8 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     gate["審査"] = review["状態"] if review else "未測定"
     gate["原因の記録"] = sorted(set(confirmed_issues))
     gate["束ねる前の開いた確認項目"] = details_count
+    if unbound:
+        gate["部材に結び付かない輪郭"] = {"件数": len(unbound), "面積_mm2": None, "元の記録": unbound}
     managed = gates.accept_management(gate, previous_gate, answers, records=[*prior_records, *records], remeasure=remeasure)
     if managed:
         questions.append(managed)

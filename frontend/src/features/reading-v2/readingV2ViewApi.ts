@@ -4,6 +4,11 @@ type Box = number[];
 type Grid = { 通り?: string; から?: string; まで?: string; 交点?: string[] };
 type Position = { 頁?: number; bbox_紙pt?: Box; 通り芯の区間?: Grid | null };
 type Formula = { 式: string; 値: number | null; 単位: string };
+export type ReadingDiagnosis = { 項目: string; 段: string; 理由: string; 次の操作: string };
+export type ReadingDiagnosisLocation = { 頁: number; 符号?: string };
+export type UnlistedReadingDiagnosis = ReadingDiagnosis & {
+    件数: number; 問いの番号?: string; 対応箇所の例?: ReadingDiagnosisLocation[];
+};
 export type ResultRow = {
     番号: string; 区分: string; 符号: string | null; 階: string | null; 状態: string;
     場所: Position | null;
@@ -14,6 +19,7 @@ export type ResultRow = {
     拾い方: { 項目: string; 採った扱い: string; 既定: boolean }[];
     数式: { 面積: Formula | null; 体積: Formula | null };
     決まらない理由: string[]; 先に答える問い: string[];
+    読取診断?: ReadingDiagnosis[];
 };
 export type Question = {
     番号: string; 段: string; 問いの文: string; 理由: string; 入力の型: string;
@@ -28,6 +34,8 @@ export type Question = {
 };
 export type Summary = {
     版: number; 原本の指紋: string; 作った版: string; 作った時刻: string;
+    原図?: { 図面の番号: string; ファイル名: string };
+    社内帳票?: { 取得可能: boolean; 理由: string | null };
     進み: { 段: string; 門: string; 決まった: number; 全部: number }[];
     行: ResultRow[]; 問い: Question[];
     数: {
@@ -38,12 +46,19 @@ export type Summary = {
         候補の理由ごとの件数?: Record<string, number>;
         問いの文ごとの件数?: { 段: string; 問いの文: string; 件数: number; 一覧に入れた件数: number }[];
         行にしなかった記録: { 理由: string; 件数: number }[]; 多すぎる: unknown;
+        AI判定の内訳?: Record<string, Record<string, number>>;
+        部材ごとの未確認項目の件数?: Record<string, number>;
+        読取診断の件数?: Record<string, number>;
+        読取診断のある行?: number;
+        行のない読取診断?: UnlistedReadingDiagnosis[];
     };
 };
 
 export type MemberCandidate = { 番号: string; 符号: string | null; 区分: string | null; 階: string | null };
 export type AnswerField =
     | { 種類: '縮尺' | '高さ' | '厚さ'; 単位: string; 対象?: string; 決まり: string }
+    | { 種類: '通り芯'; 使う: string; 使わない: string }
+    | { 種類: '候補から選ぶ'; 候補: string[]; 案内: string }
     | { 種類: '手拾い'; 単位: string[]; 図番: string | null; 要る欄: ManualKey[]; 決まり: string }
     | { 種類: '線の行き先'; 部材: string; 対象外: string; 部材の候補: MemberCandidate[] | null }
     | { 種類: '階ごとの高さ'; 単位: string; 階: string[]; ほかの階: Record<string, number>; 決まり: string }
@@ -107,7 +122,20 @@ export function pixelOf(frame: CropFrame, point: PaperPoint): number[] {
 }
 
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/reading-v2-view`;
+export type ReadingConnection = {
+    status: 'idle' | 'pending' | 'running' | 'completed' | 'failed';
+    drawing_id: string | null;
+    message: string;
+};
+export type ReadingVersion = { fingerprint: string; revision: number };
+export type ReadingReportFormat = 'xlsx' | 'pdf';
 export const readingV2ViewApi = {
+    async getConnection(projectId: string) {
+        return (await api.get<ReadingConnection>(`${base(projectId)}/connection`, { timeout: 10000 })).data;
+    },
+    async connect(projectId: string, drawingId: string) {
+        return (await api.post<ReadingConnection>(`${base(projectId)}/connect`, { drawing_id: drawingId })).data;
+    },
     async getSummary(projectId: string) {
         return (await api.get<Summary>(base(projectId))).data;
     },
@@ -130,9 +158,17 @@ export const readingV2ViewApi = {
         const body = (await api.get<RerunBody>(`${base(projectId)}/rerun`)).data;
         return { ...body.流し直し, 流し直しの元: body.流し直しの元 };
     },
-    async startRerun(projectId: string): Promise<RerunState> {
-        const body = (await api.post<RerunBody>(`${base(projectId)}/rerun`)).data;
+    async startRerun(projectId: string, version?: ReadingVersion): Promise<RerunState> {
+        const body = (await api.post<RerunBody>(`${base(projectId)}/rerun`, version)).data;
         return { ...body.流し直し, 流し直しの元: body.流し直しの元 };
+    },
+    async downloadReport(projectId: string, format: ReadingReportFormat, version: ReadingVersion, signal: AbortSignal) {
+        const mime = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        const { data } = await api.get<Blob>(`${base(projectId)}/report/${format}`, { params: version, responseType: 'blob', signal });
+        if (!data.size || data.type.toLowerCase().split(';')[0] !== mime) {
+            throw new Error('帳票ファイルを受け取れませんでした。');
+        }
+        return data;
     },
 };
 

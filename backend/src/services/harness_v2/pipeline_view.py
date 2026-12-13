@@ -13,6 +13,8 @@ import sqlite3
 import shutil
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+from . import reading_diagnosis
+
 
 STAGES = tuple(f"S{i}" for i in range(12))
 STATES = ("確定", "仮", "不明", "手拾い")
@@ -179,7 +181,7 @@ def _question_entry(reader, path):
     number = value("番号")
     if children and not (number.startswith("Q-S10-group-") and "質問の記録" in spans):
         return {"番号": number, "項目": _QuestionItems(path, spans[children][0])}
-    keys = ("番号", "段", "手", "問い", "理由", "入力の型", "打ち込む型", "候補", "見せる図",
+    keys = ("番号", "段", "手", "種類", "問い", "理由", "入力の型", "打ち込む型", "候補", "見せる図",
             "頁", "頁番号", "範囲_紙pt", "状態", "答え", "対象", "対象の記録", "差し替える記録",
             "反映先", "頼った値", "質問の記録", "元の回答の問い", "元の問いの番号", "元の問い", "まとめる範囲",
             "単位", "受ける形", "決まり", "宛て", "符号", "後ろの問いの候補")
@@ -210,7 +212,8 @@ def _saved_record(reader, path, needed):
     fields = _field_ranges(path, pos)
     keys = {*DIMS, "種類", "符号", "元の部材", "部材", "符号の札", "階識別子", "床の階", "頁番号",
             "bbox_紙pt", "通り芯の区間", "通り", "図", "棟", "柱の階", "断面の記録", "断面", "断面_mm", "平面寸法_mm",
-            "線の照合済み", "同定した線の対", "決めた道",
+            "線の照合済み", "同定した線の対", "決めた道", "対象外", "支えの候補外", "探索結果", "両端の接続",
+            "棚の記録", "行き先の内訳", "保留の理由", "元の記録",
             "理由", "先に確かめる問い", "線の対", "候補の札", "行き先", "行き先の候補",
             "部材の種類", "部材の番号", "断面の候補", "輪郭候補_mm", "積算入力の根拠", "拾い方", "長さの出どころ",
             "型枠の扱い", "底面の扱い", "小口の扱い", "柱を通す",
@@ -320,6 +323,21 @@ def _crop(q):
     page = _page(q.get("頁番号")) or _page(q.get("頁"))
     bounds = _box(q.get("範囲_紙pt"))
     marks, seen = [], set()
+    # 通り芯候補の幅か高さがゼロのときは、表示の印だけ線の両側に1点ずつ広げる。
+    grid = q.get("手") == "2-1" and q.get("候補") == ["使う（名前を入力する）", "使わない"]
+
+    def mark_box(box):
+        if grid:
+            x, y, u, v = box
+            if x == u and y < v:
+                return [max(0, x - 1), y, u + 1, v]
+            if y == v and x < u:
+                return [x, max(0, y - 1), u, v + 1]
+        return box
+
+    if grid and bounds:
+        marks.append(mark_box(bounds))
+        seen.add(tuple(bounds))
     for image in images:
         if not isinstance(image, dict):
             continue
@@ -332,7 +350,7 @@ def _crop(q):
         for mark in [*(image.get("印") or []), image.get("bbox_紙pt"), paper.get("bbox_pt")]:
             if _box(mark) and tuple(mark) not in seen:
                 seen.add(tuple(mark))
-                marks.append(mark)
+                marks.append(mark_box(mark))
     # 表示範囲だけを紙面座標で広げる。原図を測った位置は「印」にそのまま残す。
     if marks:
         x, y = min(b[0] for b in marks), min(b[1] for b in marks)
@@ -550,7 +568,8 @@ def _record(row):
     span_tags = _refs(v.get("符号の札"))
     if v.get("同定した線の対") and v.get("決めた道") == "符号の札":
         span_tags.extend(n for n in _refs(v.get("候補の札")) if n in refs)
-    return dict(shape=shape or row.get("_形の記録あり", False), tag=v.get("符号の札"), id=row["番号"], symbol=v.get("符号"), kind=kind, floor=v.get("階識別子") or v.get("床の階"),
+    return dict(excluded=reading_diagnosis.excluded(row), shape_issues=reading_diagnosis.shape_issues(row, v),
+                shape=shape or row.get("_形の記録あり", False), tag=v.get("符号の札"), id=row["番号"], symbol=v.get("符号"), kind=kind, floor=v.get("階識別子") or v.get("床の階"),
                 loc=_place({**row, "値": v}), grid=_grid_place(v.get("通り芯の区間") or v.get("通り")),
                 target=row.get("対象"), scope=(v.get("棟"), v.get("図"), v.get("床の階"), v.get("柱の階")),
                 section=v.get("断面の記録"), span_tags=span_tags,
@@ -666,6 +685,21 @@ class Members:
         self.parents = {}
         self.heights = defaultdict(list)
         self.quantities = {}
+        self.ai_counts = defaultdict(Counter)
+        self.ai_checks = defaultdict(dict)
+        self.member_issues = Counter()
+        self.pending_fields = {}
+        self.waiting_supports = {}
+        self.coverage = reading_diagnosis.Coverage(_place)
+
+    def add_receipt(self, stage, receipt):
+        status = reading_diagnosis.classify(receipt)
+        self.ai_counts[stage][status] += 1
+        if status not in reading_diagnosis.GUIDANCE or (receipt.get("指示文") or {}).get("型") == "Q12":
+            return
+        for link in receipt.get("採用した段の記録") or ():
+            if link.get("番号") and link.get("状態") != "確定" and not link.get("支えの候補外"):
+                self.ai_checks[link["番号"]][status] = None
 
     def add(self, stage, field, raw):
         if raw.get("差し替え先") or (raw.get("仮置き") or {}).get("行き先") in ("参考として残した", "関係しない"):
@@ -674,6 +708,11 @@ class Members:
             return
         if stage == "S4" and field != "符号" and raw.get("対象") != "梁のスパン":
             return
+        if stage in ("S6", "S7"):
+            for key in ("厚さ", "積算の種類"):
+                inquiry = raw["値"].get(key + "の問い")
+                if isinstance(inquiry, str) and inquiry:
+                    self.pending_fields[inquiry] = key + "の回答待ち"
         r = _record(raw)
         number = r["id"]
         self.data[number] = r
@@ -702,6 +741,8 @@ class Members:
             member = v["部材の記録"]
             if member in self.quantities:
                 raise ValueError("同じ部材に複数の現行数量があります")
+            r["issue_stages"] = reading_diagnosis.issue_stages(raw, self.pending_fields)
+            self.member_issues.update(r["issue_stages"].keys())
             self.quantities[member] = r, {k: _formula(v, u) for k, u in (("面積", "㎡"), ("体積", "m³"))}
 
     def adopt(self, raw):
@@ -763,6 +804,14 @@ class Members:
         for n, span in spans.items():
             for tag in span["span_tags"]:
                 spans_by_mark[tag].add(n)
+        # 同一符号の別の札を消さない。対応するスパンの番号と、交点に一意に入った札だけを見る。
+        represented = set(crossings)
+        for n, field in self.shapes.items():
+            if field == "梁":
+                beam = self.data[n]
+                for ref in _refs(beam["origin"]) + beam["refs"][:1]:
+                    if ref in spans:
+                        represented.update(spans[ref]["span_tags"])
         covered = set()
         fit = _paper_fit(self.data.values())
         for member in [*self.quantities, *reversed(self.shapes), *self.marks]:
@@ -832,6 +881,9 @@ class Members:
             handling = []
             for r in [*reversed(history), *(self.data[n] for n in dict.fromkeys(extra) if n in self.data)]:
                 linked[r["id"]].add(number)
+                if state != "確定" and r["state"] != "確定":
+                    for status in self.ai_checks.get(r["id"], ()):
+                        reasons.append(f"読取時の記録（{status}）{reading_diagnosis.GUIDANCE[status]}")
                 for qid in r["questions"]:
                     asking[qid].add(number)
                 readings.extend(r["reads"].values())
@@ -842,6 +894,15 @@ class Members:
                     else:
                         reasons.append(f"{treatment['項目']}は「{treatment['採った扱い']}」。既定かどうかの記録がない")
             if quantity:
+                # 形の表示区分は維持し、数量の記録で実際に採用した帳票上の種類だけを併記する。
+                report_kind = quantity["kind"]
+                if (state != "不明" and category in KINDS and report_kind != category and any(formula.values())):
+                    from .s11_reports import KNOWN_TYPES
+
+                    if report_kind in KNOWN_TYPES:
+                        handling.append({"項目": "帳票の区分", "採った扱い": report_kind, "既定": False})
+                if state != "確定":
+                    reasons.extend(reading_diagnosis.MEMBER_GUIDANCE[k] for k in quantity["issue_stages"])
                 for name, item in formula.items():
                     if item and name == "面積" and state in areas:
                         areas[state] += Decimal(str(item["値"]))
@@ -856,6 +917,15 @@ class Members:
             if quantity and state == "仮":
                 _provisional(row, history, quantity, self.data, fit)
                 row["決まらない理由"] = list(dict.fromkeys(row["決まらない理由"]))
+            waiting = self.waiting_supports.get(member)
+            if waiting and member in self.marks:
+                linked[waiting["id"]].add(number)
+                for qid in waiting["questions"]:
+                    asking[qid].add(number)
+            row["読取診断"] = reading_diagnosis.diagnose(
+                history, quantity, [self.data[n] for n in extra if n in self.data and self.data[n]["stage"] == "S7"],
+                mark_only=member in self.marks and not quantity,
+                represented=member in represented, waiting=bool(waiting))
             rows.append(row)
             origin_counts[(quantity or history[0])["stage"]] += 1
         return rows, linked, asking, discarded, origin_counts, {k: float(v) for k, v in areas.items()}
@@ -1171,6 +1241,7 @@ class Questions:
         # 行に直結する問いが待ちのときは、一覧に出る先祖まで番号をたどって案内する。
         self.db.execute("CREATE TEMP TABLE visible(id TEXT PRIMARY KEY, body TEXT, required INTEGER DEFAULT 0)")
         ready_ids, waits = {}, {}
+        self.shown = {}
         row_questions = defaultdict(set)
 
         self.db.execute("ALTER TABLE visible ADD COLUMN items INTEGER DEFAULT 1")
@@ -1179,6 +1250,7 @@ class Questions:
         for column in ("area REAL DEFAULT 0", "blocked INTEGER DEFAULT 0", "later INTEGER DEFAULT 0"):
             self.db.execute(f"ALTER TABLE visible ADD COLUMN {column}")
         ids_of = defaultdict(list)
+        split_roots = {}
 
         def keep(item, row_ids, ids, items=1):
             number = item["番号"]
@@ -1250,6 +1322,9 @@ class Questions:
                 keep(root, rows_for_group, family, len(units))
             else:
                 for item in visible:
+                    if len(units) > 1:
+                        # 同じ親でも、上流待ちなどのため共通回答にできない。非表示の子も含む数を残す。
+                        split_roots[item["番号"]] = (number, len(units))
                     keep(item, affected(item), (item["番号"],))
                 if not is_item and not visible:
                     waits[number] = set().union(*(waits.get(item["番号"], ()) for item in units))
@@ -1281,8 +1356,7 @@ class Questions:
                 for rid in row_ids:
                     by_number[rid]["決まらない理由"].append(f"先に答える問い {qid} の記録が見つからない")
 
-        affected_rows = defaultdict(list)
-        for rid, initial in row_questions.items():
+        def available_questions(initial):
             pending = list(initial)
             seen, available = set(), set()
             while pending:
@@ -1294,7 +1368,12 @@ class Questions:
                     available.add(ready_ids[ident])
                 else:
                     pending.extend(waits.get(ident, ()))
-            by_number[rid]["先に答える問い"] = sorted(available)
+            return sorted(available)
+
+        affected_rows = defaultdict(list)
+        for rid, initial in row_questions.items():
+            available = available_questions(initial)
+            by_number[rid]["先に答える問い"] = available
             for ident in available:
                 affected_rows[ident].append(rid)
         self.db.executemany("UPDATE visible SET required=1 WHERE id=?", ((i,) for i in affected_rows))
@@ -1322,17 +1401,34 @@ class Questions:
             if required or counts["listed"][key] < MAX_PER_QUESTION_TEXT:
                 counts["listed"][key] += 1
                 counts["shown"] += 1
-                counts["shown_items"] += items + sum(hidden.get(n, 0) for n in members.get(number, ()))
+                represented = items + sum(hidden.get(n, 0) for n in members.get(number, ()))
+                counts["shown_items"] += represented
                 counts["first"] += bool(required)
                 extra = {"答えると決まる行": sorted(affected_rows.get(number, ())),
                          "数量に効く": {"確定を止めている行": blocked, "仮の面積_㎡": area,
                                       "後に回した問い": after, "先に答える": bool(required)}}
+                if represented > 1:
+                    # 共通回答の元の問いは一覧に出ない。回答を保存した時にも個別の件数を引けるようにする。
+                    extra["受け持つ問いの件数"] = represented
+                split = Counter(split_roots[n] for n in (number, *members.get(number, ())) if n in split_roots)
+                if split:
+                    extra["分けた問いの内訳"] = [
+                        {"親": parent, "全体": total, "この回答で受け持つ数": count}
+                        for (parent, total), count in split.items()]
                 if members.get(number):
                     # 代表への答えは、束の全部の問いの番号へ配る（spread_bundled_answers）。
                     extra.update(束ねた問い=members[number], 束ねた理由=rule)
+                for ident in (number, *ids_of[number], *members.get(number, ())):
+                    self.shown[ident] = number
                 yield item | extra
             else:
                 counts["capped"] += items + sum(hidden.get(n, 0) for n in members.get(number, ()))
+
+        # 表示上限で本文を省いた問いも未回答。待ちの問いには一覧にある上流の回答先だけを結ぶ。
+        for ident in ready_ids:
+            self.shown.setdefault(ident, None)
+        for ident in waits:
+            self.shown[ident] = next((qid for qid in available_questions([ident]) if self.shown.get(qid)), None)
 
     def _bundle(self, ready_ids, ids_of, row_questions, counts):
         """同じ答えで済む問いを、最初に記録された一件に束ねる。外した問いは番号と理由を残す。"""
@@ -1411,26 +1507,37 @@ def _load(source, members, questions, graph):
     if missing:
         raise ValueError("段の記録本体が不足しています（" + "、".join(missing) + "）。測定表から行と問いを復元できません")
     progress, fingerprints = [], set()
-    parts = {"S3": {"records"}, "S4": {"符号", "スパン", "形の観測用スパン"}, "S5": MEMBERS, "S6": MEMBERS,
+    parts = {"S1": {"pages"}, "S3": {"records"}, "S4": {"符号", "スパン", "形の観測用スパン"}, "S5": MEMBERS, "S6": MEMBERS,
              "S7": HEIGHTS, "S10": {"値の記録", "除いた記録"}, "S11": {"数量"}}
     for stage in STAGES:
         path = source / f"{stage}.json"
         metric = fingerprint = None
-        for key, value in stage_fields(path, {"questions", "答えで閉じた問い", "records"} | parts.get(stage, set()),
-                                       {"通しの測定", "原本の指紋"},
+        scalars = {"通しの測定", "原本の指紋"}
+        if stage in ("S0", "S1", "S8", "S9"):
+            scalars.add("gate")
+        for key, value in stage_fields(path, {"questions", "答えで閉じた問い", "records", "質問の記録"} | parts.get(stage, set()),
+                                       scalars,
                                        {"人の答え"} if stage in ("S10", "S11") else set()):
-            if key == "通しの測定":
+            if key == "質問の記録":
+                members.add_receipt(stage, value)
+            elif key == "gate":
+                members.coverage.gate(stage, value)
+            elif key == "pages":
+                members.coverage.page(value)
+            elif key == "通しの測定":
                 metric = value
             elif key == "原本の指紋":
                 fingerprint = value
             elif key == "値の記録":
                 members.adopt(value)
+                members.coverage.record(value.get("段"), value)
                 graph.add(value)
             elif key == "除いた記録":
                 if isinstance(value, str):
                     graph.parents.pop(value, None)
                     graph.pending.pop(value, None)
                     graph.stages.pop(value, None)
+                    members.coverage.ignored.add(value)
                     members.shapes.pop(value, None)
                     members.marks.pop(value, None)
                     members.data.pop(value, None)
@@ -1439,10 +1546,19 @@ def _load(source, members, questions, graph):
                 questions.db.execute("INSERT OR REPLACE INTO answer VALUES(?,?)", (number, _json(accepted)))
             elif key == "questions":
                 questions.add(stage, value)
+                if (stage == "S1" and value.get("種類") == "頁の役目"
+                        and type(value.get("頁")) is int and value["頁"] > 0):
+                    members.coverage.role_questions[value["頁"]].append(value["番号"])
             elif key == "答えで閉じた問い":
                 questions.db.execute("INSERT OR IGNORE INTO closed VALUES(?)", (value,))
             else:
                 graph.add(value)
+                if key == "records":
+                    members.coverage.record(stage, value)
+                if stage == "S5" and value.get("対象") == "支え符号の交点待ち" and not reading_diagnosis.excluded(value):
+                    for ref in _refs(value.get("頼った値")):
+                        if ref in members.marks:
+                            members.waiting_supports[ref] = _record(value)
                 if (key in parts.get(stage, ()) or key == "records" and
                         ((stage, value.get("対象")) in (("S4", "梁のスパン"), ("S5", "交点の支え")))):
                     members.add(stage, key, value)
@@ -1512,7 +1628,13 @@ def make_view(source: Path, destination: Path, revision: str):
                     spool.write(_json(q).encode())
                     question_counts[q["段"]] += 1
                     total += 1
-        counts = {"区分ごとの行": dict(Counter(r["区分"] for r in rows)),
+        unlisted = members.coverage.project(rows, linked, graph, questions.shown)
+        counts = {"AI判定の内訳": dict(members.ai_counts),
+                  "行のない読取診断": unlisted,
+                  "読取診断の件数": dict(Counter(d["項目"] for r in rows for d in r["読取診断"])),
+                  "読取診断のある行": sum(bool(r["読取診断"]) for r in rows),
+                  "部材ごとの未確認項目の件数": dict(members.member_issues),
+                  "区分ごとの行": dict(Counter(r["区分"] for r in rows)),
                   "状態ごとの行": {state: 0 for state in STATES} | dict(Counter(r["状態"] for r in rows)),
                   "面積": areas, "開いている問い": stats["open"],
                   "束ねる前の開いている問い": stats["before"],

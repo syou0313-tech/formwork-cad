@@ -51,6 +51,13 @@ def enabled(project_id: UUID) -> bool:
                 and settings.READING_V2_PILOT_PROJECT == project_id)
 
 
+def saved_enabled(project_id: UUID) -> bool:
+    return bool(settings.DEBUG and settings.MIGRATION_ENV == "development"
+                and settings.READING_V2_PILOT_PROJECT == project_id
+                and Path(settings.READING_V2_SAVED_RUN).is_absolute()
+                and Path(settings.READING_V2_SAVED_WORK).is_absolute())
+
+
 def calculation_job_name(read_id: UUID, revision: int) -> str:
     return f"{CALC_TASK_PREFIX}{uuid5(read_id, str(revision))}"
 

@@ -15,12 +15,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sample from '@/features/reading-v2/表示用のまとめ-見本.json';
 
 const mocks = vi.hoisted(() => ({
-    get: vi.fn(), getSummary: vi.fn(), getRerun: vi.fn(), pilotState: vi.fn(),
+    get: vi.fn(), getConnection: vi.fn(), getSummary: vi.fn(), getRerun: vi.fn(), pilotState: vi.fn(),
     readiness: vi.fn(), update: vi.fn(), project: vi.fn(), calculation: vi.fn(),
     coverage: vi.fn(), saveCoverage: vi.fn(), scope: vi.fn(), approve: vi.fn(),
 }));
 vi.mock('@/features/reading-v2/readingV2ViewApi', () => ({ readingV2ViewApi: {
-    getSummary: mocks.getSummary, getRerun: mocks.getRerun,
+    getConnection: mocks.getConnection, getSummary: mocks.getSummary, getRerun: mocks.getRerun,
 } }));
 vi.mock('@/services/api', () => ({
     questionListApi: { get: mocks.get }, readingV2Api: { state: mocks.pilotState },
@@ -87,6 +87,59 @@ function openList(readingV2Pilot = false) {
         importWizardOpen: false, importWizardDrawingId: null, watchTargetKey: null, currentFloorId: 'f1', selectedMemberIds: [],
     } as never);
 }
+
+describe('保存した読取結果との接続', () => {
+    function openSaved(startsWithPilot = false) {
+        openList(true);
+        const currentProject = useProjectStore.getState().currentProject!;
+        useProjectStore.setState({ currentProject: { ...currentProject, reading_v2_saved: true }, questionListStartsWithPilot: startsWithPilot });
+    }
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+        mocks.get.mockResolvedValue(list([]));
+        mocks.getRerun.mockResolvedValue({ 状態: '未実行' });
+        mocks.pilotState.mockResolvedValue({ pilot: null });
+    });
+    afterEach(() => {
+        act(() => useProjectStore.setState({ questionListOpen: false, questionListStartsWithPilot: false, importWizardOpen: false }));
+    });
+
+    it('未接続では古いまとめを要求せず図面取込へ戻れる', async () => {
+        openSaved();
+        mocks.getConnection.mockResolvedValue({ status: 'idle', drawing_id: null, message: '' });
+        render(<QuestionListDialog />);
+        fireEvent.click(await screen.findByRole('button', { name: '図面取込を開く' }));
+        expect(useProjectStore.getState()).toMatchObject({ questionListOpen: false, importWizardOpen: true });
+        expect(mocks.getSummary).not.toHaveBeenCalled();
+        expect(mocks.pilotState).not.toHaveBeenCalled();
+    });
+
+    it('接続した図面との一致を確かめ、別の図面の結果や帳票を表示しない', async () => {
+        openSaved();
+        mocks.getConnection.mockResolvedValue({ status: 'completed', drawing_id: 'd1', message: '' });
+        mocks.getSummary.mockResolvedValueOnce({ ...sample, 行: [], 原図: { 図面の番号: 'd2', ファイル名: '別紙.pdf' } })
+            .mockResolvedValueOnce({ ...sample, 行: [], 原図: { 図面の番号: 'd1', ファイル名: '照合済み.pdf' },
+                社内帳票: { 取得可能: true, 理由: '社内確認用です。' } });
+        render(<QuestionListDialog />);
+        expect(await screen.findByRole('alert')).toHaveTextContent('接続した図面と読取結果を照合できませんでした');
+        expect(screen.queryByText('別紙.pdf')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Excelを取得' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: '状態を読み直す' }));
+        expect(await screen.findByText('照合済み.pdf')).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Excelを取得' })).toBeEnabled();
+        expect(screen.getByText('社内確認用です。')).toBeVisible();
+    });
+
+    it('両方が有効でも柱の取込からは柱一本の確認へ進む', async () => {
+        openSaved(true);
+        render(<QuestionListDialog />);
+        expect(await screen.findByRole('heading', { name: '新しい読み取り（開発用）' })).toBeVisible();
+        expect(mocks.pilotState).toHaveBeenCalledWith('p1');
+        expect(mocks.getConnection).not.toHaveBeenCalled();
+    });
+});
 
 describe('質問の一覧の画面', () => {
     beforeEach(() => { vi.resetAllMocks(); });

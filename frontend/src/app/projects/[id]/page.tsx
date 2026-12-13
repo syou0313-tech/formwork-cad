@@ -229,7 +229,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     {projectReady && (
                         <button type="button" onClick={openQuestionList}
                             className="shrink-0 rounded border border-sky-600 px-3 py-1.5 text-sm text-sky-100 hover:bg-sky-900">
-                            {currentProject.reading_v2_pilot ? '開発用の確認事項' : '質問の一覧'}
+                            {currentProject.reading_v2_pilot || currentProject.reading_v2_saved ? '開発用の確認事項' : '質問の一覧'}
                         </button>
                     )}
                     <button onClick={onCalculateClick} disabled={calculationDisabled}

@@ -124,3 +124,43 @@ def test_row_without_provisional_quantity_is_unchanged(tmp_path):
     assert row["状態"] == "確定"
     assert all(h["項目"] not in ("未確認", "梁の端の面", "梁の長さ") for h in row["拾い方"])
     assert "／体積 " in row["数式"]["面積"]["式"] and row["数式"]["体積"]["式"] == row["数式"]["面積"]["式"]
+
+
+def test_report_type_comes_only_from_adopted_quantities_and_preserves_shape_category(tmp_path):
+    saved = stages()
+    saved[6].update(支え=[], 梁=[])
+    saved[11]["数量"] = []
+
+    def add(symbol, *, shape="基礎の上の台", kind="基礎柱", state="仮", area=0.55, volume=0.075):
+        member = record(f"S6-{symbol}", "部材の形", {
+            "符号": symbol, "種類": shape, "階識別子": "基礎", "積算の種類": "独立基礎",
+        })
+        saved[6]["梁" if shape == "大梁" else "支え"].append(member)
+        saved[6]["records"].append(member)
+        quantity = record(f"S11-{symbol}", "部材の積算数量", {
+            "部材の記録": member["番号"], "符号": symbol, "種類": kind, "階識別子": "基礎",
+            "㎡": area, "m³": volume, "計算の根拠": ["側面 2.2×0.25 = 0.55㎡", "体積 0.3×0.25 = 0.075m³"],
+        }, state=state, source="検算", refs=[member["番号"]])
+        saved[11]["数量"].append(quantity)
+        saved[11]["records"].append(quantity)
+
+    add("A")
+    add("B", shape="大梁", kind="基礎梁", state="確定")
+    add("C", area=None)
+    add("D", kind=None)
+    add("E", state="不明")
+    add("F", area=None, volume=None)
+    add("G", shape="大梁", kind="大梁")
+    add("H", kind="種類が未確認")
+    add("I", shape="未確認")
+    proc, view = run_view(tmp_path, saved)
+    assert proc.returncode == 0, proc.stderr
+    rows = {row["符号"]: row for row in view["行"]}
+    assert set(rows) == set("ABCDEFGHI")
+    assert rows["A"]["区分"] == "柱の台" and rows["A"]["状態"] == "仮"
+    assert rows["A"]["数式"]["面積"]["値"] == 0.55
+    assert rows["B"]["区分"] == "大梁" and rows["B"]["状態"] == "確定"
+    assert rows["C"]["数式"]["体積"]["値"] == 0.075
+    shown = [(symbol, item["採った扱い"], item["既定"]) for symbol, row in rows.items()
+             for item in row["拾い方"] if item["項目"] == "帳票の区分"]
+    assert sorted(shown) == [("A", "基礎柱", False), ("B", "基礎梁", False), ("C", "基礎柱", False)]

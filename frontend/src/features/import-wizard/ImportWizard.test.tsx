@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
     floorsCreate: vi.fn(),
     batchStart: vi.fn(),
     projectUpdate: vi.fn(),
+    connectSaved: vi.fn(),
+    setQuestionListOpen: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
@@ -56,18 +58,22 @@ const storeState = {
         id: 'project-1',
         floors: [{ id: 'floor-1', name: '1F', members: [] }] as { id: string; name: string; members: never[] }[],
         settings: {} as Record<string, unknown>,
+        reading_v2_saved: false,
     },
     currentFloorId: 'floor-1',
     activeImportTask: null as ActiveImportTask | null,
     nextStep: null as unknown,
     fetchProject: mocks.fetchProject,
+    setQuestionListOpen: mocks.setQuestionListOpen,
 };
 
 vi.mock('@/store/useProjectStore', () => ({
-    useProjectStore: (selector?: (state: typeof storeState) => unknown) => (
+    useProjectStore: Object.assign((selector?: (state: typeof storeState) => unknown) => (
         selector ? selector(storeState) : storeState
-    ),
+    ), { getState: () => storeState }),
 }));
+vi.mock('@/hooks/useProjectEditRestriction', () => ({ useProjectEditRestriction: () => ({ restriction: null }) }));
+vi.mock('@/features/reading-v2/readingV2ViewApi', () => ({ readingV2ViewApi: { connect: mocks.connectSaved } }));
 vi.mock('@/services/importTaskWatcher', () => ({
     importTaskWatcher: { start: vi.fn() },
 }));
@@ -85,6 +91,7 @@ beforeEach(() => {
     storeState.activeImportTask = null;
     storeState.currentProject.floors = [{ id: 'floor-1', name: '1F', members: [] }];
     storeState.currentProject.settings = {};
+    storeState.currentProject.reading_v2_saved = false;
     mocks.projectUpdate.mockResolvedValue({ data: {} });
     mocks.drawingsList.mockResolvedValue({ drawings: [] });
     mocks.schedulesList.mockResolvedValue({ total: 0 });
@@ -108,6 +115,28 @@ describe('ImportWizardの初期ファイル取込', () => {
     const drop = (name: string) => fireEvent.drop(screen.getByText('＋ 選択またはドロップ').parentElement!, {
         dataTransfer: { files: [new File(['%PDF'], name, { type: 'application/pdf' })] } });
     const uploaded = { id: 'drawing-9', filename: 'plan.pdf', page_count: 1, size_bytes: 2048, message: '保管しました' };
+
+    it('選んだ登録済みのPDFだけを保存読取に接続して確認事項を開く', async () => {
+        storeState.currentProject.reading_v2_saved = true;
+        mocks.drawingsList.mockResolvedValue({ drawings: [
+            { ...uploaded, page_count: 12, mime: 'application/pdf' },
+            { ...uploaded, id: 'drawing-image', filename: 'photo.png', mime: 'image/png' },
+        ] });
+        mocks.connectSaved.mockResolvedValue({ status: 'pending', drawing_id: uploaded.id, message: '' });
+        render(<ImportWizard onClose={mocks.onClose} />);
+
+        const connect = await screen.findByRole('button', { name: '保存した読取結果を開く' });
+        fireEvent.click(await screen.findByRole('button', { name: /photo\.png/ }));
+        expect(connect).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: /plan\.pdf/ }));
+        expect(connect).toBeEnabled();
+        fireEvent.click(connect);
+        await waitFor(() => expect(mocks.setQuestionListOpen).toHaveBeenCalledWith(true, null));
+        expect(mocks.connectSaved).toHaveBeenCalledExactlyOnceWith('project-1', uploaded.id);
+        expect(mocks.onClose).toHaveBeenCalledOnce();
+        expect(mocks.classifyPages).not.toHaveBeenCalled();
+        expect(mocks.batchStart).not.toHaveBeenCalled();
+    });
 
     it.each(['FLOOR_PLAN', 'SCHEDULE'])('JWWの範囲を原図に結び、全図の判定をせずに %s を送る', async role => {
         const region = { x1: 0, y1: 0, x2: 10, y2: 5 };

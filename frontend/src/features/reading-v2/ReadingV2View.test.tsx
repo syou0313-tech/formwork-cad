@@ -1,8 +1,9 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadingV2View } from './ReadingV2View';
+import type { Summary } from './readingV2ViewApi';
 import sample from './表示用のまとめ-見本.json';
 
 const api = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
     saveAnswer: vi.fn(),
     getRerun: vi.fn(),
     startRerun: vi.fn(),
+    downloadReport: vi.fn(),
 }));
 vi.mock('./readingV2ViewApi', () => ({ readingV2ViewApi: api }));
 
@@ -77,6 +79,21 @@ describe('表示用のまとめから数量の根拠と問いを確かめる', (
         const values = screen.getByRole('region', { name: '読んだ値' });
         expect(values).toHaveTextContent('同じ符号の断面が台帳にない');
         expect(values).not.toHaveTextContent(/0\s*mm/);
+    });
+
+    it('柱の台の拾い方に帳票の区分を示し、ほかの拾い方の注釈を保持する', async () => {
+        const row = { ...sample.行[0], 区分: '柱の台', 拾い方: [
+            { 項目: '帳票の区分', 採った扱い: '基礎柱', 既定: false },
+            { 項目: '型枠の面', 採った扱い: '両側面', 既定: false },
+        ] };
+        api.getSummary.mockResolvedValue({ ...sample, 行: [row] });
+        render(<ReadingV2View projectId={projectId} />);
+
+        expect(await screen.findByRole('row', { name: /柱の台/ })).toBeVisible();
+        const section = screen.getByRole('region', { name: '拾い方' });
+        expect(within(section).getByText('帳票の区分')).toBeVisible();
+        expect(within(section).getByText('基礎柱', { exact: true })).toBeVisible();
+        expect(within(section).getByText('両側面（個別指定）')).toBeVisible();
     });
 
     it('各行の値について図面の文字・人・AI・仮の値の出どころを保持する', async () => {
@@ -295,4 +312,42 @@ it('集計欄のないまとめは一覧から数え、5件の束を開き、別
     expect(within(list.children[0] as HTMLElement).getByRole('button', { name: /5 番目/ })).toBeVisible();
     expect(within(list.children[1] as HTMLElement).getByRole('button')).toHaveTextContent('見本の長さ');
     expect(screen.queryByText(/^今答えられる/)).toBeNull();
+});
+
+it('保存した読取は回答・流し直し・更新待ちの間に旧版の帳票を渡さない', async () => {
+    const ready = { ...sample, 原図: { 図面の番号: 'd1', ファイル名: '見本.pdf' },
+        社内帳票: { 取得可能: true, 理由: '社内確認用です。' } };
+    const answered = { ...ready, 版: revision + 1, 社内帳票: { 取得可能: false, 理由: '流し直すと帳票を取得できます。' },
+        問い: [{ ...question, 状態: '回答済み', 答え: '回答を保存' }] };
+    let finish: (summary: Summary) => void = () => {};
+    api.saveAnswer.mockResolvedValue(answered);
+    api.startRerun.mockResolvedValue({ 状態: '済' });
+    api.getSummary.mockReturnValueOnce(new Promise<Summary>(resolve => { finish = resolve; }));
+    api.downloadReport.mockResolvedValue(new Blob(['帳票の見本'], { type: 'application/pdf' }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+        render(<ReadingV2View projectId={projectId} initialSummary={ready} savedDrawingId="d1" />);
+        const pdf = screen.getByRole('button', { name: 'PDFを取得' });
+        await userEvent.click(pdf);
+        expect(api.downloadReport).toHaveBeenLastCalledWith(projectId, 'pdf', { fingerprint, revision }, expect.any(AbortSignal));
+
+        await selectRow('F9');
+        await userEvent.click(screen.getByRole('button', { name: /^先に答える問い/ }));
+        await userEvent.click(screen.getByRole('button', { name: /どれでもない/ }));
+        await userEvent.type(screen.getByRole('textbox'), '幅 600 mm、せい 900 mm');
+        await userEvent.click(screen.getByRole('button', { name: '回答を保存' }));
+        expect(await screen.findByText('流し直すと帳票を取得できます。')).toBeVisible();
+        expect(pdf).toBeDisabled();
+
+        await userEvent.click(screen.getByRole('button', { name: '答えで流し直す' }));
+        expect(api.startRerun).toHaveBeenCalledWith(projectId, { fingerprint, revision: revision + 1 });
+        expect(pdf).toBeDisabled();
+        expect(api.downloadReport).toHaveBeenCalledTimes(1);
+
+        await act(async () => finish({ ...ready, 版: revision + 2 }));
+        expect(pdf).toBeEnabled();
+        await userEvent.click(pdf);
+        expect(api.downloadReport).toHaveBeenLastCalledWith(projectId, 'pdf', { fingerprint, revision: revision + 2 }, expect.any(AbortSignal));
+        expect(click).toHaveBeenCalledTimes(2);
+    } finally { click.mockRestore(); }
 });

@@ -6,6 +6,7 @@ from base64 import b64decode
 from copy import deepcopy
 from decimal import Decimal
 from io import BytesIO
+from itertools import groupby
 from xml.sax.saxutils import escape
 
 from openpyxl import load_workbook
@@ -35,6 +36,10 @@ AMOUNT_COLUMNS = dict(zip(UNITS, DETAIL_COLUMNS[-2:]))
 PDF_LABELS = ("名称", "型", "階", "面積 (m²)", "体積 (m³)")
 PDF_TABLE_ROWS = 256
 PDF_REFERENCE_LINES = 24
+PDF_GROUP_MIN = 10
+PDF_PROVISIONAL_MIN = 1000
+PDF_LONG_FIELD = 8192
+EXCEL_TEXT_LIMIT = 32767
 KNOWN_TYPES = (
     "独立基礎",
     "布基礎",
@@ -239,6 +244,65 @@ def _appendices(model):
         )
 
 
+def write_appendix(sheet, columns, rows):
+    """Excel のセル上限で末尾が消える前に、原文を連番の別シートに分ける。"""
+    sheet.append(columns)
+    extra = None
+    next_row = 2
+    for index, row in enumerate(rows, 2):
+        values = list(row)
+        for col, value in enumerate(row):
+            if not isinstance(value, str) or len(value) <= EXCEL_TEXT_LIMIT:
+                continue
+            if extra is None:
+                extra = sheet.parent.create_sheet(f"{sheet.title}の長文")
+                extra.append(["元の行", "元の列", "順番", "原文（順番に連結）"])
+                extra.column_dimensions["B"].width = 25
+                extra.column_dimensions["D"].width = 100
+                extra.print_title_rows = "1:1"
+                extra.oddHeader.center.text = sheet.oddHeader.center.text
+            first = next_row
+            for part, offset in enumerate(range(0, len(value), EXCEL_TEXT_LIMIT), 1):
+                extra.append([index, columns[col], part, value[offset:offset + EXCEL_TEXT_LIMIT]])
+                extra.cell(next_row, 4).data_type = "s"
+                next_row += 1
+            values[col] = f"全文は「{extra.title}」{first}～{next_row - 1}行"
+        sheet.append(values)
+        for col in range(1, len(values) + 1):
+            cell = sheet.cell(index, col)
+            if cell.data_type == "f":
+                cell.data_type = "s"
+
+
+def print_ranges(rows, key):
+    """同じ内容が連続する場合だけまとめ、Excel の元の行範囲をそのまま引けるようにする。"""
+    for kind, indices in groupby(range(len(rows)), key):
+        start = next(indices)
+        stop = start + 1 + sum(1 for _ in indices)
+        if kind is not None and stop - start >= PDF_GROUP_MIN:
+            yield start, stop
+        else:
+            for i in range(start, stop):
+                yield i, i + 1
+
+
+def _provisional_summary(rows, records):
+    def key(i):
+        _, target, page, reason, _ = rows[i]
+        if (len(rows) >= PDF_PROVISIONAL_MIN and target
+                and page not in (None, "", "不明") and reason):
+            return target, page, records[i]["根拠の位置"].get("図番"), reason
+
+    for start, stop in print_ranges(rows, key):
+        number, target, page, reason, refs = rows[start]
+        if stop - start > 1:
+            number = f"仮 {stop - start} 件"
+            refs = f"番号・根拠はExcel「仮」{start + 2}〜{stop + 1}行"
+        elif len(refs) > PDF_LONG_FIELD:
+            refs = f"根拠 {len(records[start]['頼った値'])} 件はExcel「仮」{start + 2}行"
+        yield [number, target, page, reason, refs]
+
+
 def _excel(model):
     cols = (*DETAIL_COLUMNS, *(("状態", "図番") if "仮" in model else ()))
     details = [{key: row[key] for key in cols} for row in model["明細"]]
@@ -279,9 +343,12 @@ def _excel(model):
                 sheet.cell(index, column + 3, "仮")
     for title, columns, rows in _appendices(model):
         sheet = workbook.create_sheet(title)
-        sheet.append(columns)
-        for row in rows:
-            sheet.append(row)
+        if title == "仮":
+            write_appendix(sheet, columns, rows)
+        else:
+            sheet.append(columns)
+            for row in rows:
+                sheet.append(row)
         if title == "手拾い":
             for index, row in enumerate(model["手拾い"], 2):
                 if crop := _proof_image(row):
@@ -396,6 +463,9 @@ def _pdf(model):
     for title, columns, rows in _appendices(model):
         widths = [493 / len(columns)] * len(columns)
         if title == "仮":
+            if len(rows) >= PDF_PROVISIONAL_MIN:
+                title = f"仮 {len(rows)} 件（同じ対象・図番・理由の連続行を集約）"
+            rows = _provisional_summary(rows, model["仮"])
             rows = list(_pdf_provisional_rows(rows, widths[-1], cell_style.fontSize))
         if title == "手拾い":
             for proof, row in zip(model["手拾い"], rows):
