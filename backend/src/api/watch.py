@@ -151,14 +151,15 @@ async def put_watch_answers(
     await _project(db, project_id, org_id)
     # 同時の書込で片方の答えが消えないよう、行を取ってから読み直す（承認済みになっていないかも見直す）
     project = await _project_for_update(db, project_id)
-    current = {row["key"]: row for row in (await run_watches(db, project))["suspicions"]}
+    result = await run_watches(db, project)
+    current = {row["key"]: row for row in result["suspicions"]}
     before = dict((project.settings or {}).get(SETTING_ANSWERS) or {})
     saved = dict(before)
     now = datetime.now(timezone.utc).isoformat()
     for item in body.answers:
         if item.key.startswith(THRESHOLD_PREFIX):
             value, fingerprint = _threshold_entry(item), None
-        elif item.answer is None:
+        elif item.answer is None and (item.key not in current or item.fingerprint is None):
             value, fingerprint = None, None   # 外すだけ（今の疑いに無い答えも外せる）
         else:
             row = current.get(item.key)
@@ -167,21 +168,24 @@ async def put_watch_answers(
                     "code": CODE_CHANGED, "message": "この疑いは今の部材では出ていません。見落としの疑いを開き直してください"}})
             if item.answer is not None and item.fingerprint is None:
                 raise HTTPException(status_code=422, detail="答える時は、画面が見ていた疑いの指紋（fingerprint）を付けてください")
-            if item.fingerprint is not None and item.fingerprint != row["fingerprint"]:
+            expected = row.get("answer_fingerprint") or row["fingerprint"]
+            if item.fingerprint is not None and item.fingerprint != expected:
                 return JSONResponse(status_code=409, content={"error": {
                     "code": CODE_CHANGED, "message": "部材や図面が変わり、この疑いの中身が変わりました。開き直してから答えてください"}})
             values = {option["value"] for option in row["options"]}
             if item.answer is not None and item.answer not in values:
                 raise HTTPException(status_code=422, detail="答えは選択肢の中から選んでください")
-            value, fingerprint = item.answer, row["fingerprint"]
+            value, fingerprint = item.answer, expected
         if value is None:
             saved.pop(item.key, None)
         else:
             saved[item.key] = {"answer": value, "reason": item.reason.strip(), "by": str(current_user.id),
                                "at": now, "fingerprint": fingerprint}
     # 今の疑いに無い答え（部材を足して疑いが消えたなど）は片付ける。区切りの値の上書きは残す。消した答えも記録に残る
-    for key in [key for key in saved if not key.startswith(THRESHOLD_PREFIX) and key not in current]:
-        saved.pop(key)
+    # 検査に失敗して行が返らなかった時は、他の質問に答えてもその行の回答を失わない。
+    if not result.get("failed_watches"):
+        for key in [key for key in saved if not key.startswith(THRESHOLD_PREFIX) and key not in current]:
+            saved.pop(key)
     if len(saved) > MAX_SAVED_ANSWERS:
         raise HTTPException(status_code=422, detail="答えが多すぎます。不要な答えを外してから、やり直してください")
     changed = {key for key in set(before) | set(saved) if before.get(key) != saved.get(key)}
@@ -233,6 +237,7 @@ class WatchFixBody(BaseModel):
     key: str = Field(min_length=1, max_length=200)
     # 直す時に画面が持っていた疑いの指紋。今の指紋と違えば断る（部材が変わった後の古い画面で直さない）
     fingerprint: str = Field(min_length=1, max_length=64)
+    answer_fingerprint: str | None = Field(default=None, min_length=1, max_length=64)
     # 「その他の値」: 階の床からの天端（m）。値を入れて直せる疑い（fix.value）だけが受ける（床板の天端の質問・2026-11-13）
     value_m: float | None = Field(default=None, ge=-VALUE_LIMIT_M, le=VALUE_LIMIT_M, allow_inf_nan=False)
     # 部材を作る「直す」（床の候補・2026-11-13）: 作らない区画の鍵（区画を選べる質問だけ）と、厚さが読めない時の厚さ（m）
@@ -685,6 +690,13 @@ async def _create_section_walls_fix(db: AsyncSession, background_tasks: Backgrou
             raise _Changed(GONE_MESSAGE)
         if row["fingerprint"] != body.fingerprint:
             raise _Changed()
+        if body.answer_fingerprint is not None:
+            if body.answer_fingerprint != row.get("answer_fingerprint"):
+                raise _Changed()
+        elif row.get("state") == "stale":
+            raise _Changed()
+        if row.get("resolved"):
+            raise _Changed("この断面はすでに回答済みです。回答を見直してから壁を追加してください")
         if not (row.get("fix") or {}).get("walls"):
             raise HTTPException(status_code=422, detail="この疑いは腰壁・立上りの寸法を入れて直せません")
         floors = {str(f.id): f for f in (await db.execute(select(Floor).where(Floor.project_id == project_id))).scalars()}

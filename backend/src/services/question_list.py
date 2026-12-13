@@ -92,6 +92,8 @@ WATCH_STAGE: dict[str, tuple[int, str | None]] = {
     "column_stubs": (5, "column"),
     "footing_dims": (5, "foundation"),
     "plan_sections": (5, "wall"),
+    "section_reconciliation": (5, "wall"),
+    "ground_slab_contacts": (5, "foundation_beam"),
     "base_slab_candidates": (5, "slab"),
     "expected_walls": (5, "wall"),
     "wall_answer_asks": (5, "wall"),

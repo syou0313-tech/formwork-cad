@@ -78,7 +78,7 @@ def _digest(value: str | None) -> str | None:
 def drafts_from_watch(watch: dict | None) -> list[ConfirmationDraft]:
     """見張りの結果（run_watches）から、人に聞く疑い（handling ask・質問あり）だけを確かめにする。
 
-    指紋は疑いの鍵（見張りの種類と場所から作る・同じ所なら同じ値）、材料の指紋は疑いの fingerprint
+    指紋は疑いの鍵（見張りの種類と場所から作る・同じ所なら同じ値）、材料の指紋は回答用の指紋を優先
     （部材・図面が変わると変わる）。知らせるだけの疑い（notify）は確かめにしない（答えを求めない）。
     """
     drafts: list[ConfirmationDraft] = []
@@ -100,7 +100,8 @@ def drafts_from_watch(watch: dict | None) -> list[ConfirmationDraft]:
         drafts.append(ConfirmationDraft(
             kind="drawing_query" if kind_name in DRAWING_QUERY_WATCHES else "reading",
             source=f"{WATCH_SOURCE_PREFIX}{kind_name}"[:64], fingerprint=key, target_key=key,
-            question=item["question"].strip(), basis_digest=_digest(item.get("fingerprint")), stage=stage,
+            question=item["question"].strip(),
+            basis_digest=_digest(item.get("answer_fingerprint") or item.get("fingerprint")), stage=stage,
             options=options, evidence=evidence,
         ))
     return drafts

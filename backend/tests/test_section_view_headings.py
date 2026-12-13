@@ -113,6 +113,9 @@ def test_reread_older_relevant_records_once_without_invalidating_the_old_views(m
     assert not w.section_views_stale(current)
     old = {k: v for k, v in current.items() if k != "section_heading_reader"}
     assert w.section_views_stale(old)
+    plans = [{"page": 1, "role": "FLOOR_PLAN"}]
+    assert w.section_views_stale({**old, "pages": {}}, plans)
+    assert not w.section_views_stale(current, plans)
     assert w.section_views_stale({**old, "pages": {"1": {"title": "基礎伏図"}}})
     assert w.section_views_stale({**old, "pages": {}, "figures": {"1": {"rows": [["section", "1-1断面図", None]]}}})
     assert not w.section_views_stale({**old, "pages": {"1": {"title": "鉄筋表"}}})

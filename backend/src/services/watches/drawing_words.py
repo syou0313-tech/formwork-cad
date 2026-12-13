@@ -593,7 +593,7 @@ def elevation_stale(record: dict[str, Any]) -> bool:
     return record.get("elevation_reader") != READER_VERSION
 
 
-def section_views_stale(record: dict[str, Any]) -> bool:
+def section_views_stale(record: dict[str, Any], page_roles: list | None = None) -> bool:
     """記録が頁の中の断面の図の題を読む前の物か（2026-11-23 決定 16）。全部を読む仕事と読み直しの合図が、軸組図の読みの版と
     同じく読み直す（AI を使わない。読まないと、見張り「伏図の頁の断面の図」が前の版の記録として比べないまま残る）。
     寸法線の組を読む前の記録（2026-11-24・見張り「独立基礎の縦横と伏図の寸法線」）も同じく読み直す"""
@@ -604,6 +604,8 @@ def section_views_stale(record: dict[str, Any]) -> bool:
     # 旧記録の題や壁の材料は現在の原図に対応する限り有効。伏図・断面の手がかりのある図面だけを読み直す。
     from src.services.reading.figures import figure_rows
 
+    if any(isinstance(r, dict) and r.get("role") == "FLOOR_PLAN" for r in page_roles or []):
+        return True
     pages, figures = record.get("pages"), record.get("figures")
     if isinstance(pages, dict) and any(page.get("section_views") or page.get("plan_extras")
                                        or "伏図" in str(page.get("title") or "")
@@ -1106,8 +1108,9 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
     from src.db.models import BackgroundTask, Drawing, Project, TaskStatus
 
     pid = _project_uuid(project_id)
-    rows = [{"id": str(row.id), "content_sha256": row.content_sha256} for row in (await db.execute(
-        select(Drawing.id, Drawing.content_sha256).where(Drawing.project_id == pid))).all()]
+    rows = [{"id": str(row.id), "content_sha256": row.content_sha256, "page_roles": row.page_roles}
+            for row in (await db.execute(
+                select(Drawing.id, Drawing.content_sha256, Drawing.page_roles).where(Drawing.project_id == pid))).all()]
     if not rows:
         return False
     settings = (await db.execute(select(Project.settings).where(Project.id == pid)
@@ -1117,8 +1120,9 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
         return True
     if current:
         frames_by_drawing, wall_schedule = await wall_materials(db, pid)
+        roles = {row["id"]: row["page_roles"] for row in rows}
         if any(wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule) or elevation_stale(record)
-               or section_views_stale(record) for drawing_id, record in current.items()):
+               or section_views_stale(record, roles.get(drawing_id)) for drawing_id, record in current.items()):
             return True
     name = f"{TASK_NAME_PREFIX}{project_id}"
     fresh = datetime.now(timezone.utc) - timedelta(minutes=STUCK_MINUTES)

@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import statistics
 import tempfile
@@ -824,9 +825,11 @@ MAX_SECTION_ENTRIES = 60                     # 残す頁の数（超えた古い
 MAX_ITEMS = 200                              # 頁 1 つで残す候補・質問・外した物の上限（超えた分は数だけ残す）
 
 
-def _compact(read: dict[str, Any], drawing_id, floor_id, at: str) -> dict[str, Any]:
+def _compact(read: dict[str, Any], drawing_id, floor_id, at: str, *,
+             source_sha256: str | None = None) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "drawing_id": str(drawing_id) if drawing_id else None, "floor_id": str(floor_id) if floor_id else None,
+        **({"source_sha256": source_sha256} if source_sha256 else {}),
         "page": read["page"], "at": at, "version": read["version"], "reader": figure_reading.READER_VERSION,
         "knowledge": read["knowledge"], "prompt_version": _role.sent_versions(),
         "provisional_kinds": sorted(_prov.enabled_kinds()), "status": read["status"],
@@ -934,8 +937,9 @@ async def read_import_page(db, project_id, drawing_id, floor_id, page: int, cont
     figures = read.get("figures") or []
     if read.get("status") == "ok" and not figures:
         return None                                   # 断面の図の無い頁は記録しない
-    await record_sections(db, project_id, _compact(read, drawing_id, floor_id,
-                                                   datetime.now(timezone.utc).isoformat()))
+    source = await asyncio.to_thread(hashlib.sha256, content)
+    await record_sections(db, project_id, _compact(
+        read, drawing_id, floor_id, datetime.now(timezone.utc).isoformat(), source_sha256=source.hexdigest()))
     return summary_warning(read)
 
 
@@ -1013,7 +1017,9 @@ async def read_figure_import_page(db, project_id, drawing_id, floor_id, page: in
                                             kinds=READ_KINDS, whole_page=True, known_grids=known_grids)
         if read.get("status") == "ok" and not read.get("figures"):
             read.update(status="error", reason="頁の中に断面・詳細・軸組の図が見つからない（図の題も頁の題も読む種類でない）")
-    await record_sections(db, project_id, _compact(read, drawing_id, floor_id, datetime.now(timezone.utc).isoformat()))
+    source = await asyncio.to_thread(hashlib.sha256, content)
+    await record_sections(db, project_id, _compact(
+        read, drawing_id, floor_id, datetime.now(timezone.utc).isoformat(), source_sha256=source.hexdigest()))
     return figure_page_result(read)
 
 

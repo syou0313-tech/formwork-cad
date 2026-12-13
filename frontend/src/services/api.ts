@@ -544,6 +544,7 @@ export interface WatchWords {
     failed: number;
     /** 壁の帯を読んだ時の材料（取込・符号表）が今と違う図面の数。見張りはその帯を使わない。古いサーバーの応答には無い */
     wall_stale?: number;
+    section_stale?: number;
     unreadable_pages: number;
 }
 /** 数えすぎの恐れの側の項目（底盤の可能性がある床板・基礎梁と床板の間など）。2026-11-14 決め 2 */
@@ -608,14 +609,17 @@ export const watchApi = {
      *  extra.equipment は設備基礎の質問の答え（階ごとの寸法と個数・設備基礎の質問だけが受ける）。
      *  extra.walls は伏図の頁の断面の図の質問の答え（腰壁・立上りの階・長さ・高さ・厚さ・その質問だけが受ける） */
     fix: async (projectId: string, key: string, fingerprint: string, valueM?: number,
-        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[]; walls?: WatchWallAnswer[] },
+        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[]; walls?: WatchWallAnswer[]; answerFingerprint?: string },
     ): Promise<WatchResult> => {
         const body: Record<string, unknown> = { key, fingerprint };
         if (valueM !== undefined) body.value_m = valueM;
         if (extra?.skip && extra.skip.length > 0) body.skip = extra.skip;
         if (extra?.thicknessM !== undefined) body.thickness_m = extra.thicknessM;
         if (extra?.equipment && extra.equipment.length > 0) body.equipment = extra.equipment;
-        if (extra?.walls && extra.walls.length > 0) body.walls = extra.walls;
+        if (extra?.walls && extra.walls.length > 0) {
+            body.walls = extra.walls;
+            if (extra.answerFingerprint) body.answer_fingerprint = extra.answerFingerprint;
+        }
         const res = await api.post(`/api/projects/${projectId}/watch/fixes`, body);
         return res.data;
     },

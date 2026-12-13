@@ -66,7 +66,7 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                         drawings = [d for d in drawings if str(d.id) not in current
                                     or wall_stale(current[str(d.id)], frames_by_drawing.get(str(d.id)), wall_schedule)
                                     or elevation_stale(current[str(d.id)])
-                                    or section_views_stale(current[str(d.id)])]
+                                    or section_views_stale(current[str(d.id)], d.page_roles)]
                     done, failed, pages, handed = 0, 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),

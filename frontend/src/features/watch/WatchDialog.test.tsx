@@ -398,6 +398,17 @@ describe('見落としの疑いの画面', () => {
         expect(within(words).getByRole('button', { name: /図面の文字を読む/ })).toBeTruthy();
     });
 
+    it('伏図の見出しの位置をまだ読んでいない場合にも読み直せる', async () => {
+        mocks.get.mockResolvedValue({ ...result([]), words: {
+            drawings: 1, read: 1, unread: 0, failed: 0, section_stale: 1, unreadable_pages: 0,
+        } });
+        openFor();
+        render(<WatchDialog />);
+        const words = await screen.findByTestId('watch-words');
+        expect(words.textContent).toContain('断面の見出しと寸法線の読み直しが要る図面 1 件');
+        expect(within(words).getByRole('button', { name: /図面の文字を読む/ })).toBeTruthy();
+    });
+
     it('待つ時間を過ぎても読み終わらなければ、読み終えたとは言わない', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {
@@ -733,6 +744,7 @@ describe('見落としの疑いの画面', () => {
         expect(create.textContent).toContain('2 枚・型枠 152.7㎡');   // 66.75×1.0×2 ＋ 9.6×1.0×2
         fireEvent.click(create);
         await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'plan_sections:d1:1', 'fp-walls', undefined, {
+            answerFingerprint: 'fp-views',
             walls: [
                 { floor_id: 'f1', length_m: 66.75, height_m: 1, thickness_m: 0.15, name: '腰壁', side_class: 'DECORATIVE' },
                 { floor_id: 'f1', length_m: 9.6, height_m: 1, thickness_m: 0.15, name: '立上り' },

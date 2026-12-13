@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any
 
-WATCH_VERSION = "6"
+WATCH_VERSION = "7"
 SETTING_ANSWERS = "watch_answers"
 THRESHOLD_PREFIX = "threshold:"
 
@@ -103,6 +103,8 @@ class Suspicion:
     amount_note: str | None = None
     # 答えると数量が変わる問い（答えると要再計算の印が立つ・最下階の柱の 4 種類）。画面が答えた後の知らせを変える
     changes_quantities: bool = False
+    # 作成位置は同じでも、後から断面の読みが加わったら以前の「壁なし」を再確認する。
+    answer_fingerprint: str | None = None
 
 
 def amount_number(value: float) -> str:
@@ -183,7 +185,7 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
         saved = answers.get(item.key) if isinstance(answers.get(item.key), dict) else None
         answer = None
         if saved and saved.get("answer") in options:
-            state = "answered" if saved.get("fingerprint") == item.fingerprint else "stale"
+            state = "answered" if saved.get("fingerprint") == (item.answer_fingerprint or item.fingerprint) else "stale"
             answer = saved
         elif item.handling == "notify" and item.recommended in options:
             state = "notified"   # 知らせるだけの疑い（鉄骨として外した符号など）。答えが無ければ推奨の答えの扱い
@@ -202,6 +204,7 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
             "handling": item.handling, "question": item.question,
             "options": [{"value": o.value, "label": o.label, "resolves": o.resolves} for o in item.options],
             "recommended": item.recommended, "convention": item.convention, "fingerprint": item.fingerprint,
+            **({"answer_fingerprint": item.answer_fingerprint} if item.answer_fingerprint else {}),
             "details": list(item.details), "fix": item.fix,
             "over_low_m2": _round(item.over_low_m2), "over_high_m2": _round(item.over_high_m2),
             "over_note": item.over_note, "concrete_under_m3": _round(item.concrete_under_m3),
