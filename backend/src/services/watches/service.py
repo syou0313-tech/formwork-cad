@@ -45,7 +45,7 @@ from .wall_answer_asks import wall_answer_ask_findings
 
 _MEMBERS = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
-           m.pos_x, m.pos_y, m.pos_z, m.bottom_face_policy, m.is_locked,
+           m.pos_x, m.pos_y, m.pos_z, m.bottom_face_policy, m.is_locked, m.is_confirmed,
            m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
            m.location_type::text AS location_type, m.side_class, m.bottom_class, m.formwork_type::text AS formwork_type,
            -- 拾いこぼしの見張り（2026-11-20）: 取込の読みを持つ部材か、壁の答えから作った壁か（人が答えた・入れた数字と分ける）

@@ -301,3 +301,11 @@ def test_slab_beam_contact_is_asked_only_when_the_project_has_slabs_on_ground_an
     quiet = _build(_readiness(items=[_slab_settings_item(None)]))
     ids = {r["id"] for r in quiet["questions"]}
     assert "settings:slab_beam_contact" not in ids and "settings:quantity_options" in ids
+
+
+def test_unconfirmed_equipment_is_listed_under_foundations():
+    item = _suspicion("equipment_review", "equipment_review")
+    body = _build(_readiness(), watch={"suspicions": [item]})
+    row, = [r for r in body["questions"] if r["id"] == "watch:equipment_review"]
+    assert (row["stage"], row["member"], row["state"]) == (5, "foundation", "open")
+    assert not body["unmapped_kinds"]

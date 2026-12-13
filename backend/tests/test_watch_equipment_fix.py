@@ -2,7 +2,7 @@
 
 わざと作った小さな図（顧客の図面は使わない）: 1 階の柱、R 階の床板・大梁・立上りの壁。意匠の図面の文字に
 「設備基礎 / 600x600xH600」。見張り「設備基礎がありません」に、階・幅・奥行・高さ・個数を答えると:
-- 型 FND・区分「設備基礎」の部材ができる（未確認・印 watch_fill つき）。疑いは消える。取り消すと消える
+- 型 FND・区分「設備基礎」の部材ができる（未確認・印 watch_fill つき）。追加の問いは消え、未確認の仮配置を別に知らせる
 - 置く所は、ほかの部材に接しない床の上（接すると隣の壁の端の型枠が減る＝下の対照の試験）。
   作った後も、もとからある部材の数量は 1 つも変わらない。設備基礎の型枠は周長×高さ
 - 違う疑いへの寸法・寸法の無い答え・案件に無い階・古い画面は断る
@@ -146,6 +146,9 @@ async def test_answer_creates_equipment_foundations_without_changing_the_others_
     body = response.json()
     assert body["fixed"]["count"] == 4 and body["fixed"]["floor_ids"] == [str(floors["RF"])]
     assert _row(body) is None
+    review, = [r for r in body["suspicions"] if r["key"] == "equipment_review"]
+    assert not review["resolved"] and review["fix"] is None
+    assert len(review["location"]["member_ids"]) == 4
     made = await _equipment(async_db_session, floors["RF"])
     assert len(made) == 4
     assert sorted(m.name for m in made) == ["空調機の台"] + ["設備基礎 600×600×H600"] * 3
