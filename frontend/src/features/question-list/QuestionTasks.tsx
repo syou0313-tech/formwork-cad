@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import Link from 'next/link';
 import { formatApiError } from '@/constants/errorMessages';
 import { ReadinessItemDetails } from '@/features/readiness/ReadinessItemDetails';
+import { useProjectEditRestriction } from '@/hooks/useProjectEditRestriction';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
 import { floorsApi, readinessApi, type ReadinessItem } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
@@ -44,9 +45,11 @@ export function FloorHeightQuestion({ projectId, onBack }: TaskProps) {
     const saving = useRef(false);
     const floor = floors.find(f => f.id === floorId);
     const approved = project?.settings?.status === 'approved';
+    const { restriction, denyEdit } = useProjectEditRestriction();
+    const disabled = busy || !!restriction;
     const saved = project?.floors.find(f => f.id === floorId);
     const save = async () => {
-        if (saving.current || !floor || approved) return;
+        if (saving.current || !floor || approved || disabled) return;
         const value = height.trim().normalize('NFKC');
         const meters = Number(value);
         if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value) || !(meters > 0 && meters <= 50)) {
@@ -68,7 +71,10 @@ export function FloorHeightQuestion({ projectId, onBack }: TaskProps) {
             else toast.warning('階高は保存されました。表示を更新できなかったため案件を読み直してください。');
             onBack();
         } catch (cause) {
-            if ((cause as { response?: { status?: number } })?.response?.status === 409) {
+            const status = (cause as { response?: { status?: number } })?.response?.status;
+            if (status === 403) {
+                denyEdit();
+            } else if (status === 409) {
                 setError(formatApiError(cause, '階高または案件が更新されました。'));
                 if (!state.invalidateCalculation(projectId)) return;
                 state.bumpReadiness();
@@ -87,11 +93,12 @@ export function FloorHeightQuestion({ projectId, onBack }: TaskProps) {
                 ? `${saved.name}の階高は ${saved.story_height} m に設定済みです。入力した ${height} m で上書きしていません。`
                 : '未設定の階を特定できません。案件を読み直してください。'}</p> :
             <form className="space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
+                {restriction && <p role="note" className="text-amber-200">{restriction}</p>}
                 <p className="text-sm text-gray-300">支保工の単価区分に使う高さです。図面で確認できない場合は未設定のまま戻れます。</p>
                 <div className="grid grid-cols-2 gap-3">
                     <label>対象の階
                         <select className="mt-1 w-full rounded border border-gray-600 bg-gray-800 p-2"
-                            disabled={busy} value={floor.id} onChange={event => {
+                            disabled={disabled} value={floor.id} onChange={event => {
                                 if (height && !window.confirm('未保存の階高を破棄して別の階を選びますか？')) return;
                                 setFloorId(event.target.value); setHeight(''); setError('');
                             }}>
@@ -99,13 +106,13 @@ export function FloorHeightQuestion({ projectId, onBack }: TaskProps) {
                         </select>
                     </label>
                     <label>階高（m）
-                        <input type="text" inputMode="decimal" autoComplete="off" value={height} disabled={busy}
+                        <input type="text" inputMode="decimal" autoComplete="off" value={height} disabled={disabled}
                             onChange={event => { setHeight(event.target.value); setError(''); }}
                             className="mt-1 w-full rounded border border-gray-600 bg-gray-800 p-2 text-right" />
                     </label>
                 </div>
                 {error && <p role="alert" className="text-amber-200">{error}</p>}
-                <button disabled={busy || !height.trim()} className="w-full rounded bg-sky-700 p-3 font-bold hover:bg-sky-600 disabled:opacity-50">
+                <button disabled={disabled || !height.trim()} className="w-full rounded bg-sky-700 p-3 font-bold hover:bg-sky-600 disabled:opacity-50">
                     {busy ? '保存中…' : `${floor.name}の階高を保存して一覧に戻る`}
                 </button>
             </form>}
@@ -116,6 +123,7 @@ export function FloorHeightQuestion({ projectId, onBack }: TaskProps) {
 export function ReadinessQuestion({ projectId, itemKey, onBack, onWorkspace, onCalculate, onImport }: TaskProps & {
     itemKey: string; onWorkspace: () => void; onCalculate?: () => void; onImport: () => void;
 }) {
+    const { restriction } = useProjectEditRestriction();
     const approved = useProjectStore(s => s.currentProject?.settings?.status === 'approved');
     const revision = useProjectStore(s => s.readinessRevision);
     const [attempt, setAttempt] = useState(0);
@@ -159,15 +167,18 @@ export function ReadinessQuestion({ projectId, itemKey, onBack, onWorkspace, onC
         </p> : item ? <section data-readiness-key={item.key} className="space-y-2 text-sm">
             <h3 className="text-base font-medium">{item.label_ja}</h3>
             {item.level !== 'ok' && item.hint_ja && <p>{item.hint_ja}</p>}
-            <ReadinessItemDetails item={item} />
+            {restriction && <p role="note" className="text-amber-200">{restriction}</p>}
+            <fieldset disabled={!!restriction && item.key !== 'watch_suspicions'}>
+                <ReadinessItemDetails item={item} />
+            </fieldset>
             {item.level !== 'ok' && review &&
                 <Link className={button} href={`/projects/${projectId}/review${item.floor_id ? `?floor=${encodeURIComponent(item.floor_id)}` : ''}`}
                     prefetch={false} onNavigate={onWorkspace}>読取確認で開く</Link>}
             {item.target === 'member' && item.member_id && item.floor_id &&
                 <button type="button" className={button} onClick={openMember}>対象の部材を開く</button>}
-            {!approved && item.target === 'calculate' && onCalculate &&
+            {!approved && !restriction && item.target === 'calculate' && onCalculate &&
                 <button type="button" className={button} onClick={onCalculate}>積算を実行する</button>}
-            {!approved && itemKey === 'last_import' &&
+            {!approved && !restriction && itemKey === 'last_import' &&
                 <button type="button" className={button} onClick={onImport}>図面の取込を開く</button>}
         </section> : <p role="status">準備状況を確認しています…</p>}
     </QuestionTask>;

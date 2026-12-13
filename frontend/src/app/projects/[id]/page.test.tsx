@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+    role: 'member',
     handleCalculate: vi.fn(),
     isCalculating: false,
     resume: vi.fn(),
@@ -50,7 +51,7 @@ vi.mock('@/services/api', () => ({
     spatialCalcApi: { applyNudge: vi.fn(), validate: vi.fn() },
 }));
 vi.mock('@/store/useAuthStore', () => ({
-    useAuthStore: () => ({ logout: vi.fn(), user: { full_name: 'Test User' } }),
+    useAuthStore: () => ({ logout: vi.fn(), user: { full_name: 'Test User', role: mocks.role }, isLoading: false }),
 }));
 
 const projectState = {
@@ -100,6 +101,21 @@ describe('ProjectPage 積算buttonの多重起動防止', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.isCalculating = false;
+    });
+
+    afterEach(() => { mocks.role = 'member'; });
+
+    it('閲覧者も質問と帳票は開ける。積算の実行は理由を添えて無効にする', async () => {
+        mocks.role = 'viewer';
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+        expect(screen.getByRole('button', { name: '質問の一覧' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: '帳票を出力' })).toBeEnabled();
+        const calculate = screen.getByRole('button', { name: '積算を実行' });
+        expect(calculate).toBeDisabled();
+        expect(calculate.title).toContain('閲覧者');
+        fireEvent.click(calculate);
+        expect(mocks.handleCalculate).not.toHaveBeenCalled();
     });
 
     it('積算中はdisabledと文言で示し、clickしても再起動しない', async () => {

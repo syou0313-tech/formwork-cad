@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { wallAnswersApi, type WallAnswerItem, type WallQuestionRow, type WallQuestions } from '@/services/api';
+import { useProjectEditRestriction } from '@/hooks/useProjectEditRestriction';
 import { useProjectStore } from '@/store/useProjectStore';
 import {
     FILTER_LABELS, KIND_LABELS, KIND_ORDER, KOSHI_FROM_LABELS, NEEDS, NEEDS_LOOK, NOTHING_CHANGED, REMOVED_STALE, SAVED_STALE,
@@ -68,7 +69,9 @@ function WallQuestionsBody({ projectId }: { projectId: string }) {
     }, [projectId]);
     useEffect(() => { void load(); }, [load]);
 
-    const readOnly = raw?.status === 'approved' || refused;
+    const approved = raw?.status === 'approved' || refused;
+    const { restriction, denyEdit } = useProjectEditRestriction();
+    const readOnly = approved || !!restriction;
     const rows = useMemo(() => data?.rows ?? [], [data]);
     const floors = useMemo(() => floorsOf(rows), [rows]);
     const shown = useMemo(() => filtered(rows, filter, floorId), [rows, filter, floorId]);
@@ -90,6 +93,7 @@ function WallQuestionsBody({ projectId }: { projectId: string }) {
             }
         } catch (e) {
             const message = formatApiError(e, '答えを保存できませんでした');
+            if (statusOf(e) === 403) denyEdit();
             if (statusOf(e) === 409) setRefused(true);
             // 途中まで送れた分は保存されている（黙って無かったことにしない）
             failure = sent > 0 ? `${message}（先に送った ${sent} 区間は保存しました）` : message;
@@ -149,9 +153,11 @@ function WallQuestionsBody({ projectId }: { projectId: string }) {
                     <button type="button" onClick={close} disabled={busy} aria-label="壁の質問を閉じる"
                         className="px-1 text-gray-400 hover:text-gray-100 disabled:opacity-40">✕</button>
                 </header>
-                {readOnly && (
+                {restriction && <p role="note" className="border-b border-gray-700 bg-amber-950/40 px-5 py-2 text-amber-200">{restriction}</p>}
+                {approved && (
                     <p role="note" className="border-b border-gray-700 bg-amber-950/40 px-5 py-2 text-amber-200">
-                        この案件は承認（確定）済みのため、答えは変えられません。変えるには先に承認を取り消してください。
+                        この案件は承認（確定）済みのため、答えは変えられません。
+                        {!restriction && '変えるには先に承認を取り消してください。'}
                     </p>
                 )}
                 {summary && (

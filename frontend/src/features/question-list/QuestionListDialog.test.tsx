@@ -32,10 +32,16 @@ vi.mock('@/services/api', () => ({
     floorsApi: { update: mocks.update }, membersApi: {},
 }));
 
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { QuestionListDialog } from './QuestionListDialog';
 import { amountText, groupByStage } from './questionListModel';
 import type { QuestionRow } from '@/services/api';
+
+const setRole = (role: string | null, isLoading = false) =>
+    useAuthStore.setState({ user: role ? { role } as never : null, isLoading });
+
+beforeEach(() => setRole('member'));
 
 const TITLES = ['建物の条件', '通り芯', '図面の割り当て', '部材リスト', '伏図の読取確認', '積算と要確認', '承認と帳票'];
 
@@ -373,6 +379,51 @@ describe('質問から該当箇所へ移り、残っている問いに戻る', (
         await act(async () => { useProjectStore.getState().setProject({ ...project, id: 'p2' } as never); });
         expect(useProjectStore.getState()).toMatchObject({ watchTargetKey: null, watchReview: null, watchOpen: false, questionListOpen: false, questionVisit: null });
         expect(mocks.get).toHaveBeenCalledOnce();
+    });
+
+    it('編集権限が未取得・不明・閲覧者なら入力を案内せず、原図の疑いを開く操作は残す', async () => {
+        setRole(null, true);
+        mocks.get.mockResolvedValue(list([heightRow, importRow,
+            q('readiness:calculation_stale', 6, { target: 'calculate' }),
+            q('watch:疑い', 5, { target: 'watch' })]));
+        render(<QuestionListDialog onRunCalculation={vi.fn()} />);
+        expect(await screen.findByRole('note')).toHaveTextContent('権限を確認中');
+        await screen.findByRole('button', { name: '見落としの疑いを開く' });
+        expect(screen.queryByRole('button', { name: '階高を入力する' })).toBeNull();
+        act(() => setRole('unknown'));
+        expect(screen.getByRole('note')).toHaveTextContent('権限を確認できません');
+        act(() => setRole('viewer'));
+        expect(screen.getByRole('note')).toHaveTextContent('閲覧者');
+        expect(screen.getAllByText('閲覧のみ')).toHaveLength(3);
+        expect(screen.queryByText(/承認済みのため/)).toBeNull();
+        expect(screen.getByRole('button', { name: '見落としの疑いを開く' })).toBeEnabled();
+        expect(mocks.update).not.toHaveBeenCalled();
+        act(() => setRole('ADMIN'));
+        expect(screen.getByRole('button', { name: '階高を入力する' })).toBeEnabled();
+    });
+
+    it('入力途中で権限が変わっても階高を失わず、送信を止める', async () => {
+        setRole('owner');
+        mocks.get.mockResolvedValue(list([heightRow]));
+        render(<QuestionListDialog />);
+        fireEvent.click(await screen.findByRole('button', { name: '階高を入力する' }));
+        const input = screen.getByLabelText('階高（m）');
+        fireEvent.change(input, { target: { value: '3.25' } });
+        act(() => setRole('VIEWER'));
+        expect(screen.getByRole('note')).toHaveTextContent('閲覧者');
+        expect(input).toHaveValue('3.25');
+        expect(input).toBeDisabled();
+        const save = screen.getByRole('button', { name: /の階高を保存/ });
+        expect(save).toBeDisabled();
+        fireEvent.submit(input.closest('form')!);
+        expect(mocks.update).not.toHaveBeenCalled();
+        act(() => setRole('member'));
+        mocks.update.mockRejectedValueOnce({ response: { status: 403 } });
+        fireEvent.click(save);
+        expect(await screen.findByRole('note')).toHaveTextContent('編集が許可されません');
+        expect(input).toHaveValue('3.25');
+        expect(save).toBeDisabled();
+        expect(mocks.update).toHaveBeenCalledTimes(1);
     });
 
     it('承認済み案件では未入力の階高、取込、積算のボタンを出さない', async () => {

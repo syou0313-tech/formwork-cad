@@ -19,6 +19,7 @@ import { CalculationModal } from '@/components/CalculationModal';
 import { HistoryControl } from '@/components/HistoryControl';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { projectEditRestriction } from '@/hooks/useProjectEditRestriction';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
@@ -81,15 +82,18 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const setQuestionListOpen = useProjectStore(s => s.setQuestionListOpen);
     const setWorkZoneOpen = useProjectStore(s => s.setWorkZoneOpen);
     const setWatchOpen = useProjectStore(s => s.setWatchOpen);
-    const { logout, user } = useAuthStore();
+    const { logout, user, isLoading: authLoading } = useAuthStore();
+    const restriction = projectEditRestriction(user?.role, authLoading);
+    const calculationBlock = restriction ?? (currentProject?.settings?.status === 'approved'
+        ? '承認済みのため再計算できません。' : null);
     const projectReady = currentProject?.id === projectId;
     const next = useProjectStore(s => s.nextStep?.projectId === projectId ? s.nextStep.action : null);
     // 積算準備の「出力できる」は承認の判定ではない。帳票の確認先だけを案内する。
-    const guidance = currentProject?.settings?.status === 'approved'
+    const guidance = restriction ?? (currentProject?.settings?.status === 'approved'
         ? '承認済みの案件と帳票を確認する'
         : next?.target === 'export'
             ? currentProject?.calculation_stale_at ? null : '帳票の内容を確認する'
-            : next?.label_ja;
+            : next?.label_ja);
 
     const openCalculationSettings = () => {
         if (toolsMenuRef.current) toolsMenuRef.current.open = false;
@@ -121,8 +125,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         calculationMode, handleCalculate, handleModeChange,
     } = useCalculation({ projectId: currentProject?.id });
 
+    const calculationDisabled = !projectReady || isCalculating || !!calculationBlock;
     const onCalculateClick = async () => {
-        if (!projectReady || isCalculating) return;
+        if (calculationDisabled) return;
         setCalculationModalOpen(true);
         await handleCalculate();
     };
@@ -227,14 +232,14 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                             {currentProject.reading_v2_pilot ? '開発用の確認事項' : '質問の一覧'}
                         </button>
                     )}
-                    <button onClick={onCalculateClick} disabled={!projectReady || isCalculating}
-                        title={isCalculating
+                    <button onClick={onCalculateClick} disabled={calculationDisabled}
+                        title={calculationBlock ?? (isCalculating
                             ? '積算を実行中です'
-                            : '公共建築数量積算基準に基づく型枠積算を実行'}
+                            : '公共建築数量積算基準に基づく型枠積算を実行')}
                         aria-label={isCalculating ? '積算中' : '積算を実行'}
-                        aria-disabled={!projectReady || isCalculating}
+                        aria-disabled={calculationDisabled}
                         className={`px-4 py-1.5 text-sm font-medium rounded shadow-sm flex items-center gap-2 transition-all active:scale-95
-                            ${!projectReady || isCalculating
+                            ${calculationDisabled
                                 ? 'bg-gray-400 cursor-not-allowed opacity-50'
                                 : 'bg-green-600 hover:bg-green-500 text-white'}`}>
                         <span aria-hidden="true">📊</span> {isCalculating ? '積算中' : '積算実行'}

@@ -11,11 +11,12 @@
  */
 'use client';
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { questionListApi, type QuestionList, type QuestionRow } from '@/services/api';
+import { useProjectEditRestriction } from '@/hooks/useProjectEditRestriction';
 import { useProjectStore, type QuestionVisit } from '@/store/useProjectStore';
 import { ApprovalModal } from '@/components/ApprovalModal';
 import { FloorHeightQuestion, ReadinessQuestion } from './QuestionTasks';
@@ -110,6 +111,7 @@ const STATE_CLASS: Record<QuestionRow['state'], string> = {
 function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: FlowProps & {
     resume: QuestionVisit | null; close: () => void; onGo: (row: QuestionRow, filter: QuestionFilter) => void;
 }) {
+    const { restriction } = useProjectEditRestriction();
     const approved = useProjectStore(s => s.currentProject?.settings?.status === 'approved');
     const readingV2Pilot = useProjectStore(s => s.currentProject?.reading_v2_pilot);
     const [data, setData] = useState<QuestionList | null>(null);
@@ -179,7 +181,8 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
         row.scrollIntoView?.({ block: 'nearest' });
     }, []);
     const restored = useRef(false);
-    useEffect(() => {
+    // 一覧が再表示された時点で、操作した行へフォーカスを戻しておく。
+    useLayoutEffect(() => {
         if (!resume || !data || restored.current) return;
         restored.current = true;
         focusCurrent();
@@ -202,6 +205,7 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                         <h2 id={titleId} className="text-base font-bold">
                             {showV2 ? '新しい読み取りの結果と質問（開発用）' : '質問の一覧（聞く順）'}
                         </h2>
+                        {restriction && <p role="note" className="text-amber-200">{restriction}</p>}
                         {showV2 ? (
                             <p className="mt-0.5 leading-relaxed text-gray-300">
                                 行を選ぶと、図面のどこから読んだか（赤枠）・読んだ値と出どころ・拾い方・数式を並べて確かめられます。
@@ -306,7 +310,7 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
                                 <ul className="flex flex-col gap-1">
                                     {group.rows.map(row => (
                                         <QuestionItem key={row.id} row={row} projectId={projectId} onGo={() => onGo(row, filter)}
-                                            current={row === current} approved={approved} canCalculate={!!onRunCalculation} />
+                                            current={row === current} approved={approved} restricted={!!restriction} canCalculate={!!onRunCalculation} />
                                     ))}
                                 </ul>
                             )}
@@ -318,11 +322,11 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
     );
 }
 
-function QuestionItem({ row, projectId, onGo, canCalculate, current, approved }: {
-    row: QuestionRow; projectId: string; onGo: () => void; canCalculate: boolean; current: boolean; approved: boolean;
+function QuestionItem({ row, projectId, onGo, canCalculate, current, approved, restricted }: {
+    row: QuestionRow; projectId: string; onGo: () => void; canCalculate: boolean; current: boolean; approved: boolean; restricted: boolean;
 }) {
     const amount = amountText(row);
-    const frozen = approved && (row.target === 'import_wizard' || row.target === 'floor_settings' || row.target === 'calculate');
+    const frozen = (approved || restricted) && (row.target === 'import_wizard' || row.target === 'floor_settings' || row.target === 'calculate');
     const reviewFloor = row.source === 'scope' && row.key === 'MISSING_REQUIRED_DIMENSIONS' ? row.target_key : null;
     return (
         <li tabIndex={-1} aria-current={current ? 'step' : undefined} data-testid={`question-${row.id}`}
@@ -353,7 +357,7 @@ function QuestionItem({ row, projectId, onGo, canCalculate, current, approved }:
                         {reviewFloor ? 'この階の読取確認へ' : OPEN_LABELS.reading_review}
                     </Link>
                 ) : frozen ? (
-                    <span className="text-amber-200">承認済みのため変更できません</span>
+                    <span className="text-amber-200">{approved ? '承認済みのため変更できません' : '閲覧のみ'}</span>
                 ) : row.target && OPEN_LABELS[row.target] && (row.target !== 'calculate' || canCalculate) ? (
                     <button type="button" onClick={onGo}
                         className="rounded border border-sky-700 px-3 py-2 text-sky-200 hover:bg-sky-900/50">

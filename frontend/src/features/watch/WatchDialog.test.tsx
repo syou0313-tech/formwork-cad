@@ -37,6 +37,7 @@ vi.mock('@/services/api', () => ({
     faceClassesApi: { get: mocks.getFaceClasses },
 }));
 
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { wallMillimetres } from './WallAnswerForm';
 import {
@@ -79,6 +80,7 @@ function openFor(settings: Record<string, unknown> = {}) {
 
 describe('見落としの疑いの画面', () => {
     beforeEach(() => {
+        useAuthStore.setState({ user: { role: 'member' } as never, isLoading: false });
         mocks.get.mockReset();
         mocks.answer.mockReset();
         mocks.readWords.mockReset();
@@ -792,6 +794,32 @@ describe('見落としの疑いの画面', () => {
             act(() => { useProjectStore.setState({ watchTargetKey: null } as never); });
             vi.restoreAllMocks();
         });
+        it('閲覧者にも原図を表示し、腰壁の入力・回答・仮配置を止める', async () => {
+            useAuthStore.setState({ user: { role: 'viewer' } as never });
+            setup([row]);
+            expect(await screen.findByRole('region', { name: '照合中の原図' })).toBeVisible();
+            expect(screen.getByRole('note')).toHaveTextContent('閲覧者');
+            expect(screen.getByLabelText('1 行目の長さ（mm）')).toBeDisabled();
+            expect(screen.getByRole('button', { name: /描かれている/ })).toBeDisabled();
+            expect(screen.getByTestId('watch-walls-create')).toBeDisabled();
+            expect(mocks.fix).not.toHaveBeenCalled();
+            expect(mocks.answer).not.toHaveBeenCalled();
+        });
+
+        it('仮配置が403なら、承認済みとは表示せず寸法を残して再送を止める', async () => {
+            mocks.fix.mockRejectedValueOnce({ response: { status: 403 } });
+            setup([row]);
+            await screen.findByRole('region', { name: '照合中の原図' });
+            input();
+            const create = screen.getByTestId('watch-walls-create');
+            fireEvent.click(create);
+            expect(await screen.findByRole('note')).toHaveTextContent('編集が許可されません');
+            expect(screen.queryByText(/承認（確定）済み/)).toBeNull();
+            expect(screen.getByLabelText('1 行目の長さ（mm）')).toHaveValue('１０，０００');
+            expect(create).toBeDisabled();
+            expect(mocks.fix).toHaveBeenCalledOnce();
+        });
+
         it('長さはmmを標準にし、単位を明示すればmも読める。不正な桁や単位を補完しない', () => {
             for (const text of ['10m', '１０Ｍ', '１０，０００ｍｍ', '10,000 ㎜', '10.0000m', '10000']) {
                 expect(wallMillimetres(text, 'length')).toBe(10000);

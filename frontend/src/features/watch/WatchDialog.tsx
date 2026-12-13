@@ -18,7 +18,7 @@
  */
 'use client';
 
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
@@ -28,6 +28,7 @@ import {
 } from '@/services/api';
 import { WallAnswerForm } from './WallAnswerForm';
 import { WallReviewLinks } from './WallReviewLinks';
+import { useProjectEditRestriction } from '@/hooks/useProjectEditRestriction';
 import { useProjectStore, type WatchReview } from '@/store/useProjectStore';
 import { amountNumber, amountRange, amountText, flaggedText, unresolvedText } from './amounts';
 import { WatchDrawing, canOpenDrawing } from './WatchDrawing';
@@ -197,7 +198,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         setMissingTarget(false);
         setOpenSource(canOpenDrawing(row.location) ? id : null);
     }, []);
-    useEffect(() => {
+    // 一覧だけを先に描かず、指定された原図と質問を同時に見せる。
+    useLayoutEffect(() => {
         if (!data || !targetKey || handledTarget.current === targetKey) return;
         handledTarget.current = targetKey;
         const row = data.suspicions.find(item => item.key === targetKey);
@@ -248,7 +250,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     useEffect(() => { void load(); }, [load]);
 
     const approved = raw?.status === 'approved';
-    const readOnly = approved || refused || !!uncertain;
+    const { restriction, denyEdit } = useProjectEditRestriction();
+    const readOnly = approved || refused || !!uncertain || !!restriction;
     const [reading, setReading] = useState(false);
 
     // 図面の文字を読む（AI を使わない・費用 0）。処理担当が読み終えたら、見張りを読み直す
@@ -278,6 +281,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             bumpReadiness();
             toast.success(WORDS_READ);
         } catch (e) {
+            if (mounted.current && statusOf(e) === 403) denyEdit();
             if (mounted.current) setError(formatApiError(e, '図面の文字を読めませんでした'));
         } finally {
             if (mounted.current) setReading(false);
@@ -319,6 +323,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         } catch (e) {
             if (!mounted.current) return;
             const message = formatApiError(e, '答えを保存できませんでした');
+            if (statusOf(e) === 403) denyEdit();
             if (statusOf(e) === 409) {
                 // 部材や図面が変わって疑いの中身が変わった（WATCH_CHANGED）か、承認済み。どちらも読み直して見せる
                 if (codeOf(e) !== 'WATCH_CHANGED') setRefused(true);
@@ -400,6 +405,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                 return;
             }
             const message = formatApiError(e, fallback);
+            if (statusOf(e) === 403) denyEdit();
             if (statusOf(e) === 409) {
                 if (codeOf(e) !== 'WATCH_CHANGED') setRefused(true);
                 await load();
@@ -478,9 +484,11 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         登録状況を再確認
                     </button>}
                 </p>}
+                {restriction && <p role="note" className="border-b border-gray-700 bg-amber-950/40 px-5 py-2 text-sm text-amber-200">{restriction}</p>}
                 {(approved || refused) && (
                     <p role="note" className="border-b border-gray-700 bg-amber-950/40 px-5 py-2 text-xs text-amber-200">
-                        この案件は承認（確定）済みのため、答えは変えられません。変えるには先に承認を取り消してください。
+                        この案件は承認（確定）済みのため、答えは変えられません。
+                        {!restriction && '変えるには先に承認を取り消してください。'}
                     </p>
                 )}
                 {incomplete && (
