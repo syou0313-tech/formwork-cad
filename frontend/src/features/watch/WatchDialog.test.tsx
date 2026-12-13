@@ -837,6 +837,7 @@ describe('見落としの疑いの画面', () => {
         });
         it('指定された質問を原図と並べ、回答後の移動でも寸法を失わず、作成した壁の照合へ進む', async () => {
             setup([suspicion('別の質問'), row]);
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
             await screen.findByRole('region', { name: '照合中の原図' });
             expect(screen.getAllByRole('article')).toHaveLength(1);
             expect(screen.getByRole('article').getAttribute('data-key')).toBe(row.key);
@@ -874,6 +875,7 @@ describe('見落としの疑いの画面', () => {
             expect(screen.getByText('200%')).toBeTruthy();
             expect(screen.queryByTestId('watch-walls-create')).toBeNull();
             await screen.findByText(/要再計算です。確認と修正/);
+            expect(confirm).not.toHaveBeenCalled();
         });
         it('回答を外しても壁と階は残り、同じ名前でも識別子を選んで照合できる', async () => {
             const other = { ...target, member_id: 'w2', from_question: false };
@@ -900,6 +902,7 @@ describe('見落としの疑いの画面', () => {
             setup([row]);
             await screen.findByRole('region', { name: '照合中の原図' });
             input();
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
             mocks.fix.mockRejectedValue(new Error('offline'));
             mocks.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(result([review]));
             const create = screen.getByTestId('watch-walls-create') as HTMLButtonElement;
@@ -907,8 +910,11 @@ describe('見落としの疑いの画面', () => {
             const verify = await screen.findByRole('button', { name: '登録状況を再確認' });
             expect(create.disabled).toBe(true);
             expect(screen.getByDisplayValue('１０，０００')).toBeTruthy();
+            expect(confirm).not.toHaveBeenCalled();
             fireEvent.click(verify);
             const link = await screen.findByRole('link');
+            expect(confirm).toHaveBeenCalledOnce();
+            expect(confirm).toHaveBeenCalledWith(expect.stringContaining('登録済みの壁1枚を照合'));
             expect(link.getAttribute('href')).toContain('member=w1');
             expect(mocks.fix).toHaveBeenCalledTimes(1);
             expect(mocks.listMembers).toHaveBeenCalledWith('f1');
@@ -945,6 +951,7 @@ describe('見落としの疑いの画面', () => {
             setup([row]);
             await screen.findByRole('region', { name: '照合中の原図' });
             input();
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
             mocks.fix.mockRejectedValue(new Error('offline'));
             mocks.get.mockResolvedValueOnce({ ...result([]), ...failure }).mockResolvedValue(result([review]));
             const create = screen.getByTestId('watch-walls-create');
@@ -954,11 +961,63 @@ describe('見落としの疑いの画面', () => {
             expect(screen.getByDisplayValue('１０，０００')).toBeDisabled();
             expect(create).toBeDisabled();
             fireEvent.click(create);
+            expect(confirm).not.toHaveBeenCalled();
             fireEvent.click(retry);
             expect(await screen.findByRole('link')).toHaveAttribute('href', expect.stringContaining('member=w1'));
+            expect(confirm).toHaveBeenCalledOnce();
+            expect(confirm).toHaveBeenCalledWith(expect.stringContaining('登録済みの壁1枚を照合'));
             expect(mocks.fix).toHaveBeenCalledOnce();
             expect(mocks.get).toHaveBeenCalledTimes(3);
         });
+
+        it.each(['仮配置の競合', '仮配置の通信断', '回答の競合'])(
+            '%sで別の壁2枚が登録済みでも、同意するまで寸法を残し、再送せずに再確認する', async scenario => {
+                setup([row]);
+                await screen.findByRole('region', { name: '照合中の原図' });
+                input();
+                const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+                const conflict = { response: { status: 409, data: { error: { code: 'WATCH_CHANGED' } } } };
+                const answering = scenario === '回答の競合';
+                if (answering) mocks.answer.mockRejectedValue(conflict);
+                else mocks.fix.mockRejectedValue(scenario === '仮配置の通信断' ? new Error('offline') : conflict);
+                const other = { ...review, location: { ...page, section_walls: [
+                    { ...target, member_id: 'w-7', name: '北の腰壁' },
+                    { ...target, member_id: 'w-8', name: '南の腰壁' },
+                    { ...target, member_id: 'w-9', from_question: false },
+                ] } };
+                mocks.get.mockResolvedValue(result([other]));
+                const create = screen.getByTestId('watch-walls-create');
+                const answer = screen.getByRole('button', { name: /描かれている/ });
+                fireEvent.click(answering ? answer : create);
+
+                const retry = await screen.findByRole('button', { name: '登録状況を再確認' });
+                expect(confirm).toHaveBeenCalledOnce();
+                expect(confirm).toHaveBeenCalledWith(expect.stringContaining('別の人が壁を登録した可能性'));
+                expect(confirm).toHaveBeenCalledWith(expect.stringContaining('この画面の入力を破棄して、登録済みの壁2枚を照合'));
+                expect(screen.getByText(/入力を残しました/)).toBeVisible();
+                expect(screen.getByDisplayValue('１０，０００')).toBeDisabled();
+                expect(screen.getByDisplayValue('３００')).toBeDisabled();
+                expect(screen.getByDisplayValue('１２０')).toBeDisabled();
+                expect(create).toBeDisabled();
+                expect(answer).toBeDisabled();
+                expect(screen.queryByRole('link')).toBeNull();
+                expect(useProjectStore.getState().watchReview).toBeNull();
+                expect(mocks.listMembers).not.toHaveBeenCalled();
+                fireEvent.click(create);
+                fireEvent.click(answer);
+
+                fireEvent.click(retry);
+                const link = await screen.findByRole('link', { name: '読取確認で位置と寸法を確かめる' });
+                expect(link.getAttribute('href')).toContain('floor=f1&member=w-7');
+                expect(confirm).toHaveBeenCalledTimes(2);
+                expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('登録済みの壁2枚を照合'));
+                expect(mocks.get).toHaveBeenCalledTimes(3);
+                expect(mocks.fix).toHaveBeenCalledTimes(answering ? 0 : 1);
+                expect(mocks.answer).toHaveBeenCalledTimes(answering ? 1 : 0);
+                expect(mocks.toastSuccess).not.toHaveBeenCalled();
+                expect(screen.queryByTestId('watch-walls-create')).toBeNull();
+            },
+        );
 
         it('競合後の再取得に失敗しても残し、新しい版や解決済みの質問へ古い寸法を転用しない', async () => {
             setup([row]);

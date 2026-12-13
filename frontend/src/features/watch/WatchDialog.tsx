@@ -219,13 +219,21 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             if (!mounted.current || request !== lastLoad.current) return false;
             if (verify) {
                 // HTTP 200 でも見張りの失敗時は行が欠ける。未登録と判断せず入力中のカードを残す。
-                if (result.error || (result.failed_watches?.length && !createdWallReview(verify, result))) {
+                const registered = createdWallReview(verify, result)?.location.section_walls
+                    .filter(w => w.from_question).length ?? 0;
+                if (result.error || (result.failed_watches?.length && !registered)) {
                     setError('見張りの結果が不完全です。入力を残しています。登録状況を再確認してください。');
                     return false;
                 }
-                if (!createdWallReview(verify, result)
-                    && !stillAcceptsWalls(verify, result)
-                    && drafts.current.has(verify.key)
+                const hasDraft = drafts.current.has(verify.key);
+                // 同じ質問から作られた壁でも、今回の送信で登録されたとは断定できない。
+                if (hasDraft && registered && !window.confirm('同じ質問で別の人が壁を登録した可能性があります。\n'
+                    + `この画面の入力を破棄して、登録済みの壁${registered}枚を照合しますか？\n`
+                    + 'キャンセルすると入力を残します。再送はしません。')) {
+                    setError(`入力を残しました。必要な寸法を控えたら「登録状況を再確認」で登録済みの壁${registered}枚を照合できます。`);
+                    return false;
+                }
+                if (hasDraft && !registered && !stillAcceptsWalls(verify, result)
                     && !window.confirm('図面や部材が変わり、同じ質問を確認できません。入力途中の壁の寸法を破棄し、最新の一覧を開きますか？')) {
                     setError('古い入力を表示しています。必要な寸法を控えてから登録状況を再確認してください。');
                     return false;
@@ -479,7 +487,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                     指定された質問を確認できませんでした。現在の一覧で根拠を確認してください。
                 </p>}
                 {uncertain && <p role="alert" className="px-5 py-2 text-sm text-amber-200">
-                    壁の登録結果を確認しています。確認が済むまで再送しません。
+                    {busyKey ? '壁の登録結果を確認しています。' : '壁の登録結果の確認を保留しています。'}確認が済むまで再送しません。
                     {!busyKey && <button type="button" className="ml-2 underline" onClick={() => void checkWallResult(uncertain)}>
                         登録状況を再確認
                     </button>}
