@@ -125,8 +125,10 @@ export function MLITExportPanel({ onClose }: { onClose: () => void }) {
                             <p>数量は未確定。計算済み小計 {completion.calculated_count}件
                                 {!!completion.provisional_count && `（うち仮の数量 ${completion.provisional_count}件）`}
                                 ／計算対象外 {completion.excluded_count}件／入力未確認 {completion.unconfirmed_count}件</p>
-                            {coverage?.status === 'partial' && <p>図面照合の未確認 {coverage.pending_page_count}頁／処理失敗 {coverage.failed_page_count}頁
-                                {coverage.issues.map(issue => <span className="block" key={issue}>{issue}</span>)}</p>}
+                            {/* サーバーの列挙する理由には、未確認・処理失敗の頁数も含まれる。 */}
+                            {coverage?.status === 'partial' && (coverage.issues.length > 0
+                                ? coverage.issues.map(issue => <p key={issue}>{issue}</p>)
+                                : <p>図面照合の未確認 {coverage.pending_page_count}頁／処理失敗 {coverage.failed_page_count}頁</p>)}
                         </div> : !completion && <p className="text-amber-200">{isLoading ? '積算結果を確認中です。' : '数量の確定状態を取得できていません。'}</p>}
                         {completion?.status === 'complete' && completion.calculated_count === 0 &&
                             <p className="text-amber-200">計算済みの部材がありません。図面の取込と積算結果を確認してください。</p>}

@@ -174,23 +174,23 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             {/* WS-C: AI取込の進捗（右下浮遊・パネルを閉じても追跡が見える） */}
             {activeImportTask && <ImportProgressCard floating />}
             <MemberConflictDialog />
-            <header className="h-12 bg-card border-b border-border flex items-center px-2 gap-2 xl:px-4 xl:gap-4">
+            <header className="h-12 bg-card border-b border-border flex items-center px-2 gap-2 2xl:px-4 2xl:gap-4">
                 <Link href="/projects" className="hover:opacity-80 transition-opacity">
                     <h1 className="whitespace-nowrap font-semibold text-lg tracking-tight">
                         <span className="text-blue-500">型枠</span>積算CAD
                     </h1>
                 </Link>
 
-                <div className="h-6 w-px bg-border mx-2" />
+                <div className="h-6 w-px bg-border mx-1 2xl:mx-2" />
                 <HistoryControl />
 
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2 2xl:gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground">
                         <div className="min-w-0">
                             <div className="truncate" title={projectReady ? currentProject.name : undefined}>{projectReady ? currentProject.name : '読込中…'}</div>
                             {projectReady && guidance && (
                                 <div className="hidden truncate text-xs text-sky-200 xl:block" title={guidance}>
-                                    次にすること　{guidance}
+                                    {!restriction && <span className="sr-only 2xl:not-sr-only">次にすること　</span>}{guidance}
                                 </div>
                             )}
                         </div>
@@ -224,7 +224,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         ヘッダー側は積算準備チェックの警告1件として出る */}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2 xl:gap-3">
+                <div className="flex shrink-0 items-center gap-2 2xl:gap-3">
                     {/* よく使う質問・積算・出力・自動保存は一列に保つ。補助操作は「その他」へ。 */}
                     {projectReady && (
                         <button type="button" onClick={openQuestionList}

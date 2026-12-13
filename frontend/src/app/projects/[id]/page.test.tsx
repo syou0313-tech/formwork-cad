@@ -152,7 +152,9 @@ describe('積算の設定の入口（2026-11-11）', () => {
     it('同じ案件の準備判定を表示し、積算や承認をせずヘッダーから帳票を選べる', async () => {
         const params = Promise.resolve({ id: 'project-1' });
         await act(async () => { render(<ProjectPage params={params} />); });
-        expect(screen.getByText(/次にすること.*図面と見比べて直す/)).toBeInTheDocument();
+        const guidance = screen.getByTitle('図面と見比べて直す（2件）');
+        expect(guidance).toHaveTextContent(/次にすること.*図面と見比べて直す/);
+        expect(guidance.querySelector('span')).toHaveClass('sr-only', '2xl:not-sr-only');
         const button = screen.getByRole('button', { name: '帳票を出力' });
         expect(button.closest('details')).toBeNull();
         expect(button.title).toContain('数量表Excel・計算根拠書PDF');

@@ -66,6 +66,20 @@ describe('帳票の出力', () => {
         expect(button(label)).toBeEnabled();
     });
 
+    it('図面照合の未確認・処理失敗の件数は一度ずつ示し、ほかの確認理由を残す', () => {
+        useProjectStore.setState({ calculationResult: { ...result, completion: { ...result.completion,
+            drawing_coverage: {
+                status: 'partial', review_state: 'stale', total_page_count: 3, reviewed_page_count: 0,
+                pending_page_count: 1, failed_page_count: 2, excluded_page_count: 0, unresolved_page_count: 3,
+                issues: ['図面未確認 1頁', '図面処理失敗 2頁', '図面の変更により再確認が必要です'],
+            },
+        } } });
+        render(<MLITExportPanel onClose={vi.fn()} />);
+        expect(screen.getAllByText(/未確認 1頁/)).toHaveLength(1);
+        expect(screen.getAllByText(/処理失敗 2頁/)).toHaveLength(1);
+        expect(screen.getByText('図面の変更により再確認が必要です')).toBeVisible();
+    });
+
     it('承認済みでも数量の未確定・要再計算を隠さず、質問を開ける', () => {
         useProjectStore.setState({
             currentProject: { ...project, settings: { status: 'approved', safety_factor: 1.05 },
