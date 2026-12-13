@@ -77,7 +77,7 @@ const ROWS = () => [
 function openList(readingV2Pilot = false) {
     useProjectStore.setState({
         currentProject: { id: 'p1', name: '案件1', reading_v2_pilot: readingV2Pilot, floors: [], settings: {}, calculation_stale_at: null, calculation_stale_reason: null },
-        questionListOpen: true, calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, nextStep: null,
+        questionListOpen: true, questionVisit: null, calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, nextStep: null,
         importWizardOpen: false, importWizardDrawingId: null, watchTargetKey: null, currentFloorId: 'f1', selectedMemberIds: [],
     } as never);
 }
@@ -371,7 +371,7 @@ describe('質問から該当箇所へ移り、残っている問いに戻る', (
         fireEvent.click(await screen.findByRole('button', { name: '見落としの疑いを開く' }));
         expect(useProjectStore.getState().watchTargetKey).toBe(key);
         await act(async () => { useProjectStore.getState().setProject({ ...project, id: 'p2' } as never); });
-        expect(useProjectStore.getState()).toMatchObject({ watchTargetKey: null, watchOpen: false, questionListOpen: false });
+        expect(useProjectStore.getState()).toMatchObject({ watchTargetKey: null, watchReview: null, watchOpen: false, questionListOpen: false, questionVisit: null });
         expect(mocks.get).toHaveBeenCalledOnce();
     });
 

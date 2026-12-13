@@ -85,9 +85,9 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
         })));
     };
     return (
-        <div className="mt-3 rounded border border-gray-600 bg-gray-900 p-3 text-sm" data-testid="watch-walls">
+        <div className="mt-2 rounded border border-gray-600 bg-gray-900 p-2 text-sm" data-testid="watch-walls">
             <p className="font-bold text-gray-100">未登録の腰壁・立上りの寸法を入力</p>
-            <p className="mt-1 text-gray-300">同じ壁を複数の断面で切っていても1枚です。長さも <strong>mm</strong> で入力します（例 10,000 または 10m）。</p>
+            <p className="mt-1 text-gray-300">複数の断面で切っていても1枚。長さは <strong>mm</strong>（10,000 または 10m）。</p>
             {rows.map((row, index) => {
                 const size = values[index];
                 const label = `${index + 1} 行目`;
@@ -139,11 +139,11 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
                     </div>
                 </fieldset>;
             })}
-            <p className="mt-1 text-gray-300">参考面積は側面2面のみです。小口の加算や接続部の控除を反映した採用面積は、再計算後に確認してください。</p>
+            <p className="mt-1 text-gray-300">参考面積は側面2面のみ。小口の加算や接続部の控除を含む採用面積は再計算後に確認します。</p>
             {faceClasses.status === 'failed' && <p role="alert" className="mt-1 text-amber-200">側面の区分を取得できませんでした。
                 <button type="button" disabled={disabled} onClick={faceClasses.reload} className="underline">区分を読み直す</button>
             </p>}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button type="button" disabled={disabled || rows.length >= MAX_ROWS} onClick={addRow}
                     className="rounded border border-gray-600 px-2 py-1.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
                     行を足す

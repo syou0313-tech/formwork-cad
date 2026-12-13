@@ -16,7 +16,7 @@ import Link from 'next/link';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { questionListApi, type QuestionList, type QuestionRow } from '@/services/api';
-import { useProjectStore } from '@/store/useProjectStore';
+import { useProjectStore, type QuestionVisit } from '@/store/useProjectStore';
 import { ApprovalModal } from '@/components/ApprovalModal';
 import { FloorHeightQuestion, ReadinessQuestion } from './QuestionTasks';
 import { ReadingV2Confirmation } from './ReadingV2Confirmation';
@@ -33,14 +33,16 @@ export const QuestionListDialog: React.FC<{ onRunCalculation?: () => void }> = (
     return projectId ? <QuestionFlow key={projectId} projectId={projectId} onRunCalculation={onRunCalculation} /> : null;
 };
 
-type Visit = { row: QuestionRow; filter: QuestionFilter; inWorkspace?: boolean };
 type FlowProps = { projectId: string; onRunCalculation?: () => void };
 
 function QuestionFlow({ projectId, onRunCalculation }: FlowProps) {
     const open = useProjectStore(s => s.questionListOpen);
     const setOpen = useProjectStore(s => s.setQuestionListOpen);
-    const [visit, setVisit] = useState<Visit | null>(null);
-    const close = useCallback(() => { setVisit(null); setOpen(false); }, [setOpen]);
+    const visit = useProjectStore(s => s.questionVisit);
+    const watchOpen = useProjectStore(s => s.watchOpen);
+    const close = useCallback(() => {
+        if (useProjectStore.getState().currentProject?.id === projectId) setOpen(false, null);
+    }, [projectId, setOpen]);
     const resume = useCallback(() => {
         if (useProjectStore.getState().currentProject?.id === projectId) setOpen(true);
     }, [projectId, setOpen]);
@@ -48,7 +50,8 @@ function QuestionFlow({ projectId, onRunCalculation }: FlowProps) {
     const go = (row: QuestionRow, filter: QuestionFilter) => {
         const state = useProjectStore.getState();
         if (state.currentProject?.id !== projectId) return;
-        if (row.target === 'reading_review') return close();
+        // 読取確認は別ページ。同じ案件に戻ったら一覧と絞り込みを再開する。
+        if (row.target === 'reading_review') return setOpen(true, { row, filter });
         if (row.target === 'calculate') { onRunCalculation?.(); close(); return; }
         if (row.target === 'work_zone') state.setWorkZoneOpen(true);
         if (row.target === 'calculation_settings') state.setCalculationSettingsOpen(true);
@@ -59,10 +62,10 @@ function QuestionFlow({ projectId, onRunCalculation }: FlowProps) {
             const next = state.nextStep?.projectId === projectId ? state.nextStep.action : null;
             state.openImportWizard(next?.target === 'import_wizard' ? next.drawing_id : null);
         }
-        setVisit({ row, filter });
-        setOpen(false);
+        setOpen(false, { row, filter });
     };
 
+    if (watchOpen) return null;
     if (open) return <QuestionListBody projectId={projectId} onRunCalculation={onRunCalculation}
         resume={visit} close={close} onGo={go} />;
     if (!visit || visit.inWorkspace) return null;
@@ -76,7 +79,7 @@ function QuestionFlow({ projectId, onRunCalculation }: FlowProps) {
             return <FloorHeightQuestion projectId={projectId} onBack={resume} />;
         case 'readiness':
             return <ReadinessQuestion projectId={projectId} itemKey={row.target_key ?? row.key} onBack={resume}
-                onWorkspace={() => setVisit({ ...visit, inWorkspace: true })}
+                onWorkspace={() => setOpen(false, { ...visit, inWorkspace: true })}
                 onCalculate={onRunCalculation && (() => { onRunCalculation(); close(); })}
                 onImport={() => go({ ...row, target: 'import_wizard' }, visit.filter)} />;
         default:
@@ -105,7 +108,7 @@ const STATE_CLASS: Record<QuestionRow['state'], string> = {
 };
 
 function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: FlowProps & {
-    resume: Visit | null; close: () => void; onGo: (row: QuestionRow, filter: QuestionFilter) => void;
+    resume: QuestionVisit | null; close: () => void; onGo: (row: QuestionRow, filter: QuestionFilter) => void;
 }) {
     const approved = useProjectStore(s => s.currentProject?.settings?.status === 'approved');
     const readingV2Pilot = useProjectStore(s => s.currentProject?.reading_v2_pilot);
@@ -165,7 +168,8 @@ function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: 
         () => (data ? groupByStage(data.stages, data.questions, filter) : []), [data, filter]);
 
     // 中止・未解決なら同じ行へ。済になった場合は上流から次の未解決へ移る。
-    const original = data?.questions.find(q => q.id === resume?.row.id);
+    const original = data?.questions.find(q => resume?.reviewKey
+        ? q.target === 'watch' && q.target_key === resume.reviewKey : q.id === resume?.row.id);
     const current = original && (isOpen(original) || original.state === resume?.row.state)
         ? original : data?.questions.find(isOpen);
     const focusCurrent = useCallback(() => {

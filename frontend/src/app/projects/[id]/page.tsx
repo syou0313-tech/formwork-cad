@@ -415,7 +415,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
             {/* 積算の設定（ヘッダーの「その他」・積算準備・次の一手から開く。開閉はストア） */}
             {isHydrated && <CalculationSettingsDialog />}
-            {isHydrated && <WatchDialog />}
+            {isHydrated && projectReady && <WatchDialog />}
             {isHydrated && <WallQuestionsDialog />}
             {isHydrated && projectReady && <QuestionListDialog onRunCalculation={() => { void onCalculateClick(); }} />}
             {isHydrated && <WorkZoneDialog />}

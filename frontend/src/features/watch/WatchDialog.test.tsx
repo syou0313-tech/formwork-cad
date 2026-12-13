@@ -72,7 +72,7 @@ function result(suspicions: unknown[]) {
 function openFor(settings: Record<string, unknown> = {}) {
     useProjectStore.setState({
         currentProject: { id: 'p1', name: '案件1', floors: [], settings, calculation_stale_at: null, calculation_stale_reason: null },
-        watchOpen: true, watchTargetKey: null,
+        watchOpen: true, watchTargetKey: null, watchReview: null,
         readinessRevision: 0,
     } as never);
 }

@@ -28,7 +28,7 @@ import {
 } from '@/services/api';
 import { WallAnswerForm } from './WallAnswerForm';
 import { WallReviewLinks } from './WallReviewLinks';
-import { useProjectStore } from '@/store/useProjectStore';
+import { useProjectStore, type WatchReview } from '@/store/useProjectStore';
 import { amountNumber, amountRange, amountText, flaggedText, unresolvedText } from './amounts';
 import { WatchDrawing, canOpenDrawing } from './WatchDrawing';
 
@@ -79,7 +79,17 @@ const STATE_LABELS: Record<WatchSuspicion['state'], string> = {
 };
 const RESULT_LABELS: Record<WatchCheck['result'], string> = { ok: '問題なし', suspect: '疑い', skipped: '対象外' };
 
-type Filter = 'all' | 'unresolved' | 'unknown';
+function reviewTarget(row: WatchSuspicion, filter: WatchReview['filter'], memberId?: string): WatchReview {
+    const { drawing_id, page, source_sha256 } = row.location;
+    return { key: row.key, drawingId: drawing_id, page, source: source_sha256, memberId, filter };
+}
+
+// 部材の寸法は読取確認で変わる。質問の識別子と原図の版・頁で再開し、判断と寸法は最新の値を使う。
+function matchesReview(row: WatchSuspicion, review: WatchReview) {
+    return row.kind === 'section_reconciliation' && row.key === review.key
+        && row.location.drawing_id === review.drawingId && row.location.page === review.page
+        && row.location.source_sha256 === review.source;
+}
 
 /** 同じ疑いの鍵でも根拠が変わったら、書きかけの回答・直し方・開いている原図を引き継がない。 */
 function cardId(row: WatchSuspicion): string {
@@ -124,6 +134,8 @@ export const WatchDialog: React.FC = () => {
 
 function WatchDialogBody({ projectId }: { projectId: string }) {
     const targetKey = useProjectStore(s => s.watchTargetKey);
+    const review = useProjectStore(s => s.watchReview?.key === targetKey ? s.watchReview : null);
+    const rememberReview = useProjectStore(s => s.rememberWatchReview);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [missingTarget, setMissingTarget] = useState(false);
     const handledTarget = useRef<string | null>(null);
@@ -153,7 +165,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     const [busyKey, setBusyKey] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [refused, setRefused] = useState(false);
-    const [filter, setFilter] = useState<Filter>('all');
+    const [filter, setFilter] = useState<WatchReview['filter']>(review?.filter ?? 'all');
     const [openSource, setOpenSource] = useState<string | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const mounted = useRef(true);
@@ -177,9 +189,13 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         if (!data || !targetKey || handledTarget.current === targetKey) return;
         handledTarget.current = targetKey;
         const row = data.suspicions.find(item => item.key === targetKey);
-        if (row) showQuestion(row);
-        else setMissingTarget(true);
-    }, [data, targetKey, showQuestion]);
+        if (row && (!review || matchesReview(row, review))) {
+            if (row.resolved || (row.high_m2 !== null && review?.filter === 'unknown')) setFilter('all');
+            showQuestion(row);
+        } else {
+            setMissingTarget(true);
+        }
+    }, [data, targetKey, review, showQuestion]);
 
     const load = useCallback(async (preserve = false) => {
         // 旧版の原図や回答が、先に届いた再読込・保存結果を上書きしないようにする。
@@ -284,7 +300,10 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             && item.location.drawing_id === row.location.drawing_id && item.location.page === row.location.page
             && item.location.source_sha256 === row.location.source_sha256
             && item.location.section_walls?.some(wall => wall.from_question));
-        if (review) showQuestion(review);
+        if (review) {
+            rememberReview(projectId, reviewTarget(review, filter));
+            showQuestion(review);
+        }
         return review;
     };
 
@@ -393,11 +412,14 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 data-testid="watch-dialog"
-                className="flex h-[90vh] w-full max-w-7xl flex-col rounded-lg border border-gray-700 bg-gray-900 text-gray-100 shadow-2xl outline-none"
+                className={`flex ${paired ? 'h-[95vh]' : 'h-[90vh]'} w-full max-w-7xl flex-col rounded-lg border border-gray-700 bg-gray-900 text-gray-100 shadow-2xl outline-none`}
             >
-                <header className="flex items-start gap-3 border-b border-gray-700 px-5 py-3">
+                <header className={`flex items-start gap-3 border-b border-gray-700 px-5 ${paired ? 'py-2' : 'py-3'}`}>
                     <div className="min-w-0 flex-1">
-                        <h2 id={titleId} className="text-base font-bold">見落としの疑い</h2>
+                        <h2 id={titleId} className="text-base font-bold">見落としの疑い
+                            {paired && <span className="ml-3 text-sky-200">{paired.fix?.walls
+                                ? '腰壁・立上りの確認と仮配置' : '登録した壁を原図と照合'}</span>}
+                        </h2>
                         <p className="mt-0.5 text-xs leading-relaxed text-gray-300">
                             図面と登録した部材から、拾い漏れの疑いを探しました。AIは使っていません。
                             根拠を確かめて回答してください。数量が変わる場合は再計算が必要です。「別途」「除外」は帳票の見積条件に記載されます。
@@ -455,7 +477,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                 面積不明の疑いは見込みの合計に含みません。原図と照合してください。
                             </p>}
                         </div>}
-                        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+                        <div ref={listRef} className={`min-h-0 flex-1 overflow-y-auto ${paired ? 'px-3 py-2' : 'px-5 py-3'}`}>
                             {loading && <p className="text-sm text-gray-300">読み込んでいます…</p>}
                             {!loading && rows.length === 0 && !error && !incomplete && (
                                 <p className="text-sm text-emerald-300">見落としの疑いはありません。</p>
@@ -474,6 +496,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                         readOnly={readOnly} busy={busyKey !== null}
                                         paired={paired === row} selected={selectedId === id}
                                         setDraft={setDraft} mayLeave={mayLeave}
+                                        reviewMember={review && matchesReview(row, review) ? review.memberId : undefined}
+                                        onReview={memberId => rememberReview(projectId, reviewTarget(row, filter, memberId))}
                                         sourceOpen={openSource === id} onToggleSource={() => {
                                             if (openSource === id) setOpenSource(null);
                                             else showQuestion(row);
@@ -566,7 +590,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         </ul>
                     </section>
                 </div>
-                <footer className="flex items-center gap-3 border-t border-gray-700 px-5 py-3">
+                <footer className={`flex items-center gap-3 border-t border-gray-700 px-5 ${paired ? 'py-1.5' : 'py-3'}`}>
                     <div className="min-w-0 flex-1 text-xs">
                         {error && <p role="alert" className="text-red-300">{error}</p>}
                     </div>
@@ -620,7 +644,8 @@ function OpenWallQuestions({ mayLeave }: { mayLeave: () => boolean }) {
 }
 
 function SuspicionCard({ row, projectId, hidden, readOnly, busy, sourceOpen, onToggleSource, onAnswer, onFix,
-    selected, paired, mayLeave, setDraft }: {
+    selected, paired, mayLeave, setDraft, reviewMember, onReview }: {
+    reviewMember?: string; onReview: (memberId?: string) => void;
     selected: boolean; paired: boolean; mayLeave: () => boolean; setDraft: (key: string, dirty: boolean) => void;
     row: WatchSuspicion; projectId: string; hidden: boolean; readOnly: boolean; busy: boolean;
     sourceOpen: boolean; onToggleSource: () => void;
@@ -656,32 +681,48 @@ function SuspicionCard({ row, projectId, hidden, readOnly, busy, sourceOpen, onT
         ...(skipped.length > 0 ? { skip: skipped } : {}),
         ...(needsThickness ? { thicknessM: parsedThickness / 1000 } : {}),
     });
+    // 古いサーバーが注意を根拠本文だけに入れていた場合は、本文を閉じない。
+    const foldEvidence = paired && Array.isArray(row.location.section_warnings);
+    const evidence = <>
+        {paired && row.question && <p className="mt-1 text-gray-100">{row.title}</p>}
+        {/* 根拠の文は行に分かれる（何が起きているか／今どう数えているか／答えると何が起きるか・2026-11-14） */}
+        <p className="mt-1 whitespace-pre-line leading-snug text-gray-300" data-testid="watch-evidence">{row.evidence}</p>
+        {(row.details ?? []).length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-gray-200" data-testid="watch-details">
+                {(row.details ?? []).map(line => <li key={line}>{line}</li>)}
+            </ul>
+        )}
+    </>;
     return (
         <article ref={card} tabIndex={-1} hidden={hidden} aria-current={selected ? 'true' : undefined}
-            className={`mb-3 rounded border p-3 ${paired ? 'text-sm' : 'text-xs'}
+            className={`mb-3 rounded border ${paired ? 'p-2 text-sm' : 'p-3 text-xs'}
                 ${selected ? 'border-sky-400 bg-sky-950/20' : row.resolved ? 'border-gray-700' : 'border-amber-800/60 bg-amber-950/20'}`}
             data-testid="watch-suspicion" data-key={row.key}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h4 className="text-sm font-bold">{row.title}</h4>
+                <h4 className="text-sm font-bold">{paired && row.question ? row.question : row.title}</h4>
                 <span className="font-bold text-amber-200">{amountText(row)}</span>
                 <span className="text-gray-300">{row.state === 'answered' && !row.resolved ? '回答済み・未解決' : STATE_LABELS[row.state]}</span>
                 {row.convention !== null && <span className="text-gray-400">描き方 {row.convention}</span>}
+                {foldEvidence && <details className="group min-w-0 open:w-full">
+                    <summary className="cursor-pointer text-sky-200 underline underline-offset-2">
+                        <span className="group-open:hidden">根拠・補足を開く</span>
+                        <span className="hidden group-open:inline">根拠・補足を閉じる</span>
+                    </summary>
+                    {evidence}
+                </details>}
             </div>
-            {/* 根拠の文は行に分かれる（何が起きているか／今どう数えているか／答えると何が起きるか・2026-11-14） */}
-            <p className="mt-1 whitespace-pre-line leading-snug text-gray-300" data-testid="watch-evidence">{row.evidence}</p>
+            {paired && row.location.section_warnings?.map(warning =>
+                <p key={warning} className="mt-1 leading-snug text-amber-200">{warning}</p>)}
+            {!foldEvidence && evidence}
             {!row.resolved && overcountText(row) && (
                 <p className="mt-1 leading-snug text-sky-200" data-testid="watch-overcount-line">{overcountText(row)}</p>
             )}
-            {(row.details ?? []).length > 0 && (
-                <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-gray-200" data-testid="watch-details">
-                    {(row.details ?? []).map(line => <li key={line}>{line}</li>)}
-                </ul>
-            )}
-            {row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
+            {!paired && row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
             {!hidden && !paired && <WatchDrawing projectId={projectId} location={row.location} open={sourceOpen} onToggle={onToggleSource} />}
             {!hidden && !busy && row.kind === 'wall_answer_asks' && <OpenWallQuestions mayLeave={mayLeave} />}
             {row.kind === 'section_reconciliation' && !hidden && (
-                <WallReviewLinks projectId={projectId} location={row.location} busy={busy} mayLeave={mayLeave} />
+                <WallReviewLinks projectId={projectId} location={row.location} busy={busy} mayLeave={mayLeave}
+                    reviewMember={reviewMember} onReview={onReview} />
             )}
             {row.fix?.equipment && !row.resolved && (
                 <EquipmentAnswerForm specs={row.fix.specs ?? []} disabled={disabled}
@@ -720,7 +761,10 @@ function SuspicionCard({ row, projectId, hidden, readOnly, busy, sourceOpen, onT
                     <span>mm</span>
                 </label>
             )}
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {paired && <p className="mt-2 text-sm font-semibold text-sky-200">
+                選択すると回答のみ保存します。{row.fix?.walls ? '壁の登録は下の「仮配置」で行います。' : '登録した壁は変わりません。'}
+            </p>}
+            <div className={`flex flex-wrap items-center gap-1.5 ${paired ? 'mt-1' : 'mt-2'}`}>
                 {row.options.map(option => {
                     const chosen = row.chosen === option.value;
                     // 「直す」は答えの保存でなく、部材をサーバーが直す（直し方を持つ疑いだけ）
