@@ -129,7 +129,9 @@ def run_saved_task(task_db_id: str, project_id: str):
 
                     async def progress(step):
                         active = await db.scalar(update(BackgroundTask).where(
-                            BackgroundTask.id == task_id, BackgroundTask.status == TaskStatus.RUNNING,
+                            BackgroundTask.id == task_id,
+                            BackgroundTask.organization_id == job.organization_id,
+                            BackgroundTask.status == TaskStatus.RUNNING,
                         ).values(result={**job.result, "step": step}).returning(BackgroundTask.id))
                         await db.commit()
                         if not active:
