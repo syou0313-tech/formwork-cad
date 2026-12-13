@@ -38,6 +38,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
+import { wallMillimetres } from './WallAnswerForm';
 import {
     ANSWER_REMOVED_STALE, ANSWER_SAVED, ANSWER_SAVED_STALE, CREATED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ,
     WORDS_STILL_READING, WatchDialog, localTime, unitOf,
@@ -71,7 +72,7 @@ function result(suspicions: unknown[]) {
 function openFor(settings: Record<string, unknown> = {}) {
     useProjectStore.setState({
         currentProject: { id: 'p1', name: '案件1', floors: [], settings, calculation_stale_at: null, calculation_stale_reason: null },
-        watchOpen: true,
+        watchOpen: true, watchTargetKey: null,
         readinessRevision: 0,
     } as never);
 }
@@ -699,7 +700,7 @@ describe('見落としの疑いの画面', () => {
         const row = suspicion('plan_sections:d1:1', {
             kind: 'plan_sections', title: '伏図の頁に断面の図（A-A）があるのに、壁が 1 枚もありません（1F）',
             low_m2: null, high_m2: null,
-            options: [{ value: 'add', label: '描かれている（下の欄に長さと高さを入れて壁を作る）', resolves: false },
+            options: [{ value: 'add', label: '描かれている（寸法を入力する）', resolves: false },
                       { value: 'none', label: 'どの図面にも無い', resolves: true }],
             recommended: null, fingerprint: 'fp-walls', answer_fingerprint: 'fp-views',
             fix: { count: 0, walls: true, floors: ['f1'] },
@@ -718,14 +719,15 @@ describe('見落としの疑いの画面', () => {
         } as never);
         render(<WatchDialog />);
         const form = await screen.findByTestId('watch-walls');
-        expect(form.textContent).toContain('断面の図か、別の図面（矩計図・意匠図）で数えた腰壁・立上りを入れて作る');
+        expect(form.textContent).toContain('未登録の腰壁・立上りの寸法を入力');
+        expect(form.textContent).toContain('複数の断面で切っていても1枚');
         const create = within(form).getByTestId('watch-walls-create') as HTMLButtonElement;
         expect((within(form).getByLabelText('1 行目の階') as HTMLSelectElement).value).toBe('f1');
         expect((within(form).getByLabelText('1 行目の名前') as HTMLInputElement).value).toBe('腰壁');
         expect(create.disabled).toBe(true);
         expect(create.textContent).toContain('入力待ち');
         expect(create.textContent).not.toContain('0㎡');
-        fireEvent.change(within(form).getByLabelText('1 行目の長さ（m）'), { target: { value: '66.75' } });
+        fireEvent.change(within(form).getByLabelText('1 行目の長さ（mm）'), { target: { value: '66.75m' } });
         fireEvent.change(within(form).getByLabelText('1 行目の高さ（mm）'), { target: { value: '1000' } });
         expect(create.disabled).toBe(true);                         // 厚さが無い（推定で埋めない）
         fireEvent.change(within(form).getByLabelText('1 行目の厚さ（mm）'), { target: { value: '150' } });
@@ -735,13 +737,13 @@ describe('見落としの疑いの画面', () => {
         fireEvent.click(within(form).getByRole('button', { name: '行を足す' }));
         expect((within(form).getByLabelText('2 行目の名前') as HTMLInputElement).value).toBe('立上り');
         expect(create.textContent).toContain('入力待ち');
-        expect(create.textContent).not.toContain('133.5㎡');
-        fireEvent.change(within(form).getByLabelText('2 行目の長さ（m）'), { target: { value: '9.6' } });
+        expect(create.textContent).not.toContain('133.50㎡');
+        fireEvent.change(within(form).getByLabelText('2 行目の長さ（mm）'), { target: { value: '9.6m' } });
         fireEvent.change(within(form).getByLabelText('2 行目の高さ（mm）'), { target: { value: '7000' } });
         fireEvent.change(within(form).getByLabelText('2 行目の厚さ（mm）'), { target: { value: '150' } });
         expect(create.disabled).toBe(true);                         // 高さ 6,000mm を超える
         fireEvent.change(within(form).getByLabelText('2 行目の高さ（mm）'), { target: { value: '1000' } });
-        expect(create.textContent).toContain('2 枚・型枠 152.7㎡');   // 66.75×1.0×2 ＋ 9.6×1.0×2
+        expect(create.textContent).toContain('2枚を仮配置する（参考 152.70㎡）');   // 66.75×1.0×2 ＋ 9.6×1.0×2
         fireEvent.click(create);
         await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'plan_sections:d1:1', 'fp-walls', undefined, {
             answerFingerprint: 'fp-views',
@@ -751,6 +753,155 @@ describe('見落としの疑いの画面', () => {
             ],
         }));
         await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(CREATED(2, '枚')));
+    });
+
+    describe('腰壁の照合', () => {
+        const page = { drawing: '伏図.pdf', drawing_id: 'd', page: 3, source_sha256: 'a'.repeat(64) };
+        const row = suspicion('plan_sections:d:3', {
+            kind: 'plan_sections', location: page, low_m2: null, high_m2: null,
+            options: [{ value: 'add', label: '描かれている', resolves: false }, { value: 'none', label: '無い', resolves: true }],
+            fingerprint: 'fp-walls', answer_fingerprint: 'fp-views', fix: { count: 0, walls: true, floors: ['f1'] },
+        });
+        const target = { member_id: 'w1', floor_id: 'f1', name: '腰壁', from_question: true };
+        const review = suspicion('section_reconciliation:d:3', {
+            kind: 'section_reconciliation', location: { ...page, section_walls: [target] }, low_m2: null, high_m2: null,
+            options: [{ value: 'checked', label: '原図と照合し、必要な壁は登録済み', resolves: true }],
+        });
+        function setup(rows: unknown[], key: string | null = row.key) {
+            mocks.get.mockResolvedValue(result(rows));
+            mocks.getFaceClasses.mockResolvedValue({ classes: [] });
+            mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+            mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: '2026-12-13' } });
+            openFor();
+            useProjectStore.setState(state => ({
+                currentProject: { ...state.currentProject,
+                    floors: [{ id: 'f1', project_id: 'p1', name: '1F', elevation: 0 }] },
+                watchTargetKey: key,
+            }) as never);
+            render(<WatchDialog />);
+        }
+        function fill(label: string, value: string) {
+            fireEvent.change(screen.getByLabelText('1 行目の' + label + '（mm）'), { target: { value } });
+        }
+        function input() {
+            fill('長さ', '１０，０００');
+            fill('高さ', '３００');
+            fill('厚さ', '１２０');
+        }
+        afterEach(() => {
+            act(() => { useProjectStore.setState({ watchTargetKey: null } as never); });
+            vi.restoreAllMocks();
+        });
+        it('長さはmmを標準にし、単位を明示すればmも読める。不正な桁や単位を補完しない', () => {
+            for (const text of ['10m', '１０Ｍ', '１０，０００ｍｍ', '10,000 ㎜', '10.0000m', '10000']) {
+                expect(wallMillimetres(text, 'length')).toBe(10000);
+            }
+            for (const text of ['10', '10,00', '1,00,000', '1,2', '999.', '-100', '1e3', '100.09', '2.00001m',
+                '100mmm', '1000cm', '3000m', '1 000', '0x10a', '∞', '', '２，０００，０００．１']) {
+                expect(wallMillimetres(text, 'length')).toBeNull();
+            }
+            expect(wallMillimetres('2000m', 'length')).toBe(2_000_000);
+            expect(wallMillimetres('１０，０００．１', 'length')).toBe(10000.1);
+            expect(wallMillimetres('0.1m', 'length')).toBe(100);
+            expect(wallMillimetres('1m', 'height')).toBeNull();
+            expect(wallMillimetres('50', 'height')).toBe(50);
+            expect(wallMillimetres('49.9', 'thickness')).toBeNull();
+        });
+        it('指定された質問を原図と並べ、回答後の移動でも寸法を失わず、作成した壁の照合へ進む', async () => {
+            setup([suspicion('別の質問'), row]);
+            await screen.findByRole('region', { name: '照合中の原図' });
+            expect(screen.getAllByRole('article')).toHaveLength(1);
+            expect(screen.getByRole('article').getAttribute('data-key')).toBe(row.key);
+            expect(screen.getByRole('article').getAttribute('aria-current')).toBe('true');
+            const image = screen.getByRole('img');
+            expect(image.getAttribute('src')).toContain('pages/3/image?source_sha256=' + page.source_sha256);
+            fireEvent.load(image);
+            fireEvent.click(screen.getByRole('button', { name: '拡大' }));
+            input();
+            const create = screen.getByTestId('watch-walls-create') as HTMLButtonElement;
+            expect(create.disabled).toBe(false);
+            expect(screen.getByText('6.00㎡').parentElement?.textContent).toContain('10.000m × 0.300m × 2面');
+            expect(screen.getByText(/参考面積は側面2面のみ/).textContent).toContain('小口の加算や接続部の控除');
+            fill('長さ', '10');
+            expect(create.disabled).toBe(true);
+            expect(screen.getByLabelText('1 行目の長さ（mm）').getAttribute('aria-invalid')).toBe('true');
+            fill('長さ', '10,000');
+            mocks.answer.mockResolvedValue(result([suspicion('別の質問'), { ...row, state: 'answered', chosen: 'add' }]));
+            fireEvent.click(screen.getByRole('button', { name: /描かれている/ }));
+            await screen.findByText(/壁はまだ登録されていません/);
+            expect(screen.getByText('200%')).toBeTruthy();
+            expect(screen.getByDisplayValue('10,000')).toBeTruthy();
+            expect(screen.getByTestId('watch-walls-create')).toBe(create);
+            expect(mocks.fix).not.toHaveBeenCalled();
+            mocks.fix.mockResolvedValue({ ...result([review]), fixed: { count: 1, floor_ids: ['f1'] } });
+            fireEvent.click(create);
+            fireEvent.click(create);
+            const link = await screen.findByRole('link', { name: '読取確認で位置と寸法を確かめる' });
+            expect(mocks.fix).toHaveBeenCalledTimes(1);
+            expect(mocks.fix).toHaveBeenCalledWith('p1', row.key, 'fp-walls', undefined, {
+                answerFingerprint: 'fp-views',
+                walls: [{ name: '腰壁', floor_id: 'f1', length_m: 10, height_m: .3, thickness_m: .12 }],
+            });
+            expect(link.getAttribute('href')).toBe('/projects/p1/review?floor=f1&member=w1&drawing=d&page=3&source_sha256=' + page.source_sha256);
+            expect(screen.getByText('200%')).toBeTruthy();
+            expect(screen.queryByTestId('watch-walls-create')).toBeNull();
+            await screen.findByText(/要再計算です。確認と修正/);
+        });
+        it('回答を外しても壁と階は残り、同じ名前でも識別子を選んで照合できる', async () => {
+            const other = { ...target, member_id: 'w2', from_question: false };
+            const r = { ...review, location: { ...page, section_walls: [target, other] } };
+            setup([{ ...r, resolved: true, state: 'answered', chosen: 'checked' }], r.key);
+            mocks.answer.mockResolvedValue(result([r]));
+            fireEvent.change(await screen.findByRole('combobox', { name: '確認する壁' }), { target: { value: 'w2' } });
+            fireEvent.click(screen.getByRole('button', { name: /回答だけを取り消す/ }));
+            await waitFor(() => expect(mocks.answer).toHaveBeenCalledWith('p1',
+                [{ key: r.key, answer: null, reason: '', fingerprint: r.fingerprint }]));
+            const link = await screen.findByRole('link');
+            expect(link.getAttribute('href')).toContain('floor=f1&member=w2');
+            expect(mocks.fix).not.toHaveBeenCalled();
+            expect(mocks.undoFix).not.toHaveBeenCalled();
+            expect(screen.queryByTestId('watch-walls-create')).toBeNull();
+        });
+        it('存在しなくなった質問の代わりに別の原図を開かない', async () => {
+            setup([review], 'unknown');
+            await screen.findByText(/指定された質問を確認できません/);
+            expect(screen.queryByRole('img')).toBeNull();
+            expect(screen.getByRole('article').getAttribute('aria-current')).toBeNull();
+        });
+        it('仮配置の応答が途切れても再送せず、再取得できるまで入力を維持する', async () => {
+            setup([row]);
+            await screen.findByRole('region', { name: '照合中の原図' });
+            input();
+            mocks.fix.mockRejectedValue(new Error('offline'));
+            mocks.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(result([review]));
+            const create = screen.getByTestId('watch-walls-create') as HTMLButtonElement;
+            fireEvent.click(create);
+            const verify = await screen.findByRole('button', { name: '登録状況を再確認' });
+            expect(create.disabled).toBe(true);
+            expect(screen.getByDisplayValue('１０，０００')).toBeTruthy();
+            fireEvent.click(verify);
+            const link = await screen.findByRole('link');
+            expect(link.getAttribute('href')).toContain('member=w1');
+            expect(mocks.fix).toHaveBeenCalledTimes(1);
+            expect(mocks.listMembers).toHaveBeenCalledWith('f1');
+        });
+        it('閉じる操作、再読み込み、回答で未登録の寸法を黙って失わない', async () => {
+            setup([row]);
+            await screen.findByTestId('watch-walls');
+            input();
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+            fireEvent.click(screen.getByRole('button', { name: '無い' }));
+            expect(mocks.answer).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+            expect(screen.getByDisplayValue('１０，０００')).toBeTruthy();
+            expect(confirm).toHaveBeenCalledTimes(2);
+            const leave = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(leave);
+            expect(leave.defaultPrevented).toBe(true);
+            confirm.mockReturnValue(true);
+            fireEvent.keyDown(window, { key: 'Escape' });
+            expect(useProjectStore.getState().watchOpen).toBe(false);
+        });
     });
 
     it('数え方: 床板の質問（梁と床板の上下・床板の天端の凡例）は「枚」・梁は「本」', () => {
