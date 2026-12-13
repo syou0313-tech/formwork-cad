@@ -167,9 +167,22 @@ def test_source_replacement_and_legacy_reading_not_silently_confused():
     assert older["recommended"] is None and not older["details"] and "転用していません" in older["evidence"]
     legacy, = watch()
     assert "旧記録" in legacy["evidence"]
+    assert "転用していません" in older["location"]["section_warnings"][0]
+    assert "旧記録" in legacy["location"]["section_warnings"][0]
     current, = watch(readings=[dict(READ, source_sha256="a" * 64)])
     assert "旧記録" not in current["evidence"] and current["recommended"] == "add"
     assert len({r["answer_fingerprint"] for r in (older, legacy, current)}) == 3
+    assert current["location"]["section_warnings"] == []
+
+
+def test_warnings_remain_visible_without_expanding_the_reading_details():
+    failed, = watch([BEAM, MADE], readings=[dict(READ, status="failed")])
+    assert "旧記録" in failed["location"]["section_warnings"][0]
+    assert "読めません" in failed["location"]["section_warnings"][1]
+    empty, = watch([])
+    assert "階と取込範囲" in empty["location"]["section_warnings"][0]
+    partial, = watch([BEAM, MADE], readings=[dict(READ, questions=[{}], questions_omitted=2)])
+    assert "確かめが要る形 3 件" in partial["location"]["section_warnings"][-1]
 
 
 def test_member_change_on_same_page_invalidates_answer_but_order_does_not():

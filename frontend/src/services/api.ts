@@ -428,6 +428,7 @@ export interface WatchSuspicion {
         floors?: string[]; level_m?: number; floor_id?: string; floor?: string;
         drawing?: string; drawing_id?: string; page?: number; source_sha256?: string | null;
         section_view_boxes?: WatchSectionView[];
+        section_warnings?: string[];
         /** 質問から作った壁、または同じ図面の同じ頁の壁。断面との対応は人が原図で確認する。 */
         section_walls?: { member_id: string; floor_id: string; name: string; from_question: boolean }[];
     };

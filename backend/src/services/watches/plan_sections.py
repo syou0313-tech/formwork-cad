@@ -71,6 +71,22 @@ class _Page:
     def location(self):
         result = dict(drawing=self.drawing.get("filename") or "", drawing_id=self.source,
                       page=self.number, floors=[self.names.get(f) or f for f in self.floors])
+        # 長い根拠を閉じても、原図や読取結果をそのまま使えない理由は手元に残す。
+        warnings = []
+        if not self.members:
+            warnings.append("この頁から作った部材が無いため、階と取込範囲を確認してください。")
+        if self.reading and not self.reading_matches:
+            warnings.append("原図の版または読取階を照合できないため、候補を転用していません。")
+        elif self.reading_matches:
+            if self.version_warning:
+                warnings.append(self.version_warning)
+            if self.reading.get("status") != "ok":
+                warnings.append("断面の図を読めませんでした。原図を確認してください。")
+            else:
+                questions = len(self.reading.get("questions") or []) + int(self.reading.get("questions_omitted") or 0)
+                if questions:
+                    warnings.append(f"確かめが要る形 {questions} 件。根拠と原図を照合してください。")
+        result["section_warnings"] = warnings
         digest = self.drawing.get("content_sha256")
         if isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest):
             result["source_sha256"] = digest
