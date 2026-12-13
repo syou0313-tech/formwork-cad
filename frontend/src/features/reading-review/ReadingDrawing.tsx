@@ -18,6 +18,7 @@ export type ReadingImageState = 'loading' | 'loaded' | 'failed' | 'unavailable';
 
 interface Props {
     imageUrl: string | null;
+    referenceOnly?: boolean;
     unavailableText?: string;
     regions?: number[][];
     overlay: ReadingOverlay | null;
@@ -78,7 +79,7 @@ export function ReadingDrawing(props: Props) {
 }
 
 function ReadingDrawingSource({
-    imageUrl, unavailableText, regions, overlay, marks, missing, missingKind = 'decide', focusedMissing, onSelectMember, onImageStateChange,
+    imageUrl, referenceOnly, unavailableText, regions, overlay, marks, missing, missingKind = 'decide', focusedMissing, onSelectMember, onImageStateChange,
 }: Props) {
     const frame = useRef<HTMLDivElement | null>(null);
     const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
@@ -210,11 +211,11 @@ function ReadingDrawingSource({
             {!!regionRects.length && <button type="button" className="rounded bg-violet-900 px-2 py-1 text-white"
                 onClick={() => { setShowMarks(true); showRegions(); }}>読取範囲</button>}
             <button type="button" className="rounded bg-zinc-800 px-2 py-1 text-zinc-100" onClick={() => setView({ zoom: 1, x: 0, y: 0 })}>全体</button>
-            <button type="button" className="rounded bg-zinc-800 px-2 py-1 text-zinc-100" aria-pressed={showMarks}
-                onClick={() => setShowMarks(value => !value)}>{showMarks ? '枠を隠す' : '枠を出す'}</button>
+            {!referenceOnly && <button type="button" className="rounded bg-zinc-800 px-2 py-1 text-zinc-100" aria-pressed={showMarks}
+                onClick={() => setShowMarks(value => !value)}>{showMarks ? '枠を隠す' : '枠を出す'}</button>}
         </div>
         {!natural && <p role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-zinc-600">図面を読み込んでいます…</p>}
-        {!overlay && <p className="absolute bottom-2 left-2 rounded bg-zinc-900/90 px-2 py-1 text-xs text-zinc-200">
+        {!overlay && !referenceOnly && <p className="absolute bottom-2 left-2 rounded bg-zinc-900/90 px-2 py-1 text-xs text-zinc-200">
             図面と部材の位置を対応付けられないので、部材の枠は出ていません</p>}
     </div>;
 }

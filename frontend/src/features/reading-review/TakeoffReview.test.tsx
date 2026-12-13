@@ -32,6 +32,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('全階の拾い確認', () => {
+    it('重複候補の部材数と取込元の行数を分け、指定の階と取込元を比較で開く', async () => {
+        const onCompare = vi.fn();
+        render(<TakeoffReview {...props} onCompare={onCompare} />);
+        open();
+        await screen.findByRole('table');
+        expect(screen.getByText('重複候補 2 部材')).toBeInTheDocument();
+        fireEvent.click(button(/重複の疑い 1行/));
+        fireEvent.click(button(/2階 詳細.*比較を開く/));
+        expect(onCompare).toHaveBeenCalledWith('f2', 'other');
+        expect(props.onSelect).not.toHaveBeenCalled();
+    });
+
     it('開いた時だけ読み込み、保存済みのゼロと工区外を区別して、重複候補の階・原図へ移る', async () => {
         render(<TakeoffReview {...props} />);
         expect(get).not.toHaveBeenCalled();

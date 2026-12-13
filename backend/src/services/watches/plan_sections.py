@@ -71,6 +71,22 @@ class _Page:
     def location(self):
         result = dict(drawing=self.drawing.get("filename") or "", drawing_id=self.source,
                       page=self.number, floors=[self.names.get(f) or f for f in self.floors])
+        # 長い根拠を閉じても、原図や読取結果をそのまま使えない理由は手元に残す。
+        warnings = []
+        if not self.members:
+            warnings.append("この頁から作った部材が無いため、階と取込範囲を確認してください。")
+        if self.reading and not self.reading_matches:
+            warnings.append("原図の版または読取階を照合できないため、候補を転用していません。")
+        elif self.reading_matches:
+            if self.version_warning:
+                warnings.append(self.version_warning)
+            if self.reading.get("status") != "ok":
+                warnings.append("断面の図を読めませんでした。原図を確認してください。")
+            else:
+                questions = len(self.reading.get("questions") or []) + int(self.reading.get("questions_omitted") or 0)
+                if questions:
+                    warnings.append(f"確かめが要る形 {questions} 件。根拠と原図を照合してください。")
+        result["section_warnings"] = warnings
         digest = self.drawing.get("content_sha256")
         if isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest):
             result["source_sha256"] = digest
@@ -230,8 +246,8 @@ def plan_sections(drawings: list[dict], records: dict[str, dict], members: list[
                       "断面の数は壁の枚数を示しません。長さと高さが分かるまで面積は不明です。"),
             low_m2=None, high_m2=None, handling="ask",
             question="断面の図や別の図面（矩計図・意匠図）に、基礎梁・基礎の上に立つ腰壁や立上りはありますか",
-            options=(Option("add", "描かれている（下の欄に長さと高さを入れて壁を作る）", resolves=False),
-                     Option("elsewhere", "この頁には無いが、別の図面にある（下の欄に長さと高さを入れて壁を作る）",
+            options=(Option("add", "描かれている（寸法を入力する）", resolves=False),
+                     Option("elsewhere", "別の図面にある（寸法を入力する）",
                             resolves=False),
                      Option("none", "どの図面にも無い（腰壁・立上りの無い建物）", resolves=True,
                             condition="伏図の頁の断面の図とほかの図面に、型枠の要る腰壁・立上りは無いものとした"),
@@ -286,10 +302,19 @@ def section_reconciliation(drawings: list[dict], records: dict[str, dict], membe
             details.append(f"{origin}　{floor}　{wall.get('name') or '壁'}（{mid[:8]}）")
         if len(linked | same) > 12:
             details.append(f"ほか {len(linked | same) - 12} 枚。読取確認で照合してください。")
+        # 作成元がこの質問と一致する壁と、同じ頁を原図に持つ壁だけに移動できるようにする。
+        # 階や名前だけが同じ壁を結び付けない。回答時の照合には引き続き全候補を使う。
+        location = p.location
+        location["section_walls"] = [
+            dict(member_id=mid, floor_id=str(walls[mid]["floor_id"]), name=walls[mid].get("name") or "壁",
+                 from_question=mid in linked)
+            for mid in sorted(linked) + sorted(same - linked)
+            if str(walls[mid].get("floor_id")) in p.names
+        ]
         basis = [(mid, m.get("floor_id"), m.get("type"), m.get("name"), m.get("source_drawing_id"),
                   m.get("source_page"), m.get("width"), m.get("depth"), m.get("height"), m.get("pos_x"),
                   m.get("pos_y"), m.get("pos_z"), mid in linked) for mid, m in sorted(walls.items())]
-        options = [Option("review", "照合を続ける・読取確認で部材を直す", resolves=False)]
+        options = [Option("review", "保留して照合を続ける", resolves=False)]
         if p.members and walls:
             options.append(Option("checked", "原図と照合し、必要な壁は登録済み", resolves=True))
         options.extend([
@@ -299,7 +324,7 @@ def section_reconciliation(drawings: list[dict], records: dict[str, dict], membe
                    condition=f"{p.target}の断面の腰壁・立上りは別途"),
         ])
         found.append(Suspicion(
-            key=f"{REVIEW}:{p.source}:{p.number}", kind=REVIEW, title=title, location=p.location, evidence=reason,
+            key=f"{REVIEW}:{p.source}:{p.number}", kind=REVIEW, title=title, location=location, evidence=reason,
             low_m2=None, high_m2=None, handling="ask", convention=49,
             question=("原図で断面ごとの通りと高さを調べ、伏図で壁の区間を確認してください。"
                       "同じ壁を複数の断面で切っている場合は一度だけ数えます。未登録や重複はありますか。"),

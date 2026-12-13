@@ -4,7 +4,7 @@
 「A-A断面」。腰壁・立上りは渡された図面に描かれていない（別の図面にある）。守りたいこと:
 - 質問は「長さと高さを入れて壁を作る」口（fix.walls）を持ち、初めの階はこの頁の部材の階
 - 人が別の図面で数えた階・長さ・高さ・厚さ・区分を答えると、両面の型枠の壁（HRW）ができる（未確認・印 watch_fill つき・
-  下端は階の床・ほかの部材に接しない仮の位置）。型枠は長さ×高さ×2 面。疑いは消える（作った壁も壁として数える）。
+  下端は階の床・ほかの部材に接しない仮の位置）。側面の参考面積は長さ×高さ×2 面。疑いは消える（作った壁も壁として数える）。
   もとからある部材の数量は 1 つも変わらない。取り消すと消え、疑いが戻る
 - 違う疑いへの壁の寸法・寸法の無い答え・ほかの直し方を混ぜた答え・案件に無い階・範囲の外・古い画面は断る
 """
@@ -22,6 +22,9 @@ from src.services.watches.section_walls_fix import wall_name, wall_size_text
 
 def test_names_and_sizes_are_written_in_mm():
     assert wall_size_text(66.75, 1.0, 0.15) == "L66750×H1000×t150"
+    assert wall_size_text(10.0001, .3009, .1205) == "L10000.1×H300.9×t120.5"
+    assert wall_name(None, 10.0001, .3009, .1205) == "腰壁 L10000.1×H300.9×t120.5"
+    assert wall_size_text(1999.9999, .300, .120) == "L1999999.9×H300×t120"
     assert wall_name(None, 66.75, 1.0, 0.15) == "腰壁 L66750×H1000×t150"
     assert wall_name("  内部立上り ", 9.6, 1.0, 0.15) == "内部立上り"
     assert len(wall_name("あ" * 60, 1.0, 1.0, 0.15)) == 40
@@ -76,6 +79,34 @@ async def _walls(db, floor_id):
                                   .execution_options(populate_existing=True))).scalars().all())
 
 
+async def test_wall_length_cannot_be_shorter_than_thickness(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """画面と同じ2行。片方が逆転していれば全行を保留。等しい辺と0.1mm単位の高さはそのまま保存。"""
+    project, floor_id, _ = await _project(async_db_session, test_organization, test_user)
+    row = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    first = dict(name="腰壁", floor_id=str(floor_id), length_m=10.0001, height_m=.3001, thickness_m=.1201)
+    second = dict(name="立上り", floor_id=str(floor_id), length_m=.3, height_m=1, thickness_m=.3)
+    url = _url(project, "/fixes")
+    body = dict(key=row["key"], fingerprint=row["fingerprint"], answer_fingerprint=row["answer_fingerprint"])
+    for length in (.1, .2999, .29999):
+        result = await client.post(url, cookies=auth_cookies, json={
+            **body, "walls": [first, {**second, "length_m": length}],
+        })
+        assert result.status_code == 422
+        assert result.json()["error"]["message"] == "2 行目の長さが厚さより短くなっています。長さと厚さの入力欄と単位を確認してください。"
+        assert await _walls(async_db_session, floor_id) == []
+    result = await client.post(url, cookies=auth_cookies, json={**body, "walls": [first, second]})
+    assert result.status_code == 200, result.text
+    assert result.json()["fixed"]["count"] == 2
+    walls = {m.name: m for m in await _walls(async_db_session, floor_id)}
+    wall = walls["腰壁"]
+    assert (wall.width, wall.height, wall.depth) == (10.0001, .3001, .1201)
+    assert wall.pos_z == wall.offset_z == .15005
+    assert wall.pos_z - wall.height / 2 == 0
+    assert wall.pos_z + wall.height / 2 == wall.properties["input_review"]["level_value_m"] == .3001
+    assert walls["立上り"].width == walls["立上り"].depth == .3
+
+
 async def test_answer_creates_two_sided_walls_without_changing_the_others_and_undo(
         client, async_db_session, test_organization, test_user, auth_cookies):
     project, floor_id, _beams = await _project(async_db_session, test_organization, test_user)
@@ -103,6 +134,9 @@ async def test_answer_creates_two_sided_walls_without_changing_the_others_and_un
         assert m.properties["watch_fill"]["part"] == "section_wall"
         assert m.properties["input_review"]["position_checked"] is False
         assert "仮の位置" in m.properties["input_review"]["note"]
+        assert "側面のみの参考面積" in m.properties["input_review"]["note"]
+        assert "小口と接続部の控除" in m.properties["input_review"]["note"]
+        assert "位置によらない" not in m.properties["input_review"]["note"]
         assert abs(m.pos_z - m.height / 2) < 1e-6                # 下端は階の床
     a, b = ((m.pos_x - m.width / 2, m.pos_y - m.depth / 2, m.pos_x + m.width / 2, m.pos_y + m.depth / 2)
             for m in made.values())
@@ -231,7 +265,10 @@ async def test_answer_is_stale_after_a_new_section_reading_and_old_form_cannot_a
     assert (await client.put(answers, cookies=auth_cookies, json=old_cancel)).status_code == 409
     result = await client.post(fixes, cookies=auth_cookies, json=fix)
     assert result.status_code == 200 and _row(result.json()) is None
-    assert any(r["kind"] == "section_reconciliation" and not r["resolved"]
-               for r in result.json()["suspicions"])
+    review, = [r for r in result.json()["suspicions"] if r["kind"] == "section_reconciliation"]
+    assert not review["resolved"]
+    linked, = review["location"]["section_walls"]
+    wall, = await _walls(async_db_session, third_id)
+    assert linked == dict(member_id=str(wall.id), floor_id=str(third_id), name=wall.name, from_question=True)
     assert (await client.post(fixes, cookies=auth_cookies, json=fix)).status_code == 409
     assert len(await _walls(async_db_session, third_id)) == 1

@@ -1,16 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, takeoff: vi.fn(), review: vi.fn(), quantity: vi.fn(), notify: vi.fn(), calculating: false, list: vi.fn(), tasks: vi.fn(), readiness: vi.fn(), user: { id: 'u1', organization_id: 'o1' }, ready: true }));
+const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, takeoff: vi.fn(), image: vi.fn(), reasons: vi.fn(), review: vi.fn(), quantity: vi.fn(), notify: vi.fn(), calculating: false, list: vi.fn(), tasks: vi.fn(), readiness: vi.fn(), user: { id: 'u1', organization_id: 'o1' }, ready: true }));
 vi.mock('@/store/useProjectStore', () => ({ useProjectStore: (selector: (state: Record<string, unknown>) => unknown) => selector(mocks.state) }));
 vi.mock('@/store/useAuthStore', () => ({ useAuthStore: (selector: (state: { user: typeof mocks.user }) => unknown) => selector({ user: mocks.user }) }));
 vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: () => ({ isProjectReady: mocks.ready }) }));
 vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn() }));
 vi.mock('@/hooks/useCalculation', () => ({ useCalculation: () => ({ isCalculating: mocks.calculating, handleCalculate: vi.fn() }) }));
 vi.mock('@/constants/errorMessages', () => ({ notifyApiError: mocks.notify }));
-vi.mock('@/services/api', () => ({ api: { get: mocks.takeoff }, readingReviewApi: { get: mocks.review }, calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks }, membersApi: { list: mocks.list }, readinessApi: { get: mocks.readiness } }));
+vi.mock('@/services/api', () => ({ api: { get: mocks.takeoff }, calculationDetailApi: { memberReasons: mocks.reasons }, readingReviewApi: { get: mocks.review }, calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks }, membersApi: { list: mocks.list }, readinessApi: { get: mocks.readiness } }));
 vi.mock('@/components/MemberConflictDialog', () => ({ MemberConflictDialog: () => null }));
-vi.mock('./ReadingDrawing', () => ({ ReadingDrawing: ({ imageUrl }: { imageUrl: string | null }) => <div data-testid="image">{imageUrl}</div> }));
+vi.mock('./ReadingDrawing', () => ({ ReadingDrawing: ({ imageUrl, onImageStateChange }: { imageUrl: string | null; onImageStateChange: (state: string) => void }) => {
+    mocks.image(onImageStateChange);
+    return <div data-testid="image">{imageUrl}</div>;
+} }));
 import { CHECKS_FAILED, CHECKS_LOADING, ReadingReview } from './ReadingReview';
+import { reviewTarget } from './reviewTarget';
 const member = { id: 'm1', name: 'C1', type: 'COL', width: 1, depth: 1, height: 3, pos_x: 1, pos_y: 1, pos_z: 2, properties: {} };
 const review = (name: string) => ({ drawing: { image_url: name }, flags: {}, overlay: null, page_member_ids: [], missing_symbols: [] });
 const quantity = (area: number) => ({ data: { details: [{ id: 'm1', calculation_status: 'calculated', formwork_area: area, concrete_volume: 3 }] } });
@@ -208,6 +212,216 @@ describe('選んだ取込元と表の操作範囲', () => {
         expect(row('g:COL|C1')).toBeNull();
         expect(row('g:COL|C6')).toHaveAttribute('aria-selected', 'true');
     });
+
+    it('腰壁へのリンクは仮配置した1枚だけを選び、質問の図面は部材と紐付けず照合値付きで表示する', async () => {
+        const walls = ['w1', 'w2'].map(id => ({ ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id }));
+        state('p1', 'f1', [...columns, ...walls]);
+        mocks.quantity.mockResolvedValue({ data: { details: [
+            { id: 'w2', calculation_status: 'calculated', formwork_area: 6.07, concrete_volume: 0.36, area_source: 'geometry_b' },
+        ] } });
+        mocks.state.confirmReadings = vi.fn();
+        mocks.state.updateMembersBatch = vi.fn();
+        const target = reviewTarget(new URLSearchParams(`floor=f1&member=w2&drawing=dw&page=2&source_sha256=${'a'.repeat(64)}`));
+        render(<ReadingReview projectId="p1" initialTarget={target} />);
+        await tick();
+        expect(row('m:w1')).toHaveAttribute('aria-selected', 'false');
+        expect(row('m:w2')).toHaveAttribute('aria-selected', 'true');
+        expect(row('m:w2').querySelector('[data-editable-cell]')).toBeVisible();
+        expect(picker()).toHaveValue('');
+        expect(screen.getByText(/質問の参照図/)).toHaveTextContent('2頁');
+        expect(screen.getByTestId('image')).toHaveTextContent(`/api/projects/p1/drawings/dw/pages/2/image?source_sha256=${'a'.repeat(64)}`);
+        expect(screen.getByText(/部材に原図は未登録/)).toBeVisible();
+        expect(screen.getByText(/長さの向きは東西方向/)).toBeVisible();
+        expect(screen.getByRole('region', { name: '選んだ部材の根拠' })).toHaveTextContent('採用数量型枠 6.07㎡');
+        expect(screen.getByText(/入力時の両面の面積は参考値/)).toBeVisible();
+        fireEvent.click(button('選択を解除'));
+        expect(screen.getByTestId('image')).toBeEmptyDOMElement();
+        fireEvent.change(picker(), { target: { value: 'b' } }); await tick(0);
+        expect(screen.getByTestId('image')).toHaveTextContent('drawing-b');
+        expect(mocks.state.updateMembersBatch).not.toHaveBeenCalled();
+        expect(mocks.state.confirmReadings).not.toHaveBeenCalled();
+    });
+
+    it('参照図の取得前は確認を止め、表示後に選択した1枚だけの向きと中心位置を直せる', async () => {
+        const wall = { ...member, type: 'HRW', name: '腰壁', width: 0.12, depth: 10, height: 0.3, id: 'w1' };
+        state('p1', 'f1', [...columns, wall]);
+        mocks.state.confirmReadings = vi.fn().mockResolvedValue({ confirmed: 1 });
+        mocks.state.updateMembersBatch = vi.fn();
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w1&drawing=d&page=1'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        expect(screen.getByText(/長さの向きは南北方向/)).toBeVisible();
+        const selected = row('g:HRW|腰壁');
+        const confirm = within(selected).getByRole('button', { name: '確認' });
+        expect(confirm).toBeDisabled();
+        act(() => mocks.image.mock.lastCall![0]('loaded'));
+        expect(confirm).toBeEnabled();
+        fireEvent.click(button('腰壁 の向きを変える'));
+        expect(mocks.state.updateMembersBatch).toHaveBeenLastCalledWith([
+            { memberId: 'w1', updates: { width: 10, depth: 0.12 } },
+        ], { label: '向きの修正' });
+        fireEvent.paste(selected.querySelectorAll('[data-editable-cell]')[4], {
+            clipboardData: { getData: () => '5\t-0.25' },
+        });
+        expect(mocks.state.updateMembersBatch).toHaveBeenLastCalledWith([
+            { memberId: 'w1', updates: { pos_x: 5, pos_y: -0.25 } },
+        ], { label: '読取の貼り付け' });
+        expect(mocks.state.confirmReadings).not.toHaveBeenCalled();
+        fireEvent.click(confirm); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledWith(['w1']);
+    });
+
+    it.each(['drawing=d&page=1', 'drawing=d&page=0'])('参照図の未取得・失敗・不正指定は選択解除や別行の操作で確認できない（%s）', async query => {
+        const wall = { ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id: 'w1' };
+        state('p1', 'f1', [...columns, wall]);
+        mocks.state.confirmReadings = vi.fn().mockResolvedValue({ confirmed: 1 });
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w1&' + query));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        const confirm = () => within(row('g:HRW|腰壁')).getByRole('button', { name: '確認' });
+        expect(confirm()).toBeDisabled();
+        const first = mocks.image.mock.lastCall![0];
+        act(() => first('failed'));
+        fireEvent.click(button('選択を解除'));
+        expect(confirm()).toBeDisabled();
+        fireEvent.click(confirm());
+        expect(mocks.state.confirmReadings).not.toHaveBeenCalled();
+        fireEvent.click(button('C6 の原図と数量の根拠を表示'));
+        expect(confirm()).toBeDisabled();
+        fireEvent.click(within(row('g:COL|C6')).getByRole('button', { name: '確認' })); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledWith(['m6']);
+        fireEvent.click(button('参照図を開く')); await tick(0);
+        // 選択解除の前に発行した画像の応答を今回の照合に流用しない。
+        act(() => first('loaded'));
+        expect(confirm()).toBeDisabled();
+        act(() => mocks.image.mock.lastCall![0]('loaded'));
+        if (target.invalidReference) {
+            expect(confirm()).toBeDisabled();
+            expect(screen.getByText(/参照する原図を特定できません/)).toBeVisible();
+        } else {
+            expect(confirm()).toBeEnabled();
+            fireEvent.click(confirm()); await tick(0);
+            expect(mocks.state.confirmReadings).toHaveBeenLastCalledWith(['w1']);
+        }
+    });
+
+    it('同じ符号は親行や一括で参照図付きの壁を確認せず、照合した1枚と他の壁を別々に確認する', async () => {
+        const walls = ['w1', 'w2'].map(id => ({ ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id }));
+        state('p1', 'f1', [...columns, ...walls]);
+        mocks.state.confirmReadings = vi.fn().mockResolvedValue({ confirmed: 1 });
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w2&drawing=d&page=1'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        const confirm = (id: string) => within(row(id)).getByRole('button', { name: '確認' });
+        fireEvent.click(button('選択を解除'));
+        expect(confirm('g:HRW|腰壁')).toBeDisabled();
+        expect(confirm('m:w2')).toBeDisabled();
+        expect(button('問題のない 0 符号を確認')).toBeDisabled();
+        expect(button('注意の 0 符号も確認')).toBeDisabled();
+        fireEvent.click(confirm('m:w1')); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledWith(['w1']);
+        fireEvent.click(within(row('m:w2')).getByRole('button', { name: '参照図を開く' })); await tick(0);
+        act(() => mocks.image.mock.lastCall![0]('loaded'));
+        expect(confirm('g:HRW|腰壁')).toBeDisabled();
+        fireEvent.click(confirm('m:w2')); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenLastCalledWith(['w2']);
+        fireEvent.change(picker(), { target: { value: 'b' } }); await tick(0);
+        fireEvent.click(button('問題のない 1 符号を確認')); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenLastCalledWith(['m2']);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledTimes(3);
+    });
+
+    it('取込元がない階に戻った時も一括確認から参照する壁だけを外す', async () => {
+        const wall = { ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id: 'w1' };
+        mocks.review.mockResolvedValue({ ...review(''), drawing: null, sources: [], source_id: null });
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w1&drawing=d&page=1'));
+        const confirm = vi.fn().mockResolvedValue({ confirmed: 1 });
+        state('p1', 'f1', [columns[0], wall]);
+        const ui = render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        state('p1', 'f2', [columns[0]]);
+        ui.rerender(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        state('p1', 'f1', [columns[0], wall]);
+        mocks.state.confirmReadings = confirm;
+        ui.rerender(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        expect(within(row('g:HRW|腰壁')).getByRole('button', { name: '確認' })).toBeDisabled();
+        fireEvent.click(button('問題のない 1 符号を確認')); await tick(0);
+        expect(confirm).toHaveBeenCalledWith(['m1']);
+        fireEvent.click(button('参照図を開く')); await tick(0);
+        expect(screen.getByTestId('image')).toHaveTextContent('/drawings/d/pages/1/image');
+    });
+
+    it('全階から該当する組だけを開き、両方の原図・根拠を表示後に判断し、数量を変更しない', async () => {
+        HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+        HTMLDialogElement.prototype.close = function () { this.open = false; };
+        const totals = { member_count: 1, counted: 1, excluded: 0, outside: 0, provisional: 0, unconfirmed: 0, overlapping: 1, area: 2, volume: 1 };
+        mocks.takeoff.mockResolvedValue({ data: { totals, coverage_issues: [], page_count: 1, unresolved_page_count: 0,
+            sources: [{ ...totals, floor_id: 'f1', floor_name: '1階', source_id: 'b', filename: '伏図.pdf', page: 1 }], empty_pages: [] } });
+        mocks.review.mockImplementation(async (_floor, id = 'a') => ({ ...report(id),
+            overlay: { x_scale: 1, y_scale: 1, x_offset: 0, y_offset: 0, source: 'members' },
+            overlaps: [{ member_ids: ['m1', 'm2'], basis: 'model', reason: '原点を照合' },
+                { member_ids: ['m1', 'm3', 'm6'], basis: 'model', reason: '別組です' }],
+        }));
+        mocks.reasons.mockImplementation(async (_project, id) => ({
+            total: 1, reasons: [{ id: 'r' + id, member_id: id, type_label: '型枠', reasoning: '計算過程' }],
+        }));
+        mocks.state.softDeleteMember = vi.fn();
+        render(<ReadingReview projectId="p1" />); await tick();
+        const findButton = (label: string | RegExp) => screen.getByText(label, { selector: 'button' });
+        fireEvent.click(findButton('全階の拾い確認')); await tick(0);
+        fireEvent.click(findButton(/重複の疑い/)); fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /1階 伏図.*比較を開く/ })); await tick(0);
+        const compare = within(screen.getByRole('region', { name: '二重計上の確認' }));
+        expect(compare.getByText(/この階で 2 組・4 部材/)).toBeVisible();
+        expect(compare.getByText('取込元 2を含む組')).toBeVisible();
+        expect(compare.queryByText(/別組です/)).toBeNull();
+        expect(findButton('同じ部材')).toBeDisabled();
+        fireEvent.click(findButton('保留'));
+        expect(compare.getByText(/保留します/)).toBeVisible();
+        for (const number of [1, 2]) {
+            fireEvent.click(compare.getByRole('button', { name: new RegExp('取込元 ' + number) })); await tick(0);
+            expect(picker()).toHaveValue(number === 1 ? 'a' : 'b');
+            act(() => mocks.image.mock.lastCall![0]('loaded'));
+            if (number === 2) mocks.reasons.mockRejectedValueOnce(new Error('offline'));
+            fireEvent.click(findButton('計算根拠を見る')); await tick(0);
+            expect(findButton('同じ部材')).toBeDisabled();
+            if (number === 2) { fireEvent.click(findButton('読み直す')); await tick(0); }
+        }
+        expect(compare.getAllByText('根拠を表示済み')).toHaveLength(2);
+        fireEvent.click(findButton('別の部材'));
+        expect(compare.getByText(/両方を残します/)).toBeVisible();
+        fireEvent.click(findButton('同じ部材'));
+        fireEvent.click(findButton('2を残す場合は1の行を見る')); await tick(0);
+        expect(row('g:COL|C1')).toHaveAttribute('aria-selected', 'true');
+        fireEvent.click(findButton('絞り込みを解除'));
+        expect(compare.getByText(/連鎖した組/)).toBeVisible();
+        expect(compare.getAllByRole('button', { name: '同じ部材' })).toHaveLength(1);
+        expect(screen.getByText(/^この階全体/)).toHaveTextContent('型枠 12.00㎡ ／ コンクリート 6.000m³');
+        expect(mocks.state.updateMembersBatch).not.toHaveBeenCalled();
+        expect(mocks.state.confirmReadings).not.toHaveBeenCalled();
+        expect(mocks.state.softDeleteMember).not.toHaveBeenCalled();
+    });
+
+    it('原図の出所がある部材は指定された参照図より取込元を優先し、該当行を開く', async () => {
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=m4&drawing=other&page=9'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick(); await tick(0);
+        expect(row('m:m4')).toHaveAttribute('aria-selected', 'true');
+        expect(picker()).toHaveValue('b');
+        expect(screen.getByTestId('image')).toHaveTextContent('drawing-b');
+        expect(screen.queryByText(/質問の参照図/)).toBeNull();
+    });
+
+    it('階が一致しない時はリンクの参照図や選択を持ち込まない', async () => {
+        const target = reviewTarget(new URLSearchParams('floor=elsewhere&member=m6&drawing=other&page=9'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        expect(screen.getByRole('alert')).toHaveTextContent('指定された階・部材が見つかりません');
+        expect(screen.queryByText(/質問の参照図/)).toBeNull();
+        expect(document.querySelector('[data-review-row][aria-selected=true]')).toBeNull();
+    });
+
+    it.each(['drawing=../wrong&page=1', 'drawing=d&page=0', 'drawing=d&page=1&source_sha256=x'])(
+        '不正な参照指定 %s は別の原図で代用しない', async params => {
+            const target = reviewTarget(new URLSearchParams('floor=f1&member=m6&' + params));
+            render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+            expect(screen.getByRole('alert')).toHaveTextContent('参照する原図を特定できません');
+            expect(screen.getByTestId('image')).toBeEmptyDOMElement();
+            expect(row('g:COL|C6')).toHaveAttribute('aria-selected', 'true');
+        });
 });
 
 describe('ReadingReview identity boundary', () => {

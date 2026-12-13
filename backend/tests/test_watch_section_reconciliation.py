@@ -34,6 +34,7 @@ def test_wall_on_another_drawing_does_not_cover_the_section():
     assert row["kind"] == "section_reconciliation" and not row["resolved"]
     assert "別の頁や出所を特定できない壁 1 枚" in row["evidence"]
     assert row["fix"] is None and row["recommended"] is None
+    assert row["location"]["section_walls"] == []
     assert row["high_m2"] is None and "X1" in row["details"][0]
     unmapped = set()
     questions = _watch_rows({"suspicions": [row]}, unmapped)
@@ -50,6 +51,19 @@ def test_independent_questions_for_pages_with_and_without_a_wall():
     assert len({r.key for r in rows}) == 2
     assert "仮に配置した壁 1 枚" in rows[0].evidence and "仮に配置した壁 0 枚" in rows[1].evidence
     assert "X1" in str(rows[0].details) and "X1" not in str(rows[1].details)
+    assert [w["member_id"] for w in rows[0].location["section_walls"]] == ["made"]
+    assert rows[1].location["section_walls"] == []
+
+
+def test_review_links_are_unique_and_use_only_the_explicit_page_or_question():
+    same = dict(WALL, name="腰壁")
+    linked = dict(MADE, name="腰壁", source_drawing_id="d", source_page=1)
+    other = dict(same, id="unrelated", source_page=2)
+    row, = watch([BEAM, same, linked, other])
+    assert row["location"]["section_walls"] == [
+        dict(member_id="made", floor_id="f1", name="腰壁", from_question=True),
+        dict(member_id="wall", floor_id="f1", name="腰壁", from_question=False),
+    ]
 
 
 @pytest.mark.parametrize("floor", ["f1", "f2", "f3"])
@@ -59,6 +73,9 @@ def test_linked_provisional_wall_always_prevents_a_second_creation(floor):
     assert row["location"]["drawing_id"] == "d" and row["location"]["page"] == 1
     assert row["location"]["source_sha256"] == DRAWING["content_sha256"]
     assert row["location"]["section_view_boxes"] == [MARK]
+    assert row["location"]["section_walls"] == [
+        dict(member_id="made", floor_id=floor, name="壁", from_question=True),
+    ]
 
 
 def test_members_not_made_and_unread_heading_are_visible_without_an_add_action():
@@ -150,9 +167,22 @@ def test_source_replacement_and_legacy_reading_not_silently_confused():
     assert older["recommended"] is None and not older["details"] and "転用していません" in older["evidence"]
     legacy, = watch()
     assert "旧記録" in legacy["evidence"]
+    assert "転用していません" in older["location"]["section_warnings"][0]
+    assert "旧記録" in legacy["location"]["section_warnings"][0]
     current, = watch(readings=[dict(READ, source_sha256="a" * 64)])
     assert "旧記録" not in current["evidence"] and current["recommended"] == "add"
     assert len({r["answer_fingerprint"] for r in (older, legacy, current)}) == 3
+    assert current["location"]["section_warnings"] == []
+
+
+def test_warnings_remain_visible_without_expanding_the_reading_details():
+    failed, = watch([BEAM, MADE], readings=[dict(READ, status="failed")])
+    assert "旧記録" in failed["location"]["section_warnings"][0]
+    assert "読めません" in failed["location"]["section_warnings"][1]
+    empty, = watch([])
+    assert "階と取込範囲" in empty["location"]["section_warnings"][0]
+    partial, = watch([BEAM, MADE], readings=[dict(READ, questions=[{}], questions_omitted=2)])
+    assert "確かめが要る形 3 件" in partial["location"]["section_warnings"][-1]
 
 
 def test_member_change_on_same_page_invalidates_answer_but_order_does_not():

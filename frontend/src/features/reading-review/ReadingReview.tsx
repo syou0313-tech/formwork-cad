@@ -30,6 +30,7 @@ import { CLOSED_UNPLACED_UI, shownView, unplacedLists, type UnplacedUi, type Unp
 import { useFloorTasks } from './useFloorTasks';
 import { OverlapChecks, SourcePicker } from './ReviewChecks';
 import { MemberEvidence, type ReviewDetail } from './MemberEvidence';
+import { referenceImage, type ReviewTarget } from './reviewTarget';
 
 const TYPE_LABELS: Record<string, string> = {
     FND: '基礎', FGB: '基礎梁', COL: '柱', GIR: '大梁', BEM: '小梁', SLB: '床', WAL: '壁', PIT: 'ピット', STR: '階段',
@@ -55,14 +56,17 @@ function membersOfRowId(rowId: string, rows: ReviewRow[]): Member[] {
     return [];
 }
 
-export function ReadingReview({ projectId, initialFloorId = null }: { projectId: string; initialFloorId?: string | null }) {
+type ReviewProps = { projectId: string; initialFloorId?: string | null; initialTarget?: ReviewTarget | null };
+
+export function ReadingReview({ projectId, initialFloorId = null, initialTarget = null }: ReviewProps) {
     const user = useAuthStore(s => s.user);
     // Auth changes invalidate outstanding requests even when project/floor IDs are reused.
-    const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null]);
-    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity} initialFloorId={initialFloorId} />;
+    const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null, initialFloorId, initialTarget]);
+    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity}
+        initialFloorId={initialTarget?.floorId ?? initialFloorId} initialTarget={initialTarget} />;
 }
 
-function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projectId: string; identityKey: string; initialFloorId: string | null }) {
+function ReadingReviewScope({ projectId, identityKey, initialFloorId, initialTarget }: ReviewProps & { identityKey: string }) {
     const { isProjectReady } = useProjectLoading({ projectId, scopeKey: identityKey, initialFloorId });
     useUndoRedo();
     const project = useProjectStore(s => s.currentProject);
@@ -102,10 +106,6 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         ...result, source_id: null, drawing: null, overlay: null, page_member_ids: [],
         missing_symbols: [], dismissed_symbols: [], local_trial_available: false,
     } : result, [manualOnly, result]);
-    const [drawingDisplay, setDrawingDisplay] = useState<{ source: ReadingReviewData | null; state: ReadingImageState } | null>(null);
-    // Bind image events to the exact response object, not only a reusable URL.
-    const imageState = drawingDisplay?.source === data ? drawingDisplay.state : data?.drawing ? 'loading' : 'unavailable';
-    const onImageStateChange = useCallback((state: ReadingImageState) => setDrawingDisplay({ source: data, state }), [data]);
     // 部材は変えずに検査だけを読み直す合図（部材になっていない符号を対象外にした・戻した後）
     const [reviewReload, setReviewReload] = useState(0);
     const reloadReview = useCallback(() => setReviewReload(count => count + 1), []);
@@ -309,6 +309,20 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
     const selected = useMemo(() => (selectedKey ? membersOfRowId(selectedKey, rows) : []), [selectedKey, rows]);
     const selectedIds = useMemo(() => new Set(selected.map(member => member.id)), [selected]);
     const individual = selected.length === 1 ? selected[0] : null;
+    // 質問の参照図を開く対象は、選択解除・別行の選択でも変わらない。原図の登録がある部材は取込元を優先する。
+    const referenceMemberId = initialTarget && initialTarget.floorId === floorId && (initialTarget.reference || initialTarget.invalidReference)
+        && !memberSource.has(initialTarget.memberId) ? initialTarget.memberId : null;
+    const manualTarget = manualOnly && data && referenceMemberId && individual?.id === referenceMemberId;
+    const reference = manualTarget && !initialTarget.invalidReference ? initialTarget.reference : null;
+    // 同じ検査結果でも、選択を切り替えてから届いた前の参照図の読込結果は使わない。
+    const drawingSource = useMemo(() => ({ data, reference }), [data, reference]);
+    const [drawingDisplay, setDrawingDisplay] = useState<{ source: typeof drawingSource; state: ReadingImageState } | null>(null);
+    const imageState = drawingDisplay?.source === drawingSource ? drawingDisplay.state : data?.drawing || reference ? 'loading' : 'unavailable';
+    const onImageStateChange = useCallback((state: ReadingImageState) => setDrawingDisplay({ source: drawingSource, state }), [drawingSource]);
+    // 参照図は対象の1部材にだけ対応する。親行や一括操作で他の部材と一緒に確認しない。
+    const referencePending = useCallback((targets: Member[]) => !!referenceMemberId
+        && targets.some(member => member.id === referenceMemberId && !member.input_status?.is_confirmed)
+        && (targets.length !== 1 || !reference || imageState !== 'loaded'), [referenceMemberId, reference, imageState]);
     // 同じ符号が複数原図にまたがる時は、個別に選ぶまで表示中の原図を保つ。
     useEffect(() => {
         if (!data?.sources?.length || !selected.length) return;
@@ -410,7 +424,8 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
     }, [rows, data, inScope, updateMembersBatch]);
 
     const confirmRows = useCallback(async (targets: ReviewRow[]) => {
-        if (!data || reviewLoading || !targets.every(row => inScope(row.members))) return;
+        if (!data || reviewLoading || !targets.every(row => inScope(row.members))
+            || referencePending(targets.flatMap(row => row.members))) return;
         const ids = targets.flatMap(row => row.members.filter(member => !member.input_status?.is_confirmed)
             .map(member => member.id));
         if (ids.length === 0) return;
@@ -425,9 +440,10 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         } finally {
             setBusy(false);
         }
-    }, [data, reviewLoading, inScope, confirmReadings]);
+    }, [data, reviewLoading, inScope, confirmReadings, referencePending]);
 
     const settleRow = useCallback(async (member: ReviewRow['members'][number]) => {
+        if (referencePending([member])) return;
         setBusy(true);
         try {
             if (await settleReading(member.id)) toast.success(`${member.name} を今の値で確かめました`, TOAST_AT);
@@ -435,7 +451,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         } finally {
             setBusy(false);
         }
-    }, [settleReading]);
+    }, [settleReading, referencePending]);
 
     // 表の部材を選ぶ・部材になっていない符号を選ぶ。原図が寄せる先は 1 つなので、片方を選んだらもう片方の選択を外す
     const selectMemberRow = useCallback((rowId: string) => {
@@ -443,9 +459,11 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         setUnplacedUi(current => (current.focus.length === 0 ? current : { ...current, focus: [] }));
     }, []);
     // 階を移った後、その階の行で該当部材だけを選ぶ。同じ符号の寸法が揃っている行も一緒に編集しない。
-    const [dimensionTarget, setDimensionTarget] = useState<DimensionTarget | null>(null);
+    const [dimensionTarget, setDimensionTarget] = useState<DimensionTarget | null>(initialTarget);
     const chooseMember = (memberId: string) => setDimensionTarget({ floorId, memberId });
-    const chooseSource = (nextFloorId: string, nextSourceId?: string | null) => {
+    const [compareTarget, setCompareTarget] = useState<{ floorId: string; sourceId: string | null } | null>(null);
+    const chooseSource = (nextFloorId: string, nextSourceId?: string | null, compare = false) => {
+        setCompareTarget(compare ? { floorId: nextFloorId, sourceId: nextSourceId } : null);
         setDimensionTarget(null);
         setSelectedKey(null);
         setUnplacedUi(CLOSED_UNPLACED_UI);
@@ -455,6 +473,14 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
     const selectedRow = useRef<HTMLTableRowElement>(null);
     useEffect(() => {
         if (!dimensionTarget || dimensionTarget.floorId !== floorId) return;
+        // 元の案件・階の応答が揃う前に別部材へ移らない。出所のない壁は手入力の一覧で開く。
+        if (dimensionTarget.memberId === initialTarget?.memberId) {
+            if (!data || !members.some(m => m.id === dimensionTarget.memberId && !m.is_deleted)) return;
+            if (!manualOnly && !memberSource.has(dimensionTarget.memberId)) {
+                setSourceChoice({ floorId, id: null });
+                return;
+            }
+        }
         if (manualOnly) {
             if (!data && reviewLoading) return;
             const id = memberSource.get(dimensionTarget.memberId);
@@ -467,10 +493,15 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         const owner = rows.find(row => row.members.some(member => member.id === dimensionTarget.memberId));
         if (owner) {
             if (owner.isGroup) setExpanded(current => new Set(current).add(owner.id));
-            selectMemberRow(owner.isGroup ? `m:${dimensionTarget.memberId}` : owner.id);
+            selectMemberRow(`m:${dimensionTarget.memberId}`);
         }
         setDimensionTarget(null);
-    }, [dimensionTarget, floorId, rows, selectMemberRow, manualOnly, data, reviewLoading, memberSource]);
+    }, [dimensionTarget, floorId, rows, selectMemberRow, manualOnly, data, reviewLoading, memberSource, initialTarget, members]);
+    const targetMissing = initialTarget && dimensionTarget?.memberId === initialTarget.memberId
+        && (floorId !== initialTarget.floorId || !members.some(m => m.id === initialTarget.memberId && !m.is_deleted));
+    const linkedWall = reference && individual && ['HRW', 'WAL'].includes(individual.type) ? individual : null;
+    const wallAxis = linkedWall?.width > 0 && linkedWall.depth > 0 && linkedWall.width !== linkedWall.depth
+        ? linkedWall.width > linkedWall.depth ? '東西' : '南北' : null;
     useEffect(() => {
         if (selectedKey) selectedRow.current?.scrollIntoView?.({ block: 'nearest' });
     }, [selectedKey, data]);
@@ -528,10 +559,33 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
     const checksTitle = checksState === 'failed' ? CHECKS_FAILED : CHECKS_LOADING;
     // 押しても確認できない行（根拠の登録が要る部材だけが残る行）は、まとめての確認に数えない
     const overlapIds = useMemo(() => new Set(floorReview?.overlaps?.flatMap(group => group.member_ids)), [floorReview]);
+    // 計算根拠が読めた印は同じ階・数量取得・取込元の範囲だけ。確認済み・採用の印には使わない。
+    const details = quantityResult?.scope === scope ? quantityResult.details : undefined;
+    const [viewed, setViewed] = useState(new Map<ReviewDetail, string>());
+    const refreshingQuantities = isCalculating || refreshing;
+    const stale = !!project?.calculation_stale_at;
+    useEffect(() => { setViewed(new Map()); }, [details, refreshingQuantities, stale]);
+    const selectedDetail = details?.get(individual?.id);
+    const onReadEvidence = useCallback((shown: boolean) => {
+        if (!selectedDetail || !overlapIds.has(selectedDetail.id)) return;
+        const origin = shown && imageState === 'loaded' && !stale && !refreshingQuantities
+            && data?.overlay && pageIds.has(selectedDetail.id) ? data.source_id : null;
+        setViewed(previous => {
+            if ((previous.get(selectedDetail) ?? null) === origin) return previous;
+            const next = new Map(previous);
+            if (origin) next.set(selectedDetail, origin);
+            else next.delete(selectedDetail);
+            return next;
+        });
+    }, [selectedDetail, overlapIds, imageState, stale, refreshingQuantities, data, pageIds]);
+    useEffect(() => {
+        if (imageState === 'failed' || (data && !data.drawing)) onReadEvidence(false);
+    }, [imageState, data, onReadEvidence]);
     const hasOverlap = (row: ReviewRow) => row.members.some(member => overlapIds.has(member.id))
         || row.flags.some(flag => flag.code === 'POSSIBLE_DUPLICATE');
     const bulkRows = data?.check_note || data?.missing_summary?.checked === false ? [] :
-        rows.filter(row => bulkIds.has(row.members[0].id) && hasConfirmable(row) && !hasOverlap(row));
+        rows.filter(row => bulkIds.has(row.members[0].id) && hasConfirmable(row) && !hasOverlap(row)
+            && !row.members.some(member => member.id === referenceMemberId && !member.input_status?.is_confirmed));
     const cleanRows = bulkRows.filter(row => row.severity === 2);
     const warnRows = bulkRows.filter(row => row.severity === 1);
     const totalArea = floorRows.reduce((total, row) => total + (row.area ?? 0), 0);
@@ -542,7 +596,8 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
             return <button type="button" className="w-full text-right text-xs text-zinc-400 underline decoration-dotted"
                 onClick={() => setExpanded(current => new Set(current).add(row.id))} title="部材ごとに分けて見る">複数</button>;
         }
-        return <EditableCell value={displayNumber(row.values[field])} row={{ id: row.id }} column={{ id: field }}
+        const format = field === 'x' || field === 'y' ? 'position' : 'dimension';
+        return <EditableCell value={displayNumber(row.values[field], format)} row={{ id: row.id }} column={{ id: field }}
             updateData={updateData} onPasteMatrix={onPasteMatrix} editable={editable} type="number" placeholder="未入力" />;
     };
 
@@ -554,7 +609,8 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         const mixedSources = row.isGroup && mixedIds.has(row.members[0].id);
         const allowed = inScope(row.members);
         const otherSource = sourceNumbers.get(memberSource.get(row.members[0].id));
-        const canEdit = !!data && allowed;
+        const canEdit = !!data && allowed && !approved;
+        const needsReference = referencePending(row.members);
         const toSettle = row.members.filter(member => !member.input_status?.is_confirmed && canSettleInReview(member)).length;
         const baseSlabTargets = canEdit ? baseSlabTargetsOf(row) : [];
         const baseSlabReasons = Array.from(new Set(row.members.flatMap(member => baseSlabById.get(member.id)?.reasons ?? [])));
@@ -582,13 +638,14 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     {!child && <span className="ml-1 text-xs text-zinc-500">{TYPE_LABELS[row.type] ?? row.type}</span>}
                     {canEdit && row.shape === 'line' && !row.isGroup && !row.confirmed && <button type="button"
                         aria-label={`${row.name} の向きを変える`} title="東西と南北を入れ替えます"
-                        className="ml-1 text-xs text-zinc-400 hover:text-sky-300"
+                        className="ml-1 text-xs text-sky-200 hover:text-sky-300 disabled:opacity-40"
+                        disabled={busy || row.members[0].is_locked || refreshingQuantities}
                         onClick={event => {
                             event.stopPropagation();
                             const member = row.members[0];
                             void updateMembersBatch([{ memberId: member.id, updates: { width: member.depth ?? 0, depth: member.width ?? 0 } }],
                                 { label: '向きの修正' });
-                        }}>⇄</button>}
+                        }}>{linkedWall && isSelected ? '⇄ 向き変更' : '⇄'}</button>}
                 </td>
                 {COLUMN_ORDER.map(field => <td key={field} data-ss-cell className={numberCellClass}>
                     {renderCell(row, field, canEdit && !row.confirmed)}
@@ -636,8 +693,12 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                         className="text-xs text-sky-200 underline">
                         {otherSource ? `取込元 ${otherSource} を開く` : '原図の指定なしを開く'}
                     </button>}
+                    {allowed && needsReference && !manualTarget && (!row.isGroup || !open) &&
+                        <button type="button" className="mr-1 rounded border border-sky-700 px-2 py-0.5 text-xs text-sky-200"
+                            disabled={busy || checksBlockConfirm}
+                            onClick={event => { event.stopPropagation(); chooseMember(referenceMemberId); }}>参照図を開く</button>}
                     {allowed && !row.isGroup && !row.confirmed && canSettleInReview(row.members[0]) && <button type="button"
-                        disabled={busy || checksBlockConfirm || approved || row.severity === 0}
+                        disabled={busy || checksBlockConfirm || needsReference || approved || row.severity === 0}
                         aria-label={`${row.name} を今の値で確かめた`}
                         title={row.severity === 0 ? '足りない値を入れると確かめられます' : '図面と見比べて、今の値でよければ押します。採った値と食い違いの中身を根拠に残します'}
                         className="rounded bg-amber-700 px-2 py-0.5 text-xs disabled:opacity-30"
@@ -653,12 +714,17 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                         onClick={event => { event.stopPropagation(); setExpanded(current => new Set(current).add(row.id)); }}>
                         個別に比較
                     </button>}
-                    {allowed && !row.confirmed && hasConfirmable(row) && !(row.isGroup && hasOverlap(row)) && <button type="button" disabled={busy || checksBlockConfirm || row.severity === 0}
-                        title={checksBlockConfirm ? checksTitle : row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
+                    {allowed && !row.confirmed && hasConfirmable(row) && !(row.isGroup && hasOverlap(row)) && <button type="button" disabled={busy || checksBlockConfirm || needsReference || approved || row.severity === 0}
+                        title={checksBlockConfirm ? checksTitle : needsReference ? '対象の部材を選び、参照図を表示して個別に確認してください' : row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
                         className="rounded bg-emerald-800 px-2 py-0.5 text-xs disabled:opacity-30"
                         onClick={event => { event.stopPropagation(); void confirmRows([row]); }}>確認</button>}
-                    {child && canEdit && <button type="button" aria-label={`${row.name} を削除`} className="ml-1 text-xs text-zinc-500 hover:text-red-300"
-                        onClick={event => { event.stopPropagation(); softDeleteMember(row.members[0].id); }}>削除</button>}
+                    {child && canEdit && <button type="button" aria-label={`${row.name} を削除`} className="ml-1 text-xs text-zinc-400 hover:text-red-300 disabled:opacity-40"
+                        disabled={busy || checksBlockConfirm || row.members[0].is_locked || refreshingQuantities}
+                        onClick={event => {
+                            event.stopPropagation();
+                            if (hasOverlap(row) && !window.confirm(`${row.name}（${otherSource ? '取込元 ' + otherSource : '原図の指定なし'}）は二重計上の候補です。残す部材と照合しましたか？\nこの1部材をゴミ箱に移すと数量が変わるため再積算が必要です。`)) return;
+                            softDeleteMember(row.members[0].id);
+                        }}>削除</button>}
                 </td>
             </tr>
             {open && row.isGroup && memberRows(row, flags, quantities).map(detail => renderRow(detail, true))}
@@ -677,10 +743,10 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     {project.floors.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
                 </select>
             </label>}
-            <TakeoffReview projectId={projectId} onSelect={chooseSource}
+            <TakeoffReview projectId={projectId} onSelect={chooseSource} onCompare={(id, origin) => chooseSource(id, origin, true)}
                 disabled={isCalculating || busy || refreshing || unplacedTasks.busyFloors.size > 0} />
             <span className="text-xs text-zinc-400" role="status">
-                {manualOnly && '原図の指定なし　'}
+                {manualOnly && !reference && '原図の指定なし　'}
                 <span className="text-red-300">要修正 {counts[0]}</span> ／ <span className="text-amber-300">注意 {counts[1]}</span>
                 {' ／ '}<span className="text-sky-300">確認待ち {counts[2]}</span> ／ <span className="text-emerald-300">確認済み {counts[3]}</span>
             </span>
@@ -696,10 +762,10 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
             </span>
             {project.calculation_stale_at && <span className="text-xs text-amber-200">数量は変更前の保存値です。再積算してください。</span>}
             <span className="ml-auto flex items-center gap-2">
-                <button type="button" disabled={busy || checksBlockConfirm || cleanRows.length === 0} onClick={() => void confirmRows(cleanRows)}
+                <button type="button" disabled={busy || checksBlockConfirm || approved || cleanRows.length === 0} onClick={() => void confirmRows(cleanRows)}
                     title={checksBlockConfirm ? checksTitle : undefined}
                     className="rounded bg-emerald-700 px-3 py-1 text-sm disabled:opacity-30">問題のない {cleanRows.length} 符号を確認</button>
-                <button type="button" disabled={busy || checksBlockConfirm || warnRows.length === 0} onClick={() => void confirmRows(warnRows)}
+                <button type="button" disabled={busy || checksBlockConfirm || approved || warnRows.length === 0} onClick={() => void confirmRows(warnRows)}
                     title={checksBlockConfirm ? checksTitle : undefined}
                     className="rounded bg-amber-800 px-2 py-1 text-sm disabled:opacity-30">注意の {warnRows.length} 符号も確認</button>
                 <button type="button" disabled={isCalculating} onClick={() => void handleCalculate()}
@@ -710,6 +776,9 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
             </span>
         </header>
+        {targetMissing && <p role="alert" className="bg-amber-950 px-3 py-2 text-sm text-amber-200">
+            指定された階・部材が見つかりません。案件に戻り、登録状況を確かめてください。
+        </p>}
         <MissingDimensionsBand floors={project.floors} busy={busy} onChoose={target => {
             setDimensionTarget(target);
             if (target.floorId !== floorId) setCurrentFloor(target.floorId);
@@ -718,11 +787,20 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         <div className="flex min-h-0 flex-1">
             <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} flex shrink-0 flex-col border-r border-zinc-800`}>
                 {sources?.length > 0 && <SourcePicker sources={sources} sourceId={manualOnly ? null : sourceId ?? floorReview.source_id}
-                    manualCount={manualMembers.length}
+                    manualCount={manualMembers.length} referenceOnly={!!reference}
                     busy={unplacedTasks.busyFloors.has(floorId)} onChange={id => chooseSource(floorId, id)} />}
+                {manualTarget && initialTarget.invalidReference && <p role="alert" className="bg-amber-950 px-3 py-2 text-sm text-amber-200">
+                    参照する原図を特定できません。質問に戻り、図面を選び直してください。
+                </p>}
+                {reference && <div className="border-b border-sky-700 bg-sky-950/60 px-3 py-2 text-sm">
+                    <strong className="text-sky-200">質問の参照図　{reference.page}頁</strong>
+                    <p>部材に原図は未登録です。参照図には部材の位置を重ねていません。</p>
+                    {!reference.digest && <p className="text-amber-200">質問時と同じ版か未確認です。</p>}
+                </div>}
                 <div className="min-h-0 flex-1">
                     <ReadingDrawing key={data?.source_id} onImageStateChange={onImageStateChange}
-                        imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
+                        imageUrl={reference ? referenceImage(projectId, reference) : data?.drawing?.image_url ?? null} referenceOnly={!!reference}
+                        overlay={data?.overlay ?? null} marks={marks}
                         regions={source?.regions} unavailableText={manualOnly ? '原図の指定なし。表の符号を選ぶと、数量の根拠を確認できます。' : reviewLoading ? '原図を確認しています…'
                             : checksState === 'failed' ? '原図を取得できませんでした' : source ? 'この取込元の原図は表示できません' : undefined}
                         missing={drawingLabels} missingKind={drawingLabelKind} focusedMissing={unplacedUi.focus}
@@ -730,9 +808,8 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                 </div>
                 {individual && data && <MemberEvidence key={individual.id} projectId={projectId} member={individual}
                     onPage={manualOnly ? null : !!data.overlay && data.page_member_ids.includes(individual.id)}
-                    onClose={() => setSelectedKey(null)} stale={!!project.calculation_stale_at}
-                    detail={quantityResult?.scope === scope ? quantityResult.details.get(individual.id) : undefined}
-                    updating={isCalculating || refreshing} />}
+                    onClose={() => setSelectedKey(null)} stale={stale} detail={selectedDetail}
+                    referenceOnly={!!reference} onRead={onReadEvidence} updating={refreshingQuantities} />}
                 {selected.length > 1 && data && <div className="shrink-0 bg-zinc-900 px-3 py-2 text-xs">
                     {selected[0].name}　{selected.length} 部材
                     {manualOnly ? '（原図の指定なし）' : `のうち表示中の原図に対応する部材は ${data.overlay ? marks.filter(m => m.selected).length : 0} 件です。`}
@@ -743,7 +820,9 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
             </section>
             <section aria-label="部材の表" className="flex min-w-0 flex-1 flex-col">
                 {floorReview && <OverlapChecks key={floorId} review={floorReview} members={members} selectedId={individual?.id}
-                    onSelect={chooseMember} busy={unplacedTasks.busyFloors.has(floorId)} />}
+                    sourceFilter={compareTarget?.floorId === floorId ? compareTarget : null}
+                    details={details} grids={floor?.grids} viewed={viewed} updating={refreshingQuantities} stale={stale}
+                    onSelect={chooseMember} busy={unplacedTasks.busyFloors.has(floorId) || busy || reviewLoading} />}
                 {/* 図面に符号があるのに部材になっていない符号。既定は閉じた 1 行で、開いても右の欄の 4 割まで（下の表を隠さない） */}
                 {floorId && unplacedData && <UnplacedSymbolsBand key={JSON.stringify([floorId, unplacedData.source_id])}
                     projectId={projectId} floorId={floorId} onSelectMember={chooseMember}
@@ -751,7 +830,13 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     busy={unplacedTasks.busyFloors.has(floorId)} run={work => void unplacedTasks.run(floorId, work)}
                     ui={unplacedUi} onOpen={openUnplaced} onView={viewUnplaced} onFocus={focusUnplaced} onReload={reloadReview}
                     onOpenClasses={openClassesDialog} />}
-                {data && (manualOnly || !!sources?.length) && <p className="border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-300">
+                {linkedWall ? <div className="border-b border-sky-800 bg-sky-950/40 px-3 py-2 text-sm">
+                    <strong className="text-sky-200">{linkedWall.name}　長さの向きは{wallAxis ? `${wallAxis}方向` : '未特定'}</strong>
+                    <p>幅は壁厚、長さは長辺、東西・南北は壁の中心位置です。表の単位はmです。</p>
+                    {!approved && !linkedWall.is_locked && !linkedWall.input_status?.is_confirmed &&
+                        <p>選択行の「⇄ 向き変更」で長辺を切り替えます。数値はセルを選んで入力し、照合後に「確認」を押してください。</p>}
+                    {linkedWall.input_status?.is_confirmed && stale && <p>確認済みです。「積算を実行」で数量を更新してください。</p>}
+                </div> : data && (manualOnly || !!sources?.length) && <p className="border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-300">
                     {manualOnly ? '表は原図を指定していない部材だけです。符号を選んで数量の根拠を確認してください。'
                         : '表はこの階全体です。選択中の取込元だけを確認・編集できます。別の取込元は符号を選ぶと開きます。'}
                     {mixedIds.size > 0 && !manualOnly && ' 複数の取込元にまたがる符号は部材ごとに確認してください。'}

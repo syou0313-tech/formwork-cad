@@ -14,13 +14,18 @@ function validHeading(item: WatchSectionView): boolean {
 }
 
 /** 図面名や符号から原図を推測しない。照合値がある場合は画像取得時にも同じ版を要求する。 */
-export function WatchDrawing({ projectId, location, open, onToggle }: {
-    projectId: string; location: WatchSuspicion['location']; open: boolean; onToggle: () => void;
+export function canOpenDrawing(location: WatchSuspicion['location']): boolean {
+    const { drawing_id: drawing, page, source_sha256: digest } = location;
+    return Boolean(drawing && /^[a-zA-Z0-9_-]+$/.test(drawing) && Number.isSafeInteger(page) && page >= 1
+        && (digest == null || /^[a-f0-9]{64}$/.test(digest)));
+}
+
+export function WatchDrawing({ projectId, location, open, onToggle, wide }: {
+    projectId: string; location: WatchSuspicion['location']; open: boolean; onToggle: () => void; wide?: boolean;
 }) {
     const id = useId();
     const { drawing_id: drawing, page, source_sha256: digest, section_view_boxes: boxes } = location;
-    if (!drawing || !/^[a-zA-Z0-9_-]+$/.test(drawing) || !Number.isSafeInteger(page) || page < 1
-        || (digest != null && !/^[a-f0-9]{64}$/.test(digest))) return null;
+    if (!canOpenDrawing(location)) return null;
     const src = `/api/projects/${encodeURIComponent(projectId)}/drawings/${drawing}/pages/${page}/image`
         + (digest ? `?source_sha256=${digest}` : '');
     const label = location.drawing ? `${location.drawing}　${page}頁` : `${page}頁`;
@@ -30,12 +35,12 @@ export function WatchDrawing({ projectId, location, open, onToggle }: {
             aria-expanded={open} aria-controls={open ? id : undefined} onClick={onToggle}>
             {open ? '原図を閉じる' : '原図を見る'}　{label}
         </button>
-        {open && <PagePreview key={src} id={id} src={src} label={label} headings={headings} />}
+        {open && <PagePreview key={src} id={id} src={src} label={label} headings={headings} wide={wide} />}
     </div>;
 }
 
-function PagePreview({ id, src, label, headings }: {
-    id: string; src: string; label: string; headings: WatchSectionView[];
+function PagePreview({ id, src, label, headings, wide }: {
+    id: string; src: string; label: string; headings: WatchSectionView[]; wide?: boolean;
 }) {
     const frame = useRef<HTMLDivElement>(null);
     const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
@@ -76,7 +81,7 @@ function PagePreview({ id, src, label, headings }: {
                 ))}
             </div>}
         </div>}
-        <div ref={frame} tabIndex={0} role="region" aria-label={label} className="max-h-[44vh] overflow-auto">
+        <div ref={frame} tabIndex={0} role="region" aria-label={label} className={wide ? 'max-h-[30vh] overflow-auto lg:max-h-[60vh]' : 'max-h-[44vh] overflow-auto'}>
             <div className="relative" style={{ width: `${zoom * 100}%` }}>
                 <DrawingImage src={src} alt={label} className="block h-auto w-full bg-white"
                     viewKey={zoom} onLoad={() => setState('loaded')} onError={() => setState('failed')} />

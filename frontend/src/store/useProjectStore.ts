@@ -4,7 +4,8 @@
  */
 import { canSettleInReview, confirmationReview, needsEvidenceRegistration, pendingEvidence, settleNote, settleReview } from '@/features/reading-review/readingReviewModel';
 import { create } from 'zustand';
-import { membersApi, calculationApi, projectsApi, type NextAction } from '@/services/api';
+import type { QuestionFilter } from '@/features/question-list/questionListModel';
+import { membersApi, calculationApi, projectsApi, type NextAction, type QuestionRow } from '@/services/api';
 import { toast } from 'sonner';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { memberFieldLabel } from '@/constants/memberFieldLabels';
@@ -159,6 +160,23 @@ export interface Project {
     related_project_id?: string | null;
 }
 
+// 読取確認との往復にだけ使う。永続化せず、案件変更時に開閉状態とともに破棄する。
+export interface QuestionVisit {
+    row: QuestionRow;
+    filter: QuestionFilter;
+    inWorkspace?: boolean;
+    reviewKey?: string;
+}
+
+export interface WatchReview {
+    key: string;
+    drawingId?: string;
+    page?: number;
+    source?: string | null;
+    memberId?: string;
+    filter: 'all' | 'unresolved' | 'unknown';
+}
+
 interface ProjectState {
     // State
     currentProject: Project | null;
@@ -279,13 +297,18 @@ interface ProjectState {
     setCalculationSettingsOpen: (open: boolean) => void;
     // 見落としの疑いの画面（2026-11-12・計画の追記 9）。積算準備・次の一手から開く
     watchOpen: boolean;
-    setWatchOpen: (open: boolean) => void;
+    /** 質問から開いた時と読取確認から戻った時の照合先。閉じた時・案件を切り替えた時に消す。 */
+    watchTargetKey: string | null;
+    watchReview: WatchReview | null;
+    rememberWatchReview: (projectId: string, review: WatchReview) => void;
+    setWatchOpen: (open: boolean, targetKey?: string | null) => void;
     // 壁の質問の画面（C4・2026-11-21）。ヘッダーの「その他」と見落としの疑い（壁の答えの項目）から開く
     wallQuestionsOpen: boolean;
     setWallQuestionsOpen: (open: boolean) => void;
     // 質問の一覧（C4・2026-11-22）。ヘッダーの「その他」から開き、行から今ある画面へ移る
     questionListOpen: boolean;
-    setQuestionListOpen: (open: boolean) => void;
+    questionVisit: QuestionVisit | null;
+    setQuestionListOpen: (open: boolean, visit?: QuestionVisit | null) => void;
     // 工区（施工の範囲）の画面（板 T-K0・2026-11-29）。質問の一覧の最初の問いとヘッダーの「その他」から開く
     workZoneOpen: boolean;
     setWorkZoneOpen: (open: boolean) => void;
@@ -1070,8 +1093,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 clearHistory();
                 // 別の案件へ移ったら、前の案件の積算の設定・見落としの疑いの画面を開いたままにしない
                 set({
-                    calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, questionListOpen: false,
-                    workZoneOpen: false,
+                    calculationSettingsOpen: false, watchOpen: false, watchTargetKey: null, wallQuestionsOpen: false, questionListOpen: false,
+                    workZoneOpen: false, watchReview: null, questionVisit: null,
                     importWizardOpen: false, importWizardDrawingId: null, nextStep: null,
                 });
             }
@@ -1445,11 +1468,28 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         calculationSettingsOpen: false,
         setCalculationSettingsOpen: (open) => set({ calculationSettingsOpen: open }),
         watchOpen: false,
-        setWatchOpen: (open) => set({ watchOpen: open }),
+        watchTargetKey: null,
+        watchReview: null,
+        setWatchOpen: (open, targetKey = null) => set({
+            watchOpen: open, watchTargetKey: open ? targetKey : null, watchReview: null,
+            ...(open ? { questionListOpen: false } : {}),
+        }),
+        rememberWatchReview: (projectId, review) => set(s => {
+            if (!s.watchOpen || s.currentProject?.id !== projectId) return s;
+            // 仮配置で「壁の追加」が「登録壁の照合」に変わる。サーバーが返した照合行だけを引き継ぐ。
+            return {
+                watchTargetKey: review.key, watchReview: review,
+                questionVisit: s.questionVisit?.row.target === 'watch'
+                    ? { ...s.questionVisit, reviewKey: review.key } : s.questionVisit,
+            };
+        }),
         wallQuestionsOpen: false,
         setWallQuestionsOpen: (open) => set({ wallQuestionsOpen: open }),
         questionListOpen: false,
-        setQuestionListOpen: (open) => set({ questionListOpen: open }),
+        questionVisit: null,
+        setQuestionListOpen: (open, visit = open ? get().questionVisit : null) => set({
+            questionListOpen: open && !get().watchOpen, questionVisit: visit,
+        }),
         workZoneOpen: false,
         setWorkZoneOpen: (open) => set({ workZoneOpen: open }),
         importWizardOpen: false,

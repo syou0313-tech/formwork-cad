@@ -31,7 +31,7 @@ function savedValue(reason: MemberReasonHistory['reasons'][number]) {
     return '';
 }
 
-function ReasonHistory({ projectId, memberId }: { projectId: string; memberId: string }) {
+function ReasonHistory({ projectId, memberId, onRead }: { projectId: string; memberId: string; onRead?: (shown: boolean) => void }) {
     const [record, setRecord] = useState<MemberReasonHistory | null>(null);
     const [failed, setFailed] = useState(false);
     const [retry, setRetry] = useState(0);
@@ -47,6 +47,9 @@ function ReasonHistory({ projectId, memberId }: { projectId: string; memberId: s
         }).catch(() => { if (active) setFailed(true); });
         return () => { active = false; };
     }, [projectId, memberId, retry]);
+    useEffect(() => {
+        onRead?.(!failed && !!record?.reasons.length);
+    }, [onRead, failed, record]);
     if (failed) return <p role="alert" className="text-amber-200">根拠を取得できませんでした。
         <button type="button" className="underline" onClick={() => { setFailed(false); setRetry(retry + 1); }}>読み直す</button>
     </p>;
@@ -70,9 +73,9 @@ function ReasonHistory({ projectId, memberId }: { projectId: string; memberId: s
 }
 
 /** 表が同じ符号でまとまっていても、根拠は指定した1部材だけを取得する。 */
-export function MemberEvidence({ projectId, member, detail, onPage, onClose, stale, updating }: {
+export function MemberEvidence({ projectId, member, detail, onPage, onClose, stale, updating, onRead, referenceOnly }: {
     projectId: string; member: Member; detail?: ReviewDetail; onPage: boolean | null; onClose: () => void;
-    stale: boolean; updating: boolean;
+    stale: boolean; updating: boolean; referenceOnly?: boolean; onRead?: (shown: boolean) => void;
 }) {
     const [open, setOpen] = useState(false);
     const source = evidenceOf(member).source_text;
@@ -87,13 +90,15 @@ export function MemberEvidence({ projectId, member, detail, onPage, onClose, sta
             <span>東西 {displayNumber(values.x)}m ／ 南北 {displayNumber(values.y)}m</span>
             <button type="button" className="ml-auto text-zinc-300 underline" onClick={onClose}>選択を解除</button>
         </div>
-        {!onPage && <p className="text-amber-200">{onPage === null
+        {!onPage && !referenceOnly && <p className="text-amber-200">{onPage === null
             ? 'この部材には原図の指定がありません。' : 'この部材の位置は表示中の原図に対応付けられません。'}</p>}
         {typeof source === 'string' && source.trim() && <p>図面の文字　{source}</p>}
         {stale && <p className="text-amber-200">前回の積算後に変更があります。数量と根拠は再積算して確認してください。</p>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {updating ? <span>数量を更新しています…</span> : hasQuantity ? <span className="tabular-nums">
-                {status === 'provisional' && <strong className="mr-1 text-amber-200">仮の数量</strong>}
+                {stale && <strong className="mr-1 text-amber-200">変更前</strong>}
+                {status === 'provisional' ? <strong className="mr-1 text-amber-200">仮の数量</strong>
+                    : <strong className="mr-1 text-sky-200">採用数量</strong>}
                 型枠 {detail.formwork_area.toFixed(2)}㎡ ／ 体積 {detail.concrete_volume.toFixed(3)}m³
             </span> : <span className="text-amber-200">{status === 'excluded' ? '積算に含めていません' : '数量を確認できません'}</span>}
             <button type="button" className="rounded border border-sky-700 px-2 py-1 text-sky-200 hover:bg-sky-950 disabled:opacity-50"
@@ -102,8 +107,10 @@ export function MemberEvidence({ projectId, member, detail, onPage, onClose, sta
             </button>
         </div>
         {hasQuantity && !updating && <p className="text-zinc-300">型枠の算出方法　{AREA_SOURCE[detail.area_source] || '不明'}</p>}
+        {member.type === 'HRW' && hasQuantity && !updating && detail.area_source === 'geometry_b' &&
+            <p className="text-amber-100">入力時の両面の面積は参考値です。積算では小口や接触面の扱いで面積が変わります。</p>}
         {!updating && [...detail?.calculation_errors ?? [], ...detail?.provisional_reasons ?? [], ...detail?.quantity_notes ?? []]
             .map((note, i) => <p key={i} className="text-amber-200">{note}</p>)}
-        {open && !updating && <ReasonHistory memberId={member.id} projectId={projectId} />}
+        {open && !updating && <ReasonHistory memberId={member.id} projectId={projectId} onRead={onRead} />}
     </section>;
 }

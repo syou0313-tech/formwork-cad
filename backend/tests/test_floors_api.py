@@ -14,6 +14,7 @@ pos_z は「その階の床を0とした階内相対Z」で、世界座標は po
 旧実装は pos_z を絶対Zとみなして差分を足しており、階内相対で入る取込データと
 食い違っていた（規約の正典: backend/src/db/queries/spatial_queries.py 冒頭）。
 """
+import asyncio
 from uuid import uuid4
 
 import pytest_asyncio
@@ -186,6 +187,41 @@ class TestStoryHeightInput:
                                      json={"story_height": None})
         assert cleared.status_code == 200, cleared.text
         assert cleared.json()["story_height"] is None
+
+    async def test_question_fills_blank_height_only_once(
+        self, client: AsyncClient, test_user: User, floor_project,
+    ):
+        """別の人が入力した階高を、開いたままの質問や再送で上書きしない。"""
+        _, floor = floor_project
+        url = f"/api/floors/{floor.id}"
+        client.cookies.update(_cookies(test_user))
+        blank_only = {"only_if_story_height_unset": True}
+        assert (await client.patch(url, json=blank_only)).status_code == 422
+        first = await client.patch(url, json={**blank_only, "story_height": 3.2})
+        assert first.status_code == 200, first.text
+        assert first.json()["story_height"] == 3.2
+        conflict = await client.patch(url, json={**blank_only, "story_height": 4.0, "name": "別の名前"})
+        assert conflict.status_code == 409, conflict.text
+        saved = await client.patch(url, json={})
+        assert saved.json()["story_height"] == 3.2
+        assert saved.json()["name"] == "1F"
+        # 従来の編集では、明示して訂正できる。
+        assert (await client.patch(url, json={"story_height": 4.1})).json()["story_height"] == 4.1
+
+    async def test_two_sessions_answering_the_same_blank_height_have_one_winner(
+        self, real_client: AsyncClient, test_user: User, floor_project, read_back,
+    ):
+        _, floor = floor_project
+        real_client.cookies.update(_cookies(test_user))
+        responses = await asyncio.wait_for(asyncio.gather(*(
+            real_client.patch(f"/api/floors/{floor.id}", json={
+                "only_if_story_height_unset": True, "story_height": height,
+            }) for height in (3.1, 4.2)
+        )), timeout=15)
+        assert sorted(r.status_code for r in responses) == [200, 409]
+        winner = next(r.json()["story_height"] for r in responses if r.status_code == 200)
+        async with read_back() as db:
+            assert (await db.get(Floor, floor.id)).story_height == winner
 
     async def test_duplicate_inherits_but_lets_the_human_clear_it(
         self, client: AsyncClient, test_user: User, floor_project,

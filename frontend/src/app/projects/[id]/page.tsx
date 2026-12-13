@@ -19,6 +19,7 @@ import { CalculationModal } from '@/components/CalculationModal';
 import { HistoryControl } from '@/components/HistoryControl';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { projectEditRestriction } from '@/hooks/useProjectEditRestriction';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
@@ -70,7 +71,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     }, []);
 
     const [isCalculationModalOpen, setCalculationModalOpen] = useState(false);
-    const [isExportPanelOpen, setExportPanelOpen] = useState(false);
+    const [exportProjectId, setExportProjectId] = useState<string | null>(null);
 
     const {
         currentProject, currentFloorId, viewMode, isMeasurementMode, drawMode, setDrawMode,
@@ -81,7 +82,18 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const setQuestionListOpen = useProjectStore(s => s.setQuestionListOpen);
     const setWorkZoneOpen = useProjectStore(s => s.setWorkZoneOpen);
     const setWatchOpen = useProjectStore(s => s.setWatchOpen);
-    const { logout, user } = useAuthStore();
+    const { logout, user, isLoading: authLoading } = useAuthStore();
+    const restriction = projectEditRestriction(user?.role, authLoading);
+    const calculationBlock = restriction ?? (currentProject?.settings?.status === 'approved'
+        ? '承認済みのため再計算できません。' : null);
+    const projectReady = currentProject?.id === projectId;
+    const next = useProjectStore(s => s.nextStep?.projectId === projectId ? s.nextStep.action : null);
+    // 積算準備の「出力できる」は承認の判定ではない。帳票の確認先だけを案内する。
+    const guidance = restriction ?? (currentProject?.settings?.status === 'approved'
+        ? '承認済みの案件と帳票を確認する'
+        : next?.target === 'export'
+            ? currentProject?.calculation_stale_at ? null : '帳票の内容を確認する'
+            : next?.label_ja);
 
     const openCalculationSettings = () => {
         if (toolsMenuRef.current) toolsMenuRef.current.open = false;
@@ -92,6 +104,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         setWallQuestionsOpen(true);
     };
     const openQuestionList = () => {
+        if (!projectReady) return;
         if (toolsMenuRef.current) toolsMenuRef.current.open = false;
         setQuestionListOpen(true);
     };
@@ -112,8 +125,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         calculationMode, handleCalculate, handleModeChange,
     } = useCalculation({ projectId: currentProject?.id });
 
+    const calculationDisabled = !projectReady || isCalculating || !!calculationBlock;
     const onCalculateClick = async () => {
-        if (isCalculating) return;
+        if (calculationDisabled) return;
         setCalculationModalOpen(true);
         await handleCalculate();
     };
@@ -160,27 +174,34 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             {/* WS-C: AI取込の進捗（右下浮遊・パネルを閉じても追跡が見える） */}
             {activeImportTask && <ImportProgressCard floating />}
             <MemberConflictDialog />
-            <header className="h-12 bg-card border-b border-border flex items-center px-4 gap-4">
+            <header className="h-12 bg-card border-b border-border flex items-center px-2 gap-2 2xl:px-4 2xl:gap-4">
                 <Link href="/projects" className="hover:opacity-80 transition-opacity">
-                    <h1 className="font-semibold text-lg tracking-tight">
+                    <h1 className="whitespace-nowrap font-semibold text-lg tracking-tight">
                         <span className="text-blue-500">型枠</span>積算CAD
                     </h1>
                 </Link>
 
-                <div className="h-6 w-px bg-border mx-2" />
+                <div className="h-6 w-px bg-border mx-1 2xl:mx-2" />
                 <HistoryControl />
 
-                <div className="flex-1 flex items-center gap-4">
-                    <div className="text-sm text-muted-foreground flex items-center gap-2">
-                        <span>{currentProject?.name || 'No Project'}</span>
+                <div className="flex min-w-0 flex-1 items-center gap-2 2xl:gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground">
+                        <div className="min-w-0">
+                            <div className="truncate" title={projectReady ? currentProject.name : undefined}>{projectReady ? currentProject.name : '読込中…'}</div>
+                            {projectReady && guidance && (
+                                <div className="hidden truncate text-xs text-sky-200 xl:block" title={guidance}>
+                                    {!restriction && <span className="sr-only 2xl:not-sr-only">次にすること　</span>}{guidance}
+                                </div>
+                            )}
+                        </div>
                         {/* 拾いの基準（2026-08-10 P0）。この画面の数量がどちらの図面由来かを常時明示。
                             ヘッダーは 1440px で満杯（4-6 の実測）のため最小の文字数に留める */}
-                        {currentProject && (
+                        {projectReady && (
                             <span
                                 title={currentProject.quantity_basis === 'shop'
                                     ? '施工図から拾う現場（職人への指示用の数量）'
                                     : '設計図（構造寸法）から拾う現場（組への見積用の数量）'}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${currentProject.quantity_basis === 'shop'
+                                className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium border ${currentProject.quantity_basis === 'shop'
                                     ? 'bg-amber-900/60 text-amber-300 border-amber-700'
                                     : 'bg-secondary text-muted-foreground border-border'}`}
                             >
@@ -189,7 +210,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         )}
                     </div>
                     {/* WS-F: 積算準備チェック（足りない物を常時可視化） */}
-                    <ReadinessChips />
+                    {projectReady && <ReadinessChips />}
                     <Link href={`/projects/${projectId}/review`}
                         className="shrink-0 rounded border border-emerald-700 bg-emerald-950/60 px-2 py-1 text-xs text-emerald-200 hover:bg-emerald-900/60">
                         読取確認
@@ -203,37 +224,32 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         ヘッダー側は積算準備チェックの警告1件として出る */}
                 </div>
 
-                <div className="flex items-center gap-3">
-                    {/* ヘッダーの整理（2026-08-12 UX検査・翔さん選択A）。
-                        旧: 12 個のボタンが同じ強さで一列に並び、初見で「まずどれを押すか」が
-                        決まらなかった。常時出すのは日常の3つ（積算実行・出力・自動保存の状態）
-                        だけにして、CAD 操作系（吸着・検証・計測・作図）と管理系
-                        （2D/3D 切替・官公庁様式・ログアウト）は「その他」へ畳む。
-                        **機能は1つも削っていない**（誤操作ガードも不変） */}
-
-                    {currentProject?.reading_v2_pilot && (
+                <div className="flex shrink-0 items-center gap-2 2xl:gap-3">
+                    {/* よく使う質問・積算・出力・自動保存は一列に保つ。補助操作は「その他」へ。 */}
+                    {projectReady && (
                         <button type="button" onClick={openQuestionList}
-                            className="rounded border border-sky-500 px-3 py-1.5 text-xs text-sky-200 hover:bg-sky-900">
-                            開発用の確認事項
+                            className="shrink-0 rounded border border-sky-600 px-3 py-1.5 text-sm text-sky-100 hover:bg-sky-900">
+                            {currentProject.reading_v2_pilot ? '開発用の確認事項' : '質問の一覧'}
                         </button>
                     )}
-                    <button onClick={onCalculateClick} disabled={!currentProject || isCalculating}
-                        title={isCalculating
+                    <button onClick={onCalculateClick} disabled={calculationDisabled}
+                        title={calculationBlock ?? (isCalculating
                             ? '積算を実行中です'
-                            : '公共建築数量積算基準に基づく型枠積算を実行'}
+                            : '公共建築数量積算基準に基づく型枠積算を実行')}
                         aria-label={isCalculating ? '積算中' : '積算を実行'}
-                        aria-disabled={!currentProject || isCalculating}
+                        aria-disabled={calculationDisabled}
                         className={`px-4 py-1.5 text-sm font-medium rounded shadow-sm flex items-center gap-2 transition-all active:scale-95
-                            ${!currentProject || isCalculating
+                            ${calculationDisabled
                                 ? 'bg-gray-400 cursor-not-allowed opacity-50'
                                 : 'bg-green-600 hover:bg-green-500 text-white'}`}>
                         <span aria-hidden="true">📊</span> {isCalculating ? '積算中' : '積算実行'}
                     </button>
 
-                    <button onClick={() => setExportPanelOpen(true)} title="数量表をExcelで出力（総括・符号別・階別）"
-                        aria-label="官公庁様式で出力"
-                        className="px-3 py-1.5 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white rounded shadow-sm flex items-center gap-1.5 transition-all active:scale-95">
-                        <span aria-hidden="true">🏛️</span> 出力
+                    <button type="button" onClick={() => setExportProjectId(projectId)} disabled={!projectReady || isCalculating}
+                        title={isCalculating ? '積算が終わってから出力できます' : '数量表Excel・計算根拠書PDF・社内内訳書・官公庁様式'}
+                        aria-label="帳票を出力" aria-haspopup="dialog"
+                        className="px-3 py-1.5 text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white rounded shadow-sm flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50">
+                        <span aria-hidden="true">↓</span> 出力
                     </button>
 
                     {/* 編集はセル/パネル単位で即時にサーバ保存される（旧「保存」ボタンは
@@ -267,7 +283,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                             <div className="h-px bg-border my-1" />
                             <div className="px-2 text-[10px] text-muted-foreground">この案件の数え方</div>
                             {/* 質問の一覧（C4・2026-11-22）。今ある確かめの結果を聞く順（建物の条件 → … → 承認と帳票）に並べる */}
-                            <button onClick={openQuestionList}
+                            <button onClick={openQuestionList} disabled={!projectReady}
                                 title="建物の条件・通り芯・図面の割り当て・部材リスト・伏図・積算・承認の順に、答えが要る問いを並べる"
                                 className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
                                 📋 質問の一覧（聞く順）
@@ -382,8 +398,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         <SpreadsheetPanel sidePanel={isTableFocused ? <PropertyPanel /> : null} />
                     </div>
 
-                    {isHydrated && isExportPanelOpen && (
-                        <MLITExportPanel onClose={() => setExportPanelOpen(false)} />
+                    {isHydrated && projectReady && exportProjectId === projectId && (
+                        <MLITExportPanel onClose={() => setExportProjectId(null)} />
                     )}
                 </main>
 
@@ -404,9 +420,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
             {/* 積算の設定（ヘッダーの「その他」・積算準備・次の一手から開く。開閉はストア） */}
             {isHydrated && <CalculationSettingsDialog />}
-            {isHydrated && <WatchDialog />}
+            {isHydrated && projectReady && <WatchDialog />}
             {isHydrated && <WallQuestionsDialog />}
-            {isHydrated && <QuestionListDialog onRunCalculation={() => { void onCalculateClick(); }} />}
+            {isHydrated && projectReady && <QuestionListDialog onRunCalculation={() => { void onCalculateClick(); }} />}
             {isHydrated && <WorkZoneDialog />}
 
             {/* エラーモーダル（ストアの error state を監視） */}

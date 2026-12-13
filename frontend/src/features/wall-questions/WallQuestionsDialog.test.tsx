@@ -30,6 +30,7 @@ vi.mock('@/services/api', () => ({
     projectsApi: { get: mocks.getProject }, readinessApi: {}, calculationApi: {}, membersApi: {},
 }));
 
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { WallQuestionsDialog } from './WallQuestionsDialog';
 import { REMOVED_STALE, SAVED_STALE } from './wallQuestionsModel';
@@ -72,6 +73,7 @@ const ROWS = () => [
 
 describe('壁の質問の画面', () => {
     beforeEach(() => {
+        useAuthStore.setState({ user: { role: 'member' } as never, isLoading: false });
         mocks.questions.mockReset();
         mocks.put.mockReset();
         mocks.getProject.mockReset();
@@ -211,6 +213,19 @@ describe('壁の質問の画面', () => {
         expect(screen.getByTestId('wall-accept-all')).toBeDisabled();
         // 一部は保存されたので、積算準備は取り直す
         expect(useProjectStore.getState().readinessRevision).toBe(1);
+    });
+
+    it('閲覧者は壁の候補を読めるが、個別の入力と推奨の一括反映はできない', async () => {
+        useAuthStore.setState({ user: { role: 'viewer' } as never });
+        mocks.questions.mockResolvedValue(table(ROWS()));
+        openFor();
+        render(<WallQuestionsDialog />);
+        const rows = await screen.findAllByTestId('wall-question-row');
+        expect(screen.getByRole('note')).toHaveTextContent('閲覧者');
+        expect(within(rows[0]).getByRole('button', { name: '推奨を受ける' })).toBeDisabled();
+        expect(within(rows[0]).getByRole('button', { expanded: false })).toBeDisabled();
+        expect(screen.getByTestId('wall-accept-all')).toBeDisabled();
+        expect(mocks.put).not.toHaveBeenCalled();
     });
 
     it('承認済みの案件は押せない', async () => {
