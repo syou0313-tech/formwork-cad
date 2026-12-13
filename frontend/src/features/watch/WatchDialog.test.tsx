@@ -9,6 +9,7 @@
  *     直した記録を右に出して取り消せる。直した・取り消した後は、変わった階の部材と案件の状態を読み直す
  * ストアは実物を使い、API だけをモックする。
  */
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -120,6 +121,212 @@ describe('見落としの疑いの画面', () => {
         expect(within(checks).getByText('問題なし')).toBeTruthy();
     });
 
+    it('未解決で面積が分からない疑いを絞り、答えた後も作業が残るものを含める。0㎡は不明に入れない', async () => {
+        const unknown = { low_m2: null, high_m2: null };
+        mocks.get.mockResolvedValue(result([
+            suspicion('未回答', unknown),
+            suspicion('答え直し', { ...unknown, state: 'stale' }),
+            suspicion('計算済み', { low_m2: 0, high_m2: 0 }),
+            suspicion('推奨', { state: 'auto', chosen: 'separate', resolved: true }),
+            suspicion('未反映', { ...unknown, state: 'answered', chosen: 'add' }),
+            suspicion('別途', { ...unknown, state: 'answered', chosen: 'separate', resolved: true }),
+        ]));
+        openFor();
+        render(<WatchDialog />);
+        const list = within(await screen.findByTestId('watch-suspicions'));
+        const visible = () => list.getAllByRole('article').map(item => item.dataset.key);
+        const complete = list.getByRole('button', { name: 'すべて 6件' });
+        const unresolved = list.getByRole('button', { name: '未解決 4件' });
+        const unmeasured = list.getByRole('button', { name: '未解決・面積不明 3件' });
+        expect(complete.getAttribute('aria-pressed')).toBe('true');
+        fireEvent.click(unresolved);
+        expect(visible()).toEqual(['未回答', '答え直し', '計算済み', '未反映']);
+        fireEvent.click(unmeasured);
+        expect(visible()).toEqual(['未回答', '答え直し', '未反映']);
+        expect(list.getByText('回答済み・未解決')).toBeTruthy();
+        expect(list.getByText(/3件を非表示/)).toBeTruthy();
+        expect(list.getByText(/面積不明の疑いは見込みの合計に含みません/)).toBeTruthy();
+        expect(screen.getByText('案件全体の集計')).toBeTruthy();
+        fireEvent.click(complete);
+        expect(visible()).toHaveLength(6);
+        expect(mocks.answer).not.toHaveBeenCalled();
+        expect(mocks.fix).not.toHaveBeenCalled();
+    });
+
+    it('絞り込み中の回答は押した1件だけを送り、0件になっても全体の未解決を隠さない', async () => {
+        const a = suspicion('上限不明', { low_m2: 0, high_m2: null });
+        const b = suspicion('見込あり');
+        mocks.get.mockResolvedValue(result([a, b]));
+        mocks.answer.mockResolvedValue(result([b, { ...a, state: 'answered', chosen: 'separate', resolved: true }]));
+        openFor();
+        render(<WatchDialog />);
+        const list = within(await screen.findByTestId('watch-suspicions'));
+        const draft = within(list.getAllByRole('article')[1]).getByRole('textbox') as HTMLInputElement;
+        fireEvent.change(draft, { target: { value: '確認中の控え' } });
+        fireEvent.click(list.getByRole('button', { name: '未解決・面積不明 1件' }));
+        expect(draft.disabled).toBe(true);
+        fireEvent.click(list.getByRole('button', { name: /別途/ }));
+        expect(await list.findByText(/絞り込みに該当する疑いはありません/)).toBeTruthy();
+        expect(screen.queryByText('見落としの疑いはありません。')).toBeNull();
+        expect(list.getByRole('button', { name: '未解決 1件' })).toBeTruthy();
+        expect(mocks.answer).toHaveBeenCalledTimes(1);
+        expect(mocks.answer).toHaveBeenCalledWith('p1', [
+            { key: a.key, answer: 'separate', reason: '', fingerprint: a.fingerprint },
+        ]);
+        fireEvent.click(list.getByRole('button', { name: 'すべて 2件' }));
+        expect(list.getByDisplayValue('確認中の控え')).toBeTruthy();
+    });
+
+    it('原図を開くと案件・図面・頁・版を固定し、別の図へ移ると前の図と拡大状態を残さない', async () => {
+        const digest = 'a'.repeat(64);
+        const location = { drawing: '断面図.pdf', drawing_id: 'd1', page: 3, source_sha256: digest };
+        mocks.get.mockResolvedValue(result([
+            suspicion('A', { kind: 'section_reconciliation', location, low_m2: null, high_m2: null }),
+            suspicion('B', { location: { ...location, drawing_id: 'd2', source_sha256: undefined } }),
+        ]));
+        openFor({ status: 'approved' });
+        render(<WatchDialog />);
+        const list = within(await screen.findByTestId('watch-suspicions'));
+        const [first, second] = list.getAllByRole('article').map(card => within(card));
+        expect(list.queryByRole('img')).toBeNull();
+        fireEvent.click(first.getByRole('button', { name: /原図を見る/ }));
+        const image = first.getByRole('img');
+        expect(image.getAttribute('src')).toBe(`/api/projects/p1/drawings/d1/pages/3/image?source_sha256=${digest}`);
+        expect(image.getAttribute('alt')).toContain('断面図.pdf');
+        fireEvent.load(image);
+        fireEvent.click(first.getByRole('button', { name: '拡大' }));
+        fireEvent.click(second.getByRole('button', { name: /原図を見る/ }));
+        expect(first.queryByRole('img')).toBeNull();
+        const next = second.getByRole('img');
+        expect(next.getAttribute('src')).toBe('/api/projects/p1/drawings/d2/pages/3/image');
+        fireEvent.error(image);
+        fireEvent.load(next);
+        expect(second.queryByRole('alert')).toBeNull();
+        expect(second.getByText('100%')).toBeTruthy();
+        fireEvent.error(next);
+        expect(second.getByRole('alert').textContent).toContain('原図を開けませんでした');
+        expect(list.queryByRole('img')).toBeNull();
+        expect(mocks.fix).not.toHaveBeenCalled();
+        expect(mocks.answer).not.toHaveBeenCalled();
+    });
+
+    it('図面名だけ・頁不明・不正な参照で原図を推測しない', async () => {
+        const locations = [
+            { drawing: '同名.pdf', page: 1 }, { drawing_id: 'd1' }, { drawing_id: 'd1', page: 0 },
+            { drawing_id: 'd1', page: 1.2 }, { drawing_id: '../d2', page: 1 },
+            { drawing_id: 'd1', page: 1, source_sha256: 'invalid' },
+        ];
+        mocks.get.mockResolvedValue(result(locations.map((location, i) => suspicion(String(i), { location }))));
+        openFor();
+        render(<WatchDialog />);
+        expect(await screen.findAllByRole('article')).toHaveLength(locations.length);
+        expect(screen.queryByRole('button', { name: /原図を見る/ })).toBeNull();
+    });
+
+    it('照合した原図を読み込んでから断面の見出しを選べる。同名の別位置は残し、範囲外・版不明は強調しない', async () => {
+        const location = {
+            drawing_id: 'd1', page: 2, section_view_boxes: [
+                { view: 'A-A', bbox_2d: [0.1, 0.2, 0.3, 0.4] },
+                { view: 'A-A', bbox_2d: [0.5, 0.6, 0.7, 0.8] },
+                { view: '範囲外', bbox_2d: [0, 0.1, 0.5, 1.01] },
+                { view: '逆転', bbox_2d: [0.4, 0.3, 0.1, 0.6] },
+                { view: '幅なし', bbox_2d: [0.1, 0.2, 0.1, 0.3] },
+                { view: '不正', bbox_2d: [0.2, '0.3', 0.4, 0.5] },
+            ],
+        };
+        mocks.get.mockResolvedValue(result([
+            suspicion('版あり', { location: { ...location, source_sha256: 'a'.repeat(64) } }),
+            suspicion('版なし', { location }),
+        ]));
+        openFor();
+        render(<WatchDialog />);
+        const [first, second] = (await screen.findAllByRole('article')).map(card => within(card));
+        fireEvent.click(first.getByRole('button', { name: /原図を見る/ }));
+        expect(screen.queryByTestId('watch-heading-mark')).toBeNull();
+        fireEvent.load(first.getByRole('img'));
+        const headings = first.getAllByTestId('watch-heading-mark');
+        expect(headings).toHaveLength(2);
+        expect(headings[1].style.left).toBe('50%');
+        expect(headings[1].style.top).toBe('60%');
+        const buttons = within(first.getByRole('group', { name: '断面の見出しへ移動' })).getAllByRole('button');
+        expect(buttons.map(button => button.textContent)).toEqual(['1　A-A', '2　A-A']);
+        fireEvent.click(buttons[1]);
+        expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
+        expect(buttons[0].getAttribute('aria-pressed')).toBe('false');
+        expect(first.getByText('400%')).toBeTruthy();
+        fireEvent.click(second.getByRole('button', { name: /原図を見る/ }));
+        fireEvent.load(second.getByRole('img'));
+        expect(screen.queryByTestId('watch-heading-mark')).toBeNull();
+        expect(screen.queryByRole('group', { name: '断面の見出しへ移動' })).toBeNull();
+    });
+
+    it('断面の回答は追加操作の照合値と区別し、根拠が変わったら書きかけの判断と原図を保留する', async () => {
+        const row = suspicion('plan_sections:d1:1', {
+            kind: 'plan_sections', location: { drawing_id: 'd1', page: 1 },
+            fingerprint: 'fp-placement', answer_fingerprint: 'fp-views',
+        });
+        mocks.get.mockResolvedValueOnce(result([row]))
+            .mockResolvedValueOnce(result([{ ...row, answer_fingerprint: 'fp-new-views' }]));
+        mocks.answer.mockRejectedValue({ response: { status: 409, data: { error: { code: 'WATCH_CHANGED' } } } });
+        openFor();
+        render(<WatchDialog />);
+        fireEvent.click(await screen.findByRole('button', { name: /原図を見る/ }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '検査前' } });
+        fireEvent.click(screen.getByRole('button', { name: /別途/ }));
+        await screen.findByRole('alert');
+        expect(mocks.answer).toHaveBeenCalledWith('p1', [
+            { key: row.key, answer: 'separate', reason: '検査前', fingerprint: 'fp-views' },
+        ]);
+        expect(screen.queryByRole('img')).toBeNull();
+        expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+    });
+
+    it('再読込で同じ鍵の図面が差し替わったら、開いていた原図と書きかけの理由を引き継がない', async () => {
+        mocks.get.mockResolvedValueOnce(result([suspicion('k', { location: { drawing_id: 'd1', page: 1 } })]))
+            .mockResolvedValueOnce(result([suspicion('k', { location: { drawing_id: 'd2', page: 1 }, fingerprint: 'fp-new' })]));
+        mocks.answer.mockRejectedValue({ response: { status: 409, data: { error: { code: 'WATCH_CHANGED' } } } });
+        openFor();
+        render(<WatchDialog />);
+        fireEvent.click(await screen.findByRole('button', { name: /原図を見る/ }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '前の図の判断' } });
+        fireEvent.click(screen.getByRole('button', { name: /別途/ }));
+        await screen.findByRole('alert');
+        expect(screen.queryByRole('img')).toBeNull();
+        expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+        fireEvent.click(screen.getByRole('button', { name: /原図を見る/ }));
+        expect(screen.getByRole('img').getAttribute('src')).toBe('/api/projects/p1/drawings/d2/pages/1/image');
+    });
+
+    it('再読込より遅れて最初の応答が届いても、新しい原図の参照を保つ', async () => {
+        let finish: (value: ReturnType<typeof result>) => void;
+        const delayed = new Promise<ReturnType<typeof result>>(resolve => { finish = resolve; });
+        mocks.get.mockReturnValueOnce(delayed)
+            .mockResolvedValueOnce(result([suspicion('k', { location: { drawing_id: 'new', page: 1 } })]));
+        openFor();
+        render(<StrictMode><WatchDialog /></StrictMode>);
+        fireEvent.click(await screen.findByRole('button', { name: /原図を見る/ }));
+        await act(async () => { finish(result([suspicion('k', { location: { drawing_id: 'old', page: 1 } })])); });
+        expect(screen.getByRole('img').getAttribute('src')).toBe('/api/projects/p1/drawings/new/pages/1/image');
+    });
+
+    it.each([false, true])('見張りが止まった時に「疑いなし」や「確定」を出さない（全体失敗 %s）', async whole => {
+        const data = result([]);
+        mocks.get.mockResolvedValue({
+            ...data, error: whole ? 'RuntimeError' : undefined,
+            totals: { ...data.totals, unresolved: 0, flagged_low_m2: 0, flagged_high_m2: 0 },
+            failed_watches: [{ watch: 'floor_coverage', label: '床の網羅', error: 'RuntimeError', skipped_by: null }],
+            checks: [{ watch: 'floor_coverage', label: '床の網羅', result: 'skipped', target: '案件全体', detail: '検査失敗' }],
+        });
+        openFor();
+        render(<WatchDialog />);
+        expect((await screen.findByRole('alert')).textContent).toContain('床の網羅');
+        expect(screen.queryByText('見落としの疑いはありません。')).toBeNull();
+        expect(screen.queryByText(/見張りの分は確定/)).toBeNull();
+        expect(screen.queryByText('対象外')).toBeNull();
+        expect(screen.getByText('確認できず')).toBeTruthy();
+        if (whole) expect(screen.queryByTestId('watch-flagged')).toBeNull();
+    });
+
     it('選択肢を押すと鍵・答え・理由・指紋を送り、積算準備を取り直す', async () => {
         mocks.get.mockResolvedValue(result([suspicion('1F')]));
         mocks.answer.mockResolvedValue(result([suspicion('1F', { state: 'answered', chosen: 'separate', resolved: true })]));
@@ -188,6 +395,17 @@ describe('見落としの疑いの画面', () => {
         render(<WatchDialog />);
         const words = await screen.findByTestId('watch-words');
         expect(words.textContent).toContain('壁の帯の読み直しが要る図面 1 件');
+        expect(within(words).getByRole('button', { name: /図面の文字を読む/ })).toBeTruthy();
+    });
+
+    it('伏図の見出しの位置をまだ読んでいない場合にも読み直せる', async () => {
+        mocks.get.mockResolvedValue({ ...result([]), words: {
+            drawings: 1, read: 1, unread: 0, failed: 0, section_stale: 1, unreadable_pages: 0,
+        } });
+        openFor();
+        render(<WatchDialog />);
+        const words = await screen.findByTestId('watch-words');
+        expect(words.textContent).toContain('断面の見出しと寸法線の読み直しが要る図面 1 件');
         expect(within(words).getByRole('button', { name: /図面の文字を読む/ })).toBeTruthy();
     });
 
@@ -483,7 +701,8 @@ describe('見落としの疑いの画面', () => {
             low_m2: null, high_m2: null,
             options: [{ value: 'add', label: '描かれている（下の欄に長さと高さを入れて壁を作る）', resolves: false },
                       { value: 'none', label: 'どの図面にも無い', resolves: true }],
-            recommended: null, fingerprint: 'fp-walls', fix: { count: 0, walls: true, floors: ['f1'] },
+            recommended: null, fingerprint: 'fp-walls', answer_fingerprint: 'fp-views',
+            fix: { count: 0, walls: true, floors: ['f1'] },
         });
         mocks.get.mockResolvedValue(result([row]));
         mocks.getFaceClasses.mockResolvedValue({ classes: [{ code: 'NORMAL', name: '普通型枠' },
@@ -504,6 +723,8 @@ describe('見落としの疑いの画面', () => {
         expect((within(form).getByLabelText('1 行目の階') as HTMLSelectElement).value).toBe('f1');
         expect((within(form).getByLabelText('1 行目の名前') as HTMLInputElement).value).toBe('腰壁');
         expect(create.disabled).toBe(true);
+        expect(create.textContent).toContain('入力待ち');
+        expect(create.textContent).not.toContain('0㎡');
         fireEvent.change(within(form).getByLabelText('1 行目の長さ（m）'), { target: { value: '66.75' } });
         fireEvent.change(within(form).getByLabelText('1 行目の高さ（mm）'), { target: { value: '1000' } });
         expect(create.disabled).toBe(true);                         // 厚さが無い（推定で埋めない）
@@ -513,6 +734,8 @@ describe('見落としの疑いの画面', () => {
         fireEvent.change(within(form).getByLabelText('1 行目の側面の区分'), { target: { value: 'DECORATIVE' } });
         fireEvent.click(within(form).getByRole('button', { name: '行を足す' }));
         expect((within(form).getByLabelText('2 行目の名前') as HTMLInputElement).value).toBe('立上り');
+        expect(create.textContent).toContain('入力待ち');
+        expect(create.textContent).not.toContain('133.5㎡');
         fireEvent.change(within(form).getByLabelText('2 行目の長さ（m）'), { target: { value: '9.6' } });
         fireEvent.change(within(form).getByLabelText('2 行目の高さ（mm）'), { target: { value: '7000' } });
         fireEvent.change(within(form).getByLabelText('2 行目の厚さ（mm）'), { target: { value: '150' } });
@@ -521,6 +744,7 @@ describe('見落としの疑いの画面', () => {
         expect(create.textContent).toContain('2 枚・型枠 152.7㎡');   // 66.75×1.0×2 ＋ 9.6×1.0×2
         fireEvent.click(create);
         await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'plan_sections:d1:1', 'fp-walls', undefined, {
+            answerFingerprint: 'fp-views',
             walls: [
                 { floor_id: 'f1', length_m: 66.75, height_m: 1, thickness_m: 0.15, name: '腰壁', side_class: 'DECORATIVE' },
                 { floor_id: 'f1', length_m: 9.6, height_m: 1, thickness_m: 0.15, name: '立上り' },

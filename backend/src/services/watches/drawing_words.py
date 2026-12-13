@@ -13,8 +13,10 @@
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import accumulate
 import re
 import unicodedata
 from typing import Any, Iterable
@@ -99,11 +101,18 @@ MAX_EQUIPMENT_NOTES = 60        # 頁ごとに残す注記の数の上限（超�
 # 「A-」が落ちた「A断面」を読む（記号 1 文字＋断面）。「断面リスト」「断面表」（部材の寸法の表）は図ではないので読まない。
 # 読んだ印は記録の section_views_reader（無い記録は、図面の文字を読み直すと題が入る。版は上げない）
 SECTION_VIEWS_READER = 1
+SECTION_HEADING_READER = 1   # 数字・縦組み・題の文字の位置。旧版の題自体は使い続ける
 from .footing_dims import DIM_PAIRS_READER, dim_pairs_stale  # noqa: E402 — 寸法線の組の読んだ印（読みの部品と同じ所に置く）
+# 「1-1」や「A-A′」は同じ記号の対だけ。単独の数字・S-1-1 の末尾・A-B の B は使わない。
+_HEADING_SIGNS = str.maketrans({**dict.fromkeys("‐‑‒–—―−ー~〜", "-"), **dict.fromkeys("′’ʼ", "'")})
 SECTION_VIEW_TITLE = re.compile(
-    r"(?<![A-Z0-9])([A-Z])(?:[-‐−―ー~～]\1'?)?断面(?!リスト|表|欠損|寸法|形状|性能)"
-    r"|断面図?([A-Z])[-‐−―ー~～]\2(?![A-Z0-9])")
+    r"(?<![A-Za-z0-9.,/×+-])(?:([A-Z]|[0-9]{1,2})'?-\1'?|([A-Z]))断面図?"
+    r"|断面図?([A-Z]|[0-9]{1,2})'?-\3'?(?![A-Za-z0-9'.,/×+-])")
+_HEADING_SEPARATOR = re.compile(r"[A-Z]{1,3}-[0-9]{1,4}|(?:S(?:CALE)?[:=]?)?1[/:][0-9]{1,4}", re.IGNORECASE)
+_DRAWING_NO = re.compile(r"(?:図番|図面番号|図面No\.?)[:=]?$", re.IGNORECASE)
+_NOT_SECTION_TITLE = re.compile(r"リスト|表|一覧|番号|欠損|寸法|形状|性能|積|係数|を?参照|による|とする")
 MAX_SECTION_VIEWS = 12
+MAX_SECTION_VIEW_BOXES = 24
 
 
 def _norm(text: Any) -> str:
@@ -118,7 +127,8 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
 
     if not words:
         return None
-    lines = [_norm(line).replace(" ", "") for line in _lines(_tokens(words))]
+    tokens = _tokens(words)
+    lines = [_norm(line).replace(" ", "") for line in _lines(tokens)]
     # 行に戻した文字（語が分かれて入った「階」「段」をつなぐ）と、語ごとの文字（英字の「EV PIT」が行で「EVPIT」に
     # つながって EV と見えなくなるのを防ぐ）の両方で探す
     text = "\n".join(lines) + "\n" + "\n".join(_norm(word.get("text")) for word in words)
@@ -157,11 +167,7 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         record["equipment"] = equipment[:MAX_EQUIPMENT_NOTES]
         if len(equipment) > MAX_EQUIPMENT_NOTES:
             record["equipment_omitted"] = len(equipment) - MAX_EQUIPMENT_NOTES   # 黙って捨てない
-    views = section_views(lines)
-    if views:
-        record["section_views"] = views[:MAX_SECTION_VIEWS]
-        if len(views) > MAX_SECTION_VIEWS:
-            record["section_views_omitted"] = len(views) - MAX_SECTION_VIEWS   # 黙って捨てない
+    record.update(_section_headings(tokens))
     # 寸法線の 2 つの数の組（2026-11-24・決定 16・描き方の知識 52）。見張り「独立基礎の縦横と伏図の寸法線」が使う。
     # 図名の文字が無い伏図の頁（小さな建物の基礎伏図）もあるので、伏図かどうかに関わらず全部の頁で残す（頁の役割と
     # 部材の頁は見張りの側で合わせる）
@@ -219,16 +225,94 @@ def plan_page_extras(words: list[dict[str, Any]], title: str | None) -> dict[str
     return extras
 
 
+def _heading_text(value: str) -> str:
+    # 図番と縮尺が別の語なら題につなげない。語の中にある「S-1-1断面図」の末尾は拾わない。
+    words = _norm(value).translate(_HEADING_SIGNS).split()
+    return "".join("|" if _HEADING_SEPARATOR.fullmatch(word) else word for word in words)
+
+
+def _section_matches(line: str):
+    for match in SECTION_VIEW_TITLE.finditer(line):
+        if _DRAWING_NO.search(line, 0, match.start()) or _NOT_SECTION_TITLE.match(line, match.end()):
+            continue
+        mark = match.group(1) or match.group(2) or match.group(3)
+        yield f"{mark}-{mark}", match
+
+
 def section_views(lines: Iterable[str]) -> list[str]:
-    """頁の中の断面の図の題の名前（「A-A」の形にそろえ、重ねない・行の順）。lines は NFKC にそろえて空白を除いた行"""
-    found: list[str] = []
-    for line in lines:
-        for match in SECTION_VIEW_TITLE.finditer(line):
-            letter = match.group(1) or match.group(2)
-            name = f"{letter}-{letter}"
-            if name not in found:
-                found.append(name)
-    return found
+    """頁の中の断面の題を「A-A」「1-1」の形にそろえる（重ねない・行の順）。"""
+    return list(dict.fromkeys(name for line in lines for name, _ in _section_matches(_heading_text(line))))
+
+
+_Token = tuple[str, float, float, float, float]   # drawing_text_reading._tokens の文字、中心 x・y、幅、高さ
+
+
+def _heading_lines(tokens: list[_Token], vertical: bool):
+    """題に使った語の位置を残したまま、同じ行または縦書きの列の近い語だけをつなぐ。"""
+    along, across = (2, 1) if vertical else (1, 2)
+    rows: list[list[_Token]] = []
+    for token in sorted(tokens, key=lambda t: (t[across], t[along])):
+        tolerance = max(0.003, min(0.006, token[across + 2] * 0.6))
+        if not rows or token[across] - rows[-1][0][across] > tolerance:
+            rows.append([])
+        rows[-1].append(token)
+    for row in rows:
+        if not any("断" in t[0] for t in row):
+            continue
+        run: list[_Token] = []
+        end = 0.0
+        for token in sorted(row, key=lambda t: t[along] - t[along + 2] / 2):
+            if run and token[along] - token[along + 2] / 2 - end > 0.012:
+                yield run
+                run = []
+            run.append(token)
+            end = token[along] + token[along + 2] / 2
+        yield run
+
+
+def _section_headings(tokens: list[_Token]) -> dict[str, Any]:
+    """題の文字を含む語の枠。断面図の外形や壁の位置には使わない。原文は保存しない。"""
+    if not any("断" in t[0] for t in tokens):
+        return {}
+    tokens = [(_heading_text(t[0]), *t[1:]) for t in tokens]
+    labels: dict[tuple[str, _Token], list[_Token]] = {}
+    for vertical in (False, True):
+        for line in _heading_lines(tokens, vertical):
+            text = "".join(t[0] for t in line)
+            if "断面" not in text:
+                continue
+            ends = list(accumulate(len(t[0]) for t in line))
+            for name, match in _section_matches(text):
+                start = bisect_right(ends, match.start())
+                stop = bisect_left(ends, match.end()) + 1
+                if vertical and stop == start + 1:
+                    continue   # 単語だけなら横の行で確認済み。「A断面」「表」の一部を拾い直さない
+                # 「A-」「A断面」に分かれた縦の題は、横に読んだ「A断面」と同じ位置。長い方を残す。
+                anchor = line[bisect_right(ends, text.index("断", match.start(), match.end()))]
+                key = (name, anchor)
+                if stop - start > len(labels.get(key, [])):
+                    labels[key] = line[start:stop]
+    if not labels:
+        return {}
+    views = list(dict.fromkeys(name for name, _ in labels))
+    result: dict[str, Any] = {"section_views": views[:MAX_SECTION_VIEWS]}
+    if len(views) > MAX_SECTION_VIEWS:
+        result["section_views_omitted"] = len(views) - MAX_SECTION_VIEWS
+    boxes = []
+    for (name, _), words in labels.items():
+        if name not in result["section_views"]:
+            continue
+        x0 = round(min(x - w / 2 for _, x, y, w, h in words), 6)
+        y0 = round(min(y - h / 2 for _, x, y, w, h in words), 6)
+        x1 = round(max(x + w / 2 for _, x, y, w, h in words), 6)
+        y1 = round(max(y + h / 2 for _, x, y, w, h in words), 6)
+        if 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1:
+            boxes.append({"view": name, "bbox_2d": [x0, y0, x1, y1]})
+    if boxes:
+        result["section_view_boxes"] = boxes[:MAX_SECTION_VIEW_BOXES]
+        if len(boxes) > MAX_SECTION_VIEW_BOXES:
+            result["section_view_boxes_omitted"] = len(boxes) - MAX_SECTION_VIEW_BOXES
+    return result
 
 
 def floor_cue_marks(words: list[dict[str, Any]]) -> list[list[Any]]:
@@ -377,7 +461,8 @@ def read_drawing(content: bytes, page_count: int, wall_schedule=None, frames: di
 
     record: dict[str, Any] = {"pages": pages, "unreadable": unreadable, "wall_basis": wall_basis(frames, wall_schedule),
                               "elevation_reader": ELEVATION_READER, "equipment_reader": EQUIPMENT_READER,
-                              "section_views_reader": SECTION_VIEWS_READER, "dim_pairs_reader": DIM_PAIRS_READER}
+                              "section_views_reader": SECTION_VIEWS_READER, "dim_pairs_reader": DIM_PAIRS_READER,
+                              "section_heading_reader": SECTION_HEADING_READER}
     record.update(read_figures(content, words_by_page, unreadable, int(page_count)))
     wall_pages, skipped =wall_band_pages(plans, pages, frames, page_roles, unreadable, int(page_count))
     if skipped:
@@ -508,11 +593,27 @@ def elevation_stale(record: dict[str, Any]) -> bool:
     return record.get("elevation_reader") != READER_VERSION
 
 
-def section_views_stale(record: dict[str, Any]) -> bool:
+def section_views_stale(record: dict[str, Any], page_roles: list | None = None) -> bool:
     """記録が頁の中の断面の図の題を読む前の物か（2026-11-23 決定 16）。全部を読む仕事と読み直しの合図が、軸組図の読みの版と
     同じく読み直す（AI を使わない。読まないと、見張り「伏図の頁の断面の図」が前の版の記録として比べないまま残る）。
     寸法線の組を読む前の記録（2026-11-24・見張り「独立基礎の縦横と伏図の寸法線」）も同じく読み直す"""
-    return record.get("section_views_reader") != SECTION_VIEWS_READER or dim_pairs_stale(record)
+    if record.get("section_views_reader") != SECTION_VIEWS_READER or dim_pairs_stale(record):
+        return True
+    if record.get("section_heading_reader") == SECTION_HEADING_READER:
+        return False
+    # 旧記録の題や壁の材料は現在の原図に対応する限り有効。伏図・断面の手がかりのある図面だけを読み直す。
+    from src.services.reading.figures import figure_rows
+
+    if any(isinstance(r, dict) and r.get("role") == "FLOOR_PLAN" for r in page_roles or []):
+        return True
+    pages, figures = record.get("pages"), record.get("figures")
+    if isinstance(pages, dict) and any(page.get("section_views") or page.get("plan_extras")
+                                       or "伏図" in str(page.get("title") or "")
+                                       for page in pages.values() if isinstance(page, dict)):
+        return True
+    return isinstance(figures, dict) and any(row.get("kind") in ("plan", "section")
+                                             for page in figures.values() if isinstance(page, dict)
+                                             for row in figure_rows(page))
 
 
 # 取込の部材の無い図面で、壁の帯を読まない伏図の図名（2026-11-15 壁打ちの直し 3）。根伐図・杭伏図は躯体の壁の
@@ -1007,8 +1108,9 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
     from src.db.models import BackgroundTask, Drawing, Project, TaskStatus
 
     pid = _project_uuid(project_id)
-    rows = [{"id": str(row.id), "content_sha256": row.content_sha256} for row in (await db.execute(
-        select(Drawing.id, Drawing.content_sha256).where(Drawing.project_id == pid))).all()]
+    rows = [{"id": str(row.id), "content_sha256": row.content_sha256, "page_roles": row.page_roles}
+            for row in (await db.execute(
+                select(Drawing.id, Drawing.content_sha256, Drawing.page_roles).where(Drawing.project_id == pid))).all()]
     if not rows:
         return False
     settings = (await db.execute(select(Project.settings).where(Project.id == pid)
@@ -1018,8 +1120,9 @@ async def rereading_needed(db, project_id, organization_id) -> bool:
         return True
     if current:
         frames_by_drawing, wall_schedule = await wall_materials(db, pid)
+        roles = {row["id"]: row["page_roles"] for row in rows}
         if any(wall_stale(record, frames_by_drawing.get(drawing_id), wall_schedule) or elevation_stale(record)
-               or section_views_stale(record) for drawing_id, record in current.items()):
+               or section_views_stale(record, roles.get(drawing_id)) for drawing_id, record in current.items()):
             return True
     name = f"{TASK_NAME_PREFIX}{project_id}"
     fresh = datetime.now(timezone.utc) - timedelta(minutes=STUCK_MINUTES)

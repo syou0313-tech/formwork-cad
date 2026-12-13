@@ -29,6 +29,7 @@ import {
 import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { useProjectStore } from '@/store/useProjectStore';
 import { amountNumber, amountRange, amountText, flaggedText, unresolvedText } from './amounts';
+import { WatchDrawing } from './WatchDrawing';
 
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
 /** 答えると数量が変わる問い（最下階の柱）の知らせ。「面積は変わりません」と言わない（2026-11-14） */
@@ -81,6 +82,14 @@ const STATE_LABELS: Record<WatchSuspicion['state'], string> = {
 };
 const RESULT_LABELS: Record<WatchCheck['result'], string> = { ok: '問題なし', suspect: '疑い', skipped: '対象外' };
 
+type Filter = 'all' | 'unresolved' | 'unknown';
+
+/** 同じ疑いの鍵でも根拠が変わったら、書きかけの回答・直し方・開いている原図を引き継がない。 */
+function cardId(row: WatchSuspicion): string {
+    const { drawing_id, page, source_sha256 } = row.location;
+    return JSON.stringify([row.key, row.fingerprint, row.answer_fingerprint, drawing_id, page, source_sha256]);
+}
+
 /** 数えすぎの恐れの側（2026-11-14 決め 2）。不足の見込みと別の句で出す（1 つの数に足し引きしない）。無ければ null */
 export function overcountText(row: { over_low_m2?: number | null; over_high_m2?: number | null; over_note?: string | null;
     concrete_under_m3?: number | null }): string | null {
@@ -126,22 +135,38 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     const [busyKey, setBusyKey] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [refused, setRefused] = useState(false);
-    const [reasons, setReasons] = useState<Record<string, string>>({});
+    const [filter, setFilter] = useState<Filter>('all');
+    const [openSource, setOpenSource] = useState<string | null>(null);
+    const listRef = useRef<HTMLDivElement>(null);
     const mounted = useRef(true);
-    useEffect(() => () => { mounted.current = false; }, []);
+    const lastLoad = useRef(0);
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
     const close = useCallback(() => setOpen(false), [setOpen]);
     useEscapeToClose(close, busyKey === null);
     const dialogRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => { dialogRef.current?.focus(); }, []);
 
     const load = useCallback(async () => {
+        // 旧版の原図や回答が、先に届いた再読込・保存結果を上書きしないようにする。
+        const request = ++lastLoad.current;
         try {
             const result = await watchApi.get(projectId);
-            if (mounted.current) { setData(result); setError(null); }
+            if (!mounted.current || request !== lastLoad.current) return false;
+            setData(result);
+            setError(null);
+            return true;
         } catch (e) {
-            if (mounted.current) setError(formatApiError(e, '見落としの疑いを読めませんでした'));
+            if (mounted.current && request === lastLoad.current) {
+                setData(null);
+                setOpenSource(null);
+                setError(formatApiError(e, '見落としの疑いを読めませんでした'));
+            }
+            return false;
         } finally {
-            if (mounted.current) setLoading(false);
+            if (mounted.current && request === lastLoad.current) setLoading(false);
         }
     }, [projectId]);
     useEffect(() => { void load(); }, [load]);
@@ -168,7 +193,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                 }
             }
             if (!mounted.current) return;
-            await load();
+            if (!await load()) return;
             if (!finished) {
                 // 待つ時間を過ぎてもまだ読んでいる（大きな図面・処理担当の混み具合）。終わったとは言わない
                 setError(WORDS_STILL_READING);
@@ -183,15 +208,16 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     };
 
-    const answer = async (row: WatchSuspicion, value: string | null) => {
+    const answer = async (row: WatchSuspicion, value: string | null, reason: string) => {
         if (readOnly || busyKey) return;
         setBusyKey(row.key);
         setError(null);
         try {
             const result = await watchApi.answer(projectId, [{
-                key: row.key, answer: value, reason: (reasons[row.key] ?? '').trim(), fingerprint: row.fingerprint,
+                key: row.key, answer: value, reason: reason.trim(), fingerprint: row.answer_fingerprint ?? row.fingerprint,
             }]);
             if (!mounted.current) return;
+            lastLoad.current += 1;
             setData(result);
             bumpReadiness();
             // 答えると数量が変わる問い（最下階の柱）は要再計算になる。「面積は変わりません」と言わない
@@ -221,6 +247,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         try {
             const result = await run();
             if (!mounted.current) return;
+            lastLoad.current += 1;
             setData(result);
             const outcome = result.fixed ?? result.undone;
             if (!outcome?.count) {
@@ -243,7 +270,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     };
     const fix = (row: WatchSuspicion, valueM?: number, extra?: FixExtra) => void change(row.key,
-        () => (extra !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM, extra)
+        () => (extra !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM,
+            extra.walls && row.answer_fingerprint ? { ...extra, answerFingerprint: row.answer_fingerprint } : extra)
             : valueM !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM)
                 : watchApi.fix(projectId, row.key, row.fingerprint)),
         result => (row.fix?.create || row.fix?.equipment || row.fix?.walls ? CREATED : FIXED)(
@@ -256,10 +284,23 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
 
     const titleId = useId();
     const rows = data?.suspicions ?? [];
-    const asking = rows.filter(r => r.state === 'unanswered' || r.state === 'stale');
-    const proceeded = rows.filter(r => r.state === 'auto' || r.state === 'notified');
-    const answered = rows.filter(r => r.state === 'answered');
+    const unresolved = rows.filter(row => !row.resolved);
+    // 上限が分からない疑いは面積の大小を判定できない。既回答でも部材の追加が必要なものは残す。
+    const unknown = unresolved.filter(row => row.high_m2 === null);
+    const filters = [
+        { id: 'all', label: 'すべて', items: rows },
+        { id: 'unresolved', label: '未解決', items: unresolved },
+        { id: 'unknown', label: '未解決・面積不明', items: unknown },
+    ] as const;
+    const visible = new Set(filters.find(item => item.id === filter)!.items);
+    const groups = [
+        { title: '答えが要る疑い', items: rows.filter(r => r.state === 'unanswered' || r.state === 'stale') },
+        { title: '推奨で進めたもの・知らせ（あとで直せます）', items: rows.filter(r => r.state === 'auto' || r.state === 'notified') },
+        { title: '答えたもの', items: rows.filter(r => r.state === 'answered') },
+    ];
     const totals = data?.totals;
+    const failures = data?.failed_watches ?? [];
+    const incomplete = Boolean(data?.error || failures.length);
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
@@ -276,9 +317,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                     <div className="min-w-0 flex-1">
                         <h2 id={titleId} className="text-base font-bold">見落としの疑い</h2>
                         <p className="mt-0.5 text-xs leading-relaxed text-gray-300">
-                            ソフトが正解を見ずに、読めていない・足りない所を探した結果です（AI は使っていません）。
-                            部材を足すか、答えてください。答えの多くは面積を変えません（最下階の柱の問いのように、答えると
-                            数量が変わり要再計算になる問いは、その問いの中に書いてあります）。「別途」「除外」は帳票の見積条件に刷られます。
+                            図面と登録した部材から、拾い漏れの疑いを探しました。AIは使っていません。
+                            根拠を確かめて回答してください。数量が変わる場合は再計算が必要です。「別途」「除外」は帳票の見積条件に記載されます。
                         </p>
                     </div>
                     <button type="button" onClick={close} disabled={busyKey !== null} aria-label="見落としの疑いを閉じる"
@@ -289,38 +329,68 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         この案件は承認（確定）済みのため、答えは変えられません。変えるには先に承認を取り消してください。
                     </p>
                 )}
+                {incomplete && (
+                    <p role="alert" className="border-b border-amber-800 bg-amber-950/40 px-5 py-2 text-xs text-amber-100">
+                        {data?.error ? '見張りを実行できませんでした。' : '一部を確認できませんでした。集計は確認できた範囲のみです。'}
+                        {failures.length > 0 && `（${failures.map(item => item.label).join('・')}）`}
+                        「確かめた項目」で原因を確認してください。
+                    </p>
+                )}
                 <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] divide-x divide-gray-800">
-                    <section aria-label="疑いの一覧" className="min-h-0 overflow-y-auto px-5 py-3" data-testid="watch-suspicions">
-                        {loading && <p className="text-sm text-gray-300">読み込んでいます…</p>}
-                        {!loading && rows.length === 0 && !error && (
-                            <p className="text-sm text-emerald-300">見落としの疑いはありません。</p>
-                        )}
-                        {asking.length > 0 && <h3 className="mb-2 text-sm font-bold">答えが要る疑い（不足の見込みの大きい順）</h3>}
-                        {asking.map(row => (
-                            <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
-                                busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={(valueM, extra) => fix(row, valueM, extra)} />
-                        ))}
-                        {proceeded.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">推奨で進めたもの・知らせ（あとで直せます）</h3>}
-                        {proceeded.map(row => (
-                            <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
-                                busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={(valueM, extra) => fix(row, valueM, extra)} />
-                        ))}
-                        {answered.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">答えたもの</h3>}
-                        {answered.map(row => (
-                            <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
-                                busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={(valueM, extra) => fix(row, valueM, extra)} />
-                        ))}
+                    <section aria-label="疑いの一覧" className="flex min-h-0 flex-col" data-testid="watch-suspicions">
+                        {rows.length > 0 && <div className="border-b border-gray-800 px-5 py-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="疑いを絞り込む">
+                                {filters.map(({ id, label, items }) => (
+                                    <button key={id} type="button" aria-pressed={filter === id} onClick={() => {
+                                        setFilter(id);
+                                        setOpenSource(null);
+                                        if (listRef.current) listRef.current.scrollTop = 0;
+                                    }} className={`rounded border px-2.5 py-1.5 tabular-nums ${filter === id
+                                        ? 'border-sky-400 bg-sky-900/60 text-sky-100'
+                                        : 'border-gray-600 text-gray-200 hover:bg-gray-800'}`}>
+                                        {label} {items.length}件
+                                    </button>
+                                ))}
+                                <span role="status" className="ml-auto text-gray-300">
+                                    {visible.size}件を表示{filter !== 'all' && `・${rows.length - visible.size}件を非表示`}
+                                </span>
+                            </div>
+                            {unknown.length > 0 && <p className="mt-1.5 leading-snug text-amber-200">
+                                面積不明の疑いは見込みの合計に含みません。原図と照合してください。
+                            </p>}
+                        </div>}
+                        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+                            {loading && <p className="text-sm text-gray-300">読み込んでいます…</p>}
+                            {!loading && rows.length === 0 && !error && !incomplete && (
+                                <p className="text-sm text-emerald-300">見落としの疑いはありません。</p>
+                            )}
+                            {rows.length > 0 && visible.size === 0 && (
+                                <p className="text-sm text-gray-300">絞り込みに該当する疑いはありません。「すべて」で一覧に戻れます。</p>
+                            )}
+                            {groups.map(({ title, items }) => (
+                                <React.Fragment key={title}>
+                                    {items.some(row => visible.has(row)) && <h3 className="mb-2 text-sm font-bold">{title}</h3>}
+                                    {items.map(row => {
+                                        // 非表示の間も入力中の寸法や選択した区画を保つ。非表示の原図と操作は無効にする。
+                                        const id = cardId(row);
+                                        return <SuspicionCard key={id} row={row} projectId={projectId}
+                                            hidden={!visible.has(row)} readOnly={readOnly} busy={busyKey !== null}
+                                            sourceOpen={openSource === id} onToggleSource={() => setOpenSource(openSource === id ? null : id)}
+                                            onAnswer={(value, reason) => void answer(row, value, reason)}
+                                            onFix={(valueM, extra) => fix(row, valueM, extra)} />;
+                                    })}
+                                </React.Fragment>
+                            ))}
+                        </div>
                     </section>
                     <section aria-label="確かめた項目" className="min-h-0 overflow-y-auto px-5 py-3" data-testid="watch-checks">
-                        {totals && (
+                        {totals && !data?.error && (
                             <div className="mb-3 rounded border border-gray-700 bg-black/20 p-2 text-xs leading-relaxed">
+                                <h3 className="mb-1 font-semibold">{incomplete ? '確認できた範囲の集計' : '案件全体の集計'}</h3>
                                 <p data-testid="watch-flagged">{flaggedText(totals)}</p>
-                                <p className={totals.unresolved ? 'text-amber-200' : 'text-emerald-300'} data-testid="watch-unresolved">
+                                <p className={totals.unresolved || incomplete ? 'text-amber-200' : 'text-emerald-300'} data-testid="watch-unresolved">
                                     {unresolvedText(totals)}
-                                    （帳票は {totals.unresolved || (data?.overcount?.items.length ?? 0) > 0 ? '未確定' : '見張りの分は確定'}）
+                                    （帳票は {incomplete || totals.unresolved || (data?.overcount?.items.length ?? 0) > 0 ? '未確定' : '見張りの分は確定'}）
                                 </p>
                                 <OvercountSummary overcount={data?.overcount} />
                             </div>
@@ -332,10 +402,11 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                     図面の文字の手がかり: 読んだ図面 {data.words.read} 件
                                     {data.words.unread ? `・未読 ${data.words.unread} 件` : ''}
                                     {data.words.failed ? `・読めなかった図面 ${data.words.failed} 件` : ''}
+                                    {data.words.section_stale ? `・断面の見出しと寸法線の読み直しが要る図面 ${data.words.section_stale} 件` : ''}
                                     {data.words.wall_stale ? `・壁の帯の読み直しが要る図面 ${data.words.wall_stale} 件` : ''}
                                     {data.words.unreadable_pages ? `・文字の無い頁 ${data.words.unreadable_pages} 頁` : ''}
                                 </p>
-                                {(data.words.unread > 0 || data.words.failed > 0 || (data.words.wall_stale ?? 0) > 0) && (
+                                {(data.words.unread > 0 || data.words.failed > 0 || (data.words.wall_stale ?? 0) > 0 || (data.words.section_stale ?? 0) > 0) && (
                                     <button type="button" onClick={() => void readWords()} disabled={readOnly || reading || busyKey !== null}
                                         className="shrink-0 rounded border border-sky-700 bg-sky-950/50 px-2 py-1 text-sky-100 hover:bg-sky-900 disabled:opacity-50">
                                         {reading ? '読んでいます…' : '図面の文字を読む（AI は使いません）'}
@@ -383,7 +454,10 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                         <span className="font-bold">{check.label}</span>
                                         <span className="text-gray-300">{check.target}</span>
                                         <span className={check.result === 'suspect' ? 'text-amber-300' : check.result === 'ok'
-                                            ? 'text-emerald-300' : 'text-gray-400'}>{RESULT_LABELS[check.result]}</span>
+                                            ? 'text-emerald-300' : 'text-gray-400'}>
+                                            {check.result === 'skipped' && failures.some(item => item.watch === check.watch)
+                                                ? '確認できず' : RESULT_LABELS[check.result]}
+                                        </span>
                                     </div>
                                     <p className="mt-0.5 leading-snug text-gray-300">{check.detail}</p>
                                 </li>
@@ -444,12 +518,14 @@ function OpenWallQuestions() {
     );
 }
 
-function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix }: {
-    row: WatchSuspicion; reason: string; readOnly: boolean; busy: boolean;
-    onReason: (text: string) => void; onAnswer: (value: string | null) => void;
+function SuspicionCard({ row, projectId, hidden, readOnly, busy, sourceOpen, onToggleSource, onAnswer, onFix }: {
+    row: WatchSuspicion; projectId: string; hidden: boolean; readOnly: boolean; busy: boolean;
+    sourceOpen: boolean; onToggleSource: () => void;
+    onAnswer: (value: string | null, reason: string) => void;
     onFix: (valueM?: number, extra?: FixExtra) => void;
 }) {
-    const disabled = readOnly || busy;
+    const disabled = hidden || readOnly || busy;
+    const [reason, setReason] = useState('');
     // 「その他の値」（床板の天端の質問）: 階の床からの天端を mm で入れて直す
     const [valueMm, setValueMm] = useState('');
     const parsedMm = valueMm.trim() === '' ? NaN : Number(valueMm);
@@ -471,12 +547,12 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
         ...(needsThickness ? { thicknessM: parsedThickness / 1000 } : {}),
     });
     return (
-        <article className={`mb-3 rounded border p-3 text-xs ${row.resolved ? 'border-gray-700' : 'border-amber-800/60 bg-amber-950/20'}`}
+        <article hidden={hidden} className={`mb-3 rounded border p-3 text-xs ${row.resolved ? 'border-gray-700' : 'border-amber-800/60 bg-amber-950/20'}`}
             data-testid="watch-suspicion" data-key={row.key}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h4 className="text-sm font-bold">{row.title}</h4>
                 <span className="font-bold text-amber-200">{amountText(row)}</span>
-                <span className="text-gray-300">{STATE_LABELS[row.state]}</span>
+                <span className="text-gray-300">{row.state === 'answered' && !row.resolved ? '回答済み・未解決' : STATE_LABELS[row.state]}</span>
                 {row.convention !== null && <span className="text-gray-400">描き方 {row.convention}</span>}
             </div>
             {/* 根拠の文は行に分かれる（何が起きているか／今どう数えているか／答えると何が起きるか・2026-11-14） */}
@@ -490,7 +566,8 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                 </ul>
             )}
             {row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
-            {row.kind === 'wall_answer_asks' && <OpenWallQuestions />}
+            {!hidden && <WatchDrawing projectId={projectId} location={row.location} open={sourceOpen} onToggle={onToggleSource} />}
+            {!hidden && !busy && row.kind === 'wall_answer_asks' && <OpenWallQuestions />}
             {row.fix?.equipment && !row.resolved && (
                 <EquipmentAnswerForm specs={row.fix.specs ?? []} disabled={disabled}
                     onCreate={equipment => onFix(undefined, { equipment })} />
@@ -562,7 +639,7 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                     return (
                         <button key={option.value} type="button" disabled={disabled || createBlocked}
                             onClick={() => (fixes ? (creates.length > 0 ? onFix(undefined, createExtra()) : onFix())
-                                : onAnswer(option.value))}
+                                : onAnswer(option.value, reason))}
                             data-testid={fixes ? 'watch-fix-button' : undefined}
                             aria-pressed={chosen}
                             className={`rounded border px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-50
@@ -575,7 +652,7 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                     );
                 })}
                 {row.state === 'answered' && (
-                    <button type="button" disabled={disabled} onClick={() => onAnswer(null)}
+                    <button type="button" disabled={disabled} onClick={() => onAnswer(null, reason)}
                         className="rounded px-2 py-1 text-gray-400 underline hover:text-gray-100 disabled:opacity-50">答えを外す</button>
                 )}
             </div>
@@ -583,7 +660,7 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                 <span className="shrink-0">理由（任意）</span>
                 <input type="text" value={reason} maxLength={500} disabled={disabled}
                     placeholder={row.answer?.reason || '例: 意匠図は別工事'}
-                    onChange={event => onReason(event.target.value)}
+                    onChange={event => setReason(event.target.value)}
                     className="min-w-0 flex-1 rounded border border-gray-700 bg-black/30 px-2 py-1 text-gray-100" />
             </label>
         </article>
@@ -841,7 +918,7 @@ function WallAnswerForm({ floorIds, disabled, onCreate }: {
                 </button>
                 <button type="button" disabled={disabled || !allValid} onClick={submit} data-testid="watch-walls-create"
                     className="rounded border border-amber-500 bg-amber-500/15 px-2 py-0.5 text-gray-50 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50">
-                    この寸法で壁を作る（{rows.length} 枚・型枠 {total.toLocaleString('ja-JP')}㎡）
+                    この寸法で壁を作る（{rows.length} 枚・{allValid ? `型枠 ${total.toLocaleString('ja-JP')}㎡` : '入力待ち'}）
                 </button>
                 {!allValid && (
                     <span className="text-gray-400" data-testid="watch-walls-hint">

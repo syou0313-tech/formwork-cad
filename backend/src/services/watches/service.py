@@ -15,7 +15,7 @@ from .beam_tops import beam_tops
 from .core import summarize, thresholds_from
 from .drawing_set import drawing_set
 from .drawing_words import (
-    cue_pages, current_records, equipment_suggestions, split_wall_stale, wall_materials, without_wall_bands,
+    cue_pages, current_records, equipment_suggestions, section_views_stale, split_wall_stale, wall_materials, without_wall_bands,
 )
 from .expected_items import expected_items
 from .beam_framing import beam_framing
@@ -24,6 +24,7 @@ from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .floor_fill import floor_fill
+from .ground_slab_contacts import ground_slab_contacts
 from .import_discards import (
     FORMWORK_TYPES, discard_findings, omitted_entries, page_symbol_candidates, saved_entries, schedule_symbol,
 )
@@ -33,7 +34,7 @@ from .overcount import summarize_overcount
 from .underfloor_beams import underfloor_beams
 from .void_slabs import void_slabs
 from .pickup import pickup
-from .plan_sections import plan_sections
+from .plan_sections import plan_sections, section_reconciliation
 from .beam_depth_sums import beam_depth_sums
 from .column_stubs import column_stubs
 from .footing_dims import footing_dims
@@ -70,6 +71,7 @@ _MEMBERS = text("""
            CASE WHEN m.type::text = 'FND' THEN m.source_bbox END AS source_bbox,
            -- 見張りの床の候補で作った部材の印（2026-11-13・1 階の床の段）。作った床板を「梁と床板の上下」に重ねない
            m.properties -> 'watch_fill' AS watch_fill,
+           m.properties ->> 'on_ground' AS on_ground,
            CASE WHEN m.type::text IN ('GIR', 'BEM', 'FGB') AND m.source_drawing_id IS NOT NULL THEN jsonb_build_object(
                'label', COALESCE(m.ai_extracted #> '{plan_read,input_evidence,label}',
                                  m.ai_extracted #> '{input_evidence,raw_input_evidence,label}',
@@ -98,6 +100,7 @@ _MEMBERS = text("""
 # 印の版 2 から、2mm 以下のすき間を接続とみなした印（gap_mm）を持つ（2026-11-13 計画の追記 10）
 _REASON_MARKS = text("""
     SELECT DISTINCT ON (r.member_id) r.member_id::text AS member_id,
+           CASE WHEN m.type = 'FGB' THEN r.input_values END AS beam_reason,
            -- 減算で部材ごと消えた部材の根拠（接続が無い）は、印が要らないので印ありとみる
            ((r.input_values ? 'marks_version') OR r.rule_applied = '減算による完全消滅') AS marked,
            (COALESCE(CASE WHEN jsonb_typeof(r.input_values -> 'marks_version') = 'number'
@@ -263,6 +266,11 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     section_found, section_checks = await steps.run(
         "plan_sections", "伏図の頁の断面の図",
         lambda: plan_sections(drawings, records, members, floors, settings.get("section_readings")), ([], []))
+    review_found, review_checks = await steps.run(
+        "section_reconciliation", "断面と登録した壁の照合",
+        lambda: section_reconciliation(drawings, records, members, floors, settings.get("section_readings")),
+        ([], []))
+
     # 梁のせいの和の書き方（2026-11-23・決定 16・台帳 43）: 符号の「150+600」を後ろの数で読んだ梁を、階ごとに量つきで聞く。
     # 取込の読みの文字だけを使う（ほかの見張りが落ちても流す）
     sum_found, sum_checks = await steps.run(
@@ -282,7 +290,8 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
 
     async def _marks():
         return {row.member_id: {"marked": bool(row.marked), "outline_band": bool(row.outline_band),
-                                "gap_marked": bool(row.gap_marked), "gap_contacts": int(row.gap_contacts or 0)}
+                                "gap_marked": bool(row.gap_marked), "gap_contacts": int(row.gap_contacts or 0),
+                                "beam_reason": row.beam_reason}
                 for row in (await db.execute(_REASON_MARKS, {"pid": project.id})).fetchall()}
 
     marks = await steps.run("reason_marks", "計算の根拠の印", _marks, None, uses_db=True)
@@ -362,6 +371,16 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                 [lowest_column_check(column_groups, sum(1 for m in members if m.get("type") == "COL"))])
 
     column_found, column_checks = await steps.run("lowest_columns", "最下階の柱", _columns, ([], []), uses_db=True)
+    # 土間に触れる基礎梁があり得る時だけ、重複除外に使う床の候補と凡例を待つ。
+    ground_found, ground_checks = [], []
+    if any(m["type"] == "FGB" for m in members) and any(m["type"] in ("SLB", "SLA", "DOM") for m in members):
+        ground_found, ground_checks = await steps.run(
+            "ground_slab_contacts", "土間と基礎梁の高さ",
+            lambda: ground_slab_contacts(members, floors, settings, marks,
+                                        stale=getattr(project, "calculation_stale_at", None) is not None,
+                                        drawings=drawings, exclude=legend_slabs | filled_slabs),
+            ([], []), needs=("reason_marks", "slab_legend", "floor_fill"))
+
     # 壁の答えから作れなかった区間（2026-11-19・段A の A-5）: 計算の前の処理が残した記録から、階 × 理由ごとに聞く
     wall_asks, wall_ask_checks = await steps.run("wall_answer_asks", "壁の答えから作れなかった区間",
                                                  lambda: wall_answer_ask_findings(settings, floors), ([], []))
@@ -371,10 +390,12 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                                    lambda: pickup(members, floors, drawings, records, settings),
                                                    (None, []))
     others = (coverage + found + set_found + expected + drift + fallback + links + off_grid + framing + tops + legend_found
+              + review_found + ground_found
               + column_found + wall_asks + void_found + under_found + section_found + sum_found + stub_found + dims_found)
     all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks + gap_checks
                   + fallback_checks + link_checks + off_grid_checks + framing_checks + top_checks + legend_checks + fill_checks + slab_checks
                   + void_checks + under_checks + section_checks + sum_checks + stub_checks + dims_checks
+                  + review_checks + ground_checks
                   + column_checks + wall_ask_checks + pickup_checks + (words_state["checks"] if words_state else []))
 
     # 数えすぎの恐れの側（2026-11-14・決め 2）: 底盤の可能性がある床板（積算準備と同じ候補）。量は最後の計算の値
@@ -438,5 +459,11 @@ def _words_state(drawings: list[dict], records: dict, unread: list[dict], failed
                            detail=(f"壁の帯の読み直しが要る図面 {len(wall_stale_ids)} 件（読んだ後に取込・符号表が変わった、"
                                    "または壁の帯を読む前の記録。古い帯は見張りに使っていません。"
                                    "「図面の文字を読む」で読み直せます。AI は使いません）")))
-    return {"drawings": len(drawings), "read": len(records), "unread": len(unread), "failed": len(failed),
+    roles = {str(d["id"]): d.get("page_roles") for d in drawings}
+    stale = sum(section_views_stale(record, roles.get(did)) for did, record in records.items())
+    if stale:
+        checks.append(dict(watch="section_headings", label="断面の見出しと寸法線", target=f"図面 {stale} 件",
+                           result="skipped", detail="旧記録です。「図面の文字を読む」で断面の見出しと寸法線を読み直せます。"))
+    return {**({"section_stale": stale} if stale else {}),
+            "drawings": len(drawings), "read": len(records), "unread": len(unread), "failed": len(failed),
             "wall_stale": len(wall_stale_ids or []), "unreadable_pages": unreadable, "checks": checks}

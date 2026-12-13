@@ -411,11 +411,20 @@ export interface WatchOption {
     resolves: boolean;
 }
 export type WatchState = 'unanswered' | 'stale' | 'auto' | 'notified' | 'answered';
+export interface WatchSectionView {
+    view: string;
+    /** 原図全体の左上を基準にした断面の見出しの範囲。部材そのものの位置ではない。 */
+    bbox_2d: [number, number, number, number];
+}
 export interface WatchSuspicion {
     key: string;
     kind: string;
     title: string;
-    location: { floors?: string[]; level_m?: number; floor_id?: string };
+    location: {
+        floors?: string[]; level_m?: number; floor_id?: string; floor?: string;
+        drawing?: string; drawing_id?: string; page?: number; source_sha256?: string | null;
+        section_view_boxes?: WatchSectionView[];
+    };
     evidence: string;
     /** 不足の見込み（㎡）。null は不明 */
     low_m2: number | null;
@@ -437,6 +446,8 @@ export interface WatchSuspicion {
     /** 描き方の知識の番号 */
     convention: number | null;
     fingerprint: string;
+    /** 回答時に照合する根拠。直す操作には従来の fingerprint を使う。 */
+    answer_fingerprint?: string;
     state: WatchState;
     answer: { answer: string; reason?: string; at?: string } | null;
     chosen: string | null;
@@ -533,6 +544,7 @@ export interface WatchWords {
     failed: number;
     /** 壁の帯を読んだ時の材料（取込・符号表）が今と違う図面の数。見張りはその帯を使わない。古いサーバーの応答には無い */
     wall_stale?: number;
+    section_stale?: number;
     unreadable_pages: number;
 }
 /** 数えすぎの恐れの側の項目（底盤の可能性がある床板・基礎梁と床板の間など）。2026-11-14 決め 2 */
@@ -557,6 +569,9 @@ export interface WatchOvercount {
 }
 export interface WatchResult {
     version: string;
+    /** 見張り全体の失敗と、一部の検査の失敗。未確認を「疑いなし」と取り違えない。 */
+    error?: string;
+    failed_watches?: { watch: string; label: string; error: string | null; skipped_by: string | null }[];
     /** 数えすぎの恐れの側（不足の見込みと別の欄）。古いサーバーの応答には無い */
     overcount?: WatchOvercount;
     suspicions: WatchSuspicion[];
@@ -594,14 +609,17 @@ export const watchApi = {
      *  extra.equipment は設備基礎の質問の答え（階ごとの寸法と個数・設備基礎の質問だけが受ける）。
      *  extra.walls は伏図の頁の断面の図の質問の答え（腰壁・立上りの階・長さ・高さ・厚さ・その質問だけが受ける） */
     fix: async (projectId: string, key: string, fingerprint: string, valueM?: number,
-        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[]; walls?: WatchWallAnswer[] },
+        extra?: { skip?: string[]; thicknessM?: number; equipment?: WatchEquipmentAnswer[]; walls?: WatchWallAnswer[]; answerFingerprint?: string },
     ): Promise<WatchResult> => {
         const body: Record<string, unknown> = { key, fingerprint };
         if (valueM !== undefined) body.value_m = valueM;
         if (extra?.skip && extra.skip.length > 0) body.skip = extra.skip;
         if (extra?.thicknessM !== undefined) body.thickness_m = extra.thicknessM;
         if (extra?.equipment && extra.equipment.length > 0) body.equipment = extra.equipment;
-        if (extra?.walls && extra.walls.length > 0) body.walls = extra.walls;
+        if (extra?.walls && extra.walls.length > 0) {
+            body.walls = extra.walls;
+            if (extra.answerFingerprint) body.answer_fingerprint = extra.answerFingerprint;
+        }
         const res = await api.post(`/api/projects/${projectId}/watch/fixes`, body);
         return res.data;
     },

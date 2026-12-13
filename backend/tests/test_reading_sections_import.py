@@ -1,6 +1,7 @@
 """取込の入口から、頁の中の断面の図を通りごとに読む（reading/sections.read_import_page・W5 の (5) の 2）。
 AI は代役（AnthropicService.analyze_with_prompt を差し替える・外へ送らない）。"""
 from copy import deepcopy
+from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
@@ -78,6 +79,7 @@ async def test_import_page_reads_sections_records_them_and_warns(async_db_sessio
     settings = (await async_db_session.execute(select(Project.settings).where(Project.id == project.id))).scalar_one()
     entry, = settings[sections.SETTING_SECTIONS]
     assert (entry["drawing_id"], entry["page"], entry["status"]) == (str(drawing_id), 1, "ok")
+    assert entry["source_sha256"] == sha256(pdf).hexdigest()
     figure, = entry["figures"]
     assert figure["grids"] == ["X1", "X2"] and figure["scale_basis"] == "figure_grid_dimensions"
     assert entry["questions"] and all(q["evidence"]["page"] == 1 for q in entry["questions"])

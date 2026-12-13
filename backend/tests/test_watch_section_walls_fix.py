@@ -193,3 +193,45 @@ async def test_the_import_reading_reaches_the_question_and_the_answer_still_make
             {"floor_id": str(floor_id), "length_m": 10.0, "height_m": 0.6, "thickness_m": 0.15}]})
     assert response.status_code == 200, response.text
     assert [m.name for m in await _walls(async_db_session, floor_id)] == ["腰壁 L10000×H600×t150"]
+
+
+async def test_answer_is_stale_after_a_new_section_reading_and_old_form_cannot_add_twice(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """同じ頁の読取が変われば除外の再確認を求める。他の階で作った後の再送も断る。"""
+    project, floor_id, _ = await _project(async_db_session, test_organization, test_user)
+    third = Floor(id=uuid4(), project_id=project.id, name="別階", elevation=10, story_height=3)
+    middle = Floor(id=uuid4(), project_id=project.id, name="中間階", elevation=6, story_height=3)
+    async_db_session.add_all([third, middle])
+    await async_db_session.commit()
+    pid, third_id = project.id, third.id
+    url, fixes, answers = _url(project), _url(project, "/fixes"), _url(project, "/answers")
+    first = _row((await client.get(url, cookies=auth_cookies)).json())
+    key = first["key"]
+    body = {"answers": [{"key": key, "fingerprint": first["answer_fingerprint"], "answer": "none"}]}
+    reply = await client.put(answers, cookies=auth_cookies, json=body)
+    assert reply.status_code == 200 and _row(reply.json())["resolved"]
+    fix = {"key": key, "fingerprint": first["fingerprint"], "walls": [
+        {"floor_id": str(third.id), "length_m": 3, "height_m": .3, "thickness_m": .12}]}
+    # 古い判定のまま解決済みの問いへ追加しない。
+    assert (await client.post(fixes, cookies=auth_cookies, json=fix)).status_code == 409
+    saved = await async_db_session.get(Project, pid, populate_existing=True)
+    saved.settings = {**saved.settings, "section_readings": [{
+        "drawing_id": first["location"]["drawing_id"], "floor_id": str(floor_id), "page": 1, "status": "ok",
+        "candidates": [{"kind": "upstand", "state": "derived", "figure_title": "A-A断面",
+                        "grid": "Y1", "height_mm": 300, "thickness_mm": 120, "evidence": {"page": 1}}]}]}
+    await async_db_session.commit()
+    new = _row((await client.get(url, cookies=auth_cookies)).json())
+    assert new["state"] == "stale" and not new["resolved"]
+    assert (await client.put(answers, cookies=auth_cookies, json=body)).status_code == 409
+    assert (await client.post(fixes, cookies=auth_cookies, json=fix)).status_code == 409
+    fix["answer_fingerprint"] = first["answer_fingerprint"]
+    assert (await client.post(fixes, cookies=auth_cookies, json=fix)).status_code == 409
+    fix["answer_fingerprint"] = new["answer_fingerprint"]
+    old_cancel = {"answers": [{**body["answers"][0], "answer": None}]}
+    assert (await client.put(answers, cookies=auth_cookies, json=old_cancel)).status_code == 409
+    result = await client.post(fixes, cookies=auth_cookies, json=fix)
+    assert result.status_code == 200 and _row(result.json()) is None
+    assert any(r["kind"] == "section_reconciliation" and not r["resolved"]
+               for r in result.json()["suspicions"])
+    assert (await client.post(fixes, cookies=auth_cookies, json=fix)).status_code == 409
+    assert len(await _walls(async_db_session, third_id)) == 1

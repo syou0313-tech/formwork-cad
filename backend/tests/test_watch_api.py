@@ -406,3 +406,23 @@ async def test_read_words_does_not_reuse_a_task_that_reads_only_an_uploaded_draw
     response = await client.post(_url(project, "/read-words"), cookies=auth_cookies)
     assert response.status_code == 202 and response.json()["started"] is True
     assert sent == [(str(project.id), response.json()["task_id"], None)]
+
+
+async def test_partial_watch_failure_does_not_discard_saved_answers(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    from src.services.watches import service
+
+    project = await _project(async_db_session, test_organization, test_user)
+    key = "floor_coverage:9.000"
+    project.settings = {**(project.settings or {}), SETTING_ANSWERS: {key: {"answer": "void"}}}
+    await async_db_session.commit()
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("壊れた見張り")
+
+    monkeypatch.setattr(service, "floor_coverage", broken)
+    response = await client.put(_url(project, "/answers"), cookies=auth_cookies, json={"answers": [
+        {"key": "threshold:small_m2", "answer": 5, "reason": "小さな穴も聞く"}]})
+    assert response.status_code == 200 and response.json()["failed_watches"]
+    await async_db_session.refresh(project)
+    assert project.settings[SETTING_ANSWERS][key] == {"answer": "void"}
