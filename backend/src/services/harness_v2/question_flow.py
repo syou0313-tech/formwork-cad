@@ -25,6 +25,7 @@ from .question_payload import (
     prompts,
     shape_problem,
 )
+from .reading_diagnosis import same_value as _same_value
 from .question_receipt import RECEIVE, STEPS, Receipt, fallback
 
 __all__ = ["Crop", "Question", "QuestionFlow", "QuestionLedger"]
@@ -248,12 +249,6 @@ def _shelves(q, result, answer):
     )
     record["段"] = q.stage or "S2"
     return [record]
-
-
-def _same_value(first, second):
-    return {k: v for k, v in first.items() if k != "根拠"} == {
-        k: v for k, v in second.items() if k != "根拠"
-    }
 
 
 def _position(q):

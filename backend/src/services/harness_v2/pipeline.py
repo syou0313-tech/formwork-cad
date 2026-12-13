@@ -24,7 +24,7 @@ from pdf2image.exceptions import (
 
 from src.services.ai_spend import Usage, rate_for, rated_cost
 
-from . import ai_roles, gates, pipeline_replay, q8_view
+from . import ai_roles, gates, pipeline_replay, q8_view, reading_diagnosis
 from . import s0_intake as s0
 from . import s1_page_roles as s1
 from . import s2_foundation as s2
@@ -407,6 +407,7 @@ def _measure(stage, gate, receipts, questions, model, output_tokens):
         "手拾い": gate.get("手拾い", 0),
         "人への問い": sum(state == "開いている" for state in states.values()),
         "直す待ち": sum(state == "直す待ち" for state in states.values()),
+        "AI判定の内訳": reading_diagnosis.counts(receipts.values()),
         "内訳": {
             qid: {
                 "依頼": asked[qid],

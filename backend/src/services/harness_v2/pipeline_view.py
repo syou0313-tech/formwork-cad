@@ -13,6 +13,8 @@ import sqlite3
 import shutil
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+from . import reading_diagnosis
+
 
 STAGES = tuple(f"S{i}" for i in range(12))
 STATES = ("確定", "仮", "不明", "手拾い")
@@ -666,6 +668,19 @@ class Members:
         self.parents = {}
         self.heights = defaultdict(list)
         self.quantities = {}
+        self.ai_counts = defaultdict(Counter)
+        self.ai_checks = defaultdict(dict)
+        self.member_issues = Counter()
+        self.pending_fields = {}
+
+    def add_receipt(self, stage, receipt):
+        status = reading_diagnosis.classify(receipt)
+        self.ai_counts[stage][status] += 1
+        if status not in reading_diagnosis.GUIDANCE or (receipt.get("指示文") or {}).get("型") == "Q12":
+            return
+        for link in receipt.get("採用した段の記録") or ():
+            if link.get("番号") and link.get("状態") != "確定" and not link.get("支えの候補外"):
+                self.ai_checks[link["番号"]][status] = None
 
     def add(self, stage, field, raw):
         if raw.get("差し替え先") or (raw.get("仮置き") or {}).get("行き先") in ("参考として残した", "関係しない"):
@@ -674,6 +689,11 @@ class Members:
             return
         if stage == "S4" and field != "符号" and raw.get("対象") != "梁のスパン":
             return
+        if stage in ("S6", "S7"):
+            for key in ("厚さ", "積算の種類"):
+                inquiry = raw["値"].get(key + "の問い")
+                if isinstance(inquiry, str) and inquiry:
+                    self.pending_fields[inquiry] = key + "の回答待ち"
         r = _record(raw)
         number = r["id"]
         self.data[number] = r
@@ -702,6 +722,8 @@ class Members:
             member = v["部材の記録"]
             if member in self.quantities:
                 raise ValueError("同じ部材に複数の現行数量があります")
+            r["issues"] = reading_diagnosis.member_issues(raw, self.pending_fields)
+            self.member_issues.update(r["issues"])
             self.quantities[member] = r, {k: _formula(v, u) for k, u in (("面積", "㎡"), ("体積", "m³"))}
 
     def adopt(self, raw):
@@ -832,6 +854,9 @@ class Members:
             handling = []
             for r in [*reversed(history), *(self.data[n] for n in dict.fromkeys(extra) if n in self.data)]:
                 linked[r["id"]].add(number)
+                if state != "確定" and r["state"] != "確定":
+                    for status in self.ai_checks.get(r["id"], ()):
+                        reasons.append(f"読取時の記録（{status}）{reading_diagnosis.GUIDANCE[status]}")
                 for qid in r["questions"]:
                     asking[qid].add(number)
                 readings.extend(r["reads"].values())
@@ -842,6 +867,8 @@ class Members:
                     else:
                         reasons.append(f"{treatment['項目']}は「{treatment['採った扱い']}」。既定かどうかの記録がない")
             if quantity:
+                if state != "確定":
+                    reasons.extend(reading_diagnosis.MEMBER_GUIDANCE[k] for k in quantity["issues"])
                 for name, item in formula.items():
                     if item and name == "面積" and state in areas:
                         areas[state] += Decimal(str(item["値"]))
@@ -1416,10 +1443,12 @@ def _load(source, members, questions, graph):
     for stage in STAGES:
         path = source / f"{stage}.json"
         metric = fingerprint = None
-        for key, value in stage_fields(path, {"questions", "答えで閉じた問い", "records"} | parts.get(stage, set()),
+        for key, value in stage_fields(path, {"questions", "答えで閉じた問い", "records", "質問の記録"} | parts.get(stage, set()),
                                        {"通しの測定", "原本の指紋"},
                                        {"人の答え"} if stage in ("S10", "S11") else set()):
-            if key == "通しの測定":
+            if key == "質問の記録":
+                members.add_receipt(stage, value)
+            elif key == "通しの測定":
                 metric = value
             elif key == "原本の指紋":
                 fingerprint = value
@@ -1512,7 +1541,9 @@ def make_view(source: Path, destination: Path, revision: str):
                     spool.write(_json(q).encode())
                     question_counts[q["段"]] += 1
                     total += 1
-        counts = {"区分ごとの行": dict(Counter(r["区分"] for r in rows)),
+        counts = {"AI判定の内訳": dict(members.ai_counts),
+                  "部材ごとの未確認項目の件数": dict(members.member_issues),
+                  "区分ごとの行": dict(Counter(r["区分"] for r in rows)),
                   "状態ごとの行": {state: 0 for state in STATES} | dict(Counter(r["状態"] for r in rows)),
                   "面積": areas, "開いている問い": stats["open"],
                   "束ねる前の開いている問い": stats["before"],
