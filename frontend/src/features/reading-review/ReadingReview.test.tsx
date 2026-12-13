@@ -270,6 +270,83 @@ describe('選んだ取込元と表の操作範囲', () => {
         expect(mocks.state.confirmReadings).toHaveBeenCalledWith(['w1']);
     });
 
+    it.each(['drawing=d&page=1', 'drawing=d&page=0'])('参照図の未取得・失敗・不正指定は選択解除や別行の操作で確認できない（%s）', async query => {
+        const wall = { ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id: 'w1' };
+        state('p1', 'f1', [...columns, wall]);
+        mocks.state.confirmReadings = vi.fn().mockResolvedValue({ confirmed: 1 });
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w1&' + query));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        const confirm = () => within(row('g:HRW|腰壁')).getByRole('button', { name: '確認' });
+        expect(confirm()).toBeDisabled();
+        const first = mocks.image.mock.lastCall![0];
+        act(() => first('failed'));
+        fireEvent.click(button('選択を解除'));
+        expect(confirm()).toBeDisabled();
+        fireEvent.click(confirm());
+        expect(mocks.state.confirmReadings).not.toHaveBeenCalled();
+        fireEvent.click(button('C6 の原図と数量の根拠を表示'));
+        expect(confirm()).toBeDisabled();
+        fireEvent.click(within(row('g:COL|C6')).getByRole('button', { name: '確認' })); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledWith(['m6']);
+        fireEvent.click(button('参照図を開く')); await tick(0);
+        // 選択解除の前に発行した画像の応答を今回の照合に流用しない。
+        act(() => first('loaded'));
+        expect(confirm()).toBeDisabled();
+        act(() => mocks.image.mock.lastCall![0]('loaded'));
+        if (target.invalidReference) {
+            expect(confirm()).toBeDisabled();
+            expect(screen.getByText(/参照する原図を特定できません/)).toBeVisible();
+        } else {
+            expect(confirm()).toBeEnabled();
+            fireEvent.click(confirm()); await tick(0);
+            expect(mocks.state.confirmReadings).toHaveBeenLastCalledWith(['w1']);
+        }
+    });
+
+    it('同じ符号は親行や一括で参照図付きの壁を確認せず、照合した1枚と他の壁を別々に確認する', async () => {
+        const walls = ['w1', 'w2'].map(id => ({ ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id }));
+        state('p1', 'f1', [...columns, ...walls]);
+        mocks.state.confirmReadings = vi.fn().mockResolvedValue({ confirmed: 1 });
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w2&drawing=d&page=1'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        const confirm = (id: string) => within(row(id)).getByRole('button', { name: '確認' });
+        fireEvent.click(button('選択を解除'));
+        expect(confirm('g:HRW|腰壁')).toBeDisabled();
+        expect(confirm('m:w2')).toBeDisabled();
+        expect(button('問題のない 0 符号を確認')).toBeDisabled();
+        expect(button('注意の 0 符号も確認')).toBeDisabled();
+        fireEvent.click(confirm('m:w1')); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledWith(['w1']);
+        fireEvent.click(within(row('m:w2')).getByRole('button', { name: '参照図を開く' })); await tick(0);
+        act(() => mocks.image.mock.lastCall![0]('loaded'));
+        expect(confirm('g:HRW|腰壁')).toBeDisabled();
+        fireEvent.click(confirm('m:w2')); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenLastCalledWith(['w2']);
+        fireEvent.change(picker(), { target: { value: 'b' } }); await tick(0);
+        fireEvent.click(button('問題のない 1 符号を確認')); await tick(0);
+        expect(mocks.state.confirmReadings).toHaveBeenLastCalledWith(['m2']);
+        expect(mocks.state.confirmReadings).toHaveBeenCalledTimes(3);
+    });
+
+    it('取込元がない階に戻った時も一括確認から参照する壁だけを外す', async () => {
+        const wall = { ...member, type: 'HRW', name: '腰壁', width: 10, depth: 0.12, height: 0.3, id: 'w1' };
+        mocks.review.mockResolvedValue({ ...review(''), drawing: null, sources: [], source_id: null });
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=w1&drawing=d&page=1'));
+        const confirm = vi.fn().mockResolvedValue({ confirmed: 1 });
+        state('p1', 'f1', [columns[0], wall]);
+        const ui = render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        state('p1', 'f2', [columns[0]]);
+        ui.rerender(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        state('p1', 'f1', [columns[0], wall]);
+        mocks.state.confirmReadings = confirm;
+        ui.rerender(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        expect(within(row('g:HRW|腰壁')).getByRole('button', { name: '確認' })).toBeDisabled();
+        fireEvent.click(button('問題のない 1 符号を確認')); await tick(0);
+        expect(confirm).toHaveBeenCalledWith(['m1']);
+        fireEvent.click(button('参照図を開く')); await tick(0);
+        expect(screen.getByTestId('image')).toHaveTextContent('/drawings/d/pages/1/image');
+    });
+
     it('全階から該当する組だけを開き、両方の原図・根拠を表示後に判断し、数量を変更しない', async () => {
         HTMLDialogElement.prototype.showModal = function () { this.open = true; };
         HTMLDialogElement.prototype.close = function () { this.open = false; };
