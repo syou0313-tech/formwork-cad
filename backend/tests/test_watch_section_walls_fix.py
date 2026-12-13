@@ -231,7 +231,10 @@ async def test_answer_is_stale_after_a_new_section_reading_and_old_form_cannot_a
     assert (await client.put(answers, cookies=auth_cookies, json=old_cancel)).status_code == 409
     result = await client.post(fixes, cookies=auth_cookies, json=fix)
     assert result.status_code == 200 and _row(result.json()) is None
-    assert any(r["kind"] == "section_reconciliation" and not r["resolved"]
-               for r in result.json()["suspicions"])
+    review, = [r for r in result.json()["suspicions"] if r["kind"] == "section_reconciliation"]
+    assert not review["resolved"]
+    linked, = review["location"]["section_walls"]
+    wall, = await _walls(async_db_session, third_id)
+    assert linked == dict(member_id=str(wall.id), floor_id=str(third_id), name=wall.name, from_question=True)
     assert (await client.post(fixes, cookies=auth_cookies, json=fix)).status_code == 409
     assert len(await _walls(async_db_session, third_id)) == 1
