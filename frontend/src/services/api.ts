@@ -411,11 +411,20 @@ export interface WatchOption {
     resolves: boolean;
 }
 export type WatchState = 'unanswered' | 'stale' | 'auto' | 'notified' | 'answered';
+export interface WatchSectionView {
+    view: string;
+    /** 原図全体の左上を基準にした断面の見出しの範囲。部材そのものの位置ではない。 */
+    bbox_2d: [number, number, number, number];
+}
 export interface WatchSuspicion {
     key: string;
     kind: string;
     title: string;
-    location: { floors?: string[]; level_m?: number; floor_id?: string };
+    location: {
+        floors?: string[]; level_m?: number; floor_id?: string; floor?: string;
+        drawing?: string; drawing_id?: string; page?: number; source_sha256?: string | null;
+        section_view_boxes?: WatchSectionView[];
+    };
     evidence: string;
     /** 不足の見込み（㎡）。null は不明 */
     low_m2: number | null;
@@ -437,6 +446,8 @@ export interface WatchSuspicion {
     /** 描き方の知識の番号 */
     convention: number | null;
     fingerprint: string;
+    /** 回答時に照合する根拠。直す操作には従来の fingerprint を使う。 */
+    answer_fingerprint?: string;
     state: WatchState;
     answer: { answer: string; reason?: string; at?: string } | null;
     chosen: string | null;
@@ -557,6 +568,9 @@ export interface WatchOvercount {
 }
 export interface WatchResult {
     version: string;
+    /** 見張り全体の失敗と、一部の検査の失敗。未確認を「疑いなし」と取り違えない。 */
+    error?: string;
+    failed_watches?: { watch: string; label: string; error: string | null; skipped_by: string | null }[];
     /** 数えすぎの恐れの側（不足の見込みと別の欄）。古いサーバーの応答には無い */
     overcount?: WatchOvercount;
     suspicions: WatchSuspicion[];
