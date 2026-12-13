@@ -24,6 +24,7 @@ type Props = {
     projectId: string;
     disabled: boolean;
     onSelect: (floorId: string, sourceId: string | null) => void;
+    onCompare?: (floorId: string, sourceId: string | null) => void;
 };
 
 const tabs = { all: '階と原図', overlaps: '重複の疑い', quantities: '数量の要確認', empty: '部材のない頁' };
@@ -37,11 +38,13 @@ const labels = (row: Source) => [
     row.unconfirmed > 0 && `入力未確認 ${row.unconfirmed}`,
 ].filter(Boolean).join(' ・ ');
 
-function SourceTable({ rows, select, disabled }: { rows: Source[]; select: Props['onSelect']; disabled: boolean }) {
+function SourceTable({ rows, select, compare, disabled }: {
+    rows: Source[]; select: Props['onSelect']; compare?: Props['onCompare']; disabled: boolean;
+}) {
     if (!rows.length) return <p className="p-6 text-sm text-zinc-300">この条件に該当する取込元はありません。</p>;
     return <table className="w-full min-w-[810px] border-collapse text-left text-sm tabular-nums">
         <thead className="sticky top-0 bg-zinc-800 text-xs text-zinc-300">
-            <tr>{['階', '原図と範囲', '算入 / 部材', '型枠 ㎡', 'コンクリート m³', '確認する点', '移動'].map((label, i) =>
+            <tr>{['階', '原図と範囲', '算入 / 部材', '型枠 ㎡', 'コンクリート m³', '確認する点（部材数）', '移動'].map((label, i) =>
                 <th key={label} scope="col" className={`p-3 font-medium ${i >= 2 && i <= 4 ? 'text-right' : ''}`}>{label}</th>)}</tr>
         </thead>
         <tbody>{rows.map(row => {
@@ -64,15 +67,15 @@ function SourceTable({ rows, select, disabled }: { rows: Source[]; select: Props
                 <td className="max-w-56 p-3 text-xs text-amber-200">{labels(row)}
                     {row.note && <div className="text-zinc-300">{row.note}</div>}</td>
                 <td className="p-3"><button type="button" disabled={disabled}
-                    aria-label={`${row.floor_name} ${title} ${range} ${row.source_id?.slice(0, 6) ?? ''} を開く`}
-                    className="whitespace-nowrap rounded border border-sky-700 px-3 py-1 text-sky-200 hover:bg-sky-900 disabled:opacity-40"
-                    onClick={() => select(row.floor_id, row.source_id)}>開く</button></td>
+                    aria-label={`${row.floor_name} ${title} ${range} ${row.source_id?.slice(0, 6) ?? ''} ${compare ? 'の比較を開く' : 'を開く'}`}
+                    className="whitespace-nowrap rounded border border-sky-700 px-3 py-2 text-sky-200 hover:bg-sky-900 disabled:opacity-40"
+                    onClick={() => (compare ?? select)(row.floor_id, row.source_id)}>{compare ? '比較を開く' : '開く'}</button></td>
             </tr>;
         })}</tbody>
     </table>;
 }
 
-function ReviewBody({ data, projectId, onSelect, disabled }: Props & { data: Review }) {
+function ReviewBody({ data, projectId, onSelect, onCompare, disabled }: Props & { data: Review }) {
     const [tab, setTab] = useState<Tab>('all');
     const [query, setQuery] = useState('');
     const search = query.trim().normalize('NFKC').toLowerCase();
@@ -108,12 +111,16 @@ function ReviewBody({ data, projectId, onSelect, disabled }: Props & { data: Rev
         <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
             {(Object.keys(tabs) as Tab[]).map(key => <button key={key} type="button"
                 className={`rounded px-3 py-1.5 text-sm ${tab === key ? 'bg-sky-800 text-white' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'}`}
-                aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]} {groups[key].length}</button>)}
+                aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]} {groups[key].length}{key === 'empty' ? '頁' : '行'}</button>)}
             <input type="search" aria-label="階・原図を検索" className="ml-auto w-52 rounded border border-zinc-600 bg-zinc-950 px-3 py-1.5 text-sm"
                 placeholder={tab === 'empty' ? '原図名・頁で検索' : '階・原図名・頁で検索'} value={query} onChange={e => setQuery(e.target.value)} />
         </div>
+        {tab === 'overlaps' && <p className="px-5 pb-3 text-sm text-amber-100">
+            取込元別の一覧です。別の図にある部材同士は複数行になります。階ごとの比較で組数と相手を確認できます。
+        </p>}
         <div key={tab} className="min-h-28 grow overflow-auto border-y border-zinc-700">
-            {tab !== 'empty' ? <SourceTable rows={groups[tab]} select={onSelect} disabled={disabled} /> :
+            {tab !== 'empty' ? <SourceTable rows={groups[tab]} select={onSelect} disabled={disabled}
+                compare={tab === 'overlaps' ? onCompare : undefined} /> :
                 <div className="px-5 py-3 text-sm">
                     <p className="mb-2 text-zinc-300">表紙なども含みます。原図を開き、拾う対象があれば取込・追加してください。頁の判定と根拠は承認画面で記録できます。</p>
                     {!groups.empty.length && <p className="py-3">該当する頁はありません。</p>}
@@ -128,7 +135,7 @@ function ReviewBody({ data, projectId, onSelect, disabled }: Props & { data: Rev
     </>;
 }
 
-function ReviewDialog({ projectId, onSelect, disabled, onClose }: Props & { onClose: () => void }) {
+function ReviewDialog({ projectId, onSelect, onCompare, disabled, onClose }: Props & { onClose: () => void }) {
     const ref = useRef<HTMLDialogElement>(null);
     const titleId = useId();
     const [data, setData] = useState<Review | null>(null);
@@ -157,6 +164,7 @@ function ReviewDialog({ projectId, onSelect, disabled, onClose }: Props & { onCl
                 <button type="button" className="ml-2 text-sky-300 underline" onClick={() => { setFailed(false); setRetry(n => n + 1); }}>再試行</button>
             </div> : !data ? <p role="status" className="p-6 text-sm">保存した数量と取込元を照合しています…</p>
                 : <ReviewBody projectId={projectId} data={data} disabled={disabled}
+                    onCompare={onCompare && ((floorId, sourceId) => { onClose(); onCompare(floorId, sourceId); })}
                     onSelect={(floorId, sourceId) => { onClose(); onSelect(floorId, sourceId); }} />}
         </div>
     </dialog>;
