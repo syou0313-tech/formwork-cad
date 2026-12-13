@@ -171,8 +171,10 @@ async def _uncalculated_members(db: AsyncSession, project: Project) -> dict | No
     result = (last.result or {}) if last is not None else {}
     if last is None or last.status != TaskStatus.COMPLETED or not result.get("cache_ineligible_count"):
         return None
-    # 積算式・壁の答えの失敗は、直す部材でなく積算のやり直しで片付く
-    if (result.get("estimation_a") or {}).get("error") or (result.get("wall_answers") or {}).get("status") == "error":
+    # 積算式・壁の答え・底盤の既定に失敗したときは、先に積算をやり直す。
+    if (result.get("estimation_a") or {}).get("error") or any(
+        (result.get(key) or {}).get("status") == "error" for key in ("wall_answers", "base_slab_defaults")
+    ):
         return None
     # 頼んだ後に立った印は、積算の間に入力が変わったということ（積算をやり直す）。積算が自分で立てた印は除く
     asked = last.created_at.astimezone(timezone.utc).replace(tzinfo=None) if last.created_at.tzinfo else last.created_at

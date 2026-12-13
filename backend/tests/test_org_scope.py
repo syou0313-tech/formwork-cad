@@ -1229,8 +1229,9 @@ class TestRawSqlWritesAreScoped:
         "src/db/queries/spatial_queries.py::<module>::e2615e47ae":
             "開口減算開始時のTRUNCATEは同一DB接続のpg_temp.wall_prism_resultsだけ。"
             "前案件の生成証跡を消去し、業務テーブルや他接続の行は変更しない",
-        "src/db/queries/spatial_queries.py::<module>::077255ad06":
-            "axis_box_difference の INSERT/ON CONFLICT は同一接続の pg_temp.axis_box_results のみ。"
+        "src/db/queries/spatial_queries.py::<module>::f718dd9d07":
+            "axis_box_difference の書込先は同一接続の pg_temp.axis_box_results と "
+            "pg_temp.validated_axis_boxes のみ。後者は閉殻を検査した箱の EWKB 自体を主キーにし、取引終了時に消す。"
             "業務テーブルを読書きせず、引数 target/cuts の完全 EWKB と妥当な閉殻の生成結果を記録する。"
             "再利用時は hash に加え target と順序付き cuts の EWKB 全一致が必要。"
             "案件別業務 UPDATE の対象は既存 project_id 限定呼出側のまま",
@@ -1887,6 +1888,8 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/value-sources", DENIED),
         ("GET /api/projects/{project_id}/auxiliary-items",
          f"/api/projects/{p}/auxiliary-items", DENIED),
+        ("GET /api/projects/{project_id}/takeoff-review",
+         f"/api/projects/{p}/takeoff-review", DENIED),
         ("GET /api/projects/{project_id}/calculation",
          f"/api/projects/{p}/calculation", DENIED),
         ("GET /api/projects/{project_id}/quantities/bottom-formwork",

@@ -27,6 +27,8 @@ class CalculationService:
         project_id: UUID,
         save_history: bool = True,
         apply_work_zone: bool = True,
+        *,
+        review_project=None,
     ) -> dict:
         """
         プロジェクト全体の型枠数量を計算する
@@ -52,8 +54,15 @@ class CalculationService:
         # ※ net/diff モードはこの基底値を呼び出し側(get_formwork_report)で
         #   SpatialCalculationServiceV2.compute_formwork_areas(幾何/SFCGAL)に差し替える。
 
+        # 拾い確認は帳票と同じ行・同じ採用値を使う。一覧側で数量の規則を複製しない。
+        review_columns = ""
+        if review_project is not None:
+            if save_history or not apply_work_zone or review_project.id != project_id:
+                raise ValueError("拾い確認は同じ案件の工区を適用し、履歴を保存せずに読みます")
+            review_columns = "m.relative_x, m.relative_y, m.is_anchor, m.parent_member_id,"
         sql = text(f"""
         SELECT
+            {review_columns}
             m.id,
             m.floor_id,
             f.name as floor_name,
@@ -246,6 +255,10 @@ class CalculationService:
             result_dict["work_zone"] = {**zone_info, "outside_count": len(outside_ids), "outside_ids": outside_ids}
             if zone_info.get("errors"):
                 result_dict["completion"]["status"] = "partial"
+
+        if review_project is not None:
+            from .takeoff_review import read_takeoff_review
+            return await read_takeoff_review(db, review_project, inputs, result_dict)
 
         from .drawing_coverage_review import apply_project_coverage
         result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])

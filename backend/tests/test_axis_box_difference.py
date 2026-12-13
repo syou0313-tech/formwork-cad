@@ -195,3 +195,77 @@ async def test_measuring_both_catches_a_memo_that_disagrees_with_st_volume(box_d
     monkeypatch.delenv("CALC_VERIFY_VOLUME_BOTH")
     fast = await Spatial.verify_calculation(db, project.id)
     assert fast.is_valid and fast.total_net_volume == pytest.approx(2.01, abs=1e-9)   # 速い道は覚えた体積をそのまま使う
+
+
+async def _volume_calls(db):
+    return (await db.execute(text("""
+        SELECT COALESCE(SUM(calls), 0) FROM pg_stat_xact_user_functions
+        WHERE funcid='cg_volume(geometry)'::regprocedure
+    """))).scalar_one()
+
+
+async def test_axis_box_validation_reuses_only_the_same_validated_boundary(box_db):
+    """同じ切り手が複数の部材に接しても、検証済みの立体を再度測らない。"""
+    db = box_db
+    await db.execute(text("SET LOCAL track_functions = 'all'"))
+    before = await _volume_calls(db)
+    left, right = box(0, 0, 0, 1, 1, 1), box(2, 0, 0, 3, 1, 1)
+    cut = box(1, 0, 0, 2, 1, 1)
+
+    async def difference(target, cutter):
+        return (await db.execute(text(f"""
+            SELECT remaining_volume_exact, ST_AsEWKB(result_geometry)
+            FROM pg_temp.axis_box_difference({target}, ARRAY[{cutter}])
+        """))).one()
+
+    # 接するだけの箱なので、切り取る体積はゼロ。元の部材2つと相手1つを測る。
+    original = await difference(left, cut)
+    assert original[0] == (await difference(right, cut))[0] == 1
+    assert await _volume_calls(db) - before == 3
+    # 同じ外接箱でも面の向きを反転したら不正な立体。既存の検証を通し、必ず弾く。
+    with pytest.raises(Exception, match="Invalid box solid orientation"):
+        async with db.begin_nested():
+            await difference(left, f"ST_Reverse({cut})")
+    # 形状の差分結果も入力の検証結果もなくなった場合は測り直す。
+    await db.execute(text("DROP TABLE pg_temp.validated_axis_boxes, pg_temp.axis_box_results"))
+    cold = await _volume_calls(db)
+    assert await difference(left, cut) == original
+    assert await _volume_calls(db) - cold == 2
+
+
+async def test_double_verification_measures_each_matching_solid_once(
+    box_db, test_organization, monkeypatch,
+):
+    """独立した体積の検算は全ての一致部材で行い、集計項目ごとには繰り返さない。"""
+    db = box_db
+    project = Project(id=uuid4(), name="verification count", organization_id=test_organization.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0)
+    db.add_all([project, floor])
+    await db.flush()
+    for x in (0, 4):
+        beam = Member(id=uuid4(), floor_id=floor.id, name=f"FG{x}", type="FGB",
+                      width=3, depth=1, height=1, pos_x=x + 1.5, pos_y=.5, pos_z=.5)
+        db.add(beam)
+        await db.flush()
+        solid = box(x, 0, 0, x + 3, 1, 1)
+        cut = box(x + 1, -1, -1, x + 2, 2, 2)
+        await db.execute(text(f"""
+            UPDATE members SET solid_geometry=ST_MakeSolid({solid}),
+                net_geometry=(SELECT result_geometry
+                    FROM pg_temp.axis_box_difference({solid}, ARRAY[{cut}]))
+            WHERE id=:id
+        """), {"id": beam.id})
+
+    # PostGIS 3.5 の ST_Volume が呼ぶ CG_Volume を実測する。接続のこの取引だけで
+    # 計数し、立体を組み立てたときの呼出数と通常の検証分を除く。
+    await db.execute(text("SET LOCAL track_functions = 'all'"))
+
+    monkeypatch.delenv("CALC_VERIFY_VOLUME_BOTH", raising=False)
+    before = await _volume_calls(db)
+    normal = await Spatial.verify_calculation(db, project.id)
+    after_normal = await _volume_calls(db)
+    monkeypatch.setenv("CALC_VERIFY_VOLUME_BOTH", "1")
+    independent = await Spatial.verify_calculation(db, project.id)
+    assert independent == normal
+    assert independent.is_valid and independent.total_net_volume == pytest.approx(4)
+    assert await _volume_calls(db) - after_normal == (after_normal - before) + 2

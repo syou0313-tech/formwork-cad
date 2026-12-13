@@ -28,7 +28,7 @@ from src.db.models import BackgroundTask, Member, Project, TaskStatus
 from src.services.calculation_constants import VerificationResult
 from src.services.calculation_staleness import STALE_EXPORT_MESSAGE, mark_stale
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
-from src.tasks.calculation_tasks import calculate_project_geometries
+from src.tasks.calculation_tasks import calculate_project_geometries, export_project_excel
 from tests.test_lowest_column_geometry import _column, _project, _ring
 
 INVALID = VerificationResult(False, 1.0, 1.1, -0.1, 0, ["試験: わざと不合格"])
@@ -78,14 +78,62 @@ async def _state(db, project_id, member_ids, task_id):
 # ---------------------------------------------------------------------------------------------
 # 再計算（calculate_project_geometries）
 # ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("fallback", [False, True], ids=["normal", "fallback"])
+@pytest.mark.parametrize("base_error,wall_error", [(True, False), (False, True), (True, True)])
+async def test_preparation_failure_keeps_warning_until_recalculated(
+        async_db_session, async_db_engine, test_organization, test_user, fallback, base_error, wall_error):
+    """底盤の既定・壁の同期に失敗しても計算は続け、以前の印も含めて成功時まで保持する。"""
+    db = async_db_session
+    organization_id = test_organization.id
+    project_id, member_ids, task_id = await _seed(db, test_organization, test_user)
+    if wall_error:
+        previous = await mark_stale(db, project_id, "柱を変更")
+        await db.commit()
+    with ExitStack() as stack:
+        if base_error:
+            stack.enter_context(patch("src.services.base_slab_defaults.apply_base_slab_defaults",
+                                      AsyncMock(side_effect=ValueError("底盤の試験"))))
+        if wall_error:
+            stack.enter_context(patch("src.services.wall_answer_apply.sync_answered_walls",
+                                      AsyncMock(side_effect=RuntimeError("壁の試験"))))
+        if fallback:
+            stack.enter_context(patch.object(SpatialCalculationServiceV2, "run_optimized_pipeline",
+                                             AsyncMock(side_effect=RuntimeError("別の経路へ"))))
+        outcome = await _run(project_id, task_id, _url(async_db_engine))
+    project, quantities, task, _errors = await _state(db, project_id, member_ids, task_id)
+    result = task.result
+    assert outcome["status"] == result["status"] == "warning"
+    assert (result["mode"] == "legacy_fallback") == fallback
+    assert task.status == TaskStatus.COMPLETED
+    assert result["stale_cleared"] is False and "要再計算" in result["message"]
+    assert project.calculation_stale_at is not None
+    assert all(area is not None and area > 0 for area, _b, _v in quantities.values())
+    if base_error:
+        assert "底盤" in result["message"]
+        assert result["base_slab_defaults"] == {"status": "error", "changed": False, "error": "ValueError"}
+    if wall_error:
+        assert "壁" in result["message"]
+        assert result["wall_answers"] == {"status": "error", "changed": False, "error": "RuntimeError"}
+        assert project.calculation_stale_at == previous and project.calculation_stale_reason == "柱を変更"
+
+    again = await _new_row(db, organization_id, project_id)
+    await _run(project_id, again, _url(async_db_engine))
+    project, _, task, _ = await _state(db, project_id, member_ids, again)
+    assert project.calculation_stale_at is None and task.result["stale_cleared"] is True
+    assert task.result["base_slab_defaults"]["status"] == "ok"
+
+
 async def test_b4_verification_failure_on_both_paths_keeps_the_mark_and_fails(
         async_db_session, async_db_engine, test_organization, test_user):
     """照合が別の経路でも不合格 → 処理は失敗・印は立ったまま・数量は書かない（直す前は「計算完了（フォールバック）」で
     印が下り、照合で落ちた形から数量を書いていた）"""
     project_id, member_ids, task_id = await _seed(async_db_session, test_organization, test_user)
-    with patch.object(SpatialCalculationServiceV2, "verify_calculation", AsyncMock(return_value=INVALID)) as verify:
-        with pytest.raises(Exception):
-            await _run(project_id, task_id, _url(async_db_engine))
+    with (patch.object(SpatialCalculationServiceV2, "verify_calculation", AsyncMock(return_value=INVALID)) as verify,
+          patch.object(settings, "DATABASE_URL", _url(async_db_engine)),
+          patch.object(calculate_project_geometries, "update_state") as progress):
+        with pytest.raises(Exception, match="検証"):
+            await asyncio.to_thread(calculate_project_geometries.run, str(project_id), False, str(task_id))
+    assert "FAILURE" not in [call.kwargs["state"] for call in progress.call_args_list]
     project, quantities, task, errors = await _state(async_db_session, project_id, member_ids, task_id)
     assert verify.await_count == 2                    # 最適化の経路と、別の経路の両方で照合した
     assert task.status == TaskStatus.FAILED
@@ -93,6 +141,15 @@ async def test_b4_verification_failure_on_both_paths_keeps_the_mark_and_fails(
     assert project.calculation_stale_at is not None   # 要再計算のまま
     assert all(values == (None, None, None) for values in quantities.values()), quantities
     assert errors == len(member_ids)                  # 失敗の根拠（旧数量を採用しない印）は部材ごとに 1 行（2 重にしない）
+
+
+def test_export_failure_does_not_overwrite_celery_exception_with_status_text():
+    problem = RuntimeError("synthetic delivery failure")
+    with patch.object(export_project_excel, "update_state", side_effect=problem) as progress:
+        with pytest.raises(RuntimeError) as raised:
+            export_project_excel.run(str(uuid4()), "unused.xlsx")
+    assert raised.value is problem
+    assert [call.kwargs["state"] for call in progress.call_args_list] == ["PROGRESS"]
 
 
 async def test_b4_fallback_verifies_before_it_writes_quantities(

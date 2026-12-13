@@ -2091,6 +2091,7 @@ CREATE OR REPLACE FUNCTION pg_temp.axis_box_difference(target geometry,cuts geom
 RETURNS TABLE(result_geometry geometry,gross_volume_exact numeric,remaining_volume_exact numeric) AS $$
 DECLARE
     shape geometry; cut geometry;
+    shape_wkb bytea; shape_volume float;
     xs float[]; ys float[]; zs float[]; occupied jsonb:='{}'::jsonb;
     faces geometry[]:=ARRAY[]::geometry[]; points geometry[];
     nx int; ny int; nz int; i int; j int; k int; direction int; key text; occupied_count int:=0;
@@ -2117,18 +2118,29 @@ BEGIN
         remaining_volume_exact:=CASE WHEN measurement_grid IS NULL THEN cached.remaining_raw ELSE cached.remaining_grid END;
         RETURN NEXT; RETURN;
     END IF;
+    -- 同じ柱・梁が複数の相手を切る。妥当性を確認した6面の箱に限り、同じ取引内で
+    -- 再利用する。主キーは面の向き・頂点順まで含む EWKB 自体。立体フラグは
+    -- 検査時に必ず ST_MakeSolid で付ける。差分の計算・検算の測り直しは別に行う。
+    IF to_regclass('pg_temp.validated_axis_boxes') IS NULL THEN
+        CREATE TEMP TABLE validated_axis_boxes(wkb bytea PRIMARY KEY) ON COMMIT DELETE ROWS;
+    END IF;
     -- A box classification alone has a tolerance. Exact corners plus closed-solid
     -- validation prevent a near-box, reversed face or bowtie from being repaired.
     FOREACH shape IN ARRAY array_prepend(target,COALESCE(cuts,ARRAY[]::geometry[])) LOOP
         IF shape IS NULL THEN RAISE EXCEPTION '3D difference operand is missing'; END IF;
-        IF GeometryType(shape)<>'POLYHEDRALSURFACE' OR NOT pg_temp.is_axis_aligned_box(shape) THEN
-            RETURN NEXT; RETURN;
-        END IF;
+        IF GeometryType(shape)<>'POLYHEDRALSURFACE' THEN RETURN NEXT; RETURN; END IF;
+        shape_wkb:=ST_AsEWKB(shape);
+        IF EXISTS(SELECT 1 FROM pg_temp.validated_axis_boxes WHERE wkb=shape_wkb) THEN CONTINUE; END IF;
+        IF NOT pg_temp.is_axis_aligned_box(shape) THEN RETURN NEXT; RETURN; END IF;
         IF EXISTS(SELECT 1 FROM ST_DumpPoints(shape) p WHERE
             ST_X(p.geom) NOT IN (ST_XMin(shape),ST_XMax(shape)) OR
             ST_Y(p.geom) NOT IN (ST_YMin(shape),ST_YMax(shape)) OR
             ST_Z(p.geom) NOT IN (ST_ZMin(shape),ST_ZMax(shape))) THEN RETURN NEXT; RETURN; END IF;
-        IF ST_Volume(ST_MakeSolid(shape))<=0 THEN RAISE EXCEPTION 'Invalid box solid orientation'; END IF;
+        shape_volume:=ST_Volume(ST_MakeSolid(shape));
+        IF shape_volume<=0 THEN RAISE EXCEPTION 'Invalid box solid orientation'; END IF;
+        IF shape_volume>0 THEN
+            INSERT INTO pg_temp.validated_axis_boxes(wkb) VALUES(shape_wkb);
+        END IF;
     END LOOP;
     xs:=ARRAY[ST_XMin(target),ST_XMax(target)]; ys:=ARRAY[ST_YMin(target),ST_YMax(target)];
     zs:=ARRAY[ST_ZMin(target),ST_ZMax(target)];

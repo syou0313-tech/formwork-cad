@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 from src.services.unplaced_labels import (
     DismissalError, PAGE_MATCH, REASON_NOT_IN_SCHEDULE, REASON_NOT_READ, REASON_STEEL, SETTING_DISMISSED,
-    bare_symbol, label_position, new_dismissal, saved_dismissed, schedule_labels, split_dismissed, suggested_type,
-    summary, types_for_floor, with_reason,
+    bare_symbol, candidates_digest, label_position, new_dismissal, saved_dismissed, schedule_labels, split_dismissed,
+    suggested_type, summary, types_for_floor, with_reason,
 )
 
 # 頁の位置 = 部材の座標 × 0.01 ＋ 0.1（X・Y とも）。部材の座標 (10, 20) は頁の (0.2, 0.3)
@@ -387,3 +387,38 @@ def test_bare_symbol_knows_every_bracket_of_the_take():
     from src.services.unplaced_labels import bare_symbol
     assert [bare_symbol(t) for t in ["≪FG1B≫", "《G2》", "<<B5>>", "B6,", "B1(-100)", "2G1"]] == [
         "FG1B", "G2", "B5", "B6", "B1", ""]
+
+
+def test_partial_label_already_on_page_uses_narrow_tolerance_even_if_leader_is_long():
+    beam = member("lb", "G2", "GIR", 10., 10., 3., .5, label_at=(20., 15.))
+    items = schedule_labels([*MEMBERS, beam], [word("G2", 20., 15.), word("G2", 20.1, 15.)],
+                            OVERLAY, SCHEDULE, partial=True)
+    assert [item["x"] for item in items] == [20.1]
+
+
+def test_unverifiable_local_label_cannot_hide_full_page_label_at_same_ratio():
+    beam = member("lb", "G2", "GIR", 10., 10., 3., .5, label_at=(13.5, 10.))
+    beam["ai_extracted"]["jww_regions"] = [{"x1": 10, "y1": 20, "x2": 60, "y2": 70}]
+    # 取込時の描画条件が不明。全図上の比率が同じでも、その部材がこの文字からできたとは決めない。
+    items = schedule_labels([*MEMBERS, beam], [word("G2", 13.5, 10.)], OVERLAY, SCHEDULE, partial=True)
+    assert [item["symbol"] for item in items] == ["G2"]
+
+
+def test_candidates_digest_rejects_same_count_at_other_positions_and_changed_placement():
+    first, second = labels([word("G2", 20., 15.), word("G2", 30., 25.)])
+    shown = candidates_digest([first, second])
+    assert shown == candidates_digest([second, first])
+    for change in ({"page_x": .300001}, {"reason": REASON_STEEL}, {"sample_member_id": "other"},
+                   {"x": 21.5}, {"other_source_member_ids": ["near"]}):
+        assert shown != candidates_digest([{**first, **change}, second])
+
+
+def test_new_bulk_steel_dismissal_stays_at_confirmed_positions():
+    visible = labels([word("SG1", 20., 15.)])
+    mark = new_dismissal(floor_id=FLOOR, drawing_id=DRAWING, page=39, symbol="SG1", all_same_symbol=True,
+                         page_x=None, page_y=None, reason="鉄骨の部材", user_id="user-1", candidates=visible,
+                         source_id="a" * 64)
+    now = labels([word("SG1", 20., 15.), word("SG1", 30., 25.)])
+    remaining, closed = split_dismissed(now, [mark], FLOOR, DRAWING, 39)
+    assert [item["page_x"] for item in remaining] == [.4]
+    assert [item["page_x"] for item in closed] == [.3]

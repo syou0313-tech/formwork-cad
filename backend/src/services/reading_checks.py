@@ -11,7 +11,7 @@ import statistics
 import unicodedata
 from typing import Any
 
-from src.services.drawing_text_reading import split_top_value
+from src.services.drawing_text_reading import split_top_value, symbol_word
 from src.services.member_input_requirements import missing_required_dimensions
 
 BEAM_TYPES = ("GIR", "BEM", "FGB")
@@ -159,7 +159,8 @@ def overlay_from_members(members: list[dict]) -> dict | None:
     points = []
     for member in members:
         box = member.get("source_bbox")
-        if isinstance(box, list) and len(box) == 4 and member.get("relative_x") is not None:
+        if (isinstance(box, list) and len(box) == 4 and member.get("relative_x") is not None
+                and member.get("relative_y") is not None):
             points.append((_number(member.get("pos_x")), _number(member.get("pos_y")),
                            (box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
     if len(points) < 3:
@@ -260,7 +261,8 @@ def section_variants(remarks: str | None) -> list[tuple[int, int]]:
 def run_checks(members: list[dict], words: list[dict], overlay: dict | None,
                other_floor_names: frozenset[str] = frozenset(),
                page_member_ids: set[str] | None = None,
-               schedule_remarks: dict[str, str] | None = None) -> dict[str, Any]:
+               schedule_remarks: dict[str, str] | None = None,
+               label_members: list[dict] | None = None, additional: list[dict] | None = None) -> dict[str, Any]:
     """page_member_ids は words と overlay の頁から読んだ部材。他の頁の部材を別の図面の文字と比べない。
 
     schedule_remarks: 部材 ID → その部材の断面を引き当てた断面リストの行の備考（寸法表記の原文）。
@@ -335,12 +337,13 @@ def run_checks(members: list[dict], words: list[dict], overlay: dict | None,
         # 4. 数値が図面の文字に無い
         if on_page and page_numbers is not None:
             near_numbers = _near_numbers(words, box)
-            near_sums = {a + b for i, a in enumerate(near_numbers) for b in near_numbers[i:]}  # 1390+1390 も数える
+            nearby = set(near_numbers)   # 全組の足し算を作らず、相手の数があるかを引く（1390+1390 も数える）
             # 平面の寸法は「925+1375」のように分けて書かれるので足し算も見る。せいや厚さは足し算で認めない
             summed = kind in ("COL", "FND", "PIT")
             for field, label, value in _checked_dimensions(member):
                 millimetres = round(value * 1000)
-                in_sums = summed and field in ("width", "depth") and millimetres in near_sums
+                in_sums = (summed and field in ("width", "depth")
+                           and any(millimetres - n in nearby for n in nearby))
                 if millimetres not in page_numbers and not in_sums:
                     items.append(_flag("NOT_IN_TEXT", "warn", f"{label} {millimetres} は図面の文字にありません", field))
                 elif near_numbers and millimetres not in near_numbers and not in_sums:
@@ -395,11 +398,15 @@ def run_checks(members: list[dict], words: list[dict], overlay: dict | None,
             if isinstance(field, str) and not _INTERNAL_UNRESOLVED.match(field):
                 items.append(_flag("AI_NOTE", "info", f"AI の申し送り: {field}", None))
 
-    return {"flags": flags, "missing_symbols": _missing_symbols(members, words, overlay, other_floor_names)}
+    if label_members is None:
+        label_members = [m for m in members if page_member_ids is None or str(m["id"]) in page_member_ids]
+    return {"flags": flags, "missing_symbols": _missing_symbols(
+        label_members, words, overlay, other_floor_names, additional)}
 
 
 def _missing_symbols(members: list[dict], words: list[dict], overlay: dict | None,
-                     other_floor_names: frozenset[str] = frozenset()) -> list[dict]:
+                     other_floor_names: frozenset[str] = frozenset(),
+                     additional: list[dict] | None = None) -> list[dict]:
     """平面図の範囲にある符号の文字のうち、近くに同じ符号の部材が無いもの（読み落としの候補）。
 
     この階に 1 つも無く別の階にある符号は、参考で描かれた他の階の部材なので出さない。
@@ -412,13 +419,13 @@ def _missing_symbols(members: list[dict], words: list[dict], overlay: dict | Non
     min_y = min(r[2] for r in rects) - _SYMBOL_NEAR_M
     max_y = max(r[3] for r in rects) + _SYMBOL_NEAR_M
     by_name: dict[str, list[dict]] = {}
-    for member in members:
+    for member in [*members, *(additional or [])]:
         by_name.setdefault(_normalize_text(member.get("name")), []).append(member)
 
     found: list[dict] = []
     for word in words:
         # 「B1(-100)」（符号の後ろの丸括弧の数＝梁の天端・描き方の知識 39）も B1 として読み落としを探す
-        text = split_top_value(_normalize_text(word.get("text")))[0]
+        text = symbol_word(word.get("text")) or split_top_value(_normalize_text(word.get("text")))[0]
         match = _SYMBOL_PATTERN.match(text)
         if not match:
             continue

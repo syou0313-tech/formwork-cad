@@ -571,3 +571,56 @@ async def test_delete_api_preserves_legacy_ai_provenance_when_last_source_link_i
     await _save(client, auth_cookies, case, _body(coverage, case), expected=422)
     assert await _state(async_db_session, case.project.id) == after
     assert not Path(case.plan.path).exists()
+
+
+async def test_takeoff_review_reconciles_saved_quantities_without_a_write(
+        page_project, async_db_session, client, auth_cookies):
+    from src.db.models import CalculationHistory
+    case = page_project
+    db = async_db_session
+    empty = Floor(id=uuid4(), project_id=case.project.id, name="2F", elevation=3, story_height=3)
+    db.add(empty)
+    await db.commit()
+    url = f"/api/projects/{case.project.id}/takeoff-review"
+    response = await client.get(url, cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    assert "no-store" in response.headers["cache-control"]
+    data = response.json()
+    assert data["totals"] == {
+        "area": 4.0, "volume": 1.0, "member_count": 1, "counted": 1, "outside": 0,
+        "unconfirmed": 0, "excluded": 0, "overlapping": 0, "provisional": 0,
+    }
+    assert data["page_count"] == data["unresolved_page_count"] == 3
+    assert {(p["filename"], p["page"], p["status"]) for p in data["empty_pages"]} == {
+        (case.plan.filename, 2, "failed"), (case.cover.filename, 1, "pending"),
+    }
+    first, second = data["sources"]
+    assert first["floor_id"] == str(case.floor.id)
+    assert first["filename"] == case.plan.filename and first["page"] == 1 and first["source_id"]
+    assert second["floor_id"] == str(empty.id) and second["member_count"] == 0
+    assert second["area"] is None and second["volume"] is None
+    assert "source_bbox" not in response.text and "/unused/" not in response.text
+    assert not (await db.execute(select(CalculationHistory))).scalars().all()
+    assert not (await db.execute(select(OperationLog))).scalars().all()
+    await db.refresh(case.project)
+    assert "drawing_coverage_review" not in case.project.settings
+
+
+async def test_takeoff_review_counts_duplicate_members_once_and_never_fills_missing_with_zero(
+        page_project, async_db_session, client, auth_cookies):
+    case = page_project
+    db = async_db_session
+    params = dict(floor_id=case.floor.id, name=case.member.name, type="COL", width=1, depth=1, height=1,
+                  pos_x=0, pos_y=0, pos_z=0.5, source_drawing_id=case.plan.id, source_page=2)
+    db.add_all([Member(id=uuid4(), **params), Member(id=uuid4(), **params),
+                Member(id=uuid4(), is_deleted=True, **params)])
+    await db.commit()
+    data = await _get_json(client, auth_cookies, f"/api/projects/{case.project.id}/takeoff-review")
+    assert data["totals"]["member_count"] == data["totals"]["overlapping"] == 3
+    assert len(data["sources"]) == 2
+    assert sum(item["overlapping"] for item in data["sources"]) == 3
+    page = next(row for row in data["sources"] if row["page"] == 2)
+    assert page["excluded"] == 2 and page["counted"] == 0
+    assert page["area"] is page["volume"] is None
+    assert page["page_status"] == "failed" and page["note"]
+    assert len(data["empty_pages"]) == 1

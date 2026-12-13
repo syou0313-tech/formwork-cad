@@ -51,6 +51,8 @@ type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 api.interceptors.response.use(
     (response) => response,
     async (error: AxiosError) => {
+        // 画面を閉じた場合と原図を切り替えた場合の中止は、呼び出し元だけで扱う。
+        if (axios.isCancel(error)) throw error;
         const status = error.response?.status;
 
         console.error('API Error:', error.response?.data || error.message);
@@ -1461,6 +1463,8 @@ export interface MissingSymbol {
     page_y: number;
     /** 同じ符号の部材（寸法の見本）。無ければ null */
     sample_member_id: string | null;
+    /** 別の取込元にある、近くの同符号。位置が似ていても別の図の原点は同じとは限らない */
+    other_source_member_ids?: string[];
     reason: MissingSymbolReason;
     /** 理由の文（日本語。サーバーが持つ） */
     reason_text: string;
@@ -1489,7 +1493,32 @@ export interface MissingSymbolSummary {
     checked?: boolean;
 }
 
+/** 同じ図面・ページでも読取範囲ごとに取込元を分ける */
+export interface ReviewSource {
+    id: string;
+    drawing_id: string | null;
+    filename: string | null;
+    page: number | null;
+    regions: number[][];
+    region_count: number;
+    member_ids: string[];
+    moved_count: number;
+}
+
+export interface ReviewOverlap {
+    member_ids: string[];
+    reason: string;
+    basis: 'model' | 'drawing';
+}
+
 export interface ReadingReviewData {
+    sources?: ReviewSource[];
+    source_id?: string | null;
+    source_sha256?: string | null;
+    candidates_sha256?: string;
+    check_note?: string | null;
+    /** 階全体。旧版で応答に含まれない場合は未照合として扱う */
+    overlaps?: ReviewOverlap[];
     drawing: { id: string; page: number; image_url: string } | null;
     overlay: ReadingOverlay | null;
     quantity_basis: string;
@@ -1508,9 +1537,12 @@ export interface ReadingReviewData {
 
 /** 部材になっていない符号を「対象外にする」本文。理由は必須（空は 422） */
 export interface DismissSymbolBody {
+    source_id?: string;
+    source_sha256?: string;
+    candidates_sha256?: string;
     symbol: string;
     reason: string;
-    /** true＝この階の同じ符号をまとめて対象外にする（page_x・page_y は要らない） */
+    /** true＝選んだ取込元の同じ符号をまとめて対象外にする（page_x・page_y は要らない） */
     all_same_symbol?: boolean;
     /** 1 か所だけの時は、その項目の page_x・page_y */
     page_x?: number;
@@ -1582,7 +1614,8 @@ export interface LocalTrialPreparationData extends LocalTrialPreviewRequest {
 }
 
 export const readingReviewApi = {
-    get: async (floorId: string) => (await api.get<ReadingReviewData>(`/api/floors/${floorId}/reading-review`)).data,
+    get: async (floorId: string, sourceId?: string) =>
+        (await api.get<ReadingReviewData>(`/api/floors/${floorId}/reading-review`, { params: { source_id: sourceId } })).data,
     /** 部材になっていない符号を、理由を付けて対象外にする（面積は変わらない）。今の一覧に無い符号・位置は 422 */
     dismissSymbol: async (floorId: string, body: DismissSymbolBody) =>
         (await api.post<{ dismissed: Record<string, unknown> }>(`/api/floors/${floorId}/reading-review/dismissed`, body)).data,
@@ -1622,8 +1655,10 @@ export const membersApi = {
         return res.data;
     },
     // Bulk Create Members
-    bulkCreateMembers: async (floorId: string, members: unknown[]) => {
-        const res = await api.post(`/api/floors/${floorId}/members/bulk`, members);
+    bulkCreateMembers: async (floorId: string, members: unknown[], review?: {
+        source_id: string; source_sha256: string; candidates_sha256: string;
+    }) => {
+        const res = await api.post(`/api/floors/${floorId}/members/bulk`, members, review ? { params: review } : undefined);
         return res.data;
     },
 };
@@ -1798,8 +1833,27 @@ export const gridsApi = {
     },
 };
 
+export interface MemberReasonHistory {
+    total: number;
+    truncated: boolean;
+    reasons: {
+        id: string;
+        member_id: string;
+        created_at: string | null;
+        calculation_type: string;
+        type_label: string;
+        rule_applied: string | null;
+        reasoning: string | null;
+        output_value: number | null;
+    }[];
+}
+
 // 計算根拠・開口処理 API（計算詳細パネル）
 export const calculationDetailApi = {
+    memberReasons: async (projectId: string, memberId: string) =>
+        (await api.get<MemberReasonHistory>(`/api/projects/${projectId}/calculation-reasons`, {
+            params: { member_id: memberId },
+        })).data,
     reasons: async <T = unknown>(projectId: string) =>
         (await api.get<T>(`/api/projects/${projectId}/calculation-reasons`)).data,
     processOpenings: async <T = unknown>(projectId: string) =>

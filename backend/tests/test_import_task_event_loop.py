@@ -134,13 +134,16 @@ def test_duplicate_delivery_keeps_input_and_disposes_on_claim_loop(worker, tmp_p
     assert_same_loop_cleanup(engines)
 
 
-def test_pipeline_failure_keeps_original_error_and_cleans_every_pool(worker, tmp_path):
+def test_pipeline_failure_keeps_original_error_and_cleans_every_pool(worker, tmp_path, monkeypatch):
     state, engines = worker
+    states = []
+    monkeypatch.setattr(tasks.import_ai_layout_task, "update_state", lambda **k: states.append(k["state"]))
     state.pipeline_error = ValueError("synthetic pipeline failure")
     path = tmp_path / "failed.pdf"
     path.write_bytes(b"synthetic")
     with pytest.raises(ValueError, match="synthetic pipeline failure"):
         run_worker(path)
+    assert "FAILURE" not in states
     assert state.pipeline_calls == 1
     assert not path.exists()
     assert len(engines) == 3  # Dedicated failure writer is also closed on this loop.

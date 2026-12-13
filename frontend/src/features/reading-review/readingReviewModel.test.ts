@@ -10,6 +10,13 @@ function member(partial: Record<string, unknown>): Member {
 }
 const placed = (direction: string) => ({ ai_extracted: { input_evidence: { placement: { direction } } } });
 
+it('同符号の数量が一部でも未計算なら部分合計を見せず、計算済みの0は合計に使う', () => {
+    const members = [member({}), member({ id: 'm2' })];
+    const some = { m1: { area: 2, volume: 0 } };
+    expect(buildRows(members, {}, some)[0]).toMatchObject({ area: null, volume: null });
+    expect(buildRows(members, {}, { ...some, m2: { area: 0, volume: 0 } })[0]).toMatchObject({ area: 2, volume: 0 });
+});
+
 describe('梁を現場の言葉へ読み替える', () => {
     it('東西方向の梁は width が長さ、depth が幅', () => {
         expect(valuesOf(member({ width: 7.4, depth: 0.6, height: 2.55, ...placed('X') })))

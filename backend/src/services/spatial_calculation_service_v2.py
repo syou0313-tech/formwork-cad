@@ -948,7 +948,9 @@ class SpatialCalculationServiceV2:
                     FROM (SELECT md5(ST_AsEWKB(geom)::text) AS h, ST_AsEWKB(geom) AS wkb, remaining_raw
                           FROM pg_temp.axis_box_results) cached
                     ORDER BY h
-                ), measured AS (
+                ), measured AS MATERIALIZED (
+                    -- 検算の ST_Volume は一致した部材ごとに一度だけ実行する。
+                    -- 展開されると件数の FILTER と最大差の MAX がそれぞれ立体を測り直す。
                     SELECT abs(ST_Volume(m.net_geometry) - box.remaining_raw::double precision) AS gap
                     FROM members m JOIN floors f ON m.floor_id = f.id
                     JOIN boxes box ON box.h = md5(ST_AsEWKB(m.net_geometry)::text)
@@ -1115,6 +1117,11 @@ class SpatialCalculationServiceV2:
             sq.LIST_FLOORS_ORDERED, {"project_id": str(project_id)})).all()
         rows: list = []
         total_floors = len(floor_rows)
+        # 大きな案件では階ごとに数百の式が JIT コンパイルされ、面を測る時間を上回る。
+        # 面接触の SQL だけ翻訳を省く。元から無効なら触らず、失敗時も取引をまたいで残さない。
+        jit_enabled = (await db.execute(text("SHOW jit"))).scalar_one() == "on"
+        if jit_enabled:
+            await db.execute(text("SET LOCAL jit = off"))
         for idx, fr in enumerate(floor_rows, start=1):
             rows.extend((await db.execute(sq.CALC_FACE_CONTACTS_ONE_FLOOR, {
                 "project_id": str(project_id),
@@ -1132,6 +1139,8 @@ class SpatialCalculationServiceV2:
                 except Exception as progress_err:
                     # 進捗通知の失敗で数量計算を落とさない（通知は付帯機能）
                     logger.warning(f"floor progress report failed: {progress_err}")
+        if jit_enabled:
+            await db.execute(text("SET LOCAL jit = on"))
         logger.debug(
             f"compute_formwork_breakdown: {len(rows)} face-contact rows / {total_floors} floors")
 

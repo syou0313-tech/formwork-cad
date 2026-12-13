@@ -4,6 +4,7 @@ import json
 import math
 from collections import defaultdict
 from collections.abc import Callable
+from types import SimpleNamespace
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -55,6 +56,45 @@ def _section_changes(member: Member, match: dict) -> tuple[dict, str | None]:
     else:
         proposed = {"width": width, "depth": depth}
     return changed_values(member, proposed), None
+
+
+def reading_schedule_messages(rows, members: list[dict], floor: str) -> dict[str, str]:
+    """現在の断面表との食い違いだけを読取確認にも表示する。採用・上書きは行わない。
+
+    伏図上の部材と現在の断面表の対応・向きは、断面をあとから適用する時と同じ処理で調べる。
+    原図の頁番号は伏図と断面リストで別々。現在の値は確認済み・手修正済みも比較に含める。
+    """
+    selected = [m for m in members if m.get("type") in ("COL", "WAL", "FND", "SLB", *BEAM_TYPES)
+                and "dxf_import" not in _object(m.get("properties"))]
+    lookups = [{k: m.get(k) for k in ("name", "type", "width", "depth", "height")} for m in selected]
+    MemberScheduleService.apply_rows(rows, lookups, floor)
+    messages = {}
+    for member, match in zip(selected, lookups, strict=True):
+        mid = str(member["id"])
+        ai = _object(member.get("ai_extracted"))
+        status = match.get("_schedule_status")
+        if status == "unresolved_floor":
+            others = "・".join(match["_schedule_other_scopes"])
+            messages[mid] = f"断面は他階（{others}）だけに登録されています。この階の断面を確認してください。"
+        elif status in ("type_mismatch", "steel"):
+            conflict = match["_schedule_conflict"]
+            page = f"・{conflict['page']}頁" if conflict.get("page") else ""
+            cause = "鉄骨です。型枠の対象か確認してください。" if status == "steel" else "部材の種類が違います。"
+            messages[mid] = f"断面リスト（{conflict['scope']}{page}）では{cause}"
+        elif status == "matched":
+            evidence = match["_schedule_evidence"]
+            page = f"・{evidence['source_page']}頁" if evidence.get("source_page") else ""
+            label = f"断面リスト（{evidence['floor_scope']}{page}・{evidence['symbol']}）"
+            changes, problem = _section_changes(SimpleNamespace(**{**member, "ai_extracted": ai}), match)
+            if problem:
+                messages[mid] = f"{label}との照合を保留しました。{problem}"
+            elif changes:
+                section = evidence["dimensions_m"]
+                shown = "×".join(f"{v * 1000:g}" for v in (section["width"], section["depth"]) if v)
+                messages[mid] = f"{label}の断面は{shown} mmです。登録した寸法・種類と照合してください。"
+        elif ai.get("schedule_evidence") or ai.get("schedule_status") == "matched":
+            messages[mid] = "取込時に使った断面が現在の断面リストに見つかりません。階と符号を確認してください。"
+    return messages
 
 
 def _blocked_reason(member: Member, changes: dict) -> str | None:

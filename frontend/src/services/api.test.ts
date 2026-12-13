@@ -1,6 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, drawingsApi, faceClassesApi, projectsApi, readingReviewApi, spatialCalcApi } from './api';
+import { api, calculationDetailApi, drawingsApi, faceClassesApi, projectsApi, readingReviewApi, spatialCalcApi } from './api';
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -29,6 +29,17 @@ describe('background task polling error notification', () => {
                 });
         };
     }
+
+    it('画面を閉じた時の通信中止を障害として表示せず、通常のエラーは残す', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        await expect(api.get('/api/projects/test/takeoff-review', { signal: controller.signal }))
+            .rejects.toMatchObject({ code: 'ERR_CANCELED' });
+        expect(console.error).not.toHaveBeenCalled();
+        rejectRequest(500);
+        await expect(api.get('/api/projects/test/takeoff-review')).rejects.toBeDefined();
+        expect(console.error).toHaveBeenCalledOnce();
+    });
 
     it('bounds only status polling to 15 seconds without changing other API timeouts', async () => {
         const requests: Array<{ url?: string; timeout?: number }> = [];
@@ -128,6 +139,23 @@ describe('型枠の区分（面ごと）の読み書き', () => {
 
 describe('読取確認の「部材になっていない符号」の読み書き', () => {
     afterEach(() => { api.defaults.adapter = originalAdapter; });
+
+    it('原図は取込元、保存された計算根拠は部材を指定して読み、既定の取込元では指定を省く', async () => {
+        const requests: string[] = [];
+        api.defaults.adapter = async config => {
+            const url = new URL(api.getUri(config), 'http://localhost');
+            requests.push(url.pathname + url.search);
+            return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+        };
+        await readingReviewApi.get('f1');
+        await readingReviewApi.get('f1', 's1');
+        await calculationDetailApi.memberReasons('p1', 'm1');
+        expect(requests).toEqual([
+            '/api/floors/f1/reading-review',
+            '/api/floors/f1/reading-review?source_id=s1',
+            '/api/projects/p1/calculation-reasons?member_id=m1',
+        ]);
+    });
 
     it('対象外にする時は理由つきで POST し、戻す時は印の ID で DELETE する（応答の本体を返す）', async () => {
         const requests: Array<{ method?: string; url?: string; data?: unknown }> = [];
