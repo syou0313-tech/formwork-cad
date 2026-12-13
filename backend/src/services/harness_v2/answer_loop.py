@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from .pipeline_view import OPEN, STAGES, spread_bundled_answers
 from .view_answers import convert_view_answers
 
-SCRIPTS = Path(__file__).resolve().parents[4] / "docs/verification/harness-v2-e2e"
+WORKER_COMMAND = (sys.executable, "-m", "src.services.harness_v2.rerun_command")
 HEAVY_FROM = "S8"
 HEAVY_LOCK = Path.home() / ".claude/autorun/heavy.lock"
 SNAPSHOT_LIMIT = 300 * 1024 * 1024
@@ -44,9 +44,14 @@ def stage_range(first, through):
     return list(STAGES[STAGES.index(first):STAGES.index(through) + 1])
 
 
-def stage_command(pdf, out, answers, stage, replay=None, heavy_lock=HEAVY_LOCK, scripts=SCRIPTS):
-    command = [sys.executable, str(Path(scripts) / "run_all.py"), str(pdf), "-", str(out),
-               "--answers", str(answers), "--stage", stage]
+def stage_command(pdf, out, answers, stage, replay=None, heavy_lock=HEAVY_LOCK, scripts=None):
+    if scripts is None:
+        if not replay:
+            raise ValueError("画面の流し直しには再生元が必要です")
+        command = [*WORKER_COMMAND, "step", str(pdf), str(out)]
+    else:
+        command = [sys.executable, str(Path(scripts) / "run_all.py"), str(pdf), "-", str(out)]
+    command += ["--answers", str(answers), "--stage", stage]
     if replay:
         command += ["--replay", str(replay)]
     if heavy_lock and STAGES.index(stage) >= STAGES.index(HEAVY_FROM):
@@ -54,7 +59,7 @@ def stage_command(pdf, out, answers, stage, replay=None, heavy_lock=HEAVY_LOCK, 
     return command
 
 
-def build_commands(pdf, out, answers, first, through, replay=None, heavy_lock=HEAVY_LOCK, scripts=SCRIPTS):
+def build_commands(pdf, out, answers, first, through, replay=None, heavy_lock=HEAVY_LOCK, scripts=None):
     """実際には流さず、段ごとの命令だけを返す。第 8 段より後ろは重い処理の鍵の中で流す。"""
     return [(stage, stage_command(pdf, out, answers, stage, replay, heavy_lock, scripts))
             for stage in stage_range(first, through)]
@@ -103,17 +108,20 @@ def run_group(command, **options):
 
 
 def run_subprocess(command):
-    return run_group(command, stdout=sys.stderr)
+    # Celery が sys.stderr を fileno のないログ用オブジェクトに置き換えても、
+    # 子の標準出力は従来どおりプロセスの標準エラー出力へ送る。
+    return run_group(command, stdout=2)
 
 
-def make_view_subprocess(out, view_out, scripts=SCRIPTS):
-    return run_group([sys.executable, str(Path(scripts) / "make_view.py"), str(out), "--out", str(view_out)],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def make_view_subprocess(out, view_out, scripts=None):
+    command = ([*WORKER_COMMAND, "view", str(out), str(view_out)] if scripts is None else
+               [sys.executable, str(Path(scripts) / "make_view.py"), str(out), "--out", str(view_out)])
+    return run_group(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def run_answer_loop(pdf, out, summary, view_answers, *, base=None, replay=None, through="S11", view_out=None,
-                    run_command=run_subprocess, build_view=make_view_subprocess, heavy_lock=HEAVY_LOCK,
-                    scripts=SCRIPTS):
+                    run_command=run_subprocess, build_view=None, heavy_lock=HEAVY_LOCK,
+                    scripts=None):
     """答えを変換して保存し、段を順に流し、表示用のまとめを作り直す。結果の辞書を返す。
 
     run_command(命令) -> 終了値、build_view(通しの出力先, まとめの出力先) -> 終了値 を差し替えられる。
@@ -129,12 +137,19 @@ def run_answer_loop(pdf, out, summary, view_answers, *, base=None, replay=None, 
         report.update({"終了値": 4, "理由": "流し直せる答えがありません"})
         return report
     out = Path(out)
+    if scripts is None and not replay:
+        raise ValueError("画面の流し直しには再生元が必要です")
+    if replay and Path(replay).resolve() == out.resolve():
+        raise ValueError("再生する答えの保存場所と出力先は分けてください")
     saved = answers_path(out)
     write_json(saved, converted["答え"])  # 流す前に合わせた答えを残す（出力は壊さない）。
     report["合わせた答え"] = str(saved)
     report["前"] = {"最後の段の出力": snapshot(out, through), "表示用のまとめ": summary_counts(summary)}
     for stage, command in build_commands(pdf, out, saved, converted["流し直す段"], through, replay,
                                          heavy_lock, scripts):
+        if command[0] == "flock" and heavy_lock == HEAVY_LOCK:
+            # 配布先の作業処理には開発環境の鍵の置き場がない。既存の鍵は作り直さない。
+            HEAVY_LOCK.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         code = run_command(command)
         report["流した段"].append({"段": stage, "終了値": code})
         if code:
@@ -148,7 +163,7 @@ def run_answer_loop(pdf, out, summary, view_answers, *, base=None, replay=None, 
         view_out.mkdir(parents=True, exist_ok=True)
         made = view_out / VIEW_FILE
         before = made.stat().st_mtime_ns if made.exists() else None
-        code = build_view(out, view_out)
+        code = build_view(out, view_out) if build_view else make_view_subprocess(out, view_out, scripts)
         new_summary = None
         if made.exists() and (code == 0 or made.stat().st_mtime_ns != before):
             try:

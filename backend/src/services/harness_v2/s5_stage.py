@@ -529,6 +529,8 @@ def _beam_sources(symbol_result):
                  or len(set(r["値"].get("支えの記録", ()))) >= 2
                  or r["値"].get("決めた道") in ("隣から", "人"))]
     represented = {row["値"]["符号の札"] for row in rows if row["値"].get("符号の札")}
+    represented.update(n for row in rows if row["値"].get("決めた道") == "符号の札"
+                       and row["値"].get("同定した線の対") for n in row["値"].get("候補の札", ()))
     # 旧い保存記録では照合した札を頼った値に記録していた。
     represented.update(n for row in rows if row["値"].get("決めた道") == "符号の札"
                        for n in row.get("頼った値", ()))
@@ -1094,6 +1096,8 @@ def _join_beam(beam, candidates, jobs, answers, *, outside=None, elsewhere=None,
     start, end = _fit_faces(beam, candidates) if rail else ([], [])
     fitting = [row for row, _ in start + end]
     refs = [beam["番号"], *[row["番号"] for row in fitting]]
+    if parent := value.get("第4段の仮スパン"):
+        refs.append(parent)
     if value.get("支えで照合した札"):
         refs.append(value["断面の記録"])
         if value.get("区分の配置待ち"):
@@ -1934,17 +1938,18 @@ def run_stage(
         pedestals = s5_tag_beams.grid_pedestals(pads_by_scope[key])
         unverified = s5_tag_beams.unverified_tag_rows(beams, symbol_result.get("符号", ()))
         resolved = (s5_tag_beams.supported_marks(jobs[key], beams, supports_by_scope[key], sections, reserved[key],
-                                                 tags=list(unverified.values()))
+                                                 tags=[tag for tags in unverified.values() for tag in tags])
                     if not upstream and key in jobs else {})
         for beam in beams:
-            tag = unverified.get(beam["番号"])
-            source = ({**beam, "状態": "仮"} if upstream
-                      else resolved.get(beam["番号"]) or (resolved.get(tag["番号"]) if tag else None) or beam)
-            row, q = _join_beam(source, indices[key], jobs, answers, outside=outside,
-                                elsewhere=elsewhere, incomplete=incomplete, reach=grid_reach_mm, unresolved=unresolved, pedestals=pedestals)
-            beam_rows.append(row)
-            if q:
-                questions.append(q)
+            sources = ([{**beam, "状態": "仮"}] if upstream else
+                       s5_tag_beams.matched_sources(beam, unverified.get(beam["番号"]), resolved))
+            for source in sources:
+                row, q = _join_beam(source, indices[key], jobs, answers, outside=outside,
+                                    elsewhere=elsewhere, incomplete=incomplete, reach=grid_reach_mm,
+                                    unresolved=unresolved, pedestals=pedestals)
+                beam_rows.append(row)
+                if q:
+                    questions.append(q)
 
     slab_rows, issues = _bearing_slabs(jobs, sections) if not upstream else ([], [])
     questions.extend(issues)

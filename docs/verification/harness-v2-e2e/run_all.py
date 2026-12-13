@@ -7,8 +7,9 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-from src.services.harness_v2 import gates, pipeline, pipeline_s8, pipeline_s11
+from src.services.harness_v2 import pipeline, pipeline_s8, pipeline_s11
 from src.services.harness_v2.pipeline_stream import stage_io
+from src.services.harness_v2.rerun_command import measure_step, stage_status
 
 
 def _printable(measure):
@@ -22,18 +23,6 @@ def _printable(measure):
     }
 
 
-def _stage_status(measure):
-    if measure["門"] == gates.STOP:
-        return 1
-    missing = {kind: counts["形が通った答え"] - counts["段の記録に入った答え"]
-               for kind, counts in measure["内訳"].items()
-               if counts["段の記録に入った答え"] < counts["形が通った答え"]}
-    if missing:
-        print("受領した答えの行き先が不足", json.dumps(missing, ensure_ascii=False), flush=True)
-        return 2
-    return 0
-
-
 def _step(args):
     submitted = pipeline.read_json(args.answers) if args.answers else {}
     if not args.live and args.intake == Path("-") and isinstance(submitted, dict) and "原本の指紋" in submitted:
@@ -43,7 +32,7 @@ def _step(args):
                                                  output_tokens=args.output_tokens)
         pipeline.save_json(pipeline_s8.step_path(args.out, args.stage), measure)
         print(args.stage, measure["門"], measure["決まった"], measure["全部"], flush=True)
-        return _stage_status(measure)
+        return stage_status(measure)
     if not isinstance(submitted, dict) or any(
         not isinstance(a, dict) for a in submitted.values()
     ):
@@ -85,19 +74,13 @@ def _step(args):
 
         options.update(transport=send, ledger=ledger)
     try:
-        with stage_io():
-            measure = pipeline.run_stage(
-                args.stage, args.pdf, None if args.intake == Path("-") else args.intake,
-                args.out, **options,
-            )
-        if args.stage == "S11":
-            measure["帳票の検証"] = pipeline_s11.inspect_reports(args.out, measure)
-            pipeline.save_json(args.out / "S11-測定.json", measure)
+        measure = measure_step(args.stage, args.pdf, None if args.intake == Path("-") else args.intake,
+                               args.out, **options)
     finally:
         if args.live:
             ledger.persist()
     print(json.dumps(_printable(measure), ensure_ascii=False), flush=True)
-    status = _stage_status(measure)
+    status = stage_status(measure)
     if args.stage == "S11" and status == 0:
         _write_rerun_source(args)
     return status

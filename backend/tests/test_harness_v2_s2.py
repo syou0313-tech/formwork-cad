@@ -129,6 +129,76 @@ def test_unlabelled_grid_candidate_can_be_rejected_without_renumbering_other_axe
     assert any(q["番号"] == inquiry["番号"] and q["状態"] == "閉じた" for q in after["questions"])
 
 
+def test_unsupported_line_decision_is_saved_and_replays_on_the_same_grid():
+    from src.services.harness_v2 import pipeline, s2_foundation
+
+    fig = plan(extra_lines=chain(110, 20, 110, 120), decided=True)
+    inquiry, = s2.read_grids(fig, "p1")["questions"]
+    number = inquiry["番号"]
+    for answer in ({"選んだ": "使わない"}, {"選んだ": "使う（名前を入力する）", "文字": "X4"}):
+        submitted = {number: answer, "other": {"選んだ": "使わない"}}
+        result = s2.read_grids(fig, "p1", answers=submitted)
+        grouped = s2_foundation.group_questions(result["questions"], result["records"])
+        closed, = grouped
+        assert closed["番号"] == number and closed["状態"] == "閉じた" and closed["答え"] == answer
+        record, = (r for r in result["records"] if r["問いの番号"] == number)
+        assert record["番号"] == closed["記録"] and record["状態"] == "確定" and record["出どころ"] == "人"
+        saved = pipeline._saved_human_answers(grouped, submitted)
+        assert saved == {number: answer}
+        assert s2.read_grids(fig, "p1", answers=saved) == result
+        assert ("X4" in by_name(result)) == ("文字" in answer)
+
+
+def test_unsupported_line_does_not_save_rejected_or_duplicate_names():
+    from src.services.harness_v2 import pipeline
+
+    fig = plan(extra_lines=chain(110, 20, 110, 120), decided=True)
+    inquiry, = s2.read_grids(fig, "p1")["questions"]
+    number = inquiry["番号"]
+    for answer in ({"選んだ": "候補外", "文字": "X4"}, {"選んだ": "使う（名前を入力する）", "文字": "?"},
+                   {"選んだ": "使う（名前を入力する）", "文字": "X2"}):
+        submitted = {number: answer}
+        result = s2.read_grids(fig, "p1", answers=submitted)
+        assert any(q["番号"] == number and q["状態"] == "開いている" for q in result["questions"])
+        assert pipeline._saved_human_answers(result["questions"], submitted) == {}
+
+
+def test_new_grid_does_not_move_an_existing_name_answer_to_a_neighbour():
+    from src.services.harness_v2 import pipeline
+
+    fig = plan(x_names=("X1", None, None), extra_lines=chain(60, 20, 60, 120), decided=True)
+    questions = s2.read_grids(fig, "p1")["questions"]
+    added = next(q["番号"] for q in questions if "grid-unsupported-" in q["番号"])
+    original = next(q["番号"] for q in questions if q["番号"].endswith("-X-3"))
+    answers = {original: {"文字": "X4"}}
+    before = s2.read_grids(fig, "p1", answers=answers)
+    assert by_name(before)["X4"]["位置"] == 9000
+    submitted = {**answers, added: {"選んだ": "使う（名前を入力する）", "文字": "X2"}}
+    after = s2.read_grids(fig, "p1", answers=submitted)
+    assert by_name(after)["X2"]["位置"] == 6000
+    assert by_name(after)["X4"]["位置"] == 9000
+    assert by_name(after)["X4"]["番号"] == by_name(before)["X4"]["番号"]
+    assert next(g for g in after["grids"] if g["位置"] == 7000)["状態"] == "不明"
+    saved = pipeline._saved_human_answers(after["questions"], submitted)
+    assert saved == submitted
+    assert s2.read_grids(fig, "p1", answers=saved) == after
+
+
+def test_new_grid_name_cannot_duplicate_an_existing_axis_in_another_direction():
+    from src.services.harness_v2 import pipeline
+
+    fig = plan(extra_lines=chain(60, 20, 60, 120), decided=True)
+    before = s2.read_grids(fig, "p1")
+    q, = before["questions"]
+    submitted = {q["番号"]: {"選んだ": "使う（名前を入力する）", "文字": "Y1"}}
+    after = s2.read_grids(fig, "p1", answers=submitted)
+    assert after["grids"] == before["grids"]
+    assert after["groups"] == before["groups"]
+    pending, = after["questions"]
+    assert pending["状態"] == "開いている" and pending["受けなかった答え"]
+    assert pipeline._saved_human_answers(after["questions"], submitted) == {}
+
+
 def test_chain_pattern_tells_one_dot_chain_from_dashed_line():
     k = s0.PT_MM
     pieces = [(a[1] / k, a[3] / k) for a in chain(0, 0, 0, 100)]

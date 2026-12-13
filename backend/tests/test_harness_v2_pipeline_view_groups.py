@@ -72,6 +72,7 @@ def test_unknown_review_reference_has_a_reason_instead_of_a_link(tmp_path):
 def test_shared_answer_keeps_individual_ready_count(tmp_path):
     proc, view = run_view(tmp_path, building())
     assert proc.returncode == 0, proc.stderr
+    assert view["問い"][0]["受け持つ問いの件数"] == view["数"]["絞り方"]["一覧の問いが受け持つ問い"] == 2
     assert view["数"]["問いの文ごとの件数"] == [
         {"段": "S3", "問いの文": "断面を確認してください", "件数": 2, "一覧に入れた件数": 1}]
 

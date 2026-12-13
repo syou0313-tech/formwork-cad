@@ -22,7 +22,7 @@ from src.api.deps import (
     get_db,
     require_project_editable,
 )
-from src.services.harness_v2.ui_pilot import enabled as reading_v2_pilot_enabled
+from src.services.harness_v2.ui_pilot import enabled as reading_v2_pilot_enabled, saved_enabled as reading_v2_saved_enabled
 from src.core.permissions import Role, has_permission
 from src.db.models import (
     Drawing,
@@ -286,6 +286,7 @@ class ProjectResponse(BaseModel):
     created_at: datetime
     floors: list[FloorResponse] = []
     reading_v2_pilot: bool = False
+    reading_v2_saved: bool = False
     settings: dict | None = None  # S1-E: 打込み金物手間等
     # 要再計算（2026-08-03 段階4-6）。null なら保存値と入力が一致している。
     # 画面ヘッダーの「⚠ 要再計算」バッジはこの2つだけを見る
@@ -533,6 +534,7 @@ async def get_project(
         created_at=project.created_at,
         settings=_settings_for_response(project.settings),
         reading_v2_pilot=reading_v2_pilot_enabled(project.id),
+        reading_v2_saved=reading_v2_saved_enabled(project.id),
         calculation_stale_at=project.calculation_stale_at,
         calculation_stale_reason=project.calculation_stale_reason,
         quantity_basis=project.quantity_basis,

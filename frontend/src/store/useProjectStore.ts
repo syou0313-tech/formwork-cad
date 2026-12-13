@@ -151,6 +151,7 @@ export interface Project {
     floors: Floor[];
     settings?: Record<string, unknown>;
     reading_v2_pilot?: boolean;
+    reading_v2_saved?: boolean;
     // 要再計算（2026-08-03 段階4-6）。null/未定義なら保存値と入力が一致している。
     // 判定はサーバが持つ（画面で合計を比べて判断しない＝物差しを2本にしない）
     calculation_stale_at?: string | null;
@@ -308,7 +309,8 @@ interface ProjectState {
     // 質問の一覧（C4・2026-11-22）。ヘッダーの「その他」から開き、行から今ある画面へ移る
     questionListOpen: boolean;
     questionVisit: QuestionVisit | null;
-    setQuestionListOpen: (open: boolean, visit?: QuestionVisit | null) => void;
+    questionListStartsWithPilot: boolean;
+    setQuestionListOpen: (open: boolean, visit?: QuestionVisit | null, startsWithPilot?: boolean) => void;
     // 工区（施工の範囲）の画面（板 T-K0・2026-11-29）。質問の一覧の最初の問いとヘッダーの「その他」から開く
     workZoneOpen: boolean;
     setWorkZoneOpen: (open: boolean) => void;
@@ -1487,8 +1489,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         setWallQuestionsOpen: (open) => set({ wallQuestionsOpen: open }),
         questionListOpen: false,
         questionVisit: null,
-        setQuestionListOpen: (open, visit = open ? get().questionVisit : null) => set({
-            questionListOpen: open && !get().watchOpen, questionVisit: visit,
+        questionListStartsWithPilot: false,
+        setQuestionListOpen: (open, visit = open ? get().questionVisit : null, startsWithPilot = false) => set({
+            questionListOpen: open && !get().watchOpen, questionVisit: visit, questionListStartsWithPilot: startsWithPilot,
         }),
         workZoneOpen: false,
         setWorkZoneOpen: (open) => set({ workZoneOpen: open }),

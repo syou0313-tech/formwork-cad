@@ -1,16 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatApiError } from '@/constants/errorMessages';
 import { apiErrorStatus } from '@/services/api';
 import { readingV2ViewApi, type AnswerPayload, type Summary, type ResultRow } from './readingV2ViewApi';
 import { QuestionDetails } from './QuestionDetails';
 import { groupQuestions, QuestionList, stageLabel } from './QuestionList';
+import { ReadingDiagnostics } from './ReadingDiagnostics';
 import { RerunPanel } from './RerunPanel';
-import { RowDetails, rowLocation } from './RowDetails';
+import { RowDetails, rowHasLocation, rowLocation } from './RowDetails';
+import { SavedReadingReports } from './SavedReadingReports';
 import styles from './ReadingV2View.module.css';
 
 type Selection = { kind: 'rows' | 'questions'; id?: string | null };
+type View = Selection | { kind: 'diagnoses'; id?: never };
 
 function Crop({ projectId, kind, id, summary }: Selection & { projectId: string; summary: Summary }) {
     const [url, setUrl] = useState('');
@@ -69,9 +72,6 @@ function Progress({ summary }: { summary: Summary }) {
                 <summary>{candidateLabel}</summary>
                 {reasons.map(([reason, count]) => <p key={reason}>{reason}　{count.toLocaleString('ja-JP')} 件</p>)}
             </details> : <span>{candidateLabel}</span>)}
-            <details><summary>行にしなかった記録 {counts.行にしなかった記録.reduce((n, item) => n + item.件数, 0)} 件</summary>
-                {counts.行にしなかった記録.map(item => <p key={item.理由}>{item.理由}　{item.件数} 件</p>)}
-            </details>
         </div>
         {counts.多すぎる != null && <p role="alert">{tooManyText(counts.多すぎる, (counts as Record<string, unknown>).確認用に抜いた問い)}</p>}
     </header>;
@@ -98,25 +98,49 @@ function FilterSelect({ name, value, names, rows, onChange }: {
     </label>;
 }
 
-type ReadingViewProps = { projectId: string; initialView?: Selection['kind']; initialSummary?: Summary };
+type ReadingViewProps = {
+    projectId: string; initialView?: View['kind']; initialSummary?: Summary; savedDrawingId?: string; readOnly?: boolean;
+};
 
-function Workspace({ projectId, initialView = 'rows', initialSummary }: ReadingViewProps) {
+function Workspace({ projectId, initialView = 'rows', initialSummary, savedDrawingId, readOnly }: ReadingViewProps) {
     const [summary, setSummary] = useState<Summary | null>(initialSummary ?? null);
-    const [selection, setSelection] = useState<Selection>({ kind: initialView });
+    const [selection, setSelection] = useState<View>({ kind: initialView });
     const [filters, setFilters] = useState<RowFilters>({ 区分: '', 状態: '' });
+    const [diagnosisKey, setDiagnosisKey] = useState<string>();
+    const [linkedRowId, setLinkedRowId] = useState<string>();
+    const linkedRow = useRef<HTMLButtonElement>(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [stale, setStale] = useState(false);
     const [reload, setReload] = useState(0);
+    const [refreshing, setRefreshing] = useState(false);
     const [rerunning, setRerunning] = useState(false);
+    const originalFingerprint = initialSummary?.原本の指紋;
     useEffect(() => {
         if (initialSummary && reload === 0) return;
         let active = true;
         readingV2ViewApi.getSummary(projectId).then(value => {
-            if (active) { setSummary(value); setError(''); setStale(false); }
-        }).catch(e => { if (active) setError(formatApiError(e, '表示用のまとめを読めませんでした')); });
+            if (!active) return;
+            if (savedDrawingId && (value.原図?.図面の番号 !== savedDrawingId || value.原本の指紋 !== originalFingerprint)) {
+                setSummary(null);
+                setError('接続した図面と読取結果を照合できませんでした。');
+                return;
+            }
+            setSummary(value);
+            setError('');
+            setStale(false);
+        }).catch(e => {
+            if (active) {
+                setError(formatApiError(e, '表示用のまとめを読めませんでした'));
+                if (savedDrawingId) setStale(true);
+            }
+        }).finally(() => { if (active) setRefreshing(false); });
         return () => { active = false; };
-    }, [projectId, reload, initialSummary]);
+    }, [projectId, reload, initialSummary, savedDrawingId, originalFingerprint]);
+    useEffect(() => { linkedRow.current?.focus(); }, [linkedRowId]);
+    const refreshSummary = () => { setRefreshing(true); setReload(n => n + 1); };
+    const markStale = () => { setStale(true); setError('読取結果が更新されました。画面を読み直してください。'); };
+    const operationsBlocked = busy || stale || refreshing || rerunning;
 
     const groups = useMemo(() => summary ? groupQuestions(summary) : [], [summary]);
     const questions = summary?.問い ?? [];
@@ -130,8 +154,16 @@ function Workspace({ projectId, initialView = 'rows', initialSummary }: ReadingV
     };
     const question = questions.find(q => q.番号 === selection.id) ?? groups.find(g => g.questions.length)?.questions[0];
     const isResults = selection.kind === 'rows';
+    const isDiagnoses = selection.kind === 'diagnoses';
     const selected = isResults ? row : question;
     const missingQuestionPlace = !isResults && (question?.見せる図?.頁 == null || question?.見せる図?.範囲_紙pt == null);
+    const missingRowPlace = isResults && row != null && !rowHasLocation(row);
+    const jumpToRow = (id: string) => {
+        setFilters({ 区分: '', 状態: '' });
+        setLinkedRowId(id);
+        setSelection({ kind: 'rows', id });
+    };
+    const jumpToQuestion = (id: string) => setSelection({ kind: 'questions', id });
     // 図の上で指す問いの切り出し（画素を紙の pt に直す材料つき）。問い・版が変わった時だけ読み直す。
     const questionNumber = question?.番号;
     const fingerprint = summary?.原本の指紋;
@@ -141,12 +173,16 @@ function Workspace({ projectId, initialView = 'rows', initialSummary }: ReadingV
         ? () => readingV2ViewApi.getCropWithFrame(projectId, questionNumber, fingerprint, revision) : undefined),
     [projectId, questionNumber, fingerprint, revision, hasPlace]);
     const save = async (payload: AnswerPayload): Promise<string | null> => {
-        if (!summary || !question) return null;
+        if (!summary || !question || readOnly || operationsBlocked) return null;
         setBusy(true);
         setError('');
         try {
-            setSummary(await readingV2ViewApi.saveAnswer(projectId, question.番号,
-                { fingerprint: summary.原本の指紋, revision: summary.版, ...payload }));
+            const result = await readingV2ViewApi.saveAnswer(projectId, question.番号,
+                { fingerprint: summary.原本の指紋, revision: summary.版, ...payload });
+            if (savedDrawingId && (result.原図?.図面の番号 !== savedDrawingId || result.原本の指紋 !== originalFingerprint)) {
+                setSummary(null);
+                setError('回答を保存した結果と接続した図面を照合できませんでした。');
+            } else setSummary(result);
             return null;
         } catch (e) {
             // 通しが受けない形（422）は、理由を問いの欄に出して問いを開いたままにする。
@@ -157,16 +193,26 @@ function Workspace({ projectId, initialView = 'rows', initialSummary }: ReadingV
         } finally { setBusy(false); }
     };
     return <section aria-label="読み取りの結果と質問" className={styles.view}>
-        {error && <p role="alert">{error} <button onClick={() => { setSummary(null); setError(''); setReload(n => n + 1); }}>読み直す</button></p>}
+        {error && <p role="alert">{error} <button onClick={() => { setSummary(null); setError(''); refreshSummary(); }}>読み直す</button></p>}
         {!summary && !error && <p role="status">表示用のまとめを読み込み中</p>}
         {summary && <>
-            <RerunPanel projectId={projectId} onDone={() => setReload(n => n + 1)} onRunning={setRerunning} />
+            <RerunPanel projectId={projectId} onDone={refreshSummary} onRunning={setRerunning} onStale={markStale}
+                disabled={readOnly || operationsBlocked}
+                version={savedDrawingId ? { fingerprint: summary.原本の指紋, revision: summary.版 } : undefined} />
+            {savedDrawingId && <SavedReadingReports projectId={projectId}
+                version={{ fingerprint: summary.原本の指紋, revision: summary.版 }} report={summary.社内帳票}
+                blocked={operationsBlocked} onStale={markStale} />}
             <Progress summary={summary} />
             <nav aria-label="表示の切り替え">
                 <button aria-pressed={isResults} onClick={() => setSelection({ kind: 'rows' })}>結果の行（{rows.length}）</button>
-                <button aria-pressed={!isResults} onClick={() => setSelection({ kind: 'questions' })}>質問の一覧（{questions.length}）</button>
+                <button aria-pressed={selection.kind === 'questions'} onClick={() => setSelection({ kind: 'questions' })}>質問の一覧（{questions.length}）</button>
+                <button aria-pressed={isDiagnoses} onClick={() => {
+                    setLinkedRowId(undefined);
+                    setSelection({ kind: 'diagnoses' });
+                }}>読取の確認</button>
             </nav>
-            <div className={styles.panes}>
+            {isDiagnoses ? <ReadingDiagnostics summary={summary} selectedKey={diagnosisKey} onSelect={setDiagnosisKey}
+                onRow={jumpToRow} onQuestion={jumpToQuestion} /> : <div className={styles.panes}>
                 <div className={styles.list}>{isResults ? <>
                     <div className={styles.filters}>
                         <FilterSelect name="区分" value={filters.区分} names={Object.keys(summary.数.区分ごとの行)}
@@ -177,24 +223,25 @@ function Workspace({ projectId, initialView = 'rows', initialSummary }: ReadingV
                     <table><thead><tr>
                     {['区分', '符号', '場所', '面積（㎡）', '体積（m³）', '状態'].map(name => <th key={name}>{name}</th>)}
                 </tr></thead><tbody>{filteredRows.map(r => <tr key={r.番号} data-selected={row?.番号 === r.番号}>
-                    <td>{r.区分}</td><td><button aria-pressed={row?.番号 === r.番号} onClick={() => setSelection({ kind: 'rows', id: r.番号 })}>
+                    <td>{r.区分}</td><td><button ref={r.番号 === linkedRowId ? linkedRow : undefined}
+                        aria-pressed={row?.番号 === r.番号} onClick={() => setSelection({ kind: 'rows', id: r.番号 })}>
                         {r.符号 || r.番号}</button></td><td>{rowLocation(r)}</td><td>{r.数式?.面積?.値}</td><td>{r.数式?.体積?.値}</td><td>{r.状態}</td>
                 </tr>)}</tbody></table></> : <QuestionList groups={groups} selectedId={question?.番号}
                     linkedId={selection.id} onSelect={id => setSelection({ kind: 'questions', id })} />}</div>
                 {selected ? <>
-                    {missingQuestionPlace ? <figure className={styles.crop}>
+                    {missingQuestionPlace || missingRowPlace ? <figure className={styles.crop}>
                         <figcaption>原図の切り出し</figcaption>
-                        <p>この問いには図の場所の記録がありません</p>
+                        <p>{isResults ? 'この行には図の場所の記録がありません' : 'この問いには図の場所の記録がありません'}</p>
                     </figure> : <Crop key={JSON.stringify([selection.kind, selected.番号, summary.版, summary.原本の指紋])}
                         projectId={projectId} kind={selection.kind} id={selected.番号} summary={summary} />}
                     <div className={styles.details}>{isResults
-                        ? <RowDetails row={row} questions={questions} onQuestion={id => setSelection({ kind: 'questions', id })} />
-                        : <QuestionDetails key={JSON.stringify([question.番号, summary.版])} question={question} onSave={save} busy={busy || stale || rerunning}
+                        ? <RowDetails row={row} questions={questions} onQuestion={jumpToQuestion} />
+                        : <QuestionDetails key={JSON.stringify([question.番号, summary.版])} question={question} onSave={save} busy={readOnly || operationsBlocked}
                             loadCrop={loadCrop} />}
                     </div>
                 </> : <p>{!isResults ? '質問はありません' : !rows.length ? '結果の行はありません'
                     : filteredRows.length ? '一覧から行を選んでください' : '条件に合う行はありません'}</p>}
-            </div>
+            </div>}
         </>}
     </section>;
 }

@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # 隔離環境で新規に作った案件と、その合成図面に対応する回答を明示する。
     READING_V2_PILOT_PROJECT: UUID | None = None
     READING_V2_PILOT_REPLY: str = ""
+    # 同じ開発用案件での保存済みの通しの照合。両方絶対パスで明示した時だけ使う。
+    READING_V2_SAVED_RUN: str = ""
+    READING_V2_SAVED_WORK: str = ""
     # Explicit deployment switch for the separately approved local trial flow.
     LOCAL_TRIAL_LIVE_ENABLED: bool = False
     # Environment credentials may only be used by this explicit organization.

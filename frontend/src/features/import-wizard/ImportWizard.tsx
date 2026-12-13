@@ -14,6 +14,8 @@
 
 import { AiStatusNotice } from '@/components/AiStatusNotice';
 import { useAiStatus } from '@/hooks/useAiStatus';
+import { useProjectEditRestriction } from '@/hooks/useProjectEditRestriction';
+import { readingV2ViewApi } from '@/features/reading-v2/readingV2ViewApi';
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -155,6 +157,7 @@ export const ImportWizard: React.FC<{
     useEscapeToClose(onClose);
 
     const { currentProject, currentFloorId, fetchProject } = useProjectStore();
+    const { restriction } = useProjectEditRestriction();
     const projectFloors = useMemo(() => currentProject?.floors ?? [], [currentProject?.floors]);
     // 頁の判定は待っている間に終わる。終わった時に「その時点の」頁と階を見るための控え
     // （待ち始めた時の値を使うと、待っている間に人が直した役割や階が判定の結果で消える）
@@ -184,9 +187,16 @@ export const ImportWizard: React.FC<{
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [uploading, setUploading] = useState(false);
     const [pilotStarting, setPilotStarting] = useState(false);
+    const [connectingSaved, setConnectingSaved] = useState(false);
+    const [savedError, setSavedError] = useState('');
+    const mounted = useRef(false);
+    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const [draggingFile, setDraggingFile] = useState(false);
     const [scheduleTotal, setScheduleTotal] = useState<number | null>(null);
     const selectedDrawing = drawings.find(d => d.id === state.drawingId) ?? null;
+    const selectedPdf = selectedDrawing?.mime === 'application/pdf'
+        || (!selectedDrawing?.mime && /\.pdf$/i.test(selectedDrawing?.filename ?? ''));
+    const savedReadOnly = !!restriction || currentProject?.settings?.status === 'approved';
     const selectedRoles = selectedDrawing?.page_roles ?? null;
     const jww = useJwwRegions(currentProject?.id, selectedDrawing && isStoredJww(selectedDrawing)
         ? selectedDrawing.id : null);
@@ -222,7 +232,7 @@ export const ImportWizard: React.FC<{
     useEffect(() => { refresh(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleUpload = async (file: File) => {
-        if (importInProgress) return;
+        if (importInProgress || connectingSaved) return;
         if (!currentProject) {
             toast.error('プロジェクトが選択されていません');
             return;
@@ -527,7 +537,7 @@ export const ImportWizard: React.FC<{
         && vertical === verticalSuggestion.value;
 
     const startPilot = async () => {
-        if (!currentProject || !currentFloorId || !selectedDrawing || importInProgress || pilotStarting) return;
+        if (!currentProject || !currentFloorId || !selectedDrawing || importInProgress || pilotStarting || connectingSaved) return;
         setPilotStarting(true);
         try {
             const result = await readingV2Api.start(currentProject.id, selectedDrawing.id, currentFloorId);
@@ -543,7 +553,32 @@ export const ImportWizard: React.FC<{
     };
     const openPilotQuestions = () => {
         onClose();
-        useProjectStore.getState().setQuestionListOpen(true);
+        useProjectStore.getState().setQuestionListOpen(true, null, true);
+    };
+    const connectSavedReading = async () => {
+        if (!currentProject?.reading_v2_saved || !selectedDrawing || !selectedPdf || savedReadOnly || uploading
+            || connectingSaved || importInProgress || pilotStarting || classifying) return;
+        const projectId = currentProject.id;
+        setConnectingSaved(true);
+        setSavedError('');
+        try {
+            const connection = await readingV2ViewApi.connect(projectId, selectedDrawing.id);
+            if (!mounted.current || useProjectStore.getState().currentProject?.id !== projectId) return;
+            if (connection.drawing_id !== selectedDrawing.id || connection.status === 'idle') {
+                setSavedError('選んだPDFの読取結果を照合できませんでした。');
+                return;
+            }
+            if (connection.status === 'failed') {
+                setSavedError(connection.message || '保存した読取結果を照合できませんでした。');
+                return;
+            }
+            onClose();
+            useProjectStore.getState().setQuestionListOpen(true, null);
+        } catch (error) {
+            if (mounted.current) setSavedError(formatApiError(error, '保存した読取結果を開けませんでした'));
+        } finally {
+            if (mounted.current) setConnectingSaved(false);
+        }
     };
 
     const handleRun = async () => {
@@ -657,7 +692,8 @@ export const ImportWizard: React.FC<{
                         )}
                         {drawings.map(d => (
                             <button key={d.id}
-                                onClick={() => dispatch({ type: 'SET_DRAWING', drawingId: d.id })}
+                                disabled={connectingSaved}
+                                onClick={() => { setSavedError(''); dispatch({ type: 'SET_DRAWING', drawingId: d.id }); }}
                                 className={`w-full text-left px-2 py-1.5 rounded text-xs border
                                     ${state.drawingId === d.id
                                         ? 'border-indigo-500 bg-indigo-900/30 text-indigo-200'
@@ -693,7 +729,7 @@ export const ImportWizard: React.FC<{
                                     type="file"
                                     accept={DRAWING_FILE_ACCEPT}
                                     className="hidden"
-                                    disabled={uploading}
+                                    disabled={uploading || connectingSaved}
                                     onChange={(e) => {
                                         const selected = e.currentTarget.files?.[0];
                                         e.currentTarget.value = '';
@@ -735,9 +771,19 @@ export const ImportWizard: React.FC<{
                                 {selectedDrawing && /\.pdf$/i.test(selectedDrawing.filename) && (
                                     <DrawingReadingPlanPanel key={selectedDrawing.id} projectId={currentProject.id} drawingId={selectedDrawing.id} />
                                 )}
+                                {currentProject.reading_v2_saved && <section aria-label="保存した読取結果" className="space-y-1">
+                                    <button type="button" onClick={() => void connectSavedReading()}
+                                        disabled={!selectedPdf || savedReadOnly || uploading || connectingSaved || pilotStarting || classifying}
+                                        className="rounded border border-sky-500 px-4 py-2 text-sm text-sky-200 hover:bg-sky-900 disabled:opacity-40">
+                                        {connectingSaved ? '保存した読取結果を確認中…' : '保存した読取結果を開く'}
+                                    </button>
+                                    <p className="text-xs text-gray-300">{savedReadOnly ? restriction || '承認済みの案件では接続できません。'
+                                        : selectedPdf ? '選んだPDFと原本の指紋が一致する読取結果を照合します。' : '照合するPDFを選んでください。'}</p>
+                                    {savedError && <p role="alert" className="text-sm text-red-300">{savedError}</p>}
+                                </section>}
                                 {currentProject.reading_v2_pilot && (
                                     <button type="button" onClick={() => void startPilot()}
-                                        disabled={uploading || pilotStarting || !currentFloorId
+                                        disabled={uploading || pilotStarting || connectingSaved || !currentFloorId
                                             || selectedDrawing?.page_count !== 1 || !/\.pdf$/i.test(selectedDrawing.filename)}
                                         className="rounded border border-sky-500 px-4 py-2 text-sm text-sky-200 hover:bg-sky-900 disabled:opacity-40">
                                         新しい読み取りを試す
@@ -753,12 +799,13 @@ export const ImportWizard: React.FC<{
                                 ) : selectedDrawing && selectedRoles ? (
                                     <div className="flex items-center gap-4">
                                         <button
+                                            disabled={connectingSaved}
                                             onClick={() => showSavedRoles(selectedDrawing)}
                                             className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 text-sm font-bold">
                                             頁の確認へ進む（判定済み）→
                                         </button>
                                         <button
-                                            disabled={aiStatus.blocked}
+                                            disabled={aiStatus.blocked || connectingSaved}
                                             onClick={startClassify}
                                             className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-40">
                                             頁をもう一度判定する
@@ -766,7 +813,7 @@ export const ImportWizard: React.FC<{
                                     </div>
                                 ) : (
                                     <button
-                                        disabled={!selectedDrawing || uploading || classifying || aiStatus.blocked}
+                                        disabled={!selectedDrawing || uploading || connectingSaved || classifying || aiStatus.blocked}
                                         onClick={startClassify}
                                         className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
                                         選択した図面の頁を判定する →

@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any, Callable, Iterable
 
 from src.services.harness_v2 import ai_roles
@@ -568,6 +568,33 @@ def _written_angles(words, name, line):
     return found
 
 
+def _grid_jobs(grids):
+    jobs = []
+    for direction in DIRECTIONS:
+        members = [g for g in grids if g["向き"] == direction]
+        if direction == "斜め":
+            by_angle = _clusters([(g["角度"], g) for g in members], ANGLE_TOL_DEG)
+            parts = [(f"斜め{i + 1}", sorted(m, key=_sort_key(direction))) for i, m in enumerate(by_angle)]
+        else:
+            parts = [(direction, sorted(members, key=_sort_key(direction)))]
+        jobs.extend((key, ordered) for key, ordered in parts if ordered)
+    return jobs
+
+
+def _assign_grid_names(number, key, ordered, answers):
+    """追加線が並びに入る前に、元の線の番号で名前の回答を照合する。"""
+    base = f"{number}-grid-{key}"
+    first = sequence_check([g["名前"] for g in ordered])
+    for i, g in enumerate(ordered, 1):
+        g["番号"] = f"{base}-{i}"
+        qid = f"Q-{g['番号']}"
+        submitted = answers.get(qid)
+        if isinstance(submitted, dict) and (g.get("崩れ") or not g["名前"] or g["名前"] in first["重なり"]):
+            name = _norm(submitted.get("文字") or submitted.get("選んだ"))
+            if parse_name(name):
+                g.update({"名前": name, "出どころ": "人", "回答の問い": qid})
+
+
 def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[str, Any]], Any] | None = None, *, answers=None) -> dict[str, Any]:
     """図 1 つ（S0 の唯一の正の図・伏図）の 2-1〜2-3。戻り値 {grids, groups, records, questions, ai, summary}。
     grids は 1 本ずつ {名前, 向き, 位置, 角度, 状態, 出どころ, 丸, 注意, 問い}（位置は図のデータの単位）"""
@@ -595,6 +622,7 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
     dim_ends = _dimension_ends(raw)
     end_tol = s0.GRID_END_TOL_PT
     grids: list[dict[str, Any]] = []
+    named_candidates = []
     for line_index, line in enumerate(lines, 1):
         texts = [m["mark"]["text"] for m in line["丸"]]
         named = sorted({_norm(t) for t in texts if parse_name(t)})
@@ -636,19 +664,6 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             if not on_dim:
                 summary["通り芯にしない線"] += 1
                 unsupported = f"{number}-grid-unsupported-{line_index}"
-                submitted = answers.get(f"Q-{unsupported}")
-                if isinstance(submitted, dict):
-                    selected = submitted.get("選んだ")
-                    if selected == "使わない":
-                        records.append(record(unsupported, "確認した線", {"扱い": selected, "端_紙pt": line["端"]},
-                                              "確定", "人", ["D16", "D59"], "人が通り芯の対象外と確認",
-                                              page_label, question=f"Q-{unsupported}"))
-                        continue
-                    name = _norm(submitted.get("文字"))
-                    if selected == "使う（名前を入力する）" and parse_name(name):
-                        grid.update({"名前": name, "出どころ": "人", "回答の問い": f"Q-{unsupported}"})
-                        grids.append(grid)
-                        continue
                 ends = line["端"]
                 loc = [min(p[0] for p in ends), min(p[1] for p in ends),
                        max(p[0] for p in ends), max(p[1] for p in ends)]
@@ -657,6 +672,20 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
                              why, ["使う（名前を入力する）", "使わない"], stops="この線に頼る位置")
                 q.update({"図": [number], "頁": page_label, "範囲_紙pt": loc, "記録": unsupported})
                 questions.append(q)
+                submitted = answers.get(q["番号"])
+                if isinstance(submitted, dict):
+                    selected = submitted.get("選んだ")
+                    if selected == "使わない":
+                        q.update({"状態": "閉じた", "答え": submitted})
+                        records.append(record(unsupported, "確認した線", {"扱い": selected, "端_紙pt": line["端"]},
+                                              "確定", "人", ["D16", "D59"], "人が通り芯の対象外と確認",
+                                              page_label, question=f"Q-{unsupported}"))
+                        continue
+                    name = _norm(submitted.get("文字"))
+                    if selected == "使う（名前を入力する）" and parse_name(name):
+                        grid.update({"名前": name, "出どころ": "人", "回答の問い": q["番号"]})
+                        named_candidates.append((grid, q))
+                        continue
                 records.append(record(unsupported, "通り芯か確かめる線", {"端_紙pt": ends}, "不明",
                                       "線", ["D9", "D16"], why, page_label, depends=[scale_record(figure)],
                                       check="未", question=q["番号"], bbox_pt=loc, mm_per_pt=k_real))
@@ -664,15 +693,23 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
             grid["崩れ"] = UNNAMED_AT_DIMENSION
         grids.append(grid)
     groups: dict[str, Any] = {}
-    jobs = []
-    for direction in DIRECTIONS:
-        members = [g for g in grids if g["向き"] == direction]
-        if direction == "斜め":
-            by_angle = _clusters([(g["角度"], g) for g in members], ANGLE_TOL_DEG)
-            parts = [(f"斜め{i + 1}", sorted(m, key=_sort_key(direction))) for i, m in enumerate(by_angle)]
-        else:
-            parts = [(direction, sorted(members, key=_sort_key(direction)))]
-        jobs.extend((key, ordered) for key, ordered in parts if ordered)
+    # 人が追加する線は元の候補番号で識別し、既存の問いの番号を位置の順で振り直さない。
+    jobs = _grid_jobs(grids)
+    for key, ordered in jobs:
+        _assign_grid_names(number, key, ordered, answers)
+    if named_candidates:
+        names = Counter(g["名前"] for g in grids if g["名前"])
+        names.update(g["名前"] for g, q in named_candidates)
+        for grid, q in named_candidates:
+            if names[grid["名前"]] > 1:
+                q["受けなかった答え"] = "同じ図の別の通り芯と名前が重なります"
+                records.append(record(q["記録"], "通り芯か確かめる線", {"端_紙pt": grid["線"]["端"]}, "不明",
+                                      "線", ["D9", "D16"], q["理由"], page_label, depends=[scale_record(figure)],
+                                      check="未", question=q["番号"], bbox_pt=q["範囲_紙pt"], mm_per_pt=k_real))
+                continue
+            grid["番号"] = q["記録"]
+            grids.append(grid)
+        jobs = _grid_jobs(grids)
 
     def read_group(job):
         key, ordered = job
@@ -700,6 +737,10 @@ def read_grids(figure: dict[str, Any], page_label: str, reader: Callable[[dict[s
         for field, count in counts.items():
             if type(count) is int and count:
                 summary[field] += count
+    # 確定した入力だけを、再生に使う閉じた問いとして返す。
+    for grid, q in named_candidates:
+        if grid["状態"] == "確定":
+            q.update({"状態": "閉じた", "答え": answers[q["番号"]]})
     order = {number_: i for i, number_ in enumerate(n for grp in groups.values() for n in grp["通り芯"])}
     grids = [g for g in grids if not g.get("対象外")]
     grids.sort(key=lambda g: order.get(g.get("番号"), len(order)))
@@ -720,8 +761,7 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
     names = [g["名前"] for g in ordered]
     first = sequence_check(names)
     answers = answers or {}
-    for i, g in enumerate(ordered, 1):
-        g["番号"] = f"{base}-{i}"
+    for g in ordered:
         qid = f"Q-{g['番号']}"
         submitted = answers.get(qid)
         if (g.get("崩れ") == UNNAMED_AT_DIMENSION and isinstance(submitted, dict)
@@ -735,10 +775,6 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
             records.append(record(g["番号"], "通り芯に使わない線", {"端_紙pt": g["線"]["端"]}, "確定", "人",
                                   ["D4", "D9"], why, page_label, check="通った", depends=depends, question=qid))
             continue
-        if isinstance(submitted, dict) and (g.get("崩れ") or not g["名前"] or g["名前"] in first["重なり"]):
-            name = _norm(submitted.get("文字") or submitted.get("選んだ"))
-            if parse_name(name):
-                g.update({"名前": name, "出どころ": "人", "回答の問い": qid})
     ordered = [g for g in ordered if not g.get("対象外")]
     step = next(iter(first["向き"].values()), None) if len(first["向き"]) == 1 else None
     # 2-3 崩れた丸 → Q3（両隣は名前の読めた通り芯）
@@ -781,6 +817,13 @@ def _group(key: str, ordered: list[dict[str, Any]], figure: dict[str, Any], labe
         where = f"{label} の通り芯（{key}・位置 {g['位置']}）"
         if g["名前"] and g["名前"] not in dup:
             g["状態"] = "確定"
+            if g.get("回答の問い") == f"Q-{g_number}" and g_number.startswith(f"{base}-"):
+                step_no = "2-3" if g.get("崩れ") in ("丸の中の文字が無い", "丸の中の文字が名前の形でない") else "2-1"
+                q = question(g["回答の問い"], step_no, where, "この通り芯の名前を確かめてください",
+                             g.get("崩れ") or "同じ図の別の通り芯と名前が重なる", g["名前の候補"])
+                q.update({"図": [number], "頁": page_label, "範囲_紙pt": g.get("丸の範囲_pt"),
+                          "状態": "閉じた", "答え": answers[q["番号"]], "記録": g_number})
+                questions.append(q)
             g["出どころ"] = g["出どころ"] or "線+文字"
             reason = (f"{g['見分け']}の端の丸の中の文字「{g['名前']}」" if g["出どころ"] == "線+文字"
                       else "人が名前を指定した" if g["出どころ"] == "人"

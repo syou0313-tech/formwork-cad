@@ -23,6 +23,8 @@ from . import s0_intake as s0
 
 UNITS = ("㎡", "m³")
 MM_PER_M = 1000
+INPUT_ISSUES = ("積算入力の食い違い", "積算入力の未確認")
+BEAM_TYPES = ("梁", "大梁", "小梁", "基礎梁")
 
 
 def _end_areas(member, adjacent):
@@ -120,11 +122,35 @@ def _rectangle(points):
     return [x[1] - x[0], y[1] - y[0]], [(x[0] + x[1]) / 2, (y[0] + y[1]) / 2]
 
 
+def _input_issue(member):
+    if member.get("積算入力の食い違い"):
+        return "積算入力の根拠が食い違う"
+    if member.get("積算入力の未確認"):
+        return "高さの根拠が未確認"
+    intervals = member.get("高さの区間")
+    if member.get("穴_mm") or (intervals and (not isinstance(intervals, (list, tuple)) or len(intervals) > 1)):
+        return "穴や段差のある部材を矩形の製品計算に渡せない"
+    if member.get("種類") in BEAM_TYPES and member.get("内法の長さは仮"):
+        if member.get("幅の照合") is False or member.get("長さの照合") is False or member.get("接続の照合保留"):
+            return "梁の幅・長さ・接続の照合が通らない"
+        if "内法の長さ_mm" in member:
+            span, length = member["内法の長さ_mm"], member.get("長さ_mm")
+            if not (_positive(span) and _positive(length)):
+                return "梁の内法の長さが未確認"
+            # 第5段の内法は小数4桁。第6段の仮の長さは小数1桁に丸める場合がある。
+            if round(length, 4) != span and round(span, 1) != length:
+                return "梁の内法と長さが食い違う"
+    return None
+
+
 def product_input(record, *, absolute=False):
     value = record["値"]
     if record["状態"] not in ("確定", "仮") or not isinstance(value, dict):
-        raise ValueError(record["理由"] if isinstance(value, dict) and value.get("積算入力の食い違い")
-                         else "部材の積算入力が未確認")
+        if isinstance(value, dict) and any(value.get(key) for key in INPUT_ISSUES):
+            raise ValueError(record["理由"])
+        raise ValueError("部材の積算入力が未確認")
+    if issue := _input_issue(value):
+        raise ValueError(issue)
     kind = value.get("種類")
     if kind == "基礎の上の台" and value.get("積算の種類の問い") and not value.get("積算の種類"):
         raise ValueError("符号に対応する積算の種類を人が確認する")
@@ -144,8 +170,6 @@ def product_input(record, *, absolute=False):
             position = center
     if rectangle and (_pair(section) and list(section) != rectangle or _pair(position) and list(position) != center):
         raise ValueError("外周と部材の寸法・位置が食い違う")
-    if value.get("穴_mm") or (value.get("高さの区間") and len(value["高さの区間"]) > 1):
-        raise ValueError("穴や段差のある部材を矩形の製品計算に渡せない")
     height, bottom = value.get("高さ_mm"), value.get("下端_階相対_mm")
     floor = value.get("階識別子")
     if not (_pair(section) and min(section) > 0 and _pair(position)
@@ -326,11 +350,16 @@ def _manual_quantity(source):
 
 def _provisional_beam_sides(member):
     """高さの基準が決まらない梁の仮の数量。両側面×内法の長さ×せい（控除は未確認）。"""
-    if not (member.get("内法の長さは仮") and member.get("種類") in ("梁", "大梁", "小梁", "基礎梁")):
+    if not member.get("内法の長さは仮") or member.get("種類") not in BEAM_TYPES or _input_issue(member):
         return None
     width, length, depth = (member.get(key) for key in ("幅_mm", "長さ_mm", "高さ_mm"))
     if not all(map(_positive, (width, length, depth))):
         return None
+    # 第6段の投影計算で生じた微小誤差だけを除く。第5段の内法（小数4桁）に
+    # 近くても実測に差があれば、その精度を保ち、仮の長さも丸め直さない。
+    rounded = round(length, 4)
+    if rounded > 0 and math.isclose(length, rounded, rel_tol=0, abs_tol=1e-9):
+        length = rounded
     area = 2 * length * depth / MM_PER_M**2
     volume = width * length * depth / MM_PER_M**3
     return {
@@ -344,7 +373,7 @@ def _provisional_beam_sides(member):
 
 def _provisional_support_sides(member):
     """人が厚さ（高さ）を答えた独立基礎・基礎柱の仮の数量。側面（外周の長さ × 厚さ）。底面・控除は未確認。"""
-    if (member.get("種類") not in ("独立基礎", "基礎柱") or member.get("積算入力の食い違い") or member.get("穴_mm")
+    if (member.get("種類") not in ("独立基礎", "基礎柱") or _input_issue(member)
             or member.get("下端_階相対_mm") is not None):
         return None
     height, ring = member.get("高さ_mm"), member.get("外周_mm")
@@ -386,7 +415,7 @@ def calculate_member(source, contacts=None):
         "m³": None,
         "計算の根拠": [],
     }
-    for field in ("積算入力の根拠", "積算入力の食い違い", "積算の種類の根拠"):
+    for field in ("積算入力の根拠", *INPUT_ISSUES, "積算の種類の根拠"):
         if field in member:
             value[field] = member[field]
     state = source["状態"]
@@ -482,6 +511,7 @@ def calculate_member(source, contacts=None):
                 "手": step,
                 "入力の型": "I7",
                 "頼った値": deps,
+                **{key: value[key] for key in INPUT_ISSUES if key in value},
                 "見せる図": source["根拠の位置"],
                 "手拾いの証明": source.get("手拾いの証明"),
                 "受ける形": {

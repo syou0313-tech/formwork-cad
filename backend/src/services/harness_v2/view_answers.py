@@ -11,18 +11,27 @@ from collections import Counter
 from collections.abc import Mapping
 
 from ...utils.jis_round import jis_round
-from . import gates, manual_quantity, s1_page_roles, s2_levels, s3_stage
+from . import gates, manual_quantity, s1_page_roles, s2_grid, s2_levels, s3_stage
 from . import s11_calculation as calculation
 from . import s3_lists, s5_geometry
+from .s5_stage import SUPPORT_TYPES
 from .pipeline_view import OPEN, STAGES
 
 _ANSWERABLE = OPEN | {"回答済み"}
+GRID_QUESTION = ("S2", "この線を通り芯に使いますか")
+GRID_CHOICES = ("使う（名前を入力する）", "使わない")
+SPAN_SYMBOL_QUESTION = ("S4", "この線に付く符号を確かめてください")
+MARK_POSITION_QUESTION = ("S4", "この符号の部材と位置を確かめてください")
+SUPPORT_KIND_QUESTION = ("S5", "この四角は何ですか")
+SUPPORT_GRID_QUESTION = ("S5", "この四角が載る通りを選んでください")
+SMALL_PART_KIND_QUESTION = ("S6", "この外形の種類を確かめてください")
+_GUIDANCE_ONLY_CHOICES = {SPAN_SYMBOL_QUESTION, MARK_POSITION_QUESTION, SMALL_PART_KIND_QUESTION}
 _CHOICE_QUESTIONS = {
-    ("S4", "この符号の部材と位置を確かめてください"),
-    ("S4", "この線に付く符号を確かめてください"),
-    ("S5", "この四角は何ですか"),
-    ("S5", "この四角が載る通りを選んでください"),
-    ("S6", "この外形の種類を確かめてください"),
+    MARK_POSITION_QUESTION,
+    SPAN_SYMBOL_QUESTION,
+    SUPPORT_KIND_QUESTION,
+    SUPPORT_GRID_QUESTION,
+    SMALL_PART_KIND_QUESTION,
 }
 _EXTRA_INPUT = {
     ("S8", "この線の対の行き先を確かめてください"): "部材番号、または対象外にする理由が必要です",
@@ -35,8 +44,8 @@ VIEW_FIELDS = frozenset({"選んだ", "理由", "文字", "部材の番号", "�
                          "原線", "周長_mm", "確かめた"})
 # 図の上で指した位置の欄（紙の pt の数の組）。ほかの欄は文字列。
 POINT_FIELDS = {"点_紙pt": 1, "辺_紙pt": 2, "外周_紙pt": None}
-# 段の受け取りが図面の原文（文字）をそのまま受ける I3 の問いは、第3段の断面（寸法の原文。変換で寸法を確かめる）と
-# 第1段の題の無い図（図名の原文・s1_page_roles.check_answer）だけ。ほかの段は打った文字を候補や台帳と照合し、
+# I3 の文字は、図名（第1段）、通り芯名（第2段）、断面寸法（第3段）のように受け取り側の条件を確かめられる時だけ渡す。
+# ほかの段は打った文字を候補や台帳と照合し、
 # 合わない原文を理由を残さずに捨てる（第4段 4-4 は階の台帳・s4_stage._human_symbol、第5段の四角の種類は候補・
 # s5_stage の 5-2）。表示用のまとめには台帳が無く同じ照合ができないので、これらの自由記入は受けずに理由を返す。
 NOT_FREE_TEXT = "候補から選んでください。この問いの段は、候補に無い原文を受け取りません"
@@ -338,6 +347,30 @@ def _manual_fields(question, fields):
     return {"数量": quantity, "単位": unit, "根拠": evidence}
 
 
+def _grid_fields(choices, fields):
+    if tuple(choices) != GRID_CHOICES:
+        raise _unsupported("通り芯に使うかどうかの候補を確認できません")
+    chosen, name = fields.get("選んだ"), fields.get("文字")
+    if chosen not in choices or set(fields) - {"選んだ", "文字"}:
+        raise ValueError("通り芯に使うかどうかを選んでください")
+    if chosen == GRID_CHOICES[1]:
+        if name is not None:
+            raise ValueError("使わない線の通り芯の名前は入力しません")
+        return {"選んだ": chosen}
+    parsed = s2_grid.parse_name(name)
+    if parsed is None:
+        raise ValueError("図面にある通り芯の名前を入力してください（例 X1、Y2、A）")
+    return {"選んだ": chosen, "文字": parsed["名前"]}
+
+
+def _support_choices(kind, choices, shape):
+    if set(shape) - _CHOICE_FIELDS or ("選んだ" in shape and shape["選んだ"] != choices):
+        return []
+    extra = {*_PLACEHOLDERS, *(shape.get("文字が要る候補") or ()), *(shape.get("指すが要る候補") or ())}
+    return list(dict.fromkeys(c for c in choices if isinstance(c, str) and c.strip() and c not in extra
+                              and (kind != SUPPORT_KIND_QUESTION or c in SUPPORT_TYPES)))
+
+
 def _choice_answer(question, text, choices, shape):
     stage, number = question["段"], question["番号"]
     label = question.get("問いの文") or question.get("問い")
@@ -347,6 +380,16 @@ def _choice_answer(question, text, choices, shape):
     if set(shape) - _CHOICE_FIELDS:
         extra = "、".join(key for key in shape if key not in _CHOICE_FIELDS)
         raise _unsupported(f"{extra}の入力が必要です")
+    if kind == GRID_QUESTION:
+        return _grid_fields(choices, {"選んだ": text})
+    if kind in (SUPPORT_KIND_QUESTION, SUPPORT_GRID_QUESTION):
+        if text in _PLACEHOLDERS:
+            raise _unsupported("図面の原文を採用できるか照合する材料がありません。原図に合う候補を選んでください")
+        if text not in choices:
+            raise ValueError("入力した文は問いの候補にありません。表示された候補を選んでください")
+        if text not in _support_choices(kind, choices, shape):
+            raise ValueError("原図で確認して、画面にある候補を選んでください")
+        return {"選んだ": text}
     if kind == ("S3", "この符号の断面を教えてください"):
         if not any(s3_stage._default_dimensions(text, part) for part in ("柱", "壁")):
             raise ValueError("断面の寸法を、図面にある幅×せいまたは厚さの文字で入力してください")
@@ -354,7 +397,7 @@ def _choice_answer(question, text, choices, shape):
     untitled = stage == "S1" and number.endswith("-untitled")
     if kind not in _CHOICE_QUESTIONS and not untitled and "選んだ" not in shape:
         raise _unsupported("この問いの選択欄の受け取り方を確認できません")
-    if kind == ("S4", "この符号の部材と位置を確かめてください") and not any(
+    if kind == MARK_POSITION_QUESTION and not any(
         isinstance(choice, str) and choice not in _PLACEHOLDERS for choice in choices
     ):
         raise _unsupported("選べる線の候補がありません。断面や図上の位置を確認する欄が必要です")
@@ -579,6 +622,10 @@ def _choice_fields(question, fields, choices, shape):
     chosen, text = fields.get("選んだ"), fields.get("文字")
     label = question.get("問いの文") or question.get("問い")
     kind = question["段"], label if isinstance(label, str) else None
+    if kind == GRID_QUESTION:
+        if set(shape) - _CHOICE_FIELDS:
+            raise _unsupported("通り芯に使うかどうかの回答形式を確認できません")
+        return _grid_fields(choices, fields)
     if kind == ("S3", "この符号の断面を教えてください"):
         if chosen is not None and chosen not in _PLACEHOLDERS:
             raise ValueError("断面は「どれでもない（入力する）」を選び、図面の原文を入力してください")
@@ -727,6 +774,19 @@ def _kind(question):
     return question["段"], label if isinstance(label, str) else None
 
 
+def _guidance_only_reason(kind, choices):
+    if kind == SPAN_SYMBOL_QUESTION:
+        return ("切り出しの枠の中で対象の二本線を一組に特定する情報が不足しています。"
+                "伏図で二本線の位置と通り芯の区間を照合し、符号を断面リストで確認してください。")
+    if kind == MARK_POSITION_QUESTION:
+        has_candidates = any(isinstance(c, str) and c.strip() and c not in _PLACEHOLDERS for c in choices)
+        reason = ("線の候補と原図上の位置を対応付ける情報が、この画面にはありません。" if has_candidates
+                  else "候補となる線の対が、この読取結果には記録されていません。")
+        return reason + "伏図で符号が指す二本線とその幅、通り芯の区間を照合してください。"
+    return ("種類ごとに照合できる断面の根拠が、この読取結果にはありません。"
+            "数量に使うには、原図と詳細図で部材の名称・断面寸法・伏図の長さを照合してください。")
+
+
 def answer_field(question, rows=None):
     """画面に出す答えの欄（数値・手拾い・線の対の行き先）。欄を出せない問いは理由を返す。ほかの問いは None。
 
@@ -742,6 +802,22 @@ def answer_field(question, rows=None):
             return _numeric_field(question, choices, shape)
         if form == "I7" and kind == MANUAL_QUESTION:
             return _manual_field(question)
+        if form == "I3" and kind == GRID_QUESTION:
+            if tuple(choices) != GRID_CHOICES or set(shape) - _CHOICE_FIELDS:
+                raise _unsupported("通り芯に使うかどうかの候補または回答形式を確認できません")
+            return {"種類": "通り芯", "使う": GRID_CHOICES[0], "使わない": GRID_CHOICES[1]}
+        if form == "I3" and kind in _GUIDANCE_ONLY_CHOICES:
+            return {"種類": "未接続", "理由": _guidance_only_reason(kind, choices)}
+        if form == "I3" and kind in (SUPPORT_KIND_QUESTION, SUPPORT_GRID_QUESTION):
+            # 第5段の受け取りが作った候補一覧を持つ問いだけ、対応済みの選択欄を出す。
+            if shape.get("選んだ") != choices:
+                return None
+            options = _support_choices(kind, choices, shape)
+            if not options:
+                return {"種類": "未接続", "理由": "選べる候補の記録がありません。原図で支えの種類や通り芯を確認してください。"}
+            return {"種類": "候補から選ぶ", "候補": options,
+                    "案内": ("原図で支えの種類を確認してください。数量を出すには、通り芯や断面寸法、高さの確認が続く場合があります。"
+                             if kind == SUPPORT_KIND_QUESTION else "原図で四角が載る通り芯の交点を確認してください。")}
         if form == "I3" and kind == ENDS_QUESTION:
             return _ends_field(question)
         if form == "I3" and kind == REREAD_QUESTION:
@@ -774,7 +850,49 @@ def with_answer_fields(summary):
         field = answer_field(question, rows) if isinstance(question, Mapping) and isinstance(question.get("番号"), str) \
             and isinstance(question.get("段"), str) else None
         shown.append({**question, "答える欄": field} if field else question)
-    return {**summary, "問い": shown}
+    result = {**summary, "問い": shown}
+    if counts := _screen_question_counts(summary.get("数")):
+        result["数"] = counts
+    return result
+
+
+def _screen_question_counts(counts):
+    """一律に案内だけを表示する問いは、表示上限の外も含めて画面の回答可能数から除く。"""
+    if not isinstance(counts, Mapping) or "画面で回答できない問い" in counts:
+        return None
+    ready, by_stage = counts.get("今答えられる問い"), counts.get("今答えられる段ごとの件数")
+    groups = counts.get("問いの文ごとの件数")
+    if type(ready) is not int or not isinstance(by_stage, Mapping) or not isinstance(groups, list):
+        return None
+    blocked = Counter()
+    for group in groups:
+        if isinstance(group, Mapping) and (group.get("段"), group.get("問いの文")) in _GUIDANCE_ONLY_CHOICES:
+            count = group.get("件数")
+            if type(count) is not int or count < 0:
+                return None
+            blocked[group["段"]] += count
+    total = blocked.total()
+    if not total or total > ready or any(type(by_stage.get(s)) is not int or by_stage[s] < n for s, n in blocked.items()):
+        return None
+    result = {**counts, "今答えられる問い": ready - total, "画面で回答できない問い": total,
+              "今答えられる段ごとの件数": {s: n - blocked[s] for s, n in by_stage.items()}}
+    if isinstance(split := counts.get("絞り方"), Mapping) and split.get("今答えられる問い") == ready:
+        result["絞り方"] = {**split, "今答えられる問い": ready - total, "画面で回答できない問い": total}
+    forms_key = "今答えられる問いの段・型・状態ごとの件数"
+    if isinstance(forms := counts.get(forms_key), list):
+        # 種類を確かめるこの三つの問いは、いずれも開いている選択式で作られる。
+        forms = [dict(form) for form in forms]
+        for form in forms:
+            if form.get("入力の型") == "I3" and form.get("状態") == "開いている" and (n := blocked.pop(form.get("段"), 0)):
+                if type(form.get("件数")) is not int or form["件数"] < n:
+                    result.pop(forms_key, None)
+                    return result
+                form["件数"] -= n
+        if blocked:
+            result.pop(forms_key, None)
+        else:
+            result[forms_key] = [form for form in forms if form.get("件数")]
+    return result
 
 
 def _convert(question, raw):
@@ -875,6 +993,10 @@ def convert_view_answers(summary, view_answers, *, existing_answers=None):
             if not isinstance(state, str) or state not in _ANSWERABLE:
                 raise ValueError("表示用のまとめで回答できる状態を確認できません")
             answer = _convert(question, raw)
+            kind = _kind(question)
+            form = question.get("入力の型") or question.get("打ち込む型")
+            if state != "回答済み" and form == "I3" and kind in _GUIDANCE_ONLY_CHOICES:
+                raise ValueError(_guidance_only_reason(kind, question.get("候補") or ()))
             if number in answers:
                 if any(key not in answers[number] or answers[number][key] != value for key, value in answer.items()):
                     raise ValueError("同じ番号の既存の答えと内容が異なります")

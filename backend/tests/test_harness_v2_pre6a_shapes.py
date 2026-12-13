@@ -580,3 +580,36 @@ def test_span_beam_without_one_decided_section_stays_without_kind():
     assert not row["値"].get("種類") and not row["値"].get("断面の記録")
     row, _ = stage._beam(source, [], beam_supports(), shape_job(), [], [], beam_dimension(1000), None, {})
     assert not row["値"].get("種類") and not row["値"].get("断面の記録")
+
+
+def _observed_source(**updates):
+    faces = {"始端": [(100, 200), (100, 400)], "終端": [(1100, 200), (1100, 400)]}
+    ends = {"始端": "left-0", "終端": "right-0"}
+    value = {"線の照合済み": True, "区分の配置待ち": "order", "両端の支え": ends, "支えの面_mm": faces,
+             "内法の長さ_mm": 1000, "内法の長さは仮": "区分の配置が確認待ち",
+             "支えの面の観測": {"両端の支え": ends, "支えの面_mm": faces, "内法の長さ_mm": 1000}}
+    return {**beam_source(**{**value, **updates}), "状態": "仮"}
+
+
+def test_provisional_beam_can_verify_direct_contacts_but_not_approve_the_placement():
+    row, _ = stage._beam(_observed_source(), [], beam_supports(), shape_job(),
+                         [beam_section()], [], beam_dimension(1000), None, {})
+    assert row["状態"] == "仮" and row["値"]["長さの照合"]
+    assert row["値"]["両端の接続"] == ["left-0", "right-0"]
+    assert {"left-0", "right-0"}.issubset(row["頼った値"])
+    assert row["値"]["接続の根拠"] and row["値"]["柱面で切った仮の長さ_mm"] == 1000
+
+
+def test_provisional_beam_does_not_adopt_a_projected_ambiguous_or_inconsistent_connection():
+    for source, members, dimensions in (
+        (_observed_source(端の面の拾い方={"採った扱い": "台まで延長"}), beam_supports(), []),
+        (_observed_source(), beam_supports((100, 100)), []),
+        (_observed_source(端ごとの確認待ち={"始端": "支えの種類を確認"}), beam_supports(), []),
+        (_observed_source(支えの面の観測={"内法の長さ_mm": 1000}), beam_supports(), []),
+        (_observed_source(内法の長さ_mm=1500), beam_supports(), []),
+        (_observed_source(), beam_supports(), beam_dimension(1400)),
+        (_observed_source(), beam_supports(), beam_dimension(1400) + beam_dimension(1000)),
+    ):
+        row, _ = stage._beam(source, [], members, shape_job(), [beam_section()], [], dimensions, None, {})
+        assert row["状態"] == "仮" and row["値"]["両端の接続"] == [None, None]
+        assert "接続の根拠" not in row["値"]

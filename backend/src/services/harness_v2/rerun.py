@@ -97,7 +97,8 @@ def owns(result, run):
 
 def mark_started(result, run):
     """自分の回なら処理を始めた時刻を書いた新しい辞書を、そうでなければ None を返す。"""
-    if not owns(result, run):
+    # 受付期限後は回答を追加できるため、遅れて届いた回で新しい回答を取り込まない。
+    if not owns(result, run) or result[KEY].get("処理を始めた時刻") or not is_running(result):
         return None
     return {**result, KEY: {**result[KEY], "処理を始めた時刻": now_text()}}
 

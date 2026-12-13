@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from src.services.harness_v2.view_answers import convert_view_answers
+from src.services.harness_v2 import s5_stage
+from src.services.harness_v2.view_answers import answer_field, convert_view_answers, with_answer_fields
 
 
 def question(number, stage, form, *, label="", choices=(), **fields):
@@ -31,6 +32,92 @@ def test_exact_candidate_matches_and_invalid_candidate_keeps_its_reason():
     reasons = {item["番号"]: item["理由"] for item in result["直せなかった答え"]}
     assert "候補にありません" in reasons["rejected"]
     assert "この画面からは答えられない型" in reasons["placeholder"]
+
+
+def test_support_kind_choice_is_reused_by_the_stage_and_preserves_section_evidence():
+    box = [10, 20, 40, 45]
+    draft = {"番号": "S5-test", "図": {"頁": "p1", "頁番号": 1, "図": "test", "床の階": "基礎", "頼った値": []},
+             "形": {"芯_mm": [10, 20], "bbox_mm": [0, 10, 40, 50]}, "種類": None, "出どころ": None,
+             "交点": [{"通り": {"X": "X1", "Y": "Y1"}}], "札": [], "照合": [], "凡例": [], "試行": [],
+             "候補": [{"種類": "独立基礎", "記録": "section-test", "差_mm": 0}],
+             "切り出し_紙pt": box, "範囲_紙pt": box}
+    _, (raw,) = s5_stage._support_record(draft, {})
+    number = raw["番号"]
+    field = answer_field(raw)
+    assert field["種類"] == "候補から選ぶ"
+    assert field["候補"] == ["独立基礎", "柱", "基礎の上の台", "杭", "設備の基礎"]
+
+    answer = convert([raw], {number: {"選んだ": "独立基礎"}})
+    assert answer["答え"] == {number: {"選んだ": "独立基礎"}} and answer["流し直す段"] == "S5"
+    row, (closed,) = s5_stage._support_record(draft, answer["答え"])
+    assert closed["状態"] == "閉じた" and row["出どころ"] == "人"
+    assert row["値"]["種類"] == "独立基礎" and row["値"]["断面の記録"] == ["section-test"]
+
+    for choice in ("型枠に関係しない", "手拾いにする", "どれでもない"):
+        refused = convert([raw], {number: {"選んだ": choice}})
+        assert not refused["答え"] and len(refused["直せなかった答え"]) == 1
+
+
+def test_support_grid_choice_uses_only_stored_intersections():
+    choices = ["X1 / Y2", "X2 / Y2"]
+    row = question("grid", "S5", "I3", label="この四角が載る通りを選んでください", choices=choices,
+                   受ける形={"選んだ": choices, "文字": "候補に無い場合の図面の原文（I4）"})
+    assert answer_field(row)["候補"] == choices
+    assert convert([row], {"grid": {"選んだ": "X2 / Y2"}})["答え"] == {"grid": {"選んだ": "X2 / Y2"}}
+    assert not convert([row], {"grid": {"選んだ": "X3 / Y2"}})["答え"]
+    mismatched = {**row, "受ける形": {"選んだ": ["X1 / Y2"]}}
+    assert answer_field(mismatched) is None
+    assert not convert([mismatched], {"grid": {"選んだ": "X2 / Y2"}})["答え"]
+
+
+def test_small_part_name_without_checkable_section_has_no_editor():
+    row = question("small", "S6", "I3", label="この外形の種類を確かめてください", choices=("庇", "パラペット"))
+    field = answer_field(row)
+    assert field["種類"] == "未接続" and "断面" in field["理由"] and "長さ" in field["理由"]
+
+
+def test_fourth_stage_bounding_box_does_not_justify_offering_exclusion():
+    row = question("span", "S4", "I3", label="この線に付く符号を確かめてください",
+                   choices=("部材の線ではない", "どれでもない（入力する）", "手拾いにする"),
+                   見せる図={"頁": 1, "範囲_紙pt": [0, 0, 100, 100], "印": [[10, 20, 80, 30]]})
+    field = answer_field(row)
+    assert field["種類"] == "未接続" and "候補" not in field
+    assert "対象の二本線を一組に特定" in field["理由"] and "通り芯の区間を照合" in field["理由"]
+    result = convert([row], {"span": {"選んだ": "部材の線ではない"}})
+    assert not result["答え"] and result["直せなかった答え"][0]["理由"] == field["理由"]
+
+
+@pytest.mark.parametrize(("choices", "reason"), [((), "候補となる線の対"), (("line-1", "line-2"), "原図上の位置")])
+def test_fourth_stage_line_ids_are_not_offered_as_drawable_choices(choices, reason):
+    row = question("line", "S4", "I3", label="この符号の部材と位置を確かめてください", choices=choices)
+    field = answer_field(row)
+    assert field["種類"] == "未接続" and reason in field["理由"] and "照合してください" in field["理由"]
+    assert not convert([row], {"line": {"選んだ": "line-1"}})["答え"]
+
+
+def test_guidance_only_questions_stay_open_and_are_not_counted_as_answerable_on_screen():
+    row = question("span", "S4", "I3", label="この線に付く符号を確かめてください", choices=("部材の線ではない",))
+    counts = {"開いている問い": 125, "今答えられる問い": 121, "今答えられる段ごとの件数": {"S4": 112, "S5": 6, "S6": 3},
+              "絞り方": {"今答えられる問い": 121, "一覧の問いが受け持つ問い": 1},
+              "今答えられる問いの段・型・状態ごとの件数": [
+                  {"段": stage, "入力の型": "I3", "状態": "開いている", "件数": n}
+                  for stage, n in (("S4", 112), ("S5", 6), ("S6", 3))],
+              "問いの文ごとの件数": [
+                  {"段": stage, "問いの文": label, "件数": n, "一覧に入れた件数": displayed}
+                  for stage, label, n, displayed in (("S4", "この線に付く符号を確かめてください", 100, 1),
+                      ("S4", "この符号の部材と位置を確かめてください", 12, 0),
+                      ("S5", "この四角は何ですか", 6, 0), ("S6", "この外形の種類を確かめてください", 3, 0))]}
+    updated = with_answer_fields({"問い": [row], "数": counts})
+    assert updated["問い"][0]["状態"] == "開いている"
+    assert updated["数"]["画面で回答できない問い"] == 115
+    assert updated["数"]["今答えられる問い"] == 6 and updated["数"]["開いている問い"] == 125
+    assert updated["数"]["今答えられる段ごとの件数"] == {"S4": 0, "S5": 6, "S6": 0}
+    assert updated["数"]["今答えられる問いの段・型・状態ごとの件数"] == [
+        {"段": "S5", "入力の型": "I3", "状態": "開いている", "件数": 6}]
+    assert updated["数"]["問いの文ごとの件数"] == counts["問いの文ごとの件数"]
+    assert counts["今答えられる問い"] == 121 and "画面で回答できない問い" not in counts
+    legacy = {"今答えられる問い": 1}
+    assert with_answer_fields({"問い": [row], "数": legacy})["数"] == legacy
 
 
 @pytest.mark.parametrize(("text", "denominator"), [("250", 250), ("１／２５０", 250), ("1/250（寸法の対）", 250)])
@@ -104,7 +191,8 @@ def test_section_uses_the_original_text_where_the_receiver_explicitly_takes_it()
     ("kind", "S6", "この外形の種類を確かめてください", "庇"),
 ])
 def test_projected_choice_questions_match_each_receiver(number, stage, label, choice):
-    row = question(number, stage, "I3", label=label, choices=(choice,))
+    state = "回答済み" if stage in ("S4", "S6") else "開いている"
+    row = question(number, stage, "I3", label=label, choices=(choice,), 状態=state)
     assert convert([row], {number: choice})["答え"] == {number: {"選んだ": choice}}
 
 

@@ -267,3 +267,48 @@ def test_box_edge_measurement_never_takes_a_pair_already_matched_by_the_centre()
     rows = {r["値"].get("位置_mm")[1]: r for r in s5_stage.run_stage(*args)["梁"] if r["値"].get("位置_mm")}
     assert rows[2500]["状態"] == "確定" and rows[2500]["値"]["内法の長さ_mm"] == 3600
     assert rows[3250]["状態"] == "仮" and rows[3250]["値"]["内法の長さ_mm"] is None
+
+
+def _joined_marks(second_y):
+    from copy import deepcopy
+
+    args, source = pending_mark()
+    first = identified_only(args, source)
+    other = deepcopy(first)
+    other.update(番号="second-mark", 問いの番号="q-second-mark")
+    other["値"]["位置_mm"] = [3200, second_y]
+    args[4]["符号"].append(other)
+    parent = args[4]["スパン"][0]
+    parent["頼った値"] = [first["番号"], other["番号"]]
+    parent["値"].update({"同定した線の対": first["値"]["同定した線の対"], "候補の札": parent["頼った値"],
+                        "先に確かめる問い": ["q-beam", "q-second-mark"], "区分の配置待ち": "category-order"})
+    return args
+
+
+def test_separate_supports_recover_both_labels_from_one_unverified_pair_without_counting_the_parent():
+    args = _joined_marks(5000)
+    raw = args[-1][1]
+    raw.segments += outline(16, 94, 24, 106) + outline(96, 94, 104, 106)
+    raw.segments += [line(20, 98, 100, 98), line(20, 102, 100, 102)]
+    for i, x in enumerate((1000, 5000), 3):
+        tag = link(f"F{i}", (x, 5000), section={"幅_mm": 400, "せい_mm": 600})
+        tag["値"]["柱の階"] = None
+        args[3]["照合"].append(tag)
+    result = s5_stage.run_stage(*args)
+    beams = result["梁"]
+    assert len(beams) == 2
+    assert {b["値"]["符号の札"] for b in beams} == {"beam", "second-mark"}
+    assert len({tuple(b["値"]["線の対"]) for b in beams}) == 2
+    assert len({n for b in beams for n in b["値"]["両端の支え"].values()}) == 4
+    assert all(b["値"]["内法の長さ_mm"] == 3600 and b["状態"] == "仮" for b in beams)
+    assert all("identified-span" in b["頼った値"] and "category-order" in b["頼った値"] for b in beams)
+    assert {b["問いの番号"] for b in beams} == {"q-beam", "q-second-mark"}
+
+
+def test_grouped_labels_on_one_physical_beam_or_without_full_evidence_keep_the_original_questions():
+    for y in (2500, 5000):
+        args = _joined_marks(y)
+        beam, = s5_stage.run_stage(*args)["梁"]
+        assert beam["状態"] == "仮" and beam["値"]["内法の長さ_mm"] is None
+        assert set(beam["値"]["先に確かめる問い"]) == {"q-beam", "q-second-mark"}
+        assert "identified-span" in beam["頼った値"]
