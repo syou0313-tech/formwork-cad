@@ -59,8 +59,8 @@ function quantity(detail: ReviewDetail | undefined, updating: boolean, stale: bo
     return `${note ? note + '　' : ''}型枠 ${detail.formwork_area.toFixed(2)}㎡ ／ 体積 ${detail.concrete_volume.toFixed(3)}m³`;
 }
 
-function metres(n: number | null) {
-    return Number.isFinite(n) ? `${displayNumber(n)}m` : '不明';
+function metres(n: number | null, kind: 'position' | 'dimension' = 'dimension') {
+    return Number.isFinite(n) ? `${displayNumber(n, kind)}m` : '不明';
 }
 
 const decisions = { same: '同じ部材', separate: '別の部材', later: '保留' };
@@ -181,7 +181,7 @@ export function OverlapChecks({ review, members, selectedId, onSelect, busy, sou
                                 <span className="ml-2">{item ? `取込元 ${item.index}` : '取込元不明'}</span>
                                 {hasProof(id) && <span className="ml-2 text-emerald-300">根拠を表示済み</span>}
                                 <span className="block">{source?.filename || '図面名不明'}　{source?.page ? `${source.page}頁` : '頁不明'}　通り芯 {grid || '未指定'}</span>
-                                <span className="block">東西 {metres(v.x)} ／ 南北 {metres(v.y)} ／ 天端 {metres(v.top)}</span>
+                                <span className="block">東西 {metres(v.x, 'position')} ／ 南北 {metres(v.y, 'position')} ／ 天端 {metres(v.top)}</span>
                                 <span className="block">幅 {metres(v.a)} ／ 長さ {metres(v.b)} ／ 高さ {metres(v.h)}</span>
                                 <span className="block text-sm">{quantity(details?.get(id), updating, stale)}</span>
                             </button>;

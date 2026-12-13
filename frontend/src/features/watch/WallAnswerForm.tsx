@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import type { WatchWallAnswer } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 
 const MAX_ROWS = 50;
+// 部材作成時の標準上限（api/members.py）。設置先で変更可能なので、入力自体はWallAnswerの範囲で受ける。
+const DEFAULT_MEMBER_LENGTH_MM = 200_000;
 const fields = {
     length: { label: '長さ', min: 100, max: 2_000_000 },
     height: { label: '高さ', min: 50, max: 6_000 },
@@ -34,16 +36,19 @@ function dimensions(row: WallRow) {
     const length = wallMillimetres(row.length, 'length');
     const height = wallMillimetres(row.height, 'height');
     const thickness = wallMillimetres(row.thickness, 'thickness');
-    if (length === null || height === null || thickness === null) return null;
+    // 読取確認も面積の式も、平面の長辺を長さとして扱う。入力の意味が逆転する寸法は仮配置しない。
+    const reversed = length !== null && thickness !== null && length < thickness;
     // 両面の参考面積を部材ごとに0.01㎡に丸める。0.1mm単位の整数で掛けて端数境界の誤差を避ける。
-    const hundredths = Math.round(Math.round(length * 10) * Math.round(height * 10) * 2 / 1_000_000);
-    return { length, height, thickness, hundredths };
+    const hundredths = reversed || length === null || height === null || thickness === null ? null
+        : Math.round(Math.round(length * 10) * Math.round(height * 10) * 2 / 1_000_000);
+    return { length, height, thickness, reversed, hundredths };
 }
 
 const area = (hundredths: number) => (hundredths / 100).toLocaleString('ja-JP', {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
-const metres = (mm: number) => (mm / 1000).toLocaleString('ja-JP', { minimumFractionDigits: 3, maximumFractionDigits: 4 });
+const asMetres = (mm: number) => Math.round(mm * 10) / 10_000;
+const metres = (mm: number) => asMetres(mm).toLocaleString('ja-JP', { minimumFractionDigits: 3, maximumFractionDigits: 4 });
 const input = 'mt-0.5 w-full min-w-0 rounded border border-gray-600 bg-gray-950 px-2 py-1.5 text-gray-50';
 
 export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
@@ -53,6 +58,7 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
     const projectId = useProjectStore(s => s.currentProject?.id);
     const floors = useProjectStore(s => s.currentProject?.floors) ?? [];
     const faceClasses = useFaceClasses(projectId);
+    const formId = useId();
     const firstFloor = floorIds.find(id => floors.some(floor => floor.id === id)) ?? '';
     const nextId = useRef(1);
     const blank = (id: number): WallRow => ({
@@ -72,14 +78,14 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
         setRows(cur => cur.length >= MAX_ROWS ? cur : [...cur, row]);
     };
     const values = rows.map(dimensions);
-    const allValid = rows.every((row, i) => values[i] && floors.some(floor => floor.id === row.floorId)
+    const allValid = rows.every((row, i) => values[i].hundredths !== null && floors.some(floor => floor.id === row.floorId)
         && (!row.sideClass || faceClasses.classes.some(item => item.code === row.sideClass)));
     const total = allValid ? values.reduce((sum, item) => sum + item.hundredths, 0) : null;
     const submit = () => {
         if (disabled || !allValid) return;
         onCreate(rows.map((row, i) => ({
-            floor_id: row.floorId, length_m: values[i].length / 1000,
-            height_m: values[i].height / 1000, thickness_m: values[i].thickness / 1000,
+            floor_id: row.floorId, length_m: asMetres(values[i].length),
+            height_m: asMetres(values[i].height), thickness_m: asMetres(values[i].thickness),
             ...(row.name.trim() ? { name: row.name.trim() } : {}),
             ...(row.sideClass ? { side_class: row.sideClass } : {}),
         })));
@@ -91,6 +97,7 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
             {rows.map((row, index) => {
                 const size = values[index];
                 const label = `${index + 1} 行目`;
+                const orderErrorId = `${formId}-wall-order-${row.id}`;
                 return <fieldset key={row.id} className="mt-2 min-w-0 border-t border-gray-700 pt-2" data-testid="watch-wall-row">
                     <legend className="sr-only">壁の寸法　{label}</legend>
                     <div className="grid grid-cols-3 gap-2">
@@ -114,11 +121,13 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
                         </label>
                         {(Object.keys(fields) as Field[]).map(field => {
                             const spec = fields[field];
-                            const invalid = row[field] !== '' && wallMillimetres(row[field], field) === null;
+                            const invalid = row[field] !== '' && size[field] === null;
+                            const wrongOrder = size.reversed && field !== 'height';
                             return <label key={field} className="min-w-0">
                                 {spec.label} mm
                                 <input type="text" inputMode="decimal" maxLength={32} value={row[field]} disabled={disabled}
-                                    aria-label={`${label}の${spec.label}（mm）`} aria-invalid={invalid}
+                                    aria-label={`${label}の${spec.label}（mm）`} aria-invalid={invalid || wrongOrder}
+                                    aria-describedby={wrongOrder ? orderErrorId : undefined}
                                     onChange={e => update(row.id, field, e.target.value)}
                                     className={`${input} text-right text-base tabular-nums aria-invalid:border-amber-400`} />
                                 {invalid && <span className="mt-0.5 block text-amber-200">
@@ -128,9 +137,15 @@ export function WallAnswerForm({ floorIds, disabled, onCreate, onDirty }: {
                             </label>;
                         })}
                     </div>
+                    {size.reversed && <p id={orderErrorId} role="alert" className="mt-1 text-amber-200">
+                        {label}の長さが厚さより短くなっています。長さと厚さの入力欄と単位を確認してください。
+                    </p>}
+                    {size.length > DEFAULT_MEMBER_LENGTH_MM && <p role="status" className="mt-1 text-amber-200">
+                        {label}の長さは部材の標準上限（200m）を超えています。入力単位と保存先の上限設定を確認してください。
+                    </p>}
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                         <p aria-live="polite" className="tabular-nums text-sky-200">
-                            {size ? <>両面の参考面積 <strong>{area(size.hundredths)}㎡</strong>（{metres(size.length)}m × {metres(size.height)}m × 2面）</>
+                            {size.hundredths !== null ? <>両面の参考面積 <strong>{area(size.hundredths)}㎡</strong>（{metres(size.length)}m × {metres(size.height)}m × 2面）</>
                                 : '両面の参考面積　寸法の入力待ち'}
                         </p>
                         {rows.length > 1 && <button type="button" disabled={disabled} aria-label={`${label}を消す`}

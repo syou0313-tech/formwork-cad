@@ -79,6 +79,34 @@ async def _walls(db, floor_id):
                                   .execution_options(populate_existing=True))).scalars().all())
 
 
+async def test_wall_length_cannot_be_shorter_than_thickness(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """画面と同じ2行。片方が逆転していれば全行を保留。等しい辺と0.1mm単位の高さはそのまま保存。"""
+    project, floor_id, _ = await _project(async_db_session, test_organization, test_user)
+    row = _row((await client.get(_url(project), cookies=auth_cookies)).json())
+    first = dict(name="腰壁", floor_id=str(floor_id), length_m=10.0001, height_m=.3001, thickness_m=.1201)
+    second = dict(name="立上り", floor_id=str(floor_id), length_m=.3, height_m=1, thickness_m=.3)
+    url = _url(project, "/fixes")
+    body = dict(key=row["key"], fingerprint=row["fingerprint"], answer_fingerprint=row["answer_fingerprint"])
+    for length in (.1, .2999, .29999):
+        result = await client.post(url, cookies=auth_cookies, json={
+            **body, "walls": [first, {**second, "length_m": length}],
+        })
+        assert result.status_code == 422
+        assert result.json()["error"]["message"] == "2 行目の長さが厚さより短くなっています。長さと厚さの入力欄と単位を確認してください。"
+        assert await _walls(async_db_session, floor_id) == []
+    result = await client.post(url, cookies=auth_cookies, json={**body, "walls": [first, second]})
+    assert result.status_code == 200, result.text
+    assert result.json()["fixed"]["count"] == 2
+    walls = {m.name: m for m in await _walls(async_db_session, floor_id)}
+    wall = walls["腰壁"]
+    assert (wall.width, wall.height, wall.depth) == (10.0001, .3001, .1201)
+    assert wall.pos_z == wall.offset_z == .15005
+    assert wall.pos_z - wall.height / 2 == 0
+    assert wall.pos_z + wall.height / 2 == wall.properties["input_review"]["level_value_m"] == .3001
+    assert walls["立上り"].width == walls["立上り"].depth == .3
+
+
 async def test_answer_creates_two_sided_walls_without_changing_the_others_and_undo(
         client, async_db_session, test_organization, test_user, auth_cookies):
     project, floor_id, _beams = await _project(async_db_session, test_organization, test_user)

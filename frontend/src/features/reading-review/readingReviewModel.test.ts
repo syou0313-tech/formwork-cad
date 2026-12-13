@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Member } from '@/store/useProjectStore';
 import {
-    buildRows, canSettleInReview, changesFor, changesForAll, confirmationReview, hasConfirmable, needsEvidenceRegistration, pendingEvidence,
+    buildRows, canSettleInReview, changesFor, changesForAll, confirmationReview, displayNumber, hasConfirmable, needsEvidenceRegistration, pendingEvidence,
     settleNote, settleReview, topOf, valuesOf,
 } from './readingReviewModel';
 
@@ -9,6 +9,14 @@ function member(partial: Record<string, unknown>): Member {
     return { id: 'm1', type: 'FGB', name: 'FG1', floor_id: 'f', pos_x: 0, pos_y: 0, pos_z: 0, ...partial } as unknown as Member;
 }
 const placed = (direction: string) => ({ ai_extracted: { input_evidence: { placement: { direction } } } });
+
+it('仮配置した腰壁の寸法と天端は、0.1mmの違いも照合できる', () => {
+    const wall = member({ type: 'HRW', width: 10.0001, depth: 0.1201, height: 0.3001, pos_z: 0.15005 });
+    const { a, b, h, top } = valuesOf(wall);
+    expect([a, b, h, top].map(value => displayNumber(value, 'dimension'))).toEqual(['0.1201', '10.0001', '0.3001', '0.3001']);
+    expect(settleNote(wall, '照合')).toContain('幅 0.1201・長さ 10.0001・高さ 0.3001・天端 0.3001');
+    expect(displayNumber(-3.14159, 'position')).toBe('-3.142');
+});
 
 it('同符号の数量が一部でも未計算なら部分合計を見せず、計算済みの0は合計に使う', () => {
     const members = [member({}), member({ id: 'm2' })];

@@ -292,7 +292,7 @@ export function settleReview(member: Member, basis: string): Dict | null {
 export function settleNote(member: Member, message: string): string {
     const values = valuesOf(member);
     const shown = ([['幅', values.a], ['長さ', values.b], ['高さ', values.h], ['天端', values.top]] as const)
-        .map(([label, value]) => `${label} ${value === null ? '未入力' : displayNumber(value)}`).join('・');
+        .map(([label, value]) => `${label} ${value === null ? '未入力' : displayNumber(value, 'dimension')}`).join('・');
     return `読取確認で図面と見比べ、今の値（${shown}）を採用。${message}`.slice(0, 4000);
 }
 
@@ -310,6 +310,7 @@ export function confirmationReview(member: Member, basis: string): Dict | null {
     return review;
 }
 
-export function displayNumber(value: number | null): string {
-    return value === null ? '' : String(Number(value.toFixed(3)));
+export function displayNumber(value: number | null, kind: 'position' | 'dimension' = 'position'): string {
+    // 質問の寸法と天端は0.1mmまで。東西・南北は未配置符号の座標と同じ1mm単位。
+    return value === null ? '' : String(Number(value.toFixed(kind === 'dimension' ? 4 : 3)));
 }

@@ -586,7 +586,8 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId, initialTar
             return <button type="button" className="w-full text-right text-xs text-zinc-400 underline decoration-dotted"
                 onClick={() => setExpanded(current => new Set(current).add(row.id))} title="部材ごとに分けて見る">複数</button>;
         }
-        return <EditableCell value={displayNumber(row.values[field])} row={{ id: row.id }} column={{ id: field }}
+        const format = field === 'x' || field === 'y' ? 'position' : 'dimension';
+        return <EditableCell value={displayNumber(row.values[field], format)} row={{ id: row.id }} column={{ id: field }}
             updateData={updateData} onPasteMatrix={onPasteMatrix} editable={editable} type="number" placeholder="未入力" />;
     };
 

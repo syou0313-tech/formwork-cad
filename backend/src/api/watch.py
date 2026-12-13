@@ -682,6 +682,13 @@ async def _create_section_walls_fix(db: AsyncSession, background_tasks: Backgrou
         raise HTTPException(status_code=422, detail="この質問は腰壁・立上りの寸法だけを入れて直します")
     if len(body.walls) > MAX_WALLS:
         raise HTTPException(status_code=422, detail=f"1 回に作れる壁は {MAX_WALLS} 枚までです")
+    # 読取確認と式Aは平面の長辺を長さとする。入力の逆転は保存時の丸めで隠さず、全行を作成前に確認する。
+    for number, entry in enumerate(body.walls, start=1):
+        if entry.length_m < entry.thickness_m:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{number} 行目の長さが厚さより短くなっています。長さと厚さの入力欄と単位を確認してください。",
+            )
 
     async def work():
         project = await _project_for_update(db, project_id)
@@ -727,13 +734,14 @@ async def _create_section_walls_fix(db: AsyncSession, background_tasks: Backgrou
                 number += 1
                 size = wall_size_text(entry.length_m, entry.height_m, entry.thickness_m)
                 where = "ほかの部材に接しない床の上" if inside else "建物の外（床の上に空きが無い）"
+                height = round(entry.height_m, 4)
                 m_in = MemberCreate(
                     type=WALL_TYPE, name=wall_name(entry.name, entry.length_m, entry.height_m, entry.thickness_m),
-                    width=round(entry.length_m, 4), depth=round(entry.thickness_m, 4), height=round(entry.height_m, 4),
-                    pos_x=cx, pos_y=cy, pos_z=round(entry.height_m / 2, 4), side_class=entry.side_class,
+                    width=round(entry.length_m, 4), depth=round(entry.thickness_m, 4), height=height,
+                    pos_x=cx, pos_y=cy, pos_z=height / 2, side_class=entry.side_class,
                     properties={"input_review": {"basis": "design",
                                                  "note": wall_note(floor.name, size, where)[:MAX_NOTE_LENGTH],
-                                                 "level_datum": "floor", "level_value_m": round(entry.height_m, 4),
+                                                 "level_datum": "floor", "level_value_m": height,
                                                  "level_reference": "top",
                                                  "dimensions_checked": False, "position_checked": False}})
                 member = await build_created_member(db, floor.id, project_id, m_in, actor_id)
