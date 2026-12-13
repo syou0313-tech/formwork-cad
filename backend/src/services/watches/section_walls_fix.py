@@ -20,8 +20,11 @@ DEFAULT_NAME = "腰壁"
 
 
 def wall_size_text(length_m: float, height_m: float, thickness_m: float) -> str:
-    """「L66750×H1000×t150」（mm）"""
-    return f"L{round(length_m * 1000):d}×H{round(height_m * 1000):d}×t{round(thickness_m * 1000):d}"
+    """保存時と同じく m で小数4桁にそろえ、mm で表示する。整数の末尾に .0 は付けない。"""
+    def mm(value_m: float) -> str:
+        return f"{round(value_m, 4) * 1000:.1f}".removesuffix(".0")
+
+    return f"L{mm(length_m)}×H{mm(height_m)}×t{mm(thickness_m)}"
 
 
 def wall_name(name: str | None, length_m: float, height_m: float, thickness_m: float) -> str:

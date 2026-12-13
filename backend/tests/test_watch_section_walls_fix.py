@@ -22,6 +22,9 @@ from src.services.watches.section_walls_fix import wall_name, wall_size_text
 
 def test_names_and_sizes_are_written_in_mm():
     assert wall_size_text(66.75, 1.0, 0.15) == "L66750×H1000×t150"
+    assert wall_size_text(10.0001, .3009, .1205) == "L10000.1×H300.9×t120.5"
+    assert wall_name(None, 10.0001, .3009, .1205) == "腰壁 L10000.1×H300.9×t120.5"
+    assert wall_size_text(1999.9999, .300, .120) == "L1999999.9×H300×t120"
     assert wall_name(None, 66.75, 1.0, 0.15) == "腰壁 L66750×H1000×t150"
     assert wall_name("  内部立上り ", 9.6, 1.0, 0.15) == "内部立上り"
     assert len(wall_name("あ" * 60, 1.0, 1.0, 0.15)) == 40
