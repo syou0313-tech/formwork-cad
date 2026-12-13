@@ -170,9 +170,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 <div className="h-6 w-px bg-border mx-2" />
                 <HistoryControl />
 
-                <div className="flex-1 flex items-center gap-4">
-                    <div className="text-sm text-muted-foreground flex items-center gap-2">
-                        <span>{currentProject?.name || 'No Project'}</span>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+                        <span className="truncate" title={currentProject?.name}>{currentProject?.name || 'No Project'}</span>
                         {/* 拾いの基準（2026-08-10 P0）。この画面の数量がどちらの図面由来かを常時明示。
                             ヘッダーは 1440px で満杯（4-6 の実測）のため最小の文字数に留める */}
                         {currentProject && (
@@ -180,7 +180,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                                 title={currentProject.quantity_basis === 'shop'
                                     ? '施工図から拾う現場（職人への指示用の数量）'
                                     : '設計図（構造寸法）から拾う現場（組への見積用の数量）'}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${currentProject.quantity_basis === 'shop'
+                                className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium border ${currentProject.quantity_basis === 'shop'
                                     ? 'bg-amber-900/60 text-amber-300 border-amber-700'
                                     : 'bg-secondary text-muted-foreground border-border'}`}
                             >
@@ -211,10 +211,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         （2D/3D 切替・官公庁様式・ログアウト）は「その他」へ畳む。
                         **機能は1つも削っていない**（誤操作ガードも不変） */}
 
-                    {currentProject?.reading_v2_pilot && (
+                    {currentProject && (
                         <button type="button" onClick={openQuestionList}
-                            className="rounded border border-sky-500 px-3 py-1.5 text-xs text-sky-200 hover:bg-sky-900">
-                            開発用の確認事項
+                            className="shrink-0 rounded border border-sky-600 px-3 py-1.5 text-sm text-sky-100 hover:bg-sky-900">
+                            {currentProject.reading_v2_pilot ? '開発用の確認事項' : '質問の一覧'}
                         </button>
                     )}
                     <button onClick={onCalculateClick} disabled={!currentProject || isCalculating}

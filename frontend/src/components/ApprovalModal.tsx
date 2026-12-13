@@ -17,12 +17,12 @@
  */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { projectsApi, type CalculationScope } from '@/services/api';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { useProjectStore } from '@/store/useProjectStore';
-import { useEscapeToClose } from '@/hooks/useEscapeToClose';
+import { useGuardedClose } from '@/hooks/useGuardedClose';
 import { DrawingCoverageReview } from './DrawingCoverageReview';
 
 // バックエンド（api/projects.py approve_project）と同じ受け入れ範囲。
@@ -30,9 +30,13 @@ import { DrawingCoverageReview } from './DrawingCoverageReview';
 const SAFETY_FACTOR_MIN = 0.5;
 const SAFETY_FACTOR_MAX = 2.0;
 
-export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
-    useEscapeToClose(onClose);
+export const ApprovalModal: React.FC<{
+    onClose: () => void; fromQuestions?: boolean; pagesOnly?: boolean; focusIssue?: string;
+}> = ({ onClose, fromQuestions, pagesOnly, focusIssue }) => {
+    const [pages, setPages] = useState({ busy: false, dirty: false });
+    const panel = useRef<HTMLDivElement>(null);
+    const issueRef = useRef<HTMLDivElement>(null);
+    useEffect(() => { panel.current?.focus(); }, []);
 
     const { currentProject, fetchProject, invalidateCalculation } = useProjectStore();
     const settings = (currentProject?.settings ?? {}) as Record<string, unknown>;
@@ -45,9 +49,13 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     const [scopeError, setScopeError] = useState(false);
     const [scopeReason, setScopeReason] = useState('');
     const [scopeAccepted, setScopeAccepted] = useState(false);
+    const close = useGuardedClose(onClose, {
+        busy: busy || pages.busy,
+        dirty: pages.dirty || !!comment || !!scopeReason || scopeAccepted || safetyFactor !== '1.0',
+    });
     const projectId = currentProject?.id;
     const loadScope = useCallback(async () => {
-        if (!projectId || isApproved) return;
+        if (!projectId || isApproved || pagesOnly) return;
         setScope(null);
         setScopeError(false);
         setScopeAccepted(false);
@@ -56,10 +64,17 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         } catch {
             setScopeError(true);
         }
-    }, [projectId, isApproved]);
+    }, [projectId, isApproved, pagesOnly]);
     useEffect(() => { void loadScope(); }, [loadScope]);
+    const focusIndex = focusIssue ? scope?.issues.findIndex(item => item.code === focusIssue) : undefined;
+    useEffect(() => {
+        if (issueRef.current) {
+            issueRef.current.focus({ preventScroll: true });
+            issueRef.current.scrollIntoView?.({ block: 'center' });
+        }
+    }, [focusIndex]);
     const requiresReview = scope?.summary.requires_scope_review ?? false;
-    const canApprove = !!scope?.summary.can_approve && !busy
+    const canApprove = !!scope?.summary.can_approve && !busy && !pages.busy && !pages.dirty
         && (!requiresReview || (scopeAccepted && scopeReason.trim().length > 0));
 
     if (!currentProject) return null;
@@ -68,13 +83,18 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         const savedProjectId = currentProject.id;
         // 先に旧completeを消す。取得に失敗しても旧合計へ戻さない。
         if (!invalidateCalculation(savedProjectId)) return;
+        if (pagesOnly) {
+            void fetchProject(savedProjectId, { onlyIfCurrent: true });
+            onClose();
+            return;
+        }
         void loadScope();
         void fetchProject(savedProjectId, { onlyIfCurrent: true });
     };
 
     const finish = async (message: string) => {
         toast.success(message);
-        await fetchProject(currentProject.id);
+        await fetchProject(currentProject.id, { onlyIfCurrent: true });
         onClose();
     };
 
@@ -131,19 +151,24 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
     return (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
-            onClick={onClose}>
-            <div className="bg-gray-900 border border-gray-700 rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+            onClick={close}>
+            <div ref={panel} role="dialog" aria-modal="true" tabIndex={-1} aria-label={pagesOnly ? '頁ごとの照合' : '承認の確認'}
+                className="bg-gray-900 border border-gray-700 rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto outline-none"
                 onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between p-4 border-b border-gray-700">
+                <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-gray-700 bg-gray-900 p-4">
                     <h2 className="text-base font-bold text-gray-100">
-                        {isApproved ? '承認（確定）の状態' : 'プロジェクトを承認して確定する'}
+                        {pagesOnly ? '頁ごとの照合' : isApproved ? '承認（確定）の状態' : 'プロジェクトを承認して確定する'}
                     </h2>
-                    <button onClick={onClose} aria-label="閉じる"
-                        className="text-gray-400 hover:text-gray-100">✕</button>
+                    <button onClick={close} aria-label={fromQuestions ? '質問の一覧に戻る' : '閉じる'}
+                        disabled={busy || pages.busy} className="shrink-0 text-sm text-gray-200 hover:text-white disabled:opacity-50">
+                        {fromQuestions ? '質問の一覧に戻る' : '✕'}
+                    </button>
                 </div>
 
                 <div className="p-4 space-y-4 text-sm text-gray-200">
-                    {isApproved ? (
+                    {pagesOnly ? (
+                        <DrawingCoverageReview projectId={currentProject.id} onSaved={handleCoverageSaved} onEditState={setPages} />
+                    ) : isApproved ? (
                         <>
                             <div className="rounded border border-green-500/40 bg-green-500/10 p-3">
                                 <div className="font-bold text-green-300">✅ 承認（確定）済み</div>
@@ -178,7 +203,8 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                                 比較表示のNET・差分分析の値は確定対象になりません。
                             </p>
                             {!scope && !scopeError && <p role="status">計算条件を確認しています...</p>}
-                            <DrawingCoverageReview projectId={currentProject.id} onSaved={handleCoverageSaved} />
+                            <DrawingCoverageReview projectId={currentProject.id} onSaved={handleCoverageSaved} onEditState={setPages} />
+                            {pages.dirty && <p role="status" className="text-amber-200">承認する前に頁の照合を保存してください。</p>}
                             {scopeError && <div role="alert" className="text-amber-300">
                                 計算条件を取得できませんでした。
                                 <button className="ml-2 underline" onClick={() => void loadScope()}>再読み込み</button>
@@ -188,6 +214,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                                     ? <p className="text-xs text-emerald-300">自動検査で未解決の計算条件は検出されていません。元図面との照合は別途必要です。</p>
                                     : scope.issues.map((issue, index) => (
                                         <div key={`${issue.code}-${issue.member_id}-${index}`}
+                                            ref={index === focusIndex ? issueRef : undefined} tabIndex={-1}
                                             className={`rounded border p-2 text-xs ${issue.level === 'blocker'
                                                 ? 'border-red-500/50 text-red-200' : 'border-amber-500/50 text-amber-200'}`}>
                                             <p className="font-bold">{issue.level === 'blocker' ? '修正が必要' : '自動計算の対応範囲外・条件確認'}

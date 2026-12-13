@@ -5,7 +5,9 @@ import { projectsApi, type DrawingCoverage, type DrawingCoveragePageReview } fro
 import { useProjectStore } from '@/store/useProjectStore';
 import { formatApiError } from '@/constants/errorMessages';
 
-export function DrawingCoverageReview({ projectId, onSaved }: { projectId: string; onSaved: () => void }) {
+export function DrawingCoverageReview({ projectId, onSaved, onEditState }: {
+    projectId: string; onSaved: () => void; onEditState?: (state: { dirty: boolean; busy: boolean }) => void;
+}) {
     const { currentProject } = useProjectStore();
     const approved = currentProject?.settings?.status === 'approved';
     const [coverage, setCoverage] = useState<DrawingCoverage | null>(null);
@@ -16,6 +18,7 @@ export function DrawingCoverageReview({ projectId, onSaved }: { projectId: strin
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
+    useEffect(() => { onEditState?.({ dirty: dirty || checked, busy }); }, [dirty, checked, busy, onEditState]);
     const requestId = useRef(0);
     const saving = useRef(false);
     const applyCoverage = useCallback((result: DrawingCoverage) => {

@@ -4,10 +4,10 @@
  * 今ある検査（積算準備・確定前の確認・見張り・壁の質問・頁の確かめ）の結果を、聞く順の 7 段
  * （建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票）で 1 本に並べる。
  * - 表は `GET /api/projects/{id}/questions`（読むだけ。新しい判定はしない）。ここでは答えない
- * - 行から今ある画面（積算の設定・見落としの疑い・壁の質問・読取の確認・積算の実行）へ移る。開けない画面は場所を案内する
+ * - 案件内の入力画面から戻ったら、行と絞り込みを保ってサーバーの結果を読み直す
  * - 推奨の答えが無い問いは「推奨なし」と出す（推奨を作るのは後の段）
  *
- * 開くのはヘッダーの「その他」。開閉はストアが持つ。
+ * ヘッダーと「その他」から開く。開閉はストアが持つ。
  */
 'use client';
 
@@ -17,21 +17,80 @@ import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { questionListApi, type QuestionList, type QuestionRow } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { ApprovalModal } from '@/components/ApprovalModal';
+import { FloorHeightQuestion, ReadinessQuestion } from './QuestionTasks';
 import { ReadingV2Confirmation } from './ReadingV2Confirmation';
 import { ReadingV2View } from '@/features/reading-v2/ReadingV2View';
 import { readingV2ViewApi, type Summary } from '@/features/reading-v2/readingV2ViewApi';
 import {
-    FILTER_LABELS, OPEN_LABELS, STATE_LABELS, WHERE_LABELS, amountText, groupByStage, isDirect, isOpen,
+    FILTER_LABELS, OPEN_LABELS, STATE_LABELS, amountText, groupByStage, isOpen,
     type QuestionFilter,
 } from './questionListModel';
 
 export const QuestionListDialog: React.FC<{ onRunCalculation?: () => void }> = ({ onRunCalculation }) => {
-    const open = useProjectStore(s => s.questionListOpen);
     const projectId = useProjectStore(s => s.currentProject?.id);
-    if (!open || !projectId) return null;
-    // 案件が変わったら作り直す（前の案件の表を持ち越さない）
-    return <QuestionListBody key={projectId} projectId={projectId} onRunCalculation={onRunCalculation} />;
+    // 入力画面を開いている間も、この案件の戻り先だけを保持する。
+    return projectId ? <QuestionFlow key={projectId} projectId={projectId} onRunCalculation={onRunCalculation} /> : null;
 };
+
+type Visit = { row: QuestionRow; filter: QuestionFilter; inWorkspace?: boolean };
+type FlowProps = { projectId: string; onRunCalculation?: () => void };
+
+function QuestionFlow({ projectId, onRunCalculation }: FlowProps) {
+    const open = useProjectStore(s => s.questionListOpen);
+    const setOpen = useProjectStore(s => s.setQuestionListOpen);
+    const [visit, setVisit] = useState<Visit | null>(null);
+    const close = useCallback(() => { setVisit(null); setOpen(false); }, [setOpen]);
+    const resume = useCallback(() => {
+        if (useProjectStore.getState().currentProject?.id === projectId) setOpen(true);
+    }, [projectId, setOpen]);
+
+    const go = (row: QuestionRow, filter: QuestionFilter) => {
+        const state = useProjectStore.getState();
+        if (state.currentProject?.id !== projectId) return;
+        if (row.target === 'reading_review') return close();
+        if (row.target === 'calculate') { onRunCalculation?.(); close(); return; }
+        if (row.target === 'work_zone') state.setWorkZoneOpen(true);
+        if (row.target === 'calculation_settings') state.setCalculationSettingsOpen(true);
+        if (row.target === 'watch') state.setWatchOpen(true, row.target_key);
+        if (row.target === 'wall_questions') state.setWallQuestionsOpen(true);
+        if (row.target === 'import_wizard') {
+            if (state.currentProject.settings?.status === 'approved') return;
+            const next = state.nextStep?.projectId === projectId ? state.nextStep.action : null;
+            state.openImportWizard(next?.target === 'import_wizard' ? next.drawing_id : null);
+        }
+        setVisit({ row, filter });
+        setOpen(false);
+    };
+
+    if (open) return <QuestionListBody projectId={projectId} onRunCalculation={onRunCalculation}
+        resume={visit} close={close} onGo={go} />;
+    if (!visit || visit.inWorkspace) return null;
+    const { row } = visit;
+    switch (row.target) {
+        case 'approval':
+            return <ApprovalModal onClose={resume} focusIssue={row.source === 'scope' ? row.key : undefined} fromQuestions />;
+        case 'drawing_coverage':
+            return <ApprovalModal onClose={resume} fromQuestions pagesOnly />;
+        case 'floor_settings':
+            return <FloorHeightQuestion projectId={projectId} onBack={resume} />;
+        case 'readiness':
+            return <ReadinessQuestion projectId={projectId} itemKey={row.target_key ?? row.key} onBack={resume}
+                onWorkspace={() => setVisit({ ...visit, inWorkspace: true })}
+                onCalculate={onRunCalculation && (() => { onRunCalculation(); close(); })}
+                onImport={() => go({ ...row, target: 'import_wizard' }, visit.filter)} />;
+        default:
+            return <ReturnAfterDialog onBack={resume} />;
+    }
+}
+
+// 取込・設定などは既存の画面を使う。見落とし→壁の質問と続いた時も、最後の画面で戻す。
+function ReturnAfterDialog({ onBack }: { onBack: () => void }) {
+    const active = useProjectStore(s => s.importWizardOpen || s.calculationSettingsOpen
+        || s.watchOpen || s.wallQuestionsOpen || s.workZoneOpen);
+    useEffect(() => { if (!active) onBack(); }, [active, onBack]);
+    return null;
+}
 
 type SummaryLookup =
     | { status: 'loading' | 'absent' }
@@ -45,19 +104,16 @@ const STATE_CLASS: Record<QuestionRow['state'], string> = {
     info: 'border-gray-600 bg-gray-800 text-gray-300',
 };
 
-function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; onRunCalculation?: () => void }) {
-    const setOpen = useProjectStore(s => s.setQuestionListOpen);
+function QuestionListBody({ projectId, onRunCalculation, resume, close, onGo }: FlowProps & {
+    resume: Visit | null; close: () => void; onGo: (row: QuestionRow, filter: QuestionFilter) => void;
+}) {
+    const approved = useProjectStore(s => s.currentProject?.settings?.status === 'approved');
     const readingV2Pilot = useProjectStore(s => s.currentProject?.reading_v2_pilot);
-    const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
-    const setWatchOpen = useProjectStore(s => s.setWatchOpen);
-    const setWallQuestionsOpen = useProjectStore(s => s.setWallQuestionsOpen);
-    const setWorkZoneOpen = useProjectStore(s => s.setWorkZoneOpen);
     const [data, setData] = useState<QuestionList | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [filter, setFilter] = useState<QuestionFilter>('open');
+    const [filter, setFilter] = useState<QuestionFilter>(resume?.filter ?? 'open');
     const requestSequence = useRef(0);
-    const close = useCallback(() => setOpen(false), [setOpen]);
     useEscapeToClose(close, true);
     const dialogRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => { dialogRef.current?.focus(); }, []);
@@ -65,7 +121,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     // 開発用に指定した案件で、新しい読み取りの表示用のまとめがある時だけ、結果の表示（行→図面・読んだ値・拾い方・数式）へ切り替えられる。
     // まとめが無い案件・通常の案件では、今までの一覧のまま（何も増えない）
     const [v2Summary, setV2Summary] = useState<SummaryLookup>({ status: 'loading' });
-    const [v2Open, setV2Open] = useState(true);
+    const [v2Open, setV2Open] = useState(!resume);
     const [attempt, setAttempt] = useState(0);
     const reloadSummary = () => {
         setV2Summary({ status: 'loading' });
@@ -108,17 +164,22 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     const groups = useMemo(
         () => (data ? groupByStage(data.stages, data.questions, filter) : []), [data, filter]);
 
-    /** 今ある画面へ移る（一覧は閉じる。戻る時は「その他」から開き直す） */
-    const go = (row: QuestionRow) => {
-        if (row.target === 'reading_review') return close();
-        if (row.target === 'work_zone') setWorkZoneOpen(true);
-        else if (row.target === 'calculation_settings') setCalculationSettingsOpen(true);
-        else if (row.target === 'watch') setWatchOpen(true);
-        else if (row.target === 'wall_questions') setWallQuestionsOpen(true);
-        else if (row.target === 'calculate') onRunCalculation?.();
-        else return;
-        close();
-    };
+    // 中止・未解決なら同じ行へ。済になった場合は上流から次の未解決へ移る。
+    const original = data?.questions.find(q => q.id === resume?.row.id);
+    const current = original && (isOpen(original) || original.state === resume?.row.state)
+        ? original : data?.questions.find(isOpen);
+    const focusCurrent = useCallback(() => {
+        const row = dialogRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
+        if (!row) return;
+        (row.querySelector<HTMLElement>('a, button:not(:disabled)') ?? row).focus({ preventScroll: true });
+        row.scrollIntoView?.({ block: 'nearest' });
+    }, []);
+    const restored = useRef(false);
+    useEffect(() => {
+        if (!resume || !data || restored.current) return;
+        restored.current = true;
+        focusCurrent();
+    }, [resume, data, focusCurrent]);
 
     const summary = data?.summary;
     return (
@@ -130,7 +191,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 data-testid="question-list-dialog"
-                className={`flex w-full ${showV2 ? 'h-[95vh] max-w-[1880px]' : 'h-[90vh] max-w-6xl'} flex-col rounded-lg border border-gray-700 bg-gray-900 text-[13px] text-gray-100 shadow-2xl outline-none`}
+                className={`flex w-full ${showV2 ? 'h-[95vh] max-w-[1880px]' : 'h-[90vh] max-w-6xl'} flex-col rounded-lg border border-gray-700 bg-gray-900 text-sm text-gray-100 shadow-2xl outline-none`}
             >
                 <header className="flex items-start gap-3 border-b border-gray-700 px-5 py-3">
                     <div className="min-w-0 flex-1">
@@ -144,8 +205,7 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                             </p>
                         ) : (
                             <p className="mt-0.5 leading-relaxed text-gray-300">
-                                建物の条件 → 通り芯 → 図面の割り当て → 部材リスト → 伏図の読取確認 → 積算と要確認 → 承認と帳票 の順に、
-                                今ある確かめの結果を並べています。答えは各行の案内から入力できます。
+                                各行のボタンから確認します。入力画面を閉じると、質問の一覧を読み直します。
                             </p>
                         )}
                     </div>
@@ -198,6 +258,10 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                     </div>
                 )}
                 <div className={`${showV2 ? 'hidden' : 'flex'} items-center gap-2 border-b border-gray-800 px-5 py-2`}>
+                    {current && <button type="button" onClick={focusCurrent}
+                        className="rounded bg-sky-700 px-3 py-1.5 font-semibold text-white hover:bg-sky-600">
+                        {resume && original === current ? '元の問いへ' : '次に答える問いへ'}
+                    </button>}
                     <div role="group" aria-label="絞り込み" className="flex gap-1">
                         {(Object.keys(FILTER_LABELS) as QuestionFilter[]).map(key => (
                             <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
@@ -237,8 +301,8 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
                             ) : (
                                 <ul className="flex flex-col gap-1">
                                     {group.rows.map(row => (
-                                        <QuestionItem key={row.id} row={row} projectId={projectId} onGo={go}
-                                            canCalculate={!!onRunCalculation} />
+                                        <QuestionItem key={row.id} row={row} projectId={projectId} onGo={() => onGo(row, filter)}
+                                            current={row === current} approved={approved} canCalculate={!!onRunCalculation} />
                                     ))}
                                 </ul>
                             )}
@@ -250,18 +314,19 @@ function QuestionListBody({ projectId, onRunCalculation }: { projectId: string; 
     );
 }
 
-function QuestionItem({ row, projectId, onGo, canCalculate }: {
-    row: QuestionRow; projectId: string; onGo: (row: QuestionRow) => void; canCalculate: boolean;
+function QuestionItem({ row, projectId, onGo, canCalculate, current, approved }: {
+    row: QuestionRow; projectId: string; onGo: () => void; canCalculate: boolean; current: boolean; approved: boolean;
 }) {
     const amount = amountText(row);
-    const direct = isDirect(row.target) && (row.target !== 'calculate' || canCalculate);
+    const frozen = approved && (row.target === 'import_wizard' || row.target === 'floor_settings' || row.target === 'calculate');
     const reviewFloor = row.source === 'scope' && row.key === 'MISSING_REQUIRED_DIMENSIONS' ? row.target_key : null;
     return (
-        <li className="flex items-start gap-3 rounded border border-gray-800 px-3 py-2" data-testid={`question-${row.id}`}>
+        <li tabIndex={-1} aria-current={current ? 'step' : undefined} data-testid={`question-${row.id}`}
+            className={`flex flex-wrap items-start gap-3 rounded border px-3 py-2 ${current ? 'border-sky-600 bg-sky-950/40' : 'border-gray-800'}`}>
             <span className={`mt-0.5 shrink-0 rounded border px-1.5 text-[12px] ${STATE_CLASS[row.state]}`}>
                 {STATE_LABELS[row.state]}
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-64">
                 <p className="font-medium">
                     {row.member_title && <span className="mr-1 text-gray-400">［{row.member_title}］</span>}
                     {row.title}
@@ -278,18 +343,18 @@ function QuestionItem({ row, projectId, onGo, canCalculate }: {
             <div className="w-56 shrink-0 text-right">
                 {row.target === 'reading_review' ? (
                     <Link href={`/projects/${projectId}/review${reviewFloor ? `?floor=${encodeURIComponent(reviewFloor)}` : ''}`}
-                        prefetch={false} onNavigate={() => onGo(row)}
+                        prefetch={false} onNavigate={onGo}
                         aria-label={reviewFloor ? `${row.title}を読取確認で開く` : undefined}
                         className="inline-block rounded border border-emerald-700 px-2 py-1 text-emerald-200 hover:bg-emerald-900/50">
                         {reviewFloor ? 'この階の読取確認へ' : OPEN_LABELS.reading_review}
                     </Link>
-                ) : direct && row.target ? (
-                    <button type="button" onClick={() => onGo(row)}
-                        className="rounded border border-sky-700 px-2 py-1 text-sky-200 hover:bg-sky-900/50">
-                        {OPEN_LABELS[row.target as keyof typeof OPEN_LABELS]}
+                ) : frozen ? (
+                    <span className="text-amber-200">承認済みのため変更できません</span>
+                ) : row.target && OPEN_LABELS[row.target] && (row.target !== 'calculate' || canCalculate) ? (
+                    <button type="button" onClick={onGo}
+                        className="rounded border border-sky-700 px-3 py-2 text-sky-200 hover:bg-sky-900/50">
+                        {OPEN_LABELS[row.target]}
                     </button>
-                ) : row.target && !isDirect(row.target) ? (
-                    <span className="text-[12px] leading-snug text-gray-400">{WHERE_LABELS[row.target]}</span>
                 ) : null}
             </div>
         </li>

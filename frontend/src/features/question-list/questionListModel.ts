@@ -12,33 +12,19 @@ export const STATE_LABELS: Record<QuestionState, string> = {
     info: '数えていない',
 };
 
-/** この一覧から直接開ける画面（ストアが開閉を持つ物と、読取の確認の頁） */
-export type DirectTarget =
-    'work_zone' | 'calculation_settings' | 'watch' | 'wall_questions' | 'reading_review' | 'calculate';
-export const DIRECT_TARGETS: ReadonlySet<QuestionTarget> = new Set<QuestionTarget>(
-    ['work_zone', 'calculation_settings', 'watch', 'wall_questions', 'reading_review', 'calculate']);
-
-export const OPEN_LABELS: Record<DirectTarget, string> = {
+export const OPEN_LABELS: Record<QuestionTarget, string> = {
     work_zone: '拾う工区を選ぶ',
     calculation_settings: '積算の設定を開く',
     watch: '見落としの疑いを開く',
     wall_questions: '壁の質問を開く',
     reading_review: '読取の確認へ',
     calculate: '積算を実行する',
+    readiness: '積算準備の項目を開く',
+    import_wizard: '図面の取込を開く',
+    approval: '承認の条件を確認する',
+    drawing_coverage: '頁ごとの照合を開く',
+    floor_settings: '階高を入力する',
 };
-
-/** 直接開けない画面の場所（左の欄・ヘッダーのボタンの名前で案内する） */
-export const WHERE_LABELS: Record<Exclude<QuestionTarget, DirectTarget>, string> = {
-    readiness: 'ヘッダーの積算準備のチップから開けます',
-    import_wizard: '左の欄の「図面ファイル取込」から開けます',
-    approval: '左の欄の「承認して確定」から開けます',
-    drawing_coverage: '左の欄の「承認して確定」の中の頁ごとの確かめで答えます',
-    floor_settings: '左の欄で階を選び「階高」から入れます',
-};
-
-export function isDirect(target: QuestionTarget | null): target is DirectTarget {
-    return target != null && DIRECT_TARGETS.has(target);
-}
 
 export function isOpen(row: QuestionRow): boolean {
     return row.state === 'open' || row.state === 'default';

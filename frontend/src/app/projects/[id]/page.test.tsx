@@ -70,6 +70,7 @@ const projectState = {
     calculationSettingsOpen: false,
     setCalculationSettingsOpen: vi.fn(),
     setWatchOpen: vi.fn(),
+    setQuestionListOpen: vi.fn(),
 };
 
 vi.mock('@/store/useProjectStore', () => ({
@@ -116,6 +117,16 @@ describe('積算の設定の入口（2026-11-11）', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.isCalculating = false;
+    });
+
+    it('「その他」を探さず質問の一覧を開ける。積算を実行しない', async () => {
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+        const button = screen.getByRole('button', { name: '質問の一覧' });
+        expect(button.closest('details')).toBeNull();
+        fireEvent.click(button);
+        expect(projectState.setQuestionListOpen).toHaveBeenCalledWith(true);
+        expect(mocks.handleCalculate).not.toHaveBeenCalled();
     });
 
     it('「その他」から開き、メニューは閉じる', async () => {

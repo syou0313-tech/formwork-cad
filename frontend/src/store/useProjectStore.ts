@@ -279,7 +279,9 @@ interface ProjectState {
     setCalculationSettingsOpen: (open: boolean) => void;
     // 見落としの疑いの画面（2026-11-12・計画の追記 9）。積算準備・次の一手から開く
     watchOpen: boolean;
-    setWatchOpen: (open: boolean) => void;
+    /** 質問から開いた時だけ使う原図の照合先。閉じた時・案件を切り替えた時に消す。 */
+    watchTargetKey: string | null;
+    setWatchOpen: (open: boolean, targetKey?: string | null) => void;
     // 壁の質問の画面（C4・2026-11-21）。ヘッダーの「その他」と見落としの疑い（壁の答えの項目）から開く
     wallQuestionsOpen: boolean;
     setWallQuestionsOpen: (open: boolean) => void;
@@ -1070,7 +1072,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 clearHistory();
                 // 別の案件へ移ったら、前の案件の積算の設定・見落としの疑いの画面を開いたままにしない
                 set({
-                    calculationSettingsOpen: false, watchOpen: false, wallQuestionsOpen: false, questionListOpen: false,
+                    calculationSettingsOpen: false, watchOpen: false, watchTargetKey: null, wallQuestionsOpen: false, questionListOpen: false,
                     workZoneOpen: false,
                     importWizardOpen: false, importWizardDrawingId: null, nextStep: null,
                 });
@@ -1445,7 +1447,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         calculationSettingsOpen: false,
         setCalculationSettingsOpen: (open) => set({ calculationSettingsOpen: open }),
         watchOpen: false,
-        setWatchOpen: (open) => set({ watchOpen: open }),
+        watchTargetKey: null,
+        setWatchOpen: (open, targetKey = null) => set({ watchOpen: open, watchTargetKey: open ? targetKey : null }),
         wallQuestionsOpen: false,
         setWallQuestionsOpen: (open) => set({ wallQuestionsOpen: open }),
         questionListOpen: false,

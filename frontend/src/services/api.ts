@@ -362,6 +362,10 @@ export interface ReadinessItem {
     label_ja: string;
     count: number | null;
     hint_ja?: string | null;
+    /** 数量に入っていない部材（not_in_total）を直す場所 */
+    target?: 'review' | 'member' | 'calculate';
+    floor_id?: string | null;
+    member_id?: string | null;
     /** calculation_settings の項目だけが持つ */
     settings?: CalculationSettingsReport;
     /** base_slab_candidates と base_slab_defaults（既定で底盤として扱う床板）の項目だけが持つ */
@@ -1348,7 +1352,9 @@ export const floorsApi = {
         const res = await api.post(`/api/floors/${floorId}/duplicate`, data);
         return res.data;
     },
-    update: async (floorId: string, data: { name?: string; elevation?: number; story_height?: number | null }) => {
+    update: async (floorId: string, data: {
+        name?: string; elevation?: number; story_height?: number | null; only_if_story_height_unset?: boolean;
+    }) => {
         const res = await api.patch(`/api/floors/${floorId}`, data);
         return res.data;
     },
