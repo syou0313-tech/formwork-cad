@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.api.deps import (
+    _reject_if_approved,
     get_current_org_id,
     get_current_user,
     get_db,
@@ -54,6 +55,7 @@ class FloorCreate(BaseModel):
 
 
 class FloorUpdate(BaseModel):
+    only_if_story_height_unset: bool = Field(default=False, strict=True, description="未入力の階高だけを設定する")
     name: str | None = Field(default=None, min_length=1, max_length=32)
     elevation: float | None = Field(default=None, ge=-100.0, le=500.0)
     # 明示的に None を送れば「未入力に戻す」。省略（キーごと無し）は「変えない」で、
@@ -171,7 +173,25 @@ async def update_floor(
     規約の正典: backend/src/db/queries/spatial_queries.py 冒頭
     """
     _require_member(current_user)
-    floor = await _verify_floor(db, floor_id, org_id)
+    # 承認と階更新を案件→階の順に直列化。待機前の ORM キャッシュで未設定と判断しない。
+    project = (await db.execute(
+        select(Project).where(Project.id == _editable.id, Project.organization_id == org_id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+    _reject_if_approved(project)
+    floor = (await db.execute(
+        select(Floor).where(Floor.id == floor_id, Floor.project_id == project.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if floor is None:
+        raise HTTPException(status_code=404, detail="階が見つかりません")
+    if body.only_if_story_height_unset:
+        if body.story_height is None:
+            raise HTTPException(status_code=422, detail="未設定の階高を入力してください")
+        if floor.story_height is not None:
+            raise HTTPException(status_code=409, detail="階高は設定済みです。最新の値を確認してください。")
 
     if body.name is not None and body.name != floor.name:
         dup = await db.execute(
