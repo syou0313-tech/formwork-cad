@@ -23,7 +23,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate
 
-from . import gates, manual_quantity, s0_intake, s8_stage, s9_checks, s9_evidence, s9_review, s10_stage
+from . import gates, manual_quantity, s0_intake, s6_stage, s8_stage, s9_checks, s9_evidence, s9_review, s10_stage
 from . import s11_calculation as calculation
 from . import s11_reports as reports
 from . import s11_review as review
@@ -155,6 +155,7 @@ def _reconcile_height(record, height_rows, current):
 def _member_sources(support, shape, height, matching, current, missing):
     """前段の同じ部材を表す番号と、S10 の採用中の値を結ぶ。"""
     sources = []
+    support = s6_stage.member_supports(support, shape, adopted=lambda n, row: _adopted(n, current, row))
     for result, keys, stage in (
         (support, s8_stage.MEMBER_KEYS, "S5"),
         (shape, s8_stage.MEMBER_KEYS, "S6"),

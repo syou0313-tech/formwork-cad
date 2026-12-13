@@ -333,3 +333,66 @@ def test_image_only_joinery_table_can_be_entered_by_a_person():
     assert questions[0]["状態"] == "閉じた"
     assert rows[0]["幅_mm"] == 1000 and rows[0]["幅の原文"] == "1,000"
     assert rows[0]["出どころ"] == "人"
+
+
+def test_unidentified_contours_stay_in_observations_without_becoming_columns():
+    truth, roles, base, lists, raw = fixture()
+    rows = []
+    for i, extra in enumerate([{}, {"符号の札": ["C1"]}, {"断面の候補": [{"記録": "section"}]},
+                               {"梁端の近く": True}, {}, {"外周_mm": ring(10, 10, 20, 20)}]):
+        rows.append(s5_stage.record(str(i), "支えの輪郭の観測", {
+            "図": "plan", "床の階": "1階", "種類": None, "輪郭候補_mm": [[1, 2], [3, 4]],
+            **extra,
+        }, "不明", "線", "輪郭が閉じない", {"頁": "PLAN"}, box=[5, 5, 10, 10],
+            question="Q1" if i == 4 else None))
+    result = stage.run_stage(truth, roles, base, lists, {}, {"支え": rows}, raw)
+    assert [r["値"]["元の部材"] for r in result["支え"]] == ["1", "2", "3", "4", "5"]
+    assert result["gate"]["部材に結び付かない輪郭"] == {"件数": 1, "面積_mm2": None, "元の記録": ["0"]}
+    assert len(rows) == 6 and rows[0]["状態"] == "不明"
+    upstream = {"支え": rows}
+    assert stage.member_supports(upstream, result)["支え"] == rows[1:]
+    assert stage.member_supports(upstream, {}) is upstream
+    assert stage.contour_inventory_current(upstream, result)
+    assert not stage.contour_inventory_current(upstream, {})
+    assert stage.contour_inventory_current({"支え": rows[1:]}, {})
+    rows[0]["値"]["符号"] = "C2"
+    assert stage.member_supports(upstream, result)["支え"] == rows
+
+
+def test_contour_observation_cannot_reappear_in_end_checks_or_reports_unless_corrected():
+    from collections import Counter
+    from src.services.harness_v2 import s9_stage, s11_stage
+
+    row = s5_stage.record("obs", "支えの輪郭の観測", {
+        "種類": None, "輪郭候補_mm": [[1, 2], [3, 4]],
+    }, "不明", "線", "輪郭が閉じない", {"頁": "PLAN"}, box=[5, 5, 10, 10])
+    supports = {"支え": [row]}
+    shapes = {"gate": {"部材に結び付かない輪郭": {"元の記録": ["obs"]}}}
+    _, sources = s9_stage._open_ends(supports, shapes, {}, {}, [], Counter(), {"obs": row})
+    assert sources == []
+    active, _ = s11_stage._member_sources(supports, shapes, {}, {}, {"obs": row}, Counter())
+    assert not active
+    moved = {"obs": {**row, "差し替え先": "new"}, "new": {**row, "番号": "new"}}
+    active, _ = s11_stage._member_sources(supports, shapes, {}, {}, moved, Counter())
+    assert not active
+    corrected = {**row, "値": {**row["値"], "種類": "柱", "符号": "C1"}}
+    active, _ = s11_stage._member_sources(supports, shapes, {}, {}, {"obs": corrected}, Counter())
+    assert active["obs"]["値"]["符号"] == "C1"
+
+
+@pytest.mark.parametrize("stage_name", ["S7", "S9", "S11"])
+def test_stale_contours_require_rebuilding_shapes_before_downstream_reuse(tmp_path, stage_name):
+    from hashlib import sha256
+    from src.services.harness_v2 import pipeline
+
+    pdf = tmp_path / "plan.pdf"
+    pdf.write_bytes(b"test")
+    for i in range(7):
+        data = {"原本の指紋": sha256(pdf.read_bytes()).hexdigest(), "gate": {"門": gates.PROVISIONAL},
+                "records": [], "questions": []}
+        if i == 5:
+            data["支え"] = [{"番号": "obs", "状態": "不明", "対象": "支えの輪郭の観測",
+                           "値": {"輪郭候補_mm": [[0, 0], [1, 1]], "種類": None}}]
+        pipeline.save_json(tmp_path / f"S{i}.json", data)
+    with pytest.raises(ValueError, match="S6 から順に"):
+        pipeline.run_stage(stage_name, pdf, None, tmp_path)

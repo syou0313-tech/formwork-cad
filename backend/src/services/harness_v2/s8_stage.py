@@ -1055,6 +1055,7 @@ def run_stage(base, list_result, symbol_result, support_result, shape_result, he
     previous_questions = [q for q in _question_items(sources) if q.get("状態") in OPEN]
     open_ids = {q["番号"] for q in previous_questions}
     missing = Counter()
+    support_result = s6_stage.member_supports(support_result, shape_result)
     members, aliases, related = _members(support_result, shape_result, height_result)
     sections = list_result.get("断面", ())
     observations = symbol_result.get("符号", ())

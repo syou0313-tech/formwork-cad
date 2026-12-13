@@ -12,7 +12,7 @@ from shapely.geometry import LineString
 from shapely.ops import unary_union
 
 from . import s6_geometry as geometry
-from . import gates, s0_intake, s2_levels, s3_stage, s4_stage, s7_floors, s7_foundation, s7_gate, s7_heights, s7_sources
+from . import gates, s0_intake, s2_levels, s3_stage, s4_stage, s6_stage, s7_floors, s7_foundation, s7_gate, s7_heights, s7_sources
 from .question_payload import Crop, answer_schema, is_unknown, shape_problem
 from .s7_heights import ABSOLUTE, BOTTOM, TOP, difference, fields, finite, make_record, record_refs, usable
 from .s7_inputs import NumericAnswers
@@ -1122,7 +1122,8 @@ def run_stage(base, list_result, support_result, shape_result, *, reader=None, r
     beam_sources.extend(r for r in support_result.get("梁", ()) if r["番号"] not in represented)
     support_sources = list(shape_result.get("支え", ()))
     represented = {fields(r).get("元の部材") or r["番号"] for r in support_sources}
-    support_sources.extend(r for r in support_result.get("支え", ()) if r["番号"] not in represented)
+    supports = s6_stage.member_supports(support_result, shape_result)
+    support_sources.extend(r for r in supports.get("支え", ()) if r["番号"] not in represented)
     column_sources = [r for r in support_sources if fields(r).get("種類") in COLUMN_TYPES or not fields(r).get("種類")]
     zones = [r for r in shape_result.get("床", ()) if r["対象"] not in
              ("床の面積の検算", "床の閉じない辺", "床の輪郭待ち")]

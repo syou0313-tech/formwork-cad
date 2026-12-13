@@ -1322,6 +1322,10 @@ def run_stage(
             raise ValueError(f"{prior} の原本が一致しません")
         stale = not previous or ((intake_replaced or "上流の版" in previous)
                                  and previous.get("上流の版") != stage_versions(before))
+        if prior == "S6" and not stale and not s6.contour_inventory_current(before["S5"], previous):
+            if stage == "S11":
+                _withdraw_saved_reports(out, sha)
+            raise ValueError("支えの輪郭の扱いが変わりました。S6 から順に流し直してください")
         if stage == "S10" and stale and upstream_stopped:
             before[prior] = {"records": [], "questions": [], "gate": {"門": gates.PROVISIONAL}, "実行待ち": True}
             continue
@@ -1405,7 +1409,8 @@ def run_stage(
                        and (stage != "S1" or old.get("version") == s1.VERSION)
                        and (stage != "S4" or settings == old.get("符号の探索設定", {}))
                        and (stage != "S7" or heights == old.get("高さの設定", {}))
-                       and (stage != "S6" or shapes == old.get("形の設定", {}))
+                       and (stage != "S6" or (shapes == old.get("形の設定", {})
+                                              and s6.contour_inventory_current(before["S5"], old)))
                        and (stage != "S9" or listing == old.get("帳票の掲載行", [])))
     floor_questions = {q["番号"] for q in old.get("questions", ()) if q.get("種類") == "階"}
     measure_path = out / f"{stage}-測定.json"

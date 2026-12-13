@@ -9,7 +9,7 @@ import re
 
 from shapely.ops import unary_union
 
-from . import gates, pipeline_replay, s0_intake, s2_levels, s2_spacing, s6_geometry, s8_stage, s9_answers, s9_checks, s9_evidence, s9_gate, s9_reread, s9_review
+from . import gates, pipeline_replay, s0_intake, s2_levels, s2_spacing, s6_geometry, s6_stage, s8_stage, s9_answers, s9_checks, s9_evidence, s9_gate, s9_reread, s9_review
 from .pipeline_ai import review_material
 from .pipeline_stream import read_rows
 from .question_payload import TEXT_ONLY, Crop, Question, answer_schema, is_unknown, shape_problem
@@ -405,7 +405,7 @@ def _area_check(number, job, book, failed, pct, m2, tolerance):
 
 
 def _open_ends(support, shape, height, matching, report_counts, missing, book):
-    members, aliases, related = s8_stage._members(support, shape, height)
+    members, aliases, related = s8_stage._members(s6_stage.member_supports(support, shape), shape, height)
     sources = {row["番号"]: book[row["番号"]] for row in members.values()}
     comparison_rows = {_data(r).get("部材の番号"): r for r in matching.get("部材の突き合わせ", ())}
     for number, row in comparison_rows.items():

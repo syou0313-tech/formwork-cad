@@ -772,6 +772,7 @@ def apply_made_tops(url, token, pid, answers):
 # 直すのは隔離環境の DB だけ（立ち上げの直後・人の答えを入れる前）
 WHAT_IF_ROWS_SQL = """
 select coalesce(json_agg(json_build_object('id', m.id::text, 'floor', m.floor_id::text, 'type', m.type,
+    'made', m.properties -> 'watch_fill' ->> 'part',
     'x', m.pos_x, 'y', m.pos_y, 'w', m.width, 'd', m.depth, 'grid', (m.grid_id_x is not null or m.grid_id_y is not null),
     'p', coalesce(m.ai_extracted -> 'input_evidence' -> 'placement',
                   m.ai_extracted -> 'plan_read' -> 'input_evidence' -> 'placement'))), '[]'::json)
@@ -2021,7 +2022,9 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["adopted"] = adopted
         # 部材別の期待値との関門（2026-11-30 板 T-V0・決定 25）: 棚の expectations/ に期待値のある案件・区分だけ。製品の座標の
         # 向きは、取込が部材に残した通り芯の位置（placement_grid）と期待値の通り芯の mm を名前で合わせて決める
-        record["placement_grid"] = placement_lines(json.loads(E.psql(WHAT_IF_ROWS_SQL.format(pid=pid)) or "[]"))[1]
+        placed = json.loads(E.psql(WHAT_IF_ROWS_SQL.format(pid=pid)) or "[]")
+        record["placement_grid"] = placement_lines(placed)[1]
+        record["upstand_ids"] = sorted(r["id"] for r in placed if r["type"] == "FGB" and r.get("made") == "upstand")
         record["foundation_columns"] = foundation_columns(pid)   # 基礎柱の関門（板 T-V1）の製品の側
         record["expectations"], detail["expectations"] = member_expectations.measure_record(record, SHELF)
     except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む

@@ -2732,6 +2732,39 @@ def _calculate_geometry(parts, key, dependencies, inputs, measure):
     return parts.calculate(key, dependencies, inputs, calculation)
 
 
+def _unbound_contour(row):
+    """交点付近の線だけでは柱にしない。札・断面・接続・人への問いは個別に追う。"""
+    value = row.get("値") or {}
+    return (row.get("対象") == "支えの輪郭の観測" and row.get("状態") == "不明"
+            and not row.get("問いの番号") and bool(value.get("輪郭候補_mm"))
+            and "種類" in value and not any(value.get(key) for key in (
+                "種類", "部材の種類", "部材の番号", "符号", "符号の札", "候補の札", "断面の候補",
+                "断面の記録", "先に確かめる問い", "梁端の近く", "外周_mm", "断面_mm",
+            )))
+
+
+def contour_inventory_current(support_result, shape_result):
+    """旧版で輪郭を柱にした保存結果を同じ入力として再利用しない。"""
+    recorded = shape_result.get("gate", {}).get("部材に結び付かない輪郭", {}).get("元の記録", ())
+    return set(recorded) == {r["番号"] for r in support_result.get("支え", ()) if _unbound_contour(r)}
+
+
+def member_supports(support_result, shape_result, *, adopted=None):
+    """形の段で観測に残した輪郭を、柱の補完で再登録しない。"""
+    removed = set(shape_result.get("gate", {}).get("部材に結び付かない輪郭", {}).get("元の記録", ()))
+    if not removed or "支え" not in support_result:
+        return support_result
+    rows = []
+    for row in support_result["支え"]:
+        number = row.get("番号")
+        if number in removed and _unbound_contour(row):
+            current = adopted(number, row) if adopted else row
+            if _unbound_contour(current):
+                continue
+        rows.append(row)
+    return {**support_result, "支え": rows}
+
+
 def run_stage(truth, page_roles, base, list_result, symbol_result, support_result, raw_pages, *,
               evidence=None, shelves=None, meanings=(), answers=None, reader=None, judge=None, reviewer=None,
               crop_image=None, previous_gate=None, prior_records=(), remeasure=None, recalculate=None,
@@ -2829,7 +2862,11 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         beam_rows.append(row)
         questions.extend(issues)
     primary = []
+    unbound = []
     for row in foundations:
+        if _unbound_contour(row):
+            unbound.append(row["番号"])
+            continue
         value, number = row["値"], row["番号"]
         job = job_for(row)
         footprint = geometry.polygon_of(value.get("外周_mm")) if job.get("土台") and not upstream else None
@@ -2993,6 +3030,8 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
         CONTACT: _contact_inventory(body, all_ids),
         JOINERY: [*door_checks, *[False for _ in unread]],
     }
+    if unbound:
+        pending["部材に結び付かない輪郭"] += len(unbound)
     pending.update(r["理由"] for r in records if r["状態"] in ("仮", "不明"))
     ai_count = sum(ai_roles.attempt_count(r.get("AI の試行", [])) for r in records)
     details_count = sum(q["状態"] == "開いている" for q in questions)
@@ -3016,6 +3055,8 @@ def run_stage(truth, page_roles, base, list_result, symbol_result, support_resul
     gate["審査"] = review["状態"] if review else "未測定"
     gate["原因の記録"] = sorted(set(confirmed_issues))
     gate["束ねる前の開いた確認項目"] = details_count
+    if unbound:
+        gate["部材に結び付かない輪郭"] = {"件数": len(unbound), "面積_mm2": None, "元の記録": unbound}
     managed = gates.accept_management(gate, previous_gate, answers, records=[*prior_records, *records], remeasure=remeasure)
     if managed:
         questions.append(managed)
