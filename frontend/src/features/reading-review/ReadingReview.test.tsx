@@ -11,6 +11,7 @@ vi.mock('@/services/api', () => ({ api: { get: mocks.takeoff }, readingReviewApi
 vi.mock('@/components/MemberConflictDialog', () => ({ MemberConflictDialog: () => null }));
 vi.mock('./ReadingDrawing', () => ({ ReadingDrawing: ({ imageUrl }: { imageUrl: string | null }) => <div data-testid="image">{imageUrl}</div> }));
 import { CHECKS_FAILED, CHECKS_LOADING, ReadingReview } from './ReadingReview';
+import { reviewTarget } from './reviewTarget';
 const member = { id: 'm1', name: 'C1', type: 'COL', width: 1, depth: 1, height: 3, pos_x: 1, pos_y: 1, pos_z: 2, properties: {} };
 const review = (name: string) => ({ drawing: { image_url: name }, flags: {}, overlay: null, page_member_ids: [], missing_symbols: [] });
 const quantity = (area: number) => ({ data: { details: [{ id: 'm1', calculation_status: 'calculated', formwork_area: area, concrete_volume: 3 }] } });
@@ -208,6 +209,55 @@ describe('選んだ取込元と表の操作範囲', () => {
         expect(row('g:COL|C1')).toBeNull();
         expect(row('g:COL|C6')).toHaveAttribute('aria-selected', 'true');
     });
+
+    it('腰壁へのリンクは仮配置した1枚だけを選び、質問の図面は部材と紐付けず照合値付きで表示する', async () => {
+        const walls = ['w1', 'w2'].map(id => ({ ...member, type: 'WAL', name: '腰壁', id }));
+        state('p1', 'f1', [...columns, ...walls]);
+        mocks.state.confirmReadings = vi.fn();
+        mocks.state.updateMembersBatch = vi.fn();
+        const target = reviewTarget(new URLSearchParams(`floor=f1&member=w2&drawing=dw&page=2&source_sha256=${'a'.repeat(64)}`));
+        render(<ReadingReview projectId="p1" initialTarget={target} />);
+        await tick();
+        expect(row('m:w1')).toHaveAttribute('aria-selected', 'false');
+        expect(row('m:w2')).toHaveAttribute('aria-selected', 'true');
+        expect(row('m:w2').querySelector('[data-editable-cell]')).toBeVisible();
+        expect(picker()).toHaveValue('');
+        expect(screen.getByText(/質問の参照図/)).toHaveTextContent('2頁');
+        expect(screen.getByTestId('image')).toHaveTextContent(`/api/projects/p1/drawings/dw/pages/2/image?source_sha256=${'a'.repeat(64)}`);
+        expect(screen.getByRole('region', { name: '選んだ部材の根拠' })).toHaveTextContent('この部材には原図の指定がありません。');
+        fireEvent.click(button('選択を解除'));
+        expect(screen.getByTestId('image')).toBeEmptyDOMElement();
+        fireEvent.change(picker(), { target: { value: 'b' } }); await tick(0);
+        expect(screen.getByTestId('image')).toHaveTextContent('drawing-b');
+        expect(mocks.state.updateMembersBatch).not.toHaveBeenCalled();
+        expect(mocks.state.confirmReadings).not.toHaveBeenCalled();
+    });
+
+    it('原図の出所がある部材は指定された参照図より取込元を優先し、該当行を開く', async () => {
+        const target = reviewTarget(new URLSearchParams('floor=f1&member=m4&drawing=other&page=9'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick(); await tick(0);
+        expect(row('m:m4')).toHaveAttribute('aria-selected', 'true');
+        expect(picker()).toHaveValue('b');
+        expect(screen.getByTestId('image')).toHaveTextContent('drawing-b');
+        expect(screen.queryByText(/質問の参照図/)).toBeNull();
+    });
+
+    it('階が一致しない時はリンクの参照図や選択を持ち込まない', async () => {
+        const target = reviewTarget(new URLSearchParams('floor=elsewhere&member=m6&drawing=other&page=9'));
+        render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+        expect(screen.getByRole('alert')).toHaveTextContent('指定された階・部材が見つかりません');
+        expect(screen.queryByText(/質問の参照図/)).toBeNull();
+        expect(document.querySelector('[data-review-row][aria-selected=true]')).toBeNull();
+    });
+
+    it.each(['drawing=../wrong&page=1', 'drawing=d&page=0', 'drawing=d&page=1&source_sha256=x'])(
+        '不正な参照指定 %s は別の原図で代用しない', async params => {
+            const target = reviewTarget(new URLSearchParams('floor=f1&member=m6&' + params));
+            render(<ReadingReview projectId="p1" initialTarget={target} />); await tick();
+            expect(screen.getByRole('alert')).toHaveTextContent('参照する原図を特定できません');
+            expect(screen.getByTestId('image')).toBeEmptyDOMElement();
+            expect(row('g:COL|C6')).toHaveAttribute('aria-selected', 'true');
+        });
 });
 
 describe('ReadingReview identity boundary', () => {

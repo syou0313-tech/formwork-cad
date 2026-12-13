@@ -30,6 +30,7 @@ import { CLOSED_UNPLACED_UI, shownView, unplacedLists, type UnplacedUi, type Unp
 import { useFloorTasks } from './useFloorTasks';
 import { OverlapChecks, SourcePicker } from './ReviewChecks';
 import { MemberEvidence, type ReviewDetail } from './MemberEvidence';
+import { referenceImage, type ReviewTarget } from './reviewTarget';
 
 const TYPE_LABELS: Record<string, string> = {
     FND: '基礎', FGB: '基礎梁', COL: '柱', GIR: '大梁', BEM: '小梁', SLB: '床', WAL: '壁', PIT: 'ピット', STR: '階段',
@@ -55,14 +56,17 @@ function membersOfRowId(rowId: string, rows: ReviewRow[]): Member[] {
     return [];
 }
 
-export function ReadingReview({ projectId, initialFloorId = null }: { projectId: string; initialFloorId?: string | null }) {
+type ReviewProps = { projectId: string; initialFloorId?: string | null; initialTarget?: ReviewTarget | null };
+
+export function ReadingReview({ projectId, initialFloorId = null, initialTarget = null }: ReviewProps) {
     const user = useAuthStore(s => s.user);
     // Auth changes invalidate outstanding requests even when project/floor IDs are reused.
-    const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null]);
-    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity} initialFloorId={initialFloorId} />;
+    const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null, initialFloorId, initialTarget]);
+    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity}
+        initialFloorId={initialTarget?.floorId ?? initialFloorId} initialTarget={initialTarget} />;
 }
 
-function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projectId: string; identityKey: string; initialFloorId: string | null }) {
+function ReadingReviewScope({ projectId, identityKey, initialFloorId, initialTarget }: ReviewProps & { identityKey: string }) {
     const { isProjectReady } = useProjectLoading({ projectId, scopeKey: identityKey, initialFloorId });
     useUndoRedo();
     const project = useProjectStore(s => s.currentProject);
@@ -443,7 +447,7 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         setUnplacedUi(current => (current.focus.length === 0 ? current : { ...current, focus: [] }));
     }, []);
     // 階を移った後、その階の行で該当部材だけを選ぶ。同じ符号の寸法が揃っている行も一緒に編集しない。
-    const [dimensionTarget, setDimensionTarget] = useState<DimensionTarget | null>(null);
+    const [dimensionTarget, setDimensionTarget] = useState<DimensionTarget | null>(initialTarget);
     const chooseMember = (memberId: string) => setDimensionTarget({ floorId, memberId });
     const chooseSource = (nextFloorId: string, nextSourceId?: string | null) => {
         setDimensionTarget(null);
@@ -455,6 +459,14 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
     const selectedRow = useRef<HTMLTableRowElement>(null);
     useEffect(() => {
         if (!dimensionTarget || dimensionTarget.floorId !== floorId) return;
+        // 元の案件・階の応答が揃う前に別部材へ移らない。出所のない壁は手入力の一覧で開く。
+        if (dimensionTarget.memberId === initialTarget?.memberId) {
+            if (!data || !members.some(m => m.id === dimensionTarget.memberId && !m.is_deleted)) return;
+            if (!manualOnly && !memberSource.has(dimensionTarget.memberId)) {
+                setSourceChoice({ floorId, id: null });
+                return;
+            }
+        }
         if (manualOnly) {
             if (!data && reviewLoading) return;
             const id = memberSource.get(dimensionTarget.memberId);
@@ -467,10 +479,15 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
         const owner = rows.find(row => row.members.some(member => member.id === dimensionTarget.memberId));
         if (owner) {
             if (owner.isGroup) setExpanded(current => new Set(current).add(owner.id));
-            selectMemberRow(owner.isGroup ? `m:${dimensionTarget.memberId}` : owner.id);
+            selectMemberRow(`m:${dimensionTarget.memberId}`);
         }
         setDimensionTarget(null);
-    }, [dimensionTarget, floorId, rows, selectMemberRow, manualOnly, data, reviewLoading, memberSource]);
+    }, [dimensionTarget, floorId, rows, selectMemberRow, manualOnly, data, reviewLoading, memberSource, initialTarget, members]);
+    const targetMissing = initialTarget && dimensionTarget?.memberId === initialTarget.memberId
+        && (floorId !== initialTarget.floorId || !members.some(m => m.id === initialTarget.memberId && !m.is_deleted));
+    const manualTarget = manualOnly && data && initialTarget?.floorId === floorId
+        && individual?.id === initialTarget?.memberId && !memberSource.has(individual?.id);
+    const reference = manualTarget ? initialTarget.reference : null;
     useEffect(() => {
         if (selectedKey) selectedRow.current?.scrollIntoView?.({ block: 'nearest' });
     }, [selectedKey, data]);
@@ -710,6 +727,9 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                     className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
             </span>
         </header>
+        {targetMissing && <p role="alert" className="bg-amber-950 px-3 py-2 text-sm text-amber-200">
+            指定された階・部材が見つかりません。案件に戻り、登録状況を確かめてください。
+        </p>}
         <MissingDimensionsBand floors={project.floors} busy={busy} onChoose={target => {
             setDimensionTarget(target);
             if (target.floorId !== floorId) setCurrentFloor(target.floorId);
@@ -720,9 +740,18 @@ function ReadingReviewScope({ projectId, identityKey, initialFloorId }: { projec
                 {sources?.length > 0 && <SourcePicker sources={sources} sourceId={manualOnly ? null : sourceId ?? floorReview.source_id}
                     manualCount={manualMembers.length}
                     busy={unplacedTasks.busyFloors.has(floorId)} onChange={id => chooseSource(floorId, id)} />}
+                {manualTarget && initialTarget.invalidReference && <p role="alert" className="bg-amber-950 px-3 py-2 text-sm text-amber-200">
+                    参照する原図を特定できません。質問に戻り、図面を選び直してください。
+                </p>}
+                {reference && <div className="border-b border-sky-700 bg-sky-950/60 px-3 py-2 text-sm">
+                    <strong className="text-sky-200">質問の参照図　{reference.page}頁</strong>
+                    <p>この部材の位置は連動していません。位置と寸法を表の選択行で照合してください。</p>
+                    {!reference.digest && <p className="text-amber-200">質問時と同じ版か未確認です。</p>}
+                </div>}
                 <div className="min-h-0 flex-1">
                     <ReadingDrawing key={data?.source_id} onImageStateChange={onImageStateChange}
-                        imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
+                        imageUrl={reference ? referenceImage(projectId, reference) : data?.drawing?.image_url ?? null}
+                        overlay={data?.overlay ?? null} marks={marks}
                         regions={source?.regions} unavailableText={manualOnly ? '原図の指定なし。表の符号を選ぶと、数量の根拠を確認できます。' : reviewLoading ? '原図を確認しています…'
                             : checksState === 'failed' ? '原図を取得できませんでした' : source ? 'この取込元の原図は表示できません' : undefined}
                         missing={drawingLabels} missingKind={drawingLabelKind} focusedMissing={unplacedUi.focus}
