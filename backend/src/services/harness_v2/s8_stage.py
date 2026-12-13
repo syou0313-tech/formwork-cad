@@ -671,13 +671,25 @@ def _same_line_source(row, source):
 
 def _apply_line_answers(lines, answers, members, aliases, related):
     table = {row["問いの番号"]: row for row in lines["records"] if row.get("問いの番号")}
+    # 図・順不同の線の対・区間で絞る。棟と階は回答を受ける時と同じ判定を通す。
+    # 同じ部材を示す複数の記録をまとめ、related の順序で候補を一度ずつ表示する。
+    by_pair = defaultdict(dict)
+    if table and lines["questions"]:
+        for old, sources in related.items():
+            if old not in members:
+                continue
+            for source in sources.values():
+                key = s8_matching._line_key(source)
+                if key is not None:
+                    by_pair[key[:3]].setdefault(old, []).append(source)
     for inquiry in lines["questions"]:
         inquiry["受ける形"]["部材の番号"] = "部材を選ぶ時は部材の台帳の番号"
         if (line := table.get(inquiry["番号"])) is not None:
-            # 画面の部材の欄に出す候補。下の受け取りと同じ照合（同じ線・棟・階の元の記録を持つ部材）で選ぶ。
+            key = s8_matching._line_key(line)
+            candidates = by_pair.get(key[:3], {}) if key is not None else {}
             inquiry["部材の候補"] = [
-                members[old]["番号"] for old, sources in related.items()
-                if old in members and any(_same_line_source(line, source) for source in sources.values())
+                members[old]["番号"] for old, sources in candidates.items()
+                if any(_same_line_source(line, source) for source in sources)
             ]
         answer = answers.get(inquiry["番号"])
         if not isinstance(answer, dict):

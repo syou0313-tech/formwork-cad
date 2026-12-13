@@ -187,3 +187,45 @@ def test_columns_accept_support_symbols_and_confirmed_section_links():
     assert result["records"][0]["値"]["符号"] == ["C", "C"]
     assert result["records"][0]["値"]["結果"] == "一致"
     assert "section" in result["records"][0]["頼った値"]
+
+
+def test_line_choices_keep_order_and_validate_against_the_original_sources(monkeypatch):
+    from src.services.harness_v2 import s8_stage
+
+    def source(pair, **changes):
+        return {"値": {"図": "P1", "棟": "A", "床の階": "1F", "線の対": pair,
+                      "線の区間": "X1-X2", **changes}}
+
+    related = {
+        "z": {"first": source([2, 1]), "again": source([1, 2])},
+        "other": {"building": source([1, 2], 棟="B"), "floor": source([1, 2], 床の階="2F")},
+        "a": {"shape": source([1, 2], 階識別子="1FL")},
+        "removed": {"old": source([1, 2])},
+        "interval": {"short": source([1, 2], 線の区間="X1-X3")},
+        "invalid": {"empty": source([])},
+    }
+    related.update({str(i): {"line": source([i, i + 1])} for i in range(10, 80)})
+    members = {key: {"番号": "M" + key} for key in related if key != "removed"}
+    aliases = {row["番号"]: (key, "梁") for key, row in members.items()}
+    pairs = [[1, 2], [2, 1], [], *[[i, i + 1] for i in range(10, 80)]]
+    records = [dict(source(pair), 問いの番号=str(i), 状態="仮", 頼った値=[]) for i, pair in enumerate(pairs)]
+    questions = [{"番号": str(i), "受ける形": {}} for i in range(len(records))]
+    expected = [[members[k]["番号"] for k, group in related.items()
+                 if k in members and any(s8_stage._same_line_source(line, s) for s in group.values())]
+                for line in records]
+    assert expected[:3] == [["Mz", "Ma"], ["Mz", "Ma"], []]
+    answers = {"0": {"選んだ": "部材", "部材の番号": "Ma"}, "1": {"選んだ": "部材", "部材の番号": "Mother"}}
+    count = 0
+    original = s8_matching._line_key
+
+    def counted(item):
+        nonlocal count
+        count += 1
+        return original(item)
+
+    monkeypatch.setattr(s8_matching, "_line_key", counted)
+    s8_stage._apply_line_answers({"records": records, "questions": questions}, answers, members, aliases, related)
+    assert [q["部材の候補"] for q in questions] == expected
+    assert records[0]["値"]["部材の番号"] == "Ma" and records[0]["状態"] == "確定"
+    assert "受けなかった答え" in questions[1] and records[1]["状態"] == "仮"
+    assert count < 6 * (len(records) + len(members))
