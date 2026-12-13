@@ -885,6 +885,95 @@ describe('見落としの疑いの画面', () => {
             expect(mocks.fix).toHaveBeenCalledTimes(1);
             expect(mocks.listMembers).toHaveBeenCalledWith('f1');
         });
+        it('別の頁にも入力がある時は仮配置の前に警告し、中止すれば両方の寸法を保つ', async () => {
+            const second = { ...row, key: 'plan_sections:d:4', location: { ...page, page: 4 } };
+            setup([row, second], null);
+            const [firstCard, secondCard] = await screen.findAllByRole('article');
+            fireEvent.change(within(secondCard).getByLabelText('1 行目の長さ（mm）'), { target: { value: '6,100' } });
+            fireEvent.click(within(firstCard).getByRole('button', { name: /原図を見る/ }));
+            for (const [label, value] of [['長さ', '10,000'], ['高さ', '300'], ['厚さ', '120']]) {
+                fireEvent.change(within(firstCard).getByLabelText(`1 行目の${label}（mm）`), { target: { value } });
+            }
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+            const create = within(firstCard).getByTestId('watch-walls-create');
+            fireEvent.click(create);
+            expect(confirm).toHaveBeenCalledWith(expect.stringContaining('伏図.pdf 4頁'));
+            expect(mocks.fix).not.toHaveBeenCalled();
+            expect(within(firstCard).getByDisplayValue('10,000')).toBeVisible();
+            expect(within(secondCard).getByDisplayValue('6,100')).toBeInTheDocument();
+            confirm.mockReturnValue(true);
+            mocks.fix.mockResolvedValue({ ...result([review]), fixed: { count: 1, floor_ids: ['f1'] } });
+            fireEvent.click(create);
+            await screen.findByRole('link');
+            expect(mocks.fix).toHaveBeenCalledOnce();
+            expect(mocks.fix.mock.calls[0][1]).toBe(row.key);
+            expect(mocks.fix.mock.calls[0][4].walls).toHaveLength(1);
+        });
+
+        it.each([
+            ['全体の失敗', { error: 'unavailable' }],
+            ['一部の失敗', { failed_watches: [{ watch: 'section_reconciliation', label: '照合' }] }],
+        ])('応答断後に見張りが200でも%sなら、入力を保持し再送せず登録結果を再確認する', async (_, failure) => {
+            setup([row]);
+            await screen.findByRole('region', { name: '照合中の原図' });
+            input();
+            mocks.fix.mockRejectedValue(new Error('offline'));
+            mocks.get.mockResolvedValueOnce({ ...result([]), ...failure }).mockResolvedValue(result([review]));
+            const create = screen.getByTestId('watch-walls-create');
+            fireEvent.click(create);
+            const retry = await screen.findByRole('button', { name: '登録状況を再確認' });
+            expect(screen.getByText(/見張りの結果が不完全/)).toBeVisible();
+            expect(screen.getByDisplayValue('１０，０００')).toBeDisabled();
+            expect(create).toBeDisabled();
+            fireEvent.click(create);
+            fireEvent.click(retry);
+            expect(await screen.findByRole('link')).toHaveAttribute('href', expect.stringContaining('member=w1'));
+            expect(mocks.fix).toHaveBeenCalledOnce();
+            expect(mocks.get).toHaveBeenCalledTimes(3);
+        });
+
+        it('競合後の再取得に失敗しても残し、新しい版や解決済みの質問へ古い寸法を転用しない', async () => {
+            setup([row]);
+            await screen.findByRole('region', { name: '照合中の原図' });
+            input();
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+            mocks.fix.mockRejectedValue({ response: { status: 409, data: { error: { code: 'WATCH_CHANGED' } } } });
+            mocks.get.mockRejectedValueOnce(new Error('offline'))
+                .mockResolvedValueOnce(result([{ ...row, resolved: true }]))
+                .mockResolvedValueOnce(result([{ ...row, fingerprint: 'new' }]));
+            const create = screen.getByTestId('watch-walls-create');
+            fireEvent.click(create);
+            fireEvent.click(await screen.findByRole('button', { name: '登録状況を再確認' }));
+            await screen.findByText(/古い入力を表示しています/);
+            expect(screen.getByDisplayValue('１０，０００')).toBeDisabled();
+            expect(create).toBeDisabled();
+            expect(confirm).toHaveBeenCalledOnce();
+            confirm.mockReturnValue(true);
+            fireEvent.click(screen.getByRole('button', { name: '登録状況を再確認' }));
+            await screen.findByText(/図面や登録状況が変わりました/);
+            expect(screen.getByLabelText('1 行目の長さ（mm）')).toHaveValue('');
+            expect(screen.getByTestId('watch-walls-create')).toBeDisabled();
+            expect(mocks.fix).toHaveBeenCalledOnce();
+        });
+
+        it('競合後の再取得が失敗したら、同じ未解決の質問を読み直すまで再登録できない', async () => {
+            setup([row]);
+            await screen.findByRole('region', { name: '照合中の原図' });
+            input();
+            mocks.fix.mockRejectedValue({ response: { status: 409, data: { error: { code: 'WATCH_CHANGED' } } } });
+            mocks.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(result([row]));
+            const create = screen.getByTestId('watch-walls-create');
+            fireEvent.click(create);
+            const retry = await screen.findByRole('button', { name: '登録状況を再確認' });
+            expect(create).toBeDisabled();
+            expect(screen.getByDisplayValue('１０，０００')).toBeDisabled();
+            fireEvent.click(retry);
+            await screen.findByText(/登録した壁はまだ確認できません/);
+            expect(create).toBeEnabled();
+            expect(screen.getByDisplayValue('１０，０００')).toBeEnabled();
+            expect(mocks.fix).toHaveBeenCalledOnce();
+        });
+
         it('閉じる操作、再読み込み、回答で未登録の寸法を黙って失わない', async () => {
             setup([row]);
             await screen.findByTestId('watch-walls');

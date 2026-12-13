@@ -97,6 +97,18 @@ function cardId(row: WatchSuspicion): string {
     return JSON.stringify([row.key, row.fingerprint, row.answer_fingerprint, drawing_id, page, source_sha256]);
 }
 
+function stillAcceptsWalls(row: WatchSuspicion, result: WatchResult) {
+    return result.suspicions.some(item => !item.resolved && item.fix?.walls && cardId(item) === cardId(row));
+}
+
+// 同じ図面・版・頁からの作成記録がなければ、別の壁で登録済みと判断しない。
+function createdWallReview(row: WatchSuspicion, result: WatchResult) {
+    return result.suspicions.find(item => item.kind === 'section_reconciliation'
+        && item.location.drawing_id === row.location.drawing_id && item.location.page === row.location.page
+        && item.location.source_sha256 === row.location.source_sha256
+        && item.location.section_walls?.some(wall => wall.from_question));
+}
+
 /** 数えすぎの恐れの側（2026-11-14 決め 2）。不足の見込みと別の句で出す（1 つの数に足し引きしない）。無ければ null */
 export function overcountText(row: { over_low_m2?: number | null; over_high_m2?: number | null; over_note?: string | null;
     concrete_under_m3?: number | null }): string | null {
@@ -197,18 +209,32 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     }, [data, targetKey, review, showQuestion]);
 
-    const load = useCallback(async (preserve = false) => {
+    const load = useCallback(async (verify?: WatchSuspicion) => {
         // 旧版の原図や回答が、先に届いた再読込・保存結果を上書きしないようにする。
         const request = ++lastLoad.current;
         try {
             const result = await watchApi.get(projectId);
             if (!mounted.current || request !== lastLoad.current) return false;
+            if (verify) {
+                // HTTP 200 でも見張りの失敗時は行が欠ける。未登録と判断せず入力中のカードを残す。
+                if (result.error || (result.failed_watches?.length && !createdWallReview(verify, result))) {
+                    setError('見張りの結果が不完全です。入力を残しています。登録状況を再確認してください。');
+                    return false;
+                }
+                if (!createdWallReview(verify, result)
+                    && !stillAcceptsWalls(verify, result)
+                    && drafts.current.has(verify.key)
+                    && !window.confirm('図面や部材が変わり、同じ質問を確認できません。入力途中の壁の寸法を破棄し、最新の一覧を開きますか？')) {
+                    setError('古い入力を表示しています。必要な寸法を控えてから登録状況を再確認してください。');
+                    return false;
+                }
+            }
             setData(result);
             setError(null);
             return result;
         } catch (e) {
             if (mounted.current && request === lastLoad.current) {
-                if (!preserve) {
+                if (!verify) {
                     setData(null);
                     setOpenSource(null);
                 }
@@ -258,8 +284,19 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     };
 
+    // 壁を1枚作ると、同じ階の別頁も「追加」から「照合」に変わり入力欄が消えることがある。
+    // どの質問が残るかはサーバーで再判定されるため、別の下書きがある時は送信前に確認する。
+    const mayReplaceOtherDrafts = (key: string) => {
+        const other = (data?.suspicions ?? []).filter(row => row.key !== key && drafts.current.has(row.key));
+        if (!other.length) return true;
+        const sources = other.slice(0, 3).map(({ location, title }) =>
+            location.drawing && location.page ? `${location.drawing} ${location.page}頁` : title);
+        return window.confirm(`ほかの質問${other.length}件（${sources.join('、')}${other.length > 3 ? ' ほか' : ''}）に仮配置していない壁があります。\n`
+            + '保存すると、質問の更新でこれらの入力が消えることがあります。続けますか？');
+    };
+
     const answer = async (row: WatchSuspicion, value: string | null, reason: string) => {
-        if (readOnly || busyKey) return;
+        if (readOnly || busyKey || !mayReplaceOtherDrafts(row.key)) return;
         if (drafts.current.has(row.key) && row.options.some(option => option.value === value && option.resolves)
             && !window.confirm('この回答を保存すると入力途中の壁の寸法は破棄されます。よろしいですか？')) return;
         setBusyKey(row.key);
@@ -285,6 +322,10 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             if (statusOf(e) === 409) {
                 // 部材や図面が変わって疑いの中身が変わった（WATCH_CHANGED）か、承認済み。どちらも読み直して見せる
                 if (codeOf(e) !== 'WATCH_CHANGED') setRefused(true);
+                if (row.fix?.walls && drafts.current.has(row.key)) {
+                    await checkWallResult(row);
+                    return;
+                }
                 await load();
             }
             // 読み直しの後に出す（読み直しが知らせを消さないように）
@@ -296,10 +337,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
 
     // 追加後は照合用の別の質問になる。同じ原図の同じ版と頁で、作成記録が残る質問だけを開く。
     const openWallReview = (row: WatchSuspicion, result: WatchResult) => {
-        const review = result.suspicions.find(item => item.kind === 'section_reconciliation'
-            && item.location.drawing_id === row.location.drawing_id && item.location.page === row.location.page
-            && item.location.source_sha256 === row.location.source_sha256
-            && item.location.section_walls?.some(wall => wall.from_question));
+        const review = createdWallReview(row, result);
         if (review) {
             rememberReview(projectId, reviewTarget(review, filter));
             showQuestion(review);
@@ -312,16 +350,14 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         setUncertain(row);
         setBusyKey(row.key);
         try {
-            const result = await load(true);
+            const result = await load(row);
             if (!result || !mounted.current) return;
             const review = openWallReview(row, result);
             if (review) {
                 await reloadFloorMembers(review.location.section_walls.filter(w => w.from_question).map(w => w.floor_id));
                 if (mounted.current) toast.info('この質問から作った壁が登録されています。位置と寸法を確認してください。');
-            } else if (result.suspicions.some(item => cardId(item) === cardId(row))) {
+            } else if (stillAcceptsWalls(row, result)) {
                 setError('登録した壁はまだ確認できません。図面と入力を確認し、必要なら再度仮配置してください。');
-            } else if (result.error || result.failed_watches?.length) {
-                return;
             } else {
                 setError('図面や登録状況が変わりました。最新の原図と部材を照合してください。');
             }
@@ -334,13 +370,17 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     // 「直す」「取り消す」: サーバーが部材を変える（要再計算になる）。終わったら変わった階の部材を読み直す
     const change = async (busy: string, run: () => Promise<WatchResult>, done: (result: WatchResult) => string,
                           nothing: string, fallback: string, wallRow?: WatchSuspicion) => {
-        if (readOnly || busyKey) return;
+        if (readOnly || busyKey || !mayReplaceOtherDrafts(busy)) return;
         setBusyKey(busy);
         setError(null);
         try {
             const result = await run();
             if (!mounted.current) return;
             lastLoad.current += 1;
+            if (wallRow && (result.error || (result.failed_watches?.length && !createdWallReview(wallRow, result)))) {
+                await checkWallResult(wallRow);
+                return;
+            }
             setData(result);
             const outcome = result.fixed ?? result.undone;
             if (!outcome?.count) {
@@ -354,7 +394,8 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         } catch (e) {
             if (!mounted.current) return;
             const status = statusOf(e);
-            if (wallRow && (!status || status === 408 || status >= 500)) {
+            if (wallRow && (!status || status === 408 || status === 409 || status >= 500)) {
+                if (status === 409 && codeOf(e) !== 'WATCH_CHANGED') setRefused(true);
                 await checkWallResult(wallRow);
                 return;
             }
@@ -493,7 +534,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                     const id = cardId(row);
                                     return <SuspicionCard key={id} row={row} projectId={projectId}
                                         hidden={paired ? row !== paired : !visible.has(row)}
-                                        readOnly={readOnly} busy={busyKey !== null}
+                                        readOnly={readOnly} busy={busyKey !== null || reading}
                                         paired={paired === row} selected={selectedId === id}
                                         setDraft={setDraft} mayLeave={mayLeave}
                                         reviewMember={review && matchesReview(row, review) ? review.memberId : undefined}
@@ -553,7 +594,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                                     <span className="text-gray-400">取り消し済み</span>
                                                 ) : (
                                                     <button type="button" onClick={() => undo(record)}
-                                                        disabled={readOnly || busyKey !== null}
+                                                        disabled={readOnly || reading || busyKey !== null}
                                                         className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
                                                         {busyKey === `undo:${record.id}` ? '戻しています…' : record.created
                                                             ? `取り消す（作った ${record.created} ${unitOf(record.key)}を消す）`

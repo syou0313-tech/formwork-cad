@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProjectStore } from '@/store/useProjectStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { QuestionListDialog } from '@/features/question-list/QuestionListDialog';
 import { WatchDialog } from './WatchDialog';
 
@@ -51,6 +52,7 @@ function mount() {
 describe('腰壁の質問と読取確認の往復', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        useAuthStore.setState({ user: { role: 'member' } as never, isLoading: false });
         useProjectStore.setState({
             currentProject: { id: 'p1', name: '案件1', settings: {}, floors: [{ id: 'f1', name: '1階' }] },
         } as never);
