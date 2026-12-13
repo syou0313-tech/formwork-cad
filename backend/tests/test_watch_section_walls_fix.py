@@ -4,7 +4,7 @@
 「A-A断面」。腰壁・立上りは渡された図面に描かれていない（別の図面にある）。守りたいこと:
 - 質問は「長さと高さを入れて壁を作る」口（fix.walls）を持ち、初めの階はこの頁の部材の階
 - 人が別の図面で数えた階・長さ・高さ・厚さ・区分を答えると、両面の型枠の壁（HRW）ができる（未確認・印 watch_fill つき・
-  下端は階の床・ほかの部材に接しない仮の位置）。型枠は長さ×高さ×2 面。疑いは消える（作った壁も壁として数える）。
+  下端は階の床・ほかの部材に接しない仮の位置）。側面の参考面積は長さ×高さ×2 面。疑いは消える（作った壁も壁として数える）。
   もとからある部材の数量は 1 つも変わらない。取り消すと消え、疑いが戻る
 - 違う疑いへの壁の寸法・寸法の無い答え・ほかの直し方を混ぜた答え・案件に無い階・範囲の外・古い画面は断る
 """
@@ -106,6 +106,9 @@ async def test_answer_creates_two_sided_walls_without_changing_the_others_and_un
         assert m.properties["watch_fill"]["part"] == "section_wall"
         assert m.properties["input_review"]["position_checked"] is False
         assert "仮の位置" in m.properties["input_review"]["note"]
+        assert "側面のみの参考面積" in m.properties["input_review"]["note"]
+        assert "小口と接続部の控除" in m.properties["input_review"]["note"]
+        assert "位置によらない" not in m.properties["input_review"]["note"]
         assert abs(m.pos_z - m.height / 2) < 1e-6                # 下端は階の床
     a, b = ((m.pos_x - m.width / 2, m.pos_y - m.depth / 2, m.pos_x + m.width / 2, m.pos_y + m.depth / 2)
             for m in made.values())
