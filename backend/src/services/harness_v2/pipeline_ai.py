@@ -819,6 +819,10 @@ class RecordedAnswers:
     def lookup(self, question, attempt, image, system, user):
         """再生の拒否理由は応答の外に残す。従来の停止条件と応答形式を変えない。"""
         saved = self.answers.get((question.number, question.qid, attempt))
+        # 照合値が無い旧い記録は、一致も不一致も確認できない。外部への再送はせず停止する。
+        if saved and any(not isinstance(saved.get(key), str) or not saved[key]
+                         for key in ("資料の指紋", "表示文の指紋")):
+            return {"success": False, "error_code": NO_RECORDED_ANSWER}, "記録不足"
         if saved and saved["資料の指紋"] == hashlib.sha256(image or b"").hexdigest():
             prompt = system + "\0" + user
             fingerprints = {hashlib.sha256(prompt.encode()).hexdigest()}

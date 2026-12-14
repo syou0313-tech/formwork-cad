@@ -77,10 +77,12 @@ def _inputs(out, replay, fingerprint):
         _require(source.get("今までの人の答え") == str(answers))
         files.append(_file(answers))
     for folder in (out, replay):
-        marker = folder / replay_origin.MARKER
-        if marker.exists():
-            files.append(_file(marker))
-            replay_origin.marker_of(folder)
+        for name, inspect in ((replay_origin.MARKER, replay_origin.marker_of),
+                              (replay_origin.FROZEN_MARKER, replay_origin.is_frozen_copy)):
+            marker = folder / name
+            if marker.exists() or marker.is_symlink():
+                files.append(_file(marker))
+                inspect(folder)
     files.extend(_file(replay / f"{stage}.json") for stage in STAGES)
     return source, {str(path): _digest(path) for path in files}
 

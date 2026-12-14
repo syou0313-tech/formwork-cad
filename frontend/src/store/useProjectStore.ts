@@ -1382,6 +1382,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                     const project = get().currentProject;
                     if (!project) return;
                     const res = await projectsApi.get(project.id);
+                    // 保存後の読み直しが待っているなら、この要求は保存前の設定を返し得る。
+                    // 一度でも戻すと次の編集が古い数量を送るため、適用せず次の要求へ進む。
+                    if (statusAgain) continue;
                     const fresh = res?.data;
                     if (!fresh) return;
                     set((s) => {
