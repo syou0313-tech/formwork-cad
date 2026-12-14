@@ -128,7 +128,8 @@ def answers_from_entries(entries):
 
     「通しの答え」を持つ記録は、保存時に convert_view_answers へ渡したのと同じ形で返す。
     「入力の形」が一欄なら文字列、欄なら欄の辞書。どちらも保存時と同じ変換になる。
-    「通しの答え」の無い以前の記録は、以前と同じく選んだ候補か文字を文字列で返す。
+    「通しの答え」の無い以前の記録も、選択に原文や理由が添えられていれば欄の辞書を保つ。
+    一欄だけの以前の記録は、選んだ候補か文字を文字列で返す。
 
     前の流し直しで通しが受けた答えは除く（段の記録の人の答えに残っている）。
     """
@@ -137,7 +138,10 @@ def answers_from_entries(entries):
         if (entry.get("流し直し") or {}).get("結果") == ACCEPTED:
             continue
         given = entry.get("入力") or {}
-        if isinstance(entry.get("番号"), str) and "通しの答え" in entry and isinstance(given, dict) and given:
+        legacy_fields = (isinstance(given, dict) and "選んだ" in given and any(
+            isinstance(given.get(key), str) and given[key].strip() for key in ("文字", "理由")))
+        if (isinstance(entry.get("番号"), str) and isinstance(given, dict) and given
+                and ("通しの答え" in entry or legacy_fields)):
             single = entry.get("入力の形") == "一欄" and set(given) == {"文字"}
             answers[entry["番号"]] = given["文字"] if single else dict(given)
             continue
@@ -359,7 +363,8 @@ def execute(summary, answers, source, pdf_bytes, fingerprint, *, loop=None, **lo
     except SoftTimeLimitExceeded:
         raise  # 任務の時間切れは任務が受けて、自分の回の時に失敗を書き戻す（子は run_group が止めている）。
     except (OSError, ValueError, KeyError) as error:
-        outcome["理由"] = f"流し直しの途中で止まりました（{error}）"
+        logger.exception("流し直しの途中で止まりました")
+        outcome["理由"] = f"流し直しの途中で止まりました（{type(error).__name__}）"
     except Exception:
         logger.exception("流し直しに失敗しました")
         outcome["理由"] = "流し直しの処理に失敗しました"

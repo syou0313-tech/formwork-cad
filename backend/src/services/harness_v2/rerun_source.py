@@ -7,6 +7,7 @@
 （replay_origin）ことを確かめる。代役・答える相手の無い記録・辿れない再生なら書かず、書かなかった理由を残す。
 """
 
+import logging
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +18,7 @@ from .pipeline_view import STAGES, stage_fields
 from .rerun import SOURCE_KEY, SOURCE_SKIPPED, now_text
 
 DESCRIPTOR = "流し直しの元.json"
+logger = logging.getLogger(__name__)
 
 
 class Rejected(ValueError):
@@ -53,7 +55,8 @@ def inspect_run(out, fingerprint):
 def freeze_replay(out, traced, destination=None):
     """各段の AI の答えと出どころを再生元へ写す（作り直す時は丸ごと入れ替える）。再生元のパスを返す。
 
-    写しは「元の答える相手」と「辿った再生元」を持ち、写し自身で本物と確かめられる（写しの元を辿り直さない）。
+    写しは識別の記録と「元の答える相手」「辿った再生元」を持ち、写し自身で本物と確かめられる
+    （写しの元を辿り直さない）。保存先が任意の名前でも、通常の出力と区別できる。
     """
     out = Path(out)
     destination = Path(destination or replay_dir(out))
@@ -69,6 +72,8 @@ def freeze_replay(out, traced, destination=None):
                 else:
                     values[key] = value
             write_json(staged / f"{stage}.json", {**values, **traced[stage], "質問の記録": receipts})
+        write_json(staged / replay_origin.FROZEN_MARKER,
+                   {"記録の種類": replay_origin.FROZEN_FORMAT, "版": 1})
         if destination.exists():
             shutil.rmtree(destination)
         staged.rename(destination)
@@ -95,7 +100,12 @@ def attach(result, out, fingerprint, **options):
         source = describe(out, fingerprint, **options)
     except (OSError, ValueError) as rejected:
         cleaned = {k: v for k, v in (result or {}).items() if k != SOURCE_KEY}
-        return {**cleaned, SOURCE_SKIPPED: str(rejected)}
+        if isinstance(rejected, Rejected):
+            reason = str(rejected)
+        else:
+            logger.exception("流し直しの元を書けませんでした")
+            reason = f"再生元を写せませんでした（{type(rejected).__name__}）"
+        return {**cleaned, SOURCE_SKIPPED: reason}
     cleaned = {k: v for k, v in (result or {}).items() if k != SOURCE_SKIPPED}
     return {**cleaned, SOURCE_KEY: source}
 
