@@ -6,6 +6,7 @@
 
 | 作業 | 参照先 |
 |---|---|
+| 課題管理・週次確認 | `docs/ISSUE_INDEX.md` → GitHub Issue が状態の正本。規則は `docs/ISSUE_MANAGEMENT.md`。引き継ぎ書と作業板には該当Issue番号を付ける。 |
 | 継続・現在の状態 | `~/worktrees/formwork-cad/wall-bands/HANDOFF.md` の「現在地」→ 最新の項目 → 対応する検証記録。作業の順番と範囲は司令塔から渡された板の項目が正。自走ループの割り当ては `~/.claude/autorun/board/NEXT-trunk.md`、効いている決定は `~/.claude/autorun/state/formwork/current-decisions.md`。引き継ぎの担当が変わったら、この行と本体の `HANDOFF.md` 冒頭の参照先を更新する。 |
 | 完成の線（何が終われば完成か・作業の選び方） | `docs/COMPLETION_LINE.md`（6 条件と線を守る決まり）、`docs/SECOND_VERSION_LIST.md`（第 2 版の一覧）、`HANDOFF.md` 先頭の 6 条件の達成状況 |
 | 反省と描き方の知識（**開発の最初に読む**） | `docs/LESSONS.md`（反省の台帳。閉じていない反省には守りを作る）、`docs/DRAWING_CONVENTIONS.md`（図面の描き方の知識。新しく分かった描き方はここに足す） |
@@ -35,7 +36,7 @@
 
 - **完成の線（2026-11-11 翔さん承認・`docs/COMPLETION_LINE.md`。原典 `~/.company/ceo/decisions/2026-11-11-formwork-cad-completion-line.md`）に従う**。6 条件（数量が正しい／質問に答えるだけで帳票まで通る／既存の案件が新しい式になっている／止まらない・失わない／枝が 1 本／顧客が自力で使えた）がそろったら開発を止める。照合用の 3 案件は「基準の 157 部材」「岐阜薬科大学の構造図一式」「壁の多い排水処理棟」（2026-11-12 に則武の基礎と入れ替え）。線を守る決まり:
   1. 作業の依頼は「条件◯番を満たす」の形にする。どの条件にも当たらない作業は始めない。
-  2. 途中で思いついた改善、見つけた範囲外の問題は、直さずに「第 2 版の一覧」（`docs/SECOND_VERSION_LIST.md`）へ 1 行で足す。
+  2. 途中で思いついた改善、見つけた範囲外の問題は、直さずに重複確認してIssueへ登録し、「第 2 版の一覧」（`docs/SECOND_VERSION_LIST.md`）へIssue番号付きで1行を足す。登録だけで第1版の範囲や着手許可を変えない。
   3. 途中で入れてよい例外は 3 つだけ: 数量の誤り、顧客が作業を続けられない不具合、データを失う危険。
   4. 検証は条件に対応するものだけを行う。証拠は条件 1 つにつき 1 か所にまとめる。
   5. 引き継ぎ書の先頭に、6 条件の達成状況（済・未）を毎回書く。
@@ -64,7 +65,7 @@
 - 数量変更は独立期待値との部材別一致、取込・再計算は HTTP API→Celery worker 経路（`python -c` 直叩きは完了条件にしない）、帳票は Excel/PDF を実出力して確認。
 - 計算の決まりを変えた時は、答えの棚で全部を再計算する（`docs/verification/answer-shelf/`・計画の追記 8）。
 - UI: CAD 画面 `/projects/<id>`（底受けタブ・入力確認・取込監視）と `/admin` を 1366×900 と 1920×900 で実画面確認（1440 幅の折返しは既知）。page error 0・意図しない書込要求 0。
-- Playwright E2E（`frontend/e2e/` 5 spec）は CI 対象外で、近況の完了条件に含まれていない。
+- Playwright E2E は `.github/workflows/ci.yml` の Chromium 工程に定義された spec を CI で実行する（2026-12-15、現行workflowとの不一致を修正）。CI の合成案件による検証と、実AI・実図面の通し・利用者本人の受入は区別する。
 - 稼働反映は worker の active/reserved/scheduled 0 を確認してから。反映後 `curl http://localhost:8800/api/health`、alembic head が前後で不変。`/api/health` は DB しか見ないので、処理担当は API のコンテナから `celery -A src.celery_app:celery_app inspect ping` で別に確かめる。
 - 依存・イメージを変えた時は、反映するイメージそのもので処理担当を起動し、実 HTTP → Redis → 処理担当の通し確認を隔離環境で行う（実例 `docs/verification/2026-11-10-trial-live-recovery/run_e2e_fixed.py`）。全体試験が見るのは依存の版の不整合まで（`tests/test_dependency_pins.py`）。処理担当の起動と依頼の往復は通し確認でしか分からない。
 
@@ -78,6 +79,13 @@
 
 - 旧の読取や見張りを変えた時は、計算後の隔離 DB の写しに見張りと比較を当て、答えの棚を速い流し方で確かめる。継続的な自動検証には顧客の図面を使わず、部材や頁をわざと抜く試験で見張りを守る。
 - 旧の図面の読取を変えた時は、第 8 節の範囲内で、測る役が送信を許可された図面を隔離環境で実際の AI に読ませ、製品から独立して PDF の文字から作った正解と突き合わせる。以前の照合手順は `docs/verification/2026-11-11-real-reading/` の `live_stack.py`・`read_trial.py`・`reading_key.py`・`schedule_key.py`。図面画像を外部に送り費用が発生するため、第 8 節に従い実額を記録する。
+
+## Issueによる課題管理（2026-12-15承認）
+
+- 未解決の対応・検証不足・仕様判断は `docs/ISSUE_MANAGEMENT.md` に従いIssueへ登録・更新する。Open/Closedの両方と安定キーで重複を調べ、人の本文・担当・ラベル・判断を保持する。
+- 引き継ぎ書・作業板には `Refs #番号` を記し、順番・実行記録からIssueの完了条件と証拠へ辿れるようにする。作業の優先順は有効なユーザー判断を引き継ぐ。
+- 対象版の検証証拠が揃うまでIssueを完了にしない。検証待ちのPRには `Refs` を使い、自動Closeする `Fixes` / `Closes` は使わない。
+- 第2版の全記録は `docs/issue-management/backlog-register.json` から対応Issueへ辿る。解消・重複・複合・範囲定義を区別し、古い行を一律に未解決件数へ数えない。
 
 ## 引き継ぎ
 

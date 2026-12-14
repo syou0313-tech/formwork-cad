@@ -10,7 +10,7 @@
 | 課題の状態・優先度・担当・受入条件 | GitHub Issueを進捗の正本とし、[ISSUE_INDEX.md](ISSUE_INDEX.md)から参照する。 |
 | 永続比較基点 | 運用中ハブのIssue #11「型枠積算CADの課題管理・週次確認を運用する」に保持する。本文の`cad-baseline`ブロック内のJSONを正本とする。 |
 | 作業順・引継ぎ | HANDOFF・作業板にIssue番号と次の作業を記載する。別の完了一覧を正本にしない。 |
-| CIの実行範囲 | [CI_VERIFICATION_SCOPE.md](CI_VERIFICATION_SCOPE.md)で現行workflowとの整合を確認する。AGENTSの古い対象外説明は現行の実行範囲を表していない。 |
+| CIの実行範囲 | [CI_VERIFICATION_SCOPE.md](CI_VERIFICATION_SCOPE.md)で現行workflowとの整合を確認する。AGENTSのCI説明は2026-12-15に現行workflowとの整合を確認して訂正した。 |
 | 検証証拠 | [docs/verification/](verification/)に置き、Issueから対象ファイル・対象版を参照する。 |
 | 第2版の棚卸し | [backlog-register.json](issue-management/backlog-register.json)と課題索引から参照する対応表で、元の全166行を追跡する。 |
 

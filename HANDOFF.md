@@ -1,5 +1,8 @@
 # 引き継ぎ（formwork-cad）
 
+> 課題管理（2026-12-15）: [課題索引](docs/ISSUE_INDEX.md) / [運用ルール](docs/ISSUE_MANAGEMENT.md)。未解決事項の状態・担当・完了条件はIssueを正本とし、以下の実装・検証履歴は記録日時の証拠として参照します。次の作業にはIssue番号を付けてください。
+> 製品の基準版の統合記録: `f9ef8d12` はPR #10を統合し、[CI](https://github.com/syou0313-tech/formwork-cad/actions/runs/49126317655)も成功。下の「未統合」「未公開」は記録当時の表現です。端末と稼働環境への反映は [#19](https://github.com/syou0313-tech/formwork-cad/issues/19) で別に確認します。
+
 [12月3日までの履歴](docs/history/HANDOFF-until-2026-12-03.md)と [引き継ぎの履歴](docs/history/HANDOFF-until-2026-11-20.md) から必要な箇所だけを探す。書き方は `AGENTS.md`「引き継ぎ」。
 
 ## 現在地（2026-12-13・第2版の読取原因の自動判定）

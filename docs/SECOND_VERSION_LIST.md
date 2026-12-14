@@ -1,5 +1,7 @@
 # 第 2 版の一覧
 
+> 2026-12-15から、各項目の追跡先は [全項目対応表](issue-management/BACKLOG_INDEX.md) / [台帳](issue-management/backlog-register.json) / [棚卸しIssue](https://github.com/syou0313-tech/formwork-cad/issues/25) で管理します。原文の履歴は保持し、解消・重複・一部済・範囲定義を未解決課題と混同しません。新規項目には安定IDとIssue番号を付けます。Issue登録だけで第1版の範囲を広げません。
+
 完成の線（`docs/COMPLETION_LINE.md`）の 6 条件のどれにも当たらない改善・範囲外で見つけた問題を、直さずに 1 行で足す場所（線を守る決まり 2）。
 第 1 版の完成を宣言した後に、ここから選び、第 2 版の線を引いてから始める（決まり 6）。
 
