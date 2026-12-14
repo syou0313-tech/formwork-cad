@@ -1,0 +1,89 @@
+name: 型枠積算CADの課題・検証
+description: 既存の完成条件に結び付けて、課題・検証不足・運用改善を記録します。
+title: "[CAD] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        進捗の正本はIssueです。先に `docs/ISSUE_INDEX.md` とOpen／Closedの既存Issueを確認してください。
+        範囲・完成条件は `docs/COMPLETION_LINE.md`、運用は `docs/ISSUE_MANAGEMENT.md` に従います。
+        このリポジトリはpublicです。秘密情報・認証情報・未公開図面・顧客の非公開情報を貼らないでください。
+        わからない項目は推測せず「未確認」と理由を記入してください。
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 優先度
+      description: 影響に基づいて選び、判断根拠を下の「事実と未確認事項」に記載してください。
+      options:
+        - P0：確認済みの重大な影響に緊急対応が必要
+        - P1：既存の完成条件の達成・確認、主要作業を妨げる
+        - P2：完成を阻害しない改善・整理
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 対象範囲・完成条件
+      description: 第1版の範囲を広げず、正本の条件や承認記録に結び付けてください。第2版の1行を1件の未解決とは扱いません。
+      placeholder: |
+        対象範囲（第1版／第2版棚卸し／運用）：
+        完成条件の番号・項目、正本の節・承認記録：
+        第2版台帳の行ID（該当時）：
+    validations:
+      required: true
+  - type: textarea
+    id: facts
+    attributes:
+      label: 確認した事実と未確認事項
+      description: 実装と検証を区別してください。過去の記録だけでは現行版の故障・合格と断定しません。
+      placeholder: |
+        実装状況（実装確認済み／未実装を確認／未確認）：
+        検証状況（合格／不合格／未実施を確認／未確認）：
+        確認した事実・再現条件：
+        影響・優先度の根拠：
+        未確認事項・理由：
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 検証証拠
+      description: docs/verification/の記録、CI実行、対象コミット等を参照してください。取得できない場合は「未確認」と理由を書いてください。
+      placeholder: |
+        対象版・検証日時：
+        実行環境・入力条件：
+        期待結果・実測結果：
+        証拠への参照（公開可能な情報のみ）：
+        証拠がない／取得できない場合の理由：
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 受入条件
+      description: 何が確認できればCloseできるかを、既存要件の範囲で記載してください。必要な人の受入も含めます。
+      placeholder: |
+        完了を判断する条件：
+        条件に対応する検証・証拠：
+        人の受入（現行要件・ルールで必要な場合）：
+    validations:
+      required: true
+  - type: textarea
+    id: responsibility
+    attributes:
+      label: 担当・次回確認
+      description: 管理責任者と実担当を分けてください。次回確認日は修正期限ではありません。初回確認予定は2026-12-21です。
+      placeholder: |
+        管理責任者：syou0313-tech
+        実担当：実担当未確定／確認済みの担当者
+        次回確認日（日本時間）：
+        合意済み修正期限（ある場合のみ）：
+        次に行う対応：
+    validations:
+      required: true
+  - type: input
+    id: references
+    attributes:
+      label: 関連Issue・安定キー（わかる場合）
+      description: 既存のCADキーがある場合は再利用します。新規キーと自動管理ブロックは管理時に付与します。
+      placeholder: "関連 #番号 / 既存の CAD-..."
