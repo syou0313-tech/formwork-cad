@@ -49,6 +49,115 @@ function deferred<T>() {
     return { promise, resolve };
 }
 
+describe('useProjectStoreの保存後の状態再取得', () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+        useProjectStore.setState({ currentProject: project('project-a') });
+    });
+
+    function hardwareProject(quantity: number): Project {
+        return {
+            ...project('project-a'),
+            settings: { embedded_hardware: [{ type: 'タラップ', quantity, unit: '箇所' }] },
+            calculation_stale_at: quantity === 0 ? null : '2026-12-15T00:00:00Z',
+            calculation_stale_reason: quantity === 0 ? null : '打込み金物',
+        };
+    }
+
+    it('保存後の読み直しがあれば、進行中の古い設定と印を途中でも反映しない', async () => {
+        const oldResponse = deferred<{ data: Project }>();
+        const freshResponse = deferred<{ data: Project }>();
+        mocks.projectGet.mockReturnValueOnce(oldResponse.promise).mockReturnValueOnce(freshResponse.promise);
+        useProjectStore.setState({ currentProject: hardwareProject(0) });
+        const refresh = useProjectStore.getState().refreshProjectStatus();
+
+        const saved = hardwareProject(3);
+        useProjectStore.setState({ currentProject: saved });
+        await useProjectStore.getState().refreshProjectStatus();
+        oldResponse.resolve({ data: hardwareProject(0) });
+        await Promise.resolve();
+        const whileFreshIsPending = useProjectStore.getState().currentProject;
+        freshResponse.resolve({ data: saved });
+        await refresh;
+
+        expect(mocks.projectGet).toHaveBeenCalledTimes(2);
+        expect(whileFreshIsPending?.settings).toEqual(saved.settings);
+        expect(whileFreshIsPending?.calculation_stale_at).toBe(saved.calculation_stale_at);
+        expect(whileFreshIsPending?.calculation_stale_reason).toBe(saved.calculation_stale_reason);
+        expect(useProjectStore.getState().currentProject?.settings).toEqual(saved.settings);
+    });
+
+    it('待機中の複数回の要求をまとめ、後続GET中の保存後にも最後の値だけを反映する', async () => {
+        const first = deferred<{ data: Project }>();
+        const second = deferred<{ data: Project }>();
+        const third = deferred<{ data: Project }>();
+        mocks.projectGet.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+            .mockReturnValueOnce(third.promise);
+        useProjectStore.setState({ currentProject: hardwareProject(0) });
+        const refresh = useProjectStore.getState().refreshProjectStatus();
+        useProjectStore.setState({ currentProject: hardwareProject(3) });
+        await useProjectStore.getState().refreshProjectStatus();
+        await useProjectStore.getState().refreshProjectStatus();
+        const callsWhileFirstIsPending = mocks.projectGet.mock.calls.length;
+
+        first.resolve({ data: hardwareProject(0) });
+        await Promise.resolve();
+        const afterFirst = useProjectStore.getState().currentProject?.settings;
+        useProjectStore.setState({ currentProject: hardwareProject(5) });
+        await useProjectStore.getState().refreshProjectStatus();
+        await useProjectStore.getState().refreshProjectStatus();
+        const callsWhileSecondIsPending = mocks.projectGet.mock.calls.length;
+        second.resolve({ data: hardwareProject(3) });
+        await Promise.resolve();
+        const afterSecond = useProjectStore.getState().currentProject?.settings;
+        third.resolve({ data: hardwareProject(5) });
+        await refresh;
+
+        expect(callsWhileFirstIsPending).toBe(1);
+        expect(callsWhileSecondIsPending).toBe(2);
+        expect(mocks.projectGet).toHaveBeenCalledTimes(3);
+        expect(afterFirst).toEqual(hardwareProject(3).settings);
+        expect(afterSecond).toEqual(hardwareProject(5).settings);
+        expect(useProjectStore.getState().currentProject?.settings).toEqual(hardwareProject(5).settings);
+    });
+
+    it('後続要求がなければ、設定と印を取得して部材を保持する', async () => {
+        const current = project('project-a');
+        const fresh = hardwareProject(3);
+        useProjectStore.setState({ currentProject: current });
+        mocks.projectGet.mockResolvedValueOnce({ data: fresh });
+
+        await useProjectStore.getState().refreshProjectStatus();
+
+        const updated = useProjectStore.getState().currentProject;
+        expect(mocks.projectGet).toHaveBeenCalledTimes(1);
+        expect(updated?.settings).toEqual(fresh.settings);
+        expect(updated?.calculation_stale_at).toBe(fresh.calculation_stale_at);
+        expect(updated?.calculation_stale_reason).toBe(fresh.calculation_stale_reason);
+        expect(updated?.floors).toBe(current.floors);
+    });
+
+    it('待機中に案件が切り替わったら、新しい案件を読み直す', async () => {
+        const oldResponse = deferred<{ data: Project }>();
+        const newResponse = deferred<{ data: Project }>();
+        mocks.projectGet.mockReturnValueOnce(oldResponse.promise).mockReturnValueOnce(newResponse.promise);
+        const refresh = useProjectStore.getState().refreshProjectStatus();
+        const current = { ...project('project-b'), settings: { safety_factor: 1.2 } };
+        useProjectStore.setState({ currentProject: current });
+        await useProjectStore.getState().refreshProjectStatus();
+        oldResponse.resolve({ data: hardwareProject(3) });
+        await Promise.resolve();
+        const whileNewIsPending = useProjectStore.getState().currentProject;
+        newResponse.resolve({ data: current });
+        await refresh;
+
+        expect(mocks.projectGet.mock.calls.map(([id]) => id)).toEqual(['project-a', 'project-b']);
+        expect(whileNewIsPending).toBe(current);
+        expect(useProjectStore.getState().currentProject?.id).toBe('project-b');
+        expect(useProjectStore.getState().currentProject?.settings).toEqual(current.settings);
+    });
+});
+
 describe('useProjectStoreの案件別再取得', () => {
     beforeEach(() => {
         vi.clearAllMocks();
