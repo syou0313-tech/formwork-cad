@@ -833,7 +833,14 @@ class RecordedAnswers:
                 )
                 fingerprints.add(hashlib.sha256(legacy.encode()).hexdigest())
             if saved["表示文の指紋"] in fingerprints:
-                return saved["応答"], None
+                # 再生を拒否した試行も凍結される。今回の照合が通った場合だけ前回の理由を残す。
+                response = saved["応答"]
+                if (isinstance(response, dict) and response.get("success") is False
+                        and response.get("error_code") == NO_RECORDED_ANSWER):
+                    cause = saved.get("再生不一致")
+                    if cause in ("画像", "指示文", "記録なし", "記録不足"):
+                        return response, cause
+                return response, None
             mismatch = "指示文"
         else:
             mismatch = "画像" if saved else "記録なし"

@@ -76,3 +76,20 @@ def test_reread_without_an_answer_cannot_be_a_disagreement():
     assert classify(receipt) == "検算不一致"
     receipt["読み直しの問い"]["答え"] = {"種類": "独立基礎"}
     assert classify(receipt) == "再読取の不一致"
+
+
+@pytest.mark.parametrize("cause", ["画像", "指示文", "記録なし", "記録不足", None, ["画像"]])
+def test_replaying_a_refusal_preserves_only_known_causes(cause):
+    question = SimpleNamespace(number="q", qid="Q7", base="Q7")
+    failure = {"success": False, "error_code": NO_RECORDED_ANSWER}
+    attempt = {
+        "番号": "q", "型": "Q7", "試行": 1, "資料の指紋": sha256(b"image").hexdigest(),
+        "表示文の指紋": sha256(b"system\0user").hexdigest(), "応答": failure,
+    }
+    if cause is not None:
+        attempt["再生不一致"] = cause
+    saved = RecordedAnswers([{"記録": {}, "試行": [attempt]}])
+    expected = cause if isinstance(cause, str) else None
+    assert saved.lookup(question, 1, b"image", "system", "user") == (failure, expected)
+    assert saved.lookup(question, 1, b"other", "system", "user") == (failure, "画像")
+    assert saved.lookup(question, 1, b"image", "system", "changed") == (failure, "指示文")
