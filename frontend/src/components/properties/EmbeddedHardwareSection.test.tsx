@@ -115,6 +115,9 @@ describe('打込み金物手間の保存', () => {
         await act(async () => { first.resolve({}); });
         await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2));
         await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+        expect(mocks.update.mock.calls[0][1].expected_embedded_hardware).toBeNull();
+        expect(mocks.update.mock.calls[1][1].expected_embedded_hardware)
+            .toEqual(mocks.update.mock.calls[0][1].settings.embedded_hardware);
         expect(persisted).toEqual(expect.arrayContaining([
             expect.objectContaining({ type: 'タラップ', quantity: 3 }),
             expect.objectContaining({ type: 'マンホール', quantity: 2 }),

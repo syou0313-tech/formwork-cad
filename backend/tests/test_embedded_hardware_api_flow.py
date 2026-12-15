@@ -112,3 +112,25 @@ async def test_saved_hardware_reaches_breakdown_rows_and_excel(
         after_exports = await db.scalar(select(Project.settings).where(Project.id == project_id))
         assert after_exports["embedded_hardware"] == hardware
         assert after_exports["edge_face_policy"] == "exclude"
+
+
+@pytest.mark.asyncio
+async def test_stale_hardware_editor_cannot_overwrite_another_tab(real_client, auth_cookies):
+    real_client.cookies.update(auth_cookies)
+    created = await real_client.post("/api/projects", json={"name": f"金物の同時編集-{uuid4()}"})
+    assert created.status_code == 200
+    url = "/api/projects/" + created.json()["id"]
+    first = [{"type": "タラップ", "quantity": 3, "unit": "箇所"}]
+    second = [*first, {"type": "マンホール", "quantity": 2, "unit": "箇所"}]
+
+    async def save(expected, items):
+        return await real_client.put(url, json={
+            "expected_embedded_hardware": expected,
+            "settings": {"embedded_hardware": items},
+        })
+
+    assert (await save(None, first)).status_code == 200
+    assert (await save(None, [])).status_code == 409
+    assert (await save(first, second)).status_code == 200
+    assert (await save(first, [])).status_code == 409
+    assert (await real_client.get(url)).json()["settings"]["embedded_hardware"] == second

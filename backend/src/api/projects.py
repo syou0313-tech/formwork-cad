@@ -304,6 +304,8 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
     settings: dict | None = None
+    # 省略は旧クライアント、null は保存前に金物設定が無かったことを表す。
+    expected_embedded_hardware: list[dict] | None = None
     # 拾いの基準の訂正用（作成時の選び間違いを直せる必要がある）。
     # 変更は監査ログに残す。数量計算の入力ではないため要再計算は立てない
     quantity_basis: Literal["design", "shop"] | None = None
@@ -710,6 +712,13 @@ async def update_project(
         fresh = (await db.execute(select(Project.settings).where(Project.id == project.id)
                                   .with_for_update())).scalar_one_or_none()
         before = dict(fresh or {})
+        if ("embedded_hardware" in project_in.settings
+                and "expected_embedded_hardware" in project_in.model_fields_set
+                and before.get("embedded_hardware") != project_in.expected_embedded_hardware):
+            raise HTTPException(
+                status_code=409,
+                detail="別の画面で打込み金物が変更されました。再読込して数量を確認し、もう一度入力してください。",
+            )
         merged = {**before, **project_in.settings}
         # 積算の設定の null は「既定に戻す」。キーを外す（null を保存すると、計算は既定で読むのに
         # 画面には値があるように見える）。要再計算と監査は外した前後を比べる
