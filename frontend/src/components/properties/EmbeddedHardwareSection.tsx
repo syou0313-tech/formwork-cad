@@ -29,6 +29,7 @@ function hardwareItems(settings: Project['settings']): HardwareItem[] {
 interface HardwareSaveQueue {
     draft: HardwareItem[];
     saved: HardwareItem[];
+    expected: HardwareItem[] | null;
     pending: number;
     hasSaved: boolean;
     tail: Promise<void>;
@@ -108,6 +109,8 @@ function EmbeddedHardwareEditor({ project }: { project: Project | null }) {
         const queue = saveQueues.get(projectId) ?? {
             draft: draftItems.current,
             saved: savedItems.current,
+            // 表示用のゼロ補完前の配列を比較する。別タブの保存はこのキューからは見えない。
+            expected: (project?.settings?.embedded_hardware as HardwareItem[] | undefined) ?? null,
             pending: 0,
             hasSaved: false,
             tail: Promise.resolve(),
@@ -124,7 +127,11 @@ function EmbeddedHardwareEditor({ project }: { project: Project | null }) {
         queue.tail = queue.tail.then(async () => {
             try {
                 // API は settings のキーごとにマージする。別の設定の古い写しを送らない。
-                await projectsApi.update(projectId, { settings: { embedded_hardware: updated } });
+                await projectsApi.update(projectId, {
+                    settings: { embedded_hardware: updated },
+                    expected_embedded_hardware: queue.expected,
+                });
+                queue.expected = updated;
                 queue.saved = updated;
                 queue.hasSaved = true;
             } catch (e) {

@@ -105,6 +105,7 @@ export const projectsApi = {
     get: (id: string) => api.get(`/api/projects/${id}`),
     update: (id: string, data: {
         name?: string; description?: string; settings?: Record<string, unknown>;
+        expected_embedded_hardware?: unknown[] | null;
         quantity_basis?: 'design' | 'shop'; related_project_id?: string | null;
     }) => api.put(`/api/projects/${id}`, data),
     delete: (id: string) => api.delete(`/api/projects/${id}`),
