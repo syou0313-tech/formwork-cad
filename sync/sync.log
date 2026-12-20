@@ -1,5 +1,3 @@
-2026-12-14 20:20:08 formwork-cad NONFF main local=e08181b20 remote=f9ef8d121 送らない（force しない）
-2026-12-14 20:30:03 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
 2026-12-14 20:30:08 formwork-cad PUSHED ops/board f7b9c61f8 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-14 20:30:08 formwork-cad NONFF main local=e08181b20 remote=f9ef8d121 送らない（force しない）
 2026-12-14 20:40:03 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
@@ -1998,3 +1996,5 @@
 2026-12-21 01:00:09 formwork-cad PUSHED ops/board 6e9795e81 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-21 01:10:03 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
 2026-12-21 01:10:08 formwork-cad PUSHED ops/board d2d2be1d7 新しい commit 2 件 検査 0 件 GitHub と一致
+2026-12-21 01:20:03 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
+2026-12-21 01:20:08 formwork-cad PUSHED ops/board b093688ce 新しい commit 2 件 検査 0 件 GitHub と一致
