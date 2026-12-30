@@ -1,6 +1,3 @@
-2026-12-24 01:00:05 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
-2026-12-24 01:00:11 formwork-cad PUSHED ops/board 4cc94616e 新しい commit 2 件 検査 0 件 GitHub と一致
-2026-12-24 01:10:04 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
 2026-12-24 01:10:10 formwork-cad PUSHED ops/board f2f746469 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-24 01:20:04 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
 2026-12-24 01:20:10 formwork-cad PUSHED ops/board 726e1fbde 新しい commit 2 件 検査 0 件 GitHub と一致
@@ -1998,3 +1995,6 @@
 2026-12-30 11:10:12 formwork-cad PUSHED ops/board 3afc968c7 新しい commit 2 件 検査 0 件 GitHub と一致
 2026-12-30 11:20:07 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
 2026-12-30 11:20:11 formwork-cad PUSHED ops/board 451973dc5 新しい commit 2 件 検査 0 件 GitHub と一致
+2026-12-30 11:30:06 formwork-cad NONFF feat/wall-bands local=380d37cae remote=e86cda9dc 送らない（force しない）
+2026-12-30 11:30:11 formwork-cad PUSHED ops/board 25b8fd0ea 新しい commit 2 件 検査 0 件 GitHub と一致
+2026-12-30 11:30:13 formwork-cad ALERT - feat/wall-bands が GitHub と分かれている（早送りにならない）。force はしない。秘書室が確かめる - GitHub に無い commit が 62 件（基準 20 件） - GitHub に無い commit の一番古い物が 687 時間前（基準 24 時間） 
